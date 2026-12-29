@@ -229,7 +229,7 @@ approved by the owner. Where this section and the Direction Update of
 | Spec | Relationship |
 |------|-------------|
 | The firmware version check (built; `docs/architecture/config/system-update.md`, "The version check") | Independent. It runs on each device and reports there; its result does not go to the hub. The hub knows only the software version in a device's inventory report, from which the alarm `software-behind` compares the estate (`docs/architecture/fleet-alarms.md`). No child of this set installs software |
-| `spec-vrf-0-umbrella.md` | Independent. VRF is per-device topology; fleet is multi-device management. Fleet devices may run VRFs internally |
+| `spec-vrf-0-umbrella` (closed) | Independent. VRF is per-device topology; fleet is multi-device management. Fleet devices may run VRFs internally |
 
 ### Key Architectural Decisions
 

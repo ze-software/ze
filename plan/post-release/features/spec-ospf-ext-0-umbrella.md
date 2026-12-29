@@ -102,7 +102,7 @@ they are done or quietly re-add them.
 | TI-LFA needs SR + SPF reachable | **ext-6 depends on ext-5 + the shared SPF** | TI-LFA / LFA (RFC 5286 + the TI-LFA draft) computes repair paths over the SR label stack and the shared SPF; once the shared SPF is wired, the repair logic serves both AFs |
 | Both-AF features parallelise on the shared engine | **ext-6, ext-7, ext-8, ext-10, ext-11, ext-14 attach to shared, AF-neutral seams** | TI-LFA, virtual links, NBMA/P2MP, BFD, LDP-IGP sync, and debug touch the shared ISM/NSM/SPF/interface model; one implementation serves both families (with AF-specific record/transport differences where RFC 2328 and RFC 5340 diverge) |
 | IPv4 Multi-Instance vs IPv6 Instance-ID | **ext-12 adds the OSPFv2 Instance ID field (IPv4); it is distinct from the v3 Instance-ID demux** | RFC 6549 adds an Instance ID to the OSPFv2 common header for per-instance demux on a shared interface. The IPv6 base already reserved its own Instance-ID field (consumed by ext-15 for multi-AF); ext-12 is the IPv4 analogue, not a re-use |
-| L3VPN DN bit is dependency-gated | **ext-13 remains open** | `plan/post-release/features/spec-vrf-0-umbrella.md` owns per-VRF stacks/RIB/FIB; VPN import/export attachment and MPLS/sham-link forwarding still need an owner. The owner must choose whether to authorise the separable OSPF-local slice or keep all ext-13 implementation paused |
+| L3VPN DN bit is dependency-gated | **ext-13 remains open** | `spec-vrf-0-umbrella` (closed; Phases 1-9 landed) delivered per-VRF stacks/RIB/FIB and Phase 8a/8b L3VPN PE; ext-13 remains open for OSPF PE-CE DN-bit/Route-Tag/sham-link implementation under `spec-ospf-ext-13-l3vpn-dn-bit.md` |
 | Multi-AF uses the reserved IPv6 Instance-ID | **ext-15 (RFC 5838) consumes the v3 base's Instance-ID plumbing** | The IPv6 base reserved an explicit, validated Instance-ID field precisely so multi-AF could attach later. ext-15 maps AF to the Instance-ID ranges (RFC 5838 §2.4) and spawns one engine instance per AF without re-opening the RFC 5340 codec |
 | IPsec auth is independent of the trailer | **ext-16 (RFC 4552) is a separate auth path from the delivered RFC 7166 trailer (IPv6)** | RFC 4552 IPsec AH/ESP is a kernel SA/SP mechanism, structurally distinct from the in-packet RFC 7166 Authentication Trailer (`auth_keystore.go` / `auth_wiring.go`); it is its own child, not an extension of the trailer code |
 | Debug folds in ospfclient | **ext-14 replaces the standalone ospfclient daemon (both AFs)** | The genuinely useful capability of FRR's `ospfclient` (inject/observe LSAs for testing) is delivered as introspection tooling inside ext-14, decoding IPv4 opaque/TE/RI/Extended LSAs and IPv6 RI/extended/SR/Grace LSAs; no separate Unix-socket external-injection daemon ships |
@@ -161,7 +161,7 @@ children must be recovered at closure rather than recreated as new specs.
 | ext-10 | BFD for OSPF | both | RFC 5880, RFC 5881 | base (both) | Integrate Ze's existing BFD engine: register OSPF adjacencies (IPv4 and IPv6 single-hop) as BFD clients, drive the shared NSM down on a BFD session failure for sub-second failure detection |
 | ext-11 | LDP-IGP synchronisation | both | RFC 5443, RFC 6138 | base (both) | Hold an OSPF link at max-metric until LDP signalling is up (plus the RFC 6138 unnumbered/LFA refinement) so traffic does not use a link whose LSP is not ready; serves both AFs through the shared interface model |
 | ext-12 | Multi-Instance OSPF | IPv4 | RFC 6549 | base (IPv4) | The Instance ID field in the OSPFv2 common header so multiple OSPF instances share an interface; per-instance packet demultiplexing. Distinct from the IPv6 Instance-ID demux the v3 base reserved (consumed by ext-15) |
-| ext-13 | L3VPN PE-CE DN bit | IPv4 | RFC 4576, RFC 4577 | `plan/post-release/features/spec-vrf-0-umbrella.md`; VPN/MPLS integration ownership unresolved | DN-bit and VPN Route Tag loop prevention, OSPF metadata and sham links. The child distinguishes local mechanics from backbone-dependent ACs and preserves the scheduling pause |
+| ext-13 | L3VPN PE-CE DN bit | IPv4 | RFC 4576, RFC 4577 | `spec-vrf-0-umbrella` (closed; Phases 1-9 landed); ext-13 owns OSPF PE-CE mechanics | DN-bit and VPN Route Tag loop prevention, OSPF metadata and sham links. The child distinguishes local mechanics from backbone-dependent ACs and preserves the scheduling pause |
 | ext-14 | Debug & introspection tooling | both | (no new RFC; tooling over the LSDB / codecs) | ext-1 (IPv4 opaque decode); base (IPv6 decode) | Extension-wide debug/introspection for both AFs: decode + inspect IPv4 opaque/TE/RI/Extended LSAs and IPv6 RI/extended/SR/Grace LSAs, inject test LSAs (IPv4 via the ext-1 registry, IPv6 via the v3 LSDB), and the show/diagnostic surface for every extension above. Folds in the useful `ospfclient` inject/observe capability |
 | ext-15 | Multiple address families | IPv6 | RFC 5838 | base (IPv6) | Map address families to OSPFv3 Instance-ID ranges (§2.4) using the v3 base's reserved Instance-ID plumbing; spawn one unified-engine instance per AF; per-AF topologies and route install; AF-aware prefix strategy without re-opening the RFC 5340 codec |
 | ext-16 | IPsec AH/ESP authentication | IPv6 | RFC 4552 | base (IPv6) | OSPFv3 manual-keyed IPsec AH/ESP as a distinct auth path from the delivered RFC 7166 trailer; kernel IPsec SA/SP policy wiring for the OSPFv3 IPv6 transport leaf, per-interface SPI/key config |
@@ -185,7 +185,7 @@ record supersedes it as a work queue. Only ext-13 remains open.
 | ext-10 (BFD) | both | base (both) only |
 | ext-11 (LDP-IGP sync) | both | base (both) only |
 | ext-12 (Multi-Instance) | IPv4 | base (IPv4) only |
-| ext-13 (L3VPN DN bit) | IPv4 | per-VRF stack owner: `plan/post-release/features/spec-vrf-0-umbrella.md`; remaining VPN/MPLS integration needs an explicit owner |
+| ext-13 (L3VPN DN bit) | IPv4 | per-VRF stack (`spec-vrf-0-umbrella`, closed); ext-13 owns OSPF PE-CE mechanics |
 | ext-14 (Debug & introspection) | both | ext-1 (IPv4 opaque decode); base (IPv6 decode) |
 | ext-15 (Multiple address families) | IPv6 | base (IPv6); consumes the reserved Instance-ID plumbing |
 | ext-16 (IPsec AH/ESP auth) | IPv6 | base (IPv6) only |
@@ -216,7 +216,7 @@ one engine instance per AF; ext-16 (IPsec) is a separate auth path on the IPv6
 transport leaf. Both are base-only and parallelise.
 
 **Remaining dependency boundary:** ext-13 needs per-VRF OSPF/RIB/FIB
-integration, owned by `plan/post-release/features/spec-vrf-0-umbrella.md`. That umbrella excludes
+integration, owned by `spec-vrf-0-umbrella` (closed). That umbrella excludes
 route-target assignment and MPLS/VPNv4 label distribution; it cannot be named
 as the owner of those excluded prerequisites. Existing VPN NLRI registration
 (`internal/component/bgp/plugins/nlri/vpn/register.go`) also means absence of
@@ -299,6 +299,14 @@ likely a new spec) to revive.
 
 **Behavior to change:** (this umbrella changes NONE directly)
 - None -- the umbrella implements nothing. Each child changes behaviour additively, documented in that child's own "Behavior to change". The umbrella only coordinates ordering and records the rested set.
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Unified OSPF engine & dispatcher | `internal/plugins/ospf/instance.go`, `dispatcher.go`, `afstrategy_v6.go` | Runs OSPFv2 (IPv4) and OSPFv3 (IPv6) on one shared FSM, flooding, DR election, SPF, and LSDB spine | Extends additively per child (`ext-1..ext-16`) without forking a second engine |
+| Shared LSDB & origination | `internal/plugins/ospf/lsdb/`, `nssa.go` | Maintains link, per-area, and AS-external stores with verbatim IPv4 opaque body retention and scope-aware v3 stores | Extends via `ext-1` IPv4 opaque consumer registry and `ext-5`/`ext-9` native v3 LSA types |
+| Authentication & IPv6 transport | `internal/plugins/ospf/auth_keystore.go`, `auth_wiring.go`, `internal/plugins/ospf/v3/transport/` | Implements IPv4 AuType 0/1/2/3 and IPv6 RFC 7166 trailer over raw proto 89 transport | Extends additively with RFC 4552 IPsec SA/SP (`ext-16`) alongside the trailer |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 

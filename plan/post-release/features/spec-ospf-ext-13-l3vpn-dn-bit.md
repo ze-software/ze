@@ -54,7 +54,7 @@ surface that marks an OSPF instance as a PE-CE instance bound to a VRF.
 
 Full PE-CE completion requires per-instance OSPF binding (`network { instance }`),
 VPN route import/export, and MPLS L3VPN forwarding.
-`plan/post-release/features/spec-vrf-0-umbrella.md` now owns all of these
+`spec-vrf-0-umbrella` (closed) delivered all of these
 prerequisites (updated 2026-12-21): Phase 8a (`spec-vrf-8a-l3vpn-dataplane.md`)
 owns Linux/VPP MPLS label-pop-into-VRF and `[transport, vpn]` label stacking,
 and Phase 8b (`spec-vrf-8b-l3vpn-pe`, closed) owns RFC 4364 Route-Target assignment,
@@ -98,9 +98,9 @@ cannot close this spec.
 
 | Item | Where |
 |------|-------|
-| VRF / network-instance abstraction (`network { instance }`, cross-instance leaking) | `plan/post-release/features/spec-vrf-0-umbrella.md` (Phases 1-3, 6); `docs/architecture/iface/management.md` (`spec-vrf`, closed) owns Phase 3 devices/tables |
-| VPN route eligibility, Route Target import/export and the backbone attach point | Owned by `spec-vrf-0-umbrella.md` Phase 8b (`spec-vrf-8b-l3vpn-pe`, closed). Reuse the existing VPN NLRI codec |
-| MPLS L3VPN data path / label distribution / sham-link MPLS encapsulation | Owned by `spec-vrf-0-umbrella.md` Phase 8a (`spec-vrf-8a-l3vpn-dataplane.md`). Full completion waits on Phases 8a/8b implementation |
+| VRF / network-instance abstraction (`network { instance }`, cross-instance leaking) | `spec-vrf-0-umbrella` (closed) (Phases 1-3, 6); `docs/architecture/iface/management.md` (`spec-vrf`, closed) owns Phase 3 devices/tables |
+| VPN route eligibility, Route Target import/export and the backbone attach point | Owned by `spec-vrf-0-umbrella` (closed) Phase 8b (`spec-vrf-8b-l3vpn-pe`, closed). Reuse the existing VPN NLRI codec |
+| MPLS L3VPN data path / label distribution / sham-link MPLS encapsulation | Owned by `spec-vrf-0-umbrella` (closed) Phase 8a (`spec-vrf-8a-l3vpn-dataplane`, closed). All Phases 1-9 landed |
 | BGP Extended Communities attribute encode/decode machinery | reuse BGP's existing Ext-Community attribute support; this spec defines the THREE OSPF-specific Ext-Community type codes and their value layout, not the attribute container |
 | Sham link forwarding (forward per the BGP route, TTL for multi-hop) | Part of the unresolved MPLS L3VPN prerequisite above; this spec owns the OSPF control-plane behavior |
 | OSPFv3 PE-CE (RFC 6565) | not applicable to RFC 4576/4577 (OSPFv2-only DN bit); a separate RFC, separate spec |
@@ -223,7 +223,7 @@ cannot close this spec.
 - `internal/plugins/ospf/redist_wiring.go` + `redistribute/` -- where a backbone (VPNv4) route is re-originated; the Domain decision; the Type-4-not-exported and DN-route-not-exported filters.
 - `internal/plugins/ospf/config.go` + `yang/ze-ospf-conf.yang` -- the PE-CE config surface.
 - `internal/plugins/ospf/auth_keystore.go` -- reused for the RFC 4576 §5 / RFC 4577 §6 crypto-auth recommendation.
-- `plan/post-release/features/spec-vrf-0-umbrella.md` owns the VRF stack and the L3VPN prerequisites (A-1): Phase 8a (`spec-vrf-8a-l3vpn-dataplane.md`) owns MPLS label-pop-into-VRF and `[transport, vpn]` label stacking, and Phase 8b (`spec-vrf-8b-l3vpn-pe`, closed) owns RFC 4364 Route-Target assignment and VPNv4/VPNv6 import/export, reusing the existing VPN NLRI codec.
+- `spec-vrf-0-umbrella` (closed) delivered the VRF stack and the L3VPN prerequisites (A-1): Phase 8a (`spec-vrf-8a-l3vpn-dataplane`, closed) delivered MPLS label-pop-into-VRF and `[transport, vpn]` label stacking, and Phase 8b (`spec-vrf-8b-l3vpn-pe`, closed) delivered RFC 4364 Route-Target assignment and VPNv4/VPNv6 import/export, reusing the existing VPN NLRI codec.
 
 ### Architectural Verification
 - [ ] No bypassed layers (DN LSAs flow wire -> codec -> LSDB store/flood -> SPF reader gate, the same spine as every other LSA; the gate is at route-calc, not at the LSDB)
@@ -238,7 +238,7 @@ cannot close this spec.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Full PE-CE behavior requires `network { instance }` binding, VPN route import/export, a BGP Ext-Community attach point and MPLS/sham-link forwarding | Owned by `spec-vrf-0-umbrella.md` Phases 1-3, 6, 8a (`spec-vrf-8a-l3vpn-dataplane.md`), and 8b (`spec-vrf-8b-l3vpn-pe`, closed); `vpn/register.go` already registers VPN NLRI encoding/decoding | The local slice cannot establish the backbone-dependent ACs; keep full completion blocked until Phases 8a/8b land | Prove the per-instance route and forwarding path once Phases 8a/8b are implemented; codec presence alone is insufficient | phases 8a/8b landed; awaiting ospf-ext-13 implementation |
+| A-1 | Full PE-CE behavior requires `network { instance }` binding, VPN route import/export, a BGP Ext-Community attach point and MPLS/sham-link forwarding | Delivered by `spec-vrf-0-umbrella` (closed) Phases 1-3, 6, 8a (`spec-vrf-8a-l3vpn-dataplane`, closed), and 8b (`spec-vrf-8b-l3vpn-pe`, closed); `vpn/register.go` already registers VPN NLRI encoding/decoding | The local slice cannot establish the backbone-dependent ACs; keep full completion blocked until Phases 8a/8b land | Prove the per-instance route and forwarding path once Phases 8a/8b are implemented; codec presence alone is insufficient | phases 8a/8b landed; awaiting ospf-ext-13 implementation |
 | A-2 | `OptionDN = 0x80` is the correct bit and is already wired through the OSPFv2 Options codec and `String()` | `types/options.go` (`OptionDN Options = 0x80`, `optionNames` "DN", `WriteTo`/`OptionsFromBytes`) | the bit or its codec is wrong; DN corrupts another option | `TestDNBitValueAndCodec` round-trips Options with DN through `WriteTo`/`OptionsFromBytes` | unvalidated |
 | A-3 | Setting DN on a Type 3/5 self-LSA is purely passing `opts | OptionDN`; the header round-trips Options with no other change | `internal/plugins/ospf/lsdb/origination.go` `OriginateSummary`/`OriginateExternal` write `Options: opts` verbatim | a new origination path is needed | `TestOriginateSummaryWithDN` / `TestOriginateExternalWithDN` show the bit in the originated header | unvalidated |
 | A-4 | The DN honour gate fits in the existing SPF readers, which already inspect `lsa.Header.Options` | `spf/external.go` `v4ExternalReader` already calls `lsa.Header.Options.Has(types.OptionNP)`; the Type 3 reader has the header | the gate needs new SPF plumbing | `TestExternalReaderSkipsDN` / `TestInterAreaReaderSkipsDN` | unvalidated |
@@ -595,7 +595,7 @@ those parts are specified but gated.
 | Reuse the existing OSPF auth keystore for the §5/§6 crypto-auth recommendation | a new PE-CE auth surface | RFC 4576 §5 / RFC 4577 §6 point at standard OSPF crypto auth, already present (A-8) |
 
 ## Known Limitations
-- The backbone-dependent criteria, including AC-4's VPNv4 eligibility and AC-7 through AC-12, depend on `spec-vrf-0-umbrella.md` Phases 8a (`spec-vrf-8a-l3vpn-dataplane.md`) and 8b (`spec-vrf-8b-l3vpn-pe`, closed) (A-1). The OSPF-local slice cannot close this spec.
+- The backbone-dependent criteria, including AC-4's VPNv4 eligibility and AC-7 through AC-12, depend on `spec-vrf-0-umbrella` (closed) Phases 8a (`spec-vrf-8a-l3vpn-dataplane`, closed) and 8b (`spec-vrf-8b-l3vpn-pe`, closed) (A-1). The OSPF-local slice cannot close this spec.
 - OSPFv3 PE-CE (RFC 6565) is out of scope; RFC 4576/4577 are OSPFv2-only.
 - Sham-link forwarding (per the BGP route, multi-hop TTL) belongs to Phases 8a/8b above; this spec covers the sham link's OSPF control-plane behavior.
 - Interop tests RFC 4576 DN-bit behavior against **BIRD** (`ospf-l3vpn-bird`), not FRR (FRR defines the DN bit constant but never implements RFC 4576 DN-bit handling). BIRD sets and honours DN on external (Type 5) LSAs only and does **not** check the VPN Route Tag, so Type 3/7 DN-bit and VPN Route Tag are covered by unit tests and Ze-to-Ze functional tests.

@@ -330,7 +330,7 @@ This umbrella introduces no separate daemon, server, or code outside its child s
 |----------|--------|
 | What breaks if this is wrong? | Incorrect SLA evaluation could steer policy-routed traffic to a degraded or wrong path; existing static `policy route` rules and builds without `ze_sla` are unaffected. |
 | How is it reverted? | Each child spec lands independently and reverts cleanly per child commit; removing `sla {}` and `when sla` config restores static routing immediately. |
-| Who else touches this path? | `plan/post-release/features/spec-policyroute-reload-make-before-break.md` and `plan/post-release/features/spec-vrf-0-umbrella.md` touch `internal/plugins/policyroute/`. |
+| Who else touches this path? | `plan/post-release/features/spec-policyroute-reload-make-before-break.md` and `spec-vrf-0-umbrella` (closed) touch `internal/plugins/policyroute/`. |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

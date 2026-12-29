@@ -170,7 +170,7 @@ named instances use the instance-first prefix (`show network instance <name>
 <!-- source: internal/component/config/source_address.go -- SourceAddressRegistration.SupportsNetworkInstance -->
 
 VRF / network-instance support is designed in
-[`plan/post-release/features/spec-vrf-0-umbrella.md`](../../../plan/post-release/features/spec-vrf-0-umbrella.md) (agreed
+[Network Instances](../../guide/network-instances.md) (`spec-vrf-0-umbrella`, closed; agreed
 with user), and it **adopts the instance-first form**: `show network instance
 <name> <object>` (e.g. `show network instance surfprotect route`, `show network
 instance red isis neighbor`) and matching mutating commands (`clear network
