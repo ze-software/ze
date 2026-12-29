@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/fsm/fsm_test.go::TestFSMTransitionMatrix",
     "unit-sha": "897cb80e504bb312",
     "claim-sha": "f479f7b0acb43f8a",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/fsm/fsm.go::Handle",
-    "producer-sha": "2ffd8b034483c3b8",
-    "break": "body of Handle replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::handleBackup",
+    "producer-sha": "a5b4f25413866b3b",
+    "break": "line 183: \"StopTimers{},\" -\u003e \"StopTimers{}, SendAdvertZeroPriority{},\""
   },
   {
     "rid": "RFC5798-6.4.3-8",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/fsm/fsm_test.go::TestFSMTransitionMatrix",
     "unit-sha": "897cb80e504bb312",
     "claim-sha": "261500750b3b53f3",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/fsm/fsm.go::Handle",
-    "producer-sha": "2ffd8b034483c3b8",
-    "break": "body of Handle replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::handleMaster",
+    "producer-sha": "5dfefc212b6929d6",
+    "break": "line 278: \"SendAdvertZeroPriority{}\" -\u003e \"SendAdvert{Priority: i.cfg.Priority, AdvertIntervalMs: i.cfg.AdvertIntervalMs}\""
   }
 ]

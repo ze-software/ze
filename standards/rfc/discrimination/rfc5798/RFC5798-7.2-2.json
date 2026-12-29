@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/packet/packet_test.go::TestConstants",
     "unit-sha": "158a95e70e82872d",
     "claim-sha": "f9ceb1760beac11a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/packet.go::VirtualMAC",
     "producer-sha": "cdd77c9a8bee9c78",
-    "break": "body of VirtualMAC replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 104: \"vrid\" -\u003e \"0\""
   },
   {
     "rid": "RFC5798-7.2-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go::TestTxAdvertV4OnWire",
     "unit-sha": "2c1808e9d4f25ccb",
     "claim-sha": "e645f83cec8402c4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/transport/backend_linux.go::openV4",
-    "producer-sha": "f69e23ac69cc1202",
-    "break": "body of openV4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "6d76c2007195894d",
+    "break": "line 164: \"li.macvlanName\" -\u003e \"li.parentName\""
   },
   {
     "rid": "RFC5798-7.2-2",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go::TestTxAdvertV6OnWire",
     "unit-sha": "3f7ec5e29f9887ff",
     "claim-sha": "f21a7da1e63c32c4",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/transport/backend_linux.go::openV6",
-    "producer-sha": "f8b193c5e6aef01e",
-    "break": "body of openV6 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/packet.go::VirtualMAC",
+    "producer-sha": "cdd77c9a8bee9c78",
+    "break": "line 104: \"vrid\" -\u003e \"0\""
   }
 ]

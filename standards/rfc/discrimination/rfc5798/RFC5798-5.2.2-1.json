@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV3IPv4",
     "unit-sha": "5396972928842192",
     "claim-sha": "9e118a348bc225ac",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
     "producer-sha": "76516cb47bf2201c",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 152: \"!=\" -\u003e \"==\""
   },
   {
     "rid": "RFC5798-5.2.2-1",

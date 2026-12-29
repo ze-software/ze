@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestValidateIPv6LinkLocal",
     "unit-sha": "87cf25eae1f17903",
     "claim-sha": "56ec6c523e1b7cea",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::validateGroup",
-    "producer-sha": "21cf349636cd79ec",
-    "break": "body of validateGroup replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5409ecfc238c2292",
+    "break": "line 702: \" \u0026\u0026 !g.VIPs[0].IsLinkLocalUnicast()\" -\u003e \"\""
   },
   {
     "rid": "RFC5798-5.2.9-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestValidateIPv6LinkLocal",
     "unit-sha": "87cf25eae1f17903",
     "claim-sha": "ed0d32b29431a2bb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::validateGroup",
-    "producer-sha": "21cf349636cd79ec",
-    "break": "body of validateGroup replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5409ecfc238c2292",
+    "break": "line 702: \"!g.VIPs[0].IsLinkLocalUnicast()\" -\u003e \"false\""
   },
   {
     "rid": "RFC5798-5.2.9-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/vrrp/rfc5798_tx_order_test.go::TestAdvertParamsIPv6LeadWithLinkLocal",
     "unit-sha": "76067edb2e5cf162",
     "claim-sha": "042d12fe6061f9df",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::doSendAdvert",
     "producer-sha": "35341f2b3789c6d3",
-    "break": "body of doSendAdvert replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 586: \"in.spec.VIPs\" -\u003e \"append([]netip.Addr{in.spec.VIPs[len(in.spec.VIPs)-1]}, in.spec.VIPs[:len(in.spec.VIPs)-1]...)\""
   },
   {
     "rid": "RFC5798-5.2.9-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/vrrp/transport/rfc5798_linklocal_first_test.go::TestSendAdvertIPv6LeadsWithLinkLocal",
     "unit-sha": "26c94e573468151c",
     "claim-sha": "7b8cea25764e385e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/transport/transport.go::encodeLocked",
     "producer-sha": "cf0664c9c920f778",
-    "break": "body of encodeLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 552: \"p.VIPs\" -\u003e \"append([]netip.Addr{p.VIPs[len(p.VIPs)-1]}, p.VIPs[:len(p.VIPs)-1]...)\""
   }
 ]

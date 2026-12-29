@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/backupfilter_test.go::TestBackupDiscardFollowsTheState",
     "unit-sha": "658cdb6974c316f4",
     "claim-sha": "4b985963aa96bdad",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::doInstallVIPs",
-    "producer-sha": "7dcfb354bd5f883b",
-    "break": "body of doInstallVIPs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "de3bea5009278b5e",
+    "break": "line 657: \"in.clearBackupDiscard()\" -\u003e \"_ = in.dev\""
   },
   {
     "rid": "RFC5798-6.4.2-4",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/backupfilter_test.go::TestBackupDiscardFollowsTheState",
     "unit-sha": "658cdb6974c316f4",
     "claim-sha": "99ff2ae4c5c73a90",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::doRemoveVIPs",
-    "producer-sha": "56c540710ac7b109",
-    "break": "body of doRemoveVIPs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f55b4e362422968f",
+    "break": "line 706: \"in.setBackupDiscard()\" -\u003e \"_ = in.dev\""
   },
   {
     "rid": "RFC5798-6.4.2-4",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/vrrp/vmac_state_integration_linux_test.go::TestVRRPBackupDoesNotForwardVirtualMACFrames",
     "unit-sha": "c3053cc85224f5d3",
     "claim-sha": "418435b3da834a0f",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/backupfilter.go::backupFilterTables",
-    "producer-sha": "5e8bd312a7a53e84",
-    "break": "body of backupFilterTables replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/backupfilter.go::backupDiscardTerm",
+    "producer-sha": "04f1c879d87bf79a",
+    "break": "line 159: \"firewall.Drop{}\" -\u003e \"firewall.Accept{}\""
   },
   {
     "rid": "RFC5798-6.4.2-4",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/vrrp/vmac_state_integration_linux_test.go::TestVRRPBackupDoesNotForwardVirtualMACFrames",
     "unit-sha": "c3053cc85224f5d3",
     "claim-sha": "2ebf95de8505afdc",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/backupfilter.go::backupFilterTables",
-    "producer-sha": "5e8bd312a7a53e84",
-    "break": "body of backupFilterTables replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/dataplane_linux.go::vmacSysctls",
+    "producer-sha": "cdb86e7adeaf0df1",
+    "break": "line 83: \"{ipv4Conf(vmac, \\\"rp_filter\\\"), \\\"0\\\"},\" -\u003e \"{ipv4Conf(vmac, \\\"rp_filter\\\"), \\\"0\\\"}, {ipv4Conf(vmac, \\\"forwarding\\\"), \\\"0\\\"},\""
   }
 ]

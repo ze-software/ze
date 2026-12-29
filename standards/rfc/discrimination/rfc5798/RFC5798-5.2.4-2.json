@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestBoundaryPriority",
     "unit-sha": "4fb5968ef199ba8d",
     "claim-sha": "70cfae019a4e4059",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::validateGroup",
-    "producer-sha": "21cf349636cd79ec",
-    "break": "body of validateGroup replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5409ecfc238c2292",
+    "break": "line 681: \"g.Priority == ownerPriority\" -\u003e \"g.Priority \u003e= ownerPriority-1\""
   },
   {
     "rid": "RFC5798-5.2.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestBoundaryPriority",
     "unit-sha": "4fb5968ef199ba8d",
     "claim-sha": "a2c6fb98add7801a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::validateGroup",
-    "producer-sha": "21cf349636cd79ec",
-    "break": "body of validateGroup replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5409ecfc238c2292",
+    "break": "line 681: \"g.Priority == 0 || g.Priority == ownerPriority\" -\u003e \"false \u0026\u0026 (g.Priority == 0 || g.Priority == ownerPriority)\""
   },
   {
     "rid": "RFC5798-5.2.4-2",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestEffectivePriorityWithTracking",
     "unit-sha": "54c31fff0fef51dd",
     "claim-sha": "04ccab5ad87a87fb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::EffectivePriority",
     "producer-sha": "6cbc3832c7c5ed6c",
-    "break": "body of EffectivePriority replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 215: \"backupPriorityMin\" -\u003e \"0\""
   }
 ]

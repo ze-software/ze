@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/proxyarp_test.go::TestNoProxyARPOnVRRPInterfaceAccepted",
     "unit-sha": "1f81b34a80c869c1",
     "claim-sha": "9d38163dda6793f5",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/proxyarp.go::validateNoProxyARP",
-    "producer-sha": "06bc6187f690b427",
-    "break": "body of validateNoProxyARP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/proxyarp.go::walkProxyARPUnits",
+    "producer-sha": "d76c4eff1c41941d",
+    "break": "line 147: \"source == \\\"\\\"\" -\u003e \"false \u0026\u0026 source == \\\"\\\"\""
   },
   {
     "rid": "RFC5798-8.1.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/proxyarp_test.go::TestProxyARPOnVRRPInterfaceRefused",
     "unit-sha": "9fc662192a8b298f",
     "claim-sha": "3cee7cb968139010",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/proxyarp.go::validateNoProxyARP",
     "producer-sha": "06bc6187f690b427",
-    "break": "body of validateNoProxyARP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 109: \"err != nil\" -\u003e \"false \u0026\u0026 err != nil\""
   }
 ]

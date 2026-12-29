@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/acceptfilter_test.go::TestActiveAddressOwnerAcceptsWhateverAcceptModeSays",
     "unit-sha": "8997a5436245d6da",
     "claim-sha": "201db5ea043c9ad7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::EffectiveAcceptMode",
     "producer-sha": "4c01765b8b2b548e",
-    "break": "body of EffectiveAcceptMode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 225: \"g.IsOwner || \" -\u003e \"\""
   },
   {
     "rid": "RFC5798-6.4.3-6",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/acceptfilter_test.go::TestActiveNonOwnerWithAcceptModeFalseSuppressesLocalDelivery",
     "unit-sha": "5c2869c915aa5684",
     "claim-sha": "f6dd1cb198897b4e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::doInstallVIPs",
-    "producer-sha": "7dcfb354bd5f883b",
-    "break": "body of doInstallVIPs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "de3bea5009278b5e",
+    "break": "line 633: \"vips, accept)\" -\u003e \"vips, true)\""
   },
   {
     "rid": "RFC5798-6.4.3-6",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/vrrp/acceptfilter_test.go::TestActiveNonOwnerWithAcceptModeTrueAcceptsLocalDelivery",
     "unit-sha": "74a6060b135cb411",
     "claim-sha": "ae22e4c7c2971f32",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::doInstallVIPs",
-    "producer-sha": "7dcfb354bd5f883b",
-    "break": "body of doInstallVIPs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "de3bea5009278b5e",
+    "break": "line 633: \"vips, accept)\" -\u003e \"vips, false)\""
   }
 ]

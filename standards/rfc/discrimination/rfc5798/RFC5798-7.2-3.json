@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go::TestTxAdvertV4OnWire",
     "unit-sha": "2c1808e9d4f25ccb",
     "claim-sha": "1d9bf1f1f7f690af",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/transport/transport.go::resolveParentPrimaryV4",
     "producer-sha": "93e7bfe0ac1b9d0c",
-    "break": "body of resolveParentPrimaryV4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 657: \"for _, a := range addrs {\" -\u003e \"for i := range addrs { a := addrs[len(addrs)-1-i];\""
   },
   {
     "rid": "RFC5798-7.2-3",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go::TestTxAdvertV6OnWire",
     "unit-sha": "3f7ec5e29f9887ff",
     "claim-sha": "c57823c02d829d32",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/transport/backend_linux.go::macvlanLinkLocal",
-    "producer-sha": "2d43fc431a81100c",
-    "break": "body of macvlanLinkLocal replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/transport/backend_linux.go::SendAdvert",
+    "producer-sha": "9265e212af6e45ac",
+    "break": "line 290: \"oob := pktinfoOOB(src.As16(), li.macvlanIf)\" -\u003e \"_ = unix.SetsockoptInt(li.txFD, unix.IPPROTO_IPV6, unix.IPV6_FREEBIND, 1); oob := pktinfoOOB(src.Next().As16(), li.macvlanIf)\""
   },
   {
     "rid": "RFC5798-7.2-3",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/vrrp/transport/transport_test.go::TestSendAdvertNoLinkLocalSkipsAndCounts",
     "unit-sha": "2c95ea4b4c17a475",
     "claim-sha": "4baf257cb8ca0668",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/transport/transport.go::SendAdvert",
     "producer-sha": "77a350ddcd603626",
-    "break": "body of SendAdvert replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 404: \"packetError(reasonNoLinkLocal)\" -\u003e \"advertSent()\""
   },
   {
     "rid": "RFC5798-7.2-3",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/vrrp/transport/transport_test.go::TestSendAdvertNoPrimaryV4SkipsAndCounts",
     "unit-sha": "957a6a3ed82bbf08",
     "claim-sha": "7029b10f408f505f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/transport/transport.go::encodeLocked",
     "producer-sha": "cf0664c9c920f778",
-    "break": "body of encodeLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 566: \"if !inst.v4Src.Is4() {\" -\u003e \"if !inst.v4Src.Is4() { inst.v4Src = netip.IPv4Unspecified() }; if false {\""
   },
   {
     "rid": "RFC5798-7.2-3",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/vrrp/transport/transport_test.go::TestSendAdvertUsesParentPrimaryV4Source",
     "unit-sha": "de3677b4dc6d6ca4",
     "claim-sha": "4bf67183bf19c05d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/transport/transport.go::resolveParentPrimaryV4",
     "producer-sha": "93e7bfe0ac1b9d0c",
-    "break": "body of resolveParentPrimaryV4 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 663: \"ip, nil\" -\u003e \"ip.Next(), nil\""
   }
 ]

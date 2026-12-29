@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/fsm/fsm_test.go::TestFSMTransitionMatrix",
     "unit-sha": "897cb80e504bb312",
     "claim-sha": "fd51c7cf90e38f51",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/fsm/fsm.go::Handle",
-    "producer-sha": "2ffd8b034483c3b8",
-    "break": "body of Handle replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::backupAdvert",
+    "producer-sha": "9129ff7404022734",
+    "break": "line 223: \"!i.cfg.Preempt\" -\u003e \"false \u0026\u0026 !i.cfg.Preempt\""
   },
   {
     "rid": "RFC5798-6.4.2-10",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/fsm/fsm_test.go::TestFSMTransitionMatrix",
     "unit-sha": "897cb80e504bb312",
     "claim-sha": "cfd38112ffd6ca07",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/fsm/fsm.go::Handle",
-    "producer-sha": "2ffd8b034483c3b8",
-    "break": "body of Handle replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/fsm/fsm.go::backupAdvert",
+    "producer-sha": "9129ff7404022734",
+    "break": "line 223: \"!i.cfg.Preempt\" -\u003e \"true || !i.cfg.Preempt\""
   }
 ]

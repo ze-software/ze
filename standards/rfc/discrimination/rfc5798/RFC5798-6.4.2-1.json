@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/instance_test.go::TestInstanceOwnerStartupGoesMaster",
     "unit-sha": "27da7c1ca0de1842",
     "claim-sha": "fa67728939a16987",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::doInstallVIPs",
-    "producer-sha": "7dcfb354bd5f883b",
-    "break": "body of doInstallVIPs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "de3bea5009278b5e",
+    "break": "line 651: \"in.deps.installVIPs(in.dev, in.own, in.spec.vipCIDRs(vips))\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC5798-6.4.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/instance_test.go::TestInstanceStartupNonOwnerGoesBackup",
     "unit-sha": "a595e8f95fb28ae6",
     "claim-sha": "31ede99ca1a84b47",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::execute",
     "producer-sha": "730531e0948fb65d",
-    "break": "body of execute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 550: \"in.masterDown = \" -\u003e \"in.doInstallVIPs(in.spec.VIPs); in.masterDown = \""
   }
 ]

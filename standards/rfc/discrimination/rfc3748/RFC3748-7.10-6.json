@@ -28,9 +28,9 @@
     "unit-sha": "2f35b9001ff0e8e5",
     "claim-sha": "2fc1c8669aea41bc",
     "route": "mutant",
-    "producer": "internal/core/eap/eap.go::handleMethod",
-    "producer-sha": "fcb74148a4de64e4",
-    "break": "line 659: \"s.emsk = result.emsk\" -\u003e \"_ = result.emsk\""
+    "producer": "internal/core/eap/eap.go::Close",
+    "producer-sha": "98a23acfc38ff38f",
+    "break": "line 480: \"clear(s.emsk[:])\" -\u003e \"_ = s.emsk\""
   },
   {
     "rid": "RFC3748-7.10-6",
@@ -50,9 +50,9 @@
     "unit-sha": "a5574cf90bb6f499",
     "claim-sha": "baa5d7cb0675db88",
     "route": "mutant",
-    "producer": "internal/core/eap/eap_mschapv2.go::handleSuccessAck",
-    "producer-sha": "4df568dbbfa1120b",
-    "break": "line 293: \"m.emsk\" -\u003e \"[64]byte{}\""
+    "producer": "internal/core/eap/eap.go::Close",
+    "producer-sha": "98a23acfc38ff38f",
+    "break": "line 480: \"clear(s.emsk[:])\" -\u003e \"_ = s.emsk\""
   },
   {
     "rid": "RFC3748-7.10-6",
