@@ -27,10 +27,10 @@
     "unit": "internal/plugins/fib/kernel/rfc3032_mplsentry_test.go::TestHandleMPLSEntryPushImplicitNull",
     "unit-sha": "f2c707f25ae36525",
     "claim-sha": "e4fff422ba51863d",
-    "route": "revert",
-    "producer": "internal/plugins/fib/kernel/mplsentry.go::addMPLSEntryLocked",
-    "producer-sha": "937fcd39d1d12f4e",
-    "break": "body of addMPLSEntryLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/mplscontext.go::addMPLSPushLocked",
+    "producer-sha": "9fa7c357845f87c6",
+    "break": "line 42: \"Labels: e.OutLabels\" -\u003e \"Labels: append([]uint32{3}, e.OutLabels...)\""
   },
   {
     "rid": "RFC3032-2.1-1",
