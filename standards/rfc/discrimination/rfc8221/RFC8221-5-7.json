@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go::TestRFC8221ESPMandatoryCiphersInstall",
     "unit-sha": "a8a0618b8888dd88",
     "claim-sha": "8af2c44c7aece6e8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmEncName",
     "producer-sha": "c7b49695c4001ffe",
-    "break": "body of xfrmEncName replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1350: \"return name, nil\" -\u003e \"return name[:0] + xfrmEncNames[encAlgNull], nil\""
   },
   {
     "rid": "RFC8221-5-7",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go::TestRFC8221ESPMandatoryCiphersInstall",
     "unit-sha": "a8a0618b8888dd88",
     "claim-sha": "5f85519428a68010",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmEncName",
     "producer-sha": "c7b49695c4001ffe",
-    "break": "body of xfrmEncName replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1345: \"if !ok {\" -\u003e \"if !ok { return xfrmEncAESCBC, nil }; if !ok {\""
   }
 ]

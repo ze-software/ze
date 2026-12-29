@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go::TestRFC8221ESPEncryptionIsAuthenticated",
     "unit-sha": "7824b19990752333",
     "claim-sha": "4f0232368e21ef93",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/config.go::parseESPProposal",
-    "producer-sha": "9004a36a22f75722",
-    "break": "body of parseESPProposal replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "58e54f23623b94c8",
+    "break": "line 401: \"p.Hash = h\" -\u003e \"_ = h\""
   },
   {
     "rid": "RFC8221-4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go::TestRFC8221ESPEncryptionIsAuthenticated",
     "unit-sha": "7824b19990752333",
     "claim-sha": "999b1bf3f8b4e024",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/config.go::parseESPProposal",
-    "producer-sha": "9004a36a22f75722",
-    "break": "body of parseESPProposal replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "58e54f23623b94c8",
+    "break": "line 402: \"case !enc.IsAEAD():\" -\u003e \"case !enc.IsAEAD() \u0026\u0026 false:\""
   }
 ]
