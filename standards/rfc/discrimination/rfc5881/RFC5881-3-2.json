@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5881_first_packet_binding_test.go::TestRFC5881FirstPacketBoundToRemoteInterfaceAndProtocol",
     "unit-sha": "3d14b21b71d9bf48",
     "claim-sha": "76b383e369efe504",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::handleInbound",
-    "producer-sha": "6a8928f10b96dc7f",
-    "break": "body of handleInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "9dbdcd4d909d3ff1",
+    "break": "line 132: \"index := firstPacketObserved(in)\" -\u003e \"index := firstPacketObserved(in); index.iface = \\\"\\\"\""
   },
   {
     "rid": "RFC5881-3-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5881_first_packet_binding_test.go::TestRFC5881FirstPacketBoundToRemoteInterfaceAndProtocol",
     "unit-sha": "3d14b21b71d9bf48",
     "claim-sha": "d38c1cb79265f019",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::handleInbound",
-    "producer-sha": "6a8928f10b96dc7f",
-    "break": "body of handleInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "9dbdcd4d909d3ff1",
+    "break": "line 151: \"l.serving = entry\" -\u003e \"l.serving = entry; if c.YourDiscriminator == 0 { for _, other := range l.entries { if other != entry \u0026\u0026 other.machine.PeerAddr() == in.From { _ = other.machine.Receive(c) } } }\""
   },
   {
     "rid": "RFC5881-3-2",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bfd/engine/rfc5881_test.go::TestRFC5881FirstPacketMatchesByTuple",
     "unit-sha": "30662db0eae0fa96",
     "claim-sha": "3891362651e294ac",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::handleInbound",
-    "producer-sha": "6a8928f10b96dc7f",
-    "break": "body of handleInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "9dbdcd4d909d3ff1",
+    "break": "line 132: \"index := firstPacketObserved(in)\" -\u003e \"index := firstPacketObserved(in); index.iface = \\\"\\\"\""
   },
   {
     "rid": "RFC5881-3-2",
@@ -71,9 +71,9 @@
     "unit": "internal/component/bfd/engine/rfc5881_test.go::TestRFC5881FirstPacketWrongSourceDropped",
     "unit-sha": "94e0727348755163",
     "claim-sha": "48d03f8273490cb8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::handleInbound",
-    "producer-sha": "6a8928f10b96dc7f",
-    "break": "body of handleInbound replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "9dbdcd4d909d3ff1",
+    "break": "line 132: \"index := firstPacketObserved(in)\" -\u003e \"index := firstPacketObserved(in); for known := range l.byKey { index.peer = known.peer }\""
   }
 ]

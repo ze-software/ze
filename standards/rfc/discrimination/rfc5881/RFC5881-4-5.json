@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/rfc5881_wire_port_linux_test.go::TestRFC5881EchoSentToPort3785OnTheWire",
     "unit-sha": "f7246dcec0cd6d26",
     "claim-sha": "301cadfc9d23b54f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/transport/udp.go::destination",
     "producer-sha": "ed6f4947370582ff",
-    "break": "body of destination replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 487: \"int(u.Bind.Port())\" -\u003e \"int(u.Bind.Port()) + 1\""
   }
 ]

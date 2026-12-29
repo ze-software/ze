@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/enabled_test.go::TestRFC5881ClientMultiHopPassiveProfileAccepted",
     "unit-sha": "68ae703a590c0915",
     "claim-sha": "58a1c11e183d2b8b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/config.go::permitsMode",
     "producer-sha": "48dd0409b4f1c92c",
-    "break": "body of permitsMode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 691: \"if mode == api.SingleHop {\" -\u003e \"if mode == api.SingleHop || p.passive {\""
   },
   {
     "rid": "RFC5881-3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/enabled_test.go::TestRFC5881ClientSingleHopPassiveProfileRefused",
     "unit-sha": "06eb168cc28a2666",
     "claim-sha": "8c55ebbe8f48508b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/config.go::permitsMode",
     "producer-sha": "48dd0409b4f1c92c",
-    "break": "body of permitsMode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 697: \"if p.passive {\" -\u003e \"if p.passive \u0026\u0026 false {\""
   },
   {
     "rid": "RFC5881-3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/rfc5881_test.go::TestRFC5881SingleHopActiveProfileAccepted",
     "unit-sha": "6a03b635eed9bbbd",
     "claim-sha": "13625d09ad833b67",
-    "route": "revert",
-    "producer": "internal/component/bfd/config.go::validate",
-    "producer-sha": "feaa1be7745fbabb",
-    "break": "body of validate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/config.go::applyTo",
+    "producer-sha": "61e0c06414dc4bdd",
+    "break": "line 716: \"req.Passive = p.passive\" -\u003e \"req.Passive = p.passive || req.Mode == api.SingleHop\""
   },
   {
     "rid": "RFC5881-3-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bfd/rfc5881_test.go::TestRFC5881SingleHopPassiveProfileRejected",
     "unit-sha": "b1d3a3368501cd8f",
     "claim-sha": "ffa51a526617d100",
-    "route": "revert",
-    "producer": "internal/component/bfd/config.go::validate",
-    "producer-sha": "feaa1be7745fbabb",
-    "break": "body of validate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/config.go::permitsMode",
+    "producer-sha": "48dd0409b4f1c92c",
+    "break": "line 697: \"if p.passive {\" -\u003e \"if p.passive \u0026\u0026 false {\""
   }
 ]

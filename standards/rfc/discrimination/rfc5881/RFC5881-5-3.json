@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go::TestRFC5881AuthenticatedControlBelow255IsDiscardedOffTheWire",
     "unit-sha": "6ebb3fe9b4eacb2f",
     "claim-sha": "da025482d7dae162",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::passesTTLGate",
     "producer-sha": "1fb7bea19248a34f",
-    "break": "body of passesTTLGate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 231: \"return in.TTL == 255\" -\u003e \"return in.TTL \u003e= 254\""
   },
   {
     "rid": "RFC5881-5-3",

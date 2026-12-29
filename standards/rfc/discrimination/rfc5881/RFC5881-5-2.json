@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5881_ttl_demux_test.go::TestRFC5881TTL255ReachesTheSessionOnBothDemuxPaths",
     "unit-sha": "e2efc4f03b703756",
     "claim-sha": "5e2bd1831e66eba9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::passesTTLGate",
     "producer-sha": "1fb7bea19248a34f",
-    "break": "body of passesTTLGate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 231: \"return in.TTL == 255\" -\u003e \"return in.TTL == 255 \u0026\u0026 false\""
   },
   {
     "rid": "RFC5881-5-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5881_ttl_demux_test.go::TestRFC5881TTLNot255DiscardedOnBothDemuxPaths",
     "unit-sha": "18a862acdc5aa5f3",
     "claim-sha": "77c6dc9f6f5a46ad",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::passesTTLGate",
     "producer-sha": "1fb7bea19248a34f",
-    "break": "body of passesTTLGate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 231: \"return in.TTL == 255\" -\u003e \"return in.TTL \u003e= 254\""
   },
   {
     "rid": "RFC5881-5-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/engine/rfc5881_ttl_test.go::TestTTLGateSingleHop",
     "unit-sha": "97921ac1c8e7b524",
     "claim-sha": "21245b27774ef88d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::passesTTLGate",
     "producer-sha": "1fb7bea19248a34f",
-    "break": "body of passesTTLGate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 231: \"return in.TTL == 255\" -\u003e \"return in.TTL \u003e= 254\""
   },
   {
     "rid": "RFC5881-5-2",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bfd/engine/rfc5881_ttl_test.go::TestTTLGateSingleHop",
     "unit-sha": "97921ac1c8e7b524",
     "claim-sha": "2e8350e93bec740a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/loop.go::passesTTLGate",
     "producer-sha": "1fb7bea19248a34f",
-    "break": "body of passesTTLGate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 231: \"return in.TTL == 255\" -\u003e \"return in.TTL == 255 \u0026\u0026 false\""
   }
 ]

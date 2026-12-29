@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/engine/rfc5881_echo_test.go::TestEchoRoundTrip",
     "unit-sha": "de8d776d1e961c79",
     "claim-sha": "a2632ed998968b2f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/echo.go::sendEchoLocked",
     "producer-sha": "134f1b55bad7c6d1",
-    "break": "body of sendEchoLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 106: \"if err := l.echoTransport.Send(out); err != nil {\" -\u003e \"_ = out; if err := error(nil); err != nil {\""
   },
   {
     "rid": "RFC5881-4-8",
