@@ -26,6 +26,11 @@ Items homed here (zero items dropped; all other legacy `spec-finish-l2tp` items 
 3. **offline-show-tunnels `.ci` (L194):** Add a `.ci` functional test exercising the `ze l2tp show tunnels` SSH client credentials round-trip (including `--user`/`-u` and `forwardToDaemon` in `internal/component/l2tp/cli/show.go`, complementing `test/plugin/l2tp-tunnels-show.ci` which queries the daemon through an external TLS plugin).
 4. **PPPoE-at-scale interop (from `spec-finish-l2tp` scale item):** Add a many-sessions PPPoE interop scenario driving `pppd` 2.5.5's `pppoe` plugin (one `pppd` per session on its own macvlan, reusing the maintained LAC image), verifying distinct addresses, routes, traffic, and targeted teardown. Read `pppd/plugins/pppoe/discovery.c` at pppd 2.5.5 before designing assertions.
 
+Two product defects added on 2026-12-29, found by reading the code and not reproduced yet (rows in `plan/journal/replacement-written-before-it-is-validated.md` and `plan/journal/validated-value-discarded-by-its-caller.md`):
+
+5. **Any sender can move a tunnel's peer address:** `handle` (`internal/component/l2tp/reactor.go`) takes the source of any control datagram that names a known local tunnel ID as the tunnel's peer address, before the sequence numbers are checked. Tunnel IDs count up from the listener port, so they are easy to guess. The code comments call this a tolerance of a peer behind a NAT that rebinds; the design decides what of that tolerance stays.
+6. **A dialed tunnel accepts any protocol version:** `handleSCCRP` (`internal/component/l2tp/tunnel_initiator.go`) never reads the Protocol Version that `parseSCCRP` decoded.
+
 ## Required Reading
 
 ### Architecture Docs
@@ -105,6 +110,8 @@ Items homed here (zero items dropped; all other legacy `spec-finish-l2tp` items 
 | AC-2 | `accel-ppp` L2TP LAC scenario (L162) | LCP reaches Opened with negotiated MTU verified against peer | (define at design time) |
 | AC-3 | `ze l2tp show tunnels` SSH-credentials `.ci` (L194) | Authenticated CLI round-trip returns live tunnel state and supports `--user`/`-u` | (define at design time) |
 | AC-4 | Multi-session PPPoE scale scenario | Multiple `pppd` PPPoE clients on distinct macvlans establish, pass traffic, and tear down independently | (define at design time) |
+| AC-5 | A control datagram from another address names a live tunnel's ID, with sequence numbers that are out of window, a duplicate, or in order | Ze sends every later control message of the tunnel to the address the tunnel was established with. RFC 2661 Section 8.1: "Once the source and destination ports and addresses are established, they MUST remain static for the life of the tunnel." | (define at design time) |
+| AC-6 | Ze dials a tunnel and the SCCRP carries a Protocol Version other than 1.0 | Ze sends a StopCCN and the tunnel does not establish (RFC 2661 Section 7.2.1, row `RFC2661-7.2.1-1`); a tagged test covers the dialing side | (define at design time) |
 
 ## 🧪 TDD Test Plan
 
@@ -117,6 +124,13 @@ Items homed here (zero items dropped; all other legacy `spec-finish-l2tp` items 
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | (define at design time) | `test/l2tp/`, `test/interop-l2tp/`, `test/interop-pppoe/` | L44, L162, L194, PPPoE-at-scale | |
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `replacement-written-before-it-is-validated.md` | 2026-12-29 | L2TP `handle` (`internal/component/l2tp/reactor.go`) |
+| `validated-value-discarded-by-its-caller.md` | 2026-12-29 | L2TP `handleSCCRP` (`internal/component/l2tp/tunnel_initiator.go`) |
 
 ## Files to Modify
 - (define at design time)
