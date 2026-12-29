@@ -870,7 +870,7 @@ func (r *AdjRIBInManager) reportPeerUpReplayFailure(peer receivedPeer, peerAddre
 	reason := reasonBuf.Reset().Str(kind).Str(" failed: ").Err(err).String()
 	r.recordReplayFailure(peer, reason)
 
-	fix := fixResetBGPPeer(peerAddress)
+	fix := fixResetBGPPeerInInstance(r.networkInstance, peerAddress)
 	var msgBuf textbuf.Buffer
 	msg := fitReportText(
 		msgBuf.Reset().Str("adj-rib-in: peer-up ").Str(reason).
@@ -928,7 +928,7 @@ func (r *AdjRIBInManager) signalSessionReady(peer receivedPeer, peerAddress stri
 	command := tb.Reset().Str("request peer ").Str(peerAddress).Str(" plugin session ready session ").Uint(initialReplay).String()
 	if err := r.sendSessionReady(ctx, command); err != nil {
 		r.recordSessionReadyFailure(peer, initialReplay, err)
-		fix := fixResetBGPPeer(peerAddress)
+		fix := fixResetBGPPeerInInstance(r.networkInstance, peerAddress)
 		var msgBuf textbuf.Buffer
 		msg := fitReportText(
 			msgBuf.Reset().Str("adj-rib-in: session-ready report for peer ").Str(peerAddress).
@@ -1479,7 +1479,7 @@ func (r *AdjRIBInManager) relayRoutesTo(input rpc.RelayStoredRouteInput) error {
 		if err := r.relayChunk(ctx, chunk); err != nil {
 			logger().Warn("relay-stored-route failed",
 				"code", codeDoctorBGPPeerUpReplayIncomplete,
-				"fix", fixResetBGPPeer(destination),
+				"fix", fixResetBGPPeerInInstance(r.networkInstance, destination),
 				"peer", destination, "routes", len(routes),
 				"chunk-start", start, "chunk-routes", end-start, "error", err)
 			return err

@@ -113,13 +113,10 @@ type sessionReadySample struct {
 	record sessionReadyFailure
 }
 
-// fixResetBGPPeer returns the exact peer reset command for peer alone on one
-// line. Only a new session starts another replay and another session-ready
-// report, and subcode 4 is the Cease subcode Administrative Reset (RFC 4486).
-func fixResetBGPPeer(peer string) string {
-	return fixResetBGPPeerInInstance("", peer)
-}
-
+// fixResetBGPPeerInInstance returns the exact reset command for peer of network
+// instance inst, "" for the default, alone on one line. Only a new session starts
+// another replay and another session-ready report, and subcode 4 is the Cease
+// subcode Administrative Reset (RFC 4486).
 func fixResetBGPPeerInInstance(inst, peer string) string {
 	var tb textbuf.Buffer
 	tb.Str("ze request ")

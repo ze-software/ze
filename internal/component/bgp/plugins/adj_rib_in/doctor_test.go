@@ -423,7 +423,7 @@ func TestDoctorAdjRIBInPeerUpReplayIncomplete(t *testing.T) {
 	})
 	q.Flush()
 
-	wantFix := fixResetBGPPeer(targetPeer.String())
+	wantFix := fixResetBGPPeerInInstance("", targetPeer.String())
 	findings := r.runtimeDoctorCheck()
 	require.Len(t, findings, 1)
 	assert.Equal(t, codeDoctorBGPPeerUpReplayIncomplete, findings[0].Code)
@@ -486,7 +486,7 @@ func TestDoctorAdjRIBInSessionReadyFailed(t *testing.T) {
 	})
 	q.Flush()
 
-	wantFix := fixResetBGPPeer(targetPeer.String())
+	wantFix := fixResetBGPPeerInInstance("", targetPeer.String())
 	findings := r.runtimeDoctorCheck()
 	require.Len(t, findings, 1)
 	assert.Equal(t, codeDoctorBGPSessionReadyFailed, findings[0].Code)
@@ -521,6 +521,32 @@ func TestDoctorAdjRIBInSessionReadyFailed(t *testing.T) {
 		State:       rpc.SessionStateDown,
 	})
 	assert.Empty(t, r.runtimeDoctorCheck())
+}
+
+// TestDoctorPeerResetFixNamesTheInstance fails the replay and the session-ready
+// report of a peer in network instance red.
+//
+// VALIDATES: the command of each report resets the peer of red.
+// PREVENTS: an operator who runs the printed command and resets the peer of the
+// default instance at the same address.
+// MUTATION: reportPeerUpReplayFailure or signalSessionReady with instance "".
+func TestDoctorPeerResetFixNamesTheInstance(t *testing.T) {
+	r := newTestManager(t)
+	r.networkInstance = "red"
+	pub, q := startDoctorIssueQueue(t, r)
+	address := netip.MustParseAddr("10.0.0.4")
+	failed := errors.New("refused")
+	r.dispatchSessionReady = func(context.Context, string) error { return failed }
+
+	r.reportPeerUpReplayFailure(receivedPeer{address: address}, address.String(), "route replay", 1, failed)
+	r.signalSessionReady(receivedPeer{address: address}, address.String(), 13)
+	q.Flush()
+
+	issues := snapshotDoctorIssues(pub)
+	require.Len(t, issues, 2)
+	for _, issue := range issues {
+		assert.Equal(t, "ze request network instance red peer 10.0.0.4 teardown 4", issue.Fix, issue.Code)
+	}
 }
 
 // TestDoctorAdjRIBInRuntimeCheckBothTransports proves A-1 / AC-71 for

@@ -38,18 +38,25 @@ This work also fixed faults in how Ze handles stale routes:
 - A committed export policy change now also applies to the routes that a route server or route reflector keeps for a neighbour whose session has ended.
 - `request bgp rib attach-community` makes stale routes least preferred only when the community is LLGR_STALE. Before, any community did.
 - When a session enters ordinary graceful restart, Ze no longer sends its unchanged routes to every neighbour again.
+- A commit that removes `long-lived` while routes are held now ends their long-lived period and withdraws them. Before, neighbours without LLGR received them as ordinary routes. Routes still in the ordinary restart time stay until it ends.
 
 A route server or route reflector now relays routes between the neighbours of a named network instance, and `advertise-llgr-stale` works there too. BGP in a named network instance is still experimental, and support for it is planned for after the first release.
+
+Three more faults in named network instances are fixed:
+
+- When an RPKI cache change touches routes of several instances, each instance now gets its own result. Before, a route in a named instance could stay valid after the cache said otherwise.
+- An external plugin that the configuration pins to one instance can no longer name another instance in a command.
+- `send bgp blackhole` now checks the blackhole agreement of the neighbour in its own instance. Before, it read the agreement from the default instance.
 
 ## Corrects
 
 The 13 July and 20 July updates said that internal neighbours without LLGR receive stale routes with NO_EXPORT and LOCAL_PREF 0. That was the default until this change. It now needs `advertise-llgr-stale enable`.
 
-The release note `vrf-4e-2-bgp-vrf-engine` said that BGP in named network instances ran with no route leakage, and that the route server and route reflector worked there. Neither relayed routes inside a named instance until this change, and the two faults under Exposure could carry routes between instances.
+The release note `vrf-4e-2-bgp-vrf-engine` said that BGP in named network instances ran with no route leakage, and that the route server and route reflector worked there. Neither relayed routes inside a named instance until this change, and the first two faults under Exposure could carry routes between instances.
 
 ## Exposure
 
-Only configurations with BGP in a named network instance were exposed. With `rs-fast-path true` on a neighbour in a named instance, its routes could reach route server clients of the default instance. Two neighbours with the same address in different instances could also receive each other's updates. Tests showed both faults. We know of no case outside the tests.
+Only configurations with BGP in a named network instance were exposed. With `rs-fast-path true` on a neighbour in a named instance, its routes could reach route server clients of the default instance. Two neighbours with the same address in different instances could also receive each other's updates. An external plugin pinned to one instance could read another by naming it. `send bgp blackhole` could send the BLACKHOLE community to a neighbour that had not agreed to it. Tests showed these faults. We know of no case outside the tests.
 
 ## Upstream
 

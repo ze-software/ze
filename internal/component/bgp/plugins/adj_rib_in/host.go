@@ -166,7 +166,8 @@ func (h *adjRIBHost) setConfigured(instances map[string]bool) {
 //
 // It MUST run once the commit is final: a rollback cannot put the routes back.
 // A late event of a removed peer can make an empty store that does not
-// validate; the next commit this plugin takes part in drops that one too.
+// validate; the next commit this plugin takes part in drops that one too, unless
+// that commit brings the instance back, which then uses it.
 func (h *adjRIBHost) dropRemovedInstances() error {
 	h.gateMu.Lock()
 	defer h.gateMu.Unlock()

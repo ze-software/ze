@@ -250,7 +250,7 @@ through one method (`events.InstancePayload`), so the engine names no event type
 | `bgp-rib/best-change`, `flowspec-change`, `selection-deferred`, `selection-complete` | Those of its own instance |
 | `system-rib/best-change` | None. One batch holds the changes of every table, in the order in which the FIB can apply them, and a route of one table can resolve in another |
 | `<protocol>/route-change` (redistribution) | An endpoint pinned to `default` receives a batch whose routes are all in the main table. A batch with a route of another table names the table and no instance, so it reaches no pinned endpoint |
-| Any other, `isis`, `ospf` and `interface` events included | An endpoint pinned to `default` receives it, whatever instance it is about, because its payload names none. This is a gap: the event of a protocol that runs in `red` reaches it too |
+| Any other, `isis`, `ospf` and `interface` events included | An endpoint pinned to `default` receives it, whatever instance it is about, because the engine reads no instance from its payload. This is a gap: the event of a protocol that runs in `red` reaches it too. So do `ddos-detect/attack-detected` and `attack-characterized`, although their JSON names the instance in `network-instance` |
 
 An event that a plugin emits in a named instance goes by that name, whatever its payload
 states. An endpoint with no pin receives them all, and so do the plugins inside the daemon.

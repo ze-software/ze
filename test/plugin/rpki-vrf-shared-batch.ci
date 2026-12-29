@@ -14,7 +14,9 @@
 #
 # HOW THE BATCH GETS MIXED: the cache holds its answer until both routes are held
 #   as NotFound. Its one VRP then re-validates every instance in one pass, so the
-#   two verdicts stand side by side in the queue of bgp-rpki.
+#   two verdicts stand side by side in the queue of bgp-rpki. A stall of more than
+#   1 ms between them splits the batch, and that run cannot show the defect:
+#   TestBatchValidateReachesTheStoreOfEachInstance sends the mixed batch directly.
 # NON-VACUITY: the client holds 10.1.0.0/24 before the cache answers, and the source
 #   stays up, so only the verdict can withdraw it.
 # NO BLIND WAIT: a verdict lost on re-validation has no timer. The state of the
