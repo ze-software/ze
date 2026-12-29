@@ -1057,9 +1057,9 @@ The dedicated CLI page and the legacy `POST /cli` adapter execute through
 The retained adapter answers HTMX requests, while the CLI page reads a JSON
 envelope and offers the browser content picker when a load needs local input. Configuration commands other than
 commit and discard call `Editor.ExecuteConfigCommand`, which uses the existing
-CLI model's command producers. This includes `show` sources and pipes, ordered
-leaf-list insertion, list-aware navigation, display options, session visibility
-and rollback. Commit and every form of discard, `discard session <id>` included,
+CLI model's command producers. This includes `show` sources and pipes, `insert` of
+an ordered leaf-list member and of a list entry before or after another, list-aware
+navigation, display options, session visibility and rollback. Commit and every form of discard, `discard session <id>` included,
 run through the web manager, which owns daemon publication, confirmed-commit
 coordination and the audit row. Operational commands use the authenticated
 caller's daemon dispatcher; no SSH connection is opened.
@@ -1121,8 +1121,13 @@ with the same table, so the two surfaces cannot judge a verb two ways. The
 strings themselves (`config set`, `config add`, `config delete`, `config
 rename`, `config commit`, `config discard`, `config rollback`, `config save`)
 are declared once in `internal/component/plugin/types.go` beside `config
-edit`, and the web editor's handlers authorize with the same constants.
+edit`, and the web editor's handlers authorize with the same constants. A refusal
+is a 403 that names the missing permission, as the SSH editor's does, so a user
+who may not move a list entry reads `command restricted by access control: config
+add`.
 
+<!-- source: internal/component/web/handler_config.go -- authorizeWebConfigMutation -->
+<!-- test: internal/component/web/cli_insert_entry_test.go TestInsertEntryPermission, TestWebTerminalInsertListEntry -->
 <!-- source: internal/component/web/cli_terminal.go -- terminalAuthCommand -->
 <!-- source: internal/component/cli/config_permission.go -- ConfigPermission, configPermissions -->
 <!-- source: internal/component/plugin/types.go -- ConfigAuthSet, ConfigAuthAdd, ConfigAuthSave -->

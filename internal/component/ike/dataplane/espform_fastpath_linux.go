@@ -141,13 +141,12 @@ type espFormFastPath struct {
 	// accepted, cleared by a write of 0 it accepted. A failed write leaves it.
 	gateOpen        bool
 	firewallBlocked bool
-	firewallSite    string
-	// firewallAcceptFix and firewallAcceptHow are what the operator changes at
-	// firewallSite (espFormFirewallAccept), set with it, empty unless
-	// firewallBlocked.
-	firewallAcceptFix string
-	firewallAcceptHow string
-	firewallCause     string
+	// firewallSite is the first site that can drop ESP, set with firewallBlocked and
+	// zero without it. What the operator changes there is not kept: it also depends on
+	// the tables Ze last applied, so state asks for it at each read
+	// (espFormFirewallAccept).
+	firewallSite  espFormFirewallSite
+	firewallCause string
 	// firewallReading is how the ruleset is read, set at each transition of the gate's
 	// judgment (espform_fastpath_gate_linux.go) and by start and stop: Unheld while no
 	// program is loaded.
@@ -727,8 +726,7 @@ func (f *espFormFastPath) stop() {
 	f.coll, f.ethernet, f.l3, f.gate = nil, nil, nil, nil
 	f.watched4, f.watched6, f.counter = nil, nil, nil
 	f.links, f.refused = nil, nil
-	f.firewallLost, f.firewallBlocked, f.firewallSite, f.firewallCause = false, false, "", ""
-	f.firewallAcceptHow, f.firewallAcceptFix = "", ""
+	f.firewallLost, f.firewallBlocked, f.firewallSite, f.firewallCause = false, false, espFormFirewallSite{}, ""
 	f.firewallReading = ESPFormFirewallUnheld
 	f.endMovingLocked()
 	f.gateOpen = false
@@ -745,7 +743,27 @@ func (f *espFormFastPath) currentStatus() ESPFormFastPathStatus {
 // state answers the status, the cause, the links attached and refused, the firewall
 // gate's verdict, and the rewrite counters summed over every CPU. It answers an error
 // when the counters cannot be read.
+//
+// What the operator changes at a blocking site is asked for here, at each read, and
+// never stored: for a table of Ze's firewall config it names the chain's first term,
+// which a later commit can change while the site stays the same. It is asked holding no
+// lock, because the answer comes from the firewall, which takes mu (hold) while it holds
+// its own reconcile lock.
 func (f *espFormFastPath) state() (ESPFormFastPathState, error) {
+	st, site, err := f.snapshot()
+	if err != nil {
+		return st, err
+	}
+	if st.FirewallBlocked {
+		st.FirewallAcceptHow, st.FirewallAcceptFix = espFormFirewallAccept(site)
+	}
+	return st, nil
+}
+
+// snapshot answers what state reads under mu: all of the state but FirewallAcceptHow and
+// FirewallAcceptFix, and the blocking site those two are asked for, zero unless the state
+// is FirewallBlocked.
+func (f *espFormFastPath) snapshot() (ESPFormFastPathState, espFormFirewallSite, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -755,17 +773,21 @@ func (f *espFormFastPath) state() (ESPFormFastPathState, error) {
 		Fault:    f.fault,
 		GateOpen: f.gateOpen,
 	}
+	var site espFormFirewallSite
 	if f.rulesetMoving {
 		// The reason fields hold the last judgment that settled, which no longer says
 		// why the gate is shut: the stream of commits does, so they are left out.
 		st.FirewallReading, st.FirewallMovingSince = ESPFormFirewallMoving, f.firewallMovingSince
 	} else {
 		st.FirewallReading = f.firewallReading
-		st.FirewallBlocked, st.FirewallSite, st.FirewallCause = f.firewallBlocked, f.firewallSite, f.firewallCause
-		st.FirewallAcceptFix, st.FirewallAcceptHow = f.firewallAcceptFix, f.firewallAcceptHow
+		st.FirewallBlocked, st.FirewallCause = f.firewallBlocked, f.firewallCause
+		if f.firewallBlocked {
+			site = f.firewallSite
+			st.FirewallSite = site.String()
+		}
 	}
 	if st.Status != ESPFormFastPathAttached {
-		return st, nil
+		return st, site, nil
 	}
 	st.Attached = make([]string, 0, len(f.links))
 	for _, attached := range f.links {
@@ -780,12 +802,12 @@ func (f *espFormFastPath) state() (ESPFormFastPathState, error) {
 
 	var err error
 	if st.Rewritten4, err = espFormFastPathCount(f.counter, espFormFastPathSlotIPv4); err != nil {
-		return ESPFormFastPathState{}, err
+		return ESPFormFastPathState{}, espFormFirewallSite{}, err
 	}
 	if st.Rewritten6, err = espFormFastPathCount(f.counter, espFormFastPathSlotIPv6); err != nil {
-		return ESPFormFastPathState{}, err
+		return ESPFormFastPathState{}, espFormFirewallSite{}, err
 	}
-	return st, nil
+	return st, site, nil
 }
 
 // espFormFastPathCount sums one slot of the per-CPU rewrite counter.

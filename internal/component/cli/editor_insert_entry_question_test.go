@@ -328,6 +328,8 @@ func TestInsertEntryMovedByAnother(t *testing.T) {
 		{"a peer added last", []string{"set n"}, "", []string{"zulu", "alpha", "mike", "oscar", "n"}},
 		{"an unrelated peer deleted", []string{"delete oscar"}, "", []string{"zulu", "alpha", "mike"}},
 		{"only the reference moved", []string{"move alpha after zulu"}, "", []string{"mike", "zulu", "alpha", "oscar"}},
+		// With oscar between the two, zulu does not stand as asked, so its places are compared.
+		{"only the reference moved, not next to it", []string{"move alpha after oscar"}, "", []string{"mike", "oscar", "zulu", "alpha"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {

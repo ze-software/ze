@@ -75,16 +75,43 @@ const espFormZeTablePrefix = "ze_"
 // the command. Ze rewrites a ze_ table, so an nft rule inserted there would not
 // last: the registered ESPFormOwnedTableAccept says who writes it and what changes
 // it. Any other table takes the nft rule itself.
+//
+// MUST be called without mu: the registered answer comes from the firewall, whose apply
+// takes mu (hold) while it holds its own reconcile lock. The answer holds for the tables
+// Ze applied when it is asked, so state asks at each read and keeps nothing.
 func espFormFirewallAccept(site espFormFirewallSite) (how, fix string) {
 	if !strings.HasPrefix(site.Table, espFormZeTablePrefix) {
 		return espFormForeignTableAccept(site)
 	}
 	owned := espFormOwnedTableAccept.Load()
-	// refuse-by-default: guards blockGateLocked -- an empty fix is the state it logs, and the doctor reports, as a Ze defect
+	// refuse-by-default: guards state -- an empty fix is the answer the doctor reports as a Ze defect
 	if owned == nil {
 		return "", ""
 	}
 	return (*owned)(site.Family, site.Table, site.Chain)
+}
+
+// espFormFirewallLogFixOwned is the fix the warning of a blocking site in a ze_ table
+// names: the doctor asks for the change when it runs.
+const espFormFirewallLogFixOwned = "ze doctor"
+
+// espFormFirewallLogAccept answers what the warning of a blocking site says to change.
+// For a table Ze does not own that is espFormForeignTableAccept, which depends on the
+// site alone. For a ze_ table it is the doctor: the warning is logged once, when the
+// judgment finds the site, which can be before Ze's own commit records the tables it
+// applied, so lines naming the chain's first term could name the wrong one. It calls
+// nothing outside this package, so blockGateLocked asks it with mu held.
+func espFormFirewallLogAccept(site espFormFirewallSite) (how, fix string) {
+	if !strings.HasPrefix(site.Table, espFormZeTablePrefix) {
+		return espFormForeignTableAccept(site)
+	}
+	if espFormOwnedTableAccept.Load() == nil {
+		return "Ze named no command for this site, which is a Ze defect", ESPFormFixLog
+	}
+	var why textbuf.Buffer
+	why.Str("Ze writes table ").Str(site.Table).Str(", so an nft rule there does not last; " +
+		"the doctor-ipsec-esp-form-firewall finding of the command below says what writes the table and how to change it")
+	return why.String(), espFormFirewallLogFixOwned
 }
 
 // espFormForeignTableAccept answers the nftables insert that accepts ESP at the head of
@@ -533,8 +560,7 @@ func (f *espFormFastPath) publishFirewall(epoch uint64, blocked bool, site espFo
 		return true
 	}
 	if blocked {
-		how, fix := espFormFirewallAccept(site)
-		f.blockGateLocked(site.String(), how, fix)
+		f.blockGateLocked(site)
 		return true
 	}
 	f.clearFirewallLocked()
@@ -621,12 +647,9 @@ func (f *espFormFastPath) firewallWatched(watch espFormRulesetWatch, events <-ch
 }
 
 // blockGateLocked writes 0 into the gate because the judgment read the ruleset and
-// found a rule or policy at site that can drop ESP. how and fix are what the operator
-// changes there (espFormFirewallAccept), kept as the state's FirewallAcceptHow and
-// FirewallAcceptFix for the doctor check. A change of site is logged once. An empty
-// fix names no command, which only a Ze defect produces (no ESPFormOwnedTableAccept
-// registered), and the warning says so. MUST be called with mu held.
-func (f *espFormFastPath) blockGateLocked(site, how, fix string) {
+// found a rule or policy at site that can drop ESP. A change of site is logged once,
+// with what espFormFirewallLogAccept says to change. MUST be called with mu held.
+func (f *espFormFastPath) blockGateLocked(site espFormFirewallSite) {
 	f.writeGateLocked(espFormFastPathGateClosed)
 	f.endMovingLocked()
 	if f.firewallReading == ESPFormFirewallRead && f.firewallBlocked && f.firewallSite == site && f.firewallCause == "" {
@@ -634,16 +657,12 @@ func (f *espFormFastPath) blockGateLocked(site, how, fix string) {
 	}
 	f.firewallReading = ESPFormFirewallRead
 	f.firewallBlocked, f.firewallSite, f.firewallCause = true, site, ""
-	f.firewallAcceptHow, f.firewallAcceptFix = how, fix
-	if fix == "" {
-		how = "Ze named no command for this site, which is a Ze defect"
-		fix = ESPFormFixLog
-	}
+	how, fix := espFormFirewallLogAccept(site)
 	f.logger().Warn("esp-form: an nftables rule on the input path can drop ESP, so the fast path "+
 		"leaves bare ESP as it arrived; that rule sees it, and the complete path re-presents what "+
 		"it lets through via "+espFormTUNName+", rate-bounded; only if that ESP should be "+
 		"accepted, change that rule as how says",
-		"site", site, "datagrams-per-second-max", espFormRate, "how", how,
+		"site", site.String(), "datagrams-per-second-max", espFormRate, "how", how,
 		"fix", fix, "code", CodeDoctorIPsecESPFormFirewall)
 }
 
@@ -661,8 +680,7 @@ func (f *espFormFastPath) shutGateLocked(reading ESPFormFirewallReading, cause, 
 		return
 	}
 	f.firewallReading = reading
-	f.firewallBlocked, f.firewallSite, f.firewallCause = false, "", cause
-	f.firewallAcceptHow, f.firewallAcceptFix = "", ""
+	f.firewallBlocked, f.firewallSite, f.firewallCause = false, espFormFirewallSite{}, cause
 	f.logger().Warn("esp-form: the fast path cannot tell whether an nftables rule drops ESP, so it "+
 		"leaves bare ESP as it arrived, and the complete path re-presents it via "+espFormTUNName+
 		", rate-bounded",
@@ -679,8 +697,7 @@ func (f *espFormFastPath) clearFirewallLocked() {
 	if !f.firewallBlocked && f.firewallCause == "" {
 		return
 	}
-	f.firewallBlocked, f.firewallSite, f.firewallCause = false, "", ""
-	f.firewallAcceptHow, f.firewallAcceptFix = "", ""
+	f.firewallBlocked, f.firewallSite, f.firewallCause = false, espFormFirewallSite{}, ""
 	f.logger().Info("esp-form: no nftables rule on the input path can drop ESP now, " +
 		"so the fast path rewrites bare ESP again while no firewall commit holds its gate")
 }

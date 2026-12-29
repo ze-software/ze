@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -129,7 +130,9 @@ func authorizeWebConfigMutation(w http.ResponseWriter, r *http.Request, authoriz
 	if refusedOnFileMount(w, r, command) {
 		return false
 	}
-	http.Error(w, "forbidden", http.StatusForbidden)
+	http.Error(w, opererr.New(plugin.UnauthorizedMessage+": "+command,
+		"Your authorization profile does not allow this configuration operation. Nothing was changed.",
+		"Ask an administrator for a profile whose edit section allows `"+command+"`").Error(), http.StatusForbidden)
 	return false
 }
 

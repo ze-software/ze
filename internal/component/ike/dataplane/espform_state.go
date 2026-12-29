@@ -334,14 +334,16 @@ type ESPFormFastPathState struct {
 	// FirewallAcceptFix is the fix for the site FirewallSite names, chosen by who
 	// writes its table (FirewallAcceptHow says which): for a table Ze does not own,
 	// the nft command that inserts an accept of ESP at the head of the base chain;
-	// for a table of Ze's firewall config, the editor lines that add an accept-esp
-	// term to that chain and commit it; for a table a Ze plugin writes, the command
-	// that shows the state its rules follow. Empty unless FirewallBlocked, and empty
-	// beside a blocking site only when no Ze component registered an
-	// ESPFormOwnedTableAccept, which only a Ze defect produces.
+	// for a table of Ze's firewall config, the editor lines that add a term accepting
+	// ESP to that chain when it has none, insert it before the chain's first term, and
+	// commit; for a table a Ze plugin writes, the command that shows the state its
+	// rules follow. It is chosen when the state is read, from the tables Ze last
+	// applied, so it can change while FirewallSite does not. Empty unless
+	// FirewallBlocked, and empty beside a blocking site only when no Ze component
+	// registered an ESPFormOwnedTableAccept, which only a Ze defect produces.
 	FirewallAcceptFix string
 	// FirewallAcceptHow says, for the doctor's message, who writes the table of
-	// FirewallSite and what FirewallAcceptFix does there. Set and cleared with
+	// FirewallSite and what FirewallAcceptFix does there. Chosen with
 	// FirewallAcceptFix.
 	FirewallAcceptHow string
 	// FirewallCause is set while the gate is shut because the ruleset could not be
@@ -395,7 +397,8 @@ type ESPFormCompletePathFailure struct {
 // command or editor lines FirewallAcceptFix carries. Ze rewrites such a table, so
 // an nft rule inserted there does not last, and who writes it is the firewall
 // registry's to say, which the dataplane does not import: the IKE engine registers
-// the answer from its register file.
+// the answer from its register file. It is called at each read of the fast path's state,
+// holding no lock of the dataplane, and MUST be safe for concurrent use.
 type ESPFormOwnedTableAccept func(family, table, chain string) (how, fix string)
 
 // espFormOwnedTableAccept is the registered ESPFormOwnedTableAccept, nil until one

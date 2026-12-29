@@ -8,6 +8,7 @@ package engine
 import (
 	"errors"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/firewall"
@@ -699,7 +700,9 @@ func espFormFirewallBlocked(site, how, fix string) rpc.DoctorCheckDiagnostic {
 	}
 }
 
-// espFormAcceptTerm is the term the editor lines of espFormOwnedTableAccept add.
+// espFormAcceptTerm is the term the editor lines of espFormOwnedTableAccept add. When
+// the chain has a term of that name that does something else, they add the name with -2,
+// -3 and so on behind it (espFormChooseAcceptTerm).
 const espFormAcceptTerm = "accept-esp"
 
 // espFormOwnedTableAccept answers, for a blocking site in a table whose kernel name
@@ -710,11 +713,10 @@ const espFormAcceptTerm = "accept-esp"
 //     shows it. The config editor cannot reach such a table, and an nft rule there
 //     lasts until the producer next writes it, so neither is named.
 //   - Any other ze_ table is the firewall config's, named ze_ and the config's table
-//     name: the fix is the editor lines that add the accept-esp term to the chain and
-//     commit it. The editor appends a new term after the chain's existing ones and has
-//     no command that moves one ahead of another (a gap the config-list-entry-insert
-//     spec owns), so the sentence says the term accepts ESP only where no earlier term
-//     drops it, and offers no workaround.
+//     name: the fix is the editor lines that add the accept-esp term to the chain, put
+//     it before the chain's first term, and commit it (espFormConfigAccept). For a chain
+//     that is not among the tables Ze applied (espFormAppliedTerms) there is no first
+//     term to name: the sentence says so, and the finding after the commit names it.
 //   - A ze_ table whose table or chain name the config cannot hold, the table named ze_
 //     alone included (espFormConfigSite), is neither: the fix lists the tables Ze
 //     applied.
@@ -736,21 +738,137 @@ func espFormOwnedTableAccept(_, table, chain string) (how, fix string) {
 			"of Ze's configuration either. The command below lists the tables Ze applied.")
 		return why.String(), "show firewall ruleset"
 	}
-	var lines textbuf.Buffer
-	lines.Str("set firewall table ").Str(name).Str(" chain ").Str(chain).Str(" term ").Str(espFormAcceptTerm).
-		Str(" when protocol esp\n")
-	lines.Str("set firewall table ").Str(name).Str(" chain ").Str(chain).Str(" term ").Str(espFormAcceptTerm).
-		Str(" then accept\n")
-	lines.Str("commit now")
+	return espFormConfigAccept(table, name, chain)
+}
+
+// espFormConfigAccept answers how and fix for a blocking site in chain of the kernel
+// table table, which is the table name of the firewall config. The editor appends a new
+// term after the chain's existing ones, and the first term that matches decides, so the
+// lines insert the term that accepts ESP before the chain's first term. They set a term
+// only under a name no applied term of the chain holds (espFormChooseAcceptTerm), so
+// they never change what an existing term matches:
+//   - no term accepts ESP under a name the lines use: set it, insert it, commit. A chain
+//     with no term needs no insert.
+//   - such a term exists behind the first: insert it, commit.
+//   - the first term accepts ESP already: the configuration needs no change, and the fix
+//     lists the table Ze applied. The site is then one the next judgment clears, or a
+//     rule another program put in the kernel's table.
+func espFormConfigAccept(table, name, chain string) (how, fix string) {
 	var why textbuf.Buffer
 	why.Str("Table ").Str(table).Str(" is the table ").Str(name).
 		Str(" of Ze's firewall configuration, and Ze rewrites it at each firewall commit, so an nft rule " +
-			"there would be gone after the next one. Paste the lines below into ze config edit: " +
-			"they add the term ").Str(espFormAcceptTerm).Str(", which accepts ESP, to chain ").Str(chain).
-		Str(" and commit it. The editor adds a new term after the chain's existing terms and has no " +
-			"command that moves a term ahead of another, so the term accepts ESP only where no earlier " +
-			"term of the chain drops it.")
+			"there would be gone after the next one. ")
+	terms, applied := espFormAppliedTerms(table, chain)
+	if len(terms) > 0 && espFormTermAcceptsESPAlone(&terms[0]) {
+		why.Str("The first term of chain ").Str(chain).Str(", ").Str(terms[0].Name).
+			Str(", accepts ESP in the table Ze applied, so the configuration needs no change. Ze reads the " +
+				"kernel's rules again after each commit, which clears this warning. If it stays, another program " +
+				"changed the table in the kernel: compare the output of sudo nft list ruleset with the table Ze " +
+				"applied, which the command below lists.")
+		var list textbuf.Buffer
+		list.Str("show firewall ruleset | limit name ").Str(name)
+		return why.String(), list.String()
+	}
+
+	term, exists := espFormChooseAcceptTerm(terms)
+	var where textbuf.Buffer
+	path := where.Str("firewall table ").Str(name).Str(" chain ").Str(chain).Str(" term ").Str(term).String()
+	var lines textbuf.Buffer
+	why.Str("Paste the lines below into ze config edit: they ")
+	if exists {
+		why.Str("take the term ").Str(term).Str(", which accepts ESP, of chain ").Str(chain)
+	} else {
+		lines.Str("set ").Str(path).Str(" when protocol esp\n")
+		lines.Str("set ").Str(path).Str(" then accept\n")
+		why.Str("add the term ").Str(term).Str(", which accepts ESP, to chain ").Str(chain)
+	}
+	switch {
+	case !applied:
+		why.Str(" and commit it. The chain is not among the tables Ze applied, so Ze cannot name its first " +
+			"term. If an earlier term of the chain drops ESP, this warning stays after the commit, and its " +
+			"fix then puts ").Str(espFormAcceptTerm).Str(" before the first term.")
+	case len(terms) == 0:
+		why.Str(" and commit it.")
+	default:
+		first := terms[0].Name
+		lines.Str("insert ").Str(path).Str(" before ").Str(first).Byte('\n')
+		why.Str(", put it before the chain's first term ").Str(first).
+			Str(", so that no earlier term drops ESP, and commit it.")
+	}
+	if term != espFormAcceptTerm {
+		why.Str(" The chain's term ").Str(espFormAcceptTerm).
+			Str(" does something else than accept all ESP, so the lines leave it as it is.")
+	}
+	lines.Str("commit now")
 	return why.String(), lines.String()
+}
+
+// espFormChooseAcceptTerm answers the name of the term the editor lines put first in a
+// chain that holds terms, and whether the chain has it already. It is the first of
+// accept-esp, accept-esp-2, accept-esp-3 and so on that no term holds, or whose term
+// accepts ESP and nothing else. A name held by any other term is passed over, because
+// setting it would change what that term matches.
+func espFormChooseAcceptTerm(terms []firewall.Term) (name string, exists bool) {
+	name = espFormAcceptTerm
+	// Bounded: each pass over a name that does not fit uses up at least one term.
+	for next := int64(2); ; next++ {
+		at := slices.IndexFunc(terms, func(term firewall.Term) bool { return term.Name == name })
+		if at < 0 {
+			return name, false
+		}
+		if espFormTermAcceptsESPAlone(&terms[at]) {
+			return name, true
+		}
+		var tb textbuf.Buffer
+		name = tb.Str(espFormAcceptTerm).Byte('-').Int(next).String()
+	}
+}
+
+// espFormTermAcceptsESPAlone answers whether term is exactly "protocol esp, accept": it
+// matches every ESP packet and no other, and accepts it. A term with one more match, one
+// more action or an address family is not.
+func espFormTermAcceptsESPAlone(term *firewall.Term) bool {
+	if term.NFProto != 0 {
+		return false
+	}
+	if len(term.Matches) != 1 {
+		return false
+	}
+	if len(term.Actions) != 1 {
+		return false
+	}
+	protocol, matches := term.Matches[0].(firewall.MatchProtocol)
+	if !matches {
+		return false
+	}
+	_, accepts := term.Actions[0].(firewall.Accept)
+	return accepts && protocol.Protocol == "esp"
+}
+
+// espFormAppliedTerms answers the terms of chain in the table with the kernel name
+// table, in the order they are evaluated, from the tables the last firewall apply sent
+// to the kernel (firewall.LastApplied), and whether that apply had the chain. A term
+// that Ze splits by address family stands there first under the name the configuration
+// gives it, so the first term's name is one the editor knows.
+//
+// The dataplane asks at each read of its state, when the doctor runs, so the answer is
+// the order of the last apply, whatever the order was when the ruleset was judged. A read
+// that falls between the apply and its record (firewall.ApplyAll) answers the order
+// before it, and the next read the new one. A term the configuration holds and Ze did not
+// apply, deactivated or not committed yet, is not in the answer.
+func espFormAppliedTerms(table, chain string) ([]firewall.Term, bool) {
+	tables := firewall.LastApplied()
+	for i := range tables {
+		if tables[i].Name != table {
+			continue
+		}
+		for j := range tables[i].Chains {
+			if tables[i].Chains[j].Name == chain {
+				return tables[i].Chains[j].Terms, true
+			}
+		}
+	}
+	return nil, false
 }
 
 // espFormConfigSite answers whether the kernel table table, whose name with the ze_

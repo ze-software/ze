@@ -2819,9 +2819,10 @@ to say, which the dataplane does not import: the engine registers
 (`firewall.TableControlOf`) is answered with the control the producer declared
 when it reserved it: the plugin that writes it, what decides its rules, and the
 command that shows that state. Any other `ze_` table is the firewall config's,
-and the fix is the editor lines that add the `accept-esp` term to the chain and
-commit it, with the sentence that the editor appends a new term and has no
-command that moves it ahead of another. A `ze_` table or chain name the config
+and the fix, chosen at each doctor read from the tables Ze last applied, is the
+editor lines that add the `accept-esp` term to the chain (`accept-esp-2` and up
+when the chain has an `accept-esp` that does anything but accept all ESP),
+`insert` it before the chain's first term, and commit it. A `ze_` table or chain name the config
 cannot hold gets the ruleset listing.
 
 <!-- source: internal/component/ike/dataplane/espform_fastpath_gate_linux.go -- espFormFirewallAccept, espFormForeignTableAccept, espFormNFTQuotable -->

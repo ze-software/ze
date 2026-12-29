@@ -875,9 +875,10 @@ func TestDoctorESPFormSharedSPIPeerRacesNoMOBIKEMove(t *testing.T) {
 // reservations this test binary holds: the IKE engine's own (register_tables.go) and the
 // firewall component's conntrack helpers (firewall/register.go).
 //
-// VALIDATES: a table of the firewall config is answered with the three editor lines that
-// add the accept-esp term to its chain and commit it, and a sentence saying the editor
-// appends the term and has no command that moves it ahead of another; a reserved table
+// VALIDATES: a table of the firewall config that Ze has not applied is answered with the
+// three editor lines that add the accept-esp term to its chain and commit it, and a
+// sentence saying Ze cannot name the chain's first term (TestESPFormFixPlacesAcceptFirst
+// has the lines for an applied chain); a reserved table
 // is answered with the control its producer declared (the plugin, what decides its
 // rules, and the command that shows that state), never with editor lines or an nftables
 // command; a ze_ table or chain name the config cannot hold, and the table named ze_
@@ -902,8 +903,8 @@ func TestESPFormOwnedTableAccept(t *testing.T) {
 				"Table ze_wan is the table wan of Ze's firewall configuration",
 				"Paste the lines below into ze config edit",
 				"they add the term accept-esp, which accepts ESP, to chain input and commit it",
-				"has no command that moves a term ahead of another",
-				"accepts ESP only where no earlier term of the chain drops it",
+				"The chain is not among the tables Ze applied, so Ze cannot name its first term",
+				"If an earlier term of the chain drops ESP, this warning stays after the commit, and its fix then puts accept-esp before the first term.",
 			},
 			lacks: []string{"sudo nft", rewritten},
 			fix: "set firewall table wan chain input term accept-esp when protocol esp\n" +

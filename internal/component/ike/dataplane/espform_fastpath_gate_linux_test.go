@@ -24,6 +24,7 @@ package dataplane
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -922,6 +923,71 @@ func TestESPFormFastPathAcceptFixNamesTheChain(t *testing.T) {
 				t.Errorf("FirewallAcceptFix %q, FirewallAcceptHow %q after a judgment found no blocking site, want none", st.FirewallAcceptFix, st.FirewallAcceptHow)
 			}
 		})
+	}
+}
+
+// TestESPFormFastPathAcceptFixFollowsTheAppliedTables: the fix of a blocking site in a
+// table of Ze's firewall config is asked for at each read of the state, so it follows a
+// commit that renames the chain's first term, which leaves the site's text as it was. The
+// answer is asked without the fast path's mu, which the firewall takes while it holds its
+// own lock. The warning, logged once per site, names the doctor and never the lines, which
+// a later commit would make wrong.
+//
+// METHOD: the registered answer names a first term the test changes, as firewall.LastApplied
+// does after a commit, and tries mu. The state is read before a new judgment and after one
+// that finds the same site.
+// PREVENTS: a doctor finding that keeps naming a term that is gone, whose line the editor
+// refuses, and a doctor read that deadlocks with a firewall commit.
+func TestESPFormFastPathAcceptFixFollowsTheAppliedTables(t *testing.T) {
+	saved := espFormOwnedTableAccept.Load()
+	t.Cleanup(func() { espFormOwnedTableAccept.Store(saved) })
+	f, _ := newGateTestFastPath(t, &gateTestReader{}, nil)
+	warnings := &espFormWarnings{}
+	f.log = slog.New(warnings)
+	first := "web"
+	RegisterESPFormOwnedTableAccept(func(_, _, _ string) (string, string) {
+		if f.mu.TryLock() {
+			f.mu.Unlock()
+		} else {
+			t.Error("the fix was asked for with the fast path's mu held")
+		}
+		return "the first term is " + first, "insert before " + first
+	})
+	judge := &gateTestJudge{pass: func(int) gateTestVerdict {
+		return gateTestVerdict{blocked: true, site: espFormFirewallSite{
+			Family: "inet", Table: "ze_wan", Chain: "input", Hook: "input", Rule: "policy drop", Reason: "drop",
+		}}
+	}}
+	f.judge = judge.judge
+	check := func(when, term string) {
+		t.Helper()
+		st := gateTestState(t, f)
+		if !st.FirewallBlocked || st.FirewallAcceptFix != "insert before "+term {
+			t.Errorf("%s: blocked %v, FirewallAcceptFix %q, want blocked and the term %s",
+				when, st.FirewallBlocked, st.FirewallAcceptFix, term)
+		}
+		if st.FirewallAcceptHow != "the first term is "+term {
+			t.Errorf("%s: FirewallAcceptHow %q does not name the term %s", when, st.FirewallAcceptHow, term)
+		}
+	}
+
+	f.judgeFirewall(nil, nil)
+	check("after the first judgment", "web")
+	first = "http"
+	check("after the commit, before a judgment", "http")
+	f.firewallCommitted()
+	f.judgeFirewall(nil, nil)
+	check("after a judgment that found the same site", "http")
+	if judge.count() != 2 {
+		t.Errorf("%d judgments ran, want 2", judge.count())
+	}
+
+	logged := warnings.attrs("esp-form: an nftables rule on the input path can drop ESP")
+	if len(logged) != 1 {
+		t.Fatalf("%d warnings for one site, want 1: %v", len(logged), logged)
+	}
+	if logged[0]["fix"] != "ze doctor" {
+		t.Errorf("the warning's fix is %q, want ze doctor", logged[0]["fix"])
 	}
 }
 

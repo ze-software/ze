@@ -2593,19 +2593,28 @@ site's table, and its fix depends on that:
   that owns it.
 - A table of Ze's firewall configuration (its kernel name is `ze_` and the
   table's name in the configuration) is rewritten at each firewall commit, so an
-  nft rule there would be gone after the next one. The fix is three lines to
-  paste into `ze config edit`, here for table `wan` and chain `input`:
+  nft rule there would be gone after the next one. The fix is the lines to
+  paste into `ze config edit`, here for table `wan` and chain `input`, whose
+  first term is `drop-esp`:
 
   ```console
   set firewall table wan chain input term accept-esp when protocol esp
   set firewall table wan chain input term accept-esp then accept
+  insert firewall table wan chain input term accept-esp before drop-esp
   commit now
   ```
 
-  The editor adds a new term after the chain's existing terms and has no
-  command that moves a term ahead of another, so `accept-esp` accepts ESP only
-  where no earlier term of the chain drops it. While an earlier term can drop
-  ESP, that term stays the site and the fast path stays off.
+  The editor adds a new term after the chain's existing terms, and `insert`
+  puts it before the first one, so no earlier term can drop ESP. In a chain
+  with no terms there is no `insert` line. There is none either when Ze has not
+  applied the chain yet: if the warning is still there after the commit, its fix
+  then has the line.
+
+  Ze never changes a term you wrote. If the chain already has an `accept-esp`
+  that does anything else, the lines add `accept-esp-2` instead. If `accept-esp`
+  already accepts all ESP but is not first, there is only the `insert` line.
+  <!-- source: internal/component/ike/engine/doctor_esp_form_fast_path.go -- espFormOwnedTableAccept, espFormAppliedTerms -->
+  <!-- test: internal/component/ike/engine/doctor_esp_form_fix_typed_test.go TestESPFormFixPlacesAcceptFirst -->
 - A table a Ze plugin or component writes (it reserved the table's name) has
   rules that follow that plugin's state, and Ze rewrites the table whenever the
   state changes, so neither an nft rule nor the configuration editor changes it
