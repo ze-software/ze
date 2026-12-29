@@ -486,6 +486,12 @@ type bgpInstanceReconciler interface {
 	ReconcileInstanceWithJournal(instance string, tableID uint32, vrfDevice string, members []string, bgpTree map[string]any, j registry.ConfigJournal) error
 }
 
+// bgpRunningLoader is satisfied by *reactor.Reactor: until end runs, the configuration
+// it loads is the one ze starts with, which can hold a peer the start leaves down.
+type bgpRunningLoader interface {
+	BeginRunningLoad() (end func())
+}
+
 // bgpInstancePeerStarter is an optional narrow interface for activating peers
 // in a specific subset of network instances (per-distance Phase 5b buckets).
 type bgpInstancePeerStarter interface {
@@ -746,6 +752,9 @@ func runBGPEngine(conn net.Conn) (result int) {
 		// before applying per-table ZGR3 restart markers.
 		startupInstances := make(map[string]activeInstanceBGP, len(instanceTables))
 		reconciler, hasReconciler := bgpReactor.(bgpInstanceReconciler)
+		if loader, ok := bgpReactor.(bgpRunningLoader); ok && !server.ConfiguresCandidate(conn) {
+			defer loader.BeginRunningLoad()()
+		}
 		for _, s := range sections {
 			if s.Root != instanceRootBGP {
 				continue

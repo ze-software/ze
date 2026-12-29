@@ -284,6 +284,9 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 		}
 		undo.restored, _ = restoreCtx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)
 	}
+	// A reactor that the restoration itself started does not know of the return yet.
+	// Returns nest.
+	defer s.beginConfigReturn()()
 	if !undo.reactorRestored {
 		// Before the reconcile, which removes a running peer the file lacks
 		// unless it is marked created.

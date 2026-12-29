@@ -140,7 +140,7 @@ func buildPeerPopulationsCollectedInInstance(tree *config.Tree, networkInstance 
 	if tree.GetContainer("bgp") == nil {
 		return nil, nil, nil, nil
 	}
-	parsed, err := peerSettingsFromTree(tree)
+	parsed, err := peerSettingsFromTree(tree, networkInstance)
 	if err != nil {
 		return nil, nil, nil, err
 	}

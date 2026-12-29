@@ -328,7 +328,7 @@ func peerSummariesFromTree(tree *zeconfig.Tree) (infra.BGPPeerSummaries, error) 
 		return summaries, nil
 	}
 	for _, block := range blocks {
-		parsed, err := peerSettingsFromTree(scopedTreeForBlock(tree, block))
+		parsed, err := peerSettingsFromTree(scopedTreeForBlock(tree, block), block.Instance)
 		if err != nil {
 			if block.Instance != "" {
 				return summaries, fmt.Errorf("%s: %w", block.OperatorPath, err)
@@ -352,6 +352,13 @@ func peerSummariesFromTree(tree *zeconfig.Tree) (infra.BGPPeerSummaries, error) 
 				Instance: block.Instance,
 				Name:     skipped.Name,
 				Reason:   skipped.Reason,
+			})
+		}
+		for _, gap := range requiredFieldGaps(parsed.schema, parsed.resolved) {
+			summaries.Refused = append(summaries.Refused, infra.BGPMissingSetting{
+				Peer:    block.OperatorPath + " peer " + gap.peer,
+				Setting: strings.Join(gap.path, " "),
+				Fix:     gap.fix(block.OperatorPath),
 			})
 		}
 		// The reactor accepts a commit that corrects a peer it does not run only
@@ -524,6 +531,7 @@ var _ bgpDrainHandle = (*reactor.Reactor)(nil)
 type bgpInstanceReconcilerHandle interface {
 	ReconcileInstanceWithJournal(instance string, tableID uint32, vrfDevice string, members []string, bgpTree map[string]any, j registry.ConfigJournal) error
 	RemoveInstance(instance string) error
+	BeginRunningLoad() (end func())
 }
 
 var _ bgpInstanceReconcilerHandle = (*reactor.Reactor)(nil)

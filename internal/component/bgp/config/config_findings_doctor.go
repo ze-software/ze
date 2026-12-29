@@ -109,7 +109,7 @@ func doctorCheckBGPPeerComplete(ctx diagnostic.DoctorCheckContext) []diagnostic.
 	}
 	var diags []diagnostic.Diagnostic
 	for _, block := range blocks {
-		parsed, err := peerSettingsFromTree(scopedTreeForBlock(tree, block))
+		parsed, err := peerSettingsFromTree(scopedTreeForBlock(tree, block), block.Instance)
 		// refuse-by-default: guards doctorCheckBGPPeerConfig -- a tree the engine refuses is that check's finding, not this one.
 		if err != nil {
 			continue
@@ -117,16 +117,12 @@ func doctorCheckBGPPeerComplete(ctx diagnostic.DoctorCheckContext) []diagnostic.
 		var gapPeers []string
 		for _, gap := range requiredFieldGaps(parsed.schema, parsed.resolved) {
 			gapPeers = append(gapPeers, gap.peer)
-			fix := gap.fix()
-			if block.Instance != "" {
-				fix = strings.Replace(fix, "set bgp ", "set "+block.OperatorPath+" ", 1)
-			}
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     reactor.CodeDoctorBGPPeerIncomplete,
 				Severity: diagnostic.SeverityError,
 				Message: block.OperatorPath + " peer " + gap.peer + " is not started: its configuration has no " +
 					textbuf.Join(gap.path, " ") + ", which every session needs",
-				Fix: fix,
+				Fix: gap.fix(block.OperatorPath),
 			})
 		}
 		for _, skipped := range parsed.skipped {

@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/report"
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/config"
 	configtx "github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
@@ -274,6 +275,9 @@ func decomposeBGPOperations(_ context.Context, req configtx.DecomposeRequest) ([
 	candidatePeers, err := collectBGPImportLayers(candidateRoot)
 	if err != nil {
 		return nil, fmt.Errorf("bgp operation decompose candidate peers: %w", err)
+	}
+	if req.Origin.Cause != configtx.ReloadApplies {
+		leaveOutPeersLeftDown(activePeers, candidatePeers)
 	}
 	// A commit that disturbs an address reaches this root with no diff at all.
 	// Stop and start the sessions bound to it even if their settings stay equal.
@@ -665,6 +669,14 @@ func collectBGPImportLayers(root map[string]any) (map[string]bgpOperationPeer, e
 	if err != nil {
 		return nil, err
 	}
+	schema, err := config.YANGSchema()
+	if err != nil {
+		return nil, err
+	}
+	required, found := config.BGPPeerRequired(schema)
+	if !found {
+		return nil, errors.New("the configuration schema holds no list of BGP peers")
+	}
 	peers := make(map[string]bgpOperationPeer)
 	portOverride, overridden := bgptypes.PortOverrideFromEnv()
 	add := func(layer, group map[string]any, groupLayer any) error {
@@ -722,6 +734,9 @@ func collectBGPImportLayers(root map[string]any) (map[string]bgpOperationPeer, e
 				raw:          data,
 				layers:       string(layers),
 				routerID:     cmp.Or(bgpPeerLayerString(root, group, body, "session", "router-id"), nestedString(root, "router-id")),
+				incomplete: slices.ContainsFunc(required, func(path []string) bool {
+					return bgpPeerLayerString(root, group, body, path...) == ""
+				}),
 			}
 		}
 		return nil
@@ -916,6 +931,22 @@ type bgpOperationPeer struct {
 	layers       string
 	routerID     string
 	raw          json.RawMessage
+	incomplete   bool // no level gives a setting the peer needs (config.BGPPeerRequired)
+}
+
+// leaveOutPeersLeftDown takes the incomplete peers out of a configuration that comes
+// back. The start left them down, so a session that a later commit gave one is stopped,
+// and none is started. In a commit such a peer is refused before the plan.
+func leaveOutPeersLeftDown(active, candidate map[string]bgpOperationPeer) {
+	for name := range candidate {
+		if !candidate[name].incomplete {
+			continue
+		}
+		delete(candidate, name)
+		if active[name].incomplete {
+			delete(active, name)
+		}
+	}
 }
 
 type bgpPeerChange struct {

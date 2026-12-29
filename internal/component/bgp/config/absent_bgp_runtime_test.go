@@ -28,7 +28,7 @@ bus {
 	require.NoError(t, err)
 	require.Empty(t, peers)
 	require.Empty(t, groups)
-	peers, globals, groups, err := reloadPeersFromTree(tree.Clone())
+	peers, globals, groups, err := reloadPeersFromTree(tree.Clone(), false)
 	require.NoError(t, err)
 	require.Empty(t, peers)
 	require.Empty(t, groups)

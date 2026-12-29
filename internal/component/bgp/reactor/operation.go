@@ -570,16 +570,16 @@ func (a *reactorAPIAdapter) runningPeerSettings(op *rpc.ConfigOperation) (*PeerS
 	if found != nil {
 		return found.settingsSnapshot(), nil
 	}
-	if inst == "" {
-		tree, err := config.TreeFromPluginMap(a.GetConfigTree())
-		if err != nil {
-			return nil, err
-		}
-		summary, err := infra.SummarizeBGPPeers(tree)
-		if err != nil {
-			return nil, err
-		}
-		if slices.ContainsFunc(summary.Incomplete, func(peer infra.BGPIncompletePeer) bool { return peer.Name == peerName }) {
+	tree, err := config.TreeFromPluginMap(a.GetConfigTree())
+	if err != nil {
+		return nil, err
+	}
+	summary, err := infra.SummarizeBGPPeers(tree)
+	if err != nil {
+		return nil, err
+	}
+	for i := range summary.Incomplete {
+		if summary.Incomplete[i].Instance == inst && summary.Incomplete[i].Name == peerName {
 			return nil, nil //nolint:nilnil // Boot skipped this configured peer. Its first successful repair has no running settings to restore.
 		}
 	}

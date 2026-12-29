@@ -123,6 +123,9 @@ type Issue struct {
 	Fix             string         `json:"fix,omitempty"`
 	Raised          time.Time      `json:"raised"`
 	Updated         time.Time      `json:"updated"`
+	// Covered marks an error event that no longer needs the operator's eye
+	// (CoverErrors). show errors still lists it, because it happened.
+	Covered bool `json:"-"`
 }
 
 const detailKeyOperationID = "operation-id"
@@ -491,6 +494,15 @@ func RaiseErrorFixInInstance(instance, source, code, subject, message, fix strin
 // Issue.OpID without mutating the caller's detail map.
 func RaiseErrorContext(ctx context.Context, source, code, target, msg, fix string, detail ...map[string]any) {
 	pkg.Load().raiseError("", source, code, target, msg, fix, opid.From(ctx), firstDetail(detail))
+}
+
+// CoverErrors marks each retained error event that match answers true for: another
+// event tells the same failure, or what failed has worked since. The event stays in
+// the ring and in show errors, and a reader of open problems leaves it out.
+// match runs under the lock of the bus, so it MUST NOT call this package. It MUST
+// NOT keep or change the Issue. Safe for concurrent use.
+func CoverErrors(match func(issue *Issue) bool) {
+	pkg.Load().coverErrors(match)
 }
 
 // RaiseErrorFixOnce is RaiseErrorFix for an event a third party can drive,
@@ -915,6 +927,17 @@ func (s *store) snapshotWarnings() []Issue {
 		return out[i].Updated.After(out[j].Updated)
 	})
 	return out
+}
+
+func (s *store) coverErrors(match func(issue *Issue) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.errorCount {
+		held := s.errors[(s.errorHead-1-i+s.errorCap)%s.errorCap]
+		if match(held) {
+			held.Covered = true
+		}
+	}
 }
 
 func (s *store) snapshotErrors(limit int) []Issue {

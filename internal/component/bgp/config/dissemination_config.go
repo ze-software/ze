@@ -33,8 +33,9 @@ type parsedPeerSettings struct {
 // It resolves inheritance and defaults before parsing either static peers or
 // dynamic templates. It deliberately judges no process declaration: the static
 // caller and the authenticated Stage 1 caller supply their own declaration set.
-// The input is owned by the caller; inactive pruning modifies it in place.
-func peerSettingsFromTree(tree *config.Tree) (*parsedPeerSettings, error) {
+// instance is the network instance tree is the block of, "" for the default one: the
+// commands it logs start there. The input is owned by the caller; inactive pruning modifies it in place.
+func peerSettingsFromTree(tree *config.Tree, instance string) (*parsedPeerSettings, error) {
 	redistribute.RegisterBGPSources()
 	schema, err := config.YANGSchema()
 	if err != nil {
@@ -48,7 +49,7 @@ func peerSettingsFromTree(tree *config.Tree) (*parsedPeerSettings, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := CheckRequiredFields(schema, bgpTree); err != nil {
+	if err := CheckRequiredFields(schema, bgpTree, config.BGPOperatorPath(instance)); err != nil {
 		return nil, err
 	}
 	applyPeerSchemaDefaults(bgpTree)
@@ -75,7 +76,7 @@ func disseminationPeersFromTree(tree map[string]any) ([]busgraph.DeliveryPeer, e
 		return nil, nil
 	}
 	snapshot := parsed.Clone()
-	bindings, err := peerSettingsFromTree(parsed)
+	bindings, err := peerSettingsFromTree(parsed, "")
 	if err != nil {
 		return nil, err
 	}

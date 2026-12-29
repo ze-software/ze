@@ -48,7 +48,8 @@ var (
 // daemon picks it up on reload. The original .conf is preserved in a dated
 // backup in the config history, so an editor without history refuses before
 // writing anything.
-// When force is true, warnings are skipped but errors still block.
+// When force is true, warnings are skipped but errors still block, and so does a
+// missing setting the daemon needs (ConfigValidationResult.Refusing).
 func (m *Model) cmdCommitConfirmed(seconds int, force bool) (commandResult, error) {
 	// Boundary validation: 1-3600 seconds
 	if seconds < contract.CommitConfirmedSecondsMin {

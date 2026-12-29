@@ -99,13 +99,14 @@ func (p *Peer) warnRFC8212AbsentPolicy() {
 }
 
 // rfc8212Fix returns the configuration editor command that gives the absent
-// direction an explicit policy at the level the peer is configured at. A
+// direction an explicit policy at the level the peer is configured at, in the
+// network instance of the peer. A
 // dynamic peer is configured only through its group, so the command names the
 // group and never the generated dyn- name. `final accept` is an example of an
 // explicit policy, and accepting every route is the operator's decision.
 func rfc8212Fix(settings *PeerSettings, direction string) string {
 	var tb textbuf.Buffer
-	tb.Str("set bgp ")
+	tb.Str("set ").Str(operatorInstancePrefix(settings.NetworkInstance)).Str("bgp ")
 	switch {
 	case settings.IsDynamic:
 		tb.Str("group ").Str(settings.GroupName)

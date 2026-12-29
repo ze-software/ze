@@ -271,7 +271,7 @@ func TestReloadVerifyAppliesRuntimeInsertions(t *testing.T) {
 	registry.SetRuntimeLoadedPlugins(func() []string { return []string{"third-party"} })
 	t.Cleanup(func() { registry.SetRuntimeLoadedPlugins(nil) })
 
-	reload := createTreeReloadFunc()
+	reload := createTreeReloadFunc(aCandidate)
 	candidate := func(peerA string) map[string]any {
 		schema, err := config.YANGSchema()
 		require.NoError(t, err)

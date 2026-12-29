@@ -213,7 +213,7 @@ func (m *Model) cmdCommitConfirmedNested(seconds int) (commandResult, error) {
 }
 
 // cmdCommitVerify runs the validation `commit now` runs and, when static
-// errors are zero and a daemon live-verify hook is installed, invokes live
+// errors are zero (Refusing) and a daemon live-verify hook is installed, invokes live
 // verify-only without applying or mutating state (AC-8, AC-26). Over an earlier
 // commit that did not finish it asks what `commit now` asks.
 func (m *Model) cmdCommitVerify() (commandResult, error) {
@@ -225,7 +225,7 @@ func (m *Model) cmdCommitVerify() (commandResult, error) {
 	var liveWarningsText string
 	var liveWarningCount int
 	var liveErr error
-	if len(result.Errors) == 0 && m.editor.liveVerify != nil {
+	if len(result.Refusing()) == 0 && m.editor.liveVerify != nil {
 		origin := m.effectiveCommitOriginFor(false, false)
 		liveWarnings, err := m.editor.liveVerify(context.Background(), origin, candidate)
 		if err != nil {
@@ -242,8 +242,9 @@ func (m *Model) cmdCommitVerify() (commandResult, error) {
 	issues = append(issues, result.Errors...)
 	issues = append(issues, result.Warnings...)
 	var header textbuf.Buffer
-	header.Str("commit verify: nothing was applied; ").Int(int64(len(result.Errors))).Str(" error(s), ").
-		Int(int64(len(result.Warnings) + liveWarningCount)).Str(" warning(s)")
+	refusing := len(result.Refusing())
+	header.Str("commit verify: nothing was applied; ").Int(int64(refusing)).Str(" error(s), ").
+		Int(int64(len(issues) - refusing + liveWarningCount)).Str(" warning(s)")
 	if liveErr != nil {
 		header.Str("; live verification failed")
 	}
@@ -285,7 +286,8 @@ func (m *Model) commitValidationRefusal(result ConfigValidationResult, force boo
 }
 
 // CommitRefusal answers whether validation blocks a commit, and the text that
-// says why: every error blocks, and a warning blocks unless force. The header
+// says why: every error and every missing setting the daemon needs blocks
+// (ConfigValidationResult.Refusing), and another warning blocks unless force. The header
 // counts what blocks and names forced (the command that commits over the
 // warnings) when only warnings block (AC-12); then every blocking issue
 // follows on its own lines, the list `commit verify` gives, each fix written
@@ -304,13 +306,18 @@ func CommitRefusal(result ConfigValidationResult, force bool, forced string, ope
 	return b.String(), true
 }
 
-// blockingIssues answers the issues that block a commit, every error and,
-// unless force, every warning, and whether any does.
+// blockingIssues answers the issues that block a commit, every one force cannot
+// pass (Refusing) and, unless force, every other warning, and whether any does.
 func blockingIssues(result ConfigValidationResult, force bool) ([]ConfigValidationError, bool) {
-	issues := make([]ConfigValidationError, 0, len(result.Errors)+len(result.Warnings))
-	issues = append(issues, result.Errors...)
-	if !force {
-		issues = append(issues, result.Warnings...)
+	issues := result.Refusing()
+	for i := range result.Warnings {
+		if force {
+			break
+		}
+		if result.Warnings[i].Missing {
+			continue // refusing holds it
+		}
+		issues = append(issues, result.Warnings[i])
 	}
 	blocked := len(issues) > 0
 	return issues, blocked
@@ -320,12 +327,13 @@ func blockingIssues(result ConfigValidationResult, force bool) ([]ConfigValidati
 // how force acts on them.
 func commitRefusalHeader(result ConfigValidationResult, issues []ConfigValidationError, force bool, forced string) string {
 	var b textbuf.Buffer
-	b.Str("commit blocked: ").Int(int64(len(result.Errors))).Str(" error(s), ").
-		Int(int64(len(issues) - len(result.Errors))).Str(" warning(s)")
+	refusing := len(result.Refusing())
+	b.Str("commit blocked: ").Int(int64(refusing)).Str(" error(s), ").
+		Int(int64(len(issues) - refusing)).Str(" warning(s)")
 	switch {
 	case force:
 		b.Str("; force commits over warnings, never errors")
-	case len(result.Errors) == 0:
+	case refusing == 0:
 		b.Str("; '").Str(forced).Str("' commits over the warnings")
 	}
 	return b.String()

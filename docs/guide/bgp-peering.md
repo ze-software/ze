@@ -396,7 +396,7 @@ bgp {
 
 A peer written inside a group that has no range is not affected. A deactivated peer or group does not count.
 <!-- source: internal/component/config/bgp_peer_in_range.go -- BGPPeersInRanges, RefuseBGPPeersInRanges -->
-<!-- source: internal/component/bgp/config/resolve.go -- refuseIncompletePeers -->
+<!-- source: internal/component/bgp/config/resolve.go -- refuseUnusablePeers -->
 <!-- source: internal/component/bgp/reactor/created_peer_in_range.go -- createdPeerInRangeLocked, refuseRangesOverCreatedPeersLocked, yieldCreatedPeersLocked -->
 
 When a static peer and a dynamic group share one socket, Ze attributes each connection by remote address. The incoming source port is ephemeral; it does not replace the configured remote port in the peer's key.

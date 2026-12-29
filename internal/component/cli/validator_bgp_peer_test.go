@@ -208,9 +208,10 @@ func TestEditorErrorsRefreshesPeerPipelineRefusal(t *testing.T) {
 			})
 
 			refused := run("commit now force")
-			assert.Contains(t, refused.statusMessage, "commit blocked: 1 error(s)")
+			assert.Contains(t, refused.statusMessage, "commit blocked: 2 error(s), 0 warning(s)")
 			assert.Contains(t, refused.statusMessage, "never errors")
 			assert.Contains(t, refused.output, refusal, "the issue is in the viewport")
+			assert.Contains(t, refused.output, warning.Message, "the missing remote AS blocks a forced commit too")
 			assert.False(t, reloaded)
 			assert.True(t, model.editor.Dirty())
 			run("show | errors")

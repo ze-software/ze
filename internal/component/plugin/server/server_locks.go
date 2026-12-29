@@ -429,11 +429,23 @@ func (t *removalTracker) configureConfigTreeForBridge(bridge *rpc.DirectBridge) 
 	return nil, errors.New("connection owns no Configure authority scope")
 }
 
+func (t *removalTracker) configuresCandidateForBridge(bridge *rpc.DirectBridge) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for proc, selected := range t.configureConfigs {
+		if proc.Bridge() == bridge {
+			return selected.candidate
+		}
+	}
+	return false
+}
+
 func (t *removalTracker) selectRunningConfigureConfig(proc *process.Process) configureConfig {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	selected := t.configureConfigs[proc]
 	selected.tree = selected.running
+	selected.candidate = false
 	t.configureConfigs[proc] = selected
 	return selected
 }

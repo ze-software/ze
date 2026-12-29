@@ -483,7 +483,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			if uncertain {
 				cleanup = context.WithValue(cleanup, configRestorationIncompleteKey{}, true)
 			}
-			result = errors.Join(result, completeConfigPreparations(cleanup, prepared, false))
+			result = opererr.Join(result, completeConfigPreparations(cleanup, prepared, false))
 			cancel()
 		}
 		if result == nil {
@@ -492,7 +492,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		}
 		cancelTx(nil)
 		s.reload.release()
-		result = errors.Join(result, acceptReload(result == nil))
+		result = opererr.Join(result, acceptReload(result == nil))
 	}()
 	if err := context.Cause(ctx); err != nil {
 		return err
@@ -686,6 +686,10 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		if autoLoadErr != nil {
 			return autoLoadErr
 		}
+		// A reactor that the return itself started does not know of it yet. Returns nest.
+		if transaction.ReloadOriginFrom(ctx).Cause != transaction.ReloadApplies {
+			defer s.beginConfigReturn()()
+		}
 	}
 
 	// Newly auto-loaded routing plugins carrying DeferRoutingActivate have
@@ -718,7 +722,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 
 			sections, projected, err := reloadConfigSections(acceptance.schema.Projection(proc.Name()), running, newTree, pluginDiff, reg)
 			if err != nil {
-				return errors.Join(err, s.autoStopPluginNames(allAutoLoaded))
+				return opererr.Join(err, s.autoStopPluginNames(allAutoLoaded))
 			}
 
 			if len(sections) > 0 || inputOwners[proc.Name()] {
@@ -733,7 +737,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	if hasDiff && !joinDecomposers {
 		further, err := readFurtherRoots(running, newTree)
 		if err != nil {
-			return errors.Join(err, s.autoStopPluginNames(allAutoLoaded))
+			return opererr.Join(err, s.autoStopPluginNames(allAutoLoaded))
 		}
 		joinDecomposers = len(readersOfChangedRoots(further)) > 0
 	}
@@ -749,7 +753,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			config.PluginConfigMap(newTree),
 		)
 		if rErr != nil {
-			return errors.Join(fmt.Errorf("detect removed network instances: %w", rErr), s.autoStopPluginNames(allAutoLoaded))
+			return opererr.Join(fmt.Errorf("detect removed network instances: %w", rErr), s.autoStopPluginNames(allAutoLoaded))
 		}
 	}
 	if len(removedInstances) > 0 {
@@ -758,7 +762,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 
 	if joinDecomposers && len(affected) == 0 {
 		if err := planWithoutParticipants(ctx, running, newTree); err != nil {
-			return errors.Join(err, s.autoStopPluginNames(allAutoLoaded))
+			return opererr.Join(err, s.autoStopPluginNames(allAutoLoaded))
 		}
 	}
 
@@ -769,14 +773,14 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		if preHook := preTeardownHookFrom(ctx); preHook != nil {
 			preUndo, preErr := preHook(ctx)
 			if preErr != nil {
-				return errors.Join(preErr, s.autoStopPluginNames(allAutoLoaded))
+				return opererr.Join(preErr, s.autoStopPluginNames(allAutoLoaded))
 			}
 			acceptance.setPreTeardownUndo(preUndo)
 		}
 		if mgmtHook := managementApplyHookFrom(ctx); mgmtHook != nil {
 			mgmtUndo, mgmtErr := mgmtHook(ctx)
 			if mgmtErr != nil {
-				return errors.Join(mgmtErr, acceptance.runPreTeardownUndo(ctx), s.autoStopPluginNames(allAutoLoaded))
+				return opererr.Join(mgmtErr, acceptance.runPreTeardownUndo(ctx), s.autoStopPluginNames(allAutoLoaded))
 			}
 			acceptance.setManagementUndo(mgmtUndo)
 		}
@@ -793,7 +797,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			if err := s.reactor.ApplyConfigDiff(newTree); err != nil {
 				s.SetBusConfig(prevBusCfg)
 				s.SetBusConfigTree(prevBusTree)
-				return errors.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+				return opererr.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 			}
 		}
 		// No plugins care about these changes. Recompute orphan ownership after
@@ -805,7 +809,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			s.SetBusConfig(prevBusCfg)
 			s.SetBusConfigTree(prevBusTree)
 			s.RefreshDeliveryGraph()
-			return errors.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+			return opererr.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 		}
 		s.reattributeAutoLoadReasons(newTree)
 		if len(deferredAutoLoad) > 0 {
@@ -815,7 +819,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 				s.SetBusConfig(prevBusCfg)
 				s.SetBusConfigTree(prevBusTree)
 				s.RefreshDeliveryGraph()
-				return errors.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+				return opererr.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 			}
 			allAutoLoaded = append(allAutoLoaded, startedDeferred...)
 			deferredRoutingNames = s.appendDeferredRoutingNames(deferredRoutingNames, deferredRoutingSet, startedDeferred)
@@ -825,7 +829,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 				s.SetBusConfig(prevBusCfg)
 				s.SetBusConfigTree(prevBusTree)
 				s.RefreshDeliveryGraph()
-				return errors.Join(fmt.Errorf("config reload routing activate: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+				return opererr.Join(fmt.Errorf("config reload routing activate: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 			}
 			s.sendPostStartupToNames(deferredRoutingNames)
 		}
@@ -834,7 +838,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 				s.SetBusConfig(prevBusCfg)
 				s.SetBusConfigTree(prevBusTree)
 				s.RefreshDeliveryGraph()
-				return errors.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+				return opererr.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 			}
 		}
 		s.reactor.SetConfigTree(newTree)
@@ -890,13 +894,14 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			"code", CodeDoctorConfigReloadRefused)
 		if len(autoLoaded) > 0 {
 			logger().InfoContext(ctx, "config reload: stopping auto-loaded plugins after failed transaction", "plugins", autoLoaded)
-			err = errors.Join(err, s.autoStopPluginNames(autoLoaded))
+			err = opererr.Join(err, s.autoStopPluginNames(autoLoaded))
 		}
 		report.RaiseErrorContext(ctx, serverEventSource, CodeDoctorConfigReloadRefused, configReloadSubject,
 			report.FitMessage(reloadRefusalMessage(
 				"the configuration transaction did not commit, so ze rolls the change back and keeps the configuration it was running",
 				nil, err)),
 			reloadRefusalFix(err))
+		coverTransactionEvents(ctx)
 		return err
 	}
 	// Deferred routing plugins started before runTxCoordinatorWithDeferred
@@ -916,7 +921,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		if s.deliveryGraph.Load() != nil {
 			s.RefreshDeliveryGraph()
 		}
-		return errors.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+		return opererr.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 	}
 	s.reattributeAutoLoadReasons(newTree)
 	if len(deferredAutoLoad) > 0 {
@@ -928,7 +933,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			if s.deliveryGraph.Load() != nil {
 				s.RefreshDeliveryGraph()
 			}
-			return errors.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+			return opererr.Join(err, s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 		}
 		allAutoLoaded = append(allAutoLoaded, startedDeferred...)
 		deferredRoutingNames = s.appendDeferredRoutingNames(deferredRoutingNames, deferredRoutingSet, startedDeferred)
@@ -940,7 +945,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 			if s.deliveryGraph.Load() != nil {
 				s.RefreshDeliveryGraph()
 			}
-			return errors.Join(fmt.Errorf("config reload routing activate: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+			return opererr.Join(fmt.Errorf("config reload routing activate: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 		}
 		s.sendPostStartupToNames(deferredRoutingNames)
 	}
@@ -954,7 +959,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 		if s.deliveryGraph.Load() != nil {
 			s.RefreshDeliveryGraph()
 		}
-		return errors.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
+		return opererr.Join(fmt.Errorf("reactor config apply: %w", err), s.compensateReload(ctx), s.autoStopPluginNames(allAutoLoaded))
 	}
 	// Update running config tree after the orchestrator commits. Plugins
 	// have already persisted their per-root state via apply; reconciling

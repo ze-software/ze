@@ -326,7 +326,10 @@ A commit that validation refuses says on the status line how many errors and
 warnings block it. When only warnings block it, that line names the forced
 form of what you typed (`commit now force`, or
 `commit confirmed <seconds> force`), and a forced commit reports how many
-warnings it skipped. `force` never commits over an error. The viewport shows
+warnings it skipped. `force` never commits over an error. A peer with no remote AS
+or no remote IP is shown as a warning while you type, because you write a peer one
+setting at a time. A commit counts it as an error, so `force` does not pass it and is
+not offered. The viewport shows
 the same header, then each issue on its own lines, indented: the problem, why,
 and a `fix:` line you can type where you are. At the root the fix is
 `set <full path> <value>`; inside an `edit` context it is
@@ -403,6 +406,8 @@ changes to repair it.
 <!-- source: internal/component/cli/model_render.go -- setError, feedbackLine -->
 <!-- source: internal/component/cli/validator.go -- ConfigValidationError.Text, refusalIssue, missingFieldIssue -->
 <!-- source: internal/component/cli/model_commands_commit.go -- CommitRefusal, commitValidationRefusal, WithSkippedWarnings, cmdCommitVerify -->
+<!-- source: internal/component/cli/validator.go -- ConfigValidationError.Missing, refusing -->
+<!-- test: internal/component/cli/commit_missing_field_test.go TestNoCommitGoesOverAMissingPeerSetting -->
 <!-- source: internal/component/cli/contract/commit.go -- ForcedCommand -->
 <!-- source: internal/component/web/editor_commit_window.go -- runCommit, validateTransition -->
 <!-- source: internal/component/web/cli_terminal.go -- runWebCommit, terminalCommitOutput -->

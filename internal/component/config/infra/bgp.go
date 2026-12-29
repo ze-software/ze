@@ -95,6 +95,15 @@ type BGPIncompletePeer struct {
 type BGPPeerSummaries struct {
 	Peers      []BGPPeerSummary    // built peers, in name order
 	Incomplete []BGPIncompletePeer // peers the daemon skips, in name order
+	Refused    []BGPMissingSetting // settings whose absence makes a commit fail
+}
+
+// BGPMissingSetting is a setting a peer has no value for after inheritance, and
+// without which a commit or a reload refuses the configuration.
+type BGPMissingSetting struct {
+	Peer    string // the peer as the operator names it: "bgp peer paris"
+	Setting string // e.g. "session asn remote"
+	Fix     string // the set command that gives it a value
 }
 
 // BGPPeerSummarizer builds the peers of a tree with the engine's own parser
@@ -227,7 +236,7 @@ func SummarizeBGPPeers(tree *config.Tree) (BGPPeerSummaries, error) {
 	return bgpPeerSummarizer(tree)
 }
 
-// ReserveGRMarker prepares local storage for the declared BGP restart window.
+// ReserveGRMarker prepares local storage for a restart of BGP that declares graceful restart.
 func ReserveGRMarker(caps []plugin.InjectedCapability, store storage.Storage) {
 	if grMarkerHooks.Reserve != nil {
 		grMarkerHooks.Reserve(caps, store)

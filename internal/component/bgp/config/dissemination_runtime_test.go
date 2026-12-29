@@ -69,7 +69,7 @@ bgp {
 	require.NoError(t, err)
 	_, err = PeersFromConfigTree(tree.Clone())
 	require.Error(t, err, "offline validation must refuse competing compiled explicit owners")
-	peers, _, _, err := reloadPeersFromTree(tree.Clone())
+	peers, _, _, err := reloadPeersFromTree(tree.Clone(), false)
 	require.NoError(t, err, "runtime declarations, not compiled metadata, decide ownership later")
 	require.Len(t, peers, 2)
 	for _, peer := range peers {

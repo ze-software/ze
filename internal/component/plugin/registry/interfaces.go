@@ -21,6 +21,10 @@ type PluginServerAccessor interface {
 	// ConfigurationFor returns the exact internal map owned by this connection's
 	// Configure lifetime. Missing scope, bridge or authority MUST be refused.
 	ConfigurationFor(conn net.Conn) (map[string]any, error)
+	// ConfiguresCandidate reports whether that map is a candidate, because a commit
+	// starts the plugin. It is not when ze starts, when a plugin starts again on the
+	// running configuration, and when an earlier configuration comes back.
+	ConfiguresCandidate(conn net.Conn) bool
 	// HeldConfigFamily resolves a named peer family from a live external
 	// declaration while its real startup tier is pending.
 	HeldConfigFamily(name string) (family.Family, bool)

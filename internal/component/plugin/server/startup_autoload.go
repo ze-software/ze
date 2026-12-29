@@ -408,6 +408,7 @@ func (s *Server) startAutoLoadedWithMode(ctx context.Context, plugins []plugin.P
 		s.holdDownOnReject(ctx, plugins, true)
 		startErr = s.runPluginPhaseWithin(ctx, plugins, configureConfig{
 			tree: newTree, running: runningBeforeReload(ctx), restore: restoreReloadFrom(ctx),
+			candidate: transaction.ReloadOriginFrom(ctx).Cause == transaction.ReloadApplies,
 		})
 	}
 	started := make([]string, len(plugins))

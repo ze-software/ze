@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -50,6 +51,24 @@ const (
 	// error this file raises, so an operator can group them by phase.
 	reportKeyPhase = "phase"
 )
+
+// ReportSource is the report-bus source of the events a transaction raises, for the
+// layer above that tells the same failure (report.CoverErrors).
+const ReportSource = reportSourceConfig
+
+// reasonFix answers the command reason ends with, for the event that carries it, and
+// none when reason has no fix or the bus cannot carry it whole.
+func reasonFix(reason string) string {
+	fix, found := opererr.LastFix(reason)
+	// refuse-by-default: guards publishRollback -- an event with no fix says so, and its reader names show errors
+	if !found {
+		return ""
+	}
+	if len(fix) > report.FixMax {
+		return ""
+	}
+	return fix
+}
 
 // Transaction states.
 const (
@@ -1216,7 +1235,7 @@ func (o *TxCoordinator) publishAbort(ctx context.Context, phase, reason string) 
 		reportCodeCommitAborted,
 		o.txID,
 		"config commit aborted during "+phase+": "+reason,
-		"",
+		reasonFix(reason),
 		map[string]any{"reason": reason, reportKeyPhase: phase},
 	)
 }
@@ -1248,7 +1267,7 @@ func (o *TxCoordinator) rollBackWithManagementUndo(ctx context.Context, err erro
 	defer cancel()
 	if mgmtUndo != nil && !canceledByShutdown(rollbackCtx) {
 		if undoErr := mgmtUndo(rollbackCtx); undoErr != nil {
-			err = errors.Join(err, &IncompleteRollbackError{Cause: fmt.Errorf("management rollback failed: %w", undoErr)})
+			err = withIncompleteRollback(err, fmt.Errorf("management rollback failed: %w", undoErr))
 		}
 	}
 	return o.rollBackWithin(rollbackCtx, err)
@@ -1270,13 +1289,13 @@ func (o *TxCoordinator) runPreTeardownUndo(ctx context.Context, cause error, und
 	rollbackCtx, cancel := RollbackContext(ctx, o.computeRollbackDeadline())
 	defer cancel()
 	if undoErr := undo(rollbackCtx); undoErr != nil {
-		return errors.Join(cause, &IncompleteRollbackError{Cause: fmt.Errorf("pre-teardown rollback failed: %w", undoErr)})
+		return withIncompleteRollback(cause, fmt.Errorf("pre-teardown rollback failed: %w", undoErr))
 	}
 	return cause
 }
 
 // rollBackWithin emits the rollback, waits for every participant's answer
-// until ctx ends, and returns a result whose error carries err and, after it,
+// until ctx ends, and returns a result whose error carries err and, above its fix,
 // what the rollback left running. The operator reads that second part to know
 // whether each plugin put its running config back, was restarted, or still
 // needs them. ctx MUST be a rollback context (RollbackContext): its deadline
@@ -1292,7 +1311,7 @@ func (o *TxCoordinator) rollBackWithin(ctx context.Context, err error) *TxResult
 		return o.abortForShutdown("rollback", err)
 	}
 	outcome, restored := o.rollbackOutcome()
-	err = fmt.Errorf("%w\n%s", err, outcome)
+	err = opererr.Join(err, errors.New(outcome))
 	if !restored {
 		err = &IncompleteRollbackError{Cause: err}
 	}
@@ -1403,7 +1422,7 @@ func (o *TxCoordinator) publishRollback(ctx context.Context, reason string) {
 		reportCodeCommitRollback,
 		o.txID,
 		"config commit rolled back during apply: "+reason,
-		"",
+		reasonFix(reason),
 		map[string]any{"reason": reason, reportKeyPhase: "apply"},
 	)
 }

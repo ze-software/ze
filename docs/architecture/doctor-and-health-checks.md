@@ -2022,6 +2022,19 @@ code and subject, error events and active warnings apart, newest first:
 | Message | the source, error event or warning, the subject, how many times it happened and when it last did (RFC 3339, UTC), and the newest event's message |
 | `fix` | the fix the newest event's raise carried (`report.RaiseErrorFix`, `report.RaiseWarningFix`); when it carried none, `show errors` for error events and `show warnings` for warnings, which each list every event behind the row |
 
+A covered error event gives no row (`report.CoverErrors`), and `show errors` still
+lists it. A refused commit raises two events: one from the transaction and one from
+the reload above it, which has the fix. The reload covers the transaction's event of
+the same operation, so doctor shows one finding. The next accepted reload covers
+the refused reloads before it, so the finding goes when a commit works. When ze puts the
+earlier configuration back after a refusal, that covers nothing. State that a plugin of
+a refused commit can have left behind has a subject of its own
+(`config-reload-leftover`) and stays, because a later commit does not remove it. An
+event with no operation id is never covered by another.
+<!-- source: internal/component/plugin/server/server_events.go -- coverTransactionEvents, coverRefusedReloads -->
+<!-- source: internal/component/doctor/checks_recent_events.go -- openErrors -->
+<!-- test: internal/component/plugin/server/reload_refused_once_test.go TestRefusedCommitIsOneOpenEvent, TestRestoredConfigurationIsNoCommitThatWorks, TestLeftoverStateStaysOpen -->
+
 The producer knows the command that fixes its subject, so the fix travels on
 the raise (the `Issue` field `Fix`, JSON key `fix`, at most 256 bytes) rather
 than in a table of codes here. `report.RaiseWarning` and `report.RaiseError`
@@ -3138,9 +3151,11 @@ filesystem problem, `ze request plugin restart gr` retries the reservation.
 The operator can then repeat the original request. Doctor names the
 configured endpoint when its name differs from `gr`.
 
-An unreadable or corrupt record at startup makes BGP start cold. The
-diagnostic names the failed operation in `ze show errors`. An absent or
-expired record is a normal cold start.
+An unreadable or corrupt record at startup makes BGP start cold. When the record
+was read and only its use could not be saved, BGP tells its peers that it
+restarted, and claims no preserved forwarding state. The diagnostic names the
+failed operation in `ze show errors`. An absent record is a normal cold start. An
+expired one is a restart with no permission left, and is not reported.
 
 ### The BGP engine's runtime check
 

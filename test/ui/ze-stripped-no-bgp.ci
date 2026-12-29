@@ -51,6 +51,14 @@ bgp {
             remote {
                 ip 127.0.0.1
             }
+            local {
+                ip auto
+            }
+        }
+        session {
+            asn {
+                remote 65000
+            }
         }
     }
 }

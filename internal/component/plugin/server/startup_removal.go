@@ -32,6 +32,9 @@ type configureConfig struct {
 	// transaction of the reload follows, and nil for any other. tree is the candidate then,
 	// and startsOnRunning says which of the two the plugin gets.
 	running map[string]any
+	// candidate says that tree is one ze never ran, and that the operator can still have
+	// refused (ConfiguresCandidate).
+	candidate bool
 	// initialBoot declares a boot phase; only runPluginPhase sets it. It is the
 	// one answer to "is this the boot start": only a boot phase shares
 	// declarations held before this config was parsed, and only a boot phase
@@ -94,6 +97,16 @@ func (s *Server) ConfigurationFor(conn net.Conn) (map[string]any, error) {
 		return nil, errors.New("configure authority has no connection bridge")
 	}
 	return s.removals.configureConfigTreeForBridge(bridge)
+}
+
+// ConfiguresCandidate reports whether the map that ConfigurationFor answers is a
+// candidate. A connection with no Configure scope is refused by ConfigurationFor.
+func (s *Server) ConfiguresCandidate(conn net.Conn) bool {
+	bridger, ok := conn.(rpc.Bridger)
+	if !ok {
+		return false
+	}
+	return s.removals.configuresCandidateForBridge(bridger.Bridge())
 }
 
 // Failed replacement startup belongs to the recovery attempt. The shared

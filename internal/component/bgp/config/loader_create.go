@@ -150,8 +150,8 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	// of a tree ApplyConfigDiff is handed, and it reads no file. A daemon
 	// started from stdin ("-") or by the chaos in-process run has no file to
 	// re-read, but it still builds peers from its running tree.
-	r.SetTreeReloadFunc(createTreeReloadFunc())
-	r.SetInstanceTreeReloadFunc(createInstanceTreeReloadFunc())
+	r.SetTreeReloadFunc(createTreeReloadFunc(r.LoadsWhatRan))
+	r.SetInstanceTreeReloadFunc(createInstanceTreeReloadFunc(r.LoadsWhatRan))
 	r.SetStaticPeersFromTreeFunc(createStaticPeersFromTreeFunc())
 	r.SetDoctorConfigFindings(savedBGPDoctorFindings)
 
@@ -303,7 +303,7 @@ func buildNamedInstancePopulations(tree *config.Tree, collector *pendingExternal
 	return out, nil
 }
 
-func createInstanceTreeReloadFunc() reactor.InstanceTreeReloadFunc {
+func createInstanceTreeReloadFunc(ran func() bool) reactor.InstanceTreeReloadFunc {
 	return func(instance string, bgpTree, fullTree map[string]any) ([]*reactor.PeerSettings, reactor.Globals, reactor.UpdateDelay, []*reactor.DynamicGroupConfig, error) {
 		schema, err := config.YANGSchema()
 		if err != nil {
@@ -334,7 +334,7 @@ func createInstanceTreeReloadFunc() reactor.InstanceTreeReloadFunc {
 		if err != nil {
 			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
 		}
-		if err := refuseIncompletePeers(schema, resolved); err != nil {
+		if err := refuseUnusablePeers(schema, resolved, config.BGPOperatorPath(instance), ran()); err != nil {
 			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
 		}
 		updateDelay, err := ParseUpdateDelay(scoped)
@@ -418,7 +418,7 @@ func chaosRateFromEnv() float64 {
 // createInstanceFileReloadFunc creates an InstanceFileReloadFunc that parses
 // candidate config files for a single named network instance using the same
 // pipeline as startup and tree reload.
-func createInstanceFileReloadFunc(store storage.Storage, cliPlugins []string) reactor.InstanceFileReloadFunc {
+func createInstanceFileReloadFunc(store storage.Storage, cliPlugins []string, ran func() bool) reactor.InstanceFileReloadFunc {
 	return func(instance, configPath string) ([]*reactor.PeerSettings, reactor.Globals, reactor.UpdateDelay, []*reactor.DynamicGroupConfig, error) {
 		data, err := storage.ReadReloadConfig(store, configPath)
 		if err != nil {
@@ -449,7 +449,7 @@ func createInstanceFileReloadFunc(store storage.Storage, cliPlugins []string) re
 			if err != nil {
 				return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
 			}
-			if err := refuseIncompletePeers(schema, resolved); err != nil {
+			if err := refuseUnusablePeers(schema, resolved, block.OperatorPath, ran()); err != nil {
 				return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, err
 			}
 			updateDelay, err := ParseUpdateDelay(scoped)
@@ -487,7 +487,7 @@ func createInstanceFileReloadFunc(store storage.Storage, cliPlugins []string) re
 // It applies nothing, the dynamic groups included: it returns them, and the
 // reload's journaled dynamic step installs them (reactor.ReloadFunc). A verify
 // or a budget estimate over a candidate therefore changes no dynamic peer.
-func createReloadFunc(store storage.Storage, cliPlugins []string) reactor.ReloadFunc {
+func createReloadFunc(store storage.Storage, cliPlugins []string, ran func() bool) reactor.ReloadFunc {
 	return func(configPath string) ([]*reactor.PeerSettings, reactor.Globals, []*reactor.DynamicGroupConfig, error) {
 		data, err := storage.ReadReloadConfig(store, configPath)
 		if err != nil {
@@ -500,7 +500,7 @@ func createReloadFunc(store storage.Storage, cliPlugins []string) reactor.Reload
 		if err != nil {
 			return nil, reactor.Globals{}, nil, fmt.Errorf("parse config: %w", err)
 		}
-		return reloadPeersFromTree(loaded.Tree)
+		return reloadPeersFromTree(loaded.Tree, ran())
 	}
 }
 
@@ -513,13 +513,13 @@ func createReloadFunc(store storage.Storage, cliPlugins []string) reactor.Reload
 // It never reads the file: an outer compensation hands ApplyConfigDiff the
 // prior tree while the rejected candidate is still staged, and the file route
 // answers that candidate (storage.ReadReloadConfig).
-func createTreeReloadFunc() reactor.TreeReloadFunc {
+func createTreeReloadFunc(ran func() bool) reactor.TreeReloadFunc {
 	return func(tree map[string]any) ([]*reactor.PeerSettings, reactor.Globals, []*reactor.DynamicGroupConfig, error) {
 		rebuilt, err := config.TreeFromPluginMap(tree)
 		if err != nil {
 			return nil, reactor.Globals{}, nil, fmt.Errorf("rebuild config tree: %w", err)
 		}
-		return reloadPeersFromTree(rebuilt)
+		return reloadPeersFromTree(rebuilt, ran())
 	}
 }
 
@@ -532,7 +532,7 @@ func createStaticPeersFromTreeFunc() reactor.StaticPeersFromTreeFunc {
 		if rebuilt.GetContainer("bgp") == nil {
 			return nil, nil
 		}
-		parsed, err := peerSettingsFromTree(rebuilt)
+		parsed, err := peerSettingsFromTree(rebuilt, "")
 		if err != nil {
 			return nil, err
 		}
@@ -542,8 +542,10 @@ func createStaticPeersFromTreeFunc() reactor.StaticPeersFromTreeFunc {
 }
 
 // reloadPeersFromTree is the reload pipeline both loaders share: the peers,
-// the global defaults and the dynamic groups of one parsed config tree.
-func reloadPeersFromTree(tree *config.Tree) ([]*reactor.PeerSettings, reactor.Globals, []*reactor.DynamicGroupConfig, error) {
+// the global defaults and the dynamic groups of one parsed config tree. ran says
+// that ze already ran it (reactor.Reactor.LoadsWhatRan): a peer that lacks a setting is
+// then left down, where a candidate is refused for it.
+func reloadPeersFromTree(tree *config.Tree, ran bool) ([]*reactor.PeerSettings, reactor.Globals, []*reactor.DynamicGroupConfig, error) {
 	schema, err := config.YANGSchema()
 	if err != nil {
 		return nil, reactor.Globals{}, nil, fmt.Errorf("YANG schema: %w", err)
@@ -566,7 +568,7 @@ func reloadPeersFromTree(tree *config.Tree) ([]*reactor.PeerSettings, reactor.Gl
 	if err != nil {
 		return nil, reactor.Globals{}, nil, err
 	}
-	if err := refuseIncompletePeers(schema, resolved); err != nil {
+	if err := refuseUnusablePeers(schema, resolved, configRootBGP, ran); err != nil {
 		return nil, reactor.Globals{}, nil, err
 	}
 

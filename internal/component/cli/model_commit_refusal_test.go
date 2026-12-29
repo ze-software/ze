@@ -14,9 +14,16 @@ import (
 	"github.com/ze-software/ze/internal/component/config/infra"
 )
 
-// peerWithoutRemoteASN is a peer whose missing `session asn remote` validation
-// reports as a warning, not an error.
+// peerWithoutRemoteASN is a peer whose missing `session asn remote` is a warning while
+// the operator types, and that no commit goes over, forced or not.
 const peerWithoutRemoteASN = "set bgp peer peer1 connection remote ip 1.1.1.1"
+
+// setPasswordThatIsNoHash writes a password that is not a hash through the API writer,
+// which validation reports as a warning, not an error.
+func setPasswordThatIsNoHash(t *testing.T, model *Model) {
+	t.Helper()
+	require.NoError(t, model.editor.SetValue([]string{"system", "authentication", "user", "bob"}, "password", "notahash"))
+}
 
 // TestCommitRefusalListsIssuesAndNamesForce drives `commit now`, `commit
 // verify` and `commit now force` over a warning-only candidate and then over one
@@ -36,8 +43,7 @@ func TestCommitRefusalListsIssuesAndNamesForce(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			model, store, configPath := newCommitGrammarModel(t, user)
-			_, err := model.dispatchCommand(peerWithoutRemoteASN)
-			require.NoError(t, err)
+			setPasswordThatIsNoHash(t, model)
 			validation := model.validator.ValidateTransition(model.editor.OriginalContent(), model.editor.WorkingContent())
 			require.Empty(t, validation.Errors, "the candidate must raise warnings only")
 			require.NotEmpty(t, validation.Warnings, "the candidate must raise a warning")
@@ -74,7 +80,7 @@ func TestCommitRefusalListsIssuesAndNamesForce(t *testing.T) {
 
 			committed, err := store.ReadFile(configPath)
 			require.NoError(t, err)
-			assert.NotContains(t, string(committed), "peer1", "a refused commit applied the candidate")
+			assert.NotContains(t, string(committed), "user bob", "a refused commit applied the candidate")
 
 			infra.SetBGPPeerValidator(nil)
 			result, err = model.dispatchCommand("commit now force")
@@ -83,7 +89,7 @@ func TestCommitRefusalListsIssuesAndNamesForce(t *testing.T) {
 			assert.Contains(t, result.statusMessage, "skipping 1 warning(s)", "force says how many warnings it skipped")
 			committed, err = store.ReadFile(configPath)
 			require.NoError(t, err)
-			assert.Contains(t, string(committed), "peer1", "commit now force did not apply the candidate")
+			assert.Contains(t, string(committed), "user bob", "commit now force did not apply the candidate")
 		})
 	}
 }
@@ -96,10 +102,9 @@ func TestCommitRefusalListsIssuesAndNamesForce(t *testing.T) {
 // which commits with no window.
 func TestFileModeCommitConfirmedRefusalNamesForce(t *testing.T) {
 	model, _, _ := newCommitGrammarModel(t, "")
-	_, err := model.dispatchCommand(peerWithoutRemoteASN)
-	require.NoError(t, err)
+	setPasswordThatIsNoHash(t, model)
 
-	_, err = model.dispatchCommand("commit confirmed 60")
+	_, err := model.dispatchCommand("commit confirmed 60")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "'commit confirmed 60 force'")
 }
@@ -112,9 +117,7 @@ func TestFileModeCommitConfirmedRefusalNamesForce(t *testing.T) {
 func TestSessionWindowCommitRefusalNamesForce(t *testing.T) {
 	f := newWindowFixture(t)
 	alice := f.model(t, "alice")
-	// The fixture config already holds peer1, so the warning comes from a second peer.
-	_, err := alice.dispatchCommand("set bgp peer peer2 connection remote ip 2.2.2.2")
-	require.NoError(t, err)
+	setPasswordThatIsNoHash(t, alice)
 	validation := alice.validator.ValidateTransition(alice.editor.OriginalContent(), alice.editor.WorkingContent())
 	require.Empty(t, validation.Errors, "the candidate must raise warnings only")
 	require.NotEmpty(t, validation.Warnings, "the candidate must raise a warning")

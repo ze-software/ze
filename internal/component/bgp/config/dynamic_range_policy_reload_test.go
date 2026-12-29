@@ -314,7 +314,7 @@ policy {
 	assert.Same(t, edgeBefore, peersAfterV2[0], "policy-only dynamic range edit must not restart unrelated peers")
 
 	// Reload pipeline and bus participants reflect v2 narrowed ranges.
-	treeReload := createTreeReloadFunc()
+	treeReload := createTreeReloadFunc(aCandidate)
 	_, _, groupsV2, err := treeReload(v2Running)
 	require.NoError(t, err)
 	require.Len(t, groupsV2, 1)

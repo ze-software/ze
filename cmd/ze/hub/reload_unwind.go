@@ -66,7 +66,7 @@ func withUnwind(refusal error, steps ...unwindStep) error {
 //	rollback failed: <err>; candidate cleanup failed: <err>
 //	fix: <fix>
 //
-// when the refusal is an operator error, and
+// when the refusal is an operator error or the text of one, and
 //
 //	<refusal> (rollback failed: <err>; candidate cleanup failed: <err>)
 //
@@ -74,11 +74,16 @@ func withUnwind(refusal error, steps ...unwindStep) error {
 func (e *unwoundError) Error() string {
 	text := e.refusal.Error()
 	b := textbuf.New()
+	// The refusal of a plugin arrives as text, so its fix is read from the last line.
+	fix, found := opererr.LastFix(text)
 	if operr, ok := errors.AsType[*opererr.Error](e.refusal); ok {
+		fix, found = operr.Fix(), true
+	}
+	if found {
 		// A wrapper above the operator error prepends to its first line and
 		// never appends, so the fix line still ends the text. Insert before it
 		// only when it does: a text that ends otherwise takes the one-line form.
-		fixLine := "\nfix: " + operr.Fix()
+		fixLine := "\nfix: " + fix
 		if head, found := strings.CutSuffix(text, fixLine); found {
 			b.Str(head).Byte('\n')
 			e.writeFailed(b)

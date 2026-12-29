@@ -801,7 +801,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		// plugin server's own ReloadFromDisk (which also errors if no
 		// loader is configured) so the error message stays familiar.
 		err := s.ReloadFromDisk(reloadCtx)
-		return errors.Join(err, acceptReload(err == nil))
+		return opererr.Join(err, acceptReload(err == nil))
 	}
 
 	// The loader names the stage that refused (parse config, a validation
@@ -841,7 +841,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	defer func() {
 		if !acceptedDecision {
 			if acceptErr := acceptReload(false); acceptErr != nil {
-				result = errors.Join(result, wrapIncompleteRollback(acceptErr))
+				result = opererr.Join(result, wrapIncompleteRollback(acceptErr))
 			}
 		}
 	}()

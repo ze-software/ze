@@ -108,3 +108,66 @@ func TestWithoutFixes(t *testing.T) {
 		})
 	}
 }
+
+// TestAboveFix puts what a rollback did into a refusal.
+//
+// VALIDATES: the fix of the refusal stays the last line, and is the only one.
+// PREVENTS: an operator who copies the last line and types something else.
+func TestAboveFix(t *testing.T) {
+	refusal := New("cannot listen", "no interface has it", "set local ip 192.0.2.1").Error()
+	for _, test := range []struct{ name, text, note, want string }{
+		{"a refusal with a fix", "apply failed: " + refusal, "Rollback: done", "apply failed: cannot listen\nno interface has it\nRollback: done\nfix: set local ip 192.0.2.1"},
+		{"a note with a fix of its own", refusal, "undo failed\nfix: ze doctor", "cannot listen\nno interface has it\nundo failed\nfix: set local ip 192.0.2.1"},
+		{"no fix", "disk full", "Rollback: done\nRollback: more", "disk full\nRollback: done\nRollback: more"},
+		{"no fix but one in the note", "disk full", "undo failed\nfix: ze doctor", "disk full\nundo failed\nfix: ze doctor"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := AboveFix(test.text, test.note); got != test.want {
+				t.Fatalf("AboveFix = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// TestLastFix reads the command a refusal ends with.
+//
+// VALIDATES: only a fix on the last line is one.
+// PREVENTS: words after a command taken for a part of it.
+func TestLastFix(t *testing.T) {
+	if fix, found := LastFix("a\nb\nfix: ze doctor"); !found || fix != "ze doctor" {
+		t.Fatalf("LastFix = %q, %v", fix, found)
+	}
+	for _, text := range []string{"", "a", "a\nfix: ze doctor\nmore", "a\nfix: "} {
+		if fix, found := LastFix(text); found {
+			t.Fatalf("LastFix(%q) = %q, want none", text, fix)
+		}
+	}
+}
+
+// TestJoinKeepsTheFixLast joins a refusal with two failures that came after it.
+//
+// VALIDATES: each is said above the fix, and errors.Is reaches all of them. A nil one
+// is left out, and a refusal alone is answered as it is.
+// PREVENTS: a failed cleanup written after the command, as errors.Join does.
+func TestJoinKeepsTheFixLast(t *testing.T) {
+	refusal := New("cannot listen", "no interface has it", "set local ip 192.0.2.1")
+	undo, cleanup := errors.New("undo failed"), errors.New("cleanup failed")
+	err := Join(refusal, undo, nil, cleanup)
+	if want := "cannot listen\nno interface has it\nundo failed\ncleanup failed\nfix: set local ip 192.0.2.1"; err.Error() != want {
+		t.Fatalf("Join = %q, want %q", err, want)
+	}
+	for _, target := range []error{refusal, undo, cleanup} {
+		if !errors.Is(err, target) {
+			t.Errorf("%q is not in the chain", target)
+		}
+	}
+	if got := Join(refusal, nil); got != error(refusal) { //nolint:errorlint // identity: Join answers the refusal itself
+		t.Errorf("Join of a refusal alone = %v", got)
+	}
+	if got := Join(nil, nil); got != nil {
+		t.Errorf("Join of nothing = %v", got)
+	}
+	if got := Join(nil, undo); !errors.Is(got, undo) {
+		t.Errorf("Join with no refusal = %v", got)
+	}
+}

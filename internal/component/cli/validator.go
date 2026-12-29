@@ -38,6 +38,11 @@ type ConfigValidationError struct {
 	Message  string // Human-readable message, its fix written for the root
 	Severity string // severityError or severityWarning
 
+	// Missing marks a warning about a setting the daemon refuses a commit
+	// without. It stays a warning while the operator types, because a peer is
+	// written one setting at a time, and no commit goes over it, forced or not.
+	Missing bool
+
 	// Fix is the editor command that resolves the issue, nil when the issue
 	// proposes none. Validation runs apart from navigation, so the issue
 	// holds the command typed, never a string: Message carries it in its root
@@ -80,6 +85,18 @@ func (e ConfigValidationError) Text(operator []string) string {
 type ConfigValidationResult struct {
 	Errors   []ConfigValidationError
 	Warnings []ConfigValidationError
+}
+
+// Refusing answers the issues that no commit goes over: every error, and every
+// setting the daemon refuses a commit without (Missing).
+func (r *ConfigValidationResult) Refusing() []ConfigValidationError {
+	issues := slices.Clone(r.Errors)
+	for i := range r.Warnings {
+		if r.Warnings[i].Missing {
+			issues = append(issues, r.Warnings[i])
+		}
+	}
+	return issues
 }
 
 // HasErrors returns true if there are any errors.
@@ -723,8 +740,7 @@ func (v *ConfigValidator) validateWithYANG(active activeConfig, content string) 
 		// ToPluginMap carries the key a repeat was written under beside its
 		// fields, which CheckRequired reads for rv.EntryKey; ToMap does not.
 		treeData := tree.ToPluginMap()
-		delete(treeData, "bgp")
-		for _, rv := range config.CheckRequired(v.schema, treeData) {
+		for _, rv := range config.CheckRequiredBesideBGP(v.schema, treeData) {
 			// rv addresses the entry by its key in the active configuration;
 			// the fix addresses it by the key the candidate stores it under,
 			// and the message names it by the key the operator wrote.
@@ -736,7 +752,9 @@ func (v *ConfigValidator) validateWithYANG(active activeConfig, content string) 
 			var tb textbuf.Buffer
 			tb.Str(rv.AnchorPath).Byte(' ').Str(configtext.QuoteToken(entryKey)).Str(": missing required field \"").Str(rv.FieldPath).Str("\" (")
 			fix := (FixCommand{Verb: cmdSet, Args: append(path, "<value>")}).withPlaceholders(len(path))
-			warns = append(warns, issueWithFix(0, severityWarning, tb.String(), fix, ")"))
+			issue := issueWithFix(0, severityWarning, tb.String(), fix, ")")
+			issue.Missing = rv.BGPPeer // the daemon refuses the peer, in an instance too
+			warns = append(warns, issue)
 		}
 	}
 
@@ -793,8 +811,10 @@ func (v *ConfigValidator) validatePeer(peer peerRef, groupTree, bgpTree *config.
 			if hasResolvedValue(resolved, reqPath) || hasResolvedValue(bgpTree, reqPath) {
 				continue
 			}
-			*warns = append(*warns, missingFieldIssue(findDeepestParentLine(lines, peer.at, reqPath, peerTree),
-				peer.at.key, peer.group, reqPath))
+			issue := missingFieldIssue(findDeepestParentLine(lines, peer.at, reqPath, peerTree),
+				peer.at.key, peer.group, reqPath)
+			issue.Missing = true
+			*warns = append(*warns, issue)
 		}
 	}
 }

@@ -97,6 +97,9 @@ func TestReloadStartupPublicationOwnsCompensationBeforeActivation(t *testing.T) 
 						if !reflect.DeepEqual(selected, candidate) {
 							return errors.New("constructor received another Configure lifetime's authority")
 						}
+						if !s.ConfiguresCandidate(conn) {
+							return errors.New("a plugin that a commit starts was told that ze ran its configuration")
+						}
 						// Deliberately retain the published map on cleanup, just as
 						// detach must retain the exiting runtime's actual map.
 						coord.SetConfigTree(selected)

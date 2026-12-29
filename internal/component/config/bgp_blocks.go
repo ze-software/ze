@@ -183,6 +183,21 @@ func WalkBGPBlocks(tree *Tree, fn func(BGPBlock) error) error {
 	return nil
 }
 
+// BGPPeerRequired answers the path of each setting a BGP peer cannot do without, after
+// its group and the bgp level gave theirs (ze:required on the peer list), below the peer.
+// It answers false for a schema that holds no list of BGP peers.
+func BGPPeerRequired(schema *Schema) (paths [][]string, found bool) {
+	bgp, ok := schema.Get(bgpBlockRoot).(*ContainerNode)
+	if !ok {
+		return nil, false
+	}
+	peers, ok := bgp.Get("peer").(*ListNode)
+	if !ok {
+		return nil, false
+	}
+	return peers.Required, true
+}
+
 // HasAnyBGPBlock reports whether tree contains a top-level `bgp` block or any
 // named network instance `bgp` block.
 func HasAnyBGPBlock(tree *Tree) bool {

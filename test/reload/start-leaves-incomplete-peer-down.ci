@@ -1,0 +1,78 @@
+# Test: ze starts with an incomplete peer, leaves it down and runs the others
+# QUESTION: does a start with a peer that has no remote AS run the complete peer
+#           beside it, where a commit refuses the same configuration?
+# WHY NOT A UNIT TEST: the start loads the peers twice, once from the file and once more
+#           when BGP is activated after the plugins. Only a daemon runs both.
+
+# ze-peer expectations
+stdin=peer:terminator=EOF_PEER
+# The complete peer sends its route and the End-of-RIB.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+# paris has no session asn remote, and peer1 is complete.
+stdin=ze-bgp:refused=config-required-missing:terminator=EOF_CONF
+bgp {
+	peer paris {
+		connection {
+			remote {
+				ip 192.0.2.3
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+			}
+			router-id 1.2.3.4
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+
+		update {
+			attribute {
+				origin igp
+				local-preference 100
+				next-hop 10.0.0.1
+			}
+			nlri {
+				ipv4/unicast add 192.168.1.0/24
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
+expect=stderr:contains=incomplete peer definition: the peer is not started
+reject=stderr:contains=startup failed

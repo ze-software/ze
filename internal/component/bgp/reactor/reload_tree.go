@@ -27,6 +27,21 @@ func (r *Reactor) SetTreeReloadFunc(fn TreeReloadFunc) {
 	r.treeReloadFunc = fn
 }
 
+// BeginRunningLoad says that the configuration loaded until end runs is the one ze
+// starts with or already runs, not a candidate. The caller MUST call end exactly once.
+func (r *Reactor) BeginRunningLoad() (end func()) {
+	r.runningLoads.Add(1)
+	return func() { r.runningLoads.Add(-1) }
+}
+
+// LoadsWhatRan reports whether the configuration being loaded is one ze starts with or
+// already ran: the running one (BeginRunningLoad), or an earlier one that comes back
+// (BeginConfigReturn). Every loader asks it, because such a load leaves a peer that
+// lacks a setting down, where the load of a candidate refuses it.
+func (r *Reactor) LoadsWhatRan() bool {
+	return r.runningLoads.Load() > 0 || r.configReturns.Load() > 0
+}
+
 // StaticPeersFromTreeFunc resolves the concrete static peers of an immutable
 // applied configuration tree for read-only peer inspection, skipping incomplete
 // peers and excluding addressless dynamic templates.
@@ -108,6 +123,7 @@ func (r *Reactor) RebuildRunningPeers() error {
 	running := r.configTree
 	r.mu.RUnlock()
 
+	defer r.BeginRunningLoad()()
 	if err := (&reactorAPIAdapter{r: r, rebuild: true}).ApplyConfigDiff(running); err != nil {
 		return err
 	}

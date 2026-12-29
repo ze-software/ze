@@ -99,7 +99,7 @@ network {
 		t.Run(tt.name, func(t *testing.T) {
 			commit := validatePeersFromTree(parsedTree(t, tt.cfg))
 			_, validate := policyAbsencesFromTree(parsedTree(t, tt.cfg))
-			_, _, _, reload := reloadPeersFromTree(parsedTree(t, tt.cfg))
+			_, _, _, reload := reloadPeersFromTree(parsedTree(t, tt.cfg), false)
 			for door, err := range map[string]error{"commit": commit, "validate": validate, "reload": reload} {
 				if tt.problem == "" {
 					assert.NoError(t, err, door)

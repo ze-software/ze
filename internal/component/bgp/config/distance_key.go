@@ -43,7 +43,7 @@ func ResolveBGPDistanceKey(tree map[string]any) (string, error) {
 		return bgpDistanceKeyIBGP, nil
 	}
 
-	settings, err := peerSettingsFromTree(parsed)
+	settings, err := peerSettingsFromTree(parsed, "")
 	if err != nil {
 		return "", fmt.Errorf("bgp distance key: %w", err)
 	}

@@ -283,6 +283,23 @@ func (r *validationResult) addError(code, message string) {
 	})
 }
 
+func (r *validationResult) addErrorWithFix(code, message, fix string) {
+	r.Valid = false
+	r.Diagnostics = append(r.Diagnostics, diagnostic.Diagnostic{
+		Code: code, Severity: diagnostic.SeverityError, Message: message, Help: fix, Fix: fix,
+	})
+}
+
+// addMissingPeerSettings makes each setting a peer lacks an error: a commit refuses the
+// configuration, so it is not valid. ze start still runs with it and leaves the peer
+// down, so the operator can correct it.
+func addMissingPeerSettings(result *validationResult, refused []infra.BGPMissingSetting) {
+	for _, missing := range refused {
+		result.addErrorWithFix("config-required-missing",
+			missing.Peer+" has no "+missing.Setting+", so its session cannot start and a commit is refused", missing.Fix)
+	}
+}
+
 func (r *validationResult) addErrorLine(code, message string, line int) {
 	r.Valid = false
 	r.Diagnostics = append(r.Diagnostics, diagnostic.Diagnostic{
@@ -809,6 +826,16 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 			return result
 		}
 		result.Config = buildValidationSummary(bgpTree, peers, tree)
+		addMissingPeerSettings(result, peers.Refused)
+	} else if config.HasAnyBGPBlock(tree) {
+		// Network instances alone run BGP. The daemon asks the same of their peers.
+		peers, summaryErr := infra.SummarizeBGPPeers(tree)
+		if summaryErr != nil {
+			result.addErrorWithRepair("config-bgp-peer", summaryErr.Error(),
+				&diagnostic.Repair{ID: repairFixPeerReference, Summary: "Correct peer settings or cross-reference"}, diagnostic.SafetyRequiresHumanReview)
+			return result
+		}
+		addMissingPeerSettings(result, peers.Refused)
 	}
 
 	// Generic ze:required enforcement for non-BGP sections.
@@ -816,9 +843,10 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 	if config.HasNonBGPRequired(schema) {
 		// ToPluginMap carries the key a repeat was written under beside its
 		// fields, so a violation names the entry by that key (ToMap does not).
-		nonBGPData := tree.ToPluginMap()
-		delete(nonBGPData, "bgp")
-		for _, v := range config.CheckRequired(schema, nonBGPData) {
+		for _, v := range config.CheckRequiredBesideBGP(schema, tree.ToPluginMap()) {
+			if v.BGPPeer {
+				continue // an error already (addMissingPeerSettings)
+			}
 			result.addWarning("config-required-missing",
 				v.AnchorPath+" "+v.EntryKey+": missing required field \""+v.FieldPath+"\" ("+v.SetHint+")")
 		}
@@ -1027,10 +1055,6 @@ func addSemanticWarnings(result *validationResult, bgpTree map[string]any) {
 		if peerLocalAS == 0 && globalLocalAS == 0 {
 			result.addWarning("config-warning", "peer "+name+": local-as not configured")
 		}
-		peerAS := asnFromSession(peer, "remote")
-		if peerAS == 0 {
-			result.addWarning("config-warning", "peer "+name+": remote as not configured")
-		}
 		if timerMap, ok := peer["timer"].(map[string]any); ok {
 			holdTime := treeUint32(timerMap["receive-hold-time"])
 			if holdTime > 0 && holdTime < 3 {
@@ -1064,31 +1088,8 @@ func outputValidateText(result *validationResult, verbose, quiet bool) int {
 			fmt.Fprintln(os.Stdout, qLine.String()) //nolint:errcheck // output
 		}
 
-		if verbose && result.Config != nil {
-			fmt.Fprintln(os.Stdout)                           //nolint:errcheck // output
-			fmt.Fprintln(os.Stdout, "Configuration summary:") //nolint:errcheck // output
-			if result.Config.RouterID != "" {
-				fmt.Fprintf(os.Stdout, "  router-id: %s\n", result.Config.RouterID) //nolint:errcheck // output
-			}
-			if result.Config.LocalAS != 0 {
-				fmt.Fprintf(os.Stdout, "  local-as:  %d\n", result.Config.LocalAS) //nolint:errcheck // output
-			}
-			if result.Config.Listen != "" {
-				fmt.Fprintf(os.Stdout, "  listen:    %s\n", result.Config.Listen) //nolint:errcheck // output
-			}
-			fmt.Fprintf(os.Stdout, "  peers: %d\n", result.Config.Peers)     //nolint:errcheck // output
-			fmt.Fprintf(os.Stdout, "  plugins: %d\n", result.Config.Plugins) //nolint:errcheck // output
-
-			if len(result.Config.PeerDetails)+len(result.Config.IncompletePeers) > 0 {
-				fmt.Fprintln(os.Stdout)           //nolint:errcheck // output
-				fmt.Fprintln(os.Stdout, "Peers:") //nolint:errcheck // output
-				for _, n := range result.Config.PeerDetails {
-					fmt.Fprintln(os.Stdout, peerSummaryLine(n)) //nolint:errcheck // output
-				}
-				for _, p := range result.Config.IncompletePeers {
-					fmt.Fprintf(os.Stdout, "  - %s: incomplete, the daemon does not start it: %s\n", p.Name, p.Reason) //nolint:errcheck // output
-				}
-			}
+		if verbose {
+			writeConfigSummary(result.Config)
 		}
 
 		writeValidationFindings("Warnings:", "warning", diagsBySeverity(result.Diagnostics, diagnostic.SeverityWarning))
@@ -1102,6 +1103,9 @@ func outputValidateText(result *validationResult, verbose, quiet bool) int {
 		var qLine textbuf.Buffer
 		qLine.Str("queried external plugins: ").Join(result.Queried, ", ")
 		fmt.Fprintln(os.Stdout, qLine.String()) //nolint:errcheck // output
+	}
+	if verbose {
+		writeConfigSummary(result.Config)
 	}
 	fmt.Fprintln(os.Stdout)            //nolint:errcheck // output
 	fmt.Fprintln(os.Stdout, "Errors:") //nolint:errcheck // output
@@ -1124,6 +1128,36 @@ func outputValidateText(result *validationResult, verbose, quiet bool) int {
 		fmt.Fprintln(os.Stdout, line.String()) //nolint:errcheck // output
 	}
 	return 1
+}
+
+// writeConfigSummary prints what validate -v shows of a configuration, a refused one
+// included: its peers say which of them the daemon does not start. nil prints nothing.
+func writeConfigSummary(summary *validationSummary) {
+	if summary == nil {
+		return
+	}
+	var b textbuf.Buffer
+	b.Str("\nConfiguration summary:\n")
+	if summary.RouterID != "" {
+		b.Str("  router-id: ").Str(summary.RouterID).Byte('\n')
+	}
+	if summary.LocalAS != 0 {
+		b.Str("  local-as:  ").Uint(uint64(summary.LocalAS)).Byte('\n')
+	}
+	if summary.Listen != "" {
+		b.Str("  listen:    ").Str(summary.Listen).Byte('\n')
+	}
+	b.Str("  peers: ").Int(int64(summary.Peers)).Str("\n  plugins: ").Int(int64(summary.Plugins)).Byte('\n')
+	if len(summary.PeerDetails)+len(summary.IncompletePeers) > 0 {
+		b.Str("\nPeers:\n")
+		for _, n := range summary.PeerDetails {
+			b.Str(peerSummaryLine(n)).Byte('\n')
+		}
+		for _, p := range summary.IncompletePeers {
+			b.Str("  - ").Str(p.Name).Str(": incomplete, the daemon does not start it: ").Str(p.Reason).Byte('\n')
+		}
+	}
+	fmt.Fprint(os.Stdout, b.String()) //nolint:errcheck // output
 }
 
 func writeValidationFindings(heading, label string, findings []diagnostic.Diagnostic) {

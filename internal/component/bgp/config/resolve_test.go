@@ -1812,7 +1812,7 @@ func TestCheckRequiredFields_MissingRequiredField(t *testing.T) {
 	require.NoError(t, err)
 
 	// Incomplete peers are logged, never refused.
-	err = CheckRequiredFields(schema, bgpTree)
+	err = CheckRequiredFields(schema, bgpTree, configRootBGP)
 	require.NoError(t, err)
 }
 
@@ -1843,7 +1843,7 @@ func TestCheckRequiredFields_RequiredFieldInherited(t *testing.T) {
 	require.NoError(t, err)
 
 	// session/asn/local is inherited from bgp level -- should pass.
-	err = CheckRequiredFields(schema, bgpTree)
+	err = CheckRequiredFields(schema, bgpTree, configRootBGP)
 	assert.NoError(t, err)
 }
 
@@ -1877,7 +1877,7 @@ func TestCheckRequiredFields_MissingRemoteIP(t *testing.T) {
 	require.NoError(t, err)
 
 	// Incomplete peers are logged, never refused.
-	err = CheckRequiredFields(schema, bgpTree)
+	err = CheckRequiredFields(schema, bgpTree, configRootBGP)
 	require.NoError(t, err)
 }
 
@@ -1898,7 +1898,7 @@ func TestCheckRequiredFields_NoPeers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := CheckRequiredFields(schema, tt.bgpTree)
+			err := CheckRequiredFields(schema, tt.bgpTree, configRootBGP)
 			assert.NoError(t, err)
 		})
 	}

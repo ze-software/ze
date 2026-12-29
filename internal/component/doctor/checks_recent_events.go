@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -97,9 +98,10 @@ type recentEventsGroup struct {
 // plugin check that answered in the same show doctor answer
 // (ctx.PluginCheckCodes): a plugin check that did not answer reports nothing,
 // so its warnings stay here. Error events stay, because they are history no
-// state check reports.
+// state check reports, except a covered one (report.CoverErrors): another event
+// tells the same failure, or what failed has worked since.
 func checkRecentEvents(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	groups := groupRecentEvents(nil, report.Errors(0))
+	groups := groupRecentEvents(nil, openErrors(report.Errors(0)))
 	groups = groupRecentEvents(groups, warningsNoCheckOwns(report.Warnings(), ownedCodes(ctx.PluginCheckCodes)))
 	if len(groups) == 0 {
 		return nil
@@ -131,6 +133,18 @@ func ownedCodes(pluginCodes map[string]bool) map[string]bool {
 		}
 	}
 	return codes
+}
+
+// openErrors drops the covered events of errors.
+func openErrors(errors []report.Issue) []report.Issue {
+	open := make([]report.Issue, 0, len(errors))
+	for i := range errors {
+		if errors[i].Covered {
+			continue
+		}
+		open = append(open, errors[i])
+	}
+	return open
 }
 
 // warningsNoCheckOwns drops the active warnings whose code is in owned.
@@ -167,12 +181,18 @@ func groupRecentEvents(groups []recentEventsGroup, issues []report.Issue) []rece
 // recentEventsDiagnostic writes one group as a doctor row: what happened and
 // where, how often and when last, that it does not change readiness, and its
 // fix: the command the newest raise carried, or else the show command that
-// lists each event.
+// lists each event. A message whose fix the raise carried is written without it:
+// the words after it would read as part of the command.
 func recentEventsDiagnostic(group *recentEventsGroup) diagnostic.Diagnostic {
 	code := group.key.code
 	described := diagnostic.Lookup(code) != nil
 	if !described {
 		code = diagnostic.CodeDoctorRecentEvents
+	}
+
+	message := group.message
+	if group.fix != "" {
+		message = opererr.WithoutFixes(message)
 	}
 
 	var tb textbuf.Buffer
@@ -193,7 +213,7 @@ func recentEventsDiagnostic(group *recentEventsGroup) diagnostic.Diagnostic {
 	} else {
 		tb.Str(" times, last at ")
 	}
-	tb.Str(group.last.UTC().Format(recentEventsTimeLayout)).Str(": ").Str(group.message)
+	tb.Str(group.last.UTC().Format(recentEventsTimeLayout)).Str(": ").Str(message)
 	tb.Str(". It may have recovered, so the box still reads ready; check that it no longer happens.")
 
 	// The producer knows the command that fixes its subject (report

@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -63,6 +64,7 @@ const reloadCompletionBudget = 90 * time.Second
 // Ownership is per participant: a transaction changing another root must still
 // accept the unchanged participants' pending configuration.
 type reloadAcceptance struct {
+	started        time.Time // when the scope opened (coverRefusedReloads)
 	schema         *yang.Resolved
 	schemaErr      error
 	mu             sync.Mutex
@@ -229,7 +231,8 @@ func (s *Server) newReloadAcceptance(ctx context.Context, schema *yang.Resolved,
 		lifetime = context.WithoutCancel(ctx)
 	}
 	pending := &reloadAcceptance{
-		schema: schema, schemaErr: schemaErr,
+		started: time.Now(),
+		schema:  schema, schemaErr: schemaErr,
 		server: s, lifetime: lifetime, done: make(chan struct{}),
 		completionGate: make(chan struct{}, 1),
 	}
@@ -328,6 +331,11 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 		return result
 	}
 	// Publication is irreversible. Even a failed receipt cannot select abort.
+	// A restoring scope (acquire is false) puts the earlier configuration back. That is
+	// the end of a refused commit, not a commit that works.
+	if acquire {
+		coverRefusedReloads(a.started)
+	}
 	result = a.completeBatches(ctx, true)
 	for prior := previous; prior != nil; {
 		prior.mu.Lock()
@@ -508,7 +516,9 @@ func (a *reloadAcceptance) rejectBeforeStop(names map[string]bool) {
 		logger().Warn("a plugin that the refused commit started did not answer that the commit is refused, so it can leave a part of its state behind",
 			"error", result, "fix", "compare the running state with the config, for example with ze show interface",
 			"code", CodeDoctorConfigReloadRefused)
-		raiseReloadRefused("a plugin that the refused commit started did not answer that the commit is refused, so it can leave a part of its state behind: "+result.Error(), result)
+		report.RaiseErrorFix(serverEventSource, CodeDoctorConfigReloadRefused, reloadLeftoverSubject,
+			report.FitMessage("a plugin that the refused commit started did not answer that the commit is refused, so it can leave a part of its state behind: "+result.Error()),
+			reloadRefusalFix(result))
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -809,16 +819,16 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 		if receiptErr != nil {
 			receiptErr = &transaction.IncompleteRollbackError{Cause: receiptErr}
 		}
-		return errors.Join(txResultToError(result), restoreErr, receiptErr)
+		return opererr.Join(txResultToError(result), restoreErr, receiptErr)
 	}
 	if result.State == transaction.StateAborted {
 		if errors.Is(result.Err, transaction.ErrShutdown) {
 			batch := &reloadOperationBatch{txID: coordinator.TransactionID(), participants: bridge.participants}
-			return errors.Join(txResultToError(result), restoreErr, s.completeShutdown(ctx, batch))
+			return opererr.Join(txResultToError(result), restoreErr, s.completeShutdown(ctx, batch))
 		}
 		if restore != nil {
 			batch := &reloadOperationBatch{txID: coordinator.TransactionID(), participants: bridge.participants}
-			return errors.Join(txResultToError(result), restoreErr, s.completeRolledBack(ctx, batch))
+			return opererr.Join(txResultToError(result), restoreErr, s.completeRolledBack(ctx, batch))
 		}
 	}
 	if result.State == transaction.StateCommitted {
@@ -841,7 +851,7 @@ func (s *Server) runTxCoordinatorWithDeferred(ctx context.Context, affected []af
 			pending.mu.Unlock()
 		}
 	}
-	return errors.Join(txResultToError(result), restoreErr)
+	return opererr.Join(txResultToError(result), restoreErr)
 }
 
 func operationIDs(operations []transaction.ConfigOperation) map[string]bool {

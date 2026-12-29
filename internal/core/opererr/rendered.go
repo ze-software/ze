@@ -38,6 +38,72 @@ func FromRendered(text string) (*Error, error) {
 	return &Error{problem: problem, why: why, fix: fix}, nil
 }
 
+// LastFix answers the fix on the last line of text, the Error() of any error. It
+// answers false for a text that ends otherwise, because what follows a fix may be
+// no part of the command.
+func LastFix(text string) (string, bool) {
+	last := text[strings.LastIndexByte(text, '\n')+1:]
+	fix, labeled := strings.CutPrefix(last, fixLabel)
+	return fix, labeled && fix != ""
+}
+
+// AboveFix is text, the Error() of any error, with note on a line of its own above
+// the final fix, so the command to type stays the last thing the operator reads. A
+// text with no fix takes note as its last line. The fixes note itself carries are
+// left out when text has one: a refusal shows one fix.
+func AboveFix(text, note string) string {
+	correction := strings.LastIndex(text, "\n"+fixLabel)
+	if correction < 0 {
+		return text + "\n" + note
+	}
+	var out textbuf.Buffer
+	out.Str(text[:correction])
+	for line := range strings.SplitSeq(note, "\n") {
+		if strings.HasPrefix(line, fixLabel) {
+			continue
+		}
+		out.Byte('\n').Str(line)
+	}
+	return out.Str(text[correction:]).String()
+}
+
+// joined is a refusal with the errors of what was done after it.
+type joined struct {
+	refusal error
+	later   []error
+}
+
+// Join answers refusal with later, the errors of what was done after it: an undo
+// that failed, a cleanup that failed. It is errors.Join with one difference: the fix
+// of refusal stays the last line (AboveFix). A nil error is left out. With no
+// refusal it is errors.Join of later, and with no other error it is refusal itself.
+func Join(refusal error, later ...error) error {
+	if refusal == nil {
+		return errors.Join(later...)
+	}
+	var kept []error
+	for _, err := range later {
+		if err != nil {
+			kept = append(kept, err)
+		}
+	}
+	if len(kept) == 0 {
+		return refusal
+	}
+	return &joined{refusal: refusal, later: kept}
+}
+
+func (j *joined) Error() string {
+	text := j.refusal.Error()
+	for _, err := range j.later {
+		text = AboveFix(text, err.Error())
+	}
+	return text
+}
+
+// Unwrap answers the refusal, then each error after it.
+func (j *joined) Unwrap() []error { return append([]error{j.refusal}, j.later...) }
+
 // WithoutFixes is text, the Error() of any error, without the fix line of each
 // operator error in it, for a refusal that carries another fix. The problem and
 // the why of every one of them stay, joined on one line. text can be nested,

@@ -218,9 +218,16 @@ candidate cleanup also failed reports those failures on a line of their own
 above the fix (`rollback failed: ...; candidate cleanup failed: ...`), so the
 fix line stays the exact command the operator copies. Behind an error that is
 not an operator error, the same note trails the text in parentheses.
+What the rollback of a refused transaction did (`Rollback: ...`), and an undo or a
+cleanup that failed, also stand above the fix (`opererr.Join`, which is `errors.Join`
+with that order). A refusal of a plugin is text, so `opererr.AboveFix` reads the
+lines. With no fix they are the last lines.
 
 <!-- source: internal/core/opererr/opererr.go -- Error, LogAttrs, Problem, Why, Fix -->
 <!-- source: cmd/ze/hub/reload_unwind.go -- withUnwind, unwoundError -->
+<!-- source: internal/core/opererr/rendered.go -- Join, AboveFix, LastFix -->
+<!-- source: internal/component/config/transaction/executor.go -- withIncompleteRollback -->
+<!-- test: internal/component/config/transaction/rolled_back_error_test.go TestRolledBackErrorEndsWithTheFix, TestRefusedApplyEndsWithItsFix -->
 
 A command handler can also refuse by answering: a `plugin.Response` whose
 `Status` is `plugin.StatusError`, returned with a nil Go error. `Response.Error`

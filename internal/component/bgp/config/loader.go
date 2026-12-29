@@ -57,8 +57,8 @@ func CreateReactor(cfg *config.LoadConfigResult, configPath string, store storag
 	// run one pipeline (reloadPeersFromTree).
 	if configPath != "" && configPath != "-" {
 		r.SetConfigPath(configPath)
-		r.SetReloadFunc(createReloadFunc(store, cfg.CLIPlugins))
-		r.SetInstanceFileReloadFunc(createInstanceFileReloadFunc(store, cfg.CLIPlugins))
+		r.SetReloadFunc(createReloadFunc(store, cfg.CLIPlugins, r.LoadsWhatRan))
+		r.SetInstanceFileReloadFunc(createInstanceFileReloadFunc(store, cfg.CLIPlugins, r.LoadsWhatRan))
 	}
 
 	return r, nil

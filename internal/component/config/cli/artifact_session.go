@@ -292,8 +292,8 @@ func artifactSessionOperation(action string) artifactOperation {
 					return err
 				}
 				validation := validator.ValidateTransition(ed.OriginalContent(), candidate)
-				if len(validation.Errors) > 0 {
-					return fmt.Errorf("the artifact candidate is invalid: %s", validation.Errors[0].Message)
+				if refusing := validation.Refusing(); len(refusing) > 0 {
+					return fmt.Errorf("the artifact candidate is invalid: %s", refusing[0].Message)
 				}
 				if len(validation.Warnings) > 0 && !args.Flag("force") {
 					return opererr.New("The artifact candidate has validation advisories.", validation.Warnings[0].Message,

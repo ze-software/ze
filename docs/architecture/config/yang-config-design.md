@@ -1144,9 +1144,23 @@ key holding spaces stays one quoted argument in the printed set hint and
 editor fix. Command quoting protects a key equal to `|` as a literal argument
 in both forms. These paths retain the stored key's bytes, including a literal
 `#3` ending, so a hint addresses the same entry that needs the field.
+A missing `ze:required` field of a BGP peer is a warning while the operator types, since
+a peer is written one setting at a time. No commit goes over it, forced or not
+(`ConfigValidationError.Missing`), because the daemon refuses the commit
+(`refuseIncompletePeers`). `ze config validate` reports it as the error
+`config-required-missing`, from the same gaps the daemon reads (`requiredFieldGaps`).
+`ze start` tolerates it and leaves the peer down, and so does every later load of a
+configuration ze already ran: the rebuild of the peers when BGP is activated, and the
+return to an earlier configuration after a refusal or an unconfirmed commit
+(`LoadsWhatRan`). A name that a peer and a group share, and a single peer in a dynamic
+range, stay refused by each of these loads.
 <!-- source: internal/component/cli/editor_commands.go -- walkOrCreate, InsertLeafListValue, ActivateLeafListValue, DeactivateLeafListValue -->
 <!-- source: internal/component/cli/validator.go -- sectionErrors, validateWithYANG -->
 <!-- source: internal/component/config/required.go -- RequiredViolation, walkRequired, checkListRequired -->
+<!-- source: internal/component/bgp/config/resolve.go -- requiredFieldGaps, refuseIncompletePeers -->
+<!-- source: internal/component/bgp/config/resolve.go -- refuseUnusablePeers -->
+<!-- source: internal/component/bgp/reactor/reload_tree.go -- BeginRunningLoad, LoadsWhatRan -->
+<!-- test: internal/component/bgp/config/refuse_incomplete_fix_test.go TestRefusedIncompletePeerHasItsCommand, TestRunningConfigurationKeepsItsIncompletePeerDown -->
 
 Direct API edits can retain an invalid leaf value or leaf-list member until
 commit validates the candidate. Session write-through stores that value as

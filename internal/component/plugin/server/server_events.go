@@ -11,10 +11,14 @@
 package server
 
 import (
+	"context"
 	"errors"
+	"time"
 	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/opid"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -81,6 +85,11 @@ func busFix(fix, fallback string) string {
 // plugin owns: a refused reload can name several plugins, or none.
 const configReloadSubject = "config-reload"
 
+// reloadLeftoverSubject names the state that a plugin of a refused commit can have left
+// behind. It is a subject of its own because a later commit that works does not
+// remove that state, so coverRefusedReloads leaves the event open.
+const reloadLeftoverSubject = "config-reload-leftover"
+
 // raiseReloadRefused raises doctor-config-reload-refused about the reload,
 // with the fix reloadRefusalFix finds on refusal. message says what refused
 // the change, what ze kept and why, from refusal. The caller logs the same
@@ -93,8 +102,9 @@ func raiseReloadRefused(message string, refusal error) {
 // reloadRefusalFix answers the fix of the operator error refusal's chain
 // carries, the producer's own command for its own refusal (a plugin
 // dependency this build does not hold names the build that does), and
-// fixShowErrors when the chain carries none. A plugin's verify or apply
-// refusal arrives as text over the plugin connection, so it carries none. A
+// fixShowErrors when the refusal has none. A plugin's verify or apply refusal
+// arrives as text over the plugin connection, so its fix is the last line of
+// that text (opererr.LastFix). A
 // refusal's fix longer than the bus carries also gives fixShowErrors
 // (busFix): the refusal's text, which the event's message carries when it
 // fits and every caller logs beside the raise, ends in the whole command.
@@ -107,7 +117,32 @@ func reloadRefusalFix(refusal error) string {
 	if operatorError, ok := errors.AsType[*opererr.Error](refusal); ok {
 		return busFix(operatorError.Fix(), fixShowErrors)
 	}
+	if fix, found := opererr.LastFix(refusal.Error()); found {
+		return busFix(fix, fixShowErrors)
+	}
 	return fixShowErrors
+}
+
+// coverTransactionEvents marks what the configuration transaction of ctx's
+// operation raised: the reload-refused event just raised tells the same failure,
+// with its fix. With no operation to match, both stay.
+func coverTransactionEvents(ctx context.Context) {
+	operation := opid.From(ctx)
+	if operation == "" {
+		return
+	}
+	report.CoverErrors(func(issue *report.Issue) bool {
+		return issue.Source == transaction.ReportSource && issue.OpID == operation
+	})
+}
+
+// coverRefusedReloads marks the refused reloads before since: a reload that
+// started then is accepted, so the router runs what the operator last asked for.
+// What this reload itself raised stays.
+func coverRefusedReloads(since time.Time) {
+	report.CoverErrors(func(issue *report.Issue) bool {
+		return issue.Code == CodeDoctorConfigReloadRefused && issue.Subject == configReloadSubject && issue.Raised.Before(since)
+	})
 }
 
 // reloadRefusalMessage writes the event of a refused reload: what refused it

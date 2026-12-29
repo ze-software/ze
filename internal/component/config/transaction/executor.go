@@ -9,13 +9,13 @@ package transaction
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -37,6 +37,12 @@ type IncompleteRollbackError struct{ Cause error }
 
 func (e *IncompleteRollbackError) Error() string { return e.Cause.Error() }
 func (e *IncompleteRollbackError) Unwrap() error { return e.Cause }
+
+// withIncompleteRollback answers refusal with failed, the part of its rollback
+// that did not work.
+func withIncompleteRollback(refusal, failed error) error {
+	return opererr.Join(refusal, &IncompleteRollbackError{Cause: failed})
+}
 
 // SectionDiffs returns the diff sections one participant receives through the
 // section apply, and reports whether that participant has any. The orchestrator
@@ -617,7 +623,7 @@ func (e *OperationExecutor) rollbackApplied(ctx context.Context, executed []Conf
 			continue
 		}
 		if _, err := e.rollbackOne(ctx, op, deadline, okCh, failedCh, filter); err != nil {
-			cause = errors.Join(cause, &IncompleteRollbackError{Cause: err})
+			cause = withIncompleteRollback(cause, err)
 		}
 	}
 
@@ -630,7 +636,7 @@ func (e *OperationExecutor) rollbackApplied(ctx context.Context, executed []Conf
 		undo := e.mgmtUndo
 		e.mgmtUndo = nil
 		if err := undo(ctx); err != nil {
-			cause = errors.Join(cause, &IncompleteRollbackError{Cause: fmt.Errorf("management rollback failed: %w", err)})
+			cause = withIncompleteRollback(cause, fmt.Errorf("management rollback failed: %w", err))
 		}
 	}
 
@@ -648,7 +654,7 @@ func (e *OperationExecutor) rollbackApplied(ctx context.Context, executed []Conf
 		// A whole rollback attempts every inverse whether or not an earlier one
 		// was sent, so whether this one reached its owner changes nothing here.
 		if _, err := e.rollbackOne(ctx, op, deadline, okCh, failedCh, filter); err != nil {
-			cause = errors.Join(cause, &IncompleteRollbackError{Cause: err})
+			cause = withIncompleteRollback(cause, err)
 		}
 	}
 	if canceledByShutdown(ctx) {

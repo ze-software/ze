@@ -70,3 +70,42 @@ func TestRebuildRunningPeersReplacesHeldPeer(t *testing.T) {
 	require.False(t, peerStarted(after), "a peer replaced before StartPeers must stay held by the barrier")
 	require.False(t, barrierLifted(r), "the rebuild must not lift the start barrier")
 }
+
+// TestLoadsWhatRan asks, in each loader, whether the configuration is one ze ran.
+//
+// Method: a reactor with a file and a tree loader that record the answer, driven through
+// the rebuild, a return and a commit, at verify and at apply.
+//
+// VALIDATES: yes for the rebuild of the running configuration and for the return of an
+// earlier one, no for a commit, before and after them.
+// PREVENTS: a start that ends, or a `commit confirmed` that cannot revert, over a peer
+// the start left down.
+func TestLoadsWhatRan(t *testing.T) {
+	r := New(&Config{ListenAddr: "127.0.0.1:0", ConfigPath: "router.conf"})
+	var ran []bool
+	r.SetTreeReloadFunc(func(map[string]any) ([]*PeerSettings, Globals, []*DynamicGroupConfig, error) {
+		ran = append(ran, r.LoadsWhatRan())
+		return nil, Globals{}, nil, nil
+	})
+	r.SetReloadFunc(func(string) ([]*PeerSettings, Globals, []*DynamicGroupConfig, error) {
+		ran = append(ran, r.LoadsWhatRan())
+		return nil, Globals{}, nil, nil
+	})
+	adapter := &reactorAPIAdapter{r: r}
+	commit := func(want bool) {
+		t.Helper()
+		ran = nil
+		require.NoError(t, adapter.VerifyConfig(map[string]any{}))
+		require.NoError(t, adapter.ApplyConfigDiff(map[string]any{}))
+		require.Equal(t, []bool{want, want}, ran)
+	}
+
+	commit(false)
+	end := adapter.BeginConfigReturn()
+	commit(true)
+	end()
+	ran = nil
+	require.NoError(t, r.RebuildRunningPeers())
+	require.Equal(t, []bool{true}, ran)
+	commit(false)
+}

@@ -46,7 +46,8 @@ const summaryConfig = `bgp {
 // on a config whose peers take their remote AS from a group, and reads the
 // summary it prints.
 //
-// VALIDATES: each peer line names the peer, its address and the remote AS the
+// VALIDATES: the configuration is refused for its incomplete peer, and the summary
+// is still printed. Each peer line names the peer, its address and the remote AS the
 // daemon would use after group inheritance, its group, and its connect mode; a
 // peer the daemon skips says so instead of printing an AS; the global local-as
 // is read from session/asn/local.
@@ -58,7 +59,7 @@ func TestValidateVerboseSummaryResolvesGroupInheritance(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(summaryConfig), 0o600))
 
 	code, out := captureValidateStdout(t, []string{"-v", path})
-	require.Equal(t, 0, code, out)
+	require.Equal(t, 1, code, out)
 
 	assert.Contains(t, out, "  local-as:  64496\n", out)
 	assert.Contains(t, out, "  peers: 4\n", out)
@@ -71,7 +72,7 @@ func TestValidateVerboseSummaryResolvesGroupInheritance(t *testing.T) {
 	// The structured summary carries the same resolved values, in name order,
 	// and names the skipped peer apart rather than giving it zero fields.
 	result := runValidation(summaryConfig, "summary.conf")
-	require.True(t, result.Valid, "%+v", result.Diagnostics)
+	require.False(t, result.Valid, "%+v", result.Diagnostics)
 	require.NotNil(t, result.Config)
 	assert.Equal(t, uint32(64496), result.Config.LocalAS)
 	assert.Equal(t, 4, result.Config.Peers)
@@ -105,7 +106,7 @@ func TestValidateVerboseSummaryNamesTheSkipReason(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(conf), 0o600))
 
 	code, out := captureValidateStdout(t, []string{"-v", path})
-	require.Equal(t, 0, code, out)
+	require.Equal(t, 1, code, out)
 	assert.Contains(t, out, "  - no-remote-as: incomplete, the daemon does not start it: missing required session > asn > remote\n", out)
 	assert.Contains(t, out, "  - no-ip: incomplete, the daemon does not start it: missing required connection > remote > ip\n", out)
 	assert.Contains(t, out, "  peers: 2\n", out)

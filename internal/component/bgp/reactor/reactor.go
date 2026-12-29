@@ -472,6 +472,10 @@ type Reactor struct {
 	// refused.
 	configReturns atomic.Int32
 
+	// runningLoads counts the loads now running of the configuration ze starts with or
+	// runs (BeginRunningLoad, reload_tree.go).
+	runningLoads atomic.Int32
+
 	connCallback    connectionCallback
 	messageReceiver MessageReceiver       // Receives raw BGP messages
 	eventBus        ze.EventBus           // Namespaced pub/sub for cross-component notifications (nil until SetEventBus)

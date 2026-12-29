@@ -338,3 +338,46 @@ func TestRecentEventsSkipsWarningAStateCheckOwns(t *testing.T) {
 		t.Errorf("unowned warning rows = %d, crash event rows = %d, want 1 and 1", defect, crashed)
 	}
 }
+
+// TestDoctorRecentEventsLeavesOutCoveredErrors covers one of two error events.
+//
+// VALIDATES: doctor shows the other alone, and the bus still lists both.
+// PREVENTS: one failed commit shown twice, and one that has worked since.
+func TestDoctorRecentEventsLeavesOutCoveredErrors(t *testing.T) {
+	diagnostic.RegisterBuiltinCodes()
+	resetReportBus(t)
+	report.RaiseError(recentEventsFixtureSource, codeDoctorDiskSpace, "covered", "first")
+	report.RaiseError(recentEventsFixtureSource, codeDoctorDiskSpace, "open", "second")
+	report.CoverErrors(func(issue *report.Issue) bool { return issue.Subject == "covered" })
+
+	rows := checkRecentEvents(diagnostic.DoctorCheckContext{})
+	if len(rows) != 1 || !strings.Contains(rows[0].Message, " on open: ") {
+		t.Fatalf("rows = %+v, want the open event alone", rows)
+	}
+	if held := report.Errors(0); len(held) != 2 {
+		t.Fatalf("the bus lists %d events, want both", len(held))
+	}
+}
+
+// TestDoctorRecentEventsWritesTheFixOnce raises an event whose message is a whole
+// refusal, fix included.
+//
+// VALIDATES: the row has the command as its fix, and not in its message.
+// PREVENTS: "fix: set ... 192.0.2.1. It may have recovered", which nobody can type.
+func TestDoctorRecentEventsWritesTheFixOnce(t *testing.T) {
+	diagnostic.RegisterBuiltinCodes()
+	resetReportBus(t)
+	const fix = "set bgp peer paris connection local ip 192.0.2.1"
+	report.RaiseErrorFix(recentEventsFixtureSource, codeDoctorDiskSpace, "commit", "cannot listen\nno interface has it\nfix: "+fix, fix)
+
+	rows := checkRecentEvents(diagnostic.DoctorCheckContext{})
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v, want one", rows)
+	}
+	if rows[0].Fix != fix {
+		t.Errorf("fix = %q, want %q", rows[0].Fix, fix)
+	}
+	if strings.Contains(rows[0].Message, fix) || !strings.Contains(rows[0].Message, "cannot listen: no interface has it. It may") {
+		t.Errorf("message = %q", rows[0].Message)
+	}
+}

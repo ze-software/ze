@@ -97,6 +97,8 @@ func (s *conformanceBGPServer) ConfigurationFor(net.Conn) (map[string]any, error
 	return s.selected, nil
 }
 
+func (*conformanceBGPServer) ConfiguresCandidate(net.Conn) bool { return false }
+
 type bgpObservedPeer struct {
 	Name            string
 	Address         string

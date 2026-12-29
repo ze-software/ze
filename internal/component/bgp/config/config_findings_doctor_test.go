@@ -139,7 +139,7 @@ func TestCheckRequiredFieldsLogsAtError(t *testing.T) {
 
 	bgpTree, err := ResolveBGPTree(parsedTree(t, onePeerConfig("", "")))
 	require.NoError(t, err)
-	require.NoError(t, CheckRequiredFields(testSchema(t), bgpTree), "an incomplete peer never refuses startup")
+	require.NoError(t, CheckRequiredFields(testSchema(t), bgpTree, configRootBGP), "an incomplete peer never refuses startup")
 
 	line := sink.String()
 	assert.Contains(t, line, "level=ERROR")

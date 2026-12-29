@@ -74,7 +74,8 @@ func (m *EditorManager) runCommit(username string, req contract.CommitRequest) (
 // through cli.WindowCommit, the path the SSH session editor takes, so the
 // window's owner rules apply to a web user unchanged. A commit is judged by
 // the SSH editor's validation and refused with its words (cli.CommitRefusal):
-// a warning blocks unless force, an error always does. The commit is in flight
+// a warning blocks unless force, an error or a missing setting the daemon needs
+// always does. The commit is in flight
 // for WindowNotices until its answer has updated username's watch, so the
 // notices never misreport the user's own commit. operator is the editor
 // position the commit was typed at, the one its refusal's fixes are framed for

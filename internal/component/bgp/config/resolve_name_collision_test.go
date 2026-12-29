@@ -128,7 +128,7 @@ bgp {
 			assert.Contains(t, err.Error(), tt.wantPeer)
 			assert.Contains(t, err.Error(), tt.wantGroup)
 
-			_, _, _, err = reloadPeersFromTree(parsedTree(t, tt.cfg))
+			_, _, _, err = reloadPeersFromTree(parsedTree(t, tt.cfg), false)
 			require.Error(t, err, "reloadPeersFromTree (commit/reload) must refuse peer/group name collision")
 			assert.Contains(t, err.Error(), tt.wantPeer)
 			assert.Contains(t, err.Error(), tt.wantGroup)
@@ -271,7 +271,7 @@ bgp {
 	assert.Equal(t, "healthy", initialPeers[0].Settings().Name)
 
 	// Corrective commit passes strict reload and restores both peers and the dynamic group.
-	reloadedPeers, _, reloadedGroups, err := reloadPeersFromTree(parsedTree(t, correctedCfg))
+	reloadedPeers, _, reloadedGroups, err := reloadPeersFromTree(parsedTree(t, correctedCfg), false)
 	require.NoError(t, err, "corrective commit renaming colliding peer must succeed")
 	require.Len(t, reloadedPeers, 2)
 	require.Len(t, reloadedGroups, 1)

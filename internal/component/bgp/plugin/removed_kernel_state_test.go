@@ -51,6 +51,7 @@ func (*daemonPluginServer) ReactorAny() any                     { return emptyCo
 func (*daemonPluginServer) ConfigurationFor(net.Conn) (map[string]any, error) {
 	return map[string]any{}, nil
 }
+func (*daemonPluginServer) ConfiguresCandidate(net.Conn) bool { return false }
 
 // emptyCoordinator is a coordinator the engine does not reach before the refusal.
 type emptyCoordinator struct{ registry.CoordinatorAccessor }

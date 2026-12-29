@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/naming"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -76,7 +77,7 @@ func ResolveBGPTree(tree *config.Tree) (map[string]any, error) {
 	// is resolved, so neither depends on the order they are written in. At
 	// `ze start` each peer and dynamic group a fault names stays out while the
 	// others run; commit, reload and `ze config validate` refuse
-	// (refuseIncompletePeers, refuseLeftOutPeersInTree).
+	// (refuseUnusablePeers, refuseLeftOutPeersInTree).
 	groups := activePolicyLookup(tree)
 	collisions := peerGroupNameCollisions(tree)
 	inRanges := config.BGPPeersInRanges(result, groups)
@@ -372,8 +373,9 @@ func ttlValueSet(ttl map[string]any, key string) (bool, error) {
 }
 
 type requiredFieldGap struct {
-	peer string
-	path []string
+	peer  string
+	group string // the group the peer is configured in, "" for a peer of its own
+	path  []string
 }
 
 // requiredFieldGaps returns every ze:required field absent after inheritance.
@@ -382,12 +384,9 @@ func requiredFieldGaps(schema *config.Schema, bgpTree map[string]any) []required
 	if !ok {
 		return nil
 	}
-	bgpContainer, ok := schema.Get("bgp").(*config.ContainerNode)
-	if !ok {
-		return nil
-	}
-	peerListNode, ok := bgpContainer.Get("peer").(*config.ListNode)
-	if !ok || len(peerListNode.Required) == 0 {
+	required, found := config.BGPPeerRequired(schema)
+	// refuse-by-default: guards refuseIncompletePeers -- a schema with no list of BGP peers asks nothing of one
+	if !found {
 		return nil
 	}
 
@@ -403,9 +402,10 @@ func requiredFieldGaps(schema *config.Schema, bgpTree map[string]any) []required
 		if !ok {
 			continue
 		}
-		for _, reqPath := range peerListNode.Required {
+		for _, reqPath := range required {
 			if !hasNestedValue(peer, reqPath) {
-				gaps = append(gaps, requiredFieldGap{peer: peerName, path: reqPath})
+				group, _ := peer["group-name"].(string) // a peer of no group has none
+				gaps = append(gaps, requiredFieldGap{peer: peerName, group: group, path: reqPath})
 			}
 		}
 	}
@@ -414,7 +414,7 @@ func requiredFieldGaps(schema *config.Schema, bgpTree map[string]any) []required
 
 // nameCollisionsKey carries detected peer/group name collisions from
 // ResolveBGPTree to CheckRequiredFields (startup logging) and
-// refuseIncompletePeers (commit/reload refusal). Consumers that forward the
+// refuseUnusablePeers (commit/reload refusal). Consumers that forward the
 // resolved map externally strip this key.
 const nameCollisionsKey = "peer-group-name-collisions"
 
@@ -569,8 +569,9 @@ func refuseLeftOutPeersInTree(tree *config.Tree) error {
 // command that fixes it, under the codes of the bgp-peer-complete,
 // bgp-peer-group-name-collision and bgp-peer-in-dynamic-range doctor checks. It
 // refuses nothing itself: a commit, a reload and the rebuild `ze start` runs
-// before it opens a session refuse what it logs (refuseIncompletePeers).
-func CheckRequiredFields(schema *config.Schema, bgpTree map[string]any) error {
+// before it opens a session refuse what it logs (refuseUnusablePeers).
+// opPath is the path of the bgp block (requiredFieldGap.fix).
+func CheckRequiredFields(schema *config.Schema, bgpTree map[string]any, opPath string) error {
 	for _, c := range resolvedNameCollisions(bgpTree) {
 		configLogger().Error("peer and group share the same name: Ze refuses the configuration",
 			"name", c.name,
@@ -595,32 +596,47 @@ func CheckRequiredFields(schema *config.Schema, bgpTree map[string]any) error {
 			"peer", gap.peer,
 			"missing", textbuf.Join(gap.path, "/"),
 			"code", reactor.CodeDoctorBGPPeerIncomplete,
-			"fix", gap.fix())
+			"fix", gap.fix(opPath))
 	}
 	return nil
 }
 
-// fix answers the set command that supplies the missing value of g.
-func (g requiredFieldGap) fix() string {
+// fix answers the set command that supplies the missing value of g. opPath is the
+// path of the bgp block the peer is in: "bgp", or "network instance <name> bgp".
+func (g requiredFieldGap) fix(opPath string) string {
 	var tb textbuf.Buffer
-	tb.Str("set bgp peer ").Str(g.peer)
+	tb.Str("set ").Str(opPath)
+	if g.group != "" {
+		tb.Str(" group ").Str(g.group)
+	}
+	tb.Str(" peer ").Str(g.peer)
 	for _, segment := range g.path {
 		tb.Byte(' ').Str(segment)
 	}
 	return tb.Str(" <value>").String()
 }
 
-// refuseIncompletePeers prevents a commit or reload from replacing working
-// peers with a candidate that the tolerant startup parser would skip (either
-// peer/group name collisions, single peers inside a dynamic group's range, or
-// incomplete peers).
-func refuseIncompletePeers(schema *config.Schema, bgpTree map[string]any) error {
+// refuseUnusablePeers judges a configuration before the reactor takes its peers. A name
+// a peer and a group share, and a single peer in the range of a dynamic group, are
+// always refused. A peer that lacks a setting is refused in a candidate alone
+// (refuseIncompletePeers): what ze already ran holds one that the start left down. opPath
+// is the path of the bgp block (requiredFieldGap.fix).
+func refuseUnusablePeers(schema *config.Schema, bgpTree map[string]any, opPath string, ran bool) error {
 	if err := refusePeerGroupNameCollisions(bgpTree); err != nil {
 		return err
 	}
 	if err := config.RefuseBGPPeersInRanges(resolvedPeersInRanges(bgpTree)); err != nil {
 		return err
 	}
+	if ran {
+		return nil
+	}
+	return refuseIncompletePeers(schema, bgpTree, opPath)
+}
+
+// refuseIncompletePeers prevents a commit or reload from replacing working peers with a
+// candidate that the tolerant startup parser would skip.
+func refuseIncompletePeers(schema *config.Schema, bgpTree map[string]any, opPath string) error {
 	gaps := requiredFieldGaps(schema, bgpTree)
 	if len(gaps) == 0 {
 		return nil
@@ -629,7 +645,9 @@ func refuseIncompletePeers(schema *config.Schema, bgpTree map[string]any) error 
 	for _, gap := range gaps {
 		missing = append(missing, gap.peer+":"+textbuf.Join(gap.path, "/"))
 	}
-	return fmt.Errorf("incomplete peer definition: %s", strings.Join(missing, ", "))
+	return opererr.New("incomplete peer definition: "+strings.Join(missing, ", "),
+		"a BGP session cannot start without this setting, so Ze keeps the configuration it was running",
+		gaps[0].fix(opPath))
 }
 
 // hasNestedValue checks if a map has a non-empty value at the given path.

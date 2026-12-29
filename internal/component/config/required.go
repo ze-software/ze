@@ -5,6 +5,7 @@
 package config
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/ze-software/ze/internal/core/configtext"
@@ -19,6 +20,7 @@ type RequiredViolation struct {
 	FieldPath  string   // missing descendant path (e.g., "connection/remote/ip")
 	SetHint    string   // suggested set command, each list entry addressed as in Path
 	Path       []string // instance path words; a list entry is named by its storage key, the address a set line reaches it by
+	BGPPeer    bool     // the entry is a BGP peer of a network instance (CheckRequiredBesideBGP)
 }
 
 // writtenEntryKey answers the key the entry a lowered map holds under
@@ -45,6 +47,56 @@ func CheckRequired(schema *Schema, data map[string]any) []RequiredViolation {
 	var violations []RequiredViolation
 	walkRequired(schema.root, data, "", nil, &violations)
 	return violations
+}
+
+// CheckRequiredBesideBGP is CheckRequired without the top-level bgp block, whose peers
+// the BGP engine judges. A peer of a network instance is in the answer, and marked. The
+// setting that its group or the bgp level of the instance gives it is no violation.
+func CheckRequiredBesideBGP(schema *Schema, data map[string]any) []RequiredViolation {
+	beside := maps.Clone(data)
+	delete(beside, bgpBlockRoot)
+	var violations []RequiredViolation
+	for _, violation := range CheckRequired(schema, beside) {
+		levels, field, ofPeer := instancePeerLevels(beside, violation.Path)
+		violation.BGPPeer = ofPeer
+		inherited := func(level map[string]any) bool { return hasNestedMapValue(level, field) }
+		if ofPeer && slices.ContainsFunc(levels, inherited) {
+			continue
+		}
+		violations = append(violations, violation)
+	}
+	return violations
+}
+
+// instancePeerLevels answers the levels a BGP peer of a network instance inherits from,
+// its bgp block and its group, and the path of the setting below the peer. words is
+// `network instance <name> bgp [group <name>] peer <name> <setting...>`, and any other
+// path answers false.
+func instancePeerLevels(data map[string]any, words []string) (levels []map[string]any, field []string, ofPeer bool) {
+	prefix := BGPPathPrefix("*")
+	if len(words) < len(prefix) {
+		return nil, nil, false
+	}
+	for i, word := range prefix {
+		if word != "*" && word != words[i] {
+			return nil, nil, false
+		}
+	}
+	at := data
+	for _, word := range words[:len(prefix)] {
+		at, _ = at[word].(map[string]any) // absent reads as an empty level: a peer below it was found
+	}
+	levels = append(levels, at)
+	rest := words[len(prefix):]
+	if len(rest) > 2 && rest[0] == "group" {
+		groups, _ := at["group"].(map[string]any)
+		group, _ := groups[rest[1]].(map[string]any)
+		levels, rest = append(levels, group), rest[2:]
+	}
+	if len(rest) > 2 && rest[0] == "peer" {
+		return levels, rest[2:], true
+	}
+	return nil, nil, false
 }
 
 func walkRequired(node Node, data map[string]any, path string, words []string, violations *[]RequiredViolation) {

@@ -9,7 +9,7 @@ import (
 
 // peersInRangesKey carries the single peers inside a dynamic group's range from
 // ResolveBGPTree to CheckRequiredFields (startup logging) and
-// refuseIncompletePeers (commit and reload refusal), as nameCollisionsKey does
+// refuseUnusablePeers (commit and reload refusal), as nameCollisionsKey does
 // for a shared name. dropLeftOutKeys takes both out.
 const peersInRangesKey = "peers-in-dynamic-ranges"
 

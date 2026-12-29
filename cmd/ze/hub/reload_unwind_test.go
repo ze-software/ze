@@ -119,3 +119,16 @@ func TestWithUnwindPlainError(t *testing.T) {
 		t.Errorf("withUnwind with no failed step = %v, want the refusal itself", got)
 	}
 }
+
+// TestWithUnwindReadsTheFixOfAPluginRefusal unwinds a refusal that arrived as text.
+//
+// VALIDATES: a cleanup that failed goes above the fix, as for an operator error.
+// PREVENTS: "fix: set ... (candidate cleanup failed: ...)", a command nobody can type.
+func TestWithUnwindReadsTheFixOfAPluginRefusal(t *testing.T) {
+	refusal := errors.New("bgp: cannot listen\nno interface has it\nfix: set bgp peer paris connection local ip 192.0.2.1")
+	err := withUnwind(refusal, unwindStep{unwindCandidateCleanup, errors.New("zefs: read-only")})
+	want := "bgp: cannot listen\nno interface has it\ncandidate cleanup failed: zefs: read-only\nfix: set bgp peer paris connection local ip 192.0.2.1"
+	if err.Error() != want {
+		t.Fatalf("withUnwind =\n%s\nwant\n%s", err, want)
+	}
+}

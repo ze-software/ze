@@ -1024,6 +1024,12 @@ length of a revert, an abort and a compensation (`beginConfigReturn`), so what
 the reactor refuses in a commit does not hold the return: a peer `create bgp
 peer` built inside a range that comes back is removed instead, and stays removed
 ([syntax](syntax.md#a-single-peer-and-a-dynamic-groups-range)).
+A peer that lacks a setting, which the start left down, goes down again: the plan
+stops the session that a later commit gave it, and starts none
+(`leaveOutPeersLeftDown`).
+<!-- source: internal/component/bgp/plugin/operation.go -- leaveOutPeersLeftDown -->
+<!-- source: internal/component/bgp/reactor/reload_tree.go -- LoadsWhatRan -->
+<!-- test: internal/component/bgp/plugin/operation_incomplete_return_test.go TestPlanOfAReturnLeavesAnIncompletePeerDown -->
 <!-- source: internal/component/plugin/server/reload_compensation.go -- restoreReload, beginConfigReturn -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- createdPeerFromRunning -->
 <!-- source: internal/component/bgp/reactor/reload_tree.go -- loadPeersFromConfig -->
