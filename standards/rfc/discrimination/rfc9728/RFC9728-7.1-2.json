@@ -5,10 +5,10 @@
     "unit": "cmd/ze/hub/rfc9728_service_mcp_test.go::TestRFC9728MCPServingTLSVersions",
     "unit-sha": "6ab2a9f43beb5247",
     "claim-sha": "a5089ed95a56896a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "cmd/ze/hub/service_mcp.go::loadMCPTLSConfig",
     "producer-sha": "ce33ad8f2767c165",
-    "break": "body of loadMCPTLSConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 560: \"tls.VersionTLS12,\" -\u003e \"tls.VersionTLS13,\""
   },
   {
     "rid": "RFC9728-7.1-2",
@@ -16,10 +16,10 @@
     "unit": "cmd/ze/hub/rfc9728_service_mcp_test.go::TestRFC9728MCPServingTLSVersions",
     "unit-sha": "6ab2a9f43beb5247",
     "claim-sha": "0918612847051060",
-    "route": "revert",
+    "route": "mutant",
     "producer": "cmd/ze/hub/service_mcp.go::loadMCPTLSConfig",
     "producer-sha": "ce33ad8f2767c165",
-    "break": "body of loadMCPTLSConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 560: \"tls.VersionTLS12,\" -\u003e \"tls.VersionTLS10,\""
   },
   {
     "rid": "RFC9728-7.1-2",
@@ -27,10 +27,10 @@
     "unit": "cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go::TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites",
     "unit-sha": "964ef651bd6ca397",
     "claim-sha": "0b42b567ca2083f8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "cmd/ze/hub/service_mcp.go::loadMCPTLSConfig",
     "producer-sha": "ce33ad8f2767c165",
-    "break": "body of loadMCPTLSConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 560: \"tls.VersionTLS12,\" -\u003e \"tls.VersionTLS12, CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384},\""
   },
   {
     "rid": "RFC9728-7.1-2",
@@ -38,9 +38,9 @@
     "unit": "cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go::TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites",
     "unit-sha": "964ef651bd6ca397",
     "claim-sha": "1f582e369a259eab",
-    "route": "revert",
+    "route": "mutant",
     "producer": "cmd/ze/hub/service_mcp.go::loadMCPTLSConfig",
     "producer-sha": "ce33ad8f2767c165",
-    "break": "body of loadMCPTLSConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 560: \"tls.VersionTLS12,\" -\u003e \"tls.VersionTLS12, CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_ECDSA_WITH_RC4_128_SHA, tls.TLS_ECDHE_RSA_WITH_RC4_128_SHA},\""
   }
 ]

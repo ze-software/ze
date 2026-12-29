@@ -5,10 +5,10 @@
     "unit": "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728ZeroValuedParametersOmitted",
     "unit-sha": "361b9efbdf7ca655",
     "claim-sha": "211664f1f9342d05",
-    "route": "revert",
-    "producer": "internal/component/mcp/oauth.go::writeResourceMetadata",
-    "producer-sha": "6290166dc0c1e0c2",
-    "break": "body of writeResourceMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/mcp/oauth.go::MarshalJSON",
+    "producer-sha": "4e6c6040517dbd39",
+    "break": "line 176: \"len(d.ScopesSupported) \u003e 0\" -\u003e \"len(d.ScopesSupported) \u003e 1\""
   },
   {
     "rid": "RFC9728-3.2-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/mcp/rfc9728_metadata_test.go::TestRFC9728ZeroValuedParametersOmitted",
     "unit-sha": "361b9efbdf7ca655",
     "claim-sha": "db7045263651d904",
-    "route": "revert",
-    "producer": "internal/component/mcp/oauth.go::writeResourceMetadata",
-    "producer-sha": "6290166dc0c1e0c2",
-    "break": "body of writeResourceMetadata replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/mcp/oauth.go::MarshalJSON",
+    "producer-sha": "4e6c6040517dbd39",
+    "break": "line 176: \"len(d.ScopesSupported) \u003e 0\" -\u003e \"len(d.ScopesSupported) \u003e= 0\""
   }
 ]
