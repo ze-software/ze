@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/crypto/rfc5282_ccm_test.go::TestRFC5282CCMSupportsTheThreePermittedICVLengths",
     "unit-sha": "a314d8176bbe8bbc",
     "claim-sha": "27947da632b91d34",
-    "route": "revert",
-    "producer": "internal/component/ike/crypto/aead.go::SealIKEAEAD",
-    "producer-sha": "05468201f8fe5b54",
-    "break": "body of SealIKEAEAD replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::newAESCCM",
+    "producer-sha": "559cb58374a32a84",
+    "break": "line 100: \"icvOctets\" -\u003e \"16\""
   }
 ]

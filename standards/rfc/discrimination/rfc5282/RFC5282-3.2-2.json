@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/crypto/rfc5282_aead_test.go::TestRFC5282AEADOpensTheFullLengthICV",
     "unit-sha": "f41a698a8b7027dd",
     "claim-sha": "f0d0307886b4268c",
-    "route": "revert",
-    "producer": "internal/component/ike/crypto/aead.go::OpenIKEAEAD",
-    "producer-sha": "fa847fa99772e737",
-    "break": "body of OpenIKEAEAD replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::newAESGCM",
+    "producer-sha": "0435bc3079517fc7",
+    "break": "line 87: \"gcm.Overhead() != icvOctets\" -\u003e \"gcm.Overhead() == icvOctets\""
   },
   {
     "rid": "RFC5282-3.2-2",

@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/crypto/rfc5282_aead_test.go::TestRFC5282AEADEncryptionKeysCarryTheirSalt",
     "unit-sha": "5cbfd92fc4203686",
     "claim-sha": "9898003597a5e624",
-    "route": "revert",
-    "producer": "internal/component/ike/crypto/aead.go::SealIKEAEAD",
-    "producer-sha": "05468201f8fe5b54",
-    "break": "body of SealIKEAEAD replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/keys.go::encKeyMaterialLen",
+    "producer-sha": "26d40dbbdccd8133",
+    "break": "line 32: \" + enc.ID.aeadSalt()\" -\u003e \"\""
   },
   {
     "rid": "RFC5282-7.1-2",
