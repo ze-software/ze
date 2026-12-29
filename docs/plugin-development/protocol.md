@@ -1454,7 +1454,9 @@ enhanced markers were not negotiated. Ordinary announcements and policy
 reoffers omit `refresh`. Measure each batch with its actual flag.
 The marker receipt echoes those
 identities and action; outcome `1` means the marker was written, while `2`
-means enhanced markers were not negotiated. A zero or missing receipt fails.
+means enhanced markers were not negotiated. Outcome `3` means the session did
+not negotiate the family: drop the refresh, send none of its routes and no End,
+and do not retry it. A zero or missing receipt fails.
 This uses the effective selecting role and its existing update send grant;
 it grants no right to send a normal refresh request. If our own OPEN advertised GR, Begin
 requires this connection's actual completed EOR for that family.

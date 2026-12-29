@@ -109,6 +109,9 @@ type selectedDestination struct {
 	refreshPending  map[family.Family]uint64
 	refreshOrder    []family.Family
 	refreshActive   *selectedRefreshRun
+	// refreshUnnegotiated holds the families whose refresh the engine answered
+	// with "not negotiated". A Session negotiates once, so an entry stays true.
+	refreshUnnegotiated map[family.Family]struct{}
 	// retired is the engine's definite refusal of a request bound to this
 	// Session (settleRetiredLocked), and nil before one. Once set, the worker
 	// sends this Session nothing more and waits for DOWN. It does not always

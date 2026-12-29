@@ -486,6 +486,14 @@ answers the ended-session `failure-cause` of `select-routes` or
 outcome and are retried each second, because the Session can still be
 established.
 
+A family that the Session did not negotiate is no refusal but a final outcome of
+Begin. `bgp-rib` does not know the negotiated families: it takes the families of
+a refresh from the command, or from the routes it holds for any neighbor. The
+worker drops that refresh, sends none of its routes and no End, and goes on with
+the neighbor's other refreshes and routes.
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- refreshStep, dropUnnegotiatedRefresh -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_unnegotiated_family_test.go TestLocalRefreshGoesOnPastFamilyNeighborDidNotNegotiate -->
+
 Two kinds of caller join a destination, and they read a retired one differently.
 A refresh asked that destination for output, so `barrierDestinations` reports it
 refused, also when the Session's DOWN removed the worker before the caller woke.
@@ -5181,7 +5189,9 @@ the transactional path (`resendExcludedGroupTransactional`), or a warning on
 `currentRefreshSession`, re-reads the current SENT row(s) under `peerMu`, and
 retries inside the same open bracket (skipping any row withdrawn meanwhile). No
 same-session replay emits an initial readiness report. On success the command
-reports refreshed and refused destination counts; when any destination fails
+reports refreshed and refused destination counts. A destination that negotiated
+none of the families is in neither count, and the command does not wait for it
+beyond the engine's answer. When any destination fails
 (ordinary or auxiliary), it returns one `*opererr.Error` counting the failed
 destinations on the problem line, listing one why line per failed destination
 naming its peer, family, and cause, and selecting one fix command by strict

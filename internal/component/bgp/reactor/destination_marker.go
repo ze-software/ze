@@ -88,14 +88,9 @@ func (a *reactorAPIAdapter) SendBoundRefreshInInstance(ctx context.Context, netw
 			}
 			deadline = clk.Now().Add(rpc.CancellableRequestTimeout)
 		}
-		request, err := plugin.NewSelectedRefresh(rpc.SelectRefreshInput{Destination: peer.addrString,
+		return a.sendOrdinaryMarker(ctx, rpc.SelectRefreshInput{NetworkInstance: inst, Destination: peer.addrString,
 			PeerOwner: owner, DestinationSession: replay, Family: family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}.String(),
-			Action: action, DeadlineMS: deadline.UnixMilli()})
-		if err != nil {
-			return err
-		}
-		_, err = a.SelectRefresh(ctx, request, lifetime)
-		return err
+			Action: action, DeadlineMS: deadline.UnixMilli()}, lifetime)
 	}
 	a.r.mu.RLock()
 	_, refused := filterPermittedPeers([]*Peer{peer}, refreshOrigin(sender))
@@ -198,6 +193,24 @@ func (s *Session) checkDestinationMarker(replay uint64, peer *Peer) error {
 	}
 	if s.initialReplay.Load() != replay {
 		return errAdjOutSession
+	}
+	return nil
+}
+
+// sendOrdinaryMarker sends one marker for the ordinary selecting owner. It
+// refuses a family that the session did not negotiate, as the other rail does:
+// SelectRefresh states that in its outcome and not as an error.
+func (a *reactorAPIAdapter) sendOrdinaryMarker(ctx context.Context, input rpc.SelectRefreshInput, owner plugin.SelectedOwner) error {
+	request, err := plugin.NewSelectedRefresh(input)
+	if err != nil {
+		return err
+	}
+	output, err := a.SelectRefresh(ctx, request, owner)
+	if err != nil {
+		return err
+	}
+	if output.Outcome == rpc.SelectedRefreshFamilyNotNegotiated {
+		return ErrFamilyNotNegotiated
 	}
 	return nil
 }

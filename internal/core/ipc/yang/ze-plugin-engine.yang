@@ -2679,7 +2679,7 @@ matching namespace and event-type.";
         }
         output {
             uses refresh-marker;
-            leaf outcome { type uint8 { range "0..2"; } mandatory true; description "1 written, 2 enhanced markers were not negotiated. 0 only beside failure-cause 1."; ze:help "Final marker outcome."; }
+            leaf outcome { type uint8 { range "0..3"; } mandatory true; description "1 written, 2 enhanced markers were not negotiated, 3 the session did not negotiate the family. 0 only beside failure-cause 1."; ze:help "Final marker outcome."; }
             uses ended-session-cause;
         }
     }

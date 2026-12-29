@@ -1,0 +1,166 @@
+# Test: a resend in a network instance ends, and leaves a neighbor without the family
+#   its other routes
+# The one question: the one of rib-resend-family-neighbor-did-not-negotiate.ci, with both
+#   neighbors in the network instance red. The operator resends ipv6/unicast there while
+#   one neighbor has IPv4 alone. Does the command answer, and does that neighbor still
+#   receive an IPv4 route that Ze learns afterwards?
+# A unit test cannot decide it: the instance goes from the command through bgp-rib and the
+#   plugin server to the reactor, and the reactor's receipt has to bring it back.
+#
+# VALIDATES: the receipt of a refresh in a network instance names the instance, for a
+#   family the session negotiated and for one it did not.
+# PREVENTS: bgp-rib refusing every receipt of the instance and trying the refresh again
+#   each second in front of the neighbor's routes.
+#
+# WHAT WOULD MAKE IT PASS WITHOUT THE FIX, and what stops it:
+#   - The command answering for the default instance, which has no neighbor: the count of
+#     refreshed destinations must be 1.
+#   - v4only not up yet: it must have received 10.8.0.0/24 before the command runs.
+#   - 10.9.0.0/24 already on its way: peer dual announces it only after it reads
+#     198.51.100.0/24, which stages.script sends after the command answered.
+#
+# HOW TO READ A FAILURE:
+#   - The step `has clear network instance red bgp rib out-excluding-owner` never answers
+#     with the two counts: the defect. Ze stops waiting for bgp-rib after 30 seconds. The
+#     step tries again on an error, so the test's own time limit can end the run first.
+#   - The step `await-file v4only-after`: v4only's output stopped all the same.
+#   - An earlier step: a broken test, which answers nothing.
+#
+# Routes (ORIGIN IGP, AS_PATH [65001], NEXT_HOP 192.0.2.4, MED 50), all of peer dual:
+#   10.8.0.0/24 (180A0800) before the command, 10.9.0.0/24 (180A0900) after it.
+# The owner in the command is one that no peer has, so the command leaves nobody out.
+#
+# The two test peers share one network namespace, behind the veth pair of red. The runner
+# reads no verdict from a peer started by ip netns exec: v4only writes its files, and
+# stages.script waits for them. The endpoint of the script is pinned to red.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+# dual (AS 65001) has IPv4 and IPv6. Without capability 70 its own resend writes no
+# marker, which this peer would have to expect.
+tmpfs=dual.expect:terminator=EOF_DUAL
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=linger:value=true
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.4
+option=open:value=drop-capability:code=70
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020480040400000032180A0800
+expect=bgp:conn=1:seq=2:announced=18C63364
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020480040400000032180A0900
+EOF_DUAL
+
+# v4only (AS 65002) has IPv4 alone.
+tmpfs=v4only.expect:terminator=EOF_V4ONLY
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=linger:value=true
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+expect=bgp:conn=1:seq=1:announced=180A0800
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=v4only-before
+expect=bgp:conn=1:seq=2:announced=180A0900
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=v4only-after
+EOF_V4ONLY
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+# No route server and no route reflector: bgp-rib itself feeds both peers.
+tmpfs=vrf.conf:terminator=EOF_CONF
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		network-instance red;
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		# bgp-rib elects no route whose next hop nothing reaches in the table of red.
+		static {
+			route 192.0.2.4/32 { next { interface eth1 { } } }
+		}
+		bgp {
+			# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+			filter {
+				import { final accept; }
+				export { final accept; }
+			}
+			router-id 1.2.3.4;
+			session { asn { local 65000; } }
+			peer dual {
+				connection { remote { ip 192.0.2.4; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65001; }
+					family {
+						ipv4/unicast { prefix { maximum 10000; } }
+						ipv6/unicast { prefix { maximum 10000; } }
+					}
+					capability { graceful-restart disable; }
+				}
+				behavior { group-updates disable; }
+			}
+			peer v4only {
+				connection { remote { ip 192.0.2.2; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65002; }
+					family { ipv4/unicast { prefix { maximum 10000; } } }
+					capability { graceful-restart disable; }
+				}
+				behavior { group-updates disable; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+await-file v4only-before
+has clear network instance red bgp rib out-excluding-owner owner 18446744073709551615 family ipv6/unicast => "refreshed-destinations":1,"refused-destinations":0
+route 192.0.2.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file v4only-after
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zered$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zered$PORT address add 192.0.2.2/24 dev host1:exit=0
+cmd=foreground:seq=5:exec=ip -n zered$PORT address add 192.0.2.4/24 dev host1:exit=0
+
+cmd=background:seq=6:name=daemon:exec=ze start vrf.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+
+cmd=background:seq=7:name=dual:exec=ip netns exec zered$PORT le test peer --mode check --bind 192.0.2.4 --dial 192.0.2.1:$PORT dual.expect
+cmd=background:seq=8:name=v4only:exec=ip netns exec zered$PORT le test peer --mode check --bind 192.0.2.2 --dial 192.0.2.1:$PORT v4only.expect
+
+# The script stops ze once every stage passed. The stop step waits for that, and the file
+# says that v4only read all it asserts.
+cmd=stop:seq=9:name=daemon:signal=term:await=Ze stopped.
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file v4only-after:exit=0
+cmd=foreground:seq=11:exec=ip netns delete zered$PORT:exit=0

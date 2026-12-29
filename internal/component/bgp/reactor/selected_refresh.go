@@ -53,8 +53,21 @@ func (a *reactorAPIAdapter) SelectRefresh(ctx context.Context, request *plugin.S
 	if negotiated == nil {
 		return nil, errAdjOutSession
 	}
+	output := &rpc.SelectRefreshOutput{NetworkInstance: input.NetworkInstance, Destination: input.Destination, PeerOwner: input.PeerOwner,
+		DestinationSession: input.DestinationSession, Family: input.Family, Action: input.Action,
+		Outcome: rpc.SelectedRefreshNotNegotiated}
 	if !negotiated.Has(request.Family()) {
-		return nil, ErrFamilyNotNegotiated
+		// The caller does not retry this, so the answer must be about the connection
+		// its token names, and not about a Session or a connection that replaced it.
+		if peer.currentSession() != session {
+			return nil, errAdjOutSession
+		}
+		if session.initialReplay.Load() != input.DestinationSession {
+			return nil, errAdjOutSession
+		}
+		// Nothing is written, so this does not wait for the session's writer.
+		output.Outcome = rpc.SelectedRefreshFamilyNotNegotiated
+		return output, nil
 	}
 	if err := session.acquireWriteContext(work, session.controlWriteDeadline()); err != nil {
 		return nil, err
@@ -81,9 +94,6 @@ func (a *reactorAPIAdapter) SelectRefresh(ctx context.Context, request *plugin.S
 	if err := work.Err(); err != nil {
 		return nil, err
 	}
-	output := &rpc.SelectRefreshOutput{Destination: input.Destination, PeerOwner: input.PeerOwner,
-		DestinationSession: input.DestinationSession, Family: input.Family, Action: input.Action,
-		Outcome: rpc.SelectedRefreshNotNegotiated}
 	if !negotiated.EnhancedRouteRefresh {
 		return output, nil
 	}

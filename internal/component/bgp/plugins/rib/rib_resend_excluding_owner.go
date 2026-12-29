@@ -445,7 +445,9 @@ func (request *ownerExcludedResend) resend(ctx context.Context, r *RIBManager) (
 				fatal:        fatal,
 				sessionEnded: sessionEnded,
 			})
-		} else {
+		} else if !r.selectedDispatch.negotiatedNone(snapshot.destination, snapshot.families) {
+			// A destination that negotiated none of the families was sent
+			// nothing and failed nothing, so neither count names it.
 			refreshed++
 		}
 	}

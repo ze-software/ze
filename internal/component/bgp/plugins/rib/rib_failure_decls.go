@@ -270,7 +270,7 @@ func ownerExcludedResendFailureDecls() []sdk.CommandFailureDecl {
 		},
 		{
 			Message: "The owner-excluded route replay failed for <count> destination(s) (<family>): selected refresh family was not registered for this captured Session",
-			Why:     "The requested family was not negotiated in the destination's OPEN, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again.",
+			Why:     "The requested family was registered after the destination's session came up, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again.",
 			Fix:     fixClearRIBOutFamily,
 		},
 		{

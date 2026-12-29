@@ -88,14 +88,20 @@ func (input SelectRefreshInput) Validate(now time.Time) error {
 	return nil
 }
 
-// SelectedRefreshOutcome explicitly distinguishes a final write from the
-// negotiated absence of enhanced markers. Neither zero nor nil means success.
+// SelectedRefreshOutcome explicitly distinguishes a final write from the two
+// markers that are never written. Neither zero nor nil means success.
 type SelectedRefreshOutcome uint8
 
 const (
 	SelectedRefreshOutcomeUnspecified SelectedRefreshOutcome = iota
 	SelectedRefreshWritten
+	// SelectedRefreshNotNegotiated: the session has the family without
+	// enhanced markers. The caller still replays its routes.
 	SelectedRefreshNotNegotiated
+	// SelectedRefreshFamilyNotNegotiated: the session does not have the family,
+	// and never will. The caller MUST drop the whole refresh: no route, no End
+	// and no retry.
+	SelectedRefreshFamilyNotNegotiated
 )
 
 // SelectRefreshOutput echoes the entire requested marker identity. Written
@@ -172,7 +178,7 @@ func (output *SelectRefreshOutput) Validate(input SelectRefreshInput) error {
 		return nil
 	}
 	switch output.Outcome {
-	case SelectedRefreshWritten, SelectedRefreshNotNegotiated:
+	case SelectedRefreshWritten, SelectedRefreshNotNegotiated, SelectedRefreshFamilyNotNegotiated:
 		return nil
 	case SelectedRefreshOutcomeUnspecified:
 		return errors.New("select-refresh receipt has no outcome; request a complete receipt")

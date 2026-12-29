@@ -28,9 +28,10 @@ const (
 // history. The initial cut bounds keys and sources; current captures are read
 // again when a batch is built. Only the destination's existing worker advances it.
 type selectedRefreshRun struct {
-	input rpc.SelectRefreshInput
-	phase selectedRefreshPhase
-	keys  map[advertiseKey]struct{}
+	input  rpc.SelectRefreshInput
+	family family.Family
+	phase  selectedRefreshPhase
+	keys   map[advertiseKey]struct{}
 	// A replayed key that changed during its write still owes reconciliation
 	// before End. That newer selection is ordinary work.
 	ordinary   map[advertiseKey]struct{}
@@ -42,8 +43,9 @@ type selectedRefreshRun struct {
 }
 
 // selectedRefreshFamilies seals the registered universe at this destination's
-// UP. Runtime registration after this OPEN cannot grow its request inventory;
-// the engine's final writer still checks the exact negotiated intersection.
+// UP. Runtime registration after this OPEN cannot grow its request inventory.
+// It is not what the Session negotiated: the engine alone knows that, and its
+// answer to Begin drops a refresh of another family (dropUnnegotiatedRefresh).
 func selectedRefreshFamilies() map[family.Family]struct{} {
 	names := family.RegisteredFamilyNames()
 	allowed := make(map[family.Family]struct{}, len(names))
@@ -303,7 +305,7 @@ func (d *selectedDispatch) startRefreshLocked(destination *selectedDestination) 
 	owner := destination.refreshPending[fam]
 	delete(destination.refreshPending, fam)
 	destination.refreshOrder = destination.refreshOrder[1:]
-	refresh := &selectedRefreshRun{phase: selectedRefreshBegin, input: rpc.SelectRefreshInput{
+	refresh := &selectedRefreshRun{phase: selectedRefreshBegin, family: fam, input: rpc.SelectRefreshInput{
 		NetworkInstance: d.networkInstance, Destination: destination.address, PeerOwner: owner,
 		DestinationSession: destination.session, Family: fam.String(),
 	}}
@@ -354,8 +356,13 @@ func (d *selectedDispatch) refreshStep(destination *selectedDestination, refresh
 	case selectedRefreshUnspecified:
 		panic("BUG: selected refresh has an unspecified worker phase")
 	case selectedRefreshBegin:
-		if err := d.refreshMarker(destination, refresh, rpc.SelectedRefreshBegin); err != nil {
+		outcome, err := d.refreshMarker(destination, refresh, rpc.SelectedRefreshBegin)
+		if err != nil {
 			return err
+		}
+		if outcome == rpc.SelectedRefreshFamilyNotNegotiated {
+			d.dropUnnegotiatedRefresh(destination, refresh)
+			return destination.ctx.Err()
 		}
 		d.mu.Lock()
 		if destination.ctx.Err() == nil {
@@ -396,7 +403,7 @@ func (d *selectedDispatch) refreshStep(destination *selectedDestination, refresh
 		d.mu.Unlock()
 		return destination.ctx.Err()
 	case selectedRefreshEnd:
-		if err := d.refreshMarker(destination, refresh, rpc.SelectedRefreshEnd); err != nil {
+		if _, err := d.refreshMarker(destination, refresh, rpc.SelectedRefreshEnd); err != nil {
 			return err
 		}
 		d.mu.Lock()
@@ -413,7 +420,9 @@ func (d *selectedDispatch) refreshStep(destination *selectedDestination, refresh
 	}
 }
 
-func (d *selectedDispatch) refreshMarker(destination *selectedDestination, refresh *selectedRefreshRun, action rpc.SelectedRefreshAction) error {
+// refreshMarker answers the outcome of one marker that the engine settled. The
+// outcome is unspecified beside an error, which is every refusal that can pass.
+func (d *selectedDispatch) refreshMarker(destination *selectedDestination, refresh *selectedRefreshRun, action rpc.SelectedRefreshAction) (rpc.SelectedRefreshOutcome, error) {
 	input := refresh.input
 	input.Action = action
 	output, err := d.refresh(destination.ctx, input)
@@ -426,7 +435,44 @@ func (d *selectedDispatch) refreshMarker(destination *selectedDestination, refre
 	if output != nil {
 		err = classifyEndedSession(output.FailureCause, err)
 	}
-	return err
+	if err != nil {
+		return rpc.SelectedRefreshOutcomeUnspecified, err
+	}
+	return output.Outcome, nil
+}
+
+// dropUnnegotiatedRefresh ends a refresh of a family that this Session did not
+// negotiate. The answer holds for the whole Session, so trying again would hold
+// back every route behind the refresh until DOWN. Nothing of the family can be
+// on this Session's wire, so no route and no End is owed.
+func (d *selectedDispatch) dropUnnegotiatedRefresh(destination *selectedDestination, refresh *selectedRefreshRun) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if destination.ctx.Err() != nil {
+		return
+	}
+	if destination.refreshUnnegotiated == nil {
+		destination.refreshUnnegotiated = make(map[family.Family]struct{})
+	}
+	destination.refreshUnnegotiated[refresh.family] = struct{}{}
+	destination.refreshActive = nil
+	destination.failure = nil
+	d.signalChangeLocked()
+	d.signalReportLocked()
+}
+
+// negotiatedNone answers whether the engine said of every one of families that
+// this Session did not negotiate it, so a refresh of them sent nothing. It is
+// false for no families: nothing was asked, so nothing was dropped.
+func (d *selectedDispatch) negotiatedNone(destination *selectedDestination, families []family.Family) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, fam := range families {
+		if _, dropped := destination.refreshUnnegotiated[fam]; !dropped {
+			return false
+		}
+	}
+	return len(families) != 0
 }
 
 func (d *selectedDispatch) keySettledLocked(destination *selectedDestination, key advertiseKey) bool {

@@ -3843,8 +3843,11 @@ A normal ROUTE-REFRESH request remains a separate operation.
 
 The complete receipt echoes destination, peer owner, Session, family and action.
 Outcome `1` means the full marker reached that exact connection; outcome `2`
-means enhanced markers were not negotiated. Zero, a missing receipt or a
-mismatched echo fails the request. A replacement Session or configured alias
+means enhanced markers were not negotiated, and the replay still runs. Outcome
+`3` means the session did not negotiate the family. It holds for the whole
+session, so the caller drops the refresh: it sends no route, no End and no
+retry. Every refusal that can pass, such as a busy writer, is an error and not
+an outcome. Zero, a missing receipt or a mismatched echo fails the request. A replacement Session or configured alias
 cannot satisfy an old request. Process stop cancels and joins a blocked final
 write. Marker and route calls share the destination's selected-stream lock.
 A complete Begin also records the exact selecting incarnation's unfinished
@@ -3874,8 +3877,9 @@ The sender GR fact comes from local OPEN publication, independently of remote GR
 <!-- source: internal/component/bgp/reactor/selected_refresh.go -- SelectRefresh -->
 <!-- source: internal/component/bgp/reactor/selected_refresh_owner.go -- selectedRefreshPending, hasSelectedRefreshOwner -->
 <!-- source: internal/component/bgp/reactor/selected_refresh_eor.go -- complete, completeEOR, eorFamily -->
-<!-- source: pkg/plugin/rpc/selected_refresh.go -- SelectRefreshInput, SelectRefreshOutput -->
+<!-- source: pkg/plugin/rpc/selected_refresh.go -- SelectRefreshInput, SelectRefreshOutput, SelectedRefreshOutcome -->
 <!-- source: internal/component/plugin/server/dispatch_selected_refresh.go -- selectRefresh -->
+<!-- test: internal/component/bgp/reactor/selected_refresh_test.go TestSelectedRefreshAnswersFamilyNotNegotiated -->
 
 The SDK derives `deadline-ms` from the caller's context, with a thirty-second
 ceiling for one batch. The socket reader validates and enrolls the request's
