@@ -5,10 +5,10 @@
     "unit": "internal/plugins/as112/rfc7534_direct_delegation_test.go::TestRFC7534EveryDirectDelegationZoneAuthoritativeAndBare",
     "unit-sha": "fb71435ecf32e72c",
     "claim-sha": "067c02f5370c6fc7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/as112/zones.go::answerQuestions",
     "producer-sha": "169b27ca0f486289",
-    "break": "body of answerQuestions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 296: \"if isHostnameZone(zone) {\" -\u003e \"if isHostnameZone(zone) || true {\""
   },
   {
     "rid": "RFC7534-3.5-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/as112/zones_test.go::TestSOA_RFCMandatedParameters",
     "unit-sha": "5418dba88ee54653",
     "claim-sha": "3d369465c7f0ef44",
-    "route": "revert",
-    "producer": "internal/plugins/as112/zones.go::buildSOA",
-    "producer-sha": "6de9a42c278546c6",
-    "break": "body of buildSOA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/as112/zones.go::appendNS",
+    "producer-sha": "b49670b2a17a0829",
+    "break": "line 193: \"range nsNamesFor(kind) {\" -\u003e \"range nsNamesFor(kind)[:0] {\""
   },
   {
     "rid": "RFC7534-3.5-2",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/as112/zones_test.go::TestZoneAnswer_ReverseZoneNoData",
     "unit-sha": "9a8f733d1c9183fd",
     "claim-sha": "eb305337295e4ee7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/as112/zones.go::answerQuestions",
     "producer-sha": "169b27ca0f486289",
-    "break": "body of answerQuestions replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 305: \"msg.Ns = append(msg.Ns, buildSOA(zone, kind, serial))\" -\u003e \"msg.Ns = append(msg.Ns, buildSOA(zone, kind, serial)); msg.Answer = append(msg.Answer, \u0026dns.PTR{Hdr: dns.RR_Header{Name: zone, Rrtype: dns.TypePTR, Class: dns.ClassINET, Ttl: zoneTTL}, Ptr: directDelegationMName})\""
   }
 ]
