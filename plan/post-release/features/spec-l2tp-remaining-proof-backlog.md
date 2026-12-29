@@ -112,6 +112,7 @@ Two product defects added on 2026-12-29, found by reading the code and not repro
 | AC-4 | Multi-session PPPoE scale scenario | Multiple `pppd` PPPoE clients on distinct macvlans establish, pass traffic, and tear down independently | (define at design time) |
 | AC-5 | A control datagram from another address names a live tunnel's ID, with sequence numbers that are out of window, a duplicate, or in order | Ze sends every later control message of the tunnel to the address the tunnel was established with. RFC 2661 Section 8.1: "Once the source and destination ports and addresses are established, they MUST remain static for the life of the tunnel." | (define at design time) |
 | AC-6 | Ze dials a tunnel and the SCCRP carries a Protocol Version other than 1.0 | Ze sends a StopCCN and the tunnel does not establish (RFC 2661 Section 7.2.1, row `RFC2661-7.2.1-1`); a tagged test covers the dialing side | (define at design time) |
+| AC-7 | Two accounting servers, the first one silent (added 2026-12-29, row in `plan/journal/guard-added-to-one-half-of-a-pair.md`) | The record the second server receives carries an Acct-Delay-Time that counts the seconds since Ze first tried to send it, the time spent on the first server included (RFC 2866 Section 5.2). Today failover starts the value at 0 again | (define at design time) |
 
 ## 🧪 TDD Test Plan
 
@@ -131,6 +132,7 @@ Two product defects added on 2026-12-29, found by reading the code and not repro
 |------------|------|-----------------|
 | `replacement-written-before-it-is-validated.md` | 2026-12-29 | L2TP `handle` (`internal/component/l2tp/reactor.go`) |
 | `validated-value-discarded-by-its-caller.md` | 2026-12-29 | L2TP `handleSCCRP` (`internal/component/l2tp/tunnel_initiator.go`) |
+| `guard-added-to-one-half-of-a-pair.md` | 2026-12-29 | RADIUS accounting failover, `askChosen` and `exchange` (`internal/component/radius/client.go`) |
 
 ## Files to Modify
 - (define at design time)
