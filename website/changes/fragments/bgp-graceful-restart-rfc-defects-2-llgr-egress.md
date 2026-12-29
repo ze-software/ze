@@ -4,7 +4,7 @@ topic: Graceful Restart
 feature: bgp-protocol
 pages: docs/guide/graceful-restart.md, docs/features/bgp-protocol.md, docs/guide/bgp-policy.md, docs/guide/config-reload.md, docs/guide/bgp-resilience.md, docs/guide/route-reflection.md, docs/guide/network-instances.md, docs/guide/plugins.md
 compare: none: the comparison rows for long-lived graceful restart stay Partial because of the forwarding bit, which this work does not change
-checked: website/compare/bgp/core.md, website/compare/bgp/policy.md, website/compare/nos.md, website/quality/functional-ci.md, website/use-cases/as112/index.md, website/use-cases/route-server/index.md
+checked: website/compare/bgp/core.md, website/compare/bgp/policy.md, website/compare/nos.md, website/quality/functional-ci.md, website/use-cases/as112/index.md, website/use-cases/route-server/index.md, website/use-cases/transit-edge-rpki/index.md
 ---
 
 ## Before

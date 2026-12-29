@@ -12,8 +12,8 @@
     "internal/component/bgp/plugins/filter_community/rfc9494_section46_attach_test.go::TestCommunityHandler_AddDroppedBySuppress": "4e95b9ceb08f0dc6",
     "internal/component/bgp/plugins/filter_community/rfc9494_section46_attach_test.go::TestCommunityHandler_AttachSurvivesSuppress": "4e95b9ceb08f0dc6",
     "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "78f6101df01fbd05",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "6c42c39b9a1a9c69",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "6c42c39b9a1a9c69",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "c265d6e397949c97",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "c265d6e397949c97",
     "internal/component/bgp/reactor/rfc9494_section46_suppress_test.go::TestForwardRailsPreserveSection46NoExportUnderSendCommunityNone": "ad24cf7416fca4e9",
     "internal/component/bgp/reactor/rfc9494_section46_suppress_test.go::TestForwardRailsPreserveSection46NoExportUnderSendCommunityNone#2": "ad24cf7416fca4e9"
   },

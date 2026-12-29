@@ -9,8 +9,8 @@
   "requirement_sha": "310c89079f9c8e98",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "78f6101df01fbd05",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "6c42c39b9a1a9c69",
-    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "6c42c39b9a1a9c69"
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "c265d6e397949c97",
+    "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer": "c265d6e397949c97"
   },
   "units": {
     "internal/component/bgp/plugins/gr/rfc9494_advertise_stale_test.go::TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR": "054acb761afd5686",

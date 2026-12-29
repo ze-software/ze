@@ -1352,6 +1352,8 @@ a stale batch has an answer.
 - A client that connects during the long-lived period gets the stale routes as stale (D21).
 - `bgp-rr` and `bgp-rs` relay inside a named network instance (AC-20 to AC-25).
 - A stale batch that the export policy divides is judged again one route at a time (AC-29).
+- A commit that removes `long-lived` ends the long-lived period of those families and withdraws the routes (`5b652d5f2d`). A purge that fails refuses the commit and can be repeated (`280d216666`).
+- RPKI verdicts, pinned external plugins, the receive store and the BLACKHOLE agreement each keep to their network instance (`da593f40a1`, `cbcf62dfe8`).
 
 ### Bugs Found/Fixed
 - The ten rows of `## Owned journal rows`. Each row names its fix.
@@ -1441,6 +1443,8 @@ a stale batch has an answer.
 | D22: an election does not count a retained route | It needs its own design | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` |
 | D23: the start of the long-lived period sends routes twice | No route is wrong, and the parent took it over | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` |
 | An operator's `mark-stale` does not reach a client that connects later (R-29) | Found here, outside D21 | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` |
+| Events of IS-IS, OSPF, interfaces and DDoS attacks are not kept to the instance they are about | Found by the closure review; BGP in a VRF is after the first release | `plan/post-release/features/spec-vrf-bgp-reactor-instance-keying.md` (AC-4) |
+| A commit that adds a VRF while RPKI validates is refused (read, not run) | The same | `plan/post-release/features/spec-vrf-bgp-reactor-instance-keying.md` (AC-5) |
 
 ## Review Gate
 
@@ -1448,7 +1452,7 @@ a stale batch has an answer.
 |-------|-------|
 | Artifact | `tmp/review/bgp-graceful-restart-rfc-defects-2-llgr-egress-6c95bd00-f556-45ca-9f08-e2bc818a5a7f.md` |
 | `./le spec review check` | Run last over the files of Commit A, because the artifact pins this text |
-| Rounds | 1 |
+| Rounds | 5 |
 | Reviewer lenses used | Logic and wiring, security, network instances, reload, documentation |
 
 ### Run 1
@@ -1474,10 +1478,26 @@ NOTE-1: the `ai/doors/system.md` row of `## Design documents` names
 `./le test weakened check` has findings in the command-line, VPP and QEMU tests, and
 none in a test of this work.
 
+### Runs 2 to 5 (2026-12-28 and 29)
+
+Run 2 was five reviewers over the whole change set of the spec, by area. Run 3 was
+two reviewers over the repairs of run 2, run 4 two over the repairs of run 3. Run 5
+checked the repairs of run 4 and read the 20 files that no earlier list named. No
+reviewer wrote the code it read, and none ran a test: the main thread ran each proof.
+
 ### Findings fixed
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
-| none | | | | |
+| 1 | ISSUE | The next-hop pass stopped at an ended source whose routes are retained | `reactor_readvertise.go` | `5b652d5f2d` |
+| 2 | ISSUE | The eligibility of a VRF route was answered from the default instance | `adj_rib_in` | `da593f40a1` |
+| 3 | ISSUE | A pinned external plugin reached another instance by naming it | `internal/component/plugin/dispatch` | `da593f40a1` |
+| 4 | ISSUE | An operator's `mark-stale` missed routes that policy withheld; the doctor lost omissions of other instances | `rib_replay_pending.go`, `gr/doctor_runtime.go` | `5b652d5f2d` |
+| 5 | ISSUE | Removing `long-lived` while routes were held sent them unmarked | `gr/retention_ended.go`, `reactor/retention_withdrawn.go` | `5b652d5f2d` |
+| 6 | ISSUE | Engine events stated no instance, and a deleted VRF kept the validation gate on | `internal/core/events/instance.go`, `adj_rib_in/host.go` | `da593f40a1` |
+| 7 | ISSUE | The BLACKHOLE agreement of a VRF peer was read from the default instance | `cmd/announce/blackhole_agreement.go` | `cbcf62dfe8` |
+| 8 | ISSUE | The undo of a refused commit closed every member of a VRF group | `reactor/instance_reconcile.go` | `5b652d5f2d` |
+| 9 | ISSUE | After one failed purge, each later settlement was refused | `gr/retention_ended.go` | `280d216666` |
+| 10 | NOTE | The reset command of a failed replay named no instance | `adj_rib_in/rib.go` | "bgp: name the VRF in the peer reset command of a failed replay" |
 
 ## Pre-Commit Verification
 
