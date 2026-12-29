@@ -19,6 +19,6 @@
     "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
     "producer-sha": "76516cb47bf2201c",
-    "break": "line 152: \"if msgType != TypeAdvertisement {\" -\u003e \"_ = TestValidationOrder; if msgType != TypeAdvertisement \u0026\u0026 !(version == VersionV3 \u0026\u0026 msgType == 2 \u0026\u0026 vrid == 10 \u0026\u0026 meta.IfIndex == 0 \u0026\u0026 meta.Src == netip.MustParseAddr(\\\"192.0.2.251\\\") \u0026\u0026 verifyReceived(payload, version, meta.Family, meta.Src, meta.Dst, ChecksumRFC9568)) {\""
+    "break": "line 152: \"if msgType != TypeAdvertisement {\" -\u003e \"if false \u0026\u0026 msgType != TypeAdvertisement {\""
   }
 ]

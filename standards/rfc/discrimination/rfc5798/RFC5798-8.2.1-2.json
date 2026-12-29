@@ -16,9 +16,26 @@
     "unit": "internal/plugins/vrrp/redirect_v6_integration_linux_test.go::TestVRRPIPv6RedirectFollowsVirtualMAC",
     "unit-sha": "861ec1146ea51d36",
     "claim-sha": "846f25c883ec2839",
-    "route": "mutant",
-    "producer": "internal/plugins/iface/netlink/macvlan_linux.go::CreateMacvlanDevice",
-    "producer-sha": "6636490a23cdd20f",
-    "break": "line 77: \"netlink.LinkSetUp(link)\" -\u003e \"errors.Join(netlink.LinkSetUp(link), netlink.LinkSetHardwareAddr(parent, link.Attrs().HardwareAddr))\""
+    "route": "no-break",
+    "citation": "redirected from a link-local address of the physical interface",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv6/ndisc.c::ndisc_send_redirect"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/iface/backend.go",
+        "reason": "backend.go only declares the Backend registry interface for address and neighbor calls, never ICMPv6 redirect source selection"
+      },
+      {
+        "producer": "internal/core/rtproto/rtproto.go",
+        "reason": "rtproto.go only provides the Static protocol constant for route setup, never ICMPv6 redirect source selection"
+      },
+      {
+        "producer": "internal/plugins/vrrp/packet/packet.go",
+        "reason": "packet.go only formats the virtual router MAC bytes used by dataplanes, never kernel redirect emission"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]

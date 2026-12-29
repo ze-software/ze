@@ -38,9 +38,30 @@
     "unit": "internal/plugins/vrrp/owner_answer_integration_linux_test.go::TestVRRPOwnerAnswersWithVirtualMACOnly",
     "unit-sha": "423b9913f99b3dfc",
     "claim-sha": "fc1a1b5baea0539d",
-    "route": "mutant",
-    "producer": "internal/plugins/vrrp/dataplane_linux.go::applyDataplaneSysctls",
-    "producer-sha": "18af7d2e3bff87a5",
-    "break": "line 184: \"return nil\" -\u003e \"return setOwnerFilter(\\\"early\\\", parent, parseAddressList([]any{\\\"2001:db8::254\\\"}))\""
+    "route": "no-break",
+    "citation": "parent answers the same solicitation with its physical MAC",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv6/ndisc.c::ndisc_send_na"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/firewall/backend.go",
+        "reason": "backend.go only loads the kernel firewall backend before any filter is applied in control"
+      },
+      {
+        "producer": "internal/component/iface/backend.go",
+        "reason": "backend.go only declares the Backend interface for device and address setup, never kernel ND replies"
+      },
+      {
+        "producer": "internal/plugins/firewall/nft/register.go",
+        "reason": "register.go only registers the nft kernel firewall driver at init, applying no owner filter during control"
+      },
+      {
+        "producer": "internal/plugins/vrrp/packet/packet.go",
+        "reason": "packet.go only formats virtual router MAC bytes for setup, never parent physical MAC ND replies"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]

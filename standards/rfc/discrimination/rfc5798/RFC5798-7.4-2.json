@@ -16,9 +16,22 @@
     "unit": "internal/plugins/vrrp/rfc9568_vmac_link_local_integration_linux_test.go::TestVRRPMacvlanDerivesNoLinkLocalFromVirtualMAC",
     "unit-sha": "081e90e3ef1e51e5",
     "claim-sha": "48d03eed49757374",
-    "route": "mutant",
-    "producer": "internal/plugins/iface/netlink/manage_linux.go::CreateVeth",
-    "producer-sha": "1afe06c284cfd86f",
-    "break": "line 86: \"return b.createVeth(name, peerName, nil)\" -\u003e \"if fd, err := unix.Open(\\\"/proc/sys/net/ipv6/conf/default/addr_gen_mode\\\", unix.O_WRONLY, 0); err == nil { _, _ = unix.Write(fd, []byte(\\\"1\\\")); _ = unix.Close(fd) }; return b.createVeth(name, peerName, nil)\""
+    "route": "no-break",
+    "citation": "default address generation holds the Modified EUI-64 link-local",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv6/addrconf.c::addrconf_addr_gen"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/iface/backend.go",
+        "reason": "backend.go only declares the Backend registry interface and netlink types, never control-phase address generation"
+      },
+      {
+        "producer": "internal/plugins/vrrp/packet/packet.go",
+        "reason": "packet.go only formats the virtual router MAC bytes used on netlink, never kernel address derivation"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]

@@ -38,10 +38,23 @@
     "unit": "internal/plugins/vrrp/nd_nonowner_integration_linux_test.go::TestVRRPNonOwnerMasterAnswersNDWithVirtualMACOnly",
     "unit-sha": "09f99937ab431073",
     "claim-sha": "06d939a0d866ad8f",
-    "route": "mutant",
-    "producer": "internal/plugins/iface/netlink/manage_linux.go::RemoveAddress",
-    "producer-sha": "b185526ec639b056",
-    "break": "line 300: \"removeAddressGuarded(\u0026netlinkAddrRemover{link: link, addr: addr}, ifaceName, target)\" -\u003e \"func() error { _ = netlinkAddrRemover{link: link, addr: addr}; _ = target; return nil }()\""
+    "route": "no-break",
+    "citation": "capture observes a Neighbor Advertisement carrying the physical MAC",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv6/ndisc.c::ndisc_send_na"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/iface/backend.go",
+        "reason": "backend.go only declares the Backend registry interface that adds the control VIP to parent, never kernel ND emission"
+      },
+      {
+        "producer": "internal/plugins/vrrp/packet/packet.go",
+        "reason": "packet.go only provides VirtualMAC and VRRP address types, never kernel Neighbor Advertisement generation"
+      }
+    ],
+    "later-route": "patched-kernel"
   },
   {
     "rid": "RFC5798-8.2.2-1",
@@ -60,10 +73,31 @@
     "unit": "internal/plugins/vrrp/owner_answer_integration_linux_test.go::TestVRRPOwnerAnswersWithVirtualMACOnly",
     "unit-sha": "423b9913f99b3dfc",
     "claim-sha": "a9883daba4f8d036",
-    "route": "mutant",
-    "producer": "internal/plugins/vrrp/dataplane_linux.go::applyDataplaneSysctls",
-    "producer-sha": "18af7d2e3bff87a5",
-    "break": "line 184: \"return nil\" -\u003e \"return setOwnerFilter(\\\"early\\\", parent, parseAddressList([]any{\\\"2001:db8::254\\\"}))\""
+    "route": "no-break",
+    "citation": "parent advertises its physical MAC",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv6/ndisc.c::ndisc_send_na"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/firewall/backend.go",
+        "reason": "backend.go only loads the kernel firewall backend before any filter is applied in control"
+      },
+      {
+        "producer": "internal/component/iface/backend.go",
+        "reason": "backend.go only declares the Backend interface for device and address setup, never kernel ND replies"
+      },
+      {
+        "producer": "internal/plugins/firewall/nft/register.go",
+        "reason": "register.go only registers the nft kernel firewall driver at init, applying no owner filter during control"
+      },
+      {
+        "producer": "internal/plugins/vrrp/packet/packet.go",
+        "reason": "packet.go only formats virtual router MAC bytes for setup, never parent physical MAC ND replies"
+      }
+    ],
+    "later-route": "patched-kernel"
   },
   {
     "rid": "RFC5798-8.2.2-1",
