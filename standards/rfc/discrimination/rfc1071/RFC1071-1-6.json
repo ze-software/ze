@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/types/checksum_test.go::TestInternetChecksumRFC1071Vectors",
     "unit-sha": "7bc6f20b0313ee63",
     "claim-sha": "a810695eac69babd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/types/checksum.go::internetChecksum",
     "producer-sha": "9e4cb41d3bb33899",
-    "break": "body of internetChecksum replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 100: \"sum = (sum \u0026 0xffff) + (sum \u003e\u003e 16)\" -\u003e \"sum \u0026= 0xffff\""
   },
   {
     "rid": "RFC1071-1-6",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/types/rfc1071_fold_test.go::TestRFC1071FoldRepeatsUntilNoCarry",
     "unit-sha": "9ae0290da6c25641",
     "claim-sha": "c5edf30452a4b372",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/types/checksum.go::internetChecksum",
     "producer-sha": "9e4cb41d3bb33899",
-    "break": "body of internetChecksum replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 99: \"for sum\u003e\u003e16 != 0 {\" -\u003e \"if sum\u003e\u003e16 != 0 {\""
   }
 ]

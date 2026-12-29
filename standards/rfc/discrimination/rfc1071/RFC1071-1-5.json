@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/packet/rfc1071_checksum_test.go::TestRFC1071VerifyAcceptsAllOnesSum",
     "unit-sha": "ec49898bca1b493f",
     "claim-sha": "cb53f0dc0a955afd",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/packet/checksum.go::VerifyPacketChecksum",
-    "producer-sha": "6574e309c9b7d561",
-    "break": "body of VerifyPacketChecksum replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/types/checksum.go::InternetChecksumPairValid",
+    "producer-sha": "4daf7bbb4035eac6",
+    "break": "line 138: \"return uint16(sum) == 0xffff\" -\u003e \"return uint16(sum) == 0\""
   },
   {
     "rid": "RFC1071-1-5",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/packet/rfc1071_checksum_test.go::TestRFC1071VerifyRefusesSumNotAllOnes",
     "unit-sha": "150a3e8c956cbb91",
     "claim-sha": "39878c7debc3df23",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/packet/checksum.go::VerifyPacketChecksum",
-    "producer-sha": "6574e309c9b7d561",
-    "break": "body of VerifyPacketChecksum replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/types/checksum.go::InternetChecksumPairValid",
+    "producer-sha": "4daf7bbb4035eac6",
+    "break": "line 138: \"return uint16(sum) == 0xffff\" -\u003e \"return uint16(sum) != 0\""
   }
 ]
