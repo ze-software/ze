@@ -5,10 +5,10 @@
     "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_OfferLastsOneTransaction",
     "unit-sha": "1b489b11d0dfe951",
     "claim-sha": "3711596b55c224f8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/dnsserver/handler.go::udpReplyLimit",
     "producer-sha": "7966d31c013ea892",
-    "break": "body of udpReplyLimit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 173: \"limit = advertised\" -\u003e \"limit = dns.MinMsgSize\""
   },
   {
     "rid": "RFC6891-6.2.3-2",
@@ -16,9 +16,9 @@
     "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_OfferLastsOneTransaction",
     "unit-sha": "1b489b11d0dfe951",
     "claim-sha": "ea279228e4bdb50a",
-    "route": "revert",
-    "producer": "internal/core/dnsserver/handler.go::send",
-    "producer-sha": "0749cf8876496bea",
-    "break": "body of send replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/recursive.go::Recursive",
+    "producer-sha": "ecb1ac6b2725d52d",
+    "break": "line 69: \"return func(w dns.ResponseWriter, r *dns.Msg) {\" -\u003e \"var offered *dns.OPT; return func(w dns.ResponseWriter, r *dns.Msg) { if o := r.IsEdns0(); o != nil { offered = o } else if offered != nil { r.Extra = append(r.Extra, offered) }\""
   }
 ]

@@ -16,9 +16,9 @@
     "unit": "internal/core/dnsserver/rfc6891_recursive_test.go::TestRFC6891_MalformedOPTDrawsFormErr",
     "unit-sha": "f2c1c55320f8af25",
     "claim-sha": "d67b19df6d9d385b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/dnsserver/recursive.go::Recursive",
     "producer-sha": "ecb1ac6b2725d52d",
-    "break": "body of Recursive replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 89: \"if opt.Version() != recursiveEDNSVersion {\" -\u003e \"if opt.Version() != recursiveEDNSVersion || len(opt.Option) \u003e 0 {\""
   }
 ]
