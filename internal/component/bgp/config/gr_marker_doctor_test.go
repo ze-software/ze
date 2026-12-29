@@ -22,14 +22,14 @@ type doctorGRMarkerStore struct {
 	readErr, removeErr error
 }
 
-func (s doctorGRMarkerStore) ConsumeRestartMarker(time.Time) (time.Time, error) {
+func (s doctorGRMarkerStore) ConsumeRestartMarkerTables(time.Time) (storage.RestartGrant, error) {
 	if s.readErr != nil && !errors.Is(s.readErr, fs.ErrNotExist) {
-		return time.Time{}, fmt.Errorf("read: %w", s.readErr)
+		return storage.RestartGrant{}, fmt.Errorf("read: %w", s.readErr)
 	}
 	if s.removeErr != nil && !errors.Is(s.removeErr, fs.ErrNotExist) {
-		return time.Time{}, fmt.Errorf("disarm: %w", s.removeErr)
+		return storage.RestartGrant{}, fmt.Errorf("disarm: %w", s.removeErr)
 	}
-	return time.Time{}, nil
+	return storage.RestartGrant{}, nil
 }
 
 // VALIDATES: AC-48. An ordinary cold boot with an absent marker is healthy.

@@ -33,7 +33,7 @@ func (r *recoveryOwnership) restartID() [sha256.Size]byte {
 // Removing the published name first prevents a surviving stage from arming it.
 func discardRestartFiles(parent *os.File) error {
 	removed := false
-	for _, name := range []string{restartMarkerName, restartStageName} {
+	for _, name := range []string{restartMarkerName, restartStageName, restartRoutesName} {
 		err := unix.Unlinkat(int(parent.Fd()), name, 0)
 		if err == nil {
 			removed = true

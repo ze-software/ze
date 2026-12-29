@@ -23,6 +23,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -90,7 +91,10 @@ func writeGRMarkerExtra3(timestamp int64) Driver {
 		if err := owner.ReserveRestartMarker(); err != nil {
 			return err
 		}
-		return owner.PrepareRestartMarker(time.Unix(timestamp, 0), "")
+		// The window of the default table ends at timestamp. No routes are retained.
+		routesFailure, err := owner.PrepareRestartMarkerTables(time.Unix(timestamp-1, 0),
+			map[uint32]uint32{networkinstance.DefaultTableID: 1}, nil, "")
+		return errors.Join(err, routesFailure)
 	}
 }
 

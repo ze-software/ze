@@ -2,6 +2,7 @@ package grmarker
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // testStore keeps the real live-directory owner alongside its path. Damaging
@@ -40,9 +42,23 @@ func newTestStore(t *testing.T) testStore {
 	return store
 }
 
+// PrepareRestartMarker publishes a default-table window which ends at expiry,
+// with no retained routes.
+func (s testStore) PrepareRestartMarker(expiry time.Time, recoveryID string) error {
+	routesFailure, err := s.PrepareRestartMarkerTables(time.Unix(expiry.Unix()-1, 0),
+		map[uint32]uint32{networkinstance.DefaultTableID: 1}, nil, recoveryID)
+	return errors.Join(err, routesFailure)
+}
+
+// ConsumeRestartMarker answers the default table's deadline, zero when it has none.
+func (s testStore) ConsumeRestartMarker(now time.Time) (time.Time, error) {
+	grant, err := s.ConsumeRestartMarkerTables(now)
+	return grant.Deadlines[networkinstance.DefaultTableID], errors.Join(err, grant.RoutesFailure)
+}
+
 func (s testStore) requireMissingFiles(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{"database.gr-state", "database.gr-stage"} {
+	for _, name := range []string{"database.gr-state", "database.gr-stage", "database.gr-routes"} {
 		_, err := os.Lstat(filepath.Join(s.dir, name))
 		require.ErrorIs(t, err, fs.ErrNotExist, name)
 	}
@@ -132,7 +148,7 @@ func TestReadGRMarkerCorrupt(t *testing.T) {
 	}{
 		{"empty", []byte{}},
 		{"short", []byte{0x01, 0x02, 0x03}},
-		{"oversized", make([]byte, 8192)},
+		{"oversized", make([]byte, 16384)},
 	}
 
 	for _, tt := range tests {

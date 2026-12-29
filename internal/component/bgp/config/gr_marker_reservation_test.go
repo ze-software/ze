@@ -17,6 +17,16 @@ import (
 	"github.com/ze-software/ze/internal/core/report"
 )
 
+// armDefaultTable publishes a restart whose default-table window ends at
+// expiry. It retains no routes.
+func armDefaultTable(t *testing.T, owner storage.RestartMarkerStorage, expiry time.Time) {
+	t.Helper()
+	routesFailure, err := owner.PrepareRestartMarkerTables(time.Unix(expiry.Unix()-1, 0),
+		map[uint32]uint32{networkinstance.DefaultTableID: 1}, nil, "")
+	require.NoError(t, err)
+	require.NoError(t, routesFailure)
+}
+
 // AC-48. A copied legacy data key cannot make a router claim a restart.
 // A later local grant sets one restart window and can be consumed just once.
 func TestBGPStartupRequiresLocalRestartPermission(t *testing.T) {
@@ -34,7 +44,7 @@ func TestBGPStartupRequiresLocalRestartPermission(t *testing.T) {
 	owner, err := storage.RestartMarkerFor(store)
 	require.NoError(t, err)
 	require.NoError(t, owner.ReserveRestartMarker())
-	require.NoError(t, owner.PrepareRestartMarker(expiration, ""))
+	armDefaultTable(t, owner, expiration)
 	cfg = new(reactor.Config)
 	readGRMarker(reactor.New(cfg), store, nil)
 	require.Equal(t, expiration.Unix(), cfg.RestartUntil.Unix())
@@ -81,9 +91,9 @@ func TestBGPGRReservationTracksCapabilities(t *testing.T) {
 	owner, err := storage.RestartMarkerFor(store)
 	require.NoError(t, err)
 	before := time.Now()
-	expiry, err := owner.ConsumeRestartMarker(before)
+	grant, err := owner.ConsumeRestartMarkerTables(before)
 	require.NoError(t, err)
-	require.WithinDuration(t, before.Add(120*time.Second), expiry, 2*time.Second)
+	require.WithinDuration(t, before.Add(120*time.Second), grant.Deadlines[networkinstance.DefaultTableID], 2*time.Second)
 }
 
 // Damage to the live record must leave the reactor cold, with a recoverable
@@ -98,7 +108,7 @@ func TestBGPGRMarkerDamagedLocalRecordStartsCold(t *testing.T) {
 	owner, err := storage.RestartMarkerFor(store)
 	require.NoError(t, err)
 	require.NoError(t, owner.ReserveRestartMarker())
-	require.NoError(t, owner.PrepareRestartMarker(time.Now().Add(time.Minute), ""))
+	armDefaultTable(t, owner, time.Now().Add(time.Minute))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "database.gr-state"), []byte("broken"), 0o600))
 	cfg := new(reactor.Config)
 	readGRMarker(reactor.New(cfg), store, nil)
@@ -113,14 +123,14 @@ func TestBGPGRMarkerDamagedLocalRecordStartsCold(t *testing.T) {
 	t.Fatal("missing startup diagnostic for corrupt local GR marker")
 }
 
-// TestBGPGRMarkerVRFOnlyUsesZGR2Tables verifies AC-50 and Phase 14 ZGR2
+// TestBGPGRMarkerVRFOnlyUsesZGR3Tables verifies AC-50 and Phase 14 ZGR3
 // preparation: a router running BGP in a named network instance only (no
 // top-level `bgp` capability) reserves and prepares its VRF table via
 // PrepareRestartMarkerTables without arming table 254.
 //
-// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-50 & ZGR2 multi-instance GR marker.
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-50 & ZGR3 multi-instance GR marker.
 // PREVENTS: request restart failing or arming table 254 on a BGP-in-VRF-only router.
-func TestBGPGRMarkerVRFOnlyUsesZGR2Tables(t *testing.T) {
+func TestBGPGRMarkerVRFOnlyUsesZGR3Tables(t *testing.T) {
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
 
@@ -145,9 +155,9 @@ func TestBGPGRMarkerVRFOnlyUsesZGR2Tables(t *testing.T) {
 	owner, err := storage.RestartMarkerFor(store)
 	require.NoError(t, err)
 	now := time.Now()
-	deadlines, err := owner.ConsumeRestartMarkerTables(now)
+	grant, err := owner.ConsumeRestartMarkerTables(now)
 	require.NoError(t, err)
-	require.NotContains(t, deadlines, networkinstance.DefaultTableID, "table 254 must not be armed for VRF-only GR")
-	require.Contains(t, deadlines, uint32(1001))
-	require.WithinDuration(t, now.Add(90*time.Second), deadlines[1001], 2*time.Second)
+	require.NotContains(t, grant.Deadlines, networkinstance.DefaultTableID, "table 254 must not be armed for VRF-only GR")
+	require.Contains(t, grant.Deadlines, uint32(1001))
+	require.WithinDuration(t, now.Add(90*time.Second), grant.Deadlines[1001], 2*time.Second)
 }

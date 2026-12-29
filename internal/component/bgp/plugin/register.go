@@ -468,7 +468,7 @@ func verifyStartupPeerBFDProfiles(h registry.BGPReactorHandle, sections []sdk.Co
 }
 
 // bgpInstanceRestartMarkerSetter is satisfied by *reactor.Reactor to receive
-// per-instance ZGR2 graceful-restart deadlines and forwarding-state flags
+// per-instance ZGR3 graceful-restart deadlines and forwarding-state flags
 // without importing internal/component/bgp/reactor.
 type bgpInstanceRestartMarkerSetter interface {
 	SetInstanceRestartMarker(instance string, until time.Time, forwardingPreserved bool)
@@ -510,7 +510,7 @@ type pendingInstanceBGP struct {
 	removed    bool
 }
 
-// consumeStartupGRMarkers consumes per-table RFC 4724 ZGR2 restart deadlines
+// consumeStartupGRMarkers consumes per-table RFC 4724 ZGR3 restart deadlines
 // once from store at startup. Returns an empty map when store is nil or cold.
 func consumeStartupGRMarkers(store storage.Storage, now time.Time) (map[uint32]time.Time, error) {
 	if store == nil {
@@ -520,7 +520,15 @@ func consumeStartupGRMarkers(store storage.Storage, now time.Time) (map[uint32]t
 	if err != nil {
 		return nil, err
 	}
-	return owner.ConsumeRestartMarkerTables(now)
+	grant, err := owner.ConsumeRestartMarkerTables(now)
+	if err != nil {
+		return nil, err
+	}
+	if grant.RoutesFailure != nil {
+		slogutil.Logger("bgp.gr").Warn("BGP could not use the file of routes it retains across a restart; the graceful restart continues without it",
+			"code", "doctor-bgp-gr-marker", "error", grant.RoutesFailure, "fix", "ze show errors")
+	}
+	return grant.Deadlines, nil
 }
 
 // collectStartupInstanceTables returns the routing table ID for every named
@@ -567,7 +575,7 @@ func collectStartupInstanceTables(selected map[string]any, sections []sdk.Config
 	return tables
 }
 
-// applyStartupGRMarkers installs per-table ZGR2 restart deadlines and
+// applyStartupGRMarkers installs per-table ZGR3 restart deadlines and
 // per-instance Forwarding State flags onto handle (RFC 4724 Section 4.1).
 // For named instances, Forwarding State requires both a forwarding plane that
 // preserves routes and iface confirming the VRF device already existed with
@@ -735,7 +743,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 
 		// Track configured named network instances and reconcile any section
 		// whose reactor supports section-level per-instance reconciliation
-		// before applying per-table ZGR2 restart markers.
+		// before applying per-table ZGR3 restart markers.
 		startupInstances := make(map[string]activeInstanceBGP, len(instanceTables))
 		reconciler, hasReconciler := bgpReactor.(bgpInstanceReconciler)
 		for _, s := range sections {

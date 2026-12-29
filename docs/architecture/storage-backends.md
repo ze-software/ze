@@ -129,8 +129,8 @@ A live writable store that runs as a non-root or privilege-dropped user needs
 write access to the containing config directory. `zefs.OpenDirectory` enforces
 no owner or mode on that directory itself. However, Ze creates
 `.ze-storage-database.*`, `database.lock`, `database.gr-state`,
-`database.gr-stage`, `database.import-intent`, and staging directories directly
-inside it.
+`database.gr-stage`, `database.gr-routes`, `database.import-intent`, and staging
+directories directly inside it.
 
 `TransferOwnership` is an explicit privileged installer operation. It takes the
 same stable lock, prepares and validates its iterative traversal before changing
@@ -301,22 +301,43 @@ because its one `WriteLock` serializes it anyway.
 ### BGP graceful-restart permission
 
 When the running BGP configuration enables graceful restart, the live database
-owner reserves two 4 KiB files beside `database.lock`. `database.gr-state`
+owner reserves two 8 KiB files beside `database.lock`. `database.gr-state`
 holds the published record. `database.gr-stage` is the private inode for the
-next update. Only the owner of the current `database` directory may use them.
-A backup copies keys inside the database. Neither file travels with it.
+next update. A third private file, `database.gr-routes`, exists only while a
+published restart retains routes. Only the owner of the current `database`
+directory may use the three files. A backup copies keys inside the database.
+None of these files travels with it.
 
-The 4096-byte `ZGR2` record carries a magic header (`"ZGR2"`), mode, sequence,
-database directory identity, router restart Unix timestamp, optional private
-recovery digest, a 2-byte (`uint16`) RFC 4724 restart window (`0..4095`
-seconds, `0` meaning no restart window) for the default routing table (`254`)
-and every VRF routing table (`1000..1999`), zero padding, and a trailing
-SHA-256 checksum over the preceding 4064 bytes. `PrepareRestartMarkerTables`
-and `ConsumeRestartMarkerTables` publish and consume per-table deadlines, while
-`PrepareRestartMarker` and `ConsumeRestartMarker` operate on table `254`. An
-intact record carrying an unknown format version (such as an older `ZGR1` or a
-future version) logs at WARN and cold-starts without granting any restart
-window, and reservation replaces the pair with a cold `ZGR2` pair.
+The 8192-byte `ZGR3` record is big-endian:
+
+| Bytes | Field |
+|-------|-------|
+| 0 to 3 | Magic, `ZGR3` |
+| 4 | Mode: cold, local, pending restore or restored |
+| 8 to 15 | Sequence |
+| 16 to 31 | Identity (device and inode) of the database directory |
+| 32 to 39 | Unix time of the restart |
+| 40 to 71 | Private recovery digest of an accepted restore |
+| 72 to 4075 | One 4-byte restart window for the default table (`254`), then one for each VRF table (`1000..1999`) |
+| 4076 to 4107 | SHA-256 digest of `database.gr-routes` |
+| 4108 to 4115 | Length of `database.gr-routes` in bytes |
+| 8160 to 8191 | SHA-256 checksum of the 8160 bytes before it |
+
+The bytes not listed are zero. A window is `0..16781310` seconds, and `0` means
+no restart window. The maximum is the largest RFC 4724 Restart Time (4095)
+followed by the largest RFC 9494 Long-Lived Stale Time (16777215). A digest and
+a length of zero name no file.
+
+`PrepareRestartMarkerTables` publishes the windows of every table with the
+retained routes, and `ConsumeRestartMarkerTables` returns both. The store treats
+the routes as opaque bytes. BGP gives it none today, so a planned restart of BGP
+writes no `database.gr-routes`.
+
+The reader judges the version of a record before its size, because each version
+has its own size. An intact record of another version (an older `ZGR2`, which is
+4096 bytes, or a future version) logs at WARN and cold-starts without granting
+any restart window. The next reservation replaces it with a cold `ZGR3` pair. A
+record whose checksum fails is damaged, whatever its version says.
 
 Before accepting a planned restart, the owner writes the complete record to
 the staging file, syncs it, exchanges the two names atomically, then syncs
@@ -325,15 +346,34 @@ At startup BGP can use an unexpired permission once, after the owner durably
 publishes a cold record. If the reservation is damaged, provisioning a fresh
 cold pair gives the next planned restart a clean starting point.
 
+Retained routes are written, synced and renamed into place, and the directory
+is synced, before the record that names them is published. Their file has no
+reserved space. A full disk can therefore lose the routes and still publish the
+restart: the owner publishes a record that names no file and returns the failure
+beside a successful result, and the caller reports it. When the record itself
+cannot be published, the owner refuses the restart and removes the file.
+
+Consumption returns the routes with the deadlines, once, while at least one
+window is open. It checks the file's owner, mode and links, and then its length
+and digest against the record. If a check fails, the deadlines stay valid, the
+routes are withheld, and the caller reports the reason. Consumption always
+removes the file, except while a restore is still pending. A file that no record
+names is never read, and the next reservation removes it.
+
 For a full-store restore, the live owner first verifies its private copy of
-the backup. Only that accepted copy may carry the local permission across
-replacement of the database directory. Restoring the same backup separately
+the backup. Only that accepted copy may carry the local permission, and the
+retained routes it names, across replacement of the database directory. An
+independent replacement discards all three files. Restoring the same backup separately
 starts cold. An old `meta/bgp/gr-marker` key in an artifact grants nothing.
 The storage tests inject write and sync failures. Capacity under physical
 disk exhaustion has yet to be demonstrated.
-<!-- source: internal/component/config/storage/restart_record.go -- restartMagic, MaxGRRestartSeconds, restartMarkerRecord.encode, readRestartRecord -->
-<!-- source: internal/component/config/storage/restart_marker.go -- RestartMarkerStorage, PrepareRestartMarkerTables, ConsumeRestartMarkerTables, PrepareRestartMarker, ConsumeRestartMarker -->
+<!-- source: internal/component/config/storage/restart_record.go -- restartMagic, MaxRestartWindowSeconds, restartMarkerRecord.encode, readRestartRecord -->
+<!-- source: internal/component/config/storage/restart_marker.go -- RestartMarkerStorage, RestartGrant, PrepareRestartMarkerTables, ConsumeRestartMarkerTables -->
+<!-- source: internal/component/config/storage/restart_routes.go -- installRestartRoutes, readRestartRoutes, removeRestartRoutes -->
 <!-- test: internal/component/config/storage/restart_record_test.go TestRestartMarkerServesEachSet -->
+<!-- test: internal/component/config/storage/restart_routes_test.go TestRestartRoutesFollowMarker -->
+<!-- test: internal/component/config/storage/restart_routes_test.go TestRestartRecordCarriesLongWindows -->
+<!-- test: internal/component/config/storage/restart_routes_test.go TestOtherRecordVersionStartsColdAndIsReplaced -->
 
 ### Database keys
 

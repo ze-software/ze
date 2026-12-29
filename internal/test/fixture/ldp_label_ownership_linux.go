@@ -1253,7 +1253,9 @@ func ldpRestartKeepsBGPRouteAtPushSlotDriver(ctx context.Context, args []string)
 		_ = store.Close()
 		return err
 	}
-	if err := markerOwner.PrepareRestartMarker(time.Now().Add(2*time.Minute), ""); err != nil {
+	routesFailure, err := markerOwner.PrepareRestartMarkerTables(time.Now(),
+		map[uint32]uint32{networkinstance.DefaultTableID: 120}, nil, "")
+	if err := errors.Join(err, routesFailure); err != nil {
 		_ = store.Close()
 		return err
 	}

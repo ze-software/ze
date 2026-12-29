@@ -7,7 +7,7 @@
 # 4. Ze connects to ze-peer, session establishes (UPDATE + EOR sent)
 #
 # The marker proves the Restarting Speaker detection path works end-to-end:
-# local restart record -> ConsumeRestartMarker() -> reactor.SetRestartUntil() -> R=1 in OPEN.
+# local restart record -> ConsumeRestartMarkerTables() -> reactor.SetRestartUntil() -> R=1 in OPEN.
 # Wire-level R=1 verification is in unit tests (TestSetRBitOnCapability).
 #
 # VALIDATES: AC-2 -- startup with valid marker sets R=1 in GR capability.

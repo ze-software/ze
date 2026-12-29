@@ -162,8 +162,9 @@ func TestRestartMarkerRefusesOfflineSibling(t *testing.T) {
 	require.NoError(t, sibling.WriteKey("file/active/offline.conf", []byte("offline config")))
 	_, err = RestartMarkerFor(sibling)
 	require.ErrorIs(t, err, errors.ErrUnsupported)
-	offline, isMarker := sibling.(RestartMarkerStorage)
+	offlineOwner, isMarker := sibling.(RestartMarkerStorage)
 	require.True(t, isMarker, "the sibling store answers the restart marker methods")
+	offline := defaultTableMarker{offlineOwner}
 	require.ErrorIs(t, offline.ReserveRestartMarker(), errors.ErrUnsupported)
 	for _, name := range []string{restartMarkerName, restartStageName} {
 		require.NoFileExists(t, filepath.Join(dir, name))
@@ -171,8 +172,9 @@ func TestRestartMarkerRefusesOfflineSibling(t *testing.T) {
 
 	now := time.Unix(1800000000, 0)
 	expiry := now.Add(time.Minute)
-	marker, err := RestartMarkerFor(live)
+	liveOwner, err := RestartMarkerFor(live)
 	require.NoError(t, err)
+	marker := defaultTableMarker{liveOwner}
 	require.NoError(t, marker.ReserveRestartMarker())
 	require.NoError(t, marker.PrepareRestartMarker(expiry, ""))
 	require.ErrorIs(t, offline.PrepareRestartMarker(expiry.Add(time.Hour), ""), errors.ErrUnsupported)
@@ -206,8 +208,9 @@ func TestRestartMarkerFollowsOnlyItsAcceptedSnapshot(t *testing.T) {
 			source, dir, path := daemonRecoveryFixture(t)
 			owner, err := NewDaemonRecovery(source)
 			require.NoError(t, err)
-			marker, err := RestartMarkerFor(owner.Borrow())
+			markerOwner, err := RestartMarkerFor(owner.Borrow())
 			require.NoError(t, err)
+			marker := defaultTableMarker{markerOwner}
 			require.NoError(t, marker.ReserveRestartMarker())
 			admission := RecoveryFor(owner.Borrow())
 			var firstID string
@@ -265,8 +268,9 @@ func TestRestartMarkerFollowsOnlyItsAcceptedSnapshot(t *testing.T) {
 			reopened, err := Open(dir)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
-			marker, err = RestartMarkerFor(reopened)
+			markerOwner, err = RestartMarkerFor(reopened)
 			require.NoError(t, err)
+			marker = defaultTableMarker{markerOwner}
 			recovered, err := marker.ConsumeRestartMarker(now)
 			require.NoError(t, err)
 			switch mode {

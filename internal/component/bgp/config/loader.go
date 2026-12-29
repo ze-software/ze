@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -175,11 +176,15 @@ func readGRMarker(r *reactor.Reactor, store storage.Storage, tree map[string]any
 }
 
 func consumeGRMarker(r *reactor.Reactor, owner storage.RestartMarkerStorage, tree map[string]any) {
-	expiry, err := owner.ConsumeRestartMarker(time.Now())
+	grant, err := owner.ConsumeRestartMarkerTables(time.Now())
 	if err != nil {
 		reportGRMarkerFailure("consume", err, grStartupFix)
 		return
 	}
+	if grant.RoutesFailure != nil {
+		reportGRRoutesFailure(grant.RoutesFailure)
+	}
+	expiry := grant.Deadlines[networkinstance.DefaultTableID]
 	if expiry.IsZero() {
 		return
 	}
@@ -203,6 +208,17 @@ func reportGRMarkerFailure(operation string, err error, fix string) {
 	problem := message.String()
 	slogutil.Logger("bgp.gr").Warn(problem, "code", reactor.CodeDoctorBGPGRMarker, "fix", fix)
 	report.RaiseErrorFix(reportSourceBGP, reactor.CodeDoctorBGPGRMarker, "GR marker "+operation, report.FitMessage(problem), fix)
+}
+
+// reportGRRoutesFailure records a failure of the retained-routes file alone.
+// The restart marker is good, so neither the restart nor the start is refused.
+func reportGRRoutesFailure(err error) {
+	var message textbuf.Buffer
+	message.Str("BGP could not use the file of routes it retains across a restart: ").Err(err)
+	message.Str(". The graceful restart continues, and a route of another protocol can replace a retained BGP route before BGP selects routes again. Correct the filesystem failure before the next planned restart.")
+	problem := message.String()
+	slogutil.Logger("bgp.gr").Warn(problem, "code", reactor.CodeDoctorBGPGRMarker, "fix", grStartupFix)
+	report.RaiseErrorFix(reportSourceBGP, reactor.CodeDoctorBGPGRMarker, "GR retained routes", report.FitMessage(problem), grStartupFix)
 }
 
 // formatResponseData converts a command response Data value to a JSON string.

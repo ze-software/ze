@@ -23,7 +23,7 @@ import (
 // leakage, wrong next hop, or main-table route leaks.
 // PREVENTS: a green interop run when either VRF fails to converge, when
 // overlapping prefixes resolve to the wrong next hop, when cross-VRF routes
-// leak, or when ZGR2 restart fails to establish a second session generation.
+// leak, or when ZGR3 restart fails to establish a second session generation.
 // MUTATION: drop the NextHop check in requireZeNIBGPRIBBest or the leakedPrefix
 // check in requireFRRNIBGPTableIsolated.
 func niBGPFRRCheckerBranches(t *testing.T) {

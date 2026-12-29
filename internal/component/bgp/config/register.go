@@ -404,9 +404,9 @@ func reserveGRMarker(caps []plugin.InjectedCapability, store storage.Storage) {
 }
 
 // prepareGRMarker uses the accepted capabilities across the default instance
-// and every configured network instance, publishing per-table ZGR2 deadlines
+// and every configured network instance, publishing per-table ZGR3 deadlines
 // through PrepareRestartMarkerTables. A zero-second window cannot authorize an
-// OPEN on the next boot.
+// OPEN on the next boot. It hands the storage owner no retained routes.
 func prepareGRMarker(caps []plugin.InjectedCapability, store storage.Storage, recoveryID string) error {
 	tables, declaration, err := grRestartTables(caps)
 	if err != nil {
@@ -415,14 +415,18 @@ func prepareGRMarker(caps []plugin.InjectedCapability, store storage.Storage, re
 	if len(tables) == 0 {
 		return nil
 	}
+	var routesFailure error
 	owner, err := storage.RestartMarkerFor(store)
 	if err == nil {
-		err = owner.PrepareRestartMarkerTables(time.Now(), tables, recoveryID)
+		routesFailure, err = owner.PrepareRestartMarkerTables(time.Now(), tables, nil, recoveryID)
 	}
 	if err != nil {
 		fix := grReservationFix(declaration)
 		reportGRMarkerFailure("prepare", err, fix)
 		return fmt.Errorf("BGP could not prepare its graceful restart marker: %w. Correct the filesystem failure, run %s to retry the reservation, then repeat the requested operation", err, fix)
+	}
+	if routesFailure != nil {
+		reportGRRoutesFailure(routesFailure)
 	}
 	return nil
 }
@@ -430,7 +434,7 @@ func prepareGRMarker(caps []plugin.InjectedCapability, store storage.Storage, re
 // grRestartTables computes the maximum RFC 4724 restart window (in seconds)
 // per routing table from caps: table 254 for default-instance capabilities, and
 // each named network instance's configured table ID from networkinstance.GetRegistry.
-func grRestartTables(caps []plugin.InjectedCapability) (map[uint32]uint16, *plugin.InjectedCapability, error) {
+func grRestartTables(caps []plugin.InjectedCapability) (map[uint32]uint32, *plugin.InjectedCapability, error) {
 	byInstance := make(map[string][]plugin.InjectedCapability)
 	for _, ic := range caps {
 		inst := ic.NetworkInstance
@@ -440,7 +444,7 @@ func grRestartTables(caps []plugin.InjectedCapability) (map[uint32]uint16, *plug
 		byInstance[inst] = append(byInstance[inst], ic)
 	}
 	var (
-		tables      map[uint32]uint16
+		tables      map[uint32]uint32
 		declaration *plugin.InjectedCapability
 		bestWindow  int
 	)
@@ -458,10 +462,9 @@ func grRestartTables(caps []plugin.InjectedCapability) (map[uint32]uint16, *plug
 			return nil, declaration, err
 		}
 		if tables == nil {
-			tables = make(map[uint32]uint16)
+			tables = make(map[uint32]uint32)
 		}
-		clamped := min(window, int(storage.MaxGRRestartSeconds))
-		tables[tableID] = uint16(clamped) //nolint:gosec // clamped to storage.MaxGRRestartSeconds (4095)
+		tables[tableID] = uint32(window) //nolint:gosec // RestartWindow reads the 12 bits of the Restart Time (0..4095)
 	}
 	return tables, declaration, nil
 }

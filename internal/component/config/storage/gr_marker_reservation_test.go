@@ -10,22 +10,40 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 // The live writer owns this optional capability. An artifact reader or an
 // ordinary stored key does not, and creating the writable tree alone must not
 // reserve space for a BGP service which has never been enabled.
-type restartMarkerStorage interface {
-	ReserveRestartMarker() error
-	PrepareRestartMarker(expiry time.Time, restoreDigest string) error
-	ConsumeRestartMarker(now time.Time) (time.Time, error)
+// defaultTableMarker drives it for the default table alone, with no retained
+// routes: the tests below judge one deadline.
+type defaultTableMarker struct{ RestartMarkerStorage }
+
+// PrepareRestartMarker publishes a window of the default table which ends at expiry.
+func (m defaultTableMarker) PrepareRestartMarker(expiry time.Time, recoveryID string) error {
+	return armTables(m, time.Unix(expiry.Unix()-1, 0), map[uint32]uint32{networkinstance.DefaultTableID: 1}, recoveryID)
 }
 
-func restartMarkerOwner(t *testing.T, source Storage) restartMarkerStorage {
+// ConsumeRestartMarker answers the deadline of the default table, zero when it has none.
+func (m defaultTableMarker) ConsumeRestartMarker(now time.Time) (time.Time, error) {
+	grant, err := m.ConsumeRestartMarkerTables(now)
+	return grant.Deadlines[networkinstance.DefaultTableID], errors.Join(err, grant.RoutesFailure)
+}
+
+// armTables publishes per-table windows with no retained routes. No routes
+// file is then written, so a failure of one is an error too.
+func armTables(marker RestartMarkerStorage, restartAt time.Time, tables map[uint32]uint32, recoveryID string) error {
+	routesFailure, err := marker.PrepareRestartMarkerTables(restartAt, tables, nil, recoveryID)
+	return errors.Join(err, routesFailure)
+}
+
+func restartMarkerOwner(t *testing.T, source Storage) defaultTableMarker {
 	t.Helper()
-	owner, ok := source.(restartMarkerStorage)
+	owner, ok := source.(RestartMarkerStorage)
 	require.True(t, ok, "the live storage writer must own durable restart preparation")
-	return owner
+	return defaultTableMarker{owner}
 }
 
 func TestGRMarkerReservedPublication(t *testing.T) {

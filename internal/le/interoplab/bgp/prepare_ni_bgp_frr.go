@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- dual-VRF BGP (MD5, BFD, GR, overlapping IPs/prefixes) against FRR.
 // Related: register_ni_bgp_frr.go -- registers this peer preparation hook and VLAN links.
-// Related: check_ni_bgp.go -- asserts sessions, BFD, routes, kernel tables, and ZGR2 restart.
+// Related: check_ni_bgp.go -- asserts sessions, BFD, routes, kernel tables, and ZGR3 restart.
 package bgp
 
 import (
@@ -40,7 +40,7 @@ const (
 	niBGPBlueZePrefix = "203.0.113.0/24"
 
 	// Writable runtime config path inside Ze's container so `request restart`
-	// persists its sibling ZGR2 restart record across container restart.
+	// persists its sibling ZGR3 restart record across container restart.
 	niBGPZeRuntimeDir  = "/run/ze"
 	niBGPZeRuntimeConf = "/run/ze/ze.conf"
 	niBGPZeStartVerb   = "start"
@@ -53,7 +53,7 @@ const (
 // and attaches dummy interfaces `dumred` and `dumblue` holding the overlapping
 // `10.0.0.1/8` prefix. On Ze, it copies `/etc/ze/ze.conf` into writable
 // `/run/ze/ze.conf` and enables `ZE_LOG_BGP_GR=info` so `request restart` can
-// write and consume the ZGR2 restart record across container restarts.
+// write and consume the ZGR3 restart record across container restarts.
 func prepareNIBGPFRRPeers(peers []interoplab.PeerConfig, _ string) ([]interoplab.PeerConfig, error) {
 	frrAt := slices.IndexFunc(peers, func(peer interoplab.PeerConfig) bool { return peer.Name == peerFRR })
 	if frrAt < 0 {

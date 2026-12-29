@@ -210,7 +210,7 @@ and referenced by name.
   rules accept `destination bgp` whenever that instance configures `bgp`, and `import connected`
   auto-loads `connected` without a separate `connected` block. Commits that delete a bound
   local address are refused naming the instance and peer, while runtime address loss holds
-  only that instance's peer dormant. Planned restarts store per-table deadlines in the `ZGR2`
+  only that instance's peer dormant. Planned restarts store per-table deadlines in the `ZGR3`
   restart marker so each instance advertises its own Restart and Forwarding State bits.
 - **Default-only refusals:** Inside an instance `bgp` block, Ze refuses non-unicast families (`l2vpn/evpn`, `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, FlowSpec, and others). It also refuses default-only plugins (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`), router-global `as-notation`, and unpinned external plugins. Each refusal names the exact `delete` command that fixes the configuration. Backbone `ipv4/mpls-vpn` and `ipv6/mpls-vpn` sessions run in `default` and connect to instances through [L3VPN PE configuration](#l3vpn-pe-in-a-network-instance).
 <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks, checkInstanceBGPFamilies, checkInstanceBGPPlugins -->
@@ -609,7 +609,7 @@ apply with a reload, so use `commit confirmed` for this change every time.
   `default-information originate`, single-hop BFD clients, and Graceful Restart.
 - [BGP](#bgp-in-a-network-instance) (`ipv4/unicast` and `ipv6/unicast`), in a `bgp` block of
   the instance, with filters, AIGP, TCP-MD5, GTSM, CoPP, BFD, per-instance `redistribute`
-  rules (including `import connected`), local-address lifecycle checks, `ZGR2` Graceful
+  rules (including `import connected`), local-address lifecycle checks, `ZGR3` Graceful
   Restart, and single-process VRF-aware BGP plugins (`bgp-rib`, `bgp-adj-rib-in`, `bgp-rpki`,
   `bgp-filter-irr`, `bgp-rs`, `bgp-rr`, `bgp-gr`, `bgp-role`, `bgp-filter-community`,
   `bgp-filter-path-asn`, `bgp-filter-family`, `bgp-rpki-decorator`, `bgp-aigp`, and

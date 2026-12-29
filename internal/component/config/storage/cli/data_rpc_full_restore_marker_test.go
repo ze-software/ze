@@ -13,6 +13,7 @@ import (
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
 func TestFullRestoreGRMarkerAdmission(t *testing.T) {
@@ -39,7 +40,8 @@ func TestFullRestoreGRMarkerAdmission(t *testing.T) {
 		if fail {
 			return errors.New("injected read-only marker store")
 		}
-		return marker.PrepareRestartMarker(expiry, digest)
+		routesFailure, err := marker.PrepareRestartMarkerTables(now, map[uint32]uint32{networkinstance.DefaultTableID: 60}, nil, digest)
+		return errors.Join(err, routesFailure)
 	})
 	path := dataArtifact(t, "router.conf", "replacement")
 	dispatcher := fullRestoreDispatcher(t)
@@ -61,9 +63,9 @@ func TestFullRestoreGRMarkerAdmission(t *testing.T) {
 	current, err := storage.ReadActiveConfig(owner.Borrow(), "ze.conf")
 	require.NoError(t, err)
 	require.Equal(t, "current", string(current))
-	grant, err := marker.ConsumeRestartMarker(now)
+	grant, err := marker.ConsumeRestartMarkerTables(now)
 	require.NoError(t, err)
-	require.True(t, grant.IsZero(), "a refused restore armed the live daemon")
+	require.True(t, grant.Deadlines[networkinstance.DefaultTableID].IsZero(), "a refused restore armed the live daemon")
 	fail = false
 	resp, err = dispatcher.Dispatch(ctx, "request data restore path "+path+" full")
 	require.NoError(t, err)
@@ -83,10 +85,10 @@ func TestFullRestoreGRMarkerAdmission(t *testing.T) {
 	require.Equal(t, "replacement", string(content))
 	marker, err = storage.RestartMarkerFor(restored)
 	require.NoError(t, err)
-	grant, err = marker.ConsumeRestartMarker(now)
+	grant, err = marker.ConsumeRestartMarkerTables(now)
 	require.NoError(t, err)
-	require.True(t, expiry.Equal(grant), "the accepted restore lost the local grant")
-	grant, err = marker.ConsumeRestartMarker(now)
+	require.True(t, expiry.Equal(grant.Deadlines[networkinstance.DefaultTableID]), "the accepted restore lost the local grant")
+	grant, err = marker.ConsumeRestartMarkerTables(now)
 	require.NoError(t, err)
-	require.True(t, grant.IsZero(), "the next boot could reuse the grant")
+	require.True(t, grant.Deadlines[networkinstance.DefaultTableID].IsZero(), "the next boot could reuse the grant")
 }

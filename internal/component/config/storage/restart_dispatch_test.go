@@ -19,6 +19,7 @@ import (
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/core/ipc/yang" // request restart and reboot
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -90,9 +91,9 @@ func TestRestartMarkerStagingWriteFailureThroughDispatch(t *testing.T) {
 			require.Empty(t, stage)
 			marker, err := storage.RestartMarkerFor(live)
 			require.NoError(t, err)
-			grant, err := marker.ConsumeRestartMarker(time.Now())
+			grant, err := marker.ConsumeRestartMarkerTables(time.Now())
 			require.NoError(t, err)
-			require.True(t, grant.IsZero())
+			require.True(t, grant.Deadlines[networkinstance.DefaultTableID].IsZero())
 
 			// Read the running configuration through a second dispatched
 			// operation after completion of the refusal.
@@ -125,12 +126,12 @@ func TestRestartMarkerStagingWriteFailureThroughDispatch(t *testing.T) {
 			require.Equal(t, wantConfig, string(active))
 			marker, err = storage.RestartMarkerFor(reopened)
 			require.NoError(t, err)
-			grant, err = marker.ConsumeRestartMarker(before)
+			grant, err = marker.ConsumeRestartMarkerTables(before)
 			require.NoError(t, err)
-			require.GreaterOrEqual(t, grant.Unix(), before.Unix()+120, "the stored grant must reflect the declared GR window")
-			grant, err = marker.ConsumeRestartMarker(before)
+			require.GreaterOrEqual(t, grant.Deadlines[networkinstance.DefaultTableID].Unix(), before.Unix()+120, "the stored grant must reflect the declared GR window")
+			grant, err = marker.ConsumeRestartMarkerTables(before)
 			require.NoError(t, err)
-			require.True(t, grant.IsZero(), "a second startup claimed the accepted restart")
+			require.True(t, grant.Deadlines[networkinstance.DefaultTableID].IsZero(), "a second startup claimed the accepted restart")
 		})
 	}
 }

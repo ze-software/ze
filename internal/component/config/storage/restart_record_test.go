@@ -1,4 +1,4 @@
-// Design: docs/architecture/storage-backends.md -- ZGR2 per-table restart marker.
+// Design: docs/architecture/storage-backends.md -- ZGR3 per-table restart marker.
 package storage
 
 import (
@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -19,15 +20,15 @@ import (
 	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
-// TestRestartMarkerServesEachSet verifies ZGR2 per-table restart deadlines,
-// table and restart-time boundaries, unknown-version WARN cold-start, legacy
-// table-254 compatibility, and atomic staging exchange.
+// TestRestartMarkerServesEachSet verifies ZGR3 per-table restart deadlines,
+// table and restart-time boundaries, unknown-version WARN cold-start, the
+// deadline of table 254 beside VRF tables, and atomic staging exchange.
 //
-// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-27 -- ZGR2 stores per-table
-// restart windows (0..4095 seconds) for default table 254 and VRF tables
-// 1000..1999 inside the fixed 4096-byte atomic file, rejects out-of-range
-// tables and restart times >= 4096, and cold-starts with a WARN log on unknown
-// versions (including ZGR1 and future ZGR3).
+// VALIDATES: spec-vrf-4e-2-bgp-vrf-engine AC-27 -- ZGR3 stores per-table
+// restart windows (0..16781310 seconds) for default table 254 and VRF tables
+// 1000..1999 inside the fixed 8192-byte atomic file, rejects out-of-range
+// tables and longer restart windows, and cold-starts with a WARN log on unknown
+// versions (including ZGR1 and future ZGR4).
 // PREVENTS: Cross-VRF restart-window bleed, overflow of the 12-bit RFC 4724
 // restart timer, or panicking/honoring an incompatible marker version across
 // upgrades.
@@ -51,12 +52,12 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.Equal(t, int64(restartRecordSize), beforeActive.Size())
 
 		restartAt := time.Unix(1800000000, 0)
-		tables := map[uint32]uint16{
-			networkinstance.DefaultTableID: 0,                   // explicit zero = no window for default
-			1000:                           120,                 // first VRF table
-			1999:                           MaxGRRestartSeconds, // last VRF table, max valid 4095
+		tables := map[uint32]uint32{
+			networkinstance.DefaultTableID: 0,                       // explicit zero = no window for default
+			1000:                           120,                     // first VRF table
+			1999:                           MaxRestartWindowSeconds, // last VRF table, the longest window
 		}
-		require.NoError(t, marker.PrepareRestartMarkerTables(restartAt, tables, ""))
+		require.NoError(t, armTables(marker, restartAt, tables, ""))
 
 		afterActive, err := os.Stat(activePath)
 		require.NoError(t, err)
@@ -69,7 +70,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		raw, err := os.ReadFile(activePath)
 		require.NoError(t, err)
 		require.Len(t, raw, restartRecordSize)
-		require.Equal(t, "ZGR2", string(raw[:4]))
+		require.Equal(t, "ZGR3", string(raw[:4]))
 
 		require.NoError(t, live.Close())
 		reopened, err := Open(dir)
@@ -83,8 +84,8 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, map[uint32]time.Time{
 			1000: restartAt.Add(120 * time.Second),
-			1999: restartAt.Add(time.Duration(MaxGRRestartSeconds) * time.Second),
-		}, got)
+			1999: restartAt.Add(time.Duration(MaxRestartWindowSeconds) * time.Second),
+		}, got.Deadlines)
 
 		// Second consume is cold.
 		again, err := marker.ConsumeRestartMarkerTables(restartAt)
@@ -100,7 +101,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.NoError(t, marker.ReserveRestartMarker())
 
 		restartAt := time.Unix(1800000000, 0)
-		require.NoError(t, marker.PrepareRestartMarkerTables(restartAt, map[uint32]uint16{
+		require.NoError(t, armTables(marker, restartAt, map[uint32]uint32{
 			networkinstance.DefaultTableID: 60,
 			1000:                           120,
 			1999:                           4095,
@@ -111,7 +112,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, map[uint32]time.Time{
 			1999: restartAt.Add(4095 * time.Second),
-		}, got)
+		}, got.Deadlines)
 	})
 
 	t.Run("invalid table IDs and restart times refused without mutating disk", func(t *testing.T) {
@@ -122,19 +123,19 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.NoError(t, marker.ReserveRestartMarker())
 
 		restartAt := time.Unix(1800000000, 0)
-		require.NoError(t, marker.PrepareRestartMarkerTables(restartAt, map[uint32]uint16{
+		require.NoError(t, armTables(marker, restartAt, map[uint32]uint32{
 			networkinstance.DefaultTableID: 90,
 		}, ""))
 
-		for _, badTime := range []uint16{4096, 65535} {
-			err = marker.PrepareRestartMarkerTables(restartAt, map[uint32]uint16{1000: badTime}, "")
+		for _, badTime := range []uint32{MaxRestartWindowSeconds + 1, math.MaxUint32} {
+			err = armTables(marker, restartAt, map[uint32]uint32{1000: badTime}, "")
 			require.Error(t, err, "restart time %d must be refused", badTime)
 		}
 		for _, badTable := range []uint32{0, 253, 255, 999, 2000} {
-			err = marker.PrepareRestartMarkerTables(restartAt, map[uint32]uint16{badTable: 60}, "")
+			err = armTables(marker, restartAt, map[uint32]uint32{badTable: 60}, "")
 			require.Error(t, err, "table %d must be refused", badTable)
 		}
-		err = marker.PrepareRestartMarkerTables(time.Unix(0, 0), map[uint32]uint16{254: 60}, "")
+		err = armTables(marker, time.Unix(0, 0), map[uint32]uint32{254: 60}, "")
 		require.Error(t, err, "zero restart timestamp must be refused")
 
 		// Previous valid publication remained intact.
@@ -142,10 +143,10 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, map[uint32]time.Time{
 			networkinstance.DefaultTableID: restartAt.Add(90 * time.Second),
-		}, got)
+		}, got.Deadlines)
 	})
 
-	t.Run("decode mirror guard refuses on-disk restart time 4096", func(t *testing.T) {
+	t.Run("decode mirror guard refuses on-disk window above the maximum", func(t *testing.T) {
 		dir := t.TempDir()
 		live := newTreeStorage(t, dir)
 		marker, err := RestartMarkerFor(live)
@@ -160,7 +161,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 			tree:      root,
 			restartAt: 1800000000,
 		}
-		rec.tables[1] = 4096 // invalid (> 4095)
+		rec.tables[1] = MaxRestartWindowSeconds + 1
 		encoded := rec.encode()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, restartMarkerName), encoded[:], 0o600))
 
@@ -169,8 +170,8 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.Empty(t, got)
 	})
 
-	t.Run("unknown versions ZGR1 and ZGR3 log WARN and cold-start", func(t *testing.T) {
-		for _, version := range []string{"ZGR1", "ZGR3"} {
+	t.Run("unknown versions ZGR1 and ZGR4 log WARN and cold-start", func(t *testing.T) {
+		for _, version := range []string{"ZGR1", "ZGR4"} {
 			t.Run(version, func(t *testing.T) {
 				dir := t.TempDir()
 				live := newTreeStorage(t, dir)
@@ -178,7 +179,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 				require.NoError(t, err)
 				require.NoError(t, marker.ReserveRestartMarker())
 
-				// Craft a checksum-valid 4096-byte record with an older/future magic.
+				// Craft a checksum-valid 8192-byte record with an older/future magic.
 				var foreign [restartRecordSize]byte
 				copy(foreign[:4], version)
 				foreign[4] = byte(markerLocal)
@@ -197,20 +198,20 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 				require.Contains(t, logBuf.String(), "level=WARN")
 				require.Contains(t, logBuf.String(), version)
 
-				legacyExpiry, err := marker.ConsumeRestartMarker(time.Unix(1800000000, 0))
+				again, err := marker.ConsumeRestartMarkerTables(time.Unix(1800000000, 0))
 				require.NoError(t, err)
-				require.True(t, legacyExpiry.IsZero())
+				require.Empty(t, again)
 
-				// Reservation replaces the foreign pair cold with ZGR2.
+				// Reservation replaces the foreign pair cold with ZGR3.
 				require.NoError(t, marker.ReserveRestartMarker())
 				raw, err := os.ReadFile(filepath.Join(dir, restartMarkerName))
 				require.NoError(t, err)
-				require.Equal(t, "ZGR2", string(raw[:4]))
+				require.Equal(t, "ZGR3", string(raw[:4]))
 			})
 		}
 	})
 
-	t.Run("legacy PrepareRestartMarker and ConsumeRestartMarker interoperate on table 254", func(t *testing.T) {
+	t.Run("table 254 keeps a deadline of its own beside the VRF tables", func(t *testing.T) {
 		dir := t.TempDir()
 		live := newTreeStorage(t, dir)
 		marker, err := RestartMarkerFor(live)
@@ -219,28 +220,28 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 
 		now := time.Unix(1800000000, 0)
 		expiry := now.Add(90 * time.Second)
-		require.NoError(t, marker.PrepareRestartMarker(expiry, ""))
+		require.NoError(t, armTables(marker, now, map[uint32]uint32{networkinstance.DefaultTableID: 90}, ""))
 		gotTables, err := marker.ConsumeRestartMarkerTables(now)
 		require.NoError(t, err)
-		require.Equal(t, map[uint32]time.Time{networkinstance.DefaultTableID: expiry}, gotTables)
+		require.Equal(t, map[uint32]time.Time{networkinstance.DefaultTableID: expiry}, gotTables.Deadlines)
 
-		// Armed for VRF table 1000 only: legacy ConsumeRestartMarker returns zero for table 254.
-		require.NoError(t, marker.PrepareRestartMarkerTables(now, map[uint32]uint16{1000: 120}, ""))
-		gotDefault, err := marker.ConsumeRestartMarker(now)
+		// Armed for VRF table 1000 only: table 254 has no deadline.
+		require.NoError(t, armTables(marker, now, map[uint32]uint32{1000: 120}, ""))
+		gotDefault, err := marker.ConsumeRestartMarkerTables(now)
 		require.NoError(t, err)
-		require.True(t, gotDefault.IsZero())
+		require.True(t, gotDefault.Deadlines[networkinstance.DefaultTableID].IsZero())
 
-		// Armed for both table 254 and VRF table 1000: legacy ConsumeRestartMarker returns table 254's deadline.
-		require.NoError(t, marker.PrepareRestartMarkerTables(now, map[uint32]uint16{
+		// Armed for both table 254 and VRF table 1000: table 254 has its own deadline.
+		require.NoError(t, armTables(marker, now, map[uint32]uint32{
 			networkinstance.DefaultTableID: 75,
 			1000:                           180,
 		}, ""))
-		gotDefault, err = marker.ConsumeRestartMarker(now)
+		gotDefault, err = marker.ConsumeRestartMarkerTables(now)
 		require.NoError(t, err)
-		require.Equal(t, now.Add(75*time.Second).Unix(), gotDefault.Unix())
+		require.Equal(t, now.Add(75*time.Second).Unix(), gotDefault.Deadlines[networkinstance.DefaultTableID].Unix())
 	})
 
-	t.Run("atomic staging failure keeps prior ZGR2 tables intact", func(t *testing.T) {
+	t.Run("atomic staging failure keeps prior ZGR3 tables intact", func(t *testing.T) {
 		dir := t.TempDir()
 		live := newTreeStorage(t, dir)
 		marker, err := RestartMarkerFor(live)
@@ -248,7 +249,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.NoError(t, marker.ReserveRestartMarker())
 
 		restartAt := time.Unix(1800000000, 0)
-		require.NoError(t, marker.PrepareRestartMarkerTables(restartAt, map[uint32]uint16{
+		require.NoError(t, armTables(marker, restartAt, map[uint32]uint32{
 			networkinstance.DefaultTableID: 120,
 			1000:                           240,
 		}, ""))
@@ -259,7 +260,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 			n, writeErr := file.WriteAt(data[:len(data)/2], offset)
 			return n, errors.Join(writeErr, syscall.EIO)
 		}
-		require.ErrorIs(t, marker.PrepareRestartMarkerTables(restartAt.Add(time.Minute), map[uint32]uint16{
+		require.ErrorIs(t, armTables(marker, restartAt.Add(time.Minute), map[uint32]uint32{
 			1999: 300,
 		}, ""), syscall.EIO)
 
@@ -268,7 +269,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.Equal(t, map[uint32]time.Time{
 			networkinstance.DefaultTableID: restartAt.Add(120 * time.Second),
 			1000:                           restartAt.Add(240 * time.Second),
-		}, got)
+		}, got.Deadlines)
 	})
 
 	t.Run("memory store serves per-table deadlines", func(t *testing.T) {
@@ -279,7 +280,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.NoError(t, marker.ReserveRestartMarker())
 
 		restartAt := time.Unix(1800000000, 0)
-		require.NoError(t, marker.PrepareRestartMarkerTables(restartAt, map[uint32]uint16{
+		require.NoError(t, armTables(marker, restartAt, map[uint32]uint32{
 			networkinstance.DefaultTableID: 60,
 			1999:                           4095,
 		}, ""))
@@ -288,7 +289,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		require.Equal(t, map[uint32]time.Time{
 			networkinstance.DefaultTableID: restartAt.Add(60 * time.Second),
 			1999:                           restartAt.Add(4095 * time.Second),
-		}, got)
+		}, got.Deadlines)
 		again, err := marker.ConsumeRestartMarkerTables(restartAt)
 		require.NoError(t, err)
 		require.Empty(t, again)

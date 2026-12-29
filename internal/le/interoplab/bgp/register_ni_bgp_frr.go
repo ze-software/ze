@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- dual-VRF BGP (MD5, BFD, GR, overlapping IPs/prefixes) against FRR.
 // Related: prepare_ni_bgp_frr.go -- FRR VRF/dummy setup and Ze writable GR storage.
-// Related: check_ni_bgp.go -- BGP, TCP-MD5, BFD, kernel table, and ZGR2 restart assertions.
+// Related: check_ni_bgp.go -- BGP, TCP-MD5, BFD, kernel table, and ZGR3 restart assertions.
 package bgp
 
 import "github.com/ze-software/ze/internal/le/interoplab"

@@ -15,8 +15,9 @@ import (
 func TestGRMarkerFailedWriteRecovers(t *testing.T) {
 	dir := t.TempDir()
 	source := newTreeStorage(t, dir)
-	marker, err := RestartMarkerFor(source)
+	owner, err := RestartMarkerFor(source)
 	require.NoError(t, err)
+	marker := defaultTableMarker{owner}
 	require.NoError(t, marker.ReserveRestartMarker())
 
 	tree := storeOf(t, source).tree
@@ -47,8 +48,9 @@ func TestGRMarkerFailedWriteRecovers(t *testing.T) {
 	reopened, err := Open(dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
-	marker, err = RestartMarkerFor(reopened)
+	owner, err = RestartMarkerFor(reopened)
 	require.NoError(t, err)
+	marker = defaultTableMarker{owner}
 	got, err = marker.ConsumeRestartMarker(now)
 	require.NoError(t, err)
 	require.True(t, got.IsZero(), "the retried preparation authorized another start")

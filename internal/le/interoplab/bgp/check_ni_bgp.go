@@ -87,7 +87,7 @@ type niBGPZeBFDRow struct {
 // overlapping prefix `10.0.0.0/8` installed with distinct next hops
 // (`192.0.2.10` in table 1001, `192.0.2.20` in table 1002, zero leak into
 // `main`), per-VRF static redistribution into FRR (AC-21), and planned
-// Graceful Restart via `ZGR2` (`request restart` -> container restart ->
+// Graceful Restart via `ZGR3` (`request restart` -> container restart ->
 // `GR restart marker applied` -> full re-convergence).
 //
 // MUTATION: remove `Device` binding on named-instance BGP sockets or route
@@ -132,8 +132,8 @@ func checkNIBGPFRR(ctx context.Context, check *interoplab.CheckContext) error {
 		return fail(5, err)
 	}
 
-	// Assertion 6. Planned Graceful Restart (`ZGR2`): `request restart` writes
-	// the ZGR2 marker and exits Ze cleanly; restarting Ze consumes ZGR2
+	// Assertion 6. Planned Graceful Restart (`ZGR3`): `request restart` writes
+	// the ZGR3 marker and exits Ze cleanly; restarting Ze consumes ZGR3
 	// (`GR restart marker applied`) and re-establishes both MD5+BFD VRF sessions
 	// and kernel routes.
 	if err := restartNIBGPZe(ctx, check.Lab); err != nil {
@@ -263,9 +263,9 @@ func requireNIBGPMainTableClean(ctx context.Context, lab interoplab.CheckerLab) 
 	return requireNIBGPMainExcludes(mainV4.Stdout)
 }
 
-// restartNIBGPZe dispatches `request restart` so Ze writes its ZGR2 restart
+// restartNIBGPZe dispatches `request restart` so Ze writes its ZGR3 restart
 // record and exits cleanly, waits until the container has stopped, then starts
-// the container again so Ze consumes ZGR2 on boot.
+// the container again so Ze consumes ZGR3 on boot.
 func restartNIBGPZe(ctx context.Context, lab interoplab.CheckerLab) error {
 	cmd := zeCommand(niBGPRequestRestart)
 	result, err := lab.Exec(ctx, "ze", cmd, queryEnvironment("ze", cmd))
