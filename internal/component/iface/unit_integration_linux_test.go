@@ -3,10 +3,22 @@
 package iface
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/test/userns"
 )
+
+// deleteOrderBackend wraps Backend to record DeleteInterface call order.
+type deleteOrderBackend struct {
+	Backend
+	deleted []string
+}
+
+func (b *deleteOrderBackend) DeleteInterface(name string) error {
+	b.deleted = append(b.deleted, name)
+	return b.Backend.DeleteInterface(name)
+}
 
 func TestIntegrationApplyConfigCreateVLANUnit(t *testing.T) {
 	if !userns.Enter(t) {
@@ -144,6 +156,74 @@ func TestIntegrationApplyConfigVLANUnitAddressReconcile(t *testing.T) {
 		requireAddress(t, "parent0.200", "10.60.200.2/24")
 		if hasAddress("parent0.200", "10.60.200.1/24") {
 			t.Error("old address 10.60.200.1/24 should have been removed")
+		}
+	})
+}
+
+func TestIntegrationApplyConfigDeleteParentAndVLANs(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	// VALIDATES: Phase 4 pruneOrder deletes removed VLAN sub-interfaces before
+	// their removed parent dummy interface on real Linux netlink.
+	// PREVENTS: deleting the parent before its VLANs or failing when the parent
+	// removal cascades to VLAN sub-interfaces.
+	withNetNS(t, func() {
+		createDummyForTest(t, "foreign0")
+		b := GetBackend()
+
+		previous := &ifaceConfig{
+			Backend: "kernel",
+			Dummy: []ifaceEntry{
+				{
+					Name: "parent0",
+					Units: []unitEntry{
+						{Label: "100", VLANID: 100},
+						{Label: "200", VLANID: 200},
+					},
+				},
+				{Name: "keep0"},
+			},
+		}
+		t.Cleanup(func() {
+			_ = DeleteInterface("parent0.100")
+			_ = DeleteInterface("parent0.200")
+			_ = DeleteInterface("parent0")
+			_ = DeleteInterface("keep0")
+		})
+
+		if errs := applyConfig(previous, nil, b); len(errs) > 0 {
+			t.Fatalf("applyConfig (initial): %v", errs)
+		}
+		for _, name := range []string{"parent0", "parent0.100", "parent0.200", "keep0", "foreign0"} {
+			if !linkExists(name) {
+				t.Fatalf("%s should exist before reload", name)
+			}
+		}
+
+		rec := &deleteOrderBackend{Backend: b}
+		current := &ifaceConfig{
+			Backend: "kernel",
+			Dummy:   []ifaceEntry{{Name: "keep0"}},
+		}
+
+		if errs := applyConfig(current, previous, rec); len(errs) > 0 {
+			t.Fatalf("applyConfig (reload): %v", errs)
+		}
+
+		requireNoLink(t, "parent0")
+		requireNoLink(t, "parent0.100")
+		requireNoLink(t, "parent0.200")
+		if !linkExists("keep0") {
+			t.Fatal("managed keep0 should remain after reload")
+		}
+		if !linkExists("foreign0") {
+			t.Fatal("unmanaged foreign0 should remain after reload")
+		}
+
+		wantDeleted := []string{"parent0.100", "parent0.200", "parent0"}
+		if !slices.Equal(rec.deleted, wantDeleted) {
+			t.Fatalf("deleted order = %v, want %v", rec.deleted, wantDeleted)
 		}
 	})
 }
