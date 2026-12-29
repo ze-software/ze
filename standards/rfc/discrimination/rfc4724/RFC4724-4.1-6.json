@@ -5,10 +5,10 @@
     "unit": "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState",
     "unit-sha": "3224ac045c707ac1",
     "claim-sha": "9fd967c2cb1ca246",
-    "route": "revert",
-    "producer": "internal/plugins/fib/kernel/fibkernel.go::fibKernel.waitAndSweepStale",
-    "producer-sha": "cb0f75f1ab6fa339",
-    "break": "body of fibKernel.waitAndSweepStale replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/fibkernel.go::waitAndSweepStale",
+    "producer-sha": "39ee5b645fcc1731",
+    "break": "line 1526: \"sweep.stale\" -\u003e \"nil\""
   },
   {
     "rid": "RFC4724-4.1-6",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState",
     "unit-sha": "3224ac045c707ac1",
     "claim-sha": "4869cba3f08756d9",
-    "route": "revert",
-    "producer": "internal/plugins/fib/kernel/fibkernel.go::fibKernel.waitAndSweepStale",
-    "producer-sha": "cb0f75f1ab6fa339",
-    "break": "body of fibKernel.waitAndSweepStale replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/fibkernel.go::sweepInstance",
+    "producer-sha": "4a7725842f9887ac",
+    "break": "line 1311: \"swept, err := f.sweepRouteLocked(key, rb)\" -\u003e \"swept, _, err := f.deleteEntriesLocked(key, 1, rb)\""
   },
   {
     "rid": "RFC4724-4.1-6",
