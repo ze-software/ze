@@ -5,10 +5,10 @@
     "unit": "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2347OnlyTheClientInitiatesNegotiation",
     "unit-sha": "4ac580851b011a5e",
     "claim-sha": "2ebd64e76612c04b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::sendOACKAndWait",
     "producer-sha": "43374ffc3b553094",
-    "break": "body of sendOACKAndWait replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 552: \"t.opts.tsize\" -\u003e \"t.opts.tsize \u0026\u0026 false\""
   },
   {
     "rid": "RFC2347-x-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2347OnlyTheClientInitiatesNegotiation",
     "unit-sha": "4ac580851b011a5e",
     "claim-sha": "9f9e73bc34ec2e2c",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
-    "producer-sha": "ec76bb3bdad9249a",
-    "break": "body of handleRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/handler.go::sendOACKAndWait",
+    "producer-sha": "43374ffc3b553094",
+    "break": "line 539: \"t.opts.blksize \u003e 0\" -\u003e \"t.opts.blksize \u003e= 0\""
   },
   {
     "rid": "RFC2347-x-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/tftpserver/rfc2347_option_negotiation_test.go::TestRFC2347ServerOACKOnlyRequestedOptions",
     "unit-sha": "ec1d6ef762b918a8",
     "claim-sha": "837f3ae2464038a3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::sendOACKAndWait",
     "producer-sha": "43374ffc3b553094",
-    "break": "body of sendOACKAndWait replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 539: \"t.opts.blksize \u003e 0\" -\u003e \"t.opts.blksize \u003e 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC2347-x-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/tftpserver/rfc2347_option_negotiation_test.go::TestRFC2347ServerOACKOnlyRequestedOptions",
     "unit-sha": "ec1d6ef762b918a8",
     "claim-sha": "fa9c3a289b4452f1",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
-    "producer-sha": "ec76bb3bdad9249a",
-    "break": "body of handleRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/handler.go::sendOACKAndWait",
+    "producer-sha": "43374ffc3b553094",
+    "break": "line 552: \"t.opts.tsize\" -\u003e \"t.opts.tsize || true\""
   }
 ]

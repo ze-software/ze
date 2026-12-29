@@ -5,10 +5,10 @@
     "unit": "internal/core/fetch/rfc2347_client_test.go::TestRFC2347ClientUsesOnlyAcknowledgedOptions",
     "unit-sha": "03b58ae10580cf1d",
     "claim-sha": "99c7b5bfa66530d9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/tftp/oack.go::Unnegotiated",
     "producer-sha": "db8efb2b4d89eded",
-    "break": "body of Unnegotiated replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 31: \"Windowsize: WindowsizeMin\" -\u003e \"Windowsize: 4\""
   },
   {
     "rid": "RFC2347-x-3",
@@ -16,10 +16,10 @@
     "unit": "internal/core/fetch/rfc2347_client_test.go::TestRFC2347ClientUsesOnlyAcknowledgedOptions",
     "unit-sha": "03b58ae10580cf1d",
     "claim-sha": "ad5c0e48af9a98d7",
-    "route": "revert",
-    "producer": "internal/core/tftp/oack.go::Unnegotiated",
-    "producer-sha": "db8efb2b4d89eded",
-    "break": "body of Unnegotiated replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/fetch/tftp.go::run",
+    "producer-sha": "b956a32ad23febb5",
+    "break": "line 246: \"t.granted = tftp.Unnegotiated()\" -\u003e \"t.granted = tftp.Unnegotiated(); t.granted.Blksize = tftpRequest.Blksize\""
   },
   {
     "rid": "RFC2347-x-3",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2347UnacknowledgedOptionIsNotUsed",
     "unit-sha": "829bdb76c7a8a518",
     "claim-sha": "3e7e8bafc0b2c435",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
-    "producer-sha": "ec76bb3bdad9249a",
-    "break": "body of handleRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/handler.go::sendOACKAndWait",
+    "producer-sha": "43374ffc3b553094",
+    "break": "line 583: \"return sendAndWaitACK(\" -\u003e \"if t.opts.windowsize \u0026\u0026 t.windowsize == tftp.WindowsizeMin { t.windowsize = 2 }; return sendAndWaitACK(\""
   },
   {
     "rid": "RFC2347-x-3",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2347UnacknowledgedOptionIsNotUsed",
     "unit-sha": "829bdb76c7a8a518",
     "claim-sha": "07c5c6859ebe5430",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
-    "producer-sha": "ec76bb3bdad9249a",
-    "break": "body of handleRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
+    "producer-sha": "70d0783b9eef2c11",
+    "break": "line 54: \"t.blksize\" -\u003e \"tftp.DefaultBlockSize\""
   },
   {
     "rid": "RFC2347-x-3",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/tftpserver/rfc2347_option_negotiation_test.go::TestRFC2347ServerIgnoresUnacknowledgedOption",
     "unit-sha": "73b8910f5758e060",
     "claim-sha": "9f9c092b73b02ce7",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
-    "producer-sha": "ec76bb3bdad9249a",
-    "break": "body of handleRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/handler.go::sendOACKAndWait",
+    "producer-sha": "43374ffc3b553094",
+    "break": "line 539: \"t.opts.blksize \u003e 0\" -\u003e \"t.opts.blksize \u003e 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC2347-x-3",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/tftpserver/rfc2347_option_negotiation_test.go::TestRFC2347ServerIgnoresUnacknowledgedOption",
     "unit-sha": "73b8910f5758e060",
     "claim-sha": "c151762082eb7ddf",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/handler.go::sendOACKAndWait",
-    "producer-sha": "43374ffc3b553094",
-    "break": "body of sendOACKAndWait replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/handler.go::parseRRQ",
+    "producer-sha": "dfea8ae95f777e49",
+    "break": "line 192: \"tftp.WindowsizeMax)\" -\u003e \"tftp.WindowsizeMax); default: return \\\"\\\", \\\"\\\", opts, errors.New(\\\"unknown option\\\")\""
   }
 ]
