@@ -71,10 +71,10 @@
     "unit": "internal/component/sysrib/rfc7311_metric_test.go::TestAIGPRecursiveDistanceUsesReceivedMetrics",
     "unit-sha": "df8135f01bec7a83",
     "claim-sha": "a8dba5a79905c917",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/rib/igpcost/igpcost.go::Add",
     "producer-sha": "27192aca0fa84c30",
-    "break": "body of Add replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 69: \"return ^uint64(0)\" -\u003e \"return a + b\""
   },
   {
     "rid": "RFC7311-3.4.3-2",
@@ -82,9 +82,9 @@
     "unit": "internal/component/sysrib/rfc7311_metric_test.go::TestAIGPRecursiveDistanceUsesReceivedMetrics",
     "unit-sha": "df8135f01bec7a83",
     "claim-sha": "71b0b4bc58b4d873",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/rib/igpcost/igpcost.go::Add",
     "producer-sha": "27192aca0fa84c30",
-    "break": "body of Add replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 68: \"if ^uint64(0)-a \u003c b {\" -\u003e \"if b \u003e 0 {\""
   }
 ]
