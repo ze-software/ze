@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go::TestSRPolicyConfigNextHopWire",
     "unit-sha": "2463630c312da647",
     "claim-sha": "dcc67bd50e1ae73e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::parseConfigRoute",
-    "producer-sha": "7831c48b014c43db",
-    "break": "body of parseConfigRoute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "8c037291537c0bbc",
+    "break": "line 268: \"NextHop:      nextHop,\" -\u003e \"NextHop:      func() string { _ = nextHop; return \\\"2001:db8::99\\\" }(),\""
   },
   {
     "rid": "RFC2545-3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go::TestSRPolicyEncodeNextHopWire",
     "unit-sha": "a28b6be508655c10",
     "claim-sha": "64a0686e4ee0c311",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/srpolicy/encode.go::EncodeRoute",
     "producer-sha": "311e7089adf30f70",
-    "break": "body of EncodeRoute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 86: \"NextHop:      nh,\" -\u003e \"NextHop:      nh.Next(),\""
   },
   {
     "rid": "RFC2545-3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go::TestSRPolicyEncodeRejectsInvalidIPv6NextHop",
     "unit-sha": "701a9dff888dd2ef",
     "claim-sha": "766c69cc16524225",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/srpolicy/encode.go::EncodeRoute",
     "producer-sha": "311e7089adf30f70",
-    "break": "body of EncodeRoute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 91: \"if update == nil {\" -\u003e \"if update == nil \u0026\u0026 false {\""
   },
   {
     "rid": "RFC2545-3-1",
