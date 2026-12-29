@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/packet/auth_verify_test.go::TestISISAuthKeyIDMismatchRejected",
     "unit-sha": "c2b43c0216d91a7e",
     "claim-sha": "a669e5d9247310b3",
-    "route": "revert",
-    "producer": "internal/plugins/isis/packet/auth_verify.go::VerifyPDU",
-    "producer-sha": "c97d50142ac6f421",
-    "break": "body of VerifyPDU replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/auth_verify.go::verifyKey",
+    "producer-sha": "0c40faf47e16bca8",
+    "break": "line 117: \"recvKeyID != key.KeyID\" -\u003e \"recvKeyID != key.KeyID \u0026\u0026 false\""
   },
   {
     "rid": "RFC5310-3.5-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/isis/packet/auth_verify_test.go::TestISISAuthWrongKeyRejected",
     "unit-sha": "eb63e1326e221985",
     "claim-sha": "236a9d6382ad47b7",
-    "route": "revert",
-    "producer": "internal/plugins/isis/packet/auth_verify.go::VerifyPDU",
-    "producer-sha": "c97d50142ac6f421",
-    "break": "body of VerifyPDU replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/packet/auth_verify.go::verifyKey",
+    "producer-sha": "0c40faf47e16bca8",
+    "break": "line 136: \"hmac.Equal(digest, recvDigest)\" -\u003e \"len(digest) == len(recvDigest)\""
   },
   {
     "rid": "RFC5310-3.5-1",

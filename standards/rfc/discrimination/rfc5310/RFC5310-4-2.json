@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/packet/auth_verify_test.go::TestISISAuthRotationOverlapAccepts",
     "unit-sha": "be293515e21b4a3a",
     "claim-sha": "7d87f59151925e4a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/packet/auth_verify.go::VerifyPDU",
     "producer-sha": "c97d50142ac6f421",
-    "break": "body of VerifyPDU replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 75: \"range keys\" -\u003e \"range keys[:1]\""
   },
   {
     "rid": "RFC5310-4-2",
