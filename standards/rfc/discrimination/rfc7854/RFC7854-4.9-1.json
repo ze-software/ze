@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_peerdown_cause_test.go::TestRFC7854PeerDownLocalCloseCarriesTheFSMEvent",
     "unit-sha": "2149fc3e50b81c6f",
     "claim-sha": "3a16836c9eb6f084",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::fsmEventData",
     "producer-sha": "5fb81a7cfff34fd0",
-    "break": "body of fsmEventData replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 247: \"[]byte{byte(event \u003e\u003e 8), byte(event)}\" -\u003e \"[]byte{0, 0}\""
   },
   {
     "rid": "RFC7854-4.9-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_peerdown_data_test.go::TestRFC7854PeerDownCarriesTheDataItsReasonRequires",
     "unit-sha": "485f343f2f7e8743",
     "claim-sha": "f780e73a9b32695d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::peerDownFor",
     "producer-sha": "d1c0c3cd17b2bf05",
-    "break": "body of peerDownFor replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 313: \", data: notify.pdu\" -\u003e \"\""
   },
   {
     "rid": "RFC7854-4.9-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_peerdown_data_test.go::TestRFC7854PeerDownOmitsDataWhereTheReasonHasNone",
     "unit-sha": "21639dd45bb24787",
     "claim-sha": "da7bface7b94adec",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::peerDownFor",
     "producer-sha": "d1c0c3cd17b2bf05",
-    "break": "body of peerDownFor replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 318: \"{reason: PeerDownDeconfigured}\" -\u003e \"{reason: PeerDownDeconfigured, data: []byte{0, 0}}\""
   }
 ]

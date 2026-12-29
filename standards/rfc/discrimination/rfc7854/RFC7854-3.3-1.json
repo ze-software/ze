@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB",
     "unit-sha": "ad43c05d9a255435",
     "claim-sha": "94218f0e0ca3f8b6",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::bmpPlugin.handleReplayComplete",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::handleReplayComplete",
     "producer-sha": "3e5d2de405da311a",
-    "break": "body of bmpPlugin.handleReplayComplete replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 929: \"bp.closeDumpFamilies(scope.targets)\" -\u003e \"_ = scope\""
   },
   {
     "rid": "RFC7854-3.3-1",

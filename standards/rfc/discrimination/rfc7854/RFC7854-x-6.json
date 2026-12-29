@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderConnects",
     "unit-sha": "0da60c597a577995",
     "claim-sha": "9ba066c9ebe8743e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::run",
-    "producer-sha": "21ffabbb1ff0b277",
-    "break": "body of run replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7e63a298fbb4f0ab",
+    "break": "line 404: \"dialer.DialContext(dialCtx, \\\"tcp\\\", addr)\" -\u003e \"nil, errors.New(\\\"dial disabled\\\")\""
   }
 ]

@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC7854-x-16",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854SessionPeerUpOnlyForEstablishedPeers",
-    "unit-sha": "bad01cf65999d34b",
-    "claim-sha": "4ecf359bf42fc933",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::primeSender",
-    "producer-sha": "b22371a2367b3591",
-    "break": "body of primeSender replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7854-x-16",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854SessionPeerUpOnlyForEstablishedPeers",
     "unit-sha": "bad01cf65999d34b",
     "claim-sha": "9d23897f7abba0fc",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::recordPeerUp",
-    "producer-sha": "341046a1fcdbcd73",
-    "break": "body of recordPeerUp replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::handleStructuredEvent",
+    "producer-sha": "d8c358cd2c6c514f",
+    "break": "line 48: \"bp.cacheOpenPDU(se)\" -\u003e \"bp.cacheOpenPDU(se); bp.recordPeerUp(se)\""
+  },
+  {
+    "rid": "RFC7854-x-16",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854SessionPeerUpOnlyForEstablishedPeers",
+    "unit-sha": "bad01cf65999d34b",
+    "claim-sha": "4ecf359bf42fc933",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::primeSender",
+    "producer-sha": "5f93390ddbc79134",
+    "break": "line 420: \"if err := ss.writePeerUpLocked(st.peer, st.localAddr, st.localPort, st.remotePort, st.sentOpen, st.recvOpen, nil); err != nil {\" -\u003e \"_ = st; if err := error(nil); err != nil {\""
   }
 ]

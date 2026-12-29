@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854MalformedKnownTypeStillEndsSession",
     "unit-sha": "4e82518623ccf568",
     "claim-sha": "4579e72a669d0c23",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp.go::handleSession",
-    "producer-sha": "e008b2244c939371",
-    "break": "body of handleSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "313ad4d76c2dd883",
+    "break": "line 911: \"errors.Is(err, errBadMsgType)\" -\u003e \"err != nil\""
   },
   {
     "rid": "RFC7854-4.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854UnrecognizedMessageTypeIgnored",
     "unit-sha": "d1ab590940abbf9c",
     "claim-sha": "6462baa11209c723",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp.go::handleSession",
-    "producer-sha": "e008b2244c939371",
-    "break": "body of handleSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "313ad4d76c2dd883",
+    "break": "line 911: \"errors.Is(err, errBadMsgType)\" -\u003e \"false\""
   }
 ]

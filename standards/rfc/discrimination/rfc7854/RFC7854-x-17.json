@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC7854-x-17",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp",
-    "unit-sha": "0c3f5768370cffef",
-    "claim-sha": "43f2c5e64136487a",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/bmp/bmp_replay.go::replayPeerLocked",
-    "producer-sha": "caaf533514be17a4",
-    "break": "body of replayPeerLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7854-x-17",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp",
     "unit-sha": "0c3f5768370cffef",
     "claim-sha": "b3a2bcdc3cf4d80a",
-    "route": "revert",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/bmp/bmp_replay.go::cacheAdjUpdate",
+    "producer-sha": "803602b7db637fea",
+    "break": "line 67: \"if st == nil {\" -\u003e \"if st == nil { for _, up := range bp.peerUps { st = up; break } }; if st == nil {\""
+  },
+  {
+    "rid": "RFC7854-x-17",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go::TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp",
+    "unit-sha": "0c3f5768370cffef",
+    "claim-sha": "43f2c5e64136487a",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_replay.go::replayPeerLocked",
-    "producer-sha": "caaf533514be17a4",
-    "break": "body of replayPeerLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "02003410e5e17ba6",
+    "break": "line 292: \"if err := ss.writeAdjRouteLocked(key.family, route); err != nil {\" -\u003e \"_ = key; _ = route; if err := error(nil); err != nil {\""
   }
 ]

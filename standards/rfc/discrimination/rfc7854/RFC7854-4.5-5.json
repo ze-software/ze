@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go::TestSenderStopSendsTerminationToCollector",
     "unit-sha": "bff09ec8d6df5597",
     "claim-sha": "c7519dec429b5228",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::writeTerminationLocked",
     "producer-sha": "1c09a16edf286183",
-    "break": "body of writeTerminationLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 783: \"if err := ss.writeDeadlineLocked(conn, buf[:n], terminationWait); err != nil {\" -\u003e \"_ = buf; _ = n; _ = conn.Close(); if err := error(nil); err != nil {\""
   },
   {
     "rid": "RFC7854-4.5-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_termination_absent_test.go::TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination",
     "unit-sha": "a682544c2ef6991f",
     "claim-sha": "d1948e8ff2b2e895",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/state.go::removeRouter",
     "producer-sha": "36cbf299c95a3e96",
-    "break": "body of removeRouter replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 163: \"delete(s.peers, k)\" -\u003e \"_ = k\""
   }
 ]

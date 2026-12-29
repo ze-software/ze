@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited",
     "unit-sha": "e3378a4d1c9d9452",
     "claim-sha": "56af294e125bf4a6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::run",
-    "producer-sha": "21ffabbb1ff0b277",
-    "break": "body of run replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7e63a298fbb4f0ab",
+    "break": "line 535: \"ss.waitOrStop(reconnectWait)\" -\u003e \"true || ss.waitOrStop(reconnectWait)\""
   },
   {
     "rid": "RFC7854-3.2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854SessionEstablishmentRateLimited",
     "unit-sha": "e3378a4d1c9d9452",
     "claim-sha": "037c140f680209c3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::run",
-    "producer-sha": "21ffabbb1ff0b277",
-    "break": "body of run replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7e63a298fbb4f0ab",
+    "break": "line 535: \"ss.waitOrStop(reconnectWait)\" -\u003e \"false\""
   }
 ]

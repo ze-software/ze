@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854ChangedAttributesCanReturnToEarlierValue",
     "unit-sha": "0a333a365970175a",
     "claim-sha": "9077c0ac6a15e779",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::handleSenderUpdate",
-    "producer-sha": "ef90092424478439",
-    "break": "body of handleSenderUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "95e90a301f15b9aa",
+    "break": "line 682: \"bp.duplicateUpdate(se.PeerAddress, received, rawBytes)\" -\u003e \"len(rawBytes) \u003e= 0 || bp.duplicateUpdate(se.PeerAddress, received, rawBytes)\""
   }
 ]

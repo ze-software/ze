@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutSendsPeriodicReports",
     "unit-sha": "ae8a909473f13397",
     "claim-sha": "8369ff5ac7b040d1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/statistics.go::sendStatisticsReports",
     "producer-sha": "3804044473f56e99",
-    "break": "body of sendStatisticsReports replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 143: \"for i := range reports {\" -\u003e \"reports = nil; for i := range reports {\""
   },
   {
     "rid": "RFC7854-x-15",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/statistics_test.go::TestRFC7854StatisticsTimeoutZeroSendsNoReport",
     "unit-sha": "02f3e291cf6f7fdd",
     "claim-sha": "3d77d9afb0c00207",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/statistics.go::setStatisticsTimeout",
     "producer-sha": "a6c3c01d57385b16",
-    "break": "body of setStatisticsTimeout replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 56: \"if bp.statisticsInterval == interval {\" -\u003e \"if interval == 0 { interval = 100 * time.Millisecond }; if bp.statisticsInterval == interval {\""
   }
 ]

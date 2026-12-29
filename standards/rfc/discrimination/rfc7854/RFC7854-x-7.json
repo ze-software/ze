@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_sender_test.go::TestBMPSenderInitiation",
     "unit-sha": "fb6711e392a47a9b",
     "claim-sha": "5776e683fcf11619",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::sendInitiation",
     "producer-sha": "db462600e7edfc39",
-    "break": "body of sendInitiation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 712: \"n := writeInitiation(stack[:], 0, init)\" -\u003e \"init.TLVs = nil; n := writeInitiation(stack[:], 0, init)\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryBackoffDoubles",
     "unit-sha": "659ad4bdb25bc979",
     "claim-sha": "eed0710d0f519254",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::nextReconnectWait",
     "producer-sha": "69de2f892afd21d3",
-    "break": "body of nextReconnectWait replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 546: \"min(current*2, reconnectMax)\" -\u003e \"current\""
   },
   {
     "rid": "RFC7854-3.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854RetryNotBeforeBackoff",
     "unit-sha": "fc98fe03dd985353",
     "claim-sha": "67ef6e9c962eea4d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::run",
-    "producer-sha": "21ffabbb1ff0b277",
-    "break": "body of run replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7e63a298fbb4f0ab",
+    "break": "line 423: \"ss.waitRetryOrStop(reconnectWait)\" -\u003e \"false, false\""
   }
 ]

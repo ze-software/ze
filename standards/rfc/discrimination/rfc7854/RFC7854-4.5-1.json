@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854TerminationThenCloseAndSilence",
     "unit-sha": "7ec6b501e2d0ccb3",
     "claim-sha": "c057125c1af6bb62",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::stop",
     "producer-sha": "d5eecce58c73e0c6",
-    "break": "body of stop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 888: \"ss.terminateAndClose(c, \\\"sender-stop\\\")\" -\u003e \"closeLog(c, \\\"sender-stop\\\")\""
   },
   {
     "rid": "RFC7854-4.5-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc7854_test.go::TestRFC7854TerminationThenCloseAndSilence",
     "unit-sha": "7ec6b501e2d0ccb3",
     "claim-sha": "8bf85863a45b8a2d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/sender.go::stop",
     "producer-sha": "d5eecce58c73e0c6",
-    "break": "body of stop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 896: \"ss.clearConn()\" -\u003e \"_ = c\""
   }
 ]
