@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/rfc9568_rx_interface_v3_test.go::TestRxV3VRIDCheckedOnTheReceivingInterface",
     "unit-sha": "6a612c60200cb43e",
     "claim-sha": "8e9d705839367161",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/engine.go::dispatchRx",
-    "producer-sha": "64cbc500ec8b2c45",
-    "break": "body of dispatchRx replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/instance.go::lookup",
+    "producer-sha": "40a818702be52449",
+    "break": "line 1023: \"vrid != in.spec.VRID\" -\u003e \"true || vrid != in.spec.VRID\""
   },
   {
     "rid": "RFC9568-7.1-4",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/rfc9568_rx_interface_v3_test.go::TestRxV3VRIDCheckedOnTheReceivingInterface",
     "unit-sha": "6a612c60200cb43e",
     "claim-sha": "ea7a946e4ad7047e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/instance.go::lookup",
     "producer-sha": "40a818702be52449",
-    "break": "body of lookup replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1023: \"vrid != in.spec.VRID\" -\u003e \"false \u0026\u0026 vrid != in.spec.VRID\""
   },
   {
     "rid": "RFC9568-7.1-4",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/vrrp/transport/rfc_rx_iface_verdict_linux_test.go::TestRxAdvertScopedToReceivingInterface",
     "unit-sha": "e51f79d8e40d498d",
     "claim-sha": "8c17c374dfceca0a",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/transport/backend_linux.go::openV4",
-    "producer-sha": "f69e23ac69cc1202",
-    "break": "body of openV4 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
+    "producer-sha": "76516cb47bf2201c",
+    "break": "line 158: \"!ok\" -\u003e \"!ok || version == VersionV3\""
   },
   {
     "rid": "RFC9568-7.1-4",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/vrrp/transport/rfc_rx_iface_verdict_linux_test.go::TestRxAdvertScopedToReceivingInterface",
     "unit-sha": "e51f79d8e40d498d",
     "claim-sha": "52744d34625721a9",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/transport/backend_linux.go::openRawIP",
-    "producer-sha": "d25b5c54b893dffa",
-    "break": "body of openRawIP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
+    "producer-sha": "76516cb47bf2201c",
+    "break": "line 157: \"local, ok := lookup(vrid)\" -\u003e \"local, ok := lookup(vrid); if !ok \u0026\u0026 version == VersionV3 { local, ok = Local{Version: version, AdverIntervalMS: 1000, Checksum: ChecksumRFC9568}, true }\""
   }
 ]

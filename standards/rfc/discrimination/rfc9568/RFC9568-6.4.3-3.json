@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/rfc9568_nd_router_flag_integration_linux_test.go::TestVRRPSolicitedNACarriesRouterFlag",
     "unit-sha": "3d8dc7fda275b051",
     "claim-sha": "71a9923beaf4dce9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/dataplane_linux.go::vmacV6Sysctls",
     "producer-sha": "3275eaea4bd23fdc",
-    "break": "body of vmacV6Sysctls replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 117: \"\\\"1\\\"\" -\u003e \"\\\"0\\\"\""
   },
   {
     "rid": "RFC9568-6.4.3-3",
@@ -16,9 +16,22 @@
     "unit": "internal/plugins/vrrp/rfc9568_nd_router_flag_integration_linux_test.go::TestVRRPSolicitedNACarriesRouterFlag",
     "unit-sha": "3d8dc7fda275b051",
     "claim-sha": "cb774518cca46095",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/dataplane_linux.go::vmacV6Sysctls",
-    "producer-sha": "3275eaea4bd23fdc",
-    "break": "body of vmacV6Sysctls replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "no-break",
+    "citation": "the same solicitation draws Neighbor Advertisements whose Router flag is clear",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv6/ndisc.c::ndisc_send_na"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/iface/backend.go",
+        "reason": "backend.go only declares the Backend registry interface for macvlan and address setup, never the Router flag"
+      },
+      {
+        "producer": "internal/plugins/vrrp/packet/packet.go",
+        "reason": "packet.go only formats the virtual router MAC bytes used for setup, never solicited kernel advertisements"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]

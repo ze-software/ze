@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go::TestTxAdvertV4OnWire",
     "unit-sha": "2c1808e9d4f25ccb",
     "claim-sha": "ad73c998201cc19c",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/transport/transport.go::buildIPv4Header",
-    "producer-sha": "e64c42f1d89bd574",
-    "break": "body of buildIPv4Header replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/transport/transport.go::encodeLocked",
+    "producer-sha": "cf0664c9c920f778",
+    "break": "line 570: \"hdr := buildIPv4Header(inst.txBuf, inst.v4Src.As4(), packet.MulticastV4.As4())\" -\u003e \"hdr := buildIPv4Header(inst.txBuf, inst.v4Src.As4(), packet.MulticastV4.As4()); if p.Version == packet.VersionV3 { inst.txBuf[9] = 89 }\""
   },
   {
     "rid": "RFC9568-7.2-4",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go::TestTxAdvertV6OnWire",
     "unit-sha": "3f7ec5e29f9887ff",
     "claim-sha": "1476c90b23c5c8a1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/transport/backend_linux.go::SendAdvert",
     "producer-sha": "9265e212af6e45ac",
-    "break": "body of SendAdvert replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 291: \"packet.MulticastV6.As16()\" -\u003e \"[16]byte{0: 0xff, 1: 0x02, 15: 0x01}\""
   }
 ]

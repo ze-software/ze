@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/rfc9568_rx_discard_test.go::TestInstanceRxDiscardsBadTTLTypeAndCountZero",
     "unit-sha": "9eaf413a54954e7f",
     "claim-sha": "7824c25983cbd797",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/instance.go::onPacket",
-    "producer-sha": "311d2786f273a10b",
-    "break": "body of onPacket replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
+    "producer-sha": "76516cb47bf2201c",
+    "break": "line 176: \"meta.TTL != gtsmTTL\" -\u003e \"meta.TTL != gtsmTTL || meta.Family == V6\""
   },
   {
     "rid": "RFC9568-5.1.2.3-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/rfc9568_rx_discard_test.go::TestInstanceRxDiscardsBadTTLTypeAndCountZero",
     "unit-sha": "9eaf413a54954e7f",
     "claim-sha": "c9a6bd4ec80be467",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/instance.go::onPacket",
-    "producer-sha": "311d2786f273a10b",
-    "break": "body of onPacket replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
+    "producer-sha": "76516cb47bf2201c",
+    "break": "line 176: \"meta.TTL != gtsmTTL\" -\u003e \"meta.TTL != gtsmTTL \u0026\u0026 meta.Family != V6\""
   }
 ]

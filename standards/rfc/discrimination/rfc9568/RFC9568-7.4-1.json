@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/rfc9568_vmac_link_local_integration_linux_test.go::TestVRRPMacvlanDerivesNoLinkLocalFromVirtualMAC",
     "unit-sha": "081e90e3ef1e51e5",
     "claim-sha": "901a9e2ad06c1d8d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/iface/netlink/macvlan_linux.go::setMacvlanAddrGenNone",
     "producer-sha": "50329bdf4f7a16fe",
-    "break": "body of setMacvlanAddrGenNone replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 102: \"netlink.LinkSetIP6AddrGenMode(link, addrGenModeNone)\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC9568-7.4-1",
@@ -16,9 +16,22 @@
     "unit": "internal/plugins/vrrp/rfc9568_vmac_link_local_integration_linux_test.go::TestVRRPMacvlanDerivesNoLinkLocalFromVirtualMAC",
     "unit-sha": "081e90e3ef1e51e5",
     "claim-sha": "9d3e82472a67bf28",
-    "route": "revert",
-    "producer": "internal/plugins/iface/netlink/macvlan_linux.go::setMacvlanAddrGenNone",
-    "producer-sha": "50329bdf4f7a16fe",
-    "break": "body of setMacvlanAddrGenNone replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "no-break",
+    "citation": "default address generation holds the Modified EUI-64 link-local",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv6/addrconf.c::addrconf_addr_gen"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/iface/backend.go",
+        "reason": "backend.go only declares the Backend registry interface and netlink types, never control-phase address generation"
+      },
+      {
+        "producer": "internal/plugins/vrrp/packet/packet.go",
+        "reason": "packet.go only formats the virtual router MAC bytes used on netlink, never kernel address derivation"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeVerifiesChecksumBothFamilies",
     "unit-sha": "92716393abeb6d30",
     "claim-sha": "7193091461e8049e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/checksum.go::verifyReceived",
     "producer-sha": "618856748a37e535",
-    "break": "body of verifyReceived replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 271: \"verifyChecksumSum(payload, initial)\" -\u003e \"!verifyChecksumSum(payload, initial)\""
   },
   {
     "rid": "RFC9568-5.2.8-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/packet/rfc_rx_verdict_test.go::TestDecodeVerifiesChecksumBothFamilies",
     "unit-sha": "92716393abeb6d30",
     "claim-sha": "54af22dfa64962ae",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/checksum.go::verifyReceived",
     "producer-sha": "618856748a37e535",
-    "break": "body of verifyReceived replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 271: \"verifyChecksumSum(payload, initial)\" -\u003e \"verifyChecksumSum(payload, initial) || true\""
   }
 ]

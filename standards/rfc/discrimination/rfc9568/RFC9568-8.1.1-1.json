@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/redirect_integration_linux_test.go::TestVRRPRedirectSourceFollowsVirtualMAC",
     "unit-sha": "ba0bcd49757edc1b",
     "claim-sha": "1885af5386a872a0",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/dataplane_linux.go::applyDataplaneSysctls",
-    "producer-sha": "18af7d2e3bff87a5",
-    "break": "body of applyDataplaneSysctls replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/dataplane_linux.go::globalDataplaneSysctls",
+    "producer-sha": "762b2a00f972ac86",
+    "break": "line 68: \"\\\"1\\\"\" -\u003e \"\\\"0\\\"\""
   },
   {
     "rid": "RFC9568-8.1.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/redirect_integration_linux_test.go::TestVRRPRedirectSourceFollowsVirtualMAC",
     "unit-sha": "ba0bcd49757edc1b",
     "claim-sha": "989970d9cc936cf6",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/dataplane_linux.go::applyDataplaneSysctls",
-    "producer-sha": "18af7d2e3bff87a5",
-    "break": "body of applyDataplaneSysctls replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/netlink/manage_linux.go::AddAddress",
+    "producer-sha": "8891a051c78a5dc7",
+    "break": "line 273: \"netlink.AddrAdd(link, addr)\" -\u003e \"func() error { if link.Type() == \\\"macvlan\\\" \u0026\u0026 addr.IP.To4() != nil { if up, e := netlink.LinkByIndex(link.Attrs().ParentIndex); e == nil { _ = netlink.AddrAdd(up, \u0026netlink.Addr{IPNet: \u0026net.IPNet{IP: addr.IP, Mask: net.CIDRMask(25, 32)}, Scope: int(netlink.SCOPE_LINK), Flags: unix.IFA_F_NOPREFIXROUTE}) } }; return netlink.AddrAdd(link, addr) }()\""
   }
 ]

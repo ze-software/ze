@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/nd_nonowner_integration_linux_test.go::TestVRRPNonOwnerMasterAnswersNDWithVirtualMACOnly",
     "unit-sha": "09f99937ab431073",
     "claim-sha": "69a8763944fc8bd5",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/dataplane_linux.go::applyDataplaneSysctls",
-    "producer-sha": "18af7d2e3bff87a5",
-    "break": "body of applyDataplaneSysctls replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/netlink/macvlan_linux.go::CreateMacvlanDevice",
+    "producer-sha": "6636490a23cdd20f",
+    "break": "line 62: \"netlink.LinkAdd(link)\" -\u003e \"func() error { link.HardwareAddr = nil; return netlink.LinkAdd(link) }()\""
   },
   {
     "rid": "RFC9568-8.2.2-8",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/nd_nonowner_integration_linux_test.go::TestVRRPNonOwnerMasterAnswersNDWithVirtualMACOnly",
     "unit-sha": "09f99937ab431073",
     "claim-sha": "34f2377fdc8511ac",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/dataplane_linux.go::applyDataplaneSysctls",
-    "producer-sha": "18af7d2e3bff87a5",
-    "break": "body of applyDataplaneSysctls replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/iface/netlink/manage_linux.go::RemoveAddress",
+    "producer-sha": "b185526ec639b056",
+    "break": "line 300: \"removeAddressGuarded(\u0026netlinkAddrRemover{link: link, addr: addr}, ifaceName, target)\" -\u003e \"func() error { if link.Type() == \\\"macvlan\\\" { return nil }; return removeAddressGuarded(\u0026netlinkAddrRemover{link: link, addr: addr}, ifaceName, target) }()\""
   },
   {
     "rid": "RFC9568-8.2.2-8",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/vrrp/owner_answer_integration_linux_test.go::TestVRRPOwnerAnswersWithVirtualMACOnly",
     "unit-sha": "423b9913f99b3dfc",
     "claim-sha": "be466fbfa1ff9f2e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/ownerfilter.go::ownerNDAdvertTerm",
     "producer-sha": "afb4d47d636aef28",
-    "break": "body of ownerNDAdvertTerm replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 220: \"firewall.MatchOutputInterface{Name: rule.parent},\" -\u003e \"\""
   },
   {
     "rid": "RFC9568-8.2.2-8",
@@ -38,9 +38,30 @@
     "unit": "internal/plugins/vrrp/owner_answer_integration_linux_test.go::TestVRRPOwnerAnswersWithVirtualMACOnly",
     "unit-sha": "423b9913f99b3dfc",
     "claim-sha": "fc1a1b5baea0539d",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/ownerfilter.go::ownerFilterTables",
-    "producer-sha": "fb7f88e51d55c670",
-    "break": "body of ownerFilterTables replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "no-break",
+    "citation": "parent answers the same solicitation with its physical MAC",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/ipv6/ndisc.c::ndisc_send_na"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/firewall/backend.go",
+        "reason": "backend.go only loads the kernel firewall backend before any filter is applied in control"
+      },
+      {
+        "producer": "internal/component/iface/backend.go",
+        "reason": "backend.go only declares the Backend interface for device and address setup, never kernel ND replies"
+      },
+      {
+        "producer": "internal/plugins/firewall/nft/register.go",
+        "reason": "register.go only registers the nft kernel firewall driver at init, applying no owner filter during control"
+      },
+      {
+        "producer": "internal/plugins/vrrp/packet/packet.go",
+        "reason": "packet.go only formats virtual router MAC bytes for setup, never parent physical MAC ND replies"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]

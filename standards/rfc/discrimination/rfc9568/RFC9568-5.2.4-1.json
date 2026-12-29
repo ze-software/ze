@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestEffectivePriorityWithTracking",
     "unit-sha": "54c31fff0fef51dd",
     "claim-sha": "b86fa3f806613b0c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::EffectivePriority",
     "producer-sha": "6cbc3832c7c5ed6c",
-    "break": "body of EffectivePriority replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 211: \"g.IsOwner\" -\u003e \"g.IsOwner \u0026\u0026 decrement == 0\""
   },
   {
     "rid": "RFC9568-5.2.4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestOwnerAutoDetection",
     "unit-sha": "a47e6e04094a5a9b",
     "claim-sha": "c4c84385e2ebe89d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::EffectivePriority",
     "producer-sha": "6cbc3832c7c5ed6c",
-    "break": "body of EffectivePriority replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 212: \"ownerPriority\" -\u003e \"g.Priority\""
   },
   {
     "rid": "RFC9568-5.2.4-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestOwnerAutoDetection",
     "unit-sha": "a47e6e04094a5a9b",
     "claim-sha": "0285c81dba9d5c4a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::EffectivePriority",
     "producer-sha": "6cbc3832c7c5ed6c",
-    "break": "body of EffectivePriority replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 211: \"g.IsOwner\" -\u003e \"true || g.IsOwner\""
   }
 ]

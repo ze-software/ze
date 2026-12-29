@@ -5,9 +5,9 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestEffectivePriorityWithTracking",
     "unit-sha": "54c31fff0fef51dd",
     "claim-sha": "f52ffe76f5837a32",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::EffectivePriority",
     "producer-sha": "6cbc3832c7c5ed6c",
-    "break": "body of EffectivePriority replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 215: \"backupPriorityMin\" -\u003e \"0\""
   }
 ]

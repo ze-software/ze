@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestValidateVIPFamilyMatchesGroupFamily",
     "unit-sha": "070367b910883312",
     "claim-sha": "0299cd8c87384a79",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::validateGroup",
-    "producer-sha": "21cf349636cd79ec",
-    "break": "body of validateGroup replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5409ecfc238c2292",
+    "break": "line 691: \" \u0026\u0026 !vip.Is4()\" -\u003e \"\""
   },
   {
     "rid": "RFC9568-5.2.9-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/groups_test.go::TestValidateVIPFamilyMatchesGroupFamily",
     "unit-sha": "070367b910883312",
     "claim-sha": "41ac099d187df47c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/groups.go::validateGroup",
-    "producer-sha": "21cf349636cd79ec",
-    "break": "body of validateGroup replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5409ecfc238c2292",
+    "break": "line 694: \"vip.Is4()\" -\u003e \"false \u0026\u0026 vip.Is4()\""
   }
 ]

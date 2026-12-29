@@ -5,9 +5,9 @@
     "unit": "internal/plugins/vrrp/packet/packet_test.go::TestEncodeGoldenV3IPv4",
     "unit-sha": "426437dba8db9f30",
     "claim-sha": "77e9697eb37d329b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/vrrp/packet/packet.go::WriteTo",
     "producer-sha": "a5408de5358174ba",
-    "break": "body of WriteTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 264: \"byte(cs\u003e\u003e8) \u0026 0x0F\" -\u003e \"byte(cs\u003e\u003e8) | 0xF0\""
   }
 ]

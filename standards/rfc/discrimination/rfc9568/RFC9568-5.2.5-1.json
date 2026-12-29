@@ -5,10 +5,10 @@
     "unit": "internal/plugins/vrrp/rfc9568_rx_discard_test.go::TestInstanceRxDiscardsBadTTLTypeAndCountZero",
     "unit-sha": "9eaf413a54954e7f",
     "claim-sha": "0e31f9f8cadea1a9",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/instance.go::onPacket",
-    "producer-sha": "311d2786f273a10b",
-    "break": "body of onPacket replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
+    "producer-sha": "76516cb47bf2201c",
+    "break": "line 181: \"==\" -\u003e \"!=\""
   },
   {
     "rid": "RFC9568-5.2.5-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/vrrp/rfc9568_rx_discard_test.go::TestInstanceRxDiscardsBadTTLTypeAndCountZero",
     "unit-sha": "9eaf413a54954e7f",
     "claim-sha": "c289f48e713a82ea",
-    "route": "revert",
-    "producer": "internal/plugins/vrrp/instance.go::onPacket",
-    "producer-sha": "311d2786f273a10b",
-    "break": "body of onPacket replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/vrrp/packet/validate.go::Decode",
+    "producer-sha": "76516cb47bf2201c",
+    "break": "line 181: \"count == 0\" -\u003e \"false \u0026\u0026 count == 0\""
   }
 ]
