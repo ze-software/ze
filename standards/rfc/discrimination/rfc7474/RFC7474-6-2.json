@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/packet/rfc7474_auth_test.go::TestRFC7474KoNonZeroPadRejected",
     "unit-sha": "64121e627d2dbff0",
     "claim-sha": "5e75e451a4a123a2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/packet/auth_verify.go::hmacDigest",
     "producer-sha": "f1b8117030b7b475",
-    "break": "body of hmacDigest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 124: \"mac := hmac.New(h, ko)\" -\u003e \"for len(ko) \u003c h().BlockSize() { ko = append(ko, 0xff) }; mac := hmac.New(h, ko)\""
   },
   {
     "rid": "RFC7474-6-2",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/packet/rfc7474_auth_test.go::TestRFC7474KoZeroPaddedToBlockSize",
     "unit-sha": "d8dedbf7698ffaba",
     "claim-sha": "996bc5111a9f29f8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/packet/auth_verify.go::hmacDigest",
     "producer-sha": "f1b8117030b7b475",
-    "break": "body of hmacDigest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 124: \"mac := hmac.New(h, ko)\" -\u003e \"for len(ko) \u003c h().BlockSize() { ko = append(ko, 0xff) }; mac := hmac.New(h, ko)\""
   }
 ]
