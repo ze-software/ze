@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_mandatory_case_test.go::TestRFC7950MandatoryNotRequiredForAbsentCase",
     "unit-sha": "458b10744cc4490d",
     "claim-sha": "39d5bcadf82ede88",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator_mandatory.go::requireMandatoryInPresentCases",
-    "producer-sha": "76ac33e7ea07f0be",
-    "break": "body of requireMandatoryInPresentCases replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "8a309ddf0366cb39",
+    "break": "line 116: \"!choiceHoldsData(branch, data)\" -\u003e \"!choiceHoldsData(branch, data) \u0026\u0026 false\""
   },
   {
     "rid": "RFC7950-7.6.5-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/config/yang/rfc7950_mandatory_case_test.go::TestRFC7950MandatoryRequiredWhenCaseExists",
     "unit-sha": "4a6e207340b6c840",
     "claim-sha": "aee3c33f01d2a24b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator_mandatory.go::requireMandatoryInPresentCases",
-    "producer-sha": "76ac33e7ea07f0be",
-    "break": "body of requireMandatoryInPresentCases replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "8a309ddf0366cb39",
+    "break": "line 116: \"!choiceHoldsData(branch, data)\" -\u003e \"!choiceHoldsData(branch, data) || true\""
   },
   {
     "rid": "RFC7950-7.6.5-2",

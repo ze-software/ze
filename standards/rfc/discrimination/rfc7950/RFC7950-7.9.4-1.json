@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_mandatory_test.go::TestMandatoryChoiceSatisfiedByACaseNode",
     "unit-sha": "de87050bede83c58",
     "claim-sha": "1d00547a9d1ad77d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator_mandatory.go::mandatoryPresent",
     "producer-sha": "92f599b2c5c1d9c9",
-    "break": "body of mandatoryPresent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 253: \"return choiceHoldsData(entry, data)\" -\u003e \"return false\""
   },
   {
     "rid": "RFC7950-7.9.4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/config/yang/rfc7950_mandatory_test.go::TestMandatoryChoiceSatisfiedByACaseNode",
     "unit-sha": "de87050bede83c58",
     "claim-sha": "894a142e981b7679",
-    "route": "revert",
-    "producer": "internal/component/config/yang/validator_mandatory.go::missingMandatory",
-    "producer-sha": "ea057ae14dea0a9e",
-    "break": "body of missingMandatory replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/validator_mandatory.go::requireMandatoryChildren",
+    "producer-sha": "870954e58a4364a9",
+    "break": "line 59: \"!mandatoryPresent(name, child, data)\" -\u003e \"!mandatoryPresent(name, child, data) \u0026\u0026 false\""
   }
 ]

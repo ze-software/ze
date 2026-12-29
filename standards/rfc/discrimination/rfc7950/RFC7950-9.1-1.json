@@ -5,10 +5,10 @@
     "unit": "internal/component/config/rfc7950_yang_schema_integer_default_test.go::TestRFC7950IntegerModuleDefaultHexAndOctal",
     "unit-sha": "bb627e475aee1221",
     "claim-sha": "a74e8aff95ec6ad5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/module_default.go::parseModuleInteger",
     "producer-sha": "a7e0a34ea10edaeb",
-    "break": "body of parseModuleInteger replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 167: \"\\\"0x\\\"); ok {\" -\u003e \"\\\"0x\\\"); ok \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/config/rfc7950_yang_schema_integer_default_test.go::TestRFC7950IntegerModuleDefaultMalformedNotation",
     "unit-sha": "ab32da6d0313b689",
     "claim-sha": "58d50b78f9a2825c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/module_default.go::parseModuleInteger",
     "producer-sha": "a7e0a34ea10edaeb",
-    "break": "body of parseModuleInteger replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 172: \"strconv.ParseUint(digits, base, 64)\" -\u003e \"strconv.ParseUint(body, 0, 64)\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/config/yang/rfc7950_reference_test.go::TestRFC7950LeafrefLexical",
     "unit-sha": "5f785af7b9a1123a",
     "claim-sha": "bc6910db3398b604",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator_reference.go::validateLeafref",
     "producer-sha": "73249e01a2fa5594",
-    "break": "body of validateLeafref replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 37: \"target.Node().Type, value\" -\u003e \"\u0026model.Type{Kind: model.TypeString}, value\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/config/yang/rfc7950_reference_test.go::TestRFC7950ReferenceTypesLoad",
     "unit-sha": "77bbe99d121f0d16",
     "claim-sha": "73b0e628ad58fa32",
-    "route": "revert",
-    "producer": "internal/component/config/yang/loader_reference.go::checkReferences",
-    "producer-sha": "b83110dfcffa6c5d",
-    "break": "body of checkReferences replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/emit_type.go::emitTypeKind",
+    "producer-sha": "8fd9c420651f83e8",
+    "break": "line 168: \"return model.TypeLeafref, nil\" -\u003e \"return model.TypeUnspecified, fmt.Errorf(\\\"leafref is not supported\\\")\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/config/yang/rfc7950_reference_walk_test.go::TestRFC7950InstanceIdentifierLeafListPredicate",
     "unit-sha": "c38a8d60832d40fc",
     "claim-sha": "01031f38b4d01379",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator_reference.go::readInstancePredicates",
-    "producer-sha": "9452d20a80db0c67",
-    "break": "body of readInstancePredicates replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "76438905d6ac5f33",
+    "break": "line 104: \"c == '.':\" -\u003e \"c == '.' \u0026\u0026 false:\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/config/yang/rfc7950_reference_walk_test.go::TestRFC7950InstanceIdentifierLeafListPredicateAbsent",
     "unit-sha": "b10f84c685a3824f",
     "claim-sha": "6c3828834371f071",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator_instance.go::instanceExists",
-    "producer-sha": "93c61ca9c3bab471",
-    "break": "body of instanceExists replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "e37fbe8ec12542e0",
+    "break": "line 874: \"!step.hasValue {\" -\u003e \"!step.hasValue || last {\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/config/yang/rfc7950_reference_walk_test.go::TestRFC7950UnionDefaultLeafrefMember",
     "unit-sha": "50bf9abf03d5eeeb",
     "claim-sha": "379787dfd55df75d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/module_default.go::canonicalUnionDefault",
     "producer-sha": "56abecfba68b8474",
-    "break": "body of canonicalUnionDefault replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 108: \"v.ValidateValue(\\\"\\\", leaf, member\" -\u003e \"v.ValidateValue(\\\"\\\", Cursor{}, member\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/config/yang/rfc7950_validator_decimal64_test.go::TestRFC7950Decimal64Accepted",
     "unit-sha": "9026083c8e0d9bef",
     "claim-sha": "fbdef2b1de2452e0",
-    "route": "revert",
-    "producer": "internal/component/config/yang/validator.go::validateDecimal64",
-    "producer-sha": "be775a5c90df7c98",
-    "break": "body of validateDecimal64 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/validator_numbers.go::ParseDecimal64",
+    "producer-sha": "b2b1fcb52f6c7e27",
+    "break": "line 19: \"!decimal64Lexical.MatchString(value)\" -\u003e \"!decimal64Lexical.MatchString(value) || strings.HasPrefix(value, \\\"+\\\")\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -93,10 +93,10 @@
     "unit": "internal/component/config/yang/rfc7950_validator_decimal64_test.go::TestRFC7950Decimal64Refused",
     "unit-sha": "a066f4b1f53b1eac",
     "claim-sha": "bb5c86357ea67ead",
-    "route": "revert",
-    "producer": "internal/component/config/yang/validator.go::validateDecimal64",
-    "producer-sha": "be775a5c90df7c98",
-    "break": "body of validateDecimal64 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/validator_numbers.go::ParseDecimal64",
+    "producer-sha": "b2b1fcb52f6c7e27",
+    "break": "line 19: \"!decimal64Lexical.MatchString(value)\" -\u003e \"!decimal64Lexical.MatchString(value) \u0026\u0026 value != \\\"+\\\"\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -104,10 +104,10 @@
     "unit": "internal/component/config/yang/rfc7950_validator_integer_test.go::TestRFC7950IntegerSignedLexicalForms",
     "unit-sha": "15ddfd4b3f5f230b",
     "claim-sha": "6bf9ff75ac74a079",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator.go::validateUnsigned",
     "producer-sha": "9c9976f17a76af48",
-    "break": "body of validateUnsigned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 428: \"strings.TrimPrefix(n, \\\"+\\\")\" -\u003e \"n\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -115,10 +115,10 @@
     "unit": "internal/component/config/yang/rfc7950_validator_lexical_test.go::TestRFC7950BinaryAccepted",
     "unit-sha": "62963feae934bcae",
     "claim-sha": "0d5dc0c273d033e6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator_lexical.go::validateBinary",
     "producer-sha": "0bb0921466624a4c",
-    "break": "body of validateBinary replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 81: \"base64.StdEncoding.Strict()\" -\u003e \"base64.RawStdEncoding.Strict()\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -126,10 +126,10 @@
     "unit": "internal/component/config/yang/rfc7950_validator_lexical_test.go::TestRFC7950BinaryRefused",
     "unit-sha": "3b63a0d253deddcd",
     "claim-sha": "b822bd228888a5d9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator_lexical.go::validateBinary",
-    "producer-sha": "37be3c625f0af2b5",
-    "break": "body of validateBinary replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "0bb0921466624a4c",
+    "break": "line 82: \"err != nil {\" -\u003e \"err != nil \u0026\u0026 len(str)%4 == 0 {\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -137,10 +137,10 @@
     "unit": "internal/component/config/yang/rfc7950_validator_lexical_test.go::TestRFC7950BitsAccepted",
     "unit-sha": "a0bd866e5e8409fb",
     "claim-sha": "285a116c2fdf0a81",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator_lexical.go::validateBits",
     "producer-sha": "855d61a3a017eada",
-    "break": "body of validateBits replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 128: \"r == ' '\" -\u003e \"r == ','\""
   },
   {
     "rid": "RFC7950-9.1-1",
@@ -148,9 +148,9 @@
     "unit": "internal/component/config/yang/rfc7950_validator_lexical_test.go::TestRFC7950BitsRefused",
     "unit-sha": "5df04d51fb450b91",
     "claim-sha": "79fd81d9f78ac281",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator_lexical.go::validateBits",
-    "producer-sha": "42a2f1aee86ea61d",
-    "break": "body of validateBits replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "855d61a3a017eada",
+    "break": "line 132: \"!bitDefined(yangType, name)\" -\u003e \"!bitDefined(yangType, name) \u0026\u0026 false\""
   }
 ]

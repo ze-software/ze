@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_loader_clauses_test.go::TestRFC7950TypedefTypeMustBePresent",
     "unit-sha": "d69c67415320df84",
     "claim-sha": "af6edb2570a68ac2",
-    "route": "revert",
-    "producer": "internal/component/config/yang/compiler/loader.go::Loader.AddModuleFromText",
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/loader.go::AddModuleFromText",
     "producer-sha": "4887216187fdb0bc",
-    "break": "body of Loader.AddModuleFromText replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 173: \"err != nil {\" -\u003e \"err != nil \u0026\u0026 !strings.Contains(err.Error(), \\\"missing required typedef field: type\\\") {\""
   },
   {
     "rid": "RFC7950-7.3.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/config/yang/rfc7950_loader_clauses_test.go::TestRFC7950TypedefTypeMustBePresent",
     "unit-sha": "d69c67415320df84",
     "claim-sha": "a57640034d109674",
-    "route": "revert",
-    "producer": "internal/component/config/yang/compiler/loader_boundary.go::Loader.Resolve",
-    "producer-sha": "7a0be06db9678375",
-    "break": "body of Loader.Resolve replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiler/emit_type.go::emitTypeKind",
+    "producer-sha": "8fd9c420651f83e8",
+    "break": "line 144: \"return model.TypeUint8, nil\" -\u003e \"return model.TypeUint16, nil\""
   }
 ]

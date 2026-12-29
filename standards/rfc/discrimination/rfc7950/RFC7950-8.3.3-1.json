@@ -5,10 +5,10 @@
     "unit": "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig",
     "unit-sha": "6af704744a3076a3",
     "claim-sha": "26b85c33d653f9d2",
-    "route": "revert",
-    "producer": "internal/component/config/validate_sections.go::refuseInvalidCustomSections",
-    "producer-sha": "27694d2c0b824c14",
-    "break": "body of refuseInvalidCustomSections replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/loader.go::finalizeConfigLoad",
+    "producer-sha": "1aa29a4438a20a74",
+    "break": "line 310: \"Tree:       tree,\" -\u003e \"Tree:       NewTree(),\""
   },
   {
     "rid": "RFC7950-8.3.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse",
     "unit-sha": "cbce82c824bc1cde",
     "claim-sha": "a0fafcb63d360655",
-    "route": "revert",
-    "producer": "internal/component/config/validate_sections.go::refuseInvalidCustomSections",
-    "producer-sha": "27694d2c0b824c14",
-    "break": "body of refuseInvalidCustomSections replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/loader.go::loadConfig",
+    "producer-sha": "49f8601445e4aa33",
+    "break": "line 188: \"return nil, err\" -\u003e \"return \u0026LoadConfigResult{Tree: tree}, err\""
   }
 ]

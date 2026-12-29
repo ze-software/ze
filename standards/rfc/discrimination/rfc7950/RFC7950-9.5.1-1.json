@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_validator_test.go::TestRFC7950BooleanLowercaseAccepted",
     "unit-sha": "073da056b8aa5e91",
     "claim-sha": "24cfde7a8d8b1f1d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator.go::validateBoolean",
-    "producer-sha": "ffdd3e2c1375b380",
-    "break": "body of validateBoolean replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "24648d69d4b58c33",
+    "break": "line 576: \"val == yangBooleanTrue\" -\u003e \"val == \\\"TRUE\\\"\""
   },
   {
     "rid": "RFC7950-9.5.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/config/yang/rfc7950_validator_test.go::TestRFC7950BooleanNotLowercaseRefused",
     "unit-sha": "f49508e3f17ba559",
     "claim-sha": "d1b74347e96f54ce",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator.go::validateBoolean",
-    "producer-sha": "ffdd3e2c1375b380",
-    "break": "body of validateBoolean replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "24648d69d4b58c33",
+    "break": "line 576: \"val == yangBooleanTrue\" -\u003e \"strings.EqualFold(val, yangBooleanTrue)\""
   }
 ]

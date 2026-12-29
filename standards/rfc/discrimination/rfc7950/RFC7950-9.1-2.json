@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_reference_test.go::TestRFC7950IdentityrefFormat",
     "unit-sha": "547a6ebdd469c98b",
     "claim-sha": "07da4434b386e4cb",
-    "route": "revert",
-    "producer": "internal/component/config/yang/compiled_identity_validation.go::Validator.validateIdentityref",
-    "producer-sha": "05262863f726b028",
-    "break": "body of Validator.validateIdentityref replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/compiled_identity_validation.go::validateIdentityref",
+    "producer-sha": "6b310446809e3363",
+    "break": "line 29: \"return referenceValidationError(path, typ, value, \\\"an identity is named as name or prefix:name: write one of \\\"+v.schema.identityChoices(base, derived))\" -\u003e \"return nil\""
   },
   {
     "rid": "RFC7950-9.1-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/config/yang/rfc7950_reference_test.go::TestRFC7950InstanceIdentifierLexical",
     "unit-sha": "2d61848eaaa660d7",
     "claim-sha": "86a2292b6e4fda7e",
-    "route": "revert",
-    "producer": "internal/component/config/yang/validator_reference.go::parseInstanceIdentifier",
-    "producer-sha": "a6f0912177c87d45",
-    "break": "body of parseInstanceIdentifier replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/validator_reference.go::readEqualsQuoted",
+    "producer-sha": "1875d7806f7e0daf",
+    "break": "line 168: \"quote != '\\\"' \u0026\u0026 quote != '\\\\''\" -\u003e \"quote != '\\\"'\""
   },
   {
     "rid": "RFC7950-9.1-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/config/yang/rfc7950_reference_walk_test.go::TestRFC7950InstanceIdentifierKeyPrefix",
     "unit-sha": "1979d96bfabd3fa3",
     "claim-sha": "a74f2ee18540827c",
-    "route": "revert",
-    "producer": "internal/component/config/yang/validator_reference.go::checkInstanceKeyPrefix",
-    "producer-sha": "1fdab8460b8dc8a4",
-    "break": "body of checkInstanceKeyPrefix replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/validator_reference.go::checkInstanceKeys",
+    "producer-sha": "0b3be384dd6a8320",
+    "break": "line 315: \"err != nil {\" -\u003e \"err != nil \u0026\u0026 nodePrefix(key.node) != \\\"\\\" {\""
   }
 ]

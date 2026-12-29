@@ -5,10 +5,10 @@
     "unit": "internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go::TestRFC7950DefaultNotAnIfFeatureEnum",
     "unit-sha": "b119d2197c1ef0f8",
     "claim-sha": "a59bf714b890566e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang_schema.go::validateDefaultNotIfFeature",
-    "producer-sha": "51c26328f260f7d2",
-    "break": "body of validateDefaultNotIfFeature replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "875b903053136ad5",
+    "break": "line 959: \"enum.Name == def \u0026\u0026 enum.IfFeature {\" -\u003e \"enum.Name == def \u0026\u0026 enum.IfFeature \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-7.6.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go::TestRFC7950DefaultNotAnIfFeatureEnum",
     "unit-sha": "b119d2197c1ef0f8",
     "claim-sha": "8b0efd945665f6a1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang_schema.go::validateDefaultNotIfFeature",
-    "producer-sha": "51c26328f260f7d2",
-    "break": "body of validateDefaultNotIfFeature replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "875b903053136ad5",
+    "break": "line 959: \"enum.Name == def \u0026\u0026 enum.IfFeature {\" -\u003e \"enum.Name == def {\""
   },
   {
     "rid": "RFC7950-7.6.4-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go::TestRFC7950DefaultNotAnIfFeatureMemberBitOrTypedef",
     "unit-sha": "cc6f5886c8543fe3",
     "claim-sha": "28ccf65b0d8df73a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang_schema.go::validateDefaultNotIfFeature",
-    "producer-sha": "51c26328f260f7d2",
-    "break": "body of validateDefaultNotIfFeature replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "875b903053136ad5",
+    "break": "line 959: \"enum.Name == def \u0026\u0026 enum.IfFeature {\" -\u003e \"enum.Name == def \u0026\u0026 enum.IfFeature \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-7.6.4-2",
@@ -38,10 +38,10 @@
     "unit": "internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go::TestRFC7950DefaultNotAnIfFeatureMemberBitOrTypedef",
     "unit-sha": "cc6f5886c8543fe3",
     "claim-sha": "b776213fc1ee82c7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang_schema.go::validateDefaultNotIfFeature",
-    "producer-sha": "51c26328f260f7d2",
-    "break": "body of validateDefaultNotIfFeature replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "875b903053136ad5",
+    "break": "line 959: \"enum.Name == def \u0026\u0026 enum.IfFeature {\" -\u003e \"enum.Name == def {\""
   },
   {
     "rid": "RFC7950-7.6.4-2",
@@ -49,10 +49,10 @@
     "unit": "internal/component/config/rfc7950_yang_schema_defaults_test.go::TestRFC7950DefaultInvalidForType",
     "unit-sha": "51fc202e2e9d76a0",
     "claim-sha": "79bd6b914b11091d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang_schema.go::validateLeafDefaults",
-    "producer-sha": "4871ae96b8967d7b",
-    "break": "body of validateLeafDefaults replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "b835902c7ff978e0",
+    "break": "line 882: \"entry.Type, def); err != nil {\" -\u003e \"entry.Type, def); err != nil \u0026\u0026 false {\""
   },
   {
     "rid": "RFC7950-7.6.4-2",
@@ -60,9 +60,9 @@
     "unit": "internal/component/config/rfc7950_yang_schema_defaults_test.go::TestRFC7950DefaultValidForType",
     "unit-sha": "d26912a65d559d0b",
     "claim-sha": "1f3615f2fde27f23",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang_schema.go::validateLeafDefaults",
-    "producer-sha": "4871ae96b8967d7b",
-    "break": "body of validateLeafDefaults replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "b835902c7ff978e0",
+    "break": "line 882: \"entry.Type, def); err != nil {\" -\u003e \"entry.Type, def); err == nil {\""
   }
 ]

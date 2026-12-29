@@ -5,10 +5,10 @@
     "unit": "internal/component/config/yang/rfc7950_validator_test.go::TestRFC7950MinElementsMet",
     "unit-sha": "844ac353b128b572",
     "claim-sha": "bb85d26dd1ec7da8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator.go::checkCardinality",
-    "producer-sha": "dc715436c49df95b",
-    "break": "body of checkCardinality replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "752783548a81fc6f",
+    "break": "line 908: \"count \u003c entry.List.MinElements\" -\u003e \"count \u003c= entry.List.MinElements\""
   },
   {
     "rid": "RFC7950-7.7.5-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/config/yang/rfc7950_validator_test.go::TestRFC7950MinElementsViolated",
     "unit-sha": "2195a4ae0182f3d8",
     "claim-sha": "374ac128473743bb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/config/yang/validator.go::checkCardinality",
-    "producer-sha": "dc715436c49df95b",
-    "break": "body of checkCardinality replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "752783548a81fc6f",
+    "break": "line 908: \"count \u003c entry.List.MinElements\" -\u003e \"count+1 \u003c entry.List.MinElements\""
   }
 ]

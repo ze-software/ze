@@ -27,10 +27,10 @@
     "unit": "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig",
     "unit-sha": "6af704744a3076a3",
     "claim-sha": "22e34c5e987155a6",
-    "route": "revert",
-    "producer": "internal/component/config/loader.go::parseTreeWithYANG",
-    "producer-sha": "ee529e5da8b6f5aa",
-    "break": "body of parseTreeWithYANG replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/leaf_value.go::validateNumericRanges",
+    "producer-sha": "1d7414a5d04a37cd",
+    "break": "line 285: \"parsed.Cmp(high) \u003c= 0\" -\u003e \"parsed.Cmp(high) \u003e= 0\""
   },
   {
     "rid": "RFC7950-8.3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse",
     "unit-sha": "cbce82c824bc1cde",
     "claim-sha": "3dc41dada0d99db7",
-    "route": "revert",
-    "producer": "internal/component/config/validate_sections.go::refuseInvalidCustomSections",
-    "producer-sha": "27694d2c0b824c14",
-    "break": "body of refuseInvalidCustomSections replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/loader.go::loadConfig",
+    "producer-sha": "49f8601445e4aa33",
+    "break": "line 188: \"return nil, err\" -\u003e \"return \u0026LoadConfigResult{Tree: tree}, nil\""
   },
   {
     "rid": "RFC7950-8.3-1",
@@ -49,9 +49,9 @@
     "unit": "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAtParse",
     "unit-sha": "545408926ea9f13f",
     "claim-sha": "adc8a9c3f02c7631",
-    "route": "revert",
-    "producer": "internal/component/config/loader.go::parseTreeWithYANG",
-    "producer-sha": "ee529e5da8b6f5aa",
-    "break": "body of parseTreeWithYANG replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/loader.go::loadConfig",
+    "producer-sha": "49f8601445e4aa33",
+    "break": "line 161: \"return nil, err\" -\u003e \"return \u0026LoadConfigResult{Tree: NewTree()}, nil\""
   }
 ]
