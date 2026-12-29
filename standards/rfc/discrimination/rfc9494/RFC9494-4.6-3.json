@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_LLGRPeer",
     "unit-sha": "e8c63a2d259679cb",
     "claim-sha": "1ae921e8c94d122c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
-    "producer-sha": "cfb6ffa5e3fd565a",
-    "break": "body of LLGREgressFilter replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "46f4705e5ed94ca6",
+    "break": "line 226: \"dest.ConnectionID) {\" -\u003e \"dest.ConnectionID) { mods.Op(attrCodeLocalPref, filterapi.AttrModSet, localPrefZero[:])\""
   }
 ]

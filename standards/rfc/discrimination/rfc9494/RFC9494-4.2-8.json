@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR",
     "unit-sha": "dfd8b76c90ab39bb",
     "claim-sha": "223364245e7866fa",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablished",
-    "producer-sha": "15ea6fb7eca95bf0",
-    "break": "body of onSessionReestablished replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily",
+    "producer-sha": "cdec4aa797f1e5f7",
+    "break": "line 805: \"llgrForwarding[fam]\" -\u003e \"false\""
   },
   {
     "rid": "RFC9494-4.2-8",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR_NoCaps",
     "unit-sha": "6cd5fcbd38303ec0",
     "claim-sha": "a354a51a1cd35d47",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablished",
-    "producer-sha": "15ea6fb7eca95bf0",
-    "break": "body of onSessionReestablished replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablishedComplete",
+    "producer-sha": "4de1846f3bf73404",
+    "break": "line 725: \"m.allStaleFamiliesLocked(state)\" -\u003e \"m.allStaleFamiliesLocked(state)[:0]\""
   },
   {
     "rid": "RFC9494-4.2-8",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_BothFBitsSetKeepsLLGRPeriodFamily",
     "unit-sha": "55bc83dbbce9d12f",
     "claim-sha": "546ac174bdff620e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily",
     "producer-sha": "cdec4aa797f1e5f7",
-    "break": "body of reconnectKeepsFamily replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 805: \"llgrForwarding[fam]\" -\u003e \"false\""
   },
   {
     "rid": "RFC9494-4.2-8",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_FamilyAbsentFromLLGRPurges",
     "unit-sha": "285dc6c7cc485791",
     "claim-sha": "9f3c5412c7874cc2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily",
     "producer-sha": "cdec4aa797f1e5f7",
-    "break": "body of reconnectKeepsFamily replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 805: \"llgrForwarding[fam]\" -\u003e \"true\""
   },
   {
     "rid": "RFC9494-4.2-8",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_GRPeriodFamilyIgnoresLLGRBullets",
     "unit-sha": "fe73faf80df2c0ba",
     "claim-sha": "06daf4d4684de930",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily",
     "producer-sha": "cdec4aa797f1e5f7",
-    "break": "body of reconnectKeepsFamily replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 795: \"!inLLGRPeriod[fam]\" -\u003e \"len(inLLGRPeriod) == 0\""
   },
   {
     "rid": "RFC9494-4.2-8",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_LLGRFBitClearPurges",
     "unit-sha": "ea1b367562fb42e9",
     "claim-sha": "50da58d4d1f03e9b",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily",
-    "producer-sha": "cdec4aa797f1e5f7",
-    "break": "body of reconnectKeepsFamily replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablishedComplete",
+    "producer-sha": "4de1846f3bf73404",
+    "break": "line 744: \"f.ForwardState\" -\u003e \"f.ForwardState || true\""
   },
   {
     "rid": "RFC9494-4.2-8",
@@ -71,9 +71,9 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_NoLLGRCapPurgesLLGRPeriodFamily",
     "unit-sha": "ddc32f9ab3998914",
     "claim-sha": "361bdc05e53e1d39",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily",
     "producer-sha": "cdec4aa797f1e5f7",
-    "break": "body of reconnectKeepsFamily replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 805: \"llgrForwarding[fam]\" -\u003e \"llgrForwarding[fam] || len(llgrForwarding) == 0\""
   }
 ]

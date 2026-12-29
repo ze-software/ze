@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_ingress_test.go::TestLLGRIngressFilter_MarksReceivedStale",
     "unit-sha": "ca2f92116f1a870d",
     "claim-sha": "9130b2898a3643db",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_ingress.go::llgrStaleFromSource",
     "producer-sha": "9b1cbde96e36aaec",
-    "break": "body of llgrStaleFromSource replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 59: \"payloadCarriesLLGRStale(payload)\" -\u003e \"payloadCarriesLLGRStale(payload) \u0026\u0026 false\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_ingress_test.go::TestLLGRIngressFilter_NoLLGRSentLeavesFresh",
     "unit-sha": "07da0587f3e05d80",
     "claim-sha": "b8ef43d58f96713a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_ingress.go::llgrStaleFromSource",
     "producer-sha": "9b1cbde96e36aaec",
-    "break": "body of llgrStaleFromSource replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 56: \"!src.LLGRAdvertised\" -\u003e \"!src.LLGRAdvertised \u0026\u0026 false\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rib/bestpath_test.go::TestComparePair_GRStaleCompetesNormally",
     "unit-sha": "fdb961ca7c8875f7",
     "claim-sha": "e124822348c317b9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED",
-    "producer-sha": "998e7a9aab5fe43c",
-    "break": "body of compareBeforeMED replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "16e2747b53062127",
+    "break": "line 404: \"bDepref := b.StaleLevel \u003e= storage.DepreferenceThreshold\" -\u003e \"aDepref, bDepref := a.StaleLevel \u003e= 1, b.StaleLevel \u003e= 1\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/rib/bestpath_test.go::TestComparePair_LLGRStale",
     "unit-sha": "69c0c7e81914cb9e",
     "claim-sha": "2411e631109be598",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED",
-    "producer-sha": "998e7a9aab5fe43c",
-    "break": "body of compareBeforeMED replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "16e2747b53062127",
+    "break": "line 406: \"!aDepref\" -\u003e \"aDepref\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_least_preferred_test.go::TestRFC9494LLGRStaleLosesEveryLaterTieBreak",
     "unit-sha": "e505899e6e7dd3ff",
     "claim-sha": "65d327c739d9f632",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED",
-    "producer-sha": "998e7a9aab5fe43c",
-    "break": "body of compareBeforeMED replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "16e2747b53062127",
+    "break": "line 406: \"!aDepref\" -\u003e \"aDepref\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -115,10 +115,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_self_attach_test.go::TestRFC9494SelfAttachSkipsRouteLearnedAfterLoss",
     "unit-sha": "60c9d0846b05fbdc",
     "claim-sha": "6f67b0f761e571e0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunityCommand",
-    "producer-sha": "0aa66bc6e91368ad",
-    "break": "body of attachCommunityCommand replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "1b0b930a7d83a5e1",
+    "break": "line 110: \"entry.StaleLevel == storage.StaleLevelFresh\" -\u003e \"entry.StaleLevel == storage.StaleLevelFresh \u0026\u0026 false\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -126,10 +126,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_self_attach_test.go::TestRFC9494SelfAttachedLLGRStaleIsLeastPreferred",
     "unit-sha": "19cc0a95582262be",
     "claim-sha": "60265d9413b5bddd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunityCommand",
-    "producer-sha": "0aa66bc6e91368ad",
-    "break": "body of attachCommunityCommand replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "1b0b930a7d83a5e1",
+    "break": "line 117: \"leastPreferred\" -\u003e \"leastPreferred \u0026\u0026 false\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -137,10 +137,10 @@
     "unit": "internal/component/bgp/reactor/rfc9494_llgr_ingress_meta_test.go::TestRFC9494ReceivedEventCarriesIngressStale",
     "unit-sha": "d15a38a9be77d03d",
     "claim-sha": "cd8bc30b03aa18d0",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyMessageReceiverFrom",
-    "producer-sha": "a07659a24153515e",
-    "break": "body of Reactor.notifyMessageReceiverFrom replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_notify.go::notifyOneMessage",
+    "producer-sha": "bb19baac9d3c69ca",
+    "break": "line 1098: \"msg.Meta = routeMeta\" -\u003e \"_ = routeMeta\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -148,10 +148,10 @@
     "unit": "internal/component/bgp/reactor/rfc9494_llgr_ingress_meta_test.go::TestRFC9494ReceivedEventNoLLGRSessionStaysFresh",
     "unit-sha": "dd44ddb8f3a52f5d",
     "claim-sha": "5d56b5993f6c9059",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyMessageReceiverFrom",
-    "producer-sha": "a07659a24153515e",
-    "break": "body of Reactor.notifyMessageReceiverFrom replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_notify.go::notifyOneMessage",
+    "producer-sha": "bb19baac9d3c69ca",
+    "break": "line 1092: \"if len(ingressMeta) \u003e 0\" -\u003e \"if ingressMeta[\\\"stale\\\"] = uint8(2); len(ingressMeta) \u003e 0\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -159,10 +159,10 @@
     "unit": "internal/component/bgp/reactor/rfc9494_llgr_trigger_test.go::TestRFC9494NegotiateWithKeysOnAdvertisedLLGR",
     "unit-sha": "a4a518c8d14e899a",
     "claim-sha": "581e34552084ce37",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_negotiate.go::negotiateWith",
-    "producer-sha": "045c262b56167f39",
-    "break": "body of negotiateWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_negotiate.go::retainAdvertisedLLGR",
+    "producer-sha": "4875762c25c4823a",
+    "break": "line 39: \"advertised = true\" -\u003e \"advertised = false\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -170,10 +170,10 @@
     "unit": "internal/component/bgp/reactor/rfc9494_llgr_trigger_test.go::TestRFC9494NegotiateWithKeysOnAdvertisedLLGR",
     "unit-sha": "a4a518c8d14e899a",
     "claim-sha": "5f758f28a2b79b30",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_negotiate.go::negotiateWith",
     "producer-sha": "045c262b56167f39",
-    "break": "body of negotiateWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 94: \"localCaps, proposal\" -\u003e \"append(localCaps, peerCaps...), proposal\""
   },
   {
     "rid": "RFC9494-4.3-1",

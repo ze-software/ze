@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_helper_default_red_test.go::TestRFC9494HelperProceduresOffWithoutLocalConfig",
     "unit-sha": "839a0ccf235e7141",
     "claim-sha": "e0405ad1936d25e7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked",
-    "producer-sha": "70d642601d33a1e0",
-    "break": "body of exchangedLLGRLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f4bb2e2291b96774",
+    "break": "line 94: \"declared.families[f.Family]\" -\u003e \"declared.families[f.Family] || f.LLST \u003e 0\""
   },
   {
     "rid": "RFC9494-5-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_helper_default_red_test.go::TestRFC9494HelperProceduresOnPerConfiguredFamily",
     "unit-sha": "560955cb348c6c8e",
     "claim-sha": "438c2c10cbd9bd15",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked",
-    "producer-sha": "70d642601d33a1e0",
-    "break": "body of exchangedLLGRLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f4bb2e2291b96774",
+    "break": "line 94: \"declared.families[f.Family]\" -\u003e \"declared.families[f.Family] || f.LLST \u003e 0\""
   },
   {
     "rid": "RFC9494-5-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_LLGREnabledByExplicitConfig",
     "unit-sha": "0d7039fc2d78e8c8",
     "claim-sha": "02866b43c29dd579",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValue",
-    "producer-sha": "317009a6c8051332",
-    "break": "body of parseLLGRCapValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValueWithOmissionsInInstance",
+    "producer-sha": "fc512cbe982b76ff",
+    "break": "line 279: \"len(buf) == 0\" -\u003e \"len(buf) == 0 || tuples \u003e 0\""
   },
   {
     "rid": "RFC9494-5-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_LLGRNotEnabledByDefault",
     "unit-sha": "35d26e2f4ef7b17e",
     "claim-sha": "0ca9ebb8dc035864",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValue",
-    "producer-sha": "317009a6c8051332",
-    "break": "body of parseLLGRCapValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValueWithOmissionsInInstance",
+    "producer-sha": "fc512cbe982b76ff",
+    "break": "line 178: \"return \\\"\\\"\" -\u003e \"return \\\"00010180000e10\\\"\""
   }
 ]

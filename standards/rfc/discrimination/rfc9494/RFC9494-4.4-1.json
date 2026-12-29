@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/bestpath_test.go::TestSelectBest_BothLLGRStale",
     "unit-sha": "18b81bd50b78f049",
     "claim-sha": "66f846843b3f77d5",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/bestpath.go::SelectBest",
-    "producer-sha": "a049a8f03195997a",
-    "break": "body of SelectBest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED",
+    "producer-sha": "16e2747b53062127",
+    "break": "line 420: \"a.LocalPref \u003e b.LocalPref\" -\u003e \"(a.LocalPref \u003e b.LocalPref) != aDepref\""
   },
   {
     "rid": "RFC9494-4.4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/bestpath_test.go::TestSelectBest_LLGRStaleDepreference",
     "unit-sha": "fc0e66d11cdcf585",
     "claim-sha": "b160f218a621df33",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/bestpath.go::SelectBest",
-    "producer-sha": "a049a8f03195997a",
-    "break": "body of SelectBest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED",
+    "producer-sha": "16e2747b53062127",
+    "break": "line 406: \"!aDepref\" -\u003e \"aDepref\""
   }
 ]

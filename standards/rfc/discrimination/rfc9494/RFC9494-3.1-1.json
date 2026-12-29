@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_NoLLGRCapWithoutGRContainer",
     "unit-sha": "be5c1fe4fd496812",
     "claim-sha": "ca6579e20d2ab947",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_llgr.go::extractLLGRCapabilities",
-    "producer-sha": "f3f24d396d6d7969",
-    "break": "body of extractLLGRCapabilities replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_llgr.go::extractLLGRCapabilitiesFromSubtree",
+    "producer-sha": "727c379d34c93dc5",
+    "break": "line 313: \"grCapabilityFor(peerMap, groupMap)\" -\u003e \"map[string]any{grConfigName: configjson.GetCapability(peerMap)}\""
   }
 ]

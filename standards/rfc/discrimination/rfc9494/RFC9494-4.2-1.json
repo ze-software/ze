@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494BothTimesZeroRetainsNothing",
     "unit-sha": "d3578c8f2fa94cbd",
     "claim-sha": "752fe64b070fbbee",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred",
-    "producer-sha": "66354c4e54e26d40",
-    "break": "body of onSessionDownDeferred replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked",
+    "producer-sha": "f4bb2e2291b96774",
+    "break": "line 95: \"honored = append(honored, f)\" -\u003e \"if f.LLST == 0 { f.LLST = 3600 }; honored = append(honored, f)\""
   },
   {
     "rid": "RFC9494-4.2-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines",
     "unit-sha": "fc7b5b0e4637476d",
     "claim-sha": "fc2c2954b02f6544",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
-    "producer-sha": "6dc251585f4cd125",
-    "break": "body of handleTimerExpired replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked",
+    "producer-sha": "78b7a591de133034",
+    "break": "line 1010: \"deadline.Add(\" -\u003e \"time.Now().Add(\""
   },
   {
     "rid": "RFC9494-4.2-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494RestartTimeThenLongLivedStaleTime",
     "unit-sha": "10792a9fc0ef358d",
     "claim-sha": "0f928683cd44ad0a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
-    "producer-sha": "6dc251585f4cd125",
-    "break": "body of handleTimerExpired replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8927630a421435a6",
+    "break": "line 945: \"len(state.llgrCap.Families) \u003e 0\" -\u003e \"len(state.llgrCap.Families) \u003e 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC9494-4.2-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod",
     "unit-sha": "ce7d142fb07f8071",
     "claim-sha": "085941d20277cd3f",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred",
-    "producer-sha": "66354c4e54e26d40",
-    "break": "body of onSessionDownDeferred replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
+    "producer-sha": "f650409d81790042",
+    "break": "line 462: \"wasNotification\" -\u003e \"wasNotification || cap.RestartTime == 0\""
   },
   {
     "rid": "RFC9494-4.2-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry",
     "unit-sha": "4f1db95dbef5f5a0",
     "claim-sha": "07118a54aa7250d7",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
-    "producer-sha": "65dbe381e973bccc",
-    "break": "body of onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked",
+    "producer-sha": "78b7a591de133034",
+    "break": "line 1010: \"time.Duration(llst)\" -\u003e \"time.Duration(llst-1)\""
   },
   {
     "rid": "RFC9494-4.2-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyRetainsRealRIB",
     "unit-sha": "fe5737cb3772779a",
     "claim-sha": "85a4d6d17d7998b2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
-    "producer-sha": "65dbe381e973bccc",
-    "break": "body of onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f650409d81790042",
+    "break": "line 539: \"f.LLST == 0\" -\u003e \"f.LLST == 0 || true\""
   },
   {
     "rid": "RFC9494-4.2-1",
@@ -93,10 +93,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry",
     "unit-sha": "3907cea0684f0e2e",
     "claim-sha": "61eb3fc67b730a94",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
-    "producer-sha": "65dbe381e973bccc",
-    "break": "body of onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
+    "producer-sha": "8927630a421435a6",
+    "break": "line 945: \"len(state.llgrCap.Families) \u003e 0\" -\u003e \"len(state.llgrCap.Families) \u003e 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC9494-4.2-1",
@@ -104,9 +104,9 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved",
     "unit-sha": "f1aa080810d07552",
     "claim-sha": "7188bf0c8cf44fab",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
-    "producer-sha": "e8155f48061da650",
-    "break": "body of onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked",
+    "producer-sha": "f4bb2e2291b96774",
+    "break": "line 94: \"declared.families[f.Family]\" -\u003e \"declared.families[f.Family] || true\""
   }
 ]

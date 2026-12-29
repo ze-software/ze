@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod",
     "unit-sha": "ce7d142fb07f8071",
     "claim-sha": "136d7501a09d01ce",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks",
-    "producer-sha": "d51fef8e0a156bfd",
-    "break": "body of wireStateCallbacks replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_consecutive.go::removeNoLLGR",
+    "producer-sha": "3d8e04a572de0814",
+    "break": "line 262: \"gp.dispatchSource(source, \\\"request bgp rib source delete-with-community\\\", \\\"family\\\", famStr, \\\"community\\\", \\\"ffff0007\\\")\" -\u003e \"if false { gp.dispatchSource(source, \\\"request bgp rib source delete-with-community\\\", \\\"family\\\", famStr, \\\"community\\\", \\\"ffff0007\\\") }\""
   },
   {
     "rid": "RFC9494-4.2-5",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillRemovesNoLLGRRoutes",
     "unit-sha": "54a4917ece79bc48",
     "claim-sha": "a7cd506e057d83f4",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive",
-    "producer-sha": "32b6ee2430228ea9",
-    "break": "body of grStateManager.llgrFamilyActive replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_source_commands.go::deletePhysicalSourceCommunityCommand",
+    "producer-sha": "c62a8dbda0ea66c2",
+    "break": "line 512: \"containsCommunity(data, community[:])\" -\u003e \"containsCommunity(data, community[:]) \u0026\u0026 false\""
   },
   {
     "rid": "RFC9494-4.2-5",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494NoLLGRSweepWithdrawsTheBestPath",
     "unit-sha": "bf2e577575a11b47",
     "claim-sha": "e5dc1c23d1c9d6f1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_commands_community.go::deleteWithCommunityCommand",
-    "producer-sha": "9b3cde8791a00c21",
-    "break": "body of deleteWithCommunityCommand replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "fb6b644f342257f2",
+    "break": "line 238: \"containsCommunity(data, commBytes)\" -\u003e \"containsCommunity(data, commBytes) \u0026\u0026 false\""
   },
   {
     "rid": "RFC9494-4.2-5",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494SweepKeepsTheBestPathWithoutNoLLGR",
     "unit-sha": "6b263bf50d7b49ac",
     "claim-sha": "a0ef4f81721814ff",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_commands_community.go::deleteWithCommunityCommand",
-    "producer-sha": "9b3cde8791a00c21",
-    "break": "body of deleteWithCommunityCommand replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "fb6b644f342257f2",
+    "break": "line 238: \"containsCommunity(data, commBytes)\" -\u003e \"containsCommunity(data, commBytes) || len(data) \u003e 0\""
   },
   {
     "rid": "RFC9494-4.2-5",

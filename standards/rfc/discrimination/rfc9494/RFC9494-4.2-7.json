@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartKeepsTheEarlierConnectionsStaleRoute",
     "unit-sha": "15445e48fa0e016d",
     "claim-sha": "c46ba2faccead8dc",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.recordEarlierRetained",
-    "producer-sha": "18257d058db64440",
-    "break": "body of grPlugin.recordEarlierRetained replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
+    "producer-sha": "f650409d81790042",
+    "break": "line 499: \"!kept\" -\u003e \"!kept || true\""
   },
   {
     "rid": "RFC9494-4.2-7",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_test.go::TestRFC9494ConsecutiveRestartPreservesLLGRStaleRoutes",
     "unit-sha": "f75942d912aa8f74",
     "claim-sha": "59a6eed69d2ea636",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionDownPlan",
-    "producer-sha": "dc37f865c8b85694",
-    "break": "body of grStateManager.onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
+    "producer-sha": "f650409d81790042",
+    "break": "line 499: \"!kept\" -\u003e \"!kept || true\""
   },
   {
     "rid": "RFC9494-4.2-7",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_test.go::TestRFC9494ConsecutiveRestartPreservesLLGRStaleRoutes",
     "unit-sha": "f75942d912aa8f74",
     "claim-sha": "cc8b9785b99ee990",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionDownPlan",
-    "producer-sha": "dc37f865c8b85694",
-    "break": "body of grStateManager.onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired",
+    "producer-sha": "8725370c42b53375",
+    "break": "line 1101: \"!= nil\" -\u003e \"!= nil \u0026\u0026 false\""
   }
 ]

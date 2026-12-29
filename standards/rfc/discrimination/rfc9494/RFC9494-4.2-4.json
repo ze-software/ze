@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes",
     "unit-sha": "642156cc8943a279",
     "claim-sha": "c2452ef4e7c36c86",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR",
-    "producer-sha": "68fca5111a3367d6",
-    "break": "body of grPlugin.restalePreservedLLGR replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_consecutive.go::restalePreservedLLGR",
+    "producer-sha": "5f2270c4900f142d",
+    "break": "line 240: \"gp.attachLLGRStale(retained, famStr)\" -\u003e \"_ = famStr\""
   },
   {
     "rid": "RFC9494-4.2-4",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod",
     "unit-sha": "ce7d142fb07f8071",
     "claim-sha": "c43b8764c6917013",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks",
-    "producer-sha": "d51fef8e0a156bfd",
-    "break": "body of wireStateCallbacks replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_consecutive.go::attachLLGRStale",
+    "producer-sha": "020f4a70ef27f081",
+    "break": "line 270: \"gp.dispatchSource(source, \\\"request bgp rib source attach-community\\\", \\\"family\\\", famStr, \\\"community\\\", \\\"ffff0006\\\")\" -\u003e \"if false { gp.dispatchSource(source, \\\"request bgp rib source attach-community\\\", \\\"family\\\", famStr, \\\"community\\\", \\\"ffff0006\\\") }\""
   },
   {
     "rid": "RFC9494-4.2-4",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryLeavesTheNewConnectionsRouteFresh",
     "unit-sha": "6172588d57b490e6",
     "claim-sha": "040e53920f51dfa9",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive",
-    "producer-sha": "32b6ee2430228ea9",
-    "break": "body of grStateManager.llgrFamilyActive replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_source_commands.go::markPhysicalSourceCommand",
+    "producer-sha": "4addd4d66428e2da",
+    "break": "line 297: \"!source.matchesReceived(entry)\" -\u003e \"entry.SourcePeerOwner() != source.owner\""
   },
   {
     "rid": "RFC9494-4.2-4",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillAttachesLLGRStale",
     "unit-sha": "95a26854c28e8072",
     "claim-sha": "cab31ea1a386e951",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive",
-    "producer-sha": "32b6ee2430228ea9",
-    "break": "body of grStateManager.llgrFamilyActive replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::llgrDeadline",
+    "producer-sha": "c73f1f3a387d9dfb",
+    "break": "line 369: \"!= source.connectionID\" -\u003e \"!= source.connectionID || state.reestablishedConnectionID != 0\""
   },
   {
     "rid": "RFC9494-4.2-4",
@@ -82,9 +82,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_FreshRoutesDoNotGetLLGRStale",
     "unit-sha": "87cbb5fe41af4960",
     "claim-sha": "a0f0fcd2df47cf7f",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.handleCommand",
-    "producer-sha": "eddf225d7e3eaac6",
-    "break": "body of RIBManager.handleCommand replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunityCommand",
+    "producer-sha": "1b0b930a7d83a5e1",
+    "break": "line 110: \"entry.StaleLevel == storage.StaleLevelFresh\" -\u003e \"entry.StaleLevel == storage.StaleLevelFresh \u0026\u0026 false\""
   }
 ]

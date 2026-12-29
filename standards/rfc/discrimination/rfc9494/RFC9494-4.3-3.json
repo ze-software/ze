@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_GRStaleLevelOnePassesThrough",
     "unit-sha": "0b906f7fbed39729",
     "claim-sha": "1e131c6420951a6f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
-    "producer-sha": "cfb6ffa5e3fd565a",
-    "break": "body of LLGREgressFilter replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "46f4705e5ed94ca6",
+    "break": "line 211: \"\u003c llgrStaleLevel\" -\u003e \"\u003c 1\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_RebuiltRecoversReceivedStale",
     "unit-sha": "9c847a23fa698bc1",
     "claim-sha": "e398973a89eab892",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_egress.go::advertisedStaleLevel",
-    "producer-sha": "03025d0ea296282d",
-    "break": "body of advertisedStaleLevel replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "c859e237eadc9fb5",
+    "break": "line 357: \"llgrStaleFromSource(src, payload)\" -\u003e \"llgrStaleFromSource(src, payload) \u0026\u0026 false\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_RebuiltRecoversReceivedStale",
     "unit-sha": "9c847a23fa698bc1",
     "claim-sha": "7ca319a6577f7180",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_egress.go::advertisedStaleLevel",
-    "producer-sha": "03025d0ea296282d",
-    "break": "body of advertisedStaleLevel replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "c859e237eadc9fb5",
+    "break": "line 357: \"llgrStaleFromSource(src, payload)\" -\u003e \"rebuilt || llgrStaleFromSource(src, payload)\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_rails_test.go::TestLLGREgressFilter_StateLoadedWithdrawsEBGPNonLLGR",
     "unit-sha": "3f29fcd9e534fb2b",
     "claim-sha": "d1ee0b4098e6d2fc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
-    "producer-sha": "cfb6ffa5e3fd565a",
-    "break": "body of LLGREgressFilter replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "46f4705e5ed94ca6",
+    "break": "line 226: \"dest.ConnectionID) {\" -\u003e \"dest.ConnectionID) || dest.PeerOwner != 0 {\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_NilStateWithdrawsEBGP",
     "unit-sha": "68d11665ee254317",
     "claim-sha": "394a3f32d690287f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter",
-    "producer-sha": "cfb6ffa5e3fd565a",
-    "break": "body of LLGREgressFilter replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "46f4705e5ed94ca6",
+    "break": "line 223: \"mods.SetWithdraw()\" -\u003e \"_ = mods\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -148,10 +148,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestRIBReplayMetaReadsSourceIngressLevel",
     "unit-sha": "5f886cd54055a3b4",
     "claim-sha": "6df4f7ed29d4c984",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_replay.go::RIBManager.resendRoutesWithCursor",
-    "producer-sha": "63e5072b15041f26",
-    "break": "body of RIBManager.resendRoutesWithCursor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/storage/routeentry.go::AdvertisedStaleLevel",
+    "producer-sha": "18bc3f80999abda6",
+    "break": "line 46: \"receivedLLGRStale \u0026\u0026 retention\" -\u003e \"receivedLLGRStale \u0026\u0026 false \u0026\u0026 retention\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -159,10 +159,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestRIBReplayMetaReadsSourceIngressLevel",
     "unit-sha": "5f886cd54055a3b4",
     "claim-sha": "5011e9cf0c2ad4ba",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.sendRoutes",
-    "producer-sha": "711a1c52182d0708",
-    "break": "body of RIBManager.sendRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/storage/routeentry.go::AdvertisedStaleLevel",
+    "producer-sha": "18bc3f80999abda6",
+    "break": "line 46: \"receivedLLGRStale \u0026\u0026 retention\" -\u003e \"receivedLLGRStale || retention\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -170,10 +170,10 @@
     "unit": "internal/component/bgp/reactor/rfc9494_llgr_cached_forward_test.go::TestRFC9494CachedForwardWithholdsReceivedStale",
     "unit-sha": "9d3f0161f5e99727",
     "claim-sha": "4a4bbca5310f5ed6",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyMessageReceiverFrom",
-    "producer-sha": "a07659a24153515e",
-    "break": "body of Reactor.notifyMessageReceiverFrom replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_notify.go::notifyOneMessage",
+    "producer-sha": "bb19baac9d3c69ca",
+    "break": "line 959: \"llgrAdvertised\" -\u003e \"llgrAdvertised || true\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -181,10 +181,10 @@
     "unit": "internal/component/bgp/reactor/rfc9494_llgr_cached_forward_test.go::TestRFC9494CachedForwardWithholdsReceivedStale",
     "unit-sha": "9d3f0161f5e99727",
     "claim-sha": "e90b09979c23a5a3",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_notify.go::Reactor.notifyMessageReceiverFrom",
-    "producer-sha": "a07659a24153515e",
-    "break": "body of Reactor.notifyMessageReceiverFrom replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_notify.go::notifyOneMessage",
+    "producer-sha": "bb19baac9d3c69ca",
+    "break": "line 1200: \"routeMeta\" -\u003e \"nil\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -192,10 +192,10 @@
     "unit": "internal/component/bgp/reactor/rfc9494_llgr_cached_forward_test.go::TestRFC9494RouteServerForwardWithholdsReceivedStale",
     "unit-sha": "aa48654a90080f06",
     "claim-sha": "6a23105db4110833",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult",
-    "producer-sha": "dc16f1bcecb222e8",
-    "break": "body of reactorForwardRSSectionResult replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_notify.go::notifyOneMessage",
+    "producer-sha": "bb19baac9d3c69ca",
+    "break": "line 959: \"llgrAdvertised\" -\u003e \"llgrAdvertised || true\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -203,10 +203,10 @@
     "unit": "internal/component/bgp/reactor/rfc9494_llgr_cached_forward_test.go::TestRFC9494RouteServerForwardWithholdsReceivedStale",
     "unit-sha": "aa48654a90080f06",
     "claim-sha": "1244ebc65913cb73",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult",
-    "producer-sha": "dc16f1bcecb222e8",
-    "break": "body of reactorForwardRSSectionResult replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b8639cbdfe16f7c8",
+    "break": "line 545: \"WithExportMetadata(update.Meta)\" -\u003e \"WithExportMetadata(nil)\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -214,10 +214,10 @@
     "unit": "internal/component/bgp/reactor/rfc9494_relay_rebuilt_test.go::TestBuildRelayUpdateMarksRebuilt",
     "unit-sha": "98d8b2845b5c9100",
     "claim-sha": "0b57e74d58ded670",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_relay.go::resolveRelaySource",
-    "producer-sha": "081a1426e21be14c",
-    "break": "body of resolveRelaySource replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_relay.go::relaySourceForPeer",
+    "producer-sha": "e4d5609ad4fe19c7",
+    "break": "line 176: \"llgrAdvertised\" -\u003e \"llgrAdvertised || true\""
   },
   {
     "rid": "RFC9494-4.3-3",
@@ -225,10 +225,10 @@
     "unit": "internal/component/bgp/reactor/rfc9494_relay_rebuilt_test.go::TestBuildRelayUpdateMarksRebuilt",
     "unit-sha": "98d8b2845b5c9100",
     "claim-sha": "3e708eb28b80405a",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_relay.go::buildRelayUpdate",
-    "producer-sha": "e3ab2d9fa6919afb",
-    "break": "body of buildRelayUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_relay.go::relaySourceForPeer",
+    "producer-sha": "e4d5609ad4fe19c7",
+    "break": "line 176: \"llgrAdvertised\" -\u003e \"llgrAdvertised \u0026\u0026 false\""
   },
   {
     "rid": "RFC9494-4.3-3",

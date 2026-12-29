@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494BothTimesZeroRetainsNothing",
     "unit-sha": "d3578c8f2fa94cbd",
     "claim-sha": "2848e5e62f818d8d",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred",
-    "producer-sha": "66354c4e54e26d40",
-    "break": "body of onSessionDownDeferred replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked",
+    "producer-sha": "f4bb2e2291b96774",
+    "break": "line 95: \"honored = append(honored, f)\" -\u003e \"if f.LLST == 0 { f.LLST = 3600 }; honored = append(honored, f)\""
   },
   {
     "rid": "RFC9494-4.2-2",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494RestartTimeThenLongLivedStaleTime",
     "unit-sha": "10792a9fc0ef358d",
     "claim-sha": "0769f02db4d6f741",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked",
-    "producer-sha": "f15f826d5d69f1cd",
-    "break": "body of enterLLGRLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "78b7a591de133034",
+    "break": "line 1010: \"time.Duration(llst)\" -\u003e \"time.Duration(llst+3600)\""
   },
   {
     "rid": "RFC9494-4.2-2",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry",
     "unit-sha": "4f1db95dbef5f5a0",
     "claim-sha": "c66ba88b19c157ca",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
-    "producer-sha": "65dbe381e973bccc",
-    "break": "body of onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f650409d81790042",
+    "break": "line 619: \"m.startRestartTimer(source, state)\" -\u003e \"if pending != nil { pending.fire(); pending = nil }; m.startRestartTimer(source, state)\""
   },
   {
     "rid": "RFC9494-4.2-2",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyRetainsRealRIB",
     "unit-sha": "fe5737cb3772779a",
     "claim-sha": "281e24b2694cb16e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
-    "producer-sha": "65dbe381e973bccc",
-    "break": "body of onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "f650409d81790042",
+    "break": "line 612: \"downAt\" -\u003e \"downAt.Add(time.Duration(cap.RestartTime)*time.Second)\""
   },
   {
     "rid": "RFC9494-4.2-2",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry",
     "unit-sha": "3907cea0684f0e2e",
     "claim-sha": "f0e1fe5634fdf477",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
-    "producer-sha": "65dbe381e973bccc",
-    "break": "body of onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked",
+    "producer-sha": "78b7a591de133034",
+    "break": "line 996: \"if _, active := state.llgrFamilies[fam]; active {\" -\u003e \"if running, active := state.llgrFamilies[fam]; active \u0026\u0026 !running.Stop() {\""
   },
   {
     "rid": "RFC9494-4.2-2",
@@ -82,9 +82,9 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved",
     "unit-sha": "f1aa080810d07552",
     "claim-sha": "d8f9928a91bffea3",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
-    "producer-sha": "e8155f48061da650",
-    "break": "body of onSessionDownPlan replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked",
+    "producer-sha": "f4bb2e2291b96774",
+    "break": "line 95: \"honored = append(honored, f)\" -\u003e \"if f.LLST == 0 { f.LLST = 3600 }; honored = append(honored, f)\""
   }
 ]
