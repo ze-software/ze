@@ -41,9 +41,10 @@
 :where(.act) #map-list small { grid-column: 1 / -1; color: var(--muted); font-size: 0.86rem; overflow-wrap: anywhere; }
 :where(.act) #map-list b { font-variant-numeric: tabular-nums; }
 
-/* The year */
+/* The year. The words and figures here, and in the calendar, change with the pointer. Their boxes keep room for the
+   longest of them, so that nothing moves under the pointer. */
 :where(.act) :is(.year-tools, .cal-tools) { display: flex; align-items: center; flex-wrap: wrap; gap: 0.8rem 1.6rem; margin-bottom: 1rem; }
-:where(.act) .year-tools p { flex: 1 1 24rem; min-height: 3.1em; margin: 0; line-height: 1.55; }
+:where(.act) .year-tools p { flex: 1 1 36rem; min-height: 3.1em; margin: 0; line-height: 1.55; }
 :where(.act) .switch { display: flex; padding: 4px; border: 1px solid var(--line-strong); border-radius: 999px; }
 :where(.act) .switch button { padding: 0.45rem 1.1rem; border: 0; border-radius: 999px; background: none; }
 :where(.act) .switch button:disabled { opacity: 0.45; cursor: default; }
@@ -73,6 +74,8 @@
 :where(.act) .parts th button::before { content: "\2713"; flex: none; display: grid; place-items: center; width: 1.15rem; height: 1.15rem; border: 2px solid var(--tone); border-radius: 5px; background: var(--tone); color: var(--ink); font-size: 0.8rem; font-weight: 800; }
 :where(.act) .parts tr.off button::before { content: ""; background: none; }
 :where(.act) .parts tr.off { color: var(--muted); }
+:where(.act) .parts thead th + th { width: 5.9rem; }
+:where(.act) .parts #held-head { width: 6.5rem; }
 :where(.act) .hint { margin: 0.7rem 0 0; color: var(--muted); font-size: 0.9rem; }
 
 :where(.act) .fold { margin-top: 1.6rem; border-top: 1px solid var(--line); }
@@ -94,7 +97,7 @@
 :where(.act) .cal-sum p { margin: 0 0 0.5rem; }
 :where(.act) .cal-sum b { color: var(--text); }
 :where(.act) .cal-box { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); gap: 2.4rem; align-items: start; }
-:where(.act) .cal-day { min-height: 20rem; padding: 1.2rem 1.3rem; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+:where(.act) .cal-day { min-height: 35rem; padding: 1.2rem 1.3rem; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
 :where(.act) .cal-day h3 { margin: 0 0 0.8rem; font-size: 1.12rem; line-height: 1.3; }
 :where(.act) .cal-day strong { display: block; font-size: 2.3rem; line-height: 1.05; letter-spacing: -0.035em; }
 :where(.act) .cal-day p { margin: 0.2rem 0 0.8rem; color: var(--muted); line-height: 1.45; }
@@ -143,6 +146,10 @@
     :where(.act) #map-title { flex-direction: column; gap: 0; }
     :where(.act) :is(#map-list ul, .types) { grid-template-columns: minmax(0, 1fr); }
     :where(.act) .year-tools .switch button { padding: 0.45rem 0.8rem; }
+    :where(.act) .year-tools p { min-height: 4.65em; }
+    :where(.act) .total-say { min-height: 7.8em; }
+    :where(.act) .parts thead th + th { width: 4.4rem; }
+    :where(.act) .parts #held-head { width: 4.9rem; }
     :where(.act) .cal-box { grid-template-columns: minmax(0, 1fr); gap: 1.6rem; }
     :where(.act) .cal { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.2rem 1rem; }
     :where(.act) .month div { gap: 2px; }
@@ -159,4 +166,12 @@
     :where(.act) .types :is(th, td):first-child { padding-left: 0; }
     :where(.act) .cal-key { justify-content: start; }
     :where(.act) .act-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 430px) {
+    :where(.act) .parts th button { white-space: normal; }
+}
+@media (max-width: 380px) {
+    :where(.act) .year-tools p { min-height: 6.2em; }
+    :where(.act) .total-say { min-height: 10.9em; }
+    :where(.act) .cal-day { min-height: 38rem; }
 }

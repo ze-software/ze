@@ -165,6 +165,76 @@ window.addEventListener('load', async () => {
       idle: color('#cal .v0', 'backgroundColor'), active: color('#cal .v1', 'backgroundColor')});
   }` + activityObservationEnd
 
+// TestActivityBoxesHoldStillUnderThePointer drives the published page in
+// Chromium, on a desktop and on a phone, with figures as large as the real
+// repository's. It moves the pointer over both charts and over the calendar,
+// from days with long texts to days with short ones.
+//
+// VALIDATES: the charts, the table's columns, the calendar and the day panel
+// keep their place and size whichever day the pointer chooses.
+// PREVENTS: a day whose text is longer or shorter resizing its box, so that the
+// page moves under the pointer and the pointer chooses another day.
+func TestActivityBoxesHoldStillUnderThePointer(t *testing.T) {
+	for name, viewport := range map[string]string{"desktop": "width=1200:height=900", "phone": "width=360:height=800"} {
+		t.Run(name, func(t *testing.T) {
+			var failures []string
+			activityObserve(t, activityCalendarFixture(t), "option=viewport:"+viewport+"\n", activityStillObservation, &failures)
+			for _, failure := range failures {
+				t.Error(failure)
+			}
+		})
+	}
+}
+
+// The first script runs before the page's own, which is deferred, and replaces
+// the fixture's figures. The parts are in the order drawn_activity.go lists.
+const activityStillObservation = `<script>
+{
+  const node = document.getElementById('act-data'), data = JSON.parse(node.textContent), dates = data.days.map(day => day.date);
+  const held = [1911402, 4188888, 552444, 157888, 649444, 315888, 3388444, 716888], added = [208444, 288888, 88444, 48888, 98444, 88888, 40444, 88888], none = held.map(() => 0);
+  data.days.forEach((day, i) => { day.parts = held.map((lines, p) => i % 2 ? [lines, added[p], added[p] - 11] : [p, 0, 0]); });
+  data.commits = {
+    [dates[0]]: {commits: 1, touched: [1, 0, 0, 0, 0, 0, 0, 0], added: [1, 0, 0, 0, 0, 0, 0, 0], removed: none},
+    [dates[1]]: {commits: 188, touched: [88, 88, 88, 88, 88, 88, 1, 88], added, removed: added.map(lines => lines - 11)},
+  };
+  node.textContent = JSON.stringify(data);
+}
+window.addEventListener('load', async () => {
+  const report = [], $ = id => document.getElementById(id), press = selector => document.querySelector('.act ' + selector).click();
+  // The first box watched is the one whose text must change.
+  const sweep = (what, watched, moves) => {
+    const first = new Map(), texts = new Set();
+    for (const move of moves) {
+      move();
+      texts.add($(watched[0]).textContent);
+      const boxes = watched.map(id => [id, $(id)]);
+      if (watched.includes('parts')) [...$('parts').lastChild.children].forEach((cell, i) => boxes.push(['column ' + i, cell]));
+      for (const [name, node] of boxes) {
+        const box = node.getBoundingClientRect(), now = [box.left, box.top + scrollY, box.width, box.height];
+        if (!first.has(name)) first.set(name, now);
+        else if (now.some((v, i) => Math.abs(v - first.get(name)[i]) > 1)) { report.push(what + ': ' + name + ' moved from ' + first.get(name).map(Math.round) + ' to ' + now.map(Math.round)); first.set(name, now); }
+      }
+    }
+    if (texts.size < 2) report.push(what + ': the pointer chose no other day');
+  };
+  const over = id => Array.from({length: 21}, (_, i) => () => {
+    const box = $(id).getBoundingClientRect();
+    $(id).dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientX: box.left + 46 + i / 20 * (box.width - 46), clientY: box.top + 50}));
+  });
+  try {
+    for (const button of document.querySelectorAll('#parts tr.off button')) button.click();
+    for (const mode of ['lines', 'share', 'change']) {
+      press('[data-mode="' + mode + '"]');
+      sweep('the year by ' + mode, ['year-say', 'year-chart', 'parts', 'types'], over('year-chart'));
+    }
+    $('tab-commits').click();
+    for (const metric of ['commits', 'lines']) {
+      press('[data-metric="' + metric + '"]');
+      sweep('the added-up chart by ' + metric, ['total-say', 'total-chart', 'cal', 'cal-day', 'cal-key'], over('total-chart'));
+      sweep('the calendar by ' + metric, ['cal-day', 'cal', 'cal-key', 'total-say', 'total-chart'], [...document.querySelectorAll('#cal button')].map(square => () => square.dispatchEvent(new PointerEvent('pointerenter'))));
+    }
+  } catch (error) { report.push('the observation stopped: ' + error); }` + activityObservationEnd
+
 // activityCalendarFixture answers a repository made for the charts: every Go
 // figure of its newest day differs from the others in its row, one day removes
 // more of our lines than it adds, and one day removes lines of others.
