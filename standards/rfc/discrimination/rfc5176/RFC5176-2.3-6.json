@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_atomic_owners_test.go::TestCoAMixedOwnersApplyBeforeACK",
     "unit-sha": "6dad9d67f5e88ca7",
     "claim-sha": "873fe26a8746fa7a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/coa_transaction.go::confirmCoA",
-    "producer-sha": "9cfdaf6623236160",
-    "break": "body of confirmCoA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "aedf618b00603ba7",
+    "break": "line 86: \"change.cosProfile != \\\"\\\"\" -\u003e \"change.cosProfile != \\\"\\\" \u0026\u0026 !change.hasRate\""
   },
   {
     "rid": "RFC5176-2.3-6",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176DisconnectThatCannotTerminateIsNAKed",
     "unit-sha": "cd1d06412859a9f3",
     "claim-sha": "c5c8fa890e3e1c3a",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::handleDisconnect",
-    "producer-sha": "18dfb4d1f9b6a143",
-    "break": "body of handleDisconnect replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa_disconnect.go::handleDisconnect",
+    "producer-sha": "36cc9821448b08f5",
+    "break": "line 95: \"radius.CodeDisconnectNAK, radius.ErrorCauseSessionNotRemovable\" -\u003e \"radius.CodeDisconnectACK, 0\""
   },
   {
     "rid": "RFC5176-2.3-6",
@@ -49,10 +49,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176DisconnectThatTerminatesIsACKed",
     "unit-sha": "740e3e99b2145484",
     "claim-sha": "bd80a8b60cb55fb1",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::handleDisconnect",
-    "producer-sha": "18dfb4d1f9b6a143",
-    "break": "body of handleDisconnect replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa_disconnect.go::handleDisconnect",
+    "producer-sha": "36cc9821448b08f5",
+    "break": "line 99: \"radius.CodeDisconnectACK, 0\" -\u003e \"radius.CodeDisconnectNAK, radius.ErrorCauseSessionNotRemovable\""
   },
   {
     "rid": "RFC5176-2.3-6",
@@ -60,10 +60,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed",
     "unit-sha": "985eea11c93629ce",
     "claim-sha": "a09c8d4ba83a8da7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::applySubscriberCoA",
     "producer-sha": "c3fe628f98bae319",
-    "break": "body of applySubscriberCoA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 652: \"change.cosProfile != \\\"\\\"\" -\u003e \"change.cosProfile != \\\"\\\" \u0026\u0026 !change.hasRate\""
   },
   {
     "rid": "RFC5176-2.3-6",

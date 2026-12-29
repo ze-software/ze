@@ -9,8 +9,8 @@
     "internal/component/l2tp/plugins/authradius/rfc5176_identification_test.go::TestCoAImplementedIdentificationStillApplies": "5886dd26c6f6c191",
     "internal/component/l2tp/plugins/authradius/rfc5176_identification_test.go::TestDynamicAuthorizationRefusesUnimplementedIdentification": "5886dd26c6f6c191",
     "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAUnappliedAnswersNAK": "28fd1c7c5a53de06",
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UnsupportedAttributeNAKed": "3a8cfd0e0589738d",
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UnsupportedAttributeNAKed#2": "3a8cfd0e0589738d"
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UnsupportedAttributeNAKed": "0f933c1c60591457",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176UnsupportedAttributeNAKed#2": "0f933c1c60591457"
   },
   "units": {
     "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoAWithAnUnsupportedAttributeValueIsNAKed": "64288501d122a8dd",

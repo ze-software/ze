@@ -685,6 +685,9 @@ func TestRFC5176MessageAuthenticatorZeroesBothFields(t *testing.T) {
 	mac := hmac.New(md5.New, secret) //nolint:gosec // reproducing the pre-fix computation.
 	mac.Write(wrong)
 	copy(wrong[maOff:maOff+radius.AuthenticatorLen], mac.Sum(nil))
+	// The Request Authenticator covers the Message-Authenticator, so it is written
+	// again: the packet passes that check and is refused for the Message-Authenticator.
+	signCoARequestAuthenticator(wrong, secret)
 
 	sendRawCoAPacketExpectNoResponse(t, addr, wrong)
 }

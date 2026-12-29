@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_account_identity_test.go::TestCoAIssuedAccountingIdentitySelectsL2TPSession",
     "unit-sha": "eeefc6aa3bc20f5b",
     "claim-sha": "6f474a13b29dfb14",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::findSubscriberSession",
-    "producer-sha": "10fb6dd4e87e1619",
-    "break": "body of findSubscriberSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::sessionSelectorsMatch",
+    "producer-sha": "28c6fbdefee07efb",
+    "break": "line 710: \"!matchesAccount(attr.Value)\" -\u003e \"matchesAccount(attr.Value)\""
   },
   {
     "rid": "RFC5176-3.3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176MatchedIdentificationSucceeds",
     "unit-sha": "9b7b2b31bb201c47",
     "claim-sha": "9a92e397df5dc36d",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::handleCoA",
-    "producer-sha": "0c10cd18a01493f0",
-    "break": "body of handleCoA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::sessionSelectorsMatch",
+    "producer-sha": "28c6fbdefee07efb",
+    "break": "line 710: \"!matchesAccount(attr.Value)\" -\u003e \"matchesAccount(attr.Value)\""
   },
   {
     "rid": "RFC5176-3.3-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176UnmatchedIdentificationIsNAKed",
     "unit-sha": "d6fafaee22ba1c6c",
     "claim-sha": "40ae128da8fc816e",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::oneSession",
-    "producer-sha": "76b3cabfc4507c42",
-    "break": "body of oneSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::sessionSelectorsMatch",
+    "producer-sha": "28c6fbdefee07efb",
+    "break": "line 710: \"!matchesAccount(attr.Value)\" -\u003e \"false\""
   },
   {
     "rid": "RFC5176-3.3-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_listener_test.go::TestDisconnectReplayReturnsCachedResponse",
     "unit-sha": "f33746dcb564cf67",
     "claim-sha": "57d832711e155a61",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::findSessions",
-    "producer-sha": "86e72c485ba26764",
-    "break": "body of findSessions replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::issuedIDMatches",
+    "producer-sha": "2a3719ecccfa05b9",
+    "break": "line 819: \"entry.AcctSessionID\" -\u003e \"subscriberID\""
   },
   {
     "rid": "RFC5176-3.3-1",

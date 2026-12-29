@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoAMatchingOneSessionIsACKed",
     "unit-sha": "fdcbebbf07dd46b9",
     "claim-sha": "20a6b6d90778cfef",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::handleCoA",
-    "producer-sha": "0c10cd18a01493f0",
-    "break": "body of handleCoA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::oneSession",
+    "producer-sha": "76b3cabfc4507c42",
+    "break": "line 746: \"\u003e 1\" -\u003e \"\u003e 0\""
   },
   {
     "rid": "RFC5176-2.3-7",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176CoAMatchingSeveralSessionsIsNAKed",
     "unit-sha": "71ac359551fd4c8e",
     "claim-sha": "55d68338a773f3b8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::oneSession",
     "producer-sha": "76b3cabfc4507c42",
-    "break": "body of oneSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 746: \"\u003e 1\" -\u003e \"\u003e 2\""
   },
   {
     "rid": "RFC5176-2.3-7",

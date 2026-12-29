@@ -1,15 +1,15 @@
 {
-  "note": "Independent re-judgment against RFC 5176 Section 3.4 and HEAD code (packet.go VerifyCoAMessageAuthenticator). radius/rfc5176_message_authenticator_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields and TestRFC5176MessageAuthenticatorRefusesEveryOtherStream directly isolate VerifyCoAMessageAuthenticator with an independent RFC signer, asserting non-zero wire Request Authenticator acceptance and rejecting non-zeroed Request Authenticator, non-zeroed Message-Authenticator (0x77), tampered attributes, wrong secret and zero value. authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields proves conformant acceptance end-to-end over UDP; its negative case reproduces the coupled pre-fix inverted order (which trips VerifyCoARequestAuth before VerifyCoAMessageAuthenticator under conformant RequestAuth, while the radius direct tests isolate VerifyCoAMessageAuthenticator independently).",
+  "note": "Re-judged by reading; no break was observed. The zeroing rule is held by the positives and the direct cases: both positive tests sign from the RFC recipe with a non-zero Request Authenticator on the wire, so a verifier that hashes either field as it stands refuses them, and TestRFC5176MessageAuthenticatorRefusesEveryOtherStream feeds VerifyCoAMessageAuthenticator the inverted order, an attribute left at 0x77, a changed attribute, another secret and a zero value. The listener negative in authradius now signs the Request Authenticator again after writing the wrong Message-Authenticator, so it passes VerifyCoARequestAuth and only the Message-Authenticator check can discard it; before, the Request Authenticator check dropped it first. Limit: that second signature also replaces the authenticator the wrong value was hashed over, so a verifier that skips the zeroing refuses this packet too. The listener negative proves the silent discard on a mismatch, not the zeroing by itself.",
   "requirement_sha": "88faa1987d20f72c",
   "tests": {
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields": "3a8cfd0e0589738d",
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields#2": "3a8cfd0e0589738d",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields": "0f933c1c60591457",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields#2": "0f933c1c60591457",
     "internal/component/radius/rfc5176_message_authenticator_test.go::TestRFC5176MessageAuthenticatorRefusesEveryOtherStream": "54eb86f25b8510b7",
     "internal/component/radius/rfc5176_message_authenticator_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields": "54eb86f25b8510b7"
   },
   "units": {
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields": "ad77cd1d5a1729fd",
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields#2": "ad77cd1d5a1729fd",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields": "56272d085dc56829",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields#2": "56272d085dc56829",
     "internal/component/radius/rfc5176_message_authenticator_test.go::TestRFC5176MessageAuthenticatorRefusesEveryOtherStream": "a693a135ff7926f5",
     "internal/component/radius/rfc5176_message_authenticator_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields": "0686affadeb345a7"
   },

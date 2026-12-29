@@ -12,8 +12,8 @@
     "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAMatchesIssuedAcctSessionID": "28fd1c7c5a53de06",
     "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestCoAUnappliedAnswersNAK": "28fd1c7c5a53de06",
     "internal/component/l2tp/plugins/authradius/rfc5176_pppoe_coa_test.go::TestPPPoEDisconnectUnremovableAnswersNAK": "28fd1c7c5a53de06",
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176ChangeThatCannotBeCarriedOutIsNAKed": "3a8cfd0e0589738d",
-    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176ChangeThatCannotBeCarriedOutIsNAKed#2": "3a8cfd0e0589738d"
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176ChangeThatCannotBeCarriedOutIsNAKed": "0f933c1c60591457",
+    "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176ChangeThatCannotBeCarriedOutIsNAKed#2": "0f933c1c60591457"
   },
   "units": {
     "internal/component/l2tp/plugins/authradius/rfc5176_atomic_owners_test.go::TestCoAMixedOwnerFailureRestoresBothControls": "e5b8b5680aace857",

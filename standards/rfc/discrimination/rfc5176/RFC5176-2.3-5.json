@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176CoAWithOneUnsupportedValueBesideSupportedOnesIsNAKed",
     "unit-sha": "9c23421939acda5a",
     "claim-sha": "114c7ae6de5be16c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::readCoAChange",
     "producer-sha": "f754405f54ce41e1",
-    "break": "body of readCoAChange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 864: \"cause != 0\" -\u003e \"cause != 0 \u0026\u0026 !change.hasRate\""
   },
   {
     "rid": "RFC5176-2.3-5",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176DisconnectWithAnUnsupportedValueIsNAKed",
     "unit-sha": "37d639dbf8978e8e",
     "claim-sha": "142c345e68643b9c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::unsupportedAttrValue",
     "producer-sha": "5823e1e7b5af2a2d",
-    "break": "body of unsupportedAttrValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 454: \"return pkt.Attrs[i].Type, true\" -\u003e \"pkt.Attrs = append(pkt.Attrs[:i:i], pkt.Attrs[i+1:]...); return 0, false\""
   },
   {
     "rid": "RFC5176-2.3-5",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_coa_values_test.go::TestRFC5176RequestWhoseEveryValueIsSupportedIsACKed",
     "unit-sha": "985eea11c93629ce",
     "claim-sha": "31350f02f4a0df80",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::readCoAChange",
-    "producer-sha": "f754405f54ce41e1",
-    "break": "body of readCoAChange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::addFilterID",
+    "producer-sha": "ebd8ea921b323d84",
+    "break": "line 886: \"; ok {\" -\u003e \"; ok \u0026\u0026 !c.hasRate {\""
   },
   {
     "rid": "RFC5176-2.3-5",
@@ -49,10 +49,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_identification_test.go::TestCoAImplementedIdentificationStillApplies",
     "unit-sha": "a631fc0f79ca691f",
     "claim-sha": "713425d68610bd6d",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa_transaction.go::confirmCoA",
-    "producer-sha": "9cfdaf6623236160",
-    "break": "body of confirmCoA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::setRate",
+    "producer-sha": "48fd83b0419fb1a6",
+    "break": "line 944: \"true, download, upload\" -\u003e \"true, upload, upload\""
   },
   {
     "rid": "RFC5176-2.3-5",

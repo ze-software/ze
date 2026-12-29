@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176InvalidEAPPacketCauseNeverSent",
     "unit-sha": "4598d066ca7adb02",
     "claim-sha": "e11818c648b33eb6",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::sendResponse",
-    "producer-sha": "09a96dfe030559de",
-    "break": "body of sendResponse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::answerRequest",
+    "producer-sha": "98ab9d5cca188aff",
+    "break": "line 380: \"radius.ErrorCauseInvalidAttributeValue\" -\u003e \"radius.ErrorCauseInvalidEAPPacket\""
   },
   {
     "rid": "RFC5176-3.5-7",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_section_rows_test.go::TestRFC5176InvalidEAPPacketCauseNeverSentForAnEAPRequest",
     "unit-sha": "6fa5af8467b5a285",
     "claim-sha": "f748a6e3f118425f",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::unsupportedAttr",
-    "producer-sha": "d3c60711cf64c92d",
-    "break": "body of unsupportedAttr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/coa.go::answerRequest",
+    "producer-sha": "98ab9d5cca188aff",
+    "break": "line 375: \"radius.ErrorCauseUnsupportedAttribute\" -\u003e \"func() uint32 { if attrType == radius.AttrEAPMessage { return radius.ErrorCauseInvalidEAPPacket }; return radius.ErrorCauseUnsupportedAttribute }()\""
   }
 ]

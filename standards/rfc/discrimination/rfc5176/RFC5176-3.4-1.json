@@ -3,23 +3,23 @@
     "rid": "RFC5176-3.4-1",
     "polarity": "positive",
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields",
-    "unit-sha": "f76b9f145fd0e587",
+    "unit-sha": "54cf1c15f980df1f",
     "claim-sha": "334e913b60e69f57",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/coa.go::admitRequest",
-    "producer-sha": "5cb45118c8d7ef1d",
-    "break": "body of admitRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/packet.go::VerifyCoAMessageAuthenticator",
+    "producer-sha": "0d846f2a2cf75b97",
+    "break": "line 304: \"clear(buf[4 : 4+AuthenticatorLen])\" -\u003e \"_ = buf[4 : 4+AuthenticatorLen]\""
   },
   {
     "rid": "RFC5176-3.4-1",
     "polarity": "negative",
     "unit": "internal/component/l2tp/plugins/authradius/rfc5176_walk_test.go::TestRFC5176MessageAuthenticatorZeroesBothFields",
-    "unit-sha": "f76b9f145fd0e587",
+    "unit-sha": "54cf1c15f980df1f",
     "claim-sha": "792c4a1a870733e4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/coa.go::admitRequest",
-    "producer-sha": "5cb45118c8d7ef1d",
-    "break": "body of admitRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "e94102145f8bd35e",
+    "break": "line 310: \"!radius.VerifyCoAMessageAuthenticator(data, secret)\" -\u003e \"false\""
   },
   {
     "rid": "RFC5176-3.4-1",
