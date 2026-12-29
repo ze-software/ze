@@ -715,9 +715,9 @@ func runBondVPPRecreateReload(
 // stop so VPP's LACP TX loop flushes the final LACPDU before exiting.
 var bondDrainWait = 200 * time.Millisecond
 
-// drainActiveBonds gracefully withdraws 802.3ad LACP members on managed VPP
+// drainActiveBonds gracefully withdraws 802.3ad LACP members on exec-managed VPP
 // stops so remote slow-rate peers do not blackhole traffic for up to 90s.
-// Kernel bonds and externally supervised VPP instances (vpp.external == true)
+// Kernel bonds and systemd-managed VPP instances (where VPP outlives Ze)
 // stay untouched for hitless daemon restarts.
 func drainActiveBonds(ctx context.Context, cfg *ifaceConfig, b Backend) error {
 	if cfg == nil {

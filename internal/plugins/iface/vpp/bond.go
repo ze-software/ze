@@ -19,16 +19,17 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
-// getActiveVPPExternal is the seam ifacevpp uses to read whether the running
-// VPP Manager uses external supervision. Tests override it directly.
-var getActiveVPPExternal = vppcomp.GetActiveVPPExternal
+// getActiveVPPStartMethod is the seam ifacevpp uses to read the start method
+// of the running VPP Manager. Tests override it directly.
+var getActiveVPPStartMethod = vppcomp.GetActiveVPPStartMethod
 
 // ShouldDrainBonds reports whether clean daemon shutdown should gracefully
-// detach 802.3ad LACP members from VPP bonds. Only managed VPP stops drain;
-// externally supervised VPP instances stay hitless across daemon restarts.
+// detach 802.3ad LACP members from VPP bonds. Only exec-managed VPP stops
+// drain (Ze stops VPP too); under systemd, VPP outlives Ze across daemon
+// restarts.
 func (b *vppBackendImpl) ShouldDrainBonds() bool {
-	external, active := getActiveVPPExternal()
-	return active && !external
+	method, active := getActiveVPPStartMethod()
+	return active && method == vppcomp.StartMethodExec
 }
 
 // CreateBond creates a VPP BondEthernet interface using bond_create2, refusing

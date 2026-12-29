@@ -1,0 +1,23 @@
+# Test: Ze refuses to enable VPP when the host start-method prerequisite is missing.
+#
+# Question: on a Linux host, when a live Ze daemon runs `liveVPPConfigVerifyHandler`
+#           and `checkVPPStartMethodForCommit` during commit verification, does it
+#           refuse enabling `vpp { enabled true; }` when the detected start method
+#           (systemd unit/polkit or direct child CAP_NET_ADMIN/CAP_NET_RAW) lacks
+#           its host prerequisite?
+# Why a unit test cannot decide it: unit tests in `internal/component/vpp/unit_doctor_test.go`
+#           call `checkVPPStartMethodForCommit` directly with mocked probes; only the
+#           compiled `ze` daemon + fixture path proves `liveVPPConfigVerifyHandler`
+#           and `OnConfigVerifyWithContext` are wired into live commits end to end.
+#
+# VALIDATES: spec-vpp-failure-lifecycle -- start-method host detection and commit refusal.
+# PREVENTS:  enabling VPP succeeding at commit when the host lacks systemd unit/polkit
+#            or direct-child capabilities.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-start-method-refused:timeout=30s
+expect=exit:code=0
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

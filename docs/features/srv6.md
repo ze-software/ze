@@ -116,10 +116,11 @@ make-before-break onto the new locator) or withdraw.
 
 VPP ownership is durable in daemon state. Restore checks confirmed policy
 contents and steering references before mutation; foreign or ambiguous live
-resources fail closed rather than being adopted or deleted. Managed-VPP
-reconnect requests replay, but partial replay is not a complete snapshot and
-does not withdraw omitted live routes. External-VPP process restart does not
-provide that reconnect notification. See the [VPP guide](../guide/vpp.md)
+resources fail closed rather than being adopted or deleted. Reconnecting to
+VPP requests replay, but partial replay is not a complete snapshot and
+does not withdraw omitted live routes; a Ze restart against a still-running VPP
+reconciles from durable state rather than receiving a reconnect event from the
+prior run. See the [VPP guide](../guide/vpp.md)
 and [runtime proof contract](../architecture/testing/interop.md#real-vpp-srv6-service-route-proof).
 These implementation details are not evidence of an executed forwarding proof.
 <!-- source: internal/plugins/fib/vpp/srv6.go -- addSRv6Steer, acquirePolicy, releasePolicy -->

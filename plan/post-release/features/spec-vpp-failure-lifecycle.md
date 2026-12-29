@@ -2,18 +2,18 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | vpp |
 | Release reason | Owner decision (2026-11-23) on how Ze manages VPP and reacts to its failure. Thomas answered choice 15 the same day: the spec stays post-release, against the review's reading that findings 1 to 4 and both journal rows are defects of the VPP backend the first release ships |
 | RFC gaps | RFC5880-6.8.15-1 |
 | Depends | `spec-iface-apply-on-device-appear` (a skeleton; its worker gates only the late-port part of phase 3: D-12, AC-40 and the absent-port case of AC-43). Landed: the VPP bundle, unit and polkit rule (`d0516d860f`, `fc360a17fd`, `50e53052b6`), the firewall apply before connect (`80215922c3`), the BGP local address lifecycle (`f2345f8fe3`, `30054e07d9`, `c5184ae13e`, `350d5f85e5`) |
-| Phase | - |
+| Phase | 2/8 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-28 |
+| Updated | 2026-12-29 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1979,7 +1979,7 @@ all three landed.
 
 | Phase | State | Left to build |
 |-------|-------|---------------|
-| 1 | Missing | All of it. `external` remains, with more writers than the census first held |
+| 1 | Done | Wiring complete: `vpp.external` removed and retired via `MustRegisterDeletedLeaf`, `show vpp` reports `start-method`, `vpp recovery` schema and validation added, VPP lifecycle events added in `internal/core/vpp/events`, consumer packages migrated to `GetActiveVPPStartMethod`, and VPP fixtures converted to managed `exec` stub bundles (`64/64` `le test vpp -a` pass on Linux) |
 | 2 | Partly landed | The start record is written and compared on the systemd path (`executeVerifiedVPP`, `classifyUnitPeer`), and a plugin change restarts VPP as planned. Left: the state machine, the limits, adoption, the restart list, the log rule, AC-45, and the record of an `exec` child |
 | 3 | Partly landed | The control device is done (`ResolveLinuxControl`). Left: the events of D-8, the rebind of the three transports and LDP, the reconcile without reload, `system-rib/replay-complete` and the sweep without dump. D-12 waits for `spec-iface-apply-on-device-appear`; the rest of the phase does not |
 | 4 | Partly landed | The unit, its polkit rule, start and stop are done. Left: `internal/core/systemdunit`, fresh property reads, `reset-failed`, InvocationID and NRestarts, the cgroup read under the held pidfd, the signal-0 probe, the strict stop-before-start upgrade restart (`ze-vpp@<other>.service`), and a unit left running when Ze stops |

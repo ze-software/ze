@@ -30,6 +30,10 @@ func vppSends() []rpc.MessageSendDecl {
 		{Message: vppevents.Namespace + ":" + vppevents.EventConnected},
 		{Message: vppevents.Namespace + ":" + vppevents.EventReconnected},
 		{Message: vppevents.Namespace + ":" + vppevents.EventDisconnected},
+		{Message: vppevents.Namespace + ":" + vppevents.EventLost},
+		{Message: vppevents.Namespace + ":" + vppevents.EventAdopted},
+		{Message: vppevents.Namespace + ":" + vppevents.EventWithdrawn},
+		{Message: vppevents.Namespace + ":" + vppevents.EventRecovered},
 		{Message: sysctlevents.Namespace + ":" + sysctlevents.EventDefault},
 		{Message: sysctlevents.Namespace + ":" + sysctlevents.EventClearSourceDefaults},
 	}
@@ -44,6 +48,13 @@ const (
 func init() {
 	_ = events.RegisterNamespace(vppevents.Namespace,
 		vppevents.EventConnected, vppevents.EventDisconnected, vppevents.EventReconnected,
+		vppevents.EventLost, vppevents.EventAdopted, vppevents.EventWithdrawn, vppevents.EventRecovered,
+	)
+	config.MustRegisterDeletedLeaf(
+		[]string{componentVPP},
+		"external",
+		"Ze starts VPP itself.",
+		"Delete the external line from the vpp block, then run ze config validate <file>.",
 	)
 
 	reg := registry.Registration{
@@ -110,10 +121,40 @@ func verifyVPPConfig(sections []sdk.ConfigSection) error {
 	return verifyVPPDPDKQueues(parsed)
 }
 
+func liveVPPConfigVerifyHandler(cfgTx *sdk.ConfigTx[*VPPSettings]) sdk.ConfigVerifyWithContextHandler {
+	base := vppConfigVerifyHandler(cfgTx)
+	return func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
+		warnings, err := base(sections, origin)
+		if err != nil {
+			return nil, err
+		}
+		settings, present, err := parseVPPTransaction(sections)
+		if err != nil {
+			return nil, err
+		}
+		// refuse-by-default: guards liveVPPConfigVerifyHandler -- absent VPP requires no host unit or capability check
+		if !present {
+			return warnings, nil
+		}
+		// refuse-by-default: guards liveVPPConfigVerifyHandler -- disabled VPP requires no host unit or capability check
+		if !settings.Enabled {
+			return warnings, nil
+		}
+		if err := checkVPPStartMethodForCommit(settings); err != nil {
+			return nil, err
+		}
+		return warnings, nil
+	}
+}
+
 // runVPPEngine is the plugin RunEngine entry point.
 // It binds one configuration transaction and starts its owned manager only
 // from OnStarted. That callback waits until the actual API is ready.
 func runVPPEngine(conn net.Conn) int {
+	return runVPPEngineWithOptions(conn, nil, true)
+}
+
+func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod bool) int {
 	lg := logger()
 	lg.Debug("vpp plugin starting")
 
@@ -122,14 +163,20 @@ func runVPPEngine(conn net.Conn) int {
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	repair := &bundleRepairState{}
-	runtime := newVPPLifecycle(ctx, func(runCtx context.Context, settings *VPPSettings, requirements *startupRequirements,
-		reconnected bool, receipt chan<- error) error {
-		return runConfiguredVPPWithRepair(runCtx, settings, requirements, reconnected, receipt, repair)
-	})
+	if runner == nil {
+		repair := &bundleRepairState{}
+		runner = func(runCtx context.Context, settings *VPPSettings, requirements *startupRequirements,
+			reconnected bool, receipt chan<- error) error {
+			return runConfiguredVPPWithRepair(runCtx, settings, requirements, reconnected, receipt, repair)
+		}
+	}
+	runtime := newVPPLifecycle(ctx, runner)
 	cfgTx := newVPPConfigTx(runtime)
 	cfgTx.Register(p)
 	registerVPPVerifyWarnings(p, cfgTx)
+	if checkLiveStartMethod {
+		p.OnConfigVerifyWithContext(liveVPPConfigVerifyHandler(cfgTx))
+	}
 	registerVPPOperationCallbacks(p, cfgTx)
 	p.OnStarted(func(context.Context) error { return runtime.Start() })
 	rc := 0
@@ -162,56 +209,54 @@ func runConfiguredVPPWithRepair(ctx context.Context, settings *VPPSettings, requ
 	var unitName string
 	var manifestSHA string
 	effective := *settings
-	if !effective.External {
-		if vppUsesSystemdUnit() {
-			if uErr := checkVPPUnitSetup(); uErr != nil {
-				if receipt != nil {
-					receipt <- uErr
-				}
-				return uErr
-			}
-			resolvedUnit, unitErr := resolveVPPUnitName()
-			if unitErr != nil {
-				refusal := &bundleRefusalError{
-					Code:    doctorVPPUnitControlCode,
-					Message: unitErr.Error(),
-					Fix:     vppInstallFix,
-					Cause:   unitErr,
-				}
-				if receipt != nil {
-					receipt <- refusal
-				}
-				return refusal
-			}
-			unitName = resolvedUnit
-		}
-		resolved, err := resolveVPPBundle(ctx, &effective, repair)
-		if err != nil {
+	if vppUsesSystemdUnit() {
+		if uErr := checkVPPUnitSetup(); uErr != nil {
 			if receipt != nil {
-				receipt <- err
+				receipt <- uErr
 			}
-			return err
+			return uErr
 		}
-		if resolved.Found.Manifest.PluginDir != "" {
-			effective.PluginDir = filepath.Join(resolved.Found.Dir, filepath.FromSlash(resolved.Found.Manifest.PluginDir))
-		}
-		command = append([]string{resolved.Command}, resolved.Args...)
-		if unitName != "" {
-			sha, shaErr := manifestFileSHA256(resolved.Found)
-			if shaErr != nil {
-				refusal := &bundleRefusalError{
-					Code:    doctorVPPBundleDamagedCode,
-					Message: "cannot compute VPP manifest digest: " + shaErr.Error(),
-					Fix:     bundleDoctorFixCommand,
-					Cause:   shaErr,
-				}
-				if receipt != nil {
-					receipt <- refusal
-				}
-				return refusal
+		resolvedUnit, unitErr := resolveVPPUnitName()
+		if unitErr != nil {
+			refusal := &bundleRefusalError{
+				Code:    doctorVPPUnitControlCode,
+				Message: unitErr.Error(),
+				Fix:     vppInstallFix,
+				Cause:   unitErr,
 			}
-			manifestSHA = sha
+			if receipt != nil {
+				receipt <- refusal
+			}
+			return refusal
 		}
+		unitName = resolvedUnit
+	}
+	resolved, err := resolveVPPBundle(ctx, &effective, repair)
+	if err != nil {
+		if receipt != nil {
+			receipt <- err
+		}
+		return err
+	}
+	if resolved.Found.Manifest.PluginDir != "" {
+		effective.PluginDir = filepath.Join(resolved.Found.Dir, filepath.FromSlash(resolved.Found.Manifest.PluginDir))
+	}
+	command = append([]string{resolved.Command}, resolved.Args...)
+	if unitName != "" {
+		sha, shaErr := manifestFileSHA256(resolved.Found)
+		if shaErr != nil {
+			refusal := &bundleRefusalError{
+				Code:    doctorVPPBundleDamagedCode,
+				Message: "cannot compute VPP manifest digest: " + shaErr.Error(),
+				Fix:     bundleDoctorFixCommand,
+				Cause:   shaErr,
+			}
+			if receipt != nil {
+				receipt <- refusal
+			}
+			return refusal
+		}
+		manifestSHA = sha
 	}
 
 	manager := NewVPPManagerCommand(&effective, vppRunDir(), command)

@@ -372,10 +372,10 @@ func queryZeShowVPPConnected() (bool, error) {
 		return false, errors.New("ze show vpp failed: " + err.Error() + " (" + strings.TrimSpace(string(out)) + ")")
 	}
 	var payload struct {
-		Enabled   bool   `json:"enabled"`
-		External  bool   `json:"external"`
-		Connected bool   `json:"connected"`
-		APISocket string `json:"api-socket"`
+		Enabled     bool   `json:"enabled"`
+		StartMethod string `json:"start-method"`
+		Connected   bool   `json:"connected"`
+		APISocket   string `json:"api-socket"`
 	}
 	if err := json.Unmarshal(bytes.TrimSpace(out), &payload); err != nil {
 		return false, errors.New("decode ze show vpp JSON: " + err.Error() + " (" + strings.TrimSpace(string(out)) + ")")
@@ -383,8 +383,8 @@ func queryZeShowVPPConnected() (bool, error) {
 	if !payload.Enabled {
 		return false, errors.New("ze show vpp enabled=false: " + strings.TrimSpace(string(out)))
 	}
-	if payload.External {
-		return false, errors.New("ze show vpp external=true: " + strings.TrimSpace(string(out)))
+	if payload.StartMethod != "exec" {
+		return false, errors.New("ze show vpp start-method=" + payload.StartMethod + ", want exec: " + strings.TrimSpace(string(out)))
 	}
 	if !payload.Connected {
 		return false, errors.New("ze show vpp not connected: " + strings.TrimSpace(string(out)))

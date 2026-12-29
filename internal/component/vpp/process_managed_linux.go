@@ -46,6 +46,19 @@ func startManagedProcess(cmd *exec.Cmd) (*processWitness, error) {
 	return witness, nil
 }
 
+// configureManagedChildProcessGroup isolates direct-exec VPP children in
+// their own process group so signals sent to ze's group (such as test teardown
+// or interactive interrupts) reach VPP only after ze finishes plugin cleanup.
+func configureManagedChildProcessGroup(cmd *exec.Cmd) {
+	if cmd == nil {
+		return
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Setpgid = true
+}
+
 // Every failure after Start owns the child and joins it before returning.
 func reapManagedStart(cmd *exec.Cmd, failure error) error {
 	return errors.Join(failure, stopVPPChildWithStop(context.Background(), cmd, nil))

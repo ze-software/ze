@@ -77,7 +77,7 @@ func startupNeed(t *testing.T, name, plugin string) startupFeature {
 }
 
 func startupNeedSettings(features ...startupFeature) *VPPSettings {
-	return &VPPSettings{Enabled: true, External: true, APISocket: "/run/vpp/api.sock", startup: features}
+	return &VPPSettings{Enabled: true, APISocket: "/run/vpp/api.sock", startup: features}
 }
 
 // startWithLiveVPP starts the lifecycle for settings on a VPP that passed the

@@ -103,15 +103,12 @@ func startupCLIExecutionError(path string, cause error) error {
 
 // activateManagedRuntime is the post-bind startup barrier. Its caller MUST
 // pass only the child receipt returned by this connector's bindManagedProcess.
-// Failure follows runOnce's original kill, Wait and retirement branch. External
-// supervision owns its own bootstrap; neither that mode nor an absent optional
-// file opens or executes a supervisor's file. No worker or reconnect hook owns
-// this operation, so it runs once for each manager-owned child startup.
+// Failure follows runOnce's original kill, Wait and retirement branch. An
+// absent optional file neither opens nor executes a file. No worker or
+// reconnect hook owns this operation, so it runs once for each manager-owned
+// child startup.
 func (m *VPPManager) activateManagedRuntime(ctx context.Context, owned managedConnection,
 	connect func(string) (runtimeStatsClient, error)) (*runtimeStats, error) {
-	if m.settings.External {
-		return m.activateRuntimeStats(ctx, connect)
-	}
 	if m.settings.StartupCLIFile == "" {
 		return m.activateRuntimeStats(ctx, connect)
 	}

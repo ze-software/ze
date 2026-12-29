@@ -21,7 +21,7 @@ import (
 // TestVerifyVPPSysctlFloorsRefusesLowRmemMax verifies that candidate config
 // verification refuses net.core.rmem_max below NLRxBufferSize() while managed
 // VPP LCP is active, and accepts equal/higher values, absent values, or
-// disabled/external/LCP-off VPP configurations.
+// disabled/LCP-off VPP configurations.
 //
 // VALIDATES: AC-7 -- verifyVPPSysctlFloors blocks commits setting
 // net.core.rmem_max below VPP's nl-rx-buffer-size floor.
@@ -165,7 +165,7 @@ func TestVerifyVPPSysctlFloorsRefusesLowRmemMax(t *testing.T) {
 		}
 	})
 
-	t.Run("disabled, external, or LCP-disabled VPP accepts low rmem_max", func(t *testing.T) {
+	t.Run("disabled or LCP-disabled VPP accepts low rmem_max", func(t *testing.T) {
 		lowSysctl := map[string]any{
 			"setting": map[string]any{
 				"net.core.rmem_max": map[string]any{"value": "4194304"},
@@ -177,7 +177,6 @@ func TestVerifyVPPSysctlFloorsRefusesLowRmemMax(t *testing.T) {
 		}{
 			{name: "vpp absent", vpp: nil},
 			{name: "vpp disabled", vpp: map[string]any{"enabled": "false"}},
-			{name: "vpp external", vpp: map[string]any{"enabled": "true", "external": "true"}},
 			{name: "lcp disabled", vpp: map[string]any{"enabled": "true", "lcp": map[string]any{"enabled": "false"}}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {

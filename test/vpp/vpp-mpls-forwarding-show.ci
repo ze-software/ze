@@ -7,7 +7,7 @@
 # data plane, finds the reader fib-vpp registered for "vpp", and dumps the
 # table through a real GoVPP channel on the vpp component's connection.
 #
-# Flow: the compiled driver starts the VPP stub, then ze with vpp.external,
+# Flow: the compiled driver starts the VPP stub, then ze with vpp enabled,
 # `interface { backend vpp; }`, `ldp { }` and an SSH login. It waits until
 # the stub log shows LDP's egress pop installed in table 0 (both S routes),
 # then runs `ze cli -c "show mpls forwarding | json"`. The stub answers

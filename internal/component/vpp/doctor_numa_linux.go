@@ -34,8 +34,8 @@ func vppNUMAAlignmentDoctorCheck() diagnostic.DoctorCheck {
 }
 
 // vppSettingsFromDoctorContext extracts enabled, Ze-managed VPP settings from
-// the doctor context tree. Reports applicable=false when VPP is absent,
-// disabled, or external.
+// the doctor context tree. Reports applicable=false when VPP is absent or
+// disabled.
 func vppSettingsFromDoctorContext(ctx diagnostic.DoctorCheckContext) (*VPPSettings, bool, error) {
 	if ctx.Tree == nil {
 		return nil, false, nil
@@ -62,15 +62,12 @@ func vppSettingsFromDoctorContext(ctx diagnostic.DoctorCheckContext) (*VPPSettin
 	if !settings.Enabled {
 		return nil, false, nil
 	}
-	if settings.External {
-		return nil, false, nil
-	}
 	return settings, true, nil
 }
 
 // checkVPPNUMAAlignment checks multi-node NUMA alignment between DPDK PCI
 // devices and VPP worker cores, plus active kernel.numa_balancing. Single-node
-// hosts and external VPP deployments remain silent.
+// hosts remain silent.
 func checkVPPNUMAAlignment(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	settings, ok, err := vppSettingsFromDoctorContext(ctx)
 	if err != nil {
@@ -81,7 +78,7 @@ func checkVPPNUMAAlignment(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 			Fix:      validateCmd,
 		}}
 	}
-	// refuse-by-default: guards vppNUMAAlignmentDoctorCheck -- absent, disabled, or external VPP needs no NUMA alignment check
+	// refuse-by-default: guards vppNUMAAlignmentDoctorCheck -- absent or disabled VPP needs no NUMA alignment check
 	if !ok {
 		return nil
 	}

@@ -96,10 +96,11 @@ func (p *vppBundleFixturePaths) env(withEmbed bool) []string {
 	return miscEnvironment(map[string]string{
 		envConfigDir:            p.confDir,
 		vppEnvXDGDataHome:       p.confDir,
-		"ZE_FOLDER":             p.folder,
-		"ZE_TEST_VPP_RUN_DIR":   p.runDir,
+		vppEnvZeFolder:          p.folder,
+		vppEnvTestRunDir:        p.runDir,
 		"ZE_TEST_VPP_EMBED_DIR": embedVal,
-		"ZE_TEST_VPP_SYSTEMD":   vppSystemdModeOff,
+		vppEnvTestSystemd:       vppSystemdModeOff,
+		vppEnvTestExecCaps:      "ok",
 		envLogVPP:               logLevelInfo,
 		envLogBGP:               logLevelWarn,
 	})
@@ -616,9 +617,9 @@ func vppUnitMissingDriver(ctx context.Context, args []string) error {
 	env := miscEnvironment(map[string]string{
 		envConfigDir:               paths.confDir,
 		vppEnvXDGDataHome:          paths.confDir,
-		"ZE_FOLDER":                paths.folder,
-		"ZE_TEST_VPP_RUN_DIR":      paths.runDir,
-		"ZE_TEST_VPP_SYSTEMD":      "on",
+		vppEnvZeFolder:             paths.folder,
+		vppEnvTestRunDir:           paths.runDir,
+		vppEnvTestSystemd:          vppSystemdModeOn,
 		"ZE_TEST_VPP_SYSTEMD_ROOT": systemdRoot,
 		envLogVPP:                  logLevelInfo,
 		envLogBGP:                  logLevelWarn,

@@ -201,7 +201,6 @@ func productConfigWith(access, namespace, auth string) string {
 	return fmt.Sprintf(`%s
 vpp {
  enabled true;
- external true;
  api-socket /run/vpp/api.sock;
  stats { socket-path /run/vpp/stats.sock; }
  lcp { enabled true; netns %q; }

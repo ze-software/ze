@@ -44,10 +44,10 @@ func newPipeLCPFakeChannel(t *testing.T) (*pipeLCPFakeChannel, *vppBackendImpl) 
 	}
 	ch.links[0] = &interfaces.SwInterfaceDetails{SwIfIndex: 0, SupSwIfIndex: 0, InterfaceName: "local0"}
 
-	stream, look, open, write, sync, external := newLCPQueryStream, lookHostDevice, openHostNetns, writeHostSetting, syncLCPPairs, getActiveVPPExternal
+	stream, look, open, write, sync, method := newLCPQueryStream, lookHostDevice, openHostNetns, writeHostSetting, syncLCPPairs, getActiveVPPStartMethod
 	t.Cleanup(func() {
 		newLCPQueryStream, lookHostDevice, openHostNetns, writeHostSetting = stream, look, open, write
-		syncLCPPairs, getActiveVPPExternal = sync, external
+		syncLCPPairs, getActiveVPPStartMethod = sync, method
 	})
 	newLCPQueryStream = func(ctx context.Context) (api.Stream, error) {
 		return &pipeLCPStream{lcpQueryStream: &lcpQueryStream{ctx: ctx}, ch: ch}, nil
@@ -59,7 +59,7 @@ func newPipeLCPFakeChannel(t *testing.T) (*pipeLCPFakeChannel, *vppBackendImpl) 
 	openHostNetns = func(string) error { return nil }
 	writeHostSetting = func(_, _, _, _ string) error { return nil }
 	syncLCPPairs = func(context.Context) error { return nil }
-	getActiveVPPExternal = func() (bool, bool) { return false, true }
+	getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return vppcomp.StartMethodExec, true }
 
 	return ch, newPipeLCPBackend(ch)
 }

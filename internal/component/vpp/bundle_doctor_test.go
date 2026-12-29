@@ -34,7 +34,7 @@ func TestBundleDoctorCheck(t *testing.T) {
 
 	chk := vppBundleDoctorCheck()
 
-	t.Run("ignores absent disabled or external vpp", func(t *testing.T) {
+	t.Run("ignores absent or disabled vpp", func(t *testing.T) {
 		setupTestEmbedDir(t, "")
 		setupTestZeFolder(t, t.TempDir())
 
@@ -45,13 +45,6 @@ func TestBundleDoctorCheck(t *testing.T) {
 		disabled.GetOrCreateContainer(componentVPP).Set("enabled", "false")
 		if diags := chk.Check(diagnostic.DoctorCheckContext{Tree: disabled}); len(diags) != 0 {
 			t.Fatalf("Check(disabled) = %+v, want none", diags)
-		}
-		external := config.NewTree()
-		c := external.GetOrCreateContainer(componentVPP)
-		c.Set("enabled", "true")
-		c.Set("external", "true")
-		if diags := chk.Check(diagnostic.DoctorCheckContext{Tree: external}); len(diags) != 0 {
-			t.Fatalf("Check(external) = %+v, want none", diags)
 		}
 	})
 

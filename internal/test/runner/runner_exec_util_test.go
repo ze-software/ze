@@ -429,6 +429,56 @@ func TestChildEnvTurnsTheStoreTrimOff(t *testing.T) {
 	}
 }
 
+// VALIDATES: childEnv defaults ZE_TEST_VPP_SYSTEMD=off when neither inherited
+// nor extra sets ZE_TEST_VPP_SYSTEMD or ze.test.vpp.systemd, and preserves any
+// inherited or extra override while keeping CGO_ENABLED=0 last.
+// PREVENTS: .ci VPP tests probing host systemd by default or having their
+// option=env override overwritten by a trailing default.
+func TestChildEnvDefaultsVPPSystemdOffAndAllowsOverride(t *testing.T) {
+	t.Setenv("ZE_TEST_VPP_SYSTEMD", "")
+	t.Setenv("ze.test.vpp.systemd", "")
+	// Ensure neither spelling appears in os.Environ() for the default case.
+	_ = os.Unsetenv("ZE_TEST_VPP_SYSTEMD")
+	_ = os.Unsetenv("ze.test.vpp.systemd")
+
+	vppSystemdEntries := func(env []string) []string {
+		var found []string
+		for _, entry := range env {
+			if isVPPSystemdEntry(entry) {
+				found = append(found, entry)
+			}
+		}
+		return found
+	}
+
+	defEnv := childEnv()
+	if got := vppSystemdEntries(defEnv); !slices.Equal(got, []string{"ZE_TEST_VPP_SYSTEMD=off"}) {
+		t.Fatalf("default childEnv VPP systemd entries = %q, want [ZE_TEST_VPP_SYSTEMD=off]", got)
+	}
+	if defEnv[len(defEnv)-1] != "CGO_ENABLED=0" {
+		t.Fatalf("last entry = %q, want CGO_ENABLED=0", defEnv[len(defEnv)-1])
+	}
+
+	extraUnderscore := childEnv("ZE_TEST_VPP_SYSTEMD=on")
+	if got := vppSystemdEntries(extraUnderscore); !slices.Equal(got, []string{"ZE_TEST_VPP_SYSTEMD=on"}) {
+		t.Fatalf("extra ZE_TEST_VPP_SYSTEMD=on entries = %q, want [ZE_TEST_VPP_SYSTEMD=on]", got)
+	}
+	if extraUnderscore[len(extraUnderscore)-1] != "CGO_ENABLED=0" {
+		t.Fatalf("last entry = %q, want CGO_ENABLED=0", extraUnderscore[len(extraUnderscore)-1])
+	}
+
+	extraDotted := childEnv("ze.test.vpp.systemd=on")
+	if got := vppSystemdEntries(extraDotted); !slices.Equal(got, []string{"ze.test.vpp.systemd=on"}) {
+		t.Fatalf("extra ze.test.vpp.systemd=on entries = %q, want [ze.test.vpp.systemd=on]", got)
+	}
+
+	t.Setenv("ZE_TEST_VPP_SYSTEMD", "on")
+	inheritedEnv := childEnv()
+	if got := vppSystemdEntries(inheritedEnv); !slices.Equal(got, []string{"ZE_TEST_VPP_SYSTEMD=on"}) {
+		t.Fatalf("inherited ZE_TEST_VPP_SYSTEMD=on entries = %q, want [ZE_TEST_VPP_SYSTEMD=on]", got)
+	}
+}
+
 const childEnvProducerFile = "runner_exec_util.go"
 
 // VALIDATES: childEnv is the only runner function that reads the inherited

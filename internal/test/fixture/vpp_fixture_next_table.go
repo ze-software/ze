@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 	"time"
@@ -42,7 +43,7 @@ func vppNextTableConfig(socket, producerCmd string, mainTable uint32) string {
 	config.Str("bus {\n    endpoint rib { internal rib; }\n").
 		Str("    endpoint next-table {\n        external { run \"").Str(producerCmd).
 		Str("\"; }\n        encoding json;\n    }\n}\n").
-		Str("vpp { enabled true; external true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
+		Str("vpp { enabled true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
 		Str("interface { backend vpp; }\n").
 		Str("fib { vpp { ")
 	if mainTable != 0 {
@@ -58,21 +59,19 @@ func runVPPNextTableHarness(ctx context.Context, workPrefix string, mainTable ui
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startVPPStub(ctx, socket, logPath, 60)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, 60, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
-
-	ze, err := startVPPZe(ctx, vppNextTableConfig(socket, producerArgs(logPath), mainTable), map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir: dir,
 		envLogVPP:    logLevelInfo,
 		envLogFIBVPP: logLevelDebug,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppNextTableConfig(socket, producerArgs(logPath), mainTable), zeEnv)
 	if err != nil {
 		return err
 	}

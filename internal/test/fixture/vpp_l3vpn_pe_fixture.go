@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ func vppL3VPNPEConfig(socket string, bgpPort int) string {
 		Str("\tendpoint bgp-rib { internal bgp-rib; }\n").
 		Str("\tendpoint rib { internal rib; }\n").
 		Str("}\n").
-		Str("vpp { enabled true; external true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
+		Str("vpp { enabled true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
 		Str("connected {}\n").
 		Str("interface {\n").
 		Str("\tbackend vpp;\n").
@@ -98,14 +99,11 @@ func vppL3VPNPEDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	stub, err := startVPPStub(ctx, socket, logPath, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, 90, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, WaitAttempts(20, 50*time.Millisecond, 100), 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 
 	peerSrv, err := startL3VPNPEPeerServer(ctx, l3vpnPEPeerConfig{
 		port:    bgpPort,
@@ -117,13 +115,15 @@ func vppL3VPNPEDriver(ctx context.Context, args []string) error {
 	defer peerSrv.stop()
 
 	addressPath := filepath.Join(dir, "ssh.addr")
-	ze, err := startVPPZe(ctx, vppL3VPNPEConfig(socket, bgpPort)+login, map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir:    dir,
 		envSSHEphemeral: addressPath,
 		envLogVPP:       logLevelInfo,
 		envLogFIBVPP:    logLevelDebug,
 		envLogBGP:       logLevelWarn,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppL3VPNPEConfig(socket, bgpPort)+login, zeEnv)
 	if err != nil {
 		return err
 	}

@@ -1252,16 +1252,21 @@ then `fix: ze config migrate -o <new-file> <file>`, and `relocated-blocks` moves
 the block, refusing a list entry written at both positions. A leaf a schema
 change retired is registered with `config.MustRegisterRetiredLeaf(path, name,
 node, replacement)`: both parsers answer `<name> is no longer a leaf of <path>:
-write <replacement> instead` with the same fix. `config.MigrationSchema()`
-grafts each relocated root and retired leaf back, so the migration can read
-the old shape.
+write <replacement> instead`, adding the migrate fix when `node != nil` (and
+omitting the migrate fix and schema graft when `node == nil`). A leaf removed
+outright with no replacement is registered with `config.MustRegisterDeletedLeaf(path,
+name, reason, fix)`: both parsers answer `<name> is no longer a leaf of <path>:
+<reason>` with `fix: <fix>`, and `config.MigrationSchema()` leaves the schema
+without it (`node == nil`). Otherwise `config.MigrationSchema()` grafts each
+relocated root and non-nil retired leaf back, so the migration can read the old
+shape.
 
 <!-- source: internal/component/config/migration/evolution.go -- Evolution, Evolve, applicableEvolutions -->
 <!-- source: cmd/ze/hub/main_evolve.go -- applyEvolutions, warnEvolutionNotices -->
 <!-- source: internal/component/config/migration/migrate.go -- Migrate, DryRun, transformations -->
 <!-- source: internal/component/config/migration/registered.go -- MustRegisterTransformation, allTransformations -->
 <!-- source: internal/component/config/relocated.go -- MustRegisterRelocatedContainer, relocatedHint, MigrationSchema, ApplyRelocations -->
-<!-- source: internal/component/config/retired_leaf.go -- MustRegisterRetiredLeaf, retiredLeafHint, graftRetiredLeaves -->
+<!-- source: internal/component/config/retired_leaf.go -- MustRegisterRetiredLeaf, MustRegisterDeletedLeaf, retiredLeafHint, graftRetiredLeaves -->
 
 #### Downgrade Recovery
 
@@ -2166,7 +2171,7 @@ All capabilities support a four-mode vocabulary, declared once as the
 capability {
     asn4 require;                  # Reject peers without 4-byte ASN
     route-refresh enable;          # Advertise, no enforcement
-    graceful-restart enable;       # Advertise GR support
+    graceful-restart enable;       # Keep the peer's routes when it restarts
     extended-message require;      # Reject peers without extended message
     software-version disable;      # Don't advertise
 }
@@ -3151,7 +3156,7 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | `ze:ordered` | -- | list, flex container | Sequence list or flex container that preserves duplicate keys in operator-written order |
 | `ze:row-codec` | codec | list | Registered compact-row parser and formatter mapping words after the list key to named YANG children (for example `bgp-nlri`) |
 | `ze:route-attributes` | -- | inline-list | Node accepts standard BGP route attributes |
-| `ze:config-template` | -- | string leaf | Leaf holds the text of a configuration template, with [placeholders](tokenizer.md#template-placeholders). No shipped module uses it yet |
+| `ze:config-template` | -- | string leaf | Leaf holds the text of a configuration template, with [placeholders](tokenizer.md#template-placeholders). Every validation of a configuration checks the template. No shipped module uses it yet |
 | `ze:no-override` | -- | list | No configuration override can name the list or an entry of it: an environment variable is ignored with a warning, and an option is refused. No shipped module uses it yet |
 | `ze:os` | goos | any node | Restricts node to a specific OS (any GOOS value); excluded from schema on other platforms, where the parser refuses its name as a node of that OS, not as an unknown field |
 

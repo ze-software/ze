@@ -28,7 +28,7 @@ func TestVPPFirewallWaitConfigsAndProbes(t *testing.T) {
 		withSNAT:     true,
 	})
 	for _, want := range []string{
-		"external false;",
+		"enabled true;",
 		"startup-cli-file " + fwWaitPortsCLIPath + ";",
 		"af-packet true;",
 		"hook prerouting;",

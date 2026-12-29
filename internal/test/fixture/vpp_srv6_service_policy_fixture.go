@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -142,23 +143,22 @@ func runVPPSRv6ConfiguredLocatorCase(ctx context.Context, bgpPort int) error {
 		return err
 	}
 
-	stub, err := startVPPStub(ctx, socket, logPath, vppSRv6StubDeadline)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, vppSRv6StubDeadline, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, WaitAttempts(15, 50*time.Millisecond, 100), 50*time.Millisecond) {
-		return errors.New("VPP stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 
 	readyFile := filepath.Join(dir, "daemon.ready")
-	daemonEnv := childEnvironment(diskEnv, map[string]string{
+	daemonMap := map[string]string{
 		vppEnvXDGDataHome: dir,
 		envReadyFile:      readyFile,
 		envLogVPP:         logLevelInfo,
 		envLogFIBVPP:      logLevelDebug,
 		envLogBGP:         logLevelInfo,
-	})
+	}
+	maps.Copy(daemonMap, bundle.envValues())
+	daemonEnv := childEnvironment(diskEnv, daemonMap)
 	ze, err := startFixtureProcess(ctx, daemonEnv, "ze", "start", configPath)
 	if err != nil {
 		return err
@@ -230,24 +230,23 @@ func runVPPSRv6UnsetLocatorCase(ctx context.Context, bgpPort, sshPort int) error
 		return err
 	}
 
-	stub, err := startVPPStub(ctx, socket, logPath, vppSRv6StubDeadline)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, vppSRv6StubDeadline, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, WaitAttempts(15, 50*time.Millisecond, 100), 50*time.Millisecond) {
-		return errors.New("VPP stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 
 	readyFile := filepath.Join(dir, "daemon.ready")
-	daemonEnv := childEnvironment(diskEnv, map[string]string{
+	daemonMap := map[string]string{
 		vppEnvXDGDataHome:    dir,
 		envReadyFile:         readyFile,
 		envLogVPP:            logLevelInfo,
 		envLogFIBVPP:         logLevelDebug,
 		envLogBGP:            logLevelInfo,
 		envSSHPasswordDotted: valueTestPassword,
-	})
+	}
+	maps.Copy(daemonMap, bundle.envValues())
+	daemonEnv := childEnvironment(diskEnv, daemonMap)
 	ze, err := startFixtureProcess(ctx, daemonEnv, "ze", "start", configPath)
 	if err != nil {
 		return err
@@ -326,7 +325,7 @@ func vppSRv6CaseConfig(socket string, bgpPort, sshPort int, withLocator bool) st
 		Str("\t\t\tfamily { ipv4/unicast { prefix { maximum 10000; } } }\n").
 		Str("\t\t\tcapability { graceful-restart disable; }\n\t\t}\n").
 		Str("\t\tbehavior { group-updates disable; }\n\t}\n}\n").
-		Str("vpp { enabled true; external true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
+		Str("vpp { enabled true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
 		Str("connected {}\n").
 		Str("interface {\n\tbackend vpp;\n\tdummy vpp-route0 {\n\t\tunit 0 {\n").
 		Str("\t\t\tipv4 { address [ ").Str(vppSRv6DummyIPv4).Str(" ]; }\n").

@@ -6,7 +6,6 @@ package vpp
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"testing/synctest"
 
@@ -17,6 +16,7 @@ import (
 // refuses, and retry that receipt before any fresh manager can be admitted.
 func TestVPPStartupCleanupRetainsOriginalBinderBeforeReplacement(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		setupVPPTestHostRoot(t)
 		fixture := newDPDKCleanupFixture(t)
 		fixture.bind(t)
 		want := errors.New("original VFIO restoration refused")
@@ -110,6 +110,7 @@ func TestVPPStartupCleanupRetainsOriginalBinderBeforeReplacement(t *testing.T) {
 // same original binder has actually completed its native restoration.
 func TestVPPStartupCleanupHistoryDoesNotBlockConfirmedRestoration(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		setupVPPTestHostRoot(t)
 		fixture := newDPDKCleanupFixture(t)
 		fixture.bind(t)
 		want := errors.New("reaped original process exited unsuccessfully")
@@ -168,10 +169,7 @@ func TestVPPStartupCleanupHistoryDoesNotBlockConfirmedRestoration(t *testing.T) 
 // receipt still owned. Initial startup must retain it before any child starts.
 func TestVPPStartupCleanupRetainsPartialInitialBind(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		cpuRoot := t.TempDir()
-		writeFixture(t, filepath.Join(cpuRoot, "online"), "0-3\n")
-		writeFixture(t, filepath.Join(cpuRoot, "isolated"), "\n")
-		setCPURoot(t, cpuRoot)
+		setupVPPTestHostRoot(t)
 		fixture := newDPDKCleanupFixture(t)
 		bindFailure := errors.New("second configured PCI driver read refused")
 		restoreFailure := errors.New("initial rollback VFIO detach refused")
@@ -184,7 +182,6 @@ func TestVPPStartupCleanupRetainsPartialInitialBind(t *testing.T) {
 			return originalDriver(pci)
 		}
 		first := newCleanupOutcomeManager(t)
-		first.settings.External = false
 		first.settings.DPDK.Interfaces = []DPDKInterface{
 			{PCIAddress: dpdkCleanupPCI, Name: "dpdk0"}, {PCIAddress: dpdkCleanupPeerPCI, Name: "dpdk1"},
 		}
@@ -257,6 +254,7 @@ func TestVPPStartupCleanupRetainsPartialInitialBind(t *testing.T) {
 // cleanup result, and no fresh manager may replace that retained original.
 func TestVPPStartupCleanupKeepsChildFailureAfterDriverRestoration(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		setupVPPTestHostRoot(t)
 		fixture := newDPDKCleanupFixture(t)
 		fixture.bind(t)
 		want := errors.New("original child descriptor cleanup unresolved")

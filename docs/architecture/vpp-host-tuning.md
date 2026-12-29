@@ -137,7 +137,7 @@ that every configured DPDK PCI device (`host.PCIDeviceNUMANode`, reading
 `/sys/bus/pci/devices/<pci>/numa_node` so bound `vfio-pci` devices stay visible)
 shares its NUMA node with all resolved VPP worker cores from
 `resolveWorkerCores`, and warns if `/proc/sys/kernel/numa_balancing` is `1`.
-Single-node hosts, external VPP (`vpp.external true`), and devices whose
+Single-node hosts and devices whose
 PCI `numa_node` is `-1` or absent remain silent.
 <!-- source: internal/component/vpp/doctor_numa_linux.go -- vppNUMAAlignmentDoctorCheck, checkVPPNUMAAlignment -->
 
@@ -170,12 +170,12 @@ candidate config verification (`verifyVPPSysctlFloors`).
 The `vpp` component declares `Dependencies: ["sysctl"]` and emits
 `sysctl:default` and `sysctl:clear-source-defaults` events. Its registered
 `CandidateVerifier` (`vpp-sysctl-floors`) refuses candidate configs that set
-`sysctl.setting.net.core.rmem_max.value` below `NLRxBufferSize()` while managed
-VPP LCP is active (`vpp.enabled` true, `vpp.external` false, `vpp.lcp.enabled`
-true or defaulted), naming `net.core.rmem_max`, the configured value, the
-64 MiB floor, VPP's `nl-rx-buffer-size` requirement, and the `set` / `delete`
-remediation. Configs setting `net.core.rmem_max >= NLRxBufferSize()`, omitting
-it, or disabling VPP / LCP / running external mode pass.
+`sysctl.setting.net.core.rmem_max.value` below `NLRxBufferSize()` while
+VPP LCP is active (`vpp.enabled` true, `vpp.lcp.enabled` true or defaulted),
+naming `net.core.rmem_max`, the configured value, the 64 MiB floor, VPP's
+`nl-rx-buffer-size` requirement, and the `set` / `delete` remediation. Configs
+setting `net.core.rmem_max >= NLRxBufferSize()`, omitting it, or disabling VPP /
+LCP pass.
 <!-- source: internal/component/vpp/register.go -- vppSends, init -->
 <!-- source: internal/component/vpp/sysctl_floor.go -- verifyVPPSysctlFloors -->
 <!-- test: internal/component/vpp/sysctl_floor_test.go TestVerifyVPPSysctlFloorsRefusesLowRmemMax -->

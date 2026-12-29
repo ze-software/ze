@@ -133,12 +133,21 @@ func (table *vppStubTunnelTable) mutateGRE(
 		var target interface_types.InterfaceIndex
 		var found bool
 		for idx, tun := range table.gres {
-			if tun.Src == request.Tunnel.Src && tun.Dst == request.Tunnel.Dst &&
-				tun.Instance == request.Tunnel.Instance && tun.OuterTableID == request.Tunnel.OuterTableID {
-				target = idx
-				found = true
-				break
+			if tun.Src != request.Tunnel.Src {
+				continue
 			}
+			if tun.Dst != request.Tunnel.Dst {
+				continue
+			}
+			if tun.OuterTableID != request.Tunnel.OuterTableID {
+				continue
+			}
+			if request.Tunnel.Instance != ^uint32(0) && tun.Instance != request.Tunnel.Instance {
+				continue
+			}
+			target = idx
+			found = true
+			break
 		}
 		if found {
 			delete(table.gres, target)

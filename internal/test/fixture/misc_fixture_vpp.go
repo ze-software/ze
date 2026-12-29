@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,7 +29,6 @@ import (
 const (
 	vppMsgIPRouteAddDelV2 = "ip_route_add_del_v2"
 	vppMsgConnect         = "sockclnt_create" // The first message of a client of the VPP API socket.
-	vppStubWord           = "stub"            // The word of `le test vpp stub`.
 	vppEnvXDGDataHome     = "XDG_DATA_HOME"
 )
 
@@ -138,12 +138,6 @@ func vppWorkPaths(prefix string) (string, string, string, error) {
 	return dir, socket, filepath.Join(dir, "vpp-requests.jsonl"), nil
 }
 
-// startVPPStub starts the VPP stub. extra are more words of `le test vpp stub`.
-func startVPPStub(ctx context.Context, socket, log string, deadline int, extra ...string) (*fixtureProcess, error) {
-	words := append([]string{areaTest, "vpp", vppStubWord, "--socket", socket, "--log", log, "--deadline", strconv.Itoa(deadline), "-v"}, extra...)
-	return startFixtureProcess(ctx, os.Environ(), "le", words...)
-}
-
 func startVPPPeer(ctx context.Context, port int, script string, mode testpeer.Mode) (*fixtureProcess, error) {
 	process, err := startFixtureProcess(ctx, os.Environ(), "le", "test", "peer", "--mode", mode.String(), "--port", strconv.Itoa(port), script)
 	if err != nil {
@@ -206,16 +200,18 @@ func vppBootDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
-	stub, err := startVPPStub(ctx, socket, log, 20)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 20, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
-	config := fmt.Sprintf("environment {\n}\n\nbgp {\n router-id 10.0.0.1;\n session { asn { local 65533; } }\n}\n\nvpp {\n enabled true;\n external true;\n api-socket %s;\n}\n", socket)
-	ze, err := startVPPZe(ctx, config, map[string]string{envConfigDir: dir, envLogVPP: logLevelInfo, envLogBGP: logLevelWarn})
+	defer bundle.stopRunningStub(false)
+	readyPath := filepath.Join(dir, "ready")
+	var cfgBuf textbuf.Buffer
+	cfgBuf.Str("environment {\n}\n\nbgp {\n router-id 10.0.0.1;\n session { asn { local 65533; } }\n}\n\nvpp {\n enabled true;\n api-socket ").
+		Str(socket).Str(";\n}\n")
+	zeEnv := map[string]string{envConfigDir: dir, envReadyFile: readyPath, envLogVPP: logLevelInfo, envLogBGP: logLevelWarn}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, cfgBuf.String(), zeEnv)
 	if err != nil {
 		return err
 	}
@@ -226,7 +222,14 @@ func vppBootDriver(ctx context.Context, args []string) error {
 		return matched || err != nil
 	})
 	connected := Poll(ctx, 50, 100*time.Millisecond, func() bool { return strings.Contains(ze.output.String(), "GoVPP connected") })
+	ready := waitForFile(ctx, readyPath, 100, 100*time.Millisecond)
+	if !ready {
+		bundle.stopRunningStub(false)
+		stopFixtureProcess(ze, 3*time.Second)
+		return fmt.Errorf("ze did not write %s (output=%s)", readyPath, ze.output.String())
+	}
 	stopFixtureProcess(ze, 3*time.Second)
+	bundle.stopRunningStub(false)
 	if scanErr != nil {
 		return scanErr
 	}
@@ -236,7 +239,7 @@ func vppBootDriver(ctx context.Context, args []string) error {
 	if !connected {
 		return errors.New("ze did not report GoVPP connected")
 	}
-	fmt.Fprintln(os.Stderr, "OK: handshake observed, ze connected via external stub")
+	fmt.Fprintln(os.Stderr, "OK: handshake observed, ze connected via managed stub")
 	return nil
 }
 
@@ -267,7 +270,7 @@ func vppRouteConfig(socket string, mpls, observer bool) string {
 	tb.Str("environment {\n}\n").Str(busBlock).
 		Str("bgp { peer peer1 { connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } } session { asn { local 1; remote 1; } router-id 1.2.3.4; family { ").
 		Str(families).
-		Str(" } capability { graceful-restart disable; } } behavior { group-updates disable; } } }\nvpp { enabled true; external true; api-socket ").
+		Str(" } capability { graceful-restart disable; } } behavior { group-updates disable; } } }\nvpp { enabled true; api-socket ").
 		Str(socket).Str(";").Str(vppExtra).Str(" }\n").Str(access).Str(fib)
 	return tb.String()
 }
@@ -293,14 +296,11 @@ func runVPPRouteProgramming(ctx context.Context, args []string, mpls bool) error
 		return err
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
-	stub, err := startVPPStub(ctx, socket, log, 30)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 30, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 	cwd, _ := os.Getwd()
 	// The MPLS script supplies an UPDATE only; its oracle is the actual stub
 	// route+label readback below. Check-mode route scripts still assert EOR.
@@ -313,9 +313,11 @@ func runVPPRouteProgramming(ctx context.Context, args []string, mpls bool) error
 		return err
 	}
 	defer stopFixtureProcess(peer, 2*time.Second)
-	ze, err := startVPPZe(ctx, vppRouteConfig(socket, mpls, false), map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir: dir, envLogVPP: logLevelInfo, envLogFIBVPP: logLevelDebug, envLogBGP: logLevelInfo, envTestBGPPort: strconv.Itoa(port),
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppRouteConfig(socket, mpls, false), zeEnv)
 	if err != nil {
 		return err
 	}
@@ -378,23 +380,22 @@ func vppLookupDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
-	stub, err := startVPPStub(ctx, socket, log, 30)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 30, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 	cwd, _ := os.Getwd()
 	peer, err := startVPPPeer(ctx, port, filepath.Join(cwd, "peer-script"), testpeer.ModeCheck)
 	if err != nil {
 		return err
 	}
 	defer stopFixtureProcess(peer, 2*time.Second)
-	ze, err := startVPPZe(ctx, vppRouteConfig(socket, false, true), map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir: dir, envLogVPP: logLevelInfo, "ze.log.iface": logLevelDebug, envTestBGPPort: strconv.Itoa(port),
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppRouteConfig(socket, false, true), zeEnv)
 	if err != nil {
 		return err
 	}
@@ -417,16 +418,17 @@ func vppIfaceDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
-	stub, err := startVPPStub(ctx, socket, log, 20)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 20, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
-	config := fmt.Sprintf("environment {\n}\nbgp { router-id 10.0.0.1; session { asn { local 65533; } } }\nvpp { enabled true; external true; api-socket %s; }\ninterface { backend vpp; }\n", socket)
-	ze, err := startVPPZe(ctx, config, map[string]string{envConfigDir: dir, envLogVPP: logLevelInfo, envLogInterface: logLevelInfo, envLogBGP: logLevelWarn})
+	defer bundle.stopRunningStub(false)
+	var cfgBuf textbuf.Buffer
+	cfgBuf.Str("environment {\n}\nbgp { router-id 10.0.0.1; session { asn { local 65533; } } }\nvpp { enabled true; api-socket ").
+		Str(socket).Str("; }\ninterface { backend vpp; }\n")
+	zeEnv := map[string]string{envConfigDir: dir, envLogVPP: logLevelInfo, envLogInterface: logLevelInfo, envLogBGP: logLevelWarn}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, cfgBuf.String(), zeEnv)
 	if err != nil {
 		return err
 	}
@@ -463,14 +465,11 @@ func vppFIBDummyDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
-	stub, err := startVPPStub(ctx, socket, log, 40)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 40, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 	cwd, _ := os.Getwd()
 	peer, err := startVPPPeer(ctx, bgpPort, filepath.Join(cwd, "peer-script"), testpeer.ModeCheck)
 	if err != nil {
@@ -486,7 +485,7 @@ func vppFIBDummyDriver(ctx context.Context, args []string) error {
 	cfgBuf.Str("bgp {\n\tpeer peer1 {\n\t\tconnection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }\n")
 	cfgBuf.Str("\t\tsession { asn { local 1; remote 1; } router-id 1.2.3.4; family { ipv4/unicast { prefix { maximum 10000; } } } capability { graceful-restart disable; } }\n")
 	cfgBuf.Str("\t\tbehavior { group-updates disable; }\n\t}\n}\n")
-	cfgBuf.Str("vpp { enabled true; external true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n")
+	cfgBuf.Str("vpp { enabled true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n")
 	cfgBuf.Str("connected {}\n")
 	cfgBuf.Str("interface { backend vpp; dummy vpp-route0 { unit 0 { ipv4 { address [ 10.0.0.2/24 ]; } } } }\n")
 	// Include a NeedsDataPlane producer (`static`) so the engine would auto-load
@@ -509,14 +508,16 @@ func vppFIBDummyDriver(ctx context.Context, args []string) error {
 		return fmt.Errorf("ze init failed: %w: %s", initErr, out)
 	}
 
-	ze, err := startVPPZe(ctx, cfg, map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir:         dir,
 		vppEnvXDGDataHome:    dir,
 		envLogVPP:            logLevelInfo,
 		envLogBGP:            logLevelInfo,
 		envTestBGPPort:       strconv.Itoa(bgpPort),
 		envSSHPasswordDotted: valueTestPassword,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, cfg, zeEnv)
 	if err != nil {
 		return err
 	}
@@ -584,47 +585,8 @@ func vppFIBDummyDriver(ctx context.Context, args []string) error {
 
 const (
 	vppConfigFileName = "vpp.conf"
-	vppStrictFlag     = "--strict"
 	vppUnhandledField = "unhandled"
 )
-
-// startStrictVPPStub starts `le test vpp stub` with `--strict` and waits for
-// its AF_UNIX socket to appear on disk.
-func startStrictVPPStub(ctx context.Context, socket, log string, deadline int, extra ...string) (*fixtureProcess, error) {
-	args := append([]string{vppStrictFlag}, extra...)
-	stub, err := startVPPStub(ctx, socket, log, deadline, args...)
-	if err != nil {
-		return nil, err
-	}
-	if !waitForFile(ctx, socket, WaitAttempts(20, 50*time.Millisecond, 100), 50*time.Millisecond) {
-		stopFixtureProcess(stub, 2*time.Second)
-		return nil, fmt.Errorf("strict VPP stub socket %s did not appear: %s", socket, stub.output.String())
-	}
-	return stub, nil
-}
-
-// stopStrictVPPStub sends SIGTERM to a --strict stub, requires exit status 0,
-// and verifies the JSONL log contains zero `"unhandled": true` records.
-func stopStrictVPPStub(stub *fixtureProcess, logPath string) error {
-	const grace = 2 * time.Second
-	if stub != nil && stub.command.Process != nil {
-		_ = syscall.Kill(-stub.command.Process.Pid, syscall.SIGTERM)
-		var status error
-		select {
-		case status = <-stub.done:
-			_ = stub.exit(status)
-		case <-time.After(grace):
-			_ = syscall.Kill(-stub.command.Process.Pid, syscall.SIGKILL)
-			status = <-stub.done
-			_ = stub.exit(status)
-			return fmt.Errorf("strict VPP stub did not exit within %s on SIGTERM: %s", grace, stub.output.String())
-		}
-		if status != nil {
-			return fmt.Errorf("strict VPP stub exited nonzero (%w): %s", status, stub.output.String())
-		}
-	}
-	return assertNoUnhandledVPPStub(logPath)
-}
 
 // assertNoUnhandledVPPStub fails if logPath records any `"unhandled": true` entry.
 func assertNoUnhandledVPPStub(logPath string) error {

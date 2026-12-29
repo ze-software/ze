@@ -17,18 +17,15 @@ import (
 
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/installlayout"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/version"
 )
 
 const (
-	envVPPSystemdMode = "ze.test.vpp.systemd"
-	envVPPSystemdRoot = "ze.test.vpp.systemd-root"
-	envVPPUnitName    = "ze.test.vpp.unit-name"
-
 	vppUnitTemplateFile    = "ze-vpp@.service"
 	vppPolkitRuleFile      = "50-ze-vpp.rules"
 	vppStartRecordFile     = "start-record"
@@ -38,49 +35,34 @@ const (
 	doctorDepFilesystem    = "filesystem"
 )
 
-var _ = env.MustRegister(env.EnvEntry{
-	Key:         envVPPSystemdMode,
-	Type:        envTypeString,
-	Description: "Override systemd unit supervision mode for tests (on, off)",
-	Private:     true,
-})
-
-var _ = env.MustRegister(env.EnvEntry{
-	Key:         envVPPSystemdRoot,
-	Type:        envTypeString,
-	Description: "Override root prefix for VPP systemd unit and polkit rule checks in tests",
-	Private:     true,
-})
-
-var _ = env.MustRegister(env.EnvEntry{
-	Key:         envVPPUnitName,
-	Type:        envTypeString,
-	Description: "Override ze-vpp@<release>.service unit name for tests",
-	Private:     true,
-})
-
 var (
-	detectVPPPlatformFn = host.DetectPlatform
-	systemdLookPathFn   = exec.LookPath
-	polkitVersionFn     = queryPolkitVersion
-	vppExecutableFn     = os.Executable
+	detectVPPPlatformFn    = host.DetectPlatform
+	systemdLookPathFn      = exec.LookPath
+	polkitVersionFn        = queryPolkitVersion
+	vppExecutableFn        = os.Executable
+	forcedVPPSystemdModeFn = forcedVPPSystemdMode
+	forcedVPPSystemdRootFn = forcedVPPSystemdRoot
+	forcedVPPUnitNameFn    = forcedVPPUnitName
+	checkVPPPrivilegesFn   = privilege.CheckPrivileges
+	vppHostGOOS            = runtime.GOOS
+	vppStatFn              = os.Stat
 )
 
 func vppSystemdRoot() string {
-	if root := strings.TrimSpace(env.Get(envVPPSystemdRoot)); root != "" {
+	if root := strings.TrimSpace(forcedVPPSystemdRootFn()); root != "" {
 		return filepath.Clean(root)
 	}
 	return "/"
 }
 
 func vppUsesSystemdUnit() bool {
-	switch strings.ToLower(strings.TrimSpace(env.Get(envVPPSystemdMode))) {
+	switch strings.ToLower(strings.TrimSpace(forcedVPPSystemdModeFn())) {
 	case "on", "true", "1":
 		return true
 	case "off", vppSystemdModeDisabled, "0":
 		return false
 	}
-	if runtime.GOOS != "linux" {
+	if vppHostGOOS != "linux" {
 		return false
 	}
 	platform, err := detectVPPPlatformFn()
@@ -95,7 +77,7 @@ func vppUsesSystemdUnit() bool {
 	root := vppSystemdRoot()
 	systemdRun := filepath.Join(root, "run", "systemd", "system")
 	// refuse-by-default: guards runConfiguredVPPWithRepair -- host without /run/systemd/system uses direct child supervision
-	if _, err := os.Stat(systemdRun); err != nil {
+	if _, err := vppStatFn(systemdRun); err != nil {
 		return false
 	}
 	// refuse-by-default: guards runConfiguredVPPWithRepair -- host without systemctl uses direct child supervision
@@ -103,6 +85,57 @@ func vppUsesSystemdUnit() bool {
 		return false
 	}
 	return true
+}
+
+func checkVPPStartMethodForCommit(settings *VPPSettings) error {
+	if settings == nil {
+		return nil
+	}
+	if !settings.Enabled {
+		return nil
+	}
+	if vppUsesSystemdUnit() {
+		if refusal := checkVPPUnitSetup(); refusal != nil {
+			return opererr.New(
+				refusal.Message,
+				"This host runs systemd, so Ze starts VPP through "+vppUnitTemplateFile+" rather than as a direct child.",
+				refusal.Fix,
+			)
+		}
+		return nil
+	}
+	return checkExecVPPCapabilities()
+}
+
+func checkExecVPPCapabilities() error {
+	if vppHostGOOS != "linux" {
+		return nil
+	}
+	if forcedVPPExecCapsOK() {
+		return nil
+	}
+	missingCaps, err := checkVPPPrivilegesFn()
+	if err != nil {
+		return opererr.New(
+			"cannot verify Linux capabilities required to start VPP directly: "+err.Error(),
+			"Direct VPP child supervision requires CAP_NET_ADMIN and CAP_NET_RAW.",
+			privilege.CapabilityRemedy("CAP_NET_ADMIN", "CAP_NET_RAW")+"; in a container add --cap-add=NET_ADMIN --cap-add=NET_RAW",
+		)
+	}
+	var missing []string
+	for _, capEntry := range missingCaps {
+		if capEntry.Name == "CAP_NET_ADMIN" || capEntry.Name == "CAP_NET_RAW" {
+			missing = append(missing, capEntry.Name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return opererr.New(
+		"VPP direct child supervision lacks "+strings.Join(missing, " and "),
+		"Starting VPP directly requires CAP_NET_ADMIN and CAP_NET_RAW (for DPDK/TAP and raw sockets).",
+		privilege.CapabilityRemedy(missing...)+"; in a container add --cap-add=NET_ADMIN --cap-add=NET_RAW",
+	)
 }
 
 func checkVPPUnitSetup() *bundleRefusalError {
@@ -214,7 +247,7 @@ func polkitSupportsJSRules(versionOutput string) (bool, error) {
 }
 
 func resolveVPPUnitName() (string, error) {
-	if override := strings.TrimSpace(env.Get(envVPPUnitName)); override != "" {
+	if override := strings.TrimSpace(forcedVPPUnitNameFn()); override != "" {
 		return override, nil
 	}
 	exe, err := vppExecutableFn()
@@ -290,7 +323,7 @@ func vppUnitDoctorCheck() diagnostic.DoctorCheck {
 			if treeErr != nil {
 				return findings
 			}
-			// refuse-by-default: guards vppUnitDoctorCheck -- absent, disabled, or external VPP needs no systemd unit check
+			// refuse-by-default: guards vppUnitDoctorCheck -- absent or disabled VPP needs no systemd unit check
 			if !ok {
 				return findings
 			}

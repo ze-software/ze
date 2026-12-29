@@ -21,7 +21,7 @@ func init() {
 	command.RegisterChildBoundary(cmdShowVPP)
 	command.RegisterShape([]string{cmdShowVPP}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowVPP},
-		command.ColumnOrder{showFieldEnabled, "external", "connected", "api-socket", "telemetry"},
+		command.ColumnOrder{showFieldEnabled, "start-method", "connected", "api-socket", "telemetry"},
 		command.ColumnOrder{"name", showFieldEnabled, "state", "last-poll", "last-error"},
 	)
 	command.RegisterAliases([]string{cmdShowVPP},

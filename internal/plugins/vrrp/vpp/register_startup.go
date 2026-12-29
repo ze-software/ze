@@ -32,7 +32,7 @@ func init() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:        codeDoctorVPPVRRPPlugin,
 		Title:       "VPP VRRP plugin not loaded",
-		Description: "VRRP groups under `interface backend vpp` are programmed through VPP's vrrp_plugin.so, and the running VPP does not answer for the binary APIs Ze uses from it. The check asks the VPP on the configured API socket, so a plugin file that is installed and not loaded is reported too. A VPP that Ze starts loads the plugin from the startup.conf Ze writes: when this code appears there, the installed VPP does not ship vrrp_plugin.so or is a release with other message layouts, so install VPP v26.06 with its plugins. For a VPP that something else starts (`vpp external true`), add `plugin vrrp_plugin.so { enable }` to the plugins section of its startup.conf and restart it. A socket that does not answer is a warning, because it does not show which plugins are loaded.",
+		Description: "VRRP groups under `interface backend vpp` are programmed through VPP's vrrp_plugin.so, and the running VPP does not answer for the binary APIs Ze uses from it. The check asks the VPP on the configured API socket, so a plugin file that is installed and not loaded is reported too. Ze loads the plugin from the startup.conf it writes for VPP (under exec or `ze-vpp@<release>.service`): when this code appears, the running VPP does not ship vrrp_plugin.so or has other message layouts, so ensure Ze runs its bundled VPP v26.06 (`ze doctor`). A socket that does not answer is a warning, because it does not show which plugins are loaded.",
 		Examples:    []string{"ze doctor", "ze show diagnostic " + codeDoctorVPPVRRPPlugin},
 		HostVerdict: true,
 	}); err != nil {

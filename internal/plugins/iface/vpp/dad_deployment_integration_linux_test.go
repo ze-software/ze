@@ -172,13 +172,13 @@ func TestVPPDHCPv6DADDeployment(t *testing.T) {
 	}
 
 	origLCP := getActiveLCPSettings
-	origExt := getActiveVPPExternal
+	origMethod := getActiveVPPStartMethod
 	t.Cleanup(func() {
 		getActiveLCPSettings = origLCP
-		getActiveVPPExternal = origExt
+		getActiveVPPStartMethod = origMethod
 	})
 	getActiveLCPSettings = func() (vppcomp.LCPSettings, bool) { return vppcomp.LCPSettings{Enabled: false}, true }
-	getActiveVPPExternal = func() (bool, bool) { return false, true }
+	getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return vppcomp.StartMethodExec, true }
 
 	// Wrap ch in channelSet so concurrent requests from the test polling loop
 	// and monitor's duplicate-removal worker never contend on one GoVPP channel.

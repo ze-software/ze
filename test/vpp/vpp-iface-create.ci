@@ -3,7 +3,7 @@
 #
 # Flow: the native driver starts two processes:
 #   1. vpp_stub on a per-test Unix socket with JSONL log.
-#   2. ze with vpp.external=true + vpp.api-socket=<sock> + interface.backend=vpp.
+#   2. ze with vpp.enabled=true + vpp.api-socket=<sock> + interface.backend=vpp.
 # Ze's iface component calls LoadBackend("vpp"), ifacevpp connects to the
 # stub, issues a SwInterfaceDump to populate its name map (the stub returns
 # control_ping synchronously -- the dump is empty but the handshake succeeds),

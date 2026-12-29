@@ -512,7 +512,7 @@ func TestDoctorLCPNetnsVPPElsewhere(t *testing.T) {
 	} {
 		t.Run(tc.title, func(t *testing.T) {
 			_, b := newPairVPP(t, vppcomp.LCPSettings{})
-			getActiveVPPExternal = func() (bool, bool) { return true, true }
+			getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return vppcomp.StartMethodSystemd, true }
 			vppPeerNetns = func() (vppcomp.PeerNetworkNamespace, error) { return tc.relation, tc.err }
 			previous := activeVPPBackend
 			activeVPPBackend = func() (*vppBackendImpl, bool) { return b, true }

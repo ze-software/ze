@@ -94,7 +94,7 @@ func TestParseHTTPResponseBodyAndPrometheusMetrics(t *testing.T) {
 func TestVPPTelemetryConfigRendering(t *testing.T) {
 	defaultCfg := vppTelemetryConfig(telConfigSpec{withWorker: true})
 	for _, want := range []string{
-		"external false;",
+		"enabled true;",
 		"workers 1;",
 		"poll-sleep 1ms;",
 		"main-core 0;",
@@ -188,7 +188,7 @@ func TestVPPTelemetryOraclesAndErrorDelta(t *testing.T) {
 		{Name: "workers", Enabled: false, State: telStateDisabled},
 	}
 	step1Tel := telShowTelemetryStatus{Connected: true, PollInterval: 1, PerNodeCounters: false, Groups: step1Groups}
-	step1Show := telShowVPPStatus{Enabled: true, External: false, Connected: true, Telemetry: step1Tel}
+	step1Show := telShowVPPStatus{Enabled: true, StartMethod: "exec", Connected: true, Telemetry: step1Tel}
 	if fault := telStep1ShowFault(step1Show, step1Tel); fault != "" {
 		t.Fatalf("telStep1ShowFault rejected valid step1 show: %s", fault)
 	}

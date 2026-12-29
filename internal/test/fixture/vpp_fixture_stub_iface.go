@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,39 +18,40 @@ import (
 )
 
 const (
-	vppMsgCreateLoop        = "create_loopback"
-	vppMsgSetMTU            = "sw_interface_set_mtu"
-	vppMsgAddDelAddr        = "sw_interface_add_del_address"
-	vppMsgIfaceDump         = "sw_interface_dump"
-	vppMsgWantIfaceEvents   = "want_interface_events"
-	vppMsgGREAddDel         = "gre_tunnel_add_del"
-	vppMsgGREDump           = "gre_tunnel_dump"
-	vppMsgIPIPAdd           = "ipip_add_tunnel"
-	vppMsgIPIPDel           = "ipip_del_tunnel"
-	vppMsgIPIPDump          = "ipip_tunnel_dump"
-	vppMsgVXLANAddDel       = "vxlan_add_del_tunnel_v3"
-	vppMsgVXLANDump         = "vxlan_tunnel_v2_dump"
-	vppMsgWGCreate          = "wireguard_interface_create"
-	vppMsgWGDelete          = "wireguard_interface_delete"
-	vppMsgWGPeerAdd         = "wireguard_peer_add"
-	vppMsgWGPeerRemove      = "wireguard_peer_remove"
-	vppMsgWGIfaceDump       = "wireguard_interface_dump"
-	vppMsgWGPeersDump       = "wireguard_peers_dump"
-	vppMsgSpanEnableDisable = "sw_interface_span_enable_disable"
-	vppMsgLCPAddDel         = "lcp_itf_pair_add_del"
-	vppMsgLCPGetV2          = "lcp_itf_pair_get_v2"
-	vppFieldIsAdd           = "is_add"
-	vppFieldMTU             = "mtu"
-	vppFieldHasPrivateKey   = "has_private_key"
-	vppFieldHasPublicKey    = "has_public_key"
-	vppFieldPeerIndex       = "peer_index"
-	vppFieldHostIfName      = "host_if_name"
-	vppFieldVNI             = "vni"
-	vppStubIfacePollDelay   = 100 * time.Millisecond
-	vppStubIfaceNameLo0     = "lo0"
-	vppStubWGPrivateKey     = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
-	vppStubWGPrivateKeyHex  = "0101010101010101"
-	vppStubWGPeerPublicKey  = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
+	vppMsgCreateLoop         = "create_loopback"
+	vppMsgSetMTU             = "sw_interface_set_mtu"
+	vppMsgAddDelAddr         = "sw_interface_add_del_address"
+	vppMsgIfaceDump          = "sw_interface_dump"
+	vppMsgWantIfaceEvents    = "want_interface_events"
+	vppMsgGREAddDel          = "gre_tunnel_add_del"
+	vppMsgGREDump            = "gre_tunnel_dump"
+	vppMsgIPIPAdd            = "ipip_add_tunnel"
+	vppMsgIPIPDel            = "ipip_del_tunnel"
+	vppMsgIPIPDump           = "ipip_tunnel_dump"
+	vppMsgVXLANAddDel        = "vxlan_add_del_tunnel_v3"
+	vppMsgVXLANDump          = "vxlan_tunnel_v2_dump"
+	vppMsgWGCreate           = "wireguard_interface_create"
+	vppMsgWGDelete           = "wireguard_interface_delete"
+	vppMsgWGPeerAdd          = "wireguard_peer_add"
+	vppMsgWGPeerRemove       = "wireguard_peer_remove"
+	vppMsgWGIfaceDump        = "wireguard_interface_dump"
+	vppMsgWGPeersDump        = "wireguard_peers_dump"
+	vppMsgSpanEnableDisable  = "sw_interface_span_enable_disable"
+	vppMsgLCPAddDel          = "lcp_itf_pair_add_del"
+	vppMsgLCPGetV2           = "lcp_itf_pair_get_v2"
+	vppFieldIsAdd            = "is_add"
+	vppFieldMTU              = "mtu"
+	vppFieldHasPrivateKey    = "has_private_key"
+	vppFieldHasPublicKey     = "has_public_key"
+	vppFieldPeerIndex        = "peer_index"
+	vppFieldHostIfName       = "host_if_name"
+	vppFieldVNI              = "vni"
+	vppStubIfacePollDelay    = 100 * time.Millisecond
+	vppStubIfaceNameLo0      = "lo0"
+	vppStubIfaceTunnelMTURef = "10.30.0.2"
+	vppStubWGPrivateKey      = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+	vppStubWGPrivateKeyHex   = "0101010101010101"
+	vppStubWGPeerPublicKey   = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
 )
 
 func vppBoolField(entry plugin16VPPEntry, key string) (bool, bool) {
@@ -108,15 +111,28 @@ type vppIfaceConfigOpts struct {
 	sshPort         int
 	lcpEnabled      bool
 	wireguardPlugin bool
+	mtuReference    string
 }
 
 func appendVPPEnvAndSSHHeader(tb *textbuf.Buffer, sshPort int) {
+	appendVPPEnvHeader(tb, sshPort, "")
+}
+
+func appendVPPEnvHeader(tb *textbuf.Buffer, sshPort int, mtuReference string) {
 	if sshPort > 0 {
 		tb.Str("system {\n\tauthentication {\n\t\tuser ").Str(vppBatchingAdminUser).
 			Str(" {\n\t\t\tpassword \"").Str(lsTestPasswordHash).
 			Str("\";\n\t\t}\n\t}\n}\nenvironment {\n\tssh {\n\t\tenabled true;\n\t\tserver main {\n\t\t\tip ").
 			Str(addrLoopback).Str(";\n\t\t\tport ").Int(int64(sshPort)).
-			Str(";\n\t\t}\n\t}\n}\n\n")
+			Str(";\n\t\t}\n\t}\n")
+		if mtuReference != "" {
+			tb.Str("\tmtu {\n\t\treference-address ").Str(mtuReference).Str(";\n\t}\n")
+		}
+		tb.Str("}\n\n")
+		return
+	}
+	if mtuReference != "" {
+		tb.Str("environment {\n\tmtu {\n\t\treference-address ").Str(mtuReference).Str(";\n\t}\n}\n\n")
 		return
 	}
 	tb.Str("environment {\n}\n\n")
@@ -124,9 +140,9 @@ func appendVPPEnvAndSSHHeader(tb *textbuf.Buffer, sshPort int) {
 
 func vppIfaceBaseConfig(socket string, opts vppIfaceConfigOpts, body string) string {
 	var tb textbuf.Buffer
-	appendVPPEnvAndSSHHeader(&tb, opts.sshPort)
+	appendVPPEnvHeader(&tb, opts.sshPort, opts.mtuReference)
 	tb.Str("bgp {\n\trouter-id 10.0.0.1;\n\tsession { asn { local 65533; } }\n}\n\n")
-	tb.Str("vpp {\n\tenabled true;\n\texternal true;\n\tapi-socket ").Str(socket).
+	tb.Str("vpp {\n\tenabled true;\n\tapi-socket ").Str(socket).
 		Str(";\n\tlcp { enabled ")
 	if opts.lcpEnabled {
 		tb.Str("true")
@@ -139,6 +155,15 @@ func vppIfaceBaseConfig(socket string, opts vppIfaceConfigOpts, body string) str
 	}
 	tb.Str("}\n\n").Str(body)
 	return tb.String()
+}
+
+func vppBundleZeEnv(bundle *vppStubBundle, overrides map[string]string) map[string]string {
+	merged := make(map[string]string, len(overrides)+4)
+	if bundle != nil {
+		maps.Copy(merged, bundle.envValues())
+	}
+	maps.Copy(merged, overrides)
+	return merged
 }
 
 // vppIfaceLoopbackStubDriver exercises dummy loopback create, MTU, flags,
@@ -157,11 +182,11 @@ func vppIfaceLoopbackStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 60)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 60, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
 	if err != nil {
@@ -180,7 +205,7 @@ func vppIfaceLoopbackStubDriver(ctx context.Context, args []string) error {
 	}
 }
 `)
-	ze, err := startVPPZe(ctx, cfg, map[string]string{
+	ze, err := startVPPZe(ctx, cfg, vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:         dir,
 		vppEnvXDGDataHome:    dir,
 		envLogVPP:            logLevelInfo,
@@ -188,7 +213,7 @@ func vppIfaceLoopbackStubDriver(ctx context.Context, args []string) error {
 		envLogBGP:            logLevelWarn,
 		envSSHPasswordDotted: valueTestPassword,
 		envSSHUsername:       vppBatchingAdminUser,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -253,7 +278,8 @@ func vppIfaceLoopbackStubDriver(ctx context.Context, args []string) error {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: dummy loopback lifecycle, MTU, flags, address, and sw_interface_dump verified with zero unhandled")
@@ -272,13 +298,13 @@ func vppIfaceTunnelStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
-	tunnelsBody := `interface {
+	tunnelsStanzas := `interface {
 	backend vpp;
 	dummy lo0 {
 		unit 0 {
@@ -326,20 +352,43 @@ func vppIfaceTunnelStubDriver(ctx context.Context, args []string) error {
 				address [ 10.33.0.1/30 ];
 			}
 		}
+	}`
+	tunnelsBody := tunnelsStanzas + "\n}\n"
+	tunnelsReloadBody := tunnelsStanzas + `
+	dummy lo-reload {
+		unit 0 {
+			ipv4 {
+				address [ 10.39.0.1/24 ];
+			}
+		}
 	}
 }
 `
-	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, tunnelsBody), map[string]string{
+	loginCfg, err := vppForwardingShowLogin(ctx)
+	if err != nil {
+		return err
+	}
+	readyFile := filepath.Join(dir, "ready")
+	sshAddrFile := filepath.Join(dir, "ssh.addr")
+	tunnelsConfig := vppIfaceBaseConfig(socket, vppIfaceConfigOpts{mtuReference: vppStubIfaceTunnelMTURef}, tunnelsBody) + loginCfg
+	ze, err := startVPPZe(ctx, tunnelsConfig, vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:    dir,
+		envReadyFile:    readyFile,
+		envSSHEphemeral: sshAddrFile,
 		envLogVPP:       logLevelInfo,
 		envLogInterface: logLevelInfo,
 		envLogBGP:       logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return err
 	}
 	defer stopFixtureProcess(ze, 3*time.Second)
 
+	for _, file := range []string{readyFile, sshAddrFile} {
+		if !waitForFile(ctx, file, WaitAttempts(30, vppStubIfacePollDelay, 250), vppStubIfacePollDelay) {
+			return fmt.Errorf("ze did not write %s (output=%s)", file, ze.output.String())
+		}
+	}
 	if err := vppWaitConnected(ctx, ze, log); err != nil {
 		return err
 	}
@@ -372,37 +421,49 @@ func vppIfaceTunnelStubDriver(ctx context.Context, args []string) error {
 		return fmt.Errorf("expected distinct non-zero sw_if_index values: gre=%d ipip=%d vxlan=%d", greIdx, ipipIdx, vxlanIdx)
 	}
 
-	// Restart ze against the same stateful VPP stub so keepTunnelLocked
-	// reconciles existing tunnels via gre_tunnel_dump / ipip_tunnel_dump / vxlan_tunnel_v2_dump.
-	stopFixtureProcess(ze, 3*time.Second)
-	beforeKeep, err := plugin16ReadVPPLog(log)
+	// Reload on the live daemon + live stub adding an unrelated loopback (no
+	// duplicate tunnel creates), then query `show mtu` over SSH so GetTunnelInfo
+	// exercises gre_tunnel_dump / ipip_tunnel_dump / vxlan_tunnel_v2_dump.
+	beforeReload, err := plugin16ReadVPPLog(log)
 	if err != nil {
 		return err
 	}
-	keepOffset := len(beforeKeep)
-	ze2, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, tunnelsBody), map[string]string{
-		envConfigDir:    dir,
-		envLogVPP:       logLevelInfo,
-		envLogInterface: logLevelInfo,
-		envLogBGP:       logLevelWarn,
+	reloadOff := len(beforeReload)
+	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{mtuReference: vppStubIfaceTunnelMTURef}, tunnelsReloadBody)+loginCfg, false); err != nil {
+		return err
+	}
+	rawAddr, err := os.ReadFile(sshAddrFile) //nolint:gosec // fixture-owned ephemeral SSH address file
+	if err != nil {
+		return err
+	}
+	sshHost, sshPort, err := net.SplitHostPort(strings.TrimSpace(string(rawAddr)))
+	if err != nil {
+		return fmt.Errorf("parse ssh address %q: %w", rawAddr, err)
+	}
+	cliEnv := childEnvironment(daemonEnvironment(os.Environ(), dir, daemonStoreMemory), map[string]string{
+		vppEnvXDGDataHome: dir,
+		envSSHHost:        sshHost,
+		envSSHPort:        sshPort,
+		envSSHUsername:    vppForwardingShowUser,
+		envSSHPassword:    valueSecret,
 	})
-	if err != nil {
-		return err
-	}
-	defer stopFixtureProcess(ze2, 3*time.Second)
-	if err := vppWaitConnected(ctx, ze2, log); err != nil {
-		return err
+	if code, stdout, stderr, runErr := runCaptured(ctx, cliEnv, "", "ze", "cli", "-c", "show mtu"); runErr != nil {
+		return fmt.Errorf("show mtu: %w (%s)", runErr, stderr)
+	} else if code != 0 {
+		return fmt.Errorf("show mtu exited %d: %s%s", code, stdout, stderr)
 	}
 	for _, msg := range []string{vppMsgGREDump, vppMsgIPIPDump, vppMsgVXLANDump} {
 		target := msg
-		if _, err := vppWaitEntryAfter(ctx, log, keepOffset, 15, 100, target, func(e plugin16VPPEntry) bool {
+		if _, err := vppWaitEntryAfter(ctx, log, reloadOff, 15, 100, target, func(e plugin16VPPEntry) bool {
 			return e.Message == target
 		}); err != nil {
 			return err
 		}
 	}
 
-	// Reload removing all three tunnels and verify clean deletion.
+	// Reload removing gre0, ipip0, and vxlan0 while keeping replacement GRE and
+	// VXLAN tunnels so gre_plugin.so and vxlan_plugin.so stay loaded without a
+	// VPP manager restart.
 	beforeDel, err := plugin16ReadVPPLog(log)
 	if err != nil {
 		return err
@@ -417,9 +478,36 @@ func vppIfaceTunnelStubDriver(ctx context.Context, args []string) error {
 			}
 		}
 	}
+	tunnel gre1 {
+		encapsulation {
+			gre {
+				local { ip 10.30.0.1; }
+				remote { ip 10.30.0.5; }
+			}
+		}
+		unit 0 {
+			ipv4 {
+				address [ 10.34.0.1/30 ];
+			}
+		}
+	}
+	tunnel vxlan1 {
+		encapsulation {
+			vxlan {
+				local { ip 10.30.0.1; }
+				remote { ip 10.30.0.6; }
+				vni 200;
+			}
+		}
+		unit 0 {
+			ipv4 {
+				address [ 10.35.0.1/30 ];
+			}
+		}
+	}
 }
 `
-	if err := vppReloadConfig(ctx, ze2, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, noTunnelsBody), false); err != nil {
+	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{mtuReference: vppStubIfaceTunnelMTURef}, noTunnelsBody)+loginCfg, false); err != nil {
 		return err
 	}
 	if _, err := vppWaitEntryAfter(ctx, log, delOffset, 15, 100, "gre delete", func(e plugin16VPPEntry) bool {
@@ -440,8 +528,9 @@ func vppIfaceTunnelStubDriver(ctx context.Context, args []string) error {
 		return err
 	}
 
-	stopFixtureProcess(ze2, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	stopFixtureProcess(ze, 3*time.Second)
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: GRE, IPIP, and VXLAN create, dump reconciliation, and delete verified with zero unhandled")
@@ -460,29 +549,34 @@ func vppIfaceWireguardStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	var wgBuf textbuf.Buffer
 	wgBuf.Str("interface {\n\tbackend vpp;\n\tdummy lo0 {\n\t\tunit 0 {\n\t\t\tipv4 {\n\t\t\t\taddress [ 10.40.0.1/24 ];\n\t\t\t}\n\t\t}\n\t}\n\twireguard wg0 {\n\t\tsource-address 10.40.0.1;\n\t\tlisten-port 51820;\n\t\tprivate-key ").
 		Quoted(vppStubWGPrivateKey).Str(";\n\t\tpeer p1 {\n\t\t\tpublic-key ").
-		Quoted(vppStubWGPeerPublicKey).Str(";\n\t\t\tendpoint {\n\t\t\t\tip 10.40.0.2;\n\t\t\t\tport 51820;\n\t\t\t}\n\t\t\tallowed-ips [ 10.41.0.0/24 ];\n\t\t}\n\t}\n}\n")
-	wgBody := wgBuf.String()
+		Quoted(vppStubWGPeerPublicKey).Str(";\n\t\t\tendpoint {\n\t\t\t\tip 10.40.0.2;\n\t\t\t\tport 51820;\n\t\t\t}\n\t\t\tallowed-ips [ 10.41.0.0/24 ];\n\t\t}\n\t}\n")
+	wgBody := wgBuf.String() + "}\n"
 
-	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, wgBody), map[string]string{
+	readyFile := filepath.Join(dir, "ready")
+	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, wgBody), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:    dir,
+		envReadyFile:    readyFile,
 		envLogVPP:       logLevelInfo,
 		envLogInterface: logLevelInfo,
 		envLogBGP:       logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return err
 	}
 	defer stopFixtureProcess(ze, 3*time.Second)
 
+	if !waitForFile(ctx, readyFile, WaitAttempts(30, vppStubIfacePollDelay, 250), vppStubIfacePollDelay) {
+		return fmt.Errorf("ze did not write %s (output=%s)", readyFile, ze.output.String())
+	}
 	if err := vppWaitConnected(ctx, ze, log); err != nil {
 		return err
 	}
@@ -500,37 +594,9 @@ func vppIfaceWireguardStubDriver(ctx context.Context, args []string) error {
 		return err
 	}
 
-	// Restart ze against the same stateful VPP stub so ensureWireguardInterfaceLocked
-	// reconciles wg0 and p1 via wireguard_interface_dump and wireguard_peers_dump.
-	stopFixtureProcess(ze, 3*time.Second)
-	beforeKeep, err := plugin16ReadVPPLog(log)
-	if err != nil {
-		return err
-	}
-	keepOffset := len(beforeKeep)
-	ze2, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, wgBody), map[string]string{
-		envConfigDir:    dir,
-		envLogVPP:       logLevelInfo,
-		envLogInterface: logLevelInfo,
-		envLogBGP:       logLevelWarn,
-	})
-	if err != nil {
-		return err
-	}
-	defer stopFixtureProcess(ze2, 3*time.Second)
-	if err := vppWaitConnected(ctx, ze2, log); err != nil {
-		return err
-	}
-	for _, msg := range []string{vppMsgWGIfaceDump, vppMsgWGPeersDump} {
-		target := msg
-		if _, err := vppWaitEntryAfter(ctx, log, keepOffset, 15, 100, target, func(e plugin16VPPEntry) bool {
-			return e.Message == target
-		}); err != nil {
-			return err
-		}
-	}
-
-	// Reload removing peer p1 while keeping wg0 -> assert wireguard_peer_remove.
+	// Reload removing peer p1 while keeping wg0 -> wireguardNeedsWrite exercises
+	// wireguard_interface_dump and wireguard_peers_dump, then ConfigureWireguardDevice
+	// issues wireguard_peer_remove.
 	beforePeerDel, err := plugin16ReadVPPLog(log)
 	if err != nil {
 		return err
@@ -539,13 +605,16 @@ func vppIfaceWireguardStubDriver(ctx context.Context, args []string) error {
 	var noPeerBuf textbuf.Buffer
 	noPeerBuf.Str("interface {\n\tbackend vpp;\n\tdummy lo0 {\n\t\tunit 0 {\n\t\t\tipv4 {\n\t\t\t\taddress [ 10.40.0.1/24 ];\n\t\t\t}\n\t\t}\n\t}\n\twireguard wg0 {\n\t\tsource-address 10.40.0.1;\n\t\tlisten-port 51820;\n\t\tprivate-key ").
 		Quoted(vppStubWGPrivateKey).Str(";\n\t}\n}\n")
-	if err := vppReloadConfig(ctx, ze2, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, noPeerBuf.String()), false); err != nil {
+	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, noPeerBuf.String()), false); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, peerDelOffset, 15, 100, vppMsgWGPeerRemove, func(e plugin16VPPEntry) bool {
-		return e.Message == vppMsgWGPeerRemove
-	}); err != nil {
-		return err
+	for _, msg := range []string{vppMsgWGIfaceDump, vppMsgWGPeersDump, vppMsgWGPeerRemove} {
+		target := msg
+		if _, err := vppWaitEntryAfter(ctx, log, peerDelOffset, 15, 100, target, func(e plugin16VPPEntry) bool {
+			return e.Message == target
+		}); err != nil {
+			return err
+		}
 	}
 
 	// Reload removing wg0 completely -> assert wireguard_interface_delete.
@@ -565,7 +634,7 @@ func vppIfaceWireguardStubDriver(ctx context.Context, args []string) error {
 	}
 }
 `
-	if err := vppReloadConfig(ctx, ze2, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, noWGBody), false); err != nil {
+	if err := vppReloadConfig(ctx, ze, dir, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, noWGBody), false); err != nil {
 		return err
 	}
 	if _, err := vppWaitEntryAfter(ctx, log, delOffset, 15, 100, vppMsgWGDelete, func(e plugin16VPPEntry) bool {
@@ -574,14 +643,15 @@ func vppIfaceWireguardStubDriver(ctx context.Context, args []string) error {
 		return err
 	}
 
-	stopFixtureProcess(ze2, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	stopFixtureProcess(ze, 3*time.Second)
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 
-	rawLog, err := os.ReadFile(log) //nolint:gosec // fixture scratch log
-	if err != nil {
-		return err
+	rawLog, readErr := os.ReadFile(log) //nolint:gosec // fixture scratch log
+	if readErr != nil {
+		return readErr
 	}
 	logText := string(rawLog)
 	if strings.Contains(logText, vppStubWGPrivateKey) {
@@ -606,11 +676,11 @@ func vppIfaceMirrorLCPStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 60)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 60, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	mirrorBody := `interface {
 	backend vpp;
@@ -633,12 +703,12 @@ func vppIfaceMirrorLCPStubDriver(ctx context.Context, args []string) error {
 	}
 }
 `
-	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{lcpEnabled: true}, mirrorBody), map[string]string{
+	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{lcpEnabled: true}, mirrorBody), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:    dir,
 		envLogVPP:       logLevelInfo,
 		envLogInterface: logLevelInfo,
 		envLogBGP:       logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -666,7 +736,8 @@ func vppIfaceMirrorLCPStubDriver(ctx context.Context, args []string) error {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: SPAN mirror and LCP pair add/get verified with zero unhandled")
@@ -685,11 +756,11 @@ func vppIfaceMonitorEventStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	eventLog := filepath.Join(dir, "iface-events.jsonl")
 	var busBuf textbuf.Buffer
@@ -720,12 +791,12 @@ func vppIfaceMonitorEventStubDriver(ctx context.Context, args []string) error {
 	}
 }
 `
-	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, downBody), map[string]string{
+	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, downBody), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:    dir,
 		envLogVPP:       logLevelInfo,
 		envLogInterface: logLevelInfo,
 		envLogBGP:       logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -784,7 +855,8 @@ func vppIfaceMonitorEventStubDriver(ctx context.Context, args []string) error {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: want_interface_events armed and sw_interface_event interface/up propagation verified with zero unhandled")

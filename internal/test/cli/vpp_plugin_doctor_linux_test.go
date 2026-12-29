@@ -110,7 +110,7 @@ func parseVPPDoctorTree(t *testing.T, socket, block string) *config.Tree {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := config.NewParser(schema).Parse("vpp { enabled true; external true; api-socket " + socket + "; } " + block)
+	tree, err := config.NewParser(schema).Parse("vpp { enabled true; api-socket " + socket + "; } " + block)
 	if err != nil {
 		t.Fatal(err)
 	}

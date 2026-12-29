@@ -2,7 +2,7 @@
 #       DEAG OpPop in MPLS table 0, and `show mpls forwarding` readback.
 #
 # Question: Against the VPP binary-API stub (`le test vpp stub`), when a live
-#           Ze daemon runs with `vpp.external`, `interface { backend vpp; }`,
+#           Ze daemon runs with `vpp enabled`, `interface { backend vpp; }`,
 #           `rib`, SSH login, and an external plugin installing (a) a table-254
 #           labeled transport route plus a table-1000 VRF route (`Labels: [200]`,
 #           `NextHopTableID: 254`) and (b) a VRF 1000 `OpPop` `(mpls-fib, entry)`,

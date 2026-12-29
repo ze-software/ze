@@ -166,40 +166,34 @@ func TestVPPManagedBootstrapFailureStopsActivation(t *testing.T) {
 	}
 }
 
-// Missing optional leaf and external mode keep their existing activation;
-// the supervisor's configured file is neither opened nor sent to native VPP.
+// Missing optional leaf keeps its existing activation; no optional file is
+// opened or sent to native VPP.
 func TestVPPManagedBootstrapOptionalAndExternalNoop(t *testing.T) {
-	for _, external := range []bool{false, true} {
-		t.Run(map[bool]string{false: "absent", true: "external"}[external], func(t *testing.T) {
-			manager := runtimeStatsTestManager(t)
-			stream := &startupCLITestStream{reply: &startupCLIReply{}}
-			owner, transport := startupCLITestOwner(t, stream)
-			manager.connector = physicalFixtureConnector(t, owner)
-			manager.settings.Enabled = true
-			manager.settings.External = external
-			if external {
-				manager.settings.StartupCLIFile = "/unreadable/supervisor.cli"
-			}
-			calls := 0
-			lease, err := manager.activateManagedRuntime(t.Context(), managedConnection{}, func(string) (runtimeStatsClient, error) {
-				calls++
-				return &runtimeStatsTestClient{peer: newRuntimeStatsTestPeer(t)}, nil
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if lease == nil {
-				t.Fatal("existing default activation refused")
-			}
-			lease.Close()
-			if calls != 1 {
-				t.Fatal("existing runtime activation count", calls)
-			}
-			if transport.streams.Load() != 0 {
-				t.Fatal("absent or externally owned file executed")
-			}
+	t.Run("absent", func(t *testing.T) {
+		manager := runtimeStatsTestManager(t)
+		stream := &startupCLITestStream{reply: &startupCLIReply{}}
+		owner, transport := startupCLITestOwner(t, stream)
+		manager.connector = physicalFixtureConnector(t, owner)
+		manager.settings.Enabled = true
+		calls := 0
+		lease, err := manager.activateManagedRuntime(t.Context(), managedConnection{}, func(string) (runtimeStatsClient, error) {
+			calls++
+			return &runtimeStatsTestClient{peer: newRuntimeStatsTestPeer(t)}, nil
 		})
-	}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lease == nil {
+			t.Fatal("existing default activation refused")
+		}
+		lease.Close()
+		if calls != 1 {
+			t.Fatal("existing runtime activation count", calls)
+		}
+		if transport.streams.Load() != 0 {
+			t.Fatal("absent optional file executed")
+		}
+	})
 }
 
 // A physical binding belongs to exactly its connector and a live nonzero

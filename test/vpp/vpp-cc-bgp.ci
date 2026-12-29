@@ -30,7 +30,6 @@ option=env:var=ze.test.kernelcap.force:value=iface-vrf=present
 tmpfs=cc-bgp-valid.conf:terminator=EOF_CC_BGP_OK
 vpp {
 	enabled true;
-	external true;
 	lcp {
 		enabled true;
 	}
@@ -124,7 +123,6 @@ EOF_CC_BGP_OK
 tmpfs=cc-bgp-lcp-disabled.conf:terminator=EOF_CC_BGP_NO_LCP
 vpp {
 	enabled true;
-	external true;
 	lcp {
 		enabled false;
 	}
@@ -190,7 +188,6 @@ EOF_CC_BGP_NO_LCP
 tmpfs=cc-bgp-netns-set.conf:terminator=EOF_CC_BGP_NETNS
 vpp {
 	enabled true;
-	external true;
 	lcp {
 		enabled true;
 		netns dataplane;
@@ -257,7 +254,6 @@ EOF_CC_BGP_NETNS
 tmpfs=cc-bgp-bridged-refused.conf:terminator=EOF_CC_BGP_BR
 vpp {
 	enabled true;
-	external true;
 	lcp {
 		enabled true;
 	}

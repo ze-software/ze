@@ -29,7 +29,7 @@ func vppRouteTableConfig(socket, logPath string, mainTable uint32) string {
 		Str("    endpoint route-table {\n        external { run \"le test fixture vpp/vpp-fib-vrf-table-producer ").
 		Str(logPath).Byte(' ').Uint32(mainTable).
 		Str("\"; }\n        encoding json;\n    }\n}\n").
-		Str("vpp { enabled true; external true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
+		Str("vpp { enabled true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
 		Str("interface { backend vpp; }\n").
 		Str("fib { vpp { ")
 	if mainTable != 0 {
@@ -62,19 +62,18 @@ func vppRouteTableDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
-	stub, err := startVPPStub(ctx, socket, logPath, 60)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, 60, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
-	ze, err := startVPPZe(ctx, vppRouteTableConfig(socket, logPath, mainTable), map[string]string{
+	defer bundle.stopRunningStub(false)
+	zeEnv := map[string]string{
 		envConfigDir: dir,
 		envLogVPP:    logLevelInfo,
 		envLogFIBVPP: logLevelDebug,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppRouteTableConfig(socket, logPath, mainTable), zeEnv)
 	if err != nil {
 		return err
 	}

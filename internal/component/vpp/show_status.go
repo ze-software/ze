@@ -31,11 +31,11 @@ const (
 // REST, gRPC, and MCP render identical payloads through ApplyPipes.
 type VPPStatusPayload struct {
 	plugin.DataMarker
-	Enabled   bool               `json:"enabled"`
-	External  bool               `json:"external"`
-	Connected bool               `json:"connected"`
-	APISocket string             `json:"api-socket"`
-	Telemetry VPPTelemetryStatus `json:"telemetry"`
+	Enabled     bool               `json:"enabled"`
+	StartMethod string             `json:"start-method"`
+	Connected   bool               `json:"connected"`
+	APISocket   string             `json:"api-socket"`
+	Telemetry   VPPTelemetryStatus `json:"telemetry"`
 }
 
 // VPPTelemetryStatus describes VPP stats-segment telemetry connectivity,
@@ -160,16 +160,18 @@ func handleShowVPP(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*
 func buildVPPStatusPayload(settings *VPPSettings, conn *Connector, statsConnected bool,
 	liveSnapshot *VPPTelemetryStatus) VPPStatusPayload {
 	enabled := false
-	external := false
+	startMethod := StartMethodNone
 	connected := false
 	apiSocket := defaultVPPAPISocket
 
 	if settings != nil {
 		enabled = settings.Enabled
-		external = settings.External
 		if settings.APISocket != "" {
 			apiSocket = settings.APISocket
 		}
+	}
+	if method, active := GetActiveVPPStartMethod(); active {
+		startMethod = method
 	}
 	if conn != nil {
 		connected = conn.IsConnected()
@@ -178,7 +180,6 @@ func buildVPPStatusPayload(settings *VPPSettings, conn *Connector, statsConnecte
 		}
 		if settings == nil {
 			enabled = true
-			external, _ = GetActiveVPPExternal()
 		}
 	}
 
@@ -194,11 +195,11 @@ func buildVPPStatusPayload(settings *VPPSettings, conn *Connector, statsConnecte
 	}
 
 	return VPPStatusPayload{
-		Enabled:   enabled,
-		External:  external,
-		Connected: connected,
-		APISocket: apiSocket,
-		Telemetry: telemetry,
+		Enabled:     enabled,
+		StartMethod: string(startMethod),
+		Connected:   connected,
+		APISocket:   apiSocket,
+		Telemetry:   telemetry,
 	}
 }
 

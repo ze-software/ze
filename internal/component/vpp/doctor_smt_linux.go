@@ -40,7 +40,7 @@ func checkVPPSMTSiblings(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 			Fix:      validateCmd,
 		}}
 	}
-	// refuse-by-default: guards vppSMTSiblingsDoctorCheck -- absent, disabled, or external VPP needs no SMT sibling check
+	// refuse-by-default: guards vppSMTSiblingsDoctorCheck -- absent or disabled VPP needs no SMT sibling check
 	if !ok {
 		return nil
 	}

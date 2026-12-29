@@ -90,7 +90,6 @@ func bgpVPPBlock(lcp string) string { return bgpVPPBlockWith(lcp, "vpp { }") }
 func bgpVPPBlockWith(lcp, fib string) string {
 	return joined(`vpp {
     enabled true;
-    external true;
     api-socket /run/vpp/api.sock;
     stats { socket-path /run/vpp/stats.sock; }
     plugins { wireguard true; }

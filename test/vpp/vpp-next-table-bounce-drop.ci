@@ -28,7 +28,6 @@ option=env:var=XDG_DATA_HOME:value=.
 tmpfs=exact-cycle-vpp.conf:refused=config-validator-unavailable:terminator=EOF_CYCLE_VPP
 vpp {
 	enabled true;
-	external true;
 }
 interface {
 	backend vpp;

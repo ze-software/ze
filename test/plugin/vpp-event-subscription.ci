@@ -1,0 +1,26 @@
+# Test: external plugin subscribes to all 7 VPP lifecycle events and observes vpp:disconnected and vpp:reconnected.
+#
+# Question: when an external SDK plugin declares subscriptions to all 7 `vpp`
+#           events (`connected`, `disconnected`, `reconnected`, `lost`, `adopted`,
+#           `withdrawn`, `recovered`) over the plugin bus and signals readiness
+#           from `OnStarted` before the stubbed VPP restarts under `exec`, does
+#           the daemon accept every subscription and deliver enveloped
+#           `vpp:disconnected` and `vpp:reconnected` events to the plugin?
+# Why a unit test cannot decide it: unit tests verify `vppSends()`, `emitEvent`,
+#           and `events.RegisterNamespace` in isolation; only a live daemon with
+#           compiled `ze` + external SDK plugin RPC transport proves all 7 event
+#           declarations survive Stage 1 registration and deliver enveloped `vpp`
+#           lifecycle events over RPC without marshaling errors.
+#
+# VALIDATES: spec-vpp-failure-lifecycle -- all 7 `vpp/*` events declared, registered, and delivered.
+# PREVENTS:  `vpp` failing to declare or register any of the 7 lifecycle events,
+#            or dropping/failing enveloped event marshaling on `vpp:disconnected` / `vpp:reconnected`.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-event-subscription:timeout=30s
+expect=exit:code=0
+expect=stderr:pattern=OK: subscribed to all 7 vpp events and observed vpp:disconnected and vpp:reconnected
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

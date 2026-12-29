@@ -38,12 +38,12 @@ func TestManagedStartupCLINativeSchemaRefusesTokenInjection(t *testing.T) {
 }
 
 // The registered offline verifier checks the remaining Unicode token rules
-// before apply, even for disabled or external VPP. It must not open a future
+// before apply, even for disabled VPP. It must not open a future
 // command file or invent a filesystem path length during candidate checking.
 func TestManagedStartupCLIRegisteredVerifierRefusesUnicodeTokens(t *testing.T) {
 	for _, mode := range []map[string]any{
 		{"enabled": "false"},
-		{"enabled": "true", "external": "true"},
+		{"enabled": "true"},
 	} {
 		for _, path := range []string{"/tmp/a\u00a0b", "/tmp/a\u200bb", "/tmp/a\u2028b", "/tmp/a\x00b"} {
 			mode["startup-cli-file"] = path

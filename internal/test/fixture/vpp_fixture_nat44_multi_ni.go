@@ -208,18 +208,18 @@ func vppNATMultiNIStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
 	if err != nil {
 		return err
 	}
 
-	startEnv := vppVRFSSHStartEnv(dir)
+	startEnv := vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir))
 	startEnv[vppFWEnvLogFirewall] = logLevelInfo
 	ze, err := startVPPZe(ctx, vppNATMultiNIConfig(socket, sshPort, true), startEnv)
 	if err != nil {
@@ -275,7 +275,8 @@ func vppNATMultiNIStubDriver(ctx context.Context, args []string) error {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP multi-instance NAT44-ED tables, routes, pools, and teardown verified with zero unhandled")

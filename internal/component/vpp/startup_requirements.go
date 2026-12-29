@@ -73,6 +73,9 @@ func startsSameVPP(running, candidate *VPPSettings) bool {
 	runningBlock.Stats.GroupsExplicit, candidateBlock.Stats.GroupsExplicit = false, false
 	runningBlock.Stats.ExplicitStats, candidateBlock.Stats.ExplicitStats = false, false
 	runningBlock.Stats.PollInterval, candidateBlock.Stats.PollInterval = 0, 0
+	// Recovery timers apply only inside the manager supervisor loop and do not
+	// alter startup.conf or require restarting the VPP child.
+	runningBlock.Recovery, candidateBlock.Recovery = RecoverySettings{}, RecoverySettings{}
 	if !reflect.DeepEqual(runningBlock, candidateBlock) {
 		return false
 	}

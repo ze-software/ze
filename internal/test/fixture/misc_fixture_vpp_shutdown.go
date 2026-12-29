@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/iface"
@@ -21,8 +23,8 @@ func init() {
 }
 
 // vppShutdownDriver checks a normal hub's raw exit after its actual ready-file
-// barrier. The interface is a live consumer of the external VPP connection, so
-// its cleanup must finish before that provider closes.
+// barrier. The interface is a live consumer of the managed VPP connection, so
+// its cleanup must finish before that provider closes and the managed stub stops.
 func vppShutdownDriver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("VPP shutdown fixture takes no arguments")
@@ -32,25 +34,24 @@ func vppShutdownDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // all owned children are joined before the directory cleanup
-	stub, err := startVPPStub(ctx, socket, log, 30)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 30, false)
 	if err != nil {
 		return err
 	}
-	defer vppShutdownCleanup(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("VPP shutdown stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 	readyPath := filepath.Join(dir, "ready")
 	config := fmt.Sprintf("environment {}\n"+
 		"bgp { router-id 10.0.0.1; session { asn { local 65533; } } }\n"+
-		"vpp { enabled true; external true; api-socket %s; lcp { enabled false; } }\n"+
+		"vpp { enabled true; api-socket %s; lcp { enabled false; } }\n"+
 		"interface { backend vpp; dummy vpp-shutdown0 { unit 0 { ipv4 { address [ 10.0.0.2/24 ]; } } } }\n", socket)
-	daemon, err := startVPPZe(ctx, config, vppShutdownEnvironment(dir, readyPath))
+	zeEnv := vppShutdownEnvironment(dir, readyPath)
+	maps.Copy(zeEnv, bundle.envValues())
+	daemon, err := startVPPZe(ctx, config, zeEnv)
 	if err != nil {
 		return err
 	}
 	defer vppShutdownCleanup(daemon, 3*time.Second)
-	if err := vppShutdownReady(ctx, daemon, stub, readyPath); err != nil {
+	if err := vppShutdownReady(ctx, daemon, readyPath); err != nil {
 		return err
 	}
 	if err := vppShutdownInterfaceRequest(log, "create_loopback", false); err != nil {
@@ -59,15 +60,20 @@ func vppShutdownDriver(ctx context.Context, args []string) error {
 	if err := vppShutdownInterfaceRequest(log, "sw_interface_add_del_address", true); err != nil {
 		return err
 	}
-	if err := vppShutdownRequirePendingExit(stub, "VPP stub"); err != nil {
-		return err
+	stubPID, err := readPID(bundle.pidFile)
+	if err != nil {
+		return fmt.Errorf("managed VPP stub pid missing: %w", err)
+	}
+	if err := syscall.Kill(stubPID, 0); err != nil {
+		return fmt.Errorf("managed VPP stub (pid %d) not running before shutdown: %w", stubPID, err)
 	}
 	if err := vppShutdownStopZe(daemon); err != nil {
 		return err
 	}
-	stopFixtureProcess(stub, 2*time.Second)
-	if err := stub.exit(<-stub.done); err != nil {
-		return fmt.Errorf("VPP stub did not exit cleanly after the daemon: %w", err)
+	if !Poll(ctx, 40, 50*time.Millisecond, func() bool {
+		return errors.Is(syscall.Kill(stubPID, 0), syscall.ESRCH)
+	}) {
+		return fmt.Errorf("managed VPP stub (pid %d) still running after clean daemon shutdown", stubPID)
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP daemon and stub exited cleanly after normal hub shutdown")
 	return nil
@@ -100,14 +106,10 @@ func vppShutdownEnvironment(dir, readyPath string) map[string]string {
 // vppShutdownReady polls the hub's registered ready-file barrier, which follows
 // startup completion and signal registration. A failed child or unreadable
 // barrier is an error, never readiness.
-func vppShutdownReady(ctx context.Context, daemon, stub *fixtureProcess, path string) error {
+func vppShutdownReady(ctx context.Context, daemon *fixtureProcess, path string) error {
 	var readinessErr error
 	ready := Poll(ctx, 200, 50*time.Millisecond, func() bool {
 		if err := vppShutdownRequirePendingExit(daemon, "daemon"); err != nil {
-			readinessErr = err
-			return true
-		}
-		if err := vppShutdownRequirePendingExit(stub, "VPP stub"); err != nil {
 			readinessErr = err
 			return true
 		}

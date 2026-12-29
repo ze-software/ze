@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -35,7 +34,7 @@ func vppRoutingBaseConfig(socket string, sshPort, bgpPort int) string {
 		Str("; port ").Int(int64(bgpPort)).
 		Str("; } local { ip ").Str(addrLoopback).
 		Str("; accept false; } } session { asn { local 1; remote 1; } router-id 1.2.3.4; family { ipv4/unicast { prefix { maximum 10000; } } } capability { graceful-restart disable; } } behavior { group-updates disable; } } }\n").
-		Str("vpp { enabled true; external true; api-socket ").Str(socket).
+		Str("vpp { enabled true; api-socket ").Str(socket).
 		Str("; lcp { enabled false; } }\n").
 		Str("connected {}\n").
 		Str("interface { backend vpp; dummy vpp-route0 { unit 0 { ipv4 { address [ 10.0.0.2/24 ]; } } } }\n").
@@ -81,11 +80,11 @@ func vppFibWithdrawStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 60)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 60, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	trigger := filepath.Join(dir, "withdraw.trigger")
 	peerScript := filepath.Join(dir, "peer.msg")
@@ -105,14 +104,14 @@ func vppFibWithdrawStubDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	ze, err := startVPPZe(ctx, vppRoutingBaseConfig(socket, sshPort, bgpPort), map[string]string{
+	ze, err := startVPPZe(ctx, vppRoutingBaseConfig(socket, sshPort, bgpPort), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:         dir,
 		vppEnvXDGDataHome:    dir,
 		envLogVPP:            logLevelInfo,
 		envLogBGP:            logLevelInfo,
 		envSSHPasswordDotted: valueTestPassword,
 		envSSHUsername:       vppBatchingAdminUser,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -151,7 +150,8 @@ func vppFibWithdrawStubDriver(ctx context.Context, args []string) error {
 
 	stopFixtureProcess(ze, 3*time.Second)
 	stopFixtureProcess(peer, 2*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: explicit withdraw-route removed 10.20.0.0/24 while keeping BGP session Established")
@@ -178,11 +178,11 @@ func vppRestartStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub1, err := startStrictVPPStub(ctx, socket, log1, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log1, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub1, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	script1 := filepath.Join(dir, "peer1.msg")
 	if err := vppWritePeerScript(script1,
@@ -196,11 +196,11 @@ func vppRestartStubDriver(ctx context.Context, args []string) error {
 	}
 	defer stopFixtureProcess(peer1, 2*time.Second)
 
-	ze, err := startVPPZe(ctx, vppRoutingBaseConfig(socket, 0, bgpPort1), map[string]string{
+	ze, err := startVPPZe(ctx, vppRoutingBaseConfig(socket, 0, bgpPort1), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir: dir,
 		envLogVPP:    logLevelInfo,
 		envLogBGP:    logLevelInfo,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -217,20 +217,20 @@ func vppRestartStubDriver(ctx context.Context, args []string) error {
 
 	reconnectOffset := len(ze.output.String())
 
-	// Simulate abrupt VPP crash via SIGKILL and replace it with stub #2 on the same socket.
-	_ = syscall.Kill(-stub1.command.Process.Pid, syscall.SIGKILL)
-	_ = waitFixtureProcess(ctx, stub1, 3*time.Second)
+	// Simulate abrupt VPP crash while holding the next launch so Ze restarts
+	// stub #2 with a fresh log path on the same socket.
+	bundle.stopRunningStub(true)
 	if err := assertNoUnhandledVPPStub(log1); err != nil {
 		return err
 	}
-	_ = os.Remove(socket)
 
 	log2 := filepath.Join(dir, "vpp-requests-2.jsonl")
-	stub2, err := startStrictVPPStub(ctx, socket, log2, 90)
-	if err != nil {
+	if err := bundle.setLogAndArgs(log2); err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub2, 2*time.Second)
+	if err := bundle.releaseHold(); err != nil {
+		return err
+	}
 
 	if _, err := vppWaitEntryAfter(ctx, log2, 0, 25, 150, "stub2 reconnect sockclnt_create", func(e plugin16VPPEntry) bool {
 		return e.Message == vppMsgConnect
@@ -268,7 +268,8 @@ func vppRestartStubDriver(ctx context.Context, args []string) error {
 	stopFixtureProcess(ze, 3*time.Second)
 	stopFixtureProcess(peer1, 2*time.Second)
 	stopFixtureProcess(peer2, 2*time.Second)
-	if err := stopStrictVPPStub(stub2, log2); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log2); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: Ze reconnected after VPP SIGKILL and programmed new BGP route into stub #2")
@@ -295,11 +296,11 @@ func vppRouteDumpStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 60)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 60, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	trigger := filepath.Join(dir, "withdraw.trigger")
 	peerScript := filepath.Join(dir, "peer.msg")
@@ -319,14 +320,14 @@ func vppRouteDumpStubDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	ze, err := startVPPZe(ctx, vppRoutingBaseConfig(socket, sshPort, bgpPort), map[string]string{
+	ze, err := startVPPZe(ctx, vppRoutingBaseConfig(socket, sshPort, bgpPort), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:         dir,
 		vppEnvXDGDataHome:    dir,
 		envLogVPP:            logLevelInfo,
 		envLogBGP:            logLevelInfo,
 		envSSHPasswordDotted: valueTestPassword,
 		envSSHUsername:       vppBatchingAdminUser,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -407,7 +408,8 @@ func vppRouteDumpStubDriver(ctx context.Context, args []string) error {
 
 	stopFixtureProcess(ze, 3*time.Second)
 	stopFixtureProcess(peer, 2*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: show route, show fib vpp, show neighbor, and withdrawal cleanup verified with zero unhandled")
@@ -434,11 +436,11 @@ func vppFaultInjectionStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 60, "--inject", vppMsgIPRouteAddDelV2+":retval=-1:after=1")
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 60, true, "--inject", vppMsgIPRouteAddDelV2+":retval=-1:after=1")
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	peerScript := filepath.Join(dir, "peer.msg")
 	if err := vppWritePeerScript(peerScript,
@@ -457,14 +459,14 @@ func vppFaultInjectionStubDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	ze, err := startVPPZe(ctx, vppRoutingBaseConfig(socket, sshPort, bgpPort), map[string]string{
+	ze, err := startVPPZe(ctx, vppRoutingBaseConfig(socket, sshPort, bgpPort), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:         dir,
 		vppEnvXDGDataHome:    dir,
 		envLogVPP:            logLevelInfo,
 		envLogBGP:            logLevelInfo,
 		envSSHPasswordDotted: valueTestPassword,
 		envSSHUsername:       vppBatchingAdminUser,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -501,7 +503,8 @@ func vppFaultInjectionStubDriver(ctx context.Context, args []string) error {
 
 	stopFixtureProcess(ze, 3*time.Second)
 	stopFixtureProcess(peer, 2*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: fault injection accepted 1st route, refused 2nd with retval=-1, and kept Ze responsive")

@@ -7,7 +7,7 @@
 # NeedsDataPlane and DataPlane and carries the entry over the bus to VPP.
 #
 # Flow: the compiled driver starts the VPP stub on a per-test Unix socket with
-# a JSONL request log, then ze with vpp.external, `interface { backend vpp; }`
+# a JSONL request log, then ze with vpp enabled, `interface { backend vpp; }`
 # and `ldp { lsr-id 10.0.0.1; interfaces lo; }`. LDP originates its LSR-ID FEC
 # in OnStarted and applies an egress pop; fib-vpp creates MPLS table 0 and
 # installs the S=1 route (IP lookup) and the S=0 route (MPLS lookup). The

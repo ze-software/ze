@@ -121,7 +121,7 @@ func TestOtherTunnelsEnableNoPlugin(t *testing.T) {
 // VALIDATES: AC-12, each check runs only for a config that needs its plugin.
 // PREVENTS: a declared plugin that `ze doctor` never asks about.
 func TestTunnelPluginDoctorChecks(t *testing.T) {
-	const vppBlock = "vpp { enabled true; external true; api-socket /nonexistent/ze-vpp/api.sock; } "
+	const vppBlock = "vpp { enabled true; api-socket /nonexistent/ze-vpp/api.sock; } "
 	vxlanTunnel, greTunnel := tunnelConfig("vpp", "vxlan", "vni 100;", ""), tunnelConfig("vpp", "gre", "", "")
 	for _, tc := range []struct{ name, code, used, unused string }{
 		{name: "vpp-startup-vxlan-tunnel", code: codeDoctorVPPVXLANPlugin, used: vxlanTunnel, unused: greTunnel},

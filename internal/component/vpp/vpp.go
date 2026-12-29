@@ -94,14 +94,26 @@ func setActiveConnector(c *Connector) {
 	connectorRef = c
 }
 
+// StartMethod identifies how the active VPP Manager starts VPP.
+type StartMethod string
+
+const (
+	// StartMethodNone indicates no VPP Manager is currently active.
+	StartMethodNone StartMethod = ""
+	// StartMethodExec indicates Ze runs VPP directly as a managed child process.
+	StartMethodExec StartMethod = "exec"
+	// StartMethodSystemd indicates Ze starts and supervises VPP through ze-vpp@<release>.service.
+	StartMethodSystemd StartMethod = "systemd"
+)
+
 // activeLCP holds the LCP settings of the running VPP Manager so dependent
 // plugins (ifacevpp) can read the configured netns and enabled flag when
 // creating Linux Control Plane pairs. Guarded by connectorMu since it is set
 // and cleared alongside the connector in Run.
 var (
-	activeLCP         LCPSettings
-	activeLCPSet      bool
-	activeVPPExternal bool
+	activeLCP            LCPSettings
+	activeLCPSet         bool
+	activeVPPStartMethod StartMethod
 )
 
 // GetActiveLCPSettings returns the LCP settings of the running VPP Manager and
@@ -113,13 +125,13 @@ func GetActiveLCPSettings() (LCPSettings, bool) {
 	return activeLCP, activeLCPSet
 }
 
-// GetActiveVPPExternal reports whether the running VPP Manager uses external
-// supervision (vpp.external == true). Returns active=false when no VPP Manager
-// is running.
-func GetActiveVPPExternal() (external, active bool) {
+// GetActiveVPPStartMethod reports the start method of the running VPP Manager
+// and whether a VPP Manager is active. Returns (StartMethodNone, false) when
+// no VPP Manager is running.
+func GetActiveVPPStartMethod() (StartMethod, bool) {
 	connectorMu.Lock()
 	defer connectorMu.Unlock()
-	return activeVPPExternal, activeLCPSet
+	return activeVPPStartMethod, activeVPPStartMethod != StartMethodNone
 }
 
 func setActiveLCPSettings(lcp LCPSettings, ok bool) {
@@ -129,10 +141,10 @@ func setActiveLCPSettings(lcp LCPSettings, ok bool) {
 	activeLCPSet = ok
 }
 
-func setActiveVPPExternal(external bool) {
+func setActiveVPPStartMethod(method StartMethod) {
 	connectorMu.Lock()
 	defer connectorMu.Unlock()
-	activeVPPExternal = external
+	activeVPPStartMethod = method
 }
 
 // IfaceStatsReader is the subset of the VPP stats provider that dependent
@@ -255,60 +267,57 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 	}
 
 	confPath := filepath.Join(m.confDir, "startup.conf")
-	if m.settings.External {
-		lg.Info("vpp: external mode, skipping startup.conf + DPDK bind",
-			"reason", "external supervisor owns VPP lifecycle")
+	if err := checkManagedStartupCLI(m.settings, openStartupCLIFile); err != nil {
+		return err
+	}
+	if err := m.writeStartupConf(confPath); err != nil {
+		return fmt.Errorf("vpp: write startup.conf: %w", err)
+	}
+	lg.Info("vpp: startup.conf written", "path", confPath)
+
+	claimedNUMA, numaErr := m.ensureNUMABalancingClaim()
+	if numaErr != nil {
+		lg.Warn("vpp: failed to claim kernel.numa_balancing=0 via sysctl",
+			"code", doctorVPPNUMAAlignmentCode, "fix", vppNUMABalancingFix, "error", numaErr)
+	}
+	var claimedFloor bool
+	var floorErr error
+	if m.settings.LCP.Enabled {
+		claimedFloor, floorErr = m.ensureSysctlFloor()
+	}
+	if claimedNUMA || claimedFloor {
+		defer m.releaseVPPSysctlClaims()
+	}
+	if floorErr != nil {
+		return floorErr
+	}
+
+	startMethod := StartMethodExec
+	if m.unitName == "" {
+		if err := ops.bindAll(m.settings.DPDK.Interfaces); err != nil {
+			failure := fmt.Errorf("vpp: dpdk bind: %w", err)
+			if len(m.dpdk.savedDrivers) != 0 {
+				return m.retainNativeCleanup(failure, nil, ops.unbindAll)
+			}
+			return failure
+		}
+		lg.Info("vpp: DPDK NICs bound", "count", len(m.settings.DPDK.Interfaces))
 	} else {
-		if err := checkManagedStartupCLI(m.settings, openStartupCLIFile); err != nil {
-			return err
+		startMethod = StartMethodSystemd
+		if err := m.syncCardsFile(); err != nil {
+			return fmt.Errorf("vpp: write cards file: %w", err)
 		}
-		if err := m.writeStartupConf(confPath); err != nil {
-			return fmt.Errorf("vpp: write startup.conf: %w", err)
-		}
-		lg.Info("vpp: startup.conf written", "path", confPath)
-
-		claimedNUMA, numaErr := m.ensureNUMABalancingClaim()
-		if numaErr != nil {
-			lg.Warn("vpp: failed to claim kernel.numa_balancing=0 via sysctl",
-				"code", doctorVPPNUMAAlignmentCode, "fix", vppNUMABalancingFix, "error", numaErr)
-		}
-		var claimedFloor bool
-		var floorErr error
-		if m.settings.LCP.Enabled {
-			claimedFloor, floorErr = m.ensureSysctlFloor()
-		}
-		if claimedNUMA || claimedFloor {
-			defer m.releaseVPPSysctlClaims()
-		}
-		if floorErr != nil {
-			return floorErr
-		}
-
-		if m.unitName == "" {
-			if err := ops.bindAll(m.settings.DPDK.Interfaces); err != nil {
-				failure := fmt.Errorf("vpp: dpdk bind: %w", err)
-				if len(m.dpdk.savedDrivers) != 0 {
-					return m.retainNativeCleanup(failure, nil, ops.unbindAll)
-				}
-				return failure
-			}
-			lg.Info("vpp: DPDK NICs bound", "count", len(m.settings.DPDK.Interfaces))
-		} else {
-			if err := m.syncCardsFile(); err != nil {
-				return fmt.Errorf("vpp: write cards file: %w", err)
-			}
-			defer func() { _ = m.removeCardsFile() }()
-		}
+		defer func() { _ = m.removeCardsFile() }()
 	}
 
 	// Register connector so dependent plugins can access it via GetActiveConnector().
 	setActiveConnector(m.connector)
 	defer setActiveConnector(nil)
 
-	// Publish the LCP settings so ifacevpp can create Linux Control Plane pairs
-	// in the configured netns when the iface backend is vpp.
-	setActiveVPPExternal(m.settings.External)
-	defer setActiveVPPExternal(false)
+	// Publish the start method and LCP settings so ifacevpp can create Linux
+	// Control Plane pairs in the configured netns and honor supervision mode.
+	setActiveVPPStartMethod(startMethod)
+	defer setActiveVPPStartMethod(StartMethodNone)
 	setActiveLCPSettings(m.settings.LCP, true)
 	defer setActiveLCPSettings(LCPSettings{}, false)
 
@@ -367,64 +376,54 @@ func (m *VPPManager) IsConnected() bool {
 	return m.connector.IsConnected()
 }
 
-// runOnce starts VPP (or skips exec when external=true), connects GoVPP, and
-// blocks until the VPP process exits or ctx is canceled.
+// runOnce starts VPP, connects GoVPP, and blocks until the VPP process exits
+// or ctx is canceled.
 // Expected original-child shutdown returns the exact ctx.Err value. Native
 // cleanup failures retain their separate cause and prevent another child run.
 func (m *VPPManager) runOnce(ctx context.Context, confPath string) (failure error) {
-	if !m.settings.External && m.unitName != "" {
+	if m.unitName != "" {
 		return m.runOnceSystemdUnit(ctx)
 	}
 	lg := logger()
 
-	var cmd *exec.Cmd
-	var stop *managedChildStop
-	var child *processWitness
-	if m.settings.External {
-		lg.Info("vpp: external mode, not execing VPP binary", "socket", m.settings.APISocket)
-	} else {
-		if err := checkManagedStartupCLI(m.settings, openStartupCLIFile); err != nil {
-			return err
-		}
-		if len(m.vppCommand) == 0 {
-			return errors.New("start vpp: no program command resolved")
-		}
-		argv := make([]string, 0, len(m.vppCommand)+2)
-		argv = append(argv, m.vppCommand[1:]...)
-		argv = append(argv, "-c", confPath)
-		cmd = exec.CommandContext(ctx, m.vppCommand[0], argv...) //nolint:gosec // vppCommand comes from validated programbundle resolution or caller
-		stop = trackManagedChildStop(cmd)
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-
-		var err error
-		child, err = startManagedProcess(cmd)
-		if err != nil {
-			if cmd.Process == nil {
-				if err == ctx.Err() { //nolint:errorlint // Only exact ctx.Err identity with no started child proves clean pre-start cancellation; a wrapped or joined startup or cleanup cause must survive.
-					return err
-				}
-			}
-			return fmt.Errorf("start vpp: %w", err)
-		}
-		defer func() {
-			if err := child.release(); err != nil {
-				failure = errors.Join(failure, nativeCleanupError{cause: fmt.Errorf("vpp: release child witness: %w", err)})
-			}
-		}()
-		lg.Info("vpp: process started", "pid", cmd.Process.Pid)
+	if err := checkManagedStartupCLI(m.settings, openStartupCLIFile); err != nil {
+		return err
 	}
+	if len(m.vppCommand) == 0 {
+		return errors.New("start vpp: no program command resolved")
+	}
+	argv := make([]string, 0, len(m.vppCommand)+2)
+	argv = append(argv, m.vppCommand[1:]...)
+	argv = append(argv, "-c", confPath)
+	cmd := exec.CommandContext(ctx, m.vppCommand[0], argv...) //nolint:gosec // vppCommand comes from validated programbundle resolution or caller
+	configureManagedChildProcessGroup(cmd)
+	stop := trackManagedChildStop(cmd)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+
+	child, err := startManagedProcess(cmd)
+	if err != nil {
+		if cmd.Process == nil {
+			if err == ctx.Err() { //nolint:errorlint // Only exact ctx.Err identity with no started child proves clean pre-start cancellation; a wrapped or joined startup or cleanup cause must survive.
+				return err
+			}
+		}
+		return fmt.Errorf("start vpp: %w", err)
+	}
+	defer func() {
+		if err := child.release(); err != nil {
+			failure = errors.Join(failure, nativeCleanupError{cause: fmt.Errorf("vpp: release child witness: %w", err)})
+		}
+	}()
+	lg.Info("vpp: process started", "pid", cmd.Process.Pid)
 
 	// Give VPP time to initialize and create the API socket.
 	connectCtx, connectCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer connectCancel()
 
 	if err := m.connector.Connect(connectCtx, 10, time.Second); err != nil {
-		var cleanup error
-		if cmd != nil {
-			cleanup = stopVPPChildWithStop(ctx, cmd, stop)
-			m.connector.Close()
-		}
+		cleanup := stopVPPChildWithStop(ctx, cmd, stop)
+		m.connector.Close()
 		if cleanup == nil {
 			if err == ctx.Err() { //nolint:errorlint // Only exact ctx.Err identity is clean cancellation; a joined connect or cleanup cause must survive.
 				return err
@@ -433,18 +432,14 @@ func (m *VPPManager) runOnce(ctx context.Context, confPath string) (failure erro
 		return errors.Join(fmt.Errorf("vpp: connect: %w", err), cleanup)
 	}
 	lg.Info("vpp: GoVPP connected", "socket", m.settings.APISocket)
-	var owned managedConnection
-	if cmd != nil {
-		var err error
-		owned, err = m.connector.bindManagedProcess(ctx, child)
-		if err != nil {
-			cleanup := stopVPPChildWithStop(ctx, cmd, stop)
-			m.connector.Close()
-			if cleanup == nil {
-				return err
-			}
-			return errors.Join(err, cleanup)
+	owned, err := m.connector.bindManagedProcess(ctx, child)
+	if err != nil {
+		cleanup := stopVPPChildWithStop(ctx, cmd, stop)
+		m.connector.Close()
+		if cleanup == nil {
+			return err
 		}
+		return errors.Join(err, cleanup)
 	}
 
 	// Counters serve runtime consumers as well as optional telemetry. Publish
@@ -457,51 +452,44 @@ func (m *VPPManager) runOnce(ctx context.Context, confPath string) (failure erro
 		return connectStats(path, m.connector, statsGeneration)
 	})
 	if err != nil {
-		if cmd != nil {
-			cleanup := stopVPPChildWithStop(ctx, cmd, stop)
-			// Join the exact child before closing its matched transport. Its
-			// retained physical observer alone publishes process death.
-			m.connector.retireManagedConnection(owned)
-			if cleanup == nil {
-				return err
-			}
-			return errors.Join(err, cleanup)
+		cleanup := stopVPPChildWithStop(ctx, cmd, stop)
+		// Join the exact child before closing its matched transport. Its
+		// retained physical observer alone publishes process death.
+		m.connector.retireManagedConnection(owned)
+		if cleanup == nil {
+			return err
 		}
-		m.connector.Close()
-		return err
+		return errors.Join(err, cleanup)
 	}
 	defer m.retireReadiness()
 
 	loss, err := m.connector.ConnectionLoss()
 	if err == nil {
 		err = waitVPPConnectionWithStop(ctx, cmd, loss, stop)
-	} else if cmd != nil {
+	} else {
 		err = errors.Join(err, stopVPPChildWithStop(ctx, cmd, stop))
 	}
 	if stats != nil {
 		stats.Close()
 	}
-	if cmd != nil {
-		// waitVPPConnection joins cmd.Wait on process exit, API loss and
-		// shutdown. The physical observer independently proves process death.
-		m.connector.retireManagedConnection(owned)
-		if err != nil {
-			if err == ctx.Err() { //nolint:errorlint // Only exact ctx.Err identity is clean cancellation; a joined exit or cleanup cause must survive.
-				return err
-			}
+	// waitVPPConnection joins cmd.Wait on process exit, API loss and
+	// shutdown. The physical observer independently proves process death.
+	m.connector.retireManagedConnection(owned)
+	if err != nil {
+		if err == ctx.Err() { //nolint:errorlint // Only exact ctx.Err identity is clean cancellation; a joined exit or cleanup cause must survive.
+			return err
 		}
-		if err == nil {
-			return errors.New("vpp process exited")
-		}
-		return fmt.Errorf("vpp process exited: %w", err)
 	}
-	m.connector.Close()
-	return err
+	if err == nil {
+		return errors.New("vpp process exited")
+	}
+	return fmt.Errorf("vpp process exited: %w", err)
 }
 
 // waitVPPConnection owns one process-wait bridge for the supervised process
-// lifetime. It MUST join that bridge before returning. External mode has no
-// process to reap and MUST NOT manufacture process-exit evidence on API loss.
+// lifetime. It MUST join that bridge before returning. When cmd is nil
+// (systemd unit supervision), it waits for unit/API loss without manufacturing
+// process-exit evidence.
 func waitVPPConnection(ctx context.Context, cmd *exec.Cmd, loss <-chan error) error {
 	return waitVPPConnectionWithStop(ctx, cmd, loss, nil)
 }
@@ -546,7 +534,7 @@ func waitVPPConnectionWithStop(ctx context.Context, cmd *exec.Cmd, loss <-chan e
 func (m *VPPManager) writeStartupConf(path string) error {
 	inv, err := hostCPUInventory()
 	if err != nil {
-		return fmt.Errorf("vpp: read host CPU inventory: %w", err)
+		return fmt.Errorf("read host CPU inventory: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
@@ -697,7 +685,13 @@ func (m *VPPManager) ensureSysctlFloor() (bool, error) {
 }
 
 func verifyProcRmemMaxFloor() error {
-	procPath := filepath.Join(vppHostRoot(), "proc", "sys", "net", "core", "rmem_max")
+	root := vppHostRoot()
+	procPath := filepath.Join(root, "proc", "sys", "net", "core", "rmem_max")
+	if root == "/" {
+		if sysctlRoot := forcedVPPSysctlRoot(); sysctlRoot != "" {
+			procPath = filepath.Join(sysctlRoot, "net", "core", "rmem_max")
+		}
+	}
 	data, err := os.ReadFile(procPath) //nolint:gosec // procfs path or test fixture root
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -900,7 +894,9 @@ func (m *VPPManager) emitEvent(eventType string) {
 	if eb == nil {
 		return
 	}
-	if _, err := eb.Emit(vppevents.Namespace, eventType, ""); err != nil {
+	// Signal events must pass "{}" so both legacy events.AsString listeners
+	// and JSON-enveloped bus endpoints (rpc.EventEnvelope) accept the payload.
+	if _, err := eb.Emit(vppevents.Namespace, eventType, "{}"); err != nil {
 		logger().Error("vpp: emit event failed", "event", eventType, "error", err)
 	}
 }

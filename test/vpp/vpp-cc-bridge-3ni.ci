@@ -23,7 +23,6 @@ option=env:var=XDG_DATA_HOME:value=.
 tmpfs=bridge-3ni-valid.conf:terminator=EOF_BR_OK
 vpp {
 	enabled true;
-	external true;
 	lcp {
 		enabled false;
 	}
@@ -86,7 +85,6 @@ EOF_BR_OK
 tmpfs=bridge-loop-refused.conf:terminator=EOF_BR_LOOP
 vpp {
 	enabled true;
-	external true;
 }
 interface {
 	backend vpp;
@@ -105,7 +103,6 @@ EOF_BR_LOOP
 tmpfs=bridge-stp-refused.conf:terminator=EOF_BR_STP
 vpp {
 	enabled true;
-	external true;
 }
 interface {
 	backend vpp;

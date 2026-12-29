@@ -254,13 +254,13 @@ func TestVPPBondExactOrReject(t *testing.T) {
 
 func TestVPPBondCreateAddDelListAndRoleGuards(t *testing.T) {
 	origLCP := getActiveLCPSettings
-	origExt := getActiveVPPExternal
+	origMethod := getActiveVPPStartMethod
 	t.Cleanup(func() {
 		getActiveLCPSettings = origLCP
-		getActiveVPPExternal = origExt
+		getActiveVPPStartMethod = origMethod
 	})
 	getActiveLCPSettings = func() (vppcomp.LCPSettings, bool) { return vppcomp.LCPSettings{Enabled: true}, true }
-	getActiveVPPExternal = func() (bool, bool) { return false, true }
+	getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return vppcomp.StartMethodExec, true }
 
 	ch := &bondFakeChannel{
 		bondIdx: 9,
@@ -291,11 +291,11 @@ func TestVPPBondCreateAddDelListAndRoleGuards(t *testing.T) {
 	b.names.Add("eth0", 1, "eth0")
 
 	if !b.ShouldDrainBonds() {
-		t.Fatal("expected ShouldDrainBonds() == true for managed VPP")
+		t.Fatal("expected ShouldDrainBonds() == true for exec VPP")
 	}
-	getActiveVPPExternal = func() (bool, bool) { return true, true }
+	getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return vppcomp.StartMethodSystemd, true }
 	if b.ShouldDrainBonds() {
-		t.Fatal("expected ShouldDrainBonds() == false for external VPP")
+		t.Fatal("expected ShouldDrainBonds() == false for systemd VPP")
 	}
 
 	spec := iface.BondSpec{
@@ -458,5 +458,41 @@ func TestVPPGetLinkReportsAdoptedBondMemberMaster(t *testing.T) {
 	}
 	if afterDel.MasterIndex != 0 {
 		t.Fatalf("GetLink(tap4).MasterIndex after detach = %d, want 0", afterDel.MasterIndex)
+	}
+}
+
+// TestShouldDrainBondsOnlyUnderExec verifies that 802.3ad LACP bond drain on
+// clean Ze shutdown runs only when active under exec; under systemd (VPP
+// outlives Ze) or when VPP is inactive, it returns false.
+//
+// VALIDATES: D-1, AC-25/C-4 -- ShouldDrainBonds() returns true only for active exec.
+// PREVENTS: draining LACP bonds on Ze restart when VPP outlives Ze under systemd.
+// MUTATION: red when ShouldDrainBonds returns true for StartMethodSystemd or inactive.
+func TestShouldDrainBondsOnlyUnderExec(t *testing.T) {
+	origMethod := getActiveVPPStartMethod
+	t.Cleanup(func() {
+		getActiveVPPStartMethod = origMethod
+	})
+
+	b := &vppBackendImpl{}
+	for _, tc := range []struct {
+		name   string
+		method vppcomp.StartMethod
+		active bool
+		want   bool
+	}{
+		{name: "active exec", method: vppcomp.StartMethodExec, active: true, want: true},
+		{name: "active systemd", method: vppcomp.StartMethodSystemd, active: true, want: false},
+		{name: "active none", method: vppcomp.StartMethodNone, active: true, want: false},
+		{name: "inactive exec", method: vppcomp.StartMethodExec, active: false, want: false},
+		{name: "inactive systemd", method: vppcomp.StartMethodSystemd, active: false, want: false},
+		{name: "inactive none", method: vppcomp.StartMethodNone, active: false, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return tc.method, tc.active }
+			if got := b.ShouldDrainBonds(); got != tc.want {
+				t.Errorf("ShouldDrainBonds() = %t, want %t (method=%q active=%t)", got, tc.want, tc.method, tc.active)
+			}
+		})
 	}
 }

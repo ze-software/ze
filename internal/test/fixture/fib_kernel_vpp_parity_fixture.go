@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -160,7 +161,6 @@ func parityVPPConfig(socket, withdrawTrigger, doneTrigger string) string {
 		Str("}\n").
 		Str("vpp {\n").
 		Str("\tenabled true;\n").
-		Str("\texternal true;\n").
 		Str("\tapi-socket ").Str(socket).Str(";\n").
 		Str("\tlcp { enabled false; }\n").
 		Str("}\n").
@@ -207,22 +207,19 @@ func runVPPParityRun(ctx context.Context) (map[string]parityEffectiveRoute, erro
 	withdrawTrigger := filepath.Join(dir, "withdraw.trigger")
 	doneTrigger := filepath.Join(dir, "done.trigger")
 
-	stub, err := startStrictVPPStub(ctx, socket, logPath, 40)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, 40, true)
 	if err != nil {
 		return nil, err
 	}
-	stubStopped := false
-	defer func() {
-		if !stubStopped {
-			stopFixtureProcess(stub, 2*time.Second)
-		}
-	}()
+	defer bundle.stopRunningStub(false)
 
-	ze, err := startVPPZe(ctx, parityVPPConfig(socket, withdrawTrigger, doneTrigger), map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir: dir,
 		envLogVPP:    logLevelInfo,
 		envLogFIBVPP: logLevelDebug,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, parityVPPConfig(socket, withdrawTrigger, doneTrigger), zeEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -281,10 +278,10 @@ func runVPPParityRun(ctx context.Context) (map[string]parityEffectiveRoute, erro
 	}
 	zeStopped = true
 
-	if err := stopStrictVPPStub(stub, logPath); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(logPath); err != nil {
 		return nil, err
 	}
-	stubStopped = true
 	return table, nil
 }
 

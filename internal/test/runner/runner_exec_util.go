@@ -216,9 +216,29 @@ func zeRepoRootEnv(baseDir string) string {
 // run started under `./le --name x` does not refuse its own `le` children, and
 // every spelling replacedInChild names gives way to storeTrimOffEntry, so no le
 // under test starts the background store trim (storeTrimVariable says why).
+//
+// Unless inherited or extra already sets ZE_TEST_VPP_SYSTEMD (or ze.test.vpp.systemd),
+// childEnv defaults ZE_TEST_VPP_SYSTEMD=off so .ci tests run VPP via direct exec
+// rather than probing host systemd, while option=env:var=ZE_TEST_VPP_SYSTEMD:value=on
+// still overrides it.
+const (
+	vppSystemdEnvKey       = "ze_test_vpp_systemd"
+	vppSystemdDefaultEntry = "ZE_TEST_VPP_SYSTEMD=off"
+)
+
+func isVPPSystemdEntry(entry string) bool {
+	name, _, named := strings.Cut(entry, "=")
+	if !named {
+		return false
+	}
+	normalized := strings.ReplaceAll(strings.ReplaceAll(name, ".", "_"), "-", "_")
+	return strings.EqualFold(normalized, vppSystemdEnvKey)
+}
+
 func childEnv(extra ...string) []string {
 	inherited := os.Environ()
-	env := make([]string, 0, len(inherited)+len(extra)+3)
+	hasVPPSystemd := false
+	env := make([]string, 0, len(inherited)+len(extra)+4)
 	for _, entry := range inherited {
 		name, _, _ := strings.Cut(entry, "=")
 		if droppedFromChild(name) {
@@ -227,9 +247,18 @@ func childEnv(extra ...string) []string {
 		if replacedInChild(name) {
 			continue
 		}
+		if isVPPSystemdEntry(entry) {
+			hasVPPSystemd = true
+		}
 		env = append(env, entry)
 	}
+	if !hasVPPSystemd {
+		hasVPPSystemd = slices.ContainsFunc(extra, isVPPSystemdEntry)
+	}
 	env = append(env, "GOTRACEBACK=all", storeTrimOffEntry)
+	if !hasVPPSystemd {
+		env = append(env, vppSystemdDefaultEntry)
+	}
 	env = append(env, extra...)
 	return append(env, "CGO_ENABLED=0")
 }

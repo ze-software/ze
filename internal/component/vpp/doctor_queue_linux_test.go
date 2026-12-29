@@ -15,7 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 )
 
-func buildVPPQueueTestTree(enabled, external bool, rx, tx string) *config.Tree {
+func buildVPPQueueTestTree(enabled bool, rx, tx string) *config.Tree {
 	const pci = "0000:03:00.0"
 	tree := config.NewTree()
 	vppNode := tree.GetOrCreateContainer(componentVPP)
@@ -23,9 +23,6 @@ func buildVPPQueueTestTree(enabled, external bool, rx, tx string) *config.Tree {
 		vppNode.Set("enabled", yangTrue)
 	} else {
 		vppNode.Set("enabled", "false")
-	}
-	if external {
-		vppNode.Set("external", yangTrue)
 	}
 	dpdkNode := vppNode.GetOrCreateContainer("dpdk")
 	ifaceNode := config.NewTree()
@@ -58,7 +55,7 @@ func TestVPPQueueDoctorSilentOnVFIOAndWarnsWhenUnreadable(t *testing.T) {
 		}
 		t.Cleanup(func() { probeDPDKQueueBounds = origProbe })
 
-		tree := buildVPPQueueTestTree(true, false, "32", "16")
+		tree := buildVPPQueueTestTree(true, "32", "16")
 		if diags := checkVPPDPDKQueues(diagnostic.DoctorCheckContext{Tree: tree}); len(diags) != 0 {
 			t.Fatalf("vfio-pci produced diagnostics %+v, want silent", diags)
 		}
@@ -77,7 +74,7 @@ func TestVPPQueueDoctorSilentOnVFIOAndWarnsWhenUnreadable(t *testing.T) {
 		t.Cleanup(func() { probeDPDKQueueBounds = origProbe })
 
 		for _, rx := range []string{"4", "32"} {
-			tree := buildVPPQueueTestTree(true, false, rx, "")
+			tree := buildVPPQueueTestTree(true, rx, "")
 			if diags := checkVPPDPDKQueues(diagnostic.DoctorCheckContext{Tree: tree}); len(diags) != 0 {
 				t.Fatalf("readable kernel NIC (rx=%s) produced diagnostics %+v, want silent", rx, diags)
 			}
@@ -131,7 +128,7 @@ func TestVPPQueueDoctorSilentOnVFIOAndWarnsWhenUnreadable(t *testing.T) {
 			probeDPDKQueueBounds = func(string) dpdkNICQueueProbe { return tc.probe }
 			t.Cleanup(func() { probeDPDKQueueBounds = origProbe })
 
-			tree := buildVPPQueueTestTree(true, false, tc.rx, tc.tx)
+			tree := buildVPPQueueTestTree(true, tc.rx, tc.tx)
 			diags := checkVPPDPDKQueues(diagnostic.DoctorCheckContext{Tree: tree})
 			if len(diags) != 1 {
 				t.Fatalf("diagnostics = %d, want 1: %+v", len(diags), diags)
@@ -152,19 +149,18 @@ func TestVPPQueueDoctorSilentOnVFIOAndWarnsWhenUnreadable(t *testing.T) {
 		})
 	}
 
-	t.Run("silent when disabled, external, or explicit zero queues", func(t *testing.T) {
+	t.Run("silent when disabled or explicit zero queues", func(t *testing.T) {
 		origProbe := probeDPDKQueueBounds
 		probeDPDKQueueBounds = func(string) dpdkNICQueueProbe {
-			t.Fatal("probeDPDKQueueBounds must not run when disabled/external/zero")
+			t.Fatal("probeDPDKQueueBounds must not run when disabled/zero")
 			return dpdkNICQueueProbe{}
 		}
 		t.Cleanup(func() { probeDPDKQueueBounds = origProbe })
 
 		for _, tree := range []*config.Tree{
 			nil,
-			buildVPPQueueTestTree(false, false, "8", ""),
-			buildVPPQueueTestTree(true, true, "8", ""),
-			buildVPPQueueTestTree(true, false, "0", "0"),
+			buildVPPQueueTestTree(false, "8", ""),
+			buildVPPQueueTestTree(true, "0", "0"),
 		} {
 			if diags := checkVPPDPDKQueues(diagnostic.DoctorCheckContext{Tree: tree}); len(diags) != 0 {
 				t.Errorf("unexpected diagnostics: %+v", diags)

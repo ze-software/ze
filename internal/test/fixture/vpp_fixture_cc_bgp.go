@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
@@ -36,11 +37,11 @@ func vppCCBGPStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
 	if err != nil {
@@ -165,7 +166,7 @@ interface {
 }
 `)
 
-	ze, err := startVPPZe(ctx, cfgWithCCBGP, vppVRFSSHStartEnv(dir))
+	ze, err := startVPPZe(ctx, cfgWithCCBGP, vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir)))
 	if err != nil {
 		return err
 	}
@@ -251,28 +252,58 @@ interface {
 		}
 	}
 
-	// Restart daemon: adopt pipes, BVI BDs, and LCP state idempotently without re-creating.
-	restartOffset := len(entries)
-	ze2, err := startVPPZe(ctx, cfgWithCCBGP, vppVRFSSHStartEnv(dir))
+	// Restart daemon with a rotated stub log: dumps run and objects create once without duplicates.
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
+		return err
+	}
+
+	firstLoops := 0
+	firstPipes := 0
+	firstBDAdds := 0
+	firstLCPAdds := 0
+	for i := range entries {
+		e := entries[i]
+		if e.Message == vppMsgCreateLoop {
+			firstLoops++
+		}
+		if e.Message == vppMsgPipeCreate {
+			firstPipes++
+		}
+		if isAdd, ok := vppBoolField(e, vppFieldIsAdd); ok && isAdd {
+			switch e.Message {
+			case vppMsgBridgeDomainAddDel:
+				firstBDAdds++
+			case vppMsgLCPAddDel:
+				firstLCPAdds++
+			}
+		}
+	}
+
+	log2 := filepath.Join(dir, "vpp-requests-2.jsonl")
+	if err := bundle.setLogAndArgs(log2); err != nil {
+		return err
+	}
+	ze2, err := startVPPZe(ctx, cfgWithCCBGP, vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir)))
 	if err != nil {
 		return err
 	}
 	defer stopFixtureProcess(ze2, 3*time.Second)
 
-	if err := vppWaitConnected(ctx, ze2, log); err != nil {
+	if err := vppWaitConnected(ctx, ze2, log2); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, restartOffset, 20, 120, "restart pipe_dump", func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log2, 0, 20, 120, "restart pipe_dump", func(e plugin16VPPEntry) bool {
 		return e.Message == vppMsgPipeDump
 	}); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, restartOffset, 20, 120, "restart bridge_domain_dump", func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log2, 0, 20, 120, "restart bridge_domain_dump", func(e plugin16VPPEntry) bool {
 		return e.Message == vppMsgBridgeDomainDump
 	}); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, restartOffset, 20, 120, "restart lcp_itf_pair_get_v2", func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log2, 0, 20, 120, "restart lcp_itf_pair_get_v2", func(e plugin16VPPEntry) bool {
 		return e.Message == vppMsgLCPGetV2
 	}); err != nil {
 		return err
@@ -281,22 +312,42 @@ interface {
 		wantCCBGPJSON, nil); err != nil {
 		return err
 	}
-	afterRestart, err := plugin16ReadVPPLog(log)
+	afterRestart, err := plugin16ReadVPPLog(log2)
 	if err != nil {
 		return err
 	}
-	for i := restartOffset; i < len(afterRestart); i++ {
+	restartLoops := 0
+	restartPipes := 0
+	restartBDAdds := 0
+	restartLCPAdds := 0
+	for i := range afterRestart {
 		e := afterRestart[i]
 		if e.Message == vppMsgCreateLoop {
-			return fmt.Errorf("unexpected duplicate %s across restart at entry %d: %v", e.Message, i, e.Fields)
+			restartLoops++
 		}
-		if isAdd, _ := vppBoolField(e, vppFieldIsAdd); !isAdd {
-			continue
+		if e.Message == vppMsgPipeCreate {
+			restartPipes++
 		}
-		switch e.Message {
-		case vppMsgPipeCreate, vppMsgBridgeDomainAddDel, vppMsgLCPAddDel:
-			return fmt.Errorf("unexpected duplicate %s add across restart at entry %d: %v", e.Message, i, e.Fields)
+		if isAdd, ok := vppBoolField(e, vppFieldIsAdd); ok && isAdd {
+			switch e.Message {
+			case vppMsgBridgeDomainAddDel:
+				restartBDAdds++
+			case vppMsgLCPAddDel:
+				restartLCPAdds++
+			}
 		}
+	}
+	if restartLoops != firstLoops {
+		return fmt.Errorf("create_loopback count after restart = %d, want %d", restartLoops, firstLoops)
+	}
+	if restartPipes != firstPipes {
+		return fmt.Errorf("pipe_create count after restart = %d, want %d", restartPipes, firstPipes)
+	}
+	if restartBDAdds != firstBDAdds {
+		return fmt.Errorf("bridge_domain_add_del_v2 add count after restart = %d, want %d", restartBDAdds, firstBDAdds)
+	}
+	if restartLCPAdds != firstLCPAdds {
+		return fmt.Errorf("lcp_itf_pair_add_del add count after restart = %d, want %d", restartLCPAdds, firstLCPAdds)
 	}
 
 	// Reload removing all cross-connects and bridge: delete BVI BDs and pipes.
@@ -305,21 +356,22 @@ interface {
 		return err
 	}
 	for range wantBVIHosts {
-		if _, err := vppWaitEntryAfter(ctx, log, teardownOffset, 20, 120, "teardown bridge_domain delete", func(e plugin16VPPEntry) bool {
+		if _, err := vppWaitEntryAfter(ctx, log2, teardownOffset, 20, 120, "teardown bridge_domain delete", func(e plugin16VPPEntry) bool {
 			isAdd, ok := vppBoolField(e, vppFieldIsAdd)
 			return e.Message == vppMsgBridgeDomainAddDel && ok && !isAdd
 		}); err != nil {
 			return err
 		}
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, teardownOffset, 20, 120, "teardown pipe_delete", func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log2, teardownOffset, 20, 120, "teardown pipe_delete", func(e plugin16VPPEntry) bool {
 		return e.Message == vppMsgPipeDelete
 	}); err != nil {
 		return err
 	}
 
 	stopFixtureProcess(ze2, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log2); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP cross-connect BGP LCP BVI wrapping, bridged-port exclusion, restart adoption, and teardown verified with zero unhandled")

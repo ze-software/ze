@@ -350,13 +350,9 @@ func vppFWAssertParentUpBeforeVLAN(entries []plugin16VPPEntry) error {
 }
 
 // vppFWAssertNoAdminUpAfter fails if any index in indexes (or any interface
-// when indexes is empty) received sw_interface_set_flags admin-up in
-// entries[start:].
-func vppFWAssertNoAdminUpAfter(entries []plugin16VPPEntry, start int, indexes ...uint32) error {
-	if start >= len(entries) {
-		return nil
-	}
-	for i, entry := range entries[start:] {
+// when indexes is empty) received sw_interface_set_flags admin-up in entries.
+func vppFWAssertNoAdminUpAfter(entries []plugin16VPPEntry, indexes ...uint32) error {
+	for i, entry := range entries {
 		if !vppEntryIsAdminUp(entry) {
 			continue
 		}
@@ -365,10 +361,10 @@ func vppFWAssertNoAdminUpAfter(entries []plugin16VPPEntry, start int, indexes ..
 			continue
 		}
 		if len(indexes) == 0 {
-			return fmt.Errorf("entry %d: unexpected sw_interface_set_flags admin-up on sw_if_index %d", start+i, idx)
+			return fmt.Errorf("entry %d: unexpected sw_interface_set_flags admin-up on sw_if_index %d", i, idx)
 		}
 		if slices.Contains(indexes, idx) {
-			return fmt.Errorf("entry %d: unexpected sw_interface_set_flags admin-up on sw_if_index %d", start+i, idx)
+			return fmt.Errorf("entry %d: unexpected sw_interface_set_flags admin-up on sw_if_index %d", i, idx)
 		}
 	}
 	return nil

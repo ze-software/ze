@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,7 +37,7 @@ func vppL3VPNConfig(socket, triggerFile, doneFile string) string {
 		Str("\t\tencoding json;\n").
 		Str("\t}\n").
 		Str("}\n").
-		Str("vpp { enabled true; external true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
+		Str("vpp { enabled true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
 		Str("interface { backend vpp; }\n").
 		Str("fib { vpp { } }\n")
 	return tb.String()
@@ -78,26 +79,25 @@ func vppL3VPNDataplaneDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	stub, err := startVPPStub(ctx, socket, logPath, 60)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, 60, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, WaitAttempts(20, 50*time.Millisecond, 100), 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 
 	triggerFile := filepath.Join(dir, "l3vpn-pop.trigger")
 	doneFile := filepath.Join(dir, "l3vpn-pop.done")
 	addressPath := filepath.Join(dir, "ssh.addr")
 
-	ze, err := startVPPZe(ctx, vppL3VPNConfig(socket, triggerFile, doneFile)+login, map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir:    dir,
 		envSSHEphemeral: addressPath,
 		envLogVPP:       logLevelInfo,
 		envLogFIBVPP:    logLevelDebug,
 		envLogBGP:       logLevelWarn,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppL3VPNConfig(socket, triggerFile, doneFile)+login, zeEnv)
 	if err != nil {
 		return err
 	}

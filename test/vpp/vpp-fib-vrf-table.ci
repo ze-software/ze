@@ -10,7 +10,7 @@
 # reaches the ip_route_add_del_v2 request VPP reads.
 #
 # Flow: the driver starts the VPP stub with a JSONL request log, then ze with
-# vpp.external, `fib { vpp { } }` and the producer plugin. The producer installs
+# vpp enabled, `fib { vpp { } }` and the producer plugin. The producer installs
 # the main-table route, then the table 1001 route, then withdraws the second.
 # After each step it waits until the stub's log holds route requests for the
 # prefix in exactly the VPP tables expected, adds and removals apart. The first

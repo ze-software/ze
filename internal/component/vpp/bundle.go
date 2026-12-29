@@ -203,9 +203,6 @@ func resolveVPPBundle(ctx context.Context, settings *VPPSettings, repair *bundle
 	if settings == nil {
 		return resolvedBundle{}, nil
 	}
-	if settings.External {
-		return resolvedBundle{}, nil
-	}
 
 	wantPin, wantEmbedded, err := expectedPinForBundle()
 	if err != nil {
@@ -438,9 +435,6 @@ func vppBundleDoctorSettings(ctx diagnostic.DoctorCheckContext) (bool, error) {
 	if !settings.Enabled {
 		return false, nil
 	}
-	if settings.External {
-		return false, nil
-	}
 	return true, nil
 }
 
@@ -468,7 +462,7 @@ func vppBundleDoctorCheck() diagnostic.DoctorCheck {
 					Fix:      validateCmd,
 				}}
 			}
-			// refuse-by-default: guards vppBundleDoctorCheck -- absent, disabled, or external VPP needs no bundle check
+			// refuse-by-default: guards vppBundleDoctorCheck -- absent or disabled VPP needs no bundle check
 			if !ok {
 				return nil
 			}

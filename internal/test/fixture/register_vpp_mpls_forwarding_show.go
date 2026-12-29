@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -106,18 +107,17 @@ func vppMPLSForwardingShowDriver(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	stub, err := startVPPStub(ctx, socket, log, 30)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 30, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 	addressPath := filepath.Join(dir, "ssh.addr")
-	ze, err := startVPPZe(ctx, vppMPLSLDPPopConfig(socket)+login, map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir: dir, envSSHEphemeral: addressPath, envLogVPP: logLevelInfo, envLogBGP: logLevelWarn,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppMPLSLDPPopConfig(socket)+login, zeEnv)
 	if err != nil {
 		return err
 	}

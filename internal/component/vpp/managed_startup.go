@@ -151,9 +151,6 @@ func checkManagedStartupCLI(settings *VPPSettings, open startupCLIOpener) (failu
 	if !settings.Enabled {
 		return nil
 	}
-	if settings.External {
-		return nil
-	}
 	if settings.StartupCLIFile == "" {
 		return nil
 	}
@@ -208,10 +205,6 @@ func managedStartupCLIDoctorCheck() diagnostic.DoctorCheck {
 			}
 			enabled, _ := container.Get("enabled")
 			if enabled != yangTrue {
-				return nil
-			}
-			external, _ := container.Get("external")
-			if external == yangTrue {
 				return nil
 			}
 			path, _ := container.Get("startup-cli-file")

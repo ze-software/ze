@@ -155,6 +155,24 @@ func setCPURoot(t *testing.T, root string) {
 	env.ResetCache()
 }
 
+// setupVPPTestHostRoot creates an isolated sysfs/procfs fixture root with
+// four online CPUs and no isolated CPUs, pointing both CPU and host root
+// overrides at it so tests never touch host /sys or /proc.
+func setupVPPTestHostRoot(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	cpuRoot := filepath.Join(root, "sys", "devices", "system", "cpu")
+	if err := os.MkdirAll(cpuRoot, 0o750); err != nil {
+		t.Fatalf("mkdir %s: %v", cpuRoot, err)
+	}
+	writeFixture(t, filepath.Join(cpuRoot, "online"), "0-3\n")
+	writeFixture(t, filepath.Join(cpuRoot, "isolated"), "\n")
+	setCPURoot(t, cpuRoot)
+	t.Cleanup(env.ResetCache)
+	t.Setenv(hostRootEnv, root)
+	env.ResetCache()
+}
+
 // inventoryFromRoot reads an inventory from a fixture root and fails the test
 // when the read errors.
 func inventoryFromRoot(t *testing.T, root string) CPUInventory {

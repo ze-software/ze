@@ -156,13 +156,13 @@ func TestVPPBondLACPDeployment(t *testing.T) {
 	t.Cleanup(func() { ch.Close() })
 
 	origLCP := getActiveLCPSettings
-	origExt := getActiveVPPExternal
+	origMethod := getActiveVPPStartMethod
 	t.Cleanup(func() {
 		getActiveLCPSettings = origLCP
-		getActiveVPPExternal = origExt
+		getActiveVPPStartMethod = origMethod
 	})
 	getActiveLCPSettings = func() (vppcomp.LCPSettings, bool) { return vppcomp.LCPSettings{Enabled: true, Netns: ""}, true }
-	getActiveVPPExternal = func() (bool, bool) { return false, true }
+	getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return vppcomp.StartMethodExec, true }
 
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{chReady: true, names: newNameMap()}}
 	if err := b.populateNameMap(); err != nil {

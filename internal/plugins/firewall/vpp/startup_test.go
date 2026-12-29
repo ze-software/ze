@@ -133,7 +133,7 @@ func TestFirewallWithoutVPPEnablesNoPlugin(t *testing.T) {
 // VALIDATES: AC-12, each check runs only for a config that needs its plugin.
 // PREVENTS: a declared plugin that `ze doctor` never asks about.
 func TestFirewallPluginDoctorChecks(t *testing.T) {
-	const vppBlock = "vpp { enabled true; external true; api-socket /nonexistent/ze-vpp/api.sock; } "
+	const vppBlock = "vpp { enabled true; api-socket /nonexistent/ze-vpp/api.sock; } "
 	for _, tc := range []struct{ name, code, used, unused string }{
 		{name: "vpp-startup-firewall-acl", code: codeDoctorVPPACLPlugin,
 			used: "firewall { backend vpp; " + filterTable + " }", unused: "firewall { backend kernel; " + filterTable + " }"},

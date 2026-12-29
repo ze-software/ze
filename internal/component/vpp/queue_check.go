@@ -54,9 +54,6 @@ func verifyVPPDPDKQueues(s *VPPSettings) error {
 	if !s.Enabled {
 		return nil
 	}
-	if s.External {
-		return nil
-	}
 	if len(s.DPDK.Interfaces) == 0 {
 		return nil
 	}

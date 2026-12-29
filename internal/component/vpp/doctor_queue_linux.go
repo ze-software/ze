@@ -35,7 +35,7 @@ func checkVPPDPDKQueues(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnost
 			Fix:      validateCmd,
 		}}
 	}
-	// refuse-by-default: guards vppDPDKQueuesDoctorCheck -- absent, disabled, or external VPP needs no DPDK queue check
+	// refuse-by-default: guards vppDPDKQueuesDoctorCheck -- absent or disabled VPP needs no DPDK queue check
 	if !ok {
 		return nil
 	}

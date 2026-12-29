@@ -193,13 +193,8 @@ func TestManagedStartupCLIFilesRefuseMissingDirectoryAndUnreadable(t *testing.T)
 	if err := checkManagedStartupCLI(settings, func(string) (startupCLIFile, error) { return nil, os.ErrPermission }); !errors.Is(err, os.ErrPermission) {
 		t.Fatal("unreadable original cause was hidden", err)
 	}
-	settings.External = true
-	calls := 0
-	if err := checkManagedStartupCLI(settings, func(string) (startupCLIFile, error) { calls++; return nil, os.ErrPermission }); err != nil || calls != 0 {
-		t.Fatal("external supervisor file was inspected", err, calls)
-	}
-	settings.External = false
 	settings.StartupCLIFile = ""
+	calls := 0
 	if err := checkManagedStartupCLI(settings, func(string) (startupCLIFile, error) { calls++; return nil, os.ErrPermission }); err != nil || calls != 0 {
 		t.Fatal("absent optional file changed existing behavior", err, calls)
 	}
@@ -354,10 +349,9 @@ func TestManagedStartupCLIDoctorRegisteredAndFixesOriginalPath(t *testing.T) {
 	for _, values := range []map[string]any{
 		{"enabled": "true", "memory": map[string]any{"hugepage-size": "1G"}},
 		{"enabled": "false", "startup-cli-file": path},
-		{"enabled": "true", "external": "true", "startup-cli-file": path},
 	} {
 		if diags := found.Check(diagnostic.DoctorCheckContext{Tree: managedStartupTree(t, values)}); len(diags) != 0 {
-			t.Fatal("startup file doctor claimed unrelated or externally owned configuration", diags)
+			t.Fatal("startup file doctor claimed unrelated or disabled configuration", diags)
 		}
 	}
 	diags := found.Check(diagnostic.DoctorCheckContext{Tree: tree})

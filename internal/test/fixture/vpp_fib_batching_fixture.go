@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -194,7 +195,7 @@ func vppMPLSPushKeepsSelectedRouteConfig(socket, triggerFile, doneFile string) s
 		Str("\t\tbehavior { group-updates disable; }\n").
 		Str("\t}\n").
 		Str("}\n").
-		Str("vpp { enabled true; external true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
+		Str("vpp { enabled true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
 		Str("connected {}\n").
 		Str("interface { backend vpp; dummy vpp-route0 { unit 0 { ipv4 { address [ 10.0.0.2/24 ]; } } } }\n").
 		Str("static { table default { route ").Str(vppMPLSControlPrefix).Str(" { next { hop ").Str(addrPeerOne).Str(" { } } } } }\n").
@@ -278,14 +279,11 @@ func vppMPLSPushKeepsSelectedRouteDriver(ctx context.Context, args []string) err
 	triggerFile := filepath.Join(dir, "label-binding.trigger")
 	doneFile := filepath.Join(dir, "label-binding.done")
 
-	stub, err := startVPPStub(ctx, socket, logPath, 40)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, 40, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, WaitAttempts(20, 50*time.Millisecond, 100), 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -298,13 +296,15 @@ func vppMPLSPushKeepsSelectedRouteDriver(ctx context.Context, args []string) err
 	defer stopFixtureProcess(peer, 2*time.Second)
 
 	cfg := vppMPLSPushKeepsSelectedRouteConfig(socket, triggerFile, doneFile)
-	ze, err := startVPPZe(ctx, cfg, map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir:   dir,
 		envLogVPP:      logLevelInfo,
 		envLogFIBVPP:   logLevelDebug,
 		envLogBGP:      logLevelInfo,
 		envTestBGPPort: strconv.Itoa(port),
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, cfg, zeEnv)
 	if err != nil {
 		return err
 	}
@@ -410,7 +410,7 @@ func vppFIBBatchingConfig(socket string, sshPort int) string {
 		Str("; } local { ip ").Str(addrLoopback).Str("; accept false; } }\n").
 		Str("\t\tsession { asn { local 1; remote 1; } router-id 1.2.3.4; family { ipv4/unicast { prefix { maximum 10000; } } } capability { graceful-restart disable; } }\n").
 		Str("\t\tbehavior { group-updates disable; }\n\t}\n}\n").
-		Str("vpp { enabled true; external true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
+		Str("vpp { enabled true; api-socket ").Str(socket).Str("; lcp { enabled false; } }\n").
 		Str("connected {}\n").
 		Str("interface { backend vpp; dummy vpp-route0 { unit 0 { ipv4 { address [ 10.0.0.2/24 ]; } } } }\n").
 		Str("fib {\n\tvpp {\n\t\tbatch-size 2;\n\t\tbatch-interval-ms 20;\n\t}\n}\n")
@@ -527,14 +527,11 @@ func vppFIBBatchingDriver(ctx context.Context, args []string) error {
 		return fmt.Errorf("ze init exited %d: stdout=%s stderr=%s", initCode, initOut, initErr)
 	}
 
-	stub, err := startVPPStub(ctx, socket, logPath, 40)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, 40, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, WaitAttempts(20, 50*time.Millisecond, 100), 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -546,7 +543,7 @@ func vppFIBBatchingDriver(ctx context.Context, args []string) error {
 	}
 	defer stopFixtureProcess(peer, 2*time.Second)
 
-	ze, err := startVPPZe(ctx, cfg, map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir:         dir,
 		vppEnvXDGDataHome:    dir,
 		envLogVPP:            logLevelInfo,
@@ -554,7 +551,9 @@ func vppFIBBatchingDriver(ctx context.Context, args []string) error {
 		envLogBGP:            logLevelInfo,
 		envTestBGPPort:       strconv.Itoa(bgpPort),
 		envSSHPasswordDotted: valueTestPassword,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, cfg, zeEnv)
 	if err != nil {
 		return err
 	}

@@ -5,7 +5,7 @@
 # `vpp-sysctl-floors` (`verifyVPPSysctlFloors`) to refuse
 # `sysctl.setting.net.core.rmem_max.value` below `nlRxBufferSize` (`67108864`),
 # while accepting `>= 67108864` and allowing lower values when VPP or LCP is
-# disabled or VPP is external? A unit test exercises the verifier function
+# disabled? A unit test exercises the verifier function
 # alone; this proves the compiled binary wires `vpp-sysctl-floors` end-to-end.
 
 stdin=low_with_vpp:terminator=EOF_LOW_VPP
@@ -55,18 +55,6 @@ sysctl {
 }
 EOF_LOW_LCP_OFF
 
-stdin=low_external:terminator=EOF_LOW_EXT
-vpp {
-	enabled true;
-	external true;
-}
-sysctl {
-	setting net.core.rmem_max {
-		value 4194304;
-	}
-}
-EOF_LOW_EXT
-
 cmd=foreground:seq=1:exec=ze config validate -:stdin=low_with_vpp:exit=1
 expect=stdout:contains=net.core.rmem_max
 expect=stdout:contains=67108864
@@ -79,8 +67,4 @@ cmd=foreground:seq=3:exec=ze config validate -:stdin=low_vpp_off:exit=0
 expect=stdout:contains=valid
 
 cmd=foreground:seq=4:exec=ze config validate -:stdin=low_lcp_off:exit=0
-expect=stdout:contains=valid
-
-cmd=foreground:seq=5:exec=ze config validate -:stdin=low_external:exit=0
-expect=exit:code=0
 expect=stdout:contains=valid

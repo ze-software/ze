@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,7 +103,6 @@ func TestShowVPPPayloadContract(t *testing.T) {
 			setup: func() {
 				setActiveVPPSettings(&VPPSettings{
 					Enabled:   true,
-					External:  true,
 					APISocket: "/tmp/vpp-api.sock",
 					Stats: StatsSettings{
 						SocketPath:      "/tmp/vpp-stats.sock",
@@ -119,7 +119,7 @@ func TestShowVPPPayloadContract(t *testing.T) {
 			},
 			check: func(t *testing.T, p VPPStatusPayload) {
 				t.Helper()
-				if !p.Enabled || !p.External || p.APISocket != "/tmp/vpp-api.sock" {
+				if !p.Enabled || p.APISocket != "/tmp/vpp-api.sock" {
 					t.Errorf("unexpected top-level state: %+v", p)
 				}
 				if p.Telemetry.PollInterval != 15 || !p.Telemetry.PerNodeCounters {
@@ -309,5 +309,91 @@ func TestShowVPPLivePollerSnapshotWiring(t *testing.T) {
 	clearOwnedTelemetrySnapshot(ownerB)
 	if _, ok := getActiveTelemetrySnapshot(); ok {
 		t.Fatal("ownerB did not clear its own live snapshot callback")
+	}
+}
+
+// TestShowVPPReportsStartMethod verifies AC-46: `show vpp` reports `start-method`
+// as `systemd`, `exec`, or present-and-empty `""` when VPP is inactive, omits
+// `external` from both JSON and table column declarations, and renders
+// consistent values in `| json` and `| table`.
+//
+// VALIDATES: AC-46 -- start-method replaces external on show vpp.
+// PREVENTS: external key leaking back or start-method omitted when inactive.
+func TestShowVPPReportsStartMethod(t *testing.T) {
+	t.Cleanup(func() {
+		setActiveVPPSettings(nil)
+		setActiveTelemetrySnapshotFn(nil)
+		setActiveConnector(nil)
+		setActiveStatsProvider(nil)
+		setActiveVPPStartMethod(StartMethodNone)
+	})
+
+	declared := command.DeclaredForCommand(cmdShowVPP)
+	if len(declared.Columns) == 0 || !slices.Contains(declared.Columns[0], "start-method") {
+		t.Fatalf("show vpp columns = %v, want start-method", declared.Columns)
+	}
+	if slices.Contains(declared.Columns[0], "external") {
+		t.Fatalf("show vpp columns = %v, must not contain external", declared.Columns)
+	}
+
+	cases := []struct {
+		name   string
+		method StartMethod
+		active bool
+	}{
+		{name: "systemd", method: StartMethodSystemd, active: true},
+		{name: "exec", method: StartMethodExec, active: true},
+		{name: "inactive", method: StartMethodNone, active: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.active {
+				setActiveVPPSettings(&VPPSettings{Enabled: true, APISocket: DefaultAPISocket})
+			} else {
+				setActiveVPPSettings(nil)
+			}
+			setActiveVPPStartMethod(tc.method)
+
+			resp, err := handleShowVPP(nil, command.ValidatedArgs{})
+			if err != nil {
+				t.Fatalf("handleShowVPP: %v", err)
+			}
+			raw, err := json.Marshal(resp.Data)
+			if err != nil {
+				t.Fatalf("json.Marshal: %v", err)
+			}
+			commandtest.AssertCommandPayloadContract(t, cmdShowVPP, raw)
+
+			var obj map[string]any
+			if err := json.Unmarshal(raw, &obj); err != nil {
+				t.Fatalf("json.Unmarshal: %v", err)
+			}
+			if _, hasExt := obj["external"]; hasExt {
+				t.Fatalf("JSON unexpectedly contains external key: %s", raw)
+			}
+			gotMethod, hasMethod := obj["start-method"]
+			if !hasMethod {
+				t.Fatalf("JSON missing start-method key: %s", raw)
+			}
+			if gotMethod != string(tc.method) {
+				t.Errorf("start-method = %#v, want %q", gotMethod, tc.method)
+			}
+
+			_, formatTable, prepErr := command.ProcessPipesDefaultFormatResult(cmdShowVPP+" | table", "")
+			if prepErr != "" {
+				t.Fatalf("ProcessPipesDefaultFormatResult(| table): %s", prepErr)
+			}
+			tableOut, pipeErr := formatTable(string(raw))
+			if pipeErr != "" {
+				t.Fatalf("format(| table): %s", pipeErr)
+			}
+			if !strings.Contains(tableOut, "start-method") {
+				t.Errorf("table output missing start-method:\n%s", tableOut)
+			}
+			if tc.method != StartMethodNone && !strings.Contains(tableOut, string(tc.method)) {
+				t.Errorf("table output missing %q:\n%s", tc.method, tableOut)
+			}
+		})
 	}
 }

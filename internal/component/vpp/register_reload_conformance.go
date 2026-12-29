@@ -33,7 +33,6 @@ const (
 	conformanceVPPCBBye            = "ze-plugin-callback:bye"
 	conformanceVPPTxID             = "conformance-vpp-tx"
 	conformanceVPPTimeout          = 8 * time.Second
-	conformanceVPPLeafExternal     = "external"
 	conformanceVPPLeafLCP          = "lcp"
 	conformanceVPPLeafNetns        = "netns"
 	conformanceVPPLeafStats        = "stats"
@@ -122,8 +121,7 @@ func init() {
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		componentVPP: map[string]any{
-			showFieldEnabled:           yangTrue,
-			conformanceVPPLeafExternal: yangTrue,
+			showFieldEnabled: yangTrue,
 			conformanceVPPLeafLCP: map[string]any{
 				conformanceVPPLeafNetns: "ze-conf-a",
 			},
@@ -135,8 +133,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		componentVPP: map[string]any{
-			showFieldEnabled:           yangTrue,
-			conformanceVPPLeafExternal: yangTrue,
+			showFieldEnabled: yangTrue,
 			conformanceVPPLeafLCP: map[string]any{
 				conformanceVPPLeafNetns: "ze-conf-b",
 			},
@@ -156,7 +153,7 @@ func (conformanceVPPEventBus) Subscribe(string, string, func(any)) func() { retu
 
 type vppObservedState struct {
 	Enabled           bool
-	External          bool
+	StartMethod       StartMethod
 	Connected         bool
 	LCPEnabled        bool
 	LCPSync           bool
@@ -236,7 +233,56 @@ func newVPPConformanceHarness() (*vppConformanceHarness, error) {
 }
 
 func (h *vppConformanceHarness) runPlugin(conn net.Conn) {
-	h.engineDone <- runVPPEngine(conn)
+	h.engineDone <- runVPPEngineWithOptions(conn, runVPPConformanceManager, false)
+}
+
+func runVPPConformanceManager(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
+	reconnected bool, receipt chan<- error) (failure error) {
+	manager := NewVPPManagerCommand(settings, filepath.Dir(settings.APISocket), nil)
+	manager.requirements = requirements
+	manager.hasRunOnce = reconnected
+	manager.startup = receipt
+	defer func() { manager.notifyStartup(failure) }()
+
+	setActiveConnector(manager.connector)
+	defer setActiveConnector(nil)
+	setActiveVPPStartMethod(StartMethodExec)
+	defer setActiveVPPStartMethod(StartMethodNone)
+	setActiveLCPSettings(settings.LCP, true)
+	defer setActiveLCPSettings(LCPSettings{}, false)
+
+	connectCtx, connectCancel := context.WithTimeout(ctx, conformanceVPPTimeout)
+	defer connectCancel()
+	if err := manager.connector.Connect(connectCtx, 10, 50*time.Millisecond); err != nil {
+		return err
+	}
+	defer manager.connector.Close()
+
+	stats, err := manager.activateRuntimeStats(ctx, func(path string) (runtimeStatsClient, error) {
+		gen, genErr := manager.connector.ConnectionGeneration()
+		if genErr != nil {
+			return nil, genErr
+		}
+		return connectStats(path, manager.connector, gen)
+	})
+	if err != nil {
+		return err
+	}
+	if stats != nil {
+		defer stats.Close()
+	}
+	defer manager.retireReadiness()
+
+	loss, err := manager.connector.ConnectionLoss()
+	if err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-loss:
+		return err
+	}
 }
 
 func cloneVPPConformanceTree(tree map[string]any, socketPath string) (map[string]any, error) {
@@ -373,12 +419,12 @@ func (h *vppConformanceHarness) Observe(context.Context) (any, error) {
 	if !connected {
 		return nil, errors.New("vpp conformance: active VPP connector is not connected")
 	}
-	ext, extActive := GetActiveVPPExternal()
-	if !extActive {
-		return nil, errors.New("vpp conformance: active external mode is not published")
+	method, methodActive := GetActiveVPPStartMethod()
+	if !methodActive {
+		return nil, errors.New("vpp conformance: active start method is not published")
 	}
-	if !ext {
-		return nil, errors.New("vpp conformance: expected active external mode, got false")
+	if method != StartMethodExec {
+		return nil, fmt.Errorf("vpp conformance: expected active start method %q, got %q", StartMethodExec, method)
 	}
 	lcp, lcpActive := GetActiveLCPSettings()
 	if !lcpActive {
@@ -394,7 +440,7 @@ func (h *vppConformanceHarness) Observe(context.Context) (any, error) {
 	slices.Sort(groups)
 	return vppObservedState{
 		Enabled:           settings.Enabled,
-		External:          settings.External,
+		StartMethod:       method,
 		Connected:         connected,
 		LCPEnabled:        lcp.Enabled,
 		LCPSync:           lcp.Sync,

@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -73,7 +72,7 @@ type vppTelDaemonRig struct {
 	restBaseURL string
 	diskEnv     []string
 	ze          *fixtureProcess
-	stub        *fixtureProcess
+	bundle      *vppStubBundle
 	httpClient  *http.Client
 }
 
@@ -117,20 +116,12 @@ func startVPPTelRig(ctx context.Context, spec *vppTelStartSpec) (rig *vppTelDaem
 	}
 
 	if spec.apiSocket != "" {
-		stub, stubErr := startVPPStub(ctx, spec.apiSocket, spec.stubLog, vppTelStubDeadline, spec.stubArgs...)
-		if stubErr != nil {
-			return nil, nil, stubErr
+		bundle, bundleErr := installVPPStubBundle(dir, spec.apiSocket, spec.statsSocket, spec.stubLog, vppTelStubDeadline, false, spec.stubArgs...)
+		if bundleErr != nil {
+			return nil, nil, bundleErr
 		}
-		rig.stub = stub
-		cleanups = append(cleanups, func() { stopFixtureProcess(stub, 2*time.Second) })
-		if !waitForFile(ctx, spec.apiSocket, WaitAttempts(15, vppTelPollDelay, 100), vppTelPollDelay) {
-			return nil, nil, errors.New("VPP stub API socket did not appear")
-		}
-		if spec.statsSocket != "" {
-			if !waitForFile(ctx, spec.statsSocket, WaitAttempts(15, vppTelPollDelay, 100), vppTelPollDelay) {
-				return nil, nil, errors.New("VPP stub stats socket did not appear")
-			}
-		}
+		rig.bundle = bundle
+		cleanups = append(cleanups, func() { bundle.stopRunningStub(false) })
 	}
 
 	configPath := filepath.Join(dir, "ze.conf")
@@ -158,13 +149,13 @@ func startVPPTelRig(ctx context.Context, spec *vppTelStartSpec) (rig *vppTelDaem
 	}
 
 	readyFile := filepath.Join(dir, "daemon.ready")
-	daemonEnv := childEnvironment(diskEnv, map[string]string{
+	daemonEnv := childEnvironment(diskEnv, vppBundleZeEnv(rig.bundle, map[string]string{
 		vppEnvXDGDataHome: dir,
 		envSSHEphemeral:   rig.sshAddrFile,
 		envReadyFile:      readyFile,
 		envLogVPP:         logLevelInfo,
 		envLogBGP:         logLevelWarn,
-	})
+	}))
 	ze, err := startFixtureProcess(ctx, daemonEnv, "ze", "start")
 	if err != nil {
 		return nil, nil, err

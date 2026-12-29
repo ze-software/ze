@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,7 +37,6 @@ bgp {
 
 vpp {
 	enabled true;
-	external true;
 	api-socket %s;
 }
 
@@ -221,24 +220,11 @@ func plugin16StartVPP(ctx context.Context) (run *plugin16VPPRun, stop func(), er
 		return nil, nil, err
 	}
 
-	executable, err := os.Executable()
+	bundle, err := installVPPStubBundle(tmp, socketPath, "", requestLog, 120, false)
 	if err != nil {
 		return nil, nil, err
 	}
-	stub := exec.CommandContext(ctx, executable, "test", "vpp", "stub", "--socket", socketPath, "--log", requestLog, "--deadline", "120") //nolint:gosec // the fixture chooses the program and its arguments
-	stub.Stdout = io.Discard
-	stub.Stderr = io.Discard
-	stubDone, err := plugin16StartProcess(stub)
-	if err != nil {
-		return nil, nil, fmt.Errorf("start vpp stub: %w", err)
-	}
-	cleanups = append(cleanups, func() { plugin16StopProcess(stub, stubDone) })
-	if !Poll(ctx, WaitAttempts(10, 50*time.Millisecond, 200), 50*time.Millisecond, func() bool {
-		_, err := os.Stat(socketPath)
-		return err == nil
-	}) {
-		return nil, nil, plugin16VPPFailure("the stub socket never appeared", zeLog, nil)
-	}
+	cleanups = append(cleanups, func() { bundle.stopRunningStub(false) })
 
 	configDir := filepath.Join(tmp, "etc")
 	if err := os.Mkdir(configDir, 0o700); err != nil {
@@ -251,12 +237,14 @@ func plugin16StartVPP(ctx context.Context) (run *plugin16VPPRun, stop func(), er
 	ze := exec.CommandContext(ctx, "ze", "start", configPath) //nolint:gosec // the fixture chooses the program and its arguments
 	ze.Stdout = logFile
 	ze.Stderr = logFile
-	ze.Env = plugin15Environment(map[string]string{
+	zeEnv := map[string]string{
 		"ze.config.dir": configDir,
 		envLogVPP:       logLevelInfo,
 		envLogInterface: logLevelInfo,
 		envLogBGP:       logLevelWarn,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze.Env = plugin15Environment(zeEnv)
 	zeDone, err := plugin16StartProcess(ze)
 	if err != nil {
 		logFile.Close() //nolint:errcheck // fixture teardown

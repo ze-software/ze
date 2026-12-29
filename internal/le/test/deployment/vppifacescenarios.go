@@ -81,7 +81,6 @@ const (
 const (
 	vppBase = `vpp {
     enabled true;
-    external true;
     api-socket /run/vpp/api.sock;
     stats { socket-path /run/vpp/stats.sock; }
     lcp { enabled false; }
@@ -90,7 +89,6 @@ const (
 `
 	vppBaseLCP = `vpp {
     enabled true;
-    external true;
     api-socket /run/vpp/api.sock;
     stats { socket-path /run/vpp/stats.sock; }
     lcp { enabled true; }

@@ -100,11 +100,11 @@ type promMetricsSnapshot struct {
 
 // vppTelShowPayload mirrors VPPStatusPayload returned by `show vpp | json`.
 type vppTelShowPayload struct {
-	Enabled   bool              `json:"enabled"`
-	External  bool              `json:"external"`
-	Connected bool              `json:"connected"`
-	APISocket string            `json:"api-socket"`
-	Telemetry vppTelShowSection `json:"telemetry"`
+	Enabled     bool              `json:"enabled"`
+	StartMethod string            `json:"start-method"`
+	Connected   bool              `json:"connected"`
+	APISocket   string            `json:"api-socket"`
+	Telemetry   vppTelShowSection `json:"telemetry"`
 }
 
 // vppTelShowSection mirrors VPPTelemetryStatus returned by `show vpp | telemetry | json`.

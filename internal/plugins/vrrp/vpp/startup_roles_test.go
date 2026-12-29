@@ -366,7 +366,7 @@ interface {
 	})
 
 	t.Run("vpp startup doctor check fires only when vrrp_plugin.so is required", func(t *testing.T) {
-		const vppBlock = "vpp { enabled true; external true; api-socket /nonexistent/ze-vpp/api.sock; } "
+		const vppBlock = "vpp { enabled true; api-socket /nonexistent/ze-vpp/api.sock; } "
 		checks := diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhasePostConfig)
 		idx := slices.IndexFunc(checks, func(c diagnostic.DoctorCheck) bool { return c.Name == "vpp-startup-vrrp" })
 		if idx < 0 {

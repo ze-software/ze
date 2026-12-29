@@ -22,12 +22,24 @@ func newBackend() backend {
 	return &linuxBackend{}
 }
 
+// effectiveProcSysRoot resolves the /proc/sys tree root, preferring any
+// in-package unit test override, then ZE_TEST_SYSCTL_ROOT in zetest builds.
+func effectiveProcSysRoot() string {
+	if procSysRoot != "/proc/sys" {
+		return procSysRoot
+	}
+	if root := forcedProcSysRoot(); root != "" {
+		return root
+	}
+	return procSysRoot
+}
+
 func (b *linuxBackend) read(key string) (string, error) {
 	if strings.Contains(key, "..") {
 		return "", fmt.Errorf("sysctl: invalid key %q (contains ..)", key)
 	}
 	rel := keyToPath(key)
-	full := filepath.Join(procSysRoot, rel)
+	full := filepath.Join(effectiveProcSysRoot(), rel)
 	data, err := os.ReadFile(full) //nolint:gosec // key validated (no ".."), rooted at procSysRoot
 	if err != nil {
 		return "", fmt.Errorf("sysctl read %s: %w", key, err)
@@ -37,7 +49,7 @@ func (b *linuxBackend) read(key string) (string, error) {
 
 func (b *linuxBackend) instances(template string) ([]string, error) {
 	prefix, suffix, _ := strings.Cut(template, "<iface>")
-	entries, err := os.ReadDir(filepath.Join(procSysRoot, strings.ReplaceAll(prefix, ".", "/")))
+	entries, err := os.ReadDir(filepath.Join(effectiveProcSysRoot(), strings.ReplaceAll(prefix, ".", "/")))
 	if err != nil {
 		return nil, fmt.Errorf("sysctl list %s: %w", template, err)
 	}
@@ -55,7 +67,7 @@ func (b *linuxBackend) write(key, value string) error {
 		return fmt.Errorf("sysctl: invalid key %q (contains ..)", key)
 	}
 	rel := keyToPath(key)
-	full := filepath.Join(procSysRoot, rel)
+	full := filepath.Join(effectiveProcSysRoot(), rel)
 	if err := os.WriteFile(full, []byte(value), 0o600); err != nil {
 		return fmt.Errorf("sysctl write %s=%s: %w", key, value, err)
 	}

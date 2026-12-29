@@ -83,7 +83,7 @@ func TestVPPReplaceMPLSInputRefusesUnreadLCPPairs(t *testing.T) {
 // a VPP that does not load linux-cp, and refuses when it cannot tell.
 // VALIDATES: a VPP that knows no pair message holds no TAP, whatever Ze's
 // `vpp { lcp }` says; any other answer is an error.
-// PREVENTS: removing `mpls { enabled }` failing every commit on an external VPP
+// PREVENTS: removing `mpls { enabled }` failing every commit on a VPP
 // without the plugin.
 func TestVPPReplaceMPLSInputWithoutLinuxCP(t *testing.T) {
 	for name, tc := range map[string]struct {

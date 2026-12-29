@@ -5,7 +5,7 @@
 # Flow: the native driver starts three processes:
 #   1. vpp_stub on a per-test Unix socket with ip_route_lookup_v2 handler.
 #   2. ze-peer on a dynamic port (sends a BGP UPDATE so ze has a session).
-#   3. ze with vpp.external=true. Once the session is up, the driver
+#   3. ze with vpp enabled. Once the session is up, the driver
 #      issues `show route lookup 10.20.0.1` via dispatch-command
 #      through a test plugin, and verifies the response contains
 #      prefix=10.20.0.0/24 from the stub's canned reply.

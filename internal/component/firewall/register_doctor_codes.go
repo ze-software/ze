@@ -31,7 +31,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "Either the committed firewall is not in VPP yet because VPP is not connected, " +
 			"or VPP holds the firewall rules but refused to set one or more filtered links admin up. " +
 			"Waiting links stay admin down until VPP connects and the next firewall apply succeeds. " +
-			"Read the VPP findings in `ze show doctor`, and start the VPP service when VPP is external (`vpp external true`). " +
+			"Read the VPP findings in `ze show doctor` to see why VPP is not connected. " +
 			"If VPP still runs while disconnected, it continues filtering with the previous rules. " +
 			"The finding clears at the next firewall apply and link release that succeeds.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + CodeDoctorFirewallPending},

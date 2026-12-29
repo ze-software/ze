@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -80,7 +81,7 @@ func vppLoopbackMACConfig(socket string, sshPort int, lo1Override string) string
 		Str("environment {\n\tssh {\n\t\tenabled true;\n\t\tserver main {\n\t\t\tip ").
 		Str(addrLoopback).Str(";\n\t\t\tport ").Int(int64(sshPort)).Str(";\n\t\t}\n\t}\n}\n").
 		Str("bgp {\n\trouter-id 10.0.0.1;\n\tsession { asn { local 65533; } }\n}\n").
-		Str("vpp {\n\tenabled true;\n\texternal true;\n\tapi-socket ").Str(socket).Str(";\n\tlcp { enabled false; }\n}\n").
+		Str("vpp {\n\tenabled true;\n\tapi-socket ").Str(socket).Str(";\n\tlcp { enabled false; }\n}\n").
 		Str("interface {\n\tbackend vpp;\n\tdummy ").Str(vppLoopbackMACLo0).Str(" { }\n\tdummy ").Str(vppLoopbackMACLo1).Str(" {")
 	if lo1Override == "" {
 		tb.Byte(' ')
@@ -208,8 +209,8 @@ func vppLoopbackMACAwaitShow(ctx context.Context, cliEnv []string, wantLo0, want
 
 // vppLoopbackMACDriver proves spec-vpp-loopback-mac AC-8 end to end:
 //   - Seeds meta/instance/machine-id in the DUT's disk store.
-//   - Starts le test vpp stub and ze with dummy lo0 (derived MAC) and dummy lo1
-//     (explicit mac { address 02:aa:bb:cc:dd:ee; }).
+//   - Installs the VPP stub bundle and starts ze with dummy lo0 (derived MAC)
+//     and dummy lo1 (explicit mac { address 02:aa:bb:cc:dd:ee; }).
 //   - Verifies create_loopback and `show interface | json` report the exact
 //     derived MAC on lo0 (not de:ad:00:00:00:00) and 02:aa:bb:cc:dd:ee on lo1.
 //   - Rewrites config removing mac { address } on lo1, sends SIGHUP, and
@@ -255,24 +256,23 @@ func vppLoopbackMACDriver(ctx context.Context, args []string) error {
 		return err
 	}
 
-	stub, err := startVPPStub(ctx, socket, logPath, vppLoopbackMACStubDeadline)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, vppLoopbackMACStubDeadline, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, WaitAttempts(15, 50*time.Millisecond, 100), 50*time.Millisecond) {
-		return errors.New("VPP stub socket did not appear")
-	}
+	defer bundle.stopRunningStub(false)
 
 	readyFile := filepath.Join(dir, "daemon.ready")
-	daemonEnv := childEnvironment(diskEnv, map[string]string{
+	daemonMap := map[string]string{
 		vppEnvXDGDataHome:    dir,
 		envReadyFile:         readyFile,
 		envLogVPP:            logLevelInfo,
 		envLogInterface:      logLevelInfo,
 		envLogBGP:            logLevelWarn,
 		envSSHPasswordDotted: valueTestPassword,
-	})
+	}
+	maps.Copy(daemonMap, bundle.envValues())
+	daemonEnv := childEnvironment(diskEnv, daemonMap)
 	ze, err := startFixtureProcess(ctx, daemonEnv, "ze", "start", configPath)
 	if err != nil {
 		return err

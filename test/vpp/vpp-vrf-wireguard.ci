@@ -24,7 +24,6 @@ option=env:var=XDG_DATA_HOME:value=.
 tmpfs=fwmark-vpp-refused.conf:terminator=EOF_FWMARK_VPP
 vpp {
 	enabled true;
-	external true;
 	plugins {
 		wireguard true;
 	}

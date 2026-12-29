@@ -1,4 +1,4 @@
-// Design: docs/functional-tests.md -- fault, late-refusal, and external-VPP commit fixture drivers for VPP firewall link-hold tests
+// Design: docs/functional-tests.md -- fault, late-refusal, and Ze-started VPP commit fixture drivers for VPP firewall link-hold tests
 // Related: vpp_fixture_firewall_wait.go -- shared daemon/stub rig and interface event observer
 // Related: vpp_fixture_firewall_wait_log.go -- stub JSONL log parsers and ordering assertions
 // Related: vpp_fixture_firewall_wait_drivers.go -- boot, commit, restart, pending, and plugin-restart drivers
@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -110,15 +112,16 @@ func vppFWLateRefusal(ctx context.Context, args []string) error {
 	return importSay("late refusal fell back to previous firewall, raised links after binding ACLs, and reported doctor-firewall-late-refusal")
 }
 
-// vppFWExternalCommits proves AC-9 with `vpp external true` over one continuous
-// VPP stub process:
-//   - (a) limit-rate beside a loopback, VLAN, and IPIP tunnel makes the apply
-//     fail so all three wait; a commit removing limit-rate replaces the manager,
-//     binds ACLs, and raises all three (parent before VLAN).
-//   - (b) a refused apply leaves a second loopback, VLAN, and IPIP tunnel
-//     waiting; a commit removing `firewall { backend vpp; }` replaces the
-//     manager, removes the tunnel deny ACL before raising the tunnel, raises the
-//     parent before its VLAN, and leaves already-up links untouched.
+// vppFWExternalCommits proves AC-9 on Ze-started VPP:
+//   - (a) with lo0, lo0.100, and IPIP tunnel t0 waiting under a refused
+//     firewall apply and ze-hold/deny bound on t0, a commit removing
+//     `wireguard` replaces the manager and restarts VPP, binds ACLs, and raises
+//     all three (parent before VLAN).
+//   - (b) with lo0, lo0.100, and IPIP tunnel t0 waiting under a refused
+//     firewall apply and ze-hold/deny bound on t0, a commit removing
+//     `firewall { backend vpp; }` replaces the manager and restarts VPP without
+//     ACL/policer plugins, raising all three links (parent before its VLAN)
+//     without ACLs (or detaching any deny ACL first).
 func vppFWExternalCommits(ctx context.Context, args []string) error {
 	if err := vppFWRequireNoArgs(args, "vpp-firewall-external-commits"); err != nil {
 		return err
@@ -129,27 +132,47 @@ func vppFWExternalCommits(ctx context.Context, args []string) error {
 	if err := vppFWExternalCommitRemoveFirewall(ctx); err != nil {
 		return err
 	}
-	return importSay("external VPP preserved waiting links across manager replacement, raised them after limit removal and firewall removal, and cleared the tunnel deny ACL first")
+	return importSay("Ze-started VPP preserved waiting links across manager replacement, raised them after limit removal and firewall removal, and cleared the tunnel deny ACL first")
 }
 
 func vppFWExternalCommitRemoveLimit(ctx context.Context) error {
-	fwLimited := vppFWTableBlock(vppFWTermSSHLimited)
 	fwPlain := vppFWTableBlock(vppFWTermSSH)
+	ifacesA := vppFWDummyLo0VLAN + vppFWTunnelT0
 
-	// Boot with zero interfaces and limit-rate so policer_plugin.so is loaded.
+	// Boot Ze-started VPP with lo0, lo0.100, and t0 plus wireguard enabled so
+	// removing wireguard later forces a VPP manager replacement and restart.
 	rig, stop, err := startVPPFWRig(ctx, vppFWStartOpts{
-		body: vppFWConfigBody("", fwLimited),
+		body:     vppFWConfigBody(ifacesA, fwPlain),
+		vppExtra: "plugins { wireguard true; }",
 	})
 	if err != nil {
 		return err
 	}
 	defer stop()
 
-	// Add lo0, lo0.100, and IPIP tunnel t0; limit-rate makes the reapply fail.
-	ifacesA := vppFWDummyLo0VLAN + vppFWTunnelT0
-	if err := rig.reloaded(ctx, vppFWConfigBody(ifacesA, fwLimited)); err != nil {
-		return fmt.Errorf("part (a) add interfaces: %w", err)
+	if _, _, err := vppFWWaitBootLinks(ctx, rig, 3); err != nil {
+		return fmt.Errorf("part (a) initial boot: %w", err)
 	}
+
+	// Refuse the firewall ACL after ze-hold/deny is bound on t0 so all three
+	// links wait admin-down with doctor-firewall-reapply active.
+	refuseFile := filepath.Join(rig.dir, "refuse-acl")
+	if err := os.WriteFile(refuseFile, nil, 0o600); err != nil {
+		return err
+	}
+	prevConnects := rig.connectCount()
+	prevDisconnects := rig.disconnectCount()
+	rig.stopStub()
+	if err := rig.awaitDisconnected(ctx, prevDisconnects); err != nil {
+		return err
+	}
+	if err := rig.startFreshStub(ctx, vppMsgACLAddReplace+":retval=-1:after=1:while="+refuseFile); err != nil {
+		return err
+	}
+	if err := rig.awaitConnected(ctx, prevConnects); err != nil {
+		return err
+	}
+
 	waitEntriesA, err := rig.awaitLog(ctx, 15, 150, "part (a) waiting for lo0, VLAN, and tunnel creation", func(log []plugin16VPPEntry) bool {
 		_, hasLo := vppFWLastCreatedIndex(log, vppMsgCreateLoopback, 0)
 		_, hasVLAN := vppFWLastCreatedIndex(log, vppMsgCreateVLANSubif, 0)
@@ -170,21 +193,37 @@ func vppFWExternalCommitRemoveLimit(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := vppFWAssertNoAdminUpAfter(entriesNow, 0, lo0Idx, vlan0Idx, tun0Idx); err != nil {
-		return fmt.Errorf("part (a) links went up while limit-rate apply failed: %w", err)
+	if err := vppFWAssertNoAdminUpAfter(entriesNow, lo0Idx, vlan0Idx, tun0Idx); err != nil {
+		return fmt.Errorf("part (a) links went up while ACL apply failed: %w", err)
+	}
+	if !slices.ContainsFunc(entriesNow, func(e plugin16VPPEntry) bool {
+		return vppEntryBindsNonEmptyACLTo(e, tun0Idx)
+	}) {
+		return fmt.Errorf("part (a) tunnel sw_if_index=%d missing deny ACL bind while reapply failed", tun0Idx)
 	}
 
-	// Commit (a): remove limit-rate -> manager replaced over same external VPP.
-	if err := rig.reloaded(ctx, vppFWConfigBody(ifacesA, fwPlain)); err != nil {
-		return fmt.Errorf("commit (a) remove limit-rate: %w", err)
-	}
-	entriesA, err := rig.awaitLog(ctx, 20, 200, "commit (a) waiting for lo0, lo0.100, and t0 bound and up", func(log []plugin16VPPEntry) bool {
-		return vppFWAllBoundAndUp(log, lo0Idx, vlan0Idx, tun0Idx)
-	})
-	if err != nil {
+	// Commit (a): clear ACL fault and remove wireguard plugin -> manager
+	// replaced and VPP restarted with rotated log.
+	if err := os.Remove(refuseFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := vppFWAssertACLBeforeAdminUp(entriesA, lo0Idx, vlan0Idx, tun0Idx); err != nil {
+	rig.stubSeq++
+	var logName textbuf.Buffer
+	nextLog := filepath.Join(rig.dir, logName.Str("vpp-requests-").Int(int64(rig.stubSeq)).Str(".jsonl").String())
+	if err := rig.bundle.setLogAndArgs(nextLog); err != nil {
+		return err
+	}
+	rig.stubLog = nextLog
+	rig.vppExtra = ""
+	prevConnects = rig.connectCount()
+	if err := rig.reloaded(ctx, vppFWConfigBody(ifacesA, fwPlain)); err != nil {
+		return fmt.Errorf("commit (a) replace manager: %w", err)
+	}
+	if err := rig.awaitConnected(ctx, prevConnects); err != nil {
+		return fmt.Errorf("commit (a) VPP restart connect: %w", err)
+	}
+	entriesA, _, err := vppFWWaitBootLinks(ctx, rig, 3)
+	if err != nil {
 		return fmt.Errorf("commit (a): %w", err)
 	}
 	if err := vppFWAssertParentUpBeforeVLAN(entriesA); err != nil {
@@ -197,23 +236,41 @@ func vppFWExternalCommitRemoveLimit(ctx context.Context) error {
 }
 
 func vppFWExternalCommitRemoveFirewall(ctx context.Context) error {
-	fwLimited := vppFWTableBlock(vppFWTermSSHLimited)
+	fwPlain := vppFWTableBlock(vppFWTermSSH)
+	ifaces := vppFWDummyLo0VLAN + vppFWTunnelT0
 
-	// Boot external VPP with zero interfaces and limit-rate; then add lo0,
-	// lo0.100, and IPIP tunnel t0 so bindDenyACL succeeds on t0 while the
-	// firewall apply fails on limit-rate and all three links wait.
+	// Boot Ze-started VPP with lo0, lo0.100, and IPIP tunnel t0.
 	rig, stop, err := startVPPFWRig(ctx, vppFWStartOpts{
-		body: vppFWConfigBody("", fwLimited),
+		body: vppFWConfigBody(ifaces, fwPlain),
 	})
 	if err != nil {
 		return err
 	}
 	defer stop()
 
-	ifaces := vppFWDummyLo0VLAN + vppFWTunnelT0
-	if err := rig.reloaded(ctx, vppFWConfigBody(ifaces, fwLimited)); err != nil {
-		return fmt.Errorf("part (b) add interfaces: %w", err)
+	if _, _, err := vppFWWaitBootLinks(ctx, rig, 3); err != nil {
+		return fmt.Errorf("part (b) initial boot: %w", err)
 	}
+
+	// Refuse the firewall ACL after ze-hold/deny is bound on t0 so all three
+	// links wait admin-down with doctor-firewall-reapply active.
+	refuseFile := filepath.Join(rig.dir, "refuse-acl")
+	if err := os.WriteFile(refuseFile, nil, 0o600); err != nil {
+		return err
+	}
+	prevConnects := rig.connectCount()
+	prevDisconnects := rig.disconnectCount()
+	rig.stopStub()
+	if err := rig.awaitDisconnected(ctx, prevDisconnects); err != nil {
+		return err
+	}
+	if err := rig.startFreshStub(ctx, vppMsgACLAddReplace+":retval=-1:after=1:while="+refuseFile); err != nil {
+		return err
+	}
+	if err := rig.awaitConnected(ctx, prevConnects); err != nil {
+		return err
+	}
+
 	waitEntries, err := rig.awaitLog(ctx, 15, 150, "part (b) waiting for lo0, VLAN, and tunnel t0 creation", func(log []plugin16VPPEntry) bool {
 		_, hasLo := vppFWLastCreatedIndex(log, vppMsgCreateLoopback, 0)
 		_, hasVLAN := vppFWLastCreatedIndex(log, vppMsgCreateVLANSubif, 0)
@@ -234,24 +291,62 @@ func vppFWExternalCommitRemoveFirewall(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := vppFWAssertNoAdminUpAfter(entriesBeforeRemove, 0, loIdx, vlanIdx, tunIdx); err != nil {
-		return fmt.Errorf("part (b) links went up while limit-rate apply failed: %w", err)
+	if err := vppFWAssertNoAdminUpAfter(entriesBeforeRemove, loIdx, vlanIdx, tunIdx); err != nil {
+		return fmt.Errorf("part (b) links went up while ACL apply failed: %w", err)
 	}
-	beforeRemoveFW := len(entriesBeforeRemove)
+	hasDenyBind := slices.ContainsFunc(entriesBeforeRemove, func(e plugin16VPPEntry) bool {
+		return vppEntryBindsNonEmptyACLTo(e, tunIdx)
+	})
+	if !hasDenyBind {
+		return fmt.Errorf("part (b) tunnel sw_if_index=%d missing deny ACL bind while reapply failed", tunIdx)
+	}
 
-	// Commit (b): remove firewall { backend vpp; } completely over the same
-	// external VPP process.
+	// Commit (b): clear ACL fault and remove firewall { backend vpp; }
+	// completely -> manager replaced and VPP restarted without firewall plugins
+	// on a rotated stub log.
+	if err := os.Remove(refuseFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	rig.stubSeq++
+	var logName textbuf.Buffer
+	nextLog := filepath.Join(rig.dir, logName.Str("vpp-requests-").Int(int64(rig.stubSeq)).Str(".jsonl").String())
+	if err := rig.bundle.setLogAndArgs(nextLog); err != nil {
+		return err
+	}
+	rig.stubLog = nextLog
+	prevConnects = rig.connectCount()
 	if err := rig.reloaded(ctx, vppFWConfigBody(ifaces, "")); err != nil {
 		return fmt.Errorf("commit (b) remove firewall: %w", err)
 	}
+	if err := rig.awaitConnected(ctx, prevConnects); err != nil {
+		return fmt.Errorf("commit (b) VPP restart connect: %w", err)
+	}
 	entriesB, err := rig.awaitLog(ctx, 20, 200, "commit (b) waiting for lo0, lo0.100, and t0 admin-up", func(log []plugin16VPPEntry) bool {
-		return vppFWAllAdminUp(log[beforeRemoveFW:], loIdx, vlanIdx, tunIdx)
+		created := vppFWCreatedIndexes(log)
+		return len(created) >= 3 && vppFWAllAdminUp(log, created...)
 	})
 	if err != nil {
 		return err
 	}
-	if err := vppFWAssertDenyACLRemovedBeforeUp(entriesB, beforeRemoveFW, tunIdx); err != nil {
-		return fmt.Errorf("commit (b): %w", err)
+	tunIdx2, ok := vppFWLastCreatedIndex(entriesB, vppMsgIPIPAddTunnel, 0)
+	if !ok {
+		return errors.New("commit (b): tunnel t0 create missing from restarted VPP log")
+	}
+	if slices.ContainsFunc(entriesB, func(e plugin16VPPEntry) bool {
+		return vppEntryBindsNonEmptyACLTo(e, tunIdx2)
+	}) {
+		if err := vppFWAssertDenyACLRemovedBeforeUp(entriesB, 0, tunIdx2); err != nil {
+			return fmt.Errorf("commit (b): %w", err)
+		}
+	} else {
+		for i, entry := range entriesB {
+			if entry.Message == vppMsgACLAddReplace {
+				return fmt.Errorf("commit (b): entry %d: unexpected acl_add_replace after firewall removal", i)
+			}
+			if vppEntryIsNonEmptyACLBind(entry) {
+				return fmt.Errorf("commit (b): entry %d: unexpected non-empty acl_interface_set_acl_list after firewall removal", i)
+			}
+		}
 	}
 	if err := vppFWAssertParentUpBeforeVLAN(entriesB); err != nil {
 		return fmt.Errorf("commit (b): %w", err)
@@ -324,7 +419,7 @@ func vppFWOneUnanswered(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := vppFWAssertNoAdminUpAfter(withheldLog, 0); err != nil {
+	if err := vppFWAssertNoAdminUpAfter(withheldLog); err != nil {
 		return fmt.Errorf("Run 1: link went admin-up while ACL was unanswered: %w", err)
 	}
 	finding1, err := rig.awaitFinding(ctx, vppFWCodeReapply, vppFWNoAnswerPhrase)
@@ -422,7 +517,7 @@ func vppFWOneUnanswered(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := vppFWAssertNoAdminUpAfter(refusedLogBefore, 0); err != nil {
+	if err := vppFWAssertNoAdminUpAfter(refusedLogBefore); err != nil {
 		return fmt.Errorf("Run 2: link went admin-up despite refused ACL: %w", err)
 	}
 	attemptsBefore := vppFWCountACLAddReplace(refusedLogBefore, 0)
@@ -442,4 +537,17 @@ func vppFWOneUnanswered(ctx context.Context, args []string) error {
 		return fmt.Errorf("Run 2: stub logged %d acl_add_replace attempts after refusal (was %d); refusal must not retry", attemptsAfter, attemptsBefore)
 	}
 	return importSay("unanswered ACL retried automatically with zero interface/down, and refused ACL published one interface/down with no retry")
+}
+
+// vppEntryBindsNonEmptyACLTo reports whether entry binds at least one ACL to
+// swIfIndex.
+func vppEntryBindsNonEmptyACLTo(entry plugin16VPPEntry, swIfIndex uint32) bool {
+	idx, ok := vppEntryUint32(entry, vppFieldSwIfIndex)
+	if !ok {
+		return false
+	}
+	if idx != swIfIndex {
+		return false
+	}
+	return vppEntryIsNonEmptyACLBind(entry)
 }

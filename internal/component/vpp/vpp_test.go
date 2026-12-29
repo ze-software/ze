@@ -2,39 +2,12 @@ package vpp
 
 import (
 	"context"
-	"net"
-	"os"
-	"path/filepath"
-	"strings"
+	"encoding/json"
 	"testing"
 	"time"
-)
 
-// shortTempDir returns a temp directory whose path is short enough to
-// accommodate a Unix-socket filename without exceeding sun_path. Linux
-// sun_path is 108 bytes, BSD/Darwin is 104. Go's t.TempDir() on Darwin
-// returns /var/folders/xx/.../TestXXXX/001/ paths that are already
-// 80-100 bytes before the socket filename is appended; on Linux
-// t.TempDir() lives under /tmp/TestXXXX/001/ which fits comfortably.
-//
-// When t.TempDir() would produce a path too long for the caller's
-// socket filename, fall back to os.MkdirTemp("/tmp", "v") which
-// produces /tmp/vXXXXXXXXXX (~15 bytes). /tmp exists on every Unix
-// system ze supports.
-func shortTempDir(t *testing.T, reservedFor string) string {
-	t.Helper()
-	dir := t.TempDir()
-	// Reserve 8 bytes of headroom for a trailing slash + future growth.
-	if len(dir)+1+len(reservedFor)+8 < 104 {
-		return dir
-	}
-	alt, err := os.MkdirTemp("/tmp", "v")
-	if err != nil {
-		t.Skipf("cannot create short-path temp dir for sun_path test: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(alt) }) //nolint:errcheck // test cleanup
-	return alt
-}
+	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
+)
 
 func TestNewVPPManager(t *testing.T) {
 	// VALIDATES: Manager construction
@@ -141,93 +114,37 @@ func TestMaxRestartBackoff(t *testing.T) {
 	}
 }
 
-// TestVPPManagerRunOnce_ExternalSkipsExec verifies that with External=true,
-// runOnce does NOT attempt to exec the VPP binary. The assertion is indirect:
-// we point vppBinary at a path that would cause exec.Start to fail with
-// "start vpp: ..." if External were false, and assert the returned error
-// never mentions the exec path (it comes from the connect phase instead).
-//
-// VALIDATES: AC-1 -- External=true connects via GoVPP without execing VPP.
-// PREVENTS: the external-branch accidentally still calling cmd.Start.
-func TestVPPManagerRunOnce_ExternalSkipsExec(t *testing.T) {
-	dir := shortTempDir(t, "api.sock")
-	sock := filepath.Join(dir, "api.sock")
-	if len(sock) >= 104 {
-		t.Fatalf("socket path too long for sun_path: %d bytes", len(sock))
+func TestEmitEventPassesJSONObjectPayload(t *testing.T) {
+	// VALIDATES: VPP lifecycle signal events pass "{}" payload to EventBus.Emit.
+	// PREVENTS: passing "" which breaks rpc.EventEnvelope marshaling or nil which events.AsString drops.
+	prevBus := getEventBus()
+	t.Cleanup(func() { setVPPEventBus(prevBus) })
+
+	var (
+		gotNamespace string
+		gotEvent     string
+		gotPayload   any
+		calls        int
+	)
+	setVPPEventBus(runtimeStatsTestBus{emit: func(namespace, event string, payload any) {
+		gotNamespace = namespace
+		gotEvent = event
+		gotPayload = payload
+		calls++
+	}})
+
+	(&VPPManager{}).emitEvent(vppevents.EventConnected)
+	if calls != 1 {
+		t.Fatalf("emit calls = %d, want 1", calls)
 	}
-
-	s := &VPPSettings{
-		Enabled:   true,
-		External:  true,
-		APISocket: sock,
-		Memory:    MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
-		Stats:     StatsSettings{SegmentSize: "512M", SocketPath: "/run/vpp/stats.sock", PollInterval: 30},
+	if gotNamespace != vppevents.Namespace {
+		t.Errorf("namespace = %q, want %q", gotNamespace, vppevents.Namespace)
 	}
-	mgr := NewVPPManager(s, dir, "/definitely/nonexistent/path/to/vpp")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-
-	err := mgr.runOnce(ctx, filepath.Join(dir, "startup.conf"))
-	// Either we got a govpp connect error or ctx cancellation; we must NOT
-	// have seen a "start vpp" error from exec.Start of the bogus binary.
-	if err != nil && strings.Contains(err.Error(), "start vpp") {
-		t.Errorf("External=true but runOnce tried to exec VPP: %v", err)
+	if gotEvent != vppevents.EventConnected {
+		t.Errorf("event = %q, want %q", gotEvent, vppevents.EventConnected)
 	}
-}
-
-// TestVPPManagerRunOnce_ExternalBlocksOnCtx verifies the full external
-// happy path: with External=true and a real Unix socket listener on the
-// api-socket path, runOnce connects via GoVPP and blocks on ctx.Done
-// instead of cmd.Wait.
-//
-// VALIDATES: AC-1 -- runOnce blocks on ctx.Done (not cmd.Wait) when external.
-// PREVENTS: external branch closing the connector before ctx.Done.
-func TestVPPManagerRunOnce_ExternalBlocksOnCtx(t *testing.T) {
-	dir := shortTempDir(t, "api.sock")
-	sock := filepath.Join(dir, "api.sock")
-	if len(sock) >= 104 {
-		t.Fatalf("socket path too long for sun_path: %d bytes", len(sock))
-	}
-
-	// Listener keeps the socket file alive; we drop any accepted connection.
-	var lc net.ListenConfig
-	ln, err := lc.Listen(t.Context(), "unix", sock)
-	if err != nil {
-		t.Fatalf("listen on %s: %v", sock, err)
-	}
-	t.Cleanup(func() {
-		if cerr := ln.Close(); cerr != nil && !strings.Contains(cerr.Error(), "closed") {
-			t.Logf("listener close: %v", cerr)
-		}
-	})
-	go func() {
-		for {
-			c, aerr := ln.Accept()
-			if aerr != nil {
-				return
-			}
-			if cerr := c.Close(); cerr != nil {
-				t.Logf("accept close: %v", cerr)
-				return
-			}
-		}
-	}()
-
-	s := &VPPSettings{
-		Enabled:   true,
-		External:  true,
-		APISocket: sock,
-		Memory:    MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
-		Stats:     StatsSettings{SegmentSize: "512M", SocketPath: "/run/vpp/stats.sock", PollInterval: 30},
-	}
-	mgr := NewVPPManager(s, dir, "/definitely/nonexistent/path/to/vpp")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
-	defer cancel()
-
-	err = mgr.runOnce(ctx, filepath.Join(dir, "startup.conf"))
-	if err != nil && strings.Contains(err.Error(), "start vpp") {
-		t.Errorf("External=true but runOnce tried to exec VPP: %v", err)
+	s, ok := gotPayload.(string)
+	if !ok || s != "{}" || !json.Valid([]byte(s)) {
+		t.Errorf("payload = %#v (%T), want valid JSON object string \"{}\"", gotPayload, gotPayload)
 	}
 }

@@ -168,10 +168,12 @@ func namedPlace(name string) pairPlace {
 }
 
 // processPlace says where a VPP that names no namespace puts a pair: in its own.
-// A VPP that Ze started runs where Ze runs.
+// Under exec, VPP is Ze's child in Ze's own namespace; under systemd, a unit
+// drop-in can place VPP in another network namespace, so Ze checks the peer
+// namespace.
 func processPlace() pairPlace {
-	if external, active := getActiveVPPExternal(); active {
-		if !external {
+	if method, active := getActiveVPPStartMethod(); active {
+		if method == vppcomp.StartMethodExec {
 			return pairPlace{kind: placeOwn}
 		}
 	}

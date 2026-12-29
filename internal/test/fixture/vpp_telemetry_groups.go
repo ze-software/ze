@@ -148,6 +148,9 @@ func runVPPTelemetryDisabledCases(ctx context.Context, login string) error {
 	if payload.Enabled {
 		return fmt.Errorf("show vpp enabled = true while vpp enabled false: %+v", payload)
 	}
+	if payload.StartMethod != "" {
+		return fmt.Errorf("show vpp start-method = %q while disabled, want empty", payload.StartMethod)
+	}
 	if payload.Connected {
 		return fmt.Errorf("show vpp connected = true while vpp enabled false: %+v", payload)
 	}
@@ -179,7 +182,7 @@ func runVPPTelemetryLiveCase(ctx context.Context, login string, promPort, restPo
 		Str("bgp { router-id 10.0.0.1; session { asn { local 65533; } } }\n").
 		Str("telemetry {\n\tprometheus {\n\t\tenabled true;\n\t\tserver main {\n\t\t\tip ").
 		Str(addrLoopback).Str(";\n\t\t\tport ").Int(int64(promPort)).Str(";\n\t\t}\n\t\tnetdata { enabled false; }\n\t}\n}\n").
-		Str("vpp {\n\tenabled true;\n\texternal true;\n\tapi-socket ").Str(apiSocket).Str(";\n").
+		Str("vpp {\n\tenabled true;\n\tapi-socket ").Str(apiSocket).Str(";\n").
 		Str("\tlcp { enabled false; }\n").
 		Str("\tstats {\n\t\tsocket-path ").Str(statsSocket).Str(";\n\t\tpoll-interval 1;\n\t}\n}\n").
 		Str(login)
@@ -252,7 +255,7 @@ func runVPPTelemetryPerNodeCountersCase(ctx context.Context, login string, promP
 		Str("bgp { router-id 10.0.0.1; session { asn { local 65533; } } }\n").
 		Str("telemetry {\n\tprometheus {\n\t\tenabled true;\n\t\tserver main {\n\t\t\tip ").
 		Str(addrLoopback).Str(";\n\t\t\tport ").Int(int64(promPort)).Str(";\n\t\t}\n\t\tnetdata { enabled false; }\n\t}\n}\n").
-		Str("vpp {\n\tenabled true;\n\texternal true;\n\tapi-socket ").Str(apiSocket).Str(";\n").
+		Str("vpp {\n\tenabled true;\n\tapi-socket ").Str(apiSocket).Str(";\n").
 		Str("\tlcp { enabled false; }\n").
 		Str("\tstats {\n\t\tsocket-path ").Str(statsSocket).Str(";\n\t\tpoll-interval 1;\n\t\tper-node-counters true;\n\t}\n}\n").
 		Str(login)
@@ -428,8 +431,8 @@ func verifyVPPTelStepInitialDefaults(ctx context.Context, rig *vppTelDaemonRig) 
 	if !fullPayload.Enabled {
 		return errors.New("show vpp enabled = false, want true")
 	}
-	if !fullPayload.External {
-		return errors.New("show vpp external = false, want true")
+	if fullPayload.StartMethod != "exec" {
+		return fmt.Errorf("show vpp start-method = %q, want %q", fullPayload.StartMethod, "exec")
 	}
 	if !fullPayload.Connected {
 		return errors.New("show vpp connected = false, want true")

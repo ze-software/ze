@@ -885,8 +885,8 @@ runs their real container and packet probes rather than substituting guest mocks
 <!-- source: internal/le/test/deployment/vppiface.go -- newVPPIface, containerSpec -->
 
 The compiled peer sends IPv4/unicast MP_REACH with an IPv6 next hop and an
-RFC 9252 L3 Service TLV through a real BGP session. Both the external and
-managed phases configure `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }`
+RFC 9252 L3 Service TLV through a real BGP session. Both the container-VPP and
+Ze-started phases configure `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }`
 (disjoint from the `2001:db8:94::/64` link network and `2001:db8:95::/64`
 remote SID network). Only Ze installs service policies and steering. The probe
 reads VPP's live `sr_policies_dump` and `sr_steering_pol_dump` and CLI output.
@@ -896,13 +896,13 @@ steering entry a local BSID inside the configured locator prefix
 (`locatorPrefix.Contains(bsid)`), never equal to the locator network address
 (`bsid != locatorPrefix.Addr()`), and distinct from the received SID
 (`bsid != sid`). Two prefixes share a policy. A normal Ze restart against the
-still-running external VPP must retain the confirmed BSID identity without
+still-running VPP must retain the confirmed BSID identity without
 duplicates and resume packet forwarding. Withdrawal of one, replacement of one
 SID, last-user withdrawal, and reinstallation each have state and packet
 assertions.
 <!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- TestVPPSRv6ServiceRouteProbe, vppSRv6StateMatches, vppSRv6RoutesMatch -->
 
-The same harness then switches to Ze-managed VPP. A test-only external plugin
+The same harness then switches to the multi-table Ze-started VPP phase. A test-only external plugin
 uses the existing `sdk.Plugin.EmitEvent` ingress to publish best-change entries
 for the same prefix in the main table (254) and in tenant tables 1001 and 1002.
 This is a separate producer contract from the BGP/sysrib path above, not a claim
@@ -951,7 +951,7 @@ these diagnostics do not replace the forwarding assertion or extend its deadline
 <!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- vppSRv6CLIOutput, vppSRv6Diagnostics -->
 
 BGP uses a service route only when its next hop and its SID both resolve. In the
-external-VPP phase Ze has a route to each. The next hop is on the network of VPP's
+first phase Ze has a route to each. The next hop is on the network of VPP's
 interface, `2001:db8:94::/64`: Ze reads the interface address from VPP, and
 `connected` publishes the network. The SIDs are in `2001:db8:95::/64`, which the
 configuration reaches through a `static` route. Ze programs that route into VPP,
@@ -975,7 +975,7 @@ source. In the managed phase it also makes VPP tables 7, 1001 and 1002, and puts
 the route to the SIDs in table 7 alone, because no BGP or static route exists
 there. It does so again after VPP restarts. These
 prerequisites are not evidence that Ze added underlay provisioning, SID
-reachability validation, remote decapsulation, or external-VPP reconnect support.
+reachability validation, remote decapsulation, or pre-existing VPP reconnect support.
 <!-- source: internal/le/test/deployment/vpp_srv6_wire_integration_linux_test.go -- vppSRv6Packet, vppSRv6PacketMatches -->
 <!-- source: internal/le/test/deployment/vpp_srv6_probe_integration_linux_test.go -- vppSRv6Underlay -->
 <!-- source: internal/le/test/deployment/vpp_srv6_pg_integration_linux_test.go -- vppSRv6PGUnderlay, vppSRv6PGPacket, vppSRv6PGGenerated -->
@@ -1140,8 +1140,8 @@ restart lifecycle:
 The `ipsec` scenario of `./le test deployment vpp` runs two live GoVPP probes
 against the running VPP container, both passing only the logical WAN interface
 name via `ZE_VPP_IPSEC_INTERFACE` (never a hand-set `sw_if_index`) and
-programming every policy with `IfIndex: 0` (IKE-shaped). Each probe starts an
-external `vpp.VPPManager`, loads the real `"vpp"` `iface` backend
+programming every policy with `IfIndex: 0` (IKE-shaped). Each probe starts a
+`vpp.VPPManager`, loads the real `"vpp"` `iface` backend
 (`internal/plugins/iface/vpp`), constructs the shipped `vppBackend` via
 `newVPPBackend`, resolves the named interface through live
 `iface.ResolveVPPIndex` in `SetPolicyInterface`, and verifies the binding via

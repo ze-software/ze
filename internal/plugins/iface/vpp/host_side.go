@@ -563,14 +563,16 @@ func (b *vppBackendImpl) nameAt(index interface_types.InterfaceIndex) string {
 }
 
 // fixMissingNetns answers the command that makes a namespace Ze cannot open. It
-// is empty for a VPP that Ze did not start, whose namespace can be in another file system.
+// is empty unless Ze starts VPP itself (exec), because a systemd unit drop-in
+// can place VPP in another mount or network namespace.
 func fixMissingNetns(name string) string {
-	external, active := getActiveVPPExternal()
-	// refuse-by-default: guards makePair -- nothing says that Ze starts this VPP, so no one command is known to clear the fault
+	method, active := getActiveVPPStartMethod()
+	// refuse-by-default: guards makePair -- VPP is not active, so no one command is known to clear the fault
 	if !active {
 		return ""
 	}
-	if external {
+	// refuse-by-default: guards makePair -- only exec guarantees VPP shares Ze's mount and network namespaces
+	if method != vppcomp.StartMethodExec {
 		return ""
 	}
 	return "ip netns add " + name

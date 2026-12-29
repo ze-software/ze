@@ -131,7 +131,7 @@ enforces even on the cold verify path.
 After a Ze restart, policer discovery returns names but no indices. Startup
 reconciliation therefore recreates named Ze policers before building new
 classify chains. Tracked same-process policers use `PolicerUpdate`, with a
-name check at the cached index first. See [startup reconciliation](fw-7-traffic-vpp.md#a-ze-restart-with-external-vpp)
+name check at the cached index first. See [startup reconciliation](fw-7-traffic-vpp.md#a-ze-restart-against-a-running-vpp)
 for the replacement interval and exclusive-interface ownership assumption.
 <!-- source: internal/plugins/traffic/vpp/backend_linux.go -- cleanupStartupOrphans, applyInterface -->
 

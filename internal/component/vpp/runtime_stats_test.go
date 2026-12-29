@@ -137,7 +137,7 @@ func TestVPPHotReloadStatsWithoutRestart(t *testing.T) {
 	tx := newVPPConfigTx(runtime)
 	initialSections := []sdk.ConfigSection{{
 		Root: componentVPP,
-		Data: `{"vpp":{"enabled":"true","external":"true","api-socket":"/run/hot/api.sock","stats":{"socket-path":"/run/hot/stats.sock","poll-interval":30}}}`,
+		Data: `{"vpp":{"enabled":"true","api-socket":"/run/hot/api.sock","stats":{"socket-path":"/run/hot/stats.sock","poll-interval":30}}}`,
 	}}
 	if err := tx.Configure(initialSections); err != nil {
 		t.Fatalf("Configure: %v", err)
@@ -180,7 +180,7 @@ func TestVPPHotReloadStatsWithoutRestart(t *testing.T) {
 	// Hot-reload: narrow groups to [interfaces, errors] and change poll-interval to 10.
 	reloadedSections := []sdk.ConfigSection{{
 		Root: componentVPP,
-		Data: `{"vpp":{"enabled":"true","external":"true","api-socket":"/run/hot/api.sock","stats":{"socket-path":"/run/hot/stats.sock","poll-interval":10,"groups":["interfaces","errors"]}}}`,
+		Data: `{"vpp":{"enabled":"true","api-socket":"/run/hot/api.sock","stats":{"socket-path":"/run/hot/stats.sock","poll-interval":10,"groups":["interfaces","errors"]}}}`,
 	}}
 	if err := tx.Verify(reloadedSections); err != nil {
 		t.Fatalf("Verify reloaded stats: %v", err)

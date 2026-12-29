@@ -12,7 +12,7 @@
 # resolution and reaches VPP wire encoding.
 #
 # Flow:
-# 1. Start strict GoVPP stub, check-mode BGP peer, and ze with vpp.external,
+# 1. Start strict GoVPP stub, check-mode BGP peer, and ze with vpp enabled,
 #    dummy vpp-bh0 (10.0.0.2/24), connected {}, fib vpp, and blackhole honor
 #    configured for community 65535:666 on 198.51.100.0/24.
 # 2. Peer sends 198.51.100.10/32 (65535:666, NH 10.0.0.1) and 192.0.2.10/32

@@ -123,7 +123,7 @@ connector accessor and its last successful binding trackers, not a channel.
 This matches fibvpp's per-call channel pattern.
 <!-- source: internal/plugins/traffic/vpp/backend_linux.go -- backend, Apply -->
 
-### A Ze restart with external VPP
+### A Ze restart against a running VPP
 
 Startup discovers live policers through `PolicerDump`. Its `PolicerDetails`
 reply has a name and configuration but **no policer index**. `PolicerDumpV2`
@@ -426,7 +426,7 @@ cannot give an interface back.
 <!-- test: internal/component/traffic/leave_undo_test.go TestTrafficStopReportsWhatStaysShaped -->
 
 For VPP, a stop of Ze is not such a commit: the policers stay, and the next Ze takes them
-over ([a Ze restart](#a-ze-restart-with-external-vpp)).
+over ([a Ze restart](#a-ze-restart-against-a-running-vpp)).
 
 ### Rolling back a commit that changed the backend
 

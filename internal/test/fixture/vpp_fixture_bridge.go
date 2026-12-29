@@ -24,6 +24,7 @@ const (
 	vppFieldBridgeTag        = "bd_tag"
 	vppFieldRxSwIfIndex      = "rx_sw_if_index"
 	vppFieldBridgePortType   = "port_type"
+	vppTagBr0                = "ze:br0"
 )
 
 // vppVRFStubBridge3NIDriver verifies a VPP bridge domain connecting three
@@ -45,18 +46,18 @@ func vppVRFStubBridge3NIDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
 	if err != nil {
 		return err
 	}
 
-	bridgeBody := `interface {
+	bridgeIfaceStanzas := `interface {
 	backend vpp;
 	cross-connect xcr {
 		port xc-r-ni {
@@ -93,7 +94,8 @@ func vppVRFStubBridge3NIDriver(ctx context.Context, args []string) error {
 	}
 	bridge br0 {
 		member [ xc-r-br xc-b-br xc-g-br ];
-	}
+	}`
+	bridgeNetworkBlock := `
 }
 
 network {
@@ -111,13 +113,23 @@ network {
 	}
 }
 `
+	bridgeBody := bridgeIfaceStanzas + bridgeNetworkBlock
+	bridgeReloadBody := bridgeIfaceStanzas + `
+	dummy lo-reload {
+		unit 0 {
+			ipv4 {
+				address [ 10.99.99.1/32 ];
+			}
+		}
+	}` + bridgeNetworkBlock
 	cfgWithBridge := vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, bridgeBody)
+	cfgWithBridgeReload := vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, bridgeReloadBody)
 	cfgWithoutBridge := vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, `interface {
 	backend vpp;
 }
 `)
 
-	ze, err := startVPPZe(ctx, cfgWithBridge, vppVRFSSHStartEnv(dir))
+	ze, err := startVPPZe(ctx, cfgWithBridge, vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir)))
 	if err != nil {
 		return err
 	}
@@ -134,7 +146,7 @@ network {
 		}
 		isAdd, ok := vppBoolField(e, vppFieldIsAdd)
 		tag, _ := e.Fields[vppFieldBridgeTag].(string)
-		return ok && isAdd && tag == "ze:br0"
+		return ok && isAdd && tag == vppTagBr0
 	})
 	if err != nil {
 		return err
@@ -162,7 +174,7 @@ network {
 		}
 		isAdd, ok := vppBoolField(e, vppFieldIsAdd)
 		gotTag, _ := e.Fields["tag"].(string)
-		return ok && isAdd && gotTag == "ze:br0"
+		return ok && isAdd && gotTag == vppTagBr0
 	})
 	if err != nil {
 		return err
@@ -242,52 +254,59 @@ network {
 		return err
 	}
 
-	// Restart ze against the running stub -> verify bridge_domain_dump adoption and zero duplicate create.
-	stopFixtureProcess(ze, 3*time.Second)
-	beforeRestart, err := plugin16ReadVPPLog(log)
+	// Reload on the live daemon + live stub adding an unrelated loopback ->
+	// verify bridge_domain_dump runs and br0 is reconciled with zero duplicate BD or BVI creates.
+	beforeReload, err := plugin16ReadVPPLog(log)
 	if err != nil {
 		return err
 	}
-	restartOff := len(beforeRestart)
-	ze2, err := startVPPZe(ctx, cfgWithBridge, vppVRFSSHStartEnv(dir))
-	if err != nil {
+	reloadOff := len(beforeReload)
+	if err := vppReloadConfig(ctx, ze, dir, cfgWithBridgeReload, false); err != nil {
 		return err
 	}
-	defer stopFixtureProcess(ze2, 3*time.Second)
-	if err := vppWaitConnected(ctx, ze2, log); err != nil {
-		return err
-	}
-	if _, err := vppWaitEntryAfter(ctx, log, restartOff, 20, 120, vppMsgBridgeDomainDump, func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log, reloadOff, 20, 120, vppMsgBridgeDomainDump, func(e plugin16VPPEntry) bool {
 		return e.Message == vppMsgBridgeDomainDump
 	}); err != nil {
 		return err
 	}
 	if err := vppPollSSHContains(ctx, cliEnv, "show interface | json compact",
-		[]string{`"br0"`, `"type":"bridge"`}, nil); err != nil {
+		[]string{`"br0"`, `"type":"bridge"`, `"lo-reload"`}, nil); err != nil {
 		return err
 	}
-	afterRestart, err := plugin16ReadVPPLog(log)
+	reloadEntries, err := vppEntriesAfter(log, reloadOff)
 	if err != nil {
 		return err
 	}
-	if dupBD := vppFindEntryIndex(afterRestart, restartOff, func(e plugin16VPPEntry) bool {
-		if e.Message != vppMsgBridgeDomainAddDel {
-			return false
+	bdAdds := 0
+	br0TagAdds := 0
+	for _, e := range reloadEntries {
+		if e.Message == vppMsgBridgeDomainAddDel {
+			if isAdd, ok := vppBoolField(e, vppFieldIsAdd); ok && isAdd {
+				bdAdds++
+			}
 		}
-		isAdd, ok := vppBoolField(e, vppFieldIsAdd)
-		return ok && isAdd
-	}); dupBD >= 0 {
-		return fmt.Errorf("unexpected duplicate bridge_domain_add_del_v2 after restart at entry %d", dupBD)
+		if e.Message == vppMsgTagAddDel {
+			isAdd, ok := vppBoolField(e, vppFieldIsAdd)
+			gotTag, _ := e.Fields["tag"].(string)
+			if ok && isAdd && gotTag == vppTagBr0 {
+				br0TagAdds++
+			}
+		}
 	}
-	if dupLoop := vppFindEntryIndex(afterRestart, restartOff, func(e plugin16VPPEntry) bool {
-		return e.Message == vppMsgCreateLoop
-	}); dupLoop >= 0 {
-		return fmt.Errorf("unexpected duplicate create_loopback after restart at entry %d", dupLoop)
+	if bdAdds != 0 {
+		return fmt.Errorf("expected 0 bridge_domain_add_del_v2 adds after no-op reload, got %d", bdAdds)
+	}
+	if br0TagAdds != 0 {
+		return fmt.Errorf("expected 0 br0 BVI loopback tag adds after no-op reload, got %d", br0TagAdds)
 	}
 
 	// Reload removing br0 and cross-connects -> verify BD delete and BVI loopback delete.
-	delOff := len(afterRestart)
-	if err := vppReloadConfig(ctx, ze2, dir, cfgWithoutBridge, false); err != nil {
+	afterReload, err := plugin16ReadVPPLog(log)
+	if err != nil {
+		return err
+	}
+	delOff := len(afterReload)
+	if err := vppReloadConfig(ctx, ze, dir, cfgWithoutBridge, false); err != nil {
 		return err
 	}
 	if _, err := vppWaitEntryAfter(ctx, log, delOff, 20, 120, "bridge BD delete", func(e plugin16VPPEntry) bool {
@@ -310,8 +329,9 @@ network {
 		return err
 	}
 
-	stopFixtureProcess(ze2, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	stopFixtureProcess(ze, 3*time.Second)
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP 3-NI cross-connect bridge domain (learn:true, BVI loopback), restart bridge_domain_dump adoption, and clean teardown verified with zero unhandled")

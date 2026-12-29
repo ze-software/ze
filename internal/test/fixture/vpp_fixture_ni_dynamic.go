@@ -119,11 +119,11 @@ func vppVRFStubDynamicDriver(ctx context.Context, args []string) error {
 
 	noSuchFIBFlag := filepath.Join(dir, "inject-no-such-fib.flag")
 	injectRule := "ip_route_add_del_v2:retval=-3:after=0:while=" + noSuchFIBFlag
-	stub, err := startStrictVPPStub(ctx, socket, log, 120, "--inject", injectRule)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 120, true, "--inject", injectRule)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
 	if err != nil {
@@ -133,7 +133,7 @@ func vppVRFStubDynamicDriver(ctx context.Context, args []string) error {
 	cfgDefault := vppDynamicConfig(socket, sshPort, false)
 	cfgWithRed := vppDynamicConfig(socket, sshPort, true)
 
-	zeEnv := vppVRFSSHStartEnv(dir)
+	zeEnv := vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir))
 	zeEnv[envLogFIBVPP] = logLevelInfo
 	ze, err := startVPPZe(ctx, cfgDefault, zeEnv)
 	if err != nil {
@@ -344,7 +344,8 @@ func vppVRFStubDynamicDriver(ctx context.Context, args []string) error {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP dynamic VRF add, pre-teardown withdrawal before DeleteInstanceTable, NO_SUCH_FIB cleanup, and clean table 1001 recreate verified with zero unhandled")

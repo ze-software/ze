@@ -9,17 +9,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/privilege"
 )
 
 func setupSystemdDoctorTestRoot(t *testing.T, withUnit, withRule bool, polkitVer string, polkitErr error) {
 	t.Helper()
 	root := t.TempDir()
-	t.Setenv("ZE_TEST_VPP_SYSTEMD", "on")
-	t.Setenv("ZE_TEST_VPP_SYSTEMD_ROOT", root)
-	env.ResetCache()
-	t.Cleanup(env.ResetCache)
+	prevMode := forcedVPPSystemdModeFn
+	prevRoot := forcedVPPSystemdRootFn
+	forcedVPPSystemdModeFn = func() string { return "on" }
+	forcedVPPSystemdRootFn = func() string { return root }
+	t.Cleanup(func() {
+		forcedVPPSystemdModeFn = prevMode
+		forcedVPPSystemdRootFn = prevRoot
+	})
 
 	if withUnit {
 		p := filepath.Join(root, "etc", "systemd", "system", vppUnitTemplateFile)
@@ -117,6 +123,218 @@ func TestVPPUnitDoctorChecks(t *testing.T) {
 			if diags := chk.Check(diagnostic.DoctorCheckContext{Tree: tree}); len(diags) != 0 {
 				t.Fatalf("ver=%q unexpected diagnostics: %+v", ver, diags)
 			}
+		}
+	})
+}
+
+// VALIDATES: AC-1 -- start method follows host platform and systemd presence,
+// and commit refuses an enabled VPP on systemd when the unit is absent.
+// PREVENTS: silent fallback to unmanaged VPP or running child exec on systemd hosts.
+func TestStartMethodFollowsTheHost(t *testing.T) {
+	prevMode := forcedVPPSystemdModeFn
+	prevRoot := forcedVPPSystemdRootFn
+	prevGOOS := vppHostGOOS
+	prevDetect := detectVPPPlatformFn
+	prevStat := vppStatFn
+	prevLookPath := systemdLookPathFn
+	prevPolkit := polkitVersionFn
+	t.Cleanup(func() {
+		forcedVPPSystemdModeFn = prevMode
+		forcedVPPSystemdRootFn = prevRoot
+		vppHostGOOS = prevGOOS
+		detectVPPPlatformFn = prevDetect
+		vppStatFn = prevStat
+		systemdLookPathFn = prevLookPath
+		polkitVersionFn = prevPolkit
+	})
+
+	forcedVPPSystemdModeFn = func() string { return "" }
+	vppHostGOOS = "linux"
+
+	systemdHostRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(systemdHostRoot, "run", "systemd", "system"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name        string
+		platform    host.PlatformType
+		hasRunDir   bool
+		hasSystemcl bool
+		wantSystemd bool
+	}{
+		{
+			name:        "linux host with systemd selects systemd",
+			platform:    host.PlatformSystemd,
+			hasRunDir:   true,
+			hasSystemcl: true,
+			wantSystemd: true,
+		},
+		{
+			name:        "appliance selects exec",
+			platform:    host.PlatformGokrazy,
+			hasRunDir:   true,
+			hasSystemcl: true,
+			wantSystemd: false,
+		},
+		{
+			name:        "container selects exec",
+			platform:    host.PlatformContainer,
+			hasRunDir:   true,
+			hasSystemcl: true,
+			wantSystemd: false,
+		},
+		{
+			name:        "host without /run/systemd/system selects exec",
+			platform:    host.PlatformPlainLinux,
+			hasRunDir:   false,
+			hasSystemcl: true,
+			wantSystemd: false,
+		},
+		{
+			name:        "host without systemctl selects exec",
+			platform:    host.PlatformPlainLinux,
+			hasRunDir:   true,
+			hasSystemcl: false,
+			wantSystemd: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			forcedVPPSystemdRootFn = func() string { return systemdHostRoot }
+			detectVPPPlatformFn = func() (*host.PlatformInfo, error) {
+				return &host.PlatformInfo{Type: tc.platform}, nil
+			}
+			vppStatFn = func(string) (os.FileInfo, error) {
+				if !tc.hasRunDir {
+					return nil, os.ErrNotExist
+				}
+				return os.Stat(systemdHostRoot)
+			}
+			systemdLookPathFn = func(bin string) (string, error) {
+				if !tc.hasSystemcl {
+					return "", errors.New("not found")
+				}
+				return "/usr/bin/" + bin, nil
+			}
+
+			if got := vppUsesSystemdUnit(); got != tc.wantSystemd {
+				t.Fatalf("vppUsesSystemdUnit() = %v, want %v", got, tc.wantSystemd)
+			}
+		})
+	}
+
+	t.Run("systemd host without unit refuses commit naming unit and sudo ze install systemd", func(t *testing.T) {
+		emptyRoot := t.TempDir()
+		forcedVPPSystemdRootFn = func() string { return emptyRoot }
+		detectVPPPlatformFn = func() (*host.PlatformInfo, error) {
+			return &host.PlatformInfo{Type: host.PlatformSystemd}, nil
+		}
+		vppStatFn = func(string) (os.FileInfo, error) { return os.Stat(emptyRoot) }
+		systemdLookPathFn = func(bin string) (string, error) { return "/usr/bin/" + bin, nil }
+
+		err := checkVPPStartMethodForCommit(&VPPSettings{Enabled: true})
+		if err == nil {
+			t.Fatal("expected refusal on systemd host without ze-vpp@.service")
+		}
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("error = %T (%v), want *opererr.Error", err, err)
+		}
+		if !strings.Contains(opErr.Problem(), vppUnitTemplateFile) {
+			t.Errorf("Problem() = %q, want %q", opErr.Problem(), vppUnitTemplateFile)
+		}
+		if opErr.Fix() != vppInstallFix {
+			t.Errorf("Fix() = %q, want %q", opErr.Fix(), vppInstallFix)
+		}
+	})
+}
+
+// VALIDATES: AC-1 -- exec mode requires CAP_NET_ADMIN and CAP_NET_RAW, names
+// privilege.CapabilityRemedy plus --cap-add on refusal, and ignores missing
+// CAP_IPC_LOCK alone.
+// PREVENTS: starting direct child VPP without network privileges or refusing
+// deployments without CAP_IPC_LOCK.
+func TestStartMethodRefusedWithoutCapability(t *testing.T) {
+	prevMode := forcedVPPSystemdModeFn
+	prevGOOS := vppHostGOOS
+	prevPriv := checkVPPPrivilegesFn
+	t.Cleanup(func() {
+		forcedVPPSystemdModeFn = prevMode
+		vppHostGOOS = prevGOOS
+		checkVPPPrivilegesFn = prevPriv
+	})
+	t.Cleanup(privilege.SetServiceMembershipForTest(privilege.MembershipOther, nil))
+
+	forcedVPPSystemdModeFn = func() string { return "off" }
+	vppHostGOOS = "linux"
+
+	refusedCases := []struct {
+		name    string
+		missing []privilege.Capability
+		names   []string
+	}{
+		{
+			name:    "missing CAP_NET_ADMIN",
+			missing: []privilege.Capability{{Name: "CAP_NET_ADMIN"}},
+			names:   []string{"CAP_NET_ADMIN"},
+		},
+		{
+			name:    "missing CAP_NET_RAW",
+			missing: []privilege.Capability{{Name: "CAP_NET_RAW"}},
+			names:   []string{"CAP_NET_RAW"},
+		},
+		{
+			name:    "missing CAP_NET_ADMIN and CAP_NET_RAW",
+			missing: []privilege.Capability{{Name: "CAP_NET_ADMIN"}, {Name: "CAP_NET_RAW"}},
+			names:   []string{"CAP_NET_ADMIN", "CAP_NET_RAW"},
+		},
+	}
+
+	for _, tc := range refusedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			checkVPPPrivilegesFn = func() ([]privilege.Capability, error) {
+				return tc.missing, nil
+			}
+			err := checkVPPStartMethodForCommit(&VPPSettings{Enabled: true})
+			if err == nil {
+				t.Fatal("expected capability refusal")
+			}
+			opErr, ok := errors.AsType[*opererr.Error](err)
+			if !ok {
+				t.Fatalf("error = %T (%v), want *opererr.Error", err, err)
+			}
+			for _, capName := range tc.names {
+				if !strings.Contains(opErr.Problem(), capName) {
+					t.Errorf("Problem() = %q, want %q", opErr.Problem(), capName)
+				}
+			}
+			wantRemedy := privilege.CapabilityRemedy(tc.names...)
+			if !strings.Contains(opErr.Fix(), wantRemedy) {
+				t.Errorf("Fix() = %q, want capability remedy %q", opErr.Fix(), wantRemedy)
+			}
+			if !strings.Contains(opErr.Fix(), "--cap-add") {
+				t.Errorf("Fix() = %q, want --cap-add container hint", opErr.Fix())
+			}
+		})
+	}
+
+	t.Run("missing only CAP_IPC_LOCK is accepted", func(t *testing.T) {
+		checkVPPPrivilegesFn = func() ([]privilege.Capability, error) {
+			return []privilege.Capability{{Name: "CAP_IPC_LOCK"}}, nil
+		}
+		if err := checkVPPStartMethodForCommit(&VPPSettings{Enabled: true}); err != nil {
+			t.Fatalf("unexpected refusal when only CAP_IPC_LOCK is missing: %v", err)
+		}
+	})
+
+	t.Run("all capabilities present is accepted", func(t *testing.T) {
+		checkVPPPrivilegesFn = func() ([]privilege.Capability, error) {
+			return nil, nil
+		}
+		if err := checkVPPStartMethodForCommit(&VPPSettings{Enabled: true}); err != nil {
+			t.Fatalf("unexpected refusal when all capabilities are present: %v", err)
 		}
 	})
 }

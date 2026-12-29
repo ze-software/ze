@@ -68,11 +68,11 @@ func vppTrafficApplyStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	ifaceBody := `interface {
 	backend vpp;
@@ -86,12 +86,12 @@ func vppTrafficApplyStubDriver(ctx context.Context, args []string) error {
 }
 `
 	withTraffic := vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, ifaceBody+vppTrafficPolicyBlock("10mbit"))
-	ze, err := startVPPZe(ctx, withTraffic, map[string]string{
+	ze, err := startVPPZe(ctx, withTraffic, vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:    dir,
 		envLogVPP:       logLevelInfo,
 		envLogInterface: logLevelInfo,
 		envLogBGP:       logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -116,7 +116,9 @@ func vppTrafficApplyStubDriver(ctx context.Context, args []string) error {
 	}
 	delOffset := len(beforeDel)
 
-	withoutTraffic := vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, ifaceBody)
+	// Keep traffic { control { backend vpp; } } so policer_plugin.so stays loaded
+	// without restarting the managed VPP stub while removing loop0 QoS rules.
+	withoutTraffic := vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, ifaceBody+"traffic {\n\tcontrol {\n\t\tbackend vpp;\n\t}\n}\n")
 	if err := vppReloadConfig(ctx, ze, dir, withoutTraffic, false); err != nil {
 		return err
 	}
@@ -136,7 +138,8 @@ func vppTrafficApplyStubDriver(ctx context.Context, args []string) error {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: traffic control apply and removal verified against strict VPP stub with zero unhandled")
@@ -155,11 +158,11 @@ func vppFirewallACLNATStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	fwBody := `interface {
 	backend vpp;
@@ -214,13 +217,13 @@ firewall {
 	}
 }
 `
-	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, fwBody), map[string]string{
+	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{}, fwBody), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:        dir,
 		envLogVPP:           logLevelInfo,
 		envLogInterface:     logLevelInfo,
 		vppFWEnvLogFirewall: logLevelInfo,
 		envLogBGP:           logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -258,7 +261,8 @@ firewall {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: firewall ACL and NAT44 ED SNAT+DNAT verified against strict VPP stub with zero unhandled")
@@ -284,11 +288,11 @@ func vppTrafficReplyTimeoutStubDriver(ctx context.Context, args []string) error 
 
 	trigger := filepath.Join(dir, "withhold-policer")
 	injectSpec := vppMsgPolicerAddDel + ":no-reply:while=" + trigger
-	stub, err := startStrictVPPStub(ctx, socket, log, 120, "--inject", injectSpec)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 120, true, "--inject", injectSpec)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
 	if err != nil {
@@ -308,7 +312,7 @@ func vppTrafficReplyTimeoutStubDriver(ctx context.Context, args []string) error 
 `
 	// Boot with initial traffic policy so the traffic plugin is active before SIGHUP,
 	// ensuring timeout testing does not restart vpp via dynamic plugin auto-load.
-	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, ifaceBody+vppTrafficPolicyBlock("5mbit")), map[string]string{
+	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, ifaceBody+vppTrafficPolicyBlock("5mbit")), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:              dir,
 		vppEnvXDGDataHome:         dir,
 		envLogVPP:                 logLevelInfo,
@@ -317,7 +321,7 @@ func vppTrafficReplyTimeoutStubDriver(ctx context.Context, args []string) error 
 		envSSHPasswordDotted:      valueTestPassword,
 		envSSHUsername:            vppBatchingAdminUser,
 		vppEnvTrafficReplyTimeout: "1s",
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -399,7 +403,8 @@ func vppTrafficReplyTimeoutStubDriver(ctx context.Context, args []string) error 
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: traffic reply-timeout bounded without killing VPP keepalive/CLI, and recovered on next reload")

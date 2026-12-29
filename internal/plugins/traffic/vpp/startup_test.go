@@ -92,7 +92,7 @@ func TestInactiveTrafficNeedsNoPolicerPlugin(t *testing.T) {
 // VALIDATES: `ze doctor` asks for the policer plugin only when the config needs it.
 // PREVENTS: a declared plugin that `ze doctor` never asks about.
 func TestTrafficPolicerPluginDoctorCheck(t *testing.T) {
-	const vppBlock = "vpp { enabled true; external true; api-socket /nonexistent/ze-vpp/api.sock; } "
+	const vppBlock = "vpp { enabled true; api-socket /nonexistent/ze-vpp/api.sock; } "
 	if diagnostic.Lookup(codeDoctorVPPPolicerPlugin) == nil {
 		t.Fatalf("%s has no explanation for `ze show diagnostic`", codeDoctorVPPPolicerPlugin)
 	}

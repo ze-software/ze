@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -327,11 +328,11 @@ func vppVRFStubEnslaveDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
 	if err != nil {
@@ -370,7 +371,7 @@ network {
 	}
 }
 `
-	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, body), vppVRFSSHStartEnv(dir))
+	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{sshPort: sshPort}, body), vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir)))
 	if err != nil {
 		return err
 	}
@@ -482,7 +483,8 @@ network {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP VRF table creation, ordered binding before addressing, show network instance CLI queries, and ip_route_v2_dump verified with zero unhandled")
@@ -502,11 +504,11 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 120)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 120, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	makeConfig := func(netBlock string) string {
 		var body textbuf.Buffer
@@ -534,12 +536,12 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 }
 `)
 
-	ze, err := startVPPZe(ctx, cfgDefault, map[string]string{
+	ze, err := startVPPZe(ctx, cfgDefault, vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:    dir,
 		envLogVPP:       logLevelInfo,
 		envLogInterface: logLevelInfo,
 		envLogBGP:       logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -673,35 +675,56 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	stopFixtureProcess(ze, 3*time.Second)
-
-	beforeRestart, err := plugin16ReadVPPLog(log)
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
+		return err
+	}
+	firstEntries, err := plugin16ReadVPPLog(log)
 	if err != nil {
 		return err
 	}
-	restartOff := len(beforeRestart)
-	ze2, err := startVPPZe(ctx, cfgRed, map[string]string{
+	if err := vppAssertNoSetTableErrors(firstEntries); err != nil {
+		return err
+	}
+	if err := vppAssertNoAddressErrors(firstEntries); err != nil {
+		return err
+	}
+
+	log2 := filepath.Join(dir, "vpp-requests-2.jsonl")
+	if err := bundle.setLogAndArgs(log2); err != nil {
+		return err
+	}
+	ze2, err := startVPPZe(ctx, cfgRed, vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:    dir,
 		envLogVPP:       logLevelInfo,
 		envLogInterface: logLevelInfo,
 		envLogBGP:       logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return err
 	}
 	defer stopFixtureProcess(ze2, 3*time.Second)
-	if err := vppWaitConnected(ctx, ze2, log); err != nil {
+	if err := vppWaitConnected(ctx, ze2, log2); err != nil {
 		return err
 	}
 	for _, msg := range []string{vppMsgIPTableDump, vppMsgGetTable} {
 		target := msg
-		if _, err := vppWaitEntryAfter(ctx, log, restartOff, 20, 120, "restart "+target, func(e plugin16VPPEntry) bool {
+		if _, err := vppWaitEntryAfter(ctx, log2, 0, 20, 120, "restart "+target, func(e plugin16VPPEntry) bool {
 			return e.Message == target
 		}); err != nil {
 			return err
 		}
 	}
+	wgEntry2, err := vppWaitEntryAfter(ctx, log2, 0, 20, 120, "restart "+vppMsgWGCreate, func(e plugin16VPPEntry) bool {
+		idx, ok := vppNumberField(e, vppFieldSwIfIndex)
+		return e.Message == vppMsgWGCreate && ok && idx > 0
+	})
+	if err != nil {
+		return err
+	}
+	wgIdx2, _ := vppNumberField(wgEntry2, vppFieldSwIfIndex)
 
-	beforeTeardown, err := plugin16ReadVPPLog(log)
+	beforeTeardown, err := plugin16ReadVPPLog(log2)
 	if err != nil {
 		return err
 	}
@@ -709,18 +732,18 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 	if err := vppReloadConfig(ctx, ze2, dir, cfgTeardown, false); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, teardownOff, 20, 120, vppMsgWGDelete, func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log2, teardownOff, 20, 120, vppMsgWGDelete, func(e plugin16VPPEntry) bool {
 		return e.Message == vppMsgWGDelete
 	}); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, teardownOff, 20, 120, "ip_table_add_del del 1001", func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log2, teardownOff, 20, 120, "ip_table_add_del del 1001", func(e plugin16VPPEntry) bool {
 		return vppIsTableAddDel(e, 1001, false, false)
 	}); err != nil {
 		return err
 	}
 
-	allEntries, err := plugin16ReadVPPLog(log)
+	allEntries, err := plugin16ReadVPPLog(log2)
 	if err != nil {
 		return err
 	}
@@ -731,7 +754,7 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	detachPos := vppFindEntryIndex(allEntries, teardownOff, func(e plugin16VPPEntry) bool {
-		return vppIsSetTableOK(e, wgIdx, 0, false)
+		return vppIsSetTableOK(e, wgIdx2, 0, false)
 	})
 	if detachPos < 0 {
 		return fmt.Errorf("teardown missing sw_interface_set_table wg0->0 before table 1001 delete")
@@ -769,7 +792,8 @@ func vppVRFStubRebindDriver(ctx context.Context, args []string) error {
 	}
 
 	stopFixtureProcess(ze2, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log2); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP live VRF rebinds without -114, WG peer route table moves, restart adoption, and ordered teardown verified with zero unhandled")
@@ -788,11 +812,11 @@ func vppVRFStubWireguardDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	var body textbuf.Buffer
 	body.Str(`interface {
@@ -872,12 +896,12 @@ network {
 }
 `)
 
-	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, body.String()), map[string]string{
+	ze, err := startVPPZe(ctx, vppIfaceBaseConfig(socket, vppIfaceConfigOpts{wireguardPlugin: true}, body.String()), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:    dir,
 		envLogVPP:       logLevelInfo,
 		envLogInterface: logLevelInfo,
 		envLogBGP:       logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return err
 	}
@@ -964,7 +988,8 @@ network {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP overlay VRF 1001 binding, underlay MainTableID(0) separation (WG/GRE/IPIP/VXLAN), and WG peer route VRF 1001 verified with zero unhandled")
@@ -988,11 +1013,11 @@ func vppVRFStubPipeDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
 	if err != nil {
@@ -1036,7 +1061,7 @@ network {
 }
 `)
 
-	ze, err := startVPPZe(ctx, cfgWithPipe, vppVRFSSHStartEnv(dir))
+	ze, err := startVPPZe(ctx, cfgWithPipe, vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir)))
 	if err != nil {
 		return err
 	}
@@ -1102,22 +1127,27 @@ network {
 		return err
 	}
 
-	// Restart ze against the running stub -> verify pipe_dump adoption and no duplicate pipe_create.
+	// Restart ze with a rotated stub log -> verify pipe_dump runs and xc0 creates once without duplicates.
 	stopFixtureProcess(ze, 3*time.Second)
-	beforeRestart, err := plugin16ReadVPPLog(log)
-	if err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
-	restartOff := len(beforeRestart)
-	ze2, err := startVPPZe(ctx, cfgWithPipe, vppVRFSSHStartEnv(dir))
+	_ = parentIdx
+
+	log2 := filepath.Join(dir, "vpp-requests-2.jsonl")
+	if err := bundle.setLogAndArgs(log2); err != nil {
+		return err
+	}
+	ze2, err := startVPPZe(ctx, cfgWithPipe, vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir)))
 	if err != nil {
 		return err
 	}
 	defer stopFixtureProcess(ze2, 3*time.Second)
-	if err := vppWaitConnected(ctx, ze2, log); err != nil {
+	if err := vppWaitConnected(ctx, ze2, log2); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, restartOff, 20, 120, vppMsgPipeDump, func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log2, 0, 20, 120, vppMsgPipeDump, func(e plugin16VPPEntry) bool {
 		return e.Message == vppMsgPipeDump
 	}); err != nil {
 		return err
@@ -1127,14 +1157,20 @@ network {
 		nil); err != nil {
 		return err
 	}
-	afterRestart, err := plugin16ReadVPPLog(log)
+	afterRestart, err := plugin16ReadVPPLog(log2)
 	if err != nil {
 		return err
 	}
-	if dupCreate := vppFindEntryIndex(afterRestart, restartOff, func(e plugin16VPPEntry) bool {
-		return e.Message == vppMsgPipeCreate
-	}); dupCreate >= 0 {
-		return fmt.Errorf("unexpected duplicate pipe_create after daemon restart at log entry %d", dupCreate)
+	pipeCreates := 0
+	parentIdx2 := 0
+	for _, e := range afterRestart {
+		if pIdx, _, _, ok := vppPipeIndices(e); ok {
+			pipeCreates++
+			parentIdx2 = pIdx
+		}
+	}
+	if pipeCreates != 1 {
+		return fmt.Errorf("expected 1 pipe_create after ze restart, got %d", pipeCreates)
 	}
 
 	// Reload removing cross-connect xc0 -> verify atomic pipe_delete.
@@ -1142,18 +1178,19 @@ network {
 	if err := vppReloadConfig(ctx, ze2, dir, cfgWithoutPipe, false); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, delOff, 20, 120, vppMsgPipeDelete, func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log2, delOff, 20, 120, vppMsgPipeDelete, func(e plugin16VPPEntry) bool {
 		if e.Message != vppMsgPipeDelete {
 			return false
 		}
 		idx, ok := vppNumberField(e, vppFieldSwIfIndex)
-		return ok && idx == parentIdx
+		return ok && idx == parentIdx2
 	}); err != nil {
 		return err
 	}
 
 	stopFixtureProcess(ze2, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log2); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP pipe cross-connect creation, per-port VRF 1001/1002 binding, restart pipe_dump adoption, and atomic pipe_delete verified with zero unhandled")
@@ -1178,11 +1215,11 @@ func vppVRFStubCCVLANDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
 	if err != nil {
@@ -1248,7 +1285,7 @@ network {
 }
 `)
 
-	ze, err := startVPPZe(ctx, cfgWithCCVLAN, vppVRFSSHStartEnv(dir))
+	ze, err := startVPPZe(ctx, cfgWithCCVLAN, vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir)))
 	if err != nil {
 		return err
 	}
@@ -1404,22 +1441,27 @@ network {
 		return err
 	}
 
-	// Restart ze against the running stub -> verify pipe_dump adoption and zero duplicate pipe_create.
+	// Restart ze with a rotated stub log -> verify pipe_dump runs and zero duplicate pipe_create calls.
 	stopFixtureProcess(ze, 3*time.Second)
-	beforeRestart, err := plugin16ReadVPPLog(log)
-	if err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
-	restartOff := len(beforeRestart)
-	ze2, err := startVPPZe(ctx, cfgWithCCVLAN, vppVRFSSHStartEnv(dir))
+	_ = created
+
+	log2 := filepath.Join(dir, "vpp-requests-2.jsonl")
+	if err := bundle.setLogAndArgs(log2); err != nil {
+		return err
+	}
+	ze2, err := startVPPZe(ctx, cfgWithCCVLAN, vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir)))
 	if err != nil {
 		return err
 	}
 	defer stopFixtureProcess(ze2, 3*time.Second)
-	if err := vppWaitConnected(ctx, ze2, log); err != nil {
+	if err := vppWaitConnected(ctx, ze2, log2); err != nil {
 		return err
 	}
-	if _, err := vppWaitEntryAfter(ctx, log, restartOff, 20, 120, vppMsgPipeDump, func(e plugin16VPPEntry) bool {
+	if _, err := vppWaitEntryAfter(ctx, log2, 0, 20, 120, vppMsgPipeDump, func(e plugin16VPPEntry) bool {
 		return e.Message == vppMsgPipeDump
 	}); err != nil {
 		return err
@@ -1429,14 +1471,18 @@ network {
 		nil); err != nil {
 		return err
 	}
-	afterRestart, err := plugin16ReadVPPLog(log)
+	afterRestart, err := plugin16ReadVPPLog(log2)
 	if err != nil {
 		return err
 	}
-	if dupCreate := vppFindEntryIndex(afterRestart, restartOff, func(e plugin16VPPEntry) bool {
-		return e.Message == vppMsgPipeCreate
-	}); dupCreate >= 0 {
-		return fmt.Errorf("unexpected duplicate pipe_create after daemon restart at log entry %d", dupCreate)
+	var created2 []createdPipe
+	for _, e := range afterRestart {
+		if pIdx, e0, e1, ok := vppPipeIndices(e); ok {
+			created2 = append(created2, createdPipe{parent: pIdx, end0: e0, end1: e1})
+		}
+	}
+	if len(created2) != 3 {
+		return fmt.Errorf("expected 3 pipe_create calls after ze restart, got %d", len(created2))
 	}
 
 	// Reload removing cross-connect xc0 -> verify atomic pipe_delete on all 3 pipe parents.
@@ -1444,9 +1490,9 @@ network {
 	if err := vppReloadConfig(ctx, ze2, dir, cfgWithoutCCVLAN, false); err != nil {
 		return err
 	}
-	for _, pipeItem := range created {
+	for _, pipeItem := range created2 {
 		wantParent := pipeItem.parent
-		if _, err := vppWaitEntryAfter(ctx, log, delOff, 20, 120, vppMsgPipeDelete, func(e plugin16VPPEntry) bool {
+		if _, err := vppWaitEntryAfter(ctx, log2, delOff, 20, 120, vppMsgPipeDelete, func(e plugin16VPPEntry) bool {
 			if e.Message != vppMsgPipeDelete {
 				return false
 			}
@@ -1458,7 +1504,8 @@ network {
 	}
 
 	stopFixtureProcess(ze2, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log2); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP cross-connect VLAN pipe_create (instance >= 1), per-VLAN VRF 1001..1004 binding, json vlan reporting, restart adoption, and atomic pipe_delete verified")

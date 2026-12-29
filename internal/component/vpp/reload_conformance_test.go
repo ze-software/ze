@@ -39,8 +39,7 @@ func wireVPPConformanceEmulator(t *testing.T) **vppstub.Server {
 func vppStatsOnlyTree(pollInterval string, groups []any) map[string]any {
 	return map[string]any{
 		"vpp": map[string]any{
-			"enabled":  "true",
-			"external": "true",
+			"enabled": "true",
 			"lcp": map[string]any{
 				"netns": "ze-stats-same",
 			},

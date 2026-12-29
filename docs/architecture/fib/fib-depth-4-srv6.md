@@ -273,8 +273,7 @@ about remaining confirmed former-locator policies under
 
 Confirmed live ownership survives process restart; replay does not create
 duplicates. **Each new connection to VPP emits an event**: `connected` for the
-first one and `reconnected` for each one after it, whether Ze supervises VPP or VPP
-is external. `fib-vpp` then opens a new writer: reconciliation removes absent
+first one and `reconnected` for each one after it. `fib-vpp` then opens a new writer: reconciliation removes absent
 ownership records and replay recreates policies before steering. One
 plugin-lifetime best-change subscription precedes initial ownership restore and
 survives backend replacement. Its callback shares the lifecycle lock with restore

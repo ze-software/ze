@@ -17,6 +17,7 @@ import (
 // TestVPPManagerCleanupCauseSurvivesCancellation drives a real canceled context
 // and a joined cleanup cause through the outer run loop, without native I/O.
 func TestVPPManagerCleanupCauseSurvivesCancellation(t *testing.T) {
+	setupVPPTestHostRoot(t)
 	manager := newCleanupOutcomeManager(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -42,6 +43,7 @@ func TestVPPManagerCleanupCauseSurvivesCancellation(t *testing.T) {
 // TestVPPManagerCleanupCleanCancellation preserves successful requested shutdown.
 // The same outer loop must call the selected run once and return success.
 func TestVPPManagerCleanupCleanCancellation(t *testing.T) {
+	setupVPPTestHostRoot(t)
 	manager := newCleanupOutcomeManager(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -66,6 +68,7 @@ func TestVPPManagerCleanupCleanCancellation(t *testing.T) {
 // TestVPPManagerCleanupDeferredRestoreFailure reaches actual binder cleanup
 // from Run's defer and requires that failure to reach the caller, not only logs.
 func TestVPPManagerCleanupDeferredRestoreFailure(t *testing.T) {
+	setupVPPTestHostRoot(t)
 	fixture := newDPDKCleanupFixture(t)
 	fixture.bind(t)
 	want := errors.New("original vfio unbind failed")
@@ -103,6 +106,7 @@ func TestVPPManagerCleanupDeferredRestoreFailure(t *testing.T) {
 // TestVPPManagerCleanupExactChildCancellation preserves the clean outcome after
 // the actual wait helper kills and reaps the specific child it was given.
 func TestVPPManagerCleanupExactChildCancellation(t *testing.T) {
+	setupVPPTestHostRoot(t)
 	manager := newCleanupOutcomeManager(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -126,6 +130,7 @@ func TestVPPManagerCleanupExactChildCancellation(t *testing.T) {
 // TestVPPManagerCleanupJoinedChildFailure preserves a separate cleanup error
 // even beside the actual expected cancellation/kill result of that same child.
 func TestVPPManagerCleanupJoinedChildFailure(t *testing.T) {
+	setupVPPTestHostRoot(t)
 	manager := newCleanupOutcomeManager(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -149,6 +154,7 @@ func TestVPPManagerCleanupJoinedChildFailure(t *testing.T) {
 
 // An unresolved native cleanup failure must terminate before another child run.
 func TestVPPManagerCleanupStopsBeforeRestart(t *testing.T) {
+	setupVPPTestHostRoot(t)
 	manager := newCleanupOutcomeManager(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -177,7 +183,7 @@ func TestVPPManagerCleanupStopsBeforeRestart(t *testing.T) {
 func newCleanupOutcomeManager(t *testing.T) *VPPManager {
 	t.Helper()
 	settings := &VPPSettings{
-		Enabled: true, External: true, APISocket: "/unused/cleanup-api.sock",
+		Enabled: true, APISocket: "/unused/cleanup-api.sock",
 		Memory: MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
 		Stats:  StatsSettings{SegmentSize: "512M", SocketPath: "/unused/cleanup-stats.sock", PollInterval: 30},
 	}

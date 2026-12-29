@@ -228,11 +228,11 @@ func vppNIFirewallStubDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, log, 90)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 90, true)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
 	cliEnv, err := vppInitSSHCLI(ctx, dir, sshPort)
 	if err != nil {
@@ -289,7 +289,7 @@ func vppNIFirewallStubDriver(ctx context.Context, args []string) error {
 	}
 }
 `
-	startEnv := vppVRFSSHStartEnv(dir)
+	startEnv := vppBundleZeEnv(bundle, vppVRFSSHStartEnv(dir))
 	startEnv[vppFWEnvLogFirewall] = logLevelInfo
 	ze, err := startVPPZe(ctx, vppNIFWConfig(socket, sshPort, fwInitial), startEnv)
 	if err != nil {
@@ -399,7 +399,8 @@ func vppNIFirewallStubDriver(ctx context.Context, args []string) error {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	if err := stopStrictVPPStub(stub, log); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(log); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "OK: VPP per-instance ACL expansion, selective SwIfIndex binding, and live reload verified with zero unhandled")

@@ -330,6 +330,7 @@ func TestZeVPPOutsideUnitIsUsedUntilFailure(t *testing.T) {
 // removing the cards file on teardown or when DPDK interfaces are cleared.
 // PREVENTS: user ze calling direct sysfs bind/unbind or leaving stale cards.
 func TestSystemdModeWritesAndRemovesCardsFile(t *testing.T) {
+	setupVPPTestHostRoot(t)
 	dir := t.TempDir()
 	settings := &VPPSettings{
 		Enabled:   true,

@@ -163,7 +163,7 @@ func registerPendingCode() {
 		Title: "Committed traffic control is waiting for VPP",
 		Description: "The committed `traffic control` configuration is not in VPP yet, because VPP is not connected. " +
 			"Ze recorded the configuration and applies it when VPP connects. " +
-			"Read the VPP findings in `ze show doctor`, and start the VPP service when VPP is external (`vpp external true`). " +
+			"Read the VPP findings in `ze show doctor` to see why VPP is not connected. " +
 			"If VPP still runs while disconnected, it continues policing with the previous limits. " +
 			"The finding clears when VPP connects and the traffic control configuration applies, or when traffic control leaves VPP.",
 		Examples: []string{"ze show doctor", trafficShowWarnings, pendingFix},

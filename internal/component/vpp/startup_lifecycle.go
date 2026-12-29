@@ -193,7 +193,7 @@ func (r *vppLifecycle) replace(settings *VPPSettings) error {
 	ready := make(chan error, 1)
 	active := &vppLifetime{requirements: newStartupRequirements(settings), cancel: cancel, done: done}
 	r.active = active
-	// One worker owns one complete managed or external connection lifetime.
+	// One worker owns one complete VPP connection lifetime.
 	// Every result path below cancels and joins it before a replacement starts.
 	go func() {
 		defer close(done)

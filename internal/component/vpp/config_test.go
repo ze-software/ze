@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/cpulist"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -244,37 +245,44 @@ func TestParseSettings(t *testing.T) {
 			},
 		},
 		{
-			// VALIDATES: AC-4 -- external defaults to false when omitted
-			// PREVENTS: silent behavior change for existing configs
-			name:  "external default false",
+			// VALIDATES: omitted recovery block receives DefaultRecoverySettings()
+			// PREVENTS: zero-value recovery timers disabling liveness and recovery bounds
+			name:  "recovery defaults when omitted",
 			input: `{"enabled":"true"}`,
 			check: func(t *testing.T, s *VPPSettings) {
 				t.Helper()
-				if s.External {
-					t.Error("external default should be false")
+				if s.Recovery != DefaultRecoverySettings() {
+					t.Errorf("recovery = %+v, want %+v", s.Recovery, DefaultRecoverySettings())
 				}
 			},
 		},
 		{
-			// VALIDATES: AC-1 -- external=true plumbs through ParseSettings
-			// PREVENTS: external leaf silently dropped
-			name:  "external true",
-			input: `{"enabled":"true","external":"true"}`,
+			// VALIDATES: explicit vpp recovery settings parse through ParseSettings
+			// PREVENTS: recovery leaves silently dropped or misparsed
+			name:  "recovery explicit values",
+			input: `{"enabled":"true","recovery":{"alive-time":"5","verify-time":"15","deadline":"90","long-read-time":"30","crash-loop":{"count":"4","window":"1200"}}}`,
 			check: func(t *testing.T, s *VPPSettings) {
 				t.Helper()
-				if !s.External {
-					t.Error("expected External=true")
+				want := RecoverySettings{
+					AliveTime:    5,
+					VerifyTime:   15,
+					Deadline:     90,
+					LongReadTime: 30,
+					CrashLoop:    CrashLoopSettings{Count: 4, Window: 1200},
 				}
-				if !s.Enabled {
-					t.Error("expected Enabled=true alongside External")
+				if s.Recovery != want {
+					t.Errorf("recovery = %+v, want %+v", s.Recovery, want)
 				}
 			},
 		},
 		{
-			// VALIDATES: unknown keys still rejected even with new leaf present
-			// PREVENTS: typo of "external" silently ignored
-			name:    "unknown key near external rejected",
-			input:   `{"enabled":"true","externall":"true"}`,
+			name:    "unknown recovery key rejected",
+			input:   `{"enabled":"true","recovery":{"typo":"10"}}`,
+			wantErr: true,
+		},
+		{
+			name:    "unknown recovery crash-loop key rejected",
+			input:   `{"enabled":"true","recovery":{"crash-loop":{"typo":"3"}}}`,
 			wantErr: true,
 		},
 	}
@@ -1096,5 +1104,261 @@ func TestParsePollSleepMicroseconds(t *testing.T) {
 	out := generateToString(t, s)
 	if !strings.Contains(out, "poll-sleep-usec 500\n") {
 		t.Fatalf("expected poll-sleep-usec 500 in startup.conf:\n%s", out)
+	}
+}
+
+// TestExternalLeafIsRefused verifies AC-2: both hierarchical and set parsers
+// refuse `vpp external` (true or false) telling the operator Ze starts VPP
+// itself and to delete the line rather than naming a replacement leaf.
+//
+// VALIDATES: AC-2 -- deleted external leaf refusal text and fix command.
+// PREVENTS: external falling back to a closest-key guess or migration hint.
+func TestExternalLeafIsRefused(t *testing.T) {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		t.Fatalf("YANGSchema: %v", err)
+	}
+	const wantReason = "external is no longer a leaf of vpp: Ze starts VPP itself."
+	const wantFix = "fix: Delete the external line from the vpp block, then run ze config validate <file>."
+
+	for _, val := range []string{"true", "false"} {
+		t.Run("hierarchical_"+val, func(t *testing.T) {
+			cfg := "vpp {\n\tenabled true;\n\texternal " + val + ";\n}\n"
+			_, err := config.NewParser(schema).Parse(cfg)
+			if err == nil {
+				t.Fatalf("NewParser accepted external %s", val)
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, wantReason) {
+				t.Errorf("error %q missing %q", msg, wantReason)
+			}
+			if !strings.Contains(msg, wantFix) {
+				t.Errorf("error %q missing %q", msg, wantFix)
+			}
+			if strings.Contains(msg, "did you mean") || strings.Contains(msg, "ze config migrate") {
+				t.Errorf("error %q must not offer closest-key guess or migrate replacement", msg)
+			}
+		})
+		t.Run("set_"+val, func(t *testing.T) {
+			cfg := "set vpp enabled true\nset vpp external " + val + "\n"
+			_, err := config.NewSetParser(schema).Parse(cfg)
+			if err == nil {
+				t.Fatalf("NewSetParser accepted external %s", val)
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, wantReason) {
+				t.Errorf("error %q missing %q", msg, wantReason)
+			}
+			if !strings.Contains(msg, wantFix) {
+				t.Errorf("error %q missing %q", msg, wantFix)
+			}
+			if strings.Contains(msg, "did you mean") || strings.Contains(msg, "ze config migrate") {
+				t.Errorf("error %q must not offer closest-key guess or migrate replacement", msg)
+			}
+		})
+	}
+}
+
+// TestRecoveryLimitsValidate verifies AC-3 and all boundary conditions on
+// vpp.recovery leaves: individual range limits, long-read-time >= alive-time,
+// and alive-time + verify-time < deadline.
+//
+// VALIDATES: AC-3 -- recovery timer ranges and cross-leaf constraints.
+// PREVENTS: invalid recovery timers passing Validate or valid boundary values
+// being rejected.
+func TestRecoveryLimitsValidate(t *testing.T) {
+	if err := DefaultRecoverySettings().Validate(); err != nil {
+		t.Fatalf("DefaultRecoverySettings().Validate() = %v, want nil", err)
+	}
+
+	cases := []struct {
+		name      string
+		mutate    func(*RecoverySettings)
+		wantErr   bool
+		wantTerms []string
+	}{
+		{
+			name:    "alive-time 1 refused",
+			mutate:  func(r *RecoverySettings) { r.AliveTime = 1 },
+			wantErr: true,
+		},
+		{
+			name:   "alive-time 2 accepted",
+			mutate: func(r *RecoverySettings) { r.AliveTime = 2 },
+		},
+		{
+			name:   "alive-time 300 accepted with raised deadline",
+			mutate: func(r *RecoverySettings) { r.AliveTime = 300; r.LongReadTime = 300; r.Deadline = 500 },
+		},
+		{
+			name:    "alive-time 301 refused",
+			mutate:  func(r *RecoverySettings) { r.AliveTime = 301; r.LongReadTime = 301; r.Deadline = 500 },
+			wantErr: true,
+		},
+		{
+			name:    "verify-time 0 refused",
+			mutate:  func(r *RecoverySettings) { r.VerifyTime = 0 },
+			wantErr: true,
+		},
+		{
+			name:   "verify-time 1 accepted",
+			mutate: func(r *RecoverySettings) { r.VerifyTime = 1 },
+		},
+		{
+			name:   "verify-time 300 accepted with raised deadline",
+			mutate: func(r *RecoverySettings) { r.VerifyTime = 300; r.Deadline = 500 },
+		},
+		{
+			name:    "verify-time 301 refused",
+			mutate:  func(r *RecoverySettings) { r.VerifyTime = 301; r.Deadline = 500 },
+			wantErr: true,
+		},
+		{
+			name:    "deadline 29 refused",
+			mutate:  func(r *RecoverySettings) { r.AliveTime = 2; r.VerifyTime = 1; r.Deadline = 29 },
+			wantErr: true,
+		},
+		{
+			name:   "deadline 30 accepted",
+			mutate: func(r *RecoverySettings) { r.AliveTime = 2; r.VerifyTime = 1; r.Deadline = 30 },
+		},
+		{
+			name:   "deadline 3600 accepted",
+			mutate: func(r *RecoverySettings) { r.Deadline = 3600 },
+		},
+		{
+			name:    "deadline 3601 refused",
+			mutate:  func(r *RecoverySettings) { r.Deadline = 3601 },
+			wantErr: true,
+		},
+		{
+			name:    "crash-loop count 1 refused",
+			mutate:  func(r *RecoverySettings) { r.CrashLoop.Count = 1 },
+			wantErr: true,
+		},
+		{
+			name:   "crash-loop count 2 accepted",
+			mutate: func(r *RecoverySettings) { r.CrashLoop.Count = 2 },
+		},
+		{
+			name:   "crash-loop count 20 accepted",
+			mutate: func(r *RecoverySettings) { r.CrashLoop.Count = 20 },
+		},
+		{
+			name:    "crash-loop count 21 refused",
+			mutate:  func(r *RecoverySettings) { r.CrashLoop.Count = 21 },
+			wantErr: true,
+		},
+		{
+			name:    "crash-loop window 59 refused",
+			mutate:  func(r *RecoverySettings) { r.CrashLoop.Window = 59 },
+			wantErr: true,
+		},
+		{
+			name:   "crash-loop window 60 accepted",
+			mutate: func(r *RecoverySettings) { r.CrashLoop.Window = 60 },
+		},
+		{
+			name:   "crash-loop window 86400 accepted",
+			mutate: func(r *RecoverySettings) { r.CrashLoop.Window = 86400 },
+		},
+		{
+			name:    "crash-loop window 86401 refused",
+			mutate:  func(r *RecoverySettings) { r.CrashLoop.Window = 86401 },
+			wantErr: true,
+		},
+		{
+			name:    "long-read-time 9 refused",
+			mutate:  func(r *RecoverySettings) { r.AliveTime = 2; r.LongReadTime = 9 },
+			wantErr: true,
+		},
+		{
+			name:   "long-read-time 10 accepted",
+			mutate: func(r *RecoverySettings) { r.AliveTime = 2; r.LongReadTime = 10 },
+		},
+		{
+			name:   "long-read-time 3600 accepted",
+			mutate: func(r *RecoverySettings) { r.LongReadTime = 3600 },
+		},
+		{
+			name:    "long-read-time 3601 refused",
+			mutate:  func(r *RecoverySettings) { r.LongReadTime = 3601 },
+			wantErr: true,
+		},
+		{
+			name:      "long-read-time below alive-time refused",
+			mutate:    func(r *RecoverySettings) { r.AliveTime = 20; r.LongReadTime = 19 },
+			wantErr:   true,
+			wantTerms: []string{"long-read-time", "alive-time"},
+		},
+		{
+			name:   "long-read-time equal to alive-time accepted",
+			mutate: func(r *RecoverySettings) { r.AliveTime = 20; r.LongReadTime = 20 },
+		},
+		{
+			name:      "alive-time + verify-time equal to deadline refused (AC-3)",
+			mutate:    func(r *RecoverySettings) { r.AliveTime = 10; r.VerifyTime = 20; r.Deadline = 30 },
+			wantErr:   true,
+			wantTerms: []string{"alive-time", "verify-time", "deadline"},
+		},
+		{
+			name:      "alive-time + verify-time above deadline refused (AC-3)",
+			mutate:    func(r *RecoverySettings) { r.AliveTime = 11; r.VerifyTime = 20; r.Deadline = 30 },
+			wantErr:   true,
+			wantTerms: []string{"alive-time", "verify-time", "deadline"},
+		},
+		{
+			name:   "alive-time + verify-time strictly below deadline accepted (AC-3)",
+			mutate: func(r *RecoverySettings) { r.AliveTime = 10; r.VerifyTime = 19; r.Deadline = 30 },
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := DefaultRecoverySettings()
+			tc.mutate(&r)
+			err := r.Validate()
+			s := VPPSettings{
+				Enabled:   true,
+				APISocket: DefaultAPISocket,
+				Memory:    MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
+				Stats:     StatsSettings{SegmentSize: "512M", SocketPath: DefaultStatsSocket, PollInterval: 30},
+				Recovery:  r,
+			}
+			vErr := s.Validate()
+			if !tc.wantErr {
+				if err != nil {
+					t.Fatalf("RecoverySettings.Validate() = %v, want nil", err)
+				}
+				if vErr != nil {
+					t.Fatalf("VPPSettings.Validate() = %v, want nil", vErr)
+				}
+				return
+			}
+			if err == nil || vErr == nil {
+				t.Fatalf("expected errors from RecoverySettings.Validate (%v) and VPPSettings.Validate (%v)", err, vErr)
+			}
+			if _, ok := errors.AsType[*opererr.Error](err); !ok {
+				t.Errorf("error type = %T, want *opererr.Error", err)
+			}
+			for _, term := range tc.wantTerms {
+				if !strings.Contains(err.Error(), term) {
+					t.Errorf("error %q missing %q", err.Error(), term)
+				}
+			}
+		})
+	}
+
+	for _, badJSON := range []string{
+		`{"enabled":"true","recovery":{"alive-time":"1"}}`,
+		`{"enabled":"true","recovery":{"verify-time":"0"}}`,
+		`{"enabled":"true","recovery":{"deadline":"3601"}}`,
+		`{"enabled":"true","recovery":{"long-read-time":"9"}}`,
+		`{"enabled":"true","recovery":{"crash-loop":{"count":"1"}}}`,
+		`{"enabled":"true","recovery":{"crash-loop":{"window":"59"}}}`,
+	} {
+		if _, err := ParseSettings(json.RawMessage(badJSON)); err == nil {
+			t.Errorf("ParseSettings(%s) succeeded, want range refusal", badJSON)
+		}
 	}
 }

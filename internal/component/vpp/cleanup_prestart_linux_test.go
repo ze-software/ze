@@ -20,7 +20,6 @@ func TestVPPManagerCleanupRunOnceCanceledBeforeStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := newCleanupOutcomeManager(t)
-	manager.settings.External = false
 	manager.vppCommand = []string{executable}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -37,7 +36,6 @@ func TestVPPManagerCleanupRunOnceCanceledBeforeStart(t *testing.T) {
 // child cleanup failure to classify. Cancellation handling must not erase it.
 func TestVPPManagerCleanupRunOnceRefusedStartKeepsCause(t *testing.T) {
 	manager := newCleanupOutcomeManager(t)
-	manager.settings.External = false
 	manager.vppCommand = []string{filepath.Join(t.TempDir(), "missing-vpp")}
 	err := manager.runOnce(t.Context(), filepath.Join(t.TempDir(), "startup.conf"))
 	if !errors.Is(err, os.ErrNotExist) {

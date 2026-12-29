@@ -71,7 +71,7 @@ func (b *vppBackendImpl) ReplaceIPv4RPF(checks []iface.RPFCheck) error {
 	if err := b.urpfAvailable(); err != nil {
 		// A VPP without the plugin holds no uRPF check, so an empty set is
 		// already what it enforces. This is the answer for every config
-		// without an IPv4 rpf-check on an external VPP that lacks the plugin.
+		// without an IPv4 rpf-check on a VPP that lacks the plugin.
 		if len(want) == 0 {
 			return nil
 		}

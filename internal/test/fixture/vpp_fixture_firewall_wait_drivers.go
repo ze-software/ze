@@ -1,7 +1,7 @@
 // Design: docs/functional-tests.md -- boot, commit, restart, pending, and plugin-restart fixture drivers for VPP firewall link-hold tests
 // Related: vpp_fixture_firewall_wait.go -- shared stub/daemon rig and config builders
 // Related: vpp_fixture_firewall_wait_log.go -- stub JSONL log parsers and ordering assertions
-// Related: vpp_fixture_firewall_wait_fault_drivers.go -- late-refusal, external-VPP, and unanswered-ACL drivers
+// Related: vpp_fixture_firewall_wait_fault_drivers.go -- late-refusal, Ze-started VPP, and unanswered-ACL drivers
 // Related: register_vpp_firewall_wait.go -- fixture name registrations invoked by test/vpp/vpp-firewall-*.ci
 
 package fixture

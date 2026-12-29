@@ -348,7 +348,8 @@ func (v *VPP) runFWWaitExternalSubcase(container, work string, topo *fwWaitTopol
 	// commit adding VLAN 100 + IPIP + limit-rate together? Wait: the Ethernet
 	// link must wait too! How can Ethernet, VLAN, AND IPIP all wait on an
 	// external VPP?
-	// Answer: Start Ze with `vpp external true`, `interface { backend vpp; }`
+	// Answer: Start Ze with `vpp { enabled true; ... }` (connecting to the
+	// already-running VPP), `interface { backend vpp; }` (no links yet), and
 	// (no links yet) and `firewall { backend vpp; ... limit-rate ... }` (0
 	// tunnels so boot succeeds!), then commit adding `in0` (Ethernet + VLAN
 	// 100), `out0`, and `ipiptun0` in ONE commit: the interface part creates

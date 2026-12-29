@@ -23,6 +23,9 @@ type retiredLeaf struct {
 	name        string
 	node        Node
 	replacement string
+	deleted     bool
+	reason      string
+	fix         string
 }
 
 var (
@@ -36,14 +39,38 @@ var (
 // that owns the transformation rewriting the leaf calls it from init(). A second
 // registration of the same leaf is a Ze defect and panics.
 func MustRegisterRetiredLeaf(path []string, name string, node Node, replacement string) {
+	mustRegisterRetiredEntry(retiredLeaf{
+		path:        slices.Clone(path),
+		name:        name,
+		node:        node,
+		replacement: replacement,
+	})
+}
+
+// MustRegisterDeletedLeaf records that the leaf name under the schema node at
+// path was removed with no replacement leaf. Every parser refuses it with
+// reason and fix instead of a closest-key guess, and MigrationSchema leaves
+// the schema without it (node == nil). A second registration of the same leaf
+// is a Ze defect and panics.
+func MustRegisterDeletedLeaf(path []string, name, reason, fix string) {
+	mustRegisterRetiredEntry(retiredLeaf{
+		path:    slices.Clone(path),
+		name:    name,
+		deleted: true,
+		reason:  reason,
+		fix:     fix,
+	})
+}
+
+func mustRegisterRetiredEntry(entry retiredLeaf) {
 	retiredLeavesMu.Lock()
 	defer retiredLeavesMu.Unlock()
 	for _, r := range retiredLeaves {
-		if r.name == name && slices.Equal(r.path, path) {
-			panic("BUG: config: retired leaf " + strings.Join(path, " ") + " " + name + " registered twice")
+		if r.name == entry.name && slices.Equal(r.path, entry.path) {
+			panic("BUG: config: retired leaf " + strings.Join(entry.path, " ") + " " + entry.name + " registered twice")
 		}
 	}
-	retiredLeaves = append(retiredLeaves, retiredLeaf{path: slices.Clone(path), name: name, node: node, replacement: replacement})
+	retiredLeaves = append(retiredLeaves, entry)
 }
 
 // RegisterRetiredLeafForTest registers a retired leaf as MustRegisterRetiredLeaf
@@ -55,6 +82,24 @@ func RegisterRetiredLeafForTest(path []string, name string, node Node, replaceme
 	previous := slices.Clone(retiredLeaves)
 	retiredLeavesMu.RUnlock()
 	MustRegisterRetiredLeaf(path, name, node, replacement)
+	yangSchemaCache.reset()
+	return func() {
+		retiredLeavesMu.Lock()
+		retiredLeaves = previous
+		retiredLeavesMu.Unlock()
+		yangSchemaCache.reset()
+	}
+}
+
+// RegisterDeletedLeafForTest registers a deleted leaf as MustRegisterDeletedLeaf
+// does, makes every later YANGSchema build carry it, and answers the function
+// that restores the registered set and the schema without it. The caller MUST
+// call the restore function when its test ends. Only for use in tests.
+func RegisterDeletedLeafForTest(path []string, name, reason, fix string) (restore func()) {
+	retiredLeavesMu.RLock()
+	previous := slices.Clone(retiredLeaves)
+	retiredLeavesMu.RUnlock()
+	MustRegisterDeletedLeaf(path, name, reason, fix)
 	yangSchemaCache.reset()
 	return func() {
 		retiredLeavesMu.Lock()
@@ -97,6 +142,12 @@ func withRetired(marks map[string]string, r retiredLeaf) map[string]string {
 // retiredLeafHint is the text an unknown-field refusal carries for r.
 func retiredLeafHint(r retiredLeaf) string {
 	var b textbuf.Buffer
+	if r.deleted {
+		b.Str("\n  ").Str(r.name).Str(" is no longer a leaf of ").Str(strings.Join(r.path, " ")).
+			Str(": ").Str(r.reason).
+			Str("\n  fix: ").Str(r.fix)
+		return b.String()
+	}
 	b.Str("\n  ").Str(r.name).Str(" is no longer a leaf of ").Str(strings.Join(r.path, " ")).
 		Str(": write ").Str(r.replacement).Str(" instead")
 	if r.node != nil {

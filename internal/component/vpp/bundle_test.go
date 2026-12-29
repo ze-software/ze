@@ -202,27 +202,6 @@ func TestManagedStartRefusesOtherIdentity(t *testing.T) {
 	}
 }
 
-func TestExternalModeNeverScans(t *testing.T) {
-	prevFind := findProgramBundleFn
-	calls := 0
-	findProgramBundleFn = func(string) (*programbundle.FoundBundle, error) {
-		calls++
-		return nil, errors.New("unexpected registry scan")
-	}
-	t.Cleanup(func() { findProgramBundleFn = prevFind })
-
-	resolved, err := resolveVPPBundle(t.Context(), &VPPSettings{Enabled: true, External: true}, &bundleRepairState{})
-	if err != nil {
-		t.Fatalf("resolveVPPBundle(external): %v", err)
-	}
-	if calls != 0 {
-		t.Fatalf("findProgramBundleFn called %d times in external mode", calls)
-	}
-	if resolved.Command != "" {
-		t.Fatalf("unexpected command %q in external mode", resolved.Command)
-	}
-}
-
 func TestSecondDifferenceIsNotRepaired(t *testing.T) {
 	folder := t.TempDir()
 	setupTestZeFolder(t, folder)

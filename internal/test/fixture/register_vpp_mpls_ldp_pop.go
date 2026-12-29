@@ -14,6 +14,7 @@ package fixture
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"time"
 
@@ -28,7 +29,7 @@ func init() {
 // the engine, not the config, has to choose the label writer.
 func vppMPLSLDPPopConfig(socket string) string {
 	var tb textbuf.Buffer
-	tb.Str("environment {\n}\nvpp { enabled true; external true; api-socket ").Str(socket).Str("; }\n").
+	tb.Str("environment {\n}\nvpp { enabled true; api-socket ").Str(socket).Str("; }\n").
 		Str("interface { backend vpp; }\n").
 		Str("ldp { lsr-id 10.0.0.1; transport-address 10.0.0.1; interfaces lo; }\n")
 	return tb.String()
@@ -108,17 +109,16 @@ func vppMPLSLDPPopDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
-	stub, err := startVPPStub(ctx, socket, log, 30)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, 30, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
-	ze, err := startVPPZe(ctx, vppMPLSLDPPopConfig(socket), map[string]string{
+	defer bundle.stopRunningStub(false)
+	zeEnv := map[string]string{
 		envConfigDir: dir, envLogVPP: logLevelInfo, envLogFIBVPP: logLevelDebug, envLogBGP: logLevelWarn,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppMPLSLDPPopConfig(socket), zeEnv)
 	if err != nil {
 		return err
 	}

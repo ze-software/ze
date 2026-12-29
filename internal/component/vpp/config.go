@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/naming"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/suggest"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var (
@@ -33,7 +34,6 @@ var (
 // VPPSettings holds parsed VPP configuration from the YANG config tree.
 type VPPSettings struct {
 	Enabled        bool
-	External       bool // true: ze connects via GoVPP but does not exec/supervise the VPP binary
 	APISocket      string
 	StartupCLIFile string // optional original file executed before managed readiness
 	CPU            CPUSettings
@@ -42,6 +42,7 @@ type VPPSettings struct {
 	Stats          StatsSettings
 	LCP            LCPSettings
 	Plugins        PluginSettings
+	Recovery       RecoverySettings
 	PluginDir      string           // runtime bundle plugin directory set by managed startup (not parsed from YANG)
 	startup        []startupFeature // validated declarations selected from the delivered candidate
 }
@@ -207,6 +208,105 @@ type LCPSettings struct {
 	Netns      string
 }
 
+// RecoverySettings holds VPP failure detection, recovery, and crash-loop thresholds.
+type RecoverySettings struct {
+	AliveTime    uint16            // seconds, 2..300, default 10
+	VerifyTime   uint16            // seconds, 1..300, default 20
+	Deadline     uint16            // seconds, 30..3600, default 120
+	LongReadTime uint16            // seconds, 10..3600, default 60
+	CrashLoop    CrashLoopSettings // crash-loop window and threshold
+}
+
+// CrashLoopSettings holds VPP restart budget limits within one sliding window.
+type CrashLoopSettings struct {
+	Count  uint8  // restarts, 2..20, default 3
+	Window uint32 // seconds, 60..86400, default 600
+}
+
+// DefaultRecoverySettings returns the YANG-modeled defaults for vpp recovery.
+func DefaultRecoverySettings() RecoverySettings {
+	return RecoverySettings{
+		AliveTime:    10,
+		VerifyTime:   20,
+		Deadline:     120,
+		LongReadTime: 60,
+		CrashLoop: CrashLoopSettings{
+			Count:  3,
+			Window: 600,
+		},
+	}
+}
+
+func validateRecoveryRange(leaf string, value, minVal, maxVal uint32) error {
+	if value >= minVal && value <= maxVal {
+		return nil
+	}
+	var problem textbuf.Buffer
+	problem.Reset()
+	problem.Str("vpp recovery ").Str(leaf).Str(" ").Uint32(value).
+		Str(" is out of range (").Uint32(minVal).Str("..").Uint32(maxVal).Byte(')')
+	var fix textbuf.Buffer
+	fix.Reset()
+	fix.Str("Set vpp recovery ").Str(leaf).Str(" between ").Uint32(minVal).
+		Str(" and ").Uint32(maxVal).Str(" seconds.")
+	if leaf == "crash-loop count" {
+		fix.Reset()
+		fix.Str("Set vpp recovery crash-loop count between ").Uint32(minVal).
+			Str(" and ").Uint32(maxVal).Byte('.')
+	}
+	return opererr.New(
+		problem.String(),
+		"Recovery timers must stay within their modeled bounds.",
+		fix.String(),
+	)
+}
+
+// Validate checks the six range bounds and cross-field rules on RecoverySettings.
+func (s RecoverySettings) Validate() error {
+	if err := validateRecoveryRange("alive-time", uint32(s.AliveTime), 2, 300); err != nil {
+		return err
+	}
+	if err := validateRecoveryRange("verify-time", uint32(s.VerifyTime), 1, 300); err != nil {
+		return err
+	}
+	if err := validateRecoveryRange("deadline", uint32(s.Deadline), 30, 3600); err != nil {
+		return err
+	}
+	if err := validateRecoveryRange("long-read-time", uint32(s.LongReadTime), 10, 3600); err != nil {
+		return err
+	}
+	if err := validateRecoveryRange("crash-loop count", uint32(s.CrashLoop.Count), 2, 20); err != nil {
+		return err
+	}
+	if err := validateRecoveryRange("crash-loop window", s.CrashLoop.Window, 60, 86400); err != nil {
+		return err
+	}
+	if uint32(s.AliveTime)+uint32(s.VerifyTime) >= uint32(s.Deadline) {
+		var problem textbuf.Buffer
+		problem.Reset()
+		problem.Str("vpp recovery alive-time (").Uint16(s.AliveTime).
+			Str("s) + verify-time (").Uint16(s.VerifyTime).
+			Str("s) must be strictly less than deadline (").Uint16(s.Deadline).Str("s)")
+		return opererr.New(
+			problem.String(),
+			"Recovery cannot finish a liveness check and reconnect verification inside a deadline shorter than alive-time + verify-time.",
+			"Raise vpp recovery deadline above alive-time + verify-time, or lower alive-time / verify-time.",
+		)
+	}
+	if s.LongReadTime < s.AliveTime {
+		var problem textbuf.Buffer
+		problem.Reset()
+		problem.Str("vpp recovery long-read-time (").Uint16(s.LongReadTime).
+			Str("s) must be >= alive-time (").Uint16(s.AliveTime).Str("s)")
+		return opererr.New(
+			problem.String(),
+			"long-read-time sets when a hung API call yields to the liveness window, so it cannot be shorter than alive-time.",
+			"Raise vpp recovery long-read-time to at least alive-time, or lower alive-time.",
+		)
+	}
+	return nil
+}
+
 // yangTrue is the string representation of boolean true in YANG config JSON.
 const yangTrue = "true"
 
@@ -349,7 +449,7 @@ func ParseSettings(section json.RawMessage) (*VPPSettings, error) {
 	}
 
 	if err := unknownKeys("config", raw, []string{
-		"enabled", "external", "api-socket", "startup-cli-file", "cpu", "memory", "dpdk", "stats", "lcp", "plugins",
+		"enabled", "api-socket", "startup-cli-file", "cpu", "memory", "dpdk", "stats", "lcp", "plugins", "recovery",
 	}); err != nil {
 		return nil, err
 	}
@@ -372,13 +472,11 @@ func ParseSettings(section json.RawMessage) (*VPPSettings, error) {
 			AutoSubint: true,
 			Netns:      LCPNetnsDefault,
 		},
+		Recovery: DefaultRecoverySettings(),
 	}
 
 	if v, ok := raw["enabled"]; ok {
 		cfg.Enabled = strings.Trim(string(v), `"`) == yangTrue
-	}
-	if v, ok := raw["external"]; ok {
-		cfg.External = strings.Trim(string(v), `"`) == yangTrue
 	}
 	if v, ok := raw["api-socket"]; ok {
 		cfg.APISocket = strings.Trim(string(v), `"`)
@@ -417,6 +515,11 @@ func ParseSettings(section json.RawMessage) (*VPPSettings, error) {
 	}
 	if v, ok := raw["plugins"]; ok {
 		if err := parsePlugins(v, &cfg.Plugins); err != nil {
+			return nil, err
+		}
+	}
+	if v, ok := raw["recovery"]; ok {
+		if err := parseRecovery(v, &cfg.Recovery); err != nil {
 			return nil, err
 		}
 	}
@@ -502,6 +605,11 @@ func (s *VPPSettings) Validate() error {
 
 	if err := s.CPU.validate(); err != nil {
 		return err
+	}
+	if s.Recovery != (RecoverySettings{}) {
+		if err := s.Recovery.Validate(); err != nil {
+			return err
+		}
 	}
 
 	if s.LCP.Enabled {
@@ -777,6 +885,95 @@ func parseLCP(data json.RawMessage, lcp *LCPSettings) error {
 	}
 	if v, ok := raw["netns"]; ok {
 		lcp.Netns = strings.Trim(string(v), `"`)
+	}
+	return nil
+}
+
+func parseRecovery(data json.RawMessage, recovery *RecoverySettings) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("vpp recovery: %w", err)
+	}
+	if err := unknownKeys("recovery", raw, []string{
+		"alive-time", "verify-time", "deadline", "long-read-time", "crash-loop",
+	}); err != nil {
+		return err
+	}
+	if v, ok := raw["alive-time"]; ok {
+		n, err := parseUint16(v)
+		if err != nil {
+			return fmt.Errorf("vpp recovery alive-time: %w", err)
+		}
+		if err := validateRecoveryRange("alive-time", uint32(n), 2, 300); err != nil {
+			return err
+		}
+		recovery.AliveTime = n
+	}
+	if v, ok := raw["verify-time"]; ok {
+		n, err := parseUint16(v)
+		if err != nil {
+			return fmt.Errorf("vpp recovery verify-time: %w", err)
+		}
+		if err := validateRecoveryRange("verify-time", uint32(n), 1, 300); err != nil {
+			return err
+		}
+		recovery.VerifyTime = n
+	}
+	if v, ok := raw["deadline"]; ok {
+		n, err := parseUint16(v)
+		if err != nil {
+			return fmt.Errorf("vpp recovery deadline: %w", err)
+		}
+		if err := validateRecoveryRange("deadline", uint32(n), 30, 3600); err != nil {
+			return err
+		}
+		recovery.Deadline = n
+	}
+	if v, ok := raw["long-read-time"]; ok {
+		n, err := parseUint16(v)
+		if err != nil {
+			return fmt.Errorf("vpp recovery long-read-time: %w", err)
+		}
+		if err := validateRecoveryRange("long-read-time", uint32(n), 10, 3600); err != nil {
+			return err
+		}
+		recovery.LongReadTime = n
+	}
+	if v, ok := raw["crash-loop"]; ok {
+		if err := parseCrashLoop(v, &recovery.CrashLoop); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func parseCrashLoop(data json.RawMessage, loop *CrashLoopSettings) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("vpp recovery crash-loop: %w", err)
+	}
+	if err := unknownKeys("recovery crash-loop", raw, []string{"count", "window"}); err != nil {
+		return err
+	}
+	if v, ok := raw["count"]; ok {
+		n, err := parseUint8(v)
+		if err != nil {
+			return fmt.Errorf("vpp recovery crash-loop count: %w", err)
+		}
+		if err := validateRecoveryRange("crash-loop count", uint32(n), 2, 20); err != nil {
+			return err
+		}
+		loop.Count = n
+	}
+	if v, ok := raw["window"]; ok {
+		n, err := parseUint32(v)
+		if err != nil {
+			return fmt.Errorf("vpp recovery crash-loop window: %w", err)
+		}
+		if err := validateRecoveryRange("crash-loop window", n, 60, 86400); err != nil {
+			return err
+		}
+		loop.Window = n
 	}
 	return nil
 }

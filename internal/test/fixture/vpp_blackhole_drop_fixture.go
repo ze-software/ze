@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,7 +41,7 @@ type vppBlackholeRouteState struct {
 }
 
 // vppBlackholeDropConfig renders the daemon configuration for the AC-11 VPP
-// blackhole test: vpp.external + GoVPP stub + fib { vpp {} } + dummy VPP
+// blackhole test: managed GoVPP stub + fib { vpp {} } + dummy VPP
 // interface covering next-hop 10.0.0.1 + BGP peer honoring community 65535:666
 // only within 198.51.100.0/24.
 func vppBlackholeDropConfig(socket string) string {
@@ -70,7 +71,6 @@ func vppBlackholeDropConfig(socket string) string {
 		Str("}\n").
 		Str("vpp {\n").
 		Str("\tenabled true;\n").
-		Str("\texternal true;\n").
 		Str("\tapi-socket ").Str(socket).Str(";\n").
 		Str("\tlcp { enabled false; }\n").
 		Str("}\n").
@@ -99,16 +99,11 @@ func vppBlackholeDropDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, logPath, 40)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, 40, true)
 	if err != nil {
 		return err
 	}
-	stubStopped := false
-	defer func() {
-		if !stubStopped {
-			stopFixtureProcess(stub, 2*time.Second)
-		}
-	}()
+	defer bundle.stopRunningStub(false)
 
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -120,22 +115,19 @@ func vppBlackholeDropDriver(ctx context.Context, args []string) error {
 	}
 	defer stopFixtureProcess(peer, 2*time.Second)
 
-	ze, err := startVPPZe(ctx, vppBlackholeDropConfig(socket), map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir:   dir,
 		envLogVPP:      logLevelInfo,
 		envLogFIBVPP:   logLevelDebug,
 		envLogBGP:      logLevelInfo,
 		envTestBGPPort: strconv.Itoa(port),
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppBlackholeDropConfig(socket), zeEnv)
 	if err != nil {
 		return err
 	}
-	zeStopped := false
-	defer func() {
-		if !zeStopped {
-			stopFixtureProcess(ze, 3*time.Second)
-		}
-	}()
+	defer stopFixtureProcess(ze, 3*time.Second)
 
 	var authState, unauthState *vppBlackholeRouteState
 	var scanErr error
@@ -162,12 +154,11 @@ func vppBlackholeDropDriver(ctx context.Context, args []string) error {
 	}
 
 	stopFixtureProcess(ze, 3*time.Second)
-	zeStopped = true
+	bundle.stopRunningStub(false)
 
-	if err := stopStrictVPPStub(stub, logPath); err != nil {
+	if err := assertNoUnhandledVPPStub(logPath); err != nil {
 		return err
 	}
-	stubStopped = true
 
 	var ok textbuf.Buffer
 	ok.Str(vppBlackholeOKLine).Byte('\n')

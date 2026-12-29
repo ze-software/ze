@@ -137,7 +137,6 @@ bus {
 }
 vpp {
     enabled true;
-    external false;
     api-socket /run/vpp/api.sock;
     lcp { enabled false; }
     cpu { poll-sleep 1ms; }

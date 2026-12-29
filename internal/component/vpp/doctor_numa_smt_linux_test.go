@@ -68,7 +68,7 @@ core id		: 0
 	return root
 }
 
-func buildVPPNUMASMTTestTree(enabled, external bool, mainCore, workerCores string) *config.Tree {
+func buildVPPNUMASMTTestTree(enabled bool, mainCore, workerCores string) *config.Tree {
 	const pciAddr = "0000:05:00.0"
 	tree := config.NewTree()
 	vppNode := tree.GetOrCreateContainer(componentVPP)
@@ -76,9 +76,6 @@ func buildVPPNUMASMTTestTree(enabled, external bool, mainCore, workerCores strin
 		vppNode.Set("enabled", yangTrue)
 	} else {
 		vppNode.Set("enabled", "false")
-	}
-	if external {
-		vppNode.Set("external", yangTrue)
 	}
 	cpuNode := vppNode.GetOrCreateContainer("cpu")
 	if mainCore != "" {
@@ -112,7 +109,7 @@ func TestVPPNUMASMTSiblingDoctorChecks(t *testing.T) {
 		env.ResetCache()
 
 		ctx := diagnostic.DoctorCheckContext{
-			Tree: buildVPPNUMASMTTestTree(true, false, "1", "0"),
+			Tree: buildVPPNUMASMTTestTree(true, "1", "0"),
 		}
 
 		numaDiags := checkVPPNUMAAlignment(ctx)
@@ -154,7 +151,7 @@ func TestVPPNUMASMTSiblingDoctorChecks(t *testing.T) {
 		env.ResetCache()
 
 		ctx := diagnostic.DoctorCheckContext{
-			Tree: buildVPPNUMASMTTestTree(true, false, "1", "0,2"),
+			Tree: buildVPPNUMASMTTestTree(true, "1", "0,2"),
 		}
 		numaDiags := checkVPPNUMAAlignment(ctx)
 		if len(numaDiags) != 1 {
@@ -172,7 +169,7 @@ func TestVPPNUMASMTSiblingDoctorChecks(t *testing.T) {
 		env.ResetCache()
 
 		ctxIsolated := diagnostic.DoctorCheckContext{
-			Tree: buildVPPNUMASMTTestTree(true, false, "0", "2"),
+			Tree: buildVPPNUMASMTTestTree(true, "0", "2"),
 		}
 		if diags := checkVPPNUMAAlignment(ctxIsolated); len(diags) != 0 {
 			t.Errorf("aligned NUMA got diagnostics %+v, want none", diags)
@@ -186,7 +183,7 @@ func TestVPPNUMASMTSiblingDoctorChecks(t *testing.T) {
 		t.Setenv(hostRootEnv, root2)
 		env.ResetCache()
 		ctxBothWorkers := diagnostic.DoctorCheckContext{
-			Tree: buildVPPNUMASMTTestTree(true, false, "0", "2-3"),
+			Tree: buildVPPNUMASMTTestTree(true, "0", "2-3"),
 		}
 		if diags := checkVPPSMTSiblings(ctxBothWorkers); len(diags) != 0 {
 			t.Errorf("worker-assigned sibling got diagnostics %+v, want none", diags)
@@ -200,38 +197,27 @@ func TestVPPNUMASMTSiblingDoctorChecks(t *testing.T) {
 		env.ResetCache()
 
 		ctx := diagnostic.DoctorCheckContext{
-			Tree: buildVPPNUMASMTTestTree(true, false, "1", "0"),
+			Tree: buildVPPNUMASMTTestTree(true, "1", "0"),
 		}
 		if diags := checkVPPNUMAAlignment(ctx); len(diags) != 0 {
 			t.Errorf("unknown PCI numa_node -1 got diagnostics %+v, want none", diags)
 		}
 	})
 
-	t.Run("external mode and disabled VPP stay silent", func(t *testing.T) {
+	t.Run("disabled VPP stays silent", func(t *testing.T) {
 		root := newTwoNodeSMTFixture(t, "0\n", "1\n", "1\n")
 		t.Cleanup(env.ResetCache)
 		t.Setenv(hostRootEnv, root)
 		env.ResetCache()
 
-		for _, tc := range []struct {
-			name     string
-			enabled  bool
-			external bool
-		}{
-			{name: "external", enabled: true, external: true},
-			{name: "disabled", enabled: false, external: false},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				ctx := diagnostic.DoctorCheckContext{
-					Tree: buildVPPNUMASMTTestTree(tc.enabled, tc.external, "1", "0"),
-				}
-				if diags := checkVPPNUMAAlignment(ctx); len(diags) != 0 {
-					t.Errorf("%s NUMA got %+v, want none", tc.name, diags)
-				}
-				if diags := checkVPPSMTSiblings(ctx); len(diags) != 0 {
-					t.Errorf("%s SMT got %+v, want none", tc.name, diags)
-				}
-			})
+		ctx := diagnostic.DoctorCheckContext{
+			Tree: buildVPPNUMASMTTestTree(false, "1", "0"),
+		}
+		if diags := checkVPPNUMAAlignment(ctx); len(diags) != 0 {
+			t.Errorf("disabled NUMA got %+v, want none", diags)
+		}
+		if diags := checkVPPSMTSiblings(ctx); len(diags) != 0 {
+			t.Errorf("disabled SMT got %+v, want none", diags)
 		}
 	})
 
@@ -261,7 +247,7 @@ core id		: 1
 		env.ResetCache()
 
 		ctx := diagnostic.DoctorCheckContext{
-			Tree: buildVPPNUMASMTTestTree(true, false, "0", "1"),
+			Tree: buildVPPNUMASMTTestTree(true, "0", "1"),
 		}
 		if diags := checkVPPNUMAAlignment(ctx); len(diags) != 0 {
 			t.Errorf("single-node NUMA got %+v, want none", diags)
@@ -281,7 +267,7 @@ core id		: 1
 // PREVENTS: spurious sysctl default failures on single-node/arm64 hosts or
 // stale numa_balancing=0 claims left behind after VPP stops.
 func TestVPPNumaBalancingClaimOnlyOnMultiNode(t *testing.T) {
-	runManagerWithFixture := func(t *testing.T, root string, external bool) []string {
+	runManagerWithFixture := func(t *testing.T, root string) []string {
 		t.Helper()
 		var (
 			mu     sync.Mutex
@@ -316,7 +302,6 @@ func TestVPPNumaBalancingClaimOnlyOnMultiNode(t *testing.T) {
 
 		s := &VPPSettings{
 			Enabled:   true,
-			External:  external,
 			APISocket: "/run/vpp/api.sock",
 			Memory:    MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
 			Stats:     StatsSettings{SegmentSize: "512M", SocketPath: "/run/vpp/stats.sock", PollInterval: 30},
@@ -354,7 +339,7 @@ func TestVPPNumaBalancingClaimOnlyOnMultiNode(t *testing.T) {
 		writeNUMASMTFixtureFile(t, root, "sys/devices/system/node/node0/cpulist", "0-1\n")
 		writeNUMASMTFixtureFile(t, root, "proc/sys/kernel/numa_balancing", "1\n")
 
-		events := runManagerWithFixture(t, root, false)
+		events := runManagerWithFixture(t, root)
 		if len(events) != 1 || events[0] != "runOnce" {
 			t.Errorf("single-node events = %v, want [runOnce] only", events)
 		}
@@ -362,7 +347,7 @@ func TestVPPNumaBalancingClaimOnlyOnMultiNode(t *testing.T) {
 
 	t.Run("multi-node without procfs file leaves sysctl untouched", func(t *testing.T) {
 		root := newTwoNodeSMTFixture(t, "\n", "", "")
-		events := runManagerWithFixture(t, root, false)
+		events := runManagerWithFixture(t, root)
 		if len(events) != 1 || events[0] != "runOnce" {
 			t.Errorf("absent-procfs events = %v, want [runOnce] only", events)
 		}
@@ -370,7 +355,7 @@ func TestVPPNumaBalancingClaimOnlyOnMultiNode(t *testing.T) {
 
 	t.Run("multi-node with procfs file claims 0 before exec and clears on stop", func(t *testing.T) {
 		root := newTwoNodeSMTFixture(t, "\n", "1\n", "")
-		events := runManagerWithFixture(t, root, false)
+		events := runManagerWithFixture(t, root)
 		want := []string{
 			"default:kernel.numa_balancing=0:vpp",
 			"runOnce",
@@ -383,14 +368,6 @@ func TestVPPNumaBalancingClaimOnlyOnMultiNode(t *testing.T) {
 			if events[i] != want[i] {
 				t.Errorf("events[%d] = %q, want %q (all=%v)", i, events[i], want[i], events)
 			}
-		}
-	})
-
-	t.Run("external mode on multi-node leaves sysctl untouched", func(t *testing.T) {
-		root := newTwoNodeSMTFixture(t, "\n", "1\n", "")
-		events := runManagerWithFixture(t, root, true)
-		if len(events) != 1 || events[0] != "runOnce" {
-			t.Errorf("external events = %v, want [runOnce] only", events)
 		}
 	})
 }

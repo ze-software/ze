@@ -12,7 +12,7 @@
 # end-to-end.
 #
 # Flow:
-# 1. Start strict GoVPP stub and ze with vpp.external, connected {}, dummy
+# 1. Start strict GoVPP stub and ze with vpp enabled, connected {}, dummy
 #    vpp-lfa0 (10.0.0.2/24), fib vpp, and the observer plugin.
 # 2. Observer installs 10.20.0.0/24 (primary 10.0.0.11, backup 10.0.0.12 with
 #    repair labels [16010, 24003]) via sysrib route-install and verifies the

@@ -78,23 +78,20 @@ func startWedgedVPP(ctx context.Context, args []string, message, body string) (r
 		dir: dir, stubLog: log, silenceFile: filepath.Join(dir, "silent"), message: message,
 		socket: socket, login: login, metricsPort: args[0],
 	}
-	stub, err := startVPPStub(ctx, socket, log, wedgedStubSeconds, "--inject", message+":no-reply:while="+rig.silenceFile)
+	bundle, err := installVPPStubBundle(dir, socket, "", log, wedgedStubSeconds, false, "--inject", message+":no-reply:while="+rig.silenceFile)
 	if err != nil {
 		return nil, nil, err
 	}
-	cleanups = append(cleanups, func() { stopFixtureProcess(stub, 2*time.Second) })
-	if !waitForFile(ctx, socket, WaitAttempts(10, wedgedPollDelay, 100), wedgedPollDelay) {
-		return nil, nil, errors.New("the stub socket did not appear")
-	}
+	cleanups = append(cleanups, func() { bundle.stopRunningStub(false) })
 	if err := rig.store(ctx, body); err != nil {
 		return nil, nil, err
 	}
 	ready := filepath.Join(dir, "ready")
-	ze, err := startVPPZe(ctx, rig.config(body), map[string]string{
+	ze, err := startVPPZe(ctx, rig.config(body), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir: dir, envSSHEphemeral: rig.addressFile(), envReadyFile: ready,
 		"ze.vpp.reply-timeout": wedgedReplyLimit, "ze.fib.vpp.reply-timeout": wedgedReplyLimit,
 		envLogVPP: logLevelInfo, envLogFIBVPP: logLevelInfo, envLogInterface: logLevelInfo, envLogBGP: logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -120,7 +117,7 @@ func (rig *wedgedVPP) config(body string) string {
 	return "environment {\n}\n" +
 		"bgp { router-id 10.0.0.1; session { asn { local 65533; } } }\n" +
 		"telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port " + rig.metricsPort + "; } } }\n" +
-		"vpp { enabled true; external true; api-socket " + rig.socket + "; lcp { enabled false; } }\n" +
+		"vpp { enabled true; api-socket " + rig.socket + "; lcp { enabled false; } }\n" +
 		body + rig.login
 }
 

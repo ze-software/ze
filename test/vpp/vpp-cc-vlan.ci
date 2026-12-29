@@ -26,7 +26,6 @@ option=env:var=XDG_DATA_HOME:value=.
 tmpfs=cc-vlan-valid.conf:terminator=EOF_CC_VLAN_OK
 vpp {
 	enabled true;
-	external true;
 	lcp {
 		enabled false;
 	}
@@ -87,7 +86,6 @@ EOF_CC_VLAN_OK
 tmpfs=cc-vlan-qos-refused.conf:terminator=EOF_CC_VLAN_QOS
 vpp {
 	enabled true;
-	external true;
 }
 interface {
 	backend vpp;

@@ -1,11 +1,11 @@
-# Test: ze boots with vpp.external=true, connects to the native GoVPP stub,
+# Test: ze boots with vpp enabled, connects to the native GoVPP stub,
 #       and the stub observes the sockclnt_create handshake.
 #
-# VALIDATES: spec-vpp-7 AC-1, AC-2, AC-5 -- runOnce external branch skips
-#            cmd.Start, Connector.Connect speaks to the stub socket, stub
-#            replies sockclnt_create_reply with the vendored message table.
-# PREVENTS:  vpp.external silently still execing VPP, or the stub misframing
-#            the handshake reply.
+# VALIDATES: spec-vpp-7 AC-1, AC-2, AC-5 -- VPPManager connects to the stub
+#            socket via Connector.Connect, and the stub replies
+#            sockclnt_create_reply with the vendored message table.
+# PREVENTS:  VPPManager failing to connect to the configured VPP API socket,
+#            or the stub misframing the handshake reply.
 
 
 cmd=foreground:seq=1:exec=le test fixture vpp/vpp-boot:timeout=20s

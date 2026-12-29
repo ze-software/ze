@@ -333,10 +333,7 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 	var tb textbuf.Buffer
 	if !spec.omitVPP {
 		tb.Str("vpp {\n    enabled true;\n")
-		if spec.externalVPP {
-			tb.Str("    external true;\n")
-		} else {
-			tb.Str("    external false;\n")
+		if !spec.externalVPP {
 			if spec.startupCLI != "" {
 				tb.Str("    startup-cli-file ").Str(spec.startupCLI).Str(";\n")
 			}

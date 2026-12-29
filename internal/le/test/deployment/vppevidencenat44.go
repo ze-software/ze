@@ -143,7 +143,6 @@ func vppNAT44Config(spec vppNAT44ConfigSpec) string {
 	var tb textbuf.Buffer
 	tb.Str(`vpp {
     enabled true;
-    external true;
     api-socket /run/vpp/api.sock;
     stats { socket-path /run/vpp/stats.sock; }
     lcp { enabled false; }
@@ -619,8 +618,7 @@ func (v *VPP) nat44ProbeArgv(ns string, probeArgs ...string) []string {
 	if ns == "" {
 		return base
 	}
-	const ipExec = "exec"
-	return append([]string{"ip", ipNetns, ipExec, ns}, base...)
+	return append([]string{"ip", ipNetns, fwWaitIPExec, ns}, base...)
 }
 
 func (v *VPP) reloadNAT44AndAwait(container, content string, daemon *running, seen *collector) error {
@@ -765,7 +763,7 @@ func (v *VPP) checkNAT44RouterReachable(container string, seen *collector) VPPCh
 		if ttl > 0 {
 			label = strconv.Itoa(ttl)
 		}
-		pingArgs := []string{"ip", "netns", "exec", nat44NSOut, pingProgram, "-c", "1", "-W", "3"}
+		pingArgs := []string{"ip", "netns", fwWaitIPExec, nat44NSOut, pingProgram, "-c", "1", "-W", "3"}
 		if ttl > 0 {
 			pingArgs = append(pingArgs, "-t", strconv.Itoa(ttl))
 		}
@@ -1018,7 +1016,7 @@ func (v *VPP) nat44PingWithSource(container, srcNS, dstIP string, ttl int) (stri
 		return "", strings.Join(sniffSeen.tailLines(), "\n"), false
 	}
 
-	pingArgs := []string{"ip", "netns", "exec", srcNS, pingProgram, "-c", "1", "-W", "3"}
+	pingArgs := []string{"ip", "netns", fwWaitIPExec, srcNS, pingProgram, "-c", "1", "-W", "3"}
 	if ttl > 0 {
 		pingArgs = append(pingArgs, "-t", strconv.Itoa(ttl))
 	}

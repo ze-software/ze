@@ -178,7 +178,6 @@ func TestVPPIPsecTunnelConfigs(t *testing.T) {
 	gw := vppIPsecTunnelGWConfig(vppShowLoginConfig("test-hash"))
 	for _, want := range []string{
 		"enabled true;",
-		"external true;",
 		"api-socket /run/vpp/api.sock;",
 		"stats { socket-path /run/vpp/stats.sock; }",
 		"lcp { enabled false; }",

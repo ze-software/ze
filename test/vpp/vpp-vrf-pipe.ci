@@ -26,7 +26,6 @@ option=env:var=XDG_DATA_HOME:value=.
 tmpfs=pipe-valid.conf:terminator=EOF_PIPE_OK
 vpp {
 	enabled true;
-	external true;
 	lcp {
 		enabled false;
 	}
@@ -65,7 +64,6 @@ EOF_PIPE_OK
 tmpfs=pipe-vlan-refused.conf:terminator=EOF_PIPE_VLAN
 vpp {
 	enabled true;
-	external true;
 }
 interface {
 	backend vpp;
@@ -95,7 +93,6 @@ EOF_PIPE_VLAN
 tmpfs=pipe-bridge-refused.conf:terminator=EOF_PIPE_BR
 vpp {
 	enabled true;
-	external true;
 }
 interface {
 	backend vpp;
@@ -114,7 +111,6 @@ EOF_PIPE_BR
 tmpfs=pipe-bgp-refused.conf:terminator=EOF_PIPE_BGP
 vpp {
 	enabled true;
-	external true;
 	lcp {
 		enabled false;
 	}

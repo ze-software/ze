@@ -1,9 +1,10 @@
 // Design: docs/functional-tests.md -- shared stub/daemon rig, config builders, and interface event observer for VPP firewall link-hold tests
-// Related: misc_fixture_vpp.go -- vppWorkPaths, startVPPStub, startVPPZe, stopFixtureProcess
+// Related: misc_fixture_vpp.go -- vppWorkPaths, startVPPZe, stopFixtureProcess
+// Related: vpp_stub_bundle_helper.go -- installVPPStubBundle managed VPP stub bundle
 // Related: vpp_fixture_wedged.go -- wedgedRows, wedgedFinding, SSH CLI query helpers
 // Related: vpp_fixture_firewall_wait_log.go -- pure stub JSONL log parsers and ordering assertions
 // Related: vpp_fixture_firewall_wait_drivers.go -- boot, commit, restart, pending, and plugin-restart drivers
-// Related: vpp_fixture_firewall_wait_fault_drivers.go -- late-refusal, external-VPP, and unanswered-ACL drivers
+// Related: vpp_fixture_firewall_wait_fault_drivers.go -- late-refusal, Ze-started VPP, and unanswered-ACL drivers
 
 package fixture
 
@@ -80,10 +81,6 @@ const (
 	// vppFWTermDenyTelnet adds a second explicit drop term so AC-4 can verify
 	// the new ACL rule_count is bound before the newly added link goes up.
 	vppFWTermDenyTelnet = "\t\t\tterm deny-telnet { when { protocol tcp; destination-port 23; } then { drop; } }\n"
-	// vppFWTermSSHLimited attaches a valid bytes/second limit-rate to term ssh;
-	// VPP accepts it with zero interfaces and refuses it once a loopback or
-	// IPIP tunnel exists.
-	vppFWTermSSHLimited = "\t\t\tterm ssh { when { protocol tcp; destination-port 22; } then { limit-rate { rate 125kbytes/second; } accept; } }\n"
 
 	vppFWDummyLo0     = "\tdummy lo0 { unit 0 { ipv4 { address [ 10.10.0.1/24 ]; } } }\n"
 	vppFWDummyLo0VLAN = "\tdummy lo0 { unit 0 { ipv4 { address [ 10.10.0.1/24 ]; } } unit 100 { vlan-id 100; ipv4 { address [ 10.10.100.1/24 ]; } } }\n"
@@ -105,6 +102,7 @@ type vppFWIfaceEvent struct {
 // vppFWStartOpts configures a vppFWRig daemon + stub run.
 type vppFWStartOpts struct {
 	body         string
+	vppExtra     string
 	inject       []string
 	withObserver bool
 }
@@ -117,7 +115,8 @@ type vppFWRig struct {
 	stubLog    string
 	eventLog   string
 	login      string
-	stub       *fixtureProcess
+	vppExtra   string
+	bundle     *vppStubBundle
 	ze         *fixtureProcess
 	reloadFrom int
 	stubSeq    int
@@ -157,27 +156,25 @@ func startVPPFWRig(ctx context.Context, opts vppFWStartOpts) (rig *vppFWRig, sto
 		stubLog:  logPath,
 		eventLog: filepath.Join(dir, "iface-events.jsonl"),
 		login:    login,
+		vppExtra: opts.vppExtra,
 		stubSeq:  1,
 		withObs:  opts.withObserver,
 	}
 	cleanups = append(cleanups, func() { created.stopStub() })
 
 	stubArgs := vppFWInjectArgs(opts.inject)
-	stub, err := startVPPStub(ctx, socket, logPath, vppFWStubLifetime, stubArgs...)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, vppFWStubLifetime, false, stubArgs...)
 	if err != nil {
 		return nil, nil, err
 	}
-	created.stub = stub
-	if !waitForFile(ctx, socket, WaitAttempts(10, vppFWPollDelay, 100), vppFWPollDelay) {
-		return nil, nil, errors.New("the VPP stub socket did not appear")
-	}
+	created.bundle = bundle
 
 	if err := created.store(ctx, opts.body); err != nil {
 		return nil, nil, err
 	}
 
 	ready := filepath.Join(dir, "ready")
-	ze, err := startVPPZe(ctx, created.config(opts.body), map[string]string{
+	ze, err := startVPPZe(ctx, created.config(opts.body), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir:         dir,
 		envSSHEphemeral:      created.addressFile(),
 		envReadyFile:         ready,
@@ -187,7 +184,7 @@ func startVPPFWRig(ctx context.Context, opts vppFWStartOpts) (rig *vppFWRig, sto
 		envLogInterface:      logLevelInfo,
 		vppFWEnvLogFirewall:  logLevelInfo,
 		envLogBGP:            logLevelWarn,
-	})
+	}))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -230,8 +227,12 @@ func (rig *vppFWRig) config(body string) string {
 			Str(vppFWObserverFixture).Byte(' ').Str(rig.eventLog).
 			Str("\"; } encoding json; } }\n")
 	}
-	tb.Str("vpp { enabled true; external true; api-socket ").
-		Str(rig.socket).Str("; lcp { enabled false; } }\n")
+	tb.Str("vpp { enabled true; api-socket ").
+		Str(rig.socket).Str("; lcp { enabled false; }")
+	if rig.vppExtra != "" {
+		tb.Byte(' ').Str(rig.vppExtra)
+	}
+	tb.Str(" }\n")
 	tb.Str(body)
 	tb.Str(rig.login)
 	return tb.String()
@@ -259,33 +260,39 @@ func (rig *vppFWRig) store(ctx context.Context, body string) error {
 	return nil
 }
 
-// stopStub terminates the running VPP stub and clears the socket path.
+// stopStub terminates the running VPP stub while holding restarts and clears the socket path.
 func (rig *vppFWRig) stopStub() {
 	if rig == nil {
 		return
 	}
-	if rig.stub == nil {
+	if rig.bundle == nil {
 		return
 	}
-	stopFixtureProcess(rig.stub, 2*time.Second)
-	rig.stub = nil
+	rig.bundle.stopRunningStub(true)
 	_ = os.Remove(rig.socket)
 }
 
-// startFreshStub launches a new VPP stub process on the same Unix socket with
-// a fresh JSONL log file so the new process's request log starts empty.
+// startFreshStub rotates the JSONL log and extra arguments on the held stub
+// bundle, releases the hold so Ze's supervisor starts a new stub process, and
+// waits for the new Unix socket.
 func (rig *vppFWRig) startFreshStub(ctx context.Context, inject ...string) error {
-	rig.stopStub()
+	if rig == nil {
+		return errors.New("vpp firewall rig is nil")
+	}
+	if rig.bundle == nil {
+		return errors.New("vpp stub bundle is not initialized")
+	}
 	rig.stubSeq++
 	var name textbuf.Buffer
 	logPath := filepath.Join(rig.dir, name.Str("vpp-requests-").Int(int64(rig.stubSeq)).Str(".jsonl").String())
-	stub, err := startVPPStub(ctx, rig.socket, logPath, vppFWStubLifetime, vppFWInjectArgs(inject)...)
-	if err != nil {
+	if err := rig.bundle.setLogAndArgs(logPath, vppFWInjectArgs(inject)...); err != nil {
 		return err
 	}
-	rig.stub = stub
 	rig.stubLog = logPath
-	if !waitForFile(ctx, rig.socket, WaitAttempts(10, vppFWPollDelay, 100), vppFWPollDelay) {
+	if err := rig.bundle.releaseHold(); err != nil {
+		return err
+	}
+	if !waitForFile(ctx, rig.socket, WaitAttempts(15, vppFWPollDelay, 100), vppFWPollDelay) {
 		return errors.New("restarted VPP stub socket did not appear")
 	}
 	return nil

@@ -27,7 +27,7 @@ func verifyVPPSysctlFloors(_, candidate map[string]any) error {
 	if candidate == nil {
 		return nil
 	}
-	// refuse-by-default: guards VPPManager.ensureSysctlFloor -- inactive, external, or LCP-disabled VPP imposes no net.core.rmem_max floor
+	// refuse-by-default: guards VPPManager.ensureSysctlFloor -- inactive or LCP-disabled VPP imposes no net.core.rmem_max floor
 	if !vppLCPEnabledInCandidate(candidate) {
 		return nil
 	}
@@ -64,10 +64,6 @@ func vppLCPEnabledInCandidate(candidate map[string]any) bool {
 		return false
 	}
 	if !enabled {
-		return false
-	}
-	external, ok := configvalue.Bool(vppMap["external"])
-	if ok && external {
 		return false
 	}
 	lcpMap, hasLCP := vppMap["lcp"].(map[string]any)

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -66,7 +67,6 @@ func vppFIBLFABackupConfig(socket, logPath string) string {
 		Str("}\n").
 		Str("vpp {\n").
 		Str("\tenabled true;\n").
-		Str("\texternal true;\n").
 		Str("\tapi-socket ").Str(socket).Str(";\n").
 		Str("\tlcp { enabled false; }\n").
 		Str("}\n").
@@ -95,22 +95,19 @@ func vppFIBLFABackupDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startStrictVPPStub(ctx, socket, logPath, 40)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, 40, true)
 	if err != nil {
 		return err
 	}
-	stubStopped := false
-	defer func() {
-		if !stubStopped {
-			stopFixtureProcess(stub, 2*time.Second)
-		}
-	}()
+	defer bundle.stopRunningStub(false)
 
-	ze, err := startVPPZe(ctx, vppFIBLFABackupConfig(socket, logPath), map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir: dir,
 		envLogVPP:    logLevelInfo,
 		envLogFIBVPP: logLevelDebug,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppFIBLFABackupConfig(socket, logPath), zeEnv)
 	if err != nil {
 		return err
 	}
@@ -120,10 +117,10 @@ func vppFIBLFABackupDriver(ctx context.Context, args []string) error {
 		dumpVPPFailureEvidence(ze, logPath)
 		return fmt.Errorf("ze did not exit cleanly within 25s: %w", err)
 	}
-	if err := stopStrictVPPStub(stub, logPath); err != nil {
+	bundle.stopRunningStub(false)
+	if err := assertNoUnhandledVPPStub(logPath); err != nil {
 		return err
 	}
-	stubStopped = true
 
 	if !strings.Contains(ze.output.String(), vppLFABackupOKLine) {
 		dumpVPPFailureEvidence(ze, logPath)

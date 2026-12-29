@@ -79,10 +79,10 @@ func newPairVPP(t *testing.T, settings vppcomp.LCPSettings) (*pairVPP, *vppBacke
 	b.recordMade("bond0")
 	b.recordMade("tun0")
 
-	stream, look, open, write, sync, external, peer := newLCPQueryStream, lookHostDevice, openHostNetns, writeHostSetting, syncLCPPairs, getActiveVPPExternal, vppPeerNetns
+	stream, look, open, write, sync, method, peer := newLCPQueryStream, lookHostDevice, openHostNetns, writeHostSetting, syncLCPPairs, getActiveVPPStartMethod, vppPeerNetns
 	t.Cleanup(func() {
 		newLCPQueryStream, lookHostDevice, openHostNetns, writeHostSetting = stream, look, open, write
-		syncLCPPairs, getActiveVPPExternal, vppPeerNetns = sync, external, peer
+		syncLCPPairs, getActiveVPPStartMethod, vppPeerNetns = sync, method, peer
 	})
 	newLCPQueryStream = func(ctx context.Context) (api.Stream, error) {
 		return &pairStream{ctx: ctx, vpp: vpp}, nil
@@ -97,7 +97,7 @@ func newPairVPP(t *testing.T, settings vppcomp.LCPSettings) (*pairVPP, *vppBacke
 		return nil
 	}
 	syncLCPPairs = func(context.Context) error { vpp.synced++; return nil }
-	getActiveVPPExternal = func() (bool, bool) { return false, true }
+	getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return vppcomp.StartMethodExec, true }
 	vppPeerNetns = func() (vppcomp.PeerNetworkNamespace, error) {
 		t.Error("Ze asked where a VPP it started runs")
 		return vppcomp.PeerNetworkNamespaceUnknown, errors.New("not asked for")
@@ -425,7 +425,7 @@ func TestPairNameInUse(t *testing.T) {
 func TestNoPortPairOutsideReach(t *testing.T) {
 	asks := func(t *testing.T, relation vppcomp.PeerNetworkNamespace, err error) {
 		t.Helper()
-		getActiveVPPExternal = func() (bool, bool) { return true, true }
+		getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return vppcomp.StartMethodSystemd, true }
 		vppPeerNetns = func() (vppcomp.PeerNetworkNamespace, error) { return relation, err }
 	}
 	for _, tc := range []struct {
@@ -829,5 +829,127 @@ func TestWriteHostSideSettingEntersTheNamespaceOfThePair(t *testing.T) {
 	}
 	if err := b.WriteHostSideSetting("eth0", "../all/accept_ra", "0"); err == nil {
 		t.Error("a path was taken for the name of a setting")
+	}
+}
+
+// TestFixMissingNetnsOnlyUnderExec verifies that fixMissingNetns suggests
+// `ip netns add <name>` only when VPP is active under exec; under systemd
+// (where a unit drop-in may place VPP in another namespace) or when inactive,
+// it returns empty.
+//
+// VALIDATES: D-1, R-9 -- fixMissingNetns() returns a command only for active exec.
+// PREVENTS: suggesting `ip netns add` when VPP runs under systemd or is inactive.
+// MUTATION: red when fixMissingNetns returns a command for StartMethodSystemd or inactive.
+func TestFixMissingNetnsOnlyUnderExec(t *testing.T) {
+	origMethod := getActiveVPPStartMethod
+	t.Cleanup(func() {
+		getActiveVPPStartMethod = origMethod
+	})
+
+	for _, tc := range []struct {
+		name   string
+		method vppcomp.StartMethod
+		active bool
+		want   string
+	}{
+		{name: "active exec", method: vppcomp.StartMethodExec, active: true, want: "ip netns add core"},
+		{name: "active systemd", method: vppcomp.StartMethodSystemd, active: true, want: ""},
+		{name: "active none", method: vppcomp.StartMethodNone, active: true, want: ""},
+		{name: "inactive exec", method: vppcomp.StartMethodExec, active: false, want: ""},
+		{name: "inactive systemd", method: vppcomp.StartMethodSystemd, active: false, want: ""},
+		{name: "inactive none", method: vppcomp.StartMethodNone, active: false, want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return tc.method, tc.active }
+			if got := fixMissingNetns("core"); got != tc.want {
+				t.Errorf("fixMissingNetns(\"core\") = %q, want %q (method=%q active=%t)", got, tc.want, tc.method, tc.active)
+			}
+		})
+	}
+}
+
+// TestProcessPlaceChecksPeerNetnsUnderSystemd verifies that processPlace
+// returns placeOwn directly under exec without probing the peer namespace,
+// while under systemd (or when inactive) it calls vppPeerNetns so a unit
+// drop-in placing VPP in another namespace is detected.
+//
+// VALIDATES: D-1, R-9 -- exec implies placeOwn; systemd inspects vppPeerNetns.
+// PREVENTS: assuming VPP shares Ze's network namespace when a systemd drop-in moves it.
+// MUTATION: red when processPlace skips vppPeerNetns under StartMethodSystemd or calls it under StartMethodExec.
+func TestProcessPlaceChecksPeerNetnsUnderSystemd(t *testing.T) {
+	origMethod, origPeer := getActiveVPPStartMethod, vppPeerNetns
+	t.Cleanup(func() {
+		getActiveVPPStartMethod, vppPeerNetns = origMethod, origPeer
+	})
+
+	t.Run("exec skips peer probe and returns placeOwn", func(t *testing.T) {
+		getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return vppcomp.StartMethodExec, true }
+		called := false
+		vppPeerNetns = func() (vppcomp.PeerNetworkNamespace, error) {
+			called = true
+			return vppcomp.PeerNetworkNamespaceOther, nil
+		}
+		got := processPlace()
+		if called {
+			t.Error("vppPeerNetns was called under StartMethodExec")
+		}
+		if got.kind != placeOwn {
+			t.Errorf("processPlace().kind = %v, want placeOwn", got.kind)
+		}
+	})
+
+	for _, tc := range []struct {
+		name     string
+		method   vppcomp.StartMethod
+		active   bool
+		relation vppcomp.PeerNetworkNamespace
+		err      error
+		wantKind pairPlaceKind
+	}{
+		{
+			name:     "systemd same namespace",
+			method:   vppcomp.StartMethodSystemd,
+			active:   true,
+			relation: vppcomp.PeerNetworkNamespaceSame,
+			wantKind: placeOwn,
+		},
+		{
+			name:     "systemd other namespace",
+			method:   vppcomp.StartMethodSystemd,
+			active:   true,
+			relation: vppcomp.PeerNetworkNamespaceOther,
+			wantKind: placeElsewhere,
+		},
+		{
+			name:     "systemd unknown namespace",
+			method:   vppcomp.StartMethodSystemd,
+			active:   true,
+			relation: vppcomp.PeerNetworkNamespaceUnknown,
+			err:      errors.New("permission denied"),
+			wantKind: placeUnknown,
+		},
+		{
+			name:     "inactive falls back to peer probe",
+			method:   vppcomp.StartMethodExec,
+			active:   false,
+			relation: vppcomp.PeerNetworkNamespaceOther,
+			wantKind: placeElsewhere,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return tc.method, tc.active }
+			called := false
+			vppPeerNetns = func() (vppcomp.PeerNetworkNamespace, error) {
+				called = true
+				return tc.relation, tc.err
+			}
+			got := processPlace()
+			if !called {
+				t.Error("vppPeerNetns was not called")
+			}
+			if got.kind != tc.wantKind {
+				t.Errorf("processPlace().kind = %v, want %v", got.kind, tc.wantKind)
+			}
+		})
 	}
 }

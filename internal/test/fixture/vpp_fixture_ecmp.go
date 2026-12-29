@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -64,7 +65,6 @@ func vppECMPConfig(socket, logPath string) string {
 		Str("}\n").
 		Str("vpp {\n").
 		Str("    enabled true;\n").
-		Str("    external true;\n").
 		Str("    api-socket ").Str(socket).Str(";\n").
 		Str("    lcp { enabled false; }\n").
 		Str("}\n").
@@ -96,22 +96,20 @@ func vppECMPDriver(ctx context.Context, args []string) error {
 	}
 	defer os.RemoveAll(dir) //nolint:errcheck // fixture cleanup
 
-	stub, err := startVPPStub(ctx, socket, logPath, 30)
+	bundle, err := installVPPStubBundle(dir, socket, "", logPath, 30, false)
 	if err != nil {
 		return err
 	}
-	defer stopFixtureProcess(stub, 2*time.Second)
+	defer bundle.stopRunningStub(false)
 
-	if !waitForFile(ctx, socket, 100, 50*time.Millisecond) {
-		return errors.New("stub socket did not appear")
-	}
-
-	ze, err := startVPPZe(ctx, vppECMPConfig(socket, logPath), map[string]string{
+	zeEnv := map[string]string{
 		envConfigDir: dir,
 		envLogVPP:    logLevelInfo,
 		envLogFIBVPP: logLevelDebug,
 		envLogBGP:    logLevelInfo,
-	})
+	}
+	maps.Copy(zeEnv, bundle.envValues())
+	ze, err := startVPPZe(ctx, vppECMPConfig(socket, logPath), zeEnv)
 	if err != nil {
 		return err
 	}

@@ -458,7 +458,7 @@ func TestSetupLCPPairCreate(t *testing.T) {
 // of the setting and no other.
 // VALIDATES: `host` and `root` are names like any other, and an empty setting
 // names no namespace.
-// PREVENTS: a VPP that Ze does not start (vpp.external true) putting the pair in
+// PREVENTS: a VPP with its own default LCP namespace putting the pair in
 // its own default namespace, because the request of `netns host` named none.
 func TestLCPPairNetnsIsTheConfiguredName(t *testing.T) {
 	for _, configured := range []string{"", "host", "root", "dataplane"} {

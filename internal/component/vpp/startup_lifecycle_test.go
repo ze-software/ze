@@ -259,5 +259,5 @@ func startupLifecycleCall(call func() error) <-chan error {
 }
 
 func startupLifecycleSections(name string) []sdk.ConfigSection {
-	return []sdk.ConfigSection{{Root: "vpp", Data: `{"vpp":{"enabled":"true","external":"true","api-socket":"/run/` + name + `/api.sock"}}`}}
+	return []sdk.ConfigSection{{Root: "vpp", Data: `{"vpp":{"enabled":"true","api-socket":"/run/` + name + `/api.sock"}}`}}
 }

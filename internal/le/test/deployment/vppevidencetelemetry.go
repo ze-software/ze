@@ -37,6 +37,7 @@ import (
 	"strings"
 	"time"
 
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/pcap"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/interoplab"
@@ -134,11 +135,11 @@ type promSnapshot struct {
 }
 
 type telShowVPPStatus struct {
-	Enabled   bool                   `json:"enabled"`
-	External  bool                   `json:"external"`
-	Connected bool                   `json:"connected"`
-	APISocket string                 `json:"api-socket"`
-	Telemetry telShowTelemetryStatus `json:"telemetry"`
+	Enabled     bool                   `json:"enabled"`
+	StartMethod string                 `json:"start-method"`
+	Connected   bool                   `json:"connected"`
+	APISocket   string                 `json:"api-socket"`
+	Telemetry   telShowTelemetryStatus `json:"telemetry"`
 }
 
 type telShowTelemetryStatus struct {
@@ -235,7 +236,7 @@ func (s promSnapshot) firstIncreasedError(baseline map[string]float64, minDelta 
 
 func vppTelemetryConfig(spec telConfigSpec) string {
 	var tb textbuf.Buffer
-	tb.Str("vpp {\n    enabled true;\n    external false;\n    api-socket /run/vpp/api.sock;\n")
+	tb.Str("vpp {\n    enabled true;\n    api-socket /run/vpp/api.sock;\n")
 	tb.Str("    lcp { enabled false; }\n")
 	tb.Str("    cpu {\n        poll-sleep 1ms;\n")
 	if spec.withWorker {
@@ -463,8 +464,8 @@ func telStep1ShowFault(status telShowVPPStatus, tel telShowTelemetryStatus) stri
 	if !status.Enabled {
 		return "show vpp reports enabled=false"
 	}
-	if status.External {
-		return "show vpp reports external=true for managed VPP"
+	if vppcomp.StartMethod(status.StartMethod) != vppcomp.StartMethodExec {
+		return tbDetail("show vpp reports start-method=", status.StartMethod, ", want exec")
 	}
 	if !status.Connected {
 		return "show vpp reports connected=false"

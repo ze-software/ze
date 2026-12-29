@@ -71,7 +71,6 @@ const (
 
 const vppExternalConfig = `vpp {
     enabled true;
-    external true;
     api-socket /run/vpp/api.sock;
     stats { socket-path /run/vpp/stats.sock; }
 }
