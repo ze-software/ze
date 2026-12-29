@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc2865_client_test.go::TestClientRetransmit",
     "unit-sha": "bd67b969d51bdb59",
     "claim-sha": "608208e6ea9ad0cf",
-    "route": "revert",
-    "producer": "internal/component/radius/client.go::Exchange",
-    "producer-sha": "60603b0d09c31e3c",
-    "break": "body of Exchange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::exchange",
+    "producer-sha": "fff61c42b3ae3f79",
+    "break": "line 552: \"writeErr := c.sendRequest(\" -\u003e \"c.mu.Lock(); buf[4] += uint8(attempt); waiter.auth[0] = buf[4]; c.mu.Unlock(); writeErr := c.sendRequest(\""
   },
   {
     "rid": "RFC2865-2.5-1",
@@ -16,9 +16,20 @@
     "unit": "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort",
     "unit-sha": "24a327e62921e041",
     "claim-sha": "c6b5c8ecb6d698f8",
-    "route": "revert",
-    "producer": "internal/component/radius/client.go::Exchange",
-    "producer-sha": "60603b0d09c31e3c",
-    "break": "body of Exchange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::exchange",
+    "producer-sha": "fff61c42b3ae3f79",
+    "break": "line 552: \"writeErr := c.sendRequest(\" -\u003e \"c.mu.Lock(); buf[4] += uint8(attempt); waiter.auth[0] = buf[4]; c.mu.Unlock(); writeErr := c.sendRequest(\""
+  },
+  {
+    "rid": "RFC2865-2.5-1",
+    "polarity": "negative",
+    "unit": "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator",
+    "unit-sha": "26d91feb49443923",
+    "claim-sha": "d79b44d04e0d3b2d",
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::exchange",
+    "producer-sha": "fff61c42b3ae3f79",
+    "break": "line 543: \"c.NextID()\" -\u003e \"key.id\""
   }
 ]

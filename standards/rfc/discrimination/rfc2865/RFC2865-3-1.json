@@ -5,21 +5,21 @@
     "unit": "internal/component/radius/packet_test.go::TestDecodeBadLength",
     "unit-sha": "318a1fcbe4c60bc6",
     "claim-sha": "03ddb922b712f4de",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::Decode",
     "producer-sha": "1cfcbbae411360f3",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 121: \"if pktLen \u003c MinPacketLen || pktLen \u003e len(data) {\" -\u003e \"if pktLen = min(pktLen, len(data)); pktLen \u003c MinPacketLen {\""
   },
   {
     "rid": "RFC2865-3-1",
     "polarity": "negative",
     "unit": "internal/component/radius/packet_test.go::TestDecodeTooLong",
-    "unit-sha": "d7fd6fafaf134bc5",
-    "claim-sha": "dc73b378b46b9d4c",
-    "route": "revert",
+    "unit-sha": "94a2ebc1f51ce591",
+    "claim-sha": "2ebd967628479399",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::Decode",
     "producer-sha": "1cfcbbae411360f3",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 116: \"len(data) \u003e MaxPacketLen\" -\u003e \"len(data) \u003e MaxPacketLen+1\""
   },
   {
     "rid": "RFC2865-3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/radius/packet_test.go::TestDecodeTooShort",
     "unit-sha": "f87a940b4628ed1e",
     "claim-sha": "1bb42c98e2050210",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::Decode",
     "producer-sha": "1cfcbbae411360f3",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 114: \"return nil, fmt.Errorf(\\\"radius: packet too short (%d \u003c %d)\\\", len(data), MinPacketLen)\" -\u003e \"return \u0026Packet{}, nil\""
   },
   {
     "rid": "RFC2865-3-1",
@@ -38,10 +38,21 @@
     "unit": "internal/component/radius/packet_test.go::TestPacketRoundTrip",
     "unit-sha": "718f128110166a86",
     "claim-sha": "40891882c2adb8c6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::Decode",
     "producer-sha": "1cfcbbae411360f3",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 121: \"pktLen \u003e len(data)\" -\u003e \"pktLen \u003e= len(data)\""
+  },
+  {
+    "rid": "RFC2865-3-1",
+    "polarity": "negative",
+    "unit": "internal/component/radius/rfc2865_length_field_test.go::TestRFC2865LengthFieldUnderTheMinimumIsRefused",
+    "unit-sha": "9c44e3dd0b01257c",
+    "claim-sha": "3fcb3adbbadf732d",
+    "route": "mutant",
+    "producer": "internal/component/radius/packet.go::Decode",
+    "producer-sha": "1cfcbbae411360f3",
+    "break": "line 121: \"pktLen \u003c MinPacketLen || pktLen \u003e len(data)\" -\u003e \"pktLen \u003e len(data)\""
   },
   {
     "rid": "RFC2865-3-1",
@@ -49,10 +60,10 @@
     "unit": "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865PacketOfTheMinimumAndMaximumLengthIsAccepted",
     "unit-sha": "f0c4da9c77c4cef6",
     "claim-sha": "0d7da49270117635",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::Decode",
     "producer-sha": "1cfcbbae411360f3",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 113: \"len(data) \u003c MinPacketLen\" -\u003e \"len(data) \u003c= MinPacketLen\""
   },
   {
     "rid": "RFC2865-3-1",
@@ -60,9 +71,9 @@
     "unit": "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865PacketOutsideTheLengthBoundsIsRefused",
     "unit-sha": "3a721716d641460e",
     "claim-sha": "23b608cb41636d53",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::Decode",
     "producer-sha": "1cfcbbae411360f3",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 116: \"len(data) \u003e MaxPacketLen\" -\u003e \"len(data) \u003e MaxPacketLen+1\""
   }
 ]

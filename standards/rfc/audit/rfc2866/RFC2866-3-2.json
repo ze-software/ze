@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingRequestAuthFormula": "6dcfa6f98e925263",
     "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingRequestAuthRejectsTampering": "6dcfa6f98e925263",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866SentAccountingRequestCarriesTheSection3Authenticator": "04967706757fd108"
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866SentAccountingRequestCarriesTheSection3Authenticator": "c11cd1895d36c46a"
   },
   "units": {
     "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingRequestAuthFormula": "a8286329bd93c739",

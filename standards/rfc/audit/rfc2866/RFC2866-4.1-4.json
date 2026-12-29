@@ -1,17 +1,17 @@
 {
-  "note": "Independent rejudge against RFC 2866 Section 4.1 (\"The Identifier field MUST be changed whenever the content of the Attributes field changes, and whenever a valid reply has been received for a previous request.\"). TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator changed only a comment (Exchange->exchange in 69f3e72365); it isolates the attribute-change trigger (no reply received, Acct-Delay-Time moves, new Identifier). TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes isolates the valid-reply trigger (byte-identical attributes after reply, new Identifier). TestRFC2866IdentifierChangesForANewRequest and TestRFC2866IdentifierCounterCoversTheWholeSpace remain unchanged. Verdict enforced stands.",
+  "note": "Re-judged by reading; no break was observed by this judge. Both triggers are proven positively and separately: TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator (attributes change, no reply received) and TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes (reply received, attributes byte-identical). The negative is not one: TestRFC2866IdentifierCounterCoversTheWholeSpace calls NextID 256 times and checks the values are distinct, which is the positive property again, on a helper, with no request sent. The case just outside the clause is a retransmission with unchanged attributes and no reply, where the same section says \"For retransmissions where the contents are identical, the Identifier MUST remain unchanged\"; a client that changes the Identifier on every send passes every tag of this row. RFC2865-4.1-5 has that negative for the Access-Request. Closes with a RFC2866-4.1-4 negative tag on TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier, which already checks it. The earlier enforced verdict did not examine the negative.",
   "requirement_sha": "dcb1d7f4e8205c4b",
   "tests": {
     "internal/component/radius/rfc2866_packet_test.go::TestRFC2866IdentifierChangesForANewRequest": "5ee7328e5d8dc6d7",
     "internal/component/radius/rfc2866_packet_test.go::TestRFC2866IdentifierCounterCoversTheWholeSpace": "5ee7328e5d8dc6d7",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "04967706757fd108",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes": "04967706757fd108"
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "c11cd1895d36c46a",
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes": "c11cd1895d36c46a"
   },
   "units": {
     "internal/component/radius/rfc2866_packet_test.go::TestRFC2866IdentifierChangesForANewRequest": "e9166933ae908595",
     "internal/component/radius/rfc2866_packet_test.go::TestRFC2866IdentifierCounterCoversTheWholeSpace": "9fccf2d0268a27a2",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "0667f43f03be101a",
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "75faa9d88708c6c8",
     "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes": "35dc7b69e8b6ac4e"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

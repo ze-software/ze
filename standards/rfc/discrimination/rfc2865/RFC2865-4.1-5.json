@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc2865_walk_test.go::TestRetransmitToTheSameServerKeepsItsIdentifier",
     "unit-sha": "8e5d62248b1c686a",
     "claim-sha": "781b32ec3a39e1f0",
-    "route": "revert",
-    "producer": "internal/component/radius/client.go::Exchange",
-    "producer-sha": "60603b0d09c31e3c",
-    "break": "body of Exchange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::exchange",
+    "producer-sha": "fff61c42b3ae3f79",
+    "break": "line 540: \"attempt \u003e 0 \u0026\u0026 stampsAcctDelayTime\" -\u003e \"attempt \u003e 0\""
   },
   {
     "rid": "RFC2865-4.1-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/radius/rfc2865_walk_test.go::TestSuccessiveRequestsUseDifferentIdentifiers",
     "unit-sha": "9b3a91e4a781bbae",
     "claim-sha": "dd8708cf14a51330",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/client.go::NextID",
     "producer-sha": "36677fdcaf7e1bd8",
-    "break": "body of NextID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 433: \"c.nextID.Add(1)\" -\u003e \"c.nextID.Load()\""
   }
 ]

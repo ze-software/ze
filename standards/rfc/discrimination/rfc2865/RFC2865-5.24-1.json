@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc2865_state_echo_test.go::TestRadiusAdminStateIsNotManufactured",
     "unit-sha": "e8ee88a23ed63330",
     "claim-sha": "3f2a5e86261349e3",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator_eap.go::eapCredential",
-    "producer-sha": "4a2e054bc280a757",
-    "break": "body of eapCredential replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/authenticator_eap.go::authenticateEAPWith",
+    "producer-sha": "065939f17afefd36",
+    "break": "line 178: \"state = resp.FindAttr(AttrState)\" -\u003e \"if state = resp.FindAttr(AttrState); state == nil { state = []byte(issuer) }\""
   },
   {
     "rid": "RFC2865-5.24-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/radius/rfc2865_state_echo_test.go::TestRadiusAdminStateIsReturnedUnmodified",
     "unit-sha": "3679d125b01c9311",
     "claim-sha": "bdeb7ff06987a477",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/authenticator_eap.go::eapCredential",
     "producer-sha": "4a2e054bc280a757",
-    "break": "body of eapCredential replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 279: \"Value: state\" -\u003e \"Value: state[:len(state)-1]\""
   }
 ]

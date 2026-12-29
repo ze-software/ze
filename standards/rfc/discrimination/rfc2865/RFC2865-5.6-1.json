@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2865_unavailable_service_test.go::TestRFC2865SupportedServiceTypeIsHonored",
     "unit-sha": "2b1df06358b99173",
     "claim-sha": "a669d7b54b2b0107",
-    "route": "revert",
-    "producer": "internal/component/radius/attr.go::AcceptedServiceType",
-    "producer-sha": "9558e45866cb1b84",
-    "break": "body of AcceptedServiceType replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/handler.go::doRADIUS",
+    "producer-sha": "139585d8642232e1",
+    "break": "line 249: \"radius.ServiceTypeFramed\" -\u003e \"radius.ServiceTypeFramed+1\""
   },
   {
     "rid": "RFC2865-5.6-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2865_unavailable_service_test.go::TestRFC2865UnknownOrUnsupportedServiceTypeIsARejection",
     "unit-sha": "dcb4ae45bbaffe88",
     "claim-sha": "474e7a119fb62905",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/handler.go::doRADIUS",
-    "producer-sha": "8146f0264628233c",
-    "break": "body of doRADIUS replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/attr.go::AcceptedServiceType",
+    "producer-sha": "7d2ad1ddba8a3877",
+    "break": "line 361: \"bytes.Equal(value, AttrUint32(offered))\" -\u003e \"len(value) == 4\""
   }
 ]

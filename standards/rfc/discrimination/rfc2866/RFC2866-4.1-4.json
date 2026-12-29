@@ -27,10 +27,10 @@
     "unit": "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator",
     "unit-sha": "26d91feb49443923",
     "claim-sha": "61725dce1c0de50f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/client.go::exchange",
-    "producer-sha": "ed8ee4b226eef93f",
-    "break": "body of exchange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "fff61c42b3ae3f79",
+    "break": "line 543: \"c.NextID()\" -\u003e \"key.id\""
   },
   {
     "rid": "RFC2866-4.1-4",

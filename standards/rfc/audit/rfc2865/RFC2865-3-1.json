@@ -1,19 +1,21 @@
 {
-  "note": "Positive: Decode accepts 20- and 4096-octet packets (16 attributes kept) and EncodeTo writes exactly 4096 with Length 4096. Negative: Decode refuses 19 octets, refuses a 4097-octet packet whose Length field says 4097 and whose attributes are all valid (so only the maximum can refuse it), and EncodeTo refuses attributes making 4097 octets. Both bounds now discriminated at both edges.",
+  "note": "Re-judged by reading; no break was observed by this judge. The gap the earlier weak verdict named is closed: TestRFC2865LengthFieldUnderTheMinimumIsRefused decodes a 20-octet datagram with Length 20, then changes only the Length field to 19 and requires a refusal, so dropping `pktLen < MinPacketLen` from Decode goes red. Minimum: a 20-octet packet is accepted, Length 19 is refused. Maximum: Decode accepts 4096 octets and refuses a well-formed 4097-octet packet whose Length says 4097 (TestDecodeTooLong, TestRFC2865PacketOutsideTheLengthBoundsIsRefused); EncodeTo writes 4096 and refuses 4097. Limits: the two 19-octet datagram inputs do not isolate the minimum (the all-zero one also has Length 0, the truncated one has Length 20 past its datagram), and TestDecodeBadLength (Length 5000 in 20 octets) is the RFC2865-3-7 case, so none of the three is what proves a bound here. The second maximum guard, in client.go insertMessageAuthenticatorFirst, which adds 18 octets to an Access-Request, has no tagged test; the pooled buffer Exchange encodes into is itself 4096 octets, so its buffer check holds the same maximum.",
   "requirement_sha": "ebf1bb0b278dac85",
   "tests": {
-    "internal/component/radius/packet_test.go::TestDecodeBadLength": "d7805a7dbe0458f7",
-    "internal/component/radius/packet_test.go::TestDecodeTooLong": "d7805a7dbe0458f7",
-    "internal/component/radius/packet_test.go::TestDecodeTooShort": "d7805a7dbe0458f7",
-    "internal/component/radius/packet_test.go::TestPacketRoundTrip": "d7805a7dbe0458f7",
+    "internal/component/radius/packet_test.go::TestDecodeBadLength": "7f1923e31c3e4733",
+    "internal/component/radius/packet_test.go::TestDecodeTooLong": "7f1923e31c3e4733",
+    "internal/component/radius/packet_test.go::TestDecodeTooShort": "7f1923e31c3e4733",
+    "internal/component/radius/packet_test.go::TestPacketRoundTrip": "7f1923e31c3e4733",
+    "internal/component/radius/rfc2865_length_field_test.go::TestRFC2865LengthFieldUnderTheMinimumIsRefused": "0cea93b84c0bad30",
     "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865PacketOfTheMinimumAndMaximumLengthIsAccepted": "41947a02375aae5d",
     "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865PacketOutsideTheLengthBoundsIsRefused": "41947a02375aae5d"
   },
   "units": {
     "internal/component/radius/packet_test.go::TestDecodeBadLength": "9fcdb8433915aec3",
-    "internal/component/radius/packet_test.go::TestDecodeTooLong": "65492f6f2bd6e14c",
+    "internal/component/radius/packet_test.go::TestDecodeTooLong": "068e939c9f0567e0",
     "internal/component/radius/packet_test.go::TestDecodeTooShort": "86f81e2df0468603",
     "internal/component/radius/packet_test.go::TestPacketRoundTrip": "d5a61de5c2dd8a4e",
+    "internal/component/radius/rfc2865_length_field_test.go::TestRFC2865LengthFieldUnderTheMinimumIsRefused": "53900a1709ef9b85",
     "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865PacketOfTheMinimumAndMaximumLengthIsAccepted": "0fee4c2adc0f2a04",
     "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865PacketOutsideTheLengthBoundsIsRefused": "e46abcd5f76d240d"
   },

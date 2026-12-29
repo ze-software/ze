@@ -114,6 +114,9 @@ func TestRFC2866SentAccountingRequestCarriesTheSection3Authenticator(t *testing.
 // RFC requirement: RFC2866-4.1-4 positive -- with no reply received for the
 // first datagram, a change of the Attributes field alone gives the
 // retransmission a new Identifier (client.go exchange).
+// RFC requirement: RFC2865-2.5-1 negative -- a retransmission to the same server
+// whose Acct-Delay-Time changed does not reuse the Identifier or the Request
+// Authenticator of the first datagram (client.go exchange).
 func TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator(t *testing.T) {
 	secret := []byte("acct-secret")
 	srv := newDatagramCaptureServer(t, func(index int, req []byte) []byte {

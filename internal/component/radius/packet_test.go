@@ -179,7 +179,8 @@ func TestDecodeTooShort(t *testing.T) {
 func TestDecodeTooLong(t *testing.T) {
 	// RFC requirement: RFC2865-3-1 negative -- a 4097-octet packet (above the 4096-octet
 	// maximum) is rejected.
-	_, err := Decode(make([]byte, 4097))
+	// The packet is well formed apart from its size: its Length field says 4097.
+	_, err := Decode(packetOfLength(t, MaxPacketLen+1))
 	if err == nil {
 		t.Fatal("expected error for packet > 4096 bytes")
 	}

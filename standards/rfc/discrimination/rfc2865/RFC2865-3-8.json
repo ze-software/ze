@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc2865_walk_test.go::TestExchangeAcceptsANonEmptySharedSecret",
     "unit-sha": "dadea00999509b77",
     "claim-sha": "ef917ed6fa2a754d",
-    "route": "revert",
-    "producer": "internal/component/radius/client.go::Exchange",
-    "producer-sha": "60603b0d09c31e3c",
-    "break": "body of Exchange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::exchange",
+    "producer-sha": "fff61c42b3ae3f79",
+    "break": "line 466: \"len(secret) == 0\" -\u003e \"len(secret) \u003c 16\""
   },
   {
     "rid": "RFC2865-3-8",
@@ -16,9 +16,9 @@
     "unit": "internal/component/radius/rfc2865_walk_test.go::TestExchangeRefusesAnEmptySharedSecret",
     "unit-sha": "d3a66e27598466d2",
     "claim-sha": "b941d576b0371e88",
-    "route": "revert",
-    "producer": "internal/component/radius/client.go::Exchange",
-    "producer-sha": "60603b0d09c31e3c",
-    "break": "body of Exchange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::exchange",
+    "producer-sha": "fff61c42b3ae3f79",
+    "break": "line 466: \"len(secret) == 0\" -\u003e \"len(secret) == 0 \u0026\u0026 pkt.Code == CodeAccountingReq\""
   }
 ]

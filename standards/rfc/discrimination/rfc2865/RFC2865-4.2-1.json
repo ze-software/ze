@@ -1,17 +1,6 @@
 [
   {
     "rid": "RFC2865-4.2-1",
-    "polarity": "positive",
-    "unit": "internal/component/radius/rfc2865_client_test.go::TestClientAuthenticatorVerify",
-    "unit-sha": "89276a08259ef8b2",
-    "claim-sha": "c2b67845c2f97046",
-    "route": "revert",
-    "producer": "internal/component/radius/packet.go::VerifyResponseAuth",
-    "producer-sha": "d3ec3b01205d9529",
-    "break": "body of VerifyResponseAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC2865-4.2-1",
     "polarity": "negative",
     "unit": "internal/component/radius/rfc2865_client_test.go::TestClientAuthenticatorVerify",
     "unit-sha": "89276a08259ef8b2",
@@ -20,5 +9,16 @@
     "producer": "internal/component/radius/packet.go::VerifyResponseAuth",
     "producer-sha": "d3ec3b01205d9529",
     "break": "line 201: \"subtle.ConstantTimeCompare(response[4:4+AuthenticatorLen], expected[:]) == 1\" -\u003e \"subtle.ConstantTimeCompare(response[4:4+AuthenticatorLen], expected[:]) \u003e= 0\""
+  },
+  {
+    "rid": "RFC2865-4.2-1",
+    "polarity": "positive",
+    "unit": "internal/component/radius/rfc2865_client_test.go::TestClientAuthenticatorVerify",
+    "unit-sha": "89276a08259ef8b2",
+    "claim-sha": "c2b67845c2f97046",
+    "route": "mutant",
+    "producer": "internal/component/radius/packet.go::VerifyResponseAuth",
+    "producer-sha": "d3ec3b01205d9529",
+    "break": "line 199: \"requestAuth, response\" -\u003e \"[AuthenticatorLen]byte{}, response\""
   }
 ]

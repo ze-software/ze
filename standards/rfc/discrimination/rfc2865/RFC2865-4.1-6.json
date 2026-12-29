@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc2865_walk_test.go::TestFailoverChangesTheRequestAuthenticatorWithTheIdentifier",
     "unit-sha": "6ccb5ace4c8ecaf6",
     "claim-sha": "7b370e8d56f5bd6b",
-    "route": "revert",
-    "producer": "internal/component/radius/client.go::SendToServers",
-    "producer-sha": "3e0d2aa9fdee259a",
-    "break": "body of SendToServers replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::askChosen",
+    "producer-sha": "7f2e91bbdff0b32c",
+    "break": "line 1151: \"pkt.Authenticator = auth\" -\u003e \"_ = auth\""
   },
   {
     "rid": "RFC2865-4.1-6",
@@ -16,9 +16,9 @@
     "unit": "internal/component/radius/rfc2865_walk_test.go::TestRetransmitToTheSameServerKeepsItsRequestAuthenticator",
     "unit-sha": "25faefb7509cda8f",
     "claim-sha": "f0fe5e0b95952c67",
-    "route": "revert",
-    "producer": "internal/component/radius/client.go::Exchange",
-    "producer-sha": "60603b0d09c31e3c",
-    "break": "body of Exchange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::exchange",
+    "producer-sha": "fff61c42b3ae3f79",
+    "break": "line 597: \"timeout *= 2\" -\u003e \"timeout *= 2; waiter.auth, _ = RandomAuthenticator(); copy(buf[4:4+AuthenticatorLen], waiter.auth[:])\""
   }
 ]

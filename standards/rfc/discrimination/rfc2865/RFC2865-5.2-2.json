@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc2865_attr_test.go::TestEncodeUserPassword",
     "unit-sha": "a07ee4fae84b7612",
     "claim-sha": "2374f0a080d71cb9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/attr.go::EncodeUserPassword",
     "producer-sha": "638bf9b1128ca128",
-    "break": "body of EncodeUserPassword replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 35: \"16 - padLen%16\" -\u003e \"16\""
   },
   {
     "rid": "RFC2865-5.2-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordLimit",
     "unit-sha": "2c6a0e2ca7a93ffe",
     "claim-sha": "5d250610c6f4f93d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/attr.go::EncodeUserPassword",
     "producer-sha": "638bf9b1128ca128",
-    "break": "body of EncodeUserPassword replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 34: \"else if padLen%16 != 0 {\" -\u003e \"else {\""
   },
   {
     "rid": "RFC2865-5.2-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/radius/rfc2865_test.go::TestRFC2865UserPasswordLimit",
     "unit-sha": "2c6a0e2ca7a93ffe",
     "claim-sha": "19b258cc75aa107c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/attr.go::EncodeUserPassword",
     "producer-sha": "638bf9b1128ca128",
-    "break": "body of EncodeUserPassword replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 25: \"\u003e MaxUserPasswordLen\" -\u003e \"\u003e MaxUserPasswordLen+1\""
   }
 ]

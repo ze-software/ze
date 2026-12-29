@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc2865_walk_test.go::TestDecodeIgnoresAnAttributeHiddenInThePadding",
     "unit-sha": "5cb32f8662fa5db7",
     "claim-sha": "d0de786e306b28ae",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::Decode",
     "producer-sha": "1cfcbbae411360f3",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 120: \"int(binary.BigEndian.Uint16(data[2:4]))\" -\u003e \"len(data)\""
   },
   {
     "rid": "RFC2865-3-6",
@@ -16,9 +16,9 @@
     "unit": "internal/component/radius/rfc2865_walk_test.go::TestDecodeIgnoresOctetsOutsideTheLengthField",
     "unit-sha": "c1c04873fb8fc51b",
     "claim-sha": "6ca2bbd5aedb1756",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::Decode",
     "producer-sha": "1cfcbbae411360f3",
-    "break": "body of Decode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 121: \"pktLen \u003e len(data)\" -\u003e \"pktLen != len(data)\""
   }
 ]

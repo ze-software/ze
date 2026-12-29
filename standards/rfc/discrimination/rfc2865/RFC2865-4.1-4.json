@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc2865_authenticator_test.go::TestRadiusAdminChapAttributes",
     "unit-sha": "38b580feb3dfeb4f",
     "claim-sha": "5c2fd114fabd19ca",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator.go::credential",
-    "producer-sha": "612bf85bccee8c54",
-    "break": "body of credential replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::encodeRequest",
+    "producer-sha": "e3f41cb29fe89729",
+    "break": "line 733: \"wirePkt, err := prepareWirePacket(pkt, secret)\" -\u003e \"if v := pkt.FindAttr(AttrCHAPPassword); v != nil { pkt.Attrs = append(pkt.Attrs, Attr{Type: AttrUserPassword, Value: v}) }; wirePkt, err := prepareWirePacket(pkt, secret)\""
   },
   {
     "rid": "RFC2865-4.1-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/radius/rfc2865_walk_test.go::TestAdminAccessRequestCarriesExactlyOneCredential",
     "unit-sha": "04b5e842921632ff",
     "claim-sha": "3f3eaa7c66f96f3d",
-    "route": "revert",
-    "producer": "internal/component/radius/authenticator.go::credential",
-    "producer-sha": "612bf85bccee8c54",
-    "break": "body of credential replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::prepareWirePacket",
+    "producer-sha": "1da5b2625795d620",
+    "break": "line 1111: \"encoded\" -\u003e \"append(encoded, Attr{Type: AttrCHAPPassword, Value: make([]byte, 17)})\""
   }
 ]

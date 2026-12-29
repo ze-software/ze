@@ -99,8 +99,7 @@ func TestMSCHAP2SuccessRefusesAValueItCannotRead(t *testing.T) {
 // sends no Access-Request at all rather than a non-conformant one, and the
 // mock server below records no request.
 func TestNoAuthIsAdmittedWithARADIUSClientConfigured(t *testing.T) {
-	a, resp, cleanup := setupAuth(t, []byte("secret"), 3) // 3 = Access-Reject
-	defer cleanup()
+	a, srv, resp := setupCapturingAuth(t, []byte("secret"))
 
 	result := a.handle(ppp.EventAuthRequest{
 		SubscriberID: subscriber.SessionID(subscriber.AccessL2TP, uint64(1), 2),
@@ -117,6 +116,7 @@ func TestNoAuthIsAdmittedWithARADIUSClientConfigured(t *testing.T) {
 	if !result.Accept {
 		t.Fatalf("a no-auth session was refused with %q; the operator already decided the question an Access-Request would have asked", result.Message)
 	}
+	assertNoRequest(t, srv, "a no-auth session")
 }
 
 // VALIDATES: a method that DOES carry a credential still goes to the server,
