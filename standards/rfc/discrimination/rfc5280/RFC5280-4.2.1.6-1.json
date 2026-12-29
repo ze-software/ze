@@ -5,9 +5,9 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280LeafIdentitiesSitInTheSubjectAltName",
     "unit-sha": "c903a3737a725f92",
     "claim-sha": "323cc8f8fa512ae5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::IssueLeafFor",
-    "producer-sha": "0189e17e0dcbcee4",
-    "break": "body of IssueLeafFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7cd42641cedfe56a",
+    "break": "line 440: \"template.DNSNames = append(template.DNSNames, host)\" -\u003e \"template.Subject.Locality = append(template.Subject.Locality, host)\""
   }
 ]

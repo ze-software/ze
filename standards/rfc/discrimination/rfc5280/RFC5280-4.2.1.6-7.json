@@ -5,10 +5,10 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280LeafIdentitiesSitInTheSubjectAltName",
     "unit-sha": "c903a3737a725f92",
     "claim-sha": "b5c38e093a50b0bc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::IssueLeafFor",
-    "producer-sha": "0189e17e0dcbcee4",
-    "break": "body of IssueLeafFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7cd42641cedfe56a",
+    "break": "line 440: \"template.DNSNames = append(template.DNSNames, host)\" -\u003e \"template.EmailAddresses = append(template.EmailAddresses, host)\""
   },
   {
     "rid": "RFC5280-4.2.1.6-7",
@@ -16,9 +16,9 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280LeafIdentitiesSitInTheSubjectAltName",
     "unit-sha": "c903a3737a725f92",
     "claim-sha": "3aa656e7f96c693b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::IssueLeafFor",
-    "producer-sha": "0189e17e0dcbcee4",
-    "break": "body of IssueLeafFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7cd42641cedfe56a",
+    "break": "line 436: \"ip != nil {\" -\u003e \"ip != nil \u0026\u0026 false {\""
   }
 ]

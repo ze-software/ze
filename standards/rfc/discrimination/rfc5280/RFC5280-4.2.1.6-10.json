@@ -5,10 +5,10 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280LeafIdentitiesSitInTheSubjectAltName",
     "unit-sha": "c903a3737a725f92",
     "claim-sha": "cd78eea1fae78179",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::IssueLeafFor",
-    "producer-sha": "0189e17e0dcbcee4",
-    "break": "body of IssueLeafFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7cd42641cedfe56a",
+    "break": "line 443: \"certDER, err := x509.CreateCertificate(\" -\u003e \"template.ExtraExtensions = []pkix.Extension{{Id: []int{2, 5, 29, 17}, Value: []byte{0x30, 0x00}}}; certDER, err := x509.CreateCertificate(\""
   },
   {
     "rid": "RFC5280-4.2.1.6-10",
@@ -16,9 +16,9 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280LeafIdentitiesSitInTheSubjectAltName",
     "unit-sha": "c903a3737a725f92",
     "claim-sha": "330ebf078e422b39",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::IssueLeafFor",
-    "producer-sha": "0189e17e0dcbcee4",
-    "break": "body of IssueLeafFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7cd42641cedfe56a",
+    "break": "line 400: \"len(hosts) == 0 {\" -\u003e \"len(hosts) == 0 \u0026\u0026 false {\""
   }
 ]

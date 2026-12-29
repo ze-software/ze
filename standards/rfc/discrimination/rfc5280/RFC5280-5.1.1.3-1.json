@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5280_crl_path_test.go::TestRFC5280CRLMustChainToTheCertificatesOwnAnchor",
     "unit-sha": "014a23d1f3371140",
     "claim-sha": "59534dc5f2877f3c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/revocation.go::currentListFrom",
-    "producer-sha": "635a73c20832fce6",
-    "break": "body of currentListFrom replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "53fdc4842079ee48",
+    "break": "line 262: \"list.CheckSignatureFrom(issuer); err != nil {\" -\u003e \"list.CheckSignatureFrom(issuer); err != nil || issuer.KeyUsage\u0026x509.KeyUsageCertSign != 0 {\""
   },
   {
     "rid": "RFC5280-5.1.1.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc5280_crl_path_test.go::TestRFC5280CRLMustChainToTheCertificatesOwnAnchor",
     "unit-sha": "014a23d1f3371140",
     "claim-sha": "6c351bdb4dfd3140",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/revocation.go::currentListFrom",
-    "producer-sha": "635a73c20832fce6",
-    "break": "body of currentListFrom replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "53fdc4842079ee48",
+    "break": "line 262: \"list.CheckSignatureFrom(issuer); err != nil {\" -\u003e \"list.CheckSignatureFrom(issuer); err != nil || len(list.RevokedCertificateEntries) == 0 {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280LeafIsAMarkedEndEntity",
     "unit-sha": "bd959b645c7937d3",
     "claim-sha": "b0d6527fc3904dea",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::generateRoot",
-    "producer-sha": "1f66ed55b88cdb90",
-    "break": "body of generateRoot replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "68ef37b6dae90877",
+    "break": "line 318: \"x509.KeyUsageCertSign | x509.KeyUsageCRLSign\" -\u003e \"x509.KeyUsageCRLSign\""
   },
   {
     "rid": "RFC5280-4.2.1.9-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280LeafIsAMarkedEndEntity",
     "unit-sha": "bd959b645c7937d3",
     "claim-sha": "9d183d60452986dd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::IssueLeafFor",
-    "producer-sha": "0189e17e0dcbcee4",
-    "break": "body of IssueLeafFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7cd42641cedfe56a",
+    "break": "line 428: \"x509.KeyUsageDigitalSignature,\" -\u003e \"x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,\""
   }
 ]

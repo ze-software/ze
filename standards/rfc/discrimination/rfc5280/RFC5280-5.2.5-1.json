@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc5280_crl_critical_test.go::TestRFC5280Section52UnprocessedCriticalCRL",
     "unit-sha": "872c4dac0bf2eed1",
     "claim-sha": "c4ccb496b4f6f74f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/revocation.go::criticalExtension",
     "producer-sha": "274a5d4762809e94",
-    "break": "body of criticalExtension replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 322: \"if ext.Critical {\" -\u003e \"if ext.Critical \u0026\u0026 ext.Id.String() != \\\"2.5.29.28\\\" {\""
   },
   {
     "rid": "RFC5280-5.2.5-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc5280_crl_critical_test.go::TestRFC5280Section52UnprocessedCriticalCRL",
     "unit-sha": "872c4dac0bf2eed1",
     "claim-sha": "d897e5516cf5de73",
-    "route": "revert",
-    "producer": "internal/core/eap/revocation.go::criticalExtension",
-    "producer-sha": "274a5d4762809e94",
-    "break": "body of criticalExtension replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/revocation.go::currentListFrom",
+    "producer-sha": "53fdc4842079ee48",
+    "break": "line 304: \"continue\" -\u003e \"return nil, unusable\""
   }
 ]

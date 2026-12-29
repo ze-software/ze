@@ -5,9 +5,9 @@
     "unit": "internal/core/selfcert/rfc5280_alt_name_only_test.go::TestRFC5280AltNameOnlyCertificateMarksTheExtensionCritical",
     "unit-sha": "9f58194aee0544ae",
     "claim-sha": "d92f2f4635e5bba3",
-    "route": "revert",
-    "producer": "internal/core/selfcert/selfcert.go::GenerateWebCertWithNames",
-    "producer-sha": "1b84f4790bcd4b20",
-    "break": "body of GenerateWebCertWithNames replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/selfcert/selfcert.go::GenerateWebCertInInstance",
+    "producer-sha": "bbafeb03e75869e3",
+    "break": "line 133: \"certDER, err := x509.CreateCertificate(rand.Reader, \u0026template, \u0026template, \u0026key.PublicKey, key)\" -\u003e \"certDER, err := x509.CreateCertificate(rand.Reader, \u0026template, \u0026template, \u0026key.PublicKey, key); if made, parseErr := x509.ParseCertificate(certDER); parseErr == nil { for i := range made.Extensions { made.Extensions[i].Critical = made.Extensions[i].Critical \u0026\u0026 made.Extensions[i].Id.String() != \\\"2.5.29.17\\\" }; template.ExtraExtensions = made.Extensions; certDER, err = x509.CreateCertificate(rand.Reader, \u0026template, \u0026template, \u0026key.PublicKey, key) }\""
   }
 ]

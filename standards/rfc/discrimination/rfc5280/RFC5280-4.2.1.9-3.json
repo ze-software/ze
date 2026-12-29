@@ -5,9 +5,9 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280RootIsAMarkedCertificationAuthority",
     "unit-sha": "79689020ca2c573a",
     "claim-sha": "e8367a1318a32ab1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::generateRoot",
-    "producer-sha": "1f66ed55b88cdb90",
-    "break": "body of generateRoot replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "68ef37b6dae90877",
+    "break": "line 323: \"MaxPathLenZero: true,\" -\u003e \"MaxPathLenZero: false,\""
   }
 ]

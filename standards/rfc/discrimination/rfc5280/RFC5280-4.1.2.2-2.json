@@ -5,9 +5,9 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestIssueLeafDrawsAUniqueSerial",
     "unit-sha": "2cc53f758ec74a6f",
     "claim-sha": "e8554bc0860a81b9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::randomSerial",
     "producer-sha": "d890a8278fb7771f",
-    "break": "body of randomSerial replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 474: \"return serial.Add(serial, one), nil\" -\u003e \"return serial.Set(one), nil\""
   }
 ]

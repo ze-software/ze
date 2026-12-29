@@ -5,10 +5,10 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280LeafIsAMarkedEndEntity",
     "unit-sha": "bd959b645c7937d3",
     "claim-sha": "76bc59db1697c8ff",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::generateRoot",
-    "producer-sha": "1f66ed55b88cdb90",
-    "break": "body of generateRoot replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "68ef37b6dae90877",
+    "break": "line 323: \"MaxPathLenZero: true,\" -\u003e \"MaxPathLenZero: false,\""
   },
   {
     "rid": "RFC5280-4.2.1.9-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280LeafIsAMarkedEndEntity",
     "unit-sha": "bd959b645c7937d3",
     "claim-sha": "eacb6d2e2df61364",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::IssueLeafFor",
-    "producer-sha": "0189e17e0dcbcee4",
-    "break": "body of IssueLeafFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7cd42641cedfe56a",
+    "break": "line 430: \"BasicConstraintsValid: true,\" -\u003e \"BasicConstraintsValid: true, ExtraExtensions: []pkix.Extension{{Id: []int{2, 5, 29, 19}, Critical: true, Value: []byte{0x30, 0x03, 0x02, 0x01, 0x00}}},\""
   }
 ]

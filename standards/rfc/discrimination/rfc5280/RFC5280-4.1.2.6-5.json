@@ -5,10 +5,10 @@
     "unit": "internal/component/pki/rfc5280_ca_profile_test.go::TestRFC5280LeafIdentitiesSitInTheSubjectAltName",
     "unit-sha": "c903a3737a725f92",
     "claim-sha": "2590f491d66cf39e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/pki/ca.go::IssueLeafFor",
-    "producer-sha": "0189e17e0dcbcee4",
-    "break": "body of IssueLeafFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7cd42641cedfe56a",
+    "break": "line 423: \"pkix.Name{CommonName: commonName}\" -\u003e \"pkix.Name{CommonName: \\\"ze-test\\\"}\""
   },
   {
     "rid": "RFC5280-4.1.2.6-5",
