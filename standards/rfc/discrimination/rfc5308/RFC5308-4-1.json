@@ -38,10 +38,10 @@
     "unit": "internal/plugins/isis/lsdb/rfc5308_origination_ipv6_test.go::TestISISProtocolsSupportedDualStack",
     "unit-sha": "a220071e457ac462",
     "claim-sha": "d8cf309ad1bafae7",
-    "route": "revert",
-    "producer": "internal/plugins/isis/lsdb/origination.go::Originate",
-    "producer-sha": "c3ebd1aa4af2c24f",
-    "break": "body of Originate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/lsdb/encode.go::protocolNLPIDs",
+    "producer-sha": "970f25d0ea78bd8c",
+    "break": "line 32: \"node.AdvertiseIPv6\" -\u003e \"node.AdvertiseIPv6 || node.AdvertiseIPv4\""
   },
   {
     "rid": "RFC5308-4-1",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/isis/lsdb/rfc5308_origination_ipv6_test.go::TestISISProtocolsSupportedDualStack",
     "unit-sha": "a220071e457ac462",
     "claim-sha": "27923c288efce3d8",
-    "route": "revert",
-    "producer": "internal/plugins/isis/lsdb/origination.go::Originate",
-    "producer-sha": "c3ebd1aa4af2c24f",
-    "break": "body of Originate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/lsdb/encode.go::protocolNLPIDs",
+    "producer-sha": "970f25d0ea78bd8c",
+    "break": "line 32: \"node.AdvertiseIPv6\" -\u003e \"node.AdvertiseIPv6 \u0026\u0026 false\""
   }
 ]

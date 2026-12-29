@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/redistribute/rfc5308_ipv6_test.go::TestRFC5308ConnectedIPv6ClearsExternalBit",
     "unit-sha": "845fec62b960216d",
     "claim-sha": "2207efee8bed4861",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/redistribute/ipv6.go::ConnectedPrefixInfosV6",
     "producer-sha": "fd1cd69f0d75178c",
-    "break": "body of ConnectedPrefixInfosV6 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 128: \"types.NewPrefixMetric(metric),\" -\u003e \"types.NewPrefixMetric(metric), External: true,\""
   },
   {
     "rid": "RFC5308-2-3",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/isis/redistribute/rfc5308_ipv6_test.go::TestRFC5308RedistributedIPv6SetsExternalBit",
     "unit-sha": "fb759e2ed8cdf773",
     "claim-sha": "6716702461550a51",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/redistribute/ipv6.go::injectRouteV6",
-    "producer-sha": "4cfb5f6d6cb078d1",
-    "break": "body of injectRouteV6 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b3094f080e8d31dd",
+    "break": "line 63: \"External: true\" -\u003e \"External: false\""
   }
 ]

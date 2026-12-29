@@ -16,9 +16,9 @@
     "unit": "internal/plugins/isis/lsdb/rfc5308_origination_ipv6_test.go::TestISISOriginateTLV236",
     "unit-sha": "0cfff5f3ea2e2b17",
     "claim-sha": "0ab07fd3f8ca4c35",
-    "route": "revert",
-    "producer": "internal/plugins/isis/lsdb/origination.go::Originate",
-    "producer-sha": "c3ebd1aa4af2c24f",
-    "break": "body of Originate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/lsdb/origination.go::fragmentTLVs",
+    "producer-sha": "86b7d8f338dd12ee",
+    "break": "line 839: \"state.PrefixesV6\" -\u003e \"state.PrefixesV6[:0]\""
   }
 ]

@@ -16,9 +16,9 @@
     "unit": "internal/plugins/isis/spf/spf_test.go::TestISISMetricWidth",
     "unit-sha": "366e983cf8fa6413",
     "claim-sha": "c25e4641d05f2da9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf/spf.go::clampMetric",
     "producer-sha": "f07138a9ef0c620c",
-    "break": "body of clampMetric replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 39: \"sum \u003e MaxPathMetric\" -\u003e \"sum \u003c MaxPathMetric\""
   }
 ]

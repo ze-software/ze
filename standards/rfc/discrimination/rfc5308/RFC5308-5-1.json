@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/spf/rfc5305_max_metric_order_test.go::TestRFC5308FourStepPathPreference",
     "unit-sha": "57bfe5f3243bd6c4",
     "claim-sha": "71619b1072170343",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf/route.go::preferenceRank",
     "producer-sha": "84bfe24f1aa28418",
-    "break": "body of preferenceRank replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 83: \"return 0\" -\u003e \"return 4\""
   },
   {
     "rid": "RFC5308-5-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/spf/rfc5305_max_metric_order_test.go::TestRFC5308FourStepPathPreference",
     "unit-sha": "57bfe5f3243bd6c4",
     "claim-sha": "79ea735488bee68b",
-    "route": "revert",
-    "producer": "internal/plugins/isis/spf/route.go::preferenceRank",
-    "producer-sha": "84bfe24f1aa28418",
-    "break": "body of preferenceRank replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/isis/spf/route.go::betterV6",
+    "producer-sha": "8345fbd80cd6783f",
+    "break": "line 134: \"rc != ro\" -\u003e \"rc != ro \u0026\u0026 false\""
   },
   {
     "rid": "RFC5308-5-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/spf/rfc5308_ipv6_test.go::TestISISIPv6LevelArbitration",
     "unit-sha": "9e908dcdece1059b",
     "claim-sha": "4e65f57ffff0d053",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf/route.go::preferenceRank",
     "producer-sha": "84bfe24f1aa28418",
-    "break": "body of preferenceRank replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 83: \"return 0\" -\u003e \"return 4\""
   },
   {
     "rid": "RFC5308-5-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/isis/spf/rfc5308_route_test.go::TestISISLeakUpDownBit",
     "unit-sha": "854c3891163a9d5e",
     "claim-sha": "59a595edc3f9096d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf/route.go::preferenceRank",
     "producer-sha": "84bfe24f1aa28418",
-    "break": "body of preferenceRank replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 82: \"level == Level1 \u0026\u0026 !upDown\" -\u003e \"level == Level1\""
   },
   {
     "rid": "RFC5308-5-1",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/isis/spf/rfc5308_route_test.go::TestISISLeakUpDownBit",
     "unit-sha": "854c3891163a9d5e",
     "claim-sha": "48e065cbe5190501",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf/route.go::preferenceRank",
     "producer-sha": "84bfe24f1aa28418",
-    "break": "body of preferenceRank replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 83: \"return 0\" -\u003e \"return 4\""
   }
 ]
