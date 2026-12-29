@@ -90,6 +90,7 @@ Skeleton: filled at design.
 | AC | Criterion | Assertion |
 |----|-----------|-----------|
 | AC-1 | RFC5216-5.2-2, RFC5216-5.2-3 and RFC5216-5.2-4 each carry a tagged positive and negative test, or the owner's decline on their rows | `./le rfc check` prints no line for them |
+| AC-2 | In both EAP-TLS roles the certificate message carries the leaf, then the intermediate certificates of its PKI entry, without the root (RFC5216-5.3-4) | An engine test per role builds the TLS configuration from a PKI entry with one intermediate and reads the certificate message; the RFC5216-5.3-4 verdict is judged again |
 
 ## End-to-End User Stories
 
@@ -157,6 +158,12 @@ Skeleton: filled at design.
 ## RFC Documentation (Scope: protocol)
 
 `rfc/short/rfc5216.md` rows RFC5216-5.2-2, RFC5216-5.2-3 and RFC5216-5.2-4.
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `helper-bypassed-by-an-open-coded-copy.md` | 2026-12-29 | `eapTLSServerConfig` (`ike/engine/responder_eap.go`) and `buildPeerTLSConfig` (`fsm.go`) send the leaf without its intermediates |
 
 ## Checklist
 
