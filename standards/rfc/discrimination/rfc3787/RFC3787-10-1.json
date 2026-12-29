@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/circuit/hello_test.go::TestISISHelloTLV132RequiresInterfaceAddr",
     "unit-sha": "cc1c8d4f90a97fb3",
     "claim-sha": "ec89e9a87d349f84",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::ipv4InterfaceAddrTLV",
     "producer-sha": "f1507d241c9faca4",
-    "break": "body of ipv4InterfaceAddrTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 110: \"return packet.TLV{}\" -\u003e \"return packet.TLV{Type: packet.TLVIPInterfaceAddress, Value: make([]byte, 4)}\""
   },
   {
     "rid": "RFC3787-10-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/circuit/hello_test.go::TestISISIIHOriginationTLVs",
     "unit-sha": "4d5855ae8d953c32",
     "claim-sha": "e97c4abc50557614",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::ipv4InterfaceAddrTLV",
     "producer-sha": "f1507d241c9faca4",
-    "break": "body of ipv4InterfaceAddrTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 109: \"!c.ipv4.IsValid()\" -\u003e \"c.ipv4.IsValid()\""
   },
   {
     "rid": "RFC3787-10-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/isis/rfc3787_absence_test.go::TestRFC3787PeerWithoutIPInterfaceAddressHasNoNextHop",
     "unit-sha": "19a30359fc096f52",
     "claim-sha": "485ad6b4e988bcf4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/spf_wiring.go::ResolveNextHop",
     "producer-sha": "fa86deec17306279",
-    "break": "body of ResolveNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 239: \"continue\" -\u003e \"row.IPv4 = \\\"0.0.0.0\\\"\""
   }
 ]
