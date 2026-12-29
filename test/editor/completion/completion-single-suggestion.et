@@ -46,7 +46,7 @@ expect=content:contains=rr.ntt.net
 
 # 3. Single commented list-key suggestion narrowed by prefix (system name-server 8.8.8):
 #    first Tab shows candidate + comment instead of auto-applying ghost text;
-#    second Tab applies it.
+#    second Tab applies it and offers the settings of the new entry.
 input=type:text=set system name-server 8.8.8
 input=tab
 expect=dropdown:visible
@@ -54,7 +54,8 @@ expect=hint:contains=Google. No filtering, except rare legal or security blocks
 expect=input:value=set system name-server 8.8.8
 
 input=tab
-expect=dropdown:hidden
+expect=dropdown:visible
+expect=completion:contains=network-instance,source-address
 input=type:text=source-address auto
 input=enter
 expect=content:contains=8.8.8.8
