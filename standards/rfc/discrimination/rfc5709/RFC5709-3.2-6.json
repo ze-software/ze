@@ -5,9 +5,9 @@
     "unit": "internal/plugins/ospf/rfc5709_key_persistence_test.go::TestRFC5709KeysSurviveRestart",
     "unit-sha": "b52fdbef836ec7f2",
     "claim-sha": "3e469a39ff434264",
-    "route": "revert",
-    "producer": "internal/component/config/storage/pointer.go::PromoteCandidate",
-    "producer-sha": "5a4552e35dff6ddb",
-    "break": "body of PromoteCandidate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/secret_text.go::encodeSecretLeaf",
+    "producer-sha": "4024dabb3d8f469c",
+    "break": "line 248: \"secret.Encode(value)\" -\u003e \"secret.Encode(value[:len(value)-1])\""
   }
 ]
