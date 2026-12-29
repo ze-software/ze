@@ -192,6 +192,7 @@ type VPPManager struct {
 	// for. The lifecycle can replace its content while Run is active.
 	requirements         *startupRequirements
 	linkHold             *LinkHold
+	history              *lifecycleHistory
 	rmemWriteGuardMu     sync.Mutex
 	removeRmemWriteGuard func()
 }
@@ -210,14 +211,17 @@ func NewVPPManager(settings *VPPSettings, confDir, vppBinary string) *VPPManager
 // NewVPPManagerCommand creates a VPP lifecycle manager from parsed settings,
 // writing startup.conf under confDir and invoking command followed by -c <confPath>.
 func NewVPPManagerCommand(settings *VPPSettings, confDir string, command []string) *VPPManager {
+	conn := NewConnector(settings.APISocket)
+	conn.SetRecoverySettings(settings.Recovery)
 	return &VPPManager{
 		settings:     settings,
 		dpdk:         newDPDKBinder(),
-		connector:    NewConnector(settings.APISocket),
+		connector:    conn,
 		confDir:      confDir,
 		vppCommand:   slices.Clone(command),
 		requirements: newStartupRequirements(settings),
 		linkHold:     ActiveLinkHold(),
+		history:      &lifecycleHistory{},
 	}
 }
 
@@ -228,18 +232,18 @@ func (m *VPPManager) activeLinkHold() *LinkHold {
 	return ActiveLinkHold()
 }
 
-// maxRestartBackoff caps the exponential backoff for VPP crash restarts.
-const maxRestartBackoff = 30 * time.Second
+// maxRestartBackoff caps the exponential backoff for VPP crash restarts (B-7/D-6).
+const maxRestartBackoff = 60 * time.Second
 
 // Run is the self-contained lifecycle loop. It blocks until ctx is canceled.
 //
-// Sequence: generate startup.conf, bind DPDK NICs, exec VPP, connect GoVPP,
-// bind the original child, complete its configured startup CLI, activate
-// statistics, emit ("vpp","connected"), monitor. On crash: emit ("vpp","disconnected"),
-// backoff, restart, emit ("vpp","reconnected"). On ctx cancel: kill the
-// original supervised child, join its wait, then restore the NIC drivers.
+// Sequence: generate startup.conf, bind DPDK NICs, run the D-4/D-5/D-6/D-8
+// lifecycle state machine (starting VPP by the detected method, handling
+// late probes within alive-time, form-1 adoption inside verify-time, pidfd
+// kill + restart after verify-time, withdrawal past deadline or crash-loop
+// count, and automatic return), and restore NIC drivers on exit.
 func (m *VPPManager) Run(ctx context.Context) (failure error) {
-	return m.runWithOps(ctx, managerRunOps{bindAll: m.dpdk.BindAll, runOnce: m.runOnce, unbindAll: m.dpdk.UnbindAll})
+	return m.runWithOps(ctx, managerRunOps{bindAll: m.dpdk.BindAll, unbindAll: m.dpdk.UnbindAll})
 }
 
 // managerRunOps fixes the native run and restoration boundaries for one run.
@@ -337,6 +341,24 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 		}
 	}()
 
+	if ops.runOnce == nil {
+		err := m.runLifecycle(ctx, confPath)
+		m.notifyStartup(err)
+		if ctx.Err() != nil {
+			lg.Info("vpp: shutdown requested")
+			m.connector.Close()
+			if err == nil {
+				return nil
+			}
+			if err == ctx.Err() { //nolint:errorlint // Only exact ctx.Err identity is a clean shutdown; a joined cleanup cause must survive.
+				return nil
+			}
+			return err
+		}
+		m.connector.Close()
+		return err
+	}
+
 	backoff := time.Second
 	for {
 		err := ops.runOnce(ctx, confPath)
@@ -354,7 +376,7 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 			return err
 		}
 
-		lg.Error("vpp: process exited unexpectedly", "error", err, "backoff", backoff)
+		lg.Error(vppProcessExitedMsg, "error", err, "backoff", backoff)
 
 		select {
 		case <-time.After(backoff):
@@ -890,13 +912,26 @@ func (m *VPPManager) removeCardsFile() error {
 
 // emitEvent emits a VPP lifecycle event on the EventBus.
 func (m *VPPManager) emitEvent(eventType string) {
+	m.emitEventPayload(eventType, nil)
+}
+
+func (m *VPPManager) emitEventPayload(eventType string, payload any) {
 	eb := getEventBus()
 	if eb == nil {
 		return
 	}
+	encoded := "{}"
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			logger().Error("vpp: marshal event payload failed", "code", codeDoctorVPPProcess, "event", eventType, "error", err)
+			return
+		}
+		encoded = string(raw)
+	}
 	// Signal events must pass "{}" so both legacy events.AsString listeners
 	// and JSON-enveloped bus endpoints (rpc.EventEnvelope) accept the payload.
-	if _, err := eb.Emit(vppevents.Namespace, eventType, "{}"); err != nil {
+	if _, err := eb.Emit(vppevents.Namespace, eventType, encoded); err != nil {
 		logger().Error("vpp: emit event failed", "event", eventType, "error", err)
 	}
 }

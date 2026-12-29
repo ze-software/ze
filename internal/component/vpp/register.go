@@ -242,9 +242,9 @@ func runConfiguredVPPWithRepair(ctx context.Context, settings *VPPSettings, requ
 		effective.PluginDir = filepath.Join(resolved.Found.Dir, filepath.FromSlash(resolved.Found.Manifest.PluginDir))
 	}
 	command = append([]string{resolved.Command}, resolved.Args...)
-	if unitName != "" {
-		sha, shaErr := manifestFileSHA256(resolved.Found)
-		if shaErr != nil {
+	sha, shaErr := manifestFileSHA256(resolved.Found)
+	if shaErr != nil {
+		if unitName != "" {
 			refusal := &bundleRefusalError{
 				Code:    doctorVPPBundleDamagedCode,
 				Message: "cannot compute VPP manifest digest: " + shaErr.Error(),
@@ -256,6 +256,7 @@ func runConfiguredVPPWithRepair(ctx context.Context, settings *VPPSettings, requ
 			}
 			return refusal
 		}
+	} else {
 		manifestSHA = sha
 	}
 
@@ -266,5 +267,8 @@ func runConfiguredVPPWithRepair(ctx context.Context, settings *VPPSettings, requ
 	manager.unitName = unitName
 	manager.manifestSHA256 = manifestSHA
 	manager.startRecordPath = filepath.Join(vppRunDir(), vppStartRecordFile)
+	if hist, ok := ctx.Value(lifecycleHistoryContextKey{}).(*lifecycleHistory); ok && hist != nil {
+		manager.history = hist
+	}
 	return manager.Run(ctx)
 }

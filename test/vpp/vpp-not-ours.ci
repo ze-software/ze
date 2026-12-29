@@ -1,0 +1,21 @@
+# Test: foreign VPP on api.sock is reported under doctor-vpp-not-ours, untouched, and replaced only after it exits.
+#
+# Question: when an unknown VPP process without a matching /run/ze-vpp start
+#           record listens on api.sock, does Ze stay up reporting `doctor-vpp-not-ours`,
+#           send zero programming messages or signals, and start its own VPP once
+#           the foreign process exits?
+# Why a unit test cannot decide it: unit tests mock SO_PEERPIDFD and start-record
+#           inspection; only a live daemon probing an independent stub process over
+#           a real Unix socket proves pidfs verification, refusal, and post-exit start.
+#
+# VALIDATES: spec-vpp-failure-lifecycle AC-18 -- foreign VPP refused cleanly until exit.
+# PREVENTS:  programming or signalling an unmanaged foreign VPP, or starting a second VPP beside it.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-not-ours --ssh-port=$PORT:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: foreign VPP reported doctor-vpp-not-ours, never programmed or signaled, and Ze started after its exit
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

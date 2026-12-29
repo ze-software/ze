@@ -646,6 +646,21 @@ func (s *Server) Wait() error {
 	return s.serveErr
 }
 
+// DropActiveConnection closes the currently connected API client socket while
+// leaving the listener and all in-memory stub state intact for reconnection.
+func (s *Server) DropActiveConnection() {
+	if s == nil {
+		return
+	}
+	s.connMu.Lock()
+	c := s.activeConn
+	s.activeConn = nil
+	s.connMu.Unlock()
+	if c != nil {
+		_ = c.Close()
+	}
+}
+
 // Close shuts down the emulator listener, stats server, log file, and any temp dir it created.
 func (s *Server) Close() error {
 	var closeErr error
@@ -715,6 +730,17 @@ func newVPPStubState(logPath string, verbose bool) (*vppStubState, error) {
 	return state, nil
 }
 
+func watchVPPStubSignals(ctx context.Context, sigCh <-chan os.Signal, srv *Server) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-sigCh:
+			srv.DropActiveConnection()
+		}
+	}
+}
+
 func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -722,6 +748,10 @@ func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose, str
 	if err != nil {
 		return err
 	}
+	sigCh := make(chan os.Signal, 4)
+	signal.Notify(sigCh, syscall.SIGUSR1)
+	defer signal.Stop(sigCh)
+	go watchVPPStubSignals(ctx, sigCh, srv)
 	waitErr := srv.Wait()
 	_ = srv.Close()
 	return waitErr

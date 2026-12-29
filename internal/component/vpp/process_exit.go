@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -152,4 +153,128 @@ func notifyProcessExit(proof ProcessExit) {
 	for _, observer := range observers {
 		observer(proof)
 	}
+}
+
+// PresenceCheck verifies that a VPP owner's previously configured objects are
+// still present after a transport interruption on the same physical process.
+type PresenceCheck func(ctx context.Context, conn *Connector) error
+
+// RecoveryCondition reports whether a VPP owner still owes recovery work
+// (pending true) and a human-readable detail when still waiting.
+type RecoveryCondition func(ctx context.Context) (pending bool, detail string)
+
+type namedPresenceCheck struct {
+	name  string
+	check PresenceCheck
+}
+
+type namedRecoveryCondition struct {
+	name string
+	cond RecoveryCondition
+}
+
+var presenceChecksState = struct {
+	sync.Mutex
+	byName map[string]PresenceCheck
+}{byName: make(map[string]PresenceCheck)}
+
+var recoveryConditionsState = struct {
+	sync.Mutex
+	byName map[string]RecoveryCondition
+}{byName: make(map[string]RecoveryCondition)}
+
+// RegisterPresenceCheck registers a named, bounded presence check called by
+// the VPP manager during form (1) verification. Hooks MUST live in the daemon's
+// process (alongside Connector access) and perform bounded API checks only.
+func RegisterPresenceCheck(name string, check PresenceCheck) error {
+	if err := naming.ValidateNodeName("VPP presence check", name, 63); err != nil {
+		return err
+	}
+	if check == nil {
+		return errors.New("vpp: presence check is nil")
+	}
+	presenceChecksState.Lock()
+	defer presenceChecksState.Unlock()
+	if _, exists := presenceChecksState.byName[name]; exists {
+		return fmt.Errorf("vpp: duplicate presence check %q", name)
+	}
+	const checkMax = 128
+	if len(presenceChecksState.byName) >= checkMax {
+		return errors.New("vpp: presence check limit reached")
+	}
+	presenceChecksState.byName[name] = check
+	return nil
+}
+
+func snapshotPresenceChecks() []namedPresenceCheck {
+	presenceChecksState.Lock()
+	names := make([]string, 0, len(presenceChecksState.byName))
+	for name := range presenceChecksState.byName {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	out := make([]namedPresenceCheck, 0, len(names))
+	for _, name := range names {
+		out = append(out, namedPresenceCheck{name: name, check: presenceChecksState.byName[name]})
+	}
+	presenceChecksState.Unlock()
+	return out
+}
+
+func runPresenceChecks(ctx context.Context, conn *Connector) error {
+	for _, item := range snapshotPresenceChecks() {
+		if err := item.check(ctx, conn); err != nil {
+			return fmt.Errorf("presence check %s: %w", item.name, err)
+		}
+	}
+	return nil
+}
+
+// RegisterRecoveryCondition registers a named condition that must be settled
+// (pending=false) before VPP recovery is declared complete.
+func RegisterRecoveryCondition(name string, cond RecoveryCondition) error {
+	if err := naming.ValidateNodeName("VPP recovery condition", name, 63); err != nil {
+		return err
+	}
+	if cond == nil {
+		return errors.New("vpp: recovery condition is nil")
+	}
+	recoveryConditionsState.Lock()
+	defer recoveryConditionsState.Unlock()
+	if _, exists := recoveryConditionsState.byName[name]; exists {
+		return fmt.Errorf("vpp: duplicate recovery condition %q", name)
+	}
+	const condMax = 128
+	if len(recoveryConditionsState.byName) >= condMax {
+		return errors.New("vpp: recovery condition limit reached")
+	}
+	recoveryConditionsState.byName[name] = cond
+	return nil
+}
+
+func snapshotRecoveryConditions() []namedRecoveryCondition {
+	recoveryConditionsState.Lock()
+	names := make([]string, 0, len(recoveryConditionsState.byName))
+	for name := range recoveryConditionsState.byName {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	out := make([]namedRecoveryCondition, 0, len(names))
+	for _, name := range names {
+		out = append(out, namedRecoveryCondition{name: name, cond: recoveryConditionsState.byName[name]})
+	}
+	recoveryConditionsState.Unlock()
+	return out
+}
+
+func checkRecoveryConditions(ctx context.Context) (bool, string) {
+	for _, item := range snapshotRecoveryConditions() {
+		if pending, detail := item.cond(ctx); pending {
+			if detail == "" {
+				return true, item.name
+			}
+			return true, item.name + ": " + detail
+		}
+	}
+	return false, ""
 }

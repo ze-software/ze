@@ -1,0 +1,20 @@
+# Test: API transport drop adopts the same live VPP process without restart.
+#
+# Question: when the stubbed VPP drops its active API socket connection via
+#           SIGUSR1 while staying alive, does Ze emit `vpp:lost` (cause
+#           transport) followed by `vpp:adopted` and keep the exact same stub PID?
+# Why a unit test cannot decide it: unit tests mock ProcessLease.SameProcess and
+#           reconnectSameProcess; only a live daemon using SO_PEERPIDFD over a
+#           real Unix socket proves form (1) adoption works without restarting VPP.
+#
+# VALIDATES: spec-vpp-failure-lifecycle AC-6, AC-8 -- transport loss triggers form-1 adoption.
+# PREVENTS:  killing a healthy VPP when only the binary-API socket drops.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-loss-adopt:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: SIGUSR1 API drop declared transport loss and adopted same stub PID
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

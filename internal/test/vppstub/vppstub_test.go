@@ -963,3 +963,78 @@ func TestVPPStubPipeRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: spec-vpp-failure-lifecycle Phase 2 -- DropActiveConnection drops the
+// API client socket while preserving listener and in-memory interface state.
+// PREVENTS: SIGUSR1 dropping stub forwarding state or killing the listener.
+func TestVPPStubDropActiveConnectionKeepsState(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "api.sock")
+	logPath := filepath.Join(dir, "stub.jsonl")
+	srv, err := Start(t.Context(), Options{SocketPath: sock, LogPath: logPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close() //nolint:errcheck // test cleanup
+
+	dialer := &net.Dialer{}
+	conn1, err := dialer.DialContext(t.Context(), "unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn1.Close() //nolint:errcheck // test cleanup
+
+	createReq := make([]byte, 6)
+	binary.BigEndian.PutUint16(createReq, sockCreateMessageID)
+	binary.BigEndian.PutUint32(createReq[2:6], 1)
+	if err := writeVPPFrame(conn1, createReq); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readVPPFrame(bufio.NewReader(conn1)); err != nil {
+		t.Fatal(err)
+	}
+	lbMsg := srv.state.messages["create_loopback"]
+	lbReq := make([]byte, 16)
+	binary.BigEndian.PutUint16(lbReq, lbMsg.id)
+	binary.BigEndian.PutUint32(lbReq[6:10], 2)
+	if err := writeVPPFrame(conn1, lbReq); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readVPPFrame(bufio.NewReader(conn1)); err != nil {
+		t.Fatal(err)
+	}
+
+	srv.DropActiveConnection()
+
+	// Reconnect on the same socket and verify loop0 survived.
+	conn2, err := dialer.DialContext(t.Context(), "unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn2.Close() //nolint:errcheck // test cleanup
+	if err := writeVPPFrame(conn2, createReq); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readVPPFrame(bufio.NewReader(conn2)); err != nil {
+		t.Fatal(err)
+	}
+	dumpMsg := srv.state.messages["sw_interface_dump"]
+	dumpReq, err := (&interfaces.SwInterfaceDump{SwIfIndex: ^interface_types.InterfaceIndex(0)}).Marshal(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dumpFrame := make([]byte, 10+len(dumpReq))
+	binary.BigEndian.PutUint16(dumpFrame, dumpMsg.id)
+	binary.BigEndian.PutUint32(dumpFrame[6:10], 3)
+	copy(dumpFrame[10:], dumpReq)
+	if err := writeVPPFrame(conn2, dumpFrame); err != nil {
+		t.Fatal(err)
+	}
+	fr, err := readVPPFrame(bufio.NewReader(conn2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := binary.BigEndian.Uint16(fr); id == srv.state.messages["control_ping_reply"].id {
+		t.Fatal("expected loopback details before control_ping_reply after DropActiveConnection")
+	}
+}

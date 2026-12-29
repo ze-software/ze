@@ -1,0 +1,20 @@
+# Test: recovery blocked past deadline withdraws, then recovers automatically when unblocked.
+#
+# Question: when VPP fails and restarts remain blocked past `vpp recovery deadline`,
+#           does Ze emit `vpp:withdrawn` (recovery-deadline) and automatically emit
+#           `vpp:recovered` once the stub is allowed to start again?
+# Why a unit test cannot decide it: unit tests step fake deadlines; only a live
+#           daemon running against a held stub bundle proves deadline withdrawal,
+#           backoff retry loop, and automatic recovery upon VPP return.
+#
+# VALIDATES: spec-vpp-failure-lifecycle AC-19, AC-21 -- deadline withdraws and recovery returns automatically.
+# PREVENTS:  abandoning recovery after deadline or failing to emit vpp/recovered.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-loss-return:timeout=120s
+expect=exit:code=0
+expect=stderr:pattern=OK: deadline withdrawal recovered automatically once VPP restarted
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

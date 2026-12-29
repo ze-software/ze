@@ -17,6 +17,17 @@ func (m *VPPManager) notifyStartup(failure error) {
 	receipt <- failure
 }
 
+// declareLoss emits vpp/lost with its cause and outside-unit flag before
+// retiring readiness (which emits vpp/disconnected). Shutdown and planned
+// replacement call retireReadiness directly and never emit vpp/lost.
+func (m *VPPManager) declareLoss(cause string, outsideUnit bool) {
+	m.emitEventPayload(vppevents.EventLost, vppevents.LostPayload{
+		Cause:       cause,
+		OutsideUnit: outsideUnit,
+	})
+	m.retireReadiness()
+}
+
 // retireReadiness ends only the readiness this manager actually published.
 // Cancellation and replacement take this same path as a failed connection;
 // an initial candidate which never became ready emits no disconnected event.

@@ -543,6 +543,24 @@ func (h *LinkHold) HasWaitingLinks(excludeOpenCommit bool) bool {
 	return false
 }
 
+// HasPendingWaitingLinks reports whether any waiting link still awaits rules
+// or raising (excluding open-commit links when requested, and excluding links
+// marked terminalDown after a VPP refusal). Safe for concurrent use.
+func (h *LinkHold) HasPendingWaitingLinks(excludeOpenCommit bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for idx := range h.waiting {
+		if excludeOpenCommit && h.openCommitLinks[idx] {
+			continue
+		}
+		if h.terminalDown[idx] {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // WaitingLinks returns a snapshot of the links currently waiting in the hold,
 // ordered by SwIfIndex. When excludeOpenCommit is true, links belonging to an
 // open commit are omitted. Safe for concurrent use.

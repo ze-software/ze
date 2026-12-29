@@ -109,6 +109,15 @@ func (m *VPPManager) activateRuntimeStats(ctx context.Context,
 // through statistics, plugin checks and the original final readiness fence.
 func (m *VPPManager) activateRuntimeStatsGeneration(ctx context.Context, generation uint64,
 	connect func(string) (runtimeStatsClient, error)) (*runtimeStats, error) {
+	mode := vppevents.EventConnected
+	if m.hasRunOnce {
+		mode = vppevents.EventReconnected
+	}
+	return m.activateRuntimeStatsWithMode(ctx, generation, connect, mode)
+}
+
+func (m *VPPManager) activateRuntimeStatsWithMode(ctx context.Context, generation uint64,
+	connect func(string) (runtimeStatsClient, error), readyEvent string) (*runtimeStats, error) {
 	lease, err := m.connectRuntimeStatsGeneration(ctx, generation, connect)
 	// refuse-by-default: guards VPPManager.runOnce -- cancellation ends activation without publishing readiness or a failed-service warning.
 	if ctx.Err() != nil {
@@ -162,11 +171,20 @@ func (m *VPPManager) activateRuntimeStatsGeneration(ctx context.Context, generat
 		peerLease = nil
 	}
 	hold.OnConnected(peerLease)
-	if m.hasRunOnce {
-		m.emitEvent(vppevents.EventReconnected)
-	} else {
-		m.emitEvent(vppevents.EventConnected)
+	switch readyEvent {
+	case vppevents.EventAdopted:
+		m.emitEvent(vppevents.EventAdopted)
 		m.hasRunOnce = true
+	case vppevents.EventReconnected:
+		m.emitEvent(vppevents.EventReconnected)
+		m.hasRunOnce = true
+	default:
+		if m.hasRunOnce {
+			m.emitEvent(vppevents.EventReconnected)
+		} else {
+			m.emitEvent(vppevents.EventConnected)
+			m.hasRunOnce = true
+		}
 	}
 	m.ready = true
 	m.notifyStartup(nil)

@@ -1,4 +1,5 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- doctor diagnostic codes owned by internal/component/vpp.
+// Design: docs/research/vpp-deployment-reference.md -- VPP ownership and lifecycle doctor codes (`doctor-vpp-not-ours`, `doctor-vpp-outside-unit`, `doctor-vpp-unit-control`).
 
 package vpp
 
@@ -47,6 +48,8 @@ const (
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
+const vppNotOursTitle = "VPP API socket belongs to a process Ze did not start"
+
 var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeDoctorVPPProcess,
@@ -160,7 +163,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:        doctorVPPNotOursCode,
-		Title:       "VPP API socket belongs to a process Ze did not start",
+		Title:       vppNotOursTitle,
 		Description: "A VPP process answered on Ze's API socket whose peer pidfs identity or bundle manifest digest does not match Ze's /run/ze-vpp/start-record. Ze refuses to program or signal a foreign VPP.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPNotOursCode},
 	},

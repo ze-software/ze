@@ -18,8 +18,24 @@ type linuxProcessDescriptor struct {
 	identity processIdentity
 }
 
+var pidfdSendSignalFn = unix.PidfdSendSignal
+
 func (d *linuxProcessDescriptor) Identity() processIdentity { return d.identity }
 func (d *linuxProcessDescriptor) Close() error              { return unix.Close(d.fd) }
+
+func (d *linuxProcessDescriptor) Kill() error {
+	if d.fd < 0 {
+		return errors.New("vpp: peer pidfd is closed")
+	}
+	return pidfdSendSignalFn(d.fd, unix.SIGKILL, nil, 0)
+}
+
+func (d *linuxProcessDescriptor) ProbeSignal() error {
+	if d.fd < 0 {
+		return errors.New("vpp: peer pidfd is closed")
+	}
+	return pidfdSendSignalFn(d.fd, 0, nil, 0)
+}
 
 // peerPollAttempts bounds the retries of one zero-timeout pidfd poll. The Go
 // runtime preempts goroutines with signals, so a poll of a live peer can

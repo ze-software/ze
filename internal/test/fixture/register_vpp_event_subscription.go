@@ -26,8 +26,9 @@ import (
 const vppEventObserverFixture = "vpp/vpp-event-sub-observer"
 
 type vppEventRecord struct {
-	Namespace string `json:"namespace"`
-	Event     string `json:"event"`
+	Namespace string          `json:"namespace"`
+	Event     string          `json:"event"`
+	Payload   json.RawMessage `json:"payload,omitempty"`
 }
 
 func init() {
@@ -99,6 +100,7 @@ func vppEventSubObserver(ctx context.Context, args []string) error {
 		encoded, marshalErr := json.Marshal(vppEventRecord{
 			Namespace: env.Namespace,
 			Event:     env.Event,
+			Payload:   env.Payload,
 		})
 		if marshalErr != nil {
 			return marshalErr

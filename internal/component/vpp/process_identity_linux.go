@@ -10,13 +10,19 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
 )
 
+var zeVPPUnitCgroupRE = regexp.MustCompile(`ze-vpp@([A-Za-z0-9._-]+)\.service`)
+
 func terminatePeerDescriptor(d processDescriptor) error {
+	if sig, ok := d.(signalableProcessDescriptor); ok {
+		return sig.Kill()
+	}
 	ld, ok := d.(*linuxProcessDescriptor)
 	if !ok {
 		return errors.New("vpp: peer descriptor does not carry a Linux pidfd")
@@ -24,7 +30,44 @@ func terminatePeerDescriptor(d processDescriptor) error {
 	if ld.fd < 0 {
 		return errors.New("vpp: peer pidfd is closed")
 	}
-	return unix.PidfdSendSignal(ld.fd, unix.SIGKILL, nil, 0)
+	return pidfdSendSignalFn(ld.fd, unix.SIGKILL, nil, 0)
+}
+
+func defaultPeerInOtherReleaseUnit(peer *processWitness, rec StartRecord, expectedUnit string) (string, bool, error) {
+	if peer == nil {
+		return "", false, nil
+	}
+	if rec.PID <= 0 {
+		return "", false, nil
+	}
+	cgroupPath := "/proc/" + strconv.Itoa(rec.PID) + "/cgroup"
+	data, err := os.ReadFile(cgroupPath) //nolint:gosec // G304: procfs cgroup path for start-record pid; never reads /proc/<pid>/exe
+	if err != nil {
+		return "", false, err
+	}
+	matches := zeVPPUnitCgroupRE.FindStringSubmatch(string(data))
+	if len(matches) < 2 {
+		return "", false, nil
+	}
+	candidate := "ze-vpp@" + matches[1] + ".service"
+	if candidate == expectedUnit {
+		return "", false, nil
+	}
+	if err := peer.alive(); err != nil {
+		return "", false, err
+	}
+	out, err := exec.CommandContext(context.Background(), "systemctl", "show", "-p", "ControlGroup", "--value", candidate).Output() //nolint:gosec // G204: candidate matched strict ze-vpp@<release>.service pattern
+	if err != nil {
+		return "", false, err
+	}
+	controlGroup := strings.TrimSpace(string(out))
+	if controlGroup == "" {
+		return "", false, nil
+	}
+	if !strings.Contains(string(data), controlGroup) {
+		return "", false, nil
+	}
+	return candidate, true, nil
 }
 
 func defaultPeerInSystemdUnit(pid int, expectedUnit string) (bool, error) {

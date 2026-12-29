@@ -1,0 +1,20 @@
+# Test: stub exit declares process-exit loss, skips verify-time, and immediately restarts VPP.
+#
+# Question: when the stubbed VPP exits cleanly via SIGTERM, does Ze immediately
+#           emit `vpp:lost` (cause process-exit) and restart + reconnect without
+#           waiting verify-time?
+# Why a unit test cannot decide it: unit tests deliver synthetic child wait errors;
+#           only a real child VPP stub exiting while Ze monitors cmd.Wait + pidfd
+#           proves proven exit skips form (1) and reconnects immediately.
+#
+# VALIDATES: spec-vpp-failure-lifecycle AC-7, AC-22 -- proven exit skips form-1 and restarts at once.
+# PREVENTS:  waiting verify-time on a dead VPP process before restarting it.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-loss-exit:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: stub exit immediately declared process-exit and restarted
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

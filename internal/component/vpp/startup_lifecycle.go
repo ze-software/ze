@@ -31,6 +31,7 @@ type vppLifecycle struct {
 	started   bool
 	everReady bool
 	linkHold  *LinkHold
+	history   *lifecycleHistory
 }
 
 // vppRun runs one manager for its whole lifetime. It MUST check the messages of
@@ -54,7 +55,13 @@ const startupReadyTimeout = 45 * time.Second
 // newVPPLifecycle starts no worker. The caller MUST Stop it before returning.
 // Unresolved cleanup MUST block replacement for this lifecycle's lifetime.
 func newVPPLifecycle(ctx context.Context, run vppRun) *vppLifecycle {
-	return &vppLifecycle{ctx: ctx, run: run, settings: &VPPSettings{Enabled: false}, linkHold: ActiveLinkHold()}
+	return &vppLifecycle{
+		ctx:      ctx,
+		run:      run,
+		settings: &VPPSettings{Enabled: false},
+		linkHold: ActiveLinkHold(),
+		history:  &lifecycleHistory{},
+	}
 }
 
 func (r *vppLifecycle) setDesiredHold(enabled bool) {
@@ -193,11 +200,12 @@ func (r *vppLifecycle) replace(settings *VPPSettings) error {
 	ready := make(chan error, 1)
 	active := &vppLifetime{requirements: newStartupRequirements(settings), cancel: cancel, done: done}
 	r.active = active
+	runCtx := context.WithValue(ctx, lifecycleHistoryContextKey{}, r.history)
 	// One worker owns one complete VPP connection lifetime.
 	// Every result path below cancels and joins it before a replacement starts.
 	go func() {
 		defer close(done)
-		active.result = r.run(ctx, settings, active.requirements, r.everReady, ready)
+		active.result = r.run(runCtx, settings, active.requirements, r.everReady, ready)
 	}()
 	timer := time.NewTimer(startupReadyTimeout)
 	defer timer.Stop()
@@ -221,6 +229,8 @@ func (r *vppLifecycle) replace(settings *VPPSettings) error {
 	}
 	return errors.Join(failure, r.stop())
 }
+
+type lifecycleHistoryContextKey struct{}
 
 // Stop MUST be called before the owning plugin returns; it cancels and joins
 // the worker rather than letting a replaced process outlive its owner. An

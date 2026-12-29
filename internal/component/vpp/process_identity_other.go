@@ -6,10 +6,17 @@ package vpp
 
 import "errors"
 
-func terminatePeerDescriptor(processDescriptor) error {
+func terminatePeerDescriptor(d processDescriptor) error {
+	if sig, ok := d.(signalableProcessDescriptor); ok {
+		return sig.Kill()
+	}
 	return errors.New("vpp: pidfd_send_signal requires Linux")
 }
 
 func defaultPeerInSystemdUnit(int, string) (bool, error) {
 	return false, errors.New("vpp: systemd unit membership check requires Linux")
+}
+
+func defaultPeerInOtherReleaseUnit(*processWitness, StartRecord, string) (string, bool, error) {
+	return "", false, nil
 }

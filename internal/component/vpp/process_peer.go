@@ -27,6 +27,14 @@ type processDescriptor interface {
 	Close() error
 }
 
+// signalableProcessDescriptor is optionally implemented by descriptors backed by
+// a kernel process handle (Linux pidfd or test fake) to send SIGKILL or probe
+// signal permission (signal 0) without using integer PIDs.
+type signalableProcessDescriptor interface {
+	Kill() error
+	ProbeSignal() error
+}
+
 // processWitness owns one descriptor and at most processReferencesMax leases.
 // Binding starts one bounded lifetime worker which owns final descriptor close.
 // The final lease stops it; ordinary Close joins, while exact-exit Retire only
@@ -169,6 +177,32 @@ func (w *processWitness) alive() error {
 		return errors.New("vpp: captured Unix peer process exited")
 	}
 	return nil
+}
+
+func (w *processWitness) kill() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.references == 0 {
+		return io.ErrClosedPipe
+	}
+	sig, ok := w.descriptor.(signalableProcessDescriptor)
+	if !ok {
+		return errors.New("vpp: process descriptor cannot be signaled")
+	}
+	return sig.Kill()
+}
+
+func (w *processWitness) probeSignal() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.references == 0 {
+		return io.ErrClosedPipe
+	}
+	sig, ok := w.descriptor.(signalableProcessDescriptor)
+	if !ok {
+		return errors.New("vpp: process descriptor does not support signal probing")
+	}
+	return sig.ProbeSignal()
 }
 
 // drop performs bookkeeping only. A nonnil result belongs only to the caller
@@ -323,6 +357,55 @@ func (l *ProcessLease) Retire(proof ProcessExit) error {
 	l.closed = true
 	l.done, _ = l.witness.drop()
 	return nil
+}
+
+// Identity returns the retained peer's pidfs identity while the lease is open.
+func (l *ProcessLease) Identity() (processIdentity, error) {
+	if l == nil {
+		return processIdentity{}, errors.New("vpp: process lease is nil")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return processIdentity{}, io.ErrClosedPipe
+	}
+	if l.witness == nil {
+		return processIdentity{}, errors.New("vpp: process lease is uninitialized")
+	}
+	return l.witness.identity, nil
+}
+
+// Kill sends SIGKILL to the retained peer through its pidfd handle (never by PID).
+func (l *ProcessLease) Kill() error {
+	if l == nil {
+		return errors.New("vpp: process lease is nil")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return io.ErrClosedPipe
+	}
+	if l.witness == nil {
+		return errors.New("vpp: process lease is uninitialized")
+	}
+	return l.witness.kill()
+}
+
+// ProbeSignal sends signal 0 through the retained pidfd handle to verify
+// permission to signal the peer without sending a terminating signal.
+func (l *ProcessLease) ProbeSignal() error {
+	if l == nil {
+		return errors.New("vpp: process lease is nil")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return io.ErrClosedPipe
+	}
+	if l.witness == nil {
+		return errors.New("vpp: process lease is uninitialized")
+	}
+	return l.witness.probeSignal()
 }
 
 // RetainProcessForGeneration MUST precede the first native mutation whose

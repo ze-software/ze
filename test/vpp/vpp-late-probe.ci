@@ -1,0 +1,21 @@
+# Test: missed API probes inside alive-time change nothing and trigger no loss.
+#
+# Question: when the running stubbed VPP pauses control_ping replies for less
+#           than `vpp recovery alive-time`, does the live daemon stay in Ready
+#           with the same stub process and zero `vpp:lost` events?
+# Why a unit test cannot decide it: unit tests mock Connector.startHealthWithPolicyLocked
+#           with fake clocks; only a live daemon running Ze's real GoVPP health
+#           worker against a real subprocess stub proves the timeout threshold
+#           and late-probe recovery work end to end.
+#
+# VALIDATES: spec-vpp-failure-lifecycle AC-4 -- missed probe < alive-time leaves VPP untouched.
+# PREVENTS:  killing or restarting a healthy VPP on transient main-thread stalls.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-late-probe:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: late probe inside alive-time kept same stub PID without loss
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

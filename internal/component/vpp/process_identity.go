@@ -21,16 +21,25 @@ type peerIdentityVerdict uint8
 const (
 	peerIdentityInUnit peerIdentityVerdict = iota + 1
 	peerIdentityOutsideUnit
+	peerIdentityOtherRelease
 	peerIdentityNotOurs
 )
 
+type peerIdentityClassification struct {
+	verdict   peerIdentityVerdict
+	record    StartRecord
+	otherUnit string
+}
+
 var (
-	classifyUnitPeerFn = classifyUnitPeer
-	peerInUnitFn       = defaultPeerInSystemdUnit
-	terminateWitnessFn = terminateWitnessByPidfd
-	startVPPUnitFn     = defaultStartVPPUnit
-	stopVPPUnitFn      = defaultStopVPPUnit
-	connectVPPOnceFn   = connectVPPOnce
+	classifyUnitPeerFn     = classifyUnitPeer
+	classifyPeerIdentityFn = classifyPeerIdentity
+	peerInUnitFn           = defaultPeerInSystemdUnit
+	peerOtherReleaseUnitFn = defaultPeerInOtherReleaseUnit
+	terminateWitnessFn     = terminateWitnessByPidfd
+	startVPPUnitFn         = defaultStartVPPUnit
+	stopVPPUnitFn          = defaultStopVPPUnit
+	connectVPPOnceFn       = connectVPPOnce
 )
 
 // bindUnitProcess matches the current connected Unix socket peer against
@@ -64,36 +73,54 @@ func (c *Connector) currentPeerWitness() (*processWitness, error) {
 }
 
 func classifyUnitPeer(peer *processWitness, startRecordPath, expectedManifestSHA256, expectedUnit string) (peerIdentityVerdict, StartRecord, error) {
+	classification, err := classifyPeerIdentity(peer, startRecordPath, expectedManifestSHA256, expectedUnit)
+	return classification.verdict, classification.record, err
+}
+
+func classifyPeerIdentity(peer *processWitness, startRecordPath, expectedManifestSHA256, expectedUnit string) (peerIdentityClassification, error) {
 	if peer == nil {
-		return peerIdentityNotOurs, StartRecord{}, errors.New("API peer has no retained pidfd witness")
+		return peerIdentityClassification{verdict: peerIdentityNotOurs}, errors.New("API peer has no retained pidfd witness")
 	}
 	rec, err := readStartRecord(startRecordPath)
 	if err != nil {
-		return peerIdentityNotOurs, StartRecord{}, err
+		return peerIdentityClassification{verdict: peerIdentityNotOurs}, err
 	}
 	if rec.PidfdInode == 0 {
-		return peerIdentityNotOurs, rec, fmt.Errorf("peer pidfd inode %d does not match start record %d", peer.identity.inode, rec.PidfdInode)
+		return peerIdentityClassification{verdict: peerIdentityNotOurs, record: rec},
+			fmt.Errorf("peer pidfd inode %d does not match start record %d", peer.identity.inode, rec.PidfdInode)
 	}
 	if rec.PidfdInode != peer.identity.inode {
-		return peerIdentityNotOurs, rec, fmt.Errorf("peer pidfd inode %d does not match start record %d", peer.identity.inode, rec.PidfdInode)
+		return peerIdentityClassification{verdict: peerIdentityNotOurs, record: rec},
+			fmt.Errorf("peer pidfd inode %d does not match start record %d", peer.identity.inode, rec.PidfdInode)
 	}
 	if strings.TrimSpace(expectedManifestSHA256) == "" {
-		return peerIdentityNotOurs, rec, errors.New("start record bundle manifest digest does not match this Ze build")
+		return peerIdentityClassification{verdict: peerIdentityNotOurs, record: rec},
+			errors.New("start record bundle manifest digest does not match this Ze build")
 	}
 	if rec.ManifestSHA256 != expectedManifestSHA256 {
-		return peerIdentityNotOurs, rec, errors.New("start record bundle manifest digest does not match this Ze build")
+		if expectedUnit != "" {
+			if otherUnit, isOther, otherErr := peerOtherReleaseUnitFn(peer, rec, expectedUnit); otherErr == nil && isOther {
+				return peerIdentityClassification{
+					verdict:   peerIdentityOtherRelease,
+					record:    rec,
+					otherUnit: otherUnit,
+				}, nil
+			}
+		}
+		return peerIdentityClassification{verdict: peerIdentityNotOurs, record: rec},
+			errors.New("start record bundle manifest digest does not match this Ze build")
 	}
 	if expectedUnit == "" {
-		return peerIdentityInUnit, rec, nil
+		return peerIdentityClassification{verdict: peerIdentityInUnit, record: rec}, nil
 	}
 	inUnit, err := peerInUnitFn(rec.PID, expectedUnit)
 	if err != nil {
-		return peerIdentityOutsideUnit, rec, err
+		return peerIdentityClassification{verdict: peerIdentityOutsideUnit, record: rec}, err
 	}
 	if !inUnit {
-		return peerIdentityOutsideUnit, rec, nil
+		return peerIdentityClassification{verdict: peerIdentityOutsideUnit, record: rec}, nil
 	}
-	return peerIdentityInUnit, rec, nil
+	return peerIdentityClassification{verdict: peerIdentityInUnit, record: rec}, nil
 }
 
 func defaultStartVPPUnit(ctx context.Context, unitName string) error {
@@ -187,7 +214,7 @@ func (m *VPPManager) runOnceSystemdUnit(ctx context.Context) error {
 	verdict, _, classifyErr := classifyUnitPeerFn(peer, m.effectiveStartRecordPath(), m.manifestSHA256, m.unitName)
 	switch verdict {
 	case peerIdentityNotOurs:
-		msg := "VPP API socket belongs to a process Ze did not start"
+		msg := vppNotOursTitle
 		fix := "Stop the foreign VPP listening on " + m.settings.APISocket + " and restart " + m.unitName
 		errDetail := ""
 		if classifyErr != nil {
@@ -215,7 +242,7 @@ func (m *VPPManager) runOnceSystemdUnit(ctx context.Context) error {
 			msg, fix, map[string]any{reportDetailErrorKey: errDetail})
 		lg.Warn("vpp: Ze VPP running outside expected systemd unit, using until failure",
 			"code", doctorVPPOutsideUnitCode, "fix", fix, "unit", m.unitName)
-	case peerIdentityInUnit:
+	case peerIdentityInUnit, peerIdentityOtherRelease:
 		report.ClearWarning(processReportSource, doctorVPPNotOursCode, componentVPP)
 		report.ClearWarning(processReportSource, doctorVPPOutsideUnitCode, componentVPP)
 	default:

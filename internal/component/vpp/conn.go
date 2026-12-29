@@ -24,19 +24,58 @@ var (
 // It provides API channels for dependent plugins (fibvpp, ifacevpp) via NewChannel.
 // MUST call Close on shutdown.
 type Connector struct {
-	mu         sync.Mutex
-	conn       connectorConnection
-	socket     string
-	connected  bool
-	connecting bool   // prevents concurrent Connect calls
-	generation uint64 // changes on successful connection publication and every Close
-	identity   uint64 // immutable process-local owner identity, never an OS PID
-	health     *connectorHealth
+	mu            sync.Mutex
+	conn          connectorConnection
+	socket        string
+	connected     bool
+	connecting    bool   // prevents concurrent Connect calls
+	generation    uint64 // changes on successful connection publication and every Close
+	identity      uint64 // immutable process-local owner identity, never an OS PID
+	health        *connectorHealth
+	recovery      RecoverySettings
+	healthClock   func() time.Time
+	probeInterval time.Duration
+	lastReply     time.Time
+	nextLongRead  uint64
+	longReads     map[uint64]*longReadEntry
 }
 
 // NewConnector creates a Connector for the given VPP API socket path.
 func NewConnector(apiSocket string) *Connector {
-	return &Connector{socket: apiSocket, identity: nextConnectorIdentity()}
+	return &Connector{
+		socket:        apiSocket,
+		identity:      nextConnectorIdentity(),
+		recovery:      DefaultRecoverySettings(),
+		healthClock:   time.Now,
+		probeInterval: connectionProbeInterval,
+	}
+}
+
+// SetRecoverySettings updates the alive-test and long-read bounds used by the
+// connection health worker. Zero fields keep their modeled defaults.
+func (c *Connector) SetRecoverySettings(settings RecoverySettings) {
+	defaults := DefaultRecoverySettings()
+	if settings.AliveTime == 0 {
+		settings.AliveTime = defaults.AliveTime
+	}
+	if settings.VerifyTime == 0 {
+		settings.VerifyTime = defaults.VerifyTime
+	}
+	if settings.Deadline == 0 {
+		settings.Deadline = defaults.Deadline
+	}
+	if settings.LongReadTime == 0 {
+		settings.LongReadTime = defaults.LongReadTime
+	}
+	if settings.CrashLoop.Count == 0 {
+		settings.CrashLoop.Count = defaults.CrashLoop.Count
+	}
+	if settings.CrashLoop.Window == 0 {
+		settings.CrashLoop.Window = defaults.CrashLoop.Window
+	}
+	c.mu.Lock()
+	c.recovery = settings
+	c.mu.Unlock()
 }
 
 // Connect establishes the GoVPP connection to VPP's binary API socket.

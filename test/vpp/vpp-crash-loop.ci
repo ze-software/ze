@@ -1,0 +1,20 @@
+# Test: three VPP exits inside crash-loop window emit crash-loop withdrawal.
+#
+# Question: when VPP crashes three times within `vpp recovery crash-loop window`,
+#           does the daemon emit `vpp:withdrawn` carrying reason `crash-loop` and
+#           restarts=3?
+# Why a unit test cannot decide it: unit tests drive restartWindow in isolation;
+#           only a live daemon restarting a real child stub three times proves the
+#           crash-loop counter and EventWithdrawn payload delivery end to end.
+#
+# VALIDATES: spec-vpp-failure-lifecycle AC-20, AC-42 -- crash-loop limit triggers withdrawal and deduplicated logs.
+# PREVENTS:  continuing restarts without withdrawing routes during a crash loop.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-crash-loop:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: three stub exits inside window emitted crash-loop withdrawal
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

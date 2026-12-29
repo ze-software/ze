@@ -1,0 +1,20 @@
+# Test: permanent API silence declares alive-test loss, kills VPP via pidfd after verify-time, and restarts it.
+#
+# Question: when a stubbed VPP stops answering control_ping past alive-time
+#           plus verify-time, does Ze emit `vpp:lost` (cause alive-test), kill
+#           the hung stub through its retained pidfd, and emit `vpp:reconnected`?
+# Why a unit test cannot decide it: unit tests mock pidfd_send_signal and child
+#           reaping; only a live daemon killing a real child VPP stub proves
+#           pidfd SIGKILL, exit proof wait, and replacement restart work together.
+#
+# VALIDATES: spec-vpp-failure-lifecycle AC-5, AC-10 -- alive-test loss kills via pidfd after verify-time and restarts.
+# PREVENTS:  leaving a hung VPP running forever or spawning a second VPP before killing the first.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-loss-restart:timeout=45s
+expect=exit:code=0
+expect=stderr:pattern=OK: alive-test loss pidfd-killed hung stub and reconnected replacement
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL
