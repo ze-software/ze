@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_send_test.go::TestRFC5282AEADCCMProposalCarriesTheKeyLengthAttribute",
     "unit-sha": "3c3053b652d4f250",
     "claim-sha": "9256e50d1944f527",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/initiator.go::encAttrs",
     "producer-sha": "5f591c51cecce19a",
-    "break": "body of encAttrs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 854: \"if enc.KeyLength != 0 {\" -\u003e \"if enc.KeyLength != 0 \u0026\u0026 enc.ID == crypto.ENCR_AES_GCM_16 {\""
   },
   {
     "rid": "RFC5282-7.3-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADProposalCarriesTheKeyLengthAttribute",
     "unit-sha": "88328d3d92252044",
     "claim-sha": "ef88bd483e280d14",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/initiator.go::encAttrs",
     "producer-sha": "5f591c51cecce19a",
-    "break": "body of encAttrs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 854: \"if enc.KeyLength != 0 {\" -\u003e \"if enc.KeyLength != 0 \u0026\u0026 enc.ID != crypto.ENCR_AES_GCM_16 {\""
   }
 ]

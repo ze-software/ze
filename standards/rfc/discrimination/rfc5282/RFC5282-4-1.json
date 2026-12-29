@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_send_test.go::TestRFC5282AEADSendSealsUnderSaltThenIV",
     "unit-sha": "f19040fb7a8217d4",
     "claim-sha": "157c5f9bd9d48a37",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/aead.go::ikeAEADNonce",
     "producer-sha": "6536163049ce3b0b",
-    "break": "body of ikeAEADNonce replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 180: \"return append(nonce, iv...)\" -\u003e \"return append(append(nonce[:0], iv...), salt...)\""
   },
   {
     "rid": "RFC5282-4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADNonceIsSaltThenIV",
     "unit-sha": "7ae7928c6c5f6abd",
     "claim-sha": "0e4150e8934abd4a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/aead.go::ikeAEADNonce",
     "producer-sha": "6536163049ce3b0b",
-    "break": "body of ikeAEADNonce replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 180: \"return append(nonce, iv...)\" -\u003e \"return append(append(nonce[:0], iv...), salt...)\""
   },
   {
     "rid": "RFC5282-4-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADRefusesAReversedNonce",
     "unit-sha": "7182315522144cc8",
     "claim-sha": "51a8e48e0d630675",
-    "route": "revert",
-    "producer": "internal/component/ike/crypto/aead.go::ikeAEADNonce",
-    "producer-sha": "6536163049ce3b0b",
-    "break": "body of ikeAEADNonce replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::OpenIKEAEAD",
+    "producer-sha": "fa847fa99772e737",
+    "break": "line 164: \"if err != nil {\" -\u003e \"if r := append(append([]byte(nil), data[:ikeIVOctets]...), salt...); err != nil { plaintext, err = aead.Open(nil, r, data[ikeIVOctets:], aad) }; if err != nil {\""
   }
 ]

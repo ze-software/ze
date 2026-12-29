@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_send_test.go::TestRFC5282AEADSendAssociatedDataExcludesTheIVAndCiphertext",
     "unit-sha": "3b4301673447f4bc",
     "claim-sha": "3ffd873448438a54",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::buildSKMessageAEADWithMsgID",
-    "producer-sha": "2bcba23be754aec5",
-    "break": "body of buildSKMessageAEADWithMsgID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::newAESGCM",
+    "producer-sha": "0435bc3079517fc7",
+    "break": "line 90: \"return gcm, nil\" -\u003e \"return ivAAD{gcm}, nil }; type ivAAD struct{ cipher.AEAD }; func (g ivAAD) Seal(dst, nonce, p, a []byte) []byte { return g.AEAD.Seal(dst, nonce, p, append(append([]byte(nil), a...), nonce[len(nonce)-ikeIVOctets:]...)) }; func (g ivAAD) Open(dst, nonce, c, a []byte) ([]byte, error) { return g.AEAD.Open(dst, nonce, c, append(append([]byte(nil), a...), nonce[len(nonce)-ikeIVOctets:]...))\""
   },
   {
     "rid": "RFC5282-5.1-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADAssociatedDataExcludesTheIVAndCiphertext",
     "unit-sha": "2d85584ce070ba67",
     "claim-sha": "f284784ae9e40e8f",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::decryptSKPayload",
-    "producer-sha": "33fdc1644406af4a",
-    "break": "body of decryptSKPayload replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::newAESGCM",
+    "producer-sha": "0435bc3079517fc7",
+    "break": "line 90: \"return gcm, nil\" -\u003e \"return ivAAD{gcm}, nil }; type ivAAD struct{ cipher.AEAD }; func (g ivAAD) Seal(dst, nonce, p, a []byte) []byte { return g.AEAD.Seal(dst, nonce, p, append(append([]byte(nil), a...), nonce[len(nonce)-ikeIVOctets:]...)) }; func (g ivAAD) Open(dst, nonce, c, a []byte) ([]byte, error) { return g.AEAD.Open(dst, nonce, c, append(append([]byte(nil), a...), nonce[len(nonce)-ikeIVOctets:]...))\""
   },
   {
     "rid": "RFC5282-5.1-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADRefusesAssociatedDataCoveringTheIV",
     "unit-sha": "bb0545e08f2e09d0",
     "claim-sha": "287f9a80f966d3d2",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::decryptSKPayload",
-    "producer-sha": "33fdc1644406af4a",
-    "break": "body of decryptSKPayload replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::OpenIKEAEAD",
+    "producer-sha": "fa847fa99772e737",
+    "break": "line 164: \"if err != nil {\" -\u003e \"if err != nil { plaintext, err = aead.Open(nil, ikeAEADNonce(salt, data[:ikeIVOctets]), data[ikeIVOctets:], append(append([]byte(nil), aad...), data[:ikeIVOctets]...)) }; if err != nil {\""
   }
 ]

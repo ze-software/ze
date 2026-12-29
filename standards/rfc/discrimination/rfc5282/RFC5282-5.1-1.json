@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_send_test.go::TestRFC5282AEADSendAssociatedDataRunsThroughTheSKHeader",
     "unit-sha": "f69b53c3b58ea8af",
     "claim-sha": "ae18fb7fde4e0aba",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::buildSKMessageAEADWithMsgID",
-    "producer-sha": "2bcba23be754aec5",
-    "break": "body of buildSKMessageAEADWithMsgID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::newAESGCM",
+    "producer-sha": "0435bc3079517fc7",
+    "break": "line 90: \"return gcm, nil\" -\u003e \"return shortAAD{gcm}, nil }; type shortAAD struct{ cipher.AEAD }; func (g shortAAD) Seal(dst, nonce, p, a []byte) []byte { return g.AEAD.Seal(dst, nonce, p, a[:len(a)-1]) }; func (g shortAAD) Open(dst, nonce, c, a []byte) ([]byte, error) { return g.AEAD.Open(dst, nonce, c, a[:len(a)-1])\""
   },
   {
     "rid": "RFC5282-5.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADAssociatedDataCoversAnInterveningPayload",
     "unit-sha": "1404e7d7122a5f2d",
     "claim-sha": "3bbeffb0bb9b48f8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::decryptSKPayload",
     "producer-sha": "33fdc1644406af4a",
-    "break": "body of decryptSKPayload replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 832: \"aadLen := skPayload.DataOffset\" -\u003e \"aadLen := min(skPayload.DataOffset, wire.HeaderLen+wire.GenericHeaderLen)\""
   },
   {
     "rid": "RFC5282-5.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADRefusesAnAlteredInterveningPayload",
     "unit-sha": "58a472f1b023dedc",
     "claim-sha": "45e512a82d9a9cef",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::decryptSKPayload",
-    "producer-sha": "33fdc1644406af4a",
-    "break": "body of decryptSKPayload replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::OpenIKEAEAD",
+    "producer-sha": "fa847fa99772e737",
+    "break": "line 164: \"if err != nil {\" -\u003e \"if b, e := aes.NewCipher(keyWithSalt[:len(keyWithSalt)-len(salt)]); err != nil \u0026\u0026 e == nil \u0026\u0026 len(aad) \u003e 32 \u0026\u0026 len(data) \u003e= ikeIVOctets+aead.Overhead() { plaintext, err = data[ikeIVOctets:len(data)-aead.Overhead()], nil; cipher.NewCTR(b, append(ikeAEADNonce(salt, data[:ikeIVOctets]), 0, 0, 0, 2)).XORKeyStream(plaintext, plaintext) }; if err != nil {\""
   }
 ]

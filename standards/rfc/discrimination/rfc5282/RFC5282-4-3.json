@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc5282_ccm_sk_test.go::TestRFC5282CCMNonceIsSaltThenIV",
     "unit-sha": "ec59efb4c9f6b439",
     "claim-sha": "4322c74826ea184d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/aead.go::ikeAEADNonce",
     "producer-sha": "6536163049ce3b0b",
-    "break": "body of ikeAEADNonce replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 180: \"return append(nonce, iv...)\" -\u003e \"return append(append(nonce[:0], iv...), salt...)\""
   },
   {
     "rid": "RFC5282-4-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc5282_ccm_sk_test.go::TestRFC5282CCMRefusesAReversedNonce",
     "unit-sha": "68cb9e694bb030ba",
     "claim-sha": "c7fd0f940be2ff75",
-    "route": "revert",
-    "producer": "internal/component/ike/crypto/aead.go::ikeAEADNonce",
-    "producer-sha": "6536163049ce3b0b",
-    "break": "body of ikeAEADNonce replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::OpenIKEAEAD",
+    "producer-sha": "fa847fa99772e737",
+    "break": "line 164: \"if err != nil {\" -\u003e \"if r := append(append([]byte(nil), data[:ikeIVOctets]...), salt...); err != nil { plaintext, err = aead.Open(nil, r, data[ikeIVOctets:], aad) }; if err != nil {\""
   }
 ]

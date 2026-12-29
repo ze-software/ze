@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADNonceIsTwelveOctets",
     "unit-sha": "a3695991081afae2",
     "claim-sha": "bcad881f25d7358c",
-    "route": "revert",
-    "producer": "internal/component/ike/crypto/aead.go::ikeAEADNonce",
-    "producer-sha": "6536163049ce3b0b",
-    "break": "body of ikeAEADNonce replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::newIKEAEAD",
+    "producer-sha": "2b1fe21903b44f6f",
+    "break": "line 211: \"return aead, keyWithSalt[cut:], nil\" -\u003e \"if id == ENCR_AES_GCM_16 { aead, err = cipher.NewGCMWithNonceSize(block, t.saltOctets+ikeIVOctets-1); return aead, keyWithSalt[cut+1:], err }; return aead, keyWithSalt[cut:], nil\""
   },
   {
     "rid": "RFC5282-4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADRefusesANonceThatIsNotTwelveOctets",
     "unit-sha": "d9099c92cd041813",
     "claim-sha": "fa51b221763251cc",
-    "route": "revert",
-    "producer": "internal/component/ike/crypto/aead.go::ikeAEADNonce",
-    "producer-sha": "6536163049ce3b0b",
-    "break": "body of ikeAEADNonce replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/aead.go::OpenIKEAEAD",
+    "producer-sha": "fa847fa99772e737",
+    "break": "line 164: \"if err != nil {\" -\u003e \"if b, e := aes.NewCipher(keyWithSalt[:len(keyWithSalt)-len(salt)]); err != nil \u0026\u0026 e == nil { if g, e := cipher.NewGCMWithNonceSize(b, len(salt)+ikeIVOctets-1); e == nil { plaintext, err = g.Open(nil, ikeAEADNonce(salt[1:], data[:ikeIVOctets]), data[ikeIVOctets:], aad) } }; if err != nil {\""
   }
 ]

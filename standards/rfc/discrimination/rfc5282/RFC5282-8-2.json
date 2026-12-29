@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_proposal_test.go::TestRFC5282AEADIKEProposalCarriesNoIntegrityTransform",
     "unit-sha": "14418364447861e8",
     "claim-sha": "e6da910f44e5c82c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/initiator.go::wireIKEOffer",
     "producer-sha": "2c8eeccc7a2b8917",
-    "break": "body of wireIKEOffer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 191: \"if !enc.IsAEAD {\" -\u003e \"if !enc.IsAEAD || true {\""
   },
   {
     "rid": "RFC5282-8-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_proposal_test.go::TestRFC5282NonAEADIKEProposalKeepsItsIntegrityTransform",
     "unit-sha": "4fa72bd505fc2b69",
     "claim-sha": "eadaa585faf5287c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/initiator.go::wireIKEOffer",
     "producer-sha": "2c8eeccc7a2b8917",
-    "break": "body of wireIKEOffer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 191: \"if !enc.IsAEAD {\" -\u003e \"if !enc.IsAEAD \u0026\u0026 false {\""
   },
   {
     "rid": "RFC5282-8-2",

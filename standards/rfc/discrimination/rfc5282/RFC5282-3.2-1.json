@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADReceiveRefusesADamagedICV",
     "unit-sha": "fddd62da50b0e0f4",
     "claim-sha": "20ecd7e0ee9ac9b4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/aead.go::OpenIKEAEAD",
     "producer-sha": "fa847fa99772e737",
-    "break": "body of OpenIKEAEAD replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 164: \"if err != nil {\" -\u003e \"if b, e := aes.NewCipher(keyWithSalt[:len(keyWithSalt)-len(salt)]); err != nil \u0026\u0026 e == nil \u0026\u0026 len(data) \u003e= ikeIVOctets+aead.Overhead() { plaintext, err = data[ikeIVOctets:len(data)-aead.Overhead()], nil; cipher.NewCTR(b, append(ikeAEADNonce(salt, data[:ikeIVOctets]), 0, 0, 0, 2)).XORKeyStream(plaintext, plaintext) }; if err != nil {\""
   },
   {
     "rid": "RFC5282-3.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADSendICVIsSixteenOctets",
     "unit-sha": "8e014065cedc661d",
     "claim-sha": "d0b595f6572245b4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::buildSKMessageAEADWithMsgID",
-    "producer-sha": "2bcba23be754aec5",
-    "break": "body of buildSKMessageAEADWithMsgID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "7a792c6b8cfe617a",
+    "break": "line 761: \"plaintext := make([]byte, len(innerData)+1)\" -\u003e \"if exchangeType == wire.ExchangeInformational { icvLen = 12 }; plaintext := make([]byte, len(innerData)+1)\""
   }
 ]

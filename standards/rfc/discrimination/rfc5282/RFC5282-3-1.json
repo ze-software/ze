@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADReceiveAcceptsAnyPaddingTo255",
     "unit-sha": "f24830c58684953a",
     "claim-sha": "41d822aa86b02f98",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/wire/chain.go::ParsePayloadChain",
     "producer-sha": "7c2c409ea595c65c",
-    "break": "body of ParsePayloadChain replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 85: \"if nextType != 0 {\" -\u003e \"if nextType != 0 || len(data)-off \u003e 16 {\""
   },
   {
     "rid": "RFC5282-3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADReceiveRefusesATruncatedInnerPayload",
     "unit-sha": "cd968ae308a2ed30",
     "claim-sha": "bbecd6458c1fb600",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/wire/chain.go::ParsePayloadChain",
     "producer-sha": "7c2c409ea595c65c",
-    "break": "body of ParsePayloadChain replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 40: \"return nil, ErrTruncated\" -\u003e \"return payloads, nil\""
   }
 ]

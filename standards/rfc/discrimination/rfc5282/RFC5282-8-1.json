@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADOfferWithIntegrityIsRefused",
     "unit-sha": "33f65567cf3d6576",
     "claim-sha": "788276721e046e0c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/crypto/proposal.go::acceptIntegrity",
     "producer-sha": "3e44dca0a7dcc948",
-    "break": "body of acceptIntegrity replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 343: \"if remote.ID != local.ID {\" -\u003e \"if remote.ID != local.ID \u0026\u0026 local.ID != AUTH_NONE {\""
   },
   {
     "rid": "RFC5282-8-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/engine/rfc5282_aead_sk_test.go::TestRFC5282AEADSelectionCarriesNoIntegrityAlgorithm",
     "unit-sha": "919b70a2f81117dc",
     "claim-sha": "4391e91d5f86a3ea",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/initiator.go::localIKEProposals",
-    "producer-sha": "3f16d8469346cd92",
-    "break": "body of localIKEProposals replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/crypto/proposal.go::matchIKE",
+    "producer-sha": "b4d057e2495f8bbb",
+    "break": "line 414: \"chosen := *local\" -\u003e \"chosen := *local; if local.Integrity.ID == AUTH_NONE { chosen.Integrity = IntegrityTransform{ID: AUTH_HMAC_SHA2_256_128, KeyLength: 32} }\""
   },
   {
     "rid": "RFC5282-8-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/ike/engine/rfc5282_responder_esp_test.go::TestRFC5282ResponderRefusesAnAEADChildSAOfferWithIntegrity",
     "unit-sha": "c276bed4e60e6c9c",
     "claim-sha": "f20471d1f3951be5",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::espProposalMatches",
-    "producer-sha": "6a205e2f2f9e5798",
-    "break": "body of espProposalMatches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::espProposalMatchESN",
+    "producer-sha": "7498872d201e6bf0",
+    "break": "line 1092: \"slices.Contains(integs, 0)\" -\u003e \"len(integs) \u003e 0\""
   },
   {
     "rid": "RFC5282-8-1",
@@ -60,9 +60,9 @@
     "unit": "internal/component/ike/engine/rfc5282_responder_esp_test.go::TestRFC5282ResponderSelectsNoIntegrityForAnAEADChildSA",
     "unit-sha": "2ec14bc405f7b6b9",
     "claim-sha": "234b1b6a183992c0",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/responder.go::espProposalMatches",
-    "producer-sha": "6a205e2f2f9e5798",
-    "break": "body of espProposalMatches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/initiator.go::espProposalWire",
+    "producer-sha": "5c3f3bfcacb3075f",
+    "break": "line 1010: \"if !p.Encryption.IsAEAD() {\" -\u003e \"if !p.Encryption.IsAEAD() || true {\""
   }
 ]
