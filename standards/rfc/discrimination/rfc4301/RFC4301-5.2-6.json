@@ -16,9 +16,26 @@
     "unit": "internal/component/ike/engine/rfc4301_inbound_steps_linux_test.go::TestRFC4301InboundESPWithNoSADMatchIsDiscarded",
     "unit-sha": "7530f99c3cf4fcb2",
     "claim-sha": "fdad027c8261e500",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "no-break",
+    "citation": "installed no SA for finds nothing",
+    "reason": "kernel-producer",
+    "kernel-functions": [
+      "net/xfrm/xfrm_state.c::xfrm_state_lookup"
+    ],
+    "ze-state-excluded": [
+      {
+        "producer": "internal/component/ike/dataplane/xfrm_linux.go",
+        "reason": "xfrm_linux.go installs the Child SA under its own SPI only; Linux xfrm_state_lookup finds nothing for another SPI"
+      },
+      {
+        "producer": "internal/component/ike/ipsec/types.go",
+        "reason": "types.go supplies port selector types and ESP constants for setup; Linux xfrm_state_lookup decides the SPI match"
+      },
+      {
+        "producer": "internal/core/slogutil/slogutil.go",
+        "reason": "slogutil.go provides the discard logger during Child SA setup; it takes no part in the SAD lookup"
+      }
+    ],
+    "later-route": "patched-kernel"
   }
 ]

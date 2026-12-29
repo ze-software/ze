@@ -3,12 +3,12 @@
     "rid": "RFC4301-4.4.1.2-1",
     "polarity": "positive",
     "unit": "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryCannotCarryASecondSelectorSet",
-    "unit-sha": "858a2bb968a13ca7",
-    "claim-sha": "be27b25265f79d04",
-    "route": "revert",
+    "unit-sha": "04ac0989bb143e1f",
+    "claim-sha": "3420f619cad2c35e",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
     "producer-sha": "b5912a8b71a5f565",
-    "break": "body of parseSPDPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 407: \"p.Pairs = pairs\" -\u003e \"p.Pairs = append(pairs, SPDPrefixPair{LocalPrefix: pairs[0].RemotePrefix, RemotePrefix: pairs[0].LocalPrefix})\""
   },
   {
     "rid": "RFC4301-4.4.1.2-1",

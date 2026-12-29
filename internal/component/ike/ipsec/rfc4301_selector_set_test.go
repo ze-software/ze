@@ -1,7 +1,7 @@
 // VALIDATES: RFC 4301 Section 4.4.1.2 asks users not to put several selector sets in
-// one SPD entry until IKE can convey them. Ze's entry holds ONE local prefix, ONE
-// remote prefix, one protocol and one port pair, so an operator cannot write a
-// second set: the structure meets the obligation, and this pins that structure.
+// one SPD entry until IKE can convey them. An entry written with one local and one
+// remote prefix projects that one pair. The entry type holds one protocol and one port
+// pair, and only its list of address-prefix pairs can hold more than one selector.
 
 package ipsec
 
@@ -54,7 +54,10 @@ func derefType(ty reflect.Type) reflect.Type {
 	return ty
 }
 
-// RFC requirement: RFC4301-4.4.1.2-1 positive -- the SPD entry ParseIPsecConfig returns carries one selector set (single Protocol, LocalPort, RemotePort, and ICMP fields, no collection of protocols, ports, or ICMP selectors, and Pairs []SPDPrefixPair holding only address-prefix pairs), so the model cannot carry a second selector set.
+// RFC requirement: RFC4301-4.4.1.2-1 positive -- the SPD entry ParseIPsecConfig returns for
+// one local and one remote prefix projects exactly that one pair of prefixes. Its type has
+// no collection of ports, protocols or ICMP selectors, and the elements of Pairs hold only
+// address prefixes.
 func TestRFC4301SPDEntryCannotCarryASecondSelectorSet(t *testing.T) {
 	cfg, err := ParseIPsecConfig(spdTree("one", map[string]string{"action": "bypass", "protocol": "17"},
 		map[string]string{"prefix": "10.0.0.0/24", "port": "53"},
@@ -66,6 +69,19 @@ func TestRFC4301SPDEntryCannotCarryASecondSelectorSet(t *testing.T) {
 	if !ok {
 		t.Fatalf("entry one was not read; got %d entries", len(cfg.Policies))
 	}
+	// A second pair is a second condition the entry applies its action under, one the
+	// operator did not write.
+	pairs := entry.EffectivePairs()
+	if len(pairs) != 1 {
+		t.Fatalf("an entry written with one local and one remote prefix projects %d address pairs, want 1: %v", len(pairs), pairs)
+	}
+	if got := pairs[0].LocalPrefix.String(); got != "10.0.0.0/24" {
+		t.Errorf("the pair's local prefix is %s, want the one written, 10.0.0.0/24", got)
+	}
+	if got := pairs[0].RemotePrefix.String(); got != "10.1.0.0/24" {
+		t.Errorf("the pair's remote prefix is %s, want the one written, 10.1.0.0/24", got)
+	}
+
 	selectors := 0
 	for field := range reflect.TypeOf(entry).Fields() {
 		// Only collection kinds can carry multiple selector sets; other kinds are single fields.
@@ -86,6 +102,10 @@ func TestRFC4301SPDEntryCannotCarryASecondSelectorSet(t *testing.T) {
 			}
 			if holdsSelector(field.Type.Elem()) || derefType(field.Type.Elem()) == reflect.TypeFor[ICMPSelector]() {
 				t.Errorf("SPDPolicy.%s is a %s of selectors: an entry could carry more than one selector set", field.Name, field.Type)
+			}
+			// SPDPolicy.Protocol is a uint8, so a list of protocols would hold them.
+			if derefType(field.Type.Elem()).Kind() == reflect.Uint8 {
+				t.Errorf("SPDPolicy.%s is a %s: an entry could carry more than one protocol", field.Name, field.Type)
 			}
 		default:
 			if holdsSelector(field.Type) {
