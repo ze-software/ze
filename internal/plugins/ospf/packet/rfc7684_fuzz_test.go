@@ -88,15 +88,22 @@ func FuzzOSPFExtPrefixBody(f *testing.F) {
 	}}}))
 	f.Add(EncodeExtPrefixLSA(ExtPrefixLSA{Ranges: []ExtPrefixRangeTLV{{Value: []byte{0x20, 0, 0, 5}}}}))
 	f.Add([]byte{0x00, 0x01, 0xff, 0xff})
-	// RFC requirement: RFC7684-5-1 negative -- arbitrary, truncated, or overrunning Extended
-	// Prefix bodies and sub-TLVs never panic; the bound-checked decoder only ever returns an
-	// error, so a malformed permutation cannot crash the routing process (§5).
+	// RFC requirement: RFC7684-5-1 negative -- no Extended Prefix body crashes the decoder, and a
+	// body whose first TLV overruns it, or that is shorter than a TLV header, is refused with
+	// an error (§5).
 	f.Fuzz(func(t *testing.T, data []byte) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("a malformed Extended Prefix body crashed the decoder: %v (body %x)", r, data)
+			}
+		}()
 		lsa, err := DecodeExtPrefixLSA(data)
 		for i := range lsa.Prefixes {
 			_ = lsa.Prefixes[i].HasFlag(ExtPrefixFlagN)
 		}
-		_ = err
+		if err == nil && firstTLVMalformed(data) {
+			t.Fatalf("a malformed Extended Prefix body was accepted: %x", data)
+		}
 	})
 }
 
@@ -108,13 +115,29 @@ func FuzzOSPFExtLinkBody(f *testing.F) {
 		SubTLVs: []ExtSubTLV{{Type: 2, Value: []byte{1, 2, 3, 4}}},
 	}))
 	f.Add([]byte{0x00, 0x01, 0xff, 0xff})
-	// RFC requirement: RFC7684-5-1 negative -- arbitrary, truncated, or overrunning Extended
-	// Link bodies and sub-TLVs never panic; the bound-checked decoder only ever returns an
-	// error, so a malformed permutation cannot crash the routing process (§5).
+	// RFC requirement: RFC7684-5-1 negative -- no Extended Link body crashes the decoder, and a
+	// body whose first TLV overruns it, or that is shorter than a TLV header, is refused with
+	// an error (§5).
 	f.Fuzz(func(t *testing.T, data []byte) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("a malformed Extended Link body crashed the decoder: %v (body %x)", r, data)
+			}
+		}()
 		_, err := DecodeExtLinkLSA(data)
-		_ = err
+		if err == nil && firstTLVMalformed(data) {
+			t.Fatalf("a malformed Extended Link body was accepted: %x", data)
+		}
 	})
+}
+
+// firstTLVMalformed applies the definition in RFC 7684 Section 5 to the first TLV of a
+// body: its Length overruns the body, or the body is shorter than a TLV header.
+func firstTLVMalformed(body []byte) bool {
+	if len(body) < 4 {
+		return len(body) != 0
+	}
+	return int(body[2])<<8|int(body[3]) > len(body)-4
 }
 
 func fuzzSeedPacket() []byte {

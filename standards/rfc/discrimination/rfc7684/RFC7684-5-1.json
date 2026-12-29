@@ -25,23 +25,23 @@
     "rid": "RFC7684-5-1",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtLinkBody",
-    "unit-sha": "265f172ff2e7d116",
-    "claim-sha": "99e5069f85dad260",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/packet/ext_prefix.go::decodeExtSubTLVs",
-    "producer-sha": "c1f4f769d8775a8d",
-    "break": "body of decodeExtSubTLVs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "unit-sha": "21e7ea4f02bb03b2",
+    "claim-sha": "2a1e64e0f864fb2c",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/opaque_tlv.go::Next",
+    "producer-sha": "813c06a96793acef",
+    "break": "line 96: \"if valStart+length\" -\u003e \"if it.val = it.data[valStart : valStart+length]; valStart+length\""
   },
   {
     "rid": "RFC7684-5-1",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtPrefixBody",
-    "unit-sha": "5b8b934978c8d9c3",
-    "claim-sha": "5a2417b6bc5c8245",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/packet/ext_prefix.go::DecodeExtPrefixLSA",
-    "producer-sha": "ef5916c9baf60d30",
-    "break": "body of DecodeExtPrefixLSA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "unit-sha": "cf7c6dbc294a4c24",
+    "claim-sha": "b2fb8827cc27a82d",
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/packet/opaque_tlv.go::Next",
+    "producer-sha": "813c06a96793acef",
+    "break": "line 96: \"if valStart+length\" -\u003e \"if it.val = it.data[valStart : valStart+length]; valStart+length\""
   },
   {
     "rid": "RFC7684-5-1",
