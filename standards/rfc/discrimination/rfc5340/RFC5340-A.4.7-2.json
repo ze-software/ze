@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc5340_nssa_translate_test.go::TestRFC5340TranslatorAdvertisesGlobalForwarding",
     "unit-sha": "e5ea960da7272984",
     "claim-sha": "f5027719aec7df4c",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/interface_addr.go::v6UsableForwardingAddress",
-    "producer-sha": "eb2d5e5866cce567",
-    "break": "body of v6UsableForwardingAddress replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/nssa.go::v6OriginateTranslatedExternal",
+    "producer-sha": "cc48ef3e3f15f57f",
+    "break": "line 781: \"body.Prefix.Options \u0026^= ospfv3types.OptPrefixP\" -\u003e \"body.Prefix.Options \u0026^= ospfv3types.OptPrefixP; body.HasForwardingAddr = false\""
   },
   {
     "rid": "RFC5340-A.4.7-2",

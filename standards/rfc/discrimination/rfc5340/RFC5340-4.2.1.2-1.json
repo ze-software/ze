@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc5340_test.go::TestRFC5340DBDescOptionsBits",
     "unit-sha": "24397542763b2933",
     "claim-sha": "e22a6e421a03696c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/encoder_v6.go::neutralToV6Options",
     "producer-sha": "f2a25e7b941af95e",
-    "break": "body of neutralToV6Options replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 78: \"ospfv3types.OptV6 | ospfv3types.OptR\" -\u003e \"ospfv3types.OptV6 | ospfv3types.OptR | 0x000020\""
   },
   {
     "rid": "RFC5340-4.2.1.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc5340_test.go::TestRFC5340DBDescOptionsBits",
     "unit-sha": "24397542763b2933",
     "claim-sha": "aa6b524604dc9807",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/encoder_v6.go::neutralToV6Options",
     "producer-sha": "f2a25e7b941af95e",
-    "break": "body of neutralToV6Options replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 85: \"return v6\" -\u003e \"if o.Has(types.OptionDC) { v6 |= 0x000020 }; return v6\""
   }
 ]

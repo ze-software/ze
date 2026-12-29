@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc5340_nssa_fa_iface_linux_test.go::TestRFC5340NSSAForwardingAddressFromKernelInterface",
     "unit-sha": "f99b19171f3f9af8",
     "claim-sha": "aaf2c2a8eb007916",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/interface_addr.go::interfaceIPv6ForwardingAddress",
-    "producer-sha": "988b157f164dbf8a",
-    "break": "body of interfaceIPv6ForwardingAddress replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/interface_addr.go::v6UsableForwardingAddress",
+    "producer-sha": "eb2d5e5866cce567",
+    "break": "line 130: \"!addr.IsMulticast()\" -\u003e \"!addr.IsMulticast() \u0026\u0026 !addr.IsGlobalUnicast()\""
   },
   {
     "rid": "RFC5340-A.4.8-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc5340_nssa_fa_iface_linux_test.go::TestRFC5340NSSAForwardingAddressFromKernelInterface",
     "unit-sha": "f99b19171f3f9af8",
     "claim-sha": "e06252095e39547c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/interface_addr.go::v6UsableForwardingAddress",
     "producer-sha": "eb2d5e5866cce567",
-    "break": "body of v6UsableForwardingAddress replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 130: \"!addr.IsLinkLocalUnicast() \u0026\u0026 \" -\u003e \"\""
   },
   {
     "rid": "RFC5340-A.4.8-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc5340_nssa_fa_select_test.go::TestRFC5340NSSAForwardingAddressSelectsGlobal",
     "unit-sha": "2a4bfe9b55073790",
     "claim-sha": "c5c71f2f8e75afbf",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/interface_addr.go::v6UsableForwardingAddress",
     "producer-sha": "eb2d5e5866cce567",
-    "break": "body of v6UsableForwardingAddress replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 130: \"!addr.IsMulticast()\" -\u003e \"!addr.IsMulticast() \u0026\u0026 !addr.IsGlobalUnicast()\""
   },
   {
     "rid": "RFC5340-A.4.8-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/rfc5340_nssa_fa_select_test.go::TestRFC5340NSSAForwardingAddressSelectsGlobal",
     "unit-sha": "2a4bfe9b55073790",
     "claim-sha": "cbf072dd282e5d68",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/interface_addr.go::v6UsableForwardingAddress",
     "producer-sha": "eb2d5e5866cce567",
-    "break": "body of v6UsableForwardingAddress replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 130: \"!addr.IsLinkLocalUnicast() \u0026\u0026 \" -\u003e \"\""
   },
   {
     "rid": "RFC5340-A.4.8-1",
