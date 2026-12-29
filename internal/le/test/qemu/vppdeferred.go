@@ -595,6 +595,9 @@ func guestBindDPDKVFIOCommand(hostMTU uint16) string {
 	tb.Str("  diag_iommu\n")
 	tb.Str("  exit 1\n")
 	tb.Str("fi\n")
+	tb.Str("if [ \"$(uname -m)\" = 'aarch64' ] && [ -e /sys/module/vfio_iommu_type1/parameters/allow_unsafe_interrupts ]; then\n")
+	tb.Str("  echo 1 | sudo tee /sys/module/vfio_iommu_type1/parameters/allow_unsafe_interrupts >/dev/null\n")
+	tb.Str("fi\n")
 	tb.Str("echo ").Str(strconv.Itoa(vppDeferredMinHugepages)).Str(" | sudo tee /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages >/dev/null\n")
 	tb.Str("hp_tot=$(awk '/^HugePages_Total:/ { print $2 }' /proc/meminfo)\n")
 	tb.Str("if [ -z \"$hp_tot\" ] || [ \"$hp_tot\" -lt ").Str(strconv.Itoa(vppDeferredMinHugepages)).Str(" ]; then\n")
@@ -872,12 +875,32 @@ sudo ip link set dev ` + vppDeferredDPDKHostIf + ` up
 sudo ip addr replace 192.0.2.2/30 dev ` + vppDeferredDPDKHostIf + `
 sleep 1
 sudo ip netns exec ` + vppDeferredDPDKPeerNS + ` ping -c 5 -W 2 192.0.2.2 >/dev/null
+vpp_cli() {
+  sudo python3 - "$1" <<'PY'
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(5)
+s.connect("` + vppUnitRunDir + `/cli.sock")
+s.sendall((sys.argv[1] + "\nquit\n").encode())
+chunks = []
+while True:
+    try:
+        d = s.recv(4096)
+    except socket.timeout:
+        break
+    if not d:
+        break
+    chunks.append(d)
+s.close()
+print(b"".join(chunks).decode(errors="replace"))
+PY
+}
 echo "===DPDK_IF==="
 echo "$vpp_if"
 echo "===DPDK_PCI==="
 echo "$DPDK_PCI"
 echo "===IF_BEFORE==="
-sudo python3 -c 'import socket; s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); s.settimeout(5); s.connect("` + vppUnitRunDir + `/cli.sock"); s.sendall(("show interface '"$vpp_if"'\nquit\n").encode()); print(s.recv(16384).decode(errors="replace")); s.close()'
+vpp_cli "show interface $vpp_if"
 echo "===PING==="
 sudo python3 - <<'PY'
 import subprocess, time
@@ -897,11 +920,11 @@ print(f"BURST_SECONDS={dt:.6f}")
 print(proc.stdout)
 PY
 echo "===IF_AFTER==="
-sudo python3 -c 'import socket; s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); s.settimeout(5); s.connect("` + vppUnitRunDir + `/cli.sock"); s.sendall(("show interface '"$vpp_if"'\nquit\n").encode()); print(s.recv(16384).decode(errors="replace")); s.close()'
+vpp_cli "show interface $vpp_if"
 echo "===SHOW_BUFFERS==="
-sudo python3 -c 'import socket; s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); s.settimeout(5); s.connect("` + vppUnitRunDir + `/cli.sock"); s.sendall(b"show buffers\nquit\n"); print(s.recv(16384).decode(errors="replace")); s.close()'
+vpp_cli "show buffers"
 echo "===SHOW_HW==="
-sudo python3 -c 'import socket; s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); s.settimeout(5); s.connect("` + vppUnitRunDir + `/cli.sock"); s.sendall(("show hardware-interfaces '"$vpp_if"'\nquit\n").encode()); print(s.recv(16384).decode(errors="replace")); s.close()'
+vpp_cli "show hardware-interfaces $vpp_if"
 echo "===MEMINFO==="
 grep '^HugePages_' /proc/meminfo
 `

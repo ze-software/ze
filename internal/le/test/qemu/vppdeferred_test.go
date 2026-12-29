@@ -363,3 +363,22 @@ func TestPatch0108ContainerScriptNoPython(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: guestBindDPDKVFIOCommand enables vfio_iommu_type1 allow_unsafe_interrupts
+// only when running inside an aarch64 guest where HVF QEMU virt lacks GICv3-ITS IRQ remapping.
+// PREVENTS: VFIO_SET_IOMMU rejecting 0000:02:00.0 with "No interrupt remapping support" on arm64.
+func TestGuestBindDPDKVFIOCommandARM64UnsafeInterrupts(t *testing.T) {
+	cmd := guestBindDPDKVFIOCommand(0)
+	for _, want := range []string{"$(uname -m)", "aarch64", "/sys/module/vfio_iommu_type1/parameters/allow_unsafe_interrupts"} {
+		if !strings.Contains(cmd, want) {
+			t.Fatalf("guestBindDPDKVFIOCommand missing %q:\n%s", want, cmd)
+		}
+	}
+	traffic := dpdkBaselineTrafficScript()
+	if !strings.Contains(traffic, "vpp_cli \"show interface") || !strings.Contains(traffic, "while True:") {
+		t.Fatalf("dpdkBaselineTrafficScript missing vpp_cli read-until-EOF helper")
+	}
+	if strings.Contains(traffic, "s.recv(16384)") {
+		t.Fatalf("dpdkBaselineTrafficScript still uses single s.recv(16384)")
+	}
+}
