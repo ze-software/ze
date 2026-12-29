@@ -980,10 +980,18 @@ func TestRFC9190MitigationDropsBytesPipelinedBehindTheStart(t *testing.T) {
 	pipelined := []byte{tlsRecordHandshake, 0x03, 0x03, 0x00, 0x05, 'p', 'i', 'p', 'e', 'd'}
 
 	req := sess.Begin()
-	req.TypeData = append(slices.Clone(req.TypeData), pipelined...)
 
 	var result PeerResult
+	pipelinedStarts := 0
 	for range 40 {
+		// The Start is the EAP-TLS Request with the S bit set. Begin opens with
+		// the Identity Request, which the peer answers without starting TLS.
+		if req.Code == CodeRequest && req.Type == TypeTLS && len(req.TypeData) > 0 && req.TypeData[0]&eapTLSFlagS != 0 {
+			start := *req
+			start.TypeData = append(slices.Clone(req.TypeData), pipelined...)
+			req = &start
+			pipelinedStarts++
+		}
 		result = peer.Process(req)
 		if result.Err != nil {
 			t.Fatalf("the peer failed an exchange whose Start carried pipelined octets: %v", result.Err)
@@ -1003,6 +1011,12 @@ func TestRFC9190MitigationDropsBytesPipelinedBehindTheStart(t *testing.T) {
 
 	if !result.Done {
 		t.Fatal("the exchange did not conclude within 40 rounds")
+	}
+	if pipelinedStarts != 1 {
+		t.Fatalf("the octets were appended to %d EAP-TLS Start requests, want 1", pipelinedStarts)
+	}
+	if !sess.Succeeded() {
+		t.Error("the authenticator did not accept the peer")
 	}
 	if result.MSK == [64]byte{} {
 		t.Error("the peer concluded with an all-zero MSK")

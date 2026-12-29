@@ -14,12 +14,12 @@
     "rid": "RFC9190-5.10-1",
     "polarity": "negative",
     "unit": "internal/core/eap/rfc9190_attack_mitigation_test.go::TestRFC9190MitigationDropsBytesPipelinedBehindTheStart",
-    "unit-sha": "75b6047b9dd3c9f0",
+    "unit-sha": "6aa99ad772af6f2b",
     "claim-sha": "5b0f23b76f721da9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::handleTLSRequest",
     "producer-sha": "5800e2be67824c12",
-    "break": "body of handleTLSRequest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1161: \"return ps.readAndSendTLS(req.Identifier)\" -\u003e \"if err := ps.tlsTransport.feedPeerData(td[1:]); err != nil { return PeerResult{Err: err} }; return ps.readAndSendTLS(req.Identifier)\""
   },
   {
     "rid": "RFC9190-5.10-1",
