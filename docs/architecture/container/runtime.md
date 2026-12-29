@@ -948,3 +948,9 @@ filter are regenerated from the new `zsysnum_linux_amd64.go` and
 commit replaces `third_party/moby-seccomp-profile/default.json` and its
 README, and `TestDefaultProfileFollowsTheSourceProfile` fails until
 `profile.go` follows it.
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Container workloads ship in the first release ("container go in first release"). | Listing containers as a post-release or future-scope feature on the first-release roadmap or feature catalog | plan/records/ruling-2026-12-29-handover-decisions.md | 2026-12-29 |

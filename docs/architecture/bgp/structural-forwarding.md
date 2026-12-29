@@ -1801,6 +1801,7 @@ of one received UPDATE reached the client as 900 UPDATEs.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | Record the exact count, latest reason and time for each peer and route refusal class. Update these together when a route is refused. Accepted routes incur no work for this record. | Dropping concurrent refusals, reporting a reason with a different refusal's time, or updating refusal state on successful routes | plan/records/ruling-bgp-route-refusal-accounting.md | 2026-12-01 |
+| When next-hop self resolves to an IPv6 address for an IPv4 nlri add route, the BGP reactor encodes the route in MP_REACH_NLRI (RFC 8950 form). | Dropping or keeping IPv4-only NLRI encoding when next-hop self resolves to an IPv6 address on an IPv4 unicast route | plan/records/ruling-2026-12-29-handover-decisions.md | 2026-12-29 |
 
 ## Facts
 

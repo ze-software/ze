@@ -249,6 +249,20 @@
         "Chaos testing with MCP inspection, watchdog anomaly detection, and MRT recording"
       ],
       "specs": []
+    },
+    {
+      "id": "containers",
+      "short": "Containers",
+      "title": "Container workloads",
+      "summary": "OCI container runtime, image store, networking, and operator shell inside Ze.",
+      "capabilities": [
+        "Confined OCI container runtime with cgroup v2 eBPF device allowlist and default seccomp filter",
+        "Dedicated container image store with explicit registry source-address policy and project-quota storage caps",
+        "Bridge networking (zcn-NAME) with persistent addressing, port forwarding, and DNS inheritance",
+        "Restart supervision, periodic health checks, live logs, and interactive container shell sessions"
+      ],
+      "limitations": "Hard CPU limits require CONFIG_CFS_BANDWIDTH and storage caps require ext4 CONFIG_QUOTA.",
+      "specs": []
     }
   ],
   "after": [
@@ -260,27 +274,24 @@
       "specs": []
     },
     {
-      "id": "containers",
-      "short": "Containers",
-      "title": "Container workloads",
-      "specs": []
-    },
-    {
       "id": "fleet",
       "short": "Fleet",
       "title": "Fleet management",
+      "note": "Planned for after the first release",
       "specs": []
     },
     {
       "id": "switch-dataplane",
       "short": "Switch data plane",
       "title": "SAI switch data plane",
+      "note": "Planned for after the first release",
       "specs": []
     },
     {
       "id": "multicast",
       "short": "Multicast",
       "title": "Multicast routing (PIM-SM, IGMP, MLD)",
+      "note": "Planned for after the first release",
       "specs": []
     }
   ],
