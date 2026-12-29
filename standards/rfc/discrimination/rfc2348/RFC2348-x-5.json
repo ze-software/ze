@@ -5,10 +5,10 @@
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512",
     "unit-sha": "987ab8ab67c44a6b",
     "claim-sha": "c88d734b5910bde6",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::readBlock",
+    "producer-sha": "8d7fd80bcee9da9e",
+    "break": "line 195: \"return n, nil\" -\u003e \"return max(n, 1), nil\""
   },
   {
     "rid": "RFC2348-x-5",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ZeroLengthBlockEndsAnExactMultiple",
     "unit-sha": "7e42e69e0a8b4ac8",
     "claim-sha": "f79feb84e8705e14",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::readBlock",
+    "producer-sha": "8d7fd80bcee9da9e",
+    "break": "line 195: \"return n, nil\" -\u003e \"return max(n, 1), nil\""
   },
   {
     "rid": "RFC2348-x-5",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ZeroLengthBlockEndsAnExactMultiple",
     "unit-sha": "7e42e69e0a8b4ac8",
     "claim-sha": "ca674b7dc88205b3",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::sendWindow",
+    "producer-sha": "4f483cce42e9ea3e",
+    "break": "line 182: \"n \u003c s.blksize\" -\u003e \"n == 0\""
   }
 ]

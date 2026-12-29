@@ -5,10 +5,10 @@
     "unit": "internal/plugins/tftpserver/rfc2348_blksize_test.go::TestRFC2348BlksizeAckNotAboveRequest",
     "unit-sha": "ac354fad2022b249",
     "claim-sha": "88682a696ac12ceb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
-    "producer-sha": "ec76bb3bdad9249a",
-    "break": "body of handleRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8c7233f56126e786",
+    "break": "line 408: \"min(opts.blksize, tftp.BlksizeEthernet)\" -\u003e \"tftp.BlksizeEthernet\""
   },
   {
     "rid": "RFC2348-x-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/tftpserver/rfc2348_blksize_test.go::TestRFC2348BlksizeAckNotAboveRequest",
     "unit-sha": "ac354fad2022b249",
     "claim-sha": "588c58bb78dde23d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/tftpserver/handler.go::handleRRQ",
-    "producer-sha": "ec76bb3bdad9249a",
-    "break": "body of handleRRQ replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8c7233f56126e786",
+    "break": "line 408: \"negotiatedBlksize = min(opts.blksize, tftp.BlksizeEthernet)\" -\u003e \"negotiatedBlksize = opts.blksize; if opts.blksize \u003e tftp.BlksizeEthernet { negotiatedBlksize++ }\""
   }
 ]
