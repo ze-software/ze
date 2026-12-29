@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7427_auth_test.go::TestAuthX509UsesMethod14",
     "unit-sha": "20c22b548e125c0e",
     "claim-sha": "211ed16e6810b816",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::computeX509Auth",
     "producer-sha": "acca5af3920e9a56",
-    "break": "body of computeX509Auth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 435: \"sa.RemoteHashAlgos == nil\" -\u003e \"sa.RemoteHashAlgos == nil || true\""
   },
   {
     "rid": "RFC7427-3-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7427_notify_sent_test.go::TestRFC7427IKESAInitSendsTheSignatureHashAlgorithmsNotify",
     "unit-sha": "62d0fa137d86b1f9",
     "claim-sha": "7db3f1d91dec0ee8",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/initiator.go::buildSignatureHashAlgosNotify",
-    "producer-sha": "55b8f2760075937e",
-    "break": "body of buildSignatureHashAlgosNotify replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/initiator.go::encodeSAInitRequest",
+    "producer-sha": "5c44ca37885fea5d",
+    "break": "line 90: \"wire.PayloadEntry{Payload: buildSignatureHashAlgosNotify()},\" -\u003e \"\""
   },
   {
     "rid": "RFC7427-3-4",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc7427_sighash_test.go::TestRFC7427DigitalSignatureNeedsTheNotify",
     "unit-sha": "99387aa4816c7fda",
     "claim-sha": "5537e76e9f384a03",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::computeX509Auth",
     "producer-sha": "acca5af3920e9a56",
-    "break": "body of computeX509Auth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 435: \"sa.RemoteHashAlgos == nil\" -\u003e \"sa.RemoteHashAlgos == nil || true\""
   },
   {
     "rid": "RFC7427-3-4",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc7427_sighash_test.go::TestRFC7427DigitalSignatureNeedsTheNotify",
     "unit-sha": "99387aa4816c7fda",
     "claim-sha": "2d18abefc67fd778",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/auth.go::computeX509Auth",
     "producer-sha": "acca5af3920e9a56",
-    "break": "body of computeX509Auth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 435: \"if sa.RemoteHashAlgos == nil {\" -\u003e \"if sa.RemoteHashAlgos == nil { sa.RemoteHashAlgos = []uint16{hashAlgoSHA2256} }; if false {\""
   }
 ]

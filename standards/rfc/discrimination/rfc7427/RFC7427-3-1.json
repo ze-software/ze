@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7427_truncation_test.go::TestRFC7427ECDSAHashTruncationIsX962",
     "unit-sha": "39d5e68ec411e119",
     "claim-sha": "d569712e5d33cb71",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::verifyX509Auth",
-    "producer-sha": "18c42ad7895372b9",
-    "break": "body of verifyX509Auth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/register_signature_ecdsa.go::verifyECDSA",
+    "producer-sha": "76aaf15d7ab6529a",
+    "break": "line 99: \"digest, signature\" -\u003e \"digest[len(digest)-32:], signature\""
   },
   {
     "rid": "RFC7427-3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc7427_truncation_test.go::TestRFC7427ECDSAHashTruncationIsX962",
     "unit-sha": "39d5e68ec411e119",
     "claim-sha": "a9b5524239ea43c1",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::verifyX509Auth",
-    "producer-sha": "18c42ad7895372b9",
-    "break": "body of verifyX509Auth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/register_signature_ecdsa.go::verifyECDSA",
+    "producer-sha": "76aaf15d7ab6529a",
+    "break": "line 99: \"!ecdsa.VerifyASN1(k, digest, signature)\" -\u003e \"!ecdsa.VerifyASN1(k, digest, signature) \u0026\u0026 !ecdsa.VerifyASN1(k, digest[len(digest)-32:], signature)\""
   }
 ]

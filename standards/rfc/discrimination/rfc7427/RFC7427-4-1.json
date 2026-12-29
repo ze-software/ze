@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc7427_sighash_test.go::TestRFC7427AuthRefusesAnAlgorithmThePeerDidNotSend",
     "unit-sha": "a0de06b26e0eb772",
     "claim-sha": "fb045b4a00a2bef1",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth.go::computeX509Auth",
-    "producer-sha": "acca5af3920e9a56",
-    "break": "body of computeX509Auth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/auth_signature_scheme.go::containsHashAlgo",
+    "producer-sha": "6839717ad6258ac1",
+    "break": "line 201: \"slices.Contains(algos, target)\" -\u003e \"true\""
   },
   {
     "rid": "RFC7427-4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc7427_sighash_test.go::TestRFC7427SignatureAlgorithmIsOneThePeerSent",
     "unit-sha": "f23a5cc16ed88119",
     "claim-sha": "54cbfb8b464c3cbf",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth_signature_scheme.go::selectSignatureAlgorithm",
-    "producer-sha": "7a4ad368e41be871",
-    "break": "body of selectSignatureAlgorithm replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/auth_signature_scheme.go::containsHashAlgo",
+    "producer-sha": "6839717ad6258ac1",
+    "break": "line 201: \"slices.Contains(algos, target)\" -\u003e \"true\""
   },
   {
     "rid": "RFC7427-4-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/ike/engine/rfc7427_sighash_test.go::TestRFC7427SignatureAlgorithmIsOneThePeerSent",
     "unit-sha": "f23a5cc16ed88119",
     "claim-sha": "594fba7cfc3600df",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/auth_signature_scheme.go::selectSignatureAlgorithm",
-    "producer-sha": "7a4ad368e41be871",
-    "break": "body of selectSignatureAlgorithm replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/register_signature_rsa.go::chooseRSASignature",
+    "producer-sha": "8ad63ab7117e3527",
+    "break": "line 60: \"containsHashAlgo(remoteHashAlgos, hashAlgoSHA2256)\" -\u003e \"containsHashAlgo(remoteHashAlgos, hashAlgoSHA2256) || true\""
   }
 ]
