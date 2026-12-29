@@ -428,6 +428,49 @@ func TestChuBothHashAndURLFormatsAreConfigurable(t *testing.T) {
 			}
 		}
 	})
+
+	// The same bundle and the same URL as the subtest above, without the leaf. The URL
+	// stays set, so nothing but the leaf keeps the Hash and URL form from going out.
+	t.Run("leaf absent sends and collects neither format", func(t *testing.T) {
+		chain := wpcChain(t, 3)
+		sa := testSAWithKeys(t)
+		sa.PeerCfg.Auth = wpcAuth()
+		sa.PeerCfg.Auth.CertificateURL = certURL
+
+		entries, err := buildCertPayloads(sa)
+		if err != nil {
+			t.Fatalf("buildCertPayloads: %v", err)
+		}
+		for i, e := range entries {
+			cert, ok := e.Payload.(*wire.PayloadCERT)
+			if !ok {
+				t.Fatalf("payload %d is %T, not a CERT payload", i, e.Payload)
+			}
+			if cert.CertEncoding != wire.CertEncodingX509Sig {
+				t.Fatalf("with hash-and-url absent payload %d carries encoding %d, want %d (X.509 certificate)",
+					i, cert.CertEncoding, wire.CertEncodingX509Sig)
+			}
+		}
+		if len(entries) != len(chain) {
+			t.Fatalf("with hash-and-url absent ze emitted %d payloads, want the %d certificates of the chain",
+				len(entries), len(chain))
+		}
+
+		if hashAndURLNotify(sa) != nil {
+			t.Error("with hash-and-url absent ze advertised HTTP_CERT_LOOKUP_SUPPORTED")
+		}
+
+		received := wpcHashAndURL(make([]byte, wire.CertHashURLHashLen), certURL)
+		for _, encoding := range []uint8{wire.CertEncodingHashURL, wire.CertEncodingHashURLBundle} {
+			if acceptedCertEncoding(sa, &wire.PayloadCERT{CertEncoding: encoding, CertData: received}) {
+				t.Errorf("with hash-and-url absent ze collected a received encoding %d payload", encoding)
+			}
+		}
+		// Control: the drop is not a refusal of every CERT payload.
+		if !acceptedCertEncoding(sa, &wire.PayloadCERT{CertEncoding: wire.CertEncodingX509Sig, CertData: chain[0]}) {
+			t.Error("with hash-and-url absent ze dropped a received encoding 4 payload")
+		}
+	})
 }
 
 // VALIDATES: RFC7296-3.6-2. Hash and URL is OFF unless an operator turns it on, and with

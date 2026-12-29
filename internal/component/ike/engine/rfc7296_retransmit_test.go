@@ -445,15 +445,16 @@ func TestRtxInitiatorResendsUnansweredSAInit(t *testing.T) {
 // VALIDATES: a retransmission is a replay of the stored bytes, header included.
 // RFC requirement: RFC7296-2.1-8 positive -- the resend writes the stored request bytes
 // (established.go:283), so the peer reads a datagram equal to the original.
-// RFC requirement: RFC7296-2.1-8 negative -- a rebuilt request differs, because every build
-// draws a fresh random CBC IV (auth.go:553-554). Equality belongs to the replay.
+// RFC requirement: RFC7296-2.1-8 negative -- the same request built again, from the same
+// payload octets under the same Message ID, differs from the original, because every build
+// draws a fresh random CBC IV (buildSKMessageCBCWithMsgID). Equality belongs to the replay.
 // RFC requirement: RFC7296-2.2-1 positive -- one producer serves both rules, because the
 // stored bytes carry the original header and the Message ID cannot differ.
 // RFC requirement: RFC7296-2.2-1 negative -- a rebuilt request takes the next Message ID
 // (rekey.go:323-329), so the reuse belongs to the replay and not to a fixed id.
 func TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID(t *testing.T) {
 	log := slogutil.DiscardLogger()
-	ini, _, ps := establishPSK(t)
+	ini, resp, ps := establishPSK(t)
 	peerTr, myTr := rtxPeerLink(t, ini)
 	ini.PeerCfg.RemoteAddress = "127.0.0.1"
 
@@ -487,8 +488,44 @@ func TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID(t *testing.T) {
 		t.Fatal("the retransmission is not bitwise identical to the original request")
 	}
 
-	// Negative. A rebuild of the same logical request matches neither the bytes
-	// nor the Message ID, so both claims above test the replay path.
+	// Negative. The peer opens the original, and Ze's builder seals the same payload
+	// octets again under the same header fields. Only the IV is left to differ, so a
+	// retransmission that rebuilt the request would not be bitwise identical.
+	originalMsg := parseMsg(t, original)
+	sk := protectedPayload(originalMsg)
+	if sk == nil {
+		t.Fatal("the original rekey request carries no Encrypted payload")
+	}
+	plain, err := decryptSKPayload(resp, original, sk)
+	if err != nil {
+		t.Fatalf("the peer could not open the original request: %v", err)
+	}
+	hdr := originalMsg.Header
+	again, err := buildSKMessageCBCWithMsgID(ini, plain, sk.InnerNextPayload, hdr.MessageID, hdr.ExchangeType, hdr.Flags)
+	if err != nil {
+		t.Fatalf("build the same request again: %v", err)
+	}
+	if bytes.Equal(again, original) {
+		t.Fatal("the same request built again is bitwise identical to the original, so its IV was not drawn afresh")
+	}
+	againMsg := parseMsg(t, again)
+	if againMsg.Header != hdr {
+		t.Fatalf("the request built again has header %+v, want %+v, so more than the IV differs", againMsg.Header, hdr)
+	}
+	againSK := protectedPayload(againMsg)
+	if againSK == nil {
+		t.Fatal("the request built again carries no Encrypted payload")
+	}
+	againPlain, err := decryptSKPayload(resp, again, againSK)
+	if err != nil {
+		t.Fatalf("the peer could not open the request built again: %v", err)
+	}
+	if !bytes.Equal(againPlain, plain) {
+		t.Fatal("the request built again carries other payloads, so more than the IV differs")
+	}
+
+	// Negative. A new request for the same rekey matches neither the bytes nor
+	// the Message ID, so both claims above test the replay path.
 	rebuilt, pending2, err := initiateIKERekey(ini, testIKEGroup())
 	if err != nil {
 		t.Fatalf("rebuild rekey request: %v", err)

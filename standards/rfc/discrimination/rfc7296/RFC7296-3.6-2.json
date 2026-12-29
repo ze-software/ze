@@ -3,18 +3,18 @@
     "rid": "RFC7296-3.6-2",
     "polarity": "negative",
     "unit": "internal/component/ike/engine/rfc7296_cert_chain_test.go::TestChuBothHashAndURLFormatsAreConfigurable",
-    "unit-sha": "5a0174cf7c36bd6c",
+    "unit-sha": "45eb4b3518514ca5",
     "claim-sha": "c75c90553eb18495",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/cert_payload.go::buildCertPayloads",
     "producer-sha": "8ebc8197efa35b83",
-    "break": "body of buildCertPayloads replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 378: \"sa.PeerCfg.Auth.HashAndURL \u0026\u0026 sa.localRound\" -\u003e \"sa.localRound\""
   },
   {
     "rid": "RFC7296-3.6-2",
     "polarity": "positive",
     "unit": "internal/component/ike/engine/rfc7296_cert_chain_test.go::TestChuBothHashAndURLFormatsAreConfigurable",
-    "unit-sha": "5a0174cf7c36bd6c",
+    "unit-sha": "45eb4b3518514ca5",
     "claim-sha": "dfd6fde5c5267556",
     "route": "mutant",
     "producer": "internal/component/ike/engine/cert_payload.go::buildHashAndURLPayloads",

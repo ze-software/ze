@@ -3,12 +3,12 @@
     "rid": "RFC7296-2.10-2",
     "polarity": "positive",
     "unit": "internal/component/ike/engine/rfc7296_nonce_floor_test.go::TestRFC7296EmittedNoncesAreAtLeast128Bits",
-    "unit-sha": "943eb41c64af9dd3",
+    "unit-sha": "b52cb1bec175472c",
     "claim-sha": "9617e079a95c2efc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/sa.go::GenerateNonce",
     "producer-sha": "b9c79120a1a663fc",
-    "break": "body of GenerateNonce replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 579: \"make([]byte, length)\" -\u003e \"make([]byte, length/4)\""
   },
   {
     "rid": "RFC7296-2.10-2",

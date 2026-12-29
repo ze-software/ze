@@ -9,6 +9,7 @@
 package engine
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
@@ -31,18 +32,28 @@ func hasSKPayload(msg *wire.Message) bool {
 
 // RFC requirement: RFC7296-1.2-1 positive -- the second exchange pair (IKE_AUTH) is encrypted
 // under the IKE SA keys: the initiator's IKE_AUTH request carries an SK payload and the peer
-// decrypts it to recover the inner ID/AUTH/SA/TS payloads.
-// RFC requirement: RFC7296-1.2-1 negative -- the first exchange pair (IKE_SA_INIT) is NOT
-// encrypted: its message carries no SK payload and decryptAndParse rejects it as "no SK
-// payload", so the SA/KE/Nonce are sent in the clear as the RFC requires.
+// decrypts it to recover the inner ID/AUTH/SA/TS payloads. The identity it recovers appears
+// nowhere in the octets of the request, so an eavesdropper cannot read it.
+// RFC requirement: RFC7296-1.2-1 negative -- the first exchange pair (IKE_SA_INIT) is not
+// encrypted: the initiator's request carries SA, KE and Nonce payloads that parse without a
+// key, it carries no SK payload, and decryptAndParse refuses it.
+//
+// METHOD: autSAInitPair stops with the initiator's IKE_AUTH request built and not yet
+// delivered, so what that request exposes is judged here and not by a failed handshake.
+// The handshake is completed last.
 func TestInitialExchangeEncryptionBoundary(t *testing.T) {
-	ini, resp, _ := establishPSK(t)
+	// The identity is long, so ciphertext cannot hold its octets by chance.
+	const identity = "encryption-boundary.initiator.example"
+	ini, resp, ps := autSAInitPair(t, ipsec.AuthConfig{
+		Mode: ipsec.AuthPreSharedSecret, PSK: "boundary-psk", LocalID: identity,
+	})
 
 	// First pair: IKE_SA_INIT must be unencrypted (no SK payload).
 	initMsg := parseMsg(t, ini.InitiatorSAInitMsg)
 	if initMsg.Header.ExchangeType != wire.ExchangeIKESAInit {
 		t.Fatalf("first message exchange = %d, want IKE_SA_INIT (34)", initMsg.Header.ExchangeType)
 	}
+	iexSAInit(t, ini.InitiatorSAInitMsg, "initiator's IKE_SA_INIT")
 	if hasSKPayload(initMsg) {
 		t.Error("IKE_SA_INIT must not carry an SK (encrypted) payload -- the first pair is unencrypted")
 	}
@@ -51,19 +62,43 @@ func TestInitialExchangeEncryptionBoundary(t *testing.T) {
 	}
 
 	// Second pair: IKE_AUTH must be encrypted under the derived IKE SA keys.
-	authMsg := parseMsg(t, ini.LastSentMsg)
+	authReq := ini.LastSentMsg
+	authMsg := parseMsg(t, authReq)
 	if authMsg.Header.ExchangeType != wire.ExchangeIKEAuth {
 		t.Fatalf("second-pair message exchange = %d, want IKE_AUTH (35)", authMsg.Header.ExchangeType)
 	}
 	if !hasSKPayload(authMsg) {
 		t.Error("IKE_AUTH must carry an SK (encrypted) payload -- the second pair is encrypted")
 	}
-	inner, err := decryptAndParse(resp, authMsg, ini.LastSentMsg)
+	if bytes.Contains(authReq, []byte(identity)) {
+		t.Fatalf("the initiator's identity %q is readable in the IKE_AUTH request -- the second pair must be encrypted", identity)
+	}
+	inner, err := decryptAndParse(resp, authMsg, authReq)
 	if err != nil {
 		t.Fatalf("peer could not decrypt the IKE_AUTH (second pair must be SK-encrypted): %v", err)
 	}
 	if len(inner) == 0 {
 		t.Error("decrypted IKE_AUTH carried no inner payloads")
+	}
+	idi, okID := iexFirst[*wire.PayloadID](inner, wire.PayloadTypeIDi)
+	_, okAuth := iexFirst[*wire.PayloadAUTH](inner, wire.PayloadTypeAUTH)
+	_, okSA := iexFirst[*wire.PayloadSA](inner, wire.PayloadTypeSA)
+	_, okTSi := iexFirst[*wire.PayloadTS](inner, wire.PayloadTypeTSi)
+	_, okTSr := iexFirst[*wire.PayloadTS](inner, wire.PayloadTypeTSr)
+	if !okID || !okAuth || !okSA || !okTSi || !okTSr {
+		t.Fatalf("decrypted IKE_AUTH: IDi=%v AUTH=%v SA=%v TSi=%v TSr=%v, want all five", okID, okAuth, okSA, okTSi, okTSr)
+	}
+	// The control for the search above: the identity it did not find is the one sent.
+	if string(idi.IDData) != identity {
+		t.Fatalf("decrypted IDi = %q, want %q", idi.IDData, identity)
+	}
+
+	// The peer accepts the request, and the handshake it belongs to completes.
+	log := slogutil.DiscardLogger()
+	ps.handleAuthRequest(resp, authMsg, authReq, nil, nil, log)
+	handleAuthResponse(ini, parseMsg(t, resp.LastSentMsg), resp.LastSentMsg, nil, nil, log)
+	if ini.State != StateEstablished || resp.State != StateEstablished {
+		t.Fatalf("handshake did not complete: initiator %v, responder %v", ini.State, resp.State)
 	}
 }
 
