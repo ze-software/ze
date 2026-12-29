@@ -995,6 +995,15 @@ created nor removed meanwhile, and then asks about:
 | an entry you set something in is only a colleague's pending change (LIVE), or was one and is not committed (STALE) | names the colleague, and lists everything you set in it | publishes the entry with that only. The colleague's changes stay pending, except a setting that both of you set |
 | a resume joined your deletion or rename of an entry with a setting of another session in it (LIVE) | lists the setting | publishes the entry with that only |
 
+A colleague's copy of an entry that only your session makes is not a question at your
+commit. Their copy cannot be committed before your entry is, so one order is possible,
+and it gives both what the draft shows. A question would leave neither able to commit:
+theirs waits for yours, and yours would be refused because of theirs. Your commit still
+asks when they made that entry too without knowing of yours, when you changed something
+at the name they copied it to, and when you rename or delete the entry. Something they set in
+your entry, knowing that it is yours, waits for your commit as the copy does.
+<!-- source: internal/component/cli/editor_commit_questions.go -- withoutWaitingCopies, copyWaits -->
+
 A LIVE question about another login of the same account says "another login of yours"
 in place of the account name.
 

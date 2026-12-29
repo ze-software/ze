@@ -80,7 +80,8 @@ func changeBaseColleague(t *testing.T, ed *Editor, path []string) {
 }
 
 // TestDeletionDigestEveryRecorder drives every verb that records a deletion, a
-// setting, a member or a creation in a committed entry, and a load.
+// setting, a member or a creation in a committed entry, and a load that sets a
+// leaf or deletes an entry, a list or a container.
 //
 // VALIDATES: AC-31, AC-52, A-3. The line each verb writes has the digest of the
 // committed text the session opened.
@@ -148,6 +149,16 @@ func TestDeletionDigestEveryRecorder(t *testing.T) {
 			loaded := parseLoadInput(t, ed, "interface { dummy target { unit gone { description typed; } } }")
 			require.NoError(t, ed.LoadMerge(nil, loaded))
 		}, "set interface dummy target unit gone description typed"},
+		{"load that deletes an entry", savedReplayEditor, func(t *testing.T, ed *Editor) {
+			loaded := parseLoadInput(t, ed, "interface { dummy sibling { description untouched; mtu 1300; } }")
+			require.NoError(t, ed.LoadReplace([]string{"interface"}, loaded.GetContainer("interface")))
+		}, "delete-entry interface dummy target"},
+		{"load that deletes a list", savedReplayEditor, func(t *testing.T, ed *Editor) {
+			require.NoError(t, ed.LoadReplace([]string{"interface"}, config.NewTree()))
+		}, "delete-list interface dummy"},
+		{"load that deletes a container", savedReuseSeedGroups, func(t *testing.T, ed *Editor) {
+			require.NoError(t, ed.LoadReplace([]string{"bgp", "group", "first", "session"}, config.NewTree()))
+		}, "delete-container bgp group first session community"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

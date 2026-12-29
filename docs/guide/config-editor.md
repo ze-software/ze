@@ -559,7 +559,7 @@ would discard, with passwords masked:
 
 ```
 Commit blocked by conflicts:
-commit refused: marie has pending changes in interface dummy target, which you delete
+commit refused: alice has pending changes in interface dummy target, which you delete
     - interface dummy target mtu 1400
     + interface dummy target mtu 1500
     fix: commit now force applies your change and discards theirs, or discard interface dummy target drops your changes there
@@ -586,12 +586,12 @@ The commit also asks when the entry you worked on is not what you saw:
 - You resumed a session, and one of the two sessions deletes or renames an entry in
   which the other set something.
 
-For example, marie committed `mtu 1500` after you opened the editor, and you delete
+For example, alice committed `mtu 1500` after you opened the editor, and you delete
 the entry:
 
 ```
 Commit blocked by conflicts:
-commit refused: interface dummy target was changed by marie since you deleted it
+commit refused: interface dummy target was changed by alice since you deleted it
     - interface dummy target mtu 1400
     + interface dummy target mtu 1500
     fix: commit now force deletes it anyway, or discard interface dummy target keeps it
@@ -673,6 +673,11 @@ configuration, a rename or a leaf-list member for example, does not name force,
 and neither does any other conflict of that commit. A session in an
 artifact names the `ze request config artifact session` commands instead. Its
 discard drops every change of the session.
+
+You can copy an entry that a colleague made and has not committed. Your save tells
+you that the source is not committed, and your commit is refused until theirs. Their
+commit is not held up by your copy, unless they renamed or deleted their entry, or changed
+something in your copy. After it, your copy holds what they committed.
 
 A leaf you set or delete below an entry you renamed is judged against the
 committed value at the old name, so a rename followed by an edit commits with no
@@ -770,7 +775,7 @@ discard stops and asks, because their change would go with the entry. Nothing is
 discarded yet:
 
 ```
-discarding interface dummy moved takes away the entry interface dummy moved, in which marie changed settings, so nothing was discarded
+discarding interface dummy moved takes away the entry interface dummy moved, in which alice changed settings, so nothing was discarded
 these changes would be lost with it:
     - interface dummy moved mtu 1300
     + interface dummy moved mtu 1500
@@ -778,7 +783,7 @@ They are told when you confirm
 fix: discard force interface dummy moved
 ```
 
-Type the command on the last line to go on. Marie's change then goes too, and her
+Type the command on the last line to go on. Alice's change then goes too, and their
 sessions show "Your change at interface dummy moved mtu was discarded by thomas, who
 discarded the rename or copy that made its entry". `discard all` and `discard session
 <session-id>` ask in the same way, and `force` comes right after `discard` in each of

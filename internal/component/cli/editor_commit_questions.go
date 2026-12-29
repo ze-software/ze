@@ -364,6 +364,10 @@ func (e *Editor) askColleagues(guard storage.WriteGuard, asked *commitQuestions,
 	if err != nil {
 		return fmt.Errorf("commit conflict check: %w", err)
 	}
+	overlaps, err = e.withoutWaitingCopies(asked, view, overlaps, ops)
+	if err != nil {
+		return fmt.Errorf("commit conflict check: %w", err)
+	}
 	if len(overlaps) == 0 {
 		return nil
 	}
@@ -395,6 +399,81 @@ func (e *Editor) askColleagues(guard storage.WriteGuard, asked *commitQuestions,
 		asked.overlaps = append(asked.overlaps, met.pairs...)
 	}
 	return nil
+}
+
+// withoutWaitingCopies leaves out each pair whose other side is a copy that waits
+// for this commit (copyWaits). ops is the operations of this session.
+func (e *Editor) withoutWaitingCopies(asked *commitQuestions, view *pendingView, overlaps []liveOverlap, ops []config.StructuralOp) ([]liveOverlap, error) {
+	mine := changeMaker{session: e.session.ID, metas: []*config.MetaTree{view.saved.meta}, ops: ops}
+	asking := make([]liveOverlap, 0, len(overlaps))
+	for i := range overlaps {
+		waits, err := e.copyWaits(asked, view.committed, &overlaps[i], &mine)
+		if err != nil {
+			return nil, err
+		}
+		if !waits {
+			asking = append(asking, overlaps[i])
+		}
+	}
+	return asking, nil
+}
+
+// copyWaits reports whether the colleague's side of overlap is a copy of an entry
+// that only the session of mine makes. The copy cannot be committed before that
+// entry is, so one order is possible, and it gives both what the draft shows
+// (AC-28). A question here would leave neither of them able to commit.
+//
+// It answers false for a change of mine at the new name, for one that takes the
+// entry away from its name, and where the copier made the entry too, without
+// knowing of mine: the copy can then go first. A setting that the copier typed in
+// the entry knowing of mine makes nothing, and waits as the copy does.
+func (e *Editor) copyWaits(asked *commitQuestions, committed *config.Tree, overlap *liveOverlap, mine *changeMaker) (bool, error) {
+	duplicate, change := &overlap.other, &overlap.mine
+	if duplicate.Kind != config.PendingChangeCopy {
+		return false, nil
+	}
+	if change.Kind == config.PendingChangeDelete {
+		return false, nil
+	}
+	for _, path := range change.ConflictPaths() {
+		atCopy, err := pathOverlaps(e.schema, duplicate.NewPath, path)
+		if err != nil {
+			return false, err
+		}
+		if atCopy {
+			return false, nil
+		}
+	}
+	if change.Kind == config.PendingChangeRename {
+		leaves, err := pathOverlaps(e.schema, duplicate.OldPath, change.OldPath)
+		if err != nil {
+			return false, err
+		}
+		if leaves {
+			return false, nil
+		}
+	}
+
+	source, err := canonicalTokens(e.schema, duplicate.OldPath)
+	if err != nil {
+		return false, err
+	}
+	if walkPath(committed, e.schema, source) != nil {
+		return false, nil
+	}
+	for i := range asked.makers {
+		if asked.makers[i].session != duplicate.SessionID {
+			continue
+		}
+		makes, err := e.sessionMakes(source, committed, &asked.makers[i])
+		if err != nil {
+			return false, err
+		}
+		if makes {
+			return false, nil
+		}
+	}
+	return e.sessionMakes(source, committed, mine)
 }
 
 // meetingKind says which operation makes the changes of two sessions meet.

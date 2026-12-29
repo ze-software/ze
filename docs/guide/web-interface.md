@@ -708,9 +708,45 @@ cause and a command to run. `No routes found` means that the read worked and fou
 
 ### Conflict Detection
 
-When two users edit the same leaf concurrently, the commit reports which paths conflict, showing both the local and other user's values. The user must resolve conflicts before committing.
+Several people can edit the configuration at the same time. A commit and a discard ask
+before they take somebody else's changes. Another login of your own account counts as
+somebody else.
+
+A **commit** asks when a pending change of a colleague meets one of yours, or when the
+committed configuration changed under one of your changes. Examples are a setting that
+you both changed, and an entry that you delete or rename while a colleague works in it.
+[The configuration editor guide](config-editor.md) has the full list.
+
+Nothing is applied then. The **Review changes** window stays open and shows
+`Commit conflicts:`. Each conflict says what met. Where Ze knows it, the change of the
+other side is listed below it, with passwords masked. The `fix:` line has the commands
+that end the conflict. Type one of them on the **CLI** page:
+
+- `commit now force` publishes your changes and discards those that the conflict lists
+  of the other user.
+- `discard <path>` drops your own change there.
+
+A change that no longer fits the configuration has only `discard` in its `fix:` line,
+because force does not pass it. The window has no button that forces a commit:
+**Confirm Commit** asks the same question again.
 <!-- source: internal/component/web/handler_config_commit.go -- handleCommitPost -->
+<!-- source: internal/component/web/component_diff_modal.templ -- diffModalOpen -->
+<!-- source: internal/component/cli/conflicts_text.go -- ConflictsText, conflictFix -->
 <!-- source: internal/component/cli/contract/contract.go -- CommitResult.Conflicts, Conflict -->
+
+A **discard** asks when it takes away an entry that your rename or copy made, and
+somebody else changed something in that entry. It also asks when the pending changes of
+a user cannot be read. **Discard changes here** and **Discard session** ask in the same
+way.
+
+Nothing is discarded then. The **Confirm discard** window names the entry and the user,
+and lists the changes that would be lost, with passwords masked. To go on, tick
+**Discard these changes too** and press **Discard**. The other user is told. Press
+**Cancel** to keep everything. On the **CLI** page you confirm with `discard force`, for
+example `discard force interface dummy moved`.
+<!-- source: internal/component/web/handler_config_commit.go -- writeDiscardQuestion -->
+<!-- source: internal/component/web/component_discard_question.templ -- discardQuestion -->
+<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard, discardQuestion -->
 
 ### Session Limits
 
