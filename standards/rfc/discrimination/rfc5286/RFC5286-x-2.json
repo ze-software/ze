@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/spf/rfc5286_parallel_links_test.go::TestParallelLinkReverseCostIsItsOwn",
     "unit-sha": "fbd1f4eb6c7217ab",
     "claim-sha": "e94a4c32a60ec79e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/lfa.go::reverseLinkCost",
     "producer-sha": "939792aa24578fb6",
-    "break": "body of reverseLinkCost replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 510: \"return uint64(end.Metric)\" -\u003e \"_ = end; return reverseP2PCost(g, nb, root)\""
   },
   {
     "rid": "RFC5286-x-2",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/spf/rfc5286_costed_out_test.go::TestRFC5286CostedOutLinkMetric",
     "unit-sha": "9f025b431746b48e",
     "claim-sha": "c546f43cfd21b552",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/lfa.go::selectLFA",
-    "producer-sha": "74837ae59fde8918",
-    "break": "body of selectLFA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "68e7170fb2566881",
+    "break": "line 315: \"c.forwardCost \u003e= MaxLinkMetric\" -\u003e \"c.forwardCost \u003e= MaxLinkMetric-1\""
   },
   {
     "rid": "RFC5286-x-2",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/spf/rfc5286_costed_out_test.go::TestRFC5286CostedOutLinkMetric",
     "unit-sha": "9f025b431746b48e",
     "claim-sha": "34614e83586e485c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/lfa.go::selectLFA",
-    "producer-sha": "74837ae59fde8918",
-    "break": "body of selectLFA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "68e7170fb2566881",
+    "break": "line 315: \"c.forwardCost \u003e= MaxLinkMetric\" -\u003e \"c.forwardCost \u003e MaxLinkMetric\""
   }
 ]

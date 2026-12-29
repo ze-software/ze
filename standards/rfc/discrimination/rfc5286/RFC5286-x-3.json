@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/spf/rfc5286_costed_out_test.go::TestRFC5286AllReverseLinksCostedOut",
     "unit-sha": "af295735335e7131",
     "claim-sha": "2e60dbcf2431d222",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/lfa.go::selectLFA",
-    "producer-sha": "74837ae59fde8918",
-    "break": "body of selectLFA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/lfa.go::reverseP2PCost",
+    "producer-sha": "a777d34768a15460",
+    "break": "line 552: \"c \u003c best\" -\u003e \"c \u003c best \u0026\u0026 best == LSInfinity\""
   },
   {
     "rid": "RFC5286-x-3",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/spf/rfc5286_costed_out_test.go::TestRFC5286AllReverseLinksCostedOut",
     "unit-sha": "af295735335e7131",
     "claim-sha": "3e884b3c810d0972",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/lfa.go::selectLFA",
-    "producer-sha": "74837ae59fde8918",
-    "break": "body of selectLFA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "68e7170fb2566881",
+    "break": "line 322: \"c.reverseCost \u003e= MaxLinkMetric\" -\u003e \"c.reverseCost \u003e MaxLinkMetric\""
   },
   {
     "rid": "RFC5286-x-3",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286ReverseCostAllInfinite",
     "unit-sha": "2adf4f8485ba4b55",
     "claim-sha": "93d25d0fd839b9f9",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/lfa.go::selectLFA",
-    "producer-sha": "74837ae59fde8918",
-    "break": "body of selectLFA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/lfa.go::reverseP2PCost",
+    "producer-sha": "a777d34768a15460",
+    "break": "line 552: \"c \u003c best\" -\u003e \"c \u003c best \u0026\u0026 best == LSInfinity\""
   },
   {
     "rid": "RFC5286-x-3",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/spf/rfc5286_lfa_test.go::TestRFC5286ReverseCostAllInfinite",
     "unit-sha": "2adf4f8485ba4b55",
     "claim-sha": "66a29e7a38ce46c6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/lfa.go::selectLFA",
-    "producer-sha": "74837ae59fde8918",
-    "break": "body of selectLFA replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "68e7170fb2566881",
+    "break": "line 322: \"c.reverseCost \u003e= MaxLinkMetric\" -\u003e \"c.reverseCost == MaxLinkMetric\""
   },
   {
     "rid": "RFC5286-x-3",
@@ -49,10 +49,10 @@
     "unit": "internal/plugins/ospf/spf/rfc5286_transit_reverse_test.go::TestRFC5286TransitNeighborCostedOutReverseNotAlternate",
     "unit-sha": "e2fee2579dcda394",
     "claim-sha": "0c33e10e7d1a148e",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/lfa.go::reverseTransitCost",
-    "producer-sha": "42c1fa8a62dd0439",
-    "break": "body of reverseTransitCost replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/lfa.go::selectLFA",
+    "producer-sha": "68e7170fb2566881",
+    "break": "line 322: \"c.reverseCost \u003e= MaxLinkMetric\" -\u003e \"c.reverseCost \u003e MaxLinkMetric\""
   },
   {
     "rid": "RFC5286-x-3",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/ospf/spf/rfc5286_transit_reverse_test.go::TestRFC5286TransitNeighborFiniteReverseIsAlternate",
     "unit-sha": "69ff0e067c93bcc6",
     "claim-sha": "55a844fab7fc339d",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/spf/lfa.go::reverseTransitCost",
-    "producer-sha": "42c1fa8a62dd0439",
-    "break": "body of reverseTransitCost replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/spf/lfa.go::neighborLinks",
+    "producer-sha": "9a9304bd098ea660",
+    "break": "line 476: \"reverseTransitCost(g, other, nw)\" -\u003e \"reverseP2PCost(g, other, root)\""
   }
 ]
