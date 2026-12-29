@@ -5,9 +5,9 @@
     "unit": "internal/component/ike/dataplane/rfc4301_sad_items_linux_test.go::TestRFC4301SADItemSequenceCounterIsThe32BitCounterNegotiated",
     "unit-sha": "52c16cddd0601007",
     "claim-sha": "16426da5fb571a60",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 252: \"state.ESN = p.ESN\" -\u003e \"state.ESN = true\""
   }
 ]

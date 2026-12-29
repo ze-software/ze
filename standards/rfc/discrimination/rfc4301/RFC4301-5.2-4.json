@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc4301_ike_bypass_forward_integration_linux_test.go::TestRFC4301IKESocketsCarryTheirOwnBypass",
     "unit-sha": "39ec09c5251385cd",
     "claim-sha": "db3d788ad55c5d6d",
-    "route": "revert",
-    "producer": "internal/component/ike/transport/bypass_linux.go::bypassIKESocket",
-    "producer-sha": "fc9559d3e3c6ac59",
-    "break": "body of bypassIKESocket replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/ike_socket_bypass_linux.go::BypassIKESocket",
+    "producer-sha": "cea2dbaa57b5157f",
+    "break": "line 68: \"range ikeSocketPolicyDirections {\" -\u003e \"range ikeSocketPolicyDirections[:1] {\""
   },
   {
     "rid": "RFC4301-5.2-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc4301_ike_bypass_forward_integration_linux_test.go::TestRFC4301TransitFromIKEPortIsNotBypassed",
     "unit-sha": "d808a0b4d807cda6",
     "claim-sha": "48aec2d668e882cf",
-    "route": "revert",
-    "producer": "internal/component/ike/transport/bypass_linux.go::bypassIKESocket",
-    "producer-sha": "fc9559d3e3c6ac59",
-    "break": "body of bypassIKESocket replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/unmatched.go::installUnmatchedEntries",
+    "producer-sha": "a909fcadfb4e526e",
+    "break": "line 209: \"policies, buildErr := unmatchedPolicies(family, action)\" -\u003e \"policies, buildErr := unmatchedPolicies(family, action); policies = append(policies, dataplane.SPParams{Src: anyNetFor(family), Dst: anyNetFor(family), Dir: dataplane.SADirOut, Action: dataplane.SPActionBypass, Role: dataplane.PolicyRoleOperator, Priority: 1, UpperProto: protoUDP, SrcPort: dataplane.ExactPortMatch(500)})\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc4301_spd_order_test.go::TestSpdOperatorOrdersOverlappingPeers",
     "unit-sha": "a8b937b5e88b321e",
     "claim-sha": "81ee05d9055619f9",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::childPolicies",
-    "producer-sha": "bfb8701f641d40ce",
-    "break": "body of childPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPairPolicy",
+    "producer-sha": "dfc6b1b2404e78bd",
+    "break": "line 1250: \"priority == 0\" -\u003e \"priority \u003e= 0\""
   },
   {
     "rid": "RFC4301-4.4.1-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc4301_spd_order_total_test.go::TestSPDPolicyEqualOrderOnOverlapRefused",
     "unit-sha": "3abd811b4e30cb23",
     "claim-sha": "fe54e5d68a68172c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/spd_order.go::spdOrderRefusals",
-    "producer-sha": "cd726d85f6a625f7",
-    "break": "body of spdOrderRefusals replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "1091543cd066e5ae",
+    "break": "line 79: \"a.Order != b.Order\" -\u003e \"a.Order == b.Order\""
   }
 ]

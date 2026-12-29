@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_sad_items_linux_test.go::TestRFC4301SADItemESPTransformsCarryAlgorithmAndKey",
     "unit-sha": "f371e425bd95a2a7",
     "claim-sha": "773ccfb2656aca25",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 365: \"p.AuthKey\" -\u003e \"p.EncKey\""
   },
   {
     "rid": "RFC4301-4.4.2.1-9",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/dataplane/rfc4301_sad_items_linux_test.go::TestRFC4301SADItemUnknownESPTransformIsRefused",
     "unit-sha": "3e58fd498315201c",
     "claim-sha": "aa8c8a3585408062",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmAuthName",
+    "producer-sha": "81704eaf672dbe8b",
+    "break": "line 1365: \"if !ok {\" -\u003e \"if !ok \u0026\u0026 false {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc4301_icmp_overlap_gate_test.go::TestICMPOverlapBypassTransitGate",
     "unit-sha": "6273c46634aaf5cb",
     "claim-sha": "2587756c2654df1e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/icmp_overlap.go::icmpErrorSides",
-    "producer-sha": "bc7813358a9e007f",
-    "break": "body of icmpErrorSides replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "86326b1935a0046f",
+    "break": "line 204: \"spdEntryHasTransit(*policy, true)\" -\u003e \"false\""
   },
   {
     "rid": "RFC4301-6.2-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc4301_icmp_overlap_test.go::TestICMPOverlapBypassEntryAccepted",
     "unit-sha": "d74ec4b11eb735b4",
     "claim-sha": "6fbf1e9aab4ac4f5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/icmp_overlap.go::refuseICMPErrorBypass",
     "producer-sha": "1685991d49a71626",
-    "break": "body of refuseICMPErrorBypass replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 145: \"!spansMeet(side.spans, remote)\" -\u003e \"len(side.spans) == 0\""
   },
   {
     "rid": "RFC4301-6.2-3",
@@ -49,10 +49,10 @@
     "unit": "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorsMapUnderDiscard",
     "unit-sha": "3c19b78af5f9c701",
     "claim-sha": "eeeaf16c05c70159",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/child.go::appendChildOutboundForwardPolicy",
     "producer-sha": "0d50ef0369492d55",
-    "break": "body of appendChildOutboundForwardPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1096: \"if samePolicyEntry(inbound, outbound) {\" -\u003e \"if samePolicyEntry(inbound, outbound) || true {\""
   },
   {
     "rid": "RFC4301-6.2-3",
@@ -60,10 +60,10 @@
     "unit": "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301ForwardedICMPErrorsMapUnderDiscard",
     "unit-sha": "3c19b78af5f9c701",
     "claim-sha": "3c35e8a8aa558d8a",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/unmatched.go::spdCatchAllEntries",
-    "producer-sha": "dba79b617194b7f9",
-    "break": "body of spdCatchAllEntries replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::installChildDataplane",
+    "producer-sha": "85ab12d26ad36a11",
+    "break": "line 532: \"isAEAD := prop.Encryption.IsAEAD()\" -\u003e \"isAEAD := prop.Encryption.IsAEAD(); if len(child.Selectors) == 1 { wide := child.Selectors[0]; wide.I.Net = anyNetFor(wide.I.Net.IP); child.Selectors = append(child.Selectors, wide) }\""
   },
   {
     "rid": "RFC4301-6.2-3",
@@ -71,9 +71,9 @@
     "unit": "internal/component/ike/engine/rfc4301_icmp_return_integration_linux_test.go::TestRFC4301LocalGeneratedICMPUsesReturnSA",
     "unit-sha": "94c0270a44ed53d7",
     "claim-sha": "8cf3ac6fcda2e92e",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams",
-    "producer-sha": "c29325070a803fea",
-    "break": "body of xfrmPolicyFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPairPolicy",
+    "producer-sha": "dfc6b1b2404e78bd",
+    "break": "line 1327: \"dir == dataplane.SADirOut \u0026\u0026 !child.SkipICMPErrorCheck\" -\u003e \"false \u0026\u0026 dir == dataplane.SADirOut \u0026\u0026 !child.SkipICMPErrorCheck\""
   }
 ]

@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryHoldsOneSelectorSet",
     "unit-sha": "f535dffbbb7b0a72",
     "claim-sha": "f52706e0fb2aafe4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
-    "producer-sha": "38c27713ddec4654",
-    "break": "body of parseSPDPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b5912a8b71a5f565",
+    "break": "line 409: \"pairs[0].RemotePrefix\" -\u003e \"pairs[0].LocalPrefix\""
   }
 ]

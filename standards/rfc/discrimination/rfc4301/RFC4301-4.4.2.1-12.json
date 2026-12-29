@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_sad_items_linux_test.go::TestRFC4301SADItemModeIsInstalled",
     "unit-sha": "f222e89f48fb4ca8",
     "claim-sha": "3b99293300d7d310",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 225: \"netlink.Mode(mode)\" -\u003e \"netlink.Mode(mode | 1)\""
   },
   {
     "rid": "RFC4301-4.4.2.1-12",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/dataplane/rfc4301_sad_items_linux_test.go::TestRFC4301SADItemUnknownModeIsRefused",
     "unit-sha": "689efb48703d85ab",
     "claim-sha": "aee43c9148f61297",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 204: \"if !ok {\" -\u003e \"if !ok \u0026\u0026 false {\""
   }
 ]

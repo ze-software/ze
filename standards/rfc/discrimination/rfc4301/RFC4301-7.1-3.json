@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc4301_protocol_any_sa_test.go::TestRFC4301ProtocolAnyChildSACarriesAnyPorts",
     "unit-sha": "2b0387265ad1b48f",
     "claim-sha": "fd1ff3613e3fecf7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/child.go::selectorPort",
     "producer-sha": "4c4b86bbd9da77ac",
-    "break": "body of selectorPort replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1699: \"dataplane.AnyPortMatch()\" -\u003e \"dataplane.ExactPortMatch(side.Port.Port)\""
   },
   {
     "rid": "RFC4301-7.1-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc4301_protocol_any_sa_test.go::TestRFC4301ProtocolAnyChildSARefusesAPort",
     "unit-sha": "5629435fb160f4c8",
     "claim-sha": "b789baac395aaa82",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/ts_narrow.go::acceptablePairs",
-    "producer-sha": "ea7a20e400a96a2f",
-    "break": "body of acceptablePairs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/ipsec/traffic_selector.go::ValidForProtocol",
+    "producer-sha": "d95209c462ed2278",
+    "break": "line 104: \"if protocolCarriesPorts(proto) {\" -\u003e \"if proto == 0 || protocolCarriesPorts(proto) {\""
   },
   {
     "rid": "RFC4301-7.1-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301ProtocolAnyEntryCarriesAnyPorts",
     "unit-sha": "fe0c4014f89ebad8",
     "claim-sha": "24ab698889eebb3e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
-    "producer-sha": "38c27713ddec4654",
-    "break": "body of parseSPDPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b5912a8b71a5f565",
+    "break": "line 243: \"AnyPort()\" -\u003e \"PortSelector{Form: PortSingle}\""
   },
   {
     "rid": "RFC4301-7.1-3",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301ProtocolAnyEntryRefusesAPort",
     "unit-sha": "f96a80fc730e8766",
     "claim-sha": "9548a2a28abac864",
-    "route": "revert",
-    "producer": "internal/component/ike/ipsec/spd_policy.go::protocolCarriesPorts",
-    "producer-sha": "c995bfa83ea080d1",
-    "break": "body of protocolCarriesPorts replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/ipsec/spd_policy.go::validate",
+    "producer-sha": "411d877c76d8ef85",
+    "break": "line 556: \"if !protocolCarriesPorts(p.Protocol) {\" -\u003e \"if !protocolCarriesPorts(p.Protocol) \u0026\u0026 p.Protocol != 0 {\""
   }
 ]

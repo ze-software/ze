@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/ipsec/rfc4301_spd_s_test.go::TestRFC4301SPDSEntryCarriesSelectorsSAControlsAndProtection",
     "unit-sha": "033842bf7b436dc8",
     "claim-sha": "d5ee6ce0ad119627",
-    "route": "revert",
-    "producer": "internal/component/ike/ipsec/config.go::parseSiteToSitePeer",
-    "producer-sha": "e4be0192c6a01692",
-    "break": "body of parseSiteToSitePeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/ipsec/config.go::parseSiteToSitePeerWithGroups",
+    "producer-sha": "0d187336f31c2712",
+    "break": "line 640: \"peer.Mode = mode\" -\u003e \"_ = mode\""
   },
   {
     "rid": "RFC4301-4.4.1-6",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/ipsec/rfc4301_spd_s_test.go::TestRFC4301SPDSEntryRefusesAMissingOrUnusablePart",
     "unit-sha": "e7dccbde2c0b9e02",
     "claim-sha": "9e7a2e409df924dc",
-    "route": "revert",
-    "producer": "internal/component/ike/ipsec/config.go::parseSiteToSitePeer",
-    "producer-sha": "e4be0192c6a01692",
-    "break": "body of parseSiteToSitePeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/yang/validator_instance.go::checkLeafrefInstance",
+    "producer-sha": "092db9674e4477b5",
+    "break": "line 354: \"; ok {\" -\u003e \"; ok || true {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_esp_null_linux_test.go::TestRFC4301ESPNullEncryptionWithIntegrityIsInstantiated",
     "unit-sha": "51332d1e73a1c04c",
     "claim-sha": "3513164965587ebc",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmEncName",
+    "producer-sha": "c7b49695c4001ffe",
+    "break": "line 1345: \"if !ok {\" -\u003e \"if !ok || algo == encAlgNull {\""
   },
   {
     "rid": "RFC4301-4.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_esp_null_linux_test.go::TestRFC4301ESPNullEncryptionWithoutIntegrityIsRefused",
     "unit-sha": "8afcd93903236fbd",
     "claim-sha": "c0ec2a3fa1262eb3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 358: \"if plan.Auth {\" -\u003e \"if plan.Auth \u0026\u0026 p.AuthAlgo != \\\"\\\" \u0026\u0026 p.AuthAlgo != \\\"none\\\" {\""
   },
   {
     "rid": "RFC4301-4.2-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/config_ipsec_test.go::TestIPsecESPRequiresIntegrity",
     "unit-sha": "effaf30cc29ec955",
     "claim-sha": "6e36c9ce2f401abc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/config_ipsec.go::validateIPsecInterface",
     "producer-sha": "30c3ee956902c48e",
-    "break": "body of validateIPsecInterface replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 138: \"if !ok {\" -\u003e \"if !ok \u0026\u0026 c.AuthAlgo != \\\"\\\" {\""
   },
   {
     "rid": "RFC4301-4.2-1",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/ospf/config_ipsec_test.go::TestIPsecESPRequiresIntegrity",
     "unit-sha": "effaf30cc29ec955",
     "claim-sha": "2aab61bb9fd843ca",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/config_ipsec.go::validateIPsecInterface",
-    "producer-sha": "30c3ee956902c48e",
-    "break": "body of validateIPsecInterface replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/config_ipsec.go::validateESPConfidentiality",
+    "producer-sha": "6c765386d4847d11",
+    "break": "line 194: \"if c.EncKey != \\\"\\\" {\" -\u003e \"if c.EncKey != \\\"\\\" || true {\""
   }
 ]

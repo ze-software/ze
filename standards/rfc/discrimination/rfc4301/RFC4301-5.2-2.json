@@ -60,10 +60,10 @@
     "unit": "internal/component/ike/engine/rfc4301_sad_selector_linux_test.go::TestRFC4301TransportModeInboundSADEntryDropsPacketsOutsideItsSelectors",
     "unit-sha": "62e327bd649a7cca",
     "claim-sha": "77ebe30c38d2fa34",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::installChildSA",
-    "producer-sha": "17aa3b0ab62f6479",
-    "break": "body of installChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPairPolicy",
+    "producer-sha": "dfc6b1b2404e78bd",
+    "break": "line 1263: \"pair.remote, pair.local\" -\u003e \"pair.local, pair.remote\""
   },
   {
     "rid": "RFC4301-5.2-2",
@@ -71,10 +71,10 @@
     "unit": "internal/component/ike/engine/rfc4301_sad_selector_linux_test.go::TestRFC4301TransportModeInboundSADEntryDropsPacketsOutsideItsSelectors",
     "unit-sha": "62e327bd649a7cca",
     "claim-sha": "9a4f8f68712a01de",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::installChildSA",
-    "producer-sha": "17aa3b0ab62f6479",
-    "break": "body of installChildSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPolicyPair",
+    "producer-sha": "803be5c1b1871596",
+    "break": "line 1206: \"selectorPort(local)\" -\u003e \"dataplane.AnyPortMatch()\""
   },
   {
     "rid": "RFC4301-5.2-2",
@@ -82,10 +82,10 @@
     "unit": "internal/component/ike/engine/rfc4301_sad_selector_linux_test.go::TestRFC4301TunnelModeInboundSelectorsAreEnforcedByTheStateSelector",
     "unit-sha": "e9b39df2e2b922af",
     "claim-sha": "1528d29cddc38066",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::appendChildPolicies",
-    "producer-sha": "a9aea6ecf80d69d5",
-    "break": "body of appendChildPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPairPolicy",
+    "producer-sha": "dfc6b1b2404e78bd",
+    "break": "line 1263: \"pair.remote, pair.local\" -\u003e \"pair.local, pair.remote\""
   },
   {
     "rid": "RFC4301-5.2-2",
@@ -93,9 +93,9 @@
     "unit": "internal/component/ike/engine/rfc4301_sad_selector_linux_test.go::TestRFC4301TunnelModeInboundSelectorsAreEnforcedByTheStateSelector",
     "unit-sha": "e9b39df2e2b922af",
     "claim-sha": "ff457bbf5e280f5a",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::appendChildPolicies",
-    "producer-sha": "a9aea6ecf80d69d5",
-    "break": "body of appendChildPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPolicyPair",
+    "producer-sha": "803be5c1b1871596",
+    "break": "line 1204: \"remote.Net\" -\u003e \"anyNetFor(remote.Net.IP)\""
   }
 ]

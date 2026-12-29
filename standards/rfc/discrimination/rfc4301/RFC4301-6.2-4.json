@@ -49,9 +49,9 @@
     "unit": "internal/component/ike/engine/rfc4301_forward_icmp_integration_linux_test.go::TestRFC4301ForwardedICMPUsesPayloadPolicy",
     "unit-sha": "226a775465c19523",
     "claim-sha": "a90685ec9896a4fd",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::spdTransitPolicies",
+    "producer-sha": "9cea2e091132a440",
+    "break": "line 258: \"gate.ICMPErrorPayload = gate.Dir == dataplane.SADirFwd\" -\u003e \"gate.ICMPErrorPayload = false\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_discard_linux_test.go::TestBypassPolicyIsNotBlocked",
     "unit-sha": "5c91517f7ba77f36",
     "claim-sha": "556cfdba92b50b13",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyAction",
-    "producer-sha": "610ae1d0993ef1c0",
-    "break": "body of xfrmPolicyAction replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "7e986d629fcc57c5",
+    "break": "line 957: \"netlink.XFRM_POLICY_ALLOW\" -\u003e \"netlink.XFRM_POLICY_BLOCK\""
   },
   {
     "rid": "RFC4301-7.4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_discard_linux_test.go::TestDiscardPolicyReachesTheKernelAsBlock",
     "unit-sha": "f6cc2559701b878b",
     "claim-sha": "9592d750c9b462a7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyAction",
-    "producer-sha": "610ae1d0993ef1c0",
-    "break": "body of xfrmPolicyAction replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "7e986d629fcc57c5",
+    "break": "line 961: \"netlink.XFRM_POLICY_BLOCK\" -\u003e \"netlink.XFRM_POLICY_ALLOW\""
   },
   {
     "rid": "RFC4301-7.4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_discard_linux_test.go::TestPolicyReadbackReportsDiscard",
     "unit-sha": "b7f1cfdec9fc9190",
     "claim-sha": "db30674c7b5901c1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::policyInfoFromKernel",
-    "producer-sha": "2352f700e11c77e7",
-    "break": "body of policyInfoFromKernel replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "4e5a8c5d939d8ac7",
+    "break": "line 1214: \"SPActionDiscard\" -\u003e \"SPActionProtect\""
   },
   {
     "rid": "RFC4301-7.4-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/ike/engine/rfc4301_spd_discard_test.go::TestBypassPolicyReachesTheBackendAsBypass",
     "unit-sha": "7452e1d2d7b9bf7f",
     "claim-sha": "676f7aaf3265b13f",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirection",
-    "producer-sha": "c4abed964f9eea9c",
-    "break": "body of spdPolicyDirection replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirectionPair",
+    "producer-sha": "f0d967589698e73e",
+    "break": "line 393: \"p.Action,\" -\u003e \"dataplane.SPActionDiscard,\""
   },
   {
     "rid": "RFC4301-7.4-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/ike/engine/rfc4301_spd_discard_test.go::TestDiscardPolicyReachesTheBackend",
     "unit-sha": "a4ed8830b59f53e7",
     "claim-sha": "85da92f71334b575",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirection",
-    "producer-sha": "c4abed964f9eea9c",
-    "break": "body of spdPolicyDirection replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirectionPair",
+    "producer-sha": "f0d967589698e73e",
+    "break": "line 393: \"p.Action,\" -\u003e \"dataplane.SPActionBypass,\""
   },
   {
     "rid": "RFC4301-7.4-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/ike/ipsec/rfc4301_spd_discard_test.go::TestSPDPolicyBypassIsNotADiscard",
     "unit-sha": "5523295b22454af7",
     "claim-sha": "48a6ff76aeb91bf5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
-    "producer-sha": "38c27713ddec4654",
-    "break": "body of parseSPDPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b5912a8b71a5f565",
+    "break": "line 255: \"dataplane.SPActionBypass\" -\u003e \"dataplane.SPActionDiscard\""
   },
   {
     "rid": "RFC4301-7.4-1",
@@ -82,9 +82,9 @@
     "unit": "internal/component/ike/ipsec/rfc4301_spd_discard_test.go::TestSPDPolicyCarriesTheDiscardDisposition",
     "unit-sha": "a9a11be6cefa5234",
     "claim-sha": "55a4639bb8a0c218",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
-    "producer-sha": "38c27713ddec4654",
-    "break": "body of parseSPDPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b5912a8b71a5f565",
+    "break": "line 257: \"dataplane.SPActionDiscard\" -\u003e \"dataplane.SPActionBypass\""
   }
 ]

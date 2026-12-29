@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc4301_bypass_return_test.go::TestRFC4301BypassReturnTrafficHasAnSPDIEntry",
     "unit-sha": "7ca1f4ac7e328f04",
     "claim-sha": "42e4962d9501cb6c",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyParams",
-    "producer-sha": "09525a3dcbb72c53",
-    "break": "body of spdPolicyParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyHasDirection",
+    "producer-sha": "e3a9d36099993a96",
+    "break": "line 117: \"d == ipsec.SPDDirIn || d == ipsec.SPDDirBoth\" -\u003e \"d == ipsec.SPDDirIn\""
   },
   {
     "rid": "RFC4301-4.4.1-11",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc4301_bypass_return_test.go::TestRFC4301BypassSPDIEntryIsNeverAnUnmirroredCopy",
     "unit-sha": "37a06fb6c9aa44c0",
     "claim-sha": "b3cc2b3d92d6cb07",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyParams",
-    "producer-sha": "09525a3dcbb72c53",
-    "break": "body of spdPolicyParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirectionPair",
+    "producer-sha": "f0d967589698e73e",
+    "break": "line 386: \"pair.RemotePrefix, pair.LocalPrefix\" -\u003e \"pair.LocalPrefix, pair.RemotePrefix\""
   },
   {
     "rid": "RFC4301-4.4.1-11",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc4301_spd_discard_test.go::TestSPDPolicyMirrorsTheInboundSelector",
     "unit-sha": "475a94494f156f48",
     "claim-sha": "ecf362aad43b412b",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyParams",
-    "producer-sha": "09525a3dcbb72c53",
-    "break": "body of spdPolicyParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirectionPair",
+    "producer-sha": "f0d967589698e73e",
+    "break": "line 386: \"pair.RemotePrefix, pair.LocalPrefix\" -\u003e \"pair.LocalPrefix, pair.RemotePrefix\""
   },
   {
     "rid": "RFC4301-4.4.1-11",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDPermitsEachDispositionInEachDatabase",
     "unit-sha": "4251c262c662103d",
     "claim-sha": "b7e48eb1dbf70827",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
-    "producer-sha": "38c27713ddec4654",
-    "break": "body of parseSPDPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b5912a8b71a5f565",
+    "break": "line 275: \"if !known {\" -\u003e \"if !known || direction == SPDDirIn {\""
   },
   {
     "rid": "RFC4301-4.4.1-11",
@@ -49,9 +49,9 @@
     "unit": "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDRefusesADispositionItDoesNotCarry",
     "unit-sha": "b64768ac797ba66a",
     "claim-sha": "6c01f348761485a0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
-    "producer-sha": "38c27713ddec4654",
-    "break": "body of parseSPDPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b5912a8b71a5f565",
+    "break": "line 256: \"case \\\"discard\\\":\" -\u003e \"case \\\"discard\\\", \\\"protect\\\", \\\"permit\\\":\""
   }
 ]

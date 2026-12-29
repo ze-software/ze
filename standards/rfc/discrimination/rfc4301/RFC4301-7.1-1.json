@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc4301_portless_test.go::TestRFC4301PortScopedSAIsNeverInstalledAsAnyPort",
     "unit-sha": "f286fae6731878ae",
     "claim-sha": "ec1b93bba0690840",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/child.go::selectorPort",
     "producer-sha": "4c4b86bbd9da77ac",
-    "break": "body of selectorPort replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1695: \"dataplane.ExactPortMatch(side.Port.Port)\" -\u003e \"dataplane.AnyPortMatch()\""
   },
   {
     "rid": "RFC4301-7.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc4301_portless_test.go::TestRFC4301TunnelSAPassesTrafficWithoutRegardToPorts",
     "unit-sha": "b00ecbc7d7067074",
     "claim-sha": "4f43c93e6fb42447",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::childPolicies",
-    "producer-sha": "bfb8701f641d40ce",
-    "break": "body of childPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::appendChildPolicies",
+    "producer-sha": "a9aea6ecf80d69d5",
+    "break": "line 1135: \"remote: child.TSRemote,\" -\u003e \"remote: child.TSRemote, localPort: dataplane.ExactPortMatch(0),\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc4301_inbound_steps_linux_test.go::TestRFC4301InboundClearPacketIsBypassedByTheSPDIEntryItMatches",
     "unit-sha": "57b814974e37b08c",
     "claim-sha": "666bf6b080aaf27f",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams",
-    "producer-sha": "02594c6a007f8840",
-    "break": "body of xfrmPolicyFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirectionPair",
+    "producer-sha": "f0d967589698e73e",
+    "break": "line 385: \"if dir == dataplane.SADirIn {\" -\u003e \"if dir == dataplane.SADirOut {\""
   },
   {
     "rid": "RFC4301-5.2-8",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/engine/rfc4301_inbound_steps_linux_test.go::TestRFC4301InboundClearPacketIsDiscardedByTheSPDIEntryItMatches",
     "unit-sha": "0208aa7c7d0d9dcd",
     "claim-sha": "4d211086fdc7e326",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams",
-    "producer-sha": "02594c6a007f8840",
-    "break": "body of xfrmPolicyFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirectionPair",
+    "producer-sha": "f0d967589698e73e",
+    "break": "line 393: \"p.Action,\" -\u003e \"dataplane.SPActionBypass,\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc4301_multicast_sa_linux_test.go::TestRFC4301MulticastSALookupRefusesAnUnconfiguredSPIOrGroup",
     "unit-sha": "27ccf0cd3d4d69fa",
     "claim-sha": "d606a9e79cb19d71",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecSA",
-    "producer-sha": "2c1b05c1421a4f8c",
-    "break": "body of buildIPsecSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 235: \"state.SADir = sadir\" -\u003e \"state.SADir = sadir; if p.Dst.Equal(net.ParseIP(\\\"ff02::6\\\")) { state.Dst = net.ParseIP(\\\"ff02::1\\\") }\""
   },
   {
     "rid": "RFC4301-4.1-6",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc4301_multicast_sa_linux_test.go::TestRFC4301MulticastSAsAreMappedBySPIAndGroup",
     "unit-sha": "f789a65f74260afe",
     "claim-sha": "e825bc9db955be9a",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecSA",
-    "producer-sha": "2c1b05c1421a4f8c",
-    "break": "body of buildIPsecSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 235: \"state.SADir = sadir\" -\u003e \"state.SADir = sadir; if p.Dst.Equal(net.ParseIP(\\\"ff02::6\\\")) { state.Dst = net.ParseIP(\\\"ff02::1\\\") }\""
   }
 ]

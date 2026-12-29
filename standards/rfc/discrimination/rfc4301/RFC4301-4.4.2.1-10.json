@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_sad_items_linux_test.go::TestRFC4301SADItemCombinedModeCarriesOneAEADTransform",
     "unit-sha": "b56457eab4ebc473",
     "claim-sha": "cdc8aabb00706f46",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 345: \"ICVLen: 128,\" -\u003e \"ICVLen: 64,\""
   },
   {
     "rid": "RFC4301-4.4.2.1-10",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/dataplane/rfc4301_sad_items_linux_test.go::TestRFC4301SADItemUnknownCombinedModeIsRefused",
     "unit-sha": "f824984e6ef49795",
     "claim-sha": "7eb4a153f3b0132a",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmAEADName",
+    "producer-sha": "be06aeb3301e312f",
+    "break": "line 1355: \"if !ok {\" -\u003e \"if !ok \u0026\u0026 false {\""
   }
 ]

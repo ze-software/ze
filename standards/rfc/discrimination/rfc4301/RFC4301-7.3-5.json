@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc4301_fragment_linux_test.go::TestRFC4301FragmentsOfACompliantPacketAreDelivered",
     "unit-sha": "51064e1719612baa",
     "claim-sha": "7e9beb4de3e7a139",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::appendChildPolicies",
-    "producer-sha": "a9aea6ecf80d69d5",
-    "break": "body of appendChildPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::appendChildReceivePolicies",
+    "producer-sha": "6d9defbe4ba24257",
+    "break": "line 908: \"child, dataplane.SADirIn)\" -\u003e \"child, dataplane.SADirFwd)\""
   },
   {
     "rid": "RFC4301-7.3-5",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc4301_fragment_linux_test.go::TestRFC4301FragmentsOfANonCompliantPacketAreDiscarded",
     "unit-sha": "81e41318d12b9408",
     "claim-sha": "cd8da674e59ecd0d",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::appendChildPolicies",
-    "producer-sha": "a9aea6ecf80d69d5",
-    "break": "body of appendChildPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPolicyPair",
+    "producer-sha": "803be5c1b1871596",
+    "break": "line 1204: \"remote:     remote.Net,\" -\u003e \"remote:     anyNetFor(remote.Net.IP),\""
   }
 ]

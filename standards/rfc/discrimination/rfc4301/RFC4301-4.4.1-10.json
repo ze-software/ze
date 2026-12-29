@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc4301_ordered_spd_linux_test.go::TestRFC4301OrderedInboundSearchAdmitsOnTheFirstRankedEntry",
     "unit-sha": "4b32ba4532105715",
     "claim-sha": "0cb90db7aa5eac1e",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::appendChildPolicies",
-    "producer-sha": "a9aea6ecf80d69d5",
-    "break": "body of appendChildPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPairPolicy",
+    "producer-sha": "dfc6b1b2404e78bd",
+    "break": "line 1312: \"child.ReqID\" -\u003e \"child.ReqID + 1\""
   },
   {
     "rid": "RFC4301-4.4.1-10",
@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/engine/rfc4301_ordered_spd_linux_test.go::TestRFC4301OrderedInboundSearchRefusesOnTheFirstRankedDiscard",
     "unit-sha": "3d2bad8451a2d2ee",
     "claim-sha": "2d4308443e530b9c",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirection",
-    "producer-sha": "c4abed964f9eea9c",
-    "break": "body of spdPolicyDirection replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::spdPolicyDirectionPair",
+    "producer-sha": "f0d967589698e73e",
+    "break": "line 402: \"p.Protocol\" -\u003e \"6\""
   },
   {
     "rid": "RFC4301-4.4.1-10",
@@ -49,10 +49,10 @@
     "unit": "internal/component/ike/engine/rfc4301_parallel_sa_linux_test.go::TestRFC4301ParallelSAsAreHeldToTheOneSharedPolicy",
     "unit-sha": "131fb4aa44c3f2cd",
     "claim-sha": "84be351fdce5df18",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::appendChildPolicies",
-    "producer-sha": "a9aea6ecf80d69d5",
-    "break": "body of appendChildPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPolicyPair",
+    "producer-sha": "803be5c1b1871596",
+    "break": "line 1204: \"remote.Net\" -\u003e \"anyNetFor(remote.Net.IP)\""
   },
   {
     "rid": "RFC4301-4.4.1-10",
@@ -60,9 +60,9 @@
     "unit": "internal/component/ike/engine/rfc4301_parallel_sa_linux_test.go::TestRFC4301ParallelSAsWithOneSelectorAreEachReceived",
     "unit-sha": "fcbd6fe8cf0659fe",
     "claim-sha": "b560bb6399497599",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/child.go::appendChildPolicies",
-    "producer-sha": "a9aea6ecf80d69d5",
-    "break": "body of appendChildPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/create_child.go::newChildSA",
+    "producer-sha": "91e4a774022cf888",
+    "break": "line 112: \"defaultReqID\" -\u003e \"spec.outSPI\""
   }
 ]

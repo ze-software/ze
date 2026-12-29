@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc4301_unmatched_test.go::TestRFC4301UnmatchedDiscardIsTheLastEntryOfEveryDatabase",
     "unit-sha": "b815b97c70561f22",
     "claim-sha": "df21a99dc511e365",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/unmatched.go::unmatchedPolicies",
-    "producer-sha": "b4dbc62580139331",
-    "break": "body of unmatchedPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/unmatched.go::spdCatchAllEntries",
+    "producer-sha": "dba79b617194b7f9",
+    "break": "line 101: \"action,\" -\u003e \"dataplane.SPActionBypass,\""
   },
   {
     "rid": "RFC4301-5-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc4301_unmatched_test.go::TestRFC4301UnmatchedNeverDiscardsWhatTheOperatorDidNotAskToDiscard",
     "unit-sha": "287a73e1ec63bf06",
     "claim-sha": "4a54ad89d25ec3f1",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/unmatched.go::unmatchedPolicies",
-    "producer-sha": "b4dbc62580139331",
-    "break": "body of unmatchedPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/unmatched.go::spdCatchAllEntries",
+    "producer-sha": "dba79b617194b7f9",
+    "break": "line 101: \"action,\" -\u003e \"dataplane.SPActionDiscard,\""
   },
   {
     "rid": "RFC4301-5-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/ipsec/rfc4301_unmatched_test.go::TestRFC4301UnmatchedLeafIsReadAsWritten",
     "unit-sha": "8cd4b34950440f60",
     "claim-sha": "49392eb499663437",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/config.go::parseUnmatched",
     "producer-sha": "f46c4916d1feb5c5",
-    "break": "body of parseUnmatched replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 134: \"SPActionDiscard\" -\u003e \"SPActionBypass\""
   },
   {
     "rid": "RFC4301-5-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/ipsec/rfc4301_unmatched_test.go::TestRFC4301UnmatchedLeafRefusesAnUnknownWord",
     "unit-sha": "793be48620c1bd18",
     "claim-sha": "5f99c39db6e6b4de",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/ipsec/config.go::parseUnmatched",
     "producer-sha": "f46c4916d1feb5c5",
-    "break": "body of parseUnmatched replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 142: \"case \\\"bypass\\\":\" -\u003e \"case \\\"bypass\\\", \\\"protect\\\":\""
   }
 ]

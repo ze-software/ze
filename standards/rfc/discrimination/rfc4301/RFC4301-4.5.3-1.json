@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/ipsec/rfc4301_gateway_test.go::TestRFC4301GatewayIsConfiguredForDestinationRanges",
     "unit-sha": "77cacf2d50815c2d",
     "claim-sha": "9fe6235926926052",
-    "route": "revert",
-    "producer": "internal/component/ike/ipsec/config.go::parseSiteToSitePeer",
-    "producer-sha": "e4be0192c6a01692",
-    "break": "body of parseSiteToSitePeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/ipsec/config.go::parseSiteToSitePeerWithGroups",
+    "producer-sha": "0d187336f31c2712",
+    "break": "line 718: \"peer.RemoteAddress = v\" -\u003e \"_ = v\""
   },
   {
     "rid": "RFC4301-4.5.3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/ipsec/rfc4301_gateway_test.go::TestRFC4301GatewayRefusesAMalformedDestinationRange",
     "unit-sha": "9f7e2f72effe5b50",
     "claim-sha": "3f6c4b16aaf51153",
-    "route": "revert",
-    "producer": "internal/component/ike/ipsec/traffic_selector.go::parseTrafficSelectors",
-    "producer-sha": "4bd41eb5c4d940b9",
-    "break": "body of parseTrafficSelectors replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/ipsec/traffic_selector.go::expandTrafficSelectorEntry",
+    "producer-sha": "928f15a14906a479",
+    "break": "line 356: \"if err != nil {\" -\u003e \"if err != nil { res, err = policygroup.ResolveStatic(leaf, []string{\\\"0.0.0.0/0\\\"}, groups) }; if err != nil {\""
   }
 ]

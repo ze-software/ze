@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/dataplane/rfc4301_sad_items_linux_test.go::TestRFC4301SADItemAntiReplayWindowIsInstalled",
     "unit-sha": "60d44f3c96a6c301",
     "claim-sha": "982f6829b718f82d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 249: \"int(p.ReplayWin)\" -\u003e \"32\""
   }
 ]

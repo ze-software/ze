@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_df_linux_test.go::TestXFRMStateCarriesTheDFTreatment",
     "unit-sha": "94a9dbb131c0afd6",
     "claim-sha": "7daba9e3d9f9f54a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmDFFlag",
     "producer-sha": "01639084dd4e863a",
-    "break": "body of xfrmDFFlag replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 507: \"return true, nil\" -\u003e \"return false, nil\""
   },
   {
     "rid": "RFC4301-4.4.2.1-14",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/dataplane/rfc4301_df_linux_test.go::TestXFRMStateRefusesDFItCannotExpress",
     "unit-sha": "5be92f066f31f80b",
     "claim-sha": "f10a9ce73a366f4a",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmDFFlag",
-    "producer-sha": "01639084dd4e863a",
-    "break": "body of xfrmDFFlag replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/dataplane/outer_header.go::outerHeaderTreatmentError",
+    "producer-sha": "93a1b28d7c48f473",
+    "break": "line 210: \"if p.Mode != ModeTunnel {\" -\u003e \"if p.Mode != ModeTunnel \u0026\u0026 false {\""
   }
 ]

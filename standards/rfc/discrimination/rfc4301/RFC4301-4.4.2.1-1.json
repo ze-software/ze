@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_sad_items_linux_test.go::TestRFC4301SADItemSPIIsTheNegotiatedValue",
     "unit-sha": "9dd3c29e2801ea6a",
     "claim-sha": "06fcc8dbf2a60dd5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 226: \"int(p.SPI),\" -\u003e \"int(p.SPI \u0026 0xffff),\""
   },
   {
     "rid": "RFC4301-4.4.2.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/ike/dataplane/rfc4301_sad_items_linux_test.go::TestRFC4301SADItemZeroSPIIsRefused",
     "unit-sha": "678601a87b68cd79",
     "claim-sha": "14f72ba2a1ca3059",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "441e308e8d5bb160",
+    "break": "line 213: \"if p.SPI == 0 {\" -\u003e \"if p.SPI == 0 \u0026\u0026 false {\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/ike/engine/rfc4301_sad_lifetime_action_test.go::TestRFC4301SADLifetimeHardTimeTerminatesTheSA",
     "unit-sha": "c26fddfec23a1d06",
     "claim-sha": "baea35d924574dae",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/established.go::maintainSA",
-    "producer-sha": "f64bc9d6bb5cdd6a",
-    "break": "body of maintainSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "0fce369784206468",
+    "break": "line 650: \"reason != \\\"\\\"\" -\u003e \"reason != \\\"\\\" \u0026\u0026 ps.pendingRekey != nil\""
   },
   {
     "rid": "RFC4301-4.4.2.1-11",
@@ -16,10 +16,10 @@
     "unit": "internal/component/ike/engine/rfc4301_sad_lifetime_action_test.go::TestRFC4301SADLifetimeSoftTimeReplacesTheSA",
     "unit-sha": "22594f6afd12a915",
     "claim-sha": "d3cb23c414038883",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/established.go::maintainSA",
-    "producer-sha": "f64bc9d6bb5cdd6a",
-    "break": "body of maintainSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/established.go::serviceChildRekeyTrigger",
+    "producer-sha": "e87f750d14f6a2d7",
+    "break": "line 824: \"childLT.softExpired(now)\" -\u003e \"childLT.hardExpired(now)\""
   },
   {
     "rid": "RFC4301-4.4.2.1-11",
@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc4301_sad_lifetime_test.go::TestRFC4301SADLifetimeIndicatesReplaceBeforeTerminate",
     "unit-sha": "51907360090f88c3",
     "claim-sha": "55eaa3178865d442",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/engine/rekey.go::newLifetimeState",
     "producer-sha": "16f87a9e362aa80d",
-    "break": "body of newLifetimeState replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1080: \"lifetime - rekeyLead\" -\u003e \"lifetime + rekeyLead\""
   },
   {
     "rid": "RFC4301-4.4.2.1-11",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc4301_sad_lifetime_test.go::TestRFC4301SADLifetimeTerminatesTheSAAtTheEndOfItsInterval",
     "unit-sha": "931046db1a30cefc",
     "claim-sha": "27f97030022d2dc6",
-    "route": "revert",
-    "producer": "internal/component/ike/engine/rekey.go::newLifetimeState",
-    "producer-sha": "16f87a9e362aa80d",
-    "break": "body of newLifetimeState replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/rekey.go::hardExpiryReason",
+    "producer-sha": "ac0a5bcb98d17ea1",
+    "break": "line 1250: \"!now.Before(ls.hardTime)\" -\u003e \"now.After(ls.hardTime)\""
   }
 ]

@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/engine/rfc4301_forward_icmp_integration_linux_test.go::TestRFC4301ForwardedICMPUsesPayloadPolicy",
     "unit-sha": "226a775465c19523",
     "claim-sha": "1be60843134d6b98",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/child.go::childPolicyPair",
+    "producer-sha": "803be5c1b1871596",
+    "break": "line 1204: \"remote:     remote.Net,\" -\u003e \"remote:     anyNetFor(remote.Net.IP),\""
   },
   {
     "rid": "RFC4301-6.2-5",
@@ -38,9 +38,9 @@
     "unit": "internal/component/ike/engine/rfc4301_forward_icmp_integration_linux_test.go::TestRFC4301ForwardedICMPUsesPayloadPolicy",
     "unit-sha": "226a775465c19523",
     "claim-sha": "e3f0fd6b8ee0dff9",
-    "route": "revert",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams",
-    "producer-sha": "ff2b495eb4b26154",
-    "break": "body of xfrmStateFromParams replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::spdTransitPolicies",
+    "producer-sha": "9cea2e091132a440",
+    "break": "line 258: \"gate.ICMPErrorPayload = gate.Dir == dataplane.SADirFwd\" -\u003e \"gate.ICMPErrorPayload = false\""
   }
 ]
