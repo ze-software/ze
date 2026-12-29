@@ -2,35 +2,35 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | ready |
 | Scope | protocol |
 | Priority | P3 |
 | Subsystem | ipsec |
-| Release reason | `spec-ipsec-spd-final-discard-vpp-ospf` (`696a90b448`) closed `RFC4301-4.4.1-3` whole across Linux XFRM, VPP bound-WAN SPD, and OSPFv3 RFC 4552 manual-key SPDs and closed both VPP and OSPFv3 gaps in `RFC4301-5.2-1` and `RFC4301-5.2-9`. Both `RFC4301-5.2-1` and `RFC4301-5.2-9` retain two narrowed operational `{gap}` windows governed by prior owner rulings (`unmatched bypass` and startup ruling 5c refusal window), which belong after the first release alongside IPsec's post-release conformance work. |
+| Release reason | `spec-ipsec-spd-final-discard-vpp-ospf` (`696a90b448`) closed `RFC4301-4.4.1-3` whole across Linux XFRM, VPP bound-WAN SPD, and OSPFv3 RFC 4552 manual-key SPDs and closed both VPP and OSPFv3 gaps in `RFC4301-5.2-1` and `RFC4301-5.2-9`. Both rows keep a `{gap}` for three windows. Only the start-up window is this spec's: under ruling 5c, a start goes on when the dataplane refuses the final entry. The two VPP windows are open in `spec-ipsec-vpp-final-entry-before-bind`. This work belongs after the first release, alongside IPsec's post-release conformance work. |
 | RFC gaps | RFC4301-5.2-1, RFC4301-5.2-9 |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-28 |
+| Updated | 2026-12-29 |
+
+Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
 Track and decide the remaining operational `{gap}` windows on `RFC4301-5.2-1` and `RFC4301-5.2-9` left open after `spec-ipsec-spd-final-discard-vpp-ospf` closed the VPP bound-WAN SPD and OSPFv3 RFC 4552 manual-key gaps:
 
 1. **Explicit `unmatched bypass` configuration: settled 2026-12-29, not a gap.** Under `vpn ipsec unmatched bypass` Ze installs a final BYPASS entry, so every inbound packet meets an SPD-I entry and the MUST has nothing left to discard (RULINGS R28; owner decision of 2026-10-20, `efea677e61`). `696a90b448` recorded it as an open gap, and no owner decision says so. `standards/rfc/corrections/rfc4301.md`, "Correction 2026-12-29", carries the record.
-2. **Open: startup catch-all refusal window (owner ruling 5c, 2026-11-20):** During daemon startup (`assertUnmatched` / `installUnmatchedAtStart` / `recordInterfaceCatchAllAtStart`), if the dataplane refuses catch-all installation, startup logs `doctor-ipsec-spd-catch-all-missing` and stays running with `ze signal restart` recovery until restart or reload, leaving an operational window where an unmatched inbound packet can be delivered.
+2. **Open, implemented by phases 1 to 4: startup catch-all refusal window (owner ruling 5c, 2026-11-20).** During daemon startup (`assertUnmatched` / `installUnmatchedAtStart` / `recordInterfaceCatchAllAtStart`), if the dataplane refuses catch-all installation, startup logs `doctor-ipsec-spd-catch-all-missing` and stays running until a restart of Ze or a commit that changes `vpn ipsec`, leaving an operational window where an unmatched inbound packet can be delivered.
+3. **Moved: VPP binds the WAN interface before the final entry is in.** `plan/post-release/features/spec-ipsec-vpp-final-entry-before-bind.md` owns it.
+4. **Moved: a VPP restart under a running Ze.** The same spec owns it.
+5. **Moved: a refused commit leaves its operator entries in force.** `plan/post-release/features/spec-ipsec-refused-commit-restores-the-spd.md` owns it, with everything else a refused commit or a failed backend switch leaves behind.
 
-3. **Open: VPP binds the WAN interface before the final entry is in** (found by the independent audit of 2026-12-29, read, not run). `SetPolicyInterface` binds the SPD holding the IKE BYPASS entries alone, and `assertUnmatched` installs the catch-all after it, so an inbound packet can cross in between. When `retryPolicyInterface` has the catch-all refused, it logs and the window stays open. No decision is owed: the final entry goes into the SPD before the bind, and a refused one leaves the interface unbound or is retried.
-4. **Open: a VPP restart under a running Ze** (same audit, read, not run). The committed IKE engine replays no SPD, so the new VPP holds no entry. The replay is being written under win9's spec (`vpp_restored.go`, uncommitted on 2026-12-29). It binds before it replays the catch-all, so it owes the order of item 3, and a failed replay owes a doctor finding.
-
-Items 3 and 4 are code in `internal/component/ike/dataplane` and `internal/component/ike/engine`. Item 2 needs a decision first.
-
-The startup window is a real gap in a MUST, so both rows keep their `{gap}`. Ruling 5c says a start never refuses the IPsec block, so closing it needs Thomas's decision:
+The startup window is a real gap in a MUST, so both rows keep their `{gap}`. Ruling 5c says a start never refuses the IPsec block. The options were:
 
 | Option | What an operator sees when the kernel refuses the final entry at boot | Does the MUST hold? |
 |--------|------------------------------------------------------------------------|---------------------|
 | Keep 5c as it is | Tunnels come up, clear traffic passes until a restart, `ze doctor` says so | No, disclosed gap |
-| Keep 5c and retry (proposed) | As above, and Ze tries again on a timer, so the window ends without a restart once the cause is gone | No, but the window is shorter |
+| Keep 5c and retry (decided) | As above, and Ze tries again on a timer, so the window ends without a restart once the cause is gone | No, but the window is shorter |
 | Reverse 5c | The IPsec block is refused: no tunnels, and clear traffic still passes, because no entry was installed | No |
 | Block by another mechanism | Traffic is dropped until the entry is in, the router's own SSH and BGP included | Yes |
 
@@ -39,19 +39,594 @@ The startup window is a real gap in a MUST, so both rows keep their `{gap}`. Rul
 - The worker that already follows interface addresses under the apply lock (`addressWorker`, `dynamic_wan.go`) owns the retry, so no second goroutine reaches the SPD and a retry never runs beside an apply.
 - While the start's record says the node-wide final entry, or a bound XFRM interface's own, is refused, the worker tries again every 10 seconds. With nothing refused the timer is not armed.
 - A retry keeps the start's rules: each entry the dataplane accepts stays in, and a refusal stops nothing else.
-- When the last refused entry goes in, the discard is recorded in force, `ze doctor` stops reporting it, and one log line says so. The operator entries the start had refused are tried after it, never before.
+- When the node-wide entry goes in, the discard is recorded in force, `ze doctor` stops reporting it, and one log line says so. The operator entries the start had refused are tried in the same pass, after it and never before. An interface's own final entry recovers apart, and holds nothing else back.
+- The retry installs no DISCARD while an entry of the running `vpn ipsec policy` is neither installed nor recorded as refused, because that discard could cut the operator off.
 - A repeated refusal with the same cause is logged once. A changed cause is logged again.
 - The log line and the doctor finding say that Ze tries again by itself, beside the cause to remove. They stop naming a restart as the only way out.
 - A commit that changes `vpn ipsec` behaves as today: it refuses itself when the entry cannot go in.
 
-| AC | Input | Expected |
-|----|-------|----------|
-| AC-1 | Start with a dataplane that refuses the final entry, then accepts it | With no commit, event or restart, the entry is installed, the discard is in force and the doctor finding is gone |
-| AC-2 | The dataplane keeps refusing with one cause | One Error line, the finding stays, tunnels stay up |
-| AC-3 | A bound XFRM interface's final entry is refused at start, then accepted | Same as AC-1 for that interface, its exemptions placed after its final entry |
-| AC-4 | A commit or the engine's stop while a retry is due | No retry runs beside the apply or after the stop |
-| AC-5 | A start with every entry accepted | No retry runs |
-
 Both rows keep `{gap}` after this: the window is shorter, not closed.
 
-Done means the retry is built and tested, items 3 and 4 are closed, and both rows and their audit verdicts say what the code then does. The code is in `internal/component/ike/engine`.
+**Scope.** This spec implements item 2 alone, in `internal/component/ike/engine`, plus one test-only backend. It changes no VPP dataplane code. The timer runs only on a backend with a node-wide SPD (Linux XFRM). On a backend that binds one interface (VPP), a final entry that goes in deletes any other entry with its selector, the PROTECT entries of a tunnel that negotiated the wildcard included. A timer there could break a running tunnel with no commit and no event. VPP keeps today's retry on address events (AC-8), and `spec-ipsec-vpp-final-entry-before-bind` owns its timer.
+
+Other sessions hold `health.go`, `register.go` and `health_applies_test.go` of the engine, and `standards/rfc/discrimination/rfc4301`. This spec plans no edit there.
+
+Done means the retry is built and tested, and both rows and their audit verdicts say what the code then does.
+
+## Required Reading
+
+### Architecture Docs
+- [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md` - "Following a dynamic WAN address": the address worker
+  → Constraint: one goroutine drains the triggers, and every writer of `ikeEngineState` holds `applyMu`
+- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - Decisions and "SPD dispositions"
+  → Decision: a start never refuses the IPsec block over a final entry. It installs what it can, logs at Error, and `ze doctor` reports (5c)
+  → Constraint: an interface's final entry goes in before its exemptions, and no exemption goes in while it is refused
+- [ ] `docs/architecture/doctor-and-health-checks.md` - `ipsec-spd-install`, a runtime check
+  → Constraint: `fix` is the command alone, and the message carries the rest
+- [ ] `docs/guide/ipsec.md` - "When the entry is not there" and "Route-based tunnels under `discard`"
+  → Constraint: both name a restart or a commit as the retry, which this work makes wrong
+
+### RFC Summaries (Scope: protocol)
+- [ ] `standards/rfc/short/rfc4301.md` - `RFC4301-5.2-1`, `RFC4301-5.2-9`
+  → Constraint: both MUSTs stay `{gap}`, because the window is shorter and not closed
+
+**Key insights:**
+- `installUnmatchedAtStart`, `assertUnmatched` and `placeXFRMInterfaceEntries` already do one retry. Only the timer, the log rule and the order around them are missing.
+- A full interface pass also logs guard and exemption refusals, so it must not run every 10 seconds.
+- An entry's record must leave only when the entry is in, or when the running configuration no longer needs it.
+
+## Current Behavior (MANDATORY)
+
+**Source files read:**
+- [ ] `internal/component/ike/engine/dynamic_wan.go` - `addressWorker.run` is one goroutine with one select loop. `followAddress` takes `applyMu` and does nothing before the first apply. It logs an interface refusal at Error on every event and records nothing
+- [ ] `internal/component/ike/engine/apply.go` - At a start, `applyConfigLocked` installs the node-wide entry, then the interface entries, then the operator entries, and kicks the worker last. On a reload the interface entries go in first, then the operator entries, then the node-wide entry. `assertUnmatched` logs at Error on each refused start-phase call. `retryPolicyInterface` acts only on a backend that binds one interface. It tries the refused operator entries even when the final entry was refused again. `shutdown` waits for the worker before `releaseSPD`
+- [ ] `internal/component/ike/engine/spd_policy.go` - `reconcileSPDPolicies` puts the new form of an edited operator entry in before it removes the old one
+- [ ] `internal/component/ike/engine/unmatched.go` - `installUnmatchedAtStart` tries every entry, keeps the accepted ones and joins the refusals in a fixed order. On a reload `installUnmatchedEntries` stops at the first refusal and leaves the entries it already wrote. `unmatchedStartRefusal` says that a restart installs the entry
+- [ ] `internal/component/ike/engine/unmatched_xfrm_interface.go` - `planXFRMInterfaceEntries` warns on every failed read. `placeXFRMInterfaceEntries` tries what is not held, and answers for each interface the last refusal met in map order. It deletes the record of each interface this pass did not refuse
+- [ ] `internal/component/ike/engine/doctor_spd_install.go` - `answerSPDInstall` reads the records under `applyMu`
+- [ ] `internal/component/ike/engine/register.go` - `runEngine` starts the worker before the first apply
+- [ ] `internal/component/ike/dataplane/recording_spd_refused_zetest.go` - a test-only backend that refuses one operator entry, for a `.ci`
+
+**Confirmed defects:**
+- An interface that a pass could not read is not in that pass's refusals, so its record is deleted and the doctor finding goes, although the entry is not in.
+- A commit whose candidate no longer binds the interface deletes the record in its install pass. A later refusal of that commit leaves the old configuration running with no finding.
+
+**Behavior to preserve:**
+- A refused final entry refuses a commit that changes `vpn ipsec`, with today's text.
+- The `Fix` value of both start refusals, the doctor code `doctor-ipsec-spd-catch-all-missing` and the check `ipsec-spd-install`.
+- A start with no dataplane loaded is refused.
+- An address event still moves peers, exemptions and guards as today.
+
+**Behavior to change:**
+- On Linux XFRM, a refused final entry is tried again every 10 seconds until it is in.
+- One cause makes one line, on the timer and on address events alike.
+- Both start refusals say that Ze tries again, on a backend where the timer runs. The record survives a pass that did not install the entry.
+- A timed retry that installs the node-wide final entry then tries the refused operator entries, in the same pass.
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| Address worker | `dynamic_wan.go` `addressWorker.run` | One goroutine: address triggers, a watch retry timer, a name refresh ticker | Extends: one more timer in the same select loop |
+| Start-phase install of the node-wide entry | `apply.go` `assertUnmatched`, `unmatched.go` `installUnmatchedAtStart` | Installs what goes in, records or clears `unmatchedRefused`, answers whether it is in force | Extends: the retry calls it, and it logs only a new or changed cause |
+| Bind retry | `apply.go` `retryPolicyInterface` | On address events, for a backend that binds one interface: binds, asserts the final entry, tries operator entries | Does not apply: the timer is not armed on such a backend, and its address event keeps today's order. `spec-ipsec-vpp-final-entry-before-bind` owns both |
+| Interface entry pass | `unmatched_xfrm_interface.go` `planXFRMInterfaceEntries`, `placeXFRMInterfaceEntries` | Reads the bound interfaces, places final entries, then guards and exemptions | Extends: the same pass with a filter for the final entries of the recorded interfaces |
+| Refusal records | `apply.go` `unmatchedRefused`, `interfaceCatchAllRefused`, `spdRefused` | Hold what the start could not install, for the doctor | Extends: they also arm the timer and hold the last logged cause |
+| Operator entry retry | `apply.go` `retryRefusedSPDPolicies` | Tries each refused operator entry once | Extends: also called on Linux, right after a timed retry installs the node-wide final entry |
+| Runtime doctor check | `doctor_spd_install.go` `answerSPDInstall` | Reports each record | Extends: text only, no new code or check |
+| Test-only recording backends | `dataplane/recording_spd_refused_zetest.go` | Refuse one install for a `.ci`, absent from a shipped build | Extends: one more backend, which refuses final entries at first |
+| Reconcile and undo of the operator entries on a reload | `spd_policy.go` `reconcileSPDPolicies`, `undoSPDInstall` | Installs the new forms, removes the old ones, and takes back its own writes when one is refused | Does not apply: `spec-ipsec-refused-commit-restores-the-spd` owns what a refused commit leaves in place |
+| VPP restart replay and bind order | `dataplane/vpp_policy.go`, `dataplane/vpp_restored.go` | Bind, then install | Does not apply: `spec-ipsec-vpp-final-entry-before-bind` owns both |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Following a dynamic WAN address | `// Design:` page of `dynamic_wan.go`, changed by this spec | "`dynamic_wan.go` holds the address worker." | agrees | The timer is a case of the same loop, and no goroutine is added |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | Same page | "The IPsec engine (the `ike` plugin) runs inside the daemon only, for now" | agrees | The retry runs in the engine, inside the daemon |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Decisions | `// Design:` page of the SPD files, changed by this spec | "**A catch-all that fails to install at boot follows the start-up rule.**" | agrees | The start still installs what it can, logs, reports and refuses nothing. The retry follows it |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | SPD dispositions | Same page | "The address worker has no commit to refuse, so it logs the error, and the next apply retries." | departs | On Linux XFRM the worker retries on its own timer, and logs one cause once |
+| `docs/architecture/doctor-and-health-checks.md` | Every finding names the command that fixes it | Page of the check this spec rewords | "A doctor diagnostic carries `fix`: the command or config statement the operator runs to clear the problem, alone and with no label" | agrees | `Fix` is unchanged. The retry is stated in the message |
+| `docs/architecture/doctor-and-health-checks.md` | The phase decides what a check may read | Same page | "the reload whose catch-all goes in clears it." | departs | A timed retry on Linux XFRM, or an address event, clears it too |
+| `docs/guide/ipsec.md` | When the entry is not there | `// Design:` page of engine files, changed by this spec | "kernel's answer and a restart of Ze (`sudo systemctl restart ze` under ze.service, otherwise `ze signal stop`, then start ze again the way it was started) as the retry." | departs | On Linux XFRM, Ze is the retry, every 10 seconds. The restart stays the fix for a missing capability, during a hold (AC-13), and on VPP |
+| `docs/guide/ipsec.md` | Route-based tunnels under `discard` | Same page | "An interface address change meets the same failure with no commit to refuse, so the daemon logs it as an error and the next commit fails until the entry goes in." | departs | The daemon also records it for `ze doctor` and tries again every 10 seconds |
+| `docs/architecture/system-architecture.md` | Facts | The Linux proof relies on it | "`golang.org/x/sys/unix.Capset` and `unix.Prctl` invoke single-thread `RawSyscall`/`Syscall6` on Linux, whereas Go's `syscall.Setgroups`, `syscall.Setgid`, and `syscall.Setuid` apply across all OS threads through `syscall.AllThreadsSyscall`." | agrees | The test changes the capabilities of its own locked thread only |
+| `docs/architecture/system-architecture.md` | Facts | same | "Linux's `cap_capset` requires `new->cap_inheritable` to be a subset of `old->cap_inheritable \| old->cap_bset` unconditionally (even with `CAP_SETPCAP`), requires `new->cap_inheritable` to be a subset of `old->cap_inheritable \| old->cap_permitted` without `CAP_SETPCAP`, requires `new->cap_permitted` to be a subset of `old->cap_permitted`, and requires `new->cap_effective` to be a subset of `new->cap_permitted`." | agrees | The test drops the effective bit and keeps the permitted one, so it can raise the effective bit again |
+| `standards/rfc/short/rfc4301.md` | Compliance Checklist | Governing standard of the SPD code | "[RFC4301-5.2-1] [MUST] Since the SPD-I is just a part of the SPD, if a packet that is looked up in the SPD-I cannot be matched to an entry there, then the packet MUST be discarded. (§4.4.1)" | agrees | The retry installs the entry that discards. Until it is in, the row keeps its disclosed `{gap}` |
+| `standards/rfc/short/rfc4301.md` | Compliance Checklist | same | "[RFC4301-5.2-9] [MUST] (No SAs are created in response to receipt of a packet that requires IPsec protection; only BYPASS or DISCARD cache entries can be created this way.) If there is no match, discard the traffic. (§5.2)" | agrees | Same as the row above |
+| `docs/architecture/core-design.md` | Design decisions | Anchored to engine files | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start" | agrees | A refused final entry still refuses no start, and the log and `ze doctor` still name it |
+| `docs/architecture/core-design.md` | Design decisions | same | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | No commit check changes. The retry uses the dataplane that is loaded |
+| `docs/architecture/core-design.md` | Design decisions | same | "by one verdict that is the same at each" | agrees | No verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | same | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | No firewall change |
+| `docs/architecture/core-design.md` | Design decisions | same | "Every data-plane selector names the plane it programs" | agrees | No selector changes. The test backend is not in a shipped build |
+| `docs/architecture/core-design.md` | Design decisions | same | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | No BGP change |
+| `docs/architecture/core-design.md` | Design decisions | same | "Egress export chains configure next-hop rewriting through one underlying" | agrees | No BGP change |
+| `docs/architecture/core-design.md` | Design decisions | same | "are BGP engine steps compiled into" | agrees | No BGP change |
+| `docs/architecture/core-design.md` | Design decisions | same | "use standard last-write-wins folding" | agrees | No BGP change |
+| `docs/architecture/core-design.md` | Design decisions | same | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | No BGP change |
+| `docs/architecture/core-design.md` | Design decisions | same | "applies only to forwarded routes and preserves the originator-chosen next hop" | agrees | No BGP change |
+| `docs/architecture/core-design.md` | Design decisions | same | "Every automatic filter-chain member Ze inserts" | agrees | No filter change |
+| `docs/architecture/core-design.md` | Design decisions | same | "is superseded for the start: ze starts, that feature stays off" | agrees | No start mismatch handling changes |
+| `docs/architecture/core-design.md` | Design decisions | same | "The two rows of 2026-11-26 above hold for the additional services only." | agrees | No boot rule changes |
+| `docs/architecture/core-design.md` | Design decisions | same | "Each plugin registers its own implied entry in" | agrees | The registration of `ike` is not edited |
+| `docs/architecture/core-design.md` | Design decisions | same | "ze keeps only the management plane running" | agrees | No boot failure handling changes |
+| `docs/architecture/core-design.md` | Design decisions | same | "Keep existing plugin failure handling." | agrees | It is kept |
+| `docs/architecture/core-design.md` | Design decisions | same | "reaches the peers without the reactor lock" | agrees | No reactor change |
+| `docs/architecture/core-design.md` | Design decisions | same | "The two reactor commands that write to a peer's session under the reactor lock" | agrees | No reactor change |
+| `docs/architecture/core-design.md` | Design decisions | same | "An incomplete BGP peer definition, an undecodable peer family" | agrees | No BGP change |
+| `docs/architecture/core-design.md` | Design decisions | same | "An accepted configuration commit retries every BGP neighbour" | agrees | No BGP change |
+| `docs/architecture/core-design.md` | Design decisions | same | "are leaf-lists, so the config editor adds, removes and places one member at a time" | agrees | No firewall change |
+| `docs/architecture/core-design.md` | Design decisions | same | "Table-0 MPLS ingress pushes flow through" | agrees | No MPLS or RIB change |
+| `docs/architecture/core-design.md` | Design decisions | same | "Built-in profiles that exist only in tests." | agrees | No authorization change |
+| `docs/architecture/core-design.md` | Design decisions | same | "A BGP prefix-list entry may name an address group" | agrees | No BGP change |
+| `docs/architecture/core-design.md` | Design decisions | same | "Ze accepts by default a second BGP session" | agrees | No BGP change |
+| `docs/architecture/core-design.md` | Design decisions | same | "Ze never starts with a policy route" | agrees | No policy route change |
+| `docs/architecture/core-design.md` | Design decisions | same | "stand with the earlier-configuration start path: a service that fails a post-parse check" | agrees | A refused install is not a refused configuration text, so no earlier configuration runs |
+| `docs/architecture/core-design.md` | Design decisions | same | "By default a long-lived stale route is to be withheld" | agrees | No BGP change |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | Anchored to `health.go` | "starts each declared external program in query mode, never its run loop" | agrees | No configuration parse changes |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | same | "runs as one VRF-aware process serving all network instances" | agrees | No routing plugin changes |
+| `docs/architecture/api/process-protocol.md` | Design decisions | Anchored to `register.go` | "Every engine operation names the message it carries" | agrees | No engine operation is added |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | Event delivery does not change. The worker's one-slot trigger carries no event content |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same | "At boot, a plugin that only an optional dependency edge loads" | agrees | No plugin boot rule changes |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same | "Narrow exception to the 2026-11-23 bus-filter profile rule" | agrees | No grant changes |
+| `docs/architecture/testing/interop.md` | Design decisions | Page of the test trees | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | No interop scenario is added |
+| `docs/architecture/testing/interop.md` | Design decisions | same | "End the historical 4.2 api-flow comparison" | agrees | No ExaBGP test changes |
+| `docs/architecture/testing/interop.md` | Design decisions | same | "Repair the scoped VPN helper startup race in spec #4." | agrees | That helper does not change |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | Anchored to engine files | "Static policy groups hold values without per-entry expiry." | agrees | No firewall set changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | same | "All firewall tables referencing a dynamic policy group share its learned addresses." | agrees | No firewall set changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | same | "Refresh the shared expiry of a learned address on each successful insertion." | agrees | No firewall set changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | same | "The 2026-12-13 cross-table row above is narrowed" | agrees | No firewall set changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | same | "group entries and remaining timeouts across unrelated firewall reloads" | agrees | No firewall set changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | Anchored to engine files | "we should use/store the hash of the yang we pre-compiled" | agrees | No YANG changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A fresh download generates the built-in YANG cache on its first build." | agrees | No YANG changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The interactive CLI and config editor follow shell key conventions" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The YANG node that holds them MUST be defined by X's module" | agrees | No setting is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | No BFD change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Standardize all BFD clients on the BGP form" | agrees | No BFD change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "offers adoption when it opens" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The adoption offer is by identity (account and origin)." | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A separate permission string for adoption" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Only the sessions of the same user and the same origin are offered" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The config editor's session verbs are verb first" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The allow and deny source lists of a service are checked by the service itself" | agrees | No source list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "WireGuard, whose socket the kernel holds" | agrees | No WireGuard change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "is Ze's one named list of addresses and prefixes" | agrees | Operator entries keep their group expansion. A retry installs what the start expanded |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Refuse the commit: a deny, drop or reject rule that names an empty address group" | agrees | No commit check changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "may stand alone in any address list and means nobody" | agrees | No address list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A deny, drop or reject rule whose own address list is the literal" | agrees | No address list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "is superseded where it refuses a blocking rule naming a group that holds" | agrees | No address list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Every named definition a config references by" | agrees | No named definition is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "An address group names each source of its members by the form of its entries" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A list may name a defined empty group alongside other members." | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Alternate names for these lists or their literal entries" | agrees | No group leaf changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Silently dropping an incompatible group from a mixed match" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The longest matching prefix wins across service" | agrees | No source list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Equal-length matches on both service lists deny access." | agrees | No source list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "A management access change that would lock out the committing session" | agrees | No commit confirmation changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "root against data-plane pruning at startup" | agrees | No pruning changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Investigate chained set lookups and XFRM marks" | agrees | The retry adds no limit on operator entries |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "An address group has at most one membership source among" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "accepts HTTP and HTTPS without a scheme warning" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "modifier for the complement of membership" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Refuse inversion on an empty placeholder or explicit" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The 2026-12-12 row above is narrowed under the Linux" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "2-tuples stay separate from unary" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "as a 6th mutually exclusive firewall-augmented membership source" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The two 2026-12-18 rows above are superseded where they add" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "When the same YANG structure or type is needed in two places" | agrees | No YANG changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "for the fixed MSS in firewall and policy routing rules" | agrees | No leaf changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Every service that contacts a configured server states the source address of its packets" | agrees | No source address changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The source address of the row above is set on each server" | agrees | No source address changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Ze has no built-in server." | agrees | No server is contacted |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "An IPsec peer that Ze connects to follows the source address rule of a server" | agrees | `local-address` does not change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Completion lists the well-known public DNS servers" | agrees | No completion changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "On a service that binds its own listeners" | agrees | No listener changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "root protection row above stands with the earlier-configuration start path" | agrees | No startup configuration choice changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "The shared draft of the session editor keeps the full text of every saved change" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Pending changes carry no numbers" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "When Ze cannot tell what the operator meant" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "An entry renamed, saved, and renamed again shows as two pending changes." | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "When you delete an entry in which a colleague had saved an edit" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "clears a shared draft that Ze cannot read" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "confirms a discard that Ze stopped" | agrees | No editor change |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | same | "Resuming a session that clashes with the current one" | agrees | No editor change |
+
+## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+
+### Entry Point
+- The configuration the daemon starts with (`OnConfigure`, start phase), whose final entry the dataplane refuses.
+- After that, the worker's 10 second timer. An address event and a commit stay entry points as today.
+
+### Transformation Path
+1. The start records each refused final entry and kicks the worker, as today.
+2. After each trigger and each timed retry, the worker reads the records under `applyMu`. With a refusal recorded and the timer not armed, it arms the timer for 10 seconds. On a backend that binds one interface (`RequiresPolicyInterface`) it never arms it. An armed timer is never reset, so frequent address events cannot hold it off.
+3. The timer fires. The worker takes `applyMu` for the whole pass and does the steps below. Before the first apply, with nothing recorded, or on a backend that binds one interface (a switch can happen while the timer is armed), it does nothing.
+4. Node-wide entry, if recorded as refused and not held (below): the pass calls `assertUnmatched` with the start phase, and `discardInForce` takes the answer.
+5. When step 4 put the node-wide entry in, the same pass writes one Info line and tries the refused operator entries once. If `unmatched` is unset, the start's line about the implicit discard follows, because the discard now cuts the router's own clear traffic. None of this waits for an interface.
+6. Interface final entries, for the recorded interfaces only. The pass reads each one and tries its final entries. It touches no exemption and no guard.
+7. When an interface's final entries all went in, one Info line names the interface, and one full interface pass places its guard and exemptions in the existing order.
+8. The next `ze doctor` reads the records and reports only what is still refused.
+
+An address event on Linux tries the interface entries, never the node-wide one, and ends with step 7 when an interface leaves the record. On a backend that binds one interface, `retryPolicyInterface` keeps its own order and recovery.
+
+**Hold after a refused commit.** A commit refused at the node-wide final entry has already replaced `installedSPD` and cleared `spdRefused`. A running bypass entry can then be neither in the dataplane nor in a record. A DISCARD installed by the timer would cut its traffic, SSH included, with nothing left to restore it.
+
+- Before step 4 installs a DISCARD, the pass compares `applied.Policies` with the two records. Each running entry must be in `installedSPD` in its running form, or be named in `spdRefused`.
+- When one is not, the pass installs no node-wide entry. The refusal stays recorded and the timer stays armed. The finding and one log line name the first such entry, say that a refused commit removed it, and give a restart of Ze as the way out.
+- The next accepted commit that changes `vpn ipsec` ends the hold, because it installs its own operator entries and then the final entry.
+- A BYPASS final entry is never held: it cuts nothing.
+
+When nothing is held, the retry also writes again, with the running disposition, any node-wide final entry the refused commit had rewritten. With no node-wide refusal recorded, those entries stay as the refused commit left them. `spec-ipsec-refused-commit-restores-the-spd` owns that, and it removes the need for the hold.
+
+**Timer states:**
+
+| State | Event | Next state |
+|-------|-------|------------|
+| Not armed | A trigger ends with a refusal recorded | Armed, 10 seconds |
+| Not armed | A trigger ends with nothing recorded, or on a backend that binds one interface | Not armed |
+| Armed | A trigger ends, whatever is recorded | Armed, same deadline |
+| Armed | The timer fires and a refusal stays recorded | Armed, 10 seconds |
+| Armed | The timer fires and nothing is recorded | Not armed |
+| Any | Stop | The loop ends, and the timer is stopped |
+
+**Record rules:**
+
+| Record | Written | Removed |
+|--------|---------|---------|
+| Node-wide refusal | The start phase and each retry, with the last cause | The whole final entry is in, by a retry or a commit |
+| Interface refusal | The start, each retry and each address event that meets a refusal | All final entries of that interface are in, or an adopted configuration no longer binds it |
+
+The record of the refused operator entries (`spdRefused`) keeps today's rules. A backend switch clears every record with the SPD it releases. Known Limitations covers a restore that then fails.
+
+A failed read removes nothing. The last read failure of each interface is kept to log one line for each cause.
+
+### Boundaries Crossed
+| Boundary | How | Verified |
+|----------|-----|----------|
+| Engine to dataplane | `dataplane.Dataplane` `InstallPolicy` and `RemovePolicyParams`, unchanged | No |
+| Engine to doctor | The existing runtime check answer, under `applyMu` | No |
+
+### Changed-Wire Census
+
+No wire format changes. The retry sends the XFRM requests the start already sends, with the same content. The doctor answer keeps its fields and its code, and only the message text changes.
+
+**Search evidence:** `catch-all-missing`, `restart of Ze installs` and `when the daemon started` searched in `internal/`, `test/`, `docs/`, `website/` and `features/`. Positive control: the producers `unmatchedStartRefusal` and `interfaceCatchAllStartRefusal` were found. No reader parses the message: the tests compare the `Fix` value and the "NOT in force" clause, which stay.
+
+### Integration Points
+- `addressWorker.run` - one more timer case
+- `followAddress` - shares the interface record rule, the log rule and the recovery step with the timed pass
+- `applyConfigLocked` - already kicks the worker after each adopted configuration, so `register.go` needs no edit
+
+### Architectural Verification
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers (data flows through the intended path) | Yes | Every install goes through the `Dataplane` interface |
+| No unintended coupling (components stay isolated) | Yes | One package changes, plus a test-only backend |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Existing Mechanisms, above |
+| Zero-copy preserved where applicable (refs, not copies) | N-A | No packet path |
+| Registration over hardcoding, outbound | Yes | The test backend registers as its siblings do. Nothing else registers |
+| Registration over hardcoding, inbound | Yes | No new name, code, command or leaf in a shipped build |
+
+## Risks & Assumptions
+
+### Assumptions
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-1 | Installing an accepted final entry again changes nothing | `xfrm_linux.go` `InstallPolicy` upserts; `ApplyForwardDefault` keeps its lease | A retry would disturb entries in force | `TestFinalEntryRetryInstallsAgainstTheKernel` | unvalidated |
+| A-2 | A Linux thread without the effective `CAP_NET_ADMIN` has its XFRM policy install refused with EPERM | The drop and the raise on one thread rest on the two Facts rows of `system-architecture.md`, and `dropResourceCapability` (`internal/core/projquota/quota_integration_linux_test.go`) already drops a capability that way. That the kernel checks the calling thread at each XFRM request is recalled, not read | The Linux proof needs another refusal | The same test settles it: it fails unless the start is refused with EPERM before the capability is raised again | unvalidated |
+| A-3 | The apply's kick always reaches the worker after the first apply | `applyConfigLocked` kicks last, and a full slot holds an equal trigger | The timer would not be armed | `TestFinalEntryRetriedAfterStart`, through the worker | unvalidated |
+### Risks
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|----------------------|
+| R-1 | A line is repeated every 10 seconds | More than one Error or Warn line in the AC-2 test | One cause, one line. The timed pass touches only recorded final entries |
+| R-2 | The cause compares as changed because refusals are met in map order | The AC-2 test fails on some runs | The entries of an interface are tried, and its cause kept, in a fixed order |
+| R-3 | Address events hold the retry off | An event every second, and no retry | An armed timer is not reset |
+| R-4 | A discard goes in long after the start and cuts the router's clear traffic with nothing said | The router loses BGP or SSH minutes after boot | The recovery line, and the implicit-discard line when `unmatched` is unset |
+| R-5 | A slow name lookup in the same loop delays a retry | A retry later than 10 seconds | Accepted: the interval is a minimum, and the lookup ends on stop |
+| R-6 | An interface deleted for good keeps its finding | The finding stays with no interface | Accepted: Ze cannot tell that its SPD has the entry. Unbinding the interface removes the finding. It holds back no operator entry (AC-12) |
+| R-7 | The retry installs a DISCARD while a running bypass entry is missing, and cuts the operator off | SSH is lost some seconds after a refused commit | The hold (AC-13) |
+
+## Blast Radius
+| Question | Answer |
+|----------|--------|
+| What breaks if this is wrong? | A final entry stays missing with no finding, or an operator bypass goes in above no final entry |
+| How is it reverted? | One commit revert for each phase. No configuration or stored state changes |
+| Who else touches this path? | `spec-ipsec-vpp-final-entry-before-bind` and `spec-ipsec-refused-commit-restores-the-spd`, which build on this retry, and the RFC 4301 discrimination work of another session |
+
+## Wiring Test (MANDATORY -- NOT deferrable)
+| Entry Point | → | Feature Code | Test |
+|-------------|---|--------------|------|
+| Daemon start with a refused final entry | → | The worker's timer case and the timed pass | `test/ipsec/ipsec-start-final-entry-retried.ci` |
+| Start-phase apply with a running worker | → | The same, over a fake dataplane | `TestFinalEntryRetriedAfterStart` |
+
+## Acceptance Criteria
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1 | Start with a dataplane that refuses the final entry, then accepts it | With no commit, event or restart, the entry is installed, the discard is in force, one Info line says so and the doctor finding is gone | Under `unmatched bypass` the entry is a bypass, so `discardInForce` stays false |
+| AC-2 | The dataplane keeps refusing with one cause, over several retries and address events | One Error line, the finding stays, tunnels stay up. A changed cause writes a second line. An interface that cannot be read writes one Warn line for each cause | Entries the dataplane accepted stay in: ruling 5c |
+| AC-3 | A bound XFRM interface's final entry is refused at start, then accepted | Same as AC-1 for that interface, its exemptions placed after its final entry | Other interfaces keep their entries and are not touched |
+| AC-4 | A commit or the engine's stop while a retry is due | No retry runs beside the apply or after the stop. The commit completes whole, and the retry runs after it on the new records. A stop returns after the worker ended, and the SPD is then released | A retry that already holds the lock finishes first: the lock orders them |
+| AC-5 | A start with every entry accepted | No retry runs: the start's installs are the only ones, and the timer stays unarmed | Address events still run their own pass |
+| AC-6 | A recorded interface cannot be read, or a commit that unbinds it is refused later in its apply | The record and the finding stay, and the retry goes on | An adopted configuration that no longer binds the interface removes both, because its SPD is no longer Ze's |
+| AC-7 | An address event meets a refused interface final entry (the interface came back under a new `if_id`) | The refusal is recorded, reported by the doctor and retried as in AC-3. Its text does not say "when the daemon started" | The event's other work goes on |
+| AC-8 | A backend that binds one interface refuses the final entry at start, then accepts it | No timed retry runs. The finding stays, and its text names the restart as today, not a retry. The next address event binds, installs the entry and clears the finding, as today | The window there is as long as today: `spec-ipsec-vpp-final-entry-before-bind` shortens it |
+| AC-9 | A commit that changes `vpn ipsec` while the dataplane still refuses | The commit is refused with today's text, the finding of the final entry stays and the retry goes on | What the refused commit leaves in place, its operator entries included: `spec-ipsec-refused-commit-restores-the-spd` owns it |
+| AC-12 | The start refused the node-wide entry, an interface's final entry and an operator bypass. The dataplane then accepts the first and the third, and the interface stays refused or cannot be read | One pass installs the node-wide entry, then the bypass. The Info line and, with `unmatched` unset, the implicit-discard line are written | The interface's finding stays, and its retry goes on |
+| AC-13 | The node-wide DISCARD is recorded as refused. A commit that sets `unmatched bypass` and deletes a running bypass entry is refused at the final entry. The dataplane then accepts everything | No timed pass installs the DISCARD. `ze doctor` keeps the finding, names the missing entry and gives the restart as its fix. The next accepted commit that changes `vpn ipsec` installs the final entry and clears the finding | Clear traffic passes until then, as today: the hold prefers that to cutting the operator off |
+
+AC-10 and AC-11 are not used here: the two follow-up specs quote those numbers from an earlier draft.
+
+## End-to-End User Stories
+| # | User does | Path through system | Test proving it works |
+|---|-----------|--------------------|-----------------------|
+| 1 | Boots a router whose kernel refuses the final entry for a moment | Config, start apply, record, timer, install, doctor clear | `ipsec-start-final-entry-retried.ci` |
+| 2 | Reads `ze doctor` while the entry is missing | Record, runtime check, message with the retry and the cause | `TestFinalEntryRefusalSaysZeTriesAgain` |
+## 🧪 TDD Test Plan
+
+### Unit Tests
+All are in `internal/component/ike/engine`. They use the existing fakes (`refusingSPDDP`, `failInterfaceCatchAllInstallDP`, `policyIfaceDP`, `stubXFRMInterfaceReads`). The interval is behind a test seam as `watchAddressTableFn` is, so no test waits 10 seconds. None carries an RFC requirement tag: both rows stay `{gap}`, and the discrimination records are held by another session.
+
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestFinalEntryRetriedAfterStart` | AC-1, for discard and bypass, through the worker | |
+| `TestFinalEntryRefusalLoggedOncePerCause` | AC-2, node-wide, interface and failed read, with a changed cause | |
+| `TestInterfaceFinalEntryRetriedAfterStart` | AC-3, with the install order | |
+| `TestFinalEntryRetryWaitsForTheApplyAndTheStop` | AC-4 | |
+| `TestNoFinalEntryRetryWhenNothingIsRefused` | AC-5 | |
+| `TestUnreadInterfaceKeepsItsFinalEntryFinding` | AC-6, both cases, and the removal on an adopted unbind | |
+| `TestAddressEventRecordsARefusedInterfaceFinalEntry` | AC-7 | |
+| `TestNoTimedRetryOnABoundInterfaceBackend` | AC-8: no timed install, the text with no retry in it, and recovery on an address event | |
+| `TestCommitStillRefusedWhileTheRetryRuns` | AC-9 | |
+| `TestOperatorEntriesFollowTheNodeWideEntry` | AC-12, with an interface refused and with one unreadable | |
+| `TestRetryHoldsTheDiscardWhileARunningEntryIsMissing` | AC-13: no DISCARD install, the finding and its text, the end of the hold; and a BYPASS final entry that is not held | |
+| `TestAddressEventsDoNotHoldTheRetryOff` | R-3 | |
+| `TestFinalEntryRefusalSaysZeTriesAgain` | The text of both start refusals; `Fix` unchanged | |
+### Boundary Tests (numeric inputs)
+| Field | Range | Last Valid | Invalid Below | Invalid Above |
+|-------|-------|------------|---------------|---------------|
+| None | The interval is a constant, and no input is numeric | N/A | N/A | N/A |
+
+### Functional Tests
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| `ipsec-start-final-entry-retried` | `test/ipsec/ipsec-start-final-entry-retried.ci` | The daemon starts, logs the refusal, installs the entry by itself after one real interval, lists it in `show vpn ipsec dataplane policy`, and `show doctor` no longer reports it | |
+| `TestFinalEntryRetryInstallsAgainstTheKernel` | `internal/component/ike/engine`, Linux, own user and network namespace | The real kernel refuses the final entry at the start, then takes it on a timed pass | |
+
+**What each one can prove.** No operator configuration makes the real kernel refuse the final entry at start and accept it later: the entry is a fixed wildcard, the backend upserts it, and no existing `.ci` or `_linux_test.go` does this. A process that lacks `CAP_NET_ADMIN` cannot be given it while it runs. So the proof has two halves:
+
+- The `.ci` drives the real daemon over a new test-only recording backend. It refuses the first install of each inbound final entry and accepts the next.
+- The Linux test drives the real kernel with the engine's own start and timed pass on one locked thread. The thread gives up its effective `CAP_NET_ADMIN`, the start is refused with EPERM, the thread takes the capability back, and the pass installs the entry. The worker goroutine is not in this test, because capabilities are per thread.
+
+### Interop Tests (Scope: protocol)
+| Scenario | Directory | Peer Daemon | What It Proves | Status |
+|----------|-----------|-------------|----------------|--------|
+| N-A | - | - | Nothing on the wire changes | |
+
+## Subsystems changed
+- `internal/component/ike/engine` - the timer, the timed pass, the record and log rules, the refusal texts
+- `internal/component/ike/dataplane` - one test-only recording backend and its registration, in files no session holds
+- `test/ipsec` - the functional test
+
+### Integration Checklist
+| Integration Point | Applies? | File / reason |
+|-------------------|----------|---------------|
+| YANG schema (new RPCs/config) | No | No leaf: the interval is a constant of this design |
+| YANG validation constraints | N-A | No leaf |
+| YANG custom validators | N-A | No leaf |
+| CLI commands/flags | No | None |
+| CLI grammar (keyword before value) | N-A | No command |
+| Editor autocomplete | N-A | No leaf |
+| Functional test for new RPC/API | N-A | No RPC. The `.ci` above covers the behavior |
+| Pipe completeness | N-A | No output added |
+| Env var registration | No | The seam is a test variable, not an environment value |
+| Doctor check for runtime dependencies | No | No new dependency |
+| Doctor code per problem class | Yes | Existing `doctor-ipsec-spd-catch-all-missing`, check `ipsec-spd-install`, runtime phase, for each refusal line. The recovery line is Info and carries no code. The Warn line of a failed interface read names the same code, because the final entry is what is missing |
+| Prometheus counters/metrics | No | The doctor finding carries the state |
+| BGP family surface (new SAFI / capability / attribute) | N-A | Not BGP |
+
+### Documentation Update Checklist (BLOCKING)
+| # | Question | Applies? | File to update |
+|---|----------|----------|---------------|
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | Recovery of an existing feature. The level stays |
+| 2 | Config syntax changed? | No | None |
+| 3 | CLI command added/changed? | No | None |
+| 4 | API/RPC added/changed? | No | None |
+| 5 | Plugin added/changed? | No | None |
+| 6 | Has a user guide page? | Yes | `docs/guide/ipsec.md`: "When the entry is not there" and "Route-based tunnels under `discard`". The VPP row there still calls `unmatched bypass` an open RFC 4301 gap, which item 1 settled: correct it. Two paragraphs there put the final entry before the operator entries, which is wrong for a reload today: "The catch-all is installed before the `policy` entries, the peers and the cookie threshold of the same configuration, so a refused apply leaves the previous entries and threshold in place", and the paragraph after it on the cost of that order. State the order of a start and of a reload apart, say that a refused commit can leave its `policy` entries in force, and keep the cost for the start. Limit the 10 second retry to the Linux kernel backend: on VPP the page says that an address event, a commit or a restart installs the entry. Describe the hold of AC-13 and its way out |
+| 7 | Wire format changed? | No | None |
+| 8 | Plugin SDK/protocol changed? | No | None |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4301.md`: the gap text of `RFC4301-5.2-1` and `RFC4301-5.2-9`, with their audit verdicts. The text limits the retry to Linux XFRM, and stops naming `ze signal restart`, which starts no new process |
+| 10 | Test infrastructure changed? | No | The test backend is described in its own file |
+| 11 | Adds, completes or removes something a comparison lists? | No | None |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/ike/ipsec-7-ikev2-engine.md` (the worker's timer), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (Decisions, "SPD dispositions"), `docs/architecture/doctor-and-health-checks.md` (`ipsec-spd-install`). "SPD dispositions" also says that a refused discard install "fails a reload before the operator's entries, the cookie threshold or any peer change". That is wrong today for the operator entries, which a reload reconciles first, as a later paragraph of the same section says. Correct it: only the cookie threshold and the peers are unchanged. Each of the three pages limits the timer to Linux XFRM and says what VPP waits for |
+| 13 | Route metadata keys added/changed? | No | None |
+| 14 | Prometheus counters added/changed? | No | None |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | None |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | The pages of rows 6 and 12; run `./le spec citation anchors` at implementation |
+| 17 | Existing docs show config/CLI/API examples for this area? | No | No example changes |
+
+### Public Pages (BLOCKING when an operator sees the change)
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | none: `catch-all` in `features/ikev2-engine.md` and `features/ipsec-cli-and-diagnostics.md` is in review notes only | Nothing | - |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md` | A restart or a commit is named as the retry, and the VPP row calls `unmatched bypass` a gap. Wrong before this work: the install order of a reload | 4 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | none: `catch-all` and `unmatched` searched | Nothing | - |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | none: `ipsec-spd-install`, `address worker` and `catch-all` searched | Nothing | - |
+| Wiki (`grep -il "<subject>" ../wiki/*.md`) | `../wiki/ipsec.md` | Follows `docs/guide/ipsec.md` | wiki sync |
+
+## Design presentation
+
+### What changes
+
+A router that boots while the kernel refuses its final IPsec entry now repairs itself. Ze tries again every 10 seconds, installs the entry when the cause is gone, and says so once. Until then `ze doctor` keeps the finding and says that Ze tries again. Tunnels stay up throughout, as ruling 5c requires. The configuration does not change. On VPP nothing changes yet: `spec-ipsec-vpp-final-entry-before-bind` adds the retry there.
+
+The retry is one more timer in the worker that already follows interface addresses:
+
+| Step | Who | What |
+|------|-----|------|
+| 1 | Start | Installs what it can and records the refused final entry |
+| 2 | Address worker, every 10 seconds | Takes the apply lock and tries the recorded entries |
+| 3 | Dataplane | Accepts or refuses |
+| 4 | Address worker | When the node-wide entry goes in, clears its record, logs once and tries the refused operator entries |
+| 5 | `ze doctor` | Reads the record |
+
+A commit refused in that state can still leave its own `vpn ipsec policy` entries behind, as today. `spec-ipsec-refused-commit-restores-the-spd` owns that. When such a commit took a running entry out, the retry holds the discard back, because the missing entry may be the one that lets SSH in. `ze doctor` names the entry and gives a restart as the fix.
+
+### Before and after
+
+1. The end of the "why" text in the log and in `ze doctor`, for a refused `unmatched discard`:
+   - Before: "Once it is gone, a restart of Ze installs the catch-all"
+   - After: "Ze tries again every 10 seconds, and installs the catch-all once the cause is gone"
+2. The `fix` line of the same finding: unchanged, for example `sudo systemctl restart ze`. A missing capability or kernel feature does need the restart.
+3. The log when the entry goes in:
+   - Before: nothing, because only a restart, or a commit that changes `vpn ipsec`, installed it
+   - After, at Info: "ike: the SPD catch-all is now installed, `vpn ipsec unmatched discard` is in force"
+4. `ze doctor` after the cause is gone:
+   - Before: `doctor-ipsec-spd-catch-all-missing` until the restart or the commit
+   - After: no finding, at most about 10 seconds later
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Keep 5c as it is, reverse 5c, or block by another mechanism | The decision of 2026-12-29; the table in Task gives the effects |
+| A goroutine of its own for the retry | A second writer of the SPD, with its own stop order |
+| Run the whole address pass every 10 seconds | It reads the WAN, re-checks sessions, and logs guard and exemption refusals each time |
+| Reset the timer on each address event | Frequent events would hold the retry off |
+| Run the timer on VPP too | The entry it installs would delete the PROTECT entries of a tunnel that negotiated the wildcard, with no commit and no event. The fix belongs to the VPP dataplane, which another session holds |
+| A supervisor that filters system calls, to make the real kernel path refuse under the real daemon | A large harness for what the two tests already prove together |
+
+### Documents departed from
+
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, "SPD dispositions": "The address worker has no commit to refuse, so it logs the error, and the next apply retries." After this work the page says that the worker records the refusal, logs one cause once and retries every 10 seconds.
+- `docs/architecture/doctor-and-health-checks.md`, "The phase decides what a check may read": "the reload whose catch-all goes in clears it." After this work the page says that a timed retry, an address event or a reload whose catch-all goes in clears it.
+- `docs/guide/ipsec.md`, "When the entry is not there": "kernel's answer and a restart of Ze (...) as the retry." After this work the page says that Ze tries again every 10 seconds, and that the restart is the fix for a missing capability or kernel feature.
+- `docs/guide/ipsec.md`, "Route-based tunnels under `discard`": "An interface address change meets the same failure with no commit to refuse, so the daemon logs it as an error and the next commit fails until the entry goes in." After this work the page adds that `ze doctor` reports it and that Ze tries again every 10 seconds.
+
+All four follow from the retry decided on 2026-12-29. Each new sentence is limited to the Linux kernel backend, and says that on VPP an address event, a commit or a restart installs the entry.
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| - | None open: the behavior was decided on 2026-12-29 | - | - |
+
+## Implementation Steps
+
+1. **Phase: Wiring (MANDATORY FIRST)** -- the test-only backend, the timer case and an empty timed pass
+   - Tests: `ipsec-start-final-entry-retried.ci`, `TestFinalEntryRetriedAfterStart`
+   - Verify: both fail because the pass installs nothing
+2. **Phase: Node-wide entry** -- the pass, the guard that keeps the timer off a backend that binds one interface, the log rule, the operator order, the hold and the recovery line
+   - Tests: AC-1, AC-2 (node-wide), AC-4, AC-5, AC-8, AC-9, AC-12 (with a fake interface refusal), AC-13, R-3
+   - Verify: tests fail → implement → tests pass, and the `.ci` passes
+3. **Phase: Bound XFRM interfaces** -- the filtered pass, the record rules, the fixed order, the read-failure line, address events
+   - Tests: AC-2 (interface), AC-3, AC-6, AC-7
+   - Verify: tests fail → implement → tests pass
+4. **Phase: Texts, pages and the kernel proof** -- both start refusals, the pages of the documentation rows, the gap text of both RFC rows, the Linux test
+   - Tests: `TestFinalEntryRefusalSaysZeTriesAgain`, `TestFinalEntryRetryInstallsAgainstTheKernel`
+   - Verify: the existing `Fix` comparisons pass with no edit
+
+### Critical Review Checklist
+| Check | What to verify for this spec |
+|-------|------------------------------|
+| Completeness | Every AC-N has an implementation, named by file and symbol |
+| Correctness | A record leaves only by the record rules. On Linux the timed retry installs a refused operator entry only in a pass that put the node-wide entry in, and an address event installs none. The timed retry installs no DISCARD while a running operator entry is missing from both records. The start does install them (ruling 5c), and a commit does so before its node-wide final entry, both as today |
+| Data flow | Every retry runs in the worker goroutine under `applyMu` |
+| Operator errors and doctor codes | Every refusal line names `doctor-ipsec-spd-catch-all-missing`, and `Fix` is unchanged |
+| Rule: `ai/rules/stale-comments.md` | The comments on `unmatchedRefused`, `interfaceCatchAllRefused`, `unmatchedStartRefusal`, `followAddress` and `addressWorker` describe the retry. The comment on `installUnmatched` ("ahead of the operator's entries") and the one on `reconcileSPDPolicies` ("which the apply installs first") are true of a start only: correct them with the pages |
+
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| The retry through the real daemon | `test/ipsec/ipsec-start-final-entry-retried.ci` |
+| The retry against the real kernel | `TestFinalEntryRetryInstallsAgainstTheKernel` |
+| Pages and gap text | The start refusals say "Ze tries again every 10 seconds" on Linux XFRM, and keep "a restart of Ze installs the catch-all" on a backend that binds one interface. Every page sentence about the retry names that limit. Both rows still carry `{gap}` and name the retry. Both pages give the install order of a reload |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| Fail-open state hidden | No path clears a finding while the entry is missing |
+| Resource use | One pass for each 10 seconds at most, and no log growth with one cause |
+| Order | On a retry, no bypass or exemption goes in ahead of the final entry it stands on |
+| Lockout | No timed pass puts a DISCARD in force while a running operator entry is missing with no record |
+
+### Failure Routing
+| Failure | Route To |
+|---------|----------|
+| Compilation error | Fix in the phase that introduced it |
+| Test fails for the wrong reason | Fix the test assertion or setup |
+| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
+| Functional test fails | Check the AC: wrong AC → DESIGN, correct AC → IMPLEMENT |
+| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
+
+## Design Insights
+
+- Taking back one part of a refused commit can cut traffic that the whole refused commit would not cut. That is why the undo is a spec of its own. This one only makes sure that the timer does no harm after a refused commit: it holds the DISCARD back.
+
+## Owned journal rows
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+
+## Key Design Decisions
+| Decision | Alternatives Considered | Rationale |
+|----------|------------------------|-----------|
+| The timed pass tries only the recorded final entries, and one full interface pass follows a success | The full pass each time | The full pass repeats guard and exemption lines, which AC-2 forbids |
+| Refused operator entries follow the node-wide entry, in the same pass | Wait until no final entry is refused | They stand on the node-wide entry alone. An interface that never comes back would hold them back for good, with the DISCARD in force |
+| Hold the DISCARD while a running operator entry is missing with no record | Install the missing entries in the pass; or wait for `spec-ipsec-refused-commit-restores-the-spd` | Installing them is a partial undo, which can leave the refused commit's forms beside them. The hold needs no undo, and that spec removes it |
+| An address event records its refusal in the start's record | A second record for events | The state is the same, so the finding and the retry must be too |
+## Known Limitations
+- Both RFC rows keep `{gap}`: until the entry goes in, the kernel delivers unmatched inbound packets. The two VPP windows are open in `spec-ipsec-vpp-final-entry-before-bind`.
+- A refused commit leaves in place what it changed before the refusal, its operator entries included. `spec-ipsec-refused-commit-restores-the-spd` owns it. This spec changes two points only, while the node-wide refusal is recorded: the timed retry writes the node-wide final entries again with the running disposition, and it holds a DISCARD back while a running operator entry is missing. During a hold, clear traffic passes and `ze doctor` says so.
+- A failed backend switch can leave no final entry with no finding and no retry. The same spec owns it, with the reason a record alone would do harm.
+- On VPP no timer runs, so the start-up window there lasts until an address event, a commit or a restart, as today. A final entry that goes in there deletes any other entry with its selector: an operator wildcard entry, or the PROTECT entries of a peer that negotiated the wildcard (`supersededSPDEntries`, read, not run). A commit and today's address event already do this. `spec-ipsec-refused-commit-restores-the-spd` owns that fix, and `spec-ipsec-vpp-final-entry-before-bind` adds the timer after it.
+- A bound interface that could not be read at the start was never refused, so no timer runs for it. The address worker reads it again on the next address or interface event, as today.
+- A refused exemption alone does not arm the timer: it fails closed, and it has its own finding.
+
+## RFC Documentation (Scope: protocol)
+
+The enforcing comments on `installUnmatchedEntries` and `placeXFRMInterfaceEntries` stay. The timed pass quotes RFC 4301 Section 5: "If no policy is found in the SPD that matches a packet (for either inbound or outbound traffic), the packet MUST be discarded."
+
+| RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
+|---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
+| RFC 4301 Sections 4.4.1 and 5.2 | `unmatched` unset or `discard`: an unmatched inbound packet is discarded. A start that cannot install the entry retries it | `unmatched bypass`: the packet meets a BYPASS entry | `TestFinalEntryRetriedAfterStart`, discard case | The same test, bypass case |
+
+## Checklist
+
+### Pre-Spec Verification (before the design is presented)
+- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [ ] `ai/INDEX.md` keyword table checked
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
+- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
+- [ ] No code snippets
+- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
+- [ ] Current Behavior and Data Flow sections completed
+- [ ] AC-N rows carry testable assertions
+- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
+- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
+- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
+
+### Goal Gates (MUST pass)
+- [ ] AC-1..AC-9, AC-12 and AC-13 all demonstrated
+- [ ] Every user story has a working path and a passing test
+- [ ] Wiring Test table complete: every row a concrete test name, none deferred
+- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the package tests of `internal/component/ike/engine` and `internal/component/ike/dataplane`, and `./le test functional ipsec`
+- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
+- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
+- [ ] Architectural Verification table filled, including registration over hardcoding
+- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
+- [ ] Every A-N confirmed or broken, none `unvalidated`
+- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
+
+### TDD
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)
+- [ ] Boundary tests for all numeric inputs (N-A: none)
+- [ ] Functional `.ci` tests for end-to-end behavior
+- [ ] Interop tests for protocol features (N-A: nothing on the wire changes)
+
+### Closure
+- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
+- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
+- [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
