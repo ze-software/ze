@@ -173,6 +173,26 @@ func TestProvisionIPXESourceChanged(t *testing.T) {
 	checkIPXERefusal(t, stageErr, src, true)
 }
 
+// VALIDATES: staged iPXE boot files are published with mode 0644.
+// PREVENTS: leaking os.CreateTemp's 0600 mode onto published TFTP files.
+func TestProvisionIPXEStagedPermissions(t *testing.T) {
+	t.Parallel()
+	cfg := testIPXEStaging(t)
+	writeTestIPXEPair(t, cfg.IPXEDir, "", nil)
+	if err := stageArtifacts(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ipxe.pxe", "ipxe.efi"} {
+		info, err := os.Stat(filepath.Join(cfg.TFTPDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o644 {
+			t.Errorf("%s mode = %04o, want 0644", name, got)
+		}
+	}
+}
+
 func testIPXEStaging(t *testing.T) stagingConfig {
 	t.Helper()
 	cfg := stagingConfig{IPXEDir: t.TempDir(), TFTPDir: t.TempDir(), BootDir: t.TempDir()}

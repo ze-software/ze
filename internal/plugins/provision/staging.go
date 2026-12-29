@@ -316,6 +316,10 @@ func stageIPXE(src, dst string) error {
 		out.Close() //nolint:errcheck // cleanup
 		return err
 	}
+	if err := out.Chmod(0o644); err != nil { //nolint:gosec // TFTP boot images are public files readable by an unprivileged server, matching copyFileIfRegular
+		out.Close() //nolint:errcheck // cleanup
+		return err
+	}
 	if err := out.Close(); err != nil {
 		return err
 	}
