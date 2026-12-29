@@ -1,0 +1,45 @@
+# Test: real build with one connected managed device renders live estate pages
+# VALIDATES: spec-fleet-ui-2 AC-8, AC-11, WPs 4 and 5b -- real build without
+#            ze_fleet_ui_sample renders the live estate dashboard (Alarms card
+#            unavailable with fleet-not-available-activity, no Sample data),
+#            devices table (edge-01 Healthy from reported health, In sync,
+#            site=lon), and side panel Connection section carrying the pinned
+#            served config version hash ee39efc45ceaeb27.
+#
+# Served config fixture (internal/test/labconfig/fleet_hub.go FleetDeviceServed):
+#   bus { hub { client edge-01 { address 127.0.0.1; port 1791; secret "<fixture>"; source-address auto; } } }
+#   bgp { router-id 2.2.2.2 session { asn { local 65000; } } }
+#   VersionHash = ee39efc45ceaeb27 (verified by TestFleetDeviceServedVersionIsFixed)
+# Reported health state: Healthy (all reported components healthy on startup).
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=fleet-hub
+option=timeout:value=90s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/
+expect=element:id=fleet-sidebar
+expect=element:id=fleet-content
+expect=html:not-contains=Sample data
+expect=attribute:selector=.fleet-not-available-activity:name=class:contains=fleet-not-available-activity
+expect=html:id=fleet-content:contains=Not available on this hub yet.
+
+action=open:path=/fleet/estate/devices/
+expect=html:id=fleet-content:contains=edge-01
+expect=html:id=fleet-content:contains=In sync
+expect=html:id=fleet-content:contains=site=lon
+expect=html:id=fleet-content:contains=<span class="fleet-state-word">Healthy</span>
+expect=html:id=fleet-content:not-contains=<span class="fleet-state-word">Unknown</span>
+
+action=click:text=Show the details of edge-01
+expect=url:contains=id=edge-01
+expect=html:id=fleet-side-panel:contains=edge-01
+expect=html:id=fleet-side-panel:contains=site=lon
+expect=html:id=fleet-side-panel:contains=served
+expect=html:id=fleet-side-panel:contains=In sync
+
+# Open the device dashboard to verify the pinned served config version hash ee39efc45ceaeb27.
+action=click:text=Open device
+expect=url:contains=/fleet/device/edge-01/
+expect=html:id=fleet-content:contains=ee39efc45ceaeb27

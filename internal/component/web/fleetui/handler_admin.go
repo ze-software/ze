@@ -19,6 +19,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -70,6 +71,9 @@ func removeAction(key, label, target, detail string) ActionView {
 // is nothing to add to it.
 func estatePrimary(request *PageRequest) (ActionView, bool) {
 	if request.Address.Kind != ObjectEstate {
+		return ActionView{}, false
+	}
+	if !request.mayEditConfig(plugin.ConfigAuthSet) {
 		return ActionView{}, false
 	}
 	target := Address{Kind: ObjectAdmin, Tab: tabAdminDevices, View: ViewParams{TreeView: request.Address.View.TreeView}}

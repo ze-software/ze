@@ -119,18 +119,23 @@ and stays open when you reload.
 
 ## Label the Devices
 
-**Add label** and **Remove label** of the devices table are not available yet, and
-answer that nothing was changed. Until they are, edit a label in the hub's
-[configuration editor](config-editor.md), on every server block that declares the
-device, then commit:
+Select one or more rows in the estate or group **Devices** table (or choose
+**Select every match**) and choose **Add label** or **Remove label** (drawn
+when your profile allows `config set` or `config delete`). Enter the label
+**Label key** (and **Label value** when adding) in the dialog and confirm to
+stage the change in your hub configuration candidate on every server block
+that declares those devices.
 
-```
-set bus hub server central client edge-01 label site value lon
-commit
-```
-
-The next page you open shows the label.
-<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesNoLabelPosted -->
+While you hold pending changes, a bar above the object header shows how many
+changes are waiting with **Review and commit**, which drops any stale label
+edits for devices removed from the configuration and opens
+`/config/commit/` so you can inspect the diff and commit. Once committed, the
+tree regroups around the updated labels on your next request.
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesLabelToast, labelReviewActionAnswer -->
+<!-- source: internal/component/web/fleetui/handler_shell.go -- pendingBarView -->
+<!-- source: internal/component/web/fleetui/estate/labels.go -- labelsPart.SetLabel, labelsPart.RemoveLabel, labelsPart.PendingChanges, labelsPart.DropUndeclaredLabelEdits -->
+<!-- test: internal/component/web/fleetui/handler_devices_test.go TestBulkActionsHiddenWithoutRight, TestDevicesLabelEditStagesAndUpdatesPendingBar, TestLabelReviewDropsUndeclaredAndAudits -->
+<!-- test: test/web/fleet-labels-commit.wb -->
 
 ## When the Pages Are Not Served
 

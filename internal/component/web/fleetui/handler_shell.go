@@ -22,6 +22,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // The addresses the fleet interface is served at. Every fleet route sits under
@@ -333,7 +334,40 @@ func shellView(ctx context.Context, request *PageRequest, outcome *pageOutcome, 
 		Main:    main,
 		Panel:   panel,
 		Tasks:   taskPanelView(ctx, request),
+		Pending: pendingBarView(ctx, request),
 	}, nil
+}
+
+// pendingBarView asks LabelEditPart for the viewer's pending change count.
+// Without the part, or when the viewer cannot commit, no bar is drawn; an
+// editor read error surfaces explicitly in the bar instead of reading zero.
+func pendingBarView(ctx context.Context, request *PageRequest) PendingBarView {
+	if request.Source.LabelEditPart == nil {
+		return PendingBarView{}
+	}
+
+	count, err := request.Source.LabelEditPart.PendingChanges(ctx)
+	if errors.Is(err, ErrUnauthorized) {
+		return PendingBarView{}
+	}
+	if err != nil {
+		return PendingBarView{Visible: true, Error: err.Error()}
+	}
+	if count <= 0 {
+		return PendingBarView{}
+	}
+
+	word := "pending configuration changes"
+	if count == 1 {
+		word = "pending configuration change"
+	}
+
+	return PendingBarView{
+		Visible:      true,
+		Count:        count,
+		Message:      textbuf.New().Int(int64(count)).Byte(' ').Str(word).Byte('.').Slice(),
+		ReviewAction: ActionAddress(labelReviewActionName, estateAddress(request)),
+	}
 }
 
 // refusedOutcome is the outcome of an address the shell cannot show an

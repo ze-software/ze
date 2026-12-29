@@ -135,6 +135,7 @@ var walkExemptions = []walkExemption{
 	{part: "views", kind: walkTable, within: `page > card "Devices" > table "Devices"`, reason: "without views, no default saved filter narrows the estate devices table rows"},
 	{part: "views", kind: walkSort, within: `page > card "Devices" > table "Devices" > sort`, reason: "without views, no default saved filter is carried in the estate devices sort links"},
 	{part: "device-view", within: ` > card "Hardware" > card "Hardware"`, says: walkOfflineHardware, reason: "the hardware is the inventory part's, and only the answer of the device view part puts the offline state in its place"},
+	{part: "label-edit", kind: walkPendingBar, silent: true, reason: "without label-edit, the pending change bar is not drawn"},
 	{part: "events", reason: "the pages work without live updates, and only a sample script can be stepped"},
 }
 

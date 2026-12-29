@@ -19,6 +19,8 @@ import (
 	"net/url"
 	"sync"
 
+	"github.com/a-h/templ"
+
 	"github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -167,6 +169,24 @@ func (handler *actionHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	}
 	if toast.SelectionDone {
 		w.Header().Set(actionSelectionDoneHeader, "true")
+	}
+	if toast.Redirect != "" {
+		if r.Header.Get(headerHTMXRequest) == htmxTrue {
+			w.Header().Set("HX-Redirect", toast.Redirect)
+			if toast.Message != "" {
+				renderAnswer(ctx, w, http.StatusOK, ToastOOB(toast))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Redirect(w, r, toast.Redirect, http.StatusSeeOther)
+		return
+	}
+	if toast.RefreshPending {
+		pending := pendingBarView(ctx, request)
+		renderAnswer(ctx, w, http.StatusOK, templ.Join(ToastOOB(toast), pendingBar(pending, true)))
+		return
 	}
 
 	renderAnswer(ctx, w, http.StatusOK, ToastOOB(toast))

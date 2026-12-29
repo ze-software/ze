@@ -72,6 +72,10 @@ templ TableActions(v BulkView) {
 		for _, key := range v.Untold {
 			<input type="hidden" name="untold" value={ key }/>
 		}
+		if v.LabelFields {
+			<input type="hidden" name="label_key" value="" data-fleet-label-key="true"/>
+			<input type="hidden" name="label_value" value="" data-fleet-label-value="true"/>
+		}
 		<span class="fleet-table-actions-caption">Table actions</span>
 		for _, action := range v.Actions {
 			@ActionLink(action)

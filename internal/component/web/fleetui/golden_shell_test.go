@@ -140,7 +140,7 @@ func goldenSpecShell(t *testing.T) golden.Spec {
 				{Data: adminLinks(admin.Sidebar)},
 			}},
 			{Name: "shellMain", Variants: []golden.Variant{
-				{Data: shellMain(device.Main, deviceOutcome.content)},
+				{Data: shellMain(device.Main, deviceOutcome.content, device.Pending)},
 			}},
 			// The fixture is renamed: staleBanner.html and the component
 			// StaleBanner.html are one file on a case-insensitive disk.
@@ -149,6 +149,11 @@ func goldenSpecShell(t *testing.T) golden.Spec {
 			}},
 			{Name: "heldBanner", Variants: []golden.Variant{
 				{Data: heldBanner()},
+			}},
+			{Name: "pendingBar", Variants: []golden.Variant{
+				{Name: "hidden", Data: pendingBar(PendingBarView{}, false)},
+				{Name: "visible", Data: pendingBar(PendingBarView{Visible: true, Count: 1, Message: "1 pending configuration change.", ReviewAction: "/fleet/action/label-review/estate/dashboard/"}, false)},
+				{Name: "error", Data: pendingBar(PendingBarView{Visible: true, Error: "Cannot read pending changes."}, false)},
 			}},
 			{Name: "objectRegion", Variants: []golden.Variant{
 				{Name: "device", Data: objectRegion(device.Main)},

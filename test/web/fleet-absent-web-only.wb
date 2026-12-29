@@ -1,0 +1,16 @@
+# Test: real build started with --web-only refuses /fleet/ with configuration guidance
+# VALIDATES: spec-fleet-ui-2 WP 3b -- when Ze runs --web-only without a daemon
+#            accepted config tree, /fleet/ says it runs no configuration and how
+#            to start with the daemon, never claiming no device is declared.
+# PREVENTS: --web-only claiming "This hub declares no managed device" or serving
+#           an empty fleet estate page.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=web
+option=timeout:value=60s
+
+action=open:path=/fleet/
+expect=html:contains=This Ze runs no configuration, so it serves no fleet page.
+expect=html:contains=ze start --web 3443
+expect=html:not-contains=This hub declares no managed device

@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/web"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -31,6 +32,7 @@ type Viewer struct {
 	identity plugin.CallerIdentity
 	dispatch web.CommandDispatcher
 	editors  *web.EditorManager
+	recorder audit.Recorder
 	// accepted reads the running configuration. The viewer holds the reader and
 	// not its answer, because the event stream outlives a commit.
 	accepted func() *config.Tree
@@ -48,7 +50,8 @@ func newViewer(deps *web.RouteDeps, r *http.Request) (*Viewer, error) {
 	}
 
 	return &Viewer{
-		identity: identity, dispatch: deps.Dispatch, editors: deps.EditorManager, accepted: deps.AcceptedConfig,
+		identity: identity, dispatch: deps.Dispatch, editors: deps.EditorManager,
+		recorder: deps.Recorder, accepted: deps.AcceptedConfig,
 	}, nil
 }
 
@@ -126,6 +129,16 @@ func commandDenied(line string, err error) error {
 // Identity's account and no other, and MUST ask MayEdit first.
 func (viewer *Viewer) Editors() *web.EditorManager {
 	return viewer.editors
+}
+
+// Recorder answers the server's audit recorder, or nil when the routes were
+// given none.
+func (viewer *Viewer) Recorder() audit.Recorder {
+	if viewer == nil {
+		return nil
+	}
+
+	return viewer.recorder
 }
 
 // AcceptedConfig answers the configuration Ze runs at this moment, or nil when

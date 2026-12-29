@@ -69,15 +69,16 @@ func (v QueryRowView) matches() Shown {
 // drawn, posted along so that the action can refuse "every match" once the group
 // means other rows.
 type BulkView struct {
-	Form    string
-	Action  string
-	Filter  string
-	Noun    string
-	Untold  []string
-	Actions []ActionView
-	More    *MenuView
-	Refused bool
-	Total   int
+	Form        string
+	Action      string
+	Filter      string
+	Noun        string
+	Untold      []string
+	Actions     []ActionView
+	More        *MenuView
+	LabelFields bool
+	Refused     bool
+	Total       int
 }
 
 // everyMatch answers the words of the control that selects every match, with how

@@ -753,6 +753,33 @@ html {
   margin: 0 0 0 auto;
 }
 
+.fleet-pending-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  font-size: 0.85rem;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--accent);
+}
+
+.fleet-pending-bar > svg {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.fleet-pending-bar--error {
+  border-bottom-color: var(--error);
+}
+
+.fleet-pending-bar--error > svg {
+  color: var(--error);
+}
+
+.fleet-pending-form {
+  margin: 0 0 0 auto;
+}
+
 .fleet-object-header {
   display: flex;
   align-items: center;

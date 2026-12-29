@@ -1399,6 +1399,20 @@
   font-size: 0.85rem;
 }
 
+.fleet-confirm-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fleet-confirm-field-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 0.85rem;
+  color: var(--text-primary);
+}
+
 .fleet-confirm-buttons {
   display: flex;
   justify-content: flex-end;

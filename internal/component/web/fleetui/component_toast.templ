@@ -91,6 +91,12 @@ type ToastView struct {
 	// what they were ticked for, and a ticked row holds the live refresh of
 	// its region. A refusal leaves them ticked, for the operator to try again.
 	SelectionDone bool
+	// RefreshPending tells the action route to swap the updated pending
+	// change bar out of band alongside the toast.
+	RefreshPending bool
+	// Redirect tells the action route to navigate the browser to this path
+	// (via 303 See Other for plain submits or HX-Redirect for htmx requests).
+	Redirect string
 }
 
 // toastAreaID is the id of the region toasts are added to.
@@ -157,6 +163,18 @@ templ confirmBody(v ConfirmView, live bool) {
 	>{ v.Action }</h2>
 	<p class="fleet-confirm-targets" data-confirm-slot="targets">{ v.Targets }</p>
 	<p class="fleet-confirm-detail" data-confirm-slot="detail">{ v.Detail }</p>
+	if live {
+		<div class="fleet-confirm-fields" data-confirm-slot="label-block" hidden>
+			<label class="fleet-confirm-field-label" for="fleet-confirm-label-key">
+				<span>Label key</span>
+				<input id="fleet-confirm-label-key" class="fleet-field" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="site" data-confirm-slot="label-key"/>
+			</label>
+			<label class="fleet-confirm-field-label" for="fleet-confirm-label-value" data-confirm-slot="label-value-block">
+				<span>Label value</span>
+				<input id="fleet-confirm-label-value" class="fleet-field" type="text" autocomplete="off" spellcheck="false" maxlength="128" placeholder="lon" data-confirm-slot="label-value"/>
+			</label>
+		</div>
+	}
 	<div class="fleet-confirm-expect" data-confirm-slot="expect-block" hidden?={ v.Expect == "" }>
 		<label class="fleet-confirm-expect-label">
 			<span>

@@ -218,6 +218,12 @@ func (*testSource) SetDefaultFilter(context.Context, string) error {
 		"The test fixture does not persist saved filters.", "use a writable ViewsPart in tests")
 }
 
+// PendingChanges answers zero pending edits for the test fixture so shell
+// rendering omits the pending bar unless a test overrides LabelEditPart.
+func (*testSource) PendingChanges(context.Context) (int, error) {
+	return 0, nil
+}
+
 func (source *testSource) Alarms(context.Context) ([]Alarm, error) {
 	return testAlarms(), nil
 }

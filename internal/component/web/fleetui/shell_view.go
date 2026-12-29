@@ -74,6 +74,17 @@ type ShellView struct {
 	Main    MainView
 	Panel   SidePanelView
 	Tasks   TaskPanelView
+	Pending PendingBarView
+}
+
+// PendingBarView is the pending configuration change banner in the fleet
+// shell header area, built from LabelEditPart.PendingChanges.
+type PendingBarView struct {
+	Visible      bool
+	Count        int
+	Message      string
+	ReviewAction string
+	Error        string
 }
 
 // HeaderView is the header region.

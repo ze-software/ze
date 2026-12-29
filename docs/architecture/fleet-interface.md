@@ -212,7 +212,7 @@ words arrive in the chart's JSON, so no element carries `fleet-failed-history`.
 | Device config | In the configuration section of a device's Config tab, in place of the text and of Edit |
 | Divergence | In the banner of a diverged device on its Config tab and its dashboard, in place of the second line, in place of the difference, and in the side panel of the divergence. That the device diverged is a fact of the estate part, so the first line stays. Keep and Restore are disabled: neither side can be read |
 | Device view | On the System tab, in the Resources section and in the two clock rows of Identity. In the section of the Interfaces, the Routing and the Logs tab, and in the side panel of an interface and of a peer. In place of the sub-tabs of Routing, which only the device's answers name, and of the "Following" mark of Logs. The Routing section is then the state with no heading, because its heading is the title of a sub-tab. The side panel has the name of the row and no icon, because the icon carries the row's state. Left out, in place of the terminal of the Console tab. The Hardware section comes from the inventory-health part, holds the state of that part when it gives no answer, and stays while the device view part is left out, fails or refuses the account. Only the device view part can answer that the device is offline or refuses the relay, and that state then takes the place of the hardware. Without that answer, the section of an offline device shows the hardware and says when it was reported |
-| Label edit | In the confirm dialog of Add label and Remove label, in place of its detail, with Confirm disabled. The control carries the words and the class in `data-confirm-missing` and `data-confirm-missing-class`. While the dialog shows the words, they are its accessible description |
+| Label edit | In the confirm dialog of Add label and Remove label, in place of its detail and hiding its key/value fields, with Confirm disabled. The control carries the words and the class in `data-confirm-missing` and `data-confirm-missing-class`. While the dialog shows the words, they are its accessible description. Without the part, the pending change bar above the object header is not drawn |
 | Events | Nowhere, and the page works without live updates. Left out, the page has no `data-fleet-events`, so the script opens no stream and shows no banner. A part that fails or refuses keeps the address: the stream answers with an error status, and the script shows the banner of a lost stream |
 
 A question about one object the address names is asked with `partObject`: an
@@ -563,9 +563,14 @@ bus {
 The estate package also answers the label edit part. A label is a setting of a
 client entry, `bus hub server <server> client <device> label <key> value <value>`.
 So an edit goes into the viewer's own candidate, the one the web editor changes,
-and the editor's commit applies it. No page asks the part yet: until the dialog of
-Add label and Remove label has its fields, the action of either is refused, and
-only the sample estate answers its toast.
+and the editor's commit applies it. **Add label** and **Remove label** are drawn
+for viewers whose profile allows `config set` and `config delete` respectively,
+and **Add device** in the estate header is drawn only when `config set` is
+allowed; confirmed posts collect the key (and value for additions) in the dialog
+and stage via `LabelEditPart`. While changes are pending, the shell draws the
+pending change bar with **Review and commit**, which invokes
+`DropUndeclaredLabelEdits` (recording `config-discard` in the audit log for any
+dropped devices) and redirects to `/config/commit/`.
 
 | Question | Permission | Answer |
 |----------|------------|--------|
@@ -612,7 +617,9 @@ a conflict, and a forced commit is refused because the entry would have no secre
 <!-- source: internal/component/web/fleetui/estate/labels.go -- labelsPart, stageLabels, planLabels, entriesToEdit, labelOf, dropUndeclared -->
 <!-- source: internal/component/web/editor_candidate.go -- EditCandidate, PendingCount, DropPending, candidateView -->
 <!-- source: internal/component/cli/editor_delta.go -- CommitDelta -->
-<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesNoLabelPosted -->
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesLabelToast, labelReviewActionAnswer, devicesNoLabelPosted -->
+<!-- source: internal/component/web/fleetui/handler_devices_test.go -- TestBulkActionsHiddenWithoutRight, TestDevicesLabelEditStagesAndUpdatesPendingBar, TestLabelReviewDropsUndeclaredAndAudits -->
+<!-- source: internal/component/web/fleetui/presentation_test.go -- TestAddDeviceHiddenWithoutRight -->
 <!-- source: internal/component/web/fleetui/estate/labels_test.go -- TestLabelEditStagesEveryBlock, TestLabelEditSkipsRemovedDevice, TestLabelEditRefusedForReadOnly, TestDeactivatedClientStaysDeclared, TestDeactivatedLabelIsSaidSo, TestReviewDropsEditsOfRemovedDevices, TestDirectCommitOfRemovedDeviceLabelRefused -->
 
 ### The sample source

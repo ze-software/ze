@@ -570,17 +570,18 @@ func devicesBulk(request *PageRequest, effectiveFilter string, table *devicesTab
 	}
 
 	return &BulkView{
-		Form:    devicesFormID,
-		Action:  devicesActionAddress(request.Address),
-		Filter:  bulkFilter,
-		Refused: table.filterRefused,
-		Untold:  untoldKeysIn(request.Snapshot, request.Snapshot.Views, request.Address.Group),
-		Noun:    devicesSubject,
-		Actions: devicesActionViews(request.Source, devicesPlaceBar),
+		Form:        devicesFormID,
+		Action:      devicesActionAddress(request.Address),
+		Filter:      bulkFilter,
+		Refused:     table.filterRefused,
+		Untold:      untoldKeysIn(request.Snapshot, request.Snapshot.Views, request.Address.Group),
+		LabelFields: true,
+		Noun:        devicesSubject,
+		Actions:     devicesActionViews(request, devicesPlaceBar),
 		More: &MenuView{
 			Label:       "More",
-			Items:       devicesActionViews(request.Source, devicesPlaceMore),
-			Destructive: devicesActionViews(request.Source, devicesPlaceDestructive),
+			Items:       devicesActionViews(request, devicesPlaceMore),
+			Destructive: devicesActionViews(request, devicesPlaceDestructive),
 		},
 		Total: table.answer.Page.Total,
 	}

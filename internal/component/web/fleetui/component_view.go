@@ -177,18 +177,27 @@ type LinkView struct {
 	Href  string
 }
 
+// Confirm input modes for actions whose confirm dialog collects extra
+// operator inputs alongside confirmation.
+const (
+	confirmInputLabelAdd    = "label-add"
+	confirmInputLabelRemove = "label-remove"
+)
+
 // ConfirmView is what the confirm dialog shows before an action runs. Expect
 // is the text the operator types before a destructive action is enabled: the
-// name of the target, or the count of targets. Missing is the state of the part
-// that carries the action out, or that says what the action reaches, when that
-// part gave no answer. It is shown in place of Detail, with no way to confirm, and
-// is nil when the part answered. Unknown is the sentence before it, which says what
-// the hub cannot tell. Empty shows the state alone.
+// name of the target, or the count of targets. Input selects optional dialog
+// input fields (confirmInputLabelAdd or confirmInputLabelRemove). Missing is the
+// state of the part that carries the action out, or that says what the action
+// reaches, when that part gave no answer. It is shown in place of Detail, with
+// no way to confirm, and is nil when the part answered. Unknown is the sentence
+// before it, which says what the hub cannot tell. Empty shows the state alone.
 type ConfirmView struct {
 	Action      string
 	Targets     string
 	Detail      string
 	Expect      string
+	Input       string
 	Missing     *Shown
 	Unknown     string
 	Destructive bool

@@ -15,6 +15,8 @@ import (
 	"github.com/a-h/templ"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/plugin"
 )
 
 // renderMarkup answers the markup a component draws.
@@ -245,6 +247,42 @@ func TestEstatePagesShowAddDevice(t *testing.T) {
 	if page.Primary != nil {
 		_, shown := page.Primary(group)
 		assert.False(t, shown, "a group adds no device")
+	}
+}
+
+// TestAddDeviceHiddenWithoutRight walks every estate page that registers a
+// primary action and ensures Add device is drawn only when ConfigAuthSet is
+// permitted.
+func TestAddDeviceHiddenWithoutRight(t *testing.T) {
+	allowed := testRequest(t, pathEstate)
+	allowed.viewer = &Viewer{identity: plugin.CallerIdentity{
+		Username:   "admin",
+		Authorizer: commandSetAuthorizer{plugin.ConfigAuthSet: true},
+	}}
+
+	denied := testRequest(t, pathEstate)
+	denied.viewer = &Viewer{identity: plugin.CallerIdentity{
+		Username:   "reader",
+		Authorizer: commandSetAuthorizer{},
+	}}
+
+	registeredPages.mu.RLock()
+	pages := make([]Page, 0, len(registeredPages.pages))
+	for _, page := range registeredPages.pages {
+		if page.Kind == ObjectEstate && page.Primary != nil {
+			pages = append(pages, page)
+		}
+	}
+	registeredPages.mu.RUnlock()
+	require.NotEmpty(t, pages)
+
+	for _, page := range pages {
+		action, shown := page.Primary(allowed)
+		assert.True(t, shown, page.Tab)
+		assert.Equal(t, wordAddDevice, action.Label, page.Tab)
+
+		_, hiddenShown := page.Primary(denied)
+		assert.False(t, hiddenShown, "Add device should be hidden without right on %s", page.Tab)
 	}
 }
 

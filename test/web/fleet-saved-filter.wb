@@ -1,0 +1,47 @@
+# Test: save a filter, mark it default, reload, and keep rows on a malformed filter
+# VALIDATES: spec-fleet-ui-2 AC-3, AC-4, and WP 7b -- per-account saved
+#            filters persist in zefs on a real hub, auto-apply on fresh
+#            /fleet/estate/devices/ requests, and a malformed term keeps the
+#            last valid rows while naming the bad term and valid fields.
+# PREVENTS: saved filters lost across reloads, default filter failing to
+#           re-apply on fresh URL, or malformed queries clearing the table.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=fleet-hub
+option=timeout:value=90s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/estate/devices/
+expect=html:id=fleet-content:contains=1 of 1 devices
+expect=html:id=fleet-content:contains=edge-01
+
+# Filter by site:lon and save it for this account.
+action=fill:id=fleet-devices-filter:value=site:lon
+action=press:id=fleet-devices-filter:key=Enter
+expect=url:contains=q=site%3Alon
+expect=html:id=fleet-content:contains=edge-01
+
+action=click:text=button "Save"
+expect=html:id=fleet-toasts:contains=Filter saved.
+
+# Mark it default on Administration -> Saved filters.
+action=open:path=/fleet/admin/filters/
+expect=html:id=fleet-content:contains=site:lon
+action=click:text=button "Actions for site:lon"
+action=click:text=button "Set as default"
+expect=html:id=fleet-confirm:contains=Set as default
+action=click:text=button "Confirm"
+expect=html:id=fleet-toasts:contains=Default filter updated.
+
+# Reloading /fleet/estate/devices/ applies the default saved filter.
+action=open:path=/fleet/estate/devices/
+expect=html:id=fleet-content:contains=value="site:lon"
+expect=html:id=fleet-content:contains=edge-01
+
+# A malformed term names the bad term and valid fields while keeping rows.
+action=fill:id=fleet-devices-filter:value=nosuchfield:x
+action=press:id=fleet-devices-filter:key=Enter
+expect=html:id=fleet-content:contains=nosuchfield
+expect=html:id=fleet-content:contains=with one of the fields:
+expect=html:id=fleet-content:contains=edge-01

@@ -8,12 +8,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/web"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -441,4 +445,191 @@ func TestDevicesSaveAndManageSavedFilter(t *testing.T) {
 	require.Equal(t, http.StatusOK, rem.Code)
 	assert.Contains(t, rem.Body.String(), "Saved filter removed.")
 	assert.Empty(t, source.filters)
+}
+
+type commandSetAuthorizer map[string]bool
+
+func (allowed commandSetAuthorizer) Authorize(_, _, command string, isReadOnly bool) bool {
+	if isReadOnly {
+		return true
+	}
+
+	return allowed[command]
+}
+
+type mockLabelEditPart struct {
+	setCalls    int
+	lastDevices []string
+	lastLabel   Label
+	removeCalls int
+	lastKey     string
+	pending     int
+	dropped     []string
+}
+
+func (part *mockLabelEditPart) SetLabel(ctx context.Context, devices []string, label Label) (LabelEdit, error) {
+	viewer, err := ViewerOf(ctx)
+	if err != nil {
+		return LabelEdit{}, err
+	}
+	if !viewer.MayEdit(plugin.ConfigAuthSet) {
+		return LabelEdit{}, opererr.Wrap(ErrUnauthorized, "denied", "no config set right", "ask admin")
+	}
+	part.setCalls++
+	part.lastDevices = slices.Clone(devices)
+	part.lastLabel = label
+	part.pending++
+
+	return LabelEdit{Staged: slices.Clone(devices)}, nil
+}
+
+func (part *mockLabelEditPart) RemoveLabel(ctx context.Context, devices []string, key string) (LabelEdit, error) {
+	viewer, err := ViewerOf(ctx)
+	if err != nil {
+		return LabelEdit{}, err
+	}
+	if !viewer.MayEdit(plugin.ConfigAuthDelete) {
+		return LabelEdit{}, opererr.Wrap(ErrUnauthorized, "denied", "no config delete right", "ask admin")
+	}
+	part.removeCalls++
+	part.lastDevices = slices.Clone(devices)
+	part.lastKey = key
+	part.pending++
+
+	return LabelEdit{Staged: slices.Clone(devices)}, nil
+}
+
+func (part *mockLabelEditPart) PendingChanges(context.Context) (int, error) {
+	return part.pending, nil
+}
+
+func (part *mockLabelEditPart) DropUndeclaredLabelEdits(context.Context) ([]string, error) {
+	return slices.Clone(part.dropped), nil
+}
+
+// TestBulkActionsHiddenWithoutRight verifies Add label and Remove label are
+// drawn only for viewers whose profile allows set/delete, while direct POSTs
+// remain refused on the server without those rights.
+func TestBulkActionsHiddenWithoutRight(t *testing.T) {
+	source := newTestSource()
+	labelPart := &mockLabelEditPart{}
+	parts := partsOf(source)
+	parts.LabelEditPart = labelPart
+
+	renderTable := func(auth commandSetAuthorizer) string {
+		deps := web.RouteDeps{Authorizer: auth}
+		handler := web.AccountMiddleware("operator", withViewer(deps, newFleetHandler(parts)))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, devicesTestPath, http.NoBody)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		return rec.Body.String()
+	}
+
+	full := renderTable(commandSetAuthorizer{plugin.ConfigAuthSet: true, plugin.ConfigAuthDelete: true})
+	assert.Contains(t, full, `value="label-add"`)
+	assert.Contains(t, full, `value="label-remove"`)
+
+	setOnly := renderTable(commandSetAuthorizer{plugin.ConfigAuthSet: true})
+	assert.Contains(t, setOnly, `value="label-add"`)
+	assert.NotContains(t, setOnly, `value="label-remove"`)
+
+	readOnly := renderTable(commandSetAuthorizer{})
+	assert.NotContains(t, readOnly, `value="label-add"`)
+	assert.NotContains(t, readOnly, `value="label-remove"`)
+
+	// Direct POST without the right still fails server-side.
+	actionHandler := web.AccountMiddleware("operator", withViewer(web.RouteDeps{Authorizer: commandSetAuthorizer{}}, newActionHandler(parts)))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+		fleetPath+"action/devices/estate/devices/",
+		strings.NewReader(url.Values{
+			devicesFieldAction:     {"label-add"},
+			devicesFieldRow:        {edgeLon01},
+			devicesFieldLabelKey:   {"site"},
+			devicesFieldLabelValue: {"lon"},
+		}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	actionHandler.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "fleet-toast--error")
+	assert.Zero(t, labelPart.setCalls)
+}
+
+// TestDevicesLabelEditStagesAndUpdatesPendingBar verifies Add label and Remove
+// label stage edits via LabelEditPart and emit both the success toast and the
+// updated out-of-band pending change bar.
+func TestDevicesLabelEditStagesAndUpdatesPendingBar(t *testing.T) {
+	source := newTestSource()
+	labelPart := &mockLabelEditPart{}
+	parts := partsOf(source)
+	parts.LabelEditPart = labelPart
+
+	handler := web.AccountMiddleware("operator", withViewer(web.RouteDeps{Authorizer: commandSetAuthorizer{
+		plugin.ConfigAuthSet:    true,
+		plugin.ConfigAuthDelete: true,
+	}}, newActionHandler(parts)))
+
+	post := func(form url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+			fleetPath+"action/devices/estate/devices/",
+			strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	added := post(url.Values{
+		devicesFieldAction:     {"label-add"},
+		devicesFieldRow:        {edgeLon01},
+		devicesFieldLabelKey:   {"role"},
+		devicesFieldLabelValue: {"core"},
+	})
+	require.Equal(t, http.StatusOK, added.Code)
+	assert.Equal(t, "true", added.Header().Get(actionSelectionDoneHeader))
+	assert.Equal(t, 1, labelPart.setCalls)
+	assert.Equal(t, []string{edgeLon01}, labelPart.lastDevices)
+	assert.Equal(t, Label{Key: "role", Value: "core"}, labelPart.lastLabel)
+	assert.Contains(t, added.Body.String(), "Staged label change on 1 device.")
+	assert.Contains(t, added.Body.String(), `id="fleet-pending-bar"`)
+	assert.Contains(t, added.Body.String(), "1 pending configuration change.")
+	assert.Contains(t, added.Body.String(), `id="fleet-review-commit"`)
+
+	removed := post(url.Values{
+		devicesFieldAction:   {"label-remove"},
+		devicesFieldRow:      {edgeLon01},
+		devicesFieldLabelKey: {"role"},
+	})
+	require.Equal(t, http.StatusOK, removed.Code)
+	assert.Equal(t, 1, labelPart.removeCalls)
+	assert.Equal(t, "role", labelPart.lastKey)
+	assert.Contains(t, removed.Body.String(), "2 pending configuration changes.")
+}
+
+// TestLabelReviewDropsUndeclaredAndAudits verifies the Review and commit action
+// drops undeclared label edits, records an audit discard entry, and redirects
+// to /config/commit/.
+func TestLabelReviewDropsUndeclaredAndAudits(t *testing.T) {
+	source := newTestSource()
+	labelPart := &mockLabelEditPart{dropped: []string{"stale-01"}}
+	parts := partsOf(source)
+	parts.LabelEditPart = labelPart
+
+	recorder, err := audit.NewMemory(audit.MinMaxEntries)
+	require.NoError(t, err)
+
+	handler := web.AccountMiddleware("alice", withViewer(web.RouteDeps{Recorder: recorder}, newActionHandler(parts)))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+		fleetPath+"action/"+labelReviewActionName+"/estate/dashboard/", http.NoBody)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusSeeOther, rec.Code)
+	assert.Equal(t, reviewConfigPage, rec.Header().Get("Location"))
+	entries := recorder.Query(audit.Filter{Action: audit.ActionConfigDiscard})
+	require.Len(t, entries, 1)
+	assert.Equal(t, "alice", entries[0].Actor)
+	assert.Contains(t, entries[0].Detail, "stale-01")
 }

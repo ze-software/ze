@@ -1,0 +1,48 @@
+# Test: stage a bulk label edit on a live device, review, commit, and see the tree regroup
+# VALIDATES: spec-fleet-ui-2 AC-1, AC-2, AC-5, and WP 8b -- Add label opens the
+#            label dialog fields, stages in the caller's web editor candidate,
+#            shows the pending change bar with Review and commit, commits via
+#            /config/commit/, and regroups the estate tree around the new label.
+# PREVENTS: label dialog fields failing to submit, missing pending change bar,
+#           commit failure, or the estate tree ignoring newly committed labels.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=fleet-hub
+option=timeout:value=180s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/estate/devices/
+expect=html:id=fleet-content:contains=edge-01
+expect=html:id=fleet-tree:not-contains=core
+
+# Tick edge-01 and open Add label, entering key=role and value=core.
+action=click:text=Select edge-01
+action=click:text=button "Add label"
+expect=html:id=fleet-confirm:contains=Add label
+action=fill:id=fleet-confirm-label-key:value=role
+action=fill:id=fleet-confirm-label-value:value=core
+action=click:text=button "Confirm"
+
+expect=html:id=fleet-toasts:contains=Staged label change on 1 device.
+expect=html:id=fleet-pending-bar:contains=1 pending configuration change.
+expect=element:id=fleet-review-commit
+
+# Review and commit navigates to /config/commit/ and commits the staged label.
+action=click:id=fleet-review-commit
+expect=url:contains=/config/commit/
+expect=html:contains=role
+expect=html:contains=core
+action=click:id=commit-review-btn
+expect=html:contains=Confirm Commit
+action=click:text=button "Confirm Commit"
+expect=html:not-contains=diff-modal open
+expect=html:not-contains=1 pending change
+
+# Return to /fleet/: the estate tree regroups edge-01 under lon -> core.
+action=open:path=/fleet/
+expect=html:id=fleet-tree:contains=lon
+expect=html:id=fleet-tree:contains=core
+action=click:text=button "Expand or collapse lon"
+action=click:text=button "Expand or collapse core"
+expect=html:id=fleet-tree:contains=edge-01

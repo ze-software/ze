@@ -125,10 +125,19 @@
   // the live refresh of its region (fleet.js holdsState), which fleet.js
   // releases after this request. A refusal leaves the rows ticked, for the
   // operator to try again.
+  function resetLabelFields(form) {
+    if (!form) return;
+    var keyField = form.querySelector('[data-fleet-label-key]');
+    if (keyField) keyField.value = '';
+    var valueField = form.querySelector('[data-fleet-label-value]');
+    if (valueField) valueField.value = '';
+  }
+
   function clearDoneSelection(event) {
     // htmx names the form it posted, or the submit button that posted it.
     var form = event.target && event.target.form ? event.target.form : event.target;
     if (!form || !form.matches || !form.matches('[data-fleet-bulk-form]')) return;
+    resetLabelFields(form);
     var ctx = event.detail && event.detail.ctx;
     if (!ctx || !ctx.response || !ctx.response.headers) return;
     if (ctx.response.headers.get(SELECTION_DONE) !== 'true') return;
@@ -282,6 +291,22 @@
     dialog.removeAttribute('aria-describedby');
   }
 
+  function confirmInputsValid(dialog) {
+    var expect = slot(dialog, 'expect').textContent;
+    if (expect !== '' && slot(dialog, 'input').value.trim() !== expect) return false;
+
+    var labelMode = dialog.dataset.confirmInputMode || '';
+    if (labelMode === 'label-add' || labelMode === 'label-remove') {
+      var keyInput = slot(dialog, 'label-key');
+      if (!keyInput || keyInput.value.trim() === '') return false;
+      if (labelMode === 'label-add') {
+        var valueInput = slot(dialog, 'label-value');
+        if (!valueInput || valueInput.value.trim() === '') return false;
+      }
+    }
+    return true;
+  }
+
   function openConfirm(control) {
     var dialog = document.getElementById('fleet-confirm');
     if (!dialog || typeof dialog.showModal !== 'function') return false;
@@ -295,22 +320,39 @@
     var missing = control.getAttribute('data-confirm-missing') || '';
     if (missing !== '') expect = '';
 
+    var labelMode = missing === '' ? (control.getAttribute('data-confirm-input') || '') : '';
+    dialog.dataset.confirmInputMode = labelMode;
+
     slot(dialog, 'action').textContent = control.getAttribute('data-confirm-action') || '';
     slot(dialog, 'targets').textContent = control.getAttribute('data-confirm-targets') || '';
     slot(dialog, 'detail').textContent = missing || control.getAttribute('data-confirm-detail') || '';
     slot(dialog, 'detail').className =
       ('fleet-confirm-detail ' + (control.getAttribute('data-confirm-missing-class') || '')).trim();
     describeConfirm(dialog, slot(dialog, 'detail'), missing !== '');
+
+    var labelBlock = slot(dialog, 'label-block');
+    var labelValueBlock = slot(dialog, 'label-value-block');
+    var labelKey = slot(dialog, 'label-key');
+    var labelValue = slot(dialog, 'label-value');
+    if (labelBlock) labelBlock.hidden = labelMode !== 'label-add' && labelMode !== 'label-remove';
+    if (labelValueBlock) labelValueBlock.hidden = labelMode !== 'label-add';
+    if (labelKey) labelKey.value = '';
+    if (labelValue) labelValue.value = '';
+
     slot(dialog, 'expect').textContent = expect;
     slot(dialog, 'expect-block').hidden = expect === '';
     slot(dialog, 'input').value = '';
-    slot(dialog, 'confirm').disabled = expect !== '' || missing !== '';
+    slot(dialog, 'confirm').disabled = expect !== '' || missing !== '' || labelMode !== '';
     dialog.classList.toggle('fleet-confirm--destructive', destructive);
     dialog.returnValue = '';
 
     confirming = control;
     dialog.showModal();
-    if (expect !== '') slot(dialog, 'input').focus();
+    if (labelMode !== '' && labelKey) {
+      labelKey.focus();
+    } else if (expect !== '') {
+      slot(dialog, 'input').focus();
+    }
 
     return true;
   }
@@ -319,8 +361,7 @@
     var dialog = closest(input, '#fleet-confirm');
     if (!dialog) return;
 
-    var expect = slot(dialog, 'expect').textContent;
-    slot(dialog, 'confirm').disabled = input.value.trim() !== expect;
+    slot(dialog, 'confirm').disabled = !confirmInputsValid(dialog);
   }
 
   // CONFIRM_IDENTITY names the attributes that tell one confirmable control
@@ -394,15 +435,30 @@
     confirming = null;
     if (!saved || dialog.returnValue !== 'confirm') return;
 
-    // The typed text is judged again here: the confirm button is the only
-    // way to answer "confirm", and it is disabled until the text matches.
-    var expect = slot(dialog, 'expect').textContent;
-    if (expect !== '' && slot(dialog, 'input').value.trim() !== expect) return;
+    // The typed text and any label inputs are judged again here: the confirm
+    // button is disabled until every required slot is filled.
+    if (!confirmInputsValid(dialog)) return;
 
     var control = controlInPage(saved);
     if (!control || control.disabled) {
       confirmLost(saved.getAttribute('data-confirm-action') || 'The action');
       return;
+    }
+
+    var formId = control.getAttribute('form');
+    var targetForm = control.form || (formId ? document.getElementById(formId) : null);
+    var labelMode = dialog.dataset.confirmInputMode || '';
+    if (targetForm) {
+      var keyField = targetForm.querySelector('[data-fleet-label-key]');
+      var valueField = targetForm.querySelector('[data-fleet-label-value]');
+      var keyInput = slot(dialog, 'label-key');
+      var valueInput = slot(dialog, 'label-value');
+      if (keyField) {
+        keyField.value = (labelMode === 'label-add' || labelMode === 'label-remove') && keyInput ? keyInput.value.trim() : '';
+      }
+      if (valueField) {
+        valueField.value = labelMode === 'label-add' && valueInput ? valueInput.value.trim() : '';
+      }
     }
 
     control.dataset.fleetConfirmed = 'true';
@@ -487,7 +543,11 @@
 
   function onInput(event) {
     var target = event.target;
-    if (target.matches && target.matches('[data-confirm-slot="input"]')) onConfirmInput(target);
+    if (target.matches && (target.matches('[data-confirm-slot="input"]') ||
+        target.matches('[data-confirm-slot="label-key"]') ||
+        target.matches('[data-confirm-slot="label-value"]'))) {
+      onConfirmInput(target);
+    }
   }
 
   function onKeydown(event) {

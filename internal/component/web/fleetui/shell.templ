@@ -18,6 +18,7 @@ const (
 	idTreeView    = "fleet-tree-view"
 	idAdminList   = "fleet-admin-list"
 	idHeaderTasks = "fleet-header-tasks"
+	idPendingBar  = "fleet-pending-bar"
 )
 
 // fragmentBase is the prefix of every fragment address. The content region
@@ -63,7 +64,7 @@ templ Shell(view ShellView, content templ.Component, side templ.Component) {
 		<body class="fleet-shell">
 			@shellHeader(view.Header)
 			@shellSidebar(view.Sidebar)
-			@shellMain(view.Main, content)
+			@shellMain(view.Main, content, view.Pending)
 			@sidePanel(view.Panel, side, false)
 			@TaskPanel(view.Tasks)
 			@ToastArea()
@@ -96,6 +97,7 @@ templ pageUpdate(view ShellView, content templ.Component, side templ.Component, 
 			@adminLinks(view.Sidebar)
 		</ul>
 	}
+	@pendingBar(view.Pending, true)
 	@sidePanel(view.Panel, side, true)
 }
 
@@ -232,10 +234,11 @@ templ adminLinks(view SidebarView) {
 
 // shellMain renders the main pane: the banners that say live updates
 // stopped or are paused, the object region and the content region.
-templ shellMain(view MainView, content templ.Component) {
+templ shellMain(view MainView, content templ.Component, pending PendingBarView) {
 	<main class="fleet-main" id="fleet-main">
 		@staleBanner()
 		@heldBanner()
+		@pendingBar(pending, false)
 		<div class="fleet-object" id={ idObject } data-fleet-region={ regionKeyContent } data-fleet-name={ fragmentObject }>
 			@objectRegion(view)
 		</div>
@@ -265,6 +268,39 @@ templ heldBanner() {
 		@Icon("info")
 		<span class="fleet-stale-text">Live updates are paused while you edit, so your ticked rows and typed text are kept. They apply when you finish; applying them now discards your edits.</span>
 		<button type="button" class="fleet-stale-action" data-fleet-action="held-apply">Apply now</button>
+	</div>
+}
+
+func pendingBarRole(v PendingBarView) string {
+	if v.Error != "" {
+		return "alert"
+	}
+
+	return "status"
+}
+
+// pendingBar renders the pending configuration change bar below the header
+// banners when LabelEditPart reports waiting candidate edits or an editor error.
+templ pendingBar(v PendingBarView, oob bool) {
+	<div
+		class={ "fleet-pending-bar", templ.KV("fleet-pending-bar--error", v.Error != "") }
+		id={ idPendingBar }
+		role={ pendingBarRole(v) }
+		hidden?={ !v.Visible }
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		if v.Error != "" {
+			@Icon("mark-error")
+			<span class="fleet-pending-text">{ v.Error }</span>
+		} else if v.Count > 0 {
+			@Icon("info")
+			<span class="fleet-pending-text">{ v.Message }</span>
+			<form class="fleet-pending-form" method="post" action={ templ.URL(v.ReviewAction) }>
+				<button type="submit" class="fleet-button fleet-button--primary" id="fleet-review-commit">Review and commit</button>
+			</form>
+		}
 	</div>
 }
 

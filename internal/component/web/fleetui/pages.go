@@ -106,6 +106,8 @@ type PageRequest struct {
 	Source *Parts
 	// Username is the account the request runs as.
 	Username string
+	// viewer holds the authenticated request viewer when present in ctx.
+	viewer *Viewer
 	// Snapshot is the hub-held state, read once for this request. Its Now
 	// is the clock of the request.
 	Snapshot *Snapshot
@@ -154,6 +156,9 @@ func NewPageRequest(ctx context.Context, source *Parts, address Address, usernam
 	request := &PageRequest{
 		Address: address, Source: source, Username: username, Snapshot: snapshot, pages: &registeredPages,
 	}
+	if viewer, err := ViewerOf(ctx); err == nil {
+		request.viewer = viewer
+	}
 
 	declared, given := snapshot.TreeViews.Value()
 	view, err := ResolveTreeView(address.View.TreeView, declared)
@@ -174,6 +179,17 @@ func NewPageRequest(ctx context.Context, source *Parts, address Address, usernam
 	}
 
 	return request, nil
+}
+
+// mayEditConfig reports whether the request's viewer may run command on the
+// hub configuration. Direct unit tests that build PageRequest without an HTTP
+// viewer keep full action rendering.
+func (request *PageRequest) mayEditConfig(command string) bool {
+	if request.viewer == nil {
+		return true
+	}
+
+	return request.viewer.MayEdit(command)
 }
 
 // PageBuilder builds one region of a page from a request. It answers the

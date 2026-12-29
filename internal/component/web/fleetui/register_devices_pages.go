@@ -11,4 +11,5 @@ func init() {
 	}
 
 	MustRegisterAction(devicesActionName, devicesActionAnswer)
+	MustRegisterAction(labelReviewActionName, labelReviewActionAnswer)
 }

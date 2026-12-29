@@ -17,6 +17,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -26,13 +28,23 @@ import (
 // filter matches, and untold once per level of the page's group whose part gave
 // no answer when the form was drawn.
 const (
-	devicesFieldAction = "action"
-	devicesFieldRow    = "row"
-	devicesFieldAll    = "all"
-	devicesFieldUntold = "untold"
+	devicesFieldAction     = "action"
+	devicesFieldRow        = "row"
+	devicesFieldAll        = "all"
+	devicesFieldUntold     = "untold"
+	devicesFieldLabelKey   = "label_key"
+	devicesFieldLabelValue = "label_value"
 	// devicesAllMatches is the value of devicesFieldAll while the selection
 	// is every match.
 	devicesAllMatches = "1"
+)
+
+// labelReviewActionName is the registered action of the Review and commit
+// control in the pending change bar, and reviewConfigPage is the web editor
+// review page it navigates to.
+const (
+	labelReviewActionName = "label-review"
+	reviewConfigPage      = "/config/commit/"
 )
 
 // devicesActionName is the registered action of a devices table's
@@ -132,6 +144,14 @@ func (action *devicesAction) view(source *Parts) ActionView {
 	confirm := &ConfirmView{Action: action.label, Targets: "The selected devices", Detail: action.detail}
 	if action.labelEdit {
 		confirm.Missing = missingPart(source.LabelEditPart, partLabelEdit)
+		if _, sample := source.EstatePart.(SampleSource); !sample {
+			switch action.key {
+			case "label-add":
+				confirm.Input = confirmInputLabelAdd
+			case "label-remove":
+				confirm.Input = confirmInputLabelRemove
+			}
+		}
 	}
 	if action.place == devicesPlaceDestructive {
 		confirm.Destructive = true
@@ -144,14 +164,22 @@ func (action *devicesAction) view(source *Parts) ActionView {
 	}
 }
 
-// devicesActionViews answers the actions the table draws at place, over source.
-func devicesActionViews(source *Parts, place devicesPlace) []ActionView {
+// devicesActionViews answers the actions the table draws at place for request,
+// omitting controls the viewer's authorization profile cannot run.
+func devicesActionViews(request *PageRequest, place devicesPlace) []ActionView {
 	views := make([]ActionView, 0, len(devicesActions))
 	for index := range devicesActions {
-		if devicesActions[index].place != place {
+		action := &devicesActions[index]
+		if action.place != place {
 			continue
 		}
-		views = append(views, devicesActions[index].view(source))
+		if action.key == "label-add" && !request.mayEditConfig(plugin.ConfigAuthSet) {
+			continue
+		}
+		if action.key == "label-remove" && !request.mayEditConfig(plugin.ConfigAuthDelete) {
+			continue
+		}
+		views = append(views, action.view(request.Source))
 	}
 
 	return views
@@ -237,7 +265,7 @@ func devicesActionToast(ctx context.Context, request *PageRequest, form url.Valu
 	if action.labelEdit {
 		// The sample estate stores nothing, so its toast already says so.
 		if _, sample := request.Source.EstatePart.(SampleSource); !sample {
-			return ToastView{}, devicesNoLabelPosted()
+			return devicesLabelToast(ctx, request, action, targets, skipped, form)
 		}
 	}
 
@@ -256,12 +284,126 @@ func devicesActionToast(ctx context.Context, request *PageRequest, form url.Valu
 	}, nil
 }
 
-// devicesNoLabelPosted is the refusal of a label action. The dialog has no field
-// for a label yet, so no post of the table says which one was meant.
+// devicesLabelToast stages a label addition or removal on a real hub via
+// LabelEditPart and answers with the staged and skipped summary.
+func devicesLabelToast(ctx context.Context, request *PageRequest, action *devicesAction, targets, tableSkipped []string, form url.Values) (ToastView, error) {
+	if request.Source.LabelEditPart == nil {
+		return ToastView{}, partNotAvailable("Label editing")
+	}
+
+	labelKey := strings.TrimSpace(form.Get(devicesFieldLabelKey))
+	labelValue := strings.TrimSpace(form.Get(devicesFieldLabelValue))
+	if labelKey == "" {
+		return ToastView{}, devicesNoLabelPosted()
+	}
+	if action.key == "label-add" && labelValue == "" {
+		return ToastView{}, devicesNoLabelValuePosted()
+	}
+
+	var (
+		edit LabelEdit
+		err  error
+	)
+	if action.key == "label-add" {
+		edit, err = request.Source.LabelEditPart.SetLabel(ctx, targets, Label{Key: labelKey, Value: labelValue})
+	} else {
+		edit, err = request.Source.LabelEditPart.RemoveLabel(ctx, targets, labelKey)
+	}
+	if err != nil {
+		return ToastView{}, err
+	}
+
+	detail := textbuf.New()
+	if len(edit.Staged) > 0 {
+		detail.Str(action.label).Str(" ").Str(echoText(labelKey))
+		if action.key == "label-add" {
+			detail.Str("=").Str(echoText(labelValue))
+		}
+		detail.Str(" on ").Str(devicesCount(len(edit.Staged))).Str(": ")
+		devicesNames(detail, edit.Staged)
+		detail.Byte('.')
+	}
+	if len(tableSkipped) > 0 {
+		if detail.Len() > 0 {
+			detail.Byte(' ')
+		}
+		detail.Str("Skipped, because no longer in this table: ")
+		devicesNames(detail, tableSkipped)
+		detail.Byte('.')
+	}
+	for _, skip := range edit.Skipped {
+		if detail.Len() > 0 {
+			detail.Byte(' ')
+		}
+		detail.Str("Skipped ").Str(echoText(skip.Device)).Str(": ").Str(skip.Reason)
+	}
+
+	if len(edit.Staged) == 0 {
+		return ToastView{
+			Level:   ToastWarning,
+			Message: "No label change was staged.",
+			Detail:  detail.Slice(),
+		}, nil
+	}
+
+	if detail.Len() > 0 {
+		detail.Byte(' ')
+	}
+	detail.Str("Use Review and commit to apply pending changes.")
+
+	return ToastView{
+		Level:          ToastSuccess,
+		Message:        "Staged label change on " + devicesCount(len(edit.Staged)) + ".",
+		Detail:         detail.Slice(),
+		SelectionDone:  true,
+		RefreshPending: true,
+	}, nil
+}
+
+// labelReviewActionAnswer drops the caller's pending label edits for undeclared
+// devices before opening /config/commit/, recording discarded entries in audit.
+func labelReviewActionAnswer(ctx context.Context, request *PageRequest, _ url.Values) (ToastView, error) {
+	if request.Source.LabelEditPart == nil {
+		return ToastView{}, partNotAvailable("Reviewing label changes")
+	}
+
+	dropped, err := request.Source.LabelEditPart.DropUndeclaredLabelEdits(ctx)
+	if err != nil {
+		return ToastView{}, err
+	}
+
+	toast := ToastView{Level: ToastInformational, Redirect: reviewConfigPage}
+	if len(dropped) > 0 {
+		detail := "dropped undeclared fleet label edits: " + strings.Join(dropped, ", ")
+		toast.Message = "Dropped label edits for removed devices: " + strings.Join(dropped, ", ") + "."
+		if rec := request.viewer.Recorder(); rec != nil {
+			_ = rec.Record(audit.Entry{
+				Timestamp:  request.Snapshot.Now.UTC(),
+				Actor:      request.viewer.Identity().Username,
+				RemoteAddr: request.viewer.Identity().RemoteAddr,
+				Surface:    audit.Web,
+				Action:     audit.ActionConfigDiscard,
+				Detail:     detail,
+				Outcome:    audit.OutcomeSuccess,
+			})
+		}
+	}
+
+	return toast, nil
+}
+
+// devicesNoLabelPosted is the refusal of a label action posted with no key.
 func devicesNoLabelPosted() error {
-	return opererr.New("Labels cannot be edited from this page yet.",
-		"The action names no label, so nothing was changed and nothing waits for a commit.",
-		"in the configuration editor, set bus hub server <server> client <device> label <key> value <value>, then commit")
+	return opererr.New("No label key was named.",
+		"The label action requires a label key, so nothing was changed and nothing waits for a commit.",
+		"choose Add label or Remove label, enter the label key, and confirm")
+}
+
+// devicesNoLabelValuePosted is the refusal of Add label posted with no value.
+func devicesNoLabelValuePosted() error {
+	return opererr.New("No label value was named.",
+		"Add label requires both a key and a value, so nothing was changed and nothing waits for a commit.",
+		"choose Add label, enter both the label key and value, and confirm")
 }
 
 // devicesGroupAsDrawn refuses every match of a group address that means other

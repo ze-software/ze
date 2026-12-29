@@ -59,6 +59,7 @@ const (
 	walkLine       walkKind = "attention-line"
 	walkScript     walkKind = "script"
 	walkHeaderTask walkKind = "header-tasks"
+	walkPendingBar walkKind = "pending-bar"
 	// walkConfirm is a control that opens the confirm dialog. It holds what the
 	// dialog shows in place of its detail, because only a script opens it.
 	walkConfirm walkKind = "confirm"
@@ -461,6 +462,7 @@ var walkOpeners = map[string]walkKind{
 	"fleet-header-script":     walkScript,
 	"fleet-activity-controls": walkScript,
 	"fleet-header-tasks":      walkHeaderTask,
+	"fleet-pending-bar":       walkPendingBar,
 }
 
 // walkOpens answers the kind, the name and the label of the place node opens,

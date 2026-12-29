@@ -720,14 +720,14 @@ func (part *stagingLabels) RemoveLabel(context.Context, []string, string) (Label
 	return LabelEdit{}, nil
 }
 
-// TestLabelActionWithoutKeyRefused posts both label actions over checked rows,
-// as the dialog without fields does, on a hub that can stage them.
+// TestLabelActionWithoutKeyRefused posts both label actions with missing key
+// or value inputs over checked rows on a hub that can stage them.
 //
-// VALIDATES: each is refused with where labels are edited, the rows stay
+// VALIDATES: each is refused naming the missing label field, the rows stay
 // ticked, and the part is not asked for an edit.
 // PREVENTS: a page that says a label edit was carried out when it named no
-// label, and an edit under an empty key.
-// MUTATION: the check of labelEdit removed from devicesActionToast.
+// label key or value, and an edit under an empty key.
+// MUTATION: the labelKey/labelValue checks removed from devicesLabelToast.
 func TestLabelActionWithoutKeyRefused(t *testing.T) {
 	for _, action := range []string{"label-add", "label-remove"} {
 		part := &stagingLabels{}
@@ -738,8 +738,8 @@ func TestLabelActionWithoutKeyRefused(t *testing.T) {
 			devicesFieldAction: {action}, devicesFieldRow: {edgeLon01},
 		})
 		assert.Contains(t, body, "fleet-toast--"+ToastError.Key(), action)
-		assert.Contains(t, body, "Labels cannot be edited from this page yet.", action)
-		assert.Contains(t, body, "set bus hub server", action)
+		assert.Contains(t, body, "No label key was named.", action)
+		assert.Contains(t, body, "choose Add label or Remove label", action)
 		assert.NotContains(t, body, devicesPrototypeWord, action)
 		assert.Empty(t, answer.Header().Get(actionSelectionDoneHeader), action)
 
@@ -749,6 +749,17 @@ func TestLabelActionWithoutKeyRefused(t *testing.T) {
 		assert.Contains(t, body, "No device was selected.", action)
 		assert.Zero(t, part.asked, action)
 	}
+
+	part := &stagingLabels{}
+	parts := partsOf(newTestSource())
+	parts.LabelEditPart = part
+	answer, body := postActionOver(t, parts, actionPath+devicesActionName+"/estate/devices/", url.Values{
+		devicesFieldAction: {"label-add"}, devicesFieldRow: {edgeLon01}, devicesFieldLabelKey: {"site"},
+	})
+	assert.Contains(t, body, "fleet-toast--"+ToastError.Key())
+	assert.Contains(t, body, "No label value was named.")
+	assert.Empty(t, answer.Header().Get(actionSelectionDoneHeader))
+	assert.Zero(t, part.asked)
 }
 
 // TestTaskListKeepsItsRowsWithoutResults asks for the Tasks page while the hub
