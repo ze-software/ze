@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc5250_asbr_lookup_test.go::TestRFC5250Type11LooksUpOriginatorRoutingEntry",
     "unit-sha": "2b1609bcfdc8fb2f",
     "claim-sha": "dcac38f7200536b7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/reachability.go::ASBRReachable",
     "producer-sha": "5d648bc4cf0b6777",
-    "break": "body of ASBRReachable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 134: \"return false\" -\u003e \"return r.RouterReachableAny(id)\""
   },
   {
     "rid": "RFC5250-5-4",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc5250_asbr_lookup_test.go::TestRFC5250Type11LooksUpOriginatorRoutingEntry",
     "unit-sha": "2b1609bcfdc8fb2f",
     "claim-sha": "ff8b4410b8ab0a4f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/spf/reachability.go::ASBRReachable",
     "producer-sha": "5d648bc4cf0b6777",
-    "break": "body of ASBRReachable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 131: \"return true\" -\u003e \"return false\""
   }
 ]

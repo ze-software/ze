@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/rfc5250_asbr_originator_test.go::TestRFC5250TwoRoutersType11OriginatorReachable",
     "unit-sha": "d2ea47017d29f135",
     "claim-sha": "0caae0c3287a792c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/lsdb/origination.go::selfIsASBRLocked",
     "producer-sha": "9617423088a6f2e0",
-    "break": "body of selfIsASBRLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 669: \"!e.purged\" -\u003e \"!e.purged \u0026\u0026 false\""
   }
 ]

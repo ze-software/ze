@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc5250_obit_hello_test.go::TestRFC5250HelloSentWithoutOBit",
     "unit-sha": "a7c31a1f3e252bf4",
     "claim-sha": "a5280680c02d3f40",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/iface/iface.go::buildHelloPacketLocked",
     "producer-sha": "c688558c53837220",
-    "break": "body of buildHelloPacketLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 610: \"i.expectedOptionsLocked()\" -\u003e \"i.expectedOptionsLocked().Set(types.OptionO)\""
   }
 ]
