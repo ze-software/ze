@@ -34,7 +34,7 @@ carries `metadata_csum`.
 Thomas ruled on 2026-11-30 when the remaining design work is done
 (voice-transcribed): "it can be done when we pick it, just make sure the
 umbrella say so". The set is now picked up, so that work is due. The state of
-each item of `plan/handover/onie-design-2026-11-29.md` is under "The
+each item of `git show dc96189b6d:plan/handover/onie-design-2026-11-29.md` is under "The
 handover's owed work".
 
 That command hands the boot path back to ONIE and reboots (D-8), in any of the
@@ -189,7 +189,7 @@ choice C-7 of the sibling is C-7 of `spec-appliance-perm-kept-on-reinstall`.
 
 ### The handover's owed work
 
-| Item of `plan/handover/onie-design-2026-11-29.md` | State |
+| Item of `git show dc96189b6d:plan/handover/onie-design-2026-11-29.md` | State |
 |---|---|
 | Repoint the references the splits broke | done in this umbrella, and in `spec-onie-3-installer.md`, `spec-onie-5-stopped-install-recovery.md` and `spec-onie-7-relocated-proof.md`, which name the closed specs as closed |
 | Rework this umbrella | done by this text; its judgment is owed |
