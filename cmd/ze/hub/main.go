@@ -2098,7 +2098,11 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		// before it returns the borrowed store. The deferred calls run in
 		// reverse: the fleet commands lose their target first, then the owner
 		// ends its client and refuses every later start.
+		defer lastRelayGrant.Store(nil)
 		defer clientOwner.shutdown()
+		clientOwner.initGrant(loadResult.Tree)
+		activeClientOwner.Store(clientOwner)
+		defer activeClientOwner.Store(nil)
 		managed.InstallFleetTarget(clientOwner.target())
 		defer managed.InstallFleetTarget(nil)
 		clientOwner.startAtBoot()
@@ -2168,6 +2172,21 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// it down with the shutdown cause when it outlives the grace, as the
 	// SIGHUP worker above.
 	fenceCommitReloads(confirmWindow, commitReloads, reloadShutdownGrace)
+
+	// Stop the managed hub client and server while apiServer and plugin
+	// dispatch are still up so in-flight relayed commands finish cleanly and
+	// hub state (audit, metric history, alarms) flushes before engine stop or
+	// host reboot. Deferred backstops remain for early startup returns.
+	if clientOwner != nil {
+		activeClientOwner.Store(nil)
+		managed.InstallFleetTarget(nil)
+		clientOwner.shutdown()
+	}
+	if managedServer != nil {
+		managed.InstallDivergenceTarget(nil)
+		lm.setManaged(nil)
+		managedServer.Stop()
+	}
 
 	// The drain runs while every plugin connection, the reactor and
 	// management are still up, and after config is fenced. BeginDrain runs

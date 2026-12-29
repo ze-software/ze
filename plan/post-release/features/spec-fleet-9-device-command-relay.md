@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | fleet, protocol, cli |
 | Priority | P3 |
 | Subsystem | fleet |
@@ -11,7 +11,7 @@
 | Depends | spec-fleet-1-device-registry (closed 2026-11-25; documented in `docs/architecture/fleet-config.md`, "Device registry"), spec-fleet-3-audit-trail (closed 2026-11-28; documented in `docs/architecture/fleet-config.md` and `docs/guide/audit.md`) |
 | Phase | 9/10 of plan/post-release/features/spec-fleet-0-umbrella.md |
 | Handoff | - |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-29 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 

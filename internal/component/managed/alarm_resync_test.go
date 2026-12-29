@@ -528,6 +528,12 @@ func TestResyncFailedAlarmHiddenBehindOffline(t *testing.T) {
 	// visible again with its original ID and Since until reconnect resync succeeds.
 	clk.Advance(10 * time.Second)
 	mcNext := connectResyncAlarmClient(t, addr, resyncTestDeviceEdge1)
+	// The hub accepts the login before it records the connection, and the record
+	// closes device-offline.
+	require.Eventually(t, func() bool {
+		dev, err := managedhub.ManagedDeviceByName(resyncTestDeviceEdge1)
+		return err == nil && dev.Connected
+	}, 5*time.Second, 10*time.Millisecond, "the hub did not record the reconnection")
 
 	reconnPage := decodePipeData[managedhub.AlarmListPage](t, server, ctx, fleetAlarmPath)
 	require.Equal(t, 1, reconnPage.Total)

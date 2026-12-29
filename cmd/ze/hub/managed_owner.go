@@ -11,7 +11,9 @@ import (
 	"sync"
 	"sync/atomic"
 
+	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/managed"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -69,14 +71,20 @@ type managedClientOwner struct {
 	run func(context.Context, *managed.ClientConfig)
 
 	op sync.Mutex
+
+	mu sync.Mutex
+	// wakePing is 1-buffered so onReload can wake a running client's heartbeat
+	// immediately when relay-profile changes without blocking.
+	wakePing chan struct{}
+	// grant tracks the last known relay grant so reload knows whether a profile
+	// was changed or removed. Guarded by mu alongside grantKnown.
+	grant      managed.RelayGrant
+	grantKnown bool
 	// relayPool runs the commands the hub sends, for every client this owner
 	// starts. The first start makes it, so a daemon that starts no client has no
 	// worker, and a client started again gets no slot a command still holds.
-	// Written under op.
 	relayPool *managed.RelayPool
-
-	mu      sync.Mutex
-	running *managedClientRun
+	running   *managedClientRun
 	// stopping is the client a stop took out of running and is joining. Only
 	// the operation holding op sets and clears it.
 	stopping *managedClientRun
@@ -201,7 +209,12 @@ func (r *managedClientRun) stoppingState() managed.ClientState {
 // newManagedClientOwner answers the owner of a managed daemon's hub client.
 // It starts nothing: startAtBoot and startWith do.
 func newManagedClientOwner(build ManagedClientBuilder, wire func(*managed.ClientConfig)) *managedClientOwner {
-	return &managedClientOwner{build: build, wire: wire, run: managed.RunManagedClient}
+	return &managedClientOwner{
+		build:    build,
+		wire:     wire,
+		run:      managed.RunManagedClient,
+		wakePing: make(chan struct{}, 1),
+	}
 }
 
 // target is what the fleet commands reach this owner through
@@ -210,12 +223,32 @@ func (o *managedClientOwner) target() *managed.FleetTarget {
 	return &managed.FleetTarget{StartClient: o.startWith, StopClient: o.stopWith, ClientState: o.reportedState}
 }
 
-// reportedState is state with what the running configuration lets the hub run,
-// which the daemon knows whether or not a client runs.
+// reportedState is state with what the running configuration lets the hub run, and
+// how many commands of the hub do not stop. The daemon knows both whether or not a
+// client runs.
 func (o *managedClientOwner) reportedState() managed.ClientState {
 	state := o.state()
 	state.RelayGrant = liveRelayGrant()
+	o.mu.Lock()
+	pool := o.relayPool
+	o.mu.Unlock()
+	state.RelayHeld = pool.Held()
 	return state
+}
+
+// relaySlots answers the pool every client of this owner shares, and makes it for
+// the first one.
+func (o *managedClientOwner) relaySlots() *managed.RelayPool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.relayPool != nil {
+		return o.relayPool
+	}
+	if reg := registry.GetMetricsRegistry(); reg != nil {
+		managed.SetRelayPanicMetrics(reg)
+	}
+	o.relayPool = managed.NewRelayPool()
+	return o.relayPool
 }
 
 // startAtBoot starts the hub client the configuration at boot asks for. A
@@ -264,10 +297,19 @@ func (o *managedClientOwner) startWith(storeFlag func() error) (bool, error) {
 		return false, err
 	}
 	o.wire(client)
-	if o.relayPool == nil {
-		o.relayPool = managed.NewRelayPool()
+	client.RelayPool = o.relaySlots()
+	// Drain any stale wakeup signal buffered before this client starts.
+	select {
+	case <-o.wakePing:
+	default:
 	}
-	client.RelayPool = o.relayPool
+	client.WakePing = o.wakePing
+	o.mu.Lock()
+	if !o.grantKnown && client.RelayGrant != nil {
+		o.grant = client.RelayGrant()
+		o.grantKnown = true
+	}
+	o.mu.Unlock()
 	run := &managedClientRun{done: make(chan struct{})}
 	client.OnConnection = run.storeConnection
 	client.OnSessionFailure = run.storeSessionFailure
@@ -327,21 +369,72 @@ func (o *managedClientOwner) stopWith(storeFlag func() error) (managed.ClientSta
 	return o.join(), nil
 }
 
+// initGrant records the boot configuration's relay grant so subsequent reloads
+// detect grant additions, changes, and removals accurately.
+func (o *managedClientOwner) initGrant(tree *zeconfig.Tree) {
+	if o == nil {
+		return
+	}
+	grant := managed.RelayGrantOf(tree)
+	o.mu.Lock()
+	o.grant = grant
+	o.grantKnown = true
+	o.mu.Unlock()
+}
+
+// onReload refreshes the cached relay grant for tree, cancels any running hub
+// commands whose grant was changed or withdrawn (AC-16), and wakes the client's
+// heartbeat loop immediately when the granted profile changed.
+func (o *managedClientOwner) onReload(tree *zeconfig.Tree) {
+	if o == nil {
+		return
+	}
+	next := managed.RelayGrantOf(tree)
+	lastRelayGrant.Store(&resolvedRelayGrant{tree: tree, grant: next})
+
+	o.mu.Lock()
+	prevProfile, prevGranted := o.grant.Profile()
+	wasKnown := o.grantKnown
+	o.grant = next
+	o.grantKnown = true
+	pool := o.relayPool
+	o.mu.Unlock()
+
+	nextProfile, nextGranted := next.Profile()
+	if prevGranted && (!nextGranted || prevProfile != nextProfile) && pool != nil {
+		pool.CancelWithdrawn()
+	}
+	if (wasKnown && (prevGranted != nextGranted || prevProfile != nextProfile)) || (!wasKnown && nextGranted) {
+		select {
+		case o.wakePing <- struct{}{}:
+		default:
+		}
+	}
+}
+
 // shutdown is a stop for a daemon that is stopping: the client is ended and
 // joined, the workers of its relay slots end, and every later start is refused.
 // The daemon MUST call it before it returns the store, and MUST withdraw the
-// fleet target first. It does not wait for a command of the hub that still runs:
-// its context ended with the client.
+// fleet target first.
+//
+// Only the wait for the commands of the hub that still run is bounded
+// (managed.RelayPool.Close). Two waits around it are not. join waits for the
+// client, which can be writing a configuration to the store, and the close of the
+// store that follows shutdown waits for every write to it. A command that hangs
+// while it holds a lock of the store therefore holds the stop too. One that hangs
+// without it is left to the end of the process, and the closed store refuses each
+// access it makes (fs.ErrClosed).
 func (o *managedClientOwner) shutdown() {
 	o.op.Lock()
 	defer o.op.Unlock()
 
 	o.mu.Lock()
 	o.ended = true
+	pool := o.relayPool
 	o.mu.Unlock()
 	o.join()
-	if o.relayPool != nil {
-		o.relayPool.Close()
+	if pool != nil {
+		pool.Close()
 	}
 }
 

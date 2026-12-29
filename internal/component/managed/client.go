@@ -158,6 +158,9 @@ type ClientConfig struct {
 	// client with RelayGrant and without one of the two refuses each command.
 	Relay     RelayDaemon
 	RelayPool *RelayPool
+	// WakePing wakes runPingLoop to send an immediate heartbeat (e.g. when a
+	// reload changes the device's relay grant). Optional.
+	WakePing <-chan struct{}
 	// SampleCollector collects device-local metric readings for periodic
 	// VerbSampleReport pushes when the hub advertises a positive sample
 	// interval. Nil leaves sampling idle.
@@ -737,19 +740,26 @@ func runSessionPings(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, hb
 func runPingLoop(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, hb *Heartbeat, hbDone <-chan struct{}, driftCh chan<- string) {
 	ticker := time.NewTicker(cfg.pingTickInterval())
 	defer ticker.Stop()
+	sendOne := func() bool {
+		ping := fleet.PingRequest{ChainHash: cfg.currentChainHash(), Relay: cfg.relayAdvertisement()}
+		reply, pingErr := sendPing(ctx, mc, ping, cfg.pingBound())
+		if pingErr != nil {
+			return errors.Is(pingErr, context.DeadlineExceeded) && ctx.Err() == nil
+		}
+		hb.recordPong() // Successful ping response = hub is alive.
+		cfg.checkReplyChain(reply, driftCh)
+		return true
+	}
 	for {
 		select {
 		case <-ticker.C:
-			ping := fleet.PingRequest{ChainHash: cfg.currentChainHash(), Relay: cfg.relayAdvertisement()}
-			reply, pingErr := sendPing(ctx, mc, ping, cfg.pingBound())
-			if pingErr != nil {
-				if errors.Is(pingErr, context.DeadlineExceeded) && ctx.Err() == nil {
-					continue
-				}
+			if !sendOne() {
 				return
 			}
-			hb.recordPong() // Successful ping response = hub is alive.
-			cfg.checkReplyChain(reply, driftCh)
+		case <-cfg.WakePing:
+			if !sendOne() {
+				return
+			}
 		case <-ctx.Done():
 			return
 		case <-hbDone:

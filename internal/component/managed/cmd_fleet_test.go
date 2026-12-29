@@ -106,7 +106,7 @@ func TestFleetStatusStoreOnly(t *testing.T) {
 			Client: runtimeNoDaemon, Connection: runtimeNoDaemon, Holding: runtimeNoDaemon,
 			HeldByHub: runtimeNoDaemon, RevertOffered: runtimeNoDaemon,
 			ChainHash: ChainHashNone, ChainState: ChainStateNoDaemon, LastResync: LastResyncNone,
-			RelayGrant: runtimeNoDaemon, RelayProfile: runtimeNoDaemon,
+			RelayGrant: runtimeNoDaemon, RelayProfile: runtimeNoDaemon, RelayHeld: runtimeNoDaemon,
 		}, got)
 	})
 
@@ -122,7 +122,7 @@ func TestFleetStatusStoreOnly(t *testing.T) {
 			Client: runtimeNoDaemon, Connection: runtimeNoDaemon, Holding: runtimeNoDaemon,
 			HeldByHub: runtimeNoDaemon, RevertOffered: runtimeNoDaemon,
 			ChainHash: ChainHashNone, ChainState: ChainStateNoDaemon, LastResync: LastResyncNone,
-			RelayGrant: runtimeNoDaemon, RelayProfile: runtimeNoDaemon,
+			RelayGrant: runtimeNoDaemon, RelayProfile: runtimeNoDaemon, RelayHeld: runtimeNoDaemon,
 		}, got)
 	})
 
@@ -930,6 +930,13 @@ func TestFleetStatusReportsRelayGrant(t *testing.T) {
 			assert.Equal(t, want.profile, got.RelayProfile)
 		})
 	}
+
+	// MUTATION: leave relayHeld out of reportOf or of daemonClientReport.
+	t.Run("commands that do not stop", func(t *testing.T) {
+		state = ClientState{RelayHeld: 2}
+		assert.Equal(t, "2", fleetStatusOn(t, command.AnswerRemote, daemonAsksNobody).RelayHeld)
+		assert.Equal(t, "0", daemonClientReport(nil).relayHeld, "a daemon that started unmanaged")
+	})
 
 	t.Run("the local route decodes both fields", func(t *testing.T) {
 		status, err := decodeDaemonFleetStatus(`{"daemon-answered":true,"relay-grant":"granted","relay-profile":"read-only"}`)

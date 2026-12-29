@@ -61,6 +61,7 @@ func resetAAABundleForTest(t *testing.T) {
 	pre := aaaBundle.Swap(nil)
 	preBootClaimed := aaaBundleBootClaimed.Swap(false)
 	preIdentity := acceptedLocalIdentity.Swap(nil)
+	preCommitted := committedLocalIdentity.Swap(nil)
 	aaa.SetAcceptedLocalUsers(nil)
 	aaa.SetAcceptedLoginSets(nil)
 	// closeAAABundle latches the acceptance slot retired, because a daemon
@@ -81,6 +82,7 @@ func resetAAABundleForTest(t *testing.T) {
 		}
 		aaaBundleBootClaimed.Store(preBootClaimed)
 		acceptedLocalIdentity.Store(preIdentity)
+		committedLocalIdentity.Store(preCommitted)
 		resetAAAAcceptanceForTest()
 		if preIdentity != nil {
 			aaa.SetAcceptedLocalUsers(preIdentity.users)

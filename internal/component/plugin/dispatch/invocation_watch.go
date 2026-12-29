@@ -51,9 +51,10 @@ type InvocationWatch struct {
 	mu      sync.Mutex
 	running int
 	// idle is closed when running falls to zero. It is nil while nothing runs.
-	idle    chan struct{}
-	expired InvocationLimit
-	limited bool
+	idle         chan struct{}
+	expired      InvocationLimit
+	limited      bool
+	hungReported bool
 }
 
 // alwaysIdle is the channel Idle answers while nothing runs.
@@ -91,6 +92,28 @@ func (w *InvocationWatch) ExpiredLimit() (InvocationLimit, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.expired, w.limited
+}
+
+// HungReported reports whether the dispatcher already raised a hung-handler
+// report for an invocation under this watch.
+func (w *InvocationWatch) HungReported() bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.hungReported
+}
+
+// noteHungReported records that the dispatcher raised a hung-handler report
+// for a builtin handler under this watch.
+func (w *InvocationWatch) noteHungReported() {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.hungReported = true
 }
 
 // begin counts one call and answers the function that reports its real end.

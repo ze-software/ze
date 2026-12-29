@@ -338,6 +338,7 @@ func (d *Dispatcher) invokeHandlerBounded(handoff *lineHandoff, ctx *CommandCont
 		Surface:    surface,
 		Actor:      actor,
 	})
+	watch.noteHungReported()
 
 	msg := hungHandlerMessage(cmd.Name, opID, elapsedMS)
 	report.RaiseErrorContext(

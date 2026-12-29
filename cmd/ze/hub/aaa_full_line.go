@@ -13,18 +13,28 @@ import (
 )
 
 // DeniesFullLine implements aaa.FullLineDenier over the accepted store.
-func (liveLocalAuthorizer) DeniesFullLine(username string, bare, full []string, isReadOnly bool) bool {
-	state := acceptedLocalIdentity.Load()
-	var store *authz.Store
-	if state != nil {
-		store = state.authorizer
-	}
+func (a liveLocalAuthorizer) DeniesFullLine(username string, bare, full []string, isReadOnly bool) bool {
+	return a.local().DeniesFullLine(username, bare, full, isReadOnly)
+}
+
+// DeniesFullLine implements aaa.FullLineDenier over the committed store.
+func (a liveCommittedLocalAuthorizer) DeniesFullLine(username string, bare, full []string, isReadOnly bool) bool {
+	return a.local().DeniesFullLine(username, bare, full, isReadOnly)
+}
+
+func (a identityAuthorizer) DeniesFullLine(username string, bare, full []string, isReadOnly bool) bool {
+	_, store := a.store()
 	return (authz.StoreAuthorizer{Store: store}).DeniesFullLine(username, bare, full, isReadOnly)
 }
 
 // DeniesFullLine implements aaa.FullLineDenier over the profiles the login
 // resolved.
 func (a liveLocalProfileAuthorizer) DeniesFullLine(username string, bare, full []string, isReadOnly bool) bool {
+	return a.bound().DeniesFullLine(username, bare, full, isReadOnly)
+}
+
+// DeniesFullLine implements aaa.FullLineDenier over the bound profiles.
+func (a identityProfileAuthorizer) DeniesFullLine(username string, bare, full []string, isReadOnly bool) bool {
 	store := a.sessionStore()
 	if store == nil {
 		return false

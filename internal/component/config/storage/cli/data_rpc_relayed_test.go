@@ -54,17 +54,22 @@ func TestManagedFlagRefusedToAHub(t *testing.T) {
 			key     string
 			refused bool
 		}{
-			"hub, managed flag":   {managedhub.RelaySurface, managedKey, true},
-			"hub, device name":    {managedhub.RelaySurface, zefs.KeyInstanceName.Pattern, true},
-			"hub, first DNS":      {managedhub.RelaySurface, zefs.KeyManagedFirstStartDNS.Pattern, true},
-			"hub, its address":    {managedhub.RelaySurface, zefs.KeyManagedHubAddress.Pattern, true},
-			"hub, its secret":     {managedhub.RelaySurface, zefs.KeyManagedHubToken.Pattern, true},
-			"hub, its root":       {managedhub.RelaySurface, zefs.KeyManagedHubCA.Pattern, true},
-			"hub, its trust":      {managedhub.RelaySurface, zefs.KeyManagedHubTrust.Pattern, true},
-			"local, hub root":     {"ssh", zefs.KeyManagedHubCA.Pattern, false},
-			"hub, another key":    {managedhub.RelaySurface, updateTestKey, false},
-			"local, managed flag": {"ssh", managedKey, false},
-			"no surface":          {"", managedKey, false},
+			"hub, managed flag":     {managedhub.RelaySurface, managedKey, true},
+			"hub, device name":      {managedhub.RelaySurface, zefs.KeyInstanceName.Pattern, true},
+			"hub, admin disabled":   {managedhub.RelaySurface, zefs.KeyInstanceAdminDisabled.Pattern, true},
+			"hub, baseline version": {managedhub.RelaySurface, zefs.KeyManagedBaseVersion.Pattern, true},
+			"hub, chain state":      {managedhub.RelaySurface, zefs.KeyManagedChainState.Pattern, true},
+			"hub, managed prefix":   {managedhub.RelaySurface, "meta/managed/future-key", true},
+			"hub, first DNS":        {managedhub.RelaySurface, zefs.KeyManagedFirstStartDNS.Pattern, true},
+			"hub, its address":      {managedhub.RelaySurface, zefs.KeyManagedHubAddress.Pattern, true},
+			"hub, its secret":       {managedhub.RelaySurface, zefs.KeyManagedHubToken.Pattern, true},
+			"hub, its root":         {managedhub.RelaySurface, zefs.KeyManagedHubCA.Pattern, true},
+			"hub, its trust":        {managedhub.RelaySurface, zefs.KeyManagedHubTrust.Pattern, true},
+			"local, hub root":       {"ssh", zefs.KeyManagedHubCA.Pattern, false},
+			"local, base version":   {"ssh", zefs.KeyManagedBaseVersion.Pattern, false},
+			"hub, another key":      {managedhub.RelaySurface, updateTestKey, false},
+			"local, managed flag":   {"ssh", managedKey, false},
+			"no surface":            {"", managedKey, false},
 		} {
 			t.Run(path+"/"+name, func(t *testing.T) {
 				store, _ := dataRPCStore(t, func(context.Context) error { return nil })
@@ -94,6 +99,15 @@ func TestManagedFlagRefusedToAHub(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("relay identity without relay surface is still refused", func(t *testing.T) {
+		store, _ := dataRPCStore(t, func(context.Context) error { return nil })
+		require.NoError(t, store.WriteKey(zefs.KeyManagedBaseVersion.Pattern, []byte(flag)))
+		response, err := handleDataKeyDelete(&plugindispatch.CommandContext{Username: relayIdentity, Surface: "ssh"}, keyArgs(t, zefs.KeyManagedBaseVersion.Pattern))
+		require.NoError(t, err)
+		require.Equal(t, zePlugin.StatusError, response.Status)
+		assert.Contains(t, response.Error, pathDeleteDataKey+": a hub may not change "+zefs.KeyManagedBaseVersion.Pattern+" on a device")
+	})
 }
 
 // VALIDATES: AC-19 on the device: a hub restores no whole store, by the path of a

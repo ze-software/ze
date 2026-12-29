@@ -169,7 +169,7 @@ func init() {
 		"baseline-recorded", "baseline-hash", "active-recorded", "active-hash", colDiverged,
 		"daemon-answered", "client", "connection", "holding", "held-by-hub", "revert-offered",
 		"chain-hash", "chain-state", "last-resync",
-		"relay-grant", leafRelayProfile,
+		"relay-grant", leafRelayProfile, "relay-held",
 	})
 	command.RegisterAddressFields([]string{showFleetCommand})
 	command.RegisterPipeFilters([]string{showFleetCommand},

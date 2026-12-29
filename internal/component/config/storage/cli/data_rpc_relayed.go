@@ -6,40 +6,55 @@ package cli
 
 import (
 	"slices"
+	"strings"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
+// relayIdentity matches the internal relay identity in component/managed.
+const relayIdentity = aaa.ReservedInternalPrefix + "fleet-relay"
+
+// managedStatePrefix covers every runtime key the managed client persists
+// (hub connection info, local-edit baseline, hash chain, audit outbox).
+const managedStatePrefix = "meta/managed/"
+
 // sentByHub reports whether the hub of this device sent the command ctx runs.
 func sentByHub(ctx *plugindispatch.CommandContext) bool {
 	if ctx == nil {
 		return false
 	}
-	return ctx.Surface == managedhub.RelaySurface
+	if ctx.Surface == managedhub.RelaySurface {
+		return true
+	}
+	return ctx.Username == relayIdentity
 }
 
-// hubLinkKeys are the keys that hold how this device follows its hub: whether it
-// does, its own name, and what it needs to connect. The name also selects the
-// configuration the device starts with, so another name can stop its next start.
+// hubLinkKeys are the instance keys outside meta/managed/ that hold whether
+// this device follows its hub, its own name, and whether local break-glass
+// admin access stays enabled.
 var hubLinkKeys = []string{
 	zefs.KeyInstanceManaged.Pattern,
 	zefs.KeyInstanceName.Pattern,
-	zefs.KeyManagedHubAddress.Pattern,
-	zefs.KeyManagedHubToken.Pattern,
-	zefs.KeyManagedHubCA.Pattern,
-	zefs.KeyManagedHubTrust.Pattern,
-	zefs.KeyManagedFirstStartDNS.Pattern,
+	zefs.KeyInstanceAdminDisabled.Pattern,
 }
 
-// hubLinkFromHubError refuses a hub that writes or removes one of hubLinkKeys,
-// and answers nil for any other key and any other caller. The reason is the one of
-// `request fleet disable`: the hub could not undo the change. commandPath is the
-// command the operator typed.
+func isHubLinkKey(key string) bool {
+	if strings.HasPrefix(key, managedStatePrefix) {
+		return true
+	}
+	return slices.Contains(hubLinkKeys, key)
+}
+
+// hubLinkFromHubError refuses a hub that writes or removes a hub-link or
+// managed-client state key, and answers nil for any other key and any other
+// caller. The reason is the one of `request fleet disable`: the hub could not
+// undo the change. commandPath is the command the operator typed.
 func hubLinkFromHubError(ctx *plugindispatch.CommandContext, commandPath, key string) *opererr.Error {
-	if !slices.Contains(hubLinkKeys, key) {
+	if !isHubLinkKey(key) {
 		return nil
 	}
 	if !sentByHub(ctx) {
@@ -47,7 +62,8 @@ func hubLinkFromHubError(ctx *plugindispatch.CommandContext, commandPath, key st
 	}
 	return opererr.New(
 		commandPath+": a hub may not change "+key+" on a device",
-		"the key is part of how the device follows its hub. A change could end the connection between them, "+
+		"the key is part of how the device follows its hub or keeps local recovery access. "+
+			"A change could end the connection between them, disable local-edit protection, or lock out break-glass access, "+
 			"and the hub could then not put the device back. The key is unchanged",
 		hubLinkFix(key))
 }

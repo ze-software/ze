@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -310,7 +311,7 @@ func TestRelayAdmissionAndCancel(t *testing.T) {
 		}
 		device.awaitSlowCommands(t, relaySlots)
 
-		assert.Equal(t, relayBusy().Error(), relayMessage(t, hub, relayAsk(relaySlots+1, fleet.RelayClassRead, relayTestRead)))
+		assert.Equal(t, relayBusy(0).Error(), relayMessage(t, hub, relayAsk(relaySlots+1, fleet.RelayClassRead, relayTestRead)))
 		assert.Equal(t, relayIdentifierInUse(1).Error(), relayMessage(t, hub, relayAsk(1, fleet.RelayClassRead, relayTestRead)))
 		assert.Empty(t, device.ran)
 		requireConfigPush(t, hub)
@@ -354,13 +355,203 @@ func TestRelayAdmissionAndCancel(t *testing.T) {
 		}
 
 		second, _ := relayHubSession(t, admin(t), device.daemon(), pool)
-		assert.Equal(t, relayBusy().Error(), relayMessage(t, second, relayAsk(1, fleet.RelayClassRead, relayTestRead)))
+		assert.Equal(t, relayBusy(relaySlots).Error(), relayMessage(t, second, relayAsk(1, fleet.RelayClassRead, relayTestRead)))
 		device.release()
 		id := uint64(1)
 		require.Eventually(t, func() bool {
 			id++
 			return askRelay(t.Context(), second, relayAsk(id, fleet.RelayClassRead, relayTestRead)) == relayed{records: 1}
 		}, holdWait, waitPingInterval, "no slot was given back")
+	})
+
+	// waits is a device whose "show relaywait" ends with its context, or with the
+	// release its test calls.
+	waits := func(t *testing.T) (device *relayDevice, entered <-chan struct{}, release func()) {
+		t.Helper()
+		device = newRelayDevice(t)
+		started, held := make(chan struct{}, relaySlots), make(chan struct{})
+		device.serve(t, "show relaywait", func(ctx context.Context) (*plugin.Response, error) {
+			started <- struct{}{}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-held:
+				return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
+			}
+		})
+		return device, started, func() { close(held) }
+	}
+
+	// MUTATION: cancel every command of running in cancelOperation. Answer an error
+	// for a number no command has. Write the cancel text under op.ctx.
+	t.Run("a cancel ends the command it names only", func(t *testing.T) {
+		device, entered, release := waits(t)
+		pool := newTestRelayPool(t)
+		hub, _ := relayHubSession(t, admin(t), device.daemon(), pool)
+		first := startRelay(t, hub, 1, "show relaywait")
+		second := startRelay(t, hub, 2, "show relaywait")
+		<-entered
+		<-entered
+
+		require.NoError(t, cancelRelay(t, hub, 1))
+		assert.Equal(t, relayed{message: errRelayCanceled.refusal(false).Error()}, <-first)
+		require.NoError(t, cancelRelay(t, hub, 1), "a second cancel")
+		require.NoError(t, cancelRelay(t, hub, 77), "a number no command had")
+		assert.Zero(t, pool.Held(), "a command that stopped is held")
+
+		release()
+		assert.Equal(t, relayed{records: 1}, <-second, "the cancel ended another command")
+		require.NoError(t, cancelRelay(t, hub, 2), "a cancel after the end")
+	})
+
+	// MUTATION: drop the op.cut check for Head/Record in takes(): a partial doc
+	// leaks out before the aborted terminator.
+	t.Run("a canceled record answer under the buffer limit leaks no partial document", func(t *testing.T) {
+		device := newRelayDevice(t)
+		entered := make(chan struct{}, 1)
+		device.serve(t, "show relaycut", func(ctx context.Context) (*plugin.Response, error) {
+			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Records{
+				Key: "rows",
+				Rows: func(yield func(rpc.RowRecord) bool) {
+					entered <- struct{}{}
+					<-ctx.Done()
+					yield(rpc.RowRecord{Item: rpc.RawRow(`{"n":1}`)})
+				},
+			}}, nil
+		})
+		pool := newShortGracePool(t)
+		hub, _ := relayHubSession(t, admin(t), device.daemon(), pool)
+		answer := startRelay(t, hub, 1, "show relaycut")
+		<-entered
+		require.NoError(t, cancelRelay(t, hub, 1))
+		got := <-answer
+		assert.Zero(t, got.records)
+		assert.Equal(t, errRelayCanceled.refusal(false).Error(), got.message)
+	})
+
+	// MUTATION: drop the RelayFrameBytesMax guard in relayOperation.Write: the
+	// oversized line tears down the whole managed session.
+	t.Run("an answer line past RelayFrameBytesMax fails the command and keeps the session", func(t *testing.T) {
+		device := newRelayDevice(t)
+		big := strings.Repeat("a", fleet.RelayFrameBytesMax+1024)
+		device.serve(t, "show relaybig", func(context.Context) (*plugin.Response, error) {
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"big": big}), nil
+		})
+		hub, _ := relayHubSession(t, admin(t), device.daemon(), newTestRelayPool(t))
+		message := relayMessage(t, hub, relayAsk(1, fleet.RelayClassRead, "show relaybig"))
+		assert.Contains(t, message, "the hub takes at most ")
+		assert.Equal(t, relayed{records: 1}, askRelay(t.Context(), hub, relayAsk(2, fleet.RelayClassRead, relayTestRead)), "the session stayed open")
+	})
+
+	// MUTATION: drop canceledResponseText from stoppedAnswer: a canceled dispatch
+	// returning (failureResp, nil) exposes the raw error instead of cancellation.
+	t.Run("a canceled command returning a failure response with nil err still reports cancellation", func(t *testing.T) {
+		device := newRelayDevice(t)
+		entered := make(chan struct{}, 1)
+		daemon := device.daemon()
+		daemon.Dispatch = func(ctx context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
+			entered <- struct{}{}
+			<-ctx.Done()
+			return &plugin.Response{Status: plugin.StatusError, Error: "the command reached its deadline or its caller left"}, nil
+		}
+		hub, _ := relayHubSession(t, admin(t), daemon, newShortGracePool(t))
+		answer := startRelay(t, hub, 1, relayTestRead)
+		<-entered
+		require.NoError(t, cancelRelay(t, hub, 1))
+		assert.Equal(t, relayed{message: errRelayCanceled.refusal(false).Error()}, <-answer)
+	})
+
+	// MUTATION: drop CancelWithdrawn or WakePing: the running command ignores the
+	// reload and the hub waits for the next periodic ping.
+	t.Run("withdrawn grant cancels running commands and wakes ping", func(t *testing.T) {
+		device, entered, _ := waits(t)
+		pool := newShortGracePool(t)
+		addr, admitted := fetchHub(t)
+		cfg, _, _ := fetchClient(t, addr)
+		cfg.Name = relayTestDevice
+		cfg.fetchTimeout = holdWait
+		cfg.pingInterval = time.Hour
+		cfg.reportProducersFn = func() []fleet.ReportProducer { return nil }
+		wake := make(chan struct{}, 1)
+		cfg.WakePing = wake
+		var grant atomic.Pointer[RelayGrant]
+		initial := grantOf(t, "admin", "admin")
+		grant.Store(&initial)
+		cfg.RelayGrant = func() RelayGrant { return *grant.Load() }
+		cfg.Relay = device.daemon()
+		cfg.RelayPool = pool
+		_, stop := backoffSession(t, &cfg, newBackoff(time.Second, time.Minute, 0))
+		defer stop()
+		hub := nextSession(t, admitted)
+		answerFetchCurrent(t, hub)
+
+		answer := startRelay(t, hub, 1, "show relaywait")
+		<-entered
+		removed := RelayGrantOf(nil)
+		grant.Store(&removed)
+		pool.CancelWithdrawn()
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+		assert.Equal(t, relayed{message: errRelayGrantWithdrawn.refusal(false).Error()}, <-answer)
+
+		ping := waitedRequest(t, hub, fleet.VerbPing, "")
+		var pinged fleet.PingRequest
+		require.NoError(t, json.Unmarshal(ping.Params, &pinged))
+		assert.Equal(t, &fleet.RelayAdvertisement{Version: fleet.RelayVersion, Grant: fleet.RelayGrantNone}, pinged.Relay)
+		require.NoError(t, hub.SendResult(t.Context(), ping.ID, fleet.ManagedReply{}))
+	})
+
+	// MUTATION: keep running in the pool, so that a number of an old session names
+	// its command in the next one.
+	t.Run("a number of an earlier session", func(t *testing.T) {
+		device := newSlowDevice(t)
+		pool := newShortGracePool(t)
+		first, stop := relayHubSession(t, admin(t), device.daemon(), pool)
+		lost := startRelay(t, first, 1, relayTestSlow)
+		device.awaitSlowCommands(t, 1)
+		stop()
+		require.Error(t, (<-lost).err)
+
+		second, _ := relayHubSession(t, admin(t), device.daemon(), pool)
+		require.NoError(t, cancelRelay(t, second, 1), "no command of this session has the number")
+		answer := startRelay(t, second, 1, relayTestSlow)
+		device.awaitSlowCommands(t, 1)
+		assert.Equal(t, 1, pool.Held(), "the command of the first session keeps its slot")
+		device.release()
+		assert.Equal(t, relayed{records: 1}, <-answer)
+	})
+
+	// MUTATION: drop the check of over in claim: an answer has two ends. Answer the
+	// refusal in stoppedAnswer for a command that worked.
+	t.Run("a cancel that meets the end", func(t *testing.T) {
+		device := newRelayDevice(t)
+		device.serve(t, "show relayquick", func(context.Context) (*plugin.Response, error) {
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
+		})
+		hub, _ := relayHubSession(t, admin(t), device.daemon(), newTestRelayPool(t))
+		whole := relayed{records: 1}
+		canceled := relayed{message: errRelayCanceled.refusal(false).Error()}
+		for id := range uint64(100) {
+			answer := startRelay(t, hub, id+1, "show relayquick")
+			require.NoError(t, cancelRelay(t, hub, id+1))
+			assert.Contains(t, []relayed{whole, canceled}, <-answer)
+		}
+		requireConfigPush(t, hub)
+	})
+
+	// MUTATION: return the error of Validate from admitCancel: the session ends.
+	t.Run("a cancel the device cannot read", func(t *testing.T) {
+		device, entered, release := waits(t)
+		hub, _ := relayHubSession(t, admin(t), device.daemon(), newTestRelayPool(t))
+		answer := startRelay(t, hub, 1, "show relaywait")
+		<-entered
+		refusal, ok := errors.AsType[*rpc.RPCCallError](cancelRelay(t, hub, 0))
+		require.True(t, ok)
+		assert.Contains(t, refusal.Message, "cannot read which command its hub wants to cancel")
+		release()
+		assert.Equal(t, relayed{records: 1}, <-answer)
 	})
 }
 

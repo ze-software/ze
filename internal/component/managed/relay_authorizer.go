@@ -96,6 +96,14 @@ type relayAuthorizer struct {
 	// last is the relayJudgment of the latest question. It only picks the text
 	// of a refusal (RelayCommand.Refusal) and never decides one.
 	last atomic.Uint32
+	// named is the registered name of the first builtin a question resolved to, or
+	// nil before that. It names the command in a report and decides nothing.
+	named atomic.Pointer[string]
+}
+
+// noteName keeps the first name it is given.
+func (a *relayAuthorizer) noteName(name string) {
+	a.named.CompareAndSwap(nil, &name)
 }
 
 // judge says whether the limit lets the command of words through. words are the
@@ -215,8 +223,9 @@ var workspacePaths = [][]string{
 // relayCommandKind answers what kind of command words name on d (see
 // relayAuthorizer.kindOf). It judges the words as typed, and then the name of the
 // builtin they resolve to, because a value typed inside a command hides its name:
-// `request fleet <device> command run` sends a command to a device too.
-func relayCommandKind(d *plugindispatch.Dispatcher) func(words []string) relayJudgment {
+// `request fleet <device> command run` sends a command to a device too. note is
+// told the name of each builtin the words resolve to.
+func relayCommandKind(d *plugindispatch.Dispatcher, note func(name string)) func(words []string) relayJudgment {
 	return func(words []string) relayJudgment {
 		sessions := d.Sessions()
 		if typed := relayKindOfName(sessions, words); typed != relayJudgmentProfile {
@@ -226,6 +235,7 @@ func relayCommandKind(d *plugindispatch.Dispatcher) func(words []string) relayJu
 		if !found {
 			return relayJudgmentProfile
 		}
+		note(resolved.Name)
 		return relayKindOfName(sessions, strings.Fields(resolved.Name))
 	}
 }

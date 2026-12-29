@@ -35,8 +35,13 @@ type resolvedRelayGrant struct {
 
 // lastRelayGrant keeps the grant of the configuration that was asked last. Each
 // ping and each relayed command asks, and an accepted configuration never
-// changes, so a new one is a new tree.
+// changes, so a new one is a new tree. onReload also refreshes it, cancels any
+// running commands whose grant was withdrawn, and wakes the heartbeat loop.
 var lastRelayGrant atomic.Pointer[resolvedRelayGrant]
+
+// activeClientOwner tracks the running daemon's managedClientOwner so accepted
+// reloads can notify it to cancel withdrawn relay grants and wake the ping loop.
+var activeClientOwner atomic.Pointer[managedClientOwner]
 
 // liveRelayGrant answers what the configuration the daemon runs now lets the hub
 // run. It reads that configuration on each call and is told of no change, so a
@@ -52,13 +57,14 @@ func liveRelayGrant() managed.RelayGrant {
 	return grant
 }
 
-// relayLocalAuthorizer answers the authorizer of the device's own users and
-// profiles, and nil until the daemon accepted them. A nil answer refuses every
-// relayed command: before that, a profile of the configuration is not known, so
-// a command would be judged by the built-in profiles alone.
+// relayLocalAuthorizer answers the authorizer of the device's own committed
+// users and profiles, and nil until the daemon accepted them. Reading only
+// committedLocalIdentity ensures a Zone 2->3 candidate AAA store staged during
+// listener migration cannot escalate or narrow relayed hub commands before
+// final commit.
 func relayLocalAuthorizer() aaa.Authorizer {
-	if acceptedLocalIdentity.Load() == nil {
+	if committedLocalIdentity.Load() == nil {
 		return nil
 	}
-	return liveLocalAuthorizer{}
+	return liveCommittedLocalAuthorizer{}
 }

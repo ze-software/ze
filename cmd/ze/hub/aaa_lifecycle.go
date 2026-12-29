@@ -43,6 +43,7 @@ var (
 	aaaBundle               atomic.Pointer[aaa.Bundle]
 	aaaBundleBootClaimed    atomic.Bool
 	acceptedLocalIdentity   atomic.Pointer[acceptedLocalIdentityState]
+	committedLocalIdentity  atomic.Pointer[acceptedLocalIdentityState]
 	apiAuthStaged           atomic.Bool
 	localIdentityGeneration atomic.Uint64
 	localAuthzGeneration    atomic.Uint64
@@ -288,6 +289,7 @@ func publishAcceptedLocalIdentity(state *acceptedLocalIdentityState) {
 	apiAuthStageToken++
 	apiAuthStaged.Store(false)
 	acceptedLocalIdentity.Store(state)
+	committedLocalIdentity.Store(state)
 }
 
 // stageManagementLocalIdentity activates candidate local AAA users, authz
@@ -613,6 +615,7 @@ func closeAAABundle(logger *slog.Logger) {
 	aaaAccountingLifetime.Unlock()
 	publishLocalIdentity.Lock()
 	acceptedLocalIdentity.Store(nil)
+	committedLocalIdentity.Store(nil)
 	aaa.SetAcceptedLocalUsers(nil)
 	aaa.SetAcceptedLoginSets(nil)
 	apiAuthStageToken++
@@ -631,78 +634,146 @@ func closeAAABundle(logger *slog.Logger) {
 // no-RBAC allow mode.
 type liveLocalAuthorizer struct{}
 
-func (liveLocalAuthorizer) Authorize(username, remoteAddr, command string, isReadOnly bool) bool {
-	state := acceptedLocalIdentity.Load()
-	var store *authz.Store
-	if state != nil {
-		store = state.authorizer
-	}
-	return (authz.StoreAuthorizer{Store: store}).
-		Authorize(username, remoteAddr, command, isReadOnly)
+func (liveLocalAuthorizer) local() identityAuthorizer {
+	return identityAuthorizer{source: &acceptedLocalIdentity}
+}
+
+func (a liveLocalAuthorizer) Authorize(username, remoteAddr, command string, isReadOnly bool) bool {
+	return a.local().Authorize(username, remoteAddr, command, isReadOnly)
 }
 
 // AuthorizeDetail implements authz.DetailAuthorizer so callers can name the
 // profile that denied a command (such as request ai).
-func (liveLocalAuthorizer) AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (bool, string) {
-	state := acceptedLocalIdentity.Load()
-	var store *authz.Store
-	if state != nil {
-		store = state.authorizer
-	}
-	return (authz.StoreAuthorizer{Store: store}).
-		AuthorizeDetail(username, remoteAddr, command, isReadOnly)
+func (a liveLocalAuthorizer) AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (bool, string) {
+	return a.local().AuthorizeDetail(username, remoteAddr, command, isReadOnly)
 }
 
-func (liveLocalAuthorizer) AuthorizeCommandArgs(username, remoteAddr, command string, args []string, peer string, isReadOnly bool) bool {
-	state := acceptedLocalIdentity.Load()
-	var store *authz.Store
-	if state != nil {
-		store = state.authorizer
-	}
-	return (authz.StoreAuthorizer{Store: store}).
-		AuthorizeCommandArgs(username, remoteAddr, command, args, peer, isReadOnly)
+func (a liveLocalAuthorizer) AuthorizeCommandArgs(username, remoteAddr, command string, args []string, peer string, isReadOnly bool) bool {
+	return a.local().AuthorizeCommandArgs(username, remoteAddr, command, args, peer, isReadOnly)
 }
 
 // AuthorizeLocalScope implements aaa.LocalScopeAuthorizer.
-// An absent or retired accepted local identity fails closed. A live accepted
-// policy-free installation (state != nil with a nil store) preserves explicit
-// no-RBAC reads for human and trusted internal identities while still enforcing
-// compiled bus profiles for plugins.
-func (liveLocalAuthorizer) AuthorizeLocalScope(username, command string, args []string, isReadOnly bool) bool {
-	state := acceptedLocalIdentity.Load()
-	if state == nil {
-		return false
-	}
-	if state.authorizer == nil {
-		return (authz.StoreAuthorizer{Store: nil}).
-			AuthorizeCommandArgs(username, "", command, args, "", isReadOnly)
-	}
-	return (authz.StoreAuthorizer{Store: state.authorizer}).
-		AuthorizeLocalScope(username, command, args, isReadOnly)
+func (a liveLocalAuthorizer) AuthorizeLocalScope(username, command string, args []string, isReadOnly bool) bool {
+	return a.local().AuthorizeLocalScope(username, command, args, isReadOnly)
 }
 
 // AuthorizeExplicit implements aaa.ExplicitAuthorizer.
-// An absent accepted local identity fails closed. A live accepted identity
-// delegates to authz.StoreAuthorizer.AuthorizeExplicit, which fails closed when
-// no local store is configured for human/reserved identities while evaluating
-// plugin identities against their compiled bus profiles.
-func (liveLocalAuthorizer) AuthorizeExplicit(
+func (a liveLocalAuthorizer) AuthorizeExplicit(
 	username, remoteAddr, canonicalPath string,
 	tokens []string,
 	isReadOnly bool,
 ) bool {
-	state := acceptedLocalIdentity.Load()
-	if state == nil {
-		return false
-	}
-	return (authz.StoreAuthorizer{Store: state.authorizer}).
-		AuthorizeExplicit(username, remoteAddr, canonicalPath, tokens, isReadOnly)
+	return a.local().AuthorizeExplicit(username, remoteAddr, canonicalPath, tokens, isReadOnly)
 }
 
 // BindProfiles returns an authorizer that keeps one authentication result's
 // profile names while reading the accepted profile definitions on each command.
-func (liveLocalAuthorizer) BindProfiles(profiles []string) aaa.Authorizer {
+func (a liveLocalAuthorizer) BindProfiles(profiles []string) aaa.Authorizer {
 	return liveLocalProfileAuthorizer{profiles: append([]string(nil), profiles...)}
+}
+
+// liveCommittedLocalAuthorizer reads only committed local identity state
+// (committedLocalIdentity), ignoring candidate Zone 2->3 reloads staged for
+// listener migration before final commit.
+type liveCommittedLocalAuthorizer struct{}
+
+func (liveCommittedLocalAuthorizer) local() identityAuthorizer {
+	return identityAuthorizer{source: &committedLocalIdentity}
+}
+
+func (a liveCommittedLocalAuthorizer) Authorize(username, remoteAddr, command string, isReadOnly bool) bool {
+	return a.local().Authorize(username, remoteAddr, command, isReadOnly)
+}
+
+// AuthorizeDetail implements authz.DetailAuthorizer.
+func (a liveCommittedLocalAuthorizer) AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (bool, string) {
+	return a.local().AuthorizeDetail(username, remoteAddr, command, isReadOnly)
+}
+
+func (a liveCommittedLocalAuthorizer) AuthorizeCommandArgs(username, remoteAddr, command string, args []string, peer string, isReadOnly bool) bool {
+	return a.local().AuthorizeCommandArgs(username, remoteAddr, command, args, peer, isReadOnly)
+}
+
+// AuthorizeLocalScope implements aaa.LocalScopeAuthorizer.
+func (a liveCommittedLocalAuthorizer) AuthorizeLocalScope(username, command string, args []string, isReadOnly bool) bool {
+	return a.local().AuthorizeLocalScope(username, command, args, isReadOnly)
+}
+
+// AuthorizeExplicit implements aaa.ExplicitAuthorizer.
+func (a liveCommittedLocalAuthorizer) AuthorizeExplicit(
+	username, remoteAddr, canonicalPath string,
+	tokens []string,
+	isReadOnly bool,
+) bool {
+	return a.local().AuthorizeExplicit(username, remoteAddr, canonicalPath, tokens, isReadOnly)
+}
+
+// BindProfiles returns an authorizer bound to committed profile definitions.
+func (liveCommittedLocalAuthorizer) BindProfiles(profiles []string) aaa.Authorizer {
+	return identityProfileAuthorizer{source: &committedLocalIdentity, profiles: append([]string(nil), profiles...)}
+}
+
+// identityAuthorizer implements local identity authorization over source.
+type identityAuthorizer struct {
+	source *atomic.Pointer[acceptedLocalIdentityState]
+}
+
+func (a identityAuthorizer) store() (*acceptedLocalIdentityState, *authz.Store) {
+	state := a.source.Load()
+	if state == nil {
+		return nil, nil
+	}
+	return state, state.authorizer
+}
+
+func (a identityAuthorizer) Authorize(username, remoteAddr, command string, isReadOnly bool) bool {
+	_, store := a.store()
+	return (authz.StoreAuthorizer{Store: store}).
+		Authorize(username, remoteAddr, command, isReadOnly)
+}
+
+func (a identityAuthorizer) AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (bool, string) {
+	_, store := a.store()
+	return (authz.StoreAuthorizer{Store: store}).
+		AuthorizeDetail(username, remoteAddr, command, isReadOnly)
+}
+
+func (a identityAuthorizer) AuthorizeCommandArgs(username, remoteAddr, command string, args []string, peer string, isReadOnly bool) bool {
+	_, store := a.store()
+	return (authz.StoreAuthorizer{Store: store}).
+		AuthorizeCommandArgs(username, remoteAddr, command, args, peer, isReadOnly)
+}
+
+// An absent or retired local identity fails closed. A live policy-free
+// installation (state != nil with a nil store) preserves explicit no-RBAC reads
+// for human and trusted internal identities while enforcing compiled bus
+// profiles for plugins.
+func (a identityAuthorizer) AuthorizeLocalScope(username, command string, args []string, isReadOnly bool) bool {
+	state, store := a.store()
+	if state == nil {
+		return false
+	}
+	if store == nil {
+		return (authz.StoreAuthorizer{Store: nil}).
+			AuthorizeCommandArgs(username, "", command, args, "", isReadOnly)
+	}
+	return (authz.StoreAuthorizer{Store: store}).
+		AuthorizeLocalScope(username, command, args, isReadOnly)
+}
+
+// An absent local identity fails closed. A live identity delegates to
+// authz.StoreAuthorizer.AuthorizeExplicit.
+func (a identityAuthorizer) AuthorizeExplicit(
+	username, remoteAddr, canonicalPath string,
+	tokens []string,
+	isReadOnly bool,
+) bool {
+	state, store := a.store()
+	if state == nil {
+		return false
+	}
+	return (authz.StoreAuthorizer{Store: store}).
+		AuthorizeExplicit(username, remoteAddr, canonicalPath, tokens, isReadOnly)
 }
 
 // liveLocalProfileAuthorizer judges one session against the profiles its login
@@ -714,10 +785,55 @@ type liveLocalProfileAuthorizer struct {
 	profiles []string
 }
 
+func (a liveLocalProfileAuthorizer) bound() identityProfileAuthorizer {
+	return identityProfileAuthorizer{source: &acceptedLocalIdentity, profiles: a.profiles}
+}
+
+func (a liveLocalProfileAuthorizer) Authorize(username, remoteAddr, command string, isReadOnly bool) bool {
+	return a.bound().Authorize(username, remoteAddr, command, isReadOnly)
+}
+
+// AuthorizeDetail implements authz.DetailAuthorizer so callers can name the
+// profile that denied a command (such as request ai).
+func (a liveLocalProfileAuthorizer) AuthorizeDetail(username, remoteAddr, command string, isReadOnly bool) (bool, string) {
+	return a.bound().AuthorizeDetail(username, remoteAddr, command, isReadOnly)
+}
+
+func (a liveLocalProfileAuthorizer) AuthorizeCommandArgs(
+	username, remoteAddr string,
+	command string,
+	args []string,
+	peer string,
+	isReadOnly bool,
+) bool {
+	return a.bound().AuthorizeCommandArgs(username, remoteAddr, command, args, peer, isReadOnly)
+}
+
+// AuthorizeLocalScope implements aaa.LocalScopeAuthorizer.
+func (a liveLocalProfileAuthorizer) AuthorizeLocalScope(username, command string, args []string, isReadOnly bool) bool {
+	return a.bound().AuthorizeLocalScope(username, command, args, isReadOnly)
+}
+
+// AuthorizeExplicit implements aaa.ExplicitAuthorizer.
+func (a liveLocalProfileAuthorizer) AuthorizeExplicit(
+	username, remoteAddr, canonicalPath string,
+	tokens []string,
+	isReadOnly bool,
+) bool {
+	return a.bound().AuthorizeExplicit(username, remoteAddr, canonicalPath, tokens, isReadOnly)
+}
+
+// identityProfileAuthorizer judges one session against bound profiles using the
+// identity store loaded from source.
+type identityProfileAuthorizer struct {
+	source   *atomic.Pointer[acceptedLocalIdentityState]
+	profiles []string
+}
+
 // sessionStore answers the store that judges a's session now, or nil for a
 // session that named no profile while no store is accepted (allow-all).
-func (a liveLocalProfileAuthorizer) sessionStore() *authz.Store {
-	state := acceptedLocalIdentity.Load()
+func (a identityProfileAuthorizer) sessionStore() *authz.Store {
+	state := a.source.Load()
 	var store *authz.Store
 	if state != nil {
 		store = state.authorizer
@@ -725,7 +841,7 @@ func (a liveLocalProfileAuthorizer) sessionStore() *authz.Store {
 	return authz.SessionStore(store, a.profiles)
 }
 
-func (a liveLocalProfileAuthorizer) Authorize(username, _, command string, isReadOnly bool) bool {
+func (a identityProfileAuthorizer) Authorize(username, _, command string, isReadOnly bool) bool {
 	store := a.sessionStore()
 	if store == nil {
 		return true
@@ -733,9 +849,7 @@ func (a liveLocalProfileAuthorizer) Authorize(username, _, command string, isRea
 	return store.AuthorizeWithProfiles(username, a.profiles, command, isReadOnly) != authz.Deny
 }
 
-// AuthorizeDetail implements authz.DetailAuthorizer so callers can name the
-// profile that denied a command (such as request ai).
-func (a liveLocalProfileAuthorizer) AuthorizeDetail(username, _, command string, isReadOnly bool) (bool, string) {
+func (a identityProfileAuthorizer) AuthorizeDetail(username, _, command string, isReadOnly bool) (bool, string) {
 	store := a.sessionStore()
 	if store == nil {
 		return true, ""
@@ -744,7 +858,7 @@ func (a liveLocalProfileAuthorizer) AuthorizeDetail(username, _, command string,
 	return action != authz.Deny, denyingProfile
 }
 
-func (a liveLocalProfileAuthorizer) AuthorizeCommandArgs(
+func (a identityProfileAuthorizer) AuthorizeCommandArgs(
 	username, _ string,
 	command string,
 	args []string,
@@ -763,15 +877,8 @@ func (a liveLocalProfileAuthorizer) AuthorizeCommandArgs(
 	) != authz.Deny
 }
 
-// AuthorizeLocalScope implements aaa.LocalScopeAuthorizer.
-// A missing accepted identity or an empty bound profile list fails closed
-// rather than treating an unmapped remote session as no-RBAC. On a policy-free
-// box the bound profiles are judged by the built-in ones
-// (authz.StoreAuthorizer.BindProfiles), where a local break-glass recovery
-// session keeps its scope only while its accepted identity and user
-// generation hold.
-func (a liveLocalProfileAuthorizer) AuthorizeLocalScope(username, command string, args []string, isReadOnly bool) bool {
-	state := acceptedLocalIdentity.Load()
+func (a identityProfileAuthorizer) AuthorizeLocalScope(username, command string, args []string, isReadOnly bool) bool {
+	state := a.source.Load()
 	if state == nil {
 		return false
 	}
@@ -791,16 +898,12 @@ func (a liveLocalProfileAuthorizer) AuthorizeLocalScope(username, command string
 	return allowed
 }
 
-// AuthorizeExplicit implements aaa.ExplicitAuthorizer.
-// A missing accepted identity, empty bound profile list, or
-// ReservedRecoveryProfile fails closed. On a policy-free box the bound
-// profiles are judged by the built-in ones, which hold no explicit grant.
-func (a liveLocalProfileAuthorizer) AuthorizeExplicit(
+func (a identityProfileAuthorizer) AuthorizeExplicit(
 	username, remoteAddr, canonicalPath string,
 	tokens []string,
 	isReadOnly bool,
 ) bool {
-	state := acceptedLocalIdentity.Load()
+	state := a.source.Load()
 	if state == nil {
 		return false
 	}

@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -134,6 +135,9 @@ type ClientState struct {
 	// RelayGrant is what the configuration the daemon runs lets the hub run on
 	// this device, whether or not a client runs. The zero value grants nothing.
 	RelayGrant RelayGrant
+	// RelayHeld is how many commands of the hub were ended and have not stopped
+	// (RelayPool.Held), whether or not a client runs.
+	RelayHeld int
 }
 
 // RevertOffer is what one fetch answer said of a revert: whether the hub
@@ -271,6 +275,7 @@ type clientReport struct {
 	lastResync    string
 	relayGrant    string
 	relayProfile  string
+	relayHeld     string
 }
 
 // noDaemonReport is the report of an answer no daemon gave.
@@ -278,7 +283,7 @@ var noDaemonReport = clientReport{
 	client: runtimeNoDaemon, connection: runtimeNoDaemon, holding: runtimeNoDaemon,
 	heldByHub: runtimeNoDaemon, revertOffered: runtimeNoDaemon,
 	chainHash: ChainHashNone, chainState: ChainStateNoDaemon, lastResync: LastResyncNone,
-	relayGrant: runtimeNoDaemon, relayProfile: runtimeNoDaemon,
+	relayGrant: runtimeNoDaemon, relayProfile: runtimeNoDaemon, relayHeld: runtimeNoDaemon,
 }
 
 // daemonClientReport is the report a daemon gives: its hub client's state, or,
@@ -292,7 +297,7 @@ func daemonClientReport(target *FleetTarget) clientReport {
 			client: clientNotStarted, connection: connectionDown, holding: holdNo,
 			heldByHub: hubAnswerNotFetched, revertOffered: hubAnswerNotFetched,
 			chainState: ChainStateUninitialized, lastResync: LastResyncNone,
-			relayGrant: grant, relayProfile: profile,
+			relayGrant: grant, relayProfile: profile, relayHeld: strconv.Itoa(0),
 		}
 	}
 	state := target.ClientState()
@@ -316,6 +321,7 @@ func reportOf(state *ClientState) clientReport {
 		chainHash: state.Chain.ChainHash, chainState: chainState, lastResync: lastResync,
 	}
 	report.relayGrant, report.relayProfile = state.RelayGrant.words()
+	report.relayHeld = strconv.Itoa(state.RelayHeld)
 	if state.Running {
 		report.client = clientRunning
 	}
@@ -386,6 +392,9 @@ type fleetStatus struct {
 	// twice, because only a running daemon runs a command for its hub.
 	RelayGrant   string `json:"relay-grant"`
 	RelayProfile string `json:"relay-profile"`
+	// RelayHeld is how many of the places for commands of the hub are kept by a
+	// command that was ended and has not stopped, or no-daemon.
+	RelayHeld string `json:"relay-held"`
 }
 
 // errNotFleetStatus is a daemon answer that is not a daemon's fleet status.
@@ -511,6 +520,7 @@ func storeFleetStatus(daemonAnswered bool, report clientReport) command.LocalAns
 	status.RevertOffered = report.revertOffered
 	status.RelayGrant = report.relayGrant
 	status.RelayProfile = report.relayProfile
+	status.RelayHeld = report.relayHeld
 	if daemonAnswered {
 		if report.chainHash != "" {
 			status.ChainHash = report.chainHash

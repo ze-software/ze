@@ -567,8 +567,9 @@ hash-chain fields `chain-hash` (40-hex SHA-1 digest or `none`), `chain-state`
 (`in-sync`, `mismatched`, `uninitialized`, or `no-daemon`), and `last-resync`
 (`none`, `diff`, or `full-replay`). `relay-grant` (`granted` or `not-granted`) and
 `relay-profile` (the name, or `none`) say what the running configuration lets the
-hub run, also while no client runs. A daemon that started unmanaged reports
-`not-granted`. The report never waits for a stop to finish.
+hub run, also while no client runs. `relay-held` counts the commands of the hub that
+were ended and have not stopped. A daemon that started unmanaged reports
+`not-granted` and `0`. The report never waits for a stop to finish.
 
 `frozen` is true only when the store refuses an operator's change to the
 device's own configuration (see "The freeze"): the device is managed and its
@@ -1049,7 +1050,7 @@ After `#0 auth`, the hub knows the client's name. All RPCs are scoped to that na
 | `fleet-audit-receipts` | Client to hub | Compact JSON `AuditReceiptBatch` (`epoch`, up to 32 `AuditReceiptEntry` rows of at most 1 KiB each, optional `lost`/`gap-from`/`gap-to` overflow range) | `ok {"epoch":"<epoch>","committed":<seq>}` (`AuditReceiptAck`) after durable manifest commit, or an RPC error on invalid, out-of-order, or stale-session batch |
 | `ping` | Either direction | `{"chain-hash":"<40-hex>","relay":{...}}` (`PingRequest`, both optional; only a client sends `relay`) | `ok {"chain-hash":"<40-hex>"}` (`ManagedReply`) |
 | `relay-command` | Hub to client | `{"id":<N>,"kind":"run\|monitor\|complete\|help","class":"read\|operate","actor":"<hub user>","command":"<line>","remaining-milliseconds":<N>}` (`RelayCommandRequest`) | The records of the command, or the text of its failure or refusal, as an answer of several lines. A client serves the kind `run`. No hub sends it yet |
-| `relay-cancel` | Hub to client | `{"id":<N>}` (`RelayCancelRequest`) | No side sends or serves it yet |
+| `relay-cancel` | Hub to client | `{"id":<N>}` (`RelayCancelRequest`) | `ok`, also for a command that already ended; RPC error on a message the client cannot read. No hub sends it yet |
 | `relay-event` | Client to hub | `{"id":<N>,"ordinal":<N>,"text":"<output>"}`, or the last one `{"id":<N>,"ordinal":<N>,"end":"completed\|truncated\|failed\|canceled","detail":"<why>"}` (`RelayEvent`, `detail` optional) | No side sends or serves it yet |
 
 The `config-fetch` answer that carries a configuration may also carry
@@ -1122,8 +1123,8 @@ component health snapshots (`health-report`) over the authenticated `MuxConn`
 session. Both payloads are compact JSON capped at 64 KiB (`fleet.ReportBodyMax`)
 before sending and before decoding, carry no client identity (the hub scopes
 each report to the authenticated connection), and use separate producer and
-receiver registries so `plugin/server` imports neither `address` nor `managed`.
-`address` registers the hardware summary producer (`FleetInventoryInterval`, 24
+receiver registries so `plugin/server` imports neither `host` nor `managed`.
+`host` registers the hardware summary producer (`FleetInventoryInterval`, 24
 hours) excluding raw SMART readings and block-device serials while marking
 per-section availability and optional ECC counters; `managed` registers the
 health producer (`FleetHealthInterval`, 5 minutes) matching `/health`'s JSON
@@ -1181,13 +1182,13 @@ domains, owning producer names, and cross-device aggregation rules:
 
 | Figure | Unit | Owner | Aggregation |
 |--------|------|-------|-------------|
-| `cpu-used` | `percent` (`0..100`) | `address` | mean |
-| `memory-used` | `bytes` | `address` | sum (paired capacity ratio with `memory-total`) |
-| `memory-total` | `bytes` | `address` | sum |
-| `storage-used` | `bytes` | `address` | sum (paired capacity ratio with `storage-total`) |
-| `storage-total` | `bytes` | `address` | sum |
-| `load-1m` | `number` | `address` | mean |
-| `uptime` | `seconds` | `address` | mean |
+| `cpu-used` | `percent` (`0..100`) | `host` | mean |
+| `memory-used` | `bytes` | `host` | sum (paired capacity ratio with `memory-total`) |
+| `memory-total` | `bytes` | `host` | sum |
+| `storage-used` | `bytes` | `host` | sum (paired capacity ratio with `storage-total`) |
+| `storage-total` | `bytes` | `host` | sum |
+| `load-1m` | `number` | `host` | mean |
+| `uptime` | `seconds` | `host` | mean |
 | `interfaces-up` | `count` | `iface` | sum |
 | `interfaces-configured` | `count` | `iface` | sum |
 | `traffic-in` | `bps` | `iface` | sum |
@@ -1214,7 +1215,7 @@ interrupting configuration sync when an older hub answers
 disconnect.
 
 Each feature that supplies readings registers a hidden read-only command under
-`show fleet source <owner>` (`address`, `iface`, `bgp-peer`, `bgp-rib`, `l2tp`,
+`show fleet source <owner>` (`host`, `iface`, `bgp-peer`, `bgp-rib`, `l2tp`,
 `pppoe`) in its own YANG schema, hidden by the `ze:hidden` of its YANG node
 alone, a forkable plugin's (`iface`, `bgp-rib`) included: its Stage 1
 `CommandDecl` is no source of the flag. `FleetSampleCollector`
@@ -1338,9 +1339,13 @@ records no audit entry. The list and the show are builtins for this reason: a
 local-data handler is given no caller. `ze show` on the hub's host that reads
 the store itself has no Ze account, so the permissions of the store's files
 decide there.
+
+The show of one client masks every secret in its changes, each secret inside
+the text of a template too. An entry has `secret-changed` when a secret inside
+a template changed and the two masked texts do not show it.
 <!-- source: internal/component/managed/cmd_divergence.go -- DivergenceTarget.servesVisible -->
-<!-- source: internal/component/managed/cmd_divergence_show.go -- handleDivergenceList, handleDivergenceShow, noHeldCopyRefusal, everyDevice -->
-<!-- test: internal/component/managed/cmd_divergence_test.go TestDivergenceCommandsHideOtherDevices -->
+<!-- source: internal/component/managed/cmd_divergence_show.go -- handleDivergenceList, handleDivergenceShow, noHeldCopyRefusal, everyDevice, divergenceChanges -->
+<!-- test: internal/component/managed/cmd_divergence_test.go TestDivergenceCommandsHideOtherDevices, TestShowDivergenceMarksTemplateSecret -->
 <!-- test: test/managed/fleet-divergence-scope.ci -->
 
 ### Version Hash
@@ -2020,12 +2025,20 @@ sends one yet.
 block, the hub the device connects to. The name must be a profile the
 configuration may use, and not one Ze reserves. In every other case the grant is
 empty, and the device refuses the command before it binds a profile. The device
-binds the granted profile on its local authorizer, so a RADIUS or TACACS+ server
-is never asked. The device reads the grant and the profile again for each command,
-from the configuration it runs at that moment. A grant that a reload removed
-therefore admits no new command. A command that already runs goes on.
+binds the granted profile on its committed local authorizer (`committedLocalIdentity`),
+so a RADIUS or TACACS+ server is never asked and staged candidate reloads during
+listener migration cannot change active relay rights. The device reads the grant
+and the profile again for each command, from the configuration it runs at that
+moment. A grant that a reload removed therefore admits no new command. When an
+accepted reload changes or removes `relay-profile`, any command still running under
+the withdrawn grant is canceled immediately (`CancelWithdrawn`), and the heartbeat
+ping loop wakes at once (`WakePing`) so the hub learns the updated grant without
+waiting for the next timer interval. An unsuccessful reload leaves the prior grant
+and any running commands intact.
 <!-- source: cmd/ze/hub/managed_relay.go -- wireManagedRelay, liveRelayGrant, relayLocalAuthorizer -->
-<!-- test: cmd/ze/hub/managed_relay_test.go TestLiveRelayGrantFollowsTheConfiguration, TestWireManagedRelay -->
+<!-- source: cmd/ze/hub/managed_owner.go -- managedClientOwner.onReload -->
+<!-- source: internal/component/managed/relay_pool.go -- RelayPool.CancelWithdrawn -->
+<!-- test: cmd/ze/hub/managed_relay_test.go TestLiveRelayGrantFollowsTheConfiguration, TestWireManagedRelay, TestRelayLocalAuthorizerIgnoresStagedCandidate, TestOwnerOnReloadCancelsWithdrawnAndWakesPing -->
 
 **The advertisement.** The `relay` field of `config-fetch` and `ping` states the
 grant to the hub. The field informs the hub and authorizes nothing. It carries the
@@ -2047,18 +2060,52 @@ dispatcher every surface of the device uses, and writes the answer:
 - A command with no free slot is refused at once. So is a command whose `id` a
   command that still runs has, and a message the device cannot read. The session
   goes on.
-- A command gives its slot back when its answer was written and its handler
-  returned. The dispatcher can answer for a canceled command whose handler still
-  runs, so a handler that never returns keeps its slot.
-- The end of the session cancels its commands. The device does not wait for them.
-- Sixteen refusals can wait to be written. A hub that sends more while it reads no
-  answer loses its connection.
+- A command gives its slot back when its answer was written, and its handler and
+  each plugin command it forwarded returned.
+- Sixteen refusals and answers to a cancel can wait to be written. A hub that sends
+  more while it reads no answer loses its connection.
 - The device answers only the kind `run`. It refuses `monitor`, `complete` and
   `help`, after it judged the grant.
-<!-- source: internal/component/managed/relay.go -- RelayDaemon, startRelaySession, relaySession -->
-<!-- source: internal/component/managed/relay_pool.go -- RelayPool, relaySlots -->
+
+**The end of a command.** `relay-cancel` ends the command with that `id` on the same
+connection, and no other. The device answers `ok` also when no command has the `id`
+any more. The command and its slot then end apart from each other:
+
+- The hub gets one last line. The worker writes it when the command returned. When
+  the command has not returned one second after the cancel (the stop grace), the
+  control worker of the session writes it instead, and later lines of the worker are
+  dropped. A command that finished before it noticed the cancel keeps its answer.
+- Go cannot stop a function that does not return. Such a command keeps its slot, also
+  when the hub connects again or the device leaves and rejoins the fleet. The refusal
+  of the next command says how many slots are held this way. That refusal, and the last
+  line of a command that did not stop, name
+  `show system goroutines | limit mode blocked`, and say that a restart of `ze` ends a
+  command that never returns. The device raises `doctor-command-handler-hung` for each,
+  and `show fleet | status` counts them in `relay-held`.
+- The end of the session cancels its commands and waits for them at most the stop
+  grace. A daemon that stops waits once more, at most as long. A command that still
+  runs after that ends with the process. It cannot reach the store: a store that was
+  closed refuses each access with `fs.ErrClosed`. A command that hangs while it holds
+  a lock of the store is the exception. The close of the store waits for that lock with
+  no bound, and so does a hub client that is writing a configuration.
+- A panic in the work of a command ends that command only: in the judgment, in the
+  handler, in the rows of its answer, and in what it does after its answer. The hub
+  gets an error that names the crash record and never the text of the panic.
+
+**A hub that reads nothing.** The hub has 10 seconds to take each line of an answer,
+the bound of a ping. The answers of several commands take turns, one line at a time,
+and the time a line waits for the lines of other commands does not count: a hub that
+reads slowly but steadily keeps its connection (`relaySession.send`). After the 10
+seconds the device closes the connection, because a part of the line may be written.
+It does not do so when the client itself is ending: the client may be writing the
+acknowledgement of a configuration, and it closes the connection after that.
+<!-- source: internal/component/managed/relay.go -- RelayDaemon, startRelaySession, relaySession, send -->
+<!-- source: internal/component/managed/relay_operation.go -- relayOperation, relayStop -->
+<!-- source: internal/component/managed/relay_pool.go -- RelayPool, relaySlots, relayStopGrace -->
+<!-- source: internal/component/managed/relay_panic.go -- relayPanics -->
 <!-- source: cmd/ze/hub/managed_owner.go -- managedClientOwner -->
 <!-- test: internal/component/managed/relay_test.go TestRelayGrantAndHubScope, TestRelayAdmissionAndCancel -->
+<!-- test: internal/component/managed/relay_pool_test.go TestRelayHungHandler, TestRelaySlowHub, TestRelayHubReadsNothing -->
 <!-- test: cmd/ze/hub/managed_relay_test.go TestOwnerSharesRelaySlots -->
 <!-- source: pkg/fleet/relay.go -- RelayAdvertisement, ValidRelayProfileName, RelayProfileNameMax -->
 <!-- source: internal/component/managed/client.go -- ClientConfig, FetchConfig -->

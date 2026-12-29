@@ -100,8 +100,9 @@ func AdmitRelayCommand(request *RelayRequest, grant RelayGrant, local aaa.Author
 	}
 	admitted := &RelayCommand{
 		request: *request,
-		limit:   &relayAuthorizer{profile: policy, class: request.Class, kindOf: relayCommandKind(d)},
+		limit:   &relayAuthorizer{profile: policy, class: request.Class},
 	}
+	admitted.limit.kindOf = relayCommandKind(d, admitted.limit.noteName)
 	// The class is judged by the dispatcher, which alone knows whether the
 	// command it resolves only reads. The answers that do not need it are given
 	// here, before anything is dispatched. true is the reading that can refuse
@@ -112,6 +113,18 @@ func AdmitRelayCommand(request *RelayRequest, grant RelayGrant, local aaa.Author
 	case relayJudgmentNone, relayJudgmentProfile, relayJudgmentClass:
 	}
 	return admitted, nil
+}
+
+// registeredName is the name of the builtin the line runs, with no argument, or
+// "" for a command that no builtin has, such as one of a plugin. The caller MUST
+// ask before it dispatches the line, because a builtin inside the command is
+// judged by the same limit.
+func (c *RelayCommand) registeredName() string {
+	name := c.limit.named.Load()
+	if name == nil {
+		return ""
+	}
+	return *name
 }
 
 // Caller is the identity the command is dispatched with. It leaves
