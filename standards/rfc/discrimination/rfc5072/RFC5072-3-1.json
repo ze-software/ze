@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPOpenedEmitsAssigned",
     "unit-sha": "34cec2ab6dba4e56",
     "claim-sha": "cb083ca5056b046e",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/ncp.go::sendIPAssigned",
-    "producer-sha": "71c7af3b4c09a198",
-    "break": "body of sendIPAssigned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::handleFrame",
+    "producer-sha": "ab6aeb1477a7507a",
+    "break": "line 1410: \"s.handleIPv6CPPacket(pkt)\" -\u003e \"!s.sendProtocolReject(proto, payload)\""
   },
   {
     "rid": "RFC5072-3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go::TestNCPHeldUntilNetworkPhase",
     "unit-sha": "32c17827344bfd49",
     "claim-sha": "33e2f9963ca4be96",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/session_run.go::runAuthPhase",
-    "producer-sha": "16b68ded075d3f96",
-    "break": "body of runAuthPhase replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/chap.go::runCHAPAuthPhase",
+    "producer-sha": "9c753692055db08a",
+    "break": "line 279: \"s.sendCHAPChallenge(challengeBuf, \u0026value)\" -\u003e \"s.sendCHAPChallenge(challengeBuf, \u0026value); sent = sent \u0026\u0026 (s.disableIPv6CP || s.sendNCPConfigureRequest(AddressFamilyIPv6))\""
   },
   {
     "rid": "RFC5072-3-1",

@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/ppp/rfc5072_ipv6cp_test.go::TestIPv6CPSuggestionHasUniversalBitClear",
     "unit-sha": "e29e29aacbd7d946",
     "claim-sha": "21309395caa5c181",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ipv6cp.go::suggestIPv6CPInterfaceID",
-    "producer-sha": "cd185ab66793e8a9",
-    "break": "body of suggestIPv6CPInterfaceID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "2ac66127f80ccdad",
+    "break": "line 198: \"return id, nil\" -\u003e \"id[0] |= ipv6cpUniversalLocalBitMask; return id, nil\""
   }
 ]

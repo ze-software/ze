@@ -5,9 +5,9 @@
     "unit": "internal/component/l2tp/ppp/ncp_test.go::TestIPv6CPBothZeroIsRejected",
     "unit-sha": "07b3e3f0ec0b8256",
     "claim-sha": "cf8e15e33c2616a7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ncp.go::buildNakOrReject",
-    "producer-sha": "ec00bc9774199a9a",
-    "break": "body of buildNakOrReject replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "a15076d5382abee1",
+    "break": "line 1350: \"s.localInterfaceID == zeroInterfaceID\" -\u003e \"s.localInterfaceID != zeroInterfaceID\""
   }
 ]

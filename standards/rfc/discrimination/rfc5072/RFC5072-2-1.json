@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/ncp_test.go::TestIPv6ServiceStartsOnlyAfterIPv6CPOpened",
     "unit-sha": "907a0ec5a2449719",
     "claim-sha": "fd5337604aca2b4c",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/ncp.go::sendIPAssigned",
-    "producer-sha": "71c7af3b4c09a198",
-    "break": "body of sendIPAssigned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::activateNetwork",
+    "producer-sha": "464d06ca2e2054fb",
+    "break": "line 1068: \"if ipv6Opened {\" -\u003e \"if s.peerInterfaceIDNegotiated = true; ipv6Opened || true {\""
   },
   {
     "rid": "RFC5072-2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/ppp/rfc5072_ipv6cp_opened_test.go::TestRFC5072NoIPv6ServiceWhileIPv6CPShortOfOpened",
     "unit-sha": "7755df839546f4c6",
     "claim-sha": "d70ec7cbebbb2a0c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ncp.go::ncpsComplete",
-    "producer-sha": "352c7e0e3f28920b",
-    "break": "body of ncpsComplete replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "c26b8b311a84f8db",
+    "break": "line 254: \"!s.ncpSettled(AddressFamilyIPv6)\" -\u003e \"!s.ncpSettled(AddressFamilyIPv6) \u0026\u0026 false\""
   }
 ]
