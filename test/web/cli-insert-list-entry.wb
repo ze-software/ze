@@ -1,0 +1,102 @@
+# Test: the web terminal moves a firewall term ahead of another and commits
+# VALIDATES: spec-config-list-entry-insert AC-13, user story 3 -- the browser
+#            terminal runs `insert` on a list entry, answers the status line of
+#            the SSH editor, lists the move as pending, and `commit now` publishes
+#            the new order
+# PREVENTS: a browser terminal that cannot move an entry the SSH editor moves, or
+#           that commits the old order
+#
+# No step sleeps: each command waits for its own request (action=wait) and each
+# outcome is a positive expectation, which polls.
+#
+# ORDER: an expectation finds a string in the page and cannot compare two places.
+# So the pipe keeps one line, the first that names a term, and the page then holds
+# the first term alone: a before the move, c after the commit.
+
+option=timeout:value=60s
+
+action=open:path=/cli
+expect=element:id=terminal-input
+
+action=fill:id=terminal-input:value=configure
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=ze#
+
+# The web-only server applies no kernel rules. Name the backend instead of a host
+# default.
+action=fill:id=terminal-input:value=set firewall backend kernel
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=set firewall table wan family inet
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=set firewall table wan chain input type filter
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=set firewall table wan chain input hook input
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=set firewall table wan chain input priority 0
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=set firewall table wan chain input policy accept
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=set firewall table wan chain input term a then accept
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=set firewall table wan chain input term b then accept
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=set firewall table wan chain input term c then accept
+action=press:id=terminal-input:key=Enter
+action=wait
+
+action=fill:id=terminal-input:value=commit now
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=commit successful
+
+# The control: term a is the first term of the committed chain.
+action=fill:id=terminal-input:value=show confirmed | format config | match "input term" | head 1
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=html:contains=input term a then
+expect=html:not-contains=input term c then
+
+action=fill:id=terminal-input:value=insert firewall table wan chain input term c before a
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=Moved term c before a
+
+action=fill:id=terminal-input:value=show | changes
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=1 pending change
+
+# Until the next commit the confirmed chain keeps its order.
+action=fill:id=terminal-input:value=show confirmed | format config | match "input term" | head 1
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=html:contains=input term a then
+expect=html:not-contains=input term c then
+
+action=fill:id=terminal-input:value=commit now
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=element:text=commit successful
+
+action=fill:id=terminal-input:value=show confirmed | format config | match "input term" | head 1
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=html:contains=input term c then
+expect=html:not-contains=input term a then

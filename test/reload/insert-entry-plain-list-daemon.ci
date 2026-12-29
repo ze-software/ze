@@ -1,0 +1,102 @@
+# Test: a commit that changes only the order of the BGP peers is kept by the daemon
+#
+# QUESTION: the order of peers has no meaning, so a reload can find nothing to
+#   apply. Does a running daemon still promote the committed configuration? A unit
+#   test of the editor cannot decide it: the daemon applies the staged candidate and
+#   then publishes it.
+#
+# Initial config: peers zulu, alpha, mike, in that order.
+# Live change:    `insert bgp peer mike before zulu`, `commit now` in the SSH
+#                 editor, whose reload the daemon runs.
+# Expected:       the file reads mike, zulu, alpha after the commit, and no
+#                 candidate is left behind.
+#
+# VALIDATES: spec-config-list-entry-insert A-3, AC-4 on a running daemon.
+# PREVENTS:  a move that is accepted and answered with "Session committed", and
+#            then dropped because the reload found no difference.
+#
+# WHY THE FILE: the daemon runs from an explicit file, and it writes that file only
+# when it promotes a candidate (promoteConfigCandidate, cmd/ze/hub/config_source.go).
+# `show config running` answers a map, which has no order.
+#
+# NOT COVERED: a later `request reload`. It reads the file and never writes it
+# (promoteSignalCandidate), so the file after it says nothing about the daemon.
+#
+# The pattern holds only for the new order: in the old one nothing named zulu
+# follows the first mike.
+
+option=storage:value=disk
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze_test_bgp_port:value=$PORT2
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=insert-entry.conf:terminator=EOF_CONF
+system {
+    authentication {
+        # bcrypt cost-4 hash of "testpass".
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT;
+        }
+    }
+}
+
+bgp {
+    router-id 198.51.100.254;
+    session { asn { local 65000; } }
+    peer zulu {
+        connection { remote { ip 192.0.2.1; } local { ip 127.0.0.1; accept false; } }
+        session { asn { remote 65001; } }
+    }
+    peer alpha {
+        connection { remote { ip 192.0.2.2; } local { ip 127.0.0.1; accept false; } }
+        session { asn { remote 65002; } }
+    }
+    peer mike {
+        connection { remote { ip 192.0.2.3; } local { ip 127.0.0.1; accept false; } }
+        session { asn { remote 65003; } }
+    }
+}
+EOF_CONF
+
+tmpfs=insert-entry.script:terminator=EOF_SCRIPT
+send insert bgp peer mike before zulu
+send commit now
+wait Session committed:
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start insert-entry.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=3:exec=le test fixture plugin/session-editor $PORT insert-entry.conf insert-entry.script:exit=0
+cmd=foreground:seq=4:exec=cat insert-entry.conf:exit=0
+expect=stdout:pattern=(?s)peer mike.*peer zulu.*peer alpha
+
+# The daemon still answers, and it runs all three peers.
+cmd=foreground:seq=5:exec=ze cli -c "show bgp peer | json compact":exit=0
+expect=stdout:contains=mike
+expect=stdout:contains=zulu
+expect=stdout:contains=alpha
+
+cmd=stop:seq=6:name=daemon:signal=term
+expect=key:path=meta/config/insert-entry.conf/active:exists=true
+expect=key:path=meta/config/insert-entry.conf/candidate:absent=true
