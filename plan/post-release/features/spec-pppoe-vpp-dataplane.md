@@ -511,8 +511,8 @@ Teardown (AC-15):
 Verify refusal (AC-9): beside `validateBackendGate` (`pppoe/backend_gate.go`),
 reading the selected provider's registered rate capability, never a test of
 the backend name. The refusal stays, and its text names the VPP egress shaper
-spec as what lifts it ("VPP subscriber shaping research" below; that spec is
-not written yet).
+spec as what lifts it (`spec-vpp-subscriber-shaping`; "VPP subscriber shaping
+research" below).
 
 Tests, each with its red:
 
@@ -560,75 +560,28 @@ RFC 5176 records.
 
 ### VPP subscriber shaping research — 2026-11-23
 
-Rewritten 2026-12-29 for the clean room (Thomas: "we will do clean room
-obviously"). The first version described the inside of osvbng's plugin and
-proposed the same structure for Ze. This version keeps what an operator sees and
-what Ze must do. Whoever writes the shaper MUST NOT open the source of osvbng,
-VyOS or accel-ppp-ng, and MUST NOT read the first version of this section in the
-git history. They work from this section, Ze's source, VPP's own source and
-documents, and the RFCs named below.
+Thomas said yes to a VPP shaping spec. Its analysis and high-level design are in
+`plan/post-release/features/spec-vpp-subscriber-shaping.md` (2026-12-29), written
+for the clean room: whoever works on it MUST NOT open the source of osvbng, VyOS
+or accel-ppp-ng, and MUST NOT read earlier versions of this section in the git
+history.
 
-Thomas said yes to a VPP shaping spec. Nothing is built.
+What concerns this spec:
 
-What others offer an operator:
-
-| Product | What the operator gets |
-|---------|------------------------|
-| osvbng | Download is shaped to the subscriber's rate and queued for each subscriber, with short queues under load. Upload is not shaped by that feature |
-| VyOS with accel-ppp-ng | Under VPP the rate is policed in both directions and nothing is queued. A shaping setting silently becomes a policer, which Ze's exact-or-reject rule forbids |
-
-What the first Ze shaper must do:
-
-| Property | Requirement | Where it comes from |
-|----------|-------------|---------------------|
-| Meaning | The same as the kernel `tbf` that `translateQdisc` programs (`internal/plugins/traffic/netlink/translate_linux.go`): the configured rate, a burst of 125 ms of traffic, a queue of one second of traffic, both at least 2048 bytes, one first-in first-out queue | Ze's kernel shaper, so that one configuration means one thing |
-| Direction | Download is shaped. Upload stays policed (the patch 0018 path) | OD-4 |
-| Over the rate | Packets wait. When the queue is full, new packets are dropped and counted | A shaper queues, a policer drops |
-| Order | Packets of one subscriber leave in the order they came, on any number of VPP workers | Reordering harms TCP |
-| Rate change | A CoA changes the rate in place. The queue and its packets stay | AC-10 and C-2 |
-| Session end | Queued packets are released before the interface goes. A later session that gets the same interface number inherits nothing, and VPP does not crash | AC-15 |
-| Idle cost | Thousands of idle subscribers cost close to nothing | To be measured |
-
-How VPP provides this is a design question for that spec: where the packets are
-held, which worker sends them, and how a queue is removed safely. The designer
-answers it from VPP's own scheduling, buffer and interface documents and source.
-The byte counts of the access line and the short queue come after the first
-version: RFC 8289 and RFC 8290 define the queue management.
-
-Mechanisms it extends: the rate policy seam (`subscriber/rate_policy.go`: the
-shaper becomes a second controller beside `policerRates`, download on the
-shaper, upload on the policer, owner command and CoA unchanged); the
-registered rate capability (police becomes police plus tbf; htb stays refused);
-the `qdisc-type` enum (`shaper/yang/ze-l2tp-shaper-conf.yang`), which bears on
-C-1; the VPP build and its patches (`third_party/vpp-patches-v26.06/`); the
-bindings (`./le build vpp update`); ownership tokens.
-
-Tension to put to Thomas with the spec: the global traffic-vpp backend already
-accepts htb and tbf and programs them as policers
-(`internal/plugins/traffic/vpp/verify.go` `verifyQdiscType`: "A SINGLE class
-binds one policer to interface output"), while OD-4 and AC-9 refuse the same
-substitution for subscribers. A VPP shaper would make traffic-vpp's
-single-class tbf exact too.
-
-Licence: Ze writes its own shaper and carries no osvbng code. One question is
-open for Thomas: whether a new plugin directory inside the VPP tree counts as a
-change to third-party code, under VPP's licence, or as code Ze wrote, under
-Ze's (`ai/META-DECISIONS.md`).
-
-Recommendation: a new post-release feature spec (`spec-traffic-ingress-shaping`
-is the kernel IFB path; OD-4 here already frames shaping as a later mechanism).
-Its first deliverable is a download shaper on the session interface with the
-properties above, and operations to enable, update in place, disable and list.
-The rate capability accepts tbf for download, upload stays policed, htb stays
-refused. AC-9's refusal stays and names that spec as what lifts it.
-
-Proof only a known host gives: how evenly packets leave, burst, cost per packet,
-idle cost at thousands of sessions, latency and jitter, and drops when one
-worker gets most of the traffic. Proof anywhere: the rate is held, packets queue
-instead of dropping, a CoA keeps the queue, and sessions that come and go under
-load leave the same VPP process running. Not verified: that VPP runs its output
-features for traffic sent to a `pppoe_session` interface. The policer design
-assumes it too.
+- AC-9's refusal of TBF and HTB stays until that spec lands. It lifts TBF for
+  download. Upload stays policed (the patch 0018 path), and HTB stays refused.
+- VPP's source shows that traffic to a `pppoe_session` interface passes the output
+  features: its adjacency is a midchain, and `ip4-midchain` and `ip6-midchain`
+  start the output arcs. The download policer relies on this too. It was read,
+  not run.
+- VPP does not delete the interface of an ended session. It sets it down, hides
+  it and gives it to the next customer (`vnet_pppoe_add_del_session`). A policer
+  or feature left on it would reach that customer, and no delete event fires.
+- C-1 is shared: the shaper reads its rate from the same place as the policer.
+- To put to Thomas with that spec: the global traffic-vpp backend accepts htb and
+  tbf and programs them as policers (`internal/plugins/traffic/vpp/verify.go`
+  `verifyQdiscType`), while OD-4 and AC-9 refuse the same substitution for
+  subscribers.
 
 Doors: `ai/doors/system.md`, `ai/doors/forwarding.md` (vpp, iface, traffic), `ai/doors/access-security.md` (l2tp, PPPoE, PPP).
 
