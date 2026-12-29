@@ -100,6 +100,8 @@ For an operator:
 
 Teraplane has NAT for IPv4, with fixed addresses, port forwarding and shared addresses ([manual, NAT][t20]). Its carrier-grade NAT gives subscribers a pool of addresses with limits for each of them ([manual, carrier-grade NAT][t21]). It logs who used an address over syslog or IPFIX ([manual, carrier-grade NAT][t22]). It has no NAT for IPv6 and does not copy sessions to a second router ([manual, NAT][t23]).
 
+The translation runs in Teraplane's own Go packet engine, and all packet workers share one session table. There are two ways to share ports. A subscriber can take blocks of ports as it needs them, and each block is logged once. Or the configuration fixes the block of each subscriber, so an operator can compute who used a port without a log ([manual, carrier-grade NAT][t49]). A change to the addresses or port range of a pool, or to the size of the session table, ends all shared-address sessions ([`internal/runner/nat.go:283-291`][t50]).
+
 Its load balancer spreads TCP and UDP connections over a group of servers ([manual, load balancing][t24]). An external program checks the servers and updates the list, and the project has an example ([manual, load balancing][t25]).
 
 Ze has NAT for IPv4 and IPv6 through nftables. It has no carrier-grade NAT and no load balancer for servers.
@@ -312,3 +314,7 @@ Both projects are young and neither has a release. Test either one in a lab agai
 [t47]: https://teraplane.mintlify.app/installation
 
 [t48]: https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/synthetic-e2e-tests/README.md?plain=1#L1-L12
+
+[t49]: https://teraplane.mintlify.app/configuration/cgnat#deterministic-attribution
+
+[t50]: https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/internal/runner/nat.go#L283-L291
