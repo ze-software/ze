@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc3748_key_state_test.go::TestRFC3748AnExchangeOutlivesDiscardedKeyState",
     "unit-sha": "5b15802e53f423e2",
     "claim-sha": "594e12b671043423",
-    "route": "revert",
-    "producer": "internal/core/eap/resumption.go::TicketKeys",
-    "producer-sha": "c7e047f9231e686f",
-    "break": "body of TicketKeys replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/resumption.go::redeemTLS13Only",
+    "producer-sha": "aaaa32926f6e5735",
+    "break": "line 317: \"return a.cfg.DecryptTicket(identity, cs)\" -\u003e \"s, err := a.cfg.DecryptTicket(identity, cs); if s == nil \u0026\u0026 err == nil { err = ErrMethodFailed }; return s, err\""
   },
   {
     "rid": "RFC3748-7.10-7",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc3748_key_state_test.go::TestRFC3748AnExchangeOutlivesDiscardedKeyState",
     "unit-sha": "5b15802e53f423e2",
     "claim-sha": "1c4b20221650c1f3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/resumption.go::Get",
     "producer-sha": "590c2c20ea10991e",
-    "break": "body of Get replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 230: \"entry.state, true\" -\u003e \"entry.state, false\""
   }
 ]

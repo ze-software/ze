@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc3748_lockstep_test.go::TestRFC3748FrameworkMessagesReachNoMethod",
     "unit-sha": "7e13da482d7a5c51",
     "claim-sha": "d1d465c84ffcdcc6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap.go::nakRefused",
     "producer-sha": "bcb2fc264cf44eb5",
-    "break": "body of nakRefused replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 697: \"s.failure(response)\" -\u003e \"s.method.Process(response).Response\""
   },
   {
     "rid": "RFC3748-2.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc3748_lockstep_test.go::TestRFC3748FrameworkMessagesReachNoMethod",
     "unit-sha": "7e13da482d7a5c51",
     "claim-sha": "0565ee5244775109",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap.go::handleMethod",
     "producer-sha": "fcb74148a4de64e4",
-    "break": "body of handleMethod replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 633: \"response.Type != s.method.Type()\" -\u003e \"true\""
   },
   {
     "rid": "RFC3748-2.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/core/eap/rfc3748_ordering_test.go::TestRFC3748NoFrameworkMessageReachesAnEAPMethod",
     "unit-sha": "777ca0610e4943e1",
     "claim-sha": "aa5515a23365a522",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap.go::nakRefused",
     "producer-sha": "bcb2fc264cf44eb5",
-    "break": "body of nakRefused replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 697: \"s.failure(response)\" -\u003e \"s.method.Process(response).Response\""
   },
   {
     "rid": "RFC3748-2.2-1",
@@ -38,10 +38,10 @@
     "unit": "internal/core/eap/rfc3748_ordering_test.go::TestRFC3748NoFrameworkMessageReachesAnEAPMethod",
     "unit-sha": "777ca0610e4943e1",
     "claim-sha": "87dcaf6ac2536907",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap.go::handleMethod",
     "producer-sha": "fcb74148a4de64e4",
-    "break": "body of handleMethod replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 633: \"response.Type != s.method.Type()\" -\u003e \"true\""
   },
   {
     "rid": "RFC3748-2.2-1",
@@ -49,10 +49,10 @@
     "unit": "internal/core/eap/rfc3748_remaining_clause_test.go::TestRFC3748ANotificationRequestCarriesNothingToTheMethod",
     "unit-sha": "66a45d9cc519e7b7",
     "claim-sha": "e57a4a035fa7c4ca",
-    "route": "revert",
-    "producer": "internal/core/eap/peer.go::notificationResponse",
-    "producer-sha": "55a37fd1efe713de",
-    "break": "body of notificationResponse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::handleRequest",
+    "producer-sha": "0a90e14d16adb589",
+    "break": "line 559: \"ps.notificationResponse(req)\" -\u003e \"ps.handleMSCHAPv2Success(req.Identifier, req.TypeData)\""
   },
   {
     "rid": "RFC3748-2.2-1",
@@ -60,9 +60,9 @@
     "unit": "internal/core/eap/rfc3748_remaining_clause_test.go::TestRFC3748TheAuthenticatorSendsNoNotificationRequest",
     "unit-sha": "b7133bbe812a63a7",
     "claim-sha": "2bbc80f571720bbb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_mschapv2.go::sendFailure",
     "producer-sha": "0ac6511e843be908",
-    "break": "body of sendFailure replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 283: \"TypeMSCHAPv2\" -\u003e \"TypeNotification\""
   }
 ]

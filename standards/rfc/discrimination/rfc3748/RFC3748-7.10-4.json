@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc3748_clause_test.go::TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo",
     "unit-sha": "7e0c3d8a15305c90",
     "claim-sha": "6fc8855316051215",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_mschapv2.go::handleResponse",
     "producer-sha": "9c1c1e9d01d96b65",
-    "break": "body of handleResponse replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 171: \"!verifyNTResponse(m.authChallenge, peerChallenge, userName, m.password, ntResponse)\" -\u003e \"true\""
   },
   {
     "rid": "RFC3748-7.10-4",
@@ -16,21 +16,10 @@
     "unit": "internal/core/eap/rfc3748_clause_test.go::TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo",
     "unit-sha": "7e0c3d8a15305c90",
     "claim-sha": "d3b1c8bc2df6512d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::handleMSCHAPv2Success",
     "producer-sha": "0b3dea95e269663e",
-    "break": "body of handleMSCHAPv2Success replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC3748-7.10-4",
-    "polarity": "negative",
-    "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds",
-    "unit-sha": "f14dd5691c59d519",
-    "claim-sha": "047c13fff6e6b260",
-    "route": "revert",
-    "producer": "internal/core/eap/peer_chain.go::verifyPeerCertificate",
-    "producer-sha": "21a7756cc3463e46",
-    "break": "body of verifyPeerCertificate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 917: \"!constantTimeEqual(expected[:], received[:])\" -\u003e \"false \u0026\u0026 !constantTimeEqual(expected[:], received[:])\""
   },
   {
     "rid": "RFC3748-7.10-4",
@@ -38,9 +27,20 @@
     "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds",
     "unit-sha": "f14dd5691c59d519",
     "claim-sha": "3644069e744127fe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::newTLSMethod",
-    "producer-sha": "6bf03ac7c1c95ff1",
-    "break": "body of newTLSMethod replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "190bb0b43132d767",
+    "break": "line 535: \"tls.RequireAndVerifyClientCert\" -\u003e \"tls.NoClientCert\""
+  },
+  {
+    "rid": "RFC3748-7.10-4",
+    "polarity": "negative",
+    "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds",
+    "unit-sha": "f14dd5691c59d519",
+    "claim-sha": "047c13fff6e6b260",
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::startTLSClient",
+    "producer-sha": "0402f4e6b3db617d",
+    "break": "line 1318: \"ps.tlsClientConfig(rootCAs, check)\" -\u003e \"func() *tls.Config { c := ps.tlsClientConfig(rootCAs, check); c.VerifyPeerCertificate, c.VerifyConnection = nil, nil; return c }()\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc3748_clause_test.go::TestRFC3748TheServerValidatesThePeersMIC",
     "unit-sha": "8b80b009854494e5",
     "claim-sha": "496bf7d112b4aa1a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::Process",
     "producer-sha": "a7122cb1288ea14a",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 797: \"err != nil\" -\u003e \"err == nil\""
   },
   {
     "rid": "RFC3748-7.5-1",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc3748_clause_test.go::TestRFC3748TheServerValidatesThePeersMIC",
     "unit-sha": "8b80b009854494e5",
     "claim-sha": "52c61408aaaeeafd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::Process",
     "producer-sha": "a7122cb1288ea14a",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 798: \"failure :=\" -\u003e \"if err != nil { return MethodResult{Done: true} }; failure :=\""
   },
   {
     "rid": "RFC3748-7.5-1",
@@ -27,10 +27,10 @@
     "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748EAPTLSValidatesItsPerPacketMIC",
     "unit-sha": "108f1437969ecaf7",
     "claim-sha": "26170f07fbb3a166",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/eap_tls.go::Process",
     "producer-sha": "a7122cb1288ea14a",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 797: \"err != nil\" -\u003e \"err == nil\""
   },
   {
     "rid": "RFC3748-7.5-1",
@@ -38,9 +38,9 @@
     "unit": "internal/core/eap/rfc3748_walk_test.go::TestRFC3748EAPTLSValidatesItsPerPacketMIC",
     "unit-sha": "108f1437969ecaf7",
     "claim-sha": "b5653ba2c8a56c92",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::handleTLSRequest",
     "producer-sha": "5800e2be67824c12",
-    "break": "body of handleTLSRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1220: \"ps.deriveTLSKeys()\" -\u003e \"ps.deriveTLSKeys(); if err != nil { return PeerResult{Done: true} }\""
   }
 ]

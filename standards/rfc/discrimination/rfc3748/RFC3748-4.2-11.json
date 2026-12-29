@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc3748_remaining_clause_test.go::TestRFC3748PeerConcludesFailureWithoutTheFailurePacket",
     "unit-sha": "2eb3accb3a698db2",
     "claim-sha": "e66d13c7f107d7e2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::handleMSCHAPv2Failure",
     "producer-sha": "bec188b3f49c4dcc",
-    "break": "body of handleMSCHAPv2Failure replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1024: \"ps.pendingErr =\" -\u003e \"_ =\""
   },
   {
     "rid": "RFC3748-4.2-11",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc3748_result_indication_test.go::TestRFC3748PeerOutlivesALostTerminalPacket",
     "unit-sha": "c7c890c4d5105853",
     "claim-sha": "bbb90a4f65869284",
-    "route": "revert",
-    "producer": "internal/core/eap/peer.go::Process",
-    "producer-sha": "1d3fda7628c9da27",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::handleMSCHAPv2Success",
+    "producer-sha": "0b3dea95e269663e",
+    "break": "line 928: \"peerStateMethodDone\" -\u003e \"peerStateDone\""
   },
   {
     "rid": "RFC3748-4.2-11",
@@ -27,9 +27,9 @@
     "unit": "internal/core/eap/rfc3748_result_indication_test.go::TestRFC3748PeerOutlivesALostTerminalPacket",
     "unit-sha": "c7c890c4d5105853",
     "claim-sha": "493954f397fa846b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::Process",
     "producer-sha": "1d3fda7628c9da27",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 343: \"peerDiscard()\" -\u003e \"PeerResult{Err: ErrEAPFailure}\""
   }
 ]

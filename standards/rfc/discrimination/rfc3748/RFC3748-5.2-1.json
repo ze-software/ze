@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc3748_notification_test.go::TestPeerAnswersANotificationRequest",
     "unit-sha": "3ee11e32ba35cb44",
     "claim-sha": "eab4c3da37ffa940",
-    "route": "revert",
-    "producer": "internal/core/eap/peer.go::notificationResponse",
-    "producer-sha": "55a37fd1efe713de",
-    "break": "body of notificationResponse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::handleRequest",
+    "producer-sha": "0a90e14d16adb589",
+    "break": "line 558: \"req.Type == TypeNotification\" -\u003e \"false\""
   },
   {
     "rid": "RFC3748-5.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc3748_notification_test.go::TestPeerNeverNaksANotificationRequest",
     "unit-sha": "3c6a2ecea7d320a1",
     "claim-sha": "c93121e3848f0765",
-    "route": "revert",
-    "producer": "internal/core/eap/peer.go::notificationResponse",
-    "producer-sha": "55a37fd1efe713de",
-    "break": "body of notificationResponse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::handleRequest",
+    "producer-sha": "0a90e14d16adb589",
+    "break": "line 558: \"req.Type == TypeNotification\" -\u003e \"req.Type == TypeNotification \u0026\u0026 len(req.TypeData) \u003e 0\""
   }
 ]

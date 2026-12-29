@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc3748_notification_test.go::TestPeerNaksAnAuthenticationTypeButNotANotification",
     "unit-sha": "d95e384ec2fa12eb",
     "claim-sha": "82d1fbf7654194ee",
-    "route": "revert",
-    "producer": "internal/core/eap/peer.go::nakResponse",
-    "producer-sha": "c5f2c67dd78a95b9",
-    "break": "body of nakResponse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::naks",
+    "producer-sha": "739a0037df1b7a64",
+    "break": "line 626: \"t \u003e= typeAuthenticationLow \u0026\u0026 t \u003c= typeAuthenticationHigh\" -\u003e \"false\""
   },
   {
     "rid": "RFC3748-5.2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc3748_notification_test.go::TestPeerNeverNaksANotificationRequest",
     "unit-sha": "3c6a2ecea7d320a1",
     "claim-sha": "3d2fa6f9c36e33d5",
-    "route": "revert",
-    "producer": "internal/core/eap/peer.go::notificationResponse",
-    "producer-sha": "55a37fd1efe713de",
-    "break": "body of notificationResponse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/eap/peer.go::handleRequest",
+    "producer-sha": "0a90e14d16adb589",
+    "break": "line 559: \"ps.notificationResponse(req)\" -\u003e \"ps.nakResponse(req)\""
   }
 ]

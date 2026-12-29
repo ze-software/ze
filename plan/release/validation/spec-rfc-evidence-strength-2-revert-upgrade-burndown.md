@@ -104,15 +104,16 @@ Calibrated from Spec 1's `rfc7606` pilot (`93/93` upgraded, `0%` D-4 rate, `~8�
    - Burn down all remaining enrolled RFCs ordered by `Revert upgradable` descending from `ai/RFC-REQUIREMENTS.md` until enrolled upgrade backlog reaches `0` (or D-4 owner-ruled findings only).
    - For any unit killing no targeted mutant in any tranche, strengthen the test under D-4 with independent `ze-test-judge` approval (`./le rfc approve`) before recording `route: mutant`.
 
-### Current Progress & Resume State (2026-12-26)
+### Current Progress & Resume State (2026-12-29)
 
-Paused after Tranche 1 (`rfc4271`) to free the `./le` job slot for VPP and VRF work.
+Resumed on 2026-12-29 with Tranche 2. `rfc5880` and `RFC2918-4-3` wait while other sessions edit BFD and the BGP RIB.
 
 - **Landed commits on `main`:**
   - `ec30ca0a14`: Tranche 0 Part A — reconciled and upgraded all `41/41` moved-producer `rfc7950` records to `route: mutant` (`internal/component/config/yang/compiler/*.go` and `loader_reference.go`; `0` stale).
   - `e45ed72f77`: Tranche 0 Part B (`rfc1661`) — upgraded all 4 journal-owned `RFC1661-*` panic-break RIDs (`RFC1661-2-1`, `3.5-3`, `3.6-3`, `5.7-1`) to `route: mutant`; strengthened `internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized` under D-4 with independent `ze-test-judge` approval (`RFC-approved:`).
   - `2ff61f079e`: Tranche 1 (`rfc4271`) — upgraded all `263/263` mutatable-unit `revert` records to verified `route: mutant` (`455 mutant, 0 revert unit mutatable, 2 revert unit not mutatable, 6 revert functional, 1 revert interop, 0 escaped; upgrade backlog: 0; 464 verified, 0 stale`; `0/263` D-4 weak tests).
   - `954e3409af`: Tranche 0 Part B (`rfc2918`, partial) — upgraded `6/8` unit records on `RFC2918-4-3` (`test/plugin/refresh-config-static.ci` stays `revert` with citation per D-3).
+  - Tranche 2 (`rfc3748`): all `130/130` upgradable records are `route: mutant`, each under one hand-written break of the rule its claim states (`143 mutant`, upgrade backlog `0`, `0` stale). No test changed. `17` tagged tests of the document have no record at all; they are outside this backlog. One weak test to strengthen: the rogue server in `internal/core/eap/rfc3748_walk_test.go::TestRFC3748KeyDerivingMethodAuthenticatesBothEnds` has an untrusted chain and a wrong name, so either check alone refuses it. Its record breaks the whole server check, not the chain check.
 - **Live corpus tally (after `954e3409af`):** `2,588` `mutant` (+319 in Spec 2; +412 including Spec 1 pilot), `~5,974` mutatable-unit `revert` remaining repo-wide (`~5,831` enrolled, `143` unenrolled companion), `~309` unmutatable-unit `revert`, `83` `.ci`, `9` interop, `19` escaped.
 - **Immediate resume steps (finish Tranche 0, then start Tranche 2):**
   1. **Close `RFC2918-4-3` + `2026-11-06` journal row** (once `internal/component/bgp/plugins/rib/` and `internal/component/plugin/server/` are clean on disk — Go's `-coverpkg` for paired mutants reads disk files and cannot isolate dirty files in the target package):
@@ -124,7 +125,7 @@ Paused after Tranche 1 (`rfc4271`) to free the `./le` job slot for VPP and VRF w
   3. **Reconcile the 2 Linux-only deleted-producer records in `rfc4301` (`RFC4301-5.2-4`):**
      - `rfc4301_ike_bypass_forward_integration_linux_test.go` moved from `internal/component/ike/transport/bypass_linux.go::bypassIKESocket` to `internal/component/ike/dataplane/ike_socket_bypass_linux.go`; requires a Linux/QEMU guest run (confirm unmutatable per Spec 1 AC-4 or re-record on guest).
   4. **Start Tranche 2 (one document per commit):**
-     - Begin with `rfc5880` (227), `rfc7296` (225), `rfc2661` (200), `rfc2328` (186), `rfc9830` (152), `rfc3748` (130), `rfc5798` (130), `rfc9552` (114), `rfc8907` (103), `rfc2865` (98), `rfc4301` (96), `rfc9494` (96), `rfc7950` (95).
+     - Begin with `rfc5880` (227), `rfc7296` (225), `rfc2661` (200), `rfc2328` (186), `rfc9830` (152), `rfc5798` (130), `rfc9552` (114), `rfc8907` (103), `rfc2865` (98), `rfc4301` (96), `rfc9494` (96), `rfc7950` (95).
 - **Operational notes for resuming:**
   - Always pass `file standards/rfc/discrimination/<stem>/<rid>.json` to `./le rfc record` on single-break mutants to isolate from concurrent sessions.
   - Tests that bind/dial `127.0.0.1` loopback TCP sockets (such as BGP reactor peer tests) require unsandboxed loopback socket access.

@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc3748_peer_timer_test.go::TestRFC3748PeerNeverRetransmitsOnATimer",
     "unit-sha": "af3640e0f4845ab7",
     "claim-sha": "5839ac68a783156c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::Process",
     "producer-sha": "1d3fda7628c9da27",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 402: \"peerDiscard()\" -\u003e \"ps.nakResponse(request)\""
   },
   {
     "rid": "RFC3748-4.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/core/eap/rfc3748_remaining_clause_test.go::TestRFC3748PeerAnswersNoInvalidRequest",
     "unit-sha": "647d37b306fcd47a",
     "claim-sha": "59917a2ab2d3da56",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::handleRequest",
     "producer-sha": "0a90e14d16adb589",
-    "break": "body of handleRequest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 602: \"peerDiscard()\" -\u003e \"ps.nakResponse(req)\""
   },
   {
     "rid": "RFC3748-4.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/core/eap/rfc3748_test.go::TestRFC3748PeerHasNoRetransmitTimer",
     "unit-sha": "2b2c70030dbcf6ab",
     "claim-sha": "7fc4c1f7dd1491fb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::handleRequest",
     "producer-sha": "0a90e14d16adb589",
-    "break": "body of handleRequest replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 578: \"ps.commitMethod(req)\" -\u003e \"peerDiscard()\""
   }
 ]

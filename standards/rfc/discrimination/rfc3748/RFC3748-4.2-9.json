@@ -5,10 +5,10 @@
     "unit": "internal/core/eap/rfc3748_discard_test.go::TestRFC3748PeerDiscardsAFailureAfterMutualSuccess",
     "unit-sha": "d7c1c45eeab132cb",
     "claim-sha": "99469acd7a748e44",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::Process",
     "producer-sha": "1d3fda7628c9da27",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 444: \"ps.state == peerStateMethodDone\" -\u003e \"true\""
   },
   {
     "rid": "RFC3748-4.2-9",
@@ -16,9 +16,9 @@
     "unit": "internal/core/eap/rfc3748_discard_test.go::TestRFC3748PeerDiscardsAFailureAfterMutualSuccess",
     "unit-sha": "d7c1c45eeab132cb",
     "claim-sha": "e88d0120cb319115",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/eap/peer.go::Process",
     "producer-sha": "1d3fda7628c9da27",
-    "break": "body of Process replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 444: \"ps.state == peerStateMethodDone\" -\u003e \"false\""
   }
 ]
