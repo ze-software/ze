@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_sent_iih_test.go::TestRFC5308HelloTLV232IsTheSendingCircuitLinkLocal",
     "unit-sha": "0c1ae5bd7da8cad0",
     "claim-sha": "fbf5258851e436d7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::ipv6InterfaceAddrTLV",
     "producer-sha": "74053ca74585e6b2",
-    "break": "body of ipv6InterfaceAddrTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 129: \"a16 := a.As16()\" -\u003e \"a16 := a.As16(); a16[13], a16[15] = 0, 1\""
   },
   {
     "rid": "RFC5308-3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5308_hello_ipv6_test.go::TestISISIIHTLV232LinkLocal",
     "unit-sha": "1d52d3cd1726c4c5",
     "claim-sha": "e678ea9f275dfc26",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::ipv6InterfaceAddrTLV",
     "producer-sha": "74053ca74585e6b2",
-    "break": "body of ipv6InterfaceAddrTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 129: \"a16 := a.As16()\" -\u003e \"a16 := a.As16(); a16[0] = 0x20\""
   },
   {
     "rid": "RFC5308-3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5308_hello_ipv6_test.go::TestISISIIHTLV232OmittedNoLinkLocal",
     "unit-sha": "e5e0c5efd6ab34b4",
     "claim-sha": "e698d09e25668265",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::ipv6InterfaceAddrTLV",
     "producer-sha": "74053ca74585e6b2",
-    "break": "body of ipv6InterfaceAddrTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 126: \"!a.IsValid() || !a.Is6() || !a.IsLinkLocalUnicast()\" -\u003e \"a.IsValid() \u0026\u0026 (!a.Is6() || !a.IsLinkLocalUnicast())\""
   },
   {
     "rid": "RFC5308-3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5308_hello_ipv6_test.go::TestISISIIHTLV232RejectsNonLinkLocal",
     "unit-sha": "498c0538a3a1fd95",
     "claim-sha": "fdbf737706ed5f63",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::ipv6InterfaceAddrTLV",
     "producer-sha": "74053ca74585e6b2",
-    "break": "body of ipv6InterfaceAddrTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 126: \"!a.Is6() || !a.IsLinkLocalUnicast()\" -\u003e \"!a.Is6()\""
   },
   {
     "rid": "RFC5308-3-1",

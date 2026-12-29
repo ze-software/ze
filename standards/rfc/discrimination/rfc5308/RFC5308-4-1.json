@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5303_sent_iih_test.go::TestRFC5308HelloNLPIDIs142",
     "unit-sha": "cb1289247d454f3a",
     "claim-sha": "da177314a3c5004f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::protocolsSupportedTLV",
     "producer-sha": "1d45130d31599694",
-    "break": "body of protocolsSupportedTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 100: \"packet.NLPIDIPv6\" -\u003e \"packet.NLPIDIPv6+1\""
   },
   {
     "rid": "RFC5308-4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5308_hello_ipv6_test.go::TestISISIIHNoTLV232WhenIPv4Only",
     "unit-sha": "12f4268a0b49a79a",
     "claim-sha": "d154c0e048ac3e68",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::protocolsSupportedTLV",
     "producer-sha": "1d45130d31599694",
-    "break": "body of protocolsSupportedTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 99: \"c.Protocols()\u0026adjacency.ProtocolIPv6 != 0\" -\u003e \"c.Protocols()\u0026adjacency.ProtocolIPv6 != 0 || true\""
   },
   {
     "rid": "RFC5308-4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/circuit/rfc5308_hello_ipv6_test.go::TestISISIIHTLV232LinkLocal",
     "unit-sha": "1d52d3cd1726c4c5",
     "claim-sha": "e1051d61011cf497",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuit/hello.go::protocolsSupportedTLV",
     "producer-sha": "1d45130d31599694",
-    "break": "body of protocolsSupportedTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 99: \"c.Protocols()\u0026adjacency.ProtocolIPv6 != 0\" -\u003e \"c.Protocols()\u0026adjacency.ProtocolIPv6 != 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC5308-4-1",
