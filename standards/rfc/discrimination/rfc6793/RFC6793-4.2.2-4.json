@@ -6,9 +6,9 @@
     "unit-sha": "121ab198f7c83369",
     "claim-sha": "94342e79c1c74418",
     "route": "mutant",
-    "producer": "internal/component/bgp/wireu/aspath_transcode.go::TranscodeASPath",
-    "producer-sha": "d2f10f1161a47430",
-    "break": "line 178: \"as4Path := as4PathForPath(existingPath, dstASN4)\" -\u003e \"as4Path := (*attribute.AS4Path)(nil); _ = as4PathForPath(existingPath, dstASN4)\""
+    "producer": "internal/core/bgp/attribute/as4.go::isConfedSegment",
+    "producer-sha": "f8da763037e36e9a",
+    "break": "line 600: \"return t == ASConfedSequence || t == ASConfedSet\" -\u003e \"return t == ASConfedSequence\""
   },
   {
     "rid": "RFC6793-4.2.2-4",
@@ -17,8 +17,8 @@
     "unit-sha": "4a0e62c099827ae4",
     "claim-sha": "470a1bb525dcff7c",
     "route": "mutant",
-    "producer": "internal/component/bgp/wireu/aspath_transcode.go::TranscodeASPath",
-    "producer-sha": "d2f10f1161a47430",
-    "break": "line 178: \"as4Path := as4PathForPath(existingPath, dstASN4)\" -\u003e \"as4Path := (*attribute.AS4Path)(nil); _ = as4PathForPath(existingPath, dstASN4)\""
+    "producer": "internal/core/bgp/attribute/as4.go::isConfedSegment",
+    "producer-sha": "f8da763037e36e9a",
+    "break": "line 600: \"return t == ASConfedSequence || t == ASConfedSet\" -\u003e \"return t == ASConfedSequence || t == ASConfedSet || t == ASSet\""
   }
 ]

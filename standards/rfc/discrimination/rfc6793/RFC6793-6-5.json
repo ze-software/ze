@@ -19,6 +19,6 @@
     "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::selectAggregator",
     "producer-sha": "f9e5cb99e08585e5",
-    "break": "line 877: \"if !isASTrans {\" -\u003e \"if isASTrans {\""
+    "break": "line 880: \"return as4AggregatorValue, true, true\" -\u003e \"return aggregatorValue, false, false\""
   }
 ]

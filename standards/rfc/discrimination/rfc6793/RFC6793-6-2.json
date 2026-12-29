@@ -8,7 +8,7 @@
     "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::ParseAS4Aggregator",
     "producer-sha": "b0db08608b03be2d",
-    "break": "line 331: \"if len(data) != 8 {\" -\u003e \"if len(data) == 8 {\""
+    "break": "line 331: \"if len(data) != 8 {\" -\u003e \"if len(data) \u003c 8 {\""
   },
   {
     "rid": "RFC6793-6-2",
@@ -19,6 +19,6 @@
     "route": "mutant",
     "producer": "internal/core/bgp/attribute/as4.go::ParseAS4Aggregator",
     "producer-sha": "b0db08608b03be2d",
-    "break": "line 331: \"if len(data) != 8 {\" -\u003e \"if false {\""
+    "break": "line 331: \"if len(data) != 8 {\" -\u003e \"if len(data) == 8 {\""
   }
 ]
