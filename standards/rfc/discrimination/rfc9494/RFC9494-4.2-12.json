@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC9494-4.2-12",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_stale_time_limit_test.go::TestRFC9494ReceivedStaleTimeIsLimited",
+    "unit-sha": "75dd2a39134ddbfa",
+    "claim-sha": "0f321298b73d32ca",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_stale_time_limit.go::limitedTo",
+    "producer-sha": "7c613ccb4a6c8ace",
+    "break": "line 177: \"LLST = limit\" -\u003e \"LLST = f.LLST\""
+  },
+  {
+    "rid": "RFC9494-4.2-12",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_stale_time_limit_test.go::TestRFC9494ReceivedStaleTimeIsLimited",
+    "unit-sha": "75dd2a39134ddbfa",
+    "claim-sha": "ea941fd9d2e5806c",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_stale_time_limit.go::limitedTo",
+    "producer-sha": "7c613ccb4a6c8ace",
+    "break": "line 174: \"f.LLST \u003c= limit\" -\u003e \"f.LLST == limit\""
+  }
+]

@@ -3,6 +3,7 @@
 // RFC: standards/rfc/short/rfc9494.md
 // Related: gr.go — plugin event loop, GR capability decode, CLI decode
 // Related: gr_llgr.go — the LLGR capability (code 71) Ze sends beside this one
+// Related: gr_statement.go — a statement written as a word
 //
 // This file builds the RFC 4724 Graceful Restart capability (code 64) that Ze
 // puts in every OPEN for a peer configured with a "graceful-restart" container.
@@ -18,6 +19,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -72,6 +74,42 @@ func parseGRInstanceBGPSection(section sdk.ConfigSection) (instance string, bgpS
 		return inst, nil, false, nil
 	}
 	return inst, bgpMap, true, nil
+}
+
+// settingsByInstance reads the per-peer settings one delivery holds over running,
+// by normalized network instance. An instance the delivery does not name keeps its
+// settings, and one delivered with no bgp block loses them. read answers the
+// settings of one bgp subtree. running is not changed.
+func settingsByInstance[S ~map[configjson.PeerConfigKey]V, V any](running map[string]S, sections []sdk.ConfigSection, read func(bgpSubtree map[string]any) (S, error)) (map[string]S, error) {
+	next := make(map[string]S, len(running))
+	maps.Copy(next, running)
+	for _, section := range sections {
+		var instance string
+		var bgpSubtree map[string]any
+		switch section.Root {
+		case configRootBGP:
+			// JSON that cannot be read states no setting here: the capability
+			// extractor refuses the same section with the cause.
+			bgpSubtree, _ = configjson.ParseBGPSubtree(section.Data)
+		case instanceRootBGP:
+			var err error
+			instance, bgpSubtree, _, err = parseGRInstanceBGPSection(section)
+			if err != nil {
+				return nil, err
+			}
+		default:
+			continue // a root this plugin did not ask for holds no peer
+		}
+		peers, err := read(bgpSubtree)
+		if err != nil {
+			return nil, fmt.Errorf("bgp-gr: %s%w", instanceErrorPrefix(instance), err)
+		}
+		delete(next, instance)
+		if len(peers) > 0 {
+			next[instance] = peers
+		}
+	}
+	return next, nil
 }
 
 // grCapabilities computes gr's declaration from both the default bgp root and
@@ -398,24 +436,32 @@ func refuseUncarriedGRFamiliesSubtree(instance string, bgpSubtree map[string]any
 // it separately until 2026-09-20, and the guard read BOTH containers: a group
 // list a peer overrode was refused on that peer's behalf although no OPEN
 // would ever carry it, and FatalOnConfigError made the refusal stop ze.
+//
+// A statement written as a word is read here too (readGRStatements), so every
+// caller sees a block, or none when the statement turns the capability off.
 func grCapabilityFor(peerMap, groupMap map[string]any) map[string]any {
 	if capMap := configjson.GetCapability(peerMap); capMap[grConfigName] != nil {
-		return capMap
+		return readGRStatements(capMap)
 	}
 	if groupMap == nil {
 		return nil
 	}
-	return configjson.GetCapability(groupMap)
+	return readGRStatements(configjson.GetCapability(groupMap))
 }
 
 // refusePeerGRFamilies checks both the "short-lived family" list and the
 // "long-lived family" list of one capability map against the families the
-// session carries, and checks each long-lived entry's stale-time.
+// session carries, and checks each long-lived entry's stale-time and
+// max-stale-time.
 func refusePeerGRFamilies(capMap map[string]any, peerAddr string, sessionFamilies []string) error {
-	grData, ok := capMap[grConfigName].(map[string]any)
+	statement, exists := capMap[grConfigName]
 	// refuse-by-default: guards refuseUncarriedGRFamiliesSubtree -- a peer with no graceful-restart container has no GR families to check
-	if !ok {
+	if !exists {
 		return nil
+	}
+	grData, ok := statement.(map[string]any)
+	if !ok {
+		return refuseGRWord(peerAddr, grConfigName, statement, "enable, disable, require or refuse")
 	}
 	if err := refusePeerPhaseFamilies(grData, grShortLivedNode, peerAddr, sessionFamilies, false); err != nil {
 		return err
@@ -426,7 +472,8 @@ func refusePeerGRFamilies(capMap map[string]any, peerAddr string, sessionFamilie
 // refusePeerPhaseFamilies checks one phase container ("short-lived" or
 // "long-lived") under graceful-restart: every listed family must be carried by
 // the session, and when requireStaleTime is true (long-lived), each entry must
-// carry a valid stale-time in 0..16777215.
+// carry a valid stale-time in 0..16777215, and a max-stale-time in the same range
+// or none.
 func refusePeerPhaseFamilies(grData map[string]any, phase, peerAddr string, sessionFamilies []string, requireStaleTime bool) error {
 	phaseRaw, exists := grData[phase]
 	// refuse-by-default: guards refusePeerGRFamilies -- absent phase container means the operator left that phase unconfigured
@@ -435,8 +482,7 @@ func refusePeerPhaseFamilies(grData map[string]any, phase, peerAddr string, sess
 	}
 	phaseData, ok := phaseRaw.(map[string]any)
 	if !ok {
-		return fmt.Errorf("peer %s: graceful-restart %s arrived as %T, and the config lowering writes a container as a map",
-			peerAddr, phase, phaseRaw)
+		return refuseGRWord(peerAddr, grConfigName+" "+phase, phaseRaw, "enable or disable")
 	}
 	famRaw, exists := phaseData[grFamilyNode]
 	// refuse-by-default: guards refusePeerGRFamilies -- absent family list means default (short-lived) or off (long-lived)
@@ -475,6 +521,12 @@ func refusePeerPhaseFamilies(grData map[string]any, phase, peerAddr string, sess
 				"peer %s: graceful-restart %s family %q stale-time %d exceeds 24-bit max %d: "+
 					"set stale-time to a value in 0..%d seconds",
 				peerAddr, phase, entry.Key, llst, llgrStaleTimeMax, llgrStaleTimeMax)
+		}
+		if _, err := maxStaleTimeOf(entry.Fields); err != nil {
+			return fmt.Errorf(
+				"peer %s: graceful-restart %s family %q %w: "+
+					"set max-stale-time to a value in 0..%d seconds",
+				peerAddr, phase, entry.Key, err, llgrStaleTimeMax)
 		}
 	}
 	return nil

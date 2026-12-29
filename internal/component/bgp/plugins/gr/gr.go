@@ -4,6 +4,7 @@
 // Detail: gr_state.go — GR state machine (per-peer timers, stale family tracking)
 // Detail: gr_llgr.go — LLGR capability decode, config extraction, CLI decode (RFC 9494)
 // Detail: gr_consecutive.go — consecutive restarts during the LLGR period (RFC 9494 Section 4.2)
+// Detail: gr_stale_time_limit.go — the local limit on a received Long-Lived Stale Time (RFC 9494 Section 4.2)
 // Detail: retention_ended.go — the engine ends a peer's retention before its timers do
 //
 // Package gr implements a Graceful Restart plugin for ze (RFC 4724, RFC 9494).
@@ -165,6 +166,11 @@ type grState struct {
 	// OPEN capability failure for the runtime doctor check (AC-50).
 	// Cleared on readable reconnect, disconnect, or peer removal. Guarded by mu.
 	openDecodeFailures map[uint64]openDecodeFailureRecord
+	// configuredPeers holds, per peer owner, the configuration name and group of
+	// the peer's last state event, by which its max-stale-time limits are found
+	// (gr_stale_time_limit.go). onPeerRemoved drops it. Guarded by mu; a missing
+	// owner gets the default limit.
+	configuredPeers map[uint64]grConfiguredPeer
 }
 
 // grPlugin holds runtime state for the GR plugin during the event loop.
@@ -184,6 +190,10 @@ type grPlugin struct {
 	// staleAdvertising is the advertise-llgr-stale setting of each peer and what
 	// the egress step logged for it. It has its own lock, never held with mu.
 	staleAdvertising staleAdvertising
+	// staleLimits is the max-stale-time of each peer's long-lived families, nil
+	// before the first install. A session loss reads it once, so a reload leaves
+	// a running timer alone.
+	staleLimits atomic.Pointer[staleLimitSettings]
 
 	// answerHook, when non-nil and dispatchHook is nil, answers a dispatched
 	// command in tests with the registered RIB's own answer, in place of the
@@ -510,6 +520,7 @@ func (gp *grPlugin) handleStructuredEvent(se *rpc.StructuredEvent) error {
 				gp.handleNegotiatedOnlyDown(source)
 				return nil
 			}
+			gp.recordConfiguredPeer(source, se.PeerName, se.PeerGroup)
 			gp.handleStructuredState(source, se.State, se.Reason)
 			return nil
 		}
@@ -741,9 +752,20 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 		// in order to enable them." Only the families both OPENs declared take part.
 		llgrCap := gp.exchangedLLGRLocked(source)
 		mgr := st.state
+		configured := st.configuredPeers[source.owner]
 		gp.mu.Unlock()
 
+		// RFC 9494 Section 4.2: "The timers received in the Long-Lived Graceful
+		// Restart Capability SHOULD be modifiable by local configuration, which may
+		// impose an upper bound, a lower bound, or both on their respective values."
+		// Lowered here once, so the timer, the immediate entry and the
+		// long-lived-remaining bgp-rib gets all read the lowered time.
+		llgrCap, lowered := llgrCap.limitedTo(gp.staleLimitsOf(source.networkInstance, configured))
+
 		plan := mgr.onSessionDownPlan(source, cap, llgrCap, normalProcedures)
+		if cap != nil && !normalProcedures {
+			logLoweredStaleTimes(source, configured, lowered, &plan, mgr.retainedFamilies(source))
+		}
 		var previous []grSource
 		if plan.preservedLLGRActive {
 			previous = gp.retainedConnections(plan.prevSource)
@@ -867,6 +889,10 @@ func (gp *grPlugin) handleEvent(event string) error {
 		}
 		gp.handleOpenEvent(source, payload)
 	case grEventState:
+		named, _ := payload["peer"].(map[string]any) // grJSONSource read this object
+		name, _ := named["name"].(string)
+		group, _ := named["group"].(string) // absent for a peer outside a group
+		gp.recordConfiguredPeer(source, name, group)
 		gp.handleStateEvent(source, payload)
 	case "eor":
 		gp.handleEOREvent(source, payload)

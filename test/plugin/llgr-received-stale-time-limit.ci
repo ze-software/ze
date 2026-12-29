@@ -1,0 +1,165 @@
+# Test: max-stale-time ends the long-lived period of a peer that asks for 194 days
+# The one question: when a peer whose entry has `max-stale-time 3` sends a
+#   Long-Lived Stale Time of 16777215 and drops its TCP connection, does another
+#   peer receive the withdrawal of its routes once those 3 seconds are over?
+# A unit test cannot decide it: the setting must come through the configuration
+#   text and the engine's delivery to bgp-gr, the peer's name through a state event
+#   of the reactor, and the withdrawal out of the forwarding plugins to a socket.
+#
+# RFC 9494 Section 4.2: "The value of a Long-Lived Stale Time in the capability
+#   received from a neighbor MAY be reduced by local configuration."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-13 (a).
+# PREVENTS: a peer that is gone holding its routes in ze for as long as it asked.
+#
+# NON-VACUITY: receiver first gets both routes fresh, then with LLGR_STALE. control
+#   sends 60 seconds and its entry states no limit, so its route is never withdrawn
+#   and no line reports it. Without the setting source's routes stay for 194 days,
+#   and the observer's wait for their removal fails.
+#
+# The topology, the observer and its markers are those of
+# llgr-peer-stale-time-drives-timer.ci: an acknowledgment releases each phase.
+#
+# This topology uses both leased ports. Disable the runner's single-port
+# override, which otherwise replaces even receiver's explicit $PORT2.
+option=env:var=ze_test_bgp_port:value=
+option=env:var=ze.log.bgp.gr:value=info
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=40s
+option=linger:value=true
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=3
+option=open:value=llgr:stale-time=16777215
+expect=bgp:conn=1:seq=1:contains=18C63363
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A0000
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0037020000001C400101004002004003040A00000240050400000064C00804FFFF0007180A0001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A0002
+expect=bgp:conn=1:seq=2:contains=18C63364
+action=close:conn=1:seq=3
+EOF_SOURCE
+
+stdin=control:terminator=EOF_CONTROL
+option=tcp_connections:value=1
+option=timeout:value=40s
+option=linger:value=true
+option=open:value=router-id:id=192.0.2.2
+option=open:value=graceful-restart:restart-time=3
+option=open:value=llgr:stale-time=60
+expect=bgp:conn=1:seq=1:contains=18C63363
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A0003
+expect=bgp:conn=1:seq=2:contains=18C63364
+action=close:conn=1:seq=3
+EOF_CONTROL
+
+stdin=receiver:terminator=EOF_RECEIVER
+option=tcp_connections:value=1
+option=timeout:value=40s
+option=linger:value=true
+option=open:value=router-id:id=192.0.2.3
+option=open:value=graceful-restart:restart-time=3
+option=open:value=llgr:stale-time=60
+# control is in its long-lived period before source sends a route. Each
+# acknowledgment is sent only after the receiver's full phase matches.
+expect=bgp:conn=1:seq=1:announced=180A0003
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000024005040000006418CB006E
+expect=bgp:conn=1:seq=2:announced=180A0003:attribute=8,FFFF0006
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000024005040000006418CB006F
+expect=bgp:conn=1:seq=3:announced=180A0000
+expect=bgp:conn=1:seq=3:announced=180A0001:attribute=8,FFFF0007
+expect=bgp:conn=1:seq=3:announced=180A0002
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000024005040000006418CB0070
+# The long-lived period of source begins: its two retained routes carry LLGR_STALE.
+expect=bgp:conn=1:seq=4:withdrawn=180A0001
+expect=bgp:conn=1:seq=4:announced=180A0000:attribute=8,FFFF0006
+expect=bgp:conn=1:seq=4:announced=180A0002:attribute=8,FFFF0006
+expect=bgp:conn=1:seq=4:announced=180A0003:attribute=8,FFFF0006
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000024005040000006418CB0071
+# The limit, and not the 194 days source asked for, ends it.
+expect=bgp:conn=1:seq=5:withdrawn=180A0000
+expect=bgp:conn=1:seq=5:withdrawn=180A0002
+action=send:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000024005040000006418CB0072
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0003
+EOF_RECEIVER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+  endpoint gr {
+    internal bgp-gr;
+  }
+  endpoint bgp-rib {
+    internal bgp-rib;
+  }
+  endpoint rs {
+    internal bgp-rr;
+    send {
+      message bgp:update {
+        to [ /bgp/peer/receiver ];
+      }
+    }
+  }
+  endpoint adj-rib-in {
+    internal bgp-adj-rib-in;
+  }
+  endpoint observer {
+    external {
+      run "le test fixture plugin/llgr-peer-stale-time-drives-timer";
+    }
+    encoding json;
+  }
+}
+bgp {
+ peer source {
+  connection { remote { ip 127.0.0.1; port $PORT; } local { ip 127.0.0.1; accept false; } }
+  session {
+   asn { local 1; remote 1; }
+   router-id 1.2.3.4
+   family { ipv4/unicast { prefix { maximum 10000; } } }
+   capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast { stale-time 3600; max-stale-time 3; } } } } }
+   route-reflector-client true
+   cluster-id 10.10.10.10
+  }
+  behavior { group-updates disable; }
+  timer { connect-retry 60; }
+ }
+ peer control {
+  connection { remote { ip ::1; port $PORT; } local { ip ::1; accept false; } }
+  session {
+   asn { local 1; remote 1; }
+   router-id 1.2.3.4
+   family { ipv4/unicast { prefix { maximum 10000; } } }
+   capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+   route-reflector-client true
+   cluster-id 10.10.10.10
+  }
+  behavior { group-updates disable; }
+  timer { connect-retry 60; }
+ }
+ peer receiver {
+  connection { remote { ip 127.0.0.2; port $PORT2; } local { ip 127.0.0.1; accept false; } }
+  session {
+   asn { local 1; remote 1; }
+   router-id 1.2.3.4
+   family { ipv4/unicast { prefix { maximum 10000; } } }
+   capability { graceful-restart { short-lived { restart-time 120; } long-lived { family { ipv4/unicast 3600; } } } }
+   route-reflector-client true
+   cluster-id 10.10.10.10
+  }
+  behavior { group-updates disable; }
+  timer { connect-retry 60; }
+ }
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=source
+cmd=background:seq=2:exec=le test peer --bind ::1 --port $PORT:stdin=control
+# The third receiver listens on its own leased port.
+cmd=background:seq=3:exec=le test peer --bind 0.0.0.0 --port $PORT2:stdin=receiver
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=45s
+await=stderr:contains=OK: received LLGR lifecycle timer:then=stop
+expect=exit:code=0
+expect=stderr:contains=OK: received LLGR lifecycle timer
+# The operator reads which peer asked for how much, and what ze keeps.
+expect=stderr:pattern=long-lived stale time of the peer lowered to max-stale-time.*127\.0\.0\.1.*source.*ipv4/unicast.*16777215.*limit-seconds=3
+reject=stderr:pattern=(?s)(long-lived stale time of the peer lowered.*){2}
+reject=stderr:pattern=panic

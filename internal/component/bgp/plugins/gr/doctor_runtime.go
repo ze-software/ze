@@ -41,10 +41,12 @@ type grCapabilityOmission struct {
 // grRuntimeConfig is what this plugin reads from the active BGP configuration
 // beyond its capabilities, installed whole by the configuration transaction
 // (Stage 2 configure, reload apply, and rollback): the omissions the runtime
-// doctor check reports, and the settings the LLGR egress step reads.
+// doctor check reports, the settings the LLGR egress step reads, and the limits on
+// a received Long-Lived Stale Time.
 type grRuntimeConfig struct {
 	omissions      []grCapabilityOmission
 	advertiseStale advertiseStaleSettings
+	staleLimits    staleLimitSettings
 }
 
 // openDecodeFailureRecord holds the last unreadable GR (code 64) or LLGR
@@ -90,10 +92,11 @@ func grRuntimeDoctorDeclarations() []rpc.DoctorCheckDecl {
 }
 
 // parseGRRuntimeConfigOver validates the BGP configuration sections and captures
-// the runtime capability family omissions and the advertise-llgr-stale settings
-// over the running ones, without mutating plugin state. A reload delivers only
-// the sections that changed, so a network instance the delivery does not name
-// keeps what it has, and one delivered with no bgp block loses it.
+// the runtime capability family omissions, the advertise-llgr-stale settings and
+// the max-stale-time limits over the running ones, without mutating plugin state.
+// A reload delivers only the sections that changed, so a network instance the
+// delivery does not name keeps what it has, and one delivered with no bgp block
+// loses it.
 func parseGRRuntimeConfigOver(running grRuntimeConfig, sections []sdk.ConfigSection) (grRuntimeConfig, bool, error) {
 	if err := refuseUncarriedGRSections(sections); err != nil {
 		return grRuntimeConfig{}, false, err
@@ -126,7 +129,11 @@ func parseGRRuntimeConfigOver(running grRuntimeConfig, sections []sdk.ConfigSect
 	if err != nil {
 		return grRuntimeConfig{}, false, err
 	}
-	return grRuntimeConfig{omissions: omissions, advertiseStale: advertiseStale}, present, nil
+	staleLimits, err := parseStaleLimits(running.staleLimits, sections)
+	if err != nil {
+		return grRuntimeConfig{}, false, err
+	}
+	return grRuntimeConfig{omissions: omissions, advertiseStale: advertiseStale, staleLimits: staleLimits}, present, nil
 }
 
 // withoutInstanceOmissions drops the omissions of one normalized network
@@ -144,6 +151,9 @@ func (gp *grPlugin) runningRuntimeConfig() grRuntimeConfig {
 	var running grRuntimeConfig
 	if settings := gp.staleAdvertising.settings.Load(); settings != nil {
 		running.advertiseStale = *settings
+	}
+	if limits := gp.staleLimits.Load(); limits != nil {
+		running.staleLimits = *limits
 	}
 	gp.mu.Lock()
 	running.omissions = slices.Clone(gp.capabilityOmissions)

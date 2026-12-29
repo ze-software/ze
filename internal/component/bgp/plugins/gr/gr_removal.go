@@ -30,6 +30,7 @@ func (gp *grPlugin) onPeerRemoved(source grPeer) {
 		delete(st.earlierRetained, source.owner)
 		delete(st.endedRetention, source.owner)
 		delete(st.openDecodeFailures, source.owner)
+		delete(st.configuredPeers, source.owner)
 		for key := range st.openDecodeWarned {
 			if key.owner == source.owner {
 				delete(st.openDecodeWarned, key)

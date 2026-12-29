@@ -51,6 +51,7 @@ routing table reports counted
 | `graceful-restart / short-lived / restart-time` | uint16 | 120 | Seconds to hold stale routes during conventional GR (0-4095); omitting `short-lived` sends code 64 with Restart Time 0 and no family tuples |
 | `graceful-restart / short-lived / family` | list (`name`) | -- | Address families code 64 names when `short-lived` is present. Absent: every family the peer carries; present: only the listed families |
 | `graceful-restart / long-lived / family / stale-time` | uint32 | -- | Per-family Long-Lived Stale Time in seconds (0-16777215, mandatory per entry) advertised in code 71 |
+| `graceful-restart / long-lived / family / max-stale-time` | uint32 | 86400 | Longest stale time in seconds (0-16777215) Ze accepts from the peer for this family. See [Limit the stale time a peer asks for](#limit-the-stale-time-a-peer-asks-for) |
 | `session / advertise-llgr-stale` | `enable` or `disable` | none stated, treated as `disable` | Send long-lived stale routes to an internal neighbor that did not advertise LLGR (RFC 9494 Section 4.6). It is a leaf of `session`, on a peer or a group, and the peer's value wins. See [Stale routes toward a neighbor without LLGR](#stale-routes-toward-a-neighbor-without-llgr) |
 <!-- source: internal/component/bgp/plugins/gr/yang/ -- ze-graceful-restart YANG schema -->
 
@@ -61,6 +62,15 @@ soon as its own table is out, and that marker makes helpers drop the routes Ze
 has not relearned.
 <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold, Peer.startInitialRoutes -->
 <!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral.arm -->
+
+Until Ze has sent its End-of-RIB for a family, it may not start a refresh of that
+family toward a neighbor with Enhanced Route Refresh (RFC 7313 Section 4). When
+the neighbor asks for one earlier, or you run `clear bgp rib out`, Ze postpones
+the refresh and sends all of it after the End-of-RIB. The command lists the
+family under `postponed`. With `behavior { manual-eor true; }` the wait lasts
+until the End-of-RIB is requested.
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- postponeRefresh -->
+<!-- source: internal/component/bgp/reactor/refresh_postponed.go -- answerPostponedRefreshes -->
 
 ## How It Works
 
@@ -105,14 +115,24 @@ capability {
 ```
 
 That peer receives `0078 00020100`, whatever else its `family` configuration
-carries. Omitting `short-lived` altogether (writing `graceful-restart { }` or
+carries. Omitting `short-lived` altogether (writing `graceful-restart;`,
+`graceful-restart enable;` or `graceful-restart { }`, or
 configuring only `long-lived { ... }`) makes Ze send code 64 with Restart Time
 0 and no address family tuple (`0000`), which RFC 4724 Section 3 reads as a
 speaker that runs the Receiving Speaker procedures and preserves nothing of its
 own, and RFC 9494 Section 4.1 uses to skip the conventional GR phase. Writing
 `short-lived` with no `family` list is the default for conventional GR, naming
 every family the peer carries. The list only narrows: a family the RIB plugin
-cannot store is left out with the same warning, never added.
+cannot store is left out with the same warning, never added. `short-lived;` is
+the short form of that default.
+
+`graceful-restart` also takes the other capability modes as a word. `disable` sends
+no code 64, which also turns off what the group of the peer configures. `require`
+sends code 64 and refuses a peer that does not send it. `refuse` sends none and
+refuses a peer that does. Ze refuses any other word.
+<!-- source: internal/component/bgp/plugins/gr/gr_statement.go -- readGRStatements -->
+<!-- source: internal/component/bgp/reactor/config_capabilities.go -- parseGracefulRestartWord -->
+<!-- test: internal/component/bgp/plugins/gr/gr_statement_test.go TestGracefulRestartStatementWrittenAsAWord -->
 
 A family under `short-lived family` or `long-lived family` that the peer's own
 `family` list does not carry is refused, because RFC 4724 Section 3 and RFC
@@ -204,7 +224,7 @@ reservation succeeds, repeat the original restart, reboot or restore command.
 
 ### Peer Restarts
 
-1. **Peer goes down** -- unless the session ended by a NOTIFICATION, sent or received. RFC 4724 Section 4 says "the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message", so that down (reason `notification`) retains nothing. Ze never advertises the RFC 8538 N bit, so no NOTIFICATION is graceful. A session whose received UPDATEs Ze could not publish to its plugins retains nothing either: Ze ends it with a Cease (Out of Resources), and when that Cease did not reach the peer, or the session had already ended, the down carries reason `adj-rib-in-invalid`, because the routes it holds are known to be incomplete or already withdrawn. For any other down (`tcp-failure`, `local-close`) the GR plugin sends `retain-routes` with the received GR families plus exchanged LLGR families whose received LLST is nonzero
+1. **Peer goes down** -- unless the session ended by a NOTIFICATION, sent or received. RFC 4724 Section 4 says "the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message", so that down (reason `notification`) retains nothing. Ze never advertises the RFC 8538 N bit, so no NOTIFICATION is graceful. A session whose received UPDATEs Ze could not publish to its plugins retains nothing either: Ze ends it with a Cease (Out of Resources), and when that Cease did not reach the peer, or the session had already ended, the down carries reason `adj-rib-in-invalid`, because the routes it holds are known to be incomplete or already withdrawn. For any other down (`tcp-failure`, `local-close`) the GR plugin sends `retain-routes` with the received GR families plus exchanged LLGR families whose stale time is nonzero, after `max-stale-time` limited it
 2. **RIB marks routes as stale** -- routes kept in forwarding but flagged
 3. **Restart timer starts** -- countdown from `restart-time` seconds
 4. **Peer reconnects** -- new session established, fresh routes received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart Capability at all, are purged with `purge-stale` at once (RFC 4724 Section 4.2). When re-establishment purges every remaining retained family, the GR plugin also dispatches `release-routes` so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately. When the address belongs to a dynamic group member and connects with another AS, it is another peer: the BGP engine ends the retention of the previous one before the session is established ("When the engine ends a retention" below), and closes the session if that fails
@@ -555,7 +575,7 @@ using the Adj-RIB-Out stale level on `| advertised` rows). Fresh routes (level
 
 ## Long-Lived Graceful Restart (RFC 9494)
 
-LLGR extends standard GR with a second, much longer stale period. When the GR restart-time expires without the peer reconnecting, instead of purging all stale routes, LLGR keeps them for up to ~194 days with reduced priority. Both the stale time Ze advertises and the stale time a peer advertises are configured and tracked per address family.
+LLGR extends standard GR with a second, much longer stale period. When the GR restart-time expires without the peer reconnecting, instead of purging all stale routes, LLGR keeps them with reduced priority for the time the peer asked for. Ze keeps them for one day at most, unless you set [`max-stale-time`](#limit-the-stale-time-a-peer-asks-for), which can be up to 194 days. Both the stale time Ze advertises and the stale time a peer advertises are configured and tracked per address family.
 
 ### Configuration
 
@@ -581,7 +601,8 @@ capability {
 
 | Path | Type | Default | Description |
 |------|------|---------|-------------|
-| `graceful-restart / long-lived / family / stale-time` | uint32 | -- | Per-family LLST Ze advertises in code 71 (0-16777215, 24-bit, mandatory per entry); received peer values govern Ze's helper timers |
+| `graceful-restart / long-lived / family / stale-time` | uint32 | -- | Per-family LLST Ze advertises in code 71 (0-16777215, 24-bit, mandatory per entry). It does not set the timer Ze runs for the peer's routes |
+| `graceful-restart / long-lived / family / max-stale-time` | uint32 | 86400 | Longest LLST Ze accepts from the peer (0-16777215). The smaller of this and the time the peer sent sets Ze's timer |
 
 LLGR is off unless you configure it per address family. Ze advertises the LLGR capability (code 71) in its OPEN only for families listed under `graceful-restart long-lived family`, each with its own `stale-time` (RFC 9494 Section 5). Nesting `long-lived` inside `graceful-restart` ensures code 71 is never advertised without code 64 (RFC 9494 Section 4.1).
 
@@ -594,10 +615,55 @@ LLGR is only active for a family when both OPENs of the session list it in their
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- forgetGRCapability -->
 <!-- source: internal/component/bgp/plugins/gr/register.go -- CapabilityCodes: 64, 71 -->
 
+### Limit the stale time a peer asks for
+
+A peer states in its own OPEN how long Ze is to keep its stale routes, and it can
+ask for 194 days. `max-stale-time` limits that time for one address family. This
+block keeps the IPv4 routes of a lost peer for an hour at most after the Restart
+Time, whatever the peer sent:
+
+```ze-routing-capability
+capability {
+    graceful-restart {
+        short-lived {
+            restart-time 120;
+        }
+        long-lived {
+            family {
+                ipv4/unicast {
+                    stale-time 86400;
+                    max-stale-time 3600;
+                }
+            }
+        }
+    }
+}
+```
+
+| `max-stale-time` | A peer that asks for 16777215 seconds | A peer that asks for 1800 seconds |
+|------------------|---------------------------------------|-----------------------------------|
+| not set | Kept for 86400 seconds, one day | Kept for 1800 seconds |
+| `3600` | Kept for 3600 seconds | Kept for 1800 seconds |
+| `0` | Removed when the Restart Time ends | Removed when the Restart Time ends |
+| `16777215` | Kept for 16777215 seconds | Kept for 1800 seconds |
+
+The entry also fits on one line, with `stale-time` first: `ipv4/unicast 86400 3600`.
+A container on a peer replaces the one on its group, so a peer that has its own
+`graceful-restart` block states its own limits. A member of a listen range has the
+limits of its group.
+
+Ze takes the smaller time when the session goes down. It then logs, at level `info`,
+the peer, the family, the time the peer sent and the limit. It logs nothing when the
+peer asked for no more than the limit. The peer sees no difference: Ze advertises
+`stale-time`, and never the limit. A commit that changes the limit does not change a
+timer that runs (RFC 9494 Section 4.2).
+<!-- source: internal/component/bgp/plugins/gr/gr_stale_time_limit.go -- limitedTo, maxStaleTimeOf, logLoweredStaleTimes -->
+<!-- source: internal/component/bgp/plugins/gr/gr.go -- handleStructuredState -->
+
 ### How It Works
 
 1. **GR period expires** -- peer has not reconnected within `restart-time` seconds
-2. **LLGR begins** -- for each family with a nonzero received Long-Lived Stale Time (`stale-time > 0`):
+2. **LLGR begins** -- for each family whose Long-Lived Stale Time is nonzero (the time the peer sent, or `max-stale-time` when that is smaller):
    - Routes carrying the NO_LLGR community (0xFFFF0007) are deleted
    - LLGR_STALE community (0xFFFF0006) is attached to remaining stale routes
    - Routes are marked as stale level 2 (deprioritized in best-path selection)
@@ -609,8 +675,8 @@ LLGR is only active for a family when both OPENs of the session list it in their
 <!-- source: internal/component/bgp/plugins/gr/gr_state.go -- onSessionReestablished, reconnectKeepsFamily, onSessionDownPlan -->
 <!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- restalePreservedLLGR, dispatchRetained, recordEarlierRetained -->
 
-The LLST expiry uses the time in the **remote peer's received OPEN**, not the
-per-family `stale-time` Ze advertises from its local configuration. Different
+The LLST expiry uses the time in the **remote peer's received OPEN**, up to
+`max-stale-time`, and not the per-family `stale-time` Ze advertises. Different
 peers can therefore expire at different times even when their local
 configuration is identical. Retention means routes in the received RIB:
 replaying a locally configured static route after reconnect does not demonstrate
@@ -628,7 +694,8 @@ to the destination; the final wire checks remain separate.
 <!-- source: internal/component/bgp/plugins/rib/rib_sent_lifecycle.go -- withdrawRemovedSentLocked, sentReceivedOwner -->
 
 Each family's LLST deadline is the original GR deadline plus that family's
-received Long-Lived Stale Time. Time spent dispatching the DOWN commands does
+received Long-Lived Stale Time, or plus `max-stale-time` when that is smaller.
+Time spent dispatching the DOWN commands does
 not extend either period. After retention and stale marking finish, Ze removes
 families whose deadlines already elapsed. Other families enter LLGR only for
 the time that remains. This also applies when Restart Time is zero.
@@ -1050,7 +1117,8 @@ A family can also skip GR when the received code-64 capability omits it.
 RFC 9494 Section 4.2: "If the Graceful Restart Capability that was received
 does not list all AFIs/SAFIs supported by the session, then the GR Restart Time
 shall be deemed zero for those AFIs/SAFIs that are not listed." If both OPENs
-declare LLGR for that family and its received LLST is nonzero, Ze retains it
+declare LLGR for that family, and its LLST is nonzero after `max-stale-time`
+limited it, Ze retains it
 and enters LLGR immediately after the DOWN retention commands finish.
 
 This is a per-family decision. An omitted family's LLST runs from the original
@@ -1060,13 +1128,14 @@ timer already running, and the first family's expiry does not release another
 family still in GR. Conventional expiry is armed after retention and stale
 marking, before the immediate family's readvertisement callbacks run, so a
 blocked readvertisement cannot extend its sibling's GR or LLST period.
-A family omitted from GR with zero or unexchanged LLST is not retained.
+A family omitted from GR with zero or unexchanged LLST, or with
+`max-stale-time 0`, is not retained.
 <!-- source: internal/component/bgp/plugins/gr/gr_state.go -- onSessionDownDeferred, enterLLGRLocked, handleLLSTExpired -->
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- retainPeerFamilies -->
 
 Before 2026-10-02 the immediate LLGR entry ran first, and the session-down purge that follows it deleted every route it had just marked, so a peer advertising `restart-time 0` lost all its routes on a TCP failure.
 
-| `restart-time` | `stale-time` (LLST) | Behavior |
+| `restart-time` | LLST, after `max-stale-time` | Behavior |
 |-------------|----------------------|----------|
 | 0 | nonzero | Skip GR, enter LLGR immediately |
 | nonzero | 0 | GR only, no LLGR |

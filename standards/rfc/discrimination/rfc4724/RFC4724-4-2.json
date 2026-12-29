@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_close_reason_test.go::TestRFC4724NotificationCloseRetainsNothing",
     "unit-sha": "286e18a9367cb239",
     "claim-sha": "ed6fabe89912193c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr.go::handleStructuredState",
-    "producer-sha": "4bad793030c4d12b",
-    "break": "body of handleStructuredState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "6976ceb322df9bec",
+    "break": "line 737: \"rpc.ReasonForbidsRetention(reason)\" -\u003e \"rpc.ReasonForbidsRetention(\\\"\\\")\""
   },
   {
     "rid": "RFC4724-4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_close_reason_test.go::TestRFC4724TransportCloseRetains",
     "unit-sha": "f4af5ed9d06aad76",
     "claim-sha": "d1b31b3b8b46a6e4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr.go::handleStructuredState",
-    "producer-sha": "4bad793030c4d12b",
-    "break": "body of handleStructuredState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "6976ceb322df9bec",
+    "break": "line 737: \"rpc.ReasonForbidsRetention(reason)\" -\u003e \"(rpc.ReasonForbidsRetention(reason) || true)\""
   },
   {
     "rid": "RFC4724-4-2",
@@ -31,28 +31,6 @@
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
     "producer-sha": "f650409d81790042",
     "break": "line 415: \"plan.purgeAllPrevious = true\" -\u003e \"plan.purgeAllPrevious = false\""
-  },
-  {
-    "rid": "RFC4724-4-2",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent",
-    "unit-sha": "36a506119970c290",
-    "claim-sha": "bcf66553efa09db3",
-    "route": "mutant",
-    "producer": "internal/component/bgp/reactor/peer_stats.go::incrNotificationSent",
-    "producer-sha": "ad2821a923eee139",
-    "break": "line 571: \"p.notificationExchanged.Store(true)\" -\u003e \"p.notificationExchanged.Store(false)\""
-  },
-  {
-    "rid": "RFC4724-4-2",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent",
-    "unit-sha": "36a506119970c290",
-    "claim-sha": "8f1f09d8b4befd06",
-    "route": "mutant",
-    "producer": "internal/component/bgp/reactor/peer_close.go::sessionCloseFor",
-    "producer-sha": "3547a03382fd5c36",
-    "break": "line 141: \"rpc.ReasonTCPFailure\" -\u003e \"rpc.ReasonNotification\""
   },
   {
     "rid": "RFC4724-4-2",
@@ -75,5 +53,27 @@
     "producer": "internal/component/bgp/reactor/peer_close.go::sessionCloseFor",
     "producer-sha": "3547a03382fd5c36",
     "break": "body of sessionCloseFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4724-4-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent",
+    "unit-sha": "36a506119970c290",
+    "claim-sha": "bcf66553efa09db3",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_stats.go::incrNotificationSent",
+    "producer-sha": "ad2821a923eee139",
+    "break": "line 571: \"p.notificationExchanged.Store(true)\" -\u003e \"p.notificationExchanged.Store(false)\""
+  },
+  {
+    "rid": "RFC4724-4-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent",
+    "unit-sha": "36a506119970c290",
+    "claim-sha": "8f1f09d8b4befd06",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_close.go::sessionCloseFor",
+    "producer-sha": "3547a03382fd5c36",
+    "break": "line 141: \"rpc.ReasonTCPFailure\" -\u003e \"rpc.ReasonNotification\""
   }
 ]

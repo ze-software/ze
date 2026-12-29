@@ -12,6 +12,10 @@ module ze-graceful-restart {
          RFC 9494, code 71). Configures per-peer short-lived (GR) and
          per-family long-lived (LLGR) graceful restart.";
 
+    revision 2026-12-29 {
+        description "graceful-restart > long-lived > family > max-stale-time: limit the stale time a peer asks for.";
+    }
+
     revision 2026-12-27 {
         description "session > advertise-llgr-stale: send long-lived stale routes to an internal neighbor without LLGR.";
     }
@@ -32,6 +36,13 @@ module ze-graceful-restart {
         description "Initial revision.";
     }
 
+    typedef long-lived-stale-time {
+        type uint32 {
+            range "0..16777215";
+        }
+        description "A Long-Lived Stale Time, which the capability carries in 24 bits (RFC 9494 Section 3.1).";
+    }
+
     // Grouping for reuse across all augment paths
     grouping graceful-restart-config {
         container graceful-restart {
@@ -41,7 +52,10 @@ module ze-graceful-restart {
                 code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address
                 family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own
                 and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A
-                container on the peer replaces the container on the group rather than adding to it.";
+                container on the peer replaces the container on the group rather than adding to it. Written as a word,
+                the statement is a capability mode: enable (or the bare name) is an empty container, disable sends no
+                code 64, require also refuses a peer that does not send code 64, and refuse also refuses a peer that
+                sends it.";
             ze:help "Graceful Restart capability configuration (codes 64 and 71).";
 
             container short-lived {
@@ -113,15 +127,27 @@ module ze-graceful-restart {
                     }
 
                     leaf stale-time {
-                        type uint32 {
-                            range "0..16777215";
-                        }
+                        type long-lived-stale-time;
                         units "seconds";
                         mandatory true;
                         description "Long-Lived Stale Time in seconds for this address family (RFC 9494 Section 3.1).
                             The field is 24 bits, so the maximum value is 16777215 (about 194 days). Zero advertises
                             LLGR capability support for this family with a zero-second stale period.";
                         ze:help "Long-Lived Stale Time in seconds (0..16777215).";
+                    }
+
+                    // A one-line entry gives its values in this order, so a new leaf goes last.
+                    leaf max-stale-time {
+                        type long-lived-stale-time;
+                        units "seconds";
+                        default "86400";
+                        description "The peer states in its own capability how long Ze is to keep its stale routes of this
+                            family, up to 194 days. Ze lowers a longer time to this limit when the session goes down, and
+                            logs both values (RFC 9494 Section 4.2). A shorter time stays as the peer sent it. Zero keeps
+                            no long-lived stale route of this family. The limit does not change what Ze advertises, which
+                            is stale-time. A change does not touch a timer that runs: it applies when the session is next
+                            lost.";
+                        ze:help "Longest stale time Ze accepts from the peer, in seconds.";
                     }
                 }
             }

@@ -48,6 +48,18 @@ func parseCapMode(s string) (capMode, error) {
 // capModeAdvertise reports whether the mode means the capability should be advertised.
 func (m capMode) advertise() bool { return m == capModeEnable || m == capModeRequire }
 
+// parseGracefulRestartWord reads the word of a graceful-restart statement: a
+// capability mode, or the true and false of a presence container.
+func parseGracefulRestartWord(word string) (capMode, error) {
+	switch word {
+	case valTrue:
+		return capModeEnable, nil
+	case valFalse:
+		return capModeDisable, nil
+	}
+	return parseCapMode(word)
+}
+
 // applyCapMode records require/refuse enforcement for a capability code.
 func applyCapMode(mode capMode, code capability.Code, ps *PeerSettings) {
 	switch mode {
@@ -130,6 +142,23 @@ func parseCapabilitiesFromTree(tree map[string]any, ps *PeerSettings) error {
 			ps.Capabilities = append(ps.Capabilities, &capability.RouteRefresh{}, &capability.EnhancedRouteRefresh{})
 		}
 		applyCapMode(rrMode, capability.CodeRouteRefresh, ps)
+	}
+
+	// Graceful restart written as a word: a presence container also takes
+	// `graceful-restart;` ("true") and `graceful-restart require;`. bgp-gr reads
+	// the same words (readGRStatements) and sends the capability.
+	if word, isWord := capMap["graceful-restart"].(string); isWord {
+		grMode, err := parseGracefulRestartWord(word)
+		if err != nil {
+			return fmt.Errorf("graceful-restart: %w", err)
+		}
+		applyCapMode(grMode, capability.CodeGracefulRestart, ps)
+		if grMode.advertise() {
+			if ps.RawCapabilityConfig == nil {
+				ps.RawCapabilityConfig = make(map[string]map[string]string)
+			}
+			ps.RawCapabilityConfig["graceful-restart"] = make(map[string]string)
+		}
 	}
 
 	// Graceful restart — block capability with optional mode key and nested short-lived container.

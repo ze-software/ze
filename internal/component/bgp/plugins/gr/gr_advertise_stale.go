@@ -10,7 +10,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -167,35 +166,12 @@ func advertiseStaleOf(bgpSubtree map[string]any) advertiseStalePeers {
 	return peers
 }
 
-// parseAdvertiseStale reads the settings one delivery holds over running. An
-// instance the delivery does not name keeps its settings, and one delivered
-// with no bgp block loses them.
+// parseAdvertiseStale reads the settings one delivery holds over running
+// (settingsByInstance).
 func parseAdvertiseStale(running advertiseStaleSettings, sections []sdk.ConfigSection) (advertiseStaleSettings, error) {
-	next := make(advertiseStaleSettings, len(running))
-	maps.Copy(next, running)
-	for _, section := range sections {
-		var instance string
-		var bgpSubtree map[string]any
-		switch section.Root {
-		case configRootBGP:
-			// JSON that cannot be read states no setting here: the capability
-			// extractor refuses the same section with the cause.
-			bgpSubtree, _ = configjson.ParseBGPSubtree(section.Data)
-		case instanceRootBGP:
-			var err error
-			instance, bgpSubtree, _, err = parseGRInstanceBGPSection(section)
-			if err != nil {
-				return nil, err
-			}
-		default:
-			continue // a root this plugin did not ask for holds no peer
-		}
-		delete(next, instance)
-		if peers := advertiseStaleOf(bgpSubtree); len(peers) > 0 {
-			next[instance] = peers
-		}
-	}
-	return next, nil
+	return settingsByInstance(running, sections, func(bgpSubtree map[string]any) (advertiseStalePeers, error) {
+		return advertiseStaleOf(bgpSubtree), nil
+	})
 }
 
 // changedAdvertiseStale answers the peers and dynamic groups for which
@@ -233,7 +209,8 @@ func changedAdvertiseStale(before, after grRuntimeConfig) filterapi.DefinitionCh
 }
 
 // newRuntimeConfigTx returns the plugin's side of the config transaction. An
-// install replaces the capability omissions the doctor check reports and the
+// install replaces the capability omissions the doctor check reports, the
+// max-stale-time limits the next session loss reads and the
 // advertise-llgr-stale settings the egress step reads. notifier tells the
 // reactor which peers and groups the settings changed for, so a commit sends
 // them their stale routes, or the withdrawals, with no session restart.
@@ -241,6 +218,7 @@ func (gp *grPlugin) newRuntimeConfigTx(notifier filterapi.DefinitionNotifier) *f
 	published := filterapi.NewScopedDefinitionPublisher(notifier, grPluginName, changedAdvertiseStale,
 		func(cfg grRuntimeConfig) {
 			gp.setCapabilityOmissions(cfg.omissions)
+			gp.staleLimits.Store(&cfg.staleLimits)
 			gp.staleAdvertising.settings.Store(&cfg.advertiseStale)
 		})
 	parse := func(sections []sdk.ConfigSection) (grRuntimeConfig, bool, error) {

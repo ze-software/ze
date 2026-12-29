@@ -6,6 +6,7 @@ package reactor
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/bgp/capability"
@@ -96,4 +97,35 @@ func hasRouteRefresh(ps *PeerSettings) bool {
 		}
 	}
 	return false
+}
+
+// VALIDATES: graceful-restart written as a word is enforced as its mode says, and
+// asks for an endpoint that can send routes when it is on.
+// PREVENTS: `graceful-restart require;` accepted and never enforced.
+func TestGracefulRestartWrittenAsAWord(t *testing.T) {
+	for _, tt := range []struct {
+		word              string
+		on                bool
+		required, refused []capability.Code
+	}{
+		{word: "true", on: true},
+		{word: "enable", on: true},
+		{word: "require", on: true, required: []capability.Code{capability.CodeGracefulRestart}},
+		{word: "disable"},
+		{word: "false"},
+		{word: "refuse", refused: []capability.Code{capability.CodeGracefulRestart}},
+	} {
+		t.Run(tt.word, func(t *testing.T) {
+			ps := &PeerSettings{}
+			tree := map[string]any{"capability": map[string]any{"graceful-restart": tt.word}}
+			require.NoError(t, parseCapabilitiesFromTree(tree, ps))
+			_, on := ps.RawCapabilityConfig["graceful-restart"]
+			assert.Equal(t, tt.on, on)
+			assert.Equal(t, tt.required, ps.RequiredCapabilities)
+			assert.Equal(t, tt.refused, ps.RefusedCapabilities)
+		})
+	}
+	err := parseCapabilitiesFromTree(map[string]any{"capability": map[string]any{"graceful-restart": "enabled"}}, &PeerSettings{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "graceful-restart")
 }
