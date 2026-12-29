@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1332_clauses_test.go::TestIPCPOptionsWrittenInLCPFormat",
     "unit-sha": "1d44c3a1fd3f148d",
     "claim-sha": "923fba033eda9cb0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ipcp.go::writeIPCPv4Option",
     "producer-sha": "f058a063887518d3",
-    "break": "body of writeIPCPv4Option replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 134: \"ipcpIPv4OptLen\" -\u003e \"ipcpIPv4OptLen - 2\""
   },
   {
     "rid": "RFC1332-3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1332_ipcp_test.go::TestIPCPParseOptions",
     "unit-sha": "d874b9192f53bf7c",
     "claim-sha": "afb8dcb8d0d5ca77",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ipcp.go::ParseIPCPOptions",
     "producer-sha": "c46f456568adf8b2",
-    "break": "body of ParseIPCPOptions replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 73: \"off+l \u003e len(buf)\" -\u003e \"off+2+l \u003e len(buf)\""
   },
   {
     "rid": "RFC1332-3-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/l2tp/ppp/rfc1332_ipcp_test.go::TestIPCPParseRejects",
     "unit-sha": "ae897d8bbb9b2231",
     "claim-sha": "2a4a98e21fffb457",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ipcp.go::ParseIPCPOptions",
     "producer-sha": "c46f456568adf8b2",
-    "break": "body of ParseIPCPOptions replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 74: \"return IPCPOptions{}, errOptionLengthMismatch\" -\u003e \"return out, nil\""
   }
 ]

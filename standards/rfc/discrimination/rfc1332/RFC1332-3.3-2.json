@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/auth_phase_rfc1334_test.go::TestIPCPNakCarriesTheAssignedRemoteAddress",
     "unit-sha": "58b5e087161cd585",
     "claim-sha": "584d9e4022bfbbb7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ncp.go::buildNakOrReject",
-    "producer-sha": "ec00bc9774199a9a",
-    "break": "body of buildNakOrReject replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "a15076d5382abee1",
+    "break": "line 1300: \"s.peerIPv4\" -\u003e \"s.peerIPv4.Next()\""
   },
   {
     "rid": "RFC1332-3.3-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/l2tp/ppp/auth_phase_rfc1334_test.go::TestIPCPNakNeverCarriesAnUnacceptableAddress",
     "unit-sha": "51e050c823bc7927",
     "claim-sha": "08a5f1bc7ecd0fe3",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ncp.go::buildNakOrReject",
-    "producer-sha": "ec00bc9774199a9a",
-    "break": "body of buildNakOrReject replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "a15076d5382abee1",
+    "break": "line 1307: \"if s.peerIPv4Selectable {\" -\u003e \"if o, e := ParseIPCPOptions(req.Data); e == nil \u0026\u0026 o.HasIPAddress { nak.IPAddress = o.IPAddress }; if s.peerIPv4Selectable {\""
   }
 ]

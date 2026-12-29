@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/ncp_test.go::TestIPCPNoAddressBeforeOpened",
     "unit-sha": "fffffacce2204d03",
     "claim-sha": "ad8fb045d73d3c2f",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/ncp.go::handleNCPPacket",
-    "producer-sha": "3fe8010d3ebf1998",
-    "break": "body of handleNCPPacket replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ncp_restart.go::applyNCPTransition",
+    "producer-sha": "c7ce7e1caa321852",
+    "break": "line 91: \"transition.NewState == LCPStateOpened\" -\u003e \"transition.NewState == LCPStateOpened || transition.NewState == LCPStateAckRcvd\""
   },
   {
     "rid": "RFC1332-2.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/ppp/ncp_test.go::TestIPResponseConfiguresInterface",
     "unit-sha": "f81d36f221bd1ff2",
     "claim-sha": "129b9d614f6d559d",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/ncp.go::sendIPAssigned",
-    "producer-sha": "71c7af3b4c09a198",
-    "break": "body of sendIPAssigned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ncp.go::onNCPOpened",
+    "producer-sha": "81692e3fa5606216",
+    "break": "line 1672: \"if err := s.installNCPIPv4(local, peer); err != nil {\" -\u003e \"if err := error(nil); err != nil \u0026\u0026 local != peer {\""
   },
   {
     "rid": "RFC1332-2.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go::TestNCPHeldUntilNetworkPhase",
     "unit-sha": "32c17827344bfd49",
     "claim-sha": "223e30ec7064e37f",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/session_run.go::runAuthPhase",
-    "producer-sha": "16b68ded075d3f96",
-    "break": "body of runAuthPhase replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/chap.go::runCHAPAuthPhase",
+    "producer-sha": "9c753692055db08a",
+    "break": "line 279: \"s.sendCHAPChallenge(challengeBuf, \u0026value)\" -\u003e \"s.sendCHAPChallenge(challengeBuf, \u0026value); sent = sent \u0026\u0026 (s.disableIPCP || s.sendNCPConfigureRequest(AddressFamilyIPv4))\""
   }
 ]

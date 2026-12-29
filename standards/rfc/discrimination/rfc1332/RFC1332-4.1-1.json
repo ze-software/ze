@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1332_codes_test.go::TestIPCPNeverOffersVanJacobsonCompression",
     "unit-sha": "76d0c050507ce2ba",
     "claim-sha": "d1a4230747a2c74d",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/ncp.go::absorbIPCPNak",
-    "producer-sha": "95ce7938cd6e23cd",
-    "break": "body of absorbIPCPNak replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/ncp.go::sendNCPConfigureRequest",
+    "producer-sha": "bb0b510833344112",
+    "break": "line 1167: \"buf[dataOff:dataOff+dataLen]\" -\u003e \"buf[dataOff:dataOff+dataLen+copy(buf[dataOff+dataLen:], []byte{2, 6, 0x00, 0x2d, 15, 1})]\""
   },
   {
     "rid": "RFC1332-4.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/ppp/rfc1332_codes_test.go::TestIPCPRejectsVanJacobsonCompression",
     "unit-sha": "6b184c687ba7d7c8",
     "claim-sha": "c6048c1754e17c34",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/ppp/ipcp.go::isKnownIPCPOption",
     "producer-sha": "291b853605e765e8",
-    "break": "body of isKnownIPCPOption replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 55: \"t == IPCPOptIPAddress\" -\u003e \"t == 2 || t == IPCPOptIPAddress\""
   },
   {
     "rid": "RFC1332-4.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/l2tp/pppoeclient/rfc1332_ipcp_codes_test.go::TestClientIPCPRejectsVanJacobsonCompression",
     "unit-sha": "26f477681cffe0ab",
     "claim-sha": "e905cb828ca76fb7",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/ipcp.go::ParseIPCPOptions",
-    "producer-sha": "c46f456568adf8b2",
-    "break": "body of ParseIPCPOptions replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/ipcp_independent.go::answerIPCPRequest",
+    "producer-sha": "959ade68db93cf75",
+    "break": "line 167: \"data[0] != ppp.IPCPOptIPAddress\" -\u003e \"data[0] != ppp.IPCPOptIPAddress \u0026\u0026 data[0] != 2\""
   }
 ]
