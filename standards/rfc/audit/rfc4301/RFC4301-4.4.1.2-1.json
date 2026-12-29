@@ -1,13 +1,13 @@
 {
-  "note": "Rejudged 2026-12-20 after 187459cdb8 added SPDPolicy.Pairs (address groups) and changed TestRFC4301SPDEntryCannotCarryASecondSelectorSet and its tag (RFC-approved in that commit). Re-read RFC 4301 Sections 4.4.1.1 and 4.4.1.2: an entry has 'One to N selector sets', and within one set the local and remote addresses are lists of ranges while the next protocol is 'an individual value (unlike the local and remote IP addresses)'. Pairs is a list of address-prefix pairs, so it widens the address selectors of one set; the reflection guard now requires every Pairs element field to be *net.IPNet, still fails on any slice, array or map of a protocol, port or ICMP selector, and still counts exactly 4 scalar prefix/port selectors on a parsed entry. TestRFC4301SPDEntryHoldsOneSelectorSet is unchanged and asserts exact local/remote prefixes, protocol 17, local port 53 and remote ANY. A model that let one entry hold a second protocol/port set would fail the guard. Single-polarity positive. Finding for the summary: the {single-polarity} reason still says each entry has 'one local and one remote prefix'; with address groups an entry can hold several prefixes per side (still one selector set per RFC 4301 Section 4.4.1.1), so the reason's wording is out of date and should be corrected.",
+  "note": "Re-judged 2026-12-29 (independent auditor) after c9f42ab651, downgraded. RFC 4301 Section 4.4.1.2: an SPD entry contains 'One to N selector sets'. The two positives are sound: an entry written with one local and one remote prefix projects exactly that pair (new, and it can fail), with the protocol and ports written, and the type holds no collection of protocols, ports or ICMP selectors. The lower bound, ONE, is unproven by any tagged unit, and the {single-polarity} reason that excuses the negative is false today. It says no input builds an entry holding zero or several sets and that no refusal path exists. parseSPDPolicy (internal/component/ike/ipsec/spd_policy.go) refuses an entry with no local or no remote prefix through validationErr and ValidateSPDPolicies, makes an entry whose side is 'none' Inert with zero pairs, and projects several address pairs from an address group. If Ze began to accept an entry with no selector set, both tagged units would stay green. Missing proof: a negative tag on the refusal of an entry missing a side, which the 'no local prefix' and 'no remote prefix' cases of internal/component/ike/ipsec/rfc4301_spd_management_test.go already assert under other rows, with a recorded break of the hasLocal/hasRemote refusal, and the {single-polarity} annotation removed.",
   "requirement_sha": "b7e3b12a692cdf74",
   "tests": {
-    "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryCannotCarryASecondSelectorSet": "accbd45b0ddb6542",
-    "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryHoldsOneSelectorSet": "accbd45b0ddb6542"
+    "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryCannotCarryASecondSelectorSet": "08ad5459d8fa8af8",
+    "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryHoldsOneSelectorSet": "08ad5459d8fa8af8"
   },
   "units": {
-    "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryCannotCarryASecondSelectorSet": "447304f4f0ae25b4",
+    "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryCannotCarryASecondSelectorSet": "b8543ae000f66a85",
     "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryHoldsOneSelectorSet": "d96c393ccd9f6ba5"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }
