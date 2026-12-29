@@ -159,6 +159,7 @@ type responseKey struct {
 type responseWaiter struct {
 	key    responseKey
 	sent   time.Time // zero until the first successful send of this packet
+	sentAt time.Time // monitor clock at sent; zero when no send succeeded
 	auth   [AuthenticatorLen]byte
 	secret []byte
 	ch     chan []byte
@@ -433,12 +434,13 @@ func (c *Client) NextID() uint8 {
 // (encodeRequest), and an unsigned answer to it is discarded unless srv's
 // AllowUnsignedResponse is set (dispatchResponse).
 func (c *Client) Exchange(ctx context.Context, pkt *Packet, srv Server) (*Packet, error) {
-	return c.exchange(ctx, pkt, srv, nil)
+	resp, _, err := c.exchange(ctx, pkt, srv, nil)
+	return resp, err
 }
 
-func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe func(RequestWrite)) (*Packet, error) {
+func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe func(RequestWrite)) (*Packet, time.Time, error) {
 	if srv.SourceErr != nil {
-		return nil, srv.SourceErr
+		return nil, time.Time{}, srv.SourceErr
 	}
 	secret, serverAddr := srv.SharedKey, srv.Address
 	// RFC 2865 Section 3: "The secret MUST NOT be empty (length 0) since this
@@ -447,11 +449,11 @@ func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe 
 	// ExtractConfig (config.go) refuses the empty secret when the operator's
 	// configuration is read; this is the paired check at the socket.
 	if len(secret) == 0 {
-		return nil, fmt.Errorf("radius: empty shared secret for %s", serverAddr)
+		return nil, time.Time{}, fmt.Errorf("radius: empty shared secret for %s", serverAddr)
 	}
 	sock, src, err := c.socketForServer(srv)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 	if srv.SourceAddress.IsStated() {
 		pkt = packetForServer(pkt, srv.SourceAddress, c.nasIdentifier())
@@ -478,12 +480,12 @@ func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe 
 
 	n, requestAuth, err := encodeRequest(pkt, secret, buf)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 
 	addr, err := resolveRequestAddressForSource(ctx, serverAddr, src)
 	if err != nil {
-		return nil, fmt.Errorf("radius: resolve %s: %w", serverAddr, c.lookupFailed(ctx, err, firstAttempt))
+		return nil, time.Time{}, fmt.Errorf("radius: resolve %s: %w", serverAddr, c.lookupFailed(ctx, err, firstAttempt))
 	}
 	// draft-ietf-radext-deprecating-radius-10 Section 4.6: "This flag MUST NOT
 	// be consulted for responses to other types of request packets."
@@ -493,14 +495,16 @@ func (c *Client) exchange(ctx context.Context, pkt *Packet, srv Server, observe 
 	// A retry can replace the waiter, so cleanup reads the current pair.
 	defer func() { c.unregisterWaiter(waiter.key, waiter) }()
 
+	var firstSent time.Time
+	var firstSentAt time.Time
 	timeout := c.config.Timeout
 
 retryLoop:
 	for attempt := range c.config.Retries {
 		if err := context.Cause(ctx); err != nil {
-			return nil, c.requestEnded(ctx,
+			return nil, firstSentAt, c.requestEnded(ctx,
 				fmt.Errorf("radius: request to %s ended before it was sent: %w", serverAddr, err),
-				waiter.sent, waiter.silence(srv))
+				firstSent, waiter.silence(srv))
 		}
 
 		// The two request codes want OPPOSITE things from this loop.
@@ -524,13 +528,19 @@ retryLoop:
 			pkt.Identifier = c.NextID()
 			n, requestAuth, err = encodeRequest(pkt, secret, buf)
 			if err != nil {
-				return nil, err
+				return nil, firstSentAt, err
 			}
 			key.id = pkt.Identifier
 			waiter = newResponseWaiter(key, requestAuth, secret, requireMessageAuthenticator, srv.ConfigPath)
 		}
 
 		writeErr := c.sendRequest(ctx, sock, buf[:n], addr, observe, waiter)
+		if firstSent.IsZero() {
+			if !waiter.sent.IsZero() {
+				firstSent = waiter.sent
+				firstSentAt = waiter.sentAt
+			}
+		}
 		if writeErr != nil {
 			_, transient := errors.AsType[retryableSend](writeErr)
 			canRetry := transient && attempt+1 < c.config.Retries
@@ -538,11 +548,11 @@ retryLoop:
 				if inst := network.NormalizeDevice(srv.NetworkInstance); inst != "" {
 					c.evictSocket(socketKey{instance: inst, source: src}, sock)
 				}
-				if !waiter.sent.IsZero() {
+				if !firstSent.IsZero() {
 					// A prior send already waited a full interval for an answer.
 					writeErr = waitedError{error: writeErr, silence: waiter.silence(srv)}
 				}
-				return nil, fmt.Errorf("radius: write to %s: %w", serverAddr, writeErr)
+				return nil, firstSentAt, fmt.Errorf("radius: write to %s: %w", serverAddr, writeErr)
 			}
 		}
 
@@ -566,28 +576,28 @@ retryLoop:
 					continue
 				}
 				stopTimer(timer)
-				return resp, nil
+				return resp, firstSentAt, nil
 			case <-timer.C:
 				// Retry with exponential backoff.
 				timeout *= 2
 				continue retryLoop
 			case <-ctx.Done():
 				stopTimer(timer)
-				return nil, c.requestEnded(ctx,
+				return nil, firstSentAt, c.requestEnded(ctx,
 					fmt.Errorf("radius: request to %s ended before it answered: %w", serverAddr, context.Cause(ctx)),
-					waiter.sent, waiter.silence(srv))
+					firstSent, waiter.silence(srv))
 			case <-c.done:
 				stopTimer(timer)
-				return nil, fmt.Errorf("radius: client closed before %s answered", serverAddr)
+				return nil, firstSentAt, fmt.Errorf("radius: client closed before %s answered", serverAddr)
 			}
 		}
 	}
 
 	silence := waiter.silence(srv)
 	if errors.Is(silence, ErrUnsignedResponse) {
-		return nil, fmt.Errorf("radius: %w", silence)
+		return nil, firstSentAt, fmt.Errorf("radius: %w", silence)
 	}
-	return nil, fmt.Errorf("radius: all %d retries exhausted for %s: %w", c.config.Retries, serverAddr, silence)
+	return nil, firstSentAt, fmt.Errorf("radius: all %d retries exhausted for %s: %w", c.config.Retries, serverAddr, silence)
 }
 
 // packetForServer returns a shallow copy of pkt with per-server NAS identity
@@ -926,6 +936,9 @@ func newResponseWaiter(key responseKey, auth [AuthenticatorLen]byte, secret []by
 // The caller MUST hold c.mu and MUST unregister the waiter when finished.
 func (c *Client) publishWaiterLocked(w *responseWaiter) {
 	w.sent = time.Now()
+	if c.servers != nil {
+		w.sentAt = c.servers.Now()
+	}
 	c.wait[w.key] = append(c.wait[w.key], w)
 }
 
@@ -1123,11 +1136,14 @@ func (c *Client) askChosen(ctx context.Context, pkt *Packet, choice aaa.ServerCh
 		pkt.Authenticator = auth
 
 		started := c.servers.Now()
-		resp, err := c.exchange(ctx, pkt, srv, observe)
+		resp, firstSentAt, err := c.exchange(ctx, pkt, srv, observe)
 		if errors.Is(err, ErrUserPasswordTooLong) {
 			return nil, "", err // no server can be sent it, and none was asked
 		}
 		if pkt.Code == CodeAccessRequest {
+			if !firstSentAt.IsZero() {
+				started = firstSentAt
+			}
 			c.noteResult(srv.Address, started, err)
 		}
 		choice.NoteAsked(srv.Address, err)

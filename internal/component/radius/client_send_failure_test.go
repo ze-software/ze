@@ -295,6 +295,58 @@ func TestSendFailureAfterSilence(t *testing.T) {
 	requireNoWaiters(t, client)
 }
 
+// VALIDATES: an answer recorded during local send-failure backoff does not
+// hide a server's silence once a later send actually leaves the socket.
+// PREVENTS: using the pre-backoff timestamp instead of the first successful
+// send time, which hides a dead server after an earlier reply.
+func TestSendFailureBackoffAnswerDoesNotHideLaterSilence(t *testing.T) {
+	server := newScriptedServer(t, noAnswer)
+	client, clock := downTestClient(t, 2, server.addr)
+	attempts := scriptWrites(t, client, syscall.ENETUNREACH)
+	_, err := client.SendToServersObserved(t.Context(), accessRequest(t, 0), func(RequestWrite) {
+		clock.Add(time.Second)
+		client.servers.NoteAnswered(server.addr)
+		clock.Add(time.Second)
+	})
+	require.ErrorIs(t, err, errServerSilent)
+	require.Len(t, *attempts, 2)
+	require.Len(t, logins(server), 1)
+	require.Empty(t, addressesOf(t, client, aaa.UpServers))
+	client.StopServerChecks()
+	requireNoWaiters(t, client)
+}
+
+// VALIDATES: an Accounting-Request whose retransmission fails locally or hits
+// the context deadline during retry backoff still preserves the earlier silence.
+// PREVENTS: losing the first-send timestamp when Accounting-Request retries
+// replace the response waiter.
+func TestSendFailureAccountingAfterSilence(t *testing.T) {
+	t.Run("final-send-error", func(t *testing.T) {
+		server := newScriptedServer(t, noAnswer)
+		client, _ := downTestClient(t, 2, server.addr)
+		attempts := scriptWrites(t, client, nil, syscall.ENETUNREACH)
+		_, err := client.SendToServers(t.Context(), acctRecord())
+		require.ErrorIs(t, err, syscall.ENETUNREACH)
+		require.ErrorIs(t, err, errServerSilent)
+		require.Len(t, *attempts, 2)
+		require.Equal(t, []string{server.addr}, addressesOf(t, client, aaa.UpServers))
+		requireNoWaiters(t, client)
+	})
+
+	t.Run("deadline-during-retry-backoff", func(t *testing.T) {
+		server := newScriptedServer(t, noAnswer)
+		client, _ := downTestClient(t, 3, server.addr)
+		attempts := scriptWrites(t, client, nil, syscall.ENETUNREACH)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*downTestTimeout)
+		defer cancel()
+		_, err := client.SendToServers(ctx, acctRecord())
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, err, errServerSilent)
+		require.Len(t, *attempts, 2)
+		requireNoWaiters(t, client)
+	})
+}
+
 // VALIDATES: only an answer to the request the server actually received counts.
 // PREVENTS: keeping a queued answer from a failed send across local backoff.
 func TestSendFailureNoAnswerBeforeSend(t *testing.T) {
