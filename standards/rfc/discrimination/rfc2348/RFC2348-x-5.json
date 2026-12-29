@@ -14,12 +14,12 @@
     "rid": "RFC2348-x-5",
     "polarity": "negative",
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile",
-    "unit-sha": "f776bcb7134d41af",
+    "unit-sha": "e2bbe9f002ebe7b5",
     "claim-sha": "1c9bf0b83fb19a65",
-    "route": "revert",
-    "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
-    "producer-sha": "430e7f00660268f5",
-    "break": "body of serveFile replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/tftpserver/window_send.go::sendWindow",
+    "producer-sha": "4f483cce42e9ea3e",
+    "break": "line 182: \"n \u003c s.blksize\" -\u003e \"n == 0\""
   },
   {
     "rid": "RFC2348-x-5",

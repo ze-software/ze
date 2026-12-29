@@ -14,12 +14,12 @@
     "rid": "RFC1350-2-2",
     "polarity": "positive",
     "unit": "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile",
-    "unit-sha": "f776bcb7134d41af",
+    "unit-sha": "e2bbe9f002ebe7b5",
     "claim-sha": "28ac2bf14a650274",
     "route": "mutant",
     "producer": "internal/plugins/tftpserver/window_send.go::serveFile",
     "producer-sha": "70d0783b9eef2c11",
-    "break": "line 103: \"acked + 1\" -\u003e \"acked\""
+    "break": "line 55: \"t.windowsize\" -\u003e \"t.windowsize + 2\""
   },
   {
     "rid": "RFC1350-2-2",

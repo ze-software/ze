@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
@@ -386,7 +387,7 @@ func TestTFTPReadLargeFile(t *testing.T) {
 	rootDir := t.TempDir()
 	content := make([]byte, 1500)
 	for i := range content {
-		content[i] = byte(i % 256)
+		content[i] = byte(i % 251) // no two 512-octet blocks are alike
 	}
 	if err := os.WriteFile(filepath.Join(rootDir, "large.bin"), content, 0o644); err != nil {
 		t.Fatal(err)
@@ -406,10 +407,26 @@ func TestTFTPReadLargeFile(t *testing.T) {
 	}
 
 	var received []byte
-	buf := make([]byte, 516)
-	expectedBlocks := 3 // 512 + 512 + 476
+	buf := make([]byte, 1024) // longer than a full block, so an oversized one is seen
+	// expectSilence fails when a datagram arrives within the wait. The wait is
+	// shorter than the server's retransmission timeout, so a repeat of the
+	// current block cannot arrive in it.
+	expectSilence := func(when string) {
+		t.Helper()
+		if err := client.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		n, _, err := client.ReadFromUDP(buf)
+		if err == nil {
+			t.Fatalf("%s: got a %d-octet datagram starting % x, want none", when, n, buf[:min(n, 4)])
+		}
+		if !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("%s: %v", when, err)
+		}
+	}
 
-	for block := uint16(1); block <= uint16(expectedBlocks); block++ {
+	for i, wantLen := range []int{512, 512, 476} {
+		block := uint16(i + 1) //nolint:gosec // G115: three blocks
 		if err := client.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 			t.Fatal(err)
 		}
@@ -426,13 +443,19 @@ func TestTFTPReadLargeFile(t *testing.T) {
 			t.Fatalf("got block %d, want %d", gotBlock, block)
 		}
 
+		if n-4 != wantLen {
+			t.Fatalf("block %d carries %d octets, want %d", block, n-4, wantLen)
+		}
 		received = append(received, buf[4:n]...)
+
+		expectSilence(fmt.Sprintf("block %d not acknowledged yet", block))
 
 		ack := buildACKPacket(block)
 		if _, wErr := client.WriteToUDP(ack, senderAddr); wErr != nil {
 			t.Fatal(wErr)
 		}
 	}
+	expectSilence("after the ACK of the short final block")
 
 	if len(received) != len(content) {
 		t.Fatalf("received %d bytes, want %d", len(received), len(content))
