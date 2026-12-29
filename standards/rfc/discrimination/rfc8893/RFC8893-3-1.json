@@ -27,10 +27,10 @@
     "unit": "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributeInactiveValidatorRefusesValidMatch",
     "unit-sha": "3c25552c7c4bd9b7",
     "claim-sha": "91fc1ea002a8cdce",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/rib/policy/rpki.go::ValidateOrigin",
     "producer-sha": "6415b612f7f1aad9",
-    "break": "body of ValidateOrigin replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 114: \"ValidationNotValidated\" -\u003e \"ValidationValid\""
   },
   {
     "rid": "RFC8893-3-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributePolicyFiltersByRPKIValidationState",
     "unit-sha": "32cbceb0bf5faca2",
     "claim-sha": "1d22d63fcbbd72dc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/policy/match_route.go::compileRouteRPKIValidationState",
     "producer-sha": "01db4125b0eb7af5",
-    "break": "body of compileRouteRPKIValidationState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 330: \"slices.Contains(states, state)\" -\u003e \"slices.Contains(states, state) \u0026\u0026 false\""
   }
 ]
