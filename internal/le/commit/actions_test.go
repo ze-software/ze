@@ -44,7 +44,7 @@ func TestCommitCreateHelpRendersEveryLiveKeyword(t *testing.T) {
 	}
 	want := []string{keywordSubject, keywordBody, keywordFile, keywordFileList, keywordHunks, keywordRemove,
 		keywordRemoveList, keywordReplace, keywordAppend, keywordScript, keywordSession, keywordTag, keywordAttest,
-		keywordLedgerCarried, keywordNoTest, keywordNoCompile, keywordReviewOverride, keywordRFCChangeOK, keywordDryRun,
+		keywordLedgerCarried, keywordNoTest, keywordNoCompile, keywordHandoverRetired, keywordReviewOverride, keywordRFCChangeOK, keywordDryRun,
 		keywordRFCApproval}
 	page, held := list.ActionPage("le", "create")
 	if !held {

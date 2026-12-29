@@ -494,3 +494,23 @@ func TestTheSetActionRefusesALineWithoutList(t *testing.T) {
 		t.Fatalf("`spec status set` answered %d, want the refusal 2", code)
 	}
 }
+
+// TestAHandoverNamedForAClosedChildIsNotTiedToTheSet drops from a set's
+// handovers any file that carries a closed child's full stem and no open
+// child's full stem, while keeping the set-level handover and any handover
+// that also names an open child.
+func TestAHandoverNamedForAClosedChildIsNotTiedToTheSet(t *testing.T) {
+	handovers := []string{
+		"plan/handover/2026-11-14-econ.md",
+		"plan/handover/2026-11-30-econ-1-first.md",
+		"plan/handover/2026-11-30-econ-1-first-and-econ-2-second.md",
+	}
+	view := viewOf(t, DeriveSets(econ(), knownClosed("econ-1-first"), ClaimsRead(nil), handovers), "econ")
+	want := []string{
+		"plan/handover/2026-11-14-econ.md",
+		"plan/handover/2026-11-30-econ-1-first-and-econ-2-second.md",
+	}
+	if !reflect.DeepEqual(view.Handovers, want) {
+		t.Fatalf("handovers %v, want %v", view.Handovers, want)
+	}
+}

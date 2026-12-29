@@ -106,7 +106,7 @@ func TestAHandoverOfALiveSetCannotBeRemoved(t *testing.T) {
 				open:                              "in-progress",
 				handoverSetPrefix + "-5-limits":   "skeleton",
 			})
-			err := handoverRefusal(root, nil, []string{handover}, nil, "HEAD")
+			_, err := handoverRefusal(root, nil, []string{handover}, nil, "HEAD", "")
 			if err == nil {
 				t.Fatal("a commit removing the handover of a set with open children was admitted")
 			}
@@ -133,7 +133,7 @@ func TestAHandoverOfALiveSetCannotBeRemoved(t *testing.T) {
 	useHandoverClaims(t, noHandoverClaims)
 	lone := "plan/handover/53-ppp-ncp-independent-lifetime.md"
 	root := handoverBaseline(t, lone, map[string]string{"ppp-ncp-independent-lifetime": "ready"})
-	err := handoverRefusal(root, nil, []string{lone}, nil, "HEAD")
+	_, err := handoverRefusal(root, nil, []string{lone}, nil, "HEAD", "")
 	if err == nil {
 		t.Fatal("a commit removing the handover of an open spec was admitted")
 	}
@@ -164,7 +164,7 @@ func TestAHandoverNamedForAnOpenChildOfAnIdeaSetIsKept(t *testing.T) {
 			}
 			named := "plan/handover/2026-11-14-" + child + ".md"
 			root := handoverBaseline(t, named, specs)
-			err := handoverRefusal(root, nil, []string{named}, nil, "HEAD")
+			_, err := handoverRefusal(root, nil, []string{named}, nil, "HEAD", "")
 			if err == nil {
 				t.Fatal("the handover named for an open child of an idea set was removed")
 			}
@@ -176,7 +176,7 @@ func TestAHandoverNamedForAnOpenChildOfAnIdeaSetIsKept(t *testing.T) {
 			}
 			prefixOnly := "plan/handover/2026-11-14-" + handoverSetPrefix + ".md"
 			root = handoverBaseline(t, prefixOnly, specs)
-			if err := handoverRefusal(root, nil, []string{prefixOnly}, nil, "HEAD"); err != nil {
+			if _, err := handoverRefusal(root, nil, []string{prefixOnly}, nil, "HEAD", ""); err != nil {
 				t.Fatalf("the idea set's own prefix-only handover was refused:\n%v", err)
 			}
 		})
@@ -216,7 +216,7 @@ func TestARecordThatCannotBeExtendedIsNeverReadAsTheStaleFile(t *testing.T) {
 		},
 		claims: noHandoverClaims,
 	}
-	err := handoverRefusal(root, nil, []string{handover}, nil, "HEAD")
+	_, err := handoverRefusal(root, nil, []string{handover}, nil, "HEAD", "")
 	if err == nil {
 		t.Fatal("the handover of a set whose closed children cannot be told was removed")
 	}
@@ -257,7 +257,7 @@ func TestCreateRefusesTheRemovalOfAHandoverOfALiveSet(t *testing.T) {
 	if !strings.Contains(err.Error(), handoverSpecPath(open)) {
 		t.Fatalf("Create's refusal does not name the open child:\n%v", err)
 	}
-	if err := handoverRefusal(root, nil, []string{handoverSpecPath(open), handover}, nil, "HEAD"); err != nil {
+	if _, err := handoverRefusal(root, nil, []string{handoverSpecPath(open), handover}, nil, "HEAD", ""); err != nil {
 		t.Fatalf("closing the last open child with the handover was refused:\n%v", err)
 	}
 }
@@ -311,7 +311,7 @@ func TestAHandoverOfAClosedSetIsRemoved(t *testing.T) {
 		handoverSetPrefix + "-0-umbrella": "in-progress",
 		"agent-econ":                      "ready",
 	})
-	if err := handoverRefusal(root, nil, []string{handover}, nil, "HEAD"); err != nil {
+	if _, err := handoverRefusal(root, nil, []string{handover}, nil, "HEAD", ""); err != nil {
 		t.Fatalf("the handover of a set whose children all closed was refused:\n%v", err)
 	}
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "handover-closed-set-fixture")
@@ -324,7 +324,7 @@ func TestAHandoverOfAClosedSetIsRemoved(t *testing.T) {
 		handoverSetPrefix + "-1-first":    "ready",
 		handoverSetPrefix + "-2-second":   "skeleton",
 	})
-	if err := handoverRefusal(idea, nil, []string{handover}, nil, "HEAD"); err != nil {
+	if _, err := handoverRefusal(idea, nil, []string{handover}, nil, "HEAD", ""); err != nil {
 		t.Fatalf("the handover of an idea set, none of whose children started, was refused:\n%v", err)
 	}
 
@@ -336,19 +336,19 @@ func TestAHandoverOfAClosedSetIsRemoved(t *testing.T) {
 		handoverSetPrefix + "-1-first":  "ready",
 		handoverSetPrefix + "-2-second": "skeleton",
 	})
-	if err := handoverRefusal(parent, nil, []string{handover}, nil, "HEAD"); err != nil {
+	if _, err := handoverRefusal(parent, nil, []string{handover}, nil, "HEAD", ""); err != nil {
 		t.Fatalf("the handover of an idea set under a number-less parent was refused:\n%v", err)
 	}
 
 	closed := "plan/handover/40-fetched-data-survives-restart.md"
 	root = handoverBaseline(t, closed, map[string]string{"unrelated-work": "ready"})
-	if err := handoverRefusal(root, nil, []string{closed}, nil, "HEAD"); err != nil {
+	if _, err := handoverRefusal(root, nil, []string{closed}, nil, "HEAD", ""); err != nil {
 		t.Fatalf("the handover of a closed spec was refused:\n%v", err)
 	}
 
 	topic := "plan/handover/2026-11-20-vrf-leak.md"
 	root = handoverBaseline(t, topic, map[string]string{"vrf": "in-progress"})
-	if err := handoverRefusal(root, nil, []string{topic}, nil, "HEAD"); err != nil {
+	if _, err := handoverRefusal(root, nil, []string{topic}, nil, "HEAD", ""); err != nil {
 		t.Fatalf("a one-token spec tied a handover that only shares its topic word:\n%v", err)
 	}
 
@@ -357,10 +357,108 @@ func TestAHandoverOfAClosedSetIsRemoved(t *testing.T) {
 		handoverSetPrefix + "-0-umbrella": "in-progress",
 		last:                              "in-progress",
 	})
-	if err := handoverRefusal(root, nil, []string{handoverSpecPath(last), handover}, nil, "HEAD"); err != nil {
+	if _, err := handoverRefusal(root, nil, []string{handoverSpecPath(last), handover}, nil, "HEAD", ""); err != nil {
 		t.Fatalf("the closure of the last open child with its set's handover was refused:\n%v", err)
 	}
-	if err := handoverRefusal(root, nil, []string{handoverSpecPath(last)}, nil, "HEAD"); err != nil {
+	if _, err := handoverRefusal(root, nil, []string{handoverSpecPath(last)}, nil, "HEAD", ""); err != nil {
 		t.Fatalf("a commit removing no handover was refused:\n%v", err)
 	}
+}
+
+// TestAClosedChildHandoverIsRemovedWhileSiblingsStayOpen closes child 1 in
+// git history while child 2 stays open, and verifies the child-1-specific
+// handover removes freely while the set-level handover is still refused.
+func TestAClosedChildHandoverIsRemovedWhileSiblingsStayOpen(t *testing.T) {
+	useHandoverClaims(t, noHandoverClaims)
+	closedChild := handoverSetPrefix + "-1-first"
+	openChild := handoverSetPrefix + "-2-second"
+	childHandover := "plan/handover/2026-11-30-" + closedChild + ".md"
+	setHandover := "plan/handover/2026-11-14-" + handoverSetPrefix + ".md"
+
+	root := newCommitRepository(t)
+	writeCommitFixture(t, root, childHandover, "# Closed child handover\n")
+	writeCommitFixture(t, root, setHandover, "# Set handover\n")
+	writeCommitFixture(t, root, handoverSpecPath(handoverSetPrefix+"-0-umbrella"), handoverFixtureSpec("in-progress"))
+	writeCommitFixture(t, root, handoverSpecPath(closedChild), handoverFixtureSpec("in-progress"))
+	writeCommitFixture(t, root, handoverSpecPath(openChild), handoverFixtureSpec("ready"))
+	runCommitGit(t, root, "add", "--", childHandover, setHandover,
+		handoverSpecPath(handoverSetPrefix+"-0-umbrella"), handoverSpecPath(closedChild), handoverSpecPath(openChild))
+	handoverFixtureCommit(t, root, "initial set with open children")
+
+	runCommitGit(t, root, "rm", "-q", "--", handoverSpecPath(closedChild))
+	handoverFixtureCommit(t, root, "close child 1")
+
+	if trailer, err := handoverRefusal(root, nil, []string{childHandover}, nil, "HEAD", ""); err != nil {
+		t.Fatalf("a handover named only for a closed child was refused:\n%v", err)
+	} else if trailer != "" {
+		t.Fatalf("got trailer %q for unheld handover removal, want empty", trailer)
+	}
+	if _, err := handoverRefusal(root, nil, []string{setHandover}, nil, "HEAD", ""); err == nil {
+		t.Fatal("the set-level handover was admitted while child 2 remained open")
+	}
+}
+
+// TestHandoverRetiredAdmitsHeldRemovalAndRefusesMisuse verifies the explicit
+// handover-retired keyword across Create and handoverRefusal: held removals
+// emit Handover-retired: (outside Result.Trailers), while unused, unheld,
+// multi-line and cannot-tell removals are refused.
+func TestHandoverRetiredAdmitsHeldRemovalAndRefusesMisuse(t *testing.T) {
+	useHandoverClaims(t, noHandoverClaims)
+	handover := "plan/handover/2026-11-14-" + handoverSetPrefix + ".md"
+	open := handoverSetPrefix + "-4-supervision"
+	root := handoverBaseline(t, handover, map[string]string{
+		handoverSetPrefix + "-0-umbrella": "in-progress",
+		open:                              "in-progress",
+	})
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "handover-retired-fixture")
+	reason := "All items folded into spec-agent-economy-4-supervision"
+	prepared, err := Create(root, &Options{
+		Subject:         "plan: retire agent-economy handover",
+		Remove:          []string{handover},
+		HandoverRetired: reason,
+		DryRun:          true,
+	})
+	if err != nil {
+		t.Fatalf("Create refused handover-retired removal:\n%v", err)
+	}
+	if !strings.Contains(prepared.MessageText, trailerHandoverRetired+reason) {
+		t.Errorf("prepared message lacks %q:\n%s", trailerHandoverRetired+reason, prepared.MessageText)
+	}
+	if slicesContainsPrefix(prepared.Trailers, trailerHandoverRetired) {
+		t.Errorf("Handover-retired appeared in person-act Trailers %v", prepared.Trailers)
+	}
+
+	// Refused when multi-line.
+	if _, err := handoverRefusal(root, nil, []string{handover}, nil, "HEAD", "line one\nline two"); exitCodeOf(err) != 2 {
+		t.Errorf("multi-line reason exited %d (%v), want 2", exitCodeOf(err), err)
+	}
+
+	// Refused when no handover is removed.
+	if _, err := handoverRefusal(root, nil, []string{handoverSpecPath(open)}, nil, "HEAD", reason); exitCodeOf(err) != 2 {
+		t.Errorf("no-handover removal with handover-retired exited %d (%v), want 2", exitCodeOf(err), err)
+	}
+
+	// Refused when the removed handover is not held.
+	closed := "plan/handover/40-fetched-data-survives-restart.md"
+	closedRoot := handoverBaseline(t, closed, map[string]string{"unrelated-work": "ready"})
+	if _, err := handoverRefusal(closedRoot, nil, []string{closed}, nil, "HEAD", reason); exitCodeOf(err) != 2 {
+		t.Errorf("unheld handover removal with handover-retired exited %d (%v), want 2", exitCodeOf(err), err)
+	}
+
+	// Refused when the holding set's state cannot be told.
+	useHandoverClaims(t, func(string) ([]lesession.Claim, error) {
+		return nil, errors.New("fixture: claims unread")
+	})
+	if _, err := handoverRefusal(root, nil, []string{handover}, nil, "HEAD", reason); err == nil {
+		t.Fatal("handover-retired bypassed a cannot tell set")
+	}
+}
+
+func slicesContainsPrefix(values []string, prefix string) bool {
+	for _, value := range values {
+		if strings.HasPrefix(value, prefix) {
+			return true
+		}
+	}
+	return false
 }

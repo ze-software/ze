@@ -46,12 +46,18 @@ var liveHandoverReaders = handoverReaders{
 // is refused with the reason and what settles it: a removal judged on a guess
 // is the loss this gate exists to stop.
 //
+// When a held handover's items have all landed or moved into its owning spec,
+// handover-retired "<reason>" admits the removal with a Handover-retired:
+// trailer (never over a cannot tell state). Passing handover-retired when no
+// held handover is removed is refused.
+//
 // The record of closed specs is extended to HEAD here, and the claims are read
 // with the reaper's verdict, only when the commit removes a handover. A record
 // that cannot be extended is not computed, never the record as the file holds
 // it: that one may predate a closure, and a child closed after it would be in
 // neither the open nor the closed children.
-func handoverRefusal(root string, paths, removed []string, selection hunks.Selection, head string) error {
+func handoverRefusal(root string, paths, removed []string, selection hunks.Selection, head, retiredReason string) (string, error) {
+	retiredReason = strings.TrimSpace(retiredReason)
 	var handovers []string
 	for _, candidate := range removed {
 		if specstatus.IsHandover(candidate) {
@@ -59,11 +65,14 @@ func handoverRefusal(root string, paths, removed []string, selection hunks.Selec
 		}
 	}
 	if len(handovers) == 0 {
-		return nil
+		if retiredReason != "" {
+			return "", refusedKeywords(errors.New(keywordHandoverRetired + " was given to a commit that removes no handover: drop " + keywordHandoverRetired))
+		}
+		return "", nil
 	}
 	specs, err := committedSpecs(root, paths, removed, selection, head)
 	if err != nil {
-		return couldNotRun(errors.New("judge the removal of " + strings.Join(handovers, ", ") + ": " + err.Error()))
+		return "", couldNotRun(errors.New("judge the removal of " + strings.Join(handovers, ", ") + ": " + err.Error()))
 	}
 	closed, err := liveHandoverReaders.closed(context.Background(), root)
 	if err != nil {
@@ -78,15 +87,47 @@ func handoverRefusal(root string, paths, removed []string, selection hunks.Selec
 	}
 	report := specstatus.DeriveSets(specs, closed, claims, handovers)
 	var refusals []string
+	cannotTell := false
 	for _, handover := range handovers {
 		if text := handoverProblem(handover, specs, report.Sets); text != "" {
 			refusals = append(refusals, text)
+			if handoverHasCannotTell(handover, report.Sets) {
+				cannotTell = true
+			}
 		}
 	}
 	if len(refusals) == 0 {
-		return nil
+		if retiredReason != "" {
+			return "", refusedKeywords(errors.New(keywordHandoverRetired + " was given, and no removed handover is held by an open spec or set: drop " + keywordHandoverRetired))
+		}
+		return "", nil
 	}
-	return errors.New(strings.Join(refusals, "\n\n"))
+	if retiredReason == "" {
+		return "", errors.New(strings.Join(refusals, "\n\n"))
+	}
+	if cannotTell {
+		return "", errors.New(strings.Join(refusals, "\n\n"))
+	}
+	trailer, err := admissionTrailer(trailerHandoverRetired, "", retiredReason)
+	if err != nil {
+		return "", err
+	}
+	return trailer, nil
+}
+
+// handoverHasCannotTell reports whether handover is tied to any set whose
+// state could not be judged.
+func handoverHasCannotTell(handover string, sets []specstatus.SetView) bool {
+	for index := range sets {
+		set := &sets[index]
+		if set.State != specstatus.SetCannotTell {
+			continue
+		}
+		if slices.Contains(set.Handovers, handover) {
+			return true
+		}
+	}
+	return false
 }
 
 // committedSpecs answers every spec of the tree the commit produces: a spec
@@ -221,6 +262,8 @@ func handoverProblem(handover string, specs []specstatus.Spec, sets []specstatus
 	text.Str("A handover is the committed record of where open work stands. Removed now, the next session cannot find where to resume it.\n")
 	if cannotTell {
 		text.Str("A set whose state cannot be told keeps its handover until it can: settle it as its line says, then run the same ./le commit create line again.\n")
+	} else {
+		text.Str("If every item in this handover has already landed or moved into its owning spec, retire it with ").Str(keywordHandoverRetired).Str(` "<reason>".`).Byte('\n')
 	}
 	text.Str("Keep it: drop this keyword from the ./le commit create line, and remove the file in the commit that closes the last open spec it names:\n")
 	text.Str("  remove ").Str(handover)

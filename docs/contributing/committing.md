@@ -59,6 +59,7 @@ Write a bullet as `body "* item"`, or put a word before the dash, as in
 | `no-test` | no | The reason a commit carries no test evidence |
 | `no-news` | no | The reason a spec closure, or a commit outside a spec that changes a command or a setting, carries no news fragment: `no-news "tooling: no operator-visible change"`. It names each YANG module and Go package whose settings or commands changed. A closure gives it on commit B, the commit that removes the spec. It writes the `No-news: <reason>` trailer just before `Spec-work:`. Outside the Ze checkout it records nothing. "What the command refuses" names the fragment owed otherwise |
 | `no-compile` | no | The reason the commit is prepared without the scoped compile of the packages it reaches: `no-compile "the gate is what this commit repairs"`. The report prints `compile=SKIPPED (no-compile: <reason>)`, and the lint report still runs. It exists for a defect of that gate, which would otherwise refuse its own repair; a break the gate found is fixed by carrying the missing file. "What the command refuses" describes the compile |
+| `handover-retired` | no | Why a handover tied to an open spec or set is retired because every item in it has already landed or moved into its owning spec: `handover-retired "<reason>"`. Writes a `Handover-retired: <reason>` trailer before `Spec-work:`. Refused when no handover or no held handover is removed, when the reason spans lines, with `attest`, outside the Ze checkout, or when a holding set's state is `cannot tell` |
 | `decision-change` | no | Thomas's words, `decision-change "<what he said>"`, for a commit that changes or removes a row of a page's `## Design decisions` section outside a spec. Admitted only from his terminal, as `attest` is. The decision-row check then accepts the change, and the message carries one `Decision-changed: <page>: <his words>` trailer per page whose rows changed. Refused when the commit changes no decision row, when the words span lines, with `attest`, and outside the Ze checkout |
 | `rfc-change-ok` | no | The reason a commit changes an RFC-tagged test unit the owner has not approved yet. Instead of refusing, the message carries one `RFC-approval-owed: <package>.<TestName>: <reason>` trailer per unapproved unit, and the push derivation holds the push until the owner answers |
 <!-- source: internal/le/commit/actions.go -- createParameters, createPolicy -->
@@ -495,7 +496,9 @@ where that work stands. The tie is one rule over the handover's file name
 split at hyphens. A set is tied when the name holds the set's prefix as
 contiguous tokens, a one-token prefix included, because a set prefix names a
 family of numbered specs (`42-container-support.md` belongs to set
-`container`): this is the set view's own `handovers` list. An open spec, in
+`container`): this is the set view's own `handovers` list. A handover that
+carries a closed child's full stem and no open child's full stem belonged to
+that closed child alone and is omitted from the set's `handovers` list. An open spec, in
 a set or outside every set, is tied when the name holds its whole stem as
 contiguous tokens and that stem has two tokens or more (`HandoverNamesSpec`):
 a one-token stem such as `vrf` or `cgnat` names a topic rather than one piece
@@ -515,8 +518,13 @@ drop. A cannot tell carries its reason and what settles it: `./le spec
 status set list` for a record not computed, the repair of the named error
 for claims that could not be read, waiting on the holder for a claim whose
 holder cannot be judged. The handover of an idea set, of a set whose children
-all closed, of a closed spec, or of the last open child the same commit
-closes is removed freely. `plan/handover/README.md` is no handover and is
+all closed, of a closed child when no open child is named, of a closed spec, or
+of the last open child the same commit closes is removed freely. When a
+handover tied to a live or stalled set or an open spec has had every item land
+or move into its owning spec, `handover-retired "<reason>"` admits its removal
+and records `Handover-retired: <reason>` before `Spec-work:`; it is refused
+when no held handover is removed, when the reason spans lines, outside the Ze
+checkout, or when a holding set's state is `cannot tell`. `plan/handover/README.md` is no handover and is
 never judged (`IsHandover`). A spec the gate cannot read answers exit 3,
 never a pass.
 <!-- source: internal/le/commit/handover.go -- handoverRefusal, handoverProblem -->

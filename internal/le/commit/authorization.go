@@ -49,6 +49,7 @@ func ownerRetryArguments(options *Options) []string {
 		{keywordSession, options.Session}, {keywordTag, options.Tag}, {keywordScript, options.Script},
 		{keywordNoTest, options.NoTest}, {keywordReviewOverride, options.ReviewOverride},
 		{keywordRFCChangeOK, options.RFCChangeOK}, {keywordNoNews, options.NoNews},
+		{keywordHandoverRetired, options.HandoverRetired},
 		{keywordDecisionChange, options.DecisionChange},
 	} {
 		if pair.value != "" {

@@ -48,6 +48,9 @@ type Options struct {
 	// NoCompile is the reason the commit is prepared without the scoped
 	// compile of the packages it reaches (compileRefusal).
 	NoCompile string `json:"no-compile,omitempty"`
+	// HandoverRetired is why a handover tied to an open spec or set is
+	// retired (handoverRefusal), written as the Handover-retired: trailer.
+	HandoverRetired string `json:"handover-retired,omitempty"`
 	// DecisionChange is Thomas's words for a commit that changes or removes a
 	// decision row, admitted only from his terminal (requireOwnerTerminal). The
 	// decision-row check accepts the change on them, and Create writes one
@@ -283,6 +286,10 @@ func Create(root string, options *Options) (Prepared, error) {
 	// when the commit carries none. It records a fact rather than a person
 	// act, so it stays out of result.Trailers, as Spec-work: does.
 	noNews := ""
+	// handoverRetired is the Handover-retired: trailer handoverRefusal
+	// admitted, or "" when no held handover was retired. It records a fact
+	// rather than a person act, so it stays out of result.Trailers.
+	handoverRetired := ""
 	// decisionChanged is the Decision-changed: trailers of a decision-change
 	// commit, one per page whose decision rows it changes or removes.
 	var decisionChanged []string
@@ -356,7 +363,8 @@ func Create(root string, options *Options) (Prepared, error) {
 		}
 		// A handover of a set with an open child, or of an open spec, stays
 		// until the work it records closes (handover.go).
-		if err := handoverRefusal(root, paths, removed, selection, content.before); err != nil {
+		handoverRetired, err = handoverRefusal(root, paths, removed, selection, content.before, options.HandoverRetired)
+		if err != nil {
 			return result, err
 		}
 		// Every registered change-set check judges what the commit adds
@@ -399,6 +407,10 @@ func Create(root string, options *Options) (Prepared, error) {
 		if options.DecisionChange != "" {
 			return result, refusedKeywords(errors.New("decision-change refused: this tree is not the Ze checkout, " +
 				"and only the Ze checkout's design pages carry decision rows; drop decision-change"))
+		}
+		if options.HandoverRetired != "" {
+			return result, refusedKeywords(errors.New("handover-retired refused: this tree is not the Ze checkout, " +
+				"and only the Ze checkout carries plan/handover/; drop handover-retired"))
 		}
 		result.Verify = VerificationState{State: verifyNotApplicable, Detail: notCheckoutDetail}
 	}
@@ -461,6 +473,9 @@ func Create(root string, options *Options) (Prepared, error) {
 		// acts, and close the message in that order.
 		if noNews != "" {
 			trailers = append(trailers, noNews)
+		}
+		if handoverRetired != "" {
+			trailers = append(trailers, handoverRetired)
 		}
 		if options.SpecWork != "" {
 			trailers = append(trailers, trailerSpecWork+options.SpecWork)

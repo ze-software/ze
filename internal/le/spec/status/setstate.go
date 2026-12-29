@@ -175,7 +175,7 @@ type SetView struct {
 	WaitsOn string `json:"waits-on"`
 	NoNext  string `json:"no-next"`
 	// Handovers is every tracked file under plan/handover/ whose name carries
-	// the set's prefix.
+	// the set's prefix, omitting handovers named only for a closed child.
 	Handovers []string `json:"handovers"`
 }
 
@@ -237,7 +237,7 @@ func DeriveSets(specs []Spec, closed ClosedSpecs, claims SetClaims, handovers []
 
 // deriveSet answers one set's view.
 func deriveSet(set SpecSet, closed ClosedSpecs, population map[string]string, claims SetClaims, handovers []string) SetView {
-	view := SetView{Prefix: set.Prefix, Umbrella: set.Umbrella, Handovers: setHandovers(set.Prefix, handovers)}
+	view := SetView{Prefix: set.Prefix, Umbrella: set.Umbrella}
 	for _, child := range set.Open {
 		view.Open = append(view.Open, SetOpenChild(child))
 	}
@@ -246,6 +246,7 @@ func deriveSet(set SpecSet, closed ClosedSpecs, population map[string]string, cl
 	for _, child := range closedChildren {
 		view.Closed = append(view.Closed, child.Stem)
 	}
+	view.Handovers = setHandovers(set.Prefix, view.Open, view.Closed, handovers)
 	var unreadMarker string
 	view.Holders, unreadMarker = setHolders(set, claims)
 	view.Started = setStarted(set, view)
@@ -462,15 +463,42 @@ func dependsWordByte(value byte) bool {
 // setHandovers answers the handovers whose file name holds the set's prefix
 // as whole tokens: `2026-11-14-agent-economy.md` for set `agent-economy`. A
 // one-token prefix ties too: a set prefix names a family of numbered specs,
-// so `42-container-support.md` belongs to set `container`.
-func setHandovers(prefix string, handovers []string) []string {
+// so `42-container-support.md` belongs to set `container`. A handover that
+// carries the full stem of a closed child of the set and no open child's full
+// stem belonged to that closed child alone and is no longer tied to the set.
+func setHandovers(prefix string, open []SetOpenChild, closed, handovers []string) []string {
 	var found []string
 	for _, handover := range handovers {
-		if handoverCarries(handover, prefix) {
-			found = append(found, handover)
+		if !handoverCarries(handover, prefix) {
+			continue
 		}
+		if handoverForClosedChild(handover, open, closed) {
+			continue
+		}
+		found = append(found, handover)
 	}
 	return found
+}
+
+// handoverForClosedChild reports whether handover carries the full stem of a
+// closed child of the set and no open child's full stem.
+func handoverForClosedChild(handover string, open []SetOpenChild, closed []string) bool {
+	matchedClosed := false
+	for _, stem := range closed {
+		if handoverCarries(handover, stem) {
+			matchedClosed = true
+			break
+		}
+	}
+	if !matchedClosed {
+		return false
+	}
+	for _, child := range open {
+		if handoverCarries(handover, specpath.Stem(child.Path)) {
+			return false
+		}
+	}
+	return true
 }
 
 // handoverCarries reports whether the handover's file name holds name's

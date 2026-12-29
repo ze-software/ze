@@ -85,6 +85,10 @@ const (
 	// scoped compile of what it reaches (compilegate.go). It is the way past
 	// a defect of that gate, which would otherwise refuse its own repair.
 	keywordNoCompile = "no-compile"
+	// keywordHandoverRetired gives why a handover tied to an open spec or set
+	// is retired (its items have landed or folded into the owning spec),
+	// writing a Handover-retired: trailer (handover.go).
+	keywordHandoverRetired = "handover-retired"
 )
 
 // The commit message trailers that record a person act or an admission. Each
@@ -109,6 +113,9 @@ const (
 	// outside a spec that changes a command or a setting, carries no news
 	// fragment. It owes nothing; the weekly writer reads it.
 	trailerNoNews = "No-news: "
+	// trailerHandoverRetired is `Handover-retired: <reason>`: why a handover
+	// tied to an open spec or set was retired. It owes nothing.
+	trailerHandoverRetired = "Handover-retired: "
 )
 
 // declaredTrailers is every trailer create writes itself, with the one route
@@ -135,6 +142,7 @@ var declaredTrailers = []struct {
 	{rfc.ApprovalForTrailer, "create rfc-approval <revision> <unit>", true},
 	{testweakened.ApprovalTrailer, "create from ./le test weakened approve", false},
 	{trailerNoNews, `the spec closure, or a commit outside a spec that changes a command or a setting: create ... ` + keywordNoNews + ` "<reason>"`, true},
+	{trailerHandoverRetired, `create ... ` + keywordHandoverRetired + ` "<reason>"`, true},
 	{trailerSpecWork, "./le commit create under a claim (./le spec claim), from the claimed spec", true},
 	{docconsistency.DecisionChangedTrailer, `create ... ` + keywordDecisionChange + ` "<owner words>" from Thomas's terminal`, true},
 	{specdesign.DesignApprovedTrailer, "create from Thomas's approval record (./le spec design approve), the record that carries it to a later text (./le spec design carry), or his away admission", true},
@@ -505,6 +513,7 @@ var createParameters = []leaction.Parameter{
 	reasonParameter(keywordRFCChangeOK, "why the commit changes an unapproved RFC-tagged test unit"),
 	reasonParameter(keywordNoNews, "why a closure or a direct fix has no news (No-news:)"),
 	reasonParameter(keywordNoCompile, "why the commit skips the compile of the packages it reaches"),
+	reasonParameter(keywordHandoverRetired, "why a handover tied to an open spec or set is retired (Handover-retired:)"),
 	{Keyword: keywordDecisionChange, Kind: leaction.KindString, Value: "owner words", Requirement: leaction.Optional,
 		Help: "Thomas's words for a changed decision row"},
 	{Keyword: keywordDryRun, Kind: leaction.KindSwitch, Help: "print the message and the script and write neither"},
@@ -527,29 +536,30 @@ type keywordPolicy struct {
 // createPolicy holds one entry per live keyword of createParameters: how
 // Options holds it, and whether an attestation admits it.
 var createPolicy = map[string]keywordPolicy{
-	keywordSession:        {Given: givenText(func(o *Options) string { return o.Session }), WithAttest: true},
-	keywordTag:            {Given: givenText(func(o *Options) string { return o.Tag }), WithAttest: true},
-	keywordSubject:        {Given: givenText(func(o *Options) string { return o.Subject }), WithAttest: true},
-	keywordBody:           {Given: givenBody, WithAttest: true},
-	keywordBodyFile:       {Given: givenBody, WithAttest: true},
-	keywordFile:           {Given: givenFiles},
-	keywordFileList:       {Given: givenFiles},
-	keywordHunks:          {Given: func(o *Options) bool { return len(o.Hunks) != 0 }},
-	keywordRFCApproval:    {Given: func(o *Options) bool { return len(o.RFCApprovalSelections) != 0 }},
-	keywordRemove:         {Given: givenRemove},
-	keywordRemoveList:     {Given: givenRemove},
-	keywordScript:         {Given: givenText(func(o *Options) string { return o.Script }), WithAttest: true},
-	keywordAppend:         {Given: func(o *Options) bool { return o.Append }, WithAttest: true},
-	keywordReplace:        {Given: func(o *Options) bool { return o.Replace }, WithAttest: true},
-	keywordNoTest:         {Given: givenText(func(o *Options) string { return o.NoTest })},
-	keywordReviewOverride: {Given: givenText(func(o *Options) string { return o.ReviewOverride })},
-	keywordRFCChangeOK:    {Given: givenText(func(o *Options) string { return o.RFCChangeOK })},
-	keywordNoNews:         {Given: givenText(func(o *Options) string { return o.NoNews })},
-	keywordNoCompile:      {Given: givenText(func(o *Options) string { return o.NoCompile })},
-	keywordDecisionChange: {Given: givenText(func(o *Options) string { return o.DecisionChange })},
-	keywordDryRun:         {Given: func(o *Options) bool { return o.DryRun }, WithAttest: true},
-	keywordAttest:         {Given: givenText(func(o *Options) string { return o.Attest }), WithAttest: true},
-	keywordLedgerCarried:  {Given: func(o *Options) bool { return len(o.LedgerCarried) != 0 }},
+	keywordSession:         {Given: givenText(func(o *Options) string { return o.Session }), WithAttest: true},
+	keywordTag:             {Given: givenText(func(o *Options) string { return o.Tag }), WithAttest: true},
+	keywordSubject:         {Given: givenText(func(o *Options) string { return o.Subject }), WithAttest: true},
+	keywordBody:            {Given: givenBody, WithAttest: true},
+	keywordBodyFile:        {Given: givenBody, WithAttest: true},
+	keywordFile:            {Given: givenFiles},
+	keywordFileList:        {Given: givenFiles},
+	keywordHunks:           {Given: func(o *Options) bool { return len(o.Hunks) != 0 }},
+	keywordRFCApproval:     {Given: func(o *Options) bool { return len(o.RFCApprovalSelections) != 0 }},
+	keywordRemove:          {Given: givenRemove},
+	keywordRemoveList:      {Given: givenRemove},
+	keywordScript:          {Given: givenText(func(o *Options) string { return o.Script }), WithAttest: true},
+	keywordAppend:          {Given: func(o *Options) bool { return o.Append }, WithAttest: true},
+	keywordReplace:         {Given: func(o *Options) bool { return o.Replace }, WithAttest: true},
+	keywordNoTest:          {Given: givenText(func(o *Options) string { return o.NoTest })},
+	keywordReviewOverride:  {Given: givenText(func(o *Options) string { return o.ReviewOverride })},
+	keywordRFCChangeOK:     {Given: givenText(func(o *Options) string { return o.RFCChangeOK })},
+	keywordNoNews:          {Given: givenText(func(o *Options) string { return o.NoNews })},
+	keywordNoCompile:       {Given: givenText(func(o *Options) string { return o.NoCompile })},
+	keywordHandoverRetired: {Given: givenText(func(o *Options) string { return o.HandoverRetired })},
+	keywordDecisionChange:  {Given: givenText(func(o *Options) string { return o.DecisionChange })},
+	keywordDryRun:          {Given: func(o *Options) bool { return o.DryRun }, WithAttest: true},
+	keywordAttest:          {Given: givenText(func(o *Options) string { return o.Attest }), WithAttest: true},
+	keywordLedgerCarried:   {Given: func(o *Options) bool { return len(o.LedgerCarried) != 0 }},
 }
 
 // givenText answers a Given for a keyword whose value is one string: blank is
@@ -608,10 +618,11 @@ func optionsOf(args leaction.Arguments) (Options, error) {
 		NoTest:         args.One(keywordNoTest),
 		ReviewOverride: args.One(keywordReviewOverride),
 		RFCChangeOK:    args.One(keywordRFCChangeOK), DryRun: args.Has(keywordDryRun),
-		NoNews:         args.One(keywordNoNews),
-		NoCompile:      args.One(keywordNoCompile),
-		DecisionChange: args.One(keywordDecisionChange),
-		Attest:         attest[0], AttestWords: attest[1], LedgerCarried: args.Values(keywordLedgerCarried),
+		NoNews:          args.One(keywordNoNews),
+		NoCompile:       args.One(keywordNoCompile),
+		HandoverRetired: args.One(keywordHandoverRetired),
+		DecisionChange:  args.One(keywordDecisionChange),
+		Attest:          attest[0], AttestWords: attest[1], LedgerCarried: args.Values(keywordLedgerCarried),
 		RFCApprovalSelections: approvals,
 	}, nil
 }
