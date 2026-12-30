@@ -1,15 +1,15 @@
 {
-  "note": "Re-judged by reading; no break was observed by this judge. Positive: TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort leaves the first Access-Request unanswered, requires the attributes equal, and compares the Identifier, all 16 Request Authenticator octets and the source address and port of each retransmission with the first; TestClientRetransmit compares the Identifier and the 16 octets. Negative: TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator takes the case just outside the clause, a retransmission to the same server whose attributes changed, where Section 2.5 continues \"If any attributes have changed, you MUST use a new Request Authenticator and ID\". It requires the two Acct-Delay-Time values to differ, then a different Identifier and a different Request Authenticator, which is all its claim says. A client that always replays the first datagram goes red there. The recorded break of the negative keeps the Identifier; the authenticator assertion was judged by reading.",
+  "note": "Re-judged 2026-12-30 by reading, after 92057e5bab, which added two tag lines to the comment of the negative test and left its body as it was; no break was observed by this judge. Positive: TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort leaves the first Access-Request unanswered, requires the attribute octets equal, then compares the Identifier, all 16 Request Authenticator octets and the source address and port of every retransmission with the first datagram, which is each of the three things Section 2.5 names. TestClientRetransmit compares the Identifier and the 16 octets. Negative: TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator takes the case just outside the clause, a retransmission to the same server whose attributes changed, where Section 2.5 continues \"If any attributes have changed, you MUST use a new Request Authenticator and ID.\" It requires the Acct-Delay-Time values to differ, then a new Identifier and a new Request Authenticator, so a client that always replays its first datagram fails. Limitation: the recorded breaks change the authenticator (positives) and keep the Identifier (negative). No record breaks the source port; that assertion was judged by reading. Producer read: client.go exchange holds one socket and one encoded buffer for the whole retry loop of an Access-Request.",
   "requirement_sha": "5c737904eded8aeb",
   "tests": {
     "internal/component/radius/rfc2865_client_test.go::TestClientRetransmit": "d92f006b27d64378",
     "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort": "41947a02375aae5d",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "c11cd1895d36c46a"
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "0cc943269b99f1d8"
   },
   "units": {
     "internal/component/radius/rfc2865_client_test.go::TestClientRetransmit": "5a362e246447fc7b",
     "internal/component/radius/rfc2865_wire_rules_test.go::TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort": "4e503ec77e49e2ab",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "75faa9d88708c6c8"
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "5f036e3907c7c919"
   },
   "verdict": "enforced"
 }
