@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_direct_link_test.go::TestRFC7311DirectLinkCostNeverWrapsOrDisappears",
     "unit-sha": "a60785231f815645",
     "claim-sha": "c8e434a3b12758db",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
-    "producer-sha": "247742f0406bce81",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "323dbc970814f487",
+    "break": "line 207: \"igpcost.Add(binary.BigEndian.Uint64(received[off:]), distance.Cost)\" -\u003e \"binary.BigEndian.Uint64(received[off:]) + distance.Cost\""
   },
   {
     "rid": "RFC7311-3.4.3-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_direct_link_test.go::TestRFC7311DirectLinkCostNeverWrapsOrDisappears",
     "unit-sha": "a60785231f815645",
     "claim-sha": "2de132b0aeb652ad",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
-    "producer-sha": "247742f0406bce81",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "323dbc970814f487",
+    "break": "line 207: \"igpcost.Add(binary.BigEndian.Uint64(received[off:]), distance.Cost)\" -\u003e \"^uint64(0)\""
   },
   {
     "rid": "RFC7311-3.4.3-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire",
     "unit-sha": "4dd0eeaf55112885",
     "claim-sha": "390a473ad85b1f1a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
     "producer-sha": "323dbc970814f487",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 207: \"igpcost.Add(binary.BigEndian.Uint64(received[off:]), distance.Cost)\" -\u003e \"binary.BigEndian.Uint64(received[off:]) + distance.Cost\""
   },
   {
     "rid": "RFC7311-3.4.3-2",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire",
     "unit-sha": "4dd0eeaf55112885",
     "claim-sha": "ef87223957b7eeaa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
     "producer-sha": "323dbc970814f487",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 207: \"igpcost.Add(binary.BigEndian.Uint64(received[off:]), distance.Cost)\" -\u003e \"^uint64(0)\""
   },
   {
     "rid": "RFC7311-3.4.3-2",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go::TestRFC7311RecursiveAIGPChangeReachesWire",
     "unit-sha": "4d9fa9542c0babc2",
     "claim-sha": "bf4b3b181e29c6f0",
-    "route": "revert",
-    "producer": "internal/core/rib/igpcost/igpcost.go::Resolve",
-    "producer-sha": "7c969945dffaa2ee",
-    "break": "body of Resolve replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/rib/igpcost/igpcost.go::resolve",
+    "producer-sha": "597b8aecc35005c9",
+    "break": "line 122: \"distance.Cost = Add(distance.Cost, uint64(path.Metric))\" -\u003e \"distance.Cost = distance.Cost + uint64(path.Metric)\""
   },
   {
     "rid": "RFC7311-3.4.3-2",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go::TestRFC7311RecursiveAIGPChangeReachesWire",
     "unit-sha": "4d9fa9542c0babc2",
     "claim-sha": "0c60e4072529b0a3",
-    "route": "revert",
-    "producer": "internal/core/rib/igpcost/igpcost.go::Resolve",
-    "producer-sha": "7c969945dffaa2ee",
-    "break": "body of Resolve replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/rib/igpcost/igpcost.go::resolve",
+    "producer-sha": "597b8aecc35005c9",
+    "break": "line 129: \"distance.Cost = Add(distance.Cost, path.AIGP)\" -\u003e \"distance.Cost = ^uint64(0)\""
   },
   {
     "rid": "RFC7311-3.4.3-2",
