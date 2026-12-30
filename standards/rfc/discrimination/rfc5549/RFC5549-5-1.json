@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop",
     "unit-sha": "bfe300fcf7a308c6",
     "claim-sha": "c74723740667916d",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRS",
-    "producer-sha": "b3331e618f1b967d",
-    "break": "body of reactorForwardRS replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1066: \"egressLinkLocal(dest, facts, global, condition)\" -\u003e \"netip.MustParseAddr(\\\"fe80::1\\\")\""
   }
 ]
