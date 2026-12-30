@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRInjects",
     "unit-sha": "4de1c61789e3fdb1",
     "claim-sha": "f3b8b0243189f02e",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRS",
-    "producer-sha": "5cf249f1d8106773",
-    "break": "body of reactorForwardRS replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_med.go::applyFactsMED",
+    "producer-sha": "7a8d013aec5b5395",
+    "break": "line 157: \"f.isEBGP\" -\u003e \"true\""
   }
 ]
