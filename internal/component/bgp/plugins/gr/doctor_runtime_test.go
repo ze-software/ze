@@ -346,13 +346,22 @@ func TestDoctorGRRIBCommandFailed(t *testing.T) {
 
 		var mu sync.Mutex
 		var reported []rpc.ReportIssueInput
-		refuseWithStatus := false
+		// A refused retain-routes ends the DOWN with no mark, so one DOWN fails one
+		// command: failing names it, and the engine answers the others done.
+		refuseWithStatus, failing := false, ""
 		engine.SetRPCHandler(func(_ context.Context, method string, params json.RawMessage) (any, error) {
 			switch method {
 			case rpc.MethodDispatchCommandArgs:
+				var in rpc.DispatchCommandArgsInput
+				if err := json.Unmarshal(params, &in); err != nil {
+					return nil, err
+				}
 				mu.Lock()
-				useStatus := refuseWithStatus
+				useStatus, fails := refuseWithStatus, in.Command == failing
 				mu.Unlock()
+				if !fails {
+					return &rpc.DispatchCommandOutput{Status: "done"}, nil
+				}
 				if useStatus {
 					return &rpc.DispatchCommandOutput{Status: "error", Error: "rib refused"}, nil
 				}
@@ -370,11 +379,18 @@ func TestDoctorGRRIBCommandFailed(t *testing.T) {
 			}
 		})
 
-		// Each DOWN raises two asynchronous reports with the same code.
-		// Match both subjects before switching the simulated failure.
-		checkFailures := func(peer, cause string) {
+		// Each command fails in a DOWN of its own, on a connection of its own. Its
+		// asynchronous report is matched before the simulated failure changes.
+		checkFailures := func(peer string, owner uint64, cause string) {
 			t.Helper()
-			for _, command := range []string{"request bgp rib source retain-routes", "request bgp rib source mark-stale"} {
+			for i, command := range []string{"request bgp rib source retain-routes", "request bgp rib source mark-stale"} {
+				mu.Lock()
+				failing = command
+				mu.Unlock()
+				connection := uint64(i + 1)
+				require.NoError(t, engine.Deliver(ctx, grJSONSentOpenEnvelope(t, peer, owner, connection)))
+				require.NoError(t, engine.Deliver(ctx, grJSONOpenEnvelope(t, peer, owner, connection, "007800010100")))
+				require.NoError(t, engine.Deliver(ctx, grJSONStateEnvelope(t, peer, owner, connection, "down", rpc.ReasonTCPFailure)))
 				subject := peer + "/" + command
 				ev := waitForReportedIssue(t, func() []rpc.ReportIssueInput {
 					mu.Lock()
@@ -391,23 +407,14 @@ func TestDoctorGRRIBCommandFailed(t *testing.T) {
 			}
 		}
 
-		// First DOWN triggers retain-routes + mark-stale with transport error.
-		require.NoError(t, engine.Deliver(ctx, grJSONSentOpenEnvelope(t, "192.0.2.48", 4801, 1)))
-		require.NoError(t, engine.Deliver(ctx, grJSONOpenEnvelope(t, "192.0.2.48", 4801, 1, "007800010100")))
-		require.NoError(t, engine.Deliver(ctx, grJSONStateEnvelope(t, "192.0.2.48", 4801, 1, "down", rpc.ReasonTCPFailure)))
-
-		checkFailures("192.0.2.48", "rib dispatch failed")
+		checkFailures("192.0.2.48", 4801, "rib dispatch failed")
 
 		// The SDK returns the explicit command refusal as an error.
 		mu.Lock()
 		refuseWithStatus = true
 		mu.Unlock()
 
-		require.NoError(t, engine.Deliver(ctx, grJSONSentOpenEnvelope(t, "192.0.2.49", 4901, 1)))
-		require.NoError(t, engine.Deliver(ctx, grJSONOpenEnvelope(t, "192.0.2.49", 4901, 1, "007800010100")))
-		require.NoError(t, engine.Deliver(ctx, grJSONStateEnvelope(t, "192.0.2.49", 4901, 1, "down", rpc.ReasonTCPFailure)))
-
-		checkFailures("192.0.2.49", "rib refused")
+		checkFailures("192.0.2.49", 4901, "rib refused")
 
 		assert.Contains(t, logs.String(), "code="+codeDoctorBGPGRRIBCommandFailed)
 	})

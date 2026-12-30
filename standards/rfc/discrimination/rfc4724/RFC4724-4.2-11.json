@@ -3,23 +3,23 @@
     "rid": "RFC4724-4.2-11",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBLeavesOtherFamiliesStale",
-    "unit-sha": "4b21d2fad2ef85f6",
+    "unit-sha": "509fecd9fa27aef6",
     "claim-sha": "e311953135ffa5fa",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/gr/gr.go::handleEOREvent",
-    "producer-sha": "df6d046fd6663335",
-    "break": "line 733: \"gp.dispatchSource(retainedSource, \\\"request bgp rib source purge-stale\\\", \\\"family\\\", famStr)\" -\u003e \"gp.dispatchSource(retainedSource, \\\"request bgp rib source purge-stale\\\")\""
+    "producer": "internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go::endStaleFamilies",
+    "producer-sha": "bc7a37925b6a2933",
+    "break": "line 130: \"gp.dispatchRetained(retained, \\\"request bgp rib source purge-stale\\\", \\\"family\\\", fam.String())\" -\u003e \"_ = fam; gp.dispatchRetained(retained, \\\"request bgp rib source purge-stale\\\")\""
   },
   {
     "rid": "RFC4724-4.2-11",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes",
-    "unit-sha": "31e5818aae9d78df",
+    "unit-sha": "7890ee538c4b2f58",
     "claim-sha": "b07b1ddc920bda7e",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/gr/gr.go::handleEOREvent",
-    "producer-sha": "df6d046fd6663335",
-    "break": "line 733: \"gp.dispatchSource(retainedSource, \\\"request bgp rib source purge-stale\\\", \\\"family\\\", famStr)\" -\u003e \"_ = retainedSource\""
+    "producer": "internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go::endStaleFamilies",
+    "producer-sha": "bc7a37925b6a2933",
+    "break": "line 130: \"gp.dispatchRetained(retained, \\\"request bgp rib source purge-stale\\\", \\\"family\\\", fam.String())\" -\u003e \"_ = fam\""
   },
   {
     "rid": "RFC4724-4.2-11",
@@ -31,5 +31,16 @@
     "producer": "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.dispatchRetained",
     "producer-sha": "ea6094d0fc0e5043",
     "break": "body of grPlugin.dispatchRetained replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4724-4.2-11",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_purge_queued_update_test.go::TestEndOfRIBPurgeKeepsAQueuedResentRoute",
+    "unit-sha": "51ce40728e49c006",
+    "claim-sha": "7e77be9b003d5562",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr.go::handleEOREvent",
+    "producer-sha": "0f5ca0e97f492bcd",
+    "break": "line 1099: \"gp.endStaleFamilies(retainedSource, purged, completed)\" -\u003e \"_, _, _ = retainedSource, purged, completed\""
   }
 ]

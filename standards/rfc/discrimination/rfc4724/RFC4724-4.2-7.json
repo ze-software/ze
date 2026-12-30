@@ -36,12 +36,12 @@
     "rid": "RFC4724-4.2-7",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes",
-    "unit-sha": "5415a917c6dc9c96",
-    "claim-sha": "cb0b653665d1c218",
+    "unit-sha": "ec5684e9dd34e7cd",
+    "claim-sha": "96402e5520e5ef30",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablished",
-    "producer-sha": "15ea6fb7eca95bf0",
-    "break": "line 330: \"m.mu.Lock()\" -\u003e \"if source.connectionID != 0 { return grSource{}, nil, false }; m.mu.Lock()\""
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablishedComplete",
+    "producer-sha": "1b6ab5f764388afe",
+    "break": "line 713: \"source.connectionID == state.source.connectionID\" -\u003e \"source.connectionID == state.source.connectionID || true\""
   },
   {
     "rid": "RFC4724-4.2-7",

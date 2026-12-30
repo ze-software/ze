@@ -24,7 +24,8 @@ import (
 // rfc4724RetainingPlugin builds a plugin with the production callbacks whose peer advertised
 // cap and then lost its TCP session, so its routes are retained and marked stale. The
 // dispatches of that session-down sequence are not returned: each test reads only the
-// commands its own trigger produces.
+// commands its own trigger produces. A return sends waitMark(360, family) for each family
+// that then waits for its End-of-RIB (end-of-rib-wait, not configured here).
 func rfc4724RetainingPlugin(t *testing.T, cap *grPeerCap) (*grPlugin, func() []string) {
 	t.Helper()
 	gp, rec := newRecordedGRPlugin()
@@ -95,6 +96,7 @@ func TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes(t *testing.T) {
 	gp.handleEOREvent(successor, rfc4724EOR(family.IPv4Unicast))
 
 	assert.Equal(t, []string{
+		waitMark(360, "ipv4/unicast"), waitMark(360, "ipv6/unicast"),
 		"request bgp rib source purge-stale owner 701 connection 41 family " + family.IPv4Unicast.String(),
 	}, sent(), "End-of-RIB removes the stale routes of its own family")
 }
@@ -122,7 +124,10 @@ func TestRFC4724EndOfRIBLeavesOtherFamiliesStale(t *testing.T) {
 		"IPv6 unicast has not sent its End-of-RIB, so its stale routes stay")
 	assert.NotContains(t, got, "request bgp rib source purge-stale owner 701 connection 41",
 		"an End-of-RIB never purges the whole peer")
-	assert.Len(t, got, 1, "only the IPv4 unicast End-of-RIB dispatches a command")
+	assert.Equal(t, []string{
+		waitMark(360, "ipv4/unicast"), waitMark(360, "ipv6/unicast"),
+		"request bgp rib source purge-stale owner 701 connection 41 family " + family.IPv4Unicast.String(),
+	}, got, "only the IPv4 unicast End-of-RIB dispatches a command")
 }
 
 // TestRFC4724RestartTimeExpiryDeletesTheStaleRoutes lets a one-second Restart Time elapse
@@ -155,7 +160,7 @@ func TestRFC4724RestartTimeExpiryDeletesTheStaleRoutes(t *testing.T) {
 // routes the restarting peer is about to refresh.
 //
 // MUTATION: ignore successor reestablishment so the original Restart Time still expires.
-// RFC requirement: RFC4724-4.2-7 negative -- re-established within a 1-second Restart Time with F set for both families, nothing is dispatched during the following 2 seconds: no release-routes, no purge-stale.
+// RFC requirement: RFC4724-4.2-7 negative -- re-established within a 1-second Restart Time with F set for both families, the return dispatches one mark-stale for each family and nothing else is dispatched during the following 2 seconds: no release-routes, no purge-stale.
 func TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes(t *testing.T) {
 	gp, sent := rfc4724RetainingPlugin(t, testCap(1, famIPv4, famIPv6))
 
@@ -163,7 +168,8 @@ func TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes(t *testing.T) {
 	// sleep(timer): wait past the original one-second Restart Time to expose a late release after reconnection.
 	time.Sleep(2 * time.Second)
 
-	assert.Empty(t, sent(), "a session re-established in time keeps its routes")
+	assert.Equal(t, []string{waitMark(360, "ipv4/unicast"), waitMark(360, "ipv6/unicast")}, sent(),
+		"a session re-established in time keeps its routes")
 }
 
 // TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily re-establishes the session
@@ -193,9 +199,9 @@ func TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily(t *testing.T)
 		want []string
 	}{
 		// Restart Time 120, IPv4 unicast F clear, IPv6 unicast F set.
-		{"forwarding state bit clear", `[{"code":64,"value":"00780001010000020180"}]`, []string{purgeIPv4}},
+		{"forwarding state bit clear", `[{"code":64,"value":"00780001010000020180"}]`, []string{purgeIPv4, waitMark(360, "ipv6/unicast")}},
 		// Restart Time 120, IPv4 unicast F set, IPv6 unicast absent.
-		{"family not included", `[{"code":64,"value":"007800010180"}]`, []string{purgeIPv6}},
+		{"family not included", `[{"code":64,"value":"007800010180"}]`, []string{purgeIPv6, waitMark(360, "ipv4/unicast")}},
 		// Four-octet AS 65001 only: no capability 64 at all.
 		{"capability not received", `[{"code":65,"value":"0000fde9"}]`, []string{purgeIPv4, purgeIPv6, "request bgp rib source release-routes owner 701 connection 41"}},
 	}
@@ -236,5 +242,6 @@ func TestRFC4724ReestablishedWithForwardingStateKeepsTheRoutes(t *testing.T) {
 
 	rfc4724ReconnectSource(t, gp, testCap(120, famIPv4, famIPv6))
 
-	assert.Empty(t, sent(), "F set for every family: nothing is purged on re-establishment")
+	assert.Equal(t, []string{waitMark(360, "ipv4/unicast"), waitMark(360, "ipv6/unicast")}, sent(),
+		"F set for every family: nothing is purged on re-establishment")
 }
