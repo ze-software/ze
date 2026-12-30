@@ -42,3 +42,33 @@ func answerProductFramed(args leaction.Arguments) (any, int) {
 	}
 	return report, report.Code
 }
+
+func answerProductRestart(args leaction.Arguments) (any, int) {
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(err, "the VPP-restart PPPoE lab cannot find the checkout", "Its fresh daemon and independent peers cannot be prepared.", "./le test deployment vpp-pppoe product-restart"))
+		return nil, 1
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	report := runProductSuite(ctx, root, args.One(imageKeyword), productSuiteRestart)
+	if report.Code != 0 {
+		leaction.ReportError(opererr.New("the configured Ze PPPoE lab did not establish its VPP restart recovery result", "Read the scenario evidence below; Ze must drain sessions on VPP SIGKILL, restart VPP with a new PID, clear backend-lost/reconcile warnings, and serve fresh sessions.", "./le --name session test qemu docker-lab lab \"test deployment vpp-pppoe product-restart\" timeout 3600s"))
+	}
+	return report, report.Code
+}
+
+func answerProductRate(args leaction.Arguments) (any, int) {
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(err, "the policer CoA PPPoE lab cannot find the checkout", "Its fresh daemon, FreeRADIUS and independent peers cannot be prepared.", "./le test deployment vpp-pppoe product-rate"))
+		return nil, 1
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	report := runProductSuite(ctx, root, args.One(imageKeyword), productSuiteRate)
+	if report.Code != 0 {
+		leaction.ReportError(opererr.New("the configured Ze PPPoE lab did not establish its VPP policer and CoA result", "Read the scenario evidence below; initial policy shaper rates and CoA updates must match VPP policers without restarting VPP.", "./le --name session test qemu docker-lab lab \"test deployment vpp-pppoe product-rate\" timeout 3600s"))
+	}
+	return report, report.Code
+}

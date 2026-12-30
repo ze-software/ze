@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/interoplab"
 )
 
@@ -27,22 +28,30 @@ const (
 	// a daemon started on /evidence/product.conf refuses its own
 	// database.lock. The directory dies with the container.
 	productStoreDirectory = "/var/lib/ze-product"
-	// productStartCommand copies the configuration the host wrote to
-	// /evidence into productStoreDirectory and starts the daemon on the
-	// copy. Its log stays on /evidence, so the Suite collects it.
-	productStartCommand = "mkdir -p -m 0700 " + productStoreDirectory +
+	productPortsCLI       = productStoreDirectory + "/ports.cli"
+	// productStartCommand copies the configuration and optional VPP ports CLI
+	// file the host wrote to /evidence into productStoreDirectory and starts
+	// the daemon on the copy. Its log stays on /evidence, so the Suite collects it.
+	productStartCommand = "mkdir -p -m 0700 " + productStoreDirectory + " " + productRunDir + " /var/log/ze-vpp" +
 		" && cp /evidence/product.conf " + productStoreDirectory + "/product.conf" +
+		" && if [ -f /evidence/" + productPortsCLIEvidence + " ]; then cp /evidence/" + productPortsCLIEvidence + " " + productPortsCLI + "; fi" +
 		" && exec /product/ze start " + productStoreDirectory + "/product.conf > /evidence/product-ze.log 2>&1"
 )
 
 // startProductDaemon writes config to the evidence directory, where a failed
 // run leaves it to read, and starts the staged daemon on a container-local
-// copy of it (productStartCommand).
+// copy of it (productStartCommand) with Ze supervising the unpacked VPP bundle.
 func startProductDaemon(ctx context.Context, check *interoplab.CheckContext, config string) error {
 	if err := os.WriteFile(filepath.Join(check.Source.Directory, "product.conf"), []byte(config), 0o600); err != nil {
 		return err
 	}
-	return check.Lab.ExecDetached(ctx, vppPeer, []string{"sh", "-c", productStartCommand}, nil)
+	env := []interoplab.EnvironmentVariable{
+		{Name: "ZE_FOLDER", Value: productFolderTarget},
+		{Name: "ZE_TEST_VPP_SYSTEMD", Value: "off"},
+		{Name: "ZE_LOG_PPPOE", Value: productLogLevelInfo},
+		{Name: "ZE_LOG_VPP", Value: productLogLevelInfo},
+	}
+	return check.Lab.ExecDetached(ctx, vppPeer, []string{"sh", "-c", productStartCommand}, env)
 }
 
 func checkProduct(ctx context.Context, check *interoplab.CheckContext, mode mechanismMode, count int) error {
@@ -296,74 +305,41 @@ func checkProduct(ctx context.Context, check *interoplab.CheckContext, mode mech
 	return productRoutesGone(ctx, lab, reusedLinks)
 }
 
-// prepareProduct supplies physical AF_PACKET and LCP infrastructure only.
-// In particular it never creates a PPPoE map, session, host route, session
-// feature, MTU or rate. Those must all come from the configured real provider.
+// prepareProduct prepares the Linux side of the VPP container and writes
+// ports.cli so Ze's managed VPP creates host-eth0 with its Docker MAC and IPv4
+// address at startup, and iface/vpp creates its LCP pair (host-eth0 or
+// host-eth0.100, inside cp-ns when modeNamespace).
 func prepareProduct(ctx context.Context, check *interoplab.CheckContext, mode mechanismMode) (access, control, namespace string, err error) {
 	lab := check.Lab
-	if _, err = query(ctx, lab, vppPeer, "mkdir", "-p", "/run/vpp", "/etc/ze"); err != nil {
-		return access, control, namespace, err
-	}
-	if err := lab.ExecDetached(ctx, vppPeer, []string{"sh", "-c", "exec vpp -c /evidence/startup.conf > /evidence/vpp-start.log 2>&1"}, nil); err != nil {
-		return access, control, namespace, err
-	}
-	if _, err = waitText(ctx, lab, []string{vppctlCommand, "-s", vppCLIPath, showCommand, versionCommand}, "vpp"); err != nil {
-		return access, control, namespace, err
-	}
-	var mac, address string
-	mac, err = interfaceMAC(ctx, lab)
+	mac, err := interfaceMAC(ctx, lab)
 	if err != nil {
 		return access, control, namespace, err
 	}
-	address, err = networkHost(check.Network.IPv4, 2)
+	address, err := networkHost(check.Network.IPv4, 2)
 	if err != nil {
 		return access, control, namespace, err
 	}
 	if _, err = query(ctx, lab, vppPeer, "ip", "-4", addressToken, "flush", "dev", accessDevice); err != nil {
 		return access, control, namespace, err
 	}
-	if _, err = cli(ctx, lab, "create", "host-interface", nameToken, accessDevice, "hw-addr", mac); err != nil {
-		return access, control, namespace, err
-	}
-	if _, err = cli(ctx, lab, "set", "interface", "state", hostAccessInterface, "up"); err != nil {
-		return access, control, namespace, err
-	}
-	if _, err = cli(ctx, lab, "set", "interface", "ip", addressToken, hostAccessInterface, address+"/24"); err != nil {
-		return access, control, namespace, err
-	}
-	access, control = hostAccessInterface, "cp0"
-	arguments := []string{"lcp", "create", access, "host-if", control}
+	access, control = hostAccessInterface, hostAccessInterface
 	if mode == modeNamespace {
 		namespace = controlNamespace
 		if _, err = query(ctx, lab, vppPeer, "ip", "netns", "add", namespace); err != nil {
 			return access, control, namespace, err
 		}
-		arguments = append(arguments, "netns", namespace)
-	}
-	if _, err = cli(ctx, lab, arguments...); err != nil {
-		return access, control, namespace, err
 	}
 	if mode == modeVLAN {
-		access, control = "host-eth0.100", "cp0.100"
-		if _, err = cli(ctx, lab, "create", "sub-interfaces", hostAccessInterface, "100"); err != nil {
-			return access, control, namespace, err
-		}
-		if _, err = cli(ctx, lab, "set", "interface", "state", access, "up"); err != nil {
-			return access, control, namespace, err
-		}
-		if _, err = cli(ctx, lab, "lcp", "create", access, "host-if", control); err != nil {
-			return access, control, namespace, err
-		}
+		access, control = hostVLANAccessInterface, hostVLANAccessInterface
 	}
-	arguments = append([]string{"ip"}, namespaceIPArguments(namespace)...)
-	arguments = append(arguments, "link", "set", "cp0", "up")
-	if _, err = query(ctx, lab, vppPeer, arguments...); err != nil {
+	var portsCLI textbuf.Buffer
+	portsCLI.Str("create host-interface name ").Str(accessDevice).Str(" hw-addr ").Str(mac).Byte('\n').
+		Str("set interface state ").Str(hostAccessInterface).Str(" up\n").
+		Str("set interface ip address ").Str(hostAccessInterface).Byte(' ').Str(address).Str("/24\n")
+	if err := os.WriteFile(filepath.Join(check.Source.Directory, productPortsCLIEvidence), []byte(portsCLI.String()), 0o600); err != nil {
 		return access, control, namespace, err
 	}
-	if mode == modeVLAN {
-		_, err = query(ctx, lab, vppPeer, "ip", "link", "set", control, "up")
-	}
-	return access, control, namespace, err
+	return access, control, namespace, nil
 }
 
 func dialProduct(ctx context.Context, lab interoplab.CheckerLab, device, password string, index int) error {
@@ -451,7 +427,7 @@ func noProductKernelPPP(ctx context.Context, lab interoplab.CheckerLab, namespac
 
 func productNativeSessions(ctx context.Context, lab interoplab.CheckerLab, sessions []productSession) ([]productNative, error) {
 	rows, _, err := interoplab.Wait(ctx, productWait("native session identity"), func(ctx context.Context) ([]productNative, error) {
-		text, err := cli(ctx, lab, showCommand, "pppoe", "session")
+		text, err := productCLI(ctx, lab, showCommand, "pppoe", "session")
 		if err != nil {
 			return nil, err
 		}
@@ -476,7 +452,7 @@ func waitProductEmpty(ctx context.Context, lab interoplab.CheckerLab, access, na
 		return err
 	}
 	_, _, err := interoplab.Wait(ctx, productWait("native session deletion"), func(ctx context.Context) (string, error) {
-		return cli(ctx, lab, showCommand, "pppoe", "session")
+		return productCLI(ctx, lab, showCommand, "pppoe", "session")
 	}, productNativeEmpty)
 	if err != nil {
 		return err
@@ -523,7 +499,7 @@ func productTraffic(ctx context.Context, check *interoplab.CheckContext, links [
 		if err := routeUsesPPP(route, link.Name); err != nil {
 			return err
 		}
-		fib, err := cli(ctx, lab, showCommand, "ip", "fib", link.Address+"/32")
+		fib, err := productCLI(ctx, lab, showCommand, "ip", "fib", link.Address+"/32")
 		if err != nil {
 			return err
 		}
@@ -541,7 +517,7 @@ func productTraffic(ctx context.Context, check *interoplab.CheckContext, links [
 		if _, err := query(ctx, lab, trafficPeer, pingCommand, "-n", "-c", "1", "-W", "3", link.Address); err != nil {
 			return fmt.Errorf("traffic peer to %s: %w", link.Address, err)
 		}
-		beforeText, err := cli(ctx, lab, showCommand, "interface", owner.Name)
+		beforeText, err := productCLI(ctx, lab, showCommand, "interface", owner.Name)
 		if err != nil {
 			return err
 		}
@@ -552,7 +528,7 @@ func productTraffic(ctx context.Context, check *interoplab.CheckContext, links [
 		if _, err := query(ctx, lab, clientPeer, pingCommand, "-n", "-c", "2", "-W", "3", "-I", link.Address, traffic); err != nil {
 			return fmt.Errorf("subscriber %s to traffic peer: %w", link.Address, err)
 		}
-		afterText, err := cli(ctx, lab, showCommand, "interface", owner.Name)
+		afterText, err := productCLI(ctx, lab, showCommand, "interface", owner.Name)
 		if err != nil {
 			return err
 		}
@@ -584,7 +560,7 @@ func productTraffic(ctx context.Context, check *interoplab.CheckContext, links [
 		if err := productMTURefusal(result.Stdout + result.Stderr); err != nil {
 			return err
 		}
-		return checkIndependentMTU(ctx, lab, links[0].Name)
+		return checkIndependentMTUOn(ctx, lab, links[0].Name, productCLIPath)
 	}
 	return nil
 }
@@ -625,7 +601,7 @@ func productRoutesGone(ctx context.Context, lab interoplab.CheckerLab, rows []pr
 // IPv4 table, each prefix written as format_fib_entry prints it.
 func productPrefixesGone(ctx context.Context, lab interoplab.CheckerLab, description string, prefixes []string) error {
 	_, _, err := interoplab.Wait(ctx, productWait(description), func(ctx context.Context) (string, error) {
-		return cli(ctx, lab, showCommand, "ip", "fib")
+		return productCLI(ctx, lab, showCommand, "ip", "fib")
 	}, func(output string) bool {
 		// A positive default-route control proves the native table was read.
 		// Blank output or an unknown command cannot prove withdrawal.

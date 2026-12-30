@@ -17,7 +17,11 @@ import (
 // A smaller VPP limit separates its enforcement from the client's 1492-byte
 // limit. Restore even a failed set: its transport may have lost the answer
 // after VPP applied the change.
-func checkIndependentMTU(ctx context.Context, lab interoplab.CheckerLab, device string) (err error) {
+func checkIndependentMTU(ctx context.Context, lab interoplab.CheckerLab, device string) error {
+	return checkIndependentMTUOn(ctx, lab, device, vppCLIPath)
+}
+
+func checkIndependentMTUOn(ctx context.Context, lab interoplab.CheckerLab, device, cliSocket string) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, controlCommandBudget)
 	defer cancel()
 	output, err := query(ctx, lab, clientPeer, "ip", "-j", "link", showCommand, "dev", device)
@@ -27,24 +31,24 @@ func checkIndependentMTU(ctx context.Context, lab interoplab.CheckerLab, device 
 	if err := independentClientMTU(output, device); err != nil {
 		return err
 	}
-	if err := requireVPPIP4MTU(ctx, lab, 1492); err != nil {
+	if err := requireVPPIP4MTUOn(ctx, lab, 1492, cliSocket); err != nil {
 		return err
 	}
 	defer func() {
 		restoreCtx, restoreCancel := context.WithTimeout(context.WithoutCancel(ctx), controlCommandBudget)
 		defer restoreCancel()
-		_, restoreErr := cli(restoreCtx, lab, "set", interfaceKeyword, mtuToken, "ip4", "1492", sessionInterface)
+		_, restoreErr := query(restoreCtx, lab, vppPeer, vppctlCommand, "-s", cliSocket, "set", interfaceKeyword, mtuToken, "ip4", "1492", sessionInterface)
 		if restoreErr == nil {
-			restoreErr = requireVPPIP4MTU(restoreCtx, lab, 1492)
+			restoreErr = requireVPPIP4MTUOn(restoreCtx, lab, 1492, cliSocket)
 		}
 		if restoreErr != nil {
 			err = errors.Join(err, fmt.Errorf("restore VPP session MTU to 1492: %w", restoreErr))
 		}
 	}()
-	if _, err = cli(ctx, lab, "set", interfaceKeyword, mtuToken, "ip4", "1400", sessionInterface); err != nil {
+	if _, err = query(ctx, lab, vppPeer, vppctlCommand, "-s", cliSocket, "set", interfaceKeyword, mtuToken, "ip4", "1400", sessionInterface); err != nil {
 		return err
 	}
-	if err := requireVPPIP4MTU(ctx, lab, 1400); err != nil {
+	if err := requireVPPIP4MTUOn(ctx, lab, 1400, cliSocket); err != nil {
 		return err
 	}
 	if _, err = query(ctx, lab, trafficPeer, pingCommand, "-n", "-c", "1", "-W", "3", "-M", "do", "-s", "1372", peerAddress); err != nil {
@@ -91,8 +95,8 @@ func independentClientMTU(output, device string) error {
 
 // Pinned format_vnet_sw_interface_mtu prints L3/IP4/IP6/MPLS in one field.
 // Exactly one named row must contain the requested IP4 value.
-func requireVPPIP4MTU(ctx context.Context, lab interoplab.CheckerLab, wanted int) error {
-	output, err := cli(ctx, lab, showCommand, interfaceKeyword, sessionInterface)
+func requireVPPIP4MTUOn(ctx context.Context, lab interoplab.CheckerLab, wanted int, cliSocket string) error {
+	output, err := query(ctx, lab, vppPeer, vppctlCommand, "-s", cliSocket, showCommand, interfaceKeyword, sessionInterface)
 	if err != nil {
 		return err
 	}

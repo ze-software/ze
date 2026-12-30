@@ -34,11 +34,14 @@ const productVLANAccess = "host-eth0.100"
 // by spec-pppoe-vpp-dataplane; add them back once that row is fixed.
 func TestProductConfigsValidate(t *testing.T) {
 	framed := framedAuth("198.19.40.3", "198.19.40.5")
+	rate := rateAuth("198.19.40.6", "198.19.40.5")
 	for name, config := range map[string]string{
 		"plain":     productConfig(hostAccessInterface, ""),
 		"namespace": productConfig(hostAccessInterface, controlNamespace),
 		"vlan":      productConfig(productVLANAccess, ""),
 		"framed":    productConfigWith(hostAccessInterface, "", framed),
+		"restart":   productConfigExtra(hostAccessInterface, "", productLocalAuth, productRecoveryVPP+"\n", "", ""),
+		"rate":      productConfigExtra(hostAccessInterface, "", rate, "", ratePPPoEExtra, ratePolicyTop),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := configcli.ValidateContent(config, "product-"+name); err != nil {

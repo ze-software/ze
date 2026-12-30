@@ -53,15 +53,19 @@ const (
 // productFramedPlan is the plain single-client product topology with a
 // FreeRADIUS peer that authenticates alice and returns one Framed-Route.
 func productFramedPlan(root, work, suffix string) (interoplab.ScenarioPlan, error) {
+	return productRADIUSPlan(root, work, suffix, "pppoe-vpp-ze-ac-radius-framed-route", checkProductFramed, framedUsers(), "radius")
+}
+
+func productRADIUSPlan(root, work, suffix, name string, checker func(context.Context, *interoplab.CheckContext) error, usersContent, filePrefix string) (interoplab.ScenarioPlan, error) {
 	plan := productPlan(root, work, suffix, modePlain, 1)
-	plan.Source.Name = "pppoe-vpp-ze-ac-radius-framed-route"
-	plan.Source.Checker = checkProductFramed
-	clients := filepath.Join(work, "radius-clients.conf")
+	plan.Source.Name = name
+	plan.Source.Checker = checker
+	clients := filepath.Join(work, filePrefix+"-clients.conf")
 	if err := os.WriteFile(clients, []byte(framedClients(plan.Network.Candidates)), 0o644); err != nil { //nolint:gosec // FreeRADIUS reads it as its unprivileged user
 		return plan, err
 	}
-	users := filepath.Join(work, "radius-users")
-	if err := os.WriteFile(users, []byte(framedUsers()), 0o644); err != nil { //nolint:gosec // FreeRADIUS reads it as its unprivileged user
+	users := filepath.Join(work, filePrefix+"-users")
+	if err := os.WriteFile(users, []byte(usersContent), 0o644); err != nil { //nolint:gosec // FreeRADIUS reads it as its unprivileged user
 		return plan, err
 	}
 	// The subscriber lab's virtual server and detail module answer
@@ -69,7 +73,7 @@ func productFramedPlan(root, work, suffix string) (interoplab.ScenarioPlan, erro
 	// accounting, so this lab declares no second copy of either.
 	shared := filepath.Join(root, "test", "interop-radius-subscriber")
 	plan.Peers = append(plan.Peers, interoplab.PeerConfig{
-		Name: radiusPeer, Container: "ze-vpp-pppoe-radius-product-" + suffix, Image: interoplab.FreeRADIUSImageName, Host: radiusHost,
+		Name: radiusPeer, Container: "ze-vpp-pppoe-" + filePrefix + "-product-" + suffix, Image: interoplab.FreeRADIUSImageName, Host: radiusHost,
 		Mounts: []interoplab.Mount{
 			{Source: clients, Target: "/etc/raddb/clients.conf", ReadOnly: true},
 			{Source: filepath.Join(shared, "site-default"), Target: "/etc/raddb/sites-enabled/default", ReadOnly: true},
@@ -232,12 +236,12 @@ func framedNAS(ctx context.Context, check *interoplab.CheckContext) (string, err
 // timeout re-reads the entry once, so the failure names what VPP holds.
 func waitFramedRoute(ctx context.Context, lab interoplab.CheckerLab, session string) error {
 	_, _, err := interoplab.Wait(ctx, productWait("framed route through the session"), func(ctx context.Context) (string, error) {
-		return cli(ctx, lab, showCommand, "ip", "fib", framedDestination)
+		return productCLI(ctx, lab, showCommand, "ip", "fib", framedDestination)
 	}, func(output string) bool { return productFramedRoute(output, session) == nil })
 	if err == nil {
 		return nil
 	}
-	output, readErr := cli(ctx, lab, showCommand, "ip", "fib", framedDestination)
+	output, readErr := productCLI(ctx, lab, showCommand, "ip", "fib", framedDestination)
 	if readErr != nil {
 		return errors.Join(err, readErr)
 	}
@@ -294,7 +298,7 @@ func framedTraffic(ctx context.Context, check *interoplab.CheckContext, link pro
 	if _, err := query(ctx, lab, trafficPeer, pingCommand, "-n", "-c", "1", "-W", "3", framedSubscriber); err != nil {
 		return fmt.Errorf("traffic peer to framed %s: %w", framedSubscriber, err)
 	}
-	beforeText, err := cli(ctx, lab, showCommand, "interface", session)
+	beforeText, err := productCLI(ctx, lab, showCommand, "interface", session)
 	if err != nil {
 		return err
 	}
@@ -305,7 +309,7 @@ func framedTraffic(ctx context.Context, check *interoplab.CheckContext, link pro
 	if _, err := query(ctx, lab, trafficPeer, pingCommand, "-n", "-c", "2", "-W", "3", framedSubscriber); err != nil {
 		return fmt.Errorf("traffic peer to framed %s: %w", framedSubscriber, err)
 	}
-	afterText, err := cli(ctx, lab, showCommand, "interface", session)
+	afterText, err := productCLI(ctx, lab, showCommand, "interface", session)
 	if err != nil {
 		return err
 	}

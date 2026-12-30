@@ -19,11 +19,13 @@ type productStartLab struct {
 	interoplab.CheckerLab
 	peer string
 	argv []string
+	env  []interoplab.EnvironmentVariable
 }
 
-func (lab *productStartLab) ExecDetached(_ context.Context, peer string, argv []string, _ []interoplab.EnvironmentVariable) error {
+func (lab *productStartLab) ExecDetached(_ context.Context, peer string, argv []string, env []interoplab.EnvironmentVariable) error {
 	lab.peer = peer
 	lab.argv = argv
+	lab.env = env
 	return nil
 }
 
@@ -72,5 +74,17 @@ func TestProductStartKeepsTheStoreOffTheEvidenceShare(t *testing.T) {
 	}
 	if !strings.Contains(lab.argv[2], "> /evidence/product-ze.log") {
 		t.Fatalf("daemon log left the evidence directory: %s", lab.argv[2])
+	}
+	wantEnv := map[string]string{
+		"ZE_FOLDER":           productFolderTarget,
+		"ZE_TEST_VPP_SYSTEMD": "off",
+	}
+	for _, entry := range lab.env {
+		if want, ok := wantEnv[entry.Name]; ok && entry.Value == want {
+			delete(wantEnv, entry.Name)
+		}
+	}
+	if len(wantEnv) > 0 {
+		t.Fatalf("daemon start missing managed-VPP env %v in %+v", wantEnv, lab.env)
 	}
 }

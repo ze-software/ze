@@ -37,12 +37,16 @@ const (
 	productSuiteIPv6
 	// productSuiteFramed is one RADIUS subscriber with a non-peer Framed-Route.
 	productSuiteFramed
+	// productSuiteRestart proves Ze drains sessions and recovers after VPP SIGKILL.
+	productSuiteRestart
+	// productSuiteRate proves initial policy shaper and RADIUS CoA VPP policer updates.
+	productSuiteRate
 )
 
 // images names the registered images a suite's peers run.
 func (suite productSuite) images() []string {
 	names := []string{buildvpp.ImageName, clientImage}
-	if suite == productSuiteFramed {
+	if suite == productSuiteFramed || suite == productSuiteRate {
 		names = append(names, interoplab.FreeRADIUSImageName)
 	}
 	return names
@@ -68,6 +72,14 @@ func (suite productSuite) plans(root, work string) ([]interoplab.ScenarioPlan, e
 			return nil, err
 		}
 		plans = append(plans, plan)
+	case productSuiteRestart:
+		plans = append(plans, productRestartPlan(root, work, pid+"-restart"))
+	case productSuiteRate:
+		plan, err := productRatePlan(root, work, pid+"-rate")
+		if err != nil {
+			return nil, err
+		}
+		plans = append(plans, plan)
 	case productSuiteUnspecified:
 		return nil, errors.New("BUG: product run names no acceptance suite")
 	}
@@ -89,7 +101,7 @@ func runProductSuite(ctx context.Context, root, image string, suite productSuite
 			report.Code = 1
 		}
 	}()
-	if err := os.WriteFile(filepath.Join(work, "startup.conf"), []byte(startupConfig), 0o600); err != nil {
+	if err := prepareProductBundle(root, work); err != nil {
 		return setupFailure(err)
 	}
 	relative, err := filepath.Rel(root, work)
@@ -176,10 +188,13 @@ func productPlan(root, work, suffix string, mode mechanismMode, count int) inter
 		if plan.Peers[index].Name != vppPeer {
 			continue
 		}
+		plan.Peers[index].Capabilities = []string{networkAdminCapability, "NET_RAW", "SYS_ADMIN"}
+		plan.Peers[index].WritableNetSysctl = true
 		plan.Peers[index].Mounts = append(plan.Peers[index].Mounts,
 			interoplab.Mount{Source: filepath.Join(work, "ze"), Target: "/product/ze", ReadOnly: true},
-			interoplab.Mount{Source: filepath.Join(work, "le"), Target: productHelper, ReadOnly: true})
-		plan.Peers[index].LogFiles = []string{vppEvidenceLog, "/evidence/vpp-start.log", "/evidence/product-ze.log", "/evidence/product-cp.log", "/evidence/product-discovery.log"}
+			interoplab.Mount{Source: filepath.Join(work, "le"), Target: productHelper, ReadOnly: true},
+			interoplab.Mount{Source: filepath.Join(work, "folder"), Target: productFolderTarget, ReadOnly: true})
+		plan.Peers[index].LogFiles = []string{productVPPLog, "/evidence/product-ze.log", "/evidence/product-cp.log", "/evidence/product-discovery.log"}
 		// VPP keeps its sessions, interfaces and the API calls Ze made only
 		// in memory, so a failed product run asks it for them.
 		plan.Peers[index].DiagnosticCommands = productVPPDiagnostics
@@ -198,12 +213,21 @@ func productConfig(access, namespace string) string {
 // productConfigWith is the product daemon configuration with auth as the
 // l2tp authentication block, which PPPoE subscribers share.
 func productConfigWith(access, namespace, auth string) string {
+	return productConfigExtra(access, namespace, auth, "", "", "")
+}
+
+func productConfigExtra(access, namespace, auth, vppExtra, pppoeExtra, topExtra string) string {
 	return fmt.Sprintf(`%s
 vpp {
  enabled true;
- api-socket /run/vpp/api.sock;
- stats { socket-path /run/vpp/stats.sock; }
+ api-socket %s;
+ stats { socket-path %s; }
  lcp { enabled true; netns %q; }
+ cpu { poll-sleep 1ms; }
+ memory { main-heap 64M; buffers 1024; hugepage-size default; }
+ plugins { dpdk false; af-packet true; }
+ startup-cli-file %s;
+ %s
 }
 pppoe {
  enabled true;
@@ -213,26 +237,27 @@ pppoe {
  max-sessions 100;
  padi-rate-limit 1000;
  interface %s { }
+ %s
 }
 l2tp {
  %s
  pool { ipv4 { gateway 10.20.0.1; start 10.20.0.2; end 10.20.0.102;
  dns-primary 192.0.2.53; dns-secondary 192.0.2.54; } }
 }
+%s
 environment {
  api-server { token %q; rest { enabled true; server main { ip 127.0.0.1; port 9099; } } }
 }
-`, productInterfaces(access), namespace, access, auth, productToken)
+`, productInterfaces(access), productAPISocket, productStatsSocket, namespace, productPortsCLI, vppExtra, access, pppoeExtra, auth, topExtra, productToken)
 }
 
 // productInterfaces is the interface section that declares access, because
 // Ze refuses a PPPoE access interface the config does not declare. access is
-// the VPP name prepareProduct answers: the af_packet interface host-eth0, or
-// its VLAN 100 sub-interface host-eth0.100, which a unit with that vlan-id
-// declares. The lab creates both in VPP before Ze starts, and Ze adopts them:
-// with no mtu and no unit of its own, the entry only sets host-eth0 up and
-// leaves the address the lab gave it, and a VLAN unit whose device already
-// exists is kept, never recreated (desiredState, applyConfigPass).
+// the VPP name prepareProduct writes into ports.cli: the af_packet interface
+// host-eth0, or its VLAN 100 sub-interface host-eth0.100, which a unit with
+// that vlan-id declares. Ze's managed VPP creates host-eth0 via ports.cli and
+// iface/vpp adopts it, creates its LCP TAP pair, and creates host-eth0.100
+// plus its LCP pair in VLAN mode.
 func productInterfaces(access string) string {
 	parent, vlanID, vlan := strings.Cut(access, ".")
 	var text textbuf.Buffer
@@ -244,10 +269,9 @@ func productInterfaces(access string) string {
 }
 
 // productVPPDiagnostics are the VPP CLI answers a failed product run prints:
-// the PPPoE sessions and interfaces VPP holds, and the trace of the API
-// messages Ze sent (startupConfig turns api-trace on).
+// the PPPoE sessions and interfaces VPP holds, and the VPP API trace.
 var productVPPDiagnostics = [][]string{
-	{vppctlCommand, "-s", vppCLIPath, showCommand, "pppoe", "session"},
-	{vppctlCommand, "-s", vppCLIPath, showCommand, interfaceKeyword},
-	{vppctlCommand, "-s", vppCLIPath, "api", "trace", "dump"},
+	{vppctlCommand, "-s", productCLIPath, showCommand, "pppoe", "session"},
+	{vppctlCommand, "-s", productCLIPath, showCommand, interfaceKeyword},
+	{vppctlCommand, "-s", productCLIPath, "api", "trace", "dump"},
 }
