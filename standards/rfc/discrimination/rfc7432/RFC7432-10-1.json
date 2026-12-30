@@ -5,21 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/evpn/rfc7432_ip_length_send_test.go::TestRFC7432MACIPSenderUsesBitLengths",
     "unit-sha": "c509c164495c4b70",
     "claim-sha": "c84d75e5e359141b",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::NewEVPNType2",
-    "producer-sha": "45ab51468c3c8c81",
-    "break": "body of NewEVPNType2 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7432-10-1",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNIPAddressLength",
-    "unit-sha": "0d715d329a8f5268",
-    "claim-sha": "f29558575f9b2e7d",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::parseEVPNType2",
-    "producer-sha": "f19a9242edb113a1",
-    "break": "body of parseEVPNType2 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::EVPNType2.WriteTo",
+    "producer-sha": "b3756fed677e52c9",
+    "break": "line 464: \"= 32, 4\" -\u003e \"= 4, 4\""
   },
   {
     "rid": "RFC7432-10-1",
@@ -27,9 +16,20 @@
     "unit": "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNIPAddressLength",
     "unit-sha": "0d715d329a8f5268",
     "claim-sha": "bfe30cf51a9a73e8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::parseEVPNType2",
     "producer-sha": "f19a9242edb113a1",
-    "break": "body of parseEVPNType2 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 432: \"return nil, ErrEVPNInvalidAddress\" -\u003e \"e.ip = netip.Addr{}\""
+  },
+  {
+    "rid": "RFC7432-10-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNIPAddressLength",
+    "unit-sha": "0d715d329a8f5268",
+    "claim-sha": "f29558575f9b2e7d",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::parseEVPNType2",
+    "producer-sha": "f19a9242edb113a1",
+    "break": "line 421: \"case 128:\" -\u003e \"case 16:\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go::TestRFC7432ESILabelRedundancyAccepted",
     "unit-sha": "23bac433f37bf175",
     "claim-sha": "7731e467627b9403",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_evpn.go::checkESILabelRedundancy",
     "producer-sha": "e75efcfd73538646",
-    "break": "body of checkESILabelRedundancy replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 364: \"if !singleActive\" -\u003e \"if singleActive\""
   },
   {
     "rid": "RFC7432-8.2.1-7",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go::TestRFC7432ESILabelRedundancyRefused",
     "unit-sha": "a2f9fefdbc66c541",
     "claim-sha": "adf8909704064d5c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_evpn.go::checkESILabelRedundancy",
     "producer-sha": "e75efcfd73538646",
-    "break": "body of checkESILabelRedundancy replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 364: \"if !singleActive\" -\u003e \"if false\""
   },
   {
     "rid": "RFC7432-8.2.1-7",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go::TestConfiguredEVPNRefusesPerESRedundancyMismatch",
     "unit-sha": "649eff6ea397f5a7",
     "claim-sha": "b5df9fbe6dea5bd8",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/nlri/evpn/config.go::parseConfigRoute",
-    "producer-sha": "53313daf322f4142",
-    "break": "body of parseConfigRoute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/evpn/encode.go::parseL2VPNArgs",
+    "producer-sha": "a0634af6006c423f",
+    "break": "line 320: \"message.EVPNRedundancySingleActive\" -\u003e \"message.EVPNRedundancyUnspecified\""
   },
   {
     "rid": "RFC7432-8.2.1-7",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go::TestOriginPerESRedundancyModeAccepted",
     "unit-sha": "bacdde6ae15e0438",
     "claim-sha": "0a068e17c409b6fa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_evpn.go::checkESILabelRedundancy",
     "producer-sha": "e75efcfd73538646",
-    "break": "body of checkESILabelRedundancy replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 364: \"if !singleActive\" -\u003e \"if singleActive\""
   },
   {
     "rid": "RFC7432-8.2.1-7",
@@ -49,9 +49,9 @@
     "unit": "internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go::TestOriginPerESRedundancyModeRefused",
     "unit-sha": "5d6fbd4e910774ce",
     "claim-sha": "fe5ce06a38f31a50",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_evpn.go::checkESILabelRedundancy",
     "producer-sha": "e75efcfd73538646",
-    "break": "body of checkESILabelRedundancy replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 364: \"if !singleActive\" -\u003e \"if false\""
   }
 ]

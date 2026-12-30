@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go::TestConfiguredEVPNIMETOriginatorIsNotNextHop",
     "unit-sha": "0d3ad798e36ebd41",
     "claim-sha": "26daf2ff2c6b3c29",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/evpn/config.go::parseConfigRoute",
     "producer-sha": "53313daf322f4142",
-    "break": "body of parseConfigRoute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 45: \"params.ExtCommunityBytes\" -\u003e \"params.ExtCommunityBytes[8:]\""
   },
   {
     "rid": "RFC7432-11.1-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go::TestConfiguredEVPNIMETRefusesMissingRouteTarget",
     "unit-sha": "73c9dfd3d8b4697e",
     "claim-sha": "5fa38a129b175136",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/nlri/evpn/config.go::parseConfigRoute",
-    "producer-sha": "53313daf322f4142",
-    "break": "body of parseConfigRoute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_build_evpn.go::ValidateEVPNOriginationMode",
+    "producer-sha": "73cef2878b31ebb9",
+    "break": "line 276: \"!hasRT\" -\u003e \"len(extCommunities) == 0\""
   },
   {
     "rid": "RFC7432-11.1-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go::TestOriginInclusiveMulticastIncludesRouteTarget",
     "unit-sha": "c6e75a37680e9741",
     "claim-sha": "403aa6eef7d081b2",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/update_build_evpn.go::ValidateEVPNOriginationMode",
-    "producer-sha": "73cef2878b31ebb9",
-    "break": "body of ValidateEVPNOriginationMode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_build_evpn.go::BuildEVPN",
+    "producer-sha": "e6326b91b5f22742",
+    "break": "line 150: \"p.ExtCommunityBytes\" -\u003e \"p.ExtCommunityBytes[8:]\""
   },
   {
     "rid": "RFC7432-11.1-3",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go::TestOriginInclusiveMulticastRefusesMissingRouteTarget",
     "unit-sha": "adaa4e88cb741cc6",
     "claim-sha": "e3d60484ee5f74fc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_evpn.go::ValidateEVPNOriginationMode",
     "producer-sha": "73cef2878b31ebb9",
-    "break": "body of ValidateEVPNOriginationMode replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 276: \"!hasRT\" -\u003e \"len(extCommunities) == 0\""
   }
 ]
