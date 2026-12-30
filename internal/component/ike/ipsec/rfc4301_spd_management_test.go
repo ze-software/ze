@@ -95,12 +95,12 @@ func TestRFC4301SPDRefusesADispositionItDoesNotCarry(t *testing.T) {
 }
 
 // VALIDATES: RFC4301-4.4.1-7. The management interface is the vpn ipsec policy list: an
-// entry an administrator writes there is read into the SPD model with its order, its
-// direction, its protocol and its selectors, and a second write of the same list with
-// the entry gone removes it from the model.
-// PREVENTS: an SPD whose entries can be installed but not managed, which is a database
-// without an interface.
-// RFC requirement: RFC4301-4.4.1-7 positive -- an entry written under vpn ipsec policy is read into the SPD with every field the operator set, and its removal removes it.
+// entry an administrator writes there is read into the SPD model with its action, its
+// order, its direction, its protocol and its selectors, and the model of a list that
+// names another entry holds that one and not this.
+// PREVENTS: an entry an administrator writes that is read with another action, order or
+// selector than the one written.
+// RFC requirement: RFC4301-4.4.1-7 positive -- an entry written under vpn ipsec policy is read into the SPD model with the action, order, direction, protocol, prefixes and port the operator set, and a list that names another entry yields that entry and not this one.
 func TestRFC4301SPDIsManagedThroughTheConfiguration(t *testing.T) {
 	tree := spdTree("mgmt",
 		map[string]string{"action": "bypass", "order": "500", "direction": "out", "protocol": "6"},
@@ -113,6 +113,9 @@ func TestRFC4301SPDIsManagedThroughTheConfiguration(t *testing.T) {
 	p, ok := cfg.Policies["mgmt"]
 	if !ok {
 		t.Fatalf("the policy list parsed no entry named mgmt; got %v", cfg.Policies)
+	}
+	if p.Action != dataplane.SPActionBypass {
+		t.Fatalf("entry action = %v, want bypass", p.Action)
 	}
 	if p.Order != 500 || p.Direction != SPDDirOut || p.Protocol != 6 {
 		t.Fatalf("entry = order %d direction %v protocol %d, want 500 out 6", p.Order, p.Direction, p.Protocol)
@@ -127,14 +130,17 @@ func TestRFC4301SPDIsManagedThroughTheConfiguration(t *testing.T) {
 		t.Fatalf("a well-formed entry was refused: %v", err)
 	}
 
-	// Management is a two-way street: the list without the entry has no entry.
-	empty, err := ParseIPsecConfig(spdTree("other", map[string]string{"action": "discard"},
+	// A list that names another entry holds that entry and not this one.
+	next, err := ParseIPsecConfig(spdTree("other", map[string]string{"action": "discard"},
 		map[string]string{"prefix": "192.0.2.0/24"}, map[string]string{"prefix": "198.51.100.0/24"}))
 	if err != nil {
 		t.Fatalf("ParseIPsecConfig: %v", err)
 	}
-	if _, still := empty.Policies["mgmt"]; still {
-		t.Fatal("an entry absent from the list is still in the SPD")
+	if _, held := next.Policies["other"]; !held {
+		t.Fatalf("the second list parsed no entry named other; got %v", next.Policies)
+	}
+	if _, still := next.Policies["mgmt"]; still {
+		t.Fatal("an entry absent from the list is in the model")
 	}
 }
 

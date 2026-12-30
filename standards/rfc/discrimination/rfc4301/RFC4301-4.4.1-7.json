@@ -2,6 +2,17 @@
   {
     "rid": "RFC4301-4.4.1-7",
     "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc4301_spd_delete_test.go::TestRFC4301DeletedOperatorEntryLeavesTheDataplane",
+    "unit-sha": "aab93b6ad897c93d",
+    "claim-sha": "e4e5b6ea48ea5cc7",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/spd_policy.go::removeReplacedSPDPolicies",
+    "producer-sha": "f2f0b20b4bd9c76d",
+    "break": "line 761: \"ok \u0026\u0026 spdPolicySame(previous[name], current)\" -\u003e \"!ok || spdPolicySame(previous[name], current)\""
+  },
+  {
+    "rid": "RFC4301-4.4.1-7",
+    "polarity": "positive",
     "unit": "internal/component/ike/engine/rfc4301_spd_edit_integration_linux_test.go::TestRFC4301DiscardHoldsAcrossAnEditedEntry",
     "unit-sha": "fe7e2dcf2ce8b2ab",
     "claim-sha": "26726a2de19ab9c0",
@@ -36,8 +47,8 @@
     "rid": "RFC4301-4.4.1-7",
     "polarity": "positive",
     "unit": "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDIsManagedThroughTheConfiguration",
-    "unit-sha": "9c701d7ef1abe2b7",
-    "claim-sha": "23f1818d3c289953",
+    "unit-sha": "660f71992ae98d25",
+    "claim-sha": "b4c9588375b3a304",
     "route": "mutant",
     "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
     "producer-sha": "b5912a8b71a5f565",
