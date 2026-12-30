@@ -6,6 +6,7 @@
 package cli
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -120,8 +121,9 @@ func entryKeys(ed *Editor, container, name string) []string {
 //
 // VALIDATES: spec-config-list-entry-insert AC-1, AC-2 in plain mode: the order
 // changes, the editor is dirty and the saved file holds the new order. A session
-// records the move as one pending change. A delta editor refuses with a fix,
-// because it does not record a move yet.
+// records the move as one pending change. A delta editor, which an API session has,
+// refuses it (C-3), and the fix is the line that moves the entry in the
+// configuration editor.
 // PREVENTS: a move held in the tree alone, which the commit would lose without
 // a word.
 func TestEditorInsertListEntry(t *testing.T) {
@@ -181,21 +183,26 @@ func TestEditorInsertListEntry(t *testing.T) {
 		configPath := writeTestConfig(t, insertPeersConfig)
 		ed := openDeltaEditor(t, newTestTreeStore(t, configPath), configPath)
 		err := ed.InsertListEntry(bgp, "peer", "mike", config.InsertBefore, "zulu")
-		require.ErrorContains(t, err, "cannot move an entry of peer yet")
-		assert.Equal(t, "fix: top show bgp peer", lastLine(err.Error()), "the line changes nothing when it is pasted alone")
+		require.ErrorContains(t, err, "insert refused: an API session cannot move an entry of peer.")
+		assert.Equal(t, "fix: top insert bgp peer mike before zulu", lastLine(err.Error()))
+		assert.ErrorContains(t, err, "it does not record a move, so the new order would be lost")
+		assert.ErrorContains(t, err, "in the configuration editor, in the terminal or in the browser, and commit there")
 		assert.NotContains(t, err.Error(), "delete")
 		assert.Equal(t, start, entryKeys(ed, "bgp", "peer"))
 		assert.False(t, ed.Dirty())
 	})
 }
 
-// TestDeltaInsertEntryCommits moves a firewall term in a delta editor while
-// another commit adds a term.
+// TestDeltaInsertEntryRecordsNothing asks an API session to move a firewall term, in a
+// list where the order decides what the firewall does. The session goes on with another
+// change, after another session added a term to that list and committed.
 //
-// VALIDATES: spec-config-list-entry-insert AC-15: the committed list holds the
-// move and the other commit's term.
-// PREVENTS: a delta commit that drops the move or the concurrent term.
-func TestDeltaInsertEntryCommits(t *testing.T) {
+// VALIDATES: spec-config-list-entry-insert C-3: the refused move is in no record. The
+// commit succeeds and publishes the other change, the term of the other session and the
+// order as it was, read from the store by a new editor.
+// PREVENTS: a refused move that the commit of the session applies, or that makes it
+// drop the term that was added meanwhile.
+func TestDeltaInsertEntryRecordsNothing(t *testing.T) {
 	configPath := writeTestConfig(t, `firewall {
   table wan {
     family inet
@@ -212,27 +219,38 @@ func TestDeltaInsertEntryCommits(t *testing.T) {
 }
 `)
 	store := newTestTreeStore(t, configPath)
-	mover := openDeltaEditor(t, store, configPath)
-	other := openDeltaEditor(t, store, configPath)
+	ed, other := openDeltaEditor(t, store, configPath), openDeltaEditor(t, store, configPath)
 	chain := []string{"firewall", "table", "wan", "chain", "input"}
 
-	require.NoError(t, mover.InsertListEntry(chain, "term", "c", config.InsertBefore, "a"))
-	require.NoError(t, other.CreateEntry([]string{"firewall", "table", "wan", "chain", "input", "term", "d"}))
-	require.NoError(t, other.SetValue([]string{"firewall", "table", "wan", "chain", "input", "term", "d", "then"}, "accept", "true"))
+	require.Error(t, ed.InsertListEntry(chain, "term", "c", config.InsertBefore, "a"))
+	assert.Empty(t, ed.deltaOps, "the refused move is recorded")
+
+	require.NoError(t, other.CreateEntry(slices.Concat(chain, []string{"term", "d"})))
+	require.NoError(t, other.SetValue(slices.Concat(chain, []string{"term", "d", "then"}), "accept", "true"))
 	origin := sourceaccess.LocalCommitOrigin()
 	_, err := other.CommitDelta(origin, nil)
 	require.NoError(t, err)
-	_, err = mover.CommitDelta(origin, nil)
+	require.NoError(t, ed.SetValue(slices.Concat(chain, []string{"term", "b", "then"}), "counter", "true"))
+	_, err = ed.CommitDelta(origin, nil)
 	require.NoError(t, err)
 
 	committed, err := NewEditorWithStorage(store, configPath)
 	require.NoError(t, err)
 	defer committed.Close() //nolint:errcheck,gosec // Best effort cleanup
+	list := committed.WalkPath(chain)
+	require.NotNil(t, list)
 	var terms []string
-	for _, term := range committed.WalkPath(chain).GetListOrdered("term") {
+	for _, term := range list.GetListOrdered("term") {
 		terms = append(terms, term.Key)
 	}
-	assert.Equal(t, []string{"c", "a", "b", "d"}, terms)
+	assert.Equal(t, []string{"a", "b", "c", "d"}, terms)
+	for name, leaf := range map[string]string{"b": "counter", "d": "accept"} {
+		then := committed.WalkPath(slices.Concat(chain, []string{"term", name, "then"}))
+		require.NotNil(t, then, name)
+		got, _ := then.Get(leaf)
+		assert.Equal(t, "true", got, name+" "+leaf)
+	}
+	assertNoChangeFiles(t, store, configPath)
 }
 
 // TestInsertFormChosenBySchema types insert on each kind of path.
@@ -737,6 +755,52 @@ func TestInsertEntryMultiKeyList(t *testing.T) {
 	_, err = m.dispatchCommand("insert insert-probe link a zone blue after a zone red")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"b", "a zone red", "a zone blue"}, links())
+}
+
+// TestInsertEntryMultiKeySaved moves entries of a list whose key has two leaves, in a
+// session, and follows the order from the screen to the committed file.
+//
+// VALIDATES: spec-config-list-entry-insert A-1 and AC-12 for a key of several leaves:
+// the draft of two saves and the committed file show the order of the screen, also
+// for an entry that the session made.
+// PREVENTS: a recorded move that names an entry by its first key value alone, and one
+// that a save or a commit loses.
+func TestInsertEntryMultiKeySaved(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  []string
+	}{
+		{
+			"beside one of two that share a first value",
+			[]string{"insert insert-probe link b before a zone red"},
+			[]string{"a zone blue", "b", "a zone red"},
+		},
+		{
+			"before the one with the same first value",
+			[]string{"insert insert-probe link a zone red before a zone blue"},
+			[]string{"a zone red", "a zone blue", "b"},
+		},
+		{
+			"made in the session",
+			[]string{"set insert-probe link c zone red note made", "insert insert-probe link c zone red after a zone blue"},
+			[]string{"a zone blue", "c zone red", "a zone red", "b"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(yangtest.UseModule(t, "ze-insert-probe-conf.yang", insertProbe))
+			ed := openInsertSession(t, insertProbeConfig)
+			m, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
+			require.NoError(t, err)
+			require.Equal(t, []string{"a zone blue", "a zone red", "b"}, entryKeys(ed, "insert-probe", "link"))
+			for _, line := range tc.lines {
+				_, err := m.dispatchCommand(line)
+				require.NoError(t, err, line)
+			}
+			insertRequireSaved(t, ed, tc.want, "insert-probe", "link")
+			insertRequireCommitted(t, ed, tc.want, "insert-probe", "link")
+		})
+	}
 }
 
 // TestInsertEntryRepeatedKey moves entries of a list that holds one key twice.

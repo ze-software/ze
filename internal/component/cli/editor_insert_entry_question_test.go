@@ -217,6 +217,7 @@ func TestInsertEntryLiveConflict(t *testing.T) {
 		{"a deletion", []string{"delete zulu"}, []string{"LIVE bgp peer zulu: you=insert bgp peer zulu before alpha"}},
 		{"a rename", []string{"rename zulu yankee"}, []string{"alice renames bgp peer zulu to bgp peer yankee"}},
 		{"a copy onto the name", []string{"delete zulu", "copy mike zulu"}, []string{"alice copies bgp peer mike to bgp peer zulu"}},
+		{"a rename onto the name", []string{"delete zulu", "rename mike zulu"}, []string{"alice renames bgp peer mike to bgp peer zulu"}},
 		{"another move after the same one", []string{"move zulu before alpha", "move zulu after oscar"}, []string{"insert bgp peer zulu before alpha", "insert bgp peer zulu after oscar"}},
 		{"the same move", []string{"move zulu before alpha"}, nil},
 		{"a setting inside", []string{"set zulu"}, nil},
@@ -264,6 +265,47 @@ func TestInsertEntryLiveConflict(t *testing.T) {
 			assert.Equal(t, []string{"alpha", "zulu", "oscar", "x", "mike"}, insertPeers(t, ed))
 		})
 	})
+}
+
+// TestInsertEntryColleagueCommitsFirst moves a peer and does not commit it, and the
+// colleague who also changed that peer commits first.
+//
+// VALIDATES: spec-config-list-entry-insert AC-9: whoever commits first gets the LIVE
+// question, with the insert of the other one in it. Forced, the commit of the
+// colleague takes that insert alone, and the one who typed it is told.
+// PREVENTS: R-2 from the other side: a colleague whose commit undoes a pending move
+// without a word.
+func TestInsertEntryColleagueCommitsFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		theirs []string
+		asks   string
+		want   []string
+	}{
+		{"another move", []string{"move zulu after oscar"}, "LIVE bgp peer zulu: you=insert bgp peer zulu after oscar", []string{"alpha", "mike", "oscar", "zulu"}},
+		{"a deletion", []string{"delete zulu"}, "LIVE bgp peer zulu: you=", []string{"alpha", "mike", "oscar"}},
+		{"a rename", []string{"rename zulu yankee"}, "you rename bgp peer zulu to bgp peer yankee", []string{"alpha", "mike", "yankee", "oscar"}},
+		{"a rename onto the name", []string{"delete zulu", "rename mike zulu"}, "you rename bgp peer mike to bgp peer zulu", []string{"alpha", "zulu", "oscar"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+				ed := openInsertSession(t, insertAskConfig)
+				other := creationReviewOther(t, ed)
+				insertRun(t, other, tc.theirs...)
+				insertRun(t, ed, "move zulu before alpha", "set oscar")
+				draftMarkerSave(t, ed, saves)
+
+				asked := questionRefused(t, other, staged)
+				for _, part := range []string{tc.asks, "insert bgp peer zulu before alpha", "thomas", "commit now force"} {
+					assert.Contains(t, asked, part)
+				}
+				questionForced(t, other, staged)
+				assert.Equal(t, tc.want, insertPeers(t, ed))
+				assert.Equal(t, []string{"set bgp peer oscar timer receive-hold-time"},
+					questionLeft(t, ed, questionColleague, "bgp peer zulu"))
+			})
+		})
+	}
 }
 
 // TestInsertEntryMovedByAnother commits a move after another commit changed the
@@ -685,9 +727,10 @@ func TestInsertEntryMeetsRenameOrCopy(t *testing.T) {
 // TestInsertEntryStandsAsAsked commits a move whose peer another commit put at the
 // same place.
 //
-// VALIDATES: spec-config-list-entry-insert Transformation Path step 7: the same move
-// asks nothing, on either side of the reference. It asks when the session moved the
-// reference first, because the peer then goes along to another place.
+// VALIDATES: spec-config-list-entry-insert AC-21 and Transformation Path step 7: the
+// same move asks nothing, on either side of the reference. It asks when the session
+// moved the reference first, or made another one of that name, because the peer then
+// goes along to another place.
 // PREVENTS: a question that every answer leaves the same, and one that is not asked.
 func TestInsertEntryStandsAsAsked(t *testing.T) {
 	t.Run("behind the reference", func(t *testing.T) {
@@ -709,6 +752,29 @@ func TestInsertEntryStandsAsAsked(t *testing.T) {
 			assert.Equal(t, []string{"mike", "oscar", "zulu", "alpha"}, insertPeers(t, ed))
 		})
 	})
+	for _, tc := range []struct {
+		name   string
+		typed  []string
+		forced []string
+	}{
+		{"the reference deleted and made again here", []string{"delete alpha", "set alpha"}, []string{"mike", "oscar", "zulu", "alpha"}},
+		{"the reference renamed, and another made under its name here", []string{"rename alpha bravo", "set alpha"}, []string{"bravo", "mike", "oscar", "zulu", "alpha"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+				ed := openInsertSession(t, insertAskConfig)
+				insertRun(t, ed, tc.typed...)
+				insertRun(t, ed, "move zulu before alpha")
+				require.Equal(t, tc.forced, insertOrder(ed.tree, ed.schema, "bgp", "peer"), "the screen")
+				draftMarkerSave(t, ed, saves)
+				insertCommitElsewhere(t, ed, "move zulu before alpha")
+				assert.Equal(t, staleHeading+insertAsked+"zulu stood after mike and now stands first"+insertAnswer,
+					questionRefused(t, ed, staged))
+				questionForced(t, ed, staged)
+				assert.Equal(t, tc.forced, insertPeers(t, ed))
+			})
+		})
+	}
 }
 
 // TestInsertEntryDiscardNamesCopies copies the moved peer, sets something in the

@@ -1238,7 +1238,7 @@ func (e *Editor) InsertListEntry(parentPath []string, listName, key, position, r
 		return e.writeThroughInsertEntry(parentPath, listName, key, position, ref)
 	}
 	if e.deltaTracking {
-		return insertNotRecorded(parentPath, listName)
+		return e.insertNotRecorded(parentPath, listName, key, position, ref)
 	}
 	target := e.tree
 	if len(parentPath) > 0 {
@@ -1254,16 +1254,22 @@ func (e *Editor) InsertListEntry(parentPath []string, listName, key, position, r
 	return nil
 }
 
-// insertNotRecorded refuses a list entry move in an editor that commits what it
-// recorded and cannot record a move. No line does the move there, so
-// the fix changes nothing: it shows the order the list keeps. It is written
-// behind `top` because the editor does not know the operator's position.
-func insertNotRecorded(parentPath []string, listName string) error {
-	fix := FixCommand{Verb: cmdShow, Args: slices.Concat(parentPath, []string{listName})}
+// insertNotRecorded refuses a list entry move in a delta editor, which only an API
+// session has (EnableDeltaTracking). The terminal and web editors do record a move,
+// so the fix is the line to type there. It is written behind `top`, because nobody
+// knows the position of that editor.
+func (e *Editor) insertNotRecorded(parentPath []string, listName, key, position, ref string) error {
+	words := func(entry string) []string { return []string{entry} }
+	if node := e.resolveListNode(parentPath, listName); node != nil {
+		words = func(entry string) []string { return config.ListKeyTokens(node, entry) }
+	}
+	fix := FixCommand{Verb: cmdInsert, Args: slices.Concat(
+		parentPath, []string{listName}, words(key), []string{position}, words(ref))}
 	return opererr.New(
-		"insert refused: this editor cannot move an entry of "+listName+" yet.",
-		"It commits the changes it recorded, and it does not record a move, so the new order would be lost. "+
-			"The list keeps its order, which the line below shows.",
+		"insert refused: an API session cannot move an entry of "+listName+".",
+		"An API session commits the changes it recorded, and it does not record a move, so the new order would be lost. "+
+			"The list keeps its order. To move the entry, type the line below in the configuration editor, "+
+			"in the terminal or in the browser, and commit there.",
 		cmdTop+" "+FrameFix(fix, nil))
 }
 
