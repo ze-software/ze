@@ -1,17 +1,17 @@
 {
-  "note": "Independent RFC 9830 Section 2.3 rejudgment retains enforced for ignoring sub-TLVs without explicitly defined applicability to the SR Policy SAFI; the same full sentence permits their removal during propagation. TestRFC9012MeaninglessSubTLVIgnoredNotRemoved proves the applicable Preference counter-control but is not the sole proof. TestRFC9830InapplicableSubTLVsIgnoredOnReceipt isolates well-framed VXLAN, Embedded Label Handling and UDP sub-TLVs on both SAFI 73 AFIs and requires exact no-action, intact MP_REACH and readable Preference. teForwardedAttrs traverses actual receive/cache/ForwardUpdate/Session output/downstream receipt with unchanged and MED-rebuilt cached forwarding. The corrected tag now describes those two cached modes rather than claiming the separate RS rail. applyTunnelEncap/tunnelTLVLayout ignore inapplicable semantics while retaining framing checks; Preference consumes only its applicable type. A native four-octet next hop on AFI-2 SR Policy remains legal under the independent wire-family contract. Preserving the bytes is a conforming choice, not a prohibition on the RFC\u2019s MAY removal. No SRPM, dataplane, full-RFC or fresh selective execution claim is made.",
+  "note": "Independent re-audit against RFC 9830 Section 2.3, session_tunnel_encap.go::applyTunnelEncap/tunnelTLVLayout, and attribute/tunnel_encap.go::TunnelTLV.Preference. RFC 9830 Section 2.3 requires sub-TLVs without explicitly defined applicability to SR Policy SAFI (including RFC 9012 sub-TLVs) to be ignored by the BGP speaker and permits removal during propagation (RFC9830-2.3-4 MAY). reactor/rfc9830_tunnel_receive_test.go::TestRFC9830InapplicableSubTLVsIgnoredOnReceipt isolates well-framed Embedded Label Handling (9), UDP Port (8), and VXLAN Encapsulation (1) sub-TLVs in Type 15 TLVs on both AFI 1/73 and AFI 2/73 through Session.enforceRFC7606 (asserting RFC7606ActionNone, intact MP_REACH_NLRI, and readable Preference 100) and teForwardedAttrs (raw and MED-rebuilt cached forwarding to downstream Session.processMessage, retaining bytes as a conforming choice under the Section 2.3 MAY), while sibling TestRFC9830TunnelTypeReceiveVerdicts rejects non-Type-15 TLVs as treat-as-withdraw. attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved builds raw wire bytes directly without teEncode, parses via ParseTunnelEncap, asserts TunnelTLV.Preference() ignores VXLAN Encapsulation (1) and matches the bare Preference 900 control, and distinguishes an applicable Preference change to 901. No SRPM, dataplane consumer, or RS-rail claim is made.",
   "requirement_sha": "58c3a539f651edbd",
   "tests": {
     "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9830InapplicableSubTLVsIgnoredOnReceipt": "141cfa423dd49573",
     "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9830InapplicableSubTLVsIgnoredOnReceipt#2": "141cfa423dd49573",
-    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved": "e8576a1ee12543a9",
-    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved#2": "e8576a1ee12543a9"
+    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved": "f985a868570408ff",
+    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved#2": "f985a868570408ff"
   },
   "units": {
     "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9830InapplicableSubTLVsIgnoredOnReceipt": "58b2ba0312cc9ecc",
     "internal/component/bgp/reactor/rfc9830_tunnel_receive_test.go::TestRFC9830InapplicableSubTLVsIgnoredOnReceipt#2": "58b2ba0312cc9ecc",
-    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved": "08d7f773742e8a39",
-    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved#2": "08d7f773742e8a39"
+    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved": "f111d8937aeba236",
+    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved#2": "f111d8937aeba236"
   },
   "verdict": "enforced"
 }

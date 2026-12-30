@@ -1,17 +1,17 @@
 {
-  "note": "Independent FinalTunnelRejudgment retained this allocated obligation; Main read RFC9012 full text, session_tunnel_encap.go::applyTunnelEncap/tunnelTLVLayout/tunnelEndpointValid, tunnel_encap.go codec producers and the real consumer. RFC9012 \u00a713 forbids removing a meaningless sub-TLV before distribution. UDP-in-GRE retains exact bytes through default and MED-rebuilt cached output and downstream delivery, with ActionNone and applicable/absent controls. Codec round trip supplements retention; constructed shorter encodings alone are not independent negative evidence. The separately owned13-16/13-17 consumer gaps remain unchanged. Actual consumer: internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong and teForwardedAttrs drive Session.processMessage, cache publication, ForwardUpdate, worker/socket output and downstream Session receipt. These are two cached export modes, not an independently exercised reactor-native RS rail; no absent attribute-driven tunnel-selection feature is credited.",
+  "note": "Independent re-audit against RFC 9012 Section 13, session_tunnel_encap.go::applyTunnelEncap/tunnelTLVLayout, and attribute/tunnel_encap.go::ParseTunnelEncap/WriteTo. RFC 9012 Section 13 forbids removing a meaningless sub-TLV before the route carrying the Tunnel Encapsulation attribute is distributed. reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong drives meaningless-udp-in-gre through Session.enforceRFC7606, Session.processMessage, recentUpdates, ForwardUpdate (raw and MED-rebuilt export), socket write, and downstream Session.processMessage, asserting exact byte-for-byte survival of AttrTunnelEncap with known-tunnel and applicable-udp-valid controls (sibling TestRFC9012EndpointInvalidTLVsRemovedOnUnicast confirms malformed endpoints are removed). attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved constructs raw wire bytes directly without teEncode, confirms ParseTunnelEncap plus WriteTo reproduces raw identically (reencoded == raw), and verifies bareRaw differs from both raw and reencoded (bareRaw is a contrast oracle, not an independent negative code path). teForwardedAttrs exercises two cached export modes rather than an independent RS rail; RFC9012-13-16/13-17 remain separate gaps.",
   "requirement_sha": "792fe366e5d00a94",
   "tests": {
-    "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong": "94a6bd7bef88304f",
-    "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong#2": "94a6bd7bef88304f",
-    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved": "e8576a1ee12543a9",
-    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved#2": "e8576a1ee12543a9"
+    "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong": "3a8366e7773cecb2",
+    "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong#2": "3a8366e7773cecb2",
+    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved": "f985a868570408ff",
+    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved#2": "f985a868570408ff"
   },
   "units": {
     "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong": "4331bc08d9c40b95",
     "internal/component/bgp/reactor/rfc9012_tunnel_encap_carry_test.go::TestRFC9012TunnelEncapReceivedIgnoredAndPassedAlong#2": "4331bc08d9c40b95",
-    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved": "08d7f773742e8a39",
-    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved#2": "08d7f773742e8a39"
+    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved": "f111d8937aeba236",
+    "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved#2": "f111d8937aeba236"
   },
   "verdict": "enforced"
 }

@@ -25,7 +25,7 @@
     "rid": "RFC9830-2.3-3",
     "polarity": "positive",
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved",
-    "unit-sha": "3ff984d7e19a03c4",
+    "unit-sha": "d836ce3217f5a9be",
     "claim-sha": "4cf0ee5de7b3a2df",
     "route": "mutant",
     "producer": "internal/core/bgp/attribute/tunnel_encap.go::Preference",
@@ -36,11 +36,11 @@
     "rid": "RFC9830-2.3-3",
     "polarity": "negative",
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved",
-    "unit-sha": "3ff984d7e19a03c4",
+    "unit-sha": "d836ce3217f5a9be",
     "claim-sha": "203ece3c7326403d",
     "route": "mutant",
     "producer": "internal/core/bgp/attribute/tunnel_encap.go::Preference",
     "producer-sha": "9c4ab4344f4c22ff",
-    "break": "line 159: \"binary.BigEndian.Uint32(stlvs[i].Value[2:preferenceValueLen])\" -\u003e \"900\""
+    "break": "line 159: \"return binary.BigEndian.Uint32(stlvs[i].Value[2:preferenceValueLen]), true\" -\u003e \"return 0, true\""
   }
 ]

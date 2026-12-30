@@ -290,7 +290,11 @@ func TestRFC9012MeaninglessSubTLVIgnoredNotRemoved(t *testing.T) {
 	// A VXLAN Encapsulation sub-TLV inside an SR Policy TLV: well-formed, meaningless here.
 	meaningless := teVXLANEncap(0xC0)
 	tlv := TunnelTLV{TunnelType: teTunnelTypeSRPolicy, Value: teCat(meaningless, tePreference(900))}
-	raw := teEncode(tlv)
+	rawVal := teCat(meaningless, tePreference(900))
+	raw := make([]byte, tunnelTLVHeaderLen+len(rawVal))
+	binary.BigEndian.PutUint16(raw[0:2], teTunnelTypeSRPolicy)
+	binary.BigEndian.PutUint16(raw[2:4], uint16(len(rawVal)))
+	copy(raw[tunnelTLVHeaderLen:], rawVal)
 
 	// RFC requirement: RFC9012-13-18 positive -- a sub-TLV meaningless for the tunnel type carrying it does not make the TLV malformed: the attribute parses and both sub-TLVs are enumerated
 	te, err := ParseTunnelEncap(raw)
@@ -314,10 +318,14 @@ func TestRFC9012MeaninglessSubTLVIgnoredNotRemoved(t *testing.T) {
 	assert.NotEqual(t, withMeaningless, changed)
 
 	// RFC requirement: RFC9012-13-19 positive -- the disregarded sub-TLV is still in the attribute after the round trip, so it is not stripped before the route is distributed
-	assert.Equal(t, raw, teRoundTrip(t, raw))
+	reencoded := make([]byte, te.Len())
+	reencoded = reencoded[:te.WriteTo(reencoded, 0)]
+	assert.Equal(t, raw, reencoded)
 
 	// RFC requirement: RFC9012-13-19 negative -- an attribute built without the meaningless sub-TLV differs from the received bytes, so removing it on distribution is detectable
-	assert.NotEqual(t, raw, teEncode(TunnelTLV{TunnelType: teTunnelTypeSRPolicy, Value: tePreference(900)}))
+	bareRaw := teEncode(bare)
+	assert.NotEqual(t, raw, bareRaw)
+	assert.NotEqual(t, reencoded, bareRaw)
 }
 
 // TestRFC9012ReservedOctetsPropagateUnchanged pins that reserved octets are carried, not

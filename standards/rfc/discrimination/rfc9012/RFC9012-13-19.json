@@ -25,7 +25,7 @@
     "rid": "RFC9012-13-19",
     "polarity": "positive",
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved",
-    "unit-sha": "3ff984d7e19a03c4",
+    "unit-sha": "d836ce3217f5a9be",
     "claim-sha": "d02014d5f046d2ce",
     "route": "mutant",
     "producer": "internal/core/bgp/attribute/tunnel_encap.go::ParseTunnelEncap",
@@ -36,11 +36,11 @@
     "rid": "RFC9012-13-19",
     "polarity": "negative",
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved",
-    "unit-sha": "3ff984d7e19a03c4",
+    "unit-sha": "d836ce3217f5a9be",
     "claim-sha": "17c73768fbe47060",
     "route": "mutant",
-    "producer": "internal/core/bgp/attribute/tunnel_encap.go::Len",
-    "producer-sha": "ccc861729b1100ad",
-    "break": "line 72: \"n += tunnelTLVHeaderLen + len(te.TLVs[i].Value)\" -\u003e \"if te.TLVs[i].TunnelType == 15 { te.TLVs[i].Value = []byte{0, 0, 0, 0} }; n += tunnelTLVHeaderLen + len(te.TLVs[i].Value)\""
+    "producer": "internal/core/bgp/attribute/tunnel_encap.go::WriteTo",
+    "producer-sha": "0ae017dcddbdf116",
+    "break": "line 83: \"pos += tunnelTLVHeaderLen + len(te.TLVs[i].Value)\" -\u003e \"if v := te.TLVs[i].Value; te.TLVs[i].TunnelType == 15 \u0026\u0026 len(v) \u003e= 2 \u0026\u0026 v[0] == 1 \u0026\u0026 len(v) \u003e= 2+int(v[1]) { v = v[2+int(v[1]):]; binary.BigEndian.PutUint16(buf[pos+2:], uint16(len(v))); copy(buf[pos+tunnelTLVHeaderLen:], v); pos += tunnelTLVHeaderLen + len(v) } else { pos += tunnelTLVHeaderLen + len(v) }\""
   }
 ]
