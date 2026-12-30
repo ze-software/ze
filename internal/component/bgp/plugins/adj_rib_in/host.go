@@ -72,11 +72,11 @@ func newAdjRIBHost(p *sdk.Plugin) *adjRIBHost {
 		ingestTracked: p != nil && p.IsInternal(),
 		instances:     make(map[string]*AdjRIBInManager),
 	}
-	h.instances[""] = h.newInstanceManagerLocked("")
+	h.instances[""] = h.buildInstanceManagerLocked("")
 	return h
 }
 
-func (h *adjRIBHost) newInstanceManagerLocked(inst string) *AdjRIBInManager {
+func (h *adjRIBHost) buildInstanceManagerLocked(inst string) *AdjRIBInManager {
 	r := &AdjRIBInManager{
 		plugin:          h.plugin,
 		host:            h,
@@ -102,6 +102,11 @@ func (h *adjRIBHost) newInstanceManagerLocked(inst string) *AdjRIBInManager {
 	if h.claimActive != nil {
 		r.applyStartupClaims(h.claimActive)
 	}
+	return r
+}
+
+func (h *adjRIBHost) newInstanceManagerLocked(inst string) *AdjRIBInManager {
+	r := h.buildInstanceManagerLocked(inst)
 	if h.started {
 		h.startInstanceScannerLocked(r)
 	}

@@ -240,7 +240,7 @@ jobs:
             nft_limit nft_log nft_masq nft_nat nft_redir nft_reject nft_reject_bridge \
             nft_reject_inet nft_reject_ipv4 nft_reject_ipv6 nft_reject_netdev \
             nft_socket nft_tproxy pppoe psample sch_fq sch_fq_codel sch_hfsc sch_htb \
-            sch_ingress sch_netem sch_prio sch_sfq sch_tbf sit veth vxlan wireguard \
+            sch_ingress sch_netem sch_prio sch_sfq sch_tbf sit veth vrf vxlan wireguard \
             xfrm_interface xfrm_user; do
             if ! sudo modprobe "$module"; then
               missing="$missing $module"

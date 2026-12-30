@@ -832,9 +832,10 @@ func TestCacheVariantIncludesTarget(t *testing.T) {
 func TestRuntimeCacheVariantIncludesEveryPatchInput(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for path, body := range map[string]string{
-		"deploy/kernel/builder/main.go":              "package main\n",
-		"internal/appliance/kernelbuilder/recipe.go": "package kernelbuilder\n",
-		"internal/appliance/kernelbuilder/worker.go": "package kernelbuilder\n",
+		"deploy/kernel/builder/main.go":                "package main\n",
+		"internal/appliance/kernelbuilder/manifest.go": "package kernelbuilder\n",
+		"internal/appliance/kernelbuilder/recipe.go":   "package kernelbuilder\n",
+		"internal/appliance/kernelbuilder/worker.go":   "package kernelbuilder\n",
 		"go.mod":                                  "module github.com/ze-software/ze\n",
 		"deploy/kernel/runtime/runtime.config":    "CONFIG_NET=y\n",
 		"deploy/kernel/runtime/patches/series":    "one.patch\n",

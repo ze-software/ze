@@ -166,7 +166,6 @@ func runPlugin(conn net.Conn) int {
 	// monotonic admission ID counter (AC-41).
 	hub := newTableConsumerHub(p)
 	hub.ensureTable(mainTable, "")
-	setTableHub(hub)
 
 	// OnStarted runs synchronously before Run enters its event loop. Its run
 	// worker MUST finish before the original queue stops and p closes. Stop
@@ -174,10 +173,10 @@ func runPlugin(conn net.Conn) int {
 	// callback that runs later keeps this queue and logs its late refusal.
 	defer func() {
 		cancel()
-		tableHubPtr.CompareAndSwap(hub, nil)
 		if !initialized {
 			return
 		}
+		tableHubPtr.CompareAndSwap(hub, nil)
 		workers.Wait()
 		replayCoordPtr.CompareAndSwap(coord, nil)
 		if issues != nil {
@@ -197,6 +196,7 @@ func runPlugin(conn net.Conn) int {
 			rules.mu.Lock()
 			rules.runtimeContext = withRedistributionIssues(ctx, issues)
 			rules.mu.Unlock()
+			setTableHub(hub)
 			setReplayCoordinator(coord)
 		}
 		return rules.configure(sections)
