@@ -97,5 +97,16 @@
     "producer": "internal/component/l2tp/pppoeclient/session.go::negotiateLCP",
     "producer-sha": "5e61e92304653ecf",
     "break": "line 291: \"localMRU := cfg.mtu\" -\u003e \"localMRU := cfg.mtu; cfg.lcpRestartTimer = 3 * time.Second\""
+  },
+  {
+    "rid": "RFC1661-4.6-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/rfc1661_lcp_start_linux_test.go::TestRFC1661L2TPStartCarriesConfiguredLCPLimits",
+    "unit-sha": "aa094c5082f40167",
+    "claim-sha": "f4ce91db3bcaf461",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/reactor.go::newL2TPReactor",
+    "producer-sha": "f56a8497c3915e97",
+    "break": "line 215: \"params,\" -\u003e \"func() reactorParams { if broken, err := ppp.NewLCPConfig(3*time.Second, params.LCP.MaxTerminate(), params.LCP.MaxConfigure(), params.LCP.MaxFailure()); err == nil { params.LCP = broken }; return params }(),\""
   }
 ]

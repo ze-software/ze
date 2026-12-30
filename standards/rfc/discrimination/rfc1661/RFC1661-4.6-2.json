@@ -64,5 +64,16 @@
     "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
     "producer-sha": "1036bb024067864e",
     "break": "line 444: \"s.lcpConfig,\" -\u003e \"func() ppp.LCPConfig { kept := s.lcpConfig; broken, err := ppp.NewLCPConfig(kept.RestartTimer(), 2, kept.MaxConfigure(), kept.MaxFailure()); if err != nil { return kept }; return broken }(),\""
+  },
+  {
+    "rid": "RFC1661-4.6-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/rfc1661_lcp_start_linux_test.go::TestRFC1661L2TPStartCarriesConfiguredLCPLimits",
+    "unit-sha": "aa094c5082f40167",
+    "claim-sha": "d416fadcfc0a1694",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/reactor.go::newL2TPReactor",
+    "producer-sha": "f56a8497c3915e97",
+    "break": "line 215: \"params,\" -\u003e \"func() reactorParams { if broken, err := ppp.NewLCPConfig(params.LCP.RestartTimer(), 2, params.LCP.MaxConfigure(), params.LCP.MaxFailure()); err == nil { params.LCP = broken }; return params }(),\""
   }
 ]
