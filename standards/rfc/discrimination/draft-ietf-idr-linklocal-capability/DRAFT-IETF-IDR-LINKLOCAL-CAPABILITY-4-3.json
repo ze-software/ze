@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/llnh/draft_ietf_idr_linklocal_capability_llnh_refusal_test.go::TestLinkLocalCapabilityAcceptedWithLinkLocalAddress",
     "unit-sha": "9957cbbe548a6e4d",
     "claim-sha": "f157c9ddcb7f3026",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/llnh/llnh.go::refuseLinkLocalCapabilityWithoutAddress",
-    "producer-sha": "0b42783d90aab5e1",
-    "break": "body of refuseLinkLocalCapabilityWithoutAddress replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/llnh/llnh.go::refuseLinkLocalCapabilityWithoutAddressSubtree",
+    "producer-sha": "f44faf433a419241",
+    "break": "line 311: \"if sessionLinkLocal(peerMap) != \\\"\\\" {\" -\u003e \"if false {\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/llnh/draft_ietf_idr_linklocal_capability_llnh_refusal_test.go::TestLinkLocalCapabilityRefusedWithoutLinkLocalAddress",
     "unit-sha": "93a359911da30e5d",
     "claim-sha": "4b9c985045d8a275",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/llnh/llnh.go::refuseLinkLocalCapabilityWithoutAddress",
-    "producer-sha": "0b42783d90aab5e1",
-    "break": "body of refuseLinkLocalCapabilityWithoutAddress replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/llnh/llnh.go::refuseLinkLocalCapabilityWithoutAddressSubtree",
+    "producer-sha": "f44faf433a419241",
+    "break": "line 314: \"if sessionLinkLocal(groupMap) != \\\"\\\" {\" -\u003e \"if true || sessionLinkLocal(groupMap) != \\\"\\\" {\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_announce_test.go::TestLinkLocalOwnAddressIncludedForDirectlyConnectedOriginatedRoute",
     "unit-sha": "bcba5118f9e3ad24",
     "claim-sha": "4ce31e9e8c7bae64",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHopFor",
     "producer-sha": "9a08203bd65ccdc4",
-    "break": "body of linkLocalNextHopFor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 525: \"return p.llScope.Load().linkLocalNextHop(p.settings.LinkLocal, globalNextHop, owners.classify(globalNextHop), linkLocalConditionFor(fam))\" -\u003e \"return netip.Addr{}\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-3",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_announce_test.go::TestLinkLocalOwnAddressNotIncludedForRouteThroughAnotherRouter",
     "unit-sha": "a9044f44475ef859",
     "claim-sha": "c1a6e869347ea484",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
     "producer-sha": "856f237f52f5eac1",
-    "break": "body of linkLocalNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 290: \"if !ls.holdsCommonSubnet(global, condition) {\" -\u003e \"if router == nextHopRouterThirdParty { return configured }; if !ls.holdsCommonSubnet(global, condition) {\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-3",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_test.go::TestLinkLocalOwnAddressIncludedForRouteReachableThroughTheSpeaker",
     "unit-sha": "c71d9a1403507bc8",
     "claim-sha": "652a5d865948fdfb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::applyLinkLocalNextHop",
-    "producer-sha": "04aaa23d9f5c1540",
-    "break": "body of applyLinkLocalNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "9ca856f614f32162",
+    "break": "line 406: \"linkLocal := scope.linkLocalNextHop(s.LinkLocal, global, router, linkLocalConditionNextHopAndPeer)\" -\u003e \"linkLocal := netip.Addr{}\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-3",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_test.go::TestLinkLocalOwnAddressIncludedUnderAutoLocalAddress",
     "unit-sha": "37bcf3a2729733a0",
     "claim-sha": "14c11588111ada14",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::applyLinkLocalNextHop",
     "producer-sha": "9ca856f614f32162",
-    "break": "body of applyLinkLocalNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 389: \"global := netip.AddrFrom16(f.nhGlobal).Unmap()\" -\u003e \"global := s.LocalAddress.Unmap()\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-3",
@@ -71,9 +71,9 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_test.go::TestLinkLocalOwnAddressNotInsertedWhenAnotherRouterIsTheNextHop",
     "unit-sha": "728c05a57a64175c",
     "claim-sha": "ce24aebb0cee391f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_forward_facts.go::precomputeNextHop",
-    "producer-sha": "688d6f4f16a7227b",
-    "break": "body of precomputeNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "d85e61c7a0aea5d5",
+    "break": "line 804: \"if f.hasStaticNextHop \u0026\u0026 !intentUsesSelf(f, f.staticNextHop) {\" -\u003e \"if false {\""
   }
 ]

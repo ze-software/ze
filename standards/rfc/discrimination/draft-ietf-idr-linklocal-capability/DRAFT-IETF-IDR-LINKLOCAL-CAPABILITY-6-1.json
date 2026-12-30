@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/draft_ietf_idr_linklocal_capability_malformed_test.go::TestLinkLocalCapabilityMalformedThirtyTwoOctet",
     "unit-sha": "05699003ebc9a78e",
     "claim-sha": "884aa12bfcd64fb2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_linklocal.go::validateLinkLocalNextHopPair",
-    "producer-sha": "3637b87add70375e",
-    "break": "body of validateLinkLocalNextHopPair replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "318790aa196b96bf",
+    "break": "line 74: \"if linkLocalNextHopPairWellFormed(first, second) {\" -\u003e \"if true || linkLocalNextHopPairWellFormed(first, second) {\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-6-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/draft_ietf_idr_linklocal_capability_malformed_test.go::TestLinkLocalCapabilityWellFormedThirtyTwoOctet",
     "unit-sha": "ad15d11f363a9537",
     "claim-sha": "6c856cbdb02ce086",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606_linklocal.go::linkLocalNextHopPairWellFormed",
     "producer-sha": "4968acac93aae2b1",
-    "break": "body of linkLocalNextHopPairWellFormed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 97: \"if first.IsUnspecified() {\" -\u003e \"if false {\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-6-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545EffectivePairPolicyAndMixedSibling",
     "unit-sha": "5108887208b64723",
     "claim-sha": "7c0c7e5d69776934",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation_receive.go::Session.validateRFC7606Attrs",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_validation_receive.go::validateRFC7606Attrs",
     "producer-sha": "4592cce8941de4f0",
-    "break": "body of Session.validateRFC7606Attrs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 185: \"linkLocalNextHop = neg.LinkLocalNextHop\" -\u003e \"linkLocalNextHop = false\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-6-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545ReceivedPairFirstAddressValidated",
     "unit-sha": "4717bb7a3da1d99d",
     "claim-sha": "9bbac5a91afd451c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation_receive.go::validateRFC7606Attrs",
     "producer-sha": "4592cce8941de4f0",
-    "break": "body of validateRFC7606Attrs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 185: \"linkLocalNextHop = neg.LinkLocalNextHop\" -\u003e \"linkLocalNextHop = false\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-6-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545ReceivedPairFirstAddressValidated",
     "unit-sha": "4717bb7a3da1d99d",
     "claim-sha": "45a7a7fbc70eeaef",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation_receive.go::validateRFC7606Attrs",
     "producer-sha": "4592cce8941de4f0",
-    "break": "body of validateRFC7606Attrs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 241: \"return result\" -\u003e \"if linkLocalNextHop \u0026\u0026 result.Action == message.RFC7606ActionNone { result.Action = message.RFC7606ActionTreatAsWithdraw }; return result\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-6-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545ReceivedPairSecondAddressValidated",
     "unit-sha": "79db6e85af0c9852",
     "claim-sha": "83876b37d766ad7f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation_receive.go::validateRFC7606Attrs",
     "producer-sha": "4592cce8941de4f0",
-    "break": "body of validateRFC7606Attrs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 185: \"linkLocalNextHop = neg.LinkLocalNextHop\" -\u003e \"linkLocalNextHop = false\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-6-1",
@@ -71,9 +71,9 @@
     "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545ReceivedPairSecondAddressValidated",
     "unit-sha": "79db6e85af0c9852",
     "claim-sha": "10b6448aa6776f74",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation_receive.go::validateRFC7606Attrs",
     "producer-sha": "4592cce8941de4f0",
-    "break": "body of validateRFC7606Attrs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 241: \"return result\" -\u003e \"if linkLocalNextHop \u0026\u0026 result.Action == message.RFC7606ActionNone { result.Action = message.RFC7606ActionTreatAsWithdraw }; return result\""
   }
 ]

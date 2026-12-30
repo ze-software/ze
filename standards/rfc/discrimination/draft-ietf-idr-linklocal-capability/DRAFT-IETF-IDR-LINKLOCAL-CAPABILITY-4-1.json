@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithANextHopIsAdvertised",
     "unit-sha": "77a5550b75f8c3f2",
     "claim-sha": "c0d2a2c46c8e296c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "3f86f9f49b4aa5c6",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "5cf1557fcf39c889",
+    "break": "line 63: \"return update\" -\u003e \"_ = update; return nil\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-1",
@@ -16,21 +16,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithNoNextHopIsNotAdvertised",
     "unit-sha": "a79302188ff833bc",
     "claim-sha": "2f5ab70e7ded6a86",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "3f86f9f49b4aa5c6",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-1",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer",
-    "unit-sha": "42595446e4938bc7",
-    "claim-sha": "06ff1ebb3deab52a",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopLinkLocalOnlyOffLink",
-    "producer-sha": "38cad6ffd19121df",
-    "break": "body of egressNextHopLinkLocalOnlyOffLink replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5cf1557fcf39c889",
+    "break": "line 57: \"update, err := buildQueuedRoutesUpdate(attrBuf[:nlriOff], attrBuf[nlriOff:], route, nil, nextHop, localAS, isIBGP, asn4, addPath, false)\" -\u003e \"if !nextHop.IsValid() { nextHop = netip.MustParseAddr(\\\"2001:db8::99\\\") }; update, err := buildQueuedRoutesUpdate(attrBuf[:nlriOff], attrBuf[nlriOff:], route, nil, nextHop, localAS, isIBGP, asn4, addPath, false)\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-1",
@@ -38,9 +27,20 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer",
     "unit-sha": "42595446e4938bc7",
     "claim-sha": "32e33856758b4777",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopLinkLocalOnlyOffLink",
     "producer-sha": "38cad6ffd19121df",
-    "break": "body of egressNextHopLinkLocalOnlyOffLink replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1229: \"if destOnLink(dest) {\" -\u003e \"if false {\""
+  },
+  {
+    "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestLinkLocalOnlyRouteWithdrawnFromMultihopPeer",
+    "unit-sha": "42595446e4938bc7",
+    "claim-sha": "06ff1ebb3deab52a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopWithheldWithSelf",
+    "producer-sha": "b6f63d0205b7919c",
+    "break": "line 1447: \"return withholdLinkLocalOnlyOffLink\" -\u003e \"return withholdNone\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithANextHopIsAnnouncedToAnExternalPeer",
     "unit-sha": "da1d742a4aaf0eeb",
     "claim-sha": "6d6f9c5df3715caa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "3f86f9f49b4aa5c6",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "5cf1557fcf39c889",
+    "break": "line 63: \"return update\" -\u003e \"_ = update; return nil\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-7",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_advertise_test.go::TestLinkLocalRouteWithNoNextHopIsNotAnnouncedToAnExternalPeer",
     "unit-sha": "35e219044b5eedb4",
     "claim-sha": "40432f7d4e7ad99c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "3f86f9f49b4aa5c6",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "5cf1557fcf39c889",
+    "break": "line 57: \"update, err := buildQueuedRoutesUpdate(attrBuf[:nlriOff], attrBuf[nlriOff:], route, nil, nextHop, localAS, isIBGP, asn4, addPath, false)\" -\u003e \"if !nextHop.IsValid() { nextHop = netip.MustParseAddr(\\\"2001:db8::99\\\") }; update, err := buildQueuedRoutesUpdate(attrBuf[:nlriOff], attrBuf[nlriOff:], route, nil, nextHop, localAS, isIBGP, asn4, addPath, false)\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-4-7",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_withhold_withdraw_test.go::TestNextHopSelfWithheldRouteServerWithdraws",
     "unit-sha": "81df03e41551e202",
     "claim-sha": "431bab11d4a38f22",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopWithheldWithSelf",
-    "producer-sha": "35d7a15943e81dba",
-    "break": "body of egressNextHopWithheldWithSelf replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b6f63d0205b7919c",
+    "break": "line 1410: \"return withholdNextHopSelfAbsent\" -\u003e \"return withholdNone\""
   }
 ]

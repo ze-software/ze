@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_send_test.go::TestLinkLocalNextHopWithAGlobalIsNotSentAlone",
     "unit-sha": "2333756d678fd4a1",
     "claim-sha": "64a7a540c8a14432",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::buildMPReach",
     "producer-sha": "4d39aed49a7780ef",
-    "break": "body of buildMPReach replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 731: \"linkLocal := unicastLinkLocalNextHop(p)\" -\u003e \"linkLocal := netip.Addr{}\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_send_test.go::TestLinkLocalOnlyNextHopFieldIsSixteenOctets",
     "unit-sha": "bef2844b062b1917",
     "claim-sha": "4c914426e65328d4",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer.go::resolveNextHop",
-    "producer-sha": "a48dfc4d7335e606",
-    "break": "body of resolveNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer.go::linkLocalOnlyNextHopPermitted",
+    "producer-sha": "42a23b8988842345",
+    "break": "line 2314: \"nc != nil \u0026\u0026 nc.LinkLocalNextHop,\" -\u003e \"false \u0026\u0026 nc != nil \u0026\u0026 nc.LinkLocalNextHop,\""
   }
 ]

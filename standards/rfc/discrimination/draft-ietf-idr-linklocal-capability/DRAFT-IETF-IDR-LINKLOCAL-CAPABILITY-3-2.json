@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_announce_test.go::TestLinkLocalBothAddressesSetTheWireLengthOctetToThirtyTwo",
     "unit-sha": "c02c807ed0e3b622",
     "claim-sha": "f943ab27b1e650d5",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/mpnlri.go::nextHopLen",
-    "producer-sha": "894ab2b4e7e7a9f8",
-    "break": "body of nextHopLen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo",
+    "producer-sha": "9ae401765f3b7014",
+    "break": "line 216: \"buf[off+3] = byte(nhLen)\" -\u003e \"buf[off+3] = 16; _ = nhLen\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-3-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_announce_test.go::TestLinkLocalSingleAddressSetsTheWireLengthOctetToSixteen",
     "unit-sha": "0225e7070972a96a",
     "claim-sha": "becdfa8c8b442cd7",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/mpnlri.go::nextHopLen",
-    "producer-sha": "894ab2b4e7e7a9f8",
-    "break": "body of nextHopLen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo",
+    "producer-sha": "9ae401765f3b7014",
+    "break": "line 216: \"buf[off+3] = byte(nhLen)\" -\u003e \"buf[off+3] = 32; _ = nhLen\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-3-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_test.go::TestLinkLocalBothAddressesUseThirtyTwoOctets",
     "unit-sha": "99154c5b91e01f56",
     "claim-sha": "c8e9640dbfd63331",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::applyLinkLocalNextHop",
-    "producer-sha": "04aaa23d9f5c1540",
-    "break": "body of applyLinkLocalNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "9ca856f614f32162",
+    "break": "line 406: \"linkLocal := scope.linkLocalNextHop(s.LinkLocal, global, router, linkLocalConditionNextHopAndPeer)\" -\u003e \"linkLocal := netip.Addr{}\""
   },
   {
     "rid": "DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-3-2",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_linklocal_capability_test.go::TestLinkLocalSingleAddressKeepsSixteenOctets",
     "unit-sha": "3ea112c65000b49b",
     "claim-sha": "e1f7704337350a7a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::applyLinkLocalNextHop",
-    "producer-sha": "04aaa23d9f5c1540",
-    "break": "body of applyLinkLocalNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "9ca856f614f32162",
+    "break": "line 407: \"if !linkLocal.IsValid() {\" -\u003e \"if false {\""
   }
 ]
