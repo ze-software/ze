@@ -5,10 +5,10 @@
     "unit": "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadInstallsAValidConfig",
     "unit-sha": "a4acf3b963548de2",
     "claim-sha": "05e6b4e2280086f5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "cmd/ze/hub/main_reload.go::diskConfigLoaders",
-    "producer-sha": "73a8372551151237",
-    "break": "body of diskConfigLoaders replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "4ee3cc0002b0a9be",
+    "break": "line 97: \"result.Tree.ToRunningMap()\" -\u003e \"map[string]any{}\""
   },
   {
     "rid": "RFC7950-8.1-2",
