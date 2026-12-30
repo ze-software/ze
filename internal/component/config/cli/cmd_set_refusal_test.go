@@ -42,7 +42,7 @@ func TestCmdSetValueRefusal(t *testing.T) {
 			problem: `bgp peer peer1 connection local ip: "autoo" is not an accepted value (did you mean auto?)`,
 			why: []string{
 				"ip accepts one of these values:",
-				"  auto  Let the operating system choose the source address of the connection.",
+				"  auto  Let the operating system choose the source address.",
 				"or a value of type ip-address",
 			},
 			fix: "set bgp peer peer1 connection local ip auto",

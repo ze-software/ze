@@ -1,6 +1,6 @@
 // Design: docs/guide/configuration.md -- Port Conflict Detection for empty server lists
 
-package cli_test
+package cli
 
 import (
 	"errors"
@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/config/cli"
 )
 
 // VALIDATES: AC-25 -- `ze config validate` and `LoadReloadConfig` detect
@@ -37,6 +36,7 @@ environment {
     }
     looking-glass {
         enabled true;
+        auth-mode open;
         server clash {
             ip 127.0.0.1;
             port 2222;
@@ -55,6 +55,7 @@ environment {
     }
     looking-glass {
         enabled true;
+        auth-mode open;
         server clash {
             ip 0.0.0.0;
             port 3443;
@@ -70,6 +71,7 @@ environment {
 environment {
     looking-glass {
         enabled true;
+        auth-mode open;
     }
     ssh {
         enabled true;
@@ -97,6 +99,7 @@ environment {
     }
     looking-glass {
         enabled true;
+        auth-mode open;
         server clash {
             ip 0.0.0.0;
             port 9339;
@@ -117,6 +120,7 @@ environment {
     }
     looking-glass {
         enabled true;
+        auth-mode open;
         server clash {
             ip 127.0.0.1;
             port 8080;
@@ -138,6 +142,7 @@ environment {
     }
     looking-glass {
         enabled true;
+        auth-mode open;
         server clash {
             ip 127.0.0.1;
             port 8081;
@@ -159,6 +164,7 @@ environment {
     }
     looking-glass {
         enabled true;
+        auth-mode open;
         server clash {
             ip 127.0.0.1;
             port 50051;
@@ -179,6 +185,7 @@ telemetry {
 environment {
     looking-glass {
         enabled true;
+        auth-mode open;
         server clash {
             ip 127.0.0.1;
             port 9273;
@@ -199,6 +206,7 @@ service {
 environment {
     looking-glass {
         enabled true;
+        auth-mode open;
         server clash {
             ip 192.175.48.1;
             port 53;
@@ -219,6 +227,7 @@ service {
 environment {
     looking-glass {
         enabled true;
+        auth-mode open;
         server clash {
             ip 2620:4f:8000::1;
             port 53;
@@ -239,6 +248,7 @@ service {
 environment {
     looking-glass {
         enabled true;
+        auth-mode open;
         server clash {
             ip 127.0.0.1;
             port 5300;
@@ -255,9 +265,22 @@ environment {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			validateErr := cli.ValidateContent(tc.configTxt, "test.conf")
+			result := runValidation(tc.configTxt, "test.conf")
+			require.False(t, result.Valid, "ze config validate must refuse empty-list listener conflict")
+			hasConflictCode := false
+			for _, d := range result.Diagnostics {
+				if d.Code == config.CodeConfigListenerConflict {
+					hasConflictCode = true
+					assert.Contains(t, d.Message, "from an empty server list")
+					assert.True(t, strings.Contains(d.Message, tc.wantAddr),
+						"expected %q in %q", tc.wantAddr, d.Message)
+				}
+			}
+			assert.True(t, hasConflictCode, "expected diagnostic code %q, got %+v", config.CodeConfigListenerConflict, result.Diagnostics)
+
+			validateErr := ValidateContent(tc.configTxt, "test.conf")
 			require.Error(t, validateErr, "ze config validate must refuse empty-list listener conflict")
-			assert.Contains(t, validateErr.Error(), config.CodeConfigListenerConflict)
+			assert.Contains(t, validateErr.Error(), "listener conflict:")
 			assert.Contains(t, validateErr.Error(), "from an empty server list")
 			assert.True(t, strings.Contains(validateErr.Error(), tc.wantAddr),
 				"expected %q in %q", tc.wantAddr, validateErr.Error())

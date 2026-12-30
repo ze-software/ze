@@ -56,13 +56,13 @@ bgp {
 // bgp { } block", and a dump that shows a bgp block nobody wrote.
 func TestDumpConfigWithoutBGPBlock(t *testing.T) {
 	var diag textbuf.Buffer
-	res, refusal := resolveDumpBytes("", []byte("environment { log { level debug; } }\n"), false, &diag)
+	res, refusal := resolveDumpBytes("", []byte("environment { hide-version true; }\n"), false, &diag)
 	if refusal != nil {
 		t.Fatalf("a config with no bgp block was refused: %s", refusal.Error())
 	}
 	environment, ok := res.dumpMap["environment"].(map[string]any)
 	require.True(t, ok, "the dump lost the environment block: %v", res.dumpMap)
-	assert.Contains(t, environment, "log")
+	assert.Contains(t, environment, "hide-version")
 	assert.NotContains(t, res.dumpMap, "bgp")
 	assert.Empty(t, res.bgpTree)
 }

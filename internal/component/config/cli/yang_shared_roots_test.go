@@ -32,10 +32,10 @@ func TestSharedRootsKeepDefinitionOrder(t *testing.T) {
 			input: `environment {
     bgp { openwait 42; }
     api-server { token sample; }
-    log { level INFO; }
+    backup { directory /var/lib/ze/backups; }
     daemon { user zeuser; }
 }`,
-			inOrder: []string{"daemon user zeuser", "log level INFO", "api-server token ", "bgp openwait 42"},
+			inOrder: []string{"daemon user zeuser", "backup directory /var/lib/ze/backups", "api-server token ", "bgp openwait 42"},
 		},
 		{
 			name: "interface",
@@ -108,7 +108,7 @@ func TestSharedRootHelpIsTheOwners(t *testing.T) {
 		path string
 		help string
 	}{
-		{"environment", "Daemon runtime, logging, CLI, and management service environment settings."},
+		{"environment", "Daemon runtime, CLI, and management service environment settings."},
 		{"interface", "Network interface configuration."},
 		{"l2tp", "L2TPv2 tunnel and subscriber settings (RFC 2661)."},
 		{"l2tp/auth", "PPP authentication for L2TP subscriber sessions."},
