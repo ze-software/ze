@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardNoAdvertiseSkipsEveryPeer",
     "unit-sha": "0c85e07d0340e828",
     "claim-sha": "683031baf346f300",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_wellknown.go::wellKnownAllowsEgress",
-    "producer-sha": "0a47e1faae01a6e3",
-    "break": "body of wellKnownAllowsEgress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "fc1a7de463c2ff3a",
+    "break": "line 104: \"return r.wellKnownAllowsEgressInInstance(\\\"\\\", w, isIBGP)\" -\u003e \"return r.wellKnownAllowsEgressInInstance(\\\"\\\", w\u0026^wireu.WKNoAdvertise, isIBGP)\""
   },
   {
     "rid": "RFC1997-Well-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoAdvertiseAbsentAdvertisesToEveryPeer",
     "unit-sha": "da11f02246bceac6",
     "claim-sha": "99e6345cf3aa932e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/wireu/wellknown.go::AllowsEgressTo",
     "producer-sha": "1180e31db97ccb63",
-    "break": "body of AllowsEgressTo replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 139: \"return true // The fast path: no well-known community, nothing to decide.\" -\u003e \"return false\""
   },
   {
     "rid": "RFC1997-Well-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoAdvertiseRefusesEveryPeer",
     "unit-sha": "0c23b225e7482ee0",
     "claim-sha": "d860f6234aff1282",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/wireu/wellknown.go::AllowsEgressTo",
     "producer-sha": "1180e31db97ccb63",
-    "break": "body of AllowsEgressTo replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 141: \"if w\u0026WKNoAdvertise != 0 {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC1997-Well-2",
