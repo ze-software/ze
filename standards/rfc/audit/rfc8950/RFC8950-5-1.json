@@ -1,11 +1,11 @@
 {
-  "note": "MUST NOT change the encoding of a next hop passed along unchanged. The non-compliant behaviour is the RR re-encoding the 16-byte IPv6 next hop. TestReactorForwardRRPreservesExtendedNextHop (reactor/forward_rr_test.go) asserts require.Equal(mpReach, attrs[14]) and the next-hop bytes 4:20, so any re-encoding goes red. Single-polarity positive per the row's marker.",
+  "note": "Re-judged against committed HEAD for RFC 8950 Section 5 (\"When a next-hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed.\"). TestReactorForwardRRPreservesExtendedNextHop migrated rrForward to Bus and updated tag comments without weakening its check: reflecting an IPv4-unicast route with a 16-octet IPv6 next hop from an iBGP RR client to a non-client injects ORIGINATOR_ID and CLUSTER_LIST while asserting MP_REACH_NLRI (attrs[14] and next-hop bytes 4:20) is byte-identical, backed by a verified discrimination record on reactorForwardRSSectionResult. Single-polarity positive stands under the row's {single-polarity} annotation because Ze never converts an unchanged next hop from one address form to another (RFC 2545 Section 3 link-local inclusion is handled separately in applyEgressNextHopScope).",
   "requirement_sha": "6d05af78b9b46dbe",
   "tests": {
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop": "2645da313ae7191d"
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop": "8b12827315e3f8a0"
   },
   "units": {
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop": "36a17730ebd19e1b"
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop": "9be8c76c189a61ce"
   },
   "verdict": "enforced"
 }

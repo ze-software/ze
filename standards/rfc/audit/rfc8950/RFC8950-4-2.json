@@ -1,15 +1,15 @@
 {
-  "note": "TestRFC8950PeerSupportDecidedPerPair / ...PeerWithoutThePairGetsNoIPv6NextHop drive Negotiate with both sides' Extended Next Hop capabilities and read the per-pair answer through Negotiated and EncodingCaps alike: both list the pair -> AFI 2; peer lacks the pair, lists another NH AFI, or sends no capability -> 0. Judge breaks: intersection ignoring the NH AFI, and intersection enabling every local pair, each turned the negative red.",
+  "note": "Re-judged against committed HEAD for RFC 8950 Section 4 (\"MUST use the Capability Advertisement procedures defined in [RFC5492] with the Extended Next Hop Encoding capability to determine whether its peer supports this for the NLRI AFI/SAFI pair(s) of interest.\"). TestNegotiateExtendedNextHop and TestNegotiateExtendedNextHopMismatch changed only tag comments while keeping their assertions, and with TestRFC8950PeerSupportDecidedPerPair and TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop prove exact per-pair Extended Next Hop negotiation across Negotiated and EncodingCaps for <1,1,2> and <1,128,2> (returning AFIIPv6 when both list the pair, and 0 when the peer omits the pair, lists another Next Hop AFI such as <1,128,1>, or sends no capability), backed by verified mutant discrimination records on Negotiate and negotiateExtendedNextHop.",
   "requirement_sha": "3657dea459e3c135",
   "tests": {
-    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop": "c0335073e2f63144",
-    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch": "c0335073e2f63144",
+    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop": "84e6d84a632fcb29",
+    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch": "84e6d84a632fcb29",
     "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerSupportDecidedPerPair": "1f5cd03fe73f7253",
     "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop": "1f5cd03fe73f7253"
   },
   "units": {
-    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop": "7cfa7c59e93867e9",
-    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch": "7c2c903b883f0b20",
+    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop": "922cd36f63cbf2d0",
+    "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch": "4693af258e3647f4",
     "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerSupportDecidedPerPair": "4931133ea11c12a3",
     "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop": "54573e05d68bbb15"
   },
