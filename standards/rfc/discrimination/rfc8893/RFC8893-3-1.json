@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress",
     "unit-sha": "3c8d256c70ebf8b1",
     "claim-sha": "4165eb7333d66ed7",
-    "route": "revert",
-    "producer": "internal/component/policy/match_route.go::ParseRPKIValidationStates",
-    "producer-sha": "d1fe36be8d1809b4",
-    "break": "body of ParseRPKIValidationStates replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/policy/match_route.go::compileRouteRPKIValidationState",
+    "producer-sha": "01db4125b0eb7af5",
+    "break": "line 330: \"slices.Contains(states, state)\" -\u003e \"slices.Contains(states, state) \u0026\u0026 false\""
   },
   {
     "rid": "RFC8893-3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator",
     "unit-sha": "e684ba5b22eb0808",
     "claim-sha": "067c0eb684199637",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/policy/match_route.go::ParseRPKIValidationStates",
     "producer-sha": "d1fe36be8d1809b4",
-    "break": "body of ParseRPKIValidationStates replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 307: \"return nil, fmt.Errorf(\\\"%q is not an RPKI validation state; use valid, not-found or invalid\\\", v)\" -\u003e \"continue\""
   },
   {
     "rid": "RFC8893-3-1",
