@@ -426,6 +426,7 @@ own decoded value.
 | AC-14 | BMP runs external with `loc-rib true` | Its config is refused with a message that says Loc-RIB monitoring cannot run in a separate process because the RIB's best-path events do not reach it there, and that gives `bus { endpoint bmp { internal bgp-bmp; } }` as the fix. The daemon stays available | BMP's other functions keep their forked behavior |
 | AC-15 | The 123 `.ci` files that start a registered plugin with `le mock plugin-external` or `process separate` | Each is green. One expectation of `bmp-locrib-external-refuses.ci` follows AC-14's wording, and the header of `cos-external-warns.ci` no longer says the bus hook is never invoked | The change of that one expectation is judged by `ze-test-judge` before it lands |
 | AC-16 | A forked plugin emits a payload that does not fit one event frame | `Emit` returns an error that names the event; nothing is delivered | bgp-rib's whole-table batches keep their own framing |
+| AC-17 | A plugin that runs in the daemon emits or subscribes to a message its registration does not declare, or one the operator's allow-list removes (taken on 2026-12-30, not designed yet). Today `GetInternalPluginRunner` hands it the server itself, whose `Emit` and `Subscribe` carry no plugin name and ask no gate | The same verdict, log line and doctor row as the forked plugin of AC-4 and AC-5 gets, because `plugin-system.md` says the two differ only in how they reach the bus. A declared and allowed message is delivered as AC-7 states | Ze's own components, which are not plugins and call the server directly |
 
 ## 🧪 TDD Test Plan
 
@@ -549,6 +550,7 @@ package tests (`./le test unit pkg path <dir>/`), the changed-code lint
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `process-global-read-across-the-plugin-boundary` | 2026-11-10 | ddos-detect `loadBus` refuses Config when forked: `ConfigureEventBus` runs only in-process |
+| `announced-state-never-replayed` | 2026-12-30 | `collectBestPaths`: a replayed best path has no labels, SRv6 SID or route type |
 
 ## Review Gate
 

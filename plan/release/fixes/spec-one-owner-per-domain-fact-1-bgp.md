@@ -17,7 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Split on 2026-12-07 from `plan/release/fixes/spec-one-owner-per-domain-fact.md`, which held BGP fixes, non-BGP fixes and tooling under one root cause. This child owns the BGP domain facts: umbrella AC-2 to AC-5, the BGP surfaces of umbrella AC-7 and AC-10, and the BGP rows the umbrella owned outside an AC. The non-BGP facts are `plan/release/fixes/spec-one-owner-per-domain-fact-2-non-bgp.md`; the fact-owner analyzer and the other tooling rows are `plan/post-release/engineering/spec-one-owner-per-domain-fact-tooling.md`.
+Split on 2026-12-07 (4f7ffdb161) from the umbrella spec `one-owner-per-domain-fact`, which held BGP fixes, non-BGP fixes and tooling under one root cause. This child owns the BGP domain facts: umbrella AC-2 to AC-5, the BGP surfaces of umbrella AC-7 and AC-10, and the BGP rows the umbrella owned outside an AC. The non-BGP facts are `plan/release/fixes/spec-one-owner-per-domain-fact-2-non-bgp.md`; the fact-owner analyzer and the other tooling rows are `plan/post-release/engineering/spec-one-owner-per-domain-fact-tooling.md`.
 
 **Root cause.** A BGP domain fact (who is an IBGP neighbour, what LOCAL_PREF Ze adds, how an RFC 6811 origin AS is derived, how a labelled withdrawal is framed, which families are CIDR, which next-hop a legacy family carries, how an event direction word parses) has no single owner. Each path that needs it writes its own copy, and a guard or a correction lands only on the copy its author was looking at.
 

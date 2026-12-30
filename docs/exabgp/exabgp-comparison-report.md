@@ -2,9 +2,10 @@
 
 > **Historical snapshot (superseded):** This report was generated in December 2025
 > against an early ZeBGP prototype and is retained only for historical reference.
-> Do not use it to judge current Ze behavior or missing features: VPLS, RTC, config
-> reload, Adj-RIB-In/Out, FlowSpec, Graceful Restart, dynamic peers, and the
-> ExaBGP bus wrapper have since landed. For current behavior, see
+> Do not use it to judge current Ze behavior. On 2026-12-30 its lists of missing
+> features and its wrong "not supported" rows were checked against the code and
+> corrected. The other rows still describe the prototype, and the ExaBGP column
+> was not checked again. For current behavior, see
 > [exabgp-bridge.md](../architecture/exabgp-bridge.md),
 > [exabgp-differences.md](exabgp-differences.md), and `docs/features.md`.
 
@@ -18,7 +19,7 @@
 | Area | ZeBGP Approach | ExaBGP Approach | Alignment Level |
 |------|----------------|-----------------|-----------------|
 | **Message Parsing** | Wire-level, minimal | Deep parsing, full validation | Medium |
-| **Capability Negotiation** | 9 capabilities, simple | 18 capabilities, RFC 9072 | Divergent |
+| **Capability Negotiation** | See section 2.1 | 18 capabilities, RFC 9072 | Medium |
 | **Path Attributes** | Struct-based, no cache | Class-based, extensive cache | Medium |
 | **NLRI Types** | Good coverage | Complete coverage | Good |
 | **FSM** | Event-driven, 90s hold | Procedural, 180s hold | Medium |
@@ -45,38 +46,45 @@
 |--------|-------|--------|
 | **Parsing Depth** | 2-level (sections only) | Full recursive parsing |
 | **Memory Usage** | Minimal (references) | Significant (parsed objects) |
-| **Message Fragmentation** | Not handled | Automatic via generator |
-| **EOR Detection** | Simple (empty check) | Multi-family support |
-| **MP-BGP Support** | Not in UPDATE level | Full MPRNLRI/MPURNLRI |
-| **AddPath Support** | Not shown | Full RFC 7911 support |
-| **Message Size Handling** | Assumed correct | Dynamic fragmentation |
+| **Message Fragmentation** | Splits an UPDATE to the size the session allows | Automatic via generator |
+| **EOR Detection** | Every family | Multi-family support |
+| **MP-BGP Support** | MP_REACH_NLRI and MP_UNREACH_NLRI | Full MPRNLRI/MPURNLRI |
+| **AddPath Support** | RFC 7911 | Full RFC 7911 support |
+| **Message Size Handling** | Checked on receipt, split on sending | Dynamic fragmentation |
+
+<!-- source: internal/component/bgp/message/update_split.go -- Splitter.Split -->
+<!-- source: internal/component/bgp/message/eor.go -- IsEndOfRIBAnyFamily -->
 
 ### 1.3 NOTIFICATION Message
 
 | Aspect | ZeBGP | ExaBGP |
 |--------|-------|--------|
-| **Shutdown Communication** | Not handled | Full RFC 8203/9003 support |
+| **Shutdown Communication** | Read and sent (RFC 9003) | Full RFC 8203/9003 support |
 | **Error Code Coverage** | 12 subcodes defined | 48+ subcodes mapped |
-| **Data Parsing** | No special handling | UTF-8 shutdown messages |
+| **Data Parsing** | UTF-8 shutdown messages | UTF-8 shutdown messages |
 | **Error Messages** | Generic | Detailed per-subcode |
-| **Data Validation** | None | Length/UTF-8/overflow checks |
+| **Data Validation** | Length and UTF-8 checks | Length/UTF-8/overflow checks |
+
+<!-- source: internal/component/bgp/message/notification.go -- ShutdownMessage, BuildShutdownData -->
 
 ### 1.4 KEEPALIVE Message
 
 | Aspect | ZeBGP | ExaBGP |
 |--------|-------|--------|
-| **Payload Validation** | Silently ignored | Raises exception |
+| **Payload Validation** | Refused: the length must be exactly 19 octets | Raises exception |
 | **Memory Model** | Singleton | New instance |
-| **Error Handling** | Lenient | Strict |
+| **Error Handling** | Strict | Strict |
 
 ### 1.5 Header Parsing
 
 | Aspect | ZeBGP | ExaBGP |
 |--------|-------|--------|
 | **Parsing Errors** | Explicit error types | Implicit in protocol layer |
-| **Type Validation** | Only extracts type | Per-type length validation |
-| **Message Lengths** | No type-specific checks | Per-type min/exact lengths |
-| **Extended Messages** | Constants defined | Not visible in code |
+| **Type Validation** | Per-type length validation | Per-type length validation |
+| **Message Lengths** | Per-type minimum, and exact for KEEPALIVE | Per-type min/exact lengths |
+| **Extended Messages** | The upper bound follows the negotiation | Not visible in code |
+
+<!-- source: internal/component/bgp/message/header.go -- ValidateLength, ValidateLengthWithMax -->
 
 ---
 
@@ -84,33 +92,44 @@
 
 ### 2.1 Supported Capabilities
 
-**ZeBGP (9 capabilities):**
-| Capability | Code | RFC |
-|------------|------|-----|
+**ZeBGP:**
+
+| Capability | Code | Specification |
+|------------|------|---------------|
 | Multiprotocol Extensions | 1 | RFC 4760 |
 | Route Refresh | 2 | RFC 2918 |
 | Extended Next Hop | 5 | RFC 8950 |
 | Extended Message | 6 | RFC 8654 |
+| BGP Role | 9 | RFC 9234 |
 | Graceful Restart | 64 | RFC 4724 |
 | 4-Byte AS Number | 65 | RFC 6793 |
 | ADD-PATH | 69 | RFC 7911 |
-| FQDN | 73 | RFC 8516 |
+| Enhanced Route Refresh | 70 | RFC 7313 |
+| Long-Lived Graceful Restart | 71 | RFC 9494 |
+| FQDN | 73 | draft-walton-bgp-hostname-capability |
+| BFD Strict Mode | 74 | draft-ietf-idr-bgp-bfd-strict-mode |
 | Software Version | 75 | draft-abraitis-bgp-version-capability |
+| Paths Limit | 76 | draft-abraitis-idr-addpath-paths-limit |
+| Link-Local Next Hop | 77 | draft-ietf-idr-linklocal-capability |
+
+Ze also reads and writes the extended optional parameters of RFC 9072.
+
+<!-- source: internal/core/bgp/capability/capability.go -- CodeEnhancedRouteRefresh, CodeRole, CodeLinkLocalNextHop -->
+<!-- source: internal/component/bgp/plugins/softver/softver.go -- softverCapCode -->
+<!-- source: internal/component/bgp/message/open.go -- ExtendedParamMarker -->
 
 **ExaBGP Additional Capabilities:**
 - Outbound Route Filtering (3)
 - Dynamic Capability (67)
 - Multi-Session BGP (68)
-- Enhanced Route Refresh (70)
 - Operational (0xB9)
 - Cisco variants (0x80, 0x83)
-- Extended Optional Parameters (RFC 9072)
 
 ### 2.2 Negotiation Logic
 
 | Aspect | ZeBGP | ExaBGP |
 |--------|-------|--------|
-| **Parsing** | Simple sequential TLV | Complex with RFC 9072 extended format |
+| **Parsing** | Sequential TLV, with the RFC 9072 extended format | Complex with RFC 9072 extended format |
 | **Negotiation** | Pure intersection, silent | Intersection + validation + error generation |
 | **Conflict Handling** | Silent/no reporting | Active detection & RFC error codes |
 | **Architecture** | Stateless functions | Stateful Negotiated class |
@@ -130,8 +149,8 @@
 
 | Aspect | ZeBGP | ExaBGP |
 |--------|-------|--------|
-| **Size Constants** | Not embedded | INITIAL_SIZE=4096, EXTENDED_SIZE=65535 |
-| **Integration** | External handling needed | Applied on negotiation |
+| **Size Constants** | 4096 and 65535 | INITIAL_SIZE=4096, EXTENDED_SIZE=65535 |
+| **Integration** | Applied on negotiation, each direction on its own | Applied on negotiation |
 
 ---
 
@@ -159,20 +178,25 @@
 | Aspect | ZeBGP | ExaBGP |
 |--------|-------|--------|
 | **Design** | Flat types | Hierarchical OOP |
-| **Large comm dedup** | None | Yes |
-| **Extended IPv6** | Not implemented | Yes (RFC 5701) |
+| **Large comm dedup** | Yes | Yes |
+| **Extended IPv6** | Yes (RFC 5701) | Yes (RFC 5701) |
 | **Sorting** | None | Auto-sort |
+
+<!-- source: internal/core/bgp/attribute/community.go -- LargeCommunities, ParseIPv6ExtendedCommunities -->
 
 ### 3.4 MP_REACH_NLRI / MP_UNREACH_NLRI
 
 | Aspect | ZeBGP | ExaBGP |
 |--------|-------|--------|
-| **Family negotiation** | Not checked | Strict validation |
-| **Extended nexthop** | Not supported | Via capability flag |
-| **AddPath** | Not supported | Via negotiation |
-| **Route Distinguisher** | Not handled | Full VPN support |
-| **Chunking** | None | Respects attr size limits |
+| **Family negotiation** | Checked against the negotiated families | Strict validation |
+| **Extended nexthop** | Via the RFC 8950 capability | Via capability flag |
+| **AddPath** | Via negotiation | Via negotiation |
+| **Route Distinguisher** | VPN families | Full VPN support |
+| **Chunking** | Respects the message size | Respects attr size limits |
 | **Error handling** | Strict | Error recovery fallback |
+
+<!-- source: internal/component/bgp/reactor/session_validation.go -- validateUpdateFamilies -->
+<!-- source: internal/component/bgp/message/chunk_mp_nlri.go -- ChunkMPNLRI -->
 
 ---
 
@@ -256,12 +280,19 @@ Both use same RFC 4271 states:
 
 ### 6.2 Missing Features in ZeBGP
 
-1. Configuration Reloading (SIGHUP)
-2. Advanced RIB (adj-rib-in/out)
-3. Graceful Restart (RFC 4724)
-4. BMP support
-5. Dynamic peer management via API
-6. Configuration file parsing
+None of the six features this section listed in 2025 is missing today:
+
+| Feature | In Ze |
+|---------|-------|
+| Configuration reload (SIGHUP) | Yes, also with `request reload` |
+| Adj-RIB-In and Adj-RIB-Out | Yes, in the `bgp-adj-rib-in` and `bgp-rib` plugins |
+| Graceful Restart (RFC 4724) | Yes, in the `bgp-gr` plugin |
+| BMP | Yes, in the `bgp-bmp` plugin |
+| Creating and deleting a peer through the API | Yes |
+| Configuration file | Yes |
+
+<!-- source: cmd/ze/hub/main_reload.go -- handleSIGHUPReload -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/create.go -- handleBgpPeerCreate -->
 
 ---
 
@@ -272,88 +303,45 @@ Both use same RFC 4271 states:
 | Feature | ZeBGP | ExaBGP |
 |---------|-------|--------|
 | **Hold Time Default** | 90 seconds | Not specified |
-| **Hold Time Validation** | 0-65535 | 0 or >= 3 (RFC) |
-| **Local Address** | IP required | Supports 'auto' |
-| **TTL Config** | ttl-security only | ttl-security + incoming/outgoing |
-| **Manual EOR** | Not in schema | Supported |
+| **Hold Time Validation** | 0, or 3 to 65535 | 0 or >= 3 (RFC) |
+| **Local Address** | An address or `auto` | Supports 'auto' |
+| **TTL Config** | `ttl` with `max` (GTSM), `set` and `min` | ttl-security + incoming/outgoing |
+| **Manual EOR** | `manual-eor` | Supported |
 
 ### 7.2 Capability Configuration
 
 | Feature | ZeBGP | ExaBGP |
 |---------|-------|--------|
 | **ASN4 Default** | true | true |
-| **Route-Refresh Default** | Not specified | true |
-| **Extended-Message** | Not present | Leaf, default=true |
+| **Route-Refresh Default** | Not advertised until configured | true |
+| **Extended-Message** | Not advertised until configured | Leaf, default=true |
 | **Add-Path Type** | Flex (flag/value/block) | Enumeration |
 
----
-
-## Critical Differences Requiring Attention
-
-### Priority 1: Compatibility Issues
-
-1. **RFC 8203/9003 Shutdown Communication**
-   - ZeBGP: Not parsing UTF-8 shutdown messages
-   - ExaBGP: Full support with length prefix + UTF-8 validation
-   - **Impact:** Cannot display/handle graceful shutdown reasons
-
-2. **Per-Message-Type Length Validation**
-   - ZeBGP: Generic 19-byte minimum
-   - ExaBGP: OPEN>=29, UPDATE>=23, KEEPALIVE==19, ROUTE_REFRESH==23
-   - **Impact:** May accept malformed messages
-
-3. **Extended Message Size Integration**
-   - ZeBGP: Constants defined but not applied
-   - ExaBGP: Applied immediately on negotiation
-   - **Impact:** May fail with large updates
-
-### Priority 2: Feature Parity
-
-4. **RFC 9072 Extended Optional Parameters**
-   - Allows capabilities >255 bytes
-   - Required for large capability sets
-
-5. **Enhanced Route Refresh (RFC 7313)**
-   - Allows ORF-based filtering
-
-6. **EVPN Types 1, 4**
-   - Currently using generic wrapper
-
-7. **Extended Communities IPv6 (RFC 5701)**
-   - 20-byte format not implemented
-
-### Priority 3: Enhancements
-
-8. **MP-NLRI Chunking**
-   - Respect attribute size limits in UPDATE fragmentation
-
-9. **Family Validation**
-   - Validate against negotiated capabilities
-
-10. **Attribute Caching**
-    - Consider selective caching for memory efficiency
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- receive-hold-time, manual-eor, route-refresh, extended-message -->
 
 ---
 
-## Recommended Action Items
+## The gaps this report listed in 2025
 
-### Short-term (Compatibility)
-- [ ] Add RFC 8203/9003 shutdown communication parsing to NOTIFICATION
-- [ ] Add per-message-type length validation in header parsing
-- [ ] Integrate extended message size with capability negotiation
-- [ ] Add KEEPALIVE payload validation (reject non-empty)
+The report listed ten differences to fix and an action list for them. None is
+open in Ze today:
 
-### Medium-term (Feature Parity)
-- [ ] Implement RFC 9072 extended optional parameters
-- [ ] Complete EVPN Type 1, 4 parsing
-- [ ] Add Enhanced Route Refresh capability
-- [ ] Add Extended Communities IPv6 support
-- [ ] Add MP-NLRI chunking for large updates
+| Listed as missing | In Ze today |
+|-------------------|-------------|
+| Shutdown Communication (RFC 8203, RFC 9003) | Read, checked and sent |
+| Length check for each message type | OPEN 29, UPDATE 23, NOTIFICATION 21 at least, KEEPALIVE exactly 19 |
+| Extended Message size | Applied on negotiation |
+| Extended optional parameters (RFC 9072) | Read and written |
+| Enhanced Route Refresh (RFC 7313) | Advertised with Route Refresh |
+| EVPN route types 1 and 4 | Decoded, each with its own type |
+| IPv6 Extended Communities (RFC 5701) | Read and written |
+| Splitting of MP_REACH_NLRI and MP_UNREACH_NLRI | Split to the message size |
+| Check of the family against the negotiation | Checked |
+| Sharing of equal attributes in memory | Stored once in shared pools |
 
-### Long-term (Enhancements)
-- [ ] Add configuration file reload (SIGHUP)
-- [ ] Implement adj-rib-in/out
-- [ ] Consider attribute caching
+<!-- source: internal/component/bgp/message/header.go -- ValidateLength -->
+<!-- source: internal/component/bgp/plugins/nlri/evpn/types.go -- parseEVPNType1, parseEVPNType4 -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- route-refresh -->
 
 ---
 

@@ -1044,6 +1044,7 @@ Each phase updates the pages its row of `### Public Pages` and of the Documentat
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `one-failure-skips-independent-startup-work.md` | 2026-12-22 | config load at start |
+| `guard-added-to-one-half-of-a-pair.md` | 2026-12-30 | `ze start` leaves out the only FIB writer over a data-plane mismatch |
 
 ## Key Design Decisions
 

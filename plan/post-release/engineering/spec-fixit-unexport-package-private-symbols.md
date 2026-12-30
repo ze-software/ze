@@ -21,9 +21,9 @@ A closure pass opened this spec on the reading that `./le repo check`
 passes with no `has no cross-package non-test caller` finding, so the backlog
 had drained. **That reading is wrong, and the check cannot support it.**
 
-`checkCrossPackageWiring` (`internal/le/repository/wiring.go`) builds its
+`checkCrossPackageWiring` (`internal/le/repo/wiring.go`) builds its
 population from `declaredSymbols(tree, changed)`, and `changed` is whatever
-`ChangedFiles` (`internal/le/repository/repository.go`) answers: `git diff
+`ChangedFiles` (`internal/le/repo/repository.go`) answers: `git diff
 --name-only HEAD` plus `git ls-files --others --exclude-standard`. A symbol
 declared in a file nobody is editing is therefore never examined, in either
 mode. `./le repo check tree` passes an explicitly empty changed set, so it
@@ -75,7 +75,7 @@ package. **467 is not the tree's total and never was**: the check reads only the
 files the working tree changed, so the number it prints is a property of that
 tree's diff. See the 2026-09-05 correction above for what a whole-tree sweep
 measures. The current classifier is `checkCrossPackageWiring` in
-`internal/le/repository/wiring.go`. Its suppressions include `*ForTest`,
+`internal/le/repo/wiring.go`. Its suppressions include `*ForTest`,
 types reached through other declarations, and interface-dispatched methods.
 Apply those current suppressions when deriving the remainder; an unsuppressed
 word-search count is only an upper bound.
@@ -115,7 +115,7 @@ That symbol is skipped. No edit, no decision.
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `internal/le/repository/wiring.go` - `declaredSymbols` selects declarations from the supplied file set; `checkCrossPackageWiring` checks callers and suppressions
+- [ ] `internal/le/repo/wiring.go` - `declaredSymbols` selects declarations from the supplied file set; `checkCrossPackageWiring` checks callers and suppressions
 - [ ] `internal/le/` native action tables - `ZE_FEATURES` at line 87 and the tag sets at 239, 243, 262
 
 **Behavior to preserve:**
@@ -149,7 +149,7 @@ That symbol is skipped. No edit, no decision.
 | darwin build view ↔ linux build view | `GOOS=linux go vet` after the rename | No |
 
 ### Integration Points
-- `internal/le/repository/wiring.go` `checkCrossPackageWiring` supplies the classification rules and changed-file feedback; a whole-tree inventory is still required for AC-3
+- `internal/le/repo/wiring.go` `checkCrossPackageWiring` supplies the classification rules and changed-file feedback; a whole-tree inventory is still required for AC-3
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -187,7 +187,7 @@ That symbol is skipped. No edit, no decision.
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| Whole-tree worklist plus `./le repo check` | → | `declaredSymbols` and `checkCrossPackageWiring` in `internal/le/repository/wiring.go` | every accepted rename disappears from both the refreshed inventory and the changed-file findings |
+| Whole-tree worklist plus `./le repo check` | → | `declaredSymbols` and `checkCrossPackageWiring` in `internal/le/repo/wiring.go` | every accepted rename disappears from both the refreshed inventory and the changed-file findings |
 
 ## Acceptance Criteria
 
@@ -268,9 +268,9 @@ touch, and paste its result in the per-package commit.
 
 ### Step 0: build the worklist, once
 
-`declaredSymbols` in `internal/le/repository/wiring.go` reads only the supplied
+`declaredSymbols` in `internal/le/repo/wiring.go` reads only the supplied
 changed-file set, restricted to non-test declarations under `internal/` and
-`cmd/`. `ChangedFiles` in `internal/le/repository/repository.go` supplies the
+`cmd/`. `ChangedFiles` in `internal/le/repo/repository.go` supplies the
 working-tree diff and untracked files. A clean changed-file result therefore
 cannot establish the whole-tree AC-3.
 
@@ -473,7 +473,7 @@ This section covers buckets 1 to 6 and 8. Bucket 7 is open (Remaining Work).
 |-------|-------|----------------|
 | AC-1 | An accepted symbol is unexported and its package compiles in every build view | `go vet ./internal/... ./cmd/...` under GOOS darwin and linux, with `ze_core ze_distro $(ZE_FEATURES)` and `ze_core ze_le $(ZE_FEATURES)`: clean apart from the pre-existing `noescape` finding in `internal/core/textbuf/textbuf.go`, which the pre-rename baseline reports identically |
 | AC-2 | A refused symbol is untouched and its reason recorded | 139 refusals recorded in the per-bucket handoffs (`tmp/unexport-handoffs-buckets-1-6-8.md`), each carrying the `gopls` text |
-| AC-3 | No wiring finding remains outside the recorded skips | Per-package `validate.py --changed-file` re-run in every phase. NOT true tree-wide, and a green `./le repo check` cannot show that it is: the check reads the CHANGED file set only (`checkCrossPackageWiring`, `internal/le/repository/wiring.go`). A whole-tree sweep on 2026-09-05 put the upper bound at 1993 |
+| AC-3 | No wiring finding remains outside the recorded skips | Per-package `validate.py --changed-file` re-run in every phase. NOT true tree-wide, and a green `./le repo check` cannot show that it is: the check reads the CHANGED file set only (`checkCrossPackageWiring`, `internal/le/repo/wiring.go`). A whole-tree sweep on 2026-09-05 put the upper bound at 1993 |
 | AC-4 | Every touched package passes its tests | `go test -race ./<pkg>` green for all 161 processed packages, per phase |
 
 ### Wiring Verified (end-to-end)

@@ -11,6 +11,12 @@
 | Phase | 5/5 |
 | Updated | 2026-10-21 |
 
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `claim-outlives-the-evidence-it-cites.md` | 2026-12-30 | `./le perf run dut freertr` has no recorded run on the current image |
+
 ## Remaining measurement and historical block
 
 **The block is LIFTED as of 2026-09-05 and every child is closed.** Thomas

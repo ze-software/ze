@@ -34,10 +34,21 @@ not publish a canonical version or provide live SSH upload.
 ## Constraint the code does not state
 
 `HealthRevert` writes through the shared store. Its recovery write changes only
-the legacy active entry and does not reload the running daemon. If a canonical
-active pointer exists, that pointer still selects the previous accepted version.
+the legacy active entry and does not reload the running daemon, so it changes
+neither what runs nor what the next start runs. The pushed file has the same
+limit:
+
+| State at the start | The daemon runs | The next start runs, after a recovery write |
+|--------------------|-----------------|---------------------------------------------|
+| No active pointer (the first start from an image) | The pushed file | The pushed file, which the boot record made the active version |
+| An active pointer (every later start) | The active version, not the pushed file | The active version |
+
+A valid inbox file is not removed, so each start writes the legacy entry and
+starts the monitor again.
+`plan/release/fixes/spec-pushed-config-boots-and-reverts.md` owns the repair.
 <!-- source: cmd/ze/health_revert.go -- HealthRevert.revert -->
-<!-- source: internal/component/config/storage/pointer.go -- ReadActiveConfig -->
+<!-- source: cmd/ze/hub/config_source.go -- recordBootConfig, initializeConfigSource -->
+<!-- source: internal/component/config/storage/pointer.go -- ReadActiveConfig, EnsureActiveVersion -->
 
 The revert timer is `time.AfterFunc` under a mutex. `OnPeerClosed` stops the
 timer and writes recovery bytes. Timer expiry records the legacy entry's hash

@@ -17,7 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Split on 2026-12-07 from `plan/release/fixes/spec-one-owner-per-domain-fact.md`, which held BGP fixes, non-BGP fixes and tooling under one root cause. This child owns the non-BGP domain facts: the non-BGP surfaces of umbrella AC-7 and AC-10, the non-BGP rows the umbrella owned outside an AC, and the record of the umbrella's landed criteria (AC-8, AC-9, and the landed non-BGP parts of AC-7 and AC-10). The BGP facts are `plan/release/fixes/spec-one-owner-per-domain-fact-1-bgp.md`; the fact-owner analyzer and the other tooling rows are `plan/post-release/engineering/spec-one-owner-per-domain-fact-tooling.md`.
+Split on 2026-12-07 (4f7ffdb161) from the umbrella spec `one-owner-per-domain-fact`, which held BGP fixes, non-BGP fixes and tooling under one root cause. This child owns the non-BGP domain facts: the non-BGP surfaces of umbrella AC-7 and AC-10, the non-BGP rows the umbrella owned outside an AC, and the record of the umbrella's landed criteria (AC-8, AC-9, and the landed non-BGP parts of AC-7 and AC-10). The BGP facts are `plan/release/fixes/spec-one-owner-per-domain-fact-1-bgp.md`; the fact-owner analyzer and the other tooling rows are `plan/post-release/engineering/spec-one-owner-per-domain-fact-tooling.md`.
 
 **Root cause.** A domain fact (which IP protocol number has which name, which words select rp_filter, how a sysctl is written, what signal says a web commit succeeded, what count a pending-change review shows, which rules docker-default grants) has no single owner. Each path that needs it writes its own copy, and a correction lands only on the copy its author was looking at.
 
@@ -32,6 +32,8 @@ Split on 2026-12-07 from `plan/release/fixes/spec-one-owner-per-domain-fact.md`,
 5. Web `ChangeCount` beside `/config/diff` (umbrella AC-10): the count and the body of one review come from one producer.
 6. docker-default AppArmor copy (umbrella row outside an AC): `dockerDefaultHead` carries the template's daemon-profile signal rule and is tested against the template.
 7. Web rollback and the geodns TTL bound (umbrella AC-10): the umbrella named these pairs but found no owned row for them on 2026-12-07; the design locates both halves at HEAD and records them, or records with evidence that no second half exists.
+8. The chaos settings (taken on 2026-12-30): `environment chaos seed` and `rate` are declared in the hub's module (`internal/component/hub/yang/ze-hub-conf.yang`), while the `ze.bgp.chaos.*` keys they fill belong to BGP. The module of the owner declares them, so a build without BGP does not offer them.
+9. The environment plumbing table (taken on 2026-12-30): `envPlumbingTable` (`internal/component/config/apply_env.go`) is a central list in the config package that names the settings and keys of other features. Each feature registers its own pair of leaf and key. `plan/release/fixes/spec-reactor-tuning-leaves-reach-no-reader.md`, `plan/release/fixes/spec-yang-single-source-of-truth.md` and `plan/release/fixes/spec-gnu-option-syntax-across-every-program.md` change rows of that table, so the design takes the table as they leave it.
 
 ## Required Reading
 
@@ -108,6 +110,8 @@ Split on 2026-12-07 from `plan/release/fixes/spec-one-owner-per-domain-fact.md`,
 | AC-8 | Firewall family arp literal address match (umbrella AC-10) | Done: 6da2c99b2c; `TestValidateARPFamilyRefusesIPHeaderMatches`, `test/parse/firewall-arp-ip-header-match-rejected.ci` |
 | AC-9 | IKE SK decrypt failure on a half-open initiator (umbrella AC-10) | Done: 9019fe4d21; `TestInitiatorAuthSurvivesUnprotectedIKEAuthResponse`, `TestInitiatorEAPSurvivesUnprotectedIKEAuthResponse`; journal guard row 2026-10-11 (IKE) marked `fixed:` on 2026-12-07 |
 | AC-10 | RADIUS Filter-Id rate forms at Access-Accept and at CoA (umbrella AC-7) | Done: 2be6e0b199 and 0cc6cb1b22, both read `traffic.ParseFilterIDRate`; `TestFilterIDRateReachesBothDirections`; journal helper row 2026-09-06 (RADIUS) marked `fixed:` on 2026-12-07 |
+| AC-11 | A build without BGP reads a config that holds `environment chaos` (item 8) | The block is refused as unknown, because the module that declares it belongs to BGP. A build with BGP accepts the block and sets the same keys as today |
+| AC-12 | A feature carries an `environment` leaf into its env key (item 9) | The feature registers the pair itself, with no edit in `internal/component/config`, and a pair whose key nobody registered is refused by a test, not by the first `env.Set` of a daemon |
 
 ## 🧪 TDD Test Plan
 
@@ -158,7 +162,7 @@ Declared when this spec moves to `design`, one bullet per narrowest directory, f
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-5 demonstrated; AC-6 to AC-10 recorded done
+- [ ] AC-1..AC-5, AC-11 and AC-12 demonstrated; AC-6 to AC-10 recorded done
 - [ ] Every owned row's reproduction no longer reproduces
 - [ ] Targeted tests pass: `./le test unit` over the changed packages, and the functional tests named at design
 

@@ -1454,6 +1454,7 @@ The YANG schema drives the entire UI. No hardcoded field lists.
 | `ListNode` | Sidebar heading + entry list + add form |
 | `LeafNode` type `TypeBool` | Toggle button (on/off) |
 | `LeafNode` type `TypeUint16/32` | Number input with min/max |
+| `LeafNode` type `TypeUint64` | Text input with no min/max, because a browser number input cannot hold every 64-bit value exactly |
 | `LeafNode` type `TypeIP/IPv4/IPv6` | Text input with pattern validation |
 | `LeafNode` type `TypeString` with `Enums` | Select dropdown |
 | `LeafNode` type `TypeString` | Text input |
@@ -1466,7 +1467,8 @@ The YANG schema drives the entire UI. No hardcoded field lists.
 | `LeafNode.Description` | The long explanation, as a block under the editor: `<p class="config-help">` in the config view (`leafInput`) and `<p class="ze-field-help">` in the workbench editor (`fieldWrapper`). A leaf that declares none renders no block. The tooltip keeps the summary, so a multi-line explanation never lands in a `title=` attribute |
 | `ContainerNode.Description`, `ListNode.Description` | The long explanation, as a `<p class="config-help">` block in the config view: at the top of the container view (`configContainer`, before the child list) and under the `Entries` heading of the list view (`configList`). `buildConfigViewData` (`handler_config_walk.go`) copies it into `ConfigViewData.Description`. A node that declares none renders no block. The sidebar heading keeps the summary |
 
-<!-- source: internal/component/config/schema.go -- LeafNode, ContainerNode, ListNode -->
+<!-- source: internal/component/config/schema.go -- LeafNode, ContainerNode, ListNode, TypeUint64 -->
+<!-- source: internal/component/web/fragment.go -- valueTypeToFieldType -->
 
 A union leaf's `LeafNode` also lists its member types in `Union`, in declared
 order. A value the editor submits is judged against each member in turn and is

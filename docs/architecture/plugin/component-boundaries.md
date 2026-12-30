@@ -182,3 +182,12 @@ from callback injection to a direct publish. The Engine phase was the highest
 risk, because the new startup sequence changed component initialization order.
 Wiring the extracted components into the production startup path was
 substantially more work than extracting the implementations.
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| "the code should only import subsystem/plugin which are used": a package imports a component or a plugin only to use its service, never to read that component's config | Importing a component to learn what its config says. The component registers a function that answers the question, and the reader calls the registry | ca2ccb3a2b | 2026-10-21 |
+
+No check enforces this decision yet. The check is owed by
+`plan/post-release/engineering/spec-subsystem-declared-fact.md`.

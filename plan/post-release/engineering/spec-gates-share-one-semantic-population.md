@@ -285,6 +285,7 @@ with the reason, instead of being matched or missed by a pattern.
 | gate-fires-outside-its-population | 2026-10-09 | `(*Runner).goList` (`internal/le/go/lint/verifylint.go`) |
 | gate-fires-outside-its-population | 2026-10-26 | `./le verify changed` scope widens to everything on a deleted package (`internal/le/repo/changed/selector.go`) |
 | gate-fires-outside-its-population | 2026-10-26 | `governedShellWrite` (`internal/le/hookruntime/bash.go`) refuses shell writes to Go source `internal/le/ai/rules/*.go` |
+| gate-fires-outside-its-population | 2026-12-30 | `SpecSubsystemSources` (`internal/le/spec/citation/subsystems.go`) takes every subdirectory of a declared subsystem |
 | gate-excludes-part-of-its-population | 2026-11-16 | `le test stress-repro run` cannot stress a `caps=` `.ci`: skipped on the host, no Go toolchain in Ze's guest (`internal/le/test/stressrepro/run.go`) |
 | gate-excludes-part-of-its-population | 2026-10-07 | RSVP-TE and flow-export interop Go tests missing from the interop catalog |
 | gate-excludes-part-of-its-population | 2026-09-21 | the ignored-path check in `./le commit create` (`validateAddPath`, `internal/le/commit/input.go`) |
@@ -392,6 +393,7 @@ with the reason, instead of being matched or missed by a pattern.
 | unwired-feature | 2026-08-19 | netns `caps=net-admin` tests chosen by the hand list `netnsSelections` (`internal/le/test/qemu/netns_linux.go`) |
 | hook-existing-patterns-false-positive | 2026-11-18 | `hookSourceRead` keys a gated read on the path relative to `CLAUDE_PROJECT_DIR`, so a read of a nested worktree's own door or style guide is no read |
 | hook-existing-patterns-false-positive | 2026-11-18 | `bashWorktreeCopy` (`destinationOf`, `placingVariable`): a redirect to `"$dir/..."` bound by `$(./le session scratch ensure)` counts as the main tree |
+| reference-checked-claim-unchecked | 2026-12-30 | `currentSourceReads` (`internal/le/hookruntime/designevidence.go`): a one-line Read counts as a producer read (added to the 142 rows above) |
 
 ## Rows found already fixed
 

@@ -107,13 +107,25 @@ on the Mac, with the commit, the kernel and the strongSwan version recorded.
 | `esp-integrity-only-null` | rerun 3 (2026-10-23); also red on the Linux host since strongSwan 6.1.0 | times out waiting for charon's `selected proposal: ESP:...` line |
 | `mtu-negotiated-transform` | rerun 3 (2026-10-23); also red on the Linux host since strongSwan 6.1.0 | times out waiting for charon's `selected proposal: ESP:...` line |
 
+### Added on 2026-12-30: the QEMU MOBIKE guest boot
+
+No pass is recorded for `./le test qemu ipsec-mobike kernel <vmlinuz>`.
+2d3ffe8782 fixed the console name of the x86 guest, and no boot has proven that
+fix. No workflow runs the command. Owed: one green run, with the commit and the
+kernel recorded. On the Mac, use the arm64 kernel.
+
+This is MOBIKE work, so it belongs to `spec-ipsec-11-mobike.md`. That spec
+refuses every edit until its Files to Modify stops naming
+`internal/component/config/loader_ipsec.go`, which the tree does not hold. Move
+this item there when that is repaired.
+
 ## Citations
 
 | Source | What it holds |
 |--------|---------------|
 | `plan/journal/conflicting-feature-contracts.md`, row 2026-10-20 (AC-5 run) | the `ike-padded-probe-strongswan` red and the discard-default fixture gap |
 | `plan/journal/gate-verdict-depends-on-the-machine.md`, row 2026-10-09 | the `mobike-initiator` CLI readback hang on kernel 7.2.9-ze |
-| `plan/handover/25-lab-peers-latest-stable.md`, item 4 (handover 20's "IPsec on strongSwan 6.1.0" row: `git show 2ec0e15be3:plan/handover/20-gobgp-v4.md`) | `esp-integrity-only-null` and `mtu-negotiated-transform` red on the Linux host on 6.1.0 |
+| "Current Evidence" above, which now holds what handover 25 item 4 tracked (first recorded in handover 20's "IPsec on strongSwan 6.1.0" row: `git show 2ec0e15be3:plan/handover/20-gobgp-v4.md`) | `esp-integrity-only-null` and `mtu-negotiated-transform` red on the Linux host on 6.1.0 |
 | `plan/journal/constant-reported-as-measured-state.md`, row 2026-09-11 | `show vpn ipsec sa` reports the configured ESP proposal, not the negotiated one; read it before changing what AC-3 and AC-4's checkers compare |
 | `plan/post-release/features/spec-ipsec-11-mobike.md` AC-12, `plan/post-release/engineering/spec-interop-image-copies-a-prebuilt-ze.md` AC-9 | consumers of the AC-2 run |
 | `evidence-nightly` run 43586166002 (2026-11-14, head 495e333fbe), job `ipsec-interop`, read with `gh run view` | `mobike-initiator: FAIL (40s) in checker: wait for MOBIKE migration of the original IKE and Child SAs never measured peer state: MOBIKE replaced an IKE or Child SA instead of migrating it`, with the kernel check `verdict  pass` and `mobike-responder: pass (20s)`. This is not the 30s readback hang of Current Evidence: read both before diagnosing AC-2. The job ended `80 passed, 5 failed` |

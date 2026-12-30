@@ -373,6 +373,7 @@ Draft at skeleton; fixed at design.
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
 | `bgp-export-filter-withdraw-only-exported-frr` | `test/interop/scenarios/` | FRR | FRR's received-update counters show no withdrawal for a never-exported prefix, and one withdrawal for an exported prefix later rejected | |
+| `bgp-stale-route-export-deny-frr` | `test/interop/scenarios/` | FRR, as the GR or LLGR source peer | The fix of 1e65b6d4bb on the wire: a reload adds an export deny while the source's route is stale, and the destination peer loses the route it held and never receives the stale one (`decideStaleReadvertise`, `sendStaleReadvertiseUnit`, `runStaleChain`). A research agent reads FRR's GR and LLGR stale handling first | planned, moved here 2026-12-30 |
 
 ## Files to Modify
 - `internal/component/bgp/reactor/reactor_api_forward.go` - gate branch consults the record

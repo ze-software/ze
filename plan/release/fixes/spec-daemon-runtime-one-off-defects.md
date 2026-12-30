@@ -80,7 +80,7 @@ All 46 original rows of `## Owned journal rows` re-verified against HEAD on 2026
 | 29 | `silent-fall-through` | 2026-10-19 | `handleSIGHUPReload` | Child 4 | open |
 | 30 | `silent-fall-through` | 2026-10-21 | `pluginAnswerRows` | Retired (already fixed at HEAD: `cdb4156509`) | open |
 | 31 | `store-serializes-in-process-only` | 2026-09-03 | `BlobStore` | Retired (reconciled at HEAD: `ba67a8b89c`, `docs/architecture/zefs-format.md`) | open |
-| 32 | `unguarded-goroutine-kills-the-process` | 2026-09-02 | plugin goroutines | Child 3 | open |
+| 32 | `unguarded-goroutine-kills-the-process` | 2026-09-02 | plugin goroutines | Moved on 2026-12-07 from Child 3 to `plan/post-release/features/spec-fault-investigation-0-umbrella.md` (AC-24) | open |
 | 33 | `claim-outlives-the-evidence-it-cites` | 2026-10-13 | `ze signal restart` promised to restart; unit has `Restart=on-failure` | Retired (already fixed at HEAD: `b93ff713b3`) | open |
 | 34 | `comment-describes-superseded-behaviour` | 2026-10-15 | `VPPManager.Run` says SIGTERM; `exec.CommandContext` sends SIGKILL | Retired (already fixed at HEAD: `83b7c9c3c9`) | open |
 | 35 | `gate-red-where-nothing-blocks-on-it` | 2026-09-14 | `TestRegisterDoctorCheckAcceptsForeignNamespace` red with full tags | Retired (already fixed at HEAD: `130c8c54d7`) | open |

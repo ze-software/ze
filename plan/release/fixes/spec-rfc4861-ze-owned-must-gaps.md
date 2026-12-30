@@ -423,6 +423,7 @@ FRR (`FRRouting/frr`, `zebra/rtadv.c`) and BIRD (`labs/bird`, `proto/radv/packet
 | `counter-counts-the-wrong-packets.md` | 2026-10-26 | `readSolicitations` (`iface/ra/sender_linux.go`), `rsReaderLoop` (`l2tp/ppp/ra_linux.go`) |
 | `unwired-feature.md` | 2026-10-26 | iface RA sender (`iface/config_ra.go`, `reconcile_ra.go`, `iface/ra/sender_linux.go`) |
 | `unwired-feature.md` | 2026-10-26 | VRRP unsolicited NA (`internal/plugins/vrrp/transport/announce.go` `runBurst`, `internal/plugins/vrrp/groups.go`) |
+| `message-states-a-role-the-system-does-not-hold.md` | 2026-12-30 | VRRP Router flag with forwarding off, `RFC4861-6.2.5-1` (held here, see "Known Limitations") |
 
 Note: the 2026-10-26 `rfc-extension-not-implemented.md` row (`IPv6 Neighbor Discovery (iface RA, kernel ND)`) moved to `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md` per Thomas's 2026-11-24 ruling.
 
@@ -618,7 +619,7 @@ none
 ## Known Limitations
 
 - Neighbor Discovery proxy (`RFC4861-7.2.8-1`, `RFC4861-7.2.8-2`) and AH/ESP-secured Neighbor Discovery (`RFC4861-11.2-1`, `RFC4861-11.2-2`) are out of scope for this release fix and are homed in `plan/post-release/features/spec-rfc4861-nd-proxy-and-ipsec-nd.md` per Thomas's 2026-11-24 owner ruling.
-- `RFC4861-6.2.5-1` (the Router flag of VRRP unsolicited Neighbor Advertisements when forwarding is off) stays `{gap}`: its fix must reconcile RFC 4861 with RFC 9568 Sections 6.4.1 to 6.4.3 and needs a design of its own. No spec owns it on 2026-12-07; it is reported to the main thread for homing.
+- `RFC4861-6.2.5-1` (the Router flag of VRRP unsolicited Neighbor Advertisements when forwarding is off) stays `{gap}`: its fix must reconcile RFC 4861 with RFC 9568 Sections 6.4.1 to 6.4.3 and needs a design of its own. This spec holds its journal row of 2026-12-30 (`plan/journal/message-states-a-role-the-system-does-not-hold.md`) until that design exists; its natural home is `plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md`.
 
 ## Work Not Done
 

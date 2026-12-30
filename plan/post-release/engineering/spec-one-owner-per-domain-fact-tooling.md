@@ -17,7 +17,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Split on 2026-12-07 from `plan/release/fixes/spec-one-owner-per-domain-fact.md`, whose root cause is that a domain fact has no single owner, so every path writes its own copy and a correction lands on one copy only. The release fixes moved to `plan/release/fixes/spec-one-owner-per-domain-fact-1-bgp.md` and `plan/release/fixes/spec-one-owner-per-domain-fact-2-non-bgp.md`. This spec owns the tooling half: umbrella AC-1 and the tooling rows.
+Split on 2026-12-07 (4f7ffdb161) from the umbrella spec `one-owner-per-domain-fact`, whose root cause is that a domain fact has no single owner, so every path writes its own copy and a correction lands on one copy only. The release fixes moved to `plan/release/fixes/spec-one-owner-per-domain-fact-1-bgp.md` and `plan/release/fixes/spec-one-owner-per-domain-fact-2-non-bgp.md`. This spec owns the tooling half: umbrella AC-1 and the tooling rows.
 
 **Goal.** A static check refuses a new copy of an owned fact, naming the owner to call; and the registration, completion and command-list copies below are reduced to one declaration each.
 

@@ -471,7 +471,7 @@ No phase starts before `spec-validation-walks-every-schema-section` has landed (
 |------|-------------|
 | RFC7950-7.7.2-1, the defaults of a leaf-list | `plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md` owns it, by the owner decision of 2026-11-24: its header, Task and acceptance criteria name the row, and `standards/rfc/short/rfc7950.md` points the row there |
 | RFC7950-7.8.2-1, the key of a configuration list | The same spec owns it, on the same terms. The one keyless list, the BGP `update` list, stays keyless under `plan/release/fixes/spec-update-block-name-is-the-list-key.md`; how it gains a key is that post-release spec's design |
-| The canonical formats RFC 6991 gives its address types (an IPv6 address in lower case, compressed) | Not RFC 7950's: Section 9.4.2 makes the text of a string type its canonical form, so this spec's row is complete without them. Unifying those spellings is a change to what the writers store (`NormalizeLeafListMember`), with no spec today |
+| The canonical formats RFC 6991 gives its address types (an IPv6 address in lower case, compressed) | Not RFC 7950's: Section 9.4.2 makes the text of a string type its canonical form, so this spec's row is complete without them. Unifying those spellings is a change to what the writers store (`NormalizeLeafListMember`). `plan/post-release/features/spec-config-yang-rfc7950-structural-conformance.md` owns it (AC-10) |
 | The `if-feature` sentence of RFC7950-7.7-1 | `plan/post-release/features/spec-config-yang-if-feature.md` |
 
 ## Owned journal rows

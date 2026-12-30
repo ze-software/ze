@@ -35,7 +35,22 @@ row records diagnosis and cannot satisfy this repair milestone.
 | Fail-closed route-count reader | `runOperation` propagates query errors; `requireJSONFields` rejects non-JSON, absent or nonnumeric fields | Prove those failures remain failures through the native runner and name the command/scenario |
 | `bgp-addpath-frr`, `addpath-zero-id-frr`, `bgp-paths-limit-frr` (multi-path API origination) | Red in evidence-nightly on 2026-12-08, green on 2026-10-17; cause read at the producers, not run (journal `key-omits-a-fact-the-builder-uses.md`, 2026-12-08) | Repair written along the route recorded under "Decision: ADD-PATH origination on a RIB-fed peer"; passing evidence for all three still owed |
 
-No current scenario run was made in this reconciliation. All rows remain owned
+### Added on 2026-12-30: five reds of the nightly evidence run
+
+Read with `gh run view` in the `interop` job of four `evidence-nightly` runs:
+51933277359 (26 December), 52288632764 (28), 52508887638 (29) and 52735088875
+(30, head 693536b3d0). The 27 December run was not read. No producer was read,
+so no row names a cause as proven.
+
+| Scenario | 26 | 28 | 29 | 30 | What the log says | Remaining obligation |
+|----------|----|----|----|----|-------------------|----------------------|
+| `bgp-labeled-implicit-null-frr` | red | red | red | red | Assertion 3 times out waiting for the received label of 10.203.0.0/24. On 30 December `show rib`, limited to that prefix, answered 0 rows | Diagnose and repair at the cause, then passing evidence |
+| `ospf-gr-helper-broadcast-frr` | red | red | red | red | Assertion 6 times out waiting for one of its accepted outputs. On 30 December the last read was `show metrics values` | The same |
+| `bgp-srv6-next-hop-identity-frr` | red | pass | red | red | Two messages. 29 and 30 December: `SDK policy announcement population is duplicated or out of order`. 26 December: `speaker: FIFO fence arrived without exactly one distinct control` | The same. It passed on 28 December, so decide first whether the two messages share a cause |
+| `l3vpn-pe-vpp-frr` | not run | not run | pass | red | FRR lists no LDP neighbor at 10.100.0.10. Ze logs `vpp: bundle missing, leaving VPP stopped` and leaves the `/usr/bin/vpp` of the host unused, so no VPP serves `bb0` | The first commit to check is 2db8b98f33, which removed the external VPP mode between the two heads. `plan/post-release/features/spec-vpp-failure-lifecycle.md` lists this fixture among the files that change with it, so agree there who repairs it |
+| `bgp-graceful-restart-frr` | pass | pass | pass | red | Assertion 0: `FRR received an invalid LLGR route` for 2001:db8:94::/48. FRR's answer shows the one path with `removed` true and `valid` false, and the communities `65004:94 llgr-stale` | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` was changing this scenario on 30 December. Judge the red after that work lands |
+
+No current scenario run was made in the 2026-09-19 reconciliation. All rows remain owned
 here until their required evidence is recorded; no failure has been transferred
 or waived.
 

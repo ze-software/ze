@@ -1381,8 +1381,11 @@ configuration name, with `ze.conf` as the default.
 <!-- source: internal/core/resolve/resolve.go -- DefaultConfig -->
 
 The separate boot inbox `/perm/ze/config-pushed.conf` validates its contents and
-writes the legacy active entry. Invalid contents cause deletion of that inbox
-file. The startup hash records this legacy entry in `meta/config/active-hash`
+writes the legacy active entry. Ze runs that entry only when the store has no
+active version, which is the first start from an image. On every later start Ze
+runs the stored active version, although it prints that it uses the pushed file.
+To change a running appliance, use `config-push`. Invalid contents cause deletion
+of that inbox file. A valid file stays, and each start reads it again. The startup hash records this legacy entry in `meta/config/active-hash`
 inside the live store. It does not establish the current canonical version.
 Use authenticated `show config running` to inspect the running configuration.
 <!-- source: cmd/ze/pushed_config.go -- checkPushedConfig, writeConfigActiveHash -->
@@ -1393,11 +1396,12 @@ of the assembled seed config to `meta/config/last-known-good` in the seed blob.
 First boot imports this build-time integrity baseline into the live tree.
 <!-- source: internal/appliance/cmd_assemble.go -- assembleZeFS last-known-good -->
 
-**Boot-time pushed-file monitor:** When a pushed config file is consumed at
+**Boot-time pushed-file monitor:** When Ze reads a valid pushed file at
 boot, the monitor watches BGP peer close events for 30 seconds. A close event
 writes the previous config back into the legacy active entry, falling back to
 the seed if necessary. This store write neither promotes the active pointer nor
-reloads the running daemon. Completing the window records that entry's hash in
+reloads the running daemon. The running configuration and the one the next start
+runs both stay as they are, although the log says that Ze reverted. Completing the window records that entry's hash in
 `meta/config/last-known-good-pushed`. Live `config-push` has no automatic
 health-window rollback.
 <!-- source: cmd/ze/health_revert.go -- HealthRevert.Start, HealthRevert.revert, HealthRevert.onHealthy -->

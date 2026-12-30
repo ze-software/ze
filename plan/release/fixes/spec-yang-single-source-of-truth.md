@@ -403,6 +403,19 @@ N-A: Config claims, SDK config reader, doctor diagnostics, and YANG API alignmen
 
 The parser migration of Implementation step 5 is not declared here. At HEAD, 101 directories under `internal/` hold a Stage 2 parser (`git grep -l 'OnConfigure\|\[\]rpc.ConfigSection\|sdk.ConfigSection' -- 'internal/**/*.go' ':!*_test.go'`, deduplicated by directory). A design judged against every page those directories reach is too large for one spec, so the migration moves to a child spec before this spec goes `ready` (R-4).
 
+**The split (2026-12-30).** One child spec per row. A child names its own directories, taken from the command above, and leaves the test plugins and `testdata` out. `ai/doors/` now holds only the system door, so the rows follow the subsystem READMEs. No child exists yet. Each lands after AC-1 and AC-2, and removes its own entries from the leaf allowlist.
+
+| Child | Parsers it migrates |
+|-------|---------------------|
+| 1, BGP | `internal/component/bgp` and its plugins |
+| 2, routing and forwarding | `internal/component/{bfd,sysrib,vpp}`, `internal/plugins/{ospf,isis,ldp,rsvpte,static,connected,redistribute,routingtable,networkinstance,fib}` |
+| 3, interfaces and kernel | `internal/component/{iface,sysctl}`, `internal/plugins/{iface,kernel,vrrp}` |
+| 4, filtering and traffic | `internal/component/{firewall,policy,traffic}`, `internal/plugins/{addressgroup,policyroute,copp,cos,irr,flowspec-firewall,ddos,anomaly}` |
+| 5, tunnels and subscribers | `internal/component/{ike,l2tp}` |
+| 6, services and telemetry | `internal/component/resolve`, `internal/core/dnsserver`, `internal/plugins/{dhcpserver,dnsresolver,geodns,as112,ntp,tftpserver,imageserver,container,flowexport,trafficusage,mrt,exabgp}` |
+
+The matches under `internal/component/config` and `internal/component/plugin` deliver sections or are generic. The first child checks whether any of them parses settings of its own.
+
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
