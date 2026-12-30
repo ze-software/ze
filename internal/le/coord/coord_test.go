@@ -176,20 +176,20 @@ func TestEvaluateAgentHealthSignalsAndCleanPreservesActive(t *testing.T) {
 		}}
 
 		// 2. Old claim timestamp, no slot, but recent hook pulse -> WORKING.
-		st.Agents["win7-agy"] = &AgentClaim{
-			Agent: "win7-agy", Harness: "antigravity", SessionID: "sess-win7", Status: "active",
+		st.Agents["worker-7"] = &AgentClaim{
+			Agent: "worker-7", Harness: "antigravity", SessionID: "sess-worker7", Status: "active",
 			Spec: "spec-rfc.md:8955", UpdatedAt: oldAt,
 		}
 
 		// 3. Old claim timestamp, Stop hook fired 10m ago, no slot -> STOPPED.
-		st.Agents["win8-agy"] = &AgentClaim{
-			Agent: "win8-agy", Harness: "antigravity", Block: "blk-8", Status: "active",
+		st.Agents["worker-8"] = &AgentClaim{
+			Agent: "worker-8", Harness: "antigravity", Block: "blk-8", Status: "active",
 			Spec: "spec-rfc.md:9086", UpdatedAt: oldAt,
 		}
 
 		// 4. Old claim timestamp, no pulse, no slot -> STALLED.
-		st.Agents["win9-agy"] = &AgentClaim{
-			Agent: "win9-agy", Harness: "antigravity", Status: "active",
+		st.Agents["worker-9"] = &AgentClaim{
+			Agent: "worker-9", Harness: "antigravity", Status: "active",
 			Spec: "spec-other.md:7752", UpdatedAt: oldAt,
 		}
 		return true, nil
@@ -198,14 +198,14 @@ func TestEvaluateAgentHealthSignalsAndCleanPreservesActive(t *testing.T) {
 	}
 
 	if err := TouchActivity(dir, ActivityPulse{
-		SessionID: "sess-win7", Harness: "antigravity", Event: "PreToolUse", Tool: "run_command", At: recentAt,
+		SessionID: "sess-worker7", Harness: "antigravity", Event: "PreToolUse", Tool: "run_command", At: recentAt,
 	}); err != nil {
-		t.Fatalf("TouchActivity win7: %v", err)
+		t.Fatalf("TouchActivity worker-7: %v", err)
 	}
 	if err := TouchActivity(dir, ActivityPulse{
 		Block: "blk-8", Harness: "antigravity", Event: "Stop", At: float64(now.Add(-10 * time.Minute).Unix()),
 	}); err != nil {
-		t.Fatalf("TouchActivity win8: %v", err)
+		t.Fatalf("TouchActivity worker-8: %v", err)
 	}
 
 	repVal, code := Answer([]string{verbReport})
@@ -224,14 +224,14 @@ func TestEvaluateAgentHealthSignalsAndCleanPreservesActive(t *testing.T) {
 	if byAgent["win1-codex"].Health != HealthWorking {
 		t.Errorf("win1-codex health = %q, want WORKING", byAgent["win1-codex"].Health)
 	}
-	if byAgent["win7-agy"].Health != HealthWorking {
-		t.Errorf("win7-agy health = %q, want WORKING", byAgent["win7-agy"].Health)
+	if byAgent["worker-7"].Health != HealthWorking {
+		t.Errorf("worker-7 health = %q, want WORKING", byAgent["worker-7"].Health)
 	}
-	if byAgent["win8-agy"].Health != HealthStopped {
-		t.Errorf("win8-agy health = %q, want STOPPED", byAgent["win8-agy"].Health)
+	if byAgent["worker-8"].Health != HealthStopped {
+		t.Errorf("worker-8 health = %q, want STOPPED", byAgent["worker-8"].Health)
 	}
-	if byAgent["win9-agy"].Health != HealthStalled {
-		t.Errorf("win9-agy health = %q, want STALLED", byAgent["win9-agy"].Health)
+	if byAgent["worker-9"].Health != HealthStalled {
+		t.Errorf("worker-9 health = %q, want STALLED", byAgent["worker-9"].Health)
 	}
 
 	// Spec rollups: spec-rfc.md has 2 working + 1 stalled; spec-other.md has NoActiveWorker=true.
@@ -246,7 +246,7 @@ func TestEvaluateAgentHealthSignalsAndCleanPreservesActive(t *testing.T) {
 		t.Errorf("spec-other.md rollup = %+v, want NoActiveWorker=true stalled=1", r)
 	}
 
-	// Clean prunes win8-agy (STOPPED >= 5m) and win9-agy (STALLED), but preserves win1-codex & win7-agy.
+	// Clean prunes worker-8 (STOPPED >= 5m) and worker-9 (STALLED), but preserves win1-codex & worker-7.
 	cleanVal, code := Answer([]string{verbClean})
 	if code != 0 {
 		t.Fatalf("clean exit = %d, want 0", code)
@@ -256,7 +256,7 @@ func TestEvaluateAgentHealthSignalsAndCleanPreservesActive(t *testing.T) {
 		t.Fatalf("clean type = %T, want CleanReport", cleanVal)
 	}
 	pruned := cleanRes.Pruned
-	if len(pruned) != 2 || pruned[0] != "win8-agy" || pruned[1] != "win9-agy" {
-		t.Fatalf("pruned = %+v, want [win8-agy win9-agy]", pruned)
+	if len(pruned) != 2 || pruned[0] != "worker-8" || pruned[1] != "worker-9" {
+		t.Fatalf("pruned = %+v, want [worker-8 worker-9]", pruned)
 	}
 }
