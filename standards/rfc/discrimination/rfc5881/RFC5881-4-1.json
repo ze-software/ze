@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/rfc5881_wire_port_linux_test.go::TestRFC5881EchoTransportNeverAddressesControlPort",
     "unit-sha": "02e0cad9ba5a688a",
     "claim-sha": "dad19b42be94d974",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/bfd.go::newEchoTransport",
     "producer-sha": "edcae18310d8631f",
-    "break": "body of newEchoTransport replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 638: \"bind := netip.AddrPortFrom(netip.IPv4Unspecified(), transport.UDPPortEcho)\" -\u003e \"bind := netip.AddrPortFrom(netip.IPv4Unspecified(), transport.UDPPortSingleHopControl)\""
   }
 ]

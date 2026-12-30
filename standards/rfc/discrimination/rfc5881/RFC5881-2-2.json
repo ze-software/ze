@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/engine/rfc5881_test.go::TestRFC5881SamePeerCoalesces",
     "unit-sha": "ecd2585ec65eb266",
     "claim-sha": "7800a10bab583d76",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/engine.go::EnsureSession",
-    "producer-sha": "72d103412413e69c",
-    "break": "body of EnsureSession replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "ec7d01f43eec4f01",
+    "break": "line 798: \"if entry, ok := l.sharedEntryLocked(req.NamedKey()); ok {\" -\u003e \"if entry, ok := l.sharedEntryLocked(req.NamedKey()); ok \u0026\u0026 false {\""
   }
 ]

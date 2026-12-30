@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/rfc5881_wire_port_linux_test.go::TestRFC5881ControlTransportNeverAddressesEchoPort",
     "unit-sha": "59449ddce89e2166",
     "claim-sha": "287acf2d82eff743",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/bfd.go::newUDPTransport",
     "producer-sha": "bee71cc1be5fb490",
-    "break": "body of newUDPTransport replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 600: \"port := transport.UDPPortSingleHopControl\" -\u003e \"port := transport.UDPPortEcho\""
   },
   {
     "rid": "RFC5881-4-5",
