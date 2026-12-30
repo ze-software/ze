@@ -5841,7 +5841,7 @@ entries:
 <!-- source: internal/component/config/listener.go -- CollectListenersWithDefaults, FindListenerConflict, CodeConfigListenerConflict -->
 <!-- source: internal/component/config/listener_defaults.go -- RegisterBuiltinListenerDefaults -->
 <!-- source: cmd/ze/hub/listener_resolve.go -- resolveServiceListeners, syncIgnoredListenVariable, reportStartBindFailure -->
-<!-- source: internal/component/config/listen_override.go -- ResolveListenOverride -->
+<!-- source: internal/component/config/mgmt_listener_resolve.go -- ResolveManagementServiceListeners -->
 
 Listeners in two different network instances never conflict.
 

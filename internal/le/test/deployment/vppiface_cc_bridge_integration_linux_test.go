@@ -245,10 +245,10 @@ func mustBridgePing(t *testing.T, v *vppIface, container, netns, dst string) {
 	if ok {
 		return
 	}
-	logs, _ := exec.CommandContext(v.ctx, "docker", "logs", "--tail", "80", container).CombinedOutput()
+	logs := v.containerLog(container)
 	hwOut, _ := v.vppctl(container, "show hardware-interfaces")
 	l2Out, _ := v.vppctl(container, "show l2fib verbose")
 	bdOut, _ := v.vppctl(container, "show bridge-domain 1 detail")
 	t.Fatalf("ping from %s to %s failed:\n%s\ndocker logs:\n%s\nhw:\n%s\nl2fib:\n%s\nbd:\n%s",
-		netns, dst, out, string(logs), hwOut, l2Out, bdOut)
+		netns, dst, out, logs, hwOut, l2Out, bdOut)
 }

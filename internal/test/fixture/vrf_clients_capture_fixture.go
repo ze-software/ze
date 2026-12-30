@@ -240,7 +240,7 @@ func runVRFDecoyWatch(ctx context.Context, args []string, stdout, stderr io.Writ
 		return errors.New("client/vrf-decoy-watch: at least one --udp or --tcp port is required")
 	}
 
-	if err := os.WriteFile(*logFile, nil, 0o600); err != nil { //nolint:gosec // test fixture log path from CLI flag
+	if err := os.WriteFile(*logFile, nil, 0o600); err != nil { //nolint:gosec // test fixture log path from CLI flag; cliio:allow test fixture initializes a log file path that helperLogWriter later appends to, never stdout
 		return fmt.Errorf("client/vrf-decoy-watch: initialize log %s: %w", *logFile, err)
 	}
 

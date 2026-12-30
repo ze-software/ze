@@ -61,6 +61,7 @@ const (
 	reasonAnalyzeTool    = "development analysis tool package; never linked by shipped ze"
 	reasonPerfTool       = "development benchmark package; never linked by shipped ze"
 	pathPerfBenchmark    = "internal/perf/benchmark.go"
+	pathVRFNetUDP        = "internal/core/vrfnet/udp.go"
 )
 
 // shippedAllowlist lists every justified exception under cmd/, internal/, and
@@ -159,11 +160,6 @@ var shippedAllowlist = []AllowEntry{
 
 	// --- Permanent address-only sockets and YANG zt:ip-address listeners ---
 	{
-		Path:   "cmd/ze/hub/service_mcp.go",
-		Symbol: symNetListenConfig,
-		Reason: reasonYANGIPListener,
-	},
-	{
 		Path:   "internal/appliance/cmd_run.go",
 		Symbol: symNetListenConfig,
 		Reason: "probes port availability on literal 127.0.0.1 only",
@@ -172,11 +168,6 @@ var shippedAllowlist = []AllowEntry{
 		Path:   "internal/appliance/kernelbuilder/qemu.go",
 		Symbol: symNetListenConfig,
 		Reason: "allocates an ephemeral TCP port on literal 127.0.0.1:0 only",
-	},
-	{
-		Path:   "internal/component/api/grpc/server.go",
-		Symbol: symNetListenConfig,
-		Reason: reasonYANGIPListener,
 	},
 	{
 		Path:   "internal/component/api/rest/server.go",
@@ -207,11 +198,6 @@ var shippedAllowlist = []AllowEntry{
 		Path:   "internal/component/doctor/probe_device_other.go",
 		Symbol: symNetListenConfig,
 		Reason: "probes socket bindability on an already-resolved IP address only",
-	},
-	{
-		Path:   "internal/component/gnmi/server.go",
-		Symbol: symNetListenConfig,
-		Reason: reasonYANGIPListener,
 	},
 	{
 		Path:   "internal/component/ike/dataplane/espform_open_linux.go",
@@ -249,11 +235,6 @@ var shippedAllowlist = []AllowEntry{
 		Reason: "binds a parsed *net.UDPAddr wildcard port for RADIUS CoA; never a host name",
 	},
 	{
-		Path:   "internal/component/lg/server.go",
-		Symbol: symNetListenConfig,
-		Reason: reasonYANGIPListener,
-	},
-	{
 		Path:   "internal/component/plugin/ipc/tls.go",
 		Symbol: symNetListenConfig,
 		Reason: "listener address is validated as an IP literal for the plugin IPC hub; never a host name",
@@ -262,16 +243,6 @@ var shippedAllowlist = []AllowEntry{
 		Path:   "internal/component/resolve/dns/resolver.go",
 		Symbol: symNetResolveUDPAddr,
 		Reason: "parses validated IP addresses of Ze's own configured/learned DNS servers; never a host name",
-	},
-	{
-		Path:   "internal/component/telemetry/exporter/server.go",
-		Symbol: symNetListenConfig,
-		Reason: reasonYANGIPListener,
-	},
-	{
-		Path:   "internal/component/web/server.go",
-		Symbol: symNetListenConfig,
-		Reason: reasonYANGIPListener,
 	},
 	{
 		Path:   "internal/core/dnsserver/freebind_linux.go",
@@ -304,9 +275,34 @@ var shippedAllowlist = []AllowEntry{
 		Reason: "vrfnet.Listen opens VRF-bound listeners for SSH and doctor probes whose addresses are validated IP literals",
 	},
 	{
+		Path:   pathVRFNetUDP,
+		Symbol: symNetDialer,
+		Reason: "vrfnet.DialUDP enforces requireDialIPAddress before dialing so host names are always refused; callers resolve through internal/core/network first",
+	},
+	{
+		Path:   pathVRFNetUDP,
+		Symbol: symNetDialUDP,
+		Reason: "vrfnet.DialUDP enforces requireDialIPAddress and dials parsed *net.UDPAddr values only; host names are always refused",
+	},
+	{
+		Path:   pathVRFNetUDP,
+		Symbol: symNetListenConfig,
+		Reason: "vrfnet.ListenUDP binds a parsed *net.UDPAddr (or \":0\") to a VRF device; never a host name",
+	},
+	{
+		Path:   pathVRFNetUDP,
+		Symbol: symNetListenUDP,
+		Reason: "vrfnet.ListenUDP binds a parsed *net.UDPAddr in the default network instance; never a host name",
+	},
+	{
 		Path:   "internal/plugins/as112/doctor.go",
 		Symbol: symNetListenConfig,
 		Reason: "probes bindability of a YANG zt:ip-address AS112 listener IP literal only",
+	},
+	{
+		Path:   "internal/plugins/dhcpserver/register_reload_conformance.go",
+		Symbol: symNetListenUDP,
+		Reason: "dhcpserver reload conformance fixture binds an ephemeral UDP socket on literal 127.0.0.1:0 only",
 	},
 	{
 		Path:   "internal/plugins/dhcpserver/socket_linux.go",
@@ -319,9 +315,19 @@ var shippedAllowlist = []AllowEntry{
 		Reason: "binds DHCPv4 UDP listener on a parsed *net.UDPAddr IP literal only",
 	},
 	{
+		Path:   "internal/plugins/dnsresolver/register_reload_conformance.go",
+		Symbol: symNetListenConfig,
+		Reason: "dnsresolver reload conformance fixture probes an ephemeral loopback port on literal 127.0.0.1:0 only",
+	},
+	{
 		Path:   "internal/plugins/geodns/doctor.go",
 		Symbol: symNetListenConfig,
 		Reason: "probes bindability of a YANG zt:ip-address GeoDNS listener IP literal only",
+	},
+	{
+		Path:   "internal/plugins/geodns/register_reload_conformance.go",
+		Symbol: symNetListenConfig,
+		Reason: "geodns reload conformance fixture probes an ephemeral loopback port on literal 127.0.0.1:0 only",
 	},
 	{
 		Path:   "internal/plugins/iface/dhcp/dhcp_v4_exchange_linux.go",
@@ -357,6 +363,11 @@ var shippedAllowlist = []AllowEntry{
 		Path:   "internal/plugins/tftpserver/handler.go",
 		Symbol: symNetDialUDP,
 		Reason: "opens transfer UDP socket to a parsed *net.UDPAddr peer address; never a host name",
+	},
+	{
+		Path:   "internal/plugins/tftpserver/register_reload_conformance.go",
+		Symbol: symNetListenUDP,
+		Reason: "tftpserver reload conformance fixture binds an ephemeral UDP socket on literal 127.0.0.1:0 only",
 	},
 	{
 		Path:   "internal/plugins/tftpserver/socket_linux.go",
@@ -440,16 +451,6 @@ var vendorAllowlist = []AllowEntry{
 		Path:   "vendor/google.golang.org/grpc/internal/resolver/dns/dns_resolver.go",
 		Symbol: symNetResolver,
 		Reason: "Ze serves gRPC and opens no gRPC client connections",
-	},
-	{
-		Path:   "vendor/cloud.google.com/go/compute/metadata/metadata.go",
-		Symbol: symNetResolver,
-		Reason: "reached only with Vertex AI credentials, which no caller in Ze configures",
-	},
-	{
-		Path:   "vendor/github.com/aws/aws-sdk-go-v2/config/local.go",
-		Symbol: symNetLookupHost,
-		Reason: "reached only with Bedrock credentials, which no caller in Ze configures",
 	},
 	{
 		Path:   "vendor/github.com/beevik/ntp/ntp.go",

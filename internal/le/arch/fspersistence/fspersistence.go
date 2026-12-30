@@ -98,6 +98,7 @@ var fileAllowlist = map[string]string{
 	"internal/component/cli/client/main.go":                           "opens /dev/tty (operator terminal)",
 	"internal/component/cli/sshclient/terminal.go":                    "opens /dev/tty (operator terminal, moved from internal/core/ssh/client in the storage-1 cutover)",
 	"internal/component/command/pipe_save.go":                         "`| save <path>` writes ONE answer to a path the operator typed, in the operator's own process. It is not daemon state and it never goes through the storage layer: the point of the operator is to put a rendering where the operator asked for it. It is refused where the daemon expands the chain, so a remote caller cannot reach this write (see the file header)",
+	"internal/plugins/iface/vpp/host_netns_linux.go":                  "writes /proc/sys/net/ipv6/conf/<device>/<leaf> procfs scalars inside the host network namespace; procfs scalar, not daemon runtime state",
 	// --- ephemeral scratch (pid/socket/probe/ready files, temp stores) ---
 	"cmd/ze/hub/pidfile.go":     "runtime pidfile",
 	"cmd/ze/hub/service_ssh.go": "ephemeral ssh listen-address handoff file",
@@ -118,11 +119,12 @@ var fileAllowlist = map[string]string{
 	"internal/component/config/archive/archive.go":           "operator/external config backup artifact",
 	"internal/component/config/system/selfupdate_archive.go": "unpacks verified release archive files into a staging directory under Ze home and atomically renames it to <zeHome>/<release>; installs executable release artifacts while update-history state stays in statestore",
 	// --- config storage / editing machinery (the layer, not state) ---
-	"internal/component/config/artifact/store.go":    "ephemeral private backup-workspace staging rename under MkdirTemp",
-	"internal/component/config/artifact/transfer.go": "ephemeral private backup-upload staging file under MkdirTemp (0700)",
-	"internal/component/config/provider.go":          "config file save/serialize machinery",
-	"internal/component/config/cli/cmd_edit.go":      "creates the config file / ephemeral ssh addr",
-	"internal/component/cli/editor.go":               "generic atomic-write util (config editor)",
+	"internal/component/config/artifact/store.go":      "ephemeral private backup-workspace staging rename under MkdirTemp",
+	"internal/component/config/artifact/transfer.go":   "ephemeral private backup-upload staging file under MkdirTemp (0700)",
+	"internal/component/config/provider.go":            "config file save/serialize machinery",
+	"internal/component/config/cli/cmd_edit.go":        "creates the config file / ephemeral ssh addr",
+	"internal/component/config/cli/import_host_dns.go": "atomically renames temporary config file to the operator-selected local ze.conf path in one-shot ze config import-host-dns; config file write, not daemon runtime state",
+	"internal/component/cli/editor.go":                 "generic atomic-write util (config editor)",
 }
 
 // zefsPkg names pkg/zefs in a Finding, and is its default import name.

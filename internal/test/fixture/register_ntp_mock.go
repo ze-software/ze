@@ -96,7 +96,7 @@ func putNTPMockTimestamp(b []byte, t time.Time) {
 }
 
 func appendNTPMockLog(path, remote string) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // test fixture log path from CLI arg
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // test fixture log path from CLI arg; cliio:allow test fixture appends NTP peer records to a file path, never stdout
 	if err != nil {
 		return
 	}

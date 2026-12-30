@@ -180,7 +180,7 @@
 # parseShowFilter reads the kernel table ID of | limit table, not an AS number.
 1 internal/plugins/networkinstance/cmd_show.go
 1 internal/plugins/ospf/config.go
-2 internal/plugins/policyroute/config.go
+1 internal/plugins/policyroute/config.go
 # parseUint32Literal reads 32-bit fwmark and mark-mask literals for routing-rule, not AS numbers.
 1 internal/plugins/routingtable/rule.go
 # resolveUserUID parses the Unix numeric UID from user.Lookup for chown, not an AS number.

@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/gaterun"
 	"github.com/ze-software/ze/internal/le/go/stdpatch/gen"
+	goversionpin "github.com/ze-software/ze/internal/le/go/versionpin"
 	"github.com/ze-software/ze/internal/le/interoplab"
 	"github.com/ze-software/ze/internal/le/job"
 )
@@ -65,7 +66,7 @@ func newMutationContainer(root, dir string, args []string) (interoplab.OneShotCo
 	}
 	limit := textbuf.StringUint(job.MutationBytes)
 	spec = interoplab.OneShotContainer{
-		Image:   "golang:" + strings.TrimPrefix(pin, "go"),
+		Image:   goversionpin.ImagePrefix + strings.TrimPrefix(pin, "go"),
 		Network: "none",
 		// Keep absolute producer and report paths valid across the mount.
 		Mounts: []interoplab.Mount{{Source: root, Target: root}},

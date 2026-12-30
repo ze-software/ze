@@ -37,7 +37,6 @@ import (
 	"strings"
 	"time"
 
-	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/pcap"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/le/interoplab"
@@ -58,6 +57,7 @@ const (
 	telPGPeerMAC             = "02:fe:00:00:40:02"
 	telPGLocalCIDR           = "10.77.0.1/24"
 	telPGSrcIP               = "10.77.0.2"
+	telStartMethodExec       = "exec"
 	telPGUnroutedIP          = "198.51.100.99"
 	telPGPcapPath            = "/run/vpp/tel-err.pcap"
 	telPGStreamStep2         = "tel-err-step2"
@@ -464,7 +464,7 @@ func telStep1ShowFault(status telShowVPPStatus, tel telShowTelemetryStatus) stri
 	if !status.Enabled {
 		return "show vpp reports enabled=false"
 	}
-	if vppcomp.StartMethod(status.StartMethod) != vppcomp.StartMethodExec {
+	if status.StartMethod != telStartMethodExec {
 		return tbDetail("show vpp reports start-method=", status.StartMethod, ", want exec")
 	}
 	if !status.Connected {

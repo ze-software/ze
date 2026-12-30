@@ -66,7 +66,7 @@ func wrapStaticHTTPPeerLog(next http.Handler, path string) http.Handler {
 		line.WriteString(r.URL.Path)
 		line.WriteByte('\n')
 		mu.Lock()
-		if f, openErr := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); openErr == nil { //nolint:gosec // test harness -peer-log path
+		if f, openErr := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); openErr == nil { //nolint:gosec // test harness -peer-log path; cliio:allow test harness appends peer requests to a file path, never stdout
 			_, _ = f.Write(line.Bytes())
 			_ = f.Close()
 		}
