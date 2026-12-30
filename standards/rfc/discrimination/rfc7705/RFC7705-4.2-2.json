@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7705_reactor_b_test.go::TestRFC7705MigratingPeerEstablishesAsIBGP",
     "unit-sha": "4069f2ac44296f7e",
     "claim-sha": "1c42722c80740a2b",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_as_migration.go::isIBGPWith",
-    "producer-sha": "418ad59f9afb8bbc",
-    "break": "body of isIBGPWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_as_migration.go::peerASAccepted",
+    "producer-sha": "e14e9444cdd17ec5",
+    "break": "line 116: \"advertised == n.LocalAS || advertised == n.MigrationAS\" -\u003e \"advertised == n.LocalAS\""
   },
   {
     "rid": "RFC7705-4.2-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc7705_reactor_b_test.go::TestRFC7705MigratingPeerEstablishesAsIBGP",
     "unit-sha": "4069f2ac44296f7e",
     "claim-sha": "46fdd1a3f96c053b",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_as_migration.go::isIBGPWith",
-    "producer-sha": "418ad59f9afb8bbc",
-    "break": "body of isIBGPWith replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_as_migration.go::peerASAccepted",
+    "producer-sha": "e14e9444cdd17ec5",
+    "break": "line 116: \"advertised == n.MigrationAS\" -\u003e \"advertised != 0\""
   },
   {
     "rid": "RFC7705-4.2-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc7705_session_as_migration_test.go::TestMigrationAcceptsEitherASN",
     "unit-sha": "b9a84d23d8d417e1",
     "claim-sha": "a38e64caf6397197",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_as_migration.go::peerASAccepted",
     "producer-sha": "e14e9444cdd17ec5",
-    "break": "body of peerASAccepted replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 116: \"advertised == n.LocalAS || advertised == n.MigrationAS\" -\u003e \"advertised == n.LocalAS\""
   },
   {
     "rid": "RFC7705-4.2-2",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/rfc7705_session_as_migration_test.go::TestMigrationAcceptsEitherASN",
     "unit-sha": "b9a84d23d8d417e1",
     "claim-sha": "c513878e3cee82f3",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_open_as.go::validateOpenPeerAS",
-    "producer-sha": "142a72404862f1a2",
-    "break": "body of validateOpenPeerAS replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_as_migration.go::peerASAccepted",
+    "producer-sha": "e14e9444cdd17ec5",
+    "break": "line 116: \"advertised == n.MigrationAS\" -\u003e \"advertised != 0\""
   }
 ]
