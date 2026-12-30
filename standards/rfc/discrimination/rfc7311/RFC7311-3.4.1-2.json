@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPOriginationControlsReachWire",
     "unit-sha": "d55e4d21969a198d",
     "claim-sha": "61819f3df8233fe2",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_aigp.go::Session.aigpOriginAllowed",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_aigp.go::aigpOriginAllowed",
     "producer-sha": "a17dfda7e5a5daf6",
-    "break": "body of Session.aigpOriginAllowed replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 24: \"!s.settings.AIGPEnabled() || !s.settings.AIGPOriginate\" -\u003e \"!s.settings.AIGPEnabled()\""
   },
   {
     "rid": "RFC7311-3.4.1-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPOriginationControlsReachWire",
     "unit-sha": "d55e4d21969a198d",
     "claim-sha": "242da0991c8fa842",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_aigp.go::Session.aigpOriginAllowed",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_aigp.go::aigpOriginAllowed",
     "producer-sha": "a17dfda7e5a5daf6",
-    "break": "body of Session.aigpOriginAllowed replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 24: \"!s.settings.AIGPOriginate\" -\u003e \"!s.settings.AIGPOriginate || len(s.settings.AIGPDomainAS) == 0\""
   }
 ]

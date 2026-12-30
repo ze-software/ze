@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go::TestAIGPReadvertisesFromReceivedGeneration",
     "unit-sha": "e75728ccb74f977b",
     "claim-sha": "aa2baaad6947741e",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::Reactor.replayAIGP",
-    "producer-sha": "17ce3d2e877529f4",
-    "break": "body of Reactor.replayAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::currentAIGPAdvertisement",
+    "producer-sha": "507357c7bce516bc",
+    "break": "line 446: \"r.aigp.advertised[ad.key] == ad\" -\u003e \"!ad.queued.set \u0026\u0026 r.aigp.advertised[ad.key] == ad\""
   },
   {
     "rid": "RFC7311-3.4.3-7",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go::TestAIGPReadvertisesFromReceivedGeneration",
     "unit-sha": "e75728ccb74f977b",
     "claim-sha": "9cdb643f8ad9972f",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::Reactor.replayAIGP",
-    "producer-sha": "17ce3d2e877529f4",
-    "break": "body of Reactor.replayAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::replayAIGP",
+    "producer-sha": "18251d2a10dc7ac4",
+    "break": "line 570: \"wu := ad.route.wire\" -\u003e \"wu := ad.route.wire; binary.BigEndian.PutUint64(payloadAIGP(wu.Payload())[3:], ad.metric)\""
   },
   {
     "rid": "RFC7311-3.4.3-7",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go::TestRFC7311ExtendedNextHopCostRecovery",
     "unit-sha": "00561050ea7256ec",
     "claim-sha": "83a22db653e7f53c",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
-    "producer-sha": "5fc4fbb855aa295b",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::currentAIGPAdvertisement",
+    "producer-sha": "507357c7bce516bc",
+    "break": "line 446: \"r.aigp.advertised[ad.key] == ad\" -\u003e \"!ad.queued.set \u0026\u0026 r.aigp.advertised[ad.key] == ad\""
   },
   {
     "rid": "RFC7311-3.4.3-7",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go::TestRFC7311ExtendedNextHopCostRecovery",
     "unit-sha": "00561050ea7256ec",
     "claim-sha": "e44bcd85708cb3e8",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
-    "producer-sha": "5fc4fbb855aa295b",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/relay_payload.go::writeRelayPayload",
+    "producer-sha": "d86b24bd0dafec33",
+    "break": "line 260: \"fam == family.IPv4Unicast \u0026\u0026 len(nextHop) == 4\" -\u003e \"fam == family.IPv4Unicast\""
   },
   {
     "rid": "RFC7311-3.4.3-7",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go::TestRFC7311RecursiveZeroCostRemainsAnnounced",
     "unit-sha": "8458c46895f6f4f1",
     "claim-sha": "661c1d7273d91c41",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
-    "producer-sha": "5fc4fbb855aa295b",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::currentAIGPAdvertisement",
+    "producer-sha": "507357c7bce516bc",
+    "break": "line 446: \"r.aigp.advertised[ad.key] == ad\" -\u003e \"!ad.queued.set \u0026\u0026 r.aigp.advertised[ad.key] == ad\""
   },
   {
     "rid": "RFC7311-3.4.3-7",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go::TestRFC7311RecursiveZeroCostRemainsAnnounced",
     "unit-sha": "8458c46895f6f4f1",
     "claim-sha": "570abdf6e2a039e9",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
-    "producer-sha": "5fc4fbb855aa295b",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_aigp.go::aigpIncrement",
+    "producer-sha": "40b371f5d80efb78",
+    "break": "line 90: \"distance.Resolved \u0026\u0026 distance.Recursive\" -\u003e \"distance.Resolved \u0026\u0026 distance.Recursive \u0026\u0026 distance.Cost != 0\""
   },
   {
     "rid": "RFC7311-3.4.3-7",
@@ -93,10 +93,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go::TestRFC7311ReceivedRecursiveAIGPChangeReachesWire",
     "unit-sha": "ce7f655671140165",
     "claim-sha": "9ec7907bd793a063",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange",
-    "producer-sha": "48bb523d2ee3b3fd",
-    "break": "body of checkRouteBestChange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::replayAIGP",
+    "producer-sha": "18251d2a10dc7ac4",
+    "break": "line 570: \"wu := ad.route.wire\" -\u003e \"wu := ad.route.wire; binary.BigEndian.PutUint64(payloadAIGP(wu.Payload())[3:], ad.metric)\""
   },
   {
     "rid": "RFC7311-3.4.3-7",
@@ -104,10 +104,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go::TestRFC7311ReceivedRecursiveAIGPChangeReachesWire",
     "unit-sha": "ce7f655671140165",
     "claim-sha": "86170910a072ad03",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange",
-    "producer-sha": "48bb523d2ee3b3fd",
-    "break": "body of checkRouteBestChange replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::currentAIGPAdvertisement",
+    "producer-sha": "507357c7bce516bc",
+    "break": "line 446: \"r.aigp.advertised[ad.key] == ad\" -\u003e \"!ad.queued.set \u0026\u0026 r.aigp.advertised[ad.key] == ad\""
   },
   {
     "rid": "RFC7311-3.4.3-7",
@@ -115,10 +115,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go::TestRFC7311RecursiveAIGPChangeReachesWire",
     "unit-sha": "4d9fa9542c0babc2",
     "claim-sha": "3980317c92afce04",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::readvertiseAIGP",
-    "producer-sha": "da7463db7c0c6930",
-    "break": "body of readvertiseAIGP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::currentAIGPAdvertisement",
+    "producer-sha": "507357c7bce516bc",
+    "break": "line 446: \"r.aigp.advertised[ad.key] == ad\" -\u003e \"!ad.queued.set \u0026\u0026 r.aigp.advertised[ad.key] == ad\""
   },
   {
     "rid": "RFC7311-3.4.3-7",
@@ -126,10 +126,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go::TestRFC7311RecursiveAIGPChangeReachesWire",
     "unit-sha": "4d9fa9542c0babc2",
     "claim-sha": "276c1ca4966832b7",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::readvertiseAIGP",
-    "producer-sha": "da7463db7c0c6930",
-    "break": "body of readvertiseAIGP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/aigp_readvertise.go::replayAIGP",
+    "producer-sha": "18251d2a10dc7ac4",
+    "break": "line 570: \"wu := ad.route.wire\" -\u003e \"wu := ad.route.wire; binary.BigEndian.PutUint64(payloadAIGP(wu.Payload())[3:], ad.metric)\""
   },
   {
     "rid": "RFC7311-3.4.3-7",

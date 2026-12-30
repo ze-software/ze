@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPFinalWriterBoundary",
     "unit-sha": "76f2cbdadac7f89a",
     "claim-sha": "b226a9a280d83cf9",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_aigp.go::aigpOriginAllowed",
-    "producer-sha": "a17dfda7e5a5daf6",
-    "break": "body of aigpOriginAllowed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/config_aigp.go::AIGPEnabled",
+    "producer-sha": "b5129011fa2cf853",
+    "break": "line 68: \"*s.AIGPSession\" -\u003e \"*s.AIGPSession || s.AIGPOriginate\""
   },
   {
     "rid": "RFC7311-3.3-3",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPFinalWriterBoundary",
     "unit-sha": "76f2cbdadac7f89a",
     "claim-sha": "0aecb12c58846655",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_aigp.go::aigpOriginAllowed",
-    "producer-sha": "a17dfda7e5a5daf6",
-    "break": "body of aigpOriginAllowed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_write.go::writeUpdateBodyWithOptions",
+    "producer-sha": "193cf120bd710b71",
+    "break": "line 1056: \"!s.settings.AIGPEnabled() \u0026\u0026 aigpPresent(body)\" -\u003e \"aigpPresent(body)\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire",
     "unit-sha": "4dd0eeaf55112885",
     "claim-sha": "8dfb468dc6236510",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
     "producer-sha": "323dbc970814f487",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 207: \"distance.Cost\" -\u003e \"0\""
   },
   {
     "rid": "RFC7311-3.4.3-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire",
     "unit-sha": "4dd0eeaf55112885",
     "claim-sha": "05ec0d02b49ee1b7",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
-    "producer-sha": "323dbc970814f487",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_aigp.go::aigpIncrement",
+    "producer-sha": "40b371f5d80efb78",
+    "break": "line 100: \"increment != 0\" -\u003e \"increment != 0 || distance.Resolved\""
   }
 ]

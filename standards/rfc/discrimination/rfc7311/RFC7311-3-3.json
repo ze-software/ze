@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_aigp_other_tlvs_test.go::TestRFC7311OtherAIGPTLVsPassedAlongUnchanged",
     "unit-sha": "89bfdcf0b912dcec",
     "claim-sha": "6b6ae0cebad62f2f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
-    "producer-sha": "5fc4fbb855aa295b",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "323dbc970814f487",
+    "break": "line 204: \"received)\" -\u003e \"received[:off+8])\""
   },
   {
     "rid": "RFC7311-3-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_aigp_other_tlvs_test.go::TestRFC7311OtherAIGPTLVsPassedAlongUnchanged",
     "unit-sha": "89bfdcf0b912dcec",
     "claim-sha": "5292bf6158866a60",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
-    "producer-sha": "5fc4fbb855aa295b",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "323dbc970814f487",
+    "break": "line 163: \"!bytes.Equal(received, out)\" -\u003e \"!bytes.Equal(received, out) \u0026\u0026 len(out) == 0\""
   },
   {
     "rid": "RFC7311-3-3",

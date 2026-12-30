@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPReceiveValidatesEveryTLV",
     "unit-sha": "291129755bce41db",
     "claim-sha": "4318fe69d4db1e80",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::validateAIGPAttr",
-    "producer-sha": "d5434bc287a78106",
-    "break": "body of validateAIGPAttr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "d26f2c129774353c",
+    "break": "line 775: \"err != nil\" -\u003e \"err != nil \u0026\u0026 offset \u003e= 0\""
   },
   {
     "rid": "RFC7311-3.2-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPReceiveValidatesEveryTLV",
     "unit-sha": "291129755bce41db",
     "claim-sha": "448a5dddc4ce3644",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::validateAIGPAttr",
-    "producer-sha": "d5434bc287a78106",
-    "break": "body of validateAIGPAttr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/aigp.go::AIGPMetricOffset",
+    "producer-sha": "eed7287839f568d5",
+    "break": "line 122: \"length != aigpTLVMetricLen\" -\u003e \"length != aigpTLVMetricLen || metricOffset \u003e= 0\""
   }
 ]

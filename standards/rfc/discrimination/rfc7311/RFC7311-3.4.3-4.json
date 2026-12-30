@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire",
     "unit-sha": "4dd0eeaf55112885",
     "claim-sha": "cf2dd309468de84b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
     "producer-sha": "323dbc970814f487",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 207: \"distance.Cost\" -\u003e \"min(distance.Cost, 1)\""
   },
   {
     "rid": "RFC7311-3.4.3-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire",
     "unit-sha": "4dd0eeaf55112885",
     "claim-sha": "512c50bdd3ce8655",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_aigp.go::applyFactsAIGP",
     "producer-sha": "323dbc970814f487",
-    "break": "body of applyFactsAIGP replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 164: \"received)\" -\u003e \"binary.BigEndian.AppendUint64(bytes.Clone(received[:off]), igpcost.Add(binary.BigEndian.Uint64(received[off:]), aigpIncrement(before.legacy, sourcePeer, sourceLinkMetric).Cost)))\""
   }
 ]
