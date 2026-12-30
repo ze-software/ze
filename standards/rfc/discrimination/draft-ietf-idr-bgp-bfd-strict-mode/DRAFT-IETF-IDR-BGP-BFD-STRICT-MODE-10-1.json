@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_initial_fsm_test.go::TestDraftBFDNonzeroHoldDownInitialFSM",
     "unit-sha": "b25b074b0de49241",
     "claim-sha": "74362cee37b601d3",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_bfd_strict.go::advanceAfterOpen",
-    "producer-sha": "0c7d15c9ff226e4d",
-    "break": "body of advanceAfterOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session.go::Start",
+    "producer-sha": "313c6d573042a7c4",
+    "break": "line 1576: \"return s.fsm.Event(fsm.EventManualStart)\" -\u003e \"if bfd := s.bfdOptIn(); bfd != nil \u0026\u0026 bfd.Strict \u0026\u0026 bfd.HoldDown \u003e 0 { return nil }; return s.fsm.Event(fsm.EventManualStart)\""
   },
   {
     "rid": "DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_initial_fsm_test.go::TestDraftBFDNonzeroHoldDownInitialFSM",
     "unit-sha": "b25b074b0de49241",
     "claim-sha": "c34b8b7928a228df",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_bfd_strict.go::handleBFDEvent",
-    "producer-sha": "3bb3a8f8f26d296e",
-    "break": "body of handleBFDEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_bfd_strict.go::bfdStrictHolds",
+    "producer-sha": "c0468454a7318c84",
+    "break": "line 469: \"state != api.StateUp \u0026\u0026 state != api.StateAdminDown\" -\u003e \"state != api.StateUp \u0026\u0026 state != api.StateAdminDown \u0026\u0026 state != api.StateDown\""
   },
   {
     "rid": "DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSendsKeepaliveOnBFDUp",
     "unit-sha": "82069c083fa684a7",
     "claim-sha": "53e063a7758bedbb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_bfd_strict.go::handleBFDEvent",
-    "producer-sha": "213d26f7b2cc5b65",
-    "break": "body of handleBFDEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "3bb3a8f8f26d296e",
+    "break": "line 560: \"return s.handleBFDEventLocked(event)\" -\u003e \"if event == fsm.EventBfdUp { return nil }; return s.handleBFDEventLocked(event)\""
   },
   {
     "rid": "DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictWithholdsKeepalive",
     "unit-sha": "815cc245367e7e93",
     "claim-sha": "0f37ab3d6d3b1e82",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_bfd_strict.go::advanceAfterOpen",
-    "producer-sha": "20e84902b7ab0046",
-    "break": "body of advanceAfterOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "0c7d15c9ff226e4d",
+    "break": "line 487: \"s.fsm.EnterBfdUpPending()\" -\u003e \"s.fsm.Event(fsm.EventManualStop)\""
   }
 ]
