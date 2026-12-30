@@ -3,23 +3,23 @@
     "rid": "RFC4724-4.1-8",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer",
-    "unit-sha": "3f1ebe0c25a8adba",
-    "claim-sha": "1d25610291a78d8f",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.arm",
-    "producer-sha": "793bf7a2d046cfb5",
-    "break": "body of selectionDeferral.arm replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "unit-sha": "91a27472d75a49fc",
+    "claim-sha": "7c55854971e49eeb",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/selection_deferral.go::resume",
+    "producer-sha": "2b71698b915dddea",
+    "break": "line 184: \"left\" -\u003e \"left*2\""
   },
   {
     "rid": "RFC4724-4.1-8",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer",
-    "unit-sha": "3f1ebe0c25a8adba",
-    "claim-sha": "5439f4ce87770927",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.arm",
-    "producer-sha": "793bf7a2d046cfb5",
-    "break": "body of selectionDeferral.arm replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "unit-sha": "91a27472d75a49fc",
+    "claim-sha": "ad065af5f3e8b1bb",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/selection_deferral.go::arm",
+    "producer-sha": "9f6b722abe8ce57f",
+    "break": "line 138: \"if maxDelay \u003c= 0 {\" -\u003e \"if maxDelay == 0 { maxDelay = time.Minute }; if maxDelay \u003c 0 {\""
   },
   {
     "rid": "RFC4724-4.1-8",

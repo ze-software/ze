@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- RFC 4724 Section 4.1 per-family route selection deferral
-// Related: selection_deferral.go -- selectionDeferral, reselectDeferredFamily, handleSelectionDeferralText, parseSelectionDeferralConfig
+// Related: selection_deferral.go -- selectionDeferral, reselectDeferredFamily, handleSelectionDeferralText, configuredPeers
 // Related: config_tx.go -- parseRIBConfigSections, installConfig
 // RFC 4724 Section 4.1 -- see standards/rfc/short/rfc4724.md
 
@@ -8,6 +8,7 @@ package rib
 import (
 	"encoding/json"
 	"net/netip"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -77,10 +78,15 @@ func (b *rfc4724TestBus) Subscribe(namespace, eventType string, handler func(any
 //     the second GR peer's EoR; a route-less converged family (IPv4 multicast)
 //     also marks released while IPv6 stays deferred; duplicate/unnegotiated EoR
 //     markers never release early.
-//   - RFC4724-4.1-8: configuring `bgp update-delay max-delay` as Ze's real YANG
-//     string leaf ("45" vs "90") bounds route selection deferral to the exact
-//     configured duration and emits SelectionComplete upon completion; "0"
-//     disables deferral so routes select into Loc-RIB immediately.
+//   - RFC4724-4.1-8: a deferral bound of 45 or 90 seconds bounds route selection
+//     deferral to the exact duration and emits SelectionComplete upon completion;
+//     a bound of 0 disables deferral so routes select into Loc-RIB immediately.
+//     The way from the `max-delay` leaf to the bound is
+//     `TestDeferralBoundFollowsRestartAndMaxDelay` (bgp/config). The bound, a
+//     written one too, is published by
+//     `TestReactorPublishesDeferralBoundBeforePeersStart`, case "written"
+//     (reactor). The event arms the deferral in
+//     `TestSelectionDeferralArmsOnDefaultBound` (here).
 //
 // PREVENTS: selecting routes into Loc-RIB before all non-excluded GR peers send
 // End-of-RIB, dropping real Ze config peers, deferring a route-less converged
@@ -88,8 +94,8 @@ func (b *rfc4724TestBus) Subscribe(namespace, eventType string, handler func(any
 //
 // RFC requirement: RFC4724-4.1-5 positive -- bgp-rib defers Loc-RIB route selection per address family until ALL expected non-excluded GR peers (standalone and grouped, excluding non-GR, R-bit, and dynamic peers) send End-of-RIB for that family, then selects and installs the best path.
 // RFC requirement: RFC4724-4.1-5 negative -- partial End-of-RIB (1 of 2 GR peers), duplicate EoR, or unnegotiated-family EoR markers do not release deferred Loc-RIB route selection prematurely.
-// RFC requirement: RFC4724-4.1-8 positive -- configured bgp update-delay max-delay string leaf ("45" and "90") bounds route selection deferral to each exact duration, selects deferred routes into Loc-RIB on expiry, and emits SelectionComplete.
-// RFC requirement: RFC4724-4.1-8 negative -- max-delay "0" disables selection deferral so received routes are selected into Loc-RIB immediately.
+// RFC requirement: RFC4724-4.1-8 positive -- a deferral bound of 45 and of 90 seconds bounds route selection deferral to each exact duration, selects deferred routes into Loc-RIB on expiry, and emits SelectionComplete.
+// RFC requirement: RFC4724-4.1-8 negative -- a deferral bound of 0 disables selection deferral so received routes are selected into Loc-RIB immediately.
 func TestRFC4724RIBSelectionDeferralPerFamilyAndTimer(t *testing.T) {
 	p1 := netip.MustParseAddr("192.0.2.1") // Standalone GR peer 1 (R=0, IPv4 + IPv6 + IPv4Multicast)
 	p4 := netip.MustParseAddr("192.0.2.4") // Grouped GR peer 2 (R=0, IPv4 + IPv6 + IPv4Multicast)
@@ -203,6 +209,17 @@ func TestRFC4724RIBSelectionDeferralPerFamilyAndTimer(t *testing.T) {
 		}
 		if err := r.installConfig(parsed, false); err != nil {
 			t.Fatalf("installConfig: %v", err)
+		}
+		// The reactor reads max-delay and tells bgp-rib the bound at the start of BGP.
+		seconds, err := strconv.ParseUint(maxDelayStr, 10, 16)
+		if err != nil {
+			t.Fatalf("max-delay %q: %v", maxDelayStr, err)
+		}
+		if r.selectionDefer.isHolding() {
+			t.Fatal("a configuration alone armed the deferral")
+		}
+		if armed := r.armSelectionDeferral(time.Duration(seconds) * time.Second); armed != (seconds != 0) {
+			t.Fatalf("a bound of %d seconds armed = %t", seconds, armed)
 		}
 		return r, loc, clk, &completeCount
 	}
