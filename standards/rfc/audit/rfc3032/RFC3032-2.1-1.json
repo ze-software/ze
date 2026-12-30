@@ -1,21 +1,22 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.electRoute": "0987670ea8d45b7b",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.checkRouteBestChangeLocked": "6edcb5df187739ef",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.electRoute": "2ab9cb5332238ccf",
     "internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.insertLabeledEntry": "376016554eae5319",
     "internal/component/sysrib/ecmp.go::backupPaths": "b63770f0c5ef8d5d",
-    "internal/component/sysrib/fibimport.go::sysRIB.fibChange": "5ba3d77ee7644f0f",
+    "internal/component/sysrib/fibimport.go::sysRIB.fibChange": "e397d3f518d0d41b",
     "internal/component/sysrib/ldp_binding.go::imposedLabels": "8c37e1f01527bbd1",
     "internal/core/mplsfib/label.go::ValidateOutLabels": "7b952bf9d0a81e7b",
-    "internal/plugins/fib/kernel/nexthop_linux.go::buildRouteEncap": "3fc7e9afa548a84a"
+    "internal/plugins/fib/kernel/nexthop_linux.go::buildRouteEncap": "8d081e4e406eba9d"
   },
-  "note": "Re-judged 2026-12-24 against RFC 3032 Section 2.1 iv (\"This is a label that an LSR may assign and distribute, but which never actually appears in the encapsulation.\") and v (\"Values 4-15 are reserved.\"). BGP labeled unicast is now covered. insertLabeledEntry stores the received stack, electRoute (which checkRouteBestChange calls) puts it in the Loc-RIB path, and sysRIB.fibChange drops label 3 with imposedLabels from the primary and each equal-cost member, as backupPaths does for the repair path. ValidateOutLabels refuses a stack that still holds 3, so buildRouteEncap is not asked to impose it. TestReceivedImplicitNullReachesTheFIBUnlabeled feeds UPDATEs for IPv4 and IPv6 through the RIB and the running system RIB: label 3 gives an entry with no label over the UPDATE's next hop, and labels 500, 600 and Explicit NULL (0, 2) arrive unchanged. With imposedLabels returning its input it goes red, because the publication check refuses the batch and no entry arrives. Both its tags claim only that. The other nine tagged units are unchanged and still prove the empty stack in fib-kernel, the RSVP-TE ingress, transit and bypass, the reserved range in the RSVP-TE allocator, and the fib-vpp swap and pop. Not proven by a tagged test, as before: what a running VPP does with out label 3, which its API reads as a pop, and the LDP allocator, which starts and wraps at 16.",
+  "note": "Re-judged against RFC 3032 Section 2.1 iv (\"This is a label that an LSR may assign and distribute, but which never actually appears in the encapsulation.\") and v (\"Values 4-15 are reserved.\") after stale-unit triggered on three producer functions. All 11 tagged tests are unchanged and still prove compliance: RIBManager.electRoute (now delegating selection and Loc-RIB mirroring to checkRouteBestChangeLocked) and insertLabeledEntry store the received label stack in Loc-RIB, sysRIB.fibChange (with RFC 4659 ::ffff: unmapping prepended) still strips label 3 via imposedLabels from primary and ECMP members (as backupPaths does for repair paths), ValidateOutLabels refuses any stack containing 3, and buildRouteEncap (extended for next-table encap) still attaches MPLS encap only when labels remain. TestReceivedImplicitNullReachesTheFIBUnlabeled feeds IPv4 and IPv6 BGP-LU UPDATEs through RIBManager and sysrib, asserting label 3 arrives unlabeled at the FIB while ordinary labels (500, 600) and Explicit NULL (0, 2) arrive unchanged. The remaining nine tagged units still prove fib-kernel empty push, RSVP-TE ingress/transit/bypass and reserved 0-15 skip on initial/wrap allocation, and fib-vpp swap and pop API requests. Still not proven by an RFC3032-2.1-1-tagged test: running VPP dataplane behavior for out label 3 (tested over a fake channel), the LDP allocator (starts/wraps at 16), the L3VPN label allocator (100000..MaxLabel), and OSPF SR PHP; ValidateOutLabels refuses 3 but leaves 4-15 enforcement to the allocators.",
   "requirement_sha": "c262dc601eab8a95",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc3032_implicit_null_fib_test.go::TestReceivedImplicitNullReachesTheFIBUnlabeled": "10f5094cf92518a0",
     "internal/component/bgp/plugins/rib/rfc3032_implicit_null_fib_test.go::TestReceivedImplicitNullReachesTheFIBUnlabeled#2": "10f5094cf92518a0",
-    "internal/plugins/fib/kernel/rfc3032_mplsentry_test.go::TestHandleMPLSEntryPushImplicitNull": "a1f902cdbef2c819",
-    "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelPenultimatePop": "c626fe3b8083de1d",
-    "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelSwapProgramsBothStackPositions": "c626fe3b8083de1d",
+    "internal/plugins/fib/kernel/rfc3032_mplsentry_test.go::TestHandleMPLSEntryPushImplicitNull": "7432292decb6dcb6",
+    "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelPenultimatePop": "62ecc076aeb0b179",
+    "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelSwapProgramsBothStackPositions": "62ecc076aeb0b179",
     "internal/plugins/rsvpte/rfc3032_fsm_test.go::TestLSPTableAllocateSkipsReservedLabels": "5d4454f4e719f058",
     "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032ImplicitNullBypassLabelNotStacked": "c9a7284defa2fbd5",
     "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032ImplicitNullResvProgramsPop": "c9a7284defa2fbd5",
@@ -36,6 +37,5 @@
     "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032IngressPushesOrdinaryLabel": "28c6bd30e89af8e8",
     "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032OrdinaryResvLabelSwapped": "89763246b272e8fe"
   },
-  "upgrade_reason": "The weak verdict of 2026-12-22 named one missing path, BGP labeled unicast. The code of that path changed (sysRIB.fibChange drops label 3, ValidateOutLabels refuses it) and a new tagged test, TestReceivedImplicitNullReachesTheFIBUnlabeled, receives label 3 in an UPDATE and observes an unlabeled entry, which is what that verdict asked for.",
   "verdict": "enforced"
 }

@@ -1,11 +1,11 @@
 {
-  "note": "Re-judged 2026-10-31: TestTFTPReadLargeFile and TestTFTPReadExact512 changed only in claim comments (producer now windowSender.sendWindow, which returns final when n < blksize); assertions identical. Server TestRFC2348ShortBlockIsTheFinalPacket at negotiated blksize; client TestRFC2348ClientFinalBlockByNegotiatedSize unchanged (1024 not final, 1023 final, red against 512 or 1468).",
+  "note": "Full polarity pair enforced across server and client at negotiated blksize 1024 as well as default 512. Server TestRFC2348ShortBlockIsTheFinalPacket negotiates blksize 1024 and asserts 600 bytes terminates in one block (with 1 s silence) while 2500 bytes continues past 1024-byte blocks 1 and 2 to terminate on 452-byte block 3; client TestRFC2348ClientFinalBlockByNegotiatedSize negotiates blksize 1024 (from 1468), continues past 1024-byte block 1, terminates on 1023-byte block 2, and drops a trailing block 3. TestTFTPReadLargeFile (strengthened in 658c1900f7 with exact [512, 512, 476] lengths and post-final silence) and TestTFTPReadExact512 (512 followed by 0) remain valid on default 512.",
   "requirement_sha": "6c06103dac56424f",
   "tests": {
     "internal/core/fetch/rfc2348_client_test.go::TestRFC2348ClientFinalBlockByNegotiatedSize": "268e5c963774e9ce",
     "internal/core/fetch/rfc2348_client_test.go::TestRFC2348ClientFinalBlockByNegotiatedSize#2": "268e5c963774e9ce",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "e12dc5668ad1ab89",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "e12dc5668ad1ab89",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "b9fe2ed5082b1002",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "b9fe2ed5082b1002",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ShortBlockIsTheFinalPacket": "308de1d07109d478",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ShortBlockIsTheFinalPacket#2": "308de1d07109d478"
   },
@@ -13,7 +13,7 @@
     "internal/core/fetch/rfc2348_client_test.go::TestRFC2348ClientFinalBlockByNegotiatedSize": "181cdfd67a1c29b5",
     "internal/core/fetch/rfc2348_client_test.go::TestRFC2348ClientFinalBlockByNegotiatedSize#2": "181cdfd67a1c29b5",
     "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "d23190128d10b928",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "dda88fc954355eb2",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "2fe33edf4c82de2f",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ShortBlockIsTheFinalPacket": "2e2d2f3569240d7a",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ShortBlockIsTheFinalPacket#2": "2e2d2f3569240d7a"
   },

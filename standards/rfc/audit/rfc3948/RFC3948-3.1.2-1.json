@@ -2,10 +2,10 @@
   "note": "RFC 3948 Section 3.1.2. TCP is observed: 'If the protocol after the ESP header is a TCP header, and if there is an option to flag to the stack that the TCP checksum does not need to be computed, then that flag MAY be used.' checkNATTTransportInnerChecksum sends a TCP segment with a corrupt inner checksum over a transport-mode ESP-in-UDP Child SA, and Ze's host answers it with a reset and counts no checksum error. checkNATTTunnelInnerChecksum sends the same segment in tunnel mode, where it is counted in Tcp.InCsumErrors and draws no reset. TestRFC3948TransportChildInstallsTransportStateOverUDP and TestRFC3948TunnelChildInstallsTunnelStateOverUDP show that the kernel holds the mode Ze negotiated, with the ESP-in-UDP template, and each has a recorded break of createFirstChildSA. UDP is the gap: 'If the protocol header after the ESP header is a UDP header, set the checksum field to zero in the UDP header.' TestEncapTransportLeavesInnerUDPChecksum read the field after decapsulation as 0x4a3d, the value sent, where 0xde4c is right for the addresses, so Linux neither recomputes the checksum nor sets the field to zero. The verdict is weak and not partial because checkNATTTunnelInnerChecksum has no record of a break that proves it: its record is a foreign-producer escape.",
   "requirement_sha": "da64f56a0dea4e55",
   "tests": {
-    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TransportChildInstallsTransportStateOverUDP": "e52e8862d8a28370",
-    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TunnelChildInstallsTunnelStateOverUDP": "e52e8862d8a28370",
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "21218b08f2cb284f",
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "21218b08f2cb284f"
+    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TransportChildInstallsTransportStateOverUDP": "7ad35f8b64f6694f",
+    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TunnelChildInstallsTunnelStateOverUDP": "7ad35f8b64f6694f",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "6fb1583e71dea58c",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "6fb1583e71dea58c"
   },
   "units": {
     "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TransportChildInstallsTransportStateOverUDP": "4186579f1648aa16",

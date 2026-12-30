@@ -1,13 +1,21 @@
 {
-  "note": "Re-judged 2026-10-28 after b505e144ab changed the unit: the only edit drops the removed trailing nil onPanic argument from Authoritative(nil, answerOne); every query and assertion is unchanged (RFC-approved in that commit). Judgement unchanged: TestRFC4035_CDCopiedADIgnored drives the real dnsserver.Authoritative harness: a CD=1 query must draw CD=1 and a CD=0 query CD=0, so both an always-clear and an always-set implementation go red",
+  "note": "Stale-unit caused by commit 2e8c1dcd7b adding internal/core/dnsserver/rfc4035_cd_opcode_test.go (4 new RFC4035-3-8 tags) without re-stamping. On dnsserver.Authoritative, the three tagged tests (TestRFC4035_CDCopiedADIgnored, TestRFC4035_CDCopiedOnNotImplementedNotify, TestRFC4035_AnswerFuncCannotChangeCD) assert RFC 4035 S3 CD copying across QUERY, NOTIFY->NOTIMP, and AnswerFunc tampering on packed/unpacked wire bytes, isolating CD from AD. However, RFC4035-3-8 covers all security-aware name server roles Ze fills (extraction/rfc4035.json also folds S3.2.2:1 recursive name server CD copying into RFC4035-3-8), and zero tagged tests exercise dnsserver.Recursive (recursive.go::shapeRecursive or rejectRecursive for FORMERR/BADVERS/NOTIMP); TestRecursiveShape in recursive_test.go is untagged and covers OpcodeQuery only. Breaking shapeRecursive to clear CD leaves every RFC4035-3-8-tagged test green.",
   "requirement_sha": "d947500f23fcd56a",
   "tests": {
+    "internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_AnswerFuncCannotChangeCD": "ceabdf1696d98e02",
+    "internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_AnswerFuncCannotChangeCD#2": "ceabdf1696d98e02",
+    "internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_CDCopiedOnNotImplementedNotify": "ceabdf1696d98e02",
+    "internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_CDCopiedOnNotImplementedNotify#2": "ceabdf1696d98e02",
     "internal/core/dnsserver/rfc4035_test.go::TestRFC4035_CDCopiedADIgnored": "a40794dbc2a3a928",
     "internal/core/dnsserver/rfc4035_test.go::TestRFC4035_CDCopiedADIgnored#2": "a40794dbc2a3a928"
   },
   "units": {
+    "internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_AnswerFuncCannotChangeCD": "49749c0a76dafb04",
+    "internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_AnswerFuncCannotChangeCD#2": "49749c0a76dafb04",
+    "internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_CDCopiedOnNotImplementedNotify": "6fba27bb3b1dc51d",
+    "internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_CDCopiedOnNotImplementedNotify#2": "6fba27bb3b1dc51d",
     "internal/core/dnsserver/rfc4035_test.go::TestRFC4035_CDCopiedADIgnored": "459b92cfa8d4da1c",
     "internal/core/dnsserver/rfc4035_test.go::TestRFC4035_CDCopiedADIgnored#2": "459b92cfa8d4da1c"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

@@ -2,10 +2,10 @@
   "note": "Re-judged 2026-12-21 (independent judge) against RFC 3948 Section 3.1.2 in standards/rfc/full/rfc3948.txt: 'Tunnel mode TCP checksums MUST be verified.' checkNATTTunnelInnerChecksum observes the behaviour: with inbound tunnel-mode ESP-in-UDP state, a correct SYN to a closed port draws a reset, and a corrupt one raises Tcp.InCsumErrors and draws none. checkNATTTransportInnerChecksum sends the same corrupt SYN in transport mode, where it is accepted, so the corruption is real and the check is tied to the mode. The new tests prove Ze's part, the value the kernel reads: TestRFC3948TunnelChildInstallsTunnelStateOverUDP requires the kernel to hold the inbound state of a Child SA that negotiated no transport mode in tunnel mode with an ESP-in-UDP template, and TestRFC3948TransportChildInstallsTransportStateOverUDP requires transport mode when that was negotiated, so the mode follows the negotiation and is not fixed. Their recorded breaks supply the break of Ze's own code the earlier note said was missing.",
   "requirement_sha": "a44120a027aeaa0c",
   "tests": {
-    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TransportChildInstallsTransportStateOverUDP": "e52e8862d8a28370",
-    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TunnelChildInstallsTunnelStateOverUDP": "e52e8862d8a28370",
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "21218b08f2cb284f",
-    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "21218b08f2cb284f"
+    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TransportChildInstallsTransportStateOverUDP": "7ad35f8b64f6694f",
+    "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TunnelChildInstallsTunnelStateOverUDP": "7ad35f8b64f6694f",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum": "6fb1583e71dea58c",
+    "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum": "6fb1583e71dea58c"
   },
   "units": {
     "internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go::TestRFC3948TransportChildInstallsTransportStateOverUDP": "4186579f1648aa16",

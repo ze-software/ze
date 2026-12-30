@@ -1,19 +1,19 @@
 {
-  "note": "Re-judged 2026-11-08 (independent auditor) after 67700fd37e. The only change in TestRFC3948OutboundESPSPIIsNeverZero is that initiatorFirstChildSA no longer takes the peer config (it reads sa.PeerCfg); the outbound ESP state must still carry exactly the peer's non-zero SPI, and an SAr2 with SPI 0 must still leave the initiator un-established with no SA installed. Records are current. Prior judgement: Re-judged 2026-10-10 against RFC 3948 S2.1 \"The SPI field in the ESP header MUST NOT be a zero value.\" after e2e724cf57 changed TestResponderRefusesPeerSPIZero. Its negative no longer asserts the IKE SA stays down (RFC 7296 S2.21.2 lets it stay up childless); it asserts no first Child SA on the session, an IKE_AUTH response sent, no SA payload in it and a NO_PROPOSAL_CHOSEN refusal. That is still the SPI obligation: the only route to an ESP header carrying the peer's 0 is a Child SA built on it, and the SAi2 edit is the only difference from TestResponderUsesPeerSPI, which pins outbound SPI 0x0a0b0c0d. Removing both refusals (selectAuthChildSA's ChildOutboundSPI==0 and createFirstChildSA's) creates the Child SA and reddens it. Unchanged units: own SPI TestRFC3948GeneratedESPSPIIsNeverZero (five scripted zero draws discarded), initiator SAr2 TestRFC3948OutboundESPSPIIsNeverZero (no establish, no ESP state), rekey request and response refuse 0 with no Child SA and no ESP state and install 0x0a0b0c0d. Records revert the producers (whole-body, reach); discrimination judged from the exact assertions. Caveat: TestGenerateESPSPI (random draws) cannot fail on its own and is redundant.",
+  "note": "Re-judged after 8f1fdef1cb changed only the MUTATION comments on TestResponderRefusesPeerSPIZero and TestChildRekeyRequestRefusesPeerSPIZero to name espProposalSPI/offersESPSPI/withUsableESPSPI; test bodies, inputs, and assertions are unchanged. Own inbound SPI: TestRFC3948GeneratedESPSPIIsNeverZero scripts 5 zero draws discarded before returning 0x00000001 and pins 0x0a0b0c0d unchanged (TestGenerateESPSPI is redundant and cannot reliably catch a missing zero check on random draws alone). Peer outbound SPI: TestRFC3948OutboundESPSPIIsNeverZero (IKE_AUTH SAr2), TestResponderRefusesPeerSPIZero/TestResponderUsesPeerSPI (IKE_AUTH SAi2, leaving IKE SA childless with NO_PROPOSAL_CHOSEN per RFC 7296 S2.21.2), TestChildRekeyRequestRefusesPeerSPIZero/TestChildRekeyRequestUsesPeerSPI (CREATE_CHILD_SA request), and TestChildRekeyResponseRefusesPeerSPIZero/TestChildRekeyResponseUsesPeerSPI (CREATE_CHILD_SA response) each isolate ESP SPI via reencrypt/setESPSPI, refuse 0 with no Child SA/ESP state, and install 0x0a0b0c0d. Caveats: childless CREATE_CHILD_SA creation (respondNewChild/applyChildCreateResponse, sharing esp_answer.go + outSPI==0) is untagged, and unit tests run without UDPEncap set though SPI generation/validation/install are identical under NAT-T.",
   "requirement_sha": "96eb64607ceba544",
   "tests": {
-    "internal/component/ike/engine/child_test.go::TestGenerateESPSPI": "3ecdcbdea3c4458f",
-    "internal/component/ike/engine/child_test.go::TestGenerateESPSPI#2": "3ecdcbdea3c4458f",
+    "internal/component/ike/engine/child_test.go::TestGenerateESPSPI": "cbdde5358773e168",
+    "internal/component/ike/engine/child_test.go::TestGenerateESPSPI#2": "cbdde5358773e168",
     "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948GeneratedESPSPIIsNeverZero": "9e41ee4a76b1dfa1",
     "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948GeneratedESPSPIIsNeverZero#2": "9e41ee4a76b1dfa1",
     "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948OutboundESPSPIIsNeverZero": "9e41ee4a76b1dfa1",
     "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948OutboundESPSPIIsNeverZero#2": "9e41ee4a76b1dfa1",
-    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyRequestRefusesPeerSPIZero": "3ba4e8b8404afe5b",
-    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyRequestUsesPeerSPI": "3ba4e8b8404afe5b",
-    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyResponseRefusesPeerSPIZero": "3ba4e8b8404afe5b",
-    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyResponseUsesPeerSPI": "3ba4e8b8404afe5b",
-    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestResponderRefusesPeerSPIZero": "3ba4e8b8404afe5b",
-    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestResponderUsesPeerSPI": "3ba4e8b8404afe5b"
+    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyRequestRefusesPeerSPIZero": "937b1648f15915f2",
+    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyRequestUsesPeerSPI": "937b1648f15915f2",
+    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyResponseRefusesPeerSPIZero": "937b1648f15915f2",
+    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyResponseUsesPeerSPI": "937b1648f15915f2",
+    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestResponderRefusesPeerSPIZero": "937b1648f15915f2",
+    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestResponderUsesPeerSPI": "937b1648f15915f2"
   },
   "units": {
     "internal/component/ike/engine/child_test.go::TestGenerateESPSPI": "44bf9768b4b90de3",
@@ -22,11 +22,11 @@
     "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948GeneratedESPSPIIsNeverZero#2": "d83225ae54b918ca",
     "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948OutboundESPSPIIsNeverZero": "b3c3d9fdeb9de8fb",
     "internal/component/ike/engine/rfc3948_spi_test.go::TestRFC3948OutboundESPSPIIsNeverZero#2": "b3c3d9fdeb9de8fb",
-    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyRequestRefusesPeerSPIZero": "8902a9e90fd275c3",
+    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyRequestRefusesPeerSPIZero": "4a4fdd570e48d63e",
     "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyRequestUsesPeerSPI": "ee1d91c0b6de37a1",
     "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyResponseRefusesPeerSPIZero": "dd1f54d682f2ceb0",
     "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestChildRekeyResponseUsesPeerSPI": "f300456c48620028",
-    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestResponderRefusesPeerSPIZero": "dcf91727a6ebbb52",
+    "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestResponderRefusesPeerSPIZero": "3f5d3a588df0ed64",
     "internal/component/ike/engine/rfc4303_peer_spi_test.go::TestResponderUsesPeerSPI": "7261b7ebe366493c"
   },
   "verdict": "enforced"

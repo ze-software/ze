@@ -1,15 +1,15 @@
 {
-  "note": "Re-judged 2026-10-31: TestTFTPReadLargeFile and TestTFTPReadExact512 changed only in claim comments; assertions identical: 1500 bytes end on the short block with no extra empty one, 512 bytes end with a zero-length block 2 (readBlock gives an empty block past EOF). Sender-only row. TestRFC2348ZeroLengthBlockEndsAnExactMultiple at 1024: 2048 is [1024,1024,0], 1500 [1024,476], 512 [512], each followed by silence.",
+  "note": "Full polarity pair enforced. TestRFC2348ZeroLengthBlockEndsAnExactMultiple negotiates blksize 1024 and asserts 2048 bytes sends [1024, 1024, 0] + 1 s silence (positive), while 1500 sends [1024, 476] + silence and 512 sends [512] + silence (negative, isolating negotiated 1024 from default 512). TestTFTPReadExact512 asserts 512 bytes yields [512, 0] at default 512, and TestTFTPReadLargeFile (strengthened in 658c1900f7) now asserts exact [512, 512, 476] lengths and 300 ms silence after the short final block so an unwanted trailing 0-byte block would fail.",
   "requirement_sha": "d886c63462d6f09f",
   "tests": {
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "e12dc5668ad1ab89",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "e12dc5668ad1ab89",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "b9fe2ed5082b1002",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "b9fe2ed5082b1002",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ZeroLengthBlockEndsAnExactMultiple": "308de1d07109d478",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ZeroLengthBlockEndsAnExactMultiple#2": "308de1d07109d478"
   },
   "units": {
     "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "d23190128d10b928",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "dda88fc954355eb2",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "2fe33edf4c82de2f",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ZeroLengthBlockEndsAnExactMultiple": "7ac97cc460e5ff36",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ZeroLengthBlockEndsAnExactMultiple#2": "7ac97cc460e5ff36"
   },
