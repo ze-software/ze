@@ -111,6 +111,9 @@ func TestRFC2866SentAccountingRequestCarriesTheSection3Authenticator(t *testing.
 // Identifier and a different Request Authenticator, and each of the two
 // authenticators equals the Section 3 MD5 of its own datagram (client.go
 // exchange).
+// RFC requirement: RFC2866-3-3 negative -- a retransmission whose contents
+// changed, because its Acct-Delay-Time value differs from the first datagram's,
+// does not keep the Identifier of the first datagram (client.go exchange).
 // RFC requirement: RFC2866-4.1-4 positive -- with no reply received for the
 // first datagram, a change of the Attributes field alone gives the
 // retransmission a new Identifier (client.go exchange).

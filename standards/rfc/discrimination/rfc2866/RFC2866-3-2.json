@@ -5,10 +5,10 @@
     "unit": "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingRequestAuthFormula",
     "unit-sha": "22b3cbf9c147a9b9",
     "claim-sha": "d7b57ef9d0490798",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::AccountingRequestAuth",
     "producer-sha": "c27afd65de139492",
-    "break": "body of AccountingRequestAuth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 535: \"h.Write(zeros[:])\" -\u003e \"copy(zeros[:], buf[4:HeaderLen]); h.Write(zeros[:])\""
   },
   {
     "rid": "RFC2866-3-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingRequestAuthRejectsTampering",
     "unit-sha": "23f504ff82d775fe",
     "claim-sha": "14d864b375f1f96e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/packet.go::AccountingRequestAuth",
     "producer-sha": "c27afd65de139492",
-    "break": "body of AccountingRequestAuth replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 537: \"h.Write(secret)\" -\u003e \"h.Write(secret[:0])\""
   },
   {
     "rid": "RFC2866-3-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866SentAccountingRequestCarriesTheSection3Authenticator",
     "unit-sha": "53710834c790d13a",
     "claim-sha": "39ad5a7dac2c8790",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/client.go::encodeRequest",
-    "producer-sha": "ef93b700c6344b6a",
-    "break": "body of encodeRequest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "e3f41cb29fe89729",
+    "break": "line 770: \"AccountingRequestAuth(buf, n, secret)\" -\u003e \"pkt.Authenticator\""
   }
 ]

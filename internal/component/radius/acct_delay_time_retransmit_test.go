@@ -18,11 +18,11 @@ import (
 // packet is retransmitted, changing the content of the Attributes field and
 // requiring a new Identifier and Request Authenticator."
 //
-// The delay is the assertion the other tests cannot make.
-// TestRFC2866AccountingRetransmitTakesANewIdentifier watches the Identifier
-// alone, so it would pass against a client that moved the Identifier and left a
-// stale delay behind, which is the osvbng shape: a constant that is true once
-// and false on every attempt after it. RFC 2866 Section 5.2 defines the value as
+// The delay is asserted by value here: 0 first, at least 1 on the retransmission.
+// TestRFC2866AccountingRetransmitTakesANewIdentifier asserts only that the two
+// values differ. A client that moved the Identifier and left a stale delay
+// behind has the osvbng shape: a constant that is true once and false on every
+// attempt after it. RFC 2866 Section 5.2 defines the value as
 // "how many seconds the client has been trying to send this record", so the
 // retry timeout here is over one second: a sub-second retry would leave an
 // honest client reporting zero twice and prove nothing either way.

@@ -1,19 +1,20 @@
 // RFC 2866 (RADIUS Accounting) client-side wire requirements.
 //
 // VALIDATES: RFC 2866 Section 3 accounting authenticator formula
-// (MD5 over Code+ID+Length+16 zero octets+Attributes+Secret) and the RFC 2865
-// Section 2.5 retransmit rule that a retransmitted Accounting-Request reuses its Identifier.
-// PREVENTS: an accounting authenticator that ignores a covered field, and a retransmit
-// that changes the Identifier (which a server would treat as a new request).
+// (MD5 over Code+ID+Length+16 zero octets+Attributes+Secret) and the Section 4.1
+// rule that a retransmission whose Acct-Delay-Time changed takes a new Identifier.
+// PREVENTS: an accounting authenticator that ignores a covered field, and a
+// retransmission that keeps the Identifier although its attributes changed.
 //
 // ze is a RADIUS accounting client (NAS): it sends Accounting-Request packets
 // and never receives them as a server. The producers exercised here are:
 //   - AccountingRequestAuth (packet.go) -- the computed accounting authenticator (RFC 2866 Section 3)
-//   - Client.Exchange retry loop (client.go) -- retransmit reuses the Identifier (RFC 2865 Section 2.5)
+//   - Client.Exchange retry loop (client.go) -- the Identifier of a retransmission (RFC 2866 Section 4.1)
 
 package radius
 
 import (
+	"bytes"
 	"context"
 	"crypto/md5" //nolint:gosec // RFC 2866 Section 3 mandates MD5 for the accounting authenticator
 	"encoding/binary"
@@ -165,12 +166,12 @@ func TestRFC2866AccountingRequestAuthRejectsTampering(t *testing.T) {
 }
 
 // RFC requirement: RFC2866-3-3 positive -- a retransmitted Accounting-Request that carries
-// Acct-Delay-Time takes a NEW Identifier, because the delay value is updated on every
-// attempt. RFC 2866 Section 4.1: "if Acct-Delay-Time is included in the attributes of an
-// Accounting-Request then the Acct-Delay-Time value will be updated when the packet is
-// retransmitted, changing the content of the Attributes field and requiring a new Identifier
-// and Request Authenticator." RFC 2865 Section 2.5 states the same rule from the other side:
-// a new Identifier is required exactly when attributes change.
+// Acct-Delay-Time takes a NEW Identifier, because the delay value differs from the
+// one in the first datagram. RFC 2866 Section 4.1: "if Acct-Delay-Time is included in the
+// attributes of an Accounting-Request then the Acct-Delay-Time value will be updated when the
+// packet is retransmitted, changing the content of the Attributes field and requiring a new
+// Identifier and Request Authenticator." RFC 2865 Section 2.5 states the same rule for a
+// retransmission: a changed attribute requires a new Identifier.
 //
 // The unchanged-attributes half of that rule is proven on the Access-Request path by
 // TestAccessRequestRetransmitIsByteIdentical, and on the accounting path by
@@ -180,10 +181,17 @@ func TestRFC2866AccountingRequestAuthRejectsTampering(t *testing.T) {
 // Packet.OmitAcctDelayTime, and the attributes then stay the same between attempts.
 func TestRFC2866AccountingRetransmitTakesANewIdentifier(t *testing.T) {
 	secret := []byte("acct-secret")
-	addr, ids := startRecordingAcctServer(t, secret, true)
+	srv := newDatagramCaptureServer(t, func(index int, req []byte) []byte {
+		if index == 0 {
+			return nil // drop the first datagram to force a retransmit
+		}
+		return acctResponse(req, secret)
+	})
 
+	// Acct-Delay-Time counts whole seconds, so a wait under one second would leave
+	// it at 0 in both datagrams and the attributes would not change.
 	client, err := NewClient(ClientConfig{
-		Timeout: 150 * time.Millisecond,
+		Timeout: 1100 * time.Millisecond,
 		Retries: 3,
 	})
 	if err != nil {
@@ -199,7 +207,7 @@ func TestRFC2866AccountingRetransmitTakesANewIdentifier(t *testing.T) {
 		},
 	}
 
-	resp, err := client.Exchange(context.Background(), pkt, Server{Address: addr, SharedKey: secret})
+	resp, err := client.Exchange(context.Background(), pkt, Server{Address: srv.addr, SharedKey: secret})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,12 +215,16 @@ func TestRFC2866AccountingRetransmitTakesANewIdentifier(t *testing.T) {
 		t.Fatalf("response code: got %d, want %d", resp.Code, CodeAccountingResp)
 	}
 
-	got := ids()
+	got, _ := srv.snapshot()
 	if len(got) < 2 {
 		t.Fatalf("expected at least 2 datagrams (original + retransmit), got %d", len(got))
 	}
+	if delay := acctDelayTime(t, got[0]); bytes.Equal(delay, acctDelayTime(t, got[1])) {
+		t.Fatalf("both datagrams carry Acct-Delay-Time %x: the retransmission did not update it", delay)
+	}
 	seen := make(map[byte]int, len(got))
-	for index, id := range got {
+	for index, datagram := range got {
+		id := datagram[1]
 		if first, repeated := seen[id]; repeated {
 			t.Fatalf("datagram %d reused Identifier %d from datagram %d: a retransmission that "+
 				"updates Acct-Delay-Time changes the Attributes field, which RFC 2866 Section 4.1 "+

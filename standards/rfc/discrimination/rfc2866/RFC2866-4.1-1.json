@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestAcctFramedIPAddressIsSubscriberNotNAS",
     "unit-sha": "166753ba1739102f",
     "claim-sha": "cedb83a778404675",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
-    "producer-sha": "95509f5b3525dc3f",
-    "break": "body of buildAcctPacket replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "653162f521446891",
+    "break": "line 928: \"Value: v4}\" -\u003e \"Value: append(sourceAddr.To4(), v4...)[:4]}\""
   },
   {
     "rid": "RFC2866-4.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestAcctFramedIPAddressOmittedWhenNotIPv4",
     "unit-sha": "1bb3e277a19cf8f9",
     "claim-sha": "35a323da9c2b6a6c",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
-    "producer-sha": "95509f5b3525dc3f",
-    "break": "body of buildAcctPacket replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::subscriberIPv4",
+    "producer-sha": "04e059b04951bc54",
+    "break": "line 373: \"return nil, false\" -\u003e \"return make([]byte, 4), true\""
   },
   {
     "rid": "RFC2866-4.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestAcctFramedIPAddressPresent",
     "unit-sha": "5709125c461629b8",
     "claim-sha": "96e04fa81d28a085",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
-    "producer-sha": "95509f5b3525dc3f",
-    "break": "body of buildAcctPacket replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "653162f521446891",
+    "break": "line 928: \"Value: v4}\" -\u003e \"Value: []byte{v4[3], v4[2], v4[1], v4[0]}}\""
   },
   {
     "rid": "RFC2866-4.1-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go::TestSessionEventDrivesAddressAndPortID",
     "unit-sha": "6b24b9ad651eba85",
     "claim-sha": "5a60e88ffd6334e0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/acct.go::onSessionIPAssigned",
     "producer-sha": "4311d0640f06880c",
-    "break": "body of onSessionIPAssigned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 706: \" peerAddr,\" -\u003e \" \\\"\\\",\""
   },
   {
     "rid": "RFC2866-4.1-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go::TestAccountingAddressFamiliesShareLifetime",
     "unit-sha": "78d953409c966260",
     "claim-sha": "9444d8e4a639c4c9",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/acct.go::onSessionDown",
-    "producer-sha": "73c271a5cf44b30c",
-    "break": "body of onSessionDown replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::onSessionIPAssigned",
+    "producer-sha": "4311d0640f06880c",
+    "break": "line 679: \"sess.peerAddr = peerAddr\" -\u003e \"_ = peerAddr\""
   },
   {
     "rid": "RFC2866-4.1-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_special_framed_ip_test.go::TestRFC2866AccountingReportsTheAddressTheNASAssigned",
     "unit-sha": "d853911d01a92547",
     "claim-sha": "3b581246cd568248",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/extract.go::extractAuthMetadata",
-    "producer-sha": "e80a98fff7353c5e",
-    "break": "body of extractAuthMetadata replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
+    "producer-sha": "653162f521446891",
+    "break": "line 928: \"Value: v4}\" -\u003e \"Value: []byte{v4[3], v4[2], v4[1], v4[0]}}\""
   },
   {
     "rid": "RFC2866-4.1-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_special_framed_ip_test.go::TestRFC2866SpecialFramedIPValueIsNeverTheSubscriberAddress",
     "unit-sha": "3ebd01b99ee58a7a",
     "claim-sha": "d651995fa37afbdb",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/l2tp/plugins/authradius/extract.go::extractAuthMetadata",
-    "producer-sha": "e80a98fff7353c5e",
-    "break": "body of extractAuthMetadata replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "66c89ffd34d496ca",
+    "break": "line 54: \"framedIPNASSelects\" -\u003e \"netip.Addr{}\""
   },
   {
     "rid": "RFC2866-4.1-1",

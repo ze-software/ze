@@ -126,6 +126,8 @@ func wireAttrValue(t *testing.T, packet []byte, attrType uint8) ([]byte, bool) {
 // retransmitted ... requiring a new Identifier and Request Authenticator." An excluded
 // Acct-Delay-Time leaves nothing to update, so the contents are identical and the
 // Identifier MUST stay.
+// RFC requirement: RFC2866-4.1-4 negative -- with no reply received for the first
+// datagram and the attributes unchanged, the retransmission keeps the Identifier.
 //
 // This case became reachable on the accounting path when Packet.OmitAcctDelayTime
 // landed. TestRFC2866AccountingRetransmitTakesANewIdentifier proves the other half,

@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go::TestAccountingAddressFamiliesShareLifetime",
     "unit-sha": "78d953409c966260",
     "claim-sha": "fb1982ee343d021e",
-    "route": "revert",
-    "producer": "internal/component/l2tp/plugins/authradius/acct.go::onSessionIPAssigned",
-    "producer-sha": "4311d0640f06880c",
-    "break": "body of onSessionIPAssigned replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket",
+    "producer-sha": "653162f521446891",
+    "break": "line 892: \"radius.AttrString(sess.acctSessID)\" -\u003e \"radius.AttrString(a.genSessionID(sess.tunnelID, sess.sessionID))\""
   },
   {
     "rid": "RFC2866-5.5-2",

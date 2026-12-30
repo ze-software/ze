@@ -1,14 +1,25 @@
 [
   {
     "rid": "RFC2866-4.1-4",
+    "polarity": "negative",
+    "unit": "internal/component/radius/rfc2866_acct_delay_time_omit_test.go::TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier",
+    "unit-sha": "77258e9c32bb0e43",
+    "claim-sha": "4619ed2426f663e1",
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::exchange",
+    "producer-sha": "fff61c42b3ae3f79",
+    "break": "line 552: \"writeErr := c.sendRequest(\" -\u003e \"if attempt \u003e 0 \u0026\u0026 pkt.OmitAcctDelayTime { c.unregisterWaiter(waiter.key, waiter); pkt.Identifier = c.NextID(); n, requestAuth, err = encodeRequest(pkt, secret, buf); key.id = pkt.Identifier; waiter = newResponseWaiter(key, requestAuth, secret, requireMessageAuthenticator, srv.ConfigPath) }; writeErr := c.sendRequest(\""
+  },
+  {
+    "rid": "RFC2866-4.1-4",
     "polarity": "positive",
     "unit": "internal/component/radius/rfc2866_packet_test.go::TestRFC2866IdentifierChangesForANewRequest",
     "unit-sha": "7b6bd83e58a33a5e",
     "claim-sha": "1799f99386675344",
-    "route": "revert",
-    "producer": "internal/component/radius/client.go::SendToServers",
-    "producer-sha": "3e0d2aa9fdee259a",
-    "break": "body of SendToServers replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::askChosen",
+    "producer-sha": "7f2e91bbdff0b32c",
+    "break": "line 1135: \"pkt.Identifier = c.NextID()\" -\u003e \"_ = c.NextID()\""
   },
   {
     "rid": "RFC2866-4.1-4",
@@ -16,10 +27,10 @@
     "unit": "internal/component/radius/rfc2866_packet_test.go::TestRFC2866IdentifierCounterCoversTheWholeSpace",
     "unit-sha": "df9a76b97e9328de",
     "claim-sha": "5833fe9b65acd691",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/radius/client.go::NextID",
     "producer-sha": "36677fdcaf7e1bd8",
-    "break": "body of NextID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 433: \"c.nextID.Add(1)\" -\u003e \"c.nextID.Load()\""
   },
   {
     "rid": "RFC2866-4.1-4",
@@ -38,9 +49,9 @@
     "unit": "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes",
     "unit-sha": "9659e937271549fb",
     "claim-sha": "0d453a428d281ab5",
-    "route": "revert",
-    "producer": "internal/component/radius/client.go::SendToServers",
-    "producer-sha": "3e0d2aa9fdee259a",
-    "break": "body of SendToServers replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/radius/client.go::askChosen",
+    "producer-sha": "7f2e91bbdff0b32c",
+    "break": "line 1135: \"pkt.Identifier = c.NextID()\" -\u003e \"_ = c.NextID()\""
   }
 ]
