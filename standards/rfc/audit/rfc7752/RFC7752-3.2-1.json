@@ -6,9 +6,9 @@
     "internal/component/bgp/reactor/session_negotiate.go::buildOpenMessage": "e8471602eb1a0386",
     "internal/core/bgp/capability/capability.go::Multiprotocol.WriteTo": "432076ce315be8f0",
     "internal/core/bgp/capability/capability.go::parseCapability": "dca88ec1fc7109a5",
-    "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a"
+    "internal/core/bgp/capability/negotiated.go::Negotiate": "dbfa01fbe8c0e351"
   },
-  "note": "Independent re-judgment against RFC 7752 Section 3.2 (restated RFC9552-5.2-7). Read standards/rfc/full/rfc7752.txt Section 3.2, standards/rfc/short/rfc7752.md, all 6 tagged tests, and changed producers. buildBatchAnnounceUpdate (reactor_api_batch.go) only changed its batch parameter to *bgptypes.NLRIBatch and dereferences *batch into buildBatchAnnounceOutcome; buildOpenFromSnapshot (session_negotiate.go) delegates to buildOpenMessage, leaving Code 1 Multiprotocol (AFI 16388 / SAFI 71) encoding, intersection, and AnnounceNLRIBatch family gating intact. All 6 tagged tests are unchanged and enforce literal Code 1 advertisement, Code 250 rejection, capability intersection, and conditional Link-State UPDATE emission vs ErrNoPeersAcceptedFamily.",
+  "note": "Independent re-judgment against RFC 7752 Section 3.2 (restated RFC9552-5.2-7). Read standards/rfc/full/rfc7752.txt Section 3.2 before checking summary, tests, and HEAD producers. All 6 tagged test units are unchanged and enforce literal Capability Code 1 advertisement for AFI 16388 / SAFI 71 in raw OPEN parameters, rejection of code 250 while preserving code 1 IPv4 unicast, bilateral intersection and SAFI 71 vs SAFI 72 separation in Negotiate, and conditional Link-State MP_REACH_NLRI emission vs ErrNoPeersAcceptedFamily with zero UPDATEs in AnnounceNLRIBatch / writeDirectAnnounceNLRIBatchWithFallback. Negotiate changed only for localCodes, IsIgnored (Multiprotocol is never ignored), FQDN display sanitization, and multi-instance ExtendedNextHop aggregation; Multiprotocol intersection and all other cited producers remain intact.",
   "requirement_sha": "3471b349f96fe2fe",
   "tests": {
     "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsAdvertiseLiteralCodeOne": "2ba59e0c0e29a5f0",
