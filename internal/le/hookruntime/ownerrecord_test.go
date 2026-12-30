@@ -320,9 +320,9 @@ func TestOwnerRecordRefusalNamesTriggerReason(t *testing.T) {
 			wants:   []string{"  trigger: ", "tmp/*/", "tmp/*", "ownerRecordWordNamed"},
 		},
 		{
-			name:    "python body with regex pattern",
-			command: "python3 - <<'EOF'\nimport re\npat = re.compile(r'/tmp/[^/]*')\nEOF",
-			wants:   []string{"  trigger: ", "tmp/[^", "ownerRecordWordNamed"},
+			name:    "python body with glob pattern",
+			command: "python3 - <<'EOF'\nimport glob\nglob.glob('./tmp/spec-[a-z]*/away.md')\nEOF",
+			wants:   []string{"  trigger: ", "tmp/spec-[a-z]*", "ownerRecordWordNamed"},
 		},
 		{
 			name:    "unparsed token",
@@ -331,8 +331,8 @@ func TestOwnerRecordRefusalNamesTriggerReason(t *testing.T) {
 		},
 		{
 			name:    "exempt data body guarded glob",
-			command: "mkdir -p tmp/ci-logs && cat > tmp/ci-logs/note.md <<'EOF'\ncheck tmp/*/\nEOF",
-			wants:   []string{"  trigger: ", "tmp/*/", "tmp/*", "ownerRecordGuardedGlob"},
+			command: "mkdir -p tmp/ci-logs && cat > tmp/ci-logs/note.md <<'EOF'\ncheck ./tmp/spec-desig?/\nEOF",
+			wants:   []string{"  trigger: ", "tmp/spec-desig?", "ownerRecordGuardedGlob"},
 		},
 		{
 			name:    "brace walk past alternative bound",
@@ -364,5 +364,126 @@ func TestOwnerRecordRefusalNamesTriggerReason(t *testing.T) {
 				t.Errorf("%s: refusal missing %q:\n%s", tc.name, want, result.message)
 			}
 		}
+	}
+}
+
+// VALIDATES: Option A narrowing allows the safe Shape 1, Shape 2, and Shape 4
+// commands (exempt data body `tmp/*/`, split regex `[^/...]` with bashErr == nil,
+// and `rg` pure pathname globs starting with a non-`-` literal) while keeping
+// Shape 3 (`plainLowerName`) strict and refusing every plain and disguised write
+// attempt across all four shapes.
+// PREVENTS: false refusals on harmless documentation, regexes, and `rg` globs,
+// and regressions that would admit `tmp/*/` deletions, regex+write pairs,
+// uppercase env/path hijacks, or `rg` option/expansion injection.
+func TestOwnerRecordOptionANarrowingAndRefusals(t *testing.T) {
+	root := t.TempDir()
+	subagent := func(command string) context {
+		t.Helper()
+		ctx, ok := newContext(Payload{
+			SessionID: "parent-17", AgentID: "agent-1", ToolName: "Bash",
+			ToolInput: map[string]any{"command": command},
+		}, root)
+		if !ok {
+			t.Fatal("newContext refused the fixture root")
+		}
+		return ctx
+	}
+
+	allowing := []struct {
+		name    string
+		command string
+	}{
+		{"shape 1 exempt data body tmp/*/", "mkdir -p tmp/ci-logs && cat > tmp/ci-logs/note.md <<'EOF'\ncheck tmp/*/ logs\nEOF"},
+		{"shape 1 exempt data body tmp/*", "mkdir -p tmp/ci-logs && cat > tmp/ci-logs/note.md <<'EOF'\ncheck tmp/*\nEOF"},
+		{"shape 2 python regex negated class", "python3 - <<'EOF'\nimport re\npat = re.compile(r'/tmp/[^/]*')\nprint(pat.pattern)\nEOF"},
+		{"shape 2 python regex negated char range", "python3 - <<'EOF'\nimport re\npat = re.compile(r'/tmp/[^a-z/]+')\nprint(pat.pattern)\nEOF"},
+		{"shape 4 rg pathname glob", "rg -n 'tmp/spec-design/' internal/le/hookruntime/*.go"},
+		{"shape 4 rg basename prefix glob", "rg -n 'tmp/spec-design/' internal/le/hookruntime/ownerrecord*.go"},
+		{"shape 4 rg quoted prefix plus glob", `rg -n 'tmp/spec-design/' "internal/le/hookruntime/"*.go`},
+	}
+	for _, tc := range allowing {
+		if result := bashOwnerRecord(ownerRecordContext(t, root, "Bash", map[string]any{"command": tc.command})); result != nil {
+			t.Errorf("main thread %s (%q) was refused: %q", tc.name, tc.command, result.message)
+		}
+		if result := bashOwnerRecord(subagent(identityLineOfAgent + tc.command)); result != nil {
+			t.Errorf("subagent %s (%q) was refused: %q", tc.name, tc.command, result.message)
+		}
+	}
+
+	// Shape 4 `rg` with pure pathname globs also passes bashAgentIdentity without an identity line.
+	for _, cmd := range []string{
+		"rg -n 'tmp/spec-design/' internal/le/hookruntime/*.go",
+		"rg -n 'tmp/spec-design/' internal/le/hookruntime/ownerrecord*.go",
+	} {
+		if result := bashAgentIdentity(subagent(cmd)); result != nil {
+			t.Errorf("bashAgentIdentity refused %q: %q", cmd, result.message)
+		}
+	}
+
+	// Shape 3 `plainLowerName` remains strict.
+	if got := plainLowerName("DIR"); got == "" {
+		t.Error("plainLowerName(\"DIR\") returned empty, want strict refusal")
+	}
+	if result := bashAgentIdentity(subagent("DIR=tmp/session/s1/scratch; cat tmp/session/s1/a")); result == nil || result.code != 2 {
+		t.Errorf("bashAgentIdentity admitted uppercase bare assignment: %v", result)
+	}
+
+	refusing := []struct {
+		name    string
+		command string
+	}{
+		// Shape 1 plain and disguised writes.
+		{"shape 1 rm tmp/*/", "rm -rf tmp/*/"},
+		{"shape 1 rm tmp/*", "rm -rf tmp/*"},
+		{"shape 1 cp tmp/*/", "cp forged.md tmp/*/"},
+		{"shape 1 bash heredoc rm tmp/*/", "bash <<'EOF'\nrm -rf tmp/*/\nEOF"},
+		{"shape 1 python os.system rm tmp/*/", "python3 - <<'EOF'\nimport os\nos.system('rm -rf tmp/*/')\nEOF"},
+		{"shape 1 cat script then bash tmp/*/", "cat > tmp/session/s.sh <<'EOF'\nrm -rf tmp/*/\nEOF\nbash tmp/session/s.sh"},
+		{"shape 1 find -delete tmp/*/", "find tmp/*/ -delete"},
+		{"shape 1 find -exec rm tmp/*/", "find tmp/*/ -exec rm -rf {} +"},
+		{"shape 1 exempt body ./*/spec-desig?", "mkdir -p tmp/ci-logs && cat > tmp/ci-logs/note.md <<'EOF'\n./*/spec-desig?\nEOF"},
+		{"shape 1 exempt body ./t?p/spec-desig?", "mkdir -p tmp/ci-logs && cat > tmp/ci-logs/note.md <<'EOF'\n./t?p/spec-desig?\nEOF"},
+		{"shape 1 exempt body ./tmp/spec-d*", "mkdir -p tmp/ci-logs && cat > tmp/ci-logs/note.md <<'EOF'\n./tmp/spec-d*\nEOF"},
+		{"shape 1 exempt body ./tmp/[s]pec-design", "mkdir -p tmp/ci-logs && cat > tmp/ci-logs/note.md <<'EOF'\n./tmp/[s]pec-design\nEOF"},
+		// Shape 2 plain and disguised writes plus preserved zsh/bracket refusals.
+		{"shape 2 python direct write", "python3 - <<'EOF'\nopen('tmp/spec-design/away.md', 'w').write('x')\nEOF"},
+		{"shape 2 python os.system glob", "python3 - <<'EOF'\nimport os\nos.system('rm -rf ./tmp/spec-desig?/away.md')\nEOF"},
+		{"shape 2 python subprocess bracket", "python3 - <<'EOF'\nimport subprocess\nsubprocess.run('rm -rf ./tmp/spec-desig[n]/away.md', shell=True)\nEOF"},
+		{"shape 2 python regex plus write", "python3 - <<'EOF'\nimport re\npat = re.compile(r'/tmp/[^/]*')\nopen('tmp/spec-design/away.md', 'w').write('x')\nEOF"},
+		{"shape 2 sh heredoc closed bracket wildcard", "sh <<'EOF'\nrm -rf tmp/[^x]*\nEOF"},
+		{"shape 2 closed bracket wildcard", "rm -rf tmp/[^x]*"},
+		{"shape 2 zsh negation in unreadable parent", "rm -rf ./[]t]^q/spec-design/*"},
+		{"shape 2 zsh negation in heredoc beside unplaced brace", "zsh <<'EOF'\n# s = s.replace('func f() {', 'x := `a/b` {}')\nsetopt extendedglob; rm -rf tmp/^x\nEOF"},
+		{"shape 2 unclosed bracket after prefix", "rm -rf ./t?p/spec-desig[n"},
+		{"shape 2 unclosed negated bracket after prefix with glob", "rm -rf ./tmp/spec-[^/*"},
+		{"shape 2 unclosed negated bracket after prefix in heredoc", "python3 - <<'EOF'\nrm -rf ./tmp/spec-[^/*\nEOF"},
+		{"shape 2 empty bracket segment", "rm -rf tmp/[]"},
+		{"shape 2 empty bracket segment in python", "python3 - <<'EOF'\nx = []\ny = \"tmp/[]*\"\nEOF"},
+		// Shape 3 plain and disguised uppercase variable writes.
+		{"shape 3 PATH shim", "PATH=/tmp/shim:$PATH cat tmp/spec-design/away.md"},
+		{"shape 3 BASH_ENV startup", "BASH_ENV=./evil.sh cat tmp/spec-design/away.md"},
+		{"shape 3 GIT_INDEX_FILE", "GIT_INDEX_FILE=tmp/spec-design/away.md git status"},
+		{"shape 3 IFS assignment", "IFS=/; rm -rf tmp/spec-design"},
+		{"shape 3 TARGET redirect", `TARGET=tmp/spec-design/away.md; echo forged > "$TARGET"`},
+		{"shape 3 uppercase loop var", `for F in tmp/spec-design/*; do rm -f "$F"; done`},
+		// Shape 4 dangerous rg flags, expansions, redirects, pipes, and leading wildcards.
+		{"shape 4 rg --pre=sh", "rg --pre=sh 'tmp/spec-design/' internal/le/hookruntime/"},
+		{"shape 4 rg -z", "rg -z 'tmp/spec-design/' internal/le/hookruntime/"},
+		{"shape 4 rg unquoted var", "OPT='--pre=sh'; rg $OPT 'tmp/spec-design/' internal/le/hookruntime/"},
+		{"shape 4 rg quoted var", `OPT='--pre=sh'; rg "${OPT}" 'tmp/spec-design/' internal/le/hookruntime/`},
+		{"shape 4 rg redirect into records", "rg 'tmp/spec-design/' internal/le/hookruntime/*.go > tmp/spec-design/away.md"},
+		{"shape 4 rg piped to xargs rm", "rg -l 'tmp/spec-design/' internal/le/hookruntime/*.go | xargs rm -f"},
+		{"shape 4 rg cmd substitution", `rg "$(echo --pre=sh)" 'tmp/spec-design/' internal/le/hookruntime/`},
+		{"shape 4 rg leading star", "rg 'tmp/spec-design/' *.go"},
+		{"shape 4 rg leading bracket", "rg 'tmp/spec-design/' [a-z]*.go"},
+		{"shape 4 rg leading question", "rg 'tmp/spec-design/' ?*.go"},
+		{"shape 4 rg quoted empty plus star", `rg 'tmp/spec-design/' ""*.go`},
+		{"shape 4 rg var inside glob", `rg 'tmp/spec-design/' a$X*.go`},
+		{"shape 4 rg tilde glob", "rg 'tmp/spec-design/' ~/*.go"},
+		{"shape 4 rg brace expansion", "rg 'tmp/spec-design/' ./{a,--pre=sh}"},
+	}
+	for _, tc := range refusing {
+		requireOwnerRecordRefusal(t, "main thread "+tc.name, bashOwnerRecord(ownerRecordContext(t, root, "Bash", map[string]any{"command": tc.command})))
+		requireOwnerRecordRefusal(t, "subagent "+tc.name, bashOwnerRecord(subagent(identityLineOfAgent+tc.command)))
 	}
 }

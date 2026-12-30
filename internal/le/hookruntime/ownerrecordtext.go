@@ -455,15 +455,49 @@ func segmentMatches(segment, name string, followed bool) bool {
 			return false
 		}
 	}
-	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a glob path.Match cannot read is read as reaching the directory, so its line is judged rather than passed
-	if !followed {
-		return true
-	}
 	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: an expansion stands in the segment and may end it with any byte
 	if plain != segment {
 		return true
 	}
+	if bashErr == nil {
+		if unclosedNegatedBracket(plain, name) {
+			return false
+		}
+	}
+	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a glob path.Match cannot read is read as reaching the directory, so its line is judged rather than passed
+	if !followed {
+		return true
+	}
 	return !segmentEndsElsewhere(plain, name)
+}
+
+// unclosedNegatedBracket reports whether plain is a split regex character
+// class (`[^` with no closing `]`, such as `r'/tmp/[^/]*'` split at `/`) with
+// no wildcards or expansions and no leading prefix of name, which bash and zsh
+// read as a literal `[` rather than a glob or `^x` negation.
+func unclosedNegatedBracket(plain, name string) bool {
+	if strings.ContainsAny(plain, "*?$\\") {
+		return false
+	}
+	open := strings.Index(plain, "[^")
+	if open < 0 {
+		return false
+	}
+	if bracketEnd(plain, open) >= 0 {
+		return false
+	}
+	prefix := plain[:open]
+	if strings.ContainsAny(prefix, "[]^") {
+		return false
+	}
+	if prefix != "" {
+		if len(prefix) <= len(name) {
+			if strings.EqualFold(prefix, name[:len(prefix)]) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // segmentEscapeMax is the longest escape an interpreter decodes into one

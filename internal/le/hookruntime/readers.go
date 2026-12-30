@@ -9,7 +9,7 @@ import "strings"
 // and by whether the shell expands each of them (wordValue.expands). An
 // argument is never a redirection's operator or target: the parse holds a
 // redirection as a node of its statement (readerWalk.redirect).
-type readerJudge func(arguments []string, expands []bool) bool
+type readerJudge func(arguments, sources []string, expands []bool) bool
 
 // readerCommands is the declared set of commands that run nothing they are
 // handed: a command here, with the arguments its judge admits, reads neither
@@ -111,7 +111,7 @@ var readerCommands = map[string]readerJudge{
 // `-e` reads with readline, `-u` and `-t` change where and how long it reads,
 // `-n` and `-d` change what it stops at, and `-p` prompts. With no name read
 // sets REPLY, which a reader line does not need.
-func readReads(arguments []string, expands []bool) bool {
+func readReads(arguments, _ []string, expands []bool) bool {
 	names := 0
 	for index, argument := range arguments {
 		if expands[index] {
@@ -132,7 +132,7 @@ func readReads(arguments []string, expands []bool) bool {
 // admits: its first word is a member of readerCommands, written as text the
 // shell does not expand, and the judge, if any, admits its arguments. expands
 // is parallel to words.
-func readerCommand(words []string, expands []bool) bool {
+func readerCommand(words, sources []string, expands []bool) bool {
 	if expands[0] {
 		return false
 	}
@@ -143,7 +143,11 @@ func readerCommand(words []string, expands []bool) bool {
 	if judge == nil {
 		return true
 	}
-	return judge(words[1:], expands[1:])
+	var argSources []string
+	if len(sources) == len(words) {
+		argSources = sources[1:]
+	}
+	return judge(words[1:], argSources, expands[1:])
 }
 
 // readerOptions is the allow-list of a command that parses its options with
@@ -160,12 +164,39 @@ type readerOptions struct {
 	// long holds the long options, compared whole up to any `=`. An
 	// abbreviation getopt would expand is not in the set and is refused.
 	long map[string]bool
+	// allowPathnameGlobs admits expanded operands that are pure pathname
+	// globs starting with a non-`-` literal and holding no variable,
+	// substitution, tilde, or brace expansion.
+	allowPathnameGlobs bool
 }
 
 // reads admits a command whose every option the allow-list holds.
-func (options readerOptions) reads(arguments []string, expands []bool) bool {
-	_, admitted := options.operands(arguments, expands)
+func (options readerOptions) reads(arguments, sources []string, expands []bool) bool {
+	_, admitted := options.operands(arguments, sources, expands)
 	return admitted
+}
+
+// purePathnameGlob reports whether argument (quote-removed) and source (raw)
+// form a pure pathname glob starting with a non-`-` literal byte (no `$`,
+// backtick, `~`, `{`, `(`, `)`, or leading wildcard `*`, `?`, `[` that could
+// expand to an option flag such as `--pre=...`).
+func purePathnameGlob(argument, source string) bool {
+	if argument == "" {
+		return false
+	}
+	if source == "" {
+		return false
+	}
+	if strings.ContainsRune("-*?[~", rune(argument[0])) {
+		return false
+	}
+	if strings.ContainsAny(argument, "$`~{") {
+		return false
+	}
+	if strings.ContainsAny(source, "$`~{()\n\r") {
+		return false
+	}
+	return true
 }
 
 // operands judges every argument and counts the operands: the words that are
@@ -174,10 +205,14 @@ func (options readerOptions) reads(arguments []string, expands []bool) bool {
 // `--` as that value and leave the word after it an option; a later operand
 // that starts with `-` is refused, in the safe direction. A long option's
 // value given as the next word is judged as an operand.
-func (options readerOptions) operands(arguments []string, expands []bool) (int, bool) {
+func (options readerOptions) operands(arguments, sources []string, expands []bool) (int, bool) {
 	count := 0
 	for index := 0; index < len(arguments); index++ {
 		if expands[index] {
+			if options.allowPathnameGlobs && len(sources) == len(arguments) && purePathnameGlob(arguments[index], sources[index]) {
+				count++
+				continue
+			}
 			return 0, false
 		}
 		argument := arguments[index]
@@ -273,7 +308,8 @@ var diffOptions = readerOptions{
 // it wherever a letter of the value is not in the set, in the safe
 // direction.
 var ripgrepOptions = readerOptions{
-	short: "0123456789abcdefghijlmnopqrstuvwxABCEFHILMNPSTUV",
+	short:              "0123456789abcdefghijlmnopqrstuvwxABCEFHILMNPSTUV",
+	allowPathnameGlobs: true,
 	long: longOptions("--after-context", "--before-context", "--binary", "--byte-offset",
 		"--case-sensitive", "--color", "--colors", "--column", "--context", "--count",
 		"--count-matches", "--crlf", "--encoding", "--engine", "--file", "--files",
@@ -314,8 +350,8 @@ var uniqOptions = readerOptions{
 
 // uniqReads admits a uniq with at most one operand: a second operand is the
 // file uniq writes.
-func uniqReads(arguments []string, expands []bool) bool {
-	operands, admitted := uniqOptions.operands(arguments, expands)
+func uniqReads(arguments, sources []string, expands []bool) bool {
+	operands, admitted := uniqOptions.operands(arguments, sources, expands)
 	if !admitted {
 		return false
 	}
@@ -361,7 +397,7 @@ var gitOptions = readerOptions{
 }
 
 // gitReads admits a git read verb with the options gitOptions holds.
-func gitReads(arguments []string, expands []bool) bool {
+func gitReads(arguments, sources []string, expands []bool) bool {
 	if len(arguments) == 0 {
 		return false
 	}
@@ -371,7 +407,11 @@ func gitReads(arguments []string, expands []bool) bool {
 	if !gitReadVerbs[arguments[0]] {
 		return false
 	}
-	return gitOptions.reads(arguments[1:], expands[1:])
+	var argSources []string
+	if len(sources) == len(arguments) {
+		argSources = sources[1:]
+	}
+	return gitOptions.reads(arguments[1:], argSources, expands[1:])
 }
 
 // goplsReadSubcommands are the gopls subcommands that only read. Left out:
@@ -387,7 +427,7 @@ var goplsReadFlags = longOptions("d", "declaration", "json", "markdown", "matche
 
 // goplsReads admits a gopls read subcommand, named first so no global flag
 // (`-remote`, `-logfile`) comes before it, with the flags goplsReadFlags holds.
-func goplsReads(arguments []string, expands []bool) bool {
+func goplsReads(arguments, _ []string, expands []bool) bool {
 	if len(arguments) == 0 {
 		return false
 	}
@@ -428,7 +468,7 @@ var findPrimaries = longOptions("-H", "-L", "-P", "-a", "-amin", "-and", "-anewe
 // findReads admits a find whose every word that starts with `-` is a primary
 // findPrimaries holds, or a signed number such as the `-1` of `-mtime -1` or
 // the `-10k` of `-size -10k`.
-func findReads(arguments []string, expands []bool) bool {
+func findReads(arguments, _ []string, expands []bool) bool {
 	for index, argument := range arguments {
 		if expands[index] {
 			return false
@@ -466,7 +506,7 @@ func signedCount(word string) bool {
 // only -v, which assigns its output to a variable and so evaluates an array
 // subscript (`printf -v 'a[$(cmd)]' x`). A first word the shell expands could
 // be -v, and is refused.
-func printfReads(arguments []string, expands []bool) bool {
+func printfReads(arguments, _ []string, expands []bool) bool {
 	if len(arguments) == 0 {
 		return true
 	}
@@ -490,7 +530,7 @@ var testOperators = longOptions("-a", "-b", "-c", "-d", "-e", "-ef", "-eq", "-f"
 // holds. With no expansion and no -v or -R, the builtin evaluates nothing it
 // is handed: its integer comparisons read a number and never an arithmetic
 // expression.
-func testReads(arguments []string, expands []bool) bool {
+func testReads(arguments, _ []string, expands []bool) bool {
 	for index, argument := range arguments {
 		if expands[index] {
 			return false
@@ -507,7 +547,7 @@ func testReads(arguments []string, expands []bool) bool {
 
 // bracketReads admits a `[` that ends with `]` and whose expression testReads
 // admits.
-func bracketReads(arguments []string, expands []bool) bool {
+func bracketReads(arguments, sources []string, expands []bool) bool {
 	last := len(arguments) - 1
 	if last < 0 {
 		return false
@@ -518,7 +558,7 @@ func bracketReads(arguments []string, expands []bool) bool {
 	if expands[last] {
 		return false
 	}
-	return testReads(arguments[:last], expands[:last])
+	return testReads(arguments[:last], nil, expands[:last])
 }
 
 // sedLongOptions are the sed long options a reader may use, --expression
@@ -530,7 +570,7 @@ var sedLongOptions = longOptions("--debug", "--help", "--null-data", "--posix", 
 // `nErsuz` hold, and whose every script sedScriptReads admits: the value of
 // each -e and --expression, or the first operand when there is none. -i
 // (writes the file), -f (a script the hook cannot read) and -l are refused.
-func sedReads(arguments []string, expands []bool) bool {
+func sedReads(arguments, _ []string, expands []bool) bool {
 	scripts := make([]string, 0, 2)
 	operands := make([]string, 0, 2)
 	for index := 0; index < len(arguments); index++ {

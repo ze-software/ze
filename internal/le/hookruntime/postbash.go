@@ -287,7 +287,7 @@ func readerCall(call *syntax.CallExpr) bool {
 		words[index] = value.text
 		expands[index] = value.expands
 	}
-	return readerCommand(words, expands)
+	return readerCommand(words, nil, expands)
 }
 
 // redirectWrites reports whether a redirection can write the file its word

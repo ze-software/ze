@@ -132,9 +132,7 @@ func writeOwnerRecord(ctx context) *verdict {
 // A path built at run time hides from it: a variable, a
 // substitution, ANSI-C quoting (`$'...'`), and a cd whose target the shell
 // expands (a tilde or `$CLAUDE_PROJECT_DIR` included). Open, for the owner to
-// decide: an exempt body's token made of bare stars (`./*/*/x`) or a typed
-// `tmp/*`, which the token reading does not refuse and refuses respectively;
-// a script written in one call and run in another, through a
+// decide: a script written in one call and run in another, through a
 // file or a FIFO; the single-quoted line of `bash -c '...'`, whose braces are
 // not expanded; and the escapes of a here-string. A
 // write that reaches the directory through an ancestor or a link (`cp -r
@@ -1157,18 +1155,23 @@ func ownerRecordGuardedGlob(text string, starts []string) string {
 }
 
 // guardedSegmentsMatch reports whether each segment matches the name beside
-// it (segmentMatches) and at least one of them is typed (globTyped).
+// it (segmentMatches) and the last segment (the directory itself) is typed
+// (globTyped), so bare stars for the last name (`tmp/*`, `tmp/*/`, `./*/*/x`)
+// pass inside an exempt data body while `./*/spec-desig?`, `./t?p/spec-desig?`,
+// `./tmp/spec-d*` and `./tmp/[s]...` stay refused.
 func guardedSegmentsMatch(segments, names []string) bool {
-	typed := false
+	if len(segments) == 0 {
+		return false
+	}
+	if !globTyped(segments[len(segments)-1]) {
+		return false
+	}
 	for index, segment := range segments {
 		if !segmentMatches(segment, names[index], index+1 < len(names)) {
 			return false
 		}
-		if globTyped(segment) {
-			typed = true
-		}
 	}
-	return typed
+	return true
 }
 
 // hereTokenSeparator reports the bytes a here-document body's tokens split

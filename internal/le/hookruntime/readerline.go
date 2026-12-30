@@ -264,7 +264,7 @@ func readerAdmit(command lineCommand) string {
 	if command.expands[0] {
 		return "`" + command.sources[0] + "`, which is outside the reader set"
 	}
-	if !readerCommand(command.words, command.expands) {
+	if !readerCommand(command.words, command.sources, command.expands) {
 		return "`" + strings.Join(command.sources, " ") + "`, which the reader set admits only with the options its judge lists and no word the shell expands"
 	}
 	return ""
