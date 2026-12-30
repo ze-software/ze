@@ -1,11 +1,11 @@
 {
-  "note": "Re-judged against RFC 7684 Section 5 ('Additionally, implementations must assure that malformed TLV and sub-TLV permutations are detected and do not provide a vulnerability for attackers to crash the OSPFv2 router or routing process.') across all 7 tagged test entries after TestExtPrefixMalformedCounted updated its metric key to include network_instance=default (ze_ospf_ext_malformed_total|7,default). Positive tests (TestExtPrefixTLVRoundTrip, TestExtLinkTLVRoundTrip, and TestRFC7684MalformedPermutationsDetected valid cases) prove well-formed Extended Prefix and Extended Link bodies with sub-TLVs decode and validate cleanly. Negative tests (TestRFC7684MalformedPermutationsDetected 9 isolated malformed TLV/sub-TLV permutations with panic recovery across both Decode* and ValidateExtLSABody, FuzzOSPFExtPrefixBody and FuzzOSPFExtLinkBody fuzz targets, and TestExtPrefixMalformedCounted verifying detection and malformed counter increment in extPrefixOnReceive) prove malformed permutations are detected without crashing; all 7 tags carry current verified discrimination records.",
+  "note": "Re-judged against RFC 7684 Section 5 after 69f6048956 strengthened FuzzOSPFExtPrefixBody and FuzzOSPFExtLinkBody in rfc7684_fuzz_test.go so both recover panics and fail if a body shorter than a 4-octet TLV header or with an overrunning first TLV is accepted without error. Together with TestRFC7684MalformedPermutationsDetected (9 isolated malformed TLV/sub-TLV permutations checked across DecodeExtPrefixLSA, DecodeExtLinkLSA, and ValidateExtLSABody with panic recovery), TestExtPrefixMalformedCounted (extPrefixOnReceive malformed detection and ze_ospf_ext_malformed_total|7,default increment), and the valid round-trip/acceptance controls (TestExtPrefixTLVRoundTrip, TestExtLinkTLVRoundTrip, and the valid arm of TestRFC7684MalformedPermutationsDetected), the suite proves both detection and crash resistance for Extended Prefix and Extended Link containers (older inverted positive/negative tag naming noted). All 7 tagged units carry verified mutant discrimination records; LSDB/ack/reflood rejection is tracked separately by RFC7684-5-3.",
   "requirement_sha": "d1c59e5e1cf965d3",
   "tests": {
     "internal/plugins/ospf/packet/rfc7684_ext_link_test.go::TestExtLinkTLVRoundTrip": "756688445ad159bf",
     "internal/plugins/ospf/packet/rfc7684_ext_prefix_test.go::TestExtPrefixTLVRoundTrip": "6abd3ff550588c47",
-    "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtLinkBody": "b02a6265fe53ccd9",
-    "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtPrefixBody": "b02a6265fe53ccd9",
+    "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtLinkBody": "726784a02a829a8c",
+    "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtPrefixBody": "726784a02a829a8c",
     "internal/plugins/ospf/packet/rfc7684_malformed_test.go::TestRFC7684MalformedPermutationsDetected": "d6b47c34d8e9252f",
     "internal/plugins/ospf/packet/rfc7684_malformed_test.go::TestRFC7684MalformedPermutationsDetected#2": "d6b47c34d8e9252f",
     "internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go::TestExtPrefixMalformedCounted": "3dc861eb2cbbdbd2"
@@ -13,8 +13,8 @@
   "units": {
     "internal/plugins/ospf/packet/rfc7684_ext_link_test.go::TestExtLinkTLVRoundTrip": "304b858afdc04282",
     "internal/plugins/ospf/packet/rfc7684_ext_prefix_test.go::TestExtPrefixTLVRoundTrip": "02b1ff221be93aed",
-    "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtLinkBody": "6bf39fe85a060f65",
-    "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtPrefixBody": "aad0e21f86dcf6a7",
+    "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtLinkBody": "dd6f835351770ead",
+    "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtPrefixBody": "18d0a216aff3f32d",
     "internal/plugins/ospf/packet/rfc7684_malformed_test.go::TestRFC7684MalformedPermutationsDetected": "0b94eb0bed2c0602",
     "internal/plugins/ospf/packet/rfc7684_malformed_test.go::TestRFC7684MalformedPermutationsDetected#2": "0b94eb0bed2c0602",
     "internal/plugins/ospf/rfc7684_ext_prefix_recv_test.go::TestExtPrefixMalformedCounted": "98f07fbeb7d7f80c"
