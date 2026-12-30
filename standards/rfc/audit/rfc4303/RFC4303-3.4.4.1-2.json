@@ -1,10 +1,10 @@
 {
   "code": {
-    "internal/component/ike/dataplane/vpp.go::InstallSA": "75b50d2dbb28bcf1",
+    "internal/component/ike/dataplane/vpp.go::InstallSA": "4c85aec33eed338f",
     "internal/component/ike/dataplane/vpp.go::vppSAFlags": "abe5535a74782b65",
     "internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams": "957f8520e7ebcb14"
   },
-  "note": "Re-judged 2026-12-27 after commits a5baf70aa1, f56d05c11b, and earlier DF/DSCP plumbing touched dataplane/vpp.go::InstallSA, dataplane/vpp.go::vppSAFlags (added IPSEC_API_SAD_FLAG_USE_ESN), and dataplane/xfrm_linux.go::xfrmStateFromParams (added state.ESN). Re-read RFC 4303 Section 3.4.4.1: \"If the default padding scheme (see Section 2.4) has been employed, the receiver SHOULD inspect the Padding field before removing the padding prior to passing the decrypted data to the next layer.\" Ze still performs no ESP decryption in Go, neither backend installs any attribute or flag requesting Padding-byte inspection on Linux XFRM or VPP ipsec_sad_entry_v3, and nothing in the repository proves either lower layer inspects default padding bytes before stripping them, so the {gap} annotation remains accurate.",
+  "note": "Rejudged against committed HEAD after commit 7ccb495c5c refactored internal/component/ike/dataplane/vpp.go::InstallSA to lock, delegate to installSALocked, and call recordDesiredSALocked. Against RFC 4303 Section 3.4.4.1 ('If the default padding scheme (see Section 2.4) has been employed, the receiver SHOULD inspect the Padding field before removing the padding prior to passing the decrypted data to the next layer.'), Ze performs no ESP decryption in Go, neither installSALocked/vppSAFlags (IpsecSadEntryV3) nor internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams installs any attribute or flag requesting Padding-byte inspection on VPP or Linux XFRM, and nothing in the repository verifies lower-layer padding inspection before removal, so the {gap} annotation remains accurate.",
   "requirement_sha": "dea07385ec5c5f6a",
   "verdict": "unimplemented"
 }
