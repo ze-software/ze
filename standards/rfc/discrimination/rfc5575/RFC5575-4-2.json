@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc5575_capability_wire_test.go::TestRFC5575OpenCapabilityMatchesTransmittedFlowFamily",
     "unit-sha": "34693ceb2c9c972c",
     "claim-sha": "1006ac1ed84aae8a",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::AnnounceNLRIBatch",
-    "producer-sha": "49a3b5da879a8337",
-    "break": "body of AnnounceNLRIBatch replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/origin_intake.go::AnnounceNLRIBatch",
+    "producer-sha": "11576843527ffb82",
+    "break": "line 27: \"return a.announceNLRIBatch(ctx, sel, batch, sender, \u0026output)\" -\u003e \"batch.Family.SAFI = family.SAFIUnicast; return a.announceNLRIBatch(ctx, sel, batch, sender, \u0026output)\""
   },
   {
     "rid": "RFC5575-4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc5575_capability_wire_test.go::TestRFC5575OpenCapabilityMatchesTransmittedFlowFamily",
     "unit-sha": "34693ceb2c9c972c",
     "claim-sha": "1ec9a1c0201344f0",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::AnnounceNLRIBatch",
-    "producer-sha": "49a3b5da879a8337",
-    "break": "body of AnnounceNLRIBatch replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/origin_intake.go::AnnounceNLRIBatch",
+    "producer-sha": "11576843527ffb82",
+    "break": "line 27: \"return a.announceNLRIBatch(ctx, sel, batch, sender, \u0026output)\" -\u003e \"batch.Family.SAFI = family.SAFIUnicast; return a.announceNLRIBatch(ctx, sel, batch, sender, \u0026output)\""
   }
 ]

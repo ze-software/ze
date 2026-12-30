@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/types_test.go::TestFlowSpecTrafficMarkingReservedBytesZero",
     "unit-sha": "06334c817b847c41",
     "claim-sha": "3b801a01d1d8e772",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/flowspec/encode.go::flowSpecActionExtComm",
     "producer-sha": "09fbc5efe8e16608",
-    "break": "body of flowSpecActionExtComm replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 164: \"uint64(r.Actions.MarkDSCP)\" -\u003e \"uint64(r.Actions.MarkDSCP) | 0x100\""
   }
 ]

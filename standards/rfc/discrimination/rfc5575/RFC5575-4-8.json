@@ -69,10 +69,10 @@
     "unit": "internal/component/bgp/reactor/flowspec_forward_wire_test.go::TestFlowSpecForwardingOmitsNextHop",
     "unit-sha": "ec7137f46b7a09c7",
     "claim-sha": "667a76bd942d8b30",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::payloadNextHop",
     "producer-sha": "f845ef09d7592096",
-    "break": "body of payloadNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 169: \"out.mpFamily.NeedsNextHop()\" -\u003e \"true\""
   },
   {
     "rid": "RFC5575-4-8",
@@ -80,10 +80,10 @@
     "unit": "internal/component/bgp/reactor/flowspec_forward_wire_test.go::TestFlowSpecForwardingOmitsNextHop",
     "unit-sha": "ec7137f46b7a09c7",
     "claim-sha": "84ddc6229c7f223b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyNextHopFamilyRedirect",
     "producer-sha": "536a2ed7159b78aa",
-    "break": "body of applyNextHopFamilyRedirect replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 503: \"base.mpFamily.NeedsNextHop()\" -\u003e \"true\""
   },
   {
     "rid": "RFC5575-4-8",
@@ -91,10 +91,10 @@
     "unit": "internal/component/bgp/reactor/flowspec_origin_wire_test.go::TestFlowSpecOriginationOmitsConfiguredNextHop",
     "unit-sha": "c966e2d9f622e196",
     "claim-sha": "66bbc553318e2723",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_plugin.go::buildMPReachPlugin",
-    "producer-sha": "c45c8a3042a821aa",
-    "break": "body of buildMPReachPlugin replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b2b1896f727294eb",
+    "break": "line 191: \"nextHop = netip.Addr{}\" -\u003e \"_ = nextHop\""
   },
   {
     "rid": "RFC5575-4-8",
@@ -102,21 +102,10 @@
     "unit": "internal/component/bgp/reactor/flowspec_origin_wire_test.go::TestFlowSpecOriginationOmitsConfiguredNextHop",
     "unit-sha": "c966e2d9f622e196",
     "claim-sha": "8e4e9b7094c946f1",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "3f86f9f49b4aa5c6",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC5575-4-8",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/flowspec_rs_wire_test.go::TestFlowSpecRouteServerOmitsNextHop",
-    "unit-sha": "99380f4df4a96ca2",
-    "claim-sha": "4188624aa7a446e9",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyNextHopFamily",
-    "producer-sha": "d4ad07c1e061d239",
-    "break": "body of applyNextHopFamily replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildQueuedRoutesUpdate",
+    "producer-sha": "b9b53616acf6ac7e",
+    "break": "line 204: \"message.MPReachCarriesNextHop(fam, flowSpecRedirectNextHop \u0026\u0026 ribRouteRedirectsToNextHop(route, nextHop))\" -\u003e \"true || message.MPReachCarriesNextHop(fam, flowSpecRedirectNextHop \u0026\u0026 ribRouteRedirectsToNextHop(route, nextHop))\""
   },
   {
     "rid": "RFC5575-4-8",
@@ -124,9 +113,20 @@
     "unit": "internal/component/bgp/reactor/flowspec_rs_wire_test.go::TestFlowSpecRouteServerOmitsNextHop",
     "unit-sha": "99380f4df4a96ca2",
     "claim-sha": "c1cf343cad43174a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::payloadNextHop",
-    "producer-sha": "b59ad9e10bf3fe7a",
-    "break": "body of payloadNextHop replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "f845ef09d7592096",
+    "break": "line 169: \"out.mpFamily.NeedsNextHop()\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC5575-4-8",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/flowspec_rs_wire_test.go::TestFlowSpecRouteServerOmitsNextHop",
+    "unit-sha": "99380f4df4a96ca2",
+    "claim-sha": "4188624aa7a446e9",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyNextHopFamilyRedirect",
+    "producer-sha": "536a2ed7159b78aa",
+    "break": "line 503: \"base.mpFamily.NeedsNextHop()\" -\u003e \"true\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/types_test.go::TestFlowSpecComponentsAscendingOrder",
     "unit-sha": "9aed75a6e47f476a",
     "claim-sha": "804c27d8d7179bbe",
-    "route": "revert",
-    "producer": "internal/core/bgp/nlri/flowspec/types.go::FlowSpec.writeComponentsSorted",
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/flowspec/types.go::writeComponentsSorted",
     "producer-sha": "c77e6ff334fd0a2b",
-    "break": "body of FlowSpec.writeComponentsSorted replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 571: \"for typeID := FlowComponentType(1); typeID \u003c= FlowFlowLabel; typeID++ {\" -\u003e \"for typeID := FlowFlowLabel; typeID \u003e= FlowComponentType(1); typeID-- {\""
   },
   {
     "rid": "RFC5575-4-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/nlri/flowspec/types_test.go::TestParseFlowSpecRefusesDescendingComponentType",
     "unit-sha": "9bce5b6eb15a42ec",
     "claim-sha": "5b56f8348c790d76",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/nlri/flowspec/types.go::ParseFlowSpec",
     "producer-sha": "f8ef94c56c23c1f0",
-    "break": "body of ParseFlowSpec replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 402: \"return nil, err\" -\u003e \"return fs, nil\""
   }
 ]
