@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go::TestRFC8097ReservedFieldIgnoredOnReceive",
     "unit-sha": "46d1d727ee434cb7",
     "claim-sha": "99a002f80c093f6c",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_origin_validation.go::Session.sanitizeOriginValidationState",
-    "producer-sha": "7662d6d18825c652",
-    "break": "body of Session.sanitizeOriginValidationState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/origin_validation_state.go::SanitizeOriginValidationStateAttr",
+    "producer-sha": "97742dd1839300c3",
+    "break": "line 294: \"rawVal \u003e uint8(OriginValidationInvalid)\" -\u003e \"rawVal \u003e uint8(OriginValidationInvalid) || attrValue[off+2] != 0\""
   },
   {
     "rid": "RFC8097-2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc8097_origin_validation_state_test.go::TestRFC8097ReservedFieldIgnoredOnReceive",
     "unit-sha": "46d1d727ee434cb7",
     "claim-sha": "f89a618fba4f824c",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_origin_validation.go::Session.sanitizeOriginValidationState",
-    "producer-sha": "7662d6d18825c652",
-    "break": "body of Session.sanitizeOriginValidationState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/origin_validation_state.go::SanitizeOriginValidationStateAttr",
+    "producer-sha": "97742dd1839300c3",
+    "break": "line 342: \"(state)\" -\u003e \"(state \u0026^ OriginValidationNotFound)\""
   }
 ]
