@@ -49,6 +49,10 @@ environment {
 bgp {
 	router-id 192.0.2.1;
 	peer peer1 {
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
 		connection {
 			remote { ip 192.0.2.2; }
 			local { ip 127.0.0.1; accept false; }

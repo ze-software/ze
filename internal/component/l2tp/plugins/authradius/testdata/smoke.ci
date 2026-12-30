@@ -41,6 +41,7 @@ l2tp {
 		radius {
 			server radius1 {
 				address 127.0.0.1;
+				source-address auto;
 				port $PORT2;
 				key testing123;
 			}

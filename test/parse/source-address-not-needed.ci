@@ -16,6 +16,10 @@ bgp {
 		}
 	}
 	peer p1 {
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
 		session {
 			asn {
 				local 65001;

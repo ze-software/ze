@@ -39,6 +39,7 @@ bgp {
 			collector smoke-bmp-collector {
 				address 127.0.0.1;
 				port $PORT3;
+				source-address auto;
 			}
 			route-monitoring-policy all;
 			statistics-timeout 1;

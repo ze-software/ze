@@ -32,6 +32,7 @@ flow-export {
 	collector smoke {
 		address 127.0.0.1;
 		port $PORT2;
+		source-address auto;
 		protocol ipfix;
 		polling-interval 1;
 	}

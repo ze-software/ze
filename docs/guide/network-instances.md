@@ -629,7 +629,7 @@ apply with a reload, so use `commit confirmed` for this change every time.
   Linux `kernel`, and stateless per-instance ACLs `ze/<table>/<chain>/<inst>` bound to
   member interfaces on `vpp`), plus automatic `ze_vrf_conntrack` zone isolation on `kernel`
   preserving stateful and LNS Surfprotect return paths across `policy route` and `next-table default`.
-- [Static routes `next-table`](static-routes.md#next-table-lookup-across-instances) pointing
+- [Static routes `next-table`](static-routes.md#next-table-routes) pointing
   into another instance (`default` or a named instance).
 - Cross-instance [route leaking](#cross-instance-route-leaking) (`import { from <instance> ... }`),
   plus per-instance `redistribute` importing `kernel` routes from that instance's own table.

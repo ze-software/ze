@@ -14,6 +14,7 @@ tmpfs=running.conf:terminator=EOF_CONF
 system {
 	irr {
 		server 127.0.0.1:$PORT2;
+		source-address auto;
 	}
 	authentication {
 		# bcrypt cost-4 hash of "testpass".
