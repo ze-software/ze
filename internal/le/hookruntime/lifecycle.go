@@ -43,7 +43,7 @@ const gitTimeout = 60 * time.Second
 // and a probe can ask whether a kind exists without matching a message.
 func runLifecycleHook(kind string, ctx context, out, errOut io.Writer) (int, bool) {
 	switch kind {
-	case "session-start":
+	case hookKindSessionStart:
 		hookSessionStart(ctx, out, errOut)
 	case "compaction-reminder":
 		hookCompactionReminder(ctx, errOut)
@@ -53,9 +53,9 @@ func runLifecycleHook(kind string, ctx context, out, errOut io.Writer) (int, boo
 		hookPreCompact(ctx, errOut)
 	case hookBlockPrematureStop:
 		return hookStop(ctx, errOut), true
-	case "rule-coverage-report":
+	case hookRuleCoverageReport:
 		return hookRuleCoverage(ctx, errOut), true
-	case "session-end-summary":
+	case hookSessionEndSummary:
 		hookEndSummary(ctx, errOut)
 	case "subagent-context":
 		return hookSubagentContext(ctx, out), true

@@ -289,6 +289,18 @@ type Admission struct {
 	// 1-slot lane (LANE=fast) so they do not queue behind multi-minute lint or
 	// multi-package jobs occupying the general Slots pool.
 	FastLane bool
+	// RegistryDir overrides the directory holding job entries and waiter
+	// records (ZE_JOB_REGISTRY_DIR). Empty uses Root/tmp/.ze-jobs (which
+	// EnsureHostRegistry links to the shared per-user host directory).
+	RegistryDir string
+	// DiskSoftBytes and DiskHardBytes enforce free disk space floors before
+	// admission. Zero disables the respective check (default on struct
+	// literals in tests; NewIn populates 30 GiB / 20 GiB).
+	DiskSoftBytes uint64
+	DiskHardBytes uint64
+	freeDisk      func(string) (uint64, error)
+	diskRelief    DiskReliefFunc
+	fifoGrace     time.Duration
 	// Out is where the job's output goes, a followed job's replayed log
 	// included.
 	Out io.Writer
@@ -319,16 +331,19 @@ func New() (*Admission, error) {
 // The quiet window changes diagnostics only, never a holder's capacity.
 func NewIn(root string) (*Admission, error) {
 	adm := &Admission{
-		Root:       root,
-		Slots:      env.GetInt(slotsEntry.Key, defaultSlots()),
-		Stall:      stallWindow(),
-		Poll:       PollDefault,
-		Banner:     BannerDefault,
-		ResultWait: ResultWaitDefault,
-		MayAttach:  attachAllowed(),
-		Out:        os.Stdout,
-		Err:        os.Stderr,
-		Color:      terminal(os.Stderr),
+		Root:          root,
+		Slots:         env.GetInt(slotsEntry.Key, defaultSlots()),
+		Stall:         stallWindow(),
+		Poll:          PollDefault,
+		Banner:        BannerDefault,
+		ResultWait:    ResultWaitDefault,
+		MayAttach:     attachAllowed(),
+		RegistryDir:   env.Get(registryDirEntry.Key),
+		DiskSoftBytes: diskBytesFromGiB(env.GetInt(diskSoftEntry.Key, DefaultDiskSoftGiB)),
+		DiskHardBytes: diskBytesFromGiB(env.GetInt(diskHardEntry.Key, DefaultDiskHardGiB)),
+		Out:           os.Stdout,
+		Err:           os.Stderr,
+		Color:         terminal(os.Stderr),
 	}
 	if err := adm.Validate(); err != nil {
 		return nil, err
@@ -595,6 +610,9 @@ func (a *Admission) admit(ctx context.Context, label string, argv []string) (*Ti
 		return &Ticket{Label: label, Kind: KindInside, adm: a}, nil
 	}
 
+	if err := a.checkDiskBeforeAdmit(); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(a.jobsDir(), 0o755); err != nil { //nolint:gosec // the registry is read and written by every session on this machine
 		return nil, err
 	}
@@ -619,13 +637,14 @@ func (a *Admission) admit(ctx context.Context, label string, argv []string) (*Ti
 		tree = measured
 	}
 	job := pending{
-		label:     label,
-		argv:      argv,
-		tree:      tree,
-		key:       jobKey(argv),
-		mayAttach: a.MayAttach && !a.Unshared,
-		unshared:  a.Unshared,
-		fastLane:  a.FastLane,
+		label:       label,
+		argv:        argv,
+		tree:        tree,
+		key:         jobKey(argv),
+		mayAttach:   a.MayAttach && !a.Unshared,
+		unshared:    a.Unshared,
+		fastLane:    a.FastLane,
+		requestedAt: time.Now(),
 		// Resolved here, once and outside the registry lock: reading the
 		// session can walk this process's ancestors.
 		who: a.caller(label),
@@ -656,6 +675,8 @@ func (a *Admission) queue(ctx context.Context, job *pending) (*Ticket, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		job.myWaiterPath = notice.path
+		touchWait(&notice)
 		result := a.claim(ctx, job)
 		if result.err != nil {
 			return nil, result.err
@@ -673,6 +694,7 @@ func (a *Admission) queue(ctx context.Context, job *pending) (*Ticket, error) {
 			// A job following another's run waits for a verdict, not for a
 			// slot, so it stops being listed as a waiter here.
 			a.withdrawWait(&notice)
+			job.myWaiterPath = ""
 			if code, observed := a.attach(ctx, job.label, result); observed {
 				return &Ticket{
 					Label: job.label, Kind: KindAttached, Code: code, Tree: job.tree,
@@ -690,6 +712,7 @@ func (a *Admission) queue(ctx context.Context, job *pending) (*Ticket, error) {
 		case stateBusy:
 			job.treeStale = true
 			a.announceWait(job, started, &notice)
+			job.myWaiterPath = notice.path
 			if time.Since(lastBanner) >= a.Banner {
 				a.reportBusy(job.label, result)
 				lastBanner = time.Now()

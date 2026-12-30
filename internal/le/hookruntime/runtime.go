@@ -36,8 +36,12 @@ const (
 	toolInputFilePath      = "file_path"
 	readResponseTypeText   = "text"
 	hookSessionID          = "session-id"
+	hookKindSessionStart   = "session-start"
 	hookBlockPrematureStop = "block-premature-stop"
+	hookPretoolWriteEdit   = "pretool-writeedit"
 	hookPretoolAgent       = "pretool-agent"
+	hookRuleCoverageReport = "rule-coverage-report"
+	hookSessionEndSummary  = "session-end-summary"
 	toolTask               = "Task"
 	toolAgent              = "Agent"
 )
@@ -177,7 +181,7 @@ type hookAction struct {
 // stay the last check of its action: Run tells it whether an earlier check
 // refused the call, and it counts only a call none refused.
 var nativeHookActions = map[string]hookAction{
-	"pretool-bash": {
+	probeBashAction: {
 		tools: []string{toolBash},
 		checks: []hookCheck{
 			bashWorktreeCopy, bashDestructiveGit, bashBranchMove, bashSubagentHeavy, bashRootBuild, bashLossyPipe,
@@ -186,7 +190,7 @@ var nativeHookActions = map[string]hookAction{
 			bashDocumentRead, bashAgentIdentity, bashOwnerRecord, bashDocRead, bashCallBudget,
 		},
 	},
-	"pretool-writeedit": {
+	hookPretoolWriteEdit: {
 		tools: []string{toolWrite, toolEdit, toolMultiEdit, "NotebookEdit"},
 		checks: []hookCheck{
 			writeLineCitation, writeGenerated, writeRenderedRule, writePointOverwrite,
@@ -316,6 +320,7 @@ func ProbeLifecycle(kind string, payload Payload, root string) (code int, output
 // protocol contract.
 func Run(kind string, in io.Reader, out, errOut io.Writer) (code int) {
 	var ag *antigravityPayload
+	var cx *codexPayload
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			fmt.Fprintf(errOut, "[%s] internal error (failing open): %v\n", kind, recovered) //nolint:errcheck // hook protocol
@@ -323,6 +328,8 @@ func Run(kind string, in io.Reader, out, errOut io.Writer) (code int) {
 				if kind != hookSessionID {
 					writeAntigravityFailOpen(kind, ag, out)
 				}
+			} else if cx != nil && kind != hookSessionID {
+				writeCodexEmpty(out)
 			}
 			code = 0
 		}
@@ -348,10 +355,15 @@ func Run(kind string, in io.Reader, out, errOut io.Writer) (code int) {
 		ag = parsed
 		return runAntigravityEnvelope(kind, ag, out, errOut)
 	}
+	if parsed, isCodex := parseCodexPayload(raw); isCodex {
+		cx = parsed
+		return runCodexEnvelope(kind, cx, out, errOut)
+	}
 	ctx, ok := newContext(payload, "")
 	if !ok {
 		return 0
 	}
+	recordCoordActivity("claude", kind, "", payload)
 
 	var results []verdict
 	action, ok := nativeHookActions[kind]

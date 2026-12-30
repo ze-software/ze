@@ -534,11 +534,11 @@ func resolveAntigravityEvent(kind string, ag *antigravityPayload) antigravityEve
 		return antigravityEventStop
 	}
 	switch kind {
-	case "pretool-bash", "pretool-writeedit", hookPretoolAgent:
+	case probeBashAction, hookPretoolWriteEdit, hookPretoolAgent:
 		return antigravityEventPreToolUse
-	case "session-start":
+	case hookKindSessionStart:
 		return antigravityEventSessionStart
-	case hookBlockPrematureStop, "session-end-summary", "rule-coverage-report":
+	case hookBlockPrematureStop, hookSessionEndSummary, hookRuleCoverageReport:
 		return antigravityEventStop
 	default:
 		return antigravityEventPostToolUse
@@ -568,6 +568,7 @@ func runAntigravityEnvelope(kind string, ag *antigravityPayload, out, errOut io.
 }
 
 func runAntigravity(kind string, ag *antigravityPayload, ctx context, out, errOut io.Writer) int {
+	recordCoordActivity("antigravity", kind, ag.HookEventName, ctx.payload)
 	switch resolveAntigravityEvent(kind, ag) {
 	case antigravityEventPreToolUse:
 		runAntigravityPreToolUse(kind, ctx, out, errOut)

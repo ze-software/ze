@@ -659,6 +659,17 @@ func waiterRow(path string, table processTable, now time.Time) (WaiterRow, bool)
 		return WaiterRow{}, false
 	}
 	verdict := table.judge(waiting.pid)
+	if waiting.flocked {
+		running, err := flockAlive(path)
+		switch {
+		case err != nil:
+			verdict = livenessUnknown
+		case running:
+			verdict = livenessRunning
+		default:
+			verdict = livenessGone
+		}
+	}
 	if verdict == livenessGone {
 		return WaiterRow{}, false
 	}

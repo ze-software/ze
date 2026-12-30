@@ -4,6 +4,7 @@ package scratch
 import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
+	"github.com/ze-software/ze/internal/le/job"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 )
 
@@ -18,4 +19,5 @@ func init() {
 	leroot.RegisterActions(area, Actions)
 	leroot.RegisterShape(area, command.ShapeMap)
 	leroot.RegisterBeforeDispatch(area, storeTrimBeforeDispatch)
+	job.RegisterDiskRelief(RelieveBelow)
 }

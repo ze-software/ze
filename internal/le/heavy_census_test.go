@@ -84,6 +84,9 @@ var heavyCensus = []censusArea{
 	{area: "verify summary"},
 	{area: "spec current"},
 	{area: "commit"},
+	{area: "coord"},
+	{area: "coord host"},
+	{area: "coord host priority"},
 	{area: "test weakened"},
 	// It reads one Go file, and a subagent locates code with it.
 	{area: "go symbols"},

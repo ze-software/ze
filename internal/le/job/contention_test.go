@@ -622,6 +622,7 @@ func TestReleaseRecordsTheVerdictWhereAFollowerFindsIt(t *testing.T) {
 func detach(t *testing.T) {
 	t.Helper()
 	unset(t, ParentKey)
+	unset(t, RegistryDirKey)
 }
 
 // TestDetachRestoresTheParentSpellingOrder drives nested fixture cleanup through

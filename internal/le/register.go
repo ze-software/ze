@@ -49,6 +49,9 @@ import (
 	_ "github.com/ze-software/ze/internal/le/config"
 	_ "github.com/ze-software/ze/internal/le/config/coercion"
 	_ "github.com/ze-software/ze/internal/le/config/unreadleaves"
+	_ "github.com/ze-software/ze/internal/le/coord"
+	_ "github.com/ze-software/ze/internal/le/coord/host"
+	_ "github.com/ze-software/ze/internal/le/coord/host/priority"
 	_ "github.com/ze-software/ze/internal/le/data"
 	_ "github.com/ze-software/ze/internal/le/data/asndelegation"
 	_ "github.com/ze-software/ze/internal/le/data/ietfreference"
@@ -76,7 +79,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/go/symbols"
 	_ "github.com/ze-software/ze/internal/le/go/versionpin"
 	_ "github.com/ze-software/ze/internal/le/go/vetplatforms"
-	_ "github.com/ze-software/ze/internal/le/job"
+	"github.com/ze-software/ze/internal/le/job"
 	_ "github.com/ze-software/ze/internal/le/lab"
 	_ "github.com/ze-software/ze/internal/le/lab/pin"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
@@ -231,6 +234,7 @@ func run(_ *registry.RuntimeContext, args []string) int {
 	}
 	return leroot.DispatchWithStartup(program, args, func() {
 		ensureCacheLink()
+		ensureJobsLink()
 		activatePatchedGOROOT()
 		leroot.RunBeforeDispatch(program)
 	})
@@ -271,6 +275,19 @@ func ensureCacheLink() {
 		return
 	}
 	_, _ = os.Stderr.WriteString(text.String()) //nolint:errcheck // stderr is the report channel; it has nowhere to report its own failure
+}
+
+// ensureJobsLink links the checkout's tmp/.ze-jobs to the per-user host job
+// registry so every checkout and worktree on this machine shares compile slots.
+func ensureJobsLink() {
+	root, err := lepath.Root()
+	if err != nil {
+		return
+	}
+	if !lepath.IsCheckout(root) {
+		return
+	}
+	_ = job.EnsureHostRegistry(root, os.Environ()) //nolint:errcheck // silent startup repair, matches ensureCacheLink
 }
 
 // activatePatchedGOROOT selects the patched standard library for this process

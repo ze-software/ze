@@ -335,6 +335,9 @@ func (c centralPoint) hold(adm *Admission, commandName string, line []string, bo
 		adm.noteWaitInterrupted(label)
 		return centralInterrupted
 	}
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+		return c.refuse(opErr)
+	}
 	return c.refuse(opererr.Wrap(err,
 		typed+": its job slot could not be asked for",
 		"a heavy action runs only inside a slot of the job registry "+JobsDir+", which could not be read or written, so it was not started",

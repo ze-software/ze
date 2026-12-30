@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/le/procscan"
 )
 
@@ -200,7 +201,7 @@ func Prune(ctx context.Context, root string, policy PrunePolicy) (PruneReport, e
 		panic("BUG: the job registry prune was given no process scanner")
 	}
 
-	registry := &Admission{Root: root}
+	registry := &Admission{Root: root, RegistryDir: env.Get(registryDirEntry.Key)}
 	var report PruneReport
 	if _, err := os.Stat(registry.jobsDir()); errors.Is(err, fs.ErrNotExist) {
 		report.Absent = true
@@ -279,7 +280,7 @@ func (p *prunePass) registryFiles(dir string, listed []fs.DirEntry) []registryFi
 	files := make([]registryFile, 0, len(listed))
 	for _, listing := range listed {
 		name := listing.Name()
-		if name == lockName {
+		if name == lockName || name == diskReliefLockName || name == diskReliefStampName {
 			continue
 		}
 		file := registryFile{path: filepath.Join(dir, name)}
@@ -435,7 +436,17 @@ func (p *prunePass) waiter(file registryFile) {
 		p.keep(file, PruneKeptUnreadable, nil)
 		return
 	}
-	if p.keptAlive(file, waiting.pid) {
+	if waiting.flocked {
+		running, err := flockAlive(file.path)
+		switch {
+		case err != nil:
+			p.keep(file, PruneKeptLivenessUnknown, err)
+			return
+		case running:
+			p.keep(file, PruneKeptRunning, nil)
+			return
+		}
+	} else if p.keptAlive(file, waiting.pid) {
 		return
 	}
 	if !p.old(file.modified) {

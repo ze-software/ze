@@ -9,6 +9,7 @@
 package scratch
 
 import (
+	"errors"
 	"os"
 
 	"github.com/ze-software/ze/internal/core/diskspace"
@@ -87,6 +88,29 @@ type reliefPass struct {
 	trim   func() (trimReport, int)
 	clean  func(cleanMode) (CleanReport, int)
 	urgent func(need int64) UrgentTrim
+}
+
+// RelieveBelow runs safe cache relief for root down to belowBytes free and
+// returns any non-retryable error. Registered with job.RegisterDiskRelief so
+// job admission does not import scratch.
+func RelieveBelow(root string, belowBytes int64) error {
+	if !lepath.IsCheckout(root) {
+		return nil
+	}
+	manager := New(root, os.Environ())
+	report, code := relieve(gotoolchain.GoCache(root), belowBytes, reliefPass{
+		free:   diskspace.Free,
+		trim:   func() (trimReport, int) { return trimStores(root, env.Get(storeTrimEntry.Key)) },
+		clean:  manager.CleanCaches,
+		urgent: manager.urgentTrim,
+	})
+	if report.Error != "" {
+		return errors.New(report.Error)
+	}
+	if code != 0 && report.Short != "" {
+		return errors.New(report.Short)
+	}
+	return nil
 }
 
 // runRelieve is `le scratch relieve below <size>`.

@@ -20,6 +20,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -32,17 +33,24 @@ const waiterSuffix = ".wait"
 // waitingField is when the wait started, in Unix seconds.
 const waitingField = "WAITING"
 
+// waitingNSField is when the wait started, in Unix nanoseconds, for FIFO ordering.
+const waitingNSField = "WAITING_NS"
+
 // waiter is one waiter record, parsed.
 type waiter struct {
+	path  string
 	label string
 	pid   int
 	// since is when the job asked for a slot.
-	since time.Time
+	since   time.Time
+	sinceNS int64
 	// who is the session and agent the record names, each empty when it names
 	// none (ownerOf).
 	who owner
 	// command is the record's CMD line, read as data and never executed.
-	command string
+	command  string
+	flocked  bool
+	fastLane bool
 }
 
 // waitNotice is this invocation's own waiter record, as the queue holds it.
@@ -50,6 +58,8 @@ type waiter struct {
 type waitNotice struct {
 	// path is the record on disk, or "" while there is none.
 	path string
+	// lockFile holds the exclusive flock on path while waiting.
+	lockFile *os.File
 	// refused says a write failed and was reported, so the queue does not try
 	// again and does not repeat the report on every poll.
 	refused bool
@@ -69,7 +79,7 @@ func (a *Admission) announceWait(job *pending, since time.Time, notice *waitNoti
 		return
 	}
 
-	path, err := a.writeWaiter(job, since)
+	path, lockFile, err := a.writeLockedWaiter(job, since)
 	if err != nil {
 		notice.refused = true
 		var tb textbuf.Buffer
@@ -78,6 +88,17 @@ func (a *Admission) announceWait(job *pending, since time.Time, notice *waitNoti
 		return
 	}
 	notice.path = path
+	notice.lockFile = lockFile
+}
+
+// touchWait refreshes notice.path's mtime so live active waiters stay within
+// the FIFO grace window.
+func touchWait(notice *waitNotice) {
+	if notice.path == "" {
+		return
+	}
+	now := time.Now()
+	_ = os.Chtimes(notice.path, now, now)
 }
 
 // withdrawWait removes this invocation's own waiter record, if it wrote one.
@@ -85,11 +106,16 @@ func (a *Admission) announceWait(job *pending, since time.Time, notice *waitNoti
 // when nothing was written. The queue defers it, so every way out of the wait
 // passes through here: admitted, attached, canceled, refused.
 func (a *Admission) withdrawWait(notice *waitNotice) {
-	if notice.path == "" {
-		return
+	if notice.path != "" {
+		a.remove(notice.path)
+		notice.path = ""
 	}
-	a.remove(notice.path)
-	notice.path = ""
+	if notice.lockFile != nil {
+		if err := notice.lockFile.Close(); err != nil {
+			a.note(errorLine(err))
+		}
+		notice.lockFile = nil
+	}
 }
 
 // writeWaiter creates one waiter record and answers its path.
@@ -99,11 +125,36 @@ func (a *Admission) withdrawWait(notice *waitNotice) {
 // record. It needs no registry lock, because no scan that decides admission
 // reads it.
 func (a *Admission) writeWaiter(job *pending, since time.Time) (string, error) {
+	path, file, err := a.createWaiterFile(job, since, false)
+	if err != nil {
+		return "", err
+	}
+	if err := file.Close(); err != nil {
+		a.remove(path)
+		return "", err
+	}
+	return path, nil
+}
+
+// writeLockedWaiter creates one waiter record with an exclusive flock held
+// and answers its path and open file handle for FIFO ordering.
+func (a *Admission) writeLockedWaiter(job *pending, since time.Time) (string, *os.File, error) {
+	return a.createWaiterFile(job, since, true)
+}
+
+func (a *Admission) createWaiterFile(job *pending, since time.Time, holdFlock bool) (string, *os.File, error) {
 	pid := os.Getpid()
 
 	file, err := os.CreateTemp(a.jobsDir(), entryName(job.label, pid, ".*"+waiterSuffix))
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	if holdFlock {
+		if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			_ = file.Close()
+			a.remove(file.Name())
+			return "", nil, err
+		}
 	}
 
 	// As in an entry (take), every text value goes through writeField: the
@@ -114,19 +165,27 @@ func (a *Admission) writeWaiter(job *pending, since time.Time) (string, error) {
 	writeField(&tb, "LABEL", job.label)
 	tb.Str("PID=").Int(int64(pid)).Byte('\n')
 	tb.Str(waitingField).Byte('=').Int(since.Unix()).Byte('\n')
+	tb.Str(waitingNSField).Byte('=').Int(since.UnixNano()).Byte('\n')
 	writeField(&tb, commandField, commandLine(job.argv))
 	writeOwner(&tb, job.who)
+	if holdFlock {
+		writeField(&tb, flockField, flockHeld)
+	}
+	if job.fastLane {
+		writeField(&tb, laneField, laneFast)
+	}
 
 	_, writeErr := file.WriteString(tb.String())
-	closeErr := file.Close()
+	name := file.Name()
 	// Every session's report reads the record, as every session's scan reads
 	// an entry.
-	chmodErr := os.Chmod(file.Name(), 0o644) //nolint:gosec // the report of every session on this machine reads a waiter record
-	if err := errors.Join(writeErr, closeErr, chmodErr); err != nil {
-		a.remove(file.Name())
-		return "", err
+	chmodErr := os.Chmod(name, 0o644) //nolint:gosec // the report of every session on this machine reads a waiter record
+	if err := errors.Join(writeErr, chmodErr); err != nil {
+		_ = file.Close()
+		a.remove(name)
+		return "", nil, err
 	}
-	return file.Name(), nil
+	return name, file, nil
 }
 
 // readWaiter parses one waiter record and reports whether it names a waiter.
@@ -158,12 +217,20 @@ func readWaiter(path string) (waiter, bool) {
 	if err != nil {
 		return waiter{}, false
 	}
+	sinceNS := since * int64(time.Second)
+	if parsedNS, err := strconv.ParseInt(field(body, waitingNSField), 10, 64); err == nil && parsedNS > 0 {
+		sinceNS = parsedNS
+	}
 
 	return waiter{
-		label:   label,
-		pid:     pid,
-		since:   time.Unix(since, 0),
-		who:     ownerOf(body),
-		command: field(body, commandField),
+		path:     path,
+		label:    label,
+		pid:      pid,
+		since:    time.Unix(since, 0),
+		sinceNS:  sinceNS,
+		who:      ownerOf(body),
+		command:  field(body, commandField),
+		flocked:  field(body, flockField) == flockHeld,
+		fastLane: field(body, laneField) == laneFast,
 	}, true
 }

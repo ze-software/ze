@@ -72,6 +72,10 @@ const (
 	laneField     = "LANE"
 	laneFast      = "fast"
 	fastLaneSlots = 1
+	// rootField records the checkout root that claimed this entry so two
+	// worktrees sharing one host registry share capacity without falsely
+	// attaching across worktrees.
+	rootField = "ROOT"
 )
 
 // owner is who asked for a job: the harness session and, for a subagent, the
@@ -201,7 +205,9 @@ type pending struct {
 	fastLane bool
 	// who is the caller that asked, resolved once before the queue (admit) and
 	// written into the entry and the waiter record.
-	who owner
+	who          owner
+	requestedAt  time.Time
+	myWaiterPath string
 }
 
 // outcome is what one scan decided.
@@ -254,6 +260,8 @@ type entry struct {
 	flocked bool
 	// fastLane reports whether the entry records LANE=fast.
 	fastLane bool
+	// root records the checkout root that wrote this entry.
+	root string
 }
 
 // claim asks the registry once, under the registry lock, and answers what it
@@ -350,6 +358,15 @@ func (a *Admission) scanAndClaim(ctx context.Context, job *pending) outcome {
 	if occupied >= limit {
 		return result
 	}
+	if ahead, ok := a.olderLiveWaiter(job, now); ok {
+		return outcome{
+			state:   stateBusy,
+			holder:  ahead.label,
+			pid:     ahead.pid,
+			elapsed: now.Sub(ahead.since),
+			entry:   a.rel(ahead.path),
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return outcome{err: err}
 	}
@@ -382,6 +399,9 @@ func (a *Admission) scanAndClaim(ctx context.Context, job *pending) outcome {
 // pays nothing.
 func (a *Admission) shares(job *pending, held entry) (bool, error) {
 	if !job.mayAttach || held.state != "running" || held.label != job.label {
+		return false, nil
+	}
+	if held.root != "" && filepath.Clean(held.root) != filepath.Clean(a.Root) {
 		return false, nil
 	}
 	if job.key == "" || job.key == Unknown || held.key != job.key {
@@ -483,6 +503,7 @@ func (a *Admission) take(job *pending, now time.Time) (result outcome) {
 	// that knows only those reads this entry as it read the older ones.
 	writeOwner(&tb, job.who)
 	writeField(&tb, flockField, flockHeld)
+	writeField(&tb, rootField, filepath.Clean(a.Root))
 	if job.fastLane {
 		writeField(&tb, laneField, laneFast)
 	}
@@ -781,7 +802,7 @@ func (a *Admission) readEntry(path string) (entry, bool) {
 		pid:   pid,
 		tree:  field(body, "TREE"),
 		key:   field(body, "KEY"),
-		log:   registryLog(field(body, "LOG")),
+		log:   a.entryLog(field(body, "LOG")),
 		state: field(body, "STATE"),
 		who:   ownerOf(body),
 		// The writer put the command on one line (writeField), so this line
@@ -789,6 +810,7 @@ func (a *Admission) readEntry(path string) (entry, bool) {
 		command:  field(body, commandField),
 		flocked:  field(body, flockField) == flockHeld,
 		fastLane: field(body, laneField) == laneFast,
+		root:     field(body, rootField),
 	}
 	// A STARTED nobody wrote leaves the job as old as this instant, which
 	// makes its elapsed time zero rather than fifty years. Elapsed time is
@@ -801,6 +823,20 @@ func (a *Admission) readEntry(path string) (entry, bool) {
 		held.startedKnown = true
 	}
 	return held, true
+}
+
+// entryLog validates a LOG field against either the checkout's JobsDir or an
+// explicit Admission.RegistryDir override.
+func (a *Admission) entryLog(named string) string {
+	if a.RegistryDir != "" && filepath.IsAbs(named) {
+		clean := filepath.Clean(named)
+		base := filepath.Clean(a.RegistryDir)
+		if strings.HasPrefix(clean, base+string(filepath.Separator)) {
+			return clean
+		}
+		return ""
+	}
+	return registryLog(named)
 }
 
 // registryLog answers a LOG field that names a file inside the registry, and
@@ -872,7 +908,68 @@ func (a *Admission) remove(path string) {
 
 // jobsDir answers the absolute registry directory.
 func (a *Admission) jobsDir() string {
+	if a.RegistryDir != "" {
+		return a.RegistryDir
+	}
 	return a.abs(JobsDir)
+}
+
+func (a *Admission) fifoGraceWindow() time.Duration {
+	if a.fifoGrace > 0 {
+		return a.fifoGrace
+	}
+	return max(3*a.Poll, 6*time.Second)
+}
+
+// olderLiveWaiter returns the oldest live waiter on the same lane that queued
+// before job, so waiting jobs acquire freed slots in deterministic FIFO order.
+func (a *Admission) olderLiveWaiter(job *pending, now time.Time) (waiter, bool) {
+	paths, err := filepath.Glob(filepath.Join(a.jobsDir(), "*"+waiterSuffix))
+	if err != nil {
+		return waiter{}, false
+	}
+	slices.Sort(paths)
+
+	myNS := job.requestedAt.UnixNano()
+	myBase := ""
+	if job.myWaiterPath != "" {
+		myBase = filepath.Base(job.myWaiterPath)
+		if self, ok := readWaiter(job.myWaiterPath); ok && self.sinceNS > 0 {
+			myNS = self.sinceNS
+		}
+	}
+
+	grace := a.fifoGraceWindow()
+	var head waiter
+	found := false
+	for _, path := range paths {
+		if job.myWaiterPath != "" && filepath.Clean(path) == filepath.Clean(job.myWaiterPath) {
+			continue
+		}
+		w, ok := readWaiter(path)
+		if !ok || !w.flocked || w.fastLane != job.fastLane {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil || now.Sub(info.ModTime()) > grace {
+			continue
+		}
+		running, err := flockAlive(path)
+		if err != nil || !running {
+			continue
+		}
+		if w.sinceNS > myNS {
+			continue
+		}
+		if w.sinceNS == myNS && (myBase == "" || filepath.Base(path) >= myBase) {
+			continue
+		}
+		if !found || w.sinceNS < head.sinceNS || (w.sinceNS == head.sinceNS && filepath.Base(path) < filepath.Base(head.path)) {
+			head = w
+			found = true
+		}
+	}
+	return head, found
 }
 
 // rel answers a registry path relative to the root, which is the form an entry
