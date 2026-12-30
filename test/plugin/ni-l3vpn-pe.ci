@@ -172,7 +172,7 @@ bgp {
 	peer bb {
 		connection {
 			local {
-				ip 127.0.0.1;
+				ip 127.0.0.2;
 				accept false;
 			}
 			remote {
@@ -311,7 +311,7 @@ bgp {
 	peer bb {
 		connection {
 			local {
-				ip 127.0.0.1;
+				ip 127.0.0.2;
 				accept false;
 			}
 			remote {
@@ -467,7 +467,7 @@ bgp {
 	peer bb {
 		connection {
 			local {
-				ip 127.0.0.1;
+				ip 127.0.0.2;
 				accept false;
 			}
 			remote {

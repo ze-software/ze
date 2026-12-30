@@ -128,6 +128,11 @@ type l3vpnLabelAllocator struct {
 	maxLabel   uint32
 	maxRetries int
 
+	// vrfTurn holds one token. Who holds it installs or withdraws the labels of a
+	// VRF, across the RPCs. Without it, two callers that find no label for one VRF
+	// each install one, and nothing ever withdraws the first (takeVRFTurn).
+	vrfTurn chan struct{}
+
 	mu        sync.Mutex
 	nextLabel uint32
 	allocated map[l3vpnLabelSlot]uint32
@@ -156,6 +161,7 @@ func newL3VPNLabelAllocatorRange(client l3vpnMPLSClient, minLabel, maxLabel uint
 		minLabel:   minLabel,
 		maxLabel:   maxLabel,
 		maxRetries: maxRetries,
+		vrfTurn:    make(chan struct{}, 1),
 		nextLabel:  minLabel,
 		allocated:  make(map[l3vpnLabelSlot]uint32),
 		used:       make(map[uint32]l3vpnLabelSlot),
@@ -168,6 +174,20 @@ func newL3VPNLabelAllocatorRange(client l3vpnMPLSClient, minLabel, maxLabel uint
 func (a *l3vpnLabelAllocator) SetIssues(issues *issuequeue.Queue) {
 	a.doctor.setIssues(issues)
 }
+
+// takeVRFTurn waits until no other caller installs or withdraws the labels of a
+// VRF. After a nil answer the caller MUST call giveVRFTurn. The wait is bounded by
+// the RPC limits of the holder and by ctx.
+func (a *l3vpnLabelAllocator) takeVRFTurn(ctx context.Context) error {
+	select {
+	case a.vrfTurn <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (a *l3vpnLabelAllocator) giveVRFTurn() { <-a.vrfTurn }
 
 // LabelsForTable returns the installed IPv4 and IPv6 MPLS VPN labels for
 // tableID if both have been acknowledged by the data plane.
@@ -206,7 +226,14 @@ func (a *l3vpnLabelAllocator) EnsureVRFLabels(ctx context.Context, tableID uint3
 	if existing, ok := a.LabelsForTable(tableID); ok {
 		return existing, nil
 	}
+	if err := a.takeVRFTurn(ctx); err != nil {
+		recordL3VPNApplyError()
+		a.doctor.recordSlotFailure(tableID, l3vpnAFIPv4, 0, err)
+		return l3vpnVRFLabels{}, err
+	}
+	defer a.giveVRFTurn()
 
+	// ensureAFLabel reads the labels again, so what the last holder installed is used.
 	v4Label, newlyAllocatedV4, err := a.ensureAFLabel(ctx, tableID, l3vpnAFIPv4)
 	if err != nil {
 		return l3vpnVRFLabels{}, err
@@ -311,6 +338,13 @@ func (a *l3vpnLabelAllocator) rollbackAFLabel(ctx context.Context, tableID uint3
 // tableID. Labels whose removal fails remain reserved so they cannot be
 // reassigned while still present in the data plane.
 func (a *l3vpnLabelAllocator) ReleaseVRFLabels(ctx context.Context, tableID uint32) error {
+	if err := a.takeVRFTurn(ctx); err != nil {
+		recordL3VPNApplyError()
+		a.doctor.recordGlobalFailure("release", err)
+		return err
+	}
+	defer a.giveVRFTurn()
+
 	var (
 		entries []rpc.MPLSFIBEntry
 		slots   []l3vpnLabelSlot
