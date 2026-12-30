@@ -17,6 +17,9 @@ const (
 	CodeDoctorPluginConfigUnapplied = "doctor-plugin-config-unapplied"
 	// CodeDoctorPluginFatalStop is the doctor diagnostic code "doctor-plugin-fatal-stop".
 	CodeDoctorPluginFatalStop = "doctor-plugin-fatal-stop"
+	// CodeDoctorStartRefused is on the log line of a start that ended before ze
+	// served anything, and on the row the next ze doctor gives for it.
+	CodeDoctorStartRefused = "doctor-start-refused"
 	// CodeDoctorPluginCommandNotRegistered is the doctor diagnostic code "doctor-plugin-command-not-registered".
 	CodeDoctorPluginCommandNotRegistered = "doctor-plugin-command-not-registered"
 	// CodeDoctorPluginSubscriptionDropped is the doctor diagnostic code "doctor-plugin-subscription-dropped".
@@ -82,6 +85,15 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The record written before the stop names the plugin, the reason and the time. Read that plugin's log lines, then change its configuration or its failure policy.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-plugin-fatal-stop"},
 		RelatedCodes: []string{"doctor-plugin-stop-cleanup-late"},
+	},
+	{
+		Code:  CodeDoctorStartRefused,
+		Title: "Ze did not start",
+		Description: "Ze stopped during its startup, before it served anything. The finding and the log line name the stage that failed and the cause: " +
+			"a configuration it cannot use, a missing kernel feature or privilege, or a store or file it cannot read or write. " +
+			"Correct the named cause and start Ze again. The finding ends when Ze starts.",
+		Examples:     []string{exampleDoctorJSON, "ze config validate <file>", "ze show diagnostic doctor-start-refused"},
+		RelatedCodes: []string{CodeDoctorPluginFatalStop, diagnostic.CodeDoctorInternalDefect},
 	},
 	{
 		Code:  CodeDoctorPluginCommandNotRegistered,

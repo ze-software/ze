@@ -164,8 +164,30 @@ func mcpAuthReloader(in mgmtAuthInputs) authReloader {
 func mcpFixedSettings(cfg zeconfig.MCPListenConfig, secret string) zeconfig.MCPListenConfig {
 	cfg = zeconfig.MCPEffectiveSettings(cfg, secret)
 	cfg.Servers = nil
+	cfg.ListenerCandidates = mcpOAuthSourceCandidates(cfg)
 	cfg.BindRemote = false
+	// An accepted reload swaps the source access lists on the running listeners
+	// (listenerMigrator.applySourceAccess).
+	cfg.AllowFrom = nil
+	cfg.DenyFrom = nil
 	return cfg
+}
+
+// mcpOAuthSourceCandidates answers the server entry whose address the running
+// MCP handler took as the source of its OAuth connections, or nil when the
+// configuration names none. The handler resolved that address when it was built,
+// so moving that one entry needs a restart. Every other entry moves live.
+func mcpOAuthSourceCandidates(cfg zeconfig.MCPListenConfig) []zeconfig.ListenerCandidate {
+	if cfg.OAuth.SourceListener == "" {
+		return nil
+	}
+	var named []zeconfig.ListenerCandidate
+	for _, candidate := range cfg.ListenerCandidates {
+		if candidate.Name == cfg.OAuth.SourceListener {
+			named = append(named, candidate)
+		}
+	}
+	return named
 }
 
 // apiAuthReloader resolves only the final authentication mode for exposure

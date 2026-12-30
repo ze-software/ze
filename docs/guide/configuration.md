@@ -5809,8 +5809,8 @@ A commit, a reload and `ze config validate` refuse a configuration with a bad li
 
 For a listener or a service that did not start, `ze show doctor` reports
 `doctor-service-not-started` with the reason and the fix. Correct the entry and commit. The
-listener then starts for SSH, the web interface, the looking glass, MCP, REST and gRPC, if
-the service runs with its other entries. The report of any other listener, and of a whole
+listener then starts for SSH, the web interface, the looking glass, MCP, REST, gRPC, gNMI and
+the Prometheus exporter, if the service runs with its other entries. The report of any other listener, and of a whole
 service that did not start, stays until you restart Ze.
 <!-- source: internal/component/config/listener_start_exclusion.go -- settleListenerEntries -->
 <!-- source: cmd/ze/hub/listener_not_started.go -- listenerFollowsReload -->

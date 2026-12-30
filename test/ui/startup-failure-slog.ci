@@ -30,4 +30,5 @@ cmd=foreground:seq=1:exec=ze start startup-failure-slog.conf:timeout=10s
 expect=exit:code=1
 expect=stderr:contains=error: load config
 expect=stderr:contains=msg="startup failed"
+expect=stderr:contains=code=doctor-start-refused
 expect=stderr:contains=stage="load config"

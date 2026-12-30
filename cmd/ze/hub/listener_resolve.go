@@ -14,7 +14,6 @@ import (
 	"net"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
@@ -234,30 +233,32 @@ func defaultListenerConflictProblem(serviceName, servicePath string, tree *zecon
 		if other.Service == target.Service && other.Path == target.Path {
 			continue
 		}
-		if other.Instance != target.Instance {
-			continue
-		}
-		if other.Port != target.Port {
+		// The rule validation refuses a config with, so a start and a commit
+		// agree on what conflicts: `::` owns the IPv4 port too, for example.
+		if zeconfig.FindListenerConflict([]zeconfig.ListenerEndpoint{*target, *other}) == nil {
 			continue
 		}
 		targetHost := listenerEndpointHost(target)
 		otherHost := listenerEndpointHost(other)
-		if !listenerHostsOverlap(targetHost, otherHost) {
-			continue
+		// Only an entry of a server list has a path. The default endpoint of
+		// another empty list, and a contributed endpoint, have a name alone.
+		otherPlace := other.Path
+		if otherPlace == "" {
+			otherPlace = other.Service
 		}
 		var problem textbuf.Buffer
 		problem.Str(serviceName).Str(" default listener ").Str(net.JoinHostPort(targetHost, strconv.Itoa(int(target.Port)))).
-			Str(" (").Str(target.Path).Str(", from an empty server list) conflicts with ").
-			Str(other.Path).Str(" (").Str(net.JoinHostPort(otherHost, strconv.Itoa(int(other.Port)))).Byte(')')
+			Str(" (").Str(servicePath).Str(", from an empty server list) conflicts with ").
+			Str(otherPlace).Str(" (").Str(net.JoinHostPort(otherHost, strconv.Itoa(int(other.Port)))).Byte(')')
 
 		var why textbuf.Buffer
 		why.Str("the ").Str(serviceName).
 			Str(" has an empty server list so it binds its default address, which ").
-			Str(other.Path).Str(" already uses")
+			Str(otherPlace).Str(" already uses")
 
 		var fix textbuf.Buffer
 		fix.Str("configure an explicit server entry under ").Str(servicePath).
-			Str(" on another address or port, or move ").Str(other.Path)
+			Str(" on another address or port, or move ").Str(otherPlace)
 
 		return opererr.Wrap(bindErr, problem.String(), why.String(), fix.String())
 	}
@@ -301,31 +302,4 @@ func listenerEndpointHost(ep *zeconfig.ListenerEndpoint) string {
 		return "0.0.0.0"
 	}
 	return ep.IP.String()
-}
-
-func listenerHostsOverlap(a, b string) bool {
-	if a == b {
-		return true
-	}
-	if isWildcardV4(a, b) {
-		return !strings.Contains(a, ":") && !strings.Contains(b, ":")
-	}
-	if isWildcardV6(a, b) {
-		return strings.Contains(a, ":") && strings.Contains(b, ":")
-	}
-	return false
-}
-
-func isWildcardV4(a, b string) bool {
-	if a == "0.0.0.0" {
-		return true
-	}
-	return b == "0.0.0.0"
-}
-
-func isWildcardV6(a, b string) bool {
-	if a == "::" {
-		return true
-	}
-	return b == "::"
 }

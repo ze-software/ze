@@ -260,8 +260,82 @@ func (s *Server) BeginDrain() *DrainRound {
 	return &DrainRound{callers: callers}
 }
 
+// drainCallerStartWait bounds how long an instance drain waits for the callers
+// of running plugins that are not registered yet. A caller is registered as
+// soon as its plugin's supervisor goroutine runs.
+const drainCallerStartWait = 5 * time.Second
+
+// errDrainCallerLate is the failure of a running plugin whose drain caller was
+// not registered within drainCallerStartWait, so the round leaves it out.
+var errDrainCallerLate = errors.New("the plugin was not ready to drain in time")
+
+// awaitingDrainCallerStart reports whether proc is a live running generation
+// that owes an instance drain and whose superviseProcess goroutine has not yet
+// reached startDrainCaller.
+func awaitingDrainCallerStart(proc *process.Process) bool {
+	if proc.PluginEnded() {
+		return false
+	}
+	reg := proc.Registration()
+	if reg == nil {
+		return false
+	}
+	if reg.DrainBudget <= 0 {
+		return false
+	}
+	return hasInstanceConfigRoot(reg.WantsConfigRoots, reg.ConfigReads)
+}
+
+// awaitInstanceDrainCallers waits until every running plugin that owes an
+// instance drain has its caller registered. A plugin phase reports success
+// before the supervisor goroutines it started have run, so a reload right after
+// it could otherwise take a round that leaves a plugin out and tears its
+// instance down undrained. The wait ends early when ctx or the daemon ends.
+func (s *Server) awaitInstanceDrainCallers(ctx context.Context) {
+	pm := s.procManager.Load()
+	if pm == nil {
+		return
+	}
+	var canceled, serverDone <-chan struct{}
+	if ctx != nil {
+		canceled = ctx.Done()
+	}
+	if s.ctx != nil {
+		serverDone = s.ctx.Done()
+	}
+	timer := time.NewTimer(drainCallerStartWait)
+	defer timer.Stop()
+	expired := false
+	for _, proc := range pm.RunningProcesses() {
+		for awaitingDrainCallerStart(proc) {
+			caller, notify := s.drain.getOrNotify(proc)
+			if caller != nil {
+				break
+			}
+			if expired {
+				logDrainFailed(proc.Name(), errDrainCallerLate)
+				break
+			}
+			select {
+			case <-notify:
+			case <-proc.EngineDone():
+			case <-timer.C:
+				expired = true
+			case <-canceled:
+				return
+			case <-serverDone:
+				return
+			case <-s.shutdownRequested:
+				return
+			}
+		}
+	}
+}
+
 // BeginInstanceDrain snapshots live drain callers for a repeatable,
-// instance-scoped graceful drain while the daemon continues running. Unlike
+// instance-scoped graceful drain while the daemon continues running. It first
+// waits, for drainCallerStartWait at most, until the caller of every running
+// plugin that owes an instance drain is registered. Unlike
 // BeginDrain, it does NOT trigger SignalShutdownRequested, drainBegan,
 // reload.closeAdmission, or ProcessManager.RefuseRespawns. Returns an empty
 // DrainRound when stop is already under way, ctx is canceled, or instances is
@@ -290,6 +364,7 @@ func (s *Server) BeginInstanceDrain(ctx context.Context, instances []string) *Dr
 			return &DrainRound{}
 		}
 	}
+	s.awaitInstanceDrainCallers(ctx)
 	all := s.drain.snapshot()
 	callers := make([]*drainCaller, 0, len(all))
 	for _, caller := range all {

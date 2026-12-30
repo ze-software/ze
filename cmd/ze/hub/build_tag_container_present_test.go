@@ -62,7 +62,8 @@ func TestBuildTag_Container_PresentBinaryLinksNoUnusedRuntime(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "ze-container")
 	cmd := exec.CommandContext(ctx, "go", "build", "-tags", "ze_core,ze_container", "-o", bin, "./cmd/ze")
 	cmd.Dir = repoRoot
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	// The container runtime is linked on Linux only, which is the shipped target.
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build -tags ze_core,ze_container failed: %v\n%s", err, out)
 	}

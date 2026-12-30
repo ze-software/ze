@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -772,6 +773,9 @@ func viewRegistration(v cli.ViewInfo) command.CommandRegistration {
 // holds. The sample then comes from that plugin's own producer, and with the
 // plugin absent the refusal fails the test: a refusal is not data.
 func TestStreamingOneShotAnswersCarryData(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the interface plugin has no default backend off Linux")
+	}
 	if !userns.Enter(t) {
 		return
 	}

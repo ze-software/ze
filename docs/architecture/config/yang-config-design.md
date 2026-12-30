@@ -1480,6 +1480,7 @@ than leaving WireGuard unfiltered.
 <!-- source: internal/component/config/commit_lockout.go -- LockoutMap -->
 <!-- test: internal/component/config/commit_lockout_test.go TestSourceListsReadTheLoweredEnvironment -->
 <!-- test: cmd/ze/hub/listener_lockout_test.go TestCommitKeepsSessionListener -->
+<!-- test: cmd/ze/hub/listener_lockout_ssh_test.go TestCommitKeepsSessionListenerDeactivatedEntry -->
 <!-- test: internal/component/iface/instance_lockout_test.go TestLockoutChecksInterfaceOfSession, TestLockoutRefusesWhenTheInterfaceIsUnknown, TestLockoutAsksNothingWithoutAChange -->
 <!-- test: internal/component/iface/instance_lockout_path_test.go TestLockoutChecksTheLocalAddress, TestLockoutChecksTheOuterInterfaceOfATunnel, TestLockoutRefusesWhenTheOuterInterfaceIsUnknown, TestLockoutLoadsABackendWhenNoneIsLoaded -->
 <!-- source: internal/core/sourceaccess/regions.go -- BuildRegions -->

@@ -32,12 +32,10 @@ import (
 // errSelfSignedNeedsStore refuses the self-signed branch for a listener that has
 // no store to keep the pair in. Startup never reaches it: the web server is
 // disabled without a store, and the looking glass decides HTTP or a server
-// left down for each of its entries before it asks (planLGEndpoints). A reload of a config
-// that describes the looking-glass listeners never reaches it either, for the
-// same reason. It is reached when a reloaded config no longer starts a looking
-// glass and names no certificate, while the running one serves TLS on a named
-// certificate without a store: its listeners stay, and they have no
-// self-signed pair to return to.
+// left down for each of its entries before it asks (planLGEndpoints). A reload
+// never reaches it either: it asks the same plan, and a config that describes no
+// looking glass closes the listeners and installs no certificate. It guards a
+// caller that asks for the pair without a store.
 var errSelfSignedNeedsStore = opererr.New(
 	"The listener cannot return to its self-signed certificate.",
 	"No certificate is named, and the self-signed certificate is kept in the database store, which this daemon runs without.",

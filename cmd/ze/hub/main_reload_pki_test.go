@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"errors"
 	"maps"
 	"math/big"
 	"strconv"
@@ -639,9 +640,8 @@ func TestRollbackReloadRestoresInstalledListenerCertificate(t *testing.T) {
 	//
 	// Method: the running config serves "web-a" (leaf A). The reload rotates the
 	// web listener to "web-b" (leaf B), which succeeds, and then fails at the
-	// looking glass, which runs without a store and so has no self-signed pair
-	// for the reloaded config's empty name. The web listener's last install must
-	// be leaf A again.
+	// looking glass, whose install of the same certificate is refused. The web
+	// listener's last install must be leaf A again.
 	resetAAABundleForTest(t)
 	t.Cleanup(func() { _ = zepki.Load(nil) })
 
@@ -654,6 +654,9 @@ func TestRollbackReloadRestoresInstalledListenerCertificate(t *testing.T) {
 	require.NoError(t, zepki.Load(runningPKI))
 
 	reloaded := pkiWebTree(caB, certB, keyB, "web-b", "web-b")
+	environment, ok := reloaded["environment"].(map[string]any)
+	require.True(t, ok)
+	environment["looking-glass"] = lgBlock("web-b", lgTLSServer())
 	srv, cp := reloadDriver(t, reloaded)
 	for _, root := range []string{"pki", "environment"} {
 		subtree, ok := running[root].(map[string]any)
@@ -662,7 +665,8 @@ func TestRollbackReloadRestoresInstalledListenerCertificate(t *testing.T) {
 	}
 
 	web := &fakeTLSUpdatable{}
-	lookingGlass := &fakeTLSUpdatable{} // no certStore: a looking glass that runs without a store
+	errInstallRefused := errors.New("the looking glass refuses the certificate")
+	lookingGlass := &fakeTLSUpdatable{err: errInstallRefused}
 	lm := &listenerMigrator{}
 	lm.setWebTLS(web)
 	lm.setLGTransport(lookingGlass)
@@ -673,9 +677,10 @@ func TestRollbackReloadRestoresInstalledListenerCertificate(t *testing.T) {
 
 	err = runReload(srv, cp, load, lm)
 	require.Error(t, err)
-	require.ErrorIs(t, err, errSelfSignedNeedsStore,
+	require.ErrorIs(t, err, errInstallRefused,
 		"the reload must fail at the looking glass, after the web listener took leaf B")
-	require.Zero(t, lookingGlass.calls, "the looking glass refuses before it installs anything")
+	require.Equal(t, 1, lookingGlass.calls, "an install that failed is not repeated by the rollback")
+	require.Empty(t, lookingGlass.certPEM, "the looking glass took no certificate")
 	require.Equal(t, 2, web.calls, "the web listener takes leaf B, then leaf A back")
 
 	pair, err := tls.X509KeyPair(web.certPEM, web.keyPEM)

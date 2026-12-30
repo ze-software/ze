@@ -84,16 +84,16 @@ func TestReportServiceNotStartedLogsPrintsAndFeedsDoctor(t *testing.T) {
 }
 
 func TestServicesNotStartedCheckIsRegisteredWithItsCode(t *testing.T) {
-	// VALIDATES: the runtime phase holds the check that declares both
-	// doctor-service-not-started and doctor-dataplane-mismatch, so
-	// `show doctor` runs it and the log lines under those codes name codes a
-	// registered check declares.
+	// VALIDATES: the runtime phase holds the check that declares
+	// doctor-service-not-started, doctor-dataplane-mismatch and
+	// doctor-listen-variable-ignored, so `show doctor` runs it and the log lines
+	// under those codes name codes a registered check declares.
 	// PREVENTS: a code that is logged and that no doctor check reports.
 	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
 		if check.Name != "hub-services-not-started" {
 			continue
 		}
-		require.Equal(t, []string{codeDoctorServiceNotStarted, zeconfig.CodeDoctorDataPlaneMismatch}, check.Codes)
+		require.Equal(t, []string{codeDoctorServiceNotStarted, zeconfig.CodeDoctorDataPlaneMismatch, codeDoctorListenVariableIgnored}, check.Codes)
 		return
 	}
 	t.Fatal("the runtime phase holds no hub-services-not-started check")

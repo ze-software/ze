@@ -431,12 +431,19 @@ func logDaemonCapabilities(missing []privilege.Capability, err error) {
 // that dies before "web server listening" must say why on a channel the
 // operator can see, or it crash-loops undiagnosably from the console (this
 // hid the L2TP kernel-probe refusal on the pinned no-l2tp kernel).
+//
+// The code follows the cause. A command table that two builtins broke is a defect
+// of the build, and no setting causes it. Every other failure names what the
+// operator can correct: the configuration, the host or the store. That
+// refusal also goes to the last-stop record, so the next `ze doctor` names it.
+// A caller that records a more exact reason MUST do so first.
 func logStartupFailure(stage string, err error) {
-	if reportBuiltinPeerGuardFailure(err) {
-		slogutil.Logger("daemon").Error("startup failed", "stage", stage, "err", err, "code", diagnostic.CodeDoctorInternalDefect)
+	if reportBuiltinDefect(err) {
+		slogutil.Logger("daemon").Error("startup failed", "code", diagnostic.CodeDoctorInternalDefect, "stage", stage, "err", err)
 		return
 	}
-	slogutil.Logger("daemon").Error("startup failed", "code", diagnostic.CodeDoctorInternalDefect, "stage", stage, "err", err)
+	slogutil.Logger("daemon").Error("startup failed", "code", codeDoctorStartRefused, "stage", stage, "err", err)
+	pluginserver.RecordStartRefused(stage, err)
 }
 
 // printPluginStartupFailure prints the plugin server's startup error as the
@@ -447,9 +454,12 @@ func printPluginStartupFailure(err error) {
 	fmt.Fprintf(os.Stderr, "error: %v\n", err)
 }
 
-// Both service owners report a defective linked command when it stops startup.
-func reportBuiltinPeerGuardFailure(err error) bool {
-	if !errors.Is(err, plugindispatch.ErrSelectorLeafMissing) {
+// reportBuiltinDefect raises the error event of a defective linked command: one
+// with no selector leaf, or one whose wire method another builtin holds. It
+// answers false for any other error. Both service owners call it when such a
+// command stops their startup.
+func reportBuiltinDefect(err error) bool {
+	if !errors.Is(err, plugindispatch.ErrSelectorLeafMissing) && !errors.Is(err, plugindispatch.ErrWireMethodHeld) {
 		return false
 	}
 	report.RaiseError("hub", diagnostic.CodeDoctorInternalDefect, "builtin commands", report.FitMessage(err.Error()))
@@ -687,7 +697,6 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			var tb textbuf.Buffer
 			tb.Str("error: external plugin schema: ").Err(joinErr).Byte('\n')
 			tb.StdErr() //nolint:errcheck // the process is exiting on the next line
-			logStartupFailure("external plugin schema", joinErr)
 			if caConfigErr != nil {
 				if ConfigRefused != nil {
 					ConfigRefused(caConfigErr)
@@ -711,6 +720,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 					pendingRescue = captureRescue(RescueReasonPluginSchema, joinErr)
 				}
 			}
+			// After the record of a refused module, which is the exact one.
+			logStartupFailure("external plugin schema", joinErr)
 			return 1
 		}
 		for i := range declarations {
@@ -1022,7 +1033,9 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			reportLGNotStarted(slogutil.Logger("lg.server"), os.Stderr, lgConfigErr)
 		} else if len(resolvedLG.listeners) > 0 {
 			lgSettings, _ := zeconfig.ExtractLGSettings(loadResult.Tree)
-			modeCheck := zeconfig.EffectiveLGConfig{
+			// LGListenConfig judges what it is given. EffectiveLGConfig refuses
+			// nothing unless it is marked active, which let every mode through.
+			modeCheck := zeconfig.LGListenConfig{
 				AuthMode: resolvedLG.authMode,
 				Secret:   resolvedLG.secret,
 			}

@@ -403,8 +403,10 @@ in both secret modes. It reads the entire secret list even after a match.
 
 ### Configuration reload
 
-MCP listen addresses and the `enabled` leaf apply live on a configuration
-reload. Authentication, OAuth discovery settings and TLS material remain fixed
+MCP listen addresses, `allow-from`, `deny-from` and the `enabled` leaf apply
+live on a configuration reload. One address does not: the server entry that
+`oauth source-listener` names, because the running handler keeps the source
+address it took from that entry. Authentication, OAuth discovery settings and TLS material remain fixed
 when the listener starts: a reload that changes them, even a secret rotation
 within the same auth mode, is rejected with a restart-required error before
 listener migration.

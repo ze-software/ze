@@ -257,6 +257,50 @@ func TestMCPAuthReloadPreservesFixedSettings(t *testing.T) {
 	assert.Len(t, live.calls, 2, "removing the block closes the running listener")
 }
 
+// VALIDATES: a changed MCP server entry or source access list is no change of
+// authentication, except the one entry whose address the running handler took
+// as its OAuth source.
+// PREVENTS: a reload that only moves the MCP listener or edits allow-from being
+// refused with "restart ze", and a moved OAuth source address being accepted
+// while the handler keeps the old one.
+func TestMCPAuthReloadJudgesListenerSettings(t *testing.T) {
+	build := func(address, allowFrom, sourceListener string) *zeconfig.Tree {
+		tree := mcpSettingsTree("oauth")
+		mcp := tree.GetContainer("environment").GetContainer("mcp")
+		oauth := mcp.GetOrCreateContainer("oauth")
+		oauth.Set("authorization-server", "https://as.example/")
+		oauth.Set("audience", "https://mcp.example/mcp")
+		if sourceListener != "" {
+			oauth.Set("source-listener", sourceListener)
+		}
+		mcp.Set("bind-remote", "true")
+		mcp.SetSlice("allow-from", []string{allowFrom})
+		server := zeconfig.NewTree()
+		server.Set("ip", address)
+		server.Set("port", "18080")
+		mcp.AddListEntry("server", "main", server)
+		return tree
+	}
+	reloader := func(t *testing.T, boot *zeconfig.Tree) authReloader {
+		t.Helper()
+		cfg, ok := zeconfig.ExtractMCPSettings(boot)
+		require.True(t, ok)
+		return mcpAuthReloader(mgmtAuthInputs{mcpConfigBase: cfg})
+	}
+
+	reload := reloader(t, build("192.0.2.1", "198.51.100.0/24", ""))
+	intent, ok, err := reload(build("192.0.2.2", "203.0.113.0/24", ""))
+	require.NoError(t, err, "an address and an access list apply live")
+	require.True(t, ok)
+	assert.True(t, intent.authenticated)
+
+	reload = reloader(t, build("192.0.2.1", "198.51.100.0/24", "main"))
+	_, _, err = reload(build("192.0.2.1", "203.0.113.0/24", "main"))
+	require.NoError(t, err, "the OAuth source entry did not move")
+	_, _, err = reload(build("192.0.2.2", "198.51.100.0/24", "main"))
+	require.ErrorContains(t, err, "restart ze", "the handler keeps the OAuth source address it started with")
+}
+
 // VALIDATES: the API reloader resolves the final exposure mode without handing
 // candidate credential material to the listener migrator.
 func TestAPIAuthReloaderResolvesConfiguredToken(t *testing.T) {

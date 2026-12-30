@@ -40,7 +40,7 @@ func TestPlanLGEndpointsLeavesUnservableEntriesDown(t *testing.T) {
 
 	t.Run("tls true with nothing to present stays down, its sibling serves", func(t *testing.T) {
 		plan := planLGEndpoints(zeconfig.LGAuthModeOpen, []lgListener{off, required}, "", nil, false)
-		require.Equal(t, []lgBinding{{addr: public, tls: false}}, plan.bindings)
+		require.Equal(t, []lgBinding{{addr: public, endpoint: testEndpoint(t, "", public), tls: false}}, plan.bindings)
 		require.Len(t, plan.unservable, 1)
 		require.Equal(t, strict, plan.unservable[0].addr)
 		require.Empty(t, plan.downgraded)
@@ -54,7 +54,7 @@ func TestPlanLGEndpointsLeavesUnservableEntriesDown(t *testing.T) {
 		// hasStore is set: the self-signed pair is available, and is never used
 		// in place of the named certificate.
 		plan := planLGEndpoints(zeconfig.LGAuthModeOpen, []lgListener{off, inherited, required}, "typo-cert", errNameUnresolved, true)
-		require.Equal(t, []lgBinding{{addr: public, tls: false}}, plan.bindings)
+		require.Equal(t, []lgBinding{{addr: public, endpoint: testEndpoint(t, "", public), tls: false}}, plan.bindings)
 		require.False(t, plan.servesTLS())
 		require.Empty(t, plan.downgraded, "an entry that left tls unset is not served on HTTP in place of a named certificate")
 		require.Len(t, plan.unservable, 2)

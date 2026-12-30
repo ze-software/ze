@@ -39,6 +39,9 @@ import (
 // the join refused, doctor-plugin-schema-undeclared for a config name no
 // schema defines while ze held no schema of a declared plugin
 // (server.RecordRefusedSchemaStop, server.RecordUndeclaredSchemaStop).
+//
+// A start that ended for any other cause before ze served anything is reported
+// as doctor-start-refused (server.RecordStartRefused).
 func checkPluginFatalStop(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	if ctx.Store == nil {
 		return nil // The store open diagnostic already names an absent store.
@@ -81,6 +84,8 @@ func fatalStopRows(record *server.LastStop) []diagnostic.Diagnostic {
 			rows = append(rows, buildRegistrationUnheldRow(entry))
 		case server.LastStopDependencyRefused:
 			rows = append(rows, dependencyRefusedRow(entry))
+		case server.LastStopStartRefused:
+			rows = append(rows, startRefusedRow(entry))
 		case server.LastStopUnspecified:
 			// RecordLastStop refuses an unspecified reason.
 		default:
@@ -94,6 +99,19 @@ func fatalStopRows(record *server.LastStop) []diagnostic.Diagnostic {
 		last.Message = tail.String()
 	}
 	return rows
+}
+
+// startRefusedRow writes one start that ended before ze served anything: when,
+// the stage it reached and the refusal. The fix is the one the refusal named,
+// else ze's log up to that time.
+func startRefusedRow(entry *server.LastStopEntry) diagnostic.Diagnostic {
+	at := entry.Time.UTC().Format(time.RFC3339)
+	return diagnostic.Diagnostic{
+		Code:     server.CodeDoctorStartRefused,
+		Severity: diagnostic.SeverityError,
+		Message:  "ze refused to start at " + at + ": " + entry.Detail,
+		Fix:      schemaStopFix(entry, at),
+	}
 }
 
 func dependencyRefusedRow(entry *server.LastStopEntry) diagnostic.Diagnostic {

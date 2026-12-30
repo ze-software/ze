@@ -2999,7 +2999,7 @@ its failure policy runs, under the generation's context rather than the
 deadline, so an answer that arrives late is still read by the caller and
 dropped by nobody. When the round ends the engine names, in one warning, every
 plugin that did not answer by its deadline, and continues the teardown.
-<!-- source: internal/component/plugin/server/drain.go -- drainCaller, drainCaller.drainDeadline, DrainRound.Run, BeginInstanceDrain, hasInstanceConfigRoot, awaitDrainAnswer -->
+<!-- source: internal/component/plugin/server/drain.go -- drainCaller, drainCaller.drainDeadline, DrainRound.Run, BeginInstanceDrain, awaitInstanceDrainCallers, hasInstanceConfigRoot, awaitDrainAnswer -->
 <!-- source: cmd/ze/hub/drain.go -- runStopDrain, stopDrainDeadline -->
 
 The SDK runs the handler on one long-lived drain worker per connection, never
@@ -3013,7 +3013,11 @@ instance teardowns share the worker with distinct lifetime rules:
   reload deletes or rebinds named network instances, `BeginInstanceDrain`
   snapshots only live callers marked `instanceAware` (`hasInstanceConfigRoot`
   on owned `network/instance/*/` roots excluding `ConfigReads`), keeping
-  unscoped host and management plugins out of per-VRF teardowns. If a
+  unscoped host and management plugins out of per-VRF teardowns. A caller is
+  registered on its plugin's own supervisor goroutine, which can run after the
+  plugin's start has reported success. So the engine first waits, for 5 seconds
+  at most, until each running plugin that owes an instance drain has its caller.
+  A plugin with none by then is left out, with a warning that names it. If a
   whole-daemon stop begins while an instance-scoped round is waiting, the
   engine preempts the round (`Aborted: true`), cancels the plugin's scoped drain
   context, and proceeds straight to daemon teardown without blocking shutdown.

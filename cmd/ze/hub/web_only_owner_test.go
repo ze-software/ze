@@ -165,7 +165,7 @@ func TestWebOnlyBuiltinPeerGuardStartupDiagnostic(t *testing.T) {
 				}
 				require.True(t, strings.HasSuffix(written, want), "unexpected web refusal: %s", written)
 				require.Equal(t, 1, strings.Count(written, "\nfix: "))
-				checkBuiltinStartupEvents(t, cause, tc.missingSelector)
+				checkBuiltinStartupEvents(t, cause)
 			})
 		})
 	}

@@ -2,7 +2,10 @@
 
 package hub
 
-import "github.com/ze-software/ze/internal/core/diagnostic"
+import (
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/diagnostic"
+)
 
 const (
 	codeDoctorLocalAdminCredentials = "doctor-local-admin-credentials"
@@ -12,6 +15,10 @@ const (
 	// codeDoctorServiceNotStarted reports services and definitions that the
 	// daemon left out at startup (service_not_started.go).
 	codeDoctorServiceNotStarted = "doctor-service-not-started"
+	// codeDoctorStartRefused is on the log line of a start that ended before Ze
+	// served anything (logStartupFailure). The plugin server owns it with the
+	// last-stop record that carries it to the next ze doctor.
+	codeDoctorStartRefused = pluginserver.CodeDoctorStartRefused
 	// codeDoctorMonitorSessionFailed: an interactive monitor session failed
 	// in a way it could not show its operator (ssh_monitor_session.go).
 	codeDoctorMonitorSessionFailed = "doctor-monitor-session-failed"

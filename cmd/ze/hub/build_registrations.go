@@ -35,8 +35,8 @@ func refuseWronglyBuilt() bool {
 	var tb textbuf.Buffer
 	tb.Str("error: ze build: ").Err(refusal).Byte('\n')
 	tb.StdErr() //nolint:errcheck // the start ends on the caller's next line
-	logStartupFailure("ze build", refusal)
 	pluginserver.ReportUnheldRegistration(refusal)
 	pluginserver.RecordUnheldRegistrationStop(refusal)
+	logStartupFailure("ze build", refusal)
 	return true
 }

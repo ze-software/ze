@@ -4,7 +4,8 @@
 //
 // The last-stop record is why ze last stopped itself: a plugin whose failure
 // policy is fatal failed, the boot refused a plugin, the start was refused for
-// an external plugin's config schema (external_schema_report.go), dependency
+// an external plugin's config schema (external_schema_report.go) or for any
+// other cause met before ze served (RecordStartRefused), dependency
 // ordering failed during shutdown, or a stop-time cleanup ran late. Nothing else survives the stop, so the next `ze doctor` reads this
 // record to name the cause. It is written to the daemon's store before the
 // stop, and deleted when the next start completes cleanly, so it never names a
@@ -19,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"sync"
 	"time"
 
@@ -63,6 +65,9 @@ const (
 	// LastStopDependencyRefused retains a fatal startup diagnostic supplied by
 	// the component that owns the unavailable dependency.
 	LastStopDependencyRefused
+	// LastStopStartRefused: the start ended before ze served anything, on a
+	// cause no other reason names (RecordStartRefused).
+	LastStopStartRefused
 )
 
 // lastStopEntriesMax bounds the record. The first entries of the run are
@@ -93,6 +98,8 @@ func (r LastStopReason) Code() string {
 		return process.CodeDoctorPluginShutdownOrder
 	case LastStopBuildRegistrationUnheld:
 		return diagnostic.CodeDoctorBuildRegistrationUnheld
+	case LastStopStartRefused:
+		return CodeDoctorStartRefused
 	case LastStopUnspecified:
 		panic("BUG: LastStopReason.Code on an unspecified reason")
 	}
@@ -118,6 +125,8 @@ func (r LastStopReason) MarshalText() ([]byte, error) {
 		return []byte("build-registration-unheld"), nil
 	case LastStopDependencyRefused:
 		return []byte("dependency-refused"), nil
+	case LastStopStartRefused:
+		return []byte("start-refused"), nil
 	case LastStopUnspecified:
 		return nil, errors.New("last-stop reason is unspecified")
 	}
@@ -144,6 +153,8 @@ func (r *LastStopReason) UnmarshalText(text []byte) error {
 		*r = LastStopBuildRegistrationUnheld
 	case "dependency-refused":
 		*r = LastStopDependencyRefused
+	case "start-refused":
+		*r = LastStopStartRefused
 	default:
 		return fmt.Errorf("last-stop reason %q is unknown", text)
 	}
@@ -272,6 +283,43 @@ func RecordUndeclaredSchemaStop(name string, refusal error) bool {
 	return recordLastStopLogged(LastStopEntry{Reason: LastStopSchemaUndeclared, Plugin: name, Detail: detail, Fix: fix})
 }
 
+// RecordStartRefused writes to the last-stop record that this start ended at
+// stage, before ze served anything, because of refusal. The next `ze doctor`
+// reads it to report doctor-start-refused with no daemon running, and the next
+// clean start deletes it.
+//
+// It writes nothing when this run already recorded why it stops: that entry is
+// the cause, and one fault gives one row. It also writes nothing when the
+// daemon has no store, because the caller has logged the refusal and no record
+// can hold it. It reports whether it wrote an entry.
+//
+// The caller MUST call it only where the start ends, and after any more exact
+// record of the same refusal.
+func RecordStartRefused(stage string, refusal error) bool {
+	record, _, err := ReadLastStop()
+	if errors.Is(err, statestore.ErrUnavailable) {
+		return false
+	}
+	// Any other read error is met again, and logged, by the write below.
+	if err == nil && record.namesCauseOf(lastStopRun) {
+		return false
+	}
+	detail, fix := stage1.RefusalParts(refusal, "")
+	return recordLastStopLogged(LastStopEntry{Reason: LastStopStartRefused, Detail: stage + ": " + detail, Fix: fix})
+}
+
+// namesCauseOf reports whether the record holds a reason the run named run
+// stopped for. A late cleanup and a lost shutdown order are effects of a stop,
+// so they name no cause.
+func (l *LastStop) namesCauseOf(run time.Time) bool {
+	if !l.Run.Equal(run) {
+		return false
+	}
+	return slices.ContainsFunc(l.Entries, func(entry LastStopEntry) bool {
+		return entry.Reason != LastStopCleanupLate && entry.Reason != LastStopShutdownOrder
+	})
+}
+
 // ReadLastStop answers the record, false when none is stored, or the read or
 // decode error; statestore.ErrUnavailable when this process has no store. The
 // local doctor checks read it on the run after the stop. Safe for concurrent
@@ -357,6 +405,11 @@ func recordLastStopLogged(entry LastStopEntry) bool {
 	if entry.Reason == LastStopBuildRegistrationUnheld {
 		logger().Warn("could not record why ze is stopping, so the next ze doctor cannot name it; run ze init if this daemon has no store",
 			"detail", entry.Detail, "error", err, "code", diagnostic.CodeDoctorBuildRegistrationUnheld)
+		return false
+	}
+	if entry.Reason == LastStopStartRefused {
+		logger().Warn("could not record why ze did not start, so the next ze doctor cannot name it; inspect the store with ze data list",
+			"detail", entry.Detail, "error", err, "code", CodeDoctorStartRefused)
 		return false
 	}
 	logger().Warn("could not record why ze is stopping, so the next ze doctor cannot name it; run ze init if this daemon has no store",

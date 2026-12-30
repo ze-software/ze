@@ -420,6 +420,10 @@ func TestRunReloadConfiguredUsersTakePrecedenceOverSharedToken(t *testing.T) {
 func TestRunReloadWithoutAPIBlockPreservesAcceptedAPIToken(t *testing.T) {
 	resetAAABundleForTest(t)
 	clearAPIEnv(t)
+	// The environment started this listener. Without it, a config with no API
+	// block describes no listener, and the reload closes the one that runs.
+	require.NoError(t, env.Set("ze.api-server.rest.enabled", "1"))
+	require.NoError(t, env.Set("ze.api-server.rest.listen", "127.0.0.1:8081"))
 	t.Cleanup(func() { _ = zepki.Load(nil) })
 	require.NoError(t, zepki.Load(nil))
 
@@ -434,7 +438,7 @@ func TestRunReloadWithoutAPIBlockPreservesAcceptedAPIToken(t *testing.T) {
 	publishAcceptedLocalIdentity(newAcceptedLocalIdentity(nil, nil, resolveCandidate, "accepted-token"))
 	lm := newListenerMigrator()
 	rest := &recordingAuthServer{
-		addrs:         []string{"192.0.2.10:8081"},
+		addrs:         []string{"127.0.0.1:8081"},
 		authenticated: true,
 	}
 	lm.setREST(rest)
@@ -445,7 +449,7 @@ func TestRunReloadWithoutAPIBlockPreservesAcceptedAPIToken(t *testing.T) {
 	}
 
 	require.NoError(t, runReload(srv, cp, load, lm))
-	assert.Empty(t, rest.calls, "an absent API block must leave the non-loopback listener in place")
+	assert.Empty(t, rest.calls, "an absent API block must leave a listener the environment started in place")
 	authentication := liveAcceptedAPIAuthentication()
 	caller, ok := authentication.Authenticate("Bearer accepted-token", "rest")
 	require.True(t, ok, "an absent API block must preserve credentials for the running listener")

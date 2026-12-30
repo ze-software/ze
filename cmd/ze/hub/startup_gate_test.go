@@ -452,7 +452,7 @@ func withBrokenBuiltin(t *testing.T, missingSelector bool, inspect func(error)) 
 	t.Fatalf("linked registration %s missing", wireMethod)
 }
 
-func checkBuiltinStartupEvents(t *testing.T, cause error, missingSelector bool) {
+func checkBuiltinStartupEvents(t *testing.T, cause error) {
 	t.Helper()
 	var defects []*report.Issue
 	events := report.Errors(0)
@@ -461,10 +461,6 @@ func checkBuiltinStartupEvents(t *testing.T, cause error, missingSelector bool) 
 		if event.Code == diagnostic.CodeDoctorInternalDefect {
 			defects = append(defects, event)
 		}
-	}
-	if !missingSelector {
-		require.Empty(t, defects)
-		return
 	}
 	require.Len(t, defects, 1)
 	require.Equal(t, report.SeverityError, defects[0].Severity)
@@ -497,8 +493,8 @@ func TestBuiltinPeerGuardStartupDiagnostic(t *testing.T) {
 				require.Contains(t, afterHuman, `stage="create plugin server"`)
 				if tc.missingSelector {
 					require.Equal(t, 1, strings.Count(human, selectorBuildFix))
-					require.Contains(t, afterHuman, "code="+diagnostic.CodeDoctorInternalDefect)
 				}
+				require.Contains(t, afterHuman, "code="+diagnostic.CodeDoctorInternalDefect)
 
 				entries, err := slogutil.GlobalLogRing().Snapshot(0, "error", "daemon")
 				require.NoError(t, err)
@@ -514,14 +510,10 @@ func TestBuiltinPeerGuardStartupDiagnostic(t *testing.T) {
 					}
 					matching++
 					require.Equal(t, cause.Error(), attrs["err"])
-					if tc.missingSelector {
-						require.Equal(t, diagnostic.CodeDoctorInternalDefect, attrs["code"])
-					} else {
-						require.NotContains(t, attrs, "code")
-					}
+					require.Equal(t, diagnostic.CodeDoctorInternalDefect, attrs["code"])
 				}
 				require.Equal(t, 1, matching)
-				checkBuiltinStartupEvents(t, cause, tc.missingSelector)
+				checkBuiltinStartupEvents(t, cause)
 			})
 		})
 	}

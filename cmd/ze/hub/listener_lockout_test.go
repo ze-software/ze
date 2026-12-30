@@ -41,8 +41,7 @@ func lockoutMapFromTree(tree *zeconfig.Tree) map[string]any {
 // the committing session's own listener is refused (deletion, move into mgmt,
 // move to another address, enabled false, moving only the session's instance
 // when two instances share one IP, ze.ssh.ephemeral replaced by an SSH config
-// that omits 127.0.0.1, deactivated server entry, and tool refusal fixes with
-// and without SSH/web), while port-only changes, second keeping entries,
+// that omits 127.0.0.1, and tool refusal fixes with and without SSH/web), while port-only changes, second keeping entries,
 // empty-list defaults, listen variables, CLI options, addresses not accepted
 // before the commit either, confirmed commits, and the local console are
 // allowed.
@@ -443,19 +442,5 @@ func TestCommitKeepsSessionListener(t *testing.T) {
 		refusal, ok = errors.AsType[*opererr.Error](err)
 		require.True(t, ok, "expected refusal when mgmt gNMI listener is removed, got %v", err)
 		assert.Contains(t, refusal.Problem(), "192.0.2.1:9339 in network instance mgmt")
-	})
-
-	t.Run("deactivated_server_entry_refused_through_CheckCommitLockoutContent", func(t *testing.T) {
-		clearAllMgmtListenEnv(t)
-		setLockoutInputsForTest(t, listenerResolveInputs{})
-
-		prevText := "environment {\n\tssh {\n\t\tenabled true;\n\t\tserver main {\n\t\t\tip 192.0.2.1;\n\t\t\tport 22;\n\t\t}\n\t}\n}\n"
-		candText := "environment {\n\tssh {\n\t\tenabled true;\n\t\tinactive: server main {\n\t\t\tip 192.0.2.1;\n\t\t\tport 22;\n\t\t}\n\t\tserver local {\n\t\t\tip 127.0.0.1;\n\t\t\tport 2222;\n\t\t}\n\t}\n}\n"
-
-		err := zeconfig.CheckCommitLockoutContent(sshSession("192.0.2.1:22", ""), nil, prevText, candText)
-		refusal, ok := errors.AsType[*opererr.Error](err)
-		require.True(t, ok, "expected refusal when session server entry is deactivated, got %v", err)
-		assert.Contains(t, refusal.Problem(), "192.0.2.1:22")
-		assert.Contains(t, refusal.Why(), "127.0.0.1:2222")
 	})
 }

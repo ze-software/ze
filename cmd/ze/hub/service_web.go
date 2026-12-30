@@ -309,8 +309,9 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 	commands, commandErr := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	if commandErr != nil {
 		var prefix string
+		defect := reportBuiltinDefect(commandErr)
 		refusal, typed := errors.AsType[*opererr.Error](commandErr)
-		if typed && reportBuiltinPeerGuardFailure(commandErr) {
+		if typed && defect {
 			prefix = "The web interface could not prepare its commands: "
 		} else {
 			refusal = opererr.Wrap(commandErr, "The web interface could not prepare its commands.",

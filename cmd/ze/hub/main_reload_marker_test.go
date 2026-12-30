@@ -107,6 +107,11 @@ func TestReloadCompleteMarkerDoesNotCollide(t *testing.T) {
 			if strings.Contains(path, filepath.Join("internal", "test")+string(filepath.Separator)) {
 				return nil
 			}
+			// internal/le holds the development tools. One waits for the marker
+			// (vppReloadCompleteLine), and a shipped ze never links internal/le.
+			if strings.Contains(path, filepath.Join("internal", "le")+string(filepath.Separator)) {
+				return nil
+			}
 			data, rerr := os.ReadFile(path) //nolint:gosec // repo source under test
 			if rerr != nil {
 				return nil //nolint:nilerr // unreadable file is not a collision

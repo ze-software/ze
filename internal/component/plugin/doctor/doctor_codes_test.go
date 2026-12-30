@@ -79,6 +79,7 @@ func TestPluginInfraDoctorCodesDescribed(t *testing.T) {
 		server.CodeDoctorConfigReloadRefused,
 		server.CodeDoctorPluginConfigUnapplied,
 		server.CodeDoctorPluginFatalStop,
+		server.CodeDoctorStartRefused,
 		server.CodeDoctorPluginCommandNotRegistered,
 		server.CodeDoctorPluginSubscriptionDropped,
 		server.CodeDoctorPluginDeliveryDisagreement,

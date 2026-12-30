@@ -164,6 +164,46 @@ func TestResolveLGListeners(t *testing.T) {
 	})
 }
 
+func TestLGListenerConfigKeepsAuthModeUnset(t *testing.T) {
+	// VALIDATES: a looking glass started by ze.looking-glass.enabled whose
+	// auth-mode nobody wrote keeps an empty mode, which the start refuses, with
+	// no block and with a block that leaves the leaf out; and the environment
+	// outranks the block for the mode, the secret and the certificate.
+	// PREVENTS: a default of `open` filled in here, which serves a looking glass
+	// to everybody because the operator forgot one leaf.
+	set := func(key, value string) {
+		require.NoError(t, env.Set(key, value))
+		t.Cleanup(func() { _ = env.Set(key, "") })
+	}
+	server := map[string]any{"main": map[string]any{"ip": "127.0.0.1", "port": "3443"}}
+	set("ze.looking-glass.enabled", "true")
+
+	for name, tree := range map[string]*zeconfig.Tree{
+		"no block":                nil,
+		"a block with no setting": lgEntriesTree(nil, server),
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := lgListenerConfigFrom(tree)
+			require.NoError(t, err)
+			require.NotEmpty(t, cfg.listeners, "precondition: the environment starts the looking glass")
+			require.Empty(t, cfg.authMode)
+			require.Len(t, zeconfig.LGListenConfig{AuthMode: cfg.authMode}.ModeRefusals(), 1,
+				"the start gate (runYANGConfig) refuses the mode as it is answered here")
+		})
+	}
+
+	set("ze.looking-glass.auth-mode", zeconfig.LGAuthModeSecret)
+	set("ze.looking-glass.secret", "from-env")
+	set("ze.looking-glass.certificate", "env-cert")
+	cfg, err := lgListenerConfigFrom(lgEntriesTree(map[string]any{
+		"enabled": "true", "auth-mode": zeconfig.LGAuthModeUser, "certificate": "block-cert",
+	}, server))
+	require.NoError(t, err)
+	require.Equal(t, zeconfig.LGAuthModeSecret, cfg.authMode)
+	require.Equal(t, "from-env", cfg.secret)
+	require.Equal(t, "env-cert", cfg.certName)
+}
+
 func TestUpdateLGTransportAppliesThePlan(t *testing.T) {
 	// VALIDATES: a reload hands the running looking glass the protocol of each
 	// described listener and, only when one presents a certificate, the

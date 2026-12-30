@@ -67,10 +67,15 @@ type lgListenerConfig struct {
 	sourceAccess *sourceaccess.Policy
 }
 
-// lgListenerConfigFrom reads what tree asks of the looking-glass listeners
-// through resolveServiceListeners and zeconfig.ResolveEffectiveLG. The startup
-// path and the reload path both call it, and so does the read of the running
-// config a rollback returns to (runningListenerCertificates).
+// lgListenerConfigFrom reads what tree asks of the looking-glass listeners: the
+// addresses through resolveServiceListeners, and the authentication mode, the
+// secret and the certificate name through zeconfig.ResolveEffectiveLG, which
+// ranks each ze.looking-glass variable above its leaf. The startup path and the
+// reload path both call it, and so does the read of the running config a
+// rollback returns to (runningListenerCertificates).
+//
+// An empty authMode is the operator's omission and is never filled in: there is
+// no default mode, and the start refuses the looking glass over it (ModeRefusals).
 func lgListenerConfigFrom(tree *zeconfig.Tree) (lgListenerConfig, error) {
 	endpoints, err := resolveServiceListeners(svcLG, tree, listenerResolveInputs{
 		Logger: slogutil.Logger("lg.server"),
@@ -78,22 +83,12 @@ func lgListenerConfigFrom(tree *zeconfig.Tree) (lgListenerConfig, error) {
 	if err != nil {
 		return lgListenerConfig{}, err
 	}
-	settings, hasSettings := zeconfig.ExtractLGSettings(tree)
-	authMode := env.Get("ze.looking-glass.auth-mode")
-	if authMode == "" && hasSettings {
-		authMode = settings.AuthMode
+	effective, err := zeconfig.ResolveEffectiveLG(tree)
+	if err != nil {
+		return lgListenerConfig{}, err
 	}
-	if authMode == "" {
-		authMode = zeconfig.LGAuthModeOpen
-	}
-	secret := env.Get("ze.looking-glass.secret")
-	if secret == "" && hasSettings {
-		secret = settings.Secret
-	}
-	certName := ""
-	if hasSettings {
-		certName = settings.Certificate
-	}
+	// An absent block has no server entries, so the zero settings are right.
+	settings, _ := zeconfig.ExtractLGSettings(tree)
 	// When ze.looking-glass.listen overrides the configured server entries (0 or
 	// 1 distinct configured instance), the resulting endpoints come from the env
 	// variable rather than any server entry, so they take the default TLS leaf
@@ -102,11 +97,19 @@ func lgListenerConfigFrom(tree *zeconfig.Tree) (lgListenerConfig, error) {
 	if strings.TrimSpace(env.Get("ze.looking-glass.listen")) != "" && lgDistinctInstanceCount(settings.Servers) <= 1 {
 		configuredForTLS = nil
 	}
+	listeners := lgListenersFromResolved(endpoints, configuredForTLS)
+	// Listeners that all say `tls false` present no certificate, so the name is
+	// inert. Judge it on the listeners resolved here: they differ from the
+	// servers of ResolveEffectiveLG when the listen variable is ignored.
+	certName := effective.Certificate
+	if len(listeners) > 0 && !lgAsksForTLS(listeners) {
+		certName = ""
+	}
 	return lgListenerConfig{
-		listeners: lgListenersFromResolved(endpoints, configuredForTLS),
+		listeners: listeners,
 		certName:  certName,
-		authMode:  authMode,
-		secret:    secret,
+		authMode:  effective.AuthMode,
+		secret:    effective.Secret,
 	}, nil
 }
 

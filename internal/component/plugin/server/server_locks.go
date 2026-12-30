@@ -98,10 +98,13 @@ type doctorWorkerPool struct {
 }
 
 // drainTracker holds one stop-drain caller per live plugin generation whose
-// registration declared a DrainBudget. Safe for concurrent use.
+// registration declared a DrainBudget, plus a broadcast channel waking an
+// instance drain that waits for a caller to be registered. Safe for concurrent
+// use.
 type drainTracker struct {
 	mu      sync.Mutex
 	callers map[*process.Process]*drainCaller
+	notify  chan struct{}
 }
 
 // driftRegistry tracks per-process Stage 1 declared drift subsystems and prunes
@@ -844,6 +847,24 @@ func (d *drainTracker) add(proc *process.Process, caller *drainCaller) {
 		d.callers = make(map[*process.Process]*drainCaller)
 	}
 	d.callers[proc] = caller
+	if d.notify != nil {
+		close(d.notify)
+		d.notify = nil
+	}
+}
+
+// getOrNotify answers proc's caller, or a channel that closes when the next
+// caller is registered.
+func (d *drainTracker) getOrNotify(proc *process.Process) (*drainCaller, <-chan struct{}) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if caller := d.callers[proc]; caller != nil {
+		return caller, nil
+	}
+	if d.notify == nil {
+		d.notify = make(chan struct{})
+	}
+	return nil, d.notify
 }
 
 func (d *drainTracker) remove(proc *process.Process) {

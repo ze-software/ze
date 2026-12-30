@@ -63,6 +63,7 @@ func init() {
 				stage1.CodeDoctorPluginSchemaRefused, stage1.CodeDoctorPluginSchemaUndeclared,
 				process.CodeDoctorPluginShutdownOrder,
 				diagnostic.CodeDoctorBuildRegistrationUnheld,
+				server.CodeDoctorStartRefused,
 			},
 			Check: checkPluginFatalStop,
 		},

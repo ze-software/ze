@@ -25,8 +25,8 @@ import (
 //
 // MUTATION: in excludedBlockReport drop the branch of listenerFollowsReload, and
 // the SSH record stays. Make listenerFollowsReload answer true for every block
-// that names a ListenerOf, and the records of gNMI and of the service the
-// migrator does not know both go.
+// that names a ListenerOf, and the record of the service the migrator does
+// not know goes.
 func TestCorrectedListenerEntryClearsItsReport(t *testing.T) {
 	resetServicesNotStarted()
 	t.Cleanup(resetServicesNotStarted)
@@ -48,9 +48,16 @@ func TestCorrectedListenerEntryClearsItsReport(t *testing.T) {
 	require.Contains(t, plain.problem.Fix(), "then commit.")
 	reportServiceNotStarted(log, io.Discard, plain)
 
+	gnmi := excludedBlockReport(zeconfig.ExcludedBlock{
+		Service: "gNMI server listener oob", Path: blockPathGNMI + "/server[oob]", ListenerOf: blockPathGNMI, Cause: refusal,
+	}, "ze.conf", hubFollowed{})
+	require.Contains(t, gnmi.problem.Fix(), "delete the leaf")
+	require.Contains(t, gnmi.problem.Why(), "then commit it")
+	require.NotContains(t, gnmi.problem.Why(), "restart ze")
+	reportServiceNotStarted(log, io.Discard, gnmi)
+
 	for _, block := range []zeconfig.ExcludedBlock{
 		{Service: serviceNameSSH, Path: blockPathSSH, Cause: refusal},
-		{Service: "gNMI server listener oob", Path: blockPathGNMI + "/server[oob]", ListenerOf: blockPathGNMI, Cause: refusal},
 		{Service: "unknown service listener oob", Path: "service/unknown/server[oob]", ListenerOf: "service/unknown", Cause: refusal},
 	} {
 		down := excludedBlockReport(block, "ze.conf", hubFollowed{})
@@ -61,10 +68,9 @@ func TestCorrectedListenerEntryClearsItsReport(t *testing.T) {
 	clearKeptServicesNotStarted(log)
 
 	remaining := servicesNotStartedSnapshot()
-	require.Len(t, remaining, 3)
+	require.Len(t, remaining, 2)
 	require.Equal(t, serviceNameSSH, remaining[0].service)
-	require.Equal(t, "gNMI server listener oob", remaining[1].service)
-	require.Equal(t, "unknown service listener oob", remaining[2].service)
+	require.Equal(t, "unknown service listener oob", remaining[1].service)
 }
 
 // VALIDATES: the block each migrated service carries is the block the service is
@@ -82,6 +88,8 @@ func TestEveryMigratedServiceMovesTheListenersOfItsBlock(t *testing.T) {
 			running := &recordingReconfigurable{addrs: []string{"127.0.0.1:9998"}}
 			m.web, m.lg, m.mcp, m.rest, m.grpc = running, running, running, running, running
 			m.setSSH(running)
+			m.setGNMIReconfigurable(running)
+			m.setPrometheus(running)
 
 			steps := strings.Split(service.block, "/")
 			tree := zeconfig.NewTree()
