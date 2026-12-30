@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip",
     "unit-sha": "515ba12fbe74185c",
     "claim-sha": "d1a0dba16eb1dbdc",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_readvertise.go::Peer.runOrdinaryReadvertisePass",
-    "producer-sha": "3e2fab307e755043",
-    "break": "body of Peer.runOrdinaryReadvertisePass replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_readvertise.go::runOrdinaryReadvertisePass",
+    "producer-sha": "f2ab559389006f7d",
+    "break": "line 585: \"if err := p.dispatchBoundFamilyCommand(passCtx, session, ribevents.RefreshSelectedCommand, ownerStr, sessionStr, fam); err != nil {\" -\u003e \"if false \u0026\u0026 p.dispatchBoundFamilyCommand(passCtx, session, ribevents.RefreshSelectedCommand, ownerStr, sessionStr, fam) != nil {\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -93,10 +93,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go::TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute",
     "unit-sha": "479960d893b1dc4a",
     "claim-sha": "307e007e2f15fc70",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_readvertise.go::Peer.runExplicitReadvertisePass",
-    "producer-sha": "12e450215f99ecd4",
-    "break": "body of Peer.runExplicitReadvertisePass replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_readvertise.go::runExplicitReadvertisePass",
+    "producer-sha": "786c8f4e750876d0",
+    "break": "line 789: \"if _, err := ribevents.RelayReplayFamily(passCtx, dispatchForOwner, relayForOwner, p.addrString, fam, \\\"\\\"); err != nil {\" -\u003e \"if false { _, _ = ribevents.RelayReplayFamily(passCtx, dispatchForOwner, relayForOwner, p.addrString, fam, \\\"\\\") }; if err := error(nil); err != nil {\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -105,9 +105,9 @@
     "unit-sha": "cff478f77dadfb1f",
     "claim-sha": "2afda7e77202db3b",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/egress_inject_filter.go::normalizeOrdinaryNextHop",
-    "producer-sha": "30790a49f693ff6d",
-    "break": "line 537: \"applyEgressNextHopScope(peer, facts, \u0026mods, body, fam)\" -\u003e \"// skipped applyEgressNextHopScope\""
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1066: \"ll := egressLinkLocal(dest, facts, global, condition)\" -\u003e \"ll := netip.Addr{}\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -116,9 +116,9 @@
     "unit-sha": "bafbc3bebb5fec0d",
     "claim-sha": "50878002033c60d1",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/egress_inject_filter.go::normalizeOrdinaryNextHop",
-    "producer-sha": "30790a49f693ff6d",
-    "break": "line 537: \"applyEgressNextHopScope(peer, facts, \u0026mods, body, fam)\" -\u003e \"// skipped applyEgressNextHopScope\""
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1116: \"mods.Op(uint8(attribute.AttrMPReachNLRI), filterapi.AttrModSet, field[:globalOctets])\" -\u003e \"_ = field[:globalOctets]\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -151,7 +151,7 @@
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal",
     "producer-sha": "061935927499a739",
-    "break": "line 262: \"return linkLocal\" -\u003e \"_ = linkLocal; return netip.Addr{}\""
+    "break": "line 356: \"return linkLocal\" -\u003e \"_ = linkLocal; return netip.Addr{}\""
   },
   {
     "rid": "RFC2545-3-3",
@@ -162,26 +162,26 @@
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
     "producer-sha": "ba97f961c58ff969",
-    "break": "line 120: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(global)\"",
+    "break": "line 205: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(global)\"",
     "paired": [
       {
         "producer": "internal/component/bgp/reactor/link_scope.go::newLinkScopeWith",
         "producer-sha": "24a532cc0fe7a363",
-        "break": "line 103: \"network.SharesSubnet(connected, peerAddr)\" -\u003e \"len(connected) \u003e 0\""
+        "break": "line 188: \"network.SharesSubnet(connected, peerAddr)\" -\u003e \"len(connected) \u003e 0\""
       }
     ],
     "solo": [
       {
         "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
-        "break": "line 120: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(global)\"",
-        "seconds": 18,
-        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.906s"
+        "break": "line 205: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(global)\"",
+        "seconds": 92,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.127s"
       },
       {
         "producer": "internal/component/bgp/reactor/link_scope.go::newLinkScopeWith",
-        "break": "line 103: \"network.SharesSubnet(connected, peerAddr)\" -\u003e \"len(connected) \u003e 0\"",
-        "seconds": 125,
-        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t1.221s"
+        "break": "line 188: \"network.SharesSubnet(connected, peerAddr)\" -\u003e \"len(connected) \u003e 0\"",
+        "seconds": 83,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.156s"
       }
     ]
   },
@@ -237,8 +237,8 @@
     "claim-sha": "d0ade615a2ccb576",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
-    "producer-sha": "602df978457d6505",
-    "break": "line 226: \"return configured\" -\u003e \"return netip.Addr{}\"",
+    "producer-sha": "856f237f52f5eac1",
+    "break": "line 321: \"return configured\" -\u003e \"return netip.Addr{}\"",
     "citation": "4"
   },
   {
@@ -250,27 +250,27 @@
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
     "producer-sha": "ba97f961c58ff969",
-    "break": "line 119: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(ls.peer)\"",
+    "break": "line 205: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(ls.peer)\"",
     "citation": "6",
     "paired": [
       {
         "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
-        "producer-sha": "602df978457d6505",
-        "break": "line 239: \"ls.thirdPartyLinkLocal(global)\" -\u003e \"configured\""
+        "producer-sha": "856f237f52f5eac1",
+        "break": "line 334: \"ls.thirdPartyLinkLocal(global)\" -\u003e \"configured\""
       }
     ],
     "solo": [
       {
         "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
-        "break": "line 119: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(ls.peer)\"",
-        "seconds": 305,
-        "green": "interop: bgp-rfc2545-linklocal-nexthop-frr: pass (4m7s)"
+        "break": "line 205: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(ls.peer)\"",
+        "seconds": 532,
+        "green": "interop: bgp-rfc2545-linklocal-nexthop-frr: pass (5m8s)"
       },
       {
         "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
-        "break": "line 239: \"ls.thirdPartyLinkLocal(global)\" -\u003e \"configured\"",
-        "seconds": 174,
-        "green": "interop: bgp-rfc2545-linklocal-nexthop-frr: pass (2m5s)"
+        "break": "line 334: \"ls.thirdPartyLinkLocal(global)\" -\u003e \"configured\"",
+        "seconds": 415,
+        "green": "interop: bgp-rfc2545-linklocal-nexthop-frr: pass (4m28s)"
       }
     ]
   },
@@ -280,10 +280,10 @@
     "unit": "internal/le/interoplab/bgp/check_rfc2545_third_party.go::checkRFC2545ThirdPartyLinkLocal",
     "unit-sha": "9221fed271c01efb",
     "claim-sha": "9e45d4543e43bc6b",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::linkScope.thirdPartyLinkLocal",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal",
     "producer-sha": "061935927499a739",
-    "break": "body of linkScope.thirdPartyLinkLocal replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "break": "line 356: \"return linkLocal\" -\u003e \"_ = linkLocal; return netip.Addr{}\"",
     "citation": "4"
   },
   {
@@ -292,11 +292,32 @@
     "unit": "test/exabgp-compat/encoding/conf-llnh-lla-only.ci",
     "unit-sha": "9a04d4979b62095d",
     "claim-sha": "138f391676c8ffb0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
-    "producer-sha": "602df978457d6505",
-    "break": "body of linkLocalNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
-    "citation": "1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:004E02:000000374001010040020040050400000064800E260002011020010DB800000000000000000000FFFF008020010DB8000100000000000000000001"
+    "producer-sha": "856f237f52f5eac1",
+    "break": "line 290: \"if !ls.holdsCommonSubnet(global, condition) {\" -\u003e \"if !ls.holdsCommonSubnet(global, condition) { return configured }; if false {\"",
+    "citation": "1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:004E02:000000374001010040020040050400000064800E260002011020010DB800000000000000000000FFFF008020010DB8000100000000000000000001",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+        "producer-sha": "1325078e7c3515aa",
+        "break": "line 1116: \"mods.Op(uint8(attribute.AttrMPReachNLRI), filterapi.AttrModSet, field[:globalOctets])\" -\u003e \"_ = field[:globalOctets]\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
+        "break": "line 290: \"if !ls.holdsCommonSubnet(global, condition) {\" -\u003e \"if !ls.holdsCommonSubnet(global, condition) { return configured }; if false {\"",
+        "seconds": 99,
+        "green": "pass  1/1  100.0%  5.9s"
+      },
+      {
+        "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+        "break": "line 1116: \"mods.Op(uint8(attribute.AttrMPReachNLRI), filterapi.AttrModSet, field[:globalOctets])\" -\u003e \"_ = field[:globalOctets]\"",
+        "seconds": 72,
+        "green": "pass  1/1  100.0%  1.4s"
+      }
+    ]
   },
   {
     "rid": "RFC2545-3-3",
@@ -304,10 +325,10 @@
     "unit": "test/exabgp-compat/encoding/conf-llnh-update.ci",
     "unit-sha": "4c1734e43fbc1d5d",
     "claim-sha": "b4c1a76dae087ae0",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
-    "producer-sha": "602df978457d6505",
-    "break": "body of linkLocalNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
+    "producer-sha": "ba97f961c58ff969",
+    "break": "line 205: \"if prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global) {\" -\u003e \"if false \u0026\u0026 prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global) {\"",
     "citation": "1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:005E02:000000474001010040020040050400000064800E3600020120FD000000000000000000000000000002FE800000000000000000000000000001008020010DB8000100000000000000000001"
   },
   {
@@ -316,10 +337,10 @@
     "unit": "test/plugin/rfc2545-joint-subnet.ci",
     "unit-sha": "b6e92f25385a35f6",
     "claim-sha": "5cf50664f91e88ef",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
-    "producer-sha": "ba97f961c58ff969",
-    "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1111: \"if scope.holdsCommonSubnet(global, condition) {\" -\u003e \"if false \u0026\u0026 scope.holdsCommonSubnet(global, condition) {\"",
     "citation": "expect=bgp:conn=1:seq=1:contains=800E2C0002012020010DB8000A00000000000000000009FE800000000000000000000000000009003020010DB85701"
   },
   {
@@ -328,10 +349,10 @@
     "unit": "test/plugin/rfc2545-joint-subnet.ci",
     "unit-sha": "b6e92f25385a35f6",
     "claim-sha": "066997cfb825e531",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
-    "producer-sha": "ba97f961c58ff969",
-    "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1116: \"mods.Op(uint8(attribute.AttrMPReachNLRI), filterapi.AttrModSet, field[:globalOctets])\" -\u003e \"_ = field[:globalOctets]\"",
     "citation": "expect=bgp:conn=1:seq=1:contains=800E1C0002011020010DB8000B00000000000000000009003020010DB85701"
   }
 ]

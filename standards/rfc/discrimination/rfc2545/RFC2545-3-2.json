@@ -63,7 +63,7 @@
     "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::ValidateMPNextHop",
     "producer-sha": "56c8ec700c165186",
-    "break": "line 450: \"if !slices.Contains(profile.Lengths, octets) {\" -\u003e \"if true { return nil }; if !slices.Contains(profile.Lengths, octets) {\""
+    "break": "line 450: \"if !slices.Contains(profile.Lengths, octets) {\" -\u003e \"if octets == 4 { return nil }; if !slices.Contains(profile.Lengths, octets) {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -261,27 +261,27 @@
     "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::buildMPReach",
     "producer-sha": "4d39aed49a7780ef",
-    "break": "line 702: \"linkLocal.IsValid()\" -\u003e \"false\"",
+    "break": "line 733: \"linkLocal.IsValid()\" -\u003e \"false\"",
     "citation": "4",
     "paired": [
       {
-        "producer": "internal/component/bgp/reactor/egress_inject_filter.go::normalizeOrdinaryNextHop",
-        "producer-sha": "e63c43dc48848eb9",
-        "break": "line 236: \"!ll.IsValid()\" -\u003e \"true\""
+        "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+        "producer-sha": "1325078e7c3515aa",
+        "break": "line 1067: \"!ll.IsValid()\" -\u003e \"true\""
       }
     ],
     "solo": [
       {
         "producer": "internal/component/bgp/message/update_build.go::buildMPReach",
-        "break": "line 702: \"linkLocal.IsValid()\" -\u003e \"false\"",
-        "seconds": 140,
-        "green": "interop: bgp-rfc2545-linklocal-nexthop-frr: pass (1m38s)"
+        "break": "line 733: \"linkLocal.IsValid()\" -\u003e \"false\"",
+        "seconds": 414,
+        "green": "interop: bgp-rfc2545-linklocal-nexthop-frr: pass (4m58s)"
       },
       {
-        "producer": "internal/component/bgp/reactor/egress_inject_filter.go::normalizeOrdinaryNextHop",
-        "break": "line 236: \"!ll.IsValid()\" -\u003e \"true\"",
-        "seconds": 139,
-        "green": "interop: bgp-rfc2545-linklocal-nexthop-frr: pass (1m37s)"
+        "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+        "break": "line 1067: \"!ll.IsValid()\" -\u003e \"true\"",
+        "seconds": 448,
+        "green": "interop: bgp-rfc2545-linklocal-nexthop-frr: pass (5m15s)"
       }
     ]
   },
@@ -291,10 +291,10 @@
     "unit": "test/exabgp-compat/encoding/conf-llnh-update.ci",
     "unit-sha": "4c1734e43fbc1d5d",
     "claim-sha": "f732aaaeded8036d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
-    "producer-sha": "602df978457d6505",
-    "break": "body of linkLocalNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "producer-sha": "856f237f52f5eac1",
+    "break": "line 321: \"return configured\" -\u003e \"return netip.Addr{}\"",
     "citation": "1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:005E02:000000474001010040020040050400000064800E3600020120FD000000000000000000000000000002FE800000000000000000000000000001008020010DB8000100000000000000000001"
   },
   {
@@ -303,10 +303,10 @@
     "unit": "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci",
     "unit-sha": "c7ec41a18884c865",
     "claim-sha": "916f34de09c7b622",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_api_relay.go::buildRelayUpdateWithScratch",
     "producer-sha": "064fe6f93115decf",
-    "break": "body of buildRelayUpdateWithScratch replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "break": "line 843: \"if _, err := hex.Decode(nextHop, []byte(route.NextHopHex)); err != nil {\" -\u003e \"if _, err := hex.Decode(nextHop, []byte(route.NextHopHex)); err != nil { return nil, 0, 0, false, errRelayHex } else if len(nextHop) == 32 { nextHop = nextHop[:16] }; if false {\"",
     "citation": "expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0053020000003C800E2C0002012020010DB8000000000000000000000001FE800000000000000000000000000001003020010DB800014001010040020602010000FDE9"
   }
 ]

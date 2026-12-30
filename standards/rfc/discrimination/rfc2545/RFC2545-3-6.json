@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go::TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute",
     "unit-sha": "479960d893b1dc4a",
     "claim-sha": "c04c81ff7e449f96",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_readvertise.go::Peer.runExplicitReadvertisePass",
-    "producer-sha": "12e450215f99ecd4",
-    "break": "body of Peer.runExplicitReadvertisePass replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal",
+    "producer-sha": "061935927499a739",
+    "break": "line 356: \"return linkLocal\" -\u003e \"_ = linkLocal; return netip.Addr{}\""
   },
   {
     "rid": "RFC2545-3-6",
@@ -19,7 +19,7 @@
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal",
     "producer-sha": "061935927499a739",
-    "break": "line 262: \"return linkLocal\" -\u003e \"_ = linkLocal; return netip.Addr{}\""
+    "break": "line 356: \"return linkLocal\" -\u003e \"_ = linkLocal; return netip.Addr{}\""
   },
   {
     "rid": "RFC2545-3-6",
@@ -30,26 +30,26 @@
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
     "producer-sha": "ba97f961c58ff969",
-    "break": "line 120: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(global)\"",
+    "break": "line 205: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(global)\"",
     "paired": [
       {
         "producer": "internal/component/bgp/reactor/link_scope.go::newLinkScopeWith",
         "producer-sha": "24a532cc0fe7a363",
-        "break": "line 103: \"network.SharesSubnet(connected, peerAddr)\" -\u003e \"len(connected) \u003e 0\""
+        "break": "line 188: \"network.SharesSubnet(connected, peerAddr)\" -\u003e \"len(connected) \u003e 0\""
       }
     ],
     "solo": [
       {
         "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
-        "break": "line 120: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(global)\"",
-        "seconds": 13,
-        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.984s"
+        "break": "line 205: \"prefix.Contains(ls.peer) \u0026\u0026 prefix.Contains(global)\" -\u003e \"prefix.Contains(global)\"",
+        "seconds": 17,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.185s"
       },
       {
         "producer": "internal/component/bgp/reactor/link_scope.go::newLinkScopeWith",
-        "break": "line 103: \"network.SharesSubnet(connected, peerAddr)\" -\u003e \"len(connected) \u003e 0\"",
-        "seconds": 15,
-        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.888s"
+        "break": "line 188: \"network.SharesSubnet(connected, peerAddr)\" -\u003e \"len(connected) \u003e 0\"",
+        "seconds": 10,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.120s"
       }
     ]
   },
@@ -81,10 +81,10 @@
     "unit": "internal/le/interoplab/bgp/check_rfc2545_third_party.go::checkRFC2545ThirdPartyLinkLocal",
     "unit-sha": "9221fed271c01efb",
     "claim-sha": "a8aeda65593ab613",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::linkScope.thirdPartyLinkLocal",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal",
     "producer-sha": "061935927499a739",
-    "break": "body of linkScope.thirdPartyLinkLocal replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "break": "line 356: \"return linkLocal\" -\u003e \"_ = linkLocal; return netip.Addr{}\"",
     "citation": "4"
   }
 ]

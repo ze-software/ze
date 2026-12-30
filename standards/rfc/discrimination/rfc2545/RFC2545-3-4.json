@@ -50,9 +50,9 @@
     "unit-sha": "cff478f77dadfb1f",
     "claim-sha": "18a05bb31abf821a",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/egress_inject_filter.go::normalizeOrdinaryNextHop",
-    "producer-sha": "30790a49f693ff6d",
-    "break": "line 537: \"applyEgressNextHopScope(peer, facts, \u0026mods, body, fam)\" -\u003e \"// skipped applyEgressNextHopScope\""
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1066: \"ll := egressLinkLocal(dest, facts, global, condition)\" -\u003e \"ll := netip.Addr{}\""
   },
   {
     "rid": "RFC2545-3-4",
@@ -61,9 +61,9 @@
     "unit-sha": "bafbc3bebb5fec0d",
     "claim-sha": "9df28f7c40341633",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/egress_inject_filter.go::normalizeOrdinaryNextHop",
-    "producer-sha": "30790a49f693ff6d",
-    "break": "line 537: \"applyEgressNextHopScope(peer, facts, \u0026mods, body, fam)\" -\u003e \"// skipped applyEgressNextHopScope\""
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1116: \"mods.Op(uint8(attribute.AttrMPReachNLRI), filterapi.AttrModSet, field[:globalOctets])\" -\u003e \"_ = field[:globalOctets]\""
   },
   {
     "rid": "RFC2545-3-4",
@@ -85,27 +85,27 @@
     "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::buildMPReach",
     "producer-sha": "4d39aed49a7780ef",
-    "break": "line 700: \"linkLocal := unicastLinkLocalNextHop(p)\" -\u003e \"linkLocal := netip.MustParseAddr(\\\"fe80::1\\\")\"",
+    "break": "line 731: \"linkLocal := unicastLinkLocalNextHop(p)\" -\u003e \"linkLocal := unicastLinkLocalNextHop(p); if !linkLocal.IsValid() \u0026\u0026 p.NextHop.Is6() { b := p.NextHop.As16(); b[0], b[1] = 0xfe, 0x80; linkLocal = netip.AddrFrom16(b) }\"",
     "citation": "expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00590200000042800E26000201102A020B8000000002000000000000000100802A020B8000000001000000000000000140010100400200400504000000C8C008087814000078147814",
     "paired": [
       {
-        "producer": "internal/component/bgp/reactor/egress_inject_filter.go::normalizeOrdinaryNextHop",
-        "producer-sha": "e63c43dc48848eb9",
-        "break": "line 218: \"if scope.sharesNextHopSubnet(global) {\" -\u003e \"if _ = scope; true {\""
+        "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+        "producer-sha": "1325078e7c3515aa",
+        "break": "line 1116: \"mods.Op(uint8(attribute.AttrMPReachNLRI), filterapi.AttrModSet, field[:globalOctets])\" -\u003e \"_ = field[:globalOctets]\""
       }
     ],
     "solo": [
       {
         "producer": "internal/component/bgp/message/update_build.go::buildMPReach",
-        "break": "line 700: \"linkLocal := unicastLinkLocalNextHop(p)\" -\u003e \"linkLocal := netip.MustParseAddr(\\\"fe80::1\\\")\"",
-        "seconds": 72,
-        "green": "51 new-v6 3.0s (avg 1.5s)"
+        "break": "line 731: \"linkLocal := unicastLinkLocalNextHop(p)\" -\u003e \"linkLocal := unicastLinkLocalNextHop(p); if !linkLocal.IsValid() \u0026\u0026 p.NextHop.Is6() { b := p.NextHop.As16(); b[0], b[1] = 0xfe, 0x80; linkLocal = netip.AddrFrom16(b) }\"",
+        "seconds": 95,
+        "green": "timing: 53:4.9s"
       },
       {
-        "producer": "internal/component/bgp/reactor/egress_inject_filter.go::normalizeOrdinaryNextHop",
-        "break": "line 218: \"if scope.sharesNextHopSubnet(global) {\" -\u003e \"if _ = scope; true {\"",
-        "seconds": 81,
-        "green": "51 new-v6 5.7s (avg 1.5s)"
+        "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+        "break": "line 1116: \"mods.Op(uint8(attribute.AttrMPReachNLRI), filterapi.AttrModSet, field[:globalOctets])\" -\u003e \"_ = field[:globalOctets]\"",
+        "seconds": 103,
+        "green": "timing: 53:4.3s"
       }
     ]
   },
@@ -115,10 +115,10 @@
     "unit": "test/exabgp-compat/encoding/conf-llnh-update.ci",
     "unit-sha": "4c1734e43fbc1d5d",
     "claim-sha": "b7cb0dc5427f891a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
-    "producer-sha": "602df978457d6505",
-    "break": "body of linkLocalNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "producer-sha": "856f237f52f5eac1",
+    "break": "line 321: \"return configured\" -\u003e \"return netip.Addr{}\"",
     "citation": "1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:005E02:000000474001010040020040050400000064800E3600020120FD000000000000000000000000000002FE800000000000000000000000000001008020010DB8000100000000000000000001"
   },
   {
@@ -127,10 +127,10 @@
     "unit": "test/plugin/rfc2545-joint-subnet.ci",
     "unit-sha": "b6e92f25385a35f6",
     "claim-sha": "2de6e9735b31aed7",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
-    "producer-sha": "ba97f961c58ff969",
-    "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1116: \"mods.Op(uint8(attribute.AttrMPReachNLRI), filterapi.AttrModSet, field[:globalOctets])\" -\u003e \"_ = field[:globalOctets]\"",
     "citation": "expect=bgp:conn=1:seq=1:contains=800E1C0002011020010DB8000B00000000000000000009003020010DB85701"
   },
   {
@@ -139,10 +139,10 @@
     "unit": "test/plugin/rfc2545-joint-subnet.ci",
     "unit-sha": "b6e92f25385a35f6",
     "claim-sha": "f9830f1b313f9fbc",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
-    "producer-sha": "ba97f961c58ff969",
-    "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1111: \"if scope.holdsCommonSubnet(global, condition) {\" -\u003e \"if false \u0026\u0026 scope.holdsCommonSubnet(global, condition) {\"",
     "citation": "expect=bgp:conn=1:seq=1:contains=800E2C0002012020010DB8000A00000000000000000009FE800000000000000000000000000009003020010DB85701"
   }
 ]

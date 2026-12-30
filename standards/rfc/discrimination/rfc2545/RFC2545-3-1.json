@@ -8,7 +8,7 @@
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/srpolicy/config.go::parseConfigRoute",
     "producer-sha": "8c037291537c0bbc",
-    "break": "line 268: \"NextHop:      nextHop,\" -\u003e \"NextHop:      func() string { _ = nextHop; return \\\"2001:db8::99\\\" }(),\""
+    "break": "line 268: \"NextHop:      nextHop,\" -\u003e \"NextHop:      func() string { if a, err := netip.ParseAddr(nextHop); err == nil \u0026\u0026 a.Is6() { return a.Next().String() }; return nextHop }(),\""
   },
   {
     "rid": "RFC2545-3-1",
@@ -50,9 +50,9 @@
     "unit-sha": "b07d5234a744e739",
     "claim-sha": "49e28b803f18ad38",
     "route": "mutant",
-    "producer": "internal/component/bgp/message/update_build.go::ValidateFamilyNextHop",
-    "producer-sha": "296b40d4664b731f",
-    "break": "line 418: \"return ValidateMPNextHop(profile, profile.NextHopLen(nextHop, linkLocal), nextHop, linkLocal)\" -\u003e \"_ = profile; return nil\""
+    "producer": "internal/component/bgp/message/update_build.go::ValidateIPv6NextHop",
+    "producer-sha": "30c75b1534a85c81",
+    "break": "line 509: \"if !nextHop.IsGlobalUnicast() {\" -\u003e \"if false \u0026\u0026 !nextHop.IsGlobalUnicast() {\""
   },
   {
     "rid": "RFC2545-3-1",
@@ -94,9 +94,9 @@
     "unit-sha": "6f6d3dad990d74c6",
     "claim-sha": "3a71b2de3978b84d",
     "route": "mutant",
-    "producer": "internal/component/bgp/message/update_build.go::ValidateMPNextHop",
-    "producer-sha": "56c8ec700c165186",
-    "break": "line 450: \"if !slices.Contains(profile.Lengths, octets) {\" -\u003e \"if true { return nil }; if !slices.Contains(profile.Lengths, octets) {\""
+    "producer": "internal/component/bgp/message/update_build.go::ValidateIPv6NextHop",
+    "producer-sha": "30c75b1534a85c81",
+    "break": "line 509: \"if !nextHop.IsGlobalUnicast() {\" -\u003e \"if false \u0026\u0026 !nextHop.IsGlobalUnicast() {\""
   },
   {
     "rid": "RFC2545-3-1",
@@ -415,7 +415,7 @@
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_write.go::writePostPolicyUpdateBody",
     "producer-sha": "9db257de3fbabcc3",
-    "break": "line 785: \"err := message.ValidateMPNextHop(profile, int(nextHop.mpWireLen), nextHop.mp, nextHop.mpLL)\" -\u003e \"var err error; _ = profile\""
+    "break": "line 785: \"err := message.ValidateMPNextHop(profile, int(nextHop.mpWireLen), nextHop.mp, nextHop.mpLL)\" -\u003e \"err := message.ValidateMPNextHop(profile, int(nextHop.mpWireLen), nextHop.mp, nextHop.mpLL); if nextHop.mpWireLen == 16 \u0026\u0026 nextHop.mp.Is6() \u0026\u0026 !nextHop.mp.IsGlobalUnicast() \u0026\u0026 !nextHop.mp.IsLinkLocalUnicast() { err = nil }\""
   },
   {
     "rid": "RFC2545-3-1",
@@ -459,7 +459,7 @@
     "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::buildMPReach",
     "producer-sha": "4d39aed49a7780ef",
-    "break": "line 706: \"nextHops[0] = p.NextHop\" -\u003e \"nextHops[0] = p.NextHop.Next()\"",
+    "break": "line 737: \"nextHops[0] = p.NextHop\" -\u003e \"nextHops[0] = p.NextHop.Next()\"",
     "citation": "expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00590200000042800E26000201102A020B8000000002000000000000000100802A020B8000000001000000000000000140010100400200400504000000C8C008087814000078147814"
   },
   {
@@ -468,10 +468,10 @@
     "unit": "test/exabgp-compat/encoding/conf-llnh-update.ci",
     "unit-sha": "4c1734e43fbc1d5d",
     "claim-sha": "13822f615a54bf37",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
-    "producer-sha": "602df978457d6505",
-    "break": "body of linkLocalNextHop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_build.go::buildMPReach",
+    "producer-sha": "4d39aed49a7780ef",
+    "break": "line 737: \"nextHops[0] = p.NextHop\" -\u003e \"nextHops[0] = p.NextHop.Next().Next()\"",
     "citation": "1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:005E02:000000474001010040020040050400000064800E3600020120FD000000000000000000000000000002FE800000000000000000000000000001008020010DB8000100000000000000000001"
   },
   {
@@ -480,10 +480,10 @@
     "unit": "test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci",
     "unit-sha": "c7ec41a18884c865",
     "claim-sha": "f6c11fc5c79b191e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_api_relay.go::buildRelayUpdateWithScratch",
     "producer-sha": "064fe6f93115decf",
-    "break": "body of buildRelayUpdateWithScratch replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
+    "break": "line 843: \"if _, err := hex.Decode(nextHop, []byte(route.NextHopHex)); err != nil {\" -\u003e \"if _, err := hex.Decode(nextHop, []byte(route.NextHopHex)); err != nil { return nil, 0, 0, false, errRelayHex } else if len(nextHop) == 32 { nextHop[15] ^= 4 }; if false {\"",
     "citation": "expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0053020000003C800E2C0002012020010DB8000000000000000000000001FE800000000000000000000000000001003020010DB800014001010040020602010000FDE9"
   }
 ]
