@@ -572,11 +572,12 @@ func init() { feature = "feature-enabled" }
 						t.Fatal(err)
 					}
 				case "unusable caches":
-					if err := os.Remove(filepath.Join(fixture, "cache")); err != nil {
-						t.Fatal(err)
-					}
 					for _, name := range []string{"cache", "tmp"} {
-						if err := os.WriteFile(filepath.Join(fixture, name), nil, 0o600); err != nil {
+						targetPath := filepath.Join(fixture, name)
+						if err := os.RemoveAll(targetPath); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(targetPath, nil, 0o600); err != nil {
 							t.Fatal(err)
 						}
 					}

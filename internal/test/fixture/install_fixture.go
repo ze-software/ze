@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/appliance"
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // versionKernelPinned is the release internal/appliance/kernel.version pins,
@@ -94,6 +95,10 @@ func registerPassed(name string, driver Driver, properties ...Property) { //noli
 // dockerVerbStart is the docker subcommand that starts a created container,
 // as the fake Docker receives it and the kernel-build check expects it.
 const dockerVerbStart = "start"
+
+// fixtureKernelRelease is the synthetic release string written by fake kernel
+// build stubs for worker manifest extraction and stub module trees.
+const fixtureKernelRelease = "7.1.1-fixture"
 
 // fakeDockerID reports whether id has the shape the fake's create prints: the
 // 64 lowercase hex characters of a SHA-256, so it names no other path.
@@ -207,21 +212,49 @@ func installDockerStub(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
+		artifactContent := []byte("fixture kernel\n")
+		configContent := []byte("CONFIG_FIXTURE=y\n")
 		artifact := filepath.Join(output, "Image")
-		if argumentValue(args, "--modules") == valueYes {
+		withModules := argumentValue(args, "--modules") == valueYes
+		if withModules {
 			artifact = filepath.Join(output, "vmlinuz")
-			if err := os.MkdirAll(filepath.Join(output, "lib", "modules", "7.1.1-fixture"), 0o750); err != nil {
+			if err := os.MkdirAll(filepath.Join(output, "lib", "modules", fixtureKernelRelease), 0o750); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 2
 			}
 		}
-		if err := os.WriteFile(artifact, []byte("fixture kernel\n"), 0o600); err != nil {
+		if err := os.WriteFile(artifact, artifactContent, 0o600); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
-		if err := os.WriteFile(filepath.Join(output, "config"), []byte("CONFIG_FIXTURE=y\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(output, "config"), configContent, 0o600); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
+		}
+		if withModules {
+			configSum := sha256.Sum256(configContent)
+			vmlinuzSum := sha256.Sum256(artifactContent)
+			staged, err := json.Marshal(struct {
+				KernelRelease     string                                 `json:"kernel-release"`
+				ConfigSHA256      string                                 `json:"config-sha256"`
+				VmlinuzSHA256     string                                 `json:"vmlinuz-sha256"`
+				Patches           []kernelbuilder.KernelPatch            `json:"patches"`
+				SecurityBackports []kernelbuilder.KernelSecurityBackport `json:"security-backports"`
+			}{
+				KernelRelease:     fixtureKernelRelease,
+				ConfigSHA256:      textbuf.StringHex(configSum[:]),
+				VmlinuzSHA256:     textbuf.StringHex(vmlinuzSum[:]),
+				Patches:           []kernelbuilder.KernelPatch{},
+				SecurityBackports: []kernelbuilder.KernelSecurityBackport{},
+			})
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 2
+			}
+			if err := os.WriteFile(filepath.Join(output, ".kernel-manifest-worker.json"), staged, 0o600); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 2
+			}
 		}
 	}
 	if os.Getenv("ZE_INSTALL_DOCKER_FAIL_BUILD") != "" && containsArg(args, "ze-kernel-builder") {
@@ -1346,16 +1379,17 @@ func runSyntheticWorker(ctx context.Context, config, profile, modules string) (s
 	// a shared build tree that the worker must never reuse.
 	tree := filepath.Join(root, "source", "linux-7.1.1")
 	fragment := filepath.Join(root, "custom.config")
-	for _, dir := range []string{work, filepath.Join(tree, "scripts", "kconfig"), filepath.Join(tree, "scripts"), filepath.Join(tree, "arch", "x86", "boot"), out} {
+	for _, dir := range []string{work, filepath.Join(tree, "scripts", "kconfig"), filepath.Join(tree, "scripts"), filepath.Join(tree, "arch", "x86", "boot"), filepath.Join(tree, "include", "config"), out} {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return "", err
 		}
 	}
 	files := map[string]string{
-		filepath.Join(work, "linux-7.1.1.tar.xz"):             fixtureSourceTarball,
-		filepath.Join(tree, "scripts", "Kbuild.include"):      "present",
-		filepath.Join(tree, ".config"):                        config,
-		filepath.Join(tree, "arch", "x86", "boot", "bzImage"): contentKernelImage,
+		filepath.Join(work, "linux-7.1.1.tar.xz"):                  fixtureSourceTarball,
+		filepath.Join(tree, "scripts", "Kbuild.include"):           "present",
+		filepath.Join(tree, ".config"):                             config,
+		filepath.Join(tree, "arch", "x86", "boot", "bzImage"):      contentKernelImage,
+		filepath.Join(tree, "include", "config", "kernel.release"): fixtureKernelRelease + "\n",
 		fragment: "CONFIG_REQUIRED=y\n",
 		strings.TrimSuffix(fragment, filepath.Ext(fragment)) + ".require": "CONFIG_REQUIRED\nCONFIG_EQUALS=y\n",
 	}
