@@ -1,0 +1,28 @@
+# gr-restart-defers-by-default-forked
+#
+# Question: is a bgp-rib that runs in its own process told how long to defer route
+# selection after `request restart`?
+# A unit test cannot decide it: the forked process shares no memory with the
+# daemon, so the bound reaches it as an event on the bus or not at all.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-11 (a), with bgp-rib forked.
+# RFC 4724 Section 4.1: "However, it MUST defer route selection for an address
+# family until it either (a) receives the End-of-RIB marker from all its peers"
+# PREVENTS: a forked bgp-rib that selects routes at once while the reactor waits.
+#
+# HOW TO READ A FAILURE: "bgp-rib selected the path of" is bgp-rib that was not told.
+# "updates-sent is" or "a first start with no update-delay has a hold" is the reactor.
+#
+# Scenario and control: gr-restart-defers-by-default.ci.
+option=timeout:value=110s
+option=storage:value=disk
+# The fixture logs in to the daemon as it loads its table. On a machine with many
+# other jobs that login once took more than the 10 seconds of the default.
+option=env:var=ze.ssh.handshake.timeout:value=40s
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-restart-defers-by-default forked $PORT:timeout=100s
+expect=exit:code=0
+expect=stderr:contains=OK: with forked bgp-rib, ze advertised at once at its first start, and after request restart nothing before both End-of-RIBs
+# AC-5 (a) of spec-bgp-graceful-restart-rfc-defects-2, RFC 4724 Section 4.1: after the
+# restart, a neighbor reads 2,000 prefixes and then the one End-of-RIB.
+expect=stderr:contains=OK: after request restart, one End-of-RIB followed the table
+reject=stderr:pattern=panic recovered|fatal error

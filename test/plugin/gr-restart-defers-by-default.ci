@@ -1,0 +1,31 @@
+# gr-restart-defers-by-default
+#
+# Question: with graceful restart on two neighbors and no `update-delay` written,
+# does the shipped daemon wait for the End-of-RIB of both after `request restart`,
+# and not at its first start?
+# A unit test cannot decide it: the answer passes from the private record of the run
+# that ends, through the start of another process, to the reactor, over the bus to
+# bgp-rib, and out on two sockets.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-11 (a).
+# RFC 4724 Section 4.1: "However, it MUST defer route selection for an address
+# family until it either (a) receives the End-of-RIB marker from all its peers"
+# PREVENTS: a restarted Ze that selects and advertises from the first routes it
+# hears, so that its neighbors drop the routes it has not learned again.
+#
+# Scenario: internal/test/fixture/plugin_fixture_gr_restart_defers.go. The first
+# start is the control. Nothing in it depends on time: each step waits for a state of
+# the daemon or for a frame. The default bound is 120 seconds and this file ends
+# before that, so a hold that ends by its timer fails it.
+option=timeout:value=110s
+option=storage:value=disk
+# The fixture logs in to the daemon as it loads its table. On a machine with many
+# other jobs that login once took more than the 10 seconds of the default.
+option=env:var=ze.ssh.handshake.timeout:value=40s
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-restart-defers-by-default internal $PORT:timeout=100s
+expect=exit:code=0
+expect=stderr:contains=OK: with internal bgp-rib, ze advertised at once at its first start, and after request restart nothing before both End-of-RIBs
+# AC-5 (a) of spec-bgp-graceful-restart-rfc-defects-2, RFC 4724 Section 4.1: after the
+# restart, a neighbor reads 2,000 prefixes and then the one End-of-RIB.
+expect=stderr:contains=OK: after request restart, one End-of-RIB followed the table
+reject=stderr:pattern=panic recovered|fatal error
