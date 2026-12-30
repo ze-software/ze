@@ -49,6 +49,53 @@
     window.location.assign('/login?return_to=' + encodeURIComponent(window.location.pathname + window.location.search));
   }
 
+  function editorPrefix() {
+    var body = document.body;
+    if (!body) return '';
+    return (body.getAttribute('data-editor-prefix') || '').replace(/\/+$/, '');
+  }
+
+  function editorAddress(path) {
+    return editorPrefix() + path;
+  }
+
+  function stripEditorPrefix(path) {
+    if (!path) return '';
+    var prefix = editorPrefix();
+    if (!prefix) return path;
+    if (path === prefix || path.indexOf(prefix + '/') === 0) {
+      return path.slice(prefix.length) || '/';
+    }
+    return path;
+  }
+
+  function editorName() {
+    var body = document.body;
+    if (!body) return '';
+    var raw = body.getAttribute('hx-headers:inherited');
+    if (!raw) return '';
+    try {
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed['X-Ze-Editor'] === 'string' ? parsed['X-Ze-Editor'] : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function editorHeaders(extra) {
+    var headers = {};
+    if (extra) {
+      for (var key in extra) {
+        if (Object.prototype.hasOwnProperty.call(extra, key)) {
+          headers[key] = extra[key];
+        }
+      }
+    }
+    var name = editorName();
+    if (name) headers['X-Ze-Editor'] = name;
+    return headers;
+  }
+
   // Both inputs consume the same server projection. Only drafts and navigation
   // belong to the page; command text is never appended to a local recall list.
   function commandRecall(input, getMode, showWarning) {
@@ -73,7 +120,8 @@
       if (state.controller) state.controller.abort();
       state.controller = new AbortController();
       fetch('/cli?history=1&mode=' + encodeURIComponent(requestedMode), {
-        credentials: 'same-origin', cache: 'no-store', signal: state.controller.signal
+        credentials: 'same-origin', cache: 'no-store', signal: state.controller.signal,
+        headers: editorHeaders()
       }).then(function(response) {
         if (redirectedToLogin(response)) {
           redirectToLogin();
@@ -268,6 +316,7 @@
             if (!window.htmx) throw new Error('The command interface has not loaded; reload this page.');
             return htmx.ajax('POST', '/cli', {
               target: '#content-area', swap: 'outerHTML',
+              headers: editorHeaders(),
               values: {command: cmd, path: getContextPath(), submission: submission}
             });
           }).then(function() { recall.refresh(); refreshCommitBar(); }).catch(function(err) {
@@ -370,7 +419,10 @@
 
   function doComplete(input, box, val) {
     var completePath = getContextPath();
-    fetch('/cli/complete?input=' + encodeURIComponent(val) + '&path=' + encodeURIComponent(completePath), {credentials: 'same-origin'})
+    fetch('/cli/complete?input=' + encodeURIComponent(val) + '&path=' + encodeURIComponent(completePath), {
+      credentials: 'same-origin',
+      headers: editorHeaders()
+    })
       .then(completionResponse)
       .then(function(items){
         if (!items || items.length === 0) {
@@ -534,7 +586,7 @@
 
   // Refresh the detail panel via fragment endpoint without full page reload.
   function refreshCommitBar() {
-    fetch('/config/changes', { credentials: 'same-origin' })
+    fetch(editorAddress('/config/changes'), { credentials: 'same-origin', headers: editorHeaders() })
       .then(function(r) {
         if (redirectedToLogin(r)) {
           redirectToLogin();
@@ -556,9 +608,10 @@
 
   function refreshDetail(path) {
     if (!window.htmx) return;
-    htmx.ajax('GET', '/fragment/detail?path=' + encodeURIComponent(path), {
+    htmx.ajax('GET', editorAddress('/fragment/detail?path=' + encodeURIComponent(path)), {
       target: '#content-area',
-      swap: 'innerHTML'
+      swap: 'innerHTML',
+      headers: editorHeaders()
     });
   }
 
@@ -617,7 +670,7 @@
         var panel = document.getElementById('error-panel');
         if (panel) panel.classList.toggle('collapsed');
       } else if (action === 'add-entry') {
-        var baseURL = btn.getAttribute('data-base-url') || '/show/';
+        var baseURL = btn.getAttribute('data-base-url') || editorAddress('/show/');
         showAddEntryOverlay(baseURL);
       } else if (action === 'close-add-overlay') {
         var addOverlay = document.getElementById('add-entry-overlay');
@@ -712,11 +765,11 @@
   // The server template handles keyed vs keyless lists, title, and field labels.
   // Keyless lists create the entry server-side and return a redirect (no form).
   function showAddEntryOverlay(baseURL) {
-    var formURL = baseURL.replace(/^\/show\//, '/config/add-form/');
+    var formURL = editorAddress(stripEditorPrefix(baseURL).replace(/^\/show\//, '/config/add-form/'));
     if (document.getElementById('workbench-shell')) {
       formURL += (formURL.indexOf('?') === -1 ? '?' : '&') + 'ui=workbench';
     }
-    fetch(formURL, { credentials: 'same-origin' })
+    fetch(formURL, { credentials: 'same-origin', headers: editorHeaders() })
       .then(function(r) {
         if (redirectedToLogin(r)) {
           redirectToLogin();
@@ -748,7 +801,7 @@
 
   // Rename overlay: shows a modal to rename a list entry key.
   function showRenameOverlay(currentURL, currentKey) {
-    var renameURL = (currentURL || '').replace(/^\/show\//, '/config/rename/');
+    var renameURL = editorAddress(stripEditorPrefix(currentURL || '').replace(/^\/show\//, '/config/rename/'));
     var overlay = document.createElement('div');
     overlay.className = 'add-entry-overlay';
     var card = document.createElement('div');
@@ -767,10 +820,10 @@
       fetch(renameURL, {
         method: 'POST',
         credentials: 'same-origin',
-        headers: {
+        headers: editorHeaders({
           'Content-Type': 'application/x-www-form-urlencoded',
           'HX-Request': 'true'
-        },
+        }),
         body: 'new-key=' + encodeURIComponent(newName)
       }).then(function(r) {
         if (redirectedToLogin(r)) {
@@ -821,11 +874,11 @@
     if (entryKey === '~.') entryKey = '.';
     else if (entryKey.indexOf('~~') === 0) entryKey = entryKey.slice(1);
     var parentPath = parts.join('/');
-    var deletePath = '/config/delete/' + parentPath + '/';
+    var deletePath = editorAddress('/config/delete/' + parentPath + '/');
     fetch(deletePath, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      headers: editorHeaders({'Content-Type': 'application/x-www-form-urlencoded'}),
       body: 'leaf=' + encodeURIComponent(entryKey)
     }).then(function(r) {
       if (redirectedToLogin(r)) {
@@ -840,7 +893,7 @@
         });
       }
       // Refresh the current view
-      var curPath = window.location.pathname.replace(/^\/show\//, '').replace(/\/$/, '');
+      var curPath = stripEditorPrefix(window.location.pathname).replace(/^\/show\//, '').replace(/\/$/, '');
       refreshDetail(curPath);
     }).catch(function(err) {
       window.alert(err.message || 'Delete failed');
@@ -1170,7 +1223,7 @@
       renderViewControls(view);
       return fetch('/cli/view/action', {
         method: 'POST', credentials: 'same-origin', signal: view.controller.signal,
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        headers: editorHeaders({'Content-Type': 'application/x-www-form-urlencoded'}),
         body: 'handle=' + encodeURIComponent(view.handle) + '&action=' + encodeURIComponent(action)
       }).then(function(response) {
         if (redirectedToLogin(response)) {
@@ -1378,7 +1431,7 @@
         if (content !== undefined) body += '&content=' + encodeURIComponent(content);
         return fetch('/cli/stream', {
           method: 'POST', credentials: 'same-origin',
-          headers: {'Content-Type': 'application/x-www-form-urlencoded', 'Accept': viewMediaType + ', ' + outputMediaType + ', application/json, text/plain'}, body: body,
+          headers: editorHeaders({'Content-Type': 'application/x-www-form-urlencoded', 'Accept': viewMediaType + ', ' + outputMediaType + ', application/json, text/plain'}), body: body,
           signal: controller.signal
         }).then(function(r) {
           if (!currentRequest(controller, generation)) return null;
@@ -1661,7 +1714,7 @@
 
     function revealTermExplanation(subject, missing) {
       var query = beginTermQuery();
-      fetch(termCompletionURL(subject, query) + '&explain=true', {credentials: 'same-origin'})
+      fetch(termCompletionURL(subject, query) + '&explain=true', {credentials: 'same-origin', headers: editorHeaders()})
         .then(completionResponse)
         .then(function(answer) {
           if (!currentTermQuery(query)) return;
@@ -1676,7 +1729,7 @@
 
     function doTermComplete(inp, box, val, question) {
       var query = beginTermQuery();
-      fetch(termCompletionURL(val, query), {credentials: 'same-origin'})
+      fetch(termCompletionURL(val, query), {credentials: 'same-origin', headers: editorHeaders()})
         .then(completionResponse)
         .then(function(items) {
           if (!currentTermQuery(query)) return;

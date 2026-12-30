@@ -8,6 +8,7 @@ package hub
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/authz"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	zeweb "github.com/ze-software/ze/internal/component/web"
 )
@@ -201,4 +203,59 @@ func TestEditorHubHandlersReachTheirRoutes(t *testing.T) {
 		assert.Equal(t, http.StatusOK, response.StatusCode)
 		assert.Equal(t, "text/event-stream", response.Header.Get("Content-Type"))
 	})
+}
+
+// TestNewFileEditorFactoryOpensAbsentConfig verifies that newFileEditorFactory
+// opens a nonexistent stored configuration via cli.NewIsolatedCreatingEditor,
+// validates candidates, runs the mount's commit scope on first commit, and
+// mounts under zeweb.NewFileEditorMount without hub confirm-window hooks.
+func TestNewFileEditorFactoryOpensAbsentConfig(t *testing.T) {
+	store, err := storage.Create(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	validate := func(candidate, path string) error {
+		return nil
+	}
+	const fileName = "client-edge-01.conf"
+	mgr := zeweb.NewEditorManager(store, fileName, schema, newFileEditorFactory(store, validate), newEditSessionFactory())
+	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
+
+	var recordedScope bool
+	mgr.SetCommitScope(func(username string, run func() (string, error)) error {
+		recordedScope = true
+		assert.Equal(t, "alice", username)
+		content, commitErr := run()
+		require.NoError(t, commitErr)
+		assert.Contains(t, content, "edge-router")
+		return nil
+	})
+
+	renderer, err := zeweb.NewRenderer()
+	require.NoError(t, err)
+	other := &zeweb.OtherEditors{}
+	other.Register(func() bool { return true })
+
+	handler := zeweb.NewFileEditorMount([]string{"edit", "edge-01"}, zeweb.EditorParts{
+		Renderer:     renderer,
+		Schema:       schema,
+		Manager:      mgr,
+		UIMode:       zeweb.UIModeFinder,
+		Authenticate: func(next http.Handler) http.Handler { return zeweb.AccountMiddleware("alice", next) },
+		OtherEditors: other,
+	})
+
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/edit/edge-01/show/", http.NoBody))
+	require.Equal(t, http.StatusOK, getRec.Code, getRec.Body.String())
+	assert.Contains(t, getRec.Body.String(), `data-editor-prefix="/edit/edge-01"`)
+
+	require.NoError(t, mgr.SetValue("alice", []string{"system"}, "host", "edge-router"))
+	_, err = mgr.CommitNow("alice")
+	require.NoError(t, err)
+	assert.True(t, recordedScope)
+	assert.True(t, store.Exists(fileName))
 }

@@ -214,6 +214,33 @@ func (o *configMutationOwner) editorFactory(validateFn func(candidate, path stri
 	}
 }
 
+// newFileEditorFactory creates a contract.EditorFactory for a stored
+// configuration file other than the hub's own. Missing files open with an empty
+// baseline so first provisioning can commit without attaching the hub's
+// confirmed-commit window or live-running password source.
+func newFileEditorFactory(store storage.Storage, validateFn func(candidate, path string) error) contract.EditorFactory {
+	return func(storeAny any, configPath string) (contract.Editor, error) {
+		targetStore := store
+		if storeAny != nil {
+			castStore, ok := storeAny.(storage.Storage)
+			if !ok {
+				return nil, fmt.Errorf("expected storage.Storage, got %T", storeAny)
+			}
+			targetStore = castStore
+		}
+		ed, err := cli.NewIsolatedCreatingEditor(targetStore, configPath)
+		if err != nil {
+			return nil, err
+		}
+		if validateFn != nil {
+			ed.SetPreCommitValidate(func(candidate string) error {
+				return validateFn(candidate, configPath)
+			})
+		}
+		return &editorAdapter{ed: ed}, nil
+	}
+}
+
 // newEditSessionFactory creates a contract.EditSessionFactory.
 func newEditSessionFactory() contract.EditSessionFactory {
 	return func(username, origin string) contract.EditSession {

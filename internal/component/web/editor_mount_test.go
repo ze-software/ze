@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -920,4 +921,70 @@ func TestEditorMountRefusesAnIncompleteRow(t *testing.T) {
 	assert.PanicsWithValue(t, "BUG: web: the editor route GET /config/download has no handler", func() {
 		NewGeneralEditorMount(env.parts, hub).Routes()
 	})
+}
+
+// TestMountedScriptReadsAddresses inspects assets/cli.js and body attributes
+// emitted by editorNameAttributes across general and mounted editors.
+//
+// VALIDATES: AC-21 -- cli.js removes data-editor-prefix via stripEditorPrefix
+// before every /^\/show\// pattern replacement, prefixes every /config/ and
+// /fragment/detail path via editorAddress, and carries X-Ze-Editor via
+// editorHeaders on every fetch and htmx.ajax request. General pages with one
+// editor emit neither data-editor-prefix nor hx-headers:inherited.
+// PREVENTS: a mounted list add/rename/delete or CLI request escaping to the
+// hub editor or being rejected when another editor is registered.
+func TestMountedScriptReadsAddresses(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("assets", "cli.js"))
+	require.NoError(t, err)
+	script := string(raw)
+
+	showPattern := regexp.MustCompile(`stripEditorPrefix\([^)]*\)\.replace\(/\^\\/show\\//`)
+	assert.Len(t, showPattern.FindAllString(script, -1), 3,
+		"expected all 3 /^\\/show\\// replacements in cli.js to strip the editor prefix first")
+
+	rawShowReplaces := regexp.MustCompile(`replace\(/\^\\/show\\//`)
+	assert.Len(t, rawShowReplaces.FindAllString(script, -1), 3,
+		"expected no unwrapped /^\\/show\\// replacements in cli.js")
+
+	// Outside string literals inside editorAddress('/config/...'), editorAddress('/fragment/detail...'),
+	// or editorAddress('/show/'), no raw editor endpoint string may be passed to fetch or htmx.ajax.
+	for _, snippet := range []string{
+		"function editorPrefix()",
+		"function editorAddress(path)",
+		"function stripEditorPrefix(path)",
+		"function editorName()",
+		"function editorHeaders(extra)",
+		"editorAddress('/config/changes')",
+		"editorAddress('/fragment/detail?path='",
+		"editorAddress('/show/')",
+		"editorAddress(stripEditorPrefix(baseURL).replace(/^\\/show\\//, '/config/add-form/'))",
+		"editorAddress(stripEditorPrefix(currentURL || '').replace(/^\\/show\\//, '/config/rename/'))",
+		"editorAddress('/config/delete/'",
+	} {
+		assert.Contains(t, script, snippet)
+	}
+
+	assert.NotContains(t, script, "fetch('/config/")
+	assert.NotContains(t, script, "htmx.ajax('GET', '/fragment/detail")
+
+	fetchCalls := strings.Count(script, "fetch(") + strings.Count(script, "htmx.ajax(")
+	headerCalls := strings.Count(script, "editorHeaders(")
+	assert.GreaterOrEqual(t, headerCalls, fetchCalls,
+		"every fetch() and htmx.ajax() call in cli.js must forward editorHeaders")
+
+	// Verify body attributes: general mount with no other editors omits both attributes;
+	// file mount emits data-editor-prefix and hx-headers:inherited.
+	env := newWebGoldenEnv(t, false)
+	_, hub := newGeneralMountMux(t, env)
+	other, _ := serveFileMount(t, env)
+
+	hubRec := serveCase(t, hub, env, webHandlerCase{Method: http.MethodGet, Target: "/show/"})
+	require.Equal(t, http.StatusOK, hubRec.Code)
+	assert.NotContains(t, hubRec.Body.String(), "data-editor-prefix")
+	assert.NotContains(t, hubRec.Body.String(), "hx-headers:inherited")
+
+	otherRec := serveCase(t, other, env, webHandlerCase{Method: http.MethodGet, Target: otherPrefix + "/show/"})
+	require.Equal(t, http.StatusOK, otherRec.Code)
+	assert.Contains(t, otherRec.Body.String(), `data-editor-prefix="`+otherPrefix+`"`)
+	assert.Contains(t, otherRec.Body.String(), `hx-headers:inherited="{&#34;X-Ze-Editor&#34;:&#34;`+otherPrefix+`/&#34;}"`)
 }

@@ -790,8 +790,29 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		zeweb.WrapAuth:     authWrap,
 		zeweb.WrapMutation: mutationWrap,
 	}
-	routeDeps := zeweb.RouteDeps{Renderer: renderer, Dispatch: dispatch, Authorizer: authorizer,
-		EditorManager: editorMgr, Recorder: recorder, OtherEditors: otherEditors, AcceptedConfig: liveAcceptedConfigTree}
+	var newFileEditorManager func(string) *zeweb.EditorManager
+	if store != nil {
+		factory := newFileEditorFactory(store, webValidate)
+		sessions := newEditSessionFactory()
+		newFileEditorManager = func(name string) *zeweb.EditorManager {
+			mgr := zeweb.NewEditorManager(store, name, schema, factory, sessions)
+			mgr.SetLineResolver(lineResolver)
+			return mgr
+		}
+	}
+	routeDeps := zeweb.RouteDeps{
+		Renderer:             renderer,
+		Schema:               schema,
+		Dispatch:             dispatch,
+		Authorizer:           authorizer,
+		Insecure:             insecureWeb,
+		Authenticate:         authWrap,
+		EditorManager:        editorMgr,
+		Recorder:             recorder,
+		OtherEditors:         otherEditors,
+		NewFileEditorManager: newFileEditorManager,
+		AcceptedConfig:       liveAcceptedConfigTree,
+	}
 	for _, route := range zeweb.RegisteredWebRoutes() {
 		if route.Enabled != nil && !route.Enabled() {
 			continue

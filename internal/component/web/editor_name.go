@@ -199,9 +199,9 @@ func (m *EditorMount) otherEditorRefusal(name string) *opererr.Error {
 		"Open "+m.address(showPathPrefix)+" to work on the configuration of this address")
 }
 
-// editorNameAttributes answers the attributes that make htmx send the name of
-// the editor with every request of the page. They belong on the page body. It
-// answers none while the hub's editor is the only one.
+// editorNameAttributes answers the attributes that carry the prefix and name
+// of the editor on the page body. It answers none on the general mount while
+// the hub's editor is the only one.
 func editorNameAttributes(ctx context.Context) templ.Attributes {
 	mount, mounted := editorMountFrom(ctx)
 	// refuse-by-default: guards writePage -- it answers the error of a missing mount before a page is drawn
@@ -214,9 +214,13 @@ func editorNameAttributes(ctx context.Context) templ.Attributes {
 	// url.PathEscape made every segment of the name, so it holds no quote, no
 	// backslash and no control character, and is a JSON string as it is.
 	var headers textbuf.Buffer
-	return templ.Attributes{
+	attrs := templ.Attributes{
 		"hx-headers:inherited": headers.Str(`{"`).Str(editorNameKey).Str(`":"`).Str(mount.name()).Str(`"}`).String(),
 	}
+	if mount.prefix != "" {
+		attrs["data-editor-prefix"] = mount.prefix
+	}
+	return attrs
 }
 
 // formAddress answers the address that a plain form of the editor posts to:

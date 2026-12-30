@@ -36,6 +36,7 @@ const (
 // built once at server start and passed to every WebRoute.Build.
 type RouteDeps struct {
 	Renderer *Renderer
+	Schema   *config.Schema
 	Dispatch CommandDispatcher
 	// EditorManager is the owner of the candidates, and Recorder the audit
 	// sink. The hub sets both. The fleet routes hand EditorManager to their
@@ -47,10 +48,18 @@ type RouteDeps struct {
 	// that carries none of its own (authorizerForRequest). Nil when no
 	// authorization is configured, and in insecure mode.
 	Authorizer aaa.Authorizer
+	Insecure   bool
+	// Authenticate is the authentication wrap a mounted editor applies around
+	// its own routes, matching the hub's web server.
+	Authenticate func(http.Handler) http.Handler
 	// OtherEditors is where a route that serves another configuration editor
 	// (NewFileEditorMount) registers it, in Build. The hub's own editor holds
-	// the same one. No route of today registers there.
+	// the same one.
 	OtherEditors *OtherEditors
+	// NewFileEditorManager constructs an EditorManager bound to one stored
+	// configuration file name without installing the hub's commit hooks or
+	// confirmed-commit window.
+	NewFileEditorManager func(configPath string) *EditorManager
 	// AcceptedConfig answers the configuration Ze runs, read again at each
 	// call. A nil function or a nil answer means that Ze runs none. The answer
 	// is whole: it holds secrets, and no account's profile narrows it, so a

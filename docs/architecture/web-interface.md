@@ -608,6 +608,22 @@ which says that this part could not be drawn. The cause goes to the server log.
 The login page and `/assets/` belong to no editor and get no prefix. On the
 hub's own editor the prefix is empty.
 
+On a file mount, `editorNameAttributes` also sets `data-editor-prefix` on the
+page body alongside `hx-headers:inherited`. `assets/cli.js` prefixes every
+editor request (`/config/*`, `/fragment/detail`, fallback `/show/`) through
+`editorAddress`, strips any active prefix via `stripEditorPrefix` before
+rewriting `/show/` paths for add/rename/delete actions, and forwards
+`X-Ze-Editor` via `editorHeaders` on all `fetch` and `htmx.ajax` calls.
+`RouteDeps` supplies the shared `Schema`, `Authenticate`, `Insecure`, and
+`NewFileEditorManager` factory (`newFileEditorFactory`, backed by
+`cli.NewIsolatedCreatingEditor` without hub confirm-window hooks) so feature
+packages can mount file editors without importing hub storage internals.
+<!-- source: internal/component/web/editor_name.go -- editorNameAttributes -->
+<!-- source: internal/component/web/assets/cli.js -- editorPrefix, editorAddress, stripEditorPrefix, editorHeaders -->
+<!-- source: internal/component/web/webroute.go -- RouteDeps -->
+<!-- source: cmd/ze/hub/editor_adapter.go -- newFileEditorFactory -->
+<!-- source: cmd/ze/hub/service_web.go -- startWebServer -->
+
 #### A request names its editor
 
 With two editors on one server, a page of one must not change the configuration
