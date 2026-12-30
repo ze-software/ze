@@ -225,8 +225,10 @@ order. ADD-PATH
 destinations keep surviving source paths and withdraw only the departed source's
 advertised identifiers, including zero. Native VPN identity is preserved.
 A departure is decided by the same `bgp-rib` election as an owner withdrawal.
-Departure recovery remains owned until the destination operation completes or
-the plugin shuts down; ordinary command timeouts do not discard it. If the RIB
+Ze keeps each withdrawal, or its replacement, as owed until the client gets it or its
+session ends. A client that still loads its first table gets it when that table is
+complete, and delays nobody. A client that reads slowly gets it when it can, and delays
+the withdrawals toward the clients after it by a few seconds. If the RIB
 cannot establish truthful sent ownership, the affected destination session is
 reset rather than left with routes that should have been withdrawn. Recovery
 does not reset a destination that has already reconnected. A destination whose
@@ -238,6 +240,7 @@ destination.
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- sendDepartureBatch -->
 <!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- sendDepartureTo -->
 <!-- test: internal/component/bgp/plugins/rr/retired_target_settlement_test.go TestDepartureToRetiredTargetOwesNothing -->
+<!-- test: internal/component/bgp/reactor/departure_slow_client_test.go TestDepartureDoesNotWaitForTheFence, TestDepartureDoesNotWaitForASlowClient -->
 <!-- source: internal/component/bgp/plugins/rs/server_inventory.go -- appendOpaqueRecords, recordKey -->
 <!-- source: internal/component/bgp/plugins/rr/withdrawal.go -- walkVPNNLRIs -->
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- handleStateDown -->
@@ -493,7 +496,9 @@ Settling means each phase answers only once no departure recovery of the
 source is queued or running, no received UPDATE of the source is still being
 reflected, no page of stored routes that holds one of its routes is with the
 engine, and every revalidation relay `bgp-adj-rib-in` queued for `bgp-rr` when it changed
-the paths' eligibility has reached the engine. A client that takes no relay for 10
+the paths' eligibility has reached the engine. A departure is settled once it has reached
+the engine. The engine can then still owe the withdrawals to a client that loads its
+first table or reads slowly, and sends them later. A client that takes no relay for 10
 seconds is passed over, and gets its changes later. A phase whose work does not
 finish before the transaction's deadline fails, naming the peer, and the
 transaction rolls back. A prepare that expires keeps the work-specific cause

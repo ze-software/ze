@@ -304,7 +304,7 @@ func TestDepartureFollowsTheLastOutputOfItsSource(t *testing.T) {
 			require.NoError(t, engineEnd.Close())
 		})
 		var asked []uint64
-		rrFixtureFence(bridge, 0, nil, func(input rpc.UpdateRouteInput) { asked = append(asked, input.DestinationSession) })
+		rrFixtureFence(bridge, 0, func(input rpc.UpdateRouteInput) { asked = append(asked, input.DestinationSession) })
 		bridge.SetReady()
 		rr := &routeReflector{plugin: plugin, peers: make(map[peerIdentity]*peerState)}
 		source := rrOriginalFixture(t, "192.0.2.1", 701, 41)

@@ -4367,6 +4367,14 @@ candidate displaced the origin and the RIB selected it again during the wait.
 <!-- source: internal/component/bgp/reactor/origin_intake.go -- offerOriginBatch, offerOriginToPeer, withdrawOriginFromPeer -->
 
 Withdrawal keeps its completed command count, including a withheld withdrawal.
+A departure (`recovery-source` in `meta`) also counts the routes that a peer cannot take
+yet, because it is behind its replay fence or reads slowly. The result then has a warning
+that names the peer (`route.ErrWithdrawStillOwed`) and no failure. The engine sends those
+withdrawals, or their replacements, by itself, so the plugin MUST NOT send them again.
+<!-- source: internal/component/bgp/reactor/relay_recovery.go -- recoverNLRIBatch, joinDeparture -->
+<!-- test: internal/component/bgp/plugins/cmd/update/update_text_withheld_test.go TestHandleUpdateTextStillOwedDepartureIsDoneAndNamed -->
+<!-- test: internal/component/plugin/server/dispatch_update_result_test.go TestUpdateRouteAdmissionResultTransportParity -->
+
 Tagged and lifetime batches keep the original authenticated process token for
 later removal. A timer cannot substitute a same-name replacement. Command
 results preserve earlier receipts, warnings and completed counts if later work
@@ -8209,12 +8217,15 @@ operator command syntax stay unchanged.
 ### What a bound write waits for
 
 An `update-route` request that names its destination owner and session is written before
-it is answered. A request with a `replay-action` follows its own transaction instead, as
-above. What the others wait for first depends on the sent receipt:
+it is answered. There are two exceptions. A request with a `replay-action` follows its own
+transaction, as above. A departure (`recovery-source` in `meta`) waits for no earlier write,
+and can be answered while the engine still owes its withdrawals
+([mutating local-origin intake](#mutating-local-origin-intake)). What the others wait for
+first depends on the sent receipt:
 
 | The request | It waits for |
 |-------------|--------------|
-| Names no sent receipt | Everything that was queued earlier for that client, also what a hold keeps. The deadline of the request ends the wait, and what is left of the request is not written |
+| Names no sent receipt, and is no departure | Everything that was queued earlier for that client, also what a hold keeps. The deadline of the request ends the wait, and what is left of the request is not written |
 | Names a sent receipt | The earlier writes that can go out now, for 5 seconds at most. It is then written |
 
 A request that names a sent receipt does not wait for what the replay fence keeps. A

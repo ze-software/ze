@@ -1733,9 +1733,9 @@ func (a *reactorAPIAdapter) withdrawNLRIBatch(ctx context.Context, sel *selector
 	if batch.RecoverySource.IsValid() {
 		// RFC 4271 Section 6: select a survivor before admitting a withdrawal.
 		err := a.recoverNLRIBatch(ctx, &batch, peers, sender)
-		if err == nil || errors.Is(err, route.ErrWithdrawWithheld) {
+		if err == nil || errors.Is(err, route.ErrWithdrawStillOwed) {
 			output.Withdrawn = uint32(len(batch.NLRIs))
-		} //nolint:gosec // completed command count
+		} //nolint:gosec // command count, with the routes that the engine still owes
 		return err
 	}
 

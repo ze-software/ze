@@ -77,6 +77,13 @@ type adjRIBOut struct {
 	// owedSlab allocates the adjOutOwed records owed points at in chunks;
 	// cleared when owed drains past adjRIBOutOwedReclaimThreshold or on dropOwed.
 	owedSlab adjRIBOutOwedSlab
+	// departureLate says that a departure command ended its wait while this
+	// destination still owed its keys (joinDeparture). A later command does not
+	// wait again before the owed set was empty once: a full table is a hundred
+	// commands or more, and a wait for each would hold up the next client for
+	// minutes. Atomic, because a write that blocks in the socket can hold mu. A
+	// mark that is set just after the set emptied only spares one more wait.
+	departureLate atomic.Bool
 	// tombstones holds the keys of source-owned entries a write deleted
 	// outside a recovery decision, at a destination without ADD-PATH send:
 	// a candidate still in flight to this writer, or dropped on a generation
@@ -459,6 +466,7 @@ func (a *adjRIBOut) removeOwed(key adjOutKey, record *adjOutOwed) {
 	}
 	delete(a.owed, key)
 	if len(a.owed) == 0 {
+		a.departureLate.Store(false)
 		if a.peakOwed >= adjRIBOutOwedReclaimThreshold {
 			a.owed = nil
 			a.owedSlab.clear()
@@ -484,6 +492,7 @@ func (a *adjRIBOut) dropOwed() {
 		}
 	}
 	a.owed = nil
+	a.departureLate.Store(false)
 	a.owedSlab.clear()
 	a.peakOwed = 0
 }

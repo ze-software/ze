@@ -94,26 +94,30 @@ func fatalOrderAdjOutState(peer, source *Peer) (ownedRoutes, owedRecords int, op
 // TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission pauses recipient
 // outbound admission right before fwdBatchHandler executes admitRecovery's
 // dispatched batch. While paused after fatal Length 4097 rejection, the
-// recipient's Adj-RIB-Out route owner, open owed record, and bgp-rs's engine
-// source lease MUST all remain alive; only after unblocking outbound admission
-// does the withdrawal or alternate replacement reach recipient TCP and the last
-// source owner lease release.
+// recipient's Adj-RIB-Out MUST still name the invalid source, with an open owed
+// record, and no withdrawal has reached recipient TCP. Only after unblocking
+// outbound admission does the withdrawal or alternate replacement reach it.
 //
-// VALIDATES: RFC 4271 Section 6 owner-release ordering across admitRecovery on
-// both withdraw-only and alternate-best fatal extended-message teardowns.
-// PREVENTS: releasing the last invalid-route/advertisement owner or source
-// lease before outbound withdrawal or alternate-best admission completes.
-// MUTATION: return from recoverNLRIBatch or admitRecovery without waiting for
-// outbound admission to settle, or release the source lease before
-// sendDepartureRoutes in bgp-rs settleDepartureLocked: the while-paused
-// owner/lease assertions fail immediately.
+// VALIDATES: RFC 4271 Section 6, the advertisement to the recipient comes before
+// the invalid routes leave its Adj-RIB-Out, on both withdraw-only and
+// alternate-best fatal extended-message teardowns.
+// PREVENTS: an Adj-RIB-Out that drops the invalid route, or an owed record that
+// closes, before the withdrawal or the alternate is admitted.
+// MUTATION: delete the route from the recipient's Adj-RIB-Out when oweDeparture
+// owes it: the while-paused owner assertion fails immediately.
+//
+// The body also checks that bgp-rs holds its source lease during the pause and
+// releases it afterwards. That is Ze's own design and no requirement of an RFC.
+// The lease can end before the write to a client that reads slowly or loads its
+// first table, because the departure waits for a slow client for
+// departureJoinLimit at most and for a fenced one not at all (joinDeparture).
 //
 // RFC 8654 Section 5: "Similarly, any speaker that treats an improper BGP Extended
 // Message as a fatal error MUST follow the error-handling procedures of [RFC4271]."
 // RFC 4271 Section 6: "Before the invalid routes are deleted from the system, it
 // advertises, to its peers, either withdraws for the routes marked as invalid, or
 // the new best routes before the invalid routes are deleted from the system."
-// RFC requirement: RFC8654-5-4 positive -- on fatal Length 4097 teardown in route-server mode, recipient Adj-RIB-Out ownership, open recovery owed records and the final source lease stay held until admitRecovery completes outbound admission to recipient TCP, and release only afterward.
+// RFC requirement: RFC8654-5-4 positive -- on fatal Length 4097 teardown in route-server mode, while output toward the recipient is paused its Adj-RIB-Out still names the invalid source, a recovery owed record stays open and no withdrawal has reached it; afterwards the withdrawal or the alternate reaches recipient TCP and no owed record is left.
 func TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission(t *testing.T) {
 	for _, withAlternate := range []bool{false, true} {
 		name := "withdraw-no-survivor"
@@ -310,25 +314,29 @@ func TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission(t *testing.T) {
 }
 
 // TestRFC8654FatalLengthOrdinaryRIBHoldsSourceOwnerUntilSelectedOutput exercises
-// the ordinary BGP speaker path (bgp-rib alone, no bgp-rs). Pausing the
-// recipient's post-fatal SelectRoutes call proves that bgp-rib holds its final
-// source lease and the engine retains Adj-RIB-Out ownership until the outbound
-// withdrawal or alternate replacement completes.
+// the ordinary BGP speaker path (bgp-rib alone, no bgp-rs). While the
+// recipient's post-fatal SelectRoutes call is paused, its Adj-RIB-Out still
+// names the invalid source and recipient TCP has the original route and no
+// withdrawal. The withdrawal or the alternate reaches it afterwards.
 //
-// VALIDATES: RFC 4271 Section 6 owner-release ordering in ordinary BGP speaker
-// mode (without bgp-rs) on both withdraw-only and alternate-best fatal teardowns.
-// PREVENTS: bgp-rib releasing its source lease on peer DOWN before selected
-// outbound admission writes the withdrawal or replacement to the recipient.
-// MUTATION: omit beginDownSourceHold/finishDownSourceHold in bgp-rib
-// handleStructuredState: sourceReceiptRecordHeld drops to false while
-// SelectRoutes is still paused.
+// VALIDATES: RFC 4271 Section 6, the advertisement to the recipient comes before
+// the invalid route leaves its Adj-RIB-Out, in ordinary BGP speaker mode (without
+// bgp-rs) on both withdraw-only and alternate-best fatal teardowns.
+// PREVENTS: an Adj-RIB-Out that drops the invalid route on peer DOWN, before the
+// selected output writes the withdrawal or the replacement to the recipient.
+//
+// The body also checks that bgp-rib holds its source lease during the pause and
+// releases it afterwards. That is Ze's own design and no requirement of an RFC.
+// MUTATION of that part: omit beginDownSourceHold/finishDownSourceHold in
+// bgp-rib handleStructuredState, and sourceReceiptRecordHeld drops to false
+// while SelectRoutes is still paused.
 //
 // RFC 8654 Section 5: "Similarly, any speaker that treats an improper BGP Extended
 // Message as a fatal error MUST follow the error-handling procedures of [RFC4271]."
 // RFC 4271 Section 6: "Before the invalid routes are deleted from the system, it
 // advertises, to its peers, either withdraws for the routes marked as invalid, or
 // the new best routes before the invalid routes are deleted from the system."
-// RFC requirement: RFC8654-5-4 positive -- on fatal Length 4097 teardown in ordinary BGP speaker mode (bgp-rib without bgp-rs), recipient Adj-RIB-Out ownership and bgp-rib's final source lease stay held until SelectRoutes completes the outbound withdrawal or alternate replacement, and release only afterward.
+// RFC requirement: RFC8654-5-4 positive -- on fatal Length 4097 teardown in ordinary BGP speaker mode (bgp-rib without bgp-rs), while the selected output toward the recipient is paused its Adj-RIB-Out still names the invalid source and no withdrawal has reached it; afterwards the withdrawal or the alternate reaches recipient TCP and its Adj-RIB-Out no longer names the invalid source.
 func TestRFC8654FatalLengthOrdinaryRIBHoldsSourceOwnerUntilSelectedOutput(t *testing.T) {
 	for _, withAlternate := range []bool{false, true} {
 		name := "withdraw-no-survivor"

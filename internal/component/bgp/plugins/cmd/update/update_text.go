@@ -1770,6 +1770,13 @@ func dispatchNLRIGroups(ctx *plugindispatch.CommandContext, groups []bgptypes.NL
 				// route.ErrWithdrawWithheld.
 				var tb textbuf.Buffer
 				warnings = append(warnings, tb.Str("withdraw ").Str(group.Family.String()).Str(": ").Err(err).String())
+			case errors.Is(err, route.ErrWithdrawStillOwed):
+				// A departure toward a peer behind its replay fence, or one that
+				// reads slowly: the engine keeps the routes as owed and sends the
+				// result by itself. An error would make the forwarding plugin
+				// keep a debt that only the end of the peer's session clears.
+				var tb textbuf.Buffer
+				warnings = append(warnings, tb.Str("withdraw ").Str(group.Family.String()).Str(": ").Err(err).String())
 			case errors.Is(err, route.ErrNoPeersAcceptedFamily):
 				warnings = append(warnings, fmt.Sprintf("withdraw %v: %s", group.Family, err))
 				continue

@@ -382,6 +382,10 @@ func (rs *routeServer) settleDeparture(ctx context.Context, key workerKey) error
 	return rs.settleDepartureLocked(ctx, key)
 }
 
+// settleDepartureLocked sends what the source of key still owes to each target. A
+// target that fails stays owed and keeps the departure from no other one. The source
+// is released only when no target failed. The caller MUST hold the source actor's
+// nativeMu.
 func (rs *routeServer) settleDepartureLocked(ctx context.Context, key workerKey) error {
 	rs.mu.RLock()
 	actor := rs.peers[key]
@@ -401,7 +405,14 @@ func (rs *routeServer) settleDepartureLocked(ctx context.Context, key workerKey)
 		peerAddr := key.address.String()
 		var commands []departureCommand
 		commandsBuilt := false
+		var failed error
 		for _, target := range targets {
+			// A request that starts after the end of ctx would leave an unknown
+			// outcome at a client that was never asked. It stays owed instead.
+			if err := ctx.Err(); err != nil {
+				failed = errors.Join(failed, err)
+				break
+			}
 			rs.mu.RLock()
 			current := false
 			for targetKey, peer := range rs.peers {
@@ -417,12 +428,16 @@ func (rs *routeServer) settleDepartureLocked(ctx context.Context, key workerKey)
 					commandsBuilt = true
 				}
 				if err := rs.sendDepartureTo(ctx, peerAddr, owed, target, commands); err != nil {
-					return err
+					failed = errors.Join(failed, err)
+					continue
 				}
 			}
 			rs.mu.Lock()
 			delete(owed.targets, target)
 			rs.mu.Unlock()
+		}
+		if failed != nil {
+			return failed
 		}
 		rs.mu.Lock()
 		if actor.departure == owed {

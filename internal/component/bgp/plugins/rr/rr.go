@@ -739,11 +739,10 @@ func (rr *routeReflector) handleStateDown(source peerIdentity, generation uint64
 }
 
 // departureWorkers bounds how many sources' departures the route reflector
-// sends at once. The engine answers a departure request only once every owed
-// key is decided at every destination, so one source's full table, or one
-// destination slow to take its writes, holds its worker for as long as that
-// takes. Several workers keep that from holding every other source's
-// departure behind it, and the bound keeps a burst of downs from opening one
+// sends at once. The engine answers a departure request when every owed key is
+// decided, or after a few seconds when a client is slow, so one source's full
+// table, or many slow clients, hold a worker for a while. Several workers keep
+// that from holding every other source's departure behind it, and the bound keeps a burst of downs from opening one
 // recovery per source against the engine at once.
 const departureWorkers = 8
 
@@ -848,16 +847,16 @@ func (group withdrawalGroup) command(prefixes []string) string {
 // family, wire form and ADD-PATH, at most withdrawalBatchSize routes per
 // request to bound command length.
 //
-// It asks one peer after the other, and a peer behind its replay fence does not answer
-// before the fence falls. So those come last, after the other peers of every batch
-// (fencedLast).
+// It asks one peer after the other. For a peer behind its replay fence, or one that reads
+// slowly, the engine keeps the routes as owed and answers with a warning. Such a peer is
+// no failure, and it gets every request as the others do.
 //
 // A peer that fails keeps the departure from no other one. Its debt ends with its
 // session, and the settlement after that removes the source's rows without another
 // send (noteTargetOutputFailure).
 func (rr *routeReflector) sendPeerDown(ctx context.Context, source peerIdentity, work departureWork) error {
 	var failed error
-	for _, batch := range rr.fencedLast(work.batches) {
+	for _, batch := range work.batches {
 		failed = errors.Join(failed, rr.sendDepartureBatch(ctx, source, batch))
 	}
 	return failed
@@ -875,9 +874,13 @@ func (rr *routeReflector) sendDepartureBatch(ctx context.Context, source peerIde
 }
 
 // sendDepartureTo sends requests to target, and ends at the first one whose outcome target
-// owes.
+// owes. Once ctx is over it sends nothing more and returns the error of ctx, and target owes
+// nothing for that, because the engine was never asked. The caller MUST keep the departure.
 func (rr *routeReflector) sendDepartureTo(ctx context.Context, source peerIdentity, target peerTarget, requests []departureRequest) error {
 	for _, request := range requests {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		err := rr.recoverRouteSel(ctx, target, request.command, source, request.owner, request.generation)
 		if err == nil {
 			continue

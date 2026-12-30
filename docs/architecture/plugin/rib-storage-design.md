@@ -1417,16 +1417,18 @@ RS drains the departed source's workers and submits its existing native/text
 withdrawal batches with the source address alone. RR submits its peer-down
 withdrawal batches the same way. Each plugin sends its departures on a fixed
 set of long-lived departure workers (`departureWorkers`, 8), taking sources in
-the order they went down. The engine answers a departure command only once
-every owed key is decided at every destination, so one source's full table, or
-one destination slow to take its writes, holds a worker that long; the other
+the order they went down. The engine answers a departure command when every owed
+key is decided, or with a warning when a client cannot take its withdrawals yet:
+at once for a client behind its replay fence, and after 5 seconds, or half of the
+time that the request has left, for one that reads slowly
+([a departure and a client that cannot take it yet](#reflector-optional-replay-reads-and-current-replay-obligations)).
+So one source's full table, or many slow clients, hold a worker for a while; the other
 workers keep that from holding every other source's departure behind it. One
 source's departures never run concurrently: a source that goes down again
 waits for its running departure. The event handler only queues a departure,
 merging it into one of the same source still waiting, so it never blocks event
 delivery. RR forwards an UPDATE on the event delivery goroutine or in the lane
-of its source, and its departure worker waits for the earlier forwards of that source
-([a departure and a client behind its fence](#reflector-optional-replay-reads-and-current-replay-obligations)).
+of its source, and its departure worker waits for the earlier forwards of that source.
 Both apply the same retention filter first: a
 family `bgp-gr` still retains for the source (GR or LLGR) is left out of the
 batches, because the RIB owns those routes and their eventual purge. No received-message cut
@@ -5404,28 +5406,54 @@ one. Its own lane can hold a withdrawal that the inventory has applied already, 
 departure does not name that route. So the clients keep the routes of a source that left
 UPDATEs in its lane until the lane is empty.
 
-*A departure and a client behind its fence.* A departure asks one client after the other,
-and the engine holds the withdrawal toward a client behind its replay fence until the fence
-falls. So `sendPeerDown` sends to the clients that still owe their readiness report last,
-after the other clients of every batch (`fencedLast`), and gives a client the whole batch
-before it goes on. A request has 30 seconds. When they run out, the engine still decides the
-routes of that request after the fence fell. The reflector does not know that, so:
+*A departure and a client that cannot take it yet.* `bgp-rr` and `bgp-rs` ask the engine
+for one client after the other, and give a client the whole departure before they go on.
+When a source went down again before its departure was sent, `bgp-rr` sends the merged
+departure batch by batch: each client gets the older batch before any gets the newer one.
+The engine first notes each route as owed on the session of the client. The recovery worker
+of that session then writes the replacement or the withdrawal, whatever becomes of the
+request. The answer depends on the client:
 
-| After the time ran out | Until when |
-|------------------------|------------|
-| The other requests of the departure, each with up to 1000 routes, are not sent to that client | It keeps those routes until its session ends |
-| The outcome is owed on the session of that client. A departure that starts later is held back from every client, and purges, source-policy phases, validation relays and repeats are refused or wait | The session of that client ends |
+| Client | When the engine answers | Answer |
+|--------|-------------------------|--------|
+| It takes the withdrawals | They are written | Done |
+| Behind its replay fence, or in its initial sync | At once | Done, with the warning `route.ErrWithdrawStillOwed` |
+| It reads slowly | After 5 seconds, or half of the time that the request has left. At once for the next requests, until nothing is owed to the client (`adjRIBOut.departureLate`) | Done, with the same warning |
 
-Two cases are not covered. The reflector sees its own report only, while the fence can wait
-for `bgp-rib` or another owner too, and a first run that failed clears the flag while the
-fence is still up. A client in that state keeps its place, and the clients after it wait for
-up to 30 seconds. And a fenced client holds the departure worker that reached it: when more
-than eight sources go down in that time, the ninth waits for a worker.
-<!-- source: internal/component/bgp/plugins/rr/departure_wait.go -- sendDeparture, fencedLast -->
+The warning is no debt. The plugin has nothing to send again: it sends the client the other
+requests of the departure, each with up to 1000 routes, and later departures, purges and
+source-policy phases go on. So a settlement can succeed while a fenced client still has the
+routes. From then on the engine alone owes that client its withdrawals, on the session of
+the client, and `request quiesce` still waits for them.
+
+The 5 seconds start only after the engine could take the table of the client. A write that
+blocks in the socket of the client can hold that table, at most for the write deadline of
+the session, which then ends (`ze.fwd.write.deadline`, 30 seconds by default).
+
+A purge of the source's rows can therefore run before a client's withdrawals are decided.
+Without ADD-PATH the owed record names the route itself. With ADD-PATH the worker reads the
+identifiers from the rows that `bgp-rib` recorded as sent, and a purge that removes such a
+row withdraws the path itself, by its sent receipt, which passes the fence. A withdrawal
+that the worker had prepared before then finds no path and writes nothing.
+
+A failure is still a debt when nobody knows what the engine did: a lost connection, a
+refusal without a type, or a deadline before the routes were noted. Then `bgp-rr` sends that
+client nothing more of the departure. Until the session of that client ends, the debt holds
+back the later departures toward every client, and the settlements
+(`noteTargetOutputFailure`, `unsettledWork`). A client that was never asked, because the time
+of the settlement was over, has no such debt: the departure stays owed as a whole
+(`departureOwed`), and the next settlement that can run sends it. `bgp-rs` keeps the client owed and still sends the
+departure to the others (`settleDepartureLocked`). It keeps the source until no client is owed.
+<!-- source: internal/component/bgp/reactor/relay_recovery.go -- recoverNLRIBatch, joinDeparture, departureJoinTime -->
+<!-- source: internal/component/bgp/plugins/rr/departure_wait.go -- sendDeparture -->
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- sendPeerDown, sendDepartureBatch, sendDepartureTo -->
-<!-- source: internal/component/bgp/reactor/forward_pool.go -- overflowItemHeld -->
-<!-- source: pkg/plugin/rpc/cancel.go -- CancellableRequestTimeout -->
-<!-- test: internal/component/bgp/plugins/rr/forward_ended_source_test.go TestEndedSourceHoldsUpNoOtherEvent, TestFencedClientHoldsBackNoOtherClient -->
+<!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- settleDepartureLocked -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- overflowItemHeld, fwdWriteDeadlineDefault -->
+<!-- test: internal/component/bgp/reactor/departure_slow_client_test.go TestDepartureDoesNotWaitForTheFence, TestDepartureDoesNotWaitForASlowClient, TestDepartureJoinTime, TestPurgeBeforeAFencedAddPathDeparture -->
+<!-- test: internal/component/bgp/plugins/rr/forward_ended_source_test.go TestEndedSourceHoldsUpNoOtherEvent, TestFencedClientHoldsBackNoOtherClient, TestFencedClientLeavesNoDebt -->
+<!-- source: internal/component/bgp/plugins/rr/output_obligation.go -- noteTargetOutputFailure, reconcileOriginalDepartures -->
+<!-- test: internal/component/bgp/plugins/rr/target_debt_test.go TestSettlementOutOfTimeChargesOnlyTheClientItAsked -->
+<!-- test: internal/component/bgp/plugins/rs/departure_alloc_test.go TestSettleDepartureMultiTargetDeterministicAndRetry -->
 
 The first run opens no more lanes once it ended, however it ended (`oweReplay`). A replay
 that is not repeated is never reported, and one that is owed can stay so for as

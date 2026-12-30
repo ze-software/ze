@@ -988,8 +988,10 @@ departed source owns the destination's entry through a session that is no
 longer current. Where another source, the source's reconnected session, or
 nobody owns it, nothing is owed, so an old DOWN never overwrites a newer route.
 The departure's owe adds the departed source to the excluded set, and the
-departure waits on every record it owed; canceling the wait stops only the
-waiter. A departure names only what its source still offered. A source can
+departure waits a short time for the records it owed (`joinDeparture`). It does not
+wait for a client behind its replay fence, and for at most 5 seconds for one that reads
+slowly. It then answers with a warning, `route.ErrWithdrawStillOwed`. The end of the
+wait stops only the waiter: the worker still decides the records. A departure names only what its source still offered. A source can
 withdraw a route and close its session before a forwarder passes the withdrawal
 on. The engine then still applies the withdrawals of that UPDATE, and refuses its
 announcements (`withdrawAfterSourceEnd`). It takes back only a slot that this

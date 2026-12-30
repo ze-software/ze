@@ -292,11 +292,10 @@ func (rs *routeServer) takeWithdrawalEntriesLocked(source string, owner, connect
 }
 
 // departureWorkers bounds how many sources' departures the route server sends
-// at once. The engine answers a departure request only once every owed key is
-// decided at every destination, so one source's full table, or one
-// destination slow to take its writes, holds its worker for as long as that
-// takes. Several workers keep that from holding every other source's
-// departure behind it, and the bound keeps a burst of downs from opening one
+// at once. The engine answers a departure request when every owed key is
+// decided, or after a few seconds when a client is slow, so one source's full
+// table, or many slow clients, hold a worker for a while. Several workers keep
+// that from holding every other source's departure behind it, and the bound keeps a burst of downs from opening one
 // recovery per source against the engine at once.
 const departureWorkers = 8
 

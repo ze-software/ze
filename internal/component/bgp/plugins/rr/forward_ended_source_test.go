@@ -10,6 +10,7 @@ import (
 	"errors"
 	"maps"
 	"net"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -46,11 +47,11 @@ func rrUpdateEvent(t *testing.T, source peerIdentity, receipt, msgID uint64, oct
 			RawBytes: body, AttrsWire: attributes, WireUpdate: update}}
 }
 
-// rrFixtureFence answers each departure request at once, except one toward session. As the
-// engine does for a client behind its replay fence, it holds that one until fence is closed
-// or the time of the request is over. answered gets every request that was not refused.
-func rrFixtureFence(bridge *rpc.DirectBridge, session uint64, fence <-chan struct{}, answered func(rpc.UpdateRouteInput)) {
-	bridge.SetDispatchRPC(func(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+// rrFixtureFence answers each departure request at once. As the engine does for a client
+// behind its replay fence, it answers one toward session with the warning that the routes
+// are still owed. answered gets every request.
+func rrFixtureFence(bridge *rpc.DirectBridge, session uint64, answered func(rpc.UpdateRouteInput)) {
+	bridge.SetDispatchRPC(func(_ context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
 		if result, handled, err := rrFixtureLeaseRPC(method, params); handled {
 			return result, err
 		}
@@ -61,31 +62,30 @@ func rrFixtureFence(bridge *rpc.DirectBridge, session uint64, fence <-chan struc
 		if err := json.Unmarshal(params, &input); err != nil {
 			return nil, err
 		}
-		if input.DestinationSession == session {
-			select {
-			case <-fence:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-		}
 		answered(input)
-		return json.Marshal(rpc.UpdateRouteOutput{Withdrawn: 1})
+		output := rpc.UpdateRouteOutput{Withdrawn: 1}
+		if input.DestinationSession == session {
+			output.Warnings = []string{"withdraw ipv4/unicast: withdrawal not sent yet"}
+		}
+		return json.Marshal(output)
 	})
 }
 
 // VALIDATES: one source leaves 70 UPDATEs whose forwards wait for the replay fence of a
 // client. The handler takes each at once, and an UPDATE of another source after them is
-// handled and reflected at once. A third source goes down then, and its routes are taken
-// from every client without a fence at once. The handler does not wait either once the first
-// replay of the client ended with no report. A settlement meanwhile ends when its own time
-// does. When the fence falls, the engine has got every UPDATE once and in its order, and a
-// settlement succeeds.
+// handled and reflected at once. A third source goes down then, and the engine is asked at
+// once to take its routes from every client, the one behind the fence included. The engine
+// holds the last of these requests for five seconds, and meanwhile the handler takes the
+// next events at once, although the first replay of the client ended with no report. A
+// settlement meanwhile ends when its own time does. When the fence falls, the engine has got
+// every UPDATE once and in its order, and a settlement succeeds.
 // PREVENTS: a reflector that reflects nothing, and neighbors whose state it does not take,
 // for 30 seconds times the UPDATEs of a source that went away. Also clients that keep the
 // routes of a dead neighbor for that time.
-// METHOD: like the engine, the forward of an ended source and a withdrawal toward the client
-// answer when the fence falls or when their time is over. The clock of the bubble moves only
-// while every goroutine waits.
+// METHOD: like the engine, the forward of an ended source answers when the fence falls or
+// when its time is over, and a departure toward the client answers at once with a warning.
+// The last request of the departure is held whichever client it names, as for one that reads
+// slowly. The clock of the bubble moves only while every goroutine waits.
 func TestEndedSourceHoldsUpNoOtherEvent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		pluginEnd, engineEnd := net.Pipe()
@@ -112,9 +112,14 @@ func TestEndedSourceHoldsUpNoOtherEvent(t *testing.T) {
 			return rpc.CompletedCachedWrite(input.DeadlineMS, nil), nil
 		})
 		const fencedSession = uint64(142)
-		var withdrawnAt []uint64 // the sessions that the routes of leaving were taken from
-		rrFixtureFence(bridge, fencedSession, fence, func(input rpc.UpdateRouteInput) {
+		var withdrawnAt []uint64  // the sessions that the routes of leaving were taken from
+		var answered atomic.Int32 // how many of these requests the engine has answered
+		rrFixtureFence(bridge, fencedSession, func(input rpc.UpdateRouteInput) {
 			withdrawnAt = append(withdrawnAt, input.DestinationSession)
+			if len(withdrawnAt) == 3 {
+				time.Sleep(5 * time.Second)
+			}
+			answered.Add(1)
 		})
 		bridge.SetReady()
 
@@ -154,7 +159,7 @@ func TestEndedSourceHoldsUpNoOtherEvent(t *testing.T) {
 		require.NoError(t, host.handleStructuredEvents([]any{&rpc.StructuredEvent{EventType: rpc.EventKindState, State: rpc.SessionStateDown,
 			PeerAddress: leaving.address.String(), PeerOwner: leaving.owner, ConnectionID: leaving.connection, SessionGeneration: 7}}))
 		synctest.Wait()
-		require.ElementsMatch(t, []uint64{141, 143}, withdrawnAt, "the clients without a fence lose the routes of the neighbor that went down")
+		require.ElementsMatch(t, []uint64{141, 143, fencedSession}, withdrawnAt, "the engine is asked for every client of the neighbor that went down")
 		require.Zero(t, time.Since(begin), "the departure waited for the fence of the client")
 
 		rr.mu.Lock()
@@ -164,7 +169,8 @@ func TestEndedSourceHoldsUpNoOtherEvent(t *testing.T) {
 		require.NoError(t, host.handleStructuredEvents([]any{rrUpdateEvent(t, other, 73, live+1, 201)}))
 		synctest.Wait()
 		require.Equal(t, []uint64{live, live + 1}, ofLive)
-		require.Zero(t, time.Since(begin), "the handler waited for the backlog of the ended source")
+		require.Zero(t, time.Since(begin), "the handler waited for the backlog of the ended source, or for the departure")
+		require.EqualValues(t, 2, answered.Load(), "the engine still holds a request of the departure")
 
 		const limit = 20 * time.Second
 		settle, cancel := context.WithTimeout(t.Context(), limit)
@@ -178,16 +184,16 @@ func TestEndedSourceHoldsUpNoOtherEvent(t *testing.T) {
 		require.NoError(t, host.settleEvents(again))
 		require.Equal(t, limit, time.Since(begin), "nothing waits once the fence fell")
 		require.Equal(t, want, ofEnded)
-		require.ElementsMatch(t, []uint64{141, 143, fencedSession}, withdrawnAt, "each client lost the routes once")
+		require.ElementsMatch(t, []uint64{141, 143, fencedSession}, withdrawnAt, "each client was asked once")
+		require.EqualValues(t, 3, answered.Load())
 	})
 }
 
-// VALIDATES: a source went down twice before a worker took it. Its two departures reach every
-// client without a fence, with all their parts, while the client that both name first is
-// behind its replay fence. That client gets all of them when the fence falls, the older
-// departure first. When the fence is up and the readiness report is not owed anymore, the
-// client keeps its place: the clients before it still get everything, and those after it
-// wait.
+// VALIDATES: a source went down twice before a worker took it. The engine is asked at once
+// for both departures, with all their parts and the older one first, toward every client,
+// also while the client that both name first is behind its replay fence, whether its
+// readiness report is still owed or the fence outlives the report. That client owes nothing
+// afterwards.
 // PREVENTS: clients that keep the routes of a dead neighbor because another client loads its
 // first table.
 func TestFencedClientHoldsBackNoOtherClient(t *testing.T) {
@@ -222,9 +228,8 @@ func TestFencedClientHoldsBackNoOtherClient(t *testing.T) {
 					require.NoError(t, plugin.Close())
 					require.NoError(t, engineEnd.Close())
 				})
-				fence := make(chan struct{})
 				got := make(map[uint64][]string)
-				rrFixtureFence(bridge, fencedSession, fence, func(input rpc.UpdateRouteInput) {
+				rrFixtureFence(bridge, fencedSession, func(input rpc.UpdateRouteInput) {
 					got[input.DestinationSession] = append(got[input.DestinationSession], input.Command)
 				})
 				bridge.SetReady()
@@ -234,38 +239,74 @@ func TestFencedClientHoldsBackNoOtherClient(t *testing.T) {
 				rrFixtureStart(t, rr, after, 0, 7, afterSession)
 				rr.peers[fenced].awaitingSessionReady = test.awaiting
 
-				// The order is that of a map in production, so it can be any.
-				first := []peerTarget{{identity: before, session: beforeSession}, {identity: fenced, session: fencedSession}, {identity: after, session: afterSession}}
-				if test.awaiting {
-					first[0], first[1] = first[1], first[0]
-				}
-				work := departureWork{batches: []departureBatch{{entries: older, targets: first},
+				work := departureWork{batches: []departureBatch{
+					{entries: older, targets: []peerTarget{{identity: fenced, session: fencedSession}, {identity: before, session: beforeSession}, {identity: after, session: afterSession}}},
 					{entries: newer, targets: []peerTarget{{identity: fenced, session: fencedSession}, {identity: after, session: afterSession}}}}}
 				begin := time.Now()
-				sent := make(chan error, 1)
-				go func() { sent <- rr.sendPeerDown(t.Context(), source, work) }()
-				synctest.Wait()
-				require.ElementsMatch(t, olderCommands, got[beforeSession])
-				require.Empty(t, got[fencedSession])
-				if test.awaiting {
-					require.Len(t, got[afterSession], 3)
-				} else {
-					require.Empty(t, got[afterSession])
-				}
+				require.NoError(t, rr.sendPeerDown(t.Context(), source, work))
 				require.Zero(t, time.Since(begin))
-
-				close(fence)
-				require.NoError(t, <-sent)
 				for _, session := range []uint64{fencedSession, afterSession} {
 					require.Len(t, got[session], 3)
 					require.ElementsMatch(t, olderCommands, got[session][:2])
 					require.Equal(t, newerCommand, got[session][2])
 				}
-				require.Len(t, got[beforeSession], 2)
-				require.Zero(t, time.Since(begin))
+				require.ElementsMatch(t, olderCommands, got[beforeSession])
+				require.NoError(t, rr.unsettledWork())
 			})
 		})
 	}
+}
+
+// VALIDATES: two sources go down one after the other while a client is behind its replay
+// fence. The engine is asked for both departures toward that client and toward another one,
+// at once. A settlement then succeeds, and both sources are gone.
+// PREVENTS: a client that loads its first table and stops every later departure, purge and
+// policy phase toward all clients until its session ends.
+func TestFencedClientLeavesNoDebt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pluginEnd, engineEnd := net.Pipe()
+		bridge := rpc.NewDirectBridge()
+		plugin := sdk.NewWithConn("rr-fenced-no-debt", rpc.NewBridgedConn(pluginEnd, bridge))
+		t.Cleanup(func() {
+			require.NoError(t, plugin.Close())
+			require.NoError(t, engineEnd.Close())
+		})
+		const fencedSession, otherSession = uint64(142), uint64(143)
+		asked := make(map[uint64]int)
+		rrFixtureFence(bridge, fencedSession, func(input rpc.UpdateRouteInput) { asked[input.DestinationSession]++ })
+		bridge.SetReady()
+		host := newRRHost(plugin, t.Context())
+		rr := host.forInstance("")
+		defer func() {
+			host.stopDown()
+			rr.forwardDispatch.stop()
+			rr.stopDepartures()
+		}()
+		first := rrOriginalFixture(t, "192.0.2.1", 701, 41)
+		fenced := rrOriginalFixture(t, "192.0.2.2", 702, 42)
+		other := rrOriginalFixture(t, "192.0.2.3", 703, 43)
+		second := rrOriginalFixture(t, "192.0.2.4", 704, 44)
+		rrFixtureStart(t, rr, first, 71, 7, 141)
+		rrFixtureStart(t, rr, fenced, 0, 7, fencedSession)
+		rrFixtureStart(t, rr, other, 0, 7, otherSession)
+		rrFixtureStart(t, rr, second, 74, 7, 144)
+		rrOriginalWire(t, rr, first, 71, 80, rrAddPathUpdate(t, nil, []byte{0x40, 1, 1, 0}, []byte{0, 0, 0, 11, 8, 10}))
+		rrOriginalWire(t, rr, second, 74, 81, rrAddPathUpdate(t, nil, []byte{0x40, 1, 1, 0}, []byte{0, 0, 0, 12, 8, 11}))
+		rr.peers[fenced].awaitingSessionReady = true
+
+		begin := time.Now()
+		for i, source := range []peerIdentity{first, second} {
+			rr.handleStateDown(source, 7)
+			synctest.Wait()
+			require.Equal(t, i+1, asked[fencedSession])
+			require.Equal(t, i+1, asked[otherSession])
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			require.NoError(t, host.settleEvents(ctx))
+			cancel()
+			require.NotContains(t, rr.peers, source)
+		}
+		require.Zero(t, time.Since(begin))
+	})
 }
 
 // VALIDATES: bgp-rr is removed while its event handler waits for a forward. The forward

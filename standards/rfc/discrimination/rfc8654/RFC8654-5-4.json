@@ -70,22 +70,22 @@
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go::TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission",
     "unit-sha": "a9fc4309ef9c1f9a",
-    "claim-sha": "25a9b7c0b4ef05bc",
+    "claim-sha": "f46695744e820a59",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/relay_recovery.go::oweDeparture",
     "producer-sha": "ce2ee19008eb665e",
-    "break": "line 568: \"record.exclude(departed)\" -\u003e \"record.exclude(departed); delete(table.routes, key)\""
+    "break": "line 818: \"record.exclude(departed)\" -\u003e \"record.exclude(departed); delete(table.routes, key)\""
   },
   {
     "rid": "RFC8654-5-4",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go::TestRFC8654FatalLengthOrdinaryRIBHoldsSourceOwnerUntilSelectedOutput",
     "unit-sha": "66a2e97e0bb061e0",
-    "claim-sha": "9ba83196f6db3ebd",
+    "claim-sha": "b0d336c7c6692684",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rib/rib_source_lease.go::settleReceipts",
-    "producer-sha": "2358164bee0a3a39",
-    "break": "line 324: \"err := s.manager.selectedDispatch.sourceReleaseReady(active)\" -\u003e \"err := error(nil); _ = active\""
+    "producer": "internal/component/bgp/reactor/reactor_notify.go::notifyPeerClosed",
+    "producer-sha": "e1eee9f25e340131",
+    "break": "line 289: \"r.closeImportObservation(peer, closed.connectionID)\" -\u003e \"r.closeImportObservation(peer, closed.connectionID); for _, other := range *r.peerList.Load() { if other != peer { other.adjOut.mu.Lock(); clear(other.adjOut.routes); other.adjOut.mu.Unlock() } }\""
   },
   {
     "rid": "RFC8654-5-4",

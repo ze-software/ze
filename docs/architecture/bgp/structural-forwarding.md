@@ -134,8 +134,9 @@ did not name the path either. The engine covers this case itself. A live forward
 leaves a withdrawal to the relay marks the session (`noteRemovalLeft`). Such a session
 is over for good once its end was delivered to every process and no process holds a
 source lease on it. The engine then withdraws what each client still holds from it
-(`withdrawForgotten`), through the client's queue, without waiting for the store. A
-session that Graceful Restart retains keeps its lease, so its routes stay. A forwarder
+(`withdrawForgotten`), through the client's queue, without waiting for the store. It
+leaves out a route that the departure still owes to a client without ADD-PATH, because
+the departure takes that one back (`departureTakes`). A session that Graceful Restart retains keeps its lease, so its routes stay. A forwarder
 that retains routes of an ended session MUST therefore hold the lease, as `bgp-rs` and
 `bgp-rr` do. The stop of a forwarder's own process is no such end: its leases go, and
 the routes stay at the clients.
@@ -155,7 +156,8 @@ the paths that they restore.
 <!-- source: internal/component/bgp/plugins/rs/server_validation.go -- nameRemovedPath, relayValidationPath -->
 <!-- source: internal/component/bgp/plugins/rr/validation.go -- nameRemovedPath, removesPath -->
 <!-- source: internal/component/bgp/reactor/relay_retire_original.go -- queueEndedRemoval -->
-<!-- source: internal/component/bgp/reactor/forgotten_session.go -- noteRemovalLeft, takeForgotten, withdrawForgotten -->
+<!-- source: internal/component/bgp/reactor/forgotten_session.go -- noteRemovalLeft, takeForgotten, withdrawForgotten, departureTakes -->
+<!-- test: internal/component/bgp/reactor/forgotten_session_test.go TestForgottenSessionLeavesOwedRoutesToTheDeparture -->
 <!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- rememberRelayResult, settledOutsidePolicyChange -->
 <!-- source: internal/core/bgp/ribevents/replay.go -- SupersededPolicy -->
 <!-- test: internal/component/bgp/reactor/removed_path_relay_test.go TestRemovedPathIsWithdrawnFromTheClient, TestEndedRemovalStopsAtItsMessage -->
@@ -805,11 +807,14 @@ All selected paths and post-policy sections share one final writer admission
 and completion. The writer decides each owed key under `writeMu` against its
 record, epoch and movers and those causal receipts; a key whose question
 changed is left owed or owed again with the lost source excluded, never
-dropped, and unrelated output cancels no decision. RS's joined lifecycle owns that work without a command-expiry timer.
+dropped, and unrelated output cancels no decision. The destination's session owns that
+work, not the departure command: the command answers with a warning when a client is
+behind its replay fence or reads slowly, and the worker decides the keys later
+([a departure and a client that cannot take it yet](../plugin/rib-storage-design.md#reflector-optional-replay-reads-and-current-replay-obligations)).
 Hard ownership or writer failures retire the affected destination session
 instead of leaving stale advertisements installed. Sent callbacks stay
 asynchronous. See [sent recovery ordering](../plugin/rib-storage-design.md#source-down-replacement-and-sent-ordering).
-<!-- source: internal/component/bgp/reactor/relay_recovery.go -- recoverNLRIBatch, oweDeparture, recoveryAdmission.admit -->
+<!-- source: internal/component/bgp/reactor/relay_recovery.go -- recoverNLRIBatch, joinDeparture, oweDeparture, recoveryAdmission.admit -->
 
 FlowSpec uses the same gate with a full native NLRI key rather than a CIDR
 prefix. Its selecting RIB publishes per-path generation and authorization after

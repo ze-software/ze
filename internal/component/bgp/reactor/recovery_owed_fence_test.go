@@ -70,7 +70,7 @@ func (rail *owedRail) departure(t *testing.T, source netip.Addr, owner uint64, p
 		RecoveryGeneration: adjOutEverySession,
 		NLRIs:              []nlri.NLRI{nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix(prefix), 0, false)}}
 	done := make(chan error, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*departureJoinLimit)
 	go func() {
 		defer cancel()
 		done <- (&reactorAPIAdapter{r: rail.r}).recoverNLRIBatch(ctx, &batch,

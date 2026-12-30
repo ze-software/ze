@@ -70,10 +70,12 @@ func (lease *sourceReceiptLease) retains() bool {
 }
 
 // withdrawForgotten takes from every client the routes that it still holds from the
-// ended session of record. Only the withdrawals that the session left to a relay can be
-// among them: the departure of the source has settled every other route before its
-// forwarder released the lease. A route that a process selected is that process's to
-// take back.
+// ended session of record: those whose withdrawal the session left to a relay. A client
+// that is behind its replay fence, or that reads slowly, can also hold routes that the
+// departure of the source still owes to it, because the forwarder releases its lease
+// without waiting for such a client (joinDeparture). The departure takes those back, so
+// they are left out where its record names the route (departureTakes). A route that a
+// process selected is that process's to take back.
 //
 // The withdrawals take their place in the queue of each client, and the worker reads
 // the client's table again (endedWithdrawals). So a version of a later session stays,
@@ -112,8 +114,33 @@ func withdrawForgotten(record *sourceReceiptRecord) {
 	}
 }
 
+// departureTakes reports whether the owed record of key takes back the path of owner,
+// which the client holds: a departure owes the key and covers the session of owner. Every
+// election of the record then leaves that session out, so the client gets another route or
+// the withdrawal, also when the source withdrew the route itself before it ended. A record
+// that another cause owes proves nothing about that session. Neither does one toward an
+// ADD-PATH client: it names the prefix, and the RIB that names its paths can have dropped
+// this one.
+//
+// The caller MUST hold a.mu, and owner MUST have a source.
+func (a *adjRIBOut) departureTakes(key adjOutKey, owner adjOutPath) bool {
+	if key.addPath {
+		return false
+	}
+	record := a.owed[key]
+	if record == nil {
+		return false
+	}
+	exclusion, excluded := record.exclusionOf(owner.source.sourceOwner)
+	if !excluded {
+		return false
+	}
+	return exclusion.departed >= owner.generation
+}
+
 // pathsOfReceipt answers the routes that the client of session holds from the source
 // session receipt, as that source named them, and the last UPDATE that sent one of them.
+// It leaves out those that a departure takes back (departureTakes).
 func (a *adjRIBOut) pathsOfReceipt(session *Session, receipt uint64) (paths []endedPath, last uint64) {
 	receipts := map[uint64]struct{}{receipt: {}}
 	a.mu.Lock()
@@ -123,6 +150,9 @@ func (a *adjRIBOut) pathsOfReceipt(session *Session, receipt uint64) (paths []en
 	}
 	for key, entry := range a.routes {
 		if !entry.retainedBy(receipts) {
+			continue
+		}
+		if a.departureTakes(key, entry.owner) {
 			continue
 		}
 		path := endedPath{path: key.path, addPath: entry.owner.addPath}

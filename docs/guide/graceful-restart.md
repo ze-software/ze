@@ -608,8 +608,10 @@ change which families that DOWN withdraws. Each handler then queues the routes
 left over on its plugin's departure workers and returns without waiting.
 Up to eight workers send departures to the engine, taking sources in the order
 they went down, so a source whose departure the engine is slow to complete
-holds back only its own worker. One source's departures are sent one at a
-time, and a source that goes down again before its waiting departure was sent
+holds back only its own worker. A client that still loads its first table delays no
+other client. One that reads slowly delays the clients after it by a few seconds. The
+engine keeps the withdrawals of both as owed, and sends them when the client can take
+them. One source's departures are sent one at a time, and a source that goes down again before its waiting departure was sent
 is merged into it. At shutdown each plugin cancels its outstanding departure
 requests, then stops the workers once they have handled every queued
 departure; a plugin that never queued a departure has no workers to stop.

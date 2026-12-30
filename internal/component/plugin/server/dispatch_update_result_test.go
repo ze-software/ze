@@ -79,6 +79,9 @@ func TestUpdateRouteAdmissionResultTransportParity(t *testing.T) {
 				{name: "warning", response: &plugin.Response{Status: plugin.StatusWarning,
 					Data: plugin.Map{"message": "no negotiated BGP peer"}},
 					want: rpc.UpdateRouteOutput{Warnings: []string{"no negotiated BGP peer"}}},
+				{name: "still-owed departure", response: &plugin.Response{Status: plugin.StatusDone,
+					Data: &plugin.RouteResult{Withdrawn: 2, Warnings: []string{"withdrawal not sent yet"}}},
+					want: rpc.UpdateRouteOutput{Withdrawn: 2, Warnings: []string{"withdrawal not sent yet"}}},
 			} {
 				t.Run(test.name, func(t *testing.T) {
 					d := dispatch.NewDispatcher()

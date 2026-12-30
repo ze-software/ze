@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // VALIDATES: a replay whose End-of-RIB request or report was refused, or had no answer
@@ -172,4 +174,84 @@ func TestFailedDepartureReachesTheOtherClients(t *testing.T) {
 	}
 	require.ErrorContains(t, rr.sendDepartureBatch(t.Context(), source, work), "no writer receipt")
 	require.Equal(t, []uint64{retiredTargetSession, liveTargetSession, liveTargetSession}, reached())
+}
+
+// VALIDATES: a settlement sends a departure that was held back, and the first client that it
+// asks uses all of its time. Only that client owes an output of unknown outcome. The
+// departure stays owed, and the settlement after the end of that client's session sends it
+// to the other client.
+// PREVENTS: healthy clients that must reset their sessions, because a request that was never
+// sent to them counts as one of unknown outcome.
+func TestSettlementOutOfTimeChargesOnlyTheClientItAsked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pluginEnd, engineEnd := net.Pipe()
+		bridge := rpc.NewDirectBridge()
+		plugin := sdk.NewWithConn("rr-settlement-out-of-time", rpc.NewBridgedConn(pluginEnd, bridge))
+		t.Cleanup(func() {
+			require.NoError(t, plugin.Close())
+			require.NoError(t, engineEnd.Close())
+		})
+		var asked []uint64 // the sessions of the clients, in the order of the requests
+		bridge.SetDispatchRPC(func(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+			if result, handled, err := rrFixtureLeaseRPC(method, params); handled {
+				return result, err
+			}
+			if method != rpc.MethodUpdateRoute {
+				return nil, errors.New("unexpected fixture engine RPC " + method)
+			}
+			var input rpc.UpdateRouteInput
+			if err := json.Unmarshal(params, &input); err != nil {
+				return nil, err
+			}
+			asked = append(asked, input.DestinationSession)
+			if len(asked) == 1 {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return json.Marshal(rpc.UpdateRouteOutput{Withdrawn: 1})
+		})
+		bridge.SetReady()
+		rr := &routeReflector{plugin: plugin, peers: make(map[peerIdentity]*peerState), withdrawals: make(map[string]map[withdrawalKey]withdrawalInfo)}
+		defer rr.stopDepartures()
+		source := rrOriginalFixture(t, "192.0.2.1", 701, 41)
+		clients := map[uint64]peerIdentity{
+			142: rrOriginalFixture(t, "192.0.2.2", 702, 42),
+			143: rrOriginalFixture(t, "192.0.2.3", 703, 43),
+		}
+		rrFixtureStart(t, rr, source, 70, 7, 141)
+		for session, client := range clients {
+			rrFixtureStart(t, rr, client, 0, 7, session)
+		}
+		rrFixtureInventory(t, rr, source, rpc.StoredRoute{Family: "ipv4/unicast", NLRIHex: "180a0000", SourceReceipt: 70, MsgID: 80})
+		// An unknown writer of the source holds the departure back until a settlement.
+		rr.noteSourceOutputFailure(source, "cached reflection", errors.New("no receipt of the writer"))
+		rr.handleStateDown(source, 7)
+		settle := func() error {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			require.NoError(t, rr.awaitDepartures(ctx, source.owner))
+			return rr.settleEvents(ctx)
+		}
+
+		require.ErrorIs(t, settle(), context.DeadlineExceeded)
+		require.Len(t, asked, 1, "nobody is asked after the end of the time")
+		slow := asked[0]
+		for session, client := range clients {
+			if session == slow {
+				require.Error(t, rr.peers[client].targetOutputDebt)
+			} else {
+				require.NoError(t, rr.peers[client].targetOutputDebt, "this client was never asked")
+			}
+		}
+		require.NotNil(t, rr.peers[source].departureOwed, "the next settlement repeats the departure")
+
+		rr.handleStateDown(clients[slow], 7)
+		require.NoError(t, settle())
+		for session := range clients {
+			if session != slow {
+				require.Contains(t, asked[1:], session)
+			}
+		}
+		require.NotContains(t, rr.peers, source)
+	})
 }

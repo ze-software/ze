@@ -84,11 +84,14 @@ func recoveryDepartureBatch(source netip.Addr, owner uint64, prefixes ...string)
 	return batch
 }
 
-// recoveryDepart runs the departure command and returns once every key it
-// owed is decided.
+// recoveryDepart runs the departure command. It returns nil once every key it
+// owed is decided, and route.ErrWithdrawStillOwed when the destination cannot
+// take a decision in time. The command waits for half of its own time at most
+// (departureJoinTime), so its time here is long enough for the whole
+// departureJoinLimit.
 func recoveryDepart(t *testing.T, r *Reactor, destination *Peer, source netip.Addr, sourceOwner uint64, prefixes ...string) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*departureJoinLimit)
 	defer cancel()
 	return (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, new(recoveryDepartureBatch(source, sourceOwner, prefixes...)),
 		[]*Peer{destination}, plugin.SenderOf("bgp-rs"))
@@ -551,7 +554,7 @@ func TestRecoveryHardFailureRetiresDestination(t *testing.T) {
 	parsed, err := update.ParseUpdateWire(strings.Fields("nlri ipv4/unicast del 18cb0072"), plugin.WireEncodingHex)
 	require.NoError(t, err)
 	session := destination.peer.currentSession()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*departureJoinLimit)
 	defer cancel()
 	err = (&reactorAPIAdapter{r: source.peer.reactor}).recoverNLRIBatch(ctx,
 		&bgptypes.NLRIBatch{Family: family.IPv4Unicast, NLRIs: parsed.Groups[0].Withdraw,

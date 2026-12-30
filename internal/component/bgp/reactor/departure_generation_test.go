@@ -10,7 +10,6 @@ import (
 	"math"
 	"net/netip"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -194,7 +193,7 @@ func TestStaleAddPathDepartureSparesNewerSessionIdentifier(t *testing.T) {
 
 	departure := recoveryDepartureBatch(failed.Settings().Address, failed.sourceOwner, "192.0.2.0/24")
 	departure.RecoveryGeneration = sessionOne
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*departureJoinLimit)
 	defer cancel()
 	require.NoError(t, (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, &departure,
 		[]*Peer{destination}, plugin.SenderOf("bgp-rs")))

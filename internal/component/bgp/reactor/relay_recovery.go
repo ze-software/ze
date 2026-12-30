@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
@@ -21,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -637,18 +640,91 @@ func drainRecoverySources(ctx context.Context, sources map[*Peer]recoverySourceR
 	return stopped, nil
 }
 
+// departureJoinLimit bounds how long a departure command waits for the decisions
+// of the destinations that can take them. It is well below
+// rpc.CancellableRequestTimeout, so the plugin gets an answer and not a deadline.
+const departureJoinLimit = 5 * time.Second
+
+// departureOwed is what one departure command owes one destination.
+type departureOwed struct {
+	destination *Peer
+	records     []*adjOutOwed
+}
+
+// decided waits until every record is decided. It answers false when ctx ends
+// first, and at once when a record is open while the destination holds its live
+// forwards (Peer.forwardOrderHold) or did not keep up with an earlier command
+// (adjRIBOut.departureLate): the decision is written behind that hold or that
+// backlog, which can last for minutes.
+func (owed *departureOwed) decided(ctx context.Context) bool {
+	for _, record := range owed.records {
+		select {
+		case <-record.done:
+			continue
+		default: // Still owed.
+		}
+		if owed.destination.forwardOrderHold(false) {
+			return false
+		}
+		if owed.destination.adjOut.departureLate.Load() {
+			return false
+		}
+		select {
+		case <-record.done:
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
+}
+
+// departureJoinTime is departureJoinLimit, or half of the time that ctx has left
+// when that is less, so the answer reaches the plugin before its deadline.
+func departureJoinTime(ctx context.Context) time.Duration {
+	deadline, bounded := ctx.Deadline()
+	if !bounded {
+		return departureJoinLimit
+	}
+	return min(departureJoinLimit, time.Until(deadline)/2)
+}
+
+// joinDeparture waits for the decisions of owed, for departureJoinTime in all, and
+// returns the addresses of the destinations that still owe one. It returns an
+// error only when ctx itself is over.
+func joinDeparture(ctx context.Context, owed []departureOwed) ([]string, error) {
+	join, cancel := context.WithTimeout(ctx, departureJoinTime(ctx))
+	defer cancel()
+	var undecided []string
+	for i := range owed {
+		if owed[i].decided(join) {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		owed[i].destination.adjOut.departureLate.Store(true)
+		undecided = append(undecided, owed[i].destination.addrString)
+	}
+	return undecided, nil
+}
+
 // recoverNLRIBatch owes a departed source's keys to every selected
-// destination's recovery worker, then waits until each owed key is decided.
+// destination's recovery worker, then waits a short time for the decisions
+// (joinDeparture).
 // RFC 4271 Section 6: "The local system recalculates its best routes for the
 // destinations of the routes marked as invalid." The election is the RIB's,
-// run by the destination's worker; this command only owes and waits, so its
-// synchronous contract with the plugin holds. Canceling the wait stops only
-// the waiter: the keys stay owed and the worker still decides them.
+// run by the destination's worker; this command only owes and waits. The end of
+// the wait stops only the waiter: the keys stay owed and the worker still decides
+// them. So a destination that is behind its replay fence, or that reads slowly, is
+// answered with route.ErrWithdrawStillOwed, which is a warning: the plugin has
+// nothing to send again, and goes on with its next command and its next client.
+// oweDeparture takes the table mutex, which a write that blocks in the
+// destination's socket can hold for up to the session's write deadline.
 func (a *reactorAPIAdapter) recoverNLRIBatch(ctx context.Context, batch *bgptypes.NLRIBatch, destinations []*Peer, _ plugin.Sender) error {
 	if len(batch.NLRIs) == 0 {
 		return nil
 	}
-	var owed []*adjOutOwed
+	var owed []departureOwed
 	var ownerless error
 	for _, destination := range destinations {
 		if destination.State() != PeerStateEstablished {
@@ -679,18 +755,21 @@ func (a *reactorAPIAdapter) recoverNLRIBatch(ctx context.Context, batch *bgptype
 			return err
 		}
 		if len(keys) != 0 {
-			owed = append(owed, keys...)
+			owed = append(owed, departureOwed{destination: destination, records: keys})
 			session.wakeRecovery()
 		}
 	}
-	for _, record := range owed {
-		select {
-		case <-record.done:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+	undecided, err := joinDeparture(ctx, owed)
+	if err != nil {
+		return err
 	}
-	return ownerless
+	if ownerless != nil {
+		return ownerless
+	}
+	if len(undecided) != 0 {
+		return fmt.Errorf("%w: %s, peers %s", route.ErrWithdrawStillOwed, batch.Family, textbuf.Join(undecided, ", "))
+	}
+	return nil
 }
 
 // oweDeparture owes, at one destination, each key of the batch whose adj-out
@@ -737,7 +816,7 @@ func oweDeparture(destination *Peer, session *Session, batch *bgptypes.NLRIBatch
 		}
 		record := table.owe(key, session, batch.Family, raw)
 		record.exclude(departed)
-		// Initialize record.done lazily under table.mu; recoverNLRIBatch waits
+		// Initialize record.done lazily under table.mu; joinDeparture waits
 		// on it after table.mu is released.
 		_ = record.doneCh()
 		owed = append(owed, record)

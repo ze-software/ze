@@ -72,8 +72,9 @@ func withdrawBatchResult(ctx context.Context, reactor bgptypes.BGPReactor, sel *
 	case err == nil:
 	case errors.Is(err, route.ErrWithdrawWithheld):
 	case errors.Is(err, route.ErrWithdrawHeldForRIB):
+	case errors.Is(err, route.ErrWithdrawStillOwed):
 	default:
 		return nil, err
 	}
-	return &rpc.UpdateRouteOutput{Withdrawn: uint32(len(batch.NLRIs))}, err //nolint:gosec // completed withheld or held-for-RIB command count
+	return &rpc.UpdateRouteOutput{Withdrawn: uint32(len(batch.NLRIs))}, err //nolint:gosec // completed withheld, held-for-RIB or still-owed command count
 }

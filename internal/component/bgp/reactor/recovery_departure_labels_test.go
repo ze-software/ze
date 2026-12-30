@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -133,7 +132,7 @@ func TestRecoveryDepartureWithdrawsMultiLabelRouteWithCompatibility(t *testing.T
 					RecoverySource:      failed.Settings().Address,
 					RecoverySourceOwner: failed.sourceOwner,
 					RecoveryGeneration:  adjOutEverySession}
-				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(t.Context(), 4*departureJoinLimit)
 				defer cancel()
 				require.NoError(t, (&reactorAPIAdapter{r: r}).recoverNLRIBatch(ctx, &batch,
 					[]*Peer{destination}, plugin.SenderOf("bgp-rr")))

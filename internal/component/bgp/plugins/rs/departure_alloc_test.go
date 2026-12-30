@@ -293,10 +293,13 @@ func TestMergeWithdrawalEntriesPrecedenceAndOwnership(t *testing.T) {
 // VALIDATES: settleDepartureLocked builds deterministic batched departure
 // commands once across all live targets, delivers identical batches to every
 // target, retains only failed/unsent targets on error, and retries without
-// losing owed routes or duplicating delivery to already-succeeded targets.
+// losing owed routes or duplicating delivery to already-succeeded targets. The
+// first target that is asked fails, and the others still get the departure. A
+// settlement whose time is over asks no target and leaves no unknown outcome.
 // PREVENTS: rebuilding and re-sorting departure commands per target peer,
-// non-deterministic command order across families, or losing owed routes on a
-// transient target failure.
+// non-deterministic command order across families, losing owed routes on a
+// transient target failure, or clients that keep dead routes because another
+// client failed.
 func TestSettleDepartureMultiTargetDeterministicAndRetry(t *testing.T) {
 	const (
 		sessionA = uint64(301)
@@ -307,7 +310,8 @@ func TestSettleDepartureMultiTargetDeterministicAndRetry(t *testing.T) {
 
 	var (
 		mu       sync.Mutex
-		failB    = true
+		failing  uint64 // the session of the first target that is asked
+		failed   = true
 		received = make(map[uint64][]string)
 	)
 	bridge := rpc.NewDirectBridge()
@@ -325,13 +329,16 @@ func TestSettleDepartureMultiTargetDeterministicAndRetry(t *testing.T) {
 			return nil, err
 		}
 		mu.Lock()
-		shouldFail := input.DestinationSession == sessionB && failB
+		if failing == 0 {
+			failing = input.DestinationSession
+		}
+		shouldFail := input.DestinationSession == failing && failed
 		if !shouldFail {
 			received[input.DestinationSession] = append(received[input.DestinationSession], input.Command)
 		}
 		mu.Unlock()
 		if shouldFail {
-			return nil, errors.New("transient target B error")
+			return nil, errors.New("transient target error")
 		}
 		return json.RawMessage(`{"announced":0,"withdrawn":1}`), nil
 	})
@@ -401,21 +408,44 @@ func TestSettleDepartureMultiTargetDeterministicAndRetry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// First settlement fails on target B and leaves departure owed.
+	// A settlement whose time is over asks nobody and keeps every target owed.
+	over, stop := context.WithCancel(ctx)
+	stop()
+	require.ErrorIs(t, rs.settlePendingDown(over, source), context.Canceled)
+	mu.Lock()
+	require.Zero(t, failing, "no target is asked after the end of the time")
+	mu.Unlock()
+	require.NoError(t, rs.unknownOutputFailure())
+	rs.mu.RLock()
+	require.NotNil(t, actor.departure)
+	require.Len(t, actor.departure.targets, 3)
+	rs.mu.RUnlock()
+
+	// The next settlement fails on the first target and leaves its departure owed.
 	err := rs.settlePendingDown(ctx, source)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "transient target error")
 	require.False(t, released, "source lease must not release while a target stays owed")
 
-	targetBTuple := rsFixtureTarget(targetB.address.String(), 52, sessionB)
+	mu.Lock()
+	for _, sess := range []uint64{sessionA, sessionB, sessionC} {
+		if sess == failing {
+			require.Empty(t, received[sess])
+			continue
+		}
+		require.Equal(t, wantCmds, received[sess], "session %d must get the departure although another target failed", sess)
+	}
 	rs.mu.RLock()
 	require.NotNil(t, actor.departure)
 	require.Equal(t, withdrawalBatchSize+7, actor.departure.routes.Len())
-	require.Error(t, actor.departure.targets[targetBTuple])
+	require.Len(t, actor.departure.targets, 1)
+	for target, cause := range actor.departure.targets {
+		require.Equal(t, failing, target.DestinationSession)
+		require.Error(t, cause)
+	}
 	rs.mu.RUnlock()
 
 	// Clear the transient error and retry settlement.
-	mu.Lock()
-	failB = false
+	failed = false
 	mu.Unlock()
 
 	require.NoError(t, rs.settleDeparture(ctx, source))

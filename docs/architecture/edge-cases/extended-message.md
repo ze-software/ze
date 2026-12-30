@@ -250,11 +250,15 @@ RFC 4271 Section 6 does not require a socket write to precede an unrelated
 plugin's Adj-RIB-In cleanup. The route server retains compact withdrawal records
 for its departure worker, which sends a departed source's records after the
 DOWN handler has returned, and the forwarding queue retains its own work.
-Two tests pause the recipient's outbound admission and assert that the last
-owner of the failed source's routes is held until that admission completes:
+Two tests pause the output toward the recipient. They assert that its Adj-RIB-Out
+still names the failed source meanwhile and that no withdrawal has reached it, and
+that the withdrawal or the alternate reaches it afterwards:
 `TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission` on the route-server
 path and `TestRFC8654FatalLengthOrdinaryRIBHoldsSourceOwnerUntilSelectedOutput`
-on the ordinary `bgp-rib` path. See the
+on the ordinary `bgp-rib` path. Both also check the source lease, which is Ze's own
+design and no requirement of an RFC. On the route-server path the lease can end before
+the write to a client that reads slowly or loads its first table
+([a departure and a client that cannot take it yet](../plugin/rib-storage-design.md#reflector-optional-replay-reads-and-current-replay-obligations)). See the
 [RFC summary's proof boundaries](../../../standards/rfc/short/rfc8654.md#proof-boundaries).
 
 <!-- source: internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go -- TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission, TestRFC8654FatalLengthOrdinaryRIBHoldsSourceOwnerUntilSelectedOutput -->

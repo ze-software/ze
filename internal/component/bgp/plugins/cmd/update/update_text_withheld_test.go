@@ -98,3 +98,34 @@ func TestHandleUpdateTextHeldForRIBWithdrawalIsDoneAndNamed(t *testing.T) {
 	assert.Contains(t, result.Warnings[0], "RIB's selected route")
 	assert.NotContains(t, result.Warnings[0], "withdrawal withheld", "must stay distinct from ErrWithdrawWithheld")
 }
+
+// TestHandleUpdateTextStillOwedDepartureIsDoneAndNamed runs the departure command of
+// bgp-rr and bgp-rs toward a client that cannot take the withdrawal yet.
+//
+// VALIDATES: route.ErrWithdrawStillOwed from the reactor answers `done`, counts the
+// withdrawal, and carries a warning that names the family and the peer.
+// PREVENTS: an error for routes that the engine withdraws by itself. The forwarding
+// plugin kept a debt for it, and that debt stopped its work toward every client.
+func TestHandleUpdateTextStillOwedDepartureIsDoneAndNamed(t *testing.T) {
+	reactor := &mockReactorBatch{
+		withdrawError: fmt.Errorf("%w: ipv4/unicast, peers 10.0.0.2", route.ErrWithdrawStillOwed),
+	}
+	ctx := &plugindispatch.CommandContext{
+		Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
+		Peer:   "10.0.0.2",
+		Meta:   map[string]any{"recovery-source": "10.0.0.9", "recovery-source-owner": "7", "recovery-generation": "3"},
+	}
+
+	resp, err := handleUpdateText(ctx, []string{"nlri", "del", "1.1.0.0/24"})
+
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, plugin.StatusDone, resp.Status)
+	result, ok := resp.Data.(*plugin.RouteResult)
+	require.True(t, ok)
+	assert.Empty(t, result.Failure)
+	assert.Equal(t, uint32(1), result.Withdrawn)
+	require.Len(t, result.Warnings, 1)
+	assert.Contains(t, result.Warnings[0], "withdraw ipv4/unicast: withdrawal not sent yet")
+	assert.Contains(t, result.Warnings[0], "10.0.0.2")
+}

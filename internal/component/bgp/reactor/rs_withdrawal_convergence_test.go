@@ -329,8 +329,9 @@ func dispatchRIBCommand(r *Reactor, command string, args ...string) (json.RawMes
 //
 // "departure" is AC-21 as stated: A's session ends with no NOTIFICATION and
 // bgp-rs runs departure recovery. bgp-rs already sends a departure in batches
-// of 500 (withdrawalBatchSize), and the reactor waits on each batch's records,
-// so that path alone never hands one round more than 500 keys.
+// of 500 (withdrawalBatchSize), and the reactor answers a batch when its records
+// are decided, or after departureJoinLimit when C is slower than that. So that
+// path alone hands one round more than 500 keys only while C is that slow.
 // "withdrawal-burst" makes the reactor's own bounds the ones that decide: A
 // withdraws all 2000 in three UPDATEs while C's first lookup is held, so the
 // next round snapshots more than 500 owed keys at once. Both run on

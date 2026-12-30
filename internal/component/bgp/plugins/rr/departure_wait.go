@@ -56,37 +56,6 @@ func (batch departureBatch) requests() []departureRequest {
 	return requests
 }
 
-// fencedLast returns the batches with the clients whose readiness report is still owed
-// (awaitingSessionReady) taken out, and put behind the last batch. The engine answers for
-// such a client only when its replay fence falls, or when the time of the request is over.
-// It reads the flags once, so a client of several batches is on the same side in all of
-// them and gets them in their order. It does not change batches.
-func (rr *routeReflector) fencedLast(batches []departureBatch) []departureBatch {
-	rr.mu.RLock()
-	defer rr.mu.RUnlock()
-	ordered := make([]departureBatch, 0, len(batches))
-	var last []departureBatch
-	for _, batch := range batches {
-		ready := departureBatch{entries: batch.entries}
-		fenced := departureBatch{entries: batch.entries}
-		for _, target := range batch.targets {
-			state := rr.peers[target.identity]
-			if state != nil && state.awaitingSessionReady {
-				fenced.targets = append(fenced.targets, target)
-			} else {
-				ready.targets = append(ready.targets, target)
-			}
-		}
-		if len(ready.targets) > 0 {
-			ordered = append(ordered, ready)
-		}
-		if len(fenced.targets) > 0 {
-			last = append(last, fenced)
-		}
-	}
-	return append(ordered, last...)
-}
-
 // sendDeparture runs one departure on a departure worker (sendPeerDown), then
 // counts it done, waking a source-policy prepare waiting for the source.
 //

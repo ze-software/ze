@@ -102,6 +102,16 @@ var (
 	// a failure, kept distinct so operators and counters tell a RIB-held slot
 	// apart from a session that has never advertised any route.
 	ErrWithdrawHeldForRIB = errors.New("withdrawal held back because the RIB's selected route holds this prefix on the peer")
+
+	// ErrWithdrawStillOwed reports a departure (the withdrawal of the routes of
+	// a source that went down) that is not on the wire of the named peers yet.
+	// The engine keeps each route as owed on the session of the peer, and sends
+	// its replacement or its withdrawal when the peer can take it.
+	//
+	// It is a WARNING to the caller, never a failure: the caller has nothing to
+	// send again. A peer can be behind its replay fence for minutes, and a
+	// caller that waited for it would hold up the departure of every other peer.
+	ErrWithdrawStillOwed = errors.New("withdrawal not sent yet: Ze sends it, or a replacement route, when the peer can take it")
 )
 
 // splitPrefix splits a prefix into more-specific prefixes with the given length.
