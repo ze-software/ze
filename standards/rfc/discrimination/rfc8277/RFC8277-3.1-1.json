@@ -49,9 +49,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go::TestRFC8277VPNAddPathLabelsAreOneElection",
     "unit-sha": "70b136b6e3450f54",
     "claim-sha": "5fe736b392a0397d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked",
-    "producer-sha": "0123d25835507b21",
-    "break": "body of gatherKeyCandidatesForLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "9142ce9143fb8350",
+    "break": "line 2047: \"paths, peerAddPath := peerRIB.AppendKeyPathsRetained(fam, routeKey, pathsArray[:0])\" -\u003e \"paths, peerAddPath := peerRIB.AppendKeyPathsRetained(fam, routeKey, pathsArray[:0]); if len(paths) \u003e 1 { paths[1].Release(); paths = paths[:1] }\""
   }
 ]

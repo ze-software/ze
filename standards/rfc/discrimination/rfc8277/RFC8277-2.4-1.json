@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go::TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility",
     "unit-sha": "b09c32d1a3cc9470",
     "claim-sha": "a75782ada515c646",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/familyrib.go::LabeledWithdrawnPrefix",
     "producer-sha": "0b7ea75853f3f46d",
-    "break": "body of LabeledWithdrawnPrefix replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 428: \"key, err := nlrisplit.GetPrefixKey(fam)(route, scratch[:], true)\" -\u003e \"key, err := nlrisplit.GetPrefixKey(fam)(route, scratch[:], false)\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go::TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility",
     "unit-sha": "b09c32d1a3cc9470",
     "claim-sha": "76796bebd18db40b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/familyrib.go::LabeledWithdrawnPrefix",
     "producer-sha": "0b7ea75853f3f46d",
-    "break": "body of LabeledWithdrawnPrefix replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 432: \"return append(dst, key...), true\" -\u003e \"_ = key; return dst, false\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go::TestRFC8277LabeledWithdrawIgnoresCompatibility",
     "unit-sha": "145c77759d8ae91e",
     "claim-sha": "e678d54ab641565c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/familyrib.go::LabeledWithdrawnPrefix",
     "producer-sha": "0b7ea75853f3f46d",
-    "break": "body of LabeledWithdrawnPrefix replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 428: \"key, err := nlrisplit.GetPrefixKey(fam)(route, scratch[:], true)\" -\u003e \"key, err := nlrisplit.GetPrefixKey(fam)(route, scratch[:], false)\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -93,10 +93,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go::TestRFC8277LabeledWithdrawIgnoresCompatibility",
     "unit-sha": "145c77759d8ae91e",
     "claim-sha": "da5f630c5ec79e51",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/familyrib.go::LabeledWithdrawnPrefix",
     "producer-sha": "0b7ea75853f3f46d",
-    "break": "body of LabeledWithdrawnPrefix replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 432: \"return append(dst, key...), true\" -\u003e \"_ = key; return dst, false\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -104,10 +104,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go::TestVPNWithdrawIgnoresCompatibilityValue",
     "unit-sha": "b25a79caaabd5387",
     "claim-sha": "861c968f2137b361",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/familyrib.go::Withdraw",
     "producer-sha": "94a63dd6b94eac2b",
-    "break": "body of Withdraw replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 395: \"return r.removeOpaque(nlriBytes, true)\" -\u003e \"return r.removeOpaque(nlriBytes, false)\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -115,10 +115,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go::TestVPNWithdrawIgnoresCompatibilityValue",
     "unit-sha": "b25a79caaabd5387",
     "claim-sha": "f43af89d6b13c52e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/familyrib.go::Withdraw",
     "producer-sha": "94a63dd6b94eac2b",
-    "break": "body of Withdraw replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 395: \"return r.removeOpaque(nlriBytes, true)\" -\u003e \"return false\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -126,10 +126,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go::TestVPNWithdrawPromotesTheOtherPE",
     "unit-sha": "f900937447829b74",
     "claim-sha": "de3ab6cead37551a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/familyrib.go::Withdraw",
     "producer-sha": "94a63dd6b94eac2b",
-    "break": "body of Withdraw replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 395: \"return r.removeOpaque(nlriBytes, true)\" -\u003e \"return r.removeOpaque(nlriBytes, false)\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -137,10 +137,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go::TestVPNWithdrawPromotesTheOtherPE",
     "unit-sha": "f900937447829b74",
     "claim-sha": "436406a089bf8130",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/familyrib.go::Withdraw",
     "producer-sha": "94a63dd6b94eac2b",
-    "break": "body of Withdraw replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 395: \"return r.removeOpaque(nlriBytes, true)\" -\u003e \"return false\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -148,10 +148,10 @@
     "unit": "internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go::TestVPNReflectorPeerDownEmitsOnlyRetainedNativeRoutes",
     "unit-sha": "6e82c8a299a5f34c",
     "claim-sha": "44f45fdef859a965",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rr/rr.go::handleStateDown",
-    "producer-sha": "f5f34e6da5ac4ad3",
-    "break": "body of handleStateDown replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "68a300e9db74d83f",
+    "break": "line 707: \"entries[key] = info\" -\u003e \"_ = info\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -203,10 +203,10 @@
     "unit": "internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go::TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes",
     "unit-sha": "8930ee566c26a4cb",
     "claim-sha": "f5b38d892265bda0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rs/server_handlers.go::sendBatchedWithdrawals",
     "producer-sha": "d17748e42ff9db4e",
-    "break": "body of sendBatchedWithdrawals replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 502: \"rs.recordDeparture(key, entries)\" -\u003e \"rs.recordDeparture(key, nil)\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -214,10 +214,10 @@
     "unit": "internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go::TestVPNWithdrawalLeavesExactRouteServerInventory",
     "unit-sha": "e0e411f216264db1",
     "claim-sha": "8583818e5f0d3543",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rs/server_inventory.go::appendOpaqueRecords",
     "producer-sha": "23fd7cedd3491721",
-    "break": "body of appendOpaqueRecords replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 409: \"rec.nativeKey = owned[hexLen:]\" -\u003e \"rec.nativeKey = owned[:hexLen]\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -225,10 +225,10 @@
     "unit": "internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go::TestVPNWithdrawalLeavesExactRouteServerInventory",
     "unit-sha": "e0e411f216264db1",
     "claim-sha": "e681975e391a13e7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rs/server_inventory.go::recordKey",
     "producer-sha": "dff8f269f989b27d",
-    "break": "body of recordKey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 468: \"if rec.nativeKey != \\\"\\\" {\" -\u003e \"if false \u0026\u0026 rec.nativeKey != \\\"\\\" {\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -236,10 +236,10 @@
     "unit": "internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go::TestLabeledWithdrawalLeavesTheRouteServerSet",
     "unit-sha": "66fba9bb9fe775d3",
     "claim-sha": "21320e062f148295",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/wireu/mpwire.go::wrapNLRI",
     "producer-sha": "2f44d929356e14e0",
-    "break": "body of wrapNLRI replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 564: \"cidr, err := nlrisplit.RouteCIDR(fam, payload, scratch, true)\" -\u003e \"cidr, err := nlrisplit.RouteCIDR(fam, payload, scratch, false)\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -247,10 +247,10 @@
     "unit": "internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go::TestLabeledWithdrawalLeavesTheRouteServerSet",
     "unit-sha": "66fba9bb9fe775d3",
     "claim-sha": "89be433d7ceb18c7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rs/server_inventory.go::opaqueRouteCIDR",
     "producer-sha": "e0fac1c4e988d2c3",
-    "break": "body of opaqueRouteCIDR replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 436: \"return prefix, pathID, true\" -\u003e \"_ = pathID; return netip.Prefix{}, 0, false\""
   },
   {
     "rid": "RFC8277-2.4-1",

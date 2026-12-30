@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go::TestRFC8277VPNRelabelReplacesTheRoute",
     "unit-sha": "cccb1da06c426cf5",
     "claim-sha": "9aea71d210935925",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/familyrib_opaque.go::RouteKey",
     "producer-sha": "f74a828a006cd4b6",
-    "break": "body of RouteKey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 82: \"return key\" -\u003e \"_ = key; return route\""
   }
 ]
