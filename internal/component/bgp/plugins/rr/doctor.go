@@ -251,11 +251,12 @@ func (rr *routeReflector) storeSessionReadyFailure(target peerTarget, session ui
 		rr.sessionReadyOwed = make(map[peerIdentity]sessionReadyFailure)
 	}
 	_, exists := rr.sessionReadyOwed[target.identity]
-	if exists {
+	switch {
+	case exists:
 		rr.sessionReadyOwed[target.identity] = sessionReadyFailure{session: session, reason: reason}
-	} else if len(rr.sessionReadyOwed) < maxTrackedSessionReadyRR {
+	case len(rr.sessionReadyOwed) < maxTrackedSessionReadyRR:
 		rr.sessionReadyOwed[target.identity] = sessionReadyFailure{session: session, reason: reason}
-	} else {
+	default:
 		rr.sessionReadyOverflow++
 	}
 	rr.doctorMu.Unlock()

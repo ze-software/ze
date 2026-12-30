@@ -329,9 +329,10 @@ func TestAIGPReplayPassAfterItsSourceEndsIsSilent(t *testing.T) {
 // raisedSubjects answers the peers named by the raised error events of one code.
 func raisedSubjects(code string) []string {
 	var subjects []string
-	for _, event := range report.Errors(0) {
-		if event.Code == code {
-			subjects = append(subjects, event.Subject)
+	events := report.Errors(0)
+	for i := range events {
+		if events[i].Code == code {
+			subjects = append(subjects, events[i].Subject)
 		}
 	}
 	return subjects

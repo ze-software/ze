@@ -28,10 +28,10 @@ type ownerRail struct {
 var ownerRails = map[string]ownerRail{
 	"text": {
 		endOfRIB: func(_ *testing.T, rp *ribPlugin, owner uint64, peer netip.Addr) {
-			rp.dispatchText(fmt.Sprintf(`{"type":"bgp","bgp":{"message":{"type":"eor"},"peer":{"remote":{"address":"%s","as":65001}},"peer-owner":%d,"eor":{"family":"ipv4/unicast"}}}`, peer, owner))
+			rp.dispatchText(fmt.Sprintf(`{"type":"bgp","bgp":{"message":{"type":"eor"},"peer":{"remote":{"address":%q,"as":65001}},"peer-owner":%d,"eor":{"family":"ipv4/unicast"}}}`, peer, owner))
 		},
 		down: func(_ *testing.T, rp *ribPlugin, owner uint64, peer netip.Addr) {
-			rp.dispatchText(fmt.Sprintf(`{"type":"state","peer-owner":%d,"destination-session":"9","peer":{"address":"%s","remote":{"address":"%s","as":65001}},"state":"down"}`, owner, peer, peer))
+			rp.dispatchText(fmt.Sprintf(`{"type":"state","peer-owner":%d,"destination-session":"9","peer":{"address":%q,"remote":{"address":%q,"as":65001}},"state":"down"}`, owner, peer, peer))
 		},
 	},
 	"structured": {
@@ -58,7 +58,7 @@ var ownerRails = map[string]ownerRail{
 }
 
 func negotiateOwner(rp *ribPlugin, owner uint64, peer netip.Addr) {
-	rp.dispatchText(fmt.Sprintf(`{"type":"bgp","bgp":{"message":{"type":"negotiated"},"peer":{"remote":{"address":"%s","as":65001}},"peer-owner":%d,"negotiated":{"families":["ipv4/unicast"],"graceful-restart":{"restart-state":false,"restart-time":120}}}}`, peer, owner))
+	rp.dispatchText(fmt.Sprintf(`{"type":"bgp","bgp":{"message":{"type":"negotiated"},"peer":{"remote":{"address":%q,"as":65001}},"peer-owner":%d,"negotiated":{"families":["ipv4/unicast"],"graceful-restart":{"restart-state":false,"restart-time":120}}}}`, peer, owner))
 }
 
 // TestHoldIgnoresEventsOfReplacedPeer proves that a hold counts only the events of

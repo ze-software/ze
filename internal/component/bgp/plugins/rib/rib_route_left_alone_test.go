@@ -29,7 +29,8 @@ var leftAloneCauses = map[string]struct {
 // leftAloneAnswer is the engine's answer to a command whose route it left alone.
 func leftAloneAnswer(cause rpc.UpdateRouteFailureCause) (*rpc.UpdateRouteOutput, error) {
 	output := &rpc.UpdateRouteOutput{Failure: "the engine left the route alone", FailureCause: cause}
-	return output, output.Err()
+	refusal := output.Err()
+	return output, refusal
 }
 
 // TestOwnerExcludedResendRetriesRouteLeftAlone leaves the first plain resend of a held

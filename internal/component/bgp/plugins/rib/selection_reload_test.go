@@ -87,10 +87,11 @@ func (rig *reloadRig) refuse(t *testing.T) {
 	rig.complete(t, false)
 }
 
-// retire sends the operation that removes the RIB of instance before its VRF
+// retire sends the operation that removes the RIB of instance blue before its VRF
 // device goes.
-func (rig *reloadRig) retire(t *testing.T, instance string) {
+func (rig *reloadRig) retire(t *testing.T) {
 	t.Helper()
+	const instance = "blue"
 	_, err := rig.rp.handleConfigOperationApply(&sdk.ConfigOperationApplyInput{Operation: rpc.ConfigOperation{
 		Root: instanceRootBGP, Type: rpc.OperationSectionRetire, NetworkInstance: instance,
 	}})
@@ -99,11 +100,11 @@ func (rig *reloadRig) retire(t *testing.T, instance string) {
 	require.False(t, exists)
 }
 
-// withoutBGP is the configuration in which instance has no bgp block left.
-func withoutBGP(t *testing.T, defaultSpec deferralSpec, instance string) []sdk.ConfigSection {
+// withoutBGP is the configuration in which instance blue has no bgp block left.
+func withoutBGP(t *testing.T, defaultSpec deferralSpec) []sdk.ConfigSection {
 	t.Helper()
 	return append(deferralSections(t, defaultSpec, nil),
-		sdk.ConfigSection{Root: instanceRootBGP, NetworkInstance: instance, Data: "{}"})
+		sdk.ConfigSection{Root: instanceRootBGP, NetworkInstance: "blue", Data: "{}"})
 }
 
 func convergePeer(mgr *RIBManager, peer netip.Addr) {
@@ -409,7 +410,7 @@ func TestInstanceAddedAgainDefersForWhatIsLeft(t *testing.T) {
 	}{
 		"removed and added": {
 			away: func(t *testing.T, rig *reloadRig) {
-				rig.apply(t, withoutBGP(t, main, "blue"))
+				rig.apply(t, withoutBGP(t, main))
 				rig.complete(t, true)
 			},
 			back: func(t *testing.T, rig *reloadRig) {
@@ -418,7 +419,7 @@ func TestInstanceAddedAgainDefersForWhatIsLeft(t *testing.T) {
 			},
 		},
 		"a removal undone": {
-			away: func(t *testing.T, rig *reloadRig) { rig.apply(t, withoutBGP(t, main, "blue")) },
+			away: func(t *testing.T, rig *reloadRig) { rig.apply(t, withoutBGP(t, main)) },
 			back: func(t *testing.T, rig *reloadRig) { rig.refuse(t) },
 		},
 		"another table": {
@@ -429,14 +430,14 @@ func TestInstanceAddedAgainDefersForWhatIsLeft(t *testing.T) {
 			},
 		},
 		"retired and bound again": {
-			away: func(t *testing.T, rig *reloadRig) { rig.retire(t, "blue") },
+			away: func(t *testing.T, rig *reloadRig) { rig.retire(t) },
 			back: func(t *testing.T, rig *reloadRig) {
 				rig.apply(t, whole(t))
 				rig.complete(t, true)
 			},
 		},
 		"a retirement undone": {
-			away: func(t *testing.T, rig *reloadRig) { rig.retire(t, "blue") },
+			away: func(t *testing.T, rig *reloadRig) { rig.retire(t) },
 			back: func(t *testing.T, rig *reloadRig) {
 				require.NoError(t, rig.rp.handleConfigOperationRollback(sdk.ConfigOperationRollbackInput{}))
 				rig.complete(t, false)
@@ -506,7 +507,7 @@ func TestResumedHoldElectsNothingBeforeItIsArmed(t *testing.T) {
 	main, blue := interruptedBlue(table, peer, nil)
 	rig := newReloadRig(t, main, map[string]deferralSpec{"blue": blue})
 	rig.clk.Add(50 * time.Second)
-	rig.retire(t, "blue")
+	rig.retire(t)
 
 	// resumeHold reads the clock to know what is left. An event could reach the
 	// RIB then if it were published already.
@@ -556,7 +557,7 @@ func TestInstanceAddedAfterItsHoldEndedDefersNothing(t *testing.T) {
 				convergePeer(deferralManager(t, rig.rp, "blue"), peer)
 			}
 			rig.clk.Add(50 * time.Second)
-			rig.apply(t, withoutBGP(t, main, "blue"))
+			rig.apply(t, withoutBGP(t, main))
 			rig.complete(t, true)
 			rig.clk.Add(test.gone)
 			rig.apply(t, deferralSections(t, main, map[string]deferralSpec{"blue": blue}))
@@ -589,12 +590,12 @@ func TestNewInstanceDefersNothing(t *testing.T) {
 	require.False(t, deferralManager(t, rig.rp, "red").selectionDefer.isHolding())
 	require.True(t, deferralManager(t, rig.rp, "blue").selectionDefer.isHolding())
 
-	rig.retire(t, "blue")
+	rig.retire(t)
 	rig.apply(t, deferralSections(t, main, map[string]deferralSpec{"blue": reused}))
 	require.False(t, deferralManager(t, rig.rp, "blue").selectionDefer.isHolding())
 	rig.complete(t, true)
 
-	rig.retire(t, "blue")
+	rig.retire(t)
 	rig.apply(t, deferralSections(t, main, map[string]deferralSpec{"blue": blue}))
 	rig.complete(t, true)
 	assert.False(t, deferralManager(t, rig.rp, "blue").selectionDefer.isHolding())
@@ -642,19 +643,19 @@ func TestInstanceBackWithoutItsHoldIsComplete(t *testing.T) {
 	t.Run("other neighbors, one reload", func(t *testing.T) {
 		rig, log := start(t)
 		rig.clk.Add(50 * time.Second)
-		rig.retire(t, "blue")
+		rig.retire(t)
 		back(t, rig, log, reused)
 	})
 	t.Run("other neighbors, a later reload", func(t *testing.T) {
 		rig, log := start(t)
-		rig.apply(t, withoutBGP(t, main, "blue"))
+		rig.apply(t, withoutBGP(t, main))
 		rig.complete(t, true)
 		rig.clk.Add(50 * time.Second)
 		back(t, rig, log, reused)
 	})
 	t.Run("the bound passed", func(t *testing.T) {
 		rig, log := start(t)
-		rig.apply(t, withoutBGP(t, main, "blue"))
+		rig.apply(t, withoutBGP(t, main))
 		rig.complete(t, true)
 		rig.clk.Add(130 * time.Second)
 		back(t, rig, log, blue)
@@ -663,7 +664,7 @@ func TestInstanceBackWithoutItsHoldIsComplete(t *testing.T) {
 		rig, log := start(t)
 		convergePeer(deferralManager(t, rig.rp, "blue"), old)
 		require.Equal(t, []string{"family blue ipv4/unicast", "complete blue"}, log.take())
-		rig.retire(t, "blue")
+		rig.retire(t)
 		back(t, rig, log, blue)
 	})
 	t.Run("the reload is undone", func(t *testing.T) {
@@ -698,7 +699,7 @@ func TestStartOfBGPForgetsInterruptedHolds(t *testing.T) {
 	main, blue := interruptedBlue(1167, netip.MustParseAddr("192.0.2.77"), nil)
 	newSelectionLog(t)
 	rig := newReloadRig(t, main, map[string]deferralSpec{"blue": blue})
-	rig.apply(t, withoutBGP(t, main, "blue"))
+	rig.apply(t, withoutBGP(t, main))
 	rig.complete(t, true)
 	startDeferralBGP(t, rig.rp, main, nil)
 	rig.apply(t, deferralSections(t, main, map[string]deferralSpec{"blue": blue}))

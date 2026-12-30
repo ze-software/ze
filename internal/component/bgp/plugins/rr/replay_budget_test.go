@@ -54,6 +54,7 @@ type replayRigPage struct {
 // synctest bubble, so that every wait and every deadline is on the fake clock.
 type replayRig struct {
 	rr       *routeReflector
+	bridge   *rpc.DirectBridge // a test that sends live UPDATEs sets ForwardCached on it
 	source   peerIdentity
 	client   peerIdentity
 	member   rpc.StoredRoute // in the inventory: 10.0.0.0/24
@@ -87,6 +88,7 @@ func newReplayRig(t *testing.T) *replayRig {
 	rig := &replayRig{source: rrOriginalFixture(t, "192.0.2.1", 701, 41), client: rrOriginalFixture(t, "192.0.2.2", 702, 42)}
 	pluginEnd, engineEnd := net.Pipe()
 	bridge := rpc.NewDirectBridge()
+	rig.bridge = bridge
 	plugin := sdk.NewWithConn("rr-replay-budget", rpc.NewBridgedConn(pluginEnd, bridge))
 	t.Cleanup(func() {
 		require.NoError(t, plugin.Close())

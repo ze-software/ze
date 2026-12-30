@@ -151,7 +151,9 @@ func grCleanupWithDeparture(t *testing.T, forwarder string, lost []byte, second 
 		}
 	}
 	require.Equal(t, PeerStateEstablished, client.peer.State())
-	for _, issue := range report.Errors(0) {
+	issues := report.Errors(0)
+	for i := range issues {
+		issue := &issues[i]
 		require.NotEqual(t, "doctor-bgp-plugin-events-undelivered", issue.Code, "a delivery reached its time limit: %s", issue.Message)
 		require.NotEqual(t, "doctor-bgp-gr-rib-command-failed", issue.Code, "the cleanup reached its time limit: %s", issue.Message)
 	}

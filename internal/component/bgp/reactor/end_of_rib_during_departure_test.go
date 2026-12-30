@@ -167,7 +167,9 @@ func endOfRIBDuringDeparture(t *testing.T, configureClient func(*PeerSettings)) 
 	require.Zero(t, ownershipLiveRead(t, client).withdrawals[kept], "the client lost a prefix that the returned neighbor offers")
 	require.Equal(t, PeerStateEstablished, returned.peer.State())
 	require.Equal(t, PeerStateEstablished, client.peer.State())
-	for _, issue := range report.Errors(0) {
+	issues := report.Errors(0)
+	for i := range issues {
+		issue := &issues[i]
 		require.NotEqual(t, "doctor-bgp-plugin-events-undelivered", issue.Code, "a delivery reached its time limit: %s", issue.Message)
 		require.NotEqual(t, "doctor-bgp-gr-rib-command-failed", issue.Code, "the purge reached its time limit: %s", issue.Message)
 	}

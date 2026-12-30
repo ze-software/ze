@@ -36,7 +36,7 @@ bgp {
 				ipv4/unicast { prefix { maximum 10000; } }
 			}
 			capability {
-				graceful-restart 1200
+				graceful-restart { short-lived { restart-time 1200; } }
 			}
 		}
 		behavior {

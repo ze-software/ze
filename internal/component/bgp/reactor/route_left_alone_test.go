@@ -23,10 +23,11 @@ func newLeftAloneFixture(t *testing.T) *refreshFilterFixture {
 	return newRefreshFilterFixture(t, rpc.OnErrorReject, answerPolicy(t, routepolicy.FinalAccept, exportLibraryFilter))
 }
 
-// offerBound offers prefix again as bgp-rib does, bound to the client's session.
-// Unlike offer it leaves the transaction open.
-func (f *refreshFilterFixture) offerBound(way refreshOffer, prefix string, epoch uint64) (*rpc.UpdateRouteOutput, error) {
+// offerBound offers refreshFilterFirst again as bgp-rib does, bound to the client's
+// session. Unlike offer it leaves the transaction open.
+func (f *refreshFilterFixture) offerBound(way refreshOffer, epoch uint64) (*rpc.UpdateRouteOutput, error) {
 	f.t.Helper()
+	const prefix = refreshFilterFirst
 	batch := f.route(prefix)
 	batch.SentOwnerMessage = f.held[prefix]
 	batch.SourcePolicyEpoch = epoch
@@ -65,7 +66,7 @@ func (f *refreshFilterFixture) owe(prefix string) {
 //
 // VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-27: the answer is
 // rpc.ErrRouteUnsettled, nothing is written and nothing is counted. The transaction
-// rail asks no export filter. The withheld commit leaves the transaction cancelled.
+// rail asks no export filter. The withheld commit leaves the transaction canceled.
 // PREVENTS: an EoRR for a route that was not sent, and eight runs of the export
 // chain each second for a route that no offer can settle.
 // Break: drop `if matched && owed` in handleReplayOffer, the leftAlone.err() of
@@ -76,7 +77,7 @@ func TestOfferOfOwedRouteNamesTheElection(t *testing.T) {
 			f := newLeftAloneFixture(t)
 			f.owe(refreshFilterFirst)
 			before := len(*f.sent)
-			output, err := f.offerBound(way, refreshFilterFirst, 0)
+			output, err := f.offerBound(way, 0)
 			require.ErrorIs(t, err, rpc.ErrRouteUnsettled)
 			require.NotErrorIs(t, err, rpc.ErrRouteSourceEnded)
 			require.Nil(t, output.ReplayResult)
@@ -90,7 +91,7 @@ func TestOfferOfOwedRouteNamesTheElection(t *testing.T) {
 	}
 	t.Run("commit", func(t *testing.T) {
 		f := newLeftAloneFixture(t)
-		output, err := f.offerBound(refreshOffer{transaction: true}, refreshFilterFirst, 0)
+		output, err := f.offerBound(refreshOffer{transaction: true}, 0)
 		require.NoError(t, err)
 		prepared := output.ReplayResult
 		require.Equal(t, rpc.ReplayPhasePrepared, prepared.Phase)
@@ -115,7 +116,7 @@ func TestOfferOfOwedRouteNamesTheElection(t *testing.T) {
 // announcement replaced.
 //
 // VALIDATES: the resend answers rpc.ErrRouteUnsettled and writes nothing. The offer
-// of a transaction keeps its cancelled phase, which is typed already.
+// of a transaction keeps its canceled phase, which is typed already.
 // PREVENTS: a refresh that counts the older version as sent.
 // Break: drop the leftAlone.err() of announceNLRIBatch.
 func TestOfferOfOvertakenRouteIsUnsettled(t *testing.T) {
@@ -127,7 +128,7 @@ func TestOfferOfOvertakenRouteIsUnsettled(t *testing.T) {
 			before := len(*f.sent)
 			require.NoError(t, f.api.AnnounceNLRIBatch(t.Context(), selector.All(), newer, plugin.OperatorSender()))
 			require.Len(t, *f.sent, before+1)
-			output, err := f.offerBound(way, refreshFilterFirst, 0)
+			output, err := f.offerBound(way, 0)
 			require.Len(t, *f.sent, before+1)
 			if way.transaction {
 				require.NoError(t, err)
@@ -163,7 +164,7 @@ func TestResendOfEndedSourceNamesTheSource(t *testing.T) {
 			f.peer.adjOut.mu.Unlock()
 			end(source)
 			before := len(*f.sent)
-			output, err := f.offerBound(refreshOffer{}, refreshFilterFirst, 1)
+			output, err := f.offerBound(refreshOffer{}, 1)
 			require.ErrorIs(t, err, rpc.ErrRouteSourceEnded)
 			require.NotErrorIs(t, err, rpc.ErrRouteUnsettled)
 			require.Zero(t, output.Announced)

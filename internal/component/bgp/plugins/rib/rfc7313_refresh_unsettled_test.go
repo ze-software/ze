@@ -147,7 +147,8 @@ func (e *offerEngine) answer(input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput
 			Destination: input.PeerSelector, DestinationSession: input.DestinationSession, StatusOnly: true}
 		if cause, held := e.withheld[number]; held && action == replayControlActionCommit {
 			fail(cause, "the engine wrote nothing for the prepared route")
-			return output, output.Err()
+			refusal := output.Err()
+			return output, refusal
 		}
 		if again, held := e.restored[number]; held && action == replayControlActionCommit {
 			delete(e.restored, number)
@@ -232,7 +233,8 @@ func (e *offerEngine) answer(input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput
 	case offerVerdictUnspecified:
 		panic("BUG: a test gave no verdict")
 	}
-	return output, output.Err()
+	refusal := output.Err()
+	return output, refusal
 }
 
 // taken answers what left for owner 703 since the last call.

@@ -41,7 +41,7 @@ bgp {
 				ipv6/flow { prefix { maximum 10000; } }
 			}
 			capability {
-				graceful-restart 5
+				graceful-restart { short-lived { restart-time 5; } }
 			}
 		}
 		behavior {

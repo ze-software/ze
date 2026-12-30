@@ -132,7 +132,9 @@ default instance ends its hold.
 `bgp-rib` announces `family-selection-complete` for each family, one with no route
 included, and then `selection-complete` for the network instance. Each follows
 the reselection and its publication into the Loc-RIB, so a subscriber can remove
-what is still marked stale.
+what is still marked stale. At `selection-complete`, the worker of each neighbor
+that is up also owes or has sent every route that the instance selected.
+<!-- test: internal/component/bgp/plugins/rib/selection_workers_test.go TestSelectionCompleteFollowsEveryKeyToTheWorkers -->
 
 An instance is *fed* by another when its import rules or its import route targets
 take routes from it. One rule holds for all of them (`selectionCompletion`):
@@ -5355,6 +5357,7 @@ the client on the live path. The position alone is too low when a source ended
 and the store lacks its last UPDATE. The store has also reached the cut when it
 confirmed a source whose last UPDATE is the cut or a later one (`reachedCut`). A store
 in another process reports no position, and its replay has no cut.
+<!-- test: internal/component/bgp/plugins/rr/replay_cut_paths_test.go TestEveryUpdateReachesTheClientOnOneSideOfTheCut -->
 
 *A repeat* goes on after the last page that was written and leaves out the FlowSpec
 rules that were sent in the same version (`replayWalk`). A route that the client
