@@ -3,6 +3,8 @@
 package disk
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -164,19 +166,21 @@ func TestUnfinishedNetworkInstallIsWrittenWholeAfterTheFix(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name       string
-		clearFirst bool
-		clearLast  bool
-		want       installAction
+		name            string
+		clearFromSector uint64
+		clearFirst      bool
+		clearLast       bool
+		want            installAction
 	}{
 		{name: "nothing cleared", want: actionUpdate},
-		{name: "first end cleared", clearFirst: true, want: actionRepairAndUpdate},
+		{name: "primary table cleared", clearFirst: true, clearFromSector: 1, want: actionRepairAndUpdate},
+		{name: "first end cleared", clearFirst: true, want: actionInspectHeadForMark},
 		{name: "both ends cleared", clearFirst: true, clearLast: true, want: actionReformat},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			disk := newMemDisk(grown.data)
 			if tc.clearFirst {
-				clear(disk.data[:tableHeadBytes])
+				clear(disk.data[tc.clearFromSector*gptdisk.SectorBytes : tableHeadBytes])
 			}
 			if tc.clearLast {
 				clear(disk.data[len(disk.data)-tableHeadBytes:])
@@ -184,6 +188,21 @@ func TestUnfinishedNetworkInstallIsWrittenWholeAfterTheFix(t *testing.T) {
 			dec := judgeDisk(disk, "/dev/sda", geom, installarg.ModeAccept, sourceHTTP)
 			if dec.action != tc.want {
 				t.Fatalf("action = %v, want %v; msg = %q", dec.action, tc.want, dec.consoleMsg)
+			}
+			if dec.action == actionInspectHeadForMark {
+				altLBA := binary.LittleEndian.Uint64(img[gptdisk.SectorBytes+32 : gptdisk.SectorBytes+40])
+				imgTable, err := gptdisk.Parse(bytes.NewReader(img), (altLBA+1)*gptdisk.SectorBytes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				permEntry, ok := imgTable.Partition(gptdisk.PersistentPartition)
+				if !ok {
+					t.Fatalf("image GPT has no persistent partition %d", gptdisk.PersistentPartition)
+				}
+				res := dec.judgeMark(disk, img[:imageHeadBytes], &imgTable, permEntry.FirstLBA)
+				if res.action != actionRefuse {
+					t.Fatalf("judgeMark action = %v, want actionRefuse; msg = %q", res.action, res.consoleMsg)
+				}
 			}
 		})
 	}

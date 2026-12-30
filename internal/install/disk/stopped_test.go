@@ -120,7 +120,7 @@ func TestFirstInstallMarkResumesOnlyOnADiskOfZe(t *testing.T) {
 		{name: "lone boot stopped before the entries", raw: loneBootHeader, result: resumes, want: "did not finish: writing the whole image again"},
 		{name: "lone boot stopped before the entries, and data outside it", raw: loneBootWithData, result: asks, want: "data that an install of Ze does not leave (the first of it at byte 1049"},
 		{name: "lone boot with both headers bad", raw: withBadHeaders(stoppedBeforeMBR(loneBoot, img, &layout, gptdisk.MarkFirstInstall)), result: asks, want: `a damaged partition table that names partition 1 "boot"`},
-		{name: "tables of another system cleared", raw: zapped, result: asks, want: "data that an install of Ze does not leave (the first of it at byte 1049"},
+		{name: "tables of another system cleared", raw: zapped, result: asks, want: "data that an install of Ze does not leave (the first of it at byte 466)"},
 		{name: "RAID over a lone boot", raw: withRAID, result: asks, want: "a damaged partition table that names partition 25"},
 		{name: "RAID over a lone boot, first sector cleared", raw: withRAIDZeroMBR, result: asks, want: "a damaged partition table that names"},
 		{name: "MBR of another system", raw: withMBROf("debian-root"), result: asks, want: "MBR partition 1 of type 0x83"},
