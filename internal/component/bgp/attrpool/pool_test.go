@@ -1018,6 +1018,36 @@ func TestSlotReuseStaleIndexEntry(t *testing.T) {
 		"dedup must not return stale handle that reads wrong data")
 }
 
+// TestReleasedEmptyValueLeavesNoIndexEntry verifies that releasing an empty
+// value removes it from the deduplication index while its buffer holds no byte.
+//
+// VALIDATES: An empty AS_PATH reads empty after an earlier one was released and
+// another route took its slot, before and after a compaction.
+//
+// PREVENTS: A route with an empty AS_PATH reading the AS_PATH of another route,
+// through an index entry that still names the reused slot.
+func TestReleasedEmptyValueLeavesNoIndexEntry(t *testing.T) {
+	for _, compact := range []bool{false, true} {
+		t.Run(fmt.Sprintf("compact=%t", compact), func(t *testing.T) {
+			p, err := NewWithShards(0, 1024, 1)
+			require.NoError(t, err)
+
+			mustRelease(t, p, mustIntern(t, p, nil))
+			if compact {
+				p.Compact()
+			}
+
+			path := []byte("path of another route")
+			other := mustIntern(t, p, path)
+			empty := mustIntern(t, p, nil)
+
+			require.Empty(t, mustGet(t, p, empty), "an empty value must read empty")
+			require.NotEqual(t, other.Slot(), empty.Slot(), "two values must not share a slot")
+			require.Equal(t, path, mustGet(t, p, other))
+		})
+	}
+}
+
 // TestDormantShardInternDuringCompactionBySlot verifies that interning into a
 // dormant shard after StartCompaction marks the appended slot migrated so
 // GetBySlot, ReleaseBySlot, and MigrateBatch all operate on the current buffer.

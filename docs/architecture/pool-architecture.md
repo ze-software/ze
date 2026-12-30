@@ -585,8 +585,12 @@ func (p *Pool) Release(h Handle) error
 
 When refCount reaches 0:
 - Slot marked dead
-- Entry removed from dedup index
+- Entry removed from dedup index, also when the value is empty and its buffer
+  holds no byte: an entry left behind would name the slot's next owner, and a
+  route with an empty AS_PATH would read the AS_PATH of another route
 - Slot added to free list for reuse
+<!-- source: internal/component/bgp/attrpool/pool.go -- shard.retireSlot -->
+<!-- test: internal/component/bgp/attrpool/pool_test.go -- TestReleasedEmptyValueLeavesNoIndexEntry -->
 
 ### ReleaseBySlot (Release by Slot Index)
 

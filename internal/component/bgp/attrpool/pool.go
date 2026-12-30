@@ -500,6 +500,11 @@ func (s *shard) release(h Handle) error {
 // in debug; in release memguard.Enabled folds the poison away (zero cost, bytes
 // stay intact until compaction reclaims the space).
 //
+// An empty value is evicted without reading the buffer, which can hold no byte
+// at all when the empty value was the first one of its shard. An entry left
+// behind would name the reused slot, and the next empty value would read the
+// bytes of that slot's new owner.
+//
 // The raw-slice poison targets only the caller's bufIdx. A slot migrated
 // mid-compaction has live bytes in the other buffer, so a raw slice borrowed
 // from a post-migration Get into that buffer would not be poisoned here; the
@@ -509,7 +514,9 @@ func (s *shard) retireSlot(sl *slot, slotIdx, bufIdx uint32) {
 	sl.dead = true
 
 	buf := &s.buffers[bufIdx]
-	if len(buf.data) > 0 {
+	if sl.length == 0 {
+		delete(s.index, "")
+	} else if len(buf.data) > 0 {
 		offset := sl.offsets[bufIdx]
 		bufferKey := bytesToString(buf.data[offset : offset+uint32(sl.length)])
 		delete(s.index, bufferKey)
