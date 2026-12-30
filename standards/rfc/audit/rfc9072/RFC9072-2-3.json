@@ -1,11 +1,11 @@
 {
-  "note": "{single-polarity: positive} on the row. TestOpenPackExtendedParams requires body[9]==0xFF and now the exact body length; writeToExtended writes the constant.",
+  "note": "Re-judged against standards/rfc/full/rfc9072.txt Section 2 after commit 19522b471a reworded a sibling comment in TestOpenPackExtendedParams without altering any assertion. TestOpenPackExtendedParams requires body[9]==0xFF and exact extended body length 13+len(largeParams), with a verified mutant discrimination record mutating writeToExtended line 177 to 0. The {single-polarity: positive} annotation remains accurate because internal/component/bgp/message/open.go::writeToExtended writes the constant ExtendedParamMarker (0xFF) and no code path can emit 0.",
   "requirement_sha": "97db2fe55e7c6056",
   "tests": {
-    "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams": "f521e1893abce145"
+    "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams": "ea406fd19a4bb697"
   },
   "units": {
-    "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams": "cbb4380d23e4e649"
+    "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams": "73f43641d6eb9ac6"
   },
   "verdict": "enforced"
 }

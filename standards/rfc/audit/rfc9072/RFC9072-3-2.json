@@ -1,14 +1,14 @@
 {
   "code": {},
-  "note": "Re-judged 2026-10-14 (independent auditor). Unit changed only by the move to the one packer (capability.PackOptionalParams via packPeerOptionalParams). TestRFC9072ParameterType255OnlyAsTheExtendedMarker fills capability values with 0xFF octets, writes the OPEN and walks the framing the OPEN announces: below 256 octets no envelope and types [2]; above, the 255/255 envelope and every parameter type 2, framing ending exactly at the OPEN's end. TestOpenPackExtendedParams carries the positive marker position. A packer emitting 255 as a parameter type, or the marker on a short OPEN, goes red.",
+  "note": "Re-judged against standards/rfc/full/rfc9072.txt Section 3 after commit 19522b471a tightened the RFC9072-3-2 positive tag comment in TestOpenPackExtendedParams to state accurately that the encoder writes 255 in the Non-Ext OP Type position for 300 octets of Optional Parameters. TestRFC9072ParameterType255OnlyAsTheExtendedMarker is unchanged and fills capability values with 0xFF octets through capability.PackOptionalParams and Open.WriteTo, walking the announced wire framing: below 256 octets no 255/255 envelope is emitted and parameter types are [2]; above 255 octets the 255/255 envelope is emitted and every parameter behind it is type 2, tiling the OPEN exactly. All three tags carry verified mutant discrimination records against writeToExtended and packOptionalParamsWith, and all production OPEN builders construct parameters solely via capability.CapabilitiesParam (type 2).",
   "requirement_sha": "0ec0274767359d45",
   "tests": {
-    "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams": "f521e1893abce145",
+    "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams": "ea406fd19a4bb697",
     "internal/component/bgp/reactor/rfc9072_param_type_test.go::TestRFC9072ParameterType255OnlyAsTheExtendedMarker": "e713fe444a3988b8",
     "internal/component/bgp/reactor/rfc9072_param_type_test.go::TestRFC9072ParameterType255OnlyAsTheExtendedMarker#2": "e713fe444a3988b8"
   },
   "units": {
-    "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams": "cbb4380d23e4e649",
+    "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams": "73f43641d6eb9ac6",
     "internal/component/bgp/reactor/rfc9072_param_type_test.go::TestRFC9072ParameterType255OnlyAsTheExtendedMarker": "f6708dfe30f6cf64",
     "internal/component/bgp/reactor/rfc9072_param_type_test.go::TestRFC9072ParameterType255OnlyAsTheExtendedMarker#2": "f6708dfe30f6cf64"
   },
