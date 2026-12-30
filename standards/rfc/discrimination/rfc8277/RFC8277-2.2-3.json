@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc8277_label_rsrv_test.go::TestRFC8277RsrvClearedOnRelay",
     "unit-sha": "34bf8bc0ae89cb59",
     "claim-sha": "928da10f0cbba08d",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/rfc8277_label_rsrv.go::clearLabelRsrv",
-    "producer-sha": "cebc6ef3ee418731",
-    "break": "body of clearLabelRsrv replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/rfc8277_label_rsrv.go::labelRsrvWalk",
+    "producer-sha": "24ffcb042d246629",
+    "break": "line 154: \"labelRsrvMask\" -\u003e \"0x0C\""
   },
   {
     "rid": "RFC8277-2.2-3",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc8277_label_rsrv_test.go::TestRFC8277RsrvClearedOnTheReceivePath",
     "unit-sha": "a635a6e36a6f289d",
     "claim-sha": "cc18c13ab9ab2b46",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/rfc8277_label_rsrv.go::clearLabelRsrv",
-    "producer-sha": "cebc6ef3ee418731",
-    "break": "body of clearLabelRsrv replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/rfc8277_label_rsrv.go::labelRsrvWalk",
+    "producer-sha": "24ffcb042d246629",
+    "break": "line 154: \"labelRsrvMask\" -\u003e \"0x0C\""
   },
   {
     "rid": "RFC8277-2.2-3",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc8277_label_rsrv_test.go::TestRFC8277ZeroRsrvRelayedZeroCopy",
     "unit-sha": "8425a69f8427ceb1",
     "claim-sha": "5007564fa3bca3a1",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/rfc8277_label_rsrv.go::clearLabelRsrv",
-    "producer-sha": "cebc6ef3ee418731",
-    "break": "body of clearLabelRsrv replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/rfc8277_label_rsrv.go::labelRsrvWalk",
+    "producer-sha": "24ffcb042d246629",
+    "break": "line 145: \"nlri[last]\u0026labelRsrvMask == 0\" -\u003e \"nlri[last] == 0\""
   },
   {
     "rid": "RFC8277-2.2-3",

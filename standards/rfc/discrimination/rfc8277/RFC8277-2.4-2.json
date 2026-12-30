@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go::TestWithdrawalCompatibilityEveryWriter",
     "unit-sha": "4b0b7836673a6b14",
     "claim-sha": "5a337a8d4fb982fa",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_egress_normalize.go::setWithdrawalCompatibility",
-    "producer-sha": "b8520ee079d6dded",
-    "break": "body of setWithdrawalCompatibility replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_egress_normalize.go::writeCompatibility",
+    "producer-sha": "6448f3132614e4c0",
+    "break": "line 327: \"0x80\" -\u003e \"0x00\""
   },
   {
     "rid": "RFC8277-2.4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go::TestWithdrawalCompatibilityOnSend",
     "unit-sha": "fad0fa1b3f248339",
     "claim-sha": "b11ea6c8a0b77f26",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_egress_normalize.go::setWithdrawalCompatibility",
-    "producer-sha": "b8520ee079d6dded",
-    "break": "body of setWithdrawalCompatibility replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_egress_normalize.go::writeCompatibility",
+    "producer-sha": "6448f3132614e4c0",
+    "break": "line 327: \"0x80\" -\u003e \"0x00\""
   },
   {
     "rid": "RFC8277-2.4-2",
