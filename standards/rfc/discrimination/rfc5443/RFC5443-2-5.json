@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5443_sessionup_test.go::TestRFC5443NoSessionUpBeforePeerKeepAlive",
     "unit-sha": "8939f9bcce046a3a",
     "claim-sha": "9a76bee07c7cfd3b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::handleInit",
     "producer-sha": "15c93b4f03ff0848",
-    "break": "body of handleInit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1002: \"s.state = StateOpenReceived\" -\u003e \"s.state = StateOperational\""
   },
   {
     "rid": "RFC5443-2-5",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ldp/rfc5443_sessionup_test.go::TestRFC5443SessionUpOnPeerKeepAlive",
     "unit-sha": "e0b88dd26d457e83",
     "claim-sha": "d18d26f6a29442c6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ldp/session.go::keepaliveReceived",
     "producer-sha": "cb7d6dab18856480",
-    "break": "body of keepaliveReceived replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 941: \"s.state = StateOperational\" -\u003e \"s.state = StateOpenReceived\""
   },
   {
     "rid": "RFC5443-2-5",
