@@ -182,6 +182,8 @@ type HistorySeriesRow struct {
 	Gap             bool              `json:"gap"`
 	Contributors    int               `json:"contributors"`
 	Missing         int               `json:"missing"`
+	WholePeriod     *int              `json:"whole-period,omitempty"`
+	PartPeriod      *int              `json:"part-period,omitempty"`
 }
 
 // HistoryStorageDeviceUsage reports persisted byte accounting for one
@@ -265,14 +267,16 @@ type historySeries struct {
 }
 
 type historyLatest struct {
-	hasReport        bool
-	unsupported      bool
-	receivedAt       time.Time
-	deviceTime       string
-	lastAcceptedUnix int64
-	lastAcceptedSlot int64
-	lastIntervalSec  int
-	values           map[string]float64
+	hasReport            bool
+	unsupported          bool
+	receivedAt           time.Time
+	deviceTime           string
+	lastAcceptedUnix     int64
+	lastAcceptedSlot     int64
+	lastIntervalSec      int
+	earlierIntervalSec   int
+	earlierIntervalUntil time.Time
+	values               map[string]float64
 }
 
 type historyDevice struct {
@@ -292,16 +296,18 @@ type historyDevice struct {
 }
 
 type persistedHistoryLatest struct {
-	SchemaVersion    int                `json:"schema-version"`
-	Device           string             `json:"device"`
-	HasReport        bool               `json:"has-report"`
-	Unsupported      bool               `json:"unsupported,omitempty"`
-	ReceivedAt       time.Time          `json:"received-at,omitzero"`
-	DeviceTime       string             `json:"device-time,omitempty"`
-	LastAcceptedUnix int64              `json:"last-accepted-unix,omitempty"`
-	LastAcceptedSlot int64              `json:"last-accepted-slot,omitempty"`
-	LastIntervalSec  int                `json:"last-interval-sec,omitempty"`
-	Values           map[string]float64 `json:"values,omitempty"`
+	SchemaVersion        int                `json:"schema-version"`
+	Device               string             `json:"device"`
+	HasReport            bool               `json:"has-report"`
+	Unsupported          bool               `json:"unsupported,omitempty"`
+	ReceivedAt           time.Time          `json:"received-at,omitzero"`
+	DeviceTime           string             `json:"device-time,omitempty"`
+	LastAcceptedUnix     int64              `json:"last-accepted-unix,omitempty"`
+	LastAcceptedSlot     int64              `json:"last-accepted-slot,omitempty"`
+	LastIntervalSec      int                `json:"last-interval-sec,omitempty"`
+	EarlierIntervalSec   int                `json:"earlier-interval-sec,omitempty"`
+	EarlierIntervalUntil time.Time          `json:"earlier-interval-until,omitzero"`
+	Values               map[string]float64 `json:"values,omitempty"`
 }
 
 type persistedHistoryDeleteIntent struct {
@@ -346,6 +352,8 @@ type historySeriesBucketAccum struct {
 	totalMinutes uint32
 	contributors int
 	missing      int
+	wholePeriod  int
+	partPeriod   int
 	pairedNumSum float64
 	pairedDenSum float64
 	hasPaired    bool
@@ -623,15 +631,35 @@ func (h *ManagedHistoryStore) Ingest(device string, report *fleet.SampleReport, 
 	for _, reading := range report.Samples {
 		values[reading.Figure] = reading.Value
 	}
+	earlierSec := dev.latest.earlierIntervalSec
+	earlierUntil := dev.latest.earlierIntervalUntil
+	cutoff := nowUTC.Add(-h.configuredRetentionLocked())
+	if earlierUntil.Before(cutoff) {
+		earlierSec = 0
+		earlierUntil = time.Time{}
+	}
+	if earlierSec <= 0 {
+		earlierUntil = time.Time{}
+	}
+	if earlierUntil.IsZero() {
+		earlierSec = 0
+	}
+	if dev.latest.hasReport && h.cfg.IntervalSeconds > 0 && dev.latest.lastIntervalSec > h.cfg.IntervalSeconds {
+		earlierSec = max(earlierSec, dev.latest.lastIntervalSec)
+		earlierUntil = dev.latest.receivedAt
+	}
+
 	dev.latest = historyLatest{
-		hasReport:        true,
-		unsupported:      false,
-		receivedAt:       nowUTC,
-		deviceTime:       report.DeviceTime,
-		lastAcceptedUnix: nowUnix,
-		lastAcceptedSlot: slot,
-		lastIntervalSec:  h.cfg.IntervalSeconds,
-		values:           values,
+		hasReport:            true,
+		unsupported:          false,
+		receivedAt:           nowUTC,
+		deviceTime:           report.DeviceTime,
+		lastAcceptedUnix:     nowUnix,
+		lastAcceptedSlot:     slot,
+		lastIntervalSec:      h.cfg.IntervalSeconds,
+		earlierIntervalSec:   earlierSec,
+		earlierIntervalUntil: earlierUntil,
+		values:               values,
 	}
 
 	minute := nowUnix / 60
@@ -2399,6 +2427,9 @@ func (h *ManagedHistoryStore) setSlotMinutesLocked(names []string, clippedFrom t
 		if !dev.latest.receivedAt.Before(clippedFrom) {
 			maxSec = max(maxSec, dev.latest.lastIntervalSec)
 		}
+		if !dev.latest.earlierIntervalUntil.IsZero() && !dev.latest.earlierIntervalUntil.Before(clippedFrom) {
+			maxSec = max(maxSec, dev.latest.earlierIntervalSec)
+		}
 	}
 	if maxSec <= 0 {
 		return 1
@@ -2864,6 +2895,8 @@ func (h *ManagedHistoryStore) buildReducedBucketsOnePassLocked(
 		pairedNum := 0.0
 		pairedDen := 0.0
 		hasPairAny := false
+		whole := 0
+		part := 0
 		for k := 1; k <= p.slotCount; k++ {
 			kIdx := p.slotOffset + k - 1
 			weight := 1.0
@@ -2872,6 +2905,12 @@ func (h *ManagedHistoryStore) buildReducedBucketsOnePassLocked(
 			}
 			if histDevCount[kIdx] > 0 {
 				weightedSum += histMeanSum[kIdx] * weight
+				cnt := int(histDevCount[kIdx])
+				if k >= p.slotCount-1 {
+					whole += cnt
+				} else {
+					part += cnt
+				}
 			}
 			if len(histPairCount) > 0 && histPairCount[kIdx] > 0 {
 				pairedNum += histNumSum[kIdx] * weight
@@ -2880,6 +2919,8 @@ func (h *ManagedHistoryStore) buildReducedBucketsOnePassLocked(
 			}
 		}
 
+		acc.wholePeriod = whole
+		acc.partPeriod = part
 		if hasPairAny {
 			acc.pairedNumSum = pairedNum
 			acc.pairedDenSum = pairedDen
@@ -3034,7 +3075,12 @@ func accumToSeriesRow(device string, labels map[string]string, spec *fleet.Sampl
 		Contributors:    acc.contributors,
 		Missing:         acc.missing,
 	}
-	_ = reduced
+	if reduced {
+		w := acc.wholePeriod
+		p := acc.partPeriod
+		row.WholePeriod = &w
+		row.PartPeriod = &p
+	}
 	if acc.hasVal {
 		v := acc.value
 		row.Value = &v
@@ -3471,17 +3517,23 @@ func parseHistoryShardKey(key string) (device, shard string, ok bool) {
 }
 
 func encodeHistoryLatest(name string, latest *historyLatest) ([]byte, error) {
+	var earlierUntil time.Time
+	if !latest.earlierIntervalUntil.IsZero() {
+		earlierUntil = latest.earlierIntervalUntil.UTC()
+	}
 	wire := persistedHistoryLatest{
-		SchemaVersion:    historyPersistSchemaVersion,
-		Device:           name,
-		HasReport:        latest.hasReport,
-		Unsupported:      latest.unsupported,
-		ReceivedAt:       latest.receivedAt.UTC(),
-		DeviceTime:       latest.deviceTime,
-		LastAcceptedUnix: latest.lastAcceptedUnix,
-		LastAcceptedSlot: latest.lastAcceptedSlot,
-		LastIntervalSec:  latest.lastIntervalSec,
-		Values:           latest.values,
+		SchemaVersion:        historyPersistSchemaVersion,
+		Device:               name,
+		HasReport:            latest.hasReport,
+		Unsupported:          latest.unsupported,
+		ReceivedAt:           latest.receivedAt.UTC(),
+		DeviceTime:           latest.deviceTime,
+		LastAcceptedUnix:     latest.lastAcceptedUnix,
+		LastAcceptedSlot:     latest.lastAcceptedSlot,
+		LastIntervalSec:      latest.lastIntervalSec,
+		EarlierIntervalSec:   latest.earlierIntervalSec,
+		EarlierIntervalUntil: earlierUntil,
+		Values:               latest.values,
 	}
 	raw, err := json.Marshal(wire)
 	if err != nil {
@@ -3530,15 +3582,21 @@ func decodeHistoryLatest(expectedDevice string, raw []byte) (historyLatest, erro
 			return historyLatest{}, fmt.Errorf("latest history %w", err)
 		}
 	}
+	var earlierUntil time.Time
+	if !wire.EarlierIntervalUntil.IsZero() {
+		earlierUntil = wire.EarlierIntervalUntil.UTC()
+	}
 	return historyLatest{
-		hasReport:        wire.HasReport,
-		unsupported:      wire.Unsupported,
-		receivedAt:       wire.ReceivedAt.UTC(),
-		deviceTime:       wire.DeviceTime,
-		lastAcceptedUnix: wire.LastAcceptedUnix,
-		lastAcceptedSlot: wire.LastAcceptedSlot,
-		lastIntervalSec:  wire.LastIntervalSec,
-		values:           maps.Clone(wire.Values),
+		hasReport:            wire.HasReport,
+		unsupported:          wire.Unsupported,
+		receivedAt:           wire.ReceivedAt.UTC(),
+		deviceTime:           wire.DeviceTime,
+		lastAcceptedUnix:     wire.LastAcceptedUnix,
+		lastAcceptedSlot:     wire.LastAcceptedSlot,
+		lastIntervalSec:      wire.LastIntervalSec,
+		earlierIntervalSec:   wire.EarlierIntervalSec,
+		earlierIntervalUntil: earlierUntil,
+		values:               maps.Clone(wire.Values),
 	}, nil
 }
 

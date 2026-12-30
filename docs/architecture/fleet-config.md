@@ -1263,10 +1263,15 @@ malformed payloads, replaced sessions, or backwards hub wall-clock steps.
   retention so set queries derive exact estate sums and peaks from minutes. For
   reduced set queries, a period is a whole number of UTC sampling slots folded
   from minutes in one pass per device (`| points` yields equal-length periods
-  across the 1-day seam), summing each contributor's slot-mean readings weighted
-  by `k/K` when present in fewer than `K-1` of the period's `K` active slots
-  and emitting `max` only when every active minute held every contributor. Each
-  minute is counted once, and a period with no sample stays an explicit gap
+  across the 1-day seam), choosing the slot length from the configured interval,
+  any device's `last-interval-sec` in range, and any persisted longest
+  `earlier-interval-sec` / `earlier-interval-until` in `meta/fleet/history/latest/{name}`
+  that overlaps the range. It sums each contributor's slot-mean readings
+  weighted by `k/K` when present in fewer than `K-1` of the period's `K` active
+  slots, emits `max` only when every active minute held every contributor, and
+  reports `whole-period` (present in at least `S-1` of the period's `S`
+  sampling slots, including empty slots) alongside `part-period`. Each minute
+  is counted once, and a period with no sample stays an explicit gap
   (`gap: true`). For a single device with `| points`, native slots are grouped
   by equal time windows across the seam and a window too short to hold the
   start of any native slot is omitted.

@@ -1870,3 +1870,186 @@ func TestPointsGroupByTime(t *testing.T) {
 		require.Equal(t, 4, afterSeam, "reduce=%v", reduce)
 	}
 }
+
+func TestSetSlotFollowsHeldIntervals(t *testing.T) {
+	store := storage.CreateMemory()
+	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	now := t0
+
+	cfg := plugin.DefaultHubHistoryConfig()
+	cfg.IntervalSeconds = 180 // 3 minutes
+	cfg.RetentionDays = 2
+	h := NewManagedHistoryStore(ManagedHistoryStoreConfig{
+		Store:  store,
+		Config: cfg,
+		Now:    func() time.Time { return now },
+	})
+	meta := map[string]HistoryDeviceMeta{"d1": {Declared: true}}
+
+	// Ingest at t0+1m under 3m configured interval -> lastIntervalSec = 180.
+	tOld := t0.Add(time.Minute)
+	now = tOld
+	require.NoError(t, h.Ingest("d1", &fleet.SampleReport{
+		SchemaVersion: fleet.SampleSchemaVersion,
+		Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 40}},
+	}, now))
+
+	// Shrink hub interval to 60s (1m) and ingest at t0+5m -> holds earlierIntervalSec=180 until tOld.
+	cfg.IntervalSeconds = 60
+	h.UpdateConfig(cfg, 1)
+	tShort1 := t0.Add(5 * time.Minute)
+	now = tShort1
+	require.NoError(t, h.Ingest("d1", &fleet.SampleReport{
+		SchemaVersion: fleet.SampleSchemaVersion,
+		Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 60}},
+	}, now))
+
+	// Ingest again at t0+6m -> held earlierIntervalSec=180 until tOld is preserved.
+	tShort2 := t0.Add(6 * time.Minute)
+	now = tShort2
+	require.NoError(t, h.Ingest("d1", &fleet.SampleReport{
+		SchemaVersion: fleet.SampleSchemaVersion,
+		Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 80}},
+	}, now))
+
+	// Checkpoint and reload into a fresh store to prove persisted earlierIntervalSec / earlierIntervalUntil.
+	require.NoError(t, h.CheckpointOnce())
+	h2 := NewManagedHistoryStore(ManagedHistoryStoreConfig{
+		Store:  store,
+		Config: cfg,
+		Now:    func() time.Time { return now },
+	})
+
+	// 1. Query reaching back to tOld (from <= earlierIntervalUntil) widens slot to 3m.
+	qNow := t0.Add(9 * time.Minute)
+	rows, err := h2.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  qNow,
+		Reduce: true,
+		Points: 3,
+	}, qNow)
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+	require.Equal(t, 3*time.Minute, rows[0].End.Sub(rows[0].Start))
+
+	// 2. Query strictly after earlierIntervalUntil drops down to current 1m interval.
+	rows, err = h2.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   t0.Add(3 * time.Minute),
+		Until:  t0.Add(7 * time.Minute),
+		Reduce: true,
+		Points: 4,
+	}, qNow)
+	require.NoError(t, err)
+	require.Len(t, rows, 4)
+	require.Equal(t, time.Minute, rows[0].End.Sub(rows[0].Start))
+
+	// 3. Once earlierIntervalUntil falls beyond retention, next Ingest clears held earlier interval.
+	now = tOld.Add(2*24*time.Hour + time.Minute)
+	require.NoError(t, h2.Ingest("d1", &fleet.SampleReport{
+		SchemaVersion: fleet.SampleSchemaVersion,
+		Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 25}},
+	}, now))
+	h2.mu.Lock()
+	heldSec := h2.devices["d1"].latest.earlierIntervalSec
+	heldUntil := h2.devices["d1"].latest.earlierIntervalUntil
+	h2.mu.Unlock()
+	require.Equal(t, 0, heldSec)
+	require.True(t, heldUntil.IsZero())
+}
+
+func TestSetRowsCountWholeAndPart(t *testing.T) {
+	base := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	now := base.Add(30 * time.Minute)
+	cfg := plugin.DefaultHubHistoryConfig()
+	cfg.IntervalSeconds = 60
+	h := NewManagedHistoryStore(ManagedHistoryStoreConfig{
+		Config: cfg,
+		Now:    func() time.Time { return now },
+	})
+	meta := map[string]HistoryDeviceMeta{
+		"d1": {Declared: true},
+		"d2": {Declared: true},
+		"d3": {Declared: true},
+		"d4": {Declared: true},
+	}
+
+	ingestAt := func(dev string, minOffset int, val float64) {
+		require.NoError(t, h.Ingest(dev, &fleet.SampleReport{
+			SchemaVersion: fleet.SampleSchemaVersion,
+			Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: val}},
+		}, base.Add(time.Duration(minOffset)*time.Minute)))
+	}
+
+	// Period 1: [0, 4m) -> S = 4 sampling slots (minutes 0, 1, 2, 3).
+	// d1 reports in all 4 slots (k=4 >= 3 -> whole).
+	// d2 reports in 3 slots (k=3 >= 3 -> whole, 1 missing slot forgiven).
+	// d3 reports in 2 slots (k=2 < 3 -> part).
+	// d4 does not report (excluded from Contributors).
+	for _, m := range []int{0, 1, 2, 3} {
+		ingestAt("d1", m, 10)
+	}
+	for _, m := range []int{0, 1, 3} {
+		ingestAt("d2", m, 20)
+	}
+	for _, m := range []int{0, 2} {
+		ingestAt("d3", m, 30)
+	}
+
+	// Period 2: [4m, 8m) -> S = 4 slots, 2 empty slots where NO device reported.
+	// d1 and d2 report only in minutes 4 and 5 (k=2 < 4-1=3, K=2 activeSlots).
+	// Even though k == K, against all S=4 slots in range they are part, NOT whole.
+	for _, m := range []int{4, 5} {
+		ingestAt("d1", m, 10)
+		ingestAt("d2", m, 20)
+	}
+
+	// Period 3: [8m, 12m) -> gap period (no device reported).
+	rows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   base,
+		Until:  base.Add(12 * time.Minute),
+		Reduce: true,
+		Points: 3,
+	}, now)
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+
+	// Period 1
+	require.Equal(t, 3, rows[0].Contributors)
+	require.NotNil(t, rows[0].WholePeriod)
+	require.NotNil(t, rows[0].PartPeriod)
+	require.Equal(t, 2, *rows[0].WholePeriod)
+	require.Equal(t, 1, *rows[0].PartPeriod)
+	require.Equal(t, rows[0].Contributors, *rows[0].WholePeriod+*rows[0].PartPeriod)
+
+	// Period 2: empty slots force k=2 < S-1=3 into part-period.
+	require.Equal(t, 2, rows[1].Contributors)
+	require.NotNil(t, rows[1].WholePeriod)
+	require.NotNil(t, rows[1].PartPeriod)
+	require.Equal(t, 0, *rows[1].WholePeriod)
+	require.Equal(t, 2, *rows[1].PartPeriod)
+
+	// Period 3: reduced gap row carries whole-period=0 and part-period=0.
+	require.True(t, rows[2].Gap)
+	require.NotNil(t, rows[2].WholePeriod)
+	require.NotNil(t, rows[2].PartPeriod)
+	require.Equal(t, 0, *rows[2].WholePeriod)
+	require.Equal(t, 0, *rows[2].PartPeriod)
+
+	// Single-device query leaves both nil.
+	singleRows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		Device: "d1",
+		Figure: fleet.FigureCPUUsed,
+		From:   base,
+		Until:  base.Add(12 * time.Minute),
+		Reduce: false,
+	}, now)
+	require.NoError(t, err)
+	require.NotEmpty(t, singleRows)
+	for i := range singleRows {
+		require.Nil(t, singleRows[i].WholePeriod)
+		require.Nil(t, singleRows[i].PartPeriod)
+	}
+}

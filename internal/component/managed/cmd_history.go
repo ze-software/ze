@@ -122,7 +122,7 @@ func registerHistoryCommands() {
 	command.RegisterColumns([]string{fleetSampleSeriesPath}, command.ColumnOrder{
 		pipeOpDevice, "figure", "unit", "resolution", "start", "end", "value", "sum", "max",
 		"ratio", "count", "observed-minutes", "total-minutes", "coverage", "gap",
-		"contributors", "missing", colLabels,
+		"contributors", "missing", "whole-period", "part-period", colLabels,
 	})
 	command.RegisterColumns([]string{fleetSampleStoragePath},
 		command.ColumnOrder{
