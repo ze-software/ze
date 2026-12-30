@@ -1,17 +1,21 @@
 {
-  "note": "Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: 'Before the speaker starts a route refresh that is either initiated locally, ... the speaker MUST send a BoRR message.', scoped to a peer that sent capability 70). TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes changed in commits 64cfbe2ee4 and f6df6a226f (in HEAD, no working-tree diff): every 'clear bgp rib out' call now passes the family as 'family <afi/safi>', the grammar clearOutFamilyArg parses, and the peers-count checks now assert the map type before reading it. Both are mechanical; the positives still assert BoRR -> route -> EoRR once on the legacy SENT-backed and the ordinary selectedDispatch destinations, and the negatives (non-matching selector, ipv4/multicast with no Adj-RIB-Out routes, down peer) still assert zero peers and no marker. The ipv4/multicast negative stays isolated: a parser that ignored the family would emit the ipv4/unicast routes and go red. TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer is unchanged and still asserts [borr, route, eorr] for a capability-70 peer and [route] for a peer without it. Verdict remains enforced.",
+  "note": "Independent re-judgment against RFC 7313 Section 4 (locally initiated route refresh MUST send BoRR before re-advertising Adj-RIB-Out routes, scoped to peers that advertised capability 70). All four tagged units pass the four audit questions: TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes proves clear bgp rib out emits [BoRR, routes, EoRR] once on both legacy SENT-backed (resendFamiliesBracketed) and ordinary (selectedDispatch.requestLocalRefresh) destinations with no duplicate legacy dispatch, and proves negatives (non-matching selector, empty ipv4/multicast family, down peer) emit nothing; TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt proves postponed clear bgp rib out and peer-group soft reset start with BoRR once EoR is sent; TestRefreshFailsWhenMarkerDoesNotLeave proves a refused BoRR on clear bgp rib out or peer-group soft reset sends zero routes and zero EoRR and reports failure; TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer proves ResendRIBFromDisabledPeers emits [borr, route, eorr] to an Enhanced RR peer and [route] with no BoRR/EoRR to a peer without capability 70. Backed by 6 mutant discrimination records. Verdict remains enforced.",
   "requirement_sha": "27a686fa0f12b81b",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes": "5307f4fd9bb74422",
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes#2": "5307f4fd9bb74422",
-    "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer": "5ef19819ce1b6c63",
-    "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer#2": "5ef19819ce1b6c63"
+    "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt": "c018af9b29b7bb3c",
+    "internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go::TestRefreshFailsWhenMarkerDoesNotLeave": "3023458abe3aad42",
+    "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer": "da1d37e1c6224b11",
+    "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer#2": "da1d37e1c6224b11"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes": "9869eb70107828c8",
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes#2": "9869eb70107828c8",
-    "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer": "b8badf244c22d04e",
-    "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer#2": "b8badf244c22d04e"
+    "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt": "1bc03a9fa57b7e31",
+    "internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go::TestRefreshFailsWhenMarkerDoesNotLeave": "1080a97e462c1c04",
+    "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer": "ffd51e31d891d839",
+    "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer#2": "ffd51e31d891d839"
   },
   "verdict": "enforced"
 }

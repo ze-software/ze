@@ -1,13 +1,23 @@
 {
-  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 7313 Section 4: \"For a BGP speaker that supports the BGP Graceful Restart, it MUST NOT send a BoRR for an <AFI, SAFI> to a neighbor before it sends the EoR for the <AFI, SAFI> to the neighbor.\" e825c1ded0 changed only a comment in TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported: the direct SendRawMessage check is now described as writing the frame the way the opQueue drain does (writeRawPacketHeld). Verified at the producer: the drain now writes through Peer.sendQueuedRefreshMarker -> Session.sendRouteRefresh -> writeRouteRefreshHeld -> writeRawPacketHeld, which runs checkRawBoRRAllowedHeld under the write path, and sendRouteRefreshContext still calls session.checkBoRRAllowed(fam) before queueing or writing a BoRR, so the comment is accurate and every BoRR sender stays gated. Capability setup, paths and assertions are unchanged: positive (localGR=true) refuses IPv4 BoRR with errBoRRBeforeEOR and writes zero BoRR frames before IPv4 EoR, also via SendRawMessage and after IPv6 EoR (per-<AFI, SAFI> isolation); negative shows IPv4 BoRR reaches the wire after IPv4 EoR and, with localGR=false, before EoR. Verdict remains enforced.",
+  "note": "Independent re-judgment against RFC 7313 Section 4 (a speaker supporting Graceful Restart MUST NOT send a BoRR for an <AFI, SAFI> before it sends the EoR for that <AFI, SAFI>). All four tagged units pass the four audit questions: TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported enforces checkBoRRAllowedHeld/checkRawBoRRAllowedHeld across every BoRR send path (unbound SendBoRR, atomic SendRawMessage, ordinary SelectRefresh, and bound sendBoundMarker), proves per-<AFI, SAFI> isolation (IPv6 EoR does not unlock IPv4 BoRR), and proves negatives after IPv4 EoR and when localGR is false; TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt and TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB prove nothing leaves before EoR across peer refresh, clear bgp rib out, peer-group replay, and rib-from-disable peers and one [borr, route, eorr] leaves after EoR (while non-Enhanced RR leaves immediately); test/plugin/refresh-before-end-of-rib.ci proves live TCP wire ordering [eor, borr, route, eorr] with graceful-restart and manual-eor. (The two postponement tests swap positive/negative tag wording relative to MUST NOT, but both polarities are proven and discriminated.) Backed by 7 discrimination records (6 mutants and 1 .ci revert). Verdict remains enforced.",
   "requirement_sha": "aab4b56aafd45839",
   "tests": {
+    "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt": "c018af9b29b7bb3c",
+    "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt#2": "c018af9b29b7bb3c",
     "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported": "7853872d2e06d7d0",
-    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported#2": "7853872d2e06d7d0"
+    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported#2": "7853872d2e06d7d0",
+    "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB": "6804a427484c4807",
+    "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB#2": "6804a427484c4807",
+    "test/plugin/refresh-before-end-of-rib.ci": "5139c55e3ce9a583"
   },
   "units": {
+    "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt": "1bc03a9fa57b7e31",
+    "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt#2": "1bc03a9fa57b7e31",
     "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported": "8c7a4bda77d72a1a",
-    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported#2": "8c7a4bda77d72a1a"
+    "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported#2": "8c7a4bda77d72a1a",
+    "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB": "1bd6ac3c7a70ddac",
+    "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB#2": "1bd6ac3c7a70ddac",
+    "test/plugin/refresh-before-end-of-rib.ci": "5139c55e3ce9a583"
   },
   "verdict": "enforced"
 }
