@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-29 |
+| Updated | 2026-12-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -260,10 +260,16 @@ None — every mechanism extends existing `VPP_PROOF_VARIANT`, `dockerLabVM`, an
 ### Review Gate
 Before finishing Phase 3 commit, run `/ze-check` / `/ze-review-spec` checks (`./le doc check all`, `./le go lint run`, and scoped unit tests) on all uncommitted changes and verify Item 1 stays deferred without altering `suites.go` or `evidence.go`.
 
-## Verification Results (2026-12-29)
+## Verification Results (2026-12-29, updated 2026-12-30)
 
 - **Item 1 (Release-evidence gate re-admission, former AC-23):** Still **open/blocked** per the 2026-11-28 owner ruling ("VPP is post-release") and `plan/release/validation/spec-release-evidence-gate.md`; `functional-extra` (`suites.go`) and `evidence.go` are unchanged, so this spec stays `in-progress`.
-- **Item 2 (Least-privilege Docker VPP proof on Rex Claude, checked at `cb07db77b2`):** `./le build vpp deployment` passed (`RC_BUILD_DEP=0`), while `./le test deployment vpp-iface` failed in sibling-owned `internal/le/test/deployment/vppiface.go` (`doctor-vpp-bundle-missing`, `/usr/bin/vpp` left unused -> `ip4-rx-urpf-strict not observed`) and `./le test deployment vpp` failed compiling sibling-owned `internal/component/ike/dataplane/vpp_real_integration_test.go` (`unknown field External in struct literal of type vpp.VPPSettings`). Remains blocked on those active sibling VPP/IKE slices (outside `win9-agy`'s claim).
+- **Item 2 (Least-privilege Docker VPP proof on Rex Claude):**
+  - Checked 2026-12-29 at `cb07db77b2`: `./le build vpp deployment` passed (`RC_BUILD_DEP=0`), while `./le test deployment vpp-iface` failed in sibling-owned `internal/le/test/deployment/vppiface.go` (`doctor-vpp-bundle-missing`, `/usr/bin/vpp` left unused -> `ip4-rx-urpf-strict not observed`) and `./le test deployment vpp` failed compiling sibling-owned `internal/component/ike/dataplane/vpp_real_integration_test.go` (`unknown field External in struct literal of type vpp.VPPSettings`).
+  - Re-tested 2026-12-30 on Rex Claude (`Linux x86_64`, detached HEAD `647b8994a8`) under unprivileged Docker container grants (`NET_ADMIN`, `/dev/net/tun`, `/dev/vhost-net`, writable net sysctl, no `--privileged`, no `IPC_LOCK`):
+    - `./le build vpp deployment` **passed** (`ze-vpp-deployment` `sha256:0595897090aa125ee1e1d8c2d39a185fab75130fe4e48bfd3f14fe181fbef2ba`, `proof-variant=baseline`).
+    - `./le test deployment vpp-iface` **failed**: `vpp v26.06-release` booted inside the unprivileged container and loaded all 4 plugins (`wireguard_plugin.so`, `linux_cp_plugin.so`, `linux_nl_plugin.so`, `urpf_plugin.so`, all `loaded=true`), but `ze` refused host `/usr/bin/vpp` with `code=doctor-vpp-bundle-missing` (`program bundle not found in Ze folder: vpp in /src/tmp/evidence/bin/vpp`), deferred interface apply, and failed scenario 1 (`FAIL: ip4-rx-urpf-strict not observed on the receive path in real VPP`, `show interface: unknown input 'loop0'`).
+    - `./le test deployment vpp` **failed**: `vpp_real_integration_test.go` now compiles (after `7ccb495c5c` removed `External: true`), `vpp v26.06-release` booted inside the unprivileged container and created `loop0` (`OK: created real VPP loopback interface loop0`), then scenario 1 (`ipsec`, `TestVPPRealDataplaneInstalls`) timed out after 30s (`FAIL: the IKE dataplane backend could not program a real VPP`, `docker exec -e did not finish within 30s (exit 124): context deadline exceeded`) because `setupRealVPPContext` calls `vppcomp.NewVPPManager(settings, t.TempDir(), "")` without a VPP bundle or `ZE_FOLDER` after `2db8b98f33` removed `VPPSettings.External`.
+    - Remains blocked on active `win7-agy` VPP runtime/bundle adoption wiring in `spec-vpp-failure-lifecycle.md` (`internal/component/vpp/` and `ze-vpp-deployment` bundle staging).
 - **Item 3 (Explicit non-loopback DPDK + hugepages baseline on Mac `arm64`, commit `2bd4a8d472`):** `./le test qemu vpp-deferred proof dpdk-baseline` **passed** (`guest=Debian 13`, `accel=hvf:tcg`, `iface=GigabitEthernet2/0/0`, `pci=0000:02:00.0`, `bundle=v26.06-arm64-7e56316a172670f5`): `hugepages total=128 free=87`, `rx_pkts=200`, `tx_pkts=200`, `rx_bytes=288400`, `tx_bytes=288400`, `rx_err=0`, `tx_err=0`, `pps=24499.3`, `throughput_mbps=282.62`, `rtt_ms=0.044/0.057/0.158`.
 - **Item 4a (Patch `0107` counterfactual proof on Rex Claude `amd64`, commit `25408c1e75`):** `./le test qemu vpp-deferred proof patch-0107` **passed** (`unpatched (without-0107): passed=true -- without-0107 failed >1500 MTU setup without driver-max-MTU limiting or configure-error log`; `baseline (baseline): passed=true -- baseline logged driver maximum MTU limit (MTU limited to 1500)`). Retired the 2026-12-22 row in `plan/journal/library-default-left-in-place.md` to `fixed:`.
 - **Item 4b (Patch `0108` counterfactual proof on Rex Claude `amd64`, commits `25408c1e75`, `e6c755e8c8`):** `./le test qemu vpp-deferred proof patch-0108` **passed** (`unpatched (without-0108): passed=true -- without-0108 swept 56/2750 live sentinel addresses without logging kernel sync failure`; `baseline (baseline): passed=true -- baseline logged failed resync, retained all 2750 live sentinel addresses, and completed retry`). Retired the 2026-12-22 row in `plan/journal/discarded-error-becomes-destructive.md` to `fixed:`.
