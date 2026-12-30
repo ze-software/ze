@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc_open_family_capability_test.go::TestRFC4684RTCAdvertisedAsMultiprotocolPair",
     "unit-sha": "20e38a4174e05657",
     "claim-sha": "f28411ca215f8c33",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/config.go::parseFamiliesFromTree",
-    "producer-sha": "0d2d27e5fa3634e1",
-    "break": "body of parseFamiliesFromTree replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "d05aeb8c8ace3a1f",
+    "break": "line 1118: \"fam.SAFI\" -\u003e \"capability.SAFIUnicast\""
   },
   {
     "rid": "RFC4684-5-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc_open_family_capability_test.go::TestRFC4684RTCAdvertisedAsMultiprotocolPair",
     "unit-sha": "20e38a4174e05657",
     "claim-sha": "746568ca13390ac0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/config.go::parseFamiliesFromTree",
-    "producer-sha": "0d2d27e5fa3634e1",
-    "break": "body of parseFamiliesFromTree replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "d05aeb8c8ace3a1f",
+    "break": "line 1106: \"mode == familyModeDisable\" -\u003e \"mode == familyModeDisable \u0026\u0026 false\""
   },
   {
     "rid": "RFC4684-5-2",
