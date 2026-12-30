@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/reactor/session_wedge_test.go::TestSendHoldExpiryClosesBehindStuckWriter",
     "unit-sha": "f06cea718c44ff6d",
     "claim-sha": "79d69f8017139157",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_connection.go::dropConn",
-    "producer-sha": "b5b570d4e65290cd",
-    "break": "body of dropConn replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_connection.go::closeConnWithin",
+    "producer-sha": "de17a9756325cd0d",
+    "break": "line 890: \"dropConn(conn)\" -\u003e \"_ = conn\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc9687_emission_test.go::TestRFC9687EmissionRestartsExactSendHoldDeadline",
     "unit-sha": "308a309f38fc9946",
     "claim-sha": "7faf3c83e1474506",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_write.go::flushWrites",
-    "producer-sha": "524e95c84e6e824b",
-    "break": "body of flushWrites replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "1ba66f2aee7f6a50",
+    "break": "line 1435: \"s.resetSendHoldTimer()\" -\u003e \"_ = s.writePending\""
   },
   {
     "rid": "RFC9687-4.3-8",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc9687_emission_test.go::TestRFC9687SuppressedAttemptsDoNotRestartSendHold",
     "unit-sha": "b4f6d346d370fc1f",
     "claim-sha": "62834edc103aff41",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_write.go::Session.flushWrites",
-    "producer-sha": "524e95c84e6e824b",
-    "break": "body of Session.flushWrites replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_write.go::flushWrites",
+    "producer-sha": "1ba66f2aee7f6a50",
+    "break": "line 1433: \"s.writePending\" -\u003e \"s.bufWriter != nil\""
   },
   {
     "rid": "RFC9687-4.3-8",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc9687_reactor_b_test.go::TestRFC9687EveryWriterRestartsTheSendHoldTimer",
     "unit-sha": "d0cb71eaaa801a81",
     "claim-sha": "471a013e16aa4cd9",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_write.go::resetSendHoldTimer",
-    "producer-sha": "62768f1e461bc74f",
-    "break": "body of resetSendHoldTimer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_write.go::flushWrites",
+    "producer-sha": "1ba66f2aee7f6a50",
+    "break": "line 1435: \"s.resetSendHoldTimer()\" -\u003e \"_ = s.writePending\""
   },
   {
     "rid": "RFC9687-4.3-8",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/rfc9687_remaining_writers_test.go::TestRFC9687RemainingWritersRestartSendHold",
     "unit-sha": "fd25a2af7bd61d08",
     "claim-sha": "5a064d6d776912de",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_write.go::resetSendHoldTimer",
-    "producer-sha": "62768f1e461bc74f",
-    "break": "body of resetSendHoldTimer replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_write.go::flushWrites",
+    "producer-sha": "1ba66f2aee7f6a50",
+    "break": "line 1435: \"s.resetSendHoldTimer()\" -\u003e \"_ = s.writePending\""
   }
 ]
