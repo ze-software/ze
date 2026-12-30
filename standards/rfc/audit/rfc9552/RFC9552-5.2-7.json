@@ -6,9 +6,9 @@
     "internal/component/bgp/reactor/session_negotiate.go::buildOpenMessage": "e8471602eb1a0386",
     "internal/core/bgp/capability/capability.go::Multiprotocol.WriteTo": "432076ce315be8f0",
     "internal/core/bgp/capability/capability.go::parseCapability": "dca88ec1fc7109a5",
-    "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a"
+    "internal/core/bgp/capability/negotiated.go::Negotiate": "dbfa01fbe8c0e351"
   },
-  "note": "Independent re-judgment against RFC 9552 Section 5.2 ('For two BGP Speakers to exchange Link-State NLRI, they MUST use BGP Capabilities Advertisement to ensure that they are both capable of properly processing such NLRI.'). Read standards/rfc/full/rfc9552.txt Section 5.2, standards/rfc/short/rfc9552.md, all 6 tagged tests, and changed producers. buildBatchAnnounceUpdate (reactor_api_batch.go) only changed its batch parameter to *bgptypes.NLRIBatch and dereferences *batch into buildBatchAnnounceOutcome; buildOpenFromSnapshot (session_negotiate.go) delegates to buildOpenMessage, leaving Code 1 Multiprotocol (AFI 16388 / SAFI 71) encoding, intersection, and AnnounceNLRIBatch family gating intact. All 6 tagged tests are unchanged and enforce literal Code 1 advertisement, Code 250 rejection, capability intersection, and conditional Link-State UPDATE emission vs ErrNoPeersAcceptedFamily.",
+  "note": "Independent rejudgment against RFC 9552 Section 5.2 ('For two BGP Speakers to exchange Link-State NLRI, they MUST use BGP Capabilities Advertisement to ensure that they are both capable of properly processing such NLRI.'). Read standards/rfc/full/rfc9552.txt Section 5.2, standards/rfc/short/rfc9552.md, all 6 tagged tests, and Negotiate in committed HEAD (19522b471a). Negotiate added localCodes, IsIgnored skip (Multiprotocol is never ignored), and ExtendedNextHop multi-instance intersection without altering Multiprotocol (AFI 16388 / SAFI 71) negotiation. All 6 tagged tests remain unchanged and enforce literal Code 1 advertisement in OPEN, code-250 rejection, independent SAFI 71 vs SAFI 72 negotiation, and conditional MP_REACH_NLRI emission vs ErrNoPeersAcceptedFamily.",
   "requirement_sha": "e9bcf2969c320ef2",
   "tests": {
     "internal/component/bgp/reactor/multiprotocol_application_code_test.go::TestMultiprotocolApplicationsAdvertiseLiteralCodeOne": "2ba59e0c0e29a5f0",
