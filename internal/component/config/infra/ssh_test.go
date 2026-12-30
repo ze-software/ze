@@ -200,7 +200,7 @@ func TestExtractSSHConfigEnabledGate(t *testing.T) {
 	}{
 		{
 			name:        "absent_ssh_block",
-			input:       "environment { log { level info; } }\n",
+			input:       "environment { hide-version true; }\n",
 			wantConfig:  false,
 			wantPresent: false,
 		},

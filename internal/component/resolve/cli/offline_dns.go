@@ -60,7 +60,7 @@ type OfflineDNSOptions struct {
 	// from ConfigTree rather than hunting for a local ze.conf on disk.
 	ConfigTree *zeconfig.Tree
 	// Logger receives WARN on env key overlaps and INFO on cross-layer
-	// overrides. Defaults to slogutil.Logger("resolve") when nil.
+	// overrides. Defaults to slogutil.Logger("dns") when nil.
 	Logger *slog.Logger
 }
 
@@ -84,7 +84,7 @@ type OfflineDNSResult struct {
 func ResolveOfflineNameServers(opts OfflineDNSOptions) (OfflineDNSResult, error) {
 	logger := opts.Logger
 	if logger == nil {
-		logger = slogutil.Logger("resolve")
+		logger = slogutil.Logger("dns")
 	}
 
 	cliVal, hasCLI := findCLINameServerOverride()

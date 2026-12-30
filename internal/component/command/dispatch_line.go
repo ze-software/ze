@@ -155,58 +155,68 @@ func readDispatchLine(input string, resolve CommandResolver) (line DispatchLine,
 	}
 	bareWords, instance := SplitInstance(line.words)
 	if instance == "" {
-		line, err = judgeDispatchLine(input, &line, pipeAt, resolve)
+		line, _, err = judgeDispatchLine(input, &line, pipeAt, resolve)
 		return line, nil, err
 	}
 	bare := lineOfWords(bareWords, input, pipeAt)
-	line, pipeAt, err = scanDispatchLine(bare)
+	bareLine, barePipeAt, err := scanDispatchLine(bare)
 	if err != nil {
 		return DispatchLine{}, nil, err
 	}
-	line, err = judgeDispatchLine(bare, &line, pipeAt, resolve)
+	judged, known, err := judgeDispatchLine(bare, &bareLine, barePipeAt, resolve)
 	if err != nil {
 		return DispatchLine{}, nil, err
 	}
-	return line.inInstance(instance), nil, nil
+	if known {
+		return judged.inInstance(instance), nil, nil
+	}
+	origJudged, origKnown, err := judgeDispatchLine(input, &line, pipeAt, resolve)
+	if err != nil {
+		return DispatchLine{}, nil, err
+	}
+	if origKnown {
+		return origJudged, nil, nil
+	}
+	return judged.inInstance(instance), nil, nil
 }
 
 // judgeDispatchLine judges scanned, the scan of input, for readDispatchLine.
 // input names no instance.
-func judgeDispatchLine(input string, scanned *DispatchLine, pipeAt int, resolve CommandResolver) (DispatchLine, error) {
+func judgeDispatchLine(input string, scanned *DispatchLine, pipeAt int, resolve CommandResolver) (DispatchLine, bool, error) {
 	line := *scanned
 	tail, err := judgeCommandTail(input, line.words, pipeAt, resolve)
 	if err != nil {
-		return DispatchLine{}, err
+		return DispatchLine{}, false, err
 	}
 	// refuse-by-default: guards ReadDispatchLine -- a line naming no known command is refused as unknown by the route that resolves it, so no `| limit` of it is judged here.
 	if !tail.known {
-		return line, nil
+		return line, false, nil
 	}
 	if tail.rewritten {
 		// The rewrite writes every word in the chain grammar, so a refusal of
 		// it here is a defect of the writer, answered rather than run.
 		line, _, err = scanDispatchLine(tail.text)
 		if err != nil {
-			return DispatchLine{}, err
+			return DispatchLine{}, true, err
 		}
 	}
 	text, changed, err := judgeDeclaredLimits(tail.path, &line)
 	if err != nil {
-		return DispatchLine{}, err
+		return DispatchLine{}, true, err
 	}
 	if changed {
 		line, _, err = scanDispatchLine(text)
 		if err != nil {
-			return DispatchLine{}, err
+			return DispatchLine{}, true, err
 		}
 	}
 	if moved, protocolFirst := protocolFirstLine(tail.path, &line); protocolFirst {
 		line, _, err = scanDispatchLine(moved)
 		if err != nil {
-			return DispatchLine{}, err
+			return DispatchLine{}, true, err
 		}
 	}
-	return line, nil
+	return line, true, nil
 }
 
 // inInstance answers the line of the instance form whose bare command l is.

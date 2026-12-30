@@ -2,10 +2,13 @@
 package command
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestPartitionSameOnSurfaceAndDispatch proves the dispatcher's read of a line
@@ -92,4 +95,33 @@ func TestDispatchLineHasNoAnswerStepWithoutChain(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, piped.HasAnswerStep())
 	assert.NoError(t, piped.ResidualRefusal())
+}
+
+// TestDispatchLineRefusesStrayWordsAfterShowNetworkInstance proves that a line
+// beginning with `show network instance` and naming no known bare command in the
+// instance slot (such as `show network instance zzstray0 zzstray1`) falls back
+// to judging `show network instance` itself and refuses the leftover words,
+// while `show network instance <name> <known-bare-cmd>` still selects the
+// instance form.
+func TestDispatchLineRefusesStrayWordsAfterShowNetworkInstance(t *testing.T) {
+	resolve := func(words []string) (CommandResolution, error) {
+		joined := strings.Join(words, " ")
+		switch {
+		case strings.HasPrefix(joined, "show network instance"):
+			return CommandResolution{Path: "show network instance", Consumed: 3, Known: true}, nil
+		case strings.HasPrefix(joined, "show rib"):
+			return CommandResolution{Path: "show rib", Consumed: 2, Known: true}, nil
+		default:
+			return CommandResolution{}, nil
+		}
+	}
+
+	_, err := ReadDispatchLineWith("show network instance zzstray0 zzstray1", resolve)
+	var opErr *opererr.Error
+	require.ErrorAs(t, err, &opErr)
+
+	read, err := ReadDispatchLineWith("show network instance red rib", resolve)
+	require.NoError(t, err)
+	assert.Equal(t, "show rib", read.Command())
+	assert.Equal(t, "red", read.Instance())
 }

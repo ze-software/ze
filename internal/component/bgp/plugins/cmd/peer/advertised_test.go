@@ -37,7 +37,9 @@ func TestRibClearAdvertisedRefusals(t *testing.T) {
 	resp, err := handleRibClearAdvertised(ctx, commandtest.Args())
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
-	require.Contains(t, resp.Error, "clear bgp rib advertised * for every peer")
+	require.Contains(t, resp.Error, "clear bgp rib advertised needs a peer selector")
+	require.Contains(t, resp.Error, "use * for every peer")
+	require.Contains(t, resp.Error, "fix: clear bgp rib advertised *")
 	require.Empty(t, reactor.advertisedCalls)
 
 	reactor.advertisedErr = route.ErrNoPeersMatch

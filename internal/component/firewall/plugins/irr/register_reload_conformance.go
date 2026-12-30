@@ -193,7 +193,7 @@ func (f *irrStoreFixture) seedSet(gen uint32, asSet string, cidrs ...string) err
 	}
 	dataset, err := store.NewDataset(store.DatasetInput{
 		ASSet:       asSet,
-		Server:      "whois.radb.net",
+		Server:      "irr.example.invalid",
 		RefreshedAt: time.Unix(1_700_000_000, 0),
 		CheckedAt:   time.Unix(1_700_000_600, 0),
 		IPv4:        v4,
