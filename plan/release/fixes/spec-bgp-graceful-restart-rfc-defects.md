@@ -3344,6 +3344,7 @@ The order of the phases for D12 and D22 to D26: 5e and 5l first, in either order
 | `policy-change-never-re-evaluates-what-it-admitted.md` | 2026-12-30 | an import policy reload leaves an older copy of a rejected route at a client (`pinDeniedSentLocked`, `rib/source_policy.go`) -- open, found by reading while the dead route after a refused forward was corrected; needs its own design here |
 | `announced-state-never-replayed.md` | 2026-12-30 | a new route refused at the loss of its source does not reach a `bgp-rr` or `bgp-rs` client while Ze retains it (`endedWithdrawals`, `reactor/ended_source_withdrawal.go`) -- open, found by reading; needs its own design here |
 | `announced-state-never-replayed.md` | 2026-12-30 | an ADD-PATH client keeps the replaced attributes of a route changed just before the loss (`endedWithdrawals`, `reactor/ended_source_withdrawal.go`) -- open, found by reading; needs its own design here |
+| `announced-state-never-replayed.md` | 2026-12-30 | the resend of the L3VPN routes to a neighbor that came up can send a route after its withdrawal (`handlePeerUpResync`, `rib/rib_l3vpn_export.go`; `resyncVRFCEOriginations`, `rib/rib_l3vpn_import.go`) -- open, found by the review of the L3VPN withdrawal at a session end; the row has the correction |
 
 ## Work Not Done
 

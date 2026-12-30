@@ -742,6 +742,131 @@ func TestVRFLeakTransitiveBlocked(t *testing.T) {
 	}, time.Second, 5*time.Millisecond, "blue must withdraw when red falls back to a leaked route")
 }
 
+// leakChainTables gives the default instance and red a connected route for the next
+// hops of the leak chain, and answers a reader: whether table has a BGP path for
+// prefix, and in which table its next hop resolves.
+func leakChainTables(t *testing.T, prefix netip.Prefix, red, blue uint32) func(table uint32) (uint32, bool) {
+	t.Helper()
+	covers := map[uint32]netip.Prefix{
+		ni.DefaultTableID: netip.MustParsePrefix("198.51.113.0/24"),
+		red:               netip.MustParsePrefix("198.51.114.0/24"),
+	}
+	connected := redistevents.RegisterProtocol("connected")
+	tables := locrib.DefaultTables()
+	locs := make(map[uint32]*locrib.RIB)
+	for _, table := range []uint32{ni.DefaultTableID, red, blue} {
+		loc, err := tables.Table(table)
+		require.NoError(t, err)
+		locs[table] = loc
+		if cover, ok := covers[table]; ok {
+			loc.Insert(family.IPv4Unicast, cover, locrib.Path{Source: connected, Interface: "eth0", Metric: 10})
+			t.Cleanup(func() { loc.Remove(family.IPv4Unicast, cover, connected, 0) })
+		}
+		t.Cleanup(func() { loc.Remove(family.IPv4Unicast, prefix, bgpProtocolID, 0) })
+	}
+	return func(table uint32) (uint32, bool) {
+		var from uint32
+		found := false
+		locs[table].Inspect(family.IPv4Unicast, prefix, func(g locrib.PathGroup) {
+			for i := range g.Paths {
+				if g.Paths[i].Source == bgpProtocolID {
+					from, found = g.Paths[i].NextHopTableID, true
+				}
+			}
+		})
+		return from, found
+	}
+}
+
+// leakChainSections has red import from the default instance, and blue from red.
+func leakChainSections(red, blue uint32) []sdk.ConfigSection {
+	return vrfLeakSections(
+		map[string]uint32{"red": red, "blue": blue},
+		nil,
+		map[string]map[string]any{
+			"red":  {"from": map[string]any{"default": map[string]any{"ipv4": true}}},
+			"blue": {"from": map[string]any{"red": map[string]any{"ipv4": true}}},
+		},
+		nil,
+	)
+}
+
+// VALIDATES: an instance that is removed and configured again leaks its routes, also
+// a route for a prefix that it only held as an import before.
+// PREVENTS: a target that refuses the routes of the new instance as older than what
+// it was told of the removed one.
+func TestVRFLeakReachesTheTargetsOfAnInstanceThatCameBack(t *testing.T) {
+	const (
+		tableRed  = uint32(1011)
+		tableBlue = uint32(1012)
+	)
+	prefix := netip.MustParsePrefix("10.133.0.0/24")
+	nextHopTable := leakChainTables(t, prefix, tableRed, tableBlue)
+	both := leakChainSections(tableRed, tableBlue)
+	rp := setupTestVRFLeakPlugin(t, both)
+	tx := rp.newConfigTx()
+
+	upstream, customer := netip.MustParseAddr("192.0.2.30"), netip.MustParseAddr("192.0.2.31")
+	upstreamHop := netip.MustParseAddr("198.51.113.1")
+	rp.dispatchStructured(forkedPeerUp("", 1, upstream, false))
+	for receipt := uint64(1); receipt <= 4; receipt++ {
+		rp.dispatchStructured(vrfLeakUpdateEvent(t, "", 1, 2*receipt, upstream, upstreamHop, prefix, l3vpnWorseMED...))
+		if receipt < 4 {
+			rp.dispatchStructured(vrfLeakWithdrawEvent(t, "", 1, 2*receipt+1, upstream, prefix))
+		}
+	}
+	_, found := nextHopTable(tableRed)
+	require.True(t, found, "control: red must import the route of the default instance")
+	_, found = nextHopTable(tableBlue)
+	require.False(t, found, "control: an imported route must not be leaked again")
+
+	without := append(vrfLeakSections(map[string]uint32{"blue": tableBlue}, nil, nil, nil),
+		sdk.ConfigSection{Root: instanceRootBGP, NetworkInstance: "red", Table: tableRed, Data: "{}"})
+	require.NoError(t, tx.Verify(without))
+	require.NoError(t, tx.Apply())
+	_, exists := rp.ribForInstance("red")
+	require.False(t, exists, "control: red must be removed")
+	require.NoError(t, tx.Verify(both))
+	require.NoError(t, tx.Apply())
+
+	rp.dispatchStructured(forkedPeerUp("red", 2, customer, false))
+	rp.dispatchStructured(vrfLeakUpdateEvent(t, "red", 2, 1, customer, netip.MustParseAddr("198.51.114.1"), prefix))
+	from, found := nextHopTable(tableBlue)
+	require.True(t, found, "blue must import the route of the customer")
+	require.Equal(t, tableRed, from)
+}
+
+// VALIDATES: when a session ends and its instance falls back to a route that it
+// imports itself, the instances that import from it lose the route of that session.
+// PREVENTS: the election after the purge from taking the fallback for a first best,
+// which leaves the route of the ended session in the importing instance.
+func TestVRFLeakSessionEndFallsBackToALeak(t *testing.T) {
+	const (
+		tableRed  = uint32(1011)
+		tableBlue = uint32(1012)
+	)
+	prefix := netip.MustParsePrefix("10.132.0.0/24")
+	nextHopTable := leakChainTables(t, prefix, tableRed, tableBlue)
+
+	rp := setupTestVRFLeakPlugin(t, leakChainSections(tableRed, tableBlue))
+	upstream, customer := netip.MustParseAddr("192.0.2.30"), netip.MustParseAddr("192.0.2.31")
+	rp.dispatchStructured(forkedPeerUp("", 1, upstream, false))
+	rp.dispatchStructured(forkedPeerUp("red", 2, customer, false))
+	rp.dispatchStructured(vrfLeakUpdateEvent(t, "", 1, 1, upstream, netip.MustParseAddr("198.51.113.1"), prefix, l3vpnWorseMED...))
+	rp.dispatchStructured(vrfLeakUpdateEvent(t, "red", 2, 1, customer, netip.MustParseAddr("198.51.114.1"), prefix))
+	from, found := nextHopTable(tableBlue)
+	require.True(t, found, "control: the route of the customer must reach blue")
+	require.Equal(t, tableRed, from)
+
+	rp.dispatchStructured(l3vpnPeerDown("red", 2, customer))
+
+	from, found = nextHopTable(tableRed)
+	require.True(t, found, "control: red must fall back to the route of the default instance")
+	require.Equal(t, ni.DefaultTableID, from)
+	_, found = nextHopTable(tableBlue)
+	require.False(t, found, "blue must lose the route of the ended session")
+}
+
 // TestVRFLeakLiveReloadAndTeardown verifies live config reloads adding, updating,
 // and removing import rules cleanly install, update, and withdraw leaked routes
 // and maintain exact attrpool/bundle refcount balance across reloads & teardown.

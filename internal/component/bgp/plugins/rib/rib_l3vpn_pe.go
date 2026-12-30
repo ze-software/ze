@@ -1092,8 +1092,8 @@ func (r *RIBManager) l3vpnLabelDoctorCheck() []rpc.DoctorCheckDiagnostic {
 	return nil
 }
 
-// l3vpnBestSnapshot holds an immutable post-election snapshot captured while
-// holding RIBManager's peerMu.RLock and dispatched after ALL locks release.
+// l3vpnBestSnapshot holds an immutable post-election snapshot captured under the
+// route's bestPrev shard lock and dispatched after ALL locks release.
 type l3vpnBestSnapshot struct {
 	isDefaultVPN bool
 	isVRFExport  bool
@@ -1144,6 +1144,9 @@ func (r *RIBManager) hasL3VPNImportedLocked() bool {
 	return has
 }
 
+// captureL3VPNSnapshotLocked answers what the L3VPN controller has to know about the
+// new best of a route, or about its loss when newBest is nil. Caller MUST hold the
+// route's bestPrev shard lock, and peerMu for reading when newBest is not nil.
 func (r *RIBManager) captureL3VPNSnapshotLocked(fam family.Family, routeKey []byte, pfx netip.Prefix, winnerNLRI []byte, newBest *Candidate, havePrev bool) (*l3vpnBestSnapshot, bool) {
 	st, ok := loadL3VPNManagerState(r)
 	if !ok {
@@ -1226,10 +1229,11 @@ func (r *RIBManager) captureL3VPNSnapshotLocked(fam family.Family, routeKey []by
 			isCEImported := false
 			if newBest != nil {
 				isCEImported = newBest.vpnImported
-			}
-			if !havePrev && !isCEImported {
+			} else if !havePrev {
 				return nil, false
 			}
+			// With a new best, havePrev false proves nothing: the purge of an ended
+			// session deletes the record of the route it exported before this election.
 			snap := &l3vpnBestSnapshot{
 				isVRFExport: true,
 				vrfName:     instance,

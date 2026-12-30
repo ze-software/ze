@@ -17,7 +17,9 @@
 #           (d) cleanly remove `cust-b`, update `cust-a` RTs (including Section
 #               4.3.6 same-PE delivery from `cust-static`), and preserve
 #               `cust-static` across live SIGHUP reload, and
-#           (e) run identically when `bgp-rib` runs forked (`process separate`)?
+#           (e) run identically when `bgp-rib` runs forked (`process separate`), and
+#           (f) remove from the VRF tables what the backbone session brought when that
+#               session ends, and keep the static route of `cust-static`?
 # Why not a unit test: unit tests in `rib_l3vpn_pe_test.go`, `sysrib/l3vpn_stack_test.go`,
 #           and `fib/kernel/l3vpn_test.go` mock the RPC/event boundaries or netlink.
 #           Only a live daemon exercises the full end-to-end pipeline across config
@@ -30,7 +32,8 @@
 # PREVENTS:  VPNv4 origination racing ahead of kernel `OpPop` install, `both`
 #            failing to expand into `import`/`export`, cross-VRF or unmatched-RT
 #            route leakage, reload dropping surviving VRFs, or forked `bgp-rib`
-#            diverging from in-process `bgp-rib`.
+#            diverging from in-process `bgp-rib`, or a VRF that keeps forwarding to a
+#            PE whose session is gone.
 
 option=needs-linux:caps=net-admin
 option=timeout:value=150s
@@ -527,5 +530,7 @@ expect=stdout:pattern="name":"bgp-rib"[^}]*"process-mode":"external"|"process-mo
 cmd=foreground:seq=10:exec=le test fixture plugin/ni-l3vpn-pe-check forked bbpeer-events.json:exit=0
 expect=stdout:contains=OK: forked kernel L3VPN PE verified 3 VRFs, 6 distinct OpPop labels, RT isolation, and static VPNv4 origination
 
-cmd=stop:seq=11:name=forked:signal=term
-cmd=stop:seq=12:name=bbpeer:signal=term
+cmd=stop:seq=11:name=bbpeer:signal=term
+cmd=foreground:seq=12:exec=le test fixture plugin/ni-l3vpn-pe-check peer-down bbpeer-events.json:exit=0
+expect=stdout:contains=OK: the VRFs lost the routes of the ended backbone session and kept the static route
+cmd=stop:seq=13:name=forked:signal=term

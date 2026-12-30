@@ -98,11 +98,14 @@ func l3vpnVerifyKernelPopForLabel(label uint32) (vrfName string, tableID uint32,
 	return "", 0, false, fmt.Errorf("AF_MPLS label %d not present in kernel", label)
 }
 
+// l3vpnPEKernelModePeerDown is the check after the backbone session ended.
+const l3vpnPEKernelModePeerDown = "peer-down"
+
 // l3vpnPECheckDriver implements
-// `le test fixture plugin/ni-l3vpn-pe-check <initial|reloaded|forked> <peer-state-file>`.
+// `le test fixture plugin/ni-l3vpn-pe-check <initial|reloaded|forked|peer-down> <peer-state-file>`.
 func l3vpnPECheckDriver(ctx context.Context, args []string) error {
 	if len(args) != 2 {
-		return errors.New("usage: plugin/ni-l3vpn-pe-check <initial|reloaded|forked> <peer-state-file>")
+		return errors.New("usage: plugin/ni-l3vpn-pe-check <initial|reloaded|forked|peer-down> <peer-state-file>")
 	}
 	mode := args[0]
 	stateFile := args[1]
@@ -114,8 +117,10 @@ func l3vpnPECheckDriver(ctx context.Context, args []string) error {
 		return runL3VPNKernelReloadedCheck(ctx)
 	case l3vpnPEKernelModeForked:
 		return runL3VPNKernelInitialCheck(ctx, stateFile, l3vpnPEKernelModeForked)
+	case l3vpnPEKernelModePeerDown:
+		return runL3VPNKernelPeerDownCheck(ctx)
 	default:
-		return fmt.Errorf("unknown mode %q (want initial, reloaded, or forked)", mode)
+		return fmt.Errorf("unknown mode %q (want initial, reloaded, forked, or peer-down)", mode)
 	}
 }
 
@@ -238,6 +243,39 @@ func runL3VPNKernelReloadedCheck(ctx context.Context) error {
 
 	var tb textbuf.Buffer
 	tb.Str("OK: reloaded kernel L3VPN PE removed cust-b (table 1002), updated cust-a RT import + same-PE 4.3.6, and kept cust-static intact\n")
+	return tb.StdOut()
+}
+
+// runL3VPNKernelPeerDownCheck proves that the VRFs lose what they imported once the
+// session of the backbone peer ended, and that the static route of cust-static, which
+// no peer sent, stays.
+func runL3VPNKernelPeerDownCheck(ctx context.Context) error {
+	gone := []l3vpnKernelTableForbidden{
+		{tableID: l3vpnPEKernelTableCustA, family: netlink.FAMILY_V4, prefixes: []string{l3vpnPECustAV4Pfx}},
+		{tableID: l3vpnPEKernelTableCustA, family: netlink.FAMILY_V6, prefixes: []string{l3vpnPECustAV6Pfx}},
+		{tableID: l3vpnPEKernelTableCustB, family: netlink.FAMILY_V4, prefixes: []string{l3vpnPECustBV4Pfx}},
+		{tableID: l3vpnPEKernelTableCustB, family: netlink.FAMILY_V6, prefixes: []string{l3vpnPECustBV6Pfx}},
+		{tableID: l3vpnPEKernelTableStatic, family: netlink.FAMILY_V4, prefixes: []string{l3vpnPEStaticV4Pfx}},
+		{tableID: l3vpnPEKernelTableStatic, family: netlink.FAMILY_V6, prefixes: []string{l3vpnPEStaticV6Pfx}},
+	}
+	var lastErr error
+	if !Poll(ctx, WaitAttempts(100, 100*time.Millisecond, 200), 100*time.Millisecond, func() bool {
+		lastErr = nil
+		for i := range gone {
+			lastErr = errors.Join(lastErr, verifyKernelTableForbidden(gone[i]))
+		}
+		// refuse-by-default: guards runL3VPNKernelPeerDownCheck -- false polls again, and lastErr is returned when the wait ends
+		return lastErr == nil
+	}) {
+		return fmt.Errorf("routes of the ended backbone session: %w", lastErr)
+	}
+	own := l3vpnKernelRouteExpect{tableID: l3vpnPEKernelTableStatic, family: netlink.FAMILY_V4, prefix: l3vpnPEStaticOwnPfx}
+	if err := verifyKernelTableRoute(own); err != nil {
+		return err
+	}
+
+	var tb textbuf.Buffer
+	tb.Str("OK: the VRFs lost the routes of the ended backbone session and kept the static route\n")
 	return tb.StdOut()
 }
 

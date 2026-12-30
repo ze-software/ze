@@ -209,7 +209,9 @@ the single `bgp-rib` process, `electRoute` captures native best-path updates
 for `ipv4/unicast` and `ipv6/unicast` under the source shard lock using
 `RouteEntry.Clone()` (`captureLeakSnapshot`) and projects them to importing
 targets after releasing all source locks (`projectLeakChange`), strictly ordered
-per prefix by a shard-serialized monotonic sequence number. Routes that were
+per prefix by a shard-serialized monotonic sequence number. One counter numbers the
+leaks of all sources (`nextLeakSeq`), so a source that is removed and configured again
+is never behind what its targets were told before. Routes that were
 themselves leaked (`leakedFromTable != 0`) are never re-projected, blocking
 transitive leaking (`default -> red -> blue`) whenever a source lacks or loses
 its native winner. Unchanged-MED leaks share the source `Bundle` and `ASPath`
@@ -3436,6 +3438,17 @@ The check that no best is recorded for a withdrawn route and its removal from
 the Loc-RIB run under one hold of the bestPrev shard lock (`withdrawIfUnheld`),
 the lock an UPDATE's election records and mirrors under, so a best a concurrent
 UPDATE elects for the route is never removed behind it.
+
+The purge deletes the best record, so the election that follows sees no previous
+best. It proves nothing about what was sent before. The withdrawal of what the
+departed route gave to others therefore starts without that record: from the L3VPN
+controller for a VPN route it exported or imported (`withdrawIfUnheldLocked`,
+`captureL3VPNSnapshotLocked`), and from the instances that import it
+(`captureLeakSnapshot`). This holds for a route left with no candidate, and for one
+that falls back to a route its instance imports itself. A withdrawal of something that
+was never sent does nothing.
+<!-- test: internal/component/bgp/plugins/rib/rib_l3vpn_down_test.go TestL3VPNCustomerDownWithdrawsItsVPNRoute, TestL3VPNProviderDownRemovesItsImports, TestL3VPNDownAnnouncesTheRemainingPath, TestL3VPNCustomerDownFallsBackToAnotherInstance -->
+<!-- test: internal/component/bgp/plugins/rib/vrf_leak_test.go TestVRFLeakSessionEndFallsBackToALeak, TestVRFLeakReachesTheTargetsOfAnInstanceThatCameBack -->
 
 Other non-CIDR families take the same opaque-map backend `FamilyRIB` does, for the
 same reason: its NLRI leads with a label stack and a Route Distinguisher, or

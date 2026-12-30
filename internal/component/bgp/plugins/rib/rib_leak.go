@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
@@ -41,6 +42,15 @@ func isLeakedStoreOwner(owner uint64) bool {
 
 func leakedSourceTable(owner uint64) uint32 {
 	return uint32(owner &^ leakedOwnerMask)
+}
+
+// leakSeqCounter numbers every leak of the process in the order of its source's
+// shard locks. It is not a field of the source: a source that is removed and
+// configured again would start at one, behind the numbers its targets have seen.
+var leakSeqCounter atomic.Uint64
+
+func nextLeakSeq() uint64 {
+	return leakSeqCounter.Add(1)
 }
 
 type vrfLeakKey struct {
@@ -233,7 +243,7 @@ func isLeakableFamily(fam family.Family) bool {
 
 // captureLeakSnapshot clones newBest's retained entry when it is a native BGP
 // winner in a leakable unicast family, or produces a withdrawal snapshot when
-// a previously selected route is gone or fell back to a cross-VRF leak.
+// a previously selected route is gone or the new best is a cross-VRF leak.
 //
 // Caller MUST hold the source bestPrev shard lock (and candidate refs when
 // newBest != nil) and MUST NOT invoke onLeakChange until after dropping sh.mu.
@@ -257,20 +267,19 @@ func (r *RIBManager) captureLeakSnapshot(fam family.Family, pfx netip.Prefix, ne
 			fam:            fam,
 			pfx:            pfx,
 			present:        false,
-			seq:            r.nextLeakSeq.Add(1),
+			seq:            nextLeakSeq(),
 		}, true
 	}
 	if newBest.leakedFromTable != 0 {
-		if !havePrev {
-			return leakSnapshot{}, false
-		}
+		// havePrev false proves nothing here: the purge of an ended session deletes
+		// the record of the route it leaked before this election.
 		return leakSnapshot{
 			sourceInstance: r.metricInstance(),
 			sourceTable:    r.tableNumber(),
 			fam:            fam,
 			pfx:            pfx,
 			present:        false,
-			seq:            r.nextLeakSeq.Add(1),
+			seq:            nextLeakSeq(),
 		}, true
 	}
 
@@ -316,7 +325,7 @@ func (r *RIBManager) captureLeakSnapshot(fam family.Family, pfx netip.Prefix, ne
 		hasOriginAS:    hasOriginAS,
 		isEBGP:         r.protocolType(newBest) == routeaction.ProtocolEBGP,
 		nextHop:        entryNextHopAddr(fam, newBest.entry),
-		seq:            r.nextLeakSeq.Add(1),
+		seq:            nextLeakSeq(),
 	}, true
 }
 
@@ -504,7 +513,7 @@ func (r *RIBManager) collectNativeBestLeaks() []leakSnapshot {
 						pathID:   prev.pathID,
 						addPath:  prev.addPath,
 						med:      metric.MED,
-						seq:      r.nextLeakSeq.Add(1),
+						seq:      nextLeakSeq(),
 					})
 					return true
 				})
@@ -860,6 +869,10 @@ func (rp *ribPlugin) withdrawAllLeaksFrom(sourceTable uint32) {
 				removed = append(removed, vrfLeakPrefixKey{fam: k.fam, pfx: k.pfx})
 			}
 		}
+		// A withdrawal of a route the target never held left only its number.
+		maps.DeleteFunc(mgr.vrfLeaks.lastSeq, func(k vrfLeakKey, _ uint64) bool {
+			return k.sourceTable == sourceTable
+		})
 		mgr.peerMu.Unlock()
 		for _, pk := range removed {
 			mgr.reselectLeakedPrefix(pk.fam, pk.pfx)

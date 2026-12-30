@@ -740,8 +740,6 @@ type RIBManager struct {
 	vrfLeaks *vrfLeakStore
 	// hasImporters reports whether at least one target VRF imports from r.
 	hasImporters atomic.Bool
-	// nextLeakSeq provides a strict causal sequence across source shard locks.
-	nextLeakSeq atomic.Uint64
 	// onLeakChange projects captured native best changes after releasing sh.mu.
 	onLeakChange func(leakSnapshot)
 	// resolveSourceTableDistance resolves next-hop reachability in a source

@@ -1185,6 +1185,10 @@ func (r *RIBManager) emitPurgedWithdraws(pending map[family.Family][]bestChangeE
 // A family with no shards has never recorded a best, so nothing holds the
 // route and the Loc-RIB holds nothing this RIB mirrored for it: the answer is
 // "not held" with no removal, and no shards are created to give it.
+//
+// The purge deleted the best record, so the election before this call saw no
+// previous best and told the L3VPN controller nothing. The withdrawal of what it
+// exported or imported for the route therefore starts here.
 func (r *RIBManager) withdrawIfUnheld(fam family.Family, pfx netip.Prefix, route []byte) bool {
 	defer r.reportAdvertiseAfterElection()
 	fs := r.bestPrev.familyShards(fam, false)
@@ -1206,39 +1210,41 @@ func (r *RIBManager) withdrawIfUnheld(fam family.Family, pfx netip.Prefix, route
 		routeKey = key
 		sh = fs.shardForNLRI(routeKey)
 	}
-	unheld, leakSnap, hasLeak := r.withdrawIfUnheldLocked(sh, fam, pfx, routeKey)
+	unheld, snaps := r.withdrawIfUnheldLocked(sh, fam, pfx, routeKey)
 	r.sendFullForkedRoutes()
-	r.dispatchLeakSnapshot(leakSnap, hasLeak)
+	r.dispatchLeakSnapshot(snaps.leak, snaps.hasLeak)
+	r.dispatchL3VPNSnapshot(snaps.l3vpn, snaps.hasL3VPN)
 	return unheld
 }
 
-func (r *RIBManager) withdrawIfUnheldLocked(sh *bestPrevShard, fam family.Family, pfx netip.Prefix, routeKey []byte) (bool, leakSnapshot, bool) {
+func (r *RIBManager) withdrawIfUnheldLocked(sh *bestPrevShard, fam family.Family, pfx netip.Prefix, routeKey []byte) (bool, bestChangeSnapshots) {
+	var snaps bestChangeSnapshots
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	if _, _, held := sh.store.lookup(pfx, routeKey); held {
-		return false, leakSnapshot{}, false
+		return false, snaps
 	}
-	var leakSnap leakSnapshot
-	var hasLeak bool
 	if pfx.IsValid() {
 		if r.purgeRemoveHook != nil {
 			r.purgeRemoveHook(fam, pfx)
 		}
 		r.removeLocRIB(fam, pfx)
 		if r.hasImporters.Load() && isLeakableFamily(fam) {
-			leakSnap = leakSnapshot{
+			snaps.leak = leakSnapshot{
 				sourceInstance: r.metricInstance(),
 				sourceTable:    r.tableNumber(),
 				fam:            fam,
 				pfx:            pfx,
 				present:        false,
-				seq:            r.nextLeakSeq.Add(1),
+				seq:            nextLeakSeq(),
 			}
-			hasLeak = true
+			snaps.hasLeak = true
 		}
 	}
+	// With no new best the capture reads no peer state, so it needs no peerMu.
+	snaps.l3vpn, snaps.hasL3VPN = r.captureL3VPNSnapshotLocked(fam, routeKey, pfx, nil, nil, true)
 	r.removeAdvertise(fam, pfx, routeKey)
-	return true, leakSnap, hasLeak
+	return true, snaps
 }
 
 // parseNextHopAddr converts raw NEXT_HOP attribute bytes into a netip.Addr.

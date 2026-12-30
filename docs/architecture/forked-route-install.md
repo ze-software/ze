@@ -145,7 +145,8 @@ What can still pass the limit:
 - a long table behind next hops that resolve through another next hop
 - many small UPDATEs in one delivery, because each UPDATE is a batch of its own
 - an L3VPN export, or the announcement of imported routes to the customer's peers: one
-  install request and one announcement for each prefix
+  install request and one announcement for each prefix, and one withdrawal for each
+  prefix when the session it came from ends
 
 A command that elects many routes is a batch, and answers when it is sent. A command
 that elects one route, such as `request bgp rib inject`, is not. While the batch of
