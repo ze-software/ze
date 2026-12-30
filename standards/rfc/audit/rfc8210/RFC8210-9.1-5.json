@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.connectAndSync": "a39407611af50a25",
+    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.connectAndSync": "dcb9778ac4953c47",
     "internal/component/bgp/plugins/rpki/rtr_tls.go::RTRSession.startTLS": "84293c330dd56d36"
   },
-  "note": "Re-judged after be76d27791 updated RTRSession.connectAndSync to parse s.sourceAddress unconditionally without an empty-as-auto fallback. RFC 8210 \u00a79.1 SSH host/password authentication MAY still has no Ze implementation: connectAndSync dials TCP and optionally starts TLS via startTLS with no SSH transport. Verdict remains unimplemented matching the row's {gap} annotation.",
+  "note": "Re-judged after 07d44c63e4 updated RTRSession.connectAndSync to bind VRF dialing, check VRF context cancellation, and allow a dialFn hook. RFC 8210 Section 9.1 SSH host and password authentication MAY still has no Ze implementation: connectAndSync dials TCP and optionally starts TLS via startTLS with no SSH transport in rpki. Verdict remains unimplemented matching the row's {gap} annotation.",
   "requirement_sha": "a195ddb5e0dccde9",
   "verdict": "unimplemented"
 }
