@@ -72,16 +72,36 @@ it finalizes the address-bound checksum on transmit.
   ([ospf-ext-16-ipsec-auth.md](ospf-ext-16-ipsec-auth.md)).
   <!-- source: internal/plugins/ospf/v3/transport/transport.go -- SetSecurer, publish, InterfaceSocket, linkDown -->
   <!-- source: internal/plugins/ospf/v3/transport/backend_linux.go -- Recv, DiscardQueued -->
-- **An interface that has a new link-local closes and opens again.** What secured the
+- **An interface that moves to a new control device rebinds in place without
+  dropping adjacencies.** On `HandleLinkUp` and `RescanInterfaces`, when an
+  already-open interface's `ControlIndex` changes (for example a recreated VPP
+  linux-cp TAP), `rebindIfMoved` leaves the old socket open while it: (1) fires
+  `OnInterfaceRebinding` so the engine preserves the active Interface ID in
+  `grInterfaceID`; (2) opens the new socket on the new ifindex and runs
+  `SetSecurer` (`stateLocked` resolves `opening` first so `InterfaceSocket` and
+  `InterfaceSource` protect the new socket), `DiscardQueued`,
+  `JoinAllSPFRouters` (`ff02::5`), and `JoinAllDRouters` (`ff02::6`) if active
+  before starting the new reader; (3) registers the new state under `mu`, closes
+  the old `stop` channel, and closes the old socket (so `receiveEnded` never
+  calls `OnInterfaceDown`); and (4) invokes `OnInterfaceMoved` after retirement
+  so old-ifindex IPsec policies are removed only after the old socket is closed.
+  If `ControlIndex` or open/securer fails, the old handle stays open and no
+  down callback runs.
+  <!-- source: internal/plugins/ospf/v3/transport/backend_linux.go -- linuxBackend.ControlIndex, resolveOSPFv3Interface -->
+  <!-- source: internal/plugins/ospf/v3/transport/transport.go -- Transport.HandleLinkUp, Transport.rebindIfMoved, Transport.publishRebind, Transport.OnInterfaceRebinding, Transport.OnInterfaceMoved, Transport.OnRebindFailed, Transport.stateLocked -->
+  <!-- source: internal/plugins/ospf/v3/transport/panic_guard.go -- receiveEnded -->
+- **An interface that has a new link-local on the same control device closes
+  and opens again.** What secured the
   interface named the address it had then, and a neighbor sends to the address that OSPFv3
-  sends from. At each address event and each rescan, `closeMoved` compares the address the
-  interface was secured with to the source it uses now, and then to the addresses of the
-  interface. The source can change while the old address is still there, when two
+  sends from. At each address event and each rescan, `closeMoved` skips interfaces
+  whose control device moved or is temporarily missing (leaving those to `rebindIfMoved`),
+  and otherwise compares the address the interface was secured with to the source it uses
+  now, and then to the addresses of the interface. The source can change while the old address is still there, when two
   link-locals were in Duplicate Address Detection at the open. An interface that has no
   usable link-local, or whose addresses cannot be read, keeps its socket. Every lookup uses
   the interface's name in the configuration and not the kernel's name, because the
   `os-name` selector can cross the two.
-  <!-- source: internal/plugins/ospf/v3/transport/transport.go -- closeMoved, moved, InterfaceSource -->
+  <!-- source: internal/plugins/ospf/v3/transport/transport.go -- closeMoved, controlIndexChangedOrMissing, moved, InterfaceSource -->
   <!-- source: internal/plugins/ospf/v3/transport/backend_linux.go -- SourceGone, LinkLocalSource -->
   <!-- test: internal/plugins/ospf/v3/transport/source_gone_linux_test.go -- TestOSPFv3SourceGone, TestOSPFv3SourceFollowsTheConfiguredName -->
 - **A received packet says when its socket closed.** The receive queue is one for all

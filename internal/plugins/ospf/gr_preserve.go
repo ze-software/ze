@@ -109,6 +109,40 @@ func (e *engine) grInterfaceID(name string) uint32 {
 	return interfaceIndex(name)
 }
 
+// grPreserveInterfaceID pins the active OSPFv3 Interface ID for name in
+// gr.preservedIfaceIDs before a transport rebind swaps to a recreated control
+// device, so neither Hellos nor re-originated LSAs change Interface ID when
+// the new TAP gets a different kernel ifindex.
+func (e *engine) grPreserveInterfaceID(name string, fallbackID uint32) {
+	if e.gr == nil {
+		return
+	}
+	e.mu.Lock()
+	var activeID uint32
+	if rt := e.interfaces[name]; rt != nil {
+		activeID = rt.DetailSnapshot().InterfaceID
+	}
+	e.mu.Unlock()
+
+	if activeID == 0 {
+		activeID = interfaceIndex(name)
+	}
+	if activeID == 0 {
+		activeID = fallbackID
+	}
+	if activeID == 0 {
+		return
+	}
+	e.gr.mu.Lock()
+	defer e.gr.mu.Unlock()
+	if e.gr.preservedIfaceIDs == nil {
+		e.gr.preservedIfaceIDs = map[string]uint32{}
+	}
+	if _, already := e.gr.preservedIfaceIDs[name]; !already {
+		e.gr.preservedIfaceIDs[name] = activeID
+	}
+}
+
 // v6OriginateGraceLSA originates (or MaxAge-flushes) the OSPFv3 native Grace-LSA (LS Type
 // 0x000B, LS ID = Interface ID) on one interface, reusing the v6OriginateLinkLSA link-scope
 // origination pattern (RFC 5187 sec 2.1/2.2). Returns the header OriginateLinkSelf returned

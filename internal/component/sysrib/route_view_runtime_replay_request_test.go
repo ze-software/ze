@@ -40,6 +40,9 @@ func TestRouteViewRuntimeReplayRetainsRequestAfterDelivery(t *testing.T) {
 		if err := json.Unmarshal(request.Params, &input); err != nil {
 			return nil, err
 		}
+		if input.ReplayComplete != 0 {
+			return answer, nil
+		}
 		batch, err := routeViewDecodeOutputBatch(input.Batch)
 		if err != nil {
 			return nil, err

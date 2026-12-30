@@ -41,6 +41,17 @@ type resolvedInterface struct {
 	local   [4]byte
 }
 
+func (linuxBackend) ControlIndex(name string) (int, error) {
+	if err := ensureIfaceBackend(); err != nil {
+		return 0, fmt.Errorf("ospf/transport: interface %s: %w", name, err)
+	}
+	dev, err := resolveLinuxControl(name)
+	if err != nil {
+		return 0, fmt.Errorf("ospf/transport: resolve interface %s: %w", name, err)
+	}
+	return dev.Index, nil
+}
+
 func resolveOSPFInterface(name string) (resolvedInterface, error) {
 	// An OSPF-only config has no interface{} block to load the iface backend, but
 	// OSPF still needs it to read the Linux control device and IPv4 source.

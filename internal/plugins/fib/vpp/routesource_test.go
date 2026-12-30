@@ -20,6 +20,7 @@ import (
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/core"
 
+	"github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
@@ -378,16 +379,16 @@ func TestSweepKeepsWantedRouteThatFailed(t *testing.T) {
 	noDevice := mainRoute(routeaction.Add, wanted)
 	noDevice.Interface = "ze-no-such-device"
 	for name, tc := range map[string]struct {
-		ch     testChannel
+		ch     *testChannel
 		change incomingChange
 		reason failureReason
 	}{
-		"unanswered":      {testChannel{silent: map[netip.Prefix]bool{prefix: true}}, mainRoute(routeaction.Add, wanted), failureUnanswered},
-		"refused":         {testChannel{retval: -6}, mainRoute(routeaction.Add, wanted), failureRefused},
-		"not carried out": {testChannel{}, noDevice, failureNotCarriedOut},
+		"unanswered":      {&testChannel{silent: map[netip.Prefix]bool{prefix: true}}, mainRoute(routeaction.Add, wanted), failureUnanswered},
+		"refused":         {&testChannel{retval: -6}, mainRoute(routeaction.Add, wanted), failureRefused},
+		"not carried out": {&testChannel{}, noDevice, failureNotCarriedOut},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ch := &tc.ch
+			ch := tc.ch
 			ch.ipTables = bothFamilies()
 			ch.ipDump = []ip.IPRouteV2{vppRoute(0, wanted, testRouteSourceID), vppRoute(0, unwanted, testRouteSourceID)}
 			f := newStaleRouteWriter(ch)
@@ -618,4 +619,36 @@ func TestFibVPPSweepChecksTableBeforeDelete(t *testing.T) {
 	f.sweepStaleRoutes()
 	assert.Contains(t, routeDeletes(ch, reqBefore), key)
 	assert.Empty(t, f.routes.stale)
+}
+
+// VALIDATES: D-7, AC-9 -- markStale declares a bounded long read for the
+// duration of its barrier-holding ip_route_v2_dump and closes it when done.
+func TestMarkDumpIsADeclaredLongRead(t *testing.T) {
+	ch := &testChannel{
+		ipTables:   bothFamilies(),
+		fibSources: []fib.FibSource{{ID: testRouteSourceID, Priority: fibSourcePriority, Name: fibSourceName}},
+		ipDump:     []ip.IPRouteV2{vppRoute(0, "198.51.100.0/24", testRouteSourceID)},
+	}
+	source, err := openRouteSource(ch)
+	require.NoError(t, err)
+
+	conn := &vpp.Connector{}
+	var opened []string
+	var closed int
+	reqsAtOpen := -1
+	source.beginLongRead = func(name string) func() {
+		opened = append(opened, name)
+		reqsAtOpen = len(ch.requests)
+		end := conn.BeginLongRead(name)
+		return func() {
+			closed++
+			end()
+		}
+	}
+
+	source.markStale()
+	require.Equal(t, []string{"fib-vpp-mark-stale"}, opened)
+	assert.Equal(t, 1, closed, "markStale must close its long-read declaration once dump completes")
+	assert.Greater(t, len(ch.requests), reqsAtOpen, "dump requests must execute inside the declared long read")
+	assert.Contains(t, source.stale, staleKey(0, "198.51.100.0/24"))
 }

@@ -1587,12 +1587,19 @@ func TestISISInstanceAppliesAfterInterfaces(t *testing.T) {
 				},
 			}))
 
-			// Register network-instance with its real ConfigNeeds (carrying IS-IS's AddConfigNeed).
+			// Register network-instance with IS-IS's AddConfigNeed (excluding unrelated
+			// plugins like firewall that this isolated registry does not register).
+			var niNeeds []registry.ConfigNeed
+			for _, need := range realNI.ConfigNeeds {
+				if slices.Contains(need.Providers, realISIS.Name) {
+					niNeeds = append(niNeeds, need)
+				}
+			}
 			require.NoError(t, registry.Register(registry.Registration{
 				Name:                 realNI.Name,
 				Description:          realNI.Description,
 				OptionalDependencies: []string{realISIS.Name},
-				ConfigNeeds:          realNI.ConfigNeeds,
+				ConfigNeeds:          niNeeds,
 				CLIHandler:           noCLI,
 				RunEngine: func(conn net.Conn) int {
 					p := sdk.NewWithConn(realNI.Name, conn)

@@ -6,6 +6,7 @@
 package ifacevpp
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -235,4 +236,27 @@ func (m *nameMap) Len() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return len(m.toIndex)
+}
+
+type namedIndex struct {
+	index uint32
+	name  string
+}
+
+// snapshot returns all mapped (SwIfIndex, zeName) pairs sorted by index then
+// name without holding the map lock across caller work.
+func (m *nameMap) snapshot() []namedIndex {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]namedIndex, 0, len(m.toIndex))
+	for name, idx := range m.toIndex {
+		out = append(out, namedIndex{index: idx, name: name})
+	}
+	slices.SortFunc(out, func(a, b namedIndex) int {
+		if c := cmp.Compare(a.index, b.index); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.name, b.name)
+	})
+	return out
 }

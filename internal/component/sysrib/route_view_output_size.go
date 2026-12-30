@@ -17,7 +17,11 @@ func routeViewPublicationBytes(input routeViewPublication) int {
 	n := 1 + routeViewOutputFieldBytes("session", routeViewOutputStringBytes(input.Session))
 	n += routeViewOutputFieldBytes("cursor", routeViewOutputUintBytes(input.Cursor))
 	n += routeViewOutputFieldBytes("operation", routeViewOutputUintBytes(input.Operation))
-	n += routeViewOutputFieldBytes("batch", routeViewBatchBytes(input.Batch))
+	if input.ReplayComplete == 0 {
+		n += routeViewOutputFieldBytes("batch", routeViewBatchBytes(input.Batch))
+	} else {
+		n += routeViewOutputFieldBytes("replay-complete", routeViewOutputUintBytes(input.ReplayComplete))
+	}
 	return min(n, rpc.MaxMessageSize+1)
 }
 

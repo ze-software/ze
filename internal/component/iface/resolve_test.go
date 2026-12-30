@@ -127,10 +127,14 @@ func TestResolveAnswersWhenAddressDumpFails(t *testing.T) {
 // withResolveBackend installs b as the active backend for the test and restores
 // the previous backend on cleanup.
 func withResolveBackend(t *testing.T, b Backend) {
+	withResolveBackendName(t, "", b)
+}
+
+func withResolveBackendName(t *testing.T, name string, b Backend) {
 	t.Helper()
 	backendsMu.Lock()
 	prev, prevName := activeBackend, activeBackendName
-	activeBackend, activeBackendName = b, ""
+	activeBackend, activeBackendName = b, name
 	activeBackendGeneration++
 	backendsMu.Unlock()
 	t.Cleanup(func() {
@@ -807,5 +811,50 @@ func TestReadAddressStateRefusesAddressesTheBackendDidNotRead(t *testing.T) {
 	}
 	if got.State != LinkStateUp {
 		t.Errorf("ReadAddressState(eth0) state = %q, want %q", got.State, LinkStateUp)
+	}
+}
+
+type controlStubBackend struct {
+	*resolveStubBackend
+	controls map[int]LinuxControlDevice
+}
+
+func (b *controlStubBackend) LinuxControlDevice(index int) (LinuxControlDevice, error) {
+	dev, ok := b.controls[index]
+	if !ok {
+		return LinuxControlDevice{}, fmt.Errorf("no Linux control device for sw_if_index %d", index)
+	}
+	return dev, nil
+}
+
+// VALIDATES: AC-36 / D-8 -- ResolveLinuxControl returns the control device
+// reported by LinuxControlBackend (with the kernel ifindex separate from the
+// dataplane index) and fails closed when no control device exists.
+func TestBindingCarriesControlDevice(t *testing.T) {
+	backend := &controlStubBackend{
+		resolveStubBackend: &resolveStubBackend{ifaces: map[string]*InterfaceInfo{
+			"eth0": {Name: "eth0", OsName: "TenGigabitEthernet0/0/0", Index: 7, State: LinkStateUp},
+			"eth1": {Name: "eth1", OsName: "TenGigabitEthernet0/0/1", Index: 9, State: LinkStateUp},
+		}},
+		controls: map[int]LinuxControlDevice{
+			7: {Name: "tap0", Index: 42},
+		},
+	}
+	withResolveBackendName(t, vppBackendName, backend)
+
+	dev, err := ResolveLinuxControl("eth0")
+	require.NoError(t, err)
+	require.Equal(t, LinuxControlDevice{Name: "tap0", Index: 42}, dev)
+
+	if _, err := ResolveLinuxControl("eth1"); err == nil {
+		t.Fatal("expected ResolveLinuxControl(eth1) to refuse missing control device")
+	}
+
+	// Non-control backend refuses fail-closed when non-kernel.
+	withResolveBackendName(t, vppBackendName, &resolveStubBackend{ifaces: map[string]*InterfaceInfo{
+		"eth0": {Name: "eth0", OsName: "eth0", Index: 7, State: LinkStateUp},
+	}})
+	if _, err := ResolveLinuxControl("eth0"); err == nil {
+		t.Fatal("expected non-kernel backend without LinuxControlBackend to refuse")
 	}
 }

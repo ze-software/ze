@@ -185,3 +185,41 @@ func TestFibVPPSweepFindingsBounded(t *testing.T) {
 	assert.Contains(t, findings[0].Message, "in-label 1000 ")
 	assert.Contains(t, findings[labelFindingsMax].Message, "3 more")
 }
+
+// VALIDATES: D-7, C-5, AC-31 -- on form (1) vpp/adopted, the adopting writer
+// seeds stale labels from the retired writer's labelOwners record with zero
+// MplsRouteDump RPCs, keeps re-claimed labels, and sweeps labels withdrawn
+// while fenced.
+func TestAdoptedSweepsLabelWithdrawnWhileFenced(t *testing.T) {
+	retired := newLabelWriter(t, 0)
+	require.NoError(t, retired.apply(swapEntry(200, []uint32{201})))
+	require.NoError(t, retired.apply(swapEntry(300, []uint32{301})))
+
+	marks := retired.fib.snapshotAdoptedMarks()
+	ch := &testChannel{}
+	adopting := newFibVPP(&mockBackend{})
+	adopting.mplsBackend = newGovppMPLSBackend(ch, 0, nil)
+	adopting.adoptedMark = &marks
+	adopting.labelReplayToken = mplsfib.NewReplayToken()
+
+	bus := &syncBus{}
+	unsub := mplsfib.ReplayRequest.Subscribe(bus, func(r *replay.Request) {
+		assert.NoError(t, mplsfib.ApplyReplay(bus, r.ReplayID, []mplsfib.Entry{swapEntry(200, []uint32{201})}))
+	})
+	t.Cleanup(unsub)
+	t.Cleanup(mplsfib.EntryChange.Subscribe(bus, func(batch *mplsfib.EntryBatch) {
+		adopting.handleMPLSEntry(batch)
+	}))
+
+	adopting.requestLabelReplay(bus)
+	for _, req := range ch.requests {
+		if _, isDump := req.(*mpls.MplsRouteDump); isDump {
+			t.Fatal("form (1) adoption issued MplsRouteDump")
+		}
+	}
+
+	before := len(ch.requests)
+	adopting.sweepStaleLabels()
+	assert.Equal(t, []labelPosition{{inLabel: 300, eos: 0}, {inLabel: 300, eos: 1}}, labelDeletes(ch, before),
+		"adoption sweep must delete only label 300 withdrawn while fenced")
+}

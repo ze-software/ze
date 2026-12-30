@@ -541,6 +541,43 @@ func (e *engine) onCircuitUp(name string, raw transport.CircuitID) {
 	e.originate()
 }
 
+// onCircuitMoved is the transport OnCircuitMoved callback: an already-open
+// circuit rebound to a new kernel control device ifindex (such as a recreated
+// VPP LCP TAP) without going down. It re-keys the engine's ifindex binding from
+// oldIfIndex to newIfIndex with newID under circuitLifecycleMu and circuitsMu
+// while keeping the running *circuit.Circuit's adjacency table, localCircuitID,
+// SNPA, and Hello schedules unchanged so existing adjacencies survive.
+func (e *engine) onCircuitMoved(oldIfIndex, newIfIndex int, name string, oldID, newID transport.CircuitID) {
+	if e.closed.Load() {
+		return
+	}
+	if !newID.IsOpen() {
+		return
+	}
+	e.circuitLifecycleMu.Lock()
+	defer e.circuitLifecycleMu.Unlock()
+
+	e.circuitsMu.Lock()
+	defer e.circuitsMu.Unlock()
+
+	binding, found := e.circuits[oldIfIndex]
+	if !found {
+		return
+	}
+	if binding.raw != oldID {
+		return
+	}
+	if binding.circuit == nil {
+		return
+	}
+	if binding.circuit.Name() != name {
+		return
+	}
+	delete(e.circuits, oldIfIndex)
+	binding.circuit.SetIfIndex(newIfIndex)
+	e.circuits[newIfIndex] = circuitBinding{circuit: binding.circuit, raw: newID}
+}
+
 // onCircuitDown is the transport OnCircuitDown callback: a link went down or the
 // interface was disabled (closeCircuit -> DisableInterface routes here too). It
 // stops the per-circuit hello+sweep goroutine, tears down every adjacency on the
@@ -561,6 +598,23 @@ func (e *engine) onCircuitDown(ifindex int, name string, raw transport.CircuitID
 
 	e.circuitsMu.Lock()
 	binding, found := e.circuits[ifindex]
+	if !found {
+		// If a concurrent link-down closed the replacement handle after a rebind
+		// swapped transport state but before onCircuitMoved re-keyed e.circuits,
+		// the binding is still under the retired predecessor's ifindex and both
+		// raw identities are already closed.
+		if existing := e.circuitByName[name]; existing != nil {
+			if prev, ok := e.circuits[existing.IfIndex()]; ok {
+				if !prev.raw.IsOpen() {
+					if !raw.IsOpen() {
+						ifindex = existing.IfIndex()
+						binding = prev
+						found = true
+					}
+				}
+			}
+		}
+	}
 	if !found {
 		e.circuitsMu.Unlock()
 		return

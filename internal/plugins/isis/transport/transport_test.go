@@ -4,7 +4,9 @@ package transport
 
 import (
 	"bytes"
+	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -652,5 +654,437 @@ func TestISISTransportOnCircuitUpFiresOnLinkUpAndRescan(t *testing.T) {
 	}
 	if gotEvents[0].id == gotEvents[1].id || gotEvents[1].id == gotEvents[2].id {
 		t.Error("reopened circuits reused a prior CircuitID")
+	}
+}
+
+// rebindBackend is a fake Backend implementing ControlIndexResolver so tests can
+// move an interface's resolved kernel ifindex between link-up / rescan events.
+type rebindBackend struct {
+	mu         sync.Mutex
+	ifindex    map[string]int
+	resolveErr map[string]error
+	openErr    map[string]error
+	handles    map[string][]*heldOpenCircuit
+	hwaddr     [MACLen]byte
+}
+
+func newRebindBackend() *rebindBackend {
+	return &rebindBackend{
+		ifindex:    make(map[string]int),
+		resolveErr: make(map[string]error),
+		openErr:    make(map[string]error),
+		handles:    make(map[string][]*heldOpenCircuit),
+		hwaddr:     [MACLen]byte{0x02, 0x11, 0x22, 0x33, 0x44, 0x55},
+	}
+}
+
+func (b *rebindBackend) setIndex(idx int) {
+	b.mu.Lock()
+	b.ifindex["eth0"] = idx
+	b.mu.Unlock()
+}
+
+func (b *rebindBackend) setResolveErr(name string, err error) {
+	b.mu.Lock()
+	b.resolveErr[name] = err
+	b.mu.Unlock()
+}
+
+func (b *rebindBackend) setOpenErr(name string, err error) {
+	b.mu.Lock()
+	b.openErr[name] = err
+	b.mu.Unlock()
+}
+
+func (b *rebindBackend) ResolveControlIndex(name string) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.resolveErr[name]; err != nil {
+		return 0, err
+	}
+	idx := b.ifindex[name]
+	if idx <= 0 {
+		return 0, errors.New("missing control device")
+	}
+	return idx, nil
+}
+
+func (b *rebindBackend) OpenCircuit(name string) (CircuitHandle, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.openErr[name]; err != nil {
+		return nil, err
+	}
+	idx := b.ifindex[name]
+	if idx <= 0 {
+		return nil, errors.New("missing control device")
+	}
+	c := &heldOpenCircuit{fakeCircuit: newFakeCircuit(name, idx, 1500)}
+	c.hwaddr = b.hwaddr
+	b.handles[name] = append(b.handles[name], c)
+	return c, nil
+}
+
+func (b *rebindBackend) opened(name string) []*heldOpenCircuit {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]*heldOpenCircuit(nil), b.handles[name]...)
+}
+
+func TestUpUnderNewIndexRebindsOpenCircuit(t *testing.T) {
+	// VALIDATES: D-8 rebind -- HandleLinkUp (and resolver LinkAppeared/LinkUp)
+	// for an already-open circuit whose control device moved to a new kernel
+	// ifindex opens a new handle, invokes OnCircuitMoved with (oldIfIndex,
+	// newIfIndex, name, oldID, newID), closes the old handle, and never calls
+	// OnCircuitDown.
+	const ifaceName = "eth0"
+	be := newRebindBackend()
+	be.setIndex(11)
+
+	tr := New(be)
+	t.Cleanup(tr.Close)
+
+	var upCount, downCount atomic.Int32
+	var upMu sync.Mutex
+	var initialID CircuitID
+	tr.OnCircuitUp(func(_ string, id CircuitID) {
+		upCount.Add(1)
+		upMu.Lock()
+		initialID = id
+		upMu.Unlock()
+	})
+	tr.OnCircuitDown(func(int, string, CircuitID) {
+		downCount.Add(1)
+	})
+
+	type movedEvent struct {
+		oldIdx, newIdx int
+		name           string
+		oldID, newID   CircuitID
+	}
+	var movedMu sync.Mutex
+	var moved []movedEvent
+	tr.OnCircuitMoved(func(oldIfIndex, newIfIndex int, name string, oldID, newID CircuitID) {
+		movedMu.Lock()
+		moved = append(moved, movedEvent{
+			oldIdx: oldIfIndex,
+			newIdx: newIfIndex,
+			name:   name,
+			oldID:  oldID,
+			newID:  newID,
+		})
+		movedMu.Unlock()
+	})
+
+	tr.EnableInterface(ifaceName, Level2)
+	if err := tr.HandleLinkUp(ifaceName); err != nil {
+		t.Fatalf("initial HandleLinkUp: %v", err)
+	}
+	upMu.Lock()
+	oldID := initialID
+	upMu.Unlock()
+	if upCount.Load() != 1 || !oldID.IsOpen() {
+		t.Fatalf("initial open failed: upCount=%d open=%v", upCount.Load(), oldID.IsOpen())
+	}
+
+	// Same ifindex on HandleLinkUp changes nothing.
+	if err := tr.HandleLinkUp(ifaceName); err != nil {
+		t.Fatalf("same-index HandleLinkUp: %v", err)
+	}
+	if got := len(be.opened(ifaceName)); got != 1 {
+		t.Fatalf("same-index HandleLinkUp opened %d handles, want 1", got)
+	}
+
+	// Move control device to new kernel ifindex 27 and fire HandleLinkUp.
+	be.setIndex(27)
+	if err := tr.HandleLinkUp(ifaceName); err != nil {
+		t.Fatalf("rebind HandleLinkUp: %v", err)
+	}
+
+	handles := be.opened(ifaceName)
+	if len(handles) != 2 {
+		t.Fatalf("opened %d handles, want 2 (old and new)", len(handles))
+	}
+	oldH, newH := handles[0], handles[1]
+	waitFor(t, func() bool { return oldH.closes.Load() == 1 })
+	if newH.closes.Load() != 0 {
+		t.Fatalf("new handle closed %d times, want 0", newH.closes.Load())
+	}
+	if downCount.Load() != 0 {
+		t.Fatalf("OnCircuitDown called %d times on rebind, want 0", downCount.Load())
+	}
+	if upCount.Load() != 1 {
+		t.Fatalf("OnCircuitUp called %d times, want 1 (only initial open)", upCount.Load())
+	}
+
+	movedMu.Lock()
+	gotMoved := append([]movedEvent(nil), moved...)
+	movedMu.Unlock()
+	if len(gotMoved) != 1 {
+		t.Fatalf("OnCircuitMoved called %d times, want 1", len(gotMoved))
+	}
+	ev := gotMoved[0]
+	if ev.oldIdx != 11 || ev.newIdx != 27 || ev.name != ifaceName {
+		t.Errorf("moved = (%d, %d, %q), want (11, 27, %q)", ev.oldIdx, ev.newIdx, ev.name, ifaceName)
+	}
+	if ev.oldID != oldID {
+		t.Error("moved oldID did not match initial CircuitID")
+	}
+	if ev.newID == oldID || !ev.newID.IsOpen() || oldID.IsOpen() {
+		t.Errorf("moved CircuitID state invalid: oldOpen=%v newOpen=%v same=%v",
+			oldID.IsOpen(), ev.newID.IsOpen(), ev.newID == oldID)
+	}
+
+	idx, _, _, infoID, ok := tr.CircuitInfo(ifaceName)
+	if !ok || idx != 27 || infoID != ev.newID {
+		t.Errorf("CircuitInfo = (%d, %v, ok=%v), want (27, %v, ok=true)", idx, infoID, ok, ev.newID)
+	}
+
+	// Sends and receives flow through the new handle.
+	pdu := samplePDU()
+	if err := tr.SendPDU(ifaceName, Level2, pdu); err != nil {
+		t.Fatalf("SendPDU after rebind: %v", err)
+	}
+	if len(oldH.sends()) != 0 || len(newH.sends()) != 1 {
+		t.Errorf("send counts old=%d new=%d, want 0 and 1", len(oldH.sends()), len(newH.sends()))
+	}
+	newH.recvCh <- RawFrame{IfIndex: 27, DstMAC: AllL2ISs, SrcMAC: [MACLen]byte{0x02, 0x09}, PDU: pdu}
+	select {
+	case rx := <-tr.Receive():
+		if rx.IfIndex != 27 || !bytes.Equal(rx.PDU, pdu) {
+			t.Errorf("received frame (%d, %x), want (27, %x)", rx.IfIndex, rx.PDU, pdu)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no frame delivered from rebound circuit")
+	}
+}
+
+func TestRescanRebindsMovedInterface(t *testing.T) {
+	// VALIDATES: RescanInterfaces rebinds an already-open interface whose
+	// control device moved to a new ifindex when an up event was dropped.
+	const ifaceName = "eth0"
+	be := newRebindBackend()
+	be.setIndex(5)
+
+	tr := New(be)
+	t.Cleanup(tr.Close)
+
+	var downCount, movedCount atomic.Int32
+	tr.OnCircuitDown(func(int, string, CircuitID) { downCount.Add(1) })
+	tr.OnCircuitMoved(func(int, int, string, CircuitID, CircuitID) { movedCount.Add(1) })
+
+	tr.EnableInterface(ifaceName, Level2)
+	if err := tr.HandleLinkUp(ifaceName); err != nil {
+		t.Fatalf("HandleLinkUp: %v", err)
+	}
+
+	be.setIndex(9)
+	tr.RescanInterfaces()
+
+	if movedCount.Load() != 1 {
+		t.Fatalf("RescanInterfaces moved count = %d, want 1", movedCount.Load())
+	}
+	if downCount.Load() != 0 {
+		t.Fatalf("RescanInterfaces down count = %d, want 0", downCount.Load())
+	}
+	idx, _, _, _, ok := tr.CircuitInfo(ifaceName)
+	if !ok || idx != 9 {
+		t.Fatalf("CircuitInfo after rescan = (%d, ok=%v), want (9, true)", idx, ok)
+	}
+}
+
+func TestFailedRebindKeepsOldHandle(t *testing.T) {
+	// VALIDATES: failed resolve or open during rebind keeps the old handle open,
+	// fires no OnCircuitDown, and recovers on a later HandleLinkUp.
+	const ifaceName = "eth0"
+	be := newRebindBackend()
+	be.setIndex(11)
+
+	tr := New(be)
+	t.Cleanup(tr.Close)
+
+	var downCount, movedCount atomic.Int32
+	tr.OnCircuitDown(func(int, string, CircuitID) { downCount.Add(1) })
+	tr.OnCircuitMoved(func(int, int, string, CircuitID, CircuitID) { movedCount.Add(1) })
+
+	tr.EnableInterface(ifaceName, Level2)
+	if err := tr.HandleLinkUp(ifaceName); err != nil {
+		t.Fatalf("HandleLinkUp: %v", err)
+	}
+	_, _, _, oldID, _ := tr.CircuitInfo(ifaceName)
+
+	// 1. Resolve error keeps old handle.
+	be.setResolveErr(ifaceName, errors.New("tap absent"))
+	if err := tr.HandleLinkUp(ifaceName); err == nil {
+		t.Fatal("expected resolve error, got nil")
+	}
+	if !oldID.IsOpen() || downCount.Load() != 0 || movedCount.Load() != 0 {
+		t.Fatalf("resolve failure disturbed old circuit: open=%v down=%d moved=%d",
+			oldID.IsOpen(), downCount.Load(), movedCount.Load())
+	}
+
+	// 2. Open error keeps old handle.
+	be.setResolveErr(ifaceName, nil)
+	be.setIndex(19)
+	be.setOpenErr(ifaceName, errors.New("socket failed"))
+	if err := tr.HandleLinkUp(ifaceName); err == nil {
+		t.Fatal("expected open error, got nil")
+	}
+	if !oldID.IsOpen() || downCount.Load() != 0 || movedCount.Load() != 0 {
+		t.Fatalf("open failure disturbed old circuit: open=%v down=%d moved=%d",
+			oldID.IsOpen(), downCount.Load(), movedCount.Load())
+	}
+
+	// 3. Recovery succeeds on the next HandleLinkUp.
+	be.setOpenErr(ifaceName, nil)
+	if err := tr.HandleLinkUp(ifaceName); err != nil {
+		t.Fatalf("recovery HandleLinkUp: %v", err)
+	}
+	if movedCount.Load() != 1 || downCount.Load() != 0 {
+		t.Fatalf("recovery counts moved=%d down=%d, want 1 and 0", movedCount.Load(), downCount.Load())
+	}
+	idx, _, _, _, ok := tr.CircuitInfo(ifaceName)
+	if !ok || idx != 19 {
+		t.Fatalf("CircuitInfo after recovery = (%d, ok=%v), want (19, true)", idx, ok)
+	}
+}
+
+// rebindBarrierBackend blocks the first handle's Close at closeEntered until
+// closeRelease closes so tests can assert transport state before socket close.
+type rebindBarrierBackend struct {
+	mu           sync.Mutex
+	ifindex      int
+	handles      []*rebindBarrierHandle
+	closeEntered chan struct{}
+	closeRelease chan struct{}
+}
+
+func (b *rebindBarrierBackend) ResolveControlIndex(string) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.ifindex, nil
+}
+
+func (b *rebindBarrierBackend) OpenCircuit(name string) (CircuitHandle, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	h := &rebindBarrierHandle{fakeCircuit: newFakeCircuit(name, b.ifindex, 1500)}
+	if len(b.handles) == 0 {
+		h.closeEntered = b.closeEntered
+		h.closeRelease = b.closeRelease
+	}
+	b.handles = append(b.handles, h)
+	return h, nil
+}
+
+type rebindBarrierHandle struct {
+	*fakeCircuit
+	closeEntered chan struct{}
+	closeRelease <-chan struct{}
+	enterOnce    sync.Once
+}
+
+func (h *rebindBarrierHandle) Close() error {
+	if h.closeEntered != nil {
+		h.enterOnce.Do(func() { close(h.closeEntered) })
+	}
+	if h.closeRelease != nil {
+		<-h.closeRelease
+	}
+	return h.fakeCircuit.Close()
+}
+
+func TestRebindRetiresOldCircuitBeforeClose(t *testing.T) {
+	// VALIDATES: D-8 retirement order -- during rebind, the new circuit state
+	// is registered and old.stop is closed BEFORE old.handle.Close() runs, and
+	// the old rxLoop exiting after socket close invokes NO OnCircuitDown.
+	const ifaceName = "eth0"
+	be := &rebindBarrierBackend{
+		ifindex:      10,
+		closeEntered: make(chan struct{}),
+		closeRelease: make(chan struct{}),
+	}
+	tr := New(be)
+
+	var downMu sync.Mutex
+	var downIDs []CircuitID
+	tr.OnCircuitDown(func(_ int, _ string, id CircuitID) {
+		downMu.Lock()
+		downIDs = append(downIDs, id)
+		downMu.Unlock()
+	})
+	var movedCount atomic.Int32
+	tr.OnCircuitMoved(func(int, int, string, CircuitID, CircuitID) {
+		movedCount.Add(1)
+	})
+
+	tr.EnableInterface(ifaceName, Level2)
+	if err := tr.HandleLinkUp(ifaceName); err != nil {
+		t.Fatalf("initial HandleLinkUp: %v", err)
+	}
+	_, _, _, oldID, ok := tr.CircuitInfo(ifaceName)
+	if !ok || !oldID.IsOpen() {
+		t.Fatal("initial circuit not open")
+	}
+
+	be.mu.Lock()
+	be.ifindex = 25
+	be.mu.Unlock()
+
+	rebindErr := make(chan error, 1)
+	var releaseOnce sync.Once
+	t.Cleanup(func() {
+		releaseOnce.Do(func() { close(be.closeRelease) })
+		tr.Close()
+	})
+	go func() {
+		rebindErr <- tr.HandleLinkUp(ifaceName)
+	}()
+
+	select {
+	case <-be.closeEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("rebind did not enter old handle Close")
+	}
+
+	// While old.handle.Close() is blocked, oldID MUST already be retired and
+	// the new state MUST already be registered in tr.
+	if oldID.IsOpen() {
+		t.Error("old CircuitID was still open when old socket Close entered")
+	}
+	curIdx, _, _, curID, ok := tr.CircuitInfo(ifaceName)
+	if !ok || curIdx != 25 || curID == oldID || !curID.IsOpen() {
+		t.Errorf("new state not active before old socket Close: idx=%d ok=%v same=%v newOpen=%v",
+			curIdx, ok, curID == oldID, curID.IsOpen())
+	}
+	downMu.Lock()
+	downsBeforeRelease := len(downIDs)
+	downMu.Unlock()
+	if downsBeforeRelease != 0 {
+		t.Errorf("OnCircuitDown fired %d times before old Close returned", downsBeforeRelease)
+	}
+
+	releaseOnce.Do(func() { close(be.closeRelease) })
+	select {
+	case err := <-rebindErr:
+		if err != nil {
+			t.Fatalf("rebind HandleLinkUp: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("rebind HandleLinkUp did not return after Close release")
+	}
+
+	if movedCount.Load() != 1 {
+		t.Fatalf("OnCircuitMoved count = %d, want 1", movedCount.Load())
+	}
+
+	// Close the transport so both old and new rxLoop goroutines are joined.
+	// OnCircuitDown must fire once for curID and never for oldID.
+	tr.Close()
+	downMu.Lock()
+	gotDowns := append([]CircuitID(nil), downIDs...)
+	downMu.Unlock()
+	if len(gotDowns) != 1 || gotDowns[0] != curID {
+		t.Errorf("OnCircuitDown IDs = %v, want only new CircuitID %v (never oldID %v)", gotDowns, curID, oldID)
 	}
 }

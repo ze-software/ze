@@ -158,8 +158,15 @@ identity as a no-op so a racing `openCircuit` and `onCircuitUp` never restart a
 live Hello worker. `onCircuitUp` (wired to `Transport.OnCircuitUp`) re-launches
 the engine binding and Hello worker when the transport reopens an enabled
 interface on link-up or periodic rescan, then refreshes connected prefixes and
-re-originates. A down callback takes the same mutex and removes
-only the binding with its own raw identity. A delayed old socket close therefore
+re-originates. `onCircuitMoved` (wired to `Transport.OnCircuitMoved` in
+`newEngineForTableSet`) handles a live rebind when a recreated control device
+moves to a new kernel ifindex: under `circuitLifecycleMu` and `circuitsMu`, it
+verifies the old binding and open replacement identity, moves the entry to the
+new ifindex with the new raw identity, and updates `Circuit.SetIfIndex` without
+touching the adjacency table, `localCircuitID`, SNPA, or Hello worker. A down
+callback takes the same mutexes and removes only the binding with its own raw
+identity (matching by interface name when a concurrent link-down closes a new
+rebind handle before `onCircuitMoved` runs). A delayed old socket close therefore
 leaves a replacement and its Hello worker alive, even at the same ifindex.
 The open check also prevents publication after an earlier down callback already
 retired the metadata snapshot.
@@ -174,7 +181,8 @@ same mutex afterwards, including when that callback already removed the binding
 but still waits for its worker. Replacement raw transport therefore opens after
 the old Hello worker exits, so that worker cannot send its old level on the new
 handle selected by interface name.
-<!-- source: internal/plugins/isis/circuits.go -- launchCircuitGoroutine, onCircuitUp, onCircuitDown -->
+<!-- source: internal/plugins/isis/circuits.go -- launchCircuitGoroutine, onCircuitUp, onCircuitMoved, onCircuitDown -->
+<!-- source: internal/plugins/isis/circuit/circuit.go -- Circuit.IfIndex, Circuit.SetIfIndex -->
 <!-- source: internal/plugins/isis/server.go -- engine, newEngineForTableSet, closeCircuit -->
 
 <!-- source: internal/plugins/isis/server.go -- reconcile, identityChanged -->

@@ -115,3 +115,48 @@ func TestOSPFv3ResolveInterfaceFallsBackToTentative(t *testing.T) {
 		t.Fatalf("resolved link-local = %v, want fe80::dad (fallback to the only link-local)", resolved.linkLocal)
 	}
 }
+
+// VALIDATES: spec-vpp-failure-lifecycle AC-36 -- OSPFv3 resolves and binds to
+// the Linux control-plane device's name and kernel ifindex when the logical
+// interface's own binding index (e.g. VPP sw_if_index) differs from the LCP TAP.
+func TestOpenBindsControlDeviceV3(t *testing.T) {
+	const (
+		ifName  = "vpp-eth6"
+		tapName = "lcp-tap6"
+		vppIdx  = 4
+		tapIdx  = 53
+	)
+	loadFakeVPPControlBackend(t,
+		map[string]*iface.InterfaceInfo{
+			ifName: {
+				Name:          ifName,
+				OsName:        "GigabitEthernet0/8/0",
+				Index:         vppIdx,
+				State:         iface.LinkStateUp,
+				AddressesRead: true,
+				Addresses:     []iface.AddrInfo{{Address: "fe80::1", Family: "ipv6", LinkLocal: true}},
+			},
+		},
+		map[int]iface.LinuxControlDevice{
+			vppIdx: {Name: tapName, Index: tapIdx},
+		},
+	)
+
+	resolved, err := resolveOSPFv3Interface(ifName)
+	if err != nil {
+		t.Fatalf("resolveOSPFv3Interface(%q): %v", ifName, err)
+	}
+	if resolved.ifi.Name != tapName {
+		t.Fatalf("ifi.Name = %q, want control device %q", resolved.ifi.Name, tapName)
+	}
+	if resolved.ifi.Index != tapIdx {
+		t.Fatalf("ifi.Index = %d, want control ifindex %d (not VPP index %d)", resolved.ifi.Index, tapIdx, vppIdx)
+	}
+	ctrlIdx, err := (linuxBackend{}).ControlIndex(ifName)
+	if err != nil {
+		t.Fatalf("ControlIndex(%q): %v", ifName, err)
+	}
+	if ctrlIdx != tapIdx {
+		t.Fatalf("ControlIndex(%q) = %d, want %d", ifName, ctrlIdx, tapIdx)
+	}
+}

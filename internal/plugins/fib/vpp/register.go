@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/config/segmentrouting"
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/cli"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -90,17 +91,48 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: fib-vpp: registration failed: " + err.Error())
 	}
+	if err := vppcomp.RegisterRecoveryCondition("fib-vpp", checkFibVPPRecovery); err != nil {
+		panic("BUG: fib-vpp: recovery condition registration failed: " + err.Error())
+	}
 	// The command is declared in YANG, so the dispatcher judges the words typed
 	// after it against its node (cmd_show.go).
 	plugindispatch.RegisterRPCs(showVPPRPC())
+}
+
+type fibVPPRecoveryState struct {
+	mu      *sync.Mutex
+	fib     **fibVPP
+	stopped *bool
+}
+
+var activeFibVPPRecovery atomic.Pointer[fibVPPRecoveryState]
+
+func checkFibVPPRecovery(_ context.Context) (bool, string) {
+	state := activeFibVPPRecovery.Load()
+	if state == nil {
+		return false, ""
+	}
+	state.mu.Lock()
+	if *state.stopped {
+		state.mu.Unlock()
+		return false, ""
+	}
+	f := *state.fib
+	state.mu.Unlock()
+	if f == nil {
+		return true, "fib-vpp writer not open"
+	}
+	return f.recoveryPending()
 }
 
 // writerOpener opens a writer that programs table through connector.
 // openFibVPPWriter is the one the plugin runs with.
 type writerOpener func(connector *vppcomp.Connector, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig]) (*fibVPP, error)
 
+type adoptedWriterOpener func(connector *vppcomp.Connector, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig], marks *adoptedMarks) (*fibVPP, error)
+
 func runFibVPPPlugin(conn net.Conn) int {
-	return runFibVPPWithOpener(conn, openFibVPPWriter)
+	return runFibVPPWithOpeners(conn, openFibVPPWriter, openFibVPPWriterAdopted, nil)
 }
 
 // runFibVPPWithOpener runs the plugin on conn and opens each writer, at start
@@ -108,6 +140,10 @@ func runFibVPPPlugin(conn net.Conn) int {
 // to read the table a restart asks for without a VPP.
 func runFibVPPWithOpener(conn net.Conn, openWriter writerOpener) int {
 	return runFibVPPWithOpenerAndObserver(conn, openWriter, nil)
+}
+
+func runFibVPPWithOpenerAndObserver(conn net.Conn, openWriter writerOpener, onRuntime func(*fibVPPRuntimeObserver)) int {
+	return runFibVPPWithOpeners(conn, openWriter, nil, onRuntime)
 }
 
 type fibVPPRuntimeObserver struct {
@@ -120,7 +156,7 @@ func (o *fibVPPRuntimeObserver) snapshot() (tableID uint32, batch batchConfig, l
 	return o.tableID.Load(), o.batchCfg.load(), o.locatorCfg.Load()
 }
 
-func runFibVPPWithOpenerAndObserver(conn net.Conn, openWriter writerOpener, onRuntime func(*fibVPPRuntimeObserver)) int {
+func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted adoptedWriterOpener, onRuntime func(*fibVPPRuntimeObserver)) int {
 	lg := logger()
 	lg.Debug("fib-vpp plugin starting")
 
@@ -156,10 +192,16 @@ func runFibVPPWithOpenerAndObserver(conn net.Conn, openWriter writerOpener, onRu
 	var retireMu sync.Mutex
 	retiredByTx := make(map[string][]uint32)
 
+	recState := &fibVPPRecoveryState{mu: &fibMu, fib: &fib, stopped: &stopped}
+	activeFibVPPRecovery.Store(recState)
+
 	var vppUnsub func() // VPP reconnect subscription cleanup
+	var restoredFollower *iface.RestoreFollower
 	var bestChangeUnsub func()
 	var labelEntryUnsub func()
+	var replayCompleteUnsub func()
 	defer func() {
+		activeFibVPPRecovery.CompareAndSwap(recState, nil)
 		fibMu.Lock()
 		stopped = true
 		activeBatcher.Store(nil)
@@ -173,20 +215,31 @@ func runFibVPPWithOpenerAndObserver(conn net.Conn, openWriter writerOpener, onRu
 			runCancel()
 		}
 		vppU := vppUnsub
+		rf := restoredFollower
 		bestU := bestChangeUnsub
 		labelU := labelEntryUnsub
+		rcU := replayCompleteUnsub
 		vppUnsub = nil
+		restoredFollower = nil
 		bestChangeUnsub = nil
 		labelEntryUnsub = nil
+		replayCompleteUnsub = nil
 		fibMu.Unlock()
 		if vppU != nil {
 			vppU()
+		}
+		if rf != nil {
+			rf.Stop()
+			rf.Wait()
 		}
 		if bestU != nil {
 			bestU()
 		}
 		if labelU != nil {
 			labelU()
+		}
+		if rcU != nil {
+			rcU()
 		}
 	}()
 
@@ -256,7 +309,7 @@ func runFibVPPWithOpenerAndObserver(conn net.Conn, openWriter writerOpener, onRu
 		// The plugin-lifetime subscription MUST precede restore and survive
 		// replacement. Its callback shares fibMu so an event arriving during
 		// restore reaches the replacement, never a retired writer.
-		restart := func() {
+		restartWithMode := func(adopted bool) {
 			fibMu.Lock()
 			defer fibMu.Unlock()
 			if stopped {
@@ -272,6 +325,17 @@ func runFibVPPWithOpenerAndObserver(conn net.Conn, openWriter writerOpener, onRu
 					labelEntryUnsub = subscribeFibVPPLabels(eb, &fibMu, &fib, func() error { return unreachable })
 				}
 			}
+			if replayCompleteUnsub == nil {
+				if eb := getEventBus(); eb != nil {
+					replayCompleteUnsub = subscribeFibVPPReplayComplete(eb, &fibMu, &fib)
+				}
+			}
+
+			var marks *adoptedMarks
+			if adopted && fib != nil {
+				snap := fib.snapshotAdoptedMarks()
+				marks = &snap
+			}
 
 			activeBatcher.Store(nil)
 			fibPtr.Store(nil)
@@ -279,14 +343,26 @@ func runFibVPPWithOpenerAndObserver(conn net.Conn, openWriter writerOpener, onRu
 				fib.mu.Lock()
 				fib.retired = true
 				if err := fib.backend.close(); err != nil {
-					lg.Error("fib-vpp: retire backend failed", "error", err)
+					lg.Error("fib-vpp: retire backend failed", "code", codeRouteFailed, "error", err)
 				}
 				fib.mu.Unlock()
 			}
 			if runCancel != nil {
 				runCancel()
 			}
-			next, err := openWriter(vppcomp.GetActiveConnector(), tableID.Load(), p.StateKeys(ctx), &locatorCfg)
+			var next *fibVPP
+			var err error
+			if marks != nil && openAdopted != nil {
+				next, err = openAdopted(vppcomp.GetActiveConnector(), tableID.Load(), p.StateKeys(ctx), &locatorCfg, marks)
+			} else {
+				next, err = openWriter(vppcomp.GetActiveConnector(), tableID.Load(), p.StateKeys(ctx), &locatorCfg)
+				if err == nil && marks != nil {
+					next.adoptedMark = marks
+					if next.routes != nil {
+						next.routes.markStaleKeys(marks.ipKeys)
+					}
+				}
+			}
 			if err != nil {
 				// No writer until VPP answers: the Connected and Reconnected
 				// events call restart again, and its replay then installs
@@ -296,7 +372,7 @@ func runFibVPPWithOpenerAndObserver(conn net.Conn, openWriter writerOpener, onRu
 				fibPtr.Store(nil)
 				runCancel = nil
 				unreachable = err
-				lg.Error("fib-vpp: no route is programmed into VPP", "error", err)
+				lg.Error("fib-vpp: no route is programmed into VPP", "code", codeRouteFailed, "error", err)
 				return
 			}
 			b := newRouteBatcher(batchCfg)
@@ -312,25 +388,45 @@ func runFibVPPWithOpenerAndObserver(conn net.Conn, openWriter writerOpener, onRu
 
 		eb := getEventBus()
 		if eb != nil {
-			onVPPReady := events.AsString(func(event string) {
-				lg.Info("fib-vpp: VPP ready, reinitializing backend", "event", event)
-				restart()
+			const (
+				wakeNone    int32 = 0
+				wakeRestart int32 = 1
+				wakeAdopted int32 = 2
+			)
+			var pendingWake atomic.Int32
+			onRestartEvent := events.AsString(func(event string) {
+				pendingWake.Store(wakeRestart)
+				lg.Info("fib-vpp: VPP ready, scheduling backend restart", "event", event)
 			})
-			unsub1 := eb.Subscribe(vppevents.Namespace, vppevents.EventConnected, onVPPReady)
-			unsub2 := eb.Subscribe(vppevents.Namespace, vppevents.EventReconnected, onVPPReady)
-			unsub3 := subscribeFibVPPWriterStopped(eb, &fibMu, &fib)
-			combined := func() { unsub1(); unsub2(); unsub3() }
+			onAdoptedEvent := events.AsString(func(_ string) {
+				pendingWake.CompareAndSwap(wakeNone, wakeAdopted)
+				lg.Info("fib-vpp: VPP adopted, scheduling dump-less background replay")
+			})
+			// Subscribe wake-mode handlers before FollowDataplaneRestored so the
+			// mode is recorded before the follower notifies its worker.
+			unsub1 := eb.Subscribe(vppevents.Namespace, vppevents.EventConnected, onRestartEvent)
+			unsub2 := eb.Subscribe(vppevents.Namespace, vppevents.EventReconnected, onRestartEvent)
+			unsub3 := eb.Subscribe(vppevents.Namespace, vppevents.EventAdopted, onAdoptedEvent)
+			unsub4 := subscribeFibVPPWriterStopped(eb, &fibMu, &fib)
+			rf := iface.FollowDataplaneRestored(eb, func() {
+				mode := pendingWake.Swap(wakeNone)
+				restartWithMode(mode == wakeAdopted)
+			})
+			combined := func() { unsub1(); unsub2(); unsub3(); unsub4() }
 			fibMu.Lock()
 			if stopped {
 				fibMu.Unlock()
+				rf.Stop()
+				rf.Wait()
 				combined()
 			} else {
 				vppUnsub = combined
+				restoredFollower = rf
 				fibMu.Unlock()
 			}
 		}
 
-		restart()
+		restartWithMode(false)
 		return nil
 	})
 
@@ -466,6 +562,14 @@ func answerLabelDoctorCheck(name string, f *fibVPP) ([]rpc.DoctorCheckDiagnostic
 // source (routesource.go): its routes could not be told from another owner's,
 // so no stale sweep could ever remove them safely.
 func openFibVPPWriter(connector *vppcomp.Connector, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig]) (*fibVPP, error) {
+	return openFibVPPWriterWithMarks(connector, table, store, locators, nil)
+}
+
+func openFibVPPWriterAdopted(connector *vppcomp.Connector, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig], marks *adoptedMarks) (*fibVPP, error) {
+	return openFibVPPWriterWithMarks(connector, table, store, locators, marks)
+}
+
+func openFibVPPWriterWithMarks(connector *vppcomp.Connector, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig], marks *adoptedMarks) (*fibVPP, error) {
 	if connector == nil {
 		return nil, errFibVPPNoConnector
 	}
@@ -481,7 +585,7 @@ func openFibVPPWriter(connector *vppcomp.Connector, table uint32, store srv6Stat
 		return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
 			"why VPP is not answering", err)
 	}
-	return openFibVPPWriterOn(newWriterChannel(ch, connectionLostSince(connector, generation)), table, store, locators)
+	return openFibVPPWriterOnWithMarks(newWriterChannel(ch, connectionLostSince(connector, generation)), table, store, locators, connector.BeginLongRead, marks)
 }
 
 // openFibVPPWriterOn is openFibVPPWriter on an open channel. It bounds every
@@ -490,6 +594,10 @@ func openFibVPPWriter(connector *vppcomp.Connector, table uint32, store srv6Stat
 // (reply_timeout.go). It owns ch: it closes it when it refuses, and the writer
 // it returns closes it otherwise.
 func openFibVPPWriterOn(ch *writerChannel, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig]) (*fibVPP, error) {
+	return openFibVPPWriterOnWithMarks(ch, table, store, locators, nil, nil)
+}
+
+func openFibVPPWriterOnWithMarks(ch *writerChannel, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig], beginLongRead func(string) func(), marks *adoptedMarks) (*fibVPP, error) {
 	ch.SetReplyTimeout(vppReplyTimeout())
 	routes, err := openRouteSource(ch)
 	if err != nil {
@@ -498,11 +606,17 @@ func openFibVPPWriterOn(ch *writerChannel, table uint32, store srv6StateStore, l
 			"none: run 'ze show doctor' to see whether VPP is answering, and run a VPP release that "+
 			"serves fib_source_add and ip_route_add_del_v2", err)
 	}
-	// Read what the source holds before any route is installed or any replay
-	// asked for: everything under it now is a previous run's.
-	routes.markStale()
+	if marks != nil {
+		routes.markStaleKeys(marks.ipKeys)
+	} else {
+		// Read what the source holds before any route is installed or any replay
+		// asked for: everything under it now is a previous run's.
+		routes.beginLongRead = beginLongRead
+		routes.markStale()
+	}
 	f := newFibVPP(newGovppBackend(ch, table, routes))
 	f.routes = routes
+	f.adoptedMark = marks
 	f.mplsBackend = newGovppMPLSBackend(ch, table, routes)
 	f.srv6TableID = table
 	f.ipTableID = table
@@ -573,6 +687,17 @@ func subscribeFibVPPLabels(eb ze.EventBus, mu *sync.Mutex, current **fibVPP, unr
 		}
 		if batch.Acknowledge != nil {
 			batch.Acknowledge(noLabelWriterError(unreachable()))
+		}
+	})
+}
+
+func subscribeFibVPPReplayComplete(eb ze.EventBus, mu *sync.Mutex, current **fibVPP) func() {
+	return sysribevents.ReplayComplete.Subscribe(eb, func(req *replay.Request) {
+		mu.Lock()
+		f := *current
+		mu.Unlock()
+		if f != nil {
+			f.handleReplayComplete(req)
 		}
 	})
 }

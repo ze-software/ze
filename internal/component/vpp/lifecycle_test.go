@@ -1667,3 +1667,95 @@ func TestReplacementDuringRecoveryStartsAsAtBoot(t *testing.T) {
 		t.Fatalf("replacement events = %v, want disconnected and reconnected", names)
 	}
 }
+
+// VALIDATES: D-4 -- after a deadline withdrawal, settleReconfiguring gives the
+// new VPP start a fresh deadline window to finish async monitor start and
+// interface restore instead of treating the expired pre-withdrawal deadline as
+// an immediate presence-check loss on millisecond zero.
+func TestPostWithdrawalReconfigureWaitsForPresence(t *testing.T) {
+	t.Run("waits for presence after withdrawal", func(t *testing.T) {
+		m := newLifecycleTestManager(t, testRecoverySettings())
+		clock := newFakeLifecycleClock(time.Unix(10000, 0))
+		timing := timingFromRecovery(testRecoverySettings())
+		active := &activeVPPInstance{exited: make(chan error, 1), lossCh: make(chan error, 1)}
+		withdrawn := true
+		var presenceCalls int
+		ops := lifecycleOps{
+			now: clock.Now,
+			waitDuration: func(context.Context, time.Duration) error {
+				clock.Advance(timing.recoveryPollInterval)
+				return nil
+			},
+			checkRecoveryEnd: func(context.Context, *activeVPPInstance) (bool, string) {
+				return false, ""
+			},
+			checkPresence: func(context.Context) error {
+				presenceCalls++
+				if presenceCalls < 3 {
+					return errors.New("iface-vpp: interface monitor not yet started")
+				}
+				return nil
+			},
+		}
+		settled, loss := m.settleReconfiguring(
+			t.Context(),
+			&active,
+			ops,
+			timing,
+			&lifecycleHistory{},
+			&withdrawn,
+			clock.Now().Add(-5*time.Second),
+			slogutil.DiscardLogger(),
+			func(LifecycleState, ...any) {},
+			func(time.Time) {},
+		)
+		if !settled {
+			t.Fatalf("settled = false (loss=%+v), want true once presence succeeds", loss)
+		}
+		if loss.cause != "" {
+			t.Fatalf("loss.cause = %q, want empty", loss.cause)
+		}
+		if presenceCalls != 3 {
+			t.Fatalf("presenceCalls = %d, want 3", presenceCalls)
+		}
+	})
+
+	t.Run("fails once fresh reconfigure deadline expires", func(t *testing.T) {
+		m := newLifecycleTestManager(t, testRecoverySettings())
+		clock := newFakeLifecycleClock(time.Unix(10000, 0))
+		timing := timingFromRecovery(testRecoverySettings())
+		active := &activeVPPInstance{exited: make(chan error, 1), lossCh: make(chan error, 1)}
+		withdrawn := true
+		ops := lifecycleOps{
+			now: clock.Now,
+			waitDuration: func(context.Context, time.Duration) error {
+				clock.Advance(timing.deadline)
+				return nil
+			},
+			checkRecoveryEnd: func(context.Context, *activeVPPInstance) (bool, string) {
+				return false, ""
+			},
+			checkPresence: func(context.Context) error {
+				return errors.New("iface-vpp: created interface missing")
+			},
+		}
+		settled, loss := m.settleReconfiguring(
+			t.Context(),
+			&active,
+			ops,
+			timing,
+			&lifecycleHistory{},
+			&withdrawn,
+			clock.Now().Add(-5*time.Second),
+			slogutil.DiscardLogger(),
+			func(LifecycleState, ...any) {},
+			func(time.Time) {},
+		)
+		if settled {
+			t.Fatal("settled = true, want false after fresh reconfigure deadline expires")
+		}
+		if loss.cause != vppevents.LossCauseAliveTest {
+			t.Fatalf("loss.cause = %q, want %q", loss.cause, vppevents.LossCauseAliveTest)
+		}
+	})
+}

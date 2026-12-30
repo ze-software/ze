@@ -55,6 +55,17 @@ type resolvedInterface struct {
 	tentative bool
 }
 
+func (linuxBackend) ControlIndex(name string) (int, error) {
+	if err := ensureIfaceBackend(); err != nil {
+		return 0, fmt.Errorf("ospfv3/transport: interface %s: %w", name, err)
+	}
+	dev, err := resolveLinuxControl(name)
+	if err != nil {
+		return 0, fmt.Errorf("ospfv3/transport: resolve interface %s: %w", name, err)
+	}
+	return dev.Index, nil
+}
+
 // resolveOSPFv3Interface resolves a logical OSPFv3 interface name through the
 // shared iface resolver to its Linux control-plane device (name and kernel
 // index) and link-local source address. A missing link-local source (IPv6 DAD

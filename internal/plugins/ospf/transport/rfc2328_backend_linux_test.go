@@ -195,3 +195,53 @@ func TestOSPFReceiveRejectsInvalidIPv4Envelope(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: spec-vpp-failure-lifecycle AC-36 -- OSPFv2 resolves and binds to
+// the Linux control-plane device's name and kernel ifindex when the logical
+// interface's own binding index (e.g. VPP sw_if_index) differs from the LCP TAP.
+// PREVENTS: binding IPMreqn multicast membership/egress to VPP's sw_if_index.
+func TestOpenBindsControlDevice(t *testing.T) {
+	const (
+		ifName  = "vpp-eth0"
+		tapName = "lcp-tap0"
+		vppIdx  = 3
+		tapIdx  = 42
+	)
+	loadFakeVPPControlBackend(t,
+		map[string]*iface.InterfaceInfo{
+			ifName: {
+				Name:          ifName,
+				OsName:        "GigabitEthernet0/8/0",
+				Index:         vppIdx,
+				State:         iface.LinkStateUp,
+				AddressesRead: true,
+				Addresses:     []iface.AddrInfo{{Address: "192.0.2.10", Family: "ipv4"}},
+			},
+		},
+		map[int]iface.LinuxControlDevice{
+			vppIdx: {Name: tapName, Index: tapIdx},
+		},
+	)
+
+	got, err := resolveOSPFInterface(ifName)
+	if err != nil {
+		t.Fatalf("resolveOSPFInterface(%q): %v", ifName, err)
+	}
+	if got.osName != tapName {
+		t.Fatalf("osName = %q, want control device %q", got.osName, tapName)
+	}
+	if got.ifindex != tapIdx {
+		t.Fatalf("ifindex = %d, want control ifindex %d (not VPP index %d)", got.ifindex, tapIdx, vppIdx)
+	}
+	mreq := multicastDevice(got.ifindex, got.local, AllSPFRouters.As4())
+	if int(mreq.Ifindex) != tapIdx {
+		t.Fatalf("IPMreqn.Ifindex = %d, want control ifindex %d", mreq.Ifindex, tapIdx)
+	}
+	ctrlIdx, err := (linuxBackend{}).ControlIndex(ifName)
+	if err != nil {
+		t.Fatalf("ControlIndex(%q): %v", ifName, err)
+	}
+	if ctrlIdx != tapIdx {
+		t.Fatalf("ControlIndex(%q) = %d, want %d", ifName, ctrlIdx, tapIdx)
+	}
+}

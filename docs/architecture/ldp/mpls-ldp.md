@@ -370,6 +370,37 @@ refuse-by-default annotation: discovery is stopping in the first case, and
 <!-- test: internal/plugins/ldp/problems_test.go TestLDPHelloSendRetriesARefusedRaiseOncePerWindow, TestLDPUnreadAddressesAreReported -->
 <!-- source: internal/plugins/ldp/register.go -- discoverOnInterface, processDiscoveryPacket, sendHello, runSession -->
 
+## Decision: discovery rebinds its multicast socket when the control device moves
+
+Basic Discovery opens its UDP multicast socket on the Linux control device
+returned by `iface.ResolveLinuxControl` (`resolveDiscoveryInterface`), which on
+VPP is the linux-cp TAP in Ze's network namespace. A VPP restart recreates
+that TAP with a new kernel ifindex without changing the logical interface name,
+and publishes `appeared` and `up` rather than `down`.
+
+`discoverOnInterface` therefore keeps its `iface.Subscribe` channel
+(`subscribeDiscovery`) open for its entire lifetime rather than canceling it
+after `waitForInterfaceEvents` resolves the interface the first time. On every
+`appeared` or `up` event (ignoring `down`) and on its `ldpInterfaceRetry`
+periodic check, it re-resolves the control device and compares its kernel
+ifindex against the current socket's ifindex:
+
+- If the ifindex is unchanged, or if resolving or opening the replacement fails
+  (for example, before the recreated TAP is ready), the existing socket stays
+  open until the next event or periodic check.
+- If the kernel ifindex changed, `discoverOnInterface` opens the replacement
+  multicast socket (`openDiscoverySocket`) and starts its `readDiscoveryLoop`
+  goroutine before closing the old socket (`closeDiscoveryConn`) and joining the
+  old reader. The old reader exits cleanly on `net.ErrClosed` without ending
+  discovery.
+
+Swapping the socket leaves `AdjacencyTable` and established TCP sessions
+untouched: a Hello adjacency survives a restart shorter than its hold time and
+ages out normally otherwise.
+
+<!-- source: internal/plugins/ldp/register.go -- discoverOnInterface, waitForInterface, waitForInterfaceEvents, resolveDiscoveryInterface, openDiscoverySocket, closeDiscoveryConn, subscribeDiscovery, readDiscoveryLoop -->
+<!-- test: internal/plugins/ldp/register_test.go TestDiscoveryRebindsOnMovedDevice -->
+
 ## Trap: the delivered config shape
 
 `Tree.ToMap` and `BuildPluginConfigSections` deliver plugin config

@@ -29,10 +29,11 @@ import (
 // routeViewPublication is a native boundary value. The receiver must own all
 // mutable batch slices before publication or retention. Its zero is invalid.
 type routeViewPublication struct {
-	Session   string
-	Cursor    uint64
-	Operation uint64
-	Batch     sysribevents.BestChangeBatch
+	Session        string
+	Cursor         uint64
+	Operation      uint64
+	Batch          sysribevents.BestChangeBatch
+	ReplayComplete uint64
 }
 
 // routeViewOutput owns every possibly delivered route, by table and prefix. The session lease
@@ -92,7 +93,17 @@ func (authority *routeViewAuthority) publish(ctx context.Context, owner *process
 		if input.Operation == 0 {
 			return routeViewRefusal("Routing publication operation is zero", "An unset identity cannot establish output ordering", "Resend route-view-publish with a positive retained operation identity")
 		}
-		if err := routeViewValidateOutput(&input.Batch); err != nil {
+		if input.ReplayComplete != 0 {
+			if input.Batch.Family != (family.Family{}) {
+				return routeViewRefusal("Routing publication carries both batch and replay-complete", "Replay completion is published without a forwarding batch", routeViewOutputFix)
+			}
+			if len(input.Batch.Changes) > 0 {
+				return routeViewRefusal("Routing publication carries both batch and replay-complete", "Replay completion is published without a forwarding batch", routeViewOutputFix)
+			}
+			if input.Batch.ReplayID != 0 {
+				return routeViewRefusal("Routing publication carries both batch and replay-complete", "Replay completion is published without a forwarding batch", routeViewOutputFix)
+			}
+		} else if err := routeViewValidateOutput(&input.Batch); err != nil {
 			return err
 		}
 		if routeViewPublicationBytes(input) > rpc.RouteViewRequestBudget(rpc.MethodRouteViewPublish) {
@@ -146,45 +157,55 @@ func (authority *routeViewAuthority) publish(ctx context.Context, owner *process
 			}
 			session.output = state
 		}
-		emitted := prepared.Batch
-		emitted.Changes = make([]sysribevents.BestChangeEntry, 0, len(prepared.Batch.Changes))
-		for i := range prepared.Batch.Changes {
-			entry := &prepared.Batch.Changes[i]
-			key := routeViewOutputKey(prepared.Batch.Family, entry)
-			if entry.Action == routeaction.Withdraw {
-				if _, owned := state.ledger[key]; !owned {
+		if prepared.ReplayComplete == 0 {
+			emitted := prepared.Batch
+			emitted.Changes = make([]sysribevents.BestChangeEntry, 0, len(prepared.Batch.Changes))
+			for i := range prepared.Batch.Changes {
+				entry := &prepared.Batch.Changes[i]
+				key := routeViewOutputKey(prepared.Batch.Family, entry)
+				if entry.Action == routeaction.Withdraw {
+					if _, owned := state.ledger[key]; !owned {
+						continue
+					}
+					emitted.Changes = append(emitted.Changes, *entry)
 					continue
 				}
+				// Record before the bus: it can deliver to some subscribers and fail.
+				state.ledger[key] = *entry
 				emitted.Changes = append(emitted.Changes, *entry)
-				continue
 			}
-			// Record before the bus: it can deliver to some subscribers and fail.
-			state.ledger[key] = *entry
-			emitted.Changes = append(emitted.Changes, *entry)
-		}
-		shouldEmit := len(emitted.Changes) > 0
-		if len(prepared.Batch.Changes) == 0 {
-			shouldEmit = true
-		}
-		if shouldEmit {
-			if _, err := sysribevents.BestChange.Emit(state.bus, &emitted); err != nil {
-				reason := opererr.Wrap(err, "System routing output could not be delivered", "Every possibly delivered prefix must be withdrawn before forwarding resumes", "ze request plugin restart "+owner.Name())
+			shouldEmit := len(emitted.Changes) > 0
+			if len(prepared.Batch.Changes) == 0 {
+				shouldEmit = true
+			}
+			if shouldEmit {
+				if _, err := sysribevents.BestChange.Emit(state.bus, &emitted); err != nil {
+					reason := opererr.Wrap(err, "System routing output could not be delivered", "Every possibly delivered prefix must be withdrawn before forwarding resumes", "ze request plugin restart "+owner.Name())
+					if fenceErr := session.invalidate(reason); fenceErr != nil {
+						return fenceErr
+					}
+					return reason
+				}
+			}
+			// Retire withdrawals only after complete acceptance. Later entries for
+			// the same prefix still determine its final outstanding state.
+			for i := range prepared.Batch.Changes {
+				entry := &prepared.Batch.Changes[i]
+				key := routeViewOutputKey(prepared.Batch.Family, entry)
+				if entry.Action == routeaction.Withdraw {
+					delete(state.ledger, key)
+					continue
+				}
+				state.ledger[key] = *entry
+			}
+		} else {
+			if _, err := sysribevents.ReplayComplete.Emit(state.bus, &replay.Request{ReplayID: prepared.ReplayComplete}); err != nil {
+				reason := opererr.Wrap(err, "System replay completion could not be delivered", "Every waiting writer must know whether its replay completed", "ze request plugin restart "+owner.Name())
 				if fenceErr := session.invalidate(reason); fenceErr != nil {
 					return fenceErr
 				}
 				return reason
 			}
-		}
-		// Retire withdrawals only after complete acceptance. Later entries for
-		// the same prefix still determine its final outstanding state.
-		for i := range prepared.Batch.Changes {
-			entry := &prepared.Batch.Changes[i]
-			key := routeViewOutputKey(prepared.Batch.Family, entry)
-			if entry.Action == routeaction.Withdraw {
-				delete(state.ledger, key)
-				continue
-			}
-			state.ledger[key] = *entry
 		}
 		result = rpc.RouteViewPublishOutput{Session: session.token, Cursor: input.Cursor, Operation: input.Operation}
 		state.acknowledged = &routeViewOutputAck{input: prepared, output: result}

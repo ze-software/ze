@@ -88,26 +88,36 @@ VPP keeps its FIB when Ze stops, and `fib-vpp` does not flush on stop, so the
 routes a previous writer installed keep forwarding after a restart. The writer
 removes them with `fib-kernel`'s stale-mark-then-sweep:
 
-1. When it opens, before it installs anything or asks sysrib and the label
-   sources for a replay, the writer lists every route under its source in
-   every IPv4 and IPv6 table. All of them are a previous run's.
-2. sysrib and the label sources re-announce what they want. A route this run
-   adds or removes, from the replay or otherwise, is this run's from then on,
-   and the sweep never touches it. That holds for an add that failed too: Ze
-   still wants the route, so what VPP holds for it stays. A route with an SRv6
-   SID is the exception. Its steering would hide the leftover IP route, and
-   nothing would remove that route later.
-3. After 30 seconds (`labelSweepDelay`, fib-kernel's `sweepDelay`) the writer
-   removes each listed route nobody re-announced.
+1. On initial connect or full VPP restart (`vpp/connected` or `vpp/reconnected`),
+   before installing anything or requesting replay, the writer declares a long
+   read via `BeginLongRead` while listing every route under its source across
+   all IPv4 and IPv6 tables (`markStale`). On fast Form 1 reconnect with live
+   VPP state intact (`vpp/adopted`), the writer issues **no** `ip_route_v2_dump`;
+   instead `snapshotAdoptedMarks` seeds its stale marks from the retired
+   writer's installed IP routes, MPLS table-0 labels, labeled pushes, and
+   unfinished `mayHold` failures (`markStaleKeys`).
+2. Each writer generates a non-zero targeted `sysribReplayToken` when asking
+   sysrib (and label sources) for replay. A route this run adds or removes is
+   claimed and spared. On adoption, the sweep waits until sysrib delivers the
+   matching `system-rib/replay-complete` token (and queued batches drain) rather
+   than sweeping blindly on a timer alone, and `fib-vpp` holds VPP's
+   `fib-vpp` recovery condition until that targeted replay and drain complete.
+3. For ordinary restarts, after 30 seconds (`labelSweepDelay`, fib-kernel's
+   `sweepDelay`), or after `system-rib/replay-complete` on adoption, the writer
+   removes each still-unclaimed route.
 
-When a table cannot be read, nothing is marked: a partial list would let the
-sweep remove part of what a previous run left and report the rest as gone.
+When a table cannot be read on an initial/restart mark dump, nothing is marked:
+a partial list would let the sweep remove part of what a previous run left and
+report the rest as gone.
 
 The sweep ends when the connection to VPP is gone. The leftovers it did not reach
 are reported with the ones it could not remove.
-<!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, claim, sweep -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, claim, sweep, markStale, markStaleKeys -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- snapshotAdoptedMarks, handleReplayComplete, recoveryPending -->
+<!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPWithOpeners, checkFibVPPRecovery, openFibVPPWriterAdopted -->
 <!-- source: internal/plugins/fib/vpp/route_failure.go -- claimLeftoverLocked -->
-<!-- test: internal/plugins/fib/vpp/routesource_test.go TestSweepKeepsWantedRouteThatFailed -->
+<!-- test: internal/plugins/fib/vpp/routesource_test.go TestSweepKeepsWantedRouteThatFailed, TestMarkDumpIsADeclaredLongRead -->
+<!-- test: internal/plugins/fib/vpp/register_test.go TestAdoptedReplaysWithoutDump, TestAdoptedSweepsRouteWithdrawnWhileFenced, TestAdoptedSweepsLabeledRouteAndPush, TestFibVPPRecoveryWaitsForReplayCompleteAndDrain -->
 
 ## Doctor
 

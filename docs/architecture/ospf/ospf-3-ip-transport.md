@@ -15,9 +15,24 @@ the OSPF multicast groups and carries datagrams to and from the engine.
   Consequence: `ze_ospf_sockets_open{network_instance}` counts two sockets per
   open interface in that network instance.
   <!-- source: internal/plugins/ospf/transport/metrics.go -- socketsOpen -->
-- **Interface names resolve through the iface resolver, never
+- **Interface names resolve through `iface.ResolveLinuxControl`, never
   `net.InterfaceByName`.** OSPF config names are Ze logical names, so the
-  `os-name` and `mac/match` selectors must keep working.
+  `os-name`, `mac/match`, and VPP linux-cp TAP mappings stay transparent to the
+  engine.
+  <!-- source: internal/plugins/ospf/transport/backend_linux.go -- resolveOSPFInterface, linuxBackend.ControlIndex -->
+- **An open interface rebinds in place when its control device is recreated.**
+  On `HandleLinkUp` (link-up, appeared, or address-added) and on each
+  `RescanInterfaces` pass, the transport queries `ControlIndex` for every open
+  interface. If resolution fails (for example while a VPP linux-cp TAP is being
+  recreated) or the kernel ifindex is unchanged, the active socket stays open
+  and no `OnInterfaceDown` callback runs. When the control ifindex changes, the
+  transport opens a new socket on the new device, joins `AllSPFRouters` and
+  rejoins `AllDRouters` if `JoinAllDRouters` was active for that interface,
+  swaps the active state under `Transport.mu`, closes the old `stop` channel,
+  and only then closes the old socket so `receiveEnded` observes the retired
+  state and invokes no `OnInterfaceDown` or `OnInterfaceUp` callback.
+  <!-- source: internal/plugins/ospf/transport/transport.go -- Transport.HandleLinkUp, Transport.rebindIfMoved, Transport.RescanInterfaces, Transport.JoinAllDRouters, Transport.LeaveAllDRouters -->
+  <!-- source: internal/plugins/ospf/transport/panic_guard.go -- receiveEnded -->
 - **Multicast membership and the multicast egress use `IPMreqn`, naming the
   device by ifindex and the source by the interface IPv4 address.** An address
   alone selects the first device holding it. On an unnumbered link the donor

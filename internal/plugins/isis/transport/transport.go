@@ -19,6 +19,7 @@ package transport
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -89,6 +90,15 @@ type Backend interface {
 	OpenCircuit(name string) (CircuitHandle, error)
 }
 
+// ControlIndexResolver is an optional Backend capability that reports the
+// current kernel control-plane ifindex for an interface. Backends that
+// implement it allow HandleLinkUp and RescanInterfaces to detect when an
+// already-open interface moved to a new kernel device (such as a recreated
+// VPP LCP TAP) and rebind without firing OnCircuitDown.
+type ControlIndexResolver interface {
+	ResolveControlIndex(name string) (int, error)
+}
+
 // circuit is the transport's per-interface bookkeeping around a CircuitHandle.
 type circuit struct {
 	name   string
@@ -142,10 +152,16 @@ type Transport struct {
 	enabled  map[string]*enabledInterface
 	circuits map[string]*circuit // open circuits keyed by interface name
 
+	// rebindMu serializes rebindOpenInterface so consecutive rebinds on the
+	// same transport deliver OnCircuitMoved in order without overlapping. Never
+	// acquired while holding mu, and never held by OnCircuitDown or openNewInterface.
+	rebindMu sync.Mutex
+
 	deliver chan RawFrame
 
 	onUp       func(name string, id CircuitID)
 	onDown     func(ifindex int, name string, id CircuitID)
+	onMoved    func(oldIfIndex, newIfIndex int, name string, oldID, newID CircuitID)
 	onMismatch func(name string, localMTU, neighborMTU int)
 
 	// subscribe returns a per-interface link-event channel from the iface
@@ -283,6 +299,16 @@ func (t *Transport) OnCircuitDown(fn func(ifindex int, name string, id CircuitID
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.onDown = fn
+}
+
+// OnCircuitMoved registers the callback invoked after an already-open circuit
+// rebinds to a new control device ifindex without firing OnCircuitDown. The
+// callback runs outside t.mu before the new circuit's receive loop starts
+// delivering frames.
+func (t *Transport) OnCircuitMoved(fn func(oldIfIndex, newIfIndex int, name string, oldID, newID CircuitID)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onMoved = fn
 }
 
 // onMTUMismatch registers the callback invoked when an observed neighbor frame
@@ -471,18 +497,17 @@ func (t *Transport) detachIfaceSubscriptions() []func() {
 }
 
 // RescanInterfaces re-attempts opening a circuit for every IS-IS-enabled
-// interface that has no open circuit. It is the fallback for a dropped
-// `interface/up` event (the bounded event queue overflowed): HandleLinkUp is
-// idempotent and a no-op for an interface that is not enabled or already open,
-// so a rescan never opens a duplicate or an unconfigured interface. Safe to call
-// repeatedly and concurrently with the event worker.
+// interface that has no open circuit, and rebinds any already-open interface
+// whose kernel control device moved to a new ifindex. It is the fallback for a
+// dropped `interface/up` event (the bounded event queue overflowed):
+// HandleLinkUp is idempotent and a no-op for an interface that is not enabled
+// or whose control ifindex is unchanged. Safe to call repeatedly and
+// concurrently with the event worker.
 func (t *Transport) RescanInterfaces() {
 	t.mu.Lock()
 	pending := make([]string, 0, len(t.enabled))
 	for name := range t.enabled {
-		if _, open := t.circuits[name]; !open {
-			pending = append(pending, name)
-		}
+		pending = append(pending, name)
 	}
 	t.mu.Unlock()
 
@@ -493,9 +518,10 @@ func (t *Transport) RescanInterfaces() {
 	}
 }
 
-// HandleLinkUp opens a circuit on an enabled interface. It is a no-op for an
-// interface that is not IS-IS-enabled or already open. Driven by the iface
-// EventBus `interface/up` event.
+// HandleLinkUp opens a circuit on an enabled interface, or rebinds an
+// already-open circuit when its control device moved to a new kernel ifindex.
+// It is a no-op for an interface that is not IS-IS-enabled or whose control
+// ifindex is unchanged. Driven by the iface EventBus `interface/up` event.
 func (t *Transport) HandleLinkUp(name string) error {
 	t.mu.Lock()
 	owner := t.enabled[name]
@@ -503,9 +529,10 @@ func (t *Transport) HandleLinkUp(name string) error {
 	return t.openEnabledInterface(name, owner, nil)
 }
 
-// openEnabledInterface admits a raw open only for its current enablement and,
-// for a resolver event, current monitor. Direct opens do not require a monitor.
-// Close MUST revoke owners under mu before waiting on the admitted operation.
+// openEnabledInterface admits a raw open (or rebind for an already-open
+// circuit) only for its current enablement and, for a resolver event, current
+// monitor. Direct opens do not require a monitor. Close MUST revoke owners
+// under mu before waiting on the admitted operation.
 func (t *Transport) openEnabledInterface(name string, owner *enabledInterface, monitor *ifaceMonitor) error {
 	if owner == nil {
 		return nil
@@ -521,14 +548,18 @@ func (t *Transport) openEnabledInterface(name string, owner *enabledInterface, m
 			return nil
 		}
 	}
-	if _, open := t.circuits[name]; open {
-		t.mu.Unlock()
-		return nil
-	}
+	old, open := t.circuits[name]
 	t.wg.Add(1)
 	t.mu.Unlock()
 	defer t.wg.Done()
 
+	if open {
+		return t.rebindOpenInterface(name, owner, monitor, old)
+	}
+	return t.openNewInterface(name, owner, monitor)
+}
+
+func (t *Transport) openNewInterface(name string, owner *enabledInterface, monitor *ifaceMonitor) error {
 	handle, err := t.backend.OpenCircuit(name)
 	if err != nil {
 		return err
@@ -566,6 +597,106 @@ func (t *Transport) openEnabledInterface(name string, owner *enabledInterface, m
 	return nil
 }
 
+// rebindOpenInterface checks whether an already-open circuit's control device
+// moved to a different kernel ifindex. If unchanged, or if the backend provides
+// no ControlIndexResolver, it returns nil. If resolve or open fails, the old
+// handle stays open with no OnCircuitDown callback so future link-up events or
+// rescans can retry. When the ifindex changed, it registers the new circuit
+// state and closes the old stop channel under t.mu BEFORE closing the old
+// socket, then invokes OnCircuitMoved and starts the new receive loop.
+func (t *Transport) rebindOpenInterface(name string, owner *enabledInterface, monitor *ifaceMonitor, expectedOld *circuit) error {
+	resolver, ok := t.backend.(ControlIndexResolver)
+	if !ok {
+		return nil
+	}
+
+	t.rebindMu.Lock()
+	defer t.rebindMu.Unlock()
+
+	t.mu.Lock()
+	if t.enabled[name] != owner {
+		t.mu.Unlock()
+		return nil
+	}
+	if monitor != nil {
+		if t.monitor != monitor {
+			t.mu.Unlock()
+			return nil
+		}
+	}
+	old, open := t.circuits[name]
+	if !open {
+		t.mu.Unlock()
+		return nil
+	}
+	if old != expectedOld {
+		t.mu.Unlock()
+		return nil
+	}
+	oldIfIndex := old.handle.IfIndex()
+	t.mu.Unlock()
+
+	resolvedIfIndex, err := resolver.ResolveControlIndex(name)
+	if err != nil {
+		return err
+	}
+	if resolvedIfIndex <= 0 {
+		return fmt.Errorf("isis/transport: invalid control ifindex %d for %s", resolvedIfIndex, name)
+	}
+	if resolvedIfIndex == oldIfIndex {
+		return nil
+	}
+
+	newHandle, err := t.backend.OpenCircuit(name)
+	if err != nil {
+		return err
+	}
+	if newHandle.IfIndex() == oldIfIndex {
+		if cerr := newHandle.Close(); cerr != nil {
+			logger().Warn("isis/transport: close redundant rebind circuit", "code", codeDoctorISISRawSocket, "interface", name, "err", cerr)
+		}
+		return nil
+	}
+
+	newCircuit := &circuit{name: name, level: owner.level, handle: newHandle, stop: make(chan struct{})}
+	t.mu.Lock()
+	if t.enabled[name] != owner {
+		t.mu.Unlock()
+		return newHandle.Close()
+	}
+	if monitor != nil {
+		if t.monitor != monitor {
+			t.mu.Unlock()
+			return newHandle.Close()
+		}
+	}
+	if t.circuits[name] != old {
+		t.mu.Unlock()
+		if cerr := newHandle.Close(); cerr != nil {
+			logger().Warn("isis/transport: close stale rebind circuit", "code", codeDoctorISISRawSocket, "interface", name, "err", cerr)
+		}
+		return nil
+	}
+	// Retire old under t.mu BEFORE releasing t.mu and BEFORE closing the old
+	// socket: receiveEnded and linkDown will see either !old.stop or
+	// t.circuits[name] != old and will never fire OnCircuitDown for old.
+	t.circuits[name] = newCircuit
+	close(old.stop)
+	t.metrics.socketsOpen.With(t.instance).Set(float64(len(t.circuits)))
+	onMoved := t.onMoved
+	t.mu.Unlock()
+
+	if cerr := old.handle.Close(); cerr != nil {
+		logger().Warn("isis/transport: close old circuit on rebind", "code", codeDoctorISISRawSocket, "interface", name, "old-ifindex", oldIfIndex, "err", cerr)
+	}
+	newIfIndex := newHandle.IfIndex()
+	if onMoved != nil {
+		onMoved(oldIfIndex, newIfIndex, name, CircuitID{raw: old}, CircuitID{raw: newCircuit})
+	}
+	t.wg.Go(func() { t.rxLoop(newCircuit) })
+	return nil
+}
+
 // HandleLinkDown closes the circuit on the named interface, stops its RX loop,
 // and signals teardown. Driven by the iface EventBus `interface/down` event.
 func (t *Transport) HandleLinkDown(name string) error {
@@ -578,6 +709,7 @@ func (t *Transport) HandleLinkDown(name string) error {
 func (t *Transport) linkDown(name string, only *circuit) error {
 	t.mu.Lock()
 	c, open := t.circuits[name]
+	// refuse-by-default: guards HandleLinkDown -- an already-closed or absent circuit has nothing left to tear down
 	if !open {
 		t.mu.Unlock()
 		return nil
@@ -585,6 +717,12 @@ func (t *Transport) linkDown(name string, only *circuit) error {
 	if only != nil && c != only {
 		t.mu.Unlock()
 		return nil
+	}
+	select {
+	case <-c.stop:
+		t.mu.Unlock()
+		return nil
+	default:
 	}
 	delete(t.circuits, name)
 	// Retire the metadata identity before another raw circuit can publish and
@@ -612,6 +750,11 @@ func (t *Transport) rxLoop(c *circuit) {
 
 	recv := c.handle.Recv()
 	for {
+		select {
+		case <-c.stop:
+			return
+		default:
+		}
 		select {
 		case <-c.stop:
 			return

@@ -242,6 +242,9 @@ func newTargetlessWorkerProbe(t *testing.T, projected bool, initial *locrib.Path
 			if err := json.Unmarshal(request.Params, &input); err != nil {
 				return nil, true, err
 			}
+			if input.ReplayComplete != 0 {
+				return rpc.RouteViewPublishOutput{Session: input.Session, Cursor: input.Cursor, Operation: input.Operation}, true, nil
+			}
 			var batch outgoingBatch
 			if err := json.Unmarshal(input.Batch, &batch); err != nil {
 				return nil, true, err
@@ -261,6 +264,9 @@ func newTargetlessWorkerProbe(t *testing.T, projected bool, initial *locrib.Path
 			input, ok := payload.(routeViewPublication)
 			if !ok {
 				return nil, true, fmt.Errorf("native targetless probe received %T", payload)
+			}
+			if input.ReplayComplete != 0 {
+				return rpc.RouteViewPublishOutput{Session: input.Session, Cursor: input.Cursor, Operation: input.Operation}, true, nil
 			}
 			if err := h.accept(input.Batch); err != nil {
 				return nil, true, err

@@ -1,0 +1,23 @@
+# Test: configured VPP port appearing after API readiness is bound and brought up with no commit.
+#
+# Question: when VPP answers its binary API before a configured `os-name` port
+#           exists on `sw_interface_dump`, does Ze leave the daemon ready and then
+#           automatically bind, address, and bring up the port with zero commit
+#           or reload as soon as VPP exposes it?
+# Why a unit test cannot decide it: unit tests drive `pollAbsentPorts` directly;
+#           only a live daemon polling a real `vpp_stub --late-iface` socket proves
+#           the `iface-vpp` absent-port worker -> `iface/created` -> per-entry config
+#           apply -> `sw_interface_add_del_address` + `sw_interface_set_flags` -> RIB path.
+#
+# VALIDATES: spec-vpp-failure-lifecycle AC-40 -- late VPP port bound automatically after readiness.
+# PREVENTS:  failing boot or stranding an initially absent VPP port unconfigured until restart/commit.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-port-after-api --ssh-port=$PORT:timeout=80s
+expect=exit:code=0
+expect=stderr:pattern=OK: late port appearing after VPP API readiness received address and admin-up without commit
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

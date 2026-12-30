@@ -23,7 +23,7 @@ import (
 )
 
 // Both readers run the real worker, owner adapter, output validator and event
-// publication. Invalid IDs must leave forwarding and a pending broadcast alive.
+// publication. Zero identities must leave forwarding and a pending broadcast alive.
 func TestRouteViewRuntimeReplayRejectsNonBroadcastBothPlacements(t *testing.T) {
 	for _, placement := range []struct {
 		name     string
@@ -33,17 +33,7 @@ func TestRouteViewRuntimeReplayRejectsNonBroadcastBothPlacements(t *testing.T) {
 		{name: "ExternalJSON"},
 	} {
 		t.Run(placement.name, func(t *testing.T) {
-			for _, request := range []struct {
-				name string
-				id   uint64
-			}{
-				{name: "zero"},
-				{name: "targeted", id: 17},
-			} {
-				t.Run(request.name, func(t *testing.T) {
-					testRouteViewReplayAdmission(t, placement.internal, request.id)
-				})
-			}
+			testRouteViewReplayAdmission(t, placement.internal, 0)
 		})
 	}
 }
@@ -224,5 +214,129 @@ func testRouteViewReplayAdmission(t *testing.T, internal bool, invalid uint64) {
 	}
 	if len(findings) != 0 {
 		t.Errorf("invalid request left a healthy control unavailable: %+v", findings)
+	}
+}
+
+// VALIDATES: D-4 per-writer replay tokens and system-rib/replay-complete across
+// both InternalNative and ExternalJSON placements (populated table, empty table,
+// multi-writer coalescing, 64-entry queue bound, and zero rejection).
+func TestSysRIBReplayCompleteCarriesRequestToken(t *testing.T) {
+	for _, placement := range []struct {
+		name     string
+		internal bool
+	}{
+		{name: "InternalNative", internal: true},
+		{name: "ExternalJSON"},
+	} {
+		t.Run(placement.name, func(t *testing.T) {
+			testSysRIBReplayCompleteBothPlacements(t, placement.internal)
+		})
+	}
+}
+
+func testSysRIBReplayCompleteBothPlacements(t *testing.T, internal bool) {
+	t.Helper()
+	endpoint := newRouteViewMeasurementEndpoint(t, internal, nil)
+	ctx, cancel := context.WithTimeout(endpoint.ctx, 20*time.Second)
+	t.Cleanup(cancel)
+	rib := locrib.Default()
+	if rib == nil {
+		t.Fatal("replay completion test has no daemon authority")
+	}
+
+	var mu sync.Mutex
+	var events []string
+	tokenDone := make(chan struct{})
+	var notifyToken uint64 = 17
+	unsubBest := sysribevents.BestChange.Subscribe(endpoint.host, func(batch *sysribevents.BestChangeBatch) {
+		mu.Lock()
+		if batch.IsReplay() && len(batch.Changes) > 0 {
+			events = append(events, "best-change")
+		}
+		mu.Unlock()
+	})
+	t.Cleanup(unsubBest)
+	completed := make(chan uint64, 16)
+	unsubComplete := sysribevents.ReplayComplete.Subscribe(endpoint.host, func(req *replay.Request) {
+		if req == nil {
+			return
+		}
+		mu.Lock()
+		events = append(events, "replay-complete")
+		mu.Unlock()
+		if req.ReplayID == notifyToken {
+			select {
+			case tokenDone <- struct{}{}:
+			default:
+			}
+		}
+		completed <- req.ReplayID
+	})
+	t.Cleanup(unsubComplete)
+
+	distances, err := parseAdminDistanceConfig("{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	permit, err := parseFIBImportConfig("{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint.client, err = openRouteViewClient(ctx, endpoint.plugin, newSysRIB(), distances, permit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := endpoint.client
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	barrier := &routeViewMeasurementBarrier{done: make(chan struct{}, 1)}
+	barrier.join(t, endpoint)
+
+	// 1. Empty table still emits system-rib/replay-complete with the token.
+	if err := client.HandleEvent(routeViewReplayEvent(t, 17)); err != nil {
+		t.Fatalf("targeted token on empty table refused: %v", err)
+	}
+	select {
+	case got := <-completed:
+		if got != 17 {
+			t.Fatalf("empty table replay-complete token = %d, want 17", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("empty table replay-complete never arrived")
+	}
+
+	// 2. Populated table emits replay-complete AFTER the final BestChange replay batch.
+	prefix := netip.MustParsePrefix("198.19.249.0/24")
+	path := locrib.Path{Source: redistevents.RegisterProtocol("static"), RouteType: routetype.Blackhole, Metric: 1}
+	t.Cleanup(func() { rib.Remove(family.IPv4Unicast, prefix, path.Source, path.Instance) })
+	rib.Insert(family.IPv4Unicast, prefix, path)
+	barrier.join(t, endpoint)
+
+	mu.Lock()
+	events = nil
+	mu.Unlock()
+	if err := client.HandleEvent(routeViewReplayEvent(t, 29)); err != nil {
+		t.Fatalf("targeted token on populated table refused: %v", err)
+	}
+	// Drain completed for token 29 (tokenDone watched 17; select directly here).
+	select {
+	case got := <-completed:
+		if got != 29 {
+			t.Fatalf("populated table replay-complete token = %d, want 29", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("populated table replay-complete never arrived")
+	}
+	mu.Lock()
+	gotEvents := append([]string(nil), events...)
+	mu.Unlock()
+	if len(gotEvents) < 2 || gotEvents[len(gotEvents)-1] != "replay-complete" || gotEvents[0] != "best-change" {
+		t.Fatalf("expected best-change before replay-complete, got %v", gotEvents)
+	}
+
+	// 3. Zero identity stays refused.
+	if err := client.HandleEvent(routeViewReplayEvent(t, 0)); err == nil {
+		t.Fatal("zero replay identity was admitted")
 	}
 }

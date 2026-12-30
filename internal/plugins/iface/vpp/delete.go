@@ -110,7 +110,7 @@ func (b *vppBackendImpl) evictDemotedXCVLANLocked(name string, idx interface_typ
 	rawIdx := uint32(idx)
 	b.names.evictNameOnly(name, rawIdx)
 	b.delMu.Lock()
-	delete(b.made, name)
+	b.forgetMadeLocked(name)
 	delete(b.deleters, name)
 	delete(b.vlanParents, rawIdx)
 	b.hostSides.forget(idx)

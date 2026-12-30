@@ -394,6 +394,13 @@ func newEngineForInstance(t Transport, codec Codec, af addressFamily, instance s
 		e.neighbors.SetSender(e.virtualSender())
 		t.OnInterfaceDown(e.onInterfaceDown)
 		t.OnInterfaceUp(e.onInterfaceUp)
+		if mover, ok := t.(interface {
+			OnInterfaceRebinding(fn func(name string, oldIfIndex int))
+			OnInterfaceMoved(fn func(name string, oldIfIndex, newIfIndex int))
+		}); ok {
+			mover.OnInterfaceRebinding(e.onInterfaceRebinding)
+			mover.OnInterfaceMoved(e.onInterfaceMoved)
+		}
 	}
 	return e, nil
 }
@@ -1271,6 +1278,10 @@ func (e *engine) forgetHeldLocked(name string) {
 }
 
 func (e *engine) startInterfaceLocked(ic interfaceConfig) {
+	e.startInterfaceWithFallbackIDLocked(ic, 0)
+}
+
+func (e *engine) startInterfaceWithFallbackIDLocked(ic interfaceConfig, fallbackID uint32) {
 	e.forgetHeldLocked(ic.Name)
 	if old := e.interfaces[ic.Name]; old != nil {
 		old.Stop()
@@ -1280,12 +1291,14 @@ func (e *engine) startInterfaceLocked(ic interfaceConfig) {
 		sender = e.transport
 	}
 	cfg := e.interfaceRuntimeConfigLocked(ic)
+	if cfg.InterfaceID == 0 && fallbackID != 0 {
+		cfg.InterfaceID = fallbackID
+	}
 	if e.neighbors != nil {
 		e.neighbors.ConfigureInterface(neighborInterfaceConfig(cfg, e.cfg.Opaque))
 	}
 	rt := ospfiface.New(cfg, sender, e.ifaceMetric)
 	if e.dispatch != nil && e.dispatch.codec.IsV6() {
-		// OSPFv3 interface: send Hellos through the v6 encoder (ospfv3/packet).
 		rt.SetEncoder(v6Encoder{instanceID: e.cfg.InstanceID, emitAF: e.emitAFBit()})
 	}
 	if e.sink != nil {
@@ -1296,10 +1309,6 @@ func (e *engine) startInterfaceLocked(ic interfaceConfig) {
 	}
 	e.interfaces[ic.Name] = rt
 	if ic.Passive || ic.NetworkType == types.NetworkLoopback || e.transport == nil || e.transport.InterfaceOpen(ic.Name) {
-		// An interface that cannot sign yet would be silent and still run its Wait Timer,
-		// and then elect a Designated Router among neighbors that never heard it. So it
-		// starts when it can send. One whose keys may not sign yet starts when a
-		// send-lifetime does (startInterfacesWithOpenKey).
 		hold := e.helloHold || e.auth.holdsInterface(ic.Name)
 		if hold {
 			e.helloHeld = append(e.helloHeld, ic.Name)
@@ -1755,18 +1764,42 @@ func (e *engine) onInterfaceDown(ifindex int, name string) {
 
 // onInterfaceUp starts an interface the transport opened. Its RFC 4552 IPsec, if it has
 // any, is already in the kernel (ipsecInstaller.secure), so the first Hello is protected.
-func (e *engine) onInterfaceUp(_ int, name string) {
-	if e.startInterfaceUpLocked(name) {
+func (e *engine) onInterfaceUp(ifindex int, name string) {
+	if e.startInterfaceUpLocked(name, ifindex) {
 		// Bring the LDP-sync machine up in not-synchronized for a returning link.
 		e.updateLDPSyncMachines()
 		e.reconcileExternalImports()
 	}
 }
 
+// onInterfaceRebinding preserves the interface's active OSPFv3 Interface ID
+// before the transport swaps in a socket on a recreated control device.
+func (e *engine) onInterfaceRebinding(name string, oldIfIndex int) {
+	if oldIfIndex > 0 {
+		e.grPreserveInterfaceID(name, uint32(oldIfIndex))
+		return
+	}
+	e.grPreserveInterfaceID(name, 0)
+}
+
+// onInterfaceMoved runs after the transport has registered the rebound socket
+// and closed the old socket. It ensures the Interface ID stayed preserved and
+// removes the prior ifindex's IPsec policies and refcounts.
+func (e *engine) onInterfaceMoved(name string, oldIfIndex, _ int) {
+	if oldIfIndex > 0 {
+		e.grPreserveInterfaceID(name, uint32(oldIfIndex))
+	} else {
+		e.grPreserveInterfaceID(name, 0)
+	}
+	if e.ipsec != nil {
+		e.ipsec.retireMoved(name, oldIfIndex)
+	}
+}
+
 // startInterfaceUpLocked (re)starts a configured, area-bound interface after a link-up
 // and reports whether it did, so the caller can reconcile the LDP-sync machines outside
 // e.mu (updateLDPSyncMachines re-originates, which re-enters e.mu).
-func (e *engine) startInterfaceUpLocked(name string) bool {
+func (e *engine) startInterfaceUpLocked(name string, ifindex int) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, ic := range e.cfg.Interfaces {
@@ -1784,7 +1817,11 @@ func (e *engine) startInterfaceUpLocked(name string) bool {
 			return false
 		}
 		e.running[name] = ic
-		e.startInterfaceLocked(ic)
+		var fallbackID uint32
+		if ifindex > 0 {
+			fallbackID = uint32(ifindex)
+		}
+		e.startInterfaceWithFallbackIDLocked(ic, fallbackID)
 		return true
 	}
 	return false
@@ -2018,6 +2055,12 @@ func (e *engine) lsdbTopology() []ospflsdb.InterfaceInfo {
 		} else {
 			ipv4, inventoryErr = readInterfaceIPv4Inventory(ic.Name)
 		}
+		ifaceID := e.grInterfaceID(ic.Name)
+		if ifaceID == 0 {
+			if ifc := ifaces[ic.Name]; ifc != nil {
+				ifaceID = ifc.DetailSnapshot().InterfaceID
+			}
+		}
 		info := ospflsdb.InterfaceInfo{
 			Name:               ic.Name,
 			AreaID:             ic.AreaID,
@@ -2028,7 +2071,7 @@ func (e *engine) lsdbTopology() []ospflsdb.InterfaceInfo {
 			Passive:            ic.Passive,
 			Address:            ipv4.address,
 			NetworkMask:        ipv4.mask,
-			InterfaceID:        e.grInterfaceID(ic.Name),
+			InterfaceID:        ifaceID,
 			Cost:               interfaceCost(ic, cfg.ReferenceBandwidth),
 			RouterID:           cfg.RouterID,
 			Options:            ospfOptionsForAreaType(areaKind),

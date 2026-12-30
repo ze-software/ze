@@ -39,6 +39,7 @@ import (
 // testChannel is a mock api.Channel that captures the last SendRequest message
 // and returns a configurable reply via ReceiveReply.
 type testChannel struct {
+	mu          sync.Mutex
 	lastRequest api.Message
 	requests    []api.Message // every request, in order
 	retval      int32         // reply retval for IPRouteAddDelV2Reply and the MPLS replies
@@ -143,13 +144,17 @@ func (r *testRequestCtx) ReceiveReply(msg api.Message) error {
 }
 
 func (c *testChannel) SendRequest(msg api.Message) api.RequestCtx {
+	c.mu.Lock()
 	c.lastRequest = msg
 	c.requests = append(c.requests, msg)
+	c.mu.Unlock()
 	return &testRequestCtx{ch: c, req: msg}
 }
 
 func (c *testChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	c.mu.Lock()
 	c.requests = append(c.requests, msg)
+	c.mu.Unlock()
 	switch msg.(type) {
 	case *ip.IPTableDump, *ip.IPRouteV2Dump, *fib.FibSourceDump:
 		return &testIPDumpCtx{ch: c, msg: msg}
@@ -161,7 +166,17 @@ func (c *testChannel) SubscribeNotification(chan api.Message, api.Message) (api.
 }
 func (c *testChannel) SetReplyTimeout(time.Duration)          {}
 func (c *testChannel) CheckCompatiblity(...api.Message) error { return nil }
-func (c *testChannel) Close()                                 { c.closed = true }
+func (c *testChannel) Close() {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+}
+
+func (c *testChannel) snapshotRequests() []api.Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]api.Message(nil), c.requests...)
+}
 
 // testGauge records Set calls for assertions.
 type testGauge struct {

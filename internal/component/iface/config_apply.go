@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -938,6 +939,36 @@ func oweFullApply(active *ifaceConfig) {
 	addressesOwed.followOwedApply()
 }
 
+// oweLatePortApply schedules an apply against active for a late-appearing
+// configured Ethernet port without treating VPP as restarted.
+func oweLatePortApply(active *ifaceConfig) {
+	if active == nil {
+		return
+	}
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	if owedApply.cfg == nil {
+		owedApply.cfg = active
+		owedApply.previous = nil
+	}
+	addressesOwed.followOwedApply()
+}
+
+// AbsentPortSpec describes a configured Ethernet interface whose device is
+// absent and waiting to appear in the data plane (D-12).
+type AbsentPortSpec struct {
+	Name     string
+	OSName   string
+	MatchMAC string
+}
+
+// AbsentPortTracker is optionally implemented by a backend (such as VPP) that
+// watches for late-appearing configured Ethernet ports after readiness.
+type AbsentPortTracker interface {
+	SetPortBindingState(bound []string, absent []AbsentPortSpec)
+	TakeAppearedPort(name string) bool
+}
+
 // restoreIsOwed reports whether the owed apply is one a VPP restart caused.
 func restoreIsOwed() bool {
 	applyMu.Lock()
@@ -1053,6 +1084,8 @@ func applyIsOwed() bool {
 // called with applyMu held.
 func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, deferred bool) {
 	log := loggerPtr.Load()
+	// Capture AbsentPortTracker before openCommitStep wraps b in a step view.
+	absentTracker, hasAbsentTracker := b.(AbsentPortTracker)
 	// Every request of the pass and of its undo goes through the step, so an
 	// answer that VPP does not give fails the pass, also when a read hides it.
 	step := openCommitStep(b)
@@ -1783,20 +1816,31 @@ func applyConfigPass(cfg, previous *ifaceConfig, b Backend) (errs []error, defer
 	// name a cause that is not the one that happened: a device the backend
 	// could not list can be present, and its selector can have an answer.
 	if listErr == nil {
+		var boundPorts []string
+		var absentPorts []AbsentPortSpec
 		for i := range cfg.Ethernet {
 			e := &cfg.Ethernet[i]
 			if e.Disable {
 				continue
 			}
 			if _, bound := deviceFor(devices, e.Name); bound {
+				boundPorts = append(boundPorts, e.Name)
 				continue
 			}
+			absentPorts = append(absentPorts, AbsentPortSpec{
+				Name:     e.Name,
+				OSName:   e.OSName,
+				MatchMAC: e.MatchMAC,
+			})
 			if e.MatchMAC != "" || e.OSName != "" {
 				log.Warn("iface config: no present device answers this interface's hardware selector, binding deferred",
 					"iface", e.Name, "mac-match", e.MatchMAC, "os-name", e.OSName)
 				continue
 			}
 			log.Warn("iface config: configured interface not present, skipping", "iface", e.Name)
+		}
+		if hasAbsentTracker {
+			absentTracker.SetPortBindingState(boundPorts, absentPorts)
 		}
 	}
 	// Drop unbound ethernet entries from every per-interface phase (property set
@@ -3001,13 +3045,37 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 	// Retry the monitor install if it was deferred at OnConfigure time.
 	// StartMonitor is idempotent (a second call after a first success is
 	// a no-op), so a call on every vpp event is safe.
+	monStarted := true
 	if eb := GetEventBus(); eb != nil {
-		if err := b.StartMonitor(eb); err != nil {
-			if errors.Is(err, ErrBackendNotReady) {
+		var monErr error
+		for attempt := range 3 {
+			monErr = b.StartMonitor(eb)
+			if monErr == nil {
+				break
+			}
+			if errors.Is(monErr, ErrBackendNotReady) {
 				log.Debug("iface monitor still deferred after vpp event")
 				return false
 			}
-			log.Warn("iface monitor start on vpp ready", "err", err)
+			if attempt < 2 {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		if monErr != nil {
+			monStarted = false
+			log.Warn("iface monitor start on vpp ready", "err", monErr)
+		}
+	}
+	ensureMonitorAfterApply := func() {
+		if monStarted {
+			return
+		}
+		if eb := GetEventBus(); eb != nil {
+			if retryErr := b.StartMonitor(eb); retryErr != nil {
+				log.Warn("iface monitor retry after vpp apply", "code", codeDoctorIfaceVPPRestore, "err", retryErr)
+			} else {
+				monStarted = true
+			}
 		}
 	}
 
@@ -3017,6 +3085,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 	if errs, owed := applyOwedConfig(b); owed {
 		if len(errs) > 0 && undoing && !restoring {
 			reportUndoOwed(errors.Join(errs...), undoOwedFix)
+			ensureMonitorAfterApply()
 			return true
 		}
 		if len(errs) > 0 && restoring {
@@ -3026,6 +3095,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 			report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceVPPRestore, restoreSubject,
 				report.FitMessage("VPP restarted and the interface config could not be applied again, so the interfaces Ze made are missing: "+err.Error()),
 				restoreFix)
+			ensureMonitorAfterApply()
 			return true
 		}
 		if len(errs) > 0 {
@@ -3038,12 +3108,14 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 			report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceVPPRestore, restoreSubject,
 				report.FitMessage("The interface config committed before VPP connected could not be applied, so the dataplane still runs the earlier one: "+err.Error()),
 				restoreFix)
+			ensureMonitorAfterApply()
 			return true
 		}
 		if applyIsOwed() {
 			log.Debug("iface config: apply still deferred after vpp event")
 			return false
 		}
+		ensureMonitorAfterApply()
 		if restoring {
 			log.Info("iface config: vpp restarted; the whole interface config is applied again")
 			return true
@@ -3093,6 +3165,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 	for _, e := range errs {
 		log.Warn("iface reconcile on vpp ready", "err", e)
 	}
+	ensureMonitorAfterApply()
 	return true
 }
 

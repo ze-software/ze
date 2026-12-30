@@ -47,6 +47,21 @@ func (f *fibVPP) markStaleLabelsLocked() {
 	logger().Info("fib-vpp: label routes left in MPLS table 0", "count", len(f.labelStale))
 }
 
+// markStaleLabelsFromRetiredLocked seeds labelStale from the retired writer's
+// in-memory records on form (1) adoption without calling MplsRouteDump (D-7, C-5).
+// Caller holds f.mu.
+func (f *fibVPP) markStaleLabelsFromRetiredLocked(positions []labelPosition) {
+	f.labelDumpErr = nil
+	f.labelStale = f.labelStale[:0]
+	for _, p := range positions {
+		if _, owned := f.labelOwners[p.inLabel]; owned {
+			continue
+		}
+		f.labelStale = append(f.labelStale, p)
+	}
+	logger().Info("fib-vpp: label routes retained from previous writer for adoption", "count", len(f.labelStale))
+}
+
 // sweepStaleLabels removes every leftover label route whose in-label no source
 // re-claimed since markStaleLabelsLocked ran (reclaimStaleLabelLocked drops a
 // re-claimed one; the owner check covers an in-label installed before the

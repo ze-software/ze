@@ -12,6 +12,7 @@ package fibvpp
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/core"
@@ -40,8 +41,9 @@ var errSRv6Reconciliation = errors.New("SRv6 ownership reconciliation failed")
 
 // routeFailure is one route VPP does not hold as Ze wants it.
 type routeFailure struct {
-	reason failureReason
-	err    error
+	reason     failureReason
+	err        error
+	interfaces []string
 	// nextHop and mpls are what the failed change asked for.
 	nextHop string
 	mpls    bool
@@ -49,6 +51,30 @@ type routeFailure struct {
 	withdrawn bool
 	// mayHold is true when VPP can hold some version of the route.
 	mayHold bool
+}
+
+func collectChangeInterfaces(c *vppChange) []string {
+	if c == nil {
+		return nil
+	}
+	var out []string
+	add := func(name string) {
+		if name == "" {
+			return
+		}
+		if slices.Contains(out, name) {
+			return
+		}
+		out = append(out, name)
+	}
+	add(c.Interface)
+	for i := range c.ECMPPaths {
+		add(c.ECMPPaths[i].Interface)
+	}
+	for i := range c.Backup {
+		add(c.Backup[i].Interface)
+	}
+	return out
 }
 
 // failureReasonOf sorts err, the error of a change, into one of the reasons.
@@ -123,10 +149,11 @@ func (f *fibVPP) noteOutcomeLocked(c *vppChange, err error) {
 		return
 	}
 	failure := routeFailure{
-		reason:  failureReasonOf(err),
-		err:     err,
-		mpls:    c.singlePathPush(),
-		mayHold: f.mayHoldLocked(key),
+		reason:     failureReasonOf(err),
+		err:        err,
+		interfaces: collectChangeInterfaces(c),
+		mpls:       c.singlePathPush(),
+		mayHold:    f.mayHoldLocked(key),
 	}
 	if c.NextHop.IsValid() {
 		failure.nextHop = c.NextHop.String()

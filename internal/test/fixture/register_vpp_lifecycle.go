@@ -22,6 +22,8 @@ import (
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 )
 
+const vppLifecycleWithdrawPrefix = "10.75.0.0/24"
+
 func init() {
 	Register("vpp/vpp-late-probe", vppLateProbeDriver)
 	Register("vpp/vpp-loss-adopt", vppLossAdoptDriver)
@@ -30,6 +32,8 @@ func init() {
 	Register("vpp/vpp-crash-loop", vppCrashLoopDriver)
 	Register("vpp/vpp-loss-return", vppLossReturnDriver)
 	Register("vpp/vpp-not-ours", vppNotOursDriver)
+	Register("vpp/vpp-loss-withdraw", vppLossWithdrawDriver)
+	Register("vpp/vpp-port-after-api", vppPortAfterAPIDriver)
 }
 
 func readStubPID(pidFile string) (int, error) {
@@ -140,10 +144,11 @@ func stopVPPZeAndBundle(ze *fixtureProcess, bundle *vppStubBundle) {
 
 func startObservedVPPZe(ctx context.Context, dir string, bundle *vppStubBundle, cfg, readyFile, obsReadyPath string) (*fixtureProcess, int, error) {
 	ze, err := startVPPZe(ctx, cfg, vppBundleZeEnv(bundle, map[string]string{
-		envConfigDir: dir,
-		envReadyFile: readyFile,
-		envLogVPP:    logLevelInfo,
-		envLogBGP:    logLevelWarn,
+		envConfigDir:      dir,
+		envReadyFile:      readyFile,
+		vppEnvXDGDataHome: dir,
+		envLogVPP:         logLevelInfo,
+		envLogBGP:         logLevelWarn,
 	}))
 	if err != nil {
 		return nil, 0, err
@@ -764,4 +769,323 @@ func vppNotOursDriver(ctx context.Context, args []string) error {
 		return err
 	}
 	return importSay("foreign VPP reported doctor-vpp-not-ours, never programmed or signaled, and Ze started after its exit")
+}
+
+// vppLossWithdrawDriver proves AC-19: passing the recovery deadline emits
+// vpp/withdrawn (recovery-deadline), removes the connected route over the VPP
+// interface from `show rib connected`, surfaces `doctor-vpp-unreachable`, and
+// restores the route once VPP is allowed to restart.
+func vppLossWithdrawDriver(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("vpp/vpp-loss-withdraw", flag.ContinueOnError)
+	sshPort := fs.Int("ssh-port", 0, "daemon SSH port for show rib and show doctor queries")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *sshPort == 0 {
+		return errors.New("vpp/vpp-loss-withdraw requires --ssh-port")
+	}
+
+	dir, socket, stubLog, err := vppWorkPaths("vpp-loss-withdraw-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir) //nolint:errcheck // fixture scratch cleanup
+
+	bundle, err := installVPPStubBundle(dir, socket, "", stubLog, 400, false)
+	if err != nil {
+		return err
+	}
+	defer bundle.stopRunningStub(false)
+
+	eventLog := filepath.Join(dir, "vpp-events.jsonl")
+	readyFile := filepath.Join(dir, "ready")
+	obsReady := filepath.Join(dir, "obs.ready")
+	cfg := buildVPPLifecycleConfig(*sshPort, socket, eventLog, obsReady,
+		"recovery { alive-time 10; verify-time 5; deadline 30; long-read-time 20; crash-loop { count 10; window 600; } }",
+		"connected {}\ninterface { backend vpp; dummy vpp-wd0 { unit 0 { ipv4 { address [ 10.75.0.1/24 ]; } } } }\n")
+
+	ze, pid1, err := startObservedVPPZe(ctx, dir, bundle, cfg, readyFile, obsReady)
+	if err != nil {
+		return err
+	}
+	defer stopVPPZeAndBundle(ze, bundle)
+
+	cliEnv, err := vppInitSSHCLI(ctx, dir, *sshPort)
+	if err != nil {
+		return err
+	}
+	if err := vppPollLifecycleSSHContains(ctx, cliEnv, "show rib connected | json compact",
+		[]string{vppLifecycleWithdrawPrefix}, nil); err != nil {
+		return fmt.Errorf("initial connected route missing before loss: %w", err)
+	}
+
+	// Block replacement VPP past the 30s recovery deadline and stop pid1.
+	if err := os.WriteFile(bundle.holdFile, []byte("hold\n"), 0o600); err != nil {
+		return err
+	}
+	if err := syscall.Kill(pid1, syscall.SIGTERM); err != nil {
+		return fmt.Errorf("kill stub %d: %w", pid1, err)
+	}
+
+	var records []vppEventRecord
+	if !Poll(ctx, WaitAttempts(85, 500*time.Millisecond, 120), 500*time.Millisecond, func() bool {
+		var readErr error
+		records, readErr = readVPPEventRecords(eventLog)
+		if readErr != nil {
+			return false
+		}
+		return countVPPEvent(records, vppevents.EventWithdrawn) >= 1
+	}) {
+		return fmt.Errorf("timed out waiting for recovery-deadline withdrawal (saw=%+v, ze=%s)", records, ze.output.String())
+	}
+	var payload vppevents.WithdrawnPayload
+	for _, r := range records {
+		if r.Event == vppevents.EventWithdrawn {
+			_ = json.Unmarshal(r.Payload, &payload)
+			break
+		}
+	}
+	if payload.Reason != vppevents.WithdrawReasonRecoveryDeadline {
+		return fmt.Errorf("withdrawn reason = %q, want %q", payload.Reason, vppevents.WithdrawReasonRecoveryDeadline)
+	}
+
+	if err := vppPollLifecycleSSHContains(ctx, cliEnv, "show rib connected | json compact",
+		nil, []string{vppLifecycleWithdrawPrefix}); err != nil {
+		return fmt.Errorf("connected route remained after vpp/withdrawn: %w", err)
+	}
+	if err := vppPollDoctorContains(ctx, cliEnv,
+		[]string{"doctor-dataplane-drift"}, nil); err != nil {
+		return fmt.Errorf("show doctor missed doctor-dataplane-drift during withdrawal: %w", err)
+	}
+
+	if err := bundle.releaseHold(); err != nil {
+		return err
+	}
+	if !Poll(ctx, WaitAttempts(60, 250*time.Millisecond, 120), 250*time.Millisecond, func() bool {
+		var readErr error
+		records, readErr = readVPPEventRecords(eventLog)
+		if readErr != nil {
+			return false
+		}
+		return countVPPEvent(records, vppevents.EventRecovered) >= 1
+	}) {
+		return fmt.Errorf("timed out waiting for vpp/recovered (saw=%+v, ze=%s)", records, ze.output.String())
+	}
+	if err := vppPollLifecycleSSHContains(ctx, cliEnv, "show rib connected | json compact",
+		[]string{vppLifecycleWithdrawPrefix}, nil); err != nil {
+		_, ifaceOut, ifaceErr, _ := runCapturedTimeout(ctx, 10*time.Second, cliEnv, "ze", "cli", "-c", "show interface | json compact")
+		_, docOut, docErr, _ := runCapturedTimeout(ctx, 10*time.Second, cliEnv, "ze", "cli", "-c", "show doctor | json compact")
+		return fmt.Errorf("connected route did not return after vpp/recovered: %w\nifaces=%s (%s)\ndoctor=%s (%s)\nze_filtered=\n%s",
+			err, ifaceOut, ifaceErr, docOut, docErr, filterVPPLifecycleLog(ze.output.String()))
+	}
+	if err := vppPollDoctorContains(ctx, cliEnv,
+		nil, []string{"doctor-dataplane-drift"}); err != nil {
+		return fmt.Errorf("doctor-dataplane-drift stayed set after recovery: %w", err)
+	}
+	return importSay("deadline withdrawal removed connected route from show rib, reported doctor-dataplane-drift, and recovered on return")
+}
+
+// filterVPPLifecycleLog drops high-volume polling lines so reconnect warnings
+// and state transitions stay visible inside bounded failure output.
+func filterVPPLifecycleLog(raw string) string {
+	lines := strings.Split(raw, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.Contains(line, "SSH auth success") {
+			continue
+		}
+		if strings.Contains(line, "SSH exec command") {
+			continue
+		}
+		if strings.Contains(line, "vpp stub: control_ping") {
+			continue
+		}
+		if strings.Contains(line, "vpp stub: sw_interface_dump") {
+			continue
+		}
+		if strings.Contains(line, "vpp stub: ip_address_dump") {
+			continue
+		}
+		if strings.TrimSpace(line) != "" {
+			kept = append(kept, line)
+		}
+	}
+	if len(kept) > 80 {
+		kept = kept[len(kept)-80:]
+	}
+	return strings.Join(kept, "\n")
+}
+
+// runCapturedTimeout runs runCaptured with an upper bound so one stalled SSH
+// or CLI process cannot consume the entire test budget without retrying.
+func runCapturedTimeout(ctx context.Context, limit time.Duration, env []string, argv ...string) (int, string, string, error) {
+	cmdCtx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return runCaptured(cmdCtx, env, "", argv...)
+}
+
+// vppPollLifecycleSSHContains polls `ze cli -c <cmd>` with per-invocation bounds
+// so a stalled SSH call under load retries instead of wedging the whole poll.
+func vppPollLifecycleSSHContains(ctx context.Context, cliEnv []string, cmd string, wants, rejects []string) error {
+	var lastOut string
+	ok := Poll(ctx, WaitAttempts(20, 250*time.Millisecond, 120), 250*time.Millisecond, func() bool {
+		code, stdout, stderr, runErr := runCapturedTimeout(ctx, 20*time.Second, cliEnv, "ze", "cli", "-c", cmd)
+		if runErr != nil {
+			lastOut = runErr.Error()
+			return false
+		}
+		if code != 0 {
+			var tb textbuf.Buffer
+			lastOut = tb.Str("exit=").Int(int64(code)).Str(" stdout=").Str(stdout).Str(" stderr=").Str(stderr).String()
+			return false
+		}
+		lastOut = stdout
+		for _, want := range wants {
+			if !strings.Contains(stdout, want) {
+				return false
+			}
+		}
+		for _, reject := range rejects {
+			if strings.Contains(stdout, reject) {
+				return false
+			}
+		}
+		return true
+	})
+	if !ok {
+		return fmt.Errorf("cli command %q did not match expected output (wants=%v rejects=%v): %s", cmd, wants, rejects, lastOut)
+	}
+	return nil
+}
+
+// vppPollDoctorContains polls `show doctor | json compact` allowing non-zero
+// exit status because `show doctor` exits 1 whenever an error diagnostic is active.
+func vppPollDoctorContains(ctx context.Context, cliEnv, wants, rejects []string) error {
+	var lastOut string
+	ok := Poll(ctx, WaitAttempts(10, 500*time.Millisecond, 20), 500*time.Millisecond, func() bool {
+		code, stdout, stderr, runErr := runCapturedTimeout(ctx, 20*time.Second, cliEnv, "ze", "cli", "-c", "show doctor | json compact")
+		if runErr != nil {
+			lastOut = runErr.Error()
+			return false
+		}
+		if strings.TrimSpace(stdout) == "" {
+			var tb textbuf.Buffer
+			lastOut = tb.Str("exit=").Int(int64(code)).Str(" stderr=").Str(stderr).String()
+			return false
+		}
+		var tb textbuf.Buffer
+		lastOut = tb.Str("exit=").Int(int64(code)).Str(" stdout=").Str(stdout).Str(" stderr=").Str(stderr).String()
+		for _, want := range wants {
+			if !strings.Contains(stdout, want) {
+				return false
+			}
+		}
+		for _, reject := range rejects {
+			if strings.Contains(stdout, reject) {
+				return false
+			}
+		}
+		return true
+	})
+	if !ok {
+		return fmt.Errorf("show doctor | json compact did not match (wants=%v rejects=%v): %s", wants, rejects, lastOut)
+	}
+	return nil
+}
+
+// vppPortAfterAPIDriver proves AC-40: a configured ethernet port absent from
+// sw_interface_dump when VPP connects is bound, addressed, and brought up with
+// zero config commit or SIGHUP as soon as it appears in VPP.
+func vppPortAfterAPIDriver(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("vpp/vpp-port-after-api", flag.ContinueOnError)
+	sshPort := fs.Int("ssh-port", 0, "daemon SSH port for show interface and show rib queries")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *sshPort == 0 {
+		return errors.New("vpp/vpp-port-after-api requires --ssh-port")
+	}
+
+	dir, socket, stubLog, err := vppWorkPaths("vpp-port-after-api-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir) //nolint:errcheck // fixture scratch cleanup
+
+	portTrigger := filepath.Join(dir, "port-present.trigger")
+	bundle, err := installVPPStubBundle(dir, socket, "", stubLog, 90, false,
+		"--late-iface", "eth0:when="+portTrigger)
+	if err != nil {
+		return err
+	}
+	defer bundle.stopRunningStub(false)
+
+	eventLog := filepath.Join(dir, "vpp-events.jsonl")
+	readyFile := filepath.Join(dir, "ready")
+	obsReady := filepath.Join(dir, "obs.ready")
+	cfg := buildVPPLifecycleConfig(*sshPort, socket, eventLog, obsReady,
+		"recovery { alive-time 10; verify-time 10; deadline 30; long-read-time 20; }",
+		"connected {}\ninterface { backend vpp; ethernet wan0 { os-name eth0; unit 0 { ipv4 { address [ 10.76.0.1/24 ]; } } } }\n")
+
+	ze, _, err := startObservedVPPZe(ctx, dir, bundle, cfg, readyFile, obsReady)
+	if err != nil {
+		return err
+	}
+	defer stopVPPZeAndBundle(ze, bundle)
+
+	cliEnv, err := vppInitSSHCLI(ctx, dir, *sshPort)
+	if err != nil {
+		return err
+	}
+	if err := vppPollLifecycleSSHContains(ctx, cliEnv, "show interface | json compact",
+		nil, []string{ldpSyncIface, "10.76.0.1"}); err != nil {
+		return fmt.Errorf("absent port had address before trigger appeared: %w", err)
+	}
+	if err := vppPollLifecycleSSHContains(ctx, cliEnv, "show rib connected | json compact",
+		nil, []string{"10.76.0.0/24"}); err != nil {
+		return fmt.Errorf("absent port had connected route before trigger appeared: %w", err)
+	}
+
+	// Reveal eth0 inside VPP with no commit or reload.
+	if err := os.WriteFile(portTrigger, []byte("1\n"), 0o600); err != nil {
+		return err
+	}
+	if err := vppPollLifecycleSSHContains(ctx, cliEnv, "show interface | json compact",
+		[]string{ldpSyncIface, "10.76.0.1", "\"state\":\"up\""}, nil); err != nil {
+		return fmt.Errorf("late port was not bound and addressed without commit: %w", err)
+	}
+	if err := vppPollLifecycleSSHContains(ctx, cliEnv, "show rib connected | json compact",
+		[]string{"10.76.0.0/24"}, nil); err != nil {
+		return fmt.Errorf("late port connected route never reached RIB: %w", err)
+	}
+	sawAddr, addrErr := vppLogMatches(stubLog, func(entry map[string]any) bool {
+		if entry["msg"] != "sw_interface_add_del_address" {
+			return false
+		}
+		fields, _ := entry["fields"].(map[string]any)
+		isAdd, _ := fields["is_add"].(bool)
+		retval, _ := fields["retval"].(float64)
+		return isAdd && retval == 0
+	})
+	if addrErr != nil {
+		return addrErr
+	}
+	if !sawAddr {
+		return errors.New("stub log missing sw_interface_add_del_address for late port")
+	}
+	sawUp, upErr := vppLogMatches(stubLog, func(entry map[string]any) bool {
+		if entry["msg"] != "sw_interface_set_flags" {
+			return false
+		}
+		fields, _ := entry["fields"].(map[string]any)
+		flagsVal, ok := fields["flags"].(float64)
+		return ok && uint32(flagsVal)&1 != 0
+	})
+	if upErr != nil {
+		return upErr
+	}
+	if !sawUp {
+		return errors.New("stub log missing admin-up sw_interface_set_flags for late port")
+	}
+	return importSay("late port appearing after VPP API readiness received address and admin-up without commit")
 }

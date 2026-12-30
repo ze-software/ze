@@ -282,7 +282,7 @@ func (b *vppBackendImpl) cleanupPipeEndPhysicalLocked(callerName string, endIdx 
 	b.clearMonitorAddresses(endIdx)
 	if callerName != "" {
 		b.delMu.Lock()
-		delete(b.made, callerName)
+		b.forgetMadeLocked(callerName)
 		delete(b.deleters, callerName)
 		b.delMu.Unlock()
 	}
@@ -301,7 +301,7 @@ func (b *vppBackendImpl) cleanupPartnerPipeStateLocked(
 		b.clearMonitorAddresses(partnerIdx)
 		if partnerName != "" {
 			b.delMu.Lock()
-			delete(b.made, partnerName)
+			b.forgetMadeLocked(partnerName)
 			delete(b.deleters, partnerName)
 			b.delMu.Unlock()
 		}

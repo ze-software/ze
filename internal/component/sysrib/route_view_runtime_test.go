@@ -236,6 +236,9 @@ func (feed *routeViewRuntimeFeed) answer(request *rpc.Request) (any, error) {
 		if err := json.Unmarshal(request.Params, &input); err != nil {
 			return nil, err
 		}
+		if input.ReplayComplete != 0 {
+			return rpc.RouteViewPublishOutput{Session: input.Session, Operation: input.Operation, Cursor: input.Cursor}, nil
+		}
 		var batch outgoingBatch
 		if err := json.Unmarshal(input.Batch, &batch); err != nil {
 			return nil, err

@@ -117,10 +117,19 @@ type Backend interface {
 	OpenInterface(name string, recordDrop DropRecorder) (InterfaceHandle, error)
 }
 
+// controlIndexResolver is an optional Backend capability that resolves the
+// current Linux control-device kernel ifindex for a logical interface name
+// without opening a socket, so HandleLinkUp and RescanInterfaces can detect
+// recreated control devices (e.g. VPP LCP TAPs) and rebind in place.
+type controlIndexResolver interface {
+	ControlIndex(name string) (int, error)
+}
+
 type ifaceState struct {
-	name   string
-	handle InterfaceHandle
-	stop   chan struct{}
+	name    string
+	handle  InterfaceHandle
+	ifindex int
+	stop    chan struct{}
 	// source is the link-local the interface was secured with. The handle's own can change
 	// later, while the kernel checks an address for a duplicate (moved).
 	source netip.Addr
@@ -143,15 +152,19 @@ func (st *ifaceState) moved() (bool, error) {
 type Transport struct {
 	backend Backend
 
-	mu         sync.Mutex
-	enabled    map[string]types.InstanceID
-	interfaces map[string]*ifaceState
+	mu          sync.Mutex
+	enabled     map[string]types.InstanceID
+	interfaces  map[string]*ifaceState
+	allDRouters map[string]bool
 
-	deliver chan RawPacket
-	onDown  func(ifindex int, name string)
-	onUp    func(ifindex int, name string)
-	secure  func(ifindex int, name string) error
-	signer  func(name string, payload []byte) []byte
+	deliver       chan RawPacket
+	onDown        func(ifindex int, name string)
+	onUp          func(ifindex int, name string)
+	onRebinding   func(name string, oldIfIndex int)
+	onMoved       func(name string, oldIfIndex, newIfIndex int)
+	onRebindAbort func(newIfIndex int, name string)
+	secure        func(ifindex int, name string) error
+	signer        func(name string, payload []byte) []byte
 
 	// lifecycle is held while an opened socket is secured and published, and while an
 	// interface is closed, so a close and the open that follows it never overlap. It is
@@ -183,6 +196,7 @@ func New(backend Backend) *Transport {
 		backend:      backend,
 		enabled:      make(map[string]types.InstanceID),
 		interfaces:   make(map[string]*ifaceState),
+		allDRouters:  make(map[string]bool),
 		openFailures: make(map[string]string),
 		ifaceSubs:    make(map[string]func()),
 		subscribe:    iface.Subscribe,
@@ -292,6 +306,33 @@ func (t *Transport) OnInterfaceUp(fn func(ifindex int, name string)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.onUp = fn
+}
+
+// OnInterfaceRebinding registers a hook called before an open interface is
+// rebound to a recreated control device, so the engine can preserve its active
+// OSPFv3 Interface ID before the swap.
+func (t *Transport) OnInterfaceRebinding(fn func(name string, oldIfIndex int)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onRebinding = fn
+}
+
+// OnInterfaceMoved registers a post-retire callback invoked once after an open
+// interface rebinds to a new control device ifindex and its old socket has been
+// closed (without calling OnInterfaceDown).
+func (t *Transport) OnInterfaceMoved(fn func(name string, oldIfIndex, newIfIndex int)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onMoved = fn
+}
+
+// OnRebindFailed registers a cleanup hook called if rebind fails after
+// SetSecurer succeeded on the new socket, so the caller can remove newIfIndex
+// IPsec entries without disturbing oldIfIndex.
+func (t *Transport) OnRebindFailed(fn func(newIfIndex int, name string)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.onRebindAbort = fn
 }
 
 // SetSecurer registers what protects an interface before OSPFv3 uses it. fn runs when the
@@ -469,12 +510,15 @@ func (t *Transport) addrWorker(queue <-chan addrEvent, stop <-chan struct{}) {
 			continue
 		}
 		if ev.removed && open {
-			if ev.address.IsValid() && st.source == ev.address {
+			switch {
+			case t.controlIndexChangedOrMissing(ev.name, st):
+				// The control device moved or is recreating; let HandleLinkUp rebind when ready.
+			case ev.address.IsValid() && st.source == ev.address:
 				if err := t.linkDown(ev.name, st); err != nil {
 					logger().Warn("ospfv3/transport: close after link-local address removal",
 						"code", codeDoctorOSPFv3RawSocket, "interface", ev.name, "err", err)
 				}
-			} else {
+			default:
 				t.closeMoved(ev.name)
 			}
 		} else if open {
@@ -611,15 +655,58 @@ type sourceWatcher interface {
 	SourceGone(source netip.Addr) (bool, error)
 }
 
+func (t *Transport) resolveControlIndex(name string) (int, bool, error) {
+	resolver, ok := t.backend.(controlIndexResolver)
+	if !ok {
+		return 0, false, nil
+	}
+	idx, err := resolver.ControlIndex(name)
+	if err != nil {
+		return 0, true, err
+	}
+	if idx <= 0 {
+		return 0, true, errors.New("ospfv3/transport: resolved control device index must be positive")
+	}
+	return idx, true, nil
+}
+
+func (t *Transport) controlIndexChangedOrMissing(name string, st *ifaceState) bool {
+	newIdx, supported, err := t.resolveControlIndex(name)
+	if !supported {
+		return false
+	}
+	if err != nil {
+		return true
+	}
+	return newIdx != st.ifindex
+}
+
+func (t *Transport) noteControlFailure(name string, err error) {
+	if err == nil {
+		return
+	}
+	t.mu.Lock()
+	prev := t.openFailures[name]
+	msg := err.Error()
+	t.openFailures[name] = msg
+	t.mu.Unlock()
+	if prev != msg {
+		logger().Warn("ospfv3/transport: resolve control device for open interface; keeping old socket", "code", codeDoctorOSPFv3RawSocket, "interface", name, "err", err)
+	}
+}
+
 // closeMoved closes an open interface that has another link-local than the one it was
-// secured with. A neighbor sends to the new address, and what secured the interface
-// (SetSecurer) named the old one. The caller opens it again. An interface whose addresses
-// cannot be read keeps its socket.
+// secured with on the same control device. When the control device itself moved to a
+// new kernel ifindex (or is temporarily missing while recreating), closeMoved leaves
+// the old socket open so HandleLinkUp can rebind in place without OnInterfaceDown.
 func (t *Transport) closeMoved(name string) {
 	t.mu.Lock()
 	st, open := t.interfaces[name]
 	t.mu.Unlock()
 	if !open {
+		return
+	}
+	if t.controlIndexChangedOrMissing(name, st) {
 		return
 	}
 	moved, err := st.moved()
@@ -639,15 +726,26 @@ func (t *Transport) closeMoved(name string) {
 }
 
 // HandleLinkUp opens the per-interface socket, secures it (SetSecurer), joins ff02::5,
-// and starts the RX loop. A backend error (including ErrNoLinkLocal while the link-local
-// source is still tentative) or a refusal to secure leaves the interface
-// enabled-but-not-open for the rescan to retry.
+// and starts the RX loop. For an already-open interface whose control device moved to a
+// new kernel ifindex, it rebinds in place without calling OnInterfaceDown. A backend
+// error (including ErrNoLinkLocal while the link-local source is still tentative) or a
+// refusal to secure leaves the interface in its previous state for the rescan to retry.
 func (t *Transport) HandleLinkUp(name string) error {
 	t.mu.Lock()
-	wanted := t.wantedLocked(name)
+	closed := t.closed
+	_, enabled := t.enabled[name]
+	st, open := t.interfaces[name]
 	t.mu.Unlock()
-	if !wanted {
+	if closed {
 		return nil
+	}
+	// refuse-by-default: guards EnableInterface -- link-up events for interfaces OSPFv3 has not enabled are ignored
+	if !enabled {
+		return nil
+	}
+	if open {
+		err := t.rebindIfMoved(name, st)
+		return err
 	}
 	err := t.open(name)
 	t.noteOpen(name, err)
@@ -662,7 +760,7 @@ func (t *Transport) open(name string) error {
 	if err != nil {
 		return err
 	}
-	st := &ifaceState{name: name, handle: handle, stop: make(chan struct{}), source: handle.LinkLocalSource()}
+	st := &ifaceState{name: name, handle: handle, ifindex: handle.IfIndex(), stop: make(chan struct{}), source: handle.LinkLocalSource()}
 	published, err := t.publish(st)
 	if err != nil {
 		return err
@@ -679,6 +777,166 @@ func (t *Transport) open(name string) error {
 		onUp(handle.IfIndex(), name)
 	}
 	return nil
+}
+
+func (t *Transport) rebindIfMoved(name string, st *ifaceState) error {
+	newIdx, supported, err := t.resolveControlIndex(name)
+	// refuse-by-default: guards HandleLinkUp -- backends without ControlIndex do not support control-device rebind
+	if !supported {
+		return nil
+	}
+	// refuse-by-default: guards HandleLinkUp -- unresolved control device keeps the active handle until the next event or rescan
+	if err != nil {
+		t.noteControlFailure(name, err)
+		return nil
+	}
+	if newIdx == st.ifindex {
+		t.noteOpen(name, nil)
+		return nil
+	}
+	if t.backend == nil {
+		return ErrNoBackend
+	}
+
+	t.mu.Lock()
+	onRebinding := t.onRebinding
+	t.mu.Unlock()
+	if onRebinding != nil {
+		onRebinding(name, st.ifindex)
+	}
+
+	newHandle, err := t.backend.OpenInterface(name, t.dropRecorder(name))
+	if err != nil {
+		t.noteOpen(name, err)
+		return err
+	}
+	newSt := &ifaceState{
+		name:    name,
+		handle:  newHandle,
+		ifindex: newHandle.IfIndex(),
+		stop:    make(chan struct{}),
+		source:  newHandle.LinkLocalSource(),
+	}
+
+	rebound, err := t.publishRebind(st, newSt)
+	if err != nil {
+		t.noteOpen(name, err)
+		return err
+	}
+	if !rebound {
+		return nil
+	}
+
+	t.mu.Lock()
+	onMoved := t.onMoved
+	t.mu.Unlock()
+	if onMoved != nil {
+		onMoved(name, st.ifindex, newSt.ifindex)
+	}
+	return nil
+}
+
+func (t *Transport) rebindTargetActiveLocked(name string, oldSt *ifaceState) bool {
+	if t.closed {
+		return false
+	}
+	if _, enabled := t.enabled[name]; !enabled {
+		return false
+	}
+	cur, open := t.interfaces[name]
+	if !open {
+		return false
+	}
+	return cur == oldSt
+}
+
+func (t *Transport) publishRebind(oldSt, newSt *ifaceState) (bool, error) {
+	t.lifecycle.Lock()
+	defer t.lifecycle.Unlock()
+
+	t.mu.Lock()
+	if !t.rebindTargetActiveLocked(newSt.name, oldSt) {
+		t.mu.Unlock()
+		t.closeUnpublished(newSt)
+		return false, nil
+	}
+	wantDR := t.allDRouters[newSt.name]
+	secure, onRebindAbort := t.secure, t.onRebindAbort
+	t.opening = newSt
+	t.mu.Unlock()
+
+	if secure != nil {
+		if err := secure(newSt.ifindex, newSt.name); err != nil {
+			t.endOpening()
+			t.closeUnpublished(newSt)
+			return false, err
+		}
+	}
+	err := joinSecured(newSt)
+	if err == nil && wantDR {
+		err = newSt.handle.JoinAllDRouters()
+	}
+	if err != nil {
+		t.endOpening()
+		t.closeUnpublished(newSt)
+		if secure != nil && onRebindAbort != nil {
+			onRebindAbort(newSt.ifindex, newSt.name)
+		}
+		return false, err
+	}
+
+	t.mu.Lock()
+	if !t.rebindTargetActiveLocked(newSt.name, oldSt) {
+		t.opening = nil
+		t.mu.Unlock()
+		t.closeUnpublished(newSt)
+		if secure != nil && onRebindAbort != nil {
+			onRebindAbort(newSt.ifindex, newSt.name)
+		}
+		return false, nil
+	}
+	if nowDR := t.allDRouters[newSt.name]; nowDR != wantDR {
+		t.mu.Unlock()
+		var syncErr error
+		if nowDR {
+			syncErr = newSt.handle.JoinAllDRouters()
+		} else {
+			syncErr = newSt.handle.LeaveAllDRouters()
+		}
+		if syncErr != nil {
+			t.endOpening()
+			t.closeUnpublished(newSt)
+			if secure != nil && onRebindAbort != nil {
+				onRebindAbort(newSt.ifindex, newSt.name)
+			}
+			return false, syncErr
+		}
+		t.mu.Lock()
+		if !t.rebindTargetActiveLocked(newSt.name, oldSt) {
+			t.opening = nil
+			t.mu.Unlock()
+			t.closeUnpublished(newSt)
+			if secure != nil && onRebindAbort != nil {
+				onRebindAbort(newSt.ifindex, newSt.name)
+			}
+			return false, nil
+		}
+	}
+
+	t.opening = nil
+	t.interfaces[newSt.name] = newSt
+	delete(t.openFailures, newSt.name)
+	t.metrics.socketsOpen.With(t.metricInstanceLocked()).Set(float64(len(t.interfaces) * socketsPerInterface))
+	t.mu.Unlock()
+
+	// Retire the old state and close the old socket before starting the new
+	// reader and before OnInterfaceMoved runs post-retire IPsec cleanup.
+	close(oldSt.stop)
+	if cerr := oldSt.handle.Close(); cerr != nil {
+		logger().Warn("ospfv3/transport: close old handle on rebind", "code", codeDoctorOSPFv3RawSocket, "interface", newSt.name, "err", cerr)
+	}
+	t.wg.Go(func() { t.rxLoop(newSt) })
+	return true, nil
 }
 
 // publish secures st and makes it the open state of its interface. It answers false when
@@ -798,6 +1056,7 @@ func (t *Transport) linkDown(name string, only *ifaceState) error {
 	defer t.lifecycle.Unlock()
 	t.mu.Lock()
 	st, open := t.interfaces[name]
+	// refuse-by-default: guards HandleLinkDown -- closing an already-closed interface is an idempotent no-op
 	if !open {
 		t.mu.Unlock()
 		return nil
@@ -807,12 +1066,13 @@ func (t *Transport) linkDown(name string, only *ifaceState) error {
 		return nil
 	}
 	delete(t.interfaces, name)
+	delete(t.allDRouters, name)
 	t.metrics.socketsOpen.With(t.metricInstanceLocked()).Set(float64(len(t.interfaces) * socketsPerInterface))
 	onDown := t.onDown
 	t.mu.Unlock()
 
 	close(st.stop)
-	ifindex := st.handle.IfIndex()
+	ifindex := st.ifindex
 	err := st.handle.Close()
 	if onDown != nil {
 		onDown(ifindex, name)
@@ -980,34 +1240,64 @@ func (t *Transport) SendPacketRouted(name string, dst, src netip.Addr, payload [
 func (t *Transport) JoinAllDRouters(name string) error {
 	t.mu.Lock()
 	st, open := t.interfaces[name]
-	t.mu.Unlock()
 	if !open {
+		t.mu.Unlock()
 		return ErrInterfaceNotOpen
 	}
-	return st.handle.JoinAllDRouters()
+	t.allDRouters[name] = true
+	t.mu.Unlock()
+
+	err := st.handle.JoinAllDRouters()
+	t.mu.Lock()
+	cur, stillOpen := t.interfaces[name]
+	wantDR := t.allDRouters[name]
+	t.mu.Unlock()
+	if stillOpen && cur != st && wantDR {
+		return cur.handle.JoinAllDRouters()
+	}
+	if err != nil {
+		t.mu.Lock()
+		if cur, ok := t.interfaces[name]; ok && cur == st {
+			delete(t.allDRouters, name)
+		}
+		t.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // LeaveAllDRouters leaves ff02::6 on the interface (on losing the DR/BDR role).
 func (t *Transport) LeaveAllDRouters(name string) error {
 	t.mu.Lock()
 	st, open := t.interfaces[name]
-	t.mu.Unlock()
 	if !open {
+		t.mu.Unlock()
 		return ErrInterfaceNotOpen
 	}
-	return st.handle.LeaveAllDRouters()
+	delete(t.allDRouters, name)
+	t.mu.Unlock()
+
+	err := st.handle.LeaveAllDRouters()
+	t.mu.Lock()
+	cur, stillOpen := t.interfaces[name]
+	wantDR := t.allDRouters[name]
+	t.mu.Unlock()
+	if stillOpen && cur != st && !wantDR {
+		return cur.handle.LeaveAllDRouters()
+	}
+	return err
 }
 
-// stateLocked answers the interface that is open, or that publish is securing now. The
-// caller holds t.mu.
+// stateLocked answers the interface that is being secured right now, or else
+// the open interface. Checking t.opening first guarantees InterfaceSource and
+// InterfaceSocket reach the new socket when SetSecurer runs during a rebind.
+// The caller holds t.mu.
 func (t *Transport) stateLocked(name string) (*ifaceState, bool) {
-	if st, open := t.interfaces[name]; open {
-		return st, true
+	if t.opening != nil && t.opening.name == name {
+		return t.opening, true
 	}
-	if t.opening == nil {
-		return nil, false
-	}
-	return t.opening, t.opening.name == name
+	st, open := t.interfaces[name]
+	return st, open
 }
 
 // InterfaceSource returns the link-local address and the kernel ifindex that an interface
@@ -1067,7 +1357,7 @@ func (t *Transport) InterfaceNameByIfIndex(ifindex int) (string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for name, st := range t.interfaces {
-		if st.handle.IfIndex() == ifindex {
+		if st.ifindex == ifindex {
 			return name, true
 		}
 	}

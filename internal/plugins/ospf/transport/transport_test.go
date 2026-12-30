@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"errors"
 	"net/netip"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -358,5 +360,354 @@ func TestOSPFTransportErrors(t *testing.T) {
 	}
 	if err := tr.SendPacket("missing", netip.MustParseAddr("2001:db8::1"), []byte{1}); !errors.Is(err, ErrInvalidDestination) {
 		t.Fatalf("SendPacket IPv6 err = %v", err)
+	}
+}
+
+type rebindHandle struct {
+	*fakeHandle
+	onClose func()
+}
+
+func (h *rebindHandle) Close() error {
+	if h.onClose != nil {
+		h.onClose()
+	}
+	return h.fakeHandle.Close()
+}
+
+type rebindBackend struct {
+	mu       sync.Mutex
+	ctlIndex map[string]int
+	ctlErr   map[string]error
+	openErr  map[string]error
+	handles  map[string][]*rebindHandle
+	opens    map[string]int
+	onClose  func(name string, h *rebindHandle)
+}
+
+func newRebindBackend() *rebindBackend {
+	return &rebindBackend{
+		ctlIndex: make(map[string]int),
+		ctlErr:   make(map[string]error),
+		openErr:  make(map[string]error),
+		handles:  make(map[string][]*rebindHandle),
+		opens:    make(map[string]int),
+	}
+}
+
+func (b *rebindBackend) setControl(name string, idx int, err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.ctlIndex[name] = idx
+	b.ctlErr[name] = err
+}
+
+func (b *rebindBackend) setOpenError(name string, err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.openErr[name] = err
+}
+
+func (b *rebindBackend) ControlIndex(name string) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.ctlErr[name]; err != nil {
+		return 0, err
+	}
+	idx, ok := b.ctlIndex[name]
+	if !ok {
+		return 0, errors.New("not resolved")
+	}
+	return idx, nil
+}
+
+func (b *rebindBackend) OpenInterface(name string, _ dropRecorder) (InterfaceHandle, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.openErr[name]; err != nil {
+		return nil, err
+	}
+	idx := b.ctlIndex[name]
+	b.opens[name]++
+	fh := &fakeHandle{ifindex: idx, recv: make(chan RawPacket, 4)}
+	rh := &rebindHandle{fakeHandle: fh}
+	rh.onClose = func() {
+		b.mu.Lock()
+		cb := b.onClose
+		b.mu.Unlock()
+		if cb != nil {
+			cb(name, rh)
+		}
+	}
+	b.handles[name] = append(b.handles[name], rh)
+	return rh, nil
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle AC-32 -- an up event for an already-open
+// interface whose control device moved to a new kernel ifindex opens a new
+// handle, closes the old handle, updates the ifindex map, and never calls OnInterfaceDown.
+func TestUpUnderNewIndexRebindsOpenInterface(t *testing.T) {
+	rb := newRebindBackend()
+	rb.setControl("eth0", 10, nil)
+	tr := New(rb)
+	t.Cleanup(tr.Close)
+
+	var ups, downs int
+	tr.OnInterfaceUp(func(int, string) { ups++ })
+	tr.OnInterfaceDown(func(int, string) { downs++ })
+	tr.EnableInterface("eth0", 0)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("initial HandleLinkUp: %v", err)
+	}
+	oldH := rb.handles["eth0"][0]
+
+	rb.setControl("eth0", 20, nil)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("rebind HandleLinkUp: %v", err)
+	}
+	if downs != 0 {
+		t.Fatalf("OnInterfaceDown called %d times during rebind, want 0", downs)
+	}
+	if ups != 1 {
+		t.Fatalf("OnInterfaceUp called %d times, want 1 (initial open only)", ups)
+	}
+	if !oldH.closed {
+		t.Fatal("old handle was not closed after rebind")
+	}
+	if len(rb.handles["eth0"]) != 2 {
+		t.Fatalf("open count = %d, want 2", len(rb.handles["eth0"]))
+	}
+	newH := rb.handles["eth0"][1]
+	if newH.ifindex != 20 || !slices.Contains(newH.joins, AllSPFRouters) {
+		t.Fatalf("new handle = %+v, want ifindex 20 with AllSPFRouters joined", newH)
+	}
+	if got, ok := tr.InterfaceNameByIfIndex(20); !ok || got != "eth0" {
+		t.Fatalf("InterfaceNameByIfIndex(20) = (%q, %v), want (eth0, true)", got, ok)
+	}
+	if got, ok := tr.InterfaceNameByIfIndex(10); ok {
+		t.Fatalf("InterfaceNameByIfIndex(10) = (%q, true), want stale index gone", got)
+	}
+	if err := tr.SendPacket("eth0", AllSPFRouters, []byte{2, 1, 0, 24}); err != nil {
+		t.Fatalf("SendPacket after rebind: %v", err)
+	}
+	if len(newH.sends) != 1 || len(oldH.sends) != 0 {
+		t.Fatalf("sends after rebind: new=%d old=%d, want 1 and 0", len(newH.sends), len(oldH.sends))
+	}
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-8 -- an up event for an open interface
+// whose control device kept its kernel ifindex is a no-op.
+func TestUpUnderSameIndexChangesNothing(t *testing.T) {
+	rb := newRebindBackend()
+	rb.setControl("eth0", 10, nil)
+	tr := New(rb)
+	t.Cleanup(tr.Close)
+
+	var downs int
+	tr.OnInterfaceDown(func(int, string) { downs++ })
+	tr.EnableInterface("eth0", 0)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("initial HandleLinkUp: %v", err)
+	}
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("repeat HandleLinkUp: %v", err)
+	}
+	if rb.opens["eth0"] != 1 {
+		t.Fatalf("OpenInterface called %d times, want 1", rb.opens["eth0"])
+	}
+	if rb.handles["eth0"][0].closed {
+		t.Fatal("existing handle was closed under same ifindex")
+	}
+	if downs != 0 {
+		t.Fatalf("downs = %d, want 0", downs)
+	}
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-8 -- RescanInterfaces rebinds an
+// open interface whose control device moved even when no link event arrived.
+func TestRescanRebindsMovedInterface(t *testing.T) {
+	rb := newRebindBackend()
+	rb.setControl("eth0", 10, nil)
+	tr := New(rb)
+	t.Cleanup(tr.Close)
+
+	var downs int
+	tr.OnInterfaceDown(func(int, string) { downs++ })
+	tr.EnableInterface("eth0", 0)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("initial HandleLinkUp: %v", err)
+	}
+	oldH := rb.handles["eth0"][0]
+
+	rb.setControl("eth0", 25, nil)
+	tr.RescanInterfaces()
+
+	if !oldH.closed {
+		t.Fatal("RescanInterfaces did not close old handle on moved control device")
+	}
+	if downs != 0 {
+		t.Fatalf("downs = %d, want 0", downs)
+	}
+	if got, ok := tr.InterfaceNameByIfIndex(25); !ok || got != "eth0" {
+		t.Fatalf("InterfaceNameByIfIndex(25) = (%q, %v), want (eth0, true)", got, ok)
+	}
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-8 -- if resolving the moved control
+// device or opening the new handle fails, the old handle stays open, no down
+// callback runs, and the next up event completes the rebind.
+func TestFailedRebindKeepsOldHandle(t *testing.T) {
+	rb := newRebindBackend()
+	rb.setControl("eth0", 10, nil)
+	tr := New(rb)
+	t.Cleanup(tr.Close)
+
+	var downs int
+	tr.OnInterfaceDown(func(int, string) { downs++ })
+	tr.EnableInterface("eth0", 0)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("initial HandleLinkUp: %v", err)
+	}
+	oldH := rb.handles["eth0"][0]
+
+	// First failure: control device temporarily absent while TAP recreates.
+	rb.setControl("eth0", 0, errors.New("tap recreating"))
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("HandleLinkUp on temporary resolve error returned %v, want nil", err)
+	}
+	if oldH.closed || !tr.InterfaceOpen("eth0") || downs != 0 {
+		t.Fatalf("old handle disrupted on control resolve error: closed=%v open=%v downs=%d", oldH.closed, tr.InterfaceOpen("eth0"), downs)
+	}
+
+	// Second failure: new index resolved, but OpenInterface fails (no IP yet).
+	rb.setControl("eth0", 20, nil)
+	rb.setOpenError("eth0", errors.New("no ipv4 address yet"))
+	if err := tr.HandleLinkUp("eth0"); err == nil {
+		t.Fatal("HandleLinkUp succeeded despite OpenInterface error")
+	}
+	if oldH.closed || !tr.InterfaceOpen("eth0") || downs != 0 {
+		t.Fatalf("old handle disrupted on open failure: closed=%v open=%v downs=%d", oldH.closed, tr.InterfaceOpen("eth0"), downs)
+	}
+	if got, ok := tr.InterfaceNameByIfIndex(10); !ok || got != "eth0" {
+		t.Fatalf("InterfaceNameByIfIndex(10) = (%q, %v), want old handle retained", got, ok)
+	}
+
+	// Recovery on next event succeeds and swaps to index 20.
+	rb.setOpenError("eth0", nil)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("recovery HandleLinkUp: %v", err)
+	}
+	if !oldH.closed || downs != 0 {
+		t.Fatalf("recovery state wrong: oldClosed=%v downs=%d", oldH.closed, downs)
+	}
+	if got, ok := tr.InterfaceNameByIfIndex(20); !ok || got != "eth0" {
+		t.Fatalf("InterfaceNameByIfIndex(20) = (%q, %v), want (eth0, true)", got, ok)
+	}
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-8 -- a rebind rejoins AllDRouters on
+// the new handle when and only when the interface held AllDRouters membership.
+func TestRebindRejoinsAllDRouters(t *testing.T) {
+	t.Run("rejoins when joined before rebind", func(t *testing.T) {
+		rb := newRebindBackend()
+		rb.setControl("eth0", 10, nil)
+		tr := New(rb)
+		t.Cleanup(tr.Close)
+		tr.EnableInterface("eth0", 0)
+		if err := tr.HandleLinkUp("eth0"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.JoinAllDRouters("eth0"); err != nil {
+			t.Fatal(err)
+		}
+		rb.setControl("eth0", 20, nil)
+		if err := tr.HandleLinkUp("eth0"); err != nil {
+			t.Fatal(err)
+		}
+		newH := rb.handles["eth0"][1]
+		if !slices.Contains(newH.joins, AllSPFRouters) || !slices.Contains(newH.joins, AllDRouters) {
+			t.Fatalf("new handle joins = %v, want both AllSPFRouters and AllDRouters", newH.joins)
+		}
+	})
+
+	t.Run("omits AllDRouters when not joined or after leave", func(t *testing.T) {
+		rb := newRebindBackend()
+		rb.setControl("eth1", 11, nil)
+		tr := New(rb)
+		t.Cleanup(tr.Close)
+		tr.EnableInterface("eth1", 0)
+		if err := tr.HandleLinkUp("eth1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.JoinAllDRouters("eth1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.LeaveAllDRouters("eth1"); err != nil {
+			t.Fatal(err)
+		}
+		rb.setControl("eth1", 21, nil)
+		if err := tr.HandleLinkUp("eth1"); err != nil {
+			t.Fatal(err)
+		}
+		newH := rb.handles["eth1"][1]
+		if slices.Contains(newH.joins, AllDRouters) {
+			t.Fatalf("new handle joined AllDRouters after LeaveAllDRouters: %v", newH.joins)
+		}
+	})
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-8 -- during rebind, the new state is
+// registered and the old stop channel closed BEFORE the old handle is closed,
+// so the old reader's exit into receiveEnded invokes no down callback.
+func TestRebindRetiresOldStateBeforeClose(t *testing.T) {
+	rb := newRebindBackend()
+	rb.setControl("eth0", 10, nil)
+	tr := New(rb)
+	t.Cleanup(tr.Close)
+
+	var downs int
+	tr.OnInterfaceDown(func(int, string) { downs++ })
+	tr.EnableInterface("eth0", 0)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatal(err)
+	}
+
+	tr.mu.Lock()
+	oldSt := tr.interfaces["eth0"]
+	tr.mu.Unlock()
+
+	var closeChecked bool
+	rb.onClose = func(name string, h *rebindHandle) {
+		if h.ifindex != 10 {
+			return
+		}
+		closeChecked = true
+		tr.mu.Lock()
+		cur := tr.interfaces[name]
+		tr.mu.Unlock()
+		if cur == oldSt || cur == nil || cur.ifindex != 20 {
+			t.Fatalf("new state not registered before old handle close: cur=%+v", cur)
+		}
+		select {
+		case <-oldSt.stop:
+		default:
+			t.Fatal("old stop channel was NOT closed before old handle close")
+		}
+		// Calling receiveEnded directly on the retired state must also be a no-op.
+		tr.receiveEnded(oldSt)
+	}
+
+	rb.setControl("eth0", 20, nil)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("rebind HandleLinkUp: %v", err)
+	}
+	if !closeChecked {
+		t.Fatal("old handle Close hook did not run")
+	}
+	if downs != 0 {
+		t.Fatalf("OnInterfaceDown called %d times, want 0", downs)
+	}
+	if !tr.InterfaceOpen("eth0") {
+		t.Fatal("interface not open after rebind")
 	}
 }

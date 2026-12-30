@@ -289,6 +289,15 @@ func RunCLI(args []string) int {
 		}
 		return silent.add(value)
 	})
+	var lateIfaces []vppStubLateIface
+	flags.Func("late-iface", "reveal an interface on sw_interface_dump once trigger file exists: <name>:when=<path> (repeatable)", func(value string) error {
+		spec, err := parseVPPStubLateIface(value)
+		if err != nil {
+			return err
+		}
+		lateIfaces = append(lateIfaces, spec)
+		return nil
+	})
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -314,7 +323,7 @@ func RunCLI(args []string) int {
 		writeVPPStubStderr(vppStubErrPrefix, err.Error())
 		return 2
 	}
-	if err := runVPPStub(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, *strict, silent, &statsCfg); err != nil {
+	if err := runVPPStubWithLateIfaces(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, *strict, silent, &statsCfg, lateIfaces); err != nil {
 		writeVPPStubStderr(vppStubErrPrefix, err.Error())
 		return 1
 	}
@@ -332,6 +341,7 @@ type Options struct {
 	StatsPerNodeCounters bool
 	StatsErrorBumpFile   string
 	Inject               []string
+	LateIfaces           []string
 	InitialIPTables      []uint32
 	OmitMessages         []string
 }
@@ -363,6 +373,7 @@ func startWithConfigs(
 	statsCfg *vppStubStatsConfig,
 	initialIPTables []uint32,
 	omitMessages []string,
+	lateIfaces []vppStubLateIface,
 	ownDir string,
 ) (*Server, error) {
 	if ctx == nil {
@@ -402,6 +413,7 @@ func startWithConfigs(
 		return nil, err
 	}
 	state.silent = silent
+	state.interfaces.lateIfaces = slices.Clone(lateIfaces)
 
 	srv := &Server{
 		socketPath: socketPath,
@@ -518,7 +530,19 @@ func Start(ctx context.Context, opts Options) (*Server, error) {
 		return nil, err
 	}
 
-	srv, err := startWithConfigs(ctx, socketPath, logPath, opts.Deadline, opts.Verbose, opts.Strict, silent, statsCfg, opts.InitialIPTables, opts.OmitMessages, ownDir)
+	var lateIfaces []vppStubLateIface
+	for _, value := range opts.LateIfaces {
+		spec, parseErr := parseVPPStubLateIface(value)
+		if parseErr != nil {
+			if ownDir != "" {
+				_ = os.RemoveAll(ownDir)
+			}
+			return nil, parseErr
+		}
+		lateIfaces = append(lateIfaces, spec)
+	}
+
+	srv, err := startWithConfigs(ctx, socketPath, logPath, opts.Deadline, opts.Verbose, opts.Strict, silent, statsCfg, opts.InitialIPTables, opts.OmitMessages, lateIfaces, ownDir)
 	if err != nil {
 		if ownDir != "" {
 			_ = os.RemoveAll(ownDir)
@@ -742,9 +766,13 @@ func watchVPPStubSignals(ctx context.Context, sigCh <-chan os.Signal, srv *Serve
 }
 
 func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig) error {
+	return runVPPStubWithLateIfaces(socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil)
+}
+
+func runVPPStubWithLateIfaces(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig, lateIfaces []vppStubLateIface) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	srv, err := startWithConfigs(ctx, socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, nil, "")
+	srv, err := startWithConfigs(ctx, socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, nil, lateIfaces, "")
 	if err != nil {
 		return err
 	}

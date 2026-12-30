@@ -163,6 +163,11 @@ func (b *vppBackendImpl) DeleteInstanceTable(tableID uint32) error {
 		if err := b.flushInstanceTableRoutes(tables[i], sources, wgSource, hasWG); err != nil {
 			return err
 		}
+	}
+	for i := range tables {
+		if tables[i].TableID != tableID {
+			continue
+		}
 		if err := b.sendIPTableAddDel(false, ip.IPTable{
 			TableID: tables[i].TableID,
 			IsIP6:   tables[i].IsIP6,

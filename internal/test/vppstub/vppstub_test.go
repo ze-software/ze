@@ -1038,3 +1038,106 @@ func TestVPPStubDropActiveConnectionKeepsState(t *testing.T) {
 		t.Fatal("expected loopback details before control_ping_reply after DropActiveConnection")
 	}
 }
+
+// VALIDATES: spec-vpp-failure-lifecycle AC-40 -- --late-iface stays absent from
+// sw_interface_dump until its trigger file exists, then appears with valid
+// SwIfIndex, MAC, and case-insensitive NameFilter matching.
+func TestVPPStubLateIface(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "api.sock")
+	logPath := filepath.Join(dir, "stub.jsonl")
+	trigger := filepath.Join(dir, "late.ready")
+
+	srv, err := Start(t.Context(), Options{
+		SocketPath: sock,
+		LogPath:    logPath,
+		LateIfaces: []string{"GigabitEthernet0/4/0:when=" + trigger},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close() //nolint:errcheck // test cleanup
+
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close() //nolint:errcheck // test cleanup
+
+	createReq := make([]byte, 6)
+	binary.BigEndian.PutUint16(createReq, sockCreateMessageID)
+	binary.BigEndian.PutUint32(createReq[2:6], 1)
+	if err := writeVPPFrame(conn, createReq); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readVPPFrame(bufio.NewReader(conn)); err != nil {
+		t.Fatal(err)
+	}
+
+	reader := bufio.NewReader(conn)
+	dumpOnce := func(filter string) []interfaces.SwInterfaceDetails {
+		dumpMsg := srv.state.messages["sw_interface_dump"]
+		req := interfaces.SwInterfaceDump{
+			SwIfIndex:       ^interface_types.InterfaceIndex(0),
+			NameFilterValid: filter != "",
+			NameFilter:      filter,
+		}
+		body, marshalErr := req.Marshal(nil)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		frame := make([]byte, 10+len(body))
+		binary.BigEndian.PutUint16(frame, dumpMsg.id)
+		binary.BigEndian.PutUint32(frame[6:10], 2)
+		copy(frame[10:], body)
+		if writeErr := writeVPPFrame(conn, frame); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+
+		pingMsg := srv.state.messages["control_ping"]
+		pingFrame := make([]byte, 10)
+		binary.BigEndian.PutUint16(pingFrame, pingMsg.id)
+		binary.BigEndian.PutUint32(pingFrame[6:10], 3)
+		if writeErr := writeVPPFrame(conn, pingFrame); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+
+		var out []interfaces.SwInterfaceDetails
+		pingReplyID := srv.state.messages["control_ping_reply"].id
+		for {
+			replyFrame, readErr := readVPPFrame(reader)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			msgID := binary.BigEndian.Uint16(replyFrame)
+			if msgID == pingReplyID {
+				return out
+			}
+			var d interfaces.SwInterfaceDetails
+			if unmarshalErr := d.Unmarshal(replyFrame[6:]); unmarshalErr != nil {
+				t.Fatal(unmarshalErr)
+			}
+			out = append(out, d)
+		}
+	}
+
+	if got := dumpOnce(""); len(got) != 0 {
+		t.Fatalf("expected 0 interfaces before trigger file, got %d", len(got))
+	}
+	if err := os.WriteFile(trigger, []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := dumpOnce("gigabitethernet0/4/0")
+	if len(got) != 1 {
+		t.Fatalf("expected 1 filtered interface after trigger, got %d", len(got))
+	}
+	if got[0].InterfaceName != "GigabitEthernet0/4/0" {
+		t.Fatalf("InterfaceName = %q, want GigabitEthernet0/4/0", got[0].InterfaceName)
+	}
+	if got[0].SwIfIndex == 0 {
+		t.Fatal("SwIfIndex = 0, want > 0")
+	}
+	if got[0].L2Address == [6]uint8{} {
+		t.Fatal("expected non-zero L2Address on materialized late interface")
+	}
+}

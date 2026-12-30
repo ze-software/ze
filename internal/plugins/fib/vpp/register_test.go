@@ -4,21 +4,31 @@
 package fibvpp
 
 import (
+	"context"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"go.fd.io/govpp/binapi/fib"
+	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/mpls"
 	"go.fd.io/govpp/binapi/sr"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/replay"
+	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -399,5 +409,255 @@ func TestFibVPPValidationAcceptsBatchingAndRefusesOutOfRange(t *testing.T) {
 		if _, _, startErr := parseFibVPPSections(sections); startErr == nil || startErr.Error() != err.Error() {
 			t.Errorf("start refuses %s=%s with %v, validation with %v", tc.leaf, tc.val, startErr, err)
 		}
+	}
+}
+
+func openAdoptedTestWriter(t *testing.T, ch *testChannel, marks *adoptedMarks) *fibVPP {
+	t.Helper()
+	ch.fibSources = []fib.FibSource{{ID: testRouteSourceID, Priority: fibSourcePriority, Name: fibSourceName}}
+	ch.ipTables = bothFamilies()
+	f, err := openFibVPPWriterOnWithMarks(newWriterChannel(ch, stillConnected), 0, nil, nil, nil, marks)
+	if err != nil {
+		t.Fatalf("openFibVPPWriterOnWithMarks: %v", err)
+	}
+	return f
+}
+
+func routeDeletesMatching(ch *testChannel, from int) []ipRouteKey {
+	var out []ipRouteKey
+	for _, msg := range ch.requests[from:] {
+		req, ok := msg.(*ip.IPRouteAddDelV2)
+		if !ok || req.IsAdd {
+			continue
+		}
+		prefix, err := fromVPPPrefix(req.Route.Prefix)
+		if err != nil {
+			continue
+		}
+		out = append(out, ipRouteKey{table: req.Route.TableID, prefix: prefix})
+	}
+	return out
+}
+
+// VALIDATES: D-7, C-5 -- on vpp/adopted, fib-vpp opens the replacement writer
+// from the retired writer's in-memory marks without sending ip_route_v2_dump
+// or MplsRouteDump, and emits a targeted system-rib replay request.
+func TestAdoptedReplaysWithoutDump(t *testing.T) {
+	p := &tableProbe{t: t, bus: &syncBus{}, tables: make(chan uint32, 8)}
+	previousBus := eventBusPtr.Load()
+	setFibVPPEventBus(p.bus)
+	t.Cleanup(func() { eventBusPtr.Store(previousBus) })
+
+	replays := make(chan uint64, 8)
+	t.Cleanup(sysribevents.ReplayRequest.Subscribe(p.bus, func(req *replay.Request) {
+		if req != nil {
+			replays <- req.ReplayID
+		}
+	}))
+
+	initialCh := &testChannel{}
+	adoptedCh := &testChannel{}
+	var opened []*fibVPP
+	var mu sync.Mutex
+	// Openers record writers directly so runFibVPPWithOpeners drives the full
+	// plugin lifecycle without touching real VPP.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	p.ctx = ctx
+	pluginEnd, engineEnd := net.Pipe()
+	p.mux = rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd))
+	exited := make(chan int, 1)
+	go func() {
+		exited <- runFibVPPWithOpeners(pluginEnd,
+			func(_ *vppcomp.Connector, _ uint32, _ srv6StateStore, _ *atomic.Pointer[srv6LocatorConfig]) (*fibVPP, error) {
+				f := openAdoptedTestWriter(t, initialCh, nil)
+				f.processEvent(makeBatch(mainRoute(routeaction.Add, "198.51.100.0/24")))
+				mu.Lock()
+				opened = append(opened, f)
+				mu.Unlock()
+				p.tables <- 0
+				return f, nil
+			},
+			func(_ *vppcomp.Connector, _ uint32, _ srv6StateStore, _ *atomic.Pointer[srv6LocatorConfig], marks *adoptedMarks) (*fibVPP, error) {
+				f := openAdoptedTestWriter(t, adoptedCh, marks)
+				mu.Lock()
+				opened = append(opened, f)
+				mu.Unlock()
+				p.tables <- 1
+				return f, nil
+			},
+			nil,
+		)
+	}()
+	var stopOnce sync.Once
+	stopPlugin := func() {
+		stopOnce.Do(func() {
+			_ = p.mux.Close()
+			_ = engineEnd.Close()
+			select {
+			case <-exited:
+			case <-time.After(5 * time.Second):
+				t.Error("fib-vpp did not exit cleanly")
+			}
+			cancel()
+		})
+	}
+	t.Cleanup(stopPlugin)
+
+	p.answer(rpc.MethodDeclareRegistration)
+	p.call("ze-plugin-callback:configure", rpc.ConfigureInput{Sections: reloadSections(t, nil, fibTree(nil))})
+	p.answer("ze-plugin-engine:declare-capabilities")
+	p.call("ze-plugin-callback:share-registry", nil)
+	p.answer("ze-plugin-engine:ready")
+	p.requireTable("initial boot", 0)
+	<-replays
+
+	if _, err := p.bus.Emit(vppevents.Namespace, vppevents.EventAdopted, ""); err != nil {
+		t.Fatalf("emit EventAdopted: %v", err)
+	}
+	p.requireTable("vpp/adopted", 1)
+	tok := <-replays
+	if tok == 0 || tok == replay.Broadcast {
+		t.Fatalf("adopted writer replay token = %d, want non-zero non-broadcast token", tok)
+	}
+	// Stop the plugin before inspecting writer internals and requests so the
+	// background requestLabelReplay path has drained cleanly under -race.
+	stopPlugin()
+	for _, msg := range adoptedCh.snapshotRequests() {
+		if _, ok := msg.(*ip.IPRouteV2Dump); ok {
+			t.Fatal("vpp/adopted writer issued ip_route_v2_dump")
+		}
+		if _, ok := msg.(*mpls.MplsRouteDump); ok {
+			t.Fatal("vpp/adopted writer issued MplsRouteDump")
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(opened) != 2 || !opened[1].routes.claim(staleKey(0, "198.51.100.0/24")) {
+		t.Fatal("adopting writer did not inherit retired writer's installed IP route in stale set")
+	}
+}
+
+// VALIDATES: D-7, AC-31 -- an IP route withdrawn from sysrib while VPP is
+// fenced is deleted during the adoption sweep, while re-announced routes stay.
+func TestAdoptedSweepsRouteWithdrawnWhileFenced(t *testing.T) {
+	retiredCh := &testChannel{}
+	retired := openAdoptedTestWriter(t, retiredCh, nil)
+	retired.processEvent(makeBatch(
+		mainRoute(routeaction.Add, "192.0.2.0/24"),
+		mainRoute(routeaction.Add, "198.51.100.0/24"),
+	))
+
+	marks := retired.snapshotAdoptedMarks()
+	adoptedCh := &testChannel{}
+	adopting := openAdoptedTestWriter(t, adoptedCh, &marks)
+	adopting.processEvent(makeBatch(mainRoute(routeaction.Add, "192.0.2.0/24")))
+
+	before := len(adoptedCh.requests)
+	adopting.sweepStaleRoutes()
+	assert.Equal(t, []ipRouteKey{staleKey(0, "198.51.100.0/24")}, routeDeletesMatching(adoptedCh, before))
+}
+
+// VALIDATES: D-7, AC-31 -- a labeled route and push FEC withdrawn while VPP is
+// fenced are swept on vpp/adopted without MPLS or IP route dumps.
+func TestAdoptedSweepsLabeledRouteAndPush(t *testing.T) {
+	retiredCh := &testChannel{}
+	retired := openAdoptedTestWriter(t, retiredCh, nil)
+	kept := incomingChange{
+		Action:  routeaction.Add,
+		TableID: testMainTable,
+		Prefix:  netip.MustParsePrefix("203.0.113.0/24"),
+		NextHop: netip.MustParseAddr("192.0.2.1"),
+		Labels:  []uint32{100},
+	}
+	withdrawn := incomingChange{
+		Action:  routeaction.Add,
+		TableID: testMainTable,
+		Prefix:  netip.MustParsePrefix("198.51.100.0/24"),
+		NextHop: netip.MustParseAddr("192.0.2.2"),
+		Labels:  []uint32{200},
+	}
+	retired.processEvent(makeBatch(kept, withdrawn))
+
+	marks := retired.snapshotAdoptedMarks()
+	adoptedCh := &testChannel{}
+	adopting := openAdoptedTestWriter(t, adoptedCh, &marks)
+	adopting.processEvent(makeBatch(kept))
+
+	before := len(adoptedCh.requests)
+	adopting.sweepStaleRoutes()
+	assert.Equal(t, []ipRouteKey{staleKey(0, "198.51.100.0/24")}, routeDeletesMatching(adoptedCh, before))
+}
+
+// VALIDATES: D-4, P-1 -- fib-vpp recovery stays pending until sysrib emits
+// matching system-rib/replay-complete AND runBatchLoop drains queued routes,
+// ignoring foreign tokens and holding recovery open on failureUnanswered (but
+// not failureRefused).
+func TestFibVPPRecoveryWaitsForReplayCompleteAndDrain(t *testing.T) {
+	bus := &syncBus{}
+	previousBus := eventBusPtr.Load()
+	setFibVPPEventBus(bus)
+	t.Cleanup(func() { eventBusPtr.Store(previousBus) })
+
+	f := newFibVPP(&mockBackend{})
+	batchCfg := newAtomicBatchConfig(batchConfig{size: 8, intervalMs: 50})
+	f.batcher = newRouteBatcher(batchCfg)
+
+	if pending, _ := f.recoveryPending(); !pending {
+		t.Fatal("recoveryPending = false before replay-complete, want true")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.run(ctx, false)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	// Foreign token must NOT complete recovery.
+	f.handleReplayComplete(&replay.Request{ReplayID: f.sysribReplayToken + 99})
+	time.Sleep(25 * time.Millisecond)
+	if pending, _ := f.recoveryPending(); !pending {
+		t.Fatal("foreign replay-complete settled recovery prematurely")
+	}
+
+	// Queue a route in batcher then deliver matching replay-complete:
+	// drainAllQueued inside runBatchLoop installs it before replayCompleted=true.
+	f.enqueueEvent(makeBatch(mainRoute(routeaction.Add, "192.0.2.0/24")))
+	f.handleReplayComplete(&replay.Request{ReplayID: f.sysribReplayToken})
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if pending, _ := f.recoveryPending(); !pending {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pending, detail := f.recoveryPending(); pending {
+		t.Fatalf("recoveryPending still true after matching replay-complete: %s", detail)
+	}
+	f.mu.RLock()
+	_, installed := f.installed[srv6RouteKey{table: 0, prefix: netip.MustParsePrefix("192.0.2.0/24")}]
+	f.mu.RUnlock()
+	if !installed {
+		t.Fatal("queued route was not drained before replayCompleted settled")
+	}
+
+	// failureUnanswered holds recovery open; failureRefused does not.
+	unansKey := srv6RouteKey{table: 0, prefix: netip.MustParsePrefix("198.51.100.0/24")}
+	f.mu.Lock()
+	f.routeFailures = map[srv6RouteKey]routeFailure{unansKey: {reason: failureUnanswered}}
+	f.mu.Unlock()
+	if pending, _ := f.recoveryPending(); !pending {
+		t.Fatal("failureUnanswered did not hold recovery open")
+	}
+	f.mu.Lock()
+	f.routeFailures[unansKey] = routeFailure{reason: failureRefused}
+	f.mu.Unlock()
+	if pending, detail := f.recoveryPending(); pending {
+		t.Fatalf("failureRefused should not hold recovery open, got: %s", detail)
 	}
 }

@@ -488,6 +488,7 @@ func newEngineForTableSet(t *transport.Transport, instance string, table uint32,
 	e.installFloodHandlers()
 	t.OnCircuitDown(e.onCircuitDown)
 	t.OnCircuitUp(e.onCircuitUp)
+	t.OnCircuitMoved(e.onCircuitMoved)
 	return e, nil
 }
 

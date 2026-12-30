@@ -57,6 +57,14 @@ type linuxBackend struct{}
 // NewBackend returns the Linux AF_PACKET/SOCK_RAW backend.
 func NewBackend() Backend { return linuxBackend{} }
 
+// ResolveControlIndex resolves the current Linux control-plane ifindex for name
+// via the shared iface resolver. Used by the transport to detect when a
+// recreated LCP TAP or OS interface received a new kernel ifindex while the
+// circuit is already open.
+func (linuxBackend) ResolveControlIndex(name string) (int, error) {
+	return resolveControlIndex(name)
+}
+
 func (linuxBackend) OpenCircuit(name string) (CircuitHandle, error) {
 	ifindex, hwaddr, mtu, err := resolveInterface(name)
 	if err != nil {
@@ -269,12 +277,10 @@ func joinMulticast(fd, ifindex int, mac [MACLen]byte) error {
 	return unix.SetsockoptPacketMreq(fd, unix.SOL_PACKET, unix.PACKET_ADD_MEMBERSHIP, &mreq)
 }
 
-// resolveInterface resolves a logical IS-IS interface name to its Linux
-// control-plane index, operational MAC, and MTU via the shared iface resolver.
-// On a non-kernel backend such as VPP, ResolveLinuxControl returns the LCP TAP
-// Linux ifindex in Ze's network namespace (refusing cleanly when no LCP pair
-// exists), while Resolve supplies the operational MAC and MTU.
-func resolveInterface(name string) (ifindex int, hwaddr [MACLen]byte, mtu int, err error) {
+// resolveControlIndex resolves the Linux control-plane ifindex for name via
+// the shared iface resolver, ensuring the default iface backend is loaded first
+// for IS-IS-only configs that carry no interface{} block.
+func resolveControlIndex(name string) (int, error) {
 	// An IS-IS-only config has no interface{} block, and the iface component
 	// loads its backend from THAT block alone (register.go OnConfigure). Without
 	// one, iface.ResolveLinuxControl fails "iface: no backend loaded" and every
@@ -284,11 +290,24 @@ func resolveInterface(name string) (ifindex int, hwaddr [MACLen]byte, mtu int, e
 	// one, so `interface { backend vpp }` still wins. OSPF resolves the same way
 	// (internal/plugins/ospf/transport/backend_linux.go resolveOSPFInterface).
 	if eerr := ensureIfaceBackend(); eerr != nil {
-		return 0, hwaddr, 0, fmt.Errorf("isis/transport: interface %s: %w", name, eerr)
+		return 0, fmt.Errorf("isis/transport: interface %s: %w", name, eerr)
 	}
 	dev, derr := iface.ResolveLinuxControl(name)
 	if derr != nil {
-		return 0, hwaddr, 0, fmt.Errorf("isis/transport: resolve %s: %w", name, derr)
+		return 0, fmt.Errorf("isis/transport: resolve %s: %w", name, derr)
+	}
+	return dev.Index, nil
+}
+
+// resolveInterface resolves a logical IS-IS interface name to its Linux
+// control-plane index, operational MAC, and MTU via the shared iface resolver.
+// On a non-kernel backend such as VPP, ResolveLinuxControl returns the LCP TAP
+// Linux ifindex in Ze's network namespace (refusing cleanly when no LCP pair
+// exists), while Resolve supplies the operational MAC and MTU.
+func resolveInterface(name string) (ifindex int, hwaddr [MACLen]byte, mtu int, err error) {
+	idx, err := resolveControlIndex(name)
+	if err != nil {
+		return 0, hwaddr, 0, err
 	}
 	b, rerr := iface.Resolve(name)
 	if rerr != nil {
@@ -304,7 +323,7 @@ func resolveInterface(name string) (ifindex int, hwaddr [MACLen]byte, mtu int, e
 		}
 		copy(hwaddr[:], mac)
 	}
-	return dev.Index, hwaddr, b.MTU, nil
+	return idx, hwaddr, b.MTU, nil
 }
 
 func closeFD(fd int) {

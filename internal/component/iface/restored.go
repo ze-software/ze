@@ -300,9 +300,11 @@ func FollowDataplaneRestored(bus ze.EventBus, work func()) *RestoreFollower {
 	})
 	unsubConnected := bus.Subscribe(vppevents.Namespace, vppevents.EventConnected, onEvent)
 	unsubReconnected := bus.Subscribe(vppevents.Namespace, vppevents.EventReconnected, onEvent)
+	unsubAdopted := bus.Subscribe(vppevents.Namespace, vppevents.EventAdopted, onEvent)
 	f.drop = func() {
 		unsubConnected()
 		unsubReconnected()
+		unsubAdopted()
 		restoredFollowers.mu.Lock()
 		delete(restoredFollowers.notify, id)
 		restoredFollowers.mu.Unlock()

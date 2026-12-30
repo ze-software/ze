@@ -812,8 +812,12 @@ const ldpInterfaceRetry = 5 * time.Second
 // the attempt failed, so an operator can tell a missing device from a missing
 // iface backend.
 func waitForInterface(ctx context.Context, log *slog.Logger, ifName string, retry time.Duration) *net.Interface {
-	events, cancelSub := iface.Subscribe(ifName)
+	events, cancelSub := subscribeDiscovery(ifName)
 	defer cancelSub()
+	return waitForInterfaceEvents(ctx, log, ifName, retry, events)
+}
+
+func waitForInterfaceEvents(ctx context.Context, log *slog.Logger, ifName string, retry time.Duration, events <-chan iface.LinkEvent) *net.Interface {
 	warned := false
 	for {
 		ifi, err := resolveDiscoveryInterface(ifName)
@@ -832,12 +836,27 @@ func waitForInterface(ctx context.Context, log *slog.Logger, ifName string, retr
 		case <-ctx.Done():
 			timer.Stop()
 			return nil
-		case <-events:
+		case _, ok := <-events:
+			if !ok {
+				events = nil
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return nil
+				case <-timer.C:
+				}
+				continue
+			}
 			timer.Stop()
 		case <-timer.C:
 		}
 	}
 }
+
+// subscribeDiscovery subscribes to interface link events for Basic Discovery.
+// It is a package var so tests can drive link events into discoverOnInterface
+// without netlink or EventBus wiring.
+var subscribeDiscovery = iface.Subscribe
 
 // lookupDiscoveryInterface overrides net.InterfaceByName in unit tests so
 // control-plane resolution tests can verify the resolved Linux device name
@@ -880,49 +899,11 @@ var listenDiscovery = func(ifi *net.Interface, addr *net.UDPAddr) (*net.UDPConn,
 	return net.ListenMulticastUDP("udp4", ifi, addr)
 }
 
-// discoverOnInterface sends and receives multicast Hellos on a single interface
-// (ifName ""), the system-assigned multicast interface).
-func discoverOnInterface(ctx context.Context, log *slog.Logger, cfg ldpConfig, lsrID [4]byte, ifName string, adjTable *AdjacencyTable, onAdjHello func(*Adjacency)) {
-	multicastAddr := &net.UDPAddr{
-		IP:   net.IPv4(224, 0, 0, 2),
-		Port: ldpHelloPort,
-	}
-
-	var ifi *net.Interface
-	if ifName != "" {
-		// An LDP interface may not exist (or be up) yet at startup, and can flap;
-		// retry until it appears rather than abandoning discovery for its lifetime.
-		ifi = waitForInterface(ctx, log, ifName, ldpInterfaceRetry)
-		if ifi == nil {
-			return // context canceled before the interface appeared
-		}
-	}
-
+func openDiscoverySocket(log *slog.Logger, ifi *net.Interface, multicastAddr *net.UDPAddr, ifName string) (*net.UDPConn, error) {
 	udpConn, err := listenDiscovery(ifi, multicastAddr)
 	if err != nil {
-		log.Error("ldp: failed to listen on multicast", "interface", ifName, "error", err)
-		return
+		return nil, err
 	}
-	// closeConn is idempotent: the ctx-cancel path closes the socket to unblock the
-	// reader promptly, and this defer is a harmless backstop for every other path.
-	var closeOnce sync.Once
-	closeConn := func() {
-		closeOnce.Do(func() {
-			// refuse-by-default: guards readDiscovery -- discovery is stopping, so nobody can act on a failed close, and readDiscovery's one-second read deadline still ends the reader on the canceled ctx
-			if err := udpConn.Close(); err != nil {
-				log.Debug("ldp: UDP close error", "interface", ifName, "error", err)
-			}
-		})
-	}
-	defer closeConn()
-
-	// helloSend is this interface's Hello send record. Its warning is cleared
-	// when discovery here ends, and so is the interface's discard record, which
-	// keeps both bounded by the configured interfaces.
-	helloSend := newHelloSendHealth(ifName)
-	defer helloSend.stop(log)
-	defer adjTable.discards.forget(ifName)
-
 	// Pin multicast egress to this link and use TTL 1 (RFC 5036 Section 2.4.1:
 	// Basic Discovery Hellos are link-scoped), so Hellos leave on the LDP
 	// interface rather than the system-default multicast interface.
@@ -936,6 +917,67 @@ func discoverOnInterface(ctx context.Context, log *slog.Logger, cfg ldpConfig, l
 			log.Debug("ldp: cannot set multicast TTL", "interface", ifName, "error", err)
 		}
 	}
+	return udpConn, nil
+}
+
+func closeDiscoveryConn(log *slog.Logger, conn *net.UDPConn, ifName string) {
+	if conn == nil {
+		return
+	}
+	err := conn.Close()
+	if err == nil {
+		return
+	}
+	if errors.Is(err, net.ErrClosed) {
+		return
+	}
+	// refuse-by-default: guards readDiscovery -- discovery is stopping or moving to a replacement socket, so nobody can act on a failed close, and readDiscovery's one-second read deadline still ends the reader on a canceled ctx
+	log.Debug("ldp: UDP close error", "interface", ifName, "error", err)
+}
+
+// discoverOnInterface sends and receives multicast Hellos on a single interface
+// (ifName ""), the system-assigned multicast interface). For a named interface
+// it keeps subscribeDiscovery active for its lifetime so a recreated control
+// device (such as a VPP LCP TAP after a VPP restart) rebinds to a new
+// multicast socket on the new kernel ifindex before closing the old one,
+// leaving adjacencies and established sessions untouched.
+func discoverOnInterface(ctx context.Context, log *slog.Logger, cfg ldpConfig, lsrID [4]byte, ifName string, adjTable *AdjacencyTable, onAdjHello func(*Adjacency)) {
+	multicastAddr := &net.UDPAddr{
+		IP:   net.IPv4(224, 0, 0, 2),
+		Port: ldpHelloPort,
+	}
+
+	var (
+		ifi            *net.Interface
+		events         <-chan iface.LinkEvent
+		currentIfIndex int
+	)
+	if ifName != "" {
+		var cancelSub func()
+		events, cancelSub = subscribeDiscovery(ifName)
+		defer cancelSub()
+		// An LDP interface may not exist (or be up) yet at startup, and can flap;
+		// retry until it appears rather than abandoning discovery for its lifetime.
+		ifi = waitForInterfaceEvents(ctx, log, ifName, ldpInterfaceRetry, events)
+		if ifi == nil {
+			return // context canceled before the interface appeared
+		}
+		currentIfIndex = ifi.Index
+	}
+
+	udpConn, err := openDiscoverySocket(log, ifi, multicastAddr, ifName)
+	if err != nil {
+		log.Error("ldp: failed to listen on multicast", "interface", ifName, "error", err)
+		return
+	}
+	defer func() { closeDiscoveryConn(log, udpConn, ifName) }()
+
+	// helloSend is this interface's Hello send record. Its warning is cleared
+	// when discovery here ends, and so is the interface's discard record, which
+	// keeps both bounded by the configured interfaces.
+	helloSend := newHelloSendHealth(ifName)
+	defer helloSend.stop(log)
+	defer adjTable.discards.forget(ifName)
 
 	helloTicker := time.NewTicker(cfg.HelloInterval)
 	defer helloTicker.Stop()
@@ -956,17 +998,93 @@ func discoverOnInterface(ctx context.Context, log *slog.Logger, cfg ldpConfig, l
 	readerDone := make(chan struct{})
 	go readDiscoveryLoop(ctx, udpConn, lsrID, ifName, adjTable, onAdjHello, log, readerDone)
 
+	var rebindC <-chan time.Time
+	if ifName != "" {
+		rebindTicker := time.NewTicker(ldpInterfaceRetry)
+		defer rebindTicker.Stop()
+		rebindC = rebindTicker.C
+	}
+
+	rebindWarned := false
+	rebind := func() {
+		if ctx.Err() != nil {
+			return
+		}
+		newIfi, rerr := resolveDiscoveryInterface(ifName)
+		if rerr != nil {
+			if rebindWarned {
+				log.Debug("ldp: discovery rebind resolve still failing, keeping existing socket",
+					"interface", ifName, "ifindex", currentIfIndex, "error", rerr)
+			} else {
+				log.Warn("ldp: discovery control device not available during rebind, keeping existing socket and retrying",
+					"code", codeDoctorLDPPortUnavailable, "interface", ifName, "ifindex", currentIfIndex, "error", rerr, "fix", ifaceReadFix(rerr, ifName))
+				rebindWarned = true
+			}
+			return
+		}
+		rebindWarned = false
+		if newIfi.Index <= 0 {
+			log.Debug("ldp: discovery rebind resolved invalid ifindex, keeping existing socket",
+				"interface", ifName, "ifindex", currentIfIndex, "resolved-ifindex", newIfi.Index)
+			return
+		}
+		if newIfi.Index == currentIfIndex {
+			return
+		}
+
+		newConn, lerr := openDiscoverySocket(log, newIfi, multicastAddr, ifName)
+		if lerr != nil {
+			log.Warn("ldp: discovery rebind failed to open new socket, keeping existing socket",
+				"code", codeDoctorLDPPortUnavailable, "interface", ifName, "old-ifindex", currentIfIndex, "new-ifindex", newIfi.Index, "error", lerr)
+			return
+		}
+
+		oldConn := udpConn
+		oldReaderDone := readerDone
+		oldIfIndex := currentIfIndex
+
+		newReaderDone := make(chan struct{})
+		go readDiscoveryLoop(ctx, newConn, lsrID, ifName, adjTable, onAdjHello, log, newReaderDone)
+
+		udpConn = newConn
+		readerDone = newReaderDone
+		currentIfIndex = newIfi.Index
+
+		// Close the old socket only after the replacement socket and reader are
+		// running, then join the old reader so neither goroutine nor fd leaks.
+		closeDiscoveryConn(log, oldConn, ifName)
+		<-oldReaderDone
+
+		log.Info("ldp: discovery rebound to moved control device",
+			"interface", ifName, "device", newIfi.Name, "old-ifindex", oldIfIndex, "new-ifindex", currentIfIndex)
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			// Close the socket to unblock a blocked ReadFromUDP immediately, then
 			// wait for the reader to exit so neither the goroutine nor the socket
 			// leaks across a config reload / shutdown.
-			closeConn()
+			closeDiscoveryConn(log, udpConn, ifName)
 			<-readerDone
 			return
 		case <-helloTicker.C:
 			helloSend.observe(log, sendHello(udpConn, multicastAddr, lsrID, cfg))
+		case ev, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			switch ev.Kind {
+			case iface.LinkAppeared, iface.LinkUp:
+				rebind()
+			case iface.LinkDown:
+				// D-8: a link down changes nothing in LDP; Hello hold timers and session keepalives govern teardown.
+			default:
+				// Open set of link event kinds; ignore unknown kinds without disturbing discovery.
+			}
+		case <-rebindC:
+			rebind()
 		}
 	}
 }

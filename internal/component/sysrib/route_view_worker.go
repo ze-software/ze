@@ -4,12 +4,14 @@
 package sysrib
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/netip"
+	"slices"
 	"sync"
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
@@ -345,6 +347,8 @@ func (client *routeViewClient) HandleEvent(event string) error {
 	}
 }
 
+const routeViewReplayQueueMax = 64
+
 func (client *routeViewClient) handleSysRIBEvent(envelope rpc.EventEnvelope) error {
 	if envelope.Event != sysribevents.EventReplayRequest {
 		return routeViewRefusal("The system RIB received an unknown event", "Only replay requests can trigger a system replay", "ze request reload")
@@ -353,15 +357,18 @@ func (client *routeViewClient) handleSysRIBEvent(envelope rpc.EventEnvelope) err
 	if err := json.Unmarshal(envelope.Payload, &request); err != nil {
 		return err
 	}
-	if request.ReplayID != replay.Broadcast {
-		return routeViewRefusal("The system replay request is not a broadcast replay", "The system RIB only accepts the full-table broadcast identity", "ze request reload")
+	if request.ReplayID == 0 {
+		return routeViewRefusal("The system replay request identity is zero", "A system replay request requires a non-zero identity", "ze request reload")
 	}
 	client.mu.Lock()
 	defer client.mu.Unlock()
 	if client.failure != nil {
 		return client.failure
 	}
-	revision := client.replays[request.ReplayID]
+	revision, queued := client.replays[request.ReplayID]
+	if !queued && len(client.replays) >= routeViewReplayQueueMax {
+		return routeViewRefusal("The system replay queue is full", "At most 64 pending replay requests can wait at once", "ze request reload")
+	}
 	if revision == math.MaxUint64 {
 		return routeViewRefusal("The system replay request identity is exhausted", "A new request cannot replace the last retained replay safely", "ze request reload")
 	}
@@ -395,13 +402,19 @@ func (worker *routeViewWorker) replay(ctx context.Context) error {
 	if len(requests) == 0 {
 		return nil
 	}
+	slices.SortFunc(requests, func(a, b routeViewReplayRequest) int {
+		return cmp.Compare(a.identity, b.identity)
+	})
 	if worker.local != nil {
 		if err := worker.applyLocal(ctx, worker.local.takeKeys(nil)); err != nil {
 			return err
 		}
 	}
+	if err := worker.publish(ctx, worker.client.rib.replayChanges(), replay.Broadcast); err != nil {
+		return err
+	}
 	for _, request := range requests {
-		if err := worker.publish(ctx, worker.client.rib.replayChanges(), request.identity); err != nil {
+		if err := worker.publishReplayComplete(ctx, request.identity); err != nil {
 			return err
 		}
 		worker.client.mu.Lock()

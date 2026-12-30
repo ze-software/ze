@@ -67,8 +67,9 @@ type ipRouteKey struct {
 // and the record of the routes a previous writer left under it. Safe for
 // concurrent use: mu guards the stale set and the failures.
 type routeSource struct {
-	ch api.Channel
-	id uint8
+	ch            api.Channel
+	id            uint8
+	beginLongRead func(name string) func()
 	// priority is the one VPP holds the source at. VPP never changes it, so a
 	// source an older Ze registered keeps the older one until VPP restarts. Set
 	// when the source is opened, then read only.
@@ -200,6 +201,10 @@ func (s *routeSource) purgeTable(table uint32) {
 // doctor check: a partial mark would let the sweep act on part of what a
 // previous run left and report the rest as gone.
 func (s *routeSource) markStale() {
+	if s.beginLongRead != nil {
+		end := s.beginLongRead("fib-vpp-mark-stale")
+		defer end()
+	}
 	keys, err := s.dumpRoutes()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -216,6 +221,19 @@ func (s *routeSource) markStale() {
 		s.stale[k] = struct{}{}
 	}
 	logger().Info("fib-vpp: IP routes left in VPP by a previous run", "count", len(s.stale))
+}
+
+// markStaleKeys seeds stale IP routes directly from the retired writer's
+// in-memory ownership records on form (1) adoption without dumping VPP (D-7, C-5).
+func (s *routeSource) markStaleKeys(keys []ipRouteKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dumpErr = nil
+	s.stale = make(map[ipRouteKey]struct{}, len(keys))
+	for _, k := range keys {
+		s.stale[k] = struct{}{}
+	}
+	logger().Info("fib-vpp: IP routes retained from previous writer for adoption", "count", len(s.stale))
 }
 
 // dumpRoutes lists every route this source contributes to, in every IPv4

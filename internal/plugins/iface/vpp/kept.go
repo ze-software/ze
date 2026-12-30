@@ -166,6 +166,11 @@ func sameAddress(a, b ip_types.Address) bool {
 	return leftErr == nil && rightErr == nil && left == right
 }
 
+func (b *vppBackendImpl) isLiveBackend() bool {
+	live := liveBackend.Load()
+	return live != nil && live.backendState == b.backendState
+}
+
 // recordMade remembers that Ze made the interface called name.
 func (b *vppBackendImpl) recordMade(name string) {
 	b.delMu.Lock()
@@ -174,6 +179,22 @@ func (b *vppBackendImpl) recordMade(name string) {
 		b.made = make(map[string]struct{})
 	}
 	b.made[name] = struct{}{}
+	if b.isLiveBackend() {
+		createdRecoveryTracker.mu.Lock()
+		createdRecoveryTracker.names[name] = struct{}{}
+		createdRecoveryTracker.mu.Unlock()
+	}
+}
+
+// forgetMadeLocked drops name from b.made and createdRecoveryTracker. The
+// caller MUST hold b.delMu.
+func (b *vppBackendImpl) forgetMadeLocked(name string) {
+	delete(b.made, name)
+	if b.isLiveBackend() {
+		createdRecoveryTracker.mu.Lock()
+		delete(createdRecoveryTracker.names, name)
+		createdRecoveryTracker.mu.Unlock()
+	}
 }
 
 // madeByZe reports whether Ze, this one or an earlier one, made the interface
@@ -193,7 +214,7 @@ func (b *vppBackendImpl) forgetDeleted(idx interface_types.InterfaceIndex, subs 
 		raw := uint32(gone)
 		b.hostSides.forget(gone) // VPP deletes the pair of an interface with it.
 		if name, known := b.names.lookupName(raw); known {
-			delete(b.made, name)
+			b.forgetMadeLocked(name)
 			delete(b.deleters, name)
 			if b.bridgeBVIs[gone] == name {
 				delete(b.bridgeDomains, name)

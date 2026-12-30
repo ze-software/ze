@@ -43,14 +43,28 @@ func routeViewPublishHandler(host *pluginserver.Server, ctx context.Context, own
 	if err := routeViewDecode(params, &input); err != nil {
 		return nil, err
 	}
-	batch, err := routeViewDecodeOutputBatch(input.Batch)
+	publication, err := routeViewDecodePublishInput(input)
 	if err != nil {
 		return nil, err
 	}
 	if host == nil {
 		return nil, routeViewRefusal("The daemon forwarding event bus is unavailable", "This publication cannot be delivered or cleaned up", "Call ze-sysrib:route-view-publish on the authenticated daemon connection")
 	}
-	return routeViews.publish(ctx, owner, routeViewPublication{Session: input.Session, Cursor: input.Cursor, Operation: input.Operation, Batch: batch}, host)
+	return routeViews.publish(ctx, owner, publication, host)
+}
+
+func routeViewDecodePublishInput(input rpc.RouteViewPublishInput) (routeViewPublication, error) {
+	if input.ReplayComplete != 0 {
+		if len(bytes.TrimSpace(input.Batch)) > 0 {
+			return routeViewPublication{}, routeViewRefusal("Routing publication carries both batch and replay-complete", "Replay completion is published without a forwarding batch", routeViewOutputFix)
+		}
+		return routeViewPublication{Session: input.Session, Cursor: input.Cursor, Operation: input.Operation, ReplayComplete: input.ReplayComplete}, nil
+	}
+	batch, err := routeViewDecodeOutputBatch(input.Batch)
+	if err != nil {
+		return routeViewPublication{}, err
+	}
+	return routeViewPublication{Session: input.Session, Cursor: input.Cursor, Operation: input.Operation, Batch: batch}, nil
 }
 
 func routeViewPublishNative(host *pluginserver.Server, ctx context.Context, owner *process.Process, input any) (any, error) {

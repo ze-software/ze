@@ -6,11 +6,14 @@
 package ifacevpp
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,11 +28,13 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/core/events"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -44,20 +49,28 @@ var errIfacevppStartmonitorRequiresNonNilEvent = errors.New("ifacevpp: StartMoni
 // start to release the subscription and drain the goroutine. stop is safe to
 // call multiple times.
 type monitor struct {
-	b                 *vppBackendImpl
-	eventBus          ze.EventBus
-	sub               api.SubscriptionCtx
-	notif             chan api.Message
-	dadSub            api.SubscriptionCtx
-	dadNotif          chan api.Message
-	dupCh             chan dadKey
-	dupDone           chan struct{}
-	stopped           chan struct{}
-	done              chan struct{}
-	stopOnce          sync.Once
-	replay            chan struct{} // Depth one: simultaneous requests coalesce.
-	unsubscribeReplay func()
-	unsubscribeDown   func()
+	b                    *vppBackendImpl
+	eventBus             ze.EventBus
+	subMu                sync.Mutex
+	ownedCh              api.Channel
+	sub                  api.SubscriptionCtx
+	notif                chan api.Message
+	dadSub               api.SubscriptionCtx
+	dadNotif             chan api.Message
+	dupCh                chan dadKey
+	dupDone              chan struct{}
+	stopped              chan struct{}
+	done                 chan struct{}
+	stopOnce             sync.Once
+	replay               chan struct{} // Depth one: simultaneous requests coalesce.
+	withdrawnCh          chan struct{}
+	recoveredCh          chan struct{}
+	adoptedCh            chan struct{}
+	unsubscribeReplay    func()
+	unsubscribeDown      func()
+	unsubscribeWithdrawn func()
+	unsubscribeRecovered func()
+	unsubscribeAdopted   func()
 	// seenUpMu guards seenUp, which records interfaces observed admin up so
 	// handleEvent only suppresses pre-SetAdminUp creation down events while
 	// LinkHold is enabled, never genuine down transitions of links that were up.
@@ -304,14 +317,17 @@ func (b *vppBackendImpl) startMonitor(eb ze.EventBus) error {
 	}
 
 	m := &monitor{
-		b:         b,
-		eventBus:  eb,
-		notif:     make(chan api.Message, 64),
-		stopped:   make(chan struct{}),
-		done:      make(chan struct{}),
-		replay:    make(chan struct{}, 1),
-		seenUp:    make(map[uint32]bool),
-		addresses: make(map[addressKey]addrEventPayload),
+		b:           b,
+		eventBus:    eb,
+		notif:       make(chan api.Message, 64),
+		stopped:     make(chan struct{}),
+		done:        make(chan struct{}),
+		replay:      make(chan struct{}, 1),
+		withdrawnCh: make(chan struct{}, 1),
+		recoveredCh: make(chan struct{}, 1),
+		adoptedCh:   make(chan struct{}, 1),
+		seenUp:      make(map[uint32]bool),
+		addresses:   make(map[addressKey]addrEventPayload),
 	}
 	b.names.forgetReleased()
 	sub, err := b.ch.SubscribeNotification(m.notif, &interfaces.SwInterfaceEvent{})
@@ -351,6 +367,15 @@ func (b *vppBackendImpl) startMonitor(eb ze.EventBus) error {
 	pendingUps := m.collectMissedUpsLocked(details)
 	m.unsubscribeReplay = ifaceevents.AddressReplayRequest.Subscribe(eb, m.requestReplay)
 	m.unsubscribeDown = b.linkHold().RegisterTerminalDownListener(m.handleTerminalDown)
+	m.unsubscribeWithdrawn = eb.Subscribe(vppevents.Namespace, vppevents.EventWithdrawn, events.AsString(func(_ string) {
+		m.signalWake(m.withdrawnCh)
+	}))
+	m.unsubscribeRecovered = eb.Subscribe(vppevents.Namespace, vppevents.EventRecovered, events.AsString(func(_ string) {
+		m.signalWake(m.recoveredCh)
+	}))
+	m.unsubscribeAdopted = eb.Subscribe(vppevents.Namespace, vppevents.EventAdopted, events.AsString(func(_ string) {
+		m.signalWake(m.adoptedCh)
+	}))
 	m.startDAD()
 	b.mon = m
 
@@ -389,32 +414,60 @@ func (b *vppBackendImpl) StopMonitor() {
 // to drain. It MUST close only stopped: GoVPP owns closing notif and dadNotif
 // during Unsubscribe. run MUST join even when an unsuccessful unsubscribe
 // leaves notif open.
+func (m *monitor) unsubscribeAll() {
+	if m.unsubscribeReplay != nil {
+		m.unsubscribeReplay()
+	}
+	if m.unsubscribeDown != nil {
+		m.unsubscribeDown()
+	}
+	if m.unsubscribeWithdrawn != nil {
+		m.unsubscribeWithdrawn()
+	}
+	if m.unsubscribeRecovered != nil {
+		m.unsubscribeRecovered()
+	}
+	if m.unsubscribeAdopted != nil {
+		m.unsubscribeAdopted()
+	}
+}
+
 func (m *monitor) stop() {
 	m.stopOnce.Do(func() {
 		m.b.dad.reset()
 		m.publicationMu.Lock()
 		close(m.stopped)
 		m.publicationMu.Unlock()
-		if m.unsubscribeReplay != nil {
-			m.unsubscribeReplay()
-		}
-		if m.unsubscribeDown != nil {
-			m.unsubscribeDown()
-		}
-		// Tell VPP to stop emitting. Ignore errors: the channel may
-		// already be closed by the time Stop is called.
-		req := &interfaces.WantInterfaceEvents{EnableDisable: 0}
-		reply := &interfaces.WantInterfaceEventsReply{}
-		_ = m.b.ch.SendRequest(req).ReceiveReply(reply) //nolint:errcheck // best-effort on stop
+		m.unsubscribeAll()
 
-		if m.sub != nil {
-			_ = m.sub.Unsubscribe() //nolint:errcheck // best-effort on stop
+		m.subMu.Lock()
+		ch := m.ownedCh
+		if ch == nil {
+			ch = m.b.ch
 		}
-		if m.dadSub != nil {
-			dadReq := &ip6_dad.WantIP6DadEvents{EnableDisable: false}
-			dadReply := &ip6_dad.WantIP6DadEventsReply{}
-			_ = m.b.ch.SendRequest(dadReq).ReceiveReply(dadReply) //nolint:errcheck // best-effort on stop
-			_ = m.dadSub.Unsubscribe()                            //nolint:errcheck // best-effort on stop
+		sub := m.sub
+		dadSub := m.dadSub
+		m.subMu.Unlock()
+
+		if ch != nil {
+			req := &interfaces.WantInterfaceEvents{EnableDisable: 0}
+			reply := &interfaces.WantInterfaceEventsReply{}
+			_ = ch.SendRequest(req).ReceiveReply(reply) //nolint:errcheck // best-effort on stop
+		}
+
+		if sub != nil {
+			_ = sub.Unsubscribe() //nolint:errcheck // best-effort on stop
+		}
+		if dadSub != nil {
+			if ch != nil {
+				dadReq := &ip6_dad.WantIP6DadEvents{EnableDisable: false}
+				dadReply := &ip6_dad.WantIP6DadEventsReply{}
+				_ = ch.SendRequest(dadReq).ReceiveReply(dadReply) //nolint:errcheck // best-effort on stop
+			}
+			_ = dadSub.Unsubscribe() //nolint:errcheck // best-effort on stop
+		}
+		if m.ownedCh != nil && m.ownedCh != m.b.ch {
+			m.ownedCh.Close()
 		}
 	})
 	<-m.done
@@ -426,19 +479,12 @@ func (m *monitor) stop() {
 
 // run dispatches incoming SwInterfaceEvent and IP6DadEvent notifications. It
 // MUST drain the queued notifications and join when stop closes stopped, even
-// if GoVPP did not close notif. A closed link producer channel also ends
-// dispatch; a closed dadNotif disables only the DAD branch so link monitoring
-// continues.
+// if GoVPP did not close notif. Closing m.notif disables only the link
+// notification branch (like dadNotif) so vpp/withdrawn, vpp/recovered, and
+// vpp/adopted stay active until stop closes m.stopped.
 func (m *monitor) run() {
 	defer close(m.done)
-	defer func() {
-		if m.unsubscribeReplay != nil {
-			m.unsubscribeReplay()
-		}
-		if m.unsubscribeDown != nil {
-			m.unsubscribeDown()
-		}
-	}()
+	defer m.unsubscribeAll()
 	dadNotif := m.dadNotif
 	for {
 		// Prefer the stop signal even if a failed unsubscribe left a
@@ -455,9 +501,16 @@ func (m *monitor) run() {
 			return
 		case <-m.replay:
 			m.replayAddresses()
+		case <-m.withdrawnCh:
+			m.publishWithdrawn()
+		case <-m.recoveredCh:
+			m.publishRecovered()
+		case <-m.adoptedCh:
+			dadNotif = m.renewAdopted(dadNotif)
 		case msg, ok := <-m.notif:
 			if !ok {
-				return
+				m.notif = nil
+				continue
 			}
 			if ev, ok := msg.(*interfaces.SwInterfaceEvent); ok {
 				m.safeHandleEvent(ev)
@@ -760,16 +813,261 @@ func (m *monitor) seedAddresses() ([]interfaces.SwInterfaceDetails, error) {
 	return details, nil
 }
 
-func (m *monitor) requestReplay() {
+func (m *monitor) signalWake(ch chan struct{}) {
+	if ch == nil {
+		return
+	}
 	select {
 	case <-m.stopped:
 		return
 	default:
 	}
 	select {
-	case m.replay <- struct{}{}:
-	default: // One pending replay covers all requests received before it.
+	case ch <- struct{}{}:
+	default:
 	}
+}
+
+func (m *monitor) requestReplay() {
+	m.signalWake(m.replay)
+}
+
+func (m *monitor) sortedAddressKeysLocked() []addressKey {
+	keys := make([]addressKey, 0, len(m.addresses))
+	for k := range m.addresses {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b addressKey) int {
+		if c := cmp.Compare(a.index, b.index); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.prefix.String(), b.prefix.String())
+	})
+	return keys
+}
+
+// publishWithdrawn announces addr-removed (and instance-addr-removed for
+// named instances) for every held address, then down for every known VPP
+// interface, without clearing b.names so connected withdraws connected routes
+// and protocols learn the data plane is withdrawn (D-8).
+func (m *monitor) publishWithdrawn() {
+	m.publicationMu.Lock()
+	defer m.publicationMu.Unlock()
+	select {
+	case <-m.stopped:
+		return
+	default:
+	}
+
+	for _, key := range m.sortedAddressKeysLocked() {
+		payload := m.addresses[key]
+		if iprule.VRFTables.Contains(payload.TableID) {
+			m.emit(ifaceevents.EventInstanceAddrRemoved, payload)
+		} else {
+			m.emit(ifaceevents.EventAddrRemoved, payload)
+		}
+	}
+
+	ifaces := make(map[uint32]string)
+	for _, entry := range m.b.names.snapshot() {
+		ifaces[entry.index] = entry.name
+	}
+	for key := range m.addresses {
+		idx := uint32(key.index)
+		if _, ok := ifaces[idx]; !ok {
+			if name, found := m.b.names.lookupName(idx); found {
+				ifaces[idx] = name
+			} else {
+				var tb textbuf.Buffer
+				ifaces[idx] = tb.Str("sw_if_index_").Int(int64(idx)).String()
+			}
+		}
+	}
+	m.seenUpMu.Lock()
+	for idx := range m.seenUp {
+		if _, ok := ifaces[idx]; !ok {
+			if name, found := m.b.names.lookupName(idx); found {
+				ifaces[idx] = name
+			} else {
+				var tb textbuf.Buffer
+				ifaces[idx] = tb.Str("sw_if_index_").Int(int64(idx)).String()
+			}
+		}
+	}
+	m.seenUpMu.Unlock()
+
+	indices := slices.Sorted(maps.Keys(ifaces))
+	for _, idx := range indices {
+		m.emit(ifaceevents.EventDown, stateEventPayload{
+			Name:  ifaces[idx],
+			Index: int(idx),
+		})
+	}
+}
+
+// publishRecovered refreshes live interface and address state from VPP and
+// replays EventUp (for every admin-up interface) and EventAddrAdded /
+// EventInstanceAddrAdded (for every address) on recovery after a withdrawal.
+func (m *monitor) publishRecovered() {
+	m.publicationMu.Lock()
+	defer m.publicationMu.Unlock()
+	select {
+	case <-m.stopped:
+		return
+	default:
+	}
+
+	clear(m.addresses)
+	details, err := m.seedAddresses()
+	if err != nil {
+		logger().Warn("ifacevpp monitor: could not read VPP interfaces after recovery",
+			"code", codeDoctorVPPMonitorEmit, "err", err)
+		return
+	}
+	m.seenUpMu.Lock()
+	clear(m.seenUp)
+	m.seenUpMu.Unlock()
+	m.seedSeenUp(details)
+
+	for i := range details {
+		if details[i].Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP == 0 {
+			continue
+		}
+		idx := uint32(details[i].SwIfIndex)
+		name, ok := m.b.names.lookupName(idx)
+		if !ok {
+			name = trimCString(details[i].InterfaceName)
+		}
+		m.emit(ifaceevents.EventUp, stateEventPayload{
+			Name:  name,
+			Index: int(idx),
+		})
+	}
+
+	for _, key := range m.sortedAddressKeysLocked() {
+		payload := m.addresses[key]
+		if iprule.VRFTables.Contains(payload.TableID) {
+			m.emit(ifaceevents.EventInstanceAddrAdded, payload)
+		} else {
+			m.emit(ifaceevents.EventAddrAdded, payload)
+		}
+	}
+}
+
+// renewAdopted opens a fresh GoVPP notification channel on the adopted VPP
+// connection, renews SwInterfaceEvent (and DAD if active), and re-issues
+// WantInterfaceEvents{EnableDisable: 1}, which VPP dropped on disconnect (V-6).
+func (m *monitor) renewAdopted(dadNotif chan api.Message) chan api.Message {
+	select {
+	case <-m.stopped:
+		return dadNotif
+	default:
+	}
+	newCh, owned, err := m.openAdoptChannel()
+	if err != nil {
+		logger().Warn("ifacevpp monitor: could not open channel to renew interface events on adoption",
+			"code", codeDoctorVPPMonitorEmit, "err", err)
+		return dadNotif
+	}
+	notif := make(chan api.Message, 64)
+	sub, err := newCh.SubscribeNotification(notif, &interfaces.SwInterfaceEvent{})
+	if err != nil {
+		if owned && newCh != nil {
+			newCh.Close()
+		}
+		logger().Warn("ifacevpp monitor: SubscribeNotification failed on adoption",
+			"code", codeDoctorVPPMonitorEmit, "err", err)
+		return dadNotif
+	}
+	req := &interfaces.WantInterfaceEvents{EnableDisable: 1}
+	reply := &interfaces.WantInterfaceEventsReply{}
+	if err := newCh.SendRequest(req).ReceiveReply(reply); err != nil {
+		_ = sub.Unsubscribe() //nolint:errcheck // cleanup path
+		if owned && newCh != nil {
+			newCh.Close()
+		}
+		logger().Warn("ifacevpp monitor: WantInterfaceEvents enable failed on adoption",
+			"code", codeDoctorVPPMonitorEmit, "err", err)
+		return dadNotif
+	}
+	if reply.Retval != 0 {
+		_ = sub.Unsubscribe() //nolint:errcheck // cleanup path
+		if owned && newCh != nil {
+			newCh.Close()
+		}
+		logger().Warn("ifacevpp monitor: WantInterfaceEvents enable rejected on adoption",
+			"code", codeDoctorVPPMonitorEmit, "retval", reply.Retval)
+		return dadNotif
+	}
+
+	var newDADSub api.SubscriptionCtx
+	var nextDADNotif chan api.Message
+	if dadNotif != nil {
+		nextDADNotif = make(chan api.Message, 64)
+		var dadErr error
+		newDADSub, dadErr = newCh.SubscribeNotification(nextDADNotif, &ip6_dad.IP6DadEvent{})
+		if dadErr != nil {
+			nextDADNotif = nil
+			newDADSub = nil
+		} else {
+			dadReq := &ip6_dad.WantIP6DadEvents{EnableDisable: true}
+			dadReply := &ip6_dad.WantIP6DadEventsReply{}
+			if err := newCh.SendRequest(dadReq).ReceiveReply(dadReply); err != nil {
+				_ = newDADSub.Unsubscribe() //nolint:errcheck // cleanup path
+				newDADSub = nil
+				nextDADNotif = nil
+			}
+		}
+	}
+
+	m.subMu.Lock()
+	oldSub := m.sub
+	oldDADSub := m.dadSub
+	oldOwned := m.ownedCh
+	m.sub = sub
+	m.notif = notif
+	if newDADSub != nil {
+		m.dadSub = newDADSub
+	}
+	if owned {
+		m.ownedCh = newCh
+	} else {
+		m.ownedCh = nil
+	}
+	m.subMu.Unlock()
+
+	if oldSub != nil {
+		_ = oldSub.Unsubscribe() //nolint:errcheck // best-effort cleanup of retired subscription
+	}
+	if oldDADSub != nil && newDADSub != nil {
+		_ = oldDADSub.Unsubscribe() //nolint:errcheck // best-effort cleanup of retired DAD subscription
+	}
+	if oldOwned != nil && oldOwned != m.b.ch {
+		oldOwned.Close()
+	}
+	if nextDADNotif != nil {
+		return nextDADNotif
+	}
+	return dadNotif
+}
+
+func (m *monitor) openAdoptChannel() (api.Channel, bool, error) {
+	if m.b.adoptChannelFn != nil {
+		ch, err := m.b.adoptChannelFn()
+		return ch, true, err
+	}
+	if connector := getActiveConnector(); connector != nil && connector.IsConnected() {
+		ch, err := connector.NewChannel()
+		return ch, true, err
+	}
+	if set, ok := m.b.ch.(*channelSet); ok && set.open != nil {
+		ch, err := set.open()
+		return ch, true, err
+	}
+	if m.b.ch != nil {
+		return m.b.ch, false, nil
+	}
+	return nil, false, errors.New("no channel available")
 }
 
 func (m *monitor) replayAddresses() {
@@ -780,7 +1078,8 @@ func (m *monitor) replayAddresses() {
 		return
 	default:
 	}
-	for _, payload := range m.addresses {
+	for _, key := range m.sortedAddressKeysLocked() {
+		payload := m.addresses[key]
 		if iprule.VRFTables.Contains(payload.TableID) {
 			m.emit(ifaceevents.EventInstanceAddrAdded, payload)
 		} else {

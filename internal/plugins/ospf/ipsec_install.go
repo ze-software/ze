@@ -163,6 +163,11 @@ type installedIPsec struct {
 	neighbors map[types.RouterID]netip.Addr
 }
 
+type retiringIPsecKey struct {
+	name    string
+	ifindex int
+}
+
 // ipsecInstaller owns the RFC 4552 kernel-IPsec lifecycle for the OSPFv3 IPv6 family.
 type ipsecInstaller struct {
 	log     *slog.Logger
@@ -189,6 +194,9 @@ type ipsecInstaller struct {
 	mu        sync.Mutex
 	desired   map[string]ipsecInterfaceConfig
 	installed map[string]installedIPsec
+	// retiring holds the prior ifindex's IPsec state during a control-device
+	// rebind until the transport retires the old socket and calls retireMoved.
+	retiring map[retiringIPsecKey]installedIPsec
 	// secured holds the block each interface was secured with, nil for none. The transport
 	// secures from its own tasks, so it can differ from desired after a reload (outdated).
 	secured map[string]*ipsecInterfaceConfig
@@ -215,6 +223,7 @@ func newIPsecInstaller(reg metrics.Registry, log *slog.Logger) *ipsecInstaller {
 		dpSource:  defaultDataplaneSource,
 		desired:   make(map[string]ipsecInterfaceConfig),
 		installed: make(map[string]installedIPsec),
+		retiring:  make(map[retiringIPsecKey]installedIPsec),
 		secured:   make(map[string]*ipsecInterfaceConfig),
 		failed:    make(map[string]string),
 		stopPoll:  make(chan struct{}),
@@ -243,6 +252,11 @@ func (e *engine) installIPsecHooks(inst *ipsecInstaller) {
 	}
 	inst.family = e.af.String()
 	transport.SetSecurer(inst.secure)
+	if rebindCap, ok := e.transport.(interface {
+		OnRebindFailed(fn func(newIfIndex int, name string))
+	}); ok {
+		rebindCap.OnRebindFailed(inst.abortRebind)
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if len(e.interfaces) != 0 {
@@ -348,22 +362,138 @@ func (i *ipsecInstaller) setConfig(interfaces []interfaceConfig) {
 func (i *ipsecInstaller) secure(ifindex int, name string) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.removeLocked(name) // A record left here protected an earlier socket.
-	delete(i.secured, name)
+	cur, hasCur := i.installed[name]
+	var oldRec *installedIPsec
+	if hasCur {
+		if cur.ifindex == ifindex {
+			i.removeLocked(name)
+			delete(i.secured, name)
+		} else {
+			// Rebind to a new control device ifindex: keep the prior ifindex's
+			// IPsec state intact until the transport retires the old socket and
+			// invokes retireMoved.
+			cp := cur
+			oldRec = &cp
+			delete(i.installed, name)
+			delete(i.secured, name)
+		}
+	} else {
+		delete(i.secured, name)
+	}
 	spec, want := i.desired[name]
 	// refuse-by-default: guards SetSecurer -- no ipsec block means the operator asked for plain OSPFv3 here
 	if !want {
+		if oldRec != nil {
+			i.retiring[retiringIPsecKey{name: name, ifindex: oldRec.ifindex}] = *oldRec
+		}
 		i.clearFailure(name)
 		i.secured[name] = nil
 		i.freeOfLeftovers(name)
 		return nil
 	}
 	if err := i.installLocked(ifindex, name, i.linkLocalLocked(name), spec); err != nil {
+		if oldRec != nil {
+			i.installed[name] = *oldRec
+			oldSpec := oldRec.spec
+			i.secured[name] = &oldSpec
+		}
 		return i.interfaceDown(name, err)
+	}
+	if oldRec != nil {
+		i.retiring[retiringIPsecKey{name: name, ifindex: oldRec.ifindex}] = *oldRec
+		i.carryNeighborsLocked(name, oldRec.neighbors)
 	}
 	i.clearFailure(name)
 	i.secured[name] = &spec
 	return nil
+}
+
+func (i *ipsecInstaller) carryNeighborsLocked(name string, oldNeighbors map[types.RouterID]netip.Addr) {
+	if len(oldNeighbors) == 0 {
+		return
+	}
+	rec, ok := i.installed[name]
+	if !ok {
+		return
+	}
+	var dp ipsecDataplane
+	var dpErr error
+	if i.reqIDs != nil {
+		dp, dpErr = i.dpSource()
+	}
+	for id, addr := range oldNeighbors {
+		if !addr.IsValid() {
+			continue
+		}
+		if i.reqIDs != nil {
+			if dpErr != nil {
+				continue
+			}
+			if dp == nil {
+				continue
+			}
+			sa := buildIPsecSA(rec.ifindex, addr, dataplane.SADirOut, rec.spec)
+			sa.ReqID = rec.reqid
+			if err := dp.InstallSA(sa); err != nil {
+				i.logNeighborUnreachable(name, id, addr, err)
+				continue
+			}
+		}
+		rec.neighbors[id] = addr
+	}
+	i.setGauges(name, rec)
+}
+
+// retireMoved removes the prior ifindex's IPsec policies and refcounts after the
+// transport has retired and closed the old socket.
+func (i *ipsecInstaller) retireMoved(name string, oldIfIndex int) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	key := retiringIPsecKey{name: name, ifindex: oldIfIndex}
+	oldRec, ok := i.retiring[key]
+	if !ok {
+		return
+	}
+	delete(i.retiring, key)
+	if i.reqIDs != nil {
+		i.uninstallLocked(i.removalDataplane(), name, oldRec)
+		i.releaseReqIDLocked(oldRec.spec)
+		return
+	}
+	dp := i.removalDataplane()
+	i.uninstallPoliciesOnlyLocked(dp, name, oldRec)
+	if _, active := i.installed[name]; !active {
+		i.uninstallSAsLocked(dp, name, oldRec)
+	}
+}
+
+// abortRebind rolls back a newly secured rebind socket's IPsec entries and
+// restores the prior ifindex's active state when rebind fails after SetSecurer.
+func (i *ipsecInstaller) abortRebind(newIfIndex int, name string) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if cur, hasCur := i.installed[name]; hasCur && cur.ifindex == newIfIndex {
+		if i.reqIDs != nil {
+			i.uninstallLocked(i.removalDataplane(), name, cur)
+			i.releaseReqIDLocked(cur.spec)
+		} else {
+			i.uninstallPoliciesOnlyLocked(i.removalDataplane(), name, cur)
+		}
+		delete(i.installed, name)
+		delete(i.secured, name)
+	}
+	for key := range i.retiring {
+		if key.name != name {
+			continue
+		}
+		oldRec := i.retiring[key]
+		delete(i.retiring, key)
+		i.installed[name] = oldRec
+		oldSpec := oldRec.spec
+		i.secured[name] = &oldSpec
+		i.setGauges(name, oldRec)
+		break
+	}
 }
 
 // freeOfLeftovers makes dpSource remove what an earlier Ze left in the kernel, before an
@@ -392,6 +522,15 @@ func (i *ipsecInstaller) onInterfaceDown(_ int, name string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.removeLocked(name)
+	for key := range i.retiring {
+		if key.name != name {
+			continue
+		}
+		oldRec := i.retiring[key]
+		delete(i.retiring, key)
+		i.uninstallLocked(i.removalDataplane(), name, oldRec)
+		i.releaseReqIDLocked(oldRec.spec)
+	}
 	delete(i.secured, name)
 }
 
@@ -732,11 +871,26 @@ func (i *ipsecInstaller) removeLocked(name string) {
 // then SAs, then the PolicyRoleOSPFCatchAll DISCARD policies last) and reports each one
 // that stays.
 func (i *ipsecInstaller) uninstallLocked(dp ipsecDataplane, name string, rec installedIPsec) {
+	i.uninstallProtectPoliciesLocked(dp, name, rec)
+	i.uninstallSAsLocked(dp, name, rec)
+	// RFC 4301 Section 4.4.1: remove the nominal final DISCARD entries last.
+	i.uninstallCatchAllPoliciesLocked(dp, name, rec)
+}
+
+func (i *ipsecInstaller) uninstallPoliciesOnlyLocked(dp ipsecDataplane, name string, rec installedIPsec) {
+	i.uninstallProtectPoliciesLocked(dp, name, rec)
+	i.uninstallCatchAllPoliciesLocked(dp, name, rec)
+}
+
+func (i *ipsecInstaller) uninstallProtectPoliciesLocked(dp ipsecDataplane, name string, rec installedIPsec) {
 	for idx := range rec.policies {
 		if err := dp.RemovePolicyParams(rec.policies[idx]); err != nil {
 			i.reportPolicyRemoval(name, rec.policies[idx], err)
 		}
 	}
+}
+
+func (i *ipsecInstaller) uninstallSAsLocked(dp ipsecDataplane, name string, rec installedIPsec) {
 	owner := "interface " + name
 	for idx := range rec.sas {
 		sa := &rec.sas[idx]
@@ -750,7 +904,9 @@ func (i *ipsecInstaller) uninstallLocked(dp ipsecDataplane, name string, rec ins
 			i.reportSARemoval(name, neighborOwner(name, id), rec.spec.SPI, addr.AsSlice(), rec.spec.Protocol, err)
 		}
 	}
-	// RFC 4301 Section 4.4.1: remove the nominal final DISCARD entries last.
+}
+
+func (i *ipsecInstaller) uninstallCatchAllPoliciesLocked(dp ipsecDataplane, name string, rec installedIPsec) {
 	for idx := range rec.catchAll {
 		if err := dp.RemovePolicyParams(rec.catchAll[idx]); err != nil {
 			i.reportPolicyRemoval(name, rec.catchAll[idx], err)

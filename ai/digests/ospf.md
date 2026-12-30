@@ -238,6 +238,19 @@ other lock held. Entry points are `registerOSPF` (`register.go`, plugin registra
   neighbor's IPv6 link-local from the live adjacency table instead. Everything else in `spf/spf.go` is
   address-family-neutral.
 
+- **Control-device rebind preserves adjacencies.** Both raw transports resolve the
+  kernel control device via `iface.ResolveLinuxControl` (`ControlIndex`). On
+  `HandleLinkUp` and `RescanInterfaces`, when an already-open interface's control
+  ifindex changes (e.g. a recreated VPP linux-cp TAP), the transport swaps to a
+  new socket, rejoins `AllDRouters` if active, registers the new state and closes
+  the old `stop` channel before closing the old socket (`receiveEnded` emits no
+  `OnInterfaceDown`), and keeps the old socket if resolve or open fails. OSPFv3
+  runs `OnInterfaceRebinding` (`grPreserveInterfaceID` pins `grInterfaceID`) before
+  the swap, runs `SetSecurer` (`RequireSocketIPsec`, SAs, new-ifindex policies),
+  `DiscardQueued`, and multicast joins before starting the new reader, and runs
+  `OnInterfaceMoved` (`ipsecInstaller.retireMoved`) to remove old-ifindex IPsec
+  policies only after the old socket closes.
+
 ## See also
 - `docs/architecture/wire/ospf.md`, OSPFv2 wire codec (`packet`) + IPv4 raw transport layering
 - `docs/architecture/wire/ospfv3.md`, OSPFv3 wire codec/transport (`v3/{types,packet,transport}`) and how it diverges from OSPFv2

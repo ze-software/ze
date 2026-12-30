@@ -98,16 +98,18 @@ func TestRouteViewRuntimeFencedReplayRetainsRequest(t *testing.T) {
 			if err := json.Unmarshal(request.Params, &input); err != nil {
 				return nil, err
 			}
-			batch, err := routeViewDecodeOutputBatch(input.Batch)
-			if err != nil {
-				return nil, err
-			}
-			if batch.ReplayID == replay.Broadcast {
-				if armed.CompareAndSwap(true, false) {
-					if err := h.interleave(input.Session); err != nil {
-						return nil, err
+			if input.ReplayComplete == 0 {
+				batch, err := routeViewDecodeOutputBatch(input.Batch)
+				if err != nil {
+					return nil, err
+				}
+				if batch.ReplayID == replay.Broadcast {
+					if armed.CompareAndSwap(true, false) {
+						if err := h.interleave(input.Session); err != nil {
+							return nil, err
+						}
+						close(h.interleaving)
 					}
-					close(h.interleaving)
 				}
 			}
 		}

@@ -96,22 +96,39 @@ logs the panic.
 <!-- source: internal/plugins/isis/transport/backend_linux.go -- readLoop -->
 <!-- source: internal/plugins/isis/transport/transport.go -- rxLoop, linkDown -->
 
-## Decision: up and down callbacks identify one raw circuit
+## Decision: up, down, and moved callbacks identify one raw circuit
 
 `CircuitInfo` returns an opaque `CircuitID` with the socket's hardware metadata.
-The up (`OnCircuitUp`) and down (`OnCircuitDown`) callbacks carry that same
-identity and run outside the transport mutex. `OnCircuitUp` fires only after
-`openEnabledInterface` publishes a raw circuit and starts its receive loop, never
-for retired, duplicate, or unpublished handles, so link-up events and periodic
-rescans re-attach the engine's adjacency circuit and Hello worker. The down
-callback carries the closing circuit's identity so delayed completion of an old
-socket's `Close` cannot tear down a replacement using the same interface name
-and physical ifindex. The identity retains the raw circuit's stop channel;
-removal closes that channel under the transport mutex, before backend I/O.
-`CircuitID.IsOpen` therefore also lets the engine reject a metadata snapshot
-whose raw circuit retired before the engine could publish its binding.
+The up (`OnCircuitUp`), down (`OnCircuitDown`), and moved (`OnCircuitMoved`)
+callbacks carry that same identity and run outside the transport mutex.
+`OnCircuitUp` fires only after `openEnabledInterface` publishes a raw circuit
+and starts its receive loop, never for retired, duplicate, or unpublished
+handles, so link-up events and periodic rescans re-attach the engine's
+adjacency circuit and Hello worker. The down callback carries the closing
+circuit's identity so delayed completion of an old socket's `Close` cannot tear
+down a replacement using the same interface name and physical ifindex. The
+identity retains the raw circuit's stop channel; removal closes that channel
+under the transport mutex, before backend I/O. `CircuitID.IsOpen` therefore also
+lets the engine reject a metadata snapshot whose raw circuit retired before
+the engine could publish its binding.
 
-<!-- source: internal/plugins/isis/transport/transport.go -- CircuitID, CircuitInfo, OnCircuitUp, OnCircuitDown, openEnabledInterface, linkDown -->
+When `HandleLinkUp` or `RescanInterfaces` reaches an interface that already
+has an open circuit and the backend implements `ControlIndexResolver`
+(`linuxBackend.ResolveControlIndex` via `iface.ResolveLinuxControl`),
+`rebindOpenInterface` resolves the control device's current kernel ifindex. If
+resolve or open fails, the old circuit stays open with no `OnCircuitDown` so
+later link-up events or rescans can retry; if the ifindex is unchanged, nothing
+runs. When the control device moved to a new ifindex (such as a recreated VPP
+LCP TAP), `rebindOpenInterface` opens a new handle on the new device, swaps the
+registered circuit state and closes the old circuit's `stop` channel under the
+transport mutex **before** closing the old socket, invokes `OnCircuitMoved`
+with `(oldIfIndex, newIfIndex, name, oldID, newID)` so the engine re-keys
+before frames arrive, and starts the new receive loop. Because the old state is
+retired and its `stop` channel closed first, `receiveEnded` and `linkDown` never
+fire `OnCircuitDown` when the old socket closes.
+
+<!-- source: internal/plugins/isis/transport/transport.go -- CircuitID, CircuitInfo, OnCircuitUp, OnCircuitDown, OnCircuitMoved, ControlIndexResolver, openEnabledInterface, rebindOpenInterface, linkDown -->
+<!-- source: internal/plugins/isis/transport/backend_linux.go -- linuxBackend.ResolveControlIndex, resolveControlIndex, resolveInterface -->
 
 ## Decision: the doctor check is split by platform and self-contained
 

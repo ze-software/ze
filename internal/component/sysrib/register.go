@@ -48,6 +48,7 @@ const (
 func sysRIBSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: sysribevents.Namespace + ":" + sysribevents.EventBestChange},
+		{Message: sysribevents.Namespace + ":" + sysribevents.EventReplayComplete},
 		{Message: mplsfib.Namespace + ":" + mplsfib.EventBindingReplayRequest},
 	}
 }
@@ -83,11 +84,12 @@ func init() {
 
 	_ = events.RegisterNamespace(sysribevents.Namespace,
 		sysribevents.EventBestChange, sysribevents.EventReplayRequest,
-		sysribevents.EventRouteInstall, sysribevents.EventRouteMetrics,
+		sysribevents.EventReplayComplete, sysribevents.EventRouteInstall, sysribevents.EventRouteMetrics,
 	)
 	for _, msg := range []string{
 		sysribevents.EventBestChange,
 		sysribevents.EventReplayRequest,
+		sysribevents.EventReplayComplete,
 		sysribevents.EventRouteInstall,
 		sysribevents.EventRouteMetrics,
 	} {

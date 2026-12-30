@@ -297,7 +297,19 @@ instance-bearing root (`network/instance/*/ospf`) with `Decompose: false`:
   <!-- source: internal/plugins/ospf/instance_config.go -- instanceRouterIDSource -->
   <!-- test: internal/plugins/ospf/host_address_test.go TestUnlistedInterfacesAreReportedAsAMissingRouterID -->
 - The transport exposes link-up and link-down callbacks because engine running
-  state tracks raw socket lifecycle across carrier flaps and config reloads.
+  state tracks interface lifecycle across carrier flaps and config reloads,
+  rather than every raw socket instance. When a control-plane device is
+  replaced (such as a recreated VPP linux-cp TAP under a new kernel ifindex),
+  the OSPFv2 transport swaps the socket in place with no down or up callback,
+  and the OSPFv3 transport preserves the active Interface ID, swaps the secured
+  socket in place with no down or up callback, and invokes `OnInterfaceMoved`
+  after retiring the old socket so old-ifindex IPsec policies are cleaned up
+  only after the old socket closes.
+  <!-- source: internal/plugins/ospf/transport/transport.go -- Transport.rebindIfMoved -->
+  <!-- source: internal/plugins/ospf/v3/transport/transport.go -- Transport.rebindIfMoved, Transport.OnInterfaceRebinding, Transport.OnInterfaceMoved -->
+  <!-- source: internal/plugins/ospf/instance.go -- engine.onInterfaceRebinding, engine.onInterfaceMoved -->
+  <!-- source: internal/plugins/ospf/gr_preserve.go -- engine.grPreserveInterfaceID -->
+  <!-- source: internal/plugins/ospf/ipsec_install.go -- ipsecInstaller.retireMoved -->
 
 ## Traps
 

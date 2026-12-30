@@ -17,13 +17,19 @@
 package ifacevpp
 
 import (
+	"cmp"
+	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/ethernet_types"
@@ -136,9 +142,19 @@ type backendState struct {
 	// up. Nil means vppcomp.ActiveLinkHold(). Tests inject an isolated hold.
 	hold      *vppcomp.LinkHold
 	linkOwner vppcomp.LinkOwner
-	// Test-only hooks for deny-ACL binding and hold-off release.
-	bindDenyACLFn func(swIfIndex uint32) error
-	releaseConnFn func() *vppcomp.Connector
+	// Test-only hooks for deny-ACL binding, hold-off release, and monitor adoption.
+	bindDenyACLFn  func(swIfIndex uint32) error
+	releaseConnFn  func() *vppcomp.Connector
+	adoptChannelFn func() (api.Channel, error)
+
+	// Late-port look worker state (D-12).
+	lateMu        sync.Mutex
+	absentPorts   []iface.AbsentPortSpec
+	appearedPorts map[string]bool
+	lateWake      chan struct{}
+	lateStop      chan struct{}
+	lateDone      chan struct{}
+	lateStarted   bool
 
 	names         *nameMap
 	bridgeDomains map[string]uint32                         // bridge name -> BD ID (separate from SwIfIndex space)
@@ -522,7 +538,7 @@ func (b *vppBackendImpl) evictMissingLocked(zeName string, idx interface_types.I
 	b.names.evictNameOnly(zeName, rawIdx)
 	b.delMu.Lock()
 	delete(b.deleters, zeName)
-	delete(b.made, zeName)
+	b.forgetMadeLocked(zeName)
 	delete(b.denyACLTunnels, rawIdx)
 	delete(b.vlanParents, rawIdx)
 	b.delMu.Unlock()
@@ -540,7 +556,7 @@ func (b *vppBackendImpl) evictStaleNameLocked(zeName string, idx interface_types
 	b.names.evictNameOnly(zeName, uint32(idx))
 	b.delMu.Lock()
 	delete(b.deleters, zeName)
-	delete(b.made, zeName)
+	b.forgetMadeLocked(zeName)
 	b.delMu.Unlock()
 }
 
@@ -1057,6 +1073,7 @@ func (b *vppBackendImpl) ResetCounters(name string) error {
 // release on the VPP side.
 func (b *vppBackendImpl) Close() error {
 	liveBackend.CompareAndSwap(b, nil)
+	b.stopLatePortWorker()
 	b.StopMonitor()
 	b.dad.reset()
 	b.chMu.Lock()
@@ -1068,6 +1085,338 @@ func (b *vppBackendImpl) Close() error {
 		ch.Close()
 	}
 	return nil
+}
+
+// latePortPollInterval bounds how frequently VPP is polled while configured
+// physical Ethernet ports remain absent (D-12). Overridden only in unit tests.
+var latePortPollInterval = time.Second
+
+// portRecoveryTracker retains which configured Ethernet ports were bound in
+// the running configuration across VPP backend reloads so recovery checks know
+// whether a port absent after restart was present before the loss (D-4).
+var portRecoveryTracker = struct {
+	mu        sync.Mutex
+	everBound map[string]bool
+	absent    []iface.AbsentPortSpec
+}{everBound: make(map[string]bool)}
+
+// createdRecoveryTracker retains which interfaces Ze created across VPP
+// backend reloads so checkVPPInterfacesPresent cannot declare recovery ready
+// during the window after LoadBackend replaces liveBackend before
+// applyOwedConfig recreates them.
+var createdRecoveryTracker = struct {
+	mu    sync.Mutex
+	names map[string]struct{}
+}{names: make(map[string]struct{})}
+
+func createdRecoverySnapshot(b *vppBackendImpl) []string {
+	var seen map[string]struct{}
+	if b != nil {
+		b.delMu.Lock()
+		seen = make(map[string]struct{}, len(b.made))
+		for name := range b.made {
+			seen[name] = struct{}{}
+		}
+		b.delMu.Unlock()
+	} else {
+		seen = make(map[string]struct{})
+	}
+	createdRecoveryTracker.mu.Lock()
+	for name := range createdRecoveryTracker.names {
+		seen[name] = struct{}{}
+	}
+	createdRecoveryTracker.mu.Unlock()
+	out := make([]string, 0, len(seen))
+	for name := range seen {
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func checkVPPInterfacesPresent(ctx context.Context, conn *vppcomp.Connector) error {
+	b := liveBackend.Load()
+	expected := createdRecoverySnapshot(b)
+	if len(expected) == 0 {
+		return nil
+	}
+	if b == nil {
+		return errors.New("iface-vpp: live backend unavailable during created-interface presence check")
+	}
+	b.monMu.Lock()
+	hasMon := b.mon != nil
+	b.monMu.Unlock()
+	if !hasMon {
+		return errors.New("iface-vpp: interface monitor not yet started")
+	}
+	if conn == nil {
+		return errors.New("iface-vpp: VPP connector unavailable during presence check")
+	}
+	ch, err := conn.NewChannel()
+	if err != nil {
+		return fmt.Errorf("iface-vpp: open presence channel: %w", err)
+	}
+	defer ch.Close()
+	if limit := vppcomp.ReplyTimeout(); limit > 0 {
+		ch.SetReplyTimeout(limit)
+	}
+	stream := ch.SendMultiRequest(&interfaces.SwInterfaceDump{SwIfIndex: allSwIfIndex})
+	presentIdx := make(map[uint32]bool)
+	presentName := make(map[string]bool)
+	for {
+		details := &interfaces.SwInterfaceDetails{}
+		last, err := stream.ReceiveReply(details)
+		if err != nil {
+			return fmt.Errorf("iface-vpp: SwInterfaceDump: %w", err)
+		}
+		if last {
+			break
+		}
+		presentIdx[uint32(details.SwIfIndex)] = true
+		presentName[trimCString(details.InterfaceName)] = true
+	}
+	for _, name := range expected {
+		if idx, ok := b.names.lookupIndex(name); ok {
+			if presentIdx[idx] {
+				continue
+			}
+			return fmt.Errorf("iface-vpp: created interface %q (sw_if_index %d) is absent in VPP", name, idx)
+		}
+		if presentName[name] {
+			continue
+		}
+		return fmt.Errorf("iface-vpp: created interface %q is absent in VPP", name)
+	}
+	return nil
+}
+
+func checkVPPRecoveryPorts(_ context.Context) (bool, string) {
+	if liveBackend.Load() == nil {
+		return false, ""
+	}
+	portRecoveryTracker.mu.Lock()
+	defer portRecoveryTracker.mu.Unlock()
+	for _, spec := range portRecoveryTracker.absent {
+		if !portRecoveryTracker.everBound[spec.Name] {
+			continue
+		}
+		var tb textbuf.Buffer
+		tb.Str("port ").Str(spec.Name).Str(" absent in VPP")
+		return true, tb.String()
+	}
+	return false, ""
+}
+
+// SetPortBindingState records which configured Ethernet ports are bound and
+// which remain absent, starting or waking the bounded late-port look when at
+// least one port is absent (D-12).
+func (b *vppBackendImpl) SetPortBindingState(bound []string, absent []iface.AbsentPortSpec) {
+	configured := make(map[string]bool, len(bound)+len(absent))
+	for _, name := range bound {
+		configured[name] = true
+	}
+	for _, spec := range absent {
+		configured[spec.Name] = true
+	}
+
+	portRecoveryTracker.mu.Lock()
+	for name := range portRecoveryTracker.everBound {
+		if !configured[name] {
+			delete(portRecoveryTracker.everBound, name)
+		}
+	}
+	for _, name := range bound {
+		portRecoveryTracker.everBound[name] = true
+	}
+	portRecoveryTracker.absent = slices.Clone(absent)
+	portRecoveryTracker.mu.Unlock()
+
+	b.lateMu.Lock()
+	b.absentPorts = slices.Clone(absent)
+	if len(absent) > 0 {
+		b.startLatePortWorkerLocked()
+		select {
+		case b.lateWake <- struct{}{}:
+		default:
+		}
+	} else {
+		select {
+		case b.lateWake <- struct{}{}:
+		default:
+		}
+	}
+	b.lateMu.Unlock()
+}
+
+// TakeAppearedPort consumes a pending late-port appearance marker for name.
+func (b *vppBackendImpl) TakeAppearedPort(name string) bool {
+	b.lateMu.Lock()
+	defer b.lateMu.Unlock()
+	if !b.appearedPorts[name] {
+		return false
+	}
+	delete(b.appearedPorts, name)
+	return true
+}
+
+func (b *vppBackendImpl) startLatePortWorkerLocked() {
+	if b.lateStarted {
+		return
+	}
+	b.lateWake = make(chan struct{}, 1)
+	b.lateStop = make(chan struct{})
+	b.lateDone = make(chan struct{})
+	b.lateStarted = true
+	go b.runLatePortWorker()
+}
+
+func (b *vppBackendImpl) stopLatePortWorker() {
+	b.lateMu.Lock()
+	if !b.lateStarted {
+		b.lateMu.Unlock()
+		return
+	}
+	stop := b.lateStop
+	done := b.lateDone
+	b.lateStarted = false
+	b.lateMu.Unlock()
+	close(stop)
+	<-done
+}
+
+func (b *vppBackendImpl) runLatePortWorker() {
+	defer close(b.lateDone)
+	var timer *time.Timer
+	stopTimer := func() {
+		if timer != nil {
+			timer.Stop()
+			timer = nil
+		}
+	}
+	defer stopTimer()
+
+	for {
+		b.lateMu.Lock()
+		pending := len(b.absentPorts) > 0
+		b.lateMu.Unlock()
+
+		if !pending {
+			stopTimer()
+			select {
+			case <-b.lateStop:
+				return
+			case <-b.lateWake:
+				continue
+			}
+		}
+
+		if timer == nil {
+			timer = time.NewTimer(latePortPollInterval)
+		}
+		select {
+		case <-b.lateStop:
+			return
+		case <-b.lateWake:
+			stopTimer()
+			continue
+		case <-timer.C:
+			timer = nil
+			b.pollAbsentPorts()
+		}
+	}
+}
+
+func (b *vppBackendImpl) pollAbsentPorts() {
+	b.lateMu.Lock()
+	absent := slices.Clone(b.absentPorts)
+	b.lateMu.Unlock()
+	if len(absent) == 0 {
+		return
+	}
+	details, err := b.dumpAllInterfaces()
+	if err != nil {
+		return
+	}
+	var matched []namedIndex
+	var remaining []iface.AbsentPortSpec
+	for _, spec := range absent {
+		d, found := matchAbsentPortDetail(spec, details)
+		if !found {
+			remaining = append(remaining, spec)
+			continue
+		}
+		native := trimCString(d.InterfaceName)
+		b.names.learnNativeName(uint32(d.SwIfIndex), native)
+		matched = append(matched, namedIndex{index: uint32(d.SwIfIndex), name: spec.Name})
+	}
+	if len(matched) == 0 {
+		return
+	}
+	slices.SortFunc(matched, func(a, c namedIndex) int {
+		return cmp.Compare(a.index, c.index)
+	})
+	b.lateMu.Lock()
+	if b.appearedPorts == nil {
+		b.appearedPorts = make(map[string]bool)
+	}
+	for _, m := range matched {
+		b.appearedPorts[m.name] = true
+	}
+	b.absentPorts = remaining
+	b.lateMu.Unlock()
+
+	for _, m := range matched {
+		b.emitLatePortCreated(m.name, m.index)
+	}
+}
+
+func (b *vppBackendImpl) emitLatePortCreated(name string, idx uint32) {
+	b.monMu.Lock()
+	m := b.mon
+	b.monMu.Unlock()
+	if m != nil {
+		m.emit(ifaceevents.EventCreated, linkEventPayload{
+			Name:  name,
+			Type:  "ethernet",
+			Index: int(idx),
+		})
+		return
+	}
+	if eb := iface.GetEventBus(); eb != nil {
+		data, err := json.Marshal(linkEventPayload{
+			Name:  name,
+			Type:  "ethernet",
+			Index: int(idx),
+		})
+		if err == nil {
+			_, _ = eb.Emit(ifaceevents.Namespace, ifaceevents.EventCreated, string(data))
+		}
+	}
+}
+
+func matchAbsentPortDetail(spec iface.AbsentPortSpec, details []interfaces.SwInterfaceDetails) (interfaces.SwInterfaceDetails, bool) {
+	targetMAC := strings.TrimSpace(spec.MatchMAC)
+	targetOS := spec.OSName
+	if targetOS == "" {
+		targetOS = spec.Name
+	}
+	for i := range details {
+		d := &details[i]
+		if isDormantXCPeerTag(d.Tag) {
+			continue
+		}
+		if targetMAC != "" {
+			info := detailsToInfo(d)
+			if strings.EqualFold(info.PermanentMAC, targetMAC) {
+				return *d, true
+			}
+			continue
+		}
+		if trimCString(d.InterfaceName) == targetOS {
+			return *d, true
+		}
+	}
+	return interfaces.SwInterfaceDetails{}, false
 }
 
 // --- Helpers ---

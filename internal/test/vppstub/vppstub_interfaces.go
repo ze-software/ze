@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -91,17 +92,38 @@ func (hub *vppStubEventHub) snapshot() []vppStubEventSub {
 	return out
 }
 
+type vppStubLateIface struct {
+	Name string
+	When string
+}
+
+func parseVPPStubLateIface(value string) (vppStubLateIface, error) {
+	name, when, found := strings.Cut(value, ":when=")
+	if !found {
+		return vppStubLateIface{}, fmt.Errorf("vpp stub: --late-iface %q must have form <name>:when=<path>", value)
+	}
+	if strings.TrimSpace(name) == "" {
+		return vppStubLateIface{}, fmt.Errorf("vpp stub: --late-iface %q has empty interface name", value)
+	}
+	if strings.TrimSpace(when) == "" {
+		return vppStubLateIface{}, fmt.Errorf("vpp stub: --late-iface %q has empty trigger path", value)
+	}
+	return vppStubLateIface{Name: name, When: when}, nil
+}
+
 // vppStubInterfaceTable is safe for concurrent use. Its zero value is an empty
 // table. It retains the interfaces this stub created and their addresses.
 type vppStubInterfaceTable struct {
-	mu         sync.Mutex
-	links      map[interface_types.InterfaceIndex]*vppStubInterface
-	pipes      map[interface_types.InterfaceIndex]*vppStubPipe
-	vrfs       map[vppStubIfTableKey]uint32
-	hasIPTable func(isIP6 bool, tableID uint32) bool
-	dadEnabled bool
-	dadTx      uint8
-	dadDelay   float64
+	mu             sync.Mutex
+	links          map[interface_types.InterfaceIndex]*vppStubInterface
+	pipes          map[interface_types.InterfaceIndex]*vppStubPipe
+	vrfs           map[vppStubIfTableKey]uint32
+	hasIPTable     func(isIP6 bool, tableID uint32) bool
+	dadEnabled     bool
+	dadTx          uint8
+	dadDelay       float64
+	lateIfaces     []vppStubLateIface
+	lateRegistered map[string]bool
 }
 
 type vppStubPipe struct {
@@ -823,12 +845,45 @@ func (link *vppStubInterface) address(request interfaces.SwInterfaceAddDelAddres
 	return 0
 }
 
+// materializeLateInterfacesLocked registers any configured --late-iface whose
+// trigger file has appeared so sw_interface_dump begins reporting it. Caller
+// MUST hold table.mu.
+func (table *vppStubInterfaceTable) materializeLateInterfacesLocked() {
+	for _, spec := range table.lateIfaces {
+		if table.lateRegistered[spec.Name] {
+			continue
+		}
+		if _, err := os.Stat(spec.When); err != nil {
+			continue
+		}
+		index, ok := table.allocateIndexLocked()
+		if !ok {
+			continue
+		}
+		details := interfaces.SwInterfaceDetails{
+			SwIfIndex:        index,
+			SupSwIfIndex:     uint32(index),
+			InterfaceName:    spec.Name,
+			InterfaceDevType: "dpdk",
+			L2Address:        [6]uint8{0x02, 0xfe, 0x00, 0x00, byte(index >> 8), byte(index)}, //nolint:gosec // bounded index in [1, vppStubInterfacesMax]
+			LinkMtu:          1500,
+			Mtu:              []uint32{1500, 0, 0, 0},
+		}
+		table.links[index] = &vppStubInterface{details: details}
+		if table.lateRegistered == nil {
+			table.lateRegistered = make(map[string]bool)
+		}
+		table.lateRegistered[spec.Name] = true
+	}
+}
+
 // serveInterfaceDump sends only detail frames. The ordinary control_ping reply
 // terminates GoVPP's multipart request, as it does for the MPLS dump.
 func (state *vppStubState) serveInterfaceDump(writer io.Writer, name string, contextID uint32, body []byte) error {
 	table := &state.interfaces
 	table.mu.Lock()
 	defer table.mu.Unlock()
+	table.materializeLateInterfacesLocked()
 	if err := state.writeLog(name, contextID, map[string]any{}); err != nil {
 		return err
 	}
@@ -844,7 +899,7 @@ func (state *vppStubState) serveInterfaceDump(writer io.Writer, name string, con
 		if err := request.Unmarshal(body); err != nil {
 			return err
 		}
-		// This stub creates only lowercase ASCII loop names.
+		// Fold case on both sides so mixed-case dpdk/hardware names match GoVPP filters.
 		filter := strings.ToLower(request.NameFilter)
 		// Iterate bounded slots in software-index order; name filtering takes
 		// precedence over the index, as interface.api specifies.
@@ -854,7 +909,7 @@ func (state *vppStubState) serveInterfaceDump(writer io.Writer, name string, con
 				continue
 			}
 			if request.NameFilterValid {
-				if !strings.Contains(link.details.InterfaceName, filter) {
+				if !strings.Contains(strings.ToLower(link.details.InterfaceName), filter) {
 					continue
 				}
 			} else {

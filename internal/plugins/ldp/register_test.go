@@ -3,6 +3,8 @@ package ldp
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -12,8 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -323,5 +327,316 @@ func TestWaitForInterfaceWarnsOnce(t *testing.T) {
 
 	if got := wc.warns.Load(); got != 1 {
 		t.Errorf("warn count = %d, want exactly 1 (log-once across retries)", got)
+	}
+}
+
+type rebindFakeVPPBackend struct {
+	iface.Backend
+	mu        sync.RWMutex
+	links     map[string]*iface.InterfaceInfo
+	lcpDevice map[int]iface.LinuxControlDevice
+}
+
+func (b *rebindFakeVPPBackend) Close() error { return nil }
+
+func (b *rebindFakeVPPBackend) GetLink(name string) (*iface.InterfaceInfo, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	info, ok := b.links[name]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", iface.ErrInterfaceNotFound, name)
+	}
+	cp := *info
+	return &cp, nil
+}
+
+func (b *rebindFakeVPPBackend) GetInterface(name string) (*iface.InterfaceInfo, error) {
+	return b.GetLink(name)
+}
+
+func (b *rebindFakeVPPBackend) LinuxControlDevice(index int) (iface.LinuxControlDevice, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if dev, ok := b.lcpDevice[index]; ok {
+		return dev, nil
+	}
+	return iface.LinuxControlDevice{}, opererr.New(
+		fmt.Sprintf("interface sw_if_index %d has no Linux control device in Ze's network namespace", index),
+		"VPP LCP is not enabled in Ze's network namespace for this interface",
+		"set vpp lcp enabled true; ze show doctor",
+	)
+}
+
+func (b *rebindFakeVPPBackend) setControlDevice(index int, dev iface.LinuxControlDevice) {
+	b.mu.Lock()
+	b.lcpDevice[index] = dev
+	b.mu.Unlock()
+}
+
+func (b *rebindFakeVPPBackend) clearControlDevice(index int) {
+	b.mu.Lock()
+	delete(b.lcpDevice, index)
+	b.mu.Unlock()
+}
+
+func (b *rebindFakeVPPBackend) controlDevice(index int) (iface.LinuxControlDevice, bool) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	dev, ok := b.lcpDevice[index]
+	return dev, ok
+}
+
+var (
+	rebindFakeBackendInstance = &rebindFakeVPPBackend{}
+	rebindFakeBackendRegOnce  sync.Once
+)
+
+func loadRebindFakeVPPBackend(t *testing.T, links map[string]*iface.InterfaceInfo, lcp map[int]iface.LinuxControlDevice) *rebindFakeVPPBackend {
+	t.Helper()
+	const backendName = "vpp-rebind-test"
+	rebindFakeBackendRegOnce.Do(func() {
+		if err := iface.RegisterBackend(backendName, func() (iface.Backend, error) {
+			return rebindFakeBackendInstance, nil
+		}); err != nil {
+			t.Fatalf("register rebind fake vpp backend: %v", err)
+		}
+	})
+	rebindFakeBackendInstance.mu.Lock()
+	rebindFakeBackendInstance.links = links
+	rebindFakeBackendInstance.lcpDevice = lcp
+	rebindFakeBackendInstance.mu.Unlock()
+	if err := iface.LoadBackend(backendName); err != nil {
+		t.Fatalf("load rebind fake vpp backend: %v", err)
+	}
+	t.Cleanup(func() { _ = iface.CloseBackend() })
+	return rebindFakeBackendInstance
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-8, AC-38 -- discoverOnInterface keeps
+// its iface.Subscribe subscription active after the interface first resolves;
+// ignores down and transient resolve failures without dropping the current
+// socket; and on an up or appeared event whose control device moved to a new
+// kernel ifindex opens a replacement multicast socket on the new device BEFORE
+// closing the old socket, continues receiving Hellos on the new socket, and
+// leaves the adjacency table and active TCP sessions untouched.
+// PREVENTS: LDP discovery keeping a dead socket bound to a vanished LCP TAP
+// across a VPP restart (Finding 12b), or closing the old socket / dropping
+// adjacencies before the replacement socket is ready.
+func TestDiscoveryRebindsOnMovedDevice(t *testing.T) {
+	const (
+		ifName     = "eth0"
+		tapName    = "lcp-tap0"
+		swIfIndex  = 3
+		oldIfIndex = 61
+		midIfIndex = 77
+		newIfIndex = 88
+	)
+
+	backend := loadRebindFakeVPPBackend(t,
+		map[string]*iface.InterfaceInfo{
+			ifName: {
+				Name:   ifName,
+				OsName: "GigabitEthernet0/8/0",
+				Index:  swIfIndex,
+				State:  iface.LinkStateUp,
+			},
+		},
+		map[int]iface.LinuxControlDevice{
+			swIfIndex: {Name: tapName, Index: oldIfIndex},
+		},
+	)
+
+	prevLookup := lookupDiscoveryInterface
+	t.Cleanup(func() { lookupDiscoveryInterface = prevLookup })
+	lookupDiscoveryInterface = func(name string) (*net.Interface, error) {
+		dev, ok := backend.controlDevice(swIfIndex)
+		if !ok {
+			return nil, fmt.Errorf("device %s absent", name)
+		}
+		return &net.Interface{Index: dev.Index, Name: name}, nil
+	}
+
+	evCh := make(chan iface.LinkEvent, 8)
+	var subCanceled atomic.Bool
+	prevSubscribe := subscribeDiscovery
+	t.Cleanup(func() { subscribeDiscovery = prevSubscribe })
+	subscribeDiscovery = func(name string) (<-chan iface.LinkEvent, func()) {
+		if name != ifName {
+			t.Errorf("subscribeDiscovery(%q), want %q", name, ifName)
+		}
+		return evCh, func() { subCanceled.Store(true) }
+	}
+
+	conn1, addr1 := newLoopbackUDP(t)
+	conn2, addr2 := newLoopbackUDP(t)
+	conn3, addr3 := newLoopbackUDP(t)
+	t.Cleanup(func() {
+		_ = conn1.Close()
+		_ = conn2.Close()
+		_ = conn3.Close()
+	})
+
+	var listenCount atomic.Int32
+	prevListen := listenDiscovery
+	t.Cleanup(func() { listenDiscovery = prevListen })
+	listenDiscovery = func(ifi *net.Interface, _ *net.UDPAddr) (*net.UDPConn, error) {
+		if ifi == nil {
+			t.Fatal("listenDiscovery called with nil *net.Interface")
+		}
+		n := listenCount.Add(1)
+		switch ifi.Index {
+		case oldIfIndex:
+			return conn1, nil
+		case midIfIndex:
+			// Old socket MUST still be open when the replacement socket opens.
+			if err := conn1.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+				t.Errorf("conn1 closed before conn2 opened (listen #%d): %v", n, err)
+			}
+			return conn2, nil
+		case newIfIndex:
+			if err := conn2.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+				t.Errorf("conn2 closed before conn3 opened (listen #%d): %v", n, err)
+			}
+			return conn3, nil
+		default:
+			return nil, fmt.Errorf("unexpected ifindex %d", ifi.Index)
+		}
+	}
+
+	adjTable := newAdjacencyTable()
+	lib := newLIB()
+	var sessionsMu sync.Mutex
+	sessions := make(map[string]*Session)
+	onAdjHello := func(adj *Adjacency) {
+		key := AdjacencyKey(adj.PeerLSRID, adj.PeerLabelSpace)
+		sessionsMu.Lock()
+		defer sessionsMu.Unlock()
+		if _, exists := sessions[key]; exists {
+			return
+		}
+		c1, c2 := net.Pipe()
+		t.Cleanup(func() {
+			_ = c1.Close()
+			_ = c2.Close()
+		})
+		sessions[key] = NewSession(c1, sessionConfigForAdj([4]byte{1, 1, 1, 1}, DefaultKeepaliveTime, adj), lib, slogutil.DiscardLogger())
+	}
+
+	cfg := ldpConfig{
+		HelloInterval: time.Hour, // keep test logs clean of periodic multicast sends
+		HelloHoldTime: 15 * time.Second,
+		TransportAddr: netip.MustParseAddr("1.1.1.1"),
+	}
+	lsrID := [4]byte{1, 1, 1, 1}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		discoverOnInterface(ctx, slogutil.DiscardLogger(), cfg, lsrID, ifName, adjTable, onAdjHello)
+	}()
+
+	if !waitFor(3*time.Second, func() bool { return listenCount.Load() == 1 }) {
+		t.Fatal("initial discovery socket did not open")
+	}
+	if subCanceled.Load() {
+		t.Fatal("subscribeDiscovery canceled immediately after initial resolve; expected lifetime subscription")
+	}
+
+	senderConn, _ := newLoopbackUDP(t)
+	t.Cleanup(func() { _ = senderConn.Close() })
+
+	peer1LSR := [4]byte{10, 0, 0, 2}
+	peer1Key := AdjacencyKey(peer1LSR, 0)
+	if _, err := senderConn.WriteToUDP(buildHelloDatagram(peer1LSR, netip.AddrFrom4(peer1LSR)), addr1); err != nil {
+		t.Fatalf("write peer1 hello: %v", err)
+	}
+	if !waitFor(3*time.Second, func() bool { return adjTable.Len() == 1 }) {
+		t.Fatal("peer1 adjacency did not form on initial socket")
+	}
+	sessionsMu.Lock()
+	sessBefore := sessions[peer1Key]
+	sessionsMu.Unlock()
+	if sessBefore == nil {
+		t.Fatal("active TCP session was not recorded for peer1")
+	}
+
+	// LinkDown and a transient resolve failure on LinkUp must leave conn1 intact.
+	evCh <- iface.NewTestLinkEvent(ifName, iface.LinkDown, "vpp", swIfIndex)
+	backend.clearControlDevice(swIfIndex)
+	evCh <- iface.NewTestLinkEvent(ifName, iface.LinkUp, "vpp", swIfIndex)
+
+	// Move control device to midIfIndex and deliver LinkUp -> rebinds conn1 -> conn2.
+	backend.setControlDevice(swIfIndex, iface.LinuxControlDevice{Name: tapName, Index: midIfIndex})
+	evCh <- iface.NewTestLinkEvent(ifName, iface.LinkUp, "vpp", swIfIndex)
+
+	if !waitFor(3*time.Second, func() bool { return listenCount.Load() == 2 }) {
+		t.Fatalf("discovery did not open replacement socket on LinkUp (listenCount=%d)", listenCount.Load())
+	}
+	if !waitFor(3*time.Second, func() bool {
+		return errors.Is(conn1.SetReadDeadline(time.Now().Add(time.Second)), net.ErrClosed)
+	}) {
+		t.Fatal("old discovery socket conn1 was not closed after rebind to conn2")
+	}
+	if subCanceled.Load() {
+		t.Fatal("subscribeDiscovery canceled across rebind")
+	}
+
+	// Adjacency table and tracked TCP session must be untouched across the rebind.
+	if adjTable.Len() != 1 {
+		t.Fatalf("adjTable.Len() = %d after rebind, want 1 (untouched)", adjTable.Len())
+	}
+	if adj, ok := adjTable.Get(peer1Key); !ok || adj.Interface != ifName {
+		t.Fatalf("peer1 adjacency after rebind = (%+v, %v), want Interface=%q preserved", adj, ok, ifName)
+	}
+	sessionsMu.Lock()
+	sessAfter := sessions[peer1Key]
+	sessionsMu.Unlock()
+	if sessAfter != sessBefore {
+		t.Fatalf("tracked TCP session changed across discovery rebind: got %p, want %p", sessAfter, sessBefore)
+	}
+
+	// Discovery continues receiving Hellos on conn2.
+	peer2LSR := [4]byte{10, 0, 0, 3}
+	peer2Key := AdjacencyKey(peer2LSR, 0)
+	if _, err := senderConn.WriteToUDP(buildHelloDatagram(peer2LSR, netip.AddrFrom4(peer2LSR)), addr2); err != nil {
+		t.Fatalf("write peer2 hello on conn2: %v", err)
+	}
+	if !waitFor(3*time.Second, func() bool { return adjTable.Len() == 2 }) {
+		t.Fatalf("peer2 adjacency did not form on rebound socket conn2 (adjTable.Len()=%d)", adjTable.Len())
+	}
+	if _, ok := adjTable.Get(peer2Key); !ok {
+		t.Fatalf("peer2 adjacency %q missing after conn2 Hello", peer2Key)
+	}
+
+	// Move control device again on LinkAppeared -> rebinds conn2 -> conn3.
+	backend.setControlDevice(swIfIndex, iface.LinuxControlDevice{Name: tapName, Index: newIfIndex})
+	evCh <- iface.NewTestLinkEvent(ifName, iface.LinkAppeared, "vpp", swIfIndex)
+
+	if !waitFor(3*time.Second, func() bool { return listenCount.Load() == 3 }) {
+		t.Fatalf("discovery did not open replacement socket on LinkAppeared (listenCount=%d)", listenCount.Load())
+	}
+	if !waitFor(3*time.Second, func() bool {
+		return errors.Is(conn2.SetReadDeadline(time.Now().Add(time.Second)), net.ErrClosed)
+	}) {
+		t.Fatal("old discovery socket conn2 was not closed after rebind to conn3")
+	}
+
+	peer3LSR := [4]byte{10, 0, 0, 4}
+	if _, err := senderConn.WriteToUDP(buildHelloDatagram(peer3LSR, netip.AddrFrom4(peer3LSR)), addr3); err != nil {
+		t.Fatalf("write peer3 hello on conn3: %v", err)
+	}
+	if !waitFor(3*time.Second, func() bool { return adjTable.Len() == 3 }) {
+		t.Fatalf("peer3 adjacency did not form on rebound socket conn3 (adjTable.Len()=%d)", adjTable.Len())
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("discoverOnInterface did not return within 2s of ctx cancel")
+	}
+	if !subCanceled.Load() {
+		t.Fatal("subscribeDiscovery was not canceled when discoverOnInterface exited")
 	}
 }

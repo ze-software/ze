@@ -173,11 +173,11 @@ func openSystemMetricsFeed(t *testing.T, ctx context.Context, rib *locrib.RIB, b
 			if err := json.Unmarshal(request.Params, &input); err != nil {
 				return nil, err
 			}
-			batch, err := routeViewDecodeOutputBatch(input.Batch)
+			publication, err := routeViewDecodePublishInput(input)
 			if err != nil {
 				return nil, err
 			}
-			return authority.publish(peer, owner, routeViewPublication{Session: input.Session, Cursor: input.Cursor, Operation: input.Operation, Batch: batch}, bus)
+			return authority.publish(peer, owner, publication, bus)
 		case rpc.MethodRouteViewClose:
 			var input rpc.RouteViewCloseInput
 			if err := json.Unmarshal(request.Params, &input); err != nil {

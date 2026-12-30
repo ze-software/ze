@@ -8,10 +8,15 @@ package ospf
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"net/netip"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
@@ -212,5 +217,294 @@ func TestGRHelperStaleExitPreservesReplacement(t *testing.T) {
 	eng.gr.helperExit(key, old, grExitTopologyChange)
 	if !eng.gr.isHelping(key.iface, key.router) {
 		t.Fatal("stale topology-change exit removed a new helper session")
+	}
+}
+
+type rebindEngineDataplane struct {
+	mu       sync.Mutex
+	steps    []string
+	policies map[sharedPolicyKey]dataplane.SPParams
+	sas      map[sharedStateKey]dataplane.SAParams
+}
+
+func newRebindEngineDataplane() *rebindEngineDataplane {
+	return &rebindEngineDataplane{
+		policies: make(map[sharedPolicyKey]dataplane.SPParams),
+		sas:      make(map[sharedStateKey]dataplane.SAParams),
+	}
+}
+
+func (d *rebindEngineDataplane) record(s string) {
+	d.mu.Lock()
+	d.steps = append(d.steps, s)
+	d.mu.Unlock()
+}
+
+func (d *rebindEngineDataplane) clearSteps() {
+	d.mu.Lock()
+	d.steps = nil
+	d.mu.Unlock()
+}
+
+func (d *rebindEngineDataplane) snapshotSteps() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.steps)
+}
+
+func (d *rebindEngineDataplane) ListSAs(uint32) ([]dataplane.SAInfo, error) {
+	return nil, dataplane.ErrNotSupported
+}
+
+func (d *rebindEngineDataplane) ListPolicies() ([]dataplane.PolicyInfo, error) {
+	return nil, nil
+}
+
+func (d *rebindEngineDataplane) InstallSA(p dataplane.SAParams) error {
+	d.mu.Lock()
+	d.sas[newSharedStateKey(p.SPI, p.Dst, p.Proto)] = p
+	d.steps = append(d.steps, fmt.Sprintf("install-sa:%s", p.Dst))
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *rebindEngineDataplane) RemoveSA(spi uint32, dst net.IP, proto uint8) error {
+	d.mu.Lock()
+	delete(d.sas, newSharedStateKey(spi, dst, proto))
+	d.steps = append(d.steps, fmt.Sprintf("remove-sa:%s", dst))
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *rebindEngineDataplane) InstallPolicy(p dataplane.SPParams) error {
+	d.mu.Lock()
+	d.policies[sharedPolicyKey{dir: p.Dir, ifindex: p.IfIndex, role: p.Role}] = p
+	d.steps = append(d.steps, fmt.Sprintf("install-policy:%d:%d", p.IfIndex, p.Role))
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *rebindEngineDataplane) RemovePolicyParams(p dataplane.SPParams) error {
+	d.mu.Lock()
+	delete(d.policies, sharedPolicyKey{dir: p.Dir, ifindex: p.IfIndex, role: p.Role})
+	d.steps = append(d.steps, fmt.Sprintf("remove-policy:%d:%d", p.IfIndex, p.Role))
+	d.mu.Unlock()
+	return nil
+}
+
+type rebindEngineHandle struct {
+	ifindex  int
+	src      netip.Addr
+	recv     chan ospfv3transport.RawPacket
+	recvOnce sync.Once
+	closed   bool
+	dp       *rebindEngineDataplane
+	sendsMu  sync.Mutex
+	sends    [][]byte
+}
+
+func (h *rebindEngineHandle) IfIndex() int                { return h.ifindex }
+func (h *rebindEngineHandle) LinkLocalSource() netip.Addr { return h.src }
+func (h *rebindEngineHandle) JoinAllDRouters() error      { return nil }
+func (h *rebindEngineHandle) LeaveAllDRouters() error     { return nil }
+func (h *rebindEngineHandle) DiscardQueued() error {
+	h.dp.record(fmt.Sprintf("discard:%d", h.ifindex))
+	return nil
+}
+func (h *rebindEngineHandle) JoinAllSPFRouters() error {
+	h.dp.record(fmt.Sprintf("join:%d", h.ifindex))
+	return nil
+}
+func (h *rebindEngineHandle) Recv() <-chan ospfv3transport.RawPacket {
+	h.recvOnce.Do(func() {
+		h.dp.record(fmt.Sprintf("recv:%d", h.ifindex))
+	})
+	return h.recv
+}
+func (h *rebindEngineHandle) Send(_, _ netip.Addr, payload []byte) error {
+	h.sendsMu.Lock()
+	h.sends = append(h.sends, append([]byte(nil), payload...))
+	h.sendsMu.Unlock()
+	return nil
+}
+func (h *rebindEngineHandle) Close() error {
+	if !h.closed {
+		h.closed = true
+		h.dp.record(fmt.Sprintf("close:%d", h.ifindex))
+		close(h.recv)
+	}
+	return nil
+}
+
+type rebindEngineBackend struct {
+	mu      sync.Mutex
+	idx     int
+	handles []*rebindEngineHandle
+	dp      *rebindEngineDataplane
+}
+
+func (b *rebindEngineBackend) ControlIndex(string) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.idx, nil
+}
+
+func (b *rebindEngineBackend) OpenInterface(string, ospfv3transport.DropRecorder) (ospfv3transport.InterfaceHandle, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.dp.record(fmt.Sprintf("open:%d", b.idx))
+	h := &rebindEngineHandle{
+		ifindex: b.idx,
+		src:     netip.MustParseAddr("fe80::1"),
+		recv:    make(chan ospfv3transport.RawPacket, 4),
+		dp:      b.dp,
+	}
+	b.handles = append(b.handles, h)
+	return h, nil
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle AC-32 -- rebinding a recreated TAP
+// preserves the OSPFv3 Interface ID in grInterfaceID, Hellos, and LSAs across
+// the moved callback, installs RequireSocketIPsec, SAs, and policies for the new
+// ifindex BEFORE starting the new socket reader, and removes the old ifindex's
+// IPsec policies ONLY AFTER the old socket is retired.
+func TestRebindKeepsInterfaceID(t *testing.T) {
+	cfg := ipsecV6Config(t, "")
+	dp := newRebindEngineDataplane()
+	shared := newSharedIPsecDataplane(func() (ipsecDataplane, error) { return dp, nil })
+	backend := &rebindEngineBackend{idx: 10, dp: dp}
+
+	v6tr := ospfv3transport.New(backend)
+	eng := newEngineWithCodecAF(v6tr, v6Codec{}, afIPv6Unicast)
+	t.Cleanup(eng.shutdown)
+	eng.spf.Stop()
+
+	inst := newIPsecInstaller(nil, nil)
+	inst.dpSource = shared.open
+	inst.reqIDs = shared
+	inst.setTransportSource(v6tr.InterfaceSource)
+	inst.setSocketProtector(func(name string, want dataplane.SocketIPsec) error {
+		_, idx, ok := v6tr.InterfaceSource(name)
+		if !ok {
+			t.Fatalf("InterfaceSource(%s) unavailable during SetSecurer", name)
+		}
+		dp.record(fmt.Sprintf("require-socket:%d:proto=%d", idx, want.Proto))
+		return nil
+	})
+	eng.installIPsecHooks(inst)
+	eng.setConfig(cfg)
+	if err := eng.openInterfaces(); err != nil {
+		t.Fatalf("openInterfaces: %v", err)
+	}
+
+	eng.mu.Lock()
+	rt := eng.interfaces["eth0"]
+	eng.mu.Unlock()
+	if rt == nil {
+		t.Fatal("eth0 runtime not created")
+	}
+	initialID := rt.DetailSnapshot().InterfaceID
+	if initialID == 0 {
+		t.Fatal("initial Interface ID must be non-zero")
+	}
+	if err := rt.SendHello(); err != nil {
+		t.Fatalf("initial SendHello: %v", err)
+	}
+	hOld := backend.handles[0]
+	hOld.sendsMu.Lock()
+	if len(hOld.sends) == 0 {
+		hOld.sendsMu.Unlock()
+		t.Fatal("no initial Hello sent")
+	}
+	hOldHello, err := (v6Codec{}).DecodeHello(hOld.sends[0])
+	hOld.sendsMu.Unlock()
+	if err != nil || hOldHello.InterfaceID != initialID {
+		t.Fatalf("initial Hello InterfaceID = %d (err=%v), want %d", hOldHello.InterfaceID, err, initialID)
+	}
+
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+		if slices.Contains(dp.snapshotSteps(), "recv:10") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("initial socket reader did not start")
+		}
+	}
+	dp.clearSteps()
+
+	// Simulate VPP TAP recreation under new kernel ifindex 20.
+	backend.mu.Lock()
+	backend.idx = 20
+	backend.mu.Unlock()
+	if err := v6tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("rebind HandleLinkUp: %v", err)
+	}
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+		if slices.Contains(dp.snapshotSteps(), "recv:20") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("rebound socket reader did not start")
+		}
+	}
+
+	// 1. Interface ID stayed identical in grInterfaceID, Hello, and LSDB topology.
+	if got := eng.grInterfaceID("eth0"); got != initialID {
+		t.Fatalf("grInterfaceID(eth0) = %d after rebind, want %d", got, initialID)
+	}
+	topo := eng.lsdbTopology()
+	if len(topo) != 1 || topo[0].InterfaceID != initialID {
+		t.Fatalf("lsdbTopology InterfaceID = %+v, want %d", topo, initialID)
+	}
+	if err := rt.SendHello(); err != nil {
+		t.Fatalf("post-rebind SendHello: %v", err)
+	}
+	hNew := backend.handles[1]
+	hNew.sendsMu.Lock()
+	if len(hNew.sends) == 0 {
+		hNew.sendsMu.Unlock()
+		t.Fatal("no Hello sent on rebound socket")
+	}
+	hNewHello, err := (v6Codec{}).DecodeHello(hNew.sends[0])
+	hNew.sendsMu.Unlock()
+	if err != nil || hNewHello.InterfaceID != initialID {
+		t.Fatalf("post-rebind Hello InterfaceID = %d (err=%v), want preserved %d", hNewHello.InterfaceID, err, initialID)
+	}
+
+	// 2. Strict IPsec and socket ordering.
+	steps := dp.snapshotSteps()
+	idxOf := func(want string) int {
+		i := slices.Index(steps, want)
+		if i < 0 {
+			t.Fatalf("missing step %q in %v", want, steps)
+		}
+		return i
+	}
+	iReqNew := idxOf(fmt.Sprintf("require-socket:20:proto=%d", dataplane.ProtoESP))
+	iPolNewCatchAll := idxOf(fmt.Sprintf("install-policy:20:%d", dataplane.PolicyRoleOSPFCatchAll))
+	iPolNewProtect := idxOf(fmt.Sprintf("install-policy:20:%d", dataplane.PolicyRoleOSPF))
+	iJoinNew := idxOf("join:20")
+	iRecvNew := idxOf("recv:20")
+	iCloseOld := idxOf("close:10")
+	iRemOldProtect := idxOf(fmt.Sprintf("remove-policy:10:%d", dataplane.PolicyRoleOSPF))
+	iRemOldCatchAll := idxOf(fmt.Sprintf("remove-policy:10:%d", dataplane.PolicyRoleOSPFCatchAll))
+
+	if iReqNew >= iPolNewCatchAll || iPolNewCatchAll >= iPolNewProtect || iPolNewProtect >= iJoinNew || iJoinNew >= iRecvNew {
+		t.Fatalf("SetSecurer -> join -> reader start order broken: %v", steps)
+	}
+	if iCloseOld >= iRemOldProtect || iRemOldProtect >= iRemOldCatchAll {
+		t.Fatalf("old socket must retire before old IPsec policies are removed: %v", steps)
+	}
+
+	// 3. Old ifindex policies are gone while new ifindex policies and SAs remain installed.
+	dp.mu.Lock()
+	defer dp.mu.Unlock()
+	for k := range dp.policies {
+		if k.ifindex == 10 {
+			t.Fatalf("stale old-ifindex policy still installed: %+v", k)
+		}
+	}
+	if len(dp.policies) == 0 || len(dp.sas) != 3 {
+		t.Fatalf("active IPsec state wrong after rebind: policies=%d sas=%d", len(dp.policies), len(dp.sas))
 	}
 }

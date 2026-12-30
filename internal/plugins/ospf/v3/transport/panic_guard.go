@@ -66,6 +66,12 @@ func (t *Transport) receiveEnded(st *ifaceState) {
 		return
 	default:
 	}
+	t.mu.Lock()
+	active := t.interfaces[st.name] == st
+	t.mu.Unlock()
+	if !active {
+		return
+	}
 	logger().Warn("ospfv3/transport: the interface stopped receiving, so it leaves OSPFv3 until the next rescan reopens it; the cause is logged above",
 		"interface", st.name, "rescan-interval", rescanInterval)
 	if err := t.linkDown(st.name, st); err != nil {

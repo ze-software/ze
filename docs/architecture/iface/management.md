@@ -912,7 +912,12 @@ A kernel with no IPv6 (`ipv6.disable=1`) has neither setting and ignores router
 advertisements, so there Ze writes nothing and keeps every Linux side.
 
 A connection to a VPP that kept its interfaces also asks for the Linux sides that
-are missing, because no commit may come after the cause is gone.
+are missing, because no commit may come after the cause is gone. Under
+`vpp/adopted`, `iface` reconciles without a config reload, while absent VPP
+ports reported via `AbsentPortTracker` are watched by `iface-vpp`'s late-port
+worker (`pollAbsentPorts`) and applied automatically when VPP exposes them.
+`ResolveLinuxControl` refuses to treat a control device belonging to another
+network namespace as living in Ze's namespace unless that namespace is configured.
 
 <!-- source: internal/component/iface/host_side.go -- HostSideBackend, HostSideKind, HostSidePlace -->
 <!-- source: internal/component/iface/host_side_apply.go -- openHostSides, hostSidePass, hostSideCreator, giveHostSide, remakeHostSide, giveHostSidesOnConnect -->

@@ -40,6 +40,12 @@ func init() {
 	if err := vppcomp.RegisterInterfaceRoleProvider(interfaceRoleProviderName, interfaceRoleUsages); err != nil {
 		panic("BUG: iface-vpp: interface role provider registration failed: " + err.Error())
 	}
+	if err := vppcomp.RegisterPresenceCheck("iface-vpp", checkVPPInterfacesPresent); err != nil {
+		panic("BUG: iface-vpp: presence check registration failed: " + err.Error())
+	}
+	if err := vppcomp.RegisterRecoveryCondition("iface-vpp-ports", checkVPPRecoveryPorts); err != nil {
+		panic("BUG: iface-vpp: port recovery condition registration failed: " + err.Error())
+	}
 	owner, err := vppcomp.RegisterLinkRaiser(ifaceLinkOwnerName, raiseInterfaceLink)
 	if err != nil {
 		panic("BUG: iface-vpp: link raiser registration failed: " + err.Error())

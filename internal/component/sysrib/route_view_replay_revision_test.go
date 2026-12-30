@@ -34,23 +34,26 @@ func TestRouteViewReplayRevisionPreservesQueueBound(t *testing.T) {
 	if err := client.HandleEvent(routeViewReplayEvent(t, replay.Broadcast)); err != nil {
 		t.Fatal(err)
 	}
-	for identity := uint64(1); identity <= rpc.RouteViewRecordsMax; identity++ {
-		if err := client.HandleEvent(routeViewReplayEvent(t, identity)); err == nil {
-			t.Fatalf("targeted identity %d entered the broadcast replay queue", identity)
+	if err := client.HandleEvent(routeViewReplayEvent(t, 0)); err == nil {
+		t.Fatal("zero replay identity entered the replay queue")
+	}
+	for identity := uint64(1); identity < routeViewReplayQueueMax; identity++ {
+		if err := client.HandleEvent(routeViewReplayEvent(t, identity)); err != nil {
+			t.Fatalf("targeted identity %d was refused below queue bound: %v", identity, err)
 		}
 		if err := client.HandleEvent(routeViewReplayEvent(t, replay.Broadcast)); err != nil {
 			t.Fatalf("a retained broadcast could not record its newer arrival: %v", err)
 		}
 	}
-	want := uint64(rpc.RouteViewRecordsMax + 1)
+	want := uint64(routeViewReplayQueueMax)
 	if got := client.replays[replay.Broadcast]; got != want {
 		t.Fatalf("duplicate broadcast revision %d, want %d", got, want)
 	}
-	if err := client.HandleEvent(routeViewReplayEvent(t, rpc.RouteViewRecordsMax+1)); err == nil {
-		t.Fatal("another targeted identity entered the broadcast replay queue")
+	if err := client.HandleEvent(routeViewReplayEvent(t, routeViewReplayQueueMax)); err == nil {
+		t.Fatal("65th replay identity exceeded the replay queue bound")
 	}
-	if len(client.replays) != 1 {
-		t.Fatalf("broadcast queue retained %d identities, want 1", len(client.replays))
+	if len(client.replays) != routeViewReplayQueueMax {
+		t.Fatalf("replay queue retained %d identities, want %d", len(client.replays), routeViewReplayQueueMax)
 	}
 	if got := client.replays[replay.Broadcast]; got != want {
 		t.Fatalf("refused identity damaged duplicate broadcast revision %d", got)

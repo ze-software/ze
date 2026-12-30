@@ -10,7 +10,10 @@ package transport
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/netip"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -427,5 +430,291 @@ func TestOSPFv3TransportErrors(t *testing.T) {
 	}
 	if err := tr.SendPacket("missing", netip.MustParseAddr("192.0.2.1"), ospfv3Packet(1, 0)); !errors.Is(err, ErrInvalidDestination) {
 		t.Fatalf("SendPacket IPv4 dst err = %v, want ErrInvalidDestination", err)
+	}
+}
+
+type rebindHandleV3 struct {
+	*fakeHandle
+	steps    *rebindTraceV3
+	recvOnce sync.Once
+	onClose  func(*rebindHandleV3)
+}
+
+func (h *rebindHandleV3) DiscardQueued() error {
+	h.steps.record(fmt.Sprintf("discard:%d", h.ifindex))
+	return nil
+}
+
+func (h *rebindHandleV3) JoinAllSPFRouters() error {
+	h.steps.record(fmt.Sprintf("join:%d", h.ifindex))
+	return h.fakeHandle.JoinAllSPFRouters()
+}
+
+func (h *rebindHandleV3) JoinAllDRouters() error {
+	h.steps.record(fmt.Sprintf("join-dr:%d", h.ifindex))
+	return h.fakeHandle.JoinAllDRouters()
+}
+
+func (h *rebindHandleV3) Recv() <-chan RawPacket {
+	h.recvOnce.Do(func() {
+		h.steps.record(fmt.Sprintf("recv:%d", h.ifindex))
+	})
+	return h.fakeHandle.Recv()
+}
+
+func (h *rebindHandleV3) Close() error {
+	if h.onClose != nil {
+		h.onClose(h)
+	}
+	h.steps.record(fmt.Sprintf("close:%d", h.ifindex))
+	return h.fakeHandle.Close()
+}
+
+type rebindTraceV3 struct {
+	mu    sync.Mutex
+	steps []string
+}
+
+func (r *rebindTraceV3) record(step string) {
+	r.mu.Lock()
+	r.steps = append(r.steps, step)
+	r.mu.Unlock()
+}
+
+func (r *rebindTraceV3) snapshot() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.steps)
+}
+
+func (r *rebindTraceV3) clear() {
+	r.mu.Lock()
+	r.steps = nil
+	r.mu.Unlock()
+}
+
+type rebindBackendV3 struct {
+	mu       sync.Mutex
+	ctlIndex map[string]int
+	openErr  map[string]error
+	handles  map[string][]*rebindHandleV3
+	steps    *rebindTraceV3
+	onClose  func(name string, h *rebindHandleV3)
+}
+
+func newRebindBackendV3() *rebindBackendV3 {
+	return &rebindBackendV3{
+		ctlIndex: make(map[string]int),
+		openErr:  make(map[string]error),
+		handles:  make(map[string][]*rebindHandleV3),
+		steps:    &rebindTraceV3{},
+	}
+}
+
+func (b *rebindBackendV3) setControl(idx int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.ctlIndex["eth0"] = idx
+}
+
+func (b *rebindBackendV3) ControlIndex(name string) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	idx, ok := b.ctlIndex[name]
+	if !ok {
+		return 0, errors.New("not resolved")
+	}
+	return idx, nil
+}
+
+func (b *rebindBackendV3) OpenInterface(name string, _ DropRecorder) (InterfaceHandle, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.openErr[name]; err != nil {
+		return nil, err
+	}
+	idx := b.ctlIndex[name]
+	b.steps.record(fmt.Sprintf("open:%d", idx))
+	fh := &fakeHandle{
+		ifindex: idx,
+		src:     netip.MustParseAddr("fe80::1"),
+		recv:    make(chan RawPacket, 4),
+	}
+	rh := &rebindHandleV3{
+		fakeHandle: fh,
+		steps:      b.steps,
+	}
+	rh.onClose = func(h *rebindHandleV3) {
+		b.mu.Lock()
+		cb := b.onClose
+		b.mu.Unlock()
+		if cb != nil {
+			cb(name, h)
+		}
+	}
+	b.handles[name] = append(b.handles[name], rh)
+	return rh, nil
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle AC-32 -- an up event for an open
+// OSPFv3 interface whose control device moved to a new kernel ifindex opens
+// a new handle, rejoins AllDRouters if joined, closes the old handle, never
+// calls OnInterfaceDown, and fires OnInterfaceMoved once.
+func TestUpUnderNewIndexRebindsOpenInterfaceV3(t *testing.T) {
+	rb := newRebindBackendV3()
+	rb.setControl(10)
+	tr := New(rb)
+	t.Cleanup(tr.Close)
+
+	var ups, downs, moved int
+	var movedOld, movedNew int
+	var movedName string
+	tr.OnInterfaceUp(func(int, string) { ups++ })
+	tr.OnInterfaceDown(func(int, string) { downs++ })
+	tr.OnInterfaceMoved(func(name string, oldIdx, newIdx int) {
+		moved++
+		movedName = name
+		movedOld = oldIdx
+		movedNew = newIdx
+	})
+	tr.EnableInterface("eth0", 0)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("initial HandleLinkUp: %v", err)
+	}
+	if err := tr.JoinAllDRouters("eth0"); err != nil {
+		t.Fatalf("JoinAllDRouters: %v", err)
+	}
+	oldH := rb.handles["eth0"][0]
+
+	rb.setControl(20)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("rebind HandleLinkUp: %v", err)
+	}
+	if downs != 0 {
+		t.Fatalf("OnInterfaceDown called %d times, want 0", downs)
+	}
+	if ups != 1 {
+		t.Fatalf("OnInterfaceUp called %d times, want 1", ups)
+	}
+	if moved != 1 || movedName != "eth0" || movedOld != 10 || movedNew != 20 {
+		t.Fatalf("OnInterfaceMoved = count %d (%s %d->%d), want 1 (eth0 10->20)", moved, movedName, movedOld, movedNew)
+	}
+	if !oldH.closed {
+		t.Fatal("old handle not closed after rebind")
+	}
+	newH := rb.handles["eth0"][1]
+	if newH.ifindex != 20 || !slices.Contains(newH.joins, AllSPFRouters) || !slices.Contains(newH.joins, AllDRouters) {
+		t.Fatalf("new handle = %+v, want ifindex 20 with ff02::5 and ff02::6 joined", newH)
+	}
+	if got, ok := tr.InterfaceNameByIfIndex(20); !ok || got != "eth0" {
+		t.Fatalf("InterfaceNameByIfIndex(20) = (%q, %v), want (eth0, true)", got, ok)
+	}
+	if got, ok := tr.InterfaceNameByIfIndex(10); ok {
+		t.Fatalf("InterfaceNameByIfIndex(10) = (%q, true), want stale index gone", got)
+	}
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-8 -- during OSPFv3 rebind, SetSecurer,
+// DiscardQueued, and JoinAllSPFRouters run on the new socket BEFORE its reader
+// starts, the new state is registered and the old stop channel closed BEFORE the
+// old socket closes, and post-retire IPsec cleanup (OnInterfaceMoved) runs ONLY
+// AFTER the old socket is retired.
+func TestRebindRetiresOldStateBeforeCloseV3(t *testing.T) {
+	rb := newRebindBackendV3()
+	rb.setControl(10)
+	tr := New(rb)
+	t.Cleanup(tr.Close)
+
+	var downs int
+	tr.OnInterfaceDown(func(int, string) { downs++ })
+	tr.SetSecurer(func(ifindex int, name string) error {
+		rb.steps.record(fmt.Sprintf("secure:%d", ifindex))
+		return nil
+	})
+	tr.OnInterfaceMoved(func(name string, oldIdx, newIdx int) {
+		rb.steps.record(fmt.Sprintf("post-retire-ipsec-cleanup:%d->%d", oldIdx, newIdx))
+	})
+	tr.EnableInterface("eth0", 0)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Wait for initial reader to start before clearing trace.
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+		if slices.Contains(rb.steps.snapshot(), "recv:10") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("initial reader did not start")
+		}
+	}
+	rb.steps.clear()
+
+	tr.mu.Lock()
+	oldSt := tr.interfaces["eth0"]
+	tr.mu.Unlock()
+
+	var oldCloseVerified bool
+	rb.onClose = func(name string, h *rebindHandleV3) {
+		if h.ifindex != 10 {
+			return
+		}
+		oldCloseVerified = true
+		tr.mu.Lock()
+		cur := tr.interfaces[name]
+		tr.mu.Unlock()
+		if cur == oldSt || cur == nil || cur.ifindex != 20 {
+			t.Fatalf("new state not registered before old handle close: cur=%+v", cur)
+		}
+		select {
+		case <-oldSt.stop:
+		default:
+			t.Fatal("old stop channel was NOT closed before old handle close")
+		}
+		// Calling receiveEnded on the retired state must invoke no OnInterfaceDown.
+		tr.receiveEnded(oldSt)
+	}
+
+	rb.setControl(20)
+	if err := tr.HandleLinkUp("eth0"); err != nil {
+		t.Fatalf("rebind HandleLinkUp: %v", err)
+	}
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+		if slices.Contains(rb.steps.snapshot(), "recv:20") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("new reader did not start")
+		}
+	}
+
+	if !oldCloseVerified {
+		t.Fatal("old handle Close verification hook did not run")
+	}
+	if downs != 0 {
+		t.Fatalf("OnInterfaceDown called %d times, want 0", downs)
+	}
+
+	steps := rb.steps.snapshot()
+	idxOf := func(want string) int {
+		i := slices.Index(steps, want)
+		if i < 0 {
+			t.Fatalf("missing step %q in %v", want, steps)
+		}
+		return i
+	}
+	iOpen := idxOf("open:20")
+	iSecure := idxOf("secure:20")
+	iDiscard := idxOf("discard:20")
+	iJoin := idxOf("join:20")
+	iCloseOld := idxOf("close:10")
+	iRecvNew := idxOf("recv:20")
+	iCleanup := idxOf("post-retire-ipsec-cleanup:10->20")
+
+	if iOpen >= iSecure || iSecure >= iDiscard || iDiscard >= iJoin || iJoin >= iRecvNew {
+		t.Fatalf("new socket open/secure/discard/join/recv order broken: %v", steps)
+	}
+	if iJoin >= iCloseOld || iCloseOld >= iCleanup {
+		t.Fatalf("old socket retire before post-retire IPsec cleanup broken: %v", steps)
 	}
 }

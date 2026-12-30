@@ -336,11 +336,11 @@ func (h *publicationResetHarness) answer(request *rpc.Request) (any, error) {
 		if err := json.Unmarshal(request.Params, &input); err != nil {
 			return nil, err
 		}
-		batch, err := routeViewDecodeOutputBatch(input.Batch)
+		publication, err := routeViewDecodePublishInput(input)
 		if err != nil {
 			return nil, err
 		}
-		ack, err := h.authority.publish(h.ctx, caller, routeViewPublication{Session: input.Session, Cursor: input.Cursor, Operation: input.Operation, Batch: batch}, h.bus)
+		ack, err := h.authority.publish(h.ctx, caller, publication, h.bus)
 		if err != nil {
 			h.refused.Add(1)
 		}

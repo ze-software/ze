@@ -319,8 +319,31 @@ func (c *Circuit) holdTime(level adjacency.Level) uint16 {
 	return HoldTime(t.HelloInterval, t.HoldMult)
 }
 
-// IfIndex returns the kernel interface index (the RX dispatch key).
-func (c *Circuit) IfIndex() int { return c.ifIndex }
+// IfIndex returns the kernel interface index (the RX dispatch key). Safe for
+// concurrent use.
+func (c *Circuit) IfIndex() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ifIndex
+}
+
+// SetIfIndex updates the kernel interface index used for RX dispatch after the
+// transport rebinds a circuit to a recreated control device. It leaves
+// localCircuitID, SNPA, and the adjacency table unchanged so existing neighbors
+// see no identity change. Safe for concurrent use.
+func (c *Circuit) SetIfIndex(ifindex int) {
+	c.mu.Lock()
+	c.ifIndex = ifindex
+	c.mu.Unlock()
+}
+
+// LocalCircuitID returns the 1-octet local circuit ID assigned when the circuit
+// was built. Safe for concurrent use.
+func (c *Circuit) LocalCircuitID() uint8 { return c.localCircuitID }
+
+// SNPA returns the circuit's local source MAC address captured when the circuit
+// was built. Safe for concurrent use.
+func (c *Circuit) SNPA() adjacency.SNPA { return c.snpa }
 
 // Table returns the per-circuit neighbor table (for the snapshot API).
 func (c *Circuit) Table() *adjacency.Table { return c.table }

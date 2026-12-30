@@ -46,17 +46,12 @@ func (worker *routeViewWorker) publishBatch(ctx context.Context, batch outgoingB
 }
 
 func (worker *routeViewWorker) publishChunk(ctx context.Context, batch outgoingBatch, depth int) error {
-	operation, cancel := worker.operation(ctx)
-	defer cancel()
-	if worker.outputOp == math.MaxUint64 {
-		return routeViewRefusal("The system publication identity is exhausted", "A new routing-view session is required before more output", "ze request reload")
-	}
 	cursor := uint64(0)
 	if worker.projection != nil {
 		cursor = worker.projection.projection.Cursor()
 	}
-	input := routeViewPublication{Session: worker.client.view.Session, Cursor: cursor, Operation: worker.outputOp + 1, Batch: batch}
-	if routeViewPublicationBytes(input) > rpc.RouteViewRequestBudget(rpc.MethodRouteViewPublish) {
+	input := routeViewPublication{Session: worker.client.view.Session, Cursor: cursor, Batch: batch}
+	if routeViewPublicationBytes(routeViewPublication{Session: input.Session, Cursor: input.Cursor, Operation: worker.outputOp + 1, Batch: batch}) > rpc.RouteViewRequestBudget(rpc.MethodRouteViewPublish) {
 		if len(batch.Changes) < 2 {
 			return routeViewRefusal("A system route exceeds the publication frame", "The complete forwarding metadata cannot fit one routing-view request", "Reduce the route metadata and reload")
 		}
@@ -70,6 +65,31 @@ func (worker *routeViewWorker) publishChunk(ctx context.Context, batch outgoingB
 			return err
 		}
 		return worker.publishChunk(ctx, right, depth+1)
+	}
+	return worker.sendPublication(ctx, input)
+}
+
+func (worker *routeViewWorker) publishReplayComplete(ctx context.Context, identity uint64) error {
+	cursor := uint64(0)
+	if worker.projection != nil {
+		cursor = worker.projection.projection.Cursor()
+	}
+	return worker.sendPublication(ctx, routeViewPublication{
+		Session:        worker.client.view.Session,
+		Cursor:         cursor,
+		ReplayComplete: identity,
+	})
+}
+
+func (worker *routeViewWorker) sendPublication(ctx context.Context, input routeViewPublication) error {
+	operation, cancel := worker.operation(ctx)
+	defer cancel()
+	if worker.outputOp == math.MaxUint64 {
+		return routeViewRefusal("The system publication identity is exhausted", "A new routing-view session is required before more output", "ze request reload")
+	}
+	input.Operation = worker.outputOp + 1
+	if routeViewPublicationBytes(input) > rpc.RouteViewRequestBudget(rpc.MethodRouteViewPublish) {
+		return routeViewRefusal("System publication exceeds the complete request frame", "The publication cannot cross both transports without losing metadata", "ze request reload")
 	}
 	worker.outputOp = input.Operation
 	var ack rpc.RouteViewPublishOutput
@@ -87,11 +107,20 @@ func (worker *routeViewWorker) publishChunk(ctx context.Context, batch outgoingB
 			return routeViewRefusal("The native system publisher returned an invalid acknowledgment", "The publication outcome cannot be established", "ze request reload")
 		}
 	} else {
-		encoded, err := json.Marshal(&batch)
-		if err != nil {
-			return err
+		rpcInput := rpc.RouteViewPublishInput{
+			Session:        input.Session,
+			Cursor:         input.Cursor,
+			Operation:      input.Operation,
+			ReplayComplete: input.ReplayComplete,
 		}
-		answer, err := worker.client.plugin.RouteViewPublish(operation, &rpc.RouteViewPublishInput{Session: input.Session, Cursor: input.Cursor, Operation: input.Operation, Batch: encoded})
+		if input.ReplayComplete == 0 {
+			encoded, err := json.Marshal(&input.Batch)
+			if err != nil {
+				return err
+			}
+			rpcInput.Batch = encoded
+		}
+		answer, err := worker.client.plugin.RouteViewPublish(operation, &rpcInput)
 		if err != nil {
 			return worker.publicationReset(operation, input, fmt.Errorf("publish system routing output: %w", err))
 		}

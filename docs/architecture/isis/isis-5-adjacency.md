@@ -220,7 +220,15 @@ transition without emitting a log line. Emitting it is a small follow-up.
 
 The LAN three-way echo needs the frame source MAC threaded through to the state
 machine, so the raw frame gained a source MAC field and the transport gained
-circuit-info and ifindex-to-name accessors. Both additions are additive.
+circuit-info and ifindex-to-name accessors. For recreated control devices (such
+as VPP LCP TAPs), the transport also gained `OnCircuitMoved`: `onCircuitMoved`
+re-keys the engine's ifindex binding and updates `Circuit.SetIfIndex` under
+`circuitLifecycleMu` and `circuitsMu` without firing `Teardown` or touching the
+adjacency table, `localCircuitID`, SNPA, or Hello schedules, so the adjacency
+FSM sees no event across a live socket rebind.
+
+<!-- source: internal/plugins/isis/circuits.go -- onCircuitMoved -->
+<!-- source: internal/plugins/isis/circuit/circuit.go -- Circuit.SetIfIndex, Circuit.LocalCircuitID, Circuit.SNPA -->
 
 ## Owned metrics
 

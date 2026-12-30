@@ -1229,6 +1229,10 @@ func (m *VPPManager) settleReconfiguring(
 		return true, lossObservation{}
 	}
 	setState(LifecycleReconfiguring)
+	attemptDeadline := recoveryDeadline
+	if !attemptDeadline.IsZero() && *withdrawn && !ops.now().Before(attemptDeadline) {
+		attemptDeadline = ops.now().Add(timing.deadline)
+	}
 	for {
 		if ctx.Err() != nil {
 			return false, lossObservation{canceled: true}
@@ -1249,7 +1253,7 @@ func (m *VPPManager) settleReconfiguring(
 		maybeWithdrawDeadline(now)
 		// D-4: A VPP that answers but still fails a presence check at the
 		// deadline treats this start as failed so the next step kills & restarts it.
-		if presenceErr != nil && *withdrawn && !recoveryDeadline.IsZero() && !now.Before(recoveryDeadline) {
+		if presenceErr != nil && !attemptDeadline.IsZero() && !now.Before(attemptDeadline) {
 			return false, lossObservation{cause: vppevents.LossCauseAliveTest, err: presenceErr}
 		}
 		if detail != "" {

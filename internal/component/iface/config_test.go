@@ -167,7 +167,8 @@ func TestReconcileOnVPPReady_InvokedOnEventConnected(t *testing.T) {
 	// subscribe/trigger wiring by forcing a direct reconcile.
 	unsubs := subscribeReconcileOnReady(bus,
 		func() { reconcileOnVPPConnected(&activeCfg) },
-		func() { t.Error("EventConnected must not reach the reconnect trigger") })
+		func() { t.Error("EventConnected must not reach the reconnect trigger") },
+		func() { t.Error("EventConnected must not reach the adopt trigger") })
 	t.Cleanup(func() {
 		for _, u := range unsubs {
 			u()
@@ -200,7 +201,8 @@ func TestReconcileOnVPPReady_InvokedOnEventReconnected(t *testing.T) {
 	bus := newRecordingEventBus()
 	unsubs := subscribeReconcileOnReady(bus,
 		func() { t.Error("EventReconnected must not reach the connect trigger") },
-		func() { reconcileOnVPPReady(&activeCfg) })
+		func() { reconcileOnVPPReady(&activeCfg) },
+		func() { t.Error("EventReconnected must not reach the adopt trigger") })
 	t.Cleanup(func() {
 		for _, u := range unsubs {
 			u()
@@ -232,7 +234,8 @@ func TestUnsubscribeOnShutdown(t *testing.T) {
 	bus := newRecordingEventBus()
 	unsubs := subscribeReconcileOnReady(bus,
 		func() { reconcileOnVPPConnected(&activeCfg) },
-		func() { reconcileOnVPPReady(&activeCfg) })
+		func() { reconcileOnVPPReady(&activeCfg) },
+		func() { reconcileOnVPPConnected(&activeCfg) })
 
 	// Shutdown: call every unsubscribe.
 	for _, u := range unsubs {
@@ -244,6 +247,49 @@ func TestUnsubscribeOnShutdown(t *testing.T) {
 	require.Equal(t, 0, n, "EventConnected must have no subscribers after shutdown")
 
 	require.False(t, fb.deleted["orphan-dum"], "handler must not fire after unsubscribe")
+}
+
+// VALIDATES: D-7, D-8 -- vpp/adopted reconciles addresses and notifies followers
+// without calling LoadBackend to replace the VPP backend.
+func TestAdoptedReconcilesWithoutReload(t *testing.T) {
+	var factoryCalls int
+	var firstBackend *fakeBackend
+	err := RegisterBackend(vppBackendName, func() (Backend, error) {
+		factoryCalls++
+		fb := &fakeBackend{ifaces: map[string]fakeIface{"dum0": {name: "dum0", linkType: TypeDummy}}}
+		firstBackend = fb
+		return fb, nil
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = CloseBackend()
+		backendsMu.Lock()
+		delete(backends, vppBackendName)
+		backendsMu.Unlock()
+	})
+
+	require.NoError(t, LoadBackend(vppBackendName))
+	require.Equal(t, 1, factoryCalls)
+
+	var activeCfg atomic.Pointer[ifaceConfig]
+	activeCfg.Store(testConfigWithAddresses())
+
+	bus := newRecordingEventBus()
+	unsubs := subscribeReconcileOnReady(bus,
+		func() { t.Error("EventAdopted must not reach connected trigger") },
+		func() { t.Error("EventAdopted must not reach reconnected trigger") },
+		func() { reconcileOnVPPConnected(&activeCfg) })
+	t.Cleanup(func() {
+		for _, u := range unsubs {
+			u()
+		}
+	})
+
+	n, err := bus.Emit(vppevents.Namespace, vppevents.EventAdopted, "")
+	require.NoError(t, err)
+	require.Equal(t, 1, n, "expected exactly one subscriber for EventAdopted")
+	require.Equal(t, 1, factoryCalls, "EventAdopted must NOT reload backend via LoadBackend")
+	require.ElementsMatch(t, []string{"10.0.0.1/24", "10.0.0.2/24"}, firstBackend.addrs["dum0"])
 }
 
 // VALIDATES: stopping the VPP reconcile worker via its stop channel leaves the

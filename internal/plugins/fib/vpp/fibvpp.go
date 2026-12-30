@@ -11,12 +11,14 @@
 package fibvpp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +28,7 @@ import (
 	"go.fd.io/govpp/api"
 
 	"github.com/ze-software/ze/internal/component/config/segmentrouting"
+	"github.com/ze-software/ze/internal/component/iface"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/mplsfib"
@@ -421,6 +424,16 @@ type fibVPP struct {
 	// writer minted when it opened; a replay batch carrying another token is
 	// another writer's. Set before the writer is published, then read only.
 	labelReplayToken uint64
+	// sysribReplayToken is the per-writer non-zero token this writer sends on
+	// (system-rib, replay-request) and matches on (system-rib, replay-complete).
+	sysribReplayToken uint64
+	// adoptedMark, when non-nil, carries the retired writer's IP/push/label
+	// ownership records so form (1) adoption sweeps without dumping VPP (D-7).
+	adoptedMark      *adoptedMarks
+	replayCompleteCh chan struct{}
+	replayCompleted  atomic.Bool
+	replayActivity   atomic.Bool
+	resolveVPPIndex  func(string) (uint32, error)
 	// ipTableID is the fib.vpp.table-id this writer opened with, which the
 	// fib-vpp-table-id doctor check compares with the committed one.
 	ipTableID     uint32
@@ -441,15 +454,179 @@ type fibVPP struct {
 	mu          sync.RWMutex
 }
 
+// adoptedMarks holds the retired writer's in-memory forwarding ownership so an
+// adopting writer can mark stale routes and labels without issuing dumps (D-7).
+type adoptedMarks struct {
+	ipKeys []ipRouteKey
+	labels []labelPosition
+}
+
+var nextSysRIBToken atomic.Uint64
+
+func newSysRIBReplayToken() uint64 {
+	for {
+		tok := nextSysRIBToken.Add(1)
+		if tok != 0 && tok != replay.Broadcast {
+			return tok
+		}
+	}
+}
+
 func newFibVPP(backend vppBackend) *fibVPP {
 	return &fibVPP{
-		installed:     make(map[srv6RouteKey]installedRoute),
-		mplsInstalled: make(map[srv6RouteKey]bool),
-		srv6Installed: make(map[srv6RouteKey]bool),
-		srv6Refusals:  make(map[srv6RouteKey]srv6Refusal),
-		labelOwners:   make(map[uint32]uint16),
-		backend:       backend,
+		installed:         make(map[srv6RouteKey]installedRoute),
+		mplsInstalled:     make(map[srv6RouteKey]bool),
+		srv6Installed:     make(map[srv6RouteKey]bool),
+		srv6Refusals:      make(map[srv6RouteKey]srv6Refusal),
+		labelOwners:       make(map[uint32]uint16),
+		sysribReplayToken: newSysRIBReplayToken(),
+		replayCompleteCh:  make(chan struct{}, 1),
+		resolveVPPIndex:   iface.ResolveVPPIndex,
+		backend:           backend,
 	}
+}
+
+func (f *fibVPP) initAdoptedMarkDefaults() {
+	if f.sysribReplayToken == 0 {
+		f.sysribReplayToken = newSysRIBReplayToken()
+	}
+	if f.replayCompleteCh == nil {
+		f.replayCompleteCh = make(chan struct{}, 1)
+	}
+	if f.resolveVPPIndex == nil {
+		f.resolveVPPIndex = iface.ResolveVPPIndex
+	}
+}
+
+// snapshotAdoptedMarks copies the writer's owned IP routes, labeled pushes,
+// uncertain held failures, un-swept IP stale keys, and MPLS label entries so
+// an adopting writer can sweep what left while fenced without dumping VPP (D-7).
+func (f *fibVPP) snapshotAdoptedMarks() adoptedMarks {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+
+	ipSeen := make(map[ipRouteKey]struct{}, len(f.installed)+len(f.mplsInstalled))
+	addIP := func(table uint32, prefix netip.Prefix) {
+		ipSeen[ipRouteKey{table: table, prefix: prefix}] = struct{}{}
+	}
+	for k := range f.installed {
+		addIP(k.table, k.prefix)
+	}
+	for k := range f.mplsInstalled {
+		addIP(k.table, k.prefix)
+	}
+	for k, failure := range f.routeFailures {
+		if failure.mayHold {
+			addIP(k.table, k.prefix)
+		}
+	}
+	if f.routes != nil {
+		f.routes.mu.Lock()
+		for k := range f.routes.stale {
+			ipSeen[k] = struct{}{}
+		}
+		for k := range f.routes.failures {
+			ipSeen[k] = struct{}{}
+		}
+		f.routes.mu.Unlock()
+	}
+	ipKeys := make([]ipRouteKey, 0, len(ipSeen))
+	for k := range ipSeen {
+		ipKeys = append(ipKeys, k)
+	}
+	slices.SortFunc(ipKeys, func(a, b ipRouteKey) int {
+		if c := cmp.Compare(a.table, b.table); c != 0 {
+			return c
+		}
+		return a.prefix.Compare(b.prefix)
+	})
+
+	labelSeen := make(map[labelPosition]struct{}, len(f.labelOwners)*2+len(f.labelStale))
+	for inLabel := range f.labelOwners {
+		labelSeen[labelPosition{inLabel: inLabel, eos: 1}] = struct{}{}
+		labelSeen[labelPosition{inLabel: inLabel, eos: 0}] = struct{}{}
+	}
+	for _, p := range f.labelStale {
+		labelSeen[p] = struct{}{}
+	}
+	for p := range f.labelSweepFailures {
+		labelSeen[p] = struct{}{}
+	}
+	labels := make([]labelPosition, 0, len(labelSeen))
+	for p := range labelSeen {
+		labels = append(labels, p)
+	}
+	slices.SortFunc(labels, func(a, b labelPosition) int {
+		if c := cmp.Compare(a.inLabel, b.inLabel); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.eos, b.eos)
+	})
+	return adoptedMarks{ipKeys: ipKeys, labels: labels}
+}
+
+// handleReplayComplete accepts (system-rib, replay-complete) matching this
+// writer's per-writer request token and wakes the run loop to drain queued
+// route batches before marking FIB replay complete (D-4).
+func (f *fibVPP) handleReplayComplete(req *replay.Request) {
+	if f == nil {
+		return
+	}
+	if req == nil {
+		return
+	}
+	if f.sysribReplayToken == 0 {
+		return
+	}
+	if req.ReplayID != f.sysribReplayToken {
+		return
+	}
+	f.replayActivity.Store(true)
+	f.initAdoptedMarkDefaults()
+	select {
+	case f.replayCompleteCh <- struct{}{}:
+	default:
+	}
+}
+
+// recoveryPending implements vpp.RecoveryCondition for fib-vpp (D-4): returns
+// pending=true while replay-complete + batcher drain have not finished or while
+// any route has failureUnanswered or failureNotCarriedOut with its interface
+// present in VPP; failureRefused is an answer and holds nothing open.
+func (f *fibVPP) recoveryPending() (bool, string) {
+	if f == nil {
+		return true, "fib-vpp writer not open"
+	}
+	if !f.replayCompleted.Load() {
+		return true, "waiting for system-rib/replay-complete"
+	}
+	resolveIdx := f.resolveVPPIndex
+	if resolveIdx == nil {
+		resolveIdx = iface.ResolveVPPIndex
+	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	for _, failure := range f.routeFailures {
+		if failure.reason == failureUnanswered {
+			return true, "route installation unanswered by VPP"
+		}
+		if failure.reason == failureNotCarriedOut {
+			if len(failure.interfaces) == 0 {
+				return true, "route installation was not carried out"
+			}
+			allPresent := true
+			for _, name := range failure.interfaces {
+				if _, err := resolveIdx(name); err != nil {
+					allPresent = false
+					break
+				}
+			}
+			if allPresent {
+				return true, "route awaiting application on present interface"
+			}
+		}
+	}
+	return false, ""
 }
 
 // recordSRv6RefusalLocked records why the route at key was refused.
@@ -743,6 +920,9 @@ func (f *fibVPP) purgeTableLocked(vppTable uint32) {
 func (f *fibVPP) enqueueEvent(batch *incomingBatch) {
 	if batch == nil {
 		return
+	}
+	if f.sysribReplayToken != 0 && replay.IsReplay(batch.ReplayID) {
+		f.replayActivity.Store(true)
 	}
 	if len(batch.Changes) == 0 {
 		return
@@ -1102,9 +1282,13 @@ func (f *fibVPP) requestLabelReplay(eb ze.EventBus) {
 		err = f.ensureMPLSTableLocked()
 	}
 	if err == nil && f.mplsBackend != nil {
-		// Read what table 0 holds before any source answers the replay, so
-		// a route a source re-claims is told apart from a leftover.
-		f.markStaleLabelsLocked()
+		// Read what table 0 holds before any source answers the replay, unless
+		// form (1) adoption supplied the retired writer's own records.
+		if f.adoptedMark != nil {
+			f.markStaleLabelsFromRetiredLocked(f.adoptedMark.labels)
+		} else {
+			f.markStaleLabelsLocked()
+		}
 	}
 	f.mu.Unlock()
 	if err != nil {
@@ -1125,16 +1309,16 @@ func (f *fibVPP) requestLabelReplay(eb ze.EventBus) {
 // fib-vpp-srv6 report the steering that stays in a former main table. The caller
 // MUST cancel ctx when retiring this worker.
 func (f *fibVPP) run(ctx context.Context, flushOnStop bool) {
+	f.initAdoptedMarkDefaults()
 	eb := getEventBus()
 	if eb == nil {
 		logger().Warn("fib-vpp: no event bus configured")
 		return
 	}
 
-	// Request full-table replay from sysrib. Broadcast hop: the token addresses
-	// every consumer.
-	if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: replay.Broadcast}); err != nil {
-		logger().Warn("fib-vpp: replay-request emit failed", "error", err)
+	reqID := f.sysribReplayToken
+	if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: reqID}); err != nil {
+		logger().Warn("fib-vpp: replay-request emit failed", "code", codeRouteFailed, "error", err)
 	}
 
 	f.requestLabelReplay(eb)
@@ -1147,9 +1331,9 @@ func (f *fibVPP) run(ctx context.Context, flushOnStop bool) {
 	sweep := time.NewTimer(labelSweepDelay)
 	defer sweep.Stop()
 	if f.batcher == nil {
-		f.runSweepOnly(ctx, sweep.C)
+		f.runSweepOnly(ctx, sweep.C, eb)
 	} else {
-		f.runBatchLoop(ctx, sweep.C)
+		f.runBatchLoop(ctx, sweep.C, eb)
 	}
 
 	if flushOnStop {
@@ -1158,26 +1342,52 @@ func (f *fibVPP) run(ctx context.Context, flushOnStop bool) {
 	logger().Info("fib-vpp: stopped")
 }
 
-func (f *fibVPP) runSweepOnly(ctx context.Context, sweepC <-chan time.Time) {
-	select {
-	case <-ctx.Done():
-	case <-sweepC:
-		f.sweepStaleRoutes()
-		f.sweepStaleLabels()
-		f.finishReplayWindow()
-		<-ctx.Done()
+func (f *fibVPP) runSweepOnly(ctx context.Context, sweepC <-chan time.Time, eb ze.EventBus) {
+	retry := time.NewTimer(labelSweepDelay)
+	defer retry.Stop()
+	retryC := retry.C
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-f.replayCompleteCh:
+			retry.Stop()
+			retryC = nil
+			f.replayCompleted.Store(true)
+		case <-sweepC:
+			sweepC = nil
+			f.sweepStaleRoutes()
+			f.sweepStaleLabels()
+			f.finishReplayWindow()
+		case <-retryC:
+			if f.replayCompleted.Load() {
+				retryC = nil
+				continue
+			}
+			if !f.replayActivity.Swap(false) && eb != nil && f.sysribReplayToken != 0 {
+				if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: f.sysribReplayToken}); err != nil {
+					logger().Warn("fib-vpp: retry replay-request emit failed", "code", codeRouteFailed, "error", err)
+				}
+			}
+			retry.Reset(labelSweepDelay)
+		}
 	}
 }
 
-// runBatchLoop drives the coalescing IP route batcher and the stale-route
-// sweep barrier from fibVPP.run's single goroutine. It drains all queued
-// entries before sweepStaleRoutes runs, and discards pending entries
-// immediately on cancellation or retirement.
-func (f *fibVPP) runBatchLoop(ctx context.Context, sweepC <-chan time.Time) {
+// runBatchLoop drives the coalescing IP route batcher, the replay-complete
+// drain barrier, and the stale-route sweep barrier from fibVPP.run's single
+// goroutine. It drains all queued entries before sweepStaleRoutes runs and
+// upon replay-complete, and discards pending entries immediately on
+// cancellation or retirement.
+func (f *fibVPP) runBatchLoop(ctx context.Context, sweepC <-chan time.Time, eb ze.EventBus) {
 	batchTimer := time.NewTimer(time.Hour)
 	batchTimer.Stop()
 	defer batchTimer.Stop()
 	defer f.batcher.discard()
+
+	retryTimer := time.NewTimer(labelSweepDelay)
+	defer retryTimer.Stop()
+	retryC := retryTimer.C
 
 	var timerC <-chan time.Time
 	var armedDeadline time.Time
@@ -1251,6 +1461,28 @@ func (f *fibVPP) runBatchLoop(ctx context.Context, sweepC <-chan time.Time) {
 			if !flushReady(true) {
 				return
 			}
+		case <-f.replayCompleteCh:
+			disarm()
+			retryTimer.Stop()
+			retryC = nil
+			if !f.drainAllQueued(ctx) {
+				return
+			}
+			f.replayCompleted.Store(true)
+			if !flushReady(false) {
+				return
+			}
+		case <-retryC:
+			if f.replayCompleted.Load() {
+				retryC = nil
+				continue
+			}
+			if !f.replayActivity.Swap(false) && eb != nil && f.sysribReplayToken != 0 {
+				if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: f.sysribReplayToken}); err != nil {
+					logger().Warn("fib-vpp: retry replay-request emit failed", "code", codeRouteFailed, "error", err)
+				}
+			}
+			retryTimer.Reset(labelSweepDelay)
 		case <-sweepC:
 			sweepC = nil
 			disarm()

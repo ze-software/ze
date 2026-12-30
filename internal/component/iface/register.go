@@ -457,10 +457,11 @@ func runVPPReconcileWorker(ch, stop <-chan struct{}, done chan<- struct{}, work 
 
 // subscribeReconcileOnReady registers the vpp lifecycle handlers that trigger
 // iface reconciliation once the vpp backend finishes its handshake. Subscribes
-// to EventConnected (first handshake after daemon start) and EventReconnected
-// (handshake after a vpp crash). The two events get their own trigger because
-// only a reconnect leaves the backend holding state from a vpp that is gone
-// (reconcileOnVPPReady, reconcileOnVPPConnected).
+// to EventConnected (first handshake after daemon start), EventReconnected
+// (handshake after a vpp crash), and EventAdopted (form 1 adoption of the same
+// live VPP process). Connected and adopted reconcile without reloading the
+// backend; only a reconnect leaves the backend holding state from a vpp that
+// is gone (reconcileOnVPPReady, reconcileOnVPPConnected).
 //
 // Each trigger is invoked synchronously inside the EventBus Emit goroutine.
 // Per pkg/ze/eventbus.go the handler MUST NOT block on I/O, so the production
@@ -470,13 +471,16 @@ func runVPPReconcileWorker(ch, stop <-chan struct{}, done chan<- struct{}, work 
 //
 // The returned unsubscribe funcs are appended by the caller to its shutdown
 // cleanup list.
-func subscribeReconcileOnReady(bus ze.EventBus, connected, reconnected func()) []func() {
+func subscribeReconcileOnReady(bus ze.EventBus, connected, reconnected, adopted func()) []func() {
 	return []func(){
 		bus.Subscribe(vppevents.Namespace, vppevents.EventConnected, events.AsString(func(_ string) {
 			connected()
 		})),
 		bus.Subscribe(vppevents.Namespace, vppevents.EventReconnected, events.AsString(func(_ string) {
 			reconnected()
+		})),
+		bus.Subscribe(vppevents.Namespace, vppevents.EventAdopted, events.AsString(func(_ string) {
+			adopted()
 		})),
 	}
 }
@@ -571,10 +575,12 @@ func runEngine(conn net.Conn) int {
 	vppReconcileStop := make(chan struct{})
 	vppReconcileDone := make(chan struct{})
 	// vppReconnected records that an EventReconnected reached the coalescing
-	// channel, so the coalesced work item reloads the backend. A connect
-	// coalesced with a reconnect reloads too, which is what the reconnect
-	// needs and costs the connect nothing.
+	// channel, so the coalesced work item reloads the backend. vppAdopted
+	// records that EventAdopted reached the channel, reconciling without a
+	// backend reload. A reconnect coalesced with connect or adoption takes
+	// precedence and reloads.
 	var vppReconnected atomic.Bool
+	var vppAdopted atomic.Bool
 	// registryReconcileCh coalesces address_owner.go registry-change
 	// notifications into at most one pending work item, the same
 	// coalescing shape as vppReconcileCh above. Unlike the vpp trigger
@@ -604,16 +610,22 @@ func runEngine(conn net.Conn) int {
 	// it must build on the restored interfaces and not on a closed backend. It
 	// reports whether there was a reconnect. The caller MUST hold operationMu.
 	settleVPPReconnect := func(commitOpen bool) bool {
-		if !vppReconnected.Swap(false) {
-			return false
+		if vppReconnected.Swap(false) {
+			vppAdopted.Store(false)
+			reconcileOnVPPReady(&activeCfg)
+			nonBlockingNotify(unnumberedCh)
+			if !commitOpen {
+				_ = releaseWaitingLinks(GetBackend(), releaseRetry)
+			}
+			notifyDataplaneRestored()
+			return true
 		}
-		reconcileOnVPPReady(&activeCfg)
-		nonBlockingNotify(unnumberedCh)
-		if !commitOpen {
-			_ = releaseWaitingLinks(GetBackend(), releaseRetry)
+		if vppAdopted.Swap(false) {
+			reconcileOnVPPConnectedWith(&activeCfg, releaseRetry)
+			nonBlockingNotify(unnumberedCh)
+			return true
 		}
-		notifyDataplaneRestored()
-		return true
+		return false
 	}
 	unnumberedStop := make(chan struct{})
 	unnumberedDone := make(chan struct{})
@@ -1172,6 +1184,12 @@ func runEngine(conn net.Conn) int {
 						if isRegisteredMacvlanParent(ev.Name) {
 							nonBlockingNotify(registryReconcileCh)
 						}
+						if tracker, ok := GetBackend().(AbsentPortTracker); ok && tracker.TakeAppearedPort(ev.Name) {
+							if cfg := activeCfg.Load(); cfg != nil && cfg.Backend == vppBackendName {
+								oweLatePortApply(cfg)
+								nonBlockingNotify(vppReconcileCh)
+							}
+						}
 						members.created(ev.Name)
 					}
 				})),
@@ -1219,7 +1237,11 @@ func runEngine(conn net.Conn) int {
 				vppReconnected.Store(true)
 				nonBlockingNotify(vppReconcileCh)
 			}
-			unsubscribers = append(unsubscribers, subscribeReconcileOnReady(eb, connected, reconnected)...)
+			adopted := func() {
+				vppAdopted.Store(true)
+				nonBlockingNotify(vppReconcileCh)
+			}
+			unsubscribers = append(unsubscribers, subscribeReconcileOnReady(eb, connected, reconnected, adopted)...)
 			unsubscribers = append(unsubscribers, addRestoringEngine())
 		})
 		// The handshake can complete between the apply above and this

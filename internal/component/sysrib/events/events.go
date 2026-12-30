@@ -23,10 +23,11 @@ const Namespace = "system-rib"
 
 // System-RIB event and message types.
 const (
-	EventBestChange    = "best-change"    // sysrib published a system-wide best change
-	EventReplayRequest = "replay-request" // downstream consumer asking sysrib to replay
-	EventRouteInstall  = "route-install"  // plugin installing or removing a route in the system Loc-RIB
-	EventRouteMetrics  = "route-metrics"  // plugin querying route metrics from the system Loc-RIB
+	EventBestChange     = "best-change"     // sysrib published a system-wide best change
+	EventReplayRequest  = "replay-request"  // downstream consumer asking sysrib to replay
+	EventReplayComplete = "replay-complete" // sysrib finished emitting every replay batch for a token
+	EventRouteInstall   = "route-install"   // plugin installing or removing a route in the system Loc-RIB
+	EventRouteMetrics   = "route-metrics"   // plugin querying route metrics from the system Loc-RIB
 )
 
 // RouteType identifies the forwarding action for a FIB entry. It is an alias
@@ -185,8 +186,12 @@ func (b *BestChangeBatch) UnmarshalJSON(data []byte) error {
 var BestChange = events.Register[*BestChangeBatch](Namespace, EventBestChange)
 
 // ReplayRequest is the typed handle for (system-rib, replay-request). It
-// carries the shared replay.Request; FIB backends emit it with replay.Broadcast
-// to request a full-table replay on startup. The handler ignores the token
-// because this hop is broadcast; the payload exists so all three replay hops
-// share one request vocabulary.
+// carries the shared replay.Request; FIB backends emit replay.Broadcast or a
+// per-writer non-zero token to request a full-table replay.
 var ReplayRequest = events.Register[*replay.Request](Namespace, EventReplayRequest)
+
+// ReplayComplete is the typed handle for (system-rib, replay-complete). sysrib
+// emits it through route-view-publish after every batch for a replay pass has
+// been acknowledged, carrying the requester's non-zero token (including on an
+// empty table).
+var ReplayComplete = events.Register[*replay.Request](Namespace, EventReplayComplete)

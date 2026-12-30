@@ -57,13 +57,20 @@ IS-IS is a native link-state IGP (ISO/IEC 10589, RFC 1195/5301/5305/5308) implem
    proven, LAN: our SNPA echoed in the neighbor's TLV 6 (`adjacency/fsm.go`); P2P: TLV
    240 three-way state + System ID echo, or the legacy implicit fall-back when the neighbor
    never sent TLV 240.
-6. **Timeout + teardown.** The circuit goroutine (`circuits.go`) also runs a
+6. **Timeout + teardown + rebind.** The circuit goroutine (`circuits.go`) also runs a
    `sweepInterval` (`server.go`, 1s) ticker calling `c.Sweep()` (`circuit/runtime.go`) →
    `adjacency.Expire` (`adjacency/fsm.go`) per adjacency, and a Hello ticker calling
    `c.SendHello()` (`circuit/runtime.go`, builds LAN or P2P IIH + Padding TLV 8 via
-   `circuit/hello.go/204/239`, then signs via `auth_wiring.go`). `onCircuitDown`
+   `circuit/hello.go`, then signs via `auth_wiring.go`). `onCircuitDown`
    (`circuits.go`) calls `c.Teardown()` (`circuit/runtime.go`, forces every adjacency
-   Down) then `clearCircuitFlags`/`clearCircuitDIS`/`e.originate()`.
+   Down) then `clearCircuitFlags`/`clearCircuitDIS`/`e.originate()`. When an
+   already-open interface's control device moves to a new kernel ifindex (such as a
+   recreated VPP LCP TAP), `Transport.rebindOpenInterface` (`transport/transport.go`,
+   using `ControlIndexResolver` / `linuxBackend.ResolveControlIndex`) swaps in a new raw
+   socket and closes the old `stop` channel before closing the old socket, then invokes
+   `OnCircuitMoved` → `onCircuitMoved` (`circuits.go`) to re-key `e.circuits` and call
+   `c.SetIfIndex` (`circuit/circuit.go`) while keeping the adjacency table,
+   `localCircuitID`, SNPA, and Hello worker intact.
 7. **Session transition → reaction.** `buildCircuit` (`circuits.go`) installs transition
    hooks (`circuits.go`): on Up, `publishAdjMetrics` → `e.runElection(c)` (DIS,
    broadcast-only) → `e.originate()` → `e.onAdjacencyUpFlood` (P2P initial CSNP,

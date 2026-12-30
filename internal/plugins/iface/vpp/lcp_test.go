@@ -953,3 +953,74 @@ func TestProcessPlaceChecksPeerNetnsUnderSystemd(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: D-8, Finding 12 -- hostSideState.ownLinuxDevice refuses a pair in
+// any namespace other than Ze's own (or unknown/elsewhere VPP process namespace)
+// while accepting namedPlace when compareNetns proves it is Ze's own namespace.
+func TestControlDeviceRefusesOtherNamespace(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		settled pairPlace
+		pair    hostPair
+		wantErr bool
+	}{
+		{
+			name:    "placeNamed refuses",
+			settled: pairPlace{kind: placeNamed, netns: "dataplane"},
+			pair:    hostPair{hostName: "tap0", linuxIndex: 21, netns: "dataplane"},
+			wantErr: true,
+		},
+		{
+			name:    "placeUnopened refuses",
+			settled: pairPlace{kind: placeUnopened, netns: "dataplane"},
+			pair:    hostPair{hostName: "tap0", linuxIndex: 21, netns: "dataplane"},
+			wantErr: true,
+		},
+		{
+			name:    "placeElsewhere refuses",
+			settled: pairPlace{kind: placeElsewhere},
+			pair:    hostPair{hostName: "tap0", linuxIndex: 21},
+			wantErr: true,
+		},
+		{
+			name:    "placeUnknown refuses",
+			settled: pairPlace{kind: placeUnknown},
+			pair:    hostPair{hostName: "tap0", linuxIndex: 21},
+			wantErr: true,
+		},
+		{
+			name:    "pair netns mismatch refuses even under placeOwn",
+			settled: pairPlace{kind: placeOwn, netns: ""},
+			pair:    hostPair{hostName: "tap0", linuxIndex: 21, netns: "other"},
+			wantErr: true,
+		},
+		{
+			name:    "placeOwn matching netns succeeds",
+			settled: pairPlace{kind: placeOwn, netns: "ze-ns"},
+			pair:    hostPair{hostName: "tap0", linuxIndex: 21, netns: "ze-ns"},
+			wantErr: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := hostSideState{
+				settled: tc.settled,
+				pairs: map[interface_types.InterfaceIndex]hostPair{
+					pairPort: tc.pair,
+				},
+			}
+			dev, err := state.ownLinuxDevice(pairPort, "eth0")
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("ownLinuxDevice succeeded (%+v), want error", dev)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ownLinuxDevice failed: %v", err)
+			}
+			if dev.Name != "tap0" || dev.Index != 21 {
+				t.Fatalf("ownLinuxDevice = %+v, want {Name:tap0 Index:21}", dev)
+			}
+		})
+	}
+}
