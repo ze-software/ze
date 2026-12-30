@@ -44,8 +44,10 @@ and the pair is the point: a generated file nobody gates goes stale in silence.
 The homepage's Go line figures follow that same route. `repo.go_source_lines`
 counts tracked first-party Go files other than `_test.go`; `repo.go_test_lines`
 counts those test files. Both include comments and blank lines and exclude the
-third-party trees, named from the repository root: `vendor/`, `third_party/`
-and `website/assets/vendor/`. A first-party directory merely named `vendor`,
+third-party trees, named from the repository root: `vendor/`, `third_party/`,
+`website/assets/vendor/`, and `gokrazy/tools/vendor/`, which held a second copy <!-- doc-links: ignore (former folder, kept to name a past home) -->
+of Go modules from April to June 2026 and which only the size history still
+meets. A first-party directory merely named `vendor`,
 such as `internal/le/web/vendor`, counts as source or test. Of the activity
 collector's other exclusions they keep `tmp/*` and the dashboard page paths;
 only the calendar also drops every directory named `vendor`. One counter,
@@ -58,7 +60,7 @@ homepage figure is the inventory recorded by the facts update action.
 
 `repo.go_vendor_lines` records the same collector's separate third-party
 total, including comments and blank lines in tracked Go files under those
-three trees. The homepage places this third-party code figure after test
+trees. The homepage places this third-party code figure after test
 lines. It counts lines
 of dependency source; the activity inventory's module count remains a separate
 measurement. All three line totals use the same display and staleness precision.

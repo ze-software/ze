@@ -70,8 +70,10 @@ var defaultActivityExcludes = append(append([]string(nil), activityVendorExclude
 	"tmp/*", "pages/activity.html", "pages/code-activity.html", "tmp/code-activity.html")
 
 // thirdPartyTrees are the trees that hold code this project did not write,
-// each named from the repository root with its trailing slash.
-var thirdPartyTrees = []string{"vendor/", "third_party/", "website/assets/vendor/"}
+// each named from the repository root with its trailing slash. The size history
+// measures old commits, so the list also names a tree that no longer exists:
+// gokrazy/tools/vendor/ held a second copy of Go modules from April to June 2026.
+var thirdPartyTrees = []string{"vendor/", "third_party/", "website/assets/vendor/", "gokrazy/tools/vendor/"}
 
 // ThirdPartyTrees answers a copy of the third-party trees ThirdPartyPath
 // names, each from the repository root with its trailing slash, so a rule

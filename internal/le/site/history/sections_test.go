@@ -10,7 +10,7 @@ import (
 // website/data/repo-history.json is measured under. It was copied by hand from
 // the digest TestRulesIdentifierPinsTheSectionTable printed, and it changes
 // only on purpose, together with a whole-history run.
-const rulesIdentifierPin = "3c8b0ccb2ac5c80c5b4f13ee50014bf96c2487f697d96bc65a727b40750a43b5"
+const rulesIdentifierPin = "37123d8ea7b5d0689601291f4f5b4850332975b297fdc226bd5e3d69432a779e"
 
 // TestSectionsClassifyEveryPathExactlyOnce asks which section each path falls
 // in. Method: one path per rule of the table, then the paths two rules could
@@ -24,6 +24,9 @@ func TestSectionsClassifyEveryPathExactlyOnce(t *testing.T) {
 		{"vendor/x/y_test.go", "third-party-go"},
 		{"third_party/lib/a.go", "third-party-go"},
 		{"website/assets/vendor/lib/a.go", "third-party-go"},
+		{"gokrazy/tools/vendor/golang.org/x/sys/unix/a.go", "third-party-go"},
+		{"gokrazy/tools/vendor/modules.txt", "third-party-other"},
+		{"gokrazy/tools/tools.go", "go-production"},
 		{"vendor/modules.txt", "third-party-other"},
 		{"website/assets/vendor/htmx/htmx.min.js", "third-party-other"},
 		{"third_party/lib/README.md", "third-party-other"},

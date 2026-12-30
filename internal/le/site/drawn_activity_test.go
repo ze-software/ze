@@ -22,6 +22,8 @@ import (
 func TestActivityPlaces(t *testing.T) {
 	for path, want := range map[string]activityPlace{
 		"vendor/golang.org/x/net/ip_test.go":         {activityOthers, "Go modules"},
+		"gokrazy/tools/vendor/golang.org/x/a.go":     {activityOthers, "Go modules"},
+		"gokrazy/tools/tools.go":                     {activityZe, "Appliance and Linux kernel"},
 		"website/assets/vendor/player.js":            {activityOthers, "Copied programs and libraries"},
 		"internal/component/bgp/peer.go":             {activityZe, "BGP"},
 		"internal/component/bgp/peer_test.go":        {activityTests, "Unit tests of Ze"},
@@ -470,7 +472,7 @@ func TestActivityPagePublishesSizeHistory(t *testing.T) {
 		`<tr><th scope="row">Documentation</th><td>2</td><td>3</td><td>3</td><td>2</td></tr>`,
 		`<tr><th scope="row">All</th><td>4</td><td>8</td><td>3</td><td>2</td></tr>`,
 		"On 21 August 2026, all Go files together held 5 lines. The third-party Go comes from 3 modules.",
-		"Code from others is what we keep in vendor/, third_party/, website/assets/vendor/",
+		"Code from others is what we keep in vendor/, third_party/, website/assets/vendor/, gokrazy/tools/vendor/",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page does not state %s", want)

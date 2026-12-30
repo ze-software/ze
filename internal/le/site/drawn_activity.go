@@ -145,6 +145,9 @@ func activityPlaceOf(path string) activityPlace {
 		if strings.HasPrefix(path, "vendor/") {
 			return activityPlace{activityOthers, "Go modules"}
 		}
+		if strings.HasPrefix(path, "gokrazy/tools/vendor/") {
+			return activityPlace{activityOthers, "Go modules"}
+		}
 		return activityPlace{activityOthers, "Copied programs and libraries"}
 	}
 	for _, rule := range activityRules {

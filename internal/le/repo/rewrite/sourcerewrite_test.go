@@ -321,8 +321,8 @@ func TestActivityDashboardFixture(t *testing.T) {
 }
 
 // TestThirdPartyPathNamesOnlyTheRootTrees verifies that ThirdPartyPath answers
-// true for a path under vendor/, third_party/ or website/assets/vendor/ from
-// the repository root, and false for every other path.
+// true for a path under vendor/, third_party/, website/assets/vendor/ or
+// gokrazy/tools/vendor/ from the repository root, and false for every other path.
 //
 // The method asks about a path in each tree, then about the shapes a looser
 // rule would take for third-party: a first-party directory named vendor below
@@ -337,6 +337,8 @@ func TestThirdPartyPathNamesOnlyTheRootTrees(t *testing.T) {
 		{"vendor/modules.txt", true},
 		{"third_party/vpp-linux-cp/src/lcp.api", true},
 		{"website/assets/vendor/htmx.min.js", true},
+		{"gokrazy/tools/vendor/golang.org/x/sys/unix/a.go", true},
+		{"gokrazy/tools/tools.go", false},
 		{"internal/le/web/vendor/vendorweb.go", false},
 		{"internal/tool/vendor/a_test.go", false},
 		{"vendor.go", false},
