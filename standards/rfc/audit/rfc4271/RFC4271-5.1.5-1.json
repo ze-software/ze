@@ -1,21 +1,21 @@
 {
-  "note": "Re-audited against RFC 4271 Section 5.1.5 (\"LOCAL_PREF is a well-known attribute that SHALL be included in all UPDATE messages that a given BGP speaker sends to other internal peers.\") after commit 639ee524cb adapted buildBatchAnnounceUpdate calls in TestAnnounceStripsLocalPrefTowardExternalPeer to pass &bgptypes.NLRIBatch. All inputs, rails (batch and queued), and assertions are unchanged: positive tests assert LOCAL_PREF inclusion toward internal peers across announce, general forward, and route-server rails, and negative tests prove omission is confined to external peers.",
+  "note": "Independent re-audit at HEAD against RFC 4271 Section 5.1.5 ('LOCAL_PREF is a well-known attribute that SHALL be included in all UPDATE messages that a given BGP speaker sends to other internal peers.') after commit 19522b471a replaced line-number citations with writeAnnounceUpdate in reactor/rfc4271_test.go with no body or assertion changes. Q1-Q4 pass across all six tagged entries: positive tests prove writeAnnounceUpdate includes LOCAL_PREF 100 toward internal peers and both general and route-server forward rails insert LOCAL_PREF 100 when relaying eBGP routes lacking LOCAL_PREF to internal peers; negative tests (TestRFC4271LocalPrefOmittedForExternalPeers, TestRFC4271ForwardAddsLocalPrefTowardInternalPeer, TestForwardLocalPrefStrippedToExternalPeer, TestAnnounceStripsLocalPrefTowardExternalPeer) prove omission and stripping apply only to external peers while internal peers keep caller-supplied or received LOCAL_PREF.",
   "requirement_sha": "0c6d672c9f901595",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestForwardLocalPrefStrippedToExternalPeer": "33e3a14230a4a91e",
     "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardAddsLocalPrefTowardInternalPeer": "da6f68511706843f",
     "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardAddsLocalPrefTowardInternalPeer#2": "da6f68511706843f",
     "internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go::TestAnnounceStripsLocalPrefTowardExternalPeer": "6bfa371dfc4b0d20",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "5fb7fd57e0a480c4",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "5fb7fd57e0a480c4"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "9d4701bba220c41f",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "9d4701bba220c41f"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestForwardLocalPrefStrippedToExternalPeer": "73e599b61c252e0c",
     "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardAddsLocalPrefTowardInternalPeer": "569d309f461689b4",
     "internal/component/bgp/reactor/rfc4271_reactor_a2_forward_test.go::TestRFC4271ForwardAddsLocalPrefTowardInternalPeer#2": "569d309f461689b4",
     "internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go::TestAnnounceStripsLocalPrefTowardExternalPeer": "f1ee5e9d9845292f",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "fefd154d8ba3c8a8",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "4b0a4ab61fcb46ea"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "1179589812a08524",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "cd5d8801e5fda818"
   },
   "verdict": "enforced"
 }

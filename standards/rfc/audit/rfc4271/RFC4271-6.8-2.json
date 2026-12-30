@@ -1,15 +1,15 @@
 {
-  "note": "Re-judged 2026-10-01 (BGP c12 judge). The trigger (receipt of an OPEN) now reaches the examination in a tagged unit: TestRFC4271ReceivedOpenExaminesTheOpenConfirmConnection hands a second connection to Reactor.acceptOrReject, which tracks it as pending until its OPEN, then writes a complete OPEN on it; handlePendingCollision examines the session held in OpenConfirm. Both outcomes of the examination are asserted on the wire: remote Identifier 10.0.0.3 above local 10.0.0.2 -> Cease 6/7 on the OpenConfirm connection; 10.0.0.1 below -> 6/7 on the new connection, pending cleared, OpenConfirm session kept. Negative TestRFC4271ReceivedOpenWithNoOpenConfirmConnection: with no connection in OpenConfirm (session Established) an OPEN with Identifier 255.255.255.255, which would win an OpenConfirm comparison, does not close the existing session; the new connection gets 6/7 and Established stays. Records on session.go::detectCollision observed red both polarities. HEAD units in collision_test.go (direct detectCollision calls) stay supplementary. Ze holds at most one OpenConfirm connection per peer, so 'all' is that one.",
+  "note": "Re-judged at HEAD against RFC 4271 Section 6.8 after commit 19522b471a updated doc-comment symbol tags in collision_test.go and narrowed TestCollisionNonCollisionStates's doc comment to Idle (matching its body); all four test bodies are unchanged. TestRFC4271ReceivedOpenExaminesTheOpenConfirmConnection drives the real OPEN-receipt trigger (Reactor.acceptOrReject -> handlePendingCollision -> candidate.resolve -> peer.resolveIncoming -> incumbent.detectCollision) against an incumbent OpenConfirm session (local ID 10.0.0.2), verifying both wire outcomes: remote 10.0.0.3 sends Cease 6/7 on the OpenConfirm connection; remote 10.0.0.1 sends Cease 6/7 on the new connection, clears pending, and keeps OpenConfirm. Negative TestRFC4271ReceivedOpenWithNoOpenConfirmConnection proves an Established incumbent (no OpenConfirm connection) is not subjected to OpenConfirm comparison even when remote ID 255.255.255.255 would win: the new connection gets Cease 6/7 and Established stays intact. Both carry verified discrimination records on session.go::detectCollision. Supplementary collision_test.go units cover unsigned high-bit comparison (0xC0A80001 vs 0x0A000001) and Idle non-collision. Ze holds at most one incumbent session per colliding peer IP pair, so examining that session covers all colliding OpenConfirm connections.",
   "requirement_sha": "773b4d24b325a53b",
   "tests": {
-    "internal/component/bgp/reactor/collision_test.go::TestCollisionNonCollisionStates": "9d7bb76c2a674fc7",
-    "internal/component/bgp/reactor/collision_test.go::TestCollisionOpenConfirmLocalWins": "9d7bb76c2a674fc7",
+    "internal/component/bgp/reactor/collision_test.go::TestCollisionNonCollisionStates": "9669299de061ba47",
+    "internal/component/bgp/reactor/collision_test.go::TestCollisionOpenConfirmLocalWins": "9669299de061ba47",
     "internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go::TestRFC4271ReceivedOpenExaminesTheOpenConfirmConnection": "557c6c6bc6447f40",
     "internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go::TestRFC4271ReceivedOpenWithNoOpenConfirmConnection": "557c6c6bc6447f40"
   },
   "units": {
-    "internal/component/bgp/reactor/collision_test.go::TestCollisionNonCollisionStates": "91506adb72012cab",
-    "internal/component/bgp/reactor/collision_test.go::TestCollisionOpenConfirmLocalWins": "df55ccd9a017c407",
+    "internal/component/bgp/reactor/collision_test.go::TestCollisionNonCollisionStates": "4431db427332197e",
+    "internal/component/bgp/reactor/collision_test.go::TestCollisionOpenConfirmLocalWins": "edc8063ce31f518a",
     "internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go::TestRFC4271ReceivedOpenExaminesTheOpenConfirmConnection": "0917ea85f7708312",
     "internal/component/bgp/reactor/rfc4271_collision_open_receipt_test.go::TestRFC4271ReceivedOpenWithNoOpenConfirmConnection": "bbe5194b30a2fa24"
   },

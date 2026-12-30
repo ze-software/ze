@@ -1,17 +1,17 @@
 {
-  "note": "Re-judged 2026-10-01 (BGP c18 judge). The old objection (units call the encoders only) is closed at the entry point: NEW TestRFC4271OwnASDestinationBecomingReachableIsSentToPeers originates 10.20.0.0/24 through reactorAPIAdapter.AnnounceNLRIBatch (the API announce entry point) toward one internal and one external Established peer and parses each connection's bytes: exactly one UPDATE, Withdrawn Routes empty, attributes present, NLRI = the prefix. NEW TestRFC4271OwnASDestinationBecomingUnreachableIsSentToPeers: after that announcement WithdrawNLRIBatch writes exactly one more UPDATE per peer with the prefix in Withdrawn Routes, no attributes, no NLRI, so a change that removes reachability is advertised, not left standing. Observed-red records: + on reactor_api_batch.go::AnnounceNLRIBatch, - on WithdrawNLRIBatch. The HEAD encoder units (writeAnnounceUpdate/writeWithdrawUpdate) stay as supplementary. Residual, not a clause gap: own-AS reachability changes are driven through the API rail; static-route reload and default-originate rails are not exercised by these units.",
+  "note": "Re-audited against RFC 4271 Section 9.2 (\"Changes to the reachable destinations within its own autonomous system SHALL also be advertised in an UPDATE message.\"). Commit 19522b471a only replaced line numbers with writeAnnounceUpdate and writeWithdrawUpdate in doc comments of the two supplementary encoder tests in rfc4271_test.go; no test body or assertion changed. TestRFC4271OwnASDestinationBecomingReachableIsSentToPeers and TestRFC4271OwnASDestinationBecomingUnreachableIsSentToPeers drive AnnounceNLRIBatch and WithdrawNLRIBatch toward internal and external Established peers and verify exact single wire UPDATEs carrying 10.20.0.0/24 in NLRI on reachability gain and in Withdrawn Routes with empty attributes and NLRI on reachability loss, both with mutant discrimination records.",
   "requirement_sha": "d4f8378b727d117d",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_own_as_change_test.go::TestRFC4271OwnASDestinationBecomingReachableIsSentToPeers": "293f4d5359a256bf",
     "internal/component/bgp/reactor/rfc4271_own_as_change_test.go::TestRFC4271OwnASDestinationBecomingUnreachableIsSentToPeers": "293f4d5359a256bf",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271OwnASReachabilityChangeAdvertised": "5fb7fd57e0a480c4",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271OwnASUnreachabilityChangeAdvertised": "5fb7fd57e0a480c4"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271OwnASReachabilityChangeAdvertised": "9d4701bba220c41f",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271OwnASUnreachabilityChangeAdvertised": "9d4701bba220c41f"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_own_as_change_test.go::TestRFC4271OwnASDestinationBecomingReachableIsSentToPeers": "d0f068fd84f43926",
     "internal/component/bgp/reactor/rfc4271_own_as_change_test.go::TestRFC4271OwnASDestinationBecomingUnreachableIsSentToPeers": "22c0d62ea546f2ec",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271OwnASReachabilityChangeAdvertised": "3491b3a1766681b6",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271OwnASUnreachabilityChangeAdvertised": "d22c6e43582f1020"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271OwnASReachabilityChangeAdvertised": "37fc230c762383fb",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271OwnASUnreachabilityChangeAdvertised": "590c9660e9733a4f"
   },
   "verdict": "enforced"
 }

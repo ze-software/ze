@@ -1,7 +1,7 @@
 {
   "code": {
     "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606": "fa9d6174a6b8b2a1",
-    "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer": "59fb62c1fb8dced1",
+    "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer": "3368eac78a522fad",
     "internal/component/bgp/message/rfc7606.go::validateAttributeFlags": "b3e466191290732d",
     "internal/core/bgp/attribute/aspath.go::ASPath.Flags": "205397261d59a978",
     "internal/core/bgp/attribute/aspath.go::ASPath.WriteTo": "4d8e43f342d1d436",
@@ -22,10 +22,10 @@
     "internal/core/bgp/attribute/simple.go::NextHop.Flags": "fd64c257a2580ae1",
     "internal/core/bgp/attribute/simple.go::NextHop.WriteTo": "bf20733c367fa495"
   },
-  "note": "Independent rejudgment against full RFC 4271 Section 4.3 (\"For well-known attributes, the Transitive bit MUST be set to 1.\") and RFC 7606 Section 3(c) revised receive error handling after commit c80065f769 changed internal/core/bgp/attribute/attribute.go. The only edit in attribute.go is line 386 in attrLenWithContext (switch a := Unwrap(attr).(type)), which unwraps partialAttribute during context-dependent length calculation for ASPath/Aggregator; wire.go only applies markPartial when FlagOptional and FlagTransitive are both set, so well-known attributes are never wrapped, and FlagTransitive, WriteHeaderTo, WriteAttrTo, all five well-known Flags() getters (Origin, ASPath, NextHop, LocalPref, AtomicAggregate), coreAttributes WellKnownFlags() declarations, RegisterName, and validateAttributeFlags are completely unchanged. Both tagged test units are unchanged and were re-read: positive TestRFC4271WellKnownAttributesAreTransitive verifies all five RFC 4271 well-known attributes return FlagTransitive (and not FlagOptional) and encode bit 0x40 in buf[0] through WriteAttrTo/WriteHeaderTo; negative TestRFC4271WellKnownAttributeErrorsAreCaught clears only ORIGIN's Transitive bit (flags 0x00) alongside valid AS_PATH and NEXT_HOP and asserts exact RFC7606ActionTreatAsWithdraw and AttrCode 1 via validateAttributeFlags. Both mutant discrimination records (WriteHeaderTo and validateAttributeFlags) remain intact.",
+  "note": "Independent re-audit at HEAD against RFC 4271 Section 4.3 ('For well-known attributes, the Transitive bit MUST be set to 1.') and RFC 7606 Section 3(c) after commits 19522b471a and 5d18a2a187 edited ValidateUpdateRFC7606Peer (MP duplicate/NEXT_HOP value logic and OTC validator registration) and reordered imports in message/rfc4271_test.go. None of those edits touched validateAttributeFlags, FlagsConflict, WellKnownFlags, WriteHeaderTo, WriteAttrTo, or any well-known Flags()/WriteTo() method, and all 21 cited code-map symbols remain live at HEAD. Q1-Q4 pass: positive TestRFC4271WellKnownAttributesAreTransitive checks all five RFC 4271 well-known attributes report FlagTransitive without FlagOptional and encode bit 0x40; negative TestRFC4271WellKnownAttributeErrorsAreCaught clears only ORIGIN's Transitive bit (flags 0x00) alongside valid AS_PATH and NEXT_HOP and asserts exact RFC7606ActionTreatAsWithdraw with AttrCode 1. Both mutant discrimination records (WriteHeaderTo and validateAttributeFlags) remain intact.",
   "requirement_sha": "b1c5bb6b4aacbdae",
   "tests": {
-    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributeErrorsAreCaught": "4a52fe47930aab88",
+    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributeErrorsAreCaught": "9f97701732d4448e",
     "internal/core/bgp/attribute/rfc4271_test.go::TestRFC4271WellKnownAttributesAreTransitive": "c7ba696c3128b187"
   },
   "units": {

@@ -1,15 +1,15 @@
 {
-  "note": "Re-judged 2026-11-25 after unifying next-hop self/unchanged into the export filter chain (setExportNextHopSelf / setExportNextHopUnchanged, replacing deleted PeerSettings.NextHopMode). Read RFC 4271 Section 5.1.3 verbatim (\"A BGP speaker MUST be able to support the disabling advertisement of third party NEXT_HOP attributes in order to handle imperfectly bridged media.\"). Q1-Q4: Positive units TestRFC4271ThirdPartyNextHopCanBeDisabled, TestRFC4271NextHopSelfDisablesThirdPartyNextHopOnTheWire, and TestRFC4271NextHopSelfWithAutoLocalAddressSendsTheConnectedEndpoint prove that enabling next-hop:self arms nhModeSelf4 and rewrites third-party NEXT_HOP to the speaker's configured or connected local endpoint on both general and route-server rails while default/unchanged peers preserve the third-party NEXT_HOP. Negative units TestRFC4271ThirdPartyNextHopDisableFailsClosed and TestRFC4271NextHopSelfWithNoLocalAddressWithholdsTheRoute prove fail-closed withholding (nhSelfWithheld + ErrNextHopSelfNoLocal) when no usable local address exists. All five units carry current observed discrimination records.",
+  "note": "Independent re-audit at HEAD against RFC 4271 Section 5.1.3 ('A BGP speaker MUST be able to support the disabling advertisement of third party NEXT_HOP attributes in order to handle imperfectly bridged media.') after commit 19522b471a narrowed the comment citation on TestRFC4271ThirdPartyNextHopCanBeDisabled to precomputeNextHop with no body or assertion changes. Q1-Q4 pass across all five tagged units: positive tests (TestRFC4271ThirdPartyNextHopCanBeDisabled, TestRFC4271NextHopSelfDisablesThirdPartyNextHopOnTheWire, TestRFC4271NextHopSelfWithAutoLocalAddressSendsTheConnectedEndpoint) prove next-hop self arms nhModeSelf4 and replaces third-party NEXT_HOP 192.0.2.254 on the wire with the configured local address or connected session endpoint across general and route-server rails while default internal destinations in the same fan-out keep the third-party NEXT_HOP; negative tests (TestRFC4271ThirdPartyNextHopDisableFailsClosed, TestRFC4271NextHopSelfWithNoLocalAddressWithholdsTheRoute) prove fail-closed withholding (nhSelfWithheld, ErrNextHopSelfNoLocal, withdrawal only and no announcement) when no local address exists.",
   "requirement_sha": "ac57a94e38f7101a",
   "tests": {
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ThirdPartyNextHopCanBeDisabled": "5fb7fd57e0a480c4",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ThirdPartyNextHopDisableFailsClosed": "5fb7fd57e0a480c4",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ThirdPartyNextHopCanBeDisabled": "9d4701bba220c41f",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ThirdPartyNextHopDisableFailsClosed": "9d4701bba220c41f",
     "internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go::TestRFC4271NextHopSelfDisablesThirdPartyNextHopOnTheWire": "cf2043e939151e1e",
     "internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go::TestRFC4271NextHopSelfWithAutoLocalAddressSendsTheConnectedEndpoint": "cf2043e939151e1e",
     "internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go::TestRFC4271NextHopSelfWithNoLocalAddressWithholdsTheRoute": "cf2043e939151e1e"
   },
   "units": {
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ThirdPartyNextHopCanBeDisabled": "89d06b07e3ab0a2f",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ThirdPartyNextHopCanBeDisabled": "2db65faece792b6f",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ThirdPartyNextHopDisableFailsClosed": "6718503a09001996",
     "internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go::TestRFC4271NextHopSelfDisablesThirdPartyNextHopOnTheWire": "65458f67b9ee287e",
     "internal/component/bgp/reactor/rfc4271_third_party_nexthop_test.go::TestRFC4271NextHopSelfWithAutoLocalAddressSendsTheConnectedEndpoint": "aeab072e0cde73fe",

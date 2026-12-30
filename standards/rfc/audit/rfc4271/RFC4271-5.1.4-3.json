@@ -1,13 +1,13 @@
 {
-  "note": "RFC 4271 Section 5.1.4 requires a locally configured alteration of MED received over EBGP to take effect before phases 1 and 2. Both tests pass a valid IPv4 UPDATE with MED 100 from AS 65001 into the receive entry point of AS 65000. TestRFC4271MEDAlterationHappensAtIngress exercises a configured in-process step, verifies one invocation and the complete rewritten payload, and checks that the wrapper returned without panic. TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess exercises a compiled import policy whose filter answer sets MED to 10. Both require exactly one dispatch with MED 10 in RawBytes and WireUpdate.Payload. Reactor.notifyOneMessage installs the rewritten body and recomputes AttrsWire before publishing the received event consumed by the RIB. Skipping the rewrite, moving it after handoff, or updating only one representation fails a dispatch assertion. The single positive polarity is appropriate because the obligation constrains the timing of an optional local action and defines no invalid input for a peer to send.",
+  "note": "Independent re-audit at HEAD against RFC 4271 Section 5.1.4 ('If a BGP speaker is configured to alter the value of the MULTI_EXIT_DISC attribute received over EBGP, then altering the value MUST be done prior to determining the degree of preference of the route and prior to performing route selection (Decision Process phases 1 and 2).') after commit 19522b471a narrowed the comment claim on TestRFC4271MEDAlterationHappensAtIngress to Reactor.notifyOneMessage with no body or assertion changes. Q1-Q4 pass: TestRFC4271MEDAlterationHappensAtIngress (in-process ingress filter) and TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess (compiled import policy returning med 10) both feed a valid eBGP UPDATE with MED 100 into Reactor.notifyMessageReceiver and assert that the single dispatched message carries MED 10 in both RawBytes and WireUpdate.Payload() before reaching the RIB plugin that runs Decision Process phases 1 and 2. The single-polarity positive annotation is justified because the clause constrains only the ordering of an optional local alteration and defines no invalid peer input.",
   "requirement_sha": "39b6d1281fba91ed",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_med_ingress_test.go::TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess": "3b8c32c143d860f2",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271MEDAlterationHappensAtIngress": "5fb7fd57e0a480c4"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271MEDAlterationHappensAtIngress": "9d4701bba220c41f"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_med_ingress_test.go::TestRFC4271ReceivedMEDAlteredBeforeTheDecisionProcess": "bd007c6205cd89f4",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271MEDAlterationHappensAtIngress": "41eff1cf71b13476"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271MEDAlterationHappensAtIngress": "c60e3c768fb7c095"
   },
   "verdict": "enforced"
 }

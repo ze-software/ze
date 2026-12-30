@@ -2,8 +2,8 @@
   "note": "Independent re-judgment 2026-12-20 against RFC 4271 Section 9.2.2.2 (\"Routes that have different MULTI_EXIT_DISC attributes SHALL NOT be aggregated.\"). 64cfbe2ee4 only removed insertSelectedRoute's localAS argument (constant aggTestLocalAS=65000, the value every call passed) and used slices.Backward in lastChangeFor. TestRFC4271RouteAggregationMEDAndOrigin keeps every assertion: matching MED=50 and both-absent MED aggregate with wire AttrMED=50 or none; MED 50 vs 80 and present vs absent are not aggregated (ActiveAggregate false, gone from Loc-RIB, BestChangeWithdraw, `nlri del 203.0.113.0/24`).",
   "requirement_sha": "78780bd81895d19e",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin": "3d6820a84298fa40",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin#2": "3d6820a84298fa40"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin": "61fb4b876c634a3e",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin#2": "61fb4b876c634a3e"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin": "070c85c8653f1a89",

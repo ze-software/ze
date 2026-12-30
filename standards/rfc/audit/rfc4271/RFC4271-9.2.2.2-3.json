@@ -1,13 +1,13 @@
 {
-  "note": "Independent re-judgment 2026-12-20 against RFC 4271 Section 9.2.2.2 (\"NEXT_HOP: When aggregating routes that have different NEXT_HOP attributes, the NEXT_HOP attribute of the aggregated route SHALL identify an interface on the BGP speaker that performs the aggregation.\"). 64cfbe2ee4 only removed insertSelectedRoute's localAS argument (constant 65000, as every call passed). TestRFC4271RouteAggregationNextHopAtomicAndAggregator keeps every assertion: identical NEXT_HOP preserved; differing IPv4 and IPv6 NEXT_HOPs resolve to the interface addresses 198.51.100.10 and 2001:db8:fe::10, never the router-id, across Loc-RIB, BestChange wire, replay and update text; no aggregate without a local interface address.",
+  "note": "Independent re-judgment 2026-12-30 against RFC 4271 Section 9.2.2.2 (NEXT_HOP: When aggregating routes that have different NEXT_HOP attributes, the NEXT_HOP attribute of the aggregated route SHALL identify an interface on the BGP speaker that performs the aggregation). Since 64cfbe2ee4, ab5695fc31 added an internal non-contributing observer peer in newAggregateTestRIB, set brief-origin-as=65010 in Phase 1, and strengthened Phase 5; a8a273f431 changed helper calls to r.publishBestChanges. Every NEXT_HOP assertion stays intact: Phase 1 (negative boundary) preserves shared NEXT_HOP 192.0.2.1 across Loc-RIB, BestChange wire AttrNextHop, and update command; Phase 2 and Phase 6 (positive) resolve differing IPv4 and IPv6 contributor NEXT_HOPs to speaker local interface addresses 198.51.100.10 and 2001:db8:fe::10 (distinct from router-id 198.51.100.1) across Loc-RIB, BestChange wire, update command, and replay; Phase 3 rejects explicit non-interface router-id, explicit remote IP, and empty localAddrs without falling back to router-id.",
   "requirement_sha": "78e1732c34f7b400",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "e7ea254da01e469f",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "e7ea254da01e469f"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "61fb4b876c634a3e",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "61fb4b876c634a3e"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "db4bd651a173ae0c",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "db4bd651a173ae0c"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "f01b87608b7a8db8",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "f01b87608b7a8db8"
   },
   "verdict": "enforced"
 }

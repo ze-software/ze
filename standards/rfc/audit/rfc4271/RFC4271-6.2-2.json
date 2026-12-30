@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged at HEAD against RFC 4271 Section 6.2 (\"An implementation that accepts a Hold Time MUST use the negotiated value for the Hold Time.\"). Positive: TestRFC4271NegotiatedHoldTimeDrivesTimers verifies negotiateWith(local 90s, peer 30s) sets both neg.HoldTime=30 and s.timers.HoldTime()=30s. Negative: TestRFC4271LocalHoldTimeNotUsedWhenPeerProposesSmaller asserts local 90s is not installed when peer proposes 30s and that an out-of-range 1s/2s negotiation is floored to 3s rather than used verbatim.",
+  "note": "Re-judged at HEAD against RFC 4271 Section 6.2 (\"An implementation that accepts a Hold Time MUST use the negotiated value for the Hold Time.\") after commit 19522b471a updated doc-comment symbol tags only. Both units remain weak as a pair: (1) TestRFC4271LocalHoldTimeNotUsedWhenPeerProposesSmaller (negative) repeats the exact (90s, 30s) input of TestRFC4271NegotiatedHoldTimeDrivesTimers with a weaker != 90s assertion (same test wearing two hats), then calls negotiateWith directly with illegal (1s, 2s) bypassing validateOpenLocked (which RFC 4271 Section 6.2 requires to reject 1s/2s with NOTIFICATION 2/6) to assert an unreachable internal 3s floor rather than an RFC boundary (rejected Hold Time, local < peer, or negotiated 0); (2) testing only local 90s > peer 30s (plus the 3s clamp) would still pass if publishNegotiation ignored localHold and always installed peerHold clamped to >= 3s; (3) neither unit drives OPEN acceptance (handleOpen -> openAdmission.answer -> advanceAfterOpen) or verifies that ResetHoldTimer re-arms the live HoldTimer to the negotiated duration instead of leaving the OpenSent initial wait running.",
   "requirement_sha": "597a67a65f2d5f21",
   "tests": {
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalHoldTimeNotUsedWhenPeerProposesSmaller": "5fb7fd57e0a480c4",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NegotiatedHoldTimeDrivesTimers": "5fb7fd57e0a480c4"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalHoldTimeNotUsedWhenPeerProposesSmaller": "9d4701bba220c41f",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NegotiatedHoldTimeDrivesTimers": "9d4701bba220c41f"
   },
   "units": {
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalHoldTimeNotUsedWhenPeerProposesSmaller": "a628a5b180014ac6",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NegotiatedHoldTimeDrivesTimers": "2cb2cea8bf69c9d0"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalHoldTimeNotUsedWhenPeerProposesSmaller": "2a37116cc1cf0178",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NegotiatedHoldTimeDrivesTimers": "419b5c418eeb74e7"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

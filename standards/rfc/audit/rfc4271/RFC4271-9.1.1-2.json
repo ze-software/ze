@@ -1,15 +1,15 @@
 {
-  "note": "Independent re-judgment against RFC 4271 Section 9.1.1 ('otherwise, the return value MUST be used as the LOCAL_PREF value in any IBGP readvertisement.'). Commit 4c9f7d0592 (approved by independent ze-test-judge) narrowed the RFC4271-9.1.1-2 positive tag claim on TestRFC4271LocalPrefIncludedForInternalPeers to match what its body proves (when no explicit LOCAL_PREF is supplied on an internal announce, writeAnnounceUpdate carries default degree of preference 100 at reactor_wire.go:536-542), resolving the prior audit's over-broad claim critique, and recorded its revert discrimination proof in standards/rfc/discrimination/rfc4271/RFC4271-9.1.1-2.json. Full import-policy return-value readvertisement remains enforced by TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers (unchanged): an external route passes through runIngressPolicyChain computing LOCAL_PREF=200 and the general forward rail sends 0x000000C8 to the internal peer and no LOCAL_PREF to the external peer, while the same route without modifying import policy sends 0x00000064 to the internal peer; both polarities carry verified discrimination records. Verdict remains enforced.",
+  "note": "Re-audited against RFC 4271 Section 9.1.1 (\"otherwise, the return value MUST be used as the LOCAL_PREF value in any IBGP readvertisement.\"). Commit 19522b471a only replaced line numbers with the symbol name writeAnnounceUpdate in the doc comment of TestRFC4271LocalPrefIncludedForInternalPeers; no test body or assertion changed. TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers drives an external route through runIngressPolicyChain with an import policy computing LOCAL_PREF 200 and verifies the general forward rail sends 0x000000C8 to the internal peer and omits LOCAL_PREF toward the external peer, while the same route without the modifying policy sends default 0x00000064 to the internal peer. TestRFC4271LocalPrefIncludedForInternalPeers keeps its narrow supplementary claim on writeAnnounceUpdate default 100. All three tagged cases carry mutant discrimination records.",
   "requirement_sha": "a1b8e0c8297d0ee1",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers": "58ed5910a898b549",
     "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers#2": "58ed5910a898b549",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "5fb7fd57e0a480c4"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "9d4701bba220c41f"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers": "dd1ed352098de2ea",
     "internal/component/bgp/reactor/rfc4271_local_pref_readvertise_test.go::TestRFC4271ImportPolicyLocalPrefIsReadvertisedToInternalPeers#2": "dd1ed352098de2ea",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "fefd154d8ba3c8a8"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "1179589812a08524"
   },
   "verdict": "enforced"
 }

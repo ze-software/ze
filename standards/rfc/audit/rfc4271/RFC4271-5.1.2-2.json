@@ -1,5 +1,5 @@
 {
-  "note": "Re-judged at HEAD against RFC 4271 Section 5.1.2 (\"When a given BGP speaker advertises the route to an internal peer, the advertising speaker SHALL NOT modify the AS_PATH attribute associated with the route.\"). Positive and negative suites across announce (TestRFC4271ASPathUnmodifiedTowardInternalPeer / PrependedTowardExternalPeer, TestEstablishedAnnounce_ExplicitASPath_IBGPVerbatim), forward (TestRFC4271ForwardASPathUnmodifiedTowardInternalPeer), export policy edits including as-path-prepend, remove-private and RFC 7705 migration-internal peers (TestRFC4271ExportPrependNeverModifiesAnInternalPeersASPath, TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict, TestRFC4271PolicyDryRunAgreesNoASPathEditTowardAnInternalPeer, TestRFC4271ForwardExportASPathEditsSkipInternalPeers), route-server export/protocol edits (TestRouteServerIBGPASPathExportEdits, TestRouteServerIBGPASPathProtocolEdits), and stale readvertise (TestRFC4271StaleReadvertiseASPathEditsSkipInternalPeers) prove internal peers receive unmodified AS_PATH while external controls apply prepends/strips/overrides.",
+  "note": "Independent re-audit at HEAD against RFC 4271 Section 5.1.2(a) ('When a given BGP speaker advertises the route to an internal peer, the advertising speaker SHALL NOT modify the AS_PATH attribute associated with the route.') after commit 19522b471a replaced line-number comments with writeAnnounceUpdate in reactor/rfc4271_test.go without changing test bodies or assertions. Q1-Q4 pass across all 14 tagged entries: announce (TestRFC4271ASPathUnmodifiedTowardInternalPeer, TestRFC4271ASPathPrependedTowardExternalPeer, TestEstablishedAnnounce_ExplicitASPath_IBGPVerbatim), general forward (TestRFC4271ForwardASPathUnmodifiedTowardInternalPeer), export policy edits and RFC 7705 migration-internal sessions (TestRFC4271ExportPrependNeverModifiesAnInternalPeersASPath, TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict, TestRFC4271PolicyDryRunAgreesNoASPathEditTowardAnInternalPeer, TestRFC4271ForwardExportASPathEditsSkipInternalPeers), route-server export and protocol edits (TestRouteServerIBGPASPathExportEdits, TestRouteServerIBGPASPathProtocolEdits), and stale readvertise (TestRFC4271StaleReadvertiseASPathEditsSkipInternalPeers) all prove internal and migration-internal peers receive unmodified AS_PATH while external controls apply prepends, private-AS stripping, and as-override.",
   "requirement_sha": "0cfcf537b0aafcec",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict": "b053f97d9dd545ba",
@@ -14,8 +14,8 @@
     "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathProtocolEdits": "755711b751a3817b",
     "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathProtocolEdits#2": "755711b751a3817b",
     "internal/component/bgp/reactor/rfc4271_stale_aspath_export_test.go::TestRFC4271StaleReadvertiseASPathEditsSkipInternalPeers": "1eeaf74886edb437",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathPrependedTowardExternalPeer": "5fb7fd57e0a480c4",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathUnmodifiedTowardInternalPeer": "5fb7fd57e0a480c4"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathPrependedTowardExternalPeer": "9d4701bba220c41f",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathUnmodifiedTowardInternalPeer": "9d4701bba220c41f"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_ibgp_aspath_export_test.go::TestRFC4271ExportASPathEditsFollowTheMigrationAwareInternalVerdict": "d95ae20500c90ef6",
@@ -30,8 +30,8 @@
     "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathProtocolEdits": "d0d5f527d391f1c3",
     "internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go::TestRouteServerIBGPASPathProtocolEdits#2": "d0d5f527d391f1c3",
     "internal/component/bgp/reactor/rfc4271_stale_aspath_export_test.go::TestRFC4271StaleReadvertiseASPathEditsSkipInternalPeers": "81a55adcb859eaf5",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathPrependedTowardExternalPeer": "8e45c66239854d22",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathUnmodifiedTowardInternalPeer": "5097b5e6c38ac25c"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathPrependedTowardExternalPeer": "85068c1d87abc303",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271ASPathUnmodifiedTowardInternalPeer": "1c125dd0dfddce46"
   },
   "verdict": "enforced"
 }

@@ -1,13 +1,13 @@
 {
-  "note": "Independent re-judgment 2026-12-20 against RFC 4271 Section 9.2.2.2 (\"ATOMIC_AGGREGATE: If at least one of the routes to be aggregated has ATOMIC_AGGREGATE path attribute, then the aggregated route SHALL have this attribute as well.\"). 64cfbe2ee4 only removed insertSelectedRoute's localAS argument (constant 65000, as every call passed). TestRFC4271RouteAggregationNextHopAtomicAndAggregator still holds contributor AS_PATHs identical, proves no ATOMIC_AGGREGATE when no contributor carries it, and exactly one zero-length ATOMIC_AGGREGATE on the BestChange wire plus `atomic-aggregate` in the update text when one does.",
+  "note": "Independent re-judgment 2026-12-30 against RFC 4271 Section 9.2.2.2 (ATOMIC_AGGREGATE: If at least one of the routes to be aggregated has ATOMIC_AGGREGATE path attribute, then the aggregated route SHALL have this attribute as well). Since 64cfbe2ee4, ab5695fc31 added an internal non-contributing observer peer in newAggregateTestRIB and added brief-origin-as=65010 in Phase 1 to match both contributors' [65010] AS_PATH so default RFC 9774 local-AS truncation does not exclude AS 65010 and confound ATOMIC_AGGREGATE isolation; a8a273f431 changed helper calls to r.publishBestChanges. With asExcluded=false isolated across Phase 1 and Phase 2, Phase 1 proves zero AttrAtomicAggregate on BestChange and no atomic-aggregate in the update command when neither contributor carries it, and Phase 2 proves exactly one zero-length AttrAtomicAggregate on BestChange plus atomic-aggregate in the update command when only the second contributor carries ATOMIC_AGGREGATE.",
   "requirement_sha": "b55132a9f17bfdb3",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "e7ea254da01e469f",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "e7ea254da01e469f"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "61fb4b876c634a3e",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "61fb4b876c634a3e"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "db4bd651a173ae0c",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "db4bd651a173ae0c"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "f01b87608b7a8db8",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "f01b87608b7a8db8"
   },
   "verdict": "enforced"
 }

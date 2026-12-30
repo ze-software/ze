@@ -1,13 +1,13 @@
 {
-  "note": "Independent re-judgment 2026-12-20 against RFC 4271 Section 9.2.2.2 (\"AGGREGATOR: Any AGGREGATOR attributes from the routes to be aggregated MUST NOT be included in the aggregated route.\"). 64cfbe2ee4 only removed insertSelectedRoute's localAS argument (constant 65000, as every call passed). TestRFC4271RouteAggregationNextHopAtomicAndAggregator still feeds contributors carrying AGGREGATOR 65111:192.0.2.111 and AS4_AGGREGATOR 4200000111:192.0.2.112 and proves zero of both with aggregator=false, and exactly the speaker's own AGGREGATOR (no AS4_AGGREGATOR, no 65111 in the update text) with aggregator=true.",
+  "note": "Independent re-judgment 2026-12-30 against RFC 4271 Section 9.2.2.2 (AGGREGATOR: Any AGGREGATOR attributes from the routes to be aggregated MUST NOT be included in the aggregated route). Since 64cfbe2ee4, ab5695fc31 added an internal non-contributing observer peer in newAggregateTestRIB, set brief-origin-as=65010 in Phase 1, and strengthened Phase 5; a8a273f431 changed helper calls to r.publishBestChanges. Both contributors carry identical foreign AGGREGATOR 65111:192.0.2.111 and p1 also carries foreign AS4_AGGREGATOR 4200000111:192.0.2.112. Phase 1 (aggregator=false) proves zero AttrAggregator, zero AttrAS4Aggregator, and no aggregator token in the update command; Phase 4 (aggregator=true) proves zero contributor leakage alongside the permitted speaker-own AGGREGATOR (exactly one AttrAggregator matching 65000:198.51.100.1, zero AttrAS4Aggregator, no 65111 in the update command). Note: the positive tag comment summarizes both Phase 1 and Phase 4 while the negative tag comment names Phase 1, but the test body exercises two distinct branches and assertions (pure exclusion with aggregator=false vs exclusion alongside permitted speaker-own AGGREGATOR with aggregator=true).",
   "requirement_sha": "6c66756e7d532a6e",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "e7ea254da01e469f",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "e7ea254da01e469f"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "61fb4b876c634a3e",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "61fb4b876c634a3e"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "db4bd651a173ae0c",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "db4bd651a173ae0c"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator": "f01b87608b7a8db8",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationNextHopAtomicAndAggregator#2": "f01b87608b7a8db8"
   },
   "verdict": "enforced"
 }

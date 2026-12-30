@@ -1,12 +1,12 @@
 {
-  "note": "Re-judged at HEAD against RFC 4271 Section 5 (\"Some of these attributes are mandatory and MUST be included in every UPDATE message that contains NLRI.\"). Positive: TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes proves BuildUnicast includes ORIGIN, AS_PATH and NEXT_HOP on eBGP and iBGP when body NLRI is present (and places IPv4+IPv6 Extended Next Hop in MP_REACH_NLRI with empty body NLRI); TestRFC4271WellKnownAttributesAreRecognized proves ValidateUpdateRFC7606 accepts all well-known attributes with NLRI. Negative: TestBuildUnicastRefusesIPv4RouteWithNoUsableNextHop proves BuildUnicast returns ErrUnicastNextHopUnusable rather than emit NLRI without NEXT_HOP; TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes proves bare routes still receive mandatory attributes; TestRFC4271WellKnownAttributeErrorsAreCaught proves missing ORIGIN triggers exact TreatAsWithdraw + AttrCode 1.",
-  "requirement_sha": "3fbee88fc1590d14",
+  "note": "Independent re-audit at HEAD after commit ab5695fc31 added the RFC 7606 Section 3.d Context note to RFC4271-5-2 ('Some of these attributes are mandatory and MUST be included in every UPDATE message that contains NLRI.'). Verified verbatim against rfc7606.txt Section 3.d ('reclassifies NEXT_HOP as what is effectively discretionary') and ValidateUpdateRFC7606Peer, which requires ORIGIN, AS_PATH, and NEXT_HOP when legacy NLRI is present and ORIGIN and AS_PATH when MP_REACH_NLRI is present. Q1-Q4 pass across all five tagged claims: TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes proves BuildUnicast emits ORIGIN, AS_PATH, and NEXT_HOP on eBGP and iBGP for both stated and bare routes carrying body NLRI while Extended Next Hop IPv4+IPv6 uses MP_REACH_NLRI with empty body NLRI; TestBuildUnicastRefusesIPv4RouteWithNoUsableNextHop proves BuildUnicast returns ErrUnicastNextHopUnusable and nil Update rather than emit body NLRI without NEXT_HOP; TestRFC4271WellKnownAttributesAreRecognized and TestRFC4271WellKnownAttributeErrorsAreCaught prove receive acceptance with all mandatory attributes and exact TreatAsWithdraw + AttrCode 1 when ORIGIN is missing. All five mutant discrimination records remain intact.",
+  "requirement_sha": "0763c92345ab309a",
   "tests": {
     "internal/component/bgp/message/rfc4271_ipv4_route_ipv6_nexthop_test.go::TestBuildUnicastRefusesIPv4RouteWithNoUsableNextHop": "f5d717769f48817a",
     "internal/component/bgp/message/rfc4271_mandatory_send_test.go::TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes": "7269224e2de8c2ef",
     "internal/component/bgp/message/rfc4271_mandatory_send_test.go::TestRFC4271UpdateWithNLRICarriesTheMandatoryAttributes#2": "7269224e2de8c2ef",
-    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributeErrorsAreCaught": "4a52fe47930aab88",
-    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributesAreRecognized": "4a52fe47930aab88"
+    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributeErrorsAreCaught": "9f97701732d4448e",
+    "internal/component/bgp/message/rfc4271_test.go::TestRFC4271WellKnownAttributesAreRecognized": "9f97701732d4448e"
   },
   "units": {
     "internal/component/bgp/message/rfc4271_ipv4_route_ipv6_nexthop_test.go::TestBuildUnicastRefusesIPv4RouteWithNoUsableNextHop": "6e221ecc789fcfaf",

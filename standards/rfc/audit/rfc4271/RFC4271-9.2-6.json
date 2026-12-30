@@ -1,15 +1,15 @@
 {
-  "note": "RFC 4271 Section 9.2 forbids redistributing routes received from an internal peer to other internal peers unless acting as a Route Reflector. TestRFC4271NoIBGPToIBGPRedistribution (RS forward rail) and TestRFC4271ForwardRailNeverRedistributesInternalRoutesToInternalPeers (general forward rail) fan out a received non-client iBGP route to non-client iBGP, eBGP, and RR-client iBGP peers, asserting nothing is sent to the non-client iBGP peer while eBGP and RR-client receive the exact prefix; TestRFC4271IBGPRedistributionAllowedForReflectorClient verifies an RR-client iBGP source reflects to non-client iBGP.",
+  "note": "Re-audited against RFC 4271 Section 9.2 (\"When a BGP speaker receives an UPDATE message from an internal peer, the receiving BGP speaker SHALL NOT re-distribute the routing information contained in that UPDATE message to other internal peers (unless the speaker acts as a BGP Route Reflector [RFC2796]).\"). Commit 19522b471a only replaced line numbers with reactorForwardRSSectionResult in doc comments of TestRFC4271NoIBGPToIBGPRedistribution and TestRFC4271IBGPRedistributionAllowedForReflectorClient; no test body or assertion changed. Both production forward rails (forwardUpdateSection and reactorForwardRSSectionResult) are proven with live fan-outs: non-client iBGP to non-client iBGP sends nothing while eBGP and RR-client controls receive the exact prefix, and RR-client iBGP to non-client iBGP reflects the exact prefix. All three tagged tests carry mutant discrimination records.",
   "requirement_sha": "406f1f4d7c98a952",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_ibgp_split_horizon_test.go::TestRFC4271ForwardRailNeverRedistributesInternalRoutesToInternalPeers": "7966eca9efe6b2cb",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271IBGPRedistributionAllowedForReflectorClient": "5fb7fd57e0a480c4",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NoIBGPToIBGPRedistribution": "5fb7fd57e0a480c4"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271IBGPRedistributionAllowedForReflectorClient": "9d4701bba220c41f",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NoIBGPToIBGPRedistribution": "9d4701bba220c41f"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_ibgp_split_horizon_test.go::TestRFC4271ForwardRailNeverRedistributesInternalRoutesToInternalPeers": "60940c41b58dcc6e",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271IBGPRedistributionAllowedForReflectorClient": "6808a5d522cfe091",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NoIBGPToIBGPRedistribution": "113100ea9124decc"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271IBGPRedistributionAllowedForReflectorClient": "f4c6d735aee422b3",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271NoIBGPToIBGPRedistribution": "22b777daf06c6685"
   },
   "verdict": "enforced"
 }
