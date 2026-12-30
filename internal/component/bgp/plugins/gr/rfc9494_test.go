@@ -83,6 +83,36 @@ func TestRFC9494_FlagsReservedBitsZeroOnSend(t *testing.T) {
 	assert.Equal(t, byte(0x00), payload[3], "Flags octet has zero reserved bits, and F clear")
 }
 
+// configForwardingAlways is a peer config with two long-lived families, one of which is
+// under forwarding-state-always.
+const configForwardingAlways = `{"bgp":{"peer":{"192.168.1.1":{"session":{"capability":{"graceful-restart":{"short-lived":{"restart-time":120},"long-lived":{"family":{"ipv4/unicast":{"stale-time":3600},"ipv6/unicast":{"stale-time":3600}}},"forwarding-state-always":"ipv4/unicast"}}}}}}}`
+
+// TestRFC9494_FlagsReservedBitsZeroUnderForwardingAlways reads the Flags octets that the
+// operator's setting changes.
+//
+// VALIDATES: forwarding-state-always sets the F bit of the family it names, and no other
+// bit of any Flags octet.
+// PREVENTS: a reserved bit in the OPEN of a route reflector that has the setting.
+//
+// RFC requirement: RFC9494-3.1-2 positive -- the value that extractLLGRCapabilities declares has
+// the Flags octet 0x80 for a family under forwarding-state-always and 0x00 for a family beside it,
+// so every reserved bit is zero.
+func TestRFC9494_FlagsReservedBitsZeroUnderForwardingAlways(t *testing.T) {
+	t.Parallel()
+
+	caps := extractLLGRCapabilities(configForwardingAlways)
+	require.Len(t, caps, 1)
+
+	payload, err := hex.DecodeString(caps[0].Payload)
+	require.NoError(t, err)
+	require.Len(t, payload, 14, "two AFI/SAFI tuples")
+	flags := make(map[byte]byte, 2) // by the low octet of the AFI
+	for tuple := payload; len(tuple) >= 7; tuple = tuple[7:] {
+		flags[tuple[1]] = tuple[3]
+	}
+	assert.Equal(t, map[byte]byte{1: 0x80, 2: 0x00}, flags, "ipv4/unicast has the F bit alone, ipv6/unicast has no bit")
+}
+
 // TestRFC9494_FlagsReservedBitsIgnoredOnReceive verifies reserved bits do not change decoding.
 //
 // VALIDATES: a Flags octet with every reserved bit set decodes exactly like 0x80.

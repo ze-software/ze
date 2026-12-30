@@ -1067,7 +1067,7 @@ Peers are keyed by name (`peer <name> { }`) where the name must start with a let
 | `connection { ttl { min; } }` | Minimum TTL for incoming packets | No |
 | `connection { ttl { set; } }` | TTL for outgoing packets | No |
 | `behavior { group-updates true; }` | Enable/disable UPDATE grouping | No (default: enable) |
-| `behavior { manual-eor; }` | `true` withholds every automatic End-of-RIB marker from this peer: the one its initial sync sends after Ze's own table, and the one a plugin's replay (the route server's, the route reflector's) sends when it ends. A marker a process or the operator asks for (`update text nlri eor`, `mp <family> eor`, or an ExaBGP script's `announce eor`) is always written, during the initial sync too, after the routes already queued for the peer. Set it when a process that originates every route decides when the table is complete. RFC 4724 Section 4 still owes the peer the marker once the initial routing update completes, so that process must ask for it | No (default: `false`) |
+| `behavior { manual-eor; }` | `true` withholds every automatic End-of-RIB marker from this peer: the one its initial sync sends after the first routes of the session, and the one a plugin's replay (the route server's, the route reflector's) sends when it ends. A marker a process or the operator asks for (`update text nlri eor`, `mp <family> eor`, or an ExaBGP script's `announce eor`) is always written, during the initial sync too, after the routes already queued for the peer. Set it when a process that originates every route decides when the table is complete. RFC 4724 Section 4 still owes the peer the marker once the initial routing update completes, so that process must ask for it | No (default: `false`) |
 | `behavior { rs-fast-path; }` | Enable reactor-native RS forwarding, which bypasses plugin dispatch for UPDATE forwarding. The fast path runs each destination's active export filters itself, not a bypass. Destinations with an effective export reject, including absent EBGP export policy, or whose export filters could not run, or whose export filters refused an UPDATE that must be withdrawn one address family at a time, return on the skipped list, and `bgp-rs` applies policy to them on the cached path. Both peers must admit `bgp-rs` on the bus: the source delivers `bgp:update` with direction `received` to the route server, and the destination accepts `bgp:update` from it. Both directions are allowed by default unless narrowed in a peer's `bus { ... }` block ([Route Reflection, Plugin Bindings](route-reflection.md#plugin-bindings)) | No (default: `false`) |
 | `blackhole { }` | Honor RFC 7999's BLACKHOLE community from this peer. See [Blackhole Honoring](#blackhole-honoring-rfc-7999) | No (default: off) |
 | `flowspec-redirect-check { enabled }` | The draft-simpson-idr-flowspec-redirect-02 Section 3 check on a FlowSpec rule from an EBGP peer that carries a redirect-to-IP action (0x0800) to next hop X. Ze finds the longest unicast match for X in the rule's own domain (a flow-vpn rule's Route Distinguisher); when its origin AS is not the peer's AS, Ze keeps the rule but drops the action: it installs the rule without 0x0800 and forwards it without 0x0800 and with a zero next-hop length. `false` turns the check off for the session. Also settable at the bgp and group levels; the peer's value beats the group's, and the group's beats the bgp level's | No (default: the check runs) |
@@ -1210,8 +1210,18 @@ operation rate and retry after the queue drains.
 
 While Ze holds, sessions negotiate, reach Established and receive UPDATE
 messages as usual. Ze sends no UPDATE and no End-of-RIB marker until the hold
-ends. RFC 4724 Section 4.1 prescribes the same deferral for a speaker that has
-restarted, and requires the configurable upper bound `max-delay` supplies.
+ends, with one exception. RFC 4724 Section 4.1 prescribes the same deferral for a
+speaker that has restarted, and requires the configurable upper bound `max-delay`
+supplies.
+
+The exception is a peer with `rib from disable` that asks for its routes with a
+ROUTE-REFRESH during the hold. When Ze did not advertise graceful restart to that
+peer, or the session has no enhanced route refresh, Ze sends the configured routes of
+that peer at once. `clear bgp rib out` does the same. With both, the answer waits for
+the End-of-RIB marker. Routes of other peers do not leave in either case.
+<!-- source: internal/component/bgp/reactor/session_handlers.go -- handleRouteRefresh -->
+<!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- ResendDirectAndConfiguredForPeer -->
+<!-- source: internal/component/bgp/reactor/selected_refresh_eor.go -- checkBoRRAllowedHeld -->
 
 Some neighbors also limit how long they keep stale routes after the session is
 back (RFC 4724 Section 4.2 allows such a timer, and RFC 8538 Section 4.1 requires
@@ -1799,11 +1809,13 @@ message carries no Multiprotocol capability in that case. That OPEN is correct,
 and a peer daemon that follows RFC 4271 reads it as IPv4 unicast.
 
 Ze sends the End-of-RIB marker for ipv4/unicast once it completes the initial
-routing update, as RFC 4724 Section 4 requires. The initial routing update is
-the one Ze itself owns: static routes, `default-originate` and the peer's
-`update {}` block. A process attached to the peer does not hold the marker
-back, and routes it pushes after the marker are delivered
-as ordinary updates.
+routing update, as RFC 4724 Section 4 requires. That update holds Ze's own routes
+(static routes, `default-originate` and the peer's `update {}` block) and the
+routes that `bgp-rib`, `bgp-rs` or `bgp-rr` had for the peer when the session came
+up. A process that only creates routes does not hold the marker back, and routes
+it pushes after the marker are delivered as ordinary updates. See
+[what the marker follows, and when Ze stops waiting](../architecture/behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not).
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes -->
 
 A decode plugin attached to the peer changes what Ze advertises. When the
 config declares no family, Ze advertises the families decoded by plugins
@@ -3159,7 +3171,8 @@ fib {
 The `fib-dummy` plugin subscribes to `system-rib/best-change` and holds each selected route in memory.
 It counts installs, replaces, removals, and invalid changes, and writes nowhere.
 Because `fib dummy` is the operator's FIB choice, Ze adds no data-plane writer beside it.
-Ze commits it under `interface backend kernel` or `interface backend vpp`, and keeps the BGP Graceful Restart Forwarding State bit clear.
+Ze commits it under `interface backend kernel` or `interface backend vpp`.
+The BGP Graceful Restart Forwarding State bit is clear, except for an address family under [`forwarding-state-always`](graceful-restart.md#always-claim-preserved-forwarding), which a route reflector with `fib dummy` can set.
 The container carries no leaf.
 
 <!-- source: internal/plugins/fib/dummy/yang/ze-fib-dummy-conf.yang -- dummy container -->

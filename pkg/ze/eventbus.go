@@ -52,6 +52,10 @@ type EventBus interface {
 	// (namespace, eventType). The handler runs synchronously when an
 	// event is emitted and MUST NOT block on I/O.
 	//
+	// The in-process handlers of one event run one after the other in the
+	// order they subscribed, a handler that subscribes again goes last, and
+	// two concurrent emits are not ordered with each other.
+	//
 	// The handler receives the publisher's typed payload via `any`;
 	// consumers type-assert to the documented payload type for that
 	// (namespace, eventType). The canonical type is documented next to

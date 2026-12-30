@@ -115,14 +115,14 @@ func TestEngineSubscribersHandlerCanUnregisterDuringDispatch(t *testing.T) {
 
 // VALIDATES: AC-6 — when two handlers unsubscribe each other during a single
 // dispatch, the retired mark checked immediately before each handler call skips
-// the second handler in the snapshot, so exactly one handler runs regardless of
-// map iteration order.
+// the second handler in the snapshot, so exactly one handler runs.
 // PREVENTS: a retired handler in an in-progress snapshot firing after its
 // unsubscribe already returned.
 func TestEngineEventUnsubscribedHandlerSkippedInSnapshot(t *testing.T) {
 	s := &Server{engineSubscribers: newEngineEventSubscribers()}
 
-	// Run multiple rounds so Go's randomized map iteration exercises both orders.
+	// Each round subscribes the pair again, so a mark left behind by an earlier
+	// round would show.
 	for round := range 20 {
 		var callsA, callsB int
 		var unsubA, unsubB func()
@@ -268,8 +268,7 @@ func TestEngineSubscribersHandlerPanicRecovered(t *testing.T) {
 		afterCalls++
 	})
 
-	// Map iteration order is randomized; run dispatch enough times that the
-	// "after" handler is observed at least once after the panicking one.
+	// The panicking handler subscribed first, so it runs first in every dispatch.
 	// Each dispatch must complete without re-raising the panic.
 	for range 20 {
 		subs.dispatch(nsID("config"), etID("verify-ok"), `payload`)

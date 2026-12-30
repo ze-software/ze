@@ -1003,6 +1003,25 @@ the initial routing update has not completed. RFC 4724 Section 4.1
 requires the marker once that update completes, so a marker sent from
 under the hold would claim a completion that had not happened.
 
+A held neighbor can send a ROUTE-REFRESH. The plugins get it when it arrives, before
+the peer-up event that the hold keeps back. `bgp-rib` keeps the request until that
+event and answers it after the first routes, and after the End-of-RIB when it owes
+BoRR and EoRR and Ze advertised graceful restart. A session that ends during the hold
+takes its request with it.
+
+A peer with `rib from disable` is answered by the reactor and not by `bgp-rib`
+(`ResendDirectAndConfiguredForPeer`). With graceful restart advertised and enhanced
+route refresh negotiated, `sendEngineRefreshMarker` refuses the BoRR before the
+End-of-RIB, and the peer's worker answers after it. Without one of the two, no BoRR is
+owed or none is refused, so the reactor answers at once. The configured routes of that
+peer then leave during the hold, although the first routes and the End-of-RIB still
+wait. `clear bgp rib out` takes the same path.
+<!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- ResendDirectAndConfiguredForPeer, ResendRIBFromDisabledPeers -->
+<!-- source: internal/component/bgp/reactor/selected_refresh.go -- sendEngineRefreshMarker -->
+<!-- source: internal/component/bgp/reactor/selected_refresh_eor.go -- checkBoRRAllowedHeld -->
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- keepEarlyRefresh, answerEarlyRefreshes -->
+<!-- test: internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go TestRFC7313RefreshBeforePeerUpIsAnsweredAfterEndOfRIB -->
+
 Each network instance has a hold of its own, with its own peers and its own
 `max-delay` (`updateDelayOf`). A marker, or a lost session, of a peer in one
 instance says nothing about another one. `show network instance <name> bgp

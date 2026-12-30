@@ -8,6 +8,7 @@ package events
 import (
 	"encoding/json"
 	"net/netip"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 
@@ -189,6 +190,24 @@ var BestChange = events.Register[*BestChangeBatch](Namespace, EventBestChange)
 // carries the shared replay.Request; FIB backends emit replay.Broadcast or a
 // per-writer non-zero token to request a full-table replay.
 var ReplayRequest = events.Register[*replay.Request](Namespace, EventReplayRequest)
+
+var replayTokens atomic.Uint64
+
+// NewReplayToken answers the token of one targeted ReplayRequest. Every FIB
+// writer in the daemon MUST take its tokens here: ReplayComplete reaches all of
+// them, and two writers that count apart would draw the same token and take each
+// other's answer. Safe for concurrent use.
+func NewReplayToken() uint64 {
+	for {
+		token := replayTokens.Add(1)
+		if !replay.IsReplay(token) {
+			continue
+		}
+		if token != replay.Broadcast {
+			return token
+		}
+	}
+}
 
 // ReplayComplete is the typed handle for (system-rib, replay-complete). sysrib
 // emits it through route-view-publish after every batch for a replay pass has

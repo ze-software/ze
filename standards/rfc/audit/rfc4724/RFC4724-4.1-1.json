@@ -2,17 +2,19 @@
   "code": {
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.run": "cebb28122289fffa",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9661d75175d7df9e",
-    "internal/plugins/fib/kernel/register.go::parseFIBConfig": "5d239669c5e02957"
+    "internal/plugins/fib/kernel/register.go::parseFIBConfig": "5d239669c5e02957",
+    "internal/plugins/fib/vpp/fibvpp.go::fibVPP.runBatchLoop": "26de04cdc810c9fb",
+    "internal/plugins/fib/vpp/fibvpp.go::fibVPP.runSweepOnly": "0f73355831a81815"
   },
-  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB\". run now reads flush-on-stop from the current configuration, and startupSweep also lists nexthop objects; neither deletes a route by default. TestRFC4724RestartingSpeakerForwardingState requires no delete at the stop with the default configuration and none in startupSweep, and requires the delete with flush-on-stop true. A default of true, a flush without the setting, or a delete at the start turns it red. What happens to the routes when route selection ends is judged under RFC4724-4.1-6.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB\". For fib-kernel the proof holds: no delete at the stop by default, none in startupSweep, and a delete with flush-on-stop true. The change of the test (a system RIB that answers replays) touches none of that. But Ze has a second data plane, and no tagged test drives it. A VPP in its systemd unit keeps the routes over a restart of Ze, so to retain them is possible. fib-vpp marks them (routeSource.markStale) and removes each unclaimed one labelSweepDelay, 30 seconds, after it starts (fibVPP.runBatchLoop, runSweepOnly). It reads neither selection-deferred nor selection-complete, while bgp-rib defers for up to 120 seconds by default at a restart and has no route to pass on until then. So with one slow neighbor the BGP routes of the last run leave VPP before route selection, and every tagged test stays green. The clear Forwarding State bit is honest to the neighbors and does not lift this duty. The earlier verdict judged fib-kernel alone. Found by reading, not observed in a run.",
   "requirement_sha": "2ddf81c616c9924e",
   "tests": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "39774ca644a90042",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "39774ca644a90042"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "912ba720e404075f",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "912ba720e404075f"
   },
   "units": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "9c0c54e87344b0d0",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "9c0c54e87344b0d0"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "62409be9daf4f44a",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "62409be9daf4f44a"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

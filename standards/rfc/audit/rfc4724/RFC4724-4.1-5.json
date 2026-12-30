@@ -1,26 +1,35 @@
 {
   "code": {
     "internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.electRoute": "2fa9fb79f4a232e3",
-    "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::RIBManager.reconcileFlowSpecs": "76483d008ddf827e",
+    "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::RIBManager.reconcileFlowSpecs": "ddd8ca568aec77ca",
     "internal/component/bgp/plugins/rib/selection_deferral.go::configuredPeers": "e3d17eb03ae537d8",
-    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.evaluateReleasesLocked": "0bcad20447b06400",
-    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.onPeerNegotiated": "888075dc3af30fa0",
+    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.evaluateReleasesLocked": "b9996e40a6712434",
+    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.onPeerDown": "fa1714a045ba4267",
+    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.onPeerNegotiated": "43d661847f8bb3ad",
     "internal/component/bgp/reactor/deferral_bound.go::awaitedPeers": "7074e7df1d294385",
     "internal/component/bgp/reactor/update_delay.go::updateDelayHold.settledCountLocked": "06cb67baf9598963"
   },
-  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"it MUST defer route selection for an address family until it either (a) receives the End-of-RIB marker from all its peers (excluding the ones with the \"Restart State\" bit set in the received capability and excluding the ones that do not advertise the graceful restart capability) or (b) the Selection_Deferral_Timer referred to below has expired.\" The tests hold what they check for static peers and unicast: one of two End-of-RIBs, a duplicate, and a family not negotiated release nothing, and the R bit and a missing capability exclude a peer. They stay green in two cases where Ze does not comply. (1) A member of a dynamic group that is Established, advertised graceful restart with R clear and has not sent its End-of-RIB is not waited for once the static peers are done: configuredPeers and awaitedPeers leave it out, onPeerNegotiated ignores it, and settledCountLocked counts the expected set alone. The RFC names two exclusions and this is a third. The claim of TestRFC4724RIBSelectionDeferralPerFamilyAndTimer lists \"dynamic peers\" among the excluded ones, and the test connects none. (2) FlowSpec is selected outside the deferral. electRoute refuses the FlowSpec family, but reconcileFlowSpecs selects and publishes FlowSpec routes without asking isDeferred, and an election in an already released unicast or VPN family, validationChanged, reelectSourcePolicy and emitPurgedWithdraws all call it. No tagged test has a FlowSpec route or an Established dynamic member.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"it MUST defer route selection for an address family until it either (a) receives the End-of-RIB marker from all its peers\", with two exclusions, \"or (b) the Selection_Deferral_Timer referred to below has expired.\" Both holes of the last judgement are closed in the code and by a test. onPeerNegotiated records what a neighbor the start did not name owes, and TestDynamicMemberUpDuringTheWaitIsWaitedFor holds the family until its End-of-RIB or the bound, and holds nothing for one with the R bit, without graceful restart, or gone. reconcileFlowSpecs asks isDeferred for each FlowSpec family, and TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred reads no published rule after ipv4/unicast was released and after one of two End-of-RIBs. The static cases stay proved through the JSON events and the Loc-RIB. Every other election goes through electRoute, which refuses a deferred family. The positive claim of TestRFC4724RIBSelectionDeferralPerFamilyAndTimer now names the template of a dynamic group as what is left out, which is what its body holds; only that claim changed since the last judgement. One limit: the member test calls the hold directly, and the event path is the one the static test drives.",
   "requirement_sha": "16fc568fee109adc",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "24fe33c6dfc58c13",
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "24fe33c6dfc58c13",
+    "internal/component/bgp/plugins/rib/rfc4724_deferral_member_test.go::TestDynamicMemberUpDuringTheWaitIsWaitedFor": "299fcbc82d3e2079",
+    "internal/component/bgp/plugins/rib/rfc4724_deferral_member_test.go::TestDynamicMemberUpDuringTheWaitIsWaitedFor#2": "299fcbc82d3e2079",
+    "internal/component/bgp/plugins/rib/rfc4724_flowspec_deferral_test.go::TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred": "ee1ab8d541741325",
+    "internal/component/bgp/plugins/rib/rfc4724_flowspec_deferral_test.go::TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred#2": "ee1ab8d541741325",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "de2b12e8f9992599",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "de2b12e8f9992599",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions": "b38bdd0b0e9d9d08",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions#2": "b38bdd0b0e9d9d08"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "17c3fdef7fc7a508",
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "17c3fdef7fc7a508",
+    "internal/component/bgp/plugins/rib/rfc4724_deferral_member_test.go::TestDynamicMemberUpDuringTheWaitIsWaitedFor": "abf0f22d1a5213d0",
+    "internal/component/bgp/plugins/rib/rfc4724_deferral_member_test.go::TestDynamicMemberUpDuringTheWaitIsWaitedFor#2": "abf0f22d1a5213d0",
+    "internal/component/bgp/plugins/rib/rfc4724_flowspec_deferral_test.go::TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred": "3d9906b6044f4267",
+    "internal/component/bgp/plugins/rib/rfc4724_flowspec_deferral_test.go::TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred#2": "3d9906b6044f4267",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "abf6deb434711d17",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "abf6deb434711d17",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions": "246c58969a3aa7eb",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions#2": "246c58969a3aa7eb"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

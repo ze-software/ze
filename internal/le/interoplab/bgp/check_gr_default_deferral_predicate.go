@@ -32,8 +32,8 @@ var (
 		netip.MustParsePrefix("10.91.4.0/24"): "65001 65003",
 	}}
 	grDeferralBIRD = grDeferralNeighbor{name: "BIRD", host: grRetentionBIRDHost, as: "65003", want: map[netip.Prefix]string{
-		netip.MustParsePrefix("10.91.2.0/24"): "65001 65002",
-		netip.MustParsePrefix("10.91.3.0/24"): "65001 65002",
+		netip.MustParsePrefix("10.91.2.0/24"): grNotificationPath,
+		netip.MustParsePrefix("10.91.3.0/24"): grNotificationPath,
 	}}
 )
 

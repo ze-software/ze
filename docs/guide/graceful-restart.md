@@ -67,8 +67,17 @@ down. A network instance that you remove and add again during the wait goes on
 with the rest of it. To change the limit, set
 [`bgp update-delay max-delay`](configuration.md#startup-convergence-hold-update-delay).
 A value there also applies to a first start, and `max-delay 0` turns the wait off.
-Set a lower value when a neighbor keeps the old routes of Ze for less time than
-that.
+Set a lower value when a neighbor keeps the old routes of Ze for less time than that.
+
+Ze cannot know which members of a dynamic group will come. It waits for one that is up,
+when that member has graceful restart and did not restart itself, until it has sent its
+End-of-RIB or its session ends. The same holds for a peer that a commit adds during the
+wait. A router that has dynamic groups alone always waits for the whole limit. FlowSpec
+rules wait as routes do: Ze installs none of a family before the wait for that family ends.
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- onPeerNegotiated, onPeerDown -->
+<!-- source: internal/component/bgp/plugins/rib/rib_flowspec_validation.go -- reconcileFlowSpecs -->
+<!-- test: internal/component/bgp/plugins/rib/rfc4724_deferral_member_test.go TestDynamicMemberUpDuringTheWaitIsWaitedFor, TestDynamicGroupsAloneWaitForTheBound -->
+<!-- test: internal/component/bgp/plugins/rib/rfc4724_flowspec_deferral_test.go TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred -->
 
 `show bgp update-delay` says whether Ze waits, and `max-delay-default` is true
 when it does so for the default time. A `bus` block that keeps `bgp:deferral-bound`
@@ -462,6 +471,15 @@ back a route the kernel lost while Ze was down, a route of a VRF whose device wa
 made again, or any route after the kernel booted again. In a network instance with
 `max-delay 0`, Ze puts none back, and another protocol can replace a BGP route
 during the restart.
+
+The old kernel routes that nobody announced again go a little later than the route
+selection. The kernel FIB first waits until the system RIB says that it has passed on the
+routes that BGP selected, so that none of those is removed by mistake. With a large table
+that can take a moment. Without an answer the old routes go 5 minutes after the selection
+ended, and Ze logs a warning.
+<!-- source: internal/plugins/fib/kernel/sweep_schedule.go -- sweepReplayWait, replayComplete -->
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- waitAndSweepStale -->
+<!-- test: internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go TestRouteRefreshedAfterTheCompletionIsNotSwept, TestUnansweredReplayIsAskedAgainAndBounded -->
 
 A restart whose routes cannot be recorded or read back goes on without them.
 `ze show errors` then shows `doctor-bgp-gr-marker` with the reason.

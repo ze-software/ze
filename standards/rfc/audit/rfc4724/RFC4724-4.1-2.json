@@ -3,15 +3,15 @@
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.recordInstalledLocked": "701fa0ed437b5555",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9661d75175d7df9e"
   },
-  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.\" startupSweep counts each listed route in staleRoutes under its prefix and table, and recordInstalledLocked clears the mark when a change installs that key. The test requires the mark on both surviving routes, none on the refreshed one and none on a new one. Without the mark in startupSweep, or without the clear in recordInstalledLocked, it goes red.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"and MUST mark them as stale.\" startupSweep counts each listed route in staleRoutes under its prefix and table, and recordInstalledLocked clears the mark when a change installs that key. The test requires the mark on both surviving routes, none on the refreshed one and none on a new one, and it reads them before the sweep. The new replay answer of the test comes after these assertions. Without the mark or without the clear it goes red. fib-vpp marks its own (routeSource.markStale) and no tagged test reads that.",
   "requirement_sha": "b6752ce2c70f05c9",
   "tests": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "39774ca644a90042",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "39774ca644a90042"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "912ba720e404075f",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "912ba720e404075f"
   },
   "units": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "9c0c54e87344b0d0",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "9c0c54e87344b0d0"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "62409be9daf4f44a",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "62409be9daf4f44a"
   },
   "verdict": "enforced"
 }

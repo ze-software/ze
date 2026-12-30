@@ -379,7 +379,7 @@ func TestForwardingStateBitNeedsRecordOfThisBoot(t *testing.T) {
 	const noRecord = "the last run left no valid record of its routes"
 	const over = "route selection after the restart is over for this address family"
 	const noWait = "bgp update-delay max-delay is 0 for this network instance"
-	const noWriter = "no FIB writer that runs keeps its routes"
+	const noWriter = "no FIB writer that runs says that it keeps its routes"
 	lostIPv4 := []string{"default " + keptIPv4}
 	missing := "1 of the recorded routes, for example " + keptIPv4
 	for _, tc := range []struct {
@@ -394,7 +394,7 @@ func TestForwardingStateBitNeedsRecordOfThisBoot(t *testing.T) {
 		{name: "b: the kernel booted again", restart: plannedRestart{stop: written, start: written, boot: "another"}, cause: noRecord},
 		{name: "c: the stop flushed", restart: plannedRestart{stop: flushed, start: written}, cause: noRecord},
 		{name: "d: the record is damaged", restart: plannedRestart{stop: written, start: written, truncate: true}, cause: noRecord},
-		{name: "e: the start flushes", restart: plannedRestart{stop: written, start: flushed}, cause: "no FIB writer that runs keeps its routes"},
+		{name: "e: the start flushes", restart: plannedRestart{stop: written, start: flushed}, cause: "no FIB writer that runs says that it keeps its routes"},
 		{name: "f: cold", cold: true},
 		{name: "g: one route lost", restart: plannedRestart{stop: written, start: written, lost: lostIPv4}, main: ipv6, inBlue: both, cause: missing},
 		{name: "h: no route at the stop", restart: plannedRestart{stop: written, start: written, noRoutes: true}, main: both, inBlue: both},
@@ -499,9 +499,9 @@ func TestForwardingStateBitNeedsEveryWriterOfTheFamily(t *testing.T) {
 	assert.Len(t, r.forwardingClearLogged.seen, 2*len(offered))
 	for cause := range r.forwardingClearLogged.seen {
 		if cause.family == flowIPv4 {
-			assert.Contains(t, cause.why, "no FIB writer that runs keeps routes of this address family", cause.instance)
+			assert.Contains(t, cause.why, "no FIB writer that runs says that it keeps routes of this address family", cause.instance)
 		} else {
-			assert.Contains(t, cause.why, "does not keep its routes of this address family over a restart: test-lossy-writer", cause.instance)
+			assert.Contains(t, cause.why, "a FIB writer that runs does not say that it keeps its routes of this address family over a restart: test-lossy-writer", cause.instance)
 		}
 	}
 	assert.Contains(t, log.String(), "test-lossy-writer")

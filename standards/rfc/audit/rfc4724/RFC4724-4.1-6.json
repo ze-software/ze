@@ -1,31 +1,38 @@
 {
   "code": {
     "internal/component/bgp/plugins/rib/selection_completion.go::emitSelectionComplete": "63ac70d815deb437",
-    "internal/component/sysrib/route_view_worker_local.go::routeViewLocalCapture.offer": "5b3ec0e3d32b8457",
+    "internal/component/sysrib/route_view_worker.go::routeViewWorker.replay": "c393f5ba6a972971",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.sweepInstance": "f1e54acdab7e1754",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.sweepRouteLocked": "1077597a564d0197",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.waitAndSweepStale": "67d2da71c7db437d",
-    "internal/plugins/fib/kernel/sweep_schedule.go::sweepSchedule.selectionComplete": "7bf299bf08fb1326"
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.waitAndSweepStale": "eef6ce4cf3e3c24e",
+    "internal/plugins/fib/kernel/sweep_schedule.go::sweepSchedule.replayComplete": "12c62d6d76236ce8",
+    "internal/plugins/fib/kernel/sweep_schedule.go::sweepSchedule.selectionComplete": "49b23971fffa654f"
   },
-  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed.\" The removal is well held: the sweep waits for the selection of each network instance, an instance that still waits keeps its routes, and the unrefreshed route is deleted at the end. The order of the two halves is not. In every tagged test that refreshes a route, the test itself calls processEvent before it emits SelectionComplete. In the daemon nothing orders them. bgp-rib emits SelectionComplete when its reselection has written the Loc-RIB; sysrib takes those writes through a queue of keys and a worker (routeViewLocalCapture.offer, consumeLocal) and emits the FIB change later; fib-kernel makes the instance due at the completion itself (sweepSchedule.selectionComplete) and sweepRouteLocked deletes every route that is not in installed yet. sysrib programs nothing for a retained stale winner (retainedByKernel), so after a planned restart installed does not hold it either. A route BGP selected again, whose key still waits in sysrib, is therefore deleted from the kernel and installed again after it. A test that emits SelectionComplete first and then delivers the refresh would show it, and none does. Found by reading the producers, not observed in a run.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed.\" The hole of the last judgement is closed. After selection-complete fib-kernel sends a replay request and sweeps at the answer that carries its token, 5 minutes later at most. TestRouteRefreshedAfterTheCompletionIsNotSwept completes the selection first, refreshes one of two routes after it, and requires that the refreshed one stays and the other goes at the answer. TestUnansweredReplayIsAskedAgainAndBounded requires the removal at the bound when no answer comes. The older tests hold the removal for each network instance. A sweep at the completion, or none, turns one of them red. One limit: in every tagged test the test itself plays the system RIB. That its answer follows each earlier change (routeViewWorker.replay, drainSelected) is proved by TestReplayAnswerFollowsEveryEarlierChange, which has no tag. If that broke, a selected route would leave the kernel until the system RIB passed it on. fib-vpp is judged under RFC4724-4.1-1.",
   "requirement_sha": "702f26d8a1c2ef0b",
   "tests": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "39774ca644a90042",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "39774ca644a90042",
-    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestInstanceThatWaitedForNothingIsSweptAtSweepDelay": "0e743ff51bd112d1",
-    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestShortBoundFedInstanceOutlastsItsFeeder": "0e743ff51bd112d1",
-    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred": "0e743ff51bd112d1",
-    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred#2": "0e743ff51bd112d1",
-    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepWaitsForANamedInstanceAlone": "0e743ff51bd112d1"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "912ba720e404075f",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "912ba720e404075f",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestInstanceThatWaitedForNothingIsSweptAtSweepDelay": "06add50ff42cea48",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestShortBoundFedInstanceOutlastsItsFeeder": "06add50ff42cea48",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred": "06add50ff42cea48",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred#2": "06add50ff42cea48",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepWaitsForANamedInstanceAlone": "06add50ff42cea48",
+    "internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go::TestRouteRefreshedAfterTheCompletionIsNotSwept": "c109af23410e97f2",
+    "internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go::TestRouteRefreshedAfterTheCompletionIsNotSwept#2": "c109af23410e97f2",
+    "internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go::TestUnansweredReplayIsAskedAgainAndBounded": "c109af23410e97f2"
   },
   "units": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "9c0c54e87344b0d0",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "9c0c54e87344b0d0",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "62409be9daf4f44a",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "62409be9daf4f44a",
     "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestInstanceThatWaitedForNothingIsSweptAtSweepDelay": "5202c0105cafebc9",
     "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestShortBoundFedInstanceOutlastsItsFeeder": "146a50607a8bc744",
     "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred": "8594530f5ae04ea2",
     "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred#2": "8594530f5ae04ea2",
-    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepWaitsForANamedInstanceAlone": "f9b2230bf9b75214"
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepWaitsForANamedInstanceAlone": "f9b2230bf9b75214",
+    "internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go::TestRouteRefreshedAfterTheCompletionIsNotSwept": "b99820dfff3b3cc5",
+    "internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go::TestRouteRefreshedAfterTheCompletionIsNotSwept#2": "b99820dfff3b3cc5",
+    "internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go::TestUnansweredReplayIsAskedAgainAndBounded": "d8c77f275f803da3"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

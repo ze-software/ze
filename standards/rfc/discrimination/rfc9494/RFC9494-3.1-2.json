@@ -20,5 +20,27 @@
     "producer": "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValueWithOmissionsInInstance",
     "producer-sha": "1f3c93d7e65d4255",
     "break": "line 278: \"forwardStateFlags(always, entry.Key),\" -\u003e \"forwardStateFlags(always, entry.Key)|0x01,\""
+  },
+  {
+    "rid": "RFC9494-3.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_FlagsReservedBitsZeroUnderForwardingAlways",
+    "unit-sha": "14cdf86f772e6a2a",
+    "claim-sha": "c02e5e52a2a6e891",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_forwarding_always.go::forwardStateFlags",
+    "producer-sha": "ca0ff0691c55c3c0",
+    "break": "line 42: \"return grForwardStateSet\" -\u003e \"return grForwardStateSet | 0x01\""
+  },
+  {
+    "rid": "RFC9494-3.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc9494_open_flags_octet_test.go::TestRFC9494OpenFlagsOctetHasNoReservedBit",
+    "unit-sha": "1ed727f5fd8920f3",
+    "claim-sha": "ae549f34333f3b2e",
+    "route": "mutant",
+    "producer": "internal/component/bgp/grmarker/grmarker.go::SetFBit",
+    "producer-sha": "3dc03f57dbd1fa09",
+    "break": "line 101: \"tuple[tupleFlagsOffset] |= fBitMask\" -\u003e \"tuple[tupleFlagsOffset] |= fBitMask | 0x01\""
   }
 ]

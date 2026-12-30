@@ -49,7 +49,8 @@ type sweepRun struct {
 }
 
 // prepareSweep publishes the instance blue and answers a run that has not
-// started, so a test can note a deferral first.
+// started, so a test can note a deferral first. The system RIB of the run answers
+// each replay request at once.
 func prepareSweep(t *testing.T, tables ...uint32) *sweepRun {
 	t.Helper()
 	report.ResetForTest()
@@ -76,6 +77,7 @@ func prepareSweep(t *testing.T, tables ...uint32) *sweepRun {
 		t.Cleanup(func() { setEventBus(prevBus) })
 	}
 	setEventBus(bus)
+	answerReplays(t, bus)
 
 	backend := &deleteLogBackend{mockBackend: newMockBackend()}
 	for _, table := range tables {

@@ -98,18 +98,18 @@ func (r *Reactor) forwardingStateKept(instance string, fam family.Family, now ti
 	// Before the record: a router with no such writer never has a record, and the
 	// missing record would hide the reason.
 	if start.NoWriterKeepsRoutes() {
-		return false, "no FIB writer that runs keeps its routes over a restart"
+		return false, "no FIB writer that runs says that it keeps its routes over a restart"
 	}
 	if losing := start.WritersLosingFamily(fam); len(losing) > 0 {
 		var tb textbuf.Buffer
-		return false, tb.Str("a FIB writer that runs does not keep its routes of this address family over a restart: ").Join(losing, ", ").String()
+		return false, tb.Str("a FIB writer that runs does not say that it keeps its routes of this address family over a restart: ").Join(losing, ", ").String()
 	}
 	if !start.RecordValid() {
 		return false, "the last run left no valid record of its routes: the kernel booted again, no FIB writer kept the routes at the stop, ze stopped before it had selected its routes after the restart before, or the record could not be written or read"
 	}
 	// Before the device: preserved is false too where the writers keep no family.
 	if !start.FamilyPreserved(fam) {
-		return false, "no FIB writer that runs keeps routes of this address family over a restart"
+		return false, "no FIB writer that runs says that it keeps routes of this address family over a restart"
 	}
 	if !preserved {
 		return false, deviceMadeAgain

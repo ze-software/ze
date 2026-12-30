@@ -63,7 +63,9 @@ So no caller can forget the question. An UPDATE, a route imported from another
 instance, a change of the default table and a change of a next-hop cost all elect
 nothing there. The refusal marks the family. Its release then elects every prefix
 of the peers, and every prefix imported by an import rule or by a route target
-(`reselectDeferredFamily`).
+(`reselectDeferredFamily`). FlowSpec rules are selected by `reconcileFlowSpecs`, which
+every unicast election and every ended session calls too, so it asks the same question
+for each FlowSpec family. A rule of a held family has no verdict until the release.
 
 A new wait starts with one event, `bgp:deferral-bound`, and with nothing else
 (`deferSelection`). The reactor sends it once for each start of BGP, before its
@@ -76,11 +78,19 @@ out a peer that the configuration keeps down: one with `shutdown` on itself or o
 its group, and one that a plugin holds down (`configjson.PeerHolds`). The reactor
 runs no session with either.
 
+A member of a dynamic group has no name in the configuration, so `bgp-rib` cannot wait
+for one that did not come. It waits for a member that is up, with graceful restart and
+the Restart State bit clear, until its End-of-RIB or the end of its session. The end of
+its session can release a family, so `bgp-rib` tells the hold last, after it removed or
+retained the routes of that session (`handleStructuredState`, `handleState`). A router
+with dynamic groups alone still waits for the whole bound. The reactor counts the
+configured peers only, and its own hold also waits for `selection-complete`.
+
 A reload changes a running hold in two ways:
 
 | The reload | The hold |
 |------------|----------|
-| Removes a peer, or shuts it down | Stops waiting for it, once the daemon accepts the reload (`config-complete`). When no peer of the start is left, the hold ends. A peer that the reload replaces is still awaited. A peer that it adds never is |
+| Removes a peer, or shuts it down | Stops waiting for it, once the daemon accepts the reload (`config-complete`). When no peer of the start is left, and no other peer that is up owes an End-of-RIB, the hold ends. A peer that the reload replaces is still awaited. A peer that it adds is awaited once it is up, as a member of a dynamic group is |
 | Removes a named instance, changes its table, or binds it again | The RIB stops, and `bgp-rib` keeps the end time of the hold and the peers of the start under the instance name (`interruptHold`). When the instance is back, or the reload is undone, the new RIB goes on with the rest of that hold (`resumeHold`). Each peer owes a new End-of-RIB, because its session ended |
 
 The reload that ends a wait elects nothing in its `config-complete` callback. The
@@ -90,6 +100,8 @@ limit, so a large table would make the commit fail. The callback decides the rel
 (`settleOwed`), as the timer does at the bound. A release that was decided is not
 taken back. When a second reload brings the peer back before the goroutine ran, a
 released family stays released, and the peer is awaited for the other families only.
+That peer can negotiate, and send its End-of-RIB, before the second reload is accepted.
+Both count.
 When BGP starts again in between, the old release still reselects its families,
 under the hold of the new start, and announces nothing. A RIB that stops drops a
 release that did not start, and waits for one that runs (`selectionDeferral.stop`).
@@ -122,8 +134,12 @@ default instance ends its hold.
 <!-- source: internal/component/bgp/plugins/rib/config_tx.go -- peersHeldByPlugins -->
 <!-- source: internal/component/bgp/reactor/peer_removal.go -- completeRemovals -->
 <!-- source: internal/component/bgp/reactor/peer_session_end.go -- Peer.sessionDown -->
+<!-- source: internal/component/bgp/plugins/rib/rib_flowspec_validation.go -- reconcileFlowSpecs -->
+<!-- test: internal/component/bgp/plugins/rib/rfc4724_flowspec_deferral_test.go TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred, TestFlowSpecRuleStaysDeferredWhateverElseChanges -->
+<!-- test: internal/component/bgp/plugins/rib/rfc4724_deferral_member_test.go TestDynamicMemberUpDuringTheWaitIsWaitedFor, TestDynamicGroupsAloneWaitForTheBound, TestReloadKeepsTheWaitForADynamicMember -->
+<!-- test: internal/component/bgp/plugins/rib/selection_down_test.go TestRoutesOfTheNeighborThatWentDownAreNotSelected -->
 <!-- test: internal/component/bgp/plugins/rib/selection_owner_test.go TestHoldIgnoresEventsOfReplacedPeer -->
-<!-- test: internal/component/bgp/plugins/rib/selection_reload_test.go TestReloadDropsRemovedPeerFromDeferral, TestSecondReloadBeforeReleaseRuns, TestReleaseOfAnEarlierStartStillReselects, TestStopEndsTheReleaseOfAReload, TestInstanceAddedAgainDefersForWhatIsLeft, TestNewInstanceDefersNothing, TestNeighborKeptDownIsNotAwaited -->
+<!-- test: internal/component/bgp/plugins/rib/selection_reload_test.go TestReloadDropsRemovedPeerFromDeferral, TestPeerBackBeforeItsReloadIsAccepted, TestSecondReloadBeforeReleaseRuns, TestReleaseOfAnEarlierStartStillReselects, TestStopEndsTheReleaseOfAReload, TestInstanceAddedAgainDefersForWhatIsLeft, TestNewInstanceDefersNothing, TestNeighborKeptDownIsNotAwaited -->
 <!-- test: internal/component/bgp/plugins/rib/selection_completion_test.go TestNoElectionWhileFamilyIsDeferred, TestSelectionDeferralArmsAgainWhenBGPReturns -->
 <!-- test: internal/component/bgp/plugins/rib/selection_bound_test.go TestSelectionDeferralArmsOnDefaultBound, TestReloadArmsNoSelectionDeferral, TestSelectionDeferredCarriesReleaseMargin, TestZeroBoundInstanceCompletesItself -->
 
@@ -153,9 +169,10 @@ the start when it has no RIB here, and when a reload brings it back without a ho
 When every bound is zero, nothing is announced.
 
 So `selection-complete` can come more than once for one instance, once for each time
-it becomes complete. A reader acts on the first and has nothing left to do at the
-next: the start hook of BGP forgot the instance (`wait.instanceComplete`), and
-`fib-kernel` owes it no sweep any more (`sweepSchedule.owedByLocked`).
+it becomes complete. The start hook of BGP acts on the first and forgets the instance
+(`wait.instanceComplete`). `fib-kernel` ignores another one while it waits for the answer
+to its replay request, and once it has swept the instance. Between the two it asks for
+one more replay (`sweepSchedule.selectionComplete`).
 <!-- source: internal/component/bgp/plugins/rib/selection_completion.go -- defersNothing, returned, settle -->
 <!-- test: internal/component/bgp/plugins/rib/selection_reload_test.go TestInstanceBackWithoutItsHoldIsComplete -->
 

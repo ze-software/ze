@@ -28,7 +28,7 @@ const (
 
 // grNoWriterKeeps is what the log says of a family when no writer of the start keeps
 // its routes in the kernel.
-const grNoWriterKeeps = "no FIB writer that runs keeps its routes over a restart"
+const grNoWriterKeeps = "no FIB writer that runs says that it keeps its routes over a restart"
 
 // grForwardingCase is one router over one planned restart.
 type grForwardingCase struct {
@@ -55,7 +55,7 @@ var grForwardingScenarios = map[string][]grForwardingCase{
 		{
 			name: "FlowSpec and EVPN beside unicast", blocks: "fib { kernel { } }",
 			families: []string{"ipv4/unicast", "ipv4/flow", "l2vpn/evpn"}, set: []string{grFamilyIPv4},
-			why: "no FIB writer that runs keeps routes of this address family",
+			why: "no FIB writer that runs says that it keeps routes of this address family",
 		},
 	},
 }

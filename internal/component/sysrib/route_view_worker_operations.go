@@ -316,7 +316,7 @@ func (worker *routeViewWorker) configure(ctx context.Context, configuration rout
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := worker.readSelected(ctx); err != nil {
+			if _, err := worker.readSelected(ctx, rpc.RouteViewWaitMillisMax); err != nil {
 				return err
 			}
 		}

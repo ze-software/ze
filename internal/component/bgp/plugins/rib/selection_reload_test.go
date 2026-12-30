@@ -232,6 +232,84 @@ func TestReloadDropsRemovedPeerFromDeferral(t *testing.T) {
 	})
 }
 
+// TestPeerBackBeforeItsReloadIsAccepted proves that a neighbor which a reload brings
+// back counts from its negotiation, also when that comes before bgp-rib hears that the
+// reload is accepted. Method: neighbor A is up and owes its End-of-RIB. One reload
+// removes B and the next one brings it back. B acts between the apply of the second
+// one and its acceptance.
+//
+// VALIDATES: child 1 AC-34.
+//
+// PREVENTS: a hold that waits for its bound, although each neighbor sent its
+// End-of-RIB, because the hold did not know that B was up.
+func TestPeerBackBeforeItsReloadIsAccepted(t *testing.T) {
+	const ownerA, ownerB, ownerBackB = uint64(1), uint64(2), uint64(3)
+	peerA, peerB := netip.MustParseAddr("192.0.2.66"), netip.MustParseAddr("192.0.2.67")
+	unicast := []family.Family{family.IPv4Unicast}
+	alone := deferralSpec{maxDelay: "120", peer: peerA.String()}
+	both := alone
+	both.more = map[string]any{"b": deferralPeer(peerB.String())}
+
+	for _, tc := range []struct {
+		name string
+		// early is what B does before the acceptance, and late what ends the wait for
+		// it after that. late is nil when nothing waits for B any more.
+		early, late func(d *selectionDeferral)
+	}{
+		{
+			name: "it sent its End-of-RIB",
+			early: func(d *selectionDeferral) {
+				d.onPeerNegotiated(ownerBackB, peerB, true, false, unicast)
+				d.onPeerEOR(ownerBackB, peerB, family.IPv4Unicast)
+			},
+		},
+		{
+			name:  "it owes its End-of-RIB",
+			early: func(d *selectionDeferral) { d.onPeerNegotiated(ownerBackB, peerB, true, false, unicast) },
+			late:  func(d *selectionDeferral) { d.onPeerEOR(ownerBackB, peerB, family.IPv4Unicast) },
+		},
+		{
+			name:  "it restarts too",
+			early: func(d *selectionDeferral) { d.onPeerNegotiated(ownerBackB, peerB, true, true, unicast) },
+		},
+		{
+			name: "it went down again",
+			early: func(d *selectionDeferral) {
+				d.onPeerNegotiated(ownerBackB, peerB, true, false, unicast)
+				d.onPeerEOR(ownerBackB, peerB, family.IPv4Unicast)
+				d.onPeerDown(ownerBackB, peerB)
+			},
+			late: func(d *selectionDeferral) {
+				d.onPeerNegotiated(ownerBackB, peerB, true, false, unicast)
+				d.onPeerEOR(ownerBackB, peerB, family.IPv4Unicast)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			newSelectionLog(t)
+			rig := newReloadRig(t, both, nil)
+			d := &deferralManager(t, rig.rp, "").selectionDefer
+			d.onPeerNegotiated(ownerA, peerA, true, false, unicast)
+			d.onPeerNegotiated(ownerB, peerB, true, false, unicast)
+			d.onPeerDown(ownerB, peerB)
+			rig.apply(t, deferralSections(t, alone, nil))
+			rig.complete(t, true)
+			require.True(t, d.isHolding(), "peer A owes its End-of-RIB")
+
+			rig.apply(t, deferralSections(t, both, nil))
+			tc.early(d)
+			rig.complete(t, true)
+			require.True(t, d.isHolding(), "peer A still owes its End-of-RIB")
+			d.onPeerEOR(ownerA, peerA, family.IPv4Unicast)
+			if tc.late != nil {
+				require.True(t, d.isHolding(), "peer B is awaited again")
+				tc.late(d)
+			}
+			assert.False(t, d.isHolding(), "each neighbor that Ze waits for is done")
+		})
+	}
+}
+
 // TestSecondReloadBeforeReleaseRuns proves what a reload changes when the release
 // that an earlier reload decided did not run yet.
 //

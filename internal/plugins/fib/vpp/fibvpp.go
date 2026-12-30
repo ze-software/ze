@@ -461,17 +461,6 @@ type adoptedMarks struct {
 	labels []labelPosition
 }
 
-var nextSysRIBToken atomic.Uint64
-
-func newSysRIBReplayToken() uint64 {
-	for {
-		tok := nextSysRIBToken.Add(1)
-		if tok != 0 && tok != replay.Broadcast {
-			return tok
-		}
-	}
-}
-
 func newFibVPP(backend vppBackend) *fibVPP {
 	return &fibVPP{
 		installed:         make(map[srv6RouteKey]installedRoute),
@@ -479,7 +468,7 @@ func newFibVPP(backend vppBackend) *fibVPP {
 		srv6Installed:     make(map[srv6RouteKey]bool),
 		srv6Refusals:      make(map[srv6RouteKey]srv6Refusal),
 		labelOwners:       make(map[uint32]uint16),
-		sysribReplayToken: newSysRIBReplayToken(),
+		sysribReplayToken: sysribevents.NewReplayToken(),
 		replayCompleteCh:  make(chan struct{}, 1),
 		resolveVPPIndex:   iface.ResolveVPPIndex,
 		backend:           backend,
@@ -488,7 +477,7 @@ func newFibVPP(backend vppBackend) *fibVPP {
 
 func (f *fibVPP) initAdoptedMarkDefaults() {
 	if f.sysribReplayToken == 0 {
-		f.sysribReplayToken = newSysRIBReplayToken()
+		f.sysribReplayToken = sysribevents.NewReplayToken()
 	}
 	if f.replayCompleteCh == nil {
 		f.replayCompleteCh = make(chan struct{}, 1)

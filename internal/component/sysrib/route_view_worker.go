@@ -190,7 +190,7 @@ func (worker *routeViewWorker) consume(ctx context.Context) error {
 					return err
 				}
 			}
-			if err := worker.readSelected(ctx); err != nil {
+			if _, err := worker.readSelected(ctx, rpc.RouteViewWaitMillisMax); err != nil {
 				if !errors.Is(err, errRouteViewReset) {
 					return err
 				}
@@ -232,22 +232,25 @@ func (worker *routeViewWorker) consume(ctx context.Context) error {
 	}
 }
 
-func (worker *routeViewWorker) readSelected(ctx context.Context) error {
+// readSelected applies one page of the selected feed, and answers how many records
+// the page held. The daemon waits up to waitMillis for a change when it has none.
+func (worker *routeViewWorker) readSelected(ctx context.Context, waitMillis uint32) (int, error) {
 	operation, cancel := worker.operation(ctx)
 	defer cancel()
 	p := worker.projection.projection
 	page, err := worker.client.plugin.RouteViewRead(operation, &rpc.RouteViewReadInput{
-		Session: worker.client.view.Session, Cursor: p.Cursor(), Limit: rpc.RouteViewRecordsMax, WaitMillis: rpc.RouteViewWaitMillisMax,
+		Session: worker.client.view.Session, Cursor: p.Cursor(), Limit: rpc.RouteViewRecordsMax, WaitMillis: waitMillis,
 	})
 	if err != nil {
-		return fmt.Errorf("read selected routing view: %w", err)
+		return 0, fmt.Errorf("read selected routing view: %w", err)
 	}
+	records := len(page.Entries)
 	var affected []trackedHop
 	if resolvers := worker.client.rib.resolvers.Load(); resolvers != nil {
 		for i := range page.Entries {
 			table := page.Entries[i].TableID
 			if err := networkinstance.ValidateRouteTable(table); err != nil {
-				return err
+				return 0, err
 			}
 			affected = resolvers.covered(table, page.Entries[i].Prefix, affected)
 		}
@@ -256,11 +259,11 @@ func (worker *routeViewWorker) readSelected(ctx context.Context) error {
 	keys, err := p.Apply(page)
 	worker.projection.mu.Unlock()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if page.Phase == rpc.RouteViewPhaseReset {
 		worker.client.health.reset()
-		return errRouteViewReset
+		return 0, errRouteViewReset
 	}
 	if !p.Synchronized() {
 		pending := 0
@@ -268,7 +271,7 @@ func (worker *routeViewWorker) readSelected(ctx context.Context) error {
 			pending += index.Len()
 		}
 		worker.client.health.setPending(pending)
-		return nil
+		return records, nil
 	}
 	if worker.client.rib.resolvers.Load() == nil {
 		worker.client.rib.resolvers.Store(newNHResolvers(worker.projection, worker.projection.tableReader))
@@ -281,11 +284,30 @@ func (worker *routeViewWorker) readSelected(ctx context.Context) error {
 			prepared, prepareErr = prepareRouteViewSelectedMetadata(&locrib.Change{Kind: locrib.ChangeAdd, TableID: key.table, Family: key.family, Prefix: key.prefix, Best: value.path, ECMP: value.path.ECMP}, value.members)
 		})
 		if prepareErr != nil {
-			return prepareErr
+			return 0, prepareErr
 		}
 		changes = append(changes, prepared)
 	}
-	return worker.apply(ctx, changes, affected)
+	return records, worker.apply(ctx, changes, affected)
+}
+
+// drainSelected applies the changes the daemon captured before this call. It stops
+// at the first empty page, or once it applied limit records. The feed keeps its
+// order, and after a read it holds rpc.RouteViewRecordsMax records at most or it
+// resets. So with that limit it reaches every earlier change, however fast new
+// ones come.
+func (worker *routeViewWorker) drainSelected(ctx context.Context, limit int) error {
+	for applied := 0; applied < limit; {
+		records, err := worker.readSelected(ctx, 0)
+		if err != nil {
+			return err
+		}
+		if records == 0 {
+			return nil
+		}
+		applied += records
+	}
+	return nil
 }
 
 func (worker *routeViewWorker) synchronize(ctx context.Context) error {
@@ -293,7 +315,7 @@ func (worker *routeViewWorker) synchronize(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := worker.readSelected(ctx); err != nil {
+		if _, err := worker.readSelected(ctx, rpc.RouteViewWaitMillisMax); err != nil {
 			if !errors.Is(err, errRouteViewReset) {
 				return err
 			}
@@ -387,6 +409,10 @@ type routeViewReplayRequest struct {
 	revision uint64
 }
 
+// replay answers the pending requests from one pass over every selected route. The
+// pass holds each change the daemon's Loc-RIB took before its request arrived, in
+// either placement. A FIB writer removes the stale routes the pass did not bring,
+// so a change that was still on its way would cost its route the traffic.
 func (worker *routeViewWorker) replay(ctx context.Context) error {
 	if worker.projection != nil {
 		if !worker.projection.projection.Synchronized() {
@@ -409,6 +435,8 @@ func (worker *routeViewWorker) replay(ctx context.Context) error {
 		if err := worker.applyLocal(ctx, worker.local.takeKeys(nil)); err != nil {
 			return err
 		}
+	} else if err := worker.drainSelected(ctx, rpc.RouteViewRecordsMax); err != nil {
+		return err
 	}
 	if err := worker.publish(ctx, worker.client.rib.replayChanges(), replay.Broadcast); err != nil {
 		return err

@@ -92,7 +92,7 @@ func (b *rfc4724TestBus) Subscribe(namespace, eventType string, handler func(any
 // End-of-RIB, dropping real Ze config peers, deferring a route-less converged
 // family forever, or lacking a configurable Selection_Deferral_Timer.
 //
-// RFC requirement: RFC4724-4.1-5 positive -- bgp-rib defers Loc-RIB route selection per address family until ALL expected non-excluded GR peers (standalone and grouped, excluding non-GR, R-bit, and dynamic peers) send End-of-RIB for that family, then selects and installs the best path.
+// RFC requirement: RFC4724-4.1-5 positive -- bgp-rib defers Loc-RIB route selection per address family until ALL expected non-excluded GR peers (standalone and grouped, excluding non-GR peers, R-bit peers, and the template of a dynamic group) send End-of-RIB for that family, then selects and installs the best path.
 // RFC requirement: RFC4724-4.1-5 negative -- partial End-of-RIB (1 of 2 GR peers), duplicate EoR, or unnegotiated-family EoR markers do not release deferred Loc-RIB route selection prematurely.
 // RFC requirement: RFC4724-4.1-8 positive -- a deferral bound of 45 and of 90 seconds bounds route selection deferral to each exact duration, selects deferred routes into Loc-RIB on expiry, and emits SelectionComplete.
 // RFC requirement: RFC4724-4.1-8 negative -- a deferral bound of 0 disables selection deferral so received routes are selected into Loc-RIB immediately.

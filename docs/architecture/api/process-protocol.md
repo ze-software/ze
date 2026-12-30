@@ -2219,16 +2219,17 @@ declarations: what a command says about itself").
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
 
 A plugin's alias resolves wherever the daemon expands the chain. This includes
-SSH exec and the interactive session that `ze cli` opens over an SSH PTY when
-given no command argument. For streaming monitors, `cliClient.StreamMonitor`
-sends the entire line to the daemon and handles only the presentation suffix
-locally.
+SSH exec, `ze ssh` server-hosted PTY sessions, and `ze cli` interactive
+sessions (which dispatch operational commands to the daemon over `ze-cli`
+`cmd.exec`). For streaming monitors, `cliClient.StreamMonitor` sends the entire
+line to the daemon and handles only the presentation suffix locally.
 
 An operational command typed in `ze config edit` takes a different path.
 The editor parses the chain locally, where the daemon's plugin aliases are
 unavailable. Tab omits them and typing one returns
 `pipe error: unknown pipe operator: <name>`.
-<!-- source: internal/component/cli/client/main.go -- runInteractiveSession, StreamMonitor -->
+<!-- source: internal/component/cli/client/main.go -- runLocalInteractiveSession, runSSHInteractiveSession, StreamMonitor -->
+<!-- source: internal/component/cli/localclient/local_session.go -- RunLocalInteractiveSession -->
 <!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractive -->
 <!-- source: internal/component/config/cli/cmd_edit.go -- sshCommandExecutor -->
 <!-- source: internal/component/cli/model_mode.go -- executeOperationalCommand -->
@@ -4701,7 +4702,8 @@ never classified, because one retired session among its targets says nothing
 about the others.
 
 A `replay-action` `offer` of a held route that an election owes answers cause 4 before
-any export filter is asked, and takes no transaction. A `commit` that wrote nothing
+any export filter is asked, and takes no transaction, unless it carries
+`replay-leave-to-election` (below). A `commit` that wrote nothing
 because the route is owed, overtaken or without a source answers cause 4 or 5. The
 caller then learns the phase with `status`: `cancelled` is acknowledged with `ack`, and
 `prepared` is ended with `cancel` first. A commit that the final export policy or a
@@ -4732,6 +4734,19 @@ without it asks the filters.
 <!-- source: internal/component/bgp/types/replay_filters.go -- ReplayFilters, SkipPluginFiltersMeta -->
 <!-- test: internal/component/bgp/plugins/cmd/update/replay_filters_test.go TestReplayFiltersOfNamesRefreshOffers -->
 <!-- test: internal/component/plugin/server/update_route_filter_unanswered_test.go TestUnansweredExportFilterCrossesRPC -->
+
+Two more values let an election decide the resend of a long-lived stale route:
+
+| Value | Where | Meaning |
+|-------|-------|---------|
+| `replay-leave-to-election` | The `meta` of a `replay-action` `offer` with a `sent-owner-message`, the boolean `true` | The engine may leave the route to an election, which can choose the route of another source. Only `request bgp rib source readvertise` sets it. A refresh must not: the peer removes at the EoRR a route it was not sent again, and an election writes nothing when the peer holds its answer |
+| `left-to-election` | `replay-result`, true or absent | The transaction is `cancelled`, nothing was written, and an election decides the route. It is settled: the caller acknowledges the transaction and does not offer the route again |
+
+The value on any other request, or with any content but `true`, is refused.
+<!-- source: internal/component/bgp/reactor/replay_election.go -- resendElectionFor, leaveResend -->
+<!-- source: internal/component/bgp/plugins/cmd/update/replay_control.go -- replayControlFromMeta -->
+<!-- test: pkg/plugin/rpc/update_route_left_to_election_test.go TestReplayLeftToElectionCrossesRPC -->
+<!-- test: internal/component/bgp/reactor/rfc9494_replay_election_test.go TestLongLivedResendIsLeftToElection -->
 
 The optional `replay-result` object sits beside `failure` and `failure-cause`
 on `UpdateRouteOutput` and carries self-contained replay transaction
@@ -4849,8 +4864,8 @@ before its routes are marked stale, or a peer named in `request bgp rib
 retain-routes`) is still in the destination's Adj-RIB-Out, and RFC 2918
 Section 4 has a refresh re-advertise it. Only a request bound to a destination
 session reaches the retained lease, so `bgp-rib` binds every replay it sends:
-the legacy ROUTE-REFRESH replay, `clear bgp rib out` and `clear bgp rib
-out-excluding-owner` each set `destination-owner`, `destination-session` and a
+the legacy ROUTE-REFRESH replay, `clear bgp rib out`, `clear bgp rib
+out-excluding-owner` and `request bgp rib source readvertise` each set `destination-owner`, `destination-session` and a
 deadline from the destination Session it captured with the Adj-RIB-Out it read,
 under the selector of that same capture. The lease the engine finds is the one
 the same process acquired: both are keyed by that process's selecting
@@ -6024,7 +6039,10 @@ registry after every phase completes, so the dispatch is guaranteed to resolve.
 **Engine-event unsubscribe contract.** In-process subscribers registered via
 `Server.SubscribeEngineEvent` / `ze.EventBus.Subscribe` run synchronously in
 `engineEventSubscribers.dispatch` from a snapshot copied under read lock so
-handlers may subscribe or unsubscribe without deadlocking. Each subscription
+handlers may subscribe or unsubscribe without deadlocking. The in-process handlers
+of one event run one after the other in the order they subscribed, a handler that
+subscribes again goes last, and two concurrent emits are not ordered with each
+other. Each subscription
 carries an atomic `retired` mark set without blocking by `unregister`, and
 `dispatch` checks that mark immediately before invoking each handler in the
 snapshot: a subscription retired before its turn in an in-progress snapshot is

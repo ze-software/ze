@@ -77,8 +77,9 @@ func (b *rfc4724FIBTestBus) Subscribe(namespace, eventType string, handler func(
 //     leaving stale routes indistinguishable from fresh routes during forwarding.
 //   - RFC4724-4.1-6: waitAndSweepStale holds off sweeping while BGP emits
 //     SelectionDeferred (even past fallback SweepDelay), updates forwarding
-//     state via processEvent, and immediately sweeps unrefreshed stale routes
-//     when BGP emits SelectionComplete while preserving refreshed routes.
+//     state via processEvent, and sweeps unrefreshed stale routes after BGP
+//     emits SelectionComplete, with a system RIB that answers each replay
+//     request at once, while preserving refreshed routes.
 //
 // PREVENTS: deleting forwarding state on graceful restart, sweeping preserved
 // routes before BGP finishes deferred route selection, degrading stale routes
@@ -89,7 +90,7 @@ func (b *rfc4724FIBTestBus) Subscribe(namespace, eventType string, handler func(
 // RFC requirement: RFC4724-4.1-2 positive -- startupSweep marks all retained routes from the previous run as stale in staleRoutes and retained.
 // RFC requirement: RFC4724-4.1-2 negative -- newly installed post-restart routes are not marked stale in staleRoutes, and refreshing a retained prefix clears its stale mark.
 // RFC requirement: RFC4724-4.1-3 positive -- startupSweep performs zero backend deletes, replacements, or additions, so retained stale routes remain intact and indistinguishable from fresh routes during forwarding.
-// RFC requirement: RFC4724-4.1-6 positive -- waitAndSweepStale extends past SweepDelay while BGP SelectionDeferred is active, updates forwarding state via processEvent, and deletes unrefreshed stale routes immediately upon BGP SelectionComplete.
+// RFC requirement: RFC4724-4.1-6 positive -- waitAndSweepStale extends past SweepDelay while the selection deferral that BGP noted is active, updates forwarding state via processEvent, and deletes unrefreshed stale routes after BGP SelectionComplete, with a system RIB that answers each replay request at once.
 // RFC requirement: RFC4724-4.1-6 negative -- routes refreshed by route selection before SelectionComplete are not deleted when waitAndSweepStale sweeps stale entries.
 func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 	report.ResetForTest()
@@ -100,6 +101,7 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 	bus := newRFC4724FIBTestBus()
 	prevBus := getEventBus()
 	setEventBus(bus)
+	answerReplays(t, bus)
 	t.Cleanup(func() {
 		if prevBus != nil {
 			setEventBus(prevBus)
@@ -218,11 +220,10 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 	}
 	fib.mu.RUnlock()
 
-	// RFC4724-4.1-6: replicate real Stage 2 -> Stage 5 startup order where
-	// bgp-rib arms selection deferral (NoteSelectionDeferred + emit) during
-	// OnConfigure BEFORE fib-kernel starts waitAndSweepStale during OnStarted.
-	// waitAndSweepStale must still observe the active deferral, extend past the
-	// short 25ms fallback SweepDelay, and wait for BGP SelectionComplete.
+	// RFC4724-4.1-6: BGP notes its wait and announces it BEFORE fib-kernel starts
+	// waitAndSweepStale, as when fib-kernel alone restarts during the wait.
+	// waitAndSweepStale must still observe the active deferral in its note, extend
+	// past the short 25ms fallback SweepDelay, and wait for BGP SelectionComplete.
 	ribevents.NoteSelectionDeferred(5 * time.Second)
 	if _, err := ribevents.SelectionDeferred.Emit(bus, &ribevents.SelectionDeferredEvent{MaxDelay: 5 * time.Second}); err != nil {
 		t.Fatalf("emit SelectionDeferred: %v", err)
@@ -279,8 +280,8 @@ func TestRFC4724RestartingSpeakerForwardingState(t *testing.T) {
 	}
 	fib.mu.RUnlock()
 
-	// Emit BGP SelectionComplete: waitAndSweepStale must immediately sweep unrefreshed
-	// 203.0.113.0/24 while preserving refreshed 198.51.100.0/24 and fresh 198.18.0.0/24.
+	// Emit BGP SelectionComplete: waitAndSweepStale asks for a replay, which answerReplays
+	// answers at once. It must then sweep unrefreshed 203.0.113.0/24 while preserving refreshed 198.51.100.0/24 and fresh 198.18.0.0/24.
 	ribevents.ClearSelectionDeferred()
 	if _, err := ribevents.SelectionComplete.Emit(bus, &ribevents.SelectionCompleteEvent{}); err != nil {
 		t.Fatalf("emit SelectionComplete: %v", err)

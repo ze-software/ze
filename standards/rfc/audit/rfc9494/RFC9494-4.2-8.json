@@ -6,11 +6,13 @@
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablishedComplete": "8c4f184167f74e85",
     "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily": "566f92750e48fe40"
   },
-  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: \"the Helper MUST immediately remove all the stale routes from the peer\" when the new LLGR Capability clears the F bit, omits the family, or is absent with GR. The seven tagged tests prove the decision in both directions, per family and per period. None observes a removal: each calls grStateManager.onSessionReestablished and reads the families it returns. The routes go only because handleStructuredState hands that list to endStaleFamilies, a new function, which sends purge-stale and release-routes. Drop that call, or address the wrong connection in it, and all seven stay green while Ze keeps, prefers and advertises routes that the RFC orders gone. The tagged tests of RFC4724-4.2-8 read the dispatched purge, but for a family in its Restart Time and never in its long-lived period. The code complies as read. A tag on a test that reconnects during the long-lived period over the registered bgp-rib (newGRWithRealRIB, rfc9494Reconnect) and finds the route gone closes this. The earlier verdict named the limit and called the row enforced.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: \"the Helper MUST immediately remove all the stale routes from the peer that it is retaining for that address family\" when the new LLGR Capability clears the F bit, omits the family, or is absent with GR. The hole of the last judgement is closed. TestRFC9494ReconnectInLongLivedPeriodRemovesRoutes retains one IPv4 and one IPv6 route in the registered bgp-rib, reads both as long-lived stale, reconnects, and finds the IPv4 route gone for each of the conditions, with GR always listing the family with F set where GR is present, so the LLGR rule alone decides. The IPv6 route stays when its F bit is set, which holds the clause to one family. No End-of-RIB is sent and the timer runs for 3600 seconds, so the removal is the immediate one. TestRFC9494ReconnectInLongLivedPeriodKeepsRoutes keeps both routes when no condition holds. A decision that is not sent to bgp-rib, or names the wrong connection, turns the first red; a reconnect that drops everything turns the second red. The older tests hold the decision for each condition and period.",
   "requirement_sha": "2136b71bc93919d1",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR_NoCaps": "9f3429deeea442b3",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_rib_test.go::TestRFC9494ReconnectInLongLivedPeriodKeepsRoutes": "de77dc0b9c4e6f61",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_rib_test.go::TestRFC9494ReconnectInLongLivedPeriodRemovesRoutes": "de77dc0b9c4e6f61",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_BothFBitsSetKeepsLLGRPeriodFamily": "27fe6e209884e873",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_FamilyAbsentFromLLGRPurges": "27fe6e209884e873",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_GRPeriodFamilyIgnoresLLGRBullets": "27fe6e209884e873",
@@ -20,11 +22,13 @@
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR": "3e4d2a602095d7d4",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR_NoCaps": "3998e37bfa31030d",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_rib_test.go::TestRFC9494ReconnectInLongLivedPeriodKeepsRoutes": "d2df3ffca4370a7e",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_rib_test.go::TestRFC9494ReconnectInLongLivedPeriodRemovesRoutes": "7424f39024431ee0",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_BothFBitsSetKeepsLLGRPeriodFamily": "e8bf13b73fed6c90",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_FamilyAbsentFromLLGRPurges": "43c39d769254d8b2",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_GRPeriodFamilyIgnoresLLGRBullets": "7e5d437389e77805",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_LLGRFBitClearPurges": "54651047f4c5634f",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_NoLLGRCapPurgesLLGRPeriodFamily": "ae18fc1f5c6ad03b"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

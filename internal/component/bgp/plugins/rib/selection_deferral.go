@@ -51,7 +51,10 @@ import (
 // reselection of the hold, whichever goroutine runs that one.
 //
 // The hold waits for the peers of the start, for its whole life, less those that
-// the configuration does not run any more (keepExpected). When a reload takes the
+// the configuration does not run any more (keepExpected). It also waits for every
+// other peer that is up, from its negotiated event to its End-of-RIB or its down: a
+// member of a dynamic group, which the configuration cannot name, or a peer that a
+// reload added. One that never comes up is not waited for. When a reload takes the
 // RIB of a network instance away and brings it back, the new RIB goes on with what
 // is left of the hold (remaining, resume).
 //
@@ -82,13 +85,11 @@ type selectionDeferral struct {
 	hold             interruptedHold // set by arm and resume, read while the hold runs
 	clk              clock.Clock     // set with hold
 	timer            clock.Timer
-	owed             []selectionRelease      // what reloads released and settleOwed has not taken yet
-	owedTimer        clock.Timer             // runs settleOwed; nil when owed is empty
-	expected         map[netip.Addr]struct{} // the peers of hold.atStart that are still configured
-	owners           map[netip.Addr]uint64   // peer owner of the session that negotiated last, until its down
-	observed         map[netip.Addr]bool
-	excluded         map[netip.Addr]bool
-	peerOwed         map[netip.Addr]map[family.Family]struct{}
+	owed             []selectionRelease                        // what reloads released and settleOwed has not taken yet
+	owedTimer        clock.Timer                               // runs settleOwed; nil when owed is empty
+	expected         map[netip.Addr]struct{}                   // the peers of hold.atStart that are still configured
+	owners           map[netip.Addr]uint64                     // peer owner of the session that negotiated last, until its down, of each peer, expected or not
+	peerOwed         map[netip.Addr]map[family.Family]struct{} // of each of owners that RFC 4724 does not leave out
 	knownFamilies    map[family.Family]struct{}
 	releasedFamilies map[family.Family]bool
 	dirtyFamilies    map[family.Family]bool
@@ -170,8 +171,6 @@ func (d *selectionDeferral) resume(clk clock.Clock, hold interruptedHold, left t
 	d.onComplete = onComplete
 	d.expected = hold.awaited(configured)
 	d.owners = make(map[netip.Addr]uint64, len(d.expected))
-	d.observed = make(map[netip.Addr]bool, len(d.expected))
-	d.excluded = make(map[netip.Addr]bool, len(d.expected))
 	d.peerOwed = make(map[netip.Addr]map[family.Family]struct{}, len(d.expected))
 	d.knownFamilies = make(map[family.Family]struct{})
 	d.releasedFamilies = make(map[family.Family]bool)
@@ -233,8 +232,11 @@ func (d *selectionDeferral) runs() bool {
 
 // keepExpected reads the peers of an accepted configuration into a running hold.
 // It waits for each peer of the start that configured names, one that was
-// replaced included, and never for a new one. It releases what waited for the
-// other peers alone, and everything when none of the start is left.
+// replaced included. It releases what waited for the other peers of the start
+// alone. What the hold knows of a peer that it did not expect stays: only its own
+// events change that. A peer that an earlier reload removed can negotiate, and send
+// its End-of-RIB, before the reload that brings it back is accepted. Then it counts
+// as negotiated from here on.
 //
 // It elects nothing itself. The daemon waits for the callback that calls it, for a
 // time that every other participant of the reload shares, and electing a whole
@@ -249,20 +251,18 @@ func (d *selectionDeferral) keepExpected(configured []netip.Addr) {
 	if !d.activeLocked() {
 		return
 	}
+	before := d.expected
 	d.expected = d.hold.awaited(configured)
 	left := func(peer netip.Addr) bool {
+		if _, awaited := before[peer]; !awaited {
+			return false
+		}
 		_, awaited := d.expected[peer]
 		return !awaited
 	}
 	maps.DeleteFunc(d.owners, func(peer netip.Addr, _ uint64) bool { return left(peer) })
-	maps.DeleteFunc(d.observed, func(peer netip.Addr, _ bool) bool { return left(peer) })
-	maps.DeleteFunc(d.excluded, func(peer netip.Addr, _ bool) bool { return left(peer) })
 	maps.DeleteFunc(d.peerOwed, func(peer netip.Addr, _ map[family.Family]struct{}) bool { return left(peer) })
 
-	if d.hold.noneLeft(d.expected) {
-		d.oweLocked(d.releaseAllLocked())
-		return
-	}
 	d.oweLocked(d.evaluateReleasesLocked())
 }
 
@@ -322,9 +322,11 @@ func (d *selectionDeferral) isHolding() bool {
 	return d.active.Load()
 }
 
-// onPeerNegotiated records an expected peer's Graceful Restart capability and
-// negotiated families, excluding peers without GR or with the Restart State
-// (R) bit set per RFC 4724 Section 4.1. owner is the peer owner of the session.
+// onPeerNegotiated records a peer's Graceful Restart capability and negotiated
+// families, excluding peers without GR or with the Restart State (R) bit set per
+// RFC 4724 Section 4.1. A peer that is not expected is waited for too while it is
+// up: the section says "from all its peers", and leaves out those two kinds alone.
+// owner is the peer owner of the session.
 // Owners only grow, so an event of a lower one comes from a replaced Peer, and it
 // changes nothing.
 func (d *selectionDeferral) onPeerNegotiated(owner uint64, peer netip.Addr, hasGR, restartState bool, negotiatedFamilies []family.Family) {
@@ -337,26 +339,19 @@ func (d *selectionDeferral) onPeerNegotiated(owner uint64, peer netip.Addr, hasG
 		d.mu.Unlock()
 		return
 	}
-	if _, ok := d.expected[peer]; !ok {
-		d.mu.Unlock()
-		return
-	}
 	if owner < d.owners[peer] {
 		d.mu.Unlock()
 		return
 	}
 
 	d.owners[peer] = owner
-	d.observed[peer] = true
 
 	// RFC 4724 Section 4.1: "excluding the ones with the "Restart State" bit set
 	// in the received capability and excluding the ones that do not advertise the
 	// graceful restart capability"
 	if !hasGR || restartState {
-		d.excluded[peer] = true
 		delete(d.peerOwed, peer)
 	} else {
-		delete(d.excluded, peer)
 		owed := make(map[family.Family]struct{}, len(negotiatedFamilies))
 		for _, fam := range negotiatedFamilies {
 			d.knownFamilies[fam] = struct{}{}
@@ -374,7 +369,7 @@ func (d *selectionDeferral) onPeerNegotiated(owner uint64, peer netip.Addr, hasG
 }
 
 // onPeerEOR records an End-of-RIB marker for (peer, fam) and releases fam as
-// soon as all non-excluded expected peers have completed End-of-RIB for fam. A
+// soon as no peer owes End-of-RIB for fam (evaluateReleasesLocked). A
 // marker of another owner than the one that negotiated last does not count. A
 // marker that names no owner (zero) counts only when that negotiated event named
 // none either.
@@ -411,27 +406,35 @@ func (d *selectionDeferral) onPeerEOR(owner uint64, peer netip.Addr, fam family.
 	d.settle(release)
 }
 
-// onPeerDown removes a disconnected peer from the observed set so a peer that
-// established and dropped before End-of-RIB no longer counts as converged. The down
-// of another owner than the one that negotiated last changes nothing.
+// onPeerDown forgets the session of a disconnected peer, so a peer that established
+// and dropped before End-of-RIB no longer counts as converged. Nothing says that a
+// peer that is not expected comes back, so its down ends the wait for it, and can
+// release a family. The down of another owner than the one that negotiated last
+// changes nothing.
+//
+// A release elects before this returns. The caller MUST have removed or retained the
+// routes of the session first, or they are elected and published. It MUST NOT hold a
+// lock that a reselection takes.
 func (d *selectionDeferral) onPeerDown(owner uint64, peer netip.Addr) {
 	if !d.active.Load() {
 		return
 	}
 
 	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	if !d.activeLocked() {
+		d.mu.Unlock()
 		return
 	}
 	if d.owners[peer] != owner {
+		d.mu.Unlock()
 		return
 	}
 	delete(d.owners, peer)
-	delete(d.observed, peer)
-	delete(d.excluded, peer)
 	delete(d.peerOwed, peer)
+	release := d.evaluateReleasesLocked()
+	d.mu.Unlock()
+
+	d.settle(release)
 }
 
 // selectionRelease is what one event or the timer released.
@@ -448,17 +451,20 @@ type releasedFamily struct {
 	dirty  bool
 }
 
-// evaluateReleasesLocked checks whether every expected peer has been observed
-// and releases each known family for which no expected peer still owes
-// End-of-RIB (including route-less families that had zero dirty routes).
+// evaluateReleasesLocked checks whether every expected peer has negotiated
+// and releases each known family for which no peer still owes End-of-RIB
+// (including route-less families that had zero dirty routes). A start that named
+// no peer waits for the bound: nobody knows how many members come.
 // Caller MUST hold d.mu, and MUST pass the result to settle after
 // releasing it, or to oweLocked before.
 func (d *selectionDeferral) evaluateReleasesLocked() selectionRelease {
-	if len(d.expected) == 0 {
+	if len(d.hold.atStart) == 0 {
 		return d.releaseLocked(nil)
 	}
-	if len(d.observed) < len(d.expected) {
-		return d.releaseLocked(nil)
+	for peer := range d.expected {
+		if _, negotiated := d.owners[peer]; !negotiated {
+			return d.releaseLocked(nil)
+		}
 	}
 
 	remainingOwed := 0
@@ -544,7 +550,7 @@ func (d *selectionDeferral) takeCompletion(round uint64) func() {
 	return complete
 }
 
-// familyStillOwedLocked reports whether any expected peer still owes End-of-RIB
+// familyStillOwedLocked reports whether any peer that is up still owes End-of-RIB
 // for fam. Caller MUST hold d.mu.
 func (d *selectionDeferral) familyStillOwedLocked(fam family.Family) bool {
 	for _, owed := range d.peerOwed {
@@ -591,8 +597,6 @@ func (d *selectionDeferral) finishLocked() {
 	d.timer = nil
 	d.expected = nil
 	d.owners = nil
-	d.observed = nil
-	d.excluded = nil
 	d.peerOwed = nil
 	d.knownFamilies = nil
 	d.dirtyFamilies = nil

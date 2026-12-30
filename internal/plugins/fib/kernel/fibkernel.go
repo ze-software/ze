@@ -1486,6 +1486,15 @@ func (f *fibKernel) run(ctx context.Context, flushOnStop bool, ready chan<- erro
 	logger().Info("fib-kernel: stopped")
 }
 
+// requestSweepReplay asks the system RIB to pass every selected route on, and then
+// to answer token. A request that fails is sent again (sweepSchedule.replayDue).
+func (f *fibKernel) requestSweepReplay(eb ze.EventBus, token uint64) {
+	if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: token}); err != nil {
+		logger().Warn("fib-kernel: the system RIB was not asked for its routes, so the stale routes stay until the next try",
+			"next-try", sweepReplayRetry, "error", err, "fix", "ze doctor", "code", reportCodeFIBSyncFailure)
+	}
+}
+
 // waitAndSweepStale coordinates post-restart stale-route removal with BGP
 // deferred route selection (RFC 4724 Section 4.1), separately for each network
 // instance.
@@ -1498,9 +1507,11 @@ func (f *fibKernel) run(ctx context.Context, flushOnStop bool, ready chan<- erro
 // (cfg.SweepDelay) after the start, later by the wait BGP noted for the
 // instance before this plugin listened. A SelectionDeferred of the instance
 // moves it past the bound the event carries, so preserved forwarding entries
-// are not deleted before BGP completes route selection, and SelectionComplete
-// ends it. When the last instance is swept, the labels and nexthop objects
-// follow (sweepShared), and the label sources refused meanwhile are asked again.
+// are not deleted before BGP completes route selection. After SelectionComplete
+// the sweep waits, for sweepReplayWait at most, until the system RIB passed the
+// selected routes on, which it says by answering a replay request. When the last
+// instance is swept, the labels and nexthop objects follow (sweepShared), and the
+// label sources refused meanwhile are asked again.
 //
 // It returns when nothing is left to sweep or ctx ends. ready, when not nil, is
 // closed once every later event is heard.
@@ -1510,11 +1521,13 @@ func (f *fibKernel) waitAndSweepStale(ctx context.Context, stale map[routeKey]st
 	if eb != nil {
 		defer ribevents.SelectionDeferred.Subscribe(eb, schedule.selectionDeferred)()
 		defer ribevents.SelectionComplete.Subscribe(eb, schedule.selectionComplete)()
+		defer sysribevents.ReplayComplete.Subscribe(eb, schedule.replayComplete)()
 	}
 
-	// bgp-rib arms the deferral during Stage 2 (OnConfigure), before fib-kernel
-	// subscribes at Stage 5 (OnStarted). Reading the notes after Subscribe
-	// guarantees that a wait is seen in its note or in its event.
+	// BGP can note a wait before this plugin listens: its start hook does so before
+	// any plugin starts, and bgp-rib does so when bgp:deferral-bound arms its hold,
+	// which can be before a restart of this plugin. Reading the notes after
+	// Subscribe guarantees that a wait is seen in its note or in its event.
 	schedule.readNotes()
 	if ready != nil {
 		close(ready)
@@ -1523,12 +1536,25 @@ func (f *fibKernel) waitAndSweepStale(ctx context.Context, stale map[routeKey]st
 	for ctx.Err() == nil {
 		due, next, waiting := schedule.takeDue()
 		for _, sweep := range due {
+			if sweep.awaiting {
+				logger().Warn("fib-kernel: the system RIB did not answer a replay request, so the stale routes are removed without its answer",
+					keyNetworkInstance, sweep.instance, "waited", sweepReplayWait,
+					"why", "a route that BGP selected again and the system RIB did not pass on yet stops forwarding until it is installed",
+					"fix", "ze doctor", "code", reportCodeFIBSyncFailure)
+			}
 			f.sweepInstance(sweep.instance, sweep.stale)
 		}
 		if !waiting {
 			f.sweepShared()
 			f.emitPostSweepLabelReplay(eb)
 			return
+		}
+		token, again := schedule.replayDue()
+		if token != 0 {
+			f.requestSweepReplay(eb, token)
+		}
+		if !again.IsZero() && again.Before(next) {
+			next = again
 		}
 		timer := f.clock.AfterFunc(next.Sub(f.clock.Now()), schedule.signal)
 		select {

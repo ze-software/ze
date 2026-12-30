@@ -9,6 +9,7 @@ import (
 	"context"
 	"log/slog"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -33,6 +34,7 @@ type EngineEventHandler func(payload any)
 // calling handler so a subscription retired after the snapshot was taken is
 // skipped without blocking unregister on any running handler.
 type engineSubscription struct {
+	id      uint64
 	handler EngineEventHandler
 	retired atomic.Bool
 }
@@ -41,9 +43,11 @@ type engineSubscription struct {
 // Parallel to SubscriptionManager (which tracks plugin-process subscriptions).
 // Engine handlers fire from deliverEvent in addition to plugin process delivery.
 type engineEventSubscribers struct {
-	mu       sync.RWMutex
-	nextID   uint64
-	handlers map[engineSubKey]map[uint64]*engineSubscription
+	mu     sync.RWMutex
+	nextID uint64
+	// handlers holds the subscriptions of each event in the order they were made.
+	// Read and written under mu, and copied by dispatch.
+	handlers map[engineSubKey][]*engineSubscription
 	// panics are the recovered handler panics the doctor reads
 	// (doctor_delivery.go).
 	panics handlerPanicRecord
@@ -57,7 +61,7 @@ type engineSubKey struct {
 
 func newEngineEventSubscribers() *engineEventSubscribers {
 	return &engineEventSubscribers{
-		handlers: make(map[engineSubKey]map[uint64]*engineSubscription),
+		handlers: make(map[engineSubKey][]*engineSubscription),
 	}
 }
 
@@ -73,10 +77,7 @@ func (e *engineEventSubscribers) register(ns events.NamespaceID, et events.Event
 	e.nextID++
 	id := e.nextID
 	key := engineSubKey{Namespace: ns, EventType: et}
-	if _, ok := e.handlers[key]; !ok {
-		e.handlers[key] = make(map[uint64]*engineSubscription)
-	}
-	e.handlers[key][id] = &engineSubscription{handler: handler}
+	e.handlers[key] = append(e.handlers[key], &engineSubscription{id: id, handler: handler})
 	return id
 }
 
@@ -89,21 +90,28 @@ func (e *engineEventSubscribers) unregister(ns events.NamespaceID, et events.Eve
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	key := engineSubKey{Namespace: ns, EventType: et}
-	if m, ok := e.handlers[key]; ok {
-		if sub, exists := m[id]; exists {
-			sub.retired.Store(true)
-			delete(m, id)
-		}
-		if len(m) == 0 {
-			delete(e.handlers, key)
-		}
+	subs := e.handlers[key]
+	i := slices.IndexFunc(subs, func(sub *engineSubscription) bool { return sub.id == id })
+	if i < 0 {
+		return
 	}
+	subs[i].retired.Store(true)
+	if len(subs) == 1 {
+		delete(e.handlers, key)
+		return
+	}
+	e.handlers[key] = slices.Delete(subs, i, i+1)
 }
 
 // dispatch invokes all handlers registered for (namespace, eventType).
 //
 // Subscriptions are copied to a local slice under read lock and invoked OUTSIDE
 // the lock so handler code can call register/unregister without deadlocking.
+//
+// Handlers run one after the other, in the order they subscribed, so what an
+// earlier subscriber does in its handler is done when a later one hears the event.
+// BGP's start hook relies on it: it takes the stale routes out of the Loc-RIB at
+// selection-complete before fib-kernel, which subscribes later, hears that event.
 //
 // Mid-dispatch contract: each subscription carries a retired mark set without
 // blocking by unregister, and dispatch checks that mark immediately before
@@ -121,16 +129,7 @@ func (e *engineEventSubscribers) unregister(ns events.NamespaceID, et events.Eve
 // recovered-panic crash files.
 func (e *engineEventSubscribers) dispatch(ns events.NamespaceID, et events.EventTypeID, payload any) {
 	e.mu.RLock()
-	key := engineSubKey{Namespace: ns, EventType: et}
-	m, ok := e.handlers[key]
-	if !ok || len(m) == 0 {
-		e.mu.RUnlock()
-		return
-	}
-	subs := make([]*engineSubscription, 0, len(m))
-	for _, sub := range m {
-		subs = append(subs, sub)
-	}
+	subs := slices.Clone(e.handlers[engineSubKey{Namespace: ns, EventType: et}])
 	e.mu.RUnlock()
 
 	for _, sub := range subs {

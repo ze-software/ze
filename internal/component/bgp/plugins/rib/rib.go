@@ -1915,7 +1915,10 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 		return // Zero is unrecorded, never a wildcard source owner.
 	}
 	if state == rpc.SessionStateDown {
-		r.selectionDefer.onPeerDown(peerOwner, peerAddr)
+		// Deferred first, so it runs last, on the early return below too. It can
+		// release a family and elect in it, and the routes of this session must be
+		// removed or retained by then, and its source hold settled.
+		defer r.selectionDefer.onPeerDown(peerOwner, peerAddr)
 		if se.Reason != rpc.ReasonPeerRemoved {
 			r.peerMu.RLock()
 			current := r.sourceSessionCurrentLocked(peerOwner, se.DestinationSession)
@@ -2224,7 +2227,10 @@ func (r *RIBManager) handleState(event *Event) {
 		r.reportInternalDefect("state-peer-as/"+peerAddr.String(), "state event states no readable peer AS, so the peer is sent no aggregate", err)
 	}
 	if state == "down" {
-		r.selectionDefer.onPeerDown(peerOwner, peerAddr)
+		// Deferred first, so it runs last, on the early return below too. It can
+		// release a family and elect in it, and the routes of this session must be
+		// removed or retained by then, and its source hold settled.
+		defer r.selectionDefer.onPeerDown(peerOwner, peerAddr)
 		if event.Reason != rpc.ReasonPeerRemoved {
 			r.peerMu.RLock()
 			current := r.sourceSessionCurrentLocked(peerOwner, event.DestinationSession)

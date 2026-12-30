@@ -89,6 +89,28 @@
   {
     "rid": "RFC2918-4-3",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go::TestRFC2918RefreshAnswerHasTheChangedAttributes",
+    "unit-sha": "92c4a692fd648b8c",
+    "claim-sha": "2310d09f3318b145",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_write.go::writeUpdateGated",
+    "producer-sha": "efeb2855a09fdc9a",
+    "break": "line 672: \"gate \u0026\u0026 s.egressRouteFilter != nil\" -\u003e \"gate \u0026\u0026 s.sentMeta == nil \u0026\u0026 s.egressRouteFilter != nil\""
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go::TestRFC2918RefreshAnswerWithdrawsADeniedRoute",
+    "unit-sha": "1c35c00b226cc04d",
+    "claim-sha": "a569a8bd23860452",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_write.go::writeUpdateGated",
+    "producer-sha": "efeb2855a09fdc9a",
+    "break": "line 672: \"gate \u0026\u0026 s.egressRouteFilter != nil\" -\u003e \"gate \u0026\u0026 s.sentMeta == nil \u0026\u0026 s.egressRouteFilter != nil\""
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy",
     "unit-sha": "3d5fd674055a8df3",
     "claim-sha": "60d783732f3ab45a",

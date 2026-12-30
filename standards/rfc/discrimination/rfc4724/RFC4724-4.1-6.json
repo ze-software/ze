@@ -1,20 +1,31 @@
 [
   {
     "rid": "RFC4724-4.1-6",
+    "polarity": "negative",
+    "unit": "internal/component/sysrib/rfc4724_replay_answer_test.go::TestReplayAnswerFollowsEveryEarlierChange",
+    "unit-sha": "cee0e1cd22b55250",
+    "claim-sha": "68b764a579ada920",
+    "route": "mutant",
+    "producer": "internal/component/sysrib/route_view_worker.go::replay",
+    "producer-sha": "731ea015fff17252",
+    "break": "line 438: \"worker.drainSelected(ctx, rpc.RouteViewRecordsMax)\" -\u003e \"error(nil)\""
+  },
+  {
+    "rid": "RFC4724-4.1-6",
     "polarity": "positive",
     "unit": "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState",
-    "unit-sha": "3224ac045c707ac1",
-    "claim-sha": "9fd967c2cb1ca246",
+    "unit-sha": "5366d84b3985aa2c",
+    "claim-sha": "96b6aec74a187104",
     "route": "mutant",
-    "producer": "internal/plugins/fib/kernel/fibkernel.go::waitAndSweepStale",
-    "producer-sha": "39ee5b645fcc1731",
-    "break": "line 1526: \"sweep.stale\" -\u003e \"nil\""
+    "producer": "internal/plugins/fib/kernel/sweep_schedule.go::replayComplete",
+    "producer-sha": "bc30bc260fe866f8",
+    "break": "line 250: \"sweep.deadline = s.dueLocked(sweep, s.clock.Now())\" -\u003e \"_ = sweep.deadline\""
   },
   {
     "rid": "RFC4724-4.1-6",
     "polarity": "negative",
     "unit": "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState",
-    "unit-sha": "3224ac045c707ac1",
+    "unit-sha": "5366d84b3985aa2c",
     "claim-sha": "4869cba3f08756d9",
     "route": "mutant",
     "producer": "internal/plugins/fib/kernel/fibkernel.go::sweepInstance",
@@ -75,5 +86,38 @@
     "producer": "internal/plugins/fib/kernel/sweep_schedule.go::readNotes",
     "producer-sha": "2f949dd4dc906644",
     "break": "line 95: \"noted \u003e 0 {\" -\u003e \"noted \u003e 0 \u0026\u0026 name == networkinstance.DefaultName {\""
+  },
+  {
+    "rid": "RFC4724-4.1-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go::TestRouteRefreshedAfterTheCompletionIsNotSwept",
+    "unit-sha": "701d8802237d0cc4",
+    "claim-sha": "8fdde4d76efa6c93",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/sweep_schedule.go::replayComplete",
+    "producer-sha": "bc30bc260fe866f8",
+    "break": "line 250: \"sweep.deadline = s.dueLocked(sweep, s.clock.Now())\" -\u003e \"_ = sweep.deadline\""
+  },
+  {
+    "rid": "RFC4724-4.1-6",
+    "polarity": "negative",
+    "unit": "internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go::TestRouteRefreshedAfterTheCompletionIsNotSwept",
+    "unit-sha": "701d8802237d0cc4",
+    "claim-sha": "a5d3bdfd61aa58ba",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/sweep_schedule.go::selectionComplete",
+    "producer-sha": "7ac82dfaf97638cf",
+    "break": "line 174: \"sweep.deadline = s.dueLocked(sweep, s.clock.Now().Add(sweepReplayWait))\" -\u003e \"sweep.deadline, sweep.awaiting = s.dueLocked(sweep, s.clock.Now()), false\""
+  },
+  {
+    "rid": "RFC4724-4.1-6",
+    "polarity": "positive",
+    "unit": "internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go::TestUnansweredReplayIsAskedAgainAndBounded",
+    "unit-sha": "21108fea3e56eb2c",
+    "claim-sha": "7296e98c45d581dd",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/kernel/sweep_schedule.go::selectionComplete",
+    "producer-sha": "7ac82dfaf97638cf",
+    "break": "line 174: \"s.clock.Now().Add(sweepReplayWait)\" -\u003e \"s.clock.Now().Add(100*sweepReplayWait)\""
   }
 ]

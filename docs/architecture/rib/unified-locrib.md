@@ -360,8 +360,16 @@ Three sweeps end the wait, and each promotes the next candidate as `Remove` does
 The family sweep names the family and the instance the Loc-RIB stores under. BGP
 stores labeled unicast under the unicast family with an instance of its own, so
 the end of the unicast wait leaves the stale labeled paths, and the reverse.
-No component calls the stale insert or the sweeps yet.
+
+`internal/component/bgp/retainedroutes` is the caller. At a restarting start it
+stores each recorded route that the forwarding plane still holds with
+`InsertStale` (`Start.putBack`). It runs the family sweep when BGP has selected
+the routes of one family (`wait.familyComplete`), and the table sweep when the
+wait of a network instance ends (`wait.release`). No component calls the sweep
+over every table.
 <!-- source: internal/core/rib/locrib/stale.go -- InsertStale, RemoveStale, RemoveStaleFamily -->
+<!-- source: internal/component/bgp/retainedroutes/start.go -- putBack -->
+<!-- source: internal/component/bgp/retainedroutes/wait.go -- familyComplete, release -->
 <!-- source: internal/core/rib/locrib/candidate.go -- Path.Stale -->
 <!-- test: internal/core/rib/locrib/stale_test.go TestLocRIBStaleCandidateCompetesAndIsSwept, TestLocRIBFreshInsertReplacesStale, TestLocRIBSweepStaleByFamilyAndSource -->
 
@@ -390,7 +398,11 @@ stored paths stay and still compete, and the other sources go on. Writers check
 the refusal under the shard lock, and `RefuseSource` takes each shard lock once
 before it returns, so no change of the source follows its return. Nothing lifts a
 refusal, because the process ends next. While no source is refused, the check
-costs an insert one atomic load and a nil check. No component calls it yet.
+costs an insert one atomic load and a nil check. The BGP reactor calls it when it
+stops for a planned restart, before it closes a session
+(`Reactor.StopForRestart`).
+<!-- source: internal/component/bgp/reactor/reactor.go -- StopForRestart -->
+<!-- source: internal/component/bgp/reactor/restart_start.go -- keepRoutesForRestart -->
 <!-- source: internal/core/rib/locrib/refused_source.go -- RefuseSource, refusedSources, joinWriters -->
 <!-- source: internal/core/rib/locrib/manager.go -- insert, Remove, removeShardChunk -->
 <!-- test: internal/core/rib/locrib/refused_source_test.go TestLocRIBRefusesClosedSource, TestRefuseSourceWaitsForChangeInFlight -->
@@ -685,11 +697,28 @@ the local lease. Ordinary external operation uses the default reader.
 The consumer starts one joined runtime worker after configuration. External
 pages update a read-locked projection before any forwarding evaluation or
 recursive cascade. An incomplete snapshot emits no forwarding or replay.
-Only the Broadcast identity is admitted on the system replay hop. Zero and
-targeted identities are refused before queue mutation or wakeup, in either
+System replay requests admit both `replay.Broadcast` and non-zero targeted
+writer tokens (bounded at 64 queued requests, `routeViewReplayQueueMax`), while
+zero (`0`) is still refused before queue mutation or wakeup, in either
 placement. Requests received during synchronization coalesce until the complete
-view can answer them.
-<!-- source: internal/component/sysrib/route_view_worker.go -- Start, readSelected, HandleEvent, replay -->
+view can answer them. When a replay pass completes, sysrib publishes
+`system-rib/replay-complete` carrying each satisfied request token so
+recovering writers such as `fib-vpp` know their targeted replay has drained.
+
+The answer promises more than the end of the pass: every change that the daemon's
+Loc-RIB took before the request arrived was passed on. `fib-kernel` sweeps the
+stale routes of a planned restart on that promise. The internal reader first
+applies the keys it captured. The forked reader first reads the selected feed
+until a page is empty, or until it read 4096 records, the most the feed can hold
+(`drainSelected`). One page alone does not empty the feed, and a page that was
+read before the request can miss a change. A writer takes its tokens from
+`NewReplayToken`, because every writer hears every answer. It takes a new token
+when an answer to an earlier request must not count.
+<!-- source: internal/component/sysrib/route_view_worker.go -- Start, readSelected, drainSelected, HandleEvent, replay -->
+<!-- source: internal/component/sysrib/events/events.go -- EventReplayComplete, ReplayComplete, NewReplayToken -->
+<!-- test: internal/component/sysrib/route_view_replay_admission_test.go -- TestSysRIBReplayCompleteCarriesRequestToken -->
+<!-- test: internal/component/sysrib/rfc4724_replay_answer_test.go -- TestReplayAnswerFollowsEveryEarlierChange -->
+<!-- test: internal/component/sysrib/route_view_replay_frontier_test.go -- TestReplayDrainEndsWhileRoutesKeepChanging -->
 
 The runtime `rib-routing-view` doctor check reads a monitor owned by that
 consumer. Initialization, reset, reconstruction, failure and shutdown clear
@@ -1018,17 +1047,19 @@ operation identities remain consumed after the output acknowledgment is freed.
 <!-- source: internal/component/sysrib/route_view_feed.go -- invalidate, restartRefusal, resetPage -->
 <!-- source: internal/component/sysrib/route_view_worker_output.go -- publicationReset -->
 
-The Broadcast identity stays in the consumer's request map until all its
-output is acknowledged. Each arrival advances that identity's revision. The
-worker retires only the revision it actually served, preserving a request that
-arrives after delivery but before the prior acknowledgment. Duplicate arrivals
-retain one identity slot; an exhausted revision refuses without mutation.
+Each admitted identity (`replay.Broadcast` or a targeted writer token) stays
+in the consumer's request map until all its output and matching
+`system-rib/replay-complete` notification are acknowledged. Each arrival
+advances that identity's revision. The worker runs one authoritative pass and
+retires only the revisions it actually served, preserving a request that arrives
+after delivery but before the prior acknowledgment. Duplicate arrivals retain
+one identity slot; an exhausted queue or revision refuses without mutation.
 Before rendering a local replay, the worker consumes captured authority keys
 through the same bounded inspection and overflow recovery as live changes. A
 replay wakeup cannot retire a newer request using state older than those keys.
-A proven publication reset during replay reconstructs
-the same worker and answers the retained broadcast request from current
-authority. It cannot replay the fenced projection's obsolete routes.
+A proven publication reset during replay reconstructs the same worker and
+answers the retained requests from current authority. It cannot replay the
+fenced projection's obsolete routes.
 <!-- source: internal/component/sysrib/route_view_worker.go -- consume, replay -->
 <!-- source: internal/component/sysrib/route_view_worker_local.go -- applyLocal, consumeLocal -->
 

@@ -2,12 +2,12 @@
   "code": {
     "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.arm": "99736decb6450256",
     "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.releaseAll": "5cffbf97b8012dc9",
-    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.resume": "49ac5838f8151673",
+    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.resume": "44506223d7094816",
     "internal/component/bgp/reactor/deferral_bound.go::UpdateDelay.DeferralBound": "c9a2cfc672f10a40",
     "internal/component/bgp/reactor/update_delay.go::updateDelayHold.arm": "91aa8a9ca7ef53af",
     "internal/component/bgp/reactor/update_delay.go::updateDelayHold.boundPassed": "dc7aefe1043191b5"
   },
-  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"an implementation MUST support a (configurable) timer that imposes this upper bound.\" The reactor now decides the bound (DeferralBound: the written max-delay, or 120 seconds at a restarting start) and bgp-rib arms on its event. Both tagged tests hold at one second before 45 and before 90 seconds and release at each, and arm nothing for zero, so a fixed or a missing timer turns them red. The bgp-rib test hands the seconds to armSelectionDeferral itself, so the way from the leaf to that call is proven by the untagged tests its header names. The reactor hold can last 30 seconds longer when nobody reports the selection, which is a bound too.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"an implementation MUST support a (configurable) timer that imposes this upper bound.\" arm now hands the whole bound to resume, which starts the timer; a hold that goes on after a reload gets what is left of it. Both tagged tests hold at one second before 45 and before 90 seconds and release at each, and arm nothing for zero, so a fixed, a longer or a missing timer turns them red. The bgp-rib test hands the seconds to armSelectionDeferral itself; the way from the leaf to that call is proved by the untagged tests its header names.",
   "requirement_sha": "cbb447e289521efb",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "24fe33c6dfc58c13",

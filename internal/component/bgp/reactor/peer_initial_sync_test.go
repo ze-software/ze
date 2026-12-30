@@ -448,12 +448,9 @@ func TestInitialSyncSuppressesAnotherProducersEORWhileItsOwnIsOwed(t *testing.T)
 // barrier waits for: every binding that can put a route on the wire, by either
 // rail that reaches it.
 //
-// RFC requirement: RFC4724-4-1 positive -- the marker is owed once the initial
-// routing update completes, and the owner ruled on 2026-08-30 that a
-// plugin-injected route belongs to that update however the plugin injects it.
-//
-// VALIDATES: MayPushRoutes reads `send [ update ]` and `send [ raw ]`, and the
-// wildcard that grants both.
+// VALIDATES: the delivery graph answers that a process may push routes when it is
+// granted `send [ update ]`, `send [ raw ]`, or the wildcard that grants both, and
+// that it may not when it is granted neither.
 // PREVENTS: the undercount that let a hand-built UPDATE sit outside the barrier.
 // `ze-bgp:peer-raw` was gated on attachment alone, so a raw-capable binding was
 // invisible to a count keyed on `send [ update ]` and its routes could arrive

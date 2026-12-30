@@ -24,6 +24,28 @@
   {
     "rid": "RFC9494-4.2-8",
     "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_rib_test.go::TestRFC9494ReconnectInLongLivedPeriodKeepsRoutes",
+    "unit-sha": "4307f6c49e467a5e",
+    "claim-sha": "31f48d7d02cf4b20",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily",
+    "producer-sha": "cdec4aa797f1e5f7",
+    "break": "line 821: \"llgrForwarding[fam]\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC9494-4.2-8",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_rib_test.go::TestRFC9494ReconnectInLongLivedPeriodRemovesRoutes",
+    "unit-sha": "aed090b7b4047b0d",
+    "claim-sha": "2b43608c34dcb7b2",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr.go::handleStructuredState",
+    "producer-sha": "51bdc8dc69a2474b",
+    "break": "line 872: \"gp.endStaleFamilies(retainedSource, purged, completed)\" -\u003e \"_, _, _ = retainedSource, purged, completed\""
+  },
+  {
+    "rid": "RFC9494-4.2-8",
+    "polarity": "negative",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_BothFBitsSetKeepsLLGRPeriodFamily",
     "unit-sha": "55bc83dbbce9d12f",
     "claim-sha": "546ac174bdff620e",

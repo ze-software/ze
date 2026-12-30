@@ -412,6 +412,13 @@ func flowSpecIPv6Communities(entry storage.RouteEntry) ([]byte, bool) {
 // a FlowSpec or unicast mutation. It snapshots retained paths under their owning
 // locks, publishes eligibility atomically, then emits after releasing all locks.
 // Work is bounded by stored routes and no unicast scan occurs without FlowSpec.
+//
+// It selects the rules too, and most callers come from another family: a unicast
+// election, a session that ended, a validation. So it asks for each FlowSpec
+// family whether its selection is deferred, as electRoute does for the family it
+// elects in. A rule of a deferred family has no verdict and is not published. The
+// question marks the family, and its release calls this again
+// (reselectDeferredFamily).
 func (r *RIBManager) reconcileFlowSpecs() {
 	defer r.reportAdvertiseAfterElection()
 	// Each lock is backed by a deferred release, so a panic while either is
@@ -462,6 +469,13 @@ func (r *RIBManager) reconcileFlowSpecs() {
 		}
 		for _, fam := range flowSpecFamilies {
 			if routes.FamilyLen(fam) == 0 {
+				continue
+			}
+			// RFC 4724 Section 4.1: "However, it MUST defer route selection for an
+			// address family until it either (a) receives the End-of-RIB marker from
+			// all its peers [...] or (b) the Selection_Deferral_Timer referred to
+			// below has expired."
+			if r.selectionDefer.isDeferred(fam) {
 				continue
 			}
 			addPath := routes.IsAddPath(fam)
