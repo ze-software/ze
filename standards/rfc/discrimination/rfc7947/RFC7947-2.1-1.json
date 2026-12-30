@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go::TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn",
     "unit-sha": "74c5b069dd30cb32",
     "claim-sha": "32308c062bf4395a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_notify.go::enqueueFilteredIngress",
     "producer-sha": "fc2e1a784302d0c3",
-    "break": "body of enqueueFilteredIngress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 507: \"!retain\" -\u003e \"!retain || filterStep != \\\"\\\"\""
   },
   {
     "rid": "RFC7947-2.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go::TestRFC7947OrdinaryPeerDeniedUpdateAbsentFromAdjRIBIn",
     "unit-sha": "3e83103bf449cb4b",
     "claim-sha": "4fa20c85e8276d77",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_notify.go::retainDeniedIngress",
     "producer-sha": "53bd2f0d544544a5",
-    "break": "body of retainDeniedIngress replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 461: \"hasPeer \u0026\u0026 src.RSClient\" -\u003e \"hasPeer\""
   }
 ]
