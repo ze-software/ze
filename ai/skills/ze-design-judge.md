@@ -14,10 +14,12 @@ gets no row. A decision row is cited by its page and a few words of the row,
 not by a copy of it. `./le spec design check` checks that every decision row
 on every derived page has a uniquely matching `agrees` or `departs` row in the
 table (with `departs` quoting the Decision cell whole); you judge whether each
-verdict holds against the design. Before the main session presents the design
-to Thomas, an agent that did not write the spec judges those verdicts here and
-records the result (`docs/contributing/spec-workflow.md`, "Design approval").
-Thomas approves only a design whose current text this judge approved.
+verdict holds against the design. An agent that did not write the spec judges
+those verdicts here and records the result, and a design becomes `ready` only
+when this judge approved its current text
+(`docs/contributing/spec-workflow.md`, "Design approval"). No approval command
+from Thomas follows yours, so nothing after you catches a verdict that does not
+hold.
 
 **You did not write the spec.** The agent that wrote or revised its design
 never runs this skill on it. If you authored any part of the spec's Task,
@@ -136,7 +138,7 @@ reason, one line:
 ```
 
 The record lands in `tmp/spec-design/judged/<stem>.md`, bound to the design
-digest of the four sections Thomas approves, so any later edit of them owes a
+digest of the four design sections and the declared subsystem directories, so any later edit of them owes a
 new judgment. A later verdict replaces the record.
 
 ## Report

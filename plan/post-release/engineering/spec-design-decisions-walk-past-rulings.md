@@ -28,7 +28,11 @@ That spec wrote one row only: the 2026-08-21 pipe decision in
 
 This spec walks those records, and for each ruling proposes one row (the
 decision as he stated it, what it forbids, its Source, its Date) on the page
-that documents its subject, for Thomas to confirm before it is written.
+that documents its subject, for Thomas to confirm before it is written. The
+product rulings in `ai/META-DECISIONS-SITUATIONAL.md` and
+`ai/META-DECISIONS.md` are not walked here:
+`plan/post-release/engineering/spec-product-decisions-leave-the-situational-file.md`
+owns them.
 
 It also carries one gate fix to the same approval mechanism. The owner rule in
 `ai/META-DECISIONS.md` ("How agents work") says a change to an approved design

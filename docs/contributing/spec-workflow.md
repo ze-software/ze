@@ -29,7 +29,7 @@ validates it on every write.
 |--------|---------|
 | `skeleton` | Task defined, design not started |
 | `design` | Research and design in progress |
-| `ready` | Design approved: Thomas approved the design as the spec now states it, or the spec is a judged fix spec admitted while he is away ("Design approval" below) |
+| `ready` | Design approved: `./le spec design check` passes and an independent `ze-design-judge` recorded `approve` for the design as the spec now states it. Thomas types no approval command ("Design approval" below) |
 | `in-progress` | Actively being implemented |
 | `verification` | Implementation complete and committed, awaiting an independent review and closure. Reached only under `Handoff: verify` |
 | `blocked` | Waiting on the prerequisite named in Depends, or on the blocker its `## Blocker` section names. A closure that cannot finish hands the spec back in this status (`/ze-close`, "How a closure ends") |
@@ -115,7 +115,7 @@ unjudged cell is not a valid one. The empty and repeated items stay warnings.
 `./le spec status` prints the whole inventory, and `./le spec status | json`
 gives the machine-readable form.
 
-The move to ready of a design Thomas approved makes no new claim, so the
+The move to ready of an approved design makes no new claim, so the
 main session makes it without the spec-edit read gates: the door and Design
 decisions reads (`writeSpecDoorsRead`), the subsystem `README.md` and primary
 design document reads (`writeDocsRead`) and the producing-source reads
@@ -123,12 +123,11 @@ design document reads (`writeDocsRead`) and the producing-source reads
 move, and `writeApprovedReady` judges them once per hook call. The text the
 write leaves differs from the file on disk in one line, the metadata `Status`
 row, from `design` to `ready` (`specstatus.MovesOnlyToReady`). The text on
-disk is one Thomas approved: the approval lookup (`specdesign.Approved`)
-finds his approval of its design digest, and an admission recorded while he
-was away is not one. The same write with any other line changed, the
-`Updated` row included, a text whose digest his approval does not hold, a
-spec with no approval, and a subagent's write are judged by every gate as
-before, and `writeSpecReady` still refuses a subagent's move to ready. Every
+disk is an approved design: the lookup (`specdesign.ApprovedOrJudged`) finds
+an approval or the judge's `approve` for its design digest, and an admission
+recorded while Thomas was away is not one. The same write with any other line
+changed, the `Updated` row included, a text whose digest no approval holds,
+and a subagent's write are judged by every gate as before, and `writeSpecReady` still refuses a subagent's move to ready. Every
 other gate judges the move as before.
 
 An edit that keeps an approved design owes only the sources of what it says.
@@ -160,19 +159,22 @@ judged like the main session's.
 <!-- source: internal/le/hookruntime/designevidence.go -- designSubjects, designEvidenceProblem -->
 <!-- source: internal/le/hookruntime/specapprovedready.go -- approvedReady, writeApprovedReady -->
 <!-- source: internal/le/spec/status/statusmove.go -- MovesOnlyToReady -->
-<!-- source: internal/le/spec/design/approval.go -- Approved -->
+<!-- source: internal/le/spec/design/approval.go -- ApprovedOrJudged -->
 <!-- source: internal/le/hookruntime/docsread.go -- checkPlanDocsRead -->
 <!-- source: internal/le/hookruntime/specdoors.go -- writeSpecDoorsRead -->
 <!-- source: internal/le/hookruntime/writeedit.go -- writeDesignEvidence -->
 
 ## Design approval
 
-A spec reaches `ready` only once Thomas approved its design, as the spec
-states it, from his own terminal. The main session presents the design, never
-a subagent, and an independent judge confirms the design against the pages it
-cites before the main session presents it. While Thomas is recorded away, a
-judged fix spec with no departure starts without his approval, and he reviews
-it on return.
+A spec reaches `ready` once `./le spec design check` passes and an independent
+judge has approved its design, as the spec states it, against the pages it
+cites. Thomas types no approval command. He shapes the design in the
+conversation instead: the main session, never a subagent, asks him the open
+questions and shows him the design on screen, and carries on when he is away,
+showing it to him on his return (`ai/META-DECISIONS.md`, "How agents work").
+No gate checks that conversation. The gates read the check and the judge's
+record alone, so asking him is the main session's to do.
+<!-- source: internal/le/spec/design/admission.go -- Admit -->
 
 ### The two sections a design owes
 
@@ -349,8 +351,8 @@ and the presentation, and prints one line per problem with its fix:
   decision row (an exact match on one Decision or It forbids cell resolves
   uniquely before substring matching);
 - a `departs` row on `Design decisions` whose Binding statement does not equal
-  one decision row's Decision cell whole, since Thomas's approval of the
-  departure is matched to that row by it when the row later changes;
+  one decision row's Decision cell whole, since the design's approval is
+  matched to that row by it when the row later changes;
 - a `silent` row with no reason, on a page the spec modifies, on a decision
   row, on a fact row, on a contract summary under `standards/<publisher>/short/*.md`,
   or on a full-text standard under `standards/*/full/*.txt` or `standards/rfc/drafts/*.txt`;
@@ -456,7 +458,7 @@ The judge reads each page's `## Design decisions` section once and judges
 whether each verdict holds against the full text of the decision row it
 matches. A spec quotes a decision row in full only
 where its own argument needs the words, as a departure does: a `departs` row's
-Binding statement holds the row's Decision cell whole, because Thomas's
+Binding statement holds the row's Decision cell whole, because the design's
 approval records the departure by that statement and the gate that lets the
 decision row change later finds the approval only by it. The judge action
 refuses a judge that has not read the `## Design decisions` section of every
@@ -491,11 +493,10 @@ sections alone, so no earlier approval goes stale. Recording his answers in
 the Choices subsection, moving the Status and implementation bookkeeping
 (ticking the checklists under `## Subsystems changed`, rewording what a
 bullet says changes there) leave the approval current. A change of scope, criteria, declared subsystems,
-verdicts or presentation makes it stale, and the design goes back to the judge and to
-him, except for the one kind of change the next section carries his approval
-over.
+verdicts or presentation makes it stale, and the design goes back to the judge.
+A change Thomas has not heard of is discussed with him first.
 
-The action also keeps the approved text beside the record, as
+The `approve` action also keeps the approved text beside the record, as
 `approved/<stem>.text`, so the next section can compare a later text with it
 before any commit holds the approval.
 
@@ -508,7 +509,9 @@ door, is not put back to him ("Design decisions" below). The independent
 judge still judges the changed text, and `./le spec design carry spec <path>`
 proves, against the text he approved, that nothing else changed. Any agent
 runs it, the main session included: the independence is the judge's, and the
-action only compares texts and reads the pages.
+action only compares texts and reads the pages. No spec needs a carry to start,
+because the judge's `approve` of the changed text admits it. The carry keeps
+Thomas's own words and date on a design he approved with `approve`.
 
 It first runs the check with the judge's approval owed, so the new text has
 every owed row, every quote verbatim, and a judge record of this digest that
@@ -728,24 +731,25 @@ Open, for the owner to decide:
 
 ### What reads the approval
 
-<!-- source: internal/le/spec/design/approval.go -- Approved, FormatApprovalTrailer, DepartureApproved -->
+<!-- source: internal/le/spec/design/approval.go -- Approved, ApprovedOrJudged, FormatApprovalTrailer, DepartureApproved -->
 <!-- source: internal/le/spec/design/admission.go -- Admit, OwedApprovalTrailer -->
-One lookup answers whether a spec's design is approved: the local record whose
-digest matches the spec's text, his approval record or else the carried
-record, else a `Design-approved: <stem> <digest>: ...` line in a commit
-reachable from HEAD. Every gate below asks that lookup, so a carried approval
-passes each of them as his own does. The local record never reaches a
-worktree or the other machine, so `./le commit create` writes the trailer from
-it into the next commit that carries the spec. For a carried record the line
-is `Design-approved: <stem> <digest>: carried <approved digest> <date
-carried> judge "<the judge's sentence>" approved <date> <his words>`, and the
-lookup reads the same chain back from it. A trailer-only approval lists the
-`departs` rows of the spec text in the commit that carries it.
+A design is approved when one of these holds the digest of the spec's text, in
+this order: Thomas's local approval record, the carried record, a
+`Design-approved: <stem> <digest>: ...` line in a commit reachable from HEAD,
+or the judge's local record saying `approve`. `Admit` runs the whole check
+again when only the judge's local record answers, so a page that changed since
+the verdict is caught. A local record never reaches a worktree or the other
+machine, so `./le commit create` writes the trailer from it into the next
+commit that carries the spec. For a judged design the line is
+`Design-approved: <stem> <digest>: judged <date> "<the judge's sentence>"`.
+The other forms are in [committing.md](committing.md), "The keywords", under
+`Design-approved:`. A trailer-only approval lists the `departs` rows of the spec text in
+the commit that carries it.
 
 | Gate | What it refuses |
 |------|-----------------|
-| `./le spec claim` (`Claim`) | A `ready` spec whose design text has no approval and no away admission. Checked before the WIP cap. The spec stays `ready` and the session keeps its previous claim. The refusal says when the design changed after an earlier approval, and names the `carry` command beside the `approve` one. An admitted claim reports `approved: <date> "<owner words>"`, followed for a carried approval by the day it was carried and the judge's sentence |
-| `writeSpecReady` (pre-write hook) | An edit that makes a spec `ready`, from another Status or as a new file: from a subagent always, from the main session without an approval or away admission of the proposed text. An edit of a spec already `ready` is not judged |
+| `./le spec claim` (`Claim`) | A `ready` spec whose design text `Admit` does not admit. Checked before the WIP cap. The spec stays `ready` and the session keeps its previous claim. The refusal says when the design changed after an approval Thomas recorded, lists what the check or the judge still owes, and names the check and judge commands. An admitted claim reports `judged: <date> "<the judge's sentence>"`, or `approved: <date> "<owner words>"` for an approval of Thomas's, followed for a carried one by the day it was carried and the judge's sentence |
+| `writeSpecReady` (pre-write hook) | An edit that makes a spec `ready`, from another Status or as a new file: from a subagent always, from the main session when `Admit` does not admit the proposed text. An edit of a spec already `ready` is not judged |
 | `./le commit create` | A hand-written `Design-approved:` body line. When closing a spec: a `departs` row its approval does not list, and an approved `departs` row whose page the spec's change set does not modify |
 | `./le doc consistency`, on commit | A changed or removed row of a page's `## Design decisions` section, unless an approval lists a departure naming that page and decision, or Thomas ran the commit with `decision-change "<his words>"` |
 
@@ -755,24 +759,30 @@ lookup reads the same chain back from it. A trailer-only approval lists the
 
 ### While Thomas is away
 
-<!-- source: internal/le/spec/design/admission.go -- awayAdmission, isFixSpec, Report -->
-While an away record is active, a `ready` spec starts without his approval
-when it is a spec of the fixes category (`plan/release/fixes/`), has no
-`departs` row, passes the check, and carries the judge's current approval. Its
-claim reports `admitted while Thomas is away (<from> to <until>): no design
-approval; he reviews it on return`, and the next commit carrying the spec
-records `Design-approved: <stem> <digest>: away <from>..<until>`. An away
-admission holds only while he is still away. A spec that fails a condition is
-refused with each failing condition listed.
+<!-- source: internal/le/spec/design/admission.go -- Admit, OwedApprovalTrailer, awayAdmission -->
+The away record does not decide whether a spec starts. `Admit` asks for the
+check and the judge's approval whether he is away or not, in every category
+and with or without a `departs` row, so work carries on. The main session
+shows him each design on his return.
 
-<!-- source: internal/le/spec/design/pending.go -- pending, readySpecWaits, comparePending -->
-`./le spec design pending` lists what waits for him: every `ready` spec whose
-design has no matching approval of his (an away admission is not one, since
-he reviews that spec on return), by Priority, then by category in
-`specpath.Categories` order, then by Updated, each with what it lacks (the two
-sections, the judge, the approval); then every started spec whose only
-approval is an away admission; then whether he is away. A carried approval is
-his approval, so its spec is not listed.
+Before 2026-12-24 every spec waited for his approval, except a judged fix spec
+with no `departs` row while he was away. The commit that carried such a spec
+recorded `Design-approved: <stem> <digest>: away <from>..<until>`. The lookup
+still reads that line from history, and it admits nothing by itself. A commit
+writes no new one, because the judge's approval it depends on already earns the
+`judged` line.
+
+<!-- source: internal/le/spec/design/pending.go -- pending, readySpecWaits, startedWhileAway, comparePending -->
+`./le spec design pending` lists three things:
+
+- Every `ready` spec whose design holds no approval record of Thomas's and no
+  `Design-approved:` line in history, an away line not counting as one. They
+  are ordered by Priority, then by category in `specpath.Categories` order,
+  then by Updated, each with what it lacks (the two sections, the judge, the
+  approval). A judged spec stays listed as lacking `approval` until a commit
+  carries its `judged` line, although `Admit` already lets it start.
+- Every started spec whose only approval is an away admission.
+- Whether he is away.
 
 ## Design decisions
 

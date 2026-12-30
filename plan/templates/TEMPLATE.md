@@ -350,15 +350,15 @@ repository, such as a peer or a third-party plugin, is still a row.
 What the main session presents to Thomas, whole, before the spec moves to
 `ready`. `./le spec design check spec <path>` owes every subsection below with
 content, and `### Documents departed from` naming the page of every `departs`
-row (or `none` when no row departs). Thomas approves the design from his own
-terminal, after the `ze-design-judge` agent recorded its verdict, with
-`./le spec design approve spec <path> words "<what he said>"`. Only then does
-the main session set Status `ready`: `ready` means he approved this design,
-or, while he is recorded away, that it is a judged fix spec with no `departs`
-row (`docs/contributing/spec-workflow.md`, "Design approval"). The design
-digest he approves covers `## Task`, `## Acceptance Criteria`,
-`## Design documents` and this section without `### Choices for Thomas`, so
-recording his answers there does not send the spec back to him.
+row (or `none` when no row departs). Once his open questions are answered, the
+check passes and the independent `ze-design-judge` agent recorded `approve`, the
+main session sets Status `ready`, with no approval command from him. When he is
+away, the work carries on and he sees the design on his return
+(`docs/contributing/spec-workflow.md`, "Design approval"). The design digest
+the judge approves covers `## Task`, `## Acceptance Criteria`,
+`## Design documents`, the directories of `## Subsystems changed` and this
+section without `### Choices for Thomas`, so recording his answers there does
+not send the spec back to the judge.
 
 ### What changes
 

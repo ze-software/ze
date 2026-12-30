@@ -197,20 +197,29 @@ checks, one per page, before `No-news:` and `Spec-work:`. The push derivation
 owes nothing for it (`OwesNothing`), and a hand-written one is refused like any
 declared key.
 
-`Design-approved: <spec stem> <design digest>: <date> <his words>` carries
-Thomas's approval of a spec's design into history, so a worktree and the other
-machine see it where the local record under `tmp/spec-design/approved/` does
-not reach. `Create` writes one, with no keyword, for each spec the commit
-carries whose text, as the commit carries it, the local approval record's
-digest matches, and no commit reachable from HEAD already carries that stem
-and digest (`designApprovedTrailers`, `specdesign.OwedApprovalTrailer`). While
-Thomas is away and the away rule admits the text (a judged fix spec with no
-departs row), the line reads `Design-approved: <spec stem> <digest>: away
-<from>..<until>` instead. When the local record is one `./le spec design
-carry` wrote, the line records the chain: `Design-approved: <spec stem>
-<digest>: carried <approved digest> <date carried> judge "<the judge's
-sentence>" approved <date> <his words>` (`docs/contributing/spec-workflow.md`,
-"An approval carries over to his own decisions"). A removed spec carries no text, so a closure writes
+`Design-approved: <spec stem> <design digest>: judged <date> "<the judge's
+sentence>"` carries the independent `ze-design-judge` approval of a spec's
+design into history, so a worktree and the other machine see it where the local
+records under `tmp/spec-design/` do not reach. `Create` writes one, with no
+keyword, for each spec the commit carries whose text, as the commit carries it,
+matches the digest the judge approved and passes `./le spec design check`,
+when no commit reachable from HEAD already carries that stem and digest
+(`designApprovedTrailers`, `specdesign.OwedApprovalTrailer`). Thomas runs
+nothing for it.
+
+An approval of the same digest that Thomas recorded himself comes before the
+judge's, and the value then takes one of two other forms:
+
+| Local record | The value after `<spec stem> <digest>: ` |
+|--------------|------------------------------------------|
+| `./le spec design approve`, from his terminal, which no spec needs | `<date> <his words>` |
+| `./le spec design carry` (`docs/contributing/spec-workflow.md`, "An approval carries over to his own decisions") | `carried <approved digest> <date carried> judge "<the judge's sentence>" approved <date> <his words>` |
+
+History also holds lines whose value is `away <from>..<until>`, from when only
+a judged fix spec could start while he was away. The lookup still reads them
+(`docs/contributing/spec-workflow.md`, "While Thomas is away").
+
+A removed spec carries no text, so a closure writes
 none. The line closes the message after `Decision-changed:` and before
 `No-news:`; the push derivation owes nothing for it (`OwesNothing`), and a
 hand-written one is refused like any declared key. `./le spec claim` and the
