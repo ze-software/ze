@@ -1518,7 +1518,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		reconcileLogSyslogRestartFromTree(parsedTree, slogutil.Logger("daemon.reload"))
 		storeAcceptedConfigTree(parsedTree)
 		if owner := activeClientOwner.Load(); owner != nil {
-			owner.onReload(parsedTree)
+			owner.publishGrant(parsedTree, configOrder)
 		}
 		return acceptReload(true)
 	}

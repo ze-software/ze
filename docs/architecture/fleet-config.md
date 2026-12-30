@@ -2166,13 +2166,32 @@ acknowledgement of a configuration, and it closes the connection after that.
 | Name of the hub user | 128 bytes |
 | Duration of one operation | 5 minutes |
 
-The device refuses a `relay-command` whose line, command or hub user is over its
-bound, and one with no time left. It does not apply the bounds of the output and of
-the duration yet, and nothing sends a `relay-event`.
+The device enforces both output byte bounds (`RelayOutputBytesMax` = 4 MiB per
+operation, `RelayFrameBytesMax` = 1 MiB per wire frame), the hub-supplied
+operation deadline (`RemainingMilliseconds`, capped at `RelayDurationMax` =
+5 minutes), and the local dispatcher's builtin handler limit or plugin-declared
+command limit (`InvocationWatch`). When the 4 MiB cumulative cap fires mid-stream
+or an execution limit expires while rows are streamed, records already sent are
+preserved and the stream ends with a truncated error terminator naming the
+limit.
+
+**Device audit and ordered grant publication.** Every `relay-command` attempt
+that passes wire framing — admitted or refused at admission or before dispatch —
+writes one `command.relay` audit entry (`audit.ActionCommandRelay`) via the
+daemon's audit recorder (`RelayDaemon.Audit`), carrying the operation ID, hub
+actor, hub address, class, granted profile, registered command name (without
+arguments), outcome, and a bounded sanitized reason. On reload acceptance,
+`acceptPublished` calls `managedClientOwner.publishGrant(tree, configOrder)`
+under `mu` alone (never `op`), rejecting out-of-order stale reads so a concurrent
+hub push or SIGHUP reload cannot overwrite a newer grant.
 <!-- source: pkg/fleet/relay.go -- RelayOutputBytesMax, RelayFrameBytesMax, RelayCommandBytesMax, RelayEventTextMax, RelayEventDetailMax, RelayActorMax, RelayDurationMax -->
+<!-- source: internal/core/audit/action_command_relay.go -- ActionCommandRelay -->
+<!-- source: internal/component/managed/relay_operation.go -- relayOperation.Write, startDeadline, relayLimitRefusal, recordDeviceRelayAudit -->
+<!-- source: cmd/ze/hub/managed_owner.go -- managedClientOwner.publishGrant -->
 <!-- test: pkg/fleet/relay_test.go TestRelayPayloadsOnTheWire, TestRelayAdvertisementValidate, TestRelayRequestValidate, TestRelayEventValidate, TestRelayBoundsFitOneFrame -->
-<!-- test: internal/component/managed/relay_test.go TestRelayAuditAndCapabilities -->
+<!-- test: internal/component/managed/relay_test.go TestRelayAnswerBounds, TestRelayDispatcherLimit, TestRelayAuditAndCapabilities -->
 <!-- test: internal/component/managed/hub/managed_relay_test.go TestRelayAuditAndCapabilities -->
+<!-- test: cmd/ze/hub/managed_owner_relay_test.go TestRelayGrantPublication -->
 
 **The class.** The operator of the hub types `run` or `operate` before the
 command. The class can only take away from what the profile allows:

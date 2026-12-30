@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -53,6 +54,16 @@ type RelayDaemon struct {
 	// asks no RADIUS or TACACS+ server. It MUST answer nil until the daemon
 	// accepted its local users and profiles (AdmitRelayCommand).
 	LocalAuthorizer func() aaa.Authorizer
+	// Audit answers the daemon's audit recorder for command.relay entries, or
+	// nil when audit recording is not wired.
+	Audit func() audit.Recorder
+}
+
+func (d *RelayDaemon) auditRecorder() audit.Recorder {
+	if d.Audit == nil {
+		return nil
+	}
+	return d.Audit()
 }
 
 // dispatcher answers the dispatcher that judges a line, or nil when the daemon
@@ -112,9 +123,9 @@ type relaySession struct {
 	// use it.
 	unregister []func()
 
-	replies   chan relayReply
-	withdrawn chan *relayOperation
-	done      chan struct{} // closed when control returned
+	replies  chan relayReply
+	stopping chan *relayOperation
+	done     chan struct{} // closed when control returned
 
 	mu sync.Mutex
 	// running holds each command that was admitted and whose worker is not done
@@ -139,6 +150,16 @@ type relayReply struct {
 	stopped *relayOperation
 	// due is when stopped is ended for the hub if it did not stop.
 	due time.Time
+	// audit records an admission refusal when this reply is written.
+	audit *relayAdmissionAudit
+}
+
+type relayAdmissionAudit struct {
+	id      uint64
+	actor   string
+	class   fleet.RelayClass
+	outcome string
+	reason  string
 }
 
 // startRelaySession serves relay-command and relay-cancel on mc for a client that
@@ -156,7 +177,7 @@ func startRelaySession(ctx context.Context, mc *rpc.MuxConn, cfg *ClientConfig, 
 		client: cfg.Name, hub: hub,
 		lineBound: cfg.pingBound(),
 		replies:   make(chan relayReply, relayReplyQueue),
-		withdrawn: make(chan *relayOperation, relaySlots),
+		stopping:  make(chan *relayOperation, 2*relaySlots),
 		done:      make(chan struct{}),
 		running:   make(map[uint64]*relayOperation, relaySlots),
 	}
@@ -232,26 +253,65 @@ func (s *relaySession) awaitOperations() []*relayOperation {
 // that one bad command costs the hub no other.
 func (s *relaySession) admit(req *rpc.Request) error {
 	if len(req.Params) > fleet.RelayFrameBytesMax {
-		return s.refuse(req.ID, relayMessageUnreadable(errRelayMessageTooLong))
+		return s.refuse(req.ID, relayMessageUnreadable(errRelayMessageTooLong), &relayAdmissionAudit{
+			id:      req.ID,
+			outcome: audit.OutcomeError,
+			reason:  "message exceeded frame size limit",
+		})
 	}
 	op := &relayOperation{requestID: req.ID, session: s}
 	if err := json.Unmarshal(req.Params, &op.request); err != nil {
-		return s.refuse(req.ID, relayMessageUnreadable(err))
+		return s.refuse(req.ID, relayMessageUnreadable(err), &relayAdmissionAudit{
+			id:      req.ID,
+			outcome: audit.OutcomeError,
+			reason:  "message unreadable",
+		})
 	}
 	if err := op.request.Validate(); err != nil {
-		return s.refuse(req.ID, relayMessageUnreadable(err))
+		auditID := op.request.ID
+		if auditID == 0 {
+			auditID = req.ID
+		}
+		return s.refuse(req.ID, relayMessageUnreadable(err), &relayAdmissionAudit{
+			id:      auditID,
+			actor:   op.request.Actor,
+			class:   op.request.Class,
+			outcome: audit.OutcomeError,
+			reason:  "request invalid",
+		})
 	}
 	if s.pool == nil {
-		return s.refuse(req.ID, relayNotReady())
+		return s.refuse(req.ID, relayNotReady(), &relayAdmissionAudit{
+			id:      op.request.ID,
+			actor:   op.request.Actor,
+			class:   op.request.Class,
+			outcome: audit.OutcomeDenied,
+			reason:  "relay not ready",
+		})
 	}
 	op.ctx, op.cancel = context.WithCancelCause(s.ctx)
 	if !s.begin(op) {
 		op.cancel(nil)
-		return s.refuse(req.ID, relayIdentifierInUse(op.request.ID))
+		return s.refuse(req.ID, relayIdentifierInUse(op.request.ID), &relayAdmissionAudit{
+			id:      op.request.ID,
+			actor:   op.request.Actor,
+			class:   op.request.Class,
+			outcome: audit.OutcomeError,
+			reason:  "operation identifier already in use",
+		})
 	}
+	op.startDeadline(op.request.Remaining())
 	if accepted, held := s.pool.submit(op); !accepted {
-		op.leave()
-		return s.refuse(req.ID, relayBusy(held))
+		op.stopDeadline()
+		op.cancel(nil)
+		s.leave(op)
+		return s.refuse(req.ID, relayBusy(held), &relayAdmissionAudit{
+			id:      op.request.ID,
+			actor:   op.request.Actor,
+			class:   op.request.Class,
+			outcome: audit.OutcomeDenied,
+			reason:  "relay slots busy",
+		})
 	}
 	return nil
 }
@@ -295,8 +355,8 @@ func (s *relaySession) cancelOperation(id uint64) *relayOperation {
 	return op
 }
 
-func (s *relaySession) refuse(requestID uint64, reason *opererr.Error) error {
-	return s.queue(&relayReply{requestID: requestID, refusal: reason})
+func (s *relaySession) refuse(requestID uint64, reason *opererr.Error, adm *relayAdmissionAudit) error {
+	return s.queue(&relayReply{requestID: requestID, refusal: reason, audit: adm})
 }
 
 // queue hands an answer to the control worker. Its error closes the connection.
@@ -309,9 +369,10 @@ func (s *relaySession) queue(reply *relayReply) error {
 	}
 }
 
-// watchWithdrawn schedules stop-grace abandonment for a command canceled by a
-// configuration reload without blocking or touching the hub reply queue.
-func (s *relaySession) watchWithdrawn(op *relayOperation) {
+// watchStopped schedules stop-grace abandonment for a command canceled by a
+// configuration reload or its operation deadline without blocking or touching
+// the hub reply queue.
+func (s *relaySession) watchStopped(op *relayOperation) {
 	if s == nil {
 		return
 	}
@@ -319,7 +380,7 @@ func (s *relaySession) watchWithdrawn(op *relayOperation) {
 		return
 	}
 	select {
-	case s.withdrawn <- op:
+	case s.stopping <- op:
 	default:
 	}
 }
@@ -378,7 +439,7 @@ func (s *relaySession) control() {
 			if reply.stopped != nil {
 				stopping = append(stopping, reply)
 			}
-		case op := <-s.withdrawn:
+		case op := <-s.stopping:
 			if op != nil && !op.ended() {
 				stopping = append(stopping, relayReply{stopped: op, due: time.Now().Add(s.pool.stopGrace)})
 			}
@@ -402,6 +463,10 @@ func notEnded(stopping []relayReply) []relayReply {
 
 // writeReply writes one answer of the control worker.
 func (s *relaySession) writeReply(reply *relayReply) {
+	if reply.audit != nil {
+		recordDeviceRelayAudit(s.daemon.auditRecorder(), s.hub, reply.audit.id, reply.audit.actor,
+			reply.audit.class, "", "", reply.audit.outcome, reply.audit.reason)
+	}
 	if reply.refusal != nil {
 		s.answerRefusal(reply.requestID, reply.refusal)
 		return
@@ -495,27 +560,46 @@ func (s *relaySession) reportUnsent(err error) {
 func (s *relaySession) execute(op *relayOperation) *plugin.Response {
 	request := &op.request
 	grant := s.grant()
+	profile, _ := grant.Profile()
+	op.setProfile(profile)
 	// Before the kind: a device that grants nothing says so whatever it is asked.
 	if refusal := grant.refusal(); refusal != nil {
+		op.setAuditResult(audit.OutcomeDenied, "no relay grant")
 		return plugin.OperatorErrorResponse(refusal)
 	}
 	switch request.Kind {
 	case fleet.RelayKindRun:
 	case fleet.RelayKindMonitor, fleet.RelayKindComplete, fleet.RelayKindHelp, fleet.RelayKindUnspecified:
+		op.setAuditResult(audit.OutcomeDenied, "relay kind not served")
 		return plugin.OperatorErrorResponse(relayKindNotServed())
 	default: // the kind arrives from the hub, so the set is open
+		op.setAuditResult(audit.OutcomeDenied, "relay kind not served")
 		return plugin.OperatorErrorResponse(relayKindNotServed())
 	}
 	admitted, refusal := AdmitRelayCommand(&RelayRequest{
 		Line: request.Command, Class: relayClassOf(request.Class), Client: s.client, HubAddress: s.hub,
 	}, grant, s.daemon.localAuthorizer(), s.daemon.dispatcher())
 	if refusal != nil {
+		op.setAuditResult(audit.OutcomeDenied, "command refused before dispatch")
 		return plugin.OperatorErrorResponse(refusal)
 	}
 	op.setCommandName(admitted.registeredName())
 	ctx := plugindispatch.WithInvocationWatch(op.ctx, &op.slot.watch)
 	resp, err := s.daemon.Dispatch(ctx, admitted.Caller(), request.Command)
-	return op.stoppedAnswer(relayAnswer(admitted, resp, err), err)
+	answered := relayAnswer(admitted, resp, err)
+	if err != nil {
+		switch {
+		case admitted.limitRefusal(err) != nil:
+			op.setAuditResult(audit.OutcomeDenied, "class limit refused")
+		case isUnauthorized(err):
+			op.setAuditResult(audit.OutcomeDenied, "profile denied")
+		default:
+			op.setAuditResult(audit.OutcomeError, "command failed")
+		}
+	} else if relayFailed(answered) {
+		op.setAuditResult(audit.OutcomeError, "command failed")
+	}
+	return op.stoppedAnswer(answered, err)
 }
 
 // relayClassOf answers the limit a class of the wire stands for. A word this

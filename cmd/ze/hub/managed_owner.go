@@ -77,9 +77,10 @@ type managedClientOwner struct {
 	// immediately when relay-profile changes without blocking.
 	wakePing chan struct{}
 	// grant tracks the last known relay grant so reload knows whether a profile
-	// was changed or removed. Guarded by mu alongside grantKnown.
+	// was changed or removed. Guarded by mu alongside grantKnown and grantOrder.
 	grant      managed.RelayGrant
 	grantKnown bool
+	grantOrder uint64
 	// relayPool runs the commands the hub sends, for every client this owner
 	// starts. The first start makes it, so a daemon that starts no client has no
 	// worker, and a client started again gets no slot a command still holds.
@@ -386,17 +387,32 @@ func (o *managedClientOwner) initGrant(tree *zeconfig.Tree) {
 // commands whose grant was changed or withdrawn (AC-16), and wakes the client's
 // heartbeat loop immediately when the granted profile changed.
 func (o *managedClientOwner) onReload(tree *zeconfig.Tree) {
+	o.publishGrant(tree, 0)
+}
+
+// publishGrant records tree's relay grant if order is zero or newer than any
+// already published order, cancels running hub commands whose grant was changed
+// or withdrawn, and wakes the heartbeat loop immediately when the grant changed.
+// Locks only o.mu so reload tail publication completes even when o.op is held.
+func (o *managedClientOwner) publishGrant(tree *zeconfig.Tree, order uint64) bool {
 	if o == nil {
-		return
+		return false
 	}
 	next := managed.RelayGrantOf(tree)
-	lastRelayGrant.Store(&resolvedRelayGrant{tree: tree, grant: next})
 
 	o.mu.Lock()
+	if order > 0 && order <= o.grantOrder {
+		o.mu.Unlock()
+		return false
+	}
+	if order > o.grantOrder {
+		o.grantOrder = order
+	}
 	prevProfile, prevGranted := o.grant.Profile()
 	wasKnown := o.grantKnown
 	o.grant = next
 	o.grantKnown = true
+	lastRelayGrant.Store(&resolvedRelayGrant{tree: tree, grant: next, order: o.grantOrder})
 	pool := o.relayPool
 	o.mu.Unlock()
 
@@ -410,6 +426,7 @@ func (o *managedClientOwner) onReload(tree *zeconfig.Tree) {
 		default:
 		}
 	}
+	return true
 }
 
 // shutdown is a stop for a daemon that is stopping: the client is ended and

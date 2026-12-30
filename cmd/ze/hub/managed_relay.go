@@ -13,17 +13,25 @@ import (
 	"github.com/ze-software/ze/internal/component/managed"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/audit"
 )
 
 // wireManagedRelay lends client what it needs to run a command its hub sends:
 // the grant of the running configuration, the dispatcher every surface of the
-// daemon uses, and the authorizer of the device's own users.
+// daemon uses, the authorizer of the device's own users, and the audit
+// recorder for command.relay entries.
 func wireManagedRelay(client *managed.ClientConfig, server *pluginserver.Server) {
 	client.RelayGrant = liveRelayGrant
 	client.Relay = managed.RelayDaemon{
 		Dispatcher:      server.Dispatcher,
 		Dispatch:        serverDispatcher(server, managedhub.RelaySurface),
 		LocalAuthorizer: relayLocalAuthorizer,
+		Audit: func() audit.Recorder {
+			if d := server.Dispatcher(); d != nil {
+				return d.AuditRecorder()
+			}
+			return nil
+		},
 	}
 }
 
@@ -31,6 +39,7 @@ func wireManagedRelay(client *managed.ClientConfig, server *pluginserver.Server)
 type resolvedRelayGrant struct {
 	tree  *zeconfig.Tree
 	grant managed.RelayGrant
+	order uint64
 }
 
 // lastRelayGrant keeps the grant of the configuration that was asked last. Each

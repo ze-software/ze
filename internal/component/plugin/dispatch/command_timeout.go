@@ -290,7 +290,7 @@ func (d *Dispatcher) invokeHandlerBounded(handoff *lineHandoff, ctx *CommandCont
 
 	select {
 	case res := <-call.done:
-		cancelAfterWalk(res.resp, cancel)
+		cancelAfterWalk(res.resp, timedCtx, watch, cancel)
 		return res.resp, res.err
 	case <-timedCtx.Done():
 	}
@@ -395,7 +395,7 @@ func hungLimitProblem(cmdName, opID string) string {
 //
 // resp keeps its identity, because a streamed plugin answer completes the very
 // response it was handed in when its walk ends (streamedPluginResponse).
-func cancelAfterWalk(resp *plugin.Response, cancel context.CancelFunc) {
+func cancelAfterWalk(resp *plugin.Response, timedCtx context.Context, watch *InvocationWatch, cancel context.CancelFunc) {
 	if resp == nil {
 		cancel()
 		return
@@ -412,6 +412,7 @@ func cancelAfterWalk(resp *plugin.Response, cancel context.CancelFunc) {
 	walk := records.Rows
 	records.Rows = func(yield func(rpc.RowRecord) bool) {
 		defer cancel()
+		defer watch.noteExpiry(timedCtx)
 		walk(yield)
 	}
 	resp.Data = records

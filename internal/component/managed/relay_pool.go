@@ -169,7 +169,7 @@ func (p *RelayPool) CancelWithdrawn() {
 			continue
 		}
 		op.cancel(errRelayGrantWithdrawn)
-		op.session.watchWithdrawn(op)
+		op.session.watchStopped(op)
 	}
 }
 

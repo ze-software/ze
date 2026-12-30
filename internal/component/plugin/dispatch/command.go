@@ -956,6 +956,11 @@ func (d *Dispatcher) SetAuditRecorder(recorder audit.Recorder) {
 	d.audit = recorder
 }
 
+// AuditRecorder returns the structured audit recorder configured on the dispatcher.
+func (d *Dispatcher) AuditRecorder() audit.Recorder {
+	return d.audit
+}
+
 // Subsystems returns the subsystem router.
 func (d *Dispatcher) Subsystems() SubsystemRouter {
 	return d.subsystems

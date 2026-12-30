@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,9 @@ import (
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/component/plugin/ipc"
+	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -553,6 +557,182 @@ func TestRelayAdmissionAndCancel(t *testing.T) {
 		release()
 		assert.Equal(t, relayed{records: 1}, <-answer)
 	})
+
+	// MUTATION: drop op.startDeadline from admit: a command whose hub deadline
+	// passed runs on until the session ends or the handler returns.
+	t.Run("device operation deadline ends the command and keeps the session", func(t *testing.T) {
+		device, entered, _ := waits(t)
+		hub, _ := relayHubSession(t, admin(t), device.daemon(), newShortGracePool(t))
+		req := relayAsk(1, fleet.RelayClassRead, "show relaywait")
+		req.RemainingMilliseconds = 40
+		gotCh := make(chan relayed, 1)
+		go func() {
+			gotCh <- askRelay(t.Context(), hub, req)
+		}()
+		<-entered
+		got := <-gotCh
+		assert.Contains(t, got.message, "reached its time limit")
+		assert.Contains(t, got.message, "40ms")
+		assert.Equal(t, relayed{records: 1}, askRelay(t.Context(), hub, relayAsk(2, fleet.RelayClassRead, relayTestRead)), "the session stayed open")
+	})
+}
+
+func adminRelayGrant(t *testing.T) func() RelayGrant {
+	t.Helper()
+	grant := grantOf(t, "admin", "admin")
+	return func() RelayGrant { return grant }
+}
+
+// TestRelayAnswerBounds covers the output byte caps and typed failure
+// propagation on the device relay path.
+//
+// VALIDATES: spec-fleet-9 AC-7 on the device -- cumulative output past
+// RelayOutputBytesMax (4 MiB) preserves earlier records and stops the command
+// cleanly while keeping the session open; a single line past RelayFrameBytesMax
+// (1 MiB) fails that command alone; and an operation-level error propagates.
+func TestRelayAnswerBounds(t *testing.T) {
+	t.Run("cumulative output past 4 MiB keeps earlier records and stops cleanly", func(t *testing.T) {
+		device := newRelayDevice(t)
+		// 300 > AnswerBufferThreshold (256) so rows stream instead of buffering
+		// into one document; 257 * 15 KiB = 3.85 MiB < 4 MiB, 300 * 15 KiB = 4.5 MiB > 4 MiB.
+		payload := rpc.RawRow(`{"data":"` + strings.Repeat("b", 15_000) + `"}`)
+		device.serve(t, "show relay4m", func(context.Context) (*plugin.Response, error) {
+			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Records{
+				Key: "rows",
+				Rows: func(yield func(rpc.RowRecord) bool) {
+					for range 300 {
+						if !yield(rpc.RowRecord{Item: payload}) {
+							return
+						}
+					}
+				},
+			}}, nil
+		})
+		hub, _ := relayHubSession(t, adminRelayGrant(t), device.daemon(), newTestRelayPool(t))
+		got := askRelay(t.Context(), hub, relayAsk(1, fleet.RelayClassRead, "show relay4m"))
+		assert.GreaterOrEqual(t, got.records, rpc.AnswerBufferThreshold+1, "earlier records before the 4 MiB cap were delivered")
+		assert.Less(t, got.records, 300, "stream stopped before writing all 4.5 MiB")
+		require.NoError(t, got.err)
+		assert.Contains(t, got.message, "4 MiB")
+		assert.Equal(t, relayed{records: 1}, askRelay(t.Context(), hub, relayAsk(2, fleet.RelayClassRead, relayTestRead)), "the session stayed open")
+	})
+
+	t.Run("single frame past 1 MiB fails the command and propagates refusal", func(t *testing.T) {
+		device := newRelayDevice(t)
+		big := strings.Repeat("x", fleet.RelayFrameBytesMax+512)
+		device.serve(t, "show relayframe", func(context.Context) (*plugin.Response, error) {
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"big": big}), nil
+		})
+		hub, _ := relayHubSession(t, adminRelayGrant(t), device.daemon(), newTestRelayPool(t))
+		message := relayMessage(t, hub, relayAsk(1, fleet.RelayClassRead, "show relayframe"))
+		assert.Contains(t, message, "the hub takes at most ")
+		assert.Equal(t, relayed{records: 1}, askRelay(t.Context(), hub, relayAsk(2, fleet.RelayClassRead, relayTestRead)))
+	})
+}
+
+// TestRelayDispatcherLimit verifies that when a builtin handler limit or plugin
+// declared limit expires below the relay deadline, the device answers naming
+// that limit, preserves already-sent streamed rows, and tracks hung slots.
+//
+// VALIDATES: spec-fleet-9 AC-7, AC-25.
+func TestRelayDispatcherLimit(t *testing.T) {
+	t.Run("handler returning at dispatcher limit names the limit", func(t *testing.T) {
+		device := newRelayDevice(t)
+		device.dispatcher.SetHandlerTimeout(30 * time.Millisecond)
+		device.serve(t, "show relaycoop", func(ctx context.Context) (*plugin.Response, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+		pool := newShortGracePool(t)
+		hub, _ := relayHubSession(t, adminRelayGrant(t), device.daemon(), pool)
+		msg := relayMessage(t, hub, relayAsk(1, fleet.RelayClassRead, "show relaycoop"))
+		assert.Contains(t, msg, "handler limit")
+		assert.Contains(t, msg, "30ms")
+		assert.Zero(t, pool.Held(), "a cooperative handler releases its slot")
+	})
+
+	t.Run("handler ignoring dispatcher limit names the limit and holds a slot until returned", func(t *testing.T) {
+		device := newSlowDevice(t)
+		device.dispatcher.SetHandlerTimeout(30 * time.Millisecond)
+		pool := newShortGracePool(t)
+		hub, _ := relayHubSession(t, adminRelayGrant(t), device.daemon(), pool)
+		gotCh := make(chan relayed, 1)
+		go func() {
+			gotCh <- askRelay(t.Context(), hub, relayAsk(1, fleet.RelayClassRead, relayTestSlow))
+		}()
+		device.awaitSlowCommands(t, 1)
+		got := <-gotCh
+		assert.Contains(t, got.message, "handler limit")
+		assert.Contains(t, got.message, "30ms")
+		assert.Contains(t, got.message, "has not stopped")
+		require.Equal(t, 1, pool.Held())
+
+		device.release()
+		require.Eventually(t, func() bool {
+			return pool.Held() == 0
+		}, holdWait, 10*time.Millisecond)
+	})
+
+	t.Run("streamed rows already sent are kept and cut when handler limit fires mid-walk", func(t *testing.T) {
+		device := newRelayDevice(t)
+		device.dispatcher.SetHandlerTimeout(60 * time.Millisecond)
+		row := rpc.RowRecord{Item: rpc.RawRow(`{"row":1}`)}
+		device.serve(t, "show relaystreamlimit", func(ctx context.Context) (*plugin.Response, error) {
+			return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Records{
+				Key: "rows",
+				Rows: func(yield func(rpc.RowRecord) bool) {
+					for range rpc.AnswerBufferThreshold + 2 {
+						if !yield(row) {
+							return
+						}
+					}
+					<-ctx.Done()
+				},
+			}}, nil
+		})
+		hub, _ := relayHubSession(t, adminRelayGrant(t), device.daemon(), newShortGracePool(t))
+		got := askRelay(t.Context(), hub, relayAsk(1, fleet.RelayClassRead, "show relaystreamlimit"))
+		assert.GreaterOrEqual(t, got.records, rpc.AnswerBufferThreshold+2)
+		require.NoError(t, got.err)
+		assert.Contains(t, got.message, "handler limit")
+		assert.Contains(t, got.message, "60ms")
+	})
+
+	t.Run("plugin declared limit names the plugin and its limit", func(t *testing.T) {
+		device := newRelayDevice(t)
+		device.dispatcher.SetHandlerTimeout(5 * time.Second)
+		engineSide, pluginSide := net.Pipe()
+		t.Cleanup(func() { _ = engineSide.Close() })
+		t.Cleanup(func() { _ = pluginSide.Close() })
+		mux := rpc.NewMuxConn(rpc.NewConn(engineSide, engineSide))
+		t.Cleanup(func() { _ = mux.Close() })
+		pconn := ipc.NewMuxPluginConn(mux)
+		bridge := rpc.NewDirectBridge()
+		t.Cleanup(bridge.CloseCallbacks)
+		bridge.SetReady()
+		pconn.SetBridge(bridge)
+
+		const testPluginName = "plug-limit-test"
+		const testPluginLimit = 30 * time.Millisecond
+		proc := process.NewProcess(plugin.PluginConfig{Name: testPluginName})
+		proc.SetConn(pconn)
+		proc.SetRunning(true)
+		cmd := &plugindispatch.RegisteredCommand{
+			Name:    "show plugin slow",
+			Timeout: testPluginLimit,
+			Process: proc,
+		}
+		require.NoError(t, device.dispatcher.RegisterWithOptions("show relayplugin",
+			func(ctx *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+				return device.dispatcher.RouteToProcess(ctx, cmd, nil, "*")
+			}, "test plugin proxy", plugindispatch.RegisterOptions{ReadOnly: true}))
+
+		pool := newShortGracePool(t)
+		hub, _ := relayHubSession(t, adminRelayGrant(t), device.daemon(), pool)
+		msg := relayMessage(t, hub, relayAsk(1, fleet.RelayClassRead, "show relayplugin"))
+		assert.Contains(t, msg, testPluginName)
+		assert.Contains(t, msg, testPluginLimit.String())
+	})
 }
 
 // TestRelayAuditAndCapabilities covers what a device states of the relay, and
@@ -638,5 +818,67 @@ func TestRelayAuditAndCapabilities(t *testing.T) {
 		require.Len(t, observed, 1)
 		assert.Equal(t, "absent", observed[0].Device)
 		assert.Equal(t, "Device absent lets its hub run no command", observed[0].Summary)
+	})
+
+	// MUTATION: omit command.relay auditing or record raw command arguments in Detail.
+	t.Run("device records command.relay audit entries without command arguments", func(t *testing.T) {
+		memAudit, err := audit.NewMemory(audit.DefaultMaxEntries)
+		require.NoError(t, err)
+		device := newRelayDevice(t)
+		daemon := device.daemon()
+		daemon.Audit = func() audit.Recorder { return memAudit }
+		const secretArg = "super-secret-arg-do-not-audit"
+
+		grantActive := grantOf(t, "admin", "admin")
+		grantReadOnly := grantOf(t, "read-only", "admin", "read-only")
+		grantEmpty := RelayGrantOf(nil)
+		var grantPtr atomic.Pointer[RelayGrant]
+		grantPtr.Store(&grantActive)
+
+		hub, _ := relayHubSession(t, func() RelayGrant { return *grantPtr.Load() }, daemon, newShortGracePool(t))
+
+		// 101: Success under admin grant.
+		assert.Equal(t, relayed{records: 1}, askRelay(t.Context(), hub, relayAsk(101, fleet.RelayClassRead, relayTestRead)))
+
+		// 102: Class denial (mutating command sent with RelayClassRead).
+		_ = relayMessage(t, hub, relayAsk(102, fleet.RelayClassRead, relayTestWrite))
+
+		// 103: Bad quotes (refused before dispatch, secretArg must never appear in audit).
+		_ = relayMessage(t, hub, fleet.RelayCommandRequest{
+			ID: 103, Kind: fleet.RelayKindRun, Class: fleet.RelayClassRead, Actor: "carol",
+			Command: `show "` + secretArg, RemainingMilliseconds: 5000,
+		})
+
+		// 104: Admission refusal (empty command).
+		_ = relayMessage(t, hub, fleet.RelayCommandRequest{
+			ID: 104, Kind: fleet.RelayKindRun, Class: fleet.RelayClassRead, Actor: "dave",
+			Command: "", RemainingMilliseconds: 5000,
+		})
+
+		// 105: Profile denial (mutating command under read-only grant).
+		grantPtr.Store(&grantReadOnly)
+		_ = relayMessage(t, hub, relayAsk(105, fleet.RelayClassOperate, relayTestWrite))
+
+		// 106: No grant refusal.
+		grantPtr.Store(&grantEmpty)
+		_ = relayMessage(t, hub, relayAsk(106, fleet.RelayClassRead, relayTestRead))
+
+		entries := memAudit.Query(audit.Filter{Action: audit.ActionCommandRelay})
+		require.Len(t, entries, 6)
+		for _, entry := range entries {
+			assert.Equal(t, managedhub.RelaySurface, entry.Surface)
+			assert.Equal(t, audit.ActionCommandRelay, entry.Action)
+			assert.NotContains(t, entry.Detail, secretArg, "audit detail must never retain command arguments")
+		}
+		byOp := make(map[string]audit.Entry, len(entries))
+		for _, e := range entries {
+			byOp[e.OpID] = e
+		}
+		assert.Equal(t, audit.OutcomeSuccess, byOp["101"].Outcome)
+		assert.Equal(t, audit.OutcomeDenied, byOp["102"].Outcome)
+		assert.Equal(t, audit.OutcomeDenied, byOp["103"].Outcome)
+		assert.Equal(t, audit.OutcomeError, byOp["104"].Outcome)
+		assert.Equal(t, audit.OutcomeDenied, byOp["105"].Outcome)
+		assert.Equal(t, audit.OutcomeDenied, byOp["106"].Outcome)
 	})
 }
