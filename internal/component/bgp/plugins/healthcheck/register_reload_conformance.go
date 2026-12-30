@@ -39,13 +39,26 @@ const (
 	conformanceHCCBBye          = "ze-plugin-callback:bye"
 	conformanceHCCmdBinTrue     = "/bin/true"
 	conformanceHCTimeout        = 5 * time.Second
+
+	hcBoolTrue          = "true"
+	hcKeyHealthcheck    = "healthcheck"
+	hcKeyProbe          = "probe"
+	hcKeyGroup          = "group"
+	hcKeyCommand        = "command"
+	hcKeyInterval       = "interval"
+	hcKeyRise           = "rise"
+	hcKeyFall           = "fall"
+	hcKeyUpMetric       = "up-metric"
+	hcKeyDownMetric     = "down-metric"
+	hcKeyDisabledMetric = "disabled-metric"
+	hcKeyDisable        = "disable"
 )
 
 func init() {
 	if err := registry.RegisterReloadConformance(conformanceHCPluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newConformanceHarness()
+			return newConformanceHarness(), nil
 		},
 	}); err != nil {
 		panic("BUG: " + conformanceHCPluginName + ": register reload conformance: " + err.Error())
@@ -55,18 +68,18 @@ func init() {
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootBGP: map[string]any{
-			"healthcheck": map[string]any{
-				"probe": map[string]any{
+			hcKeyHealthcheck: map[string]any{
+				hcKeyProbe: map[string]any{
 					"probe-a": map[string]any{
-						"group":           "svc-a",
-						"command":         conformanceHCCmdBinTrue,
-						"interval":        "3600",
-						"rise":            "2",
-						"fall":            "3",
-						"up-metric":       "100",
-						"down-metric":     "1000",
-						"disabled-metric": "500",
-						"disable":         "true",
+						hcKeyGroup:          "svc-a",
+						hcKeyCommand:        conformanceHCCmdBinTrue,
+						hcKeyInterval:       "3600",
+						hcKeyRise:           "2",
+						hcKeyFall:           "3",
+						hcKeyUpMetric:       "100",
+						hcKeyDownMetric:     "1000",
+						hcKeyDisabledMetric: "500",
+						hcKeyDisable:        hcBoolTrue,
 					},
 				},
 			},
@@ -74,29 +87,29 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		configRootBGP: map[string]any{
-			"healthcheck": map[string]any{
-				"probe": map[string]any{
+			hcKeyHealthcheck: map[string]any{
+				hcKeyProbe: map[string]any{
 					"probe-a": map[string]any{
-						"group":           "svc-a",
-						"command":         conformanceHCCmdBinTrue,
-						"interval":        "3600",
-						"rise":            "2",
-						"fall":            "3",
-						"up-metric":       "150",
-						"down-metric":     "1000",
-						"disabled-metric": "500",
-						"disable":         "true",
+						hcKeyGroup:          "svc-a",
+						hcKeyCommand:        conformanceHCCmdBinTrue,
+						hcKeyInterval:       "3600",
+						hcKeyRise:           "2",
+						hcKeyFall:           "3",
+						hcKeyUpMetric:       "150",
+						hcKeyDownMetric:     "1000",
+						hcKeyDisabledMetric: "500",
+						hcKeyDisable:        hcBoolTrue,
 					},
 					"probe-b": map[string]any{
-						"group":           "svc-b",
-						"command":         conformanceHCCmdBinTrue,
-						"interval":        "3600",
-						"rise":            "1",
-						"fall":            "2",
-						"up-metric":       "200",
-						"down-metric":     "1200",
-						"disabled-metric": "600",
-						"disable":         "true",
+						hcKeyGroup:          "svc-b",
+						hcKeyCommand:        conformanceHCCmdBinTrue,
+						hcKeyInterval:       "3600",
+						hcKeyRise:           "1",
+						hcKeyFall:           "2",
+						hcKeyUpMetric:       "200",
+						hcKeyDownMetric:     "1200",
+						hcKeyDisabledMetric: "600",
+						hcKeyDisable:        hcBoolTrue,
 					},
 				},
 			},
@@ -129,7 +142,7 @@ type conformanceHarness struct {
 	closeErr   error
 }
 
-func newConformanceHarness() (*conformanceHarness, error) {
+func newConformanceHarness() *conformanceHarness {
 	sdk.HostOwnsSignals()
 	engineEnd, pluginEnd := net.Pipe()
 	h := &conformanceHarness{
@@ -140,7 +153,7 @@ func newConformanceHarness() (*conformanceHarness, error) {
 		serveDone:  make(chan struct{}),
 	}
 	go h.runPlugin()
-	return h, nil
+	return h
 }
 
 func (h *conformanceHarness) runPlugin() {

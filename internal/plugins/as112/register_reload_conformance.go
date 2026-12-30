@@ -22,32 +22,41 @@ func init() {
 	}
 }
 
+const (
+	as112FieldEnabled       = "enabled"
+	as112FieldAddressFamily = "address-family"
+	as112FieldHostname      = "hostname"
+	as112FieldFacility      = "facility"
+	as112FieldLocation      = "location"
+	as112BoolFalse          = "false"
+)
+
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootService: map[string]any{
 			"as112": map[string]any{
-				"enabled":        "false",
-				"address-family": addressFamilyIPv4Only,
-				"hostname":       "as112-a.example",
-				"facility":       "lon1",
-				"location":       "London",
-				"asn":            "64512",
-				"community":      []string{"64512:100"},
-				"watchdog":       "true",
+				as112FieldEnabled:       as112BoolFalse,
+				as112FieldAddressFamily: addressFamilyIPv4Only,
+				as112FieldHostname:      "as112-a.example",
+				as112FieldFacility:      "lon1",
+				as112FieldLocation:      "London",
+				"asn":                   "64512",
+				"community":             []string{"64512:100"},
+				"watchdog":              configValueTrue,
 			},
 		},
 	}
 	treeB = map[string]any{
 		configRootService: map[string]any{
 			"as112": map[string]any{
-				"enabled":        "false",
-				"address-family": addressFamilyIPv6Only,
-				"hostname":       "as112-b.example",
-				"facility":       "fra1",
-				"location":       "Frankfurt",
-				"asn":            "64513",
-				"community":      []string{"64513:200"},
-				"watchdog":       "false",
+				as112FieldEnabled:       as112BoolFalse,
+				as112FieldAddressFamily: addressFamilyIPv6Only,
+				as112FieldHostname:      "as112-b.example",
+				as112FieldFacility:      "fra1",
+				as112FieldLocation:      "Frankfurt",
+				"asn":                   "64513",
+				"community":             []string{"64513:200"},
+				"watchdog":              as112BoolFalse,
 			},
 		},
 	}

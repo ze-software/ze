@@ -546,7 +546,7 @@ func readWatchdogNLRI(name string, fields map[string]any) (nlriconfig.Route, err
 func formatUnknownFamilyRouteDesc(name string, fields map[string]any) string {
 	var tb textbuf.Buffer
 	tb.Str(name)
-	for _, leaf := range []string{"ipv4-prefix", "ipv6-prefix"} {
+	for _, leaf := range []string{watchdogKeyIPv4Prefix, "ipv6-prefix"} {
 		for _, prefix := range configvalue.LeafList(fields[leaf]) {
 			tb.Byte(' ').Str(prefix)
 		}

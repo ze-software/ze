@@ -106,7 +106,7 @@ func parseConfigMap(root map[string]any, groups policygroup.Lookup) (imageConfig
 	}
 
 	if v, ok := imgMap["enabled"].(string); ok {
-		cfg.Enabled = v == "true"
+		cfg.Enabled = v == imageConfigBoolTrue
 	}
 
 	switch v := imgMap["listen-interface"].(type) {

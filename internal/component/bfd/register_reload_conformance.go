@@ -31,13 +31,20 @@ const (
 	callbackConfigCommitted      = "ze-plugin-callback:config-committed"
 	conformancePipeTimeout       = 5 * time.Second
 	conformanceReadyPollInterval = time.Millisecond
+
+	bfdBoolTrue         = "true"
+	bfdBoolFalse        = "false"
+	bfdKeyDetectMult    = "detect-multiplier"
+	bfdKeyDesiredMinTx  = "desired-min-tx"
+	bfdKeyRequiredMinRx = "required-min-rx"
+	bfdKeyPassive       = "passive"
 )
 
 func init() {
 	err := registry.RegisterReloadConformance(pluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newBFDConformanceHarness()
+			return newBFDConformanceHarness(), nil
 		},
 	})
 	if err != nil {
@@ -48,32 +55,32 @@ func init() {
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRoot: map[string]any{
-			"enabled": "true",
+			"enabled": bfdBoolTrue,
 			"profile": map[string]any{
 				"fast": map[string]any{
-					"detect-multiplier": "3",
-					"desired-min-tx":    "100000",
-					"required-min-rx":   "100000",
-					"passive":           "false",
+					bfdKeyDetectMult:    "3",
+					bfdKeyDesiredMinTx:  "100000",
+					bfdKeyRequiredMinRx: "100000",
+					bfdKeyPassive:       bfdBoolFalse,
 				},
 			},
 		},
 	}
 	treeB = map[string]any{
 		configRoot: map[string]any{
-			"enabled": "true",
+			"enabled": bfdBoolTrue,
 			"profile": map[string]any{
 				"fast": map[string]any{
-					"detect-multiplier": "5",
-					"desired-min-tx":    "250000",
-					"required-min-rx":   "250000",
-					"passive":           "true",
+					bfdKeyDetectMult:    "5",
+					bfdKeyDesiredMinTx:  "250000",
+					bfdKeyRequiredMinRx: "250000",
+					bfdKeyPassive:       bfdBoolTrue,
 				},
 				"slow": map[string]any{
-					"detect-multiplier": "4",
-					"desired-min-tx":    "500000",
-					"required-min-rx":   "500000",
-					"passive":           "false",
+					bfdKeyDetectMult:    "4",
+					bfdKeyDesiredMinTx:  "500000",
+					bfdKeyRequiredMinRx: "500000",
+					bfdKeyPassive:       bfdBoolFalse,
 				},
 			},
 		},
@@ -103,7 +110,7 @@ type bfdConformanceHarness struct {
 	closeErr  error
 }
 
-func newBFDConformanceHarness() (*bfdConformanceHarness, error) {
+func newBFDConformanceHarness() *bfdConformanceHarness {
 	savedSvc := api.GetService()
 	savedCap := api.RawCaptureProvider()
 	savedBus := eventBus.Load()
@@ -124,7 +131,7 @@ func newBFDConformanceHarness() (*bfdConformanceHarness, error) {
 		savedBus:  savedBus,
 	}
 	go h.runEngine(rpc.NewBridgedConn(pluginEnd, h.bridge), h.done)
-	return h, nil
+	return h
 }
 
 func (h *bfdConformanceHarness) runEngine(conn net.Conn, done chan<- int) {

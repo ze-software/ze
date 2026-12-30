@@ -40,13 +40,24 @@ const (
 	conformanceWDPeerIP         = "127.0.0.1"
 	conformanceWDNextHop        = "1.2.3.4"
 	conformanceWDTimeout        = 5 * time.Second
+
+	watchdogKeyAttribute      = "attribute"
+	watchdogOriginIGP         = "igp"
+	watchdogKeyNextHop        = "next-hop"
+	watchdogKeyNLRI           = "nlri"
+	watchdogFamilyIPv4Unicast = "ipv4/unicast"
+	watchdogKeyIPv4Prefix     = "ipv4-prefix"
+	watchdogKey               = "watchdog"
+	watchdogBoolTrue          = "true"
+	watchdogKeyOrigin         = "origin"
+	watchdogKeyOperation      = "operation"
 )
 
 func init() {
 	if err := registry.RegisterReloadConformance(watchdogPluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newConformanceHarness()
+			return newConformanceHarness(), nil
 		},
 	}); err != nil {
 		panic("BUG: " + watchdogPluginName + ": register reload conformance: " + err.Error())
@@ -56,27 +67,27 @@ func init() {
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootBGP: map[string]any{
-			"peer": map[string]any{
+			watchdogLeafPeer: map[string]any{
 				"peer1": map[string]any{
 					"connection": map[string]any{
 						"remote": map[string]any{"ip": conformanceWDPeerIP},
 					},
 					"update": map[string]any{
 						"u1": map[string]any{
-							"attribute": map[string]any{
-								"origin":   "igp",
-								"next-hop": conformanceWDNextHop,
-								"med":      "100",
+							watchdogKeyAttribute: map[string]any{
+								watchdogKeyOrigin:  watchdogOriginIGP,
+								watchdogKeyNextHop: conformanceWDNextHop,
+								medKeyword:         "100",
 							},
-							"nlri": map[string]any{
-								"ipv4/unicast": map[string]any{
-									"operation":   "add",
-									"ipv4-prefix": []string{"192.0.2.0/24"},
+							watchdogKeyNLRI: map[string]any{
+								watchdogFamilyIPv4Unicast: map[string]any{
+									watchdogKeyOperation:  nlriOpAdd,
+									watchdogKeyIPv4Prefix: []string{"192.0.2.0/24"},
 								},
 							},
-							"watchdog": map[string]any{
-								"name":     conformanceWDPoolName,
-								"withdraw": "true",
+							watchdogKey: map[string]any{
+								watchdogLeafName:       conformanceWDPoolName,
+								watchdogActionWithdraw: watchdogBoolTrue,
 							},
 						},
 					},
@@ -86,43 +97,43 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		configRootBGP: map[string]any{
-			"peer": map[string]any{
+			watchdogLeafPeer: map[string]any{
 				"peer1": map[string]any{
 					"connection": map[string]any{
 						"remote": map[string]any{"ip": conformanceWDPeerIP},
 					},
 					"update": map[string]any{
 						"u1": map[string]any{
-							"attribute": map[string]any{
-								"origin":   "igp",
-								"next-hop": conformanceWDNextHop,
-								"med":      "200",
+							watchdogKeyAttribute: map[string]any{
+								watchdogKeyOrigin:  watchdogOriginIGP,
+								watchdogKeyNextHop: conformanceWDNextHop,
+								medKeyword:         "200",
 							},
-							"nlri": map[string]any{
-								"ipv4/unicast": map[string]any{
-									"operation":   "add",
-									"ipv4-prefix": []string{"192.0.2.0/24"},
+							watchdogKeyNLRI: map[string]any{
+								watchdogFamilyIPv4Unicast: map[string]any{
+									watchdogKeyOperation:  nlriOpAdd,
+									watchdogKeyIPv4Prefix: []string{"192.0.2.0/24"},
 								},
 							},
-							"watchdog": map[string]any{
-								"name":     conformanceWDPoolName,
-								"withdraw": "true",
+							watchdogKey: map[string]any{
+								watchdogLeafName:       conformanceWDPoolName,
+								watchdogActionWithdraw: watchdogBoolTrue,
 							},
 						},
 						"u2": map[string]any{
-							"attribute": map[string]any{
-								"origin":   "igp",
-								"next-hop": conformanceWDNextHop,
-								"med":      "100",
+							watchdogKeyAttribute: map[string]any{
+								watchdogKeyOrigin:  watchdogOriginIGP,
+								watchdogKeyNextHop: conformanceWDNextHop,
+								medKeyword:         "100",
 							},
-							"nlri": map[string]any{
-								"ipv4/unicast": map[string]any{
-									"operation":   "add",
-									"ipv4-prefix": []string{"198.51.100.0/24"},
+							watchdogKeyNLRI: map[string]any{
+								watchdogFamilyIPv4Unicast: map[string]any{
+									watchdogKeyOperation:  nlriOpAdd,
+									watchdogKeyIPv4Prefix: []string{"198.51.100.0/24"},
 								},
 							},
-							"watchdog": map[string]any{
-								"name": conformanceWDPoolName,
+							watchdogKey: map[string]any{
+								watchdogLeafName: conformanceWDPoolName,
 							},
 						},
 					},
@@ -155,7 +166,7 @@ type conformanceHarness struct {
 	closeErr   error
 }
 
-func newConformanceHarness() (*conformanceHarness, error) {
+func newConformanceHarness() *conformanceHarness {
 	sdk.HostOwnsSignals()
 	engineEnd, pluginEnd := net.Pipe()
 	h := &conformanceHarness{
@@ -166,7 +177,7 @@ func newConformanceHarness() (*conformanceHarness, error) {
 		serveDone:  make(chan struct{}),
 	}
 	go h.runPlugin()
-	return h, nil
+	return h
 }
 
 func (h *conformanceHarness) onStart(srv *watchdogServer) {

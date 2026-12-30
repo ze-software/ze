@@ -38,11 +38,17 @@ const (
 	conformanceSoftverTimeout        = 5 * time.Second
 )
 
+const (
+	capKeyword         = "capability"
+	softverKeySession  = "session"
+	softverKeyEncoding = "encoding"
+)
+
 func init() {
 	if err := registry.RegisterReloadConformance(softverPluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newConformanceHarness()
+			return newConformanceHarness(), nil
 		},
 	}); err != nil {
 		panic("BUG: " + softverPluginName + ": register reload conformance: " + err.Error())
@@ -54,10 +60,10 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		configRootBGP: map[string]any{
 			"peer": map[string]any{
 				"edge": map[string]any{
-					"session": map[string]any{
-						"capability": map[string]any{
+					softverKeySession: map[string]any{
+						capKeyword: map[string]any{
 							conformanceSoftverLeaf: map[string]any{
-								"encoding": encodingNameDraft,
+								softverKeyEncoding: encodingNameDraft,
 							},
 						},
 					},
@@ -69,19 +75,19 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		configRootBGP: map[string]any{
 			"peer": map[string]any{
 				"edge": map[string]any{
-					"session": map[string]any{
-						"capability": map[string]any{
+					softverKeySession: map[string]any{
+						capKeyword: map[string]any{
 							conformanceSoftverLeaf: map[string]any{
-								"encoding": encodingNameLegacy,
+								softverKeyEncoding: encodingNameLegacy,
 							},
 						},
 					},
 				},
 				"core": map[string]any{
-					"session": map[string]any{
-						"capability": map[string]any{
+					softverKeySession: map[string]any{
+						capKeyword: map[string]any{
 							conformanceSoftverLeaf: map[string]any{
-								"encoding": encodingNameDraft,
+								softverKeyEncoding: encodingNameDraft,
 							},
 						},
 					},
@@ -114,7 +120,7 @@ type conformanceHarness struct {
 	closeErr     error
 }
 
-func newConformanceHarness() (*conformanceHarness, error) {
+func newConformanceHarness() *conformanceHarness {
 	sdk.HostOwnsSignals()
 	engineEnd, pluginEnd := net.Pipe()
 	h := &conformanceHarness{
@@ -125,7 +131,7 @@ func newConformanceHarness() (*conformanceHarness, error) {
 		serveDone:  make(chan struct{}),
 	}
 	go h.runPlugin()
-	return h, nil
+	return h
 }
 
 func (h *conformanceHarness) runPlugin() {

@@ -41,7 +41,7 @@ func init() {
 	if err := registry.RegisterReloadConformance(pluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newConformanceHarness()
+			return newConformanceHarness(), nil
 		},
 	}); err != nil {
 		panic("BUG: " + pluginName + ": register reload conformance: " + err.Error())
@@ -81,7 +81,7 @@ type conformanceHarness struct {
 	closeErr   error
 }
 
-func newConformanceHarness() (*conformanceHarness, error) {
+func newConformanceHarness() *conformanceHarness {
 	sdk.HostOwnsSignals()
 	prev := defsByName.Load()
 	defsByName.Store(nil)
@@ -95,7 +95,7 @@ func newConformanceHarness() (*conformanceHarness, error) {
 		prevDefs:   prev,
 	}
 	go h.runPlugin()
-	return h, nil
+	return h
 }
 
 func (h *conformanceHarness) runPlugin() {

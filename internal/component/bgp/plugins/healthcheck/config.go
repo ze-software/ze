@@ -199,17 +199,17 @@ func getBool(m map[string]any, key string) bool {
 	case bool:
 		return b
 	case string:
-		return b == "true"
+		return b == hcBoolTrue
 	}
 	return false
 }
 
 // knownProbeKeys lists all valid keys in a probe config map.
 var knownProbeKeys = map[string]bool{
-	"command": true, "group": true, "interval": true, "fast-interval": true,
-	"timeout": true, "rise": true, "fall": true, "withdraw-on-down": true,
-	"disable": true, "debounce": true, "up-metric": true, "down-metric": true,
-	"disabled-metric": true, "ip-setup": true, "on-up": true, "on-down": true,
+	hcKeyCommand: true, hcKeyGroup: true, hcKeyInterval: true, "fast-interval": true,
+	"timeout": true, hcKeyRise: true, hcKeyFall: true, "withdraw-on-down": true,
+	hcKeyDisable: true, "debounce": true, hcKeyUpMetric: true, hcKeyDownMetric: true,
+	hcKeyDisabledMetric: true, "ip-setup": true, "on-up": true, "on-down": true,
 	"on-disabled": true, "on-change": true,
 }
 

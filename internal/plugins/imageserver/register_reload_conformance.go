@@ -24,11 +24,13 @@ func init() {
 	}
 }
 
+const imageConfigBoolTrue = "true"
+
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootService: map[string]any{
 			"image-server": map[string]any{
-				"enabled":          "true",
+				"enabled":          imageConfigBoolTrue,
 				"listen-interface": []string{"eth0"},
 				"listen-port":      "8080",
 				"image-directory":  "/srv/images-a",
@@ -39,7 +41,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeB = map[string]any{
 		configRootService: map[string]any{
 			"image-server": map[string]any{
-				"enabled":          "true",
+				"enabled":          imageConfigBoolTrue,
 				"listen-interface": []string{"eth1"},
 				"listen-port":      "8081",
 				"image-directory":  "/srv/images-b",

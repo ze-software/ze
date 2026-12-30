@@ -97,9 +97,9 @@ func commandDecls() []sdk.CommandDecl {
 			Shape:           "tab",
 			DefaultSelector: limitKeyName,
 			Columns: []string{
-				"name", "group", "state", "command",
-				"interval", "rise", "fall",
-				"up-metric", "down-metric", "disabled-metric",
+				"name", hcKeyGroup, "state", hcKeyCommand,
+				hcKeyInterval, hcKeyRise, hcKeyFall,
+				hcKeyUpMetric, hcKeyDownMetric, hcKeyDisabledMetric,
 			},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowHealthcheck, Summary: "Show all healthcheck probes and their FSM state"},
@@ -946,7 +946,7 @@ func (m *probeManager) handleReset(args []string) (string, any, error) {
 	m.retire([]*runningProbe{rp})
 	m.startProbe(rp.config)
 
-	return statusDone, map[string]string{"probe": name, "action": "reset"}, nil
+	return statusDone, map[string]string{hcKeyProbe: name, "action": "reset"}, nil
 }
 
 // dispatchCommand sends rp's command to the watchdog plugin via dispatchFn. A

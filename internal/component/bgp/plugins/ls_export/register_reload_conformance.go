@@ -39,11 +39,19 @@ const (
 	conformanceLSTimeout        = 5 * time.Second
 )
 
+const (
+	lsExportKeySource         = "source"
+	lsExportKeyProtocolID     = "protocol-id"
+	lsExportKeyNativeInstance = "native-instance"
+	lsExportKeyNativeArea     = "native-area"
+	lsExportKeyInstanceID     = "instance-id"
+)
+
 func init() {
 	if err := registry.RegisterReloadConformance(exporterName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newConformanceHarness()
+			return newConformanceHarness(), nil
 		},
 	}); err != nil {
 		panic("BUG: " + exporterName + ": register reload conformance: " + err.Error())
@@ -56,11 +64,11 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 			"ls-export": map[string]any{
 				"domain": map[string]any{
 					"domain-a": map[string]any{
-						"source":          conformanceLSSourceBGPEPE,
-						"protocol-id":     "7",
-						"native-instance": "10",
-						"native-area":     "0",
-						"instance-id":     "1001",
+						lsExportKeySource:         conformanceLSSourceBGPEPE,
+						lsExportKeyProtocolID:     "7",
+						lsExportKeyNativeInstance: "10",
+						lsExportKeyNativeArea:     "0",
+						lsExportKeyInstanceID:     "1001",
 					},
 				},
 			},
@@ -71,18 +79,18 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 			"ls-export": map[string]any{
 				"domain": map[string]any{
 					"domain-b1": map[string]any{
-						"source":          conformanceLSSourceBGPEPE,
-						"protocol-id":     "7",
-						"native-instance": "10",
-						"native-area":     "0",
-						"instance-id":     "2001",
+						lsExportKeySource:         conformanceLSSourceBGPEPE,
+						lsExportKeyProtocolID:     "7",
+						lsExportKeyNativeInstance: "10",
+						lsExportKeyNativeArea:     "0",
+						lsExportKeyInstanceID:     "2001",
 					},
 					"domain-b2": map[string]any{
-						"source":          conformanceLSSourceBGPEPE,
-						"protocol-id":     "7",
-						"native-instance": "20",
-						"native-area":     "1",
-						"instance-id":     "2002",
+						lsExportKeySource:         conformanceLSSourceBGPEPE,
+						lsExportKeyProtocolID:     "7",
+						lsExportKeyNativeInstance: "20",
+						lsExportKeyNativeArea:     "1",
+						lsExportKeyInstanceID:     "2002",
 					},
 				},
 			},
@@ -119,7 +127,7 @@ type conformanceHarness struct {
 	closeErr   error
 }
 
-func newConformanceHarness() (*conformanceHarness, error) {
+func newConformanceHarness() *conformanceHarness {
 	sdk.HostOwnsSignals()
 	prevBus := registry.GetEventBus()
 	registry.SetEventBus(conformanceEventBus{})
@@ -133,7 +141,7 @@ func newConformanceHarness() (*conformanceHarness, error) {
 		prevBus:    prevBus,
 	}
 	go h.runPlugin()
-	return h, nil
+	return h
 }
 
 func (h *conformanceHarness) onStart(exp *topologyExporter) {

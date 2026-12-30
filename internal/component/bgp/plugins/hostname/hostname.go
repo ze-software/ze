@@ -380,7 +380,7 @@ func RunDecodeMode(input io.Reader, output io.Writer) int {
 		}
 
 		// Validate "capability" keyword
-		if parts[capIdx] != "capability" {
+		if parts[capIdx] != capKeyword {
 			writeUnknown()
 			continue
 		}
@@ -413,9 +413,9 @@ func RunDecodeMode(input io.Reader, output io.Writer) int {
 			writeText(formatFQDNText(hostname, domain))
 		} else {
 			result := map[string]any{
-				"name":     "fqdn",
-				"hostname": hostname,
-				"domain":   domain,
+				"name":            "fqdn",
+				"hostname":        hostname,
+				hostnameKeyDomain: domain,
 			}
 			jsonBytes, err := json.Marshal(result)
 			if err != nil {

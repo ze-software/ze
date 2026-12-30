@@ -38,12 +38,12 @@ func checkAS112ListenCapability(ctx registry.DoctorCheckContext) []rpc.DoctorChe
 	if a == nil {
 		return nil
 	}
-	enabled, _ := a.Get("enabled")
-	family, ok := a.Get("address-family")
+	enabled, _ := a.Get(as112FieldEnabled)
+	family, ok := a.Get(as112FieldAddressFamily)
 	if !ok || family == "" {
 		family = addressFamilyBoth
 	}
-	return as112ListenDiagnostic(enabled == "true", family, probeBindable)
+	return as112ListenDiagnostic(enabled == configValueTrue, family, probeBindable)
 }
 
 // as112ListenDiagnostic decides whether to warn: only an enabled as112 with

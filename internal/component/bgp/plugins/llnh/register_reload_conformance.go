@@ -35,13 +35,17 @@ const (
 	conformanceLLNHCBConfigCommit = "ze-plugin-callback:config-committed"
 	conformanceLLNHCBBye          = "ze-plugin-callback:bye"
 	conformanceLLNHTimeout        = 5 * time.Second
+
+	capKeyword       = "capability"
+	llnhKeySession   = "session"
+	llnhKeyLinkLocal = "link-local"
 )
 
 func init() {
 	if err := registry.RegisterReloadConformance(llnhPluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newConformanceHarness()
+			return newConformanceHarness(), nil
 		},
 	}); err != nil {
 		panic("BUG: " + llnhPluginName + ": register reload conformance: " + err.Error())
@@ -53,17 +57,17 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		configRootBGP: map[string]any{
 			"peer": map[string]any{
 				"edge": map[string]any{
-					"session": map[string]any{
-						"link-local": "fe80::1",
-						"capability": map[string]any{
+					llnhKeySession: map[string]any{
+						llnhKeyLinkLocal: "fe80::1",
+						capKeyword: map[string]any{
 							llnhCapabilityLeaf: modeEnable,
 						},
 					},
 				},
 				"core": map[string]any{
-					"session": map[string]any{
-						"link-local": "fe80::2",
-						"capability": map[string]any{
+					llnhKeySession: map[string]any{
+						llnhKeyLinkLocal: "fe80::2",
+						capKeyword: map[string]any{
 							llnhCapabilityLeaf: modeDisable,
 						},
 					},
@@ -75,17 +79,17 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		configRootBGP: map[string]any{
 			"peer": map[string]any{
 				"edge": map[string]any{
-					"session": map[string]any{
-						"link-local": "fe80::1",
-						"capability": map[string]any{
+					llnhKeySession: map[string]any{
+						llnhKeyLinkLocal: "fe80::1",
+						capKeyword: map[string]any{
 							llnhCapabilityLeaf: modeDisable,
 						},
 					},
 				},
 				"core": map[string]any{
-					"session": map[string]any{
-						"link-local": "fe80::2",
-						"capability": map[string]any{
+					llnhKeySession: map[string]any{
+						llnhKeyLinkLocal: "fe80::2",
+						capKeyword: map[string]any{
 							llnhCapabilityLeaf: modeEnable,
 						},
 					},
@@ -118,7 +122,7 @@ type conformanceHarness struct {
 	closeErr     error
 }
 
-func newConformanceHarness() (*conformanceHarness, error) {
+func newConformanceHarness() *conformanceHarness {
 	sdk.HostOwnsSignals()
 	engineEnd, pluginEnd := net.Pipe()
 	h := &conformanceHarness{
@@ -129,7 +133,7 @@ func newConformanceHarness() (*conformanceHarness, error) {
 		serveDone:  make(chan struct{}),
 	}
 	go h.runPlugin()
-	return h, nil
+	return h
 }
 
 func (h *conformanceHarness) runPlugin() {

@@ -39,6 +39,7 @@ const (
 	callbackConfigComplete       = "ze-plugin-callback:config-complete"
 	conformancePipeTimeout       = 5 * time.Second
 	conformanceReadyPollInterval = time.Millisecond
+	conformanceSourceASSet       = "source-as-set"
 )
 
 var irrConformanceSeq atomic.Uint64
@@ -61,7 +62,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 			"irr": map[string]any{
 				"interface": map[string]any{
 					"eth0": map[string]any{
-						"source-as-set": conformanceASSetA,
+						conformanceSourceASSet: conformanceASSetA,
 					},
 				},
 			},
@@ -72,10 +73,10 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 			"irr": map[string]any{
 				"interface": map[string]any{
 					"eth0": map[string]any{
-						"source-as-set": conformanceASSetB,
+						conformanceSourceASSet: conformanceASSetB,
 					},
 					"eth1": map[string]any{
-						"source-as-set": conformanceASSetA,
+						conformanceSourceASSet: conformanceASSetA,
 					},
 				},
 			},

@@ -428,7 +428,7 @@ func RunDecodeMode(input io.Reader, output io.Writer) int {
 			}
 		}
 
-		if parts[capIdx] != "capability" {
+		if parts[capIdx] != capKeyword {
 			writeUnknown()
 			continue
 		}

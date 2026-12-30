@@ -72,7 +72,7 @@ func parseGivenRequest(args []string) (givenRequest, error) {
 	}
 	request := givenRequest{name: args[0], route: givenRoute{owner: args[2], selector: args[4]}}
 	rest := args[5:]
-	if rest[0] == "withdraw" {
+	if rest[0] == watchdogActionWithdraw {
 		request.held = true
 		rest = rest[1:]
 	}

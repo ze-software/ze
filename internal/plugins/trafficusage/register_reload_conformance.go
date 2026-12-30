@@ -40,19 +40,25 @@ func init() {
 	}
 }
 
+const (
+	conformanceTUKeyEnabled    = "enabled"
+	conformanceTUKeyMaxEntries = "max-entries"
+	conformanceTUBoolTrue      = "true"
+)
+
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		"traffic": map[string]any{
 			"usage": map[string]any{
-				"enabled":       "true",
-				"interval":      "1000",
-				"track-ip":      "false",
-				"stale-timeout": "300000",
-				"max-entries":   "1024",
+				conformanceTUKeyEnabled:    conformanceTUBoolTrue,
+				"interval":                 "1000",
+				"track-ip":                 "false",
+				"stale-timeout":            "300000",
+				conformanceTUKeyMaxEntries: "1024",
 				"interfaces": map[string]any{
 					"interface": map[string]any{
 						"tu-conformance-0": map[string]any{
-							"enabled": "true",
+							conformanceTUKeyEnabled: conformanceTUBoolTrue,
 						},
 					},
 				},
@@ -62,19 +68,19 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeB = map[string]any{
 		"traffic": map[string]any{
 			"usage": map[string]any{
-				"enabled":       "true",
-				"interval":      "2500",
-				"track-ip":      "true",
-				"stale-timeout": "600000",
-				"max-entries":   "4096",
+				conformanceTUKeyEnabled:    conformanceTUBoolTrue,
+				"interval":                 "2500",
+				"track-ip":                 conformanceTUBoolTrue,
+				"stale-timeout":            "600000",
+				conformanceTUKeyMaxEntries: "4096",
 				"interfaces": map[string]any{
 					"interface": map[string]any{
 						"tu-conformance-0": map[string]any{
-							"enabled": "true",
+							conformanceTUKeyEnabled: conformanceTUBoolTrue,
 						},
 						"tu-conformance-1": map[string]any{
-							"enabled":     "true",
-							"max-entries": "2048",
+							conformanceTUKeyEnabled:    conformanceTUBoolTrue,
+							conformanceTUKeyMaxEntries: "2048",
 						},
 					},
 				},

@@ -36,13 +36,18 @@ const (
 	conformanceHostCBBye          = "ze-plugin-callback:bye"
 	conformanceHostDomain         = "example.net"
 	conformanceHostTimeout        = 5 * time.Second
+
+	capKeyword         = "capability"
+	hostnameKeySession = "session"
+	hostnameKeyHost    = "host"
+	hostnameKeyDomain  = "domain"
 )
 
 func init() {
 	if err := registry.RegisterReloadConformance(hostnamePluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newConformanceHarness()
+			return newConformanceHarness(), nil
 		},
 	}); err != nil {
 		panic("BUG: " + hostnamePluginName + ": register reload conformance: " + err.Error())
@@ -54,11 +59,11 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		configRootBGP: map[string]any{
 			"peer": map[string]any{
 				"edge": map[string]any{
-					"session": map[string]any{
-						"capability": map[string]any{
+					hostnameKeySession: map[string]any{
+						capKeyword: map[string]any{
 							hostnameCapabilityLeaf: map[string]any{
-								"host":   "router-a",
-								"domain": conformanceHostDomain,
+								hostnameKeyHost:   "router-a",
+								hostnameKeyDomain: conformanceHostDomain,
 							},
 						},
 					},
@@ -70,21 +75,21 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		configRootBGP: map[string]any{
 			"peer": map[string]any{
 				"edge": map[string]any{
-					"session": map[string]any{
-						"capability": map[string]any{
+					hostnameKeySession: map[string]any{
+						capKeyword: map[string]any{
 							hostnameCapabilityLeaf: map[string]any{
-								"host":   "router-b",
-								"domain": conformanceHostDomain,
+								hostnameKeyHost:   "router-b",
+								hostnameKeyDomain: conformanceHostDomain,
 							},
 						},
 					},
 				},
 				"core": map[string]any{
-					"session": map[string]any{
-						"capability": map[string]any{
+					hostnameKeySession: map[string]any{
+						capKeyword: map[string]any{
 							hostnameCapabilityLeaf: map[string]any{
-								"host":   "core-b",
-								"domain": conformanceHostDomain,
+								hostnameKeyHost:   "core-b",
+								hostnameKeyDomain: conformanceHostDomain,
 							},
 						},
 					},
@@ -117,7 +122,7 @@ type conformanceHarness struct {
 	closeErr     error
 }
 
-func newConformanceHarness() (*conformanceHarness, error) {
+func newConformanceHarness() *conformanceHarness {
 	sdk.HostOwnsSignals()
 	engineEnd, pluginEnd := net.Pipe()
 	h := &conformanceHarness{
@@ -128,7 +133,7 @@ func newConformanceHarness() (*conformanceHarness, error) {
 		serveDone:  make(chan struct{}),
 	}
 	go h.runPlugin()
-	return h, nil
+	return h
 }
 
 func (h *conformanceHarness) runPlugin() {

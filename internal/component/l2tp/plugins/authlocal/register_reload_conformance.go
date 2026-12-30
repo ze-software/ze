@@ -39,11 +39,13 @@ const (
 	conformanceReadyPollInterval = time.Millisecond
 )
 
+const conformancePassKey = "password"
+
 func init() {
 	err := registry.RegisterReloadConformance(Name, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newAuthLocalConformanceHarness()
+			return newAuthLocalConformanceHarness(), nil
 		},
 	})
 	if err != nil {
@@ -57,8 +59,8 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 			"auth": map[string]any{
 				"local": map[string]any{
 					"user": map[string]any{
-						conformanceUserAlice: map[string]any{"password": conformancePassAliceA},
-						conformanceUserBob:   map[string]any{"password": conformancePassBobA},
+						conformanceUserAlice: map[string]any{conformancePassKey: conformancePassAliceA},
+						conformanceUserBob:   map[string]any{conformancePassKey: conformancePassBobA},
 					},
 				},
 			},
@@ -69,8 +71,8 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 			"auth": map[string]any{
 				"local": map[string]any{
 					"user": map[string]any{
-						conformanceUserAlice: map[string]any{"password": conformancePassAliceB},
-						conformanceUserCarol: map[string]any{"password": conformancePassCarolB},
+						conformanceUserAlice: map[string]any{conformancePassKey: conformancePassAliceB},
+						conformanceUserCarol: map[string]any{conformancePassKey: conformancePassCarolB},
 					},
 				},
 			},
@@ -96,7 +98,7 @@ type authLocalConformanceHarness struct {
 	closeErr  error
 }
 
-func newAuthLocalConformanceHarness() (*authLocalConformanceHarness, error) {
+func newAuthLocalConformanceHarness() *authLocalConformanceHarness {
 	authInstance.setUsers(make(map[string]userEntry))
 	engineEnd, pluginEnd := net.Pipe()
 	h := &authLocalConformanceHarness{
@@ -107,7 +109,7 @@ func newAuthLocalConformanceHarness() (*authLocalConformanceHarness, error) {
 		done:      make(chan int, 1),
 	}
 	go h.runEngine(rpc.NewBridgedConn(pluginEnd, h.bridge), h.done)
-	return h, nil
+	return h
 }
 
 func (h *authLocalConformanceHarness) runEngine(conn net.Conn, done chan<- int) {

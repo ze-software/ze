@@ -249,7 +249,7 @@ func parseStateEvent(text string) (peerAddr, state, reason string, initialReplay
 	if len(fields) < 4 {
 		return "", "", "", 0
 	}
-	if fields[0] != "peer" {
+	if fields[0] != watchdogLeafPeer {
 		return "", "", "", 0
 	}
 	for i := 2; i < len(fields); i++ {

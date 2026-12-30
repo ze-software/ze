@@ -576,9 +576,9 @@ func stringField(fields map[string]any, key string) string {
 // and the supplied default for any other input.
 func parseBool(v string, def bool) bool {
 	switch v {
-	case "true", "1", "yes", "on":
+	case bfdBoolTrue, "1", "yes", "on":
 		return true
-	case "false", "0", "no", "off":
+	case bfdBoolFalse, "0", "no", "off":
 		return false
 	}
 	return def

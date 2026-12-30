@@ -23,11 +23,13 @@ func init() {
 	}
 }
 
+const conformanceVRFRed = "red"
+
 func reloadConformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		ni.ConfigRoot: map[string]any{
 			ni.InstanceListKey: map[string]any{
-				"red": map[string]any{
+				conformanceVRFRed: map[string]any{
 					ni.TableLeaf: "1001",
 				},
 			},
@@ -36,7 +38,7 @@ func reloadConformanceTrees() (treeA, treeB map[string]any) {
 	treeB = map[string]any{
 		ni.ConfigRoot: map[string]any{
 			ni.InstanceListKey: map[string]any{
-				"red": map[string]any{
+				conformanceVRFRed: map[string]any{
 					ni.TableLeaf: "1001",
 				},
 				"blue": map[string]any{
@@ -52,7 +54,7 @@ func reloadConformanceTrees() (treeA, treeB map[string]any) {
 // resolves active instances and members deterministically on both Darwin and Linux
 // without touching real netlink sockets.
 var conformanceHostLinks = []kernelLink{
-	{name: "red", index: 10, table: 1001},
+	{name: conformanceVRFRed, index: 10, table: 1001},
 	{name: "blue", index: 11, table: 1002},
 	{name: "eth1", index: 2, master: 10},
 	{name: "eth2", index: 3, master: 11},

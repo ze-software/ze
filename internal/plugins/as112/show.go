@@ -21,23 +21,23 @@ import (
 func handleShowAS112(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	st := loadState()
 	if st == nil {
-		data := plugin.Map{"enabled": false}
+		data := plugin.Map{as112FieldEnabled: false}
 		addRegistryStatus(data)
 		return &plugin.Response{Status: plugin.StatusDone, Data: data}, nil
 	}
 
 	data := plugin.Map{
-		"enabled":             st.cfg.Enabled,
-		"address-family":      st.cfg.AddressFamily,
-		"hostname":            st.cfg.Hostname,
-		"facility":            st.cfg.Facility,
-		"location":            st.cfg.Location,
-		"allow-from":          st.cfg.Access.allowCount,
-		"deny-from":           st.cfg.Access.denyCount,
-		"refused-denied":      as112AccessCounters.Denied(),
-		"refused-not-allowed": as112AccessCounters.NotAllowed(),
-		"zones":               len(servedZones()),
-		"soa-serial":          st.serial,
+		as112FieldEnabled:       st.cfg.Enabled,
+		as112FieldAddressFamily: st.cfg.AddressFamily,
+		as112FieldHostname:      st.cfg.Hostname,
+		as112FieldFacility:      st.cfg.Facility,
+		as112FieldLocation:      st.cfg.Location,
+		"allow-from":            st.cfg.Access.allowCount,
+		"deny-from":             st.cfg.Access.denyCount,
+		"refused-denied":        as112AccessCounters.Denied(),
+		"refused-not-allowed":   as112AccessCounters.NotAllowed(),
+		"zones":                 len(servedZones()),
+		"soa-serial":            st.serial,
 	}
 	addRegistryStatus(data)
 

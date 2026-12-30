@@ -42,18 +42,20 @@ func init() {
 	}
 }
 
+const conformanceTableRed = "red"
+
 func conformanceTrees() (map[string]any, map[string]any) {
 	treeA := map[string]any{
 		rt.ConfigRoot: map[string]any{
 			rt.TableListKey: map[string]any{
-				"red": map[string]any{"id": "100"},
+				conformanceTableRed: map[string]any{"id": "100"},
 			},
 			rt.RuleListKey: map[string]any{
 				"rule-red": map[string]any{
-					"priority": "1100",
-					"family":   familyNameIPv4,
-					"mark":     "0x1",
-					"table":    "red",
+					colPriority:    "1100",
+					limitKeyFamily: familyNameIPv4,
+					colMark:        "0x1",
+					limitKeyTable:  conformanceTableRed,
 				},
 			},
 		},
@@ -61,21 +63,21 @@ func conformanceTrees() (map[string]any, map[string]any) {
 	treeB := map[string]any{
 		rt.ConfigRoot: map[string]any{
 			rt.TableListKey: map[string]any{
-				"red":  map[string]any{"id": "100"},
-				"blue": map[string]any{"id": "200"},
+				conformanceTableRed: map[string]any{"id": "100"},
+				"blue":              map[string]any{"id": "200"},
 			},
 			rt.RuleListKey: map[string]any{
 				"rule-red": map[string]any{
-					"priority": "1100",
-					"family":   familyNameIPv4,
-					"mark":     "0x1",
-					"table":    "red",
+					colPriority:    "1100",
+					limitKeyFamily: familyNameIPv4,
+					colMark:        "0x1",
+					limitKeyTable:  conformanceTableRed,
 				},
 				"rule-blue": map[string]any{
-					"priority": "1200",
-					"family":   familyNameIPv4,
-					"mark":     "0x2",
-					"table":    "blue",
+					colPriority:    "1200",
+					limitKeyFamily: familyNameIPv4,
+					colMark:        "0x2",
+					limitKeyTable:  "blue",
 				},
 			},
 		},
