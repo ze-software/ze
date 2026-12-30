@@ -60,6 +60,9 @@ func parseTree(root string) ([]sourceFile, *token.FileSet, error) {
 			if strings.HasSuffix(rel, "_test.go") {
 				return nil
 			}
+			if skippedFile(rel) {
+				return nil
+			}
 			file, parseErr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
 			if parseErr != nil {
 				return parseErr

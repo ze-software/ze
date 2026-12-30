@@ -75,11 +75,15 @@ func init() {
 	statestore.RegisterPluginKeys("ntp", zefs.KeyNTPLastTime)
 
 	reg := registry.Registration{
-		Name:                    "ntp",
-		Description:             "NTP client: system clock synchronization",
-		Features:                "yang",
-		YANG:                    ntpyang.ZeNTPConf,
-		ConfigRoots:             []string{configPathNTP},
+		Name:        "ntp",
+		Description: "NTP client: system clock synchronization",
+		Features:    "yang",
+		YANG:        ntpyang.ZeNTPConf,
+		ConfigRoots: []string{configPathNTP},
+		// StartAfter, never a load: ntp emits ifaceevents.DHCPReplayRequest
+		// which iface-dhcp subscribes to; iface-dhcp runs in ApplyStageInterface
+		// before ntp and works without it (./le plugin coupling check).
+		StartAfter:              []string{"iface-dhcp"},
 		InProcessConfigVerifier: verifyNTPConfig,
 		Sends:                   ntpSends(),
 		RunEngine:               runNTPPlugin,

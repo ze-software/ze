@@ -78,9 +78,9 @@ func doctorSessionUp(owner *shaperPlugin, subscriberID string) {
 	}))
 }
 
-func doctorSessionDown(owner *shaperPlugin, subscriberID string) {
+func doctorSessionDown(owner *shaperPlugin) {
 	owner.onSessionDown(l2tpSessionDown(l2tpevents.SessionDownPayload{
-		SubscriberID: subscriberID, TunnelID: 1, SessionID: 100,
+		SubscriberID: doctorTestSubscriber, TunnelID: 1, SessionID: 100,
 	}))
 }
 
@@ -134,7 +134,7 @@ func TestShaperSessionDownClearsNotAppliedOfUnshapedSession(t *testing.T) {
 	backend.failApply.Store(true)
 	doctorSessionUp(owner, doctorTestSubscriber)
 
-	doctorSessionDown(owner, doctorTestSubscriber)
+	doctorSessionDown(owner)
 
 	if _, found := shaperWarning(codeShaperNotApplied, doctorTestSubscriber); found {
 		t.Fatalf("%s warning still active after session-down", codeShaperNotApplied)
@@ -218,7 +218,7 @@ func TestShaperRefusedRestoreRaisesNotRestored(t *testing.T) {
 	doctorSessionUp(owner, doctorTestSubscriber)
 	backend.failRestore.Store(true)
 
-	doctorSessionDown(owner, doctorTestSubscriber)
+	doctorSessionDown(owner)
 
 	issue, found := shaperWarning(codeShaperNotRestored, doctorTestInterface)
 	if !found {
@@ -236,7 +236,7 @@ func TestShaperProgrammedInterfaceClearsNotRestored(t *testing.T) {
 	owner, backend := newDoctorOwner(t)
 	doctorSessionUp(owner, doctorTestSubscriber)
 	backend.failRestore.Store(true)
-	doctorSessionDown(owner, doctorTestSubscriber)
+	doctorSessionDown(owner)
 
 	doctorSessionUp(owner, "l2tp-1-101")
 

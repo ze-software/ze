@@ -33,9 +33,9 @@ func init() {
 		YANG:        yang.ZeL2TPShaperConf,
 		ConfigRoots: []string{configRootL2TP},
 		// StartAfter, never a load: the shaper listens for the RADIUS rate
-		// change l2tp-auth-radius emits, and shapes at the configured rate
-		// without it (./le plugin coupling check).
-		StartAfter:              []string{"l2tp-auth-radius"},
+		// change l2tp-auth-radius emits and observes traffic.RegisterBackendObserver
+		// / reads traffic.GetBackend, working without either (./le plugin coupling check).
+		StartAfter:              []string{"l2tp-auth-radius", "traffic"},
 		InProcessConfigVerifier: verifyShaperConfig,
 		// Every rate goes through the traffic backend the daemon loaded
 		// (traffic.GetBackend). A process of its own loads none, so it would

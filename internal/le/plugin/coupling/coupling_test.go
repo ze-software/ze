@@ -196,6 +196,71 @@ func listen() { renamed.Thing.Subscribe(nil, nil) }
 	}
 }
 
+// VALIDATES: reload conformance fixture files (register_reload_conformance.go)
+// are test harnesses exercised by reload_conformance_test.go and do not count
+// as runtime cross-gate seam producers, while real non-conformance seam callers
+// still report their coupling.
+func TestCouplingCheckSkipsReloadConformanceFixtures(t *testing.T) {
+	writeRegistrySeam := func(root string, rel string) {
+		writeFile(t, root, rel, `package b
+
+import "github.com/ze-software/ze/internal/component/plugin/registry"
+
+func installBus() { registry.SetEventBus(nil) }
+`)
+	}
+	writeConsumer := func(root string) {
+		writeFile(t, root, "feature-gates.txt", "ze_a internal/plugins/a\nze_b internal/plugins/b\n")
+		writeFile(t, root, "internal/component/plugin/registry/seam.go", `package registry
+
+func SetEventBus(any) {}
+func GetEventBus() any { return nil }
+`)
+		writeFile(t, root, "internal/plugins/a/a.go", `package a
+
+import "github.com/ze-software/ze/internal/component/plugin/registry"
+
+func readBus() any { return registry.GetEventBus() }
+`)
+	}
+
+	t.Run("skips register_reload_conformance.go", func(t *testing.T) {
+		root := t.TempDir()
+		writeConsumer(root)
+		writeRegistrySeam(root, "internal/plugins/b/register_reload_conformance.go")
+		built, err := buildModel(root, []repoinventory.Plugin{
+			{Name: "a", SourceDir: "internal/plugins/a"},
+			{Name: "b", SourceDir: "internal/plugins/b"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report := built.judge(); len(report.Couplings) != 0 {
+			t.Fatalf("couplings = %+v, want 0", report.Couplings)
+		}
+	})
+
+	t.Run("reports shipped seam producer", func(t *testing.T) {
+		root := t.TempDir()
+		writeConsumer(root)
+		writeRegistrySeam(root, "internal/plugins/b/runtime.go")
+		built, err := buildModel(root, []repoinventory.Plugin{
+			{Name: "a", SourceDir: "internal/plugins/a"},
+			{Name: "b", SourceDir: "internal/plugins/b"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		report := built.judge()
+		if len(report.Couplings) != 1 {
+			t.Fatalf("couplings = %+v, want 1", report.Couplings)
+		}
+		if report.Couplings[0].Consumer != "a" || !slices.Equal(report.Couplings[0].Providers, []string{"b"}) {
+			t.Fatalf("coupling = %+v, want a -> b", report.Couplings[0])
+		}
+	})
+}
+
 // writeFile writes one file under root, creating its directories.
 func writeFile(t *testing.T, root, rel, content string) {
 	t.Helper()

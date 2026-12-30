@@ -32,10 +32,8 @@ const (
 
 func init() {
 	err := registry.RegisterReloadConformance(Name, registry.ReloadConformanceFixture{
-		Trees: conformanceTrees,
-		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newShaperConformanceHarness()
-		},
+		Trees:      conformanceTrees,
+		NewHarness: newShaperConformanceHarness,
 	})
 	if err != nil {
 		panic("BUG: " + Name + ": register reload conformance: " + err.Error())
@@ -82,7 +80,7 @@ type shaperConformanceHarness struct {
 	closeErr  error
 }
 
-func newShaperConformanceHarness() (*shaperConformanceHarness, error) {
+func newShaperConformanceHarness() (registry.ReloadConformanceHarness, error) {
 	shaperInstance.cfgPtr.Store(nil)
 	engineEnd, pluginEnd := net.Pipe()
 	h := &shaperConformanceHarness{

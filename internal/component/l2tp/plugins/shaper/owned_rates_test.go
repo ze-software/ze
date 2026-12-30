@@ -86,7 +86,7 @@ func TestShaperAppliesLimitsAgainOnALoadedBackend(t *testing.T) {
 func TestShaperAppliesNoLimitOfAnEndedSession(t *testing.T) {
 	owner, _ := newDoctorOwner(t)
 	doctorSessionUp(owner, doctorTestSubscriber)
-	doctorSessionDown(owner, doctorTestSubscriber)
+	doctorSessionDown(owner)
 	backend := loadNewBackend(t)
 
 	owner.applyOwnedRates()
@@ -272,7 +272,7 @@ func TestShaperSessionsChangeWhileLimitsAreAppliedAgain(t *testing.T) {
 	case <-time.After(ownedWait):
 		t.Fatal("the shaper applied no limit")
 	}
-	running.Go(func() { doctorSessionDown(owner, doctorTestSubscriber) })
+	running.Go(func() { doctorSessionDown(owner) })
 	running.Go(func() { otherSessionUp(owner) })
 	close(gated.release)
 	finished := make(chan struct{})
@@ -405,7 +405,7 @@ func TestShaperIsCalledWhenTheTrafficPluginRestarts(t *testing.T) {
 
 	stop := mustStartTraffic(t)
 	doctorSessionUp(shaperInstance, doctorTestSubscriber)
-	t.Cleanup(func() { doctorSessionDown(shaperInstance, doctorTestSubscriber) })
+	t.Cleanup(func() { doctorSessionDown(shaperInstance) })
 	stop()
 	mustStartTraffic(t)
 
@@ -445,7 +445,7 @@ func TestShaperReportsTheLimitsAFailedTrafficStartLost(t *testing.T) {
 
 	stop := mustStartTraffic(t)
 	doctorSessionUp(shaperInstance, doctorTestSubscriber)
-	t.Cleanup(func() { doctorSessionDown(shaperInstance, doctorTestSubscriber) })
+	t.Cleanup(func() { doctorSessionDown(shaperInstance) })
 	mustWarn(t, false)
 	stop()
 	mustReportLost("after the stop")
@@ -528,7 +528,7 @@ func TestShaperLoadedBackendClearsNotRestored(t *testing.T) {
 	owner, backend := newDoctorOwner(t)
 	doctorSessionUp(owner, doctorTestSubscriber)
 	backend.failRestore.Store(true)
-	doctorSessionDown(owner, doctorTestSubscriber)
+	doctorSessionDown(owner)
 	if err := traffic.CloseBackend(); err != nil {
 		t.Fatal(err)
 	}

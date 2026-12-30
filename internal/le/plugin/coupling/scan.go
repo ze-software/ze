@@ -92,6 +92,15 @@ func skipped(rel string) bool {
 	return false
 }
 
+// skippedFile reports whether rel is a shipped-build test harness fixture rather
+// than runtime plugin logic. Reload conformance fixtures register test
+// harnesses exercised only by internal/component/plugin/all/reload_conformance_test.go
+// and temporarily install seams such as registry.SetEventBus and
+// registry.SetPluginServer under test execution.
+func skippedFile(rel string) bool {
+	return filepath.Base(rel) == "register_reload_conformance.go"
+}
+
 // scanTree records every use and production over the parsed files. owned
 // answers whether a package directory belongs to a plugin: a Register* or
 // Subscribe* call couples two units only when the called package is one.

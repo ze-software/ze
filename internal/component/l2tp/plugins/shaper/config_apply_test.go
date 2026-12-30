@@ -73,7 +73,7 @@ func startShaper(t *testing.T) (*rpc.DirectBridge, *doctorBackend) {
 	}
 	doctorSessionUp(shaperInstance, doctorTestSubscriber)
 	t.Cleanup(func() {
-		doctorSessionDown(shaperInstance, doctorTestSubscriber)
+		doctorSessionDown(shaperInstance)
 		otherSessionDown(shaperInstance)
 	})
 	return bridge, backend

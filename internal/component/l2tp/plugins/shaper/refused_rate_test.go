@@ -197,7 +197,7 @@ func TestShaperNotRestoredWarningNamesTheRepair(t *testing.T) {
 	}
 	doctorSessionUp(owner, doctorTestSubscriber)
 
-	doctorSessionDown(owner, doctorTestSubscriber)
+	doctorSessionDown(owner)
 
 	issue, found := shaperWarning(codeShaperNotRestored, doctorTestInterface)
 	if !found {

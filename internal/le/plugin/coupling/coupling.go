@@ -88,6 +88,9 @@ func buildSnapshotModel(snapshot *repoinventory.Snapshot, plugins []repoinventor
 		if skipped(dir) {
 			continue
 		}
+		if skippedFile(source.Path) {
+			continue
+		}
 		files = append(files, sourceFile{dir: dir, path: source.Path, file: source.File})
 	}
 	built := model{plugins: plugins, gates: snapshot.Gates()}

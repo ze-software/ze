@@ -99,10 +99,10 @@ func registerVRRP() {
 		ConfigReads:  []string{sysctlRoot},
 		Dependencies: []string{"interface"},
 		// StartAfter, never a load: vrrp registers its filter tables with the
-		// firewall component, and firewall.ApplyAll loads the OS default
-		// backend on demand when no firewall config did, so the firewall
-		// plugin is ordered first when both run (./le plugin coupling check).
-		StartAfter: []string{"firewall"},
+		// firewall component (which loads the OS default backend on demand), and
+		// vrrp/vpp registers vppcomp.RegisterStartupFeature("vrrp", ...) when VPP
+		// runs; both start before vrrp without loading it (./le plugin coupling check).
+		StartAfter: []string{"firewall", "vpp"},
 		// The macvlan devices and the virtual addresses go through the daemon's
 		// interface registries (livePlatform, liveDeps), and the accept, backup
 		// and owner filters through its firewall registry. A process of its own
