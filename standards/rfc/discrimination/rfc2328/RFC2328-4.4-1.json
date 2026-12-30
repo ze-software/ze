@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/transport/rfc2328_socket_linux_test.go::TestOSPFMulticastMembershipInstalled",
     "unit-sha": "8d0a3af9a2d0c753",
     "claim-sha": "c693ebcdfb96ac42",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/transport/backend_linux.go::joinGroup",
     "producer-sha": "5e1c79ad5397380a",
-    "break": "body of joinGroup replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 363: \"if err := unix.SetsockoptIPMreqn(fd, unix.IPPROTO_IP, unix.IP_ADD_MEMBERSHIP, multicastDevice(ifindex, local, group.As4())); err != nil {\" -\u003e \"if err := error(nil); err != nil {\""
   },
   {
     "rid": "RFC2328-4.4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/transport/rfc2328_socket_linux_test.go::TestOSPFMulticastMembershipRefusesForeignGroup",
     "unit-sha": "f9f6a6ce5650e372",
     "claim-sha": "166c864d3aa682a9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/transport/backend_linux.go::joinGroup",
     "producer-sha": "5e1c79ad5397380a",
-    "break": "body of joinGroup replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 360: \"if !group.Is4() || !isOSPFMulticast(group) {\" -\u003e \"if !group.Is4() {\""
   },
   {
     "rid": "RFC2328-4.4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/transport/rfc2328_transport_integration_linux_test.go::TestOSPFTransportAllDRoutersReceive",
     "unit-sha": "f0e6bda67b857079",
     "claim-sha": "b53cd731e3140e51",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/transport/backend_linux.go::leaveGroup",
     "producer-sha": "05f13fb311bd27b9",
-    "break": "body of leaveGroup replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 373: \"if err := unix.SetsockoptIPMreqn(fd, unix.IPPROTO_IP, unix.IP_DROP_MEMBERSHIP, multicastDevice(ifindex, local, group.As4())); err != nil {\" -\u003e \"if err := error(nil); err != nil {\""
   },
   {
     "rid": "RFC2328-4.4-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/transport/rfc2328_transport_integration_linux_test.go::TestOSPFTransportVethMulticastRoundTrip",
     "unit-sha": "9ac1153526c75fd0",
     "claim-sha": "af086876a33744e9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/transport/backend_linux.go::setMulticastOptions",
     "producer-sha": "57357c85c1ce52bc",
-    "break": "body of setMulticastOptions replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 349: \"if err := unix.SetsockoptIPMreqn(fd, unix.IPPROTO_IP, unix.IP_MULTICAST_IF, multicastDevice(ifindex, local, [4]byte{})); err != nil {\" -\u003e \"if err := error(nil); err != nil {\""
   }
 ]
