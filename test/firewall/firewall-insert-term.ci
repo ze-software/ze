@@ -1,0 +1,109 @@
+# Test: a firewall term that `insert` moves reaches the kernel in its new place.
+#
+# QUESTION: does a commit whose only change is the order of the terms of a chain
+#   reorder the rules of a running router? The names, the matches and the actions
+#   stay the same, so each step between the editor and the kernel can take the new
+#   configuration for the old one: the comparison that starts the reload, and the one
+#   that lets the kernel backend leave an unchanged table alone. No unit test runs
+#   both and reads the kernel.
+#
+# Initial config: terms a, b, c, in that order.
+# Live change:    `insert ... term c before a`, `commit now` in the SSH editor.
+# Expected:       the kernel has a, b, c before the commit and c, a, b after it, with
+#                 no rule lost and none twice.
+#
+# VALIDATES: spec-config-list-entry-insert AC-3: after commit the kernel rules follow
+#            the order that `insert` gave.
+# PREVENTS:  a commit that stores the new order while the kernel keeps the old one, so
+#            a packet is still judged by the rule that stood first before.
+
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.firewall:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=insert-term.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+firewall {
+	backend kernel;
+	table fw_insert {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term a {
+				when { protocol tcp; destination-port 1001; }
+				then { drop; }
+			}
+			term b {
+				when { protocol tcp; destination-port 1002; }
+				then { drop; }
+			}
+			term c {
+				when { protocol tcp; destination-port 1003; }
+				then { drop; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=insert-term.script:terminator=EOF_SCRIPT
+send insert firewall table fw_insert chain input term c before a
+send commit now
+wait Session committed:
+kill
+EOF_SCRIPT
+
+tmpfs=before.checks:terminator=EOF_BEFORE
+chain input order dport 1001 < dport 1002
+chain input order dport 1002 < dport 1003
+rule drop count 3
+EOF_BEFORE
+
+tmpfs=after.checks:terminator=EOF_AFTER
+chain input order dport 1003 < dport 1001
+chain input order dport 1001 < dport 1002
+rule drop count 3
+EOF_AFTER
+
+cmd=foreground:seq=1:exec=ip link set lo up:exit=0
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:name=daemon:exec=ze start insert-term.conf:ready=Ze running.
+expect=stderr:contains=firewall config applied
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=4:exec=le test fixture netfilter/nft-check ze_fw_insert before.checks:exit=0
+expect=stdout:contains=OK: 3 checks of before.checks
+
+cmd=foreground:seq=5:exec=le test fixture plugin/session-editor $PORT insert-term.conf insert-term.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=foreground:seq=6:exec=le test fixture netfilter/nft-check ze_fw_insert after.checks:exit=0
+expect=stdout:contains=OK: 3 checks of after.checks
+
+cmd=stop:seq=7:name=daemon:signal=term

@@ -43,7 +43,7 @@ R99, R103 to R107, R109 to R113, and D7 of `docs/research/sdwan-mef-70.2-ledger.
   prerequisite before AC-1 can pass for IPv6.
 - **Removing `order` on `policy route`:** Today `policy route` sorts rules by
   the `order` leaf rather than written order. Removing `order` across the whole
-  repository (paired with `plan/post-release/features/spec-config-list-entry-insert.md`)
+  repository (paired with `spec-config-list-entry-insert`)
   is a standalone public `policy route` change and NOT a blocker for this child;
   SD-WAN rules work deterministically with `order` until that public change lands.
 

@@ -161,10 +161,10 @@ Drawn from the Current Behavior reading above; each row names the mechanism the 
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/architecture/config/change-file-structural-ops.md` | The shape | `// Design:` page of `change_file.go` | "Structural directives exist in change files only." | departs | A saved `insert-entry` line also stands in the draft, behind `# ze-held`, as every saved operation does once spec-config-draft-replay-marker landed. That spec changes the page; this one adds its line to the same rule. The committed file shows the move as line order alone. See `### Documents departed from` |
+| `docs/architecture/config/change-file-structural-ops.md` | The shape | `// Design:` page of `change_file.go` | "The settings of a draft and a committed config never contain one. A draft names the saved operations in its record, as comment lines" | agrees | A saved `insert-entry` line stands in the record of the draft, behind `# ze-held`, as every saved operation does. The marker spec changed the page for that, and this spec adds its line to the same rule. The committed file shows the move as line order alone |
 | `docs/architecture/config/change-file-structural-ops.md` | Why not decompose into leaf edits | `// Design:` page of `change_file.go` | "A rename counts as exactly one pending change in the diff and count UI." | agrees | A move is one line and one pending change too, never a delete and a re-creation |
-| `docs/architecture/config/change-file-structural-ops.md` | The shape | `// Design:` page of `change_file.go` | "program take their positions from the candidate tree." | departs | In a list that holds a move, the created, copied and renamed destinations take their positions from the order source, with the moved entries. In a list with no move the rule stands as the marker spec leaves it: the saving session's from its candidate, the entries of others where they were. See `### Documents departed from` |
-| `docs/architecture/web-interface.md` | Per-User Editor | primary design doc of `internal/component/web` | "leaf-list insertion, list-aware navigation, display options, session visibility" | agrees | The browser keeps running the CLI model's `insert`; Phase 6 adds list entries to this sentence |
+| `docs/architecture/config/change-file-structural-ops.md` | The shape | `// Design:` page of `change_file.go` | "A list that holds an `insert-entry` line is the exception. Its moved entries, and every entry that a creation or a copy makes in it, take their positions from the order source" | agrees | The page describes the order source since Phase 2, which changed it with the code. In a list with no move the rule stands as the marker spec left it: the saving session's from its candidate, the entries of others where they were |
+| `docs/architecture/web-interface.md` | Per-User Editor | primary design doc of `internal/component/web` | "`insert` of an ordered leaf-list member and of a list entry before or after another" | agrees | The browser runs the CLI model's `insert`. Phase 6 added the list entry to this sentence |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | primary design doc of `internal/component/config` | "store the hash of the yang we pre-compiled" | agrees | No YANG module and no YANG cache code changes |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | primary design doc of `internal/component/config` | "A fresh download generates the built-in YANG cache on its first build." | agrees | No generated file is added; the op is hand-written Go |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | primary design doc of `internal/component/config` | "The interactive CLI and config editor follow shell key conventions" | agrees | `insert` is a typed line; no key binding changes, and a refused line stays editable as today |
@@ -329,6 +329,7 @@ Drawn from the Current Behavior reading above; each row names the mechanism the 
 | `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `config/backend_gate.go` | "a service that fails a post-parse check (other than a policy route) is still left out alone" | agrees | The rescue path reads whole committed versions, whose format is unchanged |
 | `docs/architecture/core-design.md` | Design decisions | `// Design:` page of `config/backend_gate.go` | "By default a long-lived stale route is to be withheld from every BGP neighbor" | agrees | Route advertisement is not touched, and a moved peer keeps its settings |
 | `docs/architecture/policyroute/policy-routing.md` | Design decisions | anchored to `config/yang/coreyang/ze-types.yang` | "rule must declare an explicit disposition" | agrees | A rule moves whole, its disposition with it; which rule runs first follows the written order only once the `order` leaf is removed (C-1) |
+| `docs/architecture/policyroute/policy-routing.md` | Design decisions | anchored to `config/yang/coreyang/ze-types.yang` | "then remove order from policy route once insert is done" | agrees | This spec gives the `insert` that moves a rule. The `order` leaf is removed in a direct fix right after it lands (C-1) |
 | `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | anchored to `config/plugin_map.go` | "runs inside the daemon only, for now" | agrees | The engine changes only the text of one doctor fix |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | anchored to `config/bus_validate.go` | "starts each declared external program in query mode" | agrees | `insert` parses no configuration file of its own and starts no program |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | anchored to `config/bus_validate.go` | "runs as one VRF-aware process serving all network instances" | agrees | No plugin process changes |
@@ -483,11 +484,11 @@ Drawn from the Current Behavior reading above; each row names the mechanism the 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The set-meta draft and committed file reproduce any recorded order on parse, for every list kind | Read: `ListEntryKeys` (`internal/component/config/serialize.go`) prints recorded order in every form, and set lines add an entry at first mention; `docs/architecture/config/syntax.md` "What a reader receives". Not run on a moved list | A move is lost by a draft save or a commit | `TestInsertEntrySurvivesDraftAndCommit` (save, reload, both commit paths), the session rows of `TestInsertEntryRepeatedKey` (a list that repeats a key), `insert-entry-draft.et` (an `ordered-by user` list) | confirmed for lists with one key leaf. For a key of several leaves `TestInsertEntryMultiKeySaved` saves, opens again and commits a move (written 2026-12-30, its first run is owed) |
+| A-1 | The set-meta draft and committed file reproduce any recorded order on parse, for every list kind | Read: `ListEntryKeys` (`internal/component/config/serialize.go`) prints recorded order in every form, and set lines add an entry at first mention; `docs/architecture/config/syntax.md` "What a reader receives". Not run on a moved list | A move is lost by a draft save or a commit | `TestInsertEntrySurvivesDraftAndCommit` (save, reload, both commit paths), the session rows of `TestInsertEntryRepeatedKey` (a list that repeats a key), `insert-entry-draft.et` (an `ordered-by user` list) | confirmed for lists with one key leaf. For a key of several leaves `TestInsertEntryMultiKeySaved` saves, opens again and commits a move (green on the Mac on 2026-12-30) |
 | A-2 | `MetaTree` holds no entry order, so a move needs no metadata change | Read: `SessionEntriesOrdered` and `applyStructuralOpsToMeta` take the order from a Tree argument; `MetaTree.RenameListEntry` and `CopyListEntry` move subtrees by key only | Blame or session views show the old order | Reading; `TestInsertEntryKeepsMeta` guards it | confirmed |
 | A-3 | The commit writes the file when only the order changed, although D-4 makes `show \| compare` empty for a plain list | Session mode read: `commitSession` and `commitSessionCandidate` stop only when the session holds no entry and no op, and compare no trees. Plain mode read: `save` stops only when the editor is not dirty. Not known by reading: whether a daemon promotes the staged candidate when its reload finds nothing to apply | A move on a plain list is accepted, then not committed | `test/editor/session/insert-entry-plain-list-commit.et` for the write; `test/reload/insert-entry-plain-list-daemon.ci` for the promotion | confirmed: the daemon's file holds the new order after `commit now`, and no candidate is left. The test goes red when the promotion skips the write of the file (`8affc69108`) |
 | A-4 | Resolving the words as a list entry or as a leaf-list is unambiguous for every schema path | `WalkListEntryPath` reports an entry only when the address ends at one; `resolveLeafListValue` | A leaf-list insert is read as a move or the reverse | `TestInsertFormChosenBySchema` over a list, a leaf-list, a leaf-list inside a list entry, and one under a keyless list | confirmed: `cmdInsert` asks `WalkListEntryPath` first, and the test moves the entry or places the member on each of the four |
-| A-5 | The editor verbs are outside the command registry `./le cli grammar` checks | Read: `internal/component/command/grammar` `CheckNode` walks `command.Node` trees, and no `insert` appears under `internal/component/command`; the editor dispatch is `dispatchCommandWords` in `model_commands.go` | The grammar gate refuses the new form | `./le cli grammar`, run once by the main thread after Phase 1 | unvalidated: no run of it is on record. The reading still holds |
+| A-5 | The editor verbs are outside the command registry `./le cli grammar` checks | Read: `internal/component/command/grammar` `CheckNode` walks `command.Node` trees, and no `insert` appears under `internal/component/command`; the editor dispatch is `dispatchCommandWords` in `model_commands.go` | The grammar gate refuses the new form | `./le cli grammar`, run by the main thread | confirmed: it ran on 2026-12-30 and never names `insert`. It is red for other work: `request bgp rib wire-inject`, `show system kernel-log`, `show interface`, `install remote`, and three texts in `ze-system-conf.yang` |
 | A-6 | The browser has no separate keyless `insert <path>` | Read: no caller of `EditorManager.CreateEntry` is a terminal verb; `handler_config_entry.go` and `handler_inline_list.go` (the forms) are its only callers, and `executeTerminalEditorCommand` sends `insert` to the CLI model | Two meanings of one verb | Reading; `TestWebTerminalInsertUsesCLIOrdering` already runs the editor's `insert` in the browser terminal | confirmed |
 | A-7 | Running a session's create, delete, rename, copy and move ops once, as recorded, on a copy of the configuration it started from gives the order the operator sees | Each op was applied to the candidate in that order when it was typed; entries `set` created, or created again after a delete, are recorded before the first op that names them (Transformation Path step 4); toggles and member ops change no list order | A commit writes another order than the editor shows | `TestInsertEntryReplayMatchesCandidate`, a table of op sequences comparing the committed order with the candidate order | confirmed for the operations of one session, by the eight rows of that table and by `TestInsertEntryThenDeleteReference`. Beside a colleague's uncommitted entry the order can differ, in the cases that Known Limitations and the structural-ops page name |
 | A-8 | The marker spec lands as its Transformation Path says: every draft write rebuilds from the committed configuration, the saved lines stand in the draft, and a committed text can be read by its digest | Read: its Transformation Path, question table and phases on 2026-12-27, while it was being built | Steps 5 to 7 rest on functions that are not there, or work in another way | Before the first edit of Phase 2 and of Phase 4: read the landed functions named in Existing Mechanisms and compare them with those steps | confirmed by reading: `rebuildDraft` starts from the committed configuration, `writeSavedDraft` keeps the saved lines in the draft, and `ownChanges.textOf` reads a committed text by its digest (`ReadStoredTextLocked`) |
@@ -616,22 +617,32 @@ Drawn from the Current Behavior reading above; each row names the mechanism the 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `insert-list-entry` | `test/editor/commands/insert-list-entry.et` | AC-1, AC-2, AC-3, AC-5 | |
-| `insert-entry-commit` | `test/editor/session/insert-entry-commit.et` | User story 1, AC-3 | |
-| `insert-entry-plain-list-commit` | `test/editor/session/insert-entry-plain-list-commit.et` | AC-4, A-3 | |
-| `insert-entry-draft` | `test/editor/session/insert-entry-draft.et` | User story 2, AC-7, AC-10, AC-19 | |
-| `insert-entry-plain-list-daemon` | `test/reload/insert-entry-plain-list-daemon.ci` | A-3 on a running daemon: after `commit now` the daemon has promoted the new order to its configuration file and leaves no candidate. A later reload is not covered: it reads the file and never writes it | |
-| `cli-insert-list-entry` | `test/web/cli-insert-list-entry.wb` | AC-13 through the browser terminal | |
-| `firewall-insert-term` | `test/firewall/firewall-insert-term.ci`. It is a draft in `test/draft/firewall/` until its first run on Linux passes | AC-3 on a running daemon: the kernel rules stand in the order a, b, c before the commit and c, a, b after it | |
+| `insert-list-entry` | `test/editor/commands/insert-list-entry.et` | AC-1, AC-2, AC-3, AC-5 | Passed on Linux on 2026-12-30, in `./le test functional editor`: exit 0 |
+| `insert-entry-commit` | `test/editor/session/insert-entry-commit.et` | User story 1, AC-3 | Passed in the same run. It cannot pass on a Mac, where Ze has no firewall backend and refuses every firewall configuration |
+| `insert-entry-plain-list-commit` | `test/editor/session/insert-entry-plain-list-commit.et` | AC-4, A-3 | Passed in the same run |
+| `insert-entry-draft` | `test/editor/session/insert-entry-draft.et` | User story 2, AC-7, AC-10, AC-19 | Passed in the same run. It cannot pass on a Mac either |
+| `insert-entry-plain-list-daemon` | `test/reload/insert-entry-plain-list-daemon.ci` | A-3 on a running daemon: after `commit now` the daemon has promoted the new order to its configuration file and leaves no candidate. A later reload is not covered: it reads the file and never writes it | Passed on the Mac on 2026-12-30, on dd5e04248f: `./le test bgp reload insert-entry-plain-list-daemon`, 1 of 1 |
+| `cli-insert-list-entry` | `test/web/cli-insert-list-entry.wb` | AC-13 through the browser terminal | Passed on the Mac on 2026-12-30: `./le test web -v -p cli-insert-list-entry` |
+| `firewall-insert-term` | `test/firewall/firewall-insert-term.ci` | AC-3 on a running daemon: the kernel rules stand in the order a, b, c before the commit and c, a, b after it | Passed on Linux on 2026-12-30: 1 of 1 ran, none skipped. It was then moved here from `test/draft/firewall/`, and `TestNFTCheckFilesOfTheSuites` passed with it in this place |
 
 ### Interop Tests (Scope: protocol)
 N-A: an editor command; no wire-visible change.
 
 ### Proof of each criterion
-Read in the tests on 2026-12-30. A test marked (new) was written that day, and its first run
-is owed. `TestInsertEntryLiveConflict` and `TestInsertEntryStandsAsAsked` gained rows, which
-are owed a run too. The Go tests are in `internal/component/cli`, unless another directory is
-named.
+Read in the tests on 2026-12-30. A test marked (new) was written that day, and
+`TestInsertEntryLiveConflict` and `TestInsertEntryStandsAsAsked` gained rows. The Go tests are
+in `internal/component/cli`, unless another directory is named.
+
+What ran that day:
+- On the Mac, the whole editor package, in 12 parts, over the code of dd5e04248f but for one
+  guard that was split in two after it: green but for two tests of other work,
+  `TestRootChangeViewKeepsTheHintOfAFoldedStatement` and
+  `TestChangeViewUnderAPathPlacesTheHint`. On Linux the package was not run whole.
+  `TestDeltaInsertEntryCommits`, red before, was removed (C-3).
+- On the Mac, green: the tests with `Insert` in their name in the web package, those with
+  `Insert`, `Reorder` or `LeafListPrints` in the config package, and
+  `TestESPFormFixPlacesAcceptFirst`.
+- The functional tests: the Status column of `### Functional Tests`.
 
 | AC | Proof |
 |----|-------|
@@ -688,7 +699,7 @@ the fixtures `plugin/session-editor` and `netfilter/nft-check`, which were there
 | YANG validation constraints | No | None |
 | YANG custom validators | No | None |
 | CLI commands/flags | Yes | The list form of the editor's `insert`, in `internal/component/cli` |
-| CLI grammar (keyword before value) | Yes | Action first, keyword before the reference value; `./le cli grammar` per A-5 |
+| CLI grammar (keyword before value) | Yes | Action first, keyword before the reference value. `./le cli grammar` does not judge editor verbs (A-5) |
 | Editor autocomplete | Yes | AC-14 |
 | Functional test for new RPC/API | Yes | The `.et`, `.ci` and `.wb` tests above |
 | Pipe completeness | No | The command answers a one-line status, no data output |
@@ -778,13 +789,24 @@ the move as it was meant, a save says so and goes on, and the commit stops and a
 
 ### Documents departed from
 
-| Document | Section | Before | After | Why |
-|----------|---------|--------|-------|-----|
-| `docs/architecture/config/change-file-structural-ops.md` | The shape | "Structural directives exist in change files only." | The draft also lists the saved ones, as `#` lines, the `insert-entry` line among them. The committed format does not change | Decided in the marker spec ("A", Thomas 2026-12-27), which changes this sentence of the page. This spec adds a line to that list and decides nothing more |
-| `docs/architecture/config/change-file-structural-ops.md` | The shape | The copied and renamed destinations of a creation program take their positions from the candidate tree, in every list | The same in a list with no `insert-entry` op, as the marker spec leaves it. In a list that holds one, those destinations and the moved entries take their positions from the order source: the committed list with the recorded ops run on it once | A move is defined beside an entry of the latest committed list, and the candidate does not hold what another commit added there. With one source for the moved entry and another for its copy, AC-16 commits x, t, y, a, b instead of t, y, x, a, b |
+None today. When it was written, the design departed from "The shape" of
+`docs/architecture/config/change-file-structural-ops.md` in two places. The page has changed
+with the code since, so the two agree.
 
-Phase 2 changes the page with the code. `TestInsertEntryNoMoveKeepsPositions` (AC-24) proves
-that a list with no move keeps the rule the page states today.
+**Operations in the draft.** The page said that structural directives exist in change files
+only. The draft also lists the saved ones, as `#` lines, the `insert-entry` line among them.
+The committed format did not change. This was decided in the marker spec ("A", Thomas
+2026-12-27), which changed the page. This spec adds a line to that list and decides nothing
+more.
+
+**Positions.** The page said that the copied and renamed destinations of a creation program
+take their positions from the candidate tree, in every list. Phase 2 changed that: in a list that holds an `insert-entry` line, those destinations and the moved entries take
+their positions from the order source, the committed list with the recorded ops run on it once.
+A move is defined beside an entry of the latest committed list, and the candidate does not hold
+what another commit added there. With one source for the moved entry and another for its copy,
+AC-16 would commit x, t, y, a, b instead of t, y, x, a, b.
+`TestInsertEntryNoMoveKeepsPositions` (AC-24) proves that a list with no move keeps the rule
+the page had.
 
 ### Choices for Thomas
 
@@ -821,7 +843,7 @@ Each phase is sized at about 60 tool calls and ends with its scoped tests run by
    - Tests: `TestInsertEntryStaleConflict`, `TestInsertEntryReferenceDeletedByBoth`, the commit rows of `TestInsertEntryOfColleaguesEntry`, `TestInsertEntryOfColleaguesNewName`, `TestInsertEntryLiveConflict`, `TestInsertEntryKeepsColleagueChange`, `TestInsertEntryMeetsRenameOrCopy`, `TestInsertEntryMovedByAnother`, `TestInsertEntryStandsAsAsked`, `TestInsertEntryNoSelfConflict`, `TestInsertEntryDiscard`, `TestInsertEntryResume`, `insert-entry-draft.et`
    - Verify: AC-8, AC-9, AC-17, AC-19, AC-21, AC-25, AC-26
 5. **Phase: Delta mode** -- not built, by decision (C-3). No work is left in it. What stays is the refusal of Transformation Path step 8, delivered in Phase 2.
-   - Tests: `TestEditorInsertListEntry`, "delta refuses", and `TestDeltaInsertEntryRecordsNothing`. `TestDeltaInsertEntryCommits`, written for this phase and red since, goes from the tree, with the approval of an independent test judge that cites C-3. It also states that an API commit keeps an entry which another session added meanwhile. `TestDeltaInsertEntryRecordsNothing` covers that
+   - Tests: `TestEditorInsertListEntry`, "delta refuses", and `TestDeltaInsertEntryRecordsNothing`. `TestDeltaInsertEntryCommits`, written for this phase and red since, was removed in b096f2acfc, with the approval of an independent test judge that cites C-3. It also stated that an API commit keeps an entry which another session added meanwhile. `TestDeltaInsertEntryRecordsNothing` covers that
 6. **Phase: Web, doctor fix and close-out** -- the web terminal and permission tests, the web refusal that names the missing permission (`authorizeWebConfigMutation`, AC-13), and the "Per-User Editor" sentence of `docs/architecture/web-interface.md`; the ESP form fix lines, their comment, `docs/guide/ipsec.md` and the journal row; the daemon test; Critical Review.
    - Starts after: marker spec phase 6, which rewrites the "Per-User Editor" passage. The browser shows a question about a move in the commit modal that spec extends, with no code here
    - Tests: `TestWebTerminalInsertListEntry`, `TestInsertEntryPermission`, `TestESPFormFixPlacesAcceptFirst`, `cli-insert-list-entry.wb`, `insert-entry-plain-list-daemon.ci`
@@ -962,3 +984,188 @@ Each phase is sized at about 60 tool calls and ends with its scoped tests run by
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/features/spec-config-list-entry-insert.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+## Implementation Summary
+
+### What Was Implemented
+- `Tree.InsertListEntry` places an entry beside another. `Editor.InsertListEntry` calls it in plain mode, records the move in a session and refuses it in a delta session.
+- `insert <list path> <entry> before|after <entry>` in the editor (`Model.cmdInsertEntry`), with its refusals, Tab completion and help. The browser terminal runs the same function.
+- The `insert-entry` line of the change file and of the draft, with its mark. The order source (`newEntryOrder`) that a save, a view, a resume, a discard and a commit all use.
+- The commit's questions about a move (`askMoves`, `moveConflict`), and the notice at a save.
+- The `insert` line in the fix of `doctor-ipsec-esp-form-firewall`, chosen each time the state is read.
+- A 403 of the web configuration handlers that names the missing permission.
+
+### Bugs Found/Fixed
+- Saved edits lost when deletes, renames and copies were replayed: `d6e38aee25`, covered by the `TestSavedReplay*` and `TestSavedReuse*` tests. The two faults that commit names as owed are fixed since: `dropIdleSources` drops a creation that serves nothing, and a copy keeps what a colleague saved in its source (`dd5e04248f`).
+- The warning of a blocked ESP site named a fix that a later firewall commit could make wrong. It now names `ze doctor` (`TestESPFormFastPathAcceptFixFollowsTheAppliedTables`).
+
+### Documentation Updates
+- With the code: `docs/guide/config-editor.md`, `docs/guide/firewall.md`, `docs/guide/ipsec.md`, `features/configuration.md`, `docs/architecture/config/change-file-structural-ops.md`, `docs/architecture/config/yang-config-design.md`, `docs/architecture/web-interface.md`, `docs/architecture/testing/ci-format.md`, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`.
+- At closure: three passages of `docs/guide/config-editor.md` (the command table, the paragraph about the web CLI page, and the session paragraph about leaf-list members) and the command table of `docs/guide/web-interface.md`. They gave `insert` for leaf-list members only, or not at all.
+- `docs/features.md` is generated from `features/*.md` and is in `.gitignore`, so it is in no commit. The copy on disk has the text of `features/configuration.md` about `insert`, which agrees with `insertNotRecorded`.
+- `./le doc check all` exits 1 on 2026-12-30. The failure in it is two help texts of other work: the `failure-cause` leaves of `ze-plugin-callback:origin-intake` and `ze-plugin-engine:update-route`. It names no page of this spec.
+- Public pages: the feature declaration in `aa92e746b6` and `2fac183fe4`. The website-only and comparison rows hold: a search for `insert`, `reorder` and entry order in `website/` (without `blog/` and `changes/`), `docs/comparison.md` and `website/data/comparisons` found nothing about the editor.
+- Wiki pages behind until the next sync: `editor-workflow.md` (its `insert` section and command table give leaf-lists only), `cli.md` (one `insert` line), `backup-and-restore.md` (follows the editor guide).
+
+### Deviations from Plan
+- Phase 5, the delta mode, is not built (C-3).
+- The mark of a move and the order source replace the first design, in which the line itself held the old place (D-10).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Four passages of two guides still limited `insert` to leaf-list members after the phase that changed the command | A page names a command in more places than the section about it | Closure, a search for the word in `docs/` | Corrected at closure |
+| approach | Five of the seven commits of this work carry `Spec-work: config-draft-replay-marker`, and `aa92e746b6` carries no such line | The closure gate finds the files of a spec by that line, so it sees `d6e38aee25` alone | Closure, reading the trailers | The review record names the files of all seven commits |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| `insert` moves an entry of every keyed list | Done | `internal/component/cli/model_commands_insert.go` `Model.cmdInsertEntry` | A keyless or inline list is refused by name |
+| Every surface with the editor's command language | Done | `internal/component/web/cli_editor.go` `executeTerminalEditorCommand` | The same producer for SSH, console, `ze config edit` and browser |
+| The leaf-list form unchanged | Done | `internal/component/cli/model_commands_edit.go` `Model.cmdInsert` | The schema picks the form |
+| D-4: what a move shows | Done | `internal/component/cli/editor_pending_diff.go` `isPlainListReorderChange` | |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 to AC-14 | Done | The table `### Proof of each criterion` | |
+| AC-15 | Changed | `Editor.insertNotRecorded` | Removed by C-3. The refusal stays |
+| AC-16 to AC-26 | Done | The table `### Proof of each criterion` | AC-20: the test does not see the warning go, because the check reads the kernel |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Every unit test of the plan | Done | `internal/component/cli`, `internal/component/config`, `internal/component/web`, `internal/component/ike/engine` | Each exists under the name listed |
+| Every functional test of the plan | Done | The table `### Functional Tests` | Seven files |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/config`, `internal/component/cli`, `internal/component/web`, `internal/component/ike/engine` | Done | The directories of `## Subsystems changed` |
+| `internal/component/ike/dataplane` | Changed | Not under `## Subsystems changed`. AC-20 needs it: the fix has to be chosen when the state is read (`espFormFastPath.state`) |
+
+### Audit Summary
+- **Total items:** 26 criteria, 4 requirements
+- **Done:** 25 criteria, 4 requirements
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (AC-15, by Thomas's decision C-3)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| An operator moves an entry in one command | functional | `insert-list-entry.et`: the new order in both forms of `show`, on Linux, 2026-12-30 |
+| The move is saved, resumed and committed | functional | `insert-entry-draft.et` and `insert-entry-commit.et`: the draft lists the line, a later login resumes it, the committed file has the order and no operation line |
+| The order of firewall terms reaches the kernel | functional, on Linux | `firewall-insert-term.ci`: a, b, c before the commit, c, a, b after it, three rules each time. 1 of 1 ran, none skipped |
+| A plain list keeps the new order although nothing differs | functional | `insert-entry-plain-list-daemon.ci`: the daemon's file has the new order and no candidate is left. It goes red when the promotion skips the write |
+| The browser terminal does the same | browser | `cli-insert-list-entry.wb`: term a first before the move, term c first after the commit |
+| No commit undoes a colleague's move without a word | unit, two editors on one store | `TestInsertEntryMovedByAnother`, `TestInsertEntryLiveConflict`, `TestInsertEntryColleagueCommitsFirst` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | The delta mode was left out by Thomas (C-3). The `order` leaf of a policy route goes in the direct fix he ordered to follow this spec (C-1) | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | Not recorded by the closing agent. The main thread records it once the owed commands passed |
+| `./le spec review check` | Not run by the closing agent |
+| Rounds | 2 |
+| Reviewer lenses used | wiring and logic; security, authorization and edge cases; tests and documentation; design documents; Go style |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| docs-1 | ISSUE | The paragraph about the web CLI page said that `insert` takes leaf-list members only | `docs/guide/config-editor.md` | The paragraph names both forms |
+| docs-2 | ISSUE | The command table of the browser terminal had no `insert` | `docs/guide/web-interface.md` | A row for it |
+| docs-3 | ISSUE | The command table of the editor had no `insert`, and a session paragraph about leaf-list members said "`insert`" for both forms | `docs/guide/config-editor.md` | Two rows, and the paragraph names the member form |
+
+Notes, with no fix:
+- code-1: `insert <leaf-list> <value>` with no position answers a usage line, not the three-part refusal. It did so before this spec, and AC-6 keeps that form.
+- spec-1: `internal/component/ike/dataplane` is not listed under `## Subsystems changed` (Files from Plan).
+
+### Run 2
+The closing agent read the three corrected places again, against `Model.cmdInsert` and `Model.cmdInsertEntry`. docs-1, docs-2 and docs-3 are resolved. 0 BLOCKER, 0 ISSUE. The agent wrote these corrections itself, so nobody else has read them.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/editor/commands/insert-list-entry.et` | Yes | `ls`: 2.9K |
+| `test/editor/session/insert-entry-commit.et` | Yes | `ls`: 1.5K |
+| `test/editor/session/insert-entry-draft.et` | Yes | `ls`: 2.5K |
+| `test/editor/session/insert-entry-plain-list-commit.et` | Yes | `ls`: 1.6K |
+| `test/reload/insert-entry-plain-list-daemon.ci` | Yes | `ls`: 3.5K |
+| `test/web/cli-insert-list-entry.wb` | Yes | `ls`: 3.7K |
+| `test/firewall/firewall-insert-term.ci` | Yes | `ls`: 3.3K, not committed before this closure |
+| `website/changes/fragments/config-list-entry-insert.md` | Yes | Written at closure |
+
+### AC Verified (grep/test)
+The closing agent ran no test. It read each producing function and each test named here. The runs are those of `### Proof of each criterion`.
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1, AC-2 | The entry lands beside the reference, the others keep their order | `Tree.InsertListEntry`; `TestTreeInsertListEntry` compares the whole order and the identity of each payload |
+| AC-3 | A moved term is a change, down to the kernel | `isPlainListReorderChange` answers false for `UserOrdered`; `firewall-insert-term.ci` |
+| AC-4 | A plain list shows no change and commits its order | `isPlainListReorderChange`; `insert-entry-plain-list-daemon.ci` |
+| AC-5 | One refusal per case, with the line to type | `cmdInsertEntry`, `insertPathRefusal`; the tests compare the last line and the unchanged content |
+| AC-6 | The leaf-list form is as before | `splitMemberInsert`; `TestInsertFormChosenBySchema` |
+| AC-7 | Entries that `set` made keep their order | `recordListCreations`; `TestInsertEntryOfSetCreatedEntry` |
+| AC-8 | A move that does not fit is refused, with force too | `moveConflict`, `askLostPlace`; `TestInsertEntryStaleConflict`, `TestInsertEntryReferenceDeletedByBoth` |
+| AC-9 | Two pending changes at one entry | `withoutSameMove`, `moveWaits`, `insertMeetsEntryMove`; the tests of the proof table |
+| AC-10 | Renames around a move stay two | `namedPaths`; `TestInsertEntryBetweenRenames`, `TestInsertEntryFollowsRename` |
+| AC-11 | Saving twice moves once | `newEntryOrder` starts from the committed tree; `insertRequireSaved` compares the text of both saves |
+| AC-12 | A key of several leaves | `ParseListAddress` on both sides; `TestInsertEntryMultiKeyList`, `TestInsertEntryMultiKeySaved` |
+| AC-13 | The browser terminal, and the named permission | `authorizeWebConfigMutation`; `TestWebTerminalInsertListEntry`, `TestInsertEntryPermission` |
+| AC-14 | Completion of both forms | `completeInsertPath`, `insertInsideEntry`; `TestInsertListCompletion` |
+| AC-15 | A delta session refuses before anything changes | `Editor.InsertListEntry` answers `insertNotRecorded` before it reads the tree; `TestDeltaInsertEntryRecordsNothing` |
+| AC-16 | One order source for moved and created entries | `placeMoved`; `TestInsertEntryOfCreatedEntry` |
+| AC-17 | A discarded move leaves nothing | `dropIdleSources`; `TestInsertEntryDiscard` |
+| AC-18 | A deleted reference keeps its place for the moved entry | `standIn`, `settleWaiting`; `TestInsertEntryThenDeleteReference` |
+| AC-19 | A resumed move | `TestInsertEntryResume`, `insert-entry-draft.et` |
+| AC-20 | The doctor fix puts `accept-esp` first | `espFormConfigAccept`; `TestESPFormFixPlacesAcceptFirst` types every line |
+| AC-21 | Another place now is a question | `askMove`, `changedPlace`, `standsAsAsked`; `TestInsertEntryMovedByAnother` compares the whole text |
+| AC-22 | An entry made again holds only what was set since | `TestInsertEntryOfRecreatedEntry` |
+| AC-23 | Several entries under one written key | `TestInsertEntryRepeatedKey`, in plain mode and in a session |
+| AC-24 | A list with no move keeps its rule | `orderMadeEntries` skips only the lists of the order source; `TestInsertEntryNoMoveKeepsPositions` |
+| AC-25 | Another commit made the entry, or a pending one was committed | `placeProblem`; two subtests of `TestInsertEntryMovedByAnother` |
+| AC-26 | A colleague's pending entry | `runWaitingMoves`; `TestInsertEntryOfColleaguesEntry` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Editor `insert` of a peer, then `show` | `test/editor/commands/insert-list-entry.et` | Yes: types the line and matches the order in two forms |
+| Session move, commit, reload | `test/editor/session/insert-entry-commit.et` | Yes: reads the `insert-entry` line, commits, reopens |
+| Web terminal, a firewall term | `test/web/cli-insert-list-entry.wb` | Yes: with a control before the move |
+| A delta editor | No request reaches it (C-3) | `TestEditorInsertListEntry`, "delta refuses" |
+| The change-file line | `test/editor/session/insert-entry-draft.et` | Yes, and `TestInsertEntryLineRoundTrip` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestInsertEntrySurvivesDraftAndCommit`, `TestInsertEntryMultiKeySaved` |
+| A-2 | confirmed | `applyStructuralOpsToMeta` skips a move; `TestInsertEntryKeepsMeta` |
+| A-3 | confirmed | `insert-entry-plain-list-daemon.ci` |
+| A-4 | confirmed | `WalkListEntryPath` decides in `cmdInsert`; `TestInsertFormChosenBySchema` |
+| A-5 | confirmed | The run of `./le cli grammar` that `### Assumptions` records |
+| A-6 | confirmed | The reading that `### Assumptions` records, and `executeTerminalEditorCommand` |
+| A-7 | confirmed | `TestInsertEntryReplayMatchesCandidate`. The limit beside a colleague's pending entry is in Known Limitations |
+| A-8 | confirmed | The reading that `### Assumptions` records, and `ownChanges.textOf` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declaration: `insert`, and no request in REST, gRPC and gNMI | `cmdInsertEntry`, `insertNotRecorded` | Yes |
+| Editor guide, "Moving a list entry": both refusal texts and their fixes | The strings that `TestInsertEntryStaleConflict` and `TestInsertEntryMovedByAnother` compare | Yes |
+| IPsec guide: the four fix lines, `accept-esp-2`, a chain with no term | `espFormConfigAccept`, `espFormChooseAcceptTerm` | Yes |
+| Structural-ops page: the op row, the mark row, the order source, the questions | `takesBase`, `newEntryOrder`, `settleWaiting`, `askMoves` | Yes |
+| Authorization guide: `insert` needs `config add` | `TestInsertEntryPermission` | Yes |
+| No comparison page | `grep` for `insert` and `reorder` in `website/data/comparisons`, `website/compare`, `docs/comparison.md`: no hit | Yes |

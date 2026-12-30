@@ -831,6 +831,7 @@ provides configuration editing without an operational command service.
 | `edit <path>`, `up`, `top` | Change the configuration position |
 | `set <path> <value>`, `delete <path> [member]` | Change a schema-backed setting relative to the current position; quoted keys and values retain their token boundaries |
 | `copy <entry> to <key>`, `rename <entry> to <key>` | Copy or rename a keyed list entry |
+| `insert <entry> before\|after <entry>` | Move a list entry before or after another entry of its list ([Moving a list entry](config-editor.md#moving-a-list-entry)). `insert` also places a value in an ordered leaf-list, with `first`, `last`, `before` or `after` |
 | `activate <path>`, `deactivate <path>` | Change activation of a setting, a supported leaf-list member, a container or a list entry |
 | `show [path]` | Display candidate configuration at the current or supplied path |
 | `show confirmed` | Display the committed configuration |

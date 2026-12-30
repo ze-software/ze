@@ -157,6 +157,8 @@ candidate intact. See [Web interface](web-interface.md#collections-and-configura
 |---------|-------------|
 | `set <path> <value>` | Set a configuration value |
 | `delete <path>` | Delete a configuration value or section |
+| `insert <list path> <entry> before\|after <entry>` | Move a list entry before or after another entry of its list ([Moving a list entry](#moving-a-list-entry)) |
+| `insert <leaf-list path> <value> first\|last`, `insert <leaf-list path> <value> before\|after <value>` | Place a value in an ordered leaf-list |
 | `show` | Display current configuration |
 | `show <path>` | Display a specific section |
 | `show \| blame` | Annotate with authorship |
@@ -483,10 +485,12 @@ an SSH connection. `show | blame`, `show | changes`, `show | history`,
 meanings. `option` preferences remain with your editing session. The shared
 display-option catalog supplies CLI completion and the graphical editor's
 preference controls: author, date, source and changes columns, all or no
-columns, and diagnostic hints or hiding. `insert`
-inserts an ordered leaf-list member with `first`, `last`, `before` or `after`;
-create a named list entry with `set`.
+columns, and diagnostic hints or hiding. `insert` places an ordered leaf-list
+member with `first`, `last`, `before` or `after`, and moves a list entry `before`
+or `after` another ([Moving a list entry](#moving-a-list-entry)). It creates no
+entry: create a named list entry with `set`.
 <!-- source: internal/component/cli/contract/editor_options.go -- EditorOptions -->
+<!-- source: internal/component/cli/model_commands_edit.go -- cmdInsert -->
 
 In operational mode (`ze>`), `set cli format` shows your current output format
 and `set cli format json` changes it for your browser editing session. Tab
@@ -1519,8 +1523,8 @@ entry such as `capability nexthop`, toggle the parent container instead.
 <!-- source: internal/component/config/yang_schema.go -- SupportsEntryActivation -->
 <!-- source: internal/component/cli/editor_activation.go -- applyNodeActivation -->
 
-`insert` is supported in session mode: `InsertLeafListValue` routes through
-`writeThroughMemberOp`, and so do `deactivate` and `activate` when they name a
+`insert` of a leaf-list member is supported in session mode: `InsertLeafListValue`
+routes through `writeThroughMemberOp`, and so do `deactivate` and `activate` when they name a
 leaf-list member rather than a leaf or a path. A deactivated member stays in
 its leaf-list, bracket ones such as `address [ ... ]` included: the file writes
 the whole list and then one `inactive: address <member>` statement for it
