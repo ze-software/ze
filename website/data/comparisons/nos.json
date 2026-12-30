@@ -1596,7 +1596,7 @@
         {
           "group": "BGP",
           "feature": "Multiprotocol BGP",
-          "notes": "See the [BGP family table](../bgp/#address-families) for the operations each daemon supports. VyOS exposes a selection through FRR.",
+          "notes": "See the [BGP family table](../../bgp/address-families/#address-families) for the operations each daemon supports. VyOS exposes a selection through FRR.",
           "cells": {
             "ze": {"status": "Yes", "source": "ze-registry-go-l127-l130", "reviewed": "2026-12-21"},
             "vyos": {"status": "Yes", "source": "vyos-protocol-common-config-xml-i-l152", "reviewed": "2026-12-21", "with": "FRR"},
@@ -1992,7 +1992,7 @@
         {
           "group": "MPLS and segment routing",
           "feature": "SR-MPLS",
-          "notes": "See the [IGP comparison](../igp/) for the limits of Ze’s OSPF and IS-IS implementations.",
+          "notes": "See the [IGP comparison](../../igp/) for the limits of Ze’s OSPF and IS-IS implementations.",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(OSPF prefix SIDs)", "source": "ze-sr-install-go-l244-l266", "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "qualification": "(OSPF and IS-IS settings)", "source": "vyos-ospfd-frr-j2-l253", "references": ["vyos-isisd-frr-j2-l151-l153"], "reviewed": "2026-12-26", "with": "FRR"},
@@ -4107,7 +4107,7 @@
         {
           "group": "Run",
           "feature": "Kernel settings (sysctl)",
-          "notes": "Ze and [VyOS](https://docs.vyos.io/en/rolling/configuration/system/sysctl.html) can set kernel parameters at runtime. The freeRtr installer writes sysctl files. Ze can also apply [named profiles](../../guides/configuration-model/#sysctl-profiles) to an interface unit. For example, the hardened profile enables source validation and logs packets with invalid source addresses. We found no such profiles in VyOS or freeRtr.",
+          "notes": "Ze and [VyOS](https://docs.vyos.io/en/rolling/configuration/system/sysctl.html) can set kernel parameters at runtime. The freeRtr installer writes sysctl files. Ze can also apply [named profiles](../../../guides/configuration-model/#sysctl-profiles) to an interface unit. For example, the hardened profile enables source validation and logs packets with invalid source addresses. We found no such profiles in VyOS or freeRtr.",
           "cells": {
             "ze": {"status": "Yes", "source": "ze-backend-linux-go-l17-l46", "references": ["ze-firewall-md-l1231-l1253", "ze-ze-sysctl-conf-yang-l51-l66"], "reviewed": "2026-12-21"},
             "vyos": {"status": "Yes", "explanation": "The sysctl command tree accepts parameter names and values and loads them from a file. It has no interface profile definition or attachment command.", "source": "vyos-system-sysctl-py-l28", "references": ["vyos-sysctl-firewall-conf-j2-l10", "vyos-system-sysctl-xml-in-l8", "vyos-system-sysctl-py-l35"], "reviewed": "2026-12-21", "with": "Linux kernel"},
@@ -4143,7 +4143,7 @@
         {
           "group": "Containers and setup",
           "feature": "Run guest containers on the router",
-          "notes": "Ze's [OCI runtime](../../guides/containers/) is experimental and outside the first release. It requires Linux, root and cgroup v2. VyOS uses Podman.",
+          "notes": "Ze's [OCI runtime](../../../guides/containers/) is experimental and outside the first release. It requires Linux, root and cgroup v2. VyOS uses Podman.",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(experimental, not in the first release)", "source": "ze-containers-md-l15-l23", "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-quadlet-dir", "reviewed": "2026-12-21", "with": "Podman"},
@@ -4302,7 +4302,7 @@
         {
           "group": "Diagnosis",
           "feature": "Crash capture and inspection",
-          "notes": "Ze saves a panic report to disk and sends a summary to syslog when configured. [show crashes](../../guides/command-reference/#show-crashes) works even when Ze is down. VyOS captures kernel dumps and includes core dumps in support archives. freeRtr logs Java exceptions and reports core files.",
+          "notes": "Ze saves a panic report to disk and sends a summary to syslog when configured. [show crashes](../../../guides/command-reference/#show-crashes) works even when Ze is down. VyOS captures kernel dumps and includes core dumps in support archives. freeRtr logs Java exceptions and reports core files.",
           "cells": {
             "ze": {"status": "Partial", "qualification": "(daemon panics; kernel capture not proven)", "explanation": "Kernel capture needs an appliance image built with image.crash-dump and the system crash-dump setting. A full memory image is available on amd64 only. The test that captures a kernel panic in a virtual machine is still open.", "source": "ze-crashlog-go-l111-l119", "references": ["ze-appliance-md-l494-l508", "ze-configuration-md-l2021-l2031", "ze-crash-capture-md-l20-l21", "ze-spec-crash-capture-md"], "reviewed": "2026-12-26"},
             "vyos": {"status": "Yes", "source": "vyos-system-option-xml-in-l416-l453", "reviewed": "2026-12-21", "qualification": "(kernel dumps, installed systems only)", "explanation": "The system option kdump setting captures a kernel dump, and show system kdump dumps lists the saved dumps. VyOS refuses the setting on a live boot image. The support archive also collects existing core dumps.", "references": ["vyos-show-system-xml-in-l100-l113", "vyos-system-option-py-l345-l349", "vyos-generate-tech-support-archive-py-l177"], "with": "kdump-tools"},
@@ -4314,7 +4314,7 @@
         {
           "group": "Path and disk checks",
           "feature": "SMART disk health",
-          "notes": "Use [show storage smart](../../guides/command-reference/#show-storage-smart) in Ze. [VyOS](https://blog.vyos.io/vyos-1.2.8-and-vyos-1.3.0-rc5-are-available) reports SMART status under `show hardware storage`.",
+          "notes": "Use [show storage smart](../../../guides/command-reference/#show-storage-smart) in Ze. [VyOS](https://blog.vyos.io/vyos-1.2.8-and-vyos-1.3.0-rc5-are-available) reports SMART status under `show hardware storage`.",
           "cells": {
             "ze": {"status": "Yes", "reviewed": "2026-12-21", "source": "ze-storage-smart-management-md-l19-l21"},
             "vyos": {"status": "Yes", "reviewed": "2026-12-21", "source": "vyos-show-hardware-xml-in-l56", "with": "smartmontools"},
@@ -4326,7 +4326,7 @@
         {
           "group": "Path and disk checks",
           "feature": "Path MTU discovery",
-          "notes": "Ze, VyOS and freeRtr can probe with the Don't Fragment bit. Ze reports the next-hop MTU in ping and traceroute when a router returns it. Ze's [show mtu](../../guides/command-reference/#show-mtu) also subtracts the overhead of IPsec, GRE, WireGuard, VXLAN and IP-in-IP tunnels and suggests a setting, and it can send padded IKE messages when ICMP probes cannot measure the path. It warns when ESP traffic could take a different path. VyOS suggests a TCP MSS. freeRtr reports the path size. Neither subtracts tunnel overhead.",
+          "notes": "Ze, VyOS and freeRtr can probe with the Don't Fragment bit. Ze reports the next-hop MTU in ping and traceroute when a router returns it. Ze's [show mtu](../../../guides/command-reference/#show-mtu) also subtracts the overhead of IPsec, GRE, WireGuard, VXLAN and IP-in-IP tunnels and suggests a setting, and it can send padded IKE messages when ICMP probes cannot measure the path. It warns when ESP traffic could take a different path. VyOS suggests a TCP MSS. freeRtr reports the path size. Neither subtracts tunnel overhead.",
           "cells": {
             "ze": {"status": "Yes", "source": "ze-path-mtu-diagnostic-for-ipsec-tunnels-md-l19-l21", "reviewed": "2026-12-21"},
             "vyos": {"status": "Yes", "qualification": "(ping without fragmentation, path MTU command)", "explanation": "Ping accepts a size and do-not-fragment. A separate command, force mtu-host, finds the path MTU. The command measures the path to a host and reports recommended MTU and TCP MSS values. It does not separately calculate tunnel encapsulation overhead. The command sends path MTU probes to a host, optionally on a specified interface. IPsec diagnostics can select a peer and tunnel for status, but the probe cannot select a live IKE association.", "source": "vyos-ping-py-l56", "references": ["vyos-force-mtu-host-xml-in", "vyos-force-mtu-host-xml-in-l3", "vyos-force-mtu-host-sh-l17", "vyos-vpn-ipsec-py-l38-l70", "vyos-vpn-ipsec-xml-in-l266-l289", "vyos-force-mtu-host-sh-l17-l48"], "reviewed": "2026-12-26", "with": "Nmap and iputils"},
@@ -4864,7 +4864,7 @@
           "feature": "SR, TE, BFD, LDP sync, GR",
           "notes": "The freeRtr results cover BFD and LDP synchronisation. The reachability case does not measure the transition time. Check graceful restart separately.",
           "cells": {
-            "ze": {"status": "Evidence", "qualification": "The Ze schema defines `bfd`, `ldp-sync`, `traffic-engineering` and `segment-routing` in [internal/plugins/ospf/yang/ze-ospf-conf.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/ospf/yang/ze-ospf-conf.yang). The [IGP comparison](../igp/) describes origination and forwarding limits.", "source": "ze-ze-ospf-conf-yang-l347-l357", "reviewed": "2026-12-21"},
+            "ze": {"status": "Evidence", "qualification": "The Ze schema defines `bfd`, `ldp-sync`, `traffic-engineering` and `segment-routing` in [internal/plugins/ospf/yang/ze-ospf-conf.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/ospf/yang/ze-ospf-conf.yang). The [IGP comparison](../../igp/) describes origination and forwarding limits.", "source": "ze-ze-ospf-conf-yang-l347-l357", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "The OSPF template configures interface BFD, LDP synchronisation, MPLS-TE and Segment Routing. [ospfd.frr.j2][vyos-ospfd-frr-j2-l48]", "source": "vyos-ospfd-frr-j2-l48", "reviewed": "2026-12-21"},
             "free": {"status": "Evidence", "qualification": "Upstream reports passes for [interface BFD][ospf-bfd-case] and [LDP synchronisation][ospf-sync-case]. See the [BFD result][ospf-bfd-result] and [LDP result][ospf-sync-result]. The latter checks reachability.", "source": "ospf-bfd-result", "reviewed": "2026-12-21"}
           }
@@ -5004,7 +5004,7 @@
           "feature": "SR-MPLS and SRv6",
           "notes": "SR-MPLS and SRv6 require separate checks. A Prefix-SID attribute does not demonstrate an SRv6 data plane. The Ze kernel backend installs received BGP routes with an SRv6 service SID.",
           "cells": {
-            "ze": {"status": "Evidence", "qualification": "Ze configures SR-MPLS in [internal/plugins/ospf/yang/ze-ospf-conf.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/ospf/yang/ze-ospf-conf.yang). The [IS-IS implementation](../igp/#is-is) reads SRv6 locators without advertising any.", "source": "ze-locator-origin-go-l271-l291", "reviewed": "2026-12-21"},
+            "ze": {"status": "Evidence", "qualification": "Ze configures SR-MPLS in [internal/plugins/ospf/yang/ze-ospf-conf.yang](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/ospf/yang/ze-ospf-conf.yang). The [IS-IS implementation](../../igp/isis/#is-is) reads SRv6 locators without advertising any.", "source": "ze-locator-origin-go-l271-l291", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "Present. `protocols segment-routing` has SRv6 interface and global locator/encapsulation/TE DB import: [interface-definitions/protocols_segment-routing.xml.in](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_segment-routing.xml.in); OSPF and IS-IS include segment-routing nodes: [include/ospf/protocol-common-config.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/ospf/protocol-common-config.xml.i), [include/isis/protocol-common-config.xml.i](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/include/isis/protocol-common-config.xml.i).", "source": "vyos-protocols-segment-routing-xml-in-l72", "reviewed": "2026-12-21"},
             "free": {"status": "Evidence", "qualification": "Present. BGP has segment routing fields/labels: [src/org/freertr/rtr/rtrBgp.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgp.java); BGP Prefix-SID/SRv6 attrs parse/write: [src/org/freertr/rtr/rtrBgpAttr.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgpAttr.java); SRH interface and SRv6 translation exist: [src/org/freertr/rtr/rtrSrhIface.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrSrhIface.java), [src/org/freertr/prt/prtSrv6.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/prt/prtSrv6.java); OSPF/ISIS SR config defaults: [src/org/freertr/cfg/cfgRtr.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgRtr.java).", "source": "free-prtsrv6-java-l25", "reviewed": "2026-12-21"}
           }
@@ -6070,7 +6070,7 @@
           "feature": "systemd support",
           "notes": "All three support systemd in some mode. Ze also explicitly supports non-systemd gokrazy.",
           "cells": {
-            "ze": {"status": "Evidence", "qualification": "The [installation guide](../../guides/ze-install/) describes `ze install systemd`. The unit definition lives in [internal/plugins/systemd/unit.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/systemd/unit.go) and the `checkServiceInstall` check in [internal/plugins/systemd/doctor.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/systemd/doctor.go).", "source": "ze-unit-go-l49-l109", "reviewed": "2026-12-21"},
+            "ze": {"status": "Evidence", "qualification": "The [installation guide](../../../guides/ze-install/) describes `ze install systemd`. The unit definition lives in [internal/plugins/systemd/unit.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/systemd/unit.go) and the `checkServiceInstall` check in [internal/plugins/systemd/doctor.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/plugins/systemd/doctor.go).", "source": "ze-unit-go-l49-l109", "reviewed": "2026-12-21"},
             "vyos": {"status": "Evidence", "qualification": "Debian dependencies include `systemd` in [debian/control](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/control); [debian/vyos-1x.install](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/debian/vyos-1x.install) installs [etc/systemd](https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/src/etc/systemd); many op-mode commands restart services with systemctl, e.g. [src/op_mode/restart.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/op_mode/restart.py); container conf writes under `/run/systemd/system` at [src/conf_mode/container.py](https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/src/conf_mode/container.py).", "source": "vyos-control-l20", "reviewed": "2026-12-21"},
             "free": {"status": "Evidence", "qualification": "Systemd units in [misc/debian1/freerouter.service](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/debian1/freerouter.service) and [misc/debian2/freerouter-native@.service](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/debian2/freerouter-native@.service); [misc/service/c.sh](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/misc/service/c.sh) writes `/lib/systemd/system/rtr.service`, reloads systemd, unmasks and enables `rtr`.", "source": "free-freerouter-service-l9", "reviewed": "2026-12-21"}
           }
@@ -6344,7 +6344,7 @@
           "feature": "Panic/core/crash capture",
           "notes": "Collection of existing dumps and capture at the time of a crash are separate operations. The Ze test that captures a kernel panic in a virtual machine is still open.",
           "cells": {
-            "ze": {"status": "Evidence", "source": "ze-crashlog-go-l111-l119", "reviewed": "2026-12-21", "qualification": "`HandlePanic` in [internal/core/crashlog/crashlog.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/crashlog/crashlog.go) saves a report with the stack trace, build details, uptime and recent logs. It sends the panic message to the configured syslog destination. Use [show crashes](../../guides/command-reference/#show-crashes) to read saved reports for daemon panics and kernel faults. Kernel panics are captured only on an [appliance image built with `image.crash-dump`][ze-appliance-md-l494-l508] when `system crash-dump` is [enabled][ze-configuration-md-l2021-l2031]."},
+            "ze": {"status": "Evidence", "source": "ze-crashlog-go-l111-l119", "reviewed": "2026-12-21", "qualification": "`HandlePanic` in [internal/core/crashlog/crashlog.go](https://github.com/ze-software/ze/blob/34519134359a71a8b4d85c478826937d778cc93b/internal/core/crashlog/crashlog.go) saves a report with the stack trace, build details, uptime and recent logs. It sends the panic message to the configured syslog destination. Use [show crashes](../../../guides/command-reference/#show-crashes) to read saved reports for daemon panics and kernel faults. Kernel panics are captured only on an [appliance image built with `image.crash-dump`][ze-appliance-md-l494-l508] when `system crash-dump` is [enabled][ze-configuration-md-l2021-l2031]."},
             "vyos": {"status": "Evidence", "source": "vyos-system-option-xml-in-l416-l453", "reviewed": "2026-12-21", "qualification": "`system option kdump` captures kernel dumps: [system_option.xml.in][vyos-system-option-xml-in-l416-l453]. `show system kdump dumps` lists them: [show-system.xml.in][vyos-show-system-xml-in-l100-l113]. The commit check [refuses kdump on a live boot image][vyos-system-option-py-l345-l349], so it needs an installed system. The support archive [collects existing core dumps][vyos-generate-tech-support-archive-py-l177]."},
             "free": {"status": "Evidence", "qualification": "Uncaught JVM exception handler is installed, [src/org/freertr/cfg/cfgInit.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/cfg/cfgInit.java); logger can dump stack traces, [src/org/freertr/util/logger.java](https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/util/logger.java). `clear errors` finds core dumps and JVM crash files, keeps them under a backup name and can email the error log. No support bundle style core archive found.", "source": "free-userclear-java-l108-l123-1b42821451", "version": "1b42821451236764ac3653ba246771e962a6a69f", "reviewed": "2026-12-28"}
           }

@@ -6,7 +6,7 @@ collide with a keyword. Peer commands are the one stated exception: a peer is
 addressed by name or by address with no selector keyword before it, as in
 `show bgp peer 192.0.2.1 detail`.
 
-Captured: 2026-08-07 rule cli/cli-grammar-keywords-before-values/the-first-token-after-the-noun-must-be-a-keyword
+Captured: 2026-08-07 rule cli/cli-grammar-keywords-before-values/the-verb-is-chosen-by-the-command-s-effect-on-live-state
 
 | Date | Spec | Surface | Symptom | Fix |
 |------|------|---------|---------|-----|
