@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go::TestExtractSRv6SIDFull_NonZeroArgumentLengthInvalid",
     "unit-sha": "0323d0452071b35f",
     "claim-sha": "56e88fc73671a664",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/pool/srv6sid.go::parseSIDStructure",
     "producer-sha": "2c451f3ea888ca80",
-    "break": "body of parseSIDStructure replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 256: \"al != 0\" -\u003e \"al != 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC9252-3.2-5",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go::TestExtractSRv6SIDFull_NonZeroArgumentLengthInvalid",
     "unit-sha": "0323d0452071b35f",
     "claim-sha": "87b80b02088ae847",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/pool/srv6sid.go::parseSIDStructure",
     "producer-sha": "2c451f3ea888ca80",
-    "break": "body of parseSIDStructure replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 256: \"al != 0\" -\u003e \"fl+al != 0\""
   }
 ]

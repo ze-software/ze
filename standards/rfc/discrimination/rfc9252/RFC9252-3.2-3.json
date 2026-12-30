@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/config/routeattr_test.go::TestEncodePrefixSIDSRv6_ReservedFieldsZero",
     "unit-sha": "9396171b4b7ae274",
     "claim-sha": "00f9777fc4042547",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid.go::EncodePrefixSIDSRv6",
     "producer-sha": "c1008036db791826",
-    "break": "body of EncodePrefixSIDSRv6 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 347: \"byte(behavior), 0)\" -\u003e \"byte(behavior), 0x80)\""
   }
 ]

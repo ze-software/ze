@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/cmd/update/rfc9252_update_text_srv6_transposition_test.go::TestUpdateTextSRv6TranspositionNeedsALabelField",
     "unit-sha": "a90e487fb37aa1f8",
     "claim-sha": "a829519826646ed5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid.go::checkTranspositionNotApplicable",
     "producer-sha": "c81962661dbe8dcb",
-    "break": "body of checkTranspositionNotApplicable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 491: \"offset == 0\" -\u003e \"offset == 0 \u0026\u0026 fam.AFI == family.AFIIPv4\""
   },
   {
     "rid": "RFC9252-3.2.1-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/cmd/update/rfc9252_update_text_srv6_transposition_test.go::TestUpdateTextSRv6TranspositionNeedsALabelField",
     "unit-sha": "a90e487fb37aa1f8",
     "claim-sha": "8ba2c94a28459e29",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid.go::checkTranspositionNotApplicable",
     "producer-sha": "c81962661dbe8dcb",
-    "break": "body of checkTranspositionNotApplicable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 491: \"length == 0 \u0026\u0026 offset == 0\" -\u003e \"length \u003c= 20\""
   },
   {
     "rid": "RFC9252-3.2.1-2",
