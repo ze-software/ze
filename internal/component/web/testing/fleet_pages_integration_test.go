@@ -23,18 +23,31 @@ import (
 
 // specFleetUI2CheckedPages are the registered fleet pages checked by this spec.
 var specFleetUI2CheckedPages = map[fleetui.RegisteredPageKey]bool{
-	{Kind: fleetui.ObjectEstate, Tab: "devices"}: true,
-	{Kind: fleetui.ObjectGroup, Tab: "devices"}:  true,
+	{Kind: fleetui.ObjectEstate, Tab: "devices"}:   true,
+	{Kind: fleetui.ObjectGroup, Tab: "devices"}:    true,
+	{Kind: fleetui.ObjectEstate, Tab: "dashboard"}: true,
+	{Kind: fleetui.ObjectGroup, Tab: "dashboard"}:  true,
+	{Kind: fleetui.ObjectDevice, Tab: "dashboard"}: true,
+}
+
+type fleetCheckPage struct {
+	path     string
+	wantPath string
+}
+
+var fleetCheckedURLs = []fleetCheckPage{
+	{path: "/fleet/estate/devices/", wantPath: "/devices/"},
+	{path: "/fleet/group/site=lon/devices/", wantPath: "/devices/"},
+	{path: "/fleet/estate/dashboard/", wantPath: "/estate/dashboard/"},
+	{path: "/fleet/group/site=lon/dashboard/", wantPath: "/dashboard/"},
+	{path: "/fleet/device/edge-lon-01/dashboard/", wantPath: "/device/edge-lon-01/dashboard/"},
 }
 
 // specFleetOpenPageOwners lists registered pages owned by later child specs
 // until each child adds its pages to specFleetUI2CheckedPages and its browser walk.
 var specFleetOpenPageOwners = map[fleetui.RegisteredPageKey]string{
-	{Kind: fleetui.ObjectEstate, Tab: "dashboard"}:  "spec-fleet-ui-3",
-	{Kind: fleetui.ObjectGroup, Tab: "dashboard"}:   "spec-fleet-ui-3",
 	{Kind: fleetui.ObjectEstate, Tab: "alarms"}:     "spec-fleet-ui-3",
 	{Kind: fleetui.ObjectGroup, Tab: "alarms"}:      "spec-fleet-ui-3",
-	{Kind: fleetui.ObjectDevice, Tab: "dashboard"}:  "spec-fleet-ui-4",
 	{Kind: fleetui.ObjectDevice, Tab: "system"}:     "spec-fleet-ui-4",
 	{Kind: fleetui.ObjectDevice, Tab: "interfaces"}: "spec-fleet-ui-4",
 	{Kind: fleetui.ObjectDevice, Tab: "routing"}:    "spec-fleet-ui-4",
@@ -348,20 +361,20 @@ func TestFleetPagesNarrowAndKeyboard(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		for _, pagePath := range []string{"/fleet/estate/devices/", "/fleet/group/site=lon/devices/"} {
-			if err := browser.Open(pagePath); err != nil {
-				t.Fatalf("open %s: %v", pagePath, err)
+		for _, page := range fleetCheckedURLs {
+			if err := browser.Open(page.path); err != nil {
+				t.Fatalf("open %s: %v", page.path, err)
 			}
 			gotPath, pathErr := browser.runAgentOutput("eval", `document.getElementById('fleet-content-body').getAttribute('data-fleet-path')`)
-			if pathErr != nil || !strings.Contains(gotPath, "/devices/") {
-				t.Fatalf("%s did not render devices page (data-fleet-path=%q, err=%v)", pagePath, gotPath, pathErr)
+			if pathErr != nil || !strings.Contains(gotPath, page.wantPath) {
+				t.Fatalf("%s did not render expected page (data-fleet-path=%q, want %q, err=%v)", page.path, gotPath, page.wantPath, pathErr)
 			}
 			rep, err := runNarrowCheck(browser)
 			if err != nil {
-				t.Fatalf("%s narrow check failed: %v", pagePath, err)
+				t.Fatalf("%s narrow check failed: %v", page.path, err)
 			}
 			if !rep.SidebarCollapsed {
-				t.Fatalf("%s expected sidebar collapsed initially at 900px", pagePath)
+				t.Fatalf("%s expected sidebar collapsed initially at 900px", page.path)
 			}
 		}
 
@@ -403,17 +416,47 @@ func TestFleetPagesNarrowAndKeyboard(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		for _, pagePath := range []string{"/fleet/estate/devices/", "/fleet/group/site=lon/devices/"} {
-			if err := browser.Open(pagePath); err != nil {
-				t.Fatalf("open %s: %v", pagePath, err)
+		for _, page := range fleetCheckedURLs {
+			if err := browser.Open(page.path); err != nil {
+				t.Fatalf("open %s: %v", page.path, err)
 			}
 			gotPath, pathErr := browser.runAgentOutput("eval", `document.getElementById('fleet-content-body').getAttribute('data-fleet-path')`)
-			if pathErr != nil || !strings.Contains(gotPath, "/devices/") {
-				t.Fatalf("%s did not render devices page (data-fleet-path=%q, err=%v)", pagePath, gotPath, pathErr)
+			if pathErr != nil || !strings.Contains(gotPath, page.wantPath) {
+				t.Fatalf("%s did not render expected page (data-fleet-path=%q, want %q, err=%v)", page.path, gotPath, page.wantPath, pathErr)
 			}
 			if err := checkTabControlsShowOutline(browser, 14); err != nil {
-				t.Fatalf("%s Tab focus check: %v", pagePath, err)
+				t.Fatalf("%s Tab focus check: %v", page.path, err)
 			}
+		}
+
+		// Operate a chart-range link on the estate dashboard via keyboard Enter and observe the URL switch.
+		if err := browser.Open("/fleet/estate/dashboard/"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := browser.runAgentOutput("eval", `(() => {
+			const link = document.querySelector('nav[aria-label="Chart range"] a[href*="range=week"]');
+			if (!link) throw new Error('no 1 week chart range link');
+			link.focus();
+			return link.textContent.trim();
+		})()`); err != nil {
+			t.Fatalf("focus dashboard range link: %v", err)
+		}
+		if err := browser.runAgent("press", "Enter"); err != nil {
+			t.Fatal(err)
+		}
+		rangeSwitched := false
+		for range 10 {
+			if err := browser.waitMs("150"); err != nil {
+				t.Fatal(err)
+			}
+			searchOut, searchErr := browser.runAgentOutput("eval", `window.location.search`)
+			if searchErr == nil && strings.Contains(searchOut, "range=week") {
+				rangeSwitched = true
+				break
+			}
+		}
+		if !rangeSwitched {
+			t.Fatal("Enter on dashboard 1 week link did not switch URL to range=week")
 		}
 
 		// Tree arrow keys + Enter activation on /fleet/estate/devices/.

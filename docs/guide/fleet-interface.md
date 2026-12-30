@@ -213,7 +213,10 @@ health** (`Degraded` or `Down`) directly after **State**. When the
 inventory-health part is absent or fails, each of those lines shows the part's
 state rather than `0` or nothing, and each failing card on a dashboard shows its
 failure and **Retry this card** alone while the rest of the dashboard still
-renders.
+renders. When a device changes state on a connected hub, the event stream marks
+the dashboard content and estate tree stale so the **Devices** card, **Needs
+attention** card, and tree update without reloading the page or re-querying
+charts.
 <!-- source: internal/component/web/fleetui/history/history.go -- Part.SetSeries, setSeriesSpan, formatSetSeriesCommand, wrapBusyError -->
 <!-- source: internal/component/web/fleetui/source_errors.go -- ErrHistoryBusy, HistoryBusyRetryError -->
 <!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardChartCard, setChartInfo, chartNodeRefusal, chartAnswer, chartBusy, chartBusyRetrySeconds, chartRefreshSeconds, metricHasMaximum, chartSamplingOff -->

@@ -1,12 +1,16 @@
 package fleetui
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1418,4 +1422,89 @@ func mustCardMarkup(t *testing.T, req *PageRequest, name string) string {
 	card, err := dashboardCardFragment(t.Context(), req, name)
 	require.NoError(t, err)
 	return renderMarkup(t, card)
+}
+
+type mutableDashboardSource struct {
+	*dashboardTestSource
+	mu      sync.Mutex
+	devices []Device
+}
+
+func newMutableDashboardSource() *mutableDashboardSource {
+	src := &mutableDashboardSource{
+		dashboardTestSource: newDashboardSource(),
+		devices:             testDevices(),
+	}
+	src.facts = src.Devices
+	return src
+}
+
+func (source *mutableDashboardSource) Devices(context.Context) ([]Device, error) {
+	source.mu.Lock()
+	defer source.mu.Unlock()
+
+	return slices.Clone(source.devices), nil
+}
+
+// TestDashboardCardsFollowADeviceEvent proves AC-2 for the Devices card,
+// Needs attention card, and estate tree: when a device diverges, its event
+// marks the tree and content regions stale on the estate stream, and fetching
+// those two fragments answers the updated counts and device state.
+func TestDashboardCardsFollowADeviceEvent(t *testing.T) {
+	source := newMutableDashboardSource()
+	parts := partsOf(source)
+	routes := NewRoutes(parts, "insecure")
+
+	ticks := make(chan time.Time)
+	streamHandler := newEventStream(parts)
+	streamHandler.ticker = func() (<-chan time.Time, func()) { return ticks, func() {} }
+	streamServer := httptest.NewServer(streamHandler)
+	t.Cleanup(streamServer.Close)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, streamServer.URL+EventsPath+"?scope=%2Ffleet%2F", http.NoBody)
+	require.NoError(t, err)
+	resp, err := streamServer.Client().Do(req)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	reader := bufio.NewReader(resp.Body)
+	openLine, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	blankLine, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	require.Equal(t, frameOpen, openLine+blankLine)
+
+	contentBefore := getFleet(t, routes, "/fleet/fragment/content/estate/dashboard/").Body.String()
+	assert.Contains(t, contentBefore, `<span class="fleet-legend-word">Healthy</span> <span class="fleet-legend-count">2</span>`)
+	assert.Contains(t, contentBefore, `<span class="fleet-legend-word">Diverged</span> <span class="fleet-legend-count">1</span>`)
+	assert.Contains(t, contentBefore, `<span class="fleet-pill fleet-dashboard-line-count">1</span> <span class="fleet-dashboard-line-text" title="device diverged">device diverged</span>`)
+
+	treeBefore := getFleet(t, routes, "/fleet/fragment/tree/estate/dashboard/?item="+edgeLon01).Body.String()
+	assert.Contains(t, treeBefore, edgeLon01)
+	assert.Contains(t, treeBefore, "Healthy")
+
+	source.mu.Lock()
+	source.devices[0].Config.State = ConfigStateDiverged
+	source.mu.Unlock()
+	source.feed.Publish(Event{Kind: EventDeviceChanged, At: testNow, Device: edgeLon01})
+	ticks <- time.Time{}
+
+	var frame strings.Builder
+	for {
+		line, readErr := reader.ReadString('\n')
+		require.NoError(t, readErr)
+		frame.WriteString(line)
+		if line == "\n" {
+			break
+		}
+	}
+	require.Equal(t, frameTreeContent, frame.String())
+
+	contentAfter := getFleet(t, routes, "/fleet/fragment/content/estate/dashboard/").Body.String()
+	assert.Contains(t, contentAfter, `<span class="fleet-legend-word">Healthy</span> <span class="fleet-legend-count">1</span>`)
+	assert.Contains(t, contentAfter, `<span class="fleet-legend-word">Diverged</span> <span class="fleet-legend-count">2</span>`)
+	assert.Contains(t, contentAfter, `<span class="fleet-pill fleet-dashboard-line-count">2</span> <span class="fleet-dashboard-line-text" title="device diverged">device diverged</span>`)
+
+	treeAfter := getFleet(t, routes, "/fleet/fragment/tree/estate/dashboard/?item="+edgeLon01).Body.String()
+	assert.Contains(t, treeAfter, edgeLon01)
+	assert.Contains(t, treeAfter, "Diverged")
 }
