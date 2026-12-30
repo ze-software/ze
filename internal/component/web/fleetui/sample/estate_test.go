@@ -858,3 +858,22 @@ func TestSampleHistoryIsTheSameAtEveryStart(t *testing.T) {
 	assert.Equal(t, 4, last.Whole)
 	assert.Equal(t, 0, last.Missing)
 }
+
+// TestSampleHistoryHoldsALoneSample proves AC-16's fixture: cpe-fra-02 has one
+// isolated bucket between two gap runs in its 24-hour CPU series.
+func TestSampleHistoryHoldsALoneSample(t *testing.T) {
+	first := newTestEstate(t)
+	span := fleetui.TimeSpan{From: testStart.Add(-24 * time.Hour), To: testStart}
+
+	series, err := first.DeviceSeries(t.Context(), deviceCpeFra02, fleetui.MetricCPU, span, fleetui.SeriesBucketsMax)
+	require.NoError(t, err)
+	require.NotEmpty(t, series.Buckets)
+
+	lone := 0
+	for i := 1; i+1 < len(series.Buckets); i++ {
+		if !series.Buckets[i].Gap() && series.Buckets[i-1].Gap() && series.Buckets[i+1].Gap() {
+			lone++
+		}
+	}
+	assert.Equal(t, 1, lone, "expected one isolated sample between two gaps")
+}

@@ -179,17 +179,28 @@ Each set chart legend states how many declared devices each period covers
 (`X of N devices`, or `X of N devices for the whole period, Y for part of it`),
 initializes **Devices reporting** with `of N declared`, and carries an
 information mark noting set-total limits and why connected devices without
-`uptime` samples are omitted. Group nodes filtered by `state`, configuration
-`group`, or missing `version` (or by a level whose backing part gave no answer)
-display why the hub cannot chart them without sending a history query. When the
-hub answers that it is busy with other history queries, the card asks again
-after the hub's retry delay (`10` seconds).
+`uptime` samples are omitted. Every legend reading shows the period timestamp
+beside its value (`at HH:MM`, adding the date when not today), and hovering the
+plot shows both the cursor period coverage and values. Metrics that carry peaks
+draw their period maximum as a dashed line, isolated single samples between two
+gaps draw as dots, live updates swapping dashboard cards keep each chart's held
+data and refresh timer (at least 60 seconds when sampling is enabled) without
+re-querying, and a refused or failed refresh preserves the existing plot with a
+status note below it. Group nodes filtered by `state`, configuration `group`,
+or missing `version` (or by a level whose backing part gave no answer) display
+why the hub cannot chart them without sending a history query. When the hub
+answers that it is busy with other history queries, the card asks again after
+the hub's retry delay (`10` seconds).
 <!-- source: internal/component/web/fleetui/history/history.go -- Part.SetSeries, setSeriesSpan, formatSetSeriesCommand, wrapBusyError -->
-<!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardChartCard, setChartInfo, chartNodeRefusal, chartAnswer, chartBusy -->
-<!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- formatCoverage, showLatest, load -->
+<!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardChartCard, setChartInfo, chartNodeRefusal, chartAnswer, chartBusy, chartRefreshSeconds, metricHasMaximum -->
+<!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- formatCoverage, showLatest, showCursor, loneSampleIndices, countGaps, load, scan -->
+<!-- source: internal/component/web/fleetui/sample/history.go -- reported -->
 <!-- test: internal/component/web/fleetui/history/history_test.go TestHistoryPartSelectsASet, TestHistoryPartEndsASetAtAWholeSlot, TestHistoryPartShowsABusyHub -->
-<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode -->
+<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum -->
+<!-- test: internal/component/web/fleetui/sample/estate_test.go TestSampleHistoryHoldsALoneSample -->
 <!-- test: test/web/fleet-dashboard-history.wb -->
+<!-- test: test/web/fleet-dashboard-charts.wb -->
+<!-- test: test/web/fleet-dashboard-offline.wb -->
 
 ## When the Pages Are Not Served
 

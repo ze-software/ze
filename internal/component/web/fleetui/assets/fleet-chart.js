@@ -32,11 +32,18 @@
 (function() {
   'use strict';
 
-  var REFRESH_SECONDS_MIN = 10;
+  var REFRESH_SECONDS_MIN = 60;
+  var RETRY_SECONDS_MIN = 1;
   var PLOT_HEIGHT_MIN = 160;
 
-  // charts holds what is drawn, keyed by the .fleet-chart element.
+  // charts maps each connected .fleet-chart element to its state entry;
+  // byURL indexes live entries by data-chart-url so a live update replacing a
+  // card keeps its held data and refresh timer without re-fetching.
+  // loadsByURL records fetches per address so a replaced element that asks
+  // again reveals itself as data-chart-loads > 1.
   var charts = new Map();
+  var byURL = new Map();
+  var loadsByURL = new Map();
 
   function cssValue(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -120,6 +127,25 @@
     return index >= 0 ? values[index] : null;
   }
 
+  function formatClock(date) {
+    var hours = String(date.getHours()).padStart(2, '0');
+    var minutes = String(date.getMinutes()).padStart(2, '0');
+    return hours + ':' + minutes;
+  }
+
+  function formatTime(unixSeconds) {
+    if (!unixSeconds) return '';
+    var date = new Date(unixSeconds * 1000);
+    var now = new Date();
+    var hhmm = formatClock(date);
+    if (date.getFullYear() === now.getFullYear() &&
+      date.getMonth() === now.getMonth() &&
+      date.getDate() === now.getDate()) {
+      return 'at ' + hhmm;
+    }
+    return 'at ' + date.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + hhmm;
+  }
+
   function formatCoverage(line, index) {
     if (index < 0 || !line.whole || !line.part || !line.missing) return '';
     var whole = line.whole[index] || 0;
@@ -129,6 +155,45 @@
     if (total <= 0) return '';
     if (part > 0) return whole + ' of ' + total + ' devices for the whole period, ' + part + ' for part of it';
     return whole + ' of ' + total + ' devices';
+  }
+
+  function loneSampleIndices(values) {
+    var indices = [];
+    for (var index = 0; index < values.length; index++) {
+      var value = values[index];
+      if (value === null || value === undefined) continue;
+      var prev = index > 0 ? values[index - 1] : null;
+      var next = index + 1 < values.length ? values[index + 1] : null;
+      if ((prev === null || prev === undefined) && (next === null || next === undefined)) {
+        indices.push(index);
+      }
+    }
+    return indices;
+  }
+
+  function countGaps(values) {
+    var first = -1;
+    var last = -1;
+    for (var index = 0; index < values.length; index++) {
+      if (values[index] !== null && values[index] !== undefined) {
+        if (first < 0) first = index;
+        last = index;
+      }
+    }
+    if (first < 0 || last <= first) return 0;
+    var gaps = 0;
+    var inGap = false;
+    for (var i = first + 1; i < last; i++) {
+      if (values[i] === null || values[i] === undefined) {
+        if (!inGap) {
+          gaps++;
+          inGap = true;
+        }
+      } else {
+        inGap = false;
+      }
+    }
+    return gaps;
   }
 
   // lines pairs each legend item with its series of the answer, in legend
@@ -155,11 +220,40 @@
     return result;
   }
 
-  function showLatest(root, drawn, unit) {
+  function showLatest(root, drawn, unit, timestamps, ends) {
     drawn.forEach(function(line) {
       var element = line.item.querySelector('[data-chart-latest]');
       if (!element) return;
       var index = latestIndex(line.average);
+      if (index < 0) {
+        element.textContent = '-';
+        return;
+      }
+      var whenSec = Array.isArray(ends) && ends[index] ? ends[index] : timestamps[index];
+      var when = whenSec ? ' ' + formatTime(whenSec) : '';
+      var coverage = formatCoverage(line, index);
+      if (coverage) {
+        element.textContent = !unit || unit === 'devices'
+          ? coverage + when
+          : formatValue(line.average[index], unit) + when + ' · ' + coverage;
+        return;
+      }
+      element.textContent = formatValue(line.average[index], unit) + when;
+    });
+    var cursor = root.querySelector('[data-chart-cursor]');
+    if (cursor) cursor.textContent = '';
+  }
+
+  function showCursor(root, plot, drawn, unit, timestamps, ends) {
+    var index = plot.cursor.idx;
+    if (index === null || index === undefined) {
+      showLatest(root, drawn, unit, timestamps, ends);
+      return;
+    }
+
+    drawn.forEach(function(line) {
+      var element = line.item.querySelector('[data-chart-latest]');
+      if (!element) return;
       var coverage = formatCoverage(line, index);
       if (coverage) {
         element.textContent = !unit || unit === 'devices'
@@ -167,25 +261,18 @@
           : formatValue(line.average[index], unit) + ' · ' + coverage;
         return;
       }
-      element.textContent = formatValue(latest(line.average), unit);
+      element.textContent = formatValue(line.average[index], unit);
     });
     var cursor = root.querySelector('[data-chart-cursor]');
-    if (cursor) cursor.textContent = '';
+    if (cursor) {
+      var stamp = new Date(timestamps[index] * 1000).toLocaleString();
+      var cov = drawn.length > 0 ? formatCoverage(drawn[0], index) : '';
+      cursor.textContent = cov ? stamp + ' · ' + cov : stamp;
+    }
   }
 
-  function showCursor(root, plot, drawn, unit, timestamps) {
-    var index = plot.cursor.idx;
-    if (index === null || index === undefined) {
-      showLatest(root, drawn, unit);
-      return;
-    }
-
-    drawn.forEach(function(line) {
-      var element = line.item.querySelector('[data-chart-latest]');
-      if (element) element.textContent = formatValue(line.average[index], unit);
-    });
-    var cursor = root.querySelector('[data-chart-cursor]');
-    if (cursor) cursor.textContent = new Date(timestamps[index] * 1000).toLocaleString();
+  function hasDrawn(data) {
+    return Boolean(data && data.empty !== true && Array.isArray(data.timestamps) && data.timestamps.length > 0);
   }
 
   function destroy(root) {
@@ -200,17 +287,22 @@
     if (!state || !state.data) return;
     destroy(root);
 
+    root.setAttribute('data-chart-loads', String(state.loads));
+
     var data = state.data;
     var timestamps = data.timestamps || [];
+    var ends = data.ends || null;
     var drawn = lines(root, data);
     var holder = root.querySelector('[data-chart-plot]');
     if (!holder) return;
 
     if (data.empty === true || timestamps.length === 0 || drawn.length === 0) {
       holder.hidden = true;
+      root.setAttribute('data-chart-dots', '0');
+      root.setAttribute('data-chart-gaps', '0');
       var message = data.message || 'No samples have been reported yet';
       note(root, data.expected ? message + '. ' + data.expected : message);
-      showLatest(root, drawn, data.unit);
+      showLatest(root, drawn, data.unit, timestamps, ends);
       return;
     }
 
@@ -221,14 +313,39 @@
     var grid = cssValue('--border');
     var series = [{}];
     var columns = [timestamps];
+    var dotsCount = 0;
     drawn.forEach(function(line) {
-      series.push({ label: line.name, stroke: line.color, width: 2, spanGaps: false, points: { show: false } });
+      var lone = loneSampleIndices(line.average);
+      dotsCount += lone.length;
+      series.push({
+        label: line.name,
+        stroke: line.color,
+        width: 2,
+        spanGaps: false,
+        points: {
+          show: function() { return false; },
+          size: 6,
+          fill: line.color,
+          stroke: line.color,
+          filter: function() { return lone.length > 0 ? lone : null; }
+        }
+      });
       columns.push(line.average);
       if (line.maximum) {
-        series.push({ label: line.name + ' maximum', stroke: line.color, width: 1, dash: [4, 4], spanGaps: false, points: { show: false } });
+        series.push({
+          label: line.name + ' maximum',
+          stroke: line.color,
+          width: 1,
+          dash: [4, 4],
+          spanGaps: false,
+          points: { show: false }
+        });
         columns.push(line.maximum);
       }
     });
+
+    root.setAttribute('data-chart-dots', String(dotsCount));
+    root.setAttribute('data-chart-gaps', String(countGaps(drawn[0].average)));
 
     var options = {
       width: Math.max(holder.clientWidth, 1),
@@ -251,65 +368,126 @@
         }
       ],
       hooks: {
-        setCursor: [function(plot) { showCursor(root, plot, drawn, data.unit, timestamps); }]
+        setCursor: [function(plot) { showCursor(root, plot, drawn, data.unit, timestamps, ends); }]
       }
     };
 
     state.plot = new uPlot(options, columns, holder);
-    showLatest(root, drawn, data.unit);
+    showLatest(root, drawn, data.unit, timestamps, ends);
   }
 
-  function scheduleRefresh(root, seconds) {
-    var state = charts.get(root);
-    if (!state) return;
-    if (state.timer) clearTimeout(state.timer);
-    state.timer = null;
+  function scheduleRefresh(entry, seconds, isRetry) {
+    if (!entry) return;
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = null;
     if (!seconds || seconds <= 0) return;
 
-    state.timer = setTimeout(function() {
-      if (root.isConnected) load(root);
-    }, Math.max(seconds, REFRESH_SECONDS_MIN) * 1000);
+    var minSeconds = isRetry ? RETRY_SECONDS_MIN : REFRESH_SECONDS_MIN;
+    entry.timer = setTimeout(function() {
+      if (entry.root && entry.root.isConnected) load(entry, true);
+    }, Math.max(seconds, minSeconds) * 1000);
   }
 
-  function load(root) {
-    var url = root.getAttribute('data-chart-url');
-    if (!url || typeof uPlot === 'undefined') {
-      note(root, 'The chart cannot be drawn: its script did not load. Reload the page.');
+  function load(entry, fromTimer) {
+    var root = entry.root;
+    if (!root || !entry.url || typeof uPlot === 'undefined') {
+      if (root) note(root, 'The chart cannot be drawn: its script did not load. Reload the page.');
       return;
     }
 
-    fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+    if (!fromTimer) {
+      entry.loads += 1;
+      loadsByURL.set(entry.url, entry.loads);
+      root.setAttribute('data-chart-loads', String(entry.loads));
+    }
+    entry.loading = true;
+
+    fetch(entry.url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
       .then(function(response) {
         if (!response.ok) throw new Error('status ' + response.status);
         return response.json();
       })
       .then(function(data) {
-        var state = charts.get(root);
-        if (!state || !root.isConnected) return;
-        state.data = data;
-        draw(root);
-        scheduleRefresh(root, data.retry > 0 ? data.retry : data.refresh);
+        entry.loading = false;
+        if (!entry.root || !entry.root.isConnected) return;
+        if (data.empty === true && hasDrawn(entry.data)) {
+          var reason = data.message || 'the hub gave no answer';
+          note(entry.root, 'Refresh failed: ' + reason);
+          if (data.retry > 0) {
+            scheduleRefresh(entry, data.retry, true);
+          } else {
+            scheduleRefresh(entry, data.refresh || entry.data.refresh, false);
+          }
+          return;
+        }
+        entry.data = data;
+        draw(entry.root);
+        if (data.retry > 0) {
+          scheduleRefresh(entry, data.retry, true);
+        } else {
+          scheduleRefresh(entry, data.refresh, false);
+        }
       })
       .catch(function(error) {
-        destroy(root);
-        note(root, 'The samples could not be loaded (' + (error && error.message ? error.message : 'no reason given') + '). Reload the page to ask again.');
+        entry.loading = false;
+        if (!entry.root || !entry.root.isConnected) return;
+        var reason = error && error.message ? error.message : 'no reason given';
+        if (hasDrawn(entry.data)) {
+          note(entry.root, 'Refresh failed (' + reason + ').');
+          if (entry.data.refresh > 0) {
+            scheduleRefresh(entry, entry.data.refresh, false);
+          }
+          return;
+        }
+        destroy(entry.root);
+        note(entry.root, 'The samples could not be loaded (' + reason + '). Reload the page to ask again.');
       });
   }
 
-  // scan forgets the charts a swap removed and starts the ones it brought. A
-  // new chart range is a new address, so the swap brings new chart elements.
+  // scan forgets uPlot instances removed from the DOM and attaches existing
+  // held state and timers to swapped-in replacements sharing the same URL.
   function scan() {
     charts.forEach(function(state, root) {
       if (root.isConnected) return;
-      if (state.timer) clearTimeout(state.timer);
       destroy(root);
       charts.delete(root);
     });
 
     document.querySelectorAll('.fleet-chart[data-chart-url]').forEach(function(root) {
       if (charts.has(root)) return;
-      charts.set(root, { data: null, plot: null, timer: null });
-      load(root);
+      var url = root.getAttribute('data-chart-url');
+      var existing = byURL.get(url);
+      if (existing) {
+        existing.root = root;
+        charts.set(root, existing);
+        root.setAttribute('data-chart-loads', String(existing.loads));
+        if (existing.data) {
+          draw(root);
+        } else if (!existing.loading) {
+          load(existing, false);
+        }
+        return;
+      }
+      var entry = {
+        url: url,
+        root: root,
+        data: null,
+        plot: null,
+        timer: null,
+        loading: false,
+        loads: loadsByURL.get(url) || 0
+      };
+      byURL.set(url, entry);
+      charts.set(root, entry);
+      root.setAttribute('data-chart-loads', String(entry.loads));
+      load(entry, false);
+    });
+
+    byURL.forEach(function(entry, url) {
+      if (entry.root && entry.root.isConnected) return;
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.timer = null;
+      byURL.delete(url);
     });
   }
 

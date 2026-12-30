@@ -50,6 +50,13 @@ const (
 	// spikeHalfWidth half of how long it lasted.
 	spikeAge       = 52 * time.Hour
 	spikeHalfWidth = 25 * time.Minute
+
+	// loneSampleDevice holds one isolated sample in the middle of an outage so
+	// AC-16 has a single-sample dot between two gaps in the sample history.
+	loneSampleDevice = deviceCpeFra02
+	loneGapFrom      = 6 * time.Hour
+	loneGapTo        = 4*time.Hour + 30*time.Minute
+	loneSampleAt     = 5*time.Hour + 15*time.Minute
 )
 
 // historyIntervals holds the sample intervals a series is answered at, the
@@ -216,6 +223,13 @@ func reported(row *deviceRow, snap *snapshot, offset time.Duration) bool {
 		if offset > -outage.from {
 			if offset <= -outage.to {
 				return false
+			}
+		}
+	}
+	if row.name == loneSampleDevice {
+		if offset > -loneGapFrom {
+			if offset <= -loneGapTo {
+				return offset == -loneSampleAt
 			}
 		}
 	}

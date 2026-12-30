@@ -1,0 +1,33 @@
+# Test: offline device dashboard and historical outage gap rendering
+# VALIDATES: spec-fleet-ui-3 AC-6, AC-7 (WP 7) -- an offline device dashboard
+#            (core-par-02, offline 22 minutes) shows Quick info, the offline state
+#            with its last-seen time, no live Peers card, and its CPU chart with
+#            latest value and time; a past five-hour outage (edge-par-02, 1 week)
+#            produces a single gap break in the CPU series (data-chart-gaps="1").
+# PREVENTS: missing offline last-seen details, live cards shown on offline
+#           devices, or outage gaps joined across missing intervals.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=present
+option=env:var=ze.web.fleet.sample.held:value=true
+option=timeout:value=120s
+option=viewport:width=1600:height=1000
+
+# Offline device core-par-02 shows Quick info, offline state, no Peers card, and
+# its hub-held CPU chart ending at its last sample (AC-6).
+action=open:path=/fleet/device/core-par-02/dashboard/
+expect=element:id=fleet-sidebar
+expect=html:id=fleet-content:contains=Quick info
+expect=html:id=fleet-content:contains=core-par-02 is offline.
+expect=html:id=fleet-content:contains=22 minutes ago
+expect=html:id=fleet-content:not-contains=fleet-card-peers
+expect=html:id=fleet-card-chart-cpu:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-cpu:not-contains=The samples could not be loaded
+expect=html:id=fleet-card-chart-cpu:contains=at 
+expect=attribute:selector=#fleet-card-chart-cpu .fleet-chart-legend-item:name=data-chart-maximum:value=true
+
+# edge-par-02's 5-hour outage renders as one gap break on the 1-week CPU chart (AC-7).
+action=open:path=/fleet/device/edge-par-02/dashboard/?range=week
+expect=html:id=fleet-card-chart-cpu:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-cpu:not-contains=The samples could not be loaded
+expect=attribute:selector=#fleet-card-chart-cpu .fleet-chart:name=data-chart-gaps:value=1

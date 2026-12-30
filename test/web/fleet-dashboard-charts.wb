@@ -1,0 +1,54 @@
+# Test: chart script preserves data across live updates, draws dots, and switches range
+# VALIDATES: spec-fleet-ui-3 AC-4, AC-15, AC-16 (WP 7) -- charts keep their
+#            data and timer when a live estate update replaces dashboard cards
+#            (AC-15: data-chart-loads stays 1), draw a lone sample between
+#            two gaps as a dot (AC-16: data-chart-dots="1"), show maximum
+#            lines and latest-value timestamps, and redraw on range switch (AC-4).
+# PREVENTS: live updates resetting or re-querying charts, invisible single-sample
+#           peaks/islands, missing latest-value times, or stale range parameters.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=present
+option=env:var=ze.web.fleet.sample.held:value=true
+option=timeout:value=120s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/
+expect=element:id=fleet-sidebar
+expect=attribute:selector=html:name=data-fleet-stream:value=open
+expect=html:id=fleet-card-devices:contains=Offline</span> <span class="fleet-legend-count">3
+expect=html:id=fleet-card-chart-devices-reporting:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-devices-reporting:not-contains=The samples could not be loaded
+expect=html:id=fleet-card-chart-devices-reporting:contains=at 
+expect=attribute:selector=#fleet-card-chart-devices-reporting .fleet-chart:name=data-chart-loads:value=1
+expect=html:id=fleet-card-chart-traffic:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-traffic:not-contains=The samples could not be loaded
+expect=html:id=fleet-card-chart-traffic:contains=at 
+expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart:name=data-chart-loads:value=1
+expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart-legend-item:name=data-chart-maximum:value=true
+
+# Step 1 takes cpe-lon-03 offline and swaps dashboard cards; charts keep held
+# data and timers without re-querying (AC-15).
+action=click:id=fleet-proto-step
+expect=html:id=fleet-card-devices:contains=Offline</span> <span class="fleet-legend-count">4
+expect=html:id=fleet-card-chart-devices-reporting:not-contains=Loading the samples
+expect=attribute:selector=#fleet-card-chart-devices-reporting .fleet-chart:name=data-chart-loads:value=1
+expect=html:id=fleet-card-chart-traffic:not-contains=Loading the samples
+expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart:name=data-chart-loads:value=1
+
+# Range selector redraws charts for 1 week (AC-4).
+action=click:text=1 week
+expect=url:contains=range=week
+expect=html:id=fleet-content:contains=Last week
+expect=html:id=fleet-card-chart-traffic:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-traffic:not-contains=The samples could not be loaded
+expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart:name=data-chart-loads:value=1
+expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart:name=data-chart-url:value=/fleet/fragment/dashboard-chart/estate/dashboard/?item=traffic&range=week
+
+# A lone sample between two gaps is marked as a dot on cpe-fra-02 (AC-16).
+action=open:path=/fleet/device/cpe-fra-02/dashboard/
+expect=html:id=fleet-card-chart-cpu:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-cpu:not-contains=The samples could not be loaded
+expect=html:id=fleet-card-chart-cpu:contains=at 
+expect=attribute:selector=#fleet-card-chart-cpu .fleet-chart:name=data-chart-dots:value=1
+expect=attribute:selector=#fleet-card-chart-cpu .fleet-chart-legend-item:name=data-chart-maximum:value=true

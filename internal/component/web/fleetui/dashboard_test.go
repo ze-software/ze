@@ -547,7 +547,7 @@ func TestDashboardRangeSelectorMarksTheCurrentRange(t *testing.T) {
 	card := chartCardView(request, chart, &dashboardScope{}, CardView{Title: "Traffic"})
 	require.Equal(t, "Last week", card.Period)
 	require.Contains(t, card.URL, "range=week")
-	require.Equal(t, []ChartSeriesView{{Name: "Traffic in", Color: 1}, {Name: "Traffic out", Color: 3}}, card.Series)
+	require.Equal(t, []ChartSeriesView{{Name: "Traffic in", Color: 1, Maximum: true}, {Name: "Traffic out", Color: 3, Maximum: true}}, card.Series)
 }
 
 // TestDashboardBusiestRanksByTheAddressChoice checks Busiest devices.
@@ -931,4 +931,74 @@ func TestDashboardChartsOfAGroupNode(t *testing.T) {
 		assert.Equal(t, fleet.SampleHistoryBusyRetrySeconds, data.Retry)
 		assert.Contains(t, data.Message, fleet.SampleHistoryBusyProblem)
 	})
+}
+
+type intervalHistoryPart struct {
+	interval time.Duration
+}
+
+func (p intervalHistoryPart) DeviceSeries(context.Context, string, Metric, TimeSpan, int) (Series, error) {
+	return Series{
+		Interval: p.interval,
+		Buckets:  []Bucket{{At: testNow.Add(-time.Minute), End: testNow, HasAverage: true, Average: 10}},
+	}, nil
+}
+
+func (p intervalHistoryPart) SetSeries(context.Context, DeviceSet, Metric, TimeSpan, int) (Series, error) {
+	return Series{
+		Interval: p.interval,
+		Buckets:  []Bucket{{At: testNow.Add(-time.Minute), End: testNow, HasAverage: true, Average: 10, Whole: 1}},
+	}, nil
+}
+
+func (p intervalHistoryPart) HistoryUsage(context.Context) (HistoryUsage, error) {
+	return HistoryUsage{}, nil
+}
+
+// TestDashboardChartRefreshFloorAndMaximum proves the refresh floor (60s when
+// sampling is on, 0 when off, unchanged above 60s) and that Maximum is enabled
+// for peak-carrying metrics and disabled for ratio/reporting metrics.
+func TestDashboardChartRefreshFloorAndMaximum(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		interval time.Duration
+		want     int
+	}{
+		{name: "1s clamps to 60s", interval: time.Second, want: 60},
+		{name: "60s stays 60s", interval: 60 * time.Second, want: 60},
+		{name: "3600s stays 3600s", interval: time.Hour, want: 3600},
+		{name: "0s sampling off stays 0", interval: 0, want: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parts := partsOf(newDashboardSource())
+			parts.HistoryPart = intervalHistoryPart{interval: tc.interval}
+			routes := NewRoutes(parts, "insecure")
+
+			rec := getFleet(t, routes, "/fleet/fragment/"+fragmentDashboardChart+"/estate/dashboard/?item="+chartTraffic)
+			require.Equal(t, http.StatusOK, rec.Code)
+			var data chartData
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &data))
+			assert.Equal(t, tc.want, data.Refresh)
+		})
+	}
+
+	estateReq := dashboardRequest(t, newDashboardSource(), pathEstate)
+	estateScope := dashboardScopeFor(t, estateReq)
+
+	trafficChart, ok := lookupChart(chartTraffic)
+	require.True(t, ok)
+	trafficCard := chartCardView(estateReq, trafficChart, estateScope, CardView{Title: "Traffic"})
+	assert.Equal(t, []bool{true, true}, []bool{trafficCard.Series[0].Maximum, trafficCard.Series[1].Maximum})
+
+	reportingChart, ok := lookupChart(chartDevicesReporting)
+	require.True(t, ok)
+	reportingCard := chartCardView(estateReq, reportingChart, estateScope, CardView{Title: "Devices reporting"})
+	assert.False(t, reportingCard.Series[0].Maximum)
+
+	deviceReq := dashboardRequest(t, newDashboardSource(), pathDevice)
+	deviceScope := dashboardScopeFor(t, deviceReq)
+	memoryChart, ok := lookupChart(chartMemory)
+	require.True(t, ok)
+	memoryCard := chartCardView(deviceReq, memoryChart, deviceScope, CardView{Title: "Memory"})
+	assert.False(t, memoryCard.Series[0].Maximum)
 }

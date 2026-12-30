@@ -154,7 +154,11 @@ func chartNodeRefusal(request *PageRequest) (*Shown, bool) {
 func chartCardView(request *PageRequest, chart dashboardChart, scope *dashboardScope, frame CardView) ChartCardView {
 	series := make([]ChartSeriesView, 0, len(chart.Metrics))
 	for index, metric := range chart.Metrics {
-		entry := ChartSeriesView{Name: metric.String(), Color: chartColors[index%len(chartColors)]}
+		entry := ChartSeriesView{
+			Name:    metric.String(),
+			Color:   chartColors[index%len(chartColors)],
+			Maximum: metricHasMaximum(metric),
+		}
 		if metric == MetricDevicesReporting && scope.device == nil {
 			entry.Initial = "of " + strconv.Itoa(len(scope.views)) + " declared"
 		}
@@ -168,6 +172,25 @@ func chartCardView(request *PageRequest, chart dashboardChart, scope *dashboardS
 		Unit:   chart.Metrics[0].Unit(),
 		Series: series,
 	}
+}
+
+func metricHasMaximum(metric Metric) bool {
+	switch metric {
+	case MetricCPU, MetricLoad, MetricTrafficIn, MetricTrafficOut, MetricPeersEstablished:
+		return true
+	case MetricUnspecified, MetricMemory, MetricStorage, MetricDevicesReporting:
+		return false
+	default:
+		return false
+	}
+}
+
+func chartRefreshSeconds(interval time.Duration) int {
+	if interval <= 0 {
+		return 0
+	}
+
+	return max(60, int(interval/time.Second))
 }
 
 // chartData is the JSON a chart is drawn from, in the shape the head of
@@ -249,7 +272,7 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 		Unit:       chart.Metrics[0].Unit(),
 		Timestamps: []int64{},
 		Series:     []chartDataSeries{},
-		Refresh:    int(interval / time.Second),
+		Refresh:    chartRefreshSeconds(interval),
 	}
 	if !hasSamples {
 		data.Empty = true
