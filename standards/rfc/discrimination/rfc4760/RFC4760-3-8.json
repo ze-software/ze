@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/message/rfc4760_next_hop_ignored_test.go::TestRFC4760NextHopJudgedWithLegacyNLRI",
     "unit-sha": "36bba892662c0338",
     "claim-sha": "01f0bf6740e25735",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::validateNextHopValue",
-    "producer-sha": "89b2c45d11cd9878",
-    "break": "body of validateNextHopValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 536: \"hasNLRI\" -\u003e \"hasNLRI \u0026\u0026 false\""
   }
 ]

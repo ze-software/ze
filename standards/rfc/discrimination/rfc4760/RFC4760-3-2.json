@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/rib/rfc4760_commit_nexthop_test.go::TestCommitRefusesAnAnnounceWhoseNextHopHasNoWireForm",
     "unit-sha": "4ab0cf06a1ba4e24",
     "claim-sha": "e9849b5a6cb88e27",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/mpnlri.go::ValidateNextHops",
     "producer-sha": "0e386620ae01bb4b",
-    "break": "body of ValidateNextHops replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 189: \"!nh.IsValid()\" -\u003e \"!nh.IsValid() \u0026\u0026 m.SAFI != SAFIVPN\""
   },
   {
     "rid": "RFC4760-3-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/rib/rfc4760_commit_nexthop_test.go::TestCommitVPNAnnounceCarriesTheRFC4364NextHop",
     "unit-sha": "64a02b07aec97276",
     "claim-sha": "4d453c8e7684cd35",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/mpnlri.go::nextHopOctets",
-    "producer-sha": "a68667871b730772",
-    "break": "body of nextHopOctets replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo",
+    "producer-sha": "9ae401765f3b7014",
+    "break": "line 216: \"byte(nhLen)\" -\u003e \"byte(min(nhLen, first.BitLen()/8))\""
   }
 ]
