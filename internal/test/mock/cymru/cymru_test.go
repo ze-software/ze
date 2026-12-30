@@ -9,4 +9,7 @@ var _ func([]string) int = Run //nolint:staticcheck // intentional type annotati
 
 func TestRunRegistered(t *testing.T) {
 	t.Parallel()
+	if code := Run([]string{"--no-such-flag"}); code == 0 {
+		t.Fatal("Run with unknown flag returned 0, want non-zero")
+	}
 }

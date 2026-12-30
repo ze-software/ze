@@ -25,6 +25,7 @@ var (
 	symbolColonRe   = regexp.MustCompile(`::?[A-Za-z_][\w.]*$`)
 	symbolDotRe     = regexp.MustCompile(`\.[A-Z]\w*$`)
 	braceRe         = regexp.MustCompile(`\{([^{}]+)\}`)
+	refLinkLabelRe  = regexp.MustCompile(`^\]\[[^\]]+\]`)
 )
 
 // knownRoots names the first segments that make a token a repository path. A
@@ -57,8 +58,14 @@ var skipPrefixes = [...]string{"tmp/", "bin/", "~", "/", "test/tmp/"}
 // Safe for concurrent use.
 func Paths(root, line string) []string {
 	var raw []string
-	for _, found := range Backtick.FindAllStringSubmatch(line, -1) {
-		raw = append(raw, found[1])
+	for _, idx := range Backtick.FindAllStringSubmatchIndex(line, -1) {
+		// Skip backticked labels of Markdown reference links ([`path`][ref]),
+		// which point at an external reference definition rather than a bare
+		// repository path (e.g. upstream source comparisons).
+		if idx[0] > 0 && line[idx[0]-1] == '[' && refLinkLabelRe.MatchString(line[idx[1]:]) {
+			continue
+		}
+		raw = append(raw, line[idx[2]:idx[3]])
 	}
 	for _, found := range markdownLinkRe.FindAllStringSubmatch(line, -1) {
 		if found[1] == "" {

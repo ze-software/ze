@@ -154,6 +154,12 @@ var citationExceptions = [...]citationException{
 		why:   citationSentenceWhy,
 	},
 	{file: "internal/le/verify/dispatch/dispatch.go", lines: []string{`"le does not own root "`}, why: citationSentenceWhy},
+	{file: "internal/le/scratch/relieve.go", lines: []string{`"le has nothing left to remove. "`}, why: citationSentenceWhy},
+	{
+		file:  "website/data/le-map.json",
+		lines: []string{`"name":"le","parts":[`},
+		why:   `generated binary-size treemap JSON where '"name":"le","parts":' is a JSON object member rather than a Go argv`,
+	},
 	{
 		file:  "internal/le/feature/recordrun.go",
 		lines: []string{`testqemu.KeywordGuestLe, le, "timeout", guestCommandTimeout,`},

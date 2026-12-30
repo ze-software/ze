@@ -90,3 +90,24 @@ func TestPathsReadsEtcAsAHostDirectory(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: backticked spans inside Markdown reference-link labels ([`path`][ref])
+// are skipped so upstream source comparison citations do not count as broken local paths.
+// PREVENTS: research pages citing external repositories via reference links from
+// failing doc check links.
+func TestPathsSkipsMarkdownReferenceLinkLabels(t *testing.T) {
+	root := t.TempDir()
+	tests := []struct {
+		line string
+		want []string
+	}{
+		{"([`docs/index.md:23-27`][o1])", []string{}},
+		{"([`internal/runner/nat.go:283-291`][t50])", []string{}},
+		{"see `docs/guide/vpp.md` and [`docs/index.md:23-27`][o1]", []string{"docs/guide/vpp.md"}},
+	}
+	for _, test := range tests {
+		if got := Paths(root, test.line); !slices.Equal(got, test.want) {
+			t.Errorf("Paths(%q) = %v, want %v", test.line, got, test.want)
+		}
+	}
+}
