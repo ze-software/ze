@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions",
     "unit-sha": "0fab9d2230681119",
     "claim-sha": "5a0c662f3c2de38c",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/update_delay.go::updateDelayHold.arm",
-    "producer-sha": "e515588b240f640f",
-    "break": "body of updateDelayHold.arm replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/update_delay.go::arm",
+    "producer-sha": "35368719b5d2bb92",
+    "break": "line 292: \"h.startDeadlinesLocked(clk)\" -\u003e \"_ = clk\""
   },
   {
     "rid": "RFC4724-4.1-8",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions",
     "unit-sha": "0fab9d2230681119",
     "claim-sha": "29f9c7ed841fd283",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/update_delay.go::updateDelayHold.arm",
-    "producer-sha": "e515588b240f640f",
-    "break": "body of updateDelayHold.arm replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/update_delay.go::arm",
+    "producer-sha": "35368719b5d2bb92",
+    "break": "line 262: \"if !settings.Enabled() {\" -\u003e \"if false \u0026\u0026 !settings.Enabled() {\""
   }
 ]

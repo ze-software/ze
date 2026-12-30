@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale",
     "unit-sha": "8d7a7f5f5481e03f",
     "claim-sha": "f1ee712f89116f4a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr.go::retainPeerFamilies",
-    "producer-sha": "8b6f1bd0329b82fc",
-    "break": "body of retainPeerFamilies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "6bb9e01e7abbebb5",
+    "break": "line 730: \"if len(families) == 0 {\" -\u003e \"if true || len(families) == 0 {\""
   },
   {
     "rid": "RFC4724-4.2-3",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownWithoutCapabilityRetainsNothing",
     "unit-sha": "79c7bd897eab935e",
     "claim-sha": "7fdd301c390b6a6a",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred",
-    "producer-sha": "66354c4e54e26d40",
-    "break": "body of onSessionDownDeferred replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
+    "producer-sha": "e72ce9264d795252",
+    "break": "line 474: \"if cap == nil || wasNotification {\" -\u003e \"if cap == nil { cap = \u0026grPeerCap{RestartTime: 120, Families: []grCapFamily{{Family: family.IPv4Unicast}}} }; if wasNotification {\""
   },
   {
     "rid": "RFC4724-4.2-3",

@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/gr/gr_test.go::TestExtractGRCapabilities_CapabilityDecl",
     "unit-sha": "ddbc4847fc3f8a71",
     "claim-sha": "01270ca707e75517",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_capability.go::extractGRCapabilities",
-    "producer-sha": "e422b3a4986b76a6",
-    "break": "body of extractGRCapabilities replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "61ec60a74b6ddfd3",
+    "break": "line 546: \"caps, _ := extractGRCapabilitiesWithOmissions(jsonStr, true, nil, nil)\" -\u003e \"caps, _ := extractGRCapabilitiesWithOmissions(jsonStr, true, nil, nil); if len(caps) \u003e 0 { caps = append(caps, caps[0]) }\""
   }
 ]

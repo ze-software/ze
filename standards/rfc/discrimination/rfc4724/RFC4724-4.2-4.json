@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_consecutive_test.go::TestRFC4724ConsecutiveRestartDeletesBeforeMarking",
     "unit-sha": "84f7f8495bf1c22a",
     "claim-sha": "a1e534ed89d0149c",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr.go::handleStateEvent",
-    "producer-sha": "ea3a07a8084846c0",
-    "break": "body of handleStateEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr.go::handleStructuredState",
+    "producer-sha": "51bdc8dc69a2474b",
+    "break": "line 843: \"gp.dispatchSource(source, cmdRIBSourceMarkStale, grRestartTimeLeaf, textbuf.StringUint16(cap.RestartTime))\" -\u003e \"gp.dispatchSource(source, cmdRIBSourceMarkStale, grRestartTimeLeaf, textbuf.StringUint16(cap.RestartTime)); if plan.purgeAllPrevious { gp.dispatchSource(source, \\\"request bgp rib source purge-stale\\\") }\""
   },
   {
     "rid": "RFC4724-4.2-4",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_consecutive_test.go::TestRFC4724ConsecutiveRestartDeletesThePreviouslyStaleRoutes",
     "unit-sha": "6b22b2188da10be1",
     "claim-sha": "c9f832ee1e2df9e3",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr.go::handleStateEvent",
-    "producer-sha": "ea3a07a8084846c0",
-    "break": "body of handleStateEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr.go::handleStructuredState",
+    "producer-sha": "51bdc8dc69a2474b",
+    "break": "line 819: \"if plan.purgeAllPrevious {\" -\u003e \"if false \u0026\u0026 plan.purgeAllPrevious {\""
   }
 ]

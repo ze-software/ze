@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/bestpath_test.go::TestComparePair_GRStaleCompetesNormally",
     "unit-sha": "fdb961ca7c8875f7",
     "claim-sha": "73ec0cd900c604db",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/bestpath.go::SelectBest",
-    "producer-sha": "a049a8f03195997a",
-    "break": "body of SelectBest replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED",
+    "producer-sha": "16e2747b53062127",
+    "break": "line 403: \"aDepref := a.StaleLevel \u003e= storage.DepreferenceThreshold\" -\u003e \"aDepref := a.StaleLevel \u003e= 1\""
   },
   {
     "rid": "RFC4724-4.2-5",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4724_stale_forwarding_test.go::TestRFC4724GRStaleRouteIsDecidedByItsAttributesAlone",
     "unit-sha": "d075cd2c56bbdd38",
     "claim-sha": "60cec9dee84474d5",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/bestpath_selection.go::selectBestCandidates",
-    "producer-sha": "2f1d07c11c858e50",
-    "break": "body of selectBestCandidates replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/bestpath.go::compareBeforeMED",
+    "producer-sha": "16e2747b53062127",
+    "break": "line 403: \"aDepref := a.StaleLevel \u003e= storage.DepreferenceThreshold\" -\u003e \"aDepref := a.StaleLevel \u003e= 1\""
   }
 ]

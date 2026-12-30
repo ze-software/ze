@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRestartExpiryAfterReconnect",
     "unit-sha": "63813d93baf9ed3f",
     "claim-sha": "db55055a27606844",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
-    "producer-sha": "6dc251585f4cd125",
-    "break": "body of handleTimerExpired replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8927630a421435a6",
+    "break": "line 957: \"if state.restartDeadline.IsZero() {\" -\u003e \"if false \u0026\u0026 state.restartDeadline.IsZero() {\""
   },
   {
     "rid": "RFC4724-4.2-7",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRestartExpiryRejectsOldCycle",
     "unit-sha": "eacfbbdd951300cf",
     "claim-sha": "d18aff580e25dc34",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
-    "producer-sha": "6dc251585f4cd125",
-    "break": "body of handleTimerExpired replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8927630a421435a6",
+    "break": "line 953: \"if state != owner {\" -\u003e \"if false \u0026\u0026 state != owner {\""
   },
   {
     "rid": "RFC4724-4.2-7",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerTimerExpiry",
     "unit-sha": "063c2c7beaec21f9",
     "claim-sha": "06139191e407f386",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
-    "producer-sha": "6dc251585f4cd125",
-    "break": "body of handleTimerExpired replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8927630a421435a6",
+    "break": "line 979: \"m.clearPeerLocked(source.grPeer)\" -\u003e \"// m.clearPeerLocked(source.grPeer)\""
   },
   {
     "rid": "RFC4724-4.2-7",
@@ -60,9 +60,9 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724ZeroRestartTimeExpiresAfterStaleMarking",
     "unit-sha": "6531fa5cd4e83b36",
     "claim-sha": "c5537451d7826a11",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
-    "producer-sha": "6dc251585f4cd125",
-    "break": "body of handleTimerExpired replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8927630a421435a6",
+    "break": "line 983: \"if m.onTimerExpired != nil {\" -\u003e \"if false \u0026\u0026 m.onTimerExpired != nil {\""
   }
 ]

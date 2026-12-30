@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_gr_capability_test.go::TestRFC4724GRCapabilityClaimsNoFamilyItDoesNotCarry",
     "unit-sha": "869e09c6dd308c15",
     "claim-sha": "e53359c07bab6278",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_capability.go::parseGRCapValue",
-    "producer-sha": "a3291e8e472c81e7",
-    "break": "body of parseGRCapValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_capability.go::parseGRCapValueWithOmissionsInInstance",
+    "producer-sha": "7d081947d8ede470",
+    "break": "line 333: \"grForwardStateClear,\" -\u003e \"0x80,\""
   },
   {
     "rid": "RFC4724-4-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_gr_capability_test.go::TestRFC4724GRCapabilityListsTheFamiliesOfTheSession",
     "unit-sha": "eae51b03f60d05dc",
     "claim-sha": "f8cb2866fb968d9a",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_capability.go::parseGRCapValue",
-    "producer-sha": "a3291e8e472c81e7",
-    "break": "body of parseGRCapValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_capability.go::parseGRCapValueWithOmissionsInInstance",
+    "producer-sha": "7d081947d8ede470",
+    "break": "line 277: \"if tuples == grFamilyMax {\" -\u003e \"if tuples == 1 {\""
   },
   {
     "rid": "RFC4724-4-4",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_rib_families_test.go::TestRFC4724GRCapabilityKeepsEveryFamilyTheRIBStores",
     "unit-sha": "04f4c1dd2433ed10",
     "claim-sha": "7104a9249f4641af",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_capability.go::parseGRCapValue",
-    "producer-sha": "a3291e8e472c81e7",
-    "break": "body of parseGRCapValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_capability.go::parseGRCapValueWithOmissionsInInstance",
+    "producer-sha": "7d081947d8ede470",
+    "break": "line 311: \"if !nlrisplit.Supported(fam) {\" -\u003e \"if fam != family.IPv4Unicast || !nlrisplit.Supported(fam) {\""
   },
   {
     "rid": "RFC4724-4-4",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/plugins/gr/rfc4724_rib_families_test.go::TestRFC4724GRCapabilityOmitsAFamilyNoRIBStores",
     "unit-sha": "3f310d6ac60b6d1d",
     "claim-sha": "8379e58370351e68",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_capability.go::parseGRCapValue",
-    "producer-sha": "a3291e8e472c81e7",
-    "break": "body of parseGRCapValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_capability.go::parseGRCapValueWithOmissionsInInstance",
+    "producer-sha": "7d081947d8ede470",
+    "break": "line 311: \"if !nlrisplit.Supported(fam) {\" -\u003e \"if false \u0026\u0026 !nlrisplit.Supported(fam) {\""
   }
 ]
