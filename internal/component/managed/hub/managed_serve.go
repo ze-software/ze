@@ -252,13 +252,18 @@ type ManagedServer struct {
 	mChainMismatches   metrics.Counter    // ze_managed_chain_mismatches_total
 	mChainResyncs      metrics.CounterVec // ze_managed_chain_resyncs_total{method,result}
 
-	lifecycleMu  sync.Mutex // Serializes applying socket changes with shutdown.
-	listeners    []*managedBound
-	sourceAccess atomic.Pointer[sourceaccess.Policy]
-	ctx          context.Context
-	cancel       context.CancelFunc
-	wg           sync.WaitGroup
-	stopOnce     sync.Once
+	lifecycleMu          sync.Mutex // Serializes applying socket changes with shutdown.
+	listeners            []*managedBound
+	sourceAccess         atomic.Pointer[sourceaccess.Policy]
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	stopCh               chan struct{}
+	wg                   sync.WaitGroup
+	stopOnce             sync.Once
+	setQueries           *historySetQueryLimiter
+	onSetQueryFigureDone func(figure string)
+	beforeSampleIngest   func(name string)
+	afterSampleIngest    func(name string)
 }
 
 // managedListenerKey identifies a configured bind request. Multiple port-zero
@@ -360,6 +365,8 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 		notifyWake:        make(chan struct{}, 1),
 		pushTimeout:       ManagedPushTimeout,
 		sem:               make(chan struct{}, managedMaxHandshakes),
+		stopCh:            make(chan struct{}),
+		setQueries:        newHistorySetQueryLimiter(),
 		mDeclared: reg.Gauge("ze_managed_clients_declared",
 			"Number of managed fleet clients declared in the running hub configuration."),
 		mConnected: reg.Gauge("ze_managed_clients_connected",
@@ -1497,6 +1504,9 @@ func (s *ManagedServer) applyFetchOutcome(name string, fr fleet.ConfigFetchReque
 
 func (s *ManagedServer) Stop() {
 	s.stopOnce.Do(func() {
+		if s.stopCh != nil {
+			close(s.stopCh)
+		}
 		if s.detachConfigObserver != nil {
 			s.detachConfigObserver()
 		}
@@ -1887,13 +1897,6 @@ func (s *ManagedServer) History() *ManagedHistoryStore {
 	return s.history
 }
 
-func (s *ManagedServer) hasMetricHistory(name string) bool {
-	if s.history == nil {
-		return false
-	}
-	return s.history.HasDevice(name)
-}
-
 func (s *ManagedServer) recordSampleReport(name string, mc *rpc.MuxConn, report *fleet.SampleReport) error {
 	if s.history == nil {
 		return errors.New("fleet metric history is not enabled on this hub")
@@ -1902,6 +1905,7 @@ func (s *ManagedServer) recordSampleReport(name string, mc *rpc.MuxConn, report 
 		s.history.RecordRejected()
 		return errors.New("sample report requires an active authenticated session")
 	}
+	expectedGen := s.history.DeviceGeneration(name)
 	s.mu.Lock()
 	device := s.visibleDeviceLocked(name)
 	if device == nil {
@@ -1921,11 +1925,22 @@ func (s *ManagedServer) recordSampleReport(name string, mc *rpc.MuxConn, report 
 	}
 	receivedAt := s.currentTime().UTC()
 	s.mu.Unlock()
-	if err := s.history.Ingest(name, report, receivedAt); err != nil {
+	if s.beforeSampleIngest != nil {
+		s.beforeSampleIngest(name)
+	}
+	if err := s.history.IngestWithGeneration(name, report, receivedAt, expectedGen); err != nil {
 		return err
 	}
+	if s.afterSampleIngest != nil {
+		s.afterSampleIngest(name)
+	}
 	if s.alarms != nil {
-		s.alarms.OnSampleReport(name, *report, receivedAt)
+		s.mu.Lock()
+		device = s.visibleDeviceLocked(name)
+		if device != nil && device.declared && device.conn == mc {
+			s.alarms.OnSampleReport(name, *report, receivedAt)
+		}
+		s.mu.Unlock()
 		s.alarms.OnHistoryHealth(s.history.HealthSnapshot(receivedAt))
 	}
 	return nil

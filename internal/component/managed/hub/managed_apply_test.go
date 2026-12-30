@@ -13,10 +13,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config/storage"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/test/sim"
+	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -475,4 +477,53 @@ func TestManagedAuthorityRetryAndReuse(t *testing.T) {
 	applyManaged(t, s, expanded, "")
 	require.NoError(t, dialAnchored(t, s, ca.CertificatePEM()).VerifyHostname("127.0.0.2"))
 	require.Equal(t, 2, loads)
+}
+
+func TestApplyReadsHistoryNamesBeforeTheServerLock(t *testing.T) {
+	t0 := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	histCfg := plugin.DefaultHubHistoryConfig()
+	histCfg.IntervalSeconds = 60
+	srv, addr := startHistoryTestServer(t, storage.CreateMemory(), &reportTestClock{}, histCfg, map[string]string{
+		"hist-dev":  testClientSecret,
+		"sess-dev":  testClient2Secret,
+		"empty-dev": "emptydev-secret-that-is-at-least-32ch",
+	}, nil)
+	// hist-dev has metric history, sess-dev has active session (no history yet), empty-dev has neither.
+	require.NoError(t, srv.history.Ingest("hist-dev", &fleet.SampleReport{
+		SchemaVersion: fleet.SampleSchemaVersion,
+		Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 15}},
+	}, t0))
+	sessMC := dialTestClient(t, addr, "sess-dev", testClient2Secret)
+	fetch(t, sessMC, "")
+
+	plan, err := srv.PrepareManagedListenersWithHistory([]ManagedListener{{
+		Addr:    addr,
+		Clients: map[string]string{"sess-dev": testClient2Secret},
+	}}, "", histCfg)
+	require.NoError(t, err)
+
+	// Hold history store lock: ApplyManagedListeners waits in DeviceNames() before taking s.mu.
+	srv.history.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		srv.ApplyManagedListeners(plan)
+		close(done)
+	}()
+
+	// Prove server lock is NOT held while ApplyManagedListeners waits on history store.
+	func() {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+	}()
+	srv.history.mu.Unlock()
+	<-done
+
+	srv.mu.Lock()
+	_, keptHist := srv.devices["hist-dev"]
+	_, keptSess := srv.devices["sess-dev"]
+	_, keptEmpty := srv.devices["empty-dev"]
+	srv.mu.Unlock()
+	require.True(t, keptHist, "undeclared device with history keeps its record")
+	require.True(t, keptSess, "undeclared device with active session (sample on the way) keeps its record")
+	require.False(t, keptEmpty, "undeclared device without history or session is removed")
 }

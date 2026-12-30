@@ -1293,14 +1293,40 @@ malformed payloads, replaced sessions, or backwards hub wall-clock steps.
   `doctor-managed-history-capacity-pressure`.
 - **Undeclaration vs. deletion fencing:** undeclaring a client preserves its
   remembered registry record and metric history across reload and restart.
-  Deleting `meta/fleet/device/<name>/record` invokes `FenceForgetDevice`,
+  `ApplyManagedListeners` reads the set of devices with history before taking
+  `ManagedServer.mu` so reloads never block behind history queries, while any
+  device whose first sample is still in flight keeps its session history.
+  Deleting `meta/fleet/device/<name>/record` invokes `FenceForgetDevice` under
+  `ManagedServer.mu` so registry and history forget the device together,
   bumping the device's generation to cancel any in-flight flush, writing a
   durable `meta/fleet/history/delete-intent/{name}` key, erasing latest and
   shard keys, and removing the intent (replayed first on `LoadFromStore` if
   interrupted by a crash).
-<!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryStore, Ingest, QueryLatest, ReduceLatestRows, RankLatestRows, QuerySeries, QueryStorage, CheckpointOnce, FlushFinal, LoadFromStore, FenceForgetDevice -->
+- **Lock ordering, sliced queries, and set-query fairness:** `ManagedServer.mu`
+  always precedes `ManagedHistoryStore.mu`, and the store never acquires the
+  server lock. `recordSampleReport` reads the device's generation before
+  acquiring `ManagedServer.mu`, captures receipt time and validates the active
+  declared session, releases `ManagedServer.mu`, calls
+  `IngestWithGeneration` (rejecting any sample whose generation was fenced while
+  waiting), and re-validates the session under `ManagedServer.mu` before
+  evaluating alarms. `QueryLatest`, `QuerySeries`, and `QueryStorage` acquire
+  and release `ManagedHistoryStore.mu` in 32-device slices (waiting samples
+  proceed between slices, mid-query forgotten devices count as missing, and
+  serialized size checks run outside the lock). Across all command surfaces,
+  `ManagedHistorySeries` bounds set queries (no device filter) to at most 2
+  running and 10 waiting, with at most 1 running and 3 waiting per authenticated
+  account (`FleetDeviceScope.Username`; anonymous requests share one account),
+  waiting up to 5 seconds outside all registry and store locks before failing
+  with `fleet.SampleHistoryBusyProblem` (`"the hub is busy with other history
+  queries"`) and `"ask again in 10 seconds"`. Unfiltered multi-figure set
+  queries yield their slot and registry reader lock between figures, requeuing
+  without consuming waiting slots or the 5-second timeout until request
+  cancellation or hub shutdown.
+<!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryStore, Ingest, IngestWithGeneration, DeviceGeneration, DeviceNames, QueryLatest, ReduceLatestRows, RankLatestRows, QuerySeries, QueryStorage, ManagedHistorySeries, CheckpointOnce, FlushFinal, LoadFromStore, FenceForgetDevice -->
+<!-- source: internal/component/managed/hub/managed_serve.go -- recordSampleReport, HistorySeries, Stop -->
 <!-- source: internal/component/managed/hub/managed_record_store.go -- observeDeviceRecord, forgetDeviceRecordLocked -->
 <!-- source: internal/component/managed/hub/managed_apply.go -- PrepareManagedListenersWithHistory, ApplyManagedListeners -->
+<!-- source: pkg/fleet/sample.go -- SampleHistoryBusyProblem, SampleHistoryBusyRetrySeconds -->
 <!-- source: pkg/zefs/keys.go -- KeyFleetHistoryLatest, KeyFleetHistoryShard, KeyFleetHistoryDeleteIntent -->
 
 #### Device-scope visibility projection and query commands

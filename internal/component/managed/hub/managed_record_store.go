@@ -99,14 +99,8 @@ func (s *ManagedServer) observeDeviceRecord(key string, removed bool) {
 	if !s.observeDeviceRecordLocked(name, removed) {
 		return
 	}
-	if s.history != nil {
-		s.history.FenceForgetDevice(name)
-	}
-	if s.alarms != nil {
-		s.alarms.OnDeviceForgotten(name)
-		if s.history != nil {
-			s.alarms.OnHistoryHealth(s.history.HealthSnapshot(s.currentTime()))
-		}
+	if s.alarms != nil && s.history != nil {
+		s.alarms.OnHistoryHealth(s.history.HealthSnapshot(s.currentTime()))
 	}
 }
 
@@ -127,6 +121,15 @@ func (s *ManagedServer) observeDeviceRecordLocked(name string, removed bool) boo
 		delete(s.recordIO.failed, name)
 		if device := s.devices[name]; device != nil {
 			s.forgetDeviceRecordLocked(name, device)
+		}
+		// Keep the history fence under s.mu so the registry and history forget
+		// the device together; FenceForgetDevice waits at most for one query
+		// slice (or store eviction/config change), never for a whole query.
+		if s.history != nil {
+			s.history.FenceForgetDevice(name)
+		}
+		if s.alarms != nil {
+			s.alarms.OnDeviceForgotten(name)
 		}
 		return true
 	}

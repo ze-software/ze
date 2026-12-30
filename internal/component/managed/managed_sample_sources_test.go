@@ -235,7 +235,7 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 
 	// 5. Verify ManagedHistorySeries records both ticks (0 then 42) and leaves
 	// absent optional figures as explicit gaps with nil values.
-	routesSeries, err := managedhub.ManagedHistorySeries(allowAll, managedhub.HistorySeriesQuery{
+	routesSeries, err := managedhub.ManagedHistorySeries(t.Context(), allowAll, managedhub.HistorySeriesQuery{
 		Device: "edge-mixed",
 		Figure: fleet.FigureRoutesHeld,
 		From:   base,
@@ -250,7 +250,7 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 	require.NotNil(t, routesSeries[1].Value)
 	assert.Equal(t, 42.0, *routesSeries[1].Value)
 
-	memSeries, err := managedhub.ManagedHistorySeries(allowAll, managedhub.HistorySeriesQuery{
+	memSeries, err := managedhub.ManagedHistorySeries(t.Context(), allowAll, managedhub.HistorySeriesQuery{
 		Device: "edge-mixed",
 		Figure: fleet.FigureMemoryUsed,
 		From:   base,
@@ -261,7 +261,7 @@ func TestManagedSampleSourcesMixedBuiltinAndForkedEndToEnd(t *testing.T) {
 	assert.Equal(t, !hostMeasured, memSeries[0].Gap)
 	assert.Equal(t, !hostMeasured, memSeries[1].Gap)
 
-	absentSeries, err := managedhub.ManagedHistorySeries(allowAll, managedhub.HistorySeriesQuery{
+	absentSeries, err := managedhub.ManagedHistorySeries(t.Context(), allowAll, managedhub.HistorySeriesQuery{
 		Device: "edge-mixed",
 		Figure: fleet.FigureSubscriberSessions,
 		From:   base,

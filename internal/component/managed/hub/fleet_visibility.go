@@ -53,7 +53,7 @@ func ResolveFleetDeviceScope(ctx FleetScopeContext) FleetDeviceScope {
 	// request with no installed authorizer operate in explicit no-RBAC mode,
 	// matching Dispatcher.isAuthorizedCommandArgs.
 	if effective == nil {
-		return FleetDeviceScope{mode: fleetScopeAllowAll}
+		return FleetDeviceScope{mode: fleetScopeAllowAll, username: username}
 	}
 
 	scopeAuth, ok := effective.(aaa.LocalScopeAuthorizer)
@@ -66,6 +66,12 @@ func ResolveFleetDeviceScope(ctx FleetScopeContext) FleetDeviceScope {
 		username:  username,
 		scopeAuth: scopeAuth,
 	}
+}
+
+// Username returns the caller account name bound to this scope, or "" when
+// the request carried no authenticated user name.
+func (s FleetDeviceScope) Username() string {
+	return s.username
 }
 
 // AllowsDevice reports whether the caller represented by s may read fleet state

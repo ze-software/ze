@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2051,5 +2052,784 @@ func TestSetRowsCountWholeAndPart(t *testing.T) {
 	for i := range singleRows {
 		require.Nil(t, singleRows[i].WholePeriod)
 		require.Nil(t, singleRows[i].PartPeriod)
+	}
+}
+
+func TestQueriesFoldInSlices(t *testing.T) {
+	base := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	tIngest := base
+	now := base.Add(5 * time.Minute)
+	cfg := plugin.DefaultHubHistoryConfig()
+	cfg.IntervalSeconds = 60
+
+	const totalDevs = 65 // 3 slices of <=32 devices
+	names := make([]string, totalDevs)
+	meta := make(map[string]HistoryDeviceMeta, totalDevs)
+	for i := range totalDevs {
+		name := fmt.Sprintf("dev-%03d", i)
+		names[i] = name
+		meta[name] = HistoryDeviceMeta{Declared: true}
+	}
+
+	buildStore := func() *ManagedHistoryStore {
+		h := NewManagedHistoryStore(ManagedHistoryStoreConfig{
+			Config: cfg,
+			Now:    func() time.Time { return now },
+		})
+		for _, name := range names {
+			require.NoError(t, h.Ingest(name, &fleet.SampleReport{
+				SchemaVersion: fleet.SampleSchemaVersion,
+				Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 10}},
+			}, tIngest))
+		}
+		return h
+	}
+
+	t.Run("reduced series admits sample and skips forgotten device between slices", func(t *testing.T) {
+		h := buildStore()
+		var sliceCalls atomic.Int32
+		lateDev := names[0]
+		victimDev := names[40] // slice 1 (>=32)
+
+		h.afterQuerySlice = func(kind string, sliceIdx int) {
+			if kind != "series" || sliceIdx != 0 {
+				return
+			}
+			if sliceCalls.Add(1) != 1 {
+				return
+			}
+			// Interleaved sample write succeeds without waiting for remaining slices.
+			require.NoError(t, h.Ingest(lateDev, &fleet.SampleReport{
+				SchemaVersion: fleet.SampleSchemaVersion,
+				Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 50}},
+			}, base.Add(time.Minute)))
+			// Deleting victimDev between slice 0 and slice 1 drops it from slice 1.
+			h.FenceForgetDevice(victimDev)
+		}
+
+		rows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+			Figure: fleet.FigureCPUUsed,
+			From:   base,
+			Until:  base.Add(2 * time.Minute),
+			Reduce: true,
+			Points: 1,
+		}, now)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.GreaterOrEqual(t, sliceCalls.Load(), int32(1))
+		// victimDev was skipped in slice 1, so only 64 devices contribute (1 missing).
+		require.Equal(t, totalDevs-1, rows[0].Contributors)
+		require.Equal(t, 1, rows[0].Missing)
+		// Interleaved late sample was stored and is visible immediately.
+		h.afterQuerySlice = nil
+		lateRows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+			Device: lateDev,
+			Figure: fleet.FigureCPUUsed,
+			From:   base.Add(time.Minute),
+			Until:  base.Add(2 * time.Minute),
+			Reduce: false,
+		}, now)
+		require.NoError(t, err)
+		require.Len(t, lateRows, 1)
+		require.NotNil(t, lateRows[0].Value)
+		require.Equal(t, 50.0, *lateRows[0].Value)
+	})
+
+	t.Run("non-reduced series admits sample between slices", func(t *testing.T) {
+		h := buildStore()
+		var gotSample atomic.Bool
+		h.afterQuerySlice = func(kind string, sliceIdx int) {
+			if kind != "series" || sliceIdx != 0 {
+				return
+			}
+			if gotSample.CompareAndSwap(false, true) {
+				require.NoError(t, h.Ingest(names[0], &fleet.SampleReport{
+					SchemaVersion: fleet.SampleSchemaVersion,
+					Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 75}},
+				}, base.Add(time.Minute)))
+			}
+		}
+		rows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+			Figure: fleet.FigureCPUUsed,
+			From:   base,
+			Until:  base.Add(time.Minute),
+			Reduce: false,
+		}, now)
+		require.NoError(t, err)
+		require.Len(t, rows, totalDevs)
+		require.True(t, gotSample.Load())
+	})
+
+	t.Run("latest query admits sample and treats deleted slice device as unreported", func(t *testing.T) {
+		h := buildStore()
+		var once atomic.Bool
+		victimDev := names[40]
+		h.afterQuerySlice = func(kind string, sliceIdx int) {
+			if kind != "latest" || sliceIdx != 0 {
+				return
+			}
+			if once.CompareAndSwap(false, true) {
+				require.NoError(t, h.Ingest(names[0], &fleet.SampleReport{
+					SchemaVersion: fleet.SampleSchemaVersion,
+					Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 88}},
+				}, base.Add(time.Minute)))
+				h.FenceForgetDevice(victimDev)
+			}
+		}
+		rows, err := h.QueryLatest(allowAllFleetScope(), meta, HistoryLatestFilter{Figure: fleet.FigureCPUUsed}, now)
+		require.NoError(t, err)
+		require.Len(t, rows, totalDevs)
+		require.True(t, once.Load())
+		for i := range rows {
+			if rows[i].Device == victimDev {
+				require.False(t, rows[i].HasReport)
+				require.Equal(t, historyStatusNoReports, rows[i].Status)
+			}
+		}
+		latest, err := h.QueryLatest(allowAllFleetScope(), meta, HistoryLatestFilter{Device: names[0], Figure: fleet.FigureCPUUsed}, now)
+		require.NoError(t, err)
+		require.Len(t, latest, 1)
+		require.Equal(t, 88.0, latest[0].Figures[fleet.FigureCPUUsed])
+	})
+
+	t.Run("storage query admits sample and omits deleted slice device", func(t *testing.T) {
+		h := buildStore()
+		var once atomic.Bool
+		victimDev := names[40]
+		h.afterQuerySlice = func(kind string, sliceIdx int) {
+			if kind != "storage" || sliceIdx != 0 {
+				return
+			}
+			if once.CompareAndSwap(false, true) {
+				require.NoError(t, h.Ingest(names[0], &fleet.SampleReport{
+					SchemaVersion: fleet.SampleSchemaVersion,
+					Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 91}},
+				}, base.Add(time.Minute)))
+				h.FenceForgetDevice(victimDev)
+			}
+		}
+		st, err := h.QueryStorage(allowAllFleetScope(), meta, now)
+		require.NoError(t, err)
+		require.True(t, once.Load())
+		for _, d := range st.Devices {
+			require.NotEqual(t, victimDev, d.Device)
+		}
+		require.Len(t, st.Devices, totalDevs-1)
+	})
+}
+
+func startSetQueryLimiterServer(t *testing.T, waitTimeout time.Duration) (*ManagedServer, time.Time) {
+	t.Helper()
+	t0 := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	clk := newReportTestClock(t0.Add(5 * time.Minute))
+
+	const devCount = 40
+	clients := make(map[string]string, devCount)
+	for i := range devCount {
+		clients[fmt.Sprintf("dev-%02d", i)] = testClientSecret
+	}
+	cfg := plugin.DefaultHubHistoryConfig()
+	cfg.IntervalSeconds = 60
+	srv, _ := startHistoryTestServer(t, storage.CreateMemory(), clk, cfg, clients, nil)
+	srv.setQueries.waitTimeout = waitTimeout
+	for i := range devCount {
+		name := fmt.Sprintf("dev-%02d", i)
+		require.NoError(t, srv.history.Ingest(name, &fleet.SampleReport{
+			SchemaVersion: fleet.SampleSchemaVersion,
+			Samples: []fleet.SampleReading{
+				{Figure: fleet.FigureCPUUsed, Value: 10},
+				{Figure: fleet.FigureMemoryUsed, Value: 100},
+			},
+		}, t0))
+	}
+	publishManagedDoctor(srv)
+	t.Cleanup(func() { withdrawManagedDoctor(srv) })
+	return srv, t0
+}
+
+func userScope(user string) FleetDeviceScope {
+	return FleetDeviceScope{mode: fleetScopeAllowAll, username: user}
+}
+
+func TestSetQueriesShareOneLimit(t *testing.T) {
+	srv, t0 := startSetQueryLimiterServer(t, 40*time.Millisecond)
+
+	var blockRemaining atomic.Int32
+	entered := make(chan struct{}, 4)
+	releaseOne := make(chan struct{})
+	srv.history.afterQuerySlice = func(kind string, sliceIdx int) {
+		if kind == "series" && sliceIdx == 0 && blockRemaining.Add(-1) >= 0 {
+			entered <- struct{}{}
+			<-releaseOne
+		}
+	}
+	queued := make(chan bool, 16)
+	srv.setQueries.onWaiterQueued = func(resume bool) {
+		queued <- resume
+	}
+
+	// 1. Two running set queries saturate the 2-slot pool; a 3rd waits and hits busy error.
+	blockRemaining.Store(2)
+	bErrCh := make(chan error, 2)
+	for _, user := range []string{"u1", "u2"} {
+		go func(u string) {
+			_, err := ManagedHistorySeries(t.Context(), userScope(u), HistorySeriesQuery{
+				Figure: fleet.FigureCPUUsed,
+				From:   t0,
+				Until:  t0.Add(time.Minute),
+				Reduce: true,
+			})
+			bErrCh <- err
+		}(user)
+	}
+	<-entered
+	<-entered
+
+	_, err := ManagedHistorySeries(t.Context(), userScope("u3"), HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  t0.Add(time.Minute),
+		Reduce: true,
+	})
+	require.Error(t, err)
+	var opErr *opererr.Error
+	require.ErrorAs(t, err, &opErr)
+	require.Equal(t, fleet.SampleHistoryBusyProblem, opErr.Problem())
+	require.Equal(t, "ask again in 10 seconds", opErr.Fix())
+	<-queued
+
+	// Single-device query bypasses the set-query limit completely.
+	devRows, err := ManagedHistorySeries(t.Context(), userScope("u3"), HistorySeriesQuery{
+		Device: "dev-00",
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  t0.Add(time.Minute),
+		Reduce: false,
+	})
+	require.NoError(t, err)
+	require.Len(t, devRows, 1)
+
+	// 2. Fill all 10 waiting places; 11th is refused immediately (reason != timeout).
+	srv.setQueries.waitTimeout = 5 * time.Second
+	waitCtx, cancelWaits := context.WithCancel(t.Context())
+	defer cancelWaits()
+	waitErrCh := make(chan error, 10)
+	waitAccounts := []string{"a1", "a1", "a1", "a2", "a2", "a2", "a3", "a3", "a3", "a4"}
+	for _, acc := range waitAccounts {
+		go func(u string) {
+			_, qErr := ManagedHistorySeries(waitCtx, userScope(u), HistorySeriesQuery{
+				Figure: fleet.FigureCPUUsed,
+				From:   t0,
+				Until:  t0.Add(time.Minute),
+				Reduce: true,
+			})
+			waitErrCh <- qErr
+		}(acc)
+		<-queued
+	}
+	startAt := time.Now()
+	_, err = ManagedHistorySeries(t.Context(), userScope("u11"), HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  t0.Add(time.Minute),
+		Reduce: true,
+	})
+	require.Less(t, time.Since(startAt), 500*time.Millisecond)
+	require.ErrorAs(t, err, &opErr)
+	require.Equal(t, fleet.SampleHistoryBusyProblem, opErr.Problem())
+	require.Contains(t, opErr.Why(), "10 set history queries")
+	require.Equal(t, "ask again in 10 seconds", opErr.Fix())
+
+	// Canceling all waiters empties the wait queue cleanly.
+	cancelWaits()
+	for range 10 {
+		require.ErrorIs(t, <-waitErrCh, context.Canceled)
+	}
+
+	// Canceled request already in wait leaves immediately.
+	cCtx, cancelOne := context.WithCancel(t.Context())
+	cErrCh := make(chan error, 1)
+	go func() {
+		_, cErr := ManagedHistorySeries(cCtx, userScope("u-cancel"), HistorySeriesQuery{
+			Figure: fleet.FigureCPUUsed,
+			From:   t0,
+			Until:  t0.Add(time.Minute),
+			Reduce: true,
+		})
+		cErrCh <- cErr
+	}()
+	<-queued
+	cancelOne()
+	require.ErrorIs(t, <-cErrCh, context.Canceled)
+
+	// 3. Multi-figure query (Figure: "") yields between two figures and lets another waiter in.
+	// Release one blocker so one running slot is free, and pause multi-figure after first figure.
+	releaseOne <- struct{}{}
+	require.NoError(t, <-bErrCh)
+
+	figPaused := make(chan string, 2)
+	figRelease := make(chan struct{})
+	srv.onSetQueryFigureDone = func(fig string) {
+		figPaused <- fig
+		<-figRelease
+	}
+	multiErrCh := make(chan error, 1)
+	multiRowsCh := make(chan []HistorySeriesRow, 1)
+	go func() {
+		rows, mErr := ManagedHistorySeries(t.Context(), userScope("u-multi"), HistorySeriesQuery{
+			From:   t0,
+			Until:  t0.Add(time.Minute),
+			Reduce: true,
+		})
+		multiRowsCh <- rows
+		multiErrCh <- mErr
+	}()
+	// First figure completes and yields slot; before releasing second figure, another account takes slot.
+	<-figPaused
+	betweenRows, err := ManagedHistorySeries(t.Context(), userScope("u-between"), HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  t0.Add(time.Minute),
+		Reduce: true,
+	})
+	require.NoError(t, err)
+	require.Len(t, betweenRows, 1)
+
+	close(figRelease)
+	require.NoError(t, <-multiErrCh)
+	require.Len(t, <-multiRowsCh, 2)
+
+	releaseOne <- struct{}{}
+	require.NoError(t, <-bErrCh)
+}
+
+func TestAdmittedSetQueryAlwaysFinishes(t *testing.T) {
+	srv, t0 := startSetQueryLimiterServer(t, 2*time.Second)
+
+	var blockRemaining atomic.Int32
+	entered := make(chan struct{}, 4)
+	releaseOne := make(chan struct{})
+	var finishOrderMu sync.Mutex
+	var finishOrder []string
+	var recordExec atomic.Bool
+
+	srv.history.afterQuerySlice = func(kind string, sliceIdx int) {
+		if kind != "series" || sliceIdx != 0 {
+			return
+		}
+		if blockRemaining.Add(-1) >= 0 {
+			entered <- struct{}{}
+			<-releaseOne
+		}
+	}
+	queued := make(chan bool, 32)
+	srv.setQueries.onWaiterQueued = func(resume bool) {
+		queued <- resume
+	}
+
+	// Pause multi-figure query Q0 after figure 0.
+	figPaused := make(chan struct{}, 1)
+	figResume := make(chan struct{})
+	srv.onSetQueryFigureDone = func(string) {
+		select {
+		case figPaused <- struct{}{}:
+		default:
+		}
+		<-figResume
+	}
+
+	q0RowsCh := make(chan []HistorySeriesRow, 1)
+	q0ErrCh := make(chan error, 1)
+	go func() {
+		rows, err := ManagedHistorySeries(t.Context(), userScope("qacct"), HistorySeriesQuery{
+			From:   t0,
+			Until:  t0.Add(time.Minute),
+			Reduce: true,
+		})
+		if recordExec.Load() {
+			finishOrderMu.Lock()
+			finishOrder = append(finishOrder, "q0")
+			finishOrderMu.Unlock()
+		}
+		q0RowsCh <- rows
+		q0ErrCh <- err
+	}()
+	<-figPaused
+
+	// Fill 2 running slots and 10 initial waiters (3 of qacct + 7 others).
+	blockRemaining.Store(2)
+	bErrCh := make(chan error, 2)
+	for _, u := range []string{"run-a", "run-b"} {
+		go func(acc string) {
+			_, err := ManagedHistorySeries(t.Context(), userScope(acc), HistorySeriesQuery{
+				Figure: fleet.FigureCPUUsed,
+				From:   t0,
+				Until:  t0.Add(time.Minute),
+				Reduce: true,
+			})
+			bErrCh <- err
+		}(u)
+	}
+	<-entered
+	<-entered
+
+	wCtx0, cancelW0 := context.WithCancel(t.Context())
+	defer cancelW0()
+	w0ErrCh := make(chan error, 1)
+	go func() {
+		_, err := ManagedHistorySeries(wCtx0, userScope("qacct"), HistorySeriesQuery{
+			Figure: fleet.FigureCPUUsed,
+			From:   t0,
+			Until:  t0.Add(time.Minute),
+			Reduce: true,
+		})
+		w0ErrCh <- err
+	}()
+	require.False(t, <-queued)
+
+	waitAccs := []string{"qacct", "qacct", "w2", "w2", "w2", "w3", "w3", "w3", "w4"}
+	wErrCh := make(chan error, len(waitAccs))
+	for i, acc := range waitAccs {
+		tag := fmt.Sprintf("before-%d", i)
+		go func(u, label string) {
+			_, err := ManagedHistorySeries(t.Context(), userScope(u), HistorySeriesQuery{
+				Figure: fleet.FigureCPUUsed,
+				From:   t0,
+				Until:  t0.Add(time.Minute),
+				Reduce: true,
+			})
+			finishOrderMu.Lock()
+			finishOrder = append(finishOrder, label)
+			finishOrderMu.Unlock()
+			wErrCh <- err
+		}(acc, tag)
+		require.False(t, <-queued)
+	}
+
+	// Let Q0 enter acquireResume while 10 others wait -> takes NO waiting place.
+	close(figResume)
+	require.True(t, <-queued)
+
+	// 11th non-resume waiter is still refused at once.
+	_, err := ManagedHistorySeries(t.Context(), userScope("extra"), HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  t0.Add(time.Minute),
+		Reduce: true,
+	})
+	require.Error(t, err)
+	var opErr *opererr.Error
+	require.ErrorAs(t, err, &opErr)
+	require.Equal(t, fleet.SampleHistoryBusyProblem, opErr.Problem())
+
+	// Cancel one qacct waiter to free one waiting slot, then enqueue after on qacct behind Q0.
+	cancelW0()
+	require.ErrorIs(t, <-w0ErrCh, context.Canceled)
+
+	afterGranted := make(chan struct{})
+	srv.onSetQueryFigureDone = func(string) {}
+	afterErrCh := make(chan error, 1)
+	recordExec.Store(true)
+	go func() {
+		_, aErr := ManagedHistorySeries(t.Context(), userScope("qacct"), HistorySeriesQuery{
+			Figure: fleet.FigureCPUUsed,
+			From:   t0,
+			Until:  t0.Add(time.Minute),
+			Reduce: true,
+		})
+		finishOrderMu.Lock()
+		finishOrder = append(finishOrder, "after")
+		finishOrderMu.Unlock()
+		close(afterGranted)
+		afterErrCh <- aErr
+	}()
+	require.False(t, <-queued)
+
+	// Release running blockers: earlier qacct waiters ("before-0", "before-1") must run ahead of Q0, and "after" after Q0.
+	close(releaseOne)
+	require.NoError(t, <-bErrCh)
+	require.NoError(t, <-bErrCh)
+	for range waitAccs {
+		require.NoError(t, <-wErrCh)
+	}
+	require.NoError(t, <-q0ErrCh)
+	require.Len(t, <-q0RowsCh, 2)
+	require.NoError(t, <-afterErrCh)
+	<-afterGranted
+
+	finishOrderMu.Lock()
+	b0Idx, b1Idx, q0Idx, afterIdx := -1, -1, -1, -1
+	for i, name := range finishOrder {
+		switch name {
+		case "before-0":
+			b0Idx = i
+		case "before-1":
+			b1Idx = i
+		case "q0":
+			q0Idx = i
+		case "after":
+			afterIdx = i
+		}
+	}
+	finishOrderMu.Unlock()
+	require.NotEqual(t, -1, b0Idx)
+	require.NotEqual(t, -1, b1Idx)
+	require.NotEqual(t, -1, q0Idx)
+	require.NotEqual(t, -1, afterIdx)
+	require.Less(t, b0Idx, q0Idx)
+	require.Less(t, b1Idx, q0Idx)
+	require.Less(t, q0Idx, afterIdx)
+
+	// Subcase: wait > waitTimeout in acquireResume is not refused and answers every figure.
+	srv.setQueries.waitTimeout = 25 * time.Millisecond
+	srv.history.afterQuerySlice = nil
+	blockRemaining.Store(0)
+	figPaused2 := make(chan struct{}, 1)
+	figResume2 := make(chan struct{})
+	srv.onSetQueryFigureDone = func(string) {
+		select {
+		case figPaused2 <- struct{}{}:
+		default:
+		}
+		<-figResume2
+	}
+	qLongRows := make(chan []HistorySeriesRow, 1)
+	qLongErr := make(chan error, 1)
+	go func() {
+		rows, lErr := ManagedHistorySeries(t.Context(), userScope("long-acc"), HistorySeriesQuery{
+			From:   t0,
+			Until:  t0.Add(time.Minute),
+			Reduce: true,
+		})
+		qLongRows <- rows
+		qLongErr <- lErr
+	}()
+	<-figPaused2
+	releaseSub := make(chan struct{})
+	enteredSub := make(chan struct{}, 2)
+	blockRemaining.Store(2)
+	srv.history.afterQuerySlice = func(kind string, sliceIdx int) {
+		if kind == "series" && sliceIdx == 0 && blockRemaining.Add(-1) >= 0 {
+			enteredSub <- struct{}{}
+			<-releaseSub
+		}
+	}
+	b2Err := make(chan error, 2)
+	for _, u := range []string{"b2a", "b2b"} {
+		go func(acc string) {
+			_, lErr := ManagedHistorySeries(t.Context(), userScope(acc), HistorySeriesQuery{
+				Figure: fleet.FigureCPUUsed,
+				From:   t0,
+				Until:  t0.Add(time.Minute),
+				Reduce: true,
+			})
+			b2Err <- lErr
+		}(u)
+	}
+	<-enteredSub
+	<-enteredSub
+	close(figResume2)
+	require.True(t, <-queued)
+
+	// Confirm an initial waiter hits waitTimeout while qLong survives > 2x waitTimeout.
+	_, timeoutErr := ManagedHistorySeries(t.Context(), userScope("probe-timeout"), HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  t0.Add(time.Minute),
+		Reduce: true,
+	})
+	require.ErrorAs(t, timeoutErr, &opErr)
+	require.Equal(t, fleet.SampleHistoryBusyProblem, opErr.Problem())
+	<-queued
+
+	close(releaseSub)
+	require.NoError(t, <-b2Err)
+	require.NoError(t, <-b2Err)
+	require.NoError(t, <-qLongErr)
+	require.Len(t, <-qLongRows, 2)
+
+	// Subcase: canceling request context ends acquireResume wait; hub Stop also ends it.
+	for _, mode := range []string{"cancel", "stop"} {
+		srv.setQueries.waitTimeout = 2 * time.Second
+		srv.history.afterQuerySlice = nil
+		blockRemaining.Store(0)
+		pausedEnd := make(chan struct{}, 1)
+		resumeEnd := make(chan struct{})
+		srv.onSetQueryFigureDone = func(string) {
+			select {
+			case pausedEnd <- struct{}{}:
+			default:
+			}
+			<-resumeEnd
+		}
+		qEndCtx, cancelEnd := context.WithCancel(t.Context())
+		qEndErr := make(chan error, 1)
+		go func() {
+			_, eErr := ManagedHistorySeries(qEndCtx, userScope("end-acc"), HistorySeriesQuery{
+				From:   t0,
+				Until:  t0.Add(time.Minute),
+				Reduce: true,
+			})
+			qEndErr <- eErr
+		}()
+		<-pausedEnd
+		releaseEnd := make(chan struct{})
+		enteredEnd := make(chan struct{}, 2)
+		blockRemaining.Store(2)
+		srv.history.afterQuerySlice = func(kind string, sliceIdx int) {
+			if kind == "series" && sliceIdx == 0 && blockRemaining.Add(-1) >= 0 {
+				enteredEnd <- struct{}{}
+				<-releaseEnd
+			}
+		}
+		bEndErr := make(chan error, 2)
+		for _, u := range []string{"ea", "eb"} {
+			go func(acc string) {
+				_, eErr := ManagedHistorySeries(t.Context(), userScope(acc), HistorySeriesQuery{
+					Figure: fleet.FigureCPUUsed,
+					From:   t0,
+					Until:  t0.Add(time.Minute),
+					Reduce: true,
+				})
+				bEndErr <- eErr
+			}(u)
+		}
+		<-enteredEnd
+		<-enteredEnd
+		close(resumeEnd)
+		require.True(t, <-queued)
+
+		if mode == "cancel" {
+			cancelEnd()
+			require.ErrorIs(t, <-qEndErr, context.Canceled)
+			close(releaseEnd)
+			require.NoError(t, <-bEndErr)
+			require.NoError(t, <-bEndErr)
+		} else {
+			stopDone := make(chan struct{})
+			go func() {
+				srv.Stop()
+				close(stopDone)
+			}()
+			require.ErrorIs(t, <-qEndErr, ErrManagedNotServing)
+			cancelEnd()
+			close(releaseEnd)
+			require.NoError(t, <-bEndErr)
+			require.NoError(t, <-bEndErr)
+			<-stopDone
+		}
+	}
+}
+
+func TestSetQueriesAreFairToAccounts(t *testing.T) {
+	srv, t0 := startSetQueryLimiterServer(t, 2*time.Second)
+
+	var blockRemaining atomic.Int32
+	entered := make(chan struct{}, 8)
+	releaseOne := make(chan struct{})
+	srv.history.afterQuerySlice = func(kind string, sliceIdx int) {
+		if kind == "series" && sliceIdx == 0 && blockRemaining.Add(-1) >= 0 {
+			entered <- struct{}{}
+			<-releaseOne
+		}
+	}
+	queued := make(chan bool, 16)
+	srv.setQueries.onWaiterQueued = func(resume bool) {
+		queued <- resume
+	}
+
+	// 1. Five queries of "alice": 1 runs, 3 wait, 5th is refused at once;
+	// free 2nd running slot stays free while only "alice" waits.
+	blockRemaining.Store(1)
+	aliceErrCh := make(chan error, 4)
+	go func() {
+		_, err := ManagedHistorySeries(t.Context(), userScope("alice"), HistorySeriesQuery{
+			Figure: fleet.FigureCPUUsed,
+			From:   t0,
+			Until:  t0.Add(time.Minute),
+			Reduce: true,
+		})
+		aliceErrCh <- err
+	}()
+	<-entered // 1 running for alice; second running slot is free!
+
+	for range 3 {
+		go func() {
+			_, err := ManagedHistorySeries(t.Context(), userScope("alice"), HistorySeriesQuery{
+				Figure: fleet.FigureCPUUsed,
+				From:   t0,
+				Until:  t0.Add(time.Minute),
+				Reduce: true,
+			})
+			aliceErrCh <- err
+		}()
+		<-queued // alice's waiting slot (second running slot remained free!)
+	}
+
+	// 5th query for "alice" is refused at once.
+	_, err := ManagedHistorySeries(t.Context(), userScope("alice"), HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  t0.Add(time.Minute),
+		Reduce: true,
+	})
+	require.Error(t, err)
+	var opErr *opererr.Error
+	require.ErrorAs(t, err, &opErr)
+	require.Equal(t, fleet.SampleHistoryBusyProblem, opErr.Problem())
+	require.Contains(t, opErr.Why(), "3 set history queries")
+
+	// "bob" arrives last and runs immediately in the 2nd running slot.
+	bobRows, err := ManagedHistorySeries(t.Context(), userScope("bob"), HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  t0.Add(time.Minute),
+		Reduce: true,
+	})
+	require.NoError(t, err)
+	require.Len(t, bobRows, 1)
+
+	// Releasing alice's running query runs her next queued query (and cascades through all 3).
+	releaseOne <- struct{}{}
+	for range 4 {
+		require.NoError(t, <-aliceErrCh)
+	}
+
+	// 2. Requests without a user name share one account.
+	blockRemaining.Store(1)
+	anonErrCh := make(chan error, 4)
+	go func() {
+		_, aErr := ManagedHistorySeries(t.Context(), userScope(""), HistorySeriesQuery{
+			Figure: fleet.FigureCPUUsed,
+			From:   t0,
+			Until:  t0.Add(time.Minute),
+			Reduce: true,
+		})
+		anonErrCh <- aErr
+	}()
+	<-entered
+	for range 3 {
+		go func() {
+			_, aErr := ManagedHistorySeries(t.Context(), userScope(""), HistorySeriesQuery{
+				Figure: fleet.FigureCPUUsed,
+				From:   t0,
+				Until:  t0.Add(time.Minute),
+				Reduce: true,
+			})
+			anonErrCh <- aErr
+		}()
+		<-queued
+	}
+	_, err = ManagedHistorySeries(t.Context(), userScope(""), HistorySeriesQuery{
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  t0.Add(time.Minute),
+		Reduce: true,
+	})
+	require.ErrorAs(t, err, &opErr)
+	require.Equal(t, fleet.SampleHistoryBusyProblem, opErr.Problem())
+	releaseOne <- struct{}{}
+	for range 4 {
+		require.NoError(t, <-anonErrCh)
 	}
 }

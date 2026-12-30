@@ -18,14 +18,17 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	plugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/test/sim"
 	"github.com/ze-software/ze/pkg/fleet"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -919,4 +922,199 @@ func TestManagedConfigFetchSendFailureLogsWarnWithDoctorCode(t *testing.T) {
 		require.Empty(t, reportIssuesByCode(CodeDoctorManagedConfigFetchUndelivered),
 			"stopping hub must not raise a report event")
 	})
+}
+
+func TestSampleReportReleasesServerLock(t *testing.T) {
+	t0 := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	clk := newReportTestClock(t0)
+	cfg := plugin.DefaultHubHistoryConfig()
+	cfg.IntervalSeconds = 60
+	srv, addr := startHistoryTestServer(t, storage.CreateMemory(), clk, cfg, map[string]string{
+		testClientName: testClientSecret,
+	}, nil)
+	mc := dialTestClient(t, addr, testClientName, testClientSecret)
+	fetch(t, mc, "")
+	srv.mu.Lock()
+	serverMC := srv.devices[testClientName].conn
+	srv.mu.Unlock()
+
+	// Hold history store lock while recordSampleReport waits between Step 2 and Step 3.
+	atStep2 := make(chan struct{})
+	proceedStep3 := make(chan struct{})
+	var step2Once sync.Once
+	srv.beforeSampleIngest = func(name string) {
+		if name == testClientName {
+			step2Once.Do(func() {
+				close(atStep2)
+				<-proceedStep3
+			})
+		}
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.recordSampleReport(testClientName, serverMC, wiringCPUSampleReport(t0, 21))
+	}()
+
+	select {
+	case <-atStep2:
+	case err := <-errCh:
+		t.Fatalf("recordSampleReport exited early before Step 2 hook: %v", err)
+	}
+	// Take history store lock, then release the sample to enter Step 3 where it waits on history.mu.
+	srv.history.mu.Lock()
+	close(proceedStep3)
+
+	// Server lock must NOT be held while the sample waits for history.mu.
+	srvLockDone := make(chan struct{})
+	go func() {
+		func() {
+			srv.mu.Lock()
+			defer srv.mu.Unlock()
+		}()
+		close(srvLockDone)
+	}()
+	<-srvLockDone
+	srv.history.mu.Unlock()
+	require.NoError(t, <-errCh)
+
+	// Two samples of one session are stored in order.
+	clk.Advance(time.Minute)
+	srv.beforeSampleIngest = nil
+	require.NoError(t, srv.recordSampleReport(testClientName, serverMC, wiringCPUSampleReport(clk.Now(), 42)))
+
+	rows, err := srv.HistorySeries(allowAllFleetScope(), HistorySeriesQuery{
+		Device: testClientName,
+		Figure: fleet.FigureCPUUsed,
+		From:   t0,
+		Until:  t0.Add(2 * time.Minute),
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	require.NotNil(t, rows[0].Value)
+	require.NotNil(t, rows[1].Value)
+	require.Equal(t, 21.0, *rows[0].Value)
+	require.Equal(t, 42.0, *rows[1].Value)
+}
+
+func TestSampleReportDuringDeletion(t *testing.T) {
+	t0 := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	clk := sim.NewFakeClock(t0)
+	store := storage.CreateMemory()
+	histCfg := plugin.DefaultHubHistoryConfig()
+	histCfg.IntervalSeconds = 60
+	srv := startAlarmWiringTestServer(t, store, clk, histCfg, alarmWiringTestConfig(), map[string]string{
+		testClientName: testClientSecret,
+	})
+	mc := &rpc.MuxConn{}
+	require.NoError(t, srv.admitDevice(testClientName, netip.MustParseAddr("192.0.2.1"), mc))
+
+	forget := func() {
+		srv.observeDeviceRecord(deviceRecordKey(testClientName), true)
+	}
+
+	// 1. Deleted before sample starts: accepted sample opens fresh history cleanly.
+	clk.Add(time.Minute)
+	require.NoError(t, srv.recordSampleReport(testClientName, mc, wiringCPUSampleReport(clk.Now(), 30)))
+	forget()
+	require.False(t, srv.history.HasDevice(testClientName))
+	openPage, pageErr := srv.alarms.QueryOpen(allowAllFleetScope(), AlarmListQuery{})
+	require.NoError(t, pageErr)
+	require.Empty(t, openPage.Alarms)
+
+	// Reconnect after forget and sustain CPU > 80% for 120s to open ResourceHigh.
+	srv.disconnectDevice(testClientName, mc)
+	require.NoError(t, srv.admitDevice(testClientName, netip.MustParseAddr("192.0.2.1"), mc))
+	for range 3 {
+		clk.Add(time.Minute)
+		require.NoError(t, srv.recordSampleReport(testClientName, mc, wiringCPUSampleReport(clk.Now(), 96)))
+	}
+	require.True(t, srv.history.HasDevice(testClientName))
+	openPage, pageErr = srv.alarms.QueryOpen(allowAllFleetScope(), AlarmListQuery{})
+	require.NoError(t, pageErr)
+	_, openBefore := findOpenAlarm(openPage.Alarms, AlarmKindResourceHigh, testClientName, "cpu")
+	require.True(t, openBefore)
+	forget()
+
+	// 2. Deleted while waiting between Step 2 (server check) and Step 3 (store ingest).
+	srv.disconnectDevice(testClientName, mc)
+	require.NoError(t, srv.admitDevice(testClientName, netip.MustParseAddr("192.0.2.1"), mc))
+	for range 2 {
+		clk.Add(time.Minute)
+		require.NoError(t, srv.recordSampleReport(testClientName, mc, wiringCPUSampleReport(clk.Now(), 95)))
+	}
+	var deletedBeforeIngest sync.Once
+	srv.beforeSampleIngest = func(name string) {
+		deletedBeforeIngest.Do(forget)
+	}
+	clk.Add(time.Minute)
+	err := srv.recordSampleReport(testClientName, mc, wiringCPUSampleReport(clk.Now(), 97))
+	require.Error(t, err)
+	require.False(t, srv.history.HasDevice(testClientName))
+	openPage, pageErr = srv.alarms.QueryOpen(allowAllFleetScope(), AlarmListQuery{})
+	require.NoError(t, pageErr)
+	require.Empty(t, openPage.Alarms)
+	srv.beforeSampleIngest = nil
+
+	// 3. Deleted after Step 3 (store ingest) and before Step 4 (alarm check).
+	srv.disconnectDevice(testClientName, mc)
+	require.NoError(t, srv.admitDevice(testClientName, netip.MustParseAddr("192.0.2.1"), mc))
+	for range 2 {
+		clk.Add(time.Minute)
+		require.NoError(t, srv.recordSampleReport(testClientName, mc, wiringCPUSampleReport(clk.Now(), 95)))
+	}
+	var deletedAfterIngest sync.Once
+	srv.afterSampleIngest = func(name string) {
+		deletedAfterIngest.Do(forget)
+	}
+	clk.Add(time.Minute)
+	require.NoError(t, srv.recordSampleReport(testClientName, mc, wiringCPUSampleReport(clk.Now(), 98)))
+	require.False(t, srv.history.HasDevice(testClientName))
+	openPage, pageErr = srv.alarms.QueryOpen(allowAllFleetScope(), AlarmListQuery{})
+	require.NoError(t, pageErr)
+	require.Empty(t, openPage.Alarms)
+	srv.afterSampleIngest = nil
+
+	// Next sample starts a new history cleanly.
+	clk.Add(time.Minute)
+	require.NoError(t, srv.recordSampleReport(testClientName, mc, wiringCPUSampleReport(clk.Now(), 15)))
+	require.True(t, srv.history.HasDevice(testClientName))
+	latest, err := srv.HistoryLatest(allowAllFleetScope(), HistoryLatestFilter{Device: testClientName})
+	require.NoError(t, err)
+	require.Len(t, latest, 1)
+	require.Equal(t, 15.0, latest[0].Figures[fleet.FigureCPUUsed])
+}
+
+func TestSampleReportUndeclaredMeanwhile(t *testing.T) {
+	t0 := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	clk := sim.NewFakeClock(t0)
+	histCfg := plugin.DefaultHubHistoryConfig()
+	histCfg.IntervalSeconds = 60
+	srv := startAlarmWiringTestServer(t, storage.CreateMemory(), clk, histCfg, alarmWiringTestConfig(), map[string]string{
+		testClientName: testClientSecret,
+	})
+	mc := &rpc.MuxConn{}
+	require.NoError(t, srv.admitDevice(testClientName, netip.MustParseAddr("192.0.2.1"), mc))
+
+	// Prime 2 high-CPU samples so a 3rd high-CPU sample 60s later would open ResourceHigh if still declared.
+	for range 2 {
+		clk.Add(time.Minute)
+		require.NoError(t, srv.recordSampleReport(testClientName, mc, wiringCPUSampleReport(clk.Now(), 95)))
+	}
+
+	var once sync.Once
+	srv.beforeSampleIngest = func(name string) {
+		once.Do(func() {
+			srv.mu.Lock()
+			if d := srv.devices[name]; d != nil {
+				d.declared = false
+			}
+			srv.mu.Unlock()
+		})
+	}
+	clk.Add(time.Minute)
+	require.NoError(t, srv.recordSampleReport(testClientName, mc, wiringCPUSampleReport(clk.Now(), 99)))
+	require.True(t, srv.history.HasDevice(testClientName))
+	openPage, pageErr := srv.alarms.QueryOpen(allowAllFleetScope(), AlarmListQuery{})
+	require.NoError(t, pageErr)
+	require.Empty(t, openPage.Alarms)
 }

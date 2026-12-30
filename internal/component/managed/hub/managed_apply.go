@@ -251,8 +251,12 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 	}
 
 	var prevInterval int
-	if s.history != nil && plan.hasHistory {
-		prevInterval = s.history.IntervalSeconds()
+	var historyNames map[string]struct{}
+	if s.history != nil {
+		if plan.hasHistory {
+			prevInterval = s.history.IntervalSeconds()
+		}
+		historyNames = s.history.DeviceNames()
 	}
 
 	s.mu.Lock()
@@ -290,7 +294,8 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 			if s.chains != nil {
 				s.chains.clearResyncFailure(name)
 			}
-			if d.durable == nil && !d.unreadable && !d.hasSessionHistory() && !s.hasMetricHistory(name) {
+			_, hasHistory := historyNames[name]
+			if d.durable == nil && !d.unreadable && !d.hasSessionHistory() && !hasHistory {
 				delete(s.devices, name)
 				continue
 			}

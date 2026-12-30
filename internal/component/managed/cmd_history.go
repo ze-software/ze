@@ -275,7 +275,7 @@ func handleFleetSampleSeries(ctx *plugindispatch.CommandContext, validated comma
 		}
 	} else {
 		var err error
-		rows, err = managedhub.ManagedHistorySeries(scope, plan.query)
+		rows, err = managedhub.ManagedHistorySeries(ctx.Context(), scope, plan.query)
 		if err != nil {
 			return historyQueryRefusal(fleetSampleSeriesPath, err), nil
 		}

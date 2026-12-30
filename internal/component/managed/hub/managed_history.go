@@ -55,6 +55,16 @@ const (
 	// queries retain HistoryQueryMaxBytes (4 MiB).
 	HistoryLatestMaxBytes = 16 << 20
 
+	// historyQuerySliceDevices bounds how many devices a query folds while
+	// holding h.mu so concurrent sample writes and deletions make progress.
+	historyQuerySliceDevices = 32
+
+	historySetQueryMaxRunning        = 2
+	historySetQueryMaxWaiting        = 10
+	historySetQueryAccountMaxRunning = 1
+	historySetQueryAccountMaxWaiting = 3
+	historySetQueryWaitTimeout       = 5 * time.Second
+
 	defaultHistoryCheckpointInterval = 5 * time.Minute
 	historyPersistSchemaVersion      = 1
 	historyShardMagic                = "ZEH1"
@@ -398,6 +408,7 @@ type ManagedHistoryStore struct {
 
 	// Optional test hooks (nil in production).
 	beforeShardWrite func(device, shard string)
+	afterQuerySlice  func(kind string, sliceIndex int)
 }
 
 var (
@@ -483,6 +494,29 @@ func (h *ManagedHistoryStore) HasDevice(name string) bool {
 	return ok
 }
 
+// DeviceGeneration returns the current deletion generation for name, or 0 if
+// name has never been fenced. Safe for concurrent use.
+func (h *ManagedHistoryStore) DeviceGeneration(name string) uint64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.deviceGen[name]
+}
+
+// DeviceNames returns the set of device names currently holding history state
+// in memory, or nil when none exist. Safe for concurrent use.
+func (h *ManagedHistoryStore) DeviceNames() map[string]struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.devices) == 0 {
+		return nil
+	}
+	out := make(map[string]struct{}, len(h.devices))
+	for name := range h.devices {
+		out[name] = struct{}{}
+	}
+	return out
+}
+
 // RecordRejected increments the rejected sample-report counter without mutating
 // any device history. Safe for concurrent use.
 func (h *ManagedHistoryStore) RecordRejected() {
@@ -560,6 +594,17 @@ func (h *ManagedHistoryStore) MarkUnsupported(device string, now time.Time) {
 // next eligible slot, and all rings completely unchanged. Safe for concurrent
 // use.
 func (h *ManagedHistoryStore) Ingest(device string, report *fleet.SampleReport, now time.Time) error {
+	return h.ingest(device, report, now, false, 0)
+}
+
+// IngestWithGeneration behaves like Ingest but refuses the sample when the
+// device's deletion generation changed after the caller validated admission.
+// Safe for concurrent use.
+func (h *ManagedHistoryStore) IngestWithGeneration(device string, report *fleet.SampleReport, now time.Time, expectedGen uint64) error {
+	return h.ingest(device, report, now, true, expectedGen)
+}
+
+func (h *ManagedHistoryStore) ingest(device string, report *fleet.SampleReport, now time.Time, checkGen bool, expectedGen uint64) error {
 	if device == "" {
 		h.RecordRejected()
 		return errors.New("fleet history: device name is required")
@@ -583,6 +628,10 @@ func (h *ManagedHistoryStore) Ingest(device string, report *fleet.SampleReport, 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	if checkGen && h.deviceGen[device] != expectedGen {
+		h.rejectedReports++
+		return errors.New("sample report rejected: device history was forgotten")
+	}
 	if h.cfg.IntervalSeconds <= 0 {
 		h.rejectedReports++
 		return errors.New("fleet sample reporting is disabled on this hub")
@@ -1777,15 +1826,36 @@ func (h *ManagedHistoryStore) QueryLatest(scope FleetDeviceScope, meta map[strin
 	nowUTC := now.UTC()
 
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	storeNames := h.snapshotDeviceNamesLocked(filter.Device)
+	h.mu.Unlock()
 
-	names := h.matchingAuthorizedDevicesLocked(scope, meta, filter.Device, filter.Labels)
+	names := matchingAuthorizedDevices(scope, meta, storeNames, filter.Device, filter.Labels)
 	if len(names) > HistoryQueryMaxRows {
 		return nil, historyRowBoundError(len(names))
 	}
 	rows := make([]HistoryLatestRow, 0, len(names))
-	for _, name := range names {
-		m := meta[name]
+	for start := 0; start < len(names); start += historyQuerySliceDevices {
+		end := min(start+historyQuerySliceDevices, len(names))
+		rows = h.appendLatestSlice(rows, names[start:end], meta, filter.Figure, nowUTC)
+		if h.afterQuerySlice != nil && end < len(names) {
+			h.afterQuerySlice("latest", start/historyQuerySliceDevices)
+		}
+	}
+	if err := checkSerializedQuerySize(rows, HistoryLatestMaxBytes); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func (h *ManagedHistoryStore) appendLatestSlice(rows []HistoryLatestRow, chunk []string, meta map[string]HistoryDeviceMeta, figure string, nowUTC time.Time) []HistoryLatestRow {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, name := range chunk {
+		dev := h.devices[name]
+		m, inMeta := meta[name]
+		if dev == nil && !inMeta {
+			continue
+		}
 		row := HistoryLatestRow{
 			Device:    name,
 			Declared:  m.Declared,
@@ -1793,7 +1863,7 @@ func (h *ManagedHistoryStore) QueryLatest(scope FleetDeviceScope, meta map[strin
 			Labels:    maps.Clone(m.Labels),
 			Status:    historyStatusNoReports,
 		}
-		if dev := h.devices[name]; dev != nil {
+		if dev != nil {
 			switch {
 			case dev.latest.hasReport:
 				row.HasReport = true
@@ -1806,9 +1876,9 @@ func (h *ManagedHistoryStore) QueryLatest(scope FleetDeviceScope, meta map[strin
 						row.AgeSeconds = int64(age.Seconds())
 					}
 				}
-				if filter.Figure != "" {
-					if v, ok := dev.latest.values[filter.Figure]; ok {
-						row.Figures = map[string]float64{filter.Figure: v}
+				if figure != "" {
+					if v, ok := dev.latest.values[figure]; ok {
+						row.Figures = map[string]float64{figure: v}
 					}
 				} else if len(dev.latest.values) > 0 {
 					row.Figures = maps.Clone(dev.latest.values)
@@ -1821,10 +1891,7 @@ func (h *ManagedHistoryStore) QueryLatest(scope FleetDeviceScope, meta map[strin
 		}
 		rows = append(rows, row)
 	}
-	if err := checkSerializedQuerySize(rows, HistoryLatestMaxBytes); err != nil {
-		return nil, err
-	}
-	return rows, nil
+	return rows
 }
 
 // ReduceLatestRows folds authorized latest observation rows using each figure's
@@ -1928,19 +1995,38 @@ func RankLatestRows(rows []HistoryLatestRow, figure string) ([]HistoryLatestRow,
 // 1-day fine/coarse boundary, computing exact aligned set maxima from packed
 // per-minute contributions, preserving offline gaps, and enforcing row and
 // serialized byte output bounds. Safe for concurrent use.
-func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, query HistorySeriesQuery, now time.Time) ([]HistorySeriesRow, error) {
+func validateSeriesQueryInputs(query HistorySeriesQuery) error {
 	if query.Figure != "" {
 		if _, ok := fleet.LookupSampleFigure(query.Figure); !ok {
-			return nil, unknownSampleFigureError(query.Figure)
+			return unknownSampleFigureError(query.Figure)
 		}
 	}
 	if query.Points < 0 {
-		return nil, opererr.New("invalid points count", "points must be between 1 and 2112", "pass | points with a value from 1 to 2112")
+		return opererr.New("invalid points count", "points must be between 1 and 2112", "pass | points with a value from 1 to 2112")
 	}
 	if query.Points > HistorySeriesMaxPoints {
-		return nil, opererr.New("points count exceeds maximum 2112", "points cannot exceed the 2,112 native buckets in one week", "pass | points 2112 or smaller")
+		return opererr.New("points count exceeds maximum 2112", "points cannot exceed the 2,112 native buckets in one week", "pass | points 2112 or smaller")
 	}
+	return nil
+}
 
+type seriesQueryPlan struct {
+	query        HistorySeriesQuery
+	nowUTC       time.Time
+	names        []string
+	specs        []fleet.SampleFigureSpec
+	clippedFrom  time.Time
+	clippedUntil time.Time
+	slotMinutes  int64
+	periods      []reducedPeriod
+	coarseSlots  []int64
+	fineMinutes  []int64
+}
+
+func (h *ManagedHistoryStore) prepareSeriesPlan(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, query HistorySeriesQuery, now time.Time) (seriesQueryPlan, error) {
+	if err := validateSeriesQueryInputs(query); err != nil {
+		return seriesQueryPlan{}, err
+	}
 	nowUTC := now.UTC()
 	until := query.Until.UTC()
 	if query.Until.IsZero() {
@@ -1948,34 +2034,29 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 	}
 
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	configuredRetention := h.configuredRetentionLocked()
+	intervalSec := h.cfg.IntervalSeconds
+	storeNames := h.snapshotDeviceNamesLocked(query.Device)
+	h.mu.Unlock()
 
 	from := query.From.UTC()
 	if query.From.IsZero() {
-		from = nowUTC.Add(-h.configuredRetentionLocked())
+		from = nowUTC.Add(-configuredRetention)
 	}
 	if !from.Before(until) {
-		return nil, opererr.New("empty or reversed time range", "the series start time (from) must be strictly before the end time (until)", "set | from earlier than | until in RFC 3339 UTC format")
+		return seriesQueryPlan{}, opererr.New("empty or reversed time range", "the series start time (from) must be strictly before the end time (until)", "set | from earlier than | until in RFC 3339 UTC format")
 	}
 
-	names := h.matchingAuthorizedDevicesLocked(scope, meta, query.Device, query.Labels)
+	names := matchingAuthorizedDevices(scope, meta, storeNames, query.Device, query.Labels)
 	if len(names) == 0 {
-		return []HistorySeriesRow{}, nil
-	}
-
-	specs, err := h.seriesTargetFiguresLocked(names, query.Figure)
-	if err != nil {
-		return nil, err
-	}
-	if len(specs) == 0 {
-		return []HistorySeriesRow{}, nil
+		return seriesQueryPlan{}, nil
 	}
 
 	// Clip [from, until) to the supported retained horizon before allocating
 	// any UTC slot grid so an unbounded caller range (e.g. year 0001..9999)
 	// cannot exhaust memory. Allow up to the end of the current UTC minute so a
 	// query including the just-ingested minute bucket stays intact.
-	horizonStart := nowUTC.Add(-h.configuredRetentionLocked())
+	horizonStart := nowUTC.Add(-configuredRetention)
 	horizonEnd := time.Unix(((nowUTC.Unix()/60)+1)*60, 0).UTC()
 	clippedFrom := from
 	if clippedFrom.Before(horizonStart) {
@@ -1986,7 +2067,21 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 		clippedUntil = horizonEnd
 	}
 	if !clippedFrom.Before(clippedUntil) {
-		return []HistorySeriesRow{}, nil
+		return seriesQueryPlan{}, nil
+	}
+
+	var specs []fleet.SampleFigureSpec
+	var err error
+	if query.Figure == "" {
+		specs = h.seriesPresentFiguresSliced(names)
+	} else {
+		specs, err = selectedFigureSpecs(query.Figure)
+		if err != nil {
+			return seriesQueryPlan{}, err
+		}
+	}
+	if len(specs) == 0 {
+		return seriesQueryPlan{}, nil
 	}
 
 	// Partition [clippedFrom, clippedUntil) at a 15-minute UTC boundary >= (now - 24h)
@@ -1995,65 +2090,111 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 	boundaryUnix := ceilDivInt64(nowUTC.Unix()-int64(HistoryFineHorizonMinutes)*60, HistoryCoarseSlotMinutes*60) * HistoryCoarseSlotMinutes * 60
 	boundary := time.Unix(boundaryUnix, 0).UTC()
 
-	if query.Reduce {
-		slotMinutes := h.setSlotMinutesLocked(names, clippedFrom)
-		periods := buildReducedPeriods(clippedFrom, clippedUntil, boundary, slotMinutes, query.Points)
-		if len(periods) == 0 {
-			return []HistorySeriesRow{}, nil
-		}
-		effectivePoints := len(periods)
-		seriesCount := len(specs)
-		if seriesCount > 0 && effectivePoints > HistoryQueryMaxRows/seriesCount {
-			return nil, historyRowBoundError(seriesCount * effectivePoints)
-		}
-		rows := make([]HistorySeriesRow, 0, seriesCount*effectivePoints)
-		for _, spec := range specs {
-			buckets := h.buildReducedBucketsOnePassLocked(names, &spec, clippedFrom, clippedUntil, slotMinutes, periods)
-			for i := range buckets {
-				rows = append(rows, accumToSeriesRow("", nil, &spec, &buckets[i], true))
-			}
-		}
-		if len(rows) > HistoryQueryMaxRows {
-			return nil, historyRowBoundError(len(rows))
-		}
-		if err := checkSerializedQuerySize(rows, HistoryQueryMaxBytes); err != nil {
-			return nil, err
-		}
-		return rows, nil
+	plan := seriesQueryPlan{
+		query:        query,
+		nowUTC:       nowUTC,
+		names:        names,
+		specs:        specs,
+		clippedFrom:  clippedFrom,
+		clippedUntil: clippedUntil,
 	}
 
-	coarseSlots, fineMinutes := buildSeriesTimeGrid(clippedFrom, clippedUntil, boundary)
-	nativeBucketCount := len(coarseSlots) + len(fineMinutes)
+	if query.Reduce {
+		plan.slotMinutes = h.setSlotMinutesSliced(names, clippedFrom, intervalSec)
+		plan.periods = buildReducedPeriods(clippedFrom, clippedUntil, boundary, plan.slotMinutes, query.Points)
+		if len(plan.periods) == 0 {
+			plan.specs = nil
+			return plan, nil
+		}
+		effectivePoints := len(plan.periods)
+		seriesCount := len(specs)
+		if seriesCount > 0 && effectivePoints > HistoryQueryMaxRows/seriesCount {
+			return seriesQueryPlan{}, historyRowBoundError(seriesCount * effectivePoints)
+		}
+		return plan, nil
+	}
+
+	plan.coarseSlots, plan.fineMinutes = buildSeriesTimeGrid(clippedFrom, clippedUntil, boundary)
+	nativeBucketCount := len(plan.coarseSlots) + len(plan.fineMinutes)
 	if nativeBucketCount == 0 {
-		return []HistorySeriesRow{}, nil
+		plan.specs = nil
+		return plan, nil
 	}
 	effectivePoints := nativeBucketCount
 	if query.Points > 0 && query.Points < effectivePoints {
 		effectivePoints = query.Points
 	}
-
-	// Pre-check row bound before allocating full output.
 	seriesCount := len(specs) * len(names)
 	if seriesCount > 0 && effectivePoints > HistoryQueryMaxRows/seriesCount {
-		return nil, historyRowBoundError(seriesCount * effectivePoints)
+		return seriesQueryPlan{}, historyRowBoundError(seriesCount * effectivePoints)
+	}
+	return plan, nil
+}
+
+func (h *ManagedHistoryStore) querySeriesSpec(meta map[string]HistoryDeviceMeta, plan *seriesQueryPlan, spec fleet.SampleFigureSpec) []HistorySeriesRow {
+	if plan.query.Reduce {
+		buckets := h.buildReducedBucketsOnePassSliced(plan.names, &spec, plan.clippedFrom, plan.clippedUntil, plan.slotMinutes, plan.periods)
+		rows := make([]HistorySeriesRow, 0, len(buckets))
+		for i := range buckets {
+			rows = append(rows, accumToSeriesRow("", nil, &spec, &buckets[i], true))
+		}
+		return rows
 	}
 
-	rows := make([]HistorySeriesRow, 0, seriesCount*effectivePoints)
-	for _, name := range names {
-		labels := maps.Clone(meta[name].Labels)
-		dev := h.devices[name]
-		for _, spec := range specs {
-			buckets := h.buildDeviceBucketsLocked(dev, &spec, coarseSlots, fineMinutes, clippedFrom, clippedUntil)
-			if query.Points > 0 && len(buckets) > query.Points {
-				buckets = rebucketDeviceByTime(buckets, clippedFrom, clippedUntil, query.Points)
+	rows := make([]HistorySeriesRow, 0, len(plan.names)*(len(plan.coarseSlots)+len(plan.fineMinutes)))
+	for start := 0; start < len(plan.names); start += historyQuerySliceDevices {
+		end := min(start+historyQuerySliceDevices, len(plan.names))
+		sliceBuckets := make([][]historySeriesBucketAccum, end-start)
+		include := make([]bool, end-start)
+		h.mu.Lock()
+		for i, name := range plan.names[start:end] {
+			dev := h.devices[name]
+			_, inMeta := meta[name]
+			if dev == nil && !inMeta {
+				continue
 			}
-			for i := range buckets {
-				rows = append(rows, accumToSeriesRow(name, labels, &spec, &buckets[i], false))
+			include[i] = true
+			sliceBuckets[i] = h.buildDeviceBucketsLocked(dev, &spec, plan.coarseSlots, plan.fineMinutes, plan.clippedFrom, plan.clippedUntil)
+		}
+		h.mu.Unlock()
+		for i, name := range plan.names[start:end] {
+			if !include[i] {
+				continue
+			}
+			buckets := sliceBuckets[i]
+			if plan.query.Points > 0 && len(buckets) > plan.query.Points {
+				buckets = rebucketDeviceByTime(buckets, plan.clippedFrom, plan.clippedUntil, plan.query.Points)
+			}
+			labels := maps.Clone(meta[name].Labels)
+			for j := range buckets {
+				rows = append(rows, accumToSeriesRow(name, labels, &spec, &buckets[j], false))
 			}
 		}
+		if h.afterQuerySlice != nil && end < len(plan.names) {
+			h.afterQuerySlice("series", start/historyQuerySliceDevices)
+		}
 	}
-	if len(rows) > HistoryQueryMaxRows {
-		return nil, historyRowBoundError(len(rows))
+	return rows
+}
+
+func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, query HistorySeriesQuery, now time.Time) ([]HistorySeriesRow, error) {
+	plan, err := h.prepareSeriesPlan(scope, meta, query, now)
+	if err != nil {
+		return nil, err
+	}
+	if len(plan.names) == 0 {
+		return []HistorySeriesRow{}, nil
+	}
+	if len(plan.specs) == 0 {
+		return []HistorySeriesRow{}, nil
+	}
+
+	rows := make([]HistorySeriesRow, 0, len(plan.specs)*min(HistoryQueryMaxRows, max(len(plan.periods), len(plan.coarseSlots)+len(plan.fineMinutes))))
+	for _, spec := range plan.specs {
+		rows = append(rows, h.querySeriesSpec(meta, &plan, spec)...)
+		if len(rows) > HistoryQueryMaxRows {
+			return nil, historyRowBoundError(len(rows))
+		}
 	}
 	if err := checkSerializedQuerySize(rows, HistoryQueryMaxBytes); err != nil {
 		return nil, err
@@ -2067,74 +2208,86 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 func (h *ManagedHistoryStore) QueryStorage(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, now time.Time) (HistoryStorageStatus, error) {
 	nowUTC := now.UTC()
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	allNames := make([]string, 0, len(h.devices))
+	for name := range h.devices {
+		allNames = append(allNames, name)
+	}
+	configured := h.configuredRetentionLocked()
+	intervalSec := h.cfg.IntervalSeconds
+	retentionDays := h.cfg.RetentionDays
+	deviceBudget := h.cfg.DeviceBudgetBytes
+	hubBudget := h.cfg.HubBudgetBytes
+	totalBytes := h.totalAccountedBytes
+	hubEvicted := h.hubEvictedByCap
+	hubCutoff := h.hubEvictedCutoff
+	lastCheckpointOKAt := h.lastCheckpointOKAt
+	lastCheckpointErr := h.lastCheckpointErr
+	checkpointFailed := h.checkpointFailed
+	corruptShards := len(h.corruptRecords)
+	rejectedReports := h.rejectedReports
+	rateLimitedReports := h.rateLimitedReports
+	h.mu.Unlock()
 
-	hubAllowed := scope.AllowsHubScope("show fleet sample storage", slices.Collect(maps.Keys(h.devices)))
+	slices.Sort(allNames)
+	hubAllowed := scope.AllowsHubScope("show fleet sample storage", allNames)
+	allowed := make(map[string]bool, len(allNames))
+	for _, name := range allNames {
+		if scope.AllowsDevice(name) {
+			allowed[name] = true
+		}
+	}
+
+	horizonStart := nowUTC.Add(-configured)
+	minEff := configured
+	anyPressured := false
+	if hubEvicted && hubCutoff.After(horizonStart) {
+		eff := max(time.Duration(0), nowUTC.Sub(hubCutoff))
+		if eff < minEff {
+			minEff = eff
+		}
+		anyPressured = true
+	}
+
+	devices := make([]HistoryStorageDeviceUsage, 0, len(allowed))
+	var scopedUsedBytes int64
+	var oldestSample time.Time
+	for start := 0; start < len(allNames); start += historyQuerySliceDevices {
+		end := min(start+historyQuerySliceDevices, len(allNames))
+		h.queryStorageSlice(allNames[start:end], allowed, nowUTC, &minEff, &anyPressured, &scopedUsedBytes, &oldestSample, &devices)
+		if h.afterQuerySlice != nil && end < len(allNames) {
+			h.afterQuerySlice("storage", start/historyQuerySliceDevices)
+		}
+	}
+
 	status := HistoryStorageStatus{
-		IntervalSeconds:           h.cfg.IntervalSeconds,
-		ConfiguredRetentionDays:   h.cfg.RetentionDays,
-		EffectiveRetentionSeconds: int64(h.effectiveRetentionLocked(nowUTC).Seconds()),
-		DeviceBudgetBytes:         h.cfg.DeviceBudgetBytes,
-		DeviceCount:               len(h.devices),
-		Devices:                   []HistoryStorageDeviceUsage{},
+		IntervalSeconds:           intervalSec,
+		ConfiguredRetentionDays:   retentionDays,
+		EffectiveRetentionSeconds: int64(minEff.Seconds()),
+		DeviceBudgetBytes:         deviceBudget,
+		OldestSample:              oldestSample,
+		DeviceCount:               len(allNames),
+		Devices:                   devices,
 	}
 	if hubAllowed {
-		status.UsedBytes = h.totalAccountedBytes
-		status.HubBudgetBytes = h.cfg.HubBudgetBytes
-		status.CapacityPressure = h.hasCapacityPressureLocked(nowUTC)
-		status.LastCheckpointAt = h.lastCheckpointOKAt
-		status.LastCheckpointError = h.lastCheckpointErr
-		status.CheckpointFailed = h.checkpointFailed
-		status.CorruptShards = len(h.corruptRecords)
-		status.RejectedReports = h.rejectedReports
-		status.RateLimitedReports = h.rateLimitedReports
-		if !h.lastCheckpointOKAt.IsZero() {
-			age := nowUTC.Sub(h.lastCheckpointOKAt)
+		status.UsedBytes = totalBytes
+		status.HubBudgetBytes = hubBudget
+		status.CapacityPressure = anyPressured
+		status.LastCheckpointAt = lastCheckpointOKAt
+		status.LastCheckpointError = lastCheckpointErr
+		status.CheckpointFailed = checkpointFailed
+		status.CorruptShards = corruptShards
+		status.RejectedReports = rejectedReports
+		status.RateLimitedReports = rateLimitedReports
+		if !lastCheckpointOKAt.IsZero() {
+			age := nowUTC.Sub(lastCheckpointOKAt)
 			if age > 0 {
 				status.LastCheckpointAgeSeconds = int64(age.Seconds())
 			}
 		}
-	}
-
-	var scopedUsedBytes int64
-	for name, dev := range h.devices {
-		if !scope.AllowsDevice(name) {
-			continue
-		}
-		oldest, hasOldest := dev.oldestSeriesTime()
-		if !hasOldest {
-			if dev.latest.hasReport {
-				oldest = dev.latest.receivedAt
-				hasOldest = !oldest.IsZero()
-			}
-		}
-		if hasOldest {
-			if status.OldestSample.IsZero() {
-				status.OldestSample = oldest
-			} else if oldest.Before(status.OldestSample) {
-				status.OldestSample = oldest
-			}
-		}
-		newest, _ := dev.newestSeriesTime()
-		eff, pressured := h.deviceEffectiveRetentionLocked(dev, nowUTC)
-		devUsed := h.deviceAccountedBytesLocked(dev)
-		scopedUsedBytes += devUsed
-		status.Devices = append(status.Devices, HistoryStorageDeviceUsage{
-			Device:                    name,
-			UsedBytes:                 devUsed,
-			LatestBytes:               dev.latestBytes,
-			ShardBytes:                dev.persistedShardBytes + dev.unflushedRawDelta,
-			OldestSample:              oldest,
-			NewestSample:              newest,
-			CapacityPressure:          pressured,
-			EffectiveRetentionSeconds: int64(eff.Seconds()),
-		})
-	}
-	if !hubAllowed {
+	} else {
 		status.UsedBytes = scopedUsedBytes
 	}
-	// Also include authorized declared devices with 0 usage only if they have history;
-	// keep Devices sorted descending by UsedBytes then ascending by Device name.
+	// Keep Devices sorted descending by UsedBytes then ascending by Device name.
 	_ = meta
 	slices.SortFunc(status.Devices, func(a, b HistoryStorageDeviceUsage) int {
 		if c := cmp.Compare(b.UsedBytes, a.UsedBytes); c != 0 {
@@ -2145,12 +2298,84 @@ func (h *ManagedHistoryStore) QueryStorage(scope FleetDeviceScope, meta map[stri
 	return status, nil
 }
 
-func (h *ManagedHistoryStore) matchingAuthorizedDevicesLocked(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, device string, labels map[string]string) []string {
-	candidates := make(map[string]struct{}, len(meta)+len(h.devices))
+func (h *ManagedHistoryStore) queryStorageSlice(
+	chunk []string,
+	allowed map[string]bool,
+	nowUTC time.Time,
+	minEff *time.Duration,
+	anyPressured *bool,
+	scopedUsedBytes *int64,
+	oldestSample *time.Time,
+	out *[]HistoryStorageDeviceUsage,
+) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, name := range chunk {
+		dev := h.devices[name]
+		if dev == nil {
+			continue
+		}
+		eff, pressured := h.deviceEffectiveRetentionLocked(dev, nowUTC)
+		if pressured {
+			*anyPressured = true
+			if eff < *minEff {
+				*minEff = eff
+			}
+		}
+		if !allowed[name] {
+			continue
+		}
+		oldest, hasOldest := dev.oldestSeriesTime()
+		if !hasOldest {
+			if dev.latest.hasReport {
+				oldest = dev.latest.receivedAt
+				hasOldest = !oldest.IsZero()
+			}
+		}
+		if hasOldest {
+			if oldestSample.IsZero() || oldest.Before(*oldestSample) {
+				*oldestSample = oldest
+			}
+		}
+		newest, _ := dev.newestSeriesTime()
+		devUsed := h.deviceAccountedBytesLocked(dev)
+		*scopedUsedBytes += devUsed
+		*out = append(*out, HistoryStorageDeviceUsage{
+			Device:                    name,
+			UsedBytes:                 devUsed,
+			LatestBytes:               dev.latestBytes,
+			ShardBytes:                dev.persistedShardBytes + dev.unflushedRawDelta,
+			OldestSample:              oldest,
+			NewestSample:              newest,
+			CapacityPressure:          pressured,
+			EffectiveRetentionSeconds: int64(eff.Seconds()),
+		})
+	}
+}
+
+func (h *ManagedHistoryStore) snapshotDeviceNamesLocked(device string) []string {
+	if device != "" {
+		if _, ok := h.devices[device]; ok {
+			return []string{device}
+		}
+		return nil
+	}
+	if len(h.devices) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(h.devices))
+	for name := range h.devices {
+		out = append(out, name)
+	}
+	return out
+}
+
+func matchingAuthorizedDevices(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, storeNames []string, device string, labels map[string]string) []string {
+	candidates := make(map[string]struct{}, len(meta)+len(storeNames))
 	for name := range meta {
 		candidates[name] = struct{}{}
 	}
-	for name := range h.devices {
+	for _, name := range storeNames {
 		candidates[name] = struct{}{}
 	}
 	out := make([]string, 0, len(candidates))
@@ -2180,21 +2405,23 @@ func (h *ManagedHistoryStore) matchingAuthorizedDevicesLocked(scope FleetDeviceS
 	return out
 }
 
-func (h *ManagedHistoryStore) seriesTargetFiguresLocked(names []string, figure string) ([]fleet.SampleFigureSpec, error) {
-	if figure != "" {
-		return selectedFigureSpecs(figure)
-	}
+func (h *ManagedHistoryStore) seriesPresentFiguresSliced(names []string) []fleet.SampleFigureSpec {
 	present := make([]bool, len(historyFigureSpecs))
-	for _, name := range names {
-		dev := h.devices[name]
-		if dev == nil {
-			continue
-		}
-		for i, ser := range dev.series {
-			if ser != nil && (ser.fine.count > 0 || ser.coarse.count > 0) {
-				present[i] = true
+	for start := 0; start < len(names); start += historyQuerySliceDevices {
+		end := min(start+historyQuerySliceDevices, len(names))
+		h.mu.Lock()
+		for _, name := range names[start:end] {
+			dev := h.devices[name]
+			if dev == nil {
+				continue
+			}
+			for i, ser := range dev.series {
+				if ser != nil && (ser.fine.count > 0 || ser.coarse.count > 0) {
+					present[i] = true
+				}
 			}
 		}
+		h.mu.Unlock()
 	}
 	out := make([]fleet.SampleFigureSpec, 0, len(historyFigureSpecs))
 	for i := range historyFigureSpecs {
@@ -2202,7 +2429,7 @@ func (h *ManagedHistoryStore) seriesTargetFiguresLocked(names []string, figure s
 			out = append(out, historyFigureSpecs[i])
 		}
 	}
-	return out, nil
+	return out
 }
 
 func selectedFigureSpecs(figure string) ([]fleet.SampleFigureSpec, error) {
@@ -2414,22 +2641,27 @@ type reducedPeriod struct {
 	slotCount  int
 }
 
-func (h *ManagedHistoryStore) setSlotMinutesLocked(names []string, clippedFrom time.Time) int64 {
-	maxSec := max(0, h.cfg.IntervalSeconds)
-	for _, name := range names {
-		dev := h.devices[name]
-		if dev == nil {
-			continue
+func (h *ManagedHistoryStore) setSlotMinutesSliced(names []string, clippedFrom time.Time, intervalSec int) int64 {
+	maxSec := max(0, intervalSec)
+	for start := 0; start < len(names); start += historyQuerySliceDevices {
+		end := min(start+historyQuerySliceDevices, len(names))
+		h.mu.Lock()
+		for _, name := range names[start:end] {
+			dev := h.devices[name]
+			if dev == nil {
+				continue
+			}
+			if !dev.latest.hasReport {
+				continue
+			}
+			if !dev.latest.receivedAt.Before(clippedFrom) {
+				maxSec = max(maxSec, dev.latest.lastIntervalSec)
+			}
+			if !dev.latest.earlierIntervalUntil.IsZero() && !dev.latest.earlierIntervalUntil.Before(clippedFrom) {
+				maxSec = max(maxSec, dev.latest.earlierIntervalSec)
+			}
 		}
-		if !dev.latest.hasReport {
-			continue
-		}
-		if !dev.latest.receivedAt.Before(clippedFrom) {
-			maxSec = max(maxSec, dev.latest.lastIntervalSec)
-		}
-		if !dev.latest.earlierIntervalUntil.IsZero() && !dev.latest.earlierIntervalUntil.Before(clippedFrom) {
-			maxSec = max(maxSec, dev.latest.earlierIntervalSec)
-		}
+		h.mu.Unlock()
 	}
 	if maxSec <= 0 {
 		return 1
@@ -2642,7 +2874,7 @@ func (c *coarseCursor) atMinute(absMin int64) (float64, bool) {
 	return c.minuteMeans[off], true
 }
 
-func (h *ManagedHistoryStore) buildReducedBucketsOnePassLocked(
+func (h *ManagedHistoryStore) buildReducedBucketsOnePassSliced(
 	names []string,
 	spec *fleet.SampleFigureSpec,
 	clippedFrom, clippedUntil time.Time,
@@ -2691,174 +2923,184 @@ func (h *ManagedHistoryStore) buildReducedBucketsOnePassLocked(
 	startSlot15 := floorDivInt64(rangeMinStart, HistoryCoarseSlotMinutes)
 	endSlot15 := ceilDivInt64(rangeMinEnd, HistoryCoarseSlotMinutes)
 
-	for _, name := range names {
-		dev := h.devices[name]
-		if dev == nil {
-			continue
-		}
-		ser := dev.series[figIdx]
-		if ser == nil {
-			continue
-		}
-		if ser.coarse.count == 0 {
-			continue
-		}
-		pos, valIdx := ser.coarse.lowerBoundPos(startSlot15)
-		if pos >= ser.coarse.count {
-			continue
-		}
-
-		var denSer *historySeries
-		var denCursor coarseCursor
-		if denIdx >= 0 {
-			denSer = dev.series[denIdx]
-			if denSer != nil {
-				denCursor = newCoarseCursor(&denSer.coarse, startSlot15)
-			}
-		}
-
-		curPeriod := -1
-		curSlot := int64(-1)
-		slotMinSum := 0.0
-		slotMinCnt := 0
-		slotPairNumSum := 0.0
-		slotPairDenSum := 0.0
-		slotPairCnt := 0
-
-		periodIdx := 0
-		periodSlots := 0
-		periodSlotMeanSum := 0.0
-		periodPairSlots := 0
-		periodPairNumSum := 0.0
-		periodPairDenSum := 0.0
-		devSingleMax := 0.0
-		hasSingleMax := false
-
-		flushSlot := func() {
-			if slotMinCnt <= 0 {
-				curSlot = -1
-				return
-			}
-			slotHasAny[int(curSlot-slotStartIdx)] = true
-			periodSlots++
-			periodSlotMeanSum += slotMinSum / float64(slotMinCnt)
-			if slotPairCnt > 0 {
-				periodPairSlots++
-				periodPairNumSum += slotPairNumSum / float64(slotPairCnt)
-				periodPairDenSum += slotPairDenSum / float64(slotPairCnt)
-			}
-			slotMinSum = 0
-			slotMinCnt = 0
-			slotPairNumSum = 0
-			slotPairDenSum = 0
-			slotPairCnt = 0
-			curSlot = -1
-		}
-
-		flushPeriod := func() {
-			flushSlot()
-			if curPeriod >= 0 && periodSlots > 0 {
-				p := &periods[curPeriod]
-				periodContrib[curPeriod]++
-				kIdx := p.slotOffset + periodSlots - 1
-				histDevCount[kIdx]++
-				histMeanSum[kIdx] += periodSlotMeanSum / float64(periodSlots)
-				if periodPairSlots > 0 {
-					kPairIdx := p.slotOffset + periodPairSlots - 1
-					histPairCount[kPairIdx]++
-					histNumSum[kPairIdx] += periodPairNumSum / float64(periodPairSlots)
-					histDenSum[kPairIdx] += periodPairDenSum / float64(periodPairSlots)
-				}
-				if hasSingleMax && periodContrib[curPeriod] == 1 {
-					periodSingleMax[curPeriod] = devSingleMax
-				}
-			}
-			periodSlots = 0
-			periodSlotMeanSum = 0
-			periodPairSlots = 0
-			periodPairNumSum = 0
-			periodPairDenSum = 0
-			devSingleMax = 0
-			hasSingleMax = false
-			curPeriod = -1
-		}
-
-		for pos < ser.coarse.count {
-			b := ser.coarse.buckets[(ser.coarse.head+pos)%len(ser.coarse.buckets)]
-			if b.Slot15 >= endSlot15 {
-				break
-			}
-			baseMin := b.Slot15 * HistoryCoarseSlotMinutes
-			packed := 0
-			for off := range HistoryCoarseSlotMinutes {
-				if b.MinuteMask&(1<<off) == 0 {
+	for start := 0; start < len(names); start += historyQuerySliceDevices {
+		end := min(start+historyQuerySliceDevices, len(names))
+		func() {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			for _, name := range names[start:end] {
+				dev := h.devices[name]
+				if dev == nil {
 					continue
 				}
-				mSum, mCnt := ser.coarse.minuteAt(valIdx, packed)
-				packed++
-				absMin := baseMin + int64(off)
-				if absMin < rangeMinStart {
+				ser := dev.series[figIdx]
+				if ser == nil {
 					continue
 				}
-				if absMin >= rangeMinEnd {
+				if ser.coarse.count == 0 {
 					continue
 				}
-				for periodIdx < numPeriods && absMin >= periods[periodIdx].minEnd {
-					periodIdx++
-				}
-				if periodIdx >= numPeriods {
+				pos, valIdx := ser.coarse.lowerBoundPos(startSlot15)
+				if pos >= ser.coarse.count {
 					continue
 				}
-				if curPeriod != periodIdx {
-					flushPeriod()
-					curPeriod = periodIdx
+
+				var denSer *historySeries
+				var denCursor coarseCursor
+				if denIdx >= 0 {
+					denSer = dev.series[denIdx]
+					if denSer != nil {
+						denCursor = newCoarseCursor(&denSer.coarse, startSlot15)
+					}
 				}
-				absSlot := floorDivInt64(absMin, slotMinutes)
-				if curSlot != absSlot {
+
+				curPeriod := -1
+				curSlot := int64(-1)
+				slotMinSum := 0.0
+				slotMinCnt := 0
+				slotPairNumSum := 0.0
+				slotPairDenSum := 0.0
+				slotPairCnt := 0
+
+				periodIdx := 0
+				periodSlots := 0
+				periodSlotMeanSum := 0.0
+				periodPairSlots := 0
+				periodPairNumSum := 0.0
+				periodPairDenSum := 0.0
+				devSingleMax := 0.0
+				hasSingleMax := false
+
+				flushSlot := func() {
+					if slotMinCnt <= 0 {
+						curSlot = -1
+						return
+					}
+					slotHasAny[int(curSlot-slotStartIdx)] = true
+					periodSlots++
+					periodSlotMeanSum += slotMinSum / float64(slotMinCnt)
+					if slotPairCnt > 0 {
+						periodPairSlots++
+						periodPairNumSum += slotPairNumSum / float64(slotPairCnt)
+						periodPairDenSum += slotPairDenSum / float64(slotPairCnt)
+					}
+					slotMinSum = 0
+					slotMinCnt = 0
+					slotPairNumSum = 0
+					slotPairDenSum = 0
+					slotPairCnt = 0
+					curSlot = -1
+				}
+
+				flushPeriod := func() {
 					flushSlot()
-					curSlot = absSlot
+					if curPeriod >= 0 && periodSlots > 0 {
+						p := &periods[curPeriod]
+						periodContrib[curPeriod]++
+						kIdx := p.slotOffset + periodSlots - 1
+						histDevCount[kIdx]++
+						histMeanSum[kIdx] += periodSlotMeanSum / float64(periodSlots)
+						if periodPairSlots > 0 {
+							kPairIdx := p.slotOffset + periodPairSlots - 1
+							histPairCount[kPairIdx]++
+							histNumSum[kPairIdx] += periodPairNumSum / float64(periodPairSlots)
+							histDenSum[kPairIdx] += periodPairDenSum / float64(periodPairSlots)
+						}
+						if hasSingleMax && periodContrib[curPeriod] == 1 {
+							periodSingleMax[curPeriod] = devSingleMax
+						}
+					}
+					periodSlots = 0
+					periodSlotMeanSum = 0
+					periodPairSlots = 0
+					periodPairNumSum = 0
+					periodPairDenSum = 0
+					devSingleMax = 0
+					hasSingleMax = false
+					curPeriod = -1
 				}
 
-				mMean := mSum / float64(mCnt)
-				relMin := int(absMin - rangeMinStart)
-				minAvgSum[relMin] += mMean
-				minRawSum[relMin] += mSum
-				minRawCount[relMin] += uint32(mCnt)
-				minContrib[relMin]++
-				if minContrib[relMin] == 1 {
-					periodObsMins[periodIdx]++
-				}
-				periodRawSum[periodIdx] += mSum
-				periodRawCount[periodIdx] += uint32(mCnt)
-				slotMinSum += mMean
-				slotMinCnt++
+				for pos < ser.coarse.count {
+					b := ser.coarse.buckets[(ser.coarse.head+pos)%len(ser.coarse.buckets)]
+					if b.Slot15 >= endSlot15 {
+						break
+					}
+					baseMin := b.Slot15 * HistoryCoarseSlotMinutes
+					packed := 0
+					for off := range HistoryCoarseSlotMinutes {
+						if b.MinuteMask&(1<<off) == 0 {
+							continue
+						}
+						mSum, mCnt := ser.coarse.minuteAt(valIdx, packed)
+						packed++
+						absMin := baseMin + int64(off)
+						if absMin < rangeMinStart {
+							continue
+						}
+						if absMin >= rangeMinEnd {
+							continue
+						}
+						for periodIdx < numPeriods && absMin >= periods[periodIdx].minEnd {
+							periodIdx++
+						}
+						if periodIdx >= numPeriods {
+							continue
+						}
+						if curPeriod != periodIdx {
+							flushPeriod()
+							curPeriod = periodIdx
+						}
+						absSlot := floorDivInt64(absMin, slotMinutes)
+						if curSlot != absSlot {
+							flushSlot()
+							curSlot = absSlot
+						}
 
-				if denCursor.ring != nil {
-					if denMean, hasDen := denCursor.atMinute(absMin); hasDen {
-						slotPairNumSum += mMean
-						slotPairDenSum += denMean
-						slotPairCnt++
-					}
-				}
+						mMean := mSum / float64(mCnt)
+						relMin := int(absMin - rangeMinStart)
+						minAvgSum[relMin] += mMean
+						minRawSum[relMin] += mSum
+						minRawCount[relMin] += uint32(mCnt)
+						minContrib[relMin]++
+						if minContrib[relMin] == 1 {
+							periodObsMins[periodIdx]++
+						}
+						periodRawSum[periodIdx] += mSum
+						periodRawCount[periodIdx] += uint32(mCnt)
+						slotMinSum += mMean
+						slotMinCnt++
 
-				if periodContrib[periodIdx] == 0 {
-					candMax := mMean
-					p := &periods[periodIdx]
-					if baseMin >= p.minStart && baseMin+HistoryCoarseSlotMinutes <= p.minEnd {
-						candMax = b.Max
-					} else if fb, ok := ser.fine.lookup(absMin); ok {
-						candMax = fb.Max
+						if denCursor.ring != nil {
+							if denMean, hasDen := denCursor.atMinute(absMin); hasDen {
+								slotPairNumSum += mMean
+								slotPairDenSum += denMean
+								slotPairCnt++
+							}
+						}
+
+						if periodContrib[periodIdx] == 0 {
+							candMax := mMean
+							p := &periods[periodIdx]
+							if baseMin >= p.minStart && baseMin+HistoryCoarseSlotMinutes <= p.minEnd {
+								candMax = b.Max
+							} else if fb, ok := ser.fine.lookup(absMin); ok {
+								candMax = fb.Max
+							}
+							if !hasSingleMax || candMax > devSingleMax {
+								devSingleMax = candMax
+								hasSingleMax = true
+							}
+						}
 					}
-					if !hasSingleMax || candMax > devSingleMax {
-						devSingleMax = candMax
-						hasSingleMax = true
-					}
+					valIdx = (valIdx + packed) % len(ser.coarse.minuteVals)
+					pos++
 				}
+				flushPeriod()
 			}
-			valIdx = (valIdx + packed) % len(ser.coarse.minuteVals)
-			pos++
+		}()
+		if h.afterQuerySlice != nil && end < len(names) {
+			h.afterQuerySlice("series", start/historyQuerySliceDevices)
 		}
-		flushPeriod()
 	}
 
 	out := make([]historySeriesBucketAccum, numPeriods)
@@ -4099,10 +4341,30 @@ func ManagedHistoryLatest(scope FleetDeviceScope, filter HistoryLatestFilter) ([
 }
 
 // ManagedHistorySeries answers a caller-scoped series query from the running
-// hub using a pinned registry and history snapshot. Safe for concurrent use.
-func ManagedHistorySeries(scope FleetDeviceScope, query HistorySeriesQuery) ([]HistorySeriesRow, error) {
-	managedRegistryReaders.RLock()
-	defer managedRegistryReaders.RUnlock()
+// hub using a pinned registry and history snapshot. Set queries (queries that
+// name no device) coordinate through the hub's set-query concurrency and
+// account-fairness limiter; multi-figure set queries yield their slot between
+// figures. Safe for concurrent use.
+func ManagedHistorySeries(ctx context.Context, scope FleetDeviceScope, query HistorySeriesQuery) ([]HistorySeriesRow, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := validateSeriesQueryInputs(query); err != nil {
+		return nil, err
+	}
+	if query.Device != "" {
+		managedRegistryReaders.RLock()
+		defer managedRegistryReaders.RUnlock()
+		s := managedDoctorSource.Load()
+		if s == nil {
+			return nil, ErrManagedNotServing
+		}
+		if s.history == nil {
+			return nil, ErrManagedNotServing
+		}
+		return s.HistorySeries(scope, query)
+	}
+
 	s := managedDoctorSource.Load()
 	if s == nil {
 		return nil, ErrManagedNotServing
@@ -4110,7 +4372,315 @@ func ManagedHistorySeries(scope FleetDeviceScope, query HistorySeriesQuery) ([]H
 	if s.history == nil {
 		return nil, ErrManagedNotServing
 	}
-	return s.HistorySeries(scope, query)
+	account := scope.Username()
+	if err := s.setQueries.acquireInitial(ctx, s.stopCh, account); err != nil {
+		return nil, err
+	}
+
+	if query.Figure != "" {
+		defer s.setQueries.release(account)
+		managedRegistryReaders.RLock()
+		defer managedRegistryReaders.RUnlock()
+		if managedDoctorSource.Load() != s {
+			return nil, ErrManagedNotServing
+		}
+		if s.history == nil {
+			return nil, ErrManagedNotServing
+		}
+		return s.HistorySeries(scope, query)
+	}
+
+	plan, meta, firstRows, done, err := func() (seriesQueryPlan, map[string]HistoryDeviceMeta, []HistorySeriesRow, bool, error) {
+		managedRegistryReaders.RLock()
+		defer managedRegistryReaders.RUnlock()
+		defer s.setQueries.release(account)
+		if managedDoctorSource.Load() != s {
+			return seriesQueryPlan{}, nil, nil, true, ErrManagedNotServing
+		}
+		if s.history == nil {
+			return seriesQueryPlan{}, nil, nil, true, ErrManagedNotServing
+		}
+		meta := s.historyDeviceMetaSnapshot()
+		nowUTC := s.currentTime().UTC()
+		plan, err := s.history.prepareSeriesPlan(scope, meta, query, nowUTC)
+		if err != nil {
+			return seriesQueryPlan{}, nil, nil, true, err
+		}
+		if len(plan.names) == 0 {
+			return plan, meta, []HistorySeriesRow{}, true, nil
+		}
+		if len(plan.specs) == 0 {
+			return plan, meta, []HistorySeriesRow{}, true, nil
+		}
+		firstRows := s.history.querySeriesSpec(meta, &plan, plan.specs[0])
+		return plan, meta, firstRows, false, nil
+	}()
+	if err != nil {
+		return nil, err
+	}
+	if done {
+		return firstRows, nil
+	}
+
+	allRows := make([]HistorySeriesRow, 0, len(plan.specs)*len(firstRows))
+	allRows = append(allRows, firstRows...)
+	if len(allRows) > HistoryQueryMaxRows {
+		return nil, historyRowBoundError(len(allRows))
+	}
+
+	for i := 1; i < len(plan.specs); i++ {
+		if s.onSetQueryFigureDone != nil {
+			s.onSetQueryFigureDone(plan.specs[i-1].Name)
+		}
+		if err := s.setQueries.acquireResume(ctx, s.stopCh, account); err != nil {
+			return nil, err
+		}
+		specRows, stepErr := func() ([]HistorySeriesRow, error) {
+			managedRegistryReaders.RLock()
+			defer managedRegistryReaders.RUnlock()
+			defer s.setQueries.release(account)
+			if managedDoctorSource.Load() != s {
+				return nil, ErrManagedNotServing
+			}
+			if s.history == nil {
+				return nil, ErrManagedNotServing
+			}
+			return s.history.querySeriesSpec(meta, &plan, plan.specs[i]), nil
+		}()
+		if stepErr != nil {
+			return nil, stepErr
+		}
+		allRows = append(allRows, specRows...)
+		if len(allRows) > HistoryQueryMaxRows {
+			return nil, historyRowBoundError(len(allRows))
+		}
+	}
+	if err := checkSerializedQuerySize(allRows, HistoryQueryMaxBytes); err != nil {
+		return nil, err
+	}
+	return allRows, nil
+}
+
+type setQueryWaiter struct {
+	account string
+	resume  bool
+	granted chan struct{}
+	removed bool
+}
+
+type historySetQueryLimiter struct {
+	mu                sync.Mutex
+	maxRunning        int
+	maxWaiting        int
+	accountMaxRunning int
+	accountMaxWaiting int
+	waitTimeout       time.Duration
+	runningTotal      int
+	runningAccount    map[string]int
+	waitingTotal      int
+	waitingAccount    map[string]int
+	queue             []*setQueryWaiter
+
+	// Optional test hook notified after appending a waiter and unlocking mu.
+	onWaiterQueued func(resume bool)
+}
+
+func newHistorySetQueryLimiter() *historySetQueryLimiter {
+	return &historySetQueryLimiter{
+		maxRunning:        historySetQueryMaxRunning,
+		maxWaiting:        historySetQueryMaxWaiting,
+		accountMaxRunning: historySetQueryAccountMaxRunning,
+		accountMaxWaiting: historySetQueryAccountMaxWaiting,
+		waitTimeout:       historySetQueryWaitTimeout,
+		runningAccount:    make(map[string]int),
+		waitingAccount:    make(map[string]int),
+	}
+}
+
+func historySetQueryBusyError(reason string) *opererr.Error {
+	return opererr.New(fleet.SampleHistoryBusyProblem, reason, "ask again in 10 seconds")
+}
+
+func checkSetQueryWaitContext(ctx context.Context, stopCh <-chan struct{}) error {
+	if stopCh != nil {
+		select {
+		case <-stopCh:
+			return ErrManagedNotServing
+		default:
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (l *historySetQueryLimiter) acquireInitial(ctx context.Context, stopCh <-chan struct{}, account string) error {
+	if err := checkSetQueryWaitContext(ctx, stopCh); err != nil {
+		return err
+	}
+
+	l.mu.Lock()
+	if l.runningTotal < l.maxRunning && l.runningAccount[account] < l.accountMaxRunning {
+		l.runningTotal++
+		l.runningAccount[account]++
+		l.mu.Unlock()
+		return nil
+	}
+	if l.waitingTotal >= l.maxWaiting {
+		l.mu.Unlock()
+		return historySetQueryBusyError("10 set history queries are already waiting")
+	}
+	if l.waitingAccount[account] >= l.accountMaxWaiting {
+		l.mu.Unlock()
+		return historySetQueryBusyError("this account already has 3 set history queries waiting")
+	}
+
+	w := &setQueryWaiter{
+		account: account,
+		granted: make(chan struct{}),
+	}
+	l.queue = append(l.queue, w)
+	l.waitingTotal++
+	l.waitingAccount[account]++
+	onQueued := l.onWaiterQueued
+	timeout := l.waitTimeout
+	l.mu.Unlock()
+
+	if onQueued != nil {
+		onQueued(false)
+	}
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case <-w.granted:
+		if err := checkSetQueryWaitContext(ctx, stopCh); err != nil {
+			l.release(account)
+			return err
+		}
+		return nil
+	case <-stopCh:
+		l.cancelWaiter(w)
+		return ErrManagedNotServing
+	case <-ctx.Done():
+		l.cancelWaiter(w)
+		return ctx.Err()
+	case <-timer.C:
+		l.cancelWaiter(w)
+		return historySetQueryBusyError("timed out after 5 seconds waiting for a history set query slot")
+	}
+}
+
+func (l *historySetQueryLimiter) acquireResume(ctx context.Context, stopCh <-chan struct{}, account string) error {
+	if err := checkSetQueryWaitContext(ctx, stopCh); err != nil {
+		return err
+	}
+
+	l.mu.Lock()
+	if l.runningTotal < l.maxRunning && l.runningAccount[account] < l.accountMaxRunning && !l.hasWaiterForAccountLocked(account) {
+		l.runningTotal++
+		l.runningAccount[account]++
+		l.mu.Unlock()
+		return nil
+	}
+
+	w := &setQueryWaiter{
+		account: account,
+		resume:  true,
+		granted: make(chan struct{}),
+	}
+	l.queue = append(l.queue, w)
+	onQueued := l.onWaiterQueued
+	l.mu.Unlock()
+
+	if onQueued != nil {
+		onQueued(true)
+	}
+
+	select {
+	case <-w.granted:
+		if err := checkSetQueryWaitContext(ctx, stopCh); err != nil {
+			l.release(account)
+			return err
+		}
+		return nil
+	case <-stopCh:
+		l.cancelWaiter(w)
+		return ErrManagedNotServing
+	case <-ctx.Done():
+		l.cancelWaiter(w)
+		return ctx.Err()
+	}
+}
+
+func (l *historySetQueryLimiter) hasWaiterForAccountLocked(account string) bool {
+	for _, w := range l.queue {
+		if w.account == account {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *historySetQueryLimiter) cancelWaiter(w *setQueryWaiter) {
+	l.mu.Lock()
+	if !w.removed {
+		w.removed = true
+		for i, queued := range l.queue {
+			if queued == w {
+				l.queue = append(l.queue[:i], l.queue[i+1:]...)
+				break
+			}
+		}
+		if !w.resume {
+			l.waitingTotal--
+			l.waitingAccount[w.account]--
+			if l.waitingAccount[w.account] <= 0 {
+				delete(l.waitingAccount, w.account)
+			}
+		}
+		l.mu.Unlock()
+		return
+	}
+	l.releaseLocked(w.account)
+	l.mu.Unlock()
+}
+
+func (l *historySetQueryLimiter) release(account string) {
+	l.mu.Lock()
+	l.releaseLocked(account)
+	l.mu.Unlock()
+}
+
+func (l *historySetQueryLimiter) releaseLocked(account string) {
+	l.runningTotal--
+	l.runningAccount[account]--
+	if l.runningAccount[account] <= 0 {
+		delete(l.runningAccount, account)
+	}
+	if l.runningTotal >= l.maxRunning {
+		return
+	}
+	for i, w := range l.queue {
+		if l.runningAccount[w.account] >= l.accountMaxRunning {
+			continue
+		}
+		l.queue = append(l.queue[:i], l.queue[i+1:]...)
+		w.removed = true
+		if !w.resume {
+			l.waitingTotal--
+			l.waitingAccount[w.account]--
+			if l.waitingAccount[w.account] <= 0 {
+				delete(l.waitingAccount, w.account)
+			}
+		}
+		l.runningTotal++
+		l.runningAccount[w.account]++
+		close(w.granted)
+		return
+	}
 }
 
 // ManagedHistoryStorage answers a caller-scoped history storage status query

@@ -55,6 +55,13 @@ const (
 	// reserved per declared managed device for its retained latest observation
 	// and metadata (4 KiB).
 	MinHistoryLatestReservePerDeviceBytes = 4 << 10
+
+	// SampleHistoryBusyProblem is the canonical operator-error problem sentence
+	// returned when a hub set-history query is refused by the set-query limit.
+	SampleHistoryBusyProblem = "the hub is busy with other history queries"
+	// SampleHistoryBusyRetrySeconds is the retry interval advertised alongside
+	// SampleHistoryBusyProblem.
+	SampleHistoryBusyRetrySeconds = 10
 )
 
 // Registered wire figure names in the fixed fleet sample vocabulary.
