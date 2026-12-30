@@ -909,7 +909,7 @@ const ospfMultiAFRIBIPv4Unicast = "ipv4/unicast"
 
 // ospfMultiAFRIBInstances maps the canonical family of each OSPFv3 address
 // family the .ci configures onto its Instance ID (RFC 5838 Section 2.1).
-var ospfMultiAFRIBInstances = map[string]float64{"ipv6/unicast": 0, ospfMultiAFRIBIPv4Unicast: 64}
+var ospfMultiAFRIBInstances = map[string]float64{familyIPv6Unicast: 0, ospfMultiAFRIBIPv4Unicast: 64}
 
 // ospfMultiAFRIBTagged requires every OSPFv3 row of a show rib ospf answer to
 // name a configured family and that family's Instance ID, and, when only is

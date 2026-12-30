@@ -1070,7 +1070,7 @@ func runLiveCommitManagementBeforeRouting(ctx context.Context, args []string) er
 // full management + routing rollback.
 func runMgmtBeforeRoutingFailPlugin(ctx context.Context, args []string) error {
 	reg := &sdk.Registration{
-		WantsConfig:        []string{"static"},
+		WantsConfig:        []string{busTagSourceStatic},
 		RoutingDistanceKey: distanceKeyIBGP,
 	}
 	// Answer declaration queries before checking arguments or connecting.

@@ -238,7 +238,7 @@ func kernelImportLossReported(ctx context.Context, plugin *sdk.Plugin) error {
 	for _, want := range []struct{ field, value string }{
 		{fieldSeverity, severityError},
 		{"subject", kernelImportLossSubject},
-		{"fix", kernelImportLossFix},
+		{fieldFix, kernelImportLossFix},
 	} {
 		if entry[want.field] != want.value {
 			return fmt.Errorf("show errors: %s is %v, want %q", want.field, entry[want.field], want.value)

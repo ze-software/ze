@@ -165,7 +165,7 @@ func vpnWithdrawalPeerArgs(args []string) (vpnWithdrawalPeers, error) {
 		if _, err := netip.ParseAddr(address); err != nil {
 			return vpnWithdrawalPeers{}, fmt.Errorf("vpn-withdrawal-inventory %s peer %q is not an IP address: %w", keyword, address, err)
 		}
-		if keyword == "held" {
+		if keyword == rsStepHeld {
 			peers.held = append(peers.held, address)
 			continue
 		}

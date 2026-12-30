@@ -23,7 +23,7 @@ func holderRegistration() *sdk.Registration {
 	return &sdk.Registration{
 		Sends: []sdk.MessageSendDecl{{Message: "cli:show"}},
 		Filters: []sdk.FilterDecl{{
-			Name: "held", Direction: sdk.FilterExport,
+			Name: rsStepHeld, Direction: sdk.FilterExport,
 			Reads: []string{sdk.FilterFieldRaw}, OnError: sdk.OnErrorReject,
 		}},
 	}

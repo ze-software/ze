@@ -643,7 +643,8 @@ func bodyEndpointRuns(t *testing.T, source, body string) []endpointRun {
 		return nil
 	}
 	var runs []endpointRun
-	for _, external := range firstPass.External {
+	for i := range firstPass.External {
+		external := &firstPass.External[i]
 		words, err := runner.SplitCommand(external.Run)
 		if err != nil {
 			t.Errorf("%s: endpoint %q: split run string %q: %v", source, external.Name, external.Run, err)

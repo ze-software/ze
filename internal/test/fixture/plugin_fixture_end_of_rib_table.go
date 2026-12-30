@@ -201,8 +201,7 @@ func eorTableAnnounceSelected(conn net.Conn, selected func(count int) error) (ma
 func eorTableUpdates() (table map[string]bool, updates [][]byte) {
 	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, byte(len(grDeferFirstPath))} //nolint:gosec // the path is 8 octets
 	attrs = append(attrs, grDeferFirstPath...)
-	attrs = append(attrs, 0x40, 3, 4, 192, 0, 2, 1)
-	attrs = append(attrs, 0xd0, 8) // COMMUNITIES, with a length of two octets.
+	attrs = append(attrs, 0x40, 3, 4, 192, 0, 2, 1, 0xd0, 8) // NEXT_HOP, then COMMUNITIES with a two-octet length.
 	attrs = binary.BigEndian.AppendUint16(attrs, 4*eorTableCommunities)
 	for value := range uint32(eorTableCommunities) {
 		attrs = binary.BigEndian.AppendUint32(attrs, 65001<<16|value)

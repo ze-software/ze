@@ -47,7 +47,7 @@ type grBitScenario struct {
 }
 
 var grBitScenarios = map[string]grBitScenario{
-	"planned": {
+	actionPlanned: {
 		neighbors: []grBitNeighbor{
 			{address: roleIncomingSource, asn: 65001, gracefulRestart: "graceful-restart { long-lived { family { ipv4/unicast 3600; } } }"},
 			{address: roleIncomingDest, asn: 65002, gracefulRestart: "graceful-restart { }"},

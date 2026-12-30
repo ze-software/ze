@@ -482,7 +482,7 @@ func routeOverflowWarning(ctx context.Context, plugin *sdk.Plugin, original rout
 		}
 		for key, expected := range map[string]any{
 			fieldTunnelID: float64(original.TunnelID), fieldSessionID: float64(original.SessionID),
-			fieldError: cause, "fix": routeOverflowFix,
+			fieldError: cause, fieldFix: routeOverflowFix,
 		} {
 			if attributes[key] != expected {
 				return fmt.Errorf("original warning %s=%v, want %v", key, attributes[key], expected)

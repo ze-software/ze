@@ -770,7 +770,7 @@ func requireVPPTelPerNodeWarning(warnings []vppTelRESTWarning) error {
 		if w.Code != vppTelDoctorCodePerNode {
 			continue
 		}
-		if w.Severity != "info" {
+		if w.Severity != logLevelInfo {
 			return fmt.Errorf("warning %s severity = %q, want info", w.Code, w.Severity)
 		}
 		if w.Subject != vppTelDoctorSubjPerNode {

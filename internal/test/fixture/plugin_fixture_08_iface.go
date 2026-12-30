@@ -283,7 +283,7 @@ func ifaceLearnedRouteMetric08(ctx context.Context, p *sdk.Plugin) error {
 	}
 	dev := "zermetric0"
 	defer runCommand08(context.Background(), false, "ip", "link", "del", dev) //nolint:errcheck // best-effort cleanup
-	commands := [][]string{{ipObjectLink, argAdd, dev, argType, ipTypeDummy}, {ipObjectAddress, argAdd, "198.51.100.193/28", ipWordDev, dev}, {ipObjectLink, ipWordSet, dev, "up"}, {ipObjectRoute, "replace", "203.0.113.192/28", ipWordVia, "198.51.100.194", ipWordDev, dev, ipWordProto, "static", ipWordMetric, "0"}, {ipObjectRoute, "replace", "203.0.113.192/28", ipWordVia, "198.51.100.195", ipWordDev, dev, ipWordProto, "253", ipWordMetric, strconv.Itoa(metric)}}
+	commands := [][]string{{ipObjectLink, argAdd, dev, argType, ipTypeDummy}, {ipObjectAddress, argAdd, "198.51.100.193/28", ipWordDev, dev}, {ipObjectLink, ipWordSet, dev, "up"}, {ipObjectRoute, "replace", "203.0.113.192/28", ipWordVia, "198.51.100.194", ipWordDev, dev, ipWordProto, busTagSourceStatic, ipWordMetric, "0"}, {ipObjectRoute, "replace", "203.0.113.192/28", ipWordVia, "198.51.100.195", ipWordDev, dev, ipWordProto, "253", ipWordMetric, strconv.Itoa(metric)}}
 	for _, args := range commands {
 		if _, _, err := runCommand08(ctx, true, "ip", args...); err != nil {
 			return err

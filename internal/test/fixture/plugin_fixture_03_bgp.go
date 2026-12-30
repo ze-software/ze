@@ -147,7 +147,7 @@ func bgpPeerDetailShow03(ctx context.Context, p *sdk.Plugin) error {
 			return fmt.Errorf("missing capabilities.%s", field)
 		}
 	}
-	for _, field := range []string{fieldConnectionsEstablished, columnConnectionsDropped, "flap-count", "connect-retry-counter", "updates-received", "updates-sent", "keepalives-received", "keepalives-sent", "eor-received", "eor-sent"} {
+	for _, field := range []string{fieldConnectionsEstablished, columnConnectionsDropped, "flap-count", "connect-retry-counter", "updates-received", columnUpdatesSent, "keepalives-received", "keepalives-sent", "eor-received", columnEORSent} {
 		if _, exists := peer[field]; !exists {
 			return fmt.Errorf("missing peer detail field %s", field)
 		}

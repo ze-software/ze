@@ -35,7 +35,7 @@ func filterDuringEvent(ctx context.Context, args []string) error {
 		Sends:         []sdk.MessageSendDecl{{Message: busMsgBGPUpdate}},
 		Receives:      bgpReceiveDecls([]string{eventUpdate}, []string{addrLoopbackSecond}),
 		Filters: []sdk.FilterDecl{{
-			Name: "held", Direction: sdk.FilterExport,
+			Name: rsStepHeld, Direction: sdk.FilterExport,
 			Reads: []string{sdk.FilterFieldRaw}, OnError: sdk.OnErrorReject,
 		}},
 	}

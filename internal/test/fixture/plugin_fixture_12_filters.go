@@ -127,7 +127,7 @@ func p12FilterChainDriver() Driver {
 	state := new(p12FilterState)
 	registration := sdk.Registration{Filters: []sdk.FilterDecl{
 		{Name: filterNameFirst, Direction: sdk.FilterImport, Reads: []string{fieldASPath}, OnError: sdk.OnErrorReject},
-		{Name: "second", Direction: sdk.FilterImport, Reads: []string{fieldCommunity}, OnError: sdk.OnErrorReject},
+		{Name: irrPeerSecond, Direction: sdk.FilterImport, Reads: []string{fieldCommunity}, OnError: sdk.OnErrorReject},
 	}}
 	handler := func(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
 		state.mu.Lock()

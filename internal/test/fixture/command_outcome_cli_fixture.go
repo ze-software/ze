@@ -235,7 +235,7 @@ func commandOutcomeCLIFirstVerdict(result fixture10ProcessResult, question exter
 	if len(document.Pipe) != 1 {
 		return fmt.Errorf("CLI %s: selected document has %d pipe entries, want 1", input, len(document.Pipe))
 	}
-	if document.Pipe[0].Op != "first" {
+	if document.Pipe[0].Op != pipeFirst {
 		return fmt.Errorf("CLI %s: selected pipe operation %q, want first", input, document.Pipe[0].Op)
 	}
 	if document.Pipe[0].Arg != "1" {

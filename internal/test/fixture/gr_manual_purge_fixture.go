@@ -121,8 +121,7 @@ func grPurgeReturn(ctx context.Context, p *sdk.Plugin, restarting []string) erro
 	if err := requireDone13(quiesce, command13(ctx, p, quiesce)); err != nil {
 		return err
 	}
-	const showDoctor = "show doctor"
-	for _, command := range []string{"show errors", showDoctor} {
+	for _, command := range []string{cmdShowErrors, cmdShowDoctor} {
 		result := command13(ctx, p, command)
 		if err := requireDone13(command, result); err != nil {
 			return err

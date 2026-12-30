@@ -158,8 +158,8 @@ func grDeferConfig(port string, forked bool) string {
 		name, address string
 		asn           int64
 	}{
-		{"first", roleIncomingSource, 65001},
-		{"second", roleIncomingDest, 65002},
+		{pipeFirst, roleIncomingSource, 65001},
+		{irrPeerSecond, roleIncomingDest, 65002},
 	} {
 		config.Str("peer ").Str(neighbor.name).Str(" {\n")
 		config.Str("connection { local { ip 127.0.0.1; port ").Str(port).Str("; } remote { ip ").Str(neighbor.address).Str("; connect false; } }\n")
@@ -357,7 +357,7 @@ func (run *grDeferRun) sentNothing(address string) error {
 	if len(rows) != 1 {
 		return fmt.Errorf("show bgp peer has %d rows for %s, want 1", len(rows), address)
 	}
-	for _, counter := range []string{"updates-sent", "eor-sent"} {
+	for _, counter := range []string{"updates-sent", columnEORSent} {
 		value, present := rows[0][counter]
 		if !present {
 			return fmt.Errorf("the row of %s has no %s", address, counter)
@@ -450,7 +450,8 @@ func grDeferConnect(ctx context.Context, port, address string, asn uint16) (net.
 
 // grDeferAnnounce sends one UPDATE. lastOctet ends the next hop in 192.0.2.0/24.
 func grDeferAnnounce(conn net.Conn, path []byte, lastOctet byte, prefixes ...[]byte) error {
-	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, byte(len(path))} //nolint:gosec // both paths are a few octets
+	attrs := make([]byte, 0, 7+len(path)+7)
+	attrs = append(attrs, 0x40, 1, 1, 0, 0x40, 2, byte(len(path))) //nolint:gosec // both paths are a few octets
 	attrs = append(attrs, path...)
 	attrs = append(attrs, 0x40, 3, 4, 192, 0, 2, lastOctet)
 	_, err := conn.Write(message.PackTo(&message.Update{PathAttributes: attrs, NLRI: bytes.Join(prefixes, nil)}, nil))

@@ -403,7 +403,7 @@ func pendingRefusalReceived(data []byte) bool {
 }
 
 func pendingRefusalReports(ctx context.Context, endpoint string, filtered bool) error {
-	for _, command := range []string{"show errors", "show doctor"} {
+	for _, command := range []string{cmdShowErrors, cmdShowDoctor} {
 		data, err := pendingRefusalCommand(ctx, command)
 		if err != nil {
 			return err

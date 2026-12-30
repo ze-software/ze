@@ -158,7 +158,7 @@ func irrTwoSetsOneAS(transport string) ObserverScenario {
 // prefix it refused and held, and the prefix comes back.
 func irrNamedSet(ctx context.Context, p *sdk.Plugin) error {
 	peers := []string{addrLoopback, addrLoopbackSecond, addrLoopbackThird}
-	names := []string{"first", irrPeerSecond, "third"} // the same peers, as `show bgp irr` lists them
+	names := []string{pipeFirst, irrPeerSecond, "third"} // the same peers, as `show bgp irr` lists them
 	policies := func(status string) []irrPolicy {
 		rows := make([]irrPolicy, 0, len(names))
 		for i, name := range names {

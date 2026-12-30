@@ -45,7 +45,7 @@ func filterWireTransports(ctx context.Context, args []string) error {
 	var sourceEOR atomic.Bool
 	var withdrawn [2]atomic.Int32
 	admitted := &filterWireAdmitted{routes: make(map[string]struct{})}
-	checkFamilyWithdrawals := args[0] == "family"
+	checkFamilyWithdrawals := args[0] == fieldFamily
 	registration := sdk.Registration{
 		CacheConsumer: true,
 		Receives:      bgpReceiveDecls([]string{eventUpdate}, nil),

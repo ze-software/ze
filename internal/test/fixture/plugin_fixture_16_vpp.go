@@ -301,7 +301,7 @@ func plugin16VPPReapply(ctx context.Context, _ []string) error {
 		switch entry.Message {
 		case vppMsgCreateLoopback:
 			creates = append(creates, entry)
-		case "sw_interface_add_del_address":
+		case vppMsgAddDelAddr:
 			if isAdd, _ := entry.Fields["is_add"].(bool); isAdd {
 				adds = append(adds, entry)
 			}

@@ -167,11 +167,11 @@ func vppNextTableBounceDropProducer(ctx context.Context, args []string) error {
 	logPath := args[0]
 	return runRouteTablePlugin(ctx, func(ctx context.Context, p routeTablePlugin) error {
 		fwdRed := tableRoute{
-			Protocol: "static", AFI: 1, SAFI: 1, Prefix: vppDefaultPrefix,
+			Protocol: busTagSourceStatic, AFI: 1, SAFI: 1, Prefix: vppDefaultPrefix,
 			TableID: routeTableInstance, NextHopTableID: networkinstance.DefaultTableID,
 		}
 		fwdDefault := tableRoute{
-			Protocol: "static", AFI: 1, SAFI: 1, Prefix: vppOverlapPrefix,
+			Protocol: busTagSourceStatic, AFI: 1, SAFI: 1, Prefix: vppOverlapPrefix,
 			TableID: networkinstance.DefaultTableID, NextHopTableID: routeTableInstance,
 		}
 		if err := p.install(ctx, fwdRed, fwdDefault); err != nil {

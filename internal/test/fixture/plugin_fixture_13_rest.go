@@ -281,7 +281,7 @@ func (r restLifecycle13) addPeer(ctx context.Context, sid, name, remoteIP string
 		{[]string{namespaceBGP, fieldPeer, name, configRefusalSessionContainer, "asn", directionLocal}, "65000"},
 		{[]string{namespaceBGP, fieldPeer, name, configRefusalSessionContainer, "asn", directionRemote}, strconv.Itoa(remoteAS)},
 		{[]string{namespaceBGP, fieldPeer, name, configRefusalSessionContainer, fieldRouterID}, "1.2.3.4"},
-		{[]string{namespaceBGP, fieldPeer, name, configRefusalSessionContainer, "family", "ipv4/unicast", columnPrefix, "maximum"}, "10000"},
+		{[]string{namespaceBGP, fieldPeer, name, configRefusalSessionContainer, fieldFamily, familyIPv4Unicast, columnPrefix, "maximum"}, "10000"},
 		{[]string{namespaceBGP, fieldPeer, name, "behavior", "group-updates"}, valueFalse},
 	}
 	for _, entry := range values {

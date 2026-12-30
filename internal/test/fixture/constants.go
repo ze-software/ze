@@ -90,6 +90,8 @@ var (
 	familyIPv6Multicast = family.IPv6Multicast.String()
 )
 
+const familyL2VPNEVPN = "l2vpn/evpn"
+
 // Addresses, prefixes, ports and other network identities.
 const (
 	addrLoopback = "127.0.0.1"
@@ -181,6 +183,7 @@ const (
 	fieldFamilyNegotiated    = "family-negotiated" // A peer row's flag, written only under `| limit family`.
 	fieldFile                = "file"
 	fieldFiles               = "files"
+	fieldFix                 = "fix"
 	fieldFlapCount           = "flap-count"
 	fieldImage               = "image"
 	fieldInput               = "input" // The field in a payload.
@@ -284,6 +287,7 @@ const (
 	columnConnectionsDropped = "connections-dropped"
 	columnDescription        = "description" // The configured-description column of a BGP peer row.
 	columnDomain             = "domain"
+	columnEORSent            = "eor-sent"
 	columnGroup              = "group"    // The column in a rendered table.
 	columnHostname           = "hostname" // The peer FQDN capability's host name column.
 	columnKeepalivesReceived = "keepalives-received"
@@ -301,6 +305,7 @@ const (
 	columnSource             = "source"     // The source column of a `show rib rpf` row.
 	columnState              = "state"      // The column in a rendered table.
 	columnStatistics         = "statistics" // The statistics column of a BGP peer row.
+	columnUpdatesSent        = "updates-sent"
 	columnUptime             = "uptime"
 	headerContentType        = "Content-Type"
 	encodingJSON             = "json" // The event encoding a plugin or the ExaBGP bridge asks for.
@@ -365,6 +370,8 @@ const (
 	cmdShowBGPRIBReceivedCount   = "show rib | limit protocol bgp | received | count"
 	cmdShowBGPRPKIStatus         = "show bgp rpki | status"
 	cmdShowBGPUpdateDelay        = "show bgp update-delay"
+	cmdShowDoctor                = "show doctor"
+	cmdShowErrors                = "show errors"
 	cmdShowNsaliasCounters       = "show nsalias counters"
 	cmdShowPipealiasCounters     = "show pipealias counters"
 	cmdShowPipehelpCounters      = "show pipehelp counters"
@@ -417,6 +424,7 @@ const (
 	actionDeny                    = "deny" // The policy final disposition refusing routes.
 	actionL2TPTest                = "l2tp"
 	actionPayloadReport           = "report payload"
+	actionPlanned                 = "planned"
 	actionRecord                  = "record" // The le action that records evidence.
 	actionReject                  = "reject"
 	actionReleaseCandidate        = "release-candidate"

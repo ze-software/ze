@@ -100,8 +100,11 @@ func leWeeklyAnswers(ctx context.Context) error {
 	}
 
 	action, ok := report["action"].(string)
-	if !ok || action != "planned" {
-		return fmt.Errorf("FAIL: action = %q, want 'planned'", action)
+	if !ok {
+		return fmt.Errorf("FAIL: action = %T, want string", report["action"])
+	}
+	if action != actionPlanned {
+		return fmt.Errorf("FAIL: action = %q, want %q", action, actionPlanned)
 	}
 	channel, ok := report["channel"].(string)
 	if !ok || channel != "ze-news" {

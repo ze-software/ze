@@ -79,7 +79,7 @@ func peerFamiliesShow(ctx context.Context, args []string) error {
 		if len(families) != 1 {
 			return fmt.Errorf("%s: families %v, want [ipv6/unicast]", peerCommand, families)
 		}
-		if name, _ := families[0].(string); name != "ipv6/unicast" {
+		if name, _ := families[0].(string); name != familyIPv6Unicast {
 			return fmt.Errorf("%s: families %v, want [ipv6/unicast]", peerCommand, families)
 		}
 		fmt.Fprintln(os.Stderr, "PASS:", peerCommand, "families ipv6/unicast")

@@ -94,7 +94,7 @@ func storageConsumerDaemonEnv(ctx context.Context, dir, config, logName string, 
 	// the owner; state consumers must not depend on either environment spelling.
 	ready := filepath.Join(dir, logName+".ready")
 	overrides := map[string]string{
-		envConfigDirDotted: "", envConfigDir: "", "ze.log.ddos.detect": "info", "ze.log.ntp": "debug",
+		envConfigDirDotted: "", envConfigDir: "", "ze.log.ddos.detect": logLevelInfo, "ze.log.ntp": "debug",
 		envReadyFile: ready,
 	}
 	maps.Copy(overrides, extra)

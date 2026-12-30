@@ -51,7 +51,7 @@ var familyShaped = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+$`)
 // positionalFamilyTells are registered families no help text of `show rib rpf`
 // quotes, so only an offered value puts one on the screen after `show rib `.
 // enumeration: exempt (chosen by what the help text leaves out, which no registry declares; not an inventory of families)
-var positionalFamilyTells = []string{familyIPv4Flow, familyIPv6Flow, "ipv4/multicast", "l2vpn/evpn", "ipv4/mpls-vpn"}
+var positionalFamilyTells = []string{familyIPv4Flow, familyIPv6Flow, "ipv4/multicast", familyL2VPNEVPN, "ipv4/mpls-vpn"}
 
 func init() {
 	Register("ui/limit-completes-family-value", uiDriver(limitCompletesFamilyValue))

@@ -179,7 +179,7 @@ func (s *packetServer) run(ctx context.Context, ports []string) error {
 	}
 	failed = errors.Join(failed, closePacketServices(services))
 	for range left {
-		<-ended // Each one ends because its socket is closed.
+		<-ended //nolint:errcheck // Each one ends because its socket is closed.
 	}
 	return failed
 }
@@ -216,7 +216,7 @@ func packetSend(ctx context.Context, args []string) error {
 	if got != want {
 		return fmt.Errorf("%s: got %s, want %s", target, got, want)
 	}
-	_, err := io.WriteString(os.Stdout, "OK: "+target+": "+got+"\n")
+	_, err := os.Stdout.WriteString("OK: " + target + ": " + got + "\n")
 	return err
 }
 

@@ -154,10 +154,6 @@ func (c *fleetAlarmClient) sendSamples(ctx context.Context, readings []fleet.Sam
 	return nil
 }
 
-func dialFleetAlarmClientOnce(ctx context.Context, addr string) (*fleetAlarmClient, error) {
-	return dialFleetClientOnce(ctx, addr, caTrustClientName, caTrustClientSecret)
-}
-
 func dialFleetClientOnce(ctx context.Context, addr, name, secret string) (*fleetAlarmClient, error) {
 	callCtx, cancel := context.WithTimeout(ctx, fleetAlarmRPCTimeout)
 	defer cancel()

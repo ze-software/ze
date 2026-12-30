@@ -91,7 +91,7 @@ func inboundRefusedEvent(ctx context.Context, plugin *sdk.Plugin, remote string)
 		{fieldSeverity, severityError},
 		{"subject", addrLoopback},
 		{fieldMessage, "BGP connection from " + remote + " closed before its session started: " + inboundRefusedReason},
-		{"fix", inboundRefusedFix},
+		{fieldFix, inboundRefusedFix},
 	} {
 		if entry[want.field] != want.value {
 			return fmt.Errorf("show errors: %s is %v, want %q", want.field, entry[want.field], want.value)

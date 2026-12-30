@@ -17,7 +17,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -36,14 +35,6 @@ import (
 const (
 	l3vpnPEPeerDriverName  = "plugin/ni-l3vpn-pe-peer"
 	l3vpnPECheckDriverName = "plugin/ni-l3vpn-pe-check"
-
-	l3vpnPEKernelModeInitial  = "initial"
-	l3vpnPEKernelModeReloaded = "reloaded"
-	l3vpnPEKernelModeForked   = "forked"
-
-	l3vpnPEKernelTableCustA  = uint32(1001)
-	l3vpnPEKernelTableCustB  = uint32(1002)
-	l3vpnPEKernelTableStatic = uint32(1003)
 
 	l3vpnPEVRFNameCustA  = "cust-a"
 	l3vpnPEVRFNameCustB  = "cust-b"
@@ -777,67 +768,4 @@ func l3vpnVerifyForwardingPush(entries []mplsfib.ForwardingEntry, tableID uint32
 		return nil
 	}
 	return fmt.Errorf("show mpls forwarding missing push %s in table %d", fec, tableID)
-}
-
-func l3vpnReadPeerState(stateFile string) (l3vpnPEPeerState, error) {
-	data, err := os.ReadFile(stateFile) //nolint:gosec // fixture workdir file
-	if err != nil {
-		return l3vpnPEPeerState{}, err
-	}
-	var st l3vpnPEPeerState
-	if err := json.Unmarshal(data, &st); err != nil {
-		return l3vpnPEPeerState{}, err
-	}
-	return st, nil
-}
-
-func l3vpnAwaitPeerOriginatedStatic(ctx context.Context, stateFile string, wantStaticLabels []uint32) error {
-	var lastErr error
-	ok := Poll(ctx, WaitAttempts(60, 100*time.Millisecond, 150), 100*time.Millisecond, func() bool {
-		st, err := l3vpnReadPeerState(stateFile)
-		if err != nil {
-			lastErr = err
-			return false
-		}
-		for i := range st.ReceivedVPN {
-			u := &st.ReceivedVPN[i]
-			if u.Family != l3vpnPEFamVPNv4 {
-				continue
-			}
-			if u.RD != l3vpnCanonicalRD(l3vpnPERDStatic) {
-				continue
-			}
-			if u.Prefix != l3vpnPEStaticOwnPfx {
-				continue
-			}
-			if !slices.Contains(u.RouteTargets, l3vpnPERTStatic) {
-				lastErr = fmt.Errorf("originated VPNv4 %s missing RT %s (got %v)", l3vpnPEStaticOwnPfx, l3vpnPERTStatic, u.RouteTargets)
-				return false
-			}
-			if len(u.Labels) != 1 {
-				lastErr = fmt.Errorf("originated VPNv4 %s label count = %d, want 1", l3vpnPEStaticOwnPfx, len(u.Labels))
-				return false
-			}
-			if !slices.Contains(wantStaticLabels, u.Labels[0]) {
-				lastErr = fmt.Errorf("originated VPNv4 %s label %d not in kernel cust-static OpPop labels %v", l3vpnPEStaticOwnPfx, u.Labels[0], wantStaticLabels)
-				return false
-			}
-			if !u.KernelPopSeen {
-				lastErr = fmt.Errorf("originated VPNv4 %s advertised before kernel AF_MPLS OpPop existed (%s)", l3vpnPEStaticOwnPfx, u.KernelPopErr)
-				return false
-			}
-			if u.KernelPopTbl != l3vpnPEKernelTableStatic {
-				lastErr = fmt.Errorf("originated VPNv4 %s label %d mapped to kernel table %d, want %d", l3vpnPEStaticOwnPfx, u.Labels[0], u.KernelPopTbl, l3vpnPEKernelTableStatic)
-				return false
-			}
-			lastErr = nil
-			return true
-		}
-		lastErr = fmt.Errorf("backbone peer has not yet received originated VPNv4 %s (received=%d)", l3vpnPEStaticOwnPfx, len(st.ReceivedVPN))
-		return false
-	})
-	if !ok {
-		return lastErr
-	}
-	return nil
 }
