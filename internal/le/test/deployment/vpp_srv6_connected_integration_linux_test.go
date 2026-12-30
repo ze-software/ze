@@ -157,7 +157,7 @@ func vppSRv6AwaitConnected(t *testing.T, previous string) string {
 			log, _ := os.ReadFile("/run/vpp/srv6-connected.log") //nolint:errcheck // failure diagnostics
 			t.Fatalf("no fresh covering-route readiness after generation %q: %s", previous, log)
 		}
-		// sleep(poll): await the producer's real command result, not a fixed delay.
+		// sleep(poll-interval): await the producer's real command result, not a fixed delay.
 		time.Sleep(50 * time.Millisecond)
 	}
 }

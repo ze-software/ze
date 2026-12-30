@@ -31,7 +31,7 @@ func vppSRv6Managed(t *testing.T, v *VPP, container, work string) {
 		if !time.Now().Before(deadline) {
 			t.Fatal("external VPP did not exit")
 		}
-		// sleep(poll): pgrep observes the externally owned process exit.
+		// sleep(poll-interval): pgrep observes the externally owned process exit.
 		time.Sleep(100 * time.Millisecond)
 	}
 	if err := v.writeConfig(work, "srv6-managed", vppSRv6ManagedConfig); err != nil {
@@ -94,7 +94,7 @@ func vppSRv6Managed(t *testing.T, v *VPP, container, work string) {
 		if !time.Now().Before(deadline) {
 			t.Fatal("managed proof deadline; requires /usr/bin/vpp and writable /etc/vpp:\n", transcript, "\ndaemon: ", seen.tailLines())
 		}
-		// sleep(poll): await the actual external test process's final verdict.
+		// sleep(poll-interval): await the actual external test process's final verdict.
 		time.Sleep(100 * time.Millisecond)
 	}
 	// The stop drains the daemon's log, so the refusal is looked for after it.

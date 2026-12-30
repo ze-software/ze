@@ -70,7 +70,7 @@ func TestPolicyHoldNetNS(t *testing.T) {
 			if time.Now().After(deadline) {
 				t.Fatalf("%s: only %d packets", when, count()-before)
 			}
-			time.Sleep(10 * time.Millisecond) // sleep(poll): the counter of the kernel has no event to wait on
+			time.Sleep(10 * time.Millisecond) // sleep(poll-interval): the counter of the kernel has no event to wait on
 		}
 	}
 	config := func(at place, table int) policyConfig {
@@ -197,6 +197,6 @@ func TestPolicyHoldKeepsTheDuplicateCheckNetNS(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("the duplicate check did not end")
 		}
-		time.Sleep(10 * time.Millisecond) // sleep(poll): the end of the check is read from the flags of the address
+		time.Sleep(10 * time.Millisecond) // sleep(poll-interval): the end of the check is read from the flags of the address
 	}
 }

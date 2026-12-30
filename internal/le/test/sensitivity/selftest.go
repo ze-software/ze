@@ -1,4 +1,4 @@
-// Design: docs/architecture/testing/test-health.md -- both detectors, proved against fixtures
+// Design: docs/architecture/testing/test-health.md -- the detectors, proved against fixtures
 //
 // selftest.go exercises every detector against synthetic sources, so a broken
 // detector is caught before it judges the live tree. Every case states the

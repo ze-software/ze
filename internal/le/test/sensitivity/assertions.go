@@ -403,6 +403,9 @@ type scope struct {
 	// because the loop can run zero times (looponly.go). Nil counts every check.
 	// A helper is judged without it: the loops of a helper are the helper's own.
 	mayNotRun func(*ast.RangeStmt) bool
+	// closures names the variables of a test's own body that hold a function
+	// literal. Only loopOnly sets it and reads it (looponly.go).
+	closures map[string]bool
 }
 
 // inHelperFile is the scope a same-package helper's body is judged in: the

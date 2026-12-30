@@ -23,7 +23,7 @@ import (
 // and a group file that names something other than the group.
 func TestGuestInterruptLineSignalsTheRecordedGroup(t *testing.T) {
 	groupFile := filepath.Join(t.TempDir(), "pgid")
-	command, output := startGuestCommandLine(t, groupFile, guestTearsDownOnSIGINT)
+	command, output := startGuestCommandLine(t, groupFile, guestTearsDownOnSIGINT(groupFile))
 	recorded, err := os.ReadFile(groupFile)
 	if err != nil {
 		t.Fatal(err)

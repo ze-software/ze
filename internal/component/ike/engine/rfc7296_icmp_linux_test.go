@@ -50,7 +50,7 @@ func icmpQueue(t *testing.T, tr *transport.UDPTransport, target *net.UDPAddr) {
 	if err := tr.Send(make([]byte, 28), target); err != nil {
 		t.Fatalf("send to %v: %v", target, err)
 	}
-	time.Sleep(50 * time.Millisecond) // sleep(kernel): loopback ICMP delivery runs in softirq, and reading the socket to wait for it would consume the error under test
+	time.Sleep(50 * time.Millisecond) // sleep(no-signal): loopback ICMP delivery runs in softirq, and reading the socket to wait for it would consume the error under test
 }
 
 // icmpNoRefusal fails the test when an ICMP error other than a size refusal reached the

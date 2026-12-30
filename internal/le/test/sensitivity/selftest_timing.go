@@ -54,6 +54,12 @@ func TestA(t *testing.T) { for _, r := range registry.All() { t.Run(r, func(t *t
 	{"a name that also holds a declared table is not followed", `package p
 import "testing"
 func TestA(t *testing.T) { got := visible(); got = []string{"a"}; for _, r := range got { if r == "" { t.Error("x") } } }`, 0},
+	{"a loop over a closure the test declares is not loop-only", `package p
+import "testing"
+func TestA(t *testing.T) { names := func() []string { return []string{"a"} }; for _, r := range names() { if r == "" { t.Error("x") } } }`, 0},
+	{"a loop over a closure in a var declaration is not loop-only", `package p
+import "testing"
+func TestA(t *testing.T) { var names = func() []string { return []string{"a"} }; for _, r := range names() { if r == "" { t.Error("x") } } }`, 0},
 	{"a helper's own loop is the helper's", `package p
 import ("testing"; "example.test/registry")
 func check(t *testing.T) { for _, r := range registry.All() { t.Error(r) } }
@@ -96,6 +102,22 @@ func TestA(t *testing.T) {
 	t.Log("between")
 	time.Sleep(time.Second)
 }`, 1},
+	{"a marker beside a sleep does not explain the sleep on the next line", `package p
+import ("testing"; "time")
+func TestA(t *testing.T) {
+	time.Sleep(time.Second) // sleep(timer): the retry interval
+	time.Sleep(time.Second)
+}`, 1},
+	{"the two kinds of a Go test explain a sleep, and an unknown kind does not", `package p
+import ("testing"; "time")
+func TestA(t *testing.T) {
+	// sleep(test-clock): the caller runs this helper in its bubble
+	time.Sleep(time.Second)
+	// sleep(load-model): the stub is slow on purpose
+	time.Sleep(time.Second)
+	// sleep(settle): the command has to start first
+	time.Sleep(time.Second)
+}`, 1},
 	{"a sleep in a synctest bubble moves a fake clock", `package p
 import ("testing"; "testing/synctest"; "time")
 func TestA(t *testing.T) { synctest.Test(t, func(t *testing.T) { time.Sleep(time.Hour) }) }`, 0},
@@ -105,6 +127,19 @@ func TestA(t *testing.T) { for range 50 { if ready() { return }; time.Sleep(1) }
 	{"a loop on a condition alone is a wait", `package p
 import ("testing"; "time")
 func TestA(t *testing.T) { for !ready() { time.Sleep(1) } }`, 0},
+	{"a loop on the clock alone is a wait only when its body can leave, and t.Fatal does not leave", `package p
+import ("testing"; "time")
+func waits(end time.Time) { for time.Now().Before(end) { if ready() { return }; time.Sleep(1) } }
+func TestA(t *testing.T) { end := time.Now().Add(9); for time.Now().Before(end) { if ready() { t.Fatal("x") }; time.Sleep(1) } }`, 1},
+	{"the time since a start is the clock alone too", `package p
+import ("testing"; "time")
+func TestA(t *testing.T) { start := time.Now(); for !(time.Since(start) > 9) { send(); time.Sleep(1) } }`, 1},
+	{"a condition whose post clause is the sleep is a wait", `package p
+import ("testing"; "time")
+func TestA(t *testing.T) { for ; !ready(); time.Sleep(1) { } }`, 0},
+	{"a condition beside the clock is a wait, with the sleep as the post clause", `package p
+import ("testing"; "time")
+func TestA(t *testing.T) { done := false; for end := time.Now().Add(9); !done && time.Now().Before(end); time.Sleep(1) { done = ready() } }`, 0},
 	{"a counted loop that cannot leave is not a wait", `package p
 import ("testing"; "time")
 func TestA(t *testing.T) { for i := 0; i < 3; i++ { send(); time.Sleep(1) } }`, 1},

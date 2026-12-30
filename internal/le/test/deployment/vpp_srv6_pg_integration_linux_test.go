@@ -130,7 +130,7 @@ func vppSRv6PGPacket(t *testing.T, ingress int, destination, wantSID netip.Addr,
 			t.Logf("no forwarded PG datagram after withdrawal: ingress=pg%d generated=1 sequence=%d", ingress, sequence)
 			return
 		}
-		// sleep(poll): the real PG output node writes the capture asynchronously.
+		// sleep(poll-interval): the real PG output node writes the capture asynchronously.
 		time.Sleep(20 * time.Millisecond)
 	}
 }
@@ -161,7 +161,7 @@ func vppSRv6PGGenerated(t *testing.T, name string) {
 		if !time.Now().Before(deadline) {
 			t.Fatalf("PG stream %s did not generate its one input: %s", name, output)
 		}
-		// sleep(poll): observe the actual PG stream generation counter.
+		// sleep(poll-interval): observe the actual PG stream generation counter.
 		time.Sleep(20 * time.Millisecond)
 	}
 }

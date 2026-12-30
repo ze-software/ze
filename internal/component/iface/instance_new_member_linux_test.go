@@ -108,7 +108,7 @@ func announced(t *testing.T, bus *collectingBus, mark string) []string {
 		if time.Now().After(deadline) {
 			t.Fatalf("the monitor did not tell of %s; of the new interfaces it told %v", mark, told)
 		}
-		time.Sleep(10 * time.Millisecond) // sleep(poll): the bus of the test keeps what it gets and wakes nobody
+		time.Sleep(10 * time.Millisecond) // sleep(poll-interval): the bus of the test keeps what it gets and wakes nobody
 	}
 }
 

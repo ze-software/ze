@@ -210,11 +210,11 @@ func TestLoopbackReloadPublishesHostAfterMinLSInterval(t *testing.T) {
 					t.Fatalf("reloaded CLI cost = %d, want 10", got)
 				}
 				assertLoopbackHostLink(t, eng, cfg.RouterID, [4]byte{192, 0, 2, 1})
-				// sleep(protocol): stop just before the RFC2328 MinLSInterval.
+				// sleep(timer): stop just before the RFC2328 MinLSInterval.
 				time.Sleep(5*time.Second - time.Nanosecond)
 				synctest.Wait()
 				assertLoopbackHostLink(t, eng, cfg.RouterID, [4]byte{192, 0, 2, 1})
-				// sleep(protocol): cross the interval and one maintenance tick.
+				// sleep(timer): cross the interval and one maintenance tick.
 				time.Sleep(time.Second + time.Nanosecond)
 				synctest.Wait()
 				assertLoopbackHostLink(t, eng, cfg.RouterID, [4]byte{192, 0, 2, 9})
@@ -342,7 +342,7 @@ func TestInterfaceInventoryFailurePreservesAreaSelfLSAs(t *testing.T) {
 		backend.failName = "lan0"
 		backend.expanded = true
 		backend.mu.Unlock()
-		// sleep(protocol): cross the configured MinLSInterval before requesting
+		// sleep(test-clock): cross the configured MinLSInterval before requesting
 		// an independent origination pass, so rate limiting cannot preserve it.
 		time.Sleep(2 * time.Millisecond)
 		eng.originateSelfLSAs()
@@ -374,7 +374,7 @@ func TestInterfaceInventoryFailurePreservesAreaSelfLSAs(t *testing.T) {
 		backend.mu.Lock()
 		backend.failName = ""
 		backend.mu.Unlock()
-		// sleep(protocol): permit the recovered complete snapshot to publish.
+		// sleep(test-clock): permit the recovered complete snapshot to publish.
 		time.Sleep(2 * time.Millisecond)
 		eng.originateSelfLSAs()
 		synctest.Wait()
@@ -461,7 +461,7 @@ func TestInterfaceInventoryPartialReadKeepsNetworkMask(t *testing.T) {
 		backend.namedReads = 0
 		backend.faultRead = false
 		backend.mu.Unlock()
-		// sleep(protocol): cross MinLSInterval so an invalid changed body cannot
+		// sleep(test-clock): cross MinLSInterval so an invalid changed body cannot
 		// be hidden by the originator's one-millisecond rate limit.
 		time.Sleep(2 * time.Millisecond)
 		eng.originateSelfLSAs()
@@ -497,7 +497,7 @@ func TestInterfaceInventoryPartialReadKeepsNetworkMask(t *testing.T) {
 		}
 
 		peer.Store(3)
-		// sleep(protocol): permit the healthy changed neighbor set to produce
+		// sleep(test-clock): permit the healthy changed neighbor set to produce
 		// a new Network-LSA instead of merely retaining the original body.
 		time.Sleep(2 * time.Millisecond)
 		eng.originateSelfLSAs()

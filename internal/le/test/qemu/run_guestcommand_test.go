@@ -336,8 +336,9 @@ func TestGuestCommandUndeliveredInterruptSaysSo(t *testing.T) {
 
 // startGuestCommandLine runs guestCommandBody(groupFile, "true", command)
 // under the host's /bin/sh as the leader of its own group, as sshd starts it,
-// and answers once the line has written its group file, so a SIGINT sent then
-// lands under the line's trap.
+// and answers once the command has written its ready file, so a SIGINT sent then
+// lands under the trap of the line and the trap of the command. The line writes
+// its group file before it starts the command.
 func startGuestCommandLine(t *testing.T, groupFile, command string) (*exec.Cmd, *strings.Builder) {
 	t.Helper()
 	line := exec.CommandContext(t.Context(), "/bin/sh", "-c", guestCommandBody(groupFile, "true", command))
@@ -349,23 +350,31 @@ func startGuestCommandLine(t *testing.T, groupFile, command string) (*exec.Cmd, 
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		// The file exists once the shell ran its redirect. Its content is the
-		// group only where /proc exists, which the Mac has not.
-		if _, err := os.Stat(groupFile); err == nil {
+		if _, err := os.Stat(groupFile + guestReadySuffix); err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the guest command line never wrote its group file")
+			t.Fatal("the guest command never wrote its ready file")
 		}
-		time.Sleep(20 * time.Millisecond) // sleep(poll): no shell event reaches the test when the redirect lands
+		time.Sleep(20 * time.Millisecond) // sleep(poll-interval): no shell event reaches the test when the redirect lands
 	}
-	time.Sleep(200 * time.Millisecond) // sleep(settle): the trapped command has to start before the SIGINT
+	// The group file's content is the group only where /proc exists, which the
+	// Mac has not.
+	if _, err := os.Stat(groupFile); err != nil {
+		t.Fatalf("the guest command line never wrote its group file: %v", err)
+	}
 	return line, output
 }
 
-// guestTearsDownOnSIGINT is a guest command that runs until SIGINT, tears
-// down, and exits 1, as the guest le does.
-const guestTearsDownOnSIGINT = `sh -c 'trap "echo torn down; exit 1" INT; while :; do sleep 0.1; done'`
+// guestReadySuffix ends the name of the ready file, beside the group file.
+const guestReadySuffix = ".ready"
+
+// guestTearsDownOnSIGINT answers a guest command that sets its trap, writes the
+// ready file of groupFile, runs until SIGINT, tears down, and exits 1, as the
+// guest le does.
+func guestTearsDownOnSIGINT(groupFile string) string {
+	return `sh -c 'trap "echo torn down; exit 1" INT; : > ` + groupFile + guestReadySuffix + `; while :; do sleep 0.1; done'`
+}
 
 // VALIDATES: the guest command line keeps the guest command's exit status
 // through a SIGINT to its whole process group: the shell survives the signal,
@@ -380,8 +389,8 @@ const guestTearsDownOnSIGINT = `sh -c 'trap "echo torn down; exit 1" INT; while 
 // line's next step after the interrupted one; an interrupted setup falling
 // through to the rest of the command list.
 func TestGuestCommandLineKeepsTheCommandsStatus(t *testing.T) {
-	command, output := startGuestCommandLine(t, filepath.Join(t.TempDir(), "pgid"),
-		guestTearsDownOnSIGINT+"; echo next step")
+	groupFile := filepath.Join(t.TempDir(), "pgid")
+	command, output := startGuestCommandLine(t, groupFile, guestTearsDownOnSIGINT(groupFile)+"; echo next step")
 	if err := syscall.Kill(-command.Process.Pid, syscall.SIGINT); err != nil {
 		t.Fatal(err)
 	}

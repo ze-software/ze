@@ -158,7 +158,7 @@ func TestTheRatchetCanActuallyDeny(t *testing.T) {
 	if !passed.Result.Valid {
 		t.Error("a count sitting exactly on both floors failed the ratchet")
 	}
-	if !strings.Contains(passed.Text(), "test-sensitivity: OK (assert-nothing 1/1, tag-orphan 1/1, 2 test files)") {
+	if passed.Text() != "test-sensitivity: OK (assert-nothing 1/1, tag-orphan 1/1, loop-only 0/0, unexplained-sleep 0/0, 2 test files)\n" {
 		t.Errorf("the passing verdict is %q", passed.Text())
 	}
 	if passed.breach() != "" {
@@ -186,7 +186,8 @@ func TestABadBaselineIsRefused(t *testing.T) {
 	}
 	for name, body := range map[string]string{
 		"a document that is not JSON": "not json",
-		"a negative floor":            `{"assert-nothing": -1, "tag-orphan": 0}`,
+		"a negative floor":            `{"assert-nothing": -1, "tag-orphan": 0, "loop-only": 0, "unexplained-sleep": 0}`,
+		"a floor that is null":        `{"assert-nothing": 0, "tag-orphan": 0, "loop-only": 0, "unexplained-sleep": null}`,
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatalf("write the baseline: %v", err)
@@ -196,12 +197,53 @@ func TestABadBaselineIsRefused(t *testing.T) {
 		}
 	}
 
-	if err := os.WriteFile(path, []byte(`{"assert-nothing": 3, "tag-orphan": 1}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"assert-nothing": 3, "tag-orphan": 1, "loop-only": 4, "unexplained-sleep": 2}`), 0o600); err != nil {
 		t.Fatalf("write the baseline: %v", err)
 	}
 	baseline, err := ReadBaseline(dir)
 	if err != nil || baseline.AssertNothing != 3 || baseline.TagOrphan != 1 {
 		t.Errorf("a good baseline answered (%+v, %v)", baseline, err)
+	}
+	if baseline.LoopOnly != 4 || baseline.Sleeps != 2 {
+		t.Errorf("a good baseline answered %+v, want loop-only 4 and unexplained-sleep 2", baseline)
+	}
+}
+
+// VALIDATES: a baseline that lacks one floor is refused, by the name of that
+// floor and with the command that shows its committed value.
+// PREVENTS: a missing floor being read as zero, which fails a tree that did not
+// get worse and says nothing about the lost key.
+func TestABaselineWithoutOneFloorIsRefusedByName(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, filepath.FromSlash(BaselinePath))
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatalf("create %s: %v", filepath.Dir(path), err)
+	}
+	keys := []string{ReasonAssertNothing, ReasonTagOrphan, ReasonLoopOnly, ReasonUnexplainedSleep}
+	for _, missing := range keys {
+		floors := map[string]int{}
+		for _, key := range keys {
+			if key != missing {
+				floors[key] = 7
+			}
+		}
+		raw, err := json.Marshal(floors)
+		if err != nil {
+			t.Fatalf("encode the baseline without %s: %v", missing, err)
+		}
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatalf("write the baseline: %v", err)
+		}
+		_, err = ReadBaseline(dir)
+		if err == nil {
+			t.Errorf("a baseline with no %s floor was accepted", missing)
+			continue
+		}
+		for _, want := range []string{`"` + missing + `"`, "git show HEAD:" + BaselinePath} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("the refusal of a baseline with no %s floor has no %q: %v", missing, want, err)
+			}
+		}
 	}
 }
 

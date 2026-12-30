@@ -25,6 +25,7 @@ const testSupportTree = "/internal/test/"
 // loopOnly reports whether every check of body sits in a loop over a product
 // answer. The caller MUST have established that body can fail at all.
 func loopOnly(body *ast.BlockStmt, sc scope) bool {
+	sc.closures = closures(body)
 	answers := productAnswers(body, sc)
 	sc.mayNotRun = func(loop *ast.RangeStmt) bool {
 		if name, ok := loop.X.(*ast.Ident); ok {
@@ -33,6 +34,33 @@ func loopOnly(body *ast.BlockStmt, sc scope) bool {
 		return isProductCall(loop.X, sc)
 	}
 	return !canFail(body, sc, helperDepth)
+}
+
+// closures names the variables of body that hold a function literal. The test
+// wrote that function, so its answer is the test's own table.
+func closures(body *ast.BlockStmt) map[string]bool {
+	names := map[string]bool{}
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch statement := node.(type) {
+		case *ast.AssignStmt:
+			for index, value := range statement.Rhs {
+				if _, isLiteral := value.(*ast.FuncLit); !isLiteral {
+					continue
+				}
+				if name, isName := statement.Lhs[index].(*ast.Ident); isName {
+					names[name.Name] = true
+				}
+			}
+		case *ast.ValueSpec:
+			for index, value := range statement.Values {
+				if _, isLiteral := value.(*ast.FuncLit); isLiteral {
+					names[statement.Names[index].Name] = true
+				}
+			}
+		}
+		return true
+	})
+	return names
 }
 
 // productAnswers names the variables of body that hold a product answer and
@@ -71,9 +99,9 @@ func productAnswers(body *ast.BlockStmt, sc scope) map[string]bool {
 func isPlainAssign(tok token.Token) bool { return tok == token.DEFINE || tok == token.ASSIGN }
 
 // isProductCall reports whether expr calls product code: a function that no
-// test file of the package declares, and that is not a builtin, a conversion to
-// a predeclared type, the standard library, a third-party module or a
-// test-support package.
+// test file of the package declares, and that is not a closure of the test, a
+// builtin, a conversion to a predeclared type, the standard library, a
+// third-party module or a test-support package.
 //
 // A method is judged by its name alone, because the walk has no types. A method
 // that a test file declares under the same name counts as the test's own, which
@@ -86,6 +114,9 @@ func isProductCall(expr ast.Expr, sc scope) bool {
 	switch fun := call.Fun.(type) {
 	case *ast.Ident:
 		if types.Universe.Lookup(fun.Name) != nil {
+			return false
+		}
+		if sc.closures[fun.Name] {
 			return false
 		}
 		_, declaredByTest := sc.pkgFuncs[fun.Name]

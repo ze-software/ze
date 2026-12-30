@@ -148,18 +148,12 @@ func (v Verdict) Text() string {
 		return ""
 	}
 	var tb textbuf.Buffer
-	counts := v.ratchets()
 	tb.Str("test-sensitivity: OK (")
-	for _, counted := range counts[:2] {
+	for _, counted := range v.ratchets() {
 		counted.count(&tb)
 		tb.Str(", ")
 	}
-	tb.Int(int64(v.Result.FilesScanned)).Str(" test files)")
-	for _, counted := range counts[2:] {
-		tb.Str(", ")
-		counted.count(&tb)
-	}
-	return tb.Byte('\n').String()
+	return tb.Int(int64(v.Result.FilesScanned)).Str(" test files)\n").String()
 }
 
 // count writes the measured number over its floor.

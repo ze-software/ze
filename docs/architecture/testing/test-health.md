@@ -81,10 +81,11 @@ length before the loop is the repair.
 
 The loop counts only when its population comes from the product: a first-party
 function that no test file of the package declares, called in the `range`
-clause or through a variable that holds nothing else. A table in the test, a
-test helper's table, the standard library and the packages under
-`internal/test/` do not count. The walk has no types, so it judges a method by
-its name. A constant list that a product function returns is reported too.
+clause or through a variable that holds nothing else. A table in the test, the
+answer of a test helper or of a closure the test declares, the standard library
+and the packages under `internal/test/` do not count. The walk has no types, so
+it judges a method by its name. A constant list that a product function returns
+is reported too, and so is an array of a fixed size, which cannot be empty.
 
 ### unexplained-sleep
 
@@ -96,12 +97,20 @@ show it. Helpers and stubs count like tests.
 | Sleep that is not counted | Why |
 |---------------------------|-----|
 | Inside a function literal given to `synctest.Test` | The bubble has its own clock |
-| Inside a loop that ends on a condition | It is only the interval of the wait |
+| Inside a loop that ends on a condition, or as the post clause of one | It is only the interval of the wait |
 | Under or beside a `// sleep(<kind>): <reason>` comment | The reason is stated. The kinds are those of [ci-format.md](ci-format.md), "Sleeps and their justification markers" |
 
+A loop whose condition reads only the clock lets a fixed time pass. It is a wait
+only when its body can leave with a `return` or a `break`. A `t.Fatal` does not
+count, because it is how a "nothing happens" window fails. So such a window is
+reported.
+
+A comment beside a sleep covers its own line, and a comment on lines of its own
+covers the line below it. A kind that is not in the list explains nothing.
+
 A helper that runs only inside a bubble is reported, because the walk does not
-follow its callers. Its marker names the bubble.
-<!-- source: internal/le/test/sensitivity/sleeps.go -- unexplainedSleeps, inBubble, inWait, markedLines -->
+follow its callers. Its marker has the kind `test-clock`.
+<!-- source: internal/le/test/sensitivity/sleeps.go -- unexplainedSleeps, inBubble, inWait, endsOnCondition, readsOnlyClock, markedLines -->
 
 ### Detector pitfalls
 
@@ -132,8 +141,14 @@ green or a plausible number that was wrong:
 Committed in `test/health/sensitivity-baseline.json`. Counts may only go DOWN,
 following the `test/.ci-sleep-baseline` convention: lower the floor in the same
 change that improves the number. A missing file or key is an error, not a fresh
-floor, so deleting the baseline cannot launder a regression; first-time creation
-is the explicit `--bootstrap-baseline`.
+floor, so deleting the baseline cannot launder a regression. Both
+`./le test sensitivity check` and `./le test health update` refuse it and name
+what is missing. `git show HEAD:test/health/sensitivity-baseline.json` prints the
+committed floors to put back. No command creates the file or a key: the change
+that adds a detector writes its floor by hand. The `bootstrap` argument of
+`testhealth.Write` creates a missing file, and only Go code can pass it.
+<!-- source: internal/le/test/sensitivity/baseline.go -- ReadBaseline -->
+<!-- source: internal/le/test/health/baseline.go -- tightenSensitivity -->
 
 The ratchet scans the WORKING TREE, so an inert test is caught by the
 `./le verify current` run that precedes its commit, not blamed on the next one.

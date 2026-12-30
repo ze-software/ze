@@ -169,7 +169,7 @@ func TestPolicyMemberSteersThroughEachInstallNetNS(t *testing.T) {
 			if time.Now().After(deadline) {
 				t.Fatalf("%s: only %d packets left by %s", when, leaving[device]()-before, device)
 			}
-			time.Sleep(10 * time.Millisecond) // sleep(poll): the counter of the kernel has no event to wait on
+			time.Sleep(10 * time.Millisecond) // sleep(poll-interval): the counter of the kernel has no event to wait on
 		}
 	}
 	// over answers a policy that sends the packets of the host to hop behind member.
@@ -346,7 +346,7 @@ func TestPolicyMemberLinkLossNetNS(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the member is %s, want it with no carrier", now.Attrs().OperState)
 		}
-		time.Sleep(10 * time.Millisecond) // sleep(poll): the state of a link is read, and the test has no monitor
+		time.Sleep(10 * time.Millisecond) // sleep(poll-interval): the state of a link is read, and the test has no monitor
 	}
 	expect("with no carrier", true)
 	install("10.0.0.8")

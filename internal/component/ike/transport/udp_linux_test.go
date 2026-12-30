@@ -152,7 +152,7 @@ func TestSendSurvivesAnErrorQueuedForAnEarlierDatagram(t *testing.T) {
 	}
 	// Loopback delivers the Port Unreachable at once, but on another thread;
 	// the pending error is what the next send meets, so give it a moment.
-	time.Sleep(50 * time.Millisecond) // sleep(kernel): loopback ICMP delivery runs in softirq, no readiness to wait on without reading the socket, which would consume the error under test
+	time.Sleep(50 * time.Millisecond) // sleep(no-signal): loopback ICMP delivery runs in softirq, no readiness to wait on without reading the socket, which would consume the error under test
 
 	msg := make([]byte, 28)
 	msg[0] = 0xcc

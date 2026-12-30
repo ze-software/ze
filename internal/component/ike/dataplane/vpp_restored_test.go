@@ -320,7 +320,7 @@ func waitUntil(t *testing.T, desc string, cond func() bool) {
 		if cond() {
 			return
 		}
-		time.Sleep(restoredTestPoll) // sleep(poll): waiting for asynchronous EventBus worker completion
+		time.Sleep(restoredTestPoll) // sleep(poll-interval): waiting for asynchronous EventBus worker completion
 	}
 	t.Fatalf("timed out waiting for %s", desc)
 }
@@ -333,7 +333,7 @@ func waitGoroutinesBaseline(t *testing.T, baseline int) {
 		if runtime.NumGoroutine() <= baseline {
 			return
 		}
-		time.Sleep(restoredTestPoll) // sleep(poll): waiting for stopped worker goroutines to exit
+		time.Sleep(restoredTestPoll) // sleep(poll-interval): waiting for stopped worker goroutines to exit
 	}
 	t.Fatalf("goroutine leak: baseline=%d, current=%d", baseline, runtime.NumGoroutine())
 }

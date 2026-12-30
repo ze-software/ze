@@ -366,7 +366,7 @@ func TestPolicyGuardNetNS(t *testing.T) {
 				}
 				deadline := time.Now().Add(3 * time.Second)
 				for transmitted(t, sink)-before < steeredPackets && time.Now().Before(deadline) {
-					time.Sleep(10 * time.Millisecond) // sleep(poll): the counter of the kernel has no event to wait on
+					time.Sleep(10 * time.Millisecond) // sleep(poll-interval): the counter of the kernel has no event to wait on
 				}
 				if got := transmitted(t, sink) - before; got < steeredPackets {
 					t.Errorf("%d of %d packets for %s were steered", got, steeredPackets, to)

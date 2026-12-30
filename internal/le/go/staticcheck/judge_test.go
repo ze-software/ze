@@ -75,7 +75,7 @@ func TestJudgeRunsWithPathIndependentCompiles(t *testing.T) {
 func TestJudgeCompilesBeforeTheDeadlineStarts(t *testing.T) {
 	bin := t.TempDir()
 	record := filepath.Join(t.TempDir(), "go-calls.txt")
-	// sleep(external): the fake compiler must outlast the Staticcheck deadline
+	// sleep(load-model): the fake compiler must outlast the Staticcheck deadline
 	// to prove the deadline does not include the compile; no condition exists
 	// to wait on because the delay IS the property under test.
 	// `go env GOFLAGS` is the toolchain asking for the effective value
@@ -129,15 +129,18 @@ func TestJudgeMarksTheCacheOnlyAfterAVerdict(t *testing.T) {
 	cases := []struct {
 		name        string
 		staticcheck string
+		// deadline is short only where the run must meet it. A loaded machine can
+		// take longer than a short one to start a fake that answers at once.
+		deadline    time.Duration
 		markedFirst bool
 		judged      bool
 		cold        bool
 	}{
-		{"a clean verdict marks the cache", "#!/bin/sh\ncat > /dev/null\nexit 0\n", false, true, false},
-		{"a failing verdict marks the cache", "#!/bin/sh\ncat > /dev/null\necho 'a.go:1:1: broken'\nexit 1\n", false, true, false},
-		// sleep(external): the fake Staticcheck must outlive the deadline so
+		{"a clean verdict marks the cache", "#!/bin/sh\ncat > /dev/null\nexit 0\n", time.Minute, false, true, false},
+		{"a failing verdict marks the cache", "#!/bin/sh\ncat > /dev/null\necho 'a.go:1:1: broken'\nexit 1\n", time.Minute, false, true, false},
+		// sleep(load-model): the fake Staticcheck must outlive the deadline so
 		// Judge kills it; the delay IS the property under test.
-		{"a killed run clears the mark", "#!/bin/sh\ncat > /dev/null\nexec sleep 5\n", true, false, true},
+		{"a killed run clears the mark", "#!/bin/sh\ncat > /dev/null\nexec sleep 5\n", 500 * time.Millisecond, true, false, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -162,7 +165,7 @@ func TestJudgeMarksTheCacheOnlyAfterAVerdict(t *testing.T) {
 				}
 			}
 			matrix := Matrix{{Name: "core_only", Tags: []string{"ze_a"}}}
-			_, judged, err := Judge(tree, matrix, scope, 500*time.Millisecond)
+			_, judged, err := Judge(tree, matrix, scope, tc.deadline)
 			if judged != tc.judged {
 				t.Fatalf("judged = %v (err %v), want %v", judged, err, tc.judged)
 			}

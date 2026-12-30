@@ -341,7 +341,7 @@ func TestOSPFEngineIPv6AdjacencyFull(t *testing.T) {
 		// Full queues origination on the maintenance worker; it does not publish
 		// synchronously in the receive goroutine. Advance through its retry tick so
 		// an earlier Hello-originated instance cannot hide this update behind MinLSInterval.
-		// sleep(protocol): virtual time only, matching the native maintenance cadence.
+		// sleep(test-clock): virtual time only, matching the native maintenance cadence.
 		time.Sleep(time.Second)
 		synctest.Wait()
 
@@ -401,7 +401,7 @@ func TestOSPFEngineIPv6InstallsRoute(t *testing.T) {
 		// Full queues this router's Router-LSA on the maintenance worker. The SPF
 		// two-way check needs that back-link, so advance virtual time until the
 		// worker originates it.
-		// sleep(protocol): virtual time only, matching the native maintenance cadence.
+		// sleep(test-clock): virtual time only, matching the native maintenance cadence.
 		time.Sleep(time.Second)
 		synctest.Wait()
 

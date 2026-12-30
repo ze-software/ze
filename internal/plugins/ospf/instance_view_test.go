@@ -388,7 +388,7 @@ func twoAFViewSet(t *testing.T) *v6EngineSet {
 	v4 := newTwoAFMember(t, afIPv4Unicast, "eth1", 64)
 	v6.neighborFull(t)
 	v4.neighborFull(t)
-	// sleep(protocol): virtual time only; Full queues each engine's Router-LSA on its
+	// sleep(test-clock): virtual time only; Full queues each engine's Router-LSA on its
 	// maintenance worker, and SPF's two-way check needs that back-link.
 	time.Sleep(time.Second)
 	synctest.Wait()

@@ -14,25 +14,51 @@ import (
 
 // Baseline is the committed floor for each detector.
 type Baseline struct {
-	AssertNothing int `json:"assert-nothing"`
-	TagOrphan     int `json:"tag-orphan"`
-	LoopOnly      int `json:"loop-only"`
-	Sleeps        int `json:"unexplained-sleep"`
+	AssertNothing int
+	TagOrphan     int
+	LoopOnly      int
+	Sleeps        int
 }
 
-// ReadBaseline reads the floors from tree.
+// ReadBaseline reads the floors from tree. Each floor is under the name of its
+// detector.
+//
+// A missing file or floor is refused rather than read as zero. No command writes
+// it back: `le test health update` refuses the same file, because it could only
+// write today's count, which can hold a regression.
 func ReadBaseline(tree string) (Baseline, error) {
 	path := filepath.Join(tree, filepath.FromSlash(BaselinePath))
-	var baseline Baseline
 	raw, err := os.ReadFile(path) //nolint:gosec // fixed in-repo path
 	if err != nil {
-		return baseline, fmt.Errorf("read baseline %s: %w (run `./le test health update` to create it)", BaselinePath, err)
+		return Baseline{}, fmt.Errorf("read baseline %s: %w (put the committed file back, which this prints: git show HEAD:%s)",
+			BaselinePath, err, BaselinePath)
 	}
-	if err := json.Unmarshal(raw, &baseline); err != nil {
-		return baseline, fmt.Errorf("parse baseline %s: %w", BaselinePath, err)
+	// A pointer keeps a missing or null floor apart from a floor of zero.
+	var floors map[string]*int
+	if err := json.Unmarshal(raw, &floors); err != nil {
+		return Baseline{}, fmt.Errorf("parse baseline %s: %w", BaselinePath, err)
 	}
-	if min(baseline.AssertNothing, baseline.TagOrphan, baseline.LoopOnly, baseline.Sleeps) < 0 {
-		return baseline, fmt.Errorf("baseline %s has a negative floor: %+v", BaselinePath, baseline)
+
+	var baseline Baseline
+	for _, detector := range []struct {
+		reason string
+		floor  *int
+	}{
+		{ReasonAssertNothing, &baseline.AssertNothing},
+		{ReasonTagOrphan, &baseline.TagOrphan},
+		{ReasonLoopOnly, &baseline.LoopOnly},
+		{ReasonUnexplainedSleep, &baseline.Sleeps},
+	} {
+		committed := floors[detector.reason]
+		if committed == nil {
+			return Baseline{}, fmt.Errorf("baseline %s has no %q floor, so a new finding cannot be told from an accepted one "+
+				"(put the key back from the committed file, which this prints: git show HEAD:%s)",
+				BaselinePath, detector.reason, BaselinePath)
+		}
+		if *committed < 0 {
+			return Baseline{}, fmt.Errorf("baseline %s has a negative %q floor: %d", BaselinePath, detector.reason, *committed)
+		}
+		*detector.floor = *committed
 	}
 	return baseline, nil
 }

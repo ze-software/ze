@@ -177,7 +177,7 @@ func vppSRv6AwaitUnderlay(t *testing.T) {
 		if !time.Now().Before(deadline) {
 			t.Fatalf("VPP does not hold %s under %s via %s: %s", vppSRv6SIDNet, VPPFIBSourceName, vppSRv6NextHop, output)
 		}
-		// sleep(poll): VPP's FIB is read again until Ze has programmed the route.
+		// sleep(poll-interval): VPP's FIB is read again until Ze has programmed the route.
 		time.Sleep(100 * time.Millisecond)
 	}
 }

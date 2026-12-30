@@ -335,7 +335,7 @@ func TestReferenceBandwidthReloadKeepsNeighborAndReprices(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parseOSPFConfig(lowered): %v", err)
 		}
-		// sleep(protocol): cross the configured MinLSInterval in virtual time so
+		// sleep(test-clock): cross the configured MinLSInterval in virtual time so
 		// reconcile can publish immediately rather than waiting for maintenance.
 		time.Sleep(2 * time.Millisecond)
 		res := eng.reconcile(lowered)
@@ -479,7 +479,7 @@ func TestExplicitCostReloadKeepsNeighborAndReprices(t *testing.T) {
 					if got := selfRouterLSAMetric(t, eng, cfg.RouterID); got != previous {
 						t.Fatalf("%s Router-LSA cost during MinLSInterval = %d, want %d", step.name, got, previous)
 					}
-					// sleep(protocol): cross the five-second MinLSInterval in virtual
+					// sleep(timer): cross the five-second MinLSInterval in virtual
 					// time. Only the maintenance worker retries the reload's LSA.
 					time.Sleep(5 * time.Second)
 					synctest.Wait()
@@ -602,7 +602,7 @@ func TestExplicitCostReloadPublishesV3RouterLSA(t *testing.T) {
 			if got := snapshotByName(t, eng.interfaceSnapshot(), "eth0").Cost; got != step.want {
 				t.Errorf("CLI cost = %d, want %d", got, step.want)
 			}
-			// sleep(protocol): advance virtual time through MinLSInterval so the
+			// sleep(timer): advance virtual time through MinLSInterval so the
 			// maintenance worker, without a test origination, publishes the cost.
 			time.Sleep(5 * time.Second)
 			synctest.Wait()

@@ -281,7 +281,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
-		// sleep(poll): no channel reports the resolver's counters; 1ms bounds the poll cost.
+		// sleep(poll-interval): no channel reports the resolver's counters; 1ms bounds the poll cost.
 		time.Sleep(time.Millisecond)
 	}
 }

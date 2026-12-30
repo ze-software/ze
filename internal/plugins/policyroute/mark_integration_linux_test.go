@@ -105,7 +105,7 @@ func addDefaults(t *testing.T, link netlink.Link, table int) {
 func waitPackets(count func() uint64, want uint64) uint64 {
 	got := count()
 	for deadline := time.Now().Add(5 * time.Second); got < want && time.Now().Before(deadline); got = count() {
-		time.Sleep(10 * time.Millisecond) // sleep(poll): the counter of the kernel has no event to wait on
+		time.Sleep(10 * time.Millisecond) // sleep(poll-interval): the counter of the kernel has no event to wait on
 	}
 	return got
 }

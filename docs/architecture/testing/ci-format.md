@@ -588,7 +588,7 @@ option=<type>:key=value[:key=value...]
 | `tcp_connections` | `value=<N>` | The number of TCP connections the peer serves. It is a BOUND, never a witness: the count says how many connections happened and not who caused them. A peer that closes when its expectations are met makes ze dial again on its retry timer, so `value=2` is reached by a daemon that did nothing. To assert that the DAEMON dropped and restarted a session, add `option=linger`, which makes the peer incapable of causing the second connection. |
 | `linger` | `value=true` | Peer-block only: the check peer never closes a connection itself. After ALL expectations complete it prints its success token and holds the session open (answering KEEPALIVEs) until test teardown. BETWEEN connections, where one connection's expectations are met and a later connection is still owed, it holds that connection until the REMOTE closes it, and fails the test if teardown comes first. Without it a completed peer closes, which ze correctly treats as session-down; that withdraws the peer's routes and races any forwarding still in flight toward other peers, and it also makes the daemon's OWN close unobservable, because ze dials again on its retry timer whoever closed (`test/reload/config-apply-ordering-address-swap.ci` asserts a stop and a restart, and needs the peer to be incapable of causing one). A `conn_map` peer is excluded from the between-connections hold: it serves every connection of one batch in turn and then waits for the daemon to close them all, so holding the first would starve the batch. A `reject=bgp` that fires during either hold RETRACTS the success token already printed, so the peer still fails the test. |
 | `await_eor` | `value=true` | Peer-block only, with `conn_map`: the peer runs no `action=send` and reads no expectation until ze has sent an End-of-RIB on EVERY connection of the batch. Ze sends the marker after the plugins that forward routes hold the peer as a target, so it is the first frame that proves a receiver is live. A test that expects a route and then its withdrawal on the receiver needs it: a route the source sends earlier reaches the receiver by the peer-up replay, which carries only what is still announced, so a route withdrawn meanwhile is never announced there. The peer consumes the first marker of each connection, so the block MUST NOT also expect it; markers of further families are accepted in silence. Any frame other than a KEEPALIVE that arrives before the marker fails the peer by name. See `test/plugin/mup-t1st-malformed-treat-as-withdraw.ci`. |
-| `repeats` | `value=true` | Peer-block only, check mode only: the peer accepts an UPDATE that is byte for byte the last one it matched for the same IPv4 unicast route, however often it comes. It prints it as `msg  repeat` and consumes no expectation. Use it when ze may send an unchanged route again and the number of copies depends on timing, as when a source enters its long-lived stale period (`test/plugin/llgr-stale-withheld-from-internal-peer.ci`). Everything that changes what the neighbor holds still needs its expectation: other attributes, a withdrawal, a withdrawn route that comes back. An UPDATE of several routes or of a multiprotocol family is never a repeat, and it forgets the routes held so far. `reject=bgp` reads repeats too. Refused with `conn_map` |
+| `repeats` | `value=true` | Peer-block only, check mode only: the peer accepts an UPDATE that is byte for byte the last one it matched for the same IPv4 unicast route, however often it comes. It prints it as `msg  repeat` and consumes no expectation. Use it when ze may send an unchanged route again and the number of copies depends on timing, as when a validation store reports a route as pending and then as accepted (`test/plugin/bgp-rs-rpki-withdraw-relay.ci`). Everything that changes what the neighbor holds still needs its expectation: other attributes, a withdrawal, a withdrawn route that comes back. An UPDATE of several routes or of a multiprotocol family is never a repeat, and it forgets the routes held so far. Ze can make such an UPDATE itself: it joins consecutive UPDATEs of a source that have equal attributes when it reads them at once (`readAndProcessCoalesced`), which depends on timing. A source whose routes can come back as repeats therefore gives each UPDATE other attributes, such as another ORIGIN. `reject=bgp` reads repeats too. Refused with `conn_map` |
 | `silent` | `value=true` | Peer-block only, check mode only: the peer stops sending the automatic KEEPALIVE reply it otherwise writes for every message it receives. It holds the TCP connection open and keeps reading and matching expectations. Needed to reach ze's receive hold timer: ze sends its own KEEPALIVE every hold/3 seconds, each automatic reply resets ze's hold timer, and "the peer went quiet" is otherwise unexpressible. A closed connection is a different event on a different code path, so `action=close` does not substitute. **Explicit writes still happen**: `action=send`, `action=notification`, the OPEN handshake itself, and `option=linger`'s post-completion KEEPALIVE loop are unaffected, so `silent` with `linger` is not silent. Sink and echo modes ignore it. See `test/plugin/deadpeer-holddown.ci`. |
 | `stop-reading` | `value=true[:conn=<N>]` | Peer-block only, check mode only: the mirror of `silent`. On connection `<N>` (counted from 1 like the `conn=` of an `expect=bgp` line, default 1) the peer reads the daemon's first UPDATE, judges it like any other frame, and then reads NOTHING more from that connection. It keeps the TCP connection open and writes a KEEPALIVE every second, so ze's receive hold timer never fires, while everything ze writes piles up unread until ze's own write blocks. Needed to reach a session whose peer stopped accepting data: a closed connection and a quiet peer are both different events. **The fill does not depend on the host's default buffer sizes on the peer's side**: the peer shrinks its receive buffer on that connection before the handshake, which also switches the kernel's receive autotuning off. The daemon's send buffer is still the kernel's, so the test must give ze more to send than a send buffer can autotune to (4 MiB with Linux and macOS defaults). **The peer never closes that connection itself.** It reads nothing, so it sees the daemon's close only on the write side: a KEEPALIVE written to a closed connection is answered with a reset and the write after it fails, within two seconds. It then accepts the next connection, which therefore exists only because the DAEMON dropped the session. If teardown comes first, the peer fails with `the daemon never closed the connection the peer stopped reading`. Every other connection is read normally. The first UPDATE MUST meet the last expectation connection `<N>` holds, because no later frame is read: an expectation left behind fails the peer by name. `value=false` leaves the option off; any other value, a `conn=` below 1 or above `tcp_connections`, and a combination with `conn_map`, `silent` or `remote_close` are refused. See `test/plugin/session-peer-stops-reading.ci`. |
 | `established-file` | `path=<name>` | Peer-block only: ze-peer creates an empty marker file on each session's first UPDATE: `<name>` for the first session of the run, `<name>-2` for the second, `<name>-N` for the Nth, so a fixture waits for the session a reload restarted (`await-file established-2`) the way it waits for the first. A relative name resolves in the test's work directory, where ze-peer and every compiled fixture run. The UPDATE, not ze's KEEPALIVE, is the event: RFC 4271 Section 9 permits an UPDATE only in Established, so the file proves the DAEMON is Established, while its KEEPALIVE arrives when it can still be in OpenConfirm. It lets a fixture wait on that state instead of a fixed delay: the reload trigger's `awaitEstablished` (`internal/test/fixture/misc_fixture_shellports.go`) holds the SIGHUP until the file named `established` exists. A session that sends no UPDATE never writes the file. See `test/reload/reload-dynamic-peer-survives.ci`. |
@@ -1121,7 +1121,9 @@ One consequence: a command carrying a `:<word>=` span of its own cannot be
 written on a `cmd=` line. Put the text in a `tmpfs=` file when the command can
 read it from one (a config, a `stdin=` block). Otherwise a compiled fixture in
 `internal/test/fixture` builds the command. A `tmpfs=` script is not an answer
-("A step never runs a script of its own", below).
+("A step never runs a script of its own", below). When the span is text inside
+one argument, a quote directly after its colon ends it, and the quote does not
+reach the process: `~ze~r:"AHpl=show bgp"` gives the argument `~ze~r:AHpl=show bgp`.
 
 `timeout=` must be a Go duration (`10s`, `1m30s`). Both readers of the value
 keep their own default when it does not parse, so it is refused here instead.
@@ -2532,7 +2534,8 @@ files, listing every unjustified `file:line` and exiting 1), and `writeCISleep`
 in `internal/le/hookruntime/writeedit.go`, which blocks a Write or Edit that
 introduces an unmarked sleep.
 
-The kinds are a closed set, and each one owes a different reason:
+The kinds are a closed set, declared once in
+`internal/le/test/sensitivity/sleeps.go`, and each one owes a different reason:
 
 | Kind | What the reason states |
 |------|------------------------|
@@ -2541,6 +2544,8 @@ The kinds are a closed set, and each one owes a different reason:
 | `timeout-under-test` | The fixed internal timeout the sleep waits out, which the test asserts on |
 | `needs-linux` | A dataplane effect (traffic control, qdisc, nftables, kernel FIB) with no readback in the driver, convertible only after a QEMU run |
 | `no-signal` | The awaited effect exposes no queryable state to this driver, and what is held until instead |
+
+<!-- source: internal/le/test/sensitivity/sleeps.go -- CISleepKinds -->
 
 A free-text `// settle` comment is insufficient: it names no mechanism a reader
 can check. "The tracker pushes live carrier once a second" is a reason a later
@@ -2553,8 +2558,18 @@ across `test/**/*.ci` may not exceed the committed baseline in
 cap how many are unexplained.
 
 A Go test takes the same marker as a `//` comment above or beside its
-`time.Sleep`. `./le test sensitivity check` holds the number of Go sleeps with
-no reason under a floor ([test-health.md](test-health.md), "unexplained-sleep").
+`time.Sleep`. It can name one of the five kinds, or one of two more that a `.ci`
+test cannot use:
+
+| Kind, in a Go test only | What the reason states |
+|-------------------------|------------------------|
+| `test-clock` | The sleep moves a virtual clock and waits no real time. The reason says what the time lets happen. A helper needs it, because the check sees a synctest bubble only in the function that opens it |
+| `load-model` | A stub or a child process is slow on purpose. The reason says what its delay stands for |
+
+A marker with any other word explains nothing. `./le test sensitivity check`
+holds the number of Go sleeps with no reason under a floor
+([test-health.md](test-health.md), "unexplained-sleep").
+<!-- source: internal/le/test/sensitivity/sleeps.go -- GoSleepKinds, sleepMarker -->
 
 ## Registered engines launched externally
 

@@ -240,7 +240,7 @@ func TestReadmitterNoLookup(t *testing.T) {
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for source.count() < 3 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond) // sleep(poll): the source has no change notification
+		time.Sleep(5 * time.Millisecond) // sleep(poll-interval): the source has no change notification
 	}
 	close(stop)
 	<-done
@@ -318,7 +318,7 @@ func TestReadmitPeerDownDropsHeld(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("the held prefix of a peer that is down was not dropped")
 		}
-		time.Sleep(10 * time.Millisecond) // sleep(poll): heldCount has no change notification
+		time.Sleep(10 * time.Millisecond) // sleep(poll-interval): heldCount has no change notification
 	}
 	expectNoRefresh(t, engine, 50*time.Millisecond)
 }
@@ -347,7 +347,7 @@ func TestReadmitCannotAskDrops(t *testing.T) {
 				if time.Now().After(deadline) {
 					t.Fatal("the admitted prefix stayed held")
 				}
-				time.Sleep(10 * time.Millisecond) // sleep(poll): heldCount has no change notification
+				time.Sleep(10 * time.Millisecond) // sleep(poll-interval): heldCount has no change notification
 			}
 			expectNoRefresh(t, engine, 50*time.Millisecond)
 		})
@@ -380,7 +380,7 @@ func waitHeld(t *testing.T, plug *irrPlugin, want int, why string) {
 		if time.Now().After(deadline) {
 			t.Fatalf("%s: held = %d, want %d", why, plug.readmit.heldCount(), want)
 		}
-		time.Sleep(10 * time.Millisecond) // sleep(poll): heldCount has no change notification
+		time.Sleep(10 * time.Millisecond) // sleep(poll-interval): heldCount has no change notification
 	}
 }
 

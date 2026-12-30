@@ -44,6 +44,38 @@ func TestEveryTimingCaseDrawsWhatItDeclares(t *testing.T) {
 	}
 }
 
+// VALIDATES: the page that explains each sleep kind lists the declared kinds, in
+// the declared order.
+// PREVENTS: a kind the page names and the check refuses, or the reverse.
+func TestThePageExplainsTheDeclaredSleepKinds(t *testing.T) {
+	tree, err := lepath.Root()
+	if err != nil {
+		t.Fatalf("locate the checkout: %v", err)
+	}
+	page, err := os.ReadFile(filepath.Join(tree, "docs", "architecture", "testing", "ci-format.md"))
+	if err != nil {
+		t.Fatalf("read the page: %v", err)
+	}
+	_, section, found := strings.Cut(string(page), "\n## Sleeps and their justification markers\n")
+	if !found {
+		t.Fatal("the page has no section on the sleep kinds")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+
+	var kinds []string
+	for line := range strings.SplitSeq(section, "\n") {
+		row, isRow := strings.CutPrefix(line, "| `")
+		if !isRow {
+			continue
+		}
+		kind, _, _ := strings.Cut(row, "`")
+		kinds = append(kinds, kind)
+	}
+	if got, want := strings.Join(kinds, " "), strings.Join(GoSleepKinds(), " "); got != want {
+		t.Errorf("the page explains %q, want %q", got, want)
+	}
+}
+
 func TestAScanReportsAndRefusesALoopOnlyTestAndASleep(t *testing.T) {
 	dir := t.TempDir()
 	for _, root := range testRoots {

@@ -61,14 +61,14 @@ func TestReferenceBandwidthReloadPublishesAfterMinLSInterval(t *testing.T) {
 					if got := selfRouterLSAMetric(t, eng, cfg.RouterID); got != 100 {
 						t.Fatalf("Router-LSA metric immediately after reload = %d, want 100 during MinLSInterval", got)
 					}
-					// sleep(protocol): advance the virtual clock to just before RFC 2328's
+					// sleep(timer): advance the virtual clock to just before RFC 2328's
 					// five-second MinLSInterval, then let every ready worker finish.
 					time.Sleep(5*time.Second - time.Nanosecond)
 					synctest.Wait()
 					if got := selfRouterLSAMetric(t, eng, cfg.RouterID); got != 100 {
 						t.Fatalf("Router-LSA metric before MinLSInterval = %d, want 100", got)
 					}
-					// sleep(protocol): cross MinLSInterval and allow one maintenance tick.
+					// sleep(timer): cross MinLSInterval and allow one maintenance tick.
 					// No test-triggered origination supplies the retry after the reload.
 					time.Sleep(time.Second + time.Nanosecond)
 					synctest.Wait()

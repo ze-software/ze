@@ -22,6 +22,7 @@ import (
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	specpath "github.com/ze-software/ze/internal/le/spec/path"
 	specstatus "github.com/ze-software/ze/internal/le/spec/status"
+	testsensitivity "github.com/ze-software/ze/internal/le/test/sensitivity"
 	testweakened "github.com/ze-software/ze/internal/le/test/weakened"
 )
 
@@ -730,7 +731,7 @@ func writeCISleep(ctx context) *verdict {
 	if !strings.HasSuffix(path, ".ci") || !strings.Contains(path, "/test/") {
 		return nil
 	}
-	marker := regexp.MustCompile(`#\s*sleep\(\s*(poll-interval|timer|timeout-under-test|needs-linux|no-signal)\s*\)\s*:\s*\S`)
+	marker := regexp.MustCompile(`#\s*sleep\(\s*(` + strings.Join(testsensitivity.CISleepKinds(), "|") + `)\s*\)\s*:\s*\S`)
 	lines := strings.Split(ctx.content, "\n")
 	bad := make([]string, 0, 4)
 	for index, line := range lines {
