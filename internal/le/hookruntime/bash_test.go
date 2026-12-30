@@ -1664,16 +1664,19 @@ func TestBuildTreeRefusalNamesWhatItJudged(t *testing.T) {
 // word, quotes removed, that is /tmp or starts with /tmp/ is refused, and so
 // is such a value after `=`, `:` or `,`; a /tmp under a literal parent
 // passes, while one under a parent the shell expands stays refused, because
-// `"$D"/tmp/x` is /tmp/x when D is empty.
+// `"$D"/tmp/x` is /tmp/x when D is empty. `~/` is the home directory, so a tmp
+// under it passes while that home is outside /tmp
+// (TestSystemTmpRefusesATildeWhoseHomeReachesTmp holds the other homes).
 // PREVENTS: `cat foo/tmp/x` refused as the system directory, and a variable
 // parent cleared as another directory.
 func TestSystemTmpIgnoresATmpDirectoryUnderAnotherPath(t *testing.T) {
+	t.Setenv("HOME", "/home/operator")
 	root := t.TempDir()
 	judgeGuardRows(t, root, []guardRow{
 		{"tmp", bashSystemTmp, `cat "$CLAUDE_JOB_DIR"/tmp/x`, true},
 		{"tmp", bashSystemTmp, `ls "$HOME"/tmp`, true},
 		{"tmp", bashSystemTmp, `cat "${v}/tmp/x"`, true},
-		{"tmp", bashSystemTmp, `cat ~/tmp/x`, true},
+		{"tmp", bashSystemTmp, `cat ~/tmp/x`, false},
 		{"tmp", bashSystemTmp, `ls build/tmp/x`, false},
 		{"tmp", bashSystemTmp, `cat foo/tmp/x`, false},
 		{"tmp", bashSystemTmp, `ls ./a/tmp`, false},

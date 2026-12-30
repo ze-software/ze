@@ -232,3 +232,4 @@ job typed anywhere it can run.
 | `hook-existing-patterns-false-positive` | 2026-12-12 | `ownerRecordTokenNamed`: an unreadable token in a `python3` here-document body (`` {/`,{} ``) read as naming `tmp/spec-design` |
 | `hook-existing-patterns-false-positive` | 2026-12-16 | `bashOwnerRecord` over `ownerRecordNamed`: a `python3` here-document editing `internal/le/site/*_test.go` read as naming `tmp/spec-design/` |
 | `hook-existing-patterns-false-positive` | 2026-12-17 | `bashOwnerRecord` over `ownerRecordNamed`: a plain `cp` of a browser test file to the scratchpad read as naming `tmp/spec-design/` |
+| `hook-existing-patterns-false-positive` | 2026-12-22 | `bashSystemTmp` over `namesSystemTmp`: the text `/tmp/` in a string of a `python3` here-document program read as `/tmp` access |
