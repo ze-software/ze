@@ -144,6 +144,7 @@ func TestRFC4301SPDIsManagedThroughTheConfiguration(t *testing.T) {
 // naming the entry.
 // PREVENTS: a management interface that accepts a rule and installs a different one.
 // RFC requirement: RFC4301-4.4.1-7 negative -- an entry with a missing prefix, mixed families, or a malformed value is refused by name.
+// RFC requirement: RFC4301-4.4.1.2-1 negative -- an entry that leaves out its local or its remote prefix holds no complete selector set, and it is refused by name.
 func TestRFC4301SPDInterfaceRefusesWhatItCannotProgram(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

@@ -20,5 +20,16 @@
     "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
     "producer-sha": "b5912a8b71a5f565",
     "break": "line 409: \"pairs[0].RemotePrefix\" -\u003e \"pairs[0].LocalPrefix\""
+  },
+  {
+    "rid": "RFC4301-4.4.1.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDInterfaceRefusesWhatItCannotProgram",
+    "unit-sha": "5a8efc2ab0455043",
+    "claim-sha": "71947320e9a79f29",
+    "route": "mutant",
+    "producer": "internal/component/ike/ipsec/spd_policy.go::parseSPDPolicy",
+    "producer-sha": "b5912a8b71a5f565",
+    "break": "line 341: \"if !hasLocal {\" -\u003e \"if !hasLocal || !hasRemote { p.Inert = true; return p, nil }; if !hasLocal {\""
   }
 ]
