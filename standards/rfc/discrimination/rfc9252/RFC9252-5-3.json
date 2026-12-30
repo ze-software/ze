@@ -5,10 +5,10 @@
     "unit": "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestRouteWithoutServiceSIDKeepsMPLSEncapsulation",
     "unit-sha": "6963a3c3372ee0d2",
     "claim-sha": "e3b0c44298fc1c14",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/fib/kernel/nexthop_linux.go::buildRouteEncap",
-    "producer-sha": "009d09dd82c9db06",
-    "break": "body of buildRouteEncap replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "c31aed19d692dd3b",
+    "break": "line 595: \"if sid.Is6() {\" -\u003e \"if len(labels) \u003e 0 \u0026\u0026 !sid.IsValid() { return buildSEG6Encap(addr) }; if sid.Is6() {\""
   },
   {
     "rid": "RFC9252-5-3",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go::TestSRv6KernelRejectsInvalidServiceSID",
     "unit-sha": "d4f17e31ca3378f5",
     "claim-sha": "e3b0c44298fc1c14",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/fib/kernel/nexthop_linux.go::validateSRv6SID",
     "producer-sha": "a48e432a3437e7f1",
-    "break": "body of validateSRv6SID replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 643: \"!sid.IsGlobalUnicast()\" -\u003e \"!sid.IsGlobalUnicast() \u0026\u0026 false\""
   },
   {
     "rid": "RFC9252-5-3",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go::TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID",
     "unit-sha": "a3bb28f16a42b341",
     "claim-sha": "e3b0c44298fc1c14",
-    "route": "revert",
-    "producer": "internal/plugins/fib/vpp/srv6.go::govppSRv6Backend.acquirePolicy",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/vpp/srv6.go::acquirePolicy",
     "producer-sha": "6a6b4b075a4d1078",
-    "break": "body of govppSRv6Backend.acquirePolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 687: \"IsEncap: true\" -\u003e \"IsEncap: false\""
   },
   {
     "rid": "RFC9252-5-3",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go::TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap",
     "unit-sha": "0a7de507da251f91",
     "claim-sha": "e3b0c44298fc1c14",
-    "route": "revert",
-    "producer": "internal/plugins/fib/vpp/srv6.go::govppSRv6Backend.addSRv6Steer",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/vpp/srv6.go::addSRv6Steer",
     "producer-sha": "15d8ba89e50ba14b",
-    "break": "body of govppSRv6Backend.addSRv6Steer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 464: \"!sid.IsGlobalUnicast()\" -\u003e \"!sid.IsGlobalUnicast() \u0026\u0026 false\""
   }
 ]
