@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go::TestRFC5701IPv6ExtCommunityFlags",
     "unit-sha": "6e482346e7180008",
     "claim-sha": "6b13ff23d326ec5a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/community.go::IPv6ExtendedCommunities.Flags",
     "producer-sha": "532841f8e4ce8d42",
-    "break": "body of IPv6ExtendedCommunities.Flags replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 560: \"FlagOptional | FlagTransitive\" -\u003e \"FlagOptional\""
   },
   {
     "rid": "RFC5701-2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go::TestRFC5701IPv6ExtCommunityFlags",
     "unit-sha": "6e482346e7180008",
     "claim-sha": "a75b10d575b070cd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/community.go::IPv6ExtendedCommunities.Flags",
     "producer-sha": "532841f8e4ce8d42",
-    "break": "body of IPv6ExtendedCommunities.Flags replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 560: \"FlagOptional | FlagTransitive\" -\u003e \"FlagOptional | FlagTransitive | FlagPartial\""
   }
 ]

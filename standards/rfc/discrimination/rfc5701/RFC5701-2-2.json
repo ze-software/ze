@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go::TestRFC5701IPv6ExtCommunityTwentyOctets",
     "unit-sha": "de9e0291e5a8cf90",
     "claim-sha": "06cf0afbc8c5ed03",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/community.go::IPv6ExtendedCommunities.WriteTo",
-    "producer-sha": "b00f8e58aa8dc224",
-    "break": "body of IPv6ExtendedCommunities.WriteTo replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/community.go::IPv6ExtendedCommunities.Len",
+    "producer-sha": "f029708e56f324b6",
+    "break": "line 564: \"len(e) * 20\" -\u003e \"len(e) * 18\""
   },
   {
     "rid": "RFC5701-2-2",
@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go::TestRFC5701IPv6ExtCommunityTwentyOctets",
     "unit-sha": "de9e0291e5a8cf90",
     "claim-sha": "c8e50d2c95536ce5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/community.go::IPv6ExtendedCommunities.WriteTo",
     "producer-sha": "b00f8e58aa8dc224",
-    "break": "body of IPv6ExtendedCommunities.WriteTo replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 569: \"i*20\" -\u003e \"i*8\""
   }
 ]
