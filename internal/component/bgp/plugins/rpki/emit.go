@@ -96,7 +96,7 @@ func buildRPKIEventInInstance(networkInstance, peerAddr, peerName string, peerAS
 		BGP: rpkiEventBGP{
 			NetworkInstance: normalizeNetworkInstance(networkInstance),
 			Peer:            rpkiEventPeer{Name: peerName, Remote: rpkiEventRemote{Address: peerAddr, AS: peerASN}},
-			Message:         rpkiEventMessage{ID: msgID, Type: "rpki"},
+			Message:         rpkiEventMessage{ID: msgID, Type: rpkiKeyRoot},
 			RPKI:            rpkiSection,
 		},
 	}
@@ -123,7 +123,7 @@ func buildRPKIEventUnavailableInInstance(networkInstance, peerAddr, peerName str
 		BGP: rpkiEventBGP{
 			NetworkInstance: normalizeNetworkInstance(networkInstance),
 			Peer:            rpkiEventPeer{Name: peerName, Remote: rpkiEventRemote{Address: peerAddr, AS: peerASN}},
-			Message:         rpkiEventMessage{ID: msgID, Type: "rpki"},
+			Message:         rpkiEventMessage{ID: msgID, Type: rpkiKeyRoot},
 			RPKI:            map[string]string{"status": "unavailable"},
 		},
 	}
@@ -173,10 +173,6 @@ func collectRPKIUpdate(updates map[rpkiUpdateKey]*rpkiUpdateResults, key routeKe
 	if route.aspaState != aspaStateNone {
 		update.aspaState = route.aspaState
 	}
-}
-
-func (rp *rPKIPlugin) emitRPKIUpdates(updates map[rpkiUpdateKey]*rpkiUpdateResults) {
-	rp.emitRPKIUpdatesInInstance("", updates)
 }
 
 func (rp *rPKIPlugin) emitRPKIUpdatesInInstance(networkInstance string, updates map[rpkiUpdateKey]*rpkiUpdateResults) {

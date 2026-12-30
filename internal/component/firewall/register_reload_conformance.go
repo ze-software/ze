@@ -41,19 +41,19 @@ func init() {
 func firewallConformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		ConfigRoot: map[string]any{
-			"flush-on-shutdown": "true",
-			"table": map[string]any{
+			"flush-on-shutdown": fwBoolTrue,
+			traceLeafTable: map[string]any{
 				"conf": map[string]any{
-					"family": "inet",
-					"chain": map[string]any{
-						"input": map[string]any{
-							"type":     "filter",
-							"hook":     "input",
+					fwLeafFamily: fwFamilyInet,
+					traceLeafChain: map[string]any{
+						hookNameInput: map[string]any{
+							fwLeafType: fwChainFilter,
+							"hook":     hookNameInput,
 							"priority": "0",
-							"policy":   "accept",
-							"term": map[string]any{
+							"policy":   verdictAccept,
+							fwLeafTerm: map[string]any{
 								"allow": map[string]any{
-									"then": map[string]any{"accept": "true"},
+									"then": map[string]any{verdictAccept: fwBoolTrue},
 								},
 							},
 						},
@@ -64,19 +64,19 @@ func firewallConformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		ConfigRoot: map[string]any{
-			"flush-on-shutdown": "true",
-			"table": map[string]any{
+			"flush-on-shutdown": fwBoolTrue,
+			traceLeafTable: map[string]any{
 				"conf": map[string]any{
-					"family": "inet",
-					"chain": map[string]any{
-						"input": map[string]any{
-							"type":     "filter",
-							"hook":     "input",
+					fwLeafFamily: fwFamilyInet,
+					traceLeafChain: map[string]any{
+						hookNameInput: map[string]any{
+							fwLeafType: fwChainFilter,
+							"hook":     hookNameInput,
 							"priority": "0",
-							"policy":   "drop",
-							"term": map[string]any{
+							"policy":   verdictDrop,
+							fwLeafTerm: map[string]any{
 								"deny": map[string]any{
-									"then": map[string]any{"drop": "true"},
+									"then": map[string]any{verdictDrop: fwBoolTrue},
 								},
 							},
 						},

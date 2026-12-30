@@ -658,7 +658,10 @@ func thenPresenceMap(name string, v any) (map[string]any, error) {
 	if !ok {
 		return nil, fmt.Errorf("then %s: expected a block or a bare %s, got %T", name, name, v)
 	}
-	if flag == "" || flag == "true" {
+	if flag == "" {
+		return map[string]any{}, nil
+	}
+	if flag == fwBoolTrue {
 		return map[string]any{}, nil
 	}
 	return nil, fmt.Errorf("then %s: takes no value, got %q; write a bare %s, or %s { ... } with its fields",
@@ -1580,7 +1583,7 @@ func parseFIBMatch(raw any) (MatchFIBType, error) {
 	}
 	for key := range fibMap {
 		switch key {
-		case "lookup", "type", "invert":
+		case "lookup", fwLeafType, "invert":
 		default:
 			return MatchFIBType{}, fmt.Errorf("unknown field %q (valid: lookup, type, invert)", key)
 		}

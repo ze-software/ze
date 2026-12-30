@@ -72,7 +72,7 @@ func buildMetrics(reg metrics.Registry) *communityMetrics {
 		[]string{metricLabelInstance})
 	guard := reg.CounterVec(metricBlackholeTag,
 		"Received BLACKHOLE routes the blackhole-propagation guard added a propagation community to (RFC 7999 Section 3.2), by the community added and network instance.",
-		[]string{"community", metricLabelInstance})
+		[]string{communityKey, metricLabelInstance})
 	return &communityMetrics{
 		scrubbedVec:      scrubbed,
 		relationTagVec:   relationTag,

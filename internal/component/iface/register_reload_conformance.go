@@ -27,6 +27,8 @@ import (
 const (
 	conformanceIfaceBackendName  = "conformance-fake"
 	conformanceTxID              = "conformance-tx"
+	ifaceKeyBackend              = "backend"
+	ifaceKeyUnit                 = "unit"
 	methodDeclareCapabilities    = "ze-plugin-engine:declare-capabilities"
 	methodEngineReady            = "ze-plugin-engine:ready"
 	callbackConfigure            = "ze-plugin-callback:configure"
@@ -43,7 +45,7 @@ func init() {
 	err := registry.RegisterReloadConformance("interface", registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newIfaceConformanceHarness()
+			return newIfaceConformanceHarness(), nil
 		},
 	})
 	if err != nil {
@@ -54,14 +56,14 @@ func init() {
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootInterface: map[string]any{
-			"backend": conformanceIfaceBackendName,
+			ifaceKeyBackend: conformanceIfaceBackendName,
 			"dummy": map[string]any{
 				"dum0": map[string]any{
-					"mtu": "1400",
-					"unit": map[string]any{
+					showIfaceFieldMTU: "1400",
+					ifaceKeyUnit: map[string]any{
 						"0": map[string]any{
-							"ipv4": map[string]any{
-								"address": []any{"192.0.2.1/24"},
+							neighborTokenIPv4: map[string]any{
+								operationIDAddress: []any{"192.0.2.1/24"},
 							},
 						},
 					},
@@ -71,24 +73,24 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		configRootInterface: map[string]any{
-			"backend": conformanceIfaceBackendName,
+			ifaceKeyBackend: conformanceIfaceBackendName,
 			"dummy": map[string]any{
 				"dum0": map[string]any{
-					"mtu": "1500",
-					"unit": map[string]any{
+					showIfaceFieldMTU: "1500",
+					ifaceKeyUnit: map[string]any{
 						"0": map[string]any{
-							"ipv4": map[string]any{
-								"address": []any{"198.51.100.1/24"},
+							neighborTokenIPv4: map[string]any{
+								operationIDAddress: []any{"198.51.100.1/24"},
 							},
 						},
 					},
 				},
 				"dum1": map[string]any{
-					"mtu": "1280",
-					"unit": map[string]any{
+					showIfaceFieldMTU: "1280",
+					ifaceKeyUnit: map[string]any{
 						"0": map[string]any{
-							"ipv4": map[string]any{
-								"address": []any{"203.0.113.1/24"},
+							neighborTokenIPv4: map[string]any{
+								operationIDAddress: []any{"203.0.113.1/24"},
 							},
 						},
 					},
@@ -540,7 +542,7 @@ type ifaceConformanceHarness struct {
 	closeErr          error
 }
 
-func newIfaceConformanceHarness() (*ifaceConformanceHarness, error) {
+func newIfaceConformanceHarness() *ifaceConformanceHarness {
 	fake := newFakeConformanceIfaceBackend()
 
 	backendsMu.Lock()
@@ -607,7 +609,7 @@ func newIfaceConformanceHarness() (*ifaceConformanceHarness, error) {
 	}
 	bridge.SetDispatchRPC(h.handleEngineRPC)
 	go h.runEngine(rpc.NewBridgedConn(pluginEnd, h.bridge), h.done)
-	return h, nil
+	return h
 }
 
 func (h *ifaceConformanceHarness) handleEngineRPC(_ context.Context, method string, params json.RawMessage) (json.RawMessage, error) {

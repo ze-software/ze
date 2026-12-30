@@ -225,7 +225,7 @@ func parseRPKIConfigWithGroups(jsonStr string, groups policygroup.Lookup) (*rpki
 			if action, set := parseActionLeaf(actionMap, "invalid"); set {
 				cfg.ASPAInvalidAction = action
 			}
-			if action, set := parseActionLeaf(actionMap, "unknown"); set {
+			if action, set := parseActionLeaf(actionMap, rpkiActionUnknown); set {
 				cfg.ASPAUnknownAction = action
 			}
 		}
@@ -395,7 +395,7 @@ func parseActionOverride(rpkiMap map[string]any) actionOverride {
 			if action, set := parseActionLeaf(actionMap, "invalid"); set {
 				o.aspaInvalid = &action
 			}
-			if action, set := parseActionLeaf(actionMap, "unknown"); set {
+			if action, set := parseActionLeaf(actionMap, rpkiActionUnknown); set {
 				o.aspaUnknown = &action
 			}
 		}
@@ -525,7 +525,7 @@ func configuredASPAMode(peer, group map[string]any) aspaMode {
 	switch configuredLocalRole(peer, group) {
 	case "customer":
 		return aspaDownstream
-	case "provider", "peer", "rs", "rs-client":
+	case "provider", subjectPeer, "rs", "rs-client":
 		return aspaUpstream
 	default:
 		// The role set is open config input: no role, or one ASPA cannot

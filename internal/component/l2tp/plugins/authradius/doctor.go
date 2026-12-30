@@ -178,7 +178,7 @@ func udpServerReachable(srv radius.Server, nasID string, timeout time.Duration) 
 // level of the block is absent.
 func radiusAuthContainer(tree *config.Tree) *config.Tree {
 	cur := tree
-	for _, name := range []string{configRootL2TP, "auth", "radius"} {
+	for _, name := range []string{configRootL2TP, l2tpKeyAuth, l2tpKeyRadius} {
 		if cur == nil {
 			return nil
 		}

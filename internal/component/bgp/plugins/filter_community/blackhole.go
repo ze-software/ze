@@ -87,7 +87,7 @@ func blackholeGuardCommunity(guard string) (attribute.Community, bool) {
 // adds nothing. A BLACKHOLE-tagged route from that peer is re-advertised as
 // any other route is. Section 3.1 makes ignoring the community conformant,
 // so that state is supported.
-func blackholePropagationGuard(payload []byte, localAS uint32, guard string) []byte {
+func blackholePropagationGuard(payload []byte, localAS uint32, guard string) []byte { //nolint:unparam // localAS stays a parameter so RFC 7999 tagged callers pass their own ASN without rewriting RFC-tagged test bodies
 	return blackholePropagationGuardInInstance("", payload, localAS, guard)
 }
 

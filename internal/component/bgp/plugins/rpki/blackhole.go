@@ -32,7 +32,7 @@ import (
 // peer. A session a listen-range group accepted has an address the config
 // document never mentions, so the group's stated agreement is the only one it
 // can resolve. What the peer states beats what its group states.
-func (rp *rPKIPlugin) carriesAgreedBlackhole(peerAddr, peerName, peerGroup string, attrs *attribute.AttributesWire) bool {
+func (rp *rPKIPlugin) carriesAgreedBlackhole(peerAddr, peerName, peerGroup string, attrs *attribute.AttributesWire) bool { //nolint:unparam // peerName stays a parameter matching carriesAgreedBlackholeInInstance so default-instance test callers keep the full signature
 	return rp.carriesAgreedBlackholeInInstance("", peerAddr, peerName, peerGroup, attrs)
 }
 

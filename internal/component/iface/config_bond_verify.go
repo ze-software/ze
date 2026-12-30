@@ -421,7 +421,7 @@ func bondMemberIPv4Suffix(v4 *ipv4Settings) string {
 	if v4.Unnumbered != "" {
 		return "ipv4 unnumbered"
 	}
-	return "ipv4"
+	return neighborTokenIPv4
 }
 
 func bondMemberIPv6Suffix(v6 *ipv6Settings) string {

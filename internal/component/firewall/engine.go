@@ -491,7 +491,7 @@ func extractFlushOnShutdown(data string) (bool, error) {
 		return v, nil
 	case string:
 		switch v {
-		case "true":
+		case fwBoolTrue:
 			return true, nil
 		case "false":
 			return false, nil

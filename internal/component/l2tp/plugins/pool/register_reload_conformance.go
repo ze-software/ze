@@ -30,11 +30,16 @@ const (
 	conformanceReadyPollInterval = time.Millisecond
 )
 
+const (
+	poolLeafStart = "start"
+	poolLeafEnd   = "end"
+)
+
 func init() {
 	err := registry.RegisterReloadConformance(Name, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newPoolConformanceHarness()
+			return newPoolConformanceHarness(), nil
 		},
 	})
 	if err != nil {
@@ -47,10 +52,10 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		configRootL2TP: map[string]any{
 			"pool": map[string]any{
 				"ipv4": map[string]any{
-					"gateway":     "10.10.0.1",
-					"start":       "10.10.0.10",
-					"end":         "10.10.0.20",
-					"dns-primary": "192.0.2.53",
+					showFieldGateway:    "10.10.0.1",
+					poolLeafStart:       "10.10.0.10",
+					poolLeafEnd:         "10.10.0.20",
+					showFieldDNSPrimary: "192.0.2.53",
 				},
 			},
 		},
@@ -59,11 +64,11 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		configRootL2TP: map[string]any{
 			"pool": map[string]any{
 				"ipv4": map[string]any{
-					"gateway":       "10.20.0.1",
-					"start":         "10.20.0.100",
-					"end":           "10.20.0.120",
-					"dns-primary":   "198.51.100.53",
-					"dns-secondary": "198.51.100.54",
+					showFieldGateway:    "10.20.0.1",
+					poolLeafStart:       "10.20.0.100",
+					poolLeafEnd:         "10.20.0.120",
+					showFieldDNSPrimary: "198.51.100.53",
+					"dns-secondary":     "198.51.100.54",
 				},
 				"ipv6-pd": map[string]any{
 					"block":             "2001:db8:100::/48",
@@ -104,7 +109,7 @@ type poolConformanceHarness struct {
 	closeErr  error
 }
 
-func newPoolConformanceHarness() (*poolConformanceHarness, error) {
+func newPoolConformanceHarness() *poolConformanceHarness {
 	_ = poolInstance.installPoolConfiguration(poolConfiguration{})
 	poolInstance.withdraw()
 
@@ -117,7 +122,7 @@ func newPoolConformanceHarness() (*poolConformanceHarness, error) {
 		done:      make(chan int, 1),
 	}
 	go h.runEngine(rpc.NewBridgedConn(pluginEnd, h.bridge), h.done)
-	return h, nil
+	return h
 }
 
 func (h *poolConformanceHarness) runEngine(conn net.Conn, done chan<- int) {

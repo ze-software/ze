@@ -154,7 +154,7 @@ func parsePoolDescription(data string) (poolConfiguration, error) {
 
 func parseIPv4Description(block map[string]any, sourcesAt string, builtin dnssource.List, path string) (ipv4PoolDescription, error) {
 	var description ipv4PoolDescription
-	for _, leaf := range []string{"gateway", "start", "end"} {
+	for _, leaf := range []string{showFieldGateway, poolLeafStart, poolLeafEnd} {
 		value, _ := block[leaf].(string)
 		if value == "" {
 			return description, fmt.Errorf("%s: pool ipv4 requires %s", Name, leaf)
@@ -169,18 +169,18 @@ func parseIPv4Description(block map[string]any, sourcesAt string, builtin dnssou
 		// The map is the raw config boundary; the leaf selects a field of
 		// this one fixed pool shape, not a feature dispatch.
 		switch leaf {
-		case "gateway":
+		case showFieldGateway:
 			description.gateway = address
-		case "start":
+		case poolLeafStart:
 			description.start = address
-		case "end":
+		case poolLeafEnd:
 			description.end = address
 		}
 	}
 	if description.end.Less(description.start) {
 		return description, fmt.Errorf("%s: end %s is before start %s", Name, description.end, description.start)
 	}
-	for _, leaf := range []string{"dns-primary", "dns-secondary"} {
+	for _, leaf := range []string{showFieldDNSPrimary, "dns-secondary"} {
 		value, _ := block[leaf].(string)
 		if value == "" {
 			continue
@@ -189,7 +189,7 @@ func parseIPv4Description(block map[string]any, sourcesAt string, builtin dnssou
 		if err != nil {
 			return description, fmt.Errorf("%s: invalid %s %q: %w", Name, leaf, value, err)
 		}
-		if leaf == "dns-primary" {
+		if leaf == showFieldDNSPrimary {
 			description.dnsPrimary = address
 		} else {
 			description.dnsSecondary = address

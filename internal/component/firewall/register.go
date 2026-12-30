@@ -71,7 +71,7 @@ const (
 )
 
 func init() { //nolint:gochecknoinits // plugin registration
-	config.MustRegisterMisplacedBlock([]string{ConfigRoot, "table", "chain", "term"}, "from", "when")
+	config.MustRegisterMisplacedBlock([]string{ConfigRoot, traceLeafTable, traceLeafChain, fwLeafTerm}, "from", "when")
 
 	if err := policygroup.RegisterPacketSetSource(dynamicSourceNode, parseDynamicPacketSet); err != nil {
 		panic("BUG: firewall: register dynamic address-group source failed: " + err.Error())
@@ -175,7 +175,7 @@ func init() { //nolint:gochecknoinits // plugin registration
 	const cmdShowFirewallTrace = "show firewall trace"
 	command.RegisterShape([]string{cmdShowFirewallTrace}, command.ShapeDoc)
 	command.RegisterColumns([]string{cmdShowFirewallTrace},
-		command.ColumnOrder{traceLeafTable, "family", traceLeafChain, "verdict", "matched-chain", "matched-term", "default-policy", "incomplete", "steps"},
+		command.ColumnOrder{traceLeafTable, fwLeafFamily, traceLeafChain, "verdict", "matched-chain", "matched-term", "default-policy", "incomplete", "steps"},
 	)
 	command.RegisterAddressFields([]string{cmdShowFirewallTrace})
 	command.RegisterShape([]string{cmdAppliedDestinations}, command.ShapeDoc)

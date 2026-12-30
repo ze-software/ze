@@ -93,8 +93,8 @@ func applyIngressFilterInInstance(networkInstance string, payload []byte, defs c
 	return current
 }
 
-// applyRelationTag writes RFC 8195 Section 3.2 relation-to-origin community
-// for one received route. It returns the modified payload, or nil.
+// applyRelationTagInInstance writes RFC 8195 Section 3.2 relation-to-origin community
+// for one received route in networkInstance. It returns the modified payload, or nil.
 //
 // Two things happen and they are inseparable on purpose. Any own-Global-
 // Administrator value already carrying the relation function is removed
@@ -109,10 +109,6 @@ func applyIngressFilterInInstance(networkInstance string, payload []byte, defs c
 // destination, so it costs the fan-out dedup nothing: a per-destination tag
 // would give every destination a distinct edit set and defeat it
 // (docs/architecture/core-design.md).
-func applyRelationTag(payload []byte, fc filterConfig, localAS uint32, peerRole string) []byte {
-	return applyRelationTagInInstance("", payload, fc, localAS, peerRole)
-}
-
 func applyRelationTagInInstance(networkInstance string, payload []byte, fc filterConfig, localAS uint32, peerRole string) []byte {
 	if len(payload) < 4 || !fc.relationTagEnabled() || localAS == 0 {
 		return nil

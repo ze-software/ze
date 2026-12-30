@@ -47,7 +47,7 @@ func init() {
 	if err := registry.RegisterReloadConformance(rpkiPluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newConformanceHarness()
+			return newConformanceHarness(), nil
 		},
 	}); err != nil {
 		panic("BUG: " + rpkiPluginName + ": register reload conformance: " + err.Error())
@@ -57,29 +57,29 @@ func init() {
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootBGP: map[string]any{
-			"rpki": map[string]any{
+			rpkiKeyRoot: map[string]any{
 				"validation-timeout": "30",
-				"action": map[string]any{
-					"invalid":   conformanceRPKIReject,
-					"not-found": conformanceRPKIAccept,
+				rpkiKeyAction: map[string]any{
+					rpkiActionInvalid:  conformanceRPKIReject,
+					rpkiActionNotFound: conformanceRPKIAccept,
 				},
 				"aspa": map[string]any{
 					"validation": "false",
-					"action": map[string]any{
-						"invalid": conformanceRPKIReject,
-						"unknown": conformanceRPKIAccept,
+					rpkiKeyAction: map[string]any{
+						rpkiActionInvalid: conformanceRPKIReject,
+						rpkiActionUnknown: conformanceRPKIAccept,
 					},
 				},
 			},
-			"peer": map[string]any{
+			subjectPeer: map[string]any{
 				"peer1": map[string]any{
 					"connection": map[string]any{
 						"remote": map[string]any{"ip": "10.0.0.1"},
 					},
-					"rpki": map[string]any{
-						"action": map[string]any{
-							"invalid":   conformanceRPKIReject,
-							"not-found": conformanceRPKIAccept,
+					rpkiKeyRoot: map[string]any{
+						rpkiKeyAction: map[string]any{
+							rpkiActionInvalid:  conformanceRPKIReject,
+							rpkiActionNotFound: conformanceRPKIAccept,
 						},
 					},
 				},
@@ -88,29 +88,29 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		configRootBGP: map[string]any{
-			"rpki": map[string]any{
+			rpkiKeyRoot: map[string]any{
 				"validation-timeout": "60",
-				"action": map[string]any{
-					"invalid":   conformanceRPKILogOnly,
-					"not-found": conformanceRPKILogOnly,
+				rpkiKeyAction: map[string]any{
+					rpkiActionInvalid:  conformanceRPKILogOnly,
+					rpkiActionNotFound: conformanceRPKILogOnly,
 				},
 				"aspa": map[string]any{
 					"validation": "true",
-					"action": map[string]any{
-						"invalid": conformanceRPKILogOnly,
-						"unknown": conformanceRPKILogOnly,
+					rpkiKeyAction: map[string]any{
+						rpkiActionInvalid: conformanceRPKILogOnly,
+						rpkiActionUnknown: conformanceRPKILogOnly,
 					},
 				},
 			},
-			"peer": map[string]any{
+			subjectPeer: map[string]any{
 				"peer1": map[string]any{
 					"connection": map[string]any{
 						"remote": map[string]any{"ip": "10.0.0.1"},
 					},
-					"rpki": map[string]any{
-						"action": map[string]any{
-							"invalid":   conformanceRPKILogOnly,
-							"not-found": conformanceRPKILogOnly,
+					rpkiKeyRoot: map[string]any{
+						rpkiKeyAction: map[string]any{
+							rpkiActionInvalid:  conformanceRPKILogOnly,
+							rpkiActionNotFound: conformanceRPKILogOnly,
 						},
 					},
 				},
@@ -151,7 +151,7 @@ type conformanceHarness struct {
 	closeErr   error
 }
 
-func newConformanceHarness() (*conformanceHarness, error) {
+func newConformanceHarness() *conformanceHarness {
 	sdk.HostOwnsSignals()
 	engineEnd, pluginEnd := net.Pipe()
 	h := &conformanceHarness{
@@ -162,7 +162,7 @@ func newConformanceHarness() (*conformanceHarness, error) {
 		serveDone:  make(chan struct{}),
 	}
 	go h.runPlugin()
-	return h, nil
+	return h
 }
 
 func (h *conformanceHarness) runPlugin() {

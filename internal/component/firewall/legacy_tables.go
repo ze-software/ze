@@ -51,7 +51,7 @@ const legacyChainIngress = "ingress"
 var legacyTables = map[string]legacyTable{
 	// internal/plugins/copp/translate.go, now ze_copp. translatePolicy wrote
 	// one table with one chain, in one family.
-	"copp": {families: []TableFamily{FamilyInet}, chains: []string{"input"}},
+	"copp": {families: []TableFamily{FamilyInet}, chains: []string{hookNameInput}},
 	// internal/plugins/ddos/local/responder.go, now ze_ddos-local. The family
 	// follows the victim prefix (familyFromPrefix) and the chain follows the
 	// hook (hookChainName), so an upgraded box can hold this name in either

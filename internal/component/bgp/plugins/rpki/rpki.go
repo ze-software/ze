@@ -60,6 +60,12 @@ const (
 
 	// leafTrue is how the config framework spells a YANG boolean true.
 	leafTrue = "true"
+
+	rpkiKeyRoot        = "rpki"
+	rpkiKeyAction      = "action"
+	rpkiActionInvalid  = "invalid"
+	rpkiActionNotFound = "not-found"
+	rpkiActionUnknown  = "unknown"
 )
 
 // rpkiMetrics holds Prometheus metrics for the RPKI plugin.

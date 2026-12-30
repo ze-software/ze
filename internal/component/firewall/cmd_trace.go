@@ -54,11 +54,11 @@ func handleShowFirewallTrace(_ *plugindispatch.CommandContext, validated command
 	}
 
 	data := plugin.Map{
-		"table":   result.Table,
-		"family":  result.Family,
-		"chain":   result.Chain,
-		"verdict": result.Verdict,
-		"steps":   result.Steps,
+		traceLeafTable: result.Table,
+		fwLeafFamily:   result.Family,
+		traceLeafChain: result.Chain,
+		"verdict":      result.Verdict,
+		"steps":        result.Steps,
 	}
 	if result.MatchedChain != "" {
 		data["matched-chain"] = result.MatchedChain

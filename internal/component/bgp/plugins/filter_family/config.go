@@ -260,14 +260,9 @@ func explicitFamilyRefName(ref string) (string, bool) {
 	}
 }
 
-// collectFamilyChainRefs walks global, group, and peer import/export chains in
-// bgpCfg and returns sorted, deduplicated explicit family-filter references.
-func collectFamilyChainRefs(bgpCfg map[string]any) []chainFilterRef {
-	return collectFamilyChainRefsInInstance("", bgpCfg)
-}
-
 // collectFamilyChainRefsInInstance walks global, group, and peer import/export
-// chains in bgpCfg for one network instance ("" for default).
+// chains in bgpCfg for one network instance ("" for default) and returns sorted,
+// deduplicated explicit family-filter references.
 func collectFamilyChainRefsInInstance(networkInstance string, bgpCfg map[string]any) []chainFilterRef {
 	if len(bgpCfg) == 0 {
 		return nil

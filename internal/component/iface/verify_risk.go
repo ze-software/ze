@@ -169,8 +169,10 @@ func findEgressMatches(cfg *ifaceConfig, egress string) []matchedEgress {
 			}
 			if logicalUnit == egress || (osUnit != "" && osUnit == egress) {
 				unitCopy := u
-				matches = append(matches, matchedEgress{entry: e, unit: &unitCopy, targetName: logicalUnit})
-				matches = append(matches, matchedEgress{entry: e, isParent: true, targetName: e.Name})
+				matches = append(matches,
+					matchedEgress{entry: e, unit: &unitCopy, targetName: logicalUnit},
+					matchedEgress{entry: e, isParent: true, targetName: e.Name},
+				)
 			}
 		}
 	}
@@ -260,7 +262,8 @@ func checkIfaceRiskWarnings(running, candidate *ifaceConfig, origin *rpc.VerifyO
 		})
 	}
 
-	for _, rm := range runMatches {
+	for i := range runMatches {
+		rm := &runMatches[i]
 		var cm *matchedEgress
 		for i := range candMatches {
 			if candMatches[i].isParent == rm.isParent && candMatches[i].targetName == rm.targetName {
@@ -303,10 +306,10 @@ func checkIfaceRiskWarnings(running, candidate *ifaceConfig, origin *rpc.VerifyO
 			if runVRF != "" {
 				msg.Str(" from ").Str(runVRF)
 			}
-			if candVRF != "" {
-				msg.Str(" to ").Str(candVRF)
-			} else {
+			if candVRF == "" {
 				msg.Str(" to default")
+			} else {
+				msg.Str(" to ").Str(candVRF)
 			}
 			addWarning(riskCodeIfaceChanged, rm.targetName, msg.String())
 		}

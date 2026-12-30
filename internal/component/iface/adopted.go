@@ -506,7 +506,7 @@ func (a *adoption) returnAddresses(now heldInterfaces, b Backend) []error {
 	failed := func(device, cidr, life string, err error) {
 		if err != nil {
 			errs = append(errs, &notGivenBack{
-				device: device, kind: "address", value: cidr, fix: "ip address add " + cidr + " dev " + device + life, cause: err,
+				device: device, kind: operationIDAddress, value: cidr, fix: "ip address add " + cidr + " dev " + device + life, cause: err,
 			})
 		}
 	}

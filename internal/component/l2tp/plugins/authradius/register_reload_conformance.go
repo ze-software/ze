@@ -32,11 +32,16 @@ const (
 	conformanceReadyPollInterval = time.Millisecond
 )
 
+const (
+	l2tpKeyAuth   = "auth"
+	l2tpKeyRadius = "radius"
+)
+
 func init() {
 	err := registry.RegisterReloadConformance(Name, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newAuthRadiusConformanceHarness()
+			return newAuthRadiusConformanceHarness(), nil
 		},
 	})
 	if err != nil {
@@ -47,8 +52,8 @@ func init() {
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootL2TP: map[string]any{
-			"auth": map[string]any{
-				"radius": map[string]any{
+			l2tpKeyAuth: map[string]any{
+				l2tpKeyRadius: map[string]any{
 					"nas-identifier":     "conformance-nas-a",
 					"nas-port-id-format": "{nas-id}/tun-{tunnel-id}/ses-{session-id}",
 					"acct-interval":      120,
@@ -69,8 +74,8 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		configRootL2TP: map[string]any{
-			"auth": map[string]any{
-				"radius": map[string]any{
+			l2tpKeyAuth: map[string]any{
+				l2tpKeyRadius: map[string]any{
 					"nas-identifier":     "conformance-nas-b",
 					"nas-port-id-format": "l2tp/{tunnel-id}/{session-id}",
 					"acct-interval":      300,
@@ -116,7 +121,7 @@ type authRadiusConformanceHarness struct {
 	closeErr  error
 }
 
-func newAuthRadiusConformanceHarness() (*authRadiusConformanceHarness, error) {
+func newAuthRadiusConformanceHarness() *authRadiusConformanceHarness {
 	eventBusMu.Lock()
 	savedBus := storedBus
 	storedBus = nil
@@ -139,7 +144,7 @@ func newAuthRadiusConformanceHarness() (*authRadiusConformanceHarness, error) {
 		savedBus:  savedBus,
 	}
 	go h.runEngine(rpc.NewBridgedConn(pluginEnd, h.bridge), h.done)
-	return h, nil
+	return h
 }
 
 func (h *authRadiusConformanceHarness) runEngine(conn net.Conn, done chan<- int) {

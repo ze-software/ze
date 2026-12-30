@@ -192,18 +192,20 @@ func (o *TxCoordinator) emitVerifyAbort(reason string) {
 	}
 }
 
+const txPhaseOperationPlanning = "operation planning"
+
 // verifyOperationPlan plans, validates, sorts, and verifies ordered operations
 // for diffs without applying anything, recording any operation-verify warnings.
 func (o *TxCoordinator) verifyOperationPlan(ctx context.Context, diffs map[string][]DiffSection) ([]ConfigOperation, string, error) {
 	ops, err := o.operationPlanner(ctx, OperationPlanRequest{TransactionID: o.txID, Diffs: diffs})
 	if err != nil {
-		return nil, "operation planning", err
+		return nil, txPhaseOperationPlanning, err
 	}
 	if err := ValidateOperations(ops); err != nil {
-		return nil, "operation planning", err
+		return nil, txPhaseOperationPlanning, err
 	}
 	if err := o.checkOperationRootCoverage(ops, diffs); err != nil {
-		return nil, "operation planning", err
+		return nil, txPhaseOperationPlanning, err
 	}
 	nodes := o.operationNodes(ops, diffs)
 	graph, err := BuildOperationGraph(nodes, ConstraintRules())

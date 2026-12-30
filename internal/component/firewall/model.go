@@ -118,9 +118,18 @@ func nameIndex[T comparable](names map[T]string) map[string]T {
 	return index
 }
 
+const (
+	fwBoolTrue    = "true"
+	fwLeafFamily  = "family"
+	fwLeafType    = "type"
+	fwFamilyInet  = "inet"
+	fwChainFilter = "filter"
+	fwLeafTerm    = "term"
+)
+
 // enumeration: gated by TestParsedNamesMatchTheModel
 var familyNames = map[TableFamily]string{
-	FamilyInet:   "inet",
+	FamilyInet:   fwFamilyInet,
 	FamilyIP:     "ip",
 	FamilyIP6:    "ip6",
 	FamilyARP:    "arp",
@@ -225,7 +234,7 @@ const (
 
 // enumeration: gated by TestParsedNamesMatchTheModel
 var chainTypeNames = map[ChainType]string{
-	ChainFilter: "filter",
+	ChainFilter: fwChainFilter,
 	ChainNAT:    "nat",
 	ChainRoute:  "route",
 }
@@ -263,13 +272,13 @@ const (
 )
 
 var policyNames = map[Policy]string{
-	PolicyAccept: "accept",
-	PolicyDrop:   "drop",
+	PolicyAccept: verdictAccept,
+	PolicyDrop:   verdictDrop,
 }
 
 var policyByName = map[string]Policy{
-	"accept": PolicyAccept,
-	"drop":   PolicyDrop,
+	verdictAccept: PolicyAccept,
+	verdictDrop:   PolicyDrop,
 }
 
 func (p Policy) String() string {

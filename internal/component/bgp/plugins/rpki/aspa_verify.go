@@ -23,9 +23,9 @@ func aspaStateString(state uint8) string {
 	case ASPAValid:
 		return "valid"
 	case ASPAInvalid:
-		return "invalid"
+		return rpkiActionInvalid
 	default:
-		return "unknown"
+		return rpkiActionUnknown
 	}
 }
 

@@ -67,10 +67,12 @@ type communityConformanceHarness struct {
 	txSeq      int64
 }
 
+const communityKey = "community"
+
 func communityConformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		"bgp": map[string]any{
-			"community": map[string]any{
+			communityKey: map[string]any{
 				"standard": map[string]any{
 					"tag-a": map[string]any{
 						"value": []string{"65001:100"},
@@ -87,7 +89,7 @@ func communityConformanceTrees() (treeA, treeB map[string]any) {
 							"filters": []string{"bgp-filter-community:ingress"},
 						},
 						"ingress": map[string]any{
-							"community": map[string]any{
+							communityKey: map[string]any{
 								"tag": []string{"tag-a"},
 							},
 						},
@@ -98,7 +100,7 @@ func communityConformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		"bgp": map[string]any{
-			"community": map[string]any{
+			communityKey: map[string]any{
 				"large": map[string]any{
 					"tag-b": map[string]any{
 						"value": []string{"65002:10:20"},
@@ -115,7 +117,7 @@ func communityConformanceTrees() (treeA, treeB map[string]any) {
 							"filters": []string{"bgp-filter-community:egress"},
 						},
 						"egress": map[string]any{
-							"community": map[string]any{
+							communityKey: map[string]any{
 								"tag": []string{"tag-b"},
 							},
 						},

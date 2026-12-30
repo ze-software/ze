@@ -1254,14 +1254,10 @@ func (o *TxCoordinator) abortForShutdown(phase string, err error) *TxResult {
 	}
 }
 
-// rollBack ends a transaction whose apply failed with err, under a rollback
-// context of its own bounded by computeRollbackDeadline (RollbackContext): an
-// apply timeout or an ordinary caller cancellation still completes the
-// rollback and restarts CodeBroken plugins, and a shutdown ends it.
-func (o *TxCoordinator) rollBack(ctx context.Context, err error) *TxResult {
-	return o.rollBackWithManagementUndo(ctx, err, nil)
-}
-
+// rollBackWithManagementUndo ends a transaction whose apply failed with err,
+// under a rollback context of its own bounded by computeRollbackDeadline
+// (RollbackContext): an apply timeout or an ordinary caller cancellation still
+// completes the rollback and restarts CodeBroken plugins, and a shutdown ends it.
 func (o *TxCoordinator) rollBackWithManagementUndo(ctx context.Context, err error, mgmtUndo func(context.Context) error) *TxResult {
 	rollbackCtx, cancel := RollbackContext(ctx, o.computeRollbackDeadline())
 	defer cancel()

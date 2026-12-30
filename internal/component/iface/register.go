@@ -251,7 +251,7 @@ func init() {
 		OptionalDependencies: []string{vppPlugin},
 		ApplyStage:           registry.ApplyStageInterface,
 		ConfigNeeds: []registry.ConfigNeed{{
-			Path:      []string{"interface", "backend"},
+			Path:      []string{configRootInterface, ifaceKeyBackend},
 			Value:     vppBackendName,
 			Providers: []string{vppPlugin},
 		}},
