@@ -118,6 +118,14 @@ The pinned runtime source carries three reviewed patches under `third_party/gokr
   before disk write, refuses `/update/switch` and `/update/testboot` until every
   listed payload has matched (atomically persisting `/perm/ze/image-statement.json`
   on commit), and disables `/divert` and `/uploadtemp/` with HTTP 403. It
+  removes the `/update/device-specific/<name>` handlers. Upstream registers one
+  for each raw-disk bootloader file of the board it runs on (Odroid HC1,
+  Rock64, NanoPi Neo), chosen by the model the device reports rather than by
+  the image's config, and each wrote the request body to the disk with no
+  signature check. Ze ships no such file and has no hardware model for these
+  boards, so the paths answer HTTP 404.
+  `TestGokrazyRuntimeUpdateHandlersAreVerified` refuses any `/update/` handler
+  the signature verifier does not serve, `/update/features` aside. The patch
   imports stdlib-only `pkg/updatesig` through the reserved `ze.invalid/updatesig`
   bridge module assembled during instance preparation.
 - `third_party/gokrazy/patches/relative-partitions-update.patch`: re-targets
@@ -151,7 +159,7 @@ match byte for byte.
 <!-- source: third_party/gokrazy/patches/signed-update.patch -- device-side signed OTA verification and /divert refusal -->
 <!-- source: third_party/gokrazy/patches/relative-partitions-update.patch -- MBR boot-code sector re-targeting in handleMBR -->
 <!-- source: third_party/gokrazy/patches/relative-partitions-rootdev.patch -- relative GPT/rootdev lookup for shared disks -->
-<!-- source: internal/le/vendorpatch/gokrazy_runtime_patch_test.go -- TestGokrazyRuntimeRebootPatchApplied, TestSignedUpdatePatchApplies, TestGokrazyRuntimeRelativeUpdatePatchApplied, TestGokrazyInternalRelativeRootdevPatchApplied, TestPinnedGokrazyRuntimeMatchesUpstream, TestGokrazyInternalGPTLimitsMatchGptdisk, TestBootcodePackerSectorMatchesDeviceconfig -->
+<!-- source: internal/le/vendorpatch/gokrazy_runtime_patch_test.go -- TestGokrazyRuntimeRebootPatchApplied, TestSignedUpdatePatchApplies, TestGokrazyRuntimeUpdateHandlersAreVerified, TestGokrazyRuntimeRelativeUpdatePatchApplied, TestGokrazyInternalRelativeRootdevPatchApplied, TestPinnedGokrazyRuntimeMatchesUpstream, TestGokrazyInternalGPTLimitsMatchGptdisk, TestBootcodePackerSectorMatchesDeviceconfig -->
 <!-- source: internal/le/vendorpatch/gokrazy_retarget_test.go -- TestRetargetAgreesWithTheRuntimePatch -->
 
 Go subprocesses use `GODEBUG=goindex=0` while building from this tracked module

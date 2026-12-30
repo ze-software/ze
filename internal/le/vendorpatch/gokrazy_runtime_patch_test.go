@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -114,6 +115,125 @@ func assertRuntimePatchAppliedAfter(t *testing.T, patchPath string, laterPaths [
 // verification and /divert refusal.
 func TestSignedUpdatePatchApplies(t *testing.T) {
 	assertRuntimePatchAppliedAfter(t, gokrazyRuntimeSignedUpdatePatch, []string{gokrazyRuntimeRelativeUpdatePatch}, "reapply third_party/gokrazy/patches/signed-update.patch to the pinned tracked runtime")
+}
+
+// updateHandlers reads the HTTP handlers one Go source file registers. verified
+// holds the /update/ paths a method of the signed update verifier serves.
+// problems names each registration that can write firmware without it: another
+// handler on an /update/ path, or a path built at run time, which this cannot
+// read. /update/features only answers a feature list, so it is in neither.
+func updateHandlers(filename string, src []byte) (verified, problems []string, err error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, filename, src, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		register, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if register.Sel.Name != "Handle" && register.Sel.Name != "HandleFunc" {
+			return true
+		}
+		if len(call.Args) != 2 {
+			return true
+		}
+		at := fset.Position(call.Pos()).String()
+		literal, ok := call.Args[0].(*ast.BasicLit)
+		if !ok {
+			problems = append(problems, at+": the path is built at run time")
+			return true
+		}
+		route, unquoteErr := strconv.Unquote(literal.Value)
+		if unquoteErr != nil {
+			problems = append(problems, at+": the path "+literal.Value+" is not a string")
+			return true
+		}
+		if !strings.Contains(route, "/update/") || route == "/update/features" {
+			return true
+		}
+		handler := call.Args[1]
+		if built, isCall := handler.(*ast.CallExpr); isCall {
+			handler = built.Fun
+		}
+		if method, isMethod := handler.(*ast.SelectorExpr); isMethod {
+			if owner, isName := method.X.(*ast.Ident); isName && owner.Name == "verifier" {
+				verified = append(verified, route)
+				return true
+			}
+		}
+		problems = append(problems, at+": "+route+" is not served by the signed update verifier")
+		return true
+	})
+	return verified, problems, nil
+}
+
+// VALIDATES: every /update/ handler the pinned runtime registers, the read-only
+// /update/features aside, is a method of the signed update verifier.
+// PREVENTS: a firmware write no signature covers, such as the upstream
+// /update/device-specific/<name> handlers, which wrote the raw disk of a Rock64,
+// Odroid HC1 or NanoPi Neo, or a handler a newer gokrazy adds.
+func TestGokrazyRuntimeUpdateHandlersAreVerified(t *testing.T) {
+	root := repoRoot(t)
+	body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(gokrazyRuntimeSignedUpdatePatch)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	module, version, err := Stamp(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, err := filepath.Glob(filepath.Join(root, "third_party", "gokrazy", "modcache", filepath.FromSlash(module)+"@"+version, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var verified []string
+	for _, source := range sources {
+		if strings.HasSuffix(source, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, problems, err := updateHandlers(filepath.Base(source), src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, problem := range problems {
+			t.Errorf("unsigned firmware write: %s", problem)
+		}
+		verified = append(verified, found...)
+	}
+	slices.Sort(verified)
+	want := []string{
+		"/update/boot", "/update/bootonly", "/update/mbr", "/update/root",
+		"/update/switch", "/update/testboot", "/update/ze-statement",
+	}
+	if !slices.Equal(verified, want) {
+		t.Errorf("verified update handlers = %q, want %q", verified, want)
+	}
+
+	// The reader must see the two shapes an unsigned handler takes upstream.
+	for name, registration := range map[string]string{
+		"path built in a loop": `http.HandleFunc(fmt.Sprintf("/update/device-specific/%s", extra.name), nonConcurrentLimitedUpdateHandler(extra.device, extra.offset, extra.maxLength))`,
+		"unverified handler":   `http.HandleFunc("/update/root", nonConcurrentUpdateHandler(dest))`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, problems, err := updateHandlers("unsigned.go", []byte("package gokrazy\n\nfunc register() {\n\t"+registration+"\n}\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(problems) != 1 {
+				t.Fatalf("problems = %q, want exactly one", problems)
+			}
+		})
+	}
 }
 
 // VALIDATES: third_party/gokrazy/patches/relative-partitions-update.patch is applied

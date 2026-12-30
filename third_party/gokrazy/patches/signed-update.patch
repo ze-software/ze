@@ -15,6 +15,11 @@ matched. On commit it atomically persists /perm/ze/image-statement.json.
 Unsigned code execution endpoints (/divert and /uploadtemp/) are disabled and
 refused with HTTP 403 on Ze images.
 
+The /update/device-specific/ handlers are removed. Upstream registers one per
+raw-disk bootloader file of the board it runs on (Odroid HC1, Rock64, NanoPi
+Neo), and each writes the request body to the disk with no signature check. A
+signed image statement has no digest for such a file, and Ze ships none.
+
 The verifier imports stdlib-only pkg/updatesig via the prepared
 ze.invalid/updatesig bridge module assembled by internal/appliance/instance.
 
@@ -33,11 +38,66 @@ index 13e622980d..027c0b7d2f 100644
  )
  
  require (
+diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go
+index 9fae2b10b0..2593745eb0 100644
+--- a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go
++++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/gokrazy.go
+@@ -451,7 +451,6 @@ func SuperviseServices(services []*Service) error {
+ 	}
+
+ 	initStatus()
+-	setupDeviceSpecifics()
+
+ 	if err := initUpdate(); err != nil {
+ 		return err
 diff --git a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
-index 8300bddb47..9033fb6c20 100644
+index 8300bddb47..616ac694b0 100644
 --- a/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
 +++ b/third_party/gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go
-@@ -293,7 +293,7 @@ func initUpdate() error {
+@@ -21,7 +21,6 @@ import (
+
+ 	"golang.org/x/sys/unix"
+
+-	"github.com/gokrazy/internal/deviceconfig"
+ 	"github.com/gokrazy/internal/fat"
+ 	"github.com/gokrazy/internal/rootdev"
+ 	"github.com/google/renameio/v2"
+@@ -254,34 +253,6 @@ func nonConcurrentTestbootHandler(newRootPartition int) func(http.ResponseWriter
+ 	}
+ }
+
+-type extraUpdateHandler struct {
+-	name      string
+-	device    string
+-	offset    int64
+-	maxLength int64
+-}
+-
+-var extraUpdateHandlers []*extraUpdateHandler
+-
+-func setupDeviceSpecifics() {
+-	modelName := Model()
+-	cfg, ok := deviceconfig.DeviceConfigs[modelName]
+-	if !ok {
+-		return
+-	}
+-
+-	log.Printf("setting up device-specific update handlers for %q", modelName)
+-
+-	for _, rootDevFile := range cfg.RootDeviceFiles {
+-		extraUpdateHandlers = append(extraUpdateHandlers, &extraUpdateHandler{
+-			name:      rootDevFile.Name,
+-			device:    rootdev.BlockDevice(),
+-			offset:    rootDevFile.Offset,
+-			maxLength: rootDevFile.MaxLength,
+-		})
+-	}
+-}
+-
+ // Allow for slow VM shutdown of 90 seconds, and then some
+ const defaultSignalDelay = 100 * time.Second
+
+@@ -293,7 +264,7 @@ func initUpdate() error {
  	if strings.Contains(rootdev.PARTUUID(), "-") {
  		gpt = ",gpt"
  	}
@@ -46,7 +106,7 @@ index 8300bddb47..9033fb6c20 100644
  	http.HandleFunc("/update/features", func(w http.ResponseWriter, r *http.Request) {
  		if !jsonRequested(r) {
  			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-@@ -320,39 +320,33 @@ func initUpdate() error {
+@@ -320,39 +291,29 @@ func initUpdate() error {
  	})
  	inactiveRootPartition := rootdev.InactiveRootPartition()
  	log.Printf("update handler will be called with inactiveRootPartition = %v", inactiveRootPartition)
@@ -61,10 +121,10 @@ index 8300bddb47..9033fb6c20 100644
 +	http.HandleFunc("/update/switch", verifier.handleSwitch(inactiveRootPartition))
 +	http.HandleFunc("/update/testboot", verifier.handleTestboot(inactiveRootPartition))
  
- 	for _, extraUpdateHandler := range extraUpdateHandlers {
- 		http.HandleFunc(fmt.Sprintf("/update/device-specific/%s", extraUpdateHandler.name), nonConcurrentLimitedUpdateHandler(extraUpdateHandler.device, extraUpdateHandler.offset, extraUpdateHandler.maxLength))
- 	}
- 
+-	for _, extraUpdateHandler := range extraUpdateHandlers {
+-		http.HandleFunc(fmt.Sprintf("/update/device-specific/%s", extraUpdateHandler.name), nonConcurrentLimitedUpdateHandler(extraUpdateHandler.device, extraUpdateHandler.offset, extraUpdateHandler.maxLength))
+-	}
+-
  	// bakery updates only the boot partition, which would reset the active root
  	// partition to 2.
 -	updateHandler := nonConcurrentUpdateHandler(rootdev.Partition(rootdev.Boot))

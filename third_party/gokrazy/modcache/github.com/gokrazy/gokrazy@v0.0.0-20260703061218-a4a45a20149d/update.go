@@ -21,7 +21,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/gokrazy/internal/deviceconfig"
 	"github.com/gokrazy/internal/fat"
 	"github.com/gokrazy/internal/rootdev"
 	"github.com/google/renameio/v2"
@@ -254,34 +253,6 @@ func nonConcurrentTestbootHandler(newRootPartition int) func(http.ResponseWriter
 	}
 }
 
-type extraUpdateHandler struct {
-	name      string
-	device    string
-	offset    int64
-	maxLength int64
-}
-
-var extraUpdateHandlers []*extraUpdateHandler
-
-func setupDeviceSpecifics() {
-	modelName := Model()
-	cfg, ok := deviceconfig.DeviceConfigs[modelName]
-	if !ok {
-		return
-	}
-
-	log.Printf("setting up device-specific update handlers for %q", modelName)
-
-	for _, rootDevFile := range cfg.RootDeviceFiles {
-		extraUpdateHandlers = append(extraUpdateHandlers, &extraUpdateHandler{
-			name:      rootDevFile.Name,
-			device:    rootdev.BlockDevice(),
-			offset:    rootDevFile.Offset,
-			maxLength: rootDevFile.MaxLength,
-		})
-	}
-}
-
 // Allow for slow VM shutdown of 90 seconds, and then some
 const defaultSignalDelay = 100 * time.Second
 
@@ -326,10 +297,6 @@ func initUpdate() error {
 	http.HandleFunc("/update/root", verifier.handleRoot(rootdev.Partition(inactiveRootPartition)))
 	http.HandleFunc("/update/switch", verifier.handleSwitch(inactiveRootPartition))
 	http.HandleFunc("/update/testboot", verifier.handleTestboot(inactiveRootPartition))
-
-	for _, extraUpdateHandler := range extraUpdateHandlers {
-		http.HandleFunc(fmt.Sprintf("/update/device-specific/%s", extraUpdateHandler.name), nonConcurrentLimitedUpdateHandler(extraUpdateHandler.device, extraUpdateHandler.offset, extraUpdateHandler.maxLength))
-	}
 
 	// bakery updates only the boot partition, which would reset the active root
 	// partition to 2.
