@@ -60,10 +60,10 @@
     "unit": "internal/plugins/rsvpte/rfc3032_fsm_test.go::TestLSPTableAllocateSkipsReservedLabels",
     "unit-sha": "51b0c1c73004db41",
     "claim-sha": "eb2e5101e0b1d329",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/fsm.go::AllocateLabel",
     "producer-sha": "0946400fb137b4da",
-    "break": "body of AllocateLabel replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 287: \"t.nextLabel = firstDynamicLabel\" -\u003e \"t.nextLabel = 0\""
   },
   {
     "rid": "RFC3032-2.1-1",
@@ -71,10 +71,10 @@
     "unit": "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032ImplicitNullBypassLabelNotStacked",
     "unit-sha": "904dcf3056919bca",
     "claim-sha": "8cf19f3ef21f190f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::imposedLabels",
     "producer-sha": "9771d3d90cdf7fa4",
-    "break": "body of imposedLabels replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 320: \"if label != labelImplicitNull {\" -\u003e \"if label \u003c= MaxLabel {\""
   },
   {
     "rid": "RFC3032-2.1-1",
@@ -82,10 +82,10 @@
     "unit": "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032ImplicitNullResvProgramsPop",
     "unit-sha": "f4d4872a4bc25b84",
     "claim-sha": "be767757d866435d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::installReservation",
-    "producer-sha": "854f448ba1e7c376",
-    "break": "body of installReservation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "4257a1c6e86b04eb",
+    "break": "line 298: \"if outLabel == labelImplicitNull {\" -\u003e \"if outLabel == labelImplicitNull \u0026\u0026 inLabel == 0 {\""
   },
   {
     "rid": "RFC3032-2.1-1",
@@ -93,10 +93,10 @@
     "unit": "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032IngressNeverPushesImplicitNull",
     "unit-sha": "c9f97b784fa81738",
     "claim-sha": "4ecc92ab124b0dcd",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::imposedLabels",
     "producer-sha": "9771d3d90cdf7fa4",
-    "break": "body of imposedLabels replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 320: \"if label != labelImplicitNull {\" -\u003e \"if label \u003c= MaxLabel {\""
   },
   {
     "rid": "RFC3032-2.1-1",
@@ -104,10 +104,10 @@
     "unit": "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032IngressPushesOrdinaryLabel",
     "unit-sha": "e38f05752daf11b9",
     "claim-sha": "8077ca9700600652",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::imposedLabels",
     "producer-sha": "9771d3d90cdf7fa4",
-    "break": "body of imposedLabels replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 320: \"if label != labelImplicitNull {\" -\u003e \"if label != labelImplicitNull \u0026\u0026 label \u003c firstDynamicLabel {\""
   },
   {
     "rid": "RFC3032-2.1-1",
@@ -115,9 +115,9 @@
     "unit": "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032OrdinaryResvLabelSwapped",
     "unit-sha": "fee624627b559db5",
     "claim-sha": "6fe024fdd303d0b2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/rsvpte/reservation.go::installReservation",
-    "producer-sha": "854f448ba1e7c376",
-    "break": "body of installReservation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "4257a1c6e86b04eb",
+    "break": "line 298: \"if outLabel == labelImplicitNull {\" -\u003e \"if outLabel \u003e= labelImplicitNull {\""
   }
 ]
