@@ -57,7 +57,7 @@ const (
 
 	// historyQuerySliceDevices bounds how many devices a query folds while
 	// holding h.mu so concurrent sample writes and deletions make progress.
-	historyQuerySliceDevices = 32
+	historyQuerySliceDevices = 8
 
 	historySetQueryMaxRunning        = 2
 	historySetQueryMaxWaiting        = 10
@@ -394,6 +394,7 @@ type ManagedHistoryStore struct {
 	cfg                  plugin.HubHistoryConfig
 	declaredClients      int
 	devices              map[string]*historyDevice
+	evictedDevices       map[string]*historyDevice
 	deviceGen            map[string]uint64
 	pendingDeletes       map[string]uint64
 	totalAccountedBytes  int64
@@ -413,6 +414,8 @@ type ManagedHistoryStore struct {
 	// Optional test hooks (nil in production).
 	beforeShardWrite func(device, shard string)
 	afterQuerySlice  func(kind string, sliceIndex int)
+	onQueryLockHold  func(site string, d time.Duration)
+	onIngestLockWait func(time.Duration)
 }
 
 var (
@@ -459,6 +462,7 @@ func NewManagedHistoryStore(cfg ManagedHistoryStoreConfig) *ManagedHistoryStore 
 		cfg:                hcfg,
 		declaredClients:    max(0, cfg.DeclaredClients),
 		devices:            make(map[string]*historyDevice),
+		evictedDevices:     make(map[string]*historyDevice),
 		deviceGen:          make(map[string]uint64),
 		pendingDeletes:     make(map[string]uint64),
 		corruptRecords:     make(map[string]ManagedDeviceRecordFailure),
@@ -562,6 +566,7 @@ func (h *ManagedHistoryStore) UpdateConfig(next plugin.HubHistoryConfig, declare
 		if h.cfg.DeviceBudgetBytes > prev.DeviceBudgetBytes || !dev.evictedCutoff.After(horizonStart) {
 			dev.evictedByCap = false
 			dev.evictedCutoff = time.Time{}
+			delete(h.evictedDevices, dev.name)
 		}
 	}
 	h.pruneAllExpiredLocked(now)
@@ -598,47 +603,63 @@ func (h *ManagedHistoryStore) MarkUnsupported(device string, now time.Time) {
 // next eligible slot, and all rings completely unchanged. Safe for concurrent
 // use.
 func (h *ManagedHistoryStore) Ingest(device string, report *fleet.SampleReport, now time.Time) error {
-	return h.ingest(device, report, now, false, 0)
+	_, err := h.ingest(device, report, now, false, 0, false)
+	return err
 }
 
 // IngestWithGeneration behaves like Ingest but refuses the sample when the
 // device's deletion generation changed after the caller validated admission.
 // Safe for concurrent use.
 func (h *ManagedHistoryStore) IngestWithGeneration(device string, report *fleet.SampleReport, now time.Time, expectedGen uint64) error {
-	return h.ingest(device, report, now, true, expectedGen)
+	_, err := h.ingest(device, report, now, true, expectedGen, false)
+	return err
 }
 
-func (h *ManagedHistoryStore) ingest(device string, report *fleet.SampleReport, now time.Time, checkGen bool, expectedGen uint64) error {
+// IngestWithGenerationAndHealth behaves like IngestWithGeneration and also
+// returns a consistent HealthSnapshot under the same lock hold. Safe for
+// concurrent use.
+func (h *ManagedHistoryStore) IngestWithGenerationAndHealth(device string, report *fleet.SampleReport, now time.Time, expectedGen uint64) (ManagedHistoryHealth, error) {
+	return h.ingest(device, report, now, true, expectedGen, true)
+}
+
+func (h *ManagedHistoryStore) ingest(device string, report *fleet.SampleReport, now time.Time, checkGen bool, expectedGen uint64, wantHealth bool) (ManagedHistoryHealth, error) {
 	if device == "" {
 		h.RecordRejected()
-		return errors.New("fleet history: device name is required")
+		return ManagedHistoryHealth{}, errors.New("fleet history: device name is required")
 	}
 	if report == nil {
 		h.RecordRejected()
-		return errors.New("fleet history: sample report is nil")
+		return ManagedHistoryHealth{}, errors.New("fleet history: sample report is nil")
 	}
 	if err := report.Validate(); err != nil {
 		h.RecordRejected()
-		return err
+		return ManagedHistoryHealth{}, err
 	}
 
 	nowUTC := now.UTC()
 	nowUnix := nowUTC.Unix()
 	if nowUnix < 0 {
 		h.RecordRejected()
-		return errors.New("fleet history: receipt time precedes Unix epoch")
+		return ManagedHistoryHealth{}, errors.New("fleet history: receipt time precedes Unix epoch")
 	}
 
+	var waitStart time.Time
+	if h.onIngestLockWait != nil {
+		waitStart = time.Now()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.onIngestLockWait != nil {
+		h.onIngestLockWait(time.Since(waitStart))
+	}
 
 	if checkGen && h.deviceGen[device] != expectedGen {
 		h.rejectedReports++
-		return errors.New("sample report rejected: device history was forgotten")
+		return ManagedHistoryHealth{}, errors.New("sample report rejected: device history was forgotten")
 	}
 	if h.cfg.IntervalSeconds <= 0 {
 		h.rejectedReports++
-		return errors.New("fleet sample reporting is disabled on this hub")
+		return ManagedHistoryHealth{}, errors.New("fleet sample reporting is disabled on this hub")
 	}
 	interval := int64(h.cfg.IntervalSeconds)
 	slot := nowUnix / interval
@@ -648,25 +669,25 @@ func (h *ManagedHistoryStore) ingest(device string, report *fleet.SampleReport, 
 		if nowUnix < dev.latest.lastAcceptedUnix {
 			h.rejectedReports++
 			h.rateLimitedReports++
-			return errors.New("sample report rejected: hub wall clock stepped backwards behind last accepted sample")
+			return ManagedHistoryHealth{}, errors.New("sample report rejected: hub wall clock stepped backwards behind last accepted sample")
 		}
 		if dev.latest.lastIntervalSec == h.cfg.IntervalSeconds {
 			if slot <= dev.latest.lastAcceptedSlot {
 				h.rejectedReports++
 				h.rateLimitedReports++
-				return errors.New("sample report rate limited: already accepted a report in this UTC interval")
+				return ManagedHistoryHealth{}, errors.New("sample report rate limited: already accepted a report in this UTC interval")
 			}
 		} else {
 			prevSlotInNew := dev.latest.lastAcceptedUnix / interval
 			if slot <= prevSlotInNew {
 				h.rejectedReports++
 				h.rateLimitedReports++
-				return errors.New("sample report rate limited: already accepted a report in this UTC interval")
+				return ManagedHistoryHealth{}, errors.New("sample report rate limited: already accepted a report in this UTC interval")
 			}
 			if nowUnix == dev.latest.lastAcceptedUnix {
 				h.rejectedReports++
 				h.rateLimitedReports++
-				return errors.New("sample report rate limited: already accepted a report in this UTC interval")
+				return ManagedHistoryHealth{}, errors.New("sample report rate limited: already accepted a report in this UTC interval")
 			}
 		}
 	}
@@ -745,7 +766,10 @@ func (h *ManagedHistoryStore) ingest(device string, report *fleet.SampleReport, 
 	h.refreshLatestChargeLocked(dev)
 	h.totalAccountedBytes += h.deviceAccountedBytesLocked(dev) - beforeBytes
 	h.enforceDeviceAndHubBudgetLocked(dev, nowUTC)
-	return nil
+	if !wantHealth {
+		return ManagedHistoryHealth{}, nil
+	}
+	return h.healthSnapshotLocked(nowUTC), nil
 }
 
 func (h *ManagedHistoryStore) ensureDeviceLocked(name string) *historyDevice {
@@ -781,6 +805,7 @@ func (h *ManagedHistoryStore) FenceForgetDevice(name string) {
 			h.totalAccountedBytes = 0
 		}
 		delete(h.devices, name)
+		delete(h.evictedDevices, name)
 	}
 	for key, fail := range h.corruptRecords {
 		if fail.Name == name {
@@ -1342,7 +1367,10 @@ func (h *ManagedHistoryStore) HealthSnapshot(now time.Time) ManagedHistoryHealth
 	nowUTC := now.UTC()
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.healthSnapshotLocked(nowUTC)
+}
 
+func (h *ManagedHistoryStore) healthSnapshotLocked(nowUTC time.Time) ManagedHistoryHealth {
 	health := ManagedHistoryHealth{
 		CheckpointFailed:          h.checkpointFailed,
 		LastCheckpointError:       h.lastCheckpointErr,
@@ -1588,6 +1616,10 @@ func (h *ManagedHistoryStore) evictDeviceToBudgetLocked(dev *historyDevice, limi
 			break
 		}
 		dev.evictedByCap = true
+		if h.evictedDevices == nil {
+			h.evictedDevices = make(map[string]*historyDevice)
+		}
+		h.evictedDevices[dev.name] = dev
 		if lastCutoff.After(dev.evictedCutoff) {
 			dev.evictedCutoff = lastCutoff
 		}
@@ -1763,7 +1795,7 @@ func (h *ManagedHistoryStore) hasCapacityPressureLocked(now time.Time) bool {
 	if h.hubEvictedByCap && h.hubEvictedCutoff.After(horizonStart) {
 		return true
 	}
-	for _, dev := range h.devices {
+	for _, dev := range h.evictedDevices {
 		if dev.evictedByCap && dev.evictedCutoff.After(horizonStart) {
 			return true
 		}
@@ -1804,7 +1836,7 @@ func (h *ManagedHistoryStore) effectiveRetentionLocked(now time.Time) time.Durat
 			minEff = eff
 		}
 	}
-	for _, dev := range h.devices {
+	for _, dev := range h.evictedDevices {
 		eff, pressured := h.deviceEffectiveRetentionLocked(dev, now)
 		if pressured && eff < minEff {
 			minEff = eff
@@ -1828,9 +1860,10 @@ func (h *ManagedHistoryStore) QueryLatest(scope FleetDeviceScope, meta map[strin
 		}
 	}
 	nowUTC := now.UTC()
+	storeNames := preallocStoreNames(filter.Device, meta)
 
 	h.mu.Lock()
-	storeNames := h.snapshotDeviceNamesLocked(filter.Device)
+	storeNames = h.appendDeviceNamesLocked(storeNames, filter.Device)
 	h.mu.Unlock()
 
 	names := matchingAuthorizedDevices(scope, meta, storeNames, HistorySeriesQuery{
@@ -2040,11 +2073,24 @@ func (h *ManagedHistoryStore) prepareSeriesPlan(scope FleetDeviceScope, meta map
 		until = nowUTC
 	}
 
+	storeNames := preallocStoreNames(query.Device, meta)
+
 	h.mu.Lock()
+	var holdStart time.Time
+	if h.onQueryLockHold != nil {
+		holdStart = time.Now()
+	}
 	configuredRetention := h.configuredRetentionLocked()
 	intervalSec := h.cfg.IntervalSeconds
-	storeNames := h.snapshotDeviceNamesLocked(query.Device)
+	storeNames = h.appendDeviceNamesLocked(storeNames, query.Device)
+	var holdElapsed time.Duration
+	if h.onQueryLockHold != nil {
+		holdElapsed = time.Since(holdStart)
+	}
 	h.mu.Unlock()
+	if h.onQueryLockHold != nil {
+		h.onQueryLockHold("prepare", holdElapsed)
+	}
 
 	from := query.From.UTC()
 	if query.From.IsZero() {
@@ -2360,21 +2406,24 @@ func (h *ManagedHistoryStore) queryStorageSlice(
 	}
 }
 
-func (h *ManagedHistoryStore) snapshotDeviceNamesLocked(device string) []string {
+func preallocStoreNames(device string, meta map[string]HistoryDeviceMeta) []string {
+	if device != "" {
+		return make([]string, 0, 1)
+	}
+	return make([]string, 0, len(meta)+16)
+}
+
+func (h *ManagedHistoryStore) appendDeviceNamesLocked(dst []string, device string) []string {
 	if device != "" {
 		if _, ok := h.devices[device]; ok {
-			return []string{device}
+			return append(dst, device)
 		}
-		return nil
+		return dst
 	}
-	if len(h.devices) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(h.devices))
 	for name := range h.devices {
-		out = append(out, name)
+		dst = append(dst, name)
 	}
-	return out
+	return dst
 }
 
 func deviceHasLabels(devLabels, want map[string]string) bool {
@@ -2435,6 +2484,10 @@ func (h *ManagedHistoryStore) seriesPresentFiguresSliced(names []string) []fleet
 	for start := 0; start < len(names); start += historyQuerySliceDevices {
 		end := min(start+historyQuerySliceDevices, len(names))
 		h.mu.Lock()
+		var holdStart time.Time
+		if h.onQueryLockHold != nil {
+			holdStart = time.Now()
+		}
 		for _, name := range names[start:end] {
 			dev := h.devices[name]
 			if dev == nil {
@@ -2446,7 +2499,14 @@ func (h *ManagedHistoryStore) seriesPresentFiguresSliced(names []string) []fleet
 				}
 			}
 		}
+		var holdElapsed time.Duration
+		if h.onQueryLockHold != nil {
+			holdElapsed = time.Since(holdStart)
+		}
 		h.mu.Unlock()
+		if h.onQueryLockHold != nil {
+			h.onQueryLockHold("present", holdElapsed)
+		}
 	}
 	out := make([]fleet.SampleFigureSpec, 0, len(historyFigureSpecs))
 	for i := range historyFigureSpecs {
@@ -2671,6 +2731,10 @@ func (h *ManagedHistoryStore) setSlotMinutesSliced(names []string, clippedFrom t
 	for start := 0; start < len(names); start += historyQuerySliceDevices {
 		end := min(start+historyQuerySliceDevices, len(names))
 		h.mu.Lock()
+		var holdStart time.Time
+		if h.onQueryLockHold != nil {
+			holdStart = time.Now()
+		}
 		for _, name := range names[start:end] {
 			dev := h.devices[name]
 			if dev == nil {
@@ -2686,7 +2750,14 @@ func (h *ManagedHistoryStore) setSlotMinutesSliced(names []string, clippedFrom t
 				maxSec = max(maxSec, dev.latest.earlierIntervalSec)
 			}
 		}
+		var holdElapsed time.Duration
+		if h.onQueryLockHold != nil {
+			holdElapsed = time.Since(holdStart)
+		}
 		h.mu.Unlock()
+		if h.onQueryLockHold != nil {
+			h.onQueryLockHold("slot", holdElapsed)
+		}
 	}
 	if maxSec <= 0 {
 		return 1
@@ -2950,9 +3021,14 @@ func (h *ManagedHistoryStore) buildReducedBucketsOnePassSliced(
 
 	for start := 0; start < len(names); start += historyQuerySliceDevices {
 		end := min(start+historyQuerySliceDevices, len(names))
+		var holdElapsed time.Duration
 		func() {
 			h.mu.Lock()
 			defer h.mu.Unlock()
+			var holdStart time.Time
+			if h.onQueryLockHold != nil {
+				holdStart = time.Now()
+			}
 			for _, name := range names[start:end] {
 				dev := h.devices[name]
 				if dev == nil {
@@ -3122,7 +3198,13 @@ func (h *ManagedHistoryStore) buildReducedBucketsOnePassSliced(
 				}
 				flushPeriod()
 			}
+			if h.onQueryLockHold != nil {
+				holdElapsed = time.Since(holdStart)
+			}
 		}()
+		if h.onQueryLockHold != nil {
+			h.onQueryLockHold("fold", holdElapsed)
+		}
 		if h.afterQuerySlice != nil && end < len(names) {
 			h.afterQuerySlice("series", start/historyQuerySliceDevices)
 		}

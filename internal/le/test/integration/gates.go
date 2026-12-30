@@ -319,11 +319,13 @@ func Table() []Action {
 			Verb: "stress-fleet",
 			Does: doesRun,
 			Argv: fixed(goTool, "test", "-tags", "ze_core fleetperf", "-count=1",
-				"-timeout", "300s", "./cmd/ze/hub/",
-				"-run", "TestFleetManyClientsPerf", "-v"),
-			Summary: "stress a hub with 2,000 managed clients",
-			Why: "2,000 managed clients holding simultaneous sessions against a real hub listener. Evidence tier: the" +
-				" `fleetperf` build tag keeps it out of ze-precommit-verify (R-6)",
+				"-timeout", "300s", "./cmd/ze/hub/", "./internal/component/managed/hub/",
+				"-run", "^(TestFleetManyClientsPerf|TestFleetHistorySetQueryCost)$", "-v"),
+			Summary: "stress hub with 2,000 clients and 4,096-device queries",
+			Why: "2,000 managed clients holding simultaneous sessions against a real hub listener" +
+				" plus TestFleetHistorySetQueryCost across 4,096 devices with 1 week of history under" +
+				" concurrent sample arrival. Evidence tier: the `fleetperf` build tag keeps both" +
+				" out of ze-precommit-verify (R-6)",
 		},
 		// ── Live ─────────────────────────────────────────────────────────
 		{

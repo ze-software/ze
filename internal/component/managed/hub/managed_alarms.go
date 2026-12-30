@@ -872,8 +872,19 @@ func (s *ManagedAlarmStore) applyConfigStateLocked(dev *alarmDevice, diverged bo
 // qualification while preserving any already-open occurrence. Safe for
 // concurrent use.
 func (s *ManagedAlarmStore) OnSampleReport(name string, report fleet.SampleReport, receivedAt time.Time) {
-	if name == "" {
+	if !s.onSampleReportBuiltIn(name, report, receivedAt) {
 		return
+	}
+	at := receivedAt.UTC()
+	if at.IsZero() {
+		at = s.currentTime()
+	}
+	s.evaluateExternalKindsAt(at)
+}
+
+func (s *ManagedAlarmStore) onSampleReportBuiltIn(name string, report fleet.SampleReport, receivedAt time.Time) bool {
+	if name == "" {
+		return false
 	}
 	at := receivedAt.UTC()
 	if at.IsZero() {
@@ -889,16 +900,20 @@ func (s *ManagedAlarmStore) OnSampleReport(name string, report fleet.SampleRepor
 	dev := s.devices[name]
 	if dev == nil {
 		s.mu.Unlock()
-		return
+		return false
 	}
 	if !dev.connected {
 		s.mu.Unlock()
-		return
+		return false
 	}
 	if !dev.connectedSince.IsZero() && at.Before(dev.connectedSince) {
 		s.mu.Unlock()
-		return
+		return false
 	}
+
+	wasCPU := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectCPU}] != nil
+	wasMem := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectMemory}] != nil
+	wasStor := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectStorage}] != nil
 
 	dev.latestSamples = vals
 	dev.latestSampleAt = at
@@ -920,9 +935,13 @@ func (s *ManagedAlarmStore) OnSampleReport(name string, report fleet.SampleRepor
 	} else {
 		delete(dev.resourceQualifySince, alarmResourceSubjectStorage)
 	}
+
+	nowCPU := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectCPU}] != nil
+	nowMem := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectMemory}] != nil
+	nowStor := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectStorage}] != nil
 	s.mu.Unlock()
 
-	s.evaluateExternalKindsAt(at)
+	return wasCPU != nowCPU || wasMem != nowMem || wasStor != nowStor
 }
 
 func ratioPercentFromSamples(vals map[string]float64, usedKey, totalKey string) (float64, bool) {
@@ -1063,13 +1082,35 @@ func (s *ManagedAlarmStore) evaluateSoftwareBehindLocked(at time.Time) {
 func (s *ManagedAlarmStore) OnHistoryHealth(health ManagedHistoryHealth) {
 	now := s.currentTime()
 	s.mu.Lock()
-	s.applyHistoryHealthLocked(&health, now)
+	changed := s.applyHistoryHealthLocked(&health, now)
 	s.mu.Unlock()
 
-	s.evaluateExternalKindsAt(now)
+	if changed {
+		s.evaluateExternalKindsAt(now)
+	}
 }
 
-func (s *ManagedAlarmStore) applyHistoryHealthLocked(health *ManagedHistoryHealth, at time.Time) {
+func historyHealthChanged(prev, next *ManagedHistoryHealth) bool {
+	if prev == nil {
+		return true
+	}
+	if next.CapacityPressure {
+		return true
+	}
+	if prev.CapacityPressure != next.CapacityPressure {
+		return true
+	}
+	if prev.CheckpointFailed != next.CheckpointFailed {
+		return true
+	}
+	if prev.EffectiveRetentionSeconds != next.EffectiveRetentionSeconds {
+		return true
+	}
+	return !slices.Equal(prev.CorruptRecords, next.CorruptRecords)
+}
+
+func (s *ManagedAlarmStore) applyHistoryHealthLocked(health *ManagedHistoryHealth, at time.Time) bool {
+	changed := historyHealthChanged(s.historyHealth, health)
 	cp := *health
 	cp.CorruptRecords = slices.Clone(health.CorruptRecords)
 	s.historyHealth = &cp
@@ -1077,7 +1118,7 @@ func (s *ManagedAlarmStore) applyHistoryHealthLocked(health *ManagedHistoryHealt
 	key := alarmKey{kind: AlarmKindHistoryFull}
 	if !health.CapacityPressure {
 		s.closeHubOccurrenceLocked(key, at)
-		return
+		return changed
 	}
 
 	var tb textbuf.Buffer
@@ -1092,6 +1133,7 @@ func (s *ManagedAlarmStore) applyHistoryHealthLocked(health *ManagedHistoryHealt
 		Str(" effective-retention-seconds=").Int(health.EffectiveRetentionSeconds).
 		Str(" configured-retention-days=").Int(int64(health.ConfiguredRetentionDays)).String()
 	s.openHubOccurrenceLocked(key, AlarmSeverityWarning, summary, detail, at)
+	return changed
 }
 
 // EvaluateExternalKinds invokes every registered AlarmKindSpec carrying a

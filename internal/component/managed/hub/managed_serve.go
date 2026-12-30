@@ -1927,20 +1927,31 @@ func (s *ManagedServer) recordSampleReport(name string, mc *rpc.MuxConn, report 
 	if s.beforeSampleIngest != nil {
 		s.beforeSampleIngest(name)
 	}
-	if err := s.history.IngestWithGeneration(name, report, receivedAt, expectedGen); err != nil {
+	var health ManagedHistoryHealth
+	if s.alarms != nil {
+		var err error
+		health, err = s.history.IngestWithGenerationAndHealth(name, report, receivedAt, expectedGen)
+		if err != nil {
+			return err
+		}
+	} else if err := s.history.IngestWithGeneration(name, report, receivedAt, expectedGen); err != nil {
 		return err
 	}
 	if s.afterSampleIngest != nil {
 		s.afterSampleIngest(name)
 	}
 	if s.alarms != nil {
+		var evalExternal bool
 		s.mu.Lock()
 		device = s.visibleDeviceLocked(name)
 		if device != nil && device.declared && device.conn == mc {
-			s.alarms.OnSampleReport(name, *report, receivedAt)
+			evalExternal = s.alarms.onSampleReportBuiltIn(name, *report, receivedAt)
 		}
 		s.mu.Unlock()
-		s.alarms.OnHistoryHealth(s.history.HealthSnapshot(receivedAt))
+		if evalExternal {
+			s.alarms.evaluateExternalKindsAt(receivedAt)
+		}
+		s.alarms.OnHistoryHealth(health)
 	}
 	return nil
 }

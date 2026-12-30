@@ -1949,7 +1949,7 @@ native integration actions supply the required build tags:
 | Command | Test | Tag | What it drives |
 |---------|------|-----|----------------|
 | `./le test integration stress-web` | `TestWebConcurrentEditStress` | `stress` | Concurrent editor sessions mutate and commit one config under the race detector |
-| `./le test integration stress-fleet` | `TestFleetManyClientsPerf` | `fleetperf` | 2,000 managed clients authenticate, synchronize, and hold simultaneous sessions against the real listener |
+| `./le test integration stress-fleet` | `TestFleetManyClientsPerf`, `TestFleetHistorySetQueryCost` | `fleetperf` | 2,000 managed clients hold simultaneous sessions (`TestFleetManyClientsPerf`), and a 4,096-device 1-week history store serves two concurrent estate set-query streams alongside arriving sample reports (`TestFleetHistorySetQueryCost`) |
 <!-- source: internal/le/test/integration/gates.go -- Table -->
 
 The BGP route stress harness is a native integration action. It creates two
@@ -6655,7 +6655,8 @@ connection, receipt and UPDATE ID. The expiry scenario waits for authoritative
 absence caused by the advertised 45-second GR timer, rather than a sleep.
 
 A session that comes up while a route is selected for it receives that route
-and End-of-RIB in either order, because the marker waits for no process
+and End-of-RIB in either order: the marker waits for the routes that were owed when
+the session came up, not for a route that is selected after that
 ([what the marker orders](architecture/behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
 In the expiry scenarios the observer therefore requires exactly those two UPDATEs
 from the control session and the reconnected source, and refuses any other route,

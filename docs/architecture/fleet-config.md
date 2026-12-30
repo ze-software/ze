@@ -1310,7 +1310,7 @@ malformed payloads, replaced sessions, or backwards hub wall-clock steps.
   `IngestWithGeneration` (rejecting any sample whose generation was fenced while
   waiting), and re-validates the session under `ManagedServer.mu` before
   evaluating alarms. `QueryLatest`, `QuerySeries`, and `QueryStorage` acquire
-  and release `ManagedHistoryStore.mu` in 32-device slices (waiting samples
+  and release `ManagedHistoryStore.mu` in 8-device slices (waiting samples
   proceed between slices, mid-query forgotten devices count as missing, and
   serialized size checks run outside the lock). Across all command surfaces,
   `ManagedHistorySeries` bounds set queries (no device filter) to at most 2

@@ -1033,6 +1033,33 @@ Known limits of set totals (L-1 to L-6) and single-device charts (R-3):
 <!-- source: internal/component/managed/hub/managed_history.go -- QuerySeries, buildReducedBucketsOnePassSliced -->
 <!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleSeries, applySeriesLimit -->
 
+#### Set-query concurrency and measured dashboard capacity
+
+Across all command and web surfaces, the hub admits at most two set queries (no
+`| limit device`) at once, queues up to ten initial waiters for up to 5 seconds,
+and limits any single authenticated account (plus all anonymous callers as one
+shared account) to one running and three waiting queries. When all slots are
+occupied or an account hits its queue limit, the hub fails with `"the hub is
+busy with other history queries"` and tells callers to ask again in 10 seconds.
+Unfiltered queries across multiple figures yield their slot and requeue between
+figures without counting against the waiting caps or busy timeout once
+admitted.
+
+Measured on Thomas's 16-core Mac (`./le test integration stress-fleet`,
+`TestFleetHistorySetQueryCost`, 4,096 devices with 4 labels each and 1 full week
+of 1-minute history): one reduced week-long estate query holds
+`ManagedHistoryStore.mu` for `305.8 ms` in total in slices of at most
+`1.18 ms`, holds `ManagedServer.mu` for `0.62 ms` to copy device metadata, and
+allocates `1.70 MiB` (`1,787,664 B`). With two estate-query streams running
+concurrently against `5,205` arriving sample reports over `6.26 s`, arriving
+samples waited at most `8.02 ms` for the store lock, server-lock probes waited
+at most `0.57 ms`, and the hub answered `191.8` set queries per minute. At three
+set queries per estate or group dashboard refreshing no faster than every
+60 seconds, that throughput sustains up to `63` concurrently open estate/group
+dashboards (above the 50 queries/minute / 16-dashboard design floor).
+<!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistorySeries, historySetQueryMaxRunning, historySetQueryWaitTimeout -->
+<!-- source: internal/component/managed/hub/managed_history_perf_test.go -- TestFleetHistorySetQueryCost -->
+
 ### Centralized Fleet Audit Log
 
 The hub records fleet lifecycle events in an append-only, bounded audit log
