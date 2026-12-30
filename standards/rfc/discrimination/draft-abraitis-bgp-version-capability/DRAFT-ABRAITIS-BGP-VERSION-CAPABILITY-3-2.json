@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverDefaultIsNotABlanketRefusal",
     "unit-sha": "0729b5c603e1772a",
     "claim-sha": "98a3f73c1a0a5203",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/softver/softver.go::extractSoftverCapabilities",
-    "producer-sha": "df6256e764f50d5a",
-    "break": "body of extractSoftverCapabilities replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/softver/softver.go::parseSoftverSetting",
+    "producer-sha": "49c2005dde0dbbb9",
+    "break": "line 220: \"mode != modeDisable \u0026\u0026 mode != modeRefuse\" -\u003e \"mode == \\\"enable\\\"\""
   },
   {
     "rid": "DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY-3-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverDefaultsToDisabled",
     "unit-sha": "7ad5cf84845e5c7f",
     "claim-sha": "82aff66d8041c744",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/softver/softver.go::extractSoftverCapabilities",
-    "producer-sha": "df6256e764f50d5a",
-    "break": "body of extractSoftverCapabilities replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/softver/softver.go::extractSoftverCapabilitiesFromSubtree",
+    "producer-sha": "6fca58129a22a9d4",
+    "break": "line 357: \"if !exists {\" -\u003e \"if !exists \u0026\u0026 false {\""
   }
 ]

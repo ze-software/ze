@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/capability/draft_abraitis_bgp_version_capability_softver_test.go::TestSoftwareVersionCapabilityIsRecordedForDisplay",
     "unit-sha": "cfb76742e83a6b6d",
     "claim-sha": "6bbfaf8b2937b399",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "bf8ad8b92c72f5b7",
+    "break": "line 231: \"neg.peerCodes[c.Code()] = true\" -\u003e \"neg.peerCodes[c.Code()] = c.Code() != codeSoftwareVersion\""
   }
 ]
