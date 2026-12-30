@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc6996_remove_private_test.go::TestRFC6996ExportRemovesPrivateUseASNsFromASPath",
     "unit-sha": "1cd0fdb6aefa57d4",
     "claim-sha": "61e0a12744a1ee4f",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/aspath_edit.go::rewriteASPathRemovePrivate",
-    "producer-sha": "74772b49c30c698d",
-    "break": "body of rewriteASPathRemovePrivate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/aspath_edit.go::isRFC6996PrivateASN",
+    "producer-sha": "ade798ba138ec36c",
+    "break": "line 404: \"(asn \u003e= 4200000000 \u0026\u0026 asn \u003c= 4294967294)\" -\u003e \"false\""
   },
   {
     "rid": "RFC6996-4-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/rfc6996_remove_private_test.go::TestRFC6996StripKeepsAS4PathASNsOutsideThePrivateUseRanges",
     "unit-sha": "d09eeb18e5f8abee",
     "claim-sha": "640c735de491cf82",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/aspath_edit.go::isRFC6996PrivateASN",
     "producer-sha": "ade798ba138ec36c",
-    "break": "body of isRFC6996PrivateASN replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 404: \"asn \u003c= 65534\" -\u003e \"asn \u003c= 65535\""
   },
   {
     "rid": "RFC6996-4-1",
@@ -82,9 +82,9 @@
     "unit": "internal/component/bgp/reactor/rfc6996_remove_private_test.go::TestRFC6996StripRemovesPrivateUseASNsFromAS4Path",
     "unit-sha": "4aee5574cafd08d0",
     "claim-sha": "44657fda87e3615c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/aspath_edit.go::isRFC6996PrivateASN",
     "producer-sha": "ade798ba138ec36c",
-    "break": "body of isRFC6996PrivateASN replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 404: \"(asn \u003e= 4200000000 \u0026\u0026 asn \u003c= 4294967294)\" -\u003e \"false\""
   }
 ]
