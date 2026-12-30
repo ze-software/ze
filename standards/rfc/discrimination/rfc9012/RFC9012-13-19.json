@@ -27,10 +27,10 @@
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved",
     "unit-sha": "3ff984d7e19a03c4",
     "claim-sha": "d02014d5f046d2ce",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/tunnel_encap.go::WriteTo",
-    "producer-sha": "0ae017dcddbdf116",
-    "break": "body of WriteTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/tunnel_encap.go::ParseTunnelEncap",
+    "producer-sha": "83a97e8d9f578b91",
+    "break": "line 52: \"copy(value, data[tunnelTLVHeaderLen:tunnelTLVHeaderLen+length])\" -\u003e \"copy(value, data[tunnelTLVHeaderLen:tunnelTLVHeaderLen+length]); if tunnelType == 15 \u0026\u0026 len(value) \u003e= 2 \u0026\u0026 value[0] == 1 \u0026\u0026 len(value) \u003e= 2+int(value[1]) { clear(value[2 : 2+int(value[1])]) }\""
   },
   {
     "rid": "RFC9012-13-19",
@@ -38,9 +38,9 @@
     "unit": "internal/core/bgp/attribute/rfc9012_test.go::TestRFC9012MeaninglessSubTLVIgnoredNotRemoved",
     "unit-sha": "3ff984d7e19a03c4",
     "claim-sha": "17c73768fbe47060",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/tunnel_encap.go::WriteTo",
-    "producer-sha": "0ae017dcddbdf116",
-    "break": "body of WriteTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/tunnel_encap.go::Len",
+    "producer-sha": "ccc861729b1100ad",
+    "break": "line 72: \"n += tunnelTLVHeaderLen + len(te.TLVs[i].Value)\" -\u003e \"if te.TLVs[i].TunnelType == 15 { te.TLVs[i].Value = []byte{0, 0, 0, 0} }; n += tunnelTLVHeaderLen + len(te.TLVs[i].Value)\""
   }
 ]

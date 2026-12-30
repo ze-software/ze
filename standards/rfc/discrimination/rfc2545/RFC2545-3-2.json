@@ -111,17 +111,6 @@
   },
   {
     "rid": "RFC2545-3-2",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestAPIBatchRefusesUnusableIPv6NextHop",
-    "unit-sha": "d15ba711c95c3b44",
-    "claim-sha": "0c1c6d50848f3509",
-    "route": "mutant",
-    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceOutcome",
-    "producer-sha": "86923c2c50471498",
-    "break": "line 2225: \"if err := message.ValidateFamilyNextHop(batch.Family, facts.nextHop, netip.Addr{}); err != nil {\" -\u003e \"if err := message.ErrUnicastNextHopUnusable; err != nil {\""
-  },
-  {
-    "rid": "RFC2545-3-2",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestAPIBatchRefusesUnusableIPv6NextHop",
     "unit-sha": "d15ba711c95c3b44",
@@ -130,6 +119,17 @@
     "producer": "internal/component/bgp/message/update_build.go::ValidateMPNextHop",
     "producer-sha": "56c8ec700c165186",
     "break": "line 450: \"if !slices.Contains(profile.Lengths, octets) {\" -\u003e \"if octets == 4 { return nil }; if !slices.Contains(profile.Lengths, octets) {\""
+  },
+  {
+    "rid": "RFC2545-3-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestAPIBatchRefusesUnusableIPv6NextHop",
+    "unit-sha": "d15ba711c95c3b44",
+    "claim-sha": "0c1c6d50848f3509",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceOutcome",
+    "producer-sha": "86923c2c50471498",
+    "break": "line 2239: \"if err := message.ValidateFamilyNextHop(batch.Family, facts.nextHop, netip.Addr{}); err != nil {\" -\u003e \"if err := message.ErrUnicastNextHopUnusable; err != nil {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -292,9 +292,9 @@
     "unit-sha": "4c1734e43fbc1d5d",
     "claim-sha": "f732aaaeded8036d",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/link_scope.go::linkLocalNextHop",
-    "producer-sha": "856f237f52f5eac1",
-    "break": "line 321: \"return configured\" -\u003e \"return netip.Addr{}\"",
+    "producer": "internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo",
+    "producer-sha": "9ae401765f3b7014",
+    "break": "line 216: \"buf[off+3] = byte(nhLen)\" -\u003e \"if nhLen == 32 { buf[off+3] = 16 } else { buf[off+3] = byte(nhLen) }\"",
     "citation": "1:raw:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:005E02:000000474001010040020040050400000064800E3600020120FD000000000000000000000000000002FE800000000000000000000000000001008020010DB8000100000000000000000001"
   },
   {
