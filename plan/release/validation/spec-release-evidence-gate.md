@@ -229,19 +229,20 @@ Run in this order (fast/no-infra first, slow/heavy last):
 | 10 | live | `ze-live-test` | Docker+internet |
 
 The real-VPP category `vpp-deployment` (`./le test deployment vpp`), row 10 of
-this table until 2026-11-28, is not a first-release category: VPP is
-post-release (owner, 2026-11-28, voice-transcribed: "VPP is for post-release",
-"we do not have the time to complete VPP before the release"), so no real-VPP
-evidence holds the first release. The release that ships Ze's VPP adds it back
-to this matrix and to the stable set of `spec-release-distribution.md`
-together, owed by former AC-23 of `spec-vpp-embedded-runtime` (now owned by
+this table until 2026-11-28 (`"VPP is for post-release"`, `"we do not have the
+time to complete VPP before the release"`), was deferred under the 2026-11-28
+post-release ruling; `3c5ba4d6da` (2026-12-30, `ai/META-DECISIONS.md`)
+superseded that deferral so VPP is supported in the first release alongside
+the Linux kernel dataplane, and `vpp-deployment` belongs in first-release
+evidence (re-admission to this matrix and `spec-release-distribution.md` is
+tracked by former AC-23 of `spec-vpp-embedded-runtime`, now owned by
 `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`).
 
 The `vpp` functional suite (`./le test vpp`, the VPP stub suite of the
-`internal/le/test/functional/suites.go` table) left row 7 on the same day for
-the same reason: `functional-extra` in the first release runs `static`,
-`traffic` and `l2tp-wire` only. The same AC-23 puts the `vpp` suite back into
-`functional-extra` for the release that ships Ze's VPP.
+`internal/le/test/functional/suites.go` table) left row 7 on 2026-11-28 for
+that same superseded deferral, leaving `functional-extra` with `static`,
+`traffic` and `l2tp-wire`. The same AC-23 tracks putting the `vpp` suite back
+into `functional-extra` for the first release (`3c5ba4d6da`, 2026-12-30).
 
 ### Phase 1: Native matrix wiring
 
@@ -354,9 +355,10 @@ Additional post-wave corrections:
   fold in the new
   functional `.ci` (as112-dot/doh, exabgp-bridge-internal, mcp-get-sse,
   test/traffic 020-026) via their existing category targets. This row also
-  named `./le test deployment vpp-iface` until 2026-11-28; that real-VPP run is
-  real-VPP run is post-release with the `vpp-deployment` category (formerly AC-22
-  and AC-23 of `spec-vpp-embedded-runtime`, now owned by
+  named `./le test deployment vpp-iface` until 2026-11-28; that real-VPP run was
+  deferred under the 2026-11-28 ruling (superseded on 2026-12-30 by `3c5ba4d6da`,
+  so VPP is supported in the first release) under `vpp-deployment` (formerly AC-22
+  and AC-23 of `spec-vpp-embedded-runtime`, re-admission owned by
   `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`).
 
 Remaining work: restore the native matrix composition without changing the
