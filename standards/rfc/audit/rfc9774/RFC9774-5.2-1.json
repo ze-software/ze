@@ -1,13 +1,13 @@
 {
-  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9774 Section 5.2: the implementation MUST be configured to truncate the AS_PATH after the right-most instance of the desired origin AS for the aggregate. 64cfbe2ee4 (lint) only changed helpers and literals in rfc4271_aggregate_test.go: insertSelectedRoute lost its constant localAS argument (now aggTestLocalAS = 65000, the value every caller passed), lastChangeFor iterates with slices.Backward, and the AS_SET path is built as one literal with the same bytes. TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS still proves: without brief-origin-as the shared trailing 65030 is kept; brief-origin-as 65010 truncates to [65010,65020,65010] with ATOMIC_AGGREGATE on BestChange and the dispatched command, stable when p2 withdraws; the local AS yields an empty AS_PATH; an absent origin AS or one behind an AS_SET suppresses aggregation. Verdict remains enforced.",
+  "note": "Independent re-judgment against RFC 9774 Section 5.2 and Section 6.1 after commit ab5695fc31 updated omitted brief-origin-as to default to local AS origin. TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS in internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go exercises real config parsing, RIBManager, aggregateBriefASPath, BestChange wire attributes (decoded via decodeWireASPath4), and dispatched update text commands: brief-origin-as=65010 over contributors sharing [65010, 65020, 65010, 65030] truncates after the right-most 65010 to [65010, 65020, 65010] with ATOMIC_AGGREGATE and stays unchanged when p2 withdraws; explicit brief-origin-as=65000 and omitted brief-origin-as both originate from local AS 65000 with empty wire AS_PATH, ATOMIC_AGGREGATE, and no as-path on the peer command; absent brief-origin-as=65999 and 65020 behind an AS_SET boundary (stopped by parseASPath4ForAggregate) suppress aggregation. Both polarities carry mutant discrimination records on aggregateBriefASPath.",
   "requirement_sha": "d5a86b3fcfd3a01a",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS": "e7ea254da01e469f",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS#2": "e7ea254da01e469f"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS": "61fb4b876c634a3e",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS#2": "61fb4b876c634a3e"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS": "4b85eac3857a289a",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS#2": "4b85eac3857a289a"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS": "a7e0e4c4ce2ce0fe",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS#2": "a7e0e4c4ce2ce0fe"
   },
   "verdict": "enforced"
 }

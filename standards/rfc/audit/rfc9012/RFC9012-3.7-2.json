@@ -1,10 +1,10 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "dbb84631edd5f259",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChangeLocked": "6edcb5df187739ef",
     "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout": "f5585ad13f73f3ad",
     "internal/core/bgp/attribute/tunnel_encap.go::SubTLVs": "c2a120d98ccff785"
   },
-  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9012 Section 3.7: \"If included in a BGP UPDATE for any other address family, it MUST be ignored.\" Stale only because e78b5dc8b7 changed rib_bestchange.go::checkRouteBestChange to record multipath siblings and unrecorded elections. It adds no attribute-23 consumer; a search of internal/plugins/fib, internal/component/sysrib and the bgp-rib plugin finds no Tunnel Encapsulation reader, so no code interprets the Prefix-SID sub-TLV by address family. The {gap} owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Verdict remains unimplemented; guard keys retained.",
+  "note": "Independent re-judgment 2026-12-30. RFC 9012 Section 3.7 requires ignoring a Prefix-SID sub-TLV (Type 11) in any BGP UPDATE outside IPv4/IPv6 Labeled Unicast. Prior verdict went stale-unit because checkRouteBestChange in internal/component/bgp/plugins/rib/rib_bestchange.go was refactored into a thin wrapper delegating via electRoute to checkRouteBestChangeLocked (adding aggregation, VRF leaking, L3VPN PE, selection deferral, and forked batching). None of checkRouteBestChangeLocked, session_tunnel_encap.go::tunnelTLVLayout, or tunnel_encap.go::SubTLVs decodes sub-TLV Type 11 or reads AttrTunnelEncap for forwarding; entrySRv6SID reads path attribute code 40 (AttrPrefixSID), and no attribute-23 consumer exists in bgp-rib, sysrib, fib, mpls, or iface. The {gap} owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key updated from checkRouteBestChange to checkRouteBestChangeLocked.",
   "requirement_sha": "67155b9bc6553dff",
   "verdict": "unimplemented"
 }

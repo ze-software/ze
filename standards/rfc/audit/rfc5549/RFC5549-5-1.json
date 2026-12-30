@@ -1,11 +1,11 @@
 {
-  "note": "Forbidden: a route reflector changing the encoding of a next hop it passes along unchanged. Red on it: require.Equal(mpReach, attrs[14]) and the next-hop byte compare in TestReactorForwardRRPreservesExtendedNextHop, which reflects a 16-byte IPv6 next hop for IPv4 NLRI through the reactor forward path. Single-polarity marker on the row.",
+  "note": "Independent re-judgment for RFC 5549 Section 5 (superseded by RFC8950-5-1). Comment-only cleanup in TestReactorForwardRRPreservesExtendedNextHop left every assertion intact: reflecting an IPv4 unicast route carrying a 16-octet IPv6 next hop in MP_REACH_NLRI from an iBGP RR client to a non-client through reactorForwardRS confirms reflection via ORIGINATOR_ID and CLUSTER_LIST injection and asserts byte-identical MP_REACH_NLRI (attrs[14]) and next-hop octets (4:20), backed by a verified mutant record on internal/component/bgp/reactor/forward_next_hop.go applyEgressNextHopScope. The {single-polarity: positive} annotation matches the producers (applyNextHopWireForBase returns on nhModeNone, fwdReencodeMPAttributes keeps next-hop address form when NLRI framing differs, applyEgressNextHopScope handles RFC 2545 Section 3 link-local scope separately, and egressNextHopLacksExtendedNextHop withholds from incapable peers instead of altering encoding); note that rrForward shares one EncodingContext so fwdReencodeMPAttributes is not exercised by this unit.",
   "requirement_sha": "0da09b4f4a31922b",
   "tests": {
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop": "2645da313ae7191d"
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop": "8b12827315e3f8a0"
   },
   "units": {
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop": "36a17730ebd19e1b"
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop": "9be8c76c189a61ce"
   },
   "verdict": "enforced"
 }

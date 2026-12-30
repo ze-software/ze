@@ -1,18 +1,17 @@
 {
-  "code": {},
-  "note": "Re-judged 2026-09-30 after the R43 signature change (assertions unchanged, re-recorded red). TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref: BuildUnicast of an IPv6 route stating ORIGIN, and a bare route stating neither ORIGIN nor AS_PATH, on eBGP and iBGP, always carries MP_REACH_NLRI with ORIGIN and AS_PATH (genuine negative, R1b). BuildUnicast rail; CommitService/RIB-replay rails not driven.",
+  "note": "Re-judged after comment-only symbol-citation updates in internal/component/bgp/message/rfc4760_mp_reach_test.go (assertions unchanged). RFC 4760 Section 3 requires an UPDATE carrying MP_REACH_NLRI to also carry ORIGIN and AS_PATH in both eBGP and iBGP. Tx: TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref drives UpdateBuilder.BuildUnicast for IPv6 routes (both stated ORIGIN and bare params) on eBGP and iBGP and asserts MP_REACH_NLRI, ORIGIN, and AS_PATH on the wire (verified mutant breaks for both tags). Rx: TestRFC4760MPReachRequiresOriginAndASPath drives ValidateUpdateRFC7606Peer with hasNLRI=false and a well-formed non-empty IPv6 MP_REACH_NLRI, asserting RFC7606ActionNone when both are present and exact RFC7606ActionTreatAsWithdraw naming ORIGIN or AS_PATH when either is omitted.",
   "requirement_sha": "ade8a0848a8c0383",
   "tests": {
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref": "41df0097ff7ea03d",
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref#2": "41df0097ff7ea03d",
-    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath": "821790db4e6fa5dc",
-    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath#2": "821790db4e6fa5dc"
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath": "2197ef7782124199",
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath#2": "2197ef7782124199"
   },
   "units": {
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref": "ff7224da854ba9c2",
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref#2": "ff7224da854ba9c2",
-    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath": "dea6e5b17a79fb40",
-    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath#2": "dea6e5b17a79fb40"
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath": "f636e989f4d78a52",
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath#2": "f636e989f4d78a52"
   },
   "verdict": "enforced"
 }

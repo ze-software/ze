@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "dbb84631edd5f259"
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChangeLocked": "6edcb5df187739ef"
   },
-  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9012 Section 13: \"Sub-TLVs of this sort MUST be disregarded.\" Stale only because e78b5dc8b7 changed checkRouteBestChange (multipath sibling recording, unrecorded elections); it adds no encapsulation-header consumer, and none exists in fib, sysrib or the bgp-rib plugin. The {gap} owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Verdict remains unimplemented; guard key retained.",
+  "note": "Independent re-judgment 2026-12-30. RFC 9012 Section 13 requires disregarding sub-TLVs that are meaningless for the tunnel type carried in a Tunnel TLV (distinct from non-malformed receipt under RFC9012-13-18 and unchanged propagation under RFC9012-13-19). Prior verdict went stale-unit because checkRouteBestChange in internal/component/bgp/plugins/rib/rib_bestchange.go was refactored into a thin wrapper delegating via electRoute to checkRouteBestChangeLocked. No attribute-23 tunnel encapsulation consumer or tunnel-type-specific sub-TLV applicability check exists in checkRouteBestChangeLocked, bgp-rib, sysrib, fib, mpls, or iface. The {gap} owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key updated from checkRouteBestChange to checkRouteBestChangeLocked.",
   "requirement_sha": "6eb9e53c070a2d18",
   "verdict": "unimplemented"
 }

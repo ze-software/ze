@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "dbb84631edd5f259",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChangeLocked": "6edcb5df187739ef",
     "internal/core/bgp/attribute/tunnel_encap.go::SubTLVs": "c2a120d98ccff785"
   },
-  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9012 Section 4.2: \"In case of such a conflict, the information in the Router's MAC Extended Community MUST be used.\" Stale only because e78b5dc8b7 changed checkRouteBestChange (multipath sibling recording, unrecorded elections). No attribute-23 encapsulation consumer exists in fib, sysrib or the bgp-rib plugin to resolve a VXLAN/NVGRE sub-TLV MAC against the Router's MAC Extended Community. The {gap} owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Verdict remains unimplemented; guard keys retained.",
+  "note": "Independent re-judgment 2026-12-30. RFC 9012 Section 4.2 requires preferring the Router's MAC Extended Community when it conflicts with a router's MAC carried in a VXLAN or NVGRE Encapsulation sub-TLV. Prior verdict went stale-unit because checkRouteBestChange in internal/component/bgp/plugins/rib/rib_bestchange.go was refactored into a thin wrapper delegating via electRoute to checkRouteBestChangeLocked. Neither checkRouteBestChangeLocked nor tunnel_encap.go::SubTLVs nor any consumer in bgp-rib, sysrib, fib, mpls, or iface decodes VXLAN/NVGRE Encapsulation sub-TLVs or Router's MAC Extended Communities or implements MAC conflict precedence. The {gap} owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key updated from checkRouteBestChange to checkRouteBestChangeLocked.",
   "requirement_sha": "f487da5fee2161d6",
   "verdict": "unimplemented"
 }

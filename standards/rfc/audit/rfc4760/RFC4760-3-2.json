@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-10-24 (independent auditor, authored none of the change). RFC 4760 Section 3: \"If the Next Hop is allowed to be from more than one Network Layer protocol, the encoding of the Next Hop MUST provide a way to determine its Network Layer protocol.\" 238bdb62e9 (spec-refuse-instead-of-defaulting) changed nlri.NewINET to take an explicit has-path-id flag; the unit passes false where it passed path id 0, which already meant no ADD-PATH identifier, so the input, the route and every assertion are byte-for-byte the same (TestBuildRIBRouteUpdate_RefusesANextHopWithNoWireForm). The refusal of a next hop with no wire form and its accepting cases are unchanged. Verdict unchanged: enforced. Earlier judgement follows. The one multi-protocol case Ze encodes is IPv4 NLRI over an IPv4 or an IPv6 next hop (RFC 5549/8950), plus RD-prefixed VPN hops. (a) forbidden: an encoding whose Length of Next Hop does not tell which protocol the hop is, e.g. an IPv6 hop under AFI 1 written with length 4, or a zero-length field. (b) TestMPReachNextHopLengthCountsTheOctetsWritten asserts buf[3]==16 for \"ipv4 unicast over an ipv6 next hop\" and 4 for the IPv4 hop, and that the written span equals Len(); negatives: TestMPReachValidateNextHopsRefusesAnAddressWithNoWireForm (ErrUnencodableNextHop, nothing written), TestCommitRefusesAnAnnounceWhoseNextHopHasNoWireForm and TestBuildRIBRouteUpdate_RefusesANextHopWithNoWireForm (no UPDATE on the commit and RIB-replay rails), TestParseMPReachNLRI_InvalidNextHopLength (length 5 refused). Tag-prose note: TestParseMPReachNLRI claims the parser derives the family from the length, but its cases are AFI 2 only and assert counts, not the family.",
+  "note": "Re-judged after TestParseMPReachNLRI was strengthened. RFC 4760 Section 3 requires next-hop encoding to identify its Network Layer protocol whenever multiple protocols are allowed. Positive: internal/core/bgp/attribute/mpnlri_test.go TestParseMPReachNLRI now decodes AFI 1 SAFI 1 with 4-octet next hop to IPv4 192.0.2.1 and 16-octet next hop to IPv6 2001:db8::1 via NextHopProfile.DecodeNextHops; TestMPReachNextHopLengthCountsTheOctetsWritten and TestMPReachNLRI_WriteTo pin wire NH_Len across IPv4, IPv6, IPv4-over-IPv6, and VPN RD+IPv4/IPv6 forms; TestCommitVPNAnnounceCarriesTheRFC4364NextHop pins 12-octet RD+IPv4 through CommitService.Commit (verified mutant break). Negative: TestParseMPReachNLRI_InvalidNextHopLength refuses 5-octet length under AFI 1 with ErrInvalidNextHopLen; TestMPReachValidateNextHopsRefusesAnAddressWithNoWireForm, TestCommitRefusesAnAnnounceWhoseNextHopHasNoWireForm, and TestBuildRIBRouteUpdate_RefusesANextHopWithNoWireForm refuse zero netip.Addr across codec, commit, and RIB-replay rails (verified mutant breaks).",
   "requirement_sha": "328f6e02c6ab0927",
   "tests": {
     "internal/component/bgp/reactor/rfc4760_peer_rib_routes_nexthop_test.go::TestBuildRIBRouteUpdate_RefusesANextHopWithNoWireForm": "59564457cb10335f",
     "internal/component/bgp/rib/rfc4760_commit_nexthop_test.go::TestCommitRefusesAnAnnounceWhoseNextHopHasNoWireForm": "e95a22c6a645c4b7",
     "internal/component/bgp/rib/rfc4760_commit_nexthop_test.go::TestCommitVPNAnnounceCarriesTheRFC4364NextHop": "e95a22c6a645c4b7",
-    "internal/core/bgp/attribute/mpnlri_test.go::TestMPReachNLRI_WriteTo": "2d5c4702ca88dcc3",
-    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI": "2d5c4702ca88dcc3",
-    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI_InvalidNextHopLength": "2d5c4702ca88dcc3",
+    "internal/core/bgp/attribute/mpnlri_test.go::TestMPReachNLRI_WriteTo": "127fd9f11d250c12",
+    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI": "127fd9f11d250c12",
+    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI_InvalidNextHopLength": "127fd9f11d250c12",
     "internal/core/bgp/attribute/rfc4760_mpnlri_nexthop_wire_test.go::TestMPReachNextHopLengthCountsTheOctetsWritten": "bd147ba04b9bb229",
     "internal/core/bgp/attribute/rfc4760_mpnlri_nexthop_wire_test.go::TestMPReachValidateNextHopsRefusesAnAddressWithNoWireForm": "bd147ba04b9bb229"
   },
@@ -16,8 +16,8 @@
     "internal/component/bgp/rib/rfc4760_commit_nexthop_test.go::TestCommitRefusesAnAnnounceWhoseNextHopHasNoWireForm": "b70843ccf60a1782",
     "internal/component/bgp/rib/rfc4760_commit_nexthop_test.go::TestCommitVPNAnnounceCarriesTheRFC4364NextHop": "8db455227021d870",
     "internal/core/bgp/attribute/mpnlri_test.go::TestMPReachNLRI_WriteTo": "25748e2690ae75be",
-    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI": "f8a2e70b53e57961",
-    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI_InvalidNextHopLength": "7a3d2d2e2acca2ba",
+    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI": "557598a5bf71646d",
+    "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI_InvalidNextHopLength": "9bd142490cc5a5d1",
     "internal/core/bgp/attribute/rfc4760_mpnlri_nexthop_wire_test.go::TestMPReachNextHopLengthCountsTheOctetsWritten": "4d9d50563d47ebad",
     "internal/core/bgp/attribute/rfc4760_mpnlri_nexthop_wire_test.go::TestMPReachValidateNextHopsRefusesAnAddressWithNoWireForm": "f353248e1c90348b"
   },

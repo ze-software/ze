@@ -1,12 +1,16 @@
 {
-  "note": "Clause \"MUST be set to 0\": (a) forbidden: an MP_REACH_NLRI whose Reserved octet is non-zero on send, e.g. inherited from a pooled buffer. (b) rfc4760_reserved_test.go TestRFC4760ReservedIsWrittenNotInherited asserts buf[reserved]==0 over a 0xAA-poisoned buffer at a non-zero offset for six next-hop forms, and TestRFC4760ReservedSurvivesBufferReuse asserts 0 where the previous encode left 0x11; both go red if MPReachNLRI.WriteTo stops writing the octet. Single-polarity marker on the row: there is no non-zero form Ze could emit to reject.",
+  "note": "Re-judged after adding relay tests and removing single-polarity. RFC 4760 Section 3 requires the MP_REACH_NLRI Reserved octet to be set to 0 on send. Positive: internal/core/bgp/attribute/rfc4760_reserved_test.go TestRFC4760ReservedIsWrittenNotInherited and TestRFC4760ReservedSurvivesBufferReuse assert 0 at offset 4+NH_len over 0xAA-poisoned and reused buffers across six next-hop forms in MPReachNLRI.WriteTo (verified mutant breaks), supplemented by TestMPReachNLRI_WriteTo; internal/component/bgp/reactor/rfc4760_reserved_relay_test.go TestRFC4760RelayClearsReservedAfterNextHopRewrite asserts a relayed next-hop rewrite leaves with Reserved 0 from received Reserved 1. Negative: TestRFC4760RelayClearsReserved sends received Reserved 1 through all four session egress rails (raw, parsed, override, relay) and asserts exact wire output has Reserved 0 via clearMPReachReserved while keeping shared source bytes untouched.",
   "requirement_sha": "84e34e3fa72a90c7",
   "tests": {
-    "internal/core/bgp/attribute/mpnlri_test.go::TestMPReachNLRI_WriteTo": "2d5c4702ca88dcc3",
+    "internal/component/bgp/reactor/rfc4760_reserved_relay_test.go::TestRFC4760RelayClearsReserved": "d825bd28883ff55c",
+    "internal/component/bgp/reactor/rfc4760_reserved_relay_test.go::TestRFC4760RelayClearsReservedAfterNextHopRewrite": "d825bd28883ff55c",
+    "internal/core/bgp/attribute/mpnlri_test.go::TestMPReachNLRI_WriteTo": "127fd9f11d250c12",
     "internal/core/bgp/attribute/rfc4760_reserved_test.go::TestRFC4760ReservedIsWrittenNotInherited": "13ebce8c0ccb7616",
     "internal/core/bgp/attribute/rfc4760_reserved_test.go::TestRFC4760ReservedSurvivesBufferReuse": "13ebce8c0ccb7616"
   },
   "units": {
+    "internal/component/bgp/reactor/rfc4760_reserved_relay_test.go::TestRFC4760RelayClearsReserved": "ebd2e11ea776fba6",
+    "internal/component/bgp/reactor/rfc4760_reserved_relay_test.go::TestRFC4760RelayClearsReservedAfterNextHopRewrite": "3f6d74f627d86ec7",
     "internal/core/bgp/attribute/mpnlri_test.go::TestMPReachNLRI_WriteTo": "25748e2690ae75be",
     "internal/core/bgp/attribute/rfc4760_reserved_test.go::TestRFC4760ReservedIsWrittenNotInherited": "9bf8b55895aa3621",
     "internal/core/bgp/attribute/rfc4760_reserved_test.go::TestRFC4760ReservedSurvivesBufferReuse": "07b945d683fc4786"

@@ -1,15 +1,15 @@
 {
-  "note": "Judge 2026-09-30. TestRFC7311AIGPValueIsWholeTLVSet: + a value of two whole TLVs parses into exactly those two; - one, two or three trailing octets that do not form a TLV are refused. Forbidden: accepting a value that is not a whole set of TLVs.",
+  "note": "Re-judged against RFC 7311 Section 3 after doc-comment cleanup in internal/core/bgp/attribute/rfc7311_aigp_test.go. TestRFC7311AIGPValueIsWholeTLVSet and TestParseAIGPMultipleTLVs prove multi-TLV sets (Type 1 plus unknown Type 9 or Type 2) parse into exact TLV sequences via ParseAIGP and AIGPMetricOffset. Negative cases isolate trailing 1-octet and 2-octet fragments, a 3-octet unknown-type header with Length 2 below the minimum 3, and a truncated Type-1 TLV overrun (TestParseAIGPMalformedTruncatedValue). Mutant discrimination records cover multi-TLV iteration and error propagation in ParseAIGP.",
   "requirement_sha": "86b51cad859556b6",
   "tests": {
-    "internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMalformedTruncatedValue": "682ca5c47e79ad07",
-    "internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMultipleTLVs": "682ca5c47e79ad07",
+    "internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMalformedTruncatedValue": "757703c97cbbd7f7",
+    "internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMultipleTLVs": "757703c97cbbd7f7",
     "internal/core/bgp/attribute/rfc7311_tlv_test.go::TestRFC7311AIGPValueIsWholeTLVSet": "7b179465862209a9",
     "internal/core/bgp/attribute/rfc7311_tlv_test.go::TestRFC7311AIGPValueIsWholeTLVSet#2": "7b179465862209a9"
   },
   "units": {
-    "internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMalformedTruncatedValue": "110e6880f1f6bf6d",
-    "internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMultipleTLVs": "74ce6b46d01ae615",
+    "internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMalformedTruncatedValue": "2517e12cf2a1ab91",
+    "internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMultipleTLVs": "aca8976b12214188",
     "internal/core/bgp/attribute/rfc7311_tlv_test.go::TestRFC7311AIGPValueIsWholeTLVSet": "4aae734134dce8ed",
     "internal/core/bgp/attribute/rfc7311_tlv_test.go::TestRFC7311AIGPValueIsWholeTLVSet#2": "4aae734134dce8ed"
   },
