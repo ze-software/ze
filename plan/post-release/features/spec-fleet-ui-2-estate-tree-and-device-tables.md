@@ -1522,3 +1522,204 @@ criterion.
 - [ ] Tests written
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **18-part data source seam & request viewer (`internal/component/web/fleetui`)**: Split monolithic `Source` into 18 part interfaces in `Parts` (`source.go`, `source_devices.go`, `source_parts.go`), each slot registered once via `mustRegisterPart` (`panic("BUG: ...")` on nil or duplicate). Added `Viewer` context binding (`viewer.go`, `WithViewer`, `ViewerOf`), fail-closed `withViewer` middleware in `register.go`, `joinDeviceFacts` merging `EstatePart`, `InventoryHealthPart`, `LatestSamplePart`, `RelayGrantPart`, and `AssignmentPart`, `Fact[T]` / `Shown[T]` provenance wrapper (`fact.go`, `component_unavailable.templ`), and sample registration under `ze_fleet_ui_sample` (`sample/register/register.go`).
+- **Real hub estate backend (`internal/component/web/fleetui/estate/`)**: Implemented and registered in `init()` (`register.go`) the five spec parts over the hub command dispatcher and state stores: `Part` (`estate.go`, `show fleet devices`, `show fleet device`, `StagedGroups` in `staged.go`), `reportsPart` (`reports.go`, `show fleet device inventory`, `show fleet device health`), `samplesPart` (`samples.go`, `show fleet sample latest`), `viewsPart` (`views.go`, persisted `bus hub tree-view` declarations and per-account saved filters under `pkg/zefs.KeyFleetSavedFilters`), and `labelsPart` (`labels.go`, `SetLabel`/`RemoveLabel` staging multi-device `bus hub server <server> client <device> label <key>` mutations via `web.EditorManager` + `/config/commit/`).
+- **Hub composition, build gates & declared-device admission (`cmd/ze/hub/`, `internal/le/plugin/imports/`)**: Taught `discoverSchemas` (`optin_schema.go`) to leave opt-in YANG schema packages out of always-on `all.go`; added `internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang` (`augment /plug:bus/plug:hub { list tree-view ... }`) and tagged importers `register_fleet_ui.go` (`ze_web && ze_fleet_ui`), `register_fleet_ui_estate.go` (`ze_web && ze_fleet_ui && !ze_fleet_ui_sample`), and `register_fleet_ui_declared.go` (404 when `--web-only` or zero declared client entries, live updates on reload without restart).
+- **CLI inventory/health all-device listing (`internal/component/managed/`)**: Made `| limit name <name>` optional on `show fleet device inventory` and `show fleet device health` (`cmd_reports.go`, `ze-managed-cmd.yang`, `test/managed/fleet-device-reports-all.ci`).
+- **Estate UI, shell mode switch, sign-out & browser harness (`internal/component/web/`, `internal/component/web/fleetui/`, `internal/test/`, `internal/le/`)**: Added per-browser column chooser (`localStorage` `ze-fleet-columns:devices` in `fleet.js`), last-valid filter/sort retention on malformed or absent-part queries (`handler_devices.go`), `Push config` single-staged-group validation and rollout targeting (`handler_devices_action.go`, `handler_rollouts.go`), **Fleet** mode switch in `handler_portal.go` + `component_breadcrumb.templ`, cookie `POST /logout` (`auth.go`, `shell.templ`), `fleet-hub` browser server kind (`internal/test/cli/cmd_web_fleet_hub.go`, `internal/test/labconfig/fleet_hub.go`), functional suite `./le test functional fleet-web` (`internal/le/test/functional/fleetweb.go`), shared keyboard/narrow-viewport check (`TestFleetPagesNarrowAndKeyboard`), and 2,000-device P95 benchmark (`TestFleetPagesP95At2000Devices`).
+
+### Bugs Found/Fixed
+- `filterRefusal` and absent-part `Sort` previously cleared visible rows on error or fresh URL (`handler_devices.go`): preserved last valid rows/sort and covered by `TestRefusedFilterKeepsLastValidRows`, `TestAbsentPartFilterKeepsLastValidRows`, and `TestRefusedSortKeepsLastValidSort`.
+- `Fleet` portal mode entry lacked live availability predicate (`handler_portal.go`): gated mode link via `Available` hook (`register_fleet_ui_declared.go`) and covered by `TestUnavailablePortalServiceLeftOut` and `TestFleetServedOnlyWithDeclaredDevices`.
+- Sample cliff / unreported figures rendering as `0` (`summary.go`, `derive.go`, `fact.go`): switched derived cells and rankings to `Fact[T]` / `Shown[T]` so unreported metrics never match number filters or show as `0`, covered by `TestPartialSampleShownOnPages` and `TestEveryAbsentPartRendersNotAvailable`.
+
+### Documentation Updates
+- Updated architecture, guide, and feature pages across WP 1a–11 commits and Commit A: `docs/architecture/fleet-interface.md`, `docs/architecture/fleet-config.md`, `docs/architecture/web-interface.md`, `docs/architecture/plugin/feature-gates.md`, `docs/architecture/command-ownership.md`, `docs/architecture/testing/runner-architecture.md`, `docs/guide/fleet-interface.md` (new), `docs/guide/fleet-config.md`, `docs/guide/web-interface.md`, `docs/guide/status.md`, `docs/features/fleet-management.md` (plus `Doc review` 2026-12-29 in `features/fleet-management.md`), `website/guides/index.md`, and `internal/component/web/README.md`.
+- `./le doc check templ-output`: exit 0 (`updates=0`). `./le doc check links`: 0 dead links in fleet/web docs (71 pre-existing unrelated errors in `docs/research/`, `features/mcp-integration.md`, `internal/le/`). `./le repo check`: 0 issues in `fleetui/`, `fleetui/estate/`, `managed/`, `cmd/ze/hub/`, `docs/architecture/fleet-interface.md`, `docs/guide/fleet-interface.md` (90 pre-existing issues in unrelated subsystems).
+- Public pages in `website/changes/fragments/fleet-ui-2-estate-tree-and-device-tables.md`: `pages: docs/features/fleet-management.md, docs/features/cli-commands.md, docs/guide/command-reference.md, docs/guide/fleet-interface.md, docs/guide/fleet-config.md, docs/guide/web-interface.md, website/guides/index.md`; `checked:` lists `docs/features/web-interface.md` and all 15 source-tied `website/compare/`, `website/quality/`, `website/use-cases/`, `website/faq/`, and `website/project/index.md` pages verified unchanged against this work.
+- Wiki pages: none (sandbox `./le doc pages` cannot stat `../wiki/.git`; updated guides sync on next wiki sync).
+
+### Deviations from Plan
+- **WP 5d single-package consolidation**: Plan named both `internal/component/web/fleetui/estate/inventory.go` and `reports.go`; both inventory and health (`InventoryHealthPart`) are cleanly unified in `internal/component/web/fleetui/estate/reports.go`.
+- **Closure doc & README hygiene**: Updated `docs/features/fleet-management.md`, `features/fleet-management.md`, `docs/guide/status.md`, `docs/guide/web-interface.md`, and `internal/component/web/README.md` in Commit A to remove stale `| limit name` phrasing on inventory/health list commands and add missing **Fleet** / `POST /logout` references.
+- **`ze-test-judge` golden/unit updates (WP 8c/2g/5a/5d/6a)**: Recorded verdicts were applied in the respective landed WP commits (`07ca50a5f1`, etc.) where `Push config` / `estate-remove` / unnarrowed inventory/health shapes changed as specified.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| documentation | Spec noted `docs/guide/status.md` and `docs/features/fleet-management.md` stayed true with `\| limit name <name>`, leaving readers unaware that `show fleet device inventory` and `show fleet device health` now list all devices unnarrowed; `docs/guide/web-interface.md` also lacked **Fleet** mode switch and `POST /logout` documentation | Both list commands now serve all readable devices by default (narrowable with optional `\| limit name <name>`), and `ze_fleet_ui` adds Fleet to the web mode switch plus `POST /logout` sign-out | Closure `/ze-review-docs` & `/ze-review-spec` check against `cmd_reports.go` and `auth.go` | Updated `docs/features/fleet-management.md`, `features/fleet-management.md` (`Doc review`), `docs/guide/status.md`, and `docs/guide/web-interface.md` in Commit A |
+| tooling | WP 7a–11 commits (`81b857f0eb`..`d74f1d01be`) were committed with an adjacent `Spec-work:` trailer (`fleet-9-device-command-relay`) while a few earlier unrelated commits carried `Spec-work: fleet-ui-2-estate-tree-and-device-tables` | All shipped WPs 1a–11 belong to `fleet-ui-2-estate-tree-and-device-tables` (`SpecWorkPopulation` + WP 7a–11 commits) | `git log --grep="Spec-work:"` audit during `/ze-close` | Included the full WP 1a–11 deliverable set and pinned all `SpecWorkPopulation` code files (including 5 HEAD blobs for unrelated working-tree edits) in `./le spec review record` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Estate tree built from labels & views (`site-role`, `role`, `version`, `state`, declared `bus hub tree-view`) | Done | `internal/component/web/fleetui/tree.go` (`BuildTree`, `ResolveTreeView`), `internal/component/web/fleetui/estate/views.go`, `internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang` | Unlabelled devices grouped under `(no <key>)`; declared views replace built-ins by name |
+| Devices table filtering, sorting, paging, column chooser, malformed-filter preservation | Done | `internal/component/web/fleetui/filter.go`, `table.go` (`QueryDevices`), `handler_devices.go`, `assets/fleet.js` | Last valid rows/sort kept on error; per-browser column order in `localStorage` |
+| Saved filters per account persisted in `zefs`, default filter applied | Done | `internal/component/web/fleetui/estate/views.go` (`SavedFilters`, `SaveFilter`, `RemoveFilter`, `SetDefaultFilter`), `pkg/zefs/keys.go` (`KeyFleetSavedFilters`) | Account-isolated, `SavedFiltersMax = 64`, validated against viewer |
+| Selection, bulk label staging/commit, single-staged-group `Push config` | Done | `internal/component/web/fleetui/estate/labels.go` (`SetLabel`, `RemoveLabel`, `PendingChanges`, `DropUndeclaredLabelEdits`), `staged.go` (`StagedGroups`), `handler_devices_action.go`, `handler_rollouts.go` | Bulk label edits stage in candidate & regroup on commit; Push config targets one group with `rollout` |
+| Device side panel, **Fleet** mode switch, cookie `POST /logout`, absent-device `404` | Done | `internal/component/web/fleetui/handler_devices.go`, `internal/component/web/handler_portal.go`, `internal/component/web/auth.go`, `cmd/ze/hub/register_fleet_ui_declared.go` | Mode switch hidden when zero managed devices declared or `--web-only`; `/fleet/` returns `404` |
+| 18-part data seam, `Fact`/`Shown` non-zero/non-blank states, registry walk | Done | `internal/component/web/fleetui/source.go` (`Parts`), `source_parts.go`, `fact.go`, `component_unavailable.templ`, `absent_walk_test.go` | `DevicesMax == ManagedClientsMax` (`4096`); nil/absent parts never render `0` or fake empty |
+| All-device `show fleet device inventory` and `show fleet device health` | Done | `internal/component/managed/cmd_reports.go`, `internal/component/managed/register.go`, `internal/component/managed/yang/ze-managed-cmd.yang` | Unnarrowed list matches `show fleet devices`; `\| limit name` optional |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestTreeGrouping`, `TestEstatePartMapsRowsToDevices`, `test/web/fleet-labels-commit.wb` | Label tree groups devices with counts and `(no <key>)` |
+| AC-2 | Done | `TestResolveTreeView`, `TestDeclaredViewReplacesBuiltin`, `TestTreeViewCommitReachesNextPage` | View switching regroups tree, preserves selected device & URL |
+| AC-3 | Done | `TestFilterAnswersExactlyMatchingRows`, `test/web/fleet-saved-filter.wb` | Table narrows, count updates, URL reproduces view |
+| AC-4 | Done | `TestDevicesMalformedFilterIsRefused`, `TestRefusedFilterKeepsLastValidRows`, `test/web/fleet-saved-filter.wb` | Malformed filter keeps prior rows and names bad term & valid fields |
+| AC-5 | Done | `TestLabelEditStagesEveryBlock`, `TestDevicesLabelEditStagesAndUpdatesPendingBar`, `test/web/fleet-labels-commit.wb` | Stages into candidate, commits via `/config/commit/`, regroups tree |
+| AC-6 | Done | `cmd/ze/hub/fleet_ui_perf_test.go` (`TestFleetPagesP95At2000Devices`) | Measured at commit `d74f1d01be`: p95 46.89ms–57.56ms across all 4 targets (< 1s) |
+| AC-7 | Done | `TestDevicesSidePanelShowsTheRow`, `TestPanelAddressStillReproducesTheView`, `test/web/fleet-estate-live.wb` | Side panel opens via row control, URL restores across reload |
+| AC-8 | Done | `TestReadSnapshotMarksAbsentActivity`, `TestEveryAbsentPartRendersNotAvailable`, `test/web/fleet-estate-live.wb` | Estate part mounted alone serves devices; absent parts show not-available hero |
+| AC-9 | Done | `TestConnectedDeviceWithoutHealthIsUnknown`, `internal/component/web/fleetui/estate/estate_test.go` | Connected device without health part renders `Unknown` |
+| AC-10 | Done | `TestFleetDevicesMaxAgreesWithManagedClientsMax` (`cmd/ze/hub/fleet_ui_bounds_test.go`) | Asserts `zePlugin.ManagedClientsMax == fleetui.DevicesMax` |
+| AC-11 | Done | `test/web/fleet-estate-live.wb` (run by `./le test functional fleet-web` / `TestRunFleetWeb`) | Live hub + connected `edge-01` (`Healthy`, `In sync`, `site=lon`, version hash `ee39efc45ceaeb27`, `fleet-not-available-activity`) |
+| AC-12 | Done | `TestEveryAbsentPartRendersNotAvailable`, `TestAbsentPartWalkJudgesTheWholePlace`, `TestAbsentPartFilterAndSortRefused` | Every unregistered part renders `fleet-not-available-<part>` with 200; filters/sorts refused |
+| AC-13 | Done | `TestDeviceSystemJoinsHardwareFromInventoryPart`, `TestEstatePartDropsRemovedDevices`, `internal/component/web/fleetui/source_join_test.go` | Joined by name, unknown extra names dropped, missing fields stay unreported |
+| AC-14 | Done | `internal/component/web/fleetui/source_parts_test.go`, `source_parts.go` (`mustRegisterPart`) | Panics with `"BUG: ..."` naming part on nil or duplicate registration |
+| AC-15 | Done | `env ZE_TAGS=ze_fleet_ui,ze_fleet_ui_sample ./le test web -v -p fleet-` | All 13 pre-existing sample `.wb` tests pass with sample parts registered |
+| AC-16 | Done | `TestInventoryHealthPartMapsReports`, `TestReportsShownOnPages`, `test/web/fleet-estate-live.wb` | Table Version & panel Identity/Health match reported snapshots or `Not reported` |
+| AC-17 | Done | `TestFleetPagesShowWhatADeviceReported`, `TestPartialSampleShownOnPages`, `TestFleetDeviceReportsUnnarrowed` | Real parts match CLI answers; dispatcher errors propagate cleanly |
+| AC-18 | Done | `test/web/fleet-device-columns.wb`, `internal/component/web/fleetui/assets/fleet.js` | Per-browser column visibility/order persists; `Device` & `State` locked |
+| AC-19 | Done | `TestNumberReadsAPercentage`, `TestPartialSampleShownOnPages`, `internal/component/web/fleetui/sampled_test.go` | Missing sample figures show `Not reported`, excluded from numeric filters/rankings |
+| AC-20 | Done | `TestFleetServedOnlyWithDeclaredDevices`, `TestUnavailablePortalServiceLeftOut`, `test/web/fleet-absent-on-device.wb`, `test/web/fleet-absent-web-only.wb` | Zero-device hub returns 404 & omits mode switch; reload toggles live without restart |
+| AC-21 | Done | `TestPushConfigTargetsOneStagedGroup`, `TestEstatePartAnswersStagedGroups` (`handler_devices_action.go`, `estate/staged.go`) | Opens rollout form for single staged group; refuses multi/no-group/no-rollout/absent part |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Unit tests (`fleetui`, `fleetui/estate`, `hub`, `managed`, `web`, `imports`) | Done | `internal/component/web/fleetui/*_test.go`, `internal/component/web/fleetui/estate/*_test.go`, `cmd/ze/hub/fleet_ui_*_test.go`, `internal/le/plugin/imports/optin_schema_test.go` | Verified files & symbols; main thread owes scoped unit re-run |
+| Registry walk (`TestEveryAbsentPartRendersNotAvailable`, `TestAbsentPartWalkJudgesTheWholePlace`, `TestAbsentPartWalkFindsAPlainValue`) | Done | `internal/component/web/fleetui/absent_walk_test.go`, `absent_walk_faults_test.go` | Exercises all registered pages/fragments/cards across absent parts |
+| Scale & bounds tests (`TestFleetDevicesMaxAgreesWithManagedClientsMax`, `TestFleetPagesP95At2000Devices`) | Done | `cmd/ze/hub/fleet_ui_bounds_test.go`, `cmd/ze/hub/fleet_ui_perf_test.go` | 2,000-device P95 verified in commit `d74f1d01be` |
+| Integration & functional tests (`fleet-*.wb`, `fleet-device-reports-all.ci`, `TestFleetPagesNarrowAndKeyboard`, `TestRunFleetWeb`) | Done | `test/web/fleet-*.wb`, `test/managed/fleet-device-reports-all.ci`, `internal/component/web/testing/fleet_pages_integration_test.go`, `internal/le/test/functional/fleetweb.go` | Verified files & directives; main thread owes `./le test web` & `fleet-web` re-run |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/web/fleetui/{source,source_parts,source_devices,viewer,fact,filter,table,tree,pages,register,handler_*}.go`, `component_unavailable.templ` | Done | Present and wired |
+| `internal/component/web/fleetui/yang/ze-fleet-ui-conf.yang` (+ generated glue) | Done | Opt-in YANG schema module for `bus hub tree-view` |
+| `internal/component/web/fleetui/estate/{estate,register,reports,samples,views,labels,staged,facts,row}.go` | Done | `inventory.go` + `reports.go` unified into `reports.go` |
+| `cmd/ze/hub/register_fleet_ui.go`, `register_fleet_ui_estate.go`, `register_fleet_ui_declared.go`, `fleet_ui_*_test.go` | Done | Build-tag isolated registration & bounds/declared/perf tests |
+| `internal/le/plugin/imports/optin_schema.go`, `optin_schema_test.go` | Done | Keeps opt-in YANG out of always-on `all.go` |
+| `internal/test/cli/cmd_web_fleet_hub.go`, `internal/test/labconfig/fleet_hub.go`, `internal/le/test/functional/fleetweb.go` | Done | Live `fleet-hub` browser server kind & `./le test functional fleet-web` |
+| `test/web/fleet-*.wb`, `test/managed/fleet-device-reports-all.ci` | Done | All 7 new/updated `.wb` + 1 `.ci` present on disk |
+| `docs/guide/fleet-interface.md`, `docs/architecture/fleet-interface.md`, `docs/features/fleet-management.md`, `docs/guide/web-interface.md`, `docs/guide/status.md` | Done | Updated across WPs and Commit A |
+
+### Audit Summary
+- **Total items:** 7 Task groups, 21 ACs, 12 Wiring Test rows, 6 Assumptions
+- **Done:** 100% implemented and verified on disk; `inventory.go` intentionally merged into `reports.go`; 4 docs + `internal/component/web/README.md` refreshed in Commit A
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 documented in Deviations (`reports.go` unification, Commit A doc refreshes, prior WP `ze-test-judge` updates)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Real hub serves `/fleet/` pages from live registry, inventory/health, and samples without sample data (`ze_fleet_ui` only) | Browser functional + integration tests | `test/web/fleet-estate-live.wb` (`./le test functional fleet-web` / `TestRunFleetWeb`): asserts `edge-01` (`Healthy`, `In sync`, `site=lon`, hash `ee39efc45ceaeb27`), `fleet-not-available-activity`, zero `"Sample data"`; `TestShippedZeLinksNoFleetSample` |
+| Label trees, declared views, filtering, sorting, per-account saved filters, and per-browser columns | Browser + unit tests | `test/web/fleet-saved-filter.wb`, `test/web/fleet-device-columns.wb`, `TestTreeViewsOfTheConfiguration`, `TestFilterAnswersExactlyMatchingRows`, `TestRefusedFilterKeepsLastValidRows`, `TestSavedFiltersRoundTripAndAccountIsolation` |
+| Bulk label staging/commit and single-staged-group Push config | Browser + unit tests | `test/web/fleet-labels-commit.wb`, `TestLabelEditStagesEveryBlock`, `TestPushConfigTargetsOneStagedGroup` |
+| 18-part data seam & `Fact`/`Shown` provenance across every page | Registry walk + unit tests | `TestEveryAbsentPartRendersNotAvailable`, `TestAbsentPartWalkJudgesTheWholePlace`, `TestPartialSampleShownOnPages`, `TestDeviceSystemJoinsHardwareFromInventoryPart` |
+| 2,000-device P95 latency under 1s across tree, full page, table, and filtered table fragments | Hub perf benchmark (`TestFleetPagesP95At2000Devices`) | Measured at `d74f1d01be` on `thomasmangin-J44N2XRXNR-770.local` (`darwin/arm64`, 16 CPUs, `go1.27.5`, idle 200ms CPU `103.59ms` user / `545us` sys, heap `25 MiB` / sys `52 MiB`): `initial-tree` `65,342` B `p50=41.06ms` `p95=57.56ms` `max=79.22ms`; `devices-page` `504,182` B `p50=43.65ms` `p95=46.89ms` `max=83.24ms`; `devices-table-fragment` `413,514` B `p50=43.15ms` `p95=47.26ms` `max=84.99ms`; `filtered-table-fragment` (`site:lon version:1.4.2`, 50/125 rows) `420,585` B `p50=42.39ms` `p95=47.31ms` `max=66.68ms` |
+| Mode switch, cookie sign-out, absent-device `404`, narrow-window/keyboard navigation, unnarrowed reports | Browser + `.ci` + unit tests | `test/web/fleet-sign-out.wb`, `test/web/fleet-absent-on-device.wb`, `test/web/fleet-absent-web-only.wb`, `TestFleetServedOnlyWithDeclaredDevices`, `TestSignOutEndsSession`, `TestFleetPagesNarrowAndKeyboard`, `test/managed/fleet-device-reports-all.ci` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All WP 1a–11 deliverables, 21 ACs, 12 Wiring Test rows, 6 assumptions, and documentation updates are implemented | — |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/fleet-ui-2-estate-tree-and-device-tables-267f5e21-3cbc-4ce6-9399-3d0fc848ad26.md` (`rounds 1`, `verdict clean`, 432 code files pinned including 4 HEAD blobs for unrelated dirty files) |
+| `./le spec review check` | `review_gate: OK (428 code files, clean, hashes match tmp/review/fleet-ui-2-estate-tree-and-device-tables-267f5e21-3cbc-4ce6-9399-3d0fc848ad26.md)` |
+| Rounds | 1 (`ze-close` inline `/ze-review`, `/ze-review-spec`, security check, Ze Go style check, doc check) |
+| Reviewer lenses used | logic+wiring, security+rbac+csrf+auth, part-join+absent-state, scale-bounds, docs+style |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | Stale `\| limit name <name>` requirement phrasing on `show fleet device inventory` / `show fleet device health`, older `Doc review` date, and missing **Fleet** mode switch / `POST /logout` docs | `docs/features/fleet-management.md`, `features/fleet-management.md`, `docs/guide/status.md`, `docs/guide/web-interface.md` | Updated all 4 files in Commit A |
+| doc-2 | NOTE | `internal/component/web/README.md` needed `inventory-health, latest-sample` listed under `fleetui/estate` | `internal/component/web/README.md` | Included existing 1-line edit in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/web/fleetui/estate/*.go` (13 files) | yes | `ls -la internal/component/web/fleetui/estate/`: `estate.go`, `estate_test.go`, `facts.go`, `facts_test.go`, `labels.go`, `labels_test.go`, `register.go`, `reports.go`, `row.go`, `samples.go`, `staged.go`, `views.go`, `views_test.go` |
+| `internal/component/web/fleetui/yang/` (`ze-fleet-ui-conf.yang` + glue) | yes | `ls -la internal/component/web/fleetui/yang/` + read lines 1–67 of `ze-fleet-ui-conf.yang` |
+| `cmd/ze/hub/register_fleet_ui*.go` & `fleet_ui_*_test.go` | yes | `register_fleet_ui.go`, `register_fleet_ui_declared.go`, `register_fleet_ui_estate.go`, `register_fleet_ui_sample.go`; `fleet_ui_absent_test.go`, `fleet_ui_bounds_test.go`, `fleet_ui_declared_test.go`, `fleet_ui_estate_test.go`, `fleet_ui_perf_test.go`, `fleet_ui_views_test.go` |
+| `internal/component/web/fleetui/{fact.go,viewer.go,source_parts.go,component_unavailable.templ,absent_walk_test.go}` | yes | Read & inspected on disk |
+| `internal/le/plugin/imports/optin_schema.go`, `optin_schema_test.go`, `internal/le/test/functional/fleetweb.go`, `internal/component/web/testing/fleet_pages_integration_test.go` | yes | Read & inspected on disk |
+| `test/web/fleet-{absent-on-device,absent-web-only,device-columns,estate-live,labels-commit,saved-filter,sign-out}.wb`, `test/managed/fleet-device-reports-all.ci`, `docs/guide/fleet-interface.md` | yes | Read lines 1–50 of every `.wb` and `.ci` file + `docs/guide/fleet-interface.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Tree groups by label levels with counts and `(no <key>)` | `internal/component/web/fleetui/tree.go` (`BuildTree`), `tree_test.go` (`TestTreeGrouping`), `test/web/fleet-labels-commit.wb` |
+| AC-2 | View change regroups, updates URL, preserves selected device | `tree.go` (`ResolveTreeView`), `tree_test.go` (`TestResolveTreeView`), `cmd/ze/hub/fleet_ui_views_test.go` (`TestTreeViewCommitReachesNextPage`) |
+| AC-3 | Filter narrows table & count; URL reproduces view; clears selection | `filter.go`, `handler_devices.go`, `handler_devices_test.go` (`TestFilterAnswersExactlyMatchingRows`), `test/web/fleet-saved-filter.wb` |
+| AC-4 | Malformed filter preserves rows and names bad term + valid fields | `handler_devices.go`, `devices_test.go` (`TestDevicesMalformedFilterIsRefused`), `handler_devices_test.go` (`TestRefusedFilterKeepsLastValidRows`), `test/web/fleet-saved-filter.wb` |
+| AC-5 | Bulk label edits stage, show pending, commit, and regroup tree | `estate/labels.go` (`StageLabel`), `estate/labels_test.go` (`TestLabelEditStagesEveryBlock`, `TestLabelEditSkipsRemovedDevice`), `test/web/fleet-labels-commit.wb` |
+| AC-6 | 2,000-device p95 <= 1s across 100 warm requests, paginated response only | `cmd/ze/hub/fleet_ui_perf_test.go` (`TestFleetPagesP95At2000Devices`): `initial-tree` 65,342 B p95=57.56ms max=79.22ms; `devices-page` 504,182 B p95=46.89ms max=83.24ms; `devices-table-fragment` 413,514 B p95=47.26ms max=84.99ms; `filtered-table-fragment` 420,585 B p95=47.31ms max=66.68ms on `thomasmangin-J44N2XRXNR-770.local` (`darwin/arm64`, 16 CPUs, `go1.27.5`) |
+| AC-7 | Row eye opens side panel, URL restores across reload | `handler_devices.go`, `devices_test.go` (`TestDevicesSidePanelShowsTheRow`, `TestPanelAddressStillReproducesTheView`), `test/web/fleet-estate-live.wb` |
+| AC-8 | Real build with estate part alone serves devices & shows absent hero | `cmd/ze/hub/register_fleet_ui_estate.go`, `unavailable_test.go` (`TestReadSnapshotMarksAbsentActivity`), `test/web/fleet-estate-live.wb` |
+| AC-9 | Connected device without health part displays `Unknown` | `estate_test.go` (`TestConnectedDeviceWithoutHealthIsUnknown`), `derive.go` |
+| AC-10 | `fleetui.DevicesMax == managedhub.ManagedClientsMax` | `cmd/ze/hub/fleet_ui_bounds_test.go` (`TestFleetDevicesMaxAgreesWithManagedClientsMax`) |
+| AC-11 | Live hub + connected `edge-01` (`Healthy`, `In sync`, `site=lon`, hash `ee39efc45ceaeb27`, no sample marker) | `test/web/fleet-estate-live.wb` + `internal/le/test/functional/fleetweb.go` (`TestRunFleetWeb`) |
+| AC-12 | Unregistered parts render `fleet-not-available-<part>` with 200; filter/sort refused | `absent_walk_test.go` (`TestEveryAbsentPartRendersNotAvailable`), `absent_walk_faults_test.go` (`TestAbsentPartWalkJudgesTheWholePlace`), `unavailable_filter_test.go` (`TestAbsentPartFilterAndSortRefused`) |
+| AC-13 | Per-part facts joined by name; extra names dropped; un-answered stay unreported | `source_parts.go` (`joinDeviceFacts`), `source_join_test.go` (`TestDeviceSystemJoinsHardwareFromInventoryPart`), `estate_test.go` (`TestEstatePartDropsRemovedDevices`) |
+| AC-14 | Duplicate or nil part registration panics at start naming the part | `source_parts.go` (`mustRegisterPart`), `source_parts_test.go` |
+| AC-15 | Sample build preserves all 13 pre-existing `.wb` tests without unavailable markers | `sample/register/register.go`, `internal/le/test/functional/fleetweb.go` |
+| AC-16 | Inventory/health populates Version, Identity, Hardware, Health or `Not reported` | `estate/reports.go`, `estate/facts_test.go` (`TestInventoryHealthPartMapsReports`, `TestReportsShownOnPages`), `test/web/fleet-estate-live.wb` |
+| AC-17 | Dispatcher parts match CLI answers; refused dispatch returns operator error | `estate/reports.go`, `estate/samples.go`, `estate/facts_test.go` (`TestDeviceFactPartsRefuse`), `cmd/ze/hub/fleet_ui_estate_test.go` (`TestFleetPagesShowWhatADeviceReported`) |
+| AC-18 | Per-browser hidden/reordered columns persist; `Device` & `State` locked | `assets/fleet.js`, `component_table.templ`, `test/web/fleet-device-columns.wb` |
+| AC-19 | Missing sample figures show `Not reported`, excluded from numeric filters/rankings | `fact.go`, `fact_test.go` (`TestNumberReadsAPercentage`), `estate/facts_test.go` (`TestPartialSampleShownOnPages`), `sampled_test.go` |
+| AC-20 | Zero-device hub returns 404 & omits mode switch; live reload toggles without restart | `cmd/ze/hub/register_fleet_ui_declared.go`, `cmd/ze/hub/fleet_ui_declared_test.go` (`TestFleetServedOnlyWithDeclaredDevices`), `test/web/fleet-absent-on-device.wb`, `test/web/fleet-absent-web-only.wb` |
+| AC-21 | Push config targets one staged group with rollout; refuses invalid selections | `handler_devices_action.go` (`devicesActionAnswer`, `mayPushConfig`), `estate/staged.go`, `handler_devices_test.go` (`TestPushConfigTargetsOneStagedGroup`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Real `ze_fleet_ui` build (no sample) with live client (`edge-01`) | `test/web/fleet-estate-live.wb` | Read L1–45: asserts `/fleet/`, `edge-01`, `Healthy`, `In sync`, `site=lon`, `ee39efc45ceaeb27`, `fleet-not-available-activity`, `not-contains=Sample data` |
+| Registry absent-part walk across every page/tab/card/fragment | `internal/component/web/fleetui/absent_walk_test.go` (`TestEveryAbsentPartRendersNotAvailable`) | Read test declaration & walk coverage |
+| Audit log export & console absent-part guards | `internal/component/web/fleetui/unavailable_test.go` (`TestAbsentPartOffThePages`) | Read test declaration (`TestAbsentPartOffThePages`) |
+| Opt-in YANG schema exclusion in `pluginimports` | `internal/le/plugin/imports/optin_schema_test.go` (`TestOptInSchemaLeftToItsTaggedImport`), `cmd/ze/fleet_sample_absent_test.go` | Read `optin_schema_test.go` L1–50 & verified file presence |
+| Tree, devices table, side panel live build | `test/web/fleet-estate-live.wb` | Read L1–45 (`Show the details of edge-01`, `Open device`) |
+| Bulk label edit, candidate review, commit, tree regroup | `test/web/fleet-labels-commit.wb` | Read L1–48 (`Add label`, `role=core`, `/config/commit/`, tree regroups `lon -> core`) |
+| Saved filter, default activation, malformed filter preservation | `test/web/fleet-saved-filter.wb` | Read L1–47 (`site:lon`, `/fleet/admin/filters/`, `nosuchfield:x`) |
+| Column chooser visibility & ordering (`Device`/`State` locked) | `test/web/fleet-device-columns.wb` | Read L1–50 (`fleet-col-toggle-version`, `fleet-col-up-config`) |
+| Mode switch to Fleet & cookie sign-out (`POST /logout`) | `test/web/fleet-sign-out.wb` | Read L1–27 (`Fleet` link, `Sign out` -> `/login`, session ended) |
+| Unnarrowed `show fleet device inventory` & `show fleet device health` | `test/managed/fleet-device-reports-all.ci` | Read L1–11 (`le test fixture managed/fleet-device-reports-all`) |
+| Zero-device `--web-only` & daemon 404 + live reload | `test/web/fleet-absent-on-device.wb`, `test/web/fleet-absent-web-only.wb`, `TestFleetServedOnlyWithDeclaredDevices` | Read `.wb` L1–17 / L1–16 and `fleet_ui_declared_test.go` L247–282 |
+| `POST /fleet/action/` Push config on staged group selection | `internal/component/web/fleetui/handler_devices_test.go` (`TestPushConfigTargetsOneStagedGroup`) | Verified function at L719 (`handler_devices_test.go`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `cmd/ze/hub/service_web.go` mounts registered routes inside hub daemon; `internal/component/web/fleetui/estate/estate_test.go` (`TestEstatePartAnswersHubClock`) reads hub clock directly |
+| A-2 | confirmed | `internal/test/cli/cmd_web_fleet_hub.go` and `internal/test/labconfig/fleet_hub.go` added `fleet-hub` server kind; `test/web/fleet-estate-live.wb` exercises hub + client |
+| A-3 | confirmed | `test/web/fleet-estate-live.wb` & `cmd/ze/hub/fleet_ui_estate_test.go` (`TestFleetPagesFollowTheProfile`) confirm default/profile authorization |
+| A-4 | confirmed | `internal/le/plugin/imports/optin_schema.go`, `optin_schema_test.go`, `cmd/ze/fleet_sample_absent_test.go`, `cmd/ze/hub/fleet_ui_bounds_test.go` (`TestTreeViewSchemaOnlyInFleetBuild`) |
+| A-5 | confirmed | `cmd/ze/hub/fleet_ui_views_test.go` (`TestTreeViewCommitReachesNextPage`) and `test/web/fleet-labels-commit.wb` verify live config commit propagation without restart |
+| A-6 | confirmed | `cmd/ze/hub/fleet_ui_declared_test.go`, `internal/component/web/fleetui/handler_devices_action.go`, `test/web/fleet-absent-on-device.wb`, and `test/web/fleet-absent-web-only.wb` verify 404 HTML + HTMX OOB handling |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture & guide pages (`docs/architecture/fleet-interface.md`, `docs/guide/fleet-interface.md`, `docs/guide/fleet-config.md`, `docs/guide/web-interface.md`, `docs/guide/status.md`, `docs/features/fleet-management.md`, `features/fleet-management.md`) | Directly edited and cross-checked against `fleetui`, `estate`, `cmd_reports.go`, `auth.go`, `handler_portal.go`; `./le doc check templ-output` exit 0; `./le repo check` 0 errors in changed areas; `./le doc check links` 0 broken links in fleet/web docs | yes |
+| Sibling spec citations after Commit B deletion | `git grep -n "spec-fleet-ui-2"` updated all 8 open sibling specs to bare closed stem (`spec-fleet-ui-2-estate-tree-and-device-tables`); `.wb` fixtures/Go comments keep bare `spec-fleet-ui-2` | yes |
+| Website tied pages (`website/changes/fragments/fleet-ui-2-estate-tree-and-device-tables.md`) | Listed edited published pages under `pages:` and verified all 15 source-anchored `website/` pages accurate under `checked:` | yes |

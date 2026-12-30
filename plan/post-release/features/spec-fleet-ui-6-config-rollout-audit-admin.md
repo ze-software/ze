@@ -8,7 +8,7 @@
 | Subsystem | fleet |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | RFC gaps | - |
-| Depends | spec-fleet-ui-2-estate-tree-and-device-tables.md, spec-fleet-ui-5-alarm-list (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`), spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md, spec-fleet-2-config-templates.md, spec-fleet-3-audit-trail (closed 2026-11-28; documented in `docs/architecture/fleet-config.md` and `docs/guide/audit.md`), spec-fleet-5-staged-rollout.md, spec-fleet-7-config-reconnect-resolution |
+| Depends | spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), spec-fleet-ui-5-alarm-list (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`), spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md, spec-fleet-2-config-templates.md, spec-fleet-3-audit-trail (closed 2026-11-28; documented in `docs/architecture/fleet-config.md` and `docs/guide/audit.md`), spec-fleet-5-staged-rollout.md, spec-fleet-7-config-reconnect-resolution |
 | Phase | 6/9 of plan/post-release/features/spec-fleet-ui-0-umbrella.md |
 | Handoff | - |
 | Updated | 2026-12-27 |
@@ -505,7 +505,7 @@ first release are reached through commands on every command surface, and that
 their web pages and views come after the first release (`ai/META-DECISIONS.md`,
 "Goal and scope"). With that ruling the fleet interface's part table moved from
 `spec-fleet-1-device-registry` to
-`plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md`
+`spec-fleet-ui-2-estate-tree-and-device-tables` (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`)
 ("Moved from fleet-1"), which names this spec as the owner of two parts:
 
 | Part | Why here | Serves |

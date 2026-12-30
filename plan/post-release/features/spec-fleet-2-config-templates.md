@@ -6,7 +6,7 @@
 | Priority | P3 |
 | Subsystem | fleet |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
-| Depends | spec-fleet-1-device-registry (closed 2026-11-25; documented in `docs/architecture/fleet-config.md`, "Device registry"). Package 11 alone also needs plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md, which creates the registration slots of the three web parts |
+| Depends | spec-fleet-1-device-registry (closed 2026-11-25; documented in `docs/architecture/fleet-config.md`, "Device registry"). Package 11 alone also needs spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), which creates the registration slots of the three web parts |
 | Phase | 2/10 of plan/post-release/features/spec-fleet-0-umbrella.md |
 | Updated | 2026-12-27 |
 

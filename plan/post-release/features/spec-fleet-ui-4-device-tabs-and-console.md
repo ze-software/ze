@@ -8,7 +8,7 @@
 | Subsystem | fleet |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | RFC gaps | - |
-| Depends | spec-fleet-ui-2-estate-tree-and-device-tables.md, spec-fleet-9-device-command-relay.md, spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md (its package 9a alone), spec-fleet-4-inventory-health (closed 2026-11-26; documented in `docs/architecture/fleet-config.md`, "Inventory and health reporting"), spec-fleet-8-metric-history (closed 2026-11-27; documented in `docs/architecture/fleet-config.md`, "Device metric sampling and hub-side history") |
+| Depends | spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), spec-fleet-9-device-command-relay.md, spec-fleet-ui-9-tasks-notifications-and-alarm-pages.md (its package 9a alone), spec-fleet-4-inventory-health (closed 2026-11-26; documented in `docs/architecture/fleet-config.md`, "Inventory and health reporting"), spec-fleet-8-metric-history (closed 2026-11-27; documented in `docs/architecture/fleet-config.md`, "Device metric sampling and hub-side history") |
 | Phase | 4/9 of plan/post-release/features/spec-fleet-ui-0-umbrella.md |
 | Handoff | - |
 | Updated | 2026-12-27 |
@@ -210,7 +210,7 @@ their web pages and views come after the first release (`ai/META-DECISIONS.md`,
 
 | AC ID | From | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|------|-------------------|-------------------|-----------------------------|
-| AC-8 | `fleet-4` AC-12, its device detail half | A device whose inventory and health `fleet-4` holds, on a real build with the inventory-health part registered (`plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md` AC-17) | The System tab's Identity and Hardware sections show the reported inventory (processor count and model, network interfaces and drivers, total memory, storage count and size) and the Health section one row per reported component with its state word, each equal to what `show fleet device inventory \| limit name <name>` and `show fleet device health \| limit name <name>` answer; a device that has not reported shows not reported | An offline device's hub-held sections stay shown, marked with the time they were reported |
+| AC-8 | `fleet-4` AC-12, its device detail half | A device whose inventory and health `fleet-4` holds, on a real build with the inventory-health part registered (`spec-fleet-ui-2-estate-tree-and-device-tables` (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`) AC-17) | The System tab's Identity and Hardware sections show the reported inventory (processor count and model, network interfaces and drivers, total memory, storage count and size) and the Health section one row per reported component with its state word, each equal to what `show fleet device inventory \| limit name <name>` and `show fleet device health \| limit name <name>` answer; a device that has not reported shows not reported | An offline device's hub-held sections stay shown, marked with the time they were reported |
 
 The inventory report holds no kernel, no build and no temperature, and its
 storage entry has no health summary (`pkg/fleet/report.go`, `InventoryReport`).

@@ -45,6 +45,11 @@ but some Workbench workflows are still incomplete. The controls at the top of
 the page switch between the graphical editor, CLI and Workbench; an explicit
 selection of Workbench remains selected for that browser.
 
+In `ze_fleet_ui` builds on a hub declaring at least one managed client, the top
+bar also offers a **Fleet** switch opening the fleet estate pages (`/fleet/`),
+and cookie-authenticated sessions show a **Sign out** control (`POST /logout`;
+see [Fleet Web Interface](fleet-interface.md)).
+
 The startup setting is `environment web ui-mode`, with values `finder` (the
 default) and `workbench`. The equivalent environment key is `ze.web.ui-mode`:
 
@@ -448,6 +453,7 @@ and `compare` are this router's own and the verb registry holds none of them.
 | Config | `/config/compare/` | GET | Compare pending vs committed |
 | Admin | `/admin/<yang-path>` | GET/POST | Administrative commands |
 | Auth | `/login` | GET/POST | Login form and authentication (no auth required) |
+| Auth | `/logout` | POST | End browser cookie session and redirect to `/login` |
 | Static | `/assets/` | GET | CSS, JS, images (no auth required) |
 
 The root URL `/` redirects to `/show/`.

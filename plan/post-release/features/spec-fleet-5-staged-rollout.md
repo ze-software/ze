@@ -6,7 +6,7 @@
 | Priority | P3 |
 | Subsystem | fleet |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
-| Depends | plan/post-release/features/spec-fleet-2-config-templates.md (its packages 4 to 9, as numbered on 2026-12-27: model, catalogue and resolver, versions, reload, divergence and doctor, commands. Also its packages 14 and 15: the answer for a device that the hub has no configuration for, which keeps the session of that device open, and a first start that waits. Packages 2 and 6 here need none of it), spec-fleet-4-inventory-health (closed 2026-11-26; documented in `docs/architecture/fleet-config.md`, "Inventory and health reporting"). Package 13 alone also needs plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md, which creates the registration slot of the web part |
+| Depends | plan/post-release/features/spec-fleet-2-config-templates.md (its packages 4 to 9, as numbered on 2026-12-27: model, catalogue and resolver, versions, reload, divergence and doctor, commands. Also its packages 14 and 15: the answer for a device that the hub has no configuration for, which keeps the session of that device open, and a first start that waits. Packages 2 and 6 here need none of it), spec-fleet-4-inventory-health (closed 2026-11-26; documented in `docs/architecture/fleet-config.md`, "Inventory and health reporting"). Package 13 alone also needs spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), which creates the registration slot of the web part |
 | Phase | 5/10 of plan/post-release/features/spec-fleet-0-umbrella.md |
 | Updated | 2026-12-27 |
 

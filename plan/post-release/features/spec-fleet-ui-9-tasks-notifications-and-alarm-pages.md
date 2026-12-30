@@ -8,7 +8,7 @@
 | Subsystem | fleet |
 | Release reason | Thomas ruled on 2026-11-23 that the fleet features of the first release are reached through commands on every command surface, and that their web pages, the hub's task model and panel, notifications and live page updates come after the first release (`ai/META-DECISIONS.md`, "Goal and scope"). Split out of `spec-fleet-ui-5-alarm-list` (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`) and `spec-fleet-ui-8-alarm-causes` (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`, "Alarm causes"), which keep the alarm model and its commands; existing supported behavior and its obligations remain required. |
 | RFC gaps | - |
-| Depends | spec-fleet-ui-5-alarm-list (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`), spec-fleet-ui-8-alarm-causes (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`, "Alarm causes"), plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md, spec-fleet-1-device-registry (closed 2026-11-25), spec-fleet-3-audit-trail (closed 2026-11-28), spec-fleet-4-inventory-health (closed 2026-11-26), spec-fleet-8-metric-history (closed 2026-11-27), plan/post-release/features/spec-fleet-9-device-command-relay.md (packages 15a and 15b only: Run diagnostic) |
+| Depends | spec-fleet-ui-5-alarm-list (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`), spec-fleet-ui-8-alarm-causes (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`, "Alarm causes"), spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), spec-fleet-1-device-registry (closed 2026-11-25), spec-fleet-3-audit-trail (closed 2026-11-28), spec-fleet-4-inventory-health (closed 2026-11-26), spec-fleet-8-metric-history (closed 2026-11-27), plan/post-release/features/spec-fleet-9-device-command-relay.md (packages 15a and 15b only: Run diagnostic) |
 | Phase | 9/9 of plan/post-release/features/spec-fleet-ui-0-umbrella.md |
 | Handoff | - |
 | Updated | 2026-12-27 |
@@ -16,7 +16,7 @@
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 **Re-read after compaction:** this file, `plan/post-release/features/spec-fleet-ui-0-umbrella.md`,
-`plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md`,
+`spec-fleet-ui-2-estate-tree-and-device-tables` (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`),
 `docs/architecture/fleet-alarms.md` (`spec-fleet-ui-5-alarm-list` and `spec-fleet-ui-8-alarm-causes`, closed 2026-11-27),
 `docs/architecture/fleet-interface.md`.
 
@@ -1090,7 +1090,7 @@ landed:
 - [ ] `docs/architecture/fleet-interface.md` - "The data source seam", "Live events", "The live event stream", "Activity"
   → Constraint: "A source answers facts only"; every count is derived in the package from the rows its link opens
   → Constraint: the event stream carries no data of the estate; each event names the stale regions
-- [ ] `plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md` - "The fleet interface parts after the split", its table of absent parts and its "Implementation Steps"
+- [ ] `spec-fleet-ui-2-estate-tree-and-device-tables` (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`) - "The fleet interface parts after the split", its table of absent parts and its "Implementation Steps"
   → Constraint: a part answers under the request's viewer and refuses a request without one
   → Decision: the changes this spec makes to the parts are the table at the end of "Dependencies and readiness"
 - [ ] `docs/architecture/cli/root-namespace-grammar.md` - the rules for `show` and `request` paths
@@ -1157,7 +1157,7 @@ landed:
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| `ActivitySource`, `Alarm`, `AlarmEvent` | `internal/component/web/fleetui/source_activity.go`; `ActivityPart` in `plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md` | `Alarms` answers the open alarms, at most `AlarmsMax`. `Alarm` holds one device and no cause. Answered only by the sample source | Extends: answered for real, the alarms from the alarm commands and the tasks from this spec's commands. The changed methods and fields are listed in "Dependencies and readiness" |
+| `ActivitySource`, `Alarm`, `AlarmEvent` | `internal/component/web/fleetui/source_activity.go`; `ActivityPart` in `spec-fleet-ui-2-estate-tree-and-device-tables` (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`) | `Alarms` answers the open alarms, at most `AlarmsMax`. `Alarm` holds one device and no cause. Answered only by the sample source | Extends: answered for real, the alarms from the alarm commands and the tasks from this spec's commands. The changed methods and fields are listed in "Dependencies and readiness" |
 | `EventSource`, `Feed`, `Subscription` | `internal/component/web/fleetui/source_events.go`; `docs/architecture/fleet-interface.md`, "Live events" | Typed events into one feed per source, bounded buffers and subscriptions, no goroutine | Extends: the real part publishes the collector's events into the feed. Admission reads the configured maximum under the lock that inserts the subscriber |
 | The fleet event stream | `internal/component/web/fleetui/handler_events.go`; `docs/architecture/fleet-interface.md`, "The live event stream" | Per-page stream, scoped to the view, coalesced once a second, bounded by `EventSubscriptionsMax` | Extends: the checks of "Who a stream answers" come before a region is named |
 | Event broker | `internal/component/web/sse.go`, `EventBroker` | Broadcasts configuration and log events to every client | Does not apply to per-view data: a broadcast would send one view's devices to every client (umbrella, "Existing Mechanisms") |
@@ -1178,7 +1178,7 @@ landed:
 | The audit trail | `docs/architecture/fleet-config.md`, "Fleet audit trail", and `docs/guide/audit.md` (`spec-fleet-3-audit-trail`, closed 2026-11-28); `TaskDetail.AuditIDs`, `AuditEntry.TaskID` | The hub's audit is built. The page types have fields for the link both ways, and no hub entry fills them | Extends: "Commands this spec adds" says how the two are linked |
 | Dashboard counts and device rows | `DeriveDevices`, `Figures`, `TopAlarms`, `alarmsCardView` and `devicesAlarmRows` in the fleet UI | Derive device and estate displays from source facts | Extends: the same authorized rows, without the hidden ones, feed the card, the badge and its link |
 | Task panel and stream settings | `taskPanelTab`, `Settings` and `Feed.Subscribe` in the fleet UI | The panel selects active and completed tasks. The feed checks a fixed subscription limit | Extends: the panel reads the durable tasks, and the feed the configured limit. A full stream pool still permits ordinary page reads |
-| `Fact`, `Shown`, the not-available component, the registry walk | `plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md`, "One value that knows its origin" and "The registry walk"; not built today | Let no page draw an absent or failed part as 0, as a dash or as good news, and prove it over every registered page, tab, card and fragment | Extends: every new count and cell is a `Fact` drawn through a `Shown`, and every new page and fragment is registered, so the walk judges it ("Dependencies and readiness") |
+| `Fact`, `Shown`, the not-available component, the registry walk | `spec-fleet-ui-2-estate-tree-and-device-tables` (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), "One value that knows its origin" and "The registry walk"; not built today | Let no page draw an absent or failed part as 0, as a dash or as good news, and prove it over every registered page, tab, card and fragment | Extends: every new count and cell is a `Fact` drawn through a `Shown`, and every new page and fragment is registered, so the walk judges it ("Dependencies and readiness") |
 | Panic guard | `internal/core/taskguard` | Reports a goroutine that panics | Does not apply: the name is close and the subject is not. The task model's files are named `managed_tasks` |
 
 ## Design documents

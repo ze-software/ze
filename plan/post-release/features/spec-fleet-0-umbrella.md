@@ -111,7 +111,7 @@ surface (CLI, SSH, MCP, REST, gRPC, the web command line), and that their web
 pages and views come later. Every web criterion of phases 1, 4, 8 and 10 moved
 to the `fleet-ui` spec that owns its page: the `/fleet` pages, the
 seam's split into parts and the estate part to
-`plan/post-release/features/spec-fleet-ui-2-estate-tree-and-device-tables.md`,
+`spec-fleet-ui-2-estate-tree-and-device-tables` (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`),
 dashboards and charts to `spec-fleet-ui-3-dashboards-and-charts.md`, the
 device System tab to `spec-fleet-ui-4-device-tabs-and-console.md`, the device
 Config tab to `spec-fleet-ui-6-config-rollout-audit-admin.md`, the task model
