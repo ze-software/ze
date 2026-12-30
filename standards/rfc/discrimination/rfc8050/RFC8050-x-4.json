@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/rfc8050_collision_epoch_test.go::TestMRTWinningCollisionPreservesOPEN",
     "unit-sha": "ee4046dac24ed74d",
     "claim-sha": "f7c5bc15d7cc62b3",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/incoming_candidate.go::Session.adoptIncoming",
-    "producer-sha": "7d1ed525c037b340",
-    "break": "body of Session.adoptIncoming replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/mrt/dump.go::localSubtype",
+    "producer-sha": "ece4ea4c97748cfe",
+    "break": "line 97: \"mrtfmt.BGP4MPMessageAS4Local\" -\u003e \"mrtfmt.BGP4MPMessageAS4\""
   },
   {
     "rid": "RFC8050-x-4",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/reactor/rfc8050_migration_epoch_test.go::TestMRTMigrationEpochUsesActualLocalOPEN",
     "unit-sha": "438a28a632ed8412",
     "claim-sha": "5eb0c1eb7e748237",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_wire.go::dispatchObservedWire",
-    "producer-sha": "96ddd436bfbbdfa5",
-    "break": "body of dispatchObservedWire replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_wire.go::wireObserverPeer",
+    "producer-sha": "0db744ed94e8c087",
+    "break": "line 170: \"endpoints.localAS.Load()\" -\u003e \"epoch.LocalAS\""
   },
   {
     "rid": "RFC8050-x-4",
@@ -93,10 +93,10 @@
     "unit": "internal/component/bgp/reactor/rfc8050_mrt_observer_test.go::TestRFC8050MessageCallbackPreservesEncodingAndFraming",
     "unit-sha": "92bf58f244d2df95",
     "claim-sha": "7882aad848b03af2",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_wire.go::notifyWireMessage",
-    "producer-sha": "ca0eab0ca72aac86",
-    "break": "body of notifyWireMessage replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/mrt/component.go::OnBGPMessage",
+    "producer-sha": "45230ab03e20e82f",
+    "break": "line 143: \"peer.MessageContextID\" -\u003e \"0\""
   },
   {
     "rid": "RFC8050-x-4",
@@ -104,10 +104,10 @@
     "unit": "internal/component/bgp/reactor/rfc8050_mrt_observer_test.go::TestRFC8050MessageCallbackPreservesEncodingAndFraming",
     "unit-sha": "92bf58f244d2df95",
     "claim-sha": "281749712020e056",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/mrt/dump.go::updateAddPath",
-    "producer-sha": "1b4e8976a3b4fed1",
-    "break": "body of updateAddPath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "66df460315168984",
+    "break": "line 406: \"ctx.AddPath(fam)\" -\u003e \"ctx.AddPath(fam) || ctx.AddPath(family.IPv4Unicast)\""
   },
   {
     "rid": "RFC8050-x-4",
