@@ -1191,7 +1191,7 @@ module ze-system-conf {
                 type log-level;
                 default "warn";
                 description "Minimum severity relayed from forked plugin stderr into the daemon log.
-                             Overridden by ze.log.relay / ze.system.log.relay or --log-relay.
+                             Overridden by ze.log.relay / ze.system.log.relay or the CLI log-relay option.
                              Set to disabled to silence forked plugin stderr relay.";
                 ze:help "Minimum log level relayed from forked plugins (default: warn).";
             }
@@ -1267,7 +1267,7 @@ module ze-system-conf {
                     type log-color-mode;
                     default "auto";
                     description "ANSI color mode for standard error output. NO_COLOR and TERM=dumb
-                                 always disable color; ze.log.color and --color/--no-color override.";
+                                 always disable color; ze.log.color and the CLI color option override.";
                     ze:help "Color mode for standard error output (default: auto).";
                 }
             }
@@ -1289,7 +1289,7 @@ module ze-system-conf {
                     type log-color-mode;
                     default "auto";
                     description "ANSI color mode for standard output. NO_COLOR and TERM=dumb
-                                 always disable color; ze.log.color and --color/--no-color override.";
+                                 always disable color; ze.log.color and the CLI color option override.";
                     ze:help "Color mode for standard output (default: auto).";
                 }
             }

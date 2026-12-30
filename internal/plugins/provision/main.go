@@ -24,6 +24,8 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+const flagSSHPasswordStdin = "--ssh-password-stdin"
+
 // provisionFlags are the flags of one provisioning run.
 type provisionFlags struct {
 	iface         string
@@ -62,7 +64,7 @@ func parseFlags(args []string) (*provisionFlags, error) {
 		switch name {
 		case "--ssh-password", "-ssh-password":
 			return nil, passwordInputError("ze install remote does not accept --ssh-password", "Other users can see passwords in command arguments.")
-		case "--ssh-password-stdin", "-ssh-password-stdin":
+		case flagSSHPasswordStdin, "-ssh-password-stdin":
 			if attached {
 				return nil, passwordInputError("--ssh-password-stdin takes no value", "Other users can see passwords in command arguments.")
 			}
@@ -583,7 +585,7 @@ func usage() {
 				{Name: "--network", Desc: "Provisioning network CIDR (e.g. 10.0.0.0/24)"},
 				{Name: "--image", Desc: "Path to gokrazy disk image"},
 				{Name: "--ssh-username", Desc: "Admin username for installed target"},
-				{Name: "--ssh-password-stdin", Desc: "Read one admin password from standard input (1 to 72 bytes). Terminal input is hidden."},
+				{Name: flagSSHPasswordStdin, Desc: "Read one admin password from standard input (1 to 72 bytes). Terminal input is hidden."},
 			}},
 			{Title: "Optional flags", Entries: []helpfmt.HelpEntry{
 				{Name: "--address", Desc: "Override server IP (default: first IPv4 on --interface)"},

@@ -872,7 +872,7 @@ bgp-rib runs forked (such as BMP Route Monitoring). Never typed by an operator."
                     ze:help "Internal cross-process wire route injection for bgp-rib.";
 
                     leaf table-id {
-                        type uint32;
+                        type decimal-id;
                         mandatory true;
                         description "Routing table that receives the route: the table of the network
 instance the UPDATE belongs to.";
