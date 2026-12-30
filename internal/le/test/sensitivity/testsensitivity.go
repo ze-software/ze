@@ -11,7 +11,13 @@
 //     project tag (ze_*) that no native test action supplies. The file compiles
 //     nowhere, runs nowhere, and reads as coverage from directory listings.
 //
-// Both are counted and ratcheted: the committed floors in
+//  3. loop-only: a Test function whose every check sits in a loop over what
+//     product code answered. It passes when the product answers nothing.
+//
+//  4. unexplained-sleep: a time.Sleep in a test file that does not say what it
+//     waits for. It hides a race, or a wait that proves nothing.
+//
+// All are counted and ratcheted: the committed floors in
 // test/health/sensitivity-baseline.json may only go DOWN (lower the floor in
 // the same change that improves the number).
 //
@@ -65,7 +71,7 @@ const (
 	Tracked
 )
 
-// Scan walks the in-repo test roots and runs both detectors.
+// Scan walks the in-repo test roots and runs every detector.
 //
 // It fails closed: a scan that finds no test files at all is a broken scan, not
 // a clean tree, and an empty tag universe means the make files did not parse.
@@ -89,6 +95,8 @@ func Scan(root string, population Population) (Result, error) {
 	result := Result{
 		AssertNothing: []Finding{},
 		TagOrphan:     []Finding{},
+		LoopOnly:      []Finding{},
+		Sleeps:        []Finding{},
 		FilesScanned:  len(files),
 		TagUniverse:   sortedKeys(universe),
 	}
@@ -116,6 +124,15 @@ func Scan(root string, population Population) (Result, error) {
 			}
 			parsed[path] = file
 
+			for _, sleep := range unexplainedSleeps(fset, file) {
+				result.Sleeps = append(result.Sleeps, Finding{
+					File: rel(root, path),
+					Test: sleep.function,
+					Line: sleep.line,
+					Kind: ReasonUnexplainedSleep,
+				})
+			}
+
 			orphan, tags := TagOrphan(file, universe)
 			if !orphan {
 				continue
@@ -123,7 +140,7 @@ func Scan(root string, population Population) (Result, error) {
 			result.TagOrphan = append(result.TagOrphan, Finding{
 				File:   rel(root, path),
 				Line:   buildLine(fset, file),
-				Reason: ReasonTagOrphan,
+				Kind:   ReasonTagOrphan,
 				Detail: strings.Join(tags, ", "),
 			})
 		}
@@ -148,14 +165,23 @@ func Scan(root string, population Population) (Result, error) {
 				if hasEscape(fn, file) {
 					continue
 				}
-				if canFail(fn.Body, sc.withTesting(testingIdents(fn, sc.imports)), helperDepth) {
+				judged := sc.withTesting(testingIdents(fn, sc.imports))
+				if canFail(fn.Body, judged, helperDepth) {
+					if loopOnly(fn.Body, judged) {
+						result.LoopOnly = append(result.LoopOnly, Finding{
+							File: rel(root, path),
+							Test: fn.Name.Name,
+							Line: fset.Position(fn.Pos()).Line,
+							Kind: ReasonLoopOnly,
+						})
+					}
 					continue
 				}
 				result.AssertNothing = append(result.AssertNothing, Finding{
-					File:   rel(root, path),
-					Test:   fn.Name.Name,
-					Line:   fset.Position(fn.Pos()).Line,
-					Reason: ReasonAssertNothing,
+					File: rel(root, path),
+					Test: fn.Name.Name,
+					Line: fset.Position(fn.Pos()).Line,
+					Kind: ReasonAssertNothing,
 				})
 			}
 		}
@@ -163,6 +189,8 @@ func Scan(root string, population Population) (Result, error) {
 
 	sortFindings(result.AssertNothing)
 	sortFindings(result.TagOrphan)
+	sortFindings(result.LoopOnly)
+	sortFindings(result.Sleeps)
 	// Valid is set by the ratchet, never here: an unconditional `true` was what
 	// made the JSON half of the check unable to fail.
 	return result, nil

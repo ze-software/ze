@@ -1,6 +1,6 @@
 // Design: docs/architecture/testing/test-health.md -- both detectors, proved against fixtures
 //
-// selftest.go exercises both detectors against synthetic sources, so a broken
+// selftest.go exercises every detector against synthetic sources, so a broken
 // detector is caught before it judges the live tree. Every case states the
 // property it pins, and a failure names that property rather than a count.
 //
@@ -306,9 +306,11 @@ var tagCases = []tagCase{
 }
 
 // selftestCaseCount answers how many rows one selftest run reports.
-func selftestCaseCount() int { return len(assertCases) + len(crossCases) + len(tagCases) }
+func selftestCaseCount() int {
+	return len(assertCases) + len(crossCases) + len(tagCases) + len(loopCases) + len(sleepCases)
+}
 
-// Selftest runs both detectors over their fixtures and answers one row per
+// Selftest runs every detector over their fixtures and answers one row per
 // case.
 //
 // The error is a fixture that could not be written, which is a different fact
@@ -332,6 +334,12 @@ func Selftest() (leroot.SelftestReport, error) {
 
 	for _, testCase := range tagCases {
 		results = append(results, judgeTagCase(testCase))
+	}
+	for _, testCase := range loopCases {
+		results = append(results, judgeCount(testCase, "loop-only", countLoopOnly))
+	}
+	for _, testCase := range sleepCases {
+		results = append(results, judgeCount(testCase, "unexplained-sleep", countSleeps))
 	}
 
 	return leroot.NewSelftestReport(
@@ -384,13 +392,7 @@ func countInert(src string, index *pkgIndex) (int, error) {
 		index = &pkgIndex{cache: map[string]map[string]pkgHelper{}}
 	}
 
-	parsed := map[string]*ast.File{"x_test.go": file}
-	sc := scope{
-		pkgFuncs: packageFuncs(parsed, []string{"x_test.go"})[pkgKey(file.Name.Name)],
-		aliases:  assertAliases(file),
-		imports:  fileImports(file),
-		index:    index,
-	}
+	sc := fixtureScope(file, index)
 
 	count := 0
 	for _, decl := range file.Decls {
@@ -421,6 +423,18 @@ func writeCrossFixture() (string, error) {
 		return "", err
 	}
 	return dir, nil
+}
+
+// fixtureScope is the scope one synthetic source is judged in, as the only file
+// of its package.
+func fixtureScope(file *ast.File, index *pkgIndex) scope {
+	const name = "x_test.go"
+	return scope{
+		pkgFuncs: packageFuncs(map[string]*ast.File{name: file}, []string{name})[pkgKey(file.Name.Name)],
+		aliases:  assertAliases(file),
+		imports:  fileImports(file),
+		index:    index,
+	}
 }
 
 // parseSource parses one synthetic test file with its comments.

@@ -16,6 +16,8 @@ import (
 type Baseline struct {
 	AssertNothing int `json:"assert-nothing"`
 	TagOrphan     int `json:"tag-orphan"`
+	LoopOnly      int `json:"loop-only"`
+	Sleeps        int `json:"unexplained-sleep"`
 }
 
 // ReadBaseline reads the floors from tree.
@@ -29,7 +31,7 @@ func ReadBaseline(tree string) (Baseline, error) {
 	if err := json.Unmarshal(raw, &baseline); err != nil {
 		return baseline, fmt.Errorf("parse baseline %s: %w", BaselinePath, err)
 	}
-	if baseline.AssertNothing < 0 || baseline.TagOrphan < 0 {
+	if min(baseline.AssertNothing, baseline.TagOrphan, baseline.LoopOnly, baseline.Sleeps) < 0 {
 		return baseline, fmt.Errorf("baseline %s has a negative floor: %+v", BaselinePath, baseline)
 	}
 	return baseline, nil
@@ -44,9 +46,14 @@ func ReadBaseline(tree string) (Baseline, error) {
 // findings and exited 0 -- a guard whose only enforcement path could never
 // deny.
 func Judge(result Result, baseline Baseline) Verdict {
-	result.Valid = len(result.AssertNothing) <= baseline.AssertNothing &&
-		len(result.TagOrphan) <= baseline.TagOrphan
-	return Verdict{Result: result, Baseline: baseline}
+	verdict := Verdict{Result: result, Baseline: baseline}
+	verdict.Result.Valid = true
+	for _, counted := range verdict.ratchets() {
+		if len(counted.findings) > counted.floor {
+			verdict.Result.Valid = false
+		}
+	}
+	return verdict
 }
 
 // marshalResult encodes a scan without re-entering Verdict's own marshaller.

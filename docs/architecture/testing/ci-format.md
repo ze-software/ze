@@ -2552,6 +2552,10 @@ across `test/**/*.ci` may not exceed the committed baseline in
 `test/.ci-sleep-baseline`, and `./le doc wiring` fails when it does. The markers
 cap how many are unexplained.
 
+A Go test takes the same marker as a `//` comment above or beside its
+`time.Sleep`. `./le test sensitivity check` holds the number of Go sleeps with
+no reason under a floor ([test-health.md](test-health.md), "unexplained-sleep").
+
 ## Registered engines launched externally
 
 `le mock plugin-external <name>` runs a registered engine through a genuine TLS

@@ -399,6 +399,10 @@ type scope struct {
 	imports  map[string]string
 	testing  map[string]bool
 	index    *pkgIndex
+	// mayNotRun names the loops of a test's own body whose checks do not count,
+	// because the loop can run zero times (looponly.go). Nil counts every check.
+	// A helper is judged without it: the loops of a helper are the helper's own.
+	mayNotRun func(*ast.RangeStmt) bool
 }
 
 // inHelperFile is the scope a same-package helper's body is judged in: the
@@ -408,6 +412,7 @@ func (s scope) inHelperFile(helper pkgHelper) scope {
 	s.aliases = helper.aliases
 	s.imports = helper.imports
 	s.testing = testingIdents(helper.decl, helper.imports)
+	s.mayNotRun = nil
 	return s
 }
 
@@ -451,6 +456,9 @@ func canFail(body *ast.BlockStmt, sc scope, depth int) bool {
 					return false
 				}
 			}
+		}
+		if loop, ok := node.(*ast.RangeStmt); ok && sc.mayNotRun != nil {
+			return !sc.mayNotRun(loop)
 		}
 		call, ok := node.(*ast.CallExpr)
 		if !ok {

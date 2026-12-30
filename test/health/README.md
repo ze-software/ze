@@ -10,7 +10,7 @@ is hand-written). Do not hand-edit the data; edit the collectors instead.
 |------|-----------|-----------|
 | `latest.json` | Every metric, with each ratio's numerator and denominator | `./le test health update` |
 | `history.ndjson` | Append-only KPI series, one row per recorded sample | `./le test health record` |
-| `sensitivity-baseline.json` | Ratchet floors for the assert-nothing and tag-orphan counts (lower is better; ratchets DOWN) | `./le test health update` (tightens only) |
+| `sensitivity-baseline.json` | Ratchet floors for the assert-nothing, loop-only, tag-orphan and unexplained-sleep counts (lower is better; ratchets DOWN) | `./le test health update` (tightens only) |
 | `quality-baseline.json` | Locked-in best for the higher-is-better ratios (proof density, mutation kill, negative-test share); a metric warns only when it drops below its best, so the attention table shows regressions, not a permanent gap to an arbitrary target. Ratchets UP | `./le test health update` |
 
 ## What is gated, and what is only published
@@ -88,6 +88,15 @@ panic), annotate it:
 func TestCloseWithNoBundle(t *testing.T) { ... }
 ```
 
+A loop-only test needs a check that the answer is not empty before its loop. An
+unexplained sleep needs a wait for its condition, a synctest bubble, or the
+reason:
+
+```go
+// sleep(timer): the retry interval under test, set by retryEvery
+time.Sleep(retryEvery)
+```
+
 ## Commands
 
 | Command | Does |
@@ -96,7 +105,7 @@ func TestCloseWithNoBundle(t *testing.T) { ... }
 | `./le test health check` | Fail if the committed page is stale (runs inside `./le repo check generated`) |
 | `./le test health record` | Append one KPI sample, then regenerate the page |
 | `./le test sensitivity check` | Enforce the ratchets (runs inside `./le verify current`) |
-| `./le test sensitivity check` | Human-readable list of every inert and orphaned test |
+| `./le test sensitivity report` | Human-readable list of every finding |
 
 The native site builder under `internal/le/site` publishes the same data
 at `quality/health/` and computes nothing of its own.

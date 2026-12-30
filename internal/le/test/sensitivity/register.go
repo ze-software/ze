@@ -13,7 +13,7 @@ import (
 
 func init() {
 	leroot.Register(area, leroot.GroupGate, Answer, registry.Meta{
-		Description: "No more tests than the committed floor pass unconditionally or sit behind a build tag nothing supplies, which no count of tests can reveal.",
+		Description: "No more tests than the committed floor pass unconditionally, sit behind a build tag nothing supplies, check only what a loop reaches, or sleep without a reason, which no count of tests can reveal.",
 		ShortHelp:   "refuse inert tests above the floor",
 		Mode:        "offline",
 		// SectionTest is where ze files a tool rather than a product command;
@@ -25,8 +25,7 @@ func init() {
 	})
 	leroot.RegisterActions(area, Actions)
 
-	// The scan answers ONE document holding two row sets, the assert-nothing
-	// tests and the tag orphans, so the row operators are refused by name while
+	// The scan answers ONE document holding one row set per detector, so the row operators are refused by name while
 	// `| json`, `| yaml` and `| table` render it
 	// (internal/component/command/answer_shape.go).
 	leroot.RegisterShape(area, command.ShapeDoc)

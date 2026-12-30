@@ -14,7 +14,7 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 | Enrolled RFCs with zero test-proven requirements | Q2 | **19 / 207** (attention) | Pick the largest and complete a pair, or accept it is a single-polarity claim. |
 | Undiagnosed test failures on file | Q3 | **1** (attention) | Fix or delete the oldest entry; a permanently logged failure is a deleted test with extra steps. |
 
-6 further metric(s) are within threshold and are listed in full below.
+8 further metric(s) are within threshold and are listed in full below.
 
 ## Sensitivity
 
@@ -22,7 +22,7 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 
 ### Tests with no reachable failure call
 
-**104 / 68473 (floor 104)** (ok)
+**104 / 68738 (floor 104)** (ok)
 
 These execute code and pass unconditionally. Breaking the code under test would not turn them red.
 
@@ -41,6 +41,48 @@ These execute code and pass unconditionally. Breaking the code under test would 
 | internal/component/bgp/plugins/rib/storage/sizeof_test.go | TestHeapBytesPerPluginRIBRoute |
 | internal/component/bgp/reactor/forward_pool_congestion_test.go | TestCongestion_NilCheckTeardown |
 
+### Tests that check only inside a loop over a product answer
+
+**104 (floor 104)** (ok)
+
+When the product answers nothing, the loop does not run and the test passes without a check.
+
+*Action if this degrades:* Check that the answer holds what the test expects before the loop, such as its length.
+
+| file | test |
+|---|---|
+| cmd/ze/hub/build_tag_gate12_group_a_absent_test.go | TestBuildTag_Gate12GroupA_MPLSAbsent |
+| internal/appliance/register_test.go | TestApplianceRegistersNoDaemonCommand |
+| internal/chaos/engine/scheduler_test.go | TestSchedulerTargetsEstablishedOnly |
+| internal/chaos/engine/scheduler_test.go | TestSchedulerActionTypes |
+| internal/chaos/engine/scheduler_test.go | TestSchedulerNewActionsDisabledByDefault |
+| internal/chaos/route/scheduler_test.go | TestSchedulerOnlyEstablished |
+| internal/chaos/scenario/routes_test.go | TestRouteGenIPv4NoPeerOverlap |
+| internal/chaos/scenario/routes_test.go | TestRouteGenIPv4ValidPrefixes |
+| internal/chaos/watchdog/watchdog_test.go | TestWatchdogPeerDisconnectExplainsWithdrawals |
+| internal/chaos/web/dashboard_test.go | TestStatusCountsZeroPeers |
+
+### time.Sleep() calls in Go tests with no reason
+
+**260 (floor 260)** (ok)
+
+Each one guesses how long something takes. A wait for a condition, a sleep on a synctest clock and a sleep with a `// sleep(<kind>): <reason>` comment are not counted.
+
+*Action if this degrades:* Wait for the condition, use a synctest bubble, or give the reason above the sleep.
+
+| file | test |
+|---|---|
+| cmd/ze/hub/fleet_ui_perf_test.go | TestFleetPagesP95At2000Devices |
+| cmd/ze/ze_core_start_bootstrap_test.go | TestFirstBootFetchOutlivesConnectTimeout |
+| internal/chaos/peer/simulator_actions_test.go | TestExecuteReconnectStormCancelsOnContext |
+| internal/component/api/config_session_test.go | SetValue |
+| internal/component/bfd/auth/persist_test.go | TestSeqPersistNoStore |
+| internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go | rfc5881WireDiscard |
+| internal/component/bfd/engine/snapshot_test.go | TestLoopSnapshotConcurrent |
+| internal/component/bfd/engine/subscribe_snapshot_test.go | TestSubscribeHoldsBothLocksAcrossTheRegistration |
+| internal/component/bgp/fsm/fsm_ordering_test.go | TestFSMCallbackOrderingRace |
+| internal/component/bgp/plugin/drain_test.go | TestBGPStopDrainWalkFailureProceeds |
+
 ### time.sleep() calls in .ci tests
 
 **0 (floor 0)** (ok)
@@ -57,7 +99,7 @@ A sleep is a guess about timing that hides the race it was added to mask. The ra
 
 **3340 / 4693** (attention)
 
-71.2% of the 4693 MUST rows ze and the OS owe in the walked RFCs ze implements are proven: by a recorded break that still verifies against this tree where ze performs the row, and by a positive test where the OS does. 3117 of them are proven by ze, and 223 are performed by the OS, or by a library, with a positive test of that behavior (OS verified). Of the rest, 0 are performed by the OS with no positive test yet, and 1353 are owed by ze and not proven: proof pending 24 (a tagged test and no recorded break yet), exclusion unchecked 21 (a not-owed claim whose evidence fails its check), not assessed 0 (no tagged test covers the row, so nothing yet says whether ze meets it), not built 1308 (the summary or the audit says the obligation is unmet). 77 further MUST rows are not owed (not applicable, declined, OS blocked) and are in neither count. Until 2026-10-31 this figure was taken over every MUST row of those RFCs but rollups, annotated rows included, so a row that does not bind ze counted against it; until 2026-11-13 its numerator held the rows ze proves alone, and an OS verified row was counted only in the denominator; until 2026-12-21 an OS verified row owed a recorded break of the state ze installs as well as its test. 0 of the 197 RFCs ze implements are not walked yet: their requirement lists are unbounded, so they are left out of every count rather than measured. The gate holds a wider set -- 4801 MUST rows across 204 enrolled RFCs -- and of the 2229 of those not proven in both polarities: 102 not-applicable (recorded as not binding ze, and counted not owed only once its evidence passes: one whose evidence fails stays among the rows ze owes, as exclusion unchecked), 1350 known gap (unimplemented, genuinely untested), 39 partial (scoped evidence with a remaining gap; subset of annotated, zero whole-requirement credit), 513 single-polarity -- those DO have a passing tagged test, just one side of the pair, and the RFC gate fails if that test is missing -- 225 met by a layer under ze on state ze installs, which the annotation names with the producer that installs it: those are owed by the stack, so they count in the MUST rows owed above, and in the proven rows only once a positive test sees that behavior happen (OS verified), never in the rows proven by ze, 0 conditional on an optional feature ze does not offer, each quoting the RFC sentence that makes it optional: the condition is false, so the row is counted not owed only once its evidence passes, and otherwise stays among the rows ze owes, as exclusion unchecked, 0 blocked by a Linux kernel limitation: no proof credit, and counted not owed as OS blocked only once its register entry verifies, because ze cannot meet it on Linux; one whose entry fails stays among the rows ze owes, as not built, and 0 with no test and no annotation at all, which is what `./le rfc check` is red about. Gaps, remaining partial obligations and unexcused rows are work Ze owes; Linux limits separately name the primitive the kernel cannot provide. Apart from every figure above, 16 rows carry {rollup}: each derives its state from rows already counted here, and none is in any count above.
+71.2% of the 4693 MUST rows ze and the OS owe in the walked RFCs ze implements are proven: by a recorded break that still verifies against this tree where ze performs the row, and by a positive test where the OS does. 3112 of them are proven by ze, and 228 are performed by the OS, or by a library, with a positive test of that behavior (OS verified). Of the rest, 0 are performed by the OS with no positive test yet, and 1353 are owed by ze and not proven: proof pending 24 (a tagged test and no recorded break yet), exclusion unchecked 21 (a not-owed claim whose evidence fails its check), not assessed 0 (no tagged test covers the row, so nothing yet says whether ze meets it), not built 1308 (the summary or the audit says the obligation is unmet). 77 further MUST rows are not owed (not applicable, declined, OS blocked) and are in neither count. Until 2026-10-31 this figure was taken over every MUST row of those RFCs but rollups, annotated rows included, so a row that does not bind ze counted against it; until 2026-11-13 its numerator held the rows ze proves alone, and an OS verified row was counted only in the denominator; until 2026-12-21 an OS verified row owed a recorded break of the state ze installs as well as its test. 0 of the 197 RFCs ze implements are not walked yet: their requirement lists are unbounded, so they are left out of every count rather than measured. The gate holds a wider set -- 4801 MUST rows across 204 enrolled RFCs -- and of the 2232 of those not proven in both polarities: 102 not-applicable (recorded as not binding ze, and counted not owed only once its evidence passes: one whose evidence fails stays among the rows ze owes, as exclusion unchecked), 1350 known gap (unimplemented, genuinely untested), 39 partial (scoped evidence with a remaining gap; subset of annotated, zero whole-requirement credit), 511 single-polarity -- those DO have a passing tagged test, just one side of the pair, and the RFC gate fails if that test is missing -- 230 met by a layer under ze on state ze installs, which the annotation names with the producer that installs it: those are owed by the stack, so they count in the MUST rows owed above, and in the proven rows only once a positive test sees that behavior happen (OS verified), never in the rows proven by ze, 0 conditional on an optional feature ze does not offer, each quoting the RFC sentence that makes it optional: the condition is false, so the row is counted not owed only once its evidence passes, and otherwise stays among the rows ze owes, as exclusion unchecked, 0 blocked by a Linux kernel limitation: no proof credit, and counted not owed as OS blocked only once its register entry verifies, because ze cannot meet it on Linux; one whose entry fails stays among the rows ze owes, as not built, and 0 with no test and no annotation at all, which is what `./le rfc check` is red about. Gaps, remaining partial obligations and unexcused rows are work Ze owes; Linux limits separately name the primitive the kernel cannot provide. Apart from every figure above, 16 rows carry {rollup}: each derives its state from rows already counted here, and none is in any count above.
 
 *Action if this degrades:* Write a test for a {gap} requirement, or for one carrying no test and no annotation, then record its break with `./le rfc record`: a requirement counts as proven only when a discrimination record still verifies on a walked summary. Not-applicable needs no test.
 
@@ -84,15 +126,15 @@ Enrolled and gate-green, but no requirement is proven by BOTH polarities. Some o
 
 ### In-repo test inventory
 
-**68540 test functions** (ok)
+**68805 test functions** (ok)
 
-15398 Go test files, 130 fuzz targets, 177 benchmarks, 4382 .ci scenarios, 269 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
+15459 Go test files, 130 fuzz targets, 178 benchmarks, 4386 .ci scenarios, 271 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
 
 *Action if this degrades:* This is volume, not health. It is here to state the counting boundary, because a count that silently includes vendored tests inflates by ~6x.
 
 ### Test files that expect a specific error
 
-**6740 / 15398** (ok)
+**6780 / 15459** (ok)
 
 Counts files using an error-expectation token (wantErr, ErrorIs, assert.Error, ...), with comments stripped. Setup guards of the form `if err != nil { t.Fatal(err) }` are deliberately NOT counted: those assert the happy path. Blind spot: expecting *an* error is weaker than pinning the right one.
 
@@ -122,7 +164,7 @@ A technique adopted only forward from its introduction shows here as a step: rec
 | package first commit | packages with tests | with a fuzz target | with an RFC-tagged test | with a .ci scenario |
 |---|---|---|---|---|
 | 2025 | 1 | 0 | 0 | 0 |
-| 2026 | 905 | 58 | 158 | 38 |
+| 2026 | 907 | 58 | 158 | 38 |
 
 ## Integrity
 

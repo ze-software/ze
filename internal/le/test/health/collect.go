@@ -26,7 +26,8 @@ import (
 	testsensitivity "github.com/ze-software/ze/internal/le/test/sensitivity"
 )
 
-// collectInert answers the assert-nothing and tag-orphan metrics.
+// collectInert answers the metrics of the sensitivity scan: the assert-nothing,
+// loop-only, unexplained-sleep and tag-orphan counts, in that order.
 //
 // The scan is a FUNCTION CALL rather than a `go run` of the same detector.
 // That is what closes the fail-open the script carries here: it read the
@@ -38,13 +39,13 @@ import (
 // threshold. A count sitting exactly at its agreed floor is recorded debt under
 // an enforced contract, not a new problem, and coloring it red would make the
 // page cry wolf on every run until the debt is fully paid.
-func collectInert(t *tree) (Metric, Metric, error) {
+func collectInert(t *tree) (sensitivityMetrics, error) {
 	scan, err := testsensitivity.Scan(t.root, testsensitivity.Tracked)
 	if err != nil {
-		return Metric{}, Metric{}, collectErrorf("the sensitivity scan failed: %w", err)
+		return sensitivityMetrics{}, collectErrorf("the sensitivity scan failed: %w", err)
 	}
 	if scan.TestsScanned == 0 {
-		return Metric{}, Metric{}, collectErrorf("the sensitivity scan scanned zero tests")
+		return sensitivityMetrics{}, collectErrorf("the sensitivity scan scanned zero tests")
 	}
 
 	// Read through the same validation the tighten path uses. Reading it raw
@@ -52,12 +53,65 @@ func collectInert(t *tree) (Metric, Metric, error) {
 	// report it.
 	floors, err := readSensitivityFloors(t.root)
 	if err != nil {
-		return Metric{}, Metric{}, err
+		return sensitivityMetrics{}, err
 	}
 
-	inert := inertMetric(scan, floors)
-	orphan := orphanMetric(scan, floors)
-	return inert, orphan, nil
+	return sensitivityMetrics{
+		inert:  inertMetric(scan, floors),
+		loop:   loopMetric(scan, floors),
+		sleep:  goSleepMetric(scan, floors),
+		orphan: orphanMetric(scan, floors),
+	}, nil
+}
+
+// sensitivityMetrics is what one sensitivity scan measures.
+type sensitivityMetrics struct{ inert, loop, sleep, orphan Metric }
+
+// countedMetric fills the parts that every counted finding list shares: the
+// count, the first ten findings, the value and the status against the floor.
+func countedMetric(metric Metric, findings []testsensitivity.Finding, limit floor) Metric {
+	worst := make([]any, 0, 10)
+	for _, finding := range findings[:min(10, len(findings))] {
+		entry := object{}
+		entry.set("file", finding.File)
+		entry.set("test", finding.Test)
+		worst = append(worst, entry)
+	}
+	metric.Data = object{}
+	metric.Data.set("count", len(findings))
+	metric.Data.set("worst", worst)
+
+	var tb textbuf.Buffer
+	metric.Value = tb.Int(int64(len(findings))).Str(floorSuffix(limit)).String()
+	metric.Status = ratchetStatus(len(findings), limit)
+	return metric
+}
+
+// loopMetric renders the loop-only row.
+func loopMetric(scan testsensitivity.Result, floors sensitivityFloors) Metric {
+	return countedMetric(Metric{
+		Key:      keyLoopOnly,
+		Question: "Q1",
+		Label:    "Tests that check only inside a loop over a product answer",
+		Detail: "When the product answers nothing, the loop does not run and the test " +
+			"passes without a check.",
+		Action: "Check that the answer holds what the test expects before the loop, " +
+			"such as its length.",
+	}, scan.LoopOnly, floors[keyLoopOnly])
+}
+
+// goSleepMetric renders the unexplained-sleep row.
+func goSleepMetric(scan testsensitivity.Result, floors sensitivityFloors) Metric {
+	return countedMetric(Metric{
+		Key:      keyGoSleeps,
+		Question: "Q1",
+		Label:    "time.Sleep() calls in Go tests with no reason",
+		Detail: "Each one guesses how long something takes. A wait for a condition, a " +
+			"sleep on a synctest clock and a sleep with a `// sleep(<kind>): <reason>` " +
+			"comment are not counted.",
+		Action: "Wait for the condition, use a synctest bubble, or give the reason " +
+			"above the sleep.",
+	}, scan.Sleeps, floors[keyGoSleeps])
 }
 
 // inertMetric renders the assert-nothing row.
@@ -81,13 +135,13 @@ func inertMetric(scan testsensitivity.Result, floors sensitivityFloors) Metric {
 
 	var tb textbuf.Buffer
 	value := tb.Int(int64(found)).Str(" / ").Int(int64(scan.TestsScanned)).
-		Str(floorSuffix(floors.assertNothing)).String()
+		Str(floorSuffix(floors[keyAssertNothing])).String()
 
 	return Metric{
 		Key:      keyAssertNothing,
 		Question: "Q1",
 		Label:    "Tests with no reachable failure call",
-		Status:   ratchetStatus(found, floors.assertNothing),
+		Status:   ratchetStatus(found, floors[keyAssertNothing]),
 		Value:    value,
 		Detail: "These execute code and pass unconditionally. Breaking the code under test " +
 			"would not turn them red.",
@@ -113,13 +167,13 @@ func orphanMetric(scan testsensitivity.Result, floors sensitivityFloors) Metric 
 	data.set("orphans", orphans)
 
 	var tb textbuf.Buffer
-	value := tb.Int(int64(len(scan.TagOrphan))).Str(floorSuffix(floors.tagOrphan)).String()
+	value := tb.Int(int64(len(scan.TagOrphan))).Str(floorSuffix(floors[keyTagOrphan])).String()
 
 	return Metric{
 		Key:      keyTagOrphan,
 		Question: "Q3",
 		Label:    "Test files no native test action can build",
-		Status:   ratchetStatus(len(scan.TagOrphan), floors.tagOrphan),
+		Status:   ratchetStatus(len(scan.TagOrphan), floors[keyTagOrphan]),
 		Value:    value,
 		Detail: "No registered Go test action supplies these build tags, so the " +
 			"tests exist but never run.",

@@ -54,10 +54,11 @@ func buildTree(t *tree) (record, error) {
 
 	// Each collector reads the tree for itself and writes only its own metrics,
 	// so they run side by side. A refusal is the first one in page order.
-	var headline, unproven, inert, orphan, inventory, sleeps, negative, adoption, failures Metric
+	var headline, unproven, inventory, sleeps, negative, adoption, failures Metric
+	var sensitivity sensitivityMetrics
 	collectors := []func() (err error){
 		func() (err error) { headline, unproven, err = collectRFC(t, floors); return err },
-		func() (err error) { inert, orphan, err = collectInert(t); return err },
+		func() (err error) { sensitivity, err = collectInert(t); return err },
 		func() (err error) { inventory, err = collectInventory(t); return err },
 		func() (err error) { sleeps, err = collectSleepRatchet(t); return err },
 		func() (err error) { negative, err = collectNegativeTests(t, floors); return err },
@@ -74,8 +75,9 @@ func buildTree(t *tree) (record, error) {
 	}
 	return record{
 		metrics: []Metric{
-			headline, unproven, inert, orphan, inventory,
-			sleeps, negative, adoption, failures,
+			headline, unproven,
+			sensitivity.inert, sensitivity.loop, sensitivity.sleep, sensitivity.orphan,
+			inventory, sleeps, negative, adoption, failures,
 		},
 		history: history,
 	}, nil
@@ -165,6 +167,11 @@ func kpiRow(metrics []Metric) (object, error) {
 	if !byKey[keyTagOrphan].Data.has("orphan_count") {
 		return object{}, collectErrorf("the record carries no `tag-orphan` count")
 	}
+	for _, key := range []string{keyLoopOnly, keyGoSleeps} {
+		if !byKey[key].Data.has("count") {
+			return object{}, collectErrorf("the record carries no `%s` count", key)
+		}
+	}
 	row := object{}
 	row.set("rfc_proof_numerator", density.get("numerator"))
 	row.set("rfc_proof_denominator", density.get("denominator"))
@@ -172,6 +179,8 @@ func kpiRow(metrics []Metric) (object, error) {
 	row.set("assert_nothing", inert.get("numerator"))
 	row.set("tests_scanned", inert.get("denominator"))
 	row.set("tag_orphan", byKey[keyTagOrphan].Data.get("orphan_count"))
+	row.set(sensitivityColumns[keyLoopOnly], byKey[keyLoopOnly].Data.get("count"))
+	row.set(sensitivityColumns[keyGoSleeps], byKey[keyGoSleeps].Data.get("count"))
 	row.set("ci_sleeps", byKey[keySleeps].Data.get("actual"))
 	return row, nil
 }

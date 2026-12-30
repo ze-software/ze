@@ -31,7 +31,7 @@ guarantee that you cannot add an inert test or strand a test file.
 `internal/le/test/sensitivity`. Its `selftest` action proves each detector on
 known-bad fixtures before the live-tree check is trusted. The selftest answers
 one row per case, so row operators such as `| count` apply to those cases.
-The scanning actions still answer one document containing both finding sets;
+The scanning actions still answer one document containing every finding set;
 row operators cannot select a set implicitly.
 <!-- source: internal/le/test/sensitivity/register.go -- init -->
 <!-- source: internal/le/le/root/leroot.go -- Run -->
@@ -69,6 +69,39 @@ action tables and feature manifest, so a new feature gate cannot silently
 orphan its tests. The satisfiability search handles negated and compile-out
 constraints such as `!linux` and `ze_core && !ze_web`.
 <!-- source: internal/le/test/sensitivity/tags.go -- tagUniverse -->
+
+### loop-only
+
+A `Test` function whose every check sits in a `range` loop over what product
+code answered. When the product answers nothing, the loop runs zero times and
+the test passes, as a test over `registry.All()` does over an empty registry.
+Any check outside such a loop ends the finding, so a check of the answer's
+length before the loop is the repair.
+<!-- source: internal/le/test/sensitivity/looponly.go -- loopOnly, isProductCall -->
+
+The loop counts only when its population comes from the product: a first-party
+function that no test file of the package declares, called in the `range`
+clause or through a variable that holds nothing else. A table in the test, a
+test helper's table, the standard library and the packages under
+`internal/test/` do not count. The walk has no types, so it judges a method by
+its name. A constant list that a product function returns is reported too.
+
+### unexplained-sleep
+
+A `time.Sleep` in a `_test.go` file that does not say what it waits for. A test
+that sleeps and then expects an effect goes red on a loaded machine. One that
+sleeps and then expects no effect stays green when the machine is too slow to
+show it. Helpers and stubs count like tests.
+
+| Sleep that is not counted | Why |
+|---------------------------|-----|
+| Inside a function literal given to `synctest.Test` | The bubble has its own clock |
+| Inside a loop that ends on a condition | It is only the interval of the wait |
+| Under or beside a `// sleep(<kind>): <reason>` comment | The reason is stated. The kinds are those of [ci-format.md](ci-format.md), "Sleeps and their justification markers" |
+
+A helper that runs only inside a bubble is reported, because the walk does not
+follow its callers. Its marker names the bubble.
+<!-- source: internal/le/test/sensitivity/sleeps.go -- unexplainedSleeps, inBubble, inWait, markedLines -->
 
 ### Detector pitfalls
 
@@ -486,7 +519,7 @@ sat in the file and contradicted each other for four months.
 
 ## The report
 
-`internal/le/test/health.Answer` aggregates ten metrics, each assigned to one of
+`internal/le/test/health.Answer` aggregates its metrics, each assigned to one of
 three questions (sensitivity / intent / integrity) and each stating the action
 its degradation implies. Every number is derived from committed state; which
 files count comes from `git ls-files`, so an untracked scratch test does not

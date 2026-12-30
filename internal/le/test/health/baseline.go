@@ -28,9 +28,15 @@ import (
 // sensitivityFloors is the committed sensitivity ratchet, or the absence of
 // one. A floor that is not present is not a floor of zero: the two are
 // different facts and the status and the suffix both read them apart.
-type sensitivityFloors struct {
-	assertNothing floor
-	tagOrphan     floor
+type sensitivityFloors map[string]floor
+
+// sensitivityColumns names each ratcheted count and the KPI column that carries
+// its measured value.
+var sensitivityColumns = map[string]string{
+	keyAssertNothing: "assert_nothing",
+	keyTagOrphan:     "tag_orphan",
+	keyLoopOnly:      "loop_only",
+	keyGoSleeps:      "unexplained_sleep",
 }
 
 // floor is one ratchet floor, which a file may leave out.
@@ -85,7 +91,7 @@ func readSensitivityFloors(root string) (sensitivityFloors, error) {
 		return sensitivityFloors{}, collectErrorf("%s is not valid JSON: %w", Baseline, err)
 	}
 
-	var floors sensitivityFloors
+	floors := sensitivityFloors{}
 	for _, key := range parsed.keys {
 		value := parsed.get(key)
 		number, ok := value.(pyNum)
@@ -98,11 +104,8 @@ func readSensitivityFloors(root string) (sensitivityFloors, error) {
 			return sensitivityFloors{}, collectErrorf(
 				"%s floor %s is negative: %s", Baseline, quote(key), number.String())
 		}
-		switch key {
-		case keyAssertNothing:
-			floors.assertNothing = floor{set: true, value: int(number.i)}
-		case keyTagOrphan:
-			floors.tagOrphan = floor{set: true, value: int(number.i)}
+		if _, known := sensitivityColumns[key]; known {
+			floors[key] = floor{set: true, value: int(number.i)}
 		}
 	}
 	return floors, nil
@@ -121,9 +124,11 @@ func readSensitivityFloors(root string) (sensitivityFloors, error) {
 // would then pass. Creating the file is a deliberate act, requested with
 // bootstrap, so the write path can tell bootstrap from laundering.
 func tightenSensitivity(root string, row object, bootstrap bool) (bool, error) {
-	measured := map[string]int{
-		keyAssertNothing: intOf(row.get("assert_nothing")),
-		keyTagOrphan:     intOf(row.get("tag_orphan")),
+	measured := make(map[string]int, len(sensitivityColumns))
+	for key, column := range sensitivityColumns {
+		if row.has(column) {
+			measured[key] = intOf(row.get(column))
+		}
 	}
 	path := filepath.Join(root, filepath.FromSlash(Baseline))
 	present := exists(path)
@@ -142,13 +147,13 @@ func tightenSensitivity(root string, row object, bootstrap bool) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		known := map[string]floor{
-			keyAssertNothing: floors.assertNothing,
-			keyTagOrphan:     floors.tagOrphan,
+		// A floor the row does not measure keeps its value.
+		for key, old := range floors {
+			next[key] = old.value
 		}
 		changed = false
 		for key, value := range measured {
-			old := known[key]
+			old := floors[key]
 			if !old.set {
 				return false, collectErrorf(
 					"%s has no %s floor. Refusing to invent one: a missing floor silently "+

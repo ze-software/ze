@@ -13,21 +13,28 @@ package testsensitivity
 
 import "github.com/ze-software/ze/internal/core/textbuf"
 
-// The two reasons a test is inert. They are the script's own spellings, and
-// they are what `| match tag-orphan` selects on.
+// The reasons a test is reported. The first two are the script's own spellings,
+// and they are what `| match tag-orphan` selects on.
 const (
 	// ReasonAssertNothing is a Test with no reachable failure call.
 	ReasonAssertNothing = "assert-nothing"
 	// ReasonTagOrphan is a test file no native test tag set can build.
 	ReasonTagOrphan = "tag-orphan"
+	// ReasonLoopOnly is a Test whose every check sits in a loop over a product
+	// answer, which can be empty.
+	ReasonLoopOnly = "loop-only"
+	// ReasonUnexplainedSleep is a time.Sleep that does not say what it waits for.
+	ReasonUnexplainedSleep = "unexplained-sleep"
 )
 
-// Finding is one inert test, and it is one ROW of either list.
+// Finding is one reported test or sleep, and it is one ROW of its list.
 type Finding struct {
-	File   string `json:"file"`
-	Test   string `json:"test,omitempty"`
-	Line   int    `json:"line"`
-	Reason string `json:"reason"`
+	File string `json:"file"`
+	Test string `json:"test,omitempty"`
+	Line int    `json:"line"`
+	// Kind is which detector reported it, one of the reasons above. The sentence
+	// that says what is wrong and how to fix it is the detector's (ratchets).
+	Kind   string `json:"reason"`
 	Detail string `json:"detail,omitempty"`
 }
 
@@ -36,32 +43,12 @@ type Finding struct {
 type Result struct {
 	AssertNothing []Finding `json:"assert-nothing"`
 	TagOrphan     []Finding `json:"tag-orphan"`
+	LoopOnly      []Finding `json:"loop-only"`
+	Sleeps        []Finding `json:"unexplained-sleep"`
 	FilesScanned  int       `json:"files-scanned"`
 	TestsScanned  int       `json:"tests-scanned"`
 	TagUniverse   []string  `json:"test-tag-universe"`
 	Valid         bool      `json:"valid"`
-}
-
-// Text renders the scan for a person: the counts, the tag universe, and both
-// lists. It ends in a newline.
-func (r Result) Text() string {
-	var tb textbuf.Buffer
-	tb.Str("# Test Sensitivity\n\n")
-	tb.Str("Test files scanned: ").Int(int64(r.FilesScanned)).Byte('\n')
-	tb.Str("Test functions scanned: ").Int(int64(r.TestsScanned)).Byte('\n')
-	tb.Str("Test tag universe: ").Join(r.TagUniverse, " ").Str("\n\n")
-
-	tb.Str("## Assert-nothing (").Int(int64(len(r.AssertNothing))).Str(")\n\n")
-	for _, finding := range r.AssertNothing {
-		tb.Str("  ").Str(finding.File).Byte(':').Int(int64(finding.Line)).Byte(' ').Str(finding.Test).Byte('\n')
-	}
-
-	tb.Str("\n## Tag-orphan (").Int(int64(len(r.TagOrphan))).Str(")\n\n")
-	for _, finding := range r.TagOrphan {
-		tb.Str("  ").Str(finding.File).Byte(':').Int(int64(finding.Line)).
-			Str(" requires ").Str(finding.Detail).Byte('\n')
-	}
-	return tb.String()
 }
 
 // Verdict is one ratchet run: the scan, and the floors it was judged against.
@@ -72,6 +59,81 @@ func (r Result) Text() string {
 type Verdict struct {
 	Result   Result
 	Baseline Baseline
+}
+
+// Text renders the scan for a person: the counts, the tag universe, and every
+// list. It ends in a newline.
+func (r Result) Text() string {
+	var tb textbuf.Buffer
+	tb.Str("# Test Sensitivity\n\n")
+	tb.Str("Test files scanned: ").Int(int64(r.FilesScanned)).Byte('\n')
+	tb.Str("Test functions scanned: ").Int(int64(r.TestsScanned)).Byte('\n')
+	tb.Str("Test tag universe: ").Join(r.TagUniverse, " ").Byte('\n')
+
+	for _, counted := range (Verdict{Result: r}).ratchets() {
+		tb.Str("\n## ").Str(counted.heading).Str(" (").Int(int64(len(counted.findings))).Str(")\n\n")
+		counted.list(&tb, "  ")
+	}
+	return tb.String()
+}
+
+// ratchet is one counted list beside its floor, with the words that explain a
+// breach. Every rendering and the verdict read this one table, so a detector
+// added here reaches all of them.
+type ratchet struct {
+	reason   string
+	heading  string
+	findings []Finding
+	floor    int
+	// problem says what is wrong with the listed findings, and fix what to do.
+	problem string
+	fix     string
+}
+
+// ratchets answers the four counted lists, in the order a reader meets them.
+func (v Verdict) ratchets() []ratchet {
+	return []ratchet{
+		{
+			reason: ReasonAssertNothing, heading: "Assert-nothing",
+			findings: v.Result.AssertNothing, floor: v.Baseline.AssertNothing,
+			problem: "These tests contain no reachable Error/Fatal/Fail call and cannot go red:",
+			fix: "Add a real assertion, or annotate the test with a reason:\n" +
+				"    // " + escapeComment + " <why this test cannot assert>",
+		},
+		{
+			reason: ReasonTagOrphan, heading: "Tag-orphan",
+			findings: v.Result.TagOrphan, floor: v.Baseline.TagOrphan,
+			problem: "No native test action can build these files with their required tags:",
+			fix:     "Add the tag to a native test action, or delete the file.",
+		},
+		{
+			reason: ReasonLoopOnly, heading: "Loop-only",
+			findings: v.Result.LoopOnly, floor: v.Baseline.LoopOnly,
+			problem: "Every check of these tests is in a loop over a product answer, so an empty answer passes:",
+			fix:     "Check that the answer holds what the test expects before the loop, such as its length.",
+		},
+		{
+			reason: ReasonUnexplainedSleep, heading: "Unexplained-sleep",
+			findings: v.Result.Sleeps, floor: v.Baseline.Sleeps,
+			problem: "These sleeps do not say what they wait for, so the test guesses at timing:",
+			fix: "Wait for the condition, or run the test in a synctest bubble. When the delay is needed, say why above it:\n" +
+				"    // sleep(<kind>): <reason> (docs/architecture/testing/ci-format.md lists the kinds)",
+		},
+	}
+}
+
+// list writes one line for each finding.
+func (r ratchet) list(tb *textbuf.Buffer, indent string) {
+	for _, finding := range r.findings {
+		tb.Str(indent).Str(finding.File).Byte(':').Int(int64(finding.Line))
+		if finding.Test != "" {
+			tb.Byte(' ').Str(finding.Test)
+		}
+		if finding.Detail != "" {
+			tb.Str(" requires ").Str(finding.Detail)
+		}
+		tb.Byte('\n')
+	}
 }
 
 // MarshalJSON answers the scan, so one payload shape reaches every caller of
@@ -86,11 +148,23 @@ func (v Verdict) Text() string {
 		return ""
 	}
 	var tb textbuf.Buffer
-	return tb.Str("test-sensitivity: OK (assert-nothing ").
-		Int(int64(len(v.Result.AssertNothing))).Byte('/').Int(int64(v.Baseline.AssertNothing)).
-		Str(", tag-orphan ").
-		Int(int64(len(v.Result.TagOrphan))).Byte('/').Int(int64(v.Baseline.TagOrphan)).
-		Str(", ").Int(int64(v.Result.FilesScanned)).Str(" test files)\n").String()
+	counts := v.ratchets()
+	tb.Str("test-sensitivity: OK (")
+	for _, counted := range counts[:2] {
+		counted.count(&tb)
+		tb.Str(", ")
+	}
+	tb.Int(int64(v.Result.FilesScanned)).Str(" test files)")
+	for _, counted := range counts[2:] {
+		tb.Str(", ")
+		counted.count(&tb)
+	}
+	return tb.Byte('\n').String()
+}
+
+// count writes the measured number over its floor.
+func (r ratchet) count(tb *textbuf.Buffer) {
+	tb.Str(r.reason).Byte(' ').Int(int64(len(r.findings))).Byte('/').Int(int64(r.floor))
 }
 
 // breach renders what a reader does next about a ratchet that fired, or about a
@@ -98,25 +172,15 @@ func (v Verdict) Text() string {
 // floors, and it ends in a newline.
 func (v Verdict) breach() string {
 	var tb textbuf.Buffer
-	if len(v.Result.AssertNothing) > v.Baseline.AssertNothing {
-		tb.Str("\ntest-sensitivity: assert-nothing count ").Int(int64(len(v.Result.AssertNothing))).
-			Str(" exceeds baseline ").Int(int64(v.Baseline.AssertNothing)).Byte('\n')
-		tb.Str("  These tests contain no reachable Error/Fatal/Fail call and cannot go red:\n")
-		for _, finding := range v.Result.AssertNothing {
-			tb.Str("    ").Str(finding.File).Byte(':').Int(int64(finding.Line)).Byte(' ').Str(finding.Test).Byte('\n')
+	for _, counted := range v.ratchets() {
+		if len(counted.findings) <= counted.floor {
+			continue
 		}
-		tb.Str("  Add a real assertion, or annotate the test with a reason:\n")
-		tb.Str("    // ").Str(escapeComment).Str(" <why this test cannot assert>\n")
-	}
-	if len(v.Result.TagOrphan) > v.Baseline.TagOrphan {
-		tb.Str("\ntest-sensitivity: tag-orphan count ").Int(int64(len(v.Result.TagOrphan))).
-			Str(" exceeds baseline ").Int(int64(v.Baseline.TagOrphan)).Byte('\n')
-		tb.Str("  No native test action can build these files with their required tags:\n")
-		for _, finding := range v.Result.TagOrphan {
-			tb.Str("    ").Str(finding.File).Byte(':').Int(int64(finding.Line)).
-				Str(" requires ").Str(finding.Detail).Byte('\n')
-		}
-		tb.Str("  Add the tag to a native test action, or delete the file.\n")
+		tb.Str("\ntest-sensitivity: ").Str(counted.reason).Str(" count ").Int(int64(len(counted.findings))).
+			Str(" exceeds baseline ").Int(int64(counted.floor)).Byte('\n')
+		tb.Str("  ").Str(counted.problem).Byte('\n')
+		counted.list(&tb, "    ")
+		tb.Str("  ").Str(counted.fix).Byte('\n')
 	}
 	if !v.Result.Valid {
 		tb.Str("\n  Refresh the floors only when the count went DOWN: ./le test health update\n")
@@ -125,12 +189,12 @@ func (v Verdict) breach() string {
 
 	// A floor that is now slack is reported so it gets lowered in the change
 	// that earned it, which is what keeps a ratchet tight.
-	if len(v.Result.AssertNothing) < v.Baseline.AssertNothing || len(v.Result.TagOrphan) < v.Baseline.TagOrphan {
-		tb.Str("test-sensitivity: baseline is slack (assert-nothing ").
-			Int(int64(len(v.Result.AssertNothing))).Byte('<').Int(int64(v.Baseline.AssertNothing)).
-			Str(", tag-orphan ").
-			Int(int64(len(v.Result.TagOrphan))).Byte('<').Int(int64(v.Baseline.TagOrphan)).
-			Str("). Run `./le test health update` to tighten it.\n")
+	for _, counted := range v.ratchets() {
+		if len(counted.findings) < counted.floor {
+			tb.Str("test-sensitivity: baseline is slack (").Str(counted.reason).Byte(' ').
+				Int(int64(len(counted.findings))).Byte('<').Int(int64(counted.floor)).
+				Str("). Run `./le test health update` to tighten it.\n")
+		}
 	}
 	return tb.String()
 }

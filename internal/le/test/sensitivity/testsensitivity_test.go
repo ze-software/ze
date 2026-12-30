@@ -136,8 +136,8 @@ func TestASiblingFileHelperIsJudgedWithItsOwnImports(t *testing.T) {
 // payload carries, so `| json` sees the same denial the page does.
 func TestTheRatchetCanActuallyDeny(t *testing.T) {
 	result := Result{
-		AssertNothing: []Finding{{File: "a_test.go", Test: "TestA", Line: 3, Reason: ReasonAssertNothing}},
-		TagOrphan:     []Finding{{File: "b_test.go", Line: 1, Reason: ReasonTagOrphan, Detail: "ze_nowhere"}},
+		AssertNothing: []Finding{{File: "a_test.go", Test: "TestA", Line: 3, Kind: ReasonAssertNothing}},
+		TagOrphan:     []Finding{{File: "b_test.go", Line: 1, Kind: ReasonTagOrphan, Detail: "ze_nowhere"}},
 		FilesScanned:  2,
 	}
 
@@ -328,7 +328,7 @@ func TestTheSelftestPassesOverItsOwnFixtures(t *testing.T) {
 // from the report, which would break the generated test-health page.
 func TestBothAnswersEncodeAsOneDocument(t *testing.T) {
 	result := Result{
-		AssertNothing: []Finding{{File: "a_test.go", Test: "TestA", Line: 3, Reason: ReasonAssertNothing}},
+		AssertNothing: []Finding{{File: "a_test.go", Test: "TestA", Line: 3, Kind: ReasonAssertNothing}},
 		TagOrphan:     []Finding{},
 		FilesScanned:  2, TestsScanned: 4, TagUniverse: []string{"ze_core"}, Valid: true,
 	}

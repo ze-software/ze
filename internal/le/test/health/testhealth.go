@@ -73,6 +73,8 @@ const (
 	keyUnproven      = "rfc-unproven"
 	keyAssertNothing = "assert-nothing"
 	keyTagOrphan     = "tag-orphan"
+	keyLoopOnly      = "loop-only"
+	keyGoSleeps      = "unexplained-sleep"
 	keyNegative      = "negative-tests"
 	keySleeps        = "ci-sleeps"
 )

@@ -429,7 +429,7 @@ disagree, the manifest is right and the row is stale.
 | `./le test mutation` | `internal/le/test/mutation.Answer` | combine mutation reports and append their per-package scores to committed history |
 | `./le test netlab` | `internal/le/test/netlab.Answer` | render and validate the netlab daemon integration |
 | `./le test qemu` | `internal/le/test/qemu.Answer` | proofs that boot a real appliance image in a virtual machine and ask it what it did |
-| `./le test sensitivity` | `internal/le/test/sensitivity.Answer` | no more tests than the committed floor pass unconditionally or sit behind a build tag nothing supplies, which no count of tests can reveal |
+| `./le test sensitivity` | `internal/le/test/sensitivity.Answer` | no more tests than the committed floor pass unconditionally, check only what a loop reaches, sleep without a reason or sit behind a build tag nothing supplies, which no count of tests can reveal |
 | `./le test smoke` | `internal/le/test/smoke.Answer` | start selected or named registered shipped plugins from `testdata/smoke.ci` under `-race`, and verify `show system subsystem list` across a hold window. Check fixture completeness and run the `fakecrash` selftest |
 | `./le test stress-repro` | `internal/le/test/stressrepro.Answer` | reproduce load-dependent functional-test failures under bounded CPU, GC, and process pressure |
 | `./le test unit` | `internal/le/test/unit.Answer` | the five race-instrumented component-group Go test suites, the installer initrd behind its own tag, `pkg`: named packages tested or vetted under the feature tags and admitted, and `all`: the whole checkout under the race detector |
