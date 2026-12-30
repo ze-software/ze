@@ -16,9 +16,9 @@
     "unit": "internal/component/bfd/rfc5881_wire_port_linux_test.go::TestRFC5883SingleHopControlNeverAddressesPort4784",
     "unit-sha": "560b48836ff6d074",
     "claim-sha": "32b433f4c0753a2e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/bfd.go::newUDPTransport",
     "producer-sha": "bee71cc1be5fb490",
-    "break": "body of newUDPTransport replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 600: \"port := transport.UDPPortSingleHopControl\" -\u003e \"port := transport.UDPPortMultiHopControl\""
   }
 ]
