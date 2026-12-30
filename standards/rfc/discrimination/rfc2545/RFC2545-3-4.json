@@ -6,9 +6,9 @@
     "unit-sha": "9a4febacab249cf1",
     "claim-sha": "c2008818d4c5fe2e",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/peer_initial_sync.go::sendDefaultOriginateRoutes",
-    "producer-sha": "da33b728b3e2aef5",
-    "break": "line 1372: \"p.sendDefaultOriginateRoutesWithMode(context.Background(), session, nc, false, family.Family{})\" -\u003e \"// skipped default originate\""
+    "producer": "internal/component/bgp/reactor/peer_initial_sync.go::sendDefaultOriginateRoutesFor",
+    "producer-sha": "253ca43e3c9b8e09",
+    "break": "line 1652: \"LinkLocalNextHop: p.linkLocalNextHopFor(session, nextHop, fam),\" -\u003e \"LinkLocalNextHop: p.settings.LinkLocal,\""
   },
   {
     "rid": "RFC2545-3-4",

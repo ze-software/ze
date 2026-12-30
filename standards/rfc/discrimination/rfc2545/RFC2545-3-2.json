@@ -72,9 +72,9 @@
     "unit-sha": "a6d38b7eebe373c7",
     "claim-sha": "ca618164cec5e612",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/peer_initial_sync.go::sendDefaultOriginateRoutes",
-    "producer-sha": "da33b728b3e2aef5",
-    "break": "line 1372: \"p.sendDefaultOriginateRoutesWithMode(context.Background(), session, nc, false, family.Family{})\" -\u003e \"// skipped default originate\""
+    "producer": "internal/component/bgp/reactor/peer_initial_sync.go::sendDefaultOriginateRoutesFor",
+    "producer-sha": "253ca43e3c9b8e09",
+    "break": "line 1652: \"LinkLocalNextHop: p.linkLocalNextHopFor(session, nextHop, fam),\" -\u003e \"LinkLocalNextHop: netip.Addr{},\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -83,9 +83,9 @@
     "unit-sha": "299daa3fd876ea93",
     "claim-sha": "7af403662e172fad",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/peer_static_wire.go::sendStaticRoutesGroupedWithNextHops",
-    "producer-sha": "cbe5106ca45e1645",
-    "break": "line 284: \"update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)\" -\u003e \"update, buildErr := (*message.Update)(nil), message.ErrUnicastNextHopUnusable\""
+    "producer": "internal/core/bgp/attribute/mpnlri.go::MPReachNLRI.WriteTo",
+    "producer-sha": "9ae401765f3b7014",
+    "break": "line 216: \"buf[off+3] = byte(nhLen)\" -\u003e \"if nhLen == 16 { buf[off+3] = 32 } else { buf[off+3] = byte(nhLen) }\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -127,9 +127,9 @@
     "unit-sha": "d15ba711c95c3b44",
     "claim-sha": "e88dd09d8ab0b580",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchAnnounceOutcome",
-    "producer-sha": "86923c2c50471498",
-    "break": "line 2215: \"inline := !hasRawMP \u0026\u0026 inlineIPv4Unicast(batch.Family, facts.nextHop)\" -\u003e \"facts.nextHop = netip.MustParseAddr(\\\"2001:db8:1::1\\\"); inline := !hasRawMP \u0026\u0026 inlineIPv4Unicast(batch.Family, facts.nextHop)\""
+    "producer": "internal/component/bgp/message/update_build.go::ValidateMPNextHop",
+    "producer-sha": "56c8ec700c165186",
+    "break": "line 450: \"if !slices.Contains(profile.Lengths, octets) {\" -\u003e \"if octets == 4 { return nil }; if !slices.Contains(profile.Lengths, octets) {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -149,9 +149,9 @@
     "unit-sha": "e357e723204e8b22",
     "claim-sha": "8aa6ccb5ff7d3649",
     "route": "mutant",
-    "producer": "internal/component/bgp/rib/commit.go::buildMPReachNLRI",
-    "producer-sha": "66a694823f19bb69",
-    "break": "line 585: \"mpReach := attribute.NewMPReachNLRI(attribute.AFI(fam.AFI), attribute.SAFI(fam.SAFI), []netip.Addr{nextHop}, nlriBytes)\" -\u003e \"nextHop = netip.MustParseAddr(\\\"2001:db8:1::1\\\"); mpReach := attribute.NewMPReachNLRI(attribute.AFI(fam.AFI), attribute.SAFI(fam.SAFI), []netip.Addr{nextHop}, nlriBytes)\""
+    "producer": "internal/component/bgp/message/update_build.go::ValidateMPNextHop",
+    "producer-sha": "56c8ec700c165186",
+    "break": "line 450: \"if !slices.Contains(profile.Lengths, octets) {\" -\u003e \"if octets == 4 { return nil }; if !slices.Contains(profile.Lengths, octets) {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -160,9 +160,9 @@
     "unit-sha": "30e014489a97fb8c",
     "claim-sha": "fdd9a59176ae2e37",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_write.go::writeUpdateGated",
-    "producer-sha": "efeb2855a09fdc9a",
-    "break": "line 745: \"writeErr = s.writePostPolicyUpdateBody(body, originated, overridden)\" -\u003e \"writeErr = message.ErrUnicastNextHopUnusable\""
+    "producer": "internal/component/bgp/reactor/session_write.go::writePostPolicyUpdateBody",
+    "producer-sha": "9db257de3fbabcc3",
+    "break": "line 785: \"err := message.ValidateMPNextHop(profile, int(nextHop.mpWireLen), nextHop.mp, nextHop.mpLL)\" -\u003e \"err := message.ValidateMPNextHop(profile, int(nextHop.mpWireLen), nextHop.mp, nextHop.mpLL); if err == nil \u0026\u0026 profile.IPv6Roles \u0026\u0026 (nextHop.mpWireLen == 16 || nextHop.mpWireLen == 32) { err = message.ErrUnicastNextHopUnusable }\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -171,9 +171,9 @@
     "unit-sha": "30e014489a97fb8c",
     "claim-sha": "6596988e04880e27",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_write.go::writeUpdateGated",
-    "producer-sha": "efeb2855a09fdc9a",
-    "break": "line 745: \"writeErr = s.writePostPolicyUpdateBody(body, originated, overridden)\" -\u003e \"writeErr = nil\""
+    "producer": "internal/component/bgp/reactor/session_write.go::writePostPolicyUpdateBody",
+    "producer-sha": "9db257de3fbabcc3",
+    "break": "line 785: \"err := message.ValidateMPNextHop(profile, int(nextHop.mpWireLen), nextHop.mp, nextHop.mpLL)\" -\u003e \"err := message.ValidateMPNextHop(profile, int(nextHop.mpWireLen), nextHop.mp, nextHop.mpLL); if nextHop.mpWireLen != 16 \u0026\u0026 nextHop.mpWireLen != 32 { err = nil }\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -193,20 +193,9 @@
     "unit-sha": "73b81407469f3a12",
     "claim-sha": "4fe07cc36579727f",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildQueuedRoutesUpdate",
-    "producer-sha": "b9b53616acf6ac7e",
-    "break": "line 94: \"fam := routeNLRI.Family()\" -\u003e \"fam := routeNLRI.Family(); nextHop = netip.MustParseAddr(\\\"2001:db8:1::1\\\")\""
-  },
-  {
-    "rid": "RFC2545-3-2",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545EffectivePairPolicyAndMixedSibling",
-    "unit-sha": "5108887208b64723",
-    "claim-sha": "4c684d2087c0780f",
-    "route": "mutant",
-    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopIntent",
-    "producer-sha": "e0b26ccf934dfbc5",
-    "break": "line 233: \"if f.hasStaticNextHop {\" -\u003e \"if true { return true }; if f.hasStaticNextHop {\""
+    "producer": "internal/component/bgp/message/update_build.go::ValidateMPNextHop",
+    "producer-sha": "56c8ec700c165186",
+    "break": "line 450: \"if !slices.Contains(profile.Lengths, octets) {\" -\u003e \"if octets == 4 { return nil }; if !slices.Contains(profile.Lengths, octets) {\""
   },
   {
     "rid": "RFC2545-3-2",
@@ -218,6 +207,17 @@
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopWithheldWithSelf",
     "producer-sha": "b6f63d0205b7919c",
     "break": "line 1392: \"if profile.IPv6Roles \u0026\u0026 !slices.Contains(profile.Lengths, int(emitted.mpWireLen)) {\" -\u003e \"if false {\""
+  },
+  {
+    "rid": "RFC2545-3-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545EffectivePairPolicyAndMixedSibling",
+    "unit-sha": "5108887208b64723",
+    "claim-sha": "4c684d2087c0780f",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_next_hop.go::applyEgressNextHopScope",
+    "producer-sha": "1325078e7c3515aa",
+    "break": "line 1111: \"if scope.holdsCommonSubnet(global, condition) {\" -\u003e \"if false \u0026\u0026 scope.holdsCommonSubnet(global, condition) {\""
   },
   {
     "rid": "RFC2545-3-2",
