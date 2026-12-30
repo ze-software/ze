@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc_open_family_capability_test.go::TestRFC4760FamilyNotAdvertisedIsNotExchanged",
     "unit-sha": "108d5c01b5f8fde7",
     "claim-sha": "ba0c42cc883da272",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/config.go::parseFamiliesFromTree",
-    "producer-sha": "0d2d27e5fa3634e1",
-    "break": "body of parseFamiliesFromTree replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "d05aeb8c8ace3a1f",
+    "break": "line 1106: \"mode == familyModeDisable\" -\u003e \"mode == familyModeDisable \u0026\u0026 false\""
   },
   {
     "rid": "RFC4760-8-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc_open_family_capability_test.go::TestRFC4760OpenAdvertisesEveryConfiguredFamily",
     "unit-sha": "5be950e5d086129d",
     "claim-sha": "08c146230b83d6ff",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/config.go::parseFamiliesFromTree",
-    "producer-sha": "0d2d27e5fa3634e1",
-    "break": "body of parseFamiliesFromTree replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "d05aeb8c8ace3a1f",
+    "break": "line 1106: \"mode == familyModeDisable\" -\u003e \"mode == familyModeDisable || strings.HasPrefix(key, \\\"l2vpn/\\\")\""
   }
 ]

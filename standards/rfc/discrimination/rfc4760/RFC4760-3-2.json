@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4760_peer_rib_routes_nexthop_test.go::TestBuildRIBRouteUpdate_RefusesANextHopWithNoWireForm",
     "unit-sha": "e89f1fc5a20830cf",
     "claim-sha": "96d493b633a228d8",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildRIBRouteUpdate",
-    "producer-sha": "3f86f9f49b4aa5c6",
-    "break": "body of buildRIBRouteUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_rib_routes.go::buildQueuedRoutesUpdate",
+    "producer-sha": "b9b53616acf6ac7e",
+    "break": "line 96: \"if err := message.ValidateFamilyNextHop(\" -\u003e \"if !nextHop.IsValid() { return \u0026message.Update{PathAttributes: attrBuf[:attribute.WriteAttrTo(attribute.NewMPReachNLRI(attribute.AFI(fam.AFI), attribute.SAFI(fam.SAFI), nil, nlriBuf[:nlri.WriteNLRI(routeNLRI, nlriBuf, 0, addPath)]), attrBuf, 0)]}, nil }; if err := message.ValidateFamilyNextHop(\""
   },
   {
     "rid": "RFC4760-3-2",
