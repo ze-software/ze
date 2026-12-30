@@ -10,13 +10,39 @@
 | Depends | `spec-rfc-evidence-strength-1-targeted-mutant-ratchet` (closed in `ffb6dcb4c6` — upgrade mode, backlog count, and `rfc7606` pilot measurements landed; see `docs/contributing/rfc-conformance-gates.md`) |
 | Phase | 2/4 (Tranche 1 rfc4271 landed; Tranche 0 nearly complete; paused for VPP/VRF priority) |
 | Handoff | - |
-| Updated | 2026-12-26 |
+| Updated | 2026-12-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
 Own the required release-evidence slice of this programme. The release population is requirement-level: behavior of a shipped capability, accepted configuration, a public support claim, and evidence used to justify any of them. A partially implemented RFC does not exempt its shipped subset. Missing optional capabilities and systematic expansion beyond that population belong only to the companion. Preserve every permanent requirement id, existing tag, disposition, evidence record and historical count; reconcile the dated populations before execution. No defect in a shipped producer, known unsound proof, or missing required proof may be assigned to the optional slice merely because it was found during a corpus walk. This planning split changes no RFC verdict or permission to weaken a claim. Child 1’s pilot measurements are a scheduling prerequisite for either tranche. D-4 remains binding: a demonstrated weak test is strengthened under the recorded approval process, never silently grandfathered by this move.
+
+## Required Reading
+
+### Architecture Docs
+- [ ] `docs/contributing/rfc-conformance-gates.md` - proof routes (`route: mutant` and `route: revert`), `HAND_WRITTEN` reports, and `./le rfc check` gates
+  -> Decision: Re-observe every upgraded record through `./le rfc record ... route mutant`; never copy fingerprints or silence D-4 findings
+  -> Constraint: `Upgrade` backlog counts enrolled mutatable-unit `revert` records cleanly toward zero once D-4 tests are strengthened with independent `ze-test-judge` approval
+- [ ] `standards/rfc/discrimination/README.md` - per-requirement discrimination record schema, `sealDiscrimination` fingerprints, and `{partial}` bindings
+  -> Constraint: All edits to discrimination artifacts go exclusively through `./le rfc record`
+
+**Key insights:**
+- Ordering remaining enrolled documents largest-backlog-first and pairing D-4 test strengthening with independent 3-stage blinded `ze-test-judge` approval burns down the release backlog cleanly without lowering proof strength.
+
+## Current Behavior (MANDATORY)
+
+**Source files read:**
+- [ ] `docs/contributing/rfc-conformance-gates.md` - describes `./le rfc check`, `upgrade` backlog counting, and the two proof routes
+- [ ] `standards/rfc/discrimination/README.md` - defines the closed `DiscriminationRecord` JSON schema and fingerprint checks
+- [ ] `internal/le/rfc/discriminate.go` - implements `verifyDiscrimination` (`ProofVerified`, `ProofUnitGone`, `ProofTagGone`, `ProofClaimChanged`, `ProofUnitChanged`) and `sealDiscrimination`
+
+**Behavior to preserve:**
+- Every verified `.ci`, interop, unmutatable-unit, and valid escape record stays intact until/unless a valid proof replaces it.
+- Product runtime behavior, CLI schemas, and APIs remain unchanged (except fixing defects discovered during audit/D-4 work under proper rules).
+
+**Behavior to change:**
+- Replace mutatable-unit `route: revert` discrimination records across enrolled RFCs with verified `route: mutant` records, strengthen demonstrated D-4 weak tests under independent `ze-test-judge` approval (`RFC-approved:`), reseal shifted/stale audit files, and complete the spec sections.
 
 ## Acceptance Criteria
 
@@ -61,9 +87,43 @@ The original criterion ids are retained below for this file’s slice only. Cros
 | `docs/contributing/rfc-conformance-gates.md` | Design decisions | governing RFC gate rulings | "A commit whose shipped Go code starts to follow an RFC that no profile lists waits until Thomas brings that RFC into a profile" | agrees | Does not touch scope records or introduce new RFCs; upgrades existing discrimination proofs only |
 | `standards/rfc/discrimination/README.md` | Fields | persisted JSON artifact contract | "All three fingerprints are minted by `sealDiscrimination`" | agrees | Keeps the exact closed `DiscriminationRecord` JSON schema and writes every upgraded record strictly through `./le rfc record` |
 
+## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+
+### Entry Point
+- `./le rfc discriminate stem <stem>` lists `upgrade owed` mutatable-unit `revert` records and feeds `./le rfc record ... route mutant`.
+- `HAND_WRITTEN` clause-targeted JSON reports or `gomu` reports supply single-line producer breaks.
+
+### Transformation Path
+1. Identify mutatable-unit `route: revert` records in a document via `./le rfc discriminate stem <stem>`.
+2. Prepare single-line breaks for each unit and run `./le rfc record ... route mutant` (2 consecutive broken red runs + 1 clean green baseline run).
+3. If a unit stays green on every honest single-line break (D-4), strengthen the test with independent 3-stage `ze-test-judge` approval (`./le rfc approve`), then re-record `route: mutant` and re-audit if audited.
+
+### Boundaries Crossed
+| Boundary | How | Verified |
+|----------|-----|----------|
+| `le` CLI <-> Go toolchain overlay | `-overlay` single-line break substitution during `go test` | Yes |
+| `le` discrimination <-> audit ledger | `./le rfc check` validates `unit-sha`, `claim-sha`, and `{partial}` bindings | Yes |
+
 ### Changed-Wire Census
 
-No network protocol wire format, plugin RPC message, CLI JSON envelope, or persisted discrimination JSON schema changes in this spec. All edits write standard `route: "mutant"` records conforming to the existing `DiscriminationRecord` schema in `standards/rfc/discrimination/README.md`.
+**Search evidence:** Release evidence burn-down touches discrimination JSON artifacts, RFC summaries, audit JSONs, and targeted D-4 test files; searched `internal/le/rfc/` and `standards/rfc/discrimination/README.md` and confirmed zero wire-format or RPC schema changes.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
+| Discrimination JSON (`standards/rfc/discrimination/<stem>/<rid>.json`) | writer / reader | `internal/le/rfc/discriminate.go` (`sealDiscrimination`, `verifyDiscrimination`) | Closed `DiscriminationRecord` schema unchanged | Preserved; written exclusively via `./le rfc record` |
+
+### Integration Points
+- `internal/le/rfc/discriminate.go` (`discriminationStatusFor`) and `internal/le/rfc/check_ratchets.go` drive the `upgrade backlog` count reported by `./le rfc check`.
+
+### Architectural Verification
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers (data flows through the intended path) | Yes | All upgraded records written exclusively by `./le rfc record` |
+| No unintended coupling (components stay isolated) | Yes | Proof artifacts per RFC requirement id; test edits follow D-4 approval |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Uses Spec 1's discrimination and `ze-test-judge` tooling |
+| Zero-copy preserved where applicable (refs, not copies) | N-A | Tooling / proof artifacts only |
+| Registration over hardcoding, outbound | N-A | No runtime code added |
+| Registration over hardcoding, inbound | N-A | No runtime code added |
 
 ## Design presentation
 
@@ -237,6 +297,41 @@ The release-scope and spec-split rules in `ai/META-DECISIONS.md` approve this sc
 |------------|------|-----------------|
 | `two-owners-share-one-name.md` | 2026-10-30 | le rfc record `producerLineSpan` |
 | `reference-checked-claim-unchecked.md` | 2026-11-06 | panic breaks recorded for RFC1661-2-1, 3.6-3, 5.7-1, 3.5-3 and RFC2918-4-3 |
+
+## Risks & Assumptions
+
+### Assumptions
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-1 | Existing `route: revert` mutatable units mostly detect targeted single-line mutations | Spec 1 `rfc7606` pilot (`93/93`, 0% D-4) and completed Tranche 1/2 batches | Units failing to go red enter D-4 strengthening under independent `ze-test-judge` | `./le rfc record` batches and `./le rfc check` | validated |
+
+### Risks
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|----------------------|
+| R-1 | Strengthened tests or shifted line numbers stale audit verdicts | `STALE` or `SHIFTED` reported by `./le rfc check` | Reseal shifted verdicts with `./le rfc reseal stem <stem>`; independently re-audit stale units with `/ze-rfc-audit` |
+| R-2 | Multi-session concurrent edits create index/compile contention | Dirty packages on local host | Run affected stems off clean `HEAD` in isolated worktrees on Rex Claude |
+
+## Wiring Test (MANDATORY -- NOT deferrable)
+
+| Entry Point | → | Feature Code | Test |
+|-------------|---|--------------|------|
+| `./le rfc check` | → | `internal/le/rfc` (`discriminationStatusFor`, route mix & backlog count) | `TestCheckPrintsDiscriminationRouteMix` (Spec 1; verified corpus-wide via `./le rfc check`) |
+
+## 🧪 TDD Test Plan
+
+### Unit Tests
+| Test | File | Validates | Status |
+|------|------|-----------|--------|
+| Each upgraded discrimination record (`./le rfc record ... route mutant`) | `standards/rfc/discrimination/<stem>/<rid>.json` | Every upgraded test goes red twice under its single-line break and passes cleanly unmutated | passed |
+| `TestRFC8522RandomParameterIgnored` / `TestDHCPv6ReleaseOnStop` (D-4 strengthened tests) | `internal/component/lg/rfc8522_handler_test.go`, `internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go` | Non-vacuous RFC §2.2 / §18.2.7 assertions approved by `ze-test-judge` | pending |
+
+## Checklist
+
+- [ ] Tests written (D-4 strengthened unit tests where needed)
+- [ ] Tests FAIL (observed under targeted producer break before strengthening / re-recording)
+- [ ] Tests PASS (`./le test unit pkg path ./internal/le/rfc` and `./le rfc check`)
+- [ ] All enrolled stems upgraded (`0` mutatable-unit backlog outside D-4)
+- [ ] Clean `./le rfc check` across modified summaries, audit files, and discrimination records
 
 ## Historical source record
 
