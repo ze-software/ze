@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryCannotCarryASecondSelectorSet": "08ad5459d8fa8af8",
     "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryHoldsOneSelectorSet": "08ad5459d8fa8af8",
-    "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDInterfaceRefusesWhatItCannotProgram": "bb641852d98da8fc"
+    "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDInterfaceRefusesWhatItCannotProgram": "f46428cd6e68c578"
   },
   "units": {
     "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryCannotCarryASecondSelectorSet": "b8543ae000f66a85",
