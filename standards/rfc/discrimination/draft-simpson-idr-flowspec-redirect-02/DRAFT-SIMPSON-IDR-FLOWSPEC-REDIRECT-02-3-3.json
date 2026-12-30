@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectPerSessionDisable",
     "unit-sha": "b916fb6e3f7b1148",
     "claim-sha": "522b97638617040d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_redirect.go::parseFlowSpecRedirectConfig",
     "producer-sha": "a0dabf9246a7a8de",
-    "break": "body of parseFlowSpecRedirectConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 64: \"if peerMap != nil {\" -\u003e \"if false {\""
   },
   {
     "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go::TestDraftSimpsonFlowSpecRedirectPerSessionDisableRejectsInvalidAndIsolatesPeers",
     "unit-sha": "b4a7059d0f6452a0",
     "claim-sha": "b5929db501b2dca6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_flowspec_redirect.go::flowSpecRedirectLevel",
-    "producer-sha": "83914ed5d1ca6c0a",
-    "break": "body of flowSpecRedirectLevel replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "8074006cc87cd47a",
+    "break": "line 100: \"}\" -\u003e \"default: return inherited, nil }\""
   },
   {
     "rid": "DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3",
