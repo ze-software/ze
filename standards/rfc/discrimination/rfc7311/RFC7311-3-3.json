@@ -27,9 +27,9 @@
     "unit": "internal/core/bgp/attribute/rfc7311_tlv_test.go::TestRFC7311OtherAIGPTLVsSurviveTheCodec",
     "unit-sha": "50a3804a997dad4a",
     "claim-sha": "ece42b055073d9ea",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/aigp.go::ParseAIGP",
     "producer-sha": "7545844195cd43d6",
-    "break": "body of ParseAIGP replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 144: \"off \u003c len(data)\" -\u003e \"off \u003c len(data) \u0026\u0026 off == 0\""
   }
 ]

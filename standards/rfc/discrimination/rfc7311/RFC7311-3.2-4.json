@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc7311_aigp_test.go::TestRFC7606AIGPNonTransitiveIsKept",
     "unit-sha": "88e1084a82b1a5f3",
     "claim-sha": "84088e2ea7c172ac",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/rfc7606.go::validateAttributeFlags",
     "producer-sha": "473336292a0cad0a",
-    "break": "body of validateAttributeFlags replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 172: \"attribute.AttributeFlags(flags)\" -\u003e \"attribute.AttributeFlags(flags)|attribute.FlagTransitive\""
   },
   {
     "rid": "RFC7311-3.2-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc7311_aigp_test.go::TestRFC7606AIGPTransitiveIsDiscarded",
     "unit-sha": "0f45feb85c16daed",
     "claim-sha": "df9d51bd54eee73b",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/rfc7606.go::validateAttributeFlags",
-    "producer-sha": "473336292a0cad0a",
-    "break": "body of validateAttributeFlags replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/flags_spec.go::FlagsConflict",
+    "producer-sha": "726dc4ceeeb2fd75",
+    "break": "line 267: \"\u003e verdict\" -\u003e \"\u003e FlagsConflictAttributeDiscard\""
   },
   {
     "rid": "RFC7311-3.2-4",

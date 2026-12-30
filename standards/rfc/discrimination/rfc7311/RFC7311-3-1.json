@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/attribute/rfc7311_tlv_test.go::TestRFC7311AIGPTLVLengthIsEleven",
     "unit-sha": "0d2b277c6ebebc6c",
     "claim-sha": "b055b212a4606538",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/aigp.go::AIGPMetricOffset",
-    "producer-sha": "eed7287839f568d5",
-    "break": "body of AIGPMetricOffset replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/aigp.go::WriteTo",
+    "producer-sha": "95ffa7d0171396bb",
+    "break": "line 64: \"aigpTLVHeaderLen + len(tlv.Data)\" -\u003e \"len(tlv.Data)\""
   },
   {
     "rid": "RFC7311-3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/attribute/rfc7311_tlv_test.go::TestRFC7311AIGPTLVLengthIsEleven",
     "unit-sha": "0d2b277c6ebebc6c",
     "claim-sha": "b97df5f32c8344a7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/aigp.go::AIGPMetricOffset",
     "producer-sha": "eed7287839f568d5",
-    "break": "body of AIGPMetricOffset replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 122: \"length != aigpTLVMetricLen\" -\u003e \"length \u003c aigpTLVMetricLen\""
   }
 ]
