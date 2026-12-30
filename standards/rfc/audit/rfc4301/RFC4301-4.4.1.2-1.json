@@ -1,13 +1,15 @@
 {
-  "note": "Re-judged 2026-12-29 (independent auditor) after c9f42ab651, downgraded. RFC 4301 Section 4.4.1.2: an SPD entry contains 'One to N selector sets'. The two positives are sound: an entry written with one local and one remote prefix projects exactly that pair (new, and it can fail), with the protocol and ports written, and the type holds no collection of protocols, ports or ICMP selectors. The lower bound, ONE, is unproven by any tagged unit, and the {single-polarity} reason that excuses the negative is false today. It says no input builds an entry holding zero or several sets and that no refusal path exists. parseSPDPolicy (internal/component/ike/ipsec/spd_policy.go) refuses an entry with no local or no remote prefix through validationErr and ValidateSPDPolicies, makes an entry whose side is 'none' Inert with zero pairs, and projects several address pairs from an address group. If Ze began to accept an entry with no selector set, both tagged units would stay green. Missing proof: a negative tag on the refusal of an entry missing a side, which the 'no local prefix' and 'no remote prefix' cases of internal/component/ike/ipsec/rfc4301_spd_management_test.go already assert under other rows, with a recorded break of the hasLocal/hasRemote refusal, and the {single-polarity} annotation removed.",
+  "note": "Section 4.4.1.2: an SPD entry holds \"One to N selector sets\". Ze implements N = 1. TestRFC4301SPDEntryHoldsOneSelectorSet reads the local prefix, remote prefix, protocol and ports exactly as written, and TestRFC4301SPDEntryCannotCarryASecondSelectorSet requires exactly the one written address pair and a type with no collection of protocols, ports or ICMP selectors. The lower bound now has its negative: TestRFC4301SPDInterfaceRefusesWhatItCannotProgram requires an entry with no local or no remote prefix to be refused, naming the entry and the missing side, and its recorded break (accept such an entry as inert) turns it red. The {single-polarity} annotation the previous verdict called false is gone. An entry whose side is the explicit word 'none' projects no pair and installs nothing, so the SPD holds no entry without a selector set.",
   "requirement_sha": "b7e3b12a692cdf74",
   "tests": {
     "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryCannotCarryASecondSelectorSet": "08ad5459d8fa8af8",
-    "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryHoldsOneSelectorSet": "08ad5459d8fa8af8"
+    "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryHoldsOneSelectorSet": "08ad5459d8fa8af8",
+    "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDInterfaceRefusesWhatItCannotProgram": "bb641852d98da8fc"
   },
   "units": {
     "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryCannotCarryASecondSelectorSet": "b8543ae000f66a85",
-    "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryHoldsOneSelectorSet": "d96c393ccd9f6ba5"
+    "internal/component/ike/ipsec/rfc4301_selector_set_test.go::TestRFC4301SPDEntryHoldsOneSelectorSet": "d96c393ccd9f6ba5",
+    "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDInterfaceRefusesWhatItCannotProgram": "6e430e941bf39a59"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

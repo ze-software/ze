@@ -1,0 +1,17 @@
+{
+  "note": "Section 4.4.1: \"there MUST be a management interface that allows a user or system administrator to manage the SPD\". Creating and editing are proven: an entry is read with every field written, an edited DISCARD holds on the real kernel after every write and its replaced selector is gone, a malformed entry is refused by name, and a refused install fails applyConfig with the previous form kept. Deleting an entry is not proven. TestRFC4301SPDIsManagedThroughTheConfiguration claims \"its removal removes it\", but it parses a second, separate tree that never held the entry and checks that the entry is absent there, which no change to Ze's handling of a deletion can turn red. No tagged test applies a configuration with an entry and then one without it. If removeReplacedSPDPolicies (internal/component/ike/engine/spd_policy.go) skipped names absent from the next configuration, a deleted BYPASS would keep passing traffic in the clear and every tag would stay green. To reach enforced: a tagged test that applies an entry through applyConfig, reloads a configuration without it, and requires the dataplane to hold none of its policies while another entry stays, with a recorded break of that removal; and the removal words taken out of the parser test's claim.",
+  "requirement_sha": "8a10b6082e60f8e4",
+  "tests": {
+    "internal/component/ike/engine/rfc4301_spd_edit_integration_linux_test.go::TestRFC4301DiscardHoldsAcrossAnEditedEntry": "223e74be8818e3d8",
+    "internal/component/ike/engine/rfc4301_spd_install_failure_test.go::TestRFC4301FailedOperatorEntryInstallRefusesTheApply": "722e2cf9239bf8e4",
+    "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDInterfaceRefusesWhatItCannotProgram": "bb641852d98da8fc",
+    "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDIsManagedThroughTheConfiguration": "bb641852d98da8fc"
+  },
+  "units": {
+    "internal/component/ike/engine/rfc4301_spd_edit_integration_linux_test.go::TestRFC4301DiscardHoldsAcrossAnEditedEntry": "af5a98aaccb2c057",
+    "internal/component/ike/engine/rfc4301_spd_install_failure_test.go::TestRFC4301FailedOperatorEntryInstallRefusesTheApply": "1dbbc638e329f25b",
+    "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDInterfaceRefusesWhatItCannotProgram": "6e430e941bf39a59",
+    "internal/component/ike/ipsec/rfc4301_spd_management_test.go::TestRFC4301SPDIsManagedThroughTheConfiguration": "f10a71ea89d40c97"
+  },
+  "verdict": "weak"
+}
