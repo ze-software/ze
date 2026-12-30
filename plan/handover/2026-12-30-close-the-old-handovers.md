@@ -1,7 +1,7 @@
 # Close the old handovers
 
 On 2026-12-30 Thomas was shown the 14 handover pages nobody worked on, and
-ordered: "can you work on these we need to close them". One is closed. The work
+ordered: "can you work on these we need to close them". Two are closed. The work
 for most of the others is written in the working tree and waits for tests, a
 judge and a commit. No spec owns this. He has not ordered a push.
 
@@ -36,18 +36,18 @@ together, and keep one CPU-heavy job at a time on the Mac.
 
 ## Packages, uncommitted
 
-1. **Planning edits** (a76ad14af9d85c591, a4f9a59a473b1a990). `bash
-   S/plancommit.sh` prepares the commit and writes its answer to `S/c-plan.log`;
-   run it in the background. Left out: spec-rfcgate-2-deferred-unrun-interop-trees
-   (no "Existing Mechanisms" section, so the tool refuses it) and the journal page
-   `unwired-feature`, whose new row it owns. The interop page (shared with another
-   session) and the GoBGP lab image (now Go 1.27, build owed) go apart. The
-   one-owner-per-domain-fact umbrella is ready to remove, but the tool wants an
-   independent review record for that.
-2. **RFC summary review gets an owner** (a36d5b72575d8560c). A new validation
-   spec, a record of the kept audit folder, five journal pages, seven specs. Then
-   remove `rfc-summary-review.md` and repoint its one citation, in
-   spec-l2tp-remaining-proof-backlog.
+1. **Planning edits** (a76ad14af9d85c591, a4f9a59a473b1a990). Committed as
+   6c7be39f3f, but for what the tool refuses:
+   spec-rfcgate-2-deferred-unrun-interop-trees (no "Existing Mechanisms" section)
+   and the journal page `unwired-feature`, whose new row it owns. Also left: the
+   interop page (shared with another session), the GoBGP lab image (now Go 1.27,
+   build owed), and the one-owner-per-domain-fact umbrella, which is ready to
+   remove once it has an independent review record.
+2. **RFC summary review gets an owner** (a36d5b72575d8560c). Committed as
+   580e42e7fd, and its handover page is removed. Left:
+   spec-bgp-deferred-confederation-otc, which the tool refuses for a missing
+   "Existing Mechanisms" section. Until it lands, spec-rfc-summary-review holds the
+   journal row for the AIGP default in a confederation.
 3. **The `~/tmp` hook refusal** (a803f3d0bb4f90a6f, judge ac15e67a1673bb9d1).
    Approved, and the approval covers the text now in the tree. The package has not
    run whole on this code: earlier runs met other edits that did not build. Owed:
@@ -80,10 +80,20 @@ together, and keep one CPU-heavy job at a time on the Mac.
    `08-plugin-dependencies-and-subsystems.md`.
 8. **Dead code** (a270f71f33b021ec4). The agent removed tests with `sed` before a
    judge had approved them, against the rules. HEAD holds every original. Judge
-   ab560c9e89950cc4e was asked to compare and record its approvals: when it refuses
-   a unit, restore the test and its subject. Its report may be missing from
-   `S/reports`; then ask a new judge. The old SSH client shim does not compile until
-   its file is removed. Run `./le yang glue update` first. Not done: the four
+   ab560c9e89950cc4e then approved 30 units and refused two:
+   - `TestISISP2PIIHRoundTrip` lost the variable `tw` and does not compile, so no
+     test of the IS-IS packet package runs. The report gives the line to put back;
+     then ask for a new verdict.
+   - `TestFleetHealthAggregation` was the only proof that `show fleet health` leaves
+     out a device the hub no longer declares. Write the test the report describes on
+     the live handler, then ask for a new verdict.
+
+   The commit body names one change: an external plugin schema that uses
+   `ze:edit-shortcut` is now refused. The judge also found an LDP defect to fix or
+   give an owner: a received label above 20 bits is stored, and the system RIB later
+   refuses the whole batch, so one peer's bad label can lose every peer's bindings
+   on a replay (read, not run). The old SSH client shim does not compile until its
+   file is removed. Run `./le yang glue update` first. Not done: the four
    functions the report kept, everything under the BGP component, and the NLRI JSON
    writers, which need the `deadcode` run. Found: the config-claims gate counts
    handler paths that only the dead Hub read.
