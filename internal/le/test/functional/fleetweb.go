@@ -29,14 +29,17 @@ const (
 	fleetWebVerb   = "fleet-web"
 	fleetWebAction = "functional/fleet-web"
 
-	fleetUITag        = "ze_fleet_ui"
-	fleetUISampleTag  = "ze_fleet_ui_sample"
-	fleetNarrowTest   = "TestFleetPagesNarrowAndKeyboard"
-	fleetNarrowPkg    = "./internal/component/web/testing"
-	fleetNarrowTags   = "integration " + fleetUITag + " " + fleetUISampleTag
-	fleetWebStageSamp = "sample-web"
-	fleetWebStageNK   = "sample-narrow-keyboard"
-	fleetWebStageReal = "real-web"
+	fleetUITag          = "ze_fleet_ui"
+	fleetUISampleTag    = "ze_fleet_ui_sample"
+	fleetNarrowTest     = "TestFleetPagesNarrowAndKeyboard"
+	fleetNarrowPkg      = "./internal/component/web/testing"
+	fleetNarrowTags     = "integration " + fleetUITag + " " + fleetUISampleTag
+	fleetWebStageSamp   = "sample-web"
+	fleetWebStageNK     = "sample-narrow-keyboard"
+	fleetWebStageReal   = "real-web"
+	fleetWebStageRealGo = "real-hub-go"
+	fleetHubGoPkg       = "./cmd/ze/hub"
+	fleetHubGoRun       = "^(TestFleet|TestDevicesCard|TestTreeView|TestBuildTag_FleetUI_Present)"
 )
 
 var fleetWebScopePrefixes = []string{
@@ -110,6 +113,10 @@ func appendFleetWebFailureReruns(tb *textbuf.Buffer, child *ExaBGPChildResult) {
 			Str(fleetNarrowPkg).Str(" -run ").Str(fleetNarrowTest).Byte('\n')
 		return
 	}
+	if child.Stage == fleetWebStageRealGo {
+		appendFleetHubGoFailureReruns(tb, child)
+		return
+	}
 	var tags string
 	switch child.Stage {
 	case fleetWebStageSamp:
@@ -129,6 +136,55 @@ func appendFleetWebFailureReruns(tb *textbuf.Buffer, child *ExaBGPChildResult) {
 		tb.Str("  failed case: ").Str(wbPath).Byte('\n')
 		tb.Str("  rerun case: env ZE_TAGS=").Str(tags).Str(" ./le test web -v -p ").Str(stem).Byte('\n')
 	}
+}
+
+func appendFleetHubGoFailureReruns(tb *textbuf.Buffer, child *ExaBGPChildResult) {
+	tags := commandFlagValue(child.Command, goTagsFlag)
+	if tags == "" {
+		tags = fleetCoreTag + " ze_web " + fleetUITag
+	}
+	tests := extractFailedGoTests(child.Stdout + "\n" + child.Stderr)
+	if len(tests) == 0 {
+		tb.Str("  rerun suite: ./le job run label fleet-hub-go command go test -race -tags '").
+			Str(tags).Str("' ").Str(fleetHubGoPkg).Str(" -run '").Str(fleetHubGoRun).Str("'\n")
+		return
+	}
+	for _, name := range tests {
+		tb.Str("  failed case: ").Str(name).Byte('\n')
+		tb.Str("  rerun case: ./le job run label fleet-hub-go command go test -race -tags '").
+			Str(tags).Str("' ").Str(fleetHubGoPkg).Str(" -run '^").Str(name).Str("$'\n")
+	}
+}
+
+func commandFlagValue(args []string, flag string) string {
+	for idx := 0; idx+1 < len(args); idx++ {
+		if args[idx] == flag {
+			return args[idx+1]
+		}
+	}
+	return ""
+}
+
+func extractFailedGoTests(output string) []string {
+	const prefix = "--- FAIL: "
+	var out []string
+	seen := map[string]bool{}
+	for line := range strings.SplitSeq(output, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, prefix) {
+			continue
+		}
+		fields := strings.Fields(trimmed[len(prefix):])
+		if len(fields) == 0 {
+			continue
+		}
+		name := fields[0]
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func extractFailedWebCases(output string) []string {
@@ -416,6 +472,33 @@ func fleetWebTagString(tc gotoolchain.Toolchain, includeSample bool) string {
 	return strings.Join(tags, " ")
 }
 
+func fleetHubGoTagString(tc gotoolchain.Toolchain) string {
+	var tags []string
+	seen := map[string]bool{}
+	add := func(tag string) {
+		if tag == "" {
+			return
+		}
+		if tag == fleetUISampleTag {
+			return
+		}
+		if seen[tag] {
+			return
+		}
+		seen[tag] = true
+		tags = append(tags, tag)
+	}
+	add(fleetCoreTag)
+	for _, feat := range tc.Features {
+		add(feat)
+	}
+	add(fleetUITag)
+	for _, extra := range tc.ExtraTags {
+		add(extra)
+	}
+	return strings.Join(tags, " ")
+}
+
 func fleetWebCommands(tc gotoolchain.Toolchain, sampleSet, realSet BinarySet) (builds, runs []exaBGPCommand) {
 	buildEnv := tc.Environment(gotoolchain.EnvOptions{})
 	buildReportEnv := tc.Overrides(gotoolchain.EnvOptions{})
@@ -482,6 +565,15 @@ func fleetWebCommands(tc gotoolchain.Toolchain, sampleSet, realSet BinarySet) (b
 			Directory:         tc.Root,
 			Environment:       realRunEnv,
 			ReportEnvironment: realReportEnv,
+		},
+		{
+			Stage: fleetWebStageRealGo,
+			Arguments: []string{
+				"go", "test", "-race", "-v", goTagsFlag, fleetHubGoTagString(tc), fleetHubGoPkg, "-run", fleetHubGoRun,
+			},
+			Directory:         tc.Root,
+			Environment:       append([]string(nil), buildEnv...),
+			ReportEnvironment: append([]string(nil), buildReportEnv...),
 		},
 	}
 	return builds, runs

@@ -57,8 +57,8 @@ func TestRunFleetWebBuildsSampleAndRealAndRunsBoth(t *testing.T) {
 	if code != 0 || report.Code != 0 || report.Skipped {
 		t.Fatalf("runFleetWeb code=%d report=%#v", code, report)
 	}
-	if len(recorder.commands) != 6 {
-		t.Fatalf("ran %d commands, want 6 (3 builds + 3 runs)", len(recorder.commands))
+	if len(recorder.commands) != 7 {
+		t.Fatalf("ran %d commands, want 7 (3 builds + 4 runs)", len(recorder.commands))
 	}
 
 	buildSample := recorder.commands[1]
@@ -76,6 +76,7 @@ func TestRunFleetWebBuildsSampleAndRealAndRunsBoth(t *testing.T) {
 	sampleRun := recorder.commands[3]
 	narrowRun := recorder.commands[4]
 	realRun := recorder.commands[5]
+	realGoRun := recorder.commands[6]
 	if sampleRun.Stage != fleetWebStageSamp || !strings.Contains(strings.Join(sampleRun.Environment, "\n"), "ZE_BIN="+buildSample.Artifact) {
 		t.Fatalf("sample-web did not target sample ze: stage=%s env=%v", sampleRun.Stage, sampleRun.Environment)
 	}
@@ -84,6 +85,13 @@ func TestRunFleetWebBuildsSampleAndRealAndRunsBoth(t *testing.T) {
 	}
 	if realRun.Stage != fleetWebStageReal || !strings.Contains(strings.Join(realRun.Environment, "\n"), "ZE_BIN="+buildReal.Artifact) {
 		t.Fatalf("real-web did not target real ze: stage=%s env=%v", realRun.Stage, realRun.Environment)
+	}
+	realGoArgs := strings.Join(realGoRun.Arguments, " ")
+	if realGoRun.Stage != fleetWebStageRealGo || !strings.Contains(realGoArgs, "-race") || !strings.Contains(realGoArgs, fleetUITag) || !strings.Contains(realGoArgs, fleetHubGoPkg) || !strings.Contains(realGoArgs, "TestDevicesCard") {
+		t.Fatalf("real-hub-go args unexpected: stage=%s args=%v", realGoRun.Stage, realGoRun.Arguments)
+	}
+	if strings.Contains(realGoArgs, fleetUISampleTag) {
+		t.Fatalf("real-hub-go args unexpectedly included %s: %v", fleetUISampleTag, realGoRun.Arguments)
 	}
 	for _, clean := range report.Cleanup {
 		if !clean.Removed || clean.Error != "" {
@@ -144,6 +152,37 @@ func TestRunFleetWebFailureNamesCaseAndRerunCommand(t *testing.T) {
 		"go test -tags 'integration ze_fleet_ui ze_fleet_ui_sample' ./internal/component/web/testing -run TestFleetPagesNarrowAndKeyboard",
 		"test/web/fleet-sign-out.wb",
 		"env ZE_TAGS=ze_fleet_ui ./le test web -v -p fleet-sign-out",
+		"./le test functional fleet-web",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("failure report missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestRunFleetWebRealBuildHubGoFailureNamesRerun(t *testing.T) {
+	root := exaBGPFixture(t)
+	setFleetWebScope(t, root, []string{"./cmd/ze/hub"}, nil)
+	recorder := &fleetWebRecorder{
+		failures: map[string]exaBGPExecution{
+			fleetWebStageRealGo: {
+				Stdout: "=== RUN   TestDevicesCardAgreesWithFleetHealth\n--- FAIL: TestDevicesCardAgreesWithFleetHealth (1.2s)\nFAIL\n",
+				Code:   1,
+			},
+		},
+	}
+
+	report, code := runFleetWeb(t.Context(), root, recorder)
+	if code != 1 {
+		t.Fatalf("code = %d, want 1", code)
+	}
+	text := report.Text()
+	for _, want := range []string{
+		fleetWebStageRealGo,
+		"TestDevicesCardAgreesWithFleetHealth",
+		"-race",
+		fleetUITag,
+		fleetHubGoPkg,
 		"./le test functional fleet-web",
 	} {
 		if !strings.Contains(text, want) {
