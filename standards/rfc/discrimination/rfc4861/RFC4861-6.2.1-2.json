@@ -5,9 +5,9 @@
     "unit": "internal/component/iface/rfc4861_router_configuration_test.go::TestRFC4861AdvSendAdvertisementsIsFalseByDefault",
     "unit-sha": "e40a31f1e1c89958",
     "claim-sha": "ea11e5311bceb340",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/iface/config_ra.go::parseRAConfig",
     "producer-sha": "2fb2707afb15af1c",
-    "break": "body of parseRAConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 108: \"raDefaultHopLimit,\" -\u003e \"raDefaultHopLimit, Enabled: true,\""
   }
 ]

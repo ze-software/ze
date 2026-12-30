@@ -5,10 +5,10 @@
     "unit": "internal/component/iface/rfc4861_router_configuration_test.go::TestRFC4861OnlyAnAdvertisingInterfaceSends",
     "unit-sha": "fd1fc5f19eab95f4",
     "claim-sha": "8a95a3bd8a113c4b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/iface/reconcile_ra.go::reconcileRA",
-    "producer-sha": "e4b58681886eb60e",
-    "break": "body of reconcileRA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b9b4a1fe9402a074",
+    "break": "line 183: \"desired[key] = spec\" -\u003e \"if !u.IPv6.RouterAdvertisement.Enabled { desired[key] = spec }\""
   },
   {
     "rid": "RFC4861-6.2.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/iface/rfc4861_router_configuration_test.go::TestRFC4861OnlyAnAdvertisingInterfaceSends",
     "unit-sha": "fd1fc5f19eab95f4",
     "claim-sha": "aae280aa956b4839",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/iface/reconcile_ra.go::reconcileRA",
-    "producer-sha": "e4b58681886eb60e",
-    "break": "body of reconcileRA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b9b4a1fe9402a074",
+    "break": "line 169: \"!u.IPv6.RouterAdvertisement.Enabled\" -\u003e \"false\""
   }
 ]

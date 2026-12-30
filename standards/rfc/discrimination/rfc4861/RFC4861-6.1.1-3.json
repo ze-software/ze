@@ -5,10 +5,10 @@
     "unit": "internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go::TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions",
     "unit-sha": "a727669218784d7b",
     "claim-sha": "36c421a6eea3965a",
-    "route": "revert",
-    "producer": "internal/component/l2tp/ppp/ra_carrier.go::rsReaderLoop",
-    "producer-sha": "91ab443f5e7ff27a",
-    "break": "body of rsReaderLoop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/router_solicitation.go::ValidRouterSolicitation",
+    "producer-sha": "4098e0eb46a5bd93",
+    "break": "line 30: \"len(payload) \u003c 8\" -\u003e \"len(payload) \u003c 8 || payload[4]|payload[5]|payload[6]|payload[7] != 0\""
   },
   {
     "rid": "RFC4861-6.1.1-3",

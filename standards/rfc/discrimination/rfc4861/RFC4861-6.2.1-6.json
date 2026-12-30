@@ -5,10 +5,10 @@
     "unit": "internal/component/iface/rfc4861_router_configuration_test.go::TestRFC4861AdvDefaultLifetimeBounds",
     "unit-sha": "9405133c2d20619e",
     "claim-sha": "a367581fd10c7b09",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/iface/config_ra.go::raValidate",
     "producer-sha": "4101eaee1e6c87e3",
-    "break": "body of raValidate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 291: \"\u003c cfg.MaximumInterval\" -\u003e \"\u003c cfg.MaximumInterval-1\""
   },
   {
     "rid": "RFC4861-6.2.1-6",
@@ -16,9 +16,9 @@
     "unit": "internal/component/iface/rfc4861_router_configuration_test.go::TestRFC4861AdvDefaultLifetimeBounds",
     "unit-sha": "9405133c2d20619e",
     "claim-sha": "eb68fa184faf534d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/iface/config_ra.go::raValidate",
     "producer-sha": "4101eaee1e6c87e3",
-    "break": "body of raValidate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 291: \"cfg.RouterLifetime != 0 \u0026\u0026 \" -\u003e \"\""
   }
 ]
