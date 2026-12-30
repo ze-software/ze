@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880JitterIsAppliedPerPacket",
     "unit-sha": "af1ce9411fd82755",
     "claim-sha": "05b6d77799ab4045",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/engine.go::applyJitter",
     "producer-sha": "4ffe33afa7c2bb93",
-    "break": "body of applyJitter replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 668: \"f = rand.Float64() * JitterMaxFraction\" -\u003e \"f = 0\""
   },
   {
     "rid": "RFC5880-6.8.7-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880JitterStaysWithinBand",
     "unit-sha": "e7038852b0b2ea43",
     "claim-sha": "08d19f2fbdd3e0d2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/engine.go::applyJitter",
     "producer-sha": "4ffe33afa7c2bb93",
-    "break": "body of applyJitter replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 668: \"f = rand.Float64() * JitterMaxFraction\" -\u003e \"f = JitterMaxFraction + rand.Float64()*JitterMaxFraction\""
   }
 ]

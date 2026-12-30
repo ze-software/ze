@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880FinalReplyClearsPollBit",
     "unit-sha": "d2a9a988337b574d",
     "claim-sha": "8b08b1b7f606e014",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/fsm.go::Build",
     "producer-sha": "7804fa2f9f889820",
-    "break": "body of Build replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 344: \"Poll:                      m.vars.PollOutstanding,\" -\u003e \"Poll:                      true,\""
   },
   {
     "rid": "RFC5880-6.5-2",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880PollPacketHasNoFinalBit",
     "unit-sha": "814e3de2141f2dc6",
     "claim-sha": "2f9a6da403088eb4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/fsm.go::Build",
     "producer-sha": "7804fa2f9f889820",
-    "break": "body of Build replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 344: \"Poll:                      m.vars.PollOutstanding,\" -\u003e \"Poll:                      false,\""
   }
 ]

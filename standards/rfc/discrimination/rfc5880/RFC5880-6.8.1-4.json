@@ -5,10 +5,10 @@
     "unit": "internal/component/bfd/session/rfc5880_session_clauses_test.go::TestRFC5880InitClearsLearnedRemoteDiscr",
     "unit-sha": "364a263a29a8c371",
     "claim-sha": "8737e74470a49662",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/session.go::Init",
     "producer-sha": "39bd57d2fe6e92b0",
-    "break": "body of Init replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 293: \"RemoteDiscr:          0,\" -\u003e \"RemoteDiscr:          m.vars.RemoteDiscr,\""
   },
   {
     "rid": "RFC5880-6.8.1-4",

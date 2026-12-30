@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/session/rfc5880_test.go::TestRFC5880AdministrativeDisableEnable",
     "unit-sha": "b1c56491428873f7",
     "claim-sha": "30f92a05a1ccc4e5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/fsm.go::AdminDown",
     "producer-sha": "f40ead0c11649522",
-    "break": "body of AdminDown replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 272: \"m.vars.SessionState = packet.StateAdminDown\" -\u003e \"m.vars.SessionState = packet.StateDown\""
   }
 ]

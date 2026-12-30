@@ -16,10 +16,10 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880JitterDetectMultOneWindow",
     "unit-sha": "e446cb6ed9c6c56c",
     "claim-sha": "0b994fb888e78b45",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/engine.go::applyJitter",
     "producer-sha": "4ffe33afa7c2bb93",
-    "break": "body of applyJitter replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 662: \"if detectMult == 1 {\" -\u003e \"if false \u0026\u0026 detectMult == 1 {\""
   },
   {
     "rid": "RFC5880-6.8.7-3",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bfd/engine/rfc5880_test.go::TestRFC5880JitterFloorOnlyForDetectMultOne",
     "unit-sha": "2642bc44bc0c978f",
     "claim-sha": "8093eccfaa818caa",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/engine.go::applyJitter",
     "producer-sha": "4ffe33afa7c2bb93",
-    "break": "body of applyJitter replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 662: \"if detectMult == 1 {\" -\u003e \"if detectMult \u003e= 1 {\""
   }
 ]
