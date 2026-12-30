@@ -58,11 +58,11 @@ func init() {
 		Effect:                  "keeps stored IRR lists enforced without contacting any whois server",
 		SupportsNetworkInstance: true,
 		Target: func(node *config.Tree, _ string) string {
-			srv, _ := node.Get("server")
+			srv, _ := node.Get(fieldServer)
 			return srv
 		},
 		Required: func(node *config.Tree, _ string) bool {
-			srv, _ := node.Get("server")
+			srv, _ := node.Get(fieldServer)
 			return srv != ""
 		},
 	}); err != nil {

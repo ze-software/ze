@@ -29,7 +29,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootSystem: map[string]any{
 			"irr": map[string]any{
-				"server":           "whois.a.example.net",
+				fieldServer:        "whois.a.example.net",
 				"source-address":   "127.0.0.1",
 				"refresh-interval": "1800",
 			},
@@ -38,7 +38,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeB = map[string]any{
 		configRootSystem: map[string]any{
 			"irr": map[string]any{
-				"server":           "whois.b.example.net",
+				fieldServer:        "whois.b.example.net",
 				"source-address":   "127.0.0.2",
 				"refresh-interval": "7200",
 			},
@@ -164,18 +164,18 @@ func (h *conformanceHarness) Apply(_ context.Context, tree map[string]any) error
 	if err != nil {
 		return err
 	}
-	if !h.configured {
-		if err := h.cfgTx.Configure(sections); err != nil {
-			return err
-		}
-		h.configured = true
-	} else {
+	if h.configured {
 		if err := h.cfgTx.Verify(sections); err != nil {
 			return err
 		}
 		if err := h.cfgTx.Apply(); err != nil {
 			return err
 		}
+	} else {
+		if err := h.cfgTx.Configure(sections); err != nil {
+			return err
+		}
+		h.configured = true
 	}
 	// Barrier on the worker goroutine so pendingConfig is absorbed before Observe.
 	ans := h.owner.do(func(reqCtx context.Context) commandAnswer {

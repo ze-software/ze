@@ -33,7 +33,7 @@ func setMetricsRegistry(reg metrics.Registry) {
 		bpsTrigger: reg.Counter("ze_ddos_detect_bps_trigger_total",
 			"Detections attributed to the bandwidth (BPS) trigger, where the packet-rate threshold alone would not have fired."),
 		policySuppressed: reg.CounterVec("ze_ddos_policy_suppressed_total",
-			"Attacks exempted by the ddos/detect traffic policy, labeled by scope (detection|mitigation).", []string{"scope"}),
+			"Attacks exempted by the ddos/detect traffic policy, labeled by scope (detection|mitigation).", []string{cfgKeyScope}),
 		direction: reg.CounterVec("ze_ddos_direction_total",
 			"Detected attacks by victim direction (local|remote).", []string{"direction"}),
 	})

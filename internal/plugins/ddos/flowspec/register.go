@@ -82,7 +82,7 @@ func init() {
 		// needs no BGP and is accepted in every build.
 		OptionalDependencies: []string{bgpPlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
-			Path:      []string{"ddos", "flowspec", "response-level"},
+			Path:      []string{cfgRootDDoS, cfgSubFlowspec, cfgKeyResponseLevel},
 			Value:     responseEnforce,
 			Providers: []string{bgpPlugin},
 		}},

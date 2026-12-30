@@ -41,9 +41,9 @@ func init() {
 
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
-		"ddos": map[string]any{
-			"flowspec": map[string]any{
-				"response-level":          "alert",
+		cfgRootDDoS: map[string]any{
+			cfgSubFlowspec: map[string]any{
+				cfgKeyResponseLevel:       responseAlert,
 				"action":                  "rate-limit",
 				"rate-limit-bytes":        "1000000",
 				"hold-down":               "300",
@@ -59,9 +59,9 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		},
 	}
 	treeB = map[string]any{
-		"ddos": map[string]any{
-			"flowspec": map[string]any{
-				"response-level":          "enforce",
+		cfgRootDDoS: map[string]any{
+			cfgSubFlowspec: map[string]any{
+				cfgKeyResponseLevel:       responseEnforce,
 				"action":                  "discard",
 				"hold-down":               "600",
 				"probe-interval":          "120",

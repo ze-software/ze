@@ -32,7 +32,7 @@ func validateIRRServerTree(tree *config.Tree) error {
 	}
 	var server, sourceAddr string
 	if block := tree.GetContainerPath(configPathIRR); block != nil {
-		server, _ = block.Get("server")
+		server, _ = block.Get(fieldServer)
 		sourceAddr, _ = block.Get("source-address")
 	}
 	if server != "" {

@@ -31,6 +31,13 @@ const (
 
 	policyRuleList = "ddos detect policy rule"
 	policyNobody   = "none"
+
+	cfgRootDDoS   = "ddos"
+	cfgSubDetect  = "detect"
+	cfgKeyEnabled = "enabled"
+	cfgKeyScope   = "scope"
+	cfgValTrue    = "true"
+	cfgValFalse   = "false"
 )
 
 type Config struct {
@@ -174,7 +181,7 @@ func parseDetectSections(sections []sdk.ConfigSection) (*Config, bool, error) {
 
 func parseDetectMap(m map[string]any, groups policygroup.Lookup) (*Config, error) {
 	cfg := DefaultConfig()
-	if v, ok := m["enabled"]; ok {
+	if v, ok := m[cfgKeyEnabled]; ok {
 		if b, ok := cfgBool(v); ok {
 			cfg.Enabled = b
 		}
@@ -312,7 +319,7 @@ func parsePolicyWithGroups(m map[string]any, groups policygroup.Lookup) (*Policy
 			key:    key,
 			action: cfgStr(rm, "action", actionDeny),
 			match:  cfgStr(rm, "match", matchAny),
-			scope:  cfgStr(rm, "scope", scopeMitigation),
+			scope:  cfgStr(rm, cfgKeyScope, scopeMitigation),
 		}
 		entries = append(entries, entry)
 		writtenKeys = append(writtenKeys, key)
@@ -460,14 +467,14 @@ func validateDetectTree(tree *config.Tree) error {
 	if tree == nil {
 		return nil
 	}
-	ddosTree := tree.GetContainer("ddos")
+	ddosTree := tree.GetContainer(cfgRootDDoS)
 	if ddosTree == nil {
 		return nil
 	}
 	if ddosTree.IsInactive() {
 		return nil
 	}
-	detectTree := ddosTree.GetContainer("detect")
+	detectTree := ddosTree.GetContainer(cfgSubDetect)
 	if detectTree == nil {
 		return nil
 	}

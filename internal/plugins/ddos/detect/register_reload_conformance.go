@@ -44,9 +44,9 @@ func init() {
 
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
-		"ddos": map[string]any{
-			"detect": map[string]any{
-				"enabled":                  "true",
+		cfgRootDDoS: map[string]any{
+			cfgSubDetect: map[string]any{
+				cfgKeyEnabled:              cfgValTrue,
 				"check-interval":           "1",
 				"confirm-duration":         "3",
 				"clear-consecutive-checks": "10",
@@ -54,10 +54,10 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 				"threshold-multiplier":     "3.0",
 				"absolute-floor":           "5000",
 				"startup-grace":            "90",
-				"bps-trigger-enable":       "true",
+				"bps-trigger-enable":       cfgValTrue,
 				"bps-threshold-multiplier": "3.0",
 				"bps-floor":                "50000000",
-				"characterize-enable":      "true",
+				"characterize-enable":      cfgValTrue,
 				"top-n-sources":            "10",
 				"characterize-window":      "10",
 				"characterize-timeout":     "2000",
@@ -66,9 +66,9 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 					"default-action": "deny",
 					"rule": map[string]any{
 						"192.0.2.0/24": map[string]any{
-							"action": "allow",
-							"match":  "any",
-							"scope":  "mitigation",
+							"action":    "allow",
+							"match":     "any",
+							cfgKeyScope: "mitigation",
 						},
 					},
 				},
@@ -76,9 +76,9 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		},
 	}
 	treeB = map[string]any{
-		"ddos": map[string]any{
-			"detect": map[string]any{
-				"enabled":                  "true",
+		cfgRootDDoS: map[string]any{
+			cfgSubDetect: map[string]any{
+				cfgKeyEnabled:              cfgValTrue,
 				"check-interval":           "2",
 				"confirm-duration":         "5",
 				"clear-consecutive-checks": "15",
@@ -86,10 +86,10 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 				"threshold-multiplier":     "4.5",
 				"absolute-floor":           "10000",
 				"startup-grace":            "120",
-				"bps-trigger-enable":       "false",
+				"bps-trigger-enable":       cfgValFalse,
 				"bps-threshold-multiplier": "4.0",
 				"bps-floor":                "100000000",
-				"characterize-enable":      "false",
+				"characterize-enable":      cfgValFalse,
 				"top-n-sources":            "20",
 				"characterize-window":      "15",
 				"characterize-timeout":     "3000",
@@ -98,9 +98,9 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 					"default-action": "allow",
 					"rule": map[string]any{
 						"198.51.100.0/24": map[string]any{
-							"action": "deny",
-							"match":  "destination",
-							"scope":  "detection",
+							"action":    "deny",
+							"match":     "destination",
+							cfgKeyScope: "detection",
 						},
 					},
 				},

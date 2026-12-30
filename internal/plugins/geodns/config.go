@@ -28,6 +28,12 @@ const (
 	defaultListenPort = 5300
 	defaultTTLSeconds = 300
 	maxNameservers    = 9
+
+	cfgKeyEnabled = "enabled"
+	cfgKeyZone    = "zone"
+	cfgKeyPort    = "port"
+	cfgKeySerial  = "serial"
+	cfgKeyAddress = "address"
 )
 
 // The loopback addresses this resolver listens on when the operator names none.
@@ -251,7 +257,7 @@ func parseGeoDNS(root map[string]any, groups policygroup.Lookup) (geodnsConfig, 
 		return cfg, nil
 	}
 
-	if v, ok := asString(g, "enabled"); ok {
+	if v, ok := asString(g, cfgKeyEnabled); ok {
 		cfg.Enabled = v == configValueTrue
 	}
 
@@ -295,9 +301,9 @@ func parseGeoDNS(root map[string]any, groups policygroup.Lookup) (geodnsConfig, 
 		cfg.ClientIPSource = v
 	}
 
-	for _, z := range asStringList(g, "zone") {
+	for _, z := range asStringList(g, cfgKeyZone) {
 		z := fqdn(z)
-		if err := checkName("zone", z); err != nil {
+		if err := checkName(cfgKeyZone, z); err != nil {
 			return cfg, err
 		}
 		cfg.Zones = append(cfg.Zones, z)
@@ -325,7 +331,7 @@ func parseGeoDNS(root map[string]any, groups policygroup.Lookup) (geodnsConfig, 
 		}
 	}
 
-	if hsMap, ok := asMap(g, "host-set"); ok {
+	if hsMap, ok := asMap(g, sourceFieldHostSet); ok {
 		names := sortedKeys(hsMap)
 		for _, name := range names {
 			hm, ok := hsMap[name].(map[string]any)
@@ -374,7 +380,7 @@ func parseSOA(m map[string]any, soa *soaConfig) error {
 		key string
 		dst *uint32
 	}{
-		{"serial", &soa.Serial}, {"refresh", &soa.Refresh}, {"retry", &soa.Retry},
+		{cfgKeySerial, &soa.Serial}, {"refresh", &soa.Refresh}, {"retry", &soa.Retry},
 		{"expire", &soa.Expire}, {"minimum", &soa.Minimum},
 	} {
 		if v, ok := asString(m, f.key); ok {
@@ -445,7 +451,7 @@ func parseHost(host string, m map[string]any, defaultTTL uint32) ([]dnsRecord, e
 	}
 
 	var recs []dnsRecord
-	for _, a := range asStringList(m, "address") {
+	for _, a := range asStringList(m, cfgKeyAddress) {
 		addr, err := netip.ParseAddr(a)
 		if err != nil {
 			return nil, fmt.Errorf("host %q address %q is not a valid IP", host, a)
@@ -478,7 +484,7 @@ func parseSRV(host string, m map[string]any, ttl uint32) (dnsRecord, error) {
 		return dnsRecord{}, fmt.Errorf("host %q type SRV but no srv block", host)
 	}
 	var fields [3]uint16
-	for i, key := range []string{"priority", "weight", "port"} {
+	for i, key := range []string{"priority", "weight", cfgKeyPort} {
 		v, ok := asString(srv, key)
 		if !ok {
 			return dnsRecord{}, fmt.Errorf("host %q srv missing %s (need priority weight port target)", host, key)
@@ -668,7 +674,7 @@ func parseListeners(g map[string]any, secure dnsserver.SecureConfig) ([]listener
 			return nil, fmt.Errorf("geodns: listener %q ip %q is not a valid IP", name, ipStr)
 		}
 		port := uint16(defaultListenPort)
-		if ps, ok := asString(em, "port"); ok {
+		if ps, ok := asString(em, cfgKeyPort); ok {
 			p, perr := strconv.ParseUint(ps, 10, 16)
 			if perr != nil || p == 0 {
 				return nil, fmt.Errorf("geodns: listener %q port %q invalid, must be 1..65535", name, ps)

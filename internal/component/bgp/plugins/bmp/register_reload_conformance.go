@@ -56,6 +56,11 @@ type bmpConformanceHarness struct {
 	txSeq      int64
 }
 
+const (
+	fieldPort    = "port"
+	loopbackIPv4 = "127.0.0.1"
+)
+
 func bmpConformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		"bgp": map[string]any{
@@ -63,27 +68,27 @@ func bmpConformanceTrees() (treeA, treeB map[string]any) {
 			"session": map[string]any{
 				"asn": map[string]any{"local": "65000"},
 			},
-			"bmp": map[string]any{
+			protocolBMP: map[string]any{
 				"sender": map[string]any{
 					"route-monitoring-policy": "pre-policy",
 					"collector": map[string]any{
 						"col-a": map[string]any{
-							"address":        "127.0.0.1",
-							"port":           "1",
-							"source-address": "127.0.0.1",
+							fieldAddress:     loopbackIPv4,
+							fieldPort:        "1",
+							"source-address": loopbackIPv4,
 						},
 					},
 				},
 			},
 		},
 		"environment": map[string]any{
-			"bmp": map[string]any{
+			protocolBMP: map[string]any{
 				"enabled":      "true",
 				"max-sessions": "10",
 				"server": map[string]any{
 					"srv-a": map[string]any{
-						"ip":   "127.0.0.1",
-						"port": "0",
+						"ip":      loopbackIPv4,
+						fieldPort: "0",
 					},
 				},
 			},
@@ -95,27 +100,27 @@ func bmpConformanceTrees() (treeA, treeB map[string]any) {
 			"session": map[string]any{
 				"asn": map[string]any{"local": "65000"},
 			},
-			"bmp": map[string]any{
+			protocolBMP: map[string]any{
 				"sender": map[string]any{
 					"route-monitoring-policy": "post-policy",
 					"collector": map[string]any{
 						"col-b": map[string]any{
-							"address":        "127.0.0.1",
-							"port":           "2",
-							"source-address": "127.0.0.1",
+							fieldAddress:     loopbackIPv4,
+							fieldPort:        "2",
+							"source-address": loopbackIPv4,
 						},
 					},
 				},
 			},
 		},
 		"environment": map[string]any{
-			"bmp": map[string]any{
+			protocolBMP: map[string]any{
 				"enabled":      "true",
 				"max-sessions": "20",
 				"server": map[string]any{
 					"srv-b": map[string]any{
-						"ip":   "127.0.0.1",
-						"port": "0",
+						"ip":      loopbackIPv4,
+						fieldPort: "0",
 					},
 				},
 			},

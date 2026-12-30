@@ -299,13 +299,15 @@ func (h *conformanceHarness) Observe(context.Context) (any, error) {
 				}
 				slices.Sort(tv.Ports)
 				for _, a := range term.Actions {
-					if lim, ok := a.(firewall.Limit); ok {
-						tv.HasLim = true
-						tv.Rate = lim.Rate
-						tv.Unit = lim.Unit
-						tv.Over = lim.Over
-						tv.Burst = lim.Burst
+					lim, ok := a.(firewall.Limit)
+					if !ok {
+						continue
 					}
+					tv.HasLim = true
+					tv.Rate = lim.Rate
+					tv.Unit = lim.Unit
+					tv.Over = lim.Over
+					tv.Burst = lim.Burst
 				}
 				terms = append(terms, tv)
 			}

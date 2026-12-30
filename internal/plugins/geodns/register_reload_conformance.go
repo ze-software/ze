@@ -71,31 +71,31 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootService: map[string]any{
 			"geodns": map[string]any{
-				"enabled":    "true",
-				"zone":       []string{"a.example."},
-				"nameserver": []string{"127.0.0.1"},
+				cfgKeyEnabled: "true",
+				cfgKeyZone:    []string{"a.example."},
+				"nameserver":  []string{loopbackIPv4},
 				"listener": map[string]any{
 					"main": map[string]any{
-						"ip":   "127.0.0.1",
-						"port": strconv.Itoa(int(portA)),
+						"ip":       loopbackIPv4,
+						cfgKeyPort: strconv.Itoa(int(portA)),
 					},
 				},
 				"soa": map[string]any{
 					"serial-mode": "fixed",
-					"serial":      "100",
+					cfgKeySerial:  "100",
 				},
-				"host-set": map[string]any{
+				sourceFieldHostSet: map[string]any{
 					"set-a": map[string]any{
 						"host": map[string]any{
 							"www.a.example.": map[string]any{
-								"address": []string{"192.0.2.10"},
+								cfgKeyAddress: []string{"192.0.2.10"},
 							},
 						},
 					},
 				},
 				"source": map[string]any{
 					"0.0.0.0/0": map[string]any{
-						"host-set": "set-a",
+						sourceFieldHostSet: "set-a",
 					},
 				},
 			},
@@ -104,31 +104,31 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeB = map[string]any{
 		configRootService: map[string]any{
 			"geodns": map[string]any{
-				"enabled":    "true",
-				"zone":       []string{"b.example."},
-				"nameserver": []string{"127.0.0.1"},
+				cfgKeyEnabled: "true",
+				cfgKeyZone:    []string{"b.example."},
+				"nameserver":  []string{loopbackIPv4},
 				"listener": map[string]any{
 					"main": map[string]any{
-						"ip":   "127.0.0.1",
-						"port": strconv.Itoa(int(portB)),
+						"ip":       loopbackIPv4,
+						cfgKeyPort: strconv.Itoa(int(portB)),
 					},
 				},
 				"soa": map[string]any{
 					"serial-mode": "fixed",
-					"serial":      "200",
+					cfgKeySerial:  "200",
 				},
-				"host-set": map[string]any{
+				sourceFieldHostSet: map[string]any{
 					"set-b": map[string]any{
 						"host": map[string]any{
 							"www.b.example.": map[string]any{
-								"address": []string{"198.51.100.20"},
+								cfgKeyAddress: []string{"198.51.100.20"},
 							},
 						},
 					},
 				},
 				"source": map[string]any{
 					"0.0.0.0/0": map[string]any{
-						"host-set": "set-b",
+						sourceFieldHostSet: "set-b",
 					},
 				},
 			},

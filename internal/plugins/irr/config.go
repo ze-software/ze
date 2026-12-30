@@ -152,7 +152,7 @@ func applyIRRBlock(cfg *ownerConfig, system map[string]any) error {
 	if !ok {
 		return nil
 	}
-	if server, ok := block["server"].(string); ok && server != "" {
+	if server, ok := block[fieldServer].(string); ok && server != "" {
 		if _, err := store.DatasetServer(server); err != nil {
 			return opererr.Wrap(err, "system irr server "+server+" cannot name a stored dataset",
 				"Each IRR dataset is stored under its server, so a server Ze cannot key is never fetched.",

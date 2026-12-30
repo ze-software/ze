@@ -248,7 +248,7 @@ func (u upstream) addrPort() netip.AddrPort { return netip.AddrPortFrom(u.IP, u.
 func (m resolveMode) label() string {
 	switch m {
 	case modeForward:
-		return "forward"
+		return cfgKeyForward
 	case modeUnspecified:
 		panic("BUG: dnsresolver: config without a mode")
 	}

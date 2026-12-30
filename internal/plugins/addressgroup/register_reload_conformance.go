@@ -164,18 +164,18 @@ func (h *conformanceHarness) Apply(ctx context.Context, tree map[string]any) err
 	if err != nil {
 		return err
 	}
-	if !h.configured {
-		if err := h.cfgTx.Configure(sections); err != nil {
-			return err
-		}
-		h.configured = true
-	} else {
+	if h.configured {
 		if err := h.cfgTx.Verify(sections); err != nil {
 			return err
 		}
 		if err := h.cfgTx.Apply(); err != nil {
 			return err
 		}
+	} else {
+		if err := h.cfgTx.Configure(sections); err != nil {
+			return err
+		}
+		h.configured = true
 	}
 	// Barrier on the worker goroutine so pendingConfig is absorbed before Observe.
 	ans := h.owner.request(ctx, ownerRequest{

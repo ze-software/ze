@@ -25,6 +25,9 @@ const (
 	configRootService = "service"
 	configRootPolicy  = "policy"
 	resolverBlock     = "service/dns-resolver"
+	cfgKeyForward     = "forward"
+	cfgKeyCache       = "cache"
+	cfgKeyPort        = "port"
 
 	defaultPort               = 53
 	defaultCacheSize          = 100000
@@ -151,7 +154,7 @@ func parseResolver(root map[string]any, groups policygroup.Lookup) (resolverConf
 		return cfg, err
 	}
 	if v, ok := asString(r, "mode"); ok {
-		if v != "forward" {
+		if v != cfgKeyForward {
 			return cfg, fmt.Errorf("mode %q is not a resolution mode Ze has; set `mode forward`", v)
 		}
 		cfg.Mode = modeForward
@@ -208,7 +211,7 @@ func parseListener(name string, em map[string]any) (listenerEndpoint, error) {
 			"on the WAN side and serve the whole internet; set `listener %s ip` to a LAN or loopback address", name, ip, name)
 	}
 	port := uint16(defaultPort)
-	if text, ok := asString(em, "port"); ok {
+	if text, ok := asString(em, cfgKeyPort); ok {
 		p, perr := strconv.ParseUint(text, 10, 16)
 		if perr != nil {
 			return listenerEndpoint{}, fmt.Errorf("listener %q port %q is not a port number 1-65535", name, text)
@@ -246,7 +249,7 @@ func parseListener(name string, em map[string]any) (listenerEndpoint, error) {
 // an entry without a usable source is kept with SourceErr set so configured
 // holds its class at start without contacting the server.
 func parseForward(r map[string]any, listeners []listenerEndpoint) ([]upstream, error) {
-	fm, ok := asMap(r, "forward")
+	fm, ok := asMap(r, cfgKeyForward)
 	if !ok {
 		return nil, nil
 	}
@@ -322,7 +325,7 @@ func parseUpstream(entry configorder.Entry, candidates []config.ListenerCandidat
 // its range; the parse refuses a value that does not fit its Go type rather
 // than truncating it.
 func parseBounds(r map[string]any, cfg *resolverConfig) error {
-	if cm, ok := asMap(r, "cache"); ok {
+	if cm, ok := asMap(r, cfgKeyCache); ok {
 		if err := parseUint32(cm, "cache size", "size", &cfg.CacheSize); err != nil {
 			return err
 		}
@@ -432,7 +435,7 @@ var forwardRefusals = []dnssource.Refusal{
 // the container is absent, else the written list, refused with the what,
 // why and fix when the resolver cannot use it.
 func parseForwardSources(r map[string]any) (dnssource.List, error) {
-	raw, present := r["forward"]
+	raw, present := r[cfgKeyForward]
 	// refuse-by-default: guards checkEnabled -- an absent forward container leaves the built-in list (D-5) in force; forwardDefault is a stated default, so checkEnabled and the selection read it as the default, never as a miss
 	if !present {
 		return forwardDefault, nil

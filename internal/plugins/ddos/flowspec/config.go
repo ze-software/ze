@@ -17,7 +17,11 @@ const (
 	configRoot = "ddos/flowspec"
 
 	// responseEnforce is the response-level that actually announces (vs "alert").
-	responseEnforce = "enforce"
+	responseAlert       = "alert"
+	responseEnforce     = "enforce"
+	cfgRootDDoS         = "ddos"
+	cfgSubFlowspec      = "flowspec"
+	cfgKeyResponseLevel = "response-level"
 
 	// FlowSpec traffic actions (the `action` leaf enum values).
 	actionRateLimit = "rate-limit"
@@ -45,7 +49,7 @@ type Config struct {
 
 func DefaultConfig() *Config {
 	return &Config{
-		ResponseLevel: "alert",
+		ResponseLevel: responseAlert,
 		// Action has no default: the operator must choose rate-limit or discard
 		// (YANG `mandatory`). An absent block runs in alert mode and never
 		// announces, so Action stays empty and unused, and the plugin does not
@@ -83,15 +87,15 @@ func ParseConfig(data string) (*Config, bool, error) {
 		return nil, false, fmt.Errorf("unmarshal: %w", err)
 	}
 	// Section is wrapped by ExtractConfigSubtree as {"ddos":{"flowspec":{...}}}.
-	ddos, ok := root["ddos"].(map[string]any)
+	ddos, ok := root[cfgRootDDoS].(map[string]any)
 	if !ok {
 		return cfg, false, nil
 	}
-	m, ok := ddos["flowspec"].(map[string]any)
+	m, ok := ddos[cfgSubFlowspec].(map[string]any)
 	if !ok {
 		return cfg, false, nil
 	}
-	if v, ok := m["response-level"].(string); ok {
+	if v, ok := m[cfgKeyResponseLevel].(string); ok {
 		cfg.ResponseLevel = v
 	}
 	if v, ok := m["action"].(string); ok {

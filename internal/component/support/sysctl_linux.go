@@ -12,7 +12,8 @@ import (
 func collectSysctlInfo() (any, error) {
 	keys := sysctl.All()
 	results := make(map[string]string, len(keys))
-	for _, k := range keys {
+	for i := range keys {
+		k := &keys[i]
 		if k.Template {
 			continue
 		}

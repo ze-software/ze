@@ -20,7 +20,7 @@ import (
 func handleShowGeoDNS(_ *plugindispatch.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 	st := loadState()
 	if st == nil {
-		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{"enabled": false}}, nil
+		return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{cfgKeyEnabled: false}}, nil
 	}
 
 	listeners := make([]string, len(st.cfg.Listeners))
@@ -29,7 +29,7 @@ func handleShowGeoDNS(_ *plugindispatch.CommandContext, _ command.ValidatedArgs)
 	}
 
 	data := plugin.Map{
-		"enabled":          st.cfg.Enabled,
+		cfgKeyEnabled:      st.cfg.Enabled,
 		"listeners":        listeners,
 		"client-ip-source": st.cfg.ClientIPSource,
 		"zones":            st.cfg.Zones,

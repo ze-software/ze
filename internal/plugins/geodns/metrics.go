@@ -35,10 +35,10 @@ var geodnsMetricsPtr atomic.Pointer[geodnsMetrics]
 // buildMetrics registers the metric set against reg.
 func buildMetrics(reg metrics.Registry) *geodnsMetrics {
 	return &geodnsMetrics{
-		requestTotal:  reg.CounterVec("ze_geodns_dns_request_total", "DNS requests received, by zone and query type.", []string{"zone", "qtype"}),
-		responseTotal: reg.CounterVec("ze_geodns_dns_response_total", "DNS responses sent, by zone, query type and response code.", []string{"zone", "qtype", "rcode"}),
+		requestTotal:  reg.CounterVec("ze_geodns_dns_request_total", "DNS requests received, by zone and query type.", []string{cfgKeyZone, "qtype"}),
+		responseTotal: reg.CounterVec("ze_geodns_dns_response_total", "DNS responses sent, by zone, query type and response code.", []string{cfgKeyZone, "qtype", "rcode"}),
 		latency:       reg.Histogram("ze_geodns_dns_request_latency_milliseconds", "Time to handle a DNS request, in milliseconds.", latencyBuckets),
-		listenerUp:    reg.GaugeVec("ze_geodns_listener_up", "1 while a listener socket is bound, by protocol and listen address.", []string{"protocol", "address"}),
+		listenerUp:    reg.GaugeVec("ze_geodns_listener_up", "1 while a listener socket is bound, by protocol and listen address.", []string{"protocol", cfgKeyAddress}),
 		reloadTotal:   reg.CounterVec("ze_geodns_config_reload_total", "Config generations applied by the engine, by result.", []string{"result"}),
 		sourceRefused: reg.CounterVec("ze_geodns_source_refused_total", "Source access refusals by winning deny prefix or missing allow match.", []string{"reason"}),
 	}

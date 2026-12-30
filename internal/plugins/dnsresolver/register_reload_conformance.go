@@ -76,12 +76,12 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 				"enabled": "true",
 				"listener": map[string]any{
 					"lan": map[string]any{
-						"ip":   "127.0.0.1",
-						"port": strconv.Itoa(int(portA)),
+						"ip":       "127.0.0.1",
+						cfgKeyPort: strconv.Itoa(int(portA)),
 					},
 				},
 				"allow-from": []string{"127.0.0.0/8"},
-				"forward": map[string]any{
+				cfgKeyForward: map[string]any{
 					"server": map[string]any{
 						"192.0.2.1": map[string]any{
 							"source-address": "auto",
@@ -89,7 +89,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 					},
 					"server-order": []string{"192.0.2.1"},
 				},
-				"cache": map[string]any{
+				cfgKeyCache: map[string]any{
 					"size":             "1024",
 					"max-ttl":          "3600",
 					"max-negative-ttl": "300",
@@ -107,12 +107,12 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 				"enabled": "true",
 				"listener": map[string]any{
 					"lan": map[string]any{
-						"ip":   "127.0.0.1",
-						"port": strconv.Itoa(int(portB)),
+						"ip":       "127.0.0.1",
+						cfgKeyPort: strconv.Itoa(int(portB)),
 					},
 				},
 				"allow-from": []string{"10.0.0.0/8", "127.0.0.0/8"},
-				"forward": map[string]any{
+				cfgKeyForward: map[string]any{
 					"server": map[string]any{
 						"198.51.100.1": map[string]any{
 							"source-address": "auto",
@@ -120,7 +120,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 					},
 					"server-order": []string{"198.51.100.1"},
 				},
-				"cache": map[string]any{
+				cfgKeyCache: map[string]any{
 					"size":             "2048",
 					"max-ttl":          "7200",
 					"max-negative-ttl": "600",

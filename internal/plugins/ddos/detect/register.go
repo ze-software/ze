@@ -85,8 +85,8 @@ func init() {
 		// optionalProviderPulled).
 		OptionalDependencies: []string{flowExportPlugin, trafficUsagePlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
-			Path:      []string{"ddos", "detect", "enabled"},
-			Value:     "true",
+			Path:      []string{cfgRootDDoS, cfgSubDetect, cfgKeyEnabled},
+			Value:     cfgValTrue,
 			Providers: []string{flowExportPlugin, trafficUsagePlugin},
 		}},
 		Sends:     ddosDetectSends(),

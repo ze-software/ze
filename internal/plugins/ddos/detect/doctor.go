@@ -89,7 +89,7 @@ func checkFlowSource(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnosti
 		return nil
 	}
 	dd := tree.GetContainerPath(configRoot)
-	if !leafTrue(dd, "enabled") {
+	if !leafTrue(dd, cfgKeyEnabled) {
 		return nil
 	}
 	if config.PrimaryDataPlaneIs(tree, vppDataPlane) {
@@ -110,8 +110,8 @@ func checkFlowSource(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnosti
 	}
 	// characterize-enable defaults true; only a value present is authoritative.
 	ce, written := dd.Get("characterize-enable")
-	characterizing := !written || ce != "false"
-	conntrack := leafTrue(tree.GetContainerPath("flow-export/conntrack"), "enabled")
+	characterizing := !written || ce != cfgValFalse
+	conntrack := leafTrue(tree.GetContainerPath("flow-export/conntrack"), cfgKeyEnabled)
 	if characterizing && conntrack {
 		return nil
 	}
@@ -213,5 +213,5 @@ func leafTrue(container *config.Tree, leaf string) bool {
 		return false
 	}
 	value, ok := container.Get(leaf)
-	return ok && value == "true"
+	return ok && value == cfgValTrue
 }

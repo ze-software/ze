@@ -15,8 +15,9 @@ import (
 // a typed selector and hands the forwarder empty args; ArgsOrSelector reads it
 // back (internal/component/plugin/server/command.go).
 const (
-	leafASN   = "asn"
-	leafASSet = "as-set"
+	leafASN     = "asn"
+	leafASSet   = "as-set"
+	fieldServer = "server"
 )
 
 func init() {
@@ -66,7 +67,7 @@ func registerIRRShapes() {
 	command.RegisterShape([]string{cmdShowIRR}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowIRR},
 		command.ColumnOrder{
-			"as-set", "server", "status", "ipv4-count", "ipv6-count",
+			"as-set", fieldServer, "status", "ipv4-count", "ipv6-count",
 			"refreshed-at", "checked-at", "stale-since", "next-refresh", "generation", "consumers",
 		},
 	)

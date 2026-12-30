@@ -288,10 +288,10 @@ func commandDecls() []sdk.CommandDecl {
 			Name:  cmdShowBMP,
 			Shape: "tab",
 			Columns: []string{
-				"remote", "router", "name", "rib-peer", "address", "sys-name", "peer-as", "port",
+				"remote", "router", "name", "rib-peer", fieldAddress, "sys-name", "peer-as", fieldPort,
 				"peer-bgp-id", "up", "connected", "sys-descr", "ipv6", "since", "initiation-strings",
 			},
-			AddressFields: []string{"remote", "router", "address"},
+			AddressFields: []string{"remote", "router", fieldAddress},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowBMP, Summary: "Show BMP sessions, monitored peers and collectors"},
 				{Command: cmdShowBMP + " | status", Summary: "Show whether every BMP collector is connected"},
