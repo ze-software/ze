@@ -266,6 +266,7 @@ stops no session that is bound to the address.
 <!-- test: internal/plugins/vrrp/backend_test.go -- TestBackendRegistrationAndHostDispatch -->
 <!-- test: internal/plugins/vrrp/vpp/driver_test.go -- TestVPPVRRPDriverApplyUpdateDeleteUndo, TestVPPVRRPEventsAndShowReadback -->
 <!-- test: internal/plugins/vrrp/vpp/vrrp_deployment_integration_linux_test.go -- TestVPPVRRPDeployment -->
+<!-- source: test/vrrp/vrrp-doctor-fires.ci -- VRRP config-sanity and dataplane mismatch doctor checks -->
 
 `ze-vrrp-conf.yang` attaches `container vrrp` with no `ze:backend` override of
 its own, so `walkBackendNode` inherits each enclosing parent interface list's

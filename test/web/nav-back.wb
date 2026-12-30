@@ -7,7 +7,7 @@ option=timeout:value=30s
 
 action=open:path=/show/
 action=click:text=environment ›
-expect=element:text=log
+expect=element:text=daemon
 
 action=click:id=link-back
 expect=element:text=environment

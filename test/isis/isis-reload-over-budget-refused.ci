@@ -96,7 +96,7 @@ EOF_SCRIPT
 cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=60s
 expect=exit:code=0
 expect=stderr:contains=reload error:
-expect=stderr:contains=plugin isis verify failed: isis drain-on-shutdown 61 exceeds the IS-IS drain budget of 60 seconds
+expect=stderr:contains=isis: isis drain-on-shutdown 61 exceeds the IS-IS drain budget of 60 seconds
 expect=stderr:contains=set isis drain-on-shutdown 60
 expect=stderr:contains=ISIS-RELOAD-REFUSED: the running IS-IS configuration stayed
 reject=stderr:contains=ZE-OBSERVER-FAIL

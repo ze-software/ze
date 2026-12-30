@@ -6,6 +6,6 @@ option=env:var=ze.web.ui-mode:value=finder
 option=timeout:value=30s
 
 action=open:path=/show/environment/
-expect=element:text=log
+expect=element:text=backup
 expect=element:text=daemon
 expect=element:text=reactor

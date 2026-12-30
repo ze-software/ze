@@ -307,6 +307,7 @@ answering on the SDK event loop.
 
 <!-- source: internal/plugins/isis/config.go -- validateMetricStyleWithPrefix, parseMetricStyle, validateDrainOnShutdownWithPrefix -->
 <!-- source: internal/plugins/isis/drain.go -- isisDrainBudgetSeconds, drain -->
+<!-- source: test/isis/isis-reload-over-budget-refused.ci -- SIGHUP reload above drain budget fails closed -->
 
 The key chains have bounds in Go as well, because YANG cannot compare two dates or read
 the clock. `validateKeyChainsWithPrefix` runs on both full and partial configs. It refuses a

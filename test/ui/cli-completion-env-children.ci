@@ -16,7 +16,7 @@ EOF_CONF
 cmd=foreground:seq=1:exec=ze config completion --context environment --input set+ test.conf
 expect=exit:code=0
 expect=stdout:contains=daemon
-expect=stdout:contains=log
+expect=stdout:contains=backup
 expect=stdout:contains=bgp
 expect=stdout:contains=reactor
 expect=stdout:contains=chaos

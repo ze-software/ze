@@ -41,17 +41,21 @@ expect=exit:code=1
 expect=stdout:contains=doctor-vrrp-config-invalid
 expect=stdout:contains=accept-mode
 
-# --- A VPP-backed tree: VRRP needs macvlan devices and raw sockets, which only -
-# the kernel backend provides. Fail closed with the backend-specific code.
+# --- A kernel-only interface under backend vpp: veth requires the kernel ---
+# dataplane, so the engine-owned ze:backend walk fails closed with
+# doctor-dataplane-mismatch (while VRRP on VPP ethernet is configured with
+# checksum rfc5798-compatible so only the dataplane mismatch fires).
 tmpfs=vrrp-vpp.conf:terminator=EOF_VPP
 interface {
     backend vpp;
-    ethernet eth0 {
+    veth veth0 {
+        peer veth1;
         unit 0 {
             ipv4 {
                 vrrp {
                     group any {
                         vrid 10;
+                        checksum rfc5798-compatible;
                         virtual-address [ 192.0.2.1 ];
                     }
                 }
