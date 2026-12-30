@@ -2,7 +2,7 @@
   {
     "rid": "RFC4632-5.1-1",
     "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/rib/aggregate_discard_test.go::TestAggregateIsADiscardRouteOnThisRouter",
+    "unit": "internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go::TestAggregateIsADiscardRouteOnThisRouter",
     "unit-sha": "fd631e635e6a66e2",
     "claim-sha": "ee6b51fe3db4d24b",
     "route": "revert",
@@ -13,7 +13,7 @@
   {
     "rid": "RFC4632-5.1-1",
     "polarity": "negative",
-    "unit": "internal/component/bgp/plugins/rib/aggregate_discard_test.go::TestAggregateIsADiscardRouteOnThisRouter",
+    "unit": "internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go::TestAggregateIsADiscardRouteOnThisRouter",
     "unit-sha": "fd631e635e6a66e2",
     "claim-sha": "62c31f2ea8870692",
     "route": "revert",

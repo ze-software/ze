@@ -2,9 +2,9 @@
   "note": "Independent re-audit at HEAD against RFC 9252 Section 7: \"The treat-as-withdraw action [RFC7606] MUST be performed when at least one malformed SRv6 Service TLV is present in the BGP Prefix-SID attribute.\" test/plugin/prefixsid-malformed-receive.ci migrated from plugin/attach to bus { endpoint ... } with rs-client true and linger=true (065e6e2d16). All wire frames and exact byte-for-byte assertions are unchanged: (b1) relays a valid SRv6 L3 Service TLV and (b2) sends an overrunning L3 Service TLV (len 39 > 34) and asserts an exact MP_UNREACH_NLRI withdrawal at seq=3. All seven unit tests in rfc7606_test.go and rfc9252_service_tlv_overrun_test.go remain intact. Verdict remains enforced.",
   "requirement_sha": "ea6bba09fa831885",
   "tests": {
-    "internal/component/bgp/message/rfc7606_test.go::TestValidatePrefixSIDAttr_Valid": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestValidateSRv6ServiceTLV_SIDInfoTooShort": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestValidateSRv6ServiceTLV_TrailingBytes": "bc2b72193ea95ce6",
+    "internal/component/bgp/message/rfc7606_test.go::TestValidatePrefixSIDAttr_Valid": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestValidateSRv6ServiceTLV_SIDInfoTooShort": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestValidateSRv6ServiceTLV_TrailingBytes": "288db44795ebb42e",
     "internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go::TestRFC7606PrefixSIDFramingErrorAfterServiceTLV": "e5706566cb3524e5",
     "internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go::TestRFC9252SIDInformationStrayOctetsTreatAsWithdraw": "e5706566cb3524e5",
     "internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go::TestRFC9252ServiceTLVOverrunTreatAsWithdraw": "e5706566cb3524e5",

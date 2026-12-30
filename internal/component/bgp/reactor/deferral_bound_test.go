@@ -2,7 +2,6 @@
 // Related: deferral_bound.go -- deferAtStart, updateDelayOf
 // Related: update_delay_test.go -- the hold of one instance, and its peers
 // Related: restart_state_bit_test.go -- restartedStart, declareGracefulRestart
-// RFC naming: untagged -- the RFC 4724 tags and their discrimination records are owed by the proof phase of the graceful restart spec
 
 package reactor
 

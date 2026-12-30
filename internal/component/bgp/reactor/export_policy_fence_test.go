@@ -1,6 +1,5 @@
 // Design: docs/architecture/core-design.md -- final-only export policy reconciliation
 // Design: docs/architecture/forward-congestion-pool.md -- the replay fence
-// RFC naming: untagged -- tests how the queue of a fenced client follows a policy change, not an RFC requirement of its own.
 // Related: policy_reload.go -- reconcileExportFinalKinds, replayNonSelectedRoutes
 // Related: session_ownership.go -- exportOvertaken, exportOvertakes
 // Related: destination_constraint.go -- settleBeforeBatch

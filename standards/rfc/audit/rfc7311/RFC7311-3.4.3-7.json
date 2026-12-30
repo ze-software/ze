@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/bgp/plugins/rib/rfc7311_selection_test.go::TestAIGPDistanceChangeReselectsRetainedRoutes": "eff24d8c8aef19b4",
     "internal/component/bgp/plugins/rib/rfc7311_selection_test.go::TestAIGPDistanceChangeReselectsRetainedRoutes#2": "eff24d8c8aef19b4",
-    "internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go::TestAIGPReadvertisesFromReceivedGeneration": "cdfad45edd8c9759",
-    "internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go::TestAIGPReadvertisesFromReceivedGeneration#2": "cdfad45edd8c9759",
+    "internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go::TestAIGPReadvertisesFromReceivedGeneration": "54e1c4b9967debfe",
+    "internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go::TestAIGPReadvertisesFromReceivedGeneration#2": "54e1c4b9967debfe",
     "internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go::TestRFC7311ExtendedNextHopCostRecovery": "1efc004c5bdfce62",
     "internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go::TestRFC7311ExtendedNextHopCostRecovery#2": "1efc004c5bdfce62",
     "internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go::TestRFC7311RecursiveZeroCostRemainsAnnounced": "1efc004c5bdfce62",

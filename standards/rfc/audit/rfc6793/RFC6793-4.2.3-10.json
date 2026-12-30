@@ -4,8 +4,8 @@
   "tests": {
     "internal/core/bgp/attribute/rfc6793_confed_adjacent_test.go::TestRFC6793ConfedSegmentAdjacentToPrependedIsPrepended": "657c6c5a6a3b6449",
     "internal/core/bgp/attribute/rfc6793_confed_adjacent_test.go::TestRFC6793ConfedSegmentAdjacentToPrependedIsPrepended#2": "657c6c5a6a3b6449",
-    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LeadingConfedSegmentIsPrepended": "bb51ed3f235cf05d",
-    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793UnadjacentConfedSegmentIsNotPrepended": "bb51ed3f235cf05d"
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LeadingConfedSegmentIsPrepended": "39bf4670bfd2c74a",
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793UnadjacentConfedSegmentIsNotPrepended": "39bf4670bfd2c74a"
   },
   "units": {
     "internal/core/bgp/attribute/rfc6793_confed_adjacent_test.go::TestRFC6793ConfedSegmentAdjacentToPrependedIsPrepended": "77b7de545298c421",

@@ -2,7 +2,6 @@
 // Related: update_delay.go -- updateDelayHold.adopt, settleExpected
 // Related: deferral_bound.go -- deferAtStart, settleStartupHolds
 // Related: deferral_bound_test.go -- the bound of each network instance
-// RFC naming: untagged -- the RFC 4724 tags and their discrimination records are owed by the proof phase of the graceful restart spec
 
 package reactor
 

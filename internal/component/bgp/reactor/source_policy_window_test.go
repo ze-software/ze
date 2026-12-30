@@ -1,5 +1,4 @@
 // Design: docs/architecture/forward-congestion-pool.md -- a change of the import policy and the changes that wait
-// RFC naming: untagged -- tests machinery RFC 8212 default reject relies on, not the Section 3 verdict itself, which rfc8212_default_reject_test.go and the test/plugin/rfc8212-* carriers prove.
 // Related: source_policy_window.go -- judgeSourcePolicy, judgeWaited, judgedEpoch, decidesReceipt
 // Related: relay_bound_handover_test.go -- the fixture of a client whose live changes wait
 package reactor

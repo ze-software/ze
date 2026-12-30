@@ -130,7 +130,7 @@ differ because this checkout is shared; HEAD held 751 tokens across 466 files.
 | Files carrying both an RFC tag and a token | 22 |
 
 Concentration is low: 282 files carry one token, and the worst file
-(`internal/component/bgp/message/update_build_test.go`) carries 10.
+(`internal/component/bgp/message/rfc4659_update_build_test.go`) carries 10.
 
 The `# // test-relax:` form is a Go comment nested inside a hash comment. It
 exists because the hook's pattern read `//` only, until it gained the `(?://|#)`

@@ -24,7 +24,7 @@
   {
     "rid": "RFC4724-4.1-6",
     "polarity": "negative",
-    "unit": "internal/plugins/fib/kernel/sweep_instance_test.go::TestInstanceThatWaitedForNothingIsSweptAtSweepDelay",
+    "unit": "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestInstanceThatWaitedForNothingIsSweptAtSweepDelay",
     "unit-sha": "82c525a6a4209dc4",
     "claim-sha": "ee5f18e3e3e34c9a",
     "route": "mutant",
@@ -35,7 +35,7 @@
   {
     "rid": "RFC4724-4.1-6",
     "polarity": "positive",
-    "unit": "internal/plugins/fib/kernel/sweep_instance_test.go::TestShortBoundFedInstanceOutlastsItsFeeder",
+    "unit": "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestShortBoundFedInstanceOutlastsItsFeeder",
     "unit-sha": "b4a3ea184f72ec9b",
     "claim-sha": "cea321eb1814aa3d",
     "route": "mutant",
@@ -46,7 +46,7 @@
   {
     "rid": "RFC4724-4.1-6",
     "polarity": "positive",
-    "unit": "internal/plugins/fib/kernel/sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred",
+    "unit": "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred",
     "unit-sha": "316f28d80348f068",
     "claim-sha": "0a38cb9e91eea8d9",
     "route": "mutant",
@@ -57,7 +57,7 @@
   {
     "rid": "RFC4724-4.1-6",
     "polarity": "negative",
-    "unit": "internal/plugins/fib/kernel/sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred",
+    "unit": "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred",
     "unit-sha": "316f28d80348f068",
     "claim-sha": "7233e75578ac08d2",
     "route": "mutant",
@@ -68,7 +68,7 @@
   {
     "rid": "RFC4724-4.1-6",
     "polarity": "negative",
-    "unit": "internal/plugins/fib/kernel/sweep_instance_test.go::TestSweepWaitsForANamedInstanceAlone",
+    "unit": "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepWaitsForANamedInstanceAlone",
     "unit-sha": "66208419ffbab03c",
     "claim-sha": "0ca931e9465752a0",
     "route": "mutant",

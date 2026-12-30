@@ -2,7 +2,7 @@
   "note": "TestReactorForwardRRInjects pins AS_PATH, NEXT_HOP, MED and LOCAL_PREF byte-identical after reflection, so any modification fails it; single-polarity annotated",
   "requirement_sha": "b3766d6eba594726",
   "tests": {
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRInjects": "2645da313ae7191d"
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRInjects": "8b12827315e3f8a0"
   },
   "units": {
     "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRInjects": "12fecf3624468e58"

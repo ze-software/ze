@@ -2,11 +2,11 @@
   "note": "Independent re-audit at HEAD against RFC 7606 Section 7.1: \"The attribute is considered malformed if its length is not 1 or if it has an undefined value [RFC4271]. An UPDATE message with a malformed ORIGIN attribute SHALL be handled using the approach of \\\"treat-as-withdraw\\\".\" test/plugin/rfc7606-withdraw.ci migrated from plugin/attach to bus { endpoint ... } (b1eba99cf9) without altering its wire sequence (route 1, malformed ORIGIN len=2, EOR fence, route 2 proving session survival). Unit tests cover both malformation clauses (ORIGIN length 2 and value 3 -> exact TreatAsWithdraw, AttrCode 1, Section 7.1) and all three defined values (IGP 0, EGP 1, INCOMPLETE 2 -> ActionNone). Verdict remains enforced.",
   "requirement_sha": "ed41dd867c1d91d9",
   "tests": {
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MalformedOriginLength": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606OriginValueEGP": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606OriginValueIGP": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606OriginValueIncomplete": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606OriginValueInvalid": "bc2b72193ea95ce6",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MalformedOriginLength": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606OriginValueEGP": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606OriginValueIGP": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606OriginValueIncomplete": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606OriginValueInvalid": "288db44795ebb42e",
     "test/plugin/rfc7606-withdraw.ci": "126a48c35924045c"
   },
   "units": {

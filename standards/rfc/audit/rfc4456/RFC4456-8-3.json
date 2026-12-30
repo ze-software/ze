@@ -2,8 +2,8 @@
   "note": "negative asserts an existing ORIGINATOR_ID 9.9.9.9 survives reflection unchanged, which is the SHOULD NOT itself; positive shows creation when none exists",
   "requirement_sha": "e6fd52e4ce447c82",
   "tests": {
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRInjects": "2645da313ae7191d",
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesOriginator": "2645da313ae7191d"
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRInjects": "8b12827315e3f8a0",
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesOriginator": "8b12827315e3f8a0"
   },
   "units": {
     "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRInjects": "12fecf3624468e58",

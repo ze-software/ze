@@ -6,8 +6,8 @@
     "internal/component/bgp/message/rfc6793_originate_as4_test.go::TestOriginatedUpdateCarriesAS4PathTowardOldSpeaker": "acf526af612f91bc",
     "internal/component/bgp/message/rfc6793_originate_as4_test.go::TestOriginatedUpdateOmitsAS4PathWhenEveryASIsMappable": "acf526af612f91bc",
     "internal/component/bgp/reactor/rfc6996_old_speaker_export_test.go::TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path": "69909a0451175819",
-    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793TranscodeEmitsAS4PathForNonMappable": "a4c9f31d11413741",
-    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793TranscodeOmitsAS4PathWhenAllMappable": "a4c9f31d11413741"
+    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793TranscodeEmitsAS4PathForNonMappable": "80d9173914ffcdb7",
+    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793TranscodeOmitsAS4PathWhenAllMappable": "80d9173914ffcdb7"
   },
   "units": {
     "internal/component/bgp/message/rfc6793_originate_as4_test.go::TestOriginatedUpdateCarriesAS4PathForANonMappableLocalAS": "f3000ad5c64ac8f5",

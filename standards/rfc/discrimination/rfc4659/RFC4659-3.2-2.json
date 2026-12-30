@@ -2,7 +2,7 @@
   {
     "rid": "RFC4659-3.2-2",
     "polarity": "positive",
-    "unit": "internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6",
+    "unit": "internal/component/bgp/message/rfc4659_update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6",
     "unit-sha": "3b341a1e041c8d77",
     "claim-sha": "449c3a7869d90600",
     "route": "mutant",

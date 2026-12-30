@@ -15,10 +15,10 @@
     "internal/component/bgp/plugins/gr/rfc4724_close_reason_test.go::TestRFC4724NotificationCloseRetainsNothing": "6995cc4478d02e58",
     "internal/component/bgp/plugins/gr/rfc4724_close_reason_test.go::TestRFC4724TransportCloseRetains": "6995cc4478d02e58",
     "internal/component/bgp/plugins/gr/rfc4724_notification_prior_cycle_test.go::TestRFC4724NotificationDropsRoutesRetainedFromAPriorRestart": "2a3ead1fa1f98731",
-    "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent": "da4814440a440c32",
-    "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent#2": "da4814440a440c32",
     "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheNotificationTheNeighborSent": "3ed1b320856853b8",
-    "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheTransportLoss": "3ed1b320856853b8"
+    "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheTransportLoss": "3ed1b320856853b8",
+    "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent": "da4814440a440c32",
+    "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent#2": "da4814440a440c32"
   },
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNotificationBypass": "9ff9cefcb09f5073",
@@ -26,10 +26,10 @@
     "internal/component/bgp/plugins/gr/rfc4724_close_reason_test.go::TestRFC4724NotificationCloseRetainsNothing": "0b995e0302fddcb0",
     "internal/component/bgp/plugins/gr/rfc4724_close_reason_test.go::TestRFC4724TransportCloseRetains": "d8bd344565c7dd72",
     "internal/component/bgp/plugins/gr/rfc4724_notification_prior_cycle_test.go::TestRFC4724NotificationDropsRoutesRetainedFromAPriorRestart": "756a901d363e208b",
-    "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent": "4e612cb353e9c465",
-    "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent#2": "4e612cb353e9c465",
     "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheNotificationTheNeighborSent": "63e4547fe047cb11",
-    "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheTransportLoss": "4d5ca2f74e71e068"
+    "internal/component/bgp/reactor/peer_close_test.go::TestPeerCloseNamesTheTransportLoss": "4d5ca2f74e71e068",
+    "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent": "4e612cb353e9c465",
+    "internal/component/bgp/reactor/rfc4724_peer_close_cause_event_test.go::TestCloseCauseReachesTheStateEvent#2": "4e612cb353e9c465"
   },
   "verdict": "enforced"
 }

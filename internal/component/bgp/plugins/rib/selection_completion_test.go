@@ -1,7 +1,6 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- when a deferred family and a network instance are complete
 // Related: selection_completion.go -- selectionCompletion, selectionFeeds
 // Related: selection_deferral.go -- selectionDeferral, reselectDeferredFamily
-// RFC naming: untagged -- the RFC 4724 tags and their discrimination records are owed by the proof phase of the graceful restart spec
 
 package rib
 

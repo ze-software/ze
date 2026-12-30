@@ -3,9 +3,9 @@
   "requirement_sha": "30203e9dd56aa914",
   "tests": {
     "internal/component/bgp/message/rfc7606_attr_discard_test.go::TestRFC7606DiscardEntryReasonCodes": "c6ef70edfa51afe7",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606LocalPrefEBGPDiscard": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606LocalPrefIBGPValid": "bc2b72193ea95ce6",
-    "internal/component/bgp/reactor/session_test.go::TestSessionRFC7606AttributeDiscardContinues": "84c7ec9707669e3b"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606LocalPrefEBGPDiscard": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606LocalPrefIBGPValid": "288db44795ebb42e",
+    "internal/component/bgp/reactor/session_test.go::TestSessionRFC7606AttributeDiscardContinues": "288eabb36df42b98"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_attr_discard_test.go::TestRFC7606DiscardEntryReasonCodes": "37b93f552b985f8b",

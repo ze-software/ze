@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/config/rfc7950_leaf_default_test.go::TestRFC7950LeafDefaultNotUsedWhenSet": "d66c7886cead82ee",
     "internal/component/config/rfc7950_leaf_default_test.go::TestRFC7950LeafDefaultUsedWhenAbsent": "d66c7886cead82ee",
-    "internal/component/config/rfc7950_schema_defaults_test.go::TestApplyDefaults_NonPresenceContainer": "c7731780d90502e7"
+    "internal/component/config/rfc7950_schema_defaults_test.go::TestApplyDefaults_NonPresenceContainer": "9a3a518465902683"
   },
   "units": {
     "internal/component/config/rfc7950_leaf_default_test.go::TestRFC7950LeafDefaultNotUsedWhenSet": "94623d90d087993e",

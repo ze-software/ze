@@ -1,6 +1,5 @@
 // Design: docs/architecture/bgp/replay-cursor.md -- a replay request that got no answer
 // Related: rib_replay.go -- replayGroupsContext, offerInitialReplay
-// RFC naming: untagged -- the RFC 4724 tags and their discrimination records are owed by the proof phase of the graceful restart spec
 
 package rib
 

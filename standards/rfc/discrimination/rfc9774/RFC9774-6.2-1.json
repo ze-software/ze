@@ -2,7 +2,7 @@
   {
     "rid": "RFC9774-6.2-1",
     "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/rib/aggregate_peers_test.go::TestAggregateIsWithheldFromEveryContributingAS",
+    "unit": "internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go::TestAggregateIsWithheldFromEveryContributingAS",
     "unit-sha": "b27087a278c68d88",
     "claim-sha": "fbbf2348d7dfc43c",
     "route": "revert",
@@ -13,7 +13,7 @@
   {
     "rid": "RFC9774-6.2-1",
     "polarity": "negative",
-    "unit": "internal/component/bgp/plugins/rib/aggregate_peers_test.go::TestAggregateIsWithheldFromEveryContributingAS",
+    "unit": "internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go::TestAggregateIsWithheldFromEveryContributingAS",
     "unit-sha": "b27087a278c68d88",
     "claim-sha": "f2f64cf503b09edc",
     "route": "revert",

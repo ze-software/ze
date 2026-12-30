@@ -2,7 +2,7 @@
   {
     "rid": "RFC4632-5.3-1",
     "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/filter_prefix/match_test.go::TestMatchesPrefix",
+    "unit": "internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go::TestMatchesPrefix",
     "unit-sha": "53057f4713f20ce4",
     "claim-sha": "efa450c8e8ea8ff8",
     "route": "mutant",
@@ -13,7 +13,7 @@
   {
     "rid": "RFC4632-5.3-1",
     "polarity": "negative",
-    "unit": "internal/component/bgp/plugins/filter_prefix/match_test.go::TestMatchesPrefix",
+    "unit": "internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go::TestMatchesPrefix",
     "unit-sha": "53057f4713f20ce4",
     "claim-sha": "7d4b1bf5c5bfc9ac",
     "route": "mutant",

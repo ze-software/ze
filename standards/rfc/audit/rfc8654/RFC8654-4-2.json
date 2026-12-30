@@ -3,8 +3,8 @@
   "requirement_sha": "a3e1fd65268f54e7",
   "tests": {
     "internal/component/bgp/message/rfc8654_update_split_test.go::TestSplitUpdate_VPNChunksFitMaxMessageSize": "ecb979ab4ffb5948",
-    "internal/component/bgp/message/update_build_test.go::TestBuildUnicast_MaxSize_Fits": "327dbf9208782dce",
-    "internal/component/bgp/message/update_build_test.go::TestBuildUnicast_MaxSize_TooLarge": "327dbf9208782dce",
+    "internal/component/bgp/message/rfc4659_update_build_test.go::TestBuildUnicast_MaxSize_Fits": "327dbf9208782dce",
+    "internal/component/bgp/message/rfc4659_update_build_test.go::TestBuildUnicast_MaxSize_TooLarge": "327dbf9208782dce",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendPluginRoutesBoundsAnOversizeGroup": "daf17dbc12a4e50a",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendPluginRoutesLeavesAFittingGroupWhole": "daf17dbc12a4e50a",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendPluginRoutesTracksTheNegotiatedMaximum": "daf17dbc12a4e50a",
@@ -15,8 +15,8 @@
   },
   "units": {
     "internal/component/bgp/message/rfc8654_update_split_test.go::TestSplitUpdate_VPNChunksFitMaxMessageSize": "4efbe639d79d5b32",
-    "internal/component/bgp/message/update_build_test.go::TestBuildUnicast_MaxSize_Fits": "98db371592636a58",
-    "internal/component/bgp/message/update_build_test.go::TestBuildUnicast_MaxSize_TooLarge": "934405b4511f63b2",
+    "internal/component/bgp/message/rfc4659_update_build_test.go::TestBuildUnicast_MaxSize_Fits": "98db371592636a58",
+    "internal/component/bgp/message/rfc4659_update_build_test.go::TestBuildUnicast_MaxSize_TooLarge": "934405b4511f63b2",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendPluginRoutesBoundsAnOversizeGroup": "4aee02fb9c072981",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendPluginRoutesLeavesAFittingGroupWhole": "9cd898c03e20535a",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendPluginRoutesTracksTheNegotiatedMaximum": "39a63c8b63ac95f4",

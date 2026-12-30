@@ -2,7 +2,6 @@
 // Related: selection_deferral.go -- keepExpected, settleOwed, stop, remaining, resume, configuredPeers
 // Related: rib_vrf_runtime.go -- retireManager, resumeHold, handleConfigComplete
 // Related: selection_completion_test.go -- deferralSpec, deferralSections, startDeferralBGP, selectionLog
-// RFC naming: untagged -- the RFC 4724 tags and their discrimination records are owed by the proof phase of the graceful restart spec
 
 package rib
 
