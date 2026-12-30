@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDClient_TeardownOnDown",
     "unit-sha": "49259461fd5a28dc",
     "claim-sha": "cebca53ad455ea21",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_bfd_strict.go::bfdTeardown",
-    "producer-sha": "70c59ffe381b5450",
-    "break": "body of bfdTeardown replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/fsm/fsm.go::handleEstablished",
+    "producer-sha": "3e7bb5debdb37d11",
+    "break": "line 1411: \"f.change(StateIdle)\" -\u003e \"_ = StateIdle\""
   }
 ]

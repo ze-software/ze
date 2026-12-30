@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDClientAdminDownDoesNotTeardown",
     "unit-sha": "783dda3cc3accaa2",
     "claim-sha": "d778aea04312eda0",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_bfd.go::bfdEventFor",
-    "producer-sha": "32c0b6e1b0b88a57",
-    "break": "body of bfdEventFor replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/api/events.go::PathFailed",
+    "producer-sha": "d7c0fad5ab423853",
+    "break": "line 335: \"c.State != StateDown\" -\u003e \"c.State != StateDown \u0026\u0026 c.State != StateAdminDown\""
   },
   {
     "rid": "RFC5882-4.2-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDRemoteAdminDownDoesNotTeardown",
     "unit-sha": "ff2fa2784300b175",
     "claim-sha": "3bcb305523931909",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_bfd.go::runBFDSubscriber",
-    "producer-sha": "532ff30776ffd082",
-    "break": "body of runBFDSubscriber replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/api/events.go::PathFailed",
+    "producer-sha": "d7c0fad5ab423853",
+    "break": "line 341: \"c.RemoteAdminDown\" -\u003e \"c.RemoteAdminDown \u0026\u0026 c.Initial\""
   },
   {
     "rid": "RFC5882-4.2-1",

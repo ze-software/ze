@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/rfc5882_bfd_auth_test.go::TestRFC5882EBGPPeerNamesAuthenticatedProfile",
     "unit-sha": "e7f3539afb6c5d81",
     "claim-sha": "c6bb27264215ee2c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_bfd.go::bfdRequestFor",
-    "producer-sha": "93110ab36e7c325f",
-    "break": "body of bfdRequestFor replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "f78e00bb9df3646f",
+    "break": "line 964: \"s.BFD.Profile\" -\u003e \"\\\"\\\"\""
   },
   {
     "rid": "RFC5882-10.2-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go::TestRFC5882AuthenticatedOrIBGPProfileDoesNotWarn",
     "unit-sha": "710e9620286471e3",
     "claim-sha": "6d73c30c5e381f56",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_bfd.go::verifyPeerBFDProfiles",
-    "producer-sha": "802c5c9898d5e195",
-    "break": "body of verifyPeerBFDProfiles replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/doctor_config_findings.go::BFDEBGPNoAuthFinding",
+    "producer-sha": "859ecb3e3ded4994",
+    "break": "line 273: \"profileAuthenticated(s.BFD.Profile)\" -\u003e \"profileAuthenticated(s.BFD.Profile) \u0026\u0026 !s.BFD.Enabled\""
   },
   {
     "rid": "RFC5882-10.2-1",
@@ -93,10 +93,10 @@
     "unit": "internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go::TestRFC5882EBGPPeerWithoutProfileWarns",
     "unit-sha": "303f572be7ab6bbc",
     "claim-sha": "e8e03511ffe57282",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_bfd.go::verifyPeerBFDProfiles",
-    "producer-sha": "802c5c9898d5e195",
-    "break": "body of verifyPeerBFDProfiles replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/doctor_config_findings.go::BFDEBGPNoAuthFinding",
+    "producer-sha": "859ecb3e3ded4994",
+    "break": "line 271: \"true\" -\u003e \"false\""
   },
   {
     "rid": "RFC5882-10.2-1",
@@ -104,10 +104,10 @@
     "unit": "internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go::TestRFC5882EBGPUnauthenticatedProfileWarns",
     "unit-sha": "d5644b23907b167f",
     "claim-sha": "d61ad323ad035f56",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_bfd.go::verifyPeerBFDProfiles",
-    "producer-sha": "802c5c9898d5e195",
-    "break": "body of verifyPeerBFDProfiles replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/doctor_config_findings.go::BFDEBGPNoAuthFinding",
+    "producer-sha": "859ecb3e3ded4994",
+    "break": "line 273: \"profileAuthenticated(s.BFD.Profile)\" -\u003e \"profileAuthenticated(s.BFD.Profile) || s.BFD.Enabled\""
   },
   {
     "rid": "RFC5882-10.2-1",
@@ -115,9 +115,9 @@
     "unit": "internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go::TestRFC5882IBGPPeerWithoutProfileDoesNotWarn",
     "unit-sha": "42e61cc644d47021",
     "claim-sha": "aaf03cb7638b5c38",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_bfd.go::verifyPeerBFDProfiles",
-    "producer-sha": "802c5c9898d5e195",
-    "break": "body of verifyPeerBFDProfiles replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/doctor_config_findings.go::BFDEBGPNoAuthFinding",
+    "producer-sha": "859ecb3e3ded4994",
+    "break": "line 259: \"!s.IsEBGP()\" -\u003e \"!s.IsEBGP() \u0026\u0026 !s.BFD.Enabled\""
   }
 ]
