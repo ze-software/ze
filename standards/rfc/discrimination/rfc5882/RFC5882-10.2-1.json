@@ -38,10 +38,10 @@
     "unit": "internal/component/bfd/rfc5882_bgp_auth_test.go::TestRFC5882BGPPeerAuthProfileRefusesUnauthenticatedNeighbor",
     "unit-sha": "d4f1f088bdf89382",
     "claim-sha": "553a967b5887d811",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/session/fsm.go::Receive",
     "producer-sha": "358034a974de9c16",
-    "break": "body of Receive replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 56: \"if c.Auth != wantAuth {\" -\u003e \"if c.Auth != wantAuth \u0026\u0026 false {\""
   },
   {
     "rid": "RFC5882-10.2-1",

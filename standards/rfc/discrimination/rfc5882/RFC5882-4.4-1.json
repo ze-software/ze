@@ -27,10 +27,10 @@
     "unit": "internal/component/bfd/engine/rfc5882_shared_session_test.go::TestBFDDistinctSessionsDifferentKey",
     "unit-sha": "52e582c835475911",
     "claim-sha": "7fd93d94594ce9db",
-    "route": "revert",
-    "producer": "internal/component/bfd/engine/engine.go::EnsureSession",
-    "producer-sha": "72d103412413e69c",
-    "break": "body of EnsureSession replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/shared_session.go::sharesSession",
+    "producer-sha": "bf035fdad178f792",
+    "break": "line 597: \"if a.Peer != b.Peer {\" -\u003e \"if a.Peer != b.Peer \u0026\u0026 false {\""
   },
   {
     "rid": "RFC5882-4.4-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bfd/engine/rfc5882_shared_session_test.go::TestBFDSharedSessionSameKey",
     "unit-sha": "fc8d9cff3b303ec9",
     "claim-sha": "d8809599a9eb3a8d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bfd/engine/engine.go::EnsureSession",
-    "producer-sha": "72d103412413e69c",
-    "break": "body of EnsureSession replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "ec7d01f43eec4f01",
+    "break": "line 834: \"if entry, ok := l.sharedEntryLocked(req.NamedKey()); ok {\" -\u003e \"if entry, ok := l.sharedEntryLocked(req.NamedKey()); ok \u0026\u0026 false {\""
   },
   {
     "rid": "RFC5882-4.4-1",
