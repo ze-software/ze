@@ -649,3 +649,93 @@ func TestDashboardChartAnswersBuckets(t *testing.T) {
 	require.InDelta(t, 350, *data.Series[0].Maximum[0], 0)
 	require.Nil(t, data.Series[0].Maximum[1], "partial period has no maximum")
 }
+
+type failingHistoryPart struct {
+	err error
+}
+
+func (f failingHistoryPart) DeviceSeries(context.Context, string, Metric, TimeSpan, int) (Series, error) {
+	return Series{}, f.err
+}
+
+func (f failingHistoryPart) SetSeries(context.Context, DeviceSet, Metric, TimeSpan, int) (Series, error) {
+	return Series{}, f.err
+}
+
+func (f failingHistoryPart) HistoryUsage(context.Context) (HistoryUsage, error) {
+	return HistoryUsage{}, f.err
+}
+
+// TestChartAnswerNamesTheMissingPart proves AC-22 for the dashboard-chart data
+// fragment across estate, group node, and device scopes.
+//
+// VALIDATES: every chart of estate, group, and device scopes answers HTTP 200
+// JSON naming "Not available on this hub yet." when HistoryPart is absent and
+// the error with its fix when HistoryPart fails, with empty Series, empty
+// Expected, and without "No samples have been reported yet". Also verifies
+// chart cards emit no data-chart-url when HistoryPart is absent and a working
+// part with no samples still answers chartNoSamples.
+// PREVENTS: missing or failing history parts pretending no samples were sent.
+func TestChartAnswerNamesTheMissingPart(t *testing.T) {
+	chartAddresses := []string{
+		pathChartEstate + "?item=" + chartDevicesReporting,
+		pathChartEstate + "?item=" + chartTraffic,
+		"/fleet/fragment/" + fragmentDashboardChart + "/group/site=lon/dashboard/?item=" + chartDevicesReporting,
+		"/fleet/fragment/" + fragmentDashboardChart + "/group/site=lon/dashboard/?item=" + chartTraffic,
+		"/fleet/fragment/" + fragmentDashboardChart + "/device/" + edgeLon01 + "/dashboard/?item=" + chartCPU,
+		"/fleet/fragment/" + fragmentDashboardChart + "/device/" + edgeLon01 + "/dashboard/?item=" + chartMemory,
+		"/fleet/fragment/" + fragmentDashboardChart + "/device/" + edgeLon01 + "/dashboard/?item=" + chartTraffic,
+		"/fleet/fragment/" + fragmentDashboardChart + "/device/" + edgeLon01 + "/dashboard/?item=" + chartLoad,
+	}
+
+	assertMissingAnswers := func(t *testing.T, part HistoryPart, wantFragments []string) {
+		t.Helper()
+		parts := partsOf(newDashboardSource())
+		parts.HistoryPart = part
+		handler := newFleetHandler(parts)
+		fragments := http.HandlerFunc(handler.serveFragment)
+
+		for _, address := range chartAddresses {
+			recorder := getFleet(t, fragments, address)
+			require.Equal(t, http.StatusOK, recorder.Code, address)
+			require.Equal(t, "application/json", recorder.Header().Get("Content-Type"), address)
+			body := recorder.Body.String()
+			assert.NotContains(t, body, chartNoSamples, address)
+
+			var data chartData
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &data), address)
+			assert.True(t, data.Empty, address)
+			assert.Empty(t, data.Expected, address)
+			assert.Empty(t, data.Series, address)
+			for _, want := range wantFragments {
+				assert.Contains(t, data.Message, want, address)
+			}
+		}
+	}
+
+	t.Run("history part absent", func(t *testing.T) {
+		assertMissingAnswers(t, nil, []string{wordNotAvailable})
+
+		parts := partsOf(newDashboardSource())
+		parts.HistoryPart = nil
+		routes := NewRoutes(parts, "insecure")
+		for _, pageAddr := range []string{pathEstate, pathDashboardGroup, "/fleet/device/" + edgeLon01 + "/dashboard/"} {
+			recorder := getFleet(t, routes, pageAddr)
+			require.Equal(t, http.StatusOK, recorder.Code, pageAddr)
+			body := recorder.Body.String()
+			assert.Contains(t, body, "fleet-not-available-history", pageAddr)
+			assert.Contains(t, body, wordNotAvailable, pageAddr)
+			assert.NotContains(t, body, "data-chart-url", pageAddr)
+		}
+	})
+
+	t.Run("history part failing", func(t *testing.T) {
+		assertMissingAnswers(t, failingHistoryPart{err: ErrDeadline}, []string{"Fix: ze show doctor"})
+	})
+
+	t.Run("history part answers with no sample", func(t *testing.T) {
+		_, data := dashboardChartAnswer(t, "/fleet/fragment/"+fragmentDashboardChart+"/device/"+cpe0200+"/dashboard/?item="+chartCPU)
+		assert.True(t, data.Empty)
+		assert.Equal(t, chartNoSamples, data.Message)
+	})
+}

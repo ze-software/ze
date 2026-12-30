@@ -78,13 +78,15 @@ type fleetHandler struct {
 	source *Parts
 	// pages is the registry an address is resolved in.
 	pages *pageRegistry
+	// fragments is the registry a fragment address is resolved in.
+	fragments *fragmentRegistry
 }
 
 // newFleetHandler builds the handler over source and the page registry of
 // this build. It takes the source itself, so it cannot be built before one
 // is registered.
 func newFleetHandler(source *Parts) *fleetHandler {
-	return &fleetHandler{source: source, pages: &registeredPages}
+	return &fleetHandler{source: source, pages: &registeredPages, fragments: &registeredFragments}
 }
 
 // answerRefusal writes an operator error as the whole answer, for a request

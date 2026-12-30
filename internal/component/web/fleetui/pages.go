@@ -315,6 +315,7 @@ const (
 	pageSubject     = "the fleet pages"
 	fragmentSubject = "the fleet fragments"
 	bugNoBuilder    = "has no builder"
+	bugNoKind       = "names no kind of fragment"
 )
 
 // RegisteredPageKey identifies one registered fleet page by object kind and tab.
@@ -385,18 +386,65 @@ func (registry *pageRegistry) lookup(kind ObjectKind, tab string) (Page, bool) {
 	return page, held
 }
 
+// FragmentKind says whether a fragment answers markup for a page region or
+// data that a script fetches.
+type FragmentKind uint8
+
+const (
+	// FragmentKindUnspecified is the zero value, refused at registration.
+	FragmentKindUnspecified FragmentKind = iota
+	// FragmentMarkup is a fragment whose builder answers HTML markup.
+	FragmentMarkup
+	// FragmentData is a fragment whose builder answers application/json data.
+	FragmentData
+)
+
+// String answers the name of a fragment kind, or the empty text for an
+// unspecified or unknown kind.
+func (kind FragmentKind) String() string {
+	switch kind {
+	case FragmentMarkup:
+		return "markup"
+	case FragmentData:
+		return "data"
+	case FragmentKindUnspecified:
+		return ""
+	default:
+		return ""
+	}
+}
+
+// valid reports whether kind is one of the declared fragment kinds.
+func (kind FragmentKind) valid() bool {
+	switch kind {
+	case FragmentMarkup, FragmentData:
+		return true
+	case FragmentKindUnspecified:
+		return false
+	default:
+		return false
+	}
+}
+
 // FragmentBuilder builds one fragment: a part of a page htmx fetches on its
 // own. item is the fragment address's item parameter, which names which one
 // for a fragment a page holds several of, and is empty for the others. The
-// answer is the markup that goes inside the region the fragment fills. It
-// MUST NOT answer a nil component with a nil error.
+// answer is the markup that goes inside the region the fragment fills, or the
+// JSON component for a FragmentData registration. It MUST NOT answer a nil
+// component with a nil error.
 type FragmentBuilder func(ctx context.Context, request *PageRequest, item string) (templ.Component, error)
+
+// registeredFragment pairs a fragment's declared kind with its builder.
+type registeredFragment struct {
+	kind  FragmentKind
+	build FragmentBuilder
+}
 
 // fragmentRegistry holds the registered fragments by name. The zero value is
 // an empty registry, ready for use. Safe for concurrent use.
 type fragmentRegistry struct {
 	mu        sync.RWMutex
-	fragments map[string]FragmentBuilder
+	fragments map[string]registeredFragment
 }
 
 // registeredFragments is the fragment registry of this build.
@@ -404,11 +452,15 @@ var registeredFragments fragmentRegistry
 
 // MustRegisterFragment adds a fragment under name, the second segment of its
 // address: /fleet/fragment/<name>/<page path>. Call it from init() in a
-// register file. It panics on an empty name, a nil builder and a name already
-// registered: each is a defect of the build's composition.
-func MustRegisterFragment(name string, build FragmentBuilder) {
+// register file. It panics on an empty name, an unspecified kind, a nil
+// builder and a name already registered: each is a defect of the build's
+// composition.
+func MustRegisterFragment(name string, kind FragmentKind, build FragmentBuilder) {
 	if name == "" {
 		registrationBug(bugFragment, name, fragmentSubject, bugUnnamed)
+	}
+	if !kind.valid() {
+		registrationBug(bugFragment, name, fragmentSubject, bugNoKind)
 	}
 	if build == nil {
 		registrationBug(bugFragment, name, fragmentSubject, bugNoBuilder)
@@ -421,19 +473,19 @@ func MustRegisterFragment(name string, build FragmentBuilder) {
 		registrationBug(bugFragment, name, fragmentSubject, bugTwice)
 	}
 	if registeredFragments.fragments == nil {
-		registeredFragments.fragments = make(map[string]FragmentBuilder)
+		registeredFragments.fragments = make(map[string]registeredFragment)
 	}
-	registeredFragments.fragments[name] = build
+	registeredFragments.fragments[name] = registeredFragment{kind: kind, build: build}
 }
 
-// lookup answers the builder registered under name, or false.
-func (registry *fragmentRegistry) lookup(name string) (FragmentBuilder, bool) {
+// lookup answers the registered fragment under name, or false.
+func (registry *fragmentRegistry) lookup(name string) (registeredFragment, bool) {
 	registry.mu.RLock()
 	defer registry.mu.RUnlock()
 
-	build, held := registry.fragments[name]
+	entry, held := registry.fragments[name]
 
-	return build, held
+	return entry, held
 }
 
 // FragmentLink answers the address of the fragment name of the page at

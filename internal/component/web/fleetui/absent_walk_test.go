@@ -28,6 +28,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -159,6 +160,13 @@ const walkCountOfNothing = `page > card > count "Filter"`
 // walkCardFragment is the fragment whose item names a dashboard card.
 const walkCardFragment = "dashboard-card"
 
+// walkDataFragmentProofs names the test that proves every answer of each
+// fragment registered with FragmentData. Every registered data fragment must
+// appear here, and every entry here must name a registered data fragment.
+var walkDataFragmentProofs = map[string]string{
+	"dashboard-chart": "TestChartAnswerNamesTheMissingPart",
+}
+
 // The runs a finding is made in.
 const (
 	walkRunWhole   = "whole"
@@ -192,6 +200,8 @@ type walkAnswer struct {
 	problem string
 	// refused reports that a fragment answered a refusal in place of itself.
 	refused bool
+	// data reports that the answer is JSON from a FragmentData registration.
+	data bool
 	// body is what the places and the links were read from.
 	body   string
 	places walkPlaces
@@ -212,11 +222,12 @@ type absentWalk struct {
 	// objects are the pages' objects, the first of each kind being the one
 	// the fragments are asked for. quiet is the device among them that has
 	// nothing wrong, and diverged the one whose configuration diverged.
-	objects  []fleetui.Address
-	quiet    string
-	diverged string
-	exempt   []walkExemption
-	named    []walkNamed
+	objects    []fleetui.Address
+	quiet      string
+	diverged   string
+	exempt     []walkExemption
+	named      []walkNamed
+	dataProofs map[string]string
 	// follow says to ask for the addresses the answers hold too.
 	follow bool
 
@@ -242,7 +253,7 @@ func newAbsentWalk(t *testing.T, source *fleetui.Parts) *absentWalk {
 	walk := &absentWalk{
 		registry: fleetui.BuildWalkRegistry(),
 		routes:   func(parts *fleetui.Parts) http.Handler { return fleetui.NewRoutes(parts, "insecure") },
-		source:   source, exempt: walkExemptions, named: walkNamedPlaces, follow: true,
+		source:   source, exempt: walkExemptions, named: walkNamedPlaces, dataProofs: walkDataFragmentProofs, follow: true,
 		whole: map[string]*walkAnswer{}, reached: map[string]bool{}, labels: map[string]bool{},
 		excused: map[int]bool{}, unchanged: &walkUnchanged{fields: map[string]bool{}},
 	}
@@ -363,8 +374,19 @@ func (walk *absentWalk) ask(ctx context.Context, routes http.Handler, part, addr
 	}
 
 	answer.body = recorder.Body.String()
-	if recorder.Header().Get("Content-Type") == "application/json" {
-		answer.places = walkData(part, answer.body)
+	contentType := recorder.Header().Get("Content-Type")
+	isJSON := contentType == "application/json"
+	_, kind, isFragment := walk.fragmentKind(address)
+	if isFragment && kind == fleetui.FragmentData {
+		if !isJSON {
+			answer.problem = "a data fragment did not answer application/json (got " + contentType + ")"
+			return answer
+		}
+		answer.data = true
+		return answer
+	}
+	if isJSON {
+		answer.problem = "a markup fragment or page answered application/json instead of markup"
 		return answer
 	}
 
@@ -995,6 +1017,7 @@ func TestEveryAbsentPartRendersNotAvailable(t *testing.T) {
 	requireNothingFound(t, walk.collect(t.Context()))
 	requireNothingFound(t, walk.changeAll(t.Context()))
 	requireNothingFound(t, walk.undrawn())
+	requireNothingFound(t, walk.checkDataFragments())
 
 	parts := slices.DeleteFunc(walkPartNames(), func(name string) bool { return name == walkEstatePart })
 	for index, findings := range walk.checkParts(t.Context(), parts) {
@@ -1147,6 +1170,49 @@ func newTestWalk(t *testing.T, pages ...fleetui.Page) (walk *absentWalk, whole, 
 	return newTestWalkOf(t, walkTestSetup{}, pages...)
 }
 
+// fragmentKind answers the registered name and FragmentKind of address if it
+// is a registered fragment address.
+func (walk *absentWalk) fragmentKind(address string) (string, fleetui.FragmentKind, bool) {
+	target, err := url.Parse(address)
+	if err != nil {
+		return "", fleetui.FragmentKindUnspecified, false
+	}
+	fragment, err := fleetui.ParseFragment(target)
+	if err != nil {
+		return "", fleetui.FragmentKindUnspecified, false
+	}
+	kind, held := walk.registry.FragmentKinds[fragment.Name]
+
+	return fragment.Name, kind, held
+}
+
+// checkDataFragments checks that every registered data fragment has an entry
+// in dataProofs and every entry in dataProofs names a registered data fragment.
+func (walk *absentWalk) checkDataFragments() []walkFinding {
+	findings := []walkFinding{}
+	for _, name := range slices.Sorted(maps.Keys(walk.registry.FragmentKinds)) {
+		if walk.registry.FragmentKinds[name] != fleetui.FragmentData {
+			continue
+		}
+		if walk.dataProofs[name] == "" {
+			findings = append(findings, walkFinding{
+				run: walkRunWhole, place: "fragment " + name,
+				problem: "data fragment has no entry in walkDataFragmentProofs",
+			})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(walk.dataProofs)) {
+		if walk.registry.FragmentKinds[name] != fleetui.FragmentData {
+			findings = append(findings, walkFinding{
+				run: walkRunWhole, place: "fragment " + name,
+				problem: "walkDataFragmentProofs names " + walk.dataProofs[name] + ", which is not a registered data fragment",
+			})
+		}
+	}
+
+	return findings
+}
+
 // walkTestSetup is what one walk of a test does that the others do not.
 type walkTestSetup struct {
 	// oneGroup puts walkOneGroup in place of the assignment part.
@@ -1154,6 +1220,10 @@ type walkTestSetup struct {
 	// follow asks for the links of the answers too. Most name a page the
 	// registry of the test does not hold, so the first run then finds much.
 	follow bool
+	// fragments holds test fragments registered alongside pages.
+	fragments []fleetui.WalkFragment
+	// dataProofs overrides walkDataFragmentProofs for fragment kind tests.
+	dataProofs map[string]string
 }
 
 // newTestWalkOf is newTestWalk with a setup.
@@ -1171,14 +1241,27 @@ func newTestWalkOf(
 	}
 
 	walk = newAbsentWalk(t, parts)
-	walk.exempt, walk.named = nil, nil
+	walk.exempt, walk.named, walk.dataProofs = nil, nil, setup.dataProofs
 	// The pages of the test are those of the estate and of its groups.
 	walk.follow = setup.follow
 	walk.objects = slices.DeleteFunc(walk.objects, func(object fleetui.Address) bool {
 		return object.Kind != fleetui.ObjectEstate && object.Kind != fleetui.ObjectGroup
 	})
-	walk.routes = func(parts *fleetui.Parts) http.Handler { return fleetui.NewPageRoutes(parts, "insecure", pages...) }
-	walk.registry = fleetui.WalkRegistry{Levels: walk.registry.Levels}
+	walk.routes = func(parts *fleetui.Parts) http.Handler {
+		return fleetui.NewFragmentRoutes(parts, "insecure", pages, setup.fragments...)
+	}
+	fragmentKinds := make(map[string]fleetui.FragmentKind, len(setup.fragments))
+	fragmentNames := make([]string, 0, len(setup.fragments))
+	for _, frag := range setup.fragments {
+		fragmentNames = append(fragmentNames, frag.Name)
+		fragmentKinds[frag.Name] = frag.Kind
+	}
+	slices.Sort(fragmentNames)
+	walk.registry = fleetui.WalkRegistry{
+		Levels:        walk.registry.Levels,
+		Fragments:     fragmentNames,
+		FragmentKinds: fragmentKinds,
+	}
 	for _, page := range pages {
 		walk.registry.Pages = append(walk.registry.Pages, fleetui.WalkEntry{Kind: page.Kind, Name: page.Tab})
 	}
@@ -1394,5 +1477,77 @@ func TestAbsentPartWalkFindsAPlainValue(t *testing.T) {
 		first := []fleetui.Template{{Name: "core", Groups: []string{"core"}, Devices: 1, Changed: galleryClock, Actor: "alice"}}
 		second := []fleetui.Template{{Name: "core", Devices: 2, Changed: galleryClock.Add(time.Hour), Actor: "alice"}}
 		assert.Equal(t, []string{"Templates[].Actor"}, walkSame("Templates", reflect.ValueOf(first), reflect.ValueOf(second)))
+	})
+}
+
+// TestDataFragmentsDeclareTheirKind verifies that every registered fragment
+// declares whether it returns markup or data, and that the registry walk
+// refuses mismatches between declared kind, response Content-Type, and proof
+// table entries.
+//
+// VALIDATES: MustRegisterFragment panics when no kind is specified; the walk
+// refuses a FragmentData answering HTML, a FragmentMarkup answering JSON, a
+// FragmentData without a proof entry, and a proof entry without a FragmentData
+// registration.
+// PREVENTS: a data fragment silently escaping the walk's checks without an
+// owning unit test or kind mismatch.
+func TestDataFragmentsDeclareTheirKind(t *testing.T) {
+	const devices = walkTestTab
+	page := fleetui.Page{Kind: fleetui.ObjectEstate, Tab: devices, Content: walkTestContent(false)}
+	markupBuilder := func(_ context.Context, _ *fleetui.PageRequest, _ string) (templ.Component, error) {
+		return fleetui.QuickInfo(fleetui.QuickInfoView{Card: fleetui.CardView{Title: "Walked", Span: 1}}), nil
+	}
+	jsonBuilder := func(_ context.Context, _ *fleetui.PageRequest, _ string) (templ.Component, error) {
+		return fleetui.WalkFragmentJSON(map[string]string{"ok": "yes"}), nil
+	}
+
+	t.Run("missing kind panics", func(t *testing.T) {
+		assert.Panics(t, func() {
+			fleetui.MustRegisterFragment("walk-unspecified-kind", fleetui.FragmentKindUnspecified, markupBuilder)
+		})
+		assert.Panics(t, func() {
+			fleetui.MustRegisterFragment("walk-unknown-kind", fleetui.FragmentKind(99), markupBuilder)
+		})
+	})
+
+	t.Run("data fragment answering markup", func(t *testing.T) {
+		walk, whole, _ := newTestWalkOf(t, walkTestSetup{
+			fragments:  []fleetui.WalkFragment{{Name: "test-data", Kind: fleetui.FragmentData, Build: markupBuilder}},
+			dataProofs: map[string]string{"test-data": "TestDataProof"},
+		}, page)
+		assert.True(t, slices.ContainsFunc(whole, func(finding walkFinding) bool {
+			return strings.Contains(finding.problem, "data fragment did not answer application/json")
+		}), "%v", whole)
+		assert.Empty(t, walk.checkDataFragments())
+	})
+
+	t.Run("markup fragment answering json", func(t *testing.T) {
+		walk, whole, _ := newTestWalkOf(t, walkTestSetup{
+			fragments: []fleetui.WalkFragment{{Name: "test-markup", Kind: fleetui.FragmentMarkup, Build: jsonBuilder}},
+		}, page)
+		assert.True(t, slices.ContainsFunc(whole, func(finding walkFinding) bool {
+			return strings.Contains(finding.problem, "markup fragment or page answered application/json")
+		}), "%v", whole)
+		assert.Empty(t, walk.checkDataFragments())
+	})
+
+	t.Run("data fragment without proof", func(t *testing.T) {
+		walk, whole, _ := newTestWalkOf(t, walkTestSetup{
+			fragments: []fleetui.WalkFragment{{Name: "test-unproven", Kind: fleetui.FragmentData, Build: jsonBuilder}},
+		}, page)
+		assert.Empty(t, whole)
+		findings := walk.checkDataFragments()
+		require.Len(t, findings, 1)
+		assert.Contains(t, findings[0].problem, "no entry in walkDataFragmentProofs")
+	})
+
+	t.Run("unused proof", func(t *testing.T) {
+		walk, whole, _ := newTestWalkOf(t, walkTestSetup{
+			dataProofs: map[string]string{"stale-fragment": "TestStale"},
+		}, page)
+		assert.Empty(t, whole)
+		findings := walk.checkDataFragments()
+		require.Len(t, findings, 1)
+		assert.Contains(t, findings[0].problem, "not a registered data fragment")
 	})
 }

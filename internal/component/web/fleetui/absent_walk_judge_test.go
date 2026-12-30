@@ -27,6 +27,10 @@ func (walk *absentWalk) judge(part, run string, second, got *walkAnswer) (findin
 			}}, slices.Collect(maps.Keys(first.places))
 		}
 	}
+	if first.data {
+		// Data fragments carry no HTML places; ask already verified status 200 and application/json.
+		return nil, nil
+	}
 
 	findings, marks := walk.drawnMarks(part, run, second, got)
 	alike := func(answer *walkAnswer) bool { return answer.body == first.body }

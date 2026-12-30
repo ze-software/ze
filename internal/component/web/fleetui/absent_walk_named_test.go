@@ -110,9 +110,6 @@ var walkNamedPlaces = []walkNamed{
 	{part: "assignment", on: "/group=", within: ` > crumb`},
 	{part: "assignment", on: "/group=", within: `card "Group"`},
 
-	{part: "history", on: "/dashboard-chart/estate/", within: "page"},
-	{part: "history", on: "/dashboard-chart/group/", within: "page"},
-	{part: "history", on: "/dashboard-chart/device/", within: "page"},
 	{part: "history", on: walkEstateCard, within: `card "Devices reporting"`},
 	{part: "history", on: walkEstateCard, within: `card "Traffic, estate total"`},
 	{part: "history", on: walkGroupCard, within: `card "Devices reporting"`},

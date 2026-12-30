@@ -28,7 +28,7 @@ func init() {
 	MustRegisterPage(Page{Kind: ObjectAdmin, Tab: activityTabStates, Content: statesContent})
 
 	MustRegisterAction(taskActionName, taskActionAnswer)
-	MustRegisterFragment(fragmentToastDemo, toastDemoFragment)
+	MustRegisterFragment(fragmentToastDemo, FragmentMarkup, toastDemoFragment)
 }
 
 // registerAlarmTabs registers the device tab on which the condition of each

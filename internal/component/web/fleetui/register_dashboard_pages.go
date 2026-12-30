@@ -44,8 +44,8 @@ func init() {
 		MustRegisterPage(Page{Kind: kind, Tab: TabDashboard, Content: dashboardContent, Primary: estatePrimary})
 	}
 
-	MustRegisterFragment(fragmentDashboardCard, dashboardCardFragment)
-	MustRegisterFragment(fragmentDashboardChart, dashboardChartFragment)
+	MustRegisterFragment(fragmentDashboardCard, FragmentMarkup, dashboardCardFragment)
+	MustRegisterFragment(fragmentDashboardChart, FragmentData, dashboardChartFragment)
 
 	registerEstateCards()
 	registerGroupCards()

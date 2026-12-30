@@ -72,12 +72,12 @@ func init() {
 	MustRegisterPage(Page{Kind: ObjectDevice, Tab: tabDeviceConsole, Content: consoleContent, Static: true})
 
 	for _, section := range systemSections {
-		MustRegisterFragment(section.fragment, systemFragment(section))
+		MustRegisterFragment(section.fragment, FragmentMarkup, systemFragment(section))
 	}
-	MustRegisterFragment(fragmentDeviceInterfaces, interfacesFragment)
-	MustRegisterFragment(fragmentDeviceTool, toolFragment)
-	MustRegisterFragment(fragmentDeviceRouting, routingFragment)
-	MustRegisterFragment(fragmentDeviceLogs, logsFragment)
+	MustRegisterFragment(fragmentDeviceInterfaces, FragmentMarkup, interfacesFragment)
+	MustRegisterFragment(fragmentDeviceTool, FragmentMarkup, toolFragment)
+	MustRegisterFragment(fragmentDeviceRouting, FragmentMarkup, routingFragment)
+	MustRegisterFragment(fragmentDeviceLogs, FragmentMarkup, logsFragment)
 
 	registerInterfaceTable()
 	registerPeerTable()

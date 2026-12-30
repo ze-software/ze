@@ -56,15 +56,15 @@ const fragmentItemMax = FilterLengthMax
 // registerShellFragments registers the fragments of the regions the shell
 // owns. register.go calls it from init().
 func registerShellFragments() {
-	MustRegisterFragment(fragmentTree, treeFragment)
-	MustRegisterFragment(fragmentTreeBranch, treeBranchFragment)
-	MustRegisterFragment(fragmentObject, objectFragment)
-	MustRegisterFragment(fragmentContent, contentFragment)
-	MustRegisterFragment(fragmentPanel, panelFragment)
-	MustRegisterFragment(SidePanelFragment, sidePanelFragment)
-	MustRegisterFragment(fragmentTasks, tasksFragment)
-	MustRegisterFragment(fragmentHeader, headerFragment)
-	MustRegisterFragment(fragmentSearch, searchFragment)
+	MustRegisterFragment(fragmentTree, FragmentMarkup, treeFragment)
+	MustRegisterFragment(fragmentTreeBranch, FragmentMarkup, treeBranchFragment)
+	MustRegisterFragment(fragmentObject, FragmentMarkup, objectFragment)
+	MustRegisterFragment(fragmentContent, FragmentMarkup, contentFragment)
+	MustRegisterFragment(fragmentPanel, FragmentMarkup, panelFragment)
+	MustRegisterFragment(SidePanelFragment, FragmentMarkup, sidePanelFragment)
+	MustRegisterFragment(fragmentTasks, FragmentMarkup, tasksFragment)
+	MustRegisterFragment(fragmentHeader, FragmentMarkup, headerFragment)
+	MustRegisterFragment(fragmentSearch, FragmentMarkup, searchFragment)
 }
 
 // fragmentUnknown is the refusal for a fragment name nothing registered.
@@ -94,7 +94,11 @@ func (handler *fleetHandler) serveFragment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	build, held := registeredFragments.lookup(fragment.Name)
+	fragments := handler.fragments
+	if fragments == nil {
+		fragments = &registeredFragments
+	}
+	entry, held := fragments.lookup(fragment.Name)
 	if !held {
 		answerRefusal(w, fragmentUnknown(fragment.Name), http.StatusNotFound)
 		return
@@ -114,7 +118,7 @@ func (handler *fleetHandler) serveFragment(w http.ResponseWriter, r *http.Reques
 	}
 	request.pages = handler.pages
 
-	component, err := build(ctx, request, fragment.Item)
+	component, err := entry.build(ctx, request, fragment.Item)
 	if err != nil {
 		component = failureHero(request, err)
 	}

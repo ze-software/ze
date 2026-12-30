@@ -22,9 +22,9 @@ func init() {
 	MustRegisterPage(Page{Kind: ObjectAdmin, Tab: tabAdminSettings, Content: adminSettingsContent})
 
 	MustRegisterAction(manageActionName, manageActionAnswer)
-	MustRegisterFragment(fragmentConfigState, configStateFragment)
-	MustRegisterFragment(fragmentConfigText, configTextFragment)
-	MustRegisterFragment(fragmentConfigHistory, configHistoryFragment)
-	MustRegisterFragment(fragmentDivergence, divergenceFragment)
-	MustRegisterFragment(fragmentRolloutPreview, rolloutPreviewFragment)
+	MustRegisterFragment(fragmentConfigState, FragmentMarkup, configStateFragment)
+	MustRegisterFragment(fragmentConfigText, FragmentMarkup, configTextFragment)
+	MustRegisterFragment(fragmentConfigHistory, FragmentMarkup, configHistoryFragment)
+	MustRegisterFragment(fragmentDivergence, FragmentMarkup, divergenceFragment)
+	MustRegisterFragment(fragmentRolloutPreview, FragmentMarkup, rolloutPreviewFragment)
 }

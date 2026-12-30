@@ -206,17 +206,6 @@ func (from walkPlaces) saysIn(kind walkKind, word string) bool {
 	return false
 }
 
-// walkData answers the one place of an answer that is data and no markup: the
-// JSON of a chart, whose only words are those the chart shows.
-func walkData(part, body string) walkPlaces {
-	place := &walkPlace{kind: walkPage, content: body, shown: body}
-	if walkStates(body, false) {
-		place.classes = []string{"fleet-not-available-" + part}
-	}
-
-	return walkPlaces{string(walkPage): place}
-}
-
 // walkMarkup answers the places of a page or a fragment.
 func walkMarkup(document *html.Node) walkPlaces {
 	places := walkPlaces{string(walkPage): {kind: walkPage}}

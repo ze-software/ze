@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/a-h/templ"
+
 	"github.com/ze-software/ze/internal/component/web"
 )
 
@@ -34,19 +36,25 @@ type WalkEntry struct {
 
 // WalkRegistry is every registry entry the walk has to reach.
 type WalkRegistry struct {
-	Pages     []WalkEntry
-	Tabs      []WalkEntry
-	Cards     []WalkEntry
-	Fragments []string
+	Pages         []WalkEntry
+	Tabs          []WalkEntry
+	Cards         []WalkEntry
+	Fragments     []string
+	FragmentKinds map[string]FragmentKind
 	// Levels holds the key of each registered tree level.
 	Levels []string
 }
 
 // BuildWalkRegistry answers the entries of the registries of this build.
 func BuildWalkRegistry() WalkRegistry {
+	fragmentKinds := make(map[string]FragmentKind, len(registeredFragments.fragments))
+	for name, entry := range registeredFragments.fragments {
+		fragmentKinds[name] = entry.kind
+	}
 	registry := WalkRegistry{
-		Fragments: slices.Sorted(maps.Keys(registeredFragments.fragments)),
-		Levels:    slices.Sorted(maps.Keys(treeLevels.levels)),
+		Fragments:     slices.Sorted(maps.Keys(registeredFragments.fragments)),
+		FragmentKinds: fragmentKinds,
+		Levels:        slices.Sorted(maps.Keys(treeLevels.levels)),
 	}
 	for key := range registeredPages.pages {
 		registry.Pages = append(registry.Pages, WalkEntry{Kind: key.kind, Name: key.tab})
@@ -96,16 +104,39 @@ func WalkLevelValue(key string, view *DeviceView) (string, bool) {
 	return levelOf(key).Value(view)
 }
 
+// WalkFragment is one fragment registered in a test walk's own registry.
+type WalkFragment struct {
+	Name  string
+	Kind  FragmentKind
+	Build FragmentBuilder
+}
+
+// WalkFragmentJSON wraps data as a JSON fragment response for test walks.
+func WalkFragmentJSON(data any) templ.Component {
+	return fragmentJSON(data)
+}
+
 // NewPageRoutes answers the page route and the fragment route over a registry
 // that holds pages alone, wrapped as NewRoutes wraps them.
 func NewPageRoutes(source *Parts, account string, pages ...Page) http.Handler {
-	registry := &pageRegistry{pages: make(map[pageKey]Page, len(pages))}
+	return NewFragmentRoutes(source, account, pages)
+}
+
+// NewFragmentRoutes answers the page route and the fragment route over
+// registries that hold pages and fragments alone, for tests of the walk.
+func NewFragmentRoutes(source *Parts, account string, pages []Page, fragments ...WalkFragment) http.Handler {
+	pageReg := &pageRegistry{pages: make(map[pageKey]Page, len(pages))}
 	for _, page := range pages {
-		registry.pages[pageKey{kind: page.Kind, tab: page.Tab}] = page
+		pageReg.pages[pageKey{kind: page.Kind, tab: page.Tab}] = page
+	}
+	fragReg := &fragmentRegistry{fragments: make(map[string]registeredFragment, len(fragments))}
+	for _, fragment := range fragments {
+		fragReg.fragments[fragment.Name] = registeredFragment{kind: fragment.Kind, build: fragment.Build}
 	}
 
 	handler := newFleetHandler(source)
-	handler.pages = registry
+	handler.pages = pageReg
+	handler.fragments = fragReg
 
 	mux := http.NewServeMux()
 	mux.Handle(shellPattern, withViewer(web.RouteDeps{}, handler))
