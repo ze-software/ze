@@ -165,7 +165,8 @@ creation, with what this session changed before the copy. That would lose what s
 else put in the entry. So the copy is replayed as a copy, and reads its source, when:
 
 - in the draft and the view, another session has a setting or an inserted member in the
-  source, or made the source by a copy or a rename. The copy then runs behind the settings and the member operations of the others,
+  source, or made the source, an entry around it or one in it by a copy or a rename. The
+  copy then runs behind the settings and the member operations of the others,
   and has the content that it gets when the colleague commits first;
 - in those and in a commit, the configuration holds the source, because another commit made
   that entry too. The copy then holds what that commit put there, without a question, after
@@ -1030,9 +1031,10 @@ its text, because that can hold a secret.
 A discard, a forced commit and the cleanup after a commit never repair the draft.
 They take lines out of the change file and out of the draft's record, and the
 draft is then built again from the committed configuration and what is still
-saved. So the draft shows a renamed entry at its committed name again, a deleted
-one with all its content, and a colleague's settings where the colleague typed
-them. When nothing is left in the draft that anybody needs, it is removed.
+saved. So the draft shows a renamed entry again at the name it had before that
+rename, which is the committed one unless an earlier saved rename stays. It shows
+a deleted entry with all its content, and a colleague's settings where the
+colleague typed them. When nothing is left in the draft that anybody needs, it is removed.
 <!-- source: internal/component/cli/editor_take_out.go -- takeOut, takeOutSession, settleDraft -->
 <!-- source: internal/component/cli/editor_session_cleanup.go -- cleanupSessionDraft -->
 <!-- source: internal/component/cli/editor_saved_draft.go -- idle, removeSavedDraft -->
