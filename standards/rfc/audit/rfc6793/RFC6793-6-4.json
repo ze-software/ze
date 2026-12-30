@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC6793MalformedAS4PathDiscarded: an odd-length AS4_PATH from an OLD speaker contributes nothing and the rewrite proceeds; negative keeps a well-formed one.",
+  "note": "Re-judged against HEAD after commit 19522b471a moved tags from egress prepend (rfc6793_as4_test.go) to ingest collapse (rfc6793_aspath_collapse_test.go). TestCollapseAS4DiscardsMalformedAS4Path (positive) sends an OLD-speaker UPDATE with a malformed 6-octet AS4_PATH (segment claims 2 ASNs, carries 1) through CollapseAS4Family and verifies no error, valid collapsed framing, 1 AttrAS4Path discard with error reason, AS_PATH falling back to widened 4-byte [65100, AS_TRANS], and AttrAS4Path absent from output. TestCollapseAS4MergesAS4PathIntoASPath (negative) sends a well-formed AS4_PATH from an OLD speaker and verifies empty discards, reconciled 4-byte AS_PATH carrying 4200000123, AttrAS4Path collapsed, and NEXT_HOP plus NLRI intact. Note: positive does not separately assert collapseTrailer == collapseNLRI (covered by shared WriteTo trailer copy and negative test), and standards/rfc/discrimination/rfc6793/RFC6793-6-4.json is currently empty [] after the tag move.",
   "requirement_sha": "9f5f4d7041920059",
   "tests": {
-    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793MalformedAS4PathDiscarded": "a4c9f31d11413741",
-    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793WellFormedAS4PathNotDiscarded": "a4c9f31d11413741"
+    "internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go::TestCollapseAS4DiscardsMalformedAS4Path": "e1f47c6e6c3459bf",
+    "internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go::TestCollapseAS4MergesAS4PathIntoASPath": "e1f47c6e6c3459bf"
   },
   "units": {
-    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793MalformedAS4PathDiscarded": "011836460c20876e",
-    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793WellFormedAS4PathNotDiscarded": "72452db2842ed5f3"
+    "internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go::TestCollapseAS4DiscardsMalformedAS4Path": "4319d8ba4561ab7f",
+    "internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go::TestCollapseAS4MergesAS4PathIntoASPath": "eaa96e65cec22e2e"
   },
   "verdict": "enforced"
 }

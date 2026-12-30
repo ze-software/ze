@@ -1,15 +1,11 @@
 {
-  "note": "Re-judged 2026-10-02 (BGP c34 judge). internal/component/bgp/wireu/rfc6793_received_confed_test.go reads the output of CollapseAS4Family, the single ingest rewrite every downstream consumer sees, so the receive-side discard is measured apart from the AS4_PATH encoder's own confed filter (RFC6793-3-1). Positive: an OLD speaker's AS4_PATH holding an AS_CONFED_SEQUENCE and an AS_CONFED_SET ahead of an AS_SEQUENCE collapses to the exact payload (AS_PATH 40 02 10: [65001] then [4200000001,4200000002], attribute section 0x1E, NLRI kept, no error): both segment types discarded, lengths adjusted, processing continues (judge checked the RFC 6793 Section 4.2.3 arithmetic and both length octets). Negative: an AS_SET in the AS4_PATH and a leading AS_CONFED_SEQUENCE in the AS_PATH both survive (payload literal, 0x1C / 0x2A), so the discard is not blanket. Records: attribute/as4.go::appendAS4Segments revert, both polarities observed red; author overlay probes (kept confed segments -> only the positive red, discard widened to AS_SET -> only the negative red) re-read by the judge in scratch c34p. The HEAD egress units in rfc6793_as4_test.go stay as unrecorded supplementary tags. The Section 6 SHOULD-log clause is not this row.",
+  "note": "Re-judged against HEAD after commit 19522b471a removed the noisy egress tags from rfc6793_as4_test.go, leaving the receive-side ingest collapse pair in rfc6793_received_confed_test.go. TestRFC6793ReceivedAS4PathConfedSegmentsDiscarded (positive) drives an OLD-speaker UPDATE with both AS_CONFED_SEQUENCE and AS_CONFED_SET ahead of AS_SEQUENCE in AS4_PATH through CollapseAS4Family and asserts the exact collapsed payload bytes (both confed segments discarded, remaining AS_SEQUENCE reconciled, AS_PATH length 0x10 and section length 0x1E adjusted, NLRI kept, no error). TestRFC6793ReceivedAS4PathDiscardTakesOnlyConfedSegments (negative) confirms AS_SET in AS4_PATH and leading AS_CONFED_SEQUENCE in AS_PATH both survive (exact payload 0x1C / 0x2A). Both tags have verified mutant discrimination records on attribute/as4.go::appendAS4Segments.",
   "requirement_sha": "76c64a2d4fa04e9a",
   "tests": {
-    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793ReceivedConfedInAS4PathDiscarded": "a4c9f31d11413741",
-    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793ReceivedConfedInAS4PathDiscarded#2": "a4c9f31d11413741",
     "internal/component/bgp/wireu/rfc6793_received_confed_test.go::TestRFC6793ReceivedAS4PathConfedSegmentsDiscarded": "8b27d29a080a1896",
     "internal/component/bgp/wireu/rfc6793_received_confed_test.go::TestRFC6793ReceivedAS4PathDiscardTakesOnlyConfedSegments": "8b27d29a080a1896"
   },
   "units": {
-    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793ReceivedConfedInAS4PathDiscarded": "8f44a4ff2235d630",
-    "internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793ReceivedConfedInAS4PathDiscarded#2": "8f44a4ff2235d630",
     "internal/component/bgp/wireu/rfc6793_received_confed_test.go::TestRFC6793ReceivedAS4PathConfedSegmentsDiscarded": "716830cfe801425a",
     "internal/component/bgp/wireu/rfc6793_received_confed_test.go::TestRFC6793ReceivedAS4PathDiscardTakesOnlyConfedSegments": "8fd6af0b388a054e"
   },

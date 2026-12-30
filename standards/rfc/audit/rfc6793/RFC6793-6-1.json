@@ -1,15 +1,15 @@
 {
-  "note": "TestRFC6793AS4PathMalformedRejected drives every Section 6 condition (odd length, <6 octets, zero and overrunning segment length, undefined type) through ParseAS4Path; positive accepts a well-formed path. The tag at rfc6793_reconcile_test.go TestRFC6793MalformedAS4PathIsDiscarded describes the RFC6793-6-4 discard obligation rather than this row.",
+  "note": "Re-judged against HEAD after commit 19522b471a aligned polarities and added zero-length input. TestRFC6793AS4PathMalformedRejected (positive) drives every Section 6 malformed condition (0-byte, odd-length, <6-byte, zero segment count, segment overrun, undefined segment type 5) through ParseAS4Path with exact error checks; TestRFC6793MalformedAS4PathIsDiscarded (positive) confirms ReconcileASPathFamily classifies an overrunning AS4_PATH as malformed via ParseAS4Path and discards it; TestRFC6793AS4PathWellFormedAccepted (negative) accepts a well-formed multi-segment AS4_PATH (AS_SEQUENCE + AS_SET) into exact 4-byte ASNs. All three tags have verified mutant discrimination records. Minor notes: odd-length case is 5 octets (also <6, though ErrInvalidLength isolates len%2!=0 from ErrShortData) and negative length is 16 rather than the 6-octet minimum.",
   "requirement_sha": "55a6a0bc03464f13",
   "tests": {
-    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathMalformedRejected": "403b71d14e843c67",
-    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathWellFormedAccepted": "403b71d14e843c67",
-    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793MalformedAS4PathIsDiscarded": "bb51ed3f235cf05d"
+    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathMalformedRejected": "9b498ecc32a1fa80",
+    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathWellFormedAccepted": "9b498ecc32a1fa80",
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793MalformedAS4PathIsDiscarded": "39bf4670bfd2c74a"
   },
   "units": {
-    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathMalformedRejected": "6de46a78a99b3e36",
-    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathWellFormedAccepted": "8e70d8d9c7bdb160",
-    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793MalformedAS4PathIsDiscarded": "643f9e028c709dd5"
+    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathMalformedRejected": "61b1e17338db4885",
+    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathWellFormedAccepted": "fd94d4267df98286",
+    "internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793MalformedAS4PathIsDiscarded": "8b80a8bf928baf10"
   },
   "verdict": "enforced"
 }

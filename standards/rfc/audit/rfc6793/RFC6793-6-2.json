@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC6793AS4AggregatorLengthEight: ParseAS4Aggregator accepts 8 octets and refuses 0,6,7,9,12 with ErrInvalidLength.",
+  "note": "Re-judged against HEAD after commit 19522b471a aligned tag polarities (body unchanged). TestRFC6793AS4AggregatorLengthEight drives ParseAS4Aggregator directly: positive rejects non-8 lengths (0, 6, 7, 9, 12) with ErrInvalidLength (including both adjacent boundaries 7 and 9 and the 6-octet RFC 4271 AGGREGATOR width), and negative accepts exactly 8 octets and verifies the decoded 4-byte ASN and IPv4 address. Both polarities are distinct assertion blocks with verified mutant discrimination records.",
   "requirement_sha": "9ed58a3ddec6f232",
   "tests": {
-    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight": "403b71d14e843c67",
-    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight#2": "403b71d14e843c67"
+    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight": "9b498ecc32a1fa80",
+    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight#2": "9b498ecc32a1fa80"
   },
   "units": {
-    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight": "f44a81d1d63aba87",
-    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight#2": "f44a81d1d63aba87"
+    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight": "bd90155b2687eaa2",
+    "internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight#2": "bd90155b2687eaa2"
   },
   "verdict": "enforced"
 }
