@@ -39,6 +39,7 @@ func isEmptyObservedState(obs any) bool {
 		return true
 	}
 	v := reflect.ValueOf(obs)
+	//exhaustive:ignore
 	switch v.Kind() {
 	case reflect.Map, reflect.Slice, reflect.Array, reflect.String:
 		return v.Len() == 0

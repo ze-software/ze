@@ -181,7 +181,7 @@ var directions = []direction{{"join", place{}, redPlace}, {"leave", redPlace, pl
 // is in now or is dropped, and eth6 keeps its own.
 func moving(t *testing.T, d direction) (*scriptedFirewall, *policyState) {
 	t.Helper()
-	f := &scriptedFirewall{restoringFirewall: restoringFirewall{k: movingKernel(d.from)}}
+	f := &scriptedFirewall{k: movingKernel(d.from)}
 	s := f.state()
 	mustDo(t, s.apply(moveConfig(d.from, 100)))
 	f.k.check = func(write string) { t.Helper(); checkPaths(t, f.k, d, write) }
@@ -446,7 +446,7 @@ func TestHoldStaysWhileTheInterfaceIsAway(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := &scriptedFirewall{restoringFirewall: restoringFirewall{k: movingKernel(place{})}}
+			f := &scriptedFirewall{k: movingKernel(place{})}
 			s := f.state()
 			config := policyConfig{instances: tables(), policies: []PolicyRoute{on(steering("p", 100), "eth5", "eth7")}}
 			mustDo(t, s.apply(config))

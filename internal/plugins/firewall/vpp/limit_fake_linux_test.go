@@ -40,10 +40,12 @@ func (f *fakeOps) ipOffsets() (map[interface_types.InterfaceIndex]uint8, error) 
 	return offsets, nil
 }
 
-func (f *fakeOps) natInterfaces() (map[interface_types.InterfaceIndex]bool, error) { return nil, nil }
+func (f *fakeOps) natInterfaces() (map[interface_types.InterfaceIndex]bool, error) {
+	return map[interface_types.InterfaceIndex]bool{}, nil
+}
 
 func (f *fakeOps) switchedInterfaces() (map[interface_types.InterfaceIndex]bool, error) {
-	return nil, nil
+	return map[interface_types.InterfaceIndex]bool{}, nil
 }
 
 func (f *fakeOps) dumpPolicers() ([]string, error) { return nil, nil }

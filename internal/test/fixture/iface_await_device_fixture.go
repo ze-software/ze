@@ -16,7 +16,7 @@ import (
 // names those that are missing when its share of the test budget is spent.
 func awaitDevices(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("no device to wait for; usage: iface/await-device <device>...")
+		return errors.New("no device to wait for; usage: iface/await-device <device> [<device>]")
 	}
 	var missing []string
 	found := Poll(ctx, WaitAttempts(50, 100*time.Millisecond, 300), 100*time.Millisecond, func() bool {

@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	packetServeUsage  = "usage: iface/packet-serve <name> <port>|raw..."
+	packetServeUsage  = "usage: iface/packet-serve <name> <port>|raw [<port>|raw]"
 	packetSendUsage   = "usage: iface/packet-send udp|tcp|raw <address> <port>|- answer <name>|no-listener|unreachable <router>"
 	packetStreamUsage = "usage: iface/packet-stream <address> <port>"
 

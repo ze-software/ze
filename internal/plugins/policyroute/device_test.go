@@ -286,7 +286,7 @@ func TestPolicyKeepsItsDeviceWhileNobodyKnows(t *testing.T) {
 // MUTATION: rebind without its test of reloading turns the first path red. rebind that keeps no
 // deviceFailure turns the finding red.
 func TestPolicyDeviceChangeWaitsAndIsTriedAgain(t *testing.T) {
-	f := &scriptedFirewall{restoringFirewall: restoringFirewall{k: newFakeKernel()}}
+	f := &scriptedFirewall{k: newFakeKernel()}
 	s := f.state()
 	devices := selected{"wan": "eth3"}
 	s.resolve = devices.resolve

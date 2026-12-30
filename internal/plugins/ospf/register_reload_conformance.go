@@ -161,7 +161,7 @@ func newConformanceHarness() (registry.ReloadConformanceHarness, error) {
 func (h *conformanceHarness) runPlugin() {
 	defer close(h.pluginDone)
 	runOSPFEngineWithOptions(h.pluginEnd, ospfRuntimeOptions{
-		vrfLinks: func() (map[string]int, error) { return nil, nil },
+		vrfLinks: func() (map[string]int, error) { return map[string]int{}, nil },
 	})
 }
 

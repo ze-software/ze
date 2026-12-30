@@ -230,7 +230,7 @@ func instanceLinkNames() (map[int]string, error) {
 		return nil, err
 	}
 	if len(inside) == 0 {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no network instances means empty link map
 	}
 	links, err := nldump.Complete(netlink.LinkList)
 	if err != nil {
@@ -326,7 +326,7 @@ func (rm *linuxRuleManager) addressesUp(member string) (map[netip.Addr]bool, err
 	if member != "" {
 		index, isUp, err := rm.memberLink(member)
 		if errors.Is(err, errNextHopUnreachable) {
-			return nil, nil // Nothing of it is up.
+			return nil, nil //nolint:nilnil // unreachable member has no up addresses
 		}
 		if err != nil {
 			return nil, err

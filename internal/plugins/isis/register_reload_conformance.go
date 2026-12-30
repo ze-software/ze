@@ -200,7 +200,7 @@ func (h *conformanceHarness) runPlugin() {
 		buildEngine: func(instance string, table uint32) (*engine, error) {
 			return newEngineForTableSet(transport.New(h.backend), instance, table, h.tables)
 		},
-		links: func() (map[string]int, error) { return nil, nil },
+		links: func() (map[string]int, error) { return map[string]int{}, nil },
 	})
 }
 

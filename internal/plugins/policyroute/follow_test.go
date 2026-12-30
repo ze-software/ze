@@ -90,7 +90,7 @@ func TestRefusedRebindWaits(t *testing.T) {
 		wait         bool
 	}{{"another device", "eth5", false}, {"a minute", "eth4", true}} {
 		t.Run(test.name, func(t *testing.T) {
-			f := &scriptedFirewall{restoringFirewall: restoringFirewall{k: newFakeKernel()}}
+			f := &scriptedFirewall{k: newFakeKernel()}
 			s := f.state()
 			devices := selected{"wan": "eth3"}
 			s.resolve = devices.resolve

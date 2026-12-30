@@ -702,7 +702,7 @@ func TestNATOutputInterfaces(t *testing.T) {
 }
 
 // VALIDATES: an interface without Ethernet frames refuses the limit by name.
-// PREVENTS: a session that compares the wrong octets of a tunnelled packet.
+// PREVENTS: a session that compares the wrong octets of a tunneled packet.
 func TestLimitRefusesAnInterfaceWithoutEthernet(t *testing.T) {
 	vpp := oneLimitVPP()
 	delete(vpp.offsets, limitIface)

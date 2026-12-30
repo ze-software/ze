@@ -186,7 +186,7 @@ func conformanceSameIPNet(a, b *net.IPNet) bool {
 	if b == nil {
 		return false
 	}
-	return bytes.Equal(a.IP, b.IP) && bytes.Equal(a.Mask, b.Mask)
+	return a.IP.Equal(b.IP) && bytes.Equal(a.Mask, b.Mask)
 }
 
 func (d *fakeConformanceIKEDP) RemovePolicy(src, dst *net.IPNet, dir dataplane.SADir) error {

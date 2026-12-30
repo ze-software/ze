@@ -84,7 +84,8 @@ func newClassifyModel() classifyModel {
 
 // policerRetval answers INVALID_VALUE for a configuration VPP cannot compute.
 func policerRetval(config policer_types.PolicerConfig) int32 {
-	refused := false
+	var refused bool
+	//exhaustive:ignore
 	switch config.Type {
 	case policer_types.SSE2_QOS_POLICER_TYPE_API_1R2C:
 		refused = config.Eir != 0 || config.Eb != 0 || config.Cir == 0 || config.Cb == 0

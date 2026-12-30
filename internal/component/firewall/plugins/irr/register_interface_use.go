@@ -25,8 +25,9 @@ func init() {
 func boundInterfaces(root map[string]any) []ni.InterfaceUseValue {
 	section, _ := root[configRoot].(map[string]any) // no firewall block has no binding
 	irr, _ := section["irr"].(map[string]any)       // nor has a firewall block with no irr block
-	var values []ni.InterfaceUseValue
-	for _, binding := range configvalue.ListEntries(irr["interface"]) {
+	entries := configvalue.ListEntries(irr["interface"])
+	values := make([]ni.InterfaceUseValue, 0, len(entries))
+	for _, binding := range entries {
 		values = append(values, ni.InterfaceUseValue{
 			Value: binding.Key,
 			Path:  configRoot + " irr interface " + configtext.QuoteCommandWord(binding.Key),

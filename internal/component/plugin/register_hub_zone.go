@@ -25,8 +25,9 @@ func init() {
 // hubClientZoneUses answers the interface that the address of each hub client
 // names.
 func hubClientZoneUses(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
-	for _, client := range configvalue.ListEntries(configvalue.Section("bus/hub", root)["client"]) {
+	clients := configvalue.ListEntries(configvalue.Section("bus/hub", root)["client"])
+	values := make([]ni.InterfaceUseValue, 0, len(clients))
+	for _, client := range clients {
 		address, _ := client.Fields["address"].(string) // no leaf names no interface
 		path := "bus hub client " + configtext.QuoteCommandWord(client.Key) + " address"
 		values = append(values, ni.ServerInterfaceUse(address, path)...)

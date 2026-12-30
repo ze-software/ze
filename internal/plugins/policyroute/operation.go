@@ -333,6 +333,7 @@ func interfacesToHold(op *sdk.ConfigOperation) (movingInterfaces, error) {
 }
 
 func verifyPolicyOperation(op *sdk.ConfigOperation) error {
+	//exhaustive:ignore
 	switch op.Type {
 	case operationHoldPolicy:
 		_, err := interfacesToHold(op)

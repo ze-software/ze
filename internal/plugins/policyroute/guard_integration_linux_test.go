@@ -243,7 +243,7 @@ func TestPolicyInstanceAddressesNetNS(t *testing.T) {
 
 // VALIDATES: with a policy that takes every packet of the arriving interface, the router
 // still receives a packet for each of its own addresses, for the address of another
-// interface, for a broadcast and for an anycast address, IPv6 neighbour discovery works,
+// interface, for a broadcast and for an anycast address, IPv6 neighbor discovery works,
 // and such a packet meets the next rule of the policy. A packet for another host is
 // steered, as the positive control. It holds for a member, where the guard does it, and in
 // the default instance with the local rule at 0 and at 1001, with no guard. The mark is read

@@ -116,7 +116,7 @@ func newConformanceResolver(_ ownerConfig) resolver {
 }
 
 func (r *conformanceResolver) refresh(_ context.Context, _ string) (*store.CachedEntry, error) {
-	return nil, nil
+	return nil, nil //nolint:nilnil // conformance stub returns cache miss without error
 }
 
 func (r *conformanceResolver) seed(_ store.CachedEntry) error { return nil }

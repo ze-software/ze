@@ -25,8 +25,9 @@ func init() {
 // accessInterfaceUses answers each access interface. A disabled access server
 // counts, because the checks of its config judge it too.
 func accessInterfaceUses(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
-	for _, access := range configvalue.ListEntries(configvalue.Section(configRoot, root)["interface"]) {
+	entries := configvalue.ListEntries(configvalue.Section(configRoot, root)["interface"])
+	values := make([]ni.InterfaceUseValue, 0, len(entries))
+	for _, access := range entries {
 		values = append(values, ni.InterfaceUseValue{
 			Value: access.Key,
 			Path:  "pppoe interface " + configtext.QuoteCommandWord(access.Key),

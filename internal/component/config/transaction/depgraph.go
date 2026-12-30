@@ -251,6 +251,7 @@ func resourceIdentity(ref *ResourceRef) string {
 }
 
 func resourceBaseIdentity(tb *textbuf.Buffer, ref *ResourceRef) string {
+	//exhaustive:ignore
 	switch ref.Kind {
 	case ResourceInterface:
 		return identityKey(tb, ref.Kind, firstNonEmpty(ref.Name, ref.Interface))

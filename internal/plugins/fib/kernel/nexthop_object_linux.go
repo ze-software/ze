@@ -422,8 +422,7 @@ func (m *nexthopManager) acquireGroup(ops nexthopNetlinkOps, specs []nhMemberSpe
 }
 
 func (m *nexthopManager) rollbackCreatedMembersLocked(ops nexthopNetlinkOps, created []uint32) {
-	for i := len(created) - 1; i >= 0; i-- {
-		id := created[i]
+	for _, id := range slices.Backward(created) {
 		st, ok := m.members[id]
 		if !ok {
 			continue
@@ -901,10 +900,7 @@ func mergeDistinctNexthopMembers(specs []nhMemberSpec) []nhMemberSpec {
 			merged = append(merged, spec)
 			continue
 		}
-		combined := int(merged[idx].weight) + 1 + int(spec.weight) + 1
-		if combined > 255 {
-			combined = 255
-		}
+		combined := min(int(merged[idx].weight)+1+int(spec.weight)+1, 255)
 		merged[idx].weight = uint8(combined - 1) //nolint:gosec // clamped to 255 above
 	}
 	return merged
@@ -1330,11 +1326,9 @@ func (o *rawNexthopNetlinkOps) newRequest(proto, flags int) *nl.NetlinkRequest {
 		return nl.NewNetlinkRequest(proto, flags)
 	}
 	return &nl.NetlinkRequest{
-		NlMsghdr: unix.NlMsghdr{
-			Len:   uint32(unix.SizeofNlMsghdr),
-			Type:  uint16(proto),
-			Flags: unix.NLM_F_REQUEST | uint16(flags),
-		},
+		Len:     uint32(unix.SizeofNlMsghdr),
+		Type:    uint16(proto),
+		Flags:   unix.NLM_F_REQUEST | uint16(flags),
 		Sockets: o.sockets,
 	}
 }
@@ -1532,7 +1526,7 @@ func (o *rawNexthopNetlinkOps) WriteNHRoute(spec nhRouteSpec, replace bool) erro
 	req.AddData(nl.NewRtAttr(attrNexthopID, nl.Uint32Attr(spec.groupID)))
 	if spec.mtu > 0 {
 		metricsAttr := nl.NewRtAttr(unix.RTA_METRICS, nil)
-		nl.NewRtAttrChild(metricsAttr, unix.RTAX_MTU, nl.Uint32Attr(spec.mtu))
+		metricsAttr.AddRtAttr(unix.RTAX_MTU, nl.Uint32Attr(spec.mtu))
 		req.AddData(metricsAttr)
 	}
 	_, err := req.Execute(unix.NETLINK_ROUTE, 0)

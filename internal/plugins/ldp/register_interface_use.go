@@ -35,8 +35,9 @@ func init() {
 
 // interfaceUseValues answers the interfaces LDP discovery runs on.
 func interfaceUseValues(root map[string]any) []ni.InterfaceUseValue {
-	var values []ni.InterfaceUseValue
-	for _, name := range configvalue.LeafList(configvalue.Section(Namespace, root)["interfaces"]) {
+	names := configvalue.LeafList(configvalue.Section(Namespace, root)["interfaces"])
+	values := make([]ni.InterfaceUseValue, 0, len(names))
+	for _, name := range names {
 		values = append(values, ni.InterfaceUseValue{Value: name, Path: "ldp interfaces"})
 	}
 	return values
