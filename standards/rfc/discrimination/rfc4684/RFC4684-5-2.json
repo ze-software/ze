@@ -27,10 +27,10 @@
     "unit": "internal/core/bgp/capability/rfc4684_rtc_test.go::TestRFC4684RTCFamilyIsAMultiprotocolCapability",
     "unit-sha": "9aa932708d586f3d",
     "claim-sha": "9b05efce9edbee0e",
-    "route": "revert",
-    "producer": "internal/core/bgp/capability/capability.go::writeCapabilityTo",
-    "producer-sha": "ed9af8768217102a",
-    "break": "body of writeCapabilityTo replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/capability.go::Multiprotocol.WriteTo",
+    "producer-sha": "b40f2db2a92f1193",
+    "break": "line 341: \"CodeMultiprotocol\" -\u003e \"Code(3)\""
   },
   {
     "rid": "RFC4684-5-2",
@@ -38,9 +38,9 @@
     "unit": "internal/core/bgp/capability/rfc4684_rtc_test.go::TestRFC4684RTCPairUnderAnotherCodeIsNotTheFamily",
     "unit-sha": "ccf6bd0e30981e18",
     "claim-sha": "4b13b26a951f6264",
-    "route": "revert",
-    "producer": "internal/core/bgp/capability/capability.go::Parse",
-    "producer-sha": "63afe47785b71188",
-    "break": "body of Parse replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/capability.go::parseCapability",
+    "producer-sha": "4a766c5bcced3ecc",
+    "break": "line 262: \"return \u0026Unknown{code: code, Data: append([]byte{}, data...)}, nil\" -\u003e \"return parseMultiprotocol(data)\""
   }
 ]
