@@ -584,7 +584,7 @@ Choose a next hop or routing table based on packet fields.
 
 Try VPP forwarding on a lab router with a separate data plane.
 
-*services / Partial · Experimental* -- `DPDK` `GoVPP`
+*services / Complete · Experimental* -- `DPDK` `GoVPP`
 
 - **FIB** programming via GoVPP
 - MPLS **label** operations

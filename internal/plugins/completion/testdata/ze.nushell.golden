@@ -20,6 +20,7 @@ def "nu-complete ze commands" [] {
         { value: "secret ", description: "Decode a $9$ secret to its plaintext, or encode a plaintext" }
         { value: "show ", description: "Show daemon state (read-only commands)" }
         { value: "signal ", description: "Send signals to the daemon via SSH" }
+        { value: "ssh ", description: "Server-hosted interactive SSH terminal for the running daemon" }
         { value: "status ", description: "Check if daemon is running" }
         { value: "sysctl ", description: "Kernel sysctl helpers" }
         { value: "tacacs ", description: "TACACS+ client helpers" }

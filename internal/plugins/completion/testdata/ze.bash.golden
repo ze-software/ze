@@ -48,7 +48,7 @@ _ze() {
         cword=${COMP_CWORD}
     fi
 
-    local commands="cli completion config data doctor env interface kernel plugin resolve schema secret show signal status sysctl tacacs thanks vpp"
+    local commands="cli completion config data doctor env interface kernel plugin resolve schema secret show signal ssh status sysctl tacacs thanks vpp"
 
     # Complete argument for flags that take a value
     case "${prev}" in

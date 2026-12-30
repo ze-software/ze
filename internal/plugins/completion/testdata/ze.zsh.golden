@@ -19,6 +19,7 @@ _ze() {
         'secret:Decode a $9$ secret to its plaintext, or encode a plaintext'
         'show:Show daemon state (read-only commands)'
         'signal:Send signals to the daemon via SSH'
+        'ssh:Server-hosted interactive SSH terminal for the running daemon'
         'status:Check if daemon is running'
         'sysctl:Kernel sysctl helpers'
         'tacacs:TACACS+ client helpers'

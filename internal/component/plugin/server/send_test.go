@@ -240,15 +240,14 @@ func TestSendArgumentsAreDeclared(t *testing.T) {
 			"\nencoding accepts only these values:\n  text", "\n  hex", "\n  b64", "\n  cursor",
 			"\nfix: send bgp 192.0.2.1 update <text|hex|b64|cursor>",
 		}},
-		// The same bad encoding with a route expression behind it. The
-		// dispatcher leaves more tokens over than it leaves definitions open.
-		// It cannot say which token was typed for which leaf, so it names the
-		// declaration instead (command.ValidateArgs). The refusal is still the
-		// model's, and the handler still does not run.
+		// The same bad encoding with a route message behind it: restStart
+		// reserves the open mandatory encoding slot before binding the
+		// rest-of-line message leaf, so the model refuses "json" on encoding
+		// directly and preserves the trailing route tokens in the fix line.
 		{command: "send bgp 192.0.2.1 update json nlri ipv4/unicast add 10.0.0.0/24", says: []string{
-			"required argument missing: encoding",
-			"This command needs encoding: The word is required and any other word there is refused before the",
-			"\nfix: send bgp 192.0.2.1 update",
+			`send bgp update encoding: "json" is not an accepted value` + "\n",
+			"\nencoding accepts only these values:\n  text", "\n  hex", "\n  b64", "\n  cursor",
+			"\nfix: send bgp 192.0.2.1 update <text|hex|b64|cursor> nlri ipv4/unicast add 10.0.0.0/24",
 		}},
 	}
 	for _, refusal := range refusals {
