@@ -64,6 +64,8 @@ type draftBuilder struct {
 	// touched are the addresses that an operation changed after the leaves were
 	// applied, so the leaves there are applied again.
 	touched []config.EditPath
+	// moves are the entries that the copies and renames which ran made.
+	moves []entryBySession
 	// marks are the activations and the member operations that ran.
 	marks []config.StructuralOp
 	// undone are those of them that a deletion of another session took away
@@ -75,6 +77,12 @@ type draftBuilder struct {
 	// copies are the entries that a copy or a rename made of one that is itself only
 	// pending, under their last name. A copy of a committed entry is not among them.
 	copies map[string]bool
+}
+
+// entryBySession is an entry that an operation of session made or reads.
+type entryBySession struct {
+	session string
+	entry   config.EditPath
 }
 
 // rebuildDraft answers the content of a draft: the committed configuration with
@@ -118,7 +126,7 @@ func (e *Editor) rebuildDraft(from draftRebuild) (*config.Tree, error) {
 	// Every round runs at least one operation. Only a deletion makes another
 	// one wait again, and each deletion runs once, so the rounds end.
 	for progress := true; progress && len(waiting) != 0; {
-		waiting, progress = b.run(waiting)
+		waiting, progress = b.run(b.membersFirst(waiting))
 		if err := b.applyTouched(leaves); err != nil {
 			return nil, err
 		}
@@ -198,7 +206,17 @@ func (b *draftBuilder) plannedOperations() (planned, listed []config.StructuralO
 			return refuseUnaddressable(schema, &op) != nil
 		})
 		ops = withoutCommittedSources(schema, b.from.committed, ops)
-		plan, err := creationReplayPlan(schema, ops)
+		committed := filledIn(schema, b.from.committed)
+		plan, err := creationReplayPlan(schema, ops, func(entry string, remade bool) (bool, error) {
+			held, err := committed(entry, remade)
+			if err != nil {
+				return false, err
+			}
+			if held {
+				return true, nil
+			}
+			return b.filledByOthers(session, entry)
+		})
 		if err != nil {
 			// One session's record must not stop the others from saving.
 			draftLogger.Warn("saved operations of a session cannot be planned; the draft shows none of them",
@@ -227,6 +245,60 @@ func (b *draftBuilder) plannedOperations() (planned, listed []config.StructuralO
 		}
 	}
 	return planned, listed, nil
+}
+
+// filledByOthers reports whether a session other than session has something saved at
+// or below entry, a setting or an inserted member, or made the entry or a node around or
+// in it by a copy or a rename, which brings content along. The operations run before the
+// settings of all sessions, so a copy of such an entry has to wait.
+func (b *draftBuilder) filledByOthers(session, entry string) (bool, error) {
+	if b.from.alone {
+		return false, nil
+	}
+	schema, saved := b.editor.schema, b.from.saved
+	tokens, err := config.ParseEditPath(entry)
+	if err != nil {
+		return false, err
+	}
+	if under := walkMetaReadOnly(saved.meta, schema, tokens); under != nil {
+		if slices.ContainsFunc(under.AllSessions(), func(owner string) bool { return owner != session }) {
+			return true, nil
+		}
+	}
+	address, err := config.ResolveEditPath(schema, entry)
+	if err != nil {
+		return false, err
+	}
+	for i := range saved.record.Held {
+		op := &saved.record.Held[i]
+		if op.SessionKey() == session {
+			continue
+		}
+		if movesEntry(*op) {
+			made, err := config.ResolveEditPath(schema, op.DestinationPath(schema))
+			if err != nil {
+				continue // It names no entry, so it makes none.
+			}
+			if made.HasPrefix(address) {
+				return true, nil
+			}
+			if address.HasPrefix(made) {
+				return true, nil
+			}
+			continue
+		}
+		if op.Type != config.StructuralOpInsertMember {
+			continue
+		}
+		member, err := config.ResolveEditPath(schema, op.SourcePath(schema))
+		if err != nil {
+			continue // It names no node, so it puts nothing in the entry.
+		}
+		if member.HasPrefix(address) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // leavesOut reports whether the operations of session stay out of the draft,
@@ -429,10 +501,16 @@ func (b *draftBuilder) applyTouched(leaves []draftLeaf) error {
 func (b *draftBuilder) run(ops []config.StructuralOp) (waiting []config.StructuralOp, progress bool) {
 	held := map[string]bool{}    // The activations and member lists that have an operation waiting.
 	var unmade []config.EditPath // The entries that waiting operations will make.
+	var unread []entryBySession  // The entries in the tree that waiting copies will read.
 	for i := range ops {
 		op := &ops[i]
-		if b.waits(op, held, unmade) {
+		if b.waits(op, held, unmade, unread) {
 			waiting = append(waiting, *op)
+			if entry := b.copySource(op); entry != nil && !b.filled {
+				if source, err := config.ResolveEditPath(b.editor.schema, entry.String()); err == nil {
+					unread = append(unread, entryBySession{session: op.SessionKey(), entry: source})
+				}
+			}
 			if address, marks := markAddress(op); marks {
 				held[address] = true
 			}
@@ -463,16 +541,106 @@ func markAddress(op *config.StructuralOp) (address string, marks bool) {
 	return "activation" + target, marks
 }
 
-// waits reports whether op has to wait: what it acts on is not there, and a
-// saved leaf or a waiting operation can still make it.
-func (b *draftBuilder) waits(op *config.StructuralOp, held map[string]bool, unmade []config.EditPath) bool {
+// membersFirst answers waiting with each member operation of one session in front of the
+// copies of the others that read its list. The copy takes what the entry holds, and the
+// operations of the session that saved one last are planned behind it.
+func (b *draftBuilder) membersFirst(waiting []config.StructuralOp) []config.StructuralOp {
+	ordered := make([]config.StructuralOp, 0, len(waiting))
+	for i := range waiting {
+		at := len(ordered)
+		if isMemberOp(waiting[i]) {
+			if read := slices.IndexFunc(ordered, func(before config.StructuralOp) bool {
+				return b.readsListOf(&before, &waiting[i])
+			}); read >= 0 {
+				at = read
+			}
+		}
+		ordered = slices.Insert(ordered, at, waiting[i])
+	}
+	return ordered
+}
+
+// readsListOf reports whether duplicate is a copy by another session than that of member,
+// a member operation, and reads an entry around its list.
+func (b *draftBuilder) readsListOf(duplicate, member *config.StructuralOp) bool {
+	if duplicate.Type != config.StructuralOpCopyEntry {
+		return false
+	}
+	if duplicate.SessionKey() == member.SessionKey() {
+		return false
+	}
+	schema := b.editor.schema
+	inside, err := config.EditPathHasPrefix(schema, member.SourcePath(schema), duplicate.SourcePath(schema))
+	return err == nil && inside
+}
+
+// copySource answers the address of the entry that op, a copy, reads in the tree. It is
+// nil for every other operation, and for a copy whose source is not there.
+func (b *draftBuilder) copySource(op *config.StructuralOp) config.EditTokens {
+	if op.Type != config.StructuralOpCopyEntry {
+		return nil
+	}
+	source, err := structuralEntryTokens(b.editor.schema, *op, op.OldKey)
+	// refuse-by-default: guards run -- a copy whose source has no address reads no entry, and apply logs it
+	if err != nil {
+		return nil
+	}
+	if walkPath(b.tree, b.editor.schema, source) == nil {
+		return nil
+	}
+	return source
+}
+
+// lacksSettings reports whether op is a copy of an entry that is in the tree and still
+// lacks what another session saved in it. A creation inside the entry, or an operation
+// of a colleague, made it before the settings are applied.
+//
+// The copy of a committed entry holds nothing pending of others, and neither does that
+// of an entry which the session of op copied or renamed: its commit does not wait for
+// them.
+func (b *draftBuilder) lacksSettings(op *config.StructuralOp) bool {
+	if b.filled {
+		return false
+	}
+	entry := b.copySource(op)
+	if entry == nil {
+		return false
+	}
+	if walkPath(b.from.committed, b.editor.schema, entry) != nil {
+		return false
+	}
+	source, err := config.ResolveEditPath(b.editor.schema, entry.String())
+	// refuse-by-default: guards waits -- the tree holds the entry at this address, so it resolves
+	if err != nil {
+		return false
+	}
+	if slices.ContainsFunc(b.moves, func(move entryBySession) bool {
+		return move.session == op.SessionKey() && source.HasPrefix(move.entry)
+	}) {
+		return false
+	}
+	filled, err := b.filledByOthers(op.SessionKey(), entry.String())
+	return err == nil && filled
+}
+
+// waits reports whether op has to wait: what it acts on is not there or not complete,
+// and a saved leaf or a waiting operation can still make it. An operation at, below or
+// around an entry of unread waits too, when its session made the copy that waits: the
+// copy reads the entry as it was before that operation. What another session does there
+// is in the copy, as it is once that session has committed.
+func (b *draftBuilder) waits(op *config.StructuralOp, held map[string]bool, unmade []config.EditPath, unread []entryBySession) bool {
 	schema := b.editor.schema
 	if address, marks := markAddress(op); marks && held[address] {
 		return true
 	}
-	if len(unmade) != 0 {
+	if len(unmade)+len(unread) != 0 {
 		path, err := config.ResolveEditPath(schema, op.SourcePath(schema))
 		if err == nil && slices.ContainsFunc(unmade, path.HasPrefix) {
+			return true
+		}
+		if err == nil && slices.ContainsFunc(unread, func(read entryBySession) bool {
+			return read.session == op.SessionKey() && (path.HasPrefix(read.entry) || read.entry.HasPrefix(path))
+		}) {
 			return true
 		}
 	}
@@ -496,7 +664,10 @@ func (b *draftBuilder) waits(op *config.StructuralOp, held map[string]bool, unma
 		return false
 	}
 	source, err := structuralEntryTokens(schema, *op, op.OldKey)
-	return err == nil && walkPath(b.tree, schema, source) == nil
+	if err == nil && walkPath(b.tree, schema, source) == nil {
+		return true
+	}
+	return b.lacksSettings(op)
 }
 
 // changedThisRound reports whether an operation of this round changed the node
@@ -525,6 +696,9 @@ func (b *draftBuilder) apply(op *config.StructuralOp) {
 	}
 	if movesEntry(*op) {
 		b.noteCopy(op)
+		if made, err := config.ResolveEditPath(schema, op.DestinationPath(schema)); err == nil {
+			b.moves = append(b.moves, entryBySession{session: op.SessionKey(), entry: made})
+		}
 		delete(b.leafOnly, op.DestinationPath(schema))
 		b.touch(op.DestinationPath(schema))
 		if op.Type == config.StructuralOpRename {

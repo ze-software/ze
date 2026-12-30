@@ -59,7 +59,9 @@ the draft from the committed configuration and everything that is saved:
    so a list entry added before a reconnection keeps its place after it.
 3. The operations that waited: a copy, a member operation or an activation, and
    what depends on them. The leaves at and under a place that such an operation
-   changed are applied again after it.
+   changed are applied again after it. A copy also waits when its source is there but
+   not complete: the source is not committed, and another session saved something in it.
+   Every later operation on that source then waits behind the copy.
 
 No operation meets a tree that has it already, so a save never judges whether one
 was applied, and saving again gives the same draft. That holds with several sessions
@@ -149,10 +151,49 @@ The rest of this paragraph is about a rename or a copy.
 The record goes after the last operation that removed the entry and ahead of the
 first later one that names it, so an entry deleted and set again is covered. An
 entry gets no record when the recorded operations already produce it from the
-committed configuration, when this session holds no change under it (another
-session's saved entry stays that session's, also when this session copies it more than
-once), or when the session opened with it
-and another commit removed it since, which stays a stale conflict.
+committed configuration, when this session put nothing in it (another
+session's saved entry stays that session's, also when this session copies, moves,
+activates or deactivates it, or had an entry of that name before and deleted or renamed
+it), or when the session opened with it
+and another commit removed it since, which stays a stale conflict. A recorded copy
+produces its entry also when only a colleague has the source.
+
+The record does not say that this session alone fills the entry. A colleague can have
+saved something there too, whichever of the two made it. A copy of an entry that this
+session created, with a `create-entry` or a `create-source` line, is replayed as a second
+creation, with what this session changed before the copy. That would lose what somebody
+else put in the entry. So the copy is replayed as a copy, and reads its source, when:
+
+- in the draft and the view, another session has a setting or an inserted member in the
+  source, or made the source by a copy or a rename. The copy then runs behind the settings and the member operations of the others,
+  and has the content that it gets when the colleague commits first;
+- in those and in a commit, the configuration holds the source, because another commit made
+  that entry too. The copy then holds what that commit put there, without a question, after
+  a `create-entry` as after a `create-source`. An entry that this session deleted and
+  created again is not that one, and its copy holds nothing of it.
+
+A commit before that of the colleague asks, and a forced one publishes the entry and the
+copy with this session's changes alone. A leaf that both of you set in the source has your
+value in your copy, in the draft and in the commit, also when the colleague's was saved
+later.
+
+A rename or a copy inside the source, made before the copy, is not repeated on the copy,
+which has its result already. A later rename of the source, or of an entry around that
+operation, takes it behind the copy, and only then is it repeated there.
+
+Three limits hold for the draft alone, until the commit:
+
+- A copy that waits reads its source after all settings, so it also shows what this session
+  set in the source after the copy.
+- Two inserts of one leaf-list, by two sessions, that name each other's member can wait for
+  each other, and the draft then has neither.
+- When a creation is planned before a colleague's copy that makes the same entry, the draft
+  leaves the colleague's copy out.
+<!-- source: internal/component/cli/editor_create_entry.go -- staysCopy, filledIn, movesBehind -->
+<!-- test: internal/component/cli/editor_copy_contested_test.go TestCopyOfEntryChangedInside, TestCopyThenRenameInside -->
+<!-- source: internal/component/cli/editor_draft_rebuild.go -- filledByOthers, lacksSettings, membersFirst -->
+<!-- source: internal/component/cli/editor_implicit_create.go -- sessionChangesUnder, runProducing -->
+<!-- test: internal/component/cli/editor_copy_contested_test.go TestCopyOfContestedEntryKeepsItsContent, TestCopyOfContestedEntryBeforeTheColleague, TestCopyOfContestedEntryColleagueLeaves, TestCopyOfOwnRenamedEntryStaysClean, TestCopyOfCreatedEntryReadsTheCommittedOne, TestCopyOfEntryWithInsertedMembers, TestCopyThenRenameBesideCreation, TestCopyOfEntryUnderAFormerName -->
 
 A path discard, or another user's forced commit, can take the leaves and the
 last rename of such an entry and leave the `create-source` line, which stands at

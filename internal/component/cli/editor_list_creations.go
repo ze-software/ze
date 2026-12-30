@@ -19,7 +19,7 @@ type listRecords struct {
 	// produced are the keys that the operations of the session leave in the list.
 	produced map[string]bool
 	// unclaimed are the shown entries that they do not leave there and that the
-	// session changed nothing in: a colleague's. It can still change one.
+	// session put nothing in: a colleague's. It can still put something there.
 	unclaimed map[string]bool
 	// through is the last entry of the list that was judged, empty before the first
 	// look ends, and seen the number of operations there were then.
@@ -239,18 +239,18 @@ func (e *Editor) addProduced(produced map[string]bool, working *config.Tree, ops
 	below := map[string]bool{} // The addresses of entries that a creation below them made.
 	for i := range ops {
 		op := &ops[i]
-		creates := op.Type == config.StructuralOpCreateEntry
-		if !creates && !movesEntry(*op) && !deletesNode(*op) {
+		if op.Type != config.StructuralOpCreateEntry && !movesEntry(*op) && !deletesNode(*op) {
 			continue
 		}
 		if op.SessionKey() != e.session.ID {
 			continue
 		}
 		before := count()
-		if err := applyStructuralOps(working, e.schema, ops[i:i+1]); err != nil {
+		made, err := runProducing(working, e.schema, op)
+		if err != nil {
 			continue // Conflict checks judge it. Here it produces nothing.
 		}
-		if !creates {
+		if made == "" {
 			delete(below, op.SourcePath(e.schema))
 			if movesEntry(*op) {
 				delete(below, op.DestinationPath(e.schema))
@@ -260,18 +260,17 @@ func (e *Editor) addProduced(produced map[string]bool, working *config.Tree, ops
 			}
 			continue
 		}
-		source := op.SourcePath(e.schema)
-		delete(below, source)
+		delete(below, made)
 		if count() == before {
 			continue
 		}
 		entries := parentOf().GetListOrdered(next.ListName)
-		made, err := structuralEntryPath(e.schema, next, entries[len(entries)-1].Key)
+		last, err := structuralEntryPath(e.schema, next, entries[len(entries)-1].Key)
 		if err != nil {
 			return err
 		}
-		if made != source {
-			below[made] = true
+		if last != made {
+			below[last] = true
 		}
 	}
 	parent := parentOf()

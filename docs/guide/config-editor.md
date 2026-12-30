@@ -701,6 +701,14 @@ you that the source is not committed, and your commit is refused until theirs. T
 commit is not held up by your copy, unless they renamed or deleted their entry, or changed
 something in your copy. After it, your copy holds what they committed.
 
+When you changed something in that entry before you copied it, the copy holds both their
+saved changes and yours. If you commit before them, Ze asks: `commit now force` publishes
+the entry and the copy with your changes only, and discards theirs. When you set something
+in the entry after you copied it, the saved draft shows that in the copy too until you
+commit, and the commit publishes the copy without it.
+<!-- source: internal/component/cli/editor_create_entry.go -- staysCopy -->
+<!-- test: internal/component/cli/editor_copy_contested_test.go TestCopyOfContestedEntryKeepsItsContent, TestCopyOfContestedEntryBeforeTheColleague -->
+
 A leaf you set or delete below an entry you renamed is judged against the
 committed value at the old name, so a rename followed by an edit commits with no
 conflict when nobody else committed.

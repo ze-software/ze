@@ -24,8 +24,8 @@ import (
 // next after this returns. changeMeta and ops are the session's change file.
 //
 // An entry gets no record when the recorded operations already produce it, or
-// when this session holds no change under it: another session's saved entry
-// stays that session's. Nor does one the session opened with and somebody else
+// when this session put nothing in it (sessionChangesUnder): another session's saved
+// entry stays that session's. Nor does one the session opened with and somebody else
 // removed since, because recreating it would hide that conflict.
 //
 // The record is marked Implied: the operator never asked for an empty entry, so
@@ -150,11 +150,21 @@ func (e *Editor) sessionSettingsUnder(changeMeta *config.MetaTree, path []string
 	})
 }
 
-// sessionChangesUnder reports whether this session assigned, created or toggled
-// anything at or under entry, saved or not. A deletion of the entry is no claim
-// to the entry another session puts there afterward, a move is none to the entry it
-// orders, and a copy is none to the entry it reads: a record made for that one would
-// let the next copy take this session's changes alone, without what the entry holds.
+// sessionChangesUnder reports whether this session put anything at or under entry,
+// saved or not: a setting, an operation that fills it (fillsEntry), or a creation that
+// Ze recorded for this session. A toggle, the deletion of a node, a move, and a copy that
+// reads the entry put nothing in it. A record made for one of those would leave an empty
+// entry once the colleague who made it discards it.
+//
+// What the session put there before it deleted the entry, or renamed it away, does not
+// count: an entry of that name is another one since.
+//
+// A recorded creation counts although it can hold nothing any more: the session made a
+// node there, and without a record of the entry a rename of it has no source, and a
+// discard at the new name leaves the creation behind.
+//
+// The answer does not say that this session alone fills the entry. A colleague can have
+// settings there too, and the draft then copies the entry with them (staysCopy).
 // tokens is the canonical address of entry.
 func (e *Editor) sessionChangesUnder(entry config.EditPath, tokens config.EditTokens, changeMeta *config.MetaTree, ops []config.StructuralOp) (bool, error) {
 	for _, meta := range []*config.MetaTree{e.meta, changeMeta} {
@@ -165,19 +175,30 @@ func (e *Editor) sessionChangesUnder(entry config.EditPath, tokens config.EditTo
 			return true, nil
 		}
 	}
+	changed := false
 	for i := range ops {
 		if ops[i].SessionKey() != e.session.ID {
 			continue
 		}
-		if deletesNode(ops[i]) {
-			continue
-		}
-		if ops[i].Type == config.StructuralOpInsertEntry {
+		deletes := deletesNode(ops[i])
+		if !deletes && !fillsEntry(ops[i]) && !ops[i].Implied {
 			continue
 		}
 		path, err := config.ResolveEditPath(e.schema, ops[i].SourcePath(e.schema))
 		if err != nil {
+			if deletes {
+				continue // It names no node, so it removed nothing.
+			}
 			return false, err
+		}
+		if deletes || ops[i].Type == config.StructuralOpRename {
+			if entry.HasPrefix(path) {
+				changed = false
+				continue
+			}
+		}
+		if deletes {
+			continue
 		}
 		if !path.HasPrefix(entry) {
 			continue
@@ -185,16 +206,17 @@ func (e *Editor) sessionChangesUnder(entry config.EditPath, tokens config.EditTo
 		if ops[i].Type == config.StructuralOpCopyEntry && entry.HasPrefix(path) {
 			continue // The entry itself is the source.
 		}
-		return true, nil
+		changed = true
 	}
-	return false, nil
+	return changed, nil
 }
 
 // recordedOpsProduce runs this session's entry operations once, as recorded, on
 // a copy of base and reports whether next's source entry is there at the end.
 // An operation that finds nothing to act on is skipped: conflict checks judge
 // it, and here it only produces nothing. A creation below the entry
-// materializes the entry without recording it, so that does not count.
+// materializes the entry without recording it, so that does not count. A copy counts
+// also when only a colleague has its source (runProducing).
 func (e *Editor) recordedOpsProduce(base *config.Tree, ops []config.StructuralOp, next config.StructuralOp, source string) bool {
 	working := base.Clone()
 	parentHolding := func() *config.Tree {
@@ -211,21 +233,59 @@ func (e *Editor) recordedOpsProduce(base *config.Tree, ops []config.StructuralOp
 		if ops[i].SessionKey() != e.session.ID {
 			continue
 		}
-		creates := ops[i].Type == config.StructuralOpCreateEntry
-		if !creates && !movesEntry(ops[i]) && !deletesNode(ops[i]) {
+		if ops[i].Type != config.StructuralOpCreateEntry && !movesEntry(ops[i]) && !deletesNode(ops[i]) {
 			continue
 		}
 		before := parentHolding()
-		if err := applyStructuralOps(working, e.schema, ops[i:i+1]); err != nil {
+		made, err := runProducing(working, e.schema, &ops[i])
+		if err != nil {
 			continue
 		}
-		if creates && before == nil && ops[i].SourcePath(e.schema) != source {
+		if made != "" && before == nil && made != source {
 			if parent := parentHolding(); parent != nil {
 				parent.RemoveListEntry(next.ListName, next.OldKey)
 			}
 		}
 	}
 	return parentHolding() != nil
+}
+
+// runProducing runs op on tree, a copy that only tells which entries the operations of
+// a session leave. made is the address of the entry that op puts there with nothing in
+// it, or empty.
+//
+// A creation does so. So does a copy whose source tree lacks, because only a pending
+// change of a colleague makes that source. The copy makes its entry once the source is
+// there. A creation record for it would take the place of what the copy reads.
+func runProducing(tree *config.Tree, schema *config.Schema, op *config.StructuralOp) (made string, err error) {
+	err = applyStructuralOps(tree, schema, []config.StructuralOp{*op})
+	if op.Type == config.StructuralOpCreateEntry {
+		return op.SourcePath(schema), err
+	}
+	if err == nil {
+		return "", nil
+	}
+	if op.Type != config.StructuralOpCopyEntry {
+		return "", err
+	}
+	source, addressErr := structuralEntryTokens(schema, *op, op.OldKey)
+	if addressErr != nil {
+		return "", addressErr
+	}
+	if walkPath(tree, schema, source) != nil {
+		return "", err // Its new name is taken.
+	}
+	destination, addressErr := structuralEntryTokens(schema, *op, op.NewKey)
+	if addressErr != nil {
+		return "", addressErr
+	}
+	if walkPath(tree, schema, destination) != nil {
+		return "", err
+	}
+	if _, err := walkOrCreateTree(tree, schema, destination); err != nil {
+		return "", err
+	}
+	return destination.String(), nil
 }
 
 func movesEntry(op config.StructuralOp) bool {

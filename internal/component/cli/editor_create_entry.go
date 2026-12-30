@@ -28,9 +28,32 @@ type createdRename struct {
 	op    config.StructuralOp
 }
 
+// sourceFilled reports whether entry, which a creation of the session makes, holds more
+// than what the session put in it, so that a copy of it has to read it (staysCopy).
+// remade says that the session removed an entry of that name before the creation: what
+// the configuration holds there is then not in the entry.
+type sourceFilled func(entry string, remade bool) (bool, error)
+
+// filledIn answers the sourceFilled of a commit, which publishes one session alone:
+// more is in the entry when committed holds it.
+func filledIn(schema *config.Schema, committed *config.Tree) sourceFilled {
+	return func(entry string, remade bool) (bool, error) {
+		if remade {
+			return false, nil
+		}
+		tokens, err := config.ParseEditPath(entry)
+		if err != nil {
+			return false, err
+		}
+		return walkPath(committed, schema, tokens) != nil, nil
+	}
+}
+
 // planCreations plans the operations of one session. A move is in no plan:
 // entryOrder gives the entries of its list their places once the plan ran.
-func planCreations(schema *config.Schema, ops []config.StructuralOp) (creationPlan, error) {
+//
+// filled can be nil where the plan is read for its renames alone.
+func planCreations(schema *config.Schema, ops []config.StructuralOp, filled sourceFilled) (creationPlan, error) {
 	if !slices.ContainsFunc(ops, func(op config.StructuralOp) bool {
 		return op.Type == config.StructuralOpCreateEntry
 	}) {
@@ -91,6 +114,24 @@ func planCreations(schema *config.Schema, ops []config.StructuralOp) (creationPl
 			}
 		}
 		if op.Type == config.StructuralOpCopyEntry {
+			stays := false
+			if creation >= 0 {
+				stays, err = staysCopy(schema, ops[index+1:], source, current > 0, filled)
+				if err != nil {
+					return creationPlan{}, err
+				}
+			}
+			created := creation >= 0 && !stays
+			copyOp, before := *op, len(plan.ops)
+			if creation < 0 {
+				copyOp, before, err = copyBeforeRenames(schema, plan.ops, *op)
+				if err != nil {
+					return creationPlan{}, err
+				}
+			}
+			// The copy reads what the operations inside its source left, when it
+			// stands behind them.
+			behind := !created && before == len(plan.ops)
 			// Replay the complete copied program at copy time, after any
 			// earlier deletion of the destination. Positioning is separate.
 			// A deleted and recreated source retains only its latest program.
@@ -98,10 +139,16 @@ func planCreations(schema *config.Schema, ops []config.StructuralOp) (creationPl
 			var copied []config.StructuralOp
 			for i := start; i < len(plan.ops); i++ {
 				previous := &plan.ops[i]
+				if stays && i == creation {
+					continue // The copy makes its entry.
+				}
 				// Member operations are snapshotted when the copy is recorded;
 				// later source edits may rebase or remove their original records.
 				if isMemberOp(*previous) {
 					continue
+				}
+				if previous.Type == config.StructuralOpCopyEntry && previous.SourcePath(schema) == source {
+					continue // Another copy of the source is nothing in it.
 				}
 				within, err := config.EditPathHasPrefix(schema, previous.SourcePath(schema), source)
 				if err != nil {
@@ -114,15 +161,32 @@ func planCreations(schema *config.Schema, ops []config.StructuralOp) (creationPl
 				if err != nil {
 					return creationPlan{}, err
 				}
+				if deletesNode(rebased) {
+					copied, err = withoutDeleted(schema, copied, rebased.SourcePath(schema))
+					if err != nil {
+						return creationPlan{}, err
+					}
+				}
+				if behind && movesEntry(rebased) {
+					again, err := movesBehind(schema, previous.SourcePath(schema), source, ops[index+1:])
+					if err != nil {
+						return creationPlan{}, err
+					}
+					if !again {
+						// The copy has the result. A deletion that made room for it is
+						// in the copy too, and would remove it there.
+						copied, err = withoutDeletionOf(schema, copied, rebased.DestinationPath(schema))
+						if err != nil {
+							return creationPlan{}, err
+						}
+						continue
+					}
+				}
 				copied = append(copied, rebased)
 			}
-			if creation >= 0 {
+			if created {
 				plan.positions = append(plan.positions, destination)
 			} else {
-				copyOp, before, err := copyBeforeRenames(schema, plan.ops, *op)
-				if err != nil {
-					return creationPlan{}, err
-				}
 				plan.ops = slices.Insert(plan.ops, before, copyOp)
 			}
 			plan.ops = append(plan.ops, copied...)
@@ -137,6 +201,10 @@ func planCreations(schema *config.Schema, ops []config.StructuralOp) (creationPl
 			previous := &plan.ops[i]
 			if i < current {
 				kept = append(kept, *previous)
+				continue
+			}
+			if previous.Type == config.StructuralOpCopyEntry && previous.SourcePath(schema) == source {
+				kept = append(kept, *previous) // It reads the entry under the name it has here.
 				continue
 			}
 			within, err := config.EditPathHasPrefix(schema, previous.SourcePath(schema), source)
@@ -192,6 +260,127 @@ func planCreations(schema *config.Schema, ops []config.StructuralOp) (creationPl
 	return plan, nil
 }
 
+// movesBehind reports whether a rename among later takes the operation at path, which is
+// inside source, behind the copy of source that stands in front of later. The rename
+// branch of planCreations does so with the operations inside the entry it renames. The
+// copy then reads its source without that operation.
+func movesBehind(schema *config.Schema, path, source string, later []config.StructuralOp) (bool, error) {
+	var deleted []string
+	for i := range later {
+		op := &later[i]
+		from := op.SourcePath(schema)
+		if deletesNode(*op) {
+			deleted = append(deleted, from)
+			continue
+		}
+		if op.Type != config.StructuralOpRename {
+			continue
+		}
+		inside, err := config.EditPathHasPrefix(schema, path, from)
+		if err != nil {
+			return false, err
+		}
+		if !inside {
+			continue
+		}
+		// A deletion keeps what stands before it where it is.
+		replaced := false
+		for _, gone := range deleted {
+			covers, err := config.EditPathHasPrefix(schema, from, gone)
+			if err != nil {
+				continue // It names no node, so it removes nothing.
+			}
+			replaced = replaced || covers
+		}
+		if replaced {
+			continue
+		}
+		around, err := config.EditPathHasPrefix(schema, source, from)
+		if err != nil {
+			return false, err
+		}
+		behind := path != from // A rename or a copy of that very entry stays where it is.
+		if !around {
+			return behind, nil
+		}
+		if from == source {
+			return behind, nil
+		}
+		// It takes the copy along, and the order of the two stays.
+		to := op.DestinationPath(schema)
+		path, err = config.RebaseEditPath(schema, path, from, to)
+		if err != nil {
+			return false, err
+		}
+		source, err = config.RebaseEditPath(schema, source, from, to)
+		if err != nil {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// withoutDeleted answers ops without those at or below address, which the next
+// operation deletes.
+func withoutDeleted(schema *config.Schema, ops []config.StructuralOp, address string) ([]config.StructuralOp, error) {
+	left := make([]config.StructuralOp, 0, len(ops)+1)
+	for i := range ops {
+		below, err := config.EditPathHasPrefix(schema, ops[i].SourcePath(schema), address)
+		if err != nil {
+			return nil, err
+		}
+		if !below {
+			left = append(left, ops[i])
+		}
+	}
+	return left, nil
+}
+
+// withoutDeletionOf answers ops without the deletions that cover address.
+func withoutDeletionOf(schema *config.Schema, ops []config.StructuralOp, address string) ([]config.StructuralOp, error) {
+	left := make([]config.StructuralOp, 0, len(ops)+1)
+	for i := range ops {
+		if deletesNode(ops[i]) {
+			covers, err := config.EditPathHasPrefix(schema, address, ops[i].SourcePath(schema))
+			if err != nil {
+				return nil, err
+			}
+			if covers {
+				continue
+			}
+		}
+		left = append(left, ops[i])
+	}
+	return left, nil
+}
+
+// staysCopy reports whether the copy of source, an entry that the session created, is
+// replayed as a copy, and not as a second creation. A second creation gives the copy
+// what its session changed, and nothing of what filled reports, which the screen can
+// have shown in the copy too.
+//
+// later are the operations behind the copy. A rename of the source among them says that
+// nobody else had anything in it then (validateRenameLiveConflict), so what is there now
+// came after the copy.
+func staysCopy(schema *config.Schema, later []config.StructuralOp, source string, remade bool, filled sourceFilled) (bool, error) {
+	if filled == nil {
+		return false, nil
+	}
+	for i := range later {
+		if later[i].Type != config.StructuralOpRename {
+			continue
+		}
+		renamed, err := config.EditPathHasPrefix(schema, source, later[i].SourcePath(schema))
+		if err != nil {
+			return false, err
+		}
+		if renamed {
+			return false, nil
+		}
+	}
+	return filled(source, remade)
+}
+
 // usesAddress reports whether one of ops reads, makes or removes the entry at
 // address, or a node above or below it. A rename to address must stay behind
 // such an operation: in front of it, it meets the entry that the operation
@@ -211,8 +400,9 @@ func usesAddress(schema *config.Schema, ops []config.StructuralOp, address strin
 	return false
 }
 
-func creationReplayPlan(schema *config.Schema, ops []config.StructuralOp) (creationPlan, error) {
-	plan, err := planCreations(schema, ops)
+// creationReplayPlan is planCreations without the renames that change no name.
+func creationReplayPlan(schema *config.Schema, ops []config.StructuralOp, filled sourceFilled) (creationPlan, error) {
+	plan, err := planCreations(schema, ops, filled)
 	if err != nil {
 		return creationPlan{}, err
 	}
@@ -563,7 +753,7 @@ func rebaseCreationOperation(schema *config.Schema, op config.StructuralOp, sour
 // a rename can consume an entry produced by an earlier copy. Explicit creation
 // renames are checked separately; implicit ancestors never hide a stale source.
 func structuralOpConflicts(tree *config.Tree, schema *config.Schema, ops []config.StructuralOp) ([]Conflict, error) {
-	plan, err := planCreations(schema, ops)
+	plan, err := planCreations(schema, ops, filledIn(schema, tree))
 	if err != nil {
 		return nil, err
 	}

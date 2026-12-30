@@ -649,6 +649,9 @@ func TestSessionSetThenCopyKeepsOrder(t *testing.T) {
 		{"set block, copy a to a2, create allow", []string{"a", "a2", "b", "block", "allow"}},
 		{"set block, delete a, create a, set allow", []string{"b", "block", "a", "allow"}},
 		{"set block, delete a, set a, copy a to a2", []string{"b", "block", "a", "a2"}},
+		{"create block, copy a to a2, copy a to a3", []string{"a", "a3", "a2", "b", "block"}},
+		{"create block, copy a to a2, rename a to c", []string{"c", "a2", "b", "block"}},
+		{"delete a, create a, copy a to a2", []string{"b", "a", "a2"}},
 	} {
 		for saves, saved := range []string{"typed", "saved", "saved again"} {
 			for name, browser := range map[string]bool{"terminal": false, "browser": true} {

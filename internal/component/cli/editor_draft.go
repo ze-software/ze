@@ -977,7 +977,7 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 // and an op it answers false for is skipped. The commit pre-scan
 // (memberOpConflicts) replays the commit's order on a copy through it.
 func (e *Editor) applyStructuralOpsAroundEntries(tree *config.Tree, ops []config.StructuralOp, typed *typedChanges, applyEntries func() error, check func(*config.Tree, config.StructuralOp) bool) error {
-	plan, err := creationReplayPlan(e.schema, ops)
+	plan, err := creationReplayPlan(e.schema, ops, filledIn(e.schema, tree))
 	if err != nil {
 		return err
 	}
@@ -1229,7 +1229,7 @@ func applyMemberOp(tree *config.Tree, schema *config.Schema, op config.Structura
 // configuration, what a commit moves and removes in its tree. A rename whose
 // new name is there without the old one is done already. meta MUST NOT be nil.
 func applyStructuralOpsToMeta(meta *config.MetaTree, schema *config.Schema, ops []config.StructuralOp) error {
-	plan, err := planCreations(schema, ops)
+	plan, err := planCreations(schema, ops, nil)
 	if err != nil {
 		return err
 	}
