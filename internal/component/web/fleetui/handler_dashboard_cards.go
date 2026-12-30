@@ -238,18 +238,19 @@ func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
 	return []FigureView{
 		{Caption: titleDevices, Value: Own(strconv.Itoa(figures.Devices)), Href: scope.tab(dashTabDevices, "").String()},
 		{Caption: "Sites", Value: Own(strconv.Itoa(figures.Sites)), Href: labels.String()},
-		peersUpFigure(&figures),
+		peersUpFigure(&figures, PeerOldReadings(scope.views, request.Snapshot.Now, requestSampleInterval(request))),
 		{Caption: wordOpenAlarms, Value: figures.AlarmsOpen.Shown(strconv.Itoa), Href: scope.alarmsHref()},
 	}
 }
 
 // peersUpFigure answers the BGP peers that are up, of those configured. Where some
 // devices are offline or their last samples do not carry the counts, it says how
-// many devices it covers, and where one does not count its administratively-down
-// peers apart, it says that too. It is not reported when no last sample of a
-// connected device carries the counts, and holds the state of the latest-sample
-// part when that gave no answer.
-func peersUpFigure(figures *EstateFigures) FigureView {
+// many devices it covers, where one does not count its administratively-down
+// peers apart it says that too, and where any reading is old it states the count
+// and oldest age. It is not reported when no last sample of a connected device
+// carries the counts, and holds the state of the latest-sample part when that
+// gave no answer.
+func peersUpFigure(figures *EstateFigures, old OldReadings) FigureView {
 	view := FigureView{Caption: "Peers up"}
 	peers, given := figures.Peers.Value()
 	if !given {
@@ -257,7 +258,7 @@ func peersUpFigure(figures *EstateFigures) FigureView {
 		return view
 	}
 
-	info := make([]string, 0, 2)
+	info := make([]string, 0, 3)
 	if peers.Devices < figures.Devices {
 		info = append(info, textbuf.New().
 			Str("Covers ").Int(int64(peers.Devices)).
@@ -265,6 +266,15 @@ func peersUpFigure(figures *EstateFigures) FigureView {
 	}
 	if peers.AdminDownMixed {
 		info = append(info, "Peers that are administratively down are counted too, and are not reported apart.")
+	}
+	if old.Count > 0 {
+		word := "readings are"
+		if old.Count == 1 {
+			word = "reading is"
+		}
+		info = append(info, textbuf.New().
+			Int(int64(old.Count)).Byte(' ').Str(word).
+			Str(" old, oldest ").Str(sampleAgeText(old.Oldest)).Byte('.').Slice())
 	}
 
 	view.Value = Own(strconv.Itoa(peers.Established))
@@ -615,9 +625,22 @@ func busiestCardView(request *PageRequest, scope *dashboardScope, frame CardView
 		top = ranked[0].Value
 	}
 
+	interval := requestSampleInterval(request)
+	latestByDevice := make(map[string]*LatestSample, len(scope.views))
+	for index := range scope.views {
+		view := &scope.views[index]
+		latestByDevice[view.Device.Name] = &view.Device.Latest
+	}
+
 	rows := make([]DashboardBusyView, 0, len(ranked))
 	for _, entry := range ranked {
-		rows = append(rows, busyView(request, metric, entry, top))
+		row := busyView(request, metric, entry, top)
+		if latest := latestByDevice[entry.Device]; latest != nil {
+			if age, marked := SampleAge(latest, request.Snapshot.Now, interval); marked {
+				row.Age = sampleAgeText(age)
+			}
+		}
+		rows = append(rows, row)
 	}
 
 	frame.TitleHref = busiestHref(scope, metric)

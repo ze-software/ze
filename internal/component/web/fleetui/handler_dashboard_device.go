@@ -262,10 +262,19 @@ func countShown(count Fact[int]) ShownNumber {
 	return Number(count, func(number int) int { return number })
 }
 
+func markDeviceSampleAge(request *PageRequest, latest *LatestSample, frame *CardView) {
+	age, marked := SampleAge(latest, request.Snapshot.Now, requestSampleInterval(request))
+	if !marked {
+		return
+	}
+	frame.Figure = "Reported " + sampleAgeText(age)
+	frame.FigureTone = ToneMuted
+}
+
 // dashboardPeersCard is the Peers card: the device's BGP peers by state in
 // its last sample. A sample with no peer count says so: the device may run no
 // BGP, and the card never says that it has no peer.
-func dashboardPeersCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
+func dashboardPeersCard(_ context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 	frame.TitleHref = scope.tab(dashTabRouting, "").String()
 	if note, without := dashboardSampleNote(latest, frame); without {
@@ -276,6 +285,7 @@ func dashboardPeersCard(_ context.Context, _ *PageRequest, scope *dashboardScope
 	if !counts.reported() {
 		return dashboardNote(DashboardNoteView{Card: frame, Text: wordNotReported}), nil
 	}
+	markDeviceSampleAge(request, latest, &frame)
 
 	routing := func(filter string) string {
 		return scope.tab(dashTabRouting, filter).String()
@@ -298,7 +308,7 @@ func dashboardPeersCard(_ context.Context, _ *PageRequest, scope *dashboardScope
 
 // dashboardInterfacesCard is the Interfaces card: the device's interfaces by
 // state in its last sample.
-func dashboardInterfacesCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
+func dashboardInterfacesCard(_ context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 	frame.TitleHref = scope.tab(dashTabInterfaces, "").String()
 	if note, without := dashboardSampleNote(latest, frame); without {
@@ -309,6 +319,7 @@ func dashboardInterfacesCard(_ context.Context, _ *PageRequest, scope *dashboard
 	if !counts.reported() {
 		return dashboardNote(DashboardNoteView{Card: frame, Text: wordNotReported}), nil
 	}
+	markDeviceSampleAge(request, latest, &frame)
 
 	// A sample counts physical interfaces only, and the tab lists every one.
 	interfaces := func(states ...string) string {
@@ -331,19 +342,19 @@ func dashboardInterfacesCard(_ context.Context, _ *PageRequest, scope *dashboard
 
 // dashboardMemoryCard is the Memory card: the use of the device's memory in
 // its last sample, with used and total.
-func dashboardMemoryCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
+func dashboardMemoryCard(_ context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 
-	return usageCard(scope, frame, latest, latest.MemoryPercent,
+	return usageCard(request, scope, frame, latest, latest.MemoryPercent,
 		bytesFigureView("Used", latest.MemoryUsedBytes), bytesFigureView("Total", latest.MemoryTotalBytes)), nil
 }
 
 // dashboardStorageCard is the Storage card: the use of the device's storage
 // in its last sample, with used and total.
-func dashboardStorageCard(_ context.Context, _ *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
+func dashboardStorageCard(_ context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
 	latest := &scope.device.Device.Latest
 
-	return usageCard(scope, frame, latest, latest.StoragePercent,
+	return usageCard(request, scope, frame, latest, latest.StoragePercent,
 		bytesFigureView("Used", latest.StorageUsedBytes), bytesFigureView("Total", latest.StorageTotalBytes)), nil
 }
 
@@ -351,11 +362,12 @@ func dashboardStorageCard(_ context.Context, _ *PageRequest, scope *dashboardSco
 // the card of a device with no sample to draw (dashboardSampleNote). The bar and
 // each figure say on their own that the sample does not carry them: a total can
 // arrive without the used figure.
-func usageCard(scope *dashboardScope, frame CardView, latest *LatestSample, percent Fact[float64], foot ...FigureView) templ.Component {
+func usageCard(request *PageRequest, scope *dashboardScope, frame CardView, latest *LatestSample, percent Fact[float64], foot ...FigureView) templ.Component {
 	frame.TitleHref = scope.tab(tabDeviceSystem, "").String()
 	if note, without := dashboardSampleNote(latest, frame); without {
 		return note
 	}
+	markDeviceSampleAge(request, latest, &frame)
 
 	share := Number(percent, func(value float64) int { return int(math.Round(value)) })
 

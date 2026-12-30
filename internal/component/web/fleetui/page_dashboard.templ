@@ -274,11 +274,13 @@ templ dashboardChanges(v DashboardChangesView) {
 }
 
 // DashboardBusyView is one device of the Busiest devices card. Value is the
-// figure written beside a bar whose metric is not a percentage.
+// figure written beside a bar whose metric is not a percentage. Age is set when
+// the reading is older than three sample intervals or the interval is unknown.
 type DashboardBusyView struct {
 	Device string
 	Href   string
 	Value  string
+	Age    string
 	Bar    UsageBarView
 }
 
@@ -314,8 +316,13 @@ templ dashboardBusiest(v DashboardBusiestView) {
 							{ row.Device }
 						}
 						@UsageMini(row.Bar)
-						if row.Value != "" {
+						if row.Value != "" && row.Age != "" {
 							<span class="fleet-dashboard-row-detail">{ row.Value }</span>
+							<span class="fleet-dashboard-row-detail fleet-dashboard-row-age">{ row.Age }</span>
+						} else if row.Value != "" {
+							<span class="fleet-dashboard-row-detail">{ row.Value }</span>
+						} else if row.Age != "" {
+							<span class="fleet-dashboard-row-detail fleet-dashboard-row-age">{ row.Age }</span>
 						}
 					</li>
 				}

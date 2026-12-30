@@ -175,6 +175,9 @@ set totals such as **Traffic**, querying `show fleet sample series` with
 `| limit declared true` and `| reduce` up to the end of the last completed
 sampling slot.
 
+Querying `show fleet sample series` with `| limit declared true` and `| reduce` up to the end of the last completed
+sampling slot, the charts reflect held hub history. When `bus hub history interval` is `0`, a chart still draws any held samples and a chart with no held sample says that the hub takes no samples and names `bus hub history interval` without an expected time. When any device's latest figure (`Peers up`, **Busiest devices**, or the device cards **Peers**, **Interfaces**, **Memory**, and **Storage**) is older than three sample intervals — or whenever the interval is `0` or cannot be read — it is marked with its non-negative age.
+
 Each set chart legend states how many declared devices each period covers
 (`X of N devices`, or `X of N devices for the whole period, Y for part of it`),
 initializes **Devices reporting** with `of N declared`, and carries an
@@ -199,14 +202,19 @@ states that it is asking again in the hub's retry delay (`10` seconds on a live
 hub) and retries automatically until drawn.
 <!-- source: internal/component/web/fleetui/history/history.go -- Part.SetSeries, setSeriesSpan, formatSetSeriesCommand, wrapBusyError -->
 <!-- source: internal/component/web/fleetui/source_errors.go -- ErrHistoryBusy, HistoryBusyRetryError -->
-<!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardChartCard, setChartInfo, chartNodeRefusal, chartAnswer, chartBusy, chartBusyRetrySeconds, chartRefreshSeconds, metricHasMaximum -->
+<!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardChartCard, setChartInfo, chartNodeRefusal, chartAnswer, chartBusy, chartBusyRetrySeconds, chartRefreshSeconds, metricHasMaximum, chartSamplingOff -->
+<!-- source: internal/component/web/fleetui/handler_dashboard.go -- requestSampleInterval -->
+<!-- source: internal/component/web/fleetui/handler_dashboard_cards.go -- estateFigures, peersUpFigure, busiestCardView -->
+<!-- source: internal/component/web/fleetui/handler_dashboard_device.go -- markDeviceSampleAge -->
+<!-- source: internal/component/web/fleetui/summary.go -- SampleAge, sampleAgeText, OldReadings, PeerOldReadings -->
+<!-- source: internal/component/web/fleetui/page_dashboard.templ -- dashboardBusiest, DashboardBusyView -->
 <!-- source: internal/component/web/fleetui/component_card.templ -- ChartCard, ChartCardView -->
 <!-- source: internal/component/web/fleetui/component_gallery.go -- galleryCharts -->
 <!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- partialPeriodIndices, updatePartialLegend, drawPartialBands, enqueueLoad, drainQueue, runLoad, formatCoverage, showLatest, showCursor, loneSampleIndices, countGaps, scan -->
 <!-- source: internal/component/web/fleetui/sample/source.go -- estate.SetSeries -->
 <!-- source: internal/component/web/fleetui/sample/history.go -- reported, sampleHistoryBusyError -->
 <!-- test: internal/component/web/fleetui/history/history_test.go TestHistoryPartSelectsASet, TestHistoryPartEndsASetAtAWholeSlot, TestHistoryPartShowsABusyHub -->
-<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr -->
+<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr, TestDashboardEstatePageRendersEveryCard, TestLatestFigureShowsItsAge, TestChartWithoutSamplesNamesTheSetting -->
 <!-- test: internal/component/web/fleetui/sample/estate_test.go TestSampleHistoryHoldsALoneSample, TestSampleHistoryBusyOnceOnVersion139 -->
 <!-- test: test/web/fleet-dashboard-history.wb -->
 <!-- test: test/web/fleet-dashboard-charts.wb -->

@@ -403,6 +403,76 @@ func figuresIn(snapshot *Snapshot, views []DeviceView, alarms Fact[[]Alarm], sit
 	return figures
 }
 
+const sampleAgeIntervals = 3
+
+// SampleAge answers the non-negative age of latest against now, and whether
+// it should be marked as old: true when interval <= 0 (off or unknown) or when
+// the age exceeds three sampling intervals. A nil, unreported, or zero-time
+// sample returns (0, false).
+func SampleAge(latest *LatestSample, now time.Time, interval time.Duration) (age time.Duration, marked bool) {
+	if latest == nil {
+		return 0, false
+	}
+	if !latest.Reported {
+		return 0, false
+	}
+	if latest.At.IsZero() {
+		return 0, false
+	}
+	age = max(now.Sub(latest.At), 0)
+	if interval <= 0 {
+		return age, true
+	}
+
+	return age, age > sampleAgeIntervals*interval
+}
+
+func sampleAgeText(age time.Duration) string {
+	if age < time.Second {
+		return "0 seconds ago"
+	}
+	if age < time.Minute {
+		return relativeCount(int64(age/time.Second), "second")
+	}
+
+	return RelativeTime(age)
+}
+
+// OldReadings summarizes how many contributing latest peer readings are old
+// and the age of the oldest one.
+type OldReadings struct {
+	Count  int
+	Oldest time.Duration
+}
+
+// PeerOldReadings counts connected devices contributing both established and
+// down peer counts whose sample age is marked under interval.
+func PeerOldReadings(views []DeviceView, now time.Time, interval time.Duration) OldReadings {
+	var old OldReadings
+	for index := range views {
+		view := &views[index]
+		if !view.Device.Connection.Connected {
+			continue
+		}
+		if _, given := view.Device.Latest.PeersEstablished.Value(); !given {
+			continue
+		}
+		if _, given := view.Device.Latest.PeersDown.Value(); !given {
+			continue
+		}
+		age, marked := SampleAge(&view.Device.Latest, now, interval)
+		if !marked {
+			continue
+		}
+		old.Count++
+		if age > old.Oldest {
+			old.Oldest = age
+		}
+	}
+
+	return old
+}
+
 // AttentionKind is one condition that needs an operator. The zero value is
 // not a kind.
 type AttentionKind uint8

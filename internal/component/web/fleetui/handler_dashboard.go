@@ -17,11 +17,14 @@ package fleetui
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/a-h/templ"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/fleet"
 )
 
 // The fragments the dashboards register.
@@ -271,6 +274,50 @@ func dashboardRange(request *PageRequest) ChartRange {
 	}
 
 	return ChartRangeDefault
+}
+
+func requestSampleInterval(request *PageRequest) time.Duration {
+	defaultInterval := time.Duration(fleet.DefaultSampleIntervalSeconds) * time.Second
+	if request == nil {
+		return defaultInterval
+	}
+	if request.viewer == nil {
+		return defaultInterval
+	}
+
+	isSample := false
+	if request.Source != nil {
+		_, isSample = request.Source.EstatePart.(SampleSource)
+	}
+
+	fallback := time.Duration(0)
+	if isSample {
+		fallback = defaultInterval
+	}
+
+	tree := request.viewer.AcceptedConfig()
+	if tree == nil {
+		return fallback
+	}
+
+	bus := tree.GetContainer("bus")
+	if bus == nil {
+		return fallback
+	}
+	if bus.GetContainer("hub") == nil {
+		return fallback
+	}
+
+	cfg, err := config.ExtractHubConfig(tree)
+	// refuse-by-default: guards SampleAge -- when the sample interval cannot be read, returning 0 forces every latest figure to be marked with its age rather than hiding stale readings.
+	if err != nil {
+		return 0
+	}
+	if cfg.History.IntervalSeconds <= 0 {
+		return 0
+	}
+
+	return time.Duration(cfg.History.IntervalSeconds) * time.Second
 }
 
 // dashboardContent builds the content of a dashboard tab: the range

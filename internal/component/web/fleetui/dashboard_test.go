@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/fleet"
 )
@@ -310,6 +312,48 @@ func TestDashboardEstatePageRendersEveryCard(t *testing.T) {
 		require.Greater(t, at, last, "the card %s is drawn after the one before it", card.Name)
 		last = at
 	}
+
+	allOffline := func() everyPart {
+		devs := testDevices()
+		for i := range devs {
+			devs[i].Connection = Connection{
+				EverConnected: true,
+				LastSeen:      testNow.Add(-10 * time.Minute),
+			}
+			devs[i].Latest = LatestSample{}
+		}
+		return newSampledSource(devs...)
+	}
+
+	t.Run("every device offline on estate", func(t *testing.T) {
+		rec := getFleet(t, dashboardHandler(allOffline()), pathEstate)
+		require.Equal(t, http.StatusOK, rec.Code)
+		page := rec.Body.String()
+		require.NotContains(t, page, "fleet-hero--failed")
+		prev := -1
+		for _, card := range dashboardCards.of(ObjectEstate) {
+			at := strings.Index(page, `id="`+dashboardSlotPrefix+card.Name+`"`)
+			require.Greater(t, at, prev, "card %s drawn in order", card.Name)
+			prev = at
+		}
+		assert.Contains(t, page, `Offline</span> <span class="fleet-legend-count">7`)
+		assert.Contains(t, page, wordNotReported)
+	})
+
+	t.Run("every device offline on group node", func(t *testing.T) {
+		rec := getFleet(t, dashboardHandler(allOffline()), pathDashboardGroup)
+		require.Equal(t, http.StatusOK, rec.Code)
+		page := rec.Body.String()
+		require.NotContains(t, page, "fleet-hero--failed")
+		prev := -1
+		for _, card := range dashboardCards.of(ObjectGroup) {
+			at := strings.Index(page, `id="`+dashboardSlotPrefix+card.Name+`"`)
+			require.Greater(t, at, prev, "card %s drawn in order", card.Name)
+			prev = at
+		}
+		assert.Contains(t, page, `Offline</span> <span class="fleet-legend-count">3`)
+		assert.Contains(t, page, wordNotReported)
+	})
 }
 
 // TestDashboardFailingCardKeepsThePage checks one card's failure.
@@ -1055,5 +1099,204 @@ func TestDashboardChartBusyCustomRetryAndTotalAttr(t *testing.T) {
 		html := rendered.String()
 		assert.Contains(t, html, "Not every device reported")
 		assert.Contains(t, html, "A total can then be lower than the real traffic.")
+	})
+}
+
+type samplingOffHistoryPart struct {
+	interval   time.Duration
+	hasSamples bool
+}
+
+func (p samplingOffHistoryPart) DeviceSeries(_ context.Context, _ string, metric Metric, _ TimeSpan, _ int) (Series, error) {
+	if !p.hasSamples {
+		return Series{Metric: metric, Interval: p.interval}, nil
+	}
+	return Series{
+		Metric:   metric,
+		Interval: p.interval,
+		Buckets:  []Bucket{{At: testNow.Add(-time.Minute), End: testNow, HasAverage: true, Average: 42}},
+	}, nil
+}
+
+func (p samplingOffHistoryPart) SetSeries(_ context.Context, _ DeviceSet, metric Metric, _ TimeSpan, _ int) (Series, error) {
+	if !p.hasSamples {
+		return Series{Metric: metric, Interval: p.interval}, nil
+	}
+	return Series{
+		Metric:   metric,
+		Interval: p.interval,
+		Buckets:  []Bucket{{At: testNow.Add(-time.Minute), End: testNow, HasAverage: true, Average: 42, Whole: 7}},
+	}, nil
+}
+
+func (samplingOffHistoryPart) HistoryUsage(context.Context) (HistoryUsage, error) {
+	return HistoryUsage{}, nil
+}
+
+func dashboardRequestWithInterval(t *testing.T, source everyPart, target string, tree *config.Tree) *PageRequest {
+	t.Helper()
+
+	request := dashboardRequest(t, source, target)
+	request.viewer = &Viewer{
+		accepted: func() *config.Tree { return tree },
+	}
+	return request
+}
+
+func treeWithHubInterval(seconds int) *config.Tree {
+	tree := config.NewTree()
+	bus := config.NewTree()
+	hub := config.NewTree()
+	history := config.NewTree()
+	history.Set("interval", strconv.Itoa(seconds))
+	hub.SetContainer("history", history)
+	bus.SetContainer("hub", hub)
+	tree.SetContainer("bus", bus)
+	return tree
+}
+
+// TestLatestFigureShowsItsAge proves AC-3: latest figures are marked when
+// older than three sample intervals or when the sample interval is 0 or
+// unreadable, and negative clock skew renders as zero age.
+func TestLatestFigureShowsItsAge(t *testing.T) {
+	t.Run("SampleAge boundary against three intervals and clock skew", func(t *testing.T) {
+		interval := 60 * time.Second
+
+		below := testSample(10, 10)
+		below.At = testNow.Add(-179 * time.Second)
+		_, marked := SampleAge(&below, testNow, interval)
+		assert.False(t, marked)
+
+		at := testSample(10, 10)
+		at.At = testNow.Add(-180 * time.Second)
+		_, marked = SampleAge(&at, testNow, interval)
+		assert.False(t, marked)
+
+		above := testSample(10, 10)
+		above.At = testNow.Add(-181 * time.Second)
+		age, marked := SampleAge(&above, testNow, interval)
+		assert.True(t, marked)
+		assert.Equal(t, 181*time.Second, age)
+
+		ahead := testSample(10, 10)
+		ahead.At = testNow.Add(5 * time.Minute)
+		age, marked = SampleAge(&ahead, testNow, 0)
+		assert.True(t, marked)
+		assert.Equal(t, time.Duration(0), age)
+	})
+
+	t.Run("device cards, Busiest devices, and Peers up render age marks", func(t *testing.T) {
+		devs := testDevices()
+		// edgeLon01: 4m old (marked at 60s), connected, has peer counts.
+		devs[0].Latest.At = testNow.Add(-4 * time.Minute)
+		// edgeLon02: at exact boundary 3m (180s, NOT marked at 60s).
+		devs[1].Latest.At = testNow.Add(-3 * time.Minute)
+		// coreLon01: 12m old (marked at 60s), connected, has peer counts.
+		devs[2].Latest.At = testNow.Add(-12 * time.Minute)
+		source := newSampledSource(devs...)
+
+		tree60 := treeWithHubInterval(60)
+		tree0 := treeWithHubInterval(0)
+
+		// Device at boundary (3m at 60s) is unmarked.
+		reqFresh := dashboardRequestWithInterval(t, source, "/fleet/device/"+edgeLon02+"/dashboard/", tree60)
+		freshBody := renderDashboardBody(t, reqFresh)
+		assert.NotContains(t, freshBody, "Reported ")
+
+		// Device above boundary (4m at 60s) is marked across Peers, Interfaces, Memory, Storage.
+		reqOld := dashboardRequestWithInterval(t, source, "/fleet/device/"+edgeLon01+"/dashboard/", tree60)
+		oldBody := renderDashboardBody(t, reqOld)
+		assert.Equal(t, 4, strings.Count(oldBody, "Reported 4 minutes ago"))
+
+		// Interval 0 or unreadable nil tree marks even recent or clock-ahead samples with 0 age.
+		skewDevs := testDevices()
+		skewDevs[0].Latest.At = testNow.Add(-10 * time.Second)
+		reqZero := dashboardRequestWithInterval(t, newSampledSource(skewDevs...), "/fleet/device/"+edgeLon01+"/dashboard/", tree0)
+		zeroBody := renderDashboardBody(t, reqZero)
+		assert.Equal(t, 4, strings.Count(zeroBody, "Reported 10 seconds ago"))
+
+		skewDevs2 := testDevices()
+		skewDevs2[0].Latest.At = testNow.Add(2 * time.Minute)
+		sourceSkew := newSampledSource(skewDevs2...)
+		reqNilTree := dashboardRequestWithInterval(t, sourceSkew, "/fleet/device/"+edgeLon01+"/dashboard/", nil)
+		nilBody := renderDashboardBody(t, reqNilTree)
+		assert.Equal(t, 4, strings.Count(nilBody, "Reported 0 seconds ago"))
+		assert.NotContains(t, nilBody, "Reported -")
+
+		// Estate dashboard: Peers up names 2 old readings (oldest 12 minutes ago) and Busiest marks 12m and 4m only.
+		reqEstate := dashboardRequestWithInterval(t, source, pathEstate, tree60)
+		estateBody := renderDashboardBody(t, reqEstate)
+		assert.Contains(t, estateBody, "2 readings are old, oldest 12 minutes ago.")
+		assert.Contains(t, estateBody, `<span class="fleet-dashboard-row-detail fleet-dashboard-row-age">12 minutes ago</span>`)
+		assert.Contains(t, estateBody, `<span class="fleet-dashboard-row-detail fleet-dashboard-row-age">4 minutes ago</span>`)
+		assert.NotContains(t, estateBody, `<span class="fleet-dashboard-row-detail fleet-dashboard-row-age">3 minutes ago</span>`)
+
+		// Singular reading phrasing ("1 reading is old") and group node coverage.
+		oneOldDevs := testDevices()
+		oneOldDevs[0].Latest.At = testNow.Add(-5 * time.Minute)
+		reqGroup := dashboardRequestWithInterval(t, newSampledSource(oneOldDevs...), pathDashboardGroup, tree60)
+		groupBody := renderDashboardBody(t, reqGroup)
+		assert.Contains(t, groupBody, "1 reading is old, oldest 5 minutes ago.")
+
+		// Clock-ahead on interval 0 produces "oldest 0 seconds ago." (never negative).
+		reqSkewEstate := dashboardRequestWithInterval(t, sourceSkew, pathEstate, tree0)
+		skewEstateBody := renderDashboardBody(t, reqSkewEstate)
+		assert.Contains(t, skewEstateBody, "oldest 0 seconds ago.")
+		assert.Contains(t, skewEstateBody, `<span class="fleet-dashboard-row-detail fleet-dashboard-row-age">0 seconds ago</span>`)
+	})
+}
+
+func renderDashboardBody(t *testing.T, req *PageRequest) string {
+	t.Helper()
+
+	comp, err := dashboardContent(t.Context(), req)
+	require.NoError(t, err)
+	return renderMarkup(t, comp)
+}
+
+// TestChartWithoutSamplesNamesTheSetting proves AC-19: a hub whose sample
+// interval is 0 shows a message naming bus hub history interval with no
+// expected time when no sample is held, while still drawing held samples.
+func TestChartWithoutSamplesNamesTheSetting(t *testing.T) {
+	t.Run("sampling off with no held samples names setting and omits expected", func(t *testing.T) {
+		parts := partsOf(newDashboardSource())
+		parts.HistoryPart = samplingOffHistoryPart{interval: 0, hasSamples: false}
+		rec := getFleet(t, NewRoutes(parts, "insecure"), "/fleet/fragment/"+fragmentDashboardChart+"/estate/dashboard/?item="+chartTraffic)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var data chartData
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &data))
+		assert.True(t, data.Empty)
+		assert.Contains(t, data.Message, "takes no samples")
+		assert.Contains(t, data.Message, "bus hub history interval")
+		assert.Empty(t, data.Expected)
+		assert.Equal(t, 0, data.Refresh)
+	})
+
+	t.Run("sampling off with held samples still draws them", func(t *testing.T) {
+		parts := partsOf(newDashboardSource())
+		parts.HistoryPart = samplingOffHistoryPart{interval: 0, hasSamples: true}
+		rec := getFleet(t, NewRoutes(parts, "insecure"), "/fleet/fragment/"+fragmentDashboardChart+"/estate/dashboard/?item="+chartTraffic)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var data chartData
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &data))
+		assert.False(t, data.Empty)
+		assert.Len(t, data.Timestamps, 1)
+		assert.Equal(t, 0, data.Refresh)
+	})
+
+	t.Run("sampling on with no held samples keeps expected time", func(t *testing.T) {
+		parts := partsOf(newDashboardSource())
+		parts.HistoryPart = samplingOffHistoryPart{interval: 60 * time.Second, hasSamples: false}
+		rec := getFleet(t, NewRoutes(parts, "insecure"), "/fleet/fragment/"+fragmentDashboardChart+"/estate/dashboard/?item="+chartTraffic)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var data chartData
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &data))
+		assert.True(t, data.Empty)
+		assert.Equal(t, chartNoSamples, data.Message)
+		assert.NotEmpty(t, data.Expected)
+		assert.Equal(t, 60, data.Refresh)
 	})
 }

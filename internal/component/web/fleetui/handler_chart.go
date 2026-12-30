@@ -228,8 +228,11 @@ type chartDataSeries struct {
 	Missing []int      `json:"missing,omitempty"`
 }
 
-// The message of a chart with nothing to draw.
-const chartNoSamples = "No samples have been reported yet"
+// The messages of a chart with nothing to draw.
+const (
+	chartNoSamples   = "No samples have been reported yet"
+	chartSamplingOff = "This hub takes no samples (bus hub history interval is 0)."
+)
 
 // dashboardChartFragment answers the JSON of the chart its item names, over
 // the devices of the page's object and the page's range.
@@ -286,8 +289,12 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 	}
 	if !hasSamples {
 		data.Empty = true
-		data.Message = chartNoSamples
-		data.Expected = chartExpected(now, interval)
+		if interval <= 0 {
+			data.Message = chartSamplingOff
+		} else {
+			data.Message = chartNoSamples
+			data.Expected = chartExpected(now, interval)
+		}
 
 		return data
 	}
