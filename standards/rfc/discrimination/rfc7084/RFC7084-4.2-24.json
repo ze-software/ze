@@ -5,9 +5,9 @@
     "unit": "internal/component/plugin/server/rfc7084_wan_routing_test.go::TestRFC7084InterfaceOnlyConfigStartsNoRoutingProtocol",
     "unit-sha": "5908292fe447722c",
     "claim-sha": "c2507f4ec68f6251",
-    "route": "revert",
-    "producer": "internal/component/plugin/server/startup_autoload.go::Server.getConfigPathPlugins",
-    "producer-sha": "922f057433fc86c5",
-    "break": "body of Server.getConfigPathPlugins replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/plugin/server/startup_autoload.go::getConfigPathAutoLoaded",
+    "producer-sha": "13fdda0bbf873912",
+    "break": "line 181: \"registry.PluginsForConfigPaths(s.config.ConfiguredPaths)\" -\u003e \"registry.PluginsForConfigPaths(append([]string{\\\"bgp\\\"}, s.config.ConfiguredPaths...))\""
   }
 ]
