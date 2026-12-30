@@ -1,13 +1,13 @@
 {
-  "note": "Rejudged independently against RFC 9234 Section 4.1: \"An eBGP speaker MUST NOT advertise multiple versions of the BGP Role Capability.\" The single-polarity annotation remains supported by parseRoleContainer reading one scalar import role, extractRoleCapabilities emitting one declaration per selected peer, and GetCapabilitiesForSelectors selecting one injected capability per code across peer, address, group and global selectors. TestExtractRoleCapabilities_ParseBGPConfig requires exactly one capability and one selector for each configured role. dynamic-peer-gets-group-role-capability.ci compares the complete OPEN and all enclosing lengths with one 090101 TLV, so duplicate wire emission cannot pass as a substring match. Peer.pluginCapabilitySnapshot derives the encoded capabilities from that one selector snapshot, and buildOpenFromSnapshot packs them. The test inputs, tags and wire assertions are unchanged. This replaces the obsolete current-producer references in the prior note and makes no new runtime or discrimination claim.",
+  "note": "Independent re-judgment against committed HEAD for RFC 9234 Section 4.1: \"An eBGP speaker MUST NOT advertise multiple versions of the BGP Role Capability.\" The single-polarity annotation holds in HEAD: parseRoleContainer reads one scalar import role per peer or group, extractRoleCapabilitiesFromSubtree emits at most one CapabilityDecl per selector, and CapabilityInjector.GetCapabilitiesForSelectorsInInstance enforces at most one capability for code 9 via seenCodes before Peer.pluginCapabilitySnapshot and Session.buildOpenFromSnapshot pack the OPEN. TestExtractRoleCapabilities_ParseBGPConfig asserts len(caps) == 1 per configured peer, and test/plugin/dynamic-peer-gets-group-role-capability.ci asserts the complete OPEN hex (length 002E, opt params 0F, single 090101 TLV) so duplicate Role emission cannot pass. Commits 655d07b59b and e7a262d5cb did not alter the role config or wire assertions.",
   "requirement_sha": "1ec6661c117f3362",
   "tests": {
     "internal/component/bgp/plugins/role/rfc9234_config_test.go::TestExtractRoleCapabilities_ParseBGPConfig": "c234fb9f653952cc",
-    "test/plugin/dynamic-peer-gets-group-role-capability.ci": "229d607b71cec86e"
+    "test/plugin/dynamic-peer-gets-group-role-capability.ci": "36ffdb95cb82a321"
   },
   "units": {
     "internal/component/bgp/plugins/role/rfc9234_config_test.go::TestExtractRoleCapabilities_ParseBGPConfig": "56e78e6bbc863460",
-    "test/plugin/dynamic-peer-gets-group-role-capability.ci": "229d607b71cec86e"
+    "test/plugin/dynamic-peer-gets-group-role-capability.ci": "36ffdb95cb82a321"
   },
   "verdict": "enforced"
 }
