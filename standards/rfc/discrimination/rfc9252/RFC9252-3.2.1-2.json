@@ -49,10 +49,10 @@
     "unit": "internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go::TestCheckSRv6TranspositionForFamily",
     "unit-sha": "02c63baefd5d5edd",
     "claim-sha": "e54762a08cfa1052",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid.go::checkTranspositionNotApplicable",
     "producer-sha": "c81962661dbe8dcb",
-    "break": "body of checkTranspositionNotApplicable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 491: \"offset == 0\" -\u003e \"offset == 0 \u0026\u0026 structure[0] == 0\""
   },
   {
     "rid": "RFC9252-3.2.1-2",
@@ -60,10 +60,10 @@
     "unit": "internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go::TestCheckSRv6TranspositionForFamily",
     "unit-sha": "02c63baefd5d5edd",
     "claim-sha": "cb23533a51df2f44",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid.go::checkTranspositionNotApplicable",
     "producer-sha": "c81962661dbe8dcb",
-    "break": "body of checkTranspositionNotApplicable replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 491: \"length == 0 \u0026\u0026 offset == 0\" -\u003e \"length \u003c= 20\""
   },
   {
     "rid": "RFC9252-3.2.1-2",

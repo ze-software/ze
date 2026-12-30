@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go::TestCheckSRv6TranspositionLabelWidth",
     "unit-sha": "74d60628409053ad",
     "claim-sha": "580ade7337415e54",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid.go::checkTranspositionFitsLabel",
     "producer-sha": "19c7e0a85fab8a6b",
-    "break": "body of checkTranspositionFitsLabel replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 473: \"length \u003c= width\" -\u003e \"length \u003c width\""
   },
   {
     "rid": "RFC9252-4.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go::TestCheckSRv6TranspositionLabelWidth",
     "unit-sha": "74d60628409053ad",
     "claim-sha": "8a5eb40194f92c86",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/prefixsid.go::checkTranspositionFitsLabel",
-    "producer-sha": "19c7e0a85fab8a6b",
-    "break": "body of checkTranspositionFitsLabel replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/nlrisplit/transposition.go::TranspositionLabelWidth",
+    "producer-sha": "6b7aafef12d8dd70",
+    "break": "line 38: \"vpnTranspositionLabelWidth\" -\u003e \"evpnTranspositionLabelWidth\""
   }
 ]

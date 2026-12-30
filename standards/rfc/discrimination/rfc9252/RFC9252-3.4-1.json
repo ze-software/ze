@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestValidateSRv6ServiceTLV_SIDInfoTooShort",
     "unit-sha": "58200b77e395db85",
     "claim-sha": "58b2bf1e31d42160",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
-    "producer-sha": "00a49549792e5674",
-    "break": "body of ClassifyPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/prefixsid_wire.go::validateSRv6ServiceTLV",
+    "producer-sha": "6573fc2acd8b2826",
+    "break": "line 329: \"subType != srv6SubTLVSIDInformation\" -\u003e \"subType != srv6SubTLVSIDInformation || len(subValue) \u003c srv6SIDInfoLen\""
   },
   {
     "rid": "RFC9252-3.4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc7606_test.go::TestValidateSRv6ServiceTLV_TrailingBytes",
     "unit-sha": "1c179e4390992322",
     "claim-sha": "103bbabdd22d496d",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
-    "producer-sha": "00a49549792e5674",
-    "break": "body of ClassifyPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/prefixsid_wire.go::forEachPrefixSIDTLV",
+    "producer-sha": "effa825f3099e5bf",
+    "break": "line 283: \"len(data) \u003e 0\" -\u003e \"len(data) \u003e= prefixSIDHeaderLen\""
   },
   {
     "rid": "RFC9252-3.4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go::TestRFC7606PrefixSIDFramingErrorAfterServiceTLV",
     "unit-sha": "fc135d505ab6d33e",
     "claim-sha": "c67e121ca46d776f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
     "producer-sha": "00a49549792e5674",
-    "break": "body of ClassifyPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 152: \"!labeled\" -\u003e \"false\""
   },
   {
     "rid": "RFC9252-3.4-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go::TestRFC9252SIDInformationStrayOctetsTreatAsWithdraw",
     "unit-sha": "e56e7950446a46b8",
     "claim-sha": "306e91b0cc89e9e7",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
-    "producer-sha": "00a49549792e5674",
-    "break": "body of ClassifyPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/prefixsid_wire.go::forEachPrefixSIDTLV",
+    "producer-sha": "effa825f3099e5bf",
+    "break": "line 283: \"len(data) \u003e 0\" -\u003e \"len(data) \u003e= prefixSIDHeaderLen\""
   },
   {
     "rid": "RFC9252-3.4-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go::TestRFC9252ServiceTLVOverrunTreatAsWithdraw",
     "unit-sha": "44c6da4fde5ce2c4",
     "claim-sha": "540d38dde9d54023",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
     "producer-sha": "00a49549792e5674",
-    "break": "body of ClassifyPrefixSID replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 137: \"if service {\" -\u003e \"if service \u0026\u0026 labeled {\""
   },
   {
     "rid": "RFC9252-3.4-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go::TestRFC9252ZeroLengthServiceTLVTreatAsWithdraw",
     "unit-sha": "836dbf99a1a29fc5",
     "claim-sha": "1b7b1830aa1a57fb",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/prefixsid_wire.go::validateSRv6ServiceTLV",
-    "producer-sha": "6573fc2acd8b2826",
-    "break": "body of validateSRv6ServiceTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/prefixsid_classify.go::ClassifyPrefixSID",
+    "producer-sha": "00a49549792e5674",
+    "break": "line 149: \"err != nil\" -\u003e \"err != nil \u0026\u0026 len(tlvValue) \u003e 0\""
   },
   {
     "rid": "RFC9252-3.4-1",

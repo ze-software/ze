@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go::TestCheckSRv6TranspositionLabelWidth",
     "unit-sha": "74d60628409053ad",
     "claim-sha": "539e8e779723249e",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/prefixsid.go::checkTranspositionFitsLabel",
-    "producer-sha": "19c7e0a85fab8a6b",
-    "break": "body of checkTranspositionFitsLabel replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/nlrisplit/transposition.go::TranspositionLabelWidth",
+    "producer-sha": "6b7aafef12d8dd70",
+    "break": "line 40: \"evpnTranspositionLabelWidth\" -\u003e \"vpnTranspositionLabelWidth\""
   },
   {
     "rid": "RFC9252-6.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go::TestCheckSRv6TranspositionLabelWidth",
     "unit-sha": "74d60628409053ad",
     "claim-sha": "604f136c3515d1e8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/attribute/prefixsid.go::checkTranspositionFitsLabel",
     "producer-sha": "19c7e0a85fab8a6b",
-    "break": "body of checkTranspositionFitsLabel replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 473: \"length \u003c= width\" -\u003e \"length \u003c= width || fam.SAFI == family.SAFIEVPN\""
   }
 ]
