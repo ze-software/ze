@@ -1,13 +1,13 @@
 {
-  "note": "Row single-polarity positive. TestRFC5492RepeatedCapabilityInstancesAcceptedAtTheSession sends Route Refresh x3 and each MP TLV twice through handleOpen -> OpenConfirm, one KEEPALIVE, all negotiated; closes the session-level gap. Parser-level tag kept as supplementary.",
+  "note": "Re-audited at HEAD after doc-comment-only symbol-name edit in capability_test.go (commit 19522b471a; test bodies and assertions unchanged). Row annotation {single-polarity: positive} is justified because RFC 5492 Section 4 mandates accepting repeated identical (Code, Length, Value) instances and defines no conforming rejection case under this clause. TestRFC5492RepeatedCapabilityInstancesAcceptedAtTheSession sends Route Refresh three times and MP IPv4/IPv6 unicast twice each through handleOpen and requires OpenConfirm, exactly one KEEPALIVE, and all capabilities negotiated. Supplemental parser positive TestParseAcceptsMultipleIdenticalCapabilityInstances confirms capability.go::Parse returns both identical MP TLVs without error. Producer path verified in capability.go::Parse, negotiated.go::Negotiate, and session_handlers.go::handleOpen.",
   "requirement_sha": "2ad7c926df955bc6",
   "tests": {
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492RepeatedCapabilityInstancesAcceptedAtTheSession": "b3ef37187c8d04f7",
-    "internal/core/bgp/capability/capability_test.go::TestParseAcceptsMultipleIdenticalCapabilityInstances": "a659594f16fb390a"
+    "internal/core/bgp/capability/capability_test.go::TestParseAcceptsMultipleIdenticalCapabilityInstances": "727a4760133e4464"
   },
   "units": {
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492RepeatedCapabilityInstancesAcceptedAtTheSession": "29fb443f05d0168c",
-    "internal/core/bgp/capability/capability_test.go::TestParseAcceptsMultipleIdenticalCapabilityInstances": "92e6b44f1bc9e8fc"
+    "internal/core/bgp/capability/capability_test.go::TestParseAcceptsMultipleIdenticalCapabilityInstances": "c5ada111b3d854c7"
   },
   "verdict": "enforced"
 }

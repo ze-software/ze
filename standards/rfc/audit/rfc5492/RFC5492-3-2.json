@@ -1,17 +1,17 @@
 {
-  "note": "Session level via handleOpen. Positive: unrecognized codes 253/254 interleaved with MP IPv4 and required Route Refresh -> OpenConfirm, one KEEPALIVE, known capabilities negotiated. Negative (R1(b)): code 254 carrying the MP IPv6 value -> accepted but IPv6 not negotiated. Judge breaks: unrecognized 4-octet value parsed as Multiprotocol turned the negative red; unrecognized capability refused turned the positive red. HEAD negative TestParseRejectsMalformedKnownCapabilityLength concerns known capabilities and is supplementary.",
+  "note": "Re-audited at HEAD after doc-comment-only symbol-name edits in capability_test.go (commit 19522b471a; test bodies and assertions unchanged). Session pair via handleOpen enforces RFC 5492 Section 3: TestRFC5492UnrecognizedCapabilitiesIgnoredAtTheSession interleaves unrecognized codes 253 (empty) and 254 (2 octets) with MP IPv4 unicast and required Route Refresh and requires OpenConfirm, exactly one KEEPALIVE, and both known capabilities negotiated; TestRFC5492UnrecognizedCapabilityNeverReadAsKnown sends code 254 carrying the 4-octet MP IPv6 unicast value and requires OpenConfirm, one KEEPALIVE, IPv4 negotiated, and IPv6 not negotiated. Producer path verified in capability.go::Parse/parseCapability, negotiated.go::Negotiate, and session_handlers.go::handleOpen. Supplemental parser pair TestParseUnknownCapability and TestParseRejectsMalformedKnownCapabilityLength covers parser preservation and malformed known zero-length rejection. Note: session tests exercise unrecognized codes (253, 254) rather than a known-but-locally-disabled capability.",
   "requirement_sha": "a4756f2db7068a2d",
   "tests": {
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492UnrecognizedCapabilitiesIgnoredAtTheSession": "b3ef37187c8d04f7",
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492UnrecognizedCapabilityNeverReadAsKnown": "b3ef37187c8d04f7",
-    "internal/core/bgp/capability/capability_test.go::TestParseRejectsMalformedKnownCapabilityLength": "a659594f16fb390a",
-    "internal/core/bgp/capability/capability_test.go::TestParseUnknownCapability": "a659594f16fb390a"
+    "internal/core/bgp/capability/capability_test.go::TestParseRejectsMalformedKnownCapabilityLength": "727a4760133e4464",
+    "internal/core/bgp/capability/capability_test.go::TestParseUnknownCapability": "727a4760133e4464"
   },
   "units": {
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492UnrecognizedCapabilitiesIgnoredAtTheSession": "11a18f6ff74ad27b",
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492UnrecognizedCapabilityNeverReadAsKnown": "04b1225ea459d2f4",
-    "internal/core/bgp/capability/capability_test.go::TestParseRejectsMalformedKnownCapabilityLength": "7f68b4b7efff141c",
-    "internal/core/bgp/capability/capability_test.go::TestParseUnknownCapability": "adf52c0295182801"
+    "internal/core/bgp/capability/capability_test.go::TestParseRejectsMalformedKnownCapabilityLength": "514bc88c218928c3",
+    "internal/core/bgp/capability/capability_test.go::TestParseUnknownCapability": "4926e88e41e61196"
   },
   "verdict": "enforced"
 }
