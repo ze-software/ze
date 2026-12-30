@@ -63,7 +63,7 @@ func buildNativeLe(t *testing.T) (string, error) {
 		defer cancel()
 	}
 	name := "editor-native-proof-" + strconv.Itoa(os.Getpid())
-	cmd := exec.CommandContext(ctx, filepath.Join(root, "le"), "--name", name, "help")
+	cmd := exec.CommandContext(ctx, filepath.Join(root, "le"), "--name", name, "help", "test", "editor")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	var output bytes.Buffer

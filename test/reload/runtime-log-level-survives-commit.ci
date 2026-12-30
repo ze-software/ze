@@ -18,6 +18,7 @@
 #            `disabled`) survive an unrelated configuration commit and reload.
 # PREVENTS: `refreshRegisteredLevels` during commit/reload wiping out
 #           `runtimeLevelOverrides` and resetting `bgp.rpki` to `warn`.
+# accept-only: the session-editor script asserts show log levels readback before and after commit
 option=storage:value=disk
 option=timeout:value=60s
 

@@ -36,7 +36,7 @@ func TestHarnessFlagHandlersReturn(t *testing.T) {
 		{"radius", radius.Run, "--port=0", "Usage of le mock radius:", "credential: name:pass[:profile1,profile2] (repeatable)\n"},
 		{"irr", irr.Run, "--port=0", "Usage: le mock irr", "one line each, so a test can count them\n"},
 		{"rpki", rpki.Run, "--port=0", "Usage: le mock rpki", "ASN for Valid VRPs (octet % 3 == 0) (default 65001)\n"},
-		{"cymru", cymru.Run, "--port=0", "Usage: le mock cymru", "UDP listen port (0 = auto)\n"},
+		{"cymru", cymru.Run, "--port=0", "Usage: le mock cymru", "DNS zone to answer under (e.g. asn.cymru.com or asn.example.test) (default \"asn.cymru.com\")\n"},
 		{"rtr", rtr.Run, "--port=0", "Usage: le mock rtr", "prefix,maxlen,asn lines (64 KiB maximum)\n"},
 		{"tacacs", tacacs.Run, "--port=0", "Usage: le mock tacacs", "credential: name:pass[:privlvl] (repeatable, priv-lvl default 15)\n"},
 		{"syslog", CmdSyslog, "--port=0", "Usage of syslog:", "timeout for pattern matching (default 30s)\n"},
@@ -46,7 +46,7 @@ func TestHarnessFlagHandlersReturn(t *testing.T) {
 		{"exabgp", CmdExabgp, "--port=0", "Usage: le test exabgp", "le test exabgp api --dut exabgp api-fast\n"},
 		{"bgp", func(args []string) int { return CmdBgp(append([]string{"encode"}, args...)) }, "--port=0", "Usage of encode:", "verbose output\n"},
 		{"peer", CmdPeer, "--port=0", "Usage: le test peer", "--inject-asn 65100 --inject-dwell 60s\n"},
-		{"vpp", CmdVpp, "--port=0", "Usage of vpp:", "verbose output\n"},
+		{"vpp", CmdVpp, "--port=0", "Usage of le test vpp:", "verbose output\n"},
 	}
 	const markerEnv = "ZE_TEST_HARNESS_FLAG_RETURN_MARKER"
 	for _, tc := range cases {
