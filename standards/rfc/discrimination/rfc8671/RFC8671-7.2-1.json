@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession",
     "unit-sha": "58265a3dd1e2960a",
     "claim-sha": "b1618a379ee49fa1",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/bmp/sender_config.go::bmpPlugin.applySenderConfig",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/bmp/sender_config.go::applySenderConfig",
     "producer-sha": "9b09d125d8dc2c95",
-    "break": "body of bmpPlugin.applySenderConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 295: \"bp.bounceMonitoredPeers(kept)\" -\u003e \"for _, ss := range kept { ss.stop() }\""
   },
   {
     "rid": "RFC8671-7.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671UnrelatedBGPChangeBouncesNothing",
     "unit-sha": "86468569401d3a6b",
     "claim-sha": "c382ef4e9421b0a9",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/bmp/sender_config.go::bmpPlugin.applySenderConfig",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/bmp/sender_config.go::applySenderConfig",
     "producer-sha": "9b09d125d8dc2c95",
-    "break": "body of bmpPlugin.applySenderConfig replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 248: \"behaviorOf(previous) != behaviorOf(current)\" -\u003e \"true\""
   }
 ]

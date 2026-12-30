@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671AdminLabelOrderPreserved",
     "unit-sha": "e6f44b2d88a8e06b",
     "claim-sha": "6a0c0d042c3505a1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/msg.go::decodePeerUp",
     "producer-sha": "176021763cbf357a",
-    "break": "body of decodePeerUp replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 244: \"pu.InfoTLVs = tlvs\" -\u003e \"_ = tlvs\""
   },
   {
     "rid": "RFC8671-6.3.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671AdminLabelReversedOrderPreserved",
     "unit-sha": "3742fa9b7c8973f4",
     "claim-sha": "1b7f1ffca912f47e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/msg.go::decodePeerUp",
     "producer-sha": "176021763cbf357a",
-    "break": "body of decodePeerUp replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 244: \"pu.InfoTLVs = tlvs\" -\u003e \"if len(tlvs) \u003e 1 { pu.InfoTLVs = append([]TLV{tlvs[len(tlvs)-1]}, tlvs[:len(tlvs)-1]...) }\""
   }
 ]

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff",
     "unit-sha": "c42d409f98ff1276",
     "claim-sha": "20507051c03c4407",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::peerHeaderFromEvent",
     "producer-sha": "2712a6f97771ac60",
-    "break": "body of peerHeaderFromEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 922: \"se.EventType == rpc.EventKindUpdatePrePolicyOut\" -\u003e \"se.EventType == rpc.EventKindUpdatePrePolicyOut || se.Direction == rpc.DirectionSent\""
   },
   {
     "rid": "RFC8671-5.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero",
     "unit-sha": "1e6a0c053c5e399c",
     "claim-sha": "642038e7cefc90ac",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::peerHeaderFromEvent",
     "producer-sha": "2712a6f97771ac60",
-    "break": "body of peerHeaderFromEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 924: \"ph.Flags \u0026^= PeerFlagL\" -\u003e \"ph.Flags |= PeerFlagL\""
   }
 ]

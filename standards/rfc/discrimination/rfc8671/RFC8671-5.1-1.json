@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671PostPolicyConveysTransmittedBytes",
     "unit-sha": "d503fe22d1023270",
     "claim-sha": "6ab3908eaf94dd35",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::BMPPlugin.handleStructuredEvent",
-    "producer-sha": "b55cdcca9f9bb8cd",
-    "break": "body of BMPPlugin.handleStructuredEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::handleStructuredEvent",
+    "producer-sha": "d8c358cd2c6c514f",
+    "break": "line 116: \"bp.handleSenderUpdate(se, senders, policyStreams(policy, se.Direction), statistics)\" -\u003e \"se.Direction = rpc.DirectionReceived; bp.handleSenderUpdate(se, senders, policyStreams(policy, se.Direction), statistics)\""
   },
   {
     "rid": "RFC8671-5.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_test.go::TestRFC8671PostPolicyConveysUnknownAttributeUnchanged",
     "unit-sha": "f91e2235eca31307",
     "claim-sha": "acb2c0effdb43e1a",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::BMPPlugin.handleStructuredEvent",
-    "producer-sha": "b55cdcca9f9bb8cd",
-    "break": "body of BMPPlugin.handleStructuredEvent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::handleStructuredEvent",
+    "producer-sha": "d8c358cd2c6c514f",
+    "break": "line 116: \"bp.handleSenderUpdate(se, senders, policyStreams(policy, se.Direction), statistics)\" -\u003e \"if msg, ok := se.RawMessage.(*bgptypes.RawMessage); ok \u0026\u0026 len(msg.RawBytes) \u003e 0 { se.RawMessage = \u0026bgptypes.RawMessage{Type: msg.Type, RawBytes: append(append([]byte(nil), msg.RawBytes[:len(msg.RawBytes)-1]...), msg.RawBytes[len(msg.RawBytes)-1]^0xff)} }; bp.handleSenderUpdate(se, senders, policyStreams(policy, se.Direction), statistics)\""
   }
 ]

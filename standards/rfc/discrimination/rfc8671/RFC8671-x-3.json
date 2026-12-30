@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc8671_msg_test.go::TestBMPPeerUpRoundTrip",
     "unit-sha": "c89f6bcb1ee6ccfe",
     "claim-sha": "474cee42c40d8741",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/msg.go::writePeerUp",
     "producer-sha": "677a87b99003ac23",
-    "break": "body of writePeerUp replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 436: \"copy(buf[off:], pu.SentOpenMsg)\" -\u003e \"_ = pu.SentOpenMsg\""
   },
   {
     "rid": "RFC8671-x-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB",
     "unit-sha": "b77b10beae412143",
     "claim-sha": "6e18b4aa30dd77a9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::handleSenderState",
     "producer-sha": "499860c85c6104f0",
-    "break": "body of handleSenderState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 596: \"cause.reason\" -\u003e \"cause.reason + uint8(len(bp.routeMonitorPolicy))\""
   },
   {
     "rid": "RFC8671-x-3",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go::TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB",
     "unit-sha": "cce1aea9448fc683",
     "claim-sha": "9568d85e005d6005",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_events.go::primeSender",
-    "producer-sha": "b22371a2367b3591",
-    "break": "body of primeSender replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "5f93390ddbc79134",
+    "break": "line 420: \"st.localPort\" -\u003e \"st.localPort + uint16(len(bp.routeMonitorPolicy))\""
   }
 ]
