@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go::TestRFC7611DecisionStepOnlyForVPNIPRoutes",
     "unit-sha": "8c93cb9f0fb1fcc9",
     "claim-sha": "dca34be77b990a3e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_accept_own_config.go::compareAcceptOwn",
     "producer-sha": "af3a3fff9b51052d",
-    "break": "body of compareAcceptOwn replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 106: \"if a.HasAcceptOwn == b.HasAcceptOwn {\" -\u003e \"if true {\""
   },
   {
     "rid": "RFC7611-3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go::TestRFC7611DecisionStepOnlyForVPNIPRoutes",
     "unit-sha": "8c93cb9f0fb1fcc9",
     "claim-sha": "454469408fd0a3ff",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_accept_own_config.go::compareAcceptOwn",
-    "producer-sha": "af3a3fff9b51052d",
-    "break": "body of compareAcceptOwn replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_accept_own_config.go::isVPNIPFamily",
+    "producer-sha": "11d2e3cd202aeac6",
+    "break": "line 76: \"return false\" -\u003e \"return true\""
   }
 ]
