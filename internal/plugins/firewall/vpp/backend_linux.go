@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"go.fd.io/govpp/adapter"
 	"go.fd.io/govpp/api"
@@ -40,10 +41,11 @@ import (
 )
 
 type backend struct {
-	mu          sync.Mutex
-	connector   func() *vppcomp.Connector
-	connectedFn func() bool
-	hold        *vppcomp.LinkHold
+	mu              sync.Mutex
+	connector       func() *vppcomp.Connector
+	connectedFn     func() bool
+	hold            *vppcomp.LinkHold
+	unansweredApply atomic.Bool
 
 	// aclIndexes maps desired "ze/<table>/<chain>" tags to discovered or
 	// successfully created VPP indexes, including after a partial failure.
@@ -110,6 +112,7 @@ func newBackend() (firewall.Backend, error) {
 	}
 	b.restored = followRestoredInterfaces(b.hold, b.isConnected)
 	b.natEvents = followNATInterfaceEvents(b.natEventState)
+	activeFirewallVPP.Store(b)
 	return b, nil
 }
 
@@ -492,6 +495,7 @@ func (b *backend) GetCounters(tableName string) ([]firewall.ChainCounters, error
 // component. It does not wait for a reapply in progress, because the firewall
 // engine calls it under a lock that reapply takes.
 func (b *backend) Close() error {
+	activeFirewallVPP.CompareAndSwap(b, nil)
 	b.natEvents.Stop()
 	b.clearPendingNATFinding()
 	b.restored.Stop()

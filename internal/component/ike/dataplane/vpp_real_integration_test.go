@@ -82,7 +82,6 @@ func setupRealVPPContext(t *testing.T, socket string) *vppcomp.Connector {
 	t.Helper()
 	settings := &vppcomp.VPPSettings{
 		Enabled:   true,
-		External:  true,
 		APISocket: socket,
 		Memory:    vppcomp.MemorySettings{MainHeap: "1G", HugepageSize: "2M", Buffers: 128000},
 		Stats:     vppcomp.StatsSettings{SegmentSize: "512M", SocketPath: "/run/vpp/stats.sock", PollInterval: 30},
@@ -96,9 +95,12 @@ func setupRealVPPContext(t *testing.T, socket string) *vppcomp.Connector {
 	t.Cleanup(func() {
 		cancel()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Logf("VPPManager stopped: %v", err)
+			}
 		case <-time.After(15 * time.Second):
-			t.Errorf("external VPPManager did not stop within 15s")
+			t.Errorf("VPPManager did not stop within 15s")
 		}
 	})
 
@@ -491,7 +493,7 @@ func realVPPESNInstallAndReadback(t *testing.T, reader api.Channel, socket strin
 	for i := range encKey {
 		encKey[i] = byte(i + 1)
 	}
-	aeadKey := append(encKey, realVPPSalt...)
+	encKey = append(encKey, realVPPSalt...)
 
 	outESN := SAParams{
 		SPI:       realVPPESNOutSPI,
@@ -502,7 +504,7 @@ func realVPPESNInstallAndReadback(t *testing.T, reader api.Channel, socket strin
 		Mode:      ModeTunnel,
 		ReplayWin: 0,
 		EncAlgo:   algoAES256GCM,
-		EncKey:    aeadKey,
+		EncKey:    encKey,
 		IsAEAD:    true,
 		ESN:       true,
 	}
@@ -515,7 +517,7 @@ func realVPPESNInstallAndReadback(t *testing.T, reader api.Channel, socket strin
 		Mode:      ModeTunnel,
 		ReplayWin: 64,
 		EncAlgo:   algoAES256GCM,
-		EncKey:    aeadKey,
+		EncKey:    encKey,
 		IsAEAD:    true,
 		ESN:       true,
 	}
@@ -523,8 +525,10 @@ func realVPPESNInstallAndReadback(t *testing.T, reader api.Channel, socket strin
 	outNoESN.SPI = realVPPNoESNOutSPI
 	outNoESN.ESN = false
 
-	for _, sa := range []SAParams{outESN, inESN, outNoESN} {
-		if err := b.InstallSA(sa); err != nil {
+	sasToInstall := []SAParams{outESN, inESN, outNoESN}
+	for i := range sasToInstall {
+		sa := &sasToInstall[i]
+		if err := b.InstallSA(*sa); err != nil {
 			t.Fatalf("ESN probe InstallSA spi=%#x dir=%d esn=%v: %v", sa.SPI, sa.Dir, sa.ESN, err)
 		}
 	}

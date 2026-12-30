@@ -69,15 +69,17 @@ func (b *inertCountingBus) Subscribe(namespace, eventType string, _ func(any)) f
 	}
 }
 
-// requireRuntimeSubscriptions requires exactly the two subscriptions static
-// holds while it runs, once each: the redistribute replay request, and the VPP
-// reconnection after which it installs its routes again.
+// requireRuntimeSubscriptions requires the runtime subscriptions static holds
+// while it runs, once each: the redistribute replay request, and the VPP
+// connection, reconnection, and adoption events after which it installs its
+// named-table routes again.
 func (b *inertCountingBus) requireRuntimeSubscriptions(t *testing.T, when string) {
 	t.Helper()
 	want := map[string]int{
 		redistevents.ReplayRequestEvent.Namespace() + "/" + redistevents.ReplayRequestEvent.EventType(): 1,
 		vppevents.Namespace + "/" + vppevents.EventConnected:                                            1,
 		vppevents.Namespace + "/" + vppevents.EventReconnected:                                          1,
+		vppevents.Namespace + "/" + vppevents.EventAdopted:                                              1,
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

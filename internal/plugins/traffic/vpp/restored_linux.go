@@ -14,25 +14,32 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/component/vpp/incarnation"
+	"github.com/ze-software/ze/pkg/ze"
 )
 
 // backendName is the name register.go gives this backend.
 const backendName = "vpp"
 
 // followRestoredInterfaces applies the running traffic control again after each
-// VPP restart, once the interfaces it polices are back. It answers nil when the
-// process has no EventBus to follow.
+// VPP restart or form-1 adoption, once the interfaces it polices are back. It
+// answers nil when the process has no EventBus to follow.
 func followRestoredInterfaces() *iface.RestoreFollower {
 	bus := registry.GetEventBus()
 	if bus == nil {
 		return nil
 	}
+	return followRestoredInterfacesOn(bus, func() error {
+		return traffic.ReapplyBackend(backendName)
+	})
+}
+
+func followRestoredInterfacesOn(bus ze.EventBus, reapply func() error) *iface.RestoreFollower {
 	return iface.FollowDataplaneRestored(bus, func() {
-		if err := traffic.ReapplyBackend(backendName); err != nil {
+		if err := reapply(); err != nil {
 			// ReapplyBackend logged and raised it with its fix.
 			return
 		}
-		logger().Debug("traffic-vpp: traffic control applied again after a VPP reconnect")
+		logger().Debug("traffic-vpp: traffic control applied again after a VPP reconnect or adoption")
 	})
 }
 

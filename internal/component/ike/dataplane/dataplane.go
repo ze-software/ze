@@ -13,6 +13,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/ze-software/ze/pkg/ze"
 )
 
 // SecurityModuleDenials is the command that lists this boot's denials by SELinux (an
@@ -977,6 +979,27 @@ type Dataplane interface {
 
 // Factory constructs a Dataplane backend instance on Load.
 type Factory func() (Dataplane, error)
+
+// EventBusAttacher is optionally implemented by a dataplane backend that
+// subscribes to daemon EventBus lifecycle notifications after Load (never during
+// Stage 1 declaration).
+type EventBusAttacher interface {
+	AttachEventBus(bus ze.EventBus)
+}
+
+// AttachEventBus attaches bus to the active dataplane backend when it
+// implements EventBusAttacher. Safe for concurrent use.
+func AttachEventBus(bus ze.EventBus) {
+	if bus == nil {
+		return
+	}
+	mu.Lock()
+	dp := active
+	mu.Unlock()
+	if attacher, ok := dp.(EventBusAttacher); ok {
+		attacher.AttachEventBus(bus)
+	}
+}
 
 // BackendCapabilities declares static dataplane capabilities for a registered
 // backend so offline config validation (`ze config validate`) and cross-backend

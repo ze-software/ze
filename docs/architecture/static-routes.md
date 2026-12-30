@@ -489,17 +489,21 @@ backend and rejects `0` (`local0`) or `^uint32(0)` through `Binding.VPPIndex()`.
 
 A VPP that restarts while Ze runs holds no route, and a named-table route
 committed before VPP connected for the first time is skipped until VPP is up.
-Once the interface component finishes its pass on either the first VPP
-connection or a reconnect (`iface.FollowDataplaneRestored`), static closes the
-channel of the ended connection, opens a new one and programs every named-table
-route again (`reinstallAfterVPPRestart`). A route VPP refuses is recorded as
+Once the interface component finishes its pass on the first VPP connection,
+a reconnect (`vpp/reconnected`), or form-1 adoption (`vpp/adopted`),
+`iface.FollowDataplaneRestored` wakes static (`runStaticPluginWithStores`),
+which closes the channel of the ended connection, opens a new one, and programs
+every named-table route again (`reinstallAfterVPPRestart`); opening a fresh
+channel and applying desired named-table routes settles any unknown outcomes
+from while fenced without withdrawing active routes. A route VPP refuses is recorded as
 skipped, as at a commit, and a route skipped before is tried again; when the
 first connection takes it, `doctor-static-route-skipped` clears with no commit.
 Main-table routes need nothing here, because `fib-vpp` programs them from the
-Loc-RIB. Under `kernel` a VPP connect or reconnect changes nothing.
+Loc-RIB. Under `kernel` a VPP connect, reconnect, or adoption changes nothing.
 <!-- source: internal/plugins/static/restored.go -- reinstallAfterVPPRestart -->
+<!-- source: internal/plugins/static/register.go -- runStaticPluginWithStores -->
 <!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, notifyDataplaneRestored -->
-<!-- test: internal/plugins/static/restored_test.go TestStaticVPPRestartProgramsNamedTableRoutesAgain, TestStaticVPPRestartRecordsARouteItCouldNotProgram, TestStaticVPPRestartLeavesTheKernelPlaneAlone, TestStaticSkippedRouteGoesInAtTheFirstConnection -->
+<!-- test: internal/plugins/static/restored_test.go TestStaticVPPRestartProgramsNamedTableRoutesAgain, TestStaticVPPRestartRecordsARouteItCouldNotProgram, TestStaticVPPRestartLeavesTheKernelPlaneAlone, TestStaticSkippedRouteGoesInAtTheFirstConnection, TestStaticVPPAdoptedReappliesNamedTableRoutes, TestStaticVPPAdoptedSettlesUnansweredAndLeavesKernelAlone -->
 
 ### A VPP that does not answer
 

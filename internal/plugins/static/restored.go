@@ -1,22 +1,27 @@
-// Design: docs/architecture/static-routes.md -- named-table routes after a VPP restart
+// Design: docs/architecture/static-routes.md -- named-table routes after VPP reconnect or adoption
 // Related: inject.go -- routeManager, programRouteLocked and applyRouteLocked
 // Related: unanswered.go -- the routes a silent VPP leaves open
 
 package static
 
-import "maps"
+import (
+	"maps"
+)
 
 // reinstallFix is what an operator runs for a route VPP did not take back.
 const reinstallFix = "ze request plugin restart static"
 
 // reinstallAfterVPPRestart programs every named-table route again after VPP
-// reconnected. It opens a new channel first, because the one it held belongs to
-// the connection that ended. The routes of a Loc-RIB need nothing here: fib-vpp
-// programs them again from the Loc-RIB. A manager on the kernel data plane does
-// nothing. A route VPP refuses is logged and recorded as skipped, as at a
-// commit, and a route skipped before is tried again. When VPP does not answer,
-// it stops asking, as at a commit (sendLocked), and each route keeps the state
-// of its next hops (reprogramLocked).
+// reconnected or was adopted (form 1 recovery on the same VPP process). It
+// opens a new channel first, because the one it held belongs to the connection
+// that ended, so applying desired routes on the fresh channel settles unknown
+// outcomes from while fenced without withdrawing active routes. The routes of a
+// Loc-RIB need nothing here: fib-vpp programs them again from the Loc-RIB. A
+// manager on the kernel data plane does nothing. A route VPP refuses is logged
+// and recorded as skipped, as at a commit, and a route skipped before is tried
+// again. When VPP does not answer, it stops asking, as at a commit
+// (sendLocked), and each route keeps the state of its next hops
+// (reprogramLocked).
 func (rm *routeManager) reinstallAfterVPPRestart() {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()

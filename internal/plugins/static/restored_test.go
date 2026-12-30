@@ -6,6 +6,8 @@ package static
 
 import (
 	"errors"
+	"fmt"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -276,4 +278,273 @@ func TestStaticSkippedRouteGoesInAtTheFirstConnection(t *testing.T) {
 	if diags := checkRouteSkipped(registry.DoctorCheckContext{}); len(diags) != 0 {
 		t.Fatalf("doctor diagnostics after first connect = %+v, want none", diags)
 	}
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-8 (Phase 5) -- publishing
+// vpp/adopted causes static via iface.FollowDataplaneRestored to open a fresh
+// VPP channel and reapply named-table routes via reinstallAfterVPPRestart
+// without withdrawing active routes, and Stop/Wait exits cleanly without
+// leaking goroutines.
+// PREVENTS: named-table VPP routes staying on a stale channel or missing
+// reapply after form 1 adoption, or goroutine leaks on static shutdown.
+func TestStaticVPPAdoptedReappliesNamedTableRoutes(t *testing.T) {
+	rm, backends := commitNamedTableRoute(t, testIfaceVPP)
+	t.Cleanup(rm.shutdown)
+
+	baseline := runtime.NumGoroutine()
+	bus := &restoredTestBus{}
+	reapplied := make(chan struct{}, 1)
+	follower := iface.FollowDataplaneRestored(bus, func() {
+		rm.reinstallAfterVPPRestart()
+		select {
+		case reapplied <- struct{}{}:
+		default:
+		}
+	})
+	stopped := false
+	t.Cleanup(func() {
+		if !stopped {
+			follower.Stop()
+			follower.Wait()
+		}
+	})
+
+	if _, err := bus.Emit(vppevents.Namespace, vppevents.EventAdopted, "{}"); err != nil {
+		t.Fatalf("emit EventAdopted: %v", err)
+	}
+
+	select {
+	case <-reapplied:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for vpp/adopted reapply")
+	}
+
+	opened := backends.snapshot()
+	if len(opened) != 2 {
+		t.Fatalf("opened backends after vpp/adopted = %d, want 2", len(opened))
+	}
+	before, after := opened[0], opened[1]
+	if !before.closed {
+		t.Error("previous VPP channel is still open after vpp/adopted")
+	}
+	if len(before.removed) != 0 || len(after.removed) != 0 {
+		t.Errorf("removed routes = (before=%d, after=%d), want (0, 0)", len(before.removed), len(after.removed))
+	}
+	if len(after.applied) != 1 || after.applied[0].Table != 100 {
+		t.Fatalf("applied routes on fresh channel = %+v, want 1 route in table 100", after.applied)
+	}
+	if skipped := rm.skippedRoutes(); len(skipped) != 0 {
+		t.Errorf("skipped routes = %+v, want none", skipped)
+	}
+
+	follower.Stop()
+	follower.Wait()
+	stopped = true
+
+	if leaked := waitStaticGoroutineBaseline(baseline); leaked > 0 {
+		t.Fatalf("FollowDataplaneRestored Stop/Wait leaked %d goroutine(s)", leaked)
+	}
+
+	if _, err := bus.Emit(vppevents.Namespace, vppevents.EventAdopted, "{}"); err != nil {
+		t.Fatalf("emit EventAdopted after Stop: %v", err)
+	}
+	if got := len(backends.snapshot()); got != 2 {
+		t.Fatalf("opened backends after Stop = %d, want 2", got)
+	}
+}
+
+// adoptedChannelBackend wraps recordingPlaneBackend with an optional apply
+// error so tests can leave a route unanswered on one VPP channel before
+// vpp/adopted opens a fresh channel. Safe for concurrent use.
+type adoptedChannelBackend struct {
+	mu       sync.Mutex
+	applyErr error
+	inner    recordingPlaneBackend
+}
+
+func (b *adoptedChannelBackend) applyRoute(r staticRoute) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.applyErr != nil {
+		return b.applyErr
+	}
+	return b.inner.applyRoute(r)
+}
+
+func (b *adoptedChannelBackend) removeRoute(r staticRoute) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.inner.removeRoute(r)
+}
+
+func (b *adoptedChannelBackend) listRoutes() ([]installedStaticRoute, error) {
+	return nil, nil
+}
+
+func (b *adoptedChannelBackend) close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.inner.close()
+}
+
+func (b *adoptedChannelBackend) snapshot() (applied, removed []staticRoute, closed bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.inner.applied), slices.Clone(b.inner.removed), b.inner.closed
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-8 (Phase 5a) -- publishing
+// vpp/adopted settles unanswered named-table routes on a fresh VPP channel
+// without withdrawing desired routes, and leaves the kernel data plane alone.
+// PREVENTS: unknown VPP outcomes from while fenced staying unanswered after
+// adoption, or kernel-plane named-table routes being touched on vpp/adopted.
+func TestStaticVPPAdoptedSettlesUnansweredAndLeavesKernelAlone(t *testing.T) {
+	t.Run("settles unanswered routes without withdrawing", func(t *testing.T) {
+		routes, plane, found, err := verifyCandidateStaticWithDataPlane([]sdk.ConfigSection{
+			{Root: routingtable.ConfigRoot, Data: testRoutingTableLNS},
+			{Root: iface.ConfigRoot, Data: testIfaceVPP},
+		})
+		if err != nil {
+			t.Fatalf("verifyCandidateStaticWithDataPlane: %v", err)
+		}
+		if !found {
+			t.Fatal("expected static section found")
+		}
+
+		first := &adoptedChannelBackend{
+			applyErr: fmt.Errorf("%w: fenced", errBackendReplyTimeout),
+			inner:    recordingPlaneBackend{plane: plane},
+		}
+		second := &adoptedChannelBackend{
+			inner: recordingPlaneBackend{plane: plane},
+		}
+		var openMu sync.Mutex
+		opened := make([]*adoptedChannelBackend, 0, 2)
+
+		rm := newRouteManager(nil)
+		t.Cleanup(rm.shutdown)
+		rm.setBackendOpener(func(string) (routeBackend, error) {
+			openMu.Lock()
+			defer openMu.Unlock()
+			var next *adoptedChannelBackend
+			if len(opened) == 0 {
+				next = first
+			} else {
+				next = second
+			}
+			opened = append(opened, next)
+			return next, nil
+		})
+
+		if err := rm.applyRoutesForDataPlane(routes, plane); err != nil {
+			t.Fatalf("applyRoutesForDataPlane: %v", err)
+		}
+		if skipped := rm.skippedRoutes(); len(skipped) != 1 {
+			t.Fatalf("skipped routes while fenced = %+v, want 1", skipped)
+		}
+		rm.mu.Lock()
+		unansweredBefore := len(rm.unanswered.routes)
+		rm.mu.Unlock()
+		if unansweredBefore != 1 {
+			t.Fatalf("unanswered routes before vpp/adopted = %d, want 1", unansweredBefore)
+		}
+
+		bus := &restoredTestBus{}
+		reapplied := make(chan struct{}, 1)
+		follower := iface.FollowDataplaneRestored(bus, func() {
+			rm.reinstallAfterVPPRestart()
+			select {
+			case reapplied <- struct{}{}:
+			default:
+			}
+		})
+		t.Cleanup(func() {
+			follower.Stop()
+			follower.Wait()
+		})
+
+		if _, err := bus.Emit(vppevents.Namespace, vppevents.EventAdopted, "{}"); err != nil {
+			t.Fatalf("emit EventAdopted: %v", err)
+		}
+
+		select {
+		case <-reapplied:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for vpp/adopted settle reapply")
+		}
+
+		if skipped := rm.skippedRoutes(); len(skipped) != 0 {
+			t.Fatalf("skipped routes after vpp/adopted = %+v, want none", skipped)
+		}
+		openMu.Lock()
+		openedCount := len(opened)
+		openMu.Unlock()
+		if openedCount != 2 {
+			t.Fatalf("opened backends = %d, want 2", openedCount)
+		}
+		_, firstRemoved, firstClosed := first.snapshot()
+		if !firstClosed {
+			t.Error("previous VPP channel is still open after vpp/adopted")
+		}
+		if len(firstRemoved) != 0 {
+			t.Errorf("removed routes on first channel = %d, want 0", len(firstRemoved))
+		}
+		secondApplied, secondRemoved, _ := second.snapshot()
+		if len(secondRemoved) != 0 {
+			t.Errorf("removed routes on fresh channel = %d, want 0", len(secondRemoved))
+		}
+		if len(secondApplied) != 1 || secondApplied[0].Table != 100 {
+			t.Fatalf("applied routes on fresh channel = %+v, want 1 route in table 100", secondApplied)
+		}
+
+		rm.mu.Lock()
+		unansweredAfter := len(rm.unanswered.routes)
+		rm.mu.Unlock()
+		if unansweredAfter != 0 {
+			t.Fatalf("unanswered routes after vpp/adopted = %d, want 0", unansweredAfter)
+		}
+	})
+
+	t.Run("leaves kernel plane alone", func(t *testing.T) {
+		rm, backends := commitNamedTableRoute(t, testIfaceKernel)
+		t.Cleanup(rm.shutdown)
+
+		bus := &restoredTestBus{}
+		ran := make(chan struct{}, 1)
+		follower := iface.FollowDataplaneRestored(bus, func() {
+			rm.reinstallAfterVPPRestart()
+			select {
+			case ran <- struct{}{}:
+			default:
+			}
+		})
+		t.Cleanup(func() {
+			follower.Stop()
+			follower.Wait()
+		})
+
+		if _, err := bus.Emit(vppevents.Namespace, vppevents.EventAdopted, "{}"); err != nil {
+			t.Fatalf("emit EventAdopted: %v", err)
+		}
+		select {
+		case <-ran:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for vpp/adopted worker on kernel plane")
+		}
+
+		opened := backends.snapshot()
+		if len(opened) != 1 {
+			t.Fatalf("opened backends = %d, want 1", len(opened))
+		}
+		kernel := opened[0]
+		if kernel.closed {
+			t.Error("kernel backend was closed on vpp/adopted")
+		}
+		if len(kernel.applied) != 1 {
+			t.Errorf("kernel applied = %d, want 1", len(kernel.applied))
+		}
+		if len(kernel.removed) != 0 {
+			t.Errorf("kernel removed = %d, want 0", len(kernel.removed))
+		}
+	})
 }

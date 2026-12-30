@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net"
 	"net/netip"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/component/vpp/incarnation"
 )
 
 // This backend sends the GENERATED binary-API messages from go.fd.io/govpp/binapi.
@@ -149,6 +151,26 @@ type vppBackend struct {
 	// readback fencing. Nil defaults to b.conn.ConnectionGeneration() when
 	// b.conn != nil, or (0, nil) in unit tests using a fake channel with nil conn.
 	connGeneration func() (uint64, error)
+
+	// Desired IPsec state tracked across VPP restarts and form (1) adoptions.
+	desiredPolicyIface string
+	desiredSAOrder     []saIdentity
+	desiredSAs         map[saIdentity]SAParams
+	desiredPolicies    []vppDesiredPolicy
+
+	// openChannel opens a fresh GoVPP API channel during VPP adoption or
+	// reconnect recovery. Nil falls back to b.conn.NewChannel().
+	openChannel func() (api.Channel, error)
+	log         *slog.Logger
+
+	// sameProcess optionally overrides incarnation checks in unit tests.
+	sameProcess func() bool
+
+	process          incarnation.Tracker
+	recordedGen      uint64
+	hasRecordedGen   bool
+	restoredFollower *iface.RestoreFollower
+	closed           bool
 }
 
 func newVPPBackend() (Dataplane, error) {
@@ -160,12 +182,21 @@ func newVPPBackend() (Dataplane, error) {
 	if err != nil {
 		return nil, fmt.Errorf("vpp dataplane: channel: %w", err)
 	}
-	return &vppBackend{
+	b := &vppBackend{
 		conn:                  conn,
 		ch:                    ch,
 		resolveVPPIndex:       iface.ResolveVPPIndex,
 		resolveInterfaceAddrs: vppResolveInterfaceAddrs,
-	}, nil
+	}
+	if gen, genErr := conn.ConnectionGeneration(); genErr == nil {
+		b.recordedGen = gen
+		b.hasRecordedGen = true
+	}
+	if err := b.process.Record(conn); err != nil {
+		b.logger().Warn("vpp: could not record initial VPP process lease; reconnect will reapply from scratch",
+			"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix, "error", err)
+	}
+	return b, nil
 }
 
 // saIdentity names one SA the way RFC 4301 Section 4.1 does: "uniquely identified by
@@ -241,7 +272,12 @@ func (b *vppBackend) allocSadID(id saIdentity) (sadID uint32, fresh bool, err er
 // It is one dump, on the first InstallSA. VPP is the authority on what it holds: this
 // backend's own map is empty at start and says nothing about entries an earlier run
 // installed.
+const vppChannelClosedMsg = "VPP API channel is closed"
+
 func (b *vppBackend) firstFreeSadID() (uint32, error) {
+	if b.ch == nil {
+		return 0, fmt.Errorf("%w: %s", ErrVPPRead, vppChannelClosedMsg)
+	}
 	highest := uint32(0)
 	req := b.ch.SendMultiRequest(&ipsec.IpsecSaV3Dump{})
 	for {
@@ -406,43 +442,55 @@ func (b *vppBackend) RequiresForwardPolicy() bool { return false }
 func (b *vppBackend) RequiresPolicyInterface() bool { return true }
 
 func (b *vppBackend) InstallSA(p SAParams) error {
-	if err := vppUnsupportedSA(p); err != nil {
-		return err
-	}
-	if err := vppSAEndpoints(p); err != nil {
-		return err
-	}
-	proto, err := vppProto(p.Proto)
-	if err != nil {
-		return err
-	}
-	cryptoAlg, err := vppCryptoAlg(p.EncAlgo, p.IsAEAD)
-	if err != nil {
-		return err
-	}
-	integAlg, err := vppIntegAlg(p.AuthAlgo, p.IsAEAD)
-	if err != nil {
-		return err
-	}
-	cryptoKey, salt, err := vppCryptoKeyAndSalt(p)
-	if err != nil {
-		return err
-	}
-	tunnelFlags, err := vppTunnelFlags(p)
-	if err != nil {
-		return err
-	}
-	identity, err := saIdentityOf(p.SPI, p.Dst, p.Proto)
-	if err != nil {
-		return err
-	}
-
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	sadID, fresh, err := b.allocSadID(identity)
+	identity, err := b.installSALocked(&p)
 	if err != nil {
 		return err
+	}
+	b.recordDesiredSALocked(identity, &p)
+	return nil
+}
+
+func (b *vppBackend) installSALocked(p *SAParams) (saIdentity, error) {
+	if err := vppUnsupportedSA(*p); err != nil {
+		return saIdentity{}, err
+	}
+	if err := vppSAEndpoints(*p); err != nil {
+		return saIdentity{}, err
+	}
+	proto, err := vppProto(p.Proto)
+	if err != nil {
+		return saIdentity{}, err
+	}
+	cryptoAlg, err := vppCryptoAlg(p.EncAlgo, p.IsAEAD)
+	if err != nil {
+		return saIdentity{}, err
+	}
+	integAlg, err := vppIntegAlg(p.AuthAlgo, p.IsAEAD)
+	if err != nil {
+		return saIdentity{}, err
+	}
+	cryptoKey, salt, err := vppCryptoKeyAndSalt(*p)
+	if err != nil {
+		return saIdentity{}, err
+	}
+	tunnelFlags, err := vppTunnelFlags(*p)
+	if err != nil {
+		return saIdentity{}, err
+	}
+	identity, err := saIdentityOf(p.SPI, p.Dst, p.Proto)
+	if err != nil {
+		return saIdentity{}, err
+	}
+	if b.ch == nil {
+		return saIdentity{}, fmt.Errorf("%w: %s", ErrVPPRead, vppChannelClosedMsg)
+	}
+
+	sadID, fresh, err := b.allocSadID(identity)
+	if err != nil {
+		return saIdentity{}, err
 	}
 
 	req := &ipsec.IpsecSadEntryAddDelV3{
@@ -457,7 +505,7 @@ func (b *vppBackend) InstallSA(p SAParams) error {
 			CryptoKey:          vppKey(cryptoKey),
 			IntegrityAlgorithm: integAlg,
 			IntegrityKey:       vppKey(p.AuthKey), //nolint:gosec // ESP integrity key
-			Flags:              vppSAFlags(p),
+			Flags:              vppSAFlags(*p),
 			Tunnel: tunnel_types.Tunnel{
 				Src: ip_types.NewAddress(p.Src),
 				Dst: ip_types.NewAddress(p.Dst),
@@ -473,7 +521,7 @@ func (b *vppBackend) InstallSA(p SAParams) error {
 				// RFC 4301 Section 5.1.2.1 note 5: tunnel_build_v4_hdr and
 				// tunnel_build_v6_hdr write this value into every outer header; with
 				// ENCAP_COPY_DSCP the fixup overwrites it with the inner value.
-				Dscp: vppTunnelDSCP(p),
+				Dscp: vppTunnelDSCP(*p),
 			},
 			Salt:       salt,
 			UDPSrcPort: p.UDPEncapSPort,
@@ -520,9 +568,9 @@ func (b *vppBackend) InstallSA(p SAParams) error {
 		if fresh {
 			delete(b.sadIDs, identity)
 		}
-		return fmt.Errorf("vpp: ipsec sa add spi=%d: %w", p.SPI, err)
+		return saIdentity{}, fmt.Errorf("vpp: ipsec sa add spi=%d: %w", p.SPI, err)
 	}
-	return nil
+	return identity, nil
 }
 
 // RemoveSA deletes the SAD entry this backend installed for the SA identity its
@@ -545,6 +593,10 @@ func (b *vppBackend) RemoveSA(spi uint32, dst net.IP, proto uint8) error {
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
+
+	if b.ch == nil {
+		return fmt.Errorf("%w: %s", ErrVPPRead, vppChannelClosedMsg)
+	}
 
 	sadID, ok := b.sadIDs[identity]
 	if !ok {
@@ -584,6 +636,7 @@ func (b *vppBackend) RemoveSA(spi uint32, dst net.IP, proto uint8) error {
 		return errors.Join(append(bypassErrs, fmt.Errorf("vpp: ipsec sa del spi=%d: %w", spi, err))...)
 	}
 	delete(b.sadIDs, identity)
+	b.deleteDesiredSALocked(identity)
 	return errors.Join(bypassErrs...)
 }
 
@@ -602,6 +655,9 @@ func (b *vppBackend) isLiveSADID(sadID uint32) bool {
 // Every reply in the dump stream is drained before returning so the GoVPP
 // channel stays synchronized. b.mu is held.
 func (b *vppBackend) sadPresent(sadID uint32) (bool, error) {
+	if b.ch == nil {
+		return false, fmt.Errorf("%w: %s", ErrVPPRead, vppChannelClosedMsg)
+	}
 	present := false
 	req := b.ch.SendMultiRequest(&ipsec.IpsecSaV3Dump{})
 	for {
@@ -637,7 +693,8 @@ func (b *vppBackend) deleteSADAndVerify(sadID uint32) error {
 	return nil
 }
 
-// Close REMOVES the VPP state this backend installed, then closes the channel.
+// Close stops recovery workers, removes the VPP state this backend installed,
+// releases the VPP process lease, and closes the channel.
 //
 // Nothing in VPP expires an SA or an SPD. Both live until an API client deletes them,
 // so a ze that exited without deleting left the SAs of a dead IKE session installed
@@ -658,18 +715,40 @@ func (b *vppBackend) deleteSADAndVerify(sadID uint32) error {
 // A ze that is KILLED rather than closed still leaves the state behind, and nothing
 // can identify it afterwards. Recorded in the spec's Known Limitations.
 //
-// Every removal is attempted even after one fails, so a single refusal does not
-// strand the rest, and the errors are joined.
+// Workers are stopped and awaited outside b.mu so an in-flight recovery callback
+// acquiring b.mu cannot deadlock with Close. Every removal is attempted even after
+// one fails, so a single refusal does not strand the rest, and the errors are joined.
 func (b *vppBackend) Close() error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.ch == nil {
+	if b.closed {
+		b.mu.Unlock()
 		return nil
 	}
-	err := b.removeInstalled()
-	b.ch.Close()
-	b.ch = nil
-	return err
+	b.closed = true
+	restored := b.restoredFollower
+	b.restoredFollower = nil
+	b.mu.Unlock()
+
+	if restored != nil {
+		restored.Stop()
+		restored.Wait()
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var errs []error
+	if b.ch != nil {
+		if err := b.removeInstalled(); err != nil {
+			errs = append(errs, err)
+		}
+		b.ch.Close()
+		b.ch = nil
+	}
+	b.clearDesiredStateLocked()
+	if err := b.process.Close(); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 // removeInstalled deletes everything this backend put in VPP, POLICY FIRST.
@@ -767,6 +846,9 @@ func (b *vppBackend) removeInstalled() error {
 // deleteSAD sends the SAD delete for one id. VPP deletes an SA by the id alone, so the
 // entry carries nothing else. b.mu is held.
 func (b *vppBackend) deleteSAD(sadID uint32) error {
+	if b.ch == nil {
+		return fmt.Errorf("%w: %s", ErrVPPRead, vppChannelClosedMsg)
+	}
 	req := &ipsec.IpsecSadEntryAddDelV3{
 		IsAdd: false,
 		Entry: ipsec_types.IpsecSadEntryV3{SadID: sadID},

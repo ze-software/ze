@@ -311,7 +311,7 @@ func vppLossAdoptDriver(ctx context.Context, args []string) error {
 	defer stopVPPZeAndBundle(ze, bundle)
 
 	if !Poll(ctx, WaitAttempts(20, 100*time.Millisecond, 100), 100*time.Millisecond, func() bool {
-		m, e := vppLogMatches(stubLog, func(entry map[string]any) bool { return entry["msg"] == "create_loopback" })
+		m, e := vppLogMatches(stubLog, func(entry map[string]any) bool { return entry["msg"] == vppMsgCreateLoopback })
 		return e == nil && m
 	}) {
 		return fmt.Errorf("initial loopback was not created in stub (ze=%s)", ze.output.String())
@@ -358,7 +358,8 @@ func vppLossAdoptDriver(ctx context.Context, args []string) error {
 }
 
 // vppLossRestartDriver proves AC-5 and AC-10: permanent silence declares alive-test loss,
-// kills the stub after verify-time via pidfd, starts a new stub, and reconfigures it.
+// kills the stub after verify-time via pidfd, starts a new stub, and reconfigures
+// interface, firewall, traffic control, named-table static routes, and IPsec dataplane state.
 func vppLossRestartDriver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("vpp/vpp-loss-restart takes no arguments")
@@ -382,13 +383,40 @@ func vppLossRestartDriver(ctx context.Context, args []string) error {
 	obsReady := filepath.Join(dir, "obs.ready")
 	cfg := baseVPPLifecycleConfig(socket, eventLog, obsReady,
 		"recovery { alive-time 2; verify-time 2; deadline 30; long-read-time 10; }",
-		"interface { backend vpp; dummy vpp-rst0 { unit 0 { ipv4 { address [ 10.72.0.1/24 ]; } } } }\n")
+		"interface { backend vpp; dummy loop0 { unit 0 { ipv4 { address [ 10.72.0.1/24 ]; } } } }\n"+
+			"firewall { backend vpp; table edge { family ip; chain input { type filter; hook input; priority 0; policy drop; term allow-ssh { when { protocol tcp; destination-port 22; } then { accept; } } } } }\n"+
+			"traffic { control { backend vpp; interface loop0 { qdisc { type htb; class cs6 { rate 10mbit; match dscp { value cs6; } } } } } }\n"+
+			"routing { table blue { id 171; static { route 198.51.100.0/24 { blackhole true; } } } }\n"+
+			"vpn { ipsec { backend vpp; interface loop0; application-override allow; unmatched discard; } }\n")
 
 	ze, pid1, err := startObservedVPPZe(ctx, dir, bundle, cfg, readyFile, obsReady)
 	if err != nil {
 		return err
 	}
 	defer stopVPPZeAndBundle(ze, bundle)
+
+	initialMsgs := []string{
+		vppMsgCreateLoopback,
+		vppMsgAddDelAddr,
+		vppMsgACLAddReplace,
+		vppMsgPolicerAddDel,
+		"ip_route_add_del",
+		"ipsec_interface_add_del_spd",
+	}
+	for _, msg := range initialMsgs {
+		target := msg
+		if !Poll(ctx, WaitAttempts(45, 100*time.Millisecond, 200), 100*time.Millisecond, func() bool {
+			m, e := vppLogMatches(stubLog, func(entry map[string]any) bool { return entry["msg"] == target })
+			return e == nil && m
+		}) {
+			return fmt.Errorf("initial VPP stub did not receive %s (ze=%s)", target, ze.output.String())
+		}
+	}
+
+	stubLog2 := filepath.Join(dir, "vpp-stub-2.log")
+	if err := bundle.setLogAndArgs(stubLog2); err != nil {
+		return err
+	}
 
 	if err := os.WriteFile(silenceFile, []byte("1\n"), 0o600); err != nil {
 		return err
@@ -414,6 +442,16 @@ func vppLossRestartDriver(ctx context.Context, args []string) error {
 		return countVPPEvent(records, vppevents.EventReconnected) >= 1
 	}) {
 		return fmt.Errorf("timed out waiting for vpp/reconnected after restart (saw=%+v, ze=%s)", records, ze.output.String())
+	}
+
+	for _, msg := range initialMsgs {
+		target := msg
+		if !Poll(ctx, WaitAttempts(45, 100*time.Millisecond, 200), 100*time.Millisecond, func() bool {
+			m, e := vppLogMatches(stubLog2, func(entry map[string]any) bool { return entry["msg"] == target })
+			return e == nil && m
+		}) {
+			return fmt.Errorf("replacement VPP stub %d did not receive %s (ze=%s)", pid2, target, ze.output.String())
+		}
 	}
 
 	var payload vppevents.LostPayload

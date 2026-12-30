@@ -573,9 +573,9 @@ func runStaticPluginWithStores(ctx context.Context, conn net.Conn, resolveLocRIB
 		if !initialized {
 			return
 		}
+		// Ended first: a reinstall after shutdown would program routes that
+		// nothing withdraws.
 		if restored != nil {
-			// Ended first: a reinstall after shutdown would program routes that
-			// nothing withdraws.
 			restored.Stop()
 			restored.Wait()
 		}

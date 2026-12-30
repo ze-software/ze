@@ -190,6 +190,7 @@ func (b *backend) IsLinkHoldDisconnected(err error) bool {
 //     terminal interface/down once for non-open-commit waiting links.
 func (b *backend) OnLinkHoldApplyOutcome(outcome firewall.LinkHoldPassOutcome) {
 	if outcome.ConfigRefusedWithoutPrior {
+		b.setUnansweredApply(false)
 		b.notifyRestoredOutcome(false)
 		if !isConnectionError(outcome.Err) {
 			b.linkHold().NotifyRulesRefused()
@@ -202,23 +203,28 @@ func (b *backend) OnLinkHoldApplyOutcome(outcome firewall.LinkHoldPassOutcome) {
 		cause = outcome.RaiseErr
 	}
 	if cause == nil {
+		b.setUnansweredApply(false)
 		b.notifyRestoredOutcome(false)
 		return
 	}
 	if isConnectionError(cause) {
+		b.setUnansweredApply(false)
 		b.notifyRestoredOutcome(false)
 		return
 	}
 	if firewall.IsMissingAnswer(cause) {
+		b.setUnansweredApply(true)
 		shouldRetry := b.linkHold().HasWaitingLinks(true) && b.isConnected()
 		b.notifyRestoredOutcome(shouldRetry)
 		return
 	}
 	if isMissingAnswerError(cause) {
+		b.setUnansweredApply(true)
 		b.notifyRestoredOutcome(false)
 		return
 	}
 
+	b.setUnansweredApply(false)
 	b.notifyRestoredOutcome(false)
 	if !outcome.ReachedApply {
 		if !outcome.IsConfigApply {

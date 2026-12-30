@@ -6,6 +6,7 @@
 package firewallvpp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -21,7 +22,9 @@ import (
 	"github.com/ze-software/ze/internal/component/firewall"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/report"
+	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
+	"github.com/ze-software/ze/pkg/ze"
 )
 
 const (
@@ -710,4 +713,160 @@ func TestReapplyTriesAgainAfterNoAnswer(t *testing.T) {
 			t.Fatalf("extra PPPoE apply ran after all sessions were raised: %d -> %d", got, after)
 		}
 	})
+}
+
+type fwAdoptedTestSub struct {
+	id uint64
+	fn func(any)
+}
+
+type fwAdoptedTestBus struct {
+	mu     sync.Mutex
+	nextID uint64
+	subs   map[string][]fwAdoptedTestSub
+}
+
+var _ ze.EventBus = (*fwAdoptedTestBus)(nil)
+
+func newFWAdoptedTestBus() *fwAdoptedTestBus {
+	return &fwAdoptedTestBus{subs: make(map[string][]fwAdoptedTestSub)}
+}
+
+func (b *fwAdoptedTestBus) Subscribe(namespace, eventType string, handler func(any)) func() {
+	k := namespace + ":" + eventType
+	b.mu.Lock()
+	b.nextID++
+	id := b.nextID
+	b.subs[k] = append(b.subs[k], fwAdoptedTestSub{id: id, fn: handler})
+	b.mu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			b.mu.Lock()
+			list := b.subs[k]
+			for i := range list {
+				if list[i].id == id {
+					b.subs[k] = slices.Delete(list, i, i+1)
+					break
+				}
+			}
+			b.mu.Unlock()
+		})
+	}
+}
+
+func (b *fwAdoptedTestBus) Emit(namespace, eventType string, payload any) (int, error) {
+	k := namespace + ":" + eventType
+	b.mu.Lock()
+	list := slices.Clone(b.subs[k])
+	b.mu.Unlock()
+	for _, s := range list {
+		s.fn(payload)
+	}
+	return len(list), nil
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-8 (Phase 5) -- emitting vpp/adopted
+// causes firewall/vpp to reapply desired tables via restoredFollower without
+// discarding same-process rate-limit tracking.
+// PREVENTS: vpp/adopted leaving firewall tables unapplied or dropping limits
+// after form-1 adoption.
+func TestFirewallVPPAdoptedReappliesTables(t *testing.T) {
+	const name = "vpp-adopted-test"
+	h := setupRetryHarness(t, name)
+	if err := firewall.RegisterTables(testOwnerFirewall, zeOneChainTable()); err != nil {
+		t.Fatalf("RegisterTables: %v", err)
+	}
+
+	ops := newFakeOps(map[string]interface_types.InterfaceIndex{testEth0Name: 5})
+	h.tb.setOps(ops)
+
+	bus := newFWAdoptedTestBus()
+	follower := newRestoredFollower(
+		bus,
+		h.hold,
+		h.tb.backend.isConnected,
+		func() error { return firewall.ReapplyBackend(name) },
+		reapplyRetryInterval,
+		h.clock.newTimer,
+	)
+	t.Cleanup(func() {
+		follower.Stop()
+		follower.Wait()
+	})
+
+	if _, err := bus.Emit(vppevents.Namespace, vppevents.EventAdopted, ""); err != nil {
+		t.Fatalf("Emit(EventAdopted): %v", err)
+	}
+	if err := h.waitApply(t); err != nil {
+		t.Fatalf("reapply after EventAdopted failed: %v", err)
+	}
+	if len(ops.existingACL) != 1 {
+		t.Fatalf("ACLs after vpp/adopted = %d, want 1", len(ops.existingACL))
+	}
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle D-4, AC-43 (Phase 5) -- unanswered
+// firewall apply keeps checkFirewallVPPRecovery pending even without waiting
+// links, while an answered VPP refusal or a clean apply clears it.
+// PREVENTS: ending form-2 recovery before an unanswered firewall pass settles,
+// or holding recovery open forever on a VPP refusal.
+func TestFirewallVPPRecoveryConditionUnansweredVsRefusal(t *testing.T) {
+	const name = "vpp-recovery-cond-test"
+	h := setupRetryHarness(t, name)
+	prev := activeFirewallVPP.Swap(h.tb.backend)
+	t.Cleanup(func() {
+		activeFirewallVPP.CompareAndSwap(h.tb.backend, prev)
+	})
+
+	if err := firewall.RegisterTables(testOwnerFirewall, zeOneChainTable()); err != nil {
+		t.Fatalf("RegisterTables: %v", err)
+	}
+
+	timeoutOps := newFakeOps(map[string]interface_types.InterfaceIndex{testEth0Name: 5})
+	timeoutOps.addFailOn[testZeWanInputTag] = core.ErrReplyTimeout
+	h.tb.setOps(timeoutOps)
+
+	if err := firewall.ReapplyBackend(name); !firewall.IsMissingAnswer(err) {
+		t.Fatalf("ReapplyBackend on timeout = %v, want IsMissingAnswer", err)
+	}
+	_ = h.waitApply(t)
+
+	pending, detail := checkFirewallVPPRecovery(context.Background())
+	if !pending || detail == "" {
+		t.Fatalf("checkFirewallVPPRecovery after timeout = (%v, %q), want (true, non-empty)", pending, detail)
+	}
+
+	// Answered VPP refusal must clear pending so recovery is not held open.
+	refuseOps := newFakeOps(map[string]interface_types.InterfaceIndex{testEth0Name: 5})
+	refuseOps.addFailOn[testZeWanInputTag] = errors.New("vpp refused acl")
+	h.tb.setOps(refuseOps)
+
+	if err := firewall.ReapplyBackend(name); err == nil || firewall.IsMissingAnswer(err) {
+		t.Fatalf("ReapplyBackend on refusal = %v, want answered refusal", err)
+	}
+	_ = h.waitApply(t)
+
+	if pending, _ := checkFirewallVPPRecovery(context.Background()); pending {
+		t.Fatal("checkFirewallVPPRecovery stayed pending after answered VPP refusal")
+	}
+
+	// Restore timeout pending, then clear on clean apply.
+	h.tb.setOps(timeoutOps)
+	_ = firewall.ReapplyBackend(name)
+	_ = h.waitApply(t)
+	if pending, _ := checkFirewallVPPRecovery(context.Background()); !pending {
+		t.Fatal("expected pending=true before clean recovery apply")
+	}
+
+	h.tb.setOps(newFakeOps(map[string]interface_types.InterfaceIndex{testEth0Name: 5}))
+	if err := firewall.ReapplyBackend(name); err != nil {
+		t.Fatalf("clean ReapplyBackend = %v, want nil", err)
+	}
+	_ = h.waitApply(t)
+
+	if pending, _ := checkFirewallVPPRecovery(context.Background()); pending {
+		t.Fatal("checkFirewallVPPRecovery stayed pending after clean apply")
+	}
 }

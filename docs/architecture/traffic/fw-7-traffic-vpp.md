@@ -274,18 +274,21 @@ memory then ends, the next apply deletes the table and cannot clear the slot, be
 refuses a request for an index with no interface. A later interface that gets
 the index can then be refused as already holding a table, until VPP restarts.
 
-### After a VPP restart
+### After a VPP restart or adoption
 
-A VPP that restarts while Ze runs holds no policer. The backend follows the
-interface component (`iface.FollowDataplaneRestored`) and not
-`vppevents.EventReconnected`, because a policer binds to an interface and that
-event fires before the interfaces are back. It then calls
-`traffic.ReapplyBackend("vpp")`, which gives the backend the running config
-again. The lock of that call is the one the configure, apply and rollback
-handlers hold, so a commit in progress ends first.
-<!-- source: internal/plugins/traffic/vpp/restored_linux.go -- followRestoredInterfaces -->
+A VPP that restarts while Ze runs holds no policer, and a form-1 adoption
+(`vpp/adopted`) after a fenced connection loss must also settle any unknown
+apply outcomes against the same process. The backend follows the interface
+component (`iface.FollowDataplaneRestored`, which covers `vpp/connected`,
+`vpp/reconnected`, and `vpp/adopted`) rather than subscribing directly before
+interfaces are restored. It then calls `traffic.ReapplyBackend("vpp")`, which
+gives the backend the running config again. The lock of that call is the one
+the configure, apply and rollback handlers hold, so a commit in progress ends
+first.
+<!-- source: internal/plugins/traffic/vpp/restored_linux.go -- followRestoredInterfaces, followRestoredInterfacesOn -->
 <!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored -->
 <!-- source: internal/component/traffic/reapply.go -- ReapplyBackend, engineState -->
+<!-- test: internal/plugins/traffic/vpp/restored_linux_test.go TestTrafficVPPAdoptedReappliesConfig -->
 
 Each Apply first asks whether the connected VPP is the process its remembered
 indexes came from (`incarnation.Tracker`). For another process it forgets the

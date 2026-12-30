@@ -1692,6 +1692,41 @@ fixes outer IPv4 checksum updates under `ENCAP_COPY_DF` (RFC 4301 Section 8.1
 <!-- test: internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go TestVPPRealCleartextProbe, TestVPPRealCleartextCatchAllProbe -->
 <!-- test: internal/component/ike/engine/vpp_unmatched_test.go TestVPPUnmatchedDiscardAcceptedAtVerifyAndApplied, TestVPPFinalEntryInstalledFirstRemovedLastAndEmptyConfigCleanup -->
 
+**VPP recovery on `vpp/reconnected` and `vpp/adopted`.** Because the IKE engine
+drives `vppBackend` incrementally through `SetPolicyInterface`, `InstallSA`,
+`RemoveSA`, `InstallPolicy`, and `RemovePolicyParams`, `vppBackend` retains the
+operator's desired VPP state under `b.mu`: `desiredPolicyIface`, ordered
+`desiredSAs` keyed by `saIdentity`, and ordered `desiredPolicies` (kept in sync
+with `forgetSPDEntry` across removals, supersedes, and `RemoveSA` cleanup).
+When `runEngine` loads or switches the dataplane at runtime (never during Stage
+1 declaration), it calls `dataplane.AttachEventBus`, which invokes
+`EventBusAttacher.AttachEventBus` on `vppBackend` to start one coalesced
+`iface.FollowDataplaneRestored` worker stopped cleanly outside `b.mu` in
+`vppBackend.Close`:
+
+- **Form (2) restart (`vpp/reconnected`):** runs after `iface` recreates VPP
+  interfaces and LCP pairs. Gated by `incarnation.Tracker` and the recorded GoVPP
+  connection generation (so an unrelated `iface` commit on the same healthy VPP
+  process does not wipe live state when a working channel is held),
+  `onDataplaneRestored` closes the old channel, opens a fresh channel, clears all
+  VPP-side handle maps (`sadIDs`, `nextSadID`, `spdID`, `spdBound`,
+  `spdEntries`, `policySwIfIndex`, `wanIKEAddrs`, `ikeBypass`, `protectLocal`,
+  `encapBypass`, `protectEncap`, `spdOrigin`, `spdMeta`), and replays
+  `desiredPolicyIface`, `desiredSAs` in installation order, and `desiredPolicies`
+  in installation order (`reconcileDesiredStateLocked`).
+- **Form (1) adoption (`vpp/adopted`):** when `incarnation.Tracker.Same` proves
+  the same VPP process, `reconcileAdoptedLocked` opens a fresh channel on the
+  active connector to replace the fenced channel and idempotently reconciles
+  `desiredPolicyIface`, `desiredSAs` (updating existing `sadID`s in place), and
+  `desiredPolicies` (`spdEntryPresent` avoids duplicating entries the adopted
+  VPP process still holds while restoring any missing entry).
+<!-- source: internal/component/ike/dataplane/dataplane.go -- EventBusAttacher, AttachEventBus -->
+<!-- source: internal/component/ike/dataplane/vpp.go -- vppBackend.Close, vppBackend.InstallSA, vppBackend.RemoveSA -->
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppBackend.SetPolicyInterface, vppBackend.InstallPolicy -->
+<!-- source: internal/component/ike/dataplane/vpp_restored.go -- vppBackend.AttachEventBus, vppBackend.onDataplaneRestored, vppBackend.reconcileAdoptedLocked, vppBackend.reconcileDesiredStateLocked -->
+<!-- source: internal/component/ike/engine/register.go -- runEngine -->
+<!-- test: internal/component/ike/dataplane/vpp_restored_test.go TestVPPBackendReplaysDesiredStateOnReconnected, TestVPPBackendReconcilesIdempotentlyOnAdopted, TestVPPBackendCloseStopsRecoveryWorkersCleanly, TestVPPBackendDesiredStateSurvivesFailedReapply -->
+
 **Flat XFRM pair projection for operator SPD entries (`MaxSPDPolicyPairs = 256`).**
 An operator `vpn ipsec policy` entry accepts `policy:address-member` on both
 `local prefix` and `remote prefix`. As recorded in `## Facts` (2026-12-14),

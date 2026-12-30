@@ -296,6 +296,14 @@ func (b *vppBackend) SetPolicyInterface(name string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	if err := b.setPolicyInterfaceLocked(name); err != nil {
+		return err
+	}
+	b.desiredPolicyIface = name
+	return nil
+}
+
+func (b *vppBackend) setPolicyInterfaceLocked(name string) error {
 	if name == "" {
 		return b.clearPolicyInterfaceLocked()
 	}
@@ -507,6 +515,9 @@ func (b *vppBackend) protectUsesLocal(local netip.Addr) bool {
 // bindSPDToInterface binds b.spdID to swIfIndex and records the binding in
 // b.spdBound. b.mu is held and b.spdID != 0.
 func (b *vppBackend) bindSPDToInterface(name string, swIfIndex uint32) error {
+	if b.ch == nil {
+		return vppSPDBindError(name, swIfIndex, b.spdID, 0, fmt.Errorf("%w: %s", ErrVPPRead, vppChannelClosedMsg))
+	}
 	reply := &ipsec.IpsecInterfaceAddDelSpdReply{}
 	req := &ipsec.IpsecInterfaceAddDelSpd{
 		IsAdd:     true,
@@ -559,39 +570,47 @@ func (b *vppBackend) InstallPolicy(p SPParams) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	entry, installed, err := b.installPolicyLocked(&p)
+	if installed {
+		b.recordDesiredPolicyLocked(entry, &p)
+	}
+	return err
+}
+
+func (b *vppBackend) installPolicyLocked(p *SPParams) (ipsec_types.IpsecSpdEntryV2, bool, error) {
 	// The entry is built BEFORE resolving or creating the SPD, so a policy this
 	// backend refuses (bad direction, transport mode, missing SA, constrained
 	// non-TCP/UDP/SCTP selector, icmp-error-check) leaves no empty SPD bound to
 	// an interface behind it. The add itself failing is the remaining path, and
 	// undoSPD below closes it.
-	entry, identity, err := b.spdEntry(p)
+	entry, identity, err := b.spdEntry(*p)
 	if err != nil {
-		return err
+		return entry, false, err
 	}
 	var local netip.Addr
 	var encapKey vppTunnelEncapKey
 	var hasEncap bool
 	if entry.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
 		// RFC 4301 Section 5.2
-		local, err = vppIKEEndpoint(p)
+		local, err = vppIKEEndpoint(*p)
 		if err != nil {
-			return err
+			return entry, false, err
 		}
 		if entry.IsOutbound {
-			encapKey, err = vppTunnelEncapBypassKey(p, local)
+			encapKey, err = vppTunnelEncapBypassKey(*p, local)
 			if err != nil {
-				return err
+				return entry, false, err
 			}
 			hasEncap = true
 		}
 	}
 
-	swIfIndex, wantAddrs, err := b.vppPolicyInterface(p)
+	swIfIndex, wantAddrs, err := b.vppPolicyInterface(*p)
 	if err != nil {
-		return err
+		return entry, false, err
 	}
 
-	meta := vppSPDEntryMetaFor(p)
+	meta := vppSPDEntryMetaFor(*p)
 	if entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
 		return b.installSPDEntry(swIfIndex, wantAddrs, entry, meta)
 	}
@@ -616,10 +635,10 @@ func vppSPDEntryMetaFor(p SPParams) vppSPDEntryMeta {
 // template-free (BYPASS or DISCARD) entry using add-before-delete upsert by
 // selector, records it without duplicating identical entries, and deletes any
 // superseded entries sharing the selector. b.mu is held.
-func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, entry ipsec_types.IpsecSpdEntryV2, meta vppSPDEntryMeta) error {
+func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, entry ipsec_types.IpsecSpdEntryV2, meta vppSPDEntryMeta) (ipsec_types.IpsecSpdEntryV2, bool, error) {
 	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
 	if err != nil {
-		return err
+		return entry, false, err
 	}
 	entry.SpdID = spdID
 
@@ -630,9 +649,9 @@ func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, e
 		if dumpErr != nil {
 			rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
 			if rollbackErr != nil {
-				return errors.Join(dumpErr, rollbackErr)
+				return entry, false, errors.Join(dumpErr, rollbackErr)
 			}
-			return dumpErr
+			return entry, false, dumpErr
 		}
 		needAdd = !present
 	}
@@ -640,9 +659,9 @@ func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, e
 		if err := b.sendSPDEntry(true, entry); err != nil {
 			rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
 			if rollbackErr != nil {
-				return errors.Join(err, rollbackErr)
+				return entry, false, errors.Join(err, rollbackErr)
 			}
-			return err
+			return entry, false, err
 		}
 	}
 	b.commitBoundWANSPD(swIfIndex, wantAddrs)
@@ -655,7 +674,7 @@ func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, e
 		b.spdMeta = make(map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta)
 	}
 	b.spdMeta[entry] = meta
-	return b.deleteSupersededSPDEntries(entry)
+	return entry, true, b.deleteSupersededSPDEntries(entry)
 }
 
 // installProtectEntry is installSPDEntry for a PROTECT entry: the IKE BYPASS
@@ -677,10 +696,10 @@ func (b *vppBackend) installProtectEntry(
 	hasEncap bool,
 	identity saIdentity,
 	meta vppSPDEntryMeta,
-) error {
+) (ipsec_types.IpsecSpdEntryV2, bool, error) {
 	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
 	if err != nil {
-		return err
+		return entry, false, err
 	}
 	entry.SpdID = spdID
 
@@ -689,9 +708,9 @@ func (b *vppBackend) installProtectEntry(
 	if err != nil {
 		rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
 		if rollbackErr != nil {
-			return errors.Join(err, rollbackErr)
+			return entry, false, errors.Join(err, rollbackErr)
 		}
-		return err
+		return entry, false, err
 	}
 	addedEncap := false
 	if hasEncap {
@@ -699,9 +718,9 @@ func (b *vppBackend) installProtectEntry(
 		if err != nil {
 			rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
 			if rollbackErr != nil {
-				return errors.Join(err, rollbackErr)
+				return entry, false, errors.Join(err, rollbackErr)
 			}
-			return err
+			return entry, false, err
 		}
 	}
 	rollbackEncap := func() error {
@@ -717,9 +736,9 @@ func (b *vppBackend) installProtectEntry(
 		if dumpErr != nil {
 			rollbackErr := errors.Join(rollbackEncap(), b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
 			if rollbackErr != nil {
-				return errors.Join(dumpErr, rollbackErr)
+				return entry, false, errors.Join(dumpErr, rollbackErr)
 			}
-			return dumpErr
+			return entry, false, dumpErr
 		}
 		needAdd = !present
 	}
@@ -727,9 +746,9 @@ func (b *vppBackend) installProtectEntry(
 		if err := b.sendSPDEntry(true, entry); err != nil {
 			rollbackErr := errors.Join(rollbackEncap(), b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
 			if rollbackErr != nil {
-				return errors.Join(err, rollbackErr)
+				return entry, false, errors.Join(err, rollbackErr)
 			}
-			return err
+			return entry, false, err
 		}
 	}
 	b.commitBoundWANSPD(swIfIndex, wantAddrs)
@@ -754,7 +773,7 @@ func (b *vppBackend) installProtectEntry(
 		b.spdMeta = make(map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta)
 	}
 	b.spdMeta[entry] = meta
-	return b.deleteSupersededSPDEntries(entry)
+	return entry, true, b.deleteSupersededSPDEntries(entry)
 }
 
 // supersededSPDEntries returns the recorded entries in b.spdEntries that
@@ -810,6 +829,9 @@ func (b *vppBackend) deleteSupersededSPDEntries(next ipsec_types.IpsecSpdEntryV2
 
 func (b *vppBackend) commitBoundWANSPD(swIfIndex uint32, wantAddrs []netip.Addr) {
 	b.policySwIfIndex = swIfIndex
+	if b.policyIface != "" {
+		b.desiredPolicyIface = b.policyIface
+	}
 	for _, local := range wantAddrs {
 		if b.wanIKEAddrs == nil {
 			b.wanIKEAddrs = make(map[netip.Addr]bool)
@@ -1156,6 +1178,9 @@ func (b *vppBackend) sendSPDEntry(add bool, entry ipsec_types.IpsecSpdEntryV2) e
 	if add {
 		verb = "add"
 	}
+	if b.ch == nil {
+		return fmt.Errorf("vpp: ipsec spd entry %s: %w: %s", verb, ErrVPPRead, vppChannelClosedMsg)
+	}
 	reply := &ipsec.IpsecSpdEntryAddDelV2Reply{}
 	err := b.ch.SendRequest(&ipsec.IpsecSpdEntryAddDelV2{IsAdd: add, Entry: entry}).ReceiveReply(reply)
 	if err == nil && reply.Retval != 0 {
@@ -1181,6 +1206,7 @@ func (b *vppBackend) forgetSPDEntry(entry ipsec_types.IpsecSpdEntryV2) {
 	if !slices.Contains(b.spdEntries, entry) {
 		delete(b.spdOrigin, entry)
 		delete(b.spdMeta, entry)
+		b.forgetDesiredPolicyLocked(entry)
 	}
 }
 
@@ -1253,6 +1279,9 @@ func vppSPDEntryMatchesDump(want ipsec_types.IpsecSpdEntryV2, got ipsec_types.Ip
 // ipsec_spd_dump. Every reply in the stream is drained before returning so the
 // GoVPP channel stays synchronized. b.mu is held.
 func (b *vppBackend) spdEntryPresent(entry ipsec_types.IpsecSpdEntryV2) (bool, error) {
+	if b.ch == nil {
+		return false, fmt.Errorf("vpp: ipsec spd %d dump: %w: %s", entry.SpdID, ErrVPPRead, vppChannelClosedMsg)
+	}
 	present := false
 	req := b.ch.SendMultiRequest(&ipsec.IpsecSpdDump{
 		SpdID: entry.SpdID,
@@ -1334,6 +1363,9 @@ func (b *vppBackend) undoSPD(swIfIndex uint32, made spdCreated) error {
 // unbindSPD detaches this backend's SPD from one interface and forgets the binding.
 // The interface stops enforcing the SPD. The SPD itself survives. b.mu is held.
 func (b *vppBackend) unbindSPD(swIfIndex uint32) error {
+	if b.ch == nil {
+		return fmt.Errorf("vpp: ipsec spd %d unbind from interface %d: %w: %s", b.spdID, swIfIndex, ErrVPPRead, vppChannelClosedMsg)
+	}
 	req := &ipsec.IpsecInterfaceAddDelSpd{
 		IsAdd:     false,
 		SwIfIndex: interface_types.InterfaceIndex(swIfIndex),
@@ -1355,6 +1387,9 @@ func (b *vppBackend) unbindSPD(swIfIndex uint32) error {
 // ensureSPD makes a new one. It is sent AFTER every interface is unbound: an SPD a
 // packet can still reach is one VPP is still consulting. b.mu is held.
 func (b *vppBackend) deleteSPD() error {
+	if b.ch == nil {
+		return fmt.Errorf("vpp: ipsec spd del id=%d: %w: %s", b.spdID, ErrVPPRead, vppChannelClosedMsg)
+	}
 	reply := &ipsec.IpsecSpdAddDelReply{}
 	err := b.ch.SendRequest(&ipsec.IpsecSpdAddDel{IsAdd: false, SpdID: b.spdID}).ReceiveReply(reply)
 	if err == nil && reply.Retval != 0 {
@@ -1674,6 +1709,9 @@ func (b *vppBackend) ensureSPDCreated() (bool, error) {
 	if b.spdID != 0 {
 		return false, nil
 	}
+	if b.ch == nil {
+		return false, fmt.Errorf("%w: %s", ErrVPPRead, vppChannelClosedMsg)
+	}
 	id, err := b.freeSPDID()
 	if err != nil {
 		return false, err
@@ -1736,6 +1774,9 @@ func (b *vppBackend) ensureSPD(swIfIndex uint32, wantAddrs []netip.Addr) (uint32
 
 // spdIDs reads the SPD ids VPP holds.
 func (b *vppBackend) spdIDs() (map[uint32]bool, error) {
+	if b.ch == nil {
+		return nil, fmt.Errorf("vpp: ipsec spds dump: %w: %s", ErrVPPRead, vppChannelClosedMsg)
+	}
 	held := make(map[uint32]bool)
 	req := b.ch.SendMultiRequest(&ipsec.IpsecSpdsDump{})
 	for {

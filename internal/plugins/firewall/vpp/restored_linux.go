@@ -8,7 +8,9 @@
 package firewallvpp
 
 import (
+	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/firewall"
@@ -31,6 +33,33 @@ const reapplyRetryInterval = 30 * time.Second
 // (internal/plugins/iface/vpp/register_doctor_codes.go) registers and raises
 // for the same fact.
 const codeProcessUnidentified = "doctor-vpp-process-unidentified"
+
+var activeFirewallVPP atomic.Pointer[backend]
+
+func checkFirewallVPPRecovery(_ context.Context) (bool, string) {
+	b := activeFirewallVPP.Load()
+	if b == nil {
+		return false, ""
+	}
+	if !b.hasUnansweredApply() {
+		return false, ""
+	}
+	return true, "firewall apply unanswered"
+}
+
+func (b *backend) setUnansweredApply(pending bool) {
+	if b == nil {
+		return
+	}
+	b.unansweredApply.Store(pending)
+}
+
+func (b *backend) hasUnansweredApply() bool {
+	if b == nil {
+		return false
+	}
+	return b.unansweredApply.Load()
+}
 
 // forgetRestartedProcess drops what the backend knew about the rate limits when
 // source is connected to another VPP process than the one it programmed: that
@@ -223,7 +252,7 @@ func (f *restoredFollower) runReapply() {
 		// applyPass logged and raised any finding with its fix.
 		return
 	}
-	logger().Debug("firewall-vpp: firewall applied again after a VPP reconnect or link-hold wake")
+	logger().Debug("firewall-vpp: firewall applied again after a VPP reconnect, adoption, or link-hold wake")
 }
 
 // run is the single long-lived worker goroutine. It runs until f.stop is closed.

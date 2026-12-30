@@ -444,11 +444,12 @@ serializes firewall reapplies (`firewall.ReapplyBackend("vpp")`) across three
 triggers:
 
 1. **Restored interfaces (`iface.FollowDataplaneRestored`):** runs after a VPP
-   restart or reconnect once the interface component has put interfaces back, so
-   ACLs bind to the interfaces VPP holds at that moment. Because each
-   reconciliation reads the live ACLs and `forgetRestartedProcess` drops stale
-   rate-limit state on a new process, no index of the old process is used in the
-   new one.
+   reconnect (`vpp/reconnected`) or form-1 adoption (`vpp/adopted`) once the
+   interface component has put interfaces back, so ACLs bind to the interfaces
+   VPP holds at that moment. Because each reconciliation reads the live ACLs and
+   `forgetRestartedProcess` drops stale rate-limit state on a new process while
+   preserving rate-limit tracking on an adopted process, no index of the old
+   process is used in a new one.
 2. **PPPoE / non-commit link wakes (`LinkHold.SubscribeWake`):** runs when a
    runtime link outside any configuration commit (such as a PPPoE subscriber
    session) begins waiting. Concurrent wakes coalesce on one buffered channel so
@@ -475,18 +476,25 @@ Any failed pass or unanswered link raise while non-open-commit links wait raises
 the waiting links, distinguishing "no answer" with 30-second retries from a
 refusal, never claiming traffic is unfiltered while links are down, and giving
 the fix `correct what the error names, then commit`), and clears it only when a
-pass succeeds with no link-raise error.
-<!-- source: internal/plugins/firewall/vpp/restored_linux.go -- restoredFollower, followRestoredInterfaces, newRestoredFollower, reapplyRetryInterval, forgetRestartedProcess -->
+pass succeeds with no link-raise error. For form-2 VPP lifecycle recovery-end
+checks (`D-4`), `firewall-vpp` also registers `checkFirewallVPPRecovery` with
+`vpp.RegisterRecoveryCondition` (`register_linux.go`): an unanswered pass
+(`ErrKernelTimeout`, `ErrApplyUnconfirmed`, or `core.ErrReplyTimeout`) keeps
+recovery pending via `unansweredApply`, whereas an answered VPP refusal clears
+`unansweredApply` so a refusal never holds recovery open (`AC-43`).
+<!-- source: internal/plugins/firewall/vpp/restored_linux.go -- restoredFollower, followRestoredInterfaces, newRestoredFollower, reapplyRetryInterval, forgetRestartedProcess, checkFirewallVPPRecovery -->
+<!-- source: internal/plugins/firewall/vpp/register_linux.go -- init -->
 <!-- source: internal/plugins/firewall/vpp/link_hold_linux.go -- OnLinkHoldApplyOutcome, WaitingLinkNames, IsLinkHoldDisconnected -->
 <!-- source: internal/component/firewall/reapply.go -- IsMissingAnswer, ReapplyBackend, raiseReapplyFailure -->
 <!-- source: internal/component/firewall/reconcile_pass.go -- reportLinkHoldOutcome, recordPassReports, reportLateRefusal -->
-<!-- test: internal/plugins/firewall/vpp/restored_linux_test.go TestApplyAfterAVPPRestartCreatesAndBindsAgain, TestReapplyTriesAgainAfterNoAnswer -->
+<!-- test: internal/plugins/firewall/vpp/restored_linux_test.go TestApplyAfterAVPPRestartCreatesAndBindsAgain, TestReapplyTriesAgainAfterNoAnswer, TestFirewallVPPAdoptedReappliesTables, TestFirewallVPPRecoveryConditionUnansweredVsRefusal -->
 <!-- test: internal/component/firewall/not_ready_test.go TestMissingAnswerIsNotTheFallbackTest, TestReapplyFindingFromAnyPassWhileLinksWait -->
 
-The same reapply runs when an external VPP lost only its API connection. The ACLs
-are then replaced in place, and so are the rate limits. Before each apply the
-backend compares the connected VPP process with the one it programmed, and only a
-different process makes it forget the policer and table indexes.
+The same reapply runs on `vpp/adopted` when the VPP process lost only its API
+connection. The ACLs are then replaced in place, and so are the rate limits.
+Before each apply the backend compares the connected VPP process with the one it
+programmed, and only a different process makes it forget the policer and table
+indexes.
 <!-- test: internal/plugins/firewall/vpp/limit_linux_test.go TestLimitAppliedTwice, TestLimitAfterVPPRestartedEmpty -->
 
 ## NAT44-ED translation and ownership

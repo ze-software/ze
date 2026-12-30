@@ -24,7 +24,9 @@ const (
 	CodeDoctorIPsecESPFormFirewall = "doctor-ipsec-esp-form-firewall"
 	// CodeDoctorIPsecXFRMRollbackFailed is the doctor diagnostic code "doctor-ipsec-xfrm-rollback-failed".
 	CodeDoctorIPsecXFRMRollbackFailed = "doctor-ipsec-xfrm-rollback-failed"
-	exampleDoctorJSON                 = "ze doctor '|' json"
+	// CodeDoctorIPsecVPPRecovery is the doctor diagnostic code "doctor-ipsec-vpp-recovery".
+	CodeDoctorIPsecVPPRecovery = "doctor-ipsec-vpp-recovery"
+	exampleDoctorJSON          = "ze doctor '|' json"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -203,6 +205,17 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"verify Ze holds CAP_NET_ADMIN.",
 		Examples: []string{exampleDoctorJSON, "ze show vpn ipsec dataplane sa", "ze show diagnostic doctor-ipsec-xfrm-rollback-failed"},
 	},
+	{
+		Code:  CodeDoctorIPsecVPPRecovery,
+		Title: "VPP IPsec dataplane recovery failed or process lease unavailable",
+		Description: "Ze could not record the VPP process lease or reopen/reapply IPsec SAs and SPD " +
+			"policies after a VPP reconnect or adoption. When VPP's process identity cannot be read, " +
+			"the next dataplane restore replays desired IPsec state from scratch; when reopening the " +
+			"GoVPP channel or replaying an SA or policy fails, desired state stays retained until the " +
+			"next restore attempt succeeds. Inspect VPP dataplane SAs and policies with " +
+			"`ze show vpn ipsec dataplane sa` and `ze doctor`.",
+		Examples: []string{exampleDoctorJSON, "ze show vpn ipsec dataplane sa", "ze show diagnostic doctor-ipsec-vpp-recovery"},
+	},
 }
 
 func init() {
@@ -213,5 +226,8 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorIPsecXFRMRollbackFailed}); err != nil {
 		panic("BUG: dataplane: XFRM rollback event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorIPsecVPPRecovery}); err != nil {
+		panic("BUG: dataplane: VPP recovery event code registration refused: " + err.Error())
 	}
 }

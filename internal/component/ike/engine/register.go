@@ -671,6 +671,7 @@ func runEngine(conn net.Conn) int {
 			log.Warn("ike: dataplane load failed, SA installation disabled", "backend", wantName, "error", err)
 		} else {
 			state.loadedBackend = wantName
+			dataplane.AttachEventBus(getEventBus())
 		}
 
 		activeTablePtr.Store(table)
@@ -740,7 +741,11 @@ func runEngine(conn net.Conn) int {
 	staging := &ikeConfigStaging{apply: func(cfg *ipsec.IPsecConfig) error {
 		wantName := reloadTargetBackend(cfg, state.loadedBackendName())
 		ensureInitialized(wantName)
-		return state.applyReloadWithBackendSwitch(cfg, wantName)
+		err := state.applyReloadWithBackendSwitch(cfg, wantName)
+		if state.loadedBackendName() != "" {
+			dataplane.AttachEventBus(getEventBus())
+		}
+		return err
 	}}
 
 	// Reject a structurally valid but self-inconsistent config before it is

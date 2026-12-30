@@ -782,3 +782,71 @@ func TestRaiseRunsOutsideTheLockOfTheHold(t *testing.T) {
 	}
 	hold.EndOpenCommit()
 }
+
+// VALIDATES: spec-vpp-failure-lifecycle D-4, AC-43 (Phase 5) --
+// LinkHold.HasPendingWaitingLinks(true) distinguishes waiting and unanswered
+// links (stays pending) from VPP-refused terminalDown links (clears pending),
+// while excluding open-commit links when requested.
+// PREVENTS: a VPP refusal holding form-2 recovery open until deadline.
+func TestLinkHoldHasPendingWaitingLinksRefusalVsWaiting(t *testing.T) {
+	outcome := RaiseResult{Outcome: RaiseUp}
+	hold, owner := newTestLinkHold(t, func(_ *Connector, _ WaitingLink) RaiseResult {
+		return outcome
+	})
+	hold.SetDesiredHold(true)
+
+	if hold.HasPendingWaitingLinks(true) {
+		t.Fatal("HasPendingWaitingLinks(true) = true before any waiting link")
+	}
+
+	// Open-commit link is excluded by excludeOpenCommit=true.
+	hold.BeginOpenCommit()
+	hold.OnCreated(5)
+	if !hold.RequestUp(WaitingLink{SwIfIndex: 5, Name: "eth0", Owner: owner}) {
+		t.Fatal("open-commit link 5 should wait")
+	}
+	if hold.HasPendingWaitingLinks(true) {
+		t.Fatal("HasPendingWaitingLinks(true) counted open-commit link 5")
+	}
+	if !hold.HasPendingWaitingLinks(false) {
+		t.Fatal("HasPendingWaitingLinks(false) = false for open-commit link 5")
+	}
+	hold.EndOpenCommit()
+	if !hold.HasPendingWaitingLinks(true) {
+		t.Fatal("HasPendingWaitingLinks(true) = false after EndOpenCommit")
+	}
+
+	// RaiseNoAnswer keeps link 5 pending.
+	outcome = RaiseResult{Outcome: RaiseNoAnswer, Err: core.ErrReplyTimeout}
+	hold.MarkFiltered(hold.TakeTicket(), []uint32{5}, false)
+	hold.ReleaseWaiting(nil, true)
+	if !hold.HasPendingWaitingLinks(true) {
+		t.Fatal("HasPendingWaitingLinks(true) = false after RaiseNoAnswer")
+	}
+
+	// RaiseRefused marks terminalDown and clears HasPendingWaitingLinks.
+	outcome = RaiseResult{Outcome: RaiseRefused, Err: errTestVPPAdminRefused}
+	hold.ReleaseWaiting(nil, true)
+	if hold.HasPendingWaitingLinks(true) {
+		t.Fatal("HasPendingWaitingLinks(true) stayed true after RaiseRefused")
+	}
+
+	// NotifyRulesRefused also clears HasPendingWaitingLinks for newly waiting links.
+	hold.OnCreated(6)
+	hold.RequestUp(WaitingLink{SwIfIndex: 6, Name: "eth1", Owner: owner})
+	if !hold.HasPendingWaitingLinks(true) {
+		t.Fatal("HasPendingWaitingLinks(true) = false for waiting link 6")
+	}
+	hold.NotifyRulesRefused()
+	if hold.HasPendingWaitingLinks(true) {
+		t.Fatal("HasPendingWaitingLinks(true) stayed true after NotifyRulesRefused")
+	}
+
+	// Clean raise removes link 6 and leaves HasPendingWaitingLinks false.
+	outcome = RaiseResult{Outcome: RaiseUp}
+	hold.MarkFiltered(hold.TakeTicket(), []uint32{6}, false)
+	hold.ReleaseWaiting(nil, true)
+	if hold.HasPendingWaitingLinks(true) {
+		t.Fatal("HasPendingWaitingLinks(true) = true after clean raise")
+	}
+}
