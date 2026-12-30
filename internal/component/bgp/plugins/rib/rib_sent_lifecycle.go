@@ -48,10 +48,50 @@ func receivedOwnerKey(fam family.Family, raw []byte, addPath bool, message uint6
 	return receivedOwner{key: key, message: message, addPath: addPath}, ok
 }
 
+// path is the received path that owner names, without its revision.
+func (owner receivedOwner) path() receivedOwner {
+	owner.message = 0
+	return owner
+}
+
 // removedReceivedOwners is an operation-local index, never a retained inventory.
 // Its zero value selects nothing. Callers MUST collect it before removing the
 // received entries and while holding peerMu.
-type removedReceivedOwners map[family.Family]map[receivedOwner]struct{}
+type removedReceivedOwners map[family.Family]removedReceivedPaths
+
+// removedReceivedPaths holds, for each path (receivedOwner.path) that one operation
+// took from a source, the received message it held. The store of a source keeps one
+// revision of a path, so a path has one message here.
+type removedReceivedPaths map[receivedOwner]uint64
+
+// names reports whether sent was built from exactly a removed revision.
+func (paths removedReceivedPaths) names(sent receivedOwner) bool {
+	message, removed := paths[sent.path()]
+	if !removed {
+		return false
+	}
+	return message == sent.message
+}
+
+// ended reports whether the source has nothing left behind sent: its path was
+// removed, and sent holds the removed revision or an older one. A destination keeps
+// an older one when the source replaced the route and its session ended before Ze
+// had sent the change. Message IDs grow in receipt order over all sessions, so a
+// copy of a newer revision stays, whichever connection received it. A copy without a
+// recorded message has no place in that order, and ends with an equal one alone.
+// RFC 4271 Section 9.2: "All newly installed routes and all newly unfeasible
+// routes for which there is no replacement route SHALL be advertised to its
+// peers by means of an UPDATE message."
+func (paths removedReceivedPaths) ended(sent receivedOwner) bool {
+	if sent.message == 0 {
+		return paths.names(sent)
+	}
+	message, removed := paths[sent.path()]
+	if !removed {
+		return false
+	}
+	return sent.message <= message
+}
 
 func (removed *removedReceivedOwners) add(fam family.Family, raw []byte, addPath bool, message uint64) {
 	owner, ok := receivedOwnerKey(fam, raw, addPath, message)
@@ -61,12 +101,12 @@ func (removed *removedReceivedOwners) add(fam family.Family, raw []byte, addPath
 	if *removed == nil {
 		*removed = make(removedReceivedOwners)
 	}
-	owners := (*removed)[fam]
-	if owners == nil {
-		owners = make(map[receivedOwner]struct{})
-		(*removed)[fam] = owners
+	paths := (*removed)[fam]
+	if paths == nil {
+		paths = make(removedReceivedPaths)
+		(*removed)[fam] = paths
 	}
-	owners[owner] = struct{}{}
+	paths[owner.path()] = message
 }
 
 // sentReceivedOwner translates egress framing back to the existing ingress
@@ -105,9 +145,10 @@ func (r *RIBManager) selectedWorkerOwnsSentLocked(destination uint64, entry *rib
 	return r.selectedDispatch.serves(destination, selectedDestinationID{peer: address, session: entry.DestinationSession})
 }
 
-// withdrawRemovedSentLocked withdraws only the received owners this operation
-// removed. A fresh received revision can precede both forwarding and sent
-// projection; absence of an old revision alone is not a purge instruction.
+// withdrawRemovedSentLocked withdraws the copies of the received paths that this
+// operation removed, a copy of an older revision included (removedReceivedPaths.ended).
+// A fresh received revision can precede both forwarding and sent projection; absence
+// of an old revision alone is not a purge instruction.
 // Caller MUST hold peerMu and MUST dispatch returned writes after unlocking.
 func (r *RIBManager) withdrawRemovedSentLocked(source uint64, removed removedReceivedOwners) []sentLifecycleWrite {
 	r.fenceSentLifecycleLocked(source)
@@ -124,7 +165,7 @@ func (r *RIBManager) withdrawRemovedSentLocked(source uint64, removed removedRec
 				if !ok {
 					return false, false
 				}
-				if _, gone := owners[owner]; !gone {
+				if !owners.ended(owner) {
 					return false, false
 				}
 				if r.selectedWorkerOwnsSentLocked(destination, entry) {

@@ -318,8 +318,18 @@ func (r *RIBManager) markPhysicalSourceCommand(_ string, args []string) (string,
 	if selected != nil {
 		filterFam = *selected
 	}
-	r.ribOut.UpdateAll(filterFam, func(_ uint64, _ family.Family, _ ribOutKey, entry *ribOutEntry) (bool, bool) {
-		if !source.matchesSent(entry) {
+	r.ribOut.UpdateAll(filterFam, func(_ uint64, fam family.Family, key ribOutKey, entry *ribOutEntry) (bool, bool) {
+		if source.matchesSent(entry) {
+			entry.StaleLevel = level
+			return true, false
+		}
+		// RFC 9494 Section 4.3: "The route SHOULD NOT be advertised to any neighbor from which the Long-Lived Graceful Restart Capability has not been received."
+		// The level of a copy is what withholds it. A copy behind source can carry the
+		// marks of the long-lived period in which it was sent, so it is never lowered.
+		if !r.sentBehindSourceLocked(source, fam, key, entry) {
+			return false, false
+		}
+		if entry.StaleLevel >= level {
 			return false, false
 		}
 		entry.StaleLevel = level
@@ -453,9 +463,13 @@ func (r *RIBManager) attachPhysicalSourceCommunityCommand(_ string, args []strin
 		})
 	}
 	// The sent inventory carries its own original physical provenance.
-	r.ribOut.UpdateAll(selected, func(_ uint64, _ family.Family, _ ribOutKey, entry *ribOutEntry) (bool, bool) {
+	r.ribOut.UpdateAll(selected, func(_ uint64, fam family.Family, key ribOutKey, entry *ribOutEntry) (bool, bool) {
 		if !source.matchesSent(entry) {
-			return false, false
+			// RFC 9494 Section 4.2: "The helper router MUST attach the LLGR_STALE community to the stale routes being retained."
+			// The copy stands for the route that source holds, in an earlier version.
+			if !r.sentBehindSourceLocked(source, fam, key, entry) {
+				return false, false
+			}
 		}
 		if entry.StaleLevel == storage.StaleLevelFresh {
 			return false, false

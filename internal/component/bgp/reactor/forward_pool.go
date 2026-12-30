@@ -188,10 +188,11 @@ type fwdItem struct {
 	// policyRemovals are at most two source-owned children written before this
 	// item's effective output. They never nest or own a queue/cache completion.
 	policyRemovals []fwdPolicyRemoval
-	// endedPaths are the routes that an UPDATE withdrew, for an item that carries no
-	// body because the UPDATE's source session had ended (withdrawAfterSourceEnd).
-	// The items of all clients share the slice, so nothing may change it.
-	endedPaths           []withdrawnPath
+	// endedPaths are the routes that an UPDATE withdrew or announced, for an item that
+	// carries no body because the UPDATE's source session had ended
+	// (withdrawAfterSourceEnd). The items of all clients share the slice, so nothing
+	// may change it.
+	endedPaths           []endedPath
 	writeBody            int    // Original body ordinal, before final ownership filtering
 	expectedMessage      uint64 // Exact sent receipt for replay/cleanup, never ordinary withdrawal
 	initialReplay        uint64 // Exact peer-up Session receipt
@@ -545,8 +546,9 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 					}
 					continue
 				}
-				// Nothing else names the routes that this item withdraws, so the end
-				// of its source does not drop them with its announcements.
+				// The announcements of this item are refused. Nothing else names the
+				// routes that it withdraws or replaces at this client, so the end of
+				// its source does not drop those.
 				if err := session.writeEndedWithdrawals(item); err != nil {
 					reportForwardWorkerWriteFailure(session, peer, item.originated, err)
 					failRecoveryWrites(items, session, err)
@@ -1556,8 +1558,9 @@ func (fp *fwdPool) dispatchOverflow(key fwdKey, item *fwdItem) bool {
 
 	// Acquire overflow MixedBufMux handle if available and not denied.
 	// Skip for sentinel items (peer == nil) — they carry no route data
-	// and should not consume pool capacity meant for real updates.
-	if fp.overflowMux != nil && item.peer != nil && !denied {
+	// and should not consume pool capacity meant for real updates. The same holds
+	// for an item that only names the routes of an ended session (endedPaths).
+	if fp.overflowMux != nil && item.peer != nil && item.endedPaths == nil && !denied {
 		// Determine buffer size from the destination peer's Outgoing Peer Pool.
 		// Default to 4K (standard) if no pool is registered.
 		bufSize := message.MaxMsgLen

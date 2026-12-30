@@ -1095,10 +1095,29 @@ GR/LLGR EOR purge, expiry and NO_LLGR deletion select and remove received paths
 under the same `PeerRIB` storage lock used by received inserts. `peerMu` alone
 does not exclude those inserts. A callback records only successfully removed
 owners while that storage lock is held; it does not dispatch or reacquire the
-storage lock. Sent cleanup matches only those owners: semantic identity,
-received ADD-PATH presence and identifier, and received
-generation. The identifier cannot be discarded: one UPDATE can announce several
-paths for the same prefix, and one can refresh before another is purged.
+storage lock. Sent cleanup matches only those owners: semantic identity, and
+received ADD-PATH presence and identifier. The identifier cannot be discarded: one
+UPDATE can announce several paths for the same prefix, and one can refresh before
+another is purged. Which revision of such a path a sent copy holds decides the rest
+(`removedReceivedPaths.ended`):
+
+| The sent copy holds | Cleanup |
+|---------------------|---------|
+| The removed revision | Withdraws it |
+| An older revision, from the same connection or an earlier one of that peer | Withdraws it. The source replaced that revision, and its session ended before the destination was sent the change |
+| A newer revision | Leaves it, whichever connection received it |
+| No recorded message | Withdraws it when the removed route has none either, and leaves it otherwise |
+| No recorded connection, for the `source` commands | Leaves it |
+
+Message IDs grow in receipt order over all sessions, so they order the revisions of
+two connections. The withdrawal carries the receipt of the copy as it was sent. The
+final writer refuses it when the destination was sent something else since. Pending
+desired entries and replay transactions need no such order: the arrival of the newer
+revision already ended them.
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_lifecycle.go -- removedReceivedPaths.ended -->
+<!-- source: internal/component/bgp/plugins/rib/rib_source_mutation.go -- matchesSentThrough, withdrawPhysicalRemovedSentLocked -->
+<!-- test: internal/component/bgp/plugins/rib/rib_source_auxiliary_test.go TestRemovedPathTakesOlderSentCopy -->
+
 The temporary index dies with the operation; it is not a second lifecycle store.
 Labeled received CIDR keys and sent native keys are normalized for comparison.
 

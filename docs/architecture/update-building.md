@@ -973,7 +973,8 @@ table's route-decision debt. Queued forwards still drain separately.
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- owesWithdrawal -->
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- run, decide -->
 <!-- source: internal/component/bgp/reactor/peer_sync_owed.go -- syncOwed, routeDecisionOwed -->
-<!-- source: internal/component/bgp/reactor/ended_source_withdrawal.go -- withdrawAfterSourceEnd, withdrawnPathsOf, endedWithdrawals, writeEndedWithdrawals -->
+<!-- source: internal/component/bgp/reactor/ended_source_withdrawal.go -- withdrawAfterSourceEnd, endedPathsOf, endedWithdrawals, writeEndedWithdrawals -->
+<!-- test: internal/component/bgp/reactor/ended_source_replaced_test.go TestReplacedRouteOfAnEndedSessionIsElected, TestReplacedRouteStaysAtAnAddPathClient, TestRouteSentAgainBeforeTheNextLossStays, TestReplacedRouteLeavesWhatTheClientWasSentSince, TestReplacedRouteMovesTheQuestionOfAnOwedPrefix -->
 <!-- source: internal/component/bgp/reactor/retained_cleanup.go -- slotWithdrawalLimit, retireRetained, writeSlotWithdrawals -->
 <!-- test: internal/component/bgp/reactor/ended_source_rails_test.go TestQueuedWithdrawalOutlivesTheSessionOfItsSource, TestLateWithdrawalReadsEachForm, TestSlowClientDelaysNoLateWithdrawal, TestSlowClientCostsNoOtherClientItsSession, TestBoundWithdrawalOutlivesTheSessionOfItsSource -->
 <!-- test: internal/component/bgp/reactor/ended_source_withdrawal_test.go TestWithdrawalOutlivesTheSessionOfItsSource, TestLateWithdrawalLeavesOtherRoutes -->
@@ -992,11 +993,27 @@ waiter. A departure names only what its source still offered. A source can
 withdraw a route and close its session before a forwarder passes the withdrawal
 on. The engine then still applies the withdrawals of that UPDATE, and refuses its
 announcements (`withdrawAfterSourceEnd`). It takes back only a slot that this
-source filled before the UPDATE, on that session or an older one. A route that the
-same UPDATE also announces stays, because the source's departure names it (RFC 4271
-Section 4.3). The final writer
+source filled before the UPDATE, on that session or an older one. The final writer
 owes the slot to the election, or sends the withdrawal when no process answers
-elections. A forward that already waited in the queue of a destination, or that its
+elections. A route that the UPDATE announces, also when it withdraws it too (RFC 4271
+Section 4.3), replaced the version that a destination holds, and no departure names it
+while Graceful Restart retains it. The older version is not always wrong: a source that
+came back sends its whole table again, mostly unchanged. Only the RIB can tell, so
+only an election replaces it:
+
+| Destination | An older version of an announced route |
+|-------------|----------------------------------------|
+| Without ADD-PATH, an election runs | Owed to the election, which sends the retained version under its lease, another route, or the withdrawal. The round waits for the end of the source's session to be delivered, as described below |
+| Without ADD-PATH, no process answers elections for that source | Stays. Nothing here knows whether another route takes the slot |
+| With ADD-PATH, also under a PATHS-LIMIT | Stays. No election compares this path with the retained version, and a withdrawal would take away a path that Ze can still retain |
+
+A slot that stays is settled later: by the departure of the source when no forwarder
+retains the route, by the source's next announcement or withdrawal of it, or by the
+purge of `bgp-rib` that ends the retention.
+
+A version that the UPDATE itself or a later one put in the slot stays. When the key
+is owed already, its epoch moves, so a round that asked the RIB before it applied the
+UPDATE does not settle it. A forward that already waited in the queue of a destination, or that its
 worker was writing when the source ended, is treated in the same way
 (`Session.writeEndedWithdrawals`). These withdrawals always go through the queue of
 each destination, behind the forwards that wait there, so the request that caused

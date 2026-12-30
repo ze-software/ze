@@ -392,6 +392,24 @@ filters each time it chooses for a client.
 <!-- source: internal/component/bgp/reactor/retained_cleanup.go -- retireRetainedAtProcessEnd -->
 <!-- source: internal/component/bgp/reactor/filter_allowance.go -- filterAllowance -->
 
+#### A neighbor changes a route and is lost at once
+
+A neighbor can change a route and lose its session before Ze has sent the change to
+every client, for example to one that reads slowly. Ze retains the changed route. For
+a client of `bgp-rs` or `bgp-rr` that still holds the earlier version:
+
+| Client | What happens |
+|--------|--------------|
+| Without ADD-PATH | It is sent the retained route, once every plugin has handled the loss. It is sent another neighbor's route when that one is better, or the withdrawal when export policy permits none |
+| With ADD-PATH | It keeps the path as it was sent, with the earlier attributes, also when the long-lived period starts. That lasts until the neighbor is back and announces or withdraws the route, or until the retention ends |
+
+When the retention ends and the neighbor did not send the route again, the client
+loses it, whichever version it was sent.
+<!-- source: internal/component/bgp/reactor/ended_source_withdrawal.go -- endedWithdrawals -->
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_lifecycle.go -- removedReceivedPaths.ended -->
+<!-- test: internal/component/bgp/reactor/refused_forward_retained_test.go TestChangeRefusedAtTheLossReachesTheClient -->
+<!-- test: internal/component/bgp/reactor/ended_source_replaced_test.go TestReplacedRouteStaysAtAnAddPathClient, TestRouteSentAgainBeforeTheNextLossStays -->
+
 ### Restart Timer Expiry
 
 Without LLGR, Ze releases the peer's retained routes when the received
@@ -844,7 +862,8 @@ EOR and expiry withdraw only the stale received paths they remove. A refreshed
 path is not withdrawn merely because its new UPDATE has reached the received RIB
 before route-server forwarding or sent-event delivery catches up. Received
 ADD-PATH identifiers, including zero, distinguish paths even when one UPDATE
-originally advertised them together. Cleanup still carries the old destination
+originally advertised them together. A neighbor that was sent only an earlier version
+of a removed path loses that version too. Cleanup still carries the old destination
 advertisement's receipt, so it cannot remove a newer advertisement from the same
 source or another source. Received-state deletion alone is not proof of delivery
 to the destination; the final wire checks remain separate.

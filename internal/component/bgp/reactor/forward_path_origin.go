@@ -19,8 +19,9 @@ type fwdPathSource struct {
 }
 
 // fwdPathOrigin is the immutable origin of one received generation, not the
-// cache/replay ID or a current Session. Only newFwdPathOrigin constructs runtime
-// values. Its zero value is invalid; callers MUST propagate constructor failure.
+// cache/replay ID or a current Session. Only newFwdPathOrigin and, for a release,
+// releaseFwdPathOrigin construct runtime values. Its zero value is invalid; callers
+// MUST propagate constructor failure.
 // The monotonic physical birth and ingress IDs already exist; no history is kept.
 type fwdPathOrigin struct {
 	source       fwdPathSource
@@ -68,6 +69,24 @@ func newFwdPathOrigin(update *ReceivedUpdate) (fwdPathOrigin, error) {
 		return fwdPathOrigin{}, errors.New("path identifier origin: receipt belongs to another source")
 	}
 	return fwdPathOrigin{source: fwdPathSource{sourceID: record.facts.source.srcID, peerOwner: record.facts.peerOwner}, instance: record.facts.source.info.peer.networkInstance(), connectionID: record.facts.connectionID, messageID: messageID}, nil
+}
+
+// releaseFwdPathOrigin is newFwdPathOrigin for the release of the identifiers that
+// update, a withdrawal, no longer needs. The receipt of a session goes soon after its
+// end, often before the withdrawal leaves the recent-update cache, so its absence is
+// no failure then. The origin it answers for an ended session names no connection,
+// and releasedBy compares the message alone. A receipt missing for a session that is
+// up stays an error. The origin of an ended session MUST NOT generate an identifier.
+func releaseFwdPathOrigin(update *ReceivedUpdate) (fwdPathOrigin, error) {
+	origin, err := newFwdPathOrigin(update)
+	if !errors.Is(err, errFwdPathOriginReleased) {
+		return origin, err
+	}
+	if forwardSourceCurrent(update.receivedPeer, update.receivedGeneration) {
+		return fwdPathOrigin{}, err
+	}
+	return fwdPathOrigin{source: fwdPathSource{sourceID: update.WireUpdate.SourceID(), peerOwner: update.SourceOwner},
+		messageID: update.sourceMessageID()}, nil
 }
 
 // errFwdPathOriginIncomplete marks a Path Identifier rewrite that met an
@@ -172,7 +191,22 @@ func (mapping fwdPathMapping) withOrigin(origin fwdPathOrigin) fwdPathMapping {
 // releasedBy admits only a withdrawal at least as new as this mapping. A
 // reconnect takes ownership away from an old retained withdrawal; a newer
 // withdrawal can retire an obsolete mapping once its original presence is gone.
+//
+// An origin without a connection is that of an ended session (releaseFwdPathOrigin).
+// Message IDs are process-wide and grow, so the message alone then says whether a
+// later announcement, on that session or on a newer one, uses the mapping. Message
+// zero names no generation (an unversioned replay), so it proves neither side older
+// and the mapping stays.
 func (mapping fwdPathMapping) releasedBy(origin fwdPathOrigin) bool {
+	if origin.connectionID == 0 {
+		if origin.messageID == 0 {
+			return false
+		}
+		if mapping.origin.messageID == 0 {
+			return false
+		}
+		return mapping.origin.messageID <= origin.messageID
+	}
 	if origin.connectionID < mapping.origin.connectionID {
 		return false
 	}

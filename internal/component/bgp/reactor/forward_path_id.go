@@ -587,6 +587,11 @@ func fwdPatchPathIDs(data []byte, fam family.Family, memo *fwdPathIDMemo, withdr
 // (releaseSource). So an UPDATE from a session that negotiated ADD-PATH for
 // nothing costs one context-registry read and returns.
 //
+// The session that sent update can have ended, and its receipt with it. That is no
+// defect, and the identifiers are freed as for a session that is up
+// (releaseFwdPathOrigin). The identifier of a path that a later session announced
+// again stays.
+//
 // Cache eviction may hold cache.mu. Receipt lookup is a leaf read; presence
 // callbacks (including remote RPC) run outside fwdPathIDs.mu. A transient
 // compare-release claim admits deletion only if no allocation/reuse intervened.
@@ -621,7 +626,7 @@ func fwdReleaseWithdrawnPathIDs(update *ReceivedUpdate) {
 			return
 		}
 	}
-	origin, err := newFwdPathOrigin(update)
+	origin, err := releaseFwdPathOrigin(update)
 	if err != nil {
 		reportForwardPathOriginFailure(update.SourcePeerStr, err)
 		return

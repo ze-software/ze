@@ -149,6 +149,146 @@ func TestGRSourceAuxiliaryOutputOwnsOriginalLease(t *testing.T) {
 	}
 }
 
+// TestRemovedPathTakesOlderSentCopy ends the retention of a route whose last change
+// one destination was not sent.
+//
+// VALIDATES: the destination that was sent an older version of the removed path loses
+// it, also when an earlier connection of the peer received that version. A copy of a
+// newer version stays, and so do the copies of other paths and of other peers.
+// PREVENTS: a destination left on a dead route, with nothing in Ze to remove it.
+// MUTATION: removedReceivedPaths.ended answers names; the older copies then stay.
+// MUTATION: matchesSentThrough asks for the same connection; the copy that the earlier
+// connection received then stays after both source commands and the expiry.
+// MUTATION: ended answers true for each removed path; the newer copy is then withdrawn.
+func TestRemovedPathTakesOlderSentCopy(t *testing.T) {
+	const source, other, destination, session = uint64(1290), uint64(1291), uint64(2290), uint64(94)
+	address := netip.MustParseAddr("192.0.2.236")
+	for _, jsonRail := range []bool{false, true} {
+		for _, operation := range []string{"purge-stale", "release-routes", "expiry", "operator purge"} {
+			for _, tc := range []struct {
+				name             string
+				connection, sent uint64 // The connection and the received message of the sent copy.
+				withdrawn        bool
+			}{
+				{"the removed version", 42, 9292, true},
+				{"an older version of the same connection", 42, 9291, true},
+				{"an older version of an earlier connection", 41, 9290, true},
+				{"a newer version of the next connection", 43, 9293, false},
+			} {
+				t.Run(strconv.FormatBool(jsonRail)+"/"+operation+"/"+tc.name, func(t *testing.T) {
+					var mu sync.Mutex
+					var receipts []any
+					r, _ := sourceLeaseTestRIBWithOutput(t, true, true, func(input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+						mu.Lock()
+						defer mu.Unlock()
+						receipts = append(receipts, input.Meta[bgptypes.SentOwnerMessageMeta])
+						return &rpc.UpdateRouteOutput{Withdrawn: 1}, nil
+					})
+					t.Cleanup(r.ribOut.ReleaseAll)
+					// The store holds message 9292 of connection 42 for 80.0.0.0/8.
+					grSourceCommandRoute(t, r, address, source, 42, 8292, 80, nil)
+					grSourceCommandRoute(t, r, address, other, 51, 8295, 80, nil)
+					r.peerMeta[source] = &peerMetadata{Address: address, ConnectionID: 42, Session: 8292}
+					grSourceCommandRun(t, r, "retain-routes", source, 42, "on-down", "families", "ipv4/unicast")
+					grSourceCommandRun(t, r, "mark-stale", source, 42, "restart-time", "120")
+					grAuxSent(t, r, jsonRail, destination, session, source, tc.connection, tc.sent, 180, 80)
+					grAuxSent(t, r, jsonRail, destination+1, session, other, 51, 9295, 181, 80)
+					grAuxSent(t, r, jsonRail, destination, session, source, 42, 9289, 182, 81) // Its path was not removed.
+
+					switch operation {
+					case "expiry":
+						r.autoExpireStale(source, r.grState[source])
+					case "operator purge":
+						// The two peers share the address, and the route of the other one is fresh.
+						status, _, err := r.handleCommand("request bgp rib purge-stale", "*", []string{address.String()})
+						require.NoError(t, err)
+						require.Equal(t, statusDone, status)
+					default:
+						grSourceCommandRun(t, r, operation, source, 42)
+					}
+
+					route := ribOutKey{Prefix: netip.MustParsePrefix("80.0.0.0/8")}
+					mu.Lock()
+					defer mu.Unlock()
+					if tc.withdrawn {
+						require.Equal(t, []any{"180"}, receipts, "the withdrawal names the copy the destination was sent")
+						require.NotContains(t, testRibOutFamilySnapshot(&r.ribOut, destination, family.IPv4Unicast), route)
+					} else {
+						require.Empty(t, receipts)
+						require.Contains(t, testRibOutFamilySnapshot(&r.ribOut, destination, family.IPv4Unicast), route)
+					}
+					require.Contains(t, testRibOutFamilySnapshot(&r.ribOut, destination+1, family.IPv4Unicast), route)
+					require.Contains(t, testRibOutFamilySnapshot(&r.ribOut, destination, family.IPv4Unicast),
+						ribOutKey{Prefix: netip.MustParsePrefix("81.0.0.0/8")})
+				})
+			}
+		}
+	}
+}
+
+// TestCleanupWithoutRoutesIsNotRefused purges a lost connection that holds no
+// received route any more, while a destination still holds a copy of one.
+//
+// VALIDATES: the purge at the End-of-RIB succeeds when the returned peer sent its
+// routes again, the last route of the lost connection released its lease, and the sent
+// event of the new version still waits. It also succeeds for a connection that
+// delivered nothing, beside an earlier one that is still retained. The copies stay.
+// PREVENTS: "Original auxiliary output has no pending source lease" at an End-of-RIB,
+// which leaves the cleanup of bgp-gr reported as failed.
+// MUTATION: physicalSentOutputReadyLocked asks no physicalSourceHasRoutesLocked; both
+// purges are then refused.
+func TestCleanupWithoutRoutesIsNotRefused(t *testing.T) {
+	const source, destination, session = uint64(1292), uint64(2292), uint64(95)
+	address := netip.MustParseAddr("192.0.2.237")
+	route := ribOutKey{Prefix: netip.MustParsePrefix("80.0.0.0/8")}
+	lost := ribPhysicalSource{owner: source, connection: 42}
+	fixture := func(t *testing.T) (*RIBManager, *sourceLeaseCalls) {
+		t.Helper()
+		r, calls := sourceLeaseTestRIBWithOutput(t, true, true, func(rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+			return nil, errors.New("the purge of a connection without routes wrote to a destination")
+		})
+		t.Cleanup(r.ribOut.ReleaseAll)
+		return r, calls
+	}
+	for _, jsonRail := range []bool{false, true} {
+		t.Run(strconv.FormatBool(jsonRail)+"/the peer sent its route again", func(t *testing.T) {
+			r, calls := fixture(t)
+			grSourceCommandRoute(t, r, address, source, 42, 8292, 80, nil)
+			grSourceCommandRun(t, r, "retain-routes", source, 42, "on-down", "families", "ipv4/unicast")
+			grSourceCommandRun(t, r, "mark-stale", source, 42, "restart-time", "120")
+			grAuxSent(t, r, jsonRail, destination, session, source, 42, 9292, 180, 80)
+			grSourceCommandRoute(t, r, address, source, 43, 8293, 80, nil)
+			require.NoError(t, r.sourceLeases.settle(t.Context()))
+			require.Equal(t, 1, calls.count(rpc.SourceLeaseRelease, 8292), "control: the replaced route released the lease")
+			require.Empty(t, r.sourceLeases.receiptsForPhysical(lost))
+
+			grSourceCommandRun(t, r, "purge-stale", source, 42, "family", "ipv4/unicast")
+
+			fresh := grSourceCommandRead(t, r, source, 80)
+			require.Equal(t, uint64(43), fresh.SourceConnectionID())
+			require.Contains(t, testRibOutFamilySnapshot(&r.ribOut, destination, family.IPv4Unicast), route)
+			require.Zero(t, calls.count(rpc.SourceLeaseRelease, 8293))
+		})
+		t.Run(strconv.FormatBool(jsonRail)+"/an earlier connection is still retained", func(t *testing.T) {
+			r, calls := fixture(t)
+			grSourceCommandRoute(t, r, address, source, 41, 8291, 80, nil)
+			grSourceCommandRun(t, r, "retain-routes", source, 41, "on-down", "families", "ipv4/unicast")
+			grSourceCommandRun(t, r, "mark-stale", source, 41, "restart-time", "120")
+			grAuxSent(t, r, jsonRail, destination, session, source, 41, 9291, 180, 80)
+			r.peerMeta[source] = &peerMetadata{Address: address, ConnectionID: 42, Session: 8292}
+			grSourceCommandRun(t, r, "retain-routes", source, 42, "on-down", "families", "ipv4/unicast")
+			require.Empty(t, r.sourceLeases.receiptsForPhysical(lost), "control: the second connection delivered nothing")
+
+			grSourceCommandRun(t, r, "purge-stale", source, 42, "family", "ipv4/unicast")
+
+			retained := grSourceCommandRead(t, r, source, 80)
+			require.Equal(t, uint64(41), retained.SourceConnectionID())
+			require.Contains(t, testRibOutFamilySnapshot(&r.ribOut, destination, family.IPv4Unicast), route)
+			require.Zero(t, calls.count(rpc.SourceLeaseRelease, 8291))
+		})
+	}
+}
+
 // grAuxSent publishes a real SENT event through the native or full-JSON
 // constructor. No current destination metadata supplies its captured session.
 func grAuxSent(t *testing.T, r *RIBManager, jsonRail bool, destination, session, source, connection, receipt, message uint64, prefix byte) {

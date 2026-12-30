@@ -336,7 +336,9 @@ Three losses stay silent:
 Live cache entries and reconstructed stored-route replays retain their dispatch
 peer and session generation. Source removal or re-establishment invalidates
 queued dispatch, and destination workers check that generation before writing.
-A worker refuses the announcements of such an item and still writes its withdrawals
+A worker refuses the announcements of such an item. It still writes its withdrawals,
+and at a client without ADD-PATH it leaves an earlier version of an announced route
+to an election
 ([Shared ownership admission](../update-building.md#shared-ownership-admission)).
 Stored replay resolves the **current** dispatch generation; it deliberately does
 not reuse the session generation of GR-retained route bytes.
@@ -520,9 +522,12 @@ The owner retains stable source-peer identity and received ADD-PATH presence/ID.
 Ordinary withdrawals do not compare the advertisement's message or session
 generation, so a current session can withdraw a GR-retained path. Queued work
 still checks its captured source generation and destination Session under
-`writeMu`. The withdrawals of an ended source session are the exception: they
-apply to a route of that session or an older one, and spare a newer one
-(`endedWithdrawals`).
+`writeMu`. An UPDATE of an ended source session is the exception. It applies to a
+route of that session or an older one, and spares a newer one
+(`endedWithdrawals`): what it withdraws is taken back. The earlier version of a route
+that it announces goes to an election at a client without ADD-PATH, and stays at a
+client with it
+([Shared ownership admission](../update-building.md#shared-ownership-admission)).
 
 Producers preserve path provenance before stripping or regenerating identifiers.
 An ordinary unframed path reuses `fwdItem`'s source fields; transformations that
@@ -865,6 +870,17 @@ held across a validation callback or RPC, and no completed claim/history remains
 Unknown original receipt provenance refuses identifier work with a bounded
 `doctor-bgp-forward-path-origin` event and a recovery command. It never borrows
 a current Session or reconstructs ownership from an address.
+
+The receipt of a session goes soon after its end, and a withdrawal can stay in the
+recent-update cache for longer. Its eviction then frees the identifiers all the same,
+and raises no event (`releaseFwdPathOrigin`). The connection is no longer known, so
+the message ID alone decides: the mapping goes when its latest message is not above
+that of the withdrawal, and stays when a later session announced the path again.
+Message 0 names no generation, so a mapping of an unversioned replay stays, and a
+withdrawal without a message frees nothing. The validation question is the same as
+above. A receipt that is missing while its session is up is still reported.
+<!-- source: internal/component/bgp/reactor/forward_path_origin.go -- releaseFwdPathOrigin, releasedBy -->
+<!-- test: internal/component/bgp/reactor/path_id_release_ended_source_test.go TestWithdrawalEvictedAfterItsSourceEnded, TestEndedWithdrawalComparesMessagesAlone -->
 <!-- source: internal/component/bgp/reactor/forward_path_origin.go -- newFwdPathOrigin, withOrigin, releasedBy -->
 <!-- source: internal/component/bgp/reactor/forward_path_origin_diagnostic.go -- reportForwardPathOriginFailure -->
 <!-- test: internal/component/bgp/reactor/forward_path_mapping_connection_test.go TestForwardPathMappingRetainedCacheEvictionKeepsFreshConnection -->

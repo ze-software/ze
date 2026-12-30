@@ -1473,8 +1473,7 @@ func (r *RIBManager) markRetiredStagesForRemovedLocked(source uint64, removed re
 		if !ok {
 			return false
 		}
-		_, gone := owners[orig]
-		return gone
+		return owners.names(orig)
 	})
 }
 
@@ -1495,8 +1494,7 @@ func (r *RIBManager) markRetiredStagesForPhysicalRemovedLocked(source ribPhysica
 		if !ok {
 			return false
 		}
-		_, gone := owners[orig]
-		return gone
+		return owners.names(orig)
 	})
 }
 

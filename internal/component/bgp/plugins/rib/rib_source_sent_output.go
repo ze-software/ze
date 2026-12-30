@@ -203,7 +203,7 @@ func (r *RIBManager) joinPhysicalSentAttempt(ctx context.Context, input rpc.Upda
 	}
 	result, err := r.sendUpdateRouteRequestResult(ctx, input)
 	if classifyRetiredSession(input.DestinationSession, result, err) != nil {
-		return nil // The destination's Session took the route with it.
+		return nil //nolint:nilerr // The destination's Session took the route with it.
 	}
 	if err != nil {
 		return err
@@ -227,11 +227,21 @@ func joinPhysicalSentOutputs(ctx context.Context, r *RIBManager, outputs []*ribS
 
 // physicalSentOutputReadyLocked refuses before input mutation when an existing
 // SENT receipt has no original destination session. Current metadata is never a
-// substitute. Caller MUST hold peerMu; live source leases were captured outside.
+// substitute. It asks about every copy that withdrawPhysicalRemovedSentLocked can
+// take, those of an earlier connection included.
+//
+// A copy goes only with a route that source still holds. Without one the cleanup
+// removes nothing and writes nothing, so no copy can refuse it. That is common: the
+// peer returned and sent its routes again, the last route of source released its
+// lease, and the sent event of the new version still waits behind the cleanup.
+// Caller MUST hold peerMu; live source leases were captured outside.
 func (r *RIBManager) physicalSentOutputReadyLocked(source ribPhysicalSource, receipts []uint64) error {
+	if !r.physicalSourceHasRoutesLocked(source) {
+		return nil
+	}
 	var err error
 	r.ribOut.RangeAll(func(destination uint64, _ family.Family, _ ribOutKey, entry ribOutEntry) bool {
-		if !source.matchesSent(&entry) {
+		if !source.matchesSentThrough(&entry) {
 			return true
 		}
 		if r.selectedWorkerOwnsSentLocked(destination, &entry) {

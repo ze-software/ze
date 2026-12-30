@@ -75,10 +75,14 @@ var errAllDestinationsSuppressed = errors.New("all destinations suppressed by eg
 // The window is live, not theoretical: peers leave r.peers on dynamic teardown
 // (reactor_dynamic.go removeDynamicPeer), on API removal and on config reload
 // (reactor_peers.go doRemovePeer), while the UPDATEs they sent stay in the
-// recent-update cache for a plugin to forward. Such a route is about to be
-// withdrawn anyway, so sending it under the WRONG transform is strictly worse
-// than not sending it. That is true of an announcement alone. The withdrawals of
-// such an UPDATE still reach the clients (withdrawAfterSourceEnd).
+// recent-update cache for a plugin to forward. Sending such a route under the
+// WRONG transform is strictly worse than not sending it.
+//
+// The refusal does not settle the UPDATE (withdrawAfterSourceEnd). Its withdrawals
+// still reach the clients. Graceful Restart can retain the version of a route that
+// the UPDATE announces, so a client without ADD-PATH that holds an earlier one gets
+// an election: it sends the retained version with the facts of the session that
+// received it, or another route, or the withdrawal.
 var errForwardNoSource = routeSourceEnded("forward: source peer is not an established peer, refusing to forward")
 
 // AnnounceEOR sends an End-of-RIB marker for the given address family each

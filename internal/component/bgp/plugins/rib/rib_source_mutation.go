@@ -29,6 +29,54 @@ func (source ribPhysicalSource) matchesSent(entry *ribOutEntry) bool {
 	return entry.SourceConnectionID == source.connection
 }
 
+// matchesSentThrough is matchesSent for source and for every earlier connection of
+// the same peer. A route that source received can have replaced one whose copy a
+// destination still holds. An unrecorded connection matches nothing.
+func (source ribPhysicalSource) matchesSentThrough(entry *ribOutEntry) bool {
+	if entry.SourceOwner != source.owner {
+		return false
+	}
+	if entry.SourceConnectionID == 0 {
+		return false
+	}
+	return entry.SourceConnectionID <= source.connection
+}
+
+// sentBehindSourceLocked reports whether entry is a copy that an earlier connection
+// of the peer received, of a path whose later version source holds. A destination
+// keeps such a copy when the session of source ended before Ze had sent the later
+// version. The copy has no other owner: it takes the stale marks of the route that
+// source holds. A copy whose path an earlier connection still holds takes the marks
+// of that connection, and a copy of a newer version is not behind source. Caller
+// MUST hold peerMu.
+func (r *RIBManager) sentBehindSourceLocked(source ribPhysicalSource, fam family.Family, key ribOutKey, entry *ribOutEntry) bool {
+	if source.matchesSent(entry) {
+		return false
+	}
+	if !source.matchesSentThrough(entry) {
+		return false
+	}
+	if entry.SourceMessageID == 0 {
+		return false // No recorded message has a place in the order of versions.
+	}
+	received := r.bgpPeers[source.owner]
+	// refuse-by-default: guards markPhysicalSourceCommand -- a source with no received routes holds no later version, so no copy is behind it
+	if received == nil {
+		return false
+	}
+	var inline [4]storage.PrefixPath
+	paths, addPath, _ := sentSourcePaths(received, fam, key, entry, inline[:0])
+	behind := false
+	for i := range paths {
+		path := &paths[i]
+		if addPath == entry.SourceAddPath && path.PathID == entry.SourcePath && source.matchesReceived(&path.Entry) {
+			behind = entry.SourceMessageID <= path.Entry.MsgID
+		}
+		path.Release()
+	}
+	return behind
+}
+
 func (source ribPhysicalSource) ownsState(state *peerGRState) bool {
 	if state == nil {
 		return false
@@ -409,7 +457,9 @@ func (r *RIBManager) beginPhysicalRemoval(source ribPhysicalSource, selected *fa
 }
 
 // withdrawPhysicalRemovedSentLocked retains the original destination receipt
-// and additionally requires original received physical provenance. No new sent
+// and additionally requires original received physical provenance: the copy came
+// from this connection or from an earlier one of the same peer. A copy of a revision
+// older than the removed one goes too, as in withdrawRemovedSentLocked. No new sent
 // inventory is added. Caller MUST hold peerMu and later dispatch unlocked.
 func (r *RIBManager) withdrawPhysicalRemovedSentLocked(source ribPhysicalSource, removed removedReceivedOwners) []sentLifecycleWrite {
 	r.fenceSentLifecycleLocked(source.owner)
@@ -418,14 +468,14 @@ func (r *RIBManager) withdrawPhysicalRemovedSentLocked(source ribPhysicalSource,
 	r.ribOut.RangePeers(func(destination uint64) bool {
 		for fam, owners := range removed {
 			r.ribOut.UpdateFamily(destination, fam, func(key ribOutKey, entry *ribOutEntry) (bool, bool) {
-				if !source.matchesSent(entry) {
+				if !source.matchesSentThrough(entry) {
 					return false, false
 				}
 				original, known := sentReceivedOwner(fam, key, entry)
 				if !known {
 					return false, false
 				}
-				if _, gone := owners[original]; !gone {
+				if !owners.ended(original) {
 					return false, false
 				}
 				if r.selectedWorkerOwnsSentLocked(destination, entry) {

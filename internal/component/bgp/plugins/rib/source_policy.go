@@ -254,7 +254,7 @@ func (r *RIBManager) pinDeniedSentLocked(source uint64, denied removedReceivedOw
 				if !ok {
 					return false, false
 				}
-				if _, deny := owners[owner]; !deny {
+				if !owners.names(owner) {
 					return false, false
 				}
 				writes = append(writes, r.sentRemoval(destination, fam, key, entry))
@@ -389,7 +389,7 @@ func (r *RIBManager) restoreSentLocked(txn *sourcePolicyTxn, restored removedRec
 			kept = append(kept, s)
 			continue
 		}
-		if _, back := restored[s.fam][owner]; !back {
+		if !restored[s.fam].names(owner) {
 			kept = append(kept, s)
 			continue
 		}

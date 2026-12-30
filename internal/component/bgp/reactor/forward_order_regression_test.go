@@ -161,7 +161,13 @@ func TestForwardAIGPLiveGenerationEndsWithSourceSession(t *testing.T) {
 				f := newAIGPReplayFixture(t, func(items []fwdItem) {
 					for _, item := range items {
 						if item.sourceMessageID != 0 {
-							entered <- struct{}{}
+							// Several batches can carry a message: the forward that is refused
+							// because its source ended sends one that only names its routes.
+							// One signal is enough, and only the destination-worker cases read it.
+							select {
+							case entered <- struct{}{}:
+							default:
+							}
 							<-release
 							return
 						}

@@ -613,7 +613,7 @@ func (r *RIBManager) retirePendingRemovedLocked(source uint64, removed removedRe
 		if !ok {
 			continue
 		}
-		if _, gone := owners[orig]; gone {
+		if owners.names(orig) {
 			keys = append(keys, pk)
 		}
 	}
@@ -651,7 +651,7 @@ func (r *RIBManager) retirePendingPhysicalRemovedLocked(source ribPhysicalSource
 		if !ok {
 			continue
 		}
-		if _, gone := owners[orig]; gone {
+		if owners.names(orig) {
 			keys = append(keys, pk)
 		}
 	}
@@ -732,8 +732,9 @@ func (r *RIBManager) eachPendingOwnerLocked(owner uint64, fam family.Family, fn 
 }
 
 // eachPendingSourceLocked is eachPendingOwnerLocked for the entries that name
-// the exact original connection source, as matchesSent does for a sent copy.
-// Caller MUST hold peerMu.
+// the exact original connection source, as matchesSent does for a sent copy. No
+// entry is behind source (sentBehindSourceLocked): the arrival of a later version
+// drops the pending one (retirePendingSourceAffectedLocked). Caller MUST hold peerMu.
 func (r *RIBManager) eachPendingSourceLocked(source ribPhysicalSource, fam family.Family, fn func(*pendingDesiredEntry)) {
 	r.eachPendingOwnerLocked(source.owner, fam, func(entry *pendingDesiredEntry) {
 		asSent := entry.asRibOutEntry()
