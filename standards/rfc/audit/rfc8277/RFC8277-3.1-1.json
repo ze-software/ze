@@ -2,17 +2,17 @@
   "code": {
     "internal/component/bgp/plugins/rib/bestpath.go::SelectBest": "1a85108312068087",
     "internal/component/bgp/plugins/rib/bestpath_selection.go::selectBestCandidates": "a14c6115d5271b89",
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "dbb84631edd5f259",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "22670f0f4617011d",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChangeLocked": "6edcb5df187739ef",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::electRoute": "2fa9fb79f4a232e3",
     "internal/component/bgp/plugins/rib/rib_bestchange.go::routeIdentity": "3fe1794e12b4a68a",
     "internal/component/bgp/plugins/rib/rib_commands.go::gatherCandidatesLocked": "95223f66340c4eeb",
-    "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked": "3ef781171a1810be",
-    "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesLocked": "dd9f55709af6df5d",
-    "internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesForLocked": "8f262148ec6e25fc",
-    "internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesLocked": "f92d52cfb4df2c1e",
+    "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked": "89c2b3c6513e8d9b",
+    "internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesForLocked": "f74485f2b7306b82",
     "internal/component/bgp/plugins/rib/storage/familyrib_opaque.go::RouteKey": "ade35a4de934ef1d",
     "internal/core/bgp/nlri/nlrisplit/prefix_key.go::keyVPN": "88f5b8497f1f9e06"
   },
-  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 8277 Section 3.1: \"These two routes MUST be considered to be comparable, even if they specify different labels.\" Stale only because e78b5dc8b7 changed rib_bestchange.go::checkRouteBestChange: it now calls selectMultipathInto (bestpath.go), whose primary is still selectBestCandidates's winner over all gathered candidates, and records multipath siblings and unrecorded elections. Candidate gathering (gather*CandidatesLocked), routeIdentity, RouteKey and keyVPN are unchanged, so routes that differ only in label still share one election key and compete in one decision process. Tagged test bodies are unchanged. Verdict remains enforced; producer guard keys retained.",
+  "note": "Independent re-judgment against RFC 8277 Section 3.1. Read standards/rfc/full/rfc8277.txt Section 3.1 before checking summary, tests, and HEAD producers. All 5 tagged entries across 4 test files are unchanged and enforce comparability regardless of label across different sessions and across different ADD-PATH path identifiers on one session for both SAFI-4 and SAFI-128, plus label-swap invariance with one best-path record. Producer changes since prior audit: rib_bestchange.go::checkRouteBestChange now delegates to electRoute and checkRouteBestChangeLocked (both added to code map so the live election body stays guarded), which still compute one label-free key via parsePrevKey or routeIdentity and elect via selectMultipathInto / selectBestCandidates; gatherPrefixCandidatesForLocked and gatherKeyCandidatesForLocked only added VRF leak / VPN import gathering and next-hop loop logging without altering BGP peer path collection by prefix or label-stripped route key.",
   "requirement_sha": "688242e75d18672d",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc8277_addpath_comparable_test.go::TestRFC8277AddPathRoutesOnOneSessionAreComparable": "8c7edb2da7e59be5",
