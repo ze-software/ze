@@ -364,6 +364,7 @@ func TestRFC8522RandomParameterIgnored(t *testing.T) {
 		"/.well-known/looking-glass/v1/ping/192.0.2.1?random=",
 		"/.well-known/looking-glass/v1/ping/192.0.2.1?random=517A93B50",
 		"/.well-known/looking-glass/v1/ping/192.0.2.1?RANDOM=ignored;value|test",
+		"/.well-known/looking-glass/v1/ping/192.0.2.1?RANDOM=ignored%3Bvalue|test",
 	}
 	for _, target := range targets {
 		rec := rfc8522Request(t, srv, http.MethodGet, target)

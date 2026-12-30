@@ -1,11 +1,11 @@
 {
-  "note": "Re-audited against RFC 8522 Section 2.2 ('The server must ignore its value.' for query parameter random) and handler_rfc8522.go (parseRFC8522Query unconditionally skipping case \"random\") after commits 63f3a8c948 (checked baseData map assertion and rfc8522Data helper) and 7823db2e84. TestRFC8522RandomParameterIgnored compares empty, alphanumeric, and case-insensitive special-character random/RANDOM values against a baseline ping request, asserting HTTP 200, jsendSuccess, identical payload fields via reflect.DeepEqual, and exact \"show ping 192.0.2.1\" dispatch. {single-polarity: positive} holds.",
+  "note": "Re-audited against RFC 8522 Section 2.2 ('The server must ignore its value.' for random) and Section 2 (case-insensitive parameters). parseRFC8522Query (internal/component/lg/handler_rfc8522.go) lowercases query keys and skips case \"random\" without recording or forwarding it. TestRFC8522RandomParameterIgnored compares a baseline ping request against empty (?random=), RFC-example (?random=517A93B50), unescaped semicolon (?RANDOM=ignored;value|test, dropped by url.ParseQuery before parseRFC8522Query), and percent-encoded (?RANDOM=ignored%3Bvalue|test, which exercises case \"random\" with uppercase key and special characters) targets, asserting HTTP 200, strict JSend success, identical non-timing data fields via reflect.DeepEqual, and identical \"show ping 192.0.2.1\" dispatch. {single-polarity: positive} is honest per Section 2.2 because random has no invalid value or alternate behavior outside ignoring it.",
   "requirement_sha": "15591973db517982",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored": "d4a96cdba12b6f0f"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored": "cf324c26cc73c13c"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored": "0649595e97e68001"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored": "ccecccbbb3b8d9bf"
   },
   "verdict": "enforced"
 }

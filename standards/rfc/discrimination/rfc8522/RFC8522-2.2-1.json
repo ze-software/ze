@@ -3,11 +3,11 @@
     "rid": "RFC8522-2.2-1",
     "polarity": "positive",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RandomParameterIgnored",
-    "unit-sha": "2d38810f7749c0ef",
+    "unit-sha": "6364f36b2c27e4bb",
     "claim-sha": "f3e7862a36bcfd39",
     "route": "mutant",
     "producer": "internal/component/lg/handler_rfc8522.go::parseRFC8522Query",
     "producer-sha": "b45c01268c28683d",
-    "break": "line 313: \"continue\" -\u003e \"if val != \\\"\\\" { return q, \\\"unexpected random value \\\" + strconv.Quote(val) }\""
+    "break": "line 313: \"continue\" -\u003e \"if k == \\\"RANDOM\\\" { return q, \\\"unexpected RANDOM \\\" + strconv.Quote(val) }; continue\""
   }
 ]
