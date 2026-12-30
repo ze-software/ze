@@ -34,7 +34,7 @@ validation limits below. The VPP provider is composed; it is not fully accepted.
 | Provider history defect | Repaired in `0c93a81fd2` (2026-11-22). `Settle` keeps a delayed settlement's causes and matched NACK; physical close joins instead of overwriting; a response the write itself received is still returned once and not retained. The model root and both genuine ACK/NACK roots went red to green. |
 | IPv6 | The arm64 kernel `cddff82e255fc9a7010a79d5237a733463569f495ae483b60962455788fb3884` and image `f92054020556fb26` passed four constructor models and thirteen genuine API roots. Carrier adopted 2026-11-22 (resume step 3): the kernel session carrier opens its ICMPv6 and UDPv6 sockets from the original unit, and the name-based path is deleted. On amd64 runtime tree `2b23af13` all nine `TestNativeIPv6Carrier*` roots pass, and so does the whole `pppoe/dataplane/kernel` package. The adoption also repaired kernel patch `0013b` for UDP6 receive. Fragment ownership is accepted (resume step 4, `169eccfa2c`): the five fragment roots pass on `2b23af13`, the package passes 47/0/0, and the name-based carrier cut turns the ownership roots red. Complete subscriber acceptance remains open. |
 | PCI override prerequisite | The Go reader and doctor reject ambiguous legacy override state and preserve exact raw bytes/errors. The `driver_override_raw` kernel patch `0006` is not enrolled. Do not claim managed NIC restoration is accepted on the current kernel from the Go model results. |
-| Final gates | Checkpoints 2026-12-29 and 2026-12-30 (Phase 2/7 remains in-progress): wired `newPolicerRatePolicy` into `vpp.openWithOps` (`pppoe/dataplane/vpp/factory.go`), added `OpenedSession.RatePolicy()` + `RateOwner` across `subscriber.Session` and `pppoe`, wired initial local rate install in `onSessionIPAssigned` before forwarding acknowledgement, excluded `RateOwner` sessions from kernel `l2tp-shaper`, ordered VPP session teardown to close policers before routes and session deletion (`rate_session_wiring_test.go`), added AC-9 standalone VPP `l2tp shaper` verify refusal preserving co-configured L2TP (AC-26), added hidden `request pppoe rate` RPC (`pppoe/cmd/rate.go`, `ze-pppoe-cmd.yang`), added AC-11 `clear pppoe session id\|user\|address` (`pppoe/clear.go`, `pppoe/cmd/clear.go`), wired AC-17 idle timer to `Control.Counters().RxBytes` (`rate_idle_test.go`), added `TestPPPChannelSeam` (`ppp/channel_seam_test.go`), wired dynamic `RateOwner` CoA dispatch in `authradius` (`coa_transaction.go` `confirmCoA` + `rateOwnerCommand`, `register.go` `authRadiusSends` declaring `request pppoe rate`), removed duplicate `SessionRateChange` emission from `pppoe/rate_transaction.go` `commitRateLocked`, added `TestCoARoutesByDeclaredRateOwner` (`authradius/coa_rate_owner_test.go`), and re-recorded the two `confirmCoA` mutant proofs in `RFC5176-2.3-6.json`. Unit tests passed for `pppoe/dataplane`, `pppoe/dataplane/vpp`, `pppoe/dataplane/kernel`, `pppoe`, `pppoe/cmd`, `ppp`, `subscriber`, `plugins/shaper`, `plugins/pppoe-vpp`, `plugin/all` `TestRegisteredWireMethods`, and `authradius` CoA/RFC 5176 tests; `./le go lint` passed with zero issues in touched/created files. **Remaining blocked gates:** (1) `OD-2` `vpp/disconnected` / `vpp/reconnected` loss handling, `CaptureAPI` process lease (`F-1`/`F-2`/`F-3`), `plugins/pppoe-vpp/startup.go`, `internal/component/vpp`, `internal/plugins/iface/vpp`, and `internal/le/test/deployment` (`win7-agy` lock / `spec-vpp-failure-lifecycle.md`), (2) owner decisions `C-1` (configured VPP rate/burst mapping vs `l2tp/shaper/default-rate`), `ClaimAccountingAssignment` / `AccountingAdmission` wiring, and kernel name-based shaper journal row (`E-1` is decided as Option B in `plan/records/ruling-pppoe-vpp-form1-unknown-creation.md` and implementation/tests remain owed in `reconcile.go`), (3) `spec-l2tp-ipv6-subscriber` IA_PD prefix allocator wiring (AC-8 / `product-ipv6`), and (4) real-VPP Docker-lab forwarding/CoA/restart/scale/discrimination runs and closure `.ci` coverage. Keep this spec `in-progress` and in phase 2/7 until all gates are met. |
+| Final gates | Checkpoints 2026-12-29 and 2026-12-30 (Phase 2/7 remains in-progress): wired `newPolicerRatePolicy` into `vpp.openWithOps` (`pppoe/dataplane/vpp/factory.go`), added `OpenedSession.RatePolicy()` + `RateOwner` across `subscriber.Session` and `pppoe`, wired initial local rate install in `onSessionIPAssigned` before forwarding acknowledgement, excluded `RateOwner` sessions from kernel `l2tp-shaper`, ordered VPP session teardown to close policers before routes and session deletion (`rate_session_wiring_test.go`), added AC-9 standalone VPP `l2tp shaper` verify refusal preserving co-configured L2TP (AC-26), added hidden `request pppoe rate` RPC (`pppoe/cmd/rate.go`, `ze-pppoe-cmd.yang`), added AC-11 `clear pppoe session id\|user\|address` (`pppoe/clear.go`, `pppoe/cmd/clear.go`), wired AC-17 idle timer to `Control.Counters().RxBytes` (`rate_idle_test.go`), added `TestPPPChannelSeam` (`ppp/channel_seam_test.go`), wired dynamic `RateOwner` CoA dispatch in `authradius` (`coa_transaction.go` `confirmCoA` + `rateOwnerCommand`, `register.go` `authRadiusSends` declaring `request pppoe rate`), removed duplicate `SessionRateChange` emission from `pppoe/rate_transaction.go` `commitRateLocked`, added `TestCoARoutesByDeclaredRateOwner` (`authradius/coa_rate_owner_test.go`), and re-recorded the two `confirmCoA` mutant proofs in `RFC5176-2.3-6.json`. Unit tests passed for `pppoe/dataplane`, `pppoe/dataplane/vpp`, `pppoe/dataplane/kernel`, `pppoe`, `pppoe/cmd`, `ppp`, `subscriber`, `plugins/shaper`, `plugins/pppoe-vpp`, `plugin/all` `TestRegisteredWireMethods`, and `authradius` CoA/RFC 5176 tests; `./le go lint` passed with zero issues in touched/created files. **Remaining blocked gates:** (1) `OD-2` `vpp/disconnected` / `vpp/reconnected` loss handling, `CaptureAPI` process lease (`F-1`/`F-2`/`F-3`), `plugins/pppoe-vpp/startup.go`, `internal/component/vpp`, `internal/plugins/iface/vpp`, and `internal/le/test/deployment` (`win7-agy` lock / `spec-vpp-failure-lifecycle.md`), (2) owner decisions `C-1` (`policy shaper <name>` + `mode`/`download-rate`/`upload-rate` + `pppoe`/`l2tp` refs + RADIUS `shaper:<name>` / `WISPr-Bandwidth-Max-Down`/`Up`, decided 2026-12-30 in `plan/records/ruling-policy-shaper-subscriber-rates.md`; migration/implementation owed), `ClaimAccountingAssignment` / `AccountingAdmission` wiring, and kernel name-based shaper journal row (`E-1` is decided as Option B in `plan/records/ruling-pppoe-vpp-form1-unknown-creation.md` and implementation/tests remain owed in `reconcile.go`), (3) `spec-l2tp-ipv6-subscriber` IA_PD prefix allocator wiring (AC-8 / `product-ipv6`), and (4) real-VPP Docker-lab forwarding/CoA/restart/scale/discrimination runs and closure `.ci` coverage. Keep this spec `in-progress` and in phase 2/7 until all gates are met. |
 
 ### Retirement causal cuts — 2026-11-22
 
@@ -91,7 +91,7 @@ owed by `spec-lifecycle-invariants` I-4 and its AC-15.
 `88588b41...` (`tmp/session/2026-11-22-203554/scratch/job-vpp-framed-52302217.log`).
 It covers AC-7 for a RADIUS Framed-Route. Its discrimination is owed too.
 
-## Implementation designs — 2026-11-22 (D-1 decided 2026-11-23; C-1 open)
+## Implementation designs — 2026-11-22 (D-1 decided 2026-11-23; C-1 decided 2026-12-30)
 
 Two strongest-tier design agents produced these read-only, from facts read at
 the producers. Each designs within an agreed decision: OD-2 decides the loss
@@ -537,15 +537,22 @@ the tests.
 
 Choices:
 
-- **C-1 (owner decision, open): where a configured VPP rate lives.** The only
-  configured rate is `l2tp/shaper/default-rate`, which also serves kernel L2TP
-  sessions, and AC-26 requires kernel shaping while VPP is the backend.
-  - (a) Add `policer` to `l2tp/shaper/qdisc-type` (R-4's wording): one value,
-    but TBF and HTB cannot be refused under VPP without also refusing AC-26's
-    L2TP case, and PPPoE reads the shaper's config.
-  - (b) A PPPoE-owned rate leaf: conflicts with OD-3 ("no leaf added").
-  - The designer recommends (b), subject to OD-3. RADIUS Filter-Id rates need
-    no config and are unaffected.
+- **C-1 (owner decision, decided 2026-12-30: `plan/records/ruling-policy-shaper-subscriber-rates.md`).**
+  Singleton `l2tp { shaper { qdisc-type; default-rate; upload-rate; } }` is
+  replaced (with no pre-release compatibility shim) by named policies under
+  `/policy:policy`: `policy { shaper <name> { mode tbf | htb | policer; download-rate <rate>; upload-rate <rate>; } }`
+  (`mode` default `tbf`; `download-rate` mandatory, router -> subscriber;
+  `upload-rate` optional, subscriber -> router, defaulting to `download-rate`).
+  `l2tp { shaper <name>; }` and `pppoe { shaper <name>; interface <if> { shaper <name> | none; } }`
+  reference policies by name, and commit verify checks each consumer's mode
+  against its backend (VPP accepts `policer` today and refuses `tbf`/`htb`
+  until `spec-vpp-subscriber-shaping` enables VPP `tbf`; co-configured kernel
+  L2TP can reference a `mode tbf` policy independently under AC-26). RADIUS
+  Access-Accept and CoA select a named policy via multi-valued `Filter-Id`
+  `"shaper:<name>"` (coexisting with `"cos:<profile>"`) or pass direct speeds
+  via `Filter-Id` `"rate:..."`, `Mikrotik-Rate-Limit`, or newly added
+  `WISPr-Bandwidth-Max-Down` / `WISPr-Bandwidth-Max-Up` VSAs (Vendor 14122,
+  Types 7 & 8).
 - **C-2 (answered).** AC-10's "replaced" is answered by `bng-5-pppoe.md`:
   update in place, so there is no gap at all.
 - **C-3 (answered).** A `.ci` stub cannot supply AF_PPPOX and a linux-cp TAP
@@ -577,7 +584,7 @@ What concerns this spec:
 - VPP does not delete the interface of an ended session. It sets it down, hides
   it and gives it to the next customer (`vnet_pppoe_add_del_session`). A policer
   or feature left on it would reach that customer, and no delete event fires.
-- C-1 is shared: the shaper reads its rate from the same place as the policer.
+- C-1 is shared: the shaper reads its rate from the same `policy shaper <name>` (`mode`, `download-rate`, `upload-rate`) block as the policer (`plan/records/ruling-policy-shaper-subscriber-rates.md`).
 - To put to Thomas with that spec: the global traffic-vpp backend accepts htb and
   tbf and programs them as policers (`internal/plugins/traffic/vpp/verify.go`
   `verifyQdiscType`), while OD-4 and AC-9 refuse the same substitution for

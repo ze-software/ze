@@ -740,3 +740,9 @@ listener open-coded a `ParseRateBps` call over the whole string until
 `rate:20mbit/5mbit`.
 
 <!-- source: internal/component/traffic/filterid_rate.go -- ParseFilterIDRate -->
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| RADIUS Access-Accept and CoA select a named subscriber rate policy via multi-valued `Filter-Id` `"shaper:<name>"` (coexisting with `"cos:<profile>"`) or pass direct speeds via existing `Filter-Id` `"rate:..."`, `Mikrotik-Rate-Limit` VSA, or `WISPr-Bandwidth-Max-Down` (Vendor 14122, Type 7) and `WISPr-Bandwidth-Max-Up` (Vendor 14122, Type 8) VSAs. Unknown policy names, backend-incompatible modes, and conflicting rate/shaper attributes in one packet are refused (CoA-NAK 407; Access-Accept rate install refused before forwarding opens). | Requiring a named `policy shaper` for every subscriber speed when RADIUS passes direct speeds; omitting `WISPr-Bandwidth-Max-Down`/`WISPr-Bandwidth-Max-Up` support from Access-Accept or CoA; accepting an unknown policy name, an incompatible backend mode, or both `shaper:<name>` and an explicit rate in the same RADIUS packet; or letting a failed Access-Accept shaper policy forward unpoliced. | plan/records/ruling-policy-shaper-subscriber-rates.md, plan/post-release/features/spec-pppoe-vpp-dataplane.md | 2026-12-30 |

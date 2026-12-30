@@ -31,8 +31,9 @@ rate. That hurts TCP: speed swings, and the customer rarely gets the rate they
 pay for. On the Linux kernel plane Ze queues the packets for a moment instead.
 
 The goal: with the VPP backend, a subscriber's download is **queued and sent at
-the subscriber's rate**. Upload stays policed. The configuration is the one that
-the kernel plane has (`l2tp/shaper/qdisc-type tbf`).
+the subscriber's rate**. Upload stays policed. The configuration uses the shared
+named shaper policy (`policy shaper <name> { mode tbf; download-rate ...; upload-rate ...; }`,
+referenced from `pppoe` and `l2tp` per `plan/records/ruling-policy-shaper-subscriber-rates.md`).
 
 Out of scope: `htb`, classes and priorities, rates for a port or a group of
 subscribers, and short-queue algorithms (RFC 8289, RFC 8290). The design leaves
