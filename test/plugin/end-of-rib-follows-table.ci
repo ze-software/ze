@@ -1,0 +1,26 @@
+# end-of-rib-follows-table
+#
+# Question: does a neighbor that connects to a Ze with 2,000 selected routes read all of
+# them before the one End-of-RIB, in its first session and in the next?
+# A unit test cannot decide it: bgp-rib sends the routes and the reactor sends the
+# marker, and only the socket shows which came first.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2 AC-1 (a), (b) and AC-11 (a).
+# RFC 4724 Section 4: "The End-of-RIB marker MUST be sent by a BGP speaker to its peer
+# once it completes the initial routing update"
+# PREVENTS: a neighbor that kept the old routes of Ze and drops them at a marker that
+# Ze sends before the new ones.
+#
+# HOW TO READ A FAILURE: "the End-of-RIB came after N of 2000 prefixes" is the wrong
+# order. "request quiesce ended while" is a table that fitted into the buffers of the
+# connection, so the test could not judge the order.
+#
+# Scenario: internal/test/fixture/plugin_fixture_end_of_rib_table.go. The second
+# neighbor stops reading in the middle of the table until `request quiesce` ran out of
+# time, so a marker that waits for no owner cannot come last by luck.
+option=timeout:value=110s
+option=storage:value=disk
+cmd=foreground:seq=1:exec=le test fixture plugin/end-of-rib-follows-table internal $PORT:timeout=100s
+expect=exit:code=0
+expect=stderr:contains=OK: with internal bgp-rib, one End-of-RIB followed the table in both sessions
+reject=stderr:pattern=panic recovered|fatal error

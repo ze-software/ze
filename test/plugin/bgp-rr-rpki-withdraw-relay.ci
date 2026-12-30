@@ -1,0 +1,155 @@
+# Test: a client of bgp-rr loses a route that RPKI had accepted when its source
+# withdraws it.
+# QUESTION: does the withdrawal of a validated route reach the client on the wire,
+#           with the real bgp-rpki, bgp-adj-rib-in and bgp-rr? The live forward
+#           leaves the withdrawal to bgp-adj-rib-in while that store still holds the
+#           route, and the store's removal then wakes the relay of the route reflector.
+#           A unit test cannot decide it, because the processes take the UPDATE on
+#           deliveries of their own.
+# VALIDATES: RFC 4271 Section 9.2 through nameRemovedPath of bgp-rr and
+#            queueEndedRemoval or the live relay of the engine.
+# PREVENTS: a withdrawal that names no source session. The engine withdrew nothing
+#           for it, and the client kept a dead route.
+#
+# Flow, each step on a state that the step before it made:
+# 1. the client comes up. Its first UPDATE, the End-of-RIB, lets the source start
+# 2. the source announces 10.0.0.0/24, origin AS 65001. The VRP 10.0.0.0/8 maxlen 24
+#    AS 65001 makes it Valid, and the client writes client-announced
+# 3. the script sends the source 198.51.100.0/24, and the source then withdraws
+#    10.0.0.0/24
+# 4. the client reads the withdrawal and writes client-withdrawn. The script ends, and
+#    only then does ze stop
+# NON-VACUITY: the source stays connected, so nothing but its withdrawal takes the route
+# from the client, and the script fails by name when client-withdrawn never appears.
+
+option=timeout:value=60s
+
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=open:value=router-id:id=127.0.0.1
+option=linger:value=true
+option=await-file:path=client-up:timeout=40s
+# ORIGIN IGP, AS_PATH [65001] (4-byte), NLRI 10.0.0.0/24.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C000020140050400000064180A0000
+# The script sends it once the client holds the route.
+expect=bgp:conn=1:seq=2:announced=18C63364
+# WITHDRAWN ROUTES 10.0.0.0/24, no attributes.
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020004180A00000000
+EOF_SOURCE
+
+stdin=destination:terminator=EOF_DESTINATION
+option=tcp_connections:value=1
+option=timeout:value=55s
+option=asn:value=65000
+option=linger:value=true
+option=established-file:path=client-up
+# The store reports a new route as pending and then as accepted, so the client can be
+# sent the same announcement twice.
+option=repeats:value=true
+# The session comes up before the source sends: only its End-of-RIB.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=180A0000
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-announced
+# SUBJECT: the withdrawal.
+expect=bgp:conn=1:seq=3:withdrawn=180A0000
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=client-withdrawn
+EOF_DESTINATION
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+await-file client-announced
+route 127.0.0.1 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-withdrawn
+EOF_SCRIPT
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	hub {
+		server local {
+			ip 127.0.0.1;
+			port 0;
+			secret rpki-test-secret-key-01234567890;
+		}
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+	endpoint relay {
+		internal bgp-rr;
+	}
+	endpoint rpki {
+		internal bgp-rpki;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send {
+			message bgp:update {
+				to none;
+			}
+		}
+	}
+}
+
+bgp {
+	rpki {
+		cache-server 127.0.0.1 {
+			trusted-network true
+			port $PORT2
+			source-address auto
+		}
+		action {
+			invalid reject
+			not-found reject
+		}
+	}
+	peer source {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 1.2.3.4
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+
+	peer destination {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			router-id 1.2.3.4
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		timer { connect-retry 5; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le mock rtr --port $PORT2 --vrp 10.0.0.0/8,24,65001:ready=le mock rtr: listening on
+cmd=background:seq=2:exec=le test peer --port $PORT:stdin=source
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=destination
+cmd=foreground:seq=4:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=send refused
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

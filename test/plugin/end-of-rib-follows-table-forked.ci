@@ -1,0 +1,22 @@
+# end-of-rib-follows-table-forked
+#
+# Question: does the End-of-RIB also follow the 2,000 routes of a bgp-rib that runs in
+# its own process?
+# A unit test cannot decide it: the forked process shares no memory with the daemon, so
+# its report reaches the reactor as a command or not at all.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-2 AC-1 (a), (b) and AC-11 (a), with
+# bgp-rib forked.
+# RFC 4724 Section 4: "The End-of-RIB marker MUST be sent by a BGP speaker to its peer
+# once it completes the initial routing update"
+# PREVENTS: a marker that waits for an internal bgp-rib only.
+#
+# Scenario, and how to read a failure: end-of-rib-follows-table.ci. "before the second
+# neighbor connects: ... event application failed" is another defect: the forked bgp-rib
+# needed more than ze.plugin.delivery.timeout for one page of the first neighbor's table.
+option=timeout:value=110s
+option=storage:value=disk
+cmd=foreground:seq=1:exec=le test fixture plugin/end-of-rib-follows-table forked $PORT:timeout=100s
+expect=exit:code=0
+expect=stderr:contains=OK: with forked bgp-rib, one End-of-RIB followed the table in both sessions
+reject=stderr:pattern=panic recovered|fatal error
