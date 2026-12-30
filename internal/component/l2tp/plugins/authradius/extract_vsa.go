@@ -5,6 +5,8 @@
 package l2tpauthradius
 
 import (
+	"encoding/binary"
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -169,4 +171,45 @@ func mikrotikRateToFilterID(downloadBps, uploadBps uint64) string {
 		tb.Byte('/').Uint(uploadBps).Str("bit")
 	}
 	return tb.String()
+}
+
+// extractWISPrRates extracts WISPr-Bandwidth-Max-Down and WISPr-Bandwidth-Max-Up
+// (Vendor 14122, Types 8 and 7) from pkt. Either direction may be absent; zero
+// values, invalid lengths, and duplicate instances return an error.
+func extractWISPrRates(pkt *radius.Packet) (down, up uint64, hasDown, hasUp bool, err error) {
+	for vsa, verr := range pkt.VSAs() {
+		if verr != nil {
+			continue
+		}
+		if vsa.VendorID != radius.VendorWISPr {
+			continue
+		}
+		switch vsa.VendorType {
+		case radius.WISPrBandwidthMaxDown:
+			if hasDown {
+				return 0, 0, false, false, errors.New("duplicate WISPr-Bandwidth-Max-Down attribute")
+			}
+			if len(vsa.Value) != 4 {
+				return 0, 0, false, false, errors.New("WISPr-Bandwidth-Max-Down must be 4 octets")
+			}
+			v := uint64(binary.BigEndian.Uint32(vsa.Value))
+			if v == 0 {
+				return 0, 0, false, false, errors.New("WISPr-Bandwidth-Max-Down must be positive")
+			}
+			down, hasDown = v, true
+		case radius.WISPrBandwidthMaxUp:
+			if hasUp {
+				return 0, 0, false, false, errors.New("duplicate WISPr-Bandwidth-Max-Up attribute")
+			}
+			if len(vsa.Value) != 4 {
+				return 0, 0, false, false, errors.New("WISPr-Bandwidth-Max-Up must be 4 octets")
+			}
+			v := uint64(binary.BigEndian.Uint32(vsa.Value))
+			if v == 0 {
+				return 0, 0, false, false, errors.New("WISPr-Bandwidth-Max-Up must be positive")
+			}
+			up, hasUp = v, true
+		}
+	}
+	return down, up, hasDown, hasUp, nil
 }

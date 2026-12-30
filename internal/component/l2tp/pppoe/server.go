@@ -96,6 +96,7 @@ type InterfaceServer struct {
 	cookieTimeout time.Duration
 	acName        string
 	serviceNames  []string
+	shaperPolicy  string
 	authMethod    ppp.AuthMethod
 	authRequired  bool
 	authAllow     []ppp.AuthMethod

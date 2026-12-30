@@ -212,7 +212,8 @@ func (b *backend) recordOriginals(names []string, desired map[string]traffic.Int
 	var refusals []error
 	for _, name := range names {
 		link := links[name]
-		err := b.ensureSnapshot(link, desired[name].Ingress.Set())
+		qos := desired[name]
+		err := b.ensureSnapshot(link, qos.Ingress.Set(), qos.Egress.Set(), qos.Qdisc.Type != 0)
 		if refused, ok := errors.AsType[*traffic.RefusedInterfaceError](err); ok {
 			refusals = append(refusals, &traffic.RefusedInterfaceError{
 				Interface: name,
@@ -238,61 +239,85 @@ func (b *backend) recordOriginals(names []string, desired map[string]traffic.Int
 
 func (b *backend) applyInterface(link netlink.Link, qos *traffic.InterfaceQoS) error {
 	linkIdx := link.Attrs().Index
-
-	// Replace root qdisc.
-	rootQdisc, err := translateQdisc(qos.Qdisc, linkIdx)
-	if err != nil {
-		return fmt.Errorf("translate qdisc: %w", err)
-	}
-	if err := b.replaceRootQdisc(link, rootQdisc); err != nil {
-		return fmt.Errorf("qdisc replace: %w", err)
-	}
-
-	// Replacing the root qdisc drops every prior class in the kernel; clear
-	// cached class metadata now so a partial class-install failure never
-	// leaves stale Ze names behind.
 	osName := link.Attrs().Name
-	delete(b.classNames, osName)
-	delete(b.defaultClasses, osName)
 
-	// Add classes under root qdisc (for classful qdiscs like HTB/HFSC).
-	rootHandle := rootQdisc.Attrs().Handle
-	names := make(map[uint32]string, len(qos.Qdisc.Classes))
-	for i, tc := range qos.Qdisc.Classes {
-		class, err := translateClass(qos.Qdisc.Type, tc, linkIdx, rootHandle, uint32(i+1))
-		if err != nil {
-			return fmt.Errorf("class %q: translate: %w", tc.Name, err)
-		}
-		if err := b.ops.classAdd(class); err != nil {
-			return fmt.Errorf("class %q: add: %w", tc.Name, err)
-		}
-
-		// Add filters for this class.
-		classHandle := class.Attrs().Handle
-		names[classHandle] = tc.Name
-		for _, f := range tc.Filters {
-			filters, err := translateFilter(f, linkIdx, rootHandle, classHandle)
-			if err != nil {
-				return fmt.Errorf("class %q filter: %w", tc.Name, err)
+	if qos.Qdisc.Type == 0 {
+		// Switching from root qdisc to egress policer restores the original root first.
+		if snap := b.snapshots[osName]; snap.hasRootSnapshot() {
+			if err := b.restoreRoot(link, snap); err != nil {
+				return fmt.Errorf("restore root qdisc before egress policer: %w", err)
 			}
-			for _, filter := range filters {
-				if err := b.ops.filterAdd(filter); err != nil {
-					return fmt.Errorf("class %q filter add: %w", tc.Name, err)
+			snap.Qdisc = tcQdiscSnapshot{}
+			delete(b.classNames, osName)
+			delete(b.defaultClasses, osName)
+			if err := b.storeSnapshot(osName, snap); err != nil {
+				return err
+			}
+		}
+		if err := b.applyEgressPolicer(link, qos.Egress); err != nil {
+			return err
+		}
+	} else {
+		// Switching from egress policer to root qdisc drops the stale egress filter.
+		if b.snapshots[osName].EgressPolicer {
+			if err := errors.Join(b.removeEgressPolicer(link), b.saveSnapshots()); err != nil {
+				return fmt.Errorf("remove egress policer before qdisc replace: %w", err)
+			}
+		}
+		// Replace root qdisc.
+		rootQdisc, err := translateQdisc(qos.Qdisc, linkIdx)
+		if err != nil {
+			return fmt.Errorf("translate qdisc: %w", err)
+		}
+		if err := b.replaceRootQdisc(link, rootQdisc); err != nil {
+			return fmt.Errorf("qdisc replace: %w", err)
+		}
+
+		// Replacing the root qdisc drops every prior class in the kernel; clear
+		// cached class metadata now so a partial class-install failure never
+		// leaves stale Ze names behind.
+		delete(b.classNames, osName)
+		delete(b.defaultClasses, osName)
+
+		// Add classes under root qdisc (for classful qdiscs like HTB/HFSC).
+		rootHandle := rootQdisc.Attrs().Handle
+		names := make(map[uint32]string, len(qos.Qdisc.Classes))
+		for i, tc := range qos.Qdisc.Classes {
+			class, err := translateClass(qos.Qdisc.Type, tc, linkIdx, rootHandle, uint32(i+1))
+			if err != nil {
+				return fmt.Errorf("class %q: translate: %w", tc.Name, err)
+			}
+			if err := b.ops.classAdd(class); err != nil {
+				return fmt.Errorf("class %q: add: %w", tc.Name, err)
+			}
+
+			// Add filters for this class.
+			classHandle := class.Attrs().Handle
+			names[classHandle] = tc.Name
+			for _, f := range tc.Filters {
+				filters, err := translateFilter(f, linkIdx, rootHandle, classHandle)
+				if err != nil {
+					return fmt.Errorf("class %q filter: %w", tc.Name, err)
+				}
+				for _, filter := range filters {
+					if err := b.ops.filterAdd(filter); err != nil {
+						return fmt.Errorf("class %q filter add: %w", tc.Name, err)
+					}
 				}
 			}
 		}
-	}
 
-	if len(names) > 0 {
-		b.classNames[osName] = names
-		if qos.Qdisc.DefaultClass != "" {
-			b.defaultClasses[osName] = qos.Qdisc.DefaultClass
+		if len(names) > 0 {
+			b.classNames[osName] = names
+			if qos.Qdisc.DefaultClass != "" {
+				b.defaultClasses[osName] = qos.Qdisc.DefaultClass
+			}
 		}
 	}
 
-	// The root qdisc above shapes egress, which on a subscriber interface is
-	// the download direction. The upload direction arrives on the ingress hook,
-	// where a policer is the enforcement available (policer_linux.go).
+	// The egress qdisc or policer above shapes/polices download traffic toward
+	// the subscriber. The upload direction arrives on the ingress hook
+	// (policer_linux.go).
 	return b.applyIngressPolicer(link, qos.Ingress)
 }
 
@@ -357,22 +382,28 @@ func unrecordedRootError(device, kind string) error {
 	}
 }
 
-// ensureSnapshot records the root qdisc of link, unless it is recorded already. A
-// root that somebody installed in place of Ze's takes the place of the recorded one.
-// With upload set, it records Ze's ingress policer too, before the caller installs it:
-// after a crash, the next Ze removes only what is recorded.
+// ensureSnapshot records the root qdisc of link (when replaceRoot is true), unless
+// it is recorded already. A root that somebody installed in place of Ze's takes the
+// place of the recorded one. With ingress or egress policers set, it records those
+// policers too before the caller installs them: after a crash, the next Ze removes
+// only what is recorded.
 //
 // For a root that Ze could not give back later, and for a filter of somebody else in
-// the place of that policer, it answers a traffic.RefusedInterfaceError without the
-// name of the config entry. The caller MUST hold b.mu.
-func (b *backend) ensureSnapshot(link netlink.Link, upload bool) error {
+// the place of a policer, it answers a traffic.RefusedInterfaceError without the name
+// of the config entry. The caller MUST hold b.mu.
+func (b *backend) ensureSnapshot(link netlink.Link, ingress, egress, replaceRoot bool) error {
 	name := link.Attrs().Name
 	// First, because without a boot id every stored snapshot looks foreign.
 	if b.snapshotReadyErr != nil {
 		return b.snapshotReadyErr
 	}
-	if upload {
+	if ingress {
 		if err := b.refuseIngressFilter(link); err != nil {
+			return err
+		}
+	}
+	if egress {
+		if err := b.refuseEgressFilter(link); err != nil {
 			return err
 		}
 	}
@@ -390,8 +421,22 @@ func (b *backend) ensureSnapshot(link netlink.Link, upload bool) error {
 		}
 	}
 	if kept {
-		if upload {
-			return b.recordPolicer(name)
+		snap := b.snapshots[name]
+		if replaceRoot && !snap.hasRootSnapshot() {
+			rootSnap, err := b.captureRootSnapshot(link)
+			if err != nil {
+				return err
+			}
+			snap.Qdisc = rootSnap
+			if err := b.storeSnapshot(name, snap); err != nil {
+				return err
+			}
+		}
+		if ingress {
+			return b.recordPolicers(name, ingress, egress)
+		}
+		if egress {
+			return b.recordPolicers(name, ingress, egress)
 		}
 		return nil
 	}
@@ -402,42 +447,63 @@ func (b *backend) ensureSnapshot(link netlink.Link, upload bool) error {
 	if statestore.Store() == nil {
 		return errSnapshotPersistUnavailable
 	}
+	attrs := link.Attrs()
+	snap := tcInterfaceSnapshot{
+		Interface:     attrs.Name,
+		IfIndex:       attrs.Index,
+		HardwareAddr:  attrs.HardwareAddr.String(),
+		BootID:        b.bootID,
+		Policer:       ingress,
+		EgressPolicer: egress,
+	}
+	if replaceRoot {
+		rootSnap, err := b.captureRootSnapshot(link)
+		if err != nil {
+			return err
+		}
+		snap.Qdisc = rootSnap
+	}
+	return b.replaceSnapshots(name, snap)
+}
+
+func (b *backend) captureRootSnapshot(link netlink.Link) (tcQdiscSnapshot, error) {
+	name := link.Attrs().Name
 	root, qdiscs, err := b.liveRoot(link)
 	if err != nil {
-		return err
+		return tcQdiscSnapshot{}, err
 	}
 	if root.Attrs().Handle == tcHandle(0) {
-		return unrecordedRootError(name, root.Type())
+		return tcQdiscSnapshot{}, unrecordedRootError(name, root.Type())
 	}
 	// The kind first: an mq that somebody installed has a class for each queue, and
 	// the refusal of a class would not name the kind.
 	snap, err := newInterfaceSnapshot(link, b.bootID, root)
 	if err != nil {
-		return &traffic.RefusedInterfaceError{Fix: replaceRootFix(name, qdiscs), Cause: err}
+		return tcQdiscSnapshot{}, &traffic.RefusedInterfaceError{Fix: replaceRootFix(name, qdiscs), Cause: err}
 	}
 	// The kernel makes its own root again with the classes it gave it, those of mq,
 	// but not with a filter that somebody added.
 	if !snap.Qdisc.restoredByDelete() {
 		if err := b.refuseClasses(link, root, qdiscs); err != nil {
-			return err
+			return tcQdiscSnapshot{}, err
 		}
 	}
 	if err := b.refuseFilters(link, root, qdiscs); err != nil {
-		return err
+		return tcQdiscSnapshot{}, err
 	}
-	snap.Policer = upload
-	return b.replaceSnapshots(name, snap)
+	return snap.Qdisc, nil
 }
 
 // replaceSnapshots records snap for device in place of every snapshot of that device
-// from this boot, one under an earlier name included, and persists it. Ze's ingress
-// policer is not below the root, so snap takes over what they say of it. When the
-// store refuses, the record is what it was. The caller MUST hold b.mu.
+// from this boot, one under an earlier name included, and persists it. Ze's policers
+// are not below the root, so snap takes over what they say of them. When the store
+// refuses, the record is what it was. The caller MUST hold b.mu.
 func (b *backend) replaceSnapshots(device string, snap tcInterfaceSnapshot) error {
 	snapshots := maps.Clone(b.snapshots)
 	for name, old := range b.snapshots {
 		if old.BootID == b.bootID && old.IfIndex == snap.IfIndex {
 			snap.Policer = snap.Policer || old.Policer
+			snap.EgressPolicer = snap.EgressPolicer || old.EgressPolicer
 			delete(snapshots, name)
 		}
 	}
@@ -616,6 +682,9 @@ func (b *backend) identifyLink(link netlink.Link, snap tcInterfaceSnapshot) (lin
 	if identity != linkAddressChanged {
 		return identity, nil
 	}
+	if !snap.hasRootSnapshot() {
+		return linkAddressChanged, nil
+	}
 	root, _, err := b.liveRoot(link)
 	if err != nil {
 		return linkIdentityUnspecified, err
@@ -755,6 +824,13 @@ func (b *backend) keepSnapshot(link netlink.Link) (bool, error) {
 	if identity == linkOther {
 		return false, nil
 	}
+	if !snap.hasRootSnapshot() {
+		if identity == linkAddressChanged {
+			snap.HardwareAddr = link.Attrs().HardwareAddr.String()
+			return true, b.storeSnapshot(name, snap)
+		}
+		return true, nil
+	}
 	root, _, err := b.liveRoot(link)
 	if err != nil {
 		return false, err
@@ -769,21 +845,24 @@ func (b *backend) keepSnapshot(link netlink.Link) (bool, error) {
 	return true, nil
 }
 
-// writeOriginal removes Ze's ingress policer from link and puts the root qdisc of
-// snap back. It tries both, so that one failure does not leave both limits. The error
-// is a traffic.ShapedInterfaceError whose fix removes what is left. snap MUST be the
-// snapshot under the name of link and of that device. The caller MUST hold b.mu.
+// writeOriginal removes Ze's ingress and egress policers from link and puts the root
+// qdisc of snap back when snap recorded one. It tries all of them, so that one failure
+// does not leave both limits. The error is a traffic.ShapedInterfaceError whose fix
+// removes what is left. snap MUST be the snapshot under the name of link and of that
+// device. The caller MUST hold b.mu.
 func (b *backend) writeOriginal(link netlink.Link, snap tcInterfaceSnapshot) error {
 	device := link.Attrs().Name
-	// A policer left on the hook rate-limits whoever gets this interface next, and
-	// a pppN number is reused as soon as the subscriber count drops.
-	policerErr := b.removeIngressPolicer(link)
-	if err := b.restoreRoot(link, snap); err != nil {
-		// The snapshot stays, and the store has to say whether the policer does.
-		return b.stillShaped(device, errors.Join(policerErr, err, b.saveSnapshots()))
+	// A policer left on either hook rate-limits whoever gets this interface next,
+	// and a pppN number is reused as soon as the subscriber count drops.
+	policerErr := errors.Join(b.removeIngressPolicer(link), b.removeEgressPolicer(link))
+	if snap.hasRootSnapshot() {
+		if err := b.restoreRoot(link, snap); err != nil {
+			// The snapshot stays, and the store has to say which policers do.
+			return b.stillShaped(device, errors.Join(policerErr, err, b.saveSnapshots()))
+		}
 	}
 	if policerErr != nil {
-		return stillPoliced(device, policerErr)
+		return stillPolicedSnapshot(device, b.snapshots[device], errors.Join(policerErr, b.saveSnapshots()))
 	}
 	return nil
 }

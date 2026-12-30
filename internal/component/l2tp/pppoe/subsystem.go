@@ -27,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/pacer"
 	"github.com/ze-software/ze/internal/core/report"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -665,16 +666,16 @@ func (s *Subsystem) onSessionUp(e ppp.EventSessionUp) {
 		sess.ActivatedAt = time.Now()
 	}
 	s.pendingAuth.Delete(pendingAuthFor(e.Control))
-	// RFC 2865 Section 5.11: the Access-Accept Filter-Id carries the
-	// subscriber's rates. The RADIUS handler stores the profile under the same
-	// canonical subscriber ID, so a PPPoE subscriber's
-	// authorized rates reach the shaper exactly as an L2TP one's do. Without
-	// this the two rate fields had no producer at all and every PPPoE session
-	// was shaped at the configured default whatever the RADIUS server answered.
-	if meta := l2tp.LoadSessionMetadata(sess.ID); meta != nil && meta.FilterID != "" {
-		if download, upload, ok := traffic.ParseFilterIDRate(meta.FilterID); ok {
-			sess.DownloadRate = download
-			sess.UploadRate = upload
+	if sess.DownloadRate == 0 {
+		if sess.UploadRate == 0 {
+			var shaperPolicy string
+			if server, _, live := s.sessionForControl(e.Control, e.SessionID); live {
+				shaperPolicy = server.shaperPolicy
+			}
+			if down, up, ok := snapshotRatesForSession(shaperPolicy, sess.ID); ok {
+				sess.DownloadRate = down
+				sess.UploadRate = up
+			}
 		}
 	}
 
@@ -834,6 +835,109 @@ func (s *Subsystem) retainNetworkCounters(e ppp.EventSessionIPAssigned, subscrib
 const rateInstallSubject = "pppoe rate install"
 const detailSubscriberID = "subscriber-id"
 
+func hasDirectRADIUSRate(meta *l2tp.AuthMetadata) bool {
+	if meta.DownloadRate > 0 {
+		return true
+	}
+	return meta.UploadRate > 0
+}
+
+func snapshotRatesForSession(shaperPolicy, subscriberID string) (down, up uint64, ok bool) {
+	meta := l2tp.LoadSessionMetadata(subscriberID)
+	if meta != nil {
+		if meta.ShaperPolicy != "" {
+			if pol, found := coreshaper.Lookup(meta.ShaperPolicy); found {
+				return pol.DownloadRate, pol.UploadRateOrDefault(), true
+			}
+			// refuse-by-default: guards onSessionUp -- unknown policy yields no snapshot rate
+			return 0, 0, false
+		}
+		if hasDirectRADIUSRate(meta) {
+			down, up = meta.DownloadRate, meta.UploadRate
+			if shaperPolicy != "" {
+				if pol, found := coreshaper.Lookup(shaperPolicy); found {
+					if down == 0 {
+						down = pol.DownloadRate
+					}
+					if up == 0 {
+						up = pol.UploadRateOrDefault()
+					}
+				}
+			}
+			return down, up, true
+		}
+		if meta.FilterID != "" {
+			if d, u, parsed := traffic.ParseFilterIDRate(meta.FilterID); parsed {
+				return d, u, true
+			}
+		}
+	}
+	if shaperPolicy == "" {
+		// refuse-by-default: guards onSessionUp -- unconfigured PPPoE interface with no RADIUS rate yields no snapshot rate
+		return 0, 0, false
+	}
+	pol, found := coreshaper.Lookup(shaperPolicy)
+	if !found {
+		return 0, 0, false
+	}
+	return pol.DownloadRate, pol.UploadRateOrDefault(), true
+}
+
+func resolveLocalSessionRates(shaperPolicy, subscriberID string) (down, up uint64, hasRate bool, err error) {
+	meta := l2tp.LoadSessionMetadata(subscriberID)
+	if meta != nil {
+		if meta.RateRefusal != "" {
+			return 0, 0, false, errors.New(meta.RateRefusal)
+		}
+		if meta.ShaperPolicy != "" {
+			pol, ok := coreshaper.Lookup(meta.ShaperPolicy)
+			if !ok {
+				return 0, 0, false, fmt.Errorf("unknown policy shaper %q", meta.ShaperPolicy)
+			}
+			if pol.Mode != coreshaper.ModePolicer {
+				return 0, 0, false, fmt.Errorf("policy shaper %q uses mode %s, which the PPPoE local dataplane cannot enforce", meta.ShaperPolicy, pol.Mode.String())
+			}
+			return pol.DownloadRate, pol.UploadRateOrDefault(), true, nil
+		}
+		if hasDirectRADIUSRate(meta) {
+			down, up = meta.DownloadRate, meta.UploadRate
+			if shaperPolicy != "" {
+				pol, ok := coreshaper.Lookup(shaperPolicy)
+				if !ok {
+					return 0, 0, false, fmt.Errorf("unknown configured policy shaper %q", shaperPolicy)
+				}
+				if pol.Mode != coreshaper.ModePolicer {
+					return 0, 0, false, fmt.Errorf("policy shaper %q uses mode %s, which the PPPoE local dataplane cannot enforce", shaperPolicy, pol.Mode.String())
+				}
+				if down == 0 {
+					down = pol.DownloadRate
+				}
+				if up == 0 {
+					up = pol.UploadRateOrDefault()
+				}
+			}
+			return down, up, true, nil
+		}
+		if meta.FilterID != "" {
+			if d, u, parsed := traffic.ParseFilterIDRate(meta.FilterID); parsed {
+				return d, u, true, nil
+			}
+		}
+	}
+	if shaperPolicy == "" {
+		// refuse-by-default: guards installLocalRate -- unconfigured PPPoE interface with no RADIUS rate runs unpoliced
+		return 0, 0, false, nil
+	}
+	pol, ok := coreshaper.Lookup(shaperPolicy)
+	if !ok {
+		return 0, 0, false, fmt.Errorf("unknown configured policy shaper %q", shaperPolicy)
+	}
+	if pol.Mode != coreshaper.ModePolicer {
+		return 0, 0, false, fmt.Errorf("policy shaper %q uses mode %s, which the PPPoE local dataplane cannot enforce", shaperPolicy, pol.Mode.String())
+	}
+	return pol.DownloadRate, pol.UploadRateOrDefault(), true, nil
+}
+
 // installLocalRate installs the session's local rate policy (for backends such
 // as VPP that enforce per-session policers on the data-plane handle) before
 // onSessionIPAssigned acknowledges forwarding.
@@ -842,6 +946,10 @@ func (s *Subsystem) installLocalRate(control ppp.SessionControl, sid uint16, ses
 	if !found {
 		return errCounterSessionGone
 	}
+	return s.installLocalRateForSession(server, session, sess)
+}
+
+func (s *Subsystem) installLocalRateForSession(server *InterfaceServer, session *Session, sess *subscriber.Session) error {
 	policy := server.sessions.ratePolicyFor(session)
 	local, ok := policy.(subscriber.LocalRatePolicy)
 	// refuse-by-default: guards onSessionIPAssigned -- remote-policy backends shape at SessionUp instead of pre-forwarding policers
@@ -854,19 +962,15 @@ func (s *Subsystem) installLocalRate(control ppp.SessionControl, sid uint16, ses
 	if server.sessions.isLocalRateInstalled(session) {
 		return nil
 	}
-	meta := l2tp.LoadSessionMetadata(sess.ID)
-	if meta == nil {
+	down, up, hasRate, err := resolveLocalSessionRates(server.shaperPolicy, sess.ID)
+	if err != nil {
+		return s.reportLocalRateInstallError(session, sess.ID, err)
+	}
+	// refuse-by-default: guards onSessionIPAssigned -- neither RADIUS nor PPPoE config selected a subscriber rate
+	if !hasRate {
 		return nil
 	}
-	if meta.FilterID == "" {
-		return nil
-	}
-	down, up, parsed := traffic.ParseFilterIDRate(meta.FilterID)
-	// refuse-by-default: guards onSessionIPAssigned -- non-rate Filter-Id values carry no subscriber rate limit
-	if !parsed {
-		return nil
-	}
-	rates, err := subscriber.NewRates(down, up)
+	rates, err := subscriber.NewDirectionalRates(down, up)
 	if err != nil {
 		return s.reportLocalRateInstallError(session, sess.ID, err)
 	}

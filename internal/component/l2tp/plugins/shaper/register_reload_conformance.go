@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/component/traffic"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -40,23 +40,38 @@ func init() {
 	}
 }
 
+const (
+	conformancePolicyKey = "policy"
+	conformanceShaperKey = "shaper"
+)
+
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
-		configRootL2TP: map[string]any{
-			"shaper": map[string]any{
-				"qdisc-type":   "tbf",
-				"default-rate": "10mbit",
-				"upload-rate":  "5mbit",
+		conformancePolicyKey: map[string]any{
+			conformanceShaperKey: map[string]any{
+				"broadband": map[string]any{
+					"mode":          "tbf",
+					"download-rate": "10mbit",
+					"upload-rate":   "5mbit",
+				},
 			},
+		},
+		configRootL2TP: map[string]any{
+			conformanceShaperKey: "broadband",
 		},
 	}
 	treeB = map[string]any{
-		configRootL2TP: map[string]any{
-			"shaper": map[string]any{
-				"qdisc-type":   "htb",
-				"default-rate": "50mbit",
-				"upload-rate":  "25mbit",
+		conformancePolicyKey: map[string]any{
+			conformanceShaperKey: map[string]any{
+				"premium": map[string]any{
+					"mode":          "htb",
+					"download-rate": "50mbit",
+					"upload-rate":   "25mbit",
+				},
 			},
+		},
+		configRootL2TP: map[string]any{
+			conformanceShaperKey: "premium",
 		},
 	}
 	return treeA, treeB
@@ -64,7 +79,8 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 
 type shaperStateObservation struct {
 	Configured     bool
-	QdiscType      traffic.QdiscType
+	PolicyName     string
+	Mode           coreshaper.Mode
 	DefaultRateBps uint64
 	UploadRateBps  uint64
 }
@@ -146,14 +162,22 @@ func (h *shaperConformanceHarness) performReload(ctx context.Context, sections [
 	if err := h.callVerifyOrApply(ctx, callbackConfigVerify, &rpc.ConfigVerifyInput{Sections: sections}); err != nil {
 		return err
 	}
-	newRaw, err := json.Marshal(tree)
+	policyRaw, err := json.Marshal(map[string]any{conformancePolicyKey: tree[conformancePolicyKey]})
+	if err != nil {
+		return fmt.Errorf("marshal new policy shaper section: %w", err)
+	}
+	l2tpRaw, err := json.Marshal(map[string]any{configRootL2TP: tree[configRootL2TP]})
 	if err != nil {
 		return fmt.Errorf("marshal new l2tp section: %w", err)
 	}
 	diffSections := []rpc.ConfigDiffSection{
 		{
+			Root:    configRootPolicyShaper,
+			Changed: string(policyRaw),
+		},
+		{
 			Root:    configRootL2TP,
-			Changed: string(newRaw),
+			Changed: string(l2tpRaw),
 		},
 	}
 	if err := h.callVerifyOrApply(ctx, callbackConfigApply, &rpc.ConfigApplyInput{Sections: diffSections}); err != nil {
@@ -245,11 +269,19 @@ func (h *shaperConformanceHarness) Observe(_ context.Context) (any, error) {
 	if cfg == nil {
 		return shaperStateObservation{}, nil
 	}
+	if cfg.L2TPRef == "" {
+		return shaperStateObservation{Configured: true}, nil
+	}
+	pol, ok := cfg.Policies[cfg.L2TPRef]
+	if !ok {
+		return nil, fmt.Errorf("policy shaper %q not found in parsed configuration", cfg.L2TPRef)
+	}
 	return shaperStateObservation{
 		Configured:     true,
-		QdiscType:      cfg.QdiscType,
-		DefaultRateBps: cfg.DefaultRate,
-		UploadRateBps:  cfg.uploadRateOrDefault(),
+		PolicyName:     cfg.L2TPRef,
+		Mode:           pol.Mode,
+		DefaultRateBps: pol.DownloadRate,
+		UploadRateBps:  pol.UploadRateOrDefault(),
 	}, nil
 }
 
@@ -281,9 +313,16 @@ func (h *shaperConformanceHarness) Close() error {
 }
 
 func encodeConformanceSections(tree map[string]any) ([]rpc.ConfigSection, error) {
-	raw, err := json.Marshal(tree)
+	policyRaw, err := json.Marshal(map[string]any{conformancePolicyKey: tree[conformancePolicyKey]})
+	if err != nil {
+		return nil, fmt.Errorf("marshal policy shaper config: %w", err)
+	}
+	l2tpRaw, err := json.Marshal(map[string]any{configRootL2TP: tree[configRootL2TP]})
 	if err != nil {
 		return nil, fmt.Errorf("marshal l2tp config: %w", err)
 	}
-	return []rpc.ConfigSection{{Root: configRootL2TP, Data: string(raw)}}, nil
+	return []rpc.ConfigSection{
+		{Root: configRootPolicyShaper, Data: string(policyRaw)},
+		{Root: configRootL2TP, Data: string(l2tpRaw)},
+	}, nil
 }

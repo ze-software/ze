@@ -9,7 +9,7 @@
     "internal/component/l2tp/plugins/authradius/rfc5176_coa_branches_test.go::TestRFC5176UnmatchedIdentificationIsNAKed": "5617395d531bea95",
     "internal/component/l2tp/plugins/authradius/rfc5176_coa_listener_test.go::TestDisconnectReplayReturnsCachedResponse": "d547ecf67e8f848a",
     "internal/component/l2tp/plugins/authradius/rfc5176_coa_test.go::TestRFC5176NoSessionIdNotActedOn": "26886fa0813e7fa4",
-    "internal/component/l2tp/plugins/authradius/rfc5176_owner_apply_test.go::TestCoARegisteredSubscriberAllSelectorsMustMatch": "b2c702d401237488",
+    "internal/component/l2tp/plugins/authradius/rfc5176_owner_apply_test.go::TestCoARegisteredSubscriberAllSelectorsMustMatch": "287c5ce45b66ea28",
     "internal/component/l2tp/plugins/authradius/rfc5176_walk_selection_test.go::TestCoAWalkSelectsL2TPSessionWithoutAcctSessionID": "7be0a6a398476e4b"
   },
   "units": {

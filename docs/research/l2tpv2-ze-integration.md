@@ -469,8 +469,8 @@ plugin's locks, so an assignment cannot fall between the old and new bitmaps.
 
 ### 6.3 l2tp-shaper (traffic shaping)
 
-The registration below is an early sketch. The current plugin consumes root
-`l2tp` and declares `RunsInProcessOnly`, with no `CLIHandler`: it programs every
+The registration below is an early sketch. The current plugin consumes roots
+`policy/shaper`, `l2tp`, and `pppoe` and declares `RunsInProcessOnly`, with no `CLIHandler`: it programs every
 rate through the traffic backend the daemon loaded, and a process of its own
 loads none. `l2tp-auth-local` declares it too: its login handler reads the user
 table of the process the L2TP and PPPoE servers run in.
@@ -523,10 +523,12 @@ Responsibilities:
   transaction ends and frees the pending slot. The engine calls it also after it
   stopped, with no backend loaded, so each session gets its warning. `commitRate`
   refuses a rate that the loaded backend does not hold, and the listener then sends a NAK.
-- Use the `l2tp shaper` settings of a commit for the sessions that start after it.
+- Use the `policy shaper` definitions and `l2tp`/`pppoe` `shaper` references of
+  a commit for the sessions that start after it.
   `OnConfigCommitted` puts them in force, not `OnConfigApply`: a session that comes
   up during a commit that is then refused would keep the refused settings, because no
   rollback changes the limit of a session.
+<!-- source: test/l2tp/shaper-upload-rate.ci -->
 - Restore the interface's original queueing discipline on
   `(subscriber, session-down)`, for either transport.
 - Report a backend refusal through its `l2tp-shaper-apply` runtime check: a
@@ -546,9 +548,10 @@ Responsibilities:
 
 The hidden transaction command is registered by `commandDecls` and validates
 its keyword, bounded JSON value and authenticated source in `rateOperation`.
-The configuration module holds the persistent `l2tp shaper` settings.
+The configuration module holds the persistent `policy shaper` list and the
+`l2tp`/`pppoe` policy references.
 <!-- source: internal/component/l2tp/plugins/shaper/register.go -- commandDecls -->
-<!-- source: internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang -- container l2tp -->
+<!-- source: internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang -- list shaper, leaf shaper -->
 
 ### 6.4 l2tp-stats (telemetry)
 

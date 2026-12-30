@@ -74,7 +74,7 @@ func TestValidateValueAtPathKeepsParserVerdicts(t *testing.T) {
 		},
 		{
 			name:     "rate format",
-			path:     []string{"l2tp", "shaper", "default-rate"},
+			path:     []string{"policy", "shaper", "broadband", "download-rate"},
 			accepted: []string{"10mbit", "1gbps"},
 			refused:  []string{"fast", "10"},
 			kind:     configyang.ErrTypePattern,

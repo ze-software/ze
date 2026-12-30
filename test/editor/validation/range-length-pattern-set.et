@@ -27,18 +27,18 @@ expect=viewport:contains=directory accepts 1..4096 characters
 expect=viewport:contains=fix: set bgp peer demo capture directory <1..4096 characters>
 expect=dirty:false
 
-input=type:text=set l2tp shaper default-rate fast
+input=type:text=set policy shaper broadband download-rate fast
 input=enter
-expect=error:contains=l2tp shaper default-rate: "fast" is not in the accepted format
+expect=error:contains=policy shaper broadband download-rate: "fast" is not in the accepted format
 expect=viewport:contains=Traffic rate string
-expect=viewport:contains=fix: set l2tp shaper default-rate <rate>
+expect=viewport:contains=fix: set policy shaper broadband download-rate <rate>
 expect=dirty:false
 
 input=type:text=set ospf interfaces interface eth0 cost 10
 input=enter
 expect=error:none
 expect=content:contains=cost 10
-input=type:text=set l2tp shaper default-rate 10mbit
+input=type:text=set policy shaper broadband download-rate 10mbit
 input=enter
 expect=error:none
-expect=content:contains=default-rate 10mbit
+expect=content:contains=download-rate 10mbit

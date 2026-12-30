@@ -17,8 +17,10 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/radius"
+	"github.com/ze-software/ze/internal/component/traffic"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
 	"github.com/ze-software/ze/internal/core/report"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 // extractAuthMetadata extracts subscriber profile attributes from a
@@ -94,14 +96,42 @@ func extractAuthMetadata(resp *radius.Packet, subscriber string) *l2tp.AuthMetad
 		found = true
 	}
 
+	var hasFilterRate bool
+	var rateSources int
 	for _, raw := range resp.FindAllAttr(radius.AttrFilterID) {
 		if len(raw) == 0 || len(raw) > 253 {
 			continue
 		}
 		s := string(raw)
-		if name, ok := coreCos.ParseFilterID(s); ok && meta.CoSProfile == "" {
-			meta.CoSProfile = name
-		} else if meta.FilterID == "" {
+		if name, ok := coreCos.ParseFilterID(s); ok {
+			if meta.CoSProfile == "" {
+				meta.CoSProfile = name
+			}
+			found = true
+			continue
+		}
+		if name, ok := coreshaper.ParseFilterID(s); ok {
+			if meta.ShaperPolicy != "" {
+				meta.RateRefusal = "Access-Accept contains multiple shaper: Filter-Id attributes"
+			}
+			meta.ShaperPolicy = name
+			rateSources++
+			found = true
+			continue
+		}
+		if down, up, ok := traffic.ParseFilterIDRate(s); ok {
+			if hasFilterRate {
+				meta.RateRefusal = "Access-Accept contains multiple rate Filter-Id attributes"
+			}
+			meta.DownloadRate = down
+			meta.UploadRate = up
+			meta.FilterID = s
+			hasFilterRate = true
+			rateSources++
+			found = true
+			continue
+		}
+		if meta.FilterID == "" {
 			meta.FilterID = s
 		}
 		found = true
@@ -113,11 +143,32 @@ func extractAuthMetadata(resp *radius.Packet, subscriber string) *l2tp.AuthMetad
 			found = true
 		}
 	}
-	if meta.FilterID == "" {
-		if down, up := extractVSARates(resp); down > 0 {
-			meta.FilterID = mikrotikRateToFilterID(down, up)
-			found = true
+	if down, up := extractVSARates(resp); down > 0 {
+		rateSources++
+		if !hasFilterRate && meta.ShaperPolicy == "" {
+			meta.DownloadRate = down
+			meta.UploadRate = up
+			if meta.FilterID == "" {
+				meta.FilterID = mikrotikRateToFilterID(down, up)
+			}
 		}
+		found = true
+	}
+	wisprDown, wisprUp, hasWISPrDown, hasWISPrUp, wisprErr := extractWISPrRates(resp)
+	if wisprErr != nil {
+		meta.RateRefusal = wisprErr.Error()
+		found = true
+	} else if hasWISPrDown || hasWISPrUp {
+		rateSources++
+		if rateSources == 1 {
+			meta.DownloadRate = wisprDown
+			meta.UploadRate = wisprUp
+		}
+		found = true
+	}
+	if rateSources > 1 && meta.RateRefusal == "" {
+		meta.RateRefusal = "Access-Accept contains conflicting rate or shaper attributes"
+		found = true
 	}
 
 	if raw := resp.FindAttr(radius.AttrAcctInterimInterval); len(raw) == 4 {

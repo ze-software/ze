@@ -57,13 +57,16 @@ CapEff:	0000000000010000
 EOF_STATUS
 
 tmpfs=vendor-load.conf:terminator=EOF_CONF
-l2tp {
-    enabled false;
-    shaper {
-        qdisc-type tbf;
-        default-rate 10mbit;
+policy {
+    shaper broadband {
+        mode tbf;
+        download-rate 10mbit;
         upload-rate 2mbit;
     }
+}
+l2tp {
+    enabled false;
+    shaper broadband;
 }
 EOF_CONF
 

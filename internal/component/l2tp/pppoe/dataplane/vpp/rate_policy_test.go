@@ -120,3 +120,95 @@ func TestVPPPolicerRatePolicyCannotOutliveItsSessionOwner(t *testing.T) {
 		t.Fatalf("closed policy touched VPP: %v", wire.calls)
 	}
 }
+
+func TestVPPPolicerSingleDirectionUnlimitedAndUpgradeRollback(t *testing.T) {
+	t.Run("download only leaves upload unbound and rolls back clean", func(t *testing.T) {
+		_, wire := rateOwnerFixture(t)
+		cmd, err := subscriber.NewRateOwnerCommand("request pppoe rate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy, native, err := newPolicerRatePolicy(cmd, 74, "ze-pppoe/epoch/74", wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		downOnly, err := subscriber.NewDirectionalRates(8_000_000, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := policy.Prepare(t.Context(), downOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Apply(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if native.objects[0] != nil {
+			t.Fatalf("upload policer unexpectedly created: %#v", native.objects[0])
+		}
+		if native.objects[1] == nil {
+			t.Fatal("download policer was not created")
+		}
+
+		// Upgrade to dual-direction, then roll back: upload policer must be cleaned up while download remains.
+		dual, err := subscriber.NewRates(16_000_000, 4_000_000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		upTx, err := policy.Prepare(t.Context(), dual)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := upTx.Apply(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if native.objects[0] == nil {
+			t.Fatal("upload policer was not created on upgrade")
+		}
+		if err := upTx.Rollback(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if native.objects[0] != nil {
+			t.Fatalf("upload policer was not cleaned up on rollback: %#v", native.objects[0])
+		}
+		dlOwned, ok := native.objects[1].(*ownedPolicer)
+		if !ok || dlOwned.wanted.config.Cir != 8_000 {
+			t.Fatalf("download policer after rollback = %#v, want 8000 kbps", native.objects[1])
+		}
+	})
+
+	t.Run("upload only leaves download unbound", func(t *testing.T) {
+		_, wire := rateOwnerFixture(t)
+		cmd, err := subscriber.NewRateOwnerCommand("request pppoe rate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy, native, err := newPolicerRatePolicy(cmd, 75, "ze-pppoe/epoch/75", wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		upOnly, err := subscriber.NewDirectionalRates(0, 4_000_000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := policy.Prepare(t.Context(), upOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Apply(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if native.objects[0] == nil {
+			t.Fatal("upload policer was not created")
+		}
+		if native.objects[1] != nil {
+			t.Fatalf("download policer unexpectedly created: %#v", native.objects[1])
+		}
+	})
+}

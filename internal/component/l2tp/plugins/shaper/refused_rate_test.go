@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/report"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 const (
@@ -66,7 +67,7 @@ func newReplacingOwner(t *testing.T, refusal error) (*shaperPlugin, *replacingBa
 		t.Fatal(err)
 	}
 	owner := &shaperPlugin{}
-	owner.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 5_000_000})
+	owner.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 5_000_000))
 	return owner, backend
 }
 
@@ -216,12 +217,12 @@ func TestShaperNotRestoredWarningNamesTheRepair(t *testing.T) {
 // PREVENTS: a live session that a rate change moves to the settings of new sessions.
 func TestShaperRateChangeKeepsTheQdiscOfTheSession(t *testing.T) {
 	for name, committed := range map[string]*shaperConfig{
-		"changed": {QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000},
+		"changed": testShaperConfig(coreshaper.ModeTBF, 10_000_000, 0),
 		"deleted": nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			owner, backend := newDoctorOwner(t)
-			owner.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscHTB, DefaultRate: 10_000_000})
+			owner.cfgPtr.Store(testShaperConfig(coreshaper.ModeHTB, 10_000_000, 0))
 			doctorSessionUp(owner, doctorTestSubscriber)
 			owner.useConfig(committed)
 

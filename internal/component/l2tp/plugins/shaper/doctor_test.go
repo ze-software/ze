@@ -13,6 +13,7 @@ import (
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/report"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 const (
@@ -68,7 +69,7 @@ func newDoctorOwner(t *testing.T) (*shaperPlugin, *doctorBackend) {
 	}
 	t.Cleanup(func() { _ = traffic.CloseBackend() })
 	owner := &shaperPlugin{}
-	owner.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 5_000_000})
+	owner.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 5_000_000))
 	return owner, backend
 }
 

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 const (
@@ -30,6 +31,7 @@ type pppoeRateRequest struct {
 	TunnelID     uint16 `json:"tunnel-id,omitempty"`
 	SessionID    uint16 `json:"session-id,omitempty"`
 	Interface    string `json:"interface,omitempty"`
+	Mode         string `json:"mode,omitempty"`
 	DownloadRate uint64 `json:"download-rate,omitempty"`
 	UploadRate   uint64 `json:"upload-rate,omitempty"`
 }
@@ -223,20 +225,26 @@ func (s *Subsystem) prepareRateLocked(request pppoeRateRequest, peer netip.Addr)
 	if err != nil {
 		return nil, err
 	}
-	upload := request.UploadRate
-	if upload == 0 {
-		if regSess, ok := subscriber.DefaultRegistry.Get(request.SubscriberID); ok {
-			if regSess.UploadRate > 0 {
-				upload = regSess.UploadRate
-			} else if regSess.DownloadRate > 0 {
-				upload = regSess.DownloadRate
-			}
+	if request.Mode != "" {
+		mode, ok := coreshaper.ParseMode(request.Mode)
+		if !ok {
+			return nil, fmt.Errorf("pppoe: unsupported shaper mode %q", request.Mode)
+		}
+		if mode != coreshaper.ModePolicer {
+			return nil, fmt.Errorf("pppoe: local dataplane supports mode policer, not %q", request.Mode)
 		}
 	}
-	if upload == 0 {
-		upload = request.DownloadRate
+	download := request.DownloadRate
+	upload := request.UploadRate
+	if regSess, ok := subscriber.DefaultRegistry.Get(request.SubscriberID); ok {
+		if download == 0 {
+			download = regSess.DownloadRate
+		}
+		if upload == 0 {
+			upload = regSess.UploadRate
+		}
 	}
-	rates, err := subscriber.NewRates(request.DownloadRate, upload)
+	rates, err := subscriber.NewDirectionalRates(download, upload)
 	if err != nil {
 		return nil, err
 	}

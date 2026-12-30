@@ -12,7 +12,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
+	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 // validateBackendGate uses the interface backend selected by the original full
@@ -102,38 +104,98 @@ func backendSchemaError(cause error) error {
 		"Install a Ze build containing the interface and PPPoE YANG modules, then restart Ze")
 }
 
-// validateRateSupportGate refuses kernel TBF/HTB shaper settings when the
-// selected PPPoE backend uses non-kernel policers and no kernel L2TP tunnel
-// configuration shares that shaper (AC-9, AC-26).
+// validateRateSupportGate verifies PPPoE policy shaper references on every
+// backend and refuses modes that the selected PPPoE backend cannot enforce
+// (VPP supports mode policer today; co-configured kernel L2TP shaper remains
+// valid under AC-26).
 func validateRateSupportGate(tree *config.Tree, backend dataplane.Backend) error {
+	if tree == nil {
+		return nil
+	}
+	policies := map[string]coreshaper.Policy{}
+	if polTree := tree.GetContainer("policy"); polTree != nil {
+		parsed, err := coreshaper.ParsePoliciesMap(polTree.ToMap(), traffic.ParseRateBps)
+		if err != nil {
+			return err
+		}
+		policies = parsed
+	}
+	pppoeTree := tree.GetContainer(configRoot)
+	if pppoeTree == nil {
+		return nil
+	}
+	pppoeMap := pppoeTree.ToMap()
+	var pppoeRef string
+	if rawRef, present := pppoeMap["shaper"]; present {
+		ref, ok := rawRef.(string)
+		if !ok {
+			return fmt.Errorf("/pppoe/shaper must be a policy name string, got %T", rawRef)
+		}
+		if ref == coreshaper.NoneRef {
+			return opererr.New(
+				`/pppoe/shaper cannot be "none"`,
+				`"none" is only valid under pppoe interface <name> to opt out of a transport default; delete pppoe shaper instead`,
+				"delete pppoe shaper",
+			)
+		}
+		pppoeRef = ref
+	}
+	if _, pol, configured, err := coreshaper.ResolveReference(policies, pppoeRef, ""); err != nil {
+		return err
+	} else if configured {
+		if err := validatePPPoEPolicyMode(backend, "/pppoe/shaper", pppoeRef, pol); err != nil {
+			return err
+		}
+	}
+
+	ifEntries := pppoeTree.GetList("interface")
+	if len(ifEntries) == 0 {
+		return nil
+	}
+	ifNames := make([]string, 0, len(ifEntries))
+	for ifName := range ifEntries {
+		ifNames = append(ifNames, ifName)
+	}
+	slices.Sort(ifNames)
+	for _, ifName := range ifNames {
+		ifBody := ifEntries[ifName]
+		if ifBody == nil {
+			continue
+		}
+		var ifaceRef string
+		if rawRef, present := ifBody.ToMap()["shaper"]; present {
+			ref, ok := rawRef.(string)
+			if !ok {
+				return fmt.Errorf("/pppoe/interface/%s/shaper must be a policy name string, got %T", ifName, rawRef)
+			}
+			ifaceRef = ref
+		}
+		name, pol, configured, err := coreshaper.ResolveReference(policies, pppoeRef, ifaceRef)
+		if err != nil {
+			return fmt.Errorf("/pppoe/interface/%s/shaper: %w", ifName, err)
+		}
+		if configured {
+			if err := validatePPPoEPolicyMode(backend, "/pppoe/interface/"+ifName+"/shaper", name, pol); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validatePPPoEPolicyMode(backend dataplane.Backend, path, policyName string, pol coreshaper.Policy) error {
 	if backend == nil {
 		return nil
 	}
 	if backend.SupportsKernelTC() {
 		return nil
 	}
-	l2tp := tree.GetContainer("l2tp")
-	if l2tp == nil {
-		return nil
-	}
-	if l2tp.GetContainer("shaper") == nil {
-		return nil
-	}
-	if hasKernelL2TPService(tree, l2tp) {
+	if pol.Mode == coreshaper.ModePolicer {
 		return nil
 	}
 	return opererr.New(
-		"/l2tp/shaper/qdisc-type cannot use interface backend "+strconv.Quote(backend.Name())+" for PPPoE-only shaping",
+		path+" cannot use policy shaper "+strconv.Quote(policyName)+" (mode "+pol.Mode.String()+") on interface backend "+strconv.Quote(backend.Name()),
 		"The VPP PPPoE data plane enforces subscriber rates with per-session policers rather than Linux TBF/HTB queueing disciplines until VPP subscriber shaping lands.",
-		"delete l2tp shaper",
+		"set policy shaper "+policyName+" mode policer",
 	)
-}
-
-func hasKernelL2TPService(tree, l2tp *config.Tree) bool {
-	if env := tree.GetContainer("environment"); env != nil {
-		if envL2TP := env.GetContainer("l2tp"); envL2TP != nil && len(envL2TP.GetList("server")) > 0 {
-			return true
-		}
-	}
-	return len(l2tp.GetList("remote")) > 0 || len(l2tp.GetList("relay")) > 0 || len(l2tp.GetList("relay-realm")) > 0
 }

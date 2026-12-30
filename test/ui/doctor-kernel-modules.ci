@@ -55,13 +55,16 @@ ID=debian
 EOF_DISTRO
 
 tmpfs=doctor-modules.conf:terminator=EOF_CONF
-l2tp {
-    enabled false;
-    shaper {
-        qdisc-type tbf;
-        default-rate 10mbit;
+policy {
+    shaper broadband {
+        mode tbf;
+        download-rate 10mbit;
         upload-rate 2mbit;
     }
+}
+l2tp {
+    enabled false;
+    shaper broadband;
 }
 environment {
     ntp {

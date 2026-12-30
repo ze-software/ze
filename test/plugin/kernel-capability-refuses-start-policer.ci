@@ -1,5 +1,5 @@
 # Test: ingress policer refuses start, doctor, and validate when CONFIG_NET_ACT_POLICE is absent
-# Question: When a configuration activates traffic-ingress-policer (`l2tp shaper`)
+# Question: When a configuration activates traffic-ingress-policer (`policy shaper`)
 #           on the kernel backend and traffic-ingress-policer is forced absent
 #           via ze.test.kernelcap.force, do `ze doctor`, `ze config validate`,
 #           and `ze start` all refuse with the shared enrolment verdict naming
@@ -17,13 +17,16 @@ option=needs-linux
 option=env:var=ze.test.kernelcap.force:value=traffic-ingress-policer=absent,traffic-qdisc-tbf=present
 
 tmpfs=policer.conf:terminator=EOF_CONF
-l2tp {
-    enabled false;
-    shaper {
-        qdisc-type tbf;
-        default-rate 10mbit;
+policy {
+    shaper broadband {
+        mode tbf;
+        download-rate 10mbit;
         upload-rate 2mbit;
     }
+}
+l2tp {
+    enabled false;
+    shaper broadband;
 }
 environment {
     ntp {
@@ -33,13 +36,16 @@ environment {
 EOF_CONF
 
 stdin=ze-bgp:terminator=EOF_START
-l2tp {
-    enabled false;
-    shaper {
-        qdisc-type tbf;
-        default-rate 10mbit;
+policy {
+    shaper broadband {
+        mode tbf;
+        download-rate 10mbit;
         upload-rate 2mbit;
     }
+}
+l2tp {
+    enabled false;
+    shaper broadband;
 }
 EOF_START
 
@@ -59,4 +65,4 @@ expect=exit:code=1
 expect=stderr:contains=error: kernel capability:
 expect=stderr:contains=traffic-ingress-policer
 expect=stderr:contains=CONFIG_NET_ACT_POLICE
-expect=stderr:contains=l2tp shaper (ingress policer)
+expect=stderr:contains=policy shaper (ingress policer)

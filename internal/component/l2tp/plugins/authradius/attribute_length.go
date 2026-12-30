@@ -27,6 +27,13 @@ var msDNSLengths = map[uint8]radius.ValueLength{
 	radius.MSSecondaryDNSServer: {Name: "MS-Secondary-DNS-Server (RFC 2548 Section 2.7.7)", Min: msDNSServerOctets, Max: msDNSServerOctets},
 }
 
+// wisprBandwidthLengths holds the two WISPr bandwidth sub-attributes (Vendor 14122).
+// Both carry a 4-octet unsigned big-endian integer in bits per second.
+var wisprBandwidthLengths = map[uint8]radius.ValueLength{
+	radius.WISPrBandwidthMaxUp:   {Name: "WISPr-Bandwidth-Max-Up", Min: 4, Max: 4},
+	radius.WISPrBandwidthMaxDown: {Name: "WISPr-Bandwidth-Max-Down", Min: 4, Max: 4},
+}
+
 // attributeLengthRefusal says what is wrong with an attribute and how to correct
 // it. It holds no octet of the attribute's value.
 type attributeLengthRefusal struct {
@@ -54,10 +61,16 @@ func refuseForAttributeLength(resp *radius.Packet) (attributeLengthRefusal, bool
 		if err != nil {
 			continue
 		}
-		if vsa.VendorID != radius.VendorMicrosoft {
+		var length radius.ValueLength
+		var judged bool
+		switch vsa.VendorID {
+		case radius.VendorMicrosoft:
+			length, judged = msDNSLengths[vsa.VendorType]
+		case radius.VendorWISPr:
+			length, judged = wisprBandwidthLengths[vsa.VendorType]
+		default:
 			continue
 		}
-		length, judged := msDNSLengths[vsa.VendorType]
 		if !judged {
 			continue
 		}

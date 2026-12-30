@@ -67,6 +67,17 @@ func NewRates(download, upload uint64) (Rates, error) {
 	return &ratePair{download: download, upload: upload}, nil
 }
 
+// NewDirectionalRates constructs Rates where one direction may be zero
+// (unlimited) and at least one direction is positive. Safe for concurrent use.
+func NewDirectionalRates(download, upload uint64) (Rates, error) {
+	if download == 0 {
+		if upload == 0 {
+			return nil, errors.New("subscriber download or upload rate must be positive")
+		}
+	}
+	return &ratePair{download: download, upload: upload}, nil
+}
+
 func (r *ratePair) Download() uint64 { return r.download }
 func (r *ratePair) Upload() uint64   { return r.upload }
 func (*ratePair) rates()             {}

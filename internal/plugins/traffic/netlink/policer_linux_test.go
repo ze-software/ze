@@ -251,3 +251,60 @@ func TestRestoreOriginalReportsPolicerRemovalFailure(t *testing.T) {
 		t.Fatalf("RestoreOriginal swallowed a real removal failure: %v", err)
 	}
 }
+
+// VALIDATES: mode policer installs matchall policers on both clsact egress and ingress
+// hooks without replacing the root qdisc, and RestoreOriginal removes both filters.
+func TestApplyAndRestoreDualPolicerMode(t *testing.T) {
+	ops := newFakeTCOps()
+	ops.links["ppp5"] = testLink("ppp5", 17)
+	ops.qdiscs["ppp5"] = []netlink.Qdisc{originalFQ(17)}
+	b := testBackend(t, ops)
+
+	qos := traffic.InterfaceQoS{
+		Interface: "ppp5",
+		Egress:    traffic.NewPolicer(20_000_000),
+		Ingress:   traffic.NewPolicer(5_000_000),
+	}
+	if err := b.Apply(context.Background(), map[string]traffic.InterfaceQoS{"ppp5": qos}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(ops.replaced) != 0 {
+		t.Fatalf("mode policer replaced root qdisc %v, want no root replacement", ops.replaced)
+	}
+	var seenEgress, seenIngress bool
+	for _, f := range ops.added {
+		m, ok := f.(*netlink.MatchAll)
+		if !ok || m.Priority != policerFilterPriority {
+			continue
+		}
+		switch m.Parent {
+		case netlink.HANDLE_MIN_EGRESS:
+			seenEgress = true
+		case netlink.HANDLE_MIN_INGRESS:
+			seenIngress = true
+		}
+	}
+	if !seenEgress || !seenIngress {
+		t.Fatalf("missing policers: egress=%v ingress=%v", seenEgress, seenIngress)
+	}
+
+	if err := b.RestoreOriginal(context.Background(), "ppp5"); err != nil {
+		t.Fatalf("RestoreOriginal: %v", err)
+	}
+	var delEgress, delIngress bool
+	for _, f := range ops.deletedFilters {
+		m, ok := f.(*netlink.MatchAll)
+		if !ok || m.Priority != policerFilterPriority {
+			continue
+		}
+		switch m.Parent {
+		case netlink.HANDLE_MIN_EGRESS:
+			delEgress = true
+		case netlink.HANDLE_MIN_INGRESS:
+			delIngress = true
+		}
+	}
+	if !delEgress || !delIngress {
+		t.Fatalf("RestoreOriginal did not remove both policers: egress=%v ingress=%v", delEgress, delIngress)
+	}
+}

@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/core/report"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -282,6 +283,19 @@ func (a *radiusAuth) doRADIUS(req ppp.EventAuthRequest, client *radius.Client, n
 
 		// RFC 2865: extract subscriber profile attributes from Access-Accept.
 		meta := extractAuthMetadata(resp, req.Username)
+		if meta != nil && meta.RateRefusal != "" {
+			reportAttributeRefusal(req, meta.RateRefusal, attributeRemoval)
+			answerRefusal(req, respond, meta.RateRefusal)
+			return
+		}
+		if meta != nil && meta.ShaperPolicy != "" {
+			if _, ok := coreshaper.Lookup(meta.ShaperPolicy); !ok {
+				problem := "Access-Accept references unknown shaper policy " + meta.ShaperPolicy
+				reportAttributeRefusal(req, problem, "set policy shaper "+meta.ShaperPolicy+" download-rate <rate>")
+				answerRefusal(req, respond, problem)
+				return
+			}
+		}
 		var authBlob []byte
 		if req.Method == ppp.AuthMethodMSCHAPv2 {
 			// RFC 2548 Section 2.3.3.

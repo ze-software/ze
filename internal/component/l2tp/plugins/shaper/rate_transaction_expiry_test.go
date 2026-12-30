@@ -11,6 +11,7 @@ import (
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/traffic"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 type rateExpiryBackend struct {
@@ -46,7 +47,7 @@ func newRateExpiryOwner(t *testing.T) (*shaperPlugin, *rateExpiryBackend, func()
 	}
 	now := time.Unix(1000, 0)
 	owner := &shaperPlugin{rateNow: func() time.Time { return now }}
-	owner.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 5_000_000})
+	owner.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 5_000_000))
 	owner.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{SubscriberID: "l2tp-1-2", TunnelID: 1, SessionID: 2, Interface: "ppp-expiry"}))
 	return owner, backend, func() { now = now.Add(2 * rateTransactionLifetime) }
 }

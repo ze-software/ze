@@ -14,6 +14,8 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/pppconfig"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/opererr"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 const (
@@ -45,6 +47,7 @@ var ErrAuthMethodNoneRequiresAllow = errors.New("pppoe auth-method none requires
 type InterfaceConfig struct {
 	Name              string
 	ServiceNames      []string
+	Shaper            string
 	MaxSessions       int
 	MaxSessionsPerMAC int
 }
@@ -54,6 +57,7 @@ type Parameters struct {
 	Enabled           bool
 	ACName            string
 	ServiceNames      []string
+	Shaper            string
 	Interfaces        []InterfaceConfig
 	CookieTimeout     time.Duration
 	MaxSessions       int
@@ -114,6 +118,20 @@ func ExtractParameters(tree map[string]any) (Parameters, error) {
 		p.ACName = acName
 	}
 	p.ServiceNames = configvalue.LeafList(pppoe["service-name"])
+	if shaperVal, present := pppoe["shaper"]; present {
+		shaperRef, ok := shaperVal.(string)
+		if !ok {
+			return Parameters{}, fmt.Errorf("pppoe shaper must be a policy name; delete pppoe shaper or name a policy shaper")
+		}
+		if shaperRef == coreshaper.NoneRef {
+			return Parameters{}, opererr.New(
+				`/pppoe/shaper cannot be "none"`,
+				`"none" is only valid under pppoe interface <name> to opt out of a transport default; delete pppoe shaper instead`,
+				"delete pppoe shaper",
+			)
+		}
+		p.Shaper = shaperRef
+	}
 	if timeout, ok := cfgFloat(pppoe["cookie-timeout"]); ok && timeout > 0 {
 		p.CookieTimeout = time.Duration(timeout) * time.Second
 	}
@@ -182,6 +200,13 @@ func ExtractParameters(tree map[string]any) (Parameters, error) {
 			ServiceNames:      configvalue.LeafList(body["service-name"]),
 			MaxSessions:       p.MaxSessions,
 			MaxSessionsPerMAC: p.MaxSessionsPerMAC,
+		}
+		if shaperVal, present := body["shaper"]; present {
+			shaperRef, ok := shaperVal.(string)
+			if !ok {
+				return Parameters{}, fmt.Errorf("pppoe interface %s shaper must be a policy name or none", name)
+			}
+			ic.Shaper = shaperRef
 		}
 		if maxSess, ok := cfgFloat(body["max-sessions"]); ok && maxSess > 0 {
 			ic.MaxSessions = int(maxSess)

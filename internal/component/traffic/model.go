@@ -155,16 +155,15 @@ func parseFilterType(name string) (FilterType, bool) {
 
 // InterfaceQoS holds the complete QoS configuration for one interface.
 //
-// Qdisc programs the EGRESS direction, which is what leaves the interface. On a
-// subscriber interface that is the download direction. Ingress programs the
-// other one: traffic arriving on the interface, which is the subscriber's
-// upload. The two need different mechanisms because they are different
-// problems. Egress owns a queue, so it can shape by delaying a packet. Ingress
-// has no queue to delay into, so the only enforcement available there is to
-// drop what exceeds the rate, which is what a policer does.
+// Qdisc programs the EGRESS direction with a root discipline (TBF/HTB/etc.),
+// which is what leaves the interface toward the subscriber on a pppN. Egress
+// alternatively programs an egress clsact policer when a subscriber policy selects
+// mode policer (mutually exclusive with a root Qdisc). Ingress programs traffic
+// arriving on the interface (subscriber upload).
 type InterfaceQoS struct {
 	Interface string
 	Qdisc     Qdisc
+	Egress    Policer
 	Ingress   Policer
 }
 

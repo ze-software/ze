@@ -16,6 +16,7 @@ import (
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/report"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -57,7 +58,7 @@ type sessionState struct {
 	accessType   subscriber.AccessType
 	tunnelID     uint16
 	sessionID    uint16
-	qdiscType    traffic.QdiscType
+	mode         coreshaper.Mode
 	downloadRate uint64
 	uploadRate   uint64
 	appliedAt    time.Time
@@ -118,8 +119,14 @@ func (s *shaperPlugin) onSessionUp(payload *subevents.SessionUpPayload) {
 	}
 	s.mutationMu.Lock()
 	defer s.mutationMu.Unlock()
-	cfg := s.cfgPtr.Load()
-	if cfg == nil {
+	s.invalidateRateInterface(sess.PppInterface)
+
+	mode, downloadRate, uploadRate, hasRate, refusal := resolveSessionUpRate(s.cfgPtr.Load(), sess)
+	if refusal != nil {
+		reportNotApplied(sess.ID, sess.PppInterface, notAppliedAtSessionUp, refusal.Error(), refusal)
+		return
+	}
+	if !hasRate {
 		return
 	}
 
@@ -128,31 +135,16 @@ func (s *shaperPlugin) onSessionUp(payload *subevents.SessionUpPayload) {
 		accessType:   sess.AccessType,
 		tunnelID:     sess.TunnelID,
 		sessionID:    sess.SessionID,
-		qdiscType:    cfg.QdiscType,
-		downloadRate: cfg.DefaultRate,
-		uploadRate:   cfg.uploadRateOrDefault(),
+		mode:         mode,
+		downloadRate: downloadRate,
+		uploadRate:   uploadRate,
 		appliedAt:    time.Now(),
-	}
-	s.invalidateRateInterface(sess.PppInterface)
-
-	// RFC 2865 Section 5.11: Filter-Id from RADIUS overrides default rate.
-	// Both transports store the Access-Accept profile under the canonical ID.
-	if meta := l2tp.LoadSessionMetadata(sess.ID); meta != nil && meta.FilterID != "" {
-		if down, up, ok := traffic.ParseFilterIDRate(meta.FilterID); ok {
-			state.downloadRate = down
-			state.uploadRate = up
-			logger().Info("l2tp-shaper: using RADIUS Filter-Id rate",
-				"subscriber", sess.ID, "filter-id", meta.FilterID, "download-bps", down, "upload-bps", up)
-		} else {
-			logger().Debug("l2tp-shaper: Filter-Id present but not a rate; using default",
-				"subscriber", sess.ID, "filter-id", meta.FilterID)
-		}
 	}
 
 	// Stored before the answer of the backend: a rate it refuses is still owed, and
 	// applyOwnedRates or a rate change applies it later.
 	s.sessions.Store(sess.ID, state)
-	if err := s.applyTC(sess.PppInterface, state.qdiscType, state.downloadRate, state.uploadRate); err != nil {
+	if err := s.applyTC(sess.PppInterface, state.mode, state.downloadRate, state.uploadRate); err != nil {
 		delete(s.confirmed, sess.PppInterface)
 		reportNotApplied(sess.ID, sess.PppInterface, notAppliedAtSessionUp, notAppliedOwedWhy, err)
 		return
@@ -160,7 +152,68 @@ func (s *shaperPlugin) onSessionUp(payload *subevents.SessionUpPayload) {
 	clearNotApplied(sess.ID)
 	logger().Info("l2tp-shaper: applied shaping",
 		"subscriber", sess.ID, "interface", sess.PppInterface,
+		"mode", state.mode.String(),
 		"download-bps", state.downloadRate, "upload-bps", state.uploadRate)
+}
+
+func hasDirectRADIUSRate(meta *l2tp.AuthMetadata) bool {
+	if meta.DownloadRate > 0 {
+		return true
+	}
+	return meta.UploadRate > 0
+}
+
+func resolveSessionUpRate(cfg *shaperConfig, sess *subscriber.Session) (mode coreshaper.Mode, download, upload uint64, hasRate bool, err error) {
+	defPol, hasDefault := cfg.policyFor(sess.AccessType, sess.AccessInterface)
+	meta := l2tp.LoadSessionMetadata(sess.ID)
+	if meta != nil {
+		if meta.RateRefusal != "" {
+			return 0, 0, 0, false, errors.New(meta.RateRefusal)
+		}
+		if meta.ShaperPolicy != "" {
+			pol, ok := coreshaper.Lookup(meta.ShaperPolicy)
+			if !ok {
+				return 0, 0, 0, false, fmt.Errorf("unknown policy shaper %q", meta.ShaperPolicy)
+			}
+			logger().Info("l2tp-shaper: using RADIUS shaper policy",
+				"subscriber", sess.ID, "policy", meta.ShaperPolicy, "mode", pol.Mode.String(),
+				"download-bps", pol.DownloadRate, "upload-bps", pol.UploadRateOrDefault())
+			return pol.Mode, pol.DownloadRate, pol.UploadRateOrDefault(), true, nil
+		}
+		if hasDirectRADIUSRate(meta) {
+			mode = coreshaper.ModeTBF
+			down, up := meta.DownloadRate, meta.UploadRate
+			if hasDefault {
+				mode = defPol.Mode
+				if down == 0 {
+					down = defPol.DownloadRate
+				}
+				if up == 0 {
+					up = defPol.UploadRateOrDefault()
+				}
+			}
+			logger().Info("l2tp-shaper: using RADIUS subscriber rate",
+				"subscriber", sess.ID, "download-bps", down, "upload-bps", up)
+			return mode, down, up, true, nil
+		}
+		if meta.FilterID != "" {
+			if down, up, ok := traffic.ParseFilterIDRate(meta.FilterID); ok {
+				mode = coreshaper.ModeTBF
+				if hasDefault {
+					mode = defPol.Mode
+				}
+				logger().Info("l2tp-shaper: using RADIUS Filter-Id rate",
+					"subscriber", sess.ID, "filter-id", meta.FilterID, "download-bps", down, "upload-bps", up)
+				return mode, down, up, true, nil
+			}
+			logger().Debug("l2tp-shaper: Filter-Id present but not a rate; using default",
+				"subscriber", sess.ID, "filter-id", meta.FilterID)
+		}
+	}
+	if !hasDefault {
+		return 0, 0, 0, false, nil
+	}
+	return defPol.Mode, defPol.DownloadRate, defPol.UploadRateOrDefault(), true, nil
 }
 
 // onSessionDown restores the interface's original queueing state and forgets
@@ -217,28 +270,35 @@ func (s *shaperPlugin) onSessionRateChange(payload *subevents.SessionRateChangeP
 		return
 	}
 
-	// A payload that names no upload rate is a download-only change. Keeping the
-	// session's existing rate is the only reading that does not silently
-	// unenforce a direction the operator already authorized.
+	// A payload that names no upload or download rate keeps the session's
+	// existing rate for that omitted direction.
+	downloadRate := payload.DownloadRate
+	if downloadRate == 0 {
+		downloadRate = state.downloadRate
+	}
 	uploadRate := payload.UploadRate
 	if uploadRate == 0 {
 		uploadRate = state.uploadRate
 	}
 	// CoA emits its notification after the synchronous owner command applied
 	// this pair. Other event producers retain the existing change behavior.
-	if state.downloadRate == payload.DownloadRate && state.uploadRate == uploadRate {
+	if state.downloadRate == downloadRate && state.uploadRate == uploadRate {
 		if _, held := s.heldQoS(state.iface); held {
 			return
 		}
 	}
 
-	// The session keeps its queueing discipline: a commit since its start can have
+	mode := state.mode
+	if !mode.Valid() {
+		mode = coreshaper.ModeTBF
+	}
+	// The session keeps its enforcement mode: a commit since its start can have
 	// changed or deleted the configured one, which is for new sessions only.
-	if err := s.applyTC(state.iface, state.qdiscType, payload.DownloadRate, uploadRate); err != nil {
+	if err := s.applyTC(state.iface, mode, downloadRate, uploadRate); err != nil {
 		why := notAppliedOwedWhy
 		if _, held := s.heldQoS(state.iface); held {
 			// The refused apply can have removed the previous rate already.
-			restoreErr := s.applyTC(state.iface, state.qdiscType, state.downloadRate, state.uploadRate)
+			restoreErr := s.applyTC(state.iface, mode, state.downloadRate, state.uploadRate)
 			if restoreErr == nil {
 				why = notAppliedRateWhy
 			} else {
@@ -251,14 +311,15 @@ func (s *shaperPlugin) onSessionRateChange(payload *subevents.SessionRateChangeP
 	}
 	clearNotApplied(payload.SessionID)
 
-	state.downloadRate = payload.DownloadRate
+	state.mode = mode
+	state.downloadRate = downloadRate
 	state.uploadRate = uploadRate
 	state.appliedAt = time.Now()
 	s.sessions.Store(payload.SessionID, state)
 
 	logger().Info("l2tp-shaper: updated shaping",
 		"subscriber", payload.SessionID, "interface", state.iface,
-		"download-bps", payload.DownloadRate, "upload-bps", uploadRate)
+		"download-bps", downloadRate, "upload-bps", uploadRate)
 }
 
 // applyOwnedRates applies the limit of every session again. The traffic engine
@@ -298,7 +359,7 @@ func (s *shaperPlugin) applyOwnedRate(id string) {
 	if !ok {
 		return
 	}
-	if err := s.applyTC(state.iface, state.qdiscType, state.downloadRate, state.uploadRate); err != nil {
+	if err := s.applyTC(state.iface, state.mode, state.downloadRate, state.uploadRate); err != nil {
 		delete(s.confirmed, state.iface)
 		reportNotApplied(id, state.iface, notAppliedAtLoad, notAppliedOwedWhy, err)
 		return
@@ -321,15 +382,24 @@ func (s *shaperPlugin) applyOwnedRate(id string) {
 // nothing about the path is install-once: an authorization change that is
 // accepted and never programmed is the failure this design exists to avoid.
 // Callers MUST hold mutationMu across this call and their session-state update.
-func (s *shaperPlugin) applyTC(ifaceName string, qdiscType traffic.QdiscType, downloadBps, uploadBps uint64) error {
-	if err := traffic.ValidateRate(downloadBps); err != nil {
-		return fmt.Errorf("subscriber download rate: %w", err)
+func (s *shaperPlugin) applyTC(ifaceName string, mode coreshaper.Mode, downloadBps, uploadBps uint64) error {
+	if downloadBps == 0 {
+		if uploadBps == 0 {
+			return errors.New("subscriber download or upload rate must be positive")
+		}
 	}
-	if err := traffic.ValidateRate(uploadBps); err != nil {
-		return fmt.Errorf("subscriber upload rate: %w", err)
+	if downloadBps > 0 {
+		if err := traffic.ValidateRate(downloadBps); err != nil {
+			return fmt.Errorf("subscriber download rate: %w", err)
+		}
+	}
+	if uploadBps > 0 {
+		if err := traffic.ValidateRate(uploadBps); err != nil {
+			return fmt.Errorf("subscriber upload rate: %w", err)
+		}
 	}
 
-	qos, err := subscriberQoS(ifaceName, qdiscType, downloadBps, uploadBps)
+	qos, err := subscriberQoS(ifaceName, mode, downloadBps, uploadBps)
 	if err != nil {
 		return err
 	}
@@ -371,33 +441,50 @@ func (s *shaperPlugin) heldQoS(iface string) (traffic.InterfaceQoS, bool) {
 	return last.qos, true
 }
 
-// subscriberQoS constructs the exact two directions the shaper owns.
-func subscriberQoS(ifaceName string, qdiscType traffic.QdiscType, downloadBps, uploadBps uint64) (traffic.InterfaceQoS, error) {
+// subscriberQoS constructs the exact directions the shaper owns under mode.
+func subscriberQoS(ifaceName string, mode coreshaper.Mode, downloadBps, uploadBps uint64) (traffic.InterfaceQoS, error) {
+	if downloadBps == 0 {
+		if uploadBps == 0 {
+			return traffic.InterfaceQoS{}, errors.New("subscriber download or upload rate must be positive")
+		}
+	}
+	if !mode.Valid() {
+		return traffic.InterfaceQoS{}, fmt.Errorf("subscriber shaper requires tbf, htb, or policer, got %s", mode)
+	}
 	qos := traffic.InterfaceQoS{
 		Interface: ifaceName,
-		Qdisc: traffic.Qdisc{
-			Type: qdiscType,
-		},
-		Ingress: traffic.NewPolicer(uploadBps),
+	}
+	if uploadBps > 0 {
+		qos.Ingress = traffic.NewPolicer(uploadBps)
+	}
+	if downloadBps == 0 {
+		return qos, nil
 	}
 
-	switch qdiscType {
-	case traffic.QdiscHTB:
-		qos.Qdisc.DefaultClass = defaultClassName
-		qos.Qdisc.Classes = []traffic.TrafficClass{
-			{
-				Name: defaultClassName,
-				Rate: downloadBps,
-				Ceil: downloadBps,
+	switch mode {
+	case coreshaper.ModeHTB:
+		qos.Qdisc = traffic.Qdisc{
+			Type:         traffic.QdiscHTB,
+			DefaultClass: defaultClassName,
+			Classes: []traffic.TrafficClass{
+				{
+					Name: defaultClassName,
+					Rate: downloadBps,
+					Ceil: downloadBps,
+				},
 			},
 		}
-	case traffic.QdiscTBF:
-		qos.Qdisc.RateBps = downloadBps
-	case traffic.QdiscHFSC, traffic.QdiscFQ, traffic.QdiscFQCodel, traffic.QdiscSFQ,
-		traffic.QdiscNetem, traffic.QdiscPrio, traffic.QdiscClsact, traffic.QdiscIngress:
-		return traffic.InterfaceQoS{}, fmt.Errorf("subscriber shaper requires tbf or htb, got %s", qdiscType)
-	default: // The set is open: the qdisc type comes from config.
-		return traffic.InterfaceQoS{}, fmt.Errorf("subscriber shaper requires tbf or htb, got %s", qdiscType)
+	case coreshaper.ModeTBF:
+		qos.Qdisc = traffic.Qdisc{
+			Type:    traffic.QdiscTBF,
+			RateBps: downloadBps,
+		}
+	case coreshaper.ModePolicer:
+		qos.Egress = traffic.NewPolicer(downloadBps)
+	case coreshaper.ModeUnspecified:
+		return traffic.InterfaceQoS{}, fmt.Errorf("subscriber shaper requires tbf, htb, or policer, got %s", mode)
+	default:
+		return traffic.InterfaceQoS{}, fmt.Errorf("subscriber shaper requires tbf, htb, or policer, got %s", mode)
 	}
 	return qos, nil
 }

@@ -1,10 +1,13 @@
 package l2tpauthradius
 
 import (
+	"encoding/binary"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/component/radius"
 	"github.com/ze-software/ze/internal/component/traffic"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 func buildVSAAttr(t *testing.T, vendorID uint32, vendorType uint8, value []byte) radius.Attr {
@@ -347,4 +350,128 @@ func TestAccessAcceptKeepsMikrotikUploadHalf(t *testing.T) {
 	if down != 10_000_000 || up != 5_000_000 {
 		t.Fatalf("Filter-Id %q parses as %d/%d, want 10000000/5000000", meta.FilterID, down, up)
 	}
+}
+
+func wisprAttr(vsaType uint8, bps uint32) radius.Attr {
+	var buf [4]byte
+	binary.BigEndian.PutUint32(buf[:], bps)
+	encoded, err := radius.EncodeVSA(radius.VendorWISPr, vsaType, buf[:])
+	if err != nil {
+		panic(err)
+	}
+	return radius.Attr{Type: radius.AttrVendorSpecific, Value: encoded}
+}
+
+func TestExtractAuthMetadataShaperPolicyAndWISPr(t *testing.T) {
+	t.Run("shaper policy coexists with cos in multi-valued Filter-Id", func(t *testing.T) {
+		pkt := &radius.Packet{
+			Attrs: []radius.Attr{
+				{Type: radius.AttrFilterID, Value: []byte("cos:gold")},
+				{Type: radius.AttrFilterID, Value: []byte("shaper:broadband-100m")},
+			},
+		}
+		meta := extractAuthMetadata(pkt, "")
+		if meta == nil {
+			t.Fatal("expected metadata")
+		}
+		if meta.CoSProfile != "gold" {
+			t.Errorf("CoSProfile = %q, want gold", meta.CoSProfile)
+		}
+		if meta.ShaperPolicy != "broadband-100m" {
+			t.Errorf("ShaperPolicy = %q, want broadband-100m", meta.ShaperPolicy)
+		}
+		if meta.RateRefusal != "" {
+			t.Errorf("unexpected RateRefusal: %q", meta.RateRefusal)
+		}
+	})
+
+	t.Run("WISPr both and one-sided rates", func(t *testing.T) {
+		pktBoth := &radius.Packet{
+			Attrs: []radius.Attr{
+				wisprAttr(radius.WISPrBandwidthMaxDown, 50_000_000),
+				wisprAttr(radius.WISPrBandwidthMaxUp, 10_000_000),
+			},
+		}
+		metaBoth := extractAuthMetadata(pktBoth, "")
+		if metaBoth == nil || metaBoth.DownloadRate != 50_000_000 || metaBoth.UploadRate != 10_000_000 || metaBoth.RateRefusal != "" {
+			t.Fatalf("both WISPr meta = %+v", metaBoth)
+		}
+
+		pktDownOnly := &radius.Packet{Attrs: []radius.Attr{wisprAttr(radius.WISPrBandwidthMaxDown, 25_000_000)}}
+		metaDown := extractAuthMetadata(pktDownOnly, "")
+		if metaDown == nil || metaDown.DownloadRate != 25_000_000 || metaDown.UploadRate != 0 || metaDown.RateRefusal != "" {
+			t.Fatalf("down-only WISPr meta = %+v", metaDown)
+		}
+
+		pktUpOnly := &radius.Packet{Attrs: []radius.Attr{wisprAttr(radius.WISPrBandwidthMaxUp, 4_000_000)}}
+		metaUp := extractAuthMetadata(pktUpOnly, "")
+		if metaUp == nil || metaUp.DownloadRate != 0 || metaUp.UploadRate != 4_000_000 || metaUp.RateRefusal != "" {
+			t.Fatalf("up-only WISPr meta = %+v", metaUp)
+		}
+	})
+
+	t.Run("malformed, duplicate, zero WISPr and shaper conflicts set RateRefusal", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			attrs []radius.Attr
+		}{
+			{"zero WISPr down", []radius.Attr{wisprAttr(radius.WISPrBandwidthMaxDown, 0)}},
+			{"duplicate WISPr up", []radius.Attr{wisprAttr(radius.WISPrBandwidthMaxUp, 1_000_000), wisprAttr(radius.WISPrBandwidthMaxUp, 2_000_000)}},
+			{"shaper + Filter-Id rate conflict", []radius.Attr{
+				{Type: radius.AttrFilterID, Value: []byte("shaper:broadband")},
+				{Type: radius.AttrFilterID, Value: []byte("rate:10mbit/5mbit")},
+			}},
+			{"shaper + WISPr conflict", []radius.Attr{
+				{Type: radius.AttrFilterID, Value: []byte("shaper:broadband")},
+				wisprAttr(radius.WISPrBandwidthMaxDown, 10_000_000),
+			}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				meta := extractAuthMetadata(&radius.Packet{Attrs: tc.attrs}, "")
+				if meta == nil || meta.RateRefusal == "" {
+					t.Fatalf("expected RateRefusal, got %+v", meta)
+				}
+			})
+		}
+	})
+
+	t.Run("CoA shaper policy, WISPr, and conflict refusals", func(t *testing.T) {
+		coreshaper.Replace(map[string]coreshaper.Policy{
+			"tbf-pol":     {Mode: coreshaper.ModeTBF, DownloadRate: 20_000_000, UploadRate: 4_000_000},
+			"policer-pol": {Mode: coreshaper.ModePolicer, DownloadRate: 40_000_000, UploadRate: 8_000_000},
+		})
+		t.Cleanup(func() { coreshaper.Replace(nil) })
+
+		change, cause := readCoAChange(&radius.Packet{
+			Attrs: []radius.Attr{
+				{Type: radius.AttrFilterID, Value: []byte("cos:silver")},
+				{Type: radius.AttrFilterID, Value: []byte("shaper:policer-pol")},
+			},
+		})
+		if cause != 0 || change.shaperPolicy != "policer-pol" || change.download != 40_000_000 || change.upload != 8_000_000 || change.cosProfile != "silver" {
+			t.Fatalf("CoA shaper+cos change = %+v cause=%d", change, cause)
+		}
+
+		if _, cause := readCoAChange(&radius.Packet{Attrs: []radius.Attr{{Type: radius.AttrFilterID, Value: []byte("shaper:unknown")}}}); cause != radius.ErrorCauseInvalidAttributeValue {
+			t.Fatalf("unknown policy CoA cause = %d, want 407", cause)
+		}
+		wisprChange, cause := readCoAChange(&radius.Packet{Attrs: []radius.Attr{wisprAttr(radius.WISPrBandwidthMaxUp, 6_000_000)}})
+		if cause != 0 || !wisprChange.hasRate || wisprChange.download != 0 || wisprChange.upload != 6_000_000 {
+			t.Fatalf("one-sided WISPr CoA = %+v cause=%d", wisprChange, cause)
+		}
+		if _, cause := readCoAChange(&radius.Packet{Attrs: []radius.Attr{
+			{Type: radius.AttrFilterID, Value: []byte("shaper:policer-pol")},
+			wisprAttr(radius.WISPrBandwidthMaxDown, 10_000_000),
+		}}); cause != radius.ErrorCauseInvalidAttributeValue {
+			t.Fatalf("conflicting shaper+WISPr CoA cause = %d, want 407", cause)
+		}
+		tbfChange, _ := readCoAChange(&radius.Packet{Attrs: []radius.Attr{{Type: radius.AttrFilterID, Value: []byte("shaper:tbf-pol")}}})
+		if got := validateCoAShaperMode(&subscriber.Session{RateOwner: "request pppoe rate"}, &tbfChange); got != radius.ErrorCauseInvalidAttributeValue {
+			t.Fatalf("VPP CoA with TBF policy cause = %d, want 407", got)
+		}
+		if got := validateCoAShaperMode(&subscriber.Session{RateOwner: "request l2tp shaper rate"}, &tbfChange); got != 0 {
+			t.Fatalf("kernel CoA with TBF policy cause = %d, want 0", got)
+		}
+	})
 }

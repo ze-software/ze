@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/vishvananda/netlink"
 
@@ -126,17 +127,39 @@ func (b *backend) releaseDevices(pick func() []string) error {
 }
 
 // stillShaped is the error of a device that could not be given its original qdisc
-// back. Its fix also removes Ze's ingress policer while the snapshot of device says
-// that it is there. The caller MUST hold b.mu.
+// back. Its fix also removes Ze's ingress and egress policers while the snapshot
+// of device says that they are there. The caller MUST hold b.mu.
 func (b *backend) stillShaped(device string, cause error) error {
+	snap := b.snapshots[device]
+	var parts []string
+	if snap.Policer {
+		parts = append(parts, deletePolicerFix(device))
+	}
+	if snap.EgressPolicer {
+		parts = append(parts, deleteEgressPolicerFix(device))
+	}
+	if snap.hasRootSnapshot() {
+		parts = append(parts, deleteRootFix(device))
+	}
 	fix := deleteRootFix(device)
-	if b.snapshots[device].Policer {
-		fix = deletePolicerFix(device) + "; " + fix
+	if len(parts) > 0 {
+		fix = strings.Join(parts, "; ")
 	}
 	return &traffic.ShapedInterfaceError{Device: device, Fix: fix, Cause: fmt.Errorf("trafficnetlink: interface %q: %w", device, cause)}
 }
 
-// stillPoliced is the error of a device on which Ze's ingress policer alone is left.
-func stillPoliced(device string, cause error) error {
-	return &traffic.ShapedInterfaceError{Device: device, Fix: deletePolicerFix(device), Cause: fmt.Errorf("trafficnetlink: interface %q: %w", device, cause)}
+// stillPolicedSnapshot formats the fix naming whichever Ze policers snap recorded.
+func stillPolicedSnapshot(device string, snap tcInterfaceSnapshot, cause error) error {
+	var parts []string
+	if snap.Policer {
+		parts = append(parts, deletePolicerFix(device))
+	}
+	if snap.EgressPolicer {
+		parts = append(parts, deleteEgressPolicerFix(device))
+	}
+	fix := deletePolicerFix(device)
+	if len(parts) > 0 {
+		fix = strings.Join(parts, "; ")
+	}
+	return &traffic.ShapedInterfaceError{Device: device, Fix: fix, Cause: fmt.Errorf("trafficnetlink: interface %q: %w", device, cause)}
 }

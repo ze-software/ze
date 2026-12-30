@@ -42,6 +42,13 @@ type tcInterfaceSnapshot struct {
 	// (ensureSnapshot). While it is false, a filter in the place of that policer is
 	// somebody else's.
 	Policer bool `json:"policer,omitempty"`
+	// EgressPolicer says that Ze installed its egress clsact policer on the device
+	// (for subscriber mode policer), or was about to.
+	EgressPolicer bool `json:"egress-policer,omitempty"`
+}
+
+func (s tcInterfaceSnapshot) hasRootSnapshot() bool {
+	return s.Qdisc.Type != ""
 }
 
 type tcQdiscSnapshot struct {

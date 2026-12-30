@@ -737,9 +737,16 @@ CoA listener reads the CoA-Request Filter-Id through it, so a value the NAS
 accepts at login is a value it accepts in a change of authorization. The CoA
 listener open-coded a `ParseRateBps` call over the whole string until
 2026-09-06, which accepted `rate:10mbit` and answered CoA-NAK to
-`rate:20mbit/5mbit`.
+`rate:20mbit/5mbit`. Named `policy shaper` selection via multi-valued
+`Filter-Id = "shaper:<name>"` (through `coreshaper.ParseFilterID`) coexists
+with `"cos:<profile>"`, while direct WISPr attributes use standard FreeRADIUS
+`dictionary.wispr` numbering under Vendor 14122 (`WISPr-Bandwidth-Max-Up` Type
+7 and `WISPr-Bandwidth-Max-Down` Type 8, 4-octet `uint32` bps) in both
+Access-Accept and CoA-Request.
 
 <!-- source: internal/component/traffic/filterid_rate.go -- ParseFilterIDRate -->
+<!-- source: internal/component/l2tp/plugins/authradius/extract_vsa.go -- extractWISPrRates -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa.go -- readCoAChange, validateCoAShaperMode -->
 
 ## Design decisions
 

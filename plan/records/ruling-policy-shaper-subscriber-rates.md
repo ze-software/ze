@@ -69,9 +69,9 @@ Asked "Is there not a way to pass the speed directly via radius?" and shown
      - Existing `Filter-Id` (`"rate:<down>/<up>"`, `"<down>/<up>"`,
        `"rate:<sym>"`, `"<sym>"`) and `Mikrotik-Rate-Limit` VSA (Vendor 14988,
        Type 8).
-     - **New:** `WISPr-Bandwidth-Max-Down` (Vendor 14122, Type 7, `uint32` bps)
-       and `WISPr-Bandwidth-Max-Up` (Vendor 14122, Type 8, `uint32` bps) in
-       both Access-Accept and CoA.
+     - **New:** `WISPr-Bandwidth-Max-Up` (Vendor 14122, Type 7, `uint32` bps)
+       and `WISPr-Bandwidth-Max-Down` (Vendor 14122, Type 8, `uint32` bps) per
+       standard FreeRADIUS `dictionary.wispr`, in both Access-Accept and CoA.
    - Direct speeds override `download-rate` and `upload-rate` using the
      enforcement `mode` of the interface/transport's `policy shaper` (or the
      backend default when unconfigured: `policer` on VPP today, `tbf` on

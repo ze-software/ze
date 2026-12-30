@@ -18,6 +18,7 @@ import (
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/report"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 // l2tpSessionUp builds the subscriber session-up the L2TP bridge publishes for
@@ -177,7 +178,7 @@ func showShaperRows(t *testing.T, s *shaperPlugin) (rows []shaperRow, raw string
 func TestShaperRecordsPPPoESession(t *testing.T) {
 	backend := setupRestoringBackend(t)
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 0))
 
 	sess := pppoeSessionUpWithFilterID(t, s, 7, "ppp-pppoe-7", "rate:20mbit/5mbit")
 
@@ -239,7 +240,7 @@ func TestShaperRecordsPPPoESession(t *testing.T) {
 func TestShaperRatePrepareRefusesUnshapedSubscriber(t *testing.T) {
 	setupRestoringBackend(t)
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 0))
 	pppoeSessionUpWithFilterID(t, s, 8, "ppp-pppoe-8", "")
 
 	other := pppoeTestSession(9, "ppp-pppoe-8")
@@ -266,7 +267,7 @@ func TestSessionUpWithoutPPPInterfaceRaisesDefect(t *testing.T) {
 	t.Cleanup(report.ResetForTest)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 0))
 	sess := pppoeSessionUpWithFilterID(t, s, 11, "", "")
 
 	if _, stored := s.sessions.Load(sess.ID); stored {

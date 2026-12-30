@@ -3,52 +3,95 @@ package l2tpshaper
 import (
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/traffic"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-// VALIDATES: AC-8 -- TBF qdisc type parsed from config.
+func testSectionPolicy(jsonBody string) sdk.ConfigSection {
+	return sdk.ConfigSection{Root: configRootPolicyShaper, Data: jsonBody}
+}
+
+func testSectionL2TP(jsonBody string) sdk.ConfigSection {
+	return sdk.ConfigSection{Root: configRootL2TP, Data: jsonBody}
+}
+
+func testSectionPPPoE(jsonBody string) sdk.ConfigSection {
+	return sdk.ConfigSection{Root: configRootPPPoE, Data: jsonBody}
+}
+
+// VALIDATES: AC-8 -- TBF policy mode parsed from config.
 func TestShaperConfigParsing_TBF(t *testing.T) {
-	data := `{"l2tp":{"shaper":{"qdisc-type":"tbf","default-rate":"10mbit"}}}`
-	cfg, found, err := parseShaperConfig(data)
+	cfg, found, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPolicy(`{"policy":{"shaper":{"broadband":{"mode":"tbf","download-rate":"10mbit"}}}}`),
+		testSectionL2TP(`{"l2tp":{"shaper":"broadband"}}`),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !found {
 		t.Fatal("expected shaper config to be found")
 	}
-	if cfg.QdiscType != traffic.QdiscTBF {
-		t.Errorf("qdisc type: got %v, want TBF", cfg.QdiscType)
+	pol := cfg.Policies["broadband"]
+	if pol.Mode != coreshaper.ModeTBF {
+		t.Errorf("mode: got %v, want TBF", pol.Mode)
 	}
-	if cfg.DefaultRate != 10_000_000 {
-		t.Errorf("rate: got %d, want 10000000", cfg.DefaultRate)
+	if pol.DownloadRate != 10_000_000 {
+		t.Errorf("rate: got %d, want 10000000", pol.DownloadRate)
 	}
 }
 
-// VALIDATES: AC-9 -- HTB qdisc type parsed from config.
+// VALIDATES: AC-9 -- HTB policy mode parsed from config.
 func TestShaperConfigParsing_HTB(t *testing.T) {
-	data := `{"l2tp":{"shaper":{"qdisc-type":"htb","default-rate":"100mbit","upload-rate":"50mbit"}}}`
-	cfg, found, err := parseShaperConfig(data)
+	cfg, found, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPolicy(`{"policy":{"shaper":{"premium":{"mode":"htb","download-rate":"100mbit","upload-rate":"50mbit"}}}}`),
+		testSectionL2TP(`{"l2tp":{"shaper":"premium"}}`),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !found {
 		t.Fatal("expected shaper config to be found")
 	}
-	if cfg.QdiscType != traffic.QdiscHTB {
-		t.Errorf("qdisc type: got %v, want HTB", cfg.QdiscType)
+	pol := cfg.Policies["premium"]
+	if pol.Mode != coreshaper.ModeHTB {
+		t.Errorf("mode: got %v, want HTB", pol.Mode)
 	}
-	if cfg.DefaultRate != 100_000_000 {
-		t.Errorf("download rate: got %d, want 100000000", cfg.DefaultRate)
+	if pol.DownloadRate != 100_000_000 {
+		t.Errorf("download rate: got %d, want 100000000", pol.DownloadRate)
 	}
-	if cfg.UploadRate != 50_000_000 {
-		t.Errorf("upload rate: got %d, want 50000000", cfg.UploadRate)
+	if pol.UploadRate != 50_000_000 {
+		t.Errorf("upload rate: got %d, want 50000000", pol.UploadRate)
+	}
+}
+
+func TestShaperConfigParsing_PolicerAndPPPoERefs(t *testing.T) {
+	cfg, found, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPolicy(`{"policy":{"shaper":{"p1":{"mode":"policer","download-rate":"50mbit","upload-rate":"10mbit"},"p2":{"mode":"tbf","download-rate":"20mbit"}}}}`),
+		testSectionL2TP(`{"l2tp":{"shaper":"p2"}}`),
+		testSectionPPPoE(`{"pppoe":{"shaper":"p1","interface":{"eth0":{"shaper":"p2"},"eth1":{"shaper":"none"}}}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		t.Fatal("expected found")
+	}
+	if cfg.Policies["p1"].Mode != coreshaper.ModePolicer {
+		t.Errorf("p1 mode = %v, want policer", cfg.Policies["p1"].Mode)
+	}
+	if cfg.PPPoERef != "p1" {
+		t.Errorf("PPPoERef = %q, want p1", cfg.PPPoERef)
+	}
+	if cfg.PPPoEIfaceRefs["eth0"] != "p2" || cfg.PPPoEIfaceRefs["eth1"] != coreshaper.NoneRef {
+		t.Errorf("PPPoEIfaceRefs = %v", cfg.PPPoEIfaceRefs)
 	}
 }
 
 // VALIDATES: AC-10 -- no shaper block means not found.
 func TestShaperConfigParsing_NoBlock(t *testing.T) {
-	data := `{"pool":{"ipv4":{"start":"10.0.0.1"}}}`
-	_, found, err := parseShaperConfig(data)
+	_, found, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionL2TP(`{"pool":{"ipv4":{"start":"10.0.0.1"}}}`),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +101,7 @@ func TestShaperConfigParsing_NoBlock(t *testing.T) {
 }
 
 func TestShaperConfigParsing_EmptyData(t *testing.T) {
-	_, found, err := parseShaperConfig("")
+	_, found, err := parseShaperSections(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,47 +111,82 @@ func TestShaperConfigParsing_EmptyData(t *testing.T) {
 }
 
 func TestShaperConfigValidation_ZeroRate(t *testing.T) {
-	data := `{"l2tp":{"shaper":{"qdisc-type":"tbf","default-rate":"0bit"}}}`
-	_, _, err := parseShaperConfig(data)
+	_, _, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPolicy(`{"policy":{"shaper":{"bad":{"mode":"tbf","download-rate":"0bit"}}}}`),
+	})
 	if err == nil {
-		t.Fatal("expected error for zero rate")
+		t.Fatal("expected error for zero download-rate")
 	}
 }
 
 func TestShaperConfigValidation_BadQdisc(t *testing.T) {
-	data := `{"l2tp":{"shaper":{"qdisc-type":"fq_codel","default-rate":"10mbit"}}}`
-	_, _, err := parseShaperConfig(data)
+	_, _, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPolicy(`{"policy":{"shaper":{"bad":{"mode":"fq_codel","download-rate":"10mbit"}}}}`),
+	})
 	if err == nil {
-		t.Fatal("expected error for unsupported qdisc type")
+		t.Fatal("expected error for unsupported mode")
 	}
 }
 
 func TestShaperConfigValidation_MissingRate(t *testing.T) {
-	data := `{"l2tp":{"shaper":{"qdisc-type":"tbf"}}}`
-	_, _, err := parseShaperConfig(data)
+	_, _, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPolicy(`{"policy":{"shaper":{"bad":{"mode":"tbf"}}}}`),
+	})
 	if err == nil {
-		t.Fatal("expected error for missing default-rate")
+		t.Fatal("expected error for missing download-rate")
 	}
 }
 
-// VALIDATES: default qdisc is tbf when omitted.
+// VALIDATES: default mode is tbf when omitted.
 func TestShaperConfigParsing_DefaultQdisc(t *testing.T) {
-	data := `{"l2tp":{"shaper":{"default-rate":"5mbit"}}}`
-	cfg, found, err := parseShaperConfig(data)
+	cfg, found, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPolicy(`{"policy":{"shaper":{"broadband":{"download-rate":"5mbit"}}}}`),
+		testSectionL2TP(`{"l2tp":{"shaper":"broadband"}}`),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !found {
 		t.Fatal("expected found")
 	}
-	if cfg.QdiscType != traffic.QdiscTBF {
-		t.Errorf("default qdisc: got %v, want TBF", cfg.QdiscType)
+	if cfg.Policies["broadband"].Mode != coreshaper.ModeTBF {
+		t.Errorf("default mode: got %v, want TBF", cfg.Policies["broadband"].Mode)
 	}
 }
 
 func TestShaperConfigRefusesZeroUpload(t *testing.T) {
-	data := `{"l2tp":{"shaper":{"default-rate":"10mbit","upload-rate":"0bit"}}}`
-	if _, _, err := parseShaperConfig(data); err == nil {
+	_, _, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPolicy(`{"policy":{"shaper":{"bad":{"download-rate":"10mbit","upload-rate":"0bit"}}}}`),
+	})
+	if err == nil {
 		t.Fatal("explicit zero upload rate was treated as an absent upload rate")
+	}
+}
+
+func TestShaperConfigValidation_ReferencesAndNone(t *testing.T) {
+	if _, _, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPolicy(`{"policy":{"shaper":{"none":{"download-rate":"10mbit"}}}}`),
+	}); err == nil {
+		t.Fatal("accepted reserved policy name none")
+	}
+	if _, _, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionL2TP(`{"l2tp":{"shaper":"missing"}}`),
+	}); err == nil {
+		t.Fatal("accepted unknown l2tp shaper reference")
+	}
+	if _, _, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionL2TP(`{"l2tp":{"shaper":"none"}}`),
+	}); err == nil {
+		t.Fatal("accepted l2tp shaper none")
+	}
+	if _, _, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPPPoE(`{"pppoe":{"shaper":"none"}}`),
+	}); err == nil {
+		t.Fatal("accepted pppoe shaper none")
+	}
+	if _, _, err := parseShaperSections(nil, []sdk.ConfigSection{
+		testSectionPPPoE(`{"pppoe":{"interface":{"eth0":{"shaper":"missing"}}}}`),
+	}); err == nil {
+		t.Fatal("accepted unknown pppoe interface shaper reference")
 	}
 }

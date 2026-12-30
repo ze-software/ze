@@ -52,6 +52,10 @@ type AuthMetadata struct {
 	FramedMTU           uint16       // RFC 2865 attr 12, 68..65535; lowers the pppN IP MTU; 0 = none usable
 	FilterID            string
 	CoSProfile          string        // "cos:<name>" extracted from Filter-Id; empty if none
+	ShaperPolicy        string        // "shaper:<name>" extracted from Filter-Id; empty if none
+	DownloadRate        uint64        // explicit download limit in bps from RADIUS (Filter-Id, MikroTik, or WISPr)
+	UploadRate          uint64        // explicit upload limit in bps from RADIUS (Filter-Id, MikroTik, or WISPr)
+	RateRefusal         string        // non-empty when Access-Accept carried malformed/conflicting rate or shaper attrs
 	AcctInterimInterval uint32        // seconds, 0 = not set
 	FramedRoutes        []FramedRoute // RFC 2865 attr 22 + RFC 3162 attr 99
 	// DNSPrimary and DNSSecondary are the subscriber's resolvers from

@@ -44,24 +44,30 @@ CapEff:	0000000000010000
 EOF_STATUS
 
 tmpfs=policer.conf:terminator=EOF_CONF
-l2tp {
-    enabled false;
-    shaper {
-        qdisc-type tbf;
-        default-rate 10mbit;
+policy {
+    shaper broadband {
+        mode tbf;
+        download-rate 10mbit;
         upload-rate 2mbit;
     }
+}
+l2tp {
+    enabled false;
+    shaper broadband;
 }
 EOF_CONF
 
 stdin=ze-bgp:terminator=EOF_START
-l2tp {
-    enabled false;
-    shaper {
-        qdisc-type tbf;
-        default-rate 10mbit;
+policy {
+    shaper broadband {
+        mode tbf;
+        download-rate 10mbit;
         upload-rate 2mbit;
     }
+}
+l2tp {
+    enabled false;
+    shaper broadband;
 }
 EOF_START
 

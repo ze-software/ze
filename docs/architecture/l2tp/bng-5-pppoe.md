@@ -211,12 +211,15 @@ under the sessions it carries. Its doctor code is
 `doctor-vpp-pppoe-policer-plugin`. VPP PPPoE sessions attach a per-session
 `LocalRatePolicy` (`request pppoe rate`) via `NewOpenedSessionWithRatePolicy`,
 while kernel PPPoE sessions attach a `RemoteRatePolicy`
-(`request l2tp shaper rate`). `Subsystem.onSessionIPAssigned` installs any
-RADIUS `Filter-Id` rate through the local policy before acknowledging forwarding
-to PPP, rolling back and canceling the assignment if VPP policer setup fails.
+(`request l2tp shaper rate`). `Subsystem.onSessionIPAssigned` installs configured
+`pppoe { shaper <name>; }` / per-interface rates or RADIUS `Filter-Id` /
+`Mikrotik-Rate-Limit` / `WISPr-Bandwidth-Max-Up`/`Down` rates through the local
+policy before acknowledging forwarding to PPP, rolling back and canceling the
+assignment if VPP policer setup fails.
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerPolicerStartup -->
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/factory.go -- openWithOps, RateOwnerCommand -->
 <!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionIPAssigned, installLocalRate -->
+<!-- source: test/pppoe/coa-rate-change.ci -->
 
 **A factory result has two explicit owners.** `NewOpenedSession` and
 `NewOpenedSessionWithRatePolicy` are the sole constructors for the sealed
@@ -798,8 +801,10 @@ confirmed. Runtime rate changes on VPP PPPoE sessions execute through
 `Subsystem.ExecuteRateTransaction` (`request pppoe rate`), routed by
 `authradius` `confirmCoA` from `Session.RateOwner`, while
 `l2tp-shaper` skips sessions whose `RateOwner` names another command. Offline
-verification (`validateRateSupportGate`) refuses `l2tp shaper` under a
-non-kernel-TC PPPoE backend unless kernel L2TP services are co-configured.
+verification (`validateRateSupportGate`) validates `policy shaper` references
+under `pppoe` and `pppoe interface` on all backends and refuses non-`policer`
+modes under a non-kernel-TC PPPoE backend, while keeping co-configured kernel
+`l2tp shaper` TBF/HTB policies valid (AC-26).
 Operator session teardown runs via `clear pppoe session id|user|address`,
 reusing `endAdmission` and `waitAdmission` so VPP/kernel cleanup precedes PADT.
 <!-- source: internal/component/l2tp/pppoe/rate_transaction.go -- Subsystem.ExecuteRateTransaction -->

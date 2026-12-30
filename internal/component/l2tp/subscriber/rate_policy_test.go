@@ -49,6 +49,21 @@ func TestRatesRequireBothPositiveDirections(t *testing.T) {
 	}
 }
 
+func TestDirectionalRatesAllowSinglePositiveDirection(t *testing.T) {
+	if _, err := NewDirectionalRates(0, 0); err == nil {
+		t.Fatal("accepted (0, 0)")
+	}
+	for _, pair := range [][2]uint64{{8000, 0}, {0, 16000}, {8000, 16000}} {
+		rates, err := NewDirectionalRates(pair[0], pair[1])
+		if err != nil {
+			t.Fatalf("NewDirectionalRates(%d, %d): %v", pair[0], pair[1], err)
+		}
+		if rates.Download() != pair[0] || rates.Upload() != pair[1] {
+			t.Fatalf("got (%d, %d), want %v", rates.Download(), rates.Upload(), pair)
+		}
+	}
+}
+
 // The local variant borrows one exact controller and returns its transaction,
 // while preserving both input rates and errors from that owner.
 func TestLocalRatePolicyUsesExactController(t *testing.T) {

@@ -16,12 +16,30 @@ import (
 func verifyDesired(desired map[string]traffic.InterfaceQoS) error {
 	for _, name := range sortedDesiredNames(desired) {
 		qos := desired[name]
-		if _, err := translateQdisc(qos.Qdisc, 0); err != nil {
-			return fmt.Errorf("interface %q: %w", name, err)
+		if qos.Qdisc.Type == 0 {
+			if !qos.Egress.Set() {
+				if !qos.Ingress.Set() {
+					return fmt.Errorf("interface %q: QoS configuration has neither root qdisc, egress policer, nor ingress policer", name)
+				}
+			}
 		}
-		for i, class := range qos.Qdisc.Classes {
-			if _, err := translateClass(qos.Qdisc.Type, class, 0, tcHandle(0), uint32(i+1)); err != nil {
-				return fmt.Errorf("interface %q class %q: %w", name, class.Name, err)
+		if qos.Qdisc.Type != 0 {
+			if qos.Egress.Set() {
+				return fmt.Errorf("interface %q: root qdisc and egress policer are mutually exclusive", name)
+			}
+		}
+		if qos.Egress.Set() {
+			if _, err := egressPolicerFilter(qos.Egress, 0); err != nil {
+				return fmt.Errorf("interface %q: %w", name, err)
+			}
+		} else if qos.Qdisc.Type != 0 {
+			if _, err := translateQdisc(qos.Qdisc, 0); err != nil {
+				return fmt.Errorf("interface %q: %w", name, err)
+			}
+			for i, class := range qos.Qdisc.Classes {
+				if _, err := translateClass(qos.Qdisc.Type, class, 0, tcHandle(0), uint32(i+1)); err != nil {
+					return fmt.Errorf("interface %q class %q: %w", name, class.Name, err)
+				}
 			}
 		}
 		if qos.Ingress.Set() {

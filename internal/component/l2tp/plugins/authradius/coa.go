@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/traffic"
 	coreCos "github.com/ze-software/ze/internal/core/cos"
 	"github.com/ze-software/ze/internal/core/policygroup"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -633,6 +634,12 @@ func (cl *coaListener) applySubscriberCoA(pkt *radius.Packet, from *net.UDPAddr,
 		cl.sendResponse(from, pkt, radius.CodeCoANAK, radius.ErrorCauseResourcesUnavailable)
 		return
 	}
+	if cause := validateCoAShaperMode(sub, change); cause != 0 {
+		logger().Debug("coa: shaper policy mode incompatible with session backend",
+			"subscriber", sub.ID, "policy", change.shaperPolicy, "mode", change.shaperMode)
+		cl.sendResponse(from, pkt, radius.CodeCoANAK, cause)
+		return
+	}
 	// RFC 5176 Section 2.3.
 	if err := cl.confirmCoA(sub, change, from.IP.String()); err != nil {
 		logger().Warn("Subscriber authorization failed; inspect shaping and repair the backend before retrying the request",
@@ -827,12 +834,33 @@ func captureCoASession(matched l2tp.SessionSnapshot) (l2tp.CapturedSession, erro
 
 // coaChange is the authorization change a CoA-Request asks for. hasRate and a
 // non-empty cosProfile each say that part was asked for; a zero rate is never
-// read as "no rate".
+// read as "no rate" except for single-direction WISPr updates, where the
+// omitted direction preserves the session's current rate.
 type coaChange struct {
-	hasRate    bool
-	download   uint64
-	upload     uint64
-	cosProfile string
+	hasRate      bool
+	download     uint64
+	upload       uint64
+	cosProfile   string
+	shaperPolicy string
+	shaperMode   coreshaper.Mode
+	wisprDown    uint64
+	wisprUp      uint64
+	hasWISPrDown bool
+	hasWISPrUp   bool
+}
+
+func validateCoAShaperMode(sub *subscriber.Session, change *coaChange) uint32 {
+	if change.shaperMode == coreshaper.ModeUnspecified {
+		return 0
+	}
+	cmd, err := rateOwnerCommand(sub)
+	if err != nil {
+		return 0
+	}
+	if cmd == "request pppoe rate" && change.shaperMode != coreshaper.ModePolicer {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	return 0
 }
 
 // readCoAChange reads every authorization attribute of a CoA-Request and answers
@@ -865,6 +893,14 @@ func readCoAChange(pkt *radius.Packet) (coaChange, uint32) {
 			return coaChange{}, cause
 		}
 	}
+	if change.hasWISPrDown || change.hasWISPrUp {
+		if change.hasRate {
+			return coaChange{}, radius.ErrorCauseInvalidAttributeValue
+		}
+		change.hasRate = true
+		change.download = change.wisprDown
+		change.upload = change.wisprUp
+	}
 	if !change.hasRate && change.cosProfile == "" {
 		return coaChange{}, radius.ErrorCauseUnsupportedAttribute
 	}
@@ -872,16 +908,14 @@ func readCoAChange(pkt *radius.Packet) (coaChange, uint32) {
 }
 
 // addFilterID adds one Filter-Id to the change, answering 407 for a value that
-// is neither a rate nor a CoS profile, or that repeats a part already set.
-//
-// The rate is read through traffic.ParseFilterIDRate, which is the same function
-// the shaper uses at Access-Accept, so a value the NAS accepts at login is a
-// value it accepts in a CoA (plan/journal/helper-bypassed-by-an-open-coded-copy.md).
-// Both rates are kept because both are enforced: the shaper installs a qdisc for
-// the download direction and an ingress policer for the upload one.
+// is neither a rate, a shaper policy, nor a CoS profile, or that repeats a part
+// already set.
 func (c *coaChange) addFilterID(value string) uint32 {
 	if down, up, ok := traffic.ParseFilterIDRate(value); ok {
 		return c.setRate(down, up)
+	}
+	if name, ok := coreshaper.ParseFilterID(value); ok {
+		return c.setShaperPolicy(name)
 	}
 	if name, ok := coreCos.ParseFilterID(value); ok {
 		return c.setCoSProfile(name)
@@ -909,9 +943,10 @@ func (c *coaChange) addVendorSpecific(raw []byte) uint32 {
 	return 0
 }
 
-// addVSA adds one vendor sub-attribute to the change: a MikroTik Rate-Limit, or
-// a vendor CoS profile attribute matchVendorCoS reads. Any other vendor or vendor
-// type is a value this NAS does not support, answered 407.
+// addVSA adds one vendor sub-attribute to the change: a MikroTik Rate-Limit,
+// WISPr-Bandwidth-Max-Down/Up, or a vendor CoS profile attribute matchVendorCoS
+// reads. Any other vendor or vendor type is a value this NAS does not support,
+// answered 407.
 func (c *coaChange) addVSA(vsa radius.VSA) uint32 {
 	if len(vsa.Value) == 0 {
 		return radius.ErrorCauseInvalidAttributeValue
@@ -920,10 +955,87 @@ func (c *coaChange) addVSA(vsa radius.VSA) uint32 {
 		down, up := parseMikrotikRate(vsa.Value)
 		return c.setRate(down, up)
 	}
+	if vsa.VendorID == radius.VendorWISPr {
+		return c.addWISPrVSA(vsa)
+	}
 	if name := matchVendorCoS(vsa.VendorID, vsa.VendorType, vsa.Value); name != "" {
 		return c.setCoSProfile(name)
 	}
 	return radius.ErrorCauseInvalidAttributeValue
+}
+
+func (c *coaChange) addWISPrVSA(vsa radius.VSA) uint32 {
+	if len(vsa.Value) != 4 {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if c.hasRate {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if c.shaperPolicy != "" {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	bps := uint64(binary.BigEndian.Uint32(vsa.Value))
+	if bps == 0 {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if bps%8 != 0 {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	switch vsa.VendorType {
+	case radius.WISPrBandwidthMaxDown:
+		if c.hasWISPrDown {
+			return radius.ErrorCauseInvalidAttributeValue
+		}
+		c.wisprDown, c.hasWISPrDown = bps, true
+		return 0
+	case radius.WISPrBandwidthMaxUp:
+		if c.hasWISPrUp {
+			return radius.ErrorCauseInvalidAttributeValue
+		}
+		c.wisprUp, c.hasWISPrUp = bps, true
+		return 0
+	default:
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+}
+
+func (c *coaChange) setShaperPolicy(name string) uint32 {
+	if c.hasRate {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if c.hasWISPrDown {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if c.hasWISPrUp {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if c.shaperPolicy != "" {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	pol, ok := coreshaper.Lookup(name)
+	if !ok {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	down := pol.DownloadRate
+	up := pol.UploadRateOrDefault()
+	if down == 0 {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if up == 0 {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if down%8 != 0 {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if up%8 != 0 {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	c.hasRate = true
+	c.download = down
+	c.upload = up
+	c.shaperPolicy = name
+	c.shaperMode = pol.Mode
+	return 0
 }
 
 // setRate records the requested rate. A zero download rate is not a rate the
@@ -939,6 +1051,12 @@ func (c *coaChange) setRate(download, upload uint64) uint32 {
 		return radius.ErrorCauseInvalidAttributeValue
 	}
 	if c.hasRate {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if c.hasWISPrDown {
+		return radius.ErrorCauseInvalidAttributeValue
+	}
+	if c.hasWISPrUp {
 		return radius.ErrorCauseInvalidAttributeValue
 	}
 	c.hasRate, c.download, c.upload = true, download, upload

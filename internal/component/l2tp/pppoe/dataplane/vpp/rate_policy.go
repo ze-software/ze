@@ -32,8 +32,14 @@ func newPolicerRatePolicy(command subscriber.RateOwnerCommand, index uint32, pre
 type sessionRateController struct{ native *policerRates }
 
 func (c *sessionRateController) Prepare(ctx context.Context, rates subscriber.Rates) (subscriber.RateTransaction, error) {
-	change, err := c.native.Prepare(ctx, rates.Download(), rates.Upload(),
-		traffic.PolicerBurstBytes(rates.Download()), traffic.PolicerBurstBytes(rates.Upload()))
+	var downBurst, upBurst uint64
+	if rates.Download() > 0 {
+		downBurst = traffic.PolicerBurstBytes(rates.Download())
+	}
+	if rates.Upload() > 0 {
+		upBurst = traffic.PolicerBurstBytes(rates.Upload())
+	}
+	change, err := c.native.Prepare(ctx, rates.Download(), rates.Upload(), downBurst, upBurst)
 	if err != nil {
 		return nil, err
 	}

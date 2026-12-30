@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/component/traffic"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 const (
@@ -81,7 +82,7 @@ func trafficKernelCapabilities() []kernelcap.Capability {
 		Subsystem:    "traffic-ingress-policer",
 		Component:    kernelcapComponent,
 		Kernel:       "CONFIG_NET_ACT_POLICE",
-		ConfigLeaf:   "l2tp shaper (ingress policer)",
+		ConfigLeaf:   "policy shaper (ingress policer)",
 		ModuleSource: kernelcap.SourceModules,
 		Modules:      []string{"act_police", "sch_ingress", "cls_matchall"},
 		CodeAbsent:   codeDoctorTrafficIngressPolicerUnavailable,
@@ -161,21 +162,91 @@ func trafficBackendIsKernel(tree *config.Tree) bool {
 	return backend == backendName
 }
 
+// referencedKernelShaperPolicies returns the policy shaper entries actively
+// referenced by kernel-mode L2TP or kernel-mode PPPoE consumers in tree.
+func referencedKernelShaperPolicies(tree *config.Tree) []coreshaper.Policy {
+	if tree == nil {
+		return nil
+	}
+	policyRoot := tree.GetContainer("policy")
+	if policyRoot == nil {
+		return nil
+	}
+	policies, err := coreshaper.ParsePoliciesMap(policyRoot.ToPluginMap(), traffic.ParseRateBps)
+	if err != nil {
+		return nil
+	}
+	if len(policies) == 0 {
+		return nil
+	}
+	refs := make(map[string]struct{})
+	if l2tp := tree.GetContainer("l2tp"); l2tp != nil {
+		if ref, set := l2tp.Get("shaper"); set && ref != "" {
+			refs[ref] = struct{}{}
+		}
+	}
+	// PPPoE references need kernel traffic capabilities only when interface backend is kernel.
+	pppoeKernel := true
+	if iface := tree.GetContainer("interface"); iface != nil {
+		if b, set := iface.Get("backend"); set && b != "" && b != backendName {
+			pppoeKernel = false
+		}
+	}
+	if pppoeKernel {
+		if pppoe := tree.GetContainer("pppoe"); pppoe != nil {
+			globalRef, _ := pppoe.Get("shaper")
+			if globalRef != "" {
+				refs[globalRef] = struct{}{}
+			}
+			for _, ifEntry := range pppoe.GetListOrdered("interface") {
+				if ifEntry.Value == nil {
+					continue
+				}
+				if ref, set := ifEntry.Value.Get("shaper"); set && ref != "" {
+					if ref == coreshaper.NoneRef {
+						continue
+					}
+					refs[ref] = struct{}{}
+				} else if globalRef != "" {
+					refs[globalRef] = struct{}{}
+				}
+			}
+		}
+	}
+	var out []coreshaper.Policy
+	for ref := range refs {
+		if p, ok := policies[ref]; ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func qdiscKindMatchesMode(kind string, mode coreshaper.Mode) bool {
+	// Only root-qdisc modes require kernel qdisc modules; mode policer uses clsact/act_police alone.
+	//exhaustive:ignore
+	switch mode {
+	case coreshaper.ModeTBF:
+		return kind == qdiscTypeTBF
+	case coreshaper.ModeHTB:
+		return kind == qdiscTypeHTB
+	default:
+		return false
+	}
+}
+
 // ingressPolicerInUse reports whether tree configures an ingress policer on the
-// kernel traffic backend. Today the subscriber shaper (`l2tp { shaper { ... } }`,
-// which shapes both L2TP and PPPoE subscriber sessions via
-// internal/component/l2tp/plugins/shaper) is the config surface that installs
-// an ingress policer through applyIngressPolicer.
+// kernel traffic backend via any referenced `policy shaper` policy.
 func ingressPolicerInUse(tree *config.Tree) bool {
 	if !trafficBackendIsKernel(tree) {
 		return false
 	}
-	return tree.GetContainerPath("l2tp/shaper") != nil
+	return len(referencedKernelShaperPolicies(tree)) > 0
 }
 
 // qdiscKindInUse reports whether tree configures the named root qdisc kind on
 // the kernel backend, either under `traffic control interface <name> qdisc` or
-// via `l2tp shaper` (which installs tbf by default or htb when selected).
+// via a referenced `policy shaper` policy with mode tbf/htb.
 func qdiscKindInUse(kind string) func(*config.Tree) bool {
 	return func(tree *config.Tree) bool {
 		if !trafficBackendIsKernel(tree) {
@@ -195,12 +266,8 @@ func qdiscKindInUse(kind string) func(*config.Tree) bool {
 				}
 			}
 		}
-		if shaper := tree.GetContainerPath("l2tp/shaper"); shaper != nil {
-			qt, set := shaper.Get("qdisc-type")
-			if !set || qt == "" {
-				qt = qdiscTypeTBF
-			}
-			if qt == kind {
+		for _, pol := range referencedKernelShaperPolicies(tree) {
+			if qdiscKindMatchesMode(kind, pol.Mode) {
 				return true
 			}
 		}

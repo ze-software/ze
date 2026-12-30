@@ -40,6 +40,7 @@ var (
 	// closed on the kernel side. Rejecting is the exact-or-reject posture the rest of
 	// file takes.
 	errIngressPolicerNotSupportedByBackend = errors.New("ingress policer: not supported by backend vpp (tc polices ingress with a clsact matchall+police filter; the vpp backend binds policers to the egress output arc and to the ingress classify pipeline for filtered classes only, so an interface-wide upload rate has no faithful translation here)")
+	errEgressPolicerNotSupportedByBackend  = errors.New("egress policer: not supported by backend vpp (mode policer is for subscriber kernel clsact; use VPP PPPoE session policers or single-class traffic control qdiscs instead)")
 	errQdiscPrioNotSupportedByBackend      = errors.New("qdisc prio: not supported by backend vpp (prio is a priority scheduler; VPP has no prio scheduler API, only classify+policer shaping -- use htb/tbf with per-class protocol/dscp filters instead, or set traffic control backend kernel)")
 )
 
@@ -115,6 +116,9 @@ func verifyInterface(ifaceName string, iqos traffic.InterfaceQoS) error {
 	}
 	if err := verifyQdiscType(iqos.Qdisc.Type); err != nil {
 		return err
+	}
+	if iqos.Egress.Set() {
+		return errEgressPolicerNotSupportedByBackend
 	}
 	if iqos.Ingress.Set() {
 		return errIngressPolicerNotSupportedByBackend

@@ -182,6 +182,9 @@ func (b *backend) applyWithOps(ops vppOps, desired map[string]traffic.InterfaceQ
 		// without passing through OnConfigVerify, and programming the egress half
 		// alone would leave the subscriber's upload rate stored, shown and
 		// unenforced.
+		if qos.Egress.Set() {
+			return errEgressPolicerNotSupportedByBackend
+		}
 		if qos.Ingress.Set() {
 			return errIngressPolicerNotSupportedByBackend
 		}

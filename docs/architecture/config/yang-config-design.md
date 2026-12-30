@@ -1081,10 +1081,11 @@ fix: cost <1..65535>;
 ```
 
 ```text
-line 3: l2tp shaper default-rate: "fast" is not in the accepted format
-default-rate accepts Traffic rate string (for example 10mbit, 100kbit, 1gbps)
-fix: default-rate <rate>;
+line 3: policy shaper broadband download-rate: "fast" is not in the accepted format
+download-rate accepts Traffic rate string (for example 10mbit, 100kbit, 1gbps)
+fix: download-rate <rate>;
 ```
+<!-- source: test/editor/validation/range-length-pattern-set.et -->
 
 A union lists the values of its enumeration members, then names its other
 member types, and the alternation names them too

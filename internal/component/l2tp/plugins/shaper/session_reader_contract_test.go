@@ -12,7 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/plugin/server"
-	"github.com/ze-software/ze/internal/component/traffic"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 	"github.com/ze-software/ze/internal/core/subscriberid"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -203,7 +203,7 @@ func TestSessionEventReaderDoesNotCallBackIntoTheReactor(t *testing.T) {
 	backend := setupMockBackend(t)
 	bus := newSessionNestingBus(t)
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 0))
 	s.setEventBus(bus)
 	t.Cleanup(func() {
 		s.busMu.Lock()

@@ -51,14 +51,14 @@ func TestSharedRootsKeepDefinitionOrder(t *testing.T) {
 		{
 			name: "l2tp",
 			input: `l2tp {
-    shaper { default-rate 10mbit; }
+    shaper broadband;
     auth {
         local { user subscriber { password sample; } }
     }
     max-tunnels 8;
     enabled true;
 }`,
-			inOrder: []string{"enabled enable", "max-tunnels 8", "auth {", "local {", "shaper {"},
+			inOrder: []string{"enabled enable", "max-tunnels 8", "auth {", "local {", "shaper broadband"},
 		},
 		{
 			name: "service",

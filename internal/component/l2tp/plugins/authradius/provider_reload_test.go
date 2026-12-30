@@ -137,7 +137,18 @@ func authConfigSections(config string) []rpc.ConfigSection {
 	if config == "" {
 		return nil
 	}
-	return []rpc.ConfigSection{{Root: "l2tp", Data: config}}
+	var sections []rpc.ConfigSection
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(config), &parsed); err == nil {
+		if _, hasPolicy := parsed["policy"]; hasPolicy {
+			sections = append(sections, rpc.ConfigSection{Root: "policy/shaper", Data: config})
+		}
+		if _, hasPPPoE := parsed["pppoe"]; hasPPPoE {
+			sections = append(sections, rpc.ConfigSection{Root: "pppoe", Data: config})
+		}
+	}
+	sections = append(sections, rpc.ConfigSection{Root: "l2tp", Data: config})
+	return sections
 }
 
 func authConfigCall(t *testing.T, ctx context.Context, bridge *rpc.DirectBridge, method string, input any, want string) {

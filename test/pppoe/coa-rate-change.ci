@@ -89,9 +89,12 @@ l2tp {
             end 10.99.25.110
         }
     }
-    shaper {
-        qdisc-type tbf
-        default-rate 10mbit
+    shaper default-tbf
+}
+policy {
+    shaper default-tbf {
+        mode tbf
+        download-rate 10mbit
     }
 }
 EOF_CONF

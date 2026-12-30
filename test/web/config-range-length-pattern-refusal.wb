@@ -43,17 +43,17 @@ expect=html:contains=bgp peer p1 capture directory: "" is outside the accepted l
 expect=element:text=directory accepts 1..4096 characters
 expect=element:text=fix: set bgp peer p1 capture directory <1..4096 characters>
 
-action=fill:id=terminal-input:value=set l2tp shaper default-rate fast
+action=fill:id=terminal-input:value=set policy shaper broadband download-rate fast
 action=press:id=terminal-input:key=Enter
 action=wait
 expect=element:text=is not in the accepted format
-expect=element:text=fix: set l2tp shaper default-rate <rate>
+expect=element:text=fix: set policy shaper broadband download-rate <rate>
 
 action=fill:id=terminal-input:value=show
 action=press:id=terminal-input:key=Enter
 action=wait
 expect=element:not-text=cost 0
-expect=element:not-text=default-rate fast
+expect=element:not-text=download-rate fast
 expect=element:text=length-browser-sentinel
 
 # A fresh server render must read the accepted value, not the empty attempt.

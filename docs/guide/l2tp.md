@@ -1876,18 +1876,19 @@ and `ze plugin l2tp-shaper` says why it stops. Each gives the endpoint to write:
 `bus { endpoint l2tp-shaper { internal l2tp-shaper; } }`.
 <!-- source: internal/component/l2tp/plugins/shaper/register.go -- init -->
 
-A subscriber session is shaped in both directions, and each direction uses a
-different mechanism.
+A subscriber session is shaped in both directions under a named `policy shaper`
+entry (`mode tbf`, `htb`, or `policer`):
 
-| Direction | On the `pppN` interface | Mechanism | Config leaf |
+| Mode / Direction | On the `pppN` interface | Mechanism | Policy leaf |
 |-----------|------------------------|-----------|-------------|
-| Download, toward the subscriber | egress | the configured queueing discipline (`tbf` or `htb`) | `default-rate` |
-| Upload, from the subscriber | ingress hook | a token-bucket policer that drops traffic above the rate | `upload-rate` |
+| Download (`mode tbf` or `htb`) | egress | queueing discipline (`tbf` or `htb`) | `download-rate` |
+| Download (`mode policer`) | egress hook | `clsact` matchall + police | `download-rate` |
+| Upload (all modes) | ingress hook | a token-bucket policer that drops traffic above the rate | `upload-rate` |
 
-The upload direction uses a policer because the ingress hook holds no queue. A
+The upload direction (and `mode policer` download) uses a policer because the ingress hook holds no queue. A
 queueing discipline shapes by delaying a packet, and there is nothing to delay
 into on that hook, so the enforcement available is to drop what exceeds the
-rate. The policer attaches at traffic-control priority 200 on the shared `clsact` qdisc, so
+rate. On kernel, policers attach at traffic-control priority 200 on the shared `clsact` qdisc, so
 interface mirroring (priority 1) and flow-export sampling (priority 100) keep
 working on the same interface.
 
@@ -1900,8 +1901,10 @@ Invalid or unrepresentable rates are refused before replacing the root, so a
 bad rate cannot install a download qdisc and then abort before upload policing.
 See [TBF root rates and bounds](traffic-control.md#kernel-backend-tbf-root-rate).
 
-A PPPoE subscriber gets the same pair of mechanisms. Both access types
-terminate on a `pppN`, so one implementation serves them both.
+A kernel PPPoE subscriber gets the same policy lookup (`pppoe shaper <name>`
+with optional per-interface `pppoe interface <if> { shaper <name> | none; }`).
+Both kernel transports terminate on a `pppN`, so one implementation serves them
+both; VPP PPPoE enforces `mode policer` per-session policers directly in VPP.
 
 When the traffic backend refuses to shape a session, the session stays up.
 At session-up it runs unshaped. At a rate change the shaper puts the previous rate
@@ -1939,32 +1942,41 @@ reports both shaper warnings through the `l2tp-shaper-apply` check.
 <!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- reportNotApplied, reportNotRestored, checkShaperHealth -->
 <!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, onSessionRateChange, onSessionDown, applyOwnedRates, programQoS -->
 
-Configured under the `l2tp` config tree:
+Configured under `policy shaper` and referenced by the transport:
 
 ```ze
-l2tp {
-    shaper {
-        qdisc-type tbf;            # tbf or htb
-        default-rate 10mbit;       # download rate for new sessions
-        upload-rate 2mbit;         # upload rate (defaults to default-rate)
+policy {
+    shaper broadband-10m {
+        mode tbf;                  # tbf (default), htb, or policer
+        download-rate 10mbit;      # mandatory router -> subscriber
+        upload-rate 2mbit;         # optional subscriber -> router (defaults to download-rate)
     }
+}
+l2tp {
+    shaper broadband-10m;
 }
 ```
 
-A commit that changes this block applies to the sessions that start after it. A
-session that is up keeps its rate and its `qdisc-type`, and a RADIUS CoA can change
-the rate. After a commit that deletes the block, a new session gets no limit. A
-session that comes up while a commit runs gets the settings from before it, also
-when the commit is refused.
+A commit that changes a policy or reference applies to the sessions that start
+after it. A session that is up keeps its rate and its `mode`, and a RADIUS CoA
+can change the rate (or select another `shaper:<name>` policy). After a commit
+that removes `l2tp shaper`, a new session gets no limit. A session that comes up
+while a commit runs gets the settings from before it, also when the commit is
+refused.
 <!-- source: internal/component/l2tp/plugins/shaper/register.go -- runPlugin, useConfig -->
 <!-- test: internal/component/l2tp/plugins/shaper/config_apply_test.go TestShaperCommitChangesTheRateOfNewSessions, TestShaperCommitThatDeletesTheBlockLimitsNoNewSession, TestShaperRefusedCommitReachesNoSession -->
 
-RADIUS `Filter-Id` can override the default shaping rate when it contains a
-parseable rate, otherwise Ze keeps the configured default rate. The forms
-`10mbit`, `20mbit/5mbit`, `rate:10mbit` and `rate:20mbit/5mbit` are accepted, at
-Access-Accept and in a CoA-Request alike. A MikroTik `Mikrotik-Rate-Limit` of
-`10M/5M` is read the same way. The two-value forms set the download rate and the
-upload rate separately. `Session-Timeout`
+RADIUS can select a named `policy shaper` via `Filter-Id = "shaper:<name>"`
+(coexisting with `"cos:<profile>"` in multi-valued `Filter-Id`), or override
+rates directly via `Filter-Id` (`10mbit`, `20mbit/5mbit`, `rate:10mbit`,
+`rate:20mbit/5mbit`), `Mikrotik-Rate-Limit` (`10M/5M`), or `WISPr-Bandwidth-Max-Up`
+(Vendor 14122, Type 7) and `WISPr-Bandwidth-Max-Down` (Vendor 14122, Type 8)
+4-byte integer bps attributes in both Access-Accept and CoA. One-sided WISPr
+attributes keep the omitted direction from the configured `policy shaper` (or
+unlimited when none is configured). Unknown policy names, incompatible modes,
+or conflicting shaper/rate attributes in the same packet are refused (`CoA-NAK`
+407; Access-Accept refused before forwarding opens). Otherwise Ze keeps the
+configured policy rate. `Session-Timeout`
 and `Idle-Timeout` start per-session teardown timers. The `Idle-Timeout` timer
 reads the receive byte counter of the session's `pppN` every second (every half
 second for an `Idle-Timeout` of 1), and ends the session once it has received

@@ -81,21 +81,29 @@ func ingressClsactQdisc(linkIndex int) *netlink.Clsact {
 // Exceeding traffic is DROPPED. The ingress hook holds no queue, so delaying a
 // packet is not among the options; the choice is to admit it or to drop it.
 func ingressPolicerFilter(p traffic.Policer, linkIndex int) (*netlink.MatchAll, error) {
+	return policerFilter(p, linkIndex, netlink.HANDLE_MIN_INGRESS, "ingress")
+}
+
+func egressPolicerFilter(p traffic.Policer, linkIndex int) (*netlink.MatchAll, error) {
+	return policerFilter(p, linkIndex, netlink.HANDLE_MIN_EGRESS, "egress")
+}
+
+func policerFilter(p traffic.Policer, linkIndex int, parent uint32, direction string) (*netlink.MatchAll, error) {
 	if err := p.Validate(); err != nil {
-		return nil, fmt.Errorf("trafficnetlink: ingress policer: %w", err)
+		return nil, fmt.Errorf("trafficnetlink: %s policer: %w", direction, err)
 	}
 	if p.RateBps > policerRateBpsMax {
-		return nil, fmt.Errorf("trafficnetlink: ingress policer rate %d bps exceeds the kernel's maximum of %d bps", p.RateBps, policerRateBpsMax)
+		return nil, fmt.Errorf("trafficnetlink: %s policer rate %d bps exceeds the kernel's maximum of %d bps", direction, p.RateBps, policerRateBpsMax)
 	}
 	if p.BurstBytes > uint64(^uint32(0)) {
 		return nil, fmt.Errorf("%w: %d", errPolicerBurstOverflow, p.BurstBytes)
 	}
 	rate, err := rateBytesPerSecond(p.RateBps)
 	if err != nil {
-		return nil, fmt.Errorf("trafficnetlink: ingress policer: %w", err)
+		return nil, fmt.Errorf("trafficnetlink: %s policer: %w", direction, err)
 	}
 	if _, err := burstTicks(rate, uint32(p.BurstBytes)); err != nil {
-		return nil, fmt.Errorf("trafficnetlink: ingress policer burst: %w", err)
+		return nil, fmt.Errorf("trafficnetlink: %s policer burst: %w", direction, err)
 	}
 
 	action := netlink.NewPoliceAction()
@@ -107,7 +115,7 @@ func ingressPolicerFilter(p traffic.Policer, linkIndex int) (*netlink.MatchAll, 
 
 	return &netlink.MatchAll{
 		LinkIndex: linkIndex,
-		Parent:    netlink.HANDLE_MIN_INGRESS,
+		Parent:    parent,
 		Priority:  policerFilterPriority,
 		Protocol:  unix.ETH_P_ALL,
 		Actions:   []netlink.Action{action},
@@ -120,21 +128,38 @@ func deletePolicerFix(device string) string {
 	return "tc filter del dev " + device + " ingress protocol all prio " + strconv.Itoa(int(policerFilterPriority))
 }
 
+// deleteEgressPolicerFix is the command that removes Ze's egress policer from device.
+func deleteEgressPolicerFix(device string) string {
+	return "tc filter del dev " + device + " egress protocol all prio " + strconv.Itoa(int(policerFilterPriority))
+}
+
 // refuseIngressFilter refuses link when somebody else has a filter at the priority of
 // Ze's ingress policer, whatever its kind and protocol. Linux keeps one kind and one
 // protocol at each priority of a chain (tc_new_tfilter, net/sched/cls_api.c), so the
 // policer fits beside none. Ze uses chain 0, and a filter of another chain is not in
 // its place. The caller MUST hold b.mu.
 func (b *backend) refuseIngressFilter(link netlink.Link) error {
+	return b.refuseHookFilter(link, netlink.HANDLE_MIN_INGRESS, "ingress", "upload", func(snap tcInterfaceSnapshot) bool {
+		return snap.Policer
+	})
+}
+
+func (b *backend) refuseEgressFilter(link netlink.Link) error {
+	return b.refuseHookFilter(link, netlink.HANDLE_MIN_EGRESS, "egress", "download", func(snap tcInterfaceSnapshot) bool {
+		return snap.EgressPolicer
+	})
+}
+
+func (b *backend) refuseHookFilter(link netlink.Link, parent uint32, direction, rateRole string, recorded func(tcInterfaceSnapshot) bool) error {
 	device, index := link.Attrs().Name, link.Attrs().Index
 	for _, snap := range b.snapshots {
-		if snap.Policer && snap.BootID == b.bootID && snap.IfIndex == index {
+		if recorded(snap) && snap.BootID == b.bootID && snap.IfIndex == index {
 			return nil // the filter there is Ze's own
 		}
 	}
-	filters, err := b.ops.filterList(link, netlink.HANDLE_MIN_INGRESS)
+	filters, err := b.ops.filterList(link, parent)
 	if err != nil {
-		return fmt.Errorf("list ingress filters: %w", err)
+		return fmt.Errorf("list %s filters: %w", direction, err)
 	}
 	for _, filter := range filters {
 		attrs := filter.Attrs()
@@ -146,21 +171,22 @@ func (b *backend) refuseIngressFilter(link netlink.Link) error {
 		}
 		return &traffic.RefusedInterfaceError{
 			// With no protocol, the command removes a filter of any protocol.
-			Fix:   "tc filter del dev " + device + " ingress prio " + strconv.Itoa(int(policerFilterPriority)),
-			Cause: fmt.Errorf("it has an ingress filter %q with priority %d that Ze did not install, where Ze puts its upload limit", filter.Type(), policerFilterPriority),
+			Fix:   "tc filter del dev " + device + " " + direction + " prio " + strconv.Itoa(int(policerFilterPriority)),
+			Cause: fmt.Errorf("it has an %s filter %q with priority %d that Ze did not install, where Ze puts its %s limit", direction, filter.Type(), policerFilterPriority, rateRole),
 		}
 	}
 	return nil
 }
 
-// recordPolicer persists that Ze's ingress policer is on device, which MUST have a
-// snapshot. The caller MUST hold b.mu.
-func (b *backend) recordPolicer(device string) error {
+// recordPolicers persists Ze's recorded ingress and egress policers on device,
+// which MUST have a snapshot. The caller MUST hold b.mu.
+func (b *backend) recordPolicers(device string, ingress, egress bool) error {
 	snap := b.snapshots[device]
-	if snap.Policer {
+	if (!ingress || snap.Policer) && (!egress || snap.EgressPolicer) {
 		return nil
 	}
-	snap.Policer = true
+	snap.Policer = snap.Policer || ingress
+	snap.EgressPolicer = snap.EgressPolicer || egress
 	return b.storeSnapshot(device, snap)
 }
 
@@ -176,8 +202,22 @@ func (b *backend) applyIngressPolicer(link netlink.Link, p traffic.Policer) erro
 		}
 		return errors.Join(b.removeIngressPolicer(link), b.saveSnapshots())
 	}
+	return b.installHookPolicer(link, p, netlink.HANDLE_MIN_INGRESS, "ingress")
+}
+
+func (b *backend) applyEgressPolicer(link netlink.Link, p traffic.Policer) error {
+	if !p.Set() {
+		if !b.snapshots[link.Attrs().Name].EgressPolicer {
+			return nil
+		}
+		return errors.Join(b.removeEgressPolicer(link), b.saveSnapshots())
+	}
+	return b.installHookPolicer(link, p, netlink.HANDLE_MIN_EGRESS, "egress")
+}
+
+func (b *backend) installHookPolicer(link netlink.Link, p traffic.Policer, parent uint32, direction string) error {
 	linkIndex := link.Attrs().Index
-	filter, err := ingressPolicerFilter(p, linkIndex)
+	filter, err := policerFilter(p, linkIndex, parent, direction)
 	if err != nil {
 		return err
 	}
@@ -191,13 +231,13 @@ func (b *backend) applyIngressPolicer(link netlink.Link, p traffic.Policer) erro
 	// the same interface again with a new rate, and the old filter must go.
 	if err := b.ops.filterAdd(filter); err != nil {
 		if !errors.Is(err, unix.EEXIST) {
-			return fmt.Errorf("add ingress policer filter: %w", err)
+			return fmt.Errorf("add %s policer filter: %w", direction, err)
 		}
 		if delErr := b.ops.filterDel(filter); delErr != nil && !isPolicerAbsent(delErr) {
-			return fmt.Errorf("replace ingress policer filter: %w", delErr)
+			return fmt.Errorf("replace %s policer filter: %w", direction, delErr)
 		}
 		if err := b.ops.filterAdd(filter); err != nil {
-			return fmt.Errorf("replace ingress policer filter: %w", err)
+			return fmt.Errorf("replace %s policer filter: %w", direction, err)
 		}
 	}
 	return nil
@@ -206,9 +246,17 @@ func (b *backend) applyIngressPolicer(link netlink.Link, p traffic.Policer) erro
 // policerAt answers a filter that selects this backend's priority on the ingress
 // hook of the device with that index.
 func policerAt(index int) *netlink.MatchAll {
+	return policerAtParent(index, netlink.HANDLE_MIN_INGRESS)
+}
+
+func egressPolicerAt(index int) *netlink.MatchAll {
+	return policerAtParent(index, netlink.HANDLE_MIN_EGRESS)
+}
+
+func policerAtParent(index int, parent uint32) *netlink.MatchAll {
 	return &netlink.MatchAll{
 		LinkIndex: index,
-		Parent:    netlink.HANDLE_MIN_INGRESS,
+		Parent:    parent,
 		Priority:  policerFilterPriority,
 		Protocol:  unix.ETH_P_ALL,
 	}
@@ -235,13 +283,27 @@ func (b *backend) removeIngressPolicer(link netlink.Link) error {
 	return nil
 }
 
-// removeSnapshotPolicer is removeIngressPolicer for the device snap was taken of,
-// under the name it has now, when its root is not Ze's any more. Without that root,
-// only the index tells the device after its hardware address changed. A device that is
-// gone took the policer with it. The error is a traffic.ShapedInterfaceError. The
-// caller MUST hold b.mu.
+func (b *backend) removeEgressPolicer(link netlink.Link) error {
+	device := link.Attrs().Name
+	snap := b.snapshots[device]
+	if !snap.EgressPolicer {
+		return nil
+	}
+	if err := b.ops.filterDel(egressPolicerAt(link.Attrs().Index)); err != nil && !isPolicerAbsent(err) {
+		return fmt.Errorf("remove egress policer filter: %w", err)
+	}
+	snap.EgressPolicer = false
+	b.snapshots[device] = snap
+	return nil
+}
+
+// removeSnapshotPolicer removes the ingress and egress policers recorded in snap
+// for the device snap was taken of, under the name it has now, when its root is not
+// Ze's any more. Without that root, only the index tells the device after its
+// hardware address changed. A device that is gone took the policers with it. The
+// error is a traffic.ShapedInterfaceError. The caller MUST hold b.mu.
 func (b *backend) removeSnapshotPolicer(snap tcInterfaceSnapshot) error {
-	if !snap.Policer {
+	if !snap.Policer && !snap.EgressPolicer {
 		return nil
 	}
 	// After a reboot another device can have the index, and no policer is left.
@@ -250,15 +312,26 @@ func (b *backend) removeSnapshotPolicer(snap tcInterfaceSnapshot) error {
 	}
 	links, err := b.ops.linkList()
 	if err != nil {
-		return stillPoliced(snap.Interface, fmt.Errorf("list the devices to find the one with Ze's ingress policer: %w", err))
+		return stillPolicedSnapshot(snap.Interface, snap, fmt.Errorf("list the devices to find the one with Ze's policer: %w", err))
 	}
 	for _, link := range links {
 		attrs := link.Attrs()
 		if attrs.Index != snap.IfIndex {
 			continue
 		}
-		if err := b.ops.filterDel(policerAt(attrs.Index)); err != nil && !isPolicerAbsent(err) {
-			return stillPoliced(attrs.Name, fmt.Errorf("remove ingress policer filter: %w", err))
+		var errs []error
+		if snap.Policer {
+			if err := b.ops.filterDel(policerAt(attrs.Index)); err != nil && !isPolicerAbsent(err) {
+				errs = append(errs, fmt.Errorf("remove ingress policer filter: %w", err))
+			}
+		}
+		if snap.EgressPolicer {
+			if err := b.ops.filterDel(egressPolicerAt(attrs.Index)); err != nil && !isPolicerAbsent(err) {
+				errs = append(errs, fmt.Errorf("remove egress policer filter: %w", err))
+			}
+		}
+		if len(errs) > 0 {
+			return stillPolicedSnapshot(attrs.Name, snap, errors.Join(errs...))
 		}
 	}
 	return nil

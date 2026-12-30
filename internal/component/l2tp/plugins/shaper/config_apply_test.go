@@ -13,6 +13,10 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+func shaperPolicySection(policy string) rpc.ConfigSection {
+	return rpc.ConfigSection{Root: configRootPolicyShaper, Data: `{"policy":{"shaper":` + policy + `}}`}
+}
+
 func shaperSection(l2tp string) rpc.ConfigSection {
 	return rpc.ConfigSection{Root: configRootL2TP, Data: `{"l2tp":` + l2tp + `}`}
 }
@@ -42,16 +46,20 @@ func callShaper(t *testing.T, bridge *rpc.DirectBridge, callback string, input a
 	}
 }
 
-func applyShaper(t *testing.T, bridge *rpc.DirectBridge, section rpc.ConfigSection) {
+func applyShaper(t *testing.T, bridge *rpc.DirectBridge, sections ...rpc.ConfigSection) {
 	t.Helper()
-	callShaper(t, bridge, "config-verify", &rpc.ConfigVerifyInput{Sections: []rpc.ConfigSection{section}})
-	callShaper(t, bridge, "config-apply", &rpc.ConfigApplyInput{Sections: []rpc.ConfigDiffSection{{Root: configRootL2TP}}})
+	callShaper(t, bridge, "config-verify", &rpc.ConfigVerifyInput{Sections: sections})
+	diffs := make([]rpc.ConfigDiffSection, 0, len(sections))
+	for _, sec := range sections {
+		diffs = append(diffs, rpc.ConfigDiffSection{Root: sec.Root})
+	}
+	callShaper(t, bridge, "config-apply", &rpc.ConfigApplyInput{Sections: diffs})
 }
 
-// commitShaper takes section through the whole transaction, as an accepted commit does.
-func commitShaper(t *testing.T, bridge *rpc.DirectBridge, section rpc.ConfigSection) {
+// commitShaper takes sections through the whole transaction, as an accepted commit does.
+func commitShaper(t *testing.T, bridge *rpc.DirectBridge, sections ...rpc.ConfigSection) {
 	t.Helper()
-	applyShaper(t, bridge, section)
+	applyShaper(t, bridge, sections...)
 	callShaper(t, bridge, "config-committed", map[string]string{"transaction-id": "tx-1"})
 }
 
@@ -67,7 +75,9 @@ func startShaper(t *testing.T) (*rpc.DirectBridge, *doctorBackend) {
 	t.Helper()
 	_, backend := newDoctorOwner(t)
 	t.Cleanup(func() { shaperInstance.cfgPtr.Store(nil) })
-	bridge, _, err := startPlugin(t, Name, shaperSection(`{"shaper":{"default-rate":"10mbit"}}`))
+	bridge, _, err := startPlugin(t, Name,
+		shaperPolicySection(`{"default":{"mode":"tbf","download-rate":"10mbit"}}`),
+		shaperSection(`{"shaper":"default"}`))
 	if err != nil {
 		t.Fatalf("start of the shaper: %v", err)
 	}
@@ -79,13 +89,15 @@ func startShaper(t *testing.T) (*rpc.DirectBridge, *doctorBackend) {
 	return bridge, backend
 }
 
-// VALIDATES: after a commit that changes `l2tp shaper`, a new session gets the new rate
+// VALIDATES: after a commit that changes `policy shaper` and `l2tp shaper`, a new session gets the new rate
 // and the one that is up keeps its own.
 // PREVENTS: a commit that succeeds and changes nothing until the plugin restarts.
 func TestShaperCommitChangesTheRateOfNewSessions(t *testing.T) {
 	bridge, backend := startShaper(t)
 
-	commitShaper(t, bridge, shaperSection(`{"shaper":{"default-rate":"20mbit","upload-rate":"8mbit"}}`))
+	commitShaper(t, bridge,
+		shaperPolicySection(`{"fast":{"mode":"tbf","download-rate":"20mbit","upload-rate":"8mbit"}}`),
+		shaperSection(`{"shaper":"fast"}`))
 	otherSessionUp(shaperInstance)
 	mustLimit(t, backend.mockBackend, ownedOtherInterface, 20_000_000, 8_000_000)
 	mustLimit(t, backend.mockBackend, doctorTestInterface, 10_000_000, 10_000_000)
@@ -96,14 +108,14 @@ func TestShaperCommitChangesTheRateOfNewSessions(t *testing.T) {
 // PREVENTS: a session with the settings of a refused commit, which is no limit at all
 // when that commit deleted `l2tp shaper`.
 func TestShaperRefusedCommitReachesNoSession(t *testing.T) {
-	for name, section := range map[string]rpc.ConfigSection{
-		"deletes the block": shaperSection(`{}`),
-		"changes the rate":  shaperSection(`{"shaper":{"default-rate":"20mbit"}}`),
+	for name, sections := range map[string][]rpc.ConfigSection{
+		"deletes the block": {shaperPolicySection(`{"default":{"mode":"tbf","download-rate":"10mbit"}}`), shaperSection(`{}`)},
+		"changes the rate":  {shaperPolicySection(`{"default":{"mode":"tbf","download-rate":"20mbit"}}`), shaperSection(`{"shaper":"default"}`)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bridge, backend := startShaper(t)
 
-			applyShaper(t, bridge, section)
+			applyShaper(t, bridge, sections...)
 			otherSessionUp(shaperInstance)
 			callShaper(t, bridge, "config-rollback", map[string]string{"transaction-id": "tx-1"})
 			mustLimit(t, backend.mockBackend, ownedOtherInterface, 10_000_000, 10_000_000)
@@ -121,7 +133,7 @@ func TestShaperRefusedCommitReachesNoSession(t *testing.T) {
 func TestShaperCommitThatDeletesTheBlockLimitsNoNewSession(t *testing.T) {
 	bridge, backend := startShaper(t)
 
-	commitShaper(t, bridge, shaperSection(`{}`))
+	commitShaper(t, bridge, shaperPolicySection(`{}`), shaperSection(`{}`))
 	otherSessionUp(shaperInstance)
 
 	if _, found := backend.getApplied(ownedOtherInterface); found {

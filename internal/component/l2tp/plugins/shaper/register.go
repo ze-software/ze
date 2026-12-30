@@ -9,17 +9,16 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/l2tp/plugins/shaper/yang"
+	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/traffic"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )
-
-// configRootL2TP is the YANG container this plugin reads.
-const configRootL2TP = "l2tp"
 
 func init() {
 	registerDoctorCodes()
@@ -31,7 +30,7 @@ func init() {
 		Description: "Traffic shaping for L2TP subscriber sessions",
 		Features:    "yang",
 		YANG:        yang.ZeL2TPShaperConf,
-		ConfigRoots: []string{configRootL2TP},
+		ConfigRoots: []string{configRootPolicyShaper, configRootL2TP, configRootPPPoE},
 		// StartAfter, never a load: the shaper listens for the RADIUS rate
 		// change l2tp-auth-radius emits and observes traffic.RegisterBackendObserver
 		// / reads traffic.GetBackend, working without either (./le plugin coupling check).
@@ -70,25 +69,8 @@ func init() {
 }
 
 func verifyShaperConfig(sections []sdk.ConfigSection) error {
-	_, err := shaperConfigOf(sections)
+	_, _, err := parseShaperSections(nil, sections)
 	return err
-}
-
-// shaperConfigOf answers the shaper settings of sections, and nil when they have no
-// `l2tp shaper` block: the sessions that start then get no limit.
-func shaperConfigOf(sections []sdk.ConfigSection) (*shaperConfig, error) {
-	var cfg *shaperConfig
-	for _, sec := range sections {
-		if sec.Root != configRootL2TP {
-			continue
-		}
-		parsed, _, err := parseShaperConfig(sec.Data)
-		if err != nil {
-			return nil, err
-		}
-		cfg = parsed
-	}
-	return cfg, nil
 }
 
 // useConfig makes cfg the settings of the sessions that start from now on. A session
@@ -96,13 +78,20 @@ func shaperConfigOf(sections []sdk.ConfigSection) (*shaperConfig, error) {
 func (s *shaperPlugin) useConfig(cfg *shaperConfig) {
 	s.cfgPtr.Store(cfg)
 	if cfg == nil {
+		coreshaper.Replace(nil)
 		logger().Info("l2tp-shaper: no shaper block, so new sessions get no rate limit")
 		return
 	}
-	logger().Info("l2tp-shaper: configured",
-		"qdisc", cfg.QdiscType,
-		"download-rate", cfg.DefaultRate,
-		"upload-rate", cfg.uploadRateOrDefault())
+	coreshaper.Replace(cfg.Policies)
+	if pol, ok := cfg.policyFor(subscriber.AccessL2TP, ""); ok {
+		logger().Info("l2tp-shaper: configured",
+			"policy", cfg.L2TPRef,
+			"mode", pol.Mode.String(),
+			"download-rate", pol.DownloadRate,
+			"upload-rate", pol.UploadRateOrDefault())
+		return
+	}
+	logger().Info("l2tp-shaper: configured", "policies", len(cfg.Policies))
 }
 
 func runPlugin(conn net.Conn) int {
@@ -115,21 +104,24 @@ func runPlugin(conn net.Conn) int {
 	// answered here (doctor.go, checkShaperHealth).
 	p.OnDoctorCheck(checkShaperHealth)
 
-	// verified is the config of the last verify. The commit of the same transaction
-	// puts it in force, and the next verify replaces one that was not committed.
+	// current tracks the committed shaper configuration so partial candidate
+	// reloads merge against the active sections; verified holds the pending
+	// verify candidate until OnConfigCommitted installs it.
+	var current *shaperConfig
 	var verified *shaperConfig
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		cfg, err := shaperConfigOf(sections)
+		cfg, _, err := parseShaperSections(nil, sections)
 		if err != nil {
 			return err
 		}
+		current = cfg
 		shaperInstance.useConfig(cfg)
 		return nil
 	})
 
 	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		cfg, err := shaperConfigOf(sections)
+		cfg, _, err := parseShaperSections(current, sections)
 		if err != nil {
 			return err
 		}
@@ -143,6 +135,7 @@ func runPlugin(conn net.Conn) int {
 
 	// The SDK calls this only after an apply that was not rolled back.
 	p.OnConfigCommitted(func(_ string) error {
+		current = verified
 		shaperInstance.useConfig(verified)
 		return nil
 	})
@@ -164,7 +157,7 @@ func runPlugin(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{configRootL2TP},
+		WantsConfig:  []string{configRootPolicyShaper, configRootL2TP, configRootPPPoE},
 		VerifyBudget: 1,
 		ApplyBudget:  1,
 		Commands:     commandDecls(),

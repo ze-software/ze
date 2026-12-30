@@ -12,11 +12,15 @@ class-of-service {
     }
 }
 
+policy {
+    shaper broadband {
+        download-rate 10mbit
+    }
+}
+
 l2tp {
     enabled true
-    shaper {
-        default-rate 10mbit
-    }
+    shaper broadband
 }
 
 interface {

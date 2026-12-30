@@ -34,14 +34,17 @@ environment {
 		}
 	}
 }
+policy {
+	shaper broadband {
+		mode tbf;
+		download-rate 10mbit;
+		upload-rate 2mbit;
+	}
+}
 l2tp {
 	enabled true;
 	shared-secret s3cr3t;
-	shaper {
-		qdisc-type tbf;
-		default-rate 10mbit;
-		upload-rate 2mbit;
-	}
+	shaper broadband;
 }
 EOF_CONF
 

@@ -138,11 +138,16 @@ also punts subscriber IPv6 control traffic. VPP access also loads
 `policer_plugin.so`, VPP's rate limiter.
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, registerPolicerStartup -->
 
-On the VPP provider, initial subscriber rates supplied via RADIUS `Filter-Id`
-are installed via per-session VPP policers (`policer-input` and `policer-output`)
-before subscriber IP forwarding is acknowledged, and standalone PPPoE configurations
-refuse `l2tp shaper` (`delete l2tp shaper`) because TBF/HTB queueing targets Linux TC;
-co-configured L2TP server listeners keep `l2tp shaper` accepted for kernel L2TP tunnels.
+Subscriber rates are configured under named `policy shaper <name>` policies and
+attached with `pppoe { shaper <name>; }` or per-interface
+`pppoe interface <if> { shaper <name> | none; }`. On the VPP provider today,
+commit verification accepts `mode policer` and refuses `mode tbf` or `htb`
+until VPP subscriber shaping lands, while co-configured L2TP server listeners
+keep kernel L2TP `mode tbf`/`htb` policies accepted (AC-26). Initial
+subscriber rates supplied via RADIUS (`Filter-Id` `"shaper:<name>"` or rate
+values, `Mikrotik-Rate-Limit`, or `WISPr-Bandwidth-Max-Up`/`WISPr-Bandwidth-Max-Down`
+VSAs) are installed via per-session VPP policers (`policer-input` and `policer-output`)
+before subscriber IP forwarding is acknowledged.
 Sessions owned by PPPoE policers carry `rate-owner` `"request pppoe rate"` so the kernel
 `l2tp-shaper` plugin skips them rather than raising `doctor-l2tp-shaper-not-applied`.
 Dynamic CoA rate replacement in `authradius` validates each session's declared

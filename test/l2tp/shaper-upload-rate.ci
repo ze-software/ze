@@ -14,14 +14,17 @@
 # and the rate the operator named reaches the plugin that programs it.
 
 stdin=config:terminator=EOF_CONF
+policy {
+    shaper broadband {
+        mode tbf;
+        download-rate 10mbit;
+        upload-rate 2mbit;
+    }
+}
 l2tp {
     enabled true
     shared-secret s3cr3t
-    shaper {
-        qdisc-type tbf;
-        default-rate 10mbit;
-        upload-rate 2mbit;
-    }
+    shaper broadband
 }
 environment {
     l2tp {

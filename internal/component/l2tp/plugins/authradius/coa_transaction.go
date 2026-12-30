@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 type coaCommandDispatch func(context.Context, string, []string, string) (string, json.RawMessage, error)
@@ -22,6 +23,7 @@ type coaOwnerRequest struct {
 	TunnelID     uint16 `json:"tunnel-id,omitempty"`
 	SessionID    uint16 `json:"session-id,omitempty"`
 	Interface    string `json:"interface,omitempty"`
+	Mode         string `json:"mode,omitempty"`
 	DownloadRate uint64 `json:"download-rate,omitempty"`
 	UploadRate   uint64 `json:"upload-rate,omitempty"`
 	Profile      string `json:"profile,omitempty"`
@@ -97,10 +99,14 @@ func (cl *coaListener) confirmCoA(sub *subscriber.Session, change *coaChange, pe
 		if err != nil {
 			return rollback(err)
 		}
+		var modeStr string
+		if change.shaperMode != coreshaper.ModeUnspecified {
+			modeStr = change.shaperMode.String()
+		}
 		if err := prepare(rateCmd, coaOwnerRequest{
 			SubscriberID: sub.ID,
 			TunnelID:     sub.TunnelID, SessionID: sub.SessionID, Interface: sub.PppInterface,
-			DownloadRate: change.download, UploadRate: change.upload,
+			Mode: modeStr, DownloadRate: change.download, UploadRate: change.upload,
 		}); err != nil {
 			return rollback(err)
 		}

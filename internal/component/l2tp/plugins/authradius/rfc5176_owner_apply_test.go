@@ -99,7 +99,7 @@ func startCoARateOwner(t *testing.T) (*coaApplyBus, *coaApplyBackend, *rpc.Direc
 		t.Fatal("shaper plugin is not registered")
 	}
 	reg.ConfigureEventBus(bus)
-	_, bridge := startAuthProvider(t, l2tpshaper.Name, `{"l2tp":{"shaper":{"qdisc-type":"tbf","default-rate":"10mbit","upload-rate":"5mbit"}}}`)
+	_, bridge := startAuthProvider(t, l2tpshaper.Name, `{"policy":{"shaper":{"broadband":{"mode":"tbf","download-rate":"10mbit","upload-rate":"5mbit"}}},"l2tp":{"shaper":"broadband"},"pppoe":{"shaper":"broadband"}}`)
 	return bus, backend, bridge
 }
 

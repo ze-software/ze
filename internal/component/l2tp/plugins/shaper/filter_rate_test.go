@@ -8,7 +8,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
-	"github.com/ze-software/ze/internal/component/traffic"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 // TestFilterIDRateReachesBothDirections drives every accepted Filter-Id
@@ -34,7 +34,7 @@ func TestFilterIDRateReachesBothDirections(t *testing.T) {
 	}
 	mb := setupMockBackend(t)
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 1_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 1_000_000, 0))
 
 	for i, c := range cases {
 		tunnel, session := uint16(100+i), uint16(900+i)
@@ -71,11 +71,7 @@ func TestFilterIDRateReachesBothDirections(t *testing.T) {
 func TestNonRateFilterIDLeavesConfiguredRates(t *testing.T) {
 	mb := setupMockBackend(t)
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{
-		QdiscType:   traffic.QdiscTBF,
-		DefaultRate: 8_000_000,
-		UploadRate:  2_000_000,
-	})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 8_000_000, 2_000_000))
 
 	for i, filterID := range []string{"", "rate:", "not-a-rate", "10", "abc/def"} {
 		tunnel, session := uint16(200+i), uint16(800+i)

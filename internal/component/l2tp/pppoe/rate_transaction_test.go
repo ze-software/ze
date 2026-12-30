@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/l2tp"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 func seedLocalRateSession(t *testing.T, bus *recordBus, ifIndex int, sid uint16, ctrl subscriber.RateController) (*Subsystem, string) {
@@ -306,4 +308,111 @@ func TestExecuteRateTransactionLifecycle(t *testing.T) {
 			t.Fatalf("expected active-session refusal after clearing dead expired tx, got %v", err)
 		}
 	})
+}
+
+func TestPPPoERateTransactionModeAndSingleDirection(t *testing.T) {
+	bus := newRecordBus()
+	ctrl := &rateMockController{t: t}
+	sub, id := seedLocalRateSession(t, bus, 55, 16, ctrl)
+
+	// Reject non-policer mode on local PPPoE dataplane.
+	badMode, _ := json.Marshal(pppoeRateRequest{
+		SubscriberID: id, Operation: "prepare", Mode: "tbf", DownloadRate: 20_000_000,
+	})
+	if _, err := sub.ExecuteRateTransaction([]string{"transaction", string(badMode)}, "127.0.0.1"); err == nil {
+		t.Fatal("accepted mode tbf on local PPPoE rate transaction")
+	}
+
+	// Accept mode policer with upload-only WISPr change (preserves existing download 10M).
+	upOnly, _ := json.Marshal(pppoeRateRequest{
+		SubscriberID: id, Operation: "prepare", Mode: "policer", UploadRate: 7_000_000,
+	})
+	if _, err := sub.ExecuteRateTransaction([]string{"transaction", string(upOnly)}, "127.0.0.1"); err != nil {
+		t.Fatalf("upload-only policer prepare failed: %v", err)
+	}
+	if ctrl.lastTx.rates.Download() != 10_000_000 || ctrl.lastTx.rates.Upload() != 7_000_000 {
+		t.Fatalf("resolved rates = %d/%d, want 10000000/7000000", ctrl.lastTx.rates.Download(), ctrl.lastTx.rates.Upload())
+	}
+}
+
+func TestPPPoEInstallLocalRatePrecedence(t *testing.T) {
+	coreshaper.Replace(map[string]coreshaper.Policy{
+		"def-pol": {Mode: coreshaper.ModePolicer, DownloadRate: 20_000_000, UploadRate: 4_000_000},
+		"rad-pol": {Mode: coreshaper.ModePolicer, DownloadRate: 50_000_000, UploadRate: 10_000_000},
+		"bad-tbf": {Mode: coreshaper.ModeTBF, DownloadRate: 30_000_000},
+	})
+	t.Cleanup(func() { coreshaper.Replace(nil) })
+
+	for _, tc := range []struct {
+		name         string
+		shaperPolicy string
+		meta         *l2tp.AuthMetadata
+		wantDown     uint64
+		wantUp       uint64
+		wantErr      bool
+	}{
+		{
+			name:         "configured policy with nil metadata",
+			shaperPolicy: "def-pol",
+			wantDown:     20_000_000,
+			wantUp:       4_000_000,
+		},
+		{
+			name:         "RADIUS shaper policy overrides default",
+			shaperPolicy: "def-pol",
+			meta:         &l2tp.AuthMetadata{ShaperPolicy: "rad-pol"},
+			wantDown:     50_000_000,
+			wantUp:       10_000_000,
+		},
+		{
+			name:         "one-sided WISPr borrows from configured policy",
+			shaperPolicy: "def-pol",
+			meta:         &l2tp.AuthMetadata{DownloadRate: 35_000_000},
+			wantDown:     35_000_000,
+			wantUp:       4_000_000,
+		},
+		{
+			name:     "one-sided WISPr unconfigured leaves omitted unlimited",
+			meta:     &l2tp.AuthMetadata{DownloadRate: 15_000_000},
+			wantDown: 15_000_000,
+			wantUp:   0,
+		},
+		{
+			name:    "RateRefusal rejects forwarding",
+			meta:    &l2tp.AuthMetadata{RateRefusal: "conflicting shaper attributes"},
+			wantErr: true,
+		},
+		{
+			name:    "non-policer RADIUS shaper policy rejects forwarding",
+			meta:    &l2tp.AuthMetadata{ShaperPolicy: "bad-tbf"},
+			wantErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bus := newRecordBus()
+			ctrl := &rateMockController{t: t}
+			sub, id := seedLocalRateSession(t, bus, 56, 20, ctrl)
+			srv := sub.servers[56]
+			srv.shaperPolicy = tc.shaperPolicy
+			sess := subscriber.Session{ID: id}
+			if tc.meta != nil {
+				l2tp.StoreSessionMetadata(id, tc.meta)
+				t.Cleanup(func() { l2tp.ClearSessionMetadata(id) })
+			}
+			ctrl.lastTx = nil
+			err := sub.installLocalRateForSession(srv, srv.sessions.Lookup(20), &sess)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected installLocalRate error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("installLocalRate: %v", err)
+			}
+			if sess.DownloadRate != tc.wantDown || sess.UploadRate != tc.wantUp {
+				t.Fatalf("session rates = %d/%d, want %d/%d", sess.DownloadRate, sess.UploadRate, tc.wantDown, tc.wantUp)
+			}
+		})
+	}
 }

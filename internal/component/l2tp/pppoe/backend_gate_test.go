@@ -69,9 +69,10 @@ func TestPPPoEVerifyAllowsNoAccessInterface(t *testing.T) {
 	}
 }
 
-// TestPPPoEVerifyRefusesKernelShaperOnNonTCBackend verifies AC-9: standalone VPP
-// PPPoE refuses l2tp shaper (which targets Linux TBF/HTB qdiscs), while
-// co-configured L2TP server listeners preserve AC-26 kernel shaping.
+// TestPPPoEVerifyRefusesKernelShaperOnNonTCBackend verifies AC-9 and C-1:
+// standalone VPP PPPoE refuses tbf/htb policy shaper modes and accepts mode
+// policer, while co-configured L2TP server listeners preserve AC-26 kernel
+// TBF shaping alongside VPP PPPoE policer shaping.
 func TestPPPoEVerifyRefusesKernelShaperOnNonTCBackend(t *testing.T) {
 	const name = "test-non-tc-vpp"
 	if err := dataplane.RegisterSessionDataplane(name, func(context.Context, string) (dataplane.Access, error) {
@@ -83,20 +84,20 @@ func TestPPPoEVerifyRefusesKernelShaperOnNonTCBackend(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Simulate non-TC VPP capability check via direct validateRateSupportGate
-	// on parsed trees so tests remain independent of ze_vpp build tags.
+	// Standalone VPP PPPoE referencing a TBF policy shaper is refused.
 	tree := pppoeBackendTree(t, `
+policy {
+    shaper broadband {
+        mode tbf
+        download-rate 10mbit
+    }
+}
 interface {
     ethernet access0 {}
 }
 pppoe {
+    shaper broadband
     interface access0 {}
-}
-l2tp {
-    shaper {
-        qdisc-type tbf
-        default-rate 10mbit
-    }
 }`)
 	backend, err := dataplane.LookupSessionDataplane(name)
 	if err != nil {
@@ -104,14 +105,66 @@ l2tp {
 	}
 	err = validateRateSupportGate(tree, backend)
 	if err == nil {
-		t.Fatal("expected refusal for standalone PPPoE non-TC backend with l2tp shaper")
+		t.Fatal("expected refusal for VPP PPPoE referencing mode tbf policy shaper")
 	}
-	if !strings.Contains(err.Error(), "/l2tp/shaper/qdisc-type") || !strings.Contains(err.Error(), "delete l2tp shaper") {
+	if !strings.Contains(err.Error(), "/pppoe/shaper") || !strings.Contains(err.Error(), "set policy shaper broadband mode policer") {
 		t.Fatalf("unexpected refusal text: %v", err)
 	}
 
-	// AC-26: co-configured L2TP server listener keeps l2tp shaper valid.
+	// Per-interface HTB override on VPP is refused too.
+	ifTree := pppoeBackendTree(t, `
+policy {
+    shaper p_pol { mode policer; download-rate 10mbit; }
+    shaper p_htb { mode htb; download-rate 20mbit; }
+}
+interface {
+    ethernet access0 {}
+}
+pppoe {
+    shaper p_pol
+    interface access0 {
+        shaper p_htb
+    }
+}`)
+	err = validateRateSupportGate(ifTree, backend)
+	if err == nil {
+		t.Fatal("expected refusal for VPP PPPoE interface referencing mode htb")
+	}
+	if !strings.Contains(err.Error(), "/pppoe/interface/access0/shaper") || !strings.Contains(err.Error(), "set policy shaper p_htb mode policer") {
+		t.Fatalf("unexpected interface refusal text: %v", err)
+	}
+
+	// Per-interface "none" opts out of an otherwise-refused transport policy or allows unshaped access0.
+	optOutTree := pppoeBackendTree(t, `
+policy {
+    shaper p_tbf { mode tbf; download-rate 20mbit; }
+}
+interface {
+    ethernet access0 {}
+}
+pppoe {
+    shaper p_tbf
+    interface access0 {
+        shaper none
+    }
+}`)
+	if err := validateRateSupportGate(optOutTree, backend); err == nil {
+		t.Fatal("expected refusal when pppoe transport shaper itself is mode tbf on VPP")
+	}
+
+	// AC-26 + C-1: VPP PPPoE with mode policer + co-configured kernel L2TP with mode tbf succeeds.
 	l2tpTree := pppoeBackendTree(t, `
+policy {
+    shaper l2tp_tbf {
+        mode tbf
+        download-rate 10mbit
+    }
+    shaper pppoe_pol {
+        mode policer
+        download-rate 50mbit
+        upload-rate 10mbit
+    }
+}
 environment {
     l2tp {
         server s1 {
@@ -122,18 +175,32 @@ environment {
 }
 interface {
     ethernet access0 {}
+    ethernet access1 {}
 }
 pppoe {
+    shaper pppoe_pol
     interface access0 {}
+    interface access1 {
+        shaper none
+    }
 }
 l2tp {
-    shaper {
-        qdisc-type tbf
-        default-rate 10mbit
-    }
+    shaper l2tp_tbf
 }`)
 	if err := validateRateSupportGate(l2tpTree, backend); err != nil {
-		t.Fatalf("co-configured L2TP server refused: %v", err)
+		t.Fatalf("co-configured L2TP (tbf) + VPP PPPoE (policer) refused: %v", err)
+	}
+
+	// Unknown policy reference and transport-level "none" are refused on kernel too.
+	for _, src := range []string{
+		`interface { ethernet access0 {} } pppoe { shaper missing; interface access0 {} }`,
+		`interface { ethernet access0 {} } pppoe { shaper none; interface access0 {} }`,
+		`policy { shaper p { mode tbf; download-rate 10mbit; } } interface { ethernet access0 {} } pppoe { interface access0 { shaper missing; } }`,
+	} {
+		badTree := pppoeBackendTree(t, src)
+		if _, err := config.ValidateCustomSections(badTree); err == nil {
+			t.Fatalf("accepted invalid pppoe shaper config: %s", src)
+		}
 	}
 }
 

@@ -13,7 +13,18 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/traffic"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
+
+func testShaperConfig(mode coreshaper.Mode, down, up uint64) *shaperConfig {
+	return &shaperConfig{
+		Policies: map[string]coreshaper.Policy{
+			"default": {Mode: mode, DownloadRate: down, UploadRate: up},
+		},
+		L2TPRef:  "default",
+		PPPoERef: "default",
+	}
+}
 
 type mockBackend struct {
 	mu      sync.Mutex
@@ -73,10 +84,7 @@ func TestShaperSessionUpAppliesTC(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{
-		QdiscType:   traffic.QdiscTBF,
-		DefaultRate: 10_000_000,
-	})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 0))
 
 	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
 		SubscriberID: "l2tp-1-100",
@@ -138,15 +146,12 @@ func TestShaperRateChange(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{
-		QdiscType:   traffic.QdiscTBF,
-		DefaultRate: 10_000_000,
-	})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 0))
 
 	key := "l2tp-1-100"
 	s.sessions.Store(key, sessionState{
 		iface:        "ppp0",
-		qdiscType:    traffic.QdiscTBF,
+		mode:         coreshaper.ModeTBF,
 		downloadRate: 10_000_000,
 		appliedAt:    time.Now(),
 	})
@@ -207,10 +212,7 @@ func TestBuildQoSForTBF(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{
-		QdiscType:   traffic.QdiscTBF,
-		DefaultRate: 5_000_000,
-	})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 5_000_000, 0))
 
 	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
 		SubscriberID: "l2tp-2-200",
@@ -233,10 +235,7 @@ func TestBuildQoSForHTB(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{
-		QdiscType:   traffic.QdiscHTB,
-		DefaultRate: 100_000_000,
-	})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeHTB, 100_000_000, 0))
 
 	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
 		SubscriberID: "l2tp-3-300",
@@ -270,11 +269,7 @@ func TestSessionUpEnforcesUploadRate(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{
-		QdiscType:   traffic.QdiscTBF,
-		DefaultRate: 10_000_000,
-		UploadRate:  2_000_000,
-	})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 2_000_000))
 
 	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{SubscriberID: "l2tp-4-400", TunnelID: 4, SessionID: 400, Interface: "ppp4"}))
 
@@ -300,7 +295,7 @@ func TestSessionUpFallsBackToDefaultRateForUpload(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 7_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 7_000_000, 0))
 
 	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{SubscriberID: "l2tp-5-500", TunnelID: 5, SessionID: 500, Interface: "ppp5"}))
 
@@ -320,7 +315,7 @@ func TestSessionUpEnforcesRadiusUploadHalf(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscHTB, DefaultRate: 10_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeHTB, 10_000_000, 0))
 
 	l2tp.StoreSessionMetadata(subscriber.SessionID(subscriber.AccessL2TP, uint64(6), 600), &l2tp.AuthMetadata{FilterID: "rate:20mbit/5mbit"})
 	t.Cleanup(func() { l2tp.ClearSessionMetadata(subscriber.SessionID(subscriber.AccessL2TP, uint64(6), 600)) })
@@ -346,12 +341,12 @@ func TestRateChangeUpdatesUploadRate(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 0))
 
 	key := "l2tp-7-700"
 	s.sessions.Store(key, sessionState{
 		iface:        "ppp7",
-		qdiscType:    traffic.QdiscTBF,
+		mode:         coreshaper.ModeTBF,
 		downloadRate: 10_000_000,
 		uploadRate:   1_000_000,
 		appliedAt:    time.Now(),
@@ -384,12 +379,12 @@ func TestRateChangeKeepsUploadRateWhenPayloadOmitsIt(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 0))
 
 	key := "l2tp-8-800"
 	s.sessions.Store(key, sessionState{
 		iface:        "ppp8",
-		qdiscType:    traffic.QdiscTBF,
+		mode:         coreshaper.ModeTBF,
 		downloadRate: 10_000_000,
 		uploadRate:   3_000_000,
 		appliedAt:    time.Now(),
@@ -413,7 +408,7 @@ func TestSubscriberSessionUpEnforcesUploadRate(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 4_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 4_000_000))
 
 	pppoeSessionUpWithFilterID(t, s, 9, "ppp9", "rate:30mbit/6mbit")
 
@@ -442,7 +437,7 @@ func TestSubscriberSessionUpFallsBackToConfiguredUploadRate(t *testing.T) {
 	mb := setupMockBackend(t)
 
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 4_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 4_000_000))
 
 	pppoeSessionUpWithFilterID(t, s, 10, "ppp10", "")
 
@@ -464,13 +459,25 @@ func TestSubscriberSessionUpFallsBackToConfiguredUploadRate(t *testing.T) {
 func TestShaperRefusesMissingDirectionRate(t *testing.T) {
 	mb := setupMockBackend(t)
 	s := &shaperPlugin{}
-	for _, rates := range [][2]uint64{{0, 2_000_000}, {10_000_000, 0}} {
-		if err := s.applyTC("ppp-invalid", traffic.QdiscTBF, rates[0], rates[1]); err == nil {
-			t.Fatalf("accepted absent rate: %v", rates)
-		}
-		if _, ok := mb.getApplied("ppp-invalid"); ok {
-			t.Fatal("invalid rates reached the traffic backend")
-		}
+	if err := s.applyTC("ppp-invalid", coreshaper.ModeTBF, 0, 0); err == nil {
+		t.Fatal("accepted both rates absent")
+	}
+	if _, ok := mb.getApplied("ppp-invalid"); ok {
+		t.Fatal("invalid rates reached the traffic backend")
+	}
+	if err := s.applyTC("ppp-down-only", coreshaper.ModeTBF, 10_000_000, 0); err != nil {
+		t.Fatalf("download-only apply failed: %v", err)
+	}
+	downQoS, ok := mb.getApplied("ppp-down-only")
+	if !ok || downQoS.Qdisc.RateBps != 10_000_000 || downQoS.Ingress.Set() {
+		t.Fatalf("unexpected download-only QoS: %+v", downQoS)
+	}
+	if err := s.applyTC("ppp-up-only", coreshaper.ModeTBF, 0, 2_000_000); err != nil {
+		t.Fatalf("upload-only apply failed: %v", err)
+	}
+	upQoS, ok := mb.getApplied("ppp-up-only")
+	if !ok || upQoS.Qdisc.Type != 0 || upQoS.Ingress.RateBps != 2_000_000 {
+		t.Fatalf("unexpected upload-only QoS: %+v", upQoS)
 	}
 }
 
@@ -480,7 +487,7 @@ func TestShaperRefusesMissingDirectionRate(t *testing.T) {
 func TestShaperSkipsSessionWithDedicatedRateOwner(t *testing.T) {
 	mb := setupMockBackend(t)
 	s := &shaperPlugin{}
-	s.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 4_000_000})
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 4_000_000))
 
 	vppID := subscriber.SessionID(subscriber.AccessPPPoE, uint64(31), 501)
 	s.onSessionUp(&subevents.SessionUpPayload{
@@ -514,5 +521,155 @@ func TestShaperSkipsSessionWithDedicatedRateOwner(t *testing.T) {
 	})
 	if _, ok := mb.getApplied("ppp31"); !ok {
 		t.Fatal("shaper skipped kernel PPPoE session owned by request l2tp shaper rate")
+	}
+}
+
+func TestShaperModePolicerSessionUpAndCoA(t *testing.T) {
+	mb := setupMockBackend(t)
+	s := &shaperPlugin{}
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModePolicer, 20_000_000, 5_000_000))
+
+	subID := subscriber.SessionID(subscriber.AccessL2TP, 41, 401)
+	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
+		SubscriberID: subID, TunnelID: 41, SessionID: 401, Interface: "ppp41",
+	}))
+	t.Cleanup(func() { s.sessions.Delete(subID) })
+
+	qos, ok := mb.getApplied("ppp41")
+	if !ok {
+		t.Fatal("expected TC applied on ppp41")
+	}
+	if qos.Qdisc.Type != 0 {
+		t.Fatalf("mode policer must not set root qdisc, got %v", qos.Qdisc.Type)
+	}
+	if !qos.Egress.Set() || qos.Egress.RateBps != 20_000_000 {
+		t.Fatalf("egress policer = %+v, want 20000000", qos.Egress)
+	}
+	if !qos.Ingress.Set() || qos.Ingress.RateBps != 5_000_000 {
+		t.Fatalf("ingress policer = %+v, want 5000000", qos.Ingress)
+	}
+
+	// Switch live session back to tbf via rate transaction.
+	tok, err := shaperRateCommand(t, s, rateRequest{
+		Operation:    "prepare",
+		SubscriberID: subID,
+		Interface:    "ppp41",
+		Mode:         "tbf",
+		DownloadRate: 30_000_000,
+	})
+	if err != nil {
+		t.Fatalf("prepare mode switch: %v", err)
+	}
+	for _, op := range []string{"apply", "commit"} {
+		if _, err := shaperRateCommand(t, s, rateRequest{Operation: op, Token: tok}); err != nil {
+			t.Fatalf("%s: %v", op, err)
+		}
+	}
+	qos, _ = mb.getApplied("ppp41")
+	if qos.Qdisc.Type != traffic.QdiscTBF || qos.Qdisc.RateBps != 30_000_000 || qos.Egress.Set() {
+		t.Fatalf("after tbf mode switch QoS = %+v, want TBF 30M without egress policer", qos)
+	}
+	if qos.Ingress.RateBps != 5_000_000 {
+		t.Fatalf("omitted upload on CoA = %d, want preserved 5000000", qos.Ingress.RateBps)
+	}
+}
+
+func TestShaperPPPoEOverrideAndNoneOptOut(t *testing.T) {
+	mb := setupMockBackend(t)
+	s := &shaperPlugin{}
+	s.cfgPtr.Store(&shaperConfig{
+		Policies: map[string]coreshaper.Policy{
+			"p1": {Mode: coreshaper.ModeTBF, DownloadRate: 10_000_000, UploadRate: 2_000_000},
+			"p2": {Mode: coreshaper.ModePolicer, DownloadRate: 50_000_000, UploadRate: 10_000_000},
+		},
+		PPPoERef: "p1",
+		PPPoEIfaceRefs: map[string]string{
+			"eth1": "p2",
+			"eth2": coreshaper.NoneRef,
+		},
+	})
+
+	for idx, tc := range []struct {
+		ifName   string
+		pppIface string
+		wantDown uint64
+		wantPol  bool
+		wantNone bool
+	}{
+		{"eth0", "ppp-eth0", 10_000_000, false, false},
+		{"eth1", "ppp-eth1", 50_000_000, true, false},
+		{"eth2", "ppp-eth2", 0, false, true},
+	} {
+		sid := uint16(500 + idx)
+		id := subscriber.SessionID(subscriber.AccessPPPoE, uint64(idx+10), sid)
+		t.Cleanup(func() { s.sessions.Delete(id) })
+		s.onSessionUp(&subevents.SessionUpPayload{
+			Session: subscriber.Session{
+				ID: id, AccessType: subscriber.AccessPPPoE, PPPoESID: sid,
+				AccessIfIndex: idx + 10, AccessInterface: tc.ifName, PppInterface: tc.pppIface,
+			},
+		})
+		qos, ok := mb.getApplied(tc.pppIface)
+		if tc.wantNone {
+			if ok {
+				t.Fatalf("%s opted out with none, but got QoS %+v", tc.ifName, qos)
+			}
+			continue
+		}
+		if !ok {
+			t.Fatalf("%s expected QoS applied", tc.ifName)
+		}
+		if tc.wantPol {
+			if !qos.Egress.Set() || qos.Egress.RateBps != tc.wantDown {
+				t.Fatalf("%s egress = %+v, want %d", tc.ifName, qos.Egress, tc.wantDown)
+			}
+		} else if qos.Qdisc.RateBps != tc.wantDown {
+			t.Fatalf("%s TBF download = %d, want %d", tc.ifName, qos.Qdisc.RateBps, tc.wantDown)
+		}
+	}
+}
+
+func TestShaperRADIUSShaperPolicyAndOneSidedWISPr(t *testing.T) {
+	mb := setupMockBackend(t)
+	coreshaper.Replace(map[string]coreshaper.Policy{
+		"gold": {Mode: coreshaper.ModePolicer, DownloadRate: 80_000_000, UploadRate: 20_000_000},
+	})
+	t.Cleanup(func() { coreshaper.Replace(nil) })
+
+	s := &shaperPlugin{}
+	s.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 3_000_000))
+
+	// Named policy from RADIUS overrides configured policy and uses its own mode.
+	id1 := subscriber.SessionID(subscriber.AccessL2TP, 42, 1)
+	l2tp.StoreSessionMetadata(id1, &l2tp.AuthMetadata{ShaperPolicy: "gold"})
+	t.Cleanup(func() { l2tp.ClearSessionMetadata(id1); s.sessions.Delete(id1) })
+	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
+		SubscriberID: id1, TunnelID: 42, SessionID: 1, Interface: "ppp-wispr-1",
+	}))
+	if qos, ok := mb.getApplied("ppp-wispr-1"); !ok || !qos.Egress.Set() || qos.Egress.RateBps != 80_000_000 || qos.Ingress.RateBps != 20_000_000 {
+		t.Fatalf("RADIUS shaper:gold QoS = %+v, want 80M/20M policer", qos)
+	}
+
+	// One-sided WISPr with configured default policy keeps omitted upload from configured policy.
+	id2 := subscriber.SessionID(subscriber.AccessL2TP, 42, 2)
+	l2tp.StoreSessionMetadata(id2, &l2tp.AuthMetadata{DownloadRate: 25_000_000})
+	t.Cleanup(func() { l2tp.ClearSessionMetadata(id2); s.sessions.Delete(id2) })
+	s.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
+		SubscriberID: id2, TunnelID: 42, SessionID: 2, Interface: "ppp-wispr-2",
+	}))
+	if qos, ok := mb.getApplied("ppp-wispr-2"); !ok || qos.Qdisc.RateBps != 25_000_000 || qos.Ingress.RateBps != 3_000_000 {
+		t.Fatalf("one-sided WISPr with default QoS = %+v, want 25M/3M", qos)
+	}
+
+	// One-sided WISPr with NO configured default policy leaves omitted direction unlimited (0).
+	sNoCfg := &shaperPlugin{}
+	id3 := subscriber.SessionID(subscriber.AccessL2TP, 42, 3)
+	l2tp.StoreSessionMetadata(id3, &l2tp.AuthMetadata{DownloadRate: 12_000_000})
+	t.Cleanup(func() { l2tp.ClearSessionMetadata(id3); sNoCfg.sessions.Delete(id3) })
+	sNoCfg.onSessionUp(l2tpSessionUp(l2tpevents.SessionUpPayload{
+		SubscriberID: id3, TunnelID: 42, SessionID: 3, Interface: "ppp-wispr-3",
+	}))
+	if qos, ok := mb.getApplied("ppp-wispr-3"); !ok || qos.Qdisc.RateBps != 12_000_000 || qos.Ingress.Set() {
+		t.Fatalf("one-sided WISPr without default QoS = %+v, want 12M/unlimited", qos)
 	}
 }

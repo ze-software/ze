@@ -42,13 +42,24 @@ func (o *policerRates) Prepare(ctx context.Context, download, upload, downloadBu
 	if ctx == nil {
 		return nil, errors.New("pppoe-vpp: policer preparation requires a context")
 	}
-	rx, err := newPolicerPlan(o.prefix+"/rx", upload, uploadBurst)
-	if err != nil {
-		return nil, err
+	if download == 0 {
+		if upload == 0 {
+			return nil, errors.New("pppoe-vpp: policer rate must be positive")
+		}
 	}
-	tx, err := newPolicerPlan(o.prefix+"/tx", download, downloadBurst)
-	if err != nil {
-		return nil, err
+	var rx, tx *policerPlan
+	var err error
+	if upload > 0 {
+		rx, err = newPolicerPlan(o.prefix+"/rx", upload, uploadBurst)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if download > 0 {
+		tx, err = newPolicerPlan(o.prefix+"/tx", download, downloadBurst)
+		if err != nil {
+			return nil, err
+		}
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -117,6 +128,12 @@ func (change *policerRateTransaction) Apply(ctx context.Context) error {
 
 func (o *policerRates) apply(ctx context.Context, change *policerRateTransaction) error {
 	for direction, plan := range change.after {
+		if plan == nil {
+			if err := o.clearUnwantedPolicer(ctx, direction); err != nil {
+				return err
+			}
+			continue
+		}
 		if o.objects[direction] == nil {
 			receipt, err := o.api.createPolicer(ctx, plan)
 			if receipt.uncertain {
@@ -153,6 +170,9 @@ func (o *policerRates) apply(ctx context.Context, change *policerRateTransaction
 		object.wanted = plan
 	}
 	for direction, ownership := range o.objects {
+		if ownership == nil {
+			continue
+		}
 		object, ok := ownership.(*ownedPolicer) // Both fixed slots validated above.
 		if !ok {
 			return errors.New("pppoe-vpp: policer bind found no owned valid index")
@@ -227,12 +247,51 @@ func (change *policerRateTransaction) Rollback(ctx context.Context) error {
 	return o.restore(bounded, change)
 }
 
+func (o *policerRates) clearUnwantedPolicer(ctx context.Context, direction int) error {
+	switch object := o.objects[direction].(type) {
+	case nil:
+		return nil
+	case *unknownPolicer:
+		return fmt.Errorf("pppoe-vpp: creation of policer %q remains unconfirmed; cannot remove", object.wanted.name)
+	case *ownedPolicer:
+		if object.binding == policerBound {
+			if err := o.api.quarantinePolicers(ctx, o.index, direction == 0, direction == 1); err != nil {
+				return err
+			}
+		}
+		return o.cleanupObjectWith(ctx, o.api, direction, object)
+	default:
+		return fmt.Errorf("pppoe-vpp: unexpected policer ownership %T", o.objects[direction])
+	}
+}
+
+func hasAnyPolicerPlan(plans [2]*policerPlan) bool {
+	if plans[0] != nil {
+		return true
+	}
+	return plans[1] != nil
+}
+
 func (o *policerRates) restore(ctx context.Context, change *policerRateTransaction) error {
 	var result error
-	if change.before[0] == nil {
-		result = o.cleanup(ctx)
-	} else {
+	if hasAnyPolicerPlan(change.before) {
 		for direction, plan := range change.before {
+			if plan == nil {
+				switch object := o.objects[direction].(type) {
+				case nil:
+				case *unknownPolicer:
+					result = errors.Join(result, fmt.Errorf("pppoe-vpp: creation of policer %q remains unconfirmed; its session index stays quarantined", object.wanted.name))
+				case *ownedPolicer:
+					if object.binding == policerBound {
+						if qErr := o.api.quarantinePolicers(ctx, o.index, direction == 0, direction == 1); qErr != nil {
+							result = errors.Join(result, qErr)
+							continue
+						}
+					}
+					result = errors.Join(result, o.cleanupObjectWith(ctx, o.api, direction, object))
+				}
+				continue
+			}
 			object, ok := o.objects[direction].(*ownedPolicer)
 			if !ok {
 				result = errors.Join(result, errors.New("pppoe-vpp: compensation lost its indexed policer owner"))
@@ -249,6 +308,8 @@ func (o *policerRates) restore(ctx context.Context, change *policerRateTransacti
 				object.wanted = plan
 			}
 		}
+	} else {
+		result = o.cleanup(ctx)
 	}
 	if result != nil {
 		return fmt.Errorf("restore subscriber policers: %w", result)

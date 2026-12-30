@@ -91,6 +91,7 @@ const (
 	VendorHuawei    = 2011
 	VendorJuniper   = 4874
 	VendorNokia     = 6527
+	VendorWISPr     = 14122
 	VendorMikrotik  = 14988
 )
 
@@ -118,6 +119,12 @@ const (
 // MikroTik vendor-specific attribute types.
 const (
 	MikrotikRateLimit = 8
+)
+
+// WISPr vendor-specific attribute types (Vendor 14122).
+const (
+	WISPrBandwidthMaxUp   = 7
+	WISPrBandwidthMaxDown = 8
 )
 
 // Microsoft vendor-specific attribute types.

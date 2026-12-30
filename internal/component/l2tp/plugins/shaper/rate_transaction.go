@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 )
 
 const rateCommand = "request l2tp shaper rate"
@@ -40,6 +41,7 @@ type rateRequest struct {
 	TunnelID     uint16 `json:"tunnel-id,omitempty"`
 	SessionID    uint16 `json:"session-id,omitempty"`
 	Interface    string `json:"interface,omitempty"`
+	Mode         string `json:"mode,omitempty"`
 	DownloadRate uint64 `json:"download-rate,omitempty"`
 	UploadRate   uint64 `json:"upload-rate,omitempty"`
 }
@@ -202,29 +204,60 @@ func (s *shaperPlugin) prepareRate(request rateRequest, peer netip.Addr) (any, e
 	// rollback then applies the limit the shaper owes it.
 	before, held := s.heldQoS(request.Interface)
 	if !held {
-		owed, err := subscriberQoS(state.iface, state.qdiscType, state.downloadRate, state.uploadRate)
+		mode := state.mode
+		if !mode.Valid() {
+			mode = coreshaper.ModeTBF
+		}
+		owed, err := subscriberQoS(state.iface, mode, state.downloadRate, state.uploadRate)
 		if err != nil {
 			return nil, err
 		}
 		before = owed
 	}
-	if request.DownloadRate == 0 {
-		return nil, errors.New("subscriber download rate must be positive")
+	mode := modeOfQoS(before, state.mode)
+	if request.Mode != "" {
+		parsedMode, ok := coreshaper.ParseMode(request.Mode)
+		if !ok {
+			return nil, fmt.Errorf("subscriber shaper mode %q is unsupported", request.Mode)
+		}
+		mode = parsedMode
 	}
-	if request.DownloadRate%8 != 0 {
-		return nil, errors.New("subscriber download rate must be a whole number of bytes per second")
+	download := request.DownloadRate
+	if download == 0 {
+		download = qosDownloadRate(before)
+	}
+	if download == 0 {
+		download = state.downloadRate
 	}
 	upload := request.UploadRate
 	if upload == 0 {
 		upload = before.Ingress.RateBps
 	}
-	if err := traffic.ValidateRate(upload); err != nil {
-		return nil, err
+	if upload == 0 {
+		upload = state.uploadRate
 	}
-	if upload%8 != 0 {
-		return nil, errors.New("subscriber upload rate must be a whole number of bytes per second")
+	if download == 0 {
+		if upload == 0 {
+			return nil, errors.New("subscriber download or upload rate must be positive")
+		}
 	}
-	after, err := subscriberQoS(request.Interface, before.Qdisc.Type, request.DownloadRate, upload)
+	if download > 0 {
+		if err := traffic.ValidateRate(download); err != nil {
+			return nil, err
+		}
+		if download%8 != 0 {
+			return nil, errors.New("subscriber download rate must be a whole number of bytes per second")
+		}
+	}
+	if upload > 0 {
+		if err := traffic.ValidateRate(upload); err != nil {
+			return nil, err
+		}
+		if upload%8 != 0 {
+			return nil, errors.New("subscriber upload rate must be a whole number of bytes per second")
+		}
+	}
+	after, err := subscriberQoS(request.Interface, mode, download, upload)
 	if err != nil {
 		return nil, err
 	}
@@ -354,16 +387,40 @@ func (s *shaperPlugin) publishRate(tx *rateTransaction, qos traffic.InterfaceQoS
 	if !valid {
 		return
 	}
-	state.downloadRate = tx.request.DownloadRate
-	if qos.Qdisc.Type == traffic.QdiscTBF {
-		state.downloadRate = qos.Qdisc.RateBps
-	}
-	if qos.Qdisc.Type == traffic.QdiscHTB && len(qos.Qdisc.Classes) == 1 {
-		state.downloadRate = qos.Qdisc.Classes[0].Rate
-	}
+	state.mode = modeOfQoS(qos, state.mode)
+	state.downloadRate = qosDownloadRate(qos)
 	state.uploadRate = qos.Ingress.RateBps
 	state.appliedAt = time.Now()
 	s.sessions.Store(tx.request.SubscriberID, state)
+}
+
+func qosDownloadRate(qos traffic.InterfaceQoS) uint64 {
+	if qos.Egress.Set() {
+		return qos.Egress.RateBps
+	}
+	if qos.Qdisc.Type == traffic.QdiscTBF {
+		return qos.Qdisc.RateBps
+	}
+	if qos.Qdisc.Type == traffic.QdiscHTB && len(qos.Qdisc.Classes) == 1 {
+		return qos.Qdisc.Classes[0].Rate
+	}
+	return 0
+}
+
+func modeOfQoS(qos traffic.InterfaceQoS, fallback coreshaper.Mode) coreshaper.Mode {
+	if qos.Egress.Set() {
+		return coreshaper.ModePolicer
+	}
+	if qos.Qdisc.Type == traffic.QdiscHTB {
+		return coreshaper.ModeHTB
+	}
+	if qos.Qdisc.Type == traffic.QdiscTBF {
+		return coreshaper.ModeTBF
+	}
+	if fallback.Valid() {
+		return fallback
+	}
+	return coreshaper.ModeTBF
 }
 
 // invalidateRateInterface prevents a late coordinator reply from restoring a

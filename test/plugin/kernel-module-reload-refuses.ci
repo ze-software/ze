@@ -85,13 +85,17 @@ bgp {
     }
 }
 
-l2tp {
-    enabled false;
-    shaper {
-        qdisc-type tbf;
-        default-rate 10mbit;
+policy {
+    shaper broadband {
+        mode tbf;
+        download-rate 10mbit;
         upload-rate 2mbit;
     }
+}
+
+l2tp {
+    enabled false;
+    shaper broadband;
 }
 EOF_CONF2
 

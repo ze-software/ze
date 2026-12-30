@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 	"github.com/ze-software/ze/internal/core/opererr"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 	"github.com/ze-software/ze/pkg/ze"
 )
 
@@ -325,12 +326,23 @@ func applyInterfaceConfig(srv *InterfaceServer, ic *InterfaceConfig, p *Paramete
 	srv.cookieTimeout = p.CookieTimeout
 	srv.acName = p.ACName
 	srv.serviceNames = serviceNames
+	srv.shaperPolicy = resolveInterfaceShaperPolicy(p.Shaper, ic.Shaper)
 	srv.authMethod = p.AuthMethod
 	srv.lcpConfig = p.LCP
 	srv.authRequired = !p.AllowNoAuth
 	// Each server generation owns its policy; reload never mutates the slice
 	// held by a session already handed to the driver.
 	srv.authAllow = slices.Clone(p.AuthAllow)
+}
+
+func resolveInterfaceShaperPolicy(transportRef, ifaceRef string) string {
+	if ifaceRef == coreshaper.NoneRef {
+		return ""
+	}
+	if ifaceRef != "" {
+		return ifaceRef
+	}
+	return transportRef
 }
 
 // closeInterface ends every session on an access interface the reload took

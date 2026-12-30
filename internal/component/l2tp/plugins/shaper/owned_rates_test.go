@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/traffic"
 	"github.com/ze-software/ze/internal/core/report"
+	coreshaper "github.com/ze-software/ze/internal/core/shaper"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -293,9 +294,9 @@ func TestShaperSessionsChangeWhileLimitsAreAppliedAgain(t *testing.T) {
 }
 
 // startPlugin runs the registered plugin name and takes it through its startup with
-// section. It returns the call that ends the plugin, and the plugin's refusal of
-// section.
-func startPlugin(t *testing.T, name string, section rpc.ConfigSection) (*rpc.DirectBridge, func(), error) {
+// sections. It returns the call that ends the plugin, and the plugin's refusal of
+// sections.
+func startPlugin(t *testing.T, name string, sections ...rpc.ConfigSection) (*rpc.DirectBridge, func(), error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), ownedWait)
 	defer cancel()
@@ -346,7 +347,7 @@ func startPlugin(t *testing.T, name string, section rpc.ConfigSection) (*rpc.Dir
 		t.Fatal(err)
 	}
 	if _, err := mux.CallRPC(ctx, "ze-plugin-callback:configure",
-		&rpc.ConfigureInput{Sections: []rpc.ConfigSection{section}}); err != nil {
+		&rpc.ConfigureInput{Sections: sections}); err != nil {
 		return bridge, stop, err
 	}
 	if err := mux.SendOK(ctx, nextRequest().ID); err != nil { // declare-capabilities
@@ -400,7 +401,7 @@ func TestShaperIsCalledWhenTheTrafficPluginRestarts(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	shaperInstance.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 5_000_000})
+	shaperInstance.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 5_000_000))
 	t.Cleanup(func() { shaperInstance.cfgPtr.Store(nil) })
 
 	stop := mustStartTraffic(t)
@@ -433,7 +434,7 @@ func TestShaperReportsTheLimitsAFailedTrafficStartLost(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	shaperInstance.cfgPtr.Store(&shaperConfig{QdiscType: traffic.QdiscTBF, DefaultRate: 10_000_000, UploadRate: 5_000_000})
+	shaperInstance.cfgPtr.Store(testShaperConfig(coreshaper.ModeTBF, 10_000_000, 5_000_000))
 	t.Cleanup(func() { shaperInstance.cfgPtr.Store(nil) })
 	mustReportLost := func(when string) {
 		t.Helper()

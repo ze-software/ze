@@ -65,6 +65,16 @@ func TestTrafficKernelCapabilitiesAreEnrolled(t *testing.T) {
 // or under backend vpp.
 // PREVENTS: non-policed or VPP configs requiring act_police, or policed configs
 // skipping act_police.
+func addTestShaperPolicy(tree *config.Tree, name, mode, download string) {
+	pol := tree.GetOrCreateContainer("policy")
+	entry := config.NewTree()
+	if mode != "" {
+		entry.Set("mode", mode)
+	}
+	entry.Set("download-rate", download)
+	pol.AddListEntry("shaper", name, entry)
+}
+
 func TestIngressPolicerInUse(t *testing.T) {
 	if ingressPolicerInUse(nil) {
 		t.Fatal("nil tree must not use traffic-ingress-policer")
@@ -82,16 +92,32 @@ func TestIngressPolicerInUse(t *testing.T) {
 	}
 
 	shaperDefault := config.NewTree()
-	shaperDefault.GetOrCreateContainer("l2tp").GetOrCreateContainer("shaper").Set("default-rate", "10mbit")
+	addTestShaperPolicy(shaperDefault, "res", "", "10mbit")
+	shaperDefault.GetOrCreateContainer("l2tp").Set("shaper", "res")
 	if !ingressPolicerInUse(shaperDefault) {
-		t.Fatal("l2tp shaper with default kernel backend must use traffic-ingress-policer")
+		t.Fatal("referenced policy shaper with default kernel backend must use traffic-ingress-policer")
+	}
+
+	unreferenced := config.NewTree()
+	addTestShaperPolicy(unreferenced, "res", "", "10mbit")
+	if ingressPolicerInUse(unreferenced) {
+		t.Fatal("unreferenced policy shaper must not use traffic-ingress-policer")
 	}
 
 	shaperVPP := config.NewTree()
-	shaperVPP.GetOrCreateContainer("l2tp").GetOrCreateContainer("shaper").Set("default-rate", "10mbit")
+	addTestShaperPolicy(shaperVPP, "res", "", "10mbit")
+	shaperVPP.GetOrCreateContainer("l2tp").Set("shaper", "res")
 	shaperVPP.GetOrCreateContainer("traffic").GetOrCreateContainer("control").Set("backend", "vpp")
 	if ingressPolicerInUse(shaperVPP) {
-		t.Fatal("l2tp shaper with traffic backend vpp must not use kernel traffic-ingress-policer")
+		t.Fatal("policy shaper with traffic backend vpp must not use kernel traffic-ingress-policer")
+	}
+
+	pppoeVPP := config.NewTree()
+	addTestShaperPolicy(pppoeVPP, "vpp-pol", "policer", "100mbit")
+	pppoeVPP.GetOrCreateContainer("interface").Set("backend", "vpp")
+	pppoeVPP.GetOrCreateContainer("pppoe").Set("shaper", "vpp-pol")
+	if ingressPolicerInUse(pppoeVPP) {
+		t.Fatal("pppoe shaper under interface backend vpp must not activate kernel traffic-ingress-policer")
 	}
 }
 
@@ -122,25 +148,33 @@ func TestTrafficQdiscInUse(t *testing.T) {
 		})
 	}
 
-	// l2tp shaper defaults to tbf and switches to htb when requested.
+	// Referenced policy shaper defaults to tbf, switches to htb when requested,
+	// and requires neither sch_tbf nor sch_htb for mode policer.
 	shaperTBF := config.NewTree()
-	shaperTBF.GetOrCreateContainer("l2tp").GetOrCreateContainer("shaper").Set("default-rate", "10mbit")
+	addTestShaperPolicy(shaperTBF, "res-tbf", "", "10mbit")
+	shaperTBF.GetOrCreateContainer("l2tp").Set("shaper", "res-tbf")
 	if !qdiscKindInUse("tbf")(shaperTBF) {
-		t.Fatal("l2tp shaper with default qdisc-type must activate traffic-qdisc-tbf")
+		t.Fatal("policy shaper with default mode must activate traffic-qdisc-tbf")
 	}
 	if qdiscKindInUse("htb")(shaperTBF) {
-		t.Fatal("l2tp shaper with default qdisc-type must not activate traffic-qdisc-htb")
+		t.Fatal("policy shaper with default mode must not activate traffic-qdisc-htb")
 	}
 
 	shaperHTB := config.NewTree()
-	shaper := shaperHTB.GetOrCreateContainer("l2tp").GetOrCreateContainer("shaper")
-	shaper.Set("default-rate", "10mbit")
-	shaper.Set("qdisc-type", "htb")
+	addTestShaperPolicy(shaperHTB, "res-htb", "htb", "10mbit")
+	shaperHTB.GetOrCreateContainer("l2tp").Set("shaper", "res-htb")
 	if !qdiscKindInUse("htb")(shaperHTB) {
-		t.Fatal("l2tp shaper with qdisc-type htb must activate traffic-qdisc-htb")
+		t.Fatal("policy shaper with mode htb must activate traffic-qdisc-htb")
 	}
 	if qdiscKindInUse("tbf")(shaperHTB) {
-		t.Fatal("l2tp shaper with qdisc-type htb must not activate traffic-qdisc-tbf")
+		t.Fatal("policy shaper with mode htb must not activate traffic-qdisc-tbf")
+	}
+
+	shaperPolicer := config.NewTree()
+	addTestShaperPolicy(shaperPolicer, "res-pol", "policer", "10mbit")
+	shaperPolicer.GetOrCreateContainer("l2tp").Set("shaper", "res-pol")
+	if qdiscKindInUse("tbf")(shaperPolicer) || qdiscKindInUse("htb")(shaperPolicer) {
+		t.Fatal("policy shaper with mode policer must not activate tbf or htb qdisc capability")
 	}
 }
 
