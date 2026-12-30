@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestSRv6TranspositionOnFamilyWithoutLabelIsIneligible",
     "unit-sha": "1700afc655250005",
     "claim-sha": "5a2344273206ab63",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::srv6SIDValidForFamily",
     "producer-sha": "cb0ea3114daedf04",
-    "break": "body of srv6SIDValidForFamily replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 2286: \"return result.TransposLen \u003c= nlrisplit.TranspositionLabelWidth(fam)\" -\u003e \"return true\""
   },
   {
     "rid": "RFC9252-3.2.1-2",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestSRv6TranspositionOnFamilyWithoutLabelIsIneligible",
     "unit-sha": "1700afc655250005",
     "claim-sha": "c042ff404af9fdde",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::srv6SIDValidForFamily",
     "producer-sha": "cb0ea3114daedf04",
-    "break": "body of srv6SIDValidForFamily replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 2286: \"return result.TransposLen \u003c= nlrisplit.TranspositionLabelWidth(fam)\" -\u003e \"return result.TransposLen \u003c nlrisplit.TranspositionLabelWidth(fam)\""
   },
   {
     "rid": "RFC9252-3.2.1-2",

@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestIsSRv6Ineligible_InvalidSIDStructure",
     "unit-sha": "db9b446c4617a09a",
     "claim-sha": "ee28bbde3bb90a28",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::isSRv6Ineligible",
-    "producer-sha": "d1f15612beac651f",
-    "break": "body of isSRv6Ineligible replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "7375ddc6cfad732c",
+    "break": "line 2342: \"return !srv6SIDValidForFamily(fam, pool.ExtractSRv6SIDForFamily(fam, value))\" -\u003e \"return false\""
   },
   {
     "rid": "RFC9252-5-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go::TestSRv6TranspositionAtLabelWidthIsEligible",
     "unit-sha": "3ba12c26b2ae7447",
     "claim-sha": "63aecb5105c72a22",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::isSRv6Ineligible",
     "producer-sha": "7375ddc6cfad732c",
-    "break": "body of isSRv6Ineligible replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 2342: \"return !srv6SIDValidForFamily(fam, pool.ExtractSRv6SIDForFamily(fam, value))\" -\u003e \"return true\""
   },
   {
     "rid": "RFC9252-5-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9252_srv6_ineligible_test.go::TestIsSRv6Ineligible_ValidSID",
     "unit-sha": "f964b7a37a3326b0",
     "claim-sha": "f352c36194a76554",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::isSRv6Ineligible",
-    "producer-sha": "d1f15612beac651f",
-    "break": "body of isSRv6Ineligible replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "7375ddc6cfad732c",
+    "break": "line 2342: \"return !srv6SIDValidForFamily(fam, pool.ExtractSRv6SIDForFamily(fam, value))\" -\u003e \"return true\""
   },
   {
     "rid": "RFC9252-5-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go::TestSRv6TranspositionWiderThanLabelFieldIsIneligible",
     "unit-sha": "a39ab87ebfedae9d",
     "claim-sha": "0d7dd43cc55ed5d5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::isSRv6Ineligible",
     "producer-sha": "7375ddc6cfad732c",
-    "break": "body of isSRv6Ineligible replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 2342: \"return !srv6SIDValidForFamily(fam, pool.ExtractSRv6SIDForFamily(fam, value))\" -\u003e \"return false\""
   },
   {
     "rid": "RFC9252-5-1",
