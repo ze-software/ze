@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams",
     "unit-sha": "eda9b634499715e6",
     "claim-sha": "48eb676c85065827",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/open.go::writeToExtended",
-    "producer-sha": "88ac46ccdf758979",
-    "break": "body of writeToExtended replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/open.go::WriteTo",
+    "producer-sha": "be723a49ae82645c",
+    "break": "line 139: \"o.ExtendedParams || optLen \u003e 255\" -\u003e \"o.ExtendedParams\""
   },
   {
     "rid": "RFC9072-2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc9072_extended_open_test.go::TestTheExtendedEnvelopeAndItsParametersAgree",
     "unit-sha": "0e356aab06fd5b6f",
     "claim-sha": "ab3a54b9f0118b27",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/capability/optional_params.go::PackOptionalParams",
     "producer-sha": "ea6beab71b7d59f8",
-    "break": "body of PackOptionalParams replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 143: \"extendedOctets, 2)\" -\u003e \"extendedOctets, 1)\""
   },
   {
     "rid": "RFC9072-2-1",
