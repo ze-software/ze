@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go::TestRFC7999ReceivedBlackholeRouteGainsThePropagationCommunity",
     "unit-sha": "787dce190e404270",
     "claim-sha": "f158f7dc2652efa8",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/filter_community/blackhole.go::blackholePropagationGuard",
-    "producer-sha": "08a807e5b8cf5494",
-    "break": "body of blackholePropagationGuard replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/blackhole.go::blackholePropagationGuardInInstance",
+    "producer-sha": "7ae21a55ce221b6d",
+    "break": "line 103: \"uint32(add)\" -\u003e \"uint32(attribute.CommunityBlackhole)\""
   },
   {
     "rid": "RFC7999-3.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go::TestRFC7999RouteWithoutBlackholeGainsNoPropagationCommunity",
     "unit-sha": "ba6280991ccae375",
     "claim-sha": "87b450841a5f4911",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/filter_community/blackhole.go::blackholePropagationGuard",
-    "producer-sha": "08a807e5b8cf5494",
-    "break": "body of blackholePropagationGuard replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/blackhole.go::blackholePropagationGuardInInstance",
+    "producer-sha": "7ae21a55ce221b6d",
+    "break": "line 100: \"!wireu.ParseCommunityPolicy(payload, localAS).RFC7999Blackhole\" -\u003e \"!wireu.ParseCommunityPolicy(payload, localAS).RFC7999Blackhole \u0026\u0026 false\""
   }
 ]
