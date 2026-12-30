@@ -16,12 +16,15 @@ package fleetui
 
 import (
 	"context"
+	"errors"
+	"strconv"
 	"time"
 
 	"github.com/a-h/templ"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/fleet"
 )
 
 // dashboardChartBudget is the most points of one series a chart is sent:
@@ -81,20 +84,81 @@ func dashboardChartCard(key string) dashboardCardBuilder {
 	// Only a part this hub does not have can then be missing here.
 	asksNothing := func(HistoryPart, context.Context) (struct{}, error) { return struct{}{}, nil }
 
-	return func(ctx context.Context, request *PageRequest, _ *dashboardScope, frame CardView) (templ.Component, error) {
-		view := chartCardView(request, chart, frame)
+	return func(ctx context.Context, request *PageRequest, scope *dashboardScope, frame CardView) (templ.Component, error) {
+		if scope.device == nil {
+			frame.Info = setChartInfo(chart.Key)
+		}
+		view := chartCardView(request, chart, scope, frame)
+		if refusal, refused := chartNodeRefusal(request); refused {
+			view.Missing = refusal
+			return ChartCard(view), nil
+		}
 		view.Missing = partFact(ctx, request.Source.HistoryPart, partHistory, asksNothing).missing()
 
 		return ChartCard(view), nil
 	}
 }
 
+// setChartInfo answers the information-mark text explaining the set semantics
+// and known sampling limits of an estate or group chart card.
+func setChartInfo(key string) string {
+	switch key {
+	case chartDevicesReporting:
+		return "Counts declared devices whose uptime sample arrived in each period. Connected devices that send no uptime sample are not counted. A partial period notes how many reported for only part of it."
+	default:
+		return "Partial or missing devices can lower a total, one forgiven missed slot can raise a total, and jitter near slot edges can leave two missed slots."
+	}
+}
+
+// chartNodeRefusal rejects group nodes whose path holds a level with an absent
+// backing part or a selection the hub history command cannot filter on.
+func chartNodeRefusal(request *PageRequest) (*Shown, bool) {
+	if len(request.Address.Group) == 0 {
+		return nil, false
+	}
+
+	var views []DeviceView
+	if request.Snapshot != nil {
+		views = request.Snapshot.Views
+	}
+	for _, level := range request.Address.Group {
+		treeLevel := levelOf(level.Key)
+		if missing := treeLevel.missingIn(request.Snapshot, views); missing != nil {
+			return missing, true
+		}
+	}
+
+	for _, level := range request.Address.Group {
+		var reason string
+		switch level.Key {
+		case fieldState:
+			reason = "The hub cannot chart devices chosen by state."
+		case fieldGroup:
+			reason = "The hub cannot chart devices chosen by group."
+		case fieldVersion:
+			if level.Missing {
+				reason = "The hub cannot chart devices chosen by a missing version."
+			}
+		}
+		if reason != "" {
+			shown := Own(reason)
+			return &shown, true
+		}
+	}
+
+	return nil, false
+}
+
 // chartCardView answers the card of one chart: its title, the period of the
 // dashboard's range under it, the address of its data and its legend.
-func chartCardView(request *PageRequest, chart dashboardChart, frame CardView) ChartCardView {
+func chartCardView(request *PageRequest, chart dashboardChart, scope *dashboardScope, frame CardView) ChartCardView {
 	series := make([]ChartSeriesView, 0, len(chart.Metrics))
 	for index, metric := range chart.Metrics {
-		series = append(series, ChartSeriesView{Name: metric.String(), Color: chartColors[index%len(chartColors)]})
+		entry := ChartSeriesView{Name: metric.String(), Color: chartColors[index%len(chartColors)]}
+		if metric == MetricDevicesReporting && scope.device == nil {
+			entry.Initial = "of " + strconv.Itoa(len(scope.views)) + " declared"
+		}
+		series = append(series, entry)
 	}
 
 	return ChartCardView{
@@ -117,6 +181,7 @@ type chartData struct {
 	Message    string            `json:"message,omitempty"`
 	Expected   string            `json:"expected,omitempty"`
 	Refresh    int               `json:"refresh,omitempty"`
+	Retry      int               `json:"retry,omitempty"`
 }
 
 // chartDataSeries is one line of a chart. A nil value is a period with no
@@ -151,6 +216,9 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 	if err != nil {
 		return chartFailed(err)
 	}
+	if refusal, refused := chartNodeRefusal(request); refused {
+		return chartRefused(refusal.Words())
+	}
 
 	now := request.Snapshot.Now
 	span := dashboardRange(request).Span(now)
@@ -162,6 +230,9 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 		answer := chartSeries(ctx, request, &scope, metric, span)
 		series, given := answer.Value()
 		if !given {
+			if errors.Is(answer.failed(), ErrHistoryBusy) {
+				return chartBusy(answer.missing().Words())
+			}
 			return chartRefused(answer.missing().Words())
 		}
 		answers = append(answers, series)
@@ -319,4 +390,16 @@ func chartFailed(err error) chartData {
 // chartRefused answers a chart with no line and message in its place.
 func chartRefused(message string) chartData {
 	return chartData{Timestamps: []int64{}, Series: []chartDataSeries{}, Empty: true, Message: message}
+}
+
+// chartBusy answers a chart with no line, the hub's busy message, and its
+// retry delay in seconds.
+func chartBusy(message string) chartData {
+	return chartData{
+		Timestamps: []int64{},
+		Series:     []chartDataSeries{},
+		Empty:      true,
+		Message:    message,
+		Retry:      fleet.SampleHistoryBusyRetrySeconds,
+	}
 }

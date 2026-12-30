@@ -46,6 +46,10 @@ var (
 	// ErrStagedRolloutsUnsupported means the running build's schema declares no
 	// staged rollout configuration under bus hub group.
 	ErrStagedRolloutsUnsupported = errors.New("staged rollouts are not in this build")
+	// ErrHistoryBusy means the hub history store already serves as many
+	// concurrent set queries as its admission limit allows, and the caller
+	// should try again after the hub's retry delay.
+	ErrHistoryBusy = errors.New("the hub is busy with other history queries")
 )
 
 // Failure is the state a page shows for an answer a source could not give.

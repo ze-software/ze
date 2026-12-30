@@ -99,7 +99,7 @@ func jsonNumber(n int) string {
 // VALIDATES: each single-device fleetui.Metric maps to the right fleet-8
 // figure and unit scaling, gap and nil-ratio rows become gaps, nil maxima keep
 // HasMaximum false, interval=0 falls back to 60s for points while preserving
-// Interval=0, SetSeries returns ErrPartNotAvailable until WP 6, and refusals
+// Interval=0, and refusals surface as operator errors.
 // surface as operator errors.
 // PREVENTS: zero-substitution on gaps/missing ratios or fabricated maxima.
 func TestHistoryPartDrawsFleet8Series(t *testing.T) {
@@ -409,5 +409,206 @@ func TestHistoryUsageFromStorageAnswer(t *testing.T) {
 		_, err := historyUsageFor(t.Context(), viewer)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "Storage usage denied.")
+	})
+}
+
+// TestHistoryPartSelectsASet verifies AC-9, AC-10, AC-11, and AC-23 for
+// SetSeries: declared-only filtering, label, label-absent, version, uptime ->
+// Devices reporting, whole-period/part-period/missing coverage counts, and gaps.
+func TestHistoryPartSelectsASet(t *testing.T) {
+	base := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	span := fleetui.TimeSpan{From: base, To: base.Add(time.Hour)}
+
+	t.Run("traffic set selects filters and decodes coverage", func(t *testing.T) {
+		var seen string
+		part1, err := json.Marshal([]map[string]any{
+			{
+				"figure":       fleet.FigureTrafficIn,
+				"start":        base,
+				"end":          base.Add(2 * time.Minute),
+				"value":        350.0,
+				"max":          500.0,
+				"contributors": 3,
+				"missing":      1,
+				"whole-period": 2,
+				"part-period":  1,
+			},
+			{
+				"figure":       fleet.FigureTrafficIn,
+				"start":        base.Add(2 * time.Minute),
+				"end":          base.Add(4 * time.Minute),
+				"gap":          true,
+				"contributors": 0,
+				"missing":      4,
+				"whole-period": 0,
+				"part-period":  0,
+			},
+		})
+		require.NoError(t, err)
+
+		viewer := fakeViewer{
+			tree: treeWithSampleInterval(60),
+			dispatch: func(_ context.Context, line string) (*plugin.Response, error) {
+				seen = line
+				return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(part1)), nil
+			},
+		}
+
+		series, err := setSeriesFor(t.Context(), viewer, fleetui.DeviceSet{
+			Labels:       []fleetui.Label{{Key: "site", Value: "lon"}},
+			LabelsAbsent: []string{"role"},
+			Version:      "1.4.2",
+		}, fleetui.MetricTrafficIn, span, 300)
+		require.NoError(t, err)
+
+		assert.Contains(t, seen, "show fleet sample series")
+		assert.Contains(t, seen, "| limit declared true")
+		assert.Contains(t, seen, "| limit label site=lon")
+		assert.Contains(t, seen, "| limit label-absent role")
+		assert.Contains(t, seen, "| limit version 1.4.2")
+		assert.Contains(t, seen, "| limit figure traffic-in")
+		assert.Contains(t, seen, "| reduce")
+		assert.Contains(t, seen, "| points 30")
+		assert.Equal(t, time.Minute, series.Interval)
+		require.Len(t, series.Buckets, 2)
+
+		assert.False(t, series.Buckets[0].Gap())
+		assert.Equal(t, 350.0, series.Buckets[0].Average)
+		assert.True(t, series.Buckets[0].HasMaximum)
+		assert.Equal(t, 500.0, series.Buckets[0].Maximum)
+		assert.Equal(t, 2, series.Buckets[0].Whole)
+		assert.Equal(t, 1, series.Buckets[0].Part)
+		assert.Equal(t, 1, series.Buckets[0].Missing)
+
+		assert.True(t, series.Buckets[1].Gap())
+		assert.Equal(t, 0, series.Buckets[1].Whole)
+		assert.Equal(t, 0, series.Buckets[1].Part)
+		assert.Equal(t, 4, series.Buckets[1].Missing)
+	})
+
+	t.Run("devices reporting maps uptime contributors", func(t *testing.T) {
+		var seen string
+		raw, err := json.Marshal([]map[string]any{
+			{
+				"figure":       fleet.FigureUptime,
+				"start":        base,
+				"end":          base.Add(2 * time.Minute),
+				"value":        86400.0,
+				"contributors": 2,
+				"missing":      1,
+				"whole-period": 2,
+				"part-period":  0,
+			},
+			{
+				"figure":       fleet.FigureUptime,
+				"start":        base.Add(2 * time.Minute),
+				"end":          base.Add(4 * time.Minute),
+				"gap":          true,
+				"contributors": 0,
+				"missing":      3,
+				"whole-period": 0,
+				"part-period":  0,
+			},
+		})
+		require.NoError(t, err)
+
+		viewer := fakeViewer{
+			tree: treeWithSampleInterval(60),
+			dispatch: func(_ context.Context, line string) (*plugin.Response, error) {
+				seen = line
+				return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(raw)), nil
+			},
+		}
+
+		series, err := setSeriesFor(t.Context(), viewer, fleetui.DeviceSet{}, fleetui.MetricDevicesReporting, span, 300)
+		require.NoError(t, err)
+		assert.Contains(t, seen, "| limit declared true")
+		assert.Contains(t, seen, "| limit figure uptime")
+		assert.Contains(t, seen, "| reduce")
+		require.Len(t, series.Buckets, 2)
+
+		assert.False(t, series.Buckets[0].Gap())
+		assert.Equal(t, 2.0, series.Buckets[0].Average)
+		assert.False(t, series.Buckets[0].HasMaximum)
+		assert.Equal(t, 2, series.Buckets[0].Whole)
+		assert.Equal(t, 0, series.Buckets[0].Part)
+		assert.Equal(t, 1, series.Buckets[0].Missing)
+		assert.True(t, series.Buckets[1].Gap())
+		assert.Equal(t, 3, series.Buckets[1].Missing)
+	})
+}
+
+// TestHistoryPartEndsASetAtAWholeSlot ensures SetSeries aligns its end time
+// down to the last completed sampling slot and preserves span length.
+func TestHistoryPartEndsASetAtAWholeSlot(t *testing.T) {
+	base := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	to := base.Add(10*time.Minute + 27*time.Second)
+	from := to.Add(-time.Hour)
+
+	for _, tc := range []struct {
+		name         string
+		intervalSec  int
+		wantInterval time.Duration
+	}{
+		{name: "active 60s interval", intervalSec: 60, wantInterval: time.Minute},
+		{name: "interval 0 falls back to 1m slots", intervalSec: 0, wantInterval: time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var seen string
+			viewer := fakeViewer{
+				tree: treeWithSampleInterval(tc.intervalSec),
+				dispatch: func(_ context.Context, line string) (*plugin.Response, error) {
+					seen = line
+					return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON([]byte("[]"))), nil
+				},
+			}
+
+			_, err := setSeriesFor(t.Context(), viewer, fleetui.DeviceSet{}, fleetui.MetricTrafficIn, fleetui.TimeSpan{From: from, To: to}, 300)
+			require.NoError(t, err)
+
+			wantEnd := to.UTC().Truncate(tc.wantInterval)
+			wantFrom := from.UTC().Add(-to.UTC().Sub(wantEnd))
+			assert.Contains(t, seen, "| limit from "+wantFrom.Format(time.RFC3339Nano))
+			assert.Contains(t, seen, "| limit until "+wantEnd.Format(time.RFC3339Nano))
+		})
+	}
+}
+
+// TestHistoryPartShowsABusyHub checks that the hub's history-busy refusal
+// unwraps as ErrHistoryBusy while other refusals do not.
+func TestHistoryPartShowsABusyHub(t *testing.T) {
+	base := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	span := fleetui.TimeSpan{From: base, To: base.Add(time.Hour)}
+
+	t.Run("busy refusal wraps ErrHistoryBusy", func(t *testing.T) {
+		viewer := fakeViewer{
+			tree: treeWithSampleInterval(60),
+			dispatch: func(context.Context, string) (*plugin.Response, error) {
+				return plugin.OperatorErrorResponse(opererr.New(
+					fleet.SampleHistoryBusyProblem,
+					"two set queries are already running",
+					"ask again in 10 seconds",
+				)), nil
+			},
+		}
+		_, err := setSeriesFor(t.Context(), viewer, fleetui.DeviceSet{}, fleetui.MetricTrafficIn, span, 300)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, fleetui.ErrHistoryBusy)
+	})
+
+	t.Run("other refusal does not match ErrHistoryBusy", func(t *testing.T) {
+		viewer := fakeViewer{
+			tree: treeWithSampleInterval(60),
+			dispatch: func(context.Context, string) (*plugin.Response, error) {
+				return plugin.OperatorErrorResponse(opererr.New(
+					"permission denied",
+					"the profile lacks show fleet sample series",
+					"grant the command",
+				)), nil
+			},
+		}
+		_, err := setSeriesFor(t.Context(), viewer, fleetui.DeviceSet{}, fleetui.MetricTrafficIn, span, 300)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, fleetui.ErrHistoryBusy)
 	})
 }

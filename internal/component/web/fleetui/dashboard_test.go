@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/fleet"
 )
 
 // The addresses the dashboard tests ask for.
@@ -543,7 +544,7 @@ func TestDashboardRangeSelectorMarksTheCurrentRange(t *testing.T) {
 
 	chart, held := lookupChart(chartTraffic)
 	require.True(t, held)
-	card := chartCardView(request, chart, CardView{Title: "Traffic"})
+	card := chartCardView(request, chart, &dashboardScope{}, CardView{Title: "Traffic"})
 	require.Equal(t, "Last week", card.Period)
 	require.Contains(t, card.URL, "range=week")
 	require.Equal(t, []ChartSeriesView{{Name: "Traffic in", Color: 1}, {Name: "Traffic out", Color: 3}}, card.Series)
@@ -737,5 +738,197 @@ func TestChartAnswerNamesTheMissingPart(t *testing.T) {
 		_, data := dashboardChartAnswer(t, "/fleet/fragment/"+fragmentDashboardChart+"/device/"+cpe0200+"/dashboard/?item="+chartCPU)
 		assert.True(t, data.Empty)
 		assert.Equal(t, chartNoSamples, data.Message)
+	})
+}
+
+type recordedSetCall struct {
+	set    DeviceSet
+	metric Metric
+}
+
+type recordingSetHistory struct {
+	calls []recordedSetCall
+}
+
+func (h *recordingSetHistory) DeviceSeries(context.Context, string, Metric, TimeSpan, int) (Series, error) {
+	return Series{Interval: time.Minute}, nil
+}
+
+func (h *recordingSetHistory) SetSeries(_ context.Context, set DeviceSet, metric Metric, _ TimeSpan, _ int) (Series, error) {
+	h.calls = append(h.calls, recordedSetCall{set: set, metric: metric})
+	return Series{Interval: time.Minute}, nil
+}
+
+func (h *recordingSetHistory) HistoryUsage(context.Context) (HistoryUsage, error) {
+	return HistoryUsage{}, nil
+}
+
+// TestDashboardChartsOfAGroupNode checks AC-9, AC-10, AC-13, and AC-14 on
+// group node dashboards: selectable nodes build DeviceSet queries with info
+// marks and "of N declared", unchartable nodes show their reason without
+// sending any history query, absent tree parts hold their state without a query,
+// and ErrHistoryBusy carries the retry delay in chart JSON.
+func TestDashboardChartsOfAGroupNode(t *testing.T) {
+	t.Run("selectable group nodes query exact DeviceSet", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			groupSeg    string
+			wantSet     DeviceSet
+			wantInitial string
+		}{
+			{
+				name:        "label value",
+				groupSeg:    "site=lon",
+				wantSet:     DeviceSet{Labels: []Label{{Key: "site", Value: "lon"}}},
+				wantInitial: "of 3 declared",
+			},
+			{
+				name:        "missing label",
+				groupSeg:    "site",
+				wantSet:     DeviceSet{LabelsAbsent: []string{"site"}},
+				wantInitial: "of 2 declared",
+			},
+			{
+				name:        "software version",
+				groupSeg:    "version=1.4.2",
+				wantSet:     DeviceSet{Version: "1.4.2"},
+				wantInitial: "of 3 declared",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				hist := &recordingSetHistory{}
+				parts := partsOf(newDashboardSource())
+				parts.HistoryPart = hist
+				routes := NewRoutes(parts, "insecure")
+
+				pageAddr := "/fleet/group/" + tc.groupSeg + "/dashboard/"
+				rec := getFleet(t, routes, pageAddr)
+				require.Equal(t, http.StatusOK, rec.Code)
+				body := rec.Body.String()
+				assert.Contains(t, body, "fleet-info-mark")
+				assert.Contains(t, body, tc.wantInitial)
+				assert.Contains(t, body, "data-chart-url")
+				assert.Empty(t, hist.calls)
+
+				fragAddr := "/fleet/fragment/" + fragmentDashboardChart + "/group/" + tc.groupSeg + "/dashboard/?item=" + chartTraffic
+				fragRec := getFleet(t, routes, fragAddr)
+				require.Equal(t, http.StatusOK, fragRec.Code)
+				require.Len(t, hist.calls, 2)
+				assert.Equal(t, tc.wantSet, hist.calls[0].set)
+				assert.Equal(t, MetricTrafficIn, hist.calls[0].metric)
+				assert.Equal(t, MetricTrafficOut, hist.calls[1].metric)
+			})
+		}
+	})
+
+	t.Run("unchartable group nodes explain why and send no query", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			groupSeg string
+			wantText string
+		}{
+			{
+				name:     "state node",
+				groupSeg: "state=degraded",
+				wantText: "The hub cannot chart devices chosen by state.",
+			},
+			{
+				name:     "configuration group node",
+				groupSeg: "group=edge",
+				wantText: "The hub cannot chart devices chosen by group.",
+			},
+			{
+				name:     "missing version node",
+				groupSeg: "version",
+				wantText: "The hub cannot chart devices chosen by a missing version.",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				hist := &recordingSetHistory{}
+				parts := partsOf(newDashboardSource())
+				parts.HistoryPart = hist
+				routes := NewRoutes(parts, "insecure")
+
+				pageAddr := "/fleet/group/" + tc.groupSeg + "/dashboard/"
+				rec := getFleet(t, routes, pageAddr)
+				require.Equal(t, http.StatusOK, rec.Code)
+				body := rec.Body.String()
+				assert.Contains(t, body, tc.wantText)
+				assert.NotContains(t, body, "data-chart-url")
+				assert.Empty(t, hist.calls)
+
+				fragAddr := "/fleet/fragment/" + fragmentDashboardChart + "/group/" + tc.groupSeg + "/dashboard/?item=" + chartTraffic
+				fragRec := getFleet(t, routes, fragAddr)
+				require.Equal(t, http.StatusOK, fragRec.Code)
+				var data chartData
+				require.NoError(t, json.Unmarshal(fragRec.Body.Bytes(), &data))
+				assert.True(t, data.Empty)
+				assert.Equal(t, tc.wantText, data.Message)
+				assert.Empty(t, hist.calls)
+			})
+		}
+	})
+
+	t.Run("absent level part holds its state and sends no history query", func(t *testing.T) {
+		hist := &recordingSetHistory{}
+		parts := partsOf(newDashboardSource())
+		parts.HistoryPart = hist
+		parts.InventoryHealthPart = nil
+		routes := NewRoutes(parts, "insecure")
+
+		for _, tc := range []struct {
+			name     string
+			groupSeg string
+			wantMsg  string
+		}{
+			{
+				name:     "missing level node",
+				groupSeg: "version",
+				wantMsg:  "not available on this hub yet",
+			},
+			{
+				name:     "valued level node",
+				groupSeg: "version=1.4.2",
+				wantMsg:  "inventory and health, which are not available on this hub yet",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				pageAddr := "/fleet/group/" + tc.groupSeg + "/dashboard/"
+				rec := getFleet(t, routes, pageAddr)
+				require.Equal(t, http.StatusOK, rec.Code)
+				body := rec.Body.String()
+				assert.Contains(t, body, wordNotAvailable)
+				assert.NotContains(t, body, "data-chart-url")
+				assert.Empty(t, hist.calls)
+
+				fragAddr := "/fleet/fragment/" + fragmentDashboardChart + "/group/" + tc.groupSeg + "/dashboard/?item=" + chartTraffic
+				fragRec := getFleet(t, routes, fragAddr)
+				require.Equal(t, http.StatusOK, fragRec.Code)
+				var data chartData
+				require.NoError(t, json.Unmarshal(fragRec.Body.Bytes(), &data))
+				assert.True(t, data.Empty)
+				assert.Contains(t, data.Message, tc.wantMsg)
+				assert.Empty(t, hist.calls)
+			})
+		}
+	})
+
+	t.Run("busy history part answers retry delay", func(t *testing.T) {
+		parts := partsOf(newDashboardSource())
+		parts.HistoryPart = failingHistoryPart{
+			err: opererr.Wrap(ErrHistoryBusy,
+				fleet.SampleHistoryBusyProblem,
+				"two set queries are running",
+				"ask again in 10 seconds"),
+		}
+		routes := NewRoutes(parts, "insecure")
+
+		fragRec := getFleet(t, routes, "/fleet/fragment/"+fragmentDashboardChart+"/estate/dashboard/?item="+chartTraffic)
+		require.Equal(t, http.StatusOK, fragRec.Code)
+		var data chartData
+		require.NoError(t, json.Unmarshal(fragRec.Body.Bytes(), &data))
+		assert.True(t, data.Empty)
+		assert.Equal(t, fleet.SampleHistoryBusyRetrySeconds, data.Retry)
+		assert.Contains(t, data.Message, fleet.SampleHistoryBusyProblem)
 	})
 }

@@ -166,6 +166,31 @@ devices leave the estate when removed from hub configuration.
 <!-- test: internal/component/web/fleetui/handler_devices_test.go TestPushConfigTargetsOneStagedGroup, TestDevicesTableHasNoRemoveAction, TestBulkActionsHiddenWithoutRight -->
 <!-- test: internal/component/web/fleetui/estate/estate_test.go TestEstatePartAnswersStagedGroups -->
 
+## Dashboards and charts
+
+The estate, group-node, and device dashboards share the **1 hour**, **1 day**,
+and **1 week** chart range selector. Estate and group dashboards show **Devices
+reporting** (declared devices whose `uptime` sample arrived in each period) and
+set totals such as **Traffic**, querying `show fleet sample series` with
+`| limit declared true` and `| reduce` up to the end of the last completed
+sampling slot.
+
+Each set chart legend states how many declared devices each period covers
+(`X of N devices`, or `X of N devices for the whole period, Y for part of it`),
+initializes **Devices reporting** with `of N declared`, and carries an
+information mark noting set-total limits and why connected devices without
+`uptime` samples are omitted. Group nodes filtered by `state`, configuration
+`group`, or missing `version` (or by a level whose backing part gave no answer)
+display why the hub cannot chart them without sending a history query. When the
+hub answers that it is busy with other history queries, the card asks again
+after the hub's retry delay (`10` seconds).
+<!-- source: internal/component/web/fleetui/history/history.go -- Part.SetSeries, setSeriesSpan, formatSetSeriesCommand, wrapBusyError -->
+<!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardChartCard, setChartInfo, chartNodeRefusal, chartAnswer, chartBusy -->
+<!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- formatCoverage, showLatest, load -->
+<!-- test: internal/component/web/fleetui/history/history_test.go TestHistoryPartSelectsASet, TestHistoryPartEndsASetAtAWholeSlot, TestHistoryPartShowsABusyHub -->
+<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode -->
+<!-- test: test/web/fleet-dashboard-history.wb -->
+
 ## When the Pages Are Not Served
 
 A hub that declares no device answers 404 at every fleet address, and the menu

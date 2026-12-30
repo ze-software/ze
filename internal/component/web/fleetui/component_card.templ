@@ -45,6 +45,7 @@ templ CardGrid(v CardGridView) {
 type CardView struct {
 	Title      string
 	TitleHref  string
+	Info       string
 	Figure     string
 	Link       *LinkView
 	Foot       []FigureView
@@ -72,6 +73,12 @@ templ Card(v CardView) {
 					{ v.Title }
 				}
 			</h2>
+			if v.Info != "" {
+				<span class="fleet-info-mark" title={ v.Info } tabindex="0">
+					@Icon("info")
+					<span class="fleet-visually-hidden">{ v.Info }</span>
+				</span>
+			}
 			if v.Counted {
 				<span class="fleet-count-badge">{ countText(v.Count) }</span>
 			}
@@ -186,6 +193,7 @@ type ChartSeriesView struct {
 	Name    string
 	Color   int
 	Maximum bool
+	Initial string
 }
 
 // ChartCardView is a line chart card. Period is its subtitle ("Last week").
@@ -237,7 +245,7 @@ templ ChartCard(v ChartCardView) {
 						<li class="fleet-chart-legend-item" data-chart-series={ series.Name } data-chart-color={ strconv.Itoa(series.Color) } data-chart-maximum={ strconv.FormatBool(series.Maximum) }>
 							<span class={ "fleet-chart-swatch", "fleet-fill", chartColorClass(series.Color) }></span>
 							<span class="fleet-chart-series-name">{ series.Name }</span>
-							<span class="fleet-chart-latest" data-chart-latest="true"></span>
+							<span class="fleet-chart-latest" data-chart-latest="true">{ series.Initial }</span>
 						</li>
 					}
 				</ul>

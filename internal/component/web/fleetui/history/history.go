@@ -61,18 +61,15 @@ func (Part) DeviceSeries(ctx context.Context, device string, metric fleetui.Metr
 	return deviceSeriesFor(ctx, viewer, device, metric, span, maxPoints)
 }
 
-// SetSeries answers reduced historical buckets over a device set. Until WP 6
-// lands the set query command surface, it reports ErrPartNotAvailable so set
-// charts render the unavailable-part state cleanly.
-func (Part) SetSeries(ctx context.Context, _ fleetui.DeviceSet, _ fleetui.Metric, _ fleetui.TimeSpan, _ int) (fleetui.Series, error) {
-	if _, err := fleetui.ViewerOf(ctx); err != nil {
+// SetSeries answers reduced historical buckets aggregated over all declared
+// devices matching set.
+func (Part) SetSeries(ctx context.Context, set fleetui.DeviceSet, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int) (fleetui.Series, error) {
+	viewer, err := fleetui.ViewerOf(ctx)
+	if err != nil {
 		return fleetui.Series{}, err
 	}
 
-	return fleetui.Series{}, opererr.Wrap(fleetui.ErrPartNotAvailable,
-		"Set metric history is not available on this hub yet.",
-		"Aggregated set history queries are added in a later package.",
-		"open a device dashboard to inspect per-device charts")
+	return setSeriesFor(ctx, viewer, set, metric, span, maxPoints)
 }
 
 // HistoryUsage answers hub-wide storage usage and the top consumer devices
@@ -87,11 +84,31 @@ func (Part) HistoryUsage(ctx context.Context) (fleetui.HistoryUsage, error) {
 }
 
 type metricFigureSpec struct {
-	figure   string
-	useRatio bool
+	figure          string
+	useRatio        bool
+	useContributors bool
+	forSet          bool
 }
 
-func figureSpecFor(metric fleetui.Metric) (metricFigureSpec, error) {
+func figureSpecFor(metric fleetui.Metric, forSet bool) (metricFigureSpec, error) {
+	if forSet && metric == fleetui.MetricDevicesReporting {
+		return metricFigureSpec{
+			figure:          fleet.FigureUptime,
+			useContributors: true,
+			forSet:          true,
+		}, nil
+	}
+
+	spec, err := deviceFigureSpec(metric)
+	if err != nil {
+		return metricFigureSpec{}, err
+	}
+	spec.forSet = forSet
+
+	return spec, nil
+}
+
+func deviceFigureSpec(metric fleetui.Metric) (metricFigureSpec, error) {
 	switch metric {
 	case fleetui.MetricCPU:
 		return metricFigureSpec{figure: fleet.FigureCPUUsed}, nil
@@ -212,8 +229,116 @@ func formatDeviceSeriesCommand(device, figure string, span fleetui.TimeSpan, poi
 	return cmd.String(), nil
 }
 
+// setSeriesSpan ends a set query at a completed sampling slot boundary when
+// periodic sampling is enabled, shifting From back by the same delta so the
+// window keeps its length without reading an in-progress slot.
+func setSeriesSpan(span fleetui.TimeSpan, interval time.Duration) fleetui.TimeSpan {
+	slot := interval
+	if slot <= 0 {
+		slot = time.Minute
+	}
+	from := span.From.UTC()
+	to := span.To.UTC()
+	end := to.Truncate(slot)
+	shift := to.Sub(end)
+
+	return fleetui.TimeSpan{From: from.Add(-shift), To: end}
+}
+
+func formatSetSeriesCommand(set fleetui.DeviceSet, figure string, span fleetui.TimeSpan, points int) (string, error) {
+	quotedFigure, err := quoteSelectionValue(figure)
+	if err != nil {
+		return "", opererr.Wrap(err, "The history query names an invalid metric figure.",
+			"Only plain metric figure identifiers can be queried on the hub.",
+			"choose a supported dashboard metric")
+	}
+
+	var cmd textbuf.Buffer
+	cmd.Str(seriesCommand)
+	cmd.Str(" | limit declared true")
+
+	for _, label := range set.Labels {
+		if label.Key == "" {
+			return "", opererr.New("The chart selection names an empty label key.",
+				"A set chart requires non-empty label keys in its filter.",
+				"open a group or estate dashboard")
+		}
+		quotedLabel, labelErr := quoteSelectionValue(label.Key + "=" + label.Value)
+		if labelErr != nil {
+			return "", opererr.Wrap(labelErr, "The chart selection carries an invalid label filter.",
+				"Label filters in hub history queries cannot contain control characters or separators.",
+				"adjust the group's label values")
+		}
+		cmd.Str(" | limit label ").Str(quotedLabel)
+	}
+
+	for _, key := range set.LabelsAbsent {
+		quotedAbsent, absentErr := quoteSelectionValue(key)
+		if absentErr != nil {
+			return "", opererr.Wrap(absentErr, "The chart selection carries an invalid absent-label key.",
+				"Absent-label filters in hub history queries cannot contain control characters or separators.",
+				"open a group or estate dashboard")
+		}
+		cmd.Str(" | limit label-absent ").Str(quotedAbsent)
+	}
+
+	if set.Version != "" {
+		quotedVersion, verErr := quoteSelectionValue(set.Version)
+		if verErr != nil {
+			return "", opererr.Wrap(verErr, "The chart selection carries an invalid version filter.",
+				"Version filters in hub history queries cannot contain control characters or separators.",
+				"open a group or estate dashboard")
+		}
+		cmd.Str(" | limit version ").Str(quotedVersion)
+	}
+
+	cmd.Str(" | limit figure ").Str(quotedFigure)
+	cmd.Str(" | limit from ").Str(span.From.UTC().Format(time.RFC3339Nano))
+	cmd.Str(" | limit until ").Str(span.To.UTC().Format(time.RFC3339Nano))
+	cmd.Str(" | reduce")
+	cmd.Str(" | points ").Str(strconv.Itoa(points))
+
+	return cmd.String(), nil
+}
+
+func setSeriesFor(ctx context.Context, viewer historyViewer, set fleetui.DeviceSet, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int) (fleetui.Series, error) {
+	spec, err := figureSpecFor(metric, true)
+	if err != nil {
+		return fleetui.Series{}, err
+	}
+
+	interval := sampleInterval(viewer)
+	aligned := setSeriesSpan(span, interval)
+	points := seriesPointsBudget(aligned, interval, maxPoints)
+	line, err := formatSetSeriesCommand(set, spec.figure, aligned, points)
+	if err != nil {
+		return fleetui.Series{}, err
+	}
+
+	text, err := runCommand(ctx, viewer, line)
+	if err != nil {
+		return fleetui.Series{}, err
+	}
+
+	rows, err := decodeSeriesRows(line, text)
+	if err != nil {
+		return fleetui.Series{}, err
+	}
+
+	buckets := make([]fleetui.Bucket, 0, len(rows))
+	for i := range rows {
+		buckets = append(buckets, rowToBucket(&rows[i], spec))
+	}
+
+	return fleetui.Series{
+		Metric:   metric,
+		Interval: interval,
+		Buckets:  buckets,
+	}, nil
+}
+
 func deviceSeriesFor(ctx context.Context, viewer historyViewer, device string, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int) (fleetui.Series, error) {
-	spec, err := figureSpecFor(metric)
+	spec, err := figureSpecFor(metric, false)
 	if err != nil {
 		return fleetui.Series{}, err
 	}
@@ -256,6 +381,8 @@ type seriesRow struct {
 	Gap          bool      `json:"gap"`
 	Contributors int       `json:"contributors"`
 	Missing      int       `json:"missing"`
+	WholePeriod  *int      `json:"whole-period,omitempty"`
+	PartPeriod   *int      `json:"part-period,omitempty"`
 }
 
 func rowToBucket(row *seriesRow, spec metricFigureSpec) fleetui.Bucket {
@@ -263,7 +390,27 @@ func rowToBucket(row *seriesRow, spec metricFigureSpec) fleetui.Bucket {
 		At:  row.Start.UTC(),
 		End: row.End.UTC(),
 	}
+	if spec.forSet {
+		bucket.Missing = row.Missing
+		if row.WholePeriod != nil {
+			bucket.Whole = *row.WholePeriod
+		}
+		if row.PartPeriod != nil {
+			bucket.Part = *row.PartPeriod
+		}
+		if row.WholePeriod == nil && row.PartPeriod == nil {
+			bucket.Whole = row.Contributors
+		}
+	}
 	if row.Gap {
+		return bucket
+	}
+	if spec.useContributors {
+		if row.Contributors <= 0 {
+			return bucket
+		}
+		bucket.HasAverage = true
+		bucket.Average = float64(row.Contributors)
 		return bucket
 	}
 	if spec.useRatio {
@@ -380,8 +527,8 @@ func historyUsageFor(ctx context.Context, viewer historyViewer) (fleetui.History
 func runCommand(ctx context.Context, viewer historyViewer, line string) (string, error) {
 	response, err := viewer.Dispatch(ctx, line)
 	if err != nil {
-		if _, rendered := errors.AsType[*opererr.Error](err); rendered {
-			return "", err
+		if rendered, ok := errors.AsType[*opererr.Error](err); ok {
+			return "", wrapBusyError(rendered)
 		}
 		return "", commandFailed(line, err)
 	}
@@ -393,7 +540,7 @@ func runCommand(ctx context.Context, viewer historyViewer, line string) (string,
 		if err != nil {
 			return "", commandFailed(line, errors.New(response.Error))
 		}
-		return "", refusal
+		return "", wrapBusyError(refusal)
 	}
 
 	text, err := plugin.ResponseJSON(response, nil)
@@ -414,4 +561,12 @@ func answerUnreadable(line string, cause error) error {
 	return opererr.Wrap(cause, "The fleet pages cannot read the answer of "+line+".",
 		"The answer does not match the format this release expects.",
 		doctorFix)
+}
+
+func wrapBusyError(refusal *opererr.Error) error {
+	if refusal.Problem() == fleet.SampleHistoryBusyProblem {
+		return opererr.Wrap(fleetui.ErrHistoryBusy, refusal.Problem(), refusal.Why(), refusal.Fix())
+	}
+
+	return refusal
 }

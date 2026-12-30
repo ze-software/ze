@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config/storage"
+	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	webtesting "github.com/ze-software/ze/internal/component/web/testing"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/test/labconfig"
@@ -156,6 +158,9 @@ func (f *fleetHubStart) startHub(ctx context.Context, listenAddr string, ports l
 	if err := f.importConfig(ctx, f.hubDir, base, "client-"+labconfig.FleetDeviceName+".conf", labconfig.FleetDeviceServed()); err != nil {
 		return err
 	}
+	if err := seedFleetHubHistory(f.hubDir); err != nil {
+		return err
+	}
 	f.operator = zeTestEnv(nil, fleetConfigDirEnv+f.hubDir,
 		"ze.ssh.host=127.0.0.1", "ze.ssh.port="+sshPort,
 		"ze.ssh.username="+admin.Name, "ze.ssh.password="+admin.Password)
@@ -179,6 +184,58 @@ func (f *fleetHubStart) startHub(ctx context.Context, listenAddr string, ports l
 		_, err := f.deviceState(ctx)
 		return err
 	})
+}
+
+func seedFleetHubHistory(hubDir string) (err error) {
+	store, err := storage.Open(hubDir)
+	if err != nil {
+		// Unit tests mock `ze init` as `exit 0` without creating a store.
+		if errors.Is(err, storage.ErrNoStore) {
+			return nil
+		}
+		return fmt.Errorf("open hub storage for history seed: %w", err)
+	}
+	defer func() {
+		closeErr := store.Close()
+		if closeErr == nil {
+			return
+		}
+		if err == nil {
+			err = fmt.Errorf("close hub storage after history seed: %w", closeErr)
+		}
+	}()
+
+	now := time.Now().UTC().Truncate(time.Minute)
+	history := managedhub.NewManagedHistoryStore(managedhub.ManagedHistoryStoreConfig{
+		Store: store,
+		Now:   func() time.Time { return now },
+	})
+	// Seed every minute across two 5-minute reduced buckets so the latest
+	// Last-day bucket on /fleet/ holds all 5 slots (whole-period=1) regardless
+	// of startup wall-clock alignment.
+	for minutesAgo := 10; minutesAgo >= 0; minutesAgo-- {
+		at := now.Add(-time.Duration(minutesAgo) * time.Minute)
+		report := &fleet.SampleReport{
+			SchemaVersion: fleet.SampleSchemaVersion,
+			Samples: []fleet.SampleReading{
+				{Figure: fleet.FigureUptime, Value: 3600 + float64((10-minutesAgo)*60)},
+				{Figure: fleet.FigureTrafficIn, Value: 125000},
+				{Figure: fleet.FigureTrafficOut, Value: 64000},
+				{Figure: fleet.FigureCPUUsed, Value: 12.5},
+				{Figure: fleet.FigureLoad1m, Value: 0.25},
+				{Figure: fleet.FigureMemoryUsed, Value: 256 << 20},
+				{Figure: fleet.FigureMemoryTotal, Value: 1024 << 20},
+			},
+		}
+		if err := history.Ingest(labconfig.FleetDeviceName, report, at); err != nil {
+			return fmt.Errorf("seed hub history sample: %w", err)
+		}
+	}
+	if err := history.FlushFinal(); err != nil {
+		return fmt.Errorf("flush seeded hub history: %w", err)
+	}
+
+	return nil
 }
 
 // startDevice provisions the managed device's store, starts it, and waits until

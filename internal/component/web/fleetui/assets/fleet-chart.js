@@ -108,11 +108,27 @@
     return longest * AXIS_CHAR_WIDTH + AXIS_PADDING;
   }
 
-  function latest(values) {
+  function latestIndex(values) {
     for (var index = values.length - 1; index >= 0; index--) {
-      if (values[index] !== null && values[index] !== undefined) return values[index];
+      if (values[index] !== null && values[index] !== undefined) return index;
     }
-    return null;
+    return -1;
+  }
+
+  function latest(values) {
+    var index = latestIndex(values);
+    return index >= 0 ? values[index] : null;
+  }
+
+  function formatCoverage(line, index) {
+    if (index < 0 || !line.whole || !line.part || !line.missing) return '';
+    var whole = line.whole[index] || 0;
+    var part = line.part[index] || 0;
+    var missing = line.missing[index] || 0;
+    var total = whole + part + missing;
+    if (total <= 0) return '';
+    if (part > 0) return whole + ' of ' + total + ' devices for the whole period, ' + part + ' for part of it';
+    return whole + ' of ' + total + ' devices';
   }
 
   // lines pairs each legend item with its series of the answer, in legend
@@ -130,7 +146,10 @@
         name: series.name,
         color: cssValue('--chart-' + item.getAttribute('data-chart-color')),
         average: series.average,
-        maximum: item.getAttribute('data-chart-maximum') === 'true' && Array.isArray(series.maximum) ? series.maximum : null
+        maximum: item.getAttribute('data-chart-maximum') === 'true' && Array.isArray(series.maximum) ? series.maximum : null,
+        whole: Array.isArray(series.whole) ? series.whole : null,
+        part: Array.isArray(series.part) ? series.part : null,
+        missing: Array.isArray(series.missing) ? series.missing : null
       });
     });
     return result;
@@ -139,7 +158,16 @@
   function showLatest(root, drawn, unit) {
     drawn.forEach(function(line) {
       var element = line.item.querySelector('[data-chart-latest]');
-      if (element) element.textContent = formatValue(latest(line.average), unit);
+      if (!element) return;
+      var index = latestIndex(line.average);
+      var coverage = formatCoverage(line, index);
+      if (coverage) {
+        element.textContent = !unit || unit === 'devices'
+          ? coverage
+          : formatValue(line.average[index], unit) + ' · ' + coverage;
+        return;
+      }
+      element.textContent = formatValue(latest(line.average), unit);
     });
     var cursor = root.querySelector('[data-chart-cursor]');
     if (cursor) cursor.textContent = '';
@@ -260,7 +288,7 @@
         if (!state || !root.isConnected) return;
         state.data = data;
         draw(root);
-        scheduleRefresh(root, data.refresh);
+        scheduleRefresh(root, data.retry > 0 ? data.retry : data.refresh);
       })
       .catch(function(error) {
         destroy(root);

@@ -1,11 +1,11 @@
-# Test: real build draws device dashboard history from hub sample series
-# VALIDATES: spec-fleet-ui-3 AC-1, AC-4, AC-9 (WP 2) -- real build without
+# Test: real build draws estate and device dashboard history from hub sample series
+# VALIDATES: spec-fleet-ui-3 AC-1, AC-4, AC-9, AC-10, AC-11 (WP 2, WP 6) -- real build without
 #            ze_fleet_ui_sample serves Devices card counts and linked devices
-#            table (AC-1), renders a real device dashboard chart from the live
-#            HistoryPart over show fleet sample series (AC-9), and honors the
-#            range selector (AC-4).
-# PREVENTS: wiring HistoryPart leaving device charts stuck loading or broken
-#           on the real hub build.
+#            table (AC-1), renders live estate set charts and device dashboard
+#            charts from HistoryPart over show fleet sample series (AC-9, AC-10,
+#            AC-11), and honors the range selector (AC-4).
+# PREVENTS: wiring HistoryPart leaving estate or device charts stuck loading,
+#           unavailable, or broken on the real hub build.
 
 option=needs-build-tag:value=ze_fleet_ui:state=present
 option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
@@ -17,8 +17,17 @@ action=open:path=/fleet/
 expect=element:id=fleet-sidebar
 expect=html:id=fleet-content:contains=Healthy
 expect=html:id=fleet-content:not-contains=Sample data
-# Estate set charts stay unavailable until WP 6 enables SetSeries.
-expect=html:id=fleet-content:contains=Not available on this hub yet.
+# Estate set charts load live reduced history from HistoryPart.SetSeries (WP 6).
+expect=html:id=fleet-card-chart-devices-reporting:contains=fleet-info-mark
+expect=html:id=fleet-card-chart-devices-reporting:not-contains=Not available on this hub yet.
+expect=html:id=fleet-card-chart-devices-reporting:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-devices-reporting:not-contains=The samples could not be loaded
+expect=html:id=fleet-card-chart-devices-reporting:contains=1 of 1 devices
+expect=html:id=fleet-card-chart-traffic:contains=fleet-info-mark
+expect=html:id=fleet-card-chart-traffic:not-contains=Not available on this hub yet.
+expect=html:id=fleet-card-chart-traffic:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-traffic:not-contains=The samples could not be loaded
+expect=html:id=fleet-card-chart-traffic:contains=1 of 1 devices
 
 # Linked devices table from the Devices card shows edge-01 (AC-1).
 action=click:text=Healthy 1
