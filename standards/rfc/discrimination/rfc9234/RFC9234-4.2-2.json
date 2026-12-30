@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/server/rfc9234_validate_test.go::TestOpenRefusedWhileValidatorDown",
     "unit-sha": "07cd9fc1da7c025d",
     "claim-sha": "ee7a5f8ec9025325",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/plugin/server/server.go::PluginsWithPerPeerOpenPolicy",
-    "producer-sha": "295d56bc086080fe",
-    "break": "body of PluginsWithPerPeerOpenPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "49cc1b0fac022e12",
+    "break": "line 1402: \"s.PluginsWithPerPeerOpenPolicyInInstance(\\\"\\\", selectors...)\" -\u003e \"nil\""
   },
   {
     "rid": "RFC9234-4.2-2",

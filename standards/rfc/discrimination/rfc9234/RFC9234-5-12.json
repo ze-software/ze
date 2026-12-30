@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go::TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw",
     "unit-sha": "a7d7c4bb07923055",
     "claim-sha": "afd0b012d68ad2d4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/role/otc.go::findOTC",
     "producer-sha": "26ba284f79356960",
-    "break": "body of findOTC replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 162: \"attrLen != otcAttrLen\" -\u003e \"attrLen == otcAttrLen\""
   },
   {
     "rid": "RFC9234-5-12",

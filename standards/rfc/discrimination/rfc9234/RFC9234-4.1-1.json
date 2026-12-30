@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/role/rfc9234_config_test.go::TestExtractRoleCapabilities_ParseBGPConfig",
     "unit-sha": "77ba5b4ba36ec6a8",
     "claim-sha": "c41ac2ae1b5847a0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/role/config.go::extractRoleCapabilities",
-    "producer-sha": "a4b287b96d81936c",
-    "break": "body of extractRoleCapabilities replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "c5bcd103cb0a05d7",
+    "break": "line 390: \"return r.extractRoleCapabilitiesFromSubtree(bgpSubtree, \\\"\\\")\" -\u003e \"caps := r.extractRoleCapabilitiesFromSubtree(bgpSubtree, \\\"\\\"); if len(caps) == 0 { return []sdk.CapabilityDecl{{Code: roleCapCode, Encoding: sdk.CapEncodingHex, Payload: \\\"00\\\", Peers: []string{\\\"10.0.0.1\\\"}}} }; return caps\""
   },
   {
     "rid": "RFC9234-4.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/role/rfc9234_config_test.go::TestExtractRoleCapabilities_ParseBGPConfig",
     "unit-sha": "77ba5b4ba36ec6a8",
     "claim-sha": "93f95e3186667c1c",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/role/config.go::extractPeerRoleConfigs",
-    "producer-sha": "ac06f373ec9db5d3",
-    "break": "body of extractPeerRoleConfigs replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/role/config.go::extractRoleCapabilitiesFromSubtree",
+    "producer-sha": "84481de575156c91",
+    "break": "line 395: \"len(configs) == 0\" -\u003e \"true\""
   },
   {
     "rid": "RFC9234-4.1-1",
