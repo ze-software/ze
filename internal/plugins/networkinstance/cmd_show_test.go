@@ -128,7 +128,7 @@ func TestShowNetworkInstancePayloadContract(t *testing.T) {
 // PREVENTS: a `| limit` or a bare name that works only once a `network` block
 // has started the plugin.
 func TestShowNetworkInstanceLimitWithoutPlugin(t *testing.T) {
-	engine := pluginengine.Start(t, pluginengine.TransportWire, runNetworkInstancePlugin)
+	engine := pluginengine.Start(t, pluginengine.TransportBridge, runNetworkInstancePlugin)
 	for _, tc := range []struct {
 		line string
 		pipe []rpc.PipeOperation

@@ -11,6 +11,7 @@ import (
 
 	// Register the actual schemas for every root the complete reference renders
 	// carry and BGP's event vocabulary. No provider starts during registration.
+	_ "github.com/ze-software/ze/internal/component/bfd/client/ospf/yang"
 	_ "github.com/ze-software/ze/internal/component/bfd/yang"
 	bgpconfig "github.com/ze-software/ze/internal/component/bgp/config"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugin"

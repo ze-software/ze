@@ -20,6 +20,7 @@ import (
 // RTT figures differ between two runs, so values that are measured are not
 // compared.
 func TestSameQuestionPairsOneProducer(t *testing.T) {
+	failLookups(t)
 	for _, words := range [][]string{
 		{"192.0.2.1", probe.DFKeyword, "always"},
 		{"192.0.2.1", "count", "0"},

@@ -11,10 +11,11 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 
-	// Registers ze-plugin-cmd.yang and ze-system-cmd.yang, which document
-	// builtin RPCs, so TestBuildPublishesEachRPCOnce meets the overlap.
+	// Registers builtin RPCs (ze-plugin:system-*) and ze-plugin-cmd.yang /
+	// ze-system-cmd.yang so TestBuildPublishesEachRPCOnce meets the overlap.
 	"github.com/ze-software/ze/internal/component/config/yang/compiler"
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
+	_ "github.com/ze-software/ze/internal/component/plugin/server"
 	_ "github.com/ze-software/ze/internal/core/ipc/yang"
 	"github.com/ze-software/ze/internal/test/yangtest"
 )

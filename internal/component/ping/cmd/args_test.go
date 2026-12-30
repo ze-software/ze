@@ -23,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/probe"
 )
 
@@ -79,11 +80,10 @@ func loopback(t *testing.T) net.Interface {
 // same way on every machine and no test sends a query.
 func failLookups(t *testing.T) {
 	t.Helper()
-	previous := net.DefaultResolver
-	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
-		return nil, errors.New("this test answers no DNS query")
-	}}
-	t.Cleanup(func() { net.DefaultResolver = previous })
+	restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, _ string, _ uint16) ([]string, uint32, string, error) {
+		return nil, 0, "SERVFAIL", errors.New("this test answers no DNS query")
+	}))
+	t.Cleanup(restore)
 }
 
 // answerFrom answers every probe fc carries with a reply from source, until

@@ -102,7 +102,7 @@ func TestShowNetworkInstanceDispatchWiring(t *testing.T) {
 	})
 
 	t.Run("answer of the plugin", func(t *testing.T) {
-		engine := pluginengine.Start(t, pluginengine.TransportWire, runNetworkInstancePlugin)
+		engine := pluginengine.Start(t, pluginengine.TransportBridge, runNetworkInstancePlugin)
 		document, err := engine.Execute(t.Context(), cmdShowNetworkInstance, nil)
 		require.NoError(t, err)
 		assert.JSONEq(t, defaultInstanceRows, string(document))

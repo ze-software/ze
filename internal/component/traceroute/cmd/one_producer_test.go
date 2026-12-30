@@ -16,6 +16,7 @@ import (
 // the local line being "error: <reason>". A traced path is not
 // compared: it needs raw sockets and live hops.
 func TestSameQuestionPairsOneProducer(t *testing.T) {
+	failLookups(t)
 	for _, words := range [][]string{
 		{"192.0.2.1", probe.DFKeyword, "always"},
 		{"192.0.2.1", "max-hops", "0"},
