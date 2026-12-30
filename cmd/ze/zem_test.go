@@ -139,6 +139,9 @@ func managerDeps(t *testing.T, root string, manager rootManager) []string {
 func TestZemLinksOnlyItsOwnGates(t *testing.T) {
 	root := personalityRepoRoot(t)
 	deps := managerDeps(t, root, zemManager)
+	if !slices.Contains(deps, fleetHistoryImport) {
+		t.Errorf("zem does not link %s, so its fleet dashboards would lack hub history", fleetHistoryImport)
+	}
 	for _, sample := range fleetSamplePackages {
 		if slices.Contains(deps, sample) {
 			t.Errorf("zem links the sample package %s, so its fleet pages would show the sample as its estate", sample)
@@ -147,11 +150,15 @@ func TestZemLinksOnlyItsOwnGates(t *testing.T) {
 }
 
 // TestZemDemoLinksOnlyItsOwnGates refuses, in the demo manager, every gated
-// package outside its tag line, and requires both sample packages: without them
-// the fleet pages have no source and are not mounted.
+// package outside its tag line, refuses the live hub history package, and
+// requires both sample packages: without them the fleet pages have no source
+// and are not mounted.
 func TestZemDemoLinksOnlyItsOwnGates(t *testing.T) {
 	root := personalityRepoRoot(t)
 	deps := managerDeps(t, root, zemDemoManager)
+	if slices.Contains(deps, fleetHistoryImport) {
+		t.Errorf("zem-demo links the live history package %s, instead of the sample", fleetHistoryImport)
+	}
 	for _, sample := range fleetSamplePackages {
 		if !slices.Contains(deps, sample) {
 			t.Errorf("zem-demo does not link %s, so the fleet pages have no source", sample)

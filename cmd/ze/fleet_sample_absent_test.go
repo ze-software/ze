@@ -13,9 +13,10 @@ import (
 )
 
 const (
-	webImport         = "github.com/ze-software/ze/internal/component/web"
-	fleetUIImport     = webImport + "/fleetui"
-	fleetSampleImport = fleetUIImport + "/sample"
+	webImport          = "github.com/ze-software/ze/internal/component/web"
+	fleetUIImport      = webImport + "/fleetui"
+	fleetHistoryImport = fleetUIImport + "/history"
+	fleetSampleImport  = fleetUIImport + "/sample"
 	// fleetSchemaImport is the directory for the YANG module of the fleet
 	// interface. The composition root generator links every schema package into
 	// every ze, except one that a file links under a tag no shipped build sets.
@@ -54,6 +55,9 @@ func TestShippedZeLinksNoFleetSample(t *testing.T) {
 		deps := personalityDeps(t, root, slices.Concat(tags, featureTags))
 		if slices.Contains(deps, fleetUIImport) {
 			t.Errorf("the %s flavor (%v) links the fleet interface package %s", name, tags, fleetUIImport)
+		}
+		if slices.Contains(deps, fleetHistoryImport) {
+			t.Errorf("the %s flavor (%v) links the fleet history package %s", name, tags, fleetHistoryImport)
 		}
 		if slices.Contains(deps, fleetSchemaImport) {
 			t.Errorf("the %s flavor (%v) links the fleet schema package %s, so a default ze accepts the settings of the fleet interface",
@@ -116,6 +120,9 @@ func TestFleetUITagLinksFleetUIWithoutSample(t *testing.T) {
 	deps := personalityDeps(t, root, tags)
 	if !slices.Contains(deps, fleetUIImport) {
 		t.Errorf("a build with %s does not link %s", fleetUITag, fleetUIImport)
+	}
+	if !slices.Contains(deps, fleetHistoryImport) {
+		t.Errorf("a build with %s does not link %s", fleetUITag, fleetHistoryImport)
 	}
 	if !slices.Contains(deps, fleetSchemaImport) {
 		t.Errorf("a build with %s does not link %s, so it refuses the settings of the fleet interface",

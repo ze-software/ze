@@ -1,0 +1,13 @@
+// Design: docs/architecture/fleet-interface.md -- registers the live hub HistoryPart when web and fleet UI are built without the sample
+//
+// Linking this package turns on real hub metric history in fleetui. A build
+// with ze_fleet_ui_sample uses the sample history instead, and shipped ze
+// builds leave ze_fleet_ui unset so neither links.
+
+//go:build ze_web && ze_fleet_ui && !ze_fleet_ui_sample
+
+package hub
+
+import (
+	_ "github.com/ze-software/ze/internal/component/web/fleetui/history"
+)

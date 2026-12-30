@@ -421,6 +421,10 @@ func partFact[P, F any](ctx context.Context, part P, name string, ask func(P, co
 
 	answer, err := ask(part, ctx)
 	if err != nil {
+		if errors.Is(err, ErrPartNotAvailable) {
+			return notAvailableFact[F](name)
+		}
+
 		return failedFact[F](name, err)
 	}
 

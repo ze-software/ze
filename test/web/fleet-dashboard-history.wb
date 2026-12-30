@@ -1,0 +1,42 @@
+# Test: real build draws device dashboard history from hub sample series
+# VALIDATES: spec-fleet-ui-3 AC-1, AC-4, AC-9 (WP 2) -- real build without
+#            ze_fleet_ui_sample serves Devices card counts and linked devices
+#            table (AC-1), renders a real device dashboard chart from the live
+#            HistoryPart over show fleet sample series (AC-9), and honors the
+#            range selector (AC-4).
+# PREVENTS: wiring HistoryPart leaving device charts stuck loading or broken
+#           on the real hub build.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=fleet-hub
+option=timeout:value=120s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/
+expect=element:id=fleet-sidebar
+expect=html:id=fleet-content:contains=Healthy
+expect=html:id=fleet-content:not-contains=Sample data
+# Estate set charts stay unavailable until WP 6 enables SetSeries.
+expect=html:id=fleet-content:contains=Not available on this hub yet.
+
+# Linked devices table from the Devices card shows edge-01 (AC-1).
+action=click:text=Healthy 1
+expect=url:contains=/fleet/estate/devices/
+expect=html:id=fleet-content:contains=edge-01
+
+# Device dashboard loads live chart fragments from HistoryPart (AC-9) and
+# switches range to 1 week (AC-4).
+action=open:path=/fleet/device/edge-01/dashboard/
+expect=html:id=fleet-content:contains=CPU
+expect=html:id=fleet-content:not-contains=Loading the samples
+expect=html:id=fleet-content:not-contains=The samples could not be loaded
+expect=html:id=fleet-card-chart-cpu:not-contains=Not available on this hub yet.
+expect=html:id=fleet-card-chart-load:not-contains=Not available on this hub yet.
+
+action=click:text=1 week
+expect=url:contains=range=week
+expect=html:id=fleet-content:contains=Last week
+expect=html:id=fleet-content:not-contains=Loading the samples
+expect=html:id=fleet-content:not-contains=The samples could not be loaded
+expect=html:id=fleet-card-chart-cpu:not-contains=Not available on this hub yet.
