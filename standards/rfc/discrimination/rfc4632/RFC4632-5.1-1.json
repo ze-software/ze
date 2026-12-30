@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go::TestAggregateIsADiscardRouteOnThisRouter",
     "unit-sha": "fd631e635e6a66e2",
     "claim-sha": "ee6b51fe3db4d24b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/aggregate.go::aggregateDiscardPath",
     "producer-sha": "af2f3d6a5dbbbfc7",
-    "break": "body of aggregateDiscardPath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1282: \"RouteType:      routetype.Blackhole,\" -\u003e \"RouteType:      routetype.Unicast,\""
   },
   {
     "rid": "RFC4632-5.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go::TestAggregateIsADiscardRouteOnThisRouter",
     "unit-sha": "fd631e635e6a66e2",
     "claim-sha": "62c31f2ea8870692",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/aggregate.go::RIBManager.withdrawAggregateRoute",
-    "producer-sha": "c6dcd219dad85152",
-    "break": "body of RIBManager.withdrawAggregateRoute replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/aggregate.go::withdrawAggregateRoute",
+    "producer-sha": "28bed86e07cc2493",
+    "break": "line 1403: \"r.removeLocRIBInstance(agg.Family, agg.Prefix, bgpLocRIBInstanceAggregate)\" -\u003e \"if false { r.removeLocRIBInstance(agg.Family, agg.Prefix, bgpLocRIBInstanceAggregate) }\""
   }
 ]
