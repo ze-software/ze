@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc8092_large_community_egress_test.go::TestRFC8092PolicyAddOfPresentValueSentOnce",
     "unit-sha": "99f6ca7ec11c0446",
     "claim-sha": "7d07e20cba99e9a2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_egress_normalize.go::compactLargeCommunities",
     "producer-sha": "58352fa655e74593",
-    "break": "body of compactLargeCommunities replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 230: \"value[:kept]\" -\u003e \"value[max(0, kept-largeCommunityOctets):kept]\""
   },
   {
     "rid": "RFC8092-3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc8092_large_community_egress_test.go::TestRFC8092WriteKeepsDistinctLargeCommunities",
     "unit-sha": "9f5abfd8c03f3c8a",
     "claim-sha": "e0d2fbbb6f73aa26",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_egress_normalize.go::normalizeTransmittedUpdate",
-    "producer-sha": "80cbb48b079cea46",
-    "break": "body of normalizeTransmittedUpdate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_egress_normalize.go::normalizeTransmittedUpdateAt",
+    "producer-sha": "c80393e83bb1e968",
+    "break": "line 151: \"if code ==\" -\u003e \"if code == attribute.AttrLargeCommunity \u0026\u0026 length \u003e largeCommunityOctets { copy(value[largeCommunityOctets:], value[:largeCommunityOctets]) }; if code ==\""
   },
   {
     "rid": "RFC8092-3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc8092_large_community_egress_test.go::TestRFC8092WriteRemovesRepeatedLargeCommunity",
     "unit-sha": "9eca25e3d493db03",
     "claim-sha": "188e85dc6357fef0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_egress_normalize.go::compactLargeCommunities",
     "producer-sha": "58352fa655e74593",
-    "break": "body of compactLargeCommunities replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 230: \"value[:kept]\" -\u003e \"value[max(0, kept-largeCommunityOctets):kept]\""
   },
   {
     "rid": "RFC8092-3-1",
