@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -343,7 +344,7 @@ func (h *conformanceHarness) Close() error {
 			cancel()
 		}
 		_ = h.mux.Close()
-		if err := h.engineEnd.Close(); err != nil && err != io.ErrClosedPipe {
+		if err := h.engineEnd.Close(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
 			h.closeErr = err
 		}
 		if h.started {

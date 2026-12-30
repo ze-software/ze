@@ -66,6 +66,7 @@ func (b *conformanceEPEBus) Emit(namespace, eventType string, payload any) (int,
 		for i := range batch.Entries {
 			entry := batch.Entries[i]
 			switch entry.Action {
+			case mplsfib.ActionUnspecified:
 			case mplsfib.ActionRemoveLabelSource:
 				clear(b.installed)
 			case mplsfib.ActionAdd:

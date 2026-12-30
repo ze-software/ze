@@ -109,12 +109,12 @@ func judgeSessionListenerCommit(origin sourceaccess.CommitOrigin, previous, cand
 	prevTree, err := treeFromLockoutMap(previous)
 	// refuse-by-default: guards sourceaccess.CheckCommitLockout -- an unreadable previous environment cannot prove this address was accepted before the commit, and a commit may be repairing it
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // unreadable previous environment cannot prove prior acceptance
 	}
 	before, err := resolveServiceListeners(serviceName, prevTree, in)
 	// refuse-by-default: guards sourceaccess.CheckCommitLockout -- when the previous listeners cannot resolve, the commit is allowed to proceed so the operator can repair the broken setting
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // unresolvable previous listeners permit repair commit
 	}
 
 	sessionInstance := normalizeSessionInstance(origin.NetworkInstance)

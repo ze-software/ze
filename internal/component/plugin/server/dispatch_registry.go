@@ -650,7 +650,7 @@ func classifyBoundUpdateRouteFailure(output *rpc.UpdateRouteOutput, destinationS
 	if output.Failure == "" {
 		return
 	}
-	cause := rpc.UpdateRouteFailureUnspecified
+	var cause rpc.UpdateRouteFailureCause
 	switch {
 	case errors.Is(dispatchErr, rpc.ErrTargetSessionRetired):
 		cause = rpc.UpdateRouteFailureTargetRetired

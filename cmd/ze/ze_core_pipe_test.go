@@ -5,8 +5,11 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/network"
 )
 
 func TestRunPipe(t *testing.T) {
@@ -36,6 +39,11 @@ func TestRunPipeUnknownOperator(t *testing.T) {
 }
 
 func TestRunPipeIntegerPrecision(t *testing.T) {
+	restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, _ string, _ uint16) ([]string, uint32, string, error) {
+		return nil, 0, "NOERROR", nil
+	}))
+	t.Cleanup(restore)
+
 	const row = `{"bytes":18446744073709551615,"packets":9007199254740993}`
 	const input = `{"rows":[` + row + `]}`
 	for _, chain := range []string{"json compact", "ndjson", "resolve | origin | json compact", "select bytes packets | json compact"} {

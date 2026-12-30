@@ -302,7 +302,7 @@ func inputReachableChains(chains []Chain, byName map[string]Chain) map[string]bo
 		}
 		for i := range ch.Terms {
 			for _, act := range ch.Terms[i].Actions {
-				target := ""
+				var target string
 				switch a := act.(type) {
 				case Jump:
 					target = a.Target

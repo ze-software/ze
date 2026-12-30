@@ -66,7 +66,7 @@ func TestRouteLeftAloneCrossesRPC(t *testing.T) {
 				require.Equal(t, tc.cause, output.FailureCause)
 				require.EqualValues(t, 1, output.Announced, "the earlier count crosses beside the cause")
 				for _, sentinel := range []error{rpc.ErrTargetSessionRetired, rpc.ErrExportFilterUnanswered, rpc.ErrRouteUnsettled, rpc.ErrRouteSourceEnded} {
-					require.Equal(t, sentinel == tc.named, errors.Is(err, sentinel), "%v", sentinel)
+					require.Equal(t, errors.Is(tc.named, sentinel), errors.Is(err, sentinel), "%v", sentinel)
 				}
 			})
 		}

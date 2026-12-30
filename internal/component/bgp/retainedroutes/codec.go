@@ -372,7 +372,7 @@ func (r *recordReader) prefix(fam family.Family) netip.Prefix {
 	if r.err != nil {
 		return netip.Prefix{}
 	}
-	octets := 0
+	var octets int
 	switch fam {
 	case family.IPv4Unicast:
 		octets = 4

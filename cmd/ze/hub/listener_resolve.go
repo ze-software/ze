@@ -212,7 +212,7 @@ func defaultListenerConflictProblem(serviceName, servicePath string, tree *zecon
 	schema, err := zeconfig.YANGSchema()
 	// refuse-by-default: guards reportStartBindFailure -- when schema lookup fails, reportStartBindFailure falls back to the generic bind-failure report
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // schema lookup failure falls back to generic bind-failure report
 	}
 	endpoints := zeconfig.CollectListenersWithDefaults(tree, schema)
 	targetService := listenerServiceNameForPath(servicePath)

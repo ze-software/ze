@@ -491,10 +491,11 @@ func TestStartReportsDefaultListenerConflict(t *testing.T) {
 			t.Cleanup(resetServicesNotStarted)
 
 			// Trigger a real OS bind failure so the wrapped error is authentic.
-			holder, err := net.Listen("tcp", "127.0.0.1:0")
+			var lc net.ListenConfig
+			holder, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = holder.Close() })
-			_, bindErr := net.Listen("tcp", holder.Addr().String())
+			_, bindErr := lc.Listen(t.Context(), "tcp", holder.Addr().String())
 			require.Error(t, bindErr)
 
 			var logBuf bytes.Buffer
@@ -504,7 +505,8 @@ func TestStartReportsDefaultListenerConflict(t *testing.T) {
 			reportStartBindFailure(log, &consoleBuf, tc.serviceName, tc.servicePath, tc.tree(), bindErr)
 
 			// The holder socket (simulating the other service) stays open and serving.
-			conn, dialErr := net.Dial("tcp", holder.Addr().String())
+			var dialer net.Dialer
+			conn, dialErr := dialer.DialContext(t.Context(), "tcp", holder.Addr().String())
 			require.NoError(t, dialErr)
 			_ = conn.Close()
 
