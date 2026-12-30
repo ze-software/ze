@@ -1,28 +1,28 @@
 {
   "code": {
-    "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced": "aa4e42cd2702861e",
+    "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced": "bb19a07ac27276d6",
     "internal/component/bgp/reactor/session_negotiate.go::prepareNegotiation": "677fd4798e92618c",
     "internal/component/bgp/reactor/session_negotiate.go::publishNegotiation": "e6a9a73a74b152b8",
     "internal/component/bgp/reactor/session_read.go::readFrame": "2b36b79775769a16",
-    "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a"
+    "internal/core/bgp/capability/negotiated.go::Negotiate": "dbfa01fbe8c0e351"
   },
-  "note": "Independent re-judgment 2026-12-23 at d16a540bd9 against RFC 8654 Section 5 (\"A BGP speaker that has the ability to use BGP Extended Messages but has not advertised the BGP Extended Message Capability, presumably due to configuration, MUST NOT accept a BGP Extended Message.\"). Since the last judgment 932fd85581 moved the failed-header-read path of Session.readFrame into Session.headerReadFailed. That path runs only when no header was read, so it decides nothing about a Length. The check itself is unchanged: readFrame still calls Header.ValidateLengthWithMax(s.extendedMessage) before it reads the body, sends NOTIFICATION 1/2 with the refused Length and closes, and readAndProcessCoalesced does the same. TestRFC8654ReceiveLimitFollowsLocalOPEN drives real OPENs through both readers at Length 4096, 4097 and 65535 for each side's advertisement: without a local capability 6 the two larger ones must give NOTIFICATION 1/2 and no dispatch, with it they must be dispatched whole. Removing or loosening the check fails it. The tagged units are unchanged at that commit. Judged on committed source: uncommitted edits to capability.Negotiate and readAndProcessCoalesced were in the working tree and are not covered.",
+  "note": "Independent rejudgment against RFC 8654 Section 5 (a speaker capable of Extended Messages that has not advertised cap 6 MUST NOT accept an Extended Message). Producers wire ExtendedMessageRecv strictly from localExtMsg in capability.Negotiate and publish s.extendedMessage=negotiated.ExtendedMessageRecv in publishNegotiation; both readFrame and readAndProcessCoalesced call hdr.ValidateLengthWithMax(s.extendedMessage) before reading the body and send NOTIFICATION 1/2 with the offending 2-octet Length and close on failure (refactoring header read errors into headerReadFailed does not affect length checks). TestRFC8654ReceiveLimitFollowsLocalOPEN drives all four local/peer real-OPEN combinations through both readers at lengths 4096, 4097, and 65535: without local cap 6 (including when peer advertises cap 6), 4097 and 65535 yield exact NOTIFICATION 1/2 and zero dispatch while 4096 is accepted; with local cap 6, all three are dispatched intact. TestValidateLengthWithMax pins the header check directly, and FRR interop checks checkExtendedRemoteOnlyRejectFRR and checkExtendedNeitherRejectFRR verify exact 23-byte NOTIFICATION 1/2 and FRR teardown on real >4096 FRR UPDATEs.",
   "requirement_sha": "2f0a7ba066004af5",
   "tests": {
-    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "4eb31663a97bb3a8",
-    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax#2": "4eb31663a97bb3a8",
+    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "7784bc4562b2a019",
+    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax#2": "7784bc4562b2a019",
     "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN": "d8443b8267e33c7a",
     "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN#2": "d8443b8267e33c7a",
-    "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedNeitherRejectFRR": "e385d68f3d8d0839",
-    "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedRemoteOnlyRejectFRR": "e385d68f3d8d0839"
+    "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedNeitherRejectFRR": "eb1153cfb6050611",
+    "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedRemoteOnlyRejectFRR": "eb1153cfb6050611"
   },
   "units": {
-    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "6d34dfe53245e5aa",
-    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax#2": "6d34dfe53245e5aa",
+    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "25ee6365f30afb88",
+    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax#2": "25ee6365f30afb88",
     "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN": "ab3b52786c444c8e",
     "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN#2": "ab3b52786c444c8e",
-    "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedNeitherRejectFRR": "e1e5fe0498917f8a",
-    "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedRemoteOnlyRejectFRR": "657d68f1b6172280"
+    "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedNeitherRejectFRR": "96faf02079c31576",
+    "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedRemoteOnlyRejectFRR": "0c3c746246662542"
   },
   "verdict": "enforced"
 }

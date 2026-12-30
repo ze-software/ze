@@ -1,11 +1,11 @@
 {
-  "note": "Independent rejudgment against both paragraphs of full RFC 8654 Section 6 (19..4096 baseline; 65,535 raised ceiling for all messages except OPEN and KEEPALIVE when the receiver advertised Extended Message Capability; RFC 4271 Section 6.1 Bad Message Length error otherwise) after adding TestBuildOpenRefusesOver4096. All 6 tagged test functions (12 tags) and their producers were read. Receive-side bounds are proven by Header.ValidateLengthWithMax (TestValidateLengthWithMax and TestRFC8654LengthBoundsPerTypeAndCapability cover per-type minimums, 0/18 rejection, 4096/4097 non-extended boundaries, 65535 extended acceptance for UPDATE/NOTIFICATION/ROUTE-REFRESH, OPEN 4097/65535 rejection even with extended, KEEPALIVE 20 rejection, and exact Message Header Error / Bad Message Length with erroneous 2-byte Length Data), directional negotiation in capability.Negotiate (TestRFC8654ExtendedMessageDirections checks all four asymmetric/symmetric combinations), and both single and coalesced session readers over real OPEN exchanges (TestRFC8654ReceiveLimitFollowsLocalOPEN at 4096/4097/65535 with complete payload equality or exact 1/2 NOTIFICATION and zero dispatch; TestRFC8654AnnouncementAccumulation through exact 65535 vs 4096 batches). Newly tagged TestBuildOpenRefusesOver4096 adds genuine positive/negative outbound OPEN proof at the exact 4096/4097 boundary through buildOpenMessage, Session.sendOpen, and ValidatePeerOpenSize: exact 4096 builds and writes 4096 bytes while 4097 returns ErrOpenTooLarge with zero wire bytes and nil proposal. All clauses and both polarities are enforced.",
+  "note": "Independent rejudgment against both paragraphs of RFC 8654 Section 6 (Length 19..4096 baseline; 65535 for all messages except OPEN and KEEPALIVE when the receiver advertised cap 6; RFC 4271 Section 6.1 Bad Message Length error otherwise). All 6 tagged test functions carry distinct positive and negative polarities and cover every clause: TestRFC8654LengthBoundsPerTypeAndCapability and TestValidateLengthWithMax enforce 0/18 rejection across all 5 types in both states, per-type minimums, 4096/4097 baseline bounds, 65535 extended acceptance for UPDATE/NOTIFICATION/ROUTE-REFRESH, OPEN 4097/65535 and KEEPALIVE 20 rejection, and exact NOTIFICATION 1/2 with the 2-byte erroneous Length in Data; TestRFC8654ExtendedMessageDirections verifies all four local/remote negotiation directions in capability.Negotiate; TestRFC8654ReceiveLimitFollowsLocalOPEN and TestRFC8654AnnouncementAccumulation verify both single and coalesced session readers enforce exact 4096 vs 65535 receive and batch bounds strictly from local OPEN advertisement; TestBuildOpenRefusesOver4096 enforces the exact 4096/4097 outbound OPEN ceiling.",
   "requirement_sha": "e3cfe43c3eb21f36",
   "tests": {
-    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "4eb31663a97bb3a8",
-    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax#2": "4eb31663a97bb3a8",
-    "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability": "d650224808e8093a",
-    "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability#2": "d650224808e8093a",
+    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "7784bc4562b2a019",
+    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax#2": "7784bc4562b2a019",
+    "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability": "af865d4b6269ded2",
+    "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability#2": "af865d4b6269ded2",
     "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654AnnouncementAccumulation": "d8443b8267e33c7a",
     "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654AnnouncementAccumulation#2": "d8443b8267e33c7a",
     "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN": "d8443b8267e33c7a",
@@ -16,10 +16,10 @@
     "internal/core/bgp/capability/rfc8654_extended_message_test.go::TestRFC8654ExtendedMessageDirections#2": "da88a8cf44ddeea0"
   },
   "units": {
-    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "6d34dfe53245e5aa",
-    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax#2": "6d34dfe53245e5aa",
-    "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability": "9488e67e26c6b5cf",
-    "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability#2": "9488e67e26c6b5cf",
+    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "25ee6365f30afb88",
+    "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax#2": "25ee6365f30afb88",
+    "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability": "35439746b44c781c",
+    "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability#2": "35439746b44c781c",
     "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654AnnouncementAccumulation": "0f2cc0bc870eee92",
     "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654AnnouncementAccumulation#2": "0f2cc0bc870eee92",
     "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN": "ab3b52786c444c8e",
