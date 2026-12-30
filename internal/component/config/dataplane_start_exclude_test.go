@@ -26,16 +26,9 @@ const startExcludeTestSchemaYANG = `module ze-test-dataplane-start-exclude-conf 
     import ze-hub-conf { prefix hub; }
     import ze-fib-conf { prefix fib; }
     import ze-iface-conf { prefix iface; }
+    import ze-firewall-conf { prefix fw; }
 
-    container firewall {
-        leaf backend {
-            type string;
-            default "kernel";
-        }
-        list table {
-            key "name";
-            leaf name { type string; }
-        }
+    augment "/fw:firewall" {
         container flowtable {
             ze:backend "kernel";
             leaf name { type string; }
@@ -223,6 +216,7 @@ interface {
 }
 firewall {
 	table wan {
+		family inet;
 	}
 }
 `

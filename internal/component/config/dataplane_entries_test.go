@@ -23,6 +23,7 @@ const instanceVerdictTestYANG = `module ze-test-dataplane-entries-conf {
 
     import ze-extensions { prefix ze; }
     import ze-network-instance-conf { prefix network-instance; }
+    import ze-firewall-conf { prefix fw; }
 
     grouping ipsec-block {
         container vpn {
@@ -34,11 +35,7 @@ const instanceVerdictTestYANG = `module ze-test-dataplane-entries-conf {
 
     uses ipsec-block;
 
-    container firewall {
-        leaf backend {
-            type string;
-            default "kernel";
-        }
+    augment "/fw:firewall" {
         container flowtable {
             ze:backend "kernel";
             leaf name { type string; }

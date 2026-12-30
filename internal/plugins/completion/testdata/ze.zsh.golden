@@ -23,6 +23,7 @@ _ze() {
         'sysctl:Kernel sysctl helpers'
         'tacacs:TACACS+ client helpers'
         'thanks:List the third-party works Ze is built on, with their licences'
+        'vpp:Verify and run or unpack the bundled VPP runtime'
     )
 
     _arguments -C \

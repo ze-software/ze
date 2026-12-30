@@ -855,6 +855,7 @@ func validateCoAShaperMode(sub *subscriber.Session, change *coaChange) uint32 {
 	}
 	cmd, err := rateOwnerCommand(sub)
 	if err != nil {
+		// refuse-by-default: guards confirmCoA -- confirmCoA calls rateOwnerCommand on every rate change and refuses an invalid rate owner with ErrorCauseResourcesUnavailable (506) while recording CoA health
 		return 0
 	}
 	if cmd == "request pppoe rate" && change.shaperMode != coreshaper.ModePolicer {

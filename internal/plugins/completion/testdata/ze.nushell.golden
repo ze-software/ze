@@ -24,6 +24,7 @@ def "nu-complete ze commands" [] {
         { value: "sysctl ", description: "Kernel sysctl helpers" }
         { value: "tacacs ", description: "TACACS+ client helpers" }
         { value: "thanks ", description: "List the third-party works Ze is built on, with their licences" }
+        { value: "vpp ", description: "Verify and run or unpack the bundled VPP runtime" }
     ]
 }
 

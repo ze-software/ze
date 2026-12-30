@@ -258,12 +258,6 @@ const verdictTestSchemaYANG = `module ze-test-dataplane-verdict-conf {
     yang-version 1.1;
     namespace "urn:ze:test:dataplane-verdict";
     prefix dv;
-    container firewall {
-        leaf backend {
-            type string;
-            default "kernel";
-        }
-    }
     container vpn {
         container ipsec {
             leaf enabled {

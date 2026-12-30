@@ -291,6 +291,8 @@ var notACommandRegistrar = map[string]string{
 	// The tail judgment reads these two for every command.
 	"RegisterModifierClaimSource": "installs the source the tail judgment reads modifier groups from, for every command",
 	"RegisterValueKind":           "records a kind of argument value and its check, which names no command path",
+	"RegisterInstanceCommand":     "records network-instance support metadata for command paths another registrar declared",
+	"RegisterNetworkInstances":    "installs the singleton network-instance lookup callback without declaring a command",
 }
 
 // VALIDATES: commandRegistrars names every exported registrar of each

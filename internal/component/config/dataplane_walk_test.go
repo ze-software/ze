@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/test/yangtest"
@@ -22,6 +23,10 @@ import (
 
 func registerRealYANGModuleForTest(t *testing.T, moduleFile, relPath string) {
 	t.Helper()
+	moduleName := strings.TrimSuffix(moduleFile, ".yang")
+	if _, alreadyRegistered := yang.ModuleRegistrar(moduleName); alreadyRegistered {
+		return
+	}
 	raw, err := os.ReadFile(filepath.Clean(relPath))
 	if err != nil {
 		t.Fatalf("read %s: %v", relPath, err)
@@ -337,9 +342,10 @@ func TestBackendWalkVRRPAndDoctor(t *testing.T) {
 	isolateRegistry(t)
 	registerTestSelectors(t, []string{"kernel", "vpp"}, nil, nil)
 
-	vppWithGroup := `interface {
+	vppWithVethGroup := `interface {
     backend vpp;
-    ethernet eth0 {
+    veth veth0 {
+        peer veth1;
         unit 0 {
             ipv4 {
                 vrrp {
@@ -353,17 +359,17 @@ func TestBackendWalkVRRPAndDoctor(t *testing.T) {
     }
 }
 `
-	_, loadErr := LoadConfig(vppWithGroup, "test.conf", nil)
+	_, loadErr := LoadConfig(vppWithVethGroup, "test.conf", nil)
 	if loadErr == nil {
-		t.Fatal("vpp backend with a VRRP group must be rejected")
+		t.Fatal("vpp backend with a VRRP group on kernel-only veth must be rejected")
 	}
-	for _, want := range []string{"/interface/ethernet/eth0/unit/0/ipv4/vrrp", "backend", `"vpp"`, "supported: kernel", "set interface backend kernel"} {
+	for _, want := range []string{"/interface/veth/veth0", "backend", `"vpp"`, "supported: kernel", "set interface backend kernel"} {
 		if !strings.Contains(loadErr.Error(), want) {
 			t.Errorf("VRRP refusal missing %q:\n%s", want, loadErr)
 		}
 	}
 
-	vppTree := mustParsePluginVerifyConfig(t, vppWithGroup)
+	vppTree := mustParsePluginVerifyConfig(t, vppWithVethGroup)
 	verifyErrs := VerifyPluginConfig(vppTree)
 	if len(verifyErrs) != 1 {
 		t.Fatalf("VerifyPluginConfig errors = %v, want 1", verifyErrs)
@@ -381,6 +387,35 @@ func TestBackendWalkVRRPAndDoctor(t *testing.T) {
 	}
 	if !strings.Contains(diags[0].Message, "backend") {
 		t.Errorf("doctor message must name backend: %q", diags[0].Message)
+	}
+
+	// vpp + VRRP group on ethernet -> accepted by the ze:backend walk because
+	// ze-vrrp-conf inherits ethernet's backend gate (kernel and vpp).
+	vppWithEthernetGroup := `interface {
+    backend vpp;
+    ethernet eth0 {
+        unit 0 {
+            ipv4 {
+                vrrp {
+                    group any {
+                        vrid 10;
+                        virtual-address [ 192.0.2.1 ];
+                    }
+                }
+            }
+        }
+    }
+}
+`
+	if _, err := LoadConfig(vppWithEthernetGroup, "test.conf", nil); err != nil {
+		t.Fatalf("vpp backend with a VRRP group on ethernet must be accepted by backend walk: %v", err)
+	}
+	ethTree := mustParsePluginVerifyConfig(t, vppWithEthernetGroup)
+	if errs := VerifyPluginConfig(ethTree); len(errs) != 0 {
+		t.Errorf("VerifyPluginConfig errors for vpp ethernet VRRP = %v, want 0", errs)
+	}
+	if ds := checkDataPlaneCompatibility(diagnostic.DoctorCheckContext{Tree: ethTree}); len(ds) != 0 {
+		t.Errorf("doctor diagnostics for vpp ethernet VRRP = %+v, want 0", ds)
 	}
 
 	// vpp + zero VRRP groups -> accepted (idle).
