@@ -77,8 +77,10 @@ func (e *Editor) implicitCreation(guard storage.WriteGuard, changeMeta *config.M
 	return e.creationRecord(changeMeta, ops, next, tokens)
 }
 
-// creationRecord answers the record of the entry at tokens, which the caller
-// found to need one, and its index in ops. next gives its owner.
+// creationRecord answers the record of the node at tokens, which the caller
+// found to need one, and its index in ops. next gives its owner. The record says
+// whose the node was (pendingEntryBase), or else what the entries around it were
+// (changeBase), so a commit can ask about it (typedChanges).
 func (e *Editor) creationRecord(changeMeta *config.MetaTree, ops []config.StructuralOp, next config.StructuralOp, tokens config.EditTokens) (*config.StructuralOp, int, error) {
 	entry, err := config.ResolveEditPath(e.schema, tokens.String())
 	if err != nil {
@@ -88,9 +90,15 @@ func (e *Editor) creationRecord(changeMeta *config.MetaTree, ops []config.Struct
 	if err != nil {
 		return nil, 0, err
 	}
-	base, err := e.changeBase(tokens, e.shownEntries(tokens), changeMeta, ops)
+	base, err := e.pendingEntryBase(tokens, changeMeta, ops)
 	if err != nil {
 		return nil, 0, err
+	}
+	if base.IsZero() {
+		base, err = e.changeBase(tokens, e.shownEntries(tokens), changeMeta, ops)
+		if err != nil {
+			return nil, 0, err
+		}
 	}
 	return &config.StructuralOp{
 		Type:       config.StructuralOpCreateEntry,
@@ -102,6 +110,41 @@ func (e *Editor) creationRecord(changeMeta *config.MetaTree, ops []config.Struct
 		Implied:    true,
 		Base:       base,
 	}, at, nil
+}
+
+// pendingEntryBase answers the mark of the list entry that tokens name when only
+// another session's pending change makes it, and nothing otherwise, also for a node
+// that is no list entry. changeBase judges the entries around tokens alone. A digest
+// is no answer here: the text can hold an entry of that name that the session
+// deleted and set again.
+func (e *Editor) pendingEntryBase(tokens config.EditTokens, changeMeta *config.MetaTree, ops []config.StructuralOp) (config.ChangeBase, error) {
+	if e.viewScope.isolatesSession() {
+		return config.ChangeBase{}, nil // It shows no change of another session.
+	}
+	_, isEntry, err := config.WalkListEntryPath(e.schema, tokens)
+	if err != nil {
+		return config.ChangeBase{}, err
+	}
+	// refuse-by-default: guards creationRecord -- no mark here sends it to changeBase
+	if !isEntry {
+		return config.ChangeBase{}, nil
+	}
+	if walkPath(e.tree, e.schema, tokens) == nil {
+		return config.ChangeBase{}, nil
+	}
+	opened, err := e.openedText()
+	if err != nil {
+		return config.ChangeBase{}, err
+	}
+	base, err := e.entryBase(&opened, tokens, true, changeMeta, ops)
+	if err != nil {
+		return config.ChangeBase{}, err
+	}
+	// refuse-by-default: guards creationRecord -- no mark here sends it to changeBase
+	if _, pending := base.PendingList(); !pending {
+		return config.ChangeBase{}, nil
+	}
+	return base, nil
 }
 
 // recordImplicitContainer answers ops with a creation record for the node at path,

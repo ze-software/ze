@@ -839,7 +839,12 @@ entries around it, from the innermost out:
    entry any more: the session deleted what it had set there, and the empty entry is
    still on its screen. The entry around it is judged next.
 
-A change with no entry left to judge has no mark. The web editor shows no other
+A change with no entry left to judge has no mark. A `create-source` line of an entry
+is judged for that entry as well, by rule 2 alone: when only a colleague's pending
+change makes the entry, the mark names its list. A digest says nothing there, because
+the text can hold an entry of that name that the session deleted and set again.
+
+The web editor shows no other
 session's changes, so it never records `^pending:`.
 
 A save, a resume and a rename keep the mark, and so does typing again over a
@@ -850,6 +855,7 @@ the marks ("When the configuration moved under a change", below), and the digest
 of a setting also where the target of an activation is not there (the start of
 this page).
 <!-- source: internal/component/cli/editor_change_base.go -- changeBase, settingBase, deletionBase, sessionMakes, shownEntries -->
+<!-- source: internal/component/cli/editor_implicit_create.go -- creationRecord, pendingEntryBase -->
 <!-- source: internal/component/cli/editor_draft.go -- copyPendingListEntry -->
 <!-- source: internal/component/cli/editor_resume.go -- resume -->
 <!-- test: internal/component/cli/editor_change_base_test.go TestDeletionDigestEveryRecorder, TestChangeBaseColleagueEntry, TestChangeBaseOwnEntry, TestChangeBaseLasts -->
@@ -1264,6 +1270,7 @@ new and an edit that reads the committed configuration give the same one. Then t
 | a change of yours that no longer fits the committed configuration (STALE) | names the change | does not pass it |
 | an entry, container or list that you delete was committed again or changed since (STALE) | names who committed it, where the text does, and lists the difference | deletes it |
 | an entry you set something in was removed from the configuration (STALE) | lists everything you set in it | publishes the entry with that only |
+| an entry in which only a creation that Ze recorded for you is left, a `create-source` line, was removed, or is or was only a colleague's pending change (STALE or LIVE) | says that your commit would publish it with no settings | publishes the entry with no settings. The colleague's changes stay pending, except a setting that you deleted |
 | an entry you set something in is only a colleague's pending change (LIVE), or was one and is not committed (STALE) | names the colleague, and lists everything you set in it | publishes the entry with that only. The colleague's changes stay pending, except a setting that both of you set |
 | an entry you moved has another place than when you typed the move, or Ze cannot tell (STALE) | shows the insert as typed and both places | applies your insert |
 | a resume joined your deletion or rename of an entry with a setting of another session in it (LIVE) | lists the setting | publishes the entry with that only |
@@ -1316,7 +1323,7 @@ shows it as the answer of `save`, in its terminal and with the button.
 
 ### When the configuration moved under a change
 
-The last five rows compare the marks of the session's own changes with the
+The last six rows compare the marks of the session's own changes with the
 committed configuration, read as the older texts are and before any migration.
 
 - **A deletion.** With the digest of the committed text, nothing is asked. Otherwise
@@ -1332,10 +1339,22 @@ committed configuration, read as the older texts are and before any migration.
   about a rename, a copy or a contested setting finds the same entry, the two are
   one question.
 - **An inserted leaf-list member.** It is judged by its mark as a setting is, and the
-  question lists it as one. A `create-source` line is not listed, because nobody typed
-  it. When nothing makes the container of its list any more, the insert does not fit,
+  question lists it as one. When nothing makes the container of its list any more, the insert does not fit,
   and that is the only question about it. A deactivation or an activation of a member
   makes no entry: alone in a removed one it does not fit.
+- **A creation that Ze recorded.** A `create-source` line with a mark is judged after
+  every setting, creation and member above, so one of those words the question about an
+  entry that has both. With `^pending:`, the entry that the line itself makes is judged
+  too. The question never lists the line, because nobody typed it. It waits while the
+  commit asks about something else of yours in the entry: an insert that does not fit,
+  or a setting whose committed value is gone. The next commit asks about what is left.
+  The `discard` of the entry takes your copies of it as well, and the question says so.
+  A copy made before you renamed the entry stays, and the next commit asks about its
+  source.
+  A forced commit publishes the entry although nothing is in it: the committed text has
+  no line for a leaf-list whose last member went, so the entry gets a line of its own.
+  <!-- source: internal/component/cli/editor_commit.go -- deletionsOfLists -->
+  <!-- test: internal/component/cli/editor_implied_creation_test.go TestImpliedCreationForcedPerDeletion, TestLastMemberDeletedLeavesNoRecord -->
 - **A joined setting.** A `# ze-joined` line, while the session still has the setting
   and what removes its entry. The fix names a `discard` for each setting, because a
   discard of the entry would take the deletion or the rename as well.
@@ -1366,6 +1385,9 @@ None of these questions adds a pair of changes for a forced commit to take.
 <!-- source: internal/component/cli/editor_commit_pending.go -- askPending, colleaguesWith, joinMoves, takeContested -->
 <!-- source: internal/component/cli/editor_commit_joined.go -- askJoined, dropMeantSettings, dropSpentSettings -->
 <!-- test: internal/component/cli/editor_commit_stale_test.go TestDeletionComparedWithHistory, TestSettingInRemovedEntry, TestInsertInRemovedEntry, TestJoinedSettingAsks -->
+<!-- test: internal/component/cli/editor_implied_creation_test.go TestImpliedCreationOfCopySource, TestImpliedCreationOfMovedEntry, TestImpliedCreationBesideContestedDeletion, TestImpliedCreationOfDeletedMember, TestImpliedCreationBesideUnfittingInsert, TestImpliedCreationInRemovedGroup -->
+<!-- test: test/editor/session/implied-creation-copy.et -->
+<!-- test: test/editor/session/implied-creation-member.et -->
 <!-- source: internal/component/cli/editor_commit_candidate.go -- CommitCandidate -->
 <!-- source: internal/component/cli/editor_saved_content.go -- SavedDraftConfiguration -->
 <!-- test: internal/component/cli/editor_commit_unfinished_check_test.go TestCommitAsksBeforeItValidates -->

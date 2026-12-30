@@ -1,0 +1,44 @@
+# Test: a member inserted in a colleague's pending group and deleted again publishes nothing
+# QUESTION: marie saves a new group. Thomas inserts a community in it and deletes
+#           it again. Does his commit publish her group without her setting? A unit
+#           test drives one editor; this needs two people who type.
+# VALIDATES: the committed file does not have the group after `commit now`, and
+#            marie's setting is still in the shared draft
+# PREVENTS: a colleague's group committed empty by somebody who has nothing in it
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=30s
+option=reload:mode=success
+
+session=marie:user=marie,origin=ssh
+input=type:text=set bgp group fresh session asn remote 65010
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set bgp group fresh session asn remote 65010
+
+session=thomas:user=thomas,origin=ssh
+input=type:text=insert bgp group fresh session community send standard first
+input=enter
+expect=error:none
+input=type:text=delete bgp group fresh session community send standard
+input=enter
+expect=error:none
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf:contains=router-id 1.2.3.4
+expect=key:path=file/active/test.conf:not-contains=group fresh
+expect=key:path=file/active/test.conf.draft:contains=set bgp group fresh session asn remote 65010
+expect=status:contains=commit blocked: 1 conflict(s)
+expect=viewport:contains=bgp group fresh is a pending change of marie
+expect=viewport:contains=publishes bgp group fresh with no settings

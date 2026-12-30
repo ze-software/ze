@@ -14,7 +14,8 @@ import (
 )
 
 // askPending asks about entry, which was only a pending change of another session
-// when this one set settings in it, and which is not committed.
+// when this one set settings in it, and which is not committed. Without settings,
+// only a creation that Ze recorded for this session is left there.
 func (c *ownChanges) askPending(entry *missingEntry, settings []config.PendingChange) error {
 	name := entry.present.String()
 	sessions, touched, err := c.colleaguesWith(entry.committed)
@@ -29,7 +30,10 @@ func (c *ownChanges) askPending(entry *missingEntry, settings []config.PendingCh
 		} else {
 			problem.Str(name).Str(" was another user's pending change when you typed, and it is not in the configuration")
 		}
-		question := c.settingsQuestion(ConflictStale, entry.present, settings, problem.String())
+		question, err := c.settingsQuestion(ConflictStale, entry.present, settings, problem.String())
+		if err != nil {
+			return err
+		}
 		question.noticed = true
 		c.asked.own = append(c.asked.own, question)
 		return nil
@@ -39,8 +43,12 @@ func (c *ownChanges) askPending(entry *missingEntry, settings []config.PendingCh
 	for _, session := range sessions {
 		users = append(users, sessionUser(session))
 	}
+	alone := "with your settings alone"
+	if len(settings) == 0 {
+		alone = "with no settings"
+	}
 	why := problem.Str(name).Str(" is a pending change of ").Str(c.editor.names(users)).
-		Str(", and your commit would publish it with your settings alone, before theirs").String()
+		Str(", and your commit would publish it ").Str(alone).Str(", before theirs").String()
 	joined, err := c.joinMoves(entry, settings, sessions, why)
 	if err != nil {
 		return err
@@ -48,19 +56,32 @@ func (c *ownChanges) askPending(entry *missingEntry, settings []config.PendingCh
 	if joined {
 		return nil
 	}
-	contested, err := c.takeContested(entry, sessions)
+	pairs, err := c.takeContested(entry, sessions)
 	if err != nil {
 		return err
 	}
 	problem.Str(why)
-	for i := range contested {
-		problem.Str(". You both set ").Str(contested[i].Path).Str(", to different values")
+	contested := make([]config.PendingChange, 0, len(pairs))
+	for i := range pairs {
+		contested = append(contested, pairs[i].other)
+		if pairs[i].mine.Kind == config.PendingChangeDelete {
+			problem.Str(". You deleted ").Str(pairs[i].other.Path).Str(", which they set")
+			continue
+		}
+		problem.Str(". You both set ").Str(pairs[i].other.Path).Str(", to different values")
 	}
-	question := c.settingsQuestion(ConflictLive, entry.present, slices.Concat(settings, contested), problem.String())
+	question, err := c.settingsQuestion(ConflictLive, entry.present, slices.Concat(settings, contested), problem.String())
+	if err != nil {
+		return err
+	}
 	question.conflict.OtherUser, question.noticed = c.editor.names(users[:1]), true
 	if len(contested) != 0 {
 		var forced textbuf.Buffer
-		forced.Str("publishes ").Str(name).Str(" with your settings only and discards theirs to ")
+		mine := " with your settings only"
+		if len(settings) == 0 {
+			mine = " with no settings"
+		}
+		forced.Str("publishes ").Str(name).Str(mine).Str(" and discards theirs to ")
 		for i := range contested {
 			if i > 0 {
 				forced.Str(", ")
@@ -68,7 +89,16 @@ func (c *ownChanges) askPending(entry *missingEntry, settings []config.PendingCh
 			forced.Str(contested[i].Path)
 		}
 		question.forced, question.dropped = forced.String(), "drops yours"
-		if len(settings) == 1 {
+		switch len(settings) {
+		case 0:
+			// Its one listed change is theirs, and a discard of that path would leave
+			// the creation.
+			question.discard = name
+			question.dropped, err = c.droppedWith(entry.present)
+			if err != nil {
+				return err
+			}
+		case 1:
 			question.discard = discardPathOf(settings[0])
 		}
 	}
@@ -165,10 +195,9 @@ func (c *ownChanges) joinMoves(entry *missingEntry, settings []config.PendingCha
 }
 
 // takeContested takes out each question about a setting in entry that this session
-// and one of sessions changed differently, and answers the changes of the other
-// side. A forced commit still drops them (commitQuestions.overlaps).
-func (c *ownChanges) takeContested(entry *missingEntry, sessions []string) ([]config.PendingChange, error) {
-	var contested []config.PendingChange
+// and one of sessions changed differently, and answers the changes of both. A forced commit still drops them (commitQuestions.overlaps).
+func (c *ownChanges) takeContested(entry *missingEntry, sessions []string) ([]liveOverlap, error) {
+	var contested []liveOverlap
 	kept := make([]liveQuestion, 0, len(c.asked.live))
 	for i := range c.asked.live {
 		met := c.asked.live[i].met
@@ -184,7 +213,7 @@ func (c *ownChanges) takeContested(entry *missingEntry, sessions []string) ([]co
 			}
 		}
 		if inside {
-			contested = append(contested, met.pairs[0].other)
+			contested = append(contested, met.pairs[0])
 			continue
 		}
 		kept = append(kept, c.asked.live[i])

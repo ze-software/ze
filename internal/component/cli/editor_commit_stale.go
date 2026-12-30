@@ -403,16 +403,19 @@ func (c *ownChanges) list(changes []config.PendingChange, problem *textbuf.Buffe
 // typedChange is one change that puts something in an entry. from is the first
 // operation that ran after it was recorded: a creation keeps the names of its
 // time. A setting and an inserted member have those of now, because a rename
-// gives them the new one.
+// gives them the new one. implied marks a creation that Ze recorded by itself: it
+// puts nothing in the entry, but the commit runs it and publishes the entry.
 type typedChange struct {
-	path []string
-	base config.ChangeBase
-	from int
+	path    []string
+	base    config.ChangeBase
+	from    int
+	implied bool
 }
 
-// missingEntry is an entry that the session sets something in and that is not in
-// the committed configuration. present is its name now, and committed the one
-// before the renames of the session. recorded is the name in change.
+// missingEntry is an entry that the session sets something in, or that Ze recorded a
+// creation in for it, and that is not in the committed configuration. present is its
+// name now, and committed the one before the renames of the session. recorded is the
+// name in change.
 type missingEntry struct {
 	change    *typedChange
 	recorded  []string
@@ -423,10 +426,14 @@ type missingEntry struct {
 // typedChanges answers the changes that say that somebody else made an entry
 // around them. A change without a mark was typed in an entry of the session, or
 // it has a previous value, which the commit compares (entryStaleConflicts). A
-// deletion and a toggle make no entry. An implied creation is there for another
-// change, which has the mark as well.
+// deletion and a toggle make no entry.
+//
+// The implied creations come last. The change that one was recorded for has the mark
+// as well, and then words the question. But that change can be a deletion, or be gone,
+// and the commit still runs the creation.
 func (c *ownChanges) typedChanges() ([]typedChange, error) {
 	typed := make([]typedChange, 0, len(c.entries))
+	var implied []typedChange
 	for i := range c.entries {
 		line := &c.entries[i].Entry
 		if line.Value == "" {
@@ -439,9 +446,6 @@ func (c *ownChanges) typedChanges() ([]typedChange, error) {
 	}
 	for i := range c.ops {
 		op := &c.ops[i]
-		if op.Implied {
-			continue
-		}
 		if op.Base.IsZero() {
 			continue
 		}
@@ -458,9 +462,14 @@ func (c *ownChanges) typedChanges() ([]typedChange, error) {
 		if err != nil {
 			return nil, err
 		}
-		typed = append(typed, typedChange{path: path, base: op.Base, from: from})
+		change := typedChange{path: path, base: op.Base, from: from, implied: op.Implied}
+		if op.Implied {
+			implied = append(implied, change)
+			continue
+		}
+		typed = append(typed, change)
 	}
-	return typed, nil
+	return append(typed, implied...), nil
 }
 
 // lacksContainer reports whether the commit already asks about insert because
@@ -475,7 +484,9 @@ func (c *ownChanges) lacksContainer(insert *config.StructuralOp) bool {
 
 // askMissingEntries asks about each entry that somebody else made, that the
 // session sets something in, and that the configuration does not hold: the commit
-// would publish it with those settings alone. Each entry is one question.
+// would publish it with those settings alone, or with none where only an implied
+// creation is left. Each entry is one question. An implied creation adds none to an
+// entry that the commit asks about for another change (askedInside).
 func (c *ownChanges) askMissingEntries() error {
 	typed, err := c.typedChanges()
 	if err != nil {
@@ -494,6 +505,15 @@ func (c *ownChanges) askMissingEntries() error {
 		if asked[name] {
 			continue
 		}
+		if typed[i].implied {
+			inside, err := c.askedInside(missing.present)
+			if err != nil {
+				return err
+			}
+			if inside {
+				continue
+			}
+		}
 		asked[name] = true
 		if err := c.askMissing(missing); err != nil {
 			return err
@@ -502,11 +522,56 @@ func (c *ownChanges) askMissingEntries() error {
 	return nil
 }
 
+// askedInside reports whether the commit asks already about a change of the session
+// in entry: an insert that does not fit, or a setting whose committed value is gone.
+// Once the operator has answered that, the next commit asks about entry.
+func (c *ownChanges) askedInside(entry []string) (bool, error) {
+	for i := range c.ops {
+		op := &c.ops[i]
+		if op.Type != config.StructuralOpInsertMember {
+			continue
+		}
+		if !c.lacksContainer(op) {
+			continue
+		}
+		path, err := c.editor.recordedAddress(op, "")
+		if err != nil {
+			return false, err
+		}
+		inside, err := c.editor.addressCovers(entry, path)
+		if err != nil {
+			return false, err
+		}
+		if inside {
+			return true, nil
+		}
+	}
+	for i := range c.asked.contested {
+		path, err := config.ParseEditPath(c.asked.contested[i].Path)
+		if err != nil {
+			return false, fmt.Errorf("setting %s: %w", c.asked.contested[i].Path, err)
+		}
+		inside, err := c.editor.addressCovers(entry, path)
+		if err != nil {
+			return false, err
+		}
+		if inside {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // missingAround answers the outermost entry around change that the commit has to
-// ask about, and nil when there is none.
+// ask about, and nil when there is none. The entry that an implied creation itself
+// makes is judged too when the mark says that it was pending, because nothing in it
+// can bring the question. A digest speaks for the entries around it only.
 func (c *ownChanges) missingAround(change *typedChange) (*missingEntry, error) {
-	schema := c.editor.schema
-	for _, end := range entryEnds(schema, change.path) {
+	schema, within := c.editor.schema, change.path
+	if _, pending := change.base.PendingList(); pending && change.implied {
+		within = append(slices.Clone(within), "") // So the last entry is around it.
+	}
+	for _, end := range entryEnds(schema, within) {
 		recorded := change.path[:end]
 		committed, err := committedPathOf(schema, c.ops[:change.from], recorded)
 		if err != nil {
@@ -625,7 +690,8 @@ func (c *ownChanges) tookAway(entry *missingEntry, onText bool) (bool, error) {
 	return c.renamedAway(entry.recorded, entry.committed, entry.change.from)
 }
 
-// askMissing asks about entry, and lists everything that the session sets in it.
+// askMissing asks about entry, and lists everything that the session sets in it,
+// which is nothing where only an implied creation is left.
 func (c *ownChanges) askMissing(entry *missingEntry) error {
 	settings, err := c.settingsIn(entry.present)
 	if err != nil {
@@ -649,15 +715,17 @@ func (c *ownChanges) askMissing(entry *missingEntry) error {
 	}
 	var problem textbuf.Buffer
 	problem.Str(entry.present.String()).Str(why)
-	question := c.settingsQuestion(ConflictStale, entry.present, settings, problem.String())
+	question, err := c.settingsQuestion(ConflictStale, entry.present, settings, problem.String())
+	if err != nil {
+		return err
+	}
 	question.noticed = true
 	c.asked.own = append(c.asked.own, question)
 	return nil
 }
 
 // settingsIn answers what the session sets at or below entry. An implied creation
-// is not listed: the operator never typed it, and it goes with the change it is
-// there for.
+// is not listed: the operator never typed it.
 func (c *ownChanges) settingsIn(entry []string) ([]config.PendingChange, error) {
 	typed := slices.DeleteFunc(slices.Clone(c.ops), func(op config.StructuralOp) bool { return op.Implied })
 	changes := c.editor.changesFrom(c.entries, typed)
@@ -682,19 +750,58 @@ func (c *ownChanges) settingsIn(entry []string) ([]config.PendingChange, error) 
 }
 
 // settingsQuestion asks about entry, which a forced commit publishes with settings
-// alone. why is the problem.
-func (c *ownChanges) settingsQuestion(kind ConflictType, entry config.EditTokens, settings []config.PendingChange, why string) ownQuestion {
+// alone, or empty without any. why is the problem.
+func (c *ownChanges) settingsQuestion(kind ConflictType, entry config.EditTokens, settings []config.PendingChange, why string) (ownQuestion, error) {
 	var problem, forced textbuf.Buffer
 	problem.Str(why)
 	question := ownQuestion{conflict: Conflict{Path: entry.String(), Type: kind}, discard: entry.String()}
 	question.conflict.Changes = c.list(settings, &problem)
 	question.conflict.Problem = problem.String()
 	forced.Str("publishes ").Str(entry.String())
-	if len(settings) == 1 {
+	switch len(settings) {
+	case 0:
+		dropped, err := c.droppedWith(entry)
+		if err != nil {
+			return ownQuestion{}, err
+		}
+		question.forced, question.dropped = forced.Str(" with no settings").String(), dropped
+	case 1:
 		question.discard = discardPathOf(settings[0])
 		question.forced, question.dropped = forced.Str(" with that only").String(), "drops it"
-		return question
+	default:
+		question.forced, question.dropped = forced.Str(" with those settings only").String(), "drops them"
 	}
-	question.forced, question.dropped = forced.Str(" with those settings only").String(), "drops them"
-	return question
+	return question, nil
+}
+
+// droppedWith says what a discard of entry drops.
+func (c *ownChanges) droppedWith(entry []string) (string, error) {
+	copied, err := c.copies(entry)
+	if err != nil {
+		return "", err
+	}
+	if copied {
+		return "drops your changes there and your copies of it", nil
+	}
+	return "drops your changes there", nil
+}
+
+// copies reports whether the session copies entry under the name it has now, so a
+// discard of entry takes the copy as well. It leaves one that was recorded under a
+// former name.
+func (c *ownChanges) copies(entry []string) (bool, error) {
+	for i := range c.ops {
+		op := &c.ops[i]
+		if op.Type != config.StructuralOpCopyEntry {
+			continue
+		}
+		source, err := c.editor.recordedAddress(op, op.OldKey)
+		if err != nil {
+			return false, err
+		}
+		if slices.Equal(source, entry) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

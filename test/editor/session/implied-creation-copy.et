@@ -1,0 +1,58 @@
+# Test: a copy of a colleague's pending interface is not committed after they discard it
+# QUESTION: marie saves a new interface. Thomas deletes one of its settings and
+#           copies it, and marie then discards hers. Does his commit publish the
+#           interface and the copy, both empty, without a word? A unit test drives
+#           one editor; this needs two people who type.
+# VALIDATES: `commit now` is stopped and the committed file has neither interface
+# PREVENTS: two empty interfaces committed from a source that nobody has any more
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+interface {
+	backend kernel;
+	dummy sibling { description untouched; mtu 1300; }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=30s
+option=reload:mode=success
+
+session=marie:user=marie,origin=ssh
+input=type:text=set interface dummy x description test
+input=enter
+expect=error:none
+input=type:text=set interface dummy x mtu 1400
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf.draft:contains=set interface dummy x mtu 1400
+
+session=thomas:user=thomas,origin=ssh
+input=type:text=delete interface dummy x mtu
+input=enter
+expect=error:none
+input=type:text=copy interface dummy x to y
+input=enter
+expect=error:none
+
+session=marie
+input=type:text=discard all
+input=enter
+expect=error:none
+
+session=thomas
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=key:path=file/active/test.conf:contains=dummy sibling
+expect=key:path=file/active/test.conf:not-contains=dummy x
+expect=key:path=file/active/test.conf:not-contains=dummy y
+expect=status:contains=commit blocked: 1 conflict(s)
+expect=viewport:contains=interface dummy x was another user's pending change
+expect=viewport:contains=publishes interface dummy x with no settings

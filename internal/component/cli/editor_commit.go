@@ -166,7 +166,7 @@ func (e *Editor) commitSession(force bool, origin sourceaccess.CommitOrigin) (*C
 	}
 
 	now := time.Now()
-	commitMeta, err := buildCommitMeta(existingMeta, draftMeta, myEntries, myOps, e.session.User, now, e.schema)
+	commitMeta, err := buildCommitMeta(existingMeta, draftMeta, deletionsOfLists(committedTree, e.schema, myEntries), myOps, e.session.User, now, e.schema)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +391,7 @@ func (e *Editor) commitSessionCandidate(stamp time.Time, force bool, origin sour
 		}
 	}
 
-	commitMeta, err := buildCommitMeta(existingMeta, draftMeta, myEntries, myOps, e.session.User, stamp, e.schema)
+	commitMeta, err := buildCommitMeta(existingMeta, draftMeta, deletionsOfLists(committedTree, e.schema, myEntries), myOps, e.session.User, stamp, e.schema)
 	if err != nil {
 		return nil, "", err
 	}
@@ -1186,6 +1186,28 @@ func dropPlaintextPasswordEntries(entries []config.SessionEntry) []config.Sessio
 	return out
 }
 
+// deletionsOfLists answers entries with each member change of a leaf-list that
+// published does not hold as a deletion of that list, for buildCommitMeta: the last
+// member is gone, and the list with it. An annotation of the list would be written as
+// a delete line, and a list entry with nothing but that line is lost, because the
+// writer takes the line for a child that keeps the entry.
+func deletionsOfLists(published *config.Tree, schema *config.Schema, entries []config.SessionEntry) []config.SessionEntry {
+	entries = slices.Clone(entries)
+	for i := range entries {
+		change := &entries[i]
+		if change.Entry.Member == "" {
+			continue
+		}
+		last := len(change.Path) - 1
+		parent := walkPath(published, schema, change.Path[:last])
+		if parent != nil && parent.GetMultiValuesState(change.Path[last]) != nil {
+			continue
+		}
+		change.Entry.Member, change.Entry.Value = "", ""
+	}
+	return entries
+}
+
 // buildCommitMeta creates metadata for the committed config.conf.
 // Starts from existing committed metadata (preserving prior commit annotations),
 // overlays with the committer's entries, and copies non-session metadata from draft.
@@ -1209,7 +1231,8 @@ func buildCommitMeta(existingMeta, draftMeta *config.MetaTree, myEntries []confi
 	// their place, never a tombstone -- deleted leaves don't need metadata in
 	// the committed config. Member operations (add or remove of one leaf-list
 	// member) annotate the leaf like a set: the leaf still exists with its
-	// remaining members.
+	// remaining members. Where it does not, the caller passes a whole-leaf
+	// delete (deletionsOfLists).
 	for _, se := range myEntries {
 		pathParts := se.Path
 		if len(pathParts) == 0 {

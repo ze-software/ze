@@ -426,7 +426,7 @@ func (e *Editor) prepareDeltaCommit(
 	case noOp:
 		mergedContent = committedContent
 	case config.DetectFormat(committedContent) == config.FormatSetMeta:
-		commitMeta, err := buildCommitMeta(existingMeta, nil, myEntries, myOps, deltaSessionUser, stamp, e.schema)
+		commitMeta, err := buildCommitMeta(existingMeta, nil, deletionsOfLists(mergedTree, e.schema, myEntries), myOps, deltaSessionUser, stamp, e.schema)
 		if err != nil {
 			return deltaCommitPlan{}, err
 		}

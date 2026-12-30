@@ -601,6 +601,10 @@ The commit also asks when the entry you worked on is not what you saw:
   configuration. Your commit would bring it back with your settings only.
 - You set something in an entry that is only a colleague's pending change. Your
   commit would publish it without theirs.
+- You have no setting left in such an entry, but your commit would still publish it,
+  empty. This happens when you delete a setting in a colleague's pending entry and
+  then copy that entry or move an entry of the same list. It also happens when you
+  insert a member there and delete it again.
 - You resumed a session, and one of the two sessions deletes or renames an entry in
   which the other set something.
 
@@ -621,6 +625,7 @@ was replaced outside Ze, it says that it cannot tell what changed, and asks.
 <!-- source: internal/component/cli/editor_commit_pending.go -- askPending -->
 <!-- source: internal/component/cli/editor_commit_joined.go -- askJoined -->
 <!-- test: internal/component/cli/editor_commit_stale_test.go TestDeletionComparedWithHistory, TestSettingInRemovedEntry, TestJoinedSettingAsks -->
+<!-- test: internal/component/cli/editor_implied_creation_test.go TestImpliedCreationOfCopySource, TestImpliedCreationOfDeletedMember -->
 
 Each other user's pending change that a forced commit overrides is removed from that
 user's change file, and from the shared draft when they already ran `save`. With a
@@ -690,6 +695,7 @@ Every other conflict has a `fix:` line too, with the commands that end it:
 | an entry you moved has another place now | `commit now force applies your insert, or discard <path> keeps the committed order and drops your other changes to <entry>` |
 | an entry you delete changed since | `commit now force deletes it anyway, or discard <path> keeps it` |
 | an entry you set something in is not in the configuration | `commit now force publishes <entry> with that only, or discard <path> drops it` |
+| the same, and you have no setting left in it | `commit now force publishes <entry> with no settings, or discard <entry> drops your changes there`, and your copies of the entry when there are any |
 
 The `<path>` of a LIVE conflict is that of your own change. A LIVE conflict also
 ends when the other user commits or discards the change. Your commit is then

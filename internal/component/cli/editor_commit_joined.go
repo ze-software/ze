@@ -129,7 +129,10 @@ func (c *ownChanges) askJoined() error {
 		var problem textbuf.Buffer
 		problem.Str("your ").Str(verb).Str(" removes ").Str(entry.String()).
 			Str(", and another session you resumed set something in it")
-		question := c.settingsQuestion(ConflictLive, entry, settings[i], problem.String())
+		question, err := c.settingsQuestion(ConflictLive, entry, settings[i], problem.String())
+		if err != nil {
+			return err
+		}
 		if len(settings[i]) > 1 {
 			// A discard of the entry would take the deletion or the rename as well.
 			var paths []string
