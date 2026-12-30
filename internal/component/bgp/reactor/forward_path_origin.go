@@ -53,9 +53,14 @@ func newFwdPathOrigin(update *ReceivedUpdate) (fwdPathOrigin, error) {
 	messageID := update.sourceMessageID()
 	// Zero is the existing unversioned removal generation; it never supersedes
 	// a versioned announcement on this connection and grants no authority.
+	// The facts of a record never change after its issue, so they are read outside
+	// the store. The store MUST be free before networkInstance takes the source's
+	// lock: Peer then receipt store is the order everywhere (beginLive,
+	// sourceLeaseWithGrant), and the opposite order here stopped both sides for ever
+	// as soon as a writer waited for the source.
 	sourceReceipts.mu.Lock()
-	defer sourceReceipts.mu.Unlock()
 	record := sourceReceipts.entries[update.SourceReceipt]
+	sourceReceipts.mu.Unlock()
 	if record == nil {
 		return fwdPathOrigin{}, errFwdPathOriginReleased
 	}

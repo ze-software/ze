@@ -228,9 +228,9 @@ func (store *originReceiptStore) originWithdrawal(ctx context.Context, producer 
 	if peer == nil {
 		return nil, errors.New("origin withdrawal Peer is missing")
 	}
-	peer.mu.RLock()
+	// maySend takes peer.mu itself, so peer.mu MUST NOT be held here: a writer that
+	// waits between two read locks of one goroutine stops both.
 	allowed := producer.sender().IsOperator() || peer.maySend(announceOrigin(producer.sender()))
-	peer.mu.RUnlock()
 	if !allowed {
 		return nil, errors.New("origin withdrawal has no current original Peer grant")
 	}

@@ -398,9 +398,8 @@ func (store *originReceiptStore) issueOriginalOffer(ctx context.Context, produce
 	}
 	// Same sender grant guard as getMatchingPeersSel, on its concrete Peer.
 	// The ingress adapter must resolve the selector before it reaches this domain.
-	peer.mu.RLock()
+	// The guard takes peer.mu itself, so peer.mu MUST NOT be held here (originWithdrawal).
 	permitted, refused := filterPermittedPeers([]*Peer{peer}, announceOrigin(producer.sender()))
-	peer.mu.RUnlock()
 	if refused != 0 {
 		return 0, nil, false, errors.New("origin producer has no update grant for this Peer")
 	}
