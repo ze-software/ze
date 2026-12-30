@@ -58,22 +58,31 @@ func grMarkerCapture(phase string, host uint8) packetCapture {
 }
 
 // prepareGRMarkerOrder answers the preparation for the scenario whose helper is at host.
-// tini stays PID 1, as the image's own entrypoint has it.
 func prepareGRMarkerOrder(host uint8) peerPreparation {
 	return func(peers []interoplab.PeerConfig, _ string) ([]interoplab.PeerConfig, error) {
-		index := slices.IndexFunc(peers, func(peer interoplab.PeerConfig) bool { return peer.Name == "ze" })
-		if index < 0 {
-			return nil, errors.New("the restart marker scenario has no prepared Ze role")
-		}
 		capture, err := grMarkerCapture(grMarkerFirstPhase, host).prestart()
 		if err != nil {
 			return nil, err
 		}
-		ze := &peers[index]
-		ze.Prestart += "mkdir -p " + niBGPZeRuntimeDir + "\n" +
-			"cp " + zeMountedConfig + " " + grMarkerZeConfig + "\n" + capture
-		ze.Arguments = slices.Concat(ze.Arguments, []string{dockerEntrypointFlag, "tini"})
-		ze.Command = []string{"--", grRetentionShell, "-c", grMarkerSupervisor}
+		if err := superviseZe(peers, capture); err != nil {
+			return nil, err
+		}
 		return peers, nil
 	}
+}
+
+// superviseZe runs the Ze of peers under grMarkerSupervisor, from a file it can write
+// beside. The shell lines of prestart run before Ze does. tini stays PID 1, as the
+// image's own entrypoint has it.
+func superviseZe(peers []interoplab.PeerConfig, prestart string) error {
+	index := slices.IndexFunc(peers, func(peer interoplab.PeerConfig) bool { return peer.Name == "ze" })
+	if index < 0 {
+		return errors.New("a scenario that restarts Ze has no prepared Ze role")
+	}
+	ze := &peers[index]
+	ze.Prestart += "mkdir -p " + niBGPZeRuntimeDir + "\n" +
+		"cp " + zeMountedConfig + " " + grMarkerZeConfig + "\n" + prestart
+	ze.Arguments = slices.Concat(ze.Arguments, []string{dockerEntrypointFlag, "tini"})
+	ze.Command = []string{"--", grRetentionShell, "-c", grMarkerSupervisor}
+	return nil
 }

@@ -1,0 +1,22 @@
+# The daemon selection of test/interop/daemons. -K tells bgpd that its start follows a
+# restart, so FRR waits for the End-of-RIB of its neighbors before it sends a route.
+zebra=yes
+bgpd=yes
+ospfd=yes
+ospf6d=yes
+ripd=no
+ripngd=no
+isisd=yes
+pimd=no
+pim6d=no
+ldpd=no
+nhrpd=no
+eigrpd=no
+babeld=no
+sharpd=no
+pbrd=no
+bfdd=yes
+fabricd=no
+vrrpd=no
+pathd=no
+bgpd_options="-K"

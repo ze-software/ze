@@ -217,7 +217,14 @@ func announcementPlan(scenario string) (processPlan, error) {
 		addAfter(100*time.Millisecond, v4+injectPrefixSecond)
 		addAfter(100*time.Millisecond, v4+injectPrefixThird)
 		addAfter(5*time.Second, "update text nlri del 10.10.1.0/24")
-	case "bgp-routes-gobgp", "bgp-multihop-ebgp-bird", "bgp-multihop-ebgp-frr", "bgp-multihop-ebgp-gobgp", scenarioGracefulRestartFRR:
+	case "bgp-routes-gobgp", "bgp-multihop-ebgp-bird", "bgp-multihop-ebgp-frr", "bgp-multihop-ebgp-gobgp":
+		add(v4 + injectPrefixFirst)
+		addAfter(100*time.Millisecond, v4+injectPrefixSecond)
+	case scenarioGracefulRestartFRR:
+		// Ze withdraws the routes of a process that exits, and the checker needs them in
+		// FRR until the retained routes of the lost source expired, about a minute after
+		// the loss. The start of the lab alone took more than a minute on a loaded host.
+		plan.life = 15 * time.Minute
 		add(v4 + injectPrefixFirst)
 		addAfter(100*time.Millisecond, v4+injectPrefixSecond)
 	case "bgp-ipv6-ebgp-bird":

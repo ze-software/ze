@@ -91,11 +91,8 @@ func checkGRRetentionBIRD(ctx context.Context, check *interoplab.CheckContext) e
 
 	// Assertion 4: stage bird-after.conf and recovery flag, then SIGKILL BIRD
 	// so TCP closes with no BGP NOTIFICATION.
-	var stage textbuf.Buffer
-	stageCmd := stage.Str("cp ").Str(grRetentionBIRDMountedAfter).Byte(' ').Str(grRetentionBIRDRunningConfig).
-		Str(" && touch ").Str(grRetentionBIRDRecoveryFlag).String()
-	if _, err := check.Lab.Exec(ctx, peerBIRD, []string{grRetentionShell, "-c", stageCmd}, nil); err != nil {
-		return fail(4, fmt.Errorf("stage bird-after.conf and recovery flag: %w", err))
+	if err := stageBIRDRecovery(ctx, check.Lab); err != nil {
+		return fail(4, err)
 	}
 	if err := check.Lab.Signal(ctx, peerBIRD, "KILL"); err != nil {
 		return fail(4, fmt.Errorf("kill BIRD with SIGKILL: %w", err))
@@ -169,6 +166,18 @@ func checkGRRetentionBIRD(ctx context.Context, check *interoplab.CheckContext) e
 	// Assertion 11: received RIB holds only the 2 re-announced routes fresh and deletes 10.47.3.0/24.
 	if err := waitGRRetentionReceived(ctx, check.Lab, bird, 15*time.Second, "2 fresh received routes with 3rd purged", grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}); err != nil {
 		return fail(11, err)
+	}
+	return nil
+}
+
+// stageBIRDRecovery makes the next start of the BIRD container run bird-after.conf with
+// -R (prepareGRRetentionBIRD).
+func stageBIRDRecovery(ctx context.Context, lab interoplab.CheckerLab) error {
+	var stage textbuf.Buffer
+	command := stage.Str("cp ").Str(grRetentionBIRDMountedAfter).Byte(' ').Str(grRetentionBIRDRunningConfig).
+		Str(" && touch ").Str(grRetentionBIRDRecoveryFlag).String()
+	if _, err := lab.Exec(ctx, peerBIRD, []string{grRetentionShell, "-c", command}, nil); err != nil {
+		return fmt.Errorf("stage bird-after.conf and recovery flag: %w", err)
 	}
 	return nil
 }

@@ -21,22 +21,33 @@ import (
 
 const grMarkerBGPPort = 179
 
-// grMarkerMessage is one BGP message of Ze.
+// grMarkerMessage is one BGP message. end is the offset of its last octet in the stream.
 type grMarkerMessage struct {
 	kind byte
 	body []byte
+	end  int
 }
 
-// decodeGRMarkerWire answers the messages that Ze sent to helper, one list for each TCP
-// connection, in the order of the TCP sequence numbers. A capture with a gap, or with a
-// packet it cannot read, is refused: it cannot prove what Ze did not send.
-func decodeGRMarkerWire(raw []byte, ze, helper netip.Addr) ([][]grMarkerMessage, error) {
+// reassembleGRMarker answers the BGP streams of a capture, one for each direction of a
+// connection. A capture with a gap, or with a packet it cannot read, is refused: it
+// cannot prove what nobody sent.
+func reassembleGRMarker(raw []byte) ([]pcap.Stream, error) {
 	streams, report, err := pcap.Reassemble(bytes.NewReader(raw), grMarkerBGPPort)
 	if err != nil {
 		return nil, err
 	}
 	if len(report.Gaps)+len(report.Truncated)+report.RecordsDropped+report.RecordsSkipped != 0 {
 		return nil, fmt.Errorf("incomplete capture: %s", report.String())
+	}
+	return streams, nil
+}
+
+// decodeGRMarkerWire answers the messages that Ze sent to helper, one list for each TCP
+// connection, in the order of the TCP sequence numbers.
+func decodeGRMarkerWire(raw []byte, ze, helper netip.Addr) ([][]grMarkerMessage, error) {
+	streams, err := reassembleGRMarker(raw)
+	if err != nil {
+		return nil, err
 	}
 	var connections [][]grMarkerMessage
 	for index := range streams {
@@ -69,7 +80,9 @@ func grMarkerMessages(stream []byte) ([]grMarkerMessage, error) {
 		if length > len(rest) {
 			return nil, errors.New("the capture ends inside a BGP message")
 		}
-		messages = append(messages, grMarkerMessage{kind: rest[18], body: rest[bgpHeaderLength:length]})
+		messages = append(messages, grMarkerMessage{
+			kind: rest[18], body: rest[bgpHeaderLength:length], end: len(stream) - len(rest) + length - 1,
+		})
 		rest = rest[length:]
 	}
 	return messages, nil
@@ -110,8 +123,21 @@ type grMarkerRestartFlags struct {
 // RFC 4724 Section 3: Restart Flags:4 bits (R is the first), Restart Time:12 bits, then
 // for each family AFI:2 SAFI:1 flags:1 (F is the first bit).
 func grMarkerOpenFlags(body []byte) (grMarkerRestartFlags, error) {
-	if err := validateSpeakerOpen(body); err != nil {
+	value, found, err := grMarkerOpenCapability(body, 64)
+	if err != nil {
 		return grMarkerRestartFlags{}, err
+	}
+	if !found {
+		return grMarkerRestartFlags{}, errors.New("the OPEN has no Graceful Restart capability")
+	}
+	return grMarkerCapabilityFlags(value)
+}
+
+// grMarkerOpenCapability answers the value of the first capability of an OPEN with code.
+// found is false when the OPEN has none.
+func grMarkerOpenCapability(body []byte, code byte) (value []byte, found bool, err error) {
+	if err := validateSpeakerOpen(body); err != nil {
+		return nil, false, err
 	}
 	// validateSpeakerOpen proved the framing of the parameters and the capabilities.
 	for parameters := body[10:]; len(parameters) > 0; parameters = parameters[2+int(parameters[1]):] {
@@ -120,17 +146,17 @@ func grMarkerOpenFlags(body []byte) (grMarkerRestartFlags, error) {
 		}
 		capabilities := parameters[2 : 2+int(parameters[1])]
 		for ; len(capabilities) > 0; capabilities = capabilities[2+int(capabilities[1]):] {
-			if capabilities[0] == 64 {
-				return grMarkerCapabilityFlags(capabilities[2 : 2+int(capabilities[1])])
+			if capabilities[0] == code {
+				return capabilities[2 : 2+int(capabilities[1])], true, nil
 			}
 		}
 	}
-	return grMarkerRestartFlags{}, errors.New("the OPEN of ze has no Graceful Restart capability")
+	return nil, false, nil
 }
 
 func grMarkerCapabilityFlags(value []byte) (grMarkerRestartFlags, error) {
 	if len(value) < 2 {
-		return grMarkerRestartFlags{}, errors.New("the Graceful Restart capability of ze is shorter than its first field")
+		return grMarkerRestartFlags{}, errors.New("the Graceful Restart capability is shorter than its first field")
 	}
 	for family := value[2:]; len(family) >= 4; family = family[4:] {
 		if binary.BigEndian.Uint16(family) != 1 {
@@ -141,7 +167,7 @@ func grMarkerCapabilityFlags(value []byte) (grMarkerRestartFlags, error) {
 		}
 		return grMarkerRestartFlags{restarted: value[0]&0x80 != 0, forwarding: family[3]&0x80 != 0}, nil
 	}
-	return grMarkerRestartFlags{}, errors.New("the Graceful Restart capability of ze does not list IPv4 unicast")
+	return grMarkerRestartFlags{}, errors.New("the Graceful Restart capability does not list IPv4 unicast")
 }
 
 // requireGRMarkerOpen judges both bits of the OPEN of session. They are clear at the
@@ -149,7 +175,7 @@ func grMarkerCapabilityFlags(value []byte) (grMarkerRestartFlags, error) {
 func requireGRMarkerOpen(session []grMarkerMessage, want grMarkerRestartFlags) error {
 	got, err := grMarkerOpenFlags(session[0].body)
 	if err != nil {
-		return err
+		return fmt.Errorf("the OPEN of ze: %w", err)
 	}
 	if got.restarted != want.restarted {
 		return fmt.Errorf("the OPEN of ze has the Restart State bit %t, want %t", got.restarted, want.restarted)
@@ -327,12 +353,18 @@ func requireGRMarkerSink(record string, table, withdrawn []netip.Prefix) error {
 // requireGRMarkerStopped judges the exit status of Ze that the supervisor recorded. Only
 // a planned restart ends with it, so a crash or a kill cannot pass as one.
 func requireGRMarkerStopped(output string) error {
+	return requireZeExitStatus(output, rpc.DaemonRestartExitStatus, "a planned restart")
+}
+
+// requireZeExitStatus judges the exit status of Ze that the supervisor recorded. end says
+// what ends Ze with the status want.
+func requireZeExitStatus(output string, want int, end string) error {
 	status, err := strconv.Atoi(strings.TrimSpace(output))
 	if err != nil {
 		return fmt.Errorf("read the exit status of ze: %w", err)
 	}
-	if status != rpc.DaemonRestartExitStatus {
-		return fmt.Errorf("ze ended with status %d, want %d, the one of a planned restart", status, rpc.DaemonRestartExitStatus)
+	if status != want {
+		return fmt.Errorf("ze ended with status %d, want %d, the one of %s", status, want, end)
 	}
 	return nil
 }
@@ -355,17 +387,25 @@ func requireGRMarkerKernel(output string, table []netip.Prefix) error {
 }
 
 // grMarkerFRRRoutes is what the checker reads of `show bgp ipv4 unicast json`. FRR prints
-// stale only on a path that it keeps for a neighbor, and never as false.
+// stale only on a path that it keeps for a neighbor, and never as false. It prints removed
+// in its place on a path that it has taken out of use, until that path is gone
+// (interop.md, Facts).
 type grMarkerFRRRoutes struct {
-	Routes map[string][]struct {
-		PeerID string `json:"peerId"`
-		Stale  bool   `json:"stale"`
-	} `json:"routes"`
+	Routes map[string][]grMarkerFRRPath `json:"routes"`
+}
+
+type grMarkerFRRPath struct {
+	PeerID  string `json:"peerId"`
+	Stale   bool   `json:"stale"`
+	Removed bool   `json:"removed"`
 }
 
 // grMarkerFRRPaths answers the prefixes that FRR holds from ze, and those of them whose
-// path is marked stale. A path of another neighbor is refused.
-func grMarkerFRRPaths(output, ze string) (held, stale map[netip.Prefix]bool, err error) {
+// path is marked stale. FRR does not hold a path that it is removing. own are the prefixes
+// that FRR originates: it has to hold each of
+// them, which proves that the table was read, and they are not in the answers. Any other
+// path that is not from ze is refused, also one being removed.
+func grMarkerFRRPaths(output, ze string, own []netip.Prefix) (held, stale map[netip.Prefix]bool, err error) {
 	var table grMarkerFRRRoutes
 	if err := json.Unmarshal([]byte(output), &table); err != nil {
 		return nil, nil, fmt.Errorf("decode the table of FRR: %w", err)
@@ -375,16 +415,27 @@ func grMarkerFRRPaths(output, ze string) (held, stale map[netip.Prefix]bool, err
 	}
 	held = make(map[netip.Prefix]bool, len(table.Routes))
 	stale = make(map[netip.Prefix]bool, len(table.Routes))
+	for _, prefix := range own {
+		if !slices.ContainsFunc(table.Routes[prefix.String()], func(path grMarkerFRRPath) bool { return !path.Removed }) {
+			return nil, nil, fmt.Errorf("FRR does not hold %s, which it originates itself", prefix)
+		}
+	}
 	for text, paths := range table.Routes {
 		prefix, err := netip.ParsePrefix(text)
 		if err != nil {
 			return nil, nil, fmt.Errorf("the table of FRR: %w", err)
+		}
+		if slices.Contains(own, prefix) {
+			continue
 		}
 		if len(paths) != 1 {
 			return nil, nil, fmt.Errorf("FRR holds %d paths of %s, want the one of ze", len(paths), prefix)
 		}
 		if paths[0].PeerID != ze {
 			return nil, nil, fmt.Errorf("FRR holds %s from %q, want %s", prefix, paths[0].PeerID, ze)
+		}
+		if paths[0].Removed {
+			continue
 		}
 		held[prefix] = true
 		if paths[0].Stale {
@@ -396,13 +447,13 @@ func grMarkerFRRPaths(output, ze string) (held, stale map[netip.Prefix]bool, err
 
 // grMarkerFRRTable answers the prefixes that FRR holds from ze, stale or not.
 func grMarkerFRRTable(output, ze string) (map[netip.Prefix]bool, error) {
-	held, _, err := grMarkerFRRPaths(output, ze)
+	held, _, err := grMarkerFRRPaths(output, ze, nil)
 	return held, err
 }
 
 // requireGRMarkerFRRStale requires that FRR marks each prefix of table stale.
 func requireGRMarkerFRRStale(output, ze string, table []netip.Prefix) error {
-	_, stale, err := grMarkerFRRPaths(output, ze)
+	_, stale, err := grMarkerFRRPaths(output, ze, nil)
 	if err != nil {
 		return err
 	}

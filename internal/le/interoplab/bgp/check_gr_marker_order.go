@@ -124,22 +124,13 @@ func checkGRMarkerOrder(ctx context.Context, check *interoplab.CheckContext, hel
 	fail := func(assertion int, cause error) error {
 		return checkerFailure(ctx, check.Lab, helper.scenario, assertion, cause)
 	}
-	if !check.Network.IPv4.IsValid() {
-		return fail(1, errors.New(helper.scenario+" has no selected IPv4 network"))
-	}
-	directory, err := retainedProofDirectory(check)
+	run, err := newGRMarkerRun(check, helper)
 	if err != nil {
 		return fail(1, err)
 	}
-	run := &grMarkerRun{
-		lab: check.Lab, helper: helper, directory: directory,
-		ze:         networkHostAddress(check.Network, zeHostNumber),
-		helperAddr: networkHostAddress(check.Network, helper.host),
-		source:     networkHostAddress(check.Network, grMarkerSourceHost),
-	}
 	for index, step := range run.steps() {
 		if err := step(ctx); err != nil {
-			return fail(index+1, fmt.Errorf("%w (retained captures: %s)", err, directory))
+			return fail(index+1, fmt.Errorf("%w (retained captures: %s)", err, run.directory))
 		}
 	}
 	return nil
@@ -151,6 +142,22 @@ type grMarkerRun struct {
 	helper                 *grMarkerHelper
 	directory              string
 	ze, helperAddr, source string
+}
+
+func newGRMarkerRun(check *interoplab.CheckContext, helper *grMarkerHelper) (*grMarkerRun, error) {
+	if !check.Network.IPv4.IsValid() {
+		return nil, errors.New(helper.scenario + " has no selected IPv4 network")
+	}
+	directory, err := retainedProofDirectory(check)
+	if err != nil {
+		return nil, err
+	}
+	return &grMarkerRun{
+		lab: check.Lab, helper: helper, directory: directory,
+		ze:         networkHostAddress(check.Network, zeHostNumber),
+		helperAddr: networkHostAddress(check.Network, helper.host),
+		source:     networkHostAddress(check.Network, grMarkerSourceHost),
+	}, nil
 }
 
 // steps answers the assertions in their order. The first one has the number 1.
@@ -264,10 +271,12 @@ func requireGRMarkerSelected(output string, count int) error {
 	return nil
 }
 
+// grMarkerKernelRoutes lists the routes of Ze in the main table of the kernel.
+var grMarkerKernelRoutes = []string{"ip", "-N", "-4", ipObjectRoute, ipActionShow, ipOptionTable, ipTableMain, ipOptionProto, ipProtoZe}
+
 // waitKernel waits until the main table of the kernel holds table as routes of Ze.
 func (run *grMarkerRun) waitKernel(ctx context.Context, table []netip.Prefix) error {
-	command := []string{"ip", "-N", "-4", ipObjectRoute, ipActionShow, ipOptionTable, ipTableMain, ipOptionProto, ipProtoZe}
-	return run.wait(ctx, "ze", command, grMarkerTimeout, "the routes of ze in its kernel",
+	return run.wait(ctx, "ze", grMarkerKernelRoutes, grMarkerTimeout, "the routes of ze in its kernel",
 		func(output string) error { return requireGRMarkerKernel(output, table) })
 }
 
@@ -336,8 +345,13 @@ func (run *grMarkerRun) stop(ctx context.Context) error {
 	if err := run.exec(ctx, "ze", zeCommand(niBGPRequestRestart)); err != nil {
 		return err
 	}
-	return run.wait(ctx, "ze", []string{cmdCat, grMarkerStopped}, niBGPStopTimeout,
-		"the end of ze after request restart", requireGRMarkerStopped)
+	return run.waitStopped(ctx, requireGRMarkerStopped)
+}
+
+// waitStopped waits until the supervisor recorded an exit status of Ze that judge
+// accepts.
+func (run *grMarkerRun) waitStopped(ctx context.Context, judge func(string) error) error {
+	return run.wait(ctx, "ze", []string{cmdCat, grMarkerStopped}, niBGPStopTimeout, "the end of ze", judge)
 }
 
 // startAgain makes the source drop its prefix, and starts Ze with a new capture. The
@@ -346,6 +360,11 @@ func (run *grMarkerRun) startAgain(ctx context.Context, capture packetCapture) e
 	if err := run.lab.Signal(ctx, peerSpeaker, "USR2"); err != nil {
 		return err
 	}
+	return run.startZe(ctx, capture)
+}
+
+// startZe starts capture, waits until it listens, and lets the supervisor start Ze.
+func (run *grMarkerRun) startZe(ctx context.Context, capture packetCapture) error {
 	script, err := capture.command()
 	if err != nil {
 		return err
@@ -391,26 +410,41 @@ func (run *grMarkerRun) judgeWire(encoded string, open grMarkerRestartFlags, tab
 // until Ze wrote what it owed. A second End-of-RIB can still come, so finishWire judges
 // the capture again. One that never passes is ended and retained here.
 func (run *grMarkerRun) waitWire(ctx context.Context, capture packetCapture, open grMarkerRestartFlags, table []netip.Prefix) error {
-	err := run.wait(ctx, "ze", []string{cmdBase64, capture.file()}, grMarkerTimeout, "the table and the End-of-RIB on the wire",
+	err := run.waitCapture(ctx, capture, grMarkerTimeout, "the table and the End-of-RIB on the wire",
 		func(encoded string) error { return run.judgeWire(encoded, open, table, nil) })
 	if err != nil {
-		finishing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		_, retainErr := run.retainWire(finishing, capture)
-		return errors.Join(err, retainErr)
+		return err
 	}
 	return run.quiesce(ctx)
 }
 
-// finishWire ends the capture, retains it, and judges it whole. A capture that lost a
-// packet proves nothing.
+// waitCapture waits until judge accepts the base64 text of the running capture. One that
+// never passes is ended and retained here.
+func (run *grMarkerRun) waitCapture(ctx context.Context, capture packetCapture, timeout time.Duration, what string, judge func(string) error) error {
+	err := run.wait(ctx, "ze", []string{cmdBase64, capture.file()}, timeout, what, judge)
+	if err == nil {
+		return nil
+	}
+	finishing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	_, retainErr := run.retainWire(finishing, capture)
+	return errors.Join(err, retainErr)
+}
+
+// finishWire ends the capture and judges it whole. The helper can hold later before the
+// capture does (finishCapture).
+func (run *grMarkerRun) finishWire(ctx context.Context, capture packetCapture, open grMarkerRestartFlags, table, later []netip.Prefix) error {
+	return run.finishCapture(ctx, capture, "the routes after the End-of-RIB on the wire",
+		func(encoded string) error { return run.judgeWire(encoded, open, table, later) })
+}
+
+// finishCapture ends the capture, retains it, and lets judge decide its base64 text. A
+// capture that lost a packet proves nothing.
 //
 // tcpdump gets its packets from the kernel up to a second late, and one that is stopped
-// before that never writes them. The helper can hold later by then. So the running
-// capture must hold later first.
-func (run *grMarkerRun) finishWire(ctx context.Context, capture packetCapture, open grMarkerRestartFlags, table, later []netip.Prefix) error {
-	written := run.wait(ctx, "ze", []string{cmdBase64, capture.file()}, grMarkerTimeout, "the routes after the End-of-RIB on the wire",
-		func(encoded string) error { return run.judgeWire(encoded, open, table, later) })
+// before that never writes them. So judge must accept the running capture first.
+func (run *grMarkerRun) finishCapture(ctx context.Context, capture packetCapture, what string, judge func(string) error) error {
+	written := run.wait(ctx, "ze", []string{cmdBase64, capture.file()}, grMarkerTimeout, what, judge)
 	finishing, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	encoded, err := run.retainWire(finishing, capture)
@@ -427,7 +461,7 @@ func (run *grMarkerRun) finishWire(ctx context.Context, capture packetCapture, o
 	if _, err := packetCaptureComplete(log, capture.packets); err != nil {
 		return err
 	}
-	return run.judgeWire(encoded, open, table, later)
+	return judge(encoded)
 }
 
 // retainWire ends the capture, writes it into the proof directory, and answers it as

@@ -108,7 +108,7 @@ func checkerFailure(ctx context.Context, lab interoplab.CheckerLab, name string,
 		return cause
 	}
 	var diagnostics textbuf.Buffer
-	for _, peer := range []string{"ze", peerFRR, peerFRRSink, peerFRRTransit, peerBIRD, peerGoBGP, peerInject, peerSpeaker, peerSpeaker2, peerPMACCT, peerDnsmasq, peerDnsmasqB, peerKea, peerKnot, peerUnbound, peerDNSClient, peerNginx, peerTeraplane} {
+	for _, peer := range []string{"ze", peerFRR, peerFRRSink, peerFRRTransit, peerBIRD, peerGoBGP, peerInject, peerSpeaker, peerSpeaker2, peerSpeaker3, peerPMACCT, peerDnsmasq, peerDnsmasqB, peerKea, peerKnot, peerUnbound, peerDNSClient, peerNginx, peerTeraplane} {
 		logs, err := lab.Logs(ctx, peer, 80)
 		if err != nil {
 			continue
@@ -662,14 +662,20 @@ func jsonHasVPNRoute(output, prefix string, present bool) (bool, bool) {
 // jsonHasRoute recognizes FRR 10.7.1's exact-prefix answer or default-VRF
 // table. A prefix query's {} also means "no BGP process", so only a measured
 // table can establish absence (bgp_route.c:bgp_show_route, bgp_show_table).
+//
+// An exact-prefix answer whose every path is `removed` shows no route: FRR prints a
+// path that it is removing until it is gone (interop.md, Facts). In a table such a path
+// still counts, so a caller that wants the route absent waits until FRR has removed it.
 func jsonHasRoute(output, prefix string) (bool, bool) {
 	want, err := netip.ParsePrefix(prefix)
 	if err != nil {
 		return false, false
 	}
 	var document struct {
-		Prefix       string                 `json:"prefix"`
-		Paths        []*struct{}            `json:"paths"`
+		Prefix string `json:"prefix"`
+		Paths  []*struct {
+			Removed bool `json:"removed"`
+		} `json:"paths"`
 		Routes       map[string][]*struct{} `json:"routes"`
 		VRFID        *uint32                `json:"vrfId"`
 		VRFName      string                 `json:"vrfName"`
@@ -685,12 +691,14 @@ func jsonHasRoute(output, prefix string) (bool, bool) {
 		if err != nil || got != want || len(document.Paths) == 0 {
 			return false, false
 		}
+		held := false
 		for _, path := range document.Paths {
 			if path == nil {
 				return false, false
 			}
+			held = held || !path.Removed
 		}
-		return true, true
+		return held, held
 	}
 	routerID, err := netip.ParseAddr(document.RouterID)
 	if document.VRFID == nil || *document.VRFID != 0 || document.VRFName != "default" ||

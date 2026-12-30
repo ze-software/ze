@@ -1,0 +1,1 @@
+--asn 65006 --router-id 172.30.0.11 --duration 2400 --test gr-marker-sink --result /tmp/gr-helper-client.log

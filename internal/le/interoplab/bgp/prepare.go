@@ -72,7 +72,7 @@ environment {
 
 var containerRoles = []string{
 	"ze", peerFRR, peerBIRD, peerGoBGP, peerBMP, peerRPKI, peerInject, peerSpeaker,
-	peerSpeaker2, peerKeepalived, peerStayRTR, peerStayRTRStandby, peerPMACCT, peerFRRTransit, peerFRRSink,
+	peerSpeaker2, peerSpeaker3, peerKeepalived, peerStayRTR, peerStayRTRStandby, peerPMACCT, peerFRRTransit, peerFRRSink,
 	peerDnsmasq, peerDnsmasqB, peerKea, peerNginx, peerZePeer, peerFreeRtr, peerTeraplane,
 	peerIRR, peerPeeringDB,
 }
@@ -486,8 +486,9 @@ func renderScenario(source, target string, network interoplab.Network) (scenario
 			// Every ze config gets the CLI block: each reload one replaces the
 			// running config, and a scenario that lost the `interop` user at
 			// SIGHUP would fail every assertion after it for a reason that has
-			// nothing to do with what it tests.
-			if relative == zeConfigFile || relative == zeReloadConfigFile || relative == zePeerConfigFile || isZeStepReloadConfig(relative) {
+			// nothing to do with what it tests. A config that a restarted ze
+			// starts with (grBitsKernelFile) needs it for the same reason.
+			if relative == zeConfigFile || relative == zeReloadConfigFile || relative == zePeerConfigFile || relative == grBitsKernelFile || isZeStepReloadConfig(relative) {
 				text = rendered.Reset().Str(strings.TrimRight(text, "\n")).
 					Byte('\n').Str(zeCLIConfig).String()
 			}

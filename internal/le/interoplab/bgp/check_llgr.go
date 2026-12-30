@@ -99,7 +99,10 @@ func checkLLGRIndependentFRR(ctx context.Context, check *interoplab.CheckContext
 	if err := llgrWaitRoute(ctx, check, llgrIPv4Prefix, frrIPv4Unicast, zeInjectorASPath, llgrRouteCommunity, true, true, llgrObservationMargin); err != nil {
 		return fmt.Errorf("omitted GR family did not enter immediate LLGR: %w", err)
 	}
-	return llgrObserveExpiry(ctx, check, identity, loss, down)
+	if err := llgrObserveExpiry(ctx, check, identity, loss, down); err != nil {
+		return err
+	}
+	return checkGRNotificationFRR(ctx, check)
 }
 
 // llgrBaselineOperations retains the original scenario and extra assertions.
@@ -370,8 +373,10 @@ func llgrLoseSource(ctx context.Context, check *interoplab.CheckContext, source 
 }
 
 // llgrRouteState reads FRR's detailed per-prefix schema from route_vty_out_detail
-// (FRR 10.3.1 bgp_route.c). Only an actual empty object is an absence answer;
-// null, unrelated documents and missing path attributes fail closed.
+// (FRR 10.3.1 bgp_route.c). An actual empty object is an absence answer, and so is the
+// path of the source with `removed`: FRR has taken it out of use and prints it until it is
+// gone (interop.md, Facts). Null, unrelated documents, missing path attributes and an
+// invalid path that is not being removed fail closed.
 func llgrRouteState(output, prefix, peer, path, marker string) (present, stale bool, err error) {
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
@@ -386,8 +391,9 @@ func llgrRouteState(output, prefix, peer, path, marker string) (present, stale b
 	var document struct {
 		Prefix string `json:"prefix"`
 		Paths  []struct {
-			Valid bool `json:"valid"`
-			Peer  struct {
+			Valid   bool `json:"valid"`
+			Removed bool `json:"removed"`
+			Peer    struct {
 				ID string `json:"peerId"`
 			} `json:"peer"`
 			ASPath struct {
@@ -408,8 +414,10 @@ func llgrRouteState(output, prefix, peer, path, marker string) (present, stale b
 		return false, false, fmt.Errorf("FRR has %d paths for %s, want exactly one", len(document.Paths), prefix)
 	}
 	route := document.Paths[0]
-	if !route.Valid {
-		return false, false, errors.New("FRR received an invalid LLGR route")
+	if !route.Removed {
+		if !route.Valid {
+			return false, false, errors.New("FRR received an invalid LLGR route")
+		}
 	}
 	if route.Peer.ID != peer {
 		return false, false, fmt.Errorf("FRR route peer %q differs from %s", route.Peer.ID, peer)
@@ -419,6 +427,9 @@ func llgrRouteState(output, prefix, peer, path, marker string) (present, stale b
 	}
 	if !slices.Contains(route.Community.List, marker) {
 		return false, false, errors.New("FRR route has no source marker community")
+	}
+	if route.Removed {
+		return false, false, nil
 	}
 	return true, slices.Contains(route.Community.List, "llgrStale"), nil
 }
@@ -514,7 +525,7 @@ func llgrObserveExpiry(ctx context.Context, check *interoplab.CheckContext, iden
 		}
 		// A positive baseline route and the same live FRR session prove each
 		// empty per-prefix answer came from a functioning receiver, not teardown.
-		if err := waitFRRRoute(ctx, check.Lab, injectPrefixFirst, frrIPv4Unicast, time.Second, true); err != nil {
+		if err := llgrRequireBaseline(ctx, check); err != nil {
 			return err
 		}
 		if err := llgrSampleCurrent(lastSample); err != nil {
@@ -529,8 +540,12 @@ func llgrObserveExpiry(ctx context.Context, check *interoplab.CheckContext, iden
 			}
 			// All observations MUST occur after the final boundary, not merely
 			// finish on its far side while their queries started before it.
-			if err := llgrWaitRoute(ctx, check, llgrIPv6Prefix, "ipv6 unicast", zeInjectorASPath, llgrRouteCommunity, false, false, time.Second); err != nil {
+			present, _, err := llgrQueryRoute(ctx, check, llgrIPv6Prefix, "ipv6 unicast", zeInjectorASPath, llgrRouteCommunity)
+			if err != nil {
 				return err
+			}
+			if present {
+				return fmt.Errorf("FRR still holds %s after its original expiry", llgrIPv6Prefix)
 			}
 			if err := llgrRequireSession(ctx, check, identity); err != nil {
 				return err
@@ -543,6 +558,24 @@ func llgrObserveExpiry(ctx context.Context, check *interoplab.CheckContext, iden
 		case <-ticker.C:
 		}
 	}
+}
+
+// llgrRequireBaseline asks FRR once for the route that no source loss touches. It MUST NOT
+// ask again: a second answer could hide a short loss of the route. The caller bounds the
+// time of the whole pass with llgrSampleCurrent.
+func llgrRequireBaseline(ctx context.Context, check *interoplab.CheckContext) error {
+	output, err := check.Lab.Query(ctx, peerFRR, []string{cmdVtysh, "-c", "show bgp " + frrIPv4Unicast + " " + injectPrefixFirst + " json"}, nil)
+	if err != nil {
+		return fmt.Errorf("query FRR for the baseline route %s: %w", injectPrefixFirst, err)
+	}
+	present, readable := jsonHasRoute(output, injectPrefixFirst)
+	if !readable {
+		return fmt.Errorf("FRR does not show the baseline route %s: response=%q", injectPrefixFirst, output)
+	}
+	if !present {
+		return fmt.Errorf("FRR lost the baseline route %s: response=%q", injectPrefixFirst, output)
+	}
+	return nil
 }
 
 func llgrSampleCurrent(started time.Time) error {

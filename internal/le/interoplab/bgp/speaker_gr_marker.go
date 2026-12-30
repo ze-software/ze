@@ -169,24 +169,33 @@ func runGRMarkerSink(options speakerOptions, _ io.Writer) error {
 	if options.result == "" {
 		return errors.New(grMarkerSinkOracle + " requires --result")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), options.duration)
-	defer cancel()
 	record, err := os.OpenFile(options.result, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer record.Close() //nolint:errcheck // each line is written as it comes, and a failed write ends the sink
 
+	return grMarkerOneSession(options, grMarkerSinkOracle, func(ctx context.Context, connection net.Conn) (bool, error) {
+		return grMarkerSinkSession(ctx, options, connection, record)
+	})
+}
+
+// grMarkerOneSession dials until session answers that it was established, and always
+// answers an error: the checker is done long before the lifetime of the speaker ends.
+// session owns the connection it is given. name is the oracle that runs.
+func grMarkerOneSession(options speakerOptions, name string, session func(context.Context, net.Conn) (bool, error)) error {
+	ctx, cancel := context.WithTimeout(context.Background(), options.duration)
+	defer cancel()
 	for {
 		connection, err := dialExtendedRelay(ctx, options.connect)
 		if err != nil {
 			return err
 		}
-		established, err := grMarkerSinkSession(ctx, options, connection, record)
+		established, err := session(ctx, connection)
 		if established {
-			return fmt.Errorf("the one session of %s ended: %w", grMarkerSinkOracle, err)
+			return fmt.Errorf("the one session of %s ended: %w", name, err)
 		}
-		// The helper drops a connection that comes before it read its configuration.
+		// A router drops a connection that comes before it read its configuration.
 		if err := sleepContext(ctx, speakerDialSpacing); err != nil {
 			return err
 		}
@@ -197,9 +206,7 @@ func runGRMarkerSink(options speakerOptions, _ io.Writer) error {
 // the session ended.
 func grMarkerSinkSession(ctx context.Context, options speakerOptions, connection net.Conn, record io.Writer) (established bool, ended error) {
 	speaker := grMarkerSpeaker{
-		open: func(options speakerOptions) ([]byte, error) {
-			return speakerOpen(uint32(options.asn), grMarkerHoldTime, net.ParseIP(options.routerID), nil, false, false)
-		},
+		open: grMarkerPlainOpen,
 		up: func() error {
 			established = true
 			if _, err := io.WriteString(record, grMarkerSinkUp+"\n"); err != nil {
@@ -220,6 +227,12 @@ func grMarkerSinkSession(ctx context.Context, options speakerOptions, connection
 	}
 	ended = speaker.run(ctx, connection, options)
 	return established, ended
+}
+
+// grMarkerPlainOpen offers IPv4 unicast and four-octet AS numbers, and no graceful
+// restart.
+func grMarkerPlainOpen(options speakerOptions) ([]byte, error) {
+	return speakerOpen(uint32(options.asn), grMarkerHoldTime, net.ParseIP(options.routerID), nil, false, false)
 }
 
 // grMarkerSinkLines answers the lines of one UPDATE: its withdrawals, then its

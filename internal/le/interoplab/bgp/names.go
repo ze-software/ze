@@ -21,6 +21,7 @@ const (
 	peerInject     = "inject"
 	peerSpeaker    = "speaker"
 	peerSpeaker2   = "speaker2"
+	peerSpeaker3   = "speaker3"
 	peerKeepalived = "keepalived"
 	peerStayRTR    = "stayrtr"
 	// peerStayRTRStandby is the less-preferred of two StayRTR caches, served
@@ -256,6 +257,7 @@ const (
 	frrConfigFile    = "frr.conf"
 	speakerArgsFile  = "speaker-args"
 	speaker2ArgsFile = "speaker2-args"
+	speaker3ArgsFile = "speaker3-args"
 
 	zeMountedConfig       = "/etc/ze/bgp.conf"
 	zeMountedReloadConfig = "/etc/ze/reload.conf"
@@ -676,6 +678,8 @@ const (
 	scenarioFlowspecGoBGP                    = "bgp-flowspec-gobgp"
 	scenarioGracefulRestartFRR               = "bgp-graceful-restart-frr"
 	scenarioGRRetentionBIRD                  = "bgp-gr-retention-bird"
+	scenarioGRHelperTimersFRR                = "bgp-gr-helper-timers-frr"
+	scenarioGRHelperTimersBIRD               = "bgp-gr-helper-timers-bird"
 	scenarioGRMemberASChangeFRR              = "bgp-gr-dynamic-member-as-change-frr"
 	scenarioMEDIBGPPostSelectionRemovalGoBGP = "bgp-med-ibgp-post-selection-removal-gobgp"
 	scenarioPathASNLeakFRR                   = "bgp-path-asn-leak-frr"

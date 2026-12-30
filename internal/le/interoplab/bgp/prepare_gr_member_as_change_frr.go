@@ -22,7 +22,11 @@ const (
 	grMemberASChangeFlag = "/etc/frr/lab-start-second"
 )
 
-// prepareGRMemberASChangeFRR makes the FRR container copy its configuration into
+func prepareGRMemberASChangeFRR(peers []interoplab.PeerConfig, rendered string) ([]interoplab.PeerConfig, error) {
+	return prepareFRRSecondStart(peers, rendered, scenarioGRMemberASChangeFRR)
+}
+
+// prepareFRRSecondStart makes the FRR container of scenario copy its configuration into
 // place at each start: frr.conf at the first, and frr-after.conf once the checker
 // created the flag file.
 //
@@ -31,20 +35,20 @@ const (
 // when the killed container starts. FRR 10.7.1 starts over the files a killed one
 // left: pid_output (lib/pid_output.c) locks its pid file rather than testing that
 // it exists, and vty_serv_un (lib/vty.c) unlinks the old socket first.
-func prepareGRMemberASChangeFRR(peers []interoplab.PeerConfig, rendered string) ([]interoplab.PeerConfig, error) {
+func prepareFRRSecondStart(peers []interoplab.PeerConfig, rendered, scenario string) ([]interoplab.PeerConfig, error) {
 	index := slices.IndexFunc(peers, func(peer interoplab.PeerConfig) bool { return peer.Name == peerFRR })
 	if index < 0 {
-		return nil, errors.New(scenarioGRMemberASChangeFRR + " has no prepared FRR role")
+		return nil, errors.New(scenario + " has no prepared FRR role")
 	}
 	after := filepath.Join(rendered, grMemberASChangeAfterFile)
 	if !regularFile(after) {
-		return nil, errors.New(scenarioGRMemberASChangeFRR + " is missing " + grMemberASChangeAfterFile)
+		return nil, errors.New(scenario + " is missing " + grMemberASChangeAfterFile)
 	}
 	frr := &peers[index]
 	mounts := slices.Clone(frr.Mounts)
 	config := slices.IndexFunc(mounts, func(mount interoplab.Mount) bool { return mount.Target == frrConfigPath })
 	if config < 0 {
-		return nil, errors.New(scenarioGRMemberASChangeFRR + " mounts no FRR configuration at " + frrConfigPath)
+		return nil, errors.New(scenario + " mounts no FRR configuration at " + frrConfigPath)
 	}
 	mounts[config].Target = grMemberASChangeFirstConfig
 	mounts = append(mounts, interoplab.Mount{Source: after, Target: grMemberASChangeSecondConfig, ReadOnly: true})

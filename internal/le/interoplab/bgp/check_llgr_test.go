@@ -46,6 +46,8 @@ func llgrFRRRouteEvidence(t *testing.T) {
 		{"wrong-source-as", strings.Replace(route, "65001 65004", "65001 65005", 1), false, false, false},
 		{"missing-marker", strings.Replace(route, `"65004:94",`, "", 1), false, false, false},
 		{"invalid-route", strings.Replace(route, `"valid":true`, `"valid":false`, 1), false, false, false},
+		{"path-being-removed", strings.Replace(route, `"valid":true`, `"valid":false,"removed":true`, 1), false, false, true},
+		{"path-of-another-peer-being-removed", strings.Replace(strings.Replace(route, `"valid":true`, `"valid":false,"removed":true`, 1), "10.254.7.2", "172.30.0.2", 1), false, false, false},
 		{"stale-in-unrelated-field", strings.Replace(strings.Replace(route, `,"llgrStale"`, "", 1), `"prefix":`, `"note":"llgrStale","prefix":`, 1), true, false, true},
 		{"text-token-is-not-array-token", strings.Replace(route, `"llgrStale"`, `"llgr-stale"`, 1), true, false, true},
 	} {
@@ -456,6 +458,54 @@ func TestLLGRCheckerRejectsTerminalObservationStall(t *testing.T) {
 	}
 }
 
+// TestLLGRExpiryObservations runs the observation loop in virtual time over answers of FRR
+// that are slow, or that miss a route.
+//
+// VALIDATES: a baseline answer that takes 1.5 seconds passes, and a path that FRR is
+// removing at its expiry counts as absent.
+// PREVENTS: a red run because one `docker exec` was slow, a baseline route that was gone
+// once and is not noticed, and a retained route that FRR removes early and that passes.
+func TestLLGRExpiryObservations(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		lab  llgrClockLab
+		want string // part of the refusal, empty when the run has to pass
+	}{
+		{"slow baseline", llgrClockLab{baselineDelay: 1500 * time.Millisecond}, ""},
+		{"baseline absent once", llgrClockLab{baselineAbsentOnce: true}, "the baseline route " + injectPrefixFirst},
+		{"baseline being removed once", llgrClockLab{baselineRemovedOnce: true}, "the baseline route " + injectPrefixFirst},
+		{"removed at the expiry", llgrClockLab{removedFrom: 60 * time.Second, removedUntil: 61 * time.Second}, ""},
+		{"removed early", llgrClockLab{removedFrom: 50 * time.Second, removedUntil: 51 * time.Second}, "disappeared before its original expiry"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				lab := test.lab
+				lab.started, lab.mode = time.Now(), "healthy"
+				check := &interoplab.CheckContext{
+					Network: interoplab.Network{IPv4: netip.MustParsePrefix("10.254.7.0/24")},
+					Lab:     &lab,
+				}
+				err := llgrObserveExpiry(t.Context(), check, llgrFRRIdentity{Established: 1}, lab.started, lab.started)
+				if test.want == "" {
+					if err != nil {
+						t.Fatalf("refused: %v", err)
+					}
+					if test.lab.removedUntil != 0 && !lab.removedSeen {
+						t.Fatal("no query met the path being removed")
+					}
+					return
+				}
+				if err == nil {
+					t.Fatal("accepted")
+				}
+				if !strings.Contains(err.Error(), test.want) {
+					t.Fatalf("refused for %q, want %q", err, test.want)
+				}
+			})
+		})
+	}
+}
+
 // llgrClockLab reports source-faithful FRR documents on the virtual clock.
 // All methods other than Query inherit noEvidenceLab's fail-closed behavior.
 type llgrClockLab struct {
@@ -465,9 +515,19 @@ type llgrClockLab struct {
 	stalled          bool
 	terminalRoutes   int
 	terminalSessions int
+
+	// baselineDelay is how long each baseline answer takes. It ends with the context.
+	baselineDelay time.Duration
+	// baselineAbsentOnce makes the first baseline answer after 10 seconds an empty one.
+	baselineAbsentOnce bool
+	// baselineRemovedOnce makes it show the baseline path as one being removed.
+	baselineRemovedOnce bool
+	// From removedFrom to removedUntil FRR shows the IPv6 path as one being removed.
+	removedFrom, removedUntil time.Duration
+	removedSeen               bool
 }
 
-func (lab *llgrClockLab) Query(_ context.Context, peer string, command []string, _ []interoplab.EnvironmentVariable) (string, error) {
+func (lab *llgrClockLab) Query(ctx context.Context, peer string, command []string, _ []interoplab.EnvironmentVariable) (string, error) {
 	if peer != peerFRR {
 		return "", fmt.Errorf("unexpected observation peer %s", peer)
 	}
@@ -510,6 +570,21 @@ func (lab *llgrClockLab) Query(_ context.Context, peer string, command []string,
 		return llgrFRRSessionFixture, nil
 	}
 	if baseline {
+		if lab.baselineDelay != 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(lab.baselineDelay):
+			}
+		}
+		if lab.baselineAbsentOnce && elapsed >= 10*time.Second {
+			lab.baselineAbsentOnce = false
+			return `{}`, nil
+		}
+		if lab.baselineRemovedOnce && elapsed >= 10*time.Second {
+			lab.baselineRemovedOnce = false
+			return `{"prefix":"10.10.0.0/24","paths":[{"valid":false,"removed":true}]}`, nil
+		}
 		return `{"prefix":"10.10.0.0/24","paths":[{}]}`, nil
 	}
 	if strings.Contains(command[2], llgrZeroPrefix) {
@@ -529,14 +604,18 @@ func (lab *llgrClockLab) Query(_ context.Context, peer string, command []string,
 	} else if !strings.Contains(command[2], llgrIPv4Prefix) {
 		return "", fmt.Errorf("unexpected observation command %v", command)
 	}
-	if elapsed >= expiry {
+	flags := `"valid":true`
+	if ipv6 && elapsed >= lab.removedFrom && elapsed < lab.removedUntil {
+		lab.removedSeen = true
+		flags = `"valid":false,"removed":true`
+	} else if elapsed >= expiry {
 		return `{}`, nil
 	}
 	communities := `"65004:94"`
 	if stale {
 		communities += `,"llgrStale"`
 	}
-	return fmt.Sprintf(`{"prefix":%q,"paths":[{"valid":true,"peer":{"peerId":"10.254.7.2"},"aspath":{"string":"65001 65004"},"community":{"list":[%s]}}]}`, prefix, communities), nil
+	return fmt.Sprintf(`{"prefix":%q,"paths":[{%s,"peer":{"peerId":"10.254.7.2"},"aspath":{"string":"65001 65004"},"community":{"list":[%s]}}]}`, prefix, flags, communities), nil
 }
 
 // TestLLGRPerFamilyFRROutput checks the per-family FRR capability parsers for

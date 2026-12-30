@@ -25,6 +25,11 @@ const llgrSourceOracle = "llgr-omitted-family-source"
 // longest seen returned within 6.4 s.
 const llgrLossDelay = 15 * time.Second
 
+// llgrSourceLifetimeMax bounds a source that no checker ends. A run that the checker
+// accepts can need more than 5 minutes on a loaded host: the start of the lab, both
+// losses and a minute of observation.
+const llgrSourceLifetimeMax = 15 * time.Minute
+
 // runLLGRSource sends fixed, asymmetric capabilities, never mirrored OPENs.
 // The checker MUST send USR1 only after Ze and FRR have received its routes.
 // This oracle alone registers USR1 and MUST release that registration on exit.
@@ -38,8 +43,8 @@ func runLLGRSource(options speakerOptions, _ io.Writer) error {
 	if options.duration <= 0 {
 		return errors.New("LLGR source requires a positive lifetime")
 	}
-	if options.duration > 300*time.Second {
-		return errors.New("LLGR source lifetime exceeds 300 seconds")
+	if options.duration > llgrSourceLifetimeMax {
+		return fmt.Errorf("LLGR source lifetime exceeds %s", llgrSourceLifetimeMax)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), options.duration)
 	defer cancel()

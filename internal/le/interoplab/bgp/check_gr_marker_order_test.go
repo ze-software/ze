@@ -267,6 +267,8 @@ func TestGRMarkerDaemonAnswers(t *testing.T) {
 		{"a kernel without one route", requireGRMarkerKernel(strings.Replace(kernel, "10.64.1.0/24", "10.99.1.0/24", 1), grMarkerTestTable), "10.64.1.0/24 the first"},
 		{"an empty kernel", requireGRMarkerKernel("", grMarkerTestTable), "3 of 3"},
 		{"FRR without one route", table(grMarkerFRRTable, `{"routes":{"10.64.0.0/24":[{"peerId":"172.30.0.2"}]}}`), "1 of 2"},
+		{"FRR that is removing one route", table(grMarkerFRRTable, strings.Replace(frr, `"valid":true`, `"removed":true`, 1)), "1 of 2 prefixes are missing, 10.64.0.0/24"},
+		{"FRR that is removing a route of another neighbor", table(grMarkerFRRTable, strings.Replace(frr, `"valid":true,"peerId":"172.30.0.2"`, `"removed":true,"peerId":"172.30.0.11"`, 1)), `from "172.30.0.11"`},
 		{"FRR with no route", table(grMarkerFRRTable, `{"routes":{}}`), "2 of 2"},
 		{"FRR with a route of another neighbor", table(grMarkerFRRTable, strings.Replace(frr, "172.30.0.2", "172.30.0.11", 1)), `from "172.30.0.11"`},
 		{"FRR with a second path", table(grMarkerFRRTable, `{"routes":{"10.64.0.0/24":[{"peerId":"172.30.0.2"},{"peerId":"172.30.0.11"}]}}`), "2 paths"},
