@@ -60,9 +60,9 @@
     "unit": "internal/plugins/isis/transport/rfc1195_ish_integration_linux_test.go::TestRFC1195ISHVethTransport",
     "unit-sha": "17e2b47dea6d5bc3",
     "claim-sha": "b4d6a8a02723e5fe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/transport/transport.go::SendISH",
     "producer-sha": "706e2acee0bd58fb",
-    "break": "body of SendISH replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 810: \"return t.sendTo(name, AllESs, pdu)\" -\u003e \"return t.sendTo(name, AllL1ISs, pdu)\""
   }
 ]

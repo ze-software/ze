@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/rfc9552_router_id_test.go::TestRFC9552ISISLinkCarriesAllRouterIDs",
     "unit-sha": "145137f25d2a448e",
     "claim-sha": "503b37ca28905d47",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::linkRouterIDs",
     "producer-sha": "f7de0741a71e5379",
-    "break": "body of linkRouterIDs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1212: \"if attr.Type == 1028 || attr.Type == 1029 {\" -\u003e \"if attr.Type == 1028 {\""
   },
   {
     "rid": "RFC9552-5.3.2.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/rfc9552_router_id_test.go::TestRFC9552ISISLinkCarriesAllRouterIDs",
     "unit-sha": "145137f25d2a448e",
     "claim-sha": "4991efcf3dd6f284",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::linkRouterIDs",
     "producer-sha": "f7de0741a71e5379",
-    "break": "body of linkRouterIDs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1213: \"link.Attributes = bgplsAttribute(link.Attributes, attr.Type+uint16(side*2), attr.Value)\" -\u003e \"link.Attributes = bgplsAttribute(bgplsAttribute(link.Attributes, attr.Type+uint16(side*2), attr.Value), attr.Type+uint16((1-side)*2), attr.Value)\""
   },
   {
     "rid": "RFC9552-5.3.2.1-1",
@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/rfc9552_router_id_test.go::TestRFC9552ISISLinkRouterIDs",
     "unit-sha": "60583b168c0f0ea9",
     "claim-sha": "dd76c5fa547f5799",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::linkRouterIDs",
     "producer-sha": "f7de0741a71e5379",
-    "break": "body of linkRouterIDs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1212: \"if attr.Type == 1028 || attr.Type == 1029 {\" -\u003e \"if attr.Type == 1029 {\""
   },
   {
     "rid": "RFC9552-5.3.2.1-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/isis/rfc9552_router_id_test.go::TestRFC9552ISISLinkRouterIDs",
     "unit-sha": "60583b168c0f0ea9",
     "claim-sha": "78c3ce1ea4092ffe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::linkRouterIDs",
     "producer-sha": "f7de0741a71e5379",
-    "break": "body of linkRouterIDs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1213: \"link.Attributes = bgplsAttribute(link.Attributes, attr.Type+uint16(side*2), attr.Value)\" -\u003e \"link.Attributes = bgplsAttribute(bgplsAttribute(link.Attributes, attr.Type+uint16(side*2), attr.Value), attr.Type+uint16((1-side)*2), attr.Value)\""
   },
   {
     "rid": "RFC9552-5.3.2.1-1",

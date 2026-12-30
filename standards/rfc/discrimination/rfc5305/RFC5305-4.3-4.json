@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/rfc5305_no_host_route_test.go::TestRFC5305TEAddressesInjectNoHostRoute",
     "unit-sha": "1491b3fe5ead2515",
     "claim-sha": "47d1d08bd7562b4e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::lsp",
     "producer-sha": "6b91d6230513879b",
-    "break": "body of lsp replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 323: \"node.Attributes = bgplsAttribute(node.Attributes, typ, value)\" -\u003e \"node.Attributes = bgplsAttribute(node.Attributes, typ, value); if tlv.Type == 134 { if a, ok := netip.AddrFromSlice(value); ok { b.snapshot.Prefixes = append(b.snapshot.Prefixes, linkstateevents.Prefix{Prefix: netip.PrefixFrom(a, 32)}) } }\""
   },
   {
     "rid": "RFC5305-4.3-4",

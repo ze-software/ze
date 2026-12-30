@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/rfc5305_no_host_route_test.go::TestRFC5305TEAddressesInjectNoHostRoute",
     "unit-sha": "1491b3fe5ead2515",
     "claim-sha": "8c2cbc7db9793c1a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::linkAttribute",
     "producer-sha": "6829bc06b1cfd284",
-    "break": "body of linkAttribute replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 451: \"link.LocalAddresses = append(link.LocalAddresses, address)\" -\u003e \"link.LocalAddresses = append(link.LocalAddresses, address); if typ == 6 { b.snapshot.Prefixes = append(b.snapshot.Prefixes, linkstateevents.Prefix{Prefix: netip.PrefixFrom(address, 32)}) }\""
   },
   {
     "rid": "RFC5305-3.2-1",

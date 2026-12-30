@@ -49,10 +49,10 @@
     "unit": "internal/plugins/isis/rfc5308_hello_link_local_test.go::TestRFC5308HelloAddressIsTheInterfaceLinkLocal",
     "unit-sha": "d56efb363ebff221",
     "claim-sha": "bd55b152e9d4d74a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuits.go::interfaceIPv6LinkLocal",
     "producer-sha": "8561d3338ff6d530",
-    "break": "body of interfaceIPv6LinkLocal replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 879: \"return addr.WithZone(\\\"\\\")\" -\u003e \"_ = addr; return netip.Addr{}\""
   },
   {
     "rid": "RFC5308-3-1",
@@ -60,9 +60,9 @@
     "unit": "internal/plugins/isis/rfc5308_hello_link_local_test.go::TestRFC5308HelloAddressIsTheInterfaceLinkLocal",
     "unit-sha": "d56efb363ebff221",
     "claim-sha": "e1114a7a2fe430fc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuits.go::interfaceIPv6LinkLocal",
     "producer-sha": "8561d3338ff6d530",
-    "break": "body of interfaceIPv6LinkLocal replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 867: \"if !advertisesIPv6(ic) {\" -\u003e \"if false \u0026\u0026 !advertisesIPv6(ic) {\""
   }
 ]

@@ -27,10 +27,10 @@
     "unit": "internal/plugins/isis/rfc5308_hello_link_local_test.go::TestRFC5308LSPInterfaceAddressesAreNonLinkLocal",
     "unit-sha": "478ac8990376e3f8",
     "claim-sha": "fc25a72ff2befff7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuits.go::interfaceIPv6NonLinkLocal",
     "producer-sha": "ab2b5fcc69d234ba",
-    "break": "body of interfaceIPv6NonLinkLocal replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 931: \"out = append(out, addr.WithZone(\\\"\\\"))\" -\u003e \"_ = addr\""
   },
   {
     "rid": "RFC5308-3-2",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/isis/rfc5308_hello_link_local_test.go::TestRFC5308LSPInterfaceAddressesAreNonLinkLocal",
     "unit-sha": "478ac8990376e3f8",
     "claim-sha": "9d8cfb85f13edf4a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/circuits.go::interfaceIPv6NonLinkLocal",
     "producer-sha": "ab2b5fcc69d234ba",
-    "break": "body of interfaceIPv6NonLinkLocal replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 924: \"if a.Family != familyIPv6 || a.LinkLocal {\" -\u003e \"if a.Family != familyIPv6 {\""
   }
 ]

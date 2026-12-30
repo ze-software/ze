@@ -5,10 +5,10 @@
     "unit": "internal/plugins/isis/rfc9552_router_id_test.go::TestRFC9552ISISNodeCarriesBothRouterIDs",
     "unit-sha": "510a3f64ddccbedd",
     "claim-sha": "4999879447e508b1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::lsp",
     "producer-sha": "6b91d6230513879b",
-    "break": "body of lsp replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 316: \"if tlv.Type == 140 {\" -\u003e \"if false \u0026\u0026 tlv.Type == 140 {\""
   },
   {
     "rid": "RFC9552-5.2.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/isis/rfc9552_router_id_test.go::TestRFC9552ISISNodeRouterID",
     "unit-sha": "3488894937ac275a",
     "claim-sha": "5233bf3e8252928e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/isis/bgpls_export.go::lsp",
     "producer-sha": "6b91d6230513879b",
-    "break": "body of lsp replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 314: \"case 134, 140:\" -\u003e \"case 140:\""
   },
   {
     "rid": "RFC9552-5.2.1-1",
