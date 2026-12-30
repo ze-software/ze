@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown",
     "unit-sha": "f1f65e6561bd251c",
     "claim-sha": "8a2ee3dd4d89648e",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_prefix.go::Session.checkPrefixLimits",
-    "producer-sha": "7bcb2d1439b79d0f",
-    "break": "body of Session.checkPrefixLimits replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_prefix.go::buildPrefixNotification",
+    "producer-sha": "8eb9d5f941a7abff",
+    "break": "line 992: \"message.NotifyCeaseMaxPrefixes\" -\u003e \"message.NotifyCeaseAdminShutdown\""
   },
   {
     "rid": "RFC4486-4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixWarningThreshold",
     "unit-sha": "54627867756023a9",
     "claim-sha": "e23e9d3ed25fef9f",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_prefix.go::Session.checkPrefixLimits",
-    "producer-sha": "7bcb2d1439b79d0f",
-    "break": "body of Session.checkPrefixLimits replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_prefix.go::applyPrefixCheck",
+    "producer-sha": "154f77a4c9691bd5",
+    "break": "line 867: \"current \u003e int64(maximum)\" -\u003e \"current \u003e= int64(warning)\""
   }
 ]
