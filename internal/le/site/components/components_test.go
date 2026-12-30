@@ -7,7 +7,7 @@ import (
 
 const catalog = `{"quarter": "2026-10-01",
  "release": [{"id": "bgp", "short": "BGP", "title": "BGP", "specs": ["later"]}],
- "after": [{"id": "vpp", "short": "VPP", "title": "VPP", "note": "after", "specs": ["dataplane"]}],
+ "after": [{"id": "fleet", "short": "Fleet", "title": "Fleet management", "note": "after", "specs": ["fleet-hub"]}],
  "closed-before-rows": {"gone": "bgp"}}`
 
 // TestParseRefusesACatalogThatWouldMisplaceASpec parses the catalog the
@@ -24,11 +24,11 @@ func TestParseRefusesACatalogThatWouldMisplaceASpec(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse refused a valid catalog: %v", err)
 	}
-	if parsed.KindOf("bgp") != KindRelease || parsed.KindOf("vpp") != KindAfter || parsed.KindOf("bfd") != KindUnspecified {
-		t.Fatalf("KindOf answers bgp=%d vpp=%d bfd=%d", parsed.KindOf("bgp"), parsed.KindOf("vpp"), parsed.KindOf("bfd"))
+	if parsed.KindOf("bgp") != KindRelease || parsed.KindOf("fleet") != KindAfter || parsed.KindOf("bfd") != KindUnspecified {
+		t.Fatalf("KindOf answers bgp=%d fleet=%d bfd=%d", parsed.KindOf("bgp"), parsed.KindOf("fleet"), parsed.KindOf("bfd"))
 	}
-	if ids := parsed.AllIDs(); len(ids) != 2 || ids[0] != "bgp" || ids[1] != "vpp" {
-		t.Fatalf("AllIDs = %v, want [bgp vpp]", ids)
+	if ids := parsed.AllIDs(); len(ids) != 2 || ids[0] != "bgp" || ids[1] != "fleet" {
+		t.Fatalf("AllIDs = %v, want [bgp fleet]", ids)
 	}
 	rich, err := Parse(name, []byte(`{"quarter":"2026-10-01","release":[{"id":"bgp","short":"BGP","title":"BGP","summary":"Speaker","capabilities":["eBGP","iBGP"],"limitations":"MRAI","specs":[]}],"after":[]}`))
 	if err != nil {
@@ -42,8 +42,8 @@ func TestParseRefusesACatalogThatWouldMisplaceASpec(t *testing.T) {
 		`{"release": []}`,
 		`{"release": [{"id": "bgp"}, {"id": "bgp"}]}`,
 		`{"release": [{"id": ""}]}`,
-		`{"release": [{"id": "bgp", "specs": ["a"]}], "after": [{"id": "vpp", "specs": ["a"]}]}`,
-		`{"release": [{"id": "bgp"}], "after": [{"id": "vpp"}], "closed-before-rows": {"a": "vpp"}}`,
+		`{"release": [{"id": "bgp", "specs": ["a"]}], "after": [{"id": "fleet", "specs": ["a"]}]}`,
+		`{"release": [{"id": "bgp"}], "after": [{"id": "fleet"}], "closed-before-rows": {"a": "fleet"}}`,
 		`{"release": [{"id": "bgp", "specs": ["a"]}], "closed-before-rows": {"a": "bgp"}}`,
 	} {
 		if _, err := Parse(name, []byte(content)); err == nil {
@@ -113,19 +113,19 @@ func TestDeclaredIsTheOneRuleOfWhereAComponentIsDeclared(t *testing.T) {
 		{"release-empty", release, "a", []string{""}, "", false, "has an empty Subsystem row", ""},
 		{"release-two-rows", release, "a", []string{"bgp", "bgp"}, "", false, "has 2 Subsystem rows", ""},
 		{"release-unknown", release, "a", []string{"bfd"}, "", false, "does not hold", "write one of these ids in its Subsystem row: bgp"},
-		{"release-after", release, "a", []string{"vpp"}, "", false, "comes after the first release", ""},
+		{"release-after", release, "a", []string{"fleet"}, "", false, "comes after the first release", ""},
 		{"post-release-row", post, "a", []string{"bgp"}, "bgp", true, "", ""},
-		{"post-after-row", post, "a", []string{"vpp"}, "vpp", true, "", ""},
-		{"post-no-row", post, "a", nil, "", false, "has no Subsystem row", "with one of these ids: bgp, vpp"},
+		{"post-after-row", post, "a", []string{"fleet"}, "fleet", true, "", ""},
+		{"post-no-row", post, "a", nil, "", false, "has no Subsystem row", "with one of these ids: bgp, fleet"},
 		{"post-listed-no-row", post, "later", nil, "", false, "still lists it under bgp", "add | Subsystem | bgp |"},
-		{"post-after-listed-no-row", post, "dataplane", nil, "", false, "still lists it under vpp", "add | Subsystem | vpp |"},
+		{"post-after-listed-no-row", post, "fleet-hub", nil, "", false, "still lists it under fleet", "add | Subsystem | fleet |"},
 		{"post-empty", post, "a", []string{""}, "", false, "has an empty Subsystem row", "ready for the objective the next release sets"},
-		{"post-two-rows", post, "a", []string{"bgp", "vpp"}, "", false, "has 2 Subsystem rows", ""},
-		{"post-unknown", post, "a", []string{"bfd"}, "", false, "does not hold", "write one of these ids in its Subsystem row: bgp, vpp"},
+		{"post-two-rows", post, "a", []string{"bgp", "fleet"}, "", false, "has 2 Subsystem rows", ""},
+		{"post-unknown", post, "a", []string{"bfd"}, "", false, "does not hold", "write one of these ids in its Subsystem row: bgp, fleet"},
 		{"post-twice", post, "later", []string{"bgp"}, "", false, "declares its component twice", ""},
-		{"proposal-row", proposal, "a", []string{"vpp"}, "vpp", true, "", ""},
+		{"proposal-row", proposal, "a", []string{"fleet"}, "fleet", true, "", ""},
 		{"proposal-list", proposal, "later", nil, "bgp", true, "", ""},
-		{"proposal-after-list", proposal, "dataplane", nil, "vpp", true, "", ""},
+		{"proposal-after-list", proposal, "fleet-hub", nil, "fleet", true, "", ""},
 		{"proposal-undeclared", proposal, "a", nil, "", false, "", ""},
 		{"proposal-empty", proposal, "a", []string{""}, "", false, "has an empty Subsystem row", "or delete the row"},
 		{"proposal-twice", proposal, "later", []string{"bgp"}, "", false, "declares its component twice", ""},

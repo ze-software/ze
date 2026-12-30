@@ -107,7 +107,7 @@ kernel path: `bond_integration_linux_test.go` plus
 `test/plugin/iface-bond-min-links-partner-refused.ci`,
 `test/plugin/iface-bond-member-move.ci`,
 `test/plugin/iface-bond-reload.ci`, and
-`test/plugin/iface-bond-composition.ci`. The post-release VPP bond backend
+`test/plugin/iface-bond-composition.ci`. The VPP bond backend
 (`backend vpp`, `ze_vpp`) is implemented with `vpp.plugins.lacp`,
 `doctor-vpp-lacp`, LCP pairing on bonds, member role guards, and `OnDrain`
 withdrawal on managed VPP stops. `TestVPPBondLACPDeployment` proves an `802.3ad`
@@ -121,7 +121,7 @@ bond against real VPP v26.06.
 <!-- source: internal/plugins/iface/netlink/bond_rtnetlink_linux.go -- bondUpdateRequest, bondInfoFromAttrs, bondSlaveInfoFromAttrs -->
 <!-- source: internal/plugins/iface/netlink/kernelcap_linux.go -- bondInterfaceProbe -->
 
-The VPP backend (`interface backend vpp`, `ze_vpp` post-release) also implements named `network { instance }` tables (`ip_table_add_del` for IPv4 and IPv6, `sw_interface_set_table`, address-preserving live rebind, teardown ordering, and boot/reconnect reconciliation via `ip_table_dump` + `sw_interface_get_table`), table-scoped FIB readbacks (`default`/`254` mapped to `fib vpp table-id`, named instances to `1000..1999`), tunnel and WireGuard underlay table separation onto `fib vpp table-id` with `wireguard fwmark` refused as kernel-only (`ze:backend "kernel"`), conditional LCP Linux VRF mirroring and TAP enslavement when `vpp.lcp.enabled`, empty `vpp.lcp.netns`, and `fib kernel` hold, `BridgeSetSTP` skip on `BridgeSTPUnreported` (`stp true` refused), and untagged `pipe` `cross-connect` pairs (`pipe_create`/`pipe_delete`/`pipe_dump`, refusing `vlan-id` units, `bridge` membership, and BGP/host listeners on `cross-connect` ports).
+The VPP backend (`interface backend vpp`, `ze_vpp`) also implements named `network { instance }` tables (`ip_table_add_del` for IPv4 and IPv6, `sw_interface_set_table`, address-preserving live rebind, teardown ordering, and boot/reconnect reconciliation via `ip_table_dump` + `sw_interface_get_table`), table-scoped FIB readbacks (`default`/`254` mapped to `fib vpp table-id`, named instances to `1000..1999`), tunnel and WireGuard underlay table separation onto `fib vpp table-id` with `wireguard fwmark` refused as kernel-only (`ze:backend "kernel"`), conditional LCP Linux VRF mirroring and TAP enslavement when `vpp.lcp.enabled`, empty `vpp.lcp.netns`, and `fib kernel` hold, `BridgeSetSTP` skip on `BridgeSTPUnreported` (`stp true` refused), and untagged `pipe` `cross-connect` pairs (`pipe_create`/`pipe_delete`/`pipe_dump`, refusing `vlan-id` units, `bridge` membership, and BGP/host listeners on `cross-connect` ports).
 <!-- source: internal/plugins/iface/vpp/vrf.go -- SetMainTableID, EnsureInstanceTable, DeleteInstanceTable, SetInterfaceTable -->
 <!-- source: internal/plugins/iface/vpp/pipe.go -- CreateVeth, deletePipeLocked, dumpPipes -->
 <!-- source: internal/plugins/iface/vpp/fib_instance.go -- resolveInstanceTables -->
