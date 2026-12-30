@@ -45,17 +45,6 @@
   },
   {
     "rid": "RFC9494-4.2-3",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines",
-    "unit-sha": "fc7b5b0e4637476d",
-    "claim-sha": "b409f2bdf786967f",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
-    "producer-sha": "6dc251585f4cd125",
-    "break": "body of handleTimerExpired replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC9494-4.2-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines",
     "unit-sha": "fc7b5b0e4637476d",
@@ -64,5 +53,16 @@
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked",
     "producer-sha": "78b7a591de133034",
     "break": "line 1010: \"time.Duration(llst)\" -\u003e \"time.Duration(llst+3600)\""
+  },
+  {
+    "rid": "RFC9494-4.2-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines",
+    "unit-sha": "fc7b5b0e4637476d",
+    "claim-sha": "b409f2bdf786967f",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
+    "producer-sha": "8927630a421435a6",
+    "break": "line 964: \"if state.llgrCap != nil \u0026\u0026 len(state.llgrCap.Families) \u003e 0 {\" -\u003e \"if false \u0026\u0026 state.llgrCap != nil \u0026\u0026 len(state.llgrCap.Families) \u003e 0 {\""
   }
 ]

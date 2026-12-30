@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_LLGRCapDeclaredWithGRCap",
     "unit-sha": "df731588e2bdcf00",
     "claim-sha": "e88f570827587527",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_llgr.go::extractLLGRCapabilities",
-    "producer-sha": "f3f24d396d6d7969",
-    "break": "body of extractLLGRCapabilities replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "0c6e19276bc2e3eb",
+    "break": "line 297: \"return extractLLGRCapabilitiesWithOmissions(jsonStr, true, nil)\" -\u003e \"_ = jsonStr; return nil\""
   },
   {
     "rid": "RFC9494-3.1-1",

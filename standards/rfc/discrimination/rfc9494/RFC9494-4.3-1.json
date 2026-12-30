@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_received_stale_test.go::TestRFC9494ReceivedLLGRStaleFromNonLLGRNeighborCompetesNormally",
     "unit-sha": "f0538246048e3c65",
     "claim-sha": "e383950d886d8e6b",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_structured.go::receivedLLGRStaleFromMeta",
-    "producer-sha": "d25cdb348e3edb28",
-    "break": "body of receivedLLGRStaleFromMeta replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_structured.go::handleReceivedStructured",
+    "producer-sha": "ae8d9c624d20e613",
+    "break": "line 367: \"entry.ReceivedLLGRStale = receivedStale\" -\u003e \"entry.ReceivedLLGRStale = receivedStale || entry.GetBundle().HasCommunities()\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -93,10 +93,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_received_stale_test.go::TestRFC9494ReceivedLLGRStaleIsLeastPreferred",
     "unit-sha": "1c9eae41f5164c44",
     "claim-sha": "1c06e35e5142d6a7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_structured.go::receivedLLGRStaleFromMeta",
-    "producer-sha": "d25cdb348e3edb28",
-    "break": "body of receivedLLGRStaleFromMeta replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "ec474eb9ddcbf469",
+    "break": "line 1107: \"return level \u003e= storage.DepreferenceThreshold\" -\u003e \"_ = level; return false\""
   },
   {
     "rid": "RFC9494-4.3-1",
@@ -104,10 +104,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_received_stale_test.go::TestRFC9494ReceivedOtherCommunityCompetesNormally",
     "unit-sha": "4a95e3b070c45743",
     "claim-sha": "8d414f042b6e2a9e",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_structured.go::receivedLLGRStaleFromMeta",
-    "producer-sha": "d25cdb348e3edb28",
-    "break": "body of receivedLLGRStaleFromMeta replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_structured.go::handleReceivedStructured",
+    "producer-sha": "ae8d9c624d20e613",
+    "break": "line 367: \"entry.ReceivedLLGRStale = receivedStale\" -\u003e \"entry.ReceivedLLGRStale = receivedStale || entry.GetBundle().HasCommunities()\""
   },
   {
     "rid": "RFC9494-4.3-1",
