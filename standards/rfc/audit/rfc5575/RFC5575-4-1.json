@@ -6,9 +6,9 @@
     "internal/component/bgp/reactor/session_negotiate.go::buildOpenMessage": "e8471602eb1a0386",
     "internal/core/bgp/capability/capability.go::Multiprotocol.WriteTo": "432076ce315be8f0",
     "internal/core/bgp/capability/capability.go::parseCapability": "dca88ec1fc7109a5",
-    "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a"
+    "internal/core/bgp/capability/negotiated.go::Negotiate": "dbfa01fbe8c0e351"
   },
-  "note": "Independent re-judgment against RFC 5575 Section 4 (restated RFC8955-4-1). Read standards/rfc/full/rfc5575.txt Section 4, standards/rfc/short/rfc5575.md, all 4 tagged tests (5 tags), and changed producers. buildBatchAnnounceUpdate (reactor_api_batch.go) only changed its batch parameter to *bgptypes.NLRIBatch and dereferences *batch into buildBatchAnnounceOutcome; buildOpenFromSnapshot (session_negotiate.go) delegates to buildOpenMessage (RFC 8654 4096-octet OPEN check and per-peer attached plugin families), leaving Code 1 Multiprotocol capability encoding, intersection, and AnnounceNLRIBatch family gating intact. All tagged tests remain unchanged and enforce literal Code 1 OPEN advertisement, Code 250 rejection, and negotiated-family-only MP_REACH emission vs ErrNoPeersAcceptedFamily.",
+  "note": "Independent rejudgment against RFC 5575 Section 4 (restated RFC8955-4-1). Read standards/rfc/full/rfc5575.txt Section 4, standards/rfc/short/rfc5575.md, all 4 tagged tests (5 tags), and changed Negotiate in committed HEAD (19522b471a). Negotiate added localCodes tracking, IsIgnored filtering (Multiprotocol is never ignored), and multi-instance ExtendedNextHop handling, leaving Multiprotocol Code 1 intersection and implicit IPv4-unicast-only fallback unchanged. All 4 tagged tests (TestIPv4FlowSpecNegotiatesMultiprotocolCapability, TestMultiprotocolApplicationsAdvertiseLiteralCodeOne, TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode, and TestRFC5575OpenCapabilityMatchesTransmittedFlowFamily) remain unchanged and enforce literal Code 1 OPEN advertisement, non-Code-1 (250) rejection with IPv4 unicast control, and negotiated-family-only MP_REACH emission vs ErrNoPeersAcceptedFamily.",
   "requirement_sha": "6e0283b093f53403",
   "tests": {
     "internal/component/bgp/plugins/nlri/flowspec/plugin_test.go::TestIPv4FlowSpecNegotiatesMultiprotocolCapability": "22dbafbda68c5618",
