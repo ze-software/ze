@@ -349,9 +349,10 @@ func startupSelectedPhases(configPaths, explicit []plugin.PluginConfig) ([]plugi
 	}
 	early := make(map[string]bool, len(configPaths))
 	queue := make([]string, 0, len(graph))
-	for _, cfg := range configPaths {
-		early[cfg.Name] = true
-		queue = append(queue, cfg.Name)
+	for i := range configPaths {
+		name := configPaths[i].Name
+		early[name] = true
+		queue = append(queue, name)
 	}
 	for len(queue) > 0 {
 		dependencies := graph[queue[0]]
@@ -366,11 +367,11 @@ func startupSelectedPhases(configPaths, explicit []plugin.PluginConfig) ([]plugi
 	}
 	first := slices.Clone(configPaths)
 	remaining := make([]plugin.PluginConfig, 0, len(explicit))
-	for _, cfg := range explicit {
-		if early[cfg.Name] {
-			first = append(first, cfg)
+	for i := range explicit {
+		if early[explicit[i].Name] {
+			first = append(first, explicit[i])
 		} else {
-			remaining = append(remaining, cfg)
+			remaining = append(remaining, explicit[i])
 		}
 	}
 	return first, remaining, nil
@@ -681,8 +682,8 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	}
 	s.procManager.Store(pm)
 	allProcesses := make([]*process.Process, 0, len(plugins))
-	for _, cfg := range plugins {
-		if proc := pm.Get(cfg.Name); proc != nil {
+	for i := range plugins {
+		if proc := pm.Get(plugins[i].Name); proc != nil {
 			allProcesses = append(allProcesses, proc)
 		}
 	}
@@ -701,8 +702,8 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 
 	// Track loaded compiled plugins by registration identity so later phases
 	// do not re-load them.
-	for _, p := range plugins {
-		s.markPluginConfigLoaded(p)
+	for i := range plugins {
+		s.markPluginConfigLoaded(plugins[i])
 	}
 
 	// Step (b): Compute dependency tiers from plugin configs.
@@ -915,10 +916,11 @@ func (s *Server) removePluginFamilies(name string) {
 }
 
 func (s *Server) rollbackNonRunningStartupProcesses(pm *process.ProcessManager, plugins []plugin.PluginConfig) {
-	for _, cfg := range plugins {
+	for i := range plugins {
+		cfg := &plugins[i]
 		proc := pm.Get(cfg.Name)
 		if proc == nil {
-			s.unmarkPluginConfigLoaded(cfg)
+			s.unmarkPluginConfigLoaded(*cfg)
 			continue
 		}
 		if proc.Stage() >= plugin.StageRunning {

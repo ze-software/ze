@@ -44,16 +44,18 @@ func init() {
 	}
 }
 
+const trafficKeyType = "type"
+
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
-		"traffic": map[string]any{
-			"control": map[string]any{
-				"backend": conformanceBackendName,
-				"interface": map[string]any{
+		trafficReportSource: map[string]any{
+			trafficKeyControl: map[string]any{
+				trafficKeyBackend: conformanceBackendName,
+				trafficKeyInterface: map[string]any{
 					"eth0": map[string]any{
-						"qdisc": map[string]any{
-							"type": "tbf",
-							"rate": "10mbit",
+						trafficKeyQdisc: map[string]any{
+							trafficKeyType: qdiscTypeTBF,
+							trafficKeyRate: "10mbit",
 						},
 					},
 				},
@@ -61,20 +63,20 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		},
 	}
 	treeB = map[string]any{
-		"traffic": map[string]any{
-			"control": map[string]any{
-				"backend": conformanceBackendName,
-				"interface": map[string]any{
+		trafficReportSource: map[string]any{
+			trafficKeyControl: map[string]any{
+				trafficKeyBackend: conformanceBackendName,
+				trafficKeyInterface: map[string]any{
 					"eth0": map[string]any{
-						"qdisc": map[string]any{
-							"type": "tbf",
-							"rate": "25mbit",
+						trafficKeyQdisc: map[string]any{
+							trafficKeyType: qdiscTypeTBF,
+							trafficKeyRate: "25mbit",
 						},
 					},
 					"eth1": map[string]any{
-						"qdisc": map[string]any{
-							"type": "tbf",
-							"rate": "5mbit",
+						trafficKeyQdisc: map[string]any{
+							trafficKeyType: qdiscTypeTBF,
+							trafficKeyRate: "5mbit",
 						},
 					},
 				},

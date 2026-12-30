@@ -34,6 +34,7 @@ const (
 	conformanceRRCBConfigCommit = "ze-plugin-callback:config-committed"
 	conformanceRRCBBye          = "ze-plugin-callback:bye"
 	conformanceRRLeaf           = "route-refresh"
+	conformanceRRSession        = "session"
 	conformanceRRTimeout        = 5 * time.Second
 )
 
@@ -41,7 +42,7 @@ func init() {
 	if err := registry.RegisterReloadConformance(routeRefreshPluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newConformanceHarness()
+			return newConformanceHarness(), nil
 		},
 	}); err != nil {
 		panic("BUG: " + routeRefreshPluginName + ": register reload conformance: " + err.Error())
@@ -53,15 +54,15 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		configRootBGP: map[string]any{
 			"peer": map[string]any{
 				"edge": map[string]any{
-					"session": map[string]any{
-						"capability": map[string]any{
+					conformanceRRSession: map[string]any{
+						keyCapability: map[string]any{
 							conformanceRRLeaf: "enable",
 						},
 					},
 				},
 				"core": map[string]any{
-					"session": map[string]any{
-						"capability": map[string]any{
+					conformanceRRSession: map[string]any{
+						keyCapability: map[string]any{
 							conformanceRRLeaf: "disable",
 						},
 					},
@@ -73,15 +74,15 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		configRootBGP: map[string]any{
 			"peer": map[string]any{
 				"edge": map[string]any{
-					"session": map[string]any{
-						"capability": map[string]any{
+					conformanceRRSession: map[string]any{
+						keyCapability: map[string]any{
 							conformanceRRLeaf: "disable",
 						},
 					},
 				},
 				"core": map[string]any{
-					"session": map[string]any{
-						"capability": map[string]any{
+					conformanceRRSession: map[string]any{
+						keyCapability: map[string]any{
 							conformanceRRLeaf: "enable",
 						},
 					},
@@ -112,7 +113,7 @@ type conformanceHarness struct {
 	closeErr   error
 }
 
-func newConformanceHarness() (*conformanceHarness, error) {
+func newConformanceHarness() *conformanceHarness {
 	sdk.HostOwnsSignals()
 	engineEnd, pluginEnd := net.Pipe()
 	h := &conformanceHarness{
@@ -123,7 +124,7 @@ func newConformanceHarness() (*conformanceHarness, error) {
 		serveDone:  make(chan struct{}),
 	}
 	go h.runPlugin()
-	return h, nil
+	return h
 }
 
 func (h *conformanceHarness) runPlugin() {
@@ -269,11 +270,11 @@ func (h *conformanceHarness) Observe(context.Context) (any, error) {
 			if !ok {
 				continue
 			}
-			session, ok := peerMap["session"].(map[string]any)
+			session, ok := peerMap[conformanceRRSession].(map[string]any)
 			if !ok {
 				continue
 			}
-			caps, ok := session["capability"].(map[string]any)
+			caps, ok := session[keyCapability].(map[string]any)
 			if !ok {
 				continue
 			}

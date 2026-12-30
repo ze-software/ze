@@ -52,6 +52,8 @@ const (
 	QdiscIngress           // ingress
 )
 
+const qdiscTypeTBF = "tbf"
+
 // enumeration: gated by TestParsedNamesMatchTheModel
 var qdiscTypeNames = map[QdiscType]string{
 	QdiscHTB:     "htb",
@@ -59,7 +61,7 @@ var qdiscTypeNames = map[QdiscType]string{
 	QdiscFQ:      "fq",
 	QdiscFQCodel: "fq_codel",
 	QdiscSFQ:     "sfq",
-	QdiscTBF:     "tbf",
+	QdiscTBF:     qdiscTypeTBF,
 	QdiscNetem:   "netem",
 	QdiscPrio:    "prio",
 	QdiscClsact:  "clsact",

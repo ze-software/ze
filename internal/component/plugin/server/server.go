@@ -525,7 +525,8 @@ func (s *Server) hasConfiguredPlugin(name string) bool {
 	if s.config == nil {
 		return false
 	}
-	for _, p := range s.config.Plugins {
+	for i := range s.config.Plugins {
+		p := &s.config.Plugins[i]
 		if p.CompiledIdentity() == name {
 			return true
 		}

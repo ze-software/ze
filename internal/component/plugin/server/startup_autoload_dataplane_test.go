@@ -44,8 +44,8 @@ func autoLoadNames(t *testing.T, configuredPaths []string, dataPlane string) []s
 	require.NoError(t, err)
 
 	var names []string
-	for _, p := range got {
-		names = append(names, p.Name)
+	for i := range got {
+		names = append(names, got[i].Name)
 	}
 	return names
 }
@@ -126,8 +126,8 @@ func TestNoWriterForTheSelectedDataPlaneLoadsNoFIBPlugin(t *testing.T) {
 	assert.ErrorContains(t, err, "p4-runtime")
 	assert.Empty(t, got)
 	var names []string
-	for _, p := range got {
-		names = append(names, p.Name)
+	for i := range got {
+		names = append(names, got[i].Name)
 	}
 	for _, writer := range dataPlaneWriterNames() {
 		assert.NotContains(t, names, writer,
@@ -241,8 +241,8 @@ func newReloadWriterTestServer(
 	}
 	s.setRunningSelection(runningSelection, true)
 	pm := process.NewProcessManager(nil)
-	for _, cfg := range runningProcs {
-		require.NoError(t, pm.Add(cfg.Name, process.NewProcess(cfg)))
+	for i := range runningProcs {
+		require.NoError(t, pm.Add(runningProcs[i].Name, process.NewProcess(runningProcs[i])))
 	}
 	s.procManager.Store(pm)
 	return s

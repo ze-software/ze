@@ -53,25 +53,6 @@ func withModelArgDefs(t *testing.T, defs []command.ArgDef, paths ...string) {
 	t.Cleanup(func() { command.ReplaceArgDefSourceForTest(replaced) })
 }
 
-// withModelCommandNodes makes the model declare each of paths as a command
-// node, and answer every other path as before, the way an external plugin's
-// Stage 1 YANG declares a `ze:command` node below the prefix it registers. Not
-// safe for parallel tests: the model source is process-wide.
-func withModelCommandNodes(t *testing.T, paths ...string) {
-	t.Helper()
-	var replaced command.DeclaredCommandSource
-	replaced = command.ReplaceDeclaredCommandSourceForTest(func(path string) (bool, error) {
-		if slices.Contains(paths, path) {
-			return true, nil
-		}
-		if replaced == nil {
-			return false, nil
-		}
-		return replaced(path)
-	})
-	t.Cleanup(func() { command.ReplaceDeclaredCommandSourceForTest(replaced) })
-}
-
 // withModelModifierGroups makes the model declare, for path, one `ze:modifier
 // once` group per entry of groups (its keyword and its leaves), and answer
 // every other path as before. Not safe for parallel tests: the model source is

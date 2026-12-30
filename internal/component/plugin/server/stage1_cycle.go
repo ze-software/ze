@@ -36,8 +36,8 @@ func (s *Server) refuseStage1DependencyCycle(proc *process.Process, candidate *p
 
 	graph := stage1.NewSelectedEdgeGraph()
 	if s.config != nil {
-		for _, cfg := range s.config.Plugins {
-			graph.AddConfig(cfg, lookup)
+		for i := range s.config.Plugins {
+			graph.AddConfig(s.config.Plugins[i], lookup)
 		}
 	}
 	s.loadedPluginsMu.Lock()

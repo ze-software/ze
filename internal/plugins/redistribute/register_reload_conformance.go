@@ -30,7 +30,7 @@ func init() {
 func reloadConformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRoot: map[string]any{
-			"destination": map[string]any{
+			destinationLeaf: map[string]any{
 				"isis": map[string]any{
 					"import": map[string]any{
 						"connected": map[string]any{},
@@ -41,7 +41,7 @@ func reloadConformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		configRoot: map[string]any{
-			"destination": map[string]any{
+			destinationLeaf: map[string]any{
 				"ospf": map[string]any{
 					"import": map[string]any{
 						"static": map[string]any{},

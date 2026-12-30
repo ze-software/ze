@@ -6,7 +6,6 @@ package server
 
 import (
 	"encoding/json"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin/process"
@@ -59,23 +58,6 @@ func scopeFromInstanceName(instance string) (networkinstance.Scope, error) {
 		return networkinstance.ScopeFromWire(nil)
 	}
 	return networkinstance.ScopeFromWire(&instance)
-}
-
-// networkInstanceFromBusPath extracts the normalized network-instance name from
-// a canonical bus participant path. Top-level paths (e.g. "/bgp/peer/p1",
-// "/bgp/group/g1/peer/p1") return "" (default); VRF paths (e.g.
-// "/network/instance/red/bgp/peer/p1", "/network/instance/red/bgp/group/g1/peer/p1")
-// return "red" (with "default" normalized to "").
-func networkInstanceFromBusPath(path string) string {
-	if !strings.HasPrefix(path, networkInstancePathPrefix) {
-		return ""
-	}
-	rest := path[len(networkInstancePathPrefix):]
-	if rest == "" {
-		return ""
-	}
-	vrf, _, _ := strings.Cut(rest, "/")
-	return normalizePeerInstance(vrf)
 }
 
 // endpointPin answers the network instance the operator pinned proc to, in the

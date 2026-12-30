@@ -422,8 +422,8 @@ func TestOptionalOnlyStartupsIsBootOnly(t *testing.T) {
 // configNames answers the process label of every config in plugins, in order.
 func configNames(plugins []plugin.PluginConfig) []string {
 	names := make([]string, len(plugins))
-	for i, p := range plugins {
-		names[i] = p.Name
+	for i := range plugins {
+		names[i] = plugins[i].Name
 	}
 	return names
 }

@@ -144,7 +144,8 @@ func partitionBootStages(configPhase, explicitPhase []plugin.PluginConfig) (stag
 	queue := make([]string, 0, len(graph))
 
 	seed := func(group []plugin.PluginConfig) {
-		for _, cfg := range group {
+		for i := range group {
+			cfg := &group[i]
 			if !cfg.IsCompiled() {
 				continue
 			}
@@ -177,18 +178,18 @@ func partitionBootStages(configPhase, explicitPhase []plugin.PluginConfig) (stag
 		}
 	}
 
-	for _, cfg := range configPhase {
-		if inStage1[cfg.Name] {
-			stage1 = append(stage1, cfg)
+	for i := range configPhase {
+		if inStage1[configPhase[i].Name] {
+			stage1 = append(stage1, configPhase[i])
 		} else {
-			stage3Config = append(stage3Config, cfg)
+			stage3Config = append(stage3Config, configPhase[i])
 		}
 	}
-	for _, cfg := range explicitPhase {
-		if inStage1[cfg.Name] {
-			stage1 = append(stage1, cfg)
+	for i := range explicitPhase {
+		if inStage1[explicitPhase[i].Name] {
+			stage1 = append(stage1, explicitPhase[i])
 		} else {
-			stage3Explicit = append(stage3Explicit, cfg)
+			stage3Explicit = append(stage3Explicit, explicitPhase[i])
 		}
 	}
 	return stage1, stage3Config, stage3Explicit

@@ -27,7 +27,10 @@ import (
 )
 
 // loggerPtr is the package-level logger, disabled by default.
-const configRootBGP = "bgp"
+const (
+	configRootBGP = "bgp"
+	keyCapability = "capability"
+)
 
 var loggerPtr atomic.Pointer[slog.Logger]
 
@@ -144,7 +147,7 @@ func RunDecodeMode(input io.Reader, output io.Writer) int {
 			}
 		}
 
-		if parts[capIdx] != "capability" {
+		if parts[capIdx] != keyCapability {
 			if err := writeUnknown(); err != nil {
 				return 1
 			}

@@ -95,8 +95,8 @@ func (s *Server) takeBackAPIShares(names []string) {
 // pluginConfigNames answers the process label of every config in plugins, in order.
 func pluginConfigNames(plugins []plugin.PluginConfig) []string {
 	names := make([]string, len(plugins))
-	for i, p := range plugins {
-		names[i] = p.Name
+	for i := range plugins {
+		names[i] = plugins[i].Name
 	}
 	return names
 }
@@ -109,8 +109,8 @@ func (a *apiShares) expect(configs []plugin.PluginConfig) {
 	if a.expected == nil {
 		a.expected = make(map[string]bool, len(configs))
 	}
-	for _, cfg := range configs {
-		a.expected[cfg.Name] = true
+	for i := range configs {
+		a.expected[configs[i].Name] = true
 	}
 }
 

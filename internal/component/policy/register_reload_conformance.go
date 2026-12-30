@@ -43,7 +43,7 @@ func init() {
 	err := registry.RegisterReloadConformance(PluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newPolicyConformanceHarness()
+			return newPolicyConformanceHarness(), nil
 		},
 	})
 	if err != nil {
@@ -78,7 +78,7 @@ func buildPolicyTree(denyPrefix string) map[string]any {
 		},
 		conformanceRIBRoot: map[string]any{
 			"filter": map[string]any{
-				"import": map[string]any{
+				filterDirectionImport: map[string]any{
 					"filters": []any{conformancePolicyStmt},
 					"final":   statementActionNameAccept,
 				},
@@ -103,7 +103,7 @@ type policyConformanceHarness struct {
 	closeErr  error
 }
 
-func newPolicyConformanceHarness() (*policyConformanceHarness, error) {
+func newPolicyConformanceHarness() *policyConformanceHarness {
 	locrib.PublishPolicy(nil)
 	engineEnd, pluginEnd := net.Pipe()
 	h := &policyConformanceHarness{
@@ -114,7 +114,7 @@ func newPolicyConformanceHarness() (*policyConformanceHarness, error) {
 		done:      make(chan int, 1),
 	}
 	go h.runEngine(rpc.NewBridgedConn(pluginEnd, h.bridge), h.done)
-	return h, nil
+	return h
 }
 
 func (h *policyConformanceHarness) runEngine(conn net.Conn, done chan<- int) {

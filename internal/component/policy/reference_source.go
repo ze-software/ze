@@ -22,9 +22,12 @@ import (
 	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
-// ReferenceSourceName is the ze:reference argument a chain's filters leaf
-// declares.
-const ReferenceSourceName = "policy-filter"
+const (
+	// ReferenceSourceName is the ze:reference argument a chain's filters leaf
+	// declares.
+	ReferenceSourceName   = "policy-filter"
+	filterDirectionImport = "import"
+)
 
 // ChainMemberCheck refuses one member of a chain at an attachment, the way
 // the attachment's owner refuses it when the config loads. reg is the
@@ -254,7 +257,7 @@ func chainLeafAt(at []string) (chainLeaf, error) {
 		if imp.Root != site.root {
 			continue
 		}
-		if site.direction != "import" {
+		if site.direction != filterDirectionImport {
 			continue
 		}
 		return chainLeaf{attachment: imp.Attachment, rib: &imp}, nil
@@ -276,7 +279,7 @@ func chainLeafAt(at []string) (chainLeaf, error) {
 func ribMemberCheck(imp RIBImport, policyCfg map[string]any) ChainMemberCheck {
 	return func(reg *Registry, member, _ string) error {
 		// The member check requires a final but does not depend on its value.
-		chainCfg := map[string]any{chainFilterContainer: map[string]any{"import": map[string]any{
+		chainCfg := map[string]any{chainFilterContainer: map[string]any{filterDirectionImport: map[string]any{
 			chainFiltersLeaf: []string{member},
 			chainFinalLeaf:   chainFinalAccept,
 		}}}

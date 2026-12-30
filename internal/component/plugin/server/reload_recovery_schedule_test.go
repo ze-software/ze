@@ -301,8 +301,8 @@ func isolatePlannerRegistry(t *testing.T) {
 // none.
 func slotOf(schedule *recoverySchedule, name string) int {
 	for slot, starts := range schedule.starts {
-		for _, cfg := range starts {
-			if cfg.Name == name {
+		for i := range starts {
+			if starts[i].Name == name {
 				return slot
 			}
 		}

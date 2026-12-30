@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net"
 	"regexp"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -178,12 +177,6 @@ func (f *forwardTarget) answer(name string, args []string, pipe []rpc.PipeOperat
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, forwardCall{command: name, args: args, pipe: pipe})
 	return &rpc.ExecuteCommandOutput{Status: plugin.StatusDone, Data: providerAnswer}
-}
-
-func (f *forwardTarget) received() []forwardCall {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.calls)
 }
 
 func servePluginCommand(t *testing.T, d *dispatch.Dispatcher, name string, bridged bool, calls int, target *forwardTarget) {

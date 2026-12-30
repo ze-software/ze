@@ -28,7 +28,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootService: map[string]any{
 			"tftp-server": map[string]any{
-				"enabled":          "true",
+				"enabled":          tftpBoolTrue,
 				"listen-interface": []string{"eth0"},
 				"root-directory":   "/srv/tftp-a",
 				"max-transfers":    "4",
@@ -40,7 +40,7 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeB = map[string]any{
 		configRootService: map[string]any{
 			"tftp-server": map[string]any{
-				"enabled":          "true",
+				"enabled":          tftpBoolTrue,
 				"listen-interface": []string{"eth1"},
 				"root-directory":   "/srv/tftp-b",
 				"max-transfers":    "8",

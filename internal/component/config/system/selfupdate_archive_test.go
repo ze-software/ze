@@ -5,6 +5,7 @@
 package system
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -96,7 +97,7 @@ func TestStagedUpdateWritesVPPFirst(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read running VPP manifest: %v", err)
 	}
-	if string(gotRunningManifest) != string(wantRunningManifest) {
+	if !bytes.Equal(gotRunningManifest, wantRunningManifest) {
 		t.Fatalf("running VPP manifest altered after failed update: got=%q", gotRunningManifest)
 	}
 
@@ -121,7 +122,7 @@ func TestStagedUpdateWritesVPPFirst(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read running VPP manifest: %v", err)
 	}
-	if string(gotRunningManifest) != string(wantRunningManifest) {
+	if !bytes.Equal(gotRunningManifest, wantRunningManifest) {
 		t.Fatalf("running VPP manifest altered during sibling install: got=%q", gotRunningManifest)
 	}
 }

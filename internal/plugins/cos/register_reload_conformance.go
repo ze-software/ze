@@ -43,18 +43,18 @@ func init() {
 
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
-		"class-of-service": map[string]any{
+		configRootClassOfService: map[string]any{
 			"ieee-802.1p": map[string]any{
 				"gold": map[string]any{
-					"ingress": map[string]any{
-						"pcp": map[string]any{
-							"0": map[string]any{"priority": "0"},
-							"5": map[string]any{"priority": "5"},
+					cosKeyIngress: map[string]any{
+						cosKeyPCP: map[string]any{
+							"0": map[string]any{cosKeyPriority: "0"},
+							"5": map[string]any{cosKeyPriority: "5"},
 						},
 					},
-					"egress": map[string]any{
-						"priority": map[string]any{
-							"5": map[string]any{"pcp": "5"},
+					cosKeyEgress: map[string]any{
+						cosKeyPriority: map[string]any{
+							"5": map[string]any{cosKeyPCP: "5"},
 						},
 					},
 				},
@@ -62,24 +62,24 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 		},
 	}
 	treeB = map[string]any{
-		"class-of-service": map[string]any{
+		configRootClassOfService: map[string]any{
 			"ieee-802.1p": map[string]any{
 				"silver": map[string]any{
-					"ingress": map[string]any{
-						"pcp": map[string]any{
-							"3": map[string]any{"priority": "2"},
+					cosKeyIngress: map[string]any{
+						cosKeyPCP: map[string]any{
+							"3": map[string]any{cosKeyPriority: "2"},
 						},
 					},
-					"egress": map[string]any{
-						"priority": map[string]any{
-							"2": map[string]any{"pcp": "3"},
+					cosKeyEgress: map[string]any{
+						cosKeyPriority: map[string]any{
+							"2": map[string]any{cosKeyPCP: "3"},
 						},
 					},
 				},
 				"bronze": map[string]any{
-					"ingress": map[string]any{
-						"pcp": map[string]any{
-							"1": map[string]any{"priority": "1"},
+					cosKeyIngress: map[string]any{
+						cosKeyPCP: map[string]any{
+							"1": map[string]any{cosKeyPriority: "1"},
 						},
 					},
 				},

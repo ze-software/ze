@@ -48,8 +48,13 @@ const backendLeafPath = "/traffic/control/backend"
 // refuses that value in a build without ze_vpp at validate, commit and boot,
 // before LoadBackend would fail at apply.
 const (
-	vppPlugin  = "vpp"
-	backendVPP = "vpp"
+	vppPlugin           = "vpp"
+	backendVPP          = "vpp"
+	trafficKeyControl   = "control"
+	trafficKeyBackend   = "backend"
+	trafficKeyInterface = "interface"
+	trafficKeyQdisc     = "qdisc"
+	trafficKeyRate      = "rate"
 )
 
 // trafficConfig is the parsed, in-memory view of the traffic-control section.
@@ -90,7 +95,7 @@ func parseTrafficSectionData(data string) (*trafficConfig, error) {
 	}
 	// Section is wrapped by ExtractConfigSubtree as {"traffic":{"control":{...}}}.
 	if tcMap := controlSubtree(root); tcMap != nil {
-		if b, ok := tcMap["backend"].(string); ok && b != "" {
+		if b, ok := tcMap[trafficKeyBackend].(string); ok && b != "" {
 			cfg.Backend = b
 		}
 	}
@@ -113,14 +118,14 @@ func setLogger(l *slog.Logger) {
 
 func init() {
 	reg := registry.Registration{
-		Name:                 "traffic",
+		Name:                 trafficReportSource,
 		Description:          "Traffic control qdisc, class, and filter management",
 		Features:             "yang",
 		YANG:                 trafficyang.ZeTrafficControlConf,
 		ConfigRoots:          []string{configRootTraffic},
 		OptionalDependencies: []string{vppPlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
-			Path:      []string{"traffic", "control", "backend"},
+			Path:      []string{trafficReportSource, trafficKeyControl, trafficKeyBackend},
 			Value:     backendVPP,
 			Providers: []string{vppPlugin},
 		}},

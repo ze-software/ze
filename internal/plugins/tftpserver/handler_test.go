@@ -1328,6 +1328,7 @@ func (p *tftpStubPublisher) raisedByCode(code string) []sdk.Issue {
 	return out
 }
 
+//nolint:unparam // test stub mirrors raisedByCode and intentionally accepts any diagnostic code
 func (p *tftpStubPublisher) clearedByCode(code string) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()

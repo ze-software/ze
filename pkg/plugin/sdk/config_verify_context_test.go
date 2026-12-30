@@ -131,7 +131,7 @@ func TestConfigVerifyWithContextPreservesWarningsAndCapabilities(t *testing.T) {
 	}{Reason: "test done"}
 	_, _ = engine.mux.CallRPC(ctx, callbackBye, byeInput)
 	cancel()
-	<-errCh
+	require.NoError(t, <-errCh)
 
 	// Sub-check 3: DirectBridge transport parity over full BridgedConn Run loop.
 	bridge := rpc.NewDirectBridge()
@@ -183,7 +183,7 @@ func TestConfigVerifyWithContextPreservesWarningsAndCapabilities(t *testing.T) {
 
 	_, _ = bridgedEngine.mux.CallRPC(bridgeCtx, callbackBye, byeInput)
 	bridgeCancel()
-	<-bridgeErrCh
+	require.NoError(t, <-bridgeErrCh)
 }
 
 // TestLegacyOnConfigVerifyRemainsCompatible verifies that existing

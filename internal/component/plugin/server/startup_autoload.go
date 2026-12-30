@@ -290,8 +290,8 @@ func (s *Server) appendDataPlaneWriterWithReason(needed, held []string, dataPlan
 // declares its own needs over the protocol (config.dependencyRequest).
 func (s *Server) configuredCompiledPlugins() []string {
 	names := make([]string, 0, len(s.config.Plugins))
-	for _, p := range s.config.Plugins {
-		names = append(names, plugin.RegistryNames(p)...)
+	for i := range s.config.Plugins {
+		names = append(names, plugin.RegistryNames(s.config.Plugins[i])...)
 	}
 	return names
 }
@@ -412,8 +412,8 @@ func (s *Server) startAutoLoadedWithMode(ctx context.Context, plugins []plugin.P
 		})
 	}
 	started := make([]string, len(plugins))
-	for i, p := range plugins {
-		started[i] = p.Name
+	for i := range plugins {
+		started[i] = plugins[i].Name
 	}
 
 	if startErr != nil {
@@ -725,9 +725,10 @@ func (s *Server) collectOrphanedDependencies(pm *process.ProcessManager, stopped
 			return registry.LookupWithoutYANG(regName)
 		}
 		if s.config != nil {
-			for _, cfg := range s.config.Plugins {
+			for i := range s.config.Plugins {
+				cfg := &s.config.Plugins[i]
 				if cfg.Name == name {
-					return registryRow(cfg)
+					return registryRow(*cfg)
 				}
 			}
 		}
@@ -773,7 +774,9 @@ func (s *Server) collectOrphanedDependencies(pm *process.ProcessManager, stopped
 				}
 			}
 			if !hasDependent {
-				for _, cfg := range pm.ConfiguredConfigs() {
+				cfgs := pm.ConfiguredConfigs()
+				for i := range cfgs {
+					cfg := &cfgs[i]
 					if result[cfg.Name] {
 						continue
 					}
@@ -783,7 +786,7 @@ func (s *Server) collectOrphanedDependencies(pm *process.ProcessManager, stopped
 					if cfg.CompiledIdentity() == candidate {
 						continue
 					}
-					if pluginDependsOn(registryRow(cfg), candidate) {
+					if pluginDependsOn(registryRow(*cfg), candidate) {
 						hasDependent = true
 						break
 					}

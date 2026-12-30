@@ -25,8 +25,10 @@ import (
 )
 
 const (
-	configRootFlowExport = "flow-export"
-	configBoolTrue       = "true"
+	configRootFlowExport    = "flow-export"
+	configBoolTrue          = "true"
+	flowExportKeyEnrichment = "enrichment"
+	flowExportKeyBGP        = "bgp"
 )
 
 // bgpRIBPlugin is the registration name of the plugin that publishes the best
@@ -114,7 +116,7 @@ func init() {
 	loggerPtr.Store(slogutil.DiscardLogger())
 
 	reg := registry.Registration{
-		Name:        "flow-export",
+		Name:        configRootFlowExport,
 		Description: "sFlow, NetFlow v9, and IPFIX counter export",
 		Features:    "yang",
 		YANG:        flowexportyang.ZeFlowExportConf,
@@ -135,7 +137,7 @@ func init() {
 		// only when enrichment is on.
 		OptionalDependencies: []string{bgpRIBPlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
-			Path:      []string{configRootFlowExport, "enrichment", "bgp"},
+			Path:      []string{configRootFlowExport, flowExportKeyEnrichment, flowExportKeyBGP},
 			Value:     configBoolTrue,
 			Providers: []string{bgpRIBPlugin},
 		}},

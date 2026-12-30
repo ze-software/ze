@@ -220,12 +220,13 @@ func planRecoverySchedule(chain []inverseAction, recovery []plugin.PluginConfig)
 			"  %s", registry.ErrCircularDependency, strings.Join(cycle, ", "), privilege.RestartRemedy())
 	}
 	removed := make(map[string]bool, len(recovery))
-	for _, cfg := range recovery {
-		removed[cfg.Name] = true
+	for i := range recovery {
+		removed[recovery[i].Name] = true
 	}
 	dependents := reversePluginGraph(graph)
 	placement := transaction.InverseSectionPosition(originals)
-	for _, cfg := range recovery {
+	for i := range recovery {
+		cfg := &recovery[i]
 		earliest, after := 0, ""
 		for _, owner := range retainedReach(graph, removed, cfg.Name) {
 			if last[owner]+1 > earliest {
@@ -250,7 +251,7 @@ func planRecoverySchedule(chain []inverseAction, recovery []plugin.PluginConfig)
 				cfg.Name, cfg.Name, after, before, cfg.Name, cfg.Name, after, before, before, after, cfg.Name, privilege.RestartRemedy())
 		}
 		slot := min(max(placement, earliest), latest)
-		schedule.starts[slot] = append(schedule.starts[slot], cfg)
+		schedule.starts[slot] = append(schedule.starts[slot], *cfg)
 	}
 	return schedule, nil
 }
@@ -262,7 +263,8 @@ func planRecoverySchedule(chain []inverseAction, recovery []plugin.PluginConfig)
 // backward walk per removed participant.
 func removedCycle(graph map[string][]string, recovery []plugin.PluginConfig) []string {
 	dependents := reversePluginGraph(graph)
-	for _, cfg := range recovery {
+	for i := range recovery {
+		cfg := &recovery[i]
 		forward := pluginReach(graph, cfg.Name)
 		if !forward[cfg.Name] {
 			continue

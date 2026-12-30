@@ -174,14 +174,14 @@ func verdictNamed(t *testing.T, judgement plugin.DeclarationJudgement, check str
 	return plugin.DeclarationVerdict{}
 }
 
-func requireUnserved(t *testing.T, err error, path string) {
+func requireUnserved(t *testing.T, err error) {
 	t.Helper()
 	require.Error(t, err)
 	refusal, ok := errors.AsType[*opererr.Error](err)
 	require.True(t, ok, "the refusal is an operator error: %v", err)
-	assert.Equal(t, unservedProblem+`"`+path+`" in module "acme-probe-cmd", `+
+	assert.Equal(t, unservedProblem+`"`+probeStatus+`" in module "acme-probe-cmd", `+
 		`and declares no command at Stage 1 that reaches it`, refusal.Problem())
-	assert.Contains(t, refusal.Fix(), `add "`+path+`" to the commands that plugin "acme" declares at Stage 1`)
+	assert.Contains(t, refusal.Fix(), `add "`+probeStatus+`" to the commands that plugin "acme" declares at Stage 1`)
 }
 
 func otherPlugin(name string) *process.Process {
@@ -456,17 +456,16 @@ func TestStage1CommandNodeNeedsANameRegisterAccepts(t *testing.T) {
 	publishProbeCommands(t)
 
 	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(" "+probeStatus, probeTarget),
-		stage1.ProgramAlone()), probeStatus)
+		stage1.ProgramAlone()))
 	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus+" ", probeTarget),
-		stage1.ProgramAlone()), probeStatus)
+		stage1.ProgramAlone()))
 	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring("SHOW ACME-PROBE STATUS", probeTarget),
-		stage1.ProgramAlone()), probeStatus)
+		stage1.ProgramAlone()))
 
 	held := dispatch.NewCommandRegistry()
 	held.AddBuiltin(probeStatus)
 	builtin := stage1.Site{Routing: held.RoutingBeside(schemaSubject)}
-	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), builtin),
-		probeStatus)
+	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), builtin))
 	require.NoError(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), stage1.ProgramAlone()),
 		"the same declaration is served where no builtin holds the name")
 }
@@ -489,8 +488,8 @@ func TestStage1CommandNodeGoesToTheLongestCommand(t *testing.T) {
 	longer.Register(otherPlugin("other"), []dispatch.CommandDef{{Name: probeStatus}})
 	longer.Register(otherPlugin(schemaSubject), []dispatch.CommandDef{{Name: "show acme-probe"}})
 	site := stage1.Site{Routing: longer.RoutingBeside(schemaSubject)}
-	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), site), probeStatus)
-	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), site), probeStatus)
+	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), site))
+	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(probeStatus, probeTarget), site))
 
 	shorter := dispatch.NewCommandRegistry()
 	shorter.Register(otherPlugin("other"), []dispatch.CommandDef{{Name: "show acme-probe"}})
@@ -518,7 +517,7 @@ func TestStage1CommandNodesAtTheDaemonReadItsRegistry(t *testing.T) {
 	s.dispatcher.Registry().Register(otherPlugin("other"), []dispatch.CommandDef{{Name: probeStatus}})
 
 	sink := &engineStartupSink{s: s, proc: process.NewProcess(externalBlock(schemaSubject))}
-	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), sink.Site()), probeStatus)
+	requireUnserved(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring("show acme-probe"), sink.Site()))
 
 	compiledIn := &engineStartupSink{s: s, proc: process.NewProcess(plugin.PluginConfig{Name: schemaSubject, Internal: true})}
 	require.NoError(t, stage1.RefuseUnservedCommandNodes(schemaSubject, declaring(), compiledIn.Site()),

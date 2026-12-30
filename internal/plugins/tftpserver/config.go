@@ -21,6 +21,7 @@ const (
 	defaultMaxTransfers   = 10
 	defaultMaxWindowsize  = 64 // blocks, leaf max-windowsize
 	defaultTimeoutSeconds = 5  // leaf timeout
+	tftpBoolTrue          = "true"
 )
 
 type tftpConfig struct {
@@ -62,7 +63,7 @@ func parseConfigMap(root map[string]any, groups policygroup.Lookup) (tftpConfig,
 	cfg.MaxTransfers = defaultMaxTransfers
 
 	if v, ok := tftpMap["enabled"].(string); ok {
-		cfg.Enabled = v == "true"
+		cfg.Enabled = v == tftpBoolTrue
 	}
 
 	switch v := tftpMap["listen-interface"].(type) {

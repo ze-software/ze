@@ -44,26 +44,26 @@ func init() {
 
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
-		"flow-export": map[string]any{
+		configRootFlowExport: map[string]any{
 			"conntrack": map[string]any{
-				"enabled":          "true",
+				"enabled":          configBoolTrue,
 				"active-timeout":   "30",
 				"recent-flow-ring": "256",
 			},
-			"enrichment": map[string]any{
-				"bgp": "false",
+			flowExportKeyEnrichment: map[string]any{
+				flowExportKeyBGP: "false",
 			},
 		},
 	}
 	treeB = map[string]any{
-		"flow-export": map[string]any{
+		configRootFlowExport: map[string]any{
 			"conntrack": map[string]any{
-				"enabled":          "true",
+				"enabled":          configBoolTrue,
 				"active-timeout":   "90",
 				"recent-flow-ring": "1024",
 			},
-			"enrichment": map[string]any{
-				"bgp": "true",
+			flowExportKeyEnrichment: map[string]any{
+				flowExportKeyBGP: configBoolTrue,
 			},
 		},
 	}

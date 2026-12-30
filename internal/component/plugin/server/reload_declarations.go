@@ -84,28 +84,31 @@ func declarationChanges(started, candidate []plugin.PluginConfig) []string {
 	after := sortedDeclarations(candidate)
 
 	var changes []string
-	for _, declaration := range after {
+	for i := range after {
+		declaration := &after[i]
 		if _, held := declarationNamed(before, declaration.Name); held {
 			continue
 		}
 		changes = append(changes, declarationPhrase("it adds plugin ", declaration.Name, nil))
 	}
-	for _, declaration := range before {
+	for i := range before {
+		declaration := &before[i]
 		if _, held := declarationNamed(after, declaration.Name); held {
 			continue
 		}
 		changes = append(changes, declarationPhrase("it removes plugin ", declaration.Name, nil))
 	}
-	for _, declaration := range after {
+	for i := range after {
+		declaration := &after[i]
 		previous, held := declarationNamed(before, declaration.Name)
 		if !held {
 			continue
 		}
-		if externalDeclarationsEqual(previous, declaration) {
+		if externalDeclarationsEqual(previous, *declaration) {
 			continue
 		}
 		changes = append(changes, declarationPhrase("it changes plugin ", declaration.Name,
-			changedLeaves(previous, declaration)))
+			changedLeaves(previous, *declaration)))
 	}
 	return changes
 }
@@ -129,9 +132,9 @@ func sortedDeclarations(declarations []plugin.PluginConfig) []plugin.PluginConfi
 
 // declarationNamed answers the declaration of the plugin named name.
 func declarationNamed(declarations []plugin.PluginConfig, name string) (plugin.PluginConfig, bool) {
-	for _, declaration := range declarations {
-		if declaration.Name == name {
-			return declaration, true
+	for i := range declarations {
+		if declarations[i].Name == name {
+			return declarations[i], true
 		}
 	}
 	return plugin.PluginConfig{}, false

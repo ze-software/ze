@@ -24,7 +24,13 @@ import (
 
 var dynamicHandler *cosHandler
 
-const configRootClassOfService = "class-of-service"
+const (
+	configRootClassOfService = "class-of-service"
+	cosKeyIngress            = "ingress"
+	cosKeyEgress             = "egress"
+	cosKeyPCP                = "pcp"
+	cosKeyPriority           = "priority"
+)
 
 func init() {
 	coreCos.RegisterResolver(resolveCoSForUnit)
@@ -215,7 +221,7 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:    showCommand,
 			Shape:   "tab",
-			Columns: []string{"name", "ingress", "egress"},
+			Columns: []string{"name", cosKeyIngress, cosKeyEgress},
 		},
 	}, sessionCommandDecls(), cleanupCommandDecls())
 }

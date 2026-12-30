@@ -82,10 +82,10 @@ func parseProfiles(data string) (map[string]coreCos.Profile, error) {
 func parseProfile(name string, m map[string]any) (coreCos.Profile, error) {
 	var p coreCos.Profile
 
-	if ingress, ok := m["ingress"].(map[string]any); ok {
-		pcpMap, ok := ingress["pcp"].(map[string]any)
+	if ingress, ok := m[cosKeyIngress].(map[string]any); ok {
+		pcpMap, ok := ingress[cosKeyPCP].(map[string]any)
 		if ok {
-			im, err := parsePCPToPriority(name, "ingress", pcpMap)
+			im, err := parsePCPToPriority(name, cosKeyIngress, pcpMap)
 			if err != nil {
 				return p, err
 			}
@@ -93,10 +93,10 @@ func parseProfile(name string, m map[string]any) (coreCos.Profile, error) {
 		}
 	}
 
-	if egress, ok := m["egress"].(map[string]any); ok {
-		prioMap, ok := egress["priority"].(map[string]any)
+	if egress, ok := m[cosKeyEgress].(map[string]any); ok {
+		prioMap, ok := egress[cosKeyPriority].(map[string]any)
 		if ok {
-			em, err := parsePriorityToPCP(name, "egress", prioMap)
+			em, err := parsePriorityToPCP(name, cosKeyEgress, prioMap)
 			if err != nil {
 				return p, err
 			}
@@ -115,7 +115,7 @@ func parsePCPToPriority(profileName, direction string, entries map[string]any) (
 			return nil, fmt.Errorf("profile %q %s pcp %q: %w", profileName, direction, keyStr, err)
 		}
 		entry, _ := v.(map[string]any)
-		valStr, ok := entry["priority"].(string)
+		valStr, ok := entry[cosKeyPriority].(string)
 		if !ok {
 			return nil, fmt.Errorf("profile %q %s pcp %q: missing priority", profileName, direction, keyStr)
 		}
@@ -136,7 +136,7 @@ func parsePriorityToPCP(profileName, direction string, entries map[string]any) (
 			return nil, fmt.Errorf("profile %q %s priority %q: %w", profileName, direction, keyStr, err)
 		}
 		entry, _ := v.(map[string]any)
-		valStr, ok := entry["pcp"].(string)
+		valStr, ok := entry[cosKeyPCP].(string)
 		if !ok {
 			return nil, fmt.Errorf("profile %q %s priority %q: missing pcp", profileName, direction, keyStr)
 		}

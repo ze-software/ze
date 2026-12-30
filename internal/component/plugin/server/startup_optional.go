@@ -72,7 +72,8 @@ func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected co
 
 	required := requiredClosure(s.requiredRoots(plugins), s.config.ConfigNeedHolds)
 	optional := make(map[string]bool)
-	for _, cfg := range plugins {
+	for i := range plugins {
+		cfg := &plugins[i]
 		if !cfg.IsCompiled() {
 			continue
 		}
@@ -108,7 +109,8 @@ func (s *Server) optionalOnlyStartups(plugins []plugin.PluginConfig, selected co
 // optional edge alone loads is required, so its failure still fails the start.
 func (s *Server) requiredRoots(plugins []plugin.PluginConfig) []string {
 	var roots []string
-	for _, p := range s.config.Plugins {
+	for i := range s.config.Plugins {
+		p := &s.config.Plugins[i]
 		if p.Implied {
 			continue
 		}
@@ -120,11 +122,12 @@ func (s *Server) requiredRoots(plugins []plugin.PluginConfig) []string {
 	roots = append(roots, s.configReasonNames()...)
 	families, _ := s.unclaimedFamilyPluginsWithReasons()
 	roots = append(roots, families...)
-	for _, cfg := range plugins {
+	for i := range plugins {
+		cfg := &plugins[i]
 		if _, recorded := s.AutoLoadReasonFor(cfg.Name); recorded {
 			continue
 		}
-		roots = append(roots, startupRegistrationNameFor(cfg))
+		roots = append(roots, startupRegistrationNameFor(*cfg))
 	}
 	return roots
 }
@@ -408,7 +411,8 @@ func (s *Server) configuredDownEndpoint(pm *process.ProcessManager, name string)
 	if s.config == nil {
 		return plugin.PluginConfig{}, false
 	}
-	for _, p := range s.config.Plugins {
+	for i := range s.config.Plugins {
+		p := &s.config.Plugins[i]
 		if p.CompiledIdentity() != name && p.Name != name {
 			continue
 		}
@@ -418,7 +422,7 @@ func (s *Server) configuredDownEndpoint(pm *process.ProcessManager, name string)
 		if _, down := pm.StopOf(p.Name); !down {
 			return plugin.PluginConfig{}, false
 		}
-		return p, true
+		return *p, true
 	}
 	return plugin.PluginConfig{}, false
 }
@@ -459,7 +463,8 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 		return
 	}
 	held := make(map[string]*heldDownPlugin)
-	for _, cfg := range plugins {
+	for i := range plugins {
+		cfg := &plugins[i]
 		snapshot, down := pm.HeldDownOf(cfg.Name)
 		if !down {
 			continue

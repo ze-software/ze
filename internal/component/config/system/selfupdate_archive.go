@@ -651,10 +651,10 @@ func (su *selfUpdater) activeConfigUsesVPP() (bool, error) {
 
 	var data []byte
 	var err error
-	if su.configAuthority.configFilePath != "" {
-		data, err = os.ReadFile(su.configAuthority.configFilePath) //nolint:gosec // G304: active config file path supplied by hub
-	} else {
+	if su.configAuthority.configFilePath == "" {
 		data, err = su.configAuthority.readConfigBytes()
+	} else {
+		data, err = os.ReadFile(su.configAuthority.configFilePath) //nolint:gosec // G304: active config file path supplied by hub
 	}
 	if err != nil {
 		return false, err

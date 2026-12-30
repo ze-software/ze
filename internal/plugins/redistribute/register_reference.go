@@ -11,7 +11,7 @@ import (
 
 // importFiltersPattern is the data path of an import rule's filters leaf-list,
 // each list key a wildcard: redistribute destination * import * filters.
-var importFiltersPattern = []string{configRoot, "destination", "*", importLeaf, "*", filtersLeaf}
+var importFiltersPattern = []string{configRoot, destinationLeaf, "*", importLeaf, "*", filtersLeaf}
 
 // instanceImportFiltersPattern is the path of the same leaf-list in the block of a
 // network instance.

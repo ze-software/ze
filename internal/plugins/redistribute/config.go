@@ -23,11 +23,12 @@ import (
 
 const (
 	// configRoot is the config root this plugin owns and is auto-loaded by.
-	configRoot    = "redistribute"
-	importLeaf    = "import"
-	fromLeaf      = "from"
-	filtersLeaf   = "filters"
-	showErrorsCmd = "ze show errors"
+	configRoot      = "redistribute"
+	destinationLeaf = "destination"
+	importLeaf      = "import"
+	fromLeaf        = "from"
+	filtersLeaf     = "filters"
+	showErrorsCmd   = "ze show errors"
 )
 
 // chainAttachment is the filter attachment an import rule's chain compiles
