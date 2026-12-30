@@ -48,6 +48,10 @@ func (e *recordingPathEditor) WorkingContent() string            { return "" }
 func (e *recordingPathEditor) CommitDelta(sourceaccess.CommitOrigin, func(string, string) error) ([]string, error) {
 	return nil, nil
 }
+func (e *recordingPathEditor) VerifyDelta(sourceaccess.CommitOrigin, func(string, string) error) (previous, candidate string, err error) {
+	return "", "", nil
+}
+
 func (e *recordingPathEditor) StageDeltaCandidate(time.Time, sourceaccess.CommitOrigin, func(string, string) error) (string, string, []string, error) {
 	return "", "v1", nil, nil
 }

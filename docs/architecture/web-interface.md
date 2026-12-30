@@ -1053,9 +1053,17 @@ The terminal and the legacy `POST /cli` adapter parse `commit` with the grammar 
 shares (`contract.ParseCommit`). `commit now`, `commit confirmed`,
 `commit accept` and `commit abort` run through `cli.WindowCommit`, the code the
 SSH session editor runs, against the daemon's confirmed-commit window that the
-hub hands the manager (`SetConfirmWindow`). `commit verify` validates the
-user's view and applies nothing. With no daemon window (`--web-only`),
+hub hands the manager (`SetConfirmWindow`). `commit verify` applies nothing. It
+runs the checks of `commit now` in the same order and gives the same refusal: the
+questions, the validation, warnings included, and the lockout check. It judges the text
+that the commit would publish (`CommitCandidate`), never the user's view, which can be
+older than the commit of a colleague. The live verify of the daemon gets the same text.
+Two refusals of `commit now` are not checked, in the terminal and over the API either:
+the one beside an open confirmed commit, and the one of a first commit that would
+publish an empty configuration.
+With no daemon window (`--web-only`),
 `commit now` applies directly and the window subcommands are refused.
+<!-- test: internal/component/web/commit_verify_colleague_test.go TestWebVerifyAnswersWhatCommitNowAnswers, TestWebVerifyGivesTheDaemonWhatACommitPublishes, TestWebVerifyRefusesALockout -->
 <!-- source: internal/component/web/editor_commit_window.go -- SetConfirmWindow, runCommit, verifyCommitFrom -->
 <!-- source: cmd/ze/hub/service_web.go -- SetConfirmWindow -->
 

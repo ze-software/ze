@@ -129,9 +129,11 @@ type ConfigEditor interface {
 	// MarkCommittedContent's error names what the cleanup after a commit that
 	// landed could not do; the commit itself succeeded.
 	MarkCommittedContent(content string) error
+	// VerifyDelta runs the checks of the two commits above over the configuration
+	// that is committed now, and writes nothing. It answers that configuration
+	// and the one the commit would publish, or the refusal of the commit.
+	VerifyDelta(origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (previous, candidate string, err error)
 	Discard() error
-	OriginalContent() string
-	WorkingContent() string
 }
 
 // ConfigEditorFactory creates a new ConfigEditor for a session.
@@ -374,8 +376,10 @@ func (m *ConfigSessionManager) Diff(req *ConfigDiffRequest) (string, error) {
 	return session.Editor.Diff(), nil
 }
 
-// Verify validates the session's candidate statically and, when a live verify
-// hook is configured, invokes it without closing or mutating the session.
+// Verify runs the checks of Commit over the configuration that is committed now
+// with the session's changes (ConfigEditor.VerifyDelta), so it refuses what Commit
+// would refuse. When a live verify hook is configured, it gets the same text. The
+// session stays open and unchanged.
 func (m *ConfigSessionManager) Verify(req *ConfigVerifyRequest) (*ConfigVerifyResult, error) {
 	session, err := m.getLocked(req.Username, req.SessionID)
 	if err != nil {
@@ -386,12 +390,20 @@ func (m *ConfigSessionManager) Verify(req *ConfigVerifyRequest) (*ConfigVerifyRe
 	onValidate := m.onValidate
 	onVerify := m.onVerify
 	m.mu.RUnlock()
-	previous := session.Editor.OriginalContent()
-	candidate := session.Editor.WorkingContent()
+	var validate func(previous, candidate string) error
+	validationFailed := false
 	if onValidate != nil {
-		if validateErr := onValidate(previous, candidate); validateErr != nil {
-			return nil, fmt.Errorf("verify validation: %w", validateErr)
+		validate = func(previous, candidate string) error {
+			if validateErr := onValidate(previous, candidate); validateErr != nil {
+				validationFailed = true
+				return fmt.Errorf("verify validation: %w", validateErr)
+			}
+			return nil
 		}
+	}
+	previous, candidate, err := session.Editor.VerifyDelta(req.Origin, validate)
+	if err != nil {
+		return nil, mapCommitDeltaError(err, validationFailed, "verify")
 	}
 	var warnings []rpc.VerifyWarning
 	if onVerify != nil {

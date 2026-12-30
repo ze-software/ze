@@ -162,6 +162,14 @@ func (e *gnmiDeltaEditor) CommitDelta(
 	return nil, nil
 }
 
+func (e *gnmiDeltaEditor) VerifyDelta(origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (previous, candidate string, err error) {
+	_, candidate, err = e.prepareCommit(origin, validate)
+	if err != nil {
+		return "", "", err
+	}
+	return serializeGNMIMap(e.store.snapshot()), candidate, nil
+}
+
 func (e *gnmiDeltaEditor) StageDeltaCandidate(
 	_ time.Time,
 	origin sourceaccess.CommitOrigin,

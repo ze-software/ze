@@ -627,7 +627,7 @@ func (e *Editor) placeMoved(tree *config.Tree, order *entryOrder) error {
 		return nil
 	}
 	placed := slices.DeleteFunc(slices.Clone(order.placed), func(entry string) bool { return !order.orders(entry) })
-	return e.positionCreatedEntries(tree, order.tree, placed)
+	return e.positionCreatedEntries(tree, order.tree, placed, nil)
 }
 
 // placeUnrecorded gives the entries that settings alone made, in the lists that

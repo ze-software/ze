@@ -493,7 +493,7 @@ func dispatchCLICommand(w http.ResponseWriter, r *http.Request, cmd cliCommand, 
 // call it. MUST be called after discard succeeds.
 // A nil refusal means the remaining changes were reviewed successfully.
 func discardAuditDetail(mgr *EditorManager, username, before string) (string, *opererr.Error) {
-	after, err := mgr.Diff(username)
+	after, err := mgr.auditDiff(username)
 	if err != nil {
 		return "", mgr.reviewRefusal(err)
 	}

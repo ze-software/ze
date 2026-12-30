@@ -215,7 +215,9 @@ func (m *Model) cmdCommitConfirmedNested(seconds int) (commandResult, error) {
 // cmdCommitVerify runs the validation `commit now` runs and, when static
 // errors are zero (Refusing) and a daemon live-verify hook is installed, invokes live
 // verify-only without applying or mutating state (AC-8, AC-26). Over an earlier
-// commit that did not finish it asks what `commit now` asks.
+// commit that did not finish it asks what `commit now` asks. A commit that would
+// lock this session out gets the refusal of `commit now`, and the daemon, whose
+// verify does not check that, is then not asked.
 func (m *Model) cmdCommitVerify() (commandResult, error) {
 	candidate, err := m.editor.CommitCandidate(false)
 	if err != nil {
@@ -224,8 +226,14 @@ func (m *Model) cmdCommitVerify() (commandResult, error) {
 	result := m.validateCandidate(candidate)
 	var liveWarningsText string
 	var liveWarningCount int
-	var liveErr error
-	if len(result.Refusing()) == 0 && m.editor.liveVerify != nil {
+	var liveErr, lockoutErr error
+	if len(result.Refusing()) == 0 {
+		lockoutErr = m.checkVerifyLockout(candidate)
+	}
+	if lockoutErr != nil && len(result.Warnings) == 0 {
+		return commandResult{}, lockoutErr
+	}
+	if len(result.Refusing()) == 0 && lockoutErr == nil && m.editor.liveVerify != nil {
 		origin := m.effectiveCommitOriginFor(false, false)
 		liveWarnings, err := m.editor.liveVerify(context.Background(), origin, candidate)
 		if err != nil {
@@ -248,6 +256,9 @@ func (m *Model) cmdCommitVerify() (commandResult, error) {
 	if liveErr != nil {
 		header.Str("; live verification failed")
 	}
+	if lockoutErr != nil {
+		header.Str("; the commit would lock this session out")
+	}
 	headerText := header.String()
 	var b textbuf.Buffer
 	b.Str(headerText)
@@ -260,7 +271,34 @@ func (m *Model) cmdCommitVerify() (commandResult, error) {
 	if liveErr != nil {
 		b.Str("\n  live verify error: ").Err(liveErr)
 	}
+	if lockoutErr != nil {
+		b.Str("\n  commit now force cannot pass this: ").Err(lockoutErr)
+	}
 	return commandResult{statusMessage: headerText, output: b.Byte('\n').String()}, nil
+}
+
+// checkVerifyLockout runs the management commit lockout guard for `commit verify`,
+// over what is committed now and candidate, the text the commit would publish. A
+// commit with nothing pending publishes nothing, and a local session cannot lock
+// itself out.
+func (m *Model) checkVerifyLockout(candidate string) error {
+	origin := m.effectiveCommitOriginFor(false, false)
+	if origin.LocalVerified {
+		return nil
+	}
+	if m.fileCommitHasNothingPending() {
+		return nil
+	}
+	if m.editor.HasSession() {
+		if len(m.editor.PendingChanges(m.editor.SessionID())) == 0 {
+			return nil
+		}
+	}
+	committed, err := m.editor.liveCommittedContent()
+	if err != nil {
+		return err
+	}
+	return config.CheckCommitLockoutContent(origin, m.editor.schema, committed, candidate)
 }
 
 // issuesInViewport answers a refusal or a report of issues as the conflicts
@@ -712,6 +750,10 @@ func (m *Model) cmdDiscardSession(args []string) (commandResult, error) {
 
 	before := m.editor.Diff()
 	warning, err := m.editor.DiscardPending(request)
+	if errors.Is(err, contract.ErrNothingDiscarded) {
+		m.searchCache = "" // It can have finished an earlier command.
+		return commandResult{}, nothingDiscarded(request.Path)
+	}
 	if err != nil {
 		return commandResult{}, err
 	}
@@ -731,6 +773,15 @@ func (m *Model) cmdDiscardSession(args []string) (commandResult, error) {
 		msg = tb.Str("Discarded: ").Join(request.Path, " ").String()
 	}
 	return discardResult(msg, warning), nil
+}
+
+// nothingDiscarded refuses a `discard <path>` that found no change there. Read as
+// success, it would hide that a change is still pending at another path.
+func nothingDiscarded(path []string) error {
+	var tb textbuf.Buffer
+	return opererr.New(tb.Str("you have no pending change at ").Str(config.FormatEditPath(path)).Str(", so nothing was discarded").String(),
+		"discard <path> drops your own changes at or under that path, and show | changes lists their paths",
+		"show | changes")
 }
 
 // discardSavedDraft answers `discard saved all`. Nobody can read what goes, so the
@@ -796,8 +847,12 @@ func (m *Model) cmdDiscardPath(path []string) (commandResult, error) {
 		return commandResult{}, err
 	}
 	m.searchCache = "" // tree changed, invalidate cached set-view
+	after := m.editor.Diff()
+	if after == before {
+		return commandResult{}, nothingDiscarded(path)
+	}
 	// The row names what the discard dropped, never the changes it kept.
-	m.recordConfigDiscard(audit.DroppedDiff(before, m.editor.Diff()))
+	m.recordConfigDiscard(audit.DroppedDiff(before, after))
 
 	var tb textbuf.Buffer
 	return commandResult{

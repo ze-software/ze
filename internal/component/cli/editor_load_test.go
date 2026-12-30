@@ -543,3 +543,60 @@ func TestSessionLoadLargeInputBatched(t *testing.T) {
 	}
 	assert.Equal(t, peers, created, "each new peer is recorded once as its own creation")
 }
+
+// TestSessionLoadMultiLeafKeyEntry loads entries of a list whose key names several
+// leaves into a session that already holds one of them, and commits.
+//
+// VALIDATES: a merge and a replace add, change and keep such an entry under its
+// whole address, a key leaf spelled at its default included, and record no change
+// for the leaves of the address.
+// PREVENTS: a load, and with it a rollback, refused because the whole key is read
+// as the first value of the key.
+func TestSessionLoadMultiLeafKeyEntry(t *testing.T) {
+	const before = `bfd {
+	single-hop-session fe80::a { interface zbl0; shutdown true; }
+	single-hop-session fe80::c { interface zbl0; }
+}
+`
+	const input = `bfd {
+	single-hop-session fe80::a { interface zbl0; shutdown false; }
+	single-hop-session fe80::b { interface zbl0; }
+	single-hop-session fe80::b { interface zbl1; network-instance default; shutdown true; }
+}
+`
+	for _, replace := range []bool{false, true} {
+		t.Run("replace "+strconv.FormatBool(replace), func(t *testing.T) {
+			ed, session, configPath := newLoadSessionEditor(t, before)
+			loaded := parseLoadInput(t, ed, input)
+			keys := []string{"fe80::a interface zbl0", "fe80::b interface zbl0", "fe80::b interface zbl1"}
+			changes := []string{
+				"set bfd single-hop-session fe80::a interface zbl0 shutdown",
+				"set bfd single-hop-session fe80::b interface zbl0",
+				"set bfd single-hop-session fe80::b interface zbl1",
+				"set bfd single-hop-session fe80::b interface zbl1 shutdown",
+			}
+			var err error
+			if replace {
+				err = ed.LoadReplace(nil, loaded)
+				changes = append(changes, "delete bfd single-hop-session fe80::c interface zbl0")
+			} else {
+				err = ed.LoadMerge(nil, loaded)
+				keys = append(keys, "fe80::c interface zbl0")
+			}
+			require.NoError(t, err)
+			assert.Equal(t, keys, sessionKeys(t, ed))
+			assert.ElementsMatch(t, changes, pendingKinds(ed, session.ID))
+
+			savedDraftCommit(t, ed, false)
+			sessions := committedLoadTree(t, ed, configPath).GetContainer("bfd").GetList("single-hop-session")
+			require.Len(t, sessions, len(keys))
+			for key, want := range map[string]string{"fe80::a interface zbl0": "false", "fe80::b interface zbl1": "true"} {
+				require.NotNil(t, sessions[key], key)
+				shutdown, _ := sessions[key].Get("shutdown")
+				assert.Equal(t, want, shutdown, key)
+			}
+			link, _ := sessions["fe80::b interface zbl1"].Get("interface")
+			assert.Equal(t, "zbl1", link)
+		})
+	}
+}

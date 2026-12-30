@@ -18,6 +18,23 @@ import (
 // committed configuration. The caller MUST serialize access to the editor.
 // Reading review does not rebuild its candidate or change conflict metadata.
 func (e *Editor) PendingReview(path []string) (string, error) {
+	return e.renderPending(path, e.pendingReviewChanges)
+}
+
+// pendingAudit is PendingReview for the audit rows, which read it through Diff.
+// It also names a change that only gives a plain list another order. The review
+// leaves that out, because the order has no meaning there, but the commit writes
+// it and the discard drops it, so a row without it would say that nothing was
+// pending.
+func (e *Editor) pendingAudit() (string, error) {
+	return e.renderPending(nil, func(guard storage.WriteGuard, scope []string) ([]contract.PendingChange, error) {
+		return e.readPendingReview(guard, scope, true)
+	})
+}
+
+// renderPending reads the pending changes of this session with read, under one
+// guard, and renders them masked.
+func (e *Editor) renderPending(path []string, read func(storage.WriteGuard, []string) ([]contract.PendingChange, error)) (string, error) {
 	if e.session == nil {
 		return "", errNoSessionSet
 	}
@@ -28,7 +45,7 @@ func (e *Editor) PendingReview(path []string) (string, error) {
 	if err != nil {
 		return "", e.pendingReviewFailure(err)
 	}
-	changes, readErr := e.pendingReviewChanges(guard, path)
+	changes, readErr := read(guard, path)
 	releaseErr := guard.Release()
 	if err := errors.Join(readErr, releaseErr); err != nil {
 		return "", e.pendingReviewFailure(err)
@@ -111,11 +128,17 @@ func pendingRecordFailure(cause error) error {
 		"discard all")
 }
 
-// pendingReviewChanges reads committed content and the session's saved and
+// pendingReviewChanges answers the changes that the review shows.
+func (e *Editor) pendingReviewChanges(guard storage.WriteGuard, scope []string) ([]contract.PendingChange, error) {
+	return e.readPendingReview(guard, scope, false)
+}
+
+// readPendingReview reads committed content and the session's saved and
 // unsaved ownership under one guard. Metadata and operations bound every loop.
 // Previous is replaced on presentation copies only; commit retains its original
 // conflict baseline in both the metadata tree and the durable change file.
-func (e *Editor) pendingReviewChanges(guard storage.WriteGuard, scope []string) ([]contract.PendingChange, error) {
+// plainOrder also answers the changes that only give a plain list another order.
+func (e *Editor) readPendingReview(guard storage.WriteGuard, scope []string, plainOrder bool) ([]contract.PendingChange, error) {
 	if slices.Contains(e.publishedSessions(guard), e.session.ID) {
 		return nil, nil // They are the committed configuration, and wait for their cleanup.
 	}
@@ -153,7 +176,7 @@ func (e *Editor) pendingReviewChanges(guard storage.WriteGuard, scope []string) 
 		if err != nil {
 			return nil, err
 		}
-		if elided {
+		if elided && !plainOrder {
 			continue
 		}
 		toggleElided, err := e.isUnchangedToggleChange(committed, ops, change)

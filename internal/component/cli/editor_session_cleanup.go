@@ -94,9 +94,32 @@ func (e *Editor) writeChangeFileRemainder(guard storage.WriteGuard, path string,
 		}
 		return err
 	}
-	content := config.SerializeChangeFile(tree, meta, ops, e.schema)
-	return guard.WriteFile(path, []byte(content), 0o600)
+	content, err := changeFileText(tree, meta, ops, e.schema, "discard all")
+	if err != nil {
+		return err
+	}
+	return guard.WriteFile(path, content, 0o600)
 }
+
+// changeFileText answers the text of a change file, and refuses one that the next
+// command could not read back: stored, it would lock its account out of everything
+// that is pending. fix is what the operator does about it. Every writer of the
+// change file MUST take its text from here, before it writes.
+//
+// The refusal gives the line and repeats nothing of the parser, which quotes the
+// value that it cannot read, and that can be a secret (newUnreadText).
+func changeFileText(tree *config.Tree, meta *config.MetaTree, ops []config.StructuralOp, schema *config.Schema, fix string) ([]byte, error) {
+	content := []byte(config.SerializeChangeFile(tree, meta, ops, schema))
+	if _, _, _, err := config.ParseCandidateChangeFile(string(content), schema); err != nil {
+		return nil, opererr.Wrap(newUnreadText(content, err), "a pending change cannot be stored",
+			"Ze could not read it back, so the file of your pending changes was left as it was", fix)
+	}
+	return content, nil
+}
+
+// changeEditFix is the fix of an edit that changeFileText refuses. Nothing is
+// pending of it, so there is nothing to discard.
+const changeEditFix = "give the setting another value, then type the command again"
 
 // cleanupSessionFiles takes the changes of session, whose commit was published,
 // out of the change file of its account and then out of the draft. The caller

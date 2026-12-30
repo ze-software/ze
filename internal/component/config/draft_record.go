@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -680,7 +681,9 @@ func ParseDraft(content string, parser *SetParser) (*Tree, *MetaTree, *DraftReco
 }
 
 // SerializeDraft writes a saved draft, the header and the record first. It
-// refuses a record that ParseDraft would not read back.
+// answers an error, and no text, for a draft that ParseDraft would not read
+// back: one stored would lock every account out of what is saved. The parse
+// costs no more than the one that the next reader of the draft makes.
 func SerializeDraft(tree *Tree, meta *MetaTree, record *DraftRecord, schema *Schema) (string, error) {
 	if record == nil {
 		return "", errDraftNoRecord
@@ -692,7 +695,53 @@ func SerializeDraft(tree *Tree, meta *MetaTree, record *DraftRecord, schema *Sch
 	if _, err := parseDraftRecord(content, schema); err != nil {
 		return "", err
 	}
+	if _, _, err := NewSetParser(schema).ParseWithMeta(content); err != nil {
+		return "", unreadableSetting(content, err, schema)
+	}
 	return content, nil
+}
+
+// unreadableSetting refuses content, a draft with a setting that refusal says
+// cannot be read. refusal quotes the value, which can be a secret, so it is not
+// kept: the path of the setting is what the operator needs.
+func unreadableSetting(content string, refusal error, schema *Schema) *opererr.Error {
+	const why = "nobody could read or save the shared draft with it, so the draft was left as it was"
+	path := refusedSettingPath(content, refusal, schema)
+	if len(path) == 0 {
+		return opererr.New("a setting to save cannot be read back", why, "discard all")
+	}
+	address := FormatEditPath(path)
+	return opererr.New("the setting "+address+" cannot be read back once it is saved", why, "discard "+address)
+}
+
+// refusedSettingPath answers the path on the line of content that refusal
+// names, without its value: the longest part of it that the schema knows. It is
+// empty when there is none.
+func refusedSettingPath(content string, refusal error, schema *Schema) []string {
+	number, _ := SplitLine(refusal)
+	lines := strings.Split(content, "\n")
+	if number < 1 { // refusal is about no line.
+		return nil
+	}
+	if number > len(lines) {
+		return nil
+	}
+	_, command, err := extractMeta(lines[number-1])
+	// refuse-by-default: guards unreadableSetting -- a line that cannot be split has no path to show, and the refusal then names none
+	if err != nil {
+		return nil
+	}
+	tokens, err := splitQuotedTokens(command)
+	// refuse-by-default: guards unreadableSetting -- as above
+	if err != nil {
+		return nil
+	}
+	for end := len(tokens); end > 1; end-- {
+		if schema.LookupTokenPath(tokens[1:end]) != nil {
+			return tokens[1:end]
+		}
+	}
+	return nil
 }
 
 func (r *DraftRecord) write(b *textbuf.Buffer) {

@@ -1157,6 +1157,15 @@ func writeMetaLeafLineCmd(b *textbuf.Buffer, meta *MetaTree, name, cmd, pathPref
 // contested entry's value given: QuoteIfNeeded for a leaf, bracketValue for a
 // bracket leaf-list, whose entry value is several members.
 func writeMetaLeafLineFormat(b *textbuf.Buffer, meta *MetaTree, name, cmd, pathPrefix, value string, entryValue func(string) string) {
+	writeLine := func(text string) {
+		b.Str(cmd).Str(pathPrefix)
+		// The prefix of a flag ends with its name, because a flag has no value.
+		// Glued to the name, one that it holds by mistake would read as another name.
+		if text != "" && !strings.HasSuffix(pathPrefix, " ") {
+			b.Byte(' ')
+		}
+		b.Str(text).Byte('\n')
+	}
 	if meta != nil {
 		// A member entry is not a value of the whole leaf: its caller writes it
 		// as its own line (writeStoredLeafListLines).
@@ -1170,20 +1179,11 @@ func writeMetaLeafLineFormat(b *textbuf.Buffer, meta *MetaTree, name, cmd, pathP
 					b.Str("\n")
 					continue
 				}
-				b.Str(cmd)
-				b.Str(pathPrefix)
 				if e.Value == "" {
-					b.Str(value)
+					writeLine(value)
 				} else {
-					rendered := entryValue(e.Value)
-					if rendered != "" {
-						if !strings.HasSuffix(pathPrefix, " ") {
-							b.Str(" ")
-						}
-						b.Str(rendered)
-					}
+					writeLine(entryValue(e.Value))
 				}
-				b.Str("\n")
 			}
 			return
 		}
@@ -1191,10 +1191,7 @@ func writeMetaLeafLineFormat(b *textbuf.Buffer, meta *MetaTree, name, cmd, pathP
 			writeMetaPrefix(b, entries[0])
 		}
 	}
-	b.Str(cmd)
-	b.Str(pathPrefix)
-	b.Str(value)
-	b.Str("\n")
+	writeLine(value)
 }
 
 // serializeSetMetaContainer handles container nodes with metadata.
@@ -1626,10 +1623,30 @@ func writeDeleteMetaLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, parent 
 				continue
 			}
 			// Session set a value, but tree lacks it (another session deleted).
+			value := QuoteIfNeeded(e.Value)
+			if isFlagNode(node) {
+				value = setFlagValue(e.Value) // The reader refuses a value on a flag.
+			}
 			writeMetaPrefix(b, e)
-			b.Str("set ").Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(e.Value)).Byte('\n')
+			b.Str("set ").Str(prefix).Str(name)
+			if value != "" {
+				b.Byte(' ').Str(value)
+			}
+			b.Byte('\n')
 		}
 	}
+}
+
+// isFlagNode reports whether a line that sets node holds its name alone: a leaf
+// of type empty, or a presence container.
+func isFlagNode(node Node) bool {
+	switch n := node.(type) {
+	case *LeafNode:
+		return n.Type == TypeEmpty
+	case *ContainerNode:
+		return n.Presence
+	}
+	return false
 }
 
 // FilterSetByPath returns only the set/nop/inactive/comment lines whose path

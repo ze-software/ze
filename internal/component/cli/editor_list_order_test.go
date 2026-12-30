@@ -4,7 +4,11 @@
 package cli
 
 import (
+	"errors"
+	"math/rand"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -522,6 +526,317 @@ func TestEditorReorderOnlyCommitRecordsOrder(t *testing.T) {
 				t.Fatalf("reordered entry description = %q, want first", got)
 			}
 		})
+	}
+}
+
+// listOrderStep is one edit of the list of dummy interfaces.
+type listOrderStep struct {
+	verb, key string
+	to        string // The new name of a copy or a rename.
+}
+
+func (s listOrderStep) String() string { return strings.TrimSpace(s.verb + " " + s.key + " " + s.to) }
+
+// apply types s into ed. The description of an entry is the name it was made with.
+func (s listOrderStep) apply(ed *Editor) error {
+	parent, path := []string{"interface"}, []string{"interface", "dummy", s.key}
+	switch s.verb {
+	case "set":
+		return ed.SetValue(path, "description", s.key)
+	case "create":
+		return ed.CreateEntry(path)
+	case "load":
+		loaded, err := ed.ParseLoad("set interface dummy "+s.key+" description "+s.key+"\n", nil)
+		if err != nil {
+			return err
+		}
+		return ed.LoadMerge(nil, loaded)
+	case "delete":
+		return ed.DeleteByPath(path)
+	case "copy":
+		return ed.CopyListEntry(parent, "dummy", s.key, []string{s.to})
+	case "rename":
+		return ed.RenameListEntry(parent, "dummy", s.key, []string{s.to})
+	}
+	return errors.New("unknown step " + s.verb)
+}
+
+// listOrderSteps reads steps written as "copy a to b, set c".
+func listOrderSteps(text string) []listOrderStep {
+	var steps []listOrderStep
+	for part := range strings.SplitSeq(text, ", ") {
+		words := strings.Fields(part)
+		step := listOrderStep{verb: words[0], key: words[1]}
+		if len(words) == 4 {
+			step.to = words[3]
+		}
+		steps = append(steps, step)
+	}
+	return steps
+}
+
+const listOrderTwoConfig = "interface { dummy a { description a; } dummy b { description b; } }"
+
+// openListOrderSession opens a session of thomas in the terminal, or in the browser,
+// whose editor shows no colleague.
+func openListOrderSession(t *testing.T, content string, browser bool) *Editor {
+	t.Helper()
+	if !browser {
+		ed, _ := newListOrderEditor(t, true, content)
+		return ed
+	}
+	path := writeTestConfig(t, content)
+	ed, err := NewIsolatedEditorWithStorage(newTestTreeStore(t, path), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ed.Close() }) //nolint:errcheck,gosec // Best effort cleanup.
+	ed.SetSession(NewEditSession("thomas", "web"))
+	if err := ed.ResumeSession(); err != nil {
+		t.Fatal(err)
+	}
+	return ed
+}
+
+func listOrderOf(ed *Editor, tree *config.Tree) []string {
+	return insertOrder(tree, ed.schema, "interface", "dummy")
+}
+
+// requireListOrderKept runs steps, and requires the order of the screen in the draft
+// of two saves and in the commit. want is that order, or nil when the screen says it.
+func requireListOrderKept(t *testing.T, steps []listOrderStep, want []string, saves int, browser, candidate bool) {
+	t.Helper()
+	ed := openListOrderSession(t, listOrderTwoConfig, browser)
+	for _, step := range steps {
+		if err := step.apply(ed); err != nil {
+			t.Fatalf("%v: %s: %v", steps, step, err)
+		}
+	}
+	shown := listOrderOf(ed, ed.tree)
+	if want != nil && !slices.Equal(shown, want) {
+		t.Fatalf("%v: the screen shows %v, want %v", steps, shown, want)
+	}
+	for range saves {
+		if err := ed.SaveDraft(); err != nil {
+			t.Fatalf("%v: %v", steps, err)
+		}
+		if got := listOrderOf(ed, draftMarkerSaved(t, ed)); !slices.Equal(got, shown) {
+			t.Fatalf("%v: the draft has %v, the screen showed %v", steps, got, shown)
+		}
+	}
+	if got := listOrderOf(ed, creationReviewCommit(t, ed, candidate)); !slices.Equal(got, shown) {
+		t.Fatalf("%v: the commit has %v, the screen showed %v", steps, got, shown)
+	}
+}
+
+// TestSessionSetThenCopyKeepsOrder makes entries with settings and with operations
+// in turns, in a list where nothing was moved.
+//
+// VALIDATES: the committed order is the one of the screen and of the draft, on both
+// commit paths, saved or not, in the terminal and in the browser.
+// PREVENTS: a firewall term that `set` made behind one that was copied, created or
+// loaded after it, with no question.
+func TestSessionSetThenCopyKeepsOrder(t *testing.T) {
+	for _, tc := range []struct {
+		steps string
+		want  []string
+	}{
+		{"set block, set allow, copy allow to allow2", []string{"a", "b", "block", "allow", "allow2"}},
+		{"set block, create allow", []string{"a", "b", "block", "allow"}},
+		{"set block, load allow", []string{"a", "b", "block", "allow"}},
+		{"set block, create allow, set allow", []string{"a", "b", "block", "allow"}},
+		{"set block, set allow, rename allow to permit", []string{"a", "b", "block", "permit"}},
+		{"set block, copy a to a2, create allow", []string{"a", "a2", "b", "block", "allow"}},
+		{"set block, delete a, create a, set allow", []string{"b", "block", "a", "allow"}},
+		{"set block, delete a, set a, copy a to a2", []string{"b", "block", "a", "a2"}},
+	} {
+		for saves, saved := range []string{"typed", "saved", "saved again"} {
+			for name, browser := range map[string]bool{"terminal": false, "browser": true} {
+				for path, candidate := range map[string]bool{"direct": false, "candidate": true} {
+					t.Run(tc.steps+"/"+saved+"/"+name+"/"+path, func(t *testing.T) {
+						requireListOrderKept(t, listOrderSteps(tc.steps), tc.want, saves, browser, candidate)
+					})
+				}
+			}
+		}
+	}
+}
+
+// TestSessionProgramsKeepOrder runs seeded programs of edits in a list where nothing
+// was moved.
+//
+// VALIDATES: for any program of one session the committed order is the one that its
+// own save shows, which is the one of the screen.
+// PREVENTS: an order that only the programs somebody thought of keep.
+func TestSessionProgramsKeepOrder(t *testing.T) {
+	r := rand.New(rand.NewSource(3)) //nolint:gosec // Deterministic test programs, not security.
+	const programs = 60
+	for number := range programs {
+		there, gone := []string{"a", "b"}, []string{}
+		var steps []listOrderStep
+		for made := range 2 + r.Intn(6) {
+			fresh := "n" + strconv.Itoa(made)
+			step := listOrderStep{verb: []string{"set", "create", "load", "copy", "rename", "delete", "remake"}[r.Intn(7)], key: fresh}
+			switch step.verb {
+			case "copy", "rename", "delete":
+				if len(there) == 0 {
+					step.verb = "set"
+					break
+				}
+				step.key = there[r.Intn(len(there))]
+				if step.verb != "delete" {
+					step.to = fresh
+				}
+			case "remake":
+				step.verb = []string{"set", "create"}[r.Intn(2)]
+				if len(gone) != 0 {
+					step.key = gone[r.Intn(len(gone))]
+				}
+			}
+			named := func(key string) bool { return key == step.key }
+			if step.verb == "delete" || step.verb == "rename" {
+				there, gone = slices.DeleteFunc(there, named), append(gone, step.key)
+			} else if step.verb != "copy" {
+				there, gone = append(there, step.key), slices.DeleteFunc(gone, named)
+			}
+			if step.to != "" {
+				there = append(there, step.to)
+			}
+			steps = append(steps, step)
+		}
+		t.Run(strconv.Itoa(number), func(t *testing.T) {
+			requireListOrderKept(t, steps, nil, number%3, number%2 == 0, number%4 < 2)
+		})
+	}
+}
+
+// TestSessionOrderBesideColleague commits new entries while a colleague has a saved
+// deletion or a saved move in the list, or committed an entry meanwhile.
+//
+// VALIDATES: the new entries keep the order of the screen, behind every committed
+// entry. What the colleague did not commit changes nothing in the commit. The draft
+// has them behind an entry that was committed meanwhile, as the commit does.
+// PREVENTS: a new entry in front of a committed one, because the view does not show
+// that one, or shows it elsewhere.
+func TestSessionOrderBesideColleague(t *testing.T) {
+	colleague := func(t *testing.T, ed *Editor, edit func(other *Editor) error) {
+		t.Helper()
+		other := creationReviewOther(t, ed)
+		if err := edit(other); err != nil {
+			t.Fatal(err)
+		}
+		if err := other.SaveDraft(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		theirs       func(t *testing.T, ed *Editor)
+		draft, final []string
+	}{
+		"a saved deletion": {func(t *testing.T, ed *Editor) {
+			t.Helper()
+			colleague(t, ed, listOrderStep{verb: "delete", key: "b"}.apply)
+		}, []string{"a", "block", "allow", "allow2"}, []string{"a", "b", "block", "allow", "allow2"}},
+		"a saved move": {func(t *testing.T, ed *Editor) {
+			t.Helper()
+			colleague(t, ed, func(other *Editor) error {
+				return other.InsertListEntry([]string{"interface"}, "dummy", "b", config.InsertBefore, "a")
+			})
+		}, []string{"b", "a", "block", "allow", "allow2"}, []string{"a", "b", "block", "allow", "allow2"}},
+		"a committed entry": {func(t *testing.T, ed *Editor) {
+			t.Helper()
+			other := creationReviewOther(t, ed)
+			if err := (listOrderStep{verb: "set", key: "c"}).apply(other); err != nil {
+				t.Fatal(err)
+			}
+			creationReviewCommit(t, other, false)
+		}, []string{"a", "b", "c", "block", "allow", "allow2"}, []string{"a", "b", "c", "block", "allow", "allow2"}},
+	} {
+		for path, candidate := range map[string]bool{"direct": false, "candidate": true} {
+			t.Run(name+"/"+path, func(t *testing.T) {
+				ed := openListOrderSession(t, listOrderTwoConfig, false)
+				for _, step := range listOrderSteps("set block, set allow, copy allow to allow2") {
+					if err := step.apply(ed); err != nil {
+						t.Fatal(err)
+					}
+				}
+				tc.theirs(t, ed)
+				if err := ed.SaveDraft(); err != nil {
+					t.Fatal(err)
+				}
+				if got := listOrderOf(ed, draftMarkerSaved(t, ed)); !slices.Equal(got, tc.draft) {
+					t.Fatalf("the draft has %v, want %v", got, tc.draft)
+				}
+				if got := listOrderOf(ed, creationReviewCommit(t, ed, candidate)); !slices.Equal(got, tc.final) {
+					t.Fatalf("the commit has %v, want %v", got, tc.final)
+				}
+			})
+		}
+	}
+}
+
+// TestCopyOfColleaguesEntryKeepsOrder copies an entry that is only a colleague's
+// saved setting, and does not edit the copy.
+//
+// VALIDATES: the draft and the view keep the copy directly behind its source after
+// each save of either user, also for a copy of the copy and a copy that is renamed. A
+// copy of a committed entry stays in front of the colleague's. Both commits give that
+// order.
+// PREVENTS: a copy taken for an entry that somebody committed meanwhile, which puts it
+// in front of the entry it was copied from.
+func TestCopyOfColleaguesEntryKeepsOrder(t *testing.T) {
+	for _, tc := range []struct {
+		theirs, mine string
+		want         []string
+	}{
+		{"set block", "copy block to block2", []string{"a", "b", "block", "block2"}},
+		{"set block, set other", "copy block to block2", []string{"a", "b", "block", "block2", "other"}},
+		{"create block, set other", "copy block to block2", []string{"a", "b", "block", "block2", "other"}},
+		{"set block", "copy block to block2, copy block2 to block3", []string{"a", "b", "block", "block2", "block3"}},
+		{"set block, set other", "copy block to block2, rename block2 to block9", []string{"a", "b", "block", "block9", "other"}},
+		{"set block, set other", "copy block to block2, set mine", []string{"a", "b", "block", "block2", "other", "mine"}},
+		{"set block", "copy b to b2", []string{"a", "b", "b2", "block"}},
+	} {
+		for path, candidate := range map[string]bool{"direct": false, "candidate": true} {
+			t.Run(tc.theirs+"/"+tc.mine+"/"+path, func(t *testing.T) {
+				ed, _ := newListOrderEditor(t, true, listOrderTwoConfig)
+				other := creationReviewOther(t, ed)
+				run := func(ed *Editor, steps string) {
+					t.Helper()
+					for _, step := range listOrderSteps(steps) {
+						if err := step.apply(ed); err != nil {
+							t.Fatalf("%s: %v", step, err)
+						}
+					}
+				}
+				run(other, tc.theirs)
+				if err := other.SaveDraft(); err != nil {
+					t.Fatal(err)
+				}
+				if !ed.LoadDraft() {
+					t.Fatal("the draft of the colleague is not shown")
+				}
+				run(ed, tc.mine)
+				if got := listOrderOf(ed, ed.tree); !slices.Equal(got, tc.want) {
+					t.Fatalf("the screen shows %v, want %v", got, tc.want)
+				}
+				for i, saving := range []*Editor{ed, ed, other, ed} {
+					if err := saving.SaveDraft(); err != nil {
+						t.Fatal(err)
+					}
+					if got := listOrderOf(ed, draftMarkerSaved(t, ed)); !slices.Equal(got, tc.want) {
+						t.Fatalf("the draft after save %d has %v, want %v", i+1, got, tc.want)
+					}
+					if got := listOrderOf(ed, ed.tree); !slices.Equal(got, tc.want) {
+						t.Fatalf("the view after save %d shows %v, want %v", i+1, got, tc.want)
+					}
+				}
+				creationReviewCommit(t, other, false)
+				if got := listOrderOf(ed, creationReviewCommit(t, ed, candidate)); !slices.Equal(got, tc.want) {
+					t.Fatalf("the commits give %v, want %v", got, tc.want)
+				}
+			})
+		}
 	}
 }
 

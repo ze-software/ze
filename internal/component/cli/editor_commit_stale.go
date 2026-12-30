@@ -401,8 +401,9 @@ func (c *ownChanges) list(changes []config.PendingChange, problem *textbuf.Buffe
 }
 
 // typedChange is one change that puts something in an entry. from is the first
-// operation that ran after it was recorded: an operation keeps the names of its
-// time, and a setting has those of now.
+// operation that ran after it was recorded: a creation keeps the names of its
+// time. A setting and an inserted member have those of now, because a rename
+// gives them the new one.
 type typedChange struct {
 	path []string
 	base config.ChangeBase
@@ -422,8 +423,8 @@ type missingEntry struct {
 // typedChanges answers the changes that say that somebody else made an entry
 // around them. A change without a mark was typed in an entry of the session, or
 // it has a previous value, which the commit compares (entryStaleConflicts). A
-// deletion makes no entry, and an inserted member that finds none does not fit
-// (memberOpConflicts).
+// deletion and a toggle make no entry. An implied creation is there for another
+// change, which has the mark as well.
 func (c *ownChanges) typedChanges() ([]typedChange, error) {
 	typed := make([]typedChange, 0, len(c.entries))
 	for i := range c.entries {
@@ -438,22 +439,38 @@ func (c *ownChanges) typedChanges() ([]typedChange, error) {
 	}
 	for i := range c.ops {
 		op := &c.ops[i]
-		if op.Type != config.StructuralOpCreateEntry {
-			continue
-		}
 		if op.Implied {
 			continue
 		}
 		if op.Base.IsZero() {
 			continue
 		}
+		from := i
+		if op.Type == config.StructuralOpInsertMember {
+			if c.lacksContainer(op) {
+				continue
+			}
+			from = len(c.ops)
+		} else if op.Type != config.StructuralOpCreateEntry {
+			continue
+		}
 		path, err := c.editor.recordedAddress(op, "")
 		if err != nil {
 			return nil, err
 		}
-		typed = append(typed, typedChange{path: path, base: op.Base, from: i})
+		typed = append(typed, typedChange{path: path, base: op.Base, from: from})
 	}
 	return typed, nil
+}
+
+// lacksContainer reports whether the commit already asks about insert because
+// nothing makes the container of its leaf-list. Such an insert publishes no entry,
+// so a second question about it would ask twice about one change.
+func (c *ownChanges) lacksContainer(insert *config.StructuralOp) bool {
+	path := insert.PendingChange(c.editor.schema).Path
+	return slices.ContainsFunc(c.asked.unfitting, func(conflict Conflict) bool {
+		return conflict.Path == path && conflict.OtherValue == conflictPathRemoved
+	})
 }
 
 // askMissingEntries asks about each entry that somebody else made, that the
@@ -559,9 +576,10 @@ func (c *ownChanges) asksAbout(entry *missingEntry) (bool, error) {
 		if older := c.textOf(digest); older != nil {
 			return walkPath(older, e.schema, entry.committed) != nil, nil
 		}
-		// No setting tells which of the entries around it was committed, so only a
-		// creation or a copy says that the session made this one.
+		// No setting and no inserted member tells which of the entries around it was
+		// committed, so only a creation or a copy says that the session made this one.
 		mine.metas = nil
+		mine.ops = slices.DeleteFunc(slices.Clone(c.ops), isMemberOp)
 	} else {
 		there, err := e.saysEntryWasThere(base, entry.present)
 		if err != nil {
@@ -637,9 +655,12 @@ func (c *ownChanges) askMissing(entry *missingEntry) error {
 	return nil
 }
 
-// settingsIn answers what the session sets at or below entry.
+// settingsIn answers what the session sets at or below entry. An implied creation
+// is not listed: the operator never typed it, and it goes with the change it is
+// there for.
 func (c *ownChanges) settingsIn(entry []string) ([]config.PendingChange, error) {
-	changes := c.editor.changesFrom(c.entries, c.ops)
+	typed := slices.DeleteFunc(slices.Clone(c.ops), func(op config.StructuralOp) bool { return op.Implied })
+	changes := c.editor.changesFrom(c.entries, typed)
 	settings := make([]config.PendingChange, 0, len(changes))
 	for i := range changes {
 		if changes[i].Kind != config.PendingChangeSet {

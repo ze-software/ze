@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -498,4 +499,282 @@ func TestSessionLeafListPendingDiffMatchesCommit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, len(pending), result.Applied,
 		"commit must apply exactly the pending changes the diff showed")
+}
+
+// newListSends answers the members of the community list of group in tree, a
+// deactivated one marked with "!", and nil when tree has no such container.
+func newListSends(ed *Editor, tree *config.Tree, group string) []string {
+	parent := walkPath(tree, ed.schema, savedReuseCommunity(group))
+	if parent == nil {
+		return nil
+	}
+	var members []string
+	for _, state := range parent.GetMultiValuesState("send") {
+		if state.Inactive {
+			members = append(members, "!"+state.Value)
+			continue
+		}
+		members = append(members, state.Value)
+	}
+	return members
+}
+
+// newListEditor opens a session over a committed group first that has no community
+// list, and no group fresh.
+func newListEditor(t *testing.T) *Editor {
+	t.Helper()
+	ed := savedReplayEditor(t)
+	require.NoError(t, ed.SetValue([]string{"bgp", "group", "first"}, "description", "no community"))
+	savedReplayCommit(t, ed)
+	return ed
+}
+
+func newListSet(t *testing.T, ed *Editor, group, member string) {
+	t.Helper()
+	require.NoError(t, ed.SetValue(savedReuseCommunity(group), "send", member))
+}
+
+func newListInsert(t *testing.T, ed *Editor, group, member, position string) {
+	t.Helper()
+	require.NoError(t, ed.InsertLeafListValue(savedReuseCommunity(group), "send", member, position, ""))
+}
+
+func newListDelete(t *testing.T, ed *Editor, group, member string) {
+	t.Helper()
+	require.NoError(t, ed.DeleteByPath(append(savedReuseCommunity(group), "send", member)))
+}
+
+// TestInsertAfterSetInNewList inserts a member in a leaf-list whose container only
+// settings of the session made, in a committed group and in a new one.
+//
+// VALIDATES: the view, the draft after two saves and both commits hold the same
+// members in the same order, also under the new name of a rename and a copy.
+// PREVENTS: an insert that takes the last setting of its container, so that a save
+// drops the members from the draft and no commit, forced or not, can publish them.
+func TestInsertAfterSetInNewList(t *testing.T) {
+	bgp := []string{"bgp"}
+	both := []string{"extended", "large"}
+	setAndInsert := func(t *testing.T, ed *Editor, group string) {
+		t.Helper()
+		newListSet(t, ed, group, "large")
+		newListInsert(t, ed, group, "extended", config.InsertFirst)
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(t *testing.T, ed *Editor, group string)
+		want []string
+		at   func(group string) []string // The groups that hold want, nil for the edited one.
+	}{
+		{name: "set, insert", want: both, edit: setAndInsert},
+		{name: "set, insert, deactivate", want: []string{"extended", "!large"}, edit: func(t *testing.T, ed *Editor, group string) {
+			t.Helper()
+			setAndInsert(t, ed, group)
+			require.NoError(t, ed.DeactivateLeafListValue(savedReuseCommunity(group), "send", "large"))
+		}},
+		{name: "set, save, insert last", want: []string{"large", "extended"}, edit: func(t *testing.T, ed *Editor, group string) {
+			t.Helper()
+			newListSet(t, ed, group, "large")
+			draftMarkerSave(t, ed, 1)
+			newListInsert(t, ed, group, "extended", config.InsertLast)
+		}},
+		{name: "set, delete, insert another", want: []string{"extended"}, edit: func(t *testing.T, ed *Editor, group string) {
+			t.Helper()
+			newListSet(t, ed, group, "large")
+			newListDelete(t, ed, group, "large")
+			newListInsert(t, ed, group, "extended", config.InsertFirst)
+		}},
+		{name: "set, delete, insert it again", want: []string{"large", "standard"}, edit: func(t *testing.T, ed *Editor, group string) {
+			t.Helper()
+			newListSet(t, ed, group, "large")
+			newListDelete(t, ed, group, "large")
+			newListSet(t, ed, group, "standard")
+			newListInsert(t, ed, group, "large", config.InsertFirst)
+		}},
+		{name: "rename", want: both, at: func(string) []string { return []string{"moved"} }, edit: func(t *testing.T, ed *Editor, group string) {
+			t.Helper()
+			setAndInsert(t, ed, group)
+			require.NoError(t, ed.RenameListEntry(bgp, "group", group, []string{"moved"}))
+		}},
+		{name: "rename, then insert", want: both, at: func(string) []string { return []string{"moved"} }, edit: func(t *testing.T, ed *Editor, group string) {
+			t.Helper()
+			newListSet(t, ed, group, "large")
+			require.NoError(t, ed.RenameListEntry(bgp, "group", group, []string{"moved"}))
+			newListInsert(t, ed, "moved", "extended", config.InsertFirst)
+		}},
+		{name: "copy", want: both, at: func(group string) []string { return []string{group, "twin"} }, edit: func(t *testing.T, ed *Editor, group string) {
+			t.Helper()
+			setAndInsert(t, ed, group)
+			require.NoError(t, ed.CopyListEntry(bgp, "group", group, []string{"twin"}))
+		}},
+	} {
+		for _, group := range []string{"first", "fresh"} {
+			t.Run(tc.name+"/"+group, func(t *testing.T) {
+				staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+					ed := newListEditor(t)
+					tc.edit(t, ed, group)
+					at := []string{group}
+					if tc.at != nil {
+						at = tc.at(group)
+					}
+					requireWant := func(where string, tree *config.Tree) {
+						t.Helper()
+						for _, name := range at {
+							assert.Equal(t, tc.want, newListSends(ed, tree, name), "%s: group %s", where, name)
+						}
+					}
+					requireWant("view", ed.tree)
+					draftMarkerSave(t, ed, saves)
+					if saves > 0 {
+						requireWant("view after the save", ed.tree)
+						tree, present, err := ed.savedDraftToShow()
+						require.NoError(t, err)
+						require.True(t, present)
+						requireWant("draft", tree)
+						assert.Empty(t, ed.SaveNotice(), "everything fits")
+					}
+					requireWant("commit", creationReviewCommit(t, ed, staged))
+				})
+			})
+		}
+	}
+}
+
+// TestInsertOutlivesSettingBesideIt sets a leaf of a new node, inserts a member of a
+// leaf-list beside it, and then takes the leaf out.
+//
+// VALIDATES: the inserted member is in the draft and in both commits, and the leaf is
+// not. A discard of the whole entry leaves nothing pending.
+// PREVENTS: an insert with no place left once the setting that made its node is gone,
+// which no commit passes, forced or not.
+func TestInsertOutlivesSettingBesideIt(t *testing.T) {
+	entry := savedReuseDummy("n")
+	node := append(savedReuseDummy("n"), "unit", "0", "ipv4")
+	forwarding := append(slices.Clone(node), "forwarding")
+	for name, remove := range map[string]func(ed *Editor) error{
+		"deleted":   func(ed *Editor) error { return ed.DeleteByPath(forwarding) },
+		"discarded": func(ed *Editor) error { return ed.DiscardSessionPath(forwarding) },
+	} {
+		for _, before := range []int{0, 1} {
+			t.Run(map[int]string{0: name, 1: name + " after a save"}[before], func(t *testing.T) {
+				staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+					ed := savedReplayEditor(t)
+					require.NoError(t, ed.SetValue(node, "forwarding", "true"))
+					require.NoError(t, ed.InsertLeafListValue(node, "address", "192.0.2.1/24", config.InsertFirst, ""))
+					draftMarkerSave(t, ed, before)
+					require.NoError(t, remove(ed))
+					requireAddress := func(where string, tree *config.Tree) {
+						t.Helper()
+						ipv4 := walkPath(tree, ed.schema, node)
+						require.NotNil(t, ipv4, where)
+						assert.Equal(t, []string{"192.0.2.1/24"}, ipv4.GetMultiValues("address"), where)
+						_, set := ipv4.Get("forwarding")
+						assert.False(t, set, where)
+					}
+					requireAddress("view", ed.tree)
+					draftMarkerSave(t, ed, saves)
+					if saves > 0 {
+						tree, _, err := ed.savedDraftToShow()
+						require.NoError(t, err)
+						requireAddress("draft", tree)
+						assert.Empty(t, ed.SaveNotice(), "everything fits")
+					}
+					requireAddress("commit", creationReviewCommit(t, ed, staged))
+				})
+			})
+		}
+	}
+	t.Run("the entry discarded", func(t *testing.T) {
+		for _, saves := range []int{0, 1} {
+			ed := savedReplayEditor(t)
+			require.NoError(t, ed.SetValue(node, "forwarding", "true"))
+			require.NoError(t, ed.InsertLeafListValue(node, "address", "192.0.2.1/24", config.InsertFirst, ""))
+			draftMarkerSave(t, ed, saves)
+			require.NoError(t, ed.DiscardSessionPath(entry))
+			savedReuseRequireSeed(t, ed)
+		}
+	})
+}
+
+// TestInsertAgainAfterDeleteOfNewMember adds a member to a committed list, deletes
+// it and adds it again, by an insert and by a set that is recorded as one.
+//
+// VALIDATES: the commit holds the member where the view shows it.
+// PREVENTS: the delete of the first one, which every replay runs after the insert,
+// taking the inserted member out without a word.
+func TestInsertAgainAfterDeleteOfNewMember(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(t *testing.T, ed *Editor)
+		want []string
+	}{
+		{"insert", func(t *testing.T, ed *Editor) {
+			newListSet(t, ed, "first", "large")
+			newListDelete(t, ed, "first", "large")
+			newListInsert(t, ed, "first", "large", config.InsertFirst)
+		}, []string{"large", "standard"}},
+		{"set beside an insert", func(t *testing.T, ed *Editor) {
+			newListInsert(t, ed, "first", "extended", config.InsertFirst)
+			newListSet(t, ed, "first", "large")
+			newListDelete(t, ed, "first", "large")
+			newListSet(t, ed, "first", "large")
+		}, []string{"extended", "standard", "large"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+				ed := savedReuseSeedGroups(t)
+				tc.edit(t, ed)
+				draftMarkerSave(t, ed, saves)
+				assert.Equal(t, tc.want, newListSends(ed, ed.tree, "first"), "view")
+				assert.Equal(t, tc.want, newListSends(ed, creationReviewCommit(t, ed, staged), "first"), "commit")
+			})
+		})
+	}
+}
+
+// TestDiscardAfterSetAndInsertInNewList discards the members of a list that a set
+// and an insert made, at once and one after the other.
+//
+// VALIDATES: with the last member goes the creation of the container, saved or not:
+// nothing is pending, and the commit holds neither the list nor a new group.
+// While one member is left it is committed.
+// PREVENTS: a creation line that stays without a purpose and commits an empty group.
+func TestDiscardAfterSetAndInsertInNewList(t *testing.T) {
+	for _, group := range []string{"first", "fresh"} {
+		for _, tc := range []struct {
+			name    string
+			members []string // What is discarded, nil for the whole list at once.
+			want    []string
+		}{
+			{name: "the list"},
+			{name: "each member", members: []string{"large", "extended"}},
+			{name: "one member", members: []string{"large"}, want: []string{"extended"}},
+		} {
+			t.Run(group+"/"+tc.name, func(t *testing.T) {
+				staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+					ed := newListEditor(t)
+					newListSet(t, ed, group, "large")
+					newListInsert(t, ed, group, "extended", config.InsertFirst)
+					draftMarkerSave(t, ed, saves)
+
+					list := append(savedReuseCommunity(group), "send")
+					if tc.members == nil {
+						require.NoError(t, ed.DiscardSessionPath(list))
+					}
+					for _, member := range tc.members {
+						require.NoError(t, ed.DiscardSessionPath(append(slices.Clone(list), member)))
+					}
+					if tc.want == nil {
+						assert.Empty(t, ed.PendingChanges(ed.session.ID))
+					}
+					assert.Equal(t, tc.want, newListSends(ed, ed.tree, group), "view")
+					// With nothing pending there is nothing to stage.
+					tree := creationReviewCommit(t, ed, staged && tc.want != nil)
+					assert.Equal(t, tc.want, newListSends(ed, tree, group), "commit")
+					if group == "fresh" && tc.want == nil {
+						assert.Nil(t, walkPath(tree, ed.schema, []string{"bgp", "group", group}))
+					}
+				})
+			})
+		}
+	}
 }

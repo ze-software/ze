@@ -153,7 +153,7 @@ type commitModalData struct {
 // the read-only branch cannot fire here today. Reading the gate rather than
 // assuming it keeps the answer correct if those two commands ever differ.
 func handleCommitPost(w http.ResponseWriter, r *http.Request, mgr *EditorManager, renderer *Renderer, username string, broker *EventBroker, authorizer aaa.Authorizer, recorder audit.Recorder) {
-	detail, err := mgr.Diff(username)
+	detail, err := mgr.auditDiff(username)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

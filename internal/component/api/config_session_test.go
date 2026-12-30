@@ -69,6 +69,15 @@ func (e *fakeEditor) CommitDelta(_ sourceaccess.CommitOrigin, validate func(prev
 	return e.warnings, nil
 }
 
+func (e *fakeEditor) VerifyDelta(_ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (previous, candidate string, err error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return "", "", err
+		}
+	}
+	return e.OriginalContent(), e.WorkingContent(), nil
+}
+
 func (e *fakeEditor) StageDeltaCandidate(_ time.Time, _ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (string, string, []string, error) {
 	if validate != nil {
 		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
@@ -130,6 +139,10 @@ func (e *serializingEditor) Diff() string                  { return "" }
 func (e *serializingEditor) CommitDelta(sourceaccess.CommitOrigin, func(string, string) error) ([]string, error) {
 	return nil, nil
 }
+func (e *serializingEditor) VerifyDelta(sourceaccess.CommitOrigin, func(string, string) error) (previous, candidate string, err error) {
+	return "", "", nil
+}
+
 func (e *serializingEditor) StageDeltaCandidate(time.Time, sourceaccess.CommitOrigin, func(string, string) error) (string, string, []string, error) {
 	return "", "20260524-100000.000", nil, nil
 }

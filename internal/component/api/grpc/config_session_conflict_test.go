@@ -146,6 +146,14 @@ func (e *grpcDeltaEditor) CommitDelta(_ sourceaccess.CommitOrigin, validate func
 	return nil, nil
 }
 
+func (e *grpcDeltaEditor) VerifyDelta(_ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (previous, candidate string, err error) {
+	_, candidate, err = e.prepareCommit(validate)
+	if err != nil {
+		return "", "", err
+	}
+	return serializeGRPCMap(e.store.snapshot()), candidate, nil
+}
+
 func (e *grpcDeltaEditor) StageDeltaCandidate(
 	_ time.Time,
 	_ sourceaccess.CommitOrigin,

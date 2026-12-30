@@ -220,6 +220,14 @@ func (e *deltaTestEditor) CommitDelta(
 	return nil, nil
 }
 
+func (e *deltaTestEditor) VerifyDelta(origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (previous, candidate string, err error) {
+	_, candidate, err = e.prepareCommit(origin, validate)
+	if err != nil {
+		return "", "", err
+	}
+	return serializeDeltaMap(e.store.snapshot()), candidate, nil
+}
+
 func (e *deltaTestEditor) StageDeltaCandidate(
 	_ time.Time,
 	origin sourceaccess.CommitOrigin,

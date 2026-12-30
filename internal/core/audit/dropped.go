@@ -17,17 +17,12 @@ import (
 // the next commit then applies.
 //
 // A whole discard is always exact: it leaves no pending change, so after is
-// empty and the answer is before. A path discard is exact only when every
-// diff line names the path of the change it renders, as the web's
-// EditorManager.Diff does: each kept change then renders the same lines it
-// rendered before, so only the dropped change's lines go missing. Lines are
-// counted, not set: a line that before holds twice and after once was dropped
-// once.
-//
-// The SSH editor's diff (cli Editor.Diff, computeDiff) carries no path and
-// compares lines as sets, so two places holding the same text collapse into
-// one line, and the SSH path-discard row can name a kept change as dropped.
-// The journal class key-omits-a-fact-the-builder-uses records it.
+// empty and the answer is before. A path discard is exact because every diff
+// line names the path of the change it renders, in the web's
+// EditorManager.Diff and in the SSH editor's Editor.Diff alike: each kept change
+// then renders the same lines it rendered before, so only the dropped change's
+// lines go missing. Lines are counted, not set: a line that before holds twice
+// and after once was dropped once.
 //
 // Both diffs are line-oriented text; a line's trailing newline is not part of
 // its identity, so a last line with no newline still matches.

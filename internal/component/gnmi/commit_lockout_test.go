@@ -45,6 +45,18 @@ func (e *gnmiLockoutEditor) CommitDelta(origin sourceaccess.CommitOrigin, valida
 	e.committed = true
 	return nil, nil
 }
+func (e *gnmiLockoutEditor) VerifyDelta(origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (previous, candidate string, err error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return "", "", err
+		}
+	}
+	if err := sourceaccess.CheckCommitLockout(origin, e.previous, e.candidate); err != nil {
+		return "", "", err
+	}
+	return e.OriginalContent(), e.WorkingContent(), nil
+}
+
 func (e *gnmiLockoutEditor) StageDeltaCandidate(_ time.Time, origin sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (string, string, []string, error) {
 	if validate != nil {
 		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {

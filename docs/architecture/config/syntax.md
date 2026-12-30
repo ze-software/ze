@@ -1122,8 +1122,10 @@ protocol to know about the node but treat it as administratively down.
 
 Plain and metadata-bearing set files read complete lines without a scanner's
 64-KiB token ceiling. Comments and unconstrained string values can exceed that
-length. Both parsers retain line numbers and accept LF or CRLF endings.
-Transport body limits and each leaf's YANG constraints still apply.
+length, and so can the previous value in the `^` field of a metadata prefix. The
+user and the source there are cut at 256 bytes. Both parsers retain line numbers
+and accept LF or CRLF endings. Transport body limits and each leaf's YANG
+constraints still apply.
 <!-- source: internal/component/config/setparser.go -- SetParser.Parse -->
 <!-- source: internal/component/config/setparser_meta.go -- SetParser.ParseWithMeta -->
 

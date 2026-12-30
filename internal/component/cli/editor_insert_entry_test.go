@@ -299,6 +299,92 @@ func TestInsertEntrySurvivesDraftAndCommit(t *testing.T) {
 	}
 }
 
+// TestInsertEntrySavedAgainAfterColleague moves a peer, has a colleague delete the
+// reference of the move, and saves both again and again.
+//
+// VALIDATES: with two users too, a save with nothing new changes no byte of the draft,
+// whoever saved last, and the draft shows the move. A later operation of the mover does
+// not undo it either. The commit of the mover publishes the move.
+// PREVENTS: a repeated save that puts the operations of its session behind those of
+// the colleague, so that the draft shows a move undone which the commit publishes.
+func TestInsertEntrySavedAgainAfterColleague(t *testing.T) {
+	ed := openInsertSession(t, insertPeersConfig)
+	insertMovePeer(t, ed, "mike", config.InsertBefore, "zulu")
+	require.NoError(t, ed.SaveDraft())
+	other := creationReviewOther(t, ed)
+	require.True(t, other.LoadDraft())
+	insertDeletePeer(t, other, "zulu")
+
+	requireTurns := func(want []string, turns ...*Editor) {
+		t.Helper()
+		var text string
+		for i, saving := range turns {
+			require.NoError(t, saving.SaveDraft())
+			assert.Equal(t, want, insertOrder(draftMarkerSaved(t, ed), ed.schema, "bgp", "peer"), "the draft after save %d", i+1)
+			assert.Equal(t, want, insertOrder(saving.tree, ed.schema, "bgp", "peer"), "the view after save %d", i+1)
+			if i == 0 {
+				text = savedDraftText(t, ed)
+			}
+			assert.Equal(t, text, savedDraftText(t, ed), "save %d has nothing new", i+1)
+		}
+	}
+	requireTurns([]string{"mike", "alpha"}, other, ed, other, ed)
+	require.NoError(t, ed.CreateEntry([]string{"bgp", "peer", "y"}))
+	requireTurns([]string{"mike", "alpha", "y"}, ed, other, ed)
+
+	insertRequireCommitted(t, ed, []string{"mike", "zulu", "alpha", "y"}, "bgp", "peer")
+}
+
+// TestInsertEntryResumedAfterColleague moves a peer, has a colleague delete the
+// reference of the move, and takes the session over in a later login, as the browser
+// does each time it opens the editor.
+//
+// VALIDATES: a resume keeps the place that the operations had among those of the
+// colleague, so the draft still shows the move, and so does the view of the login.
+// PREVENTS: a login that only opens the editor, and changes what everybody sees.
+func TestInsertEntryResumedAfterColleague(t *testing.T) {
+	first := openInsertSession(t, insertPeersConfig)
+	ed := resumeAt(t, first.store, first.originalPath, 1)
+	insertMovePeer(t, ed, "mike", config.InsertBefore, "zulu")
+	require.NoError(t, ed.SaveDraft())
+	other := creationReviewOther(t, ed)
+	require.True(t, other.LoadDraft())
+	insertDeletePeer(t, other, "zulu")
+	require.NoError(t, other.SaveDraft())
+
+	want := []string{"mike", "alpha"}
+	for hour := 2; hour < 4; hour++ {
+		later := resumeAt(t, first.store, first.originalPath, hour)
+		require.NoError(t, resumeOffered(later))
+		assert.Equal(t, want, insertOrder(draftMarkerSaved(t, later), later.schema, "bgp", "peer"), "the draft")
+		assert.Equal(t, want, insertOrder(later.tree, later.schema, "bgp", "peer"), "the view")
+	}
+}
+
+// TestDraftLaterOperationOnColleaguesEntry deletes an entry that a colleague created,
+// in a session that had saved an operation before the colleague did.
+//
+// VALIDATES: the later operation acts on what the colleague made, and a repeated save
+// of either user keeps that.
+// PREVENTS: operations that all run at the place of the first one of their session.
+func TestDraftLaterOperationOnColleaguesEntry(t *testing.T) {
+	ed := savedReplayEditor(t)
+	savedReuseMove(t, ed, "rename", "sibling", "moved")
+	draftMarkerSave(t, ed, 1)
+	other := creationReviewOther(t, ed)
+	require.NoError(t, other.CreateEntry(savedReuseDummy("fresh")))
+	draftMarkerSave(t, other, 1)
+	require.True(t, ed.LoadDraft())
+	require.NoError(t, ed.DeleteByPath(savedReuseDummy("fresh")))
+	draftMarkerSave(t, ed, 1)
+	text := savedDraftText(t, ed)
+	for _, saving := range []*Editor{other, ed, other} {
+		draftMarkerSave(t, saving, 1)
+		assert.ElementsMatch(t, []string{"moved", "target"}, draftMarkerNames(draftMarkerSaved(t, ed)))
+		assert.Equal(t, text, savedDraftText(t, ed))
+	}
+}
+
 // TestInsertEntryBesideColleagueEntry moves the entry a colleague saved and did
 // not commit. No operation makes that entry, so the move waits for its leaves.
 //

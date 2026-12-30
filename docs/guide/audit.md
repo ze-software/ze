@@ -24,6 +24,12 @@ one successful `config-commit` entry after publication. The detail is the same
 path-qualified, secret-masked review shown before committing. A refused commit
 keeps the pending changes and records no successful commit entry.
 
+Commit and discard records also name two changes that the review leaves out, in a list
+whose order has no meaning: an entry that you moved, for example
+`~ insert bgp peer edge2 before edge1`, and one that you deleted and made again as it was.
+<!-- source: internal/component/cli/editor_pending_diff.go -- pendingAudit -->
+<!-- test: internal/component/cli/editor_audit_row_test.go TestAuditRowNamesMoveInPlainList -->
+
 An ordinary daemon command records an entry only when it succeeds. A refused or
 failed ordinary command records nothing. Commands that register
 `RequireExplicitAuthz` (such as `pki-private-key-export`) also record `denied`
@@ -32,7 +38,7 @@ when the handler refuses it. In every case, `detail` holds only the redacted
 command line (never the response body), with credential values, `content`
 payloads, and any private-key PEM blocks replaced by `<redacted>`.
 
-A discard record's `detail` lists only the changes that discard dropped. When a confirmed discard (`discard force`, or the checkbox in the web editor) also took changes of other users, the record then names each of them after `also discarded, of` and lists what they lost, with secrets masked. The record of `discard session <session-id>` names that session and lists what it lost. When your file of unsaved changes cannot be read, the record of `discard all` in the SSH editor lists what you had saved, and says that the unsaved changes are not listed. `discard <path>` keeps your changes outside that path, so they are not in its record, and they appear in the commit record that later applies them. One exception: the SSH editor's diff lines carry no path, so when two places hold the same pending line (two peers both changed to the same hold time, say) and `discard <path>` drops one of them, the SSH record can also name the line you kept. The web records are exact. A whole discard run with nothing pending still writes a record, with an empty `detail`, on every surface, so the trail shows every discard an operator ran. A rollback record's `detail` is the rollback itself (the command in the web terminal, `rollback <backup>` in the SSH editor), a download record's is the file name, and an upload record's is `uploaded configuration`.
+A discard record's `detail` lists only the changes that discard dropped. When a confirmed discard (`discard force`, or the checkbox in the web editor) also took changes of other users, the record then names each of them after `also discarded, of` and lists what they lost, with secrets masked. The record of `discard session <session-id>` names that session and lists what it lost. When your file of unsaved changes cannot be read, the record of `discard all` in the SSH editor lists what you had saved, and says that the unsaved changes are not listed. `discard <path>` keeps your changes outside that path, so they are not in its record, and they appear in the commit record that later applies them. A whole discard run with nothing pending still writes a record, with an empty `detail`, on every surface, so the trail shows every discard an operator ran. A rollback record's `detail` is the rollback itself (the command in the web terminal, `rollback <backup>` in the SSH editor), a download record's is the file name, and an upload record's is `uploaded configuration`.
 
 Before a whole web discard, Ze opens the user's saved changes to prepare its
 audit detail, including after idle eviction. If that open fails, discard stops

@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -81,7 +82,8 @@ func (e *Editor) LoadMerge(contextPath []string, loaded *config.Tree) error {
 
 // LoadReplace makes the node at contextPath hold exactly loaded: what
 // LoadMerge applies, plus a delete for every leaf, member, container, list and
-// list entry the node holds and loaded omits. At the root the operator supplies
+// list entry the node holds and loaded omits, plus the moves that give each
+// `ordered-by user` list the order of loaded. At the root the operator supplies
 // the whole configuration, so the lines of the old one this build does not know
 // go with the rest of it, and no commit warns of them.
 // Not safe for concurrent use: the caller holds the editor.
@@ -208,9 +210,10 @@ func (e *Editor) loadTree(path []string, current, want *config.Tree, replace boo
 	}
 	for _, name := range want.ListNames() {
 		have := current.GetList(name)
+		node := e.loadedList(path, name)
 		for _, loaded := range want.GetListOrdered(name) {
 			key := loaded.Key
-			entry := slices.Clip(append(path, name, key)) //nolint:gocritic // path is clipped, so append copies.
+			entry := slices.Clip(slices.Concat(path, []string{name}, config.ListKeyTokens(node, key)))
 			if have[key] == nil {
 				if err := e.CreateEntry(entry); err != nil {
 					return loadError(entry, err)
@@ -223,8 +226,104 @@ func (e *Editor) loadTree(path []string, current, want *config.Tree, replace boo
 				return err
 			}
 		}
+		// A merge promises that the entries already there keep their places.
+		if replace && node.UserOrdered {
+			if err := e.loadOrder(path, name, node, current, want); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+// loadedList answers the schema of list name under path. A list of another node
+// kind (config.InlineListNode) has a key of one word and an order that does not
+// count, which is what the empty node says.
+func (e *Editor) loadedList(path []string, name string) *config.ListNode {
+	if parent := e.walkSchema(path); parent != nil {
+		if list, ok := parent.Get(name).(*config.ListNode); ok {
+			return list
+		}
+	}
+	return &config.ListNode{}
+}
+
+// inAddress reports whether name is a key leaf that the address of the entry at
+// path already gives: every one but the first. A load neither sets nor deletes
+// it. The entry has it since its creation, and a line that sets it would name it
+// twice. One that is spelled at its default and one that is left out are equal.
+func (e *Editor) inAddress(path []string, name string) bool {
+	list, ok := e.walkSchema(path).(*config.ListNode)
+	if !ok {
+		return false
+	}
+	return list.HasMultiLeafKey() && slices.Contains(list.KeyLeafNames()[1:], name)
+}
+
+// loadOrder moves the entries of list name under path to the order they have in
+// want, with the function of the `insert` command, so a rollback is made of the
+// changes an operator can type. It runs last, when the list holds exactly the
+// entries of want: a created entry stands at its end by then.
+//
+// The largest group of entries that already stand in the right order among each
+// other stays, and each other one goes directly behind the entry before it.
+func (e *Editor) loadOrder(path []string, name string, node *config.ListNode, current, want *config.Tree) error {
+	held := current.GetListOrdered(name)
+	if len(held) == 0 {
+		// current is the live node, except for one that this load made: that one
+		// got its entries in the order of want.
+		return nil
+	}
+	places := make(map[string]int, len(held))
+	for i := range held {
+		places[held[i].Key] = i
+	}
+	entries := want.GetListOrdered(name)
+	order := make([]int, len(entries))
+	for i := range entries {
+		order[i] = places[entries[i].Key]
+	}
+	stays := longestAscending(order)
+	for i := range entries {
+		if stays[i] {
+			continue
+		}
+		position, reference := config.InsertBefore, slices.Index(stays, true)
+		if i > 0 {
+			position, reference = config.InsertAfter, i-1
+		}
+		if err := e.InsertListEntry(path, name, entries[i].Key, position, entries[reference].Key); err != nil {
+			return loadError(slices.Concat(path, []string{name}, config.ListKeyTokens(node, entries[i].Key)), err)
+		}
+	}
+	return nil
+}
+
+// longestAscending marks the values of one longest ascending subsequence.
+func longestAscending(values []int) []bool {
+	// ends[n] is the index of the smallest value that ends an ascending
+	// subsequence of n+1 values, and before the index of the value ahead of each.
+	ends, before := make([]int, 0, len(values)), make([]int, len(values))
+	for i, value := range values {
+		length, _ := slices.BinarySearchFunc(ends, value, func(end, wanted int) int { return cmp.Compare(values[end], wanted) })
+		before[i] = -1
+		if length > 0 {
+			before[i] = ends[length-1]
+		}
+		if length == len(ends) {
+			ends = append(ends, i)
+			continue
+		}
+		ends[length] = i
+	}
+	marked := make([]bool, len(values))
+	if len(ends) == 0 {
+		return marked
+	}
+	for i := ends[len(ends)-1]; i >= 0; i = before[i] {
+		marked[i] = true
+	}
+	return marked
 }
 
 // loadLeaves sets each leaf and adds each leaf-list member want holds and
@@ -234,6 +333,9 @@ func (e *Editor) loadLeaves(path []string, current, want *config.Tree, replace b
 	for _, name := range want.Values() {
 		if slices.Contains(multi, name) {
 			continue // A leaf-list's members are applied below, one by one.
+		}
+		if e.inAddress(path, name) {
+			continue
 		}
 		value, _ := want.Get(name)
 		if have, ok := current.Get(name); ok && have == value {
@@ -465,6 +567,9 @@ func (e *Editor) loadDeletes(path []string, current, want *config.Tree) error {
 		if _, ok := want.Get(name); ok {
 			continue
 		}
+		if e.inAddress(path, name) {
+			continue
+		}
 		if err := e.DeleteValue(path, name); err != nil {
 			return loadError(append(slices.Clip(path), name), err)
 		}
@@ -607,7 +712,7 @@ type loadStage struct {
 
 	// lists holds what recordListCreations found out about each list that holds
 	// a move, by the address of the list. It stands while the steps only add
-	// operations that make something.
+	// operations that keepEntries accepts.
 	lists map[string]*listRecords
 }
 
@@ -622,10 +727,12 @@ func (s *loadStage) keepRecords(address string, known *listRecords, ops []config
 	s.lists[address], s.ops = known, ops
 }
 
-// onlyMakes reports whether after is before with operations added behind it, none
-// of which removes, renames, copies or moves an entry. One look at the last
-// operation of before is enough: a step that drops one shifts it.
-func onlyMakes(before, after []config.StructuralOp) bool {
+// keepEntries reports whether after is before with operations added behind it, none
+// of which removes, renames or copies an entry. A move is no such operation: every
+// entry of its list was judged right before it (writeThroughInsertEntry), and the
+// ones made later still go to the end. One look at the last operation of before is
+// enough: a step that drops one shifts it.
+func keepEntries(before, after []config.StructuralOp) bool {
 	if len(after) < len(before) {
 		return false
 	}
@@ -648,7 +755,7 @@ func onlyMakes(before, after []config.StructuralOp) bool {
 		}
 	}
 	return !slices.ContainsFunc(after[len(before):], func(op config.StructuralOp) bool {
-		return deletesNode(op) || movesEntry(op) || isMove(op)
+		return deletesNode(op) || movesEntry(op)
 	})
 }
 
@@ -674,7 +781,7 @@ func (s *loadStage) record(changePath string, tree *config.Tree, meta *config.Me
 	if changePath != s.changePath {
 		return fmt.Errorf("change file %s: %w", changePath, errLoadStage)
 	}
-	if !onlyMakes(s.ops, ops) {
+	if !keepEntries(s.ops, ops) {
 		s.lists = nil
 	}
 	s.tree, s.meta, s.ops, s.written = tree, meta, ops, true
@@ -695,8 +802,11 @@ func (s *loadStage) flush(schema *config.Schema) error {
 	if !s.written {
 		return nil
 	}
-	output := config.SerializeChangeFile(s.tree, s.meta, s.ops, schema)
-	if err := s.guard.WriteFile(s.changePath, []byte(output), 0o600); err != nil {
+	output, err := changeFileText(s.tree, s.meta, s.ops, schema, changeEditFix)
+	if err != nil {
+		return err
+	}
+	if err := s.guard.WriteFile(s.changePath, output, 0o600); err != nil {
 		return fmt.Errorf("write-through write: %w", err)
 	}
 	return nil

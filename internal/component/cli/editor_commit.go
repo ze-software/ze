@@ -512,14 +512,15 @@ var (
 	errVerifyNoTree = errors.New("commit verify: the working configuration did not parse")
 )
 
-// VerifySession runs the injected validator over the session's view, which is
-// the committed config with this session's changes replayed, the tree a
-// commit stages while no other commit lands in between, and writes nothing
-// (AC-26). The web editor answers `commit verify` with it; the SSH editor
-// validates through Model.validator instead (cmdCommitVerify).
+// VerifySession runs the injected validator over the tree that a commit of this
+// session would stage now, and writes no configuration (AC-26). It takes the text
+// of CommitCandidate, never the view: the view can be older than the commit of a
+// colleague. It then prepares the tree as commitSession does before it validates.
+// The web editor runs it in `commit verify`; the SSH editor validates through
+// Model.validator instead (cmdCommitVerify).
 //
 // Like the commit it refuses beside an earlier one that still runs or did not
-// finish (CommitCandidate). Past that, WorkingContent is what a commit publishes.
+// finish, and it answers the questions of the commit (CommitCandidate).
 func (e *Editor) VerifySession() error {
 	if e.preCommitValidate == nil {
 		return errVerifyNoValidator
@@ -527,14 +528,36 @@ func (e *Editor) VerifySession() error {
 	if !e.treeValid {
 		return errVerifyNoTree
 	}
-	if _, err := e.CommitCandidate(false); err != nil {
+	content, err := e.CommitCandidate(false)
+	if err != nil {
 		return err
 	}
-	return e.validateStagedTree(e.tree)
+	tree, _, _, err := e.parseForCommit(content)
+	if err != nil {
+		return err
+	}
+	if err := config.RejectMaskedEdit(tree, e.schema); err != nil {
+		return err
+	}
+	if _, err := e.applyPasswordHashing(tree); err != nil {
+		return fmt.Errorf("hash password: %w", err)
+	}
+	if _, err := e.expandRouteTargetBoth(tree); err != nil {
+		return fmt.Errorf("expand route-target both: %w", err)
+	}
+	return e.validateStagedTree(tree)
 }
 
-// LockoutConfigMaps returns the previous committed and current candidate config
-// maps for the management commit lockout guard (config.LockoutMapProvider).
+// LockoutConfigMaps returns the maps that the management commit lockout guard
+// compares (config.LockoutMapProvider): the configuration that is committed now,
+// and the one that this commit would publish. In a session that is the text of
+// CommitCandidate, never the view: a list that a colleague committed since can
+// lock this session out, and the view does not have it. It refuses as the commit
+// would. Without a session the commit writes the view.
+//
+// Each session commit and each API commit runs the guard itself, under the lock
+// that it publishes with. An editor that tracks a delta MUST NOT use this: only
+// prepareDeltaCommit knows what its commit publishes.
 func (e *Editor) LockoutConfigMaps() (previous, candidate map[string]any, err error) {
 	if !e.treeValid {
 		return nil, nil, errVerifyNoTree
@@ -542,9 +565,23 @@ func (e *Editor) LockoutConfigMaps() (previous, candidate map[string]any, err er
 	if e.tree == nil {
 		return nil, nil, errVerifyNoTree
 	}
-	candidate = config.LockoutMap(e.tree, e.schema)
-	if strings.TrimSpace(e.originalContent) != "" {
-		prevTree, _, parseErr := parseConfigWithFormat(e.originalContent, e.schema)
+	published := e.tree
+	if e.session != nil {
+		var content string
+		if content, err = e.CommitCandidate(false); err != nil {
+			return nil, nil, err
+		}
+		if published, _, _, err = e.parseForCommit(content); err != nil {
+			return nil, nil, err
+		}
+	}
+	candidate = config.LockoutMap(published, e.schema)
+	committed, err := e.liveCommittedContent()
+	if err != nil {
+		return nil, nil, err
+	}
+	if strings.TrimSpace(committed) != "" {
+		prevTree, _, parseErr := parseConfigWithFormat(committed, e.schema)
 		if parseErr == nil && prevTree != nil {
 			previous = config.LockoutMap(prevTree, e.schema)
 		}
@@ -584,6 +621,10 @@ func (e *Editor) cleanupCommittedSession() error {
 // warning is empty, or what the discard could not finish. The discard then
 // happened all the same, and the next command of the owner finishes it.
 //
+// A path that takes nothing answers contract.ErrNothingDiscarded, also when the
+// discard finished an earlier command of the account first. The number of pending
+// changes does not tell it: a discarded deletion can bring as many settings back.
+//
 // A request with Saved removes a saved draft that nobody can read (discardSaved).
 // What TakeDiscardAudit then answers is for the audit log.
 func (e *Editor) DiscardPending(request contract.DiscardRequest) (warning string, err error) {
@@ -607,9 +648,12 @@ func (e *Editor) DiscardPending(request contract.DiscardRequest) (warning string
 
 // DiscardSessionPath is DiscardPending for this session's changes at or under
 // path, or all of them for a nil path. It confirms nothing, so it can answer the
-// question.
+// question. A path that has no change is no error: none is there afterward either.
 func (e *Editor) DiscardSessionPath(path []string) error {
 	_, err := e.DiscardPending(contract.DiscardRequest{Path: path})
+	if errors.Is(err, contract.ErrNothingDiscarded) {
+		return nil
+	}
 	return err
 }
 
@@ -630,6 +674,10 @@ func (e *Editor) discardOwn(request contract.DiscardRequest) (warning string, er
 	canonical, err := config.CanonicalEditPath(e.schema, request.Path)
 	if err != nil {
 		return "", fmt.Errorf("discard address: %w", err)
+	}
+	if last := len(canonical) - 1; last > 0 {
+		// A member is stored in one spelling, and typed in any.
+		canonical[last] = e.normalizeLeafListMember(canonical[:last-1], canonical[last-1], canonical[last])
 	}
 	pathPrefix := config.FormatEditPath(canonical)
 	if _, err := e.settle(guard); err != nil {
@@ -679,6 +727,7 @@ func (e *Editor) discardOwn(request contract.DiscardRequest) (warning string, er
 	if err != nil {
 		return "", fmt.Errorf("discard: %w", err)
 	}
+	tookNothing := !startsOver && !taken.draft && !taken.file
 	if e.dropGoneLines(&files, e.session.ID) {
 		taken.draft = true
 	}
@@ -706,9 +755,14 @@ func (e *Editor) discardOwn(request contract.DiscardRequest) (warning string, er
 	if startsOver {
 		// No change of this session is left, so it starts over from the
 		// configuration as it is now.
-		return e.warnUnshown(e.acceptCommittedView(guard), warning), nil
+		warning = e.warnUnshown(e.acceptCommittedView(guard), warning)
+	} else {
+		warning = e.showAfterDiscard(guard, warning)
 	}
-	return e.showAfterDiscard(guard, warning), nil
+	if tookNothing && warning == "" {
+		return "", contract.ErrNothingDiscarded
+	}
+	return warning, nil
 }
 
 // reloadSessionView rebuilds the editor's view from disk (showPending). Every
@@ -894,7 +948,7 @@ func memberOpStaleConflict(tree *config.Tree, schema *config.Schema, op config.S
 			Path:       change.Path,
 			Type:       ConflictStale,
 			MyValue:    change.Summary(schema),
-			OtherValue: "path removed",
+			OtherValue: conflictPathRemoved,
 			Fix:        memberOpFix(change.Path, op.NewKey, "drops the change; the commit no longer holds the path"),
 		}
 	}

@@ -1489,7 +1489,9 @@ func (e *Editor) SetSession(session *EditSession) {
 // In an active storage-backed editing session, Diff delegates to PendingReview
 // (the same RenderPendingChanges renderer web EditorManager.Diff uses), so
 // every line names its full configuration path and identical leaf lines under
-// distinct sibling blocks never collapse. When the review cannot be computed, the
+// distinct sibling blocks never collapse. It also names a change that only gives a
+// plain list another order, which PendingReview leaves out: an audit row without it
+// would say that nothing was pending. When the review cannot be computed, the
 // answer is the changes of the session alone, as its files hold them
 // (unreviewedChanges). Non-session editors with parsed trees
 // compare masked set-format lines via ordered LCS and append changed-secret
@@ -1503,7 +1505,7 @@ func (e *Editor) SetSession(session *EditSession) {
 //   - the --dry-run form of `ze config set` and `ze config deactivate`
 func (e *Editor) Diff() string {
 	if e.session != nil && e.store != nil && !e.looseFile {
-		review, err := e.PendingReview(nil)
+		review, err := e.pendingAudit()
 		if err == nil {
 			return review
 		}

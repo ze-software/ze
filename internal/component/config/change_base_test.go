@@ -370,13 +370,10 @@ func TestInsertEntryBetweenRenames(t *testing.T) {
 // FuzzPreviousValueRoundTrip checks that no previous value is read back as
 // another one, or as a base.
 func FuzzPreviousValueRoundTrip(f *testing.F) {
-	for _, seed := range []string{"1500", "sha256:", "pending:a", `"`, `\`, "a b", "a\nb", "\v", baseTestEmptyDigest} {
+	for _, seed := range []string{"1500", "sha256:", "pending:a", `"`, `\`, "a b", "a\nb", "\v", baseTestEmptyDigest, strings.Repeat("a b", 100)} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, previous string) {
-		if len(previous) > maxMetaFieldLen {
-			t.Skip("longer values are cut")
-		}
 		var b textbuf.Buffer
 		writeMetaPrefix(&b, MetaEntry{User: "u", Source: "s", Previous: previous})
 		entry, cmdLine, err := extractMeta(b.String() + "set x")

@@ -573,7 +573,7 @@ func TestDraftMarkerTwoSessions(t *testing.T) {
 			assert.Equal(t, 2, strings.Count(savedDraftText(t, ed), "# ze-held "))
 
 			require.True(t, other.LoadDraft())
-			draftMarkerSave(t, other, 1) // The session that saved last stands last in the record.
+			draftMarkerSave(t, other, 1) // Nothing new, so it moves nothing in the record.
 			before := savedDraftText(t, ed)
 			draftRebuildSet(t, other, "moved", "description", "theirs")
 			draftMarkerSave(t, other, 1)

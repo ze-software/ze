@@ -29,9 +29,9 @@ confirmed one took.
 <!-- source: internal/component/cli/editor_draft_rebuild.go -- rebuildDraft -->
 <!-- source: internal/component/cli/editor_discard_question.go -- askDiscard -->
 
-In file mode, the editor's `insert` moves a list entry before or after another
-entry of its list. An editing session refuses the move, because it does not
-record one yet.
+In the terminal and web editors, `insert` moves a list entry before or after another
+entry of its list. A session keeps the move as a pending change until the commit. The
+REST, gRPC and gNMI interfaces have no request that moves an entry.
 <!-- source: internal/component/cli/model_commands_insert.go -- Model.cmdInsertEntry -->
 <!-- source: internal/component/cli/editor_commands.go -- Editor.InsertListEntry -->
 

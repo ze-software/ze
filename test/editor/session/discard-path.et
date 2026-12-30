@@ -3,6 +3,9 @@
 #            at that path and keeps the session's other change in its change file
 # VALIDATES: Dirty flag reflects remaining pending changes: still set while one
 #            change remains, cleared once the last is discarded
+# VALIDATES: a discard at a path with nothing pending is refused, and a saved
+#            change is discarded at the new name of its renamed entry
+# PREVENTS: an answer "Discarded" over a change that is still pending
 # PREVENTS: Discard path leaving stale session entries, or dropping changes outside its path
 
 tmpfs=test.conf:terminator=EOF_CONF
@@ -59,3 +62,26 @@ input=type:text=show
 input=enter
 expect=viewport:contains=1.2.3.4
 expect=content:not-contains=5.6.7.8
+
+# The path has nothing pending any more: the same discard says so
+input=type:text=discard bgp router-id
+input=enter
+expect=error:contains=you have no pending change at bgp router-id
+
+# A saved setting is found at the name the screen shows after an unsaved rename
+input=type:text=set bgp group first session asn remote 65010
+input=enter
+expect=error:none
+input=type:text=save
+input=enter
+expect=error:none
+input=type:text=rename bgp group first to second
+input=enter
+expect=error:none
+input=type:text=discard bgp group second session asn remote
+input=enter
+expect=error:none
+expect=status:contains=Discarded: bgp group second session asn remote
+input=type:text=show
+input=enter
+expect=content:not-contains=65010

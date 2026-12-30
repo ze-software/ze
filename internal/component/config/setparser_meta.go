@@ -116,10 +116,13 @@ func (p *SetParser) ParseWithMeta(input string) (*Tree, *MetaTree, error) {
 	return tree, meta, nil
 }
 
-// maxMetaFieldLen caps metadata field values from change files to prevent abuse.
+// maxMetaFieldLen caps the user and the source of a line, which are names.
 const maxMetaFieldLen = 256
 
-// capMetaField truncates a metadata field value to maxMetaFieldLen bytes.
+// capMetaField truncates a user or a source to maxMetaFieldLen bytes. A previous
+// value is never cut: a cut secret does not decode, so nobody can read the file,
+// and any other cut value reads as one that somebody changed. It is part of a
+// line that is in memory already, so it needs no limit of its own.
 func capMetaField(s string) string {
 	if len(s) > maxMetaFieldLen {
 		return s[:maxMetaFieldLen]
@@ -240,7 +243,7 @@ func extractMeta(line string) (MetaEntry, string, error) {
 					prev.Byte(remaining[i])
 					i++
 				}
-				entry.Previous = capMetaField(prev.String())
+				entry.Previous = prev.String()
 				if !entry.Base.IsZero() {
 					return MetaEntry{}, "", errBaseTwice
 				}
@@ -257,7 +260,7 @@ func extractMeta(line string) (MetaEntry, string, error) {
 					return MetaEntry{}, "", errBaseTwice
 				}
 				if !looksLikeChangeBase(raw) {
-					entry.Previous = capMetaField(raw)
+					entry.Previous = raw
 					continue
 				}
 				if entry.Previous != "" {

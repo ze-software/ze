@@ -323,6 +323,166 @@ func TestSettingInRemovedEntry(t *testing.T) {
 	}
 }
 
+// TestInsertInRemovedEntry inserts a member of a leaf-list in a committed group that
+// an API commit then removes, and in one that is only a colleague's pending change.
+//
+// VALIDATES: AC-52 for an inserted member: the commit is refused as for a setting,
+// and lists the members alone, without the creation of their container. Forced, it
+// publishes the group with those members alone. After a discard nothing is asked. An
+// insert with no place left is one question, and so is a toggle. A group that the
+// session made or deleted itself asks nothing.
+// PREVENTS: a group that a colleague removed and that comes back in silence with one
+// inserted member.
+func TestInsertInRemovedEntry(t *testing.T) {
+	const (
+		list    = "bgp group first session community send"
+		remove  = "delete bgp group first"
+		removed = "commit refused: bgp group first was removed from the configuration while you were editing\n"
+	)
+	first, community := []string{"bgp", "group", "first"}, savedReuseCommunity("first")
+	requireSends := func(t *testing.T, ed *Editor, tree *config.Tree, want ...string) {
+		t.Helper()
+		group := walkPath(tree, ed.schema, first)
+		require.NotNil(t, group)
+		assert.Empty(t, group.Values(), "nothing else of the removed group comes back")
+		assert.Equal(t, want, newListSends(ed, tree, "first"))
+	}
+
+	t.Run("one member", func(t *testing.T) {
+		staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+			ed := newListEditor(t)
+			newListInsert(t, ed, "first", "extended", config.InsertFirst)
+			draftMarkerSave(t, ed, saves)
+			staleAPICommit(t, ed, remove)
+			assert.Equal(t, staleHeading+removed+
+				"    + "+list+" extended\n"+
+				"    fix: commit now force publishes bgp group first with that only, or "+
+				"discard "+list+" extended drops it\n", questionRefused(t, ed, staged))
+			requireSends(t, ed, questionForced(t, ed, staged), "extended")
+		})
+	})
+	t.Run("the discard that it names", func(t *testing.T) {
+		staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+			ed := newListEditor(t)
+			newListInsert(t, ed, "first", "extended", config.InsertFirst)
+			draftMarkerSave(t, ed, saves)
+			staleAPICommit(t, ed, remove)
+			questionRefused(t, ed, staged)
+			require.NoError(t, ed.DiscardSessionPath(strings.Fields(list)))
+			assert.Empty(t, ed.PendingChanges(ed.session.ID))
+			result, err := ed.CommitSession()
+			require.NoError(t, err)
+			assert.Empty(t, result.Conflicts)
+			assert.Nil(t, walkPath(committedLoadTree(t, ed, ed.originalPath), ed.schema, first))
+		})
+	})
+	t.Run("a set, then an insert", func(t *testing.T) {
+		staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+			ed := newListEditor(t)
+			newListSet(t, ed, "first", "large")
+			newListInsert(t, ed, "first", "extended", config.InsertFirst)
+			draftMarkerSave(t, ed, saves)
+			staleAPICommit(t, ed, remove)
+			text := questionRefused(t, ed, staged)
+			assert.Equal(t, 1, strings.Count(text, "commit refused: "), text)
+			assert.Contains(t, text, removed)
+			assert.Contains(t, text, "    + "+list+" extended\n")
+			assert.Contains(t, text, "    + "+list+" large\n")
+			assert.NotContains(t, text, "community\n", "nobody typed the creation of the container")
+			assert.Contains(t, text, "publishes bgp group first with those settings only, or discard bgp group first drops them\n")
+			requireSends(t, ed, questionForced(t, ed, staged), "extended", "large")
+		})
+	})
+	t.Run("an insert, then a deactivation of it", func(t *testing.T) {
+		questionBothWays(t, func(t *testing.T, staged bool) {
+			ed := newListEditor(t)
+			newListInsert(t, ed, "first", "extended", config.InsertFirst)
+			require.NoError(t, ed.DeactivateLeafListValue(community, "send", "extended"))
+			staleAPICommit(t, ed, remove)
+			text := questionRefused(t, ed, staged)
+			assert.Equal(t, 1, strings.Count(text, "commit refused: "), text)
+			assert.Contains(t, text, removed)
+			requireSends(t, ed, questionForced(t, ed, staged), "!extended")
+		})
+	})
+	for name, edit := range map[string]func(ed *Editor) error{
+		"insert beside a removed member": func(ed *Editor) error {
+			return ed.InsertLeafListValue(community, "send", "extended", config.InsertFirst, "")
+		},
+		"deactivate a removed member": func(ed *Editor) error {
+			return ed.DeactivateLeafListValue(community, "send", "standard")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			questionBothWays(t, func(t *testing.T, staged bool) {
+				ed := savedReuseSeedGroups(t)
+				require.NoError(t, edit(ed))
+				staleAPICommit(t, ed, remove)
+				text := questionRefused(t, ed, staged)
+				assert.Contains(t, text, "committed="+conflictPathRemoved)
+				assert.Contains(t, text, "    fix: discard "+list+" ")
+				assert.NotContains(t, text, "commit refused: ", "one change is one question")
+				assert.NotContains(t, text, "force")
+			})
+		})
+	}
+	t.Run("the older text is not stored", func(t *testing.T) {
+		questionBothWays(t, func(t *testing.T, staged bool) {
+			inner := []string{"bgp", "group", "first", "peer", "inner"}
+			seed := newListEditor(t)
+			require.NoError(t, seed.SetValue(inner, "description", "inner"))
+			text := config.Serialize(savedReplayCommit(t, seed), seed.schema)
+
+			ed, _, _ := newLoadSessionEditor(t, text)
+			require.NoError(t, ed.InsertLeafListValue(append(inner, "session", "community"), "send", "extended", config.InsertFirst, ""))
+			tree, err := config.NewParser(ed.schema).Parse(text)
+			require.NoError(t, err)
+			require.NotNil(t, walkPath(tree, ed.schema, first).RemoveListEntry("peer", "inner"))
+			require.NoError(t, ed.store.WriteFile(ed.originalPath, []byte(config.Serialize(tree, ed.schema)), 0o600))
+			assert.Contains(t, questionRefused(t, ed, staged),
+				"commit refused: bgp group first peer inner is not in the configuration, and Ze cannot tell whether it was removed, "+
+					"because the configuration you typed over is not stored any more\n"+
+					"    + bgp group first peer inner session community send extended\n")
+		})
+	})
+	t.Run("a colleague's pending entry", func(t *testing.T) {
+		staleSavedOrNot(t, func(t *testing.T, saves int, staged bool) {
+			ed := savedReplayEditor(t)
+			other := creationReviewOther(t, ed)
+			require.NoError(t, other.SetValue([]string{"bgp", "group", "third"}, "description", "theirs"))
+			draftMarkerSave(t, other, 1)
+			require.True(t, ed.LoadDraft())
+			newListInsert(t, ed, "third", "extended", config.InsertFirst)
+			draftMarkerSave(t, ed, saves)
+			text := questionRefused(t, ed, staged)
+			assert.Equal(t, 1, strings.Count(text, "commit refused: "), text)
+			assert.Contains(t, text, "commit refused: bgp group third is a pending change of alice, "+
+				"and your commit would publish it with your settings alone, before theirs\n"+
+				"    + bgp group third session community send extended\n")
+		})
+	})
+	for name, edit := range map[string]func(t *testing.T, ed *Editor){
+		"its own entry": func(t *testing.T, ed *Editor) {
+			t.Helper()
+			newListInsert(t, ed, "fresh", "extended", config.InsertFirst)
+		},
+		"deleted and inserted again": func(t *testing.T, ed *Editor) {
+			t.Helper()
+			require.NoError(t, ed.DeleteByPath(first))
+			newListInsert(t, ed, "first", "extended", config.InsertFirst)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			questionBothWays(t, func(t *testing.T, staged bool) {
+				ed := newListEditor(t)
+				edit(t, ed)
+				staleAPICommit(t, ed, remove)
+				staleCommits(t, ed, staged)
+			})
+		})
+	}
+}
+
 // TestJoinedSettingAsks resumes a login that deletes or renames an entry from one
 // that sets a leaf in it.
 //

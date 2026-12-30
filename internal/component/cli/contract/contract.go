@@ -320,12 +320,15 @@ type Editor interface {
 	// read OriginalContent after it.
 	CommitCandidate(force bool) (string, error)
 	Discard() error
+	// DiscardSessionPath drops this session's changes at or under path. A path that
+	// has none is no error.
 	DiscardSessionPath(path []string) error
 	DiscardOtherSession(sessionID string) error
 	// DiscardPending runs any form of discard. A discard that would take the
 	// pending changes of others answers a *DiscardQuestion and changes nothing.
 	// The request with Force set confirms it. warning is empty, or what a discard
-	// that happened could not finish.
+	// that happened could not finish. A path at which the session has no change
+	// answers ErrNothingDiscarded.
 	DiscardPending(request DiscardRequest) (warning string, err error)
 	// Diff is the line diff between the committed config and the working
 	// config, with every secret leaf masked. It names a secret whose value

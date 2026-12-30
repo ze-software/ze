@@ -639,8 +639,11 @@ func (e *Editor) writeChangeFile(guard storage.WriteGuard, changePath string, tr
 	if e.loadStage != nil {
 		return e.loadStage.record(changePath, tree, meta, ops)
 	}
-	output := config.SerializeChangeFile(tree, meta, ops, e.schema)
-	if err := guard.WriteFile(changePath, []byte(output), 0o600); err != nil {
+	output, err := changeFileText(tree, meta, ops, e.schema, changeEditFix)
+	if err != nil {
+		return err
+	}
+	if err := guard.WriteFile(changePath, output, 0o600); err != nil {
 		return fmt.Errorf("write-through write: %w", err)
 	}
 	return nil
@@ -963,8 +966,10 @@ func applyStructuralOps(tree *config.Tree, schema *config.Schema, ops []config.S
 // a previously committed ancestor, which remains a strict refusal
 // (activationBaselines). typed is nil when the changes carry no marks, and in
 // the pre-scan, which the commit follows with its own run.
-// A move is no part of that order: once everything else ran, entryOrder gives
-// the lists that hold one their order.
+// The entries that this makes then get the order the operator saw
+// (orderMadeEntries), because the ops ran before the settings whatever was typed
+// first. A move is no part of that: entryOrder gives the lists that hold one their
+// order.
 // Every operation is checked strictly. A draft and a view are computed by
 // rebuildDraft instead, which leaves out what does not fit.
 //
@@ -980,10 +985,12 @@ func (e *Editor) applyStructuralOpsAroundEntries(tree *config.Tree, ops []config
 	if err != nil {
 		return err
 	}
+	committed := map[*config.Tree]bool{}
+	noteEntries(tree, committed)
 	if err := e.applyPlanAroundEntries(tree, plan.ops, typed, applyEntries, check); err != nil {
 		return err
 	}
-	if err := e.positionCreatedEntries(tree, e.tree, order.outside(plan.positions)); err != nil {
+	if err := e.orderMadeEntries(tree, committed, order); err != nil {
 		return err
 	}
 	if err := e.placeMoved(tree, order); err != nil {

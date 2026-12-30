@@ -179,6 +179,14 @@ func (e *restDeltaEditor) CommitDelta(_ sourceaccess.CommitOrigin, validate func
 	return nil, nil
 }
 
+func (e *restDeltaEditor) VerifyDelta(_ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (previous, candidate string, err error) {
+	_, candidate, err = e.prepareCommit(validate)
+	if err != nil {
+		return "", "", err
+	}
+	return serializeRESTMap(e.store.snapshot()), candidate, nil
+}
+
 func (e *restDeltaEditor) StageDeltaCandidate(
 	_ time.Time,
 	_ sourceaccess.CommitOrigin,

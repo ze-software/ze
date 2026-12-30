@@ -1,7 +1,7 @@
 // Design: docs/architecture/config/change-file-structural-ops.md -- the creation records the operator did not ask for.
 // Related: editor_draft.go -- writeThroughRename and writeThroughCopy record it.
 // Related: editor_create_entry.go -- planCreations replays the recorded creation.
-// Related: editor_leaflist.go -- writeThroughMemberOp records one for the parent of an inserted member.
+// Related: editor_leaflist.go -- writeThroughMemberOp records one for the node around an inserted member.
 // Related: editor_commit.go -- a discard and a commit judge whether it is still needed.
 // Related: editor_commit_force.go -- a forced commit discards for another user.
 // Related: editor_change_base.go -- what the recorded creation was typed against.
@@ -102,6 +102,52 @@ func (e *Editor) creationRecord(changeMeta *config.MetaTree, ops []config.Struct
 		Implied:    true,
 		Base:       base,
 	}, at, nil
+}
+
+// recordImplicitContainer answers ops with a creation record for the node at path,
+// which holds the leaf-list of an insert, when settings of this session made that
+// node. The insert can take the last of them as an operation (addedMembersAsInserts),
+// and a later delete or discard can take any other. Without the record no replay then
+// finds a place for the inserted members. The caller MUST hold guard, MUST have found a
+// setting of this session under path before the insert took them
+// (sessionSettingsUnder), and MUST append the insert after this returns.
+//
+// There is no record for a node that the operations produce, or that the session
+// opened with and somebody else removed since, as for an entry
+// (recordImplicitCreation).
+func (e *Editor) recordImplicitContainer(guard storage.WriteGuard, changeMeta *config.MetaTree, ops []config.StructuralOp, path []string) ([]config.StructuralOp, error) {
+	node, err := config.CanonicalEditPath(e.schema, path)
+	if err != nil {
+		return nil, err
+	}
+	committed, err := e.readCommittedTree(guard)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := e.openedText()
+	if err != nil {
+		return nil, err
+	}
+	for _, base := range []*config.Tree{committed, opened.tree} {
+		if entryRemains(e.schema, base.Clone(), ops, e.session.ID, node) {
+			return ops, nil
+		}
+	}
+	owner := config.StructuralOp{User: e.session.User, Source: e.session.Origin, Time: e.session.StartTime}
+	creation, at, err := e.creationRecord(changeMeta, ops, owner, node)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Insert(ops, at, *creation), nil
+}
+
+// sessionSettingsUnder reports whether this session set or deleted a leaf or a
+// member under the node at path, saved or not.
+func (e *Editor) sessionSettingsUnder(changeMeta *config.MetaTree, path []string) bool {
+	return slices.ContainsFunc([]*config.MetaTree{e.meta, changeMeta}, func(meta *config.MetaTree) bool {
+		under := walkMetaReadOnly(meta, e.schema, path)
+		return under != nil && under.HasSession(e.session.ID)
+	})
 }
 
 // sessionChangesUnder reports whether this session assigned, created or toggled

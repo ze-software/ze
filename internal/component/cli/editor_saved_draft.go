@@ -242,11 +242,40 @@ func (d savedDraft) idle() bool {
 	return len(d.record.Overridden) == 0
 }
 
-// setHeld makes ops the saved operations of sessionID, after those of every
-// other session.
-func (d savedDraft) setHeld(sessionID string, ops []config.StructuralOp) {
-	d.record.KeepHeld(sessionID, nil)
-	d.record.Held = append(d.record.Held, ops...)
+// setHeld makes ops the saved operations of session, in their order. One that is
+// saved already keeps its place among those of the other sessions, because a
+// colleague can have saved an operation over what it did. New ones that nothing
+// saved follows go last. Without a new one the record stays as it is.
+func (e *Editor) setHeld(draft savedDraft, session string, ops []config.StructuralOp) {
+	keys, left := make([]changeKey, len(ops)), make(map[changeKey]int, len(ops))
+	for i := range ops {
+		keys[i] = e.operationKey(&ops[i])
+		left[keys[i]]++
+	}
+	held := make([]config.StructuralOp, 0, len(draft.record.Held)+len(ops))
+	next := 0 // The first of ops that is not in held yet. left counts from there.
+	for i := range draft.record.Held {
+		op := draft.record.Held[i]
+		if op.SessionKey() != session {
+			held = append(held, op)
+			continue
+		}
+		key := e.operationKey(&op)
+		if left[key] == 0 {
+			continue // The session has it no more.
+		}
+		for {
+			added := keys[next]
+			held = append(held, ops[next])
+			left[added]--
+			next++
+			if added == key {
+				break
+			}
+		}
+	}
+	held = append(held, ops[next:]...)
+	draft.record.Held = held
 }
 
 // dropRecordOf takes the saved operations, the note, the joined settings and the

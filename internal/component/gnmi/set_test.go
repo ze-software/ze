@@ -117,6 +117,15 @@ func (e *configSessionEditor) CommitDelta(_ sourceaccess.CommitOrigin, validate 
 	e.committedContent = e.WorkingContent()
 	return nil, nil
 }
+func (e *configSessionEditor) VerifyDelta(_ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (previous, candidate string, err error) {
+	if validate != nil {
+		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {
+			return "", "", err
+		}
+	}
+	return e.OriginalContent(), e.WorkingContent(), nil
+}
+
 func (e *configSessionEditor) StageDeltaCandidate(_ time.Time, _ sourceaccess.CommitOrigin, validate func(previous, candidate string) error) (string, string, []string, error) {
 	if validate != nil {
 		if err := validate(e.OriginalContent(), e.WorkingContent()); err != nil {

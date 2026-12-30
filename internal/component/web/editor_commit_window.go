@@ -8,12 +8,17 @@ package web
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
+	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // The answers a web commit subcommand gives when it changed something.
@@ -86,7 +91,7 @@ func (m *EditorManager) runCommit(username string, req contract.CommitRequest) (
 // another file refuses the actions of an automatic rollback (rollbackRefusal).
 func (m *EditorManager) runCommitFrom(username string, req contract.CommitRequest, operator []string, remoteAddr, localAddr, networkInstance string) (webCommitAnswer, error) {
 	if req.Action == contract.CommitVerify {
-		return m.verifyCommitFrom(username, remoteAddr, localAddr, networkInstance)
+		return m.verifyCommitFrom(username, operator, remoteAddr, localAddr, networkInstance)
 	}
 	if err := m.rollbackRefusal(req); err != nil {
 		return webCommitAnswer{}, err
@@ -101,7 +106,7 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 	var conflicts []contract.Conflict
 	var skipped int
 	check := func(ed contract.Editor) error {
-		validation, err := m.validateTransition(ed, req.Force)
+		_, validation, err := m.validateTransition(ed, req.Force)
 		if err != nil {
 			if conflicts = cli.RefusedConflicts(err); len(conflicts) > 0 {
 				return cli.ErrCommitNotApplied
@@ -204,14 +209,15 @@ func (m *EditorManager) CommitNow(username string) (string, error) {
 
 // validateTransition runs the validation the SSH editor's commit runs over
 // ed's transition from the committed config to what a commit with force would
-// publish (AC-29). The error is a refusal over an earlier commit of the user
+// publish (AC-29), and answers that text too. The error is a refusal over an
+// earlier commit of the user or a question of the commit
 // (contract.Editor.CommitCandidate), which comes before any validation. The
 // validator loads the YANG modules, so it is built once, at the first commit;
 // it is not safe for concurrent use, so one validation runs at a time.
-func (m *EditorManager) validateTransition(ed contract.Editor, force bool) (cli.ConfigValidationResult, error) {
-	candidate, err := ed.CommitCandidate(force)
+func (m *EditorManager) validateTransition(ed contract.Editor, force bool) (candidate string, result cli.ConfigValidationResult, err error) {
+	candidate, err = ed.CommitCandidate(force)
 	if err != nil {
-		return cli.ConfigValidationResult{}, err
+		return "", cli.ConfigValidationResult{}, err
 	}
 	m.validatorOnce.Do(func() {
 		m.validator, m.validatorErr = cli.NewConfigValidator()
@@ -220,11 +226,11 @@ func (m *EditorManager) validateTransition(ed contract.Editor, force bool) (cli.
 		}
 	})
 	if m.validatorErr != nil {
-		return cli.ConfigValidationResult{}, m.validatorErr
+		return "", cli.ConfigValidationResult{}, m.validatorErr
 	}
 	m.validateMu.Lock()
 	defer m.validateMu.Unlock()
-	return m.validator.ValidateTransition(ed.OriginalContent(), candidate), nil
+	return candidate, m.validator.ValidateTransition(ed.OriginalContent(), candidate), nil
 }
 
 // notAppliedAnswer is the answer to a commit that did not happen: its
@@ -267,32 +273,45 @@ func (m *EditorManager) appliedAnswer(username string, req contract.CommitReques
 	panic("BUG: unknown commit action")
 }
 
-// verifyCommitFrom runs static verification and, when installed, the daemon's
-// live verify-only hook for the committing HTTP socket address without
-// mutating editor or daemon state (AC-8, AC-26).
-func (m *EditorManager) verifyCommitFrom(username, remoteAddr, localAddr, networkInstance string) (webCommitAnswer, error) {
+// verifyCommitFrom answers what `commit now` would answer, and applies nothing
+// (AC-8, AC-26). It runs the checks of that commit in the same order over the
+// text the commit would publish: the questions, the validation of the SSH
+// editor, the validator of the editor, and the lockout check. The live verify of
+// the daemon, when installed, gets the same text before the last one. The view MUST NOT be judged in
+// its place, because it can be older than the commit of a colleague.
+//
+// Two refusals of `commit now` are not checked here: the one beside an open
+// confirmed commit, and the one of a first commit that would publish nothing.
+func (m *EditorManager) verifyCommitFrom(username string, operator []string, remoteAddr, localAddr, networkInstance string) (webCommitAnswer, error) {
 	us, err := m.GetOrCreate(username)
 	if err != nil {
 		return webCommitAnswer{}, err
 	}
 	us.mu.Lock()
 	defer us.mu.Unlock()
-	if err := us.editor.VerifySession(); err != nil {
-		if conflicts := cli.RefusedConflicts(err); len(conflicts) > 0 {
-			return webCommitAnswer{conflicts: conflicts}, nil
-		}
-		return webCommitAnswer{}, err
+	candidate, validation, err := m.validateTransition(us.editor, false)
+	if err != nil {
+		return refusedVerify(err)
 	}
+	forced := contract.ForcedCommand(contract.CommitRequest{Action: contract.CommitNow})
+	if text, blocked := cli.CommitRefusal(validation, false, forced, operator); blocked {
+		return webCommitAnswer{refusal: text}, nil
+	}
+	if err := us.editor.VerifySession(); err != nil {
+		return refusedVerify(err)
+	}
+	origin := m.commitOrigin(contract.CommitRequest{Action: contract.CommitVerify}, m.daemonWindow(), remoteAddr, localAddr, networkInstance)
 	m.mu.RLock()
 	liveVerify := m.liveVerifyHook
 	m.mu.RUnlock()
-	// refuse-by-default: guards EditorManager.runCommitFrom -- standalone and web-only managers install no live daemon verify hook, so static VerifySession is the complete check
-	if liveVerify == nil {
-		return webCommitAnswer{message: webCommitVerified}, nil
+	// Standalone and web-only managers install no hook of a daemon.
+	var warnings []rpc.VerifyWarning
+	if liveVerify != nil {
+		if warnings, err = liveVerify(origin, candidate); err != nil {
+			return webCommitAnswer{}, err
+		}
 	}
-	origin := m.commitOrigin(contract.CommitRequest{Action: contract.CommitVerify}, m.daemonWindow(), remoteAddr, localAddr, networkInstance)
-	warnings, err := liveVerify(origin, us.editor.WorkingContent())
-	if err != nil {
+	if err := m.checkLockout(us.editor, origin, candidate); err != nil {
 		return webCommitAnswer{}, err
 	}
 	if len(warnings) == 0 {
@@ -302,6 +321,34 @@ func (m *EditorManager) verifyCommitFrom(username, remoteAddr, localAddr, networ
 	b.Str("commit verify: nothing was applied; ").Int(int64(len(warnings))).Str(" warning(s)\n").
 		Str(cli.FormatVerifyWarnings(warnings))
 	return webCommitAnswer{message: b.String(), hasWarnings: true}, nil
+}
+
+// refusedVerify answers a check that refused `commit verify`: its conflicts, or
+// the error as it is.
+func refusedVerify(err error) (webCommitAnswer, error) {
+	if conflicts := cli.RefusedConflicts(err); len(conflicts) > 0 {
+		return webCommitAnswer{conflicts: conflicts}, nil
+	}
+	return webCommitAnswer{}, err
+}
+
+// checkLockout runs the management commit lockout guard for `commit verify`. It
+// compares the configuration that is committed now with candidate, the text that
+// a commit would publish, as the commit does under its own lock. Without a
+// pending change a commit publishes nothing, so there is nothing to check.
+func (m *EditorManager) checkLockout(ed contract.Editor, origin sourceaccess.CommitOrigin, candidate string) error {
+	if !editorHasPendingChanges(ed) {
+		return nil
+	}
+	previous := ed.OriginalContent()
+	if m.store != nil {
+		data, err := storage.ReadActiveConfig(m.store, m.configPath)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("reading committed config %s: %w", m.configPath, err)
+		}
+		previous = string(data) // Empty when this commit creates the configuration.
+	}
+	return config.CheckCommitLockoutContent(origin, m.schema, previous, candidate)
 }
 
 // refreshCommittedView rebuilds username's view after the window reverted

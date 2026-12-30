@@ -51,8 +51,9 @@ gives the limits.
 `SaveDraft()` adds the changes of its session to the saved ones, and then builds
 the draft from the committed configuration and everything that is saved:
 
-1. The saved operations of every session, planned for each session on its own.
-   One whose target is not there yet waits.
+1. The saved operations of every session, planned for each session on its own. The
+   session whose last operation stands last in the record goes last, because it can
+   act on what the others made. An operation whose target is not there yet waits.
 2. The saved leaves of every session. The value saved last to a leaf wins.
    A screen adds what its account has not saved, in the order of the change file,
    so a list entry added before a reconnection keeps its place after it.
@@ -61,10 +62,15 @@ the draft from the committed configuration and everything that is saved:
    changed are applied again after it.
 
 No operation meets a tree that has it already, so a save never judges whether one
-was applied, and saving again gives the same draft. An operation that does not
+was applied, and saving again gives the same draft. That holds with several sessions
+too: an operation that is saved keeps its place in the record, and only a new one goes
+behind what the others saved. An operation that does not
 fit is left out of the draft and logged. Its line stays, so the next save tries
 it again and the commit of its session judges it. A leaf with no place in the
 tree refuses the save, because it would be lost.
+<!-- source: internal/component/cli/editor_saved_draft.go -- setHeld -->
+<!-- source: internal/component/cli/editor_draft_rebuild.go -- plannedOperations -->
+<!-- test: internal/component/cli/editor_insert_entry_test.go TestInsertEntrySavedAgainAfterColleague, TestDraftLaterOperationOnColleaguesEntry -->
 
 The changes of one leaf-list, whole lists and single members, are printed in the
 order they were saved, after the committed line, and are applied in that order. A
@@ -130,7 +136,16 @@ is a creation like `create-entry` to every reader. Its own word says that the
 operator never asked for the entry itself, which decides the two cases below.
 An inserted leaf-list member is recorded the same way when the container or
 entry that holds it does not exist: one `create-source` line for that node, then
-the insert. The rest of this paragraph is about a rename or a copy.
+the insert. An insert also records each member that the session set in the list before
+it as an insert, because a commit runs the operations before the settings. The setting
+of a member that is not saved goes then. A saved one stays in the draft and adds
+nothing, because the member is there already. So the insert can take the last setting
+that made the node, and a later delete or discard can take any other. A node that only
+settings of the session made therefore gets the same line at the first insert. When the
+session had saved the deletion of a member that the configuration does not hold, an
+insert of that member comes with a setting of it, which takes the place of the deletion
+at the next save.
+The rest of this paragraph is about a rename or a copy.
 The record goes after the last operation that removed the entry and ahead of the
 first later one that names it, so an entry deleted and set again is covered. An
 entry gets no record when the recorded operations already produce it from the
@@ -162,7 +177,10 @@ leaves over it. A pending change of another session at the source is a live
 conflict instead, whichever session commits first.
 <!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitCreation, recordedOpsProduce, creationIndex, dropIdleSources, readOtherContent, withoutCommittedSources -->
 <!-- source: internal/component/cli/editor_overridden.go -- takeFromOwner, dropLines -->
-<!-- source: internal/component/cli/editor_leaflist.go -- writeThroughMemberOp -->
+<!-- source: internal/component/cli/editor_leaflist.go -- writeThroughMemberOp, addedMembersAsInserts, forgetMemberDelete -->
+<!-- source: internal/component/cli/editor_implicit_create.go -- recordImplicitContainer -->
+<!-- test: internal/component/cli/editor_leaflist_test.go TestInsertAfterSetInNewList, TestDiscardAfterSetAndInsertInNewList, TestInsertAgainAfterDeleteOfNewMember -->
+<!-- test: internal/component/cli/editor_leaflist_saved_test.go TestInsertBesideSavedMember -->
 
 An entry with no leaf values still needs an owner. `create-entry` retains that
 intent in the user's change file across draft saves and candidate staging; a
@@ -176,7 +194,9 @@ deletions after the entries the tree holds. Draft and commit replay, copying
 pending edits and rebuilding a session view all use this ordered traversal.
 Read-only ownership queries can use `MetaTree.SessionEntries` without an order.
 Every structural wire record uses the configuration key quote codec in both directions;
-rendered pending paths use the same codec. Recorded creation paths canonicalize
+rendered pending paths use the same codec. In an `insert-member` line, a reference
+member named `first` or `last` is always quoted, because the bare word is a
+position. Recorded creation paths canonicalize
 default key leaves and key-pair order.
 An entry's complete map key is one identity boundary, so a multi-key sibling
 cannot be mistaken for an ancestor merely because its text has the same prefix.
@@ -278,7 +298,8 @@ types at the old name afterward stays there.
 
 An editor refuses to open a configuration that does not exist, except one
 constructor: `NewIsolatedCreatingEditor` opens an isolated editor with an empty
-baseline. No caller outside the package uses it yet. Opening and editing write
+baseline. The web editor of a configuration file other than the hub's own uses it
+(`newFileEditorFactory`). Opening and editing write
 only the change file, the draft and the notice log of the account, whose names come
 from the configuration's name alone. The first commit creates the file, its active version and its one
 history entry. Changes that leave nothing, such as a leaf set and then deleted,
@@ -419,13 +440,23 @@ candidate serialization excludes other sessions' contested metadata values.
 <!-- source: internal/component/cli/editor_view.go -- workingViewMetadata -->
 <!-- source: internal/component/cli/editor_draft.go -- SaveDraft -->
 
-After a commit's replay, copied and renamed destinations owned by the creation
-program take their positions from the candidate tree. Later renames rebase those
-destinations before positioning. In a save, every entry that a change of the
-saving session makes takes its position from that session's candidate. The entries
-that other sessions made keep the position they had in the draft. The adjustment
+A commit publishes the entries of a list in the order that the draft of its session
+shows. Its replay runs the operations before the settings, so an entry that `set` made
+would else stand behind one that was copied or created after it. After the replay, the
+entries that the commit made at the end of a list therefore take their order from the
+candidate. They stay behind the committed entries, also when the candidate shows one of
+those elsewhere or not at all, because a colleague moved or deleted it and did not
+commit that.
+
+In a save, every entry that a change of the saving session makes takes its position
+from that session's candidate, and later renames rebase it first. The entries that
+other sessions made keep the position they had in the draft. Both stand behind an entry
+that somebody committed since that candidate or draft was computed. A copy of an entry
+that is itself only pending stays behind that entry, whoever made it. The adjustment
 changes list order only: it neither copies payloads nor transfers metadata, and
 unrelated entries retain their relative order.
+<!-- source: internal/component/cli/editor_create_entry.go -- orderMadeEntries, positionCreatedEntries, withUnseen -->
+<!-- test: internal/component/cli/editor_list_order_test.go TestSessionSetThenCopyKeepsOrder, TestSessionProgramsKeepOrder, TestSessionOrderBesideColleague, TestCopyOfColleaguesEntryKeepsOrder -->
 
 A list that holds an `insert-entry` line is the exception. Its moved entries, and
 every entry that a creation or a copy makes in it, take their positions from the
@@ -443,6 +474,15 @@ entry that only `set` made its `create-source` line, in the order the screen sho
 them. Once a list holds a move, the next creation, rename or copy in it does the
 same. A load runs the operations for that once for each list, not once for each
 entry it makes, until a deletion, a rename or a copy changes what it knows.
+
+A rollback in a session and a `load` that replaces give each `ordered-by user` list, at
+every depth, the order of the version they load. They record it as `insert-entry` lines,
+through the function of the command, so a draft, a commit and its questions meet
+ordinary moves. The moves of a list come after its deletions and creations, and name
+only the entries that do not stand right already. All of them share the one staged
+change file of the load. A `load` that merges moves nothing.
+<!-- source: internal/component/cli/editor_load.go -- loadOrder, longestAscending, keepEntries -->
+<!-- test: internal/component/cli/editor_rollback_session_test.go TestSessionRollbackRestoresListOrder, TestSessionRollbackRestoresNestedListOrder, TestSessionRollbackLargeListBatched -->
 
 An entry that settings alone made, such as one of a colleague who moved nothing,
 is not in the order source. In the draft and the view it stands behind the
@@ -479,20 +519,19 @@ tell the place. That is so in a commit when the deleted entry was itself moved b
 an entry that only a colleague has. A copy of that deleted entry stops the commit in
 the same way.
 
-In two cases a save can still show another order than the screen before it, because no
-tree holds the place of the deleted reference any more. Both need a colleague's saved
-entry in the list and a move that waits:
+In three cases a save can still show another order than the screen before it. All need a
+colleague's saved entry in the list. In the first two a move waits, and no tree holds
+the place of the deleted reference any more:
 
 - The session made the reference after the colleague saved. What was moved beside it
   comes before the colleague's entry, not after it.
 - The reference is itself a colleague's saved entry, and no move placed it. What was
   moved beside it comes before all entries of colleagues, not between two of them.
-
-An entry that the acting session deleted and made again takes its place among the
-entries of colleagues from the candidate. The draft before the save still has it where
-it stood before the deletion. An entry that was deleted, set again and then renamed is
-not recognized as one, so a save can move it to the other side of a colleague's
-pending entry.
+- The session deleted an entry, set it again and then renamed it. It can come out on
+  the other side of a colleague's entry. Without the rename, an entry that was deleted
+  and made again takes its place among those from the candidate, because the draft before
+  the save still has it where it stood before the deletion. Under a new name it is not
+  recognized as such an entry.
 
 A commit does not read the draft for the order, so these differences last until the
 commit at most:
@@ -733,11 +772,13 @@ line does not enter, a mark on a line that takes none, a mark beside a previous
 value, and a mark on a line with no user or no source. The refusal names the
 line, and repeats nothing of it, because it can hold a secret. A previous value
 that starts with `sha256:` or `pending:` is written in quotes, and a quoted `^`
-field is always a previous value.
+field is always a previous value. It is read back whole, however long it is. Only
+the user and the source of a line are cut, at 256 bytes.
 <!-- source: internal/component/config/change_base.go -- TextDigest, ChangeBase, refuseMisplacedBase, refuseSettingBase, takesBase, entryLists -->
 <!-- source: internal/component/config/setparser_meta.go -- extractMeta -->
 <!-- source: internal/component/config/serialize_set.go -- writeMetaPrefix -->
 <!-- test: internal/component/config/change_base_test.go TestChangeFileDeletionDigest, TestSettingLineBase, TestPreviousValueThatLooksLikeABase -->
+<!-- test: internal/component/config/change_text_readback_test.go TestPreviousValueOfAnyLength, TestLongPreviousSecretReadsBack -->
 
 An editing session records the mark when the operator types the change. The
 digest is that of the committed text its view was built from, not of the text on
@@ -923,10 +964,24 @@ The reader is strict, because a line it passed over would read as nothing saved:
 - There is one note and one baseline line at most for each session, and one
   `# ze-joined` line for each setting. Saved operations can repeat.
 
-A refusal names the number of the line. The writer reads its own record back, and
-answers an error rather than a draft that could not be read.
+A refusal names the number of the line. The writer reads the whole draft back, the
+record and the settings, and answers an error rather than a draft that could not be
+read. Nothing is written then. For a setting the error names its path, never its
+value, and the `discard <path>` that drops the change.
+
+Every writer of the change file makes the same check: an edit, a load, and what a save,
+a discard, a resume or a cleanup leaves in it. The file then stays as it was, and after a
+refused edit so does the screen. The refusal gives the number of the line and nothing of
+its text, because that can hold a secret.
+<!-- source: internal/component/cli/editor_session_cleanup.go -- changeFileText, writeChangeFileRemainder -->
+<!-- source: internal/component/cli/editor_draft.go -- writeChangeFile -->
+<!-- source: internal/component/cli/editor_load.go -- flush -->
+<!-- source: internal/component/cli/editor_leaflist.go -- keepOwners -->
+<!-- test: internal/component/cli/editor_leaflist_saved_test.go TestUnreadableChangeIsNotStored, TestRefusedMemberEditChangesNothing -->
 <!-- source: internal/component/config/draft_record.go -- DraftRecord, PublishingNote, OverriddenChange, JoinedSetting, ParseDraft, SerializeDraft, ErrDraftNoHeader -->
 <!-- test: internal/component/config/draft_record_test.go TestDraftRecordRoundTrip, TestPublishingNoteForms, TestSerializeDraftRefusesWhatCannotBeRead, TestDraftRecordKeepHeld, TestDraftRecordInvisibleToReaders -->
+<!-- test: internal/component/config/change_text_readback_test.go TestSerializeDraftReadsItsSettingsBack, TestDeletedFlagReadsBack -->
+<!-- test: internal/component/cli/editor_flag_delete_draft_test.go TestFlagSetAndDeletedByTwoSessions -->
 
 ## How a change is taken out
 
@@ -951,6 +1006,38 @@ session only:
   deletion or a rename that takes the entry away ends this: what the session set
   at the name after it stays;
 - the `create-source` lines that no longer serve anything.
+
+A change of one member of a leaf-list has the path of the list and that member,
+whether it is a setting or an operation. An assignment of the whole list has the path
+of the list alone, so the path of a member does not take it.
+
+When nothing was at the path, `DiscardPending` answers `ErrNothingDiscarded`, and the
+terminal and the browser refuse the command without an audit row. They do not count
+the pending changes: a discarded deletion can bring as many settings back as it took
+changes. `DiscardSessionPath` answers no error then.
+<!-- source: internal/component/cli/editor_commit.go -- DiscardPending, DiscardSessionPath, discardOwn -->
+<!-- source: internal/component/cli/model_commands_commit.go -- cmdDiscardSession, nothingDiscarded -->
+<!-- source: internal/component/web/editor.go -- discardPendingPath -->
+<!-- test: internal/component/cli/model_commands_discard_test.go TestDiscardCommandOfOneMember, TestDiscardCommandOfWholeList, TestDiscardCommandThatBringsSettingsBack, TestDiscardCommandUnderUnsavedRename -->
+<!-- test: internal/component/web/cli_discard_path_test.go TestWebDiscardThatBringsSettingsBack -->
+
+The path is the one that the screen shows. The draft has what is saved at the names
+of the last save, so a rename that is not saved is followed in memory to find it. The
+draft gets nothing of that rename, nor of any other change that is not saved:
+
+- When the rename stays, a saved setting is taken by its new path and not by the old
+  one.
+- When the rename goes with the discard, a setting that was saved before it stays
+  pending, at its old name again. A discard of the old name takes both.
+- An operation on a member of a leaf-list goes from the draft whenever its line goes
+  from the change file, also with the rename. The rename had rewritten that line.
+- What a deletion that is not saved took from the screen is under no path by itself.
+  It stays in the draft until that deletion is saved.
+
+A forced commit, and a discard that takes from others, name a saved setting at the
+path it has in the draft, because that is what everybody else sees.
+<!-- source: internal/component/cli/editor_take_out.go -- savedRule, carried -->
+<!-- test: internal/component/cli/editor_discard_unsaved_rename_test.go TestDiscardSettingUnderUnsavedRename, TestDiscardUnderUnsavedRenameWriteFails, TestDiscardMemberUnderUnsavedRename, TestDiscardBesideUnsavedDeletion, TestForcedCommitTakesMemberUnderUnsavedRename -->
 
 The discard of everything, and `discard session <id>`, take all that the session
 has. A forced commit takes the changes it overrides, by the same rules for a
@@ -1098,6 +1185,19 @@ yours. `CommitCandidate` settles and asks first, so `commit now` and `commit ver
 never answer a validation error in place of the question. For a forced commit the
 text has the operations of the unfinished one. `show | errors` judges the view.
 
+The view can also be older than the last commit of a colleague. So `commit verify`,
+in the terminal and in the browser, judges the text of `CommitCandidate`, and the live
+verify of the daemon gets that text. The lockout guard compares the configuration that
+is committed now with the one that the commit publishes. Each session commit runs it
+under the lock that it publishes with, and an API commit does so over its own merge.
+The verify of an API session makes that merge too (`VerifyDelta`), and writes nothing.
+<!-- source: internal/component/cli/editor_commit.go -- VerifySession, LockoutConfigMaps, commitSession -->
+<!-- source: internal/component/cli/editor_delta.go -- prepareDeltaCommit, VerifyDelta -->
+<!-- test: cmd/ze/hub/api_verify_colleague_test.go TestAPIVerifyAnswersWhatTheCommitAnswers -->
+<!-- source: internal/component/web/editor_commit_window.go -- verifyCommitFrom -->
+<!-- test: internal/component/cli/commit_verify_colleague_test.go TestVerifySessionJudgesWhatTheCommitStages, TestLockoutMapsHaveTheCommitOfAColleague -->
+<!-- test: internal/component/web/commit_verify_colleague_test.go TestWebVerifyAnswersWhatCommitNowAnswers, TestWebVerifyGivesTheDaemonWhatACommitPublishes -->
+
 A commit asks three times, with the same code: in `CommitCandidate` before anything is
 validated, at the start of the commit before it saves, and under the lock that it
 publishes with. The first two refuse before anything is saved, so the changes stay
@@ -1187,6 +1287,11 @@ committed configuration, read as the older texts are and before any migration.
   session makes. The changes of the other sessions say who makes it. When a question
   about a rename, a copy or a contested setting finds the same entry, the two are
   one question.
+- **An inserted leaf-list member.** It is judged by its mark as a setting is, and the
+  question lists it as one. A `create-source` line is not listed, because nobody typed
+  it. When nothing makes the container of its list any more, the insert does not fit,
+  and that is the only question about it. A deactivation or an activation of a member
+  makes no entry: alone in a removed one it does not fit.
 - **A joined setting.** A `# ze-joined` line, while the session still has the setting
   and what removes its entry. The fix names a `discard` for each setting, because a
   discard of the entry would take the deletion or the rename as well.
@@ -1216,7 +1321,7 @@ None of these questions adds a pair of changes for a forced commit to take.
 <!-- test: internal/component/cli/editor_insert_entry_question_test.go TestInsertEntryStaleConflict, TestInsertEntryLiveConflict, TestInsertEntryMovedByAnother, TestInsertEntryReferenceDeletedByBoth, TestInsertEntryRemadeMovedByAnother, TestInsertEntryStandsAsAsked, TestInsertEntryDiscardNamesCopies, TestInsertEntryNoSelfConflict, TestInsertEntryDiscard, TestInsertEntryResume -->
 <!-- source: internal/component/cli/editor_commit_pending.go -- askPending, colleaguesWith, joinMoves, takeContested -->
 <!-- source: internal/component/cli/editor_commit_joined.go -- askJoined, dropMeantSettings, dropSpentSettings -->
-<!-- test: internal/component/cli/editor_commit_stale_test.go TestDeletionComparedWithHistory, TestSettingInRemovedEntry, TestJoinedSettingAsks -->
+<!-- test: internal/component/cli/editor_commit_stale_test.go TestDeletionComparedWithHistory, TestSettingInRemovedEntry, TestInsertInRemovedEntry, TestJoinedSettingAsks -->
 <!-- source: internal/component/cli/editor_commit_candidate.go -- CommitCandidate -->
 <!-- source: internal/component/cli/editor_saved_content.go -- SavedDraftConfiguration -->
 <!-- test: internal/component/cli/editor_commit_unfinished_check_test.go TestCommitAsksBeforeItValidates -->
@@ -1228,8 +1333,9 @@ None of these questions adds a pair of changes for a forced commit to take.
 <!-- test: internal/component/cli/editor_commit_note_readers_test.go TestPublishedChangesArePendingForNobody, TestPublishedCommitFinishedByNextLook -->
 
 A daemon can answer an error after it made the configuration active. Whoever staged
-a commit gives such an error to `SettleFailedCommit`, and never clears the
-candidate itself. In one hold of the lock it clears the candidate, when the staged
+the commit of an editing session gives such an error to `SettleFailedCommit`, and never
+clears the candidate itself. A writer without an editing session has no note to judge, so
+it clears its own candidate: an API commit and an upload in the browser, for example. In one hold of the lock it clears the candidate, when the staged
 text is that of this commit, and compares the stored text:
 
 - the text to publish: the commit goes on as a success, with the error as a warning;
@@ -1307,7 +1413,9 @@ included:
 
 - Every operation of each session is saved, also one that was not saved before.
   Each acts on the saved settings of its own session. The operations of the
-  oldest session go first, each session's in the order they were typed.
+  oldest session go first, each session's in the order they were typed. Together they
+  take the places that the operations of these sessions had among those of colleagues,
+  so a resume with nothing new leaves the draft as it was.
 - A setting that was not saved stays not saved.
 - Of two values for one setting, that of the later session stays. A saved value
   stays saved below a later one that is not.
@@ -1391,6 +1499,15 @@ target's effective inactive state in the candidate equals committed, or was
 reversed by a later toggle, is elided in review while keeping the recorded
 structural ops intact in the change file. Explicit source, target
 and format comparisons retain their parsed-tree representation.
+
+The move of an entry in a plain list is not in the review either. An audit row names it,
+and an entry that was deleted and recreated, because the commit writes the new order.
+`Editor.Diff` answers that text for a session. Toggles that undo each other are in neither.
+<!-- source: internal/component/cli/editor_pending_diff.go -- pendingAudit -->
+<!-- source: internal/component/web/editor.go -- auditDiff -->
+<!-- test: internal/component/cli/editor_audit_row_test.go TestAuditRowNamesMoveInPlainList -->
+<!-- test: internal/component/web/audit_row_order_test.go TestWebAuditRowNamesMoveInPlainList -->
+
 The session count uses the same logical record collector as review, including
 saved metadata and unsaved structural intent. It reads that user's known
 change file directly instead of needing a census of other users' files.

@@ -4455,10 +4455,10 @@ func TestCmdShowChangesEmpty(t *testing.T) {
 	assert.Contains(t, result.statusMessage, "No pending changes")
 }
 
-// TestCmdShowChangesFormatsDeleteEntry verifies delete entries show "- delete" and "(was: X)".
+// TestCmdShowChangesFormatsDeleteEntry shows the changes of a session that deleted a value.
 //
-// VALIDATES: formatChangeEntry (model_commands.go:696-699) delete branch.
-// PREVENTS: Delete entries rendering without previous value context.
+// VALIDATES: cmdShowChanges counts the deletion and shows the tree.
+// PREVENTS: a deletion that is not counted as a pending change.
 func TestCmdShowChangesFormatsDeleteEntry(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 
@@ -4479,10 +4479,10 @@ func TestCmdShowChangesFormatsDeleteEntry(t *testing.T) {
 	assert.NotNil(t, result.configView, "should include tree view")
 }
 
-// TestCmdShowChangesNewVsModified verifies "+" for new entries and "*" for modified.
+// TestCmdShowChangesNewVsModified shows the changes of a session that modified a value.
 //
-// VALIDATES: formatChangeEntry (model_commands.go:701-707) new vs modified markers.
-// PREVENTS: Wrong marker or annotation for new vs modified entries.
+// VALIDATES: cmdShowChanges counts the modified value and shows the tree.
+// PREVENTS: a modified value that is not counted as a pending change.
 func TestCmdShowChangesNewVsModified(t *testing.T) {
 	configPath := writeTestConfig(t, validBGPConfig)
 
@@ -4494,7 +4494,7 @@ func TestCmdShowChangesNewVsModified(t *testing.T) {
 	session := NewEditSession("thomas", "local")
 	ed.SetSession(session)
 
-	// Modify existing value (should get "*" marker).
+	// Modify existing value.
 	err = ed.SetValue([]string{"bgp"}, "router-id", "10.0.0.99")
 	require.NoError(t, err)
 

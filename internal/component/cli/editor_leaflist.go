@@ -21,7 +21,7 @@ import (
 // remove independent members without contesting the whole leaf. No Previous
 // is recorded: member operations are idempotent and skip stale-conflict
 // detection. The line says what it was typed against instead (settingBase).
-func (e *Editor) writeThroughSetMember(path []string, key, member string) error {
+func (e *Editor) writeThroughSetMember(path []string, key, member string) (err error) {
 	if e.sessionSetsWholeLeaf(path, key) {
 		return e.rewriteWholeLeaf(path, key, func(tree *config.Tree) error {
 			tree.AddMultiValueMember(key, member)
@@ -34,6 +34,8 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
+	restore := e.keepOwners()
+	defer func() { restore(err) }()
 	leafPath := append(slices.Clone(path), key)
 	shown, made := e.shownEntries(leafPath), e.entryToMake(leafPath)
 
@@ -64,7 +66,7 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 	// there. And any member once the session holds an insert on the list:
 	// every replay applies ops before entries, so an entry would land ahead
 	// of the inserts the operator typed before it (addedMembersAsInserts).
-	asInsert, err := e.addsMemberAsInsert(guard, changeMeta, changeOps, path, key, member)
+	asInsert, err := e.addsMemberAsInsert(guard, changeOps, path, key, member)
 	if err != nil {
 		return err
 	}
@@ -76,7 +78,7 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 		if present, _ := target.MultiValueMemberState(key, member); present {
 			return nil // Already a member: add-member changes nothing.
 		}
-		if err := target.InsertMultiValue(key, member, config.InsertLast, ""); err != nil {
+		if err := e.forgetMemberDelete(guard, changeTree, changeMeta, changeOps, path, key, member); err != nil {
 			return err
 		}
 		changeOps = append(changeOps, config.StructuralOp{
@@ -91,6 +93,9 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 			Base:       base,
 		})
 		if err := e.writeChangeFile(guard, changePath, changeTree, changeMeta, changeOps); err != nil {
+			return err
+		}
+		if err := target.InsertMultiValue(key, member, config.InsertLast, ""); err != nil {
 			return err
 		}
 		e.dirty.Store(true)
@@ -130,30 +135,46 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 	return nil
 }
 
+// keepOwners answers a function that puts the owners of the view back as they are
+// now when its edit was refused, because an edit can change them before it writes.
+// A load puts them back itself, and a copy for each of its steps would cost too much.
+func (e *Editor) keepOwners() func(refused error) {
+	if e.loadStage != nil {
+		return func(error) {}
+	}
+	before := e.meta.Clone()
+	return func(refused error) {
+		if refused != nil {
+			e.meta = before
+		}
+	}
+}
+
 // addsMemberAsInsert reports whether `set` of member on the plain leaf-list
 // key under path is recorded as an insert at the end rather than an
 // add-member entry; writeThroughSetMember says why.
-func (e *Editor) addsMemberAsInsert(guard storage.WriteGuard, changeMeta *config.MetaTree, changeOps []config.StructuralOp, path []string, key, member string) (bool, error) {
+func (e *Editor) addsMemberAsInsert(guard storage.WriteGuard, changeOps []config.StructuralOp, path []string, key, member string) (bool, error) {
 	parentPath := path
 	for i := range changeOps {
 		if changeOps[i].Type == config.StructuralOpInsertMember && isSessionMemberOp(changeOps[i], e.session.ID, parentPath, key) {
 			return true, nil
 		}
 	}
-	if !e.sessionDeletesMember(changeMeta, path, key, member) {
+	if !e.sessionDeletesMember(e.meta, path, key, member) {
 		return false, nil
 	}
 	return e.committedHoldsMember(guard, changeOps, path, key, member)
 }
 
-// sessionDeletesMember reports whether changeMeta holds this session's
-// member delete of member on the leaf-list key under path.
-func (e *Editor) sessionDeletesMember(changeMeta *config.MetaTree, path []string, key, member string) bool {
-	meta := walkMetaReadOnly(changeMeta, e.schema, path)
-	if meta == nil {
+// sessionDeletesMember reports whether meta holds this session's member delete
+// of member on the leaf-list key under path. The owners of the view (Editor.meta)
+// hold a saved delete too, and the change file does not.
+func (e *Editor) sessionDeletesMember(meta *config.MetaTree, path []string, key, member string) bool {
+	parent := walkMetaReadOnly(meta, e.schema, path)
+	if parent == nil {
 		return false
 	}
-	for _, entry := range meta.GetAllEntries(key) {
+	for _, entry := range parent.GetAllEntries(key) {
 		if entry.SessionKey() == e.session.ID && entry.Member == member && entry.Value == "" {
 			return true
 		}
@@ -161,23 +182,19 @@ func (e *Editor) sessionDeletesMember(changeMeta *config.MetaTree, path []string
 	return false
 }
 
-// committedHoldsMember reports whether the committed tree holds member, in
-// any state, in the leaf-list key under path, read where the session's
-// renames (changeOps) started from.
+// committedHoldsMember reports whether the committed configuration brings member, in
+// any state, to the leaf-list key under path: after the renames, copies and deletions
+// of this session (changeOps), which every replay runs first.
 func (e *Editor) committedHoldsMember(guard storage.WriteGuard, changeOps []config.StructuralOp, path []string, key, member string) (bool, error) {
 	committedTree, err := e.readCommittedTree(guard)
 	if err != nil {
 		return false, err
 	}
-	original, err := committedPathOf(e.schema, changeOps, path)
-	if err != nil {
-		return false, err
-	}
-	target := walkPath(committedTree, e.schema, original)
-	if target == nil {
+	moved := committedTree.Clone()
+	if !entryRemains(e.schema, moved, changeOps, e.session.ID, path) {
 		return false, nil
 	}
-	present, _ := target.MultiValueMemberState(key, member)
+	present, _ := walkPath(moved, e.schema, path).MultiValueMemberState(key, member)
 	return present, nil
 }
 
@@ -263,13 +280,15 @@ func (e *Editor) writeThroughDeleteMember(path []string, key, member string) err
 // per-user change file and applies it to the in-memory tree. Structural ops
 // preserve the exact position/toggle through SaveDraft and both commit
 // paths, where plain add-member metadata entries would degrade to append.
-func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpType, leafListName, member, position, ref string) error {
+func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpType, leafListName, member, position, ref string) (err error) {
 	guard, err := e.draftLock()
 	if err != nil {
 		return err
 	}
 	defer guard.Release() //nolint:errcheck // Best effort unlock on all paths
 	guard.SetModifier(e.session.ID)
+	restore := e.keepOwners()
+	defer func() { restore(err) }()
 	shown := e.shownEntries(append(slices.Clone(path), leafListName))
 
 	// Stage validation and the operation together. Insertion may create its
@@ -345,8 +364,22 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 			Base:    parentBase,
 		})
 	}
-	if opType == config.StructuralOpInsertMember && e.isValueOrArrayLeaf(path, leafListName) {
-		changeOps = e.addedMembersAsInserts(changeTree, changeMeta, changeOps, path, leafListName)
+	if opType == config.StructuralOpInsertMember {
+		changed := e.sessionSettingsUnder(changeMeta, path)
+		if e.isValueOrArrayLeaf(path, leafListName) {
+			changeOps = e.addedMembersAsInserts(changeTree, changeMeta, changeOps, path, leafListName)
+		}
+		// This can add a setting, which stays one, so it goes after the call above.
+		if err := e.forgetMemberDelete(guard, changeTree, changeMeta, changeOps, path, leafListName, member); err != nil {
+			return err
+		}
+		// The view can have the container for settings alone, which can all go.
+		if changed && !createdParent {
+			changeOps, err = e.recordImplicitContainer(guard, changeMeta, changeOps, path)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	changeOps = append(changeOps, config.StructuralOp{
 		Type:       opType,
@@ -371,28 +404,103 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 	return nil
 }
 
-// addedMembersAsInserts turns this session's add-member entries on the plain
-// leaf-list key under path into inserts at the end, in the order they were
-// added, ahead of an insert about to be recorded. Every replay applies ops
-// before entries, so an insert recorded after a `set` would otherwise land
-// ahead of the member that `set` appended in the view. As ops they keep the
-// order the operator typed, and what each was typed against. The entries leave
-// the change metadata and the in-memory metadata both, and the members leave
-// the change tree, where they would read back as add-member lines.
-func (e *Editor) addedMembersAsInserts(changeTree *config.Tree, changeMeta *config.MetaTree, changeOps []config.StructuralOp, path []string, key string) []config.StructuralOp {
-	added := func(entry config.MetaEntry) bool { return entry.Value != "" }
-	removed := walkOrCreateMeta(changeMeta, e.schema, path).RemoveSessionMemberEntries(key, e.session.ID, added)
-	if len(removed) == 0 {
-		return changeOps
+// forgetMemberDelete ends the delete of member by this session, when an insert of
+// it is about to be recorded and the committed list does not hold it. Every replay
+// runs that insert before the settings, so the delete would take the member away
+// again. `set` replaces such a delete by itself. The delete of a committed member
+// stays: the insert waits for it (memberOpWaitsForEntries).
+//
+// A delete that is not saved is dropped. A saved one is in the draft, which no edit
+// writes, so a setting of the member is recorded beside the insert: the next save
+// puts it in the place of the delete, and a replay finds the member there already.
+func (e *Editor) forgetMemberDelete(guard storage.WriteGuard, changeTree *config.Tree, changeMeta *config.MetaTree, changeOps []config.StructuralOp, path []string, key, member string) error {
+	if !e.sessionDeletesMember(e.meta, path, key, member) {
+		return nil
 	}
-	walkOrCreateMeta(e.meta, e.schema, path).RemoveSessionMemberEntries(key, e.session.ID, added)
+	holds, err := e.committedHoldsMember(guard, changeOps, path, key, member)
+	if err != nil {
+		return err
+	}
+	if holds {
+		return nil
+	}
+	deleted := func(entry config.MetaEntry) bool { return entry.Member == member && entry.Value == "" }
+	for _, meta := range []*config.MetaTree{changeMeta, e.meta} {
+		walkOrCreateMeta(meta, e.schema, path).RemoveSessionMemberEntries(key, e.session.ID, deleted)
+	}
+	saved, _ := e.readSavedDraftForEdit(guard) // Without it, the next save is refused.
+	// A rename that is not saved has not moved the saved settings yet. The next save
+	// does, so the delete is looked for where that save finds it.
+	if err := e.saveOperations(saved, changeOps, e.session.ID); err != nil {
+		return err
+	}
+	if !e.sessionDeletesMember(saved.meta, path, key, member) {
+		return nil
+	}
+	changeTarget, err := e.walkOrCreateChange(changeTree, path)
+	if err != nil {
+		return err
+	}
+	changeTarget.AddMultiValueMember(key, member)
+	// The insert says what the member was typed against.
+	setting := config.MetaEntry{
+		User: e.session.User, Source: e.session.Origin, Time: e.session.StartTime,
+		Value: member, Member: member,
+	}
+	for _, meta := range []*config.MetaTree{changeMeta, e.meta} {
+		walkOrCreateMeta(meta, e.schema, path).SetEntry(key, setting)
+	}
+	return nil
+}
+
+// addedMembersAsInserts records each member that this session added to the plain
+// leaf-list key under path as an insert at the end, in the order they were added,
+// ahead of an insert about to be recorded. Every replay applies ops before entries,
+// so an insert recorded after a `set` would otherwise land ahead of the member that
+// `set` appended in the view. As ops they keep the order the operator typed, and
+// what each was typed against.
+//
+// An entry that is not saved leaves the change metadata and the in-memory metadata
+// both, and its member leaves the change tree, where it would read back as an
+// add-member line. A saved one stays in the draft: it finds the member there, and
+// adds nothing. An entry whose member has an insert already is passed over.
+func (e *Editor) addedMembersAsInserts(changeTree *config.Tree, changeMeta *config.MetaTree, changeOps []config.StructuralOp, path []string, key string) []config.StructuralOp {
+	inserted := map[string]bool{}
+	at := len(changeOps) // A toggle of an added member has to find it, so the inserts go in front.
+	for i := range slices.Backward(changeOps) {
+		if !isSessionMemberOp(changeOps[i], e.session.ID, path, key) {
+			continue
+		}
+		at = i
+		if changeOps[i].Type == config.StructuralOpInsertMember {
+			inserted[changeOps[i].NewKey] = true
+		}
+	}
+	if len(inserted) != 0 {
+		at = len(changeOps)
+	}
+	adds := func(entry config.MetaEntry) bool { return entry.Value != "" && !inserted[entry.Member] }
+	var added []config.MetaEntry
+	for _, entry := range walkOrCreateMeta(e.meta, e.schema, path).GetAllEntries(key) {
+		if entry.SessionKey() == e.session.ID && entry.Member != "" && adds(entry) {
+			added = append(added, entry)
+		}
+	}
+	unsaved := map[string]bool{}
+	for _, entry := range walkOrCreateMeta(changeMeta, e.schema, path).RemoveSessionMemberEntries(key, e.session.ID, adds) {
+		unsaved[entry.Member] = true
+	}
+	walkOrCreateMeta(e.meta, e.schema, path).RemoveSessionMemberEntries(key, e.session.ID, func(entry config.MetaEntry) bool {
+		return adds(entry) && unsaved[entry.Member]
+	})
 	changeTarget := walkPath(changeTree, e.schema, path)
 	parentPath := path
-	for _, entry := range removed {
-		if changeTarget != nil {
+	inserts := make([]config.StructuralOp, 0, len(added))
+	for _, entry := range added {
+		if changeTarget != nil && unsaved[entry.Member] {
 			changeTarget.RemoveMultiValueMember(key, entry.Member)
 		}
-		changeOps = append(changeOps, config.StructuralOp{
+		inserts = append(inserts, config.StructuralOp{
 			Type:       config.StructuralOpInsertMember,
 			User:       e.session.User,
 			Source:     e.session.Origin,
@@ -404,7 +512,7 @@ func (e *Editor) addedMembersAsInserts(changeTree *config.Tree, changeMeta *conf
 			Base:       entry.Base,
 		})
 	}
-	return changeOps
+	return slices.Insert(changeOps, at, inserts...)
 }
 
 // replaceSessionMembers prepares a whole-leaf set of the bracket leaf-list key

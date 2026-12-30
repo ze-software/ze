@@ -72,6 +72,9 @@ type draftBuilder struct {
 	// own and others are the entries that saved changes made, also at a name the
 	// committed configuration has: those of the acting session, and the rest.
 	own, others map[string]bool
+	// copies are the entries that a copy or a rename made of one that is itself only
+	// pending, under their last name. A copy of a committed entry is not among them.
+	copies map[string]bool
 }
 
 // rebuildDraft answers the content of a draft: the committed configuration with
@@ -86,7 +89,7 @@ type draftBuilder struct {
 func (e *Editor) rebuildDraft(from draftRebuild) (*config.Tree, error) {
 	b := &draftBuilder{
 		editor: e, from: from, tree: from.committed.Clone(), planned: map[string]bool{},
-		leafOnly: map[string]bool{}, own: map[string]bool{}, others: map[string]bool{},
+		leafOnly: map[string]bool{}, own: map[string]bool{}, others: map[string]bool{}, copies: map[string]bool{},
 	}
 	ops, listed, err := b.plannedOperations()
 	if err != nil {
@@ -130,15 +133,25 @@ func (e *Editor) rebuildDraft(from draftRebuild) (*config.Tree, error) {
 	if err != nil {
 		return nil, fmt.Errorf("order the entries that moves name: %w", err)
 	}
+	own, others := slices.Sorted(maps.Keys(b.own)), slices.Sorted(maps.Keys(b.others))
+	copies := slices.Sorted(maps.Keys(b.copies))
+	made := slices.Concat(own, others, copies)
 	// An editor that opens does not show the entries of its session yet, so
 	// those the candidate lacks keep the place they were saved at.
 	for _, places := range []*config.Tree{from.saved.tree, from.candidate} {
-		if err := e.positionCreatedEntries(b.tree, places, order.outside(slices.Sorted(maps.Keys(b.own)))); err != nil {
+		if err := e.positionCreatedEntries(b.tree, places, order.outside(own), made); err != nil {
 			return nil, fmt.Errorf("place the entries of %s: %w", from.session, err)
 		}
 	}
-	if err := e.positionCreatedEntries(b.tree, from.saved.tree, order.outside(slices.Sorted(maps.Keys(b.others)))); err != nil {
+	// A copy moves with the entries of the others: left where it stands, it would be
+	// the anchor of the one that follows it in the saved draft.
+	if err := e.positionCreatedEntries(b.tree, from.saved.tree, order.outside(slices.Concat(others, copies)), made); err != nil {
 		return nil, fmt.Errorf("place the entries of other sessions: %w", err)
+	}
+	// The saved draft lacks a copy that is new. The entry that it was made from has
+	// its place now, and can have left it behind.
+	if err := e.positionCreatedEntries(b.tree, from.candidate, order.outside(copies), made); err != nil {
+		return nil, fmt.Errorf("place the copies of pending entries: %w", err)
 	}
 	if err := e.placeMoved(b.tree, order); err != nil {
 		return nil, fmt.Errorf("place the moved entries: %w", err)
@@ -161,18 +174,20 @@ func (b *draftBuilder) skip(op *config.StructuralOp, reason string) {
 }
 
 // plannedOperations answers the saved operations, those of each session planned
-// on their own as its commit plans them, the sessions in the order of the record.
-// listed holds the same operations as they were typed, which is how newEntryOrder
-// runs them.
+// on their own as its commit plans them. The session whose last operation stands
+// last in the record goes last, because that one can act on what the others made.
+// listed holds the operations as they were typed, in the order of the record,
+// which is how newEntryOrder runs them: a later operation of a session does not
+// take its earlier moves behind the deletion of a colleague.
 func (b *draftBuilder) plannedOperations() (planned, listed []config.StructuralOp, err error) {
 	schema, record := b.editor.schema, b.from.saved.record
-	seen := map[string]bool{}
-	for i := range record.Held {
-		session := record.Held[i].SessionKey()
-		if seen[session] {
-			continue
+	var sessions []string // The one that goes last comes first.
+	for i := range slices.Backward(record.Held) {
+		if session := record.Held[i].SessionKey(); !slices.Contains(sessions, session) {
+			sessions = append(sessions, session)
 		}
-		seen[session] = true
+	}
+	for _, session := range slices.Backward(sessions) {
 		if b.from.alone && session != b.from.session {
 			continue
 		}
@@ -192,7 +207,6 @@ func (b *draftBuilder) plannedOperations() (planned, listed []config.StructuralO
 		}
 		b.planned[session] = true
 		planned = append(planned, plan.ops...)
-		listed = append(listed, ops...)
 		for _, entry := range plan.positions {
 			b.madeBy(session)[entry] = true
 		}
@@ -205,6 +219,11 @@ func (b *draftBuilder) plannedOperations() (planned, listed []config.StructuralO
 				return nil, nil, err
 			}
 			b.makes(session, created)
+		}
+	}
+	for i := range record.Held {
+		if b.planned[record.Held[i].SessionKey()] {
+			listed = append(listed, record.Held[i])
 		}
 	}
 	return planned, listed, nil
@@ -505,6 +524,7 @@ func (b *draftBuilder) apply(op *config.StructuralOp) {
 		return
 	}
 	if movesEntry(*op) {
+		b.noteCopy(op)
 		delete(b.leafOnly, op.DestinationPath(schema))
 		b.touch(op.DestinationPath(schema))
 		if op.Type == config.StructuralOpRename {
@@ -516,6 +536,27 @@ func (b *draftBuilder) apply(op *config.StructuralOp) {
 		b.touch(op.SourcePath(schema))
 		b.undoMarks(op)
 	}
+}
+
+// noteCopy notes the entry that op, a copy or a rename that ran, made of a pending
+// one. Nothing else says that it is pending: the plan of its session does not know
+// who made the source, and the entry can have no setting of its own.
+func (b *draftBuilder) noteCopy(op *config.StructuralOp) {
+	source, err := structuralEntryPath(b.editor.schema, *op, op.OldKey)
+	if err != nil {
+		return // The operation ran, so its address resolves.
+	}
+	if !b.own[source] && !b.others[source] && !b.copies[source] {
+		return
+	}
+	made, err := structuralEntryPath(b.editor.schema, *op, op.NewKey)
+	if err != nil {
+		return // As above.
+	}
+	if op.Type == config.StructuralOpRename {
+		delete(b.copies, source)
+	}
+	b.copies[made] = true
 }
 
 // undoMarks takes the marks at or under a deleted node off the list of those in
@@ -624,7 +665,7 @@ func (e *Editor) saveOperations(saved savedDraft, changeOps []config.StructuralO
 		}
 		e.dropDeletedAssignments(saved.meta, fresh[i])
 	}
-	saved.setHeld(session, filterStructuralOps(changeOps, session))
+	e.setHeld(saved, session, filterStructuralOps(changeOps, session))
 	return nil
 }
 

@@ -293,7 +293,7 @@ route](#a-path-that-is-not-a-route)).
 | `PUT` | `/api/v1/config/sessions/{id}` | Set a value: `{"path":["bgp","router-id"],"value":"10.0.0.1"}` |
 | `DELETE` | `/api/v1/config/sessions/{id}/{path}` | Delete a config path, one URL segment per word (`%2F` keeps `/` inside a key) |
 | `GET` | `/api/v1/config/sessions/{id}/diff` | Preview pending changes |
-| `POST` | `/api/v1/config/sessions/{id}/verify` | Run static and live verify-only checks without applying or closing the session; returns `{"valid": true, "warnings": [...]}` |
+| `POST` | `/api/v1/config/sessions/{id}/verify` | Run the checks of the commit without applying or closing the session, on what a commit would publish now: a stale overlap returns the same `409 Conflict` as the commit, and a lockout is refused too. The live verify-only checks follow. Returns `{"valid": true, "warnings": [...]}` |
 | `POST` | `/api/v1/config/sessions/{id}/commit` | Commit the session's recorded delta (auto-merging disjoint concurrent changes onto the latest committed configuration, or returning HTTP `409 Conflict` with a masked `conflicts` array on stale overlap); accepts optional JSON body `{"force": bool}` strictly to override non-lockout plugin `"risk"` warnings — `force: true` never bypasses stale conflicts (empty body remains valid; client IP headers are ignored). Setting `confirmed: true` is refused with HTTP 400 because REST config sessions do not open an automatic rollback window; use `commit confirmed <seconds>` over SSH or the web editor for confirmed commits and direct ACL/VRF lockout changes |
 | `DELETE` | `/api/v1/config/sessions/{id}` | Discard session |
 
@@ -508,7 +508,7 @@ Typed config session management (same semantics as REST config sessions).
 | `EnterSession` | Start a candidate session |
 | `SetConfig` / `DeleteConfig` | Modify the candidate; `path` is `repeated string` (one word per element, keeping keys with dots intact) |
 | `DiffSession` | Preview pending changes |
-| `VerifySession` | Run static and live verify-only checks without applying or closing the session; returns `VerifyResponse` (`valid`, `warnings`) |
+| `VerifySession` | Run the checks of `CommitSession` without applying or closing the session, on what a commit would publish now: a stale overlap returns the same `ABORTED`, and a lockout is refused too. The live verify-only checks follow. Returns `VerifyResponse` (`valid`, `warnings`) |
 | `CommitSession` | Commit the session's recorded delta (auto-merging disjoint concurrent changes onto the latest committed configuration, or returning `ABORTED` with a 3-part operator error naming the conflicting paths and recovery steps while keeping the session open on stale overlap); optional `force` plumbs into `CommitOrigin` strictly to override non-lockout plugin `"risk"` warnings (peer socket address only) and never bypasses stale conflicts. `confirmed = true` is refused with `INVALID_ARGUMENT` because gRPC config sessions do not open an automatic rollback window; use `commit confirmed <seconds>` over SSH or the web editor instead |
 | `DiscardSession` | Throw away changes |
 <!-- source: internal/component/api/grpc/server.go -- zeConfigServiceImpl.CommitSession, sessionStatusError -->

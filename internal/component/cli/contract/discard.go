@@ -5,6 +5,7 @@
 package contract
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -23,6 +24,11 @@ const (
 	// DiscardSaved stands before discardAll, its only word.
 	DiscardSaved = "saved"
 )
+
+// ErrNothingDiscarded says that a discard by path found no change of the session
+// at or under the path. Editor.DiscardPending answers it, and a caller that shows
+// it MUST name the path and the command that lists the changes.
+var ErrNothingDiscarded = errors.New("no pending change at the path, so nothing was discarded")
 
 // DiscardKeyword is one keyword after `discard`, with its help.
 type DiscardKeyword struct {

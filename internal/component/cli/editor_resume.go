@@ -443,19 +443,24 @@ func (e *Editor) leftJoined(files *resumeFiles, session string) bool {
 }
 
 // joinOperations gives owner the operations of sessions, which are in the order
-// they started, each session's in the order they were typed. They follow those
-// of everybody else, whose order stays.
+// they started, each session's in the order they were typed. They take the places
+// that the operations of sessions had among those of everybody else: behind them,
+// they would run after what a colleague saved over them, and a resume with nothing
+// new would change the draft (setHeld).
 func joinOperations(ops []config.StructuralOp, sessions []string, owner config.MetaEntry) []config.StructuralOp {
-	result := slices.DeleteFunc(slices.Clone(ops), func(op config.StructuralOp) bool {
-		return slices.Contains(sessions, op.SessionKey())
-	})
+	joined := make([]config.StructuralOp, 0, len(ops))
 	for _, session := range sessions {
-		result = append(result, filterStructuralOps(ops, session)...)
+		joined = append(joined, filterStructuralOps(ops, session)...)
 	}
+	result := slices.Clone(ops)
+	next := 0
 	for i := range result {
-		if slices.Contains(sessions, result[i].SessionKey()) {
-			result[i].User, result[i].Source, result[i].Time = owner.User, owner.Source, owner.Time
+		if !slices.Contains(sessions, result[i].SessionKey()) {
+			continue
 		}
+		result[i] = joined[next]
+		result[i].User, result[i].Source, result[i].Time = owner.User, owner.Source, owner.Time
+		next++
 	}
 	return result
 }

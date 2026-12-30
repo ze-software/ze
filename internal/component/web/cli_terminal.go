@@ -576,7 +576,7 @@ func terminalAuditContext(mgr *EditorManager, username string, cmd cliCommand, r
 	// refuse-by-default: guards terminalAuditSucceeded -- commands outside commit, discard and rollback do not produce audit rows
 	switch cmd.Verb {
 	case verbCommit:
-		detail, err := mgr.Diff(username)
+		detail, err := mgr.auditDiff(username)
 		return audit.ActionConfigCommit, detail, err
 	case verbDiscard:
 		request, parsed := auditedDiscard(cmd.Args)
@@ -593,7 +593,7 @@ func terminalAuditContext(mgr *EditorManager, username string, cmd cliCommand, r
 			return audit.ActionConfigDiscard, "", nil
 		}
 		if len(request.Path) > 0 {
-			detail, err := mgr.Diff(username)
+			detail, err := mgr.auditDiff(username)
 			return audit.ActionConfigDiscard, detail, err
 		}
 		detail, err := mgr.discardDiff(username)

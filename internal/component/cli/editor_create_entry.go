@@ -18,7 +18,9 @@ import (
 type creationPlan struct {
 	ops            []config.StructuralOp
 	createdRenames []createdRename
-	positions      []string
+	// positions are the entries that a copy or a rename of a created one made. A
+	// rebuild of the draft places them (plannedOperations).
+	positions []string
 }
 
 type createdRename struct {
@@ -295,48 +297,204 @@ func copyBeforeRenames(schema *config.Schema, ops []config.StructuralOp, op conf
 	return op, before, nil
 }
 
-// positionCreatedEntries gives each entry that positions names the place it has
-// in order, and moves no other entry. A commit and a rebuild of the draft call
-// it once every operation and leaf is applied, when both the final keys and
-// their payloads exist. A nil order places nothing. The caller MUST keep order
-// unchanged until this returns.
-func (e *Editor) positionCreatedEntries(tree, order *config.Tree, positions []string) error {
-	if order == nil {
-		return nil
-	}
-	type listPosition struct {
-		target *config.Tree
-		source *config.Tree
-		name   string
-	}
-	lists := make(map[listPosition][]string)
-	for _, path := range positions {
+// listAt is one list of a tree: the node that holds it, and its name.
+type listAt struct {
+	parent *config.Tree
+	name   string
+}
+
+// listEntries are some entries of one list, whose node is at parentPath.
+type listEntries struct {
+	parentPath []string
+	keys       []string
+}
+
+// entriesByList sorts entries, addresses of list entries, by the list of tree that
+// they are in. It leaves out those whose list went with what was around it.
+func (e *Editor) entriesByList(tree *config.Tree, entries []string) (map[listAt]*listEntries, error) {
+	lists := map[listAt]*listEntries{}
+	for _, path := range entries {
 		tokens, err := config.ParseEditPath(path)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		entry, ok, err := config.WalkListEntryPath(e.schema, tokens)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !ok {
-			return fmt.Errorf("draft position does not name an entry: %s", path)
+			return nil, fmt.Errorf("draft position does not name an entry: %s", path)
 		}
-		source := walkPath(order, e.schema, entry.ParentPath)
-		if source == nil {
+		parent := walkPath(tree, e.schema, entry.ParentPath)
+		if parent == nil {
+			continue
+		}
+		list := listAt{parent: parent, name: entry.ListName}
+		if lists[list] == nil {
+			lists[list] = &listEntries{parentPath: entry.ParentPath}
+		}
+		lists[list].keys = append(lists[list].keys, entry.Address.Key)
+	}
+	return lists, nil
+}
+
+// positionCreatedEntries gives each entry that positions names the place it has
+// in order, and moves no other entry. A rebuild of the draft and placeMoved call
+// it once every operation and leaf is applied, when both the final keys and
+// their payloads exist. A nil order places nothing. The caller MUST keep order
+// unchanged until this returns.
+//
+// made are the entries that pending changes made, those of positions among them,
+// also under a name that the configuration has. An entry of tree that is not in made
+// and that order lacks was committed after order was computed, or is a new name or a
+// copy of a committed entry. The placed entries stand behind it, as every new entry
+// does. made is nil when order has every entry of the configuration.
+func (e *Editor) positionCreatedEntries(tree, order *config.Tree, positions, made []string) error {
+	if order == nil {
+		return nil
+	}
+	lists, err := e.entriesByList(tree, positions)
+	if err != nil {
+		return err
+	}
+	pending, err := e.entriesByList(tree, made)
+	if err != nil {
+		return err
+	}
+	for list, placed := range lists {
+		places := walkPath(order, e.schema, placed.parentPath)
+		if places == nil {
 			continue // A later operation deleted the destination's ancestor.
 		}
-		target := walkPath(tree, e.schema, entry.ParentPath)
-		if target == nil {
-			continue // Replay retained no destination below this ancestor.
+		if inList := pending[list]; inList != nil {
+			places = withUnseen(list, places, inList.keys)
 		}
-		list := listPosition{target: target, source: source, name: entry.ListName}
-		lists[list] = append(lists[list], entry.Address.Key)
-	}
-	for list, keys := range lists {
-		list.target.RepositionListEntries(list.name, keys, list.source)
+		list.parent.RepositionListEntries(list.name, placed.keys, places)
 	}
 	return nil
+}
+
+// withUnseen answers places, a node that holds an order for list, with each entry
+// that list has and places lacks put directly behind the one it follows in list.
+// Those in made are passed over: a pending change made them, so their place beside
+// the committed entries is not known here.
+func withUnseen(list listAt, places *config.Tree, made []string) *config.Tree {
+	pending := make(map[string]bool, len(made))
+	for _, key := range made {
+		pending[key] = true
+	}
+	ordered := config.NewTree() // The unseen entries that no seen one precedes go first.
+	behind := map[string][]string{}
+	known, before, unseen := places.GetList(list.name), "", false
+	entries := list.parent.GetList(list.name)
+	for _, entry := range list.parent.GetListOrdered(list.name) {
+		if pending[entry.Key] {
+			continue
+		}
+		if known[entry.Key] != nil {
+			before = entry.Key
+			continue
+		}
+		unseen = true
+		if before == "" {
+			ordered.AddListEntry(list.name, entry.Key, entry.Value)
+			continue
+		}
+		behind[before] = append(behind[before], entry.Key)
+	}
+	if !unseen {
+		return places
+	}
+	for _, entry := range places.GetListOrdered(list.name) {
+		ordered.AddListEntry(list.name, entry.Key, entry.Value)
+		for _, key := range behind[entry.Key] {
+			ordered.AddListEntry(list.name, key, entries[key])
+		}
+	}
+	return ordered
+}
+
+// noteEntries adds every list entry of tree to entries. A rename keeps the entry,
+// and a copy or a creation makes another one, so after a replay entries tells
+// which of them the configuration had before it. The schema bounds the recursion.
+func noteEntries(tree *config.Tree, entries map[*config.Tree]bool) {
+	for _, name := range tree.ContainerNames() {
+		noteEntries(tree.GetContainer(name), entries)
+	}
+	for _, name := range tree.ListNames() {
+		for _, entry := range tree.GetList(name) {
+			entries[entry] = true
+			noteEntries(entry, entries)
+		}
+	}
+}
+
+// orderMadeEntries gives the entries that a commit made at the end of a list the
+// order the operator saw. The replay runs the operations before the settings, so
+// without it an entry that a setting made stands behind one that a later copy made.
+//
+// committed are the entries of the configuration (noteEntries), and they stay in
+// front. The view also shows what colleagues moved, deleted and did not commit, so
+// a place beside a committed entry there is not the one this commit publishes. A
+// list that holds a move is left to placeMoved: order names them.
+func (e *Editor) orderMadeEntries(tree *config.Tree, committed map[*config.Tree]bool, order *entryOrder) error {
+	if e.tree == nil {
+		return nil
+	}
+	moved := map[listAt]bool{}
+	if order != nil {
+		for _, address := range order.lists {
+			list, err := config.ParseEditPath(address)
+			if err != nil {
+				return err
+			}
+			last := len(list) - 1
+			moved[listAt{parent: walkPath(tree, e.schema, list[:last]), name: list[last]}] = true
+		}
+	}
+	orderMadeIn(tree, e.tree, committed, moved)
+	return nil
+}
+
+// orderMadeIn is orderMadeEntries for tree and everything below it. shown is the
+// same node of the view. The schema bounds the recursion.
+func orderMadeIn(tree, shown *config.Tree, committed map[*config.Tree]bool, moved map[listAt]bool) {
+	for _, name := range tree.ContainerNames() {
+		if container := shown.GetContainer(name); container != nil {
+			orderMadeIn(tree.GetContainer(name), container, committed, moved)
+		}
+	}
+	for _, name := range tree.ListNames() {
+		view := shown.GetList(name)
+		entries := tree.GetListOrdered(name)
+		for _, entry := range entries {
+			if below := view[entry.Key]; below != nil {
+				orderMadeIn(entry.Value, below, committed, moved)
+			}
+		}
+		if moved[listAt{parent: tree, name: name}] {
+			continue
+		}
+		made, places := map[string]bool{}, config.NewTree()
+		for _, entry := range slices.Backward(entries) {
+			if committed[entry.Value] {
+				places.AddListEntry(name, entry.Key, entry.Value) // The made ones follow it.
+				break
+			}
+			made[entry.Key] = true
+		}
+		if len(made) < 2 {
+			continue
+		}
+		keys := make([]string, 0, len(made))
+		for _, entry := range shown.GetListOrdered(name) {
+			if made[entry.Key] {
+				places.AddListEntry(name, entry.Key, entry.Value)
+				keys = append(keys, entry.Key)
+			}
+		}
+		tree.RepositionListEntries(name, keys, places)
+	}
 }
 
 func structuralEntryTokens(schema *config.Schema, op config.StructuralOp, key string) (config.EditTokens, error) {

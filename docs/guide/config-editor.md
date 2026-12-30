@@ -171,7 +171,7 @@ candidate intact. See [Web interface](web-interface.md#collections-and-configura
 | `commit abort` | Roll back a pending confirmed commit immediately |
 | `commit verify` | Validate the candidate and apply nothing |
 | `discard all` | Drop every pending change (in an editing session, every change of this session) |
-| `discard <path>` | Drop the pending changes at or under the path, and keep every other change |
+| `discard <path>` | Drop the pending changes at or under the path, and keep every other change. Refused when you have none there |
 | `rollback <N>` | Restore revision N |
 | `show sessions` | List the editing sessions that hold pending changes, with their session ids |
 | `discard session <session-id>` | Drop the pending changes of another editing session, named by its id as `show sessions` lists it |
@@ -341,7 +341,8 @@ the configuration as your commit would leave it: a colleague's saved changes are
 part of your commit, so a mistake in them does not block you. `show | errors` judges
 what the screen shows, their saved changes included. `commit verify` first asks what
 `commit now` would ask: about an earlier commit of yours that did not finish, and about
-conflicts. When connected to a running daemon, `commit verify` (over SSH, Web, or
+conflicts. It also refuses a change that would lock your own session out, as `commit now`
+does. When connected to a running daemon, `commit verify` (over SSH, Web, or
 API) also runs the live verify-only plugin transaction (`TxCoordinator.VerifyOnly`),
 passing the committing session origin and hub-resolved `session-route` to each
 participating plugin (internal and external), displaying any structured warnings
@@ -666,6 +667,12 @@ web terminal, the web CLI bar and the web editor's Commit button all print the
 and the CLI bar, `discard` alone or `discard all` drops every change, and a
 path holding none of your pending changes is refused with the command that
 lists them.
+
+`discard <path> <member>` drops any change you made to that member, a `set` or a
+`delete` of it included. When you gave the whole list a new value, that is one change
+to the list: `discard <path>` drops it, and the path of one member is refused.
+<!-- source: internal/component/cli/editor_take_out.go -- takeOutPath -->
+<!-- test: internal/component/cli/model_commands_discard_test.go TestDiscardCommandOfOneMember, TestDiscardCommandOfWholeList -->
 
 Every other conflict has a `fix:` line too, with the commands that end it:
 
@@ -1579,10 +1586,20 @@ Deleting its last member leaves the same empty list. Set the list to
 If you delete a whole list and add members before committing, only the
 new members remain. A group's own `cidr` list may be empty.
 
-For a list of named entries, both forms keep existing entries in their current
-positions and append new entries in the order the input names them. A `replace`
-removes omitted entries but does not move the entries it retains; it is not a
-list-reordering command.
+For a list of named entries, a `merge` keeps existing entries in their current
+positions and appends new entries in the order the input names them. A `replace`
+removes the entries the input omits. In an `ordered-by user` list, such as the terms
+of a firewall chain, it also gives the entries the order of the input. In a session it
+records an `insert` for each entry that has to move, and none for the others. In any
+other list the order has no meaning, and a `replace` leaves it as a `merge` does.
+<!-- source: internal/component/cli/editor_load.go -- loadTree, loadOrder -->
+<!-- test: internal/component/cli/editor_rollback_session_test.go -- TestSessionRollbackRestoresListOrder, TestSessionRollbackLeavesOrderWithoutMeaning -->
+
+An entry of a list whose key has several leaves, such as a BFD session, is loaded under
+its whole key. A key leaf spelled at its default value names the same entry as one that
+is left out, so the load records no change for it.
+<!-- source: internal/component/cli/editor_load.go -- inAddress -->
+<!-- test: internal/component/cli/editor_load_test.go -- TestSessionLoadMultiLeafKeyEntry -->
 
 Entries created by typed `set` commands keep their creation order through draft
 save, commit and reload too. Session replay takes that order from the candidate
@@ -1923,12 +1940,15 @@ rewritten and the content it replaced is recorded as a new revision.
 <!-- source: internal/component/config/cli/cmd_diff.go -- readDiffInputs -->
 
 In a session editor, rollback restores the saved configuration to that
-session's candidate. Review the changes and commit them to publish and apply
-the restoration. A malformed saved configuration is refused without replacing
+session's candidate. That includes the order of every `ordered-by user` list, such as
+the terms of a firewall chain: each entry that has to move is one pending `insert`, as
+in [Moving a list entry](#moving-a-list-entry). Review the changes and commit them to
+publish and apply the restoration. A malformed saved configuration is refused without replacing
 the candidate or the committed configuration. Offline editors without a session
 retain their direct file restoration behavior.
 
 <!-- source: internal/component/cli/editor.go -- rollback -->
+<!-- source: internal/component/cli/editor_load.go -- LoadReplace, loadOrder -->
 
 ## Exit Codes
 

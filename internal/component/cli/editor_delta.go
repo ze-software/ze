@@ -254,6 +254,41 @@ func (e *Editor) commitDeltaStored(
 	return plan.warnings, nil
 }
 
+// VerifyDelta runs every check of StageDeltaCandidate and CommitDelta over the
+// configuration that is committed now, and writes nothing. It answers that
+// configuration and the one that the commit would publish. A refusal is the one
+// the commit would give, a stale conflict (*contract.ConflictError) among them.
+// WorkingContent MUST NOT be judged in its place: it lacks what another session
+// committed since this one opened.
+func (e *Editor) VerifyDelta(
+	origin sourceaccess.CommitOrigin,
+	validate func(previous, candidate string) error,
+) (previous, candidate string, err error) {
+	if e.session != nil {
+		return "", "", errSaveNotAllowedWithActiveSession
+	}
+	if !e.deltaTracking {
+		return "", "", errDeltaTrackingNotEnabled
+	}
+	if e.baseline != baselineRequired {
+		return "", "", errCreationNeedsSession
+	}
+	var committed string
+	if e.store != nil && !e.looseFile {
+		committed, err = e.liveCommittedContent()
+	} else {
+		committed, err = e.readDeltaCommittedContentStoreless()
+	}
+	if err != nil {
+		return "", "", err
+	}
+	plan, err := e.prepareDeltaCommit(committed, origin, e.now(), validate)
+	if err != nil {
+		return "", "", err
+	}
+	return plan.committedContent, plan.mergedContent, nil
+}
+
 func (e *Editor) readDeltaCommittedContentStoreless() (string, error) {
 	hasFile, err := e.hasDeltaBackingFile()
 	if err != nil {

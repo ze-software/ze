@@ -2430,6 +2430,11 @@ staging. `ConfigSessionManager.commitSession` invokes `onCommitWithOrigin` ahead
 of `onCommit` and calls `Editor.ClearCandidate` on reload failure from either
 hook so no dangling staged candidate pointer remains.
 
+`ConfigSessionManager.Verify` asks `Editor.VerifyDelta`, which makes the same merge
+with the same checks over the configuration that is committed now, and writes
+nothing. So a verify gives the refusal that the commit would give, and the live
+verify of the daemon gets the merged text, never the session's own candidate.
+
 Each transport maps `*api.ConfigConflictError` to its native conflict contract:
 REST `writeSessionError` answers HTTP `409 Conflict` with JSON `status`, a
 3-part operator `error`, and a kebab-case `conflicts` array (keeping the session
@@ -2437,8 +2442,8 @@ open); gRPC `sessionStatusError` answers `codes.Aborted` with a 3-part operator
 error (keeping the session open); and gNMI `Server.Set` answers `codes.Aborted`
 with a 3-part operator error directing `Get` + retry `Set` while its deferred
 `discardSession` cleans up the ephemeral session.
-<!-- source: internal/component/api/config_session.go -- ConfigSessionManager, ConfigEditor, ConfigConflictError, ConfigConflictItem, ConfigSessionManager.Enter, ConfigSessionManager.Commit, ConfigSessionManager.commitSession -->
-<!-- source: internal/component/cli/editor_delta.go -- Editor.EnableDeltaTracking, Editor.StageDeltaCandidate, Editor.CommitDelta, Editor.ClearCandidate -->
+<!-- source: internal/component/api/config_session.go -- ConfigSessionManager, ConfigEditor, ConfigConflictError, ConfigConflictItem, ConfigSessionManager.Enter, ConfigSessionManager.Commit, ConfigSessionManager.Verify, ConfigSessionManager.commitSession -->
+<!-- source: internal/component/cli/editor_delta.go -- Editor.EnableDeltaTracking, Editor.StageDeltaCandidate, Editor.CommitDelta, Editor.VerifyDelta, Editor.ClearCandidate -->
 <!-- source: internal/component/cli/editor_delta_conflicts.go -- deltaStaleConflicts -->
 <!-- source: internal/component/cli/editor_delta_record.go -- deltaSet, deltaDelete -->
 <!-- source: internal/component/cli/contract/contract.go -- Conflict, ConflictError, ConflictStale -->

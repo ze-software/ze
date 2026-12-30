@@ -759,24 +759,17 @@ func (m *EditorManager) discardPendingPath(username string, request contract.Dis
 	us.mu.Lock()
 	defer us.mu.Unlock()
 
-	sid := us.editor.SessionID()
-	if sid == "" {
+	if us.editor.SessionID() == "" {
 		return DiscardOutcome{}, discardPathNothingPending(request.Path)
 	}
-	before := len(us.editor.PendingChanges(sid))
 	warning, err := us.editor.DiscardPending(request)
+	if errors.Is(err, contract.ErrNothingDiscarded) {
+		return DiscardOutcome{}, discardPathNothingPending(request.Path)
+	}
 	if err != nil {
 		return DiscardOutcome{}, discardFailure(username, err)
 	}
-	outcome := DiscardOutcome{Warning: warning, Taken: us.takenByDiscard(request)}
-	if warning != "" {
-		// Only a discard that wrote something can leave something unfinished.
-		return outcome, nil
-	}
-	if len(us.editor.PendingChanges(sid)) == before {
-		return DiscardOutcome{}, discardPathNothingPending(request.Path)
-	}
-	return outcome, nil
+	return DiscardOutcome{Warning: warning, Taken: us.takenByDiscard(request)}, nil
 }
 
 // discardPathNothingPending answers a `discard <path>` that named no pending
@@ -790,7 +783,7 @@ func discardPathNothingPending(path []string) error {
 
 // Diff returns a textual diff of the user's pending changes, with every secret
 // value masked. It is the ONE diff the web renders: the commit page, the review
-// modal, the audit detail and the terminal all read it.
+// modal and the terminal all read it. An audit row reads auditDiff.
 // It opens the user's editor when none is cached, as commit does: after a
 // daemon restart or an idle eviction the account's stored changes are still
 // pending, and a review that answered "nothing" for them would hide what the
@@ -811,6 +804,25 @@ func (m *EditorManager) Diff(username string) (string, error) {
 		return "", m.reviewRefusal(err)
 	}
 	return review, nil
+}
+
+// auditDiff is Diff for an audit row of a commit or of a path discard. It also
+// names a change that only gives a plain list another order, which the review
+// leaves out (contract.Editor.Diff). The review runs first, because Diff cannot
+// answer a failure and a caller MUST stop on one, as for Diff.
+func (m *EditorManager) auditDiff(username string) (string, error) {
+	us, err := m.GetOrCreate(username)
+	if err != nil {
+		return "", m.sessionRefusal(err)
+	}
+
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if _, err := us.editor.PendingReview(nil); err != nil {
+		return "", m.reviewRefusal(err)
+	}
+	return us.editor.Diff(), nil
 }
 
 // reviewRefusal owns the browser review boundary. Check corrupt intent

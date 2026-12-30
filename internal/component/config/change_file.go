@@ -856,8 +856,9 @@ func formatStructuralLine(op StructuralOp) string {
 // parseInsertMemberLine parses a positional leaf-list insert op line.
 // Form: insert-member <parent-path> <leaf> <member> first|last
 // or:   insert-member <parent-path> <leaf> <member> before|after <ref>
+// A quoted `first` or `last` is a reference of that name, never a position.
 func parseInsertMemberLine(lineNum int, entry MetaEntry, cmdLine string) (StructuralOp, error) {
-	tokens, err := ParseEditPath(cmdLine)
+	tokens, quoted, err := ParseEditWords(cmdLine)
 	if err != nil {
 		return StructuralOp{}, fmt.Errorf("line %d: insert-member: %w", lineNum, err)
 	}
@@ -874,7 +875,7 @@ func parseInsertMemberLine(lineNum int, entry MetaEntry, cmdLine string) (Struct
 	var rest []string
 	last := tokens[len(tokens)-1]
 	switch {
-	case len(tokens) >= 4 && (last == InsertFirst || last == InsertLast):
+	case len(tokens) >= 4 && isListEnd(last) && !quoted[len(tokens)-1]:
 		op.Position = last
 		rest = tokens[1 : len(tokens)-1]
 	case len(tokens) >= 5 && (tokens[len(tokens)-2] == InsertBefore || tokens[len(tokens)-2] == InsertAfter):
@@ -982,12 +983,18 @@ func formatInsertMemberLine(op StructuralOp) string {
 	b.Str(QuoteIfNeeded(op.NewKey))
 	b.Byte(' ')
 	b.Str(op.Position)
-	if op.OldKey != "" {
-		b.Byte(' ')
-		b.Str(QuoteIfNeeded(op.OldKey))
+	switch {
+	case op.OldKey == "":
+	case isListEnd(op.OldKey):
+		b.Str(` "`).Str(op.OldKey).Byte('"') // Bare, it would read as the position.
+	default:
+		b.Byte(' ').Str(QuoteIfNeeded(op.OldKey))
 	}
 	return b.String()
 }
+
+// isListEnd reports whether word is a position that needs no reference member.
+func isListEnd(word string) bool { return word == InsertFirst || word == InsertLast }
 
 func formatMemberToggleLine(op StructuralOp) string {
 	var b textbuf.Buffer

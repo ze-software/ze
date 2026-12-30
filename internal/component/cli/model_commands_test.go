@@ -1203,6 +1203,12 @@ func TestCLIConfigDiscardPathAuditRecord(t *testing.T) {
 	assert.Equal(t, audit.SSH, entries[0].Surface)
 	assert.Contains(t, entries[0].Detail, "65099", "the row carries the change the discard dropped")
 	assert.NotContains(t, entries[0].Detail, "5.6.7.8", "the row never names the change the discard kept")
+
+	// The path has nothing pending any more, so the same discard drops nothing.
+	_, err = model.cmdDiscardSession(strings.Fields("bgp session asn local"))
+	require.ErrorContains(t, err, "you have no pending change at bgp session asn local")
+	assert.Contains(t, ed.Diff(), "5.6.7.8")
+	assert.Len(t, recorder.Query(audit.Filter{Action: audit.ActionConfigDiscard}), 1, "nothing was discarded, so there is no row")
 }
 
 // TestSetThroughList verifies set with full path through a list from root context.

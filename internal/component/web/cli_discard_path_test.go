@@ -114,6 +114,45 @@ func TestWebTerminalDiscardPathAudited(t *testing.T) {
 	require.Len(t, rows(), 2, "a successful discard is audited")
 }
 
+// TestWebDiscardThatBringsSettingsBack discards a rename and a deletion that are
+// not saved, in the terminal and in the CLI bar. Two settings that were saved
+// before them are pending again, so as many changes are pending as before.
+//
+// VALIDATES: the discard is answered as done, and has its audit row.
+// PREVENTS: a discard judged by the number of pending changes, which says that
+// nothing was discarded.
+func TestWebDiscardThatBringsSettingsBack(t *testing.T) {
+	const command = "discard interface ethernet eth7"
+	for _, bar := range []bool{false, true} {
+		t.Run(map[bool]string{false: "terminal", true: "CLI bar"}[bar], func(t *testing.T) {
+			mgr, schema, tree, _ := setupCLITerminalYANGTest(t)
+			recorder, err := audit.NewMemory(100)
+			require.NoError(t, err)
+			eth0 := []string{"interface", "ethernet", "eth0"}
+			require.NoError(t, mgr.SetValue("testuser", eth0, "description", "typed"))
+			require.NoError(t, mgr.SetValue("testuser", eth0, "mtu", "1400"))
+			require.NoError(t, mgr.SaveDraft("testuser"))
+			require.NoError(t, mgr.RenameListEntry("testuser", []string{"interface"}, "ethernet", "eth0", []string{"eth7"}))
+			terminal := HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr, schema, tree, nil, nil, recorder)
+			runTerminalCommand(t, terminal, "delete interface ethernet eth7")
+			require.Equal(t, 2, mgr.ChangeCount("testuser"))
+
+			if bar {
+				renderer, err := newHubRenderer()
+				require.NoError(t, err)
+				w := httptest.NewRecorder()
+				HandleCLICommandWithAuthorizerAndAudit(mgr, schema, renderer, nil, recorder).
+					ServeHTTP(w, authedRequest(t, http.MethodPost, "/cli", url.Values{"command": {command}}))
+				assert.NotContains(t, w.Body.String(), "no pending change at this path")
+			} else {
+				assert.Equal(t, "discarded: interface ethernet eth7", runTerminalCommand(t, terminal, command).Output)
+			}
+			assert.Equal(t, 2, mgr.ChangeCount("testuser"), "the settings are pending again")
+			assert.Len(t, recorder.Query(audit.Filter{Action: audit.ActionConfigDiscard}), 1)
+		})
+	}
+}
+
 // TestWebCLIBarDiscardAudited proves that the web CLI bar's discard, with a
 // path and alone, writes one config-discard audit row each time it succeeds,
 // and none when it is refused. It drives the CLI bar handler with a memory

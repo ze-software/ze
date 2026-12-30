@@ -115,14 +115,13 @@ func (e *Editor) refusedStale(unfitting, contested []Conflict) *CommitResult {
 }
 
 // discardPathOf answers the path that `discard` takes to drop change alone, or
-// with as little beside it as a path can name. A member that was set or deleted
-// has no path of its own, so its whole leaf-list goes.
+// with as little beside it as a path can name: every change of one member of a
+// leaf-list has the path of the list and that member.
 func discardPathOf(change config.PendingChange) string {
 	if isEntryMove(change.Kind) {
 		return change.NewPath
 	}
-	toggled := change.Kind == config.PendingChangeDeactivate || change.Kind == config.PendingChangeActivate
-	if toggled && change.Member != "" {
+	if change.Member != "" {
 		var path textbuf.Buffer
 		return path.Str(change.Path).Byte(' ').Str(config.QuoteIfNeeded(change.Member)).String()
 	}

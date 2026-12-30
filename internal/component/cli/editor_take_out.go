@@ -19,10 +19,14 @@ import (
 
 // takeOutRule says which changes of a session go. Both questions are asked of
 // the change file and of the draft, because after a write that failed the two
-// do not hold the same changes.
+// do not hold the same changes. savedRule asks them of the draft.
 type takeOutRule struct {
 	operation func(op *config.StructuralOp) (bool, error)
 	setting   func(entry *config.SessionEntry) (bool, error)
+	// screen says that the rule names an address as the owner of the changes sees
+	// it, with the renames that are not saved. Any other rule names a saved change
+	// at the address it has in the draft.
+	screen bool
 }
 
 // takenOut says what takeOut and takeOutSession found.
@@ -48,9 +52,110 @@ func (e *Editor) takeOutPath(prefix string) takeOutRule {
 			return structuralOpUnderDiscard(e.schema, *op, prefix)
 		},
 		setting: func(entry *config.SessionEntry) (bool, error) {
-			return config.EditPathHasPrefix(e.schema, entry.Path.String(), prefix)
+			path := entry.Path
+			if entry.Entry.Member != "" {
+				// The address of a member ends with the member. A whole list has none,
+				// so the path of one of its members does not take it.
+				path = append(slices.Clone(path), entry.Entry.Member)
+			}
+			return config.EditPathHasPrefix(e.schema, path.String(), prefix)
+		},
+		screen: true,
+	}
+}
+
+// savedRule answers rule for the changes in the draft, which stand there at the
+// names of the last save. files is as it was before anything went, and filed is
+// what rule took of its operations. Nothing is moved in the draft: that would save
+// a rename which its owner did not save.
+//
+// A saved setting is looked for where it stands once the discard is done, so a
+// rename that goes leaves it at its old name. A member operation is in the change
+// file too, where a rename rewrites its address (rebaseSessionMemberOps). It goes
+// from the draft when its line there goes, or it would show and never be committed.
+func (e *Editor) savedRule(files *resumeFiles, session string, rule takeOutRule, filed takenOperations) takeOutRule {
+	typed := files.saved.record.NewOperations(session, files.ops)
+	kept := files.saved.record.NewOperations(session, filed.kept)
+	return takeOutRule{
+		operation: func(op *config.StructuralOp) (bool, error) {
+			if !isMemberOp(*op) {
+				return rule.operation(op)
+			}
+			if !rule.screen {
+				take, err := rule.operation(op)
+				if err != nil {
+					return false, err
+				}
+				if take {
+					return true, nil
+				}
+			}
+			_, deleted, err := e.carried(op.ParentPath, kept)
+			if err != nil {
+				return false, err
+			}
+			if deleted {
+				return false, nil // The screen has it no more, and the next save takes it.
+			}
+			path, deleted, err := e.carried(op.ParentPath, typed)
+			if err != nil {
+				return false, err
+			}
+			if deleted {
+				return true, nil // The deletion took its line from the change file, and goes now.
+			}
+			now := *op
+			now.ParentPath = path
+			take, err := rule.operation(&now)
+			if err != nil {
+				return false, err
+			}
+			if take {
+				return true, nil
+			}
+			return e.underAny(path, filed.names)
+		},
+		setting: func(entry *config.SessionEntry) (bool, error) {
+			if !rule.screen {
+				return rule.setting(entry)
+			}
+			path, deleted, err := e.carried(entry.Path, kept)
+			if err != nil {
+				return false, err
+			}
+			if deleted {
+				return false, nil // As for a member operation.
+			}
+			now := *entry
+			now.Path = path
+			return rule.setting(&now)
 		},
 	}
+}
+
+// carried answers where ops, operations of one session that are not saved, put
+// what that session saved at path. deleted says that one of them deletes it.
+func (e *Editor) carried(path config.EditTokens, ops []config.StructuralOp) (now config.EditTokens, deleted bool, err error) {
+	for i := range ops {
+		if !e.takesAway(&ops[i], path) {
+			continue
+		}
+		if deletesNode(ops[i]) {
+			return path, true, nil
+		}
+		source, err := structuralEntryTokens(e.schema, ops[i], ops[i].OldKey)
+		if err != nil {
+			return nil, false, err
+		}
+		destination, err := structuralEntryTokens(e.schema, ops[i], ops[i].NewKey)
+		if err != nil {
+			return nil, false, err
+		}
+		if path, err = config.RebaseEditTokens(e.schema, path, source, destination); err != nil {
+			return nil, false, err
+		}
+	}
+	return path, false, nil
 }
 
 // takeOutOverridden takes the changes that owned names. It sets found for each
@@ -124,7 +229,8 @@ func (e *Editor) takeOut(guard storage.WriteGuard, files *resumeFiles, session s
 	if err != nil {
 		return takenOut{}, err
 	}
-	held, err := e.takeOperations(record.Held, session, rule)
+	ofSaved := e.savedRule(files, session, rule, filed)
+	held, err := e.takeOperations(record.Held, session, ofSaved)
 	if err != nil {
 		return takenOut{}, err
 	}
@@ -137,7 +243,7 @@ func (e *Editor) takeOut(guard storage.WriteGuard, files *resumeFiles, session s
 			return takenOut{}, err
 		}
 	}
-	saved, err := e.takeSettings(files.saved.meta, session, held.names, rule)
+	saved, err := e.takeSettings(files.saved.meta, session, held.names, ofSaved)
 	if err != nil {
 		return takenOut{}, err
 	}
