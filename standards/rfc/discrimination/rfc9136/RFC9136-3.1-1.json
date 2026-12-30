@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteNeverSentWithAnotherLength",
     "unit-sha": "19b8bb97a5c2628e",
     "claim-sha": "1f024d6eabd7c178",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/evpn/plugin.go::buildEVPNFromParams",
     "producer-sha": "c096725aa0351544",
-    "break": "body of buildEVPNFromParams replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 302: \"return nil, errors.New(\\\"IP Prefix route requires one label field\\\")\" -\u003e \"p.labels = p.labels[:1]\""
   },
   {
     "rid": "RFC9136-3.1-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteReceivedWithAnotherLengthIsRefused",
     "unit-sha": "472e2c1220123957",
     "claim-sha": "4be6ddbafdf3e6c9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::parseEVPNType5",
     "producer-sha": "a0faa76e802daf07",
-    "break": "body of parseEVPNType5 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 766: \"len(data) != 58\" -\u003e \"len(data) \u003c 58\""
   },
   {
     "rid": "RFC9136-3.1-1",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteSentWithLength34Or58",
     "unit-sha": "33b0ade952ce766a",
     "claim-sha": "ad0f23b55c695168",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/nlri/evpn/plugin.go::buildEVPNFromParams",
-    "producer-sha": "c096725aa0351544",
-    "break": "body of buildEVPNFromParams replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/evpn/types.go::EVPNType5.WriteTo",
+    "producer-sha": "7d2c513d6959f2b0",
+    "break": "line 848: \"prefixSize + prefixSize\" -\u003e \"prefixSize\""
   }
 ]
