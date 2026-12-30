@@ -832,15 +832,18 @@ func keyedWith(keyed map[string]string, leaf, value string) map[string]string {
 // mandatory leaf still open while one is; once every mandatory leaf is filled,
 // it is the first word of rest. A word naming a leaf already filled is
 // therefore a word of the text, which is the point: `notify 6 2 code red`
-// sends the text "code red". A token no open mandatory leaf accepts is left
-// for the phases, which refuse it. A rest that is keyword-only too
-// (ze:keyword-only) starts at its keyword alone: a word no keyword introduced
-// is never its value. The loop is bounded by len(args).
+// sends the text "code red". A token no open leaf accepts is left unplaced and
+// occupies one open mandatory slot for Phase 2 to refuse, so the following
+// rest-of-line text cannot steal a mandatory leaf behind a refused value. A
+// rest that is keyword-only too (ze:keyword-only) starts at its keyword alone:
+// a word no keyword introduced is never its value. The loop is bounded by
+// len(args).
 func restStart(args []string, defs []ArgDef, defByName map[string]*ArgDef, matched map[string]bool, rest *ArgDef) (start, from int) {
 	filled := maps.Clone(matched)
 	if filled == nil {
 		filled = make(map[string]bool, len(defs))
 	}
+	unplaced := 0
 	for i := 0; i < len(args); i++ {
 		if keywordOf(args[i]) == rest.name {
 			return i, i + 1
@@ -853,16 +856,18 @@ func restStart(args []string, defs []ArgDef, defByName map[string]*ArgDef, match
 			}
 			continue
 		}
-		if !mandatoryOpen(defs, filled) {
+		if mandatoryOpenCount(defs, filled) <= unplaced {
 			if rest.keywordOnly {
 				continue
 			}
 			return i, i
 		}
 		def = positionalDef(args[i], defs, filled)
-		if def != nil && def.mandatory {
+		if def != nil {
 			filled[def.name] = true
+			continue
 		}
+		unplaced++
 	}
 	return -1, -1
 }
@@ -873,15 +878,16 @@ func missingValueError(keyword string) error {
 	return fmt.Errorf("%s requires a value: it is the last word, so nothing follows it to read as its value; write the value right after the keyword, as in '%s <%s>'", keyword, keyword, keyword)
 }
 
-// mandatoryOpen reports whether a mandatory definition other than a
-// rest-of-line one is still waiting for a value.
-func mandatoryOpen(defs []ArgDef, filled map[string]bool) bool {
+// mandatoryOpenCount reports how many mandatory definitions other than a
+// rest-of-line one are still waiting for a value.
+func mandatoryOpenCount(defs []ArgDef, filled map[string]bool) int {
+	n := 0
 	for i := range defs {
 		if defs[i].mandatory && !defs[i].rest && !filled[defs[i].name] {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 // positionalDef picks the ArgDef a positional token fills, or nil when none

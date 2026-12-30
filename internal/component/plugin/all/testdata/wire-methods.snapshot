@@ -357,6 +357,8 @@ ze-ldp:show-neighbor
 ze-log:bgp-log-levels
 ze-log:bgp-log-recent
 ze-log:bgp-log-set
+ze-managed:fleet-command-device-operate
+ze-managed:fleet-command-device-run
 ze-managed:fleet-device
 ze-managed:fleet-device-health
 ze-managed:fleet-device-inventory

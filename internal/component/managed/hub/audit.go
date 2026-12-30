@@ -46,6 +46,7 @@ const (
 	FleetAuditFleetDisable     = "fleet.disable"
 	FleetAuditFleetEnable      = "fleet.enable"
 	FleetAuditReceiptGap       = "fleet.receipt.gap"
+	FleetAuditCommandRelay     = "command.relay"
 )
 
 // Capacity, layout, and field-length bounds for the hub fleet audit store.
@@ -96,6 +97,8 @@ const (
 	FleetAuditOutcomeHolding = "holding"
 	// FleetAuditOutcomeRejected: the device refused the hub's configuration.
 	FleetAuditOutcomeRejected = "rejected"
+	// FleetAuditOutcomeDenied: authorization or admission denied a relayed command.
+	FleetAuditOutcomeDenied = "denied"
 )
 
 // FleetAuditOutcomes returns every outcome a fleet audit entry records, in a
@@ -106,6 +109,7 @@ func FleetAuditOutcomes() []string {
 		FleetAuditOutcomeError,
 		FleetAuditOutcomeHolding,
 		FleetAuditOutcomeRejected,
+		FleetAuditOutcomeDenied,
 	}
 }
 

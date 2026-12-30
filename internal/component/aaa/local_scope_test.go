@@ -57,6 +57,32 @@ func TestFleetDeviceReadTokens(t *testing.T) {
 	assert.Equal(t, "show fleet device | limit name edge-01", CanonicalCommand(cmd, args, ""))
 }
 
+// VALIDATES: FleetRelayClassTokens projects each of the three relay classes onto
+// its canonical state-changing line and fails closed on empty device or unknown class.
+func TestFleetRelayClassTokens(t *testing.T) {
+	for _, tc := range []struct {
+		class  string
+		action string
+	}{
+		{FleetRelayClassRead, "run"},
+		{FleetRelayClassOperate, "operate"},
+		{FleetRelayClassConsole, "console"},
+	} {
+		cmd, args, ok := FleetRelayClassTokens("edge-01", tc.class)
+		require.True(t, ok, tc.class)
+		assert.Equal(t, FleetRelayCommandBase, cmd)
+		assert.Equal(t, []string{"edge-01", tc.action}, args)
+		assert.Equal(t, "request fleet command device edge-01 "+tc.action, CanonicalCommand(cmd, args, ""))
+	}
+
+	_, _, ok := FleetRelayClassTokens("", FleetRelayClassRead)
+	assert.False(t, ok)
+	_, _, ok = FleetRelayClassTokens("edge-01", "")
+	assert.False(t, ok)
+	_, _, ok = FleetRelayClassTokens("edge-01", "admin")
+	assert.False(t, ok)
+}
+
 // VALIDATES: AuthorizeLocalScope reports unsupported and never falls back to Authorize.
 // PREVENTS: an unsupported authorizer silently triggering remote per-device authorization.
 func TestAuthorizeLocalScopeUnsupportedAndNil(t *testing.T) {

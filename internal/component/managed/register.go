@@ -133,6 +133,7 @@ func init() {
 	registerHistoryCommands()
 	registerAlarmCommands()
 	registerAuditCommands()
+	registerRelayCommands()
 	registerResyncFailedAlarm()
 	registerRelayNotGrantedAlarm()
 

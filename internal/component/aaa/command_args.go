@@ -105,6 +105,44 @@ func FleetDeviceReadTokens(deviceName string) (command string, args []string) {
 	return FleetDeviceReadCommand, []string{FleetDevicePipeToken, FleetDeviceLimitOp, FleetDeviceNameArg, deviceName}
 }
 
+const (
+	// FleetRelayCommandBase is the canonical prefix projected locally when
+	// judging whether a hub caller may use a relay class on one device.
+	FleetRelayCommandBase = "request fleet command device"
+	// FleetRelayClassRead permits read-only relayed commands, monitors,
+	// completion, and help on a device.
+	FleetRelayClassRead = "read"
+	// FleetRelayClassOperate permits state-changing relayed commands (subject
+	// to the device's own profile) on a device.
+	FleetRelayClassOperate = "operate"
+	// FleetRelayClassConsole permits opening a per-device console session on a
+	// device.
+	FleetRelayClassConsole = "console"
+)
+
+// FleetRelayClassTokens returns the canonical command and argument tokens
+// evaluated locally in the state-changing policy section when projecting
+// access to class on deviceName. Returns ok=false for an empty deviceName or an
+// unknown class so callers fail closed.
+func FleetRelayClassTokens(deviceName, class string) (command string, args []string, ok bool) {
+	if deviceName == "" {
+		return "", nil, false
+	}
+	var action string
+	switch class {
+	case FleetRelayClassRead:
+		action = "run"
+	case FleetRelayClassOperate:
+		action = "operate"
+	case FleetRelayClassConsole:
+		action = "console"
+	default:
+		// refuse-by-default: guards FleetRelayClassTokens -- unknown relay classes fail closed without consulting profile rules
+		return "", nil, false
+	}
+	return FleetRelayCommandBase, []string{deviceName, action}, true
+}
+
 // CanonicalCommandTokens returns the authorization token stream for a typed
 // command dispatch. It mirrors the dispatcher's legacy string authorization
 // shape: explicit peer scoping contributes a leading "peer" token, but not the

@@ -3,6 +3,7 @@ module ze-managed-cmd {
     prefix managedcmd;
     import ze-extensions { prefix ze; }
     description "Fleet commands of a managed device. Owned by the managed component, which reads the managed flag, the hub block and the baseline these commands report. See ai/rules/plugins.md.";
+    revision 2026-12-30 { description "Add request fleet command device run and operate for hub-to-device command relay."; }
     revision 2026-12-28 { description "List every managed device with show fleet device health, and keep | limit name <name> for one."; }
     revision 2026-12-27 { description "Page show fleet audit with | first <N> and | limit cursor <cursor>, and narrow it with | limit actor and | limit outcome. List every managed device with show fleet device inventory, and keep | limit name <name> for one."; }
     revision 2026-12-09 { description "Retire show fleet status onto bare show fleet (| status, | summary) and move ad-hoc fleet pipes onto keyed | limit <key> <value>."; }
@@ -36,6 +37,26 @@ module ze-managed-cmd {
 
     typedef config-version {
         type string { length "16"; pattern "[0-9a-f]{16}"; }
+    }
+
+    typedef relay-device-name {
+        type string {
+            length "1..64";
+            pattern "[rR][uU][nN]|[oO][pP][eE][rR][aA][tT][eE]|[hH][eE][lL][pP]" {
+                modifier invert-match;
+                error-message "A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it.";
+            }
+        }
+    }
+
+    grouping relay-command-line {
+        leaf command {
+            type string { length "1..65536"; }
+            mandatory true;
+            ze:rest-of-line;
+            description "The command line to run on the managed device, as typed. Quote the line when it carries a pipe that should run on the device.";
+            ze:help "Command line to run on the device";
+        }
     }
 
     container request {
@@ -109,6 +130,40 @@ module ze-managed-cmd {
                                          reverted only to the configuration the operator saw.";
                             ze:help "Hub configuration hash";
                         }
+                    }
+                }
+            }
+
+            container command {
+                config false;
+                description "Run a command on a managed device over its hub connection.";
+                ze:help "Run a command on a managed device.";
+
+                container device {
+                    config false;
+                    description "The managed device to run the command on, named before the action.";
+                    ze:help "Managed device name.";
+                    leaf name {
+                        type relay-device-name;
+                        mandatory true;
+                        description "A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it.";
+                        ze:help "Managed device name";
+                    }
+
+                    container run {
+                        config false;
+                        ze:command "ze-managed:fleet-command-device-run";
+                        description "Run one read-only command on the named managed device and return its typed data. Answers its caller at once and opens no task.";
+                        ze:help "Run a read-only command on a managed device.";
+                        uses relay-command-line;
+                    }
+
+                    container operate {
+                        config false;
+                        ze:command "ze-managed:fleet-command-device-operate";
+                        description "Run one state-changing command on the named managed device under the profile that device grants. Answers its caller at once and opens no task.";
+                        ze:help "Run an operational command on a managed device.";
+                        uses relay-command-line;
                     }
                 }
             }

@@ -260,6 +260,7 @@ type ManagedServer struct {
 	wg                   sync.WaitGroup
 	stopOnce             sync.Once
 	setQueries           *historySetQueryLimiter
+	relay                *managedHubRelay
 	onSetQueryFigureDone func(figure string)
 	beforeSampleIngest   func(name string)
 	afterSampleIngest    func(name string)
@@ -366,6 +367,7 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 		sem:               make(chan struct{}, managedMaxHandshakes),
 		stopCh:            make(chan struct{}),
 		setQueries:        newHistorySetQueryLimiter(),
+		relay:             newManagedHubRelay(),
 		mDeclared: reg.Gauge("ze_managed_clients_declared",
 			"Number of managed fleet clients declared in the running hub configuration."),
 		mConnected: reg.Gauge("ze_managed_clients_connected",

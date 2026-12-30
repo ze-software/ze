@@ -457,6 +457,10 @@ type RPCRegistration struct {
 	// single invocation of this command. Nil uses the dispatcher's default
 	// operator timeout.
 	HandlerTimeout func(command.ValidatedArgs) time.Duration
+	// AnswersCallerAtOnce states that this command answers its caller directly
+	// and needs no tracked task (used for single-device relayed commands whose
+	// record is their audit entry).
+	AnswersCallerAtOnce bool
 	// registrar is the import path of the package that called RegisterRPCs.
 	// Only RegisterRPCs writes it, and the field is private so that neither a
 	// struct literal nor a caller holding the slice AllBuiltinRPCs returns can

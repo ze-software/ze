@@ -126,6 +126,7 @@ func LoadBuiltins(d *Dispatcher, wireToPath, pathToDesc, pathToHelp map[string]s
 			ObserveRefusal:            reg.ObserveRefusal,
 			HandlerTimeout:            reg.HandlerTimeout,
 			ProxyTimeout:              d.ProxyHandlerTimeout(&reg),
+			AnswersCallerAtOnce:       reg.AnswersCallerAtOnce,
 		}); err != nil {
 			return err
 		}
@@ -192,6 +193,7 @@ func LoadBuiltinsWithAliases(d *Dispatcher, regs []RPCRegistration, wireToPaths 
 				ObserveRefusal:            reg.ObserveRefusal,
 				HandlerTimeout:            reg.HandlerTimeout,
 				ProxyTimeout:              d.ProxyHandlerTimeout(&reg),
+				AnswersCallerAtOnce:       reg.AnswersCallerAtOnce,
 			}); err != nil {
 				return err
 			}
@@ -839,6 +841,9 @@ type Command struct {
 	// HandlerTimeout optionally returns the execution timeout budget for a
 	// single invocation of this command. Nil uses the dispatcher default.
 	HandlerTimeout func(command.ValidatedArgs) time.Duration
+	// AnswersCallerAtOnce states that this command answers its caller directly
+	// and creates no tracked task.
+	AnswersCallerAtOnce bool
 	// ProxyTimeout answers, for a builtin that proxies to a plugin command,
 	// the budget the bound that plugin declared for it needs
 	// (proxyHandlerTimeout). It only raises the operator default of an
@@ -891,6 +896,7 @@ type RegisterOptions struct {
 	ObserveRefusal            RefusalObserver                           // The observer of the command's refusals (nil = none declared)
 	HandlerTimeout            func(command.ValidatedArgs) time.Duration // Optional per-command execution timeout hook
 	ProxyTimeout              func() time.Duration                      // The budget a plugin proxy's declared bound needs (nil = proxies to no plugin command)
+	AnswersCallerAtOnce       bool                                      // Command answers caller directly and creates no task
 }
 
 // ErrCommandHeld is the refusal Dispatcher.RegisterWithOptions returns for a
@@ -1025,6 +1031,7 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 		ObserveRefusal:            opts.ObserveRefusal,
 		HandlerTimeout:            opts.HandlerTimeout,
 		ProxyTimeout:              opts.ProxyTimeout,
+		AnswersCallerAtOnce:       opts.AnswersCallerAtOnce,
 	}
 	if cmd.RequiresSelector && selectorDef(cmd) == nil {
 		var problem textbuf.Buffer

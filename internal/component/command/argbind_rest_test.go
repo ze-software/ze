@@ -2,6 +2,7 @@ package command
 
 import (
 	"errors"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -123,4 +124,42 @@ func TestArgLengthFollowsDeclaredLength(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "argument too long (max 1024 bytes)")
 	assert.Contains(t, err.Error(), "shorten it to 1024 bytes or fewer")
+}
+
+// TestValidateArgsRestOfLineDoesNotStealRefusedMandatorySlot pins that a
+// refused value for an open mandatory leaf is left unplaced rather than allowing
+// the rest-of-line payload behind it to satisfy that leaf.
+func TestValidateArgsRestOfLineDoesNotStealRefusedMandatorySlot(t *testing.T) {
+	reserved := []*regexp.Regexp{regexp.MustCompile(`^(?:[rR][uU][nN]|[oO][pP][eE][rR][aA][tT][eE]|[hH][eE][lL][pP])$`)}
+	defs := []ArgDef{
+		mustArgDef(NewStringArg("name", []UintRange{{Min: 1, Max: 64}}, reserved, ArgOptions{Mandatory: true, PatternInverts: []bool{true}})),
+		mustArgDef(NewStringArg("command", []UintRange{{Min: 1, Max: 65536}}, nil, ArgOptions{Mandatory: true, Rest: true})),
+	}
+
+	t.Run("refused first word with quoted rest", func(t *testing.T) {
+		_, err := ValidateArgs([]string{"operate", "show fleet"}, defs, nil)
+		require.Error(t, err)
+		valErr, ok := errors.AsType[*ValueArgumentError](err)
+		require.True(t, ok, "expected *ValueArgumentError, got %T: %v", err, err)
+		assert.Equal(t, "operate", valErr.Value())
+		_, missing := errors.AsType[*MissingArgumentError](err)
+		assert.False(t, missing, "must not report missing rest leaf instead of refusing name: %v", err)
+	})
+
+	t.Run("refused first word with unquoted multi-word rest", func(t *testing.T) {
+		_, err := ValidateArgs([]string{"operate", "show", "fleet"}, defs, nil)
+		require.Error(t, err)
+		valErr, ok := errors.AsType[*ValueArgumentError](err)
+		require.True(t, ok, "expected *ValueArgumentError, got %T: %v", err, err)
+		assert.Equal(t, "operate", valErr.Value())
+	})
+
+	t.Run("valid first word with multi-word rest", func(t *testing.T) {
+		validated, err := ValidateArgs([]string{"edge-01", "show", "fleet"}, defs, nil)
+		require.NoError(t, err)
+		cmd, hasCmd := validated.Keyed("command")
+		require.True(t, hasCmd)
+		assert.Equal(t, "show fleet", cmd)
+		assert.Equal(t, []string{"edge-01"}, validated.PositionalTokens())
+	})
 }

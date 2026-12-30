@@ -849,6 +849,54 @@ Sensitive commands that expose secret material register `RequireExplicitAuthz`
 and `NotReadOnly`. Today `show pki certificate bundle pem confirm | limit name <name>`
 uses this gate.
 
+### Fleet command relay
+
+Before a hub relays a command to a managed device, `AuthorizeFleetRelayClass`
+checks both that the caller may see the device (`AuthorizeFleetDevice`) and that
+the caller's hub profile grants the requested relay class. Every class check
+projects a canonical state-changing line evaluated against the **`edit`** section
+(never `run`):
+
+| Class | Projected line for device `edge-01` | Admits |
+|-------|-------------------------------------|--------|
+| `read` | `request fleet command device edge-01 run` | Read-only commands, monitors, completion, and help |
+| `operate` | `request fleet command device edge-01 operate` | Any command the device's own `relay-profile` allows |
+| `console` | `request fleet command device edge-01 console` | Opening a per-device console session |
+
+- **Read-only commands vs. class checks:** `request fleet command device ...`
+  starts with `request`, so both `run` and `operate` are classified in the
+  `edit` section at the dispatcher as well as in `AuthorizeFleetRelayClass`.
+  `monitor fleet command ...` starts with `monitor` (read-only at stream
+  admission), and is then checked against the `read` projection in `edit`
+  before anything reaches the device.
+- **Built-in profiles:** The built-in `read-only` profile grants none of the
+  three relay classes (because `edit` defaults to deny), while `admin` grants
+  all three. An authorizer that does not implement `aaa.LocalScopeAuthorizer`
+  fails closed.
+- **Hub vs. device authorization:** A hub profile gates which devices and relay
+  classes a hub operator may target; the device's own `relay-profile`
+  independently bounds which commands actually execute on that device.
+
+```ze
+system {
+    authorization {
+        profile fleet-operator {
+            run {
+                default-action deny
+                entry 10 { action allow; match "show fleet device | limit name edge-01" }
+            }
+            edit {
+                default-action deny
+                entry 10 { action allow; match "request fleet command device edge-01 run" }
+                entry 20 { action allow; match "request fleet command device edge-01 console" }
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/aaa/command_args.go -- FleetRelayCommandBase, FleetRelayClassTokens -->
+<!-- source: internal/component/managed/hub/fleet_visibility.go -- FleetDeviceScope.AllowsRelayClass, AuthorizeFleetRelayClass -->
+
 An explicit-grant command always defaults to deny. It refuses unconfigured
 RBAC, `default-action allow` (including `admin`), `read-only`, and the recovery
 account. It also refuses shared or unauthenticated API callers, internal RPC,

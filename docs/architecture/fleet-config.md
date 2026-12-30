@@ -220,7 +220,6 @@ declared device once into `healthy`, `degraded`, `down`, or `unreported`,
 retains a disconnected device's last reported health with `connected` set to
 false, and lists degraded or down devices in name order.
 <!-- source: internal/component/managed/hub/managed_registry.go -- ManagedInventorySnapshot, ManagedHealthSnapshot, recordInventoryReport, recordHealthReport -->
-<!-- source: internal/component/managed/hub/fleet_report.go -- ManagedFleetHealth, FleetHealthSummary -->
 <!-- source: internal/component/managed/cmd_reports.go -- selectFleetDevices, handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_devices.go -- registryReadRefusal -->
 <!-- source: internal/component/managed/hub/managed_doctor.go -- deviceConfigUnreadable -->
@@ -2060,8 +2059,7 @@ is read for the hub address, name and secret only while no config is cached.
 ### What a device lets its hub run
 
 The device decides what its hub may run on it. A device that started managed
-answers `relay-command` and judges each command as this section describes. No hub
-sends one yet.
+answers `relay-command` and judges each command as this section describes.
 
 **The grant.** `ResolveRelayGrant` reads `relay-profile` from the first `client`
 block, the hub the device connects to. The name must be a profile the
@@ -2256,6 +2254,55 @@ password still works after the grant is removed.
 <!-- test: internal/component/config/storage/cli/data_rpc_relayed_test.go TestManagedFlagRefusedToAHub, TestFullRestoreRefusedToAHub -->
 <!-- test: internal/component/managed/cmd_relay_test.go TestRelayedFleetDisableRefused -->
 <!-- test: cmd/ze/hub/relay_authority_test.go TestRelayGrantOnTheLiveLocalAuthorizer -->
+
+### Hub-side command relay
+
+An operator on the hub runs single-device finite commands via
+`request fleet command device <name> run "<line>"` and
+`request fleet command device <name> operate "<line>"`, or consumes the
+exported per-device dispatcher (`NewDeviceDispatcher` /
+`NewServerDeviceDispatcher`), which presents the same `plugin.CommandDispatcher`
+contract used by web and CLI consumers.
+
+- **Admission and visibility:** `ManagedServer.RelayExecute` (and
+  `ManagedRelayExecute`) checks caller identity, rejects nested relays
+  (`RelaySurface`), enforces device visibility (`AuthorizeFleetDevice`) and
+  class authorization (`AuthorizeFleetRelayClass`, projected locally via
+  `aaa.FleetRelayClassTokens`), resolves the connected session without holding
+  `s.mu` across I/O, and fails fast if the device's `ManagedRelayState` is
+  `ManagedRelayUnsupported` or `ManagedRelayUnknown`. Streaming-only commands
+  are refused on the finite path before dispatch, directing the caller to
+  `monitor fleet command`. Both `run` and `operate` declare
+  `AnswersCallerAtOnce: true` (answering the caller directly with `command.relay`
+  audit records instead of opening a task) and `HandlerTimeout` (`5m10s`)
+  above the relay deadline plus grace.
+- **Bounds and early detach:** The hub enforces at most 4 in-flight operations
+  per device (`HubRelayMaxPerDevice`) and 64 across the hub (`HubRelayMaxTotal`),
+  refusing excess requests immediately without blocking config pushes. While
+  draining streamed or document answers via `MuxConn.CallAnswer`, the hub
+  counts encoded bytes itself and detaches immediately past
+  `fleet.RelayOutputBytesMax` (4 MiB), sends `relay-cancel`, frees its slot,
+  and preserves complete pre-cap records alongside a truncation fault. Caller
+  cancellation and session disconnect end waiting operations cleanly within the
+  wait grace.
+- **Audit and device-name guard:** Every hub attempt writes one
+  `command.relay` (`FleetAuditCommandRelay`) entry carrying `op-id` (matching
+  the device's `ActionCommandRelay` entry when sent), device, actor, surface,
+  outcome (`success`, `denied`, `error`), relay command path, and class, with
+  no inner command arguments. The YANG `relay-device-name` typedef refuses
+  `run`, `operate`, and `help` (case-insensitive) with `invert-match` so an
+  action keyword cannot collide with a device name.
+<!-- source: internal/component/aaa/command_args.go -- FleetRelayCommandBase, FleetRelayClassTokens -->
+<!-- source: internal/component/managed/hub/fleet_visibility.go -- FleetDeviceScope.AllowsRelayClass, AuthorizeFleetRelayClass -->
+<!-- source: internal/component/managed/hub/audit.go -- FleetAuditCommandRelay, FleetAuditOutcomeDenied, FleetAuditOutcomes -->
+<!-- source: internal/component/managed/hub/managed_relay.go -- ManagedRelayExecute, ManagedServer.RelayExecute, HubRelayMaxPerDevice, HubRelayMaxTotal -->
+<!-- source: internal/component/managed/cmd_relay.go -- registerRelayCommands, NewDeviceDispatcher, NewServerDeviceDispatcher -->
+<!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- relay-device-name, relay-command-line -->
+<!-- test: internal/component/aaa/local_scope_test.go TestFleetRelayClassTokens -->
+<!-- test: internal/component/managed/hub/fleet_visibility_test.go TestFleetRelayClassCheck -->
+<!-- test: internal/component/managed/hub/managed_relay_test.go TestRelayAdmissionAndCancel, TestRelayAnswerBounds, TestRelayAuditAndCapabilities -->
+<!-- test: internal/component/managed/cmd_relay_test.go TestRelayCommandGrantAndHubScope -->
+<!-- test: test/managed/fleet-command-relay.ci -->
 
 ### Hub certificate and client trust
 

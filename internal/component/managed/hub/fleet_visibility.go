@@ -159,3 +159,50 @@ func (s FleetDeviceScope) FilterDeviceNames(names []string) []string {
 func AuthorizeFleetDevice(ctx FleetScopeContext, name string) bool {
 	return ResolveFleetDeviceScope(ctx).AllowsDevice(name)
 }
+
+// FleetRelayClass names one of the three hub-side command-relay privilege
+// classes checked before anything is sent to a managed device.
+type FleetRelayClass string
+
+const (
+	// FleetRelayClassRead admits read-only commands, monitors, completion, and help.
+	FleetRelayClassRead FleetRelayClass = aaa.FleetRelayClassRead
+	// FleetRelayClassOperate admits state-changing commands (still bounded by the device profile).
+	FleetRelayClassOperate FleetRelayClass = aaa.FleetRelayClassOperate
+	// FleetRelayClassConsole admits opening a per-device console session.
+	FleetRelayClassConsole FleetRelayClass = aaa.FleetRelayClassConsole
+)
+
+// AllowsRelayClass reports whether the caller represented by s may see name
+// and use class on it under local scope projection. All three relay classes are
+// evaluated as state-changing in the profile's edit section; built-in read-only
+// grants none of them.
+func (s FleetDeviceScope) AllowsRelayClass(name string, class FleetRelayClass) bool {
+	cmd, args, valid := aaa.FleetRelayClassTokens(name, string(class))
+	// refuse-by-default: guards AuthorizeFleetRelayClass -- empty device or unknown class fails closed before scope lookup
+	if !valid {
+		return false
+	}
+
+	switch s.mode {
+	case fleetScopeDenyAll:
+		return false
+	case fleetScopeAllowAll:
+		return true
+	case fleetScopeEvaluate:
+		if s.scopeAuth == nil {
+			return false
+		}
+		if !s.AllowsDevice(name) {
+			return false
+		}
+		return s.scopeAuth.AuthorizeLocalScope(s.username, cmd, args, false)
+	}
+	return false
+}
+
+// AuthorizeFleetRelayClass reports whether ctx may see the named device and
+// use the named relay class on it using local scope projection.
+func AuthorizeFleetRelayClass(ctx FleetScopeContext, name string, class FleetRelayClass) bool {
+	return ResolveFleetDeviceScope(ctx).AllowsRelayClass(name, class)
+}

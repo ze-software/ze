@@ -1,0 +1,14 @@
+# QUESTION: Does a real ze hub relay single-device commands to a connected
+# managed ze device over SSH CLI, enforce no-grant and hub/device RBAC denials,
+# apply built-in read-only without system authorization, audit attempts without
+# inner command text, and deliver live configuration pushes alongside active relay?
+# WHY NOT A UNIT TEST: real SSH authentication and CLI parsing on hub and
+# device, real TLS managed sessions, real daemon reload/config-push interaction
+# with live grant updates, and ZeFS-persisted audit logs require two full ze
+# daemons wired end to end.
+# VALIDATES: spec-fleet-9 AC-1, AC-2, AC-3, AC-4, AC-5, AC-8, AC-18.
+option=storage:value=disk
+option=timeout:value=180s
+cmd=foreground:seq=1:exec=le test fixture managed/fleet-command-relay $PORT $PORT2 $PORT3:timeout=180s
+expect=exit:code=0
+expect=stderr:contains=OK: fleet command relay verified finite read, device and hub denials, built-in read-only profile, audit, and live config push

@@ -6,15 +6,21 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/test/sim"
@@ -234,4 +240,462 @@ func TestRelayAuditAndCapabilities(t *testing.T) {
 		requireClosed("the device went back to software without the relay")
 		restarted.disconnectDevice(testClientName, mc)
 	})
+
+	// MUTATION: omit recordRelayAudit in RelayExecute or admitHubRelayCaller, or
+	// include req.Command text in Summary/Metadata.
+	t.Run("the hub audit", func(t *testing.T) {
+		srv, addr := startTestManagedServer(t)
+		mc := dialTestClient(t, addr, testClientName, testClientSecret)
+		require.NoError(t, callRelayTestRPC(t, mc, fleet.VerbPing, fleet.PingRequest{Relay: relayGranted()}))
+
+		worker := startHubRelayFakeDevice(t, mc, func(ctx context.Context, req *rpc.Request) error {
+			if req.Method == fleet.VerbRelayCommand {
+				doc := json.RawMessage(`{"uptime":"42s"}`)
+				return rpc.WriteDocumentAnswer(mc.AnswerWriter(ctx), req.ID, rpc.AnswerTail{}, doc)
+			}
+			return mc.SendOK(ctx, req.ID)
+		})
+		defer worker.stop()
+
+		const secretInnerCmd = "show system uptime secret-token"
+		resp, err := srv.RelayExecute(t.Context(), &RelayExecuteRequest{
+			Scope:       allowAllFleetScope(),
+			Actor:       "alice",
+			Surface:     "ssh",
+			CommandPath: "request fleet command device run",
+			Device:      testClientName,
+			Class:       FleetRelayClassRead,
+			Command:     secretInnerCmd,
+		})
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusDone, resp.Status)
+
+		// Denied by hub policy: writes denied command.relay entry with zero inner line and sends nothing.
+		denyStore := authz.NewStore()
+		denyStore.AddProfile(authz.Profile{
+			Name: "ro",
+			Run:  authz.Section{Default: authz.Allow},
+			Edit: authz.Section{Default: authz.Deny},
+		})
+		denyStore.AssignProfiles("bob", []string{"ro"})
+		denyCtx := &testFleetScopeCtx{auth: authz.StoreAuthorizer{Store: denyStore}, username: "bob"}
+		resp, err = srv.RelayExecute(t.Context(), &RelayExecuteRequest{
+			Scope:       ResolveFleetDeviceScope(denyCtx),
+			Actor:       "bob",
+			Surface:     "web",
+			CommandPath: "request fleet command device operate",
+			Device:      testClientName,
+			Class:       FleetRelayClassOperate,
+			Command:     "request reload secret-password",
+		})
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		require.Zero(t, worker.callsForActor("bob"), "denied attempt must reach nothing on device")
+
+		require.NoError(t, srv.Audit().Flush(t.Context()))
+		entries := srv.Audit().Query(allowAllFleetScope(), FleetAuditQuery{Type: FleetAuditCommandRelay})
+		require.Len(t, entries, 2)
+		// Query returns newest first.
+		denied := entries[0]
+		allowed := entries[1]
+		assert.Equal(t, "bob", denied.Actor)
+		assert.Equal(t, FleetAuditOutcomeDenied, denied.Outcome)
+		assert.Equal(t, testClientName, denied.Device)
+		assert.NotContains(t, denied.Summary, "secret-password")
+		assert.NotContains(t, denied.Summary, "request reload")
+		for _, v := range denied.Metadata {
+			assert.NotContains(t, v, "secret-password")
+			assert.NotContains(t, v, "request reload")
+		}
+
+		assert.Equal(t, "alice", allowed.Actor)
+		assert.Equal(t, FleetAuditOutcomeSuccess, allowed.Outcome)
+		assert.NotEmpty(t, allowed.Metadata["op-id"])
+		assert.NotContains(t, allowed.Summary, "secret-token")
+		for _, v := range allowed.Metadata {
+			assert.NotContains(t, v, "secret-token")
+			assert.NotContains(t, v, "uptime")
+		}
+	})
+}
+
+type hubRelayFakeDevice struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	mu     sync.Mutex
+	reqs   []fleet.RelayCommandRequest
+}
+
+func startHubRelayFakeDevice(t *testing.T, mc *rpc.MuxConn, handle func(ctx context.Context, req *rpc.Request) error) *hubRelayFakeDevice {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	f := &hubRelayFakeDevice{
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+	go f.serve(ctx, mc, handle)
+	t.Cleanup(f.stop)
+	return f
+}
+
+func (f *hubRelayFakeDevice) serve(ctx context.Context, mc *rpc.MuxConn, handle func(ctx context.Context, req *rpc.Request) error) {
+	defer close(f.done)
+	var handlers sync.WaitGroup
+	defer handlers.Wait()
+	for {
+		select {
+		case req, ok := <-mc.Requests():
+			if !ok {
+				return
+			}
+			if req.Method == fleet.VerbRelayCommand {
+				var parsed fleet.RelayCommandRequest
+				if json.Unmarshal(req.Params, &parsed) == nil {
+					f.mu.Lock()
+					f.reqs = append(f.reqs, parsed)
+					f.mu.Unlock()
+				}
+			}
+			handlers.Go(func() {
+				_ = handle(ctx, req)
+			})
+		case <-mc.Done():
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (f *hubRelayFakeDevice) stop() {
+	f.cancel()
+	<-f.done
+}
+
+func (f *hubRelayFakeDevice) callsForActor(actor string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	count := 0
+	for i := range f.reqs {
+		if f.reqs[i].Actor == actor {
+			count++
+		}
+	}
+	return count
+}
+
+// TestRelayAdmissionAndCancel validates hub-side per-device (4) and hub-wide
+// (64) concurrency bounds, config-changed push while all slots are busy, fast
+// failure for unsupported devices, caller cancellation sending relay-cancel,
+// and disconnect cleanup releasing slots cleanly.
+//
+// VALIDATES: spec-fleet-9 AC-4, AC-5, AC-9, AC-11.
+// PREVENTS: runaway hub relay concurrency, blocked config pushes, or leaked
+// hub slots across cancellation or disconnect.
+func TestRelayAdmissionAndCancel(t *testing.T) {
+	t.Run("per-device bound push while full and caller cancel", func(t *testing.T) {
+		srv, addr := startTestManagedServer(t)
+		mc := dialTestClient(t, addr, testClientName, testClientSecret)
+		require.NoError(t, callRelayTestRPC(t, mc, fleet.VerbPing, fleet.PingRequest{Relay: relayGranted()}))
+
+		entered := make(chan uint64, 8)
+		canceled := make(chan uint64, 8)
+		pushed := make(chan struct{}, 2)
+		release := make(chan struct{})
+		releaseOnce := sync.OnceFunc(func() { close(release) })
+
+		worker := startHubRelayFakeDevice(t, mc, func(ctx context.Context, req *rpc.Request) error {
+			switch req.Method {
+			case fleet.VerbRelayCommand:
+				var cmd fleet.RelayCommandRequest
+				_ = json.Unmarshal(req.Params, &cmd)
+				entered <- cmd.ID
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+				return rpc.WriteDocumentAnswer(mc.AnswerWriter(ctx), req.ID, rpc.AnswerTail{}, json.RawMessage(`{"ok":true}`))
+			case fleet.VerbRelayCancel:
+				var c fleet.RelayCancelRequest
+				_ = json.Unmarshal(req.Params, &c)
+				canceled <- c.ID
+				return mc.SendOK(ctx, req.ID)
+			case fleet.VerbConfigChanged:
+				pushed <- struct{}{}
+				return mc.SendResult(ctx, req.ID, fleet.ManagedReply{})
+			}
+			return mc.SendOK(ctx, req.ID)
+		})
+		defer func() {
+			releaseOnce()
+			worker.stop()
+		}()
+
+		opCtx, opCancel := context.WithCancel(t.Context())
+		defer opCancel()
+		var wg sync.WaitGroup
+		results := make(chan *plugin.Response, 4)
+		for range HubRelayMaxPerDevice {
+			wg.Go(func() {
+				resp, err := srv.RelayExecute(opCtx, &RelayExecuteRequest{
+					Scope:       allowAllFleetScope(),
+					Actor:       "alice",
+					Surface:     "cli",
+					CommandPath: "request fleet command device run",
+					Device:      testClientName,
+					Class:       FleetRelayClassRead,
+					Command:     "show version",
+				})
+				if err == nil {
+					results <- resp
+				}
+			})
+		}
+
+		for range HubRelayMaxPerDevice {
+			<-entered
+		}
+
+		// Fifth request is refused immediately without blocking or reaching device.
+		fifth, err := srv.RelayExecute(t.Context(), &RelayExecuteRequest{
+			Scope:       allowAllFleetScope(),
+			Actor:       "alice",
+			Surface:     "cli",
+			CommandPath: "request fleet command device run",
+			Device:      testClientName,
+			Class:       FleetRelayClassRead,
+			Command:     "show fifth",
+		})
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, fifth.Status)
+		assert.Contains(t, fifth.Error, "already has 4 relayed commands in flight")
+
+		// Config push completes immediately while all 4 relay slots are occupied (AC-5).
+		srv.NotifyConfigChanged(testClientName)
+		select {
+		case <-pushed:
+		case <-time.After(3 * time.Second):
+			t.Fatal("config-changed push stalled behind full relay pool")
+		}
+
+		// Canceling caller context ends hub waits, sends relay-cancel, and frees slots.
+		opCancel()
+		wg.Wait()
+		close(results)
+		for range HubRelayMaxPerDevice {
+			select {
+			case <-canceled:
+			case <-time.After(3 * time.Second):
+				t.Fatal("expected relay-cancel on caller cancellation")
+			}
+		}
+
+		srv.relay.mu.Lock()
+		assert.Zero(t, srv.relay.total)
+		assert.Zero(t, srv.relay.perDevice[testClientName])
+		srv.relay.mu.Unlock()
+	})
+
+	t.Run("hub-wide 64 cap and disconnect cleanup", func(t *testing.T) {
+		listeners := make(map[string]string, 20)
+		for i := range 20 {
+			name := fmt.Sprintf("edge-%02d", i)
+			listeners[name] = testClientSecret
+		}
+		srv, err := NewManagedServer(ManagedServerConfig{
+			Authority:  newTestCA(t),
+			Listeners:  []ManagedListener{{Addr: "127.0.0.1:0", Clients: listeners}},
+			ReadConfig: func(string) ([]byte, error) { return []byte(testClientConfig), nil },
+		})
+		require.NoError(t, err)
+		require.NoError(t, srv.Start(t.Context()))
+		t.Cleanup(srv.Stop)
+
+		addr := srv.Addrs()[0].String()
+		conns := make([]*rpc.MuxConn, 0, 17)
+		workers := make([]*hubRelayFakeDevice, 0, 17)
+		entered := make(chan struct{}, 70)
+		release := make(chan struct{})
+		releaseOnce := sync.OnceFunc(func() { close(release) })
+
+		for i := range 17 {
+			name := fmt.Sprintf("edge-%02d", i)
+			mc := dialTestClient(t, addr, name, testClientSecret)
+			conns = append(conns, mc)
+			require.NoError(t, callRelayTestRPC(t, mc, fleet.VerbPing, fleet.PingRequest{Relay: relayGranted()}))
+			w := startHubRelayFakeDevice(t, mc, func(ctx context.Context, req *rpc.Request) error {
+				if req.Method == fleet.VerbRelayCommand {
+					entered <- struct{}{}
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
+					return rpc.WriteDocumentAnswer(mc.AnswerWriter(ctx), req.ID, rpc.AnswerTail{}, json.RawMessage(`{"ok":true}`))
+				}
+				return mc.SendOK(ctx, req.ID)
+			})
+			workers = append(workers, w)
+		}
+		defer func() {
+			releaseOnce()
+			for _, w := range workers {
+				w.stop()
+			}
+		}()
+
+		var wg sync.WaitGroup
+		opCtx, opCancel := context.WithCancel(t.Context())
+		defer opCancel()
+		// Occupy 64 total slots across 16 devices (16 * 4 = 64).
+		for i := range 16 {
+			dev := fmt.Sprintf("edge-%02d", i)
+			for range HubRelayMaxPerDevice {
+				wg.Go(func() {
+					_, _ = srv.RelayExecute(opCtx, &RelayExecuteRequest{
+						Scope:       allowAllFleetScope(),
+						Actor:       "alice",
+						Surface:     "cli",
+						CommandPath: "request fleet command device run",
+						Device:      dev,
+						Class:       FleetRelayClassRead,
+						Command:     "show version",
+					})
+				})
+			}
+		}
+		for range HubRelayMaxTotal {
+			<-entered
+		}
+
+		// Device 16 (edge-16) has 0/4 per-device slots used, yet hits 64 hub-wide cap.
+		capResp, execErr := srv.RelayExecute(t.Context(), &RelayExecuteRequest{
+			Scope:       allowAllFleetScope(),
+			Actor:       "alice",
+			Surface:     "cli",
+			CommandPath: "request fleet command device run",
+			Device:      "edge-16",
+			Class:       FleetRelayClassRead,
+			Command:     "show version",
+		})
+		require.NoError(t, execErr)
+		require.Equal(t, plugin.StatusError, capResp.Status)
+		assert.Contains(t, capResp.Error, "64 relayed commands are already running on this hub")
+
+		// Disconnect edge-00 while 4 commands are in flight on it; its hub waits return promptly.
+		_ = conns[0].Close()
+		opCancel()
+		wg.Wait()
+	})
+
+	t.Run("unsupported device fails fast without sending", func(t *testing.T) {
+		srv, addr := startTestManagedServer(t)
+		mc := dialTestClient(t, addr, testClientName, testClientSecret)
+		require.NoError(t, callRelayTestRPC(t, mc, fleet.VerbConfigFetch, fleet.ConfigFetchRequest{}))
+
+		var sent atomic.Int32
+		worker := startHubRelayFakeDevice(t, mc, func(ctx context.Context, req *rpc.Request) error {
+			if req.Method == fleet.VerbRelayCommand {
+				sent.Add(1)
+			}
+			return mc.SendOK(ctx, req.ID)
+		})
+		defer worker.stop()
+
+		resp, err := srv.RelayExecute(t.Context(), &RelayExecuteRequest{
+			Scope:       allowAllFleetScope(),
+			Actor:       "alice",
+			Surface:     "cli",
+			CommandPath: "request fleet command device run",
+			Device:      testClientName,
+			Class:       FleetRelayClassRead,
+			Command:     "show fleet",
+		})
+		require.NoError(t, err)
+		require.Equal(t, plugin.StatusError, resp.Status)
+		assert.Contains(t, resp.Error, "does not support command relay")
+		assert.Zero(t, sent.Load())
+	})
+}
+
+// TestRelayAnswerBounds validates the hub-side 4 MiB output cap, early detach,
+// cancellation of a rogue/chatty device, preservation of pre-cap records, and
+// session survival for subsequent requests.
+//
+// VALIDATES: spec-fleet-9 AC-7, AC-17.
+// PREVENTS: a misbehaving or verbose device exhausting hub memory or stalling
+// the managed session.
+func TestRelayAnswerBounds(t *testing.T) {
+	srv, addr := startTestManagedServer(t)
+	mc := dialTestClient(t, addr, testClientName, testClientSecret)
+	require.NoError(t, callRelayTestRPC(t, mc, fleet.VerbPing, fleet.PingRequest{Relay: relayGranted()}))
+
+	canceled := make(chan uint64, 2)
+	worker := startHubRelayFakeDevice(t, mc, func(ctx context.Context, req *rpc.Request) error {
+		switch req.Method {
+		case fleet.VerbRelayCancel:
+			var c fleet.RelayCancelRequest
+			_ = json.Unmarshal(req.Params, &c)
+			canceled <- c.ID
+			return mc.SendOK(ctx, req.ID)
+		case fleet.VerbRelayCommand:
+			var cmd fleet.RelayCommandRequest
+			_ = json.Unmarshal(req.Params, &cmd)
+			if strings.Contains(cmd.Command, "ok") {
+				return rpc.WriteDocumentAnswer(mc.AnswerWriter(ctx), req.ID, rpc.AnswerTail{}, json.RawMessage(`{"healthy":true}`))
+			}
+			// Stream > 4 MiB (300 rows x 16 KiB = ~4.8 MiB) without enforcing a cap on device side.
+			payload := fmt.Sprintf(`{"v":%q}`, strings.Repeat("a", 16*1024))
+			return rpc.WriteRecordAnswer(mc.AnswerWriter(ctx), req.ID, rpc.AnswerTail{Key: "rows"}, func(yield func(rpc.RowRecord) bool) {
+				row := rpc.RawRow(payload)
+				for range 300 {
+					if !yield(rpc.RowRecord{Item: &row}) {
+						return
+					}
+				}
+			})
+		}
+		return mc.SendOK(ctx, req.ID)
+	})
+	defer worker.stop()
+
+	resp, err := srv.RelayExecute(t.Context(), &RelayExecuteRequest{
+		Scope:       allowAllFleetScope(),
+		Actor:       "alice",
+		Surface:     "cli",
+		CommandPath: "request fleet command device run",
+		Device:      testClientName,
+		Class:       FleetRelayClassRead,
+		Command:     "show flood",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+
+	flat, renderErr := plugin.ResponseJSON(resp, nil)
+	require.Error(t, renderErr)
+	assert.Contains(t, renderErr.Error(), "4 MiB")
+	// Pre-cap records were kept beside the cut fault.
+	assert.Contains(t, flat, `"rows"`)
+	assert.Contains(t, flat, `"errors"`)
+
+	select {
+	case <-canceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("hub did not send relay-cancel when detaching past 4 MiB cap")
+	}
+
+	// Subsequent command on the same session still succeeds and sees clean slots.
+	okResp, okErr := srv.RelayExecute(t.Context(), &RelayExecuteRequest{
+		Scope:       allowAllFleetScope(),
+		Actor:       "alice",
+		Surface:     "cli",
+		CommandPath: "request fleet command device run",
+		Device:      testClientName,
+		Class:       FleetRelayClassRead,
+		Command:     "show ok",
+	})
+	require.NoError(t, okErr)
+	require.Equal(t, plugin.StatusDone, okResp.Status)
+	okJSON, err := plugin.ResponseJSON(okResp, nil)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"healthy":true}`, okJSON)
 }

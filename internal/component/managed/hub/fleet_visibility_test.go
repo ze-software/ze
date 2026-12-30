@@ -156,3 +156,122 @@ func TestResolveFleetDeviceScopeRequestAuthorizerOverridesDispatcher(t *testing.
 	assert.True(t, scope.AllowsDevice("core-01"))
 	assert.True(t, AuthorizeFleetDevice(ctx, "core-02"))
 }
+
+// VALIDATES: spec-fleet-9 AC-28 -- AuthorizeFleetRelayClass gates read,
+// operate, and console classes against both device visibility and edit-section
+// local policy projection, failing closed for hidden devices, empty names,
+// unknown classes, missing callers, unsupported authorizers, and built-in
+// read-only, while built-in admin and no-RBAC allow valid classes.
+// PREVENTS: hub callers running or opening consoles on devices or classes their
+// policy does not grant.
+func TestFleetRelayClassCheck(t *testing.T) {
+	t.Parallel()
+
+	store := authz.NewStore()
+	store.AddProfile(authz.Profile{
+		Name: "relay-reader",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+			},
+		},
+		Edit: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "request fleet command device edge-01 run"},
+				{Number: 20, Action: authz.Allow, Match: "request fleet command device edge-01 console"},
+				{Number: 30, Action: authz.Allow, Match: "request fleet command device core-01 run"},
+			},
+		},
+	})
+	store.AddProfile(authz.Profile{
+		Name: "relay-operator",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+			},
+		},
+		Edit: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "request fleet command device edge-01"},
+			},
+		},
+	})
+	store.AddProfile(authz.Profile{
+		Name: authz.ReadOnlyProfile,
+		Run:  authz.Section{Default: authz.Allow},
+		Edit: authz.Section{Default: authz.Deny},
+	})
+	store.AddProfile(authz.Profile{
+		Name: "admin",
+		Run:  authz.Section{Default: authz.Allow},
+		Edit: authz.Section{Default: authz.Allow},
+	})
+	store.AssignProfiles("reader-op", []string{"relay-reader"})
+	store.AssignProfiles("op-user", []string{"relay-operator"})
+	store.AssignProfiles("ro-user", []string{authz.ReadOnlyProfile})
+	store.AssignProfiles("admin-user", []string{"admin"})
+
+	sa := authz.StoreAuthorizer{Store: store}
+
+	t.Run("reader classes and hidden device", func(t *testing.T) {
+		t.Parallel()
+		ctx := &testFleetScopeCtx{auth: sa, username: "reader-op"}
+		assert.True(t, AuthorizeFleetRelayClass(ctx, "edge-01", FleetRelayClassRead))
+		assert.False(t, AuthorizeFleetRelayClass(ctx, "edge-01", FleetRelayClassOperate))
+		assert.True(t, AuthorizeFleetRelayClass(ctx, "edge-01", FleetRelayClassConsole))
+		// core-01 is allowed in Edit rule #30 but denied by visibility (Run).
+		assert.False(t, AuthorizeFleetRelayClass(ctx, "core-01", FleetRelayClassRead))
+		// edge-02 is visible but has no Edit rule.
+		assert.False(t, AuthorizeFleetRelayClass(ctx, "edge-02", FleetRelayClassRead))
+	})
+
+	t.Run("operator and built-in profiles", func(t *testing.T) {
+		t.Parallel()
+		opCtx := &testFleetScopeCtx{auth: sa, username: "op-user"}
+		assert.True(t, AuthorizeFleetRelayClass(opCtx, "edge-01", FleetRelayClassRead))
+		assert.True(t, AuthorizeFleetRelayClass(opCtx, "edge-01", FleetRelayClassOperate))
+		assert.True(t, AuthorizeFleetRelayClass(opCtx, "edge-01", FleetRelayClassConsole))
+
+		roCtx := &testFleetScopeCtx{auth: sa, username: "ro-user"}
+		assert.False(t, AuthorizeFleetRelayClass(roCtx, "edge-01", FleetRelayClassRead))
+		assert.False(t, AuthorizeFleetRelayClass(roCtx, "edge-01", FleetRelayClassOperate))
+		assert.False(t, AuthorizeFleetRelayClass(roCtx, "edge-01", FleetRelayClassConsole))
+
+		adminCtx := &testFleetScopeCtx{auth: sa, username: "admin-user"}
+		assert.True(t, AuthorizeFleetRelayClass(adminCtx, "edge-01", FleetRelayClassRead))
+		assert.True(t, AuthorizeFleetRelayClass(adminCtx, "edge-01", FleetRelayClassOperate))
+		assert.True(t, AuthorizeFleetRelayClass(adminCtx, "edge-01", FleetRelayClassConsole))
+	})
+
+	t.Run("missing caller unknown class and unsupported authorizer", func(t *testing.T) {
+		t.Parallel()
+		var typedNil *testFleetScopeCtx
+		assert.False(t, AuthorizeFleetRelayClass(nil, "edge-01", FleetRelayClassRead))
+		assert.False(t, AuthorizeFleetRelayClass(typedNil, "edge-01", FleetRelayClassRead))
+		assert.False(t, AuthorizeFleetRelayClass(&testFleetScopeCtx{auth: sa, username: ""}, "edge-01", FleetRelayClassRead))
+
+		adminCtx := &testFleetScopeCtx{auth: sa, username: "admin-user"}
+		assert.False(t, AuthorizeFleetRelayClass(adminCtx, "edge-01", ""))
+		assert.False(t, AuthorizeFleetRelayClass(adminCtx, "edge-01", FleetRelayClass("bogus")))
+		assert.False(t, AuthorizeFleetRelayClass(adminCtx, "", FleetRelayClassRead))
+
+		unsupported := &unsupportedScopeAuthorizer{}
+		assert.False(t, AuthorizeFleetRelayClass(&testFleetScopeCtx{auth: unsupported, username: "admin-user"}, "edge-01", FleetRelayClassRead))
+		assert.Equal(t, 0, unsupported.calls)
+	})
+
+	t.Run("no authorizer installed allows known classes only", func(t *testing.T) {
+		t.Parallel()
+		openCtx := &testFleetScopeCtx{username: "operator"}
+		assert.True(t, AuthorizeFleetRelayClass(openCtx, "edge-01", FleetRelayClassRead))
+		assert.True(t, AuthorizeFleetRelayClass(openCtx, "edge-01", FleetRelayClassOperate))
+		assert.True(t, AuthorizeFleetRelayClass(openCtx, "edge-01", FleetRelayClassConsole))
+		assert.False(t, AuthorizeFleetRelayClass(openCtx, "edge-01", ""))
+		assert.False(t, AuthorizeFleetRelayClass(openCtx, "edge-01", FleetRelayClass("unknown")))
+		assert.False(t, AuthorizeFleetRelayClass(openCtx, "", FleetRelayClassRead))
+	})
+}
