@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc4760_peer_down_test.go::TestRFC4760PeerDownDeletesOnlyThatNeighborsRoutes",
     "unit-sha": "6752b7f7985f2085",
     "claim-sha": "d8e3d9147579256c",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib.go::handleStructuredState",
-    "producer-sha": "59fac541331988a0",
-    "break": "body of handleStructuredState replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib.go::applyPeerTransitionLocked",
+    "producer-sha": "69083c80a00a7be3",
+    "break": "line 2085: \"if peerRIB := r.bgpPeers[t.owner]; peerRIB != nil {\" -\u003e \"if peerRIB := r.bgpPeers[t.owner]; false \u0026\u0026 peerRIB != nil {\""
   },
   {
     "rid": "RFC4760-7-1",
