@@ -198,7 +198,7 @@ The deployment container runs on a scratch base. Features that require kernel ac
 | Feature | Requirement |
 |---------|-------------|
 | Interface configuration | `--cap-add NET_ADMIN` or `--privileged` |
-| VPP data plane | Not supported in containers. Outside containers, VPP works, but it is not supported in the first release ([VPP guide](vpp.md)) |
+| VPP data plane | Not supported in containers. Outside containers, VPP works with `--cap-add NET_ADMIN`, `--cap-add NET_RAW`, and `--ulimit memlock=-1` or `--cap-add IPC_LOCK` (`ze doctor` warns under `doctor-vpp-start-method` if `RLIMIT_MEMLOCK` is below 256 MiB without `CAP_IPC_LOCK`), but it is not supported in the first release ([VPP guide](vpp.md)) |
 | L2TP tunnels | `--cap-add NET_ADMIN` + host networking |
 | nftables / firewall | `--cap-add NET_ADMIN` + `--cap-add NET_RAW` |
 | Binding port 179 | Works by default (container runs as root) |

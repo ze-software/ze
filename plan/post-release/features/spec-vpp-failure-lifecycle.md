@@ -9,7 +9,7 @@
 | Release reason | Owner decision (2026-11-23) on how Ze manages VPP and reacts to its failure. Thomas answered choice 15 the same day: the spec stays post-release, against the review's reading that findings 1 to 4 and both journal rows are defects of the VPP backend the first release ships |
 | RFC gaps | RFC5880-6.8.15-1 |
 | Depends | `spec-iface-apply-on-device-appear` (a skeleton; its worker gates only the late-port part of phase 3: D-12, AC-40 and the absent-port case of AC-43). Landed: the VPP bundle, unit and polkit rule (`d0516d860f`, `fc360a17fd`, `50e53052b6`), the firewall apply before connect (`80215922c3`), the BGP local address lifecycle (`f2345f8fe3`, `30054e07d9`, `c5184ae13e`, `350d5f85e5`) |
-| Phase | 7/8 |
+| Phase | 8/8 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -1499,10 +1499,10 @@ real systemd or a real peer can show.
 | `TestAdoptedReplaysWithoutDump` | `internal/plugins/fib/vpp/register_test.go` | `vpp/adopted` replays, takes its mark from the retired writer, and sends neither `ip_route_v2_dump` nor `MplsRouteDump` | Done |
 | `TestMarkDumpIsADeclaredLongRead` | `internal/plugins/fib/vpp/routesource_test.go` | `markStale` opens and closes a long read around its dump | Done |
 | `TestRestartOpenCarriesFBitZero` | `internal/component/bgp/reactor/vpp_restart_fbit_test.go` | The OPEN after a VPP restart has the F bit 0 (AC-23) | Done |
-| `TestRecoveryDoctorReportsEachState` | `internal/component/vpp/doctor_recovery_test.go` | The check reports Lost, Withdrawn and the return, each with its fix | |
-| `TestOutsideUnitDoctorNamesProcessUnitAndFix` | `internal/component/vpp/doctor_recovery_test.go` | The report names the PID, cgroup, `ze-vpp@<release>.service`, and the fix (AC-16) | |
-| `TestNotOursDoctorNamesStartRecordAndFix` | `internal/component/vpp/doctor_recovery_test.go` | The report names `doctor-vpp-not-ours`, the PID, cgroup/unit when readable, that no matching `/run/ze-vpp` start record exists (or the manifest digest differs outside `ze-vpp@<other>.service`), that the backend does not run, and the fix (AC-18) | |
-| `TestPortAbsentDoctorNamesPort` | `internal/component/vpp/doctor_recovery_test.go` | The report names the port, its selector and since when (AC-40) | |
+| `TestRecoveryDoctorReportsEachState` | `internal/component/vpp/doctor_recovery_test.go` | The check reports Lost, Withdrawn and the return, each with its fix | Done |
+| `TestOutsideUnitDoctorNamesProcessUnitAndFix` | `internal/component/vpp/doctor_recovery_test.go` | The report names the PID, cgroup, `ze-vpp@<release>.service`, and the fix (AC-16) | Done |
+| `TestNotOursDoctorNamesStartRecordAndFix` | `internal/component/vpp/doctor_recovery_test.go` | The report names `doctor-vpp-not-ours`, the PID, cgroup/unit when readable, that no matching `/run/ze-vpp` start record exists (or the manifest digest differs outside `ze-vpp@<other>.service`), that the backend does not run, and the fix (AC-18) | Done |
+| `TestPortAbsentDoctorNamesPort` | `internal/component/vpp/doctor_recovery_test.go` | The report names the port, its selector and since when (AC-40) | Done |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -1532,7 +1532,7 @@ API connections and keeps its state, and it exits when told.
 | `vpp-loss-return` | `test/vpp/vpp-loss-return.ci` | After a deadline withdrawal the stub is allowed to start: the route returns with no command (AC-21) | Done |
 | `vpp-not-ours` | `test/vpp/vpp-not-ours.ci` | A second program that Ze does not know answers on the API socket: its request log holds no message that changes state, `ze doctor` reports `doctor-vpp-not-ours`, and Ze starts its own when the program exits (AC-18) | Done |
 | `vpp-port-after-api` | `test/vpp/vpp-port-after-api.ci` | The stub answers without a configured port and adds it later on a signal: the port's address and admin state reach the stub with no commit (AC-40) | Done |
-| `vpp-loss-doctor` | `test/vpp/vpp-loss-doctor.ci` | `ze doctor` during a recovery names the cause, the state and the next step | |
+| `vpp-loss-doctor` | `test/vpp/vpp-loss-doctor.ci` | `ze doctor` during a recovery names the cause, the state and the next step | Done |
 | `vpp-shutdown` (existing) | `test/vpp/vpp-shutdown.ci` | Ze stops and the stub it started is gone (AC-25, `exec`) | Done |
 | `vpp-event-subscription` | `test/plugin/vpp-event-subscription.ci` | A forked plugin subscribed to `vpp` receives `lost` and `adopted` with their payloads (AC-29) | Done |
 
@@ -1985,7 +1985,7 @@ all three landed.
 | 4 | Done | `internal/core/systemdunit` fresh uncached property queries, timespan parser, unit controls, and held-pidfd cgroup resolution; `internal/plugins/systemd/doctor.go` delegation; `internal/component/vpp/unit_restart.go` D-6 restart actions, `reset-failed`, `InvocationID` and `NRestarts` tracking, strict stop-before-start `ze-vpp@<other>.service` upgrade, AC-24 signal permission check, AC-25 leave-unit-running shutdown, and Linux A-15/A-4/A-5 proof (`TestStartRecordPidfdSurvivesExecAndMatchesPeer`); unit tests, 0-finding lint, and 12/12 VPP `.ci` tests passed on Linux |
 | 5 | Done | Validated A-6 for IKE (`internal/component/ike/dataplane/vpp_restored.go`, `vpp.go`, `vpp_policy.go`, `ike/engine/register.go`); wired unified `iface.FollowDataplaneRestored` (`vpp/reconnected` + `vpp/adopted`) across `firewall/vpp`, `traffic/vpp`, `static`, and `ike/dataplane`; registered `firewall-vpp` recovery-end condition (`checkFirewallVPPRecovery`) distinguishing unanswered applies from answered VPP refusals beside `LinkHold.HasPendingWaitingLinks(true)` (`TestLinkHoldHasPendingWaitingLinksRefusalVsWaiting`); extended `vpp-loss-restart` to verify interface, firewall, traffic control, named-table static, and IPsec dataplane reapply in the replacement stub |
 | 6 | Done | `Machine.ForwardingPlaneReset()` in `internal/component/bfd/session/fsm.go`, `(*Loop).ForwardingPlaneReset` in `internal/component/bfd/engine/engine.go`, `startVPPWatcher`/`handleVPPReconnected`/`defaultIsVPPBacked` subscribed strictly to `vpp/reconnected` (never `vpp/adopted`) in `internal/component/bfd/bfd.go`, `TestBoundLoopReopensOnRecreatedDevice`, `TestRestartOpenCarriesFBitZero` (AC-23), closed `RFC5880-6.8.15-1` gap in `standards/rfc/short/rfc5880.md` with mutant discrimination record `standards/rfc/discrimination/rfc5880/RFC5880-6.8.15-1.json`, and updated `docs/architecture/bfd.md` and `docs/guide/bfd.md` |
-| 7 | Partly landed | `vpp-unit` (`unit_doctor.go`) owns existing `doctor-vpp-outside-unit` and `doctor-vpp-not-ours`. Left: the three new checks in `doctor_recovery.go`, the `vpp-recovery` source, PID/cgroup and D-5 wording on `vpp-unit`, the metrics and the pages |
+| 7 | Done | `vpp-recovery`, `vpp-start-method`, and `vpp-port-absent` registered in `doctor_recovery.go` and `register_doctor_codes.go`, `vpp-unit` extended with PID, cgroup/unit, and D-5 wording in `process_identity.go`, Prometheus lifecycle metrics in `lifecycle_metrics.go`, unit tests in `doctor_recovery_test.go`, `test/vpp/vpp-loss-doctor.ci`, and Phase 7 documentation updated across guide, architecture, reference, and digest pages |
 | 8 | Missing | All of it |
 
 1. **Phase: Wiring (MANDATORY FIRST)** -- `external` is gone, `show vpp` reports the detected start method, and the new `vpp` events exist end to end, as stubs

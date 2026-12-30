@@ -410,32 +410,37 @@ func removeVPPBundleRuntime() error {
 }
 
 func vppBundleDoctorSettings(ctx diagnostic.DoctorCheckContext) (bool, error) {
+	_, enabled, err := vppDoctorSettings(ctx)
+	return enabled, err
+}
+
+func vppDoctorSettings(ctx diagnostic.DoctorCheckContext) (*VPPSettings, bool, error) {
 	if ctx.Tree == nil {
-		return false, nil
+		return nil, false, nil
 	}
 	tree, ok := ctx.Tree.(*config.Tree)
 	if !ok {
-		return false, fmt.Errorf("unexpected doctor config tree type %T", ctx.Tree)
+		return nil, false, fmt.Errorf("unexpected doctor config tree type %T", ctx.Tree)
 	}
 	if tree == nil {
-		return false, nil
+		return nil, false, nil
 	}
 	vppNode := tree.GetContainer(componentVPP)
 	if vppNode == nil {
-		return false, nil
+		return nil, false, nil
 	}
 	data, err := json.Marshal(vppNode.ToPluginMap())
 	if err != nil {
-		return false, fmt.Errorf("encode vpp config: %w", err)
+		return nil, false, fmt.Errorf("encode vpp config: %w", err)
 	}
 	settings, err := ParseSettings(data)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	if !settings.Enabled {
-		return false, nil
+		return settings, false, nil
 	}
-	return true, nil
+	return settings, true, nil
 }
 
 func vppBundleDoctorCheck() diagnostic.DoctorCheck {

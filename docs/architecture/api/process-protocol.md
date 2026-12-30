@@ -5589,6 +5589,31 @@ there is no completion response when a provider is absent.
 <!-- source: internal/plugins/iface/netlink/monitor_instance_linux.go -- emitAddr, followLink -->
 <!-- source: internal/plugins/iface/vpp/monitor.go -- addrEventPayload, seedAddresses, replayAddresses -->
 
+### VPP lifecycle events
+
+The `vpp` namespace publishes the managed VPP supervision lifecycle on the
+EventBus for in-process components and forked plugin endpoints (declared via
+`events.RegisterNamespace` and `vppSends()`):
+
+| Event | When published | JSON payload |
+|-------|----------------|--------------|
+| `vpp/connected` | First VPP API, runtime stats, and plugin-compatibility readiness of the daemon's life | `{}` (empty) |
+| `vpp/disconnected` | Published readiness retired on loss, planned restart, or shutdown | `{}` (empty) |
+| `vpp/reconnected` | First readiness of a replacement VPP process after loss or planned restart | `{}` (empty) |
+| `vpp/lost` | Declared VPP API or process loss before `vpp/disconnected` and before adoption or restart | `{"cause": "alive-test"\|"transport"\|"process-exit", "outside-unit": <bool>}` (`LostPayload`) |
+| `vpp/adopted` | Same pidfd-proven VPP process reconnected and verified within `vpp.recovery.verify-time` (owners reconcile in background without route dump) | `{}` (empty) |
+| `vpp/withdrawn` | Recovery exceeded `vpp.recovery.deadline` or `vpp.recovery.crash-loop.count` | `{"reason": "recovery-deadline"\|"crash-loop", "restarts": <int>}` (`WithdrawnPayload`) |
+| `vpp/recovered` | First ready state after a withdrawal (and after any crash-loop stability hold) | `{}` (empty) |
+
+During form (2) recovery, `fib-vpp` also awaits `system-rib/replay-complete`
+carrying its targeted replay token over `route-view-publish` (documented under
+[System routing views](#system-routing-views)) and drains its write batcher
+before marking FIB replay complete.
+<!-- source: internal/core/vpp/events/events.go -- Namespace, LostPayload, WithdrawnPayload -->
+<!-- source: internal/component/vpp/register.go -- vppSends, init -->
+<!-- source: internal/component/vpp/lifecycle.go -- VPPManager.runLifecycleWithOps -->
+<!-- test: internal/component/vpp/lifecycle_test.go TestSilenceForAliveTimeDeclaresLoss, TestFormOneAdoptsSameProcess -->
+
 ### Export filter definition change
 
 A filter plugin whose export filter definitions can change in its own config

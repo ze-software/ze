@@ -424,7 +424,10 @@ host-tuning and DPDK readiness checks in `post-config`, and its
 | Check | Reports | Codes |
 |-------|---------|-------|
 | `vpp-bundle` | missing VPP runtime bundle in Ze folder, identity mismatch, altered/unlisted/missing file checksums, or unpack disk-space / read-only write errors | `doctor-vpp-bundle-missing`, `doctor-vpp-bundle-mismatch`, `doctor-vpp-bundle-damaged`, `doctor-vpp-files-write` |
-| `vpp-unit` | missing `ze-vpp@.service` template unit, missing polkit rule or polkit `< 0.106` unit control, Ze VPP running outside `ze-vpp@<release>.service`, or foreign VPP on Ze API socket | `doctor-vpp-unit-missing`, `doctor-vpp-unit-control`, `doctor-vpp-outside-unit`, `doctor-vpp-not-ours` |
+| `vpp-unit` | missing `ze-vpp@.service` template unit, missing polkit rule or polkit `< 0.106` unit control, Ze VPP running outside `ze-vpp@<release>.service` (with PID, cgroup/unit, start-record/manifest match, and restart fix), or foreign VPP on Ze API socket (with PID, socket path, cgroup/unit, start-record/digest status, D-5 refusal to program/signal, and fix; never reads `/proc/<pid>/exe`) | `doctor-vpp-unit-missing`, `doctor-vpp-unit-control`, `doctor-vpp-outside-unit`, `doctor-vpp-not-ours` |
+| `vpp-start-method` | detected start-method prerequisites (`CAP_NET_ADMIN`/`CAP_NET_RAW` or `RLIMIT_MEMLOCK < 256 MiB` without `CAP_IPC_LOCK` under `exec`; `ze-vpp@<release>.service` `User=` mismatch or signal-0 pidfd failure, `RestartUSec > vpp.recovery.deadline`, or `ze.service` `Requires=`/`BindsTo=`/`PartOf=` coupling under `systemd`), deferring unit/polkit faults to `vpp-unit` | `doctor-vpp-start-method` |
+| `vpp-recovery` | active failure recovery (loss cause, since when, D-4 state, next step), withdrawal (`recovery-deadline` or `crash-loop`, restarts inside window, next attempt), or remaining crash-loop stability wait on return (`runtime`) | `doctor-vpp-recovery` |
+| `vpp-port-absent` | configured Ethernet port (identified by `os-name` or `match mac`) absent in VPP and since when; Ze binds and brings it up when it appears (`runtime`) | `doctor-vpp-port-absent` |
 | `vpp-hugepages` | missing, clamped, or insufficient boot-time hugepage reservations (per-node on multi-socket systems, global on single-node systems) | `doctor-vpp-hugepages` |
 | `vpp-cpu-isolation` | VPP workers pinned to unisolated CPUs, unknown isolation, or zero CPUs left for Linux | `doctor-vpp-cpu-isolation` |
 | `vpp-numa-alignment` | DPDK PCI NICs and VPP workers spanning different NUMA nodes, or active `kernel.numa_balancing` on multi-node hosts | `doctor-vpp-numa-alignment` |
@@ -442,7 +445,10 @@ verifier refusals to `config-host-backend` so `ze doctor` agrees with
 <!-- source: internal/component/vpp/doctor_numa_linux.go -- vppNUMAAlignmentDoctorCheck -->
 <!-- source: internal/component/vpp/doctor_smt_linux.go -- vppSMTSiblingsDoctorCheck -->
 <!-- source: internal/component/vpp/doctor_queue_linux.go -- vppDPDKQueuesDoctorCheck -->
+<!-- source: internal/component/vpp/doctor_recovery.go -- vppRecoveryDoctorCheck, vppStartMethodDoctorCheck, vppPortAbsentDoctorCheck -->
+<!-- source: internal/component/vpp/process_identity.go -- formatOutsideUnitDiagnostic, formatNotOursDiagnostic -->
 <!-- test: internal/component/vpp/doctor_codes_test.go TestEveryNewCodeIsDeclared -->
+<!-- test: internal/component/vpp/doctor_recovery_test.go TestRecoveryDoctorReportsEachState, TestOutsideUnitDoctorNamesProcessUnitAndFix, TestNotOursDoctorNamesStartRecordAndFix, TestPortAbsentDoctorNamesPort, TestStartMethodDoctorChecks -->
 
 What each finding means, and the stale-label sweep behind the
 `doctor-fib-vpp-mpls-stale-label` code, are in

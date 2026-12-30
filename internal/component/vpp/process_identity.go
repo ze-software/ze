@@ -14,6 +14,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/systemdunit"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 type peerIdentityVerdict uint8
@@ -34,7 +35,6 @@ type peerIdentityClassification struct {
 }
 
 var (
-	classifyUnitPeerFn     = classifyUnitPeer
 	classifyPeerIdentityFn = classifyPeerIdentity
 	peerInUnitFn           = defaultPeerInSystemdUnit
 	peerOtherReleaseUnitFn = defaultPeerInOtherReleaseUnit
@@ -73,11 +73,6 @@ func (c *Connector) currentPeerWitness() (*processWitness, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.processForGenerationLocked(c.generation)
-}
-
-func classifyUnitPeer(peer *processWitness, startRecordPath, expectedManifestSHA256, expectedUnit string) (peerIdentityVerdict, StartRecord, error) {
-	classification, err := classifyPeerIdentity(peer, startRecordPath, expectedManifestSHA256, expectedUnit)
-	return classification.verdict, classification.record, err
 }
 
 func classifyPeerIdentity(peer *processWitness, startRecordPath, expectedManifestSHA256, expectedUnit string) (peerIdentityClassification, error) {
@@ -196,6 +191,115 @@ func terminateWitnessByPidfd(w *processWitness) error {
 	return terminatePeerDescriptor(w.descriptor)
 }
 
+func appendPeerCgroupOrUnit(tb *textbuf.Buffer, c peerIdentityClassification) {
+	if c.otherUnit != "" {
+		tb.Str(", unit ").Str(c.otherUnit)
+		if c.cgroup != "" {
+			tb.Str(" (cgroup ").Str(c.cgroup).Byte(')')
+		}
+		return
+	}
+	if c.cgroup == "" {
+		return
+	}
+	tb.Str(", cgroup ").Str(c.cgroup)
+	if unit, ok := systemdunit.UnitFromCgroupPath(c.cgroup); ok && unit != "" {
+		tb.Str(" (unit ").Str(unit).Byte(')')
+	}
+}
+
+func formatOutsideUnitDiagnostic(c peerIdentityClassification, unitName, apiSocket string, cause error) (msg, fix string, detail map[string]any) {
+	var tb textbuf.Buffer
+	tb.Str("Ze's VPP process")
+	if c.pid > 0 {
+		tb.Str(" (PID ").Int(int64(c.pid)).Byte(')')
+	}
+	if strings.TrimSpace(apiSocket) != "" {
+		tb.Str(" on ").Str(apiSocket)
+	}
+	tb.Str(" matches Ze's start-record and bundle manifest digest")
+	appendPeerCgroupOrUnit(&tb, c)
+	tb.Str(", outside expected unit ").Str(unitName).
+		Str("; its running configuration may be out of date, and Ze uses it while healthy and will terminate it via retained pidfd on failure to start ").
+		Str(unitName)
+
+	fix = "sudo systemctl restart " + unitName
+	errDetail := ""
+	if cause != nil {
+		errDetail = cause.Error()
+	}
+	detail = map[string]any{
+		reportDetailErrorKey: errDetail,
+		"unit":               unitName,
+	}
+	if c.pid > 0 {
+		detail["pid"] = c.pid
+	}
+	if c.cgroup != "" {
+		detail["cgroup"] = c.cgroup
+	}
+	return tb.String(), fix, detail
+}
+
+func formatNotOursDiagnostic(c peerIdentityClassification, apiSocket, startRecordPath, unitName string, cause error) (msg, fix string, detail map[string]any) {
+	var tb textbuf.Buffer
+	tb.Str(vppNotOursTitle)
+	if c.pid > 0 {
+		tb.Str(" (PID ").Int(int64(c.pid)).Byte(')')
+	}
+	if strings.TrimSpace(apiSocket) != "" {
+		tb.Str(" on ").Str(apiSocket)
+	}
+	appendPeerCgroupOrUnit(&tb, c)
+	if strings.TrimSpace(startRecordPath) != "" {
+		tb.Str(", start-record ").Str(startRecordPath)
+		if c.record.ManifestSHA256 == "" {
+			tb.Str(" unavailable or mismatched")
+		} else {
+			tb.Str(" (manifest digest ").Str(c.record.ManifestSHA256).Byte(')')
+		}
+	}
+	tb.Str("; the VPP backend is paused and Ze never programs or signals a foreign VPP")
+
+	var fixBuf textbuf.Buffer
+	if unit, ok := systemdunit.UnitFromCgroupPath(c.cgroup); ok && unit != "" {
+		fixBuf.Str("sudo systemctl stop ").Str(unit)
+		if strings.TrimSpace(unitName) != "" {
+			fixBuf.Str(" && sudo systemctl restart ").Str(unitName)
+		}
+	} else {
+		fixBuf.Str("Stop the foreign VPP process")
+		if c.pid > 0 {
+			fixBuf.Str(" (PID ").Int(int64(c.pid)).Byte(')')
+		}
+		if strings.TrimSpace(apiSocket) != "" {
+			fixBuf.Str(" listening on ").Str(apiSocket)
+		}
+		if strings.TrimSpace(unitName) != "" {
+			fixBuf.Str(" and restart ").Str(unitName)
+		}
+	}
+
+	errDetail := ""
+	if cause != nil {
+		errDetail = cause.Error()
+	}
+	detail = map[string]any{
+		reportDetailErrorKey: errDetail,
+		"socket":             apiSocket,
+	}
+	if c.pid > 0 {
+		detail["pid"] = c.pid
+	}
+	if c.cgroup != "" {
+		detail["cgroup"] = c.cgroup
+	}
+	if strings.TrimSpace(startRecordPath) != "" {
+		detail["start-record"] = startRecordPath
+	}
+	return tb.String(), fixBuf.String(), detail
+}
+
 func (m *VPPManager) effectiveStartRecordPath() string {
 	if strings.TrimSpace(m.startRecordPath) != "" {
 		return m.startRecordPath
@@ -246,19 +350,13 @@ func (m *VPPManager) runOnceSystemdUnit(ctx context.Context) error {
 		return err
 	}
 
-	verdict, _, classifyErr := classifyUnitPeerFn(peer, m.effectiveStartRecordPath(), m.manifestSHA256, m.unitName)
-	switch verdict {
+	classification, classifyErr := classifyPeerIdentityFn(peer, m.effectiveStartRecordPath(), m.manifestSHA256, m.unitName)
+	switch classification.verdict {
 	case peerIdentityNotOurs:
-		msg := vppNotOursTitle
-		fix := "Stop the foreign VPP listening on " + m.settings.APISocket + " and restart " + m.unitName
-		errDetail := ""
-		if classifyErr != nil {
-			errDetail = classifyErr.Error()
-		}
-		report.RaiseWarningFix(processReportSource, doctorVPPNotOursCode, componentVPP,
-			msg, fix, map[string]any{reportDetailErrorKey: errDetail})
+		msg, fix, detail := formatNotOursDiagnostic(classification, m.settings.APISocket, m.effectiveStartRecordPath(), m.unitName, classifyErr)
+		report.RaiseWarningFix(processReportSource, doctorVPPNotOursCode, componentVPP, msg, fix, detail)
 		lg.Warn("vpp: refusing foreign VPP on API socket",
-			"code", doctorVPPNotOursCode, "fix", fix, "socket", m.settings.APISocket, "error", classifyErr)
+			"code", doctorVPPNotOursCode, "fix", fix, "socket", m.settings.APISocket, "pid", classification.pid, "error", classifyErr)
 		m.connector.Close()
 		return &bundleRefusalError{
 			Code:    doctorVPPNotOursCode,
@@ -267,16 +365,10 @@ func (m *VPPManager) runOnceSystemdUnit(ctx context.Context) error {
 			Cause:   classifyErr,
 		}
 	case peerIdentityOutsideUnit:
-		msg := "Ze's VPP process is running outside " + m.unitName
-		fix := "Restart VPP through systemd: sudo systemctl restart " + m.unitName
-		errDetail := ""
-		if classifyErr != nil {
-			errDetail = classifyErr.Error()
-		}
-		report.RaiseWarningFix(processReportSource, doctorVPPOutsideUnitCode, componentVPP,
-			msg, fix, map[string]any{reportDetailErrorKey: errDetail})
+		msg, fix, detail := formatOutsideUnitDiagnostic(classification, m.unitName, m.settings.APISocket, classifyErr)
+		report.RaiseWarningFix(processReportSource, doctorVPPOutsideUnitCode, componentVPP, msg, fix, detail)
 		lg.Warn("vpp: Ze VPP running outside expected systemd unit, using until failure",
-			"code", doctorVPPOutsideUnitCode, "fix", fix, "unit", m.unitName)
+			"code", doctorVPPOutsideUnitCode, "fix", fix, "unit", m.unitName, "pid", classification.pid, "cgroup", classification.cgroup)
 	case peerIdentityInUnit, peerIdentityOtherRelease:
 		report.ClearWarning(processReportSource, doctorVPPNotOursCode, componentVPP)
 		report.ClearWarning(processReportSource, doctorVPPOutsideUnitCode, componentVPP)
@@ -285,6 +377,7 @@ func (m *VPPManager) runOnceSystemdUnit(ctx context.Context) error {
 		report.ClearWarning(processReportSource, doctorVPPOutsideUnitCode, componentVPP)
 	}
 
+	verdict := classification.verdict
 	lg.Info("vpp: GoVPP connected", "socket", m.settings.APISocket, "unit", m.unitName)
 	owned, err := m.connector.bindUnitProcess(ctx, peer.identity)
 	if err != nil {

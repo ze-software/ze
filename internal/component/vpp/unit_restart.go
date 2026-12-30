@@ -21,6 +21,7 @@ const (
 	maxSyncedNRestartExtra = 1000
 	unitStateInactive      = "inactive"
 	unitStateFailed        = "failed"
+	unitLoadStateLoaded    = "loaded"
 )
 
 var (
@@ -245,7 +246,10 @@ func (m *VPPManager) syncSystemdUnitRestarts(now time.Time, window time.Duration
 	if err != nil {
 		return
 	}
-	m.unitTracker.syncUnseenRestarts(props, now, window, restarts)
+	added := m.unitTracker.syncUnseenRestarts(props, now, window, restarts)
+	for range added {
+		recordVPPRestartMetric(string(StartMethodSystemd), vppStarterSystemd)
+	}
 }
 
 func (m *VPPManager) prepareSystemdUnitForConnect(ctx context.Context, isRestart bool, prevInv string) (bool, error) {
@@ -266,7 +270,10 @@ func (m *VPPManager) prepareSystemdUnitForConnect(ctx context.Context, isRestart
 		}
 		if isRestart && m.unitTracker != nil && m.history != nil {
 			window := timingFromRecovery(m.settings.Recovery).crashLoopWindow
-			m.unitTracker.syncUnseenRestarts(props, time.Now(), window, &m.history.restarts)
+			added := m.unitTracker.syncUnseenRestarts(props, time.Now(), window, &m.history.restarts)
+			for range added {
+				recordVPPRestartMetric(string(StartMethodSystemd), vppStarterSystemd)
+			}
 		}
 
 		action, err := decideUnitRestartAction(props, prevInv)
@@ -280,8 +287,14 @@ func (m *VPPManager) prepareSystemdUnitForConnect(ctx context.Context, isRestart
 
 		switch action {
 		case unitActionConnect:
+			if isRestart {
+				recordVPPRestartMetric(string(StartMethodSystemd), vppStarterSystemd)
+			}
 			return false, nil
 		case unitActionStart:
+			if isRestart {
+				recordVPPRestartMetric(string(StartMethodSystemd), vppStarterZe)
+			}
 			if err := startVPPUnitFn(ctx, m.unitName); err != nil {
 				return false, opererr.Wrap(err,
 					"start VPP systemd unit "+m.unitName,
@@ -291,6 +304,9 @@ func (m *VPPManager) prepareSystemdUnitForConnect(ctx context.Context, isRestart
 			}
 			return true, nil
 		case unitActionResetAndStart:
+			if isRestart {
+				recordVPPRestartMetric(string(StartMethodSystemd), vppStarterZe)
+			}
 			if err := resetVPPUnitFn(ctx, m.unitName); err != nil {
 				return false, opererr.Wrap(err,
 					"reset failed VPP systemd unit "+m.unitName,
@@ -414,7 +430,7 @@ func checkVPPUnitSignalPermissionForCommit(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
-	if strings.TrimSpace(loadState) != "loaded" {
+	if strings.TrimSpace(loadState) != unitLoadStateLoaded {
 		return nil
 	}
 	unitUser, ok := props.User()

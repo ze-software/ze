@@ -1231,6 +1231,26 @@ func (b *vppBackendImpl) SetPortBindingState(bound []string, absent []iface.Abse
 	portRecoveryTracker.absent = slices.Clone(absent)
 	portRecoveryTracker.mu.Unlock()
 
+	absentStatuses := make([]vppcomp.AbsentPortStatus, 0, len(absent))
+	for i := range absent {
+		spec := absent[i]
+		var sel textbuf.Buffer
+		if spec.OSName != "" {
+			sel.Str("os-name ").Str(spec.OSName)
+		}
+		if spec.MatchMAC != "" {
+			if sel.Len() > 0 {
+				sel.Str(", ")
+			}
+			sel.Str("match mac ").Str(spec.MatchMAC)
+		}
+		absentStatuses = append(absentStatuses, vppcomp.AbsentPortStatus{
+			Name:     spec.Name,
+			Selector: sel.String(),
+		})
+	}
+	vppcomp.SetAbsentPorts(absentStatuses)
+
 	b.lateMu.Lock()
 	b.absentPorts = slices.Clone(absent)
 	if len(absent) > 0 {

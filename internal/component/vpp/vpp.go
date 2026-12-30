@@ -918,6 +918,18 @@ func (m *VPPManager) emitEvent(eventType string) {
 }
 
 func (m *VPPManager) emitEventPayload(eventType string, payload any) {
+	switch eventType {
+	case vppevents.EventLost:
+		if p, ok := payload.(vppevents.LostPayload); ok {
+			recordVPPLossMetric(p.Cause)
+		}
+	case vppevents.EventAdopted:
+		recordVPPAdoptionMetric()
+	case vppevents.EventWithdrawn:
+		if p, ok := payload.(vppevents.WithdrawnPayload); ok {
+			recordVPPWithdrawalMetric(p.Reason)
+		}
+	}
 	eb := getEventBus()
 	if eb == nil {
 		return

@@ -1,0 +1,22 @@
+# Test: show doctor reports VPP failure recovery state (cause, D-4 state, next step) and clears it after recovery.
+#
+# Question: when a live Ze daemon loses VPP communication (SIGSTOP -> alive-test), does
+#           `show doctor` report `doctor-vpp-recovery` with the loss cause, D-4 state,
+#           and next step, and clear it once VPP resumes and is adopted?
+# Why a unit test cannot decide it: unit tests inspect `vppRecoveryDoctorCheck()` against
+#           a synthetic struct; only a live daemon running `ze cli -c "show doctor"` over
+#           SSH during real `VPPManager` recovery proves end-to-end report-bus wiring,
+#           runtime check formatting, and automatic clear after adoption.
+#
+# VALIDATES: spec-vpp-failure-lifecycle D-10 -- doctor-vpp-recovery live output and clear.
+# PREVENTS:  stale or empty `ze doctor` output while VPP failure recovery is active.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-loss-doctor --ssh-port=$PORT:timeout=80s
+expect=exit:code=0
+expect=stderr:pattern=OK: show doctor reported doctor-vpp-recovery with cause, state, and next step during loss and cleared it after recovery
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

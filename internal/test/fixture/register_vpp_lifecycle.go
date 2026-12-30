@@ -34,6 +34,7 @@ func init() {
 	Register("vpp/vpp-not-ours", vppNotOursDriver)
 	Register("vpp/vpp-loss-withdraw", vppLossWithdrawDriver)
 	Register("vpp/vpp-port-after-api", vppPortAfterAPIDriver)
+	Register("vpp/vpp-loss-doctor", vppLossDoctorDriver)
 }
 
 func readStubPID(pidFile string) (int, error) {
@@ -1126,4 +1127,90 @@ func vppPortAfterAPIDriver(ctx context.Context, args []string) error {
 		return errors.New("stub log missing admin-up sw_interface_set_flags for late port")
 	}
 	return importSay("late port appearing after VPP API readiness received address and admin-up without commit")
+}
+
+// vppLossDoctorDriver proves D-10 end-to-end: during an alive-test loss in recovery,
+// live `show doctor` reports doctor-vpp-recovery with loss cause, D-4 state, and
+// next step, and clears the finding once form (1) recovery finishes.
+func vppLossDoctorDriver(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("vpp/vpp-loss-doctor", flag.ContinueOnError)
+	sshPort := fs.Int("ssh-port", 0, "daemon SSH port for show doctor queries")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *sshPort == 0 {
+		return errors.New("vpp/vpp-loss-doctor requires --ssh-port")
+	}
+
+	dir, socket, stubLog, err := vppWorkPaths("vpp-loss-doctor-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir) //nolint:errcheck // fixture scratch cleanup
+
+	bundle, err := installVPPStubBundle(dir, socket, "", stubLog, 90, false)
+	if err != nil {
+		return err
+	}
+	defer bundle.stopRunningStub(false)
+
+	eventLog := filepath.Join(dir, "vpp-events.jsonl")
+	readyFile := filepath.Join(dir, "ready")
+	obsReady := filepath.Join(dir, "obs.ready")
+	cfg := buildVPPLifecycleConfig(*sshPort, socket, eventLog, obsReady,
+		"recovery { alive-time 2; verify-time 20; deadline 40; long-read-time 20; }",
+		"interface { backend vpp; dummy vpp-doc0 { unit 0 { ipv4 { address [ 10.77.0.1/24 ]; } } } }\n")
+
+	ze, pid1, err := startObservedVPPZe(ctx, dir, bundle, cfg, readyFile, obsReady)
+	if err != nil {
+		return err
+	}
+	defer stopVPPZeAndBundle(ze, bundle)
+	defer func() { _ = syscall.Kill(pid1, syscall.SIGCONT) }()
+
+	cliEnv, err := vppInitSSHCLI(ctx, dir, *sshPort)
+	if err != nil {
+		return err
+	}
+
+	// Freeze the VPP stub with SIGSTOP so alive-time expires and recovery enters verifying.
+	if err := syscall.Kill(pid1, syscall.SIGSTOP); err != nil {
+		return fmt.Errorf("SIGSTOP stub %d: %w", pid1, err)
+	}
+
+	var records []vppEventRecord
+	if !Poll(ctx, WaitAttempts(45, 200*time.Millisecond, 100), 200*time.Millisecond, func() bool {
+		var readErr error
+		records, readErr = readVPPEventRecords(eventLog)
+		if readErr != nil {
+			return false
+		}
+		return countVPPEvent(records, vppevents.EventLost) >= 1
+	}) {
+		return fmt.Errorf("timed out waiting for vpp/lost (saw=%+v, ze=%s)", records, ze.output.String())
+	}
+
+	if err := vppPollDoctorContains(ctx, cliEnv,
+		[]string{"doctor-vpp-recovery", vppevents.LossCauseAliveTest, "verifying", "next step:"}, nil); err != nil {
+		return fmt.Errorf("show doctor did not report recovery details during loss: %w", err)
+	}
+
+	if err := syscall.Kill(pid1, syscall.SIGCONT); err != nil {
+		return fmt.Errorf("SIGCONT stub %d: %w", pid1, err)
+	}
+	if !Poll(ctx, WaitAttempts(60, 200*time.Millisecond, 120), 200*time.Millisecond, func() bool {
+		var readErr error
+		records, readErr = readVPPEventRecords(eventLog)
+		if readErr != nil {
+			return false
+		}
+		return countVPPEvent(records, vppevents.EventAdopted) >= 1
+	}) {
+		return fmt.Errorf("timed out waiting for vpp/adopted after SIGCONT (saw=%+v, ze=%s)", records, ze.output.String())
+	}
+
+	if err := vppPollDoctorContains(ctx, cliEnv, nil, []string{"doctor-vpp-recovery"}); err != nil {
+		return fmt.Errorf("doctor-vpp-recovery remained active after recovery: %w", err)
+	}
+	return importSay("show doctor reported doctor-vpp-recovery with cause, state, and next step during loss and cleared it after recovery")
 }

@@ -617,24 +617,20 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 	classification, classifyErr := classifyPeerIdentityFn(peer, m.effectiveStartRecordPath(), m.manifestSHA256, m.unitName)
 	switch classification.verdict {
 	case peerIdentityNotOurs:
+		msg, fix, _ := formatNotOursDiagnostic(classification, m.settings.APISocket, m.effectiveStartRecordPath(), m.unitName, classifyErr)
 		m.connector.Close()
 		return nil, &bundleRefusalError{
 			Code:    doctorVPPNotOursCode,
-			Message: vppNotOursTitle,
-			Fix:     "Stop the foreign VPP listening on " + m.settings.APISocket + " and restart " + m.unitName,
+			Message: msg,
+			Fix:     fix,
 			Cause:   classifyErr,
 		}
 	case peerIdentityOutsideUnit:
 		if m.unitTracker != nil {
 			m.unitTracker.clearInvocationID()
 		}
-		msg := "Ze's VPP process is running outside " + m.unitName
-		fix := "Restart VPP through systemd: sudo systemctl restart " + m.unitName
-		detail := ""
-		if classifyErr != nil {
-			detail = classifyErr.Error()
-		}
-		report.RaiseWarningFix(processReportSource, doctorVPPOutsideUnitCode, componentVPP, msg, fix, map[string]any{reportDetailErrorKey: detail})
+		msg, fix, detail := formatOutsideUnitDiagnostic(classification, m.unitName, m.settings.APISocket, classifyErr)
+		report.RaiseWarningFix(processReportSource, doctorVPPOutsideUnitCode, componentVPP, msg, fix, detail)
 	case peerIdentityInUnit, peerIdentityOtherRelease:
 		if classification.verdict == peerIdentityInUnit && m.unitTracker != nil {
 			qCtx, qCancel := context.WithTimeout(ctx, unitQueryTimeout)
@@ -905,6 +901,7 @@ func (m *VPPManager) stopAndCleanupActive(ctx context.Context, active *activeVPP
 		}
 		active.lease = nil
 	}
+	setActiveVPPLease(nil)
 	if active.child != nil {
 		if err := active.child.release(); err != nil {
 			cleanupErr = errors.Join(cleanupErr, nativeCleanupError{cause: err})
@@ -971,16 +968,40 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 	lg := logger()
 	history := m.history
 
+	defer clearRecoveryDoctorStatus()
+	defer clearVPPLifecycleState()
+	defer setActiveVPPLease(nil)
+
 	var (
-		withdrawn        bool
-		withdrawReason   string
-		recoveryDeadline time.Time
-		active           *activeVPPInstance
-		lastLoss         lossObservation
+		withdrawn           bool
+		withdrawReason      string
+		recoveryDeadline    time.Time
+		lossSince           time.Time
+		recoveryNextAttempt time.Time
+		active              *activeVPPInstance
+		lastLoss            lossObservation
 	)
 
 	setState := func(next LifecycleState, attrs ...any) {
 		history.logs.transition(lg, next, attrs...)
+		recordVPPLifecycleState(next)
+		now := ops.now()
+		var stabilityDue time.Time
+		if next == LifecycleStabilizing {
+			stabilityDue = history.returnWait.stabilityDue
+		}
+		setRecoveryDoctorStatus(recoveryDoctorStatus{
+			state:            next,
+			lossCause:        lastLoss.cause,
+			since:            lossSince,
+			nextStep:         lifecycleDoctorNextStep(next),
+			withdrawn:        withdrawn,
+			withdrawReason:   withdrawReason,
+			restartsInWindow: history.restarts.count(now, timing.crashLoopWindow),
+			crashLoopWindow:  timing.crashLoopWindow,
+			nextAttempt:      recoveryNextAttempt,
+			stabilityDue:     stabilityDue,
+		})
 	}
 
 	cleanupOnExit := func() error {
@@ -1035,10 +1056,8 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 				case peerIdentityNotOurs:
 					// B-3 / AC-18 / AC-34: report doctor-vpp-not-ours, notify non-fatally at boot so daemon lives,
 					// never program or signal it, and wait until its retained pidfd proves exit.
-					report.RaiseWarningFix(processReportSource, doctorVPPNotOursCode, componentVPP,
-						vppNotOursTitle,
-						"Stop the foreign process on "+m.settings.APISocket,
-						map[string]any{reportDetailErrorKey: errString(probeErr)})
+					msg, fix, detail := formatNotOursDiagnostic(probe.classification, m.settings.APISocket, m.effectiveStartRecordPath(), m.unitName, probeErr)
+					report.RaiseWarningFix(processReportSource, doctorVPPNotOursCode, componentVPP, msg, fix, detail)
 					if probe.cleanup != nil {
 						probe.cleanup()
 					}
@@ -1114,6 +1133,9 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 			}
 			continue
 		}
+		if active != nil {
+			setActiveVPPLease(active.lease)
+		}
 		break
 	}
 
@@ -1139,8 +1161,8 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 
 		if withdrawn {
 			if withdrawReason == vppevents.WithdrawReasonCrashLoop {
-				setState(LifecycleStabilizing)
 				waitDur := history.returnWait.startStabilizing(ops.now(), timing)
+				setState(LifecycleStabilizing, "wait", waitDur)
 				obs := waitActiveOrStability(ctx, ops, active, waitDur)
 				if obs.canceled {
 					return cleanupOnExit()
@@ -1156,6 +1178,8 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 			m.emitEvent(vppevents.EventRecovered)
 		}
 
+		lossSince = time.Time{}
+		recoveryNextAttempt = time.Time{}
 		setState(LifecycleReady)
 		history.logs.recordRecovered(lg, "vpp: dataplane ready")
 
@@ -1170,6 +1194,8 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 
 	handleLoss:
 		lossAt := ops.now()
+		lossSince = lossAt
+		recoveryNextAttempt = time.Time{}
 		if !lastLoss.exited && hasActiveExited(active) {
 			lastLoss.exited = true
 			lastLoss.cause = vppevents.LossCauseProcessExit
@@ -1198,6 +1224,9 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 				return cleanupOnExit()
 			}
 			if adopted {
+				if active != nil {
+					setActiveVPPLease(active.lease)
+				}
 				history.logs.recordRecovered(lg, "vpp: adopted same process without restart")
 				needsReconfigure = false
 				continue
@@ -1228,7 +1257,7 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 
 		// Step 2c: Restarting / Backoff loop until a new VPP process starts and becomes API-ready.
 		var restartErr error
-		active, restartErr = m.restartLoop(ctx, confPath, ops, timing, history, &withdrawn, &withdrawReason, recoveryDeadline, lg, setState, maybeWithdrawDeadline)
+		active, restartErr = m.restartLoop(ctx, confPath, ops, timing, history, &withdrawn, &withdrawReason, &recoveryNextAttempt, recoveryDeadline, lg, setState, maybeWithdrawDeadline)
 		if restartErr != nil {
 			return errors.Join(restartErr, cleanupOnExit())
 		}
@@ -1238,6 +1267,7 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 		if active == nil {
 			return cleanupOnExit()
 		}
+		setActiveVPPLease(active.lease)
 		needsReconfigure = true
 	}
 }
@@ -1420,6 +1450,7 @@ func (m *VPPManager) restartLoop(
 	history *lifecycleHistory,
 	withdrawn *bool,
 	withdrawReason *string,
+	nextAttempt *time.Time,
 	recoveryDeadline time.Time,
 	lg *slog.Logger,
 	setState func(LifecycleState, ...any),
@@ -1447,6 +1478,9 @@ func (m *VPPManager) restartLoop(
 		}
 
 		if delay > 0 {
+			if nextAttempt != nil {
+				*nextAttempt = now.Add(delay)
+			}
 			setState(LifecycleBackoff, "delay", delay)
 			if !*withdrawn && !recoveryDeadline.IsZero() && now.Add(delay).After(recoveryDeadline) {
 				untilDeadline := max(recoveryDeadline.Sub(now), time.Duration(0))
@@ -1467,16 +1501,17 @@ func (m *VPPManager) restartLoop(
 			}
 		}
 
+		if nextAttempt != nil {
+			*nextAttempt = time.Time{}
+		}
 		setState(LifecycleRestarting)
 		if ops.probeExistingSocket != nil {
 			probe, probeErr := ops.probeExistingSocket(ctx)
 			if probe != nil {
 				switch probe.classification.verdict {
 				case peerIdentityNotOurs:
-					report.RaiseWarningFix(processReportSource, doctorVPPNotOursCode, componentVPP,
-						vppNotOursTitle,
-						"Stop the foreign process on "+m.settings.APISocket,
-						map[string]any{reportDetailErrorKey: errString(probeErr)})
+					msg, fix, detail := formatNotOursDiagnostic(probe.classification, m.settings.APISocket, m.effectiveStartRecordPath(), m.unitName, probeErr)
+					report.RaiseWarningFix(processReportSource, doctorVPPNotOursCode, componentVPP, msg, fix, detail)
 					if probe.cleanup != nil {
 						probe.cleanup()
 					}
@@ -1507,6 +1542,9 @@ func (m *VPPManager) restartLoop(
 			}
 		}
 
+		if m.unitName == "" {
+			recordVPPRestartMetric(string(StartMethodExec), vppStarterZe)
+		}
 		started, err := ops.startVPP(ctx, confPath, vppevents.EventReconnected)
 		if err == nil {
 			return started, nil
@@ -1679,13 +1717,6 @@ func startErrorKey(err error) string {
 		return msg[:120]
 	}
 	return msg
-}
-
-func errString(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 // ComputeStartRecordManifestDigest returns the SHA-256 hex digest of a bundle's

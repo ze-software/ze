@@ -1065,6 +1065,13 @@ dataplane counters summed across worker threads that reset on VPP restart.
 | `ze_vpp_memory_heap_used_bytes` | gauge | `heap` | `memory` | VPP memory heap used size in bytes (`heap`: `main`, `stat-segment`) |
 | `ze_vpp_memory_heap_free_bytes` | gauge | `heap` | `memory` | VPP memory heap free size in bytes (`heap`: `main`, `stat-segment`) |
 | `ze_vpp_worker_vector_rate` | gauge | `worker` | `workers` | Opt-in per-worker vector rate (`worker`: `"0"` for main thread, `"1"`.. for worker threads) |
+| `ze_vpp_losses_total` | counter | `cause` | lifecycle | VPP dataplane losses declared by cause (`alive-test`, `transport`, `process-exit`) |
+| `ze_vpp_restarts_total` | counter | `method`, `starter` | lifecycle | VPP process restarts by start method (`exec`, `systemd`) and starter (`ze`, `systemd`) |
+| `ze_vpp_adoptions_total` | counter | - | lifecycle | VPP form (1) same-process adoptions completed (`vpp/adopted`) |
+| `ze_vpp_withdrawals_total` | counter | `reason` | lifecycle | VPP dataplane withdrawals declared by reason (`recovery-deadline`, `crash-loop`) |
+| `ze_vpp_lifecycle_state` | gauge | `state` | lifecycle | Active VPP failure lifecycle state (`1` for active state among `starting`, `ready`, `lost`, `verifying`, `terminating`, `restarting`, `reconfiguring`, `backoff`, `withdrawn`, `stabilizing`; `0` otherwise) |
+
+<!-- source: internal/component/vpp/lifecycle_metrics.go -- activeLifecycleMetrics, recordVPPLifecycleState, recordVPPLossMetric, recordVPPRestartMetric, recordVPPAdoptionMetric, recordVPPWithdrawalMetric -->
 
 Run `show vpp | telemetry` (or `show vpp | json`) on CLI, SSH, web, REST, gRPC,
 or MCP to inspect stats-segment connectivity, active `poll-interval`,

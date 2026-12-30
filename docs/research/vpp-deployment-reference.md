@@ -670,17 +670,21 @@ that a worker entered on it.
 <!-- source: internal/component/vpp/vpp.go -- waitVPPConnection, VPPManager.runOnce -->
 <!-- source: internal/component/vpp/process_exit.go -- ProcessExit, Connector.bindManagedProcess, Connector.retireManagedConnection -->
 
-External mode also observes API loss and retries its connection through the
-manager's backoff loop. Its supervisor is external: Ze neither kills that
-process nor treats an API failure as proof of process death. Owners must retain
-unresolved native state until its own ownership or absence is confirmed.
-The owner decisions of 2026-11-23 ("Design decisions" below) replace this
-behavior: Ze refuses to run VPP unmanaged. A failed alive test declares the
-loss; when the reconnect-and-verify limit that follows expires with no
-same-process VPP answering with its configured data, Ze kills the VPP through
-the retained pidfd, waits for the exit proof, and restarts and reconfigures
-it. That is not built yet; its
-implementation is owed by `plan/post-release/features/spec-vpp-failure-lifecycle.md`.
+External supervision mode was removed (`config.MustRegisterDeletedLeaf` rejects
+`vpp.external`): Ze manages every VPP it runs via `exec` or `systemd`
+(`ze-vpp@<release>.service`). On API loss (`alive-time` / declared
+`long-read-time`, `transport`, or `process-exit`), `VPPManager` emits
+`vpp/lost` before `vpp/disconnected`, tries form (1) same-process adoption
+within `verify-time` (`vpp/adopted`), and otherwise terminates the retained
+pidfd witness, awaits kernel exit proof, restarts, and reconfigures. Passing
+`deadline` or `crash-loop.count` emits `vpp/withdrawn`, withdraws VPP
+interfaces, continues backoff restarts (capped at 60 s), and emits
+`vpp/recovered` once healthy (after a 60 s–600 s stability wait for crash-loop
+withdrawals). `ze doctor` exposes active recovery, start-method prerequisites,
+late-port waits, and outside-unit / foreign-VPP identity checks (`vpp-recovery`,
+`vpp-start-method`, `vpp-port-absent`, `vpp-unit`).
+<!-- source: internal/component/vpp/lifecycle.go -- VPPManager.runLifecycle, VPPManager.runLifecycleWithOps -->
+<!-- source: internal/component/vpp/doctor_recovery.go -- vppRecoveryDoctorCheck, vppStartMethodDoctorCheck, vppPortAbsentDoctorCheck -->
 
 ### API Clients
 

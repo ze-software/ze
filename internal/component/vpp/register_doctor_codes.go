@@ -10,6 +10,7 @@ const (
 	codeDoctorVPPStats                = "doctor-vpp-stats"
 	codeDoctorVPPStatsPerNodeCounters = "doctor-vpp-stats-per-node-counters"
 	exampleDoctorJSON                 = "ze doctor '|' json"
+	exampleShowWarnings               = "ze show warnings"
 
 	// doctorVPPDPDKCode names a missing VFIO module or PCI device, or original NIC
 	// state that cannot be captured. doctorDiagnosticCodes below registers it, so
@@ -45,6 +46,12 @@ const (
 	doctorVPPOutsideUnitCode = "doctor-vpp-outside-unit"
 
 	doctorVPPNotOursCode = "doctor-vpp-not-ours"
+
+	doctorVPPStartMethodCode = "doctor-vpp-start-method"
+
+	doctorVPPRecoveryCode = "doctor-vpp-recovery"
+
+	doctorVPPPortAbsentCode = "doctor-vpp-port-absent"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -55,7 +62,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorVPPProcess,
 		Title:       "VPP process ownership is unavailable",
 		Description: "VPP API and statistics ownership requires a supported 64-bit Linux runtime kernel with SO_PEERPIDFD and pidfs. Install and boot Ze's runtime kernel when the capability probe fails. A retained process observation failure remains unknown and cannot release subscriber resources. Inspect ze show warnings for the exact process and descriptor failure; resolve the host or descriptor condition before reconnecting.",
-		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-vpp-process", "ze show warnings"},
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-vpp-process", exampleShowWarnings},
 	},
 	{
 		Code:        codeDoctorVPPStats,
@@ -158,14 +165,32 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        doctorVPPOutsideUnitCode,
 		Title:       "Ze VPP process is running outside ze-vpp systemd unit",
-		Description: "The running VPP matches Ze's start record but does not belong to the expected ze-vpp@<release>.service unit. Ze continues using it while healthy and starts ze-vpp@<release>.service on failure.",
-		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPOutsideUnitCode},
+		Description: "The running VPP matches Ze's /run/ze-vpp/start-record and bundle manifest digest but runs outside ze-vpp@<release>.service (identified by PID and cgroup/unit when readable, never /proc/<pid>/exe). Its running configuration may be out of date; Ze continues using it while healthy and ends it through its retained pidfd on failure so ze-vpp@<release>.service can start.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPOutsideUnitCode, exampleShowWarnings},
 	},
 	{
 		Code:        doctorVPPNotOursCode,
 		Title:       vppNotOursTitle,
-		Description: "A VPP process answered on Ze's API socket whose peer pidfs identity or bundle manifest digest does not match Ze's /run/ze-vpp/start-record. Ze refuses to program or signal a foreign VPP.",
-		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPNotOursCode},
+		Description: "A VPP process answered on Ze's API socket whose SO_PEERPIDFD identity or bundle manifest digest does not match Ze's /run/ze-vpp/start-record (identified by PID, socket path, cgroup/unit when readable, and start-record status, never /proc/<pid>/exe). The VPP backend does not run, and Ze never programs or signals a foreign VPP.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPNotOursCode, exampleShowWarnings},
+	},
+	{
+		Code:        doctorVPPStartMethodCode,
+		Title:       "VPP start method prerequisites failed",
+		Description: "The detected VPP start method has a configuration or privilege problem that checkVPPUnitSetup does not cover (under exec: missing CAP_NET_ADMIN or CAP_NET_RAW, or RLIMIT_MEMLOCK below 256 MiB without CAP_IPC_LOCK; under systemd: ze-vpp@<release>.service User= mismatch or failed pidfd signal-0 probe, RestartUSec exceeding vpp.recovery.deadline, or ze.service Requires/BindsTo/PartOf coupling on ze-vpp@<release>.service).",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPStartMethodCode},
+	},
+	{
+		Code:        doctorVPPRecoveryCode,
+		Title:       "VPP dataplane failure recovery active or withdrawn",
+		Description: "Ze declared VPP API or process loss and is verifying, terminating, restarting, reconfiguring, backing off, stabilizing after a crash-loop return, or has withdrawn dataplane readiness after passing the recovery deadline or crash-loop limit. Inspect the reported cause, start time, D-4 lifecycle state, and next recovery step.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPRecoveryCode, exampleShowWarnings},
+	},
+	{
+		Code:        doctorVPPPortAbsentCode,
+		Title:       "Configured VPP interface port is absent in VPP",
+		Description: "One or more configured Ethernet ports (identified by os-name or match mac selector) are absent from VPP. Ze polls sw_interface_dump periodically and binds and brings each port up automatically when it appears.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic " + doctorVPPPortAbsentCode, "show interface"},
 	},
 }
 

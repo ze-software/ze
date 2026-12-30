@@ -108,6 +108,15 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(vppUnitDoctorCheck()); err != nil {
 		panic("BUG: vpp: unit doctor check registration failed: " + err.Error())
 	}
+	if err := diagnostic.RegisterDoctorCheck(vppRecoveryDoctorCheck()); err != nil {
+		panic("BUG: vpp: recovery doctor check registration failed: " + err.Error())
+	}
+	if err := diagnostic.RegisterDoctorCheck(vppStartMethodDoctorCheck()); err != nil {
+		panic("BUG: vpp: start-method doctor check registration failed: " + err.Error())
+	}
+	if err := diagnostic.RegisterDoctorCheck(vppPortAbsentDoctorCheck()); err != nil {
+		panic("BUG: vpp: port-absent doctor check registration failed: " + err.Error())
+	}
 }
 
 func verifyVPPConfig(sections []sdk.ConfigSection) error {
