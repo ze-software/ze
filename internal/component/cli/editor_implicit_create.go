@@ -152,8 +152,10 @@ func (e *Editor) sessionSettingsUnder(changeMeta *config.MetaTree, path []string
 
 // sessionChangesUnder reports whether this session assigned, created or toggled
 // anything at or under entry, saved or not. A deletion of the entry is no claim
-// to the entry another session puts there afterward, and a move is none to the
-// entry it orders. tokens is the canonical address of entry.
+// to the entry another session puts there afterward, a move is none to the entry it
+// orders, and a copy is none to the entry it reads: a record made for that one would
+// let the next copy take this session's changes alone, without what the entry holds.
+// tokens is the canonical address of entry.
 func (e *Editor) sessionChangesUnder(entry config.EditPath, tokens config.EditTokens, changeMeta *config.MetaTree, ops []config.StructuralOp) (bool, error) {
 	for _, meta := range []*config.MetaTree{e.meta, changeMeta} {
 		if meta == nil {
@@ -177,9 +179,13 @@ func (e *Editor) sessionChangesUnder(entry config.EditPath, tokens config.EditTo
 		if err != nil {
 			return false, err
 		}
-		if path.HasPrefix(entry) {
-			return true, nil
+		if !path.HasPrefix(entry) {
+			continue
 		}
+		if ops[i].Type == config.StructuralOpCopyEntry && entry.HasPrefix(path) {
+			continue // The entry itself is the source.
+		}
+		return true, nil
 	}
 	return false, nil
 }

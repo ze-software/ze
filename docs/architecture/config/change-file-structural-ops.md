@@ -150,7 +150,8 @@ The record goes after the last operation that removed the entry and ahead of the
 first later one that names it, so an entry deleted and set again is covered. An
 entry gets no record when the recorded operations already produce it from the
 committed configuration, when this session holds no change under it (another
-session's saved entry stays that session's), or when the session opened with it
+session's saved entry stays that session's, also when this session copies it more than
+once), or when the session opened with it
 and another commit removed it since, which stays a stale conflict.
 
 A path discard, or another user's forced commit, can take the leaves and the

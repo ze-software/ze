@@ -840,6 +840,66 @@ func TestCopyOfColleaguesEntryKeepsOrder(t *testing.T) {
 	}
 }
 
+// TestCopiesOfOneColleaguesEntryKeepItsContent copies an entry that a colleague saved
+// and did not commit, more than once.
+//
+// VALIDATES: every copy holds what the entry holds: on the screen, in the draft after
+// each save, and in the configuration once both have committed.
+// PREVENTS: the first copy counting as a change of this session to the entry, which
+// made the draft build all copies from this session's own settings: from nothing.
+func TestCopiesOfOneColleaguesEntryKeepItsContent(t *testing.T) {
+	for _, mine := range []string{
+		"copy block to block2, copy block to block3",
+		"copy block to block2, copy block to block3, rename block3 to block9",
+	} {
+		for path, candidate := range map[string]bool{"direct": false, "candidate": true} {
+			t.Run(mine+"/"+path, func(t *testing.T) {
+				ed, _ := newListOrderEditor(t, true, listOrderTwoConfig)
+				other := creationReviewOther(t, ed)
+				if err := (listOrderStep{verb: "set", key: "block"}).apply(other); err != nil {
+					t.Fatal(err)
+				}
+				if err := other.SaveDraft(); err != nil {
+					t.Fatal(err)
+				}
+				if !ed.LoadDraft() {
+					t.Fatal("the draft of the colleague is not shown")
+				}
+				for _, step := range listOrderSteps(mine) {
+					if err := step.apply(ed); err != nil {
+						t.Fatalf("%s: %v", step, err)
+					}
+				}
+				requireCopies := func(where string, tree *config.Tree) {
+					t.Helper()
+					entries := tree.GetContainer("interface").GetList("dummy")
+					if len(entries) != 5 {
+						t.Fatalf("%s holds %d entries, want a, b, block and its two copies", where, len(entries))
+					}
+					for name, entry := range entries {
+						if !strings.HasPrefix(name, "block") {
+							continue
+						}
+						if got, _ := entry.Get("description"); got != "block" {
+							t.Errorf("%s: %s has description %q, want block", where, name, got)
+						}
+					}
+				}
+				requireCopies("the screen", ed.tree)
+				for _, saving := range []*Editor{ed, ed, other} {
+					if err := saving.SaveDraft(); err != nil {
+						t.Fatal(err)
+					}
+					requireCopies("the draft", draftMarkerSaved(t, ed))
+					requireCopies("the view", ed.tree)
+				}
+				creationReviewCommit(t, other, false)
+				requireCopies("the configuration", creationReviewCommit(t, ed, candidate))
+			})
+		}
+	}
+}
+
 // newListOrderEditor uses the same tree store for file and session paths.
 func newListOrderEditor(t *testing.T, session bool, content string) (*Editor, string) {
 	t.Helper()

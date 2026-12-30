@@ -274,11 +274,12 @@ func (m *EditorManager) appliedAnswer(username string, req contract.CommitReques
 }
 
 // verifyCommitFrom answers what `commit now` would answer, and applies nothing
-// (AC-8, AC-26). It runs the checks of that commit in the same order over the
-// text the commit would publish: the questions, the validation of the SSH
-// editor, the validator of the editor, and the lockout check. The live verify of
-// the daemon, when installed, gets the same text before the last one. The view MUST NOT be judged in
-// its place, because it can be older than the commit of a colleague.
+// (AC-8, AC-26). It runs the checks of that commit over the text the commit would
+// publish: the questions, the validation of the SSH editor, the validator of the
+// editor, and the lockout check. The live verify of the daemon, when installed, gets
+// the same text before the last one, so when both refuse, the answer is that of the
+// daemon, where the commit gives the lockout. The view MUST NOT be judged in place of
+// that text, because it can be older than the commit of a colleague.
 //
 // Two refusals of `commit now` are not checked here: the one beside an open
 // confirmed commit, and the one of a first commit that would publish nothing.

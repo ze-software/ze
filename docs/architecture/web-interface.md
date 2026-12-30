@@ -1054,8 +1054,9 @@ shares (`contract.ParseCommit`). `commit now`, `commit confirmed`,
 `commit accept` and `commit abort` run through `cli.WindowCommit`, the code the
 SSH session editor runs, against the daemon's confirmed-commit window that the
 hub hands the manager (`SetConfirmWindow`). `commit verify` applies nothing. It
-runs the checks of `commit now` in the same order and gives the same refusal: the
-questions, the validation, warnings included, and the lockout check. It judges the text
+runs the checks of `commit now` and gives the same refusal: the questions, the
+validation, warnings included, and the lockout check. When the daemon and the lockout
+check both refuse, it answers the daemon's reason and `commit now` the lockout. It judges the text
 that the commit would publish (`CommitCandidate`), never the user's view, which can be
 older than the commit of a colleague. The live verify of the daemon gets the same text.
 Two refusals of `commit now` are not checked, in the terminal and over the API either:
