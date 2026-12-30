@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/format/rfc8277_vpn_consumer_test.go::TestVPNWithdrawalJSONConsumersIgnoreCompatibility",
     "unit-sha": "5ac30652a1dfee92",
     "claim-sha": "c1a59812f48bfaf5",
-    "route": "revert",
-    "producer": "internal/component/bgp/format/text_json.go::appendNLRIJSONValue",
-    "producer-sha": "cd11933374e22401",
-    "break": "body of appendNLRIJSONValue replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/vpn/types.go::parseVPN",
+    "producer-sha": "a3575a7cc34f247c",
+    "break": "line 171: \"if withdraw {\" -\u003e \"if withdraw \u0026\u0026 nlriData[2]\u00261 == 1 {\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/format/rfc8277_vpn_consumer_test.go::TestVPNWithdrawalJSONConsumersIgnoreCompatibility",
     "unit-sha": "5ac30652a1dfee92",
     "claim-sha": "06da8e35c4f2de8e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/nlri/vpn/types.go::parseVPN",
     "producer-sha": "a3575a7cc34f247c",
-    "break": "body of parseVPN replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 171: \"if withdraw {\" -\u003e \"if withdraw \u0026\u0026 nlriData[0] == 0x80 {\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/format/rfc8277_withdraw_event_test.go::TestLabeledWithdrawalEventIgnoresOtherCompatibilityValues",
     "unit-sha": "97d434d388fb1a36",
     "claim-sha": "7fb81d0308296c4d",
-    "route": "revert",
-    "producer": "internal/component/bgp/wireu/mpwire.go::wrapNLRI",
-    "producer-sha": "2f44d929356e14e0",
-    "break": "body of wrapNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/nlrisplit/prefix_key.go::labelFieldEnd",
+    "producer-sha": "2307253ffa265b9b",
+    "break": "line 207: \"withdraw || bottom\" -\u003e \"withdraw \u0026\u0026 raw[1] == 0x80 || bottom\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/format/rfc8277_withdraw_event_test.go::TestLabeledWithdrawalEventNamesThePrefix",
     "unit-sha": "02e539ede04b019c",
     "claim-sha": "553f279236aba1fc",
-    "route": "revert",
-    "producer": "internal/component/bgp/wireu/mpwire.go::wrapNLRI",
-    "producer-sha": "2f44d929356e14e0",
-    "break": "body of wrapNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/nlrisplit/prefix_key.go::labelFieldEnd",
+    "producer-sha": "2307253ffa265b9b",
+    "break": "line 207: \"withdraw || bottom\" -\u003e \"bottom\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/format/rfc8277_withdraw_event_test.go::TestLabeledWithdrawalEventNeverReachesTheLabelDecoder",
     "unit-sha": "3e6036bd6409ab6c",
     "claim-sha": "5e6c20c5f8ac48ae",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/format/text_json.go::appendNLRIJSONValue",
     "producer-sha": "cd11933374e22401",
-    "break": "body of appendNLRIJSONValue replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 284: \"!isINET \u0026\u0026\" -\u003e \"(!isINET || withdraw) \u0026\u0026\""
   },
   {
     "rid": "RFC8277-2.4-1",
