@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gaissmai/bart"
+
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
@@ -25,7 +27,12 @@ import (
 // unchanged best path costs no engine round trip. The in-process Loc-RIB drops
 // that no-op through Path.Equal, and the forked mirror MUST drop it the same
 // way. Its size is bounded by the selected routes installed in the engine.
+//
+// Lock order: publishMu, sendMu, mu. No install or remove request runs under mu,
+// so a reader of the cached distances does not wait for one.
 type remoteRIB struct {
+	publishMu           sync.Mutex // Orders the best changes of sendForked.
+	sendMu              sync.Mutex // Held while the sink sends (sendRoutes).
 	mu                  sync.Mutex
 	ctx                 context.Context
 	client              *sdk.Plugin
@@ -34,8 +41,11 @@ type remoteRIB struct {
 	tableID             uint32
 	revision            uint64
 	costs               map[netip.Addr]igpcost.Distance
+	costHosts           *bart.Lite // The unmapped next hops of costs and of the shared answers, found by a prefix that covers them.
 	prospective         map[prospectiveMetricKey]igpcost.Distance
 	installed           map[remoteRoute]locrib.Path
+	unsent              []netip.Prefix  // Changed here, not yet acknowledged by the engine.
+	changes             []forkedChanges // Best changes that wait for unsent.
 	metricFailed        bool
 	metricIssueRevision uint64
 	metricIssueSent     uint64
@@ -77,26 +87,70 @@ func (r *RIBManager) igpDistance(addr netip.Addr) igpcost.Distance {
 	if d, ok := remote.costs[addr]; ok {
 		return d
 	}
+	cost, answered := remote.askDistanceLocked(addr)
+	// refuse-by-default: guards candidateNextHopResolved -- Resolved=false excludes a non-CIDR candidate; the failed lookup is recorded, reported and not cached.
+	if !answered {
+		return igpcost.Distance{}
+	}
+	if remote.unsentMattersLocked(cost, addr) {
+		remote.mu.Unlock()
+		remote.sendRoutes()
+		remote.mu.Lock()
+		cost, answered = remote.askDistanceLocked(addr)
+		// refuse-by-default: guards candidateNextHopResolved -- the second question failed like the first can.
+		if !answered {
+			return igpcost.Distance{}
+		}
+	}
+	// Another goroutine can have elected a route while the first ones were sent.
+	if !remote.unsentMattersLocked(cost, addr) {
+		remote.keepCostLocked(addr, cost)
+	}
+	return cost
+}
+
+// askDistanceLocked asks the engine for the distance to addr. answered is false
+// when the engine did not answer. Caller MUST hold remote.mu.
+func (remote *remoteRIB) askDistanceLocked(addr netip.Addr) (distance igpcost.Distance, answered bool) {
 	ctx, cancel := context.WithTimeout(remote.ctx, nextHopMetricTimeout)
 	defer cancel()
 	out, err := remote.client.RouteMetricsInInstance(ctx, remote.networkInstance, remote.tableNumber(), []string{addr.String()})
-	// refuse-by-default: guards candidateNextHopResolved -- Resolved=false excludes a non-CIDR candidate; the failed lookup is recorded, reported and not cached.
 	if err != nil {
 		if remote.noteMetricFailure(true) {
 			logger().Error(remoteMetricProblem, "code", codeRemoteMetricFailure, "next-hop", addr, "error", err)
 		}
-		return igpcost.Distance{}
+		return igpcost.Distance{}, false
 	}
 	remote.noteMetricFailure(false)
-	d := out.Distances[0]
-	cost := igpcost.Distance{Cost: d.Cost, Resolved: d.Resolved, Recursive: d.Recursive, MissingAIGP: d.MissingAIGP, RecursionLoop: d.RecursionLoop}
+	return remoteDistance(out.Distances[0]), true
+}
+
+// keepCostLocked caches one answer until the next routing revision.
+// Caller MUST hold remote.mu.
+func (remote *remoteRIB) keepCostLocked(addr netip.Addr, cost igpcost.Distance) {
 	if len(remote.costs) >= 4096 {
 		// Non-best candidates can churn next hops without changing the engine
 		// revision. Bound their cache independently of retained route count.
-		clear(remote.costs)
+		remote.clearCostsLocked()
 	}
 	remote.costs[addr] = cost
-	return cost
+	remote.indexHostLocked(addr)
+}
+
+// indexHostLocked lets noteUnsentLocked find the answers kept for addr.
+// Caller MUST hold remote.mu.
+func (remote *remoteRIB) indexHostLocked(addr netip.Addr) {
+	if remote.costHosts == nil {
+		remote.costHosts = new(bart.Lite)
+	}
+	host := addr.Unmap()
+	remote.costHosts.Insert(netip.PrefixFrom(host, host.BitLen()))
+}
+
+// clearCostsLocked forgets every cached answer. Caller MUST hold remote.mu.
+func (remote *remoteRIB) clearCostsLocked() {
+	clear(remote.costs)
+	remote.costHosts = nil
 }
 
 // igpDistanceCached reads the last cached IGP distance for addr without issuing
@@ -160,7 +214,7 @@ func (r *RIBManager) runRemoteMetrics(ctx context.Context) {
 			r.forkRIB.noteMetricFailure(false)
 			if changed {
 				r.forkRIB.revision = out.Revision
-				clear(r.forkRIB.costs)
+				r.forkRIB.clearCostsLocked()
 				clear(r.forkRIB.prospective)
 			}
 			r.forkRIB.mu.Unlock()
@@ -269,15 +323,17 @@ func (r *RIBManager) removeLocRIB(fam family.Family, prefix netip.Prefix) {
 
 // removeLocRIBInstance removes one BGP path from the Loc-RIB, the one in this
 // process or the engine's when bgp-rib is forked. fam is the Loc-RIB family.
+// A forked removal inside a batch leaves with it (forkedBatches).
 func (r *RIBManager) removeLocRIBInstance(fam family.Family, prefix netip.Prefix, instance uint32) {
 	if loc := r.locRIB.Load(); loc != nil {
 		loc.Remove(fam, prefix, bgpProtocolID, instance)
 	} else if remote := r.forkRIB; remote != nil {
 		remote.mu.Lock()
-		defer remote.mu.Unlock()
 		delete(remote.installed, remoteRoute{fam: fam, prefix: prefix, instance: instance})
 		remote.sink.Remove(fam, prefix, bgpProtocolID, instance)
-		remote.sink.Flush()
+		remote.noteUnsentLocked(prefix)
+		remote.mu.Unlock()
+		r.holdForkedRoute()
 	}
 }
 
@@ -289,22 +345,26 @@ func (r *RIBManager) insertLocRIB(fam family.Family, prefix netip.Prefix, path l
 
 // insertLocRIBInstance installs path under the instance it names, in the
 // Loc-RIB of this process or, when bgp-rib is forked, in the engine's. Every
-// BGP route enters the Loc-RIB here. fam is the Loc-RIB family.
+// BGP route enters the Loc-RIB here. fam is the Loc-RIB family. A forked install
+// inside a batch leaves with it (forkedBatches).
 func (r *RIBManager) insertLocRIBInstance(fam family.Family, prefix netip.Prefix, path locrib.Path, forward locrib.ForwardHandle) {
 	if loc := r.locRIB.Load(); loc != nil {
 		loc.InsertForward(fam, prefix, path, forward)
 	} else if remote := r.forkRIB; remote != nil {
 		remote.mu.Lock()
-		defer remote.mu.Unlock()
 		key := remoteRoute{fam: fam, prefix: prefix, instance: path.Instance}
 		if sent, ok := remote.installed[key]; ok && remoteUnchanged(&sent, &path) {
+			remote.mu.Unlock()
 			return
 		}
 		// A failed flush closes the client and the engine withdraws every
 		// route this plugin owns, so recording before the flush cannot leave a
-		// route the engine lacks marked as sent.
+		// route the engine lacks marked as sent. That also holds for a flush
+		// that fails after some of its requests.
 		remote.installed[key] = path
 		remote.sink.InsertForward(fam, prefix, path)
-		remote.sink.Flush()
+		remote.noteUnsentLocked(prefix)
+		remote.mu.Unlock()
+		r.holdForkedRoute()
 	}
 }

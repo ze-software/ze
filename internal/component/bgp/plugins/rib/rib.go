@@ -610,6 +610,9 @@ type RIBManager struct {
 	// deliveries before detaching the mirror and its tracker.
 	locRIB  atomic.Pointer[locrib.RIB]
 	forkRIB *remoteRIB
+	// forkBatches holds back what forkRIB sends while an event elects its
+	// routes. All instances of one plugin share it. Set before the RIB is used.
+	forkBatches *forkedBatches
 
 	// unsubForwardObs releases the forward-handle observability
 	// subscription registered by SetLocRIB. Nil when no locRIB is wired
@@ -971,6 +974,7 @@ func newRIBManager(plugin *sdk.Plugin) *RIBManager {
 		bestPathInterner: newBestPrevInterner(),
 		routeClock:       newRouteClock(clock.RealClock{}),
 		vrfLeaks:         newVRFLeakStore(),
+		forkBatches:      &forkedBatches{},
 	}
 	r.maximumPaths.Store(1)
 	r.selectionDefer.onSettled = r.selectionFamilyReleased

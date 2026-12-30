@@ -159,6 +159,7 @@ func TestSinkStampsItsTable(t *testing.T) {
 				sink = NewForTable(context.Background(), cc, tc.sinkTable)
 			}
 			sink.InsertForward(v4u(), prefix, locrib.Path{Source: src, NextHopTableID: tc.nextHopTable})
+			sink.Flush() // A removal in the same flush would replace the install.
 			sink.Remove(v4u(), prefix, src, 0)
 			sink.Flush()
 			if len(cc.installed) != 1 {
@@ -424,5 +425,61 @@ func TestSinkFlushEndedByItsContextIsNotAPersistentFailure(t *testing.T) {
 	}
 	if bc.closed.Load() {
 		t.Fatal("post-cancel Flush closed the client as a persistent failure")
+	}
+}
+
+// TestSinkSendsBoundedRequests: a full table leaves in requests of at most
+// flushRoutesMax routes, and none of them is lost.
+// VALIDATES: the bound of one route-install and one route-remove request.
+// PREVENTS: a request that grows with the table past rpc.MaxMessageSize.
+func TestSinkSendsBoundedRequests(t *testing.T) {
+	cc := &captureClient{}
+	sink := New(context.Background(), cc)
+	src := redistevents.RegisterProtocol("routeinstall-test-bound")
+	const routes = 2*flushRoutesMax + 1
+	for i := range routes {
+		prefix := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i >> 8), byte(i), 0}), 24)
+		sink.InsertForward(v4u(), prefix, locrib.Path{Source: src})
+	}
+	sink.Flush()
+	if cc.installCalls != 3 {
+		t.Errorf("RouteInstall called %d times; want 3", cc.installCalls)
+	}
+	if len(cc.installed) != routes {
+		t.Errorf("installed %d routes; want %d", len(cc.installed), routes)
+	}
+}
+
+// TestSinkKeepsTheLastOperationOfARoute: installs are sent before removes, so the
+// earlier operation on a route must not be sent at all.
+// VALIDATES: a route ends as its last buffered operation says, in both orders.
+// PREVENTS: a remove followed by an install that ends with no route.
+func TestSinkKeepsTheLastOperationOfARoute(t *testing.T) {
+	src := redistevents.RegisterProtocol("routeinstall-test-last")
+	prefix := netip.MustParsePrefix("10.16.0.0/24")
+	cc := &captureClient{}
+	sink := New(context.Background(), cc)
+	sink.Remove(v4u(), prefix, src, 0)
+	sink.InsertForward(v4u(), prefix, locrib.Path{Source: src, Metric: 7})
+	sink.Flush()
+	if len(cc.removed) != 0 {
+		t.Errorf("sent %d removes for a route that was installed last", len(cc.removed))
+	}
+	if len(cc.installed) != 1 {
+		t.Fatalf("sent %d installs, want 1", len(cc.installed))
+	}
+
+	sink.InsertForward(v4u(), prefix, locrib.Path{Source: src, Metric: 8})
+	sink.InsertForward(v4u(), prefix, locrib.Path{Source: src, Instance: 1})
+	sink.Remove(v4u(), prefix, src, 0)
+	sink.Flush()
+	if len(cc.removed) != 1 {
+		t.Fatalf("sent %d removes, want 1", len(cc.removed))
+	}
+	if len(cc.installed) != 2 {
+		t.Fatalf("sent %d installs in all, want 2: the removed route was sent", len(cc.installed))
+	}
+	if cc.installed[1].Instance != 1 {
+		t.Errorf("installed instance %d, want 1: another instance is another route", cc.installed[1].Instance)
 	}
 }

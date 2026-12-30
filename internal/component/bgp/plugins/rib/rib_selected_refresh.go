@@ -555,6 +555,10 @@ func (d *selectedDispatch) admitBatchLocked(destination *selectedDestination, it
 // When the engine answers that the Session has ended, it retires the
 // destination under the same lock, before any joiner can read the failure.
 func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc.SelectRoutesInput, items []selectedDispatchItem) error {
+	// RFC 4271 Section 9.1.3: the routes are in the Routing Table first.
+	if forked := d.installs.Load(); forked != nil {
+		forked.sendForkedRoutes()
+	}
 	output, err := d.send(destination.batchContext, batch)
 	if err == nil {
 		err = output.Validate(batch)

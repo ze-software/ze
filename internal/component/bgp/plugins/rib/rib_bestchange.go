@@ -1122,10 +1122,13 @@ func (r *RIBManager) purgeBestPrevSlot(peerIdx uint16) map[family.Family][]bestC
 // route, the way an UPDATE publishes its own election. Holding the family's
 // changes until its last election would delay the first route's change by the
 // whole table, and a later UPDATE's change for that route could reach the
-// consumers first. Cold path, one election per purged route after a
-// peer-down.
+// consumers first. A forked bgp-rib joins the batches, at most
+// forkedBatchRoutesMax routes, and keeps that order (publishElected). Cold
+// path, one election per purged route after a peer-down.
 func (r *RIBManager) emitPurgedWithdraws(pending map[family.Family][]bestChangeEntry) {
 	r.reconcileFlowSpecs()
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	var keyBuf [cidrKeyOctetsMax]byte
 	for fam, purged := range pending {
 		for i := range purged {
@@ -1148,7 +1151,7 @@ func (r *RIBManager) emitPurgedWithdraws(pending map[family.Family][]bestChangeE
 				if change.Action == ribevents.BestChangeAdd {
 					change.Action = ribevents.BestChangeUpdate
 				}
-				r.publishBestChanges([]bestChangeEntry{change}, fam)
+				r.publishElected([]bestChangeEntry{change}, fam)
 				continue
 			}
 			// No change can mean an UPDATE that ran between the purge and this
@@ -1156,7 +1159,7 @@ func (r *RIBManager) emitPurgedWithdraws(pending map[family.Family][]bestChangeE
 			if !r.withdrawIfUnheld(fam, withdrawn.Prefix, route) {
 				continue
 			}
-			r.publishBestChanges([]bestChangeEntry{withdrawn}, fam)
+			r.publishElected([]bestChangeEntry{withdrawn}, fam)
 			if withdrawn.Prefix.IsValid() && r.aggregateCfg.Load() != nil {
 				// RFC 4271 Section 9.2.2.2
 				r.recomputeAggregatesForPrefix(fam, withdrawn.Prefix)
@@ -1204,6 +1207,7 @@ func (r *RIBManager) withdrawIfUnheld(fam family.Family, pfx netip.Prefix, route
 		sh = fs.shardForNLRI(routeKey)
 	}
 	unheld, leakSnap, hasLeak := r.withdrawIfUnheldLocked(sh, fam, pfx, routeKey)
+	r.sendFullForkedRoutes()
 	r.dispatchLeakSnapshot(leakSnap, hasLeak)
 	return unheld
 }
@@ -1404,7 +1408,16 @@ func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, wi
 		sh = fs.shardForNLRI(routeKey)
 	}
 	entry, changed, snaps := r.checkRouteBestChangeLocked(sh, fam, routeKey, pfx, cidr, forward)
+	r.sendFullForkedRoutes()
 	r.dispatchLeakSnapshot(snaps.leak, snaps.hasLeak)
+	if snaps.hasL3VPN && snaps.l3vpn.announces() {
+		// RFC 4271 Section 9.1.3: "A route SHALL NOT be installed in the Adj-Rib-Out
+		// unless the destination, and NEXT_HOP described by this route, may be
+		// forwarded appropriately by the Routing Table."
+		// The dispatch below sends the route to peers itself, so its install cannot
+		// wait for the end of the batch.
+		r.sendForkedRoutes()
+	}
 	r.dispatchL3VPNSnapshot(snaps.l3vpn, snaps.hasL3VPN)
 	return entry, changed
 }
@@ -2523,7 +2536,9 @@ func (r *RIBManager) replayBestPaths(req *replay.Request) {
 	defer bestChangeEmitMu.Unlock()
 
 	allEmitted := true
-	for famName, changes := range r.collectBestPaths() {
+	collected := r.collectBestPaths()
+	r.sendForkedRoutes()
+	for famName, changes := range collected {
 		batch := &bestChangeBatch{
 			Protocol:        protocolNameBGP,
 			NetworkInstance: r.networkInstance,
@@ -2570,7 +2585,9 @@ func (r *RIBManager) replayRedistribute(req *redistevents.ReplayRequest) {
 	}
 	redistEmitMu.Lock()
 	defer redistEmitMu.Unlock()
-	for famName, changes := range r.collectBestPaths() {
+	collected := r.collectBestPaths()
+	r.sendForkedRoutes()
+	for famName, changes := range collected {
 		bgpredist.EmitBestChange(eb, &bestChangeBatch{
 			Protocol:        protocolNameBGP,
 			NetworkInstance: r.networkInstance,
@@ -2750,8 +2767,21 @@ var redistEmitMu sync.RWMutex
 //
 // The batch names the network instance and the table of r, so r MUST be the
 // manager that elected the changes: a consumer applies them to that table.
+//
+// A forked RIB first sends the engine every route it holds back, and the changes
+// queued before these, so no event names a route the engine lacks.
 // Caller MUST release the RIB locks first.
 func (r *RIBManager) publishBestChanges(changes []bestChangeEntry, fam family.Family) {
+	if remote := r.forkRIB; remote != nil {
+		remote.queueChanges(changes, fam)
+		r.sendForked()
+		return
+	}
+	r.emitBestChanges(changes, fam)
+}
+
+// emitBestChanges is the emission of publishBestChanges, without its ordering.
+func (r *RIBManager) emitBestChanges(changes []bestChangeEntry, fam family.Family) {
 	eb := getEventBus()
 	if eb == nil {
 		return

@@ -83,8 +83,11 @@ Each installer holds a `RouteSink`: the local Loc-RIB in process, and the RPC
 sink when forked. Making `locrib.Default()` return a remote proxy was refused,
 because it would change a core contract and cross the module tiers.
 
-The sink buffers and flushes once per SPF apply, so a delta costs one install
-RPC and one remove RPC, with a bounded retry on a transient error. A sink names
+The sink buffers and flushes once per SPF apply, so a delta costs few RPCs, with
+a bounded retry on a transient error. One request holds at most 512 routes
+(`flushRoutesMax`), which keeps it below the frame limit, and a flush sends all its
+installs before its removes. The last operation on a route replaces an earlier one
+that was not sent, so that order never decides how a route ends. A sink names
 one table in every entry it sends: `254` for a sink of `routeinstall.New`, and the
 table of a network instance for a sink of `routeinstall.NewForTable`. The connected
 plugin opens one sink for each instance that has a prefix, static one for each
@@ -93,7 +96,7 @@ instance (shared between that instance's IPv4 and IPv6 SPF installers), and
 forked `ospf` one sink per engine in each named network instance (`initSPFWithLocRIB`).
 <!-- source: internal/plugins/ospf/spf_wiring.go -- engine.initSPFWithLocRIB -->
 Every caller of `routeinstall.New` (`bgp-rib`, `ospf`, `isis`, `static`,
-`connected`, and `rsvp-te`) passes the plugin's own run context rather than a background
+`connected`, `rsvp-te`, and `redistribute`) passes the plugin's own run context rather than a background
 context, so stopping a forked plugin unblocks any in-flight `route-install` or
 `route-remove` RPC immediately.
 A persistent install or remove failure while the plugin's run context is live
@@ -101,9 +104,60 @@ closes the SDK connection. A live connection with a rejected RPC is not
 sufficient for recovery: disconnect is what triggers the engine's withdrawal of
 that producer's routes. Ending because the sink's own run context was canceled
 is an orderly plugin stop, so `Sink.send` exits quietly without retrying or
-closing the client.
+closing the client. A flush that fails after some of its requests sends no more, and
+the same disconnect withdraws the routes that did arrive.
 
 <!-- source: internal/component/sysrib/sysrib_forked_withdraw_test.go -- withdrawal on plugin disconnect -->
+<!-- source: internal/core/rib/routeinstall/sink.go -- Sink.Flush, Sink.replaceLocked -->
+<!-- test: internal/core/rib/routeinstall/sink_test.go TestSinkSendsBoundedRequests, TestSinkKeepsTheLastOperationOfARoute -->
+
+## One BGP event sends its routes together
+
+The engine waits at most five seconds for a plugin to handle a delivery, and a
+delivery that fails once stays failed until the plugin restarts. A request for each
+prefix passes that limit with some thousand routes. So a forked `bgp-rib` holds its
+installs, removes and best-change events back while it handles one event or one
+reselection (`beginForkedBatch`), and sends them at the end. It also sends when 1024
+wait (`forkedBatchRoutesMax`). Outside a batch a route leaves at once. All
+instances share the batch, because an election can import the route into another
+instance.
+
+What reads the engine must not meet a route that is still held back:
+
+| Reader | What holds the order |
+|--------|----------------------|
+| A best-change event, and its replay | The routes are sent first (`sendForked`, `sendForkedRoutes`) |
+| Selected output to a peer (RFC 4271 Section 9.1.3) | `sendBatch` sends the routes before it asks for the write |
+| An L3VPN announcement: a customer route to the other PEs, or an imported route to the customer's peers (RFC 4271 Section 9.1.3) | `electRoute` sends the routes of the VRF before the L3VPN controller announces the elected one |
+| A next-hop question of the same event | The engine is asked again after the routes are sent, when one of them can change the answer (`unsentMattersLocked`) |
+| "Family complete", "selection complete" and the note that an UPDATE is processed | The batch ends before each |
+| The next owner of the routes of an instance that is removed, or that gets or loses its `bgp` block | The old owner withdraws them before it returns, also when another batch is open (`withdrawAllInstalledLocRIB`, `teardownNonBGPVRF`). Each owner has a sink of its own, and nothing orders two sinks |
+
+A next hop that one route decides, with no further next hop to follow, has the same
+answer for every prefix that does not cover it. `bgp-rib` asks for it once
+(`sharedDistanceLocked`). A next hop that resolves through another next hop is still
+asked for once for each prefix, because the answer does not name the routes it
+followed. While a route of the batch waits, it is also asked for twice, and the routes
+leave one by one. Every next hop behind a static route with a gateway is of this kind.
+
+What can still pass the limit:
+
+- a long table behind next hops that resolve through another next hop
+- many small UPDATEs in one delivery, because each UPDATE is a batch of its own
+- an L3VPN export, or the announcement of imported routes to the customer's peers: one
+  install request and one announcement for each prefix
+
+A command that elects many routes is a batch, and answers when it is sent. A command
+that elects one route, such as `request bgp rib inject`, is not. While the batch of
+another goroutine is open, such a command can answer before its install left. The
+install then leaves with that batch.
+<!-- source: internal/component/bgp/plugins/rib/rib_remote_batch.go -- forkedBatches, beginForkedBatch, publishElected, sendForked, holdForkedRoute -->
+<!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- sharedDistanceLocked, unsentMattersLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- electRoute -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_nonbgp.go -- teardownNonBGPVRF -->
+<!-- test: internal/component/bgp/plugins/rib/rib_remote_batch_test.go TestForkedUpdateInstallsItsRoutesTogether, TestForkedDeferredFamilyInstallsItsRoutesTogether, TestForkedBatchKeepsTheLastOperationOfAPrefix, TestForkedBestChangeFollowsItsInstall, TestForkedNextHopLookupSeesTheRoutesOfItsBatch -->
+<!-- test: internal/component/bgp/plugins/rib/rib_remote_l3vpn_test.go TestForkedL3VPNAnnouncesAfterItsInstall, TestForkedVRFKeepsItsImportsWhenItStartsBGP -->
+<!-- test: internal/component/bgp/plugins/rib/rib_remote_purge_test.go TestForkedStaleRemovalLeavesTogether, TestForkedRouteChangeForgetsTheNextHopsItCovers -->
 
 ## Disconnect withdraws, and that conflicts with graceful restart
 
@@ -140,9 +194,11 @@ withdrawal.
 
 The route-install transport is used by forked installers. In-process plugins
 hold a non-nil Loc-RIB and use it directly; the registered RPC also supports
-Direct dispatch. All six route-installing plugins (`bgp-rib`, `ospf`, `isis`,
-`static`, `connected`, and `rsvp-te`) install a `routeinstall.Sink` bound to their plugin
-run context when `locrib.Default()` is nil.
+Direct dispatch. All seven route-installing plugins (`bgp-rib`, `ospf`, `isis`,
+`static`, `connected`, `rsvp-te`, and `redistribute`, for the routes one instance imports
+from another) install a `routeinstall.Sink` bound to their plugin run context when
+`locrib.Default()` is nil.
+<!-- source: internal/plugins/redistribute/instance_import.go -- leakManager -->
 
 Static validates and retains its initial route set during configuration, then
 applies it from `OnRoutingActivate`, after its BFD setup and all startup

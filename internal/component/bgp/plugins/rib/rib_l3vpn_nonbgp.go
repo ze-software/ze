@@ -296,6 +296,10 @@ func (ctrl *l3vpnPEController) scanLocRIBTable(tableID uint32, tbl *locrib.RIB, 
 	}
 }
 
+// teardownNonBGPVRF forgets a non-BGP VRF and withdraws the VPN routes it
+// imported. The engine has the withdrawals when it returns, also while a batch is
+// open: the RIB that takes the VRF over installs the same routes through a sink of
+// its own, and nothing orders two sinks.
 func (ctrl *l3vpnPEController) teardownNonBGPVRF(tableID uint32) {
 	ctrl.mu.Lock()
 	st, ok := ctrl.nonBGP[tableID]
@@ -323,6 +327,9 @@ func (ctrl *l3vpnPEController) teardownNonBGPVRF(tableID uint32) {
 	}
 	for _, pk := range installedKeys {
 		ctrl.applyNonBGPLocInstall(tableID, sink, pk.fam, pk.pfx, locrib.Path{}, false)
+	}
+	if sink != nil {
+		sink.Flush()
 	}
 }
 
@@ -609,6 +616,9 @@ func (ctrl *l3vpnPEController) applyNonBGPLocInstall(tableID uint32, sink *route
 			sink.InsertForward(fam, pfx, path)
 		} else {
 			sink.Remove(fam, pfx, bgpProtocolID, vpnLocRIBInstance)
+		}
+		if ctrl.rp != nil && ctrl.rp.forkBatches.hold(forkedSinkSender{sink: sink}) {
+			return // The batch that imports the route sends it with the others.
 		}
 		sink.Flush()
 		return

@@ -52,9 +52,11 @@ func (r *RIBManager) forwardingCanHideLearnedLocked() bool {
 // reconcileSourceKeys MUST follow captureScopedSourceKeysLocked with peerMu
 // released. Its finite operation-local key set is also its memory/work bound.
 func (r *RIBManager) reconcileSourceKeys(keys []affectedPrefix) {
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	for _, key := range keys {
 		if change, changed := r.checkBestPathChange(key.fam, key.nlriBytes, key.addPath, nil); changed {
-			r.publishBestChanges([]bestChangeEntry{change}, key.fam)
+			r.publishElected([]bestChangeEntry{change}, key.fam)
 		}
 	}
 }

@@ -104,6 +104,8 @@ func (r *RIBManager) validationChanged(changes []ribevents.ValidationRoute) {
 	// FlowSpec notifications already came from this RIB's reconciliation.
 	// Unicast validation changes must also reauthorize every dependent rule.
 	revalidate := false
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	pass := r.beginAggregateReselection()
 	defer pass.end()
 	defer func() {
@@ -132,7 +134,7 @@ func (r *RIBManager) validationChanged(changes []ribevents.ValidationRoute) {
 		wire = buf[:off+len(wire)]
 		change, changed := r.electRoute(key.Family, wire, addPath, false, nil, pass)
 		if changed {
-			r.publishBestChanges([]bestChangeEntry{change}, key.Family)
+			r.publishElected([]bestChangeEntry{change}, key.Family)
 		}
 	}
 }
@@ -177,6 +179,8 @@ func receivedFamilyAttrs(event *Event, fam family.Family, raw []byte) ([]byte, e
 // the structured path's best-path publication for both adds and withdrawals.
 func (r *RIBManager) reconcileReceived(event *Event) {
 	peer := event.GetPeerAddress()
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	// An aggregate waits for the last election of the UPDATE, as on the
 	// structured path (handleReceivedStructured).
 	pass := r.beginAggregateReselection()
@@ -244,7 +248,7 @@ func (r *RIBManager) reconcileReceivedNLRIs(peer string, fam family.Family, data
 		// RFC 8277 Section 2.4: opaque route keys still need withdrawal context.
 		change, changed := r.electRoute(fam, wire, electionAddPath, withdraw, nil, pass)
 		if changed {
-			r.publishBestChanges([]bestChangeEntry{change}, fam)
+			r.publishElected([]bestChangeEntry{change}, fam)
 		}
 	}
 }

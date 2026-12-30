@@ -1,8 +1,8 @@
 // Design: docs/architecture/forked-route-install.md -- forked route install via Loc-RIB RPC
 //
 // Package routeinstall provides the RouteSink a FORKED route-installing plugin
-// (BGP RIB, OSPF, IS-IS, static, connected, RSVP-TE) uses in place of a direct Loc-RIB
-// write. In-process, an installer writes locrib.Default() directly; in a forked
+// (BGP RIB, OSPF, IS-IS, static, connected, RSVP-TE, and redistribute for the routes
+// an instance imports) uses in place of a direct Loc-RIB write. In-process, an installer writes locrib.Default() directly; in a forked
 // subprocess locrib.Default() is nil (default.go, guarded on ze.plugin.hub.token),
 // so the installer holds one of these sinks instead and each insert/remove is
 // shipped to the engine over the ze-plugin-engine:route-install / :route-remove
@@ -14,6 +14,7 @@ package routeinstall
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/family"
@@ -41,20 +42,48 @@ type Client interface {
 // RouteSink interface, so a forked installer can swap a *locrib.RIB for a *Sink.
 //
 // InsertForward/Remove BUFFER their operations; the installer calls Flush once per
-// SPF Apply so a whole route delta travels in one route-install + one route-remove
-// RPC instead of one round-trip per next-hop (R-1). The buffers are mutex-guarded:
-// in production a single SPF goroutine drives one Sink (and the two IS-IS address
-// families share it sequentially), but the lock keeps a future off-thread caller
-// race-free.
+// SPF Apply so a whole route delta travels in few route-install and route-remove
+// RPCs instead of one round-trip per next-hop (R-1). The last operation on a route
+// replaces an earlier one that was not sent. Safe for concurrent use: flushMu lets
+// one Flush send at a time, so the operations on a route reach the engine in order.
 type Sink struct {
 	ctx     context.Context
 	client  Client
 	tableID uint32 // Table every entry names.
 
+	flushMu sync.Mutex // Taken before mu.
+
 	mu       sync.Mutex
-	installs []rpc.RouteInstallEntry
-	removes  []rpc.RouteRemoveEntry
+	installs []pendingEntry[rpc.RouteInstallEntry]
+	removes  []pendingEntry[rpc.RouteRemoveEntry]
+	pending  map[routeKey]pendingAt
 }
+
+// routeKey names one route of the engine Loc-RIB that this sink writes.
+type routeKey struct {
+	fam      family.Family
+	prefix   netip.Prefix
+	source   redistevents.ProtocolID
+	instance uint32
+}
+
+// pendingEntry is one buffered operation. A replaced one is not sent.
+type pendingEntry[T any] struct {
+	entry    T
+	replaced bool
+}
+
+// pendingAt finds the buffered operation of a route: its index in removes, or in
+// installs.
+type pendingAt struct {
+	remove bool
+	index  int
+}
+
+// flushRoutesMax bounds the routes of one request. An entry with a large
+// equal-cost set is some 15 KB of JSON, so a full request stays below
+// rpc.MaxMessageSize.
+const flushRoutesMax = 512
 
 // maxFlushAttempts bounds the per-batch RPC retries in Flush (transient tolerance).
 const maxFlushAttempts = 3
@@ -122,8 +151,27 @@ func (s *Sink) InsertForward(fam family.Family, prefix netip.Prefix, p locrib.Pa
 		OSPFRouteType:      uint8(p.OSPFRouteType),
 	}
 	s.mu.Lock()
-	s.installs = append(s.installs, entry)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	s.replaceLocked(routeKey{fam: fam, prefix: prefix, source: p.Source, instance: p.Instance},
+		pendingAt{index: len(s.installs)})
+	s.installs = append(s.installs, pendingEntry[rpc.RouteInstallEntry]{entry: entry})
+}
+
+// replaceLocked marks the buffered operation of key as replaced by the one the
+// caller appends at next. Without it, a route that is removed and then installed
+// would end removed, because Flush sends the installs first. MUST hold s.mu.
+func (s *Sink) replaceLocked(key routeKey, next pendingAt) {
+	if earlier, found := s.pending[key]; found {
+		if earlier.remove {
+			s.removes[earlier.index].replaced = true
+		} else {
+			s.installs[earlier.index].replaced = true
+		}
+	}
+	if s.pending == nil {
+		s.pending = make(map[routeKey]pendingAt)
+	}
+	s.pending[key] = next
 }
 
 // Remove buffers one (Source, Instance) withdrawal for the next Flush.
@@ -137,16 +185,31 @@ func (s *Sink) Remove(fam family.Family, prefix netip.Prefix, source redistevent
 		TableID:  s.tableID,
 	}
 	s.mu.Lock()
-	s.removes = append(s.removes, entry)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	s.replaceLocked(routeKey{fam: fam, prefix: prefix, source: source, instance: instance},
+		pendingAt{remove: true, index: len(s.removes)})
+	s.removes = append(s.removes, pendingEntry[rpc.RouteRemoveEntry]{entry: entry})
 }
 
-// Flush ships all buffered installs and removes as one route-install and one
-// route-remove RPC, then clears the buffers. Called by the installer at the end of
-// each SPF Apply (and RemoveAll). Installs are sent before removes so a
-// within-delta prefix churn settles on the new paths; because a single SPF
-// goroutine drives one Sink, that order holds (the mutex only guards the slice
-// swap against a future off-thread caller, not ordering across concurrent flushes).
+// live returns the operations no later one replaced, in the order they came.
+func live[T any](pending []pendingEntry[T]) []T {
+	out := make([]T, 0, len(pending))
+	for i := range pending {
+		if !pending[i].replaced {
+			out = append(out, pending[i].entry)
+		}
+	}
+	return out
+}
+
+// Flush ships all buffered installs and then all buffered removes, in requests of
+// at most flushRoutesMax routes, and returns when the engine answered them. Called
+// by the installer at the end of each SPF Apply (and RemoveAll). Installs are sent
+// before removes so a prefix that moves to another instance keeps a path. Both
+// name different routes, so that order never decides the end state of one.
+//
+// A Flush that fails half-way sends nothing more. The engine then withdraws the
+// routes of the requests it did apply, with the rest of the plugin's routes.
 //
 // A transient RPC error is retried up to maxFlushAttempts (engine busy / timeout on
 // the local mux). A persistent error while the Sink's run context is still live
@@ -156,26 +219,31 @@ func (s *Sink) Remove(fam family.Family, prefix netip.Prefix, source redistevent
 // indefinitely. When the Sink's own run context has ended, Flush stops quietly
 // without retrying or closing the client.
 func (s *Sink) Flush() {
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
 	s.mu.Lock()
-	installs := s.installs
-	removes := s.removes
+	installs := live(s.installs)
+	removes := live(s.removes)
 	s.installs = nil
 	s.removes = nil
+	s.pending = nil
 	s.mu.Unlock()
 
-	if len(installs) > 0 {
-		if !s.send("route-install", len(installs), func() error {
-			_, err := s.client.RouteInstall(s.ctx, installs)
+	for batch := range slices.Chunk(installs, flushRoutesMax) {
+		if !s.send("route-install", len(batch), func() error {
+			_, err := s.client.RouteInstall(s.ctx, batch)
 			return err
 		}) {
 			return
 		}
 	}
-	if len(removes) > 0 {
-		s.send("route-remove", len(removes), func() error {
-			_, err := s.client.RouteRemove(s.ctx, removes)
+	for batch := range slices.Chunk(removes, flushRoutesMax) {
+		if !s.send("route-remove", len(batch), func() error {
+			_, err := s.client.RouteRemove(s.ctx, batch)
 			return err
-		})
+		}) {
+			return
+		}
 	}
 }
 

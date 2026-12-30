@@ -105,12 +105,14 @@ func (r *RIBManager) reselectAIGPRoutes() {
 		}
 	}
 	r.peerMu.RUnlock()
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	pass := r.beginAggregateReselection()
 	defer pass.end()
 	for _, key := range keys {
 		change, changed := r.electRoute(key.fam, key.nlriBytes, key.addPath, false, nil, pass)
 		if changed {
-			r.publishBestChanges([]bestChangeEntry{change}, key.fam)
+			r.publishElected([]bestChangeEntry{change}, key.fam)
 		}
 	}
 }

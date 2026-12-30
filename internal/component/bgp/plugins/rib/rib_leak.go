@@ -456,7 +456,7 @@ func (r *RIBManager) reselectLeakedPrefix(fam family.Family, pfx netip.Prefix) {
 	defer pass.end()
 	change, changed := r.electRoute(fam, nlri, false, false, nil, pass)
 	if changed {
-		r.publishBestChanges([]bestChangeEntry{change}, fam)
+		r.publishElected([]bestChangeEntry{change}, fam)
 	}
 }
 

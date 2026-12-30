@@ -539,7 +539,8 @@ no LDP label either (`docs/architecture/mpls/mpls-kernel.md`).
 contributes its SPF metric once. Recursive static paths follow the next hop;
 recursive BGP paths contribute received AIGP, never MED. Missing AIGP and
 unreachable next hops are distinct results, and an unreachable next hop says
-whether it resolves through itself. Accumulated cost saturates at the
+whether it resolves through itself, and whether the lookup followed another next
+hop (`Recursive`) or found no route to the address at all. Accumulated cost saturates at the
 64-bit limit. Selected-path and ECMP changes advance the Loc-RIB revision, which
 lets a forked BGP RIB invalidate its metric cache without another BGP UPDATE.
 <!-- source: internal/core/rib/igpcost/igpcost.go -- Distance, Lookup, Add, Resolve -->

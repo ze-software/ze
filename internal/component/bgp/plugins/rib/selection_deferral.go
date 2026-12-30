@@ -925,6 +925,8 @@ func (r *RIBManager) reselectDeferredFamily(fam family.Family) {
 		return
 	}
 	changes := make([]bestChangeEntry, 0, len(keys))
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	pass := r.beginAggregateReselection()
 	defer pass.end()
 	for _, key := range keys {

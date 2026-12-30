@@ -142,9 +142,11 @@ func (r *RIBManager) handleEoRRForPeer(peerOwner uint64, peerAddr string, fam fa
 	if len(writes) > 0 {
 		_ = r.dispatchSentLifecycle(writes)
 	}
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	for _, a := range affected {
 		if change, ok := r.checkBestPathChange(fam, a.nlri, a.addPath, nil); ok {
-			r.publishBestChanges([]bestChangeEntry{change}, fam)
+			r.publishElected([]bestChangeEntry{change}, fam)
 		}
 	}
 

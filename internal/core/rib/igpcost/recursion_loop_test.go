@@ -89,3 +89,21 @@ func TestResolveProspectiveNamesRecursionLoop(t *testing.T) {
 	require.False(t, after.Resolved)
 	require.True(t, after.RecursionLoop)
 }
+
+// VALIDATES: an unresolved answer says whether the lookup followed a next hop.
+// PREVENTS: a caller sharing the answer between prefixes although a route further
+// along the chain can change it.
+func TestUnresolvedAnswerSaysWhetherItFollowedANextHop(t *testing.T) {
+	source := redistevents.RegisterProtocol("unresolved-recursive-test")
+	rib := locrib.NewRIB()
+	rib.Insert(family.IPv4Unicast, netip.MustParsePrefix("198.51.100.0/24"),
+		locrib.Path{Source: source, NextHop: netip.MustParseAddr("203.0.113.1"), MetricRecursive: true})
+
+	followed := Resolve(rib, netip.MustParseAddr("198.51.100.1"))
+	require.False(t, followed.Resolved)
+	require.True(t, followed.Recursive, "the lookup went on to 203.0.113.1")
+
+	missing := Resolve(rib, netip.MustParseAddr("192.0.2.1"))
+	require.False(t, missing.Resolved)
+	require.False(t, missing.Recursive, "no route covers the address itself")
+}

@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
@@ -154,8 +155,11 @@ type selectedDispatch struct {
 	// sent it (learnedHeldBackLocked). The value says that the writer refused it.
 	aggregates      map[advertiseKey]struct{}
 	aggregateUnsent map[advertiseKey]map[originScope]bool
-	stopped         bool
-	fatal           error
+	// installs is the forked RIB whose routes the engine must hold before a peer
+	// is sent one (holdForkedRoute). Nil when none was ever held back.
+	installs atomic.Pointer[RIBManager]
+	stopped  bool
+	fatal    error
 }
 
 func newSelectedDispatch(parent context.Context, send rpc.SelectRoutesHandler, ready func(context.Context, string, uint64) error, report func(context.Context, error) error) (*selectedDispatch, error) {

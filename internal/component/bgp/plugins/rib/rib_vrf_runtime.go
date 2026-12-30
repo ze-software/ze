@@ -60,6 +60,7 @@ type ribPlugin struct {
 	started             bool
 	stopped             bool
 	issues              *issuequeue.Queue
+	forkBatches         forkedBatches // Shared by ribs and the L3VPN sinks.
 	ribs                map[string]*RIBManager
 	tableToInstance     map[uint32]string
 	defaultRIB          *RIBManager
@@ -251,6 +252,7 @@ func (rp *ribPlugin) createInstanceManager(instance string, tableID uint32) (*RI
 	r.completion = rp.completion
 	r.deferClk = rp.deferClk
 	r.onLeakChange = rp.projectLeakChange
+	r.forkBatches = &rp.forkBatches
 	r.resolveSourceTableDistance = rp.resolveTableDistance
 
 	selected, err := newSelectedDispatch(rp.ctx, rp.selectRoutesFor(norm), r.signalSelectedReady, r.reportSelectedDestinations)
@@ -830,7 +832,9 @@ func (rp *ribPlugin) replayAllBestPaths(req *replay.Request) {
 
 	allEmitted := true
 	for _, mgr := range ribs {
-		for famName, changes := range mgr.collectBestPaths() {
+		collected := mgr.collectBestPaths()
+		mgr.sendForkedRoutes()
+		for famName, changes := range collected {
 			batch := &bestChangeBatch{
 				Protocol:        protocolNameBGP,
 				NetworkInstance: mgr.networkInstance,
@@ -1385,6 +1389,8 @@ func (r *RIBManager) teardownInstance() {
 // withdrawAllInstalledLocRIB removes every BGP best path and synthesized
 // aggregate currently mirrored by r from its Loc-RIB table or forked sink.
 func (r *RIBManager) withdrawAllInstalledLocRIB() {
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	type installedPrefix struct {
 		fam family.Family
 		pfx netip.Prefix
@@ -1431,14 +1437,13 @@ func (r *RIBManager) withdrawAllInstalledLocRIB() {
 
 	if remote := r.forkRIB; remote != nil {
 		remote.mu.Lock()
-		if len(remote.installed) > 0 {
-			for key := range remote.installed {
-				remote.sink.Remove(key.fam, key.prefix, bgpProtocolID, key.instance)
-			}
-			clear(remote.installed)
-			remote.sink.Flush()
+		for key := range remote.installed {
+			remote.sink.Remove(key.fam, key.prefix, bgpProtocolID, key.instance)
+			remote.noteUnsentLocked(key.prefix)
 		}
+		clear(remote.installed)
 		remote.mu.Unlock()
+		r.holdForkedRoute()
 	}
 }
 

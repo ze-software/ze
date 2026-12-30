@@ -453,6 +453,8 @@ func (r *RIBManager) finalizeSourcePolicy(peer netip.Addr, input rpc.SourcePolic
 // plugin-process subscriber (redistribution, which feeds destination writes)
 // has the batch queued, not applied. MUST NOT hold peerMu.
 func (r *RIBManager) reelectSourcePolicy(keys map[family.Family]map[string]sourcePolicyPin, addPath map[family.Family]bool) {
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	for fam, pins := range keys {
 		var changes []bestChangeEntry
 		for raw := range pins {

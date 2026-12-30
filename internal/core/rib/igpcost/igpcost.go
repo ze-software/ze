@@ -19,6 +19,9 @@ import (
 // route. Cost includes each recursive BGP route's received AIGP metric and the
 // terminal IGP/static distance, never a BGP MED. Recursive identifies the
 // recursive procedure, whose computed increment may legitimately be zero.
+// It is also set on an unresolved answer whose lookup followed a next hop. An
+// unresolved answer with neither it nor RecursionLoop means that no route forwards
+// to the address itself.
 // MissingAIGP means a recursive BGP route omitted AIGP, so RFC 7311 Section 3.4.3
 // forbids carrying the attribute when changing next hop to self.
 // RecursionLoop means the lookup returned to a next hop it had already followed,
@@ -113,7 +116,7 @@ func resolve(rib Reader, prospective *prospectiveReader, addr netip.Addr) Distan
 			path, _, found = rib.LPM(fam, current)
 		}
 		if !found || path.RouteType.Discards() {
-			return Distance{MissingAIGP: distance.MissingAIGP}
+			return Distance{Recursive: distance.Recursive, MissingAIGP: distance.MissingAIGP}
 		}
 		if !path.IsBGP && !path.MetricRecursive {
 			distance.Cost = Add(distance.Cost, uint64(path.Metric))
@@ -129,7 +132,7 @@ func resolve(rib Reader, prospective *prospectiveReader, addr netip.Addr) Distan
 			}
 		}
 		if !path.NextHop.IsValid() {
-			return Distance{MissingAIGP: distance.MissingAIGP}
+			return Distance{Recursive: distance.Recursive, MissingAIGP: distance.MissingAIGP}
 		}
 		next := path.NextHop.Unmap()
 		// RFC 4271 Section 9.1.2.1: "Mutually recursive routes (routes resolving each
@@ -139,5 +142,5 @@ func resolve(rib Reader, prospective *prospectiveReader, addr netip.Addr) Distan
 		}
 		current = next
 	}
-	return Distance{MissingAIGP: distance.MissingAIGP}
+	return Distance{Recursive: distance.Recursive, MissingAIGP: distance.MissingAIGP}
 }

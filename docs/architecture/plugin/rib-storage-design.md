@@ -2394,7 +2394,9 @@ The full-JSON ingest path (`handleReceived`, taken by a forked plugin) reads
 the event's raw NLRI and withdrawal bytes through those same registered splitters.
 VPN routes retain their RD, per-route native bytes and ADD-PATH identifier zero;
 withdrawals use the family's actual withdrawal identity. It therefore stores
-each decoded native path independently on both event transports.
+each decoded native path independently on both event transports. A forked `bgp-rib`
+sends the routes and best changes of one event together
+([one BGP event](../forked-route-install.md#one-bgp-event-sends-its-routes-together)).
 
 The peer-up replay (`walkReplayRoutes`) covers every stored route of every
 source peer other than the target, within the requested from-index and

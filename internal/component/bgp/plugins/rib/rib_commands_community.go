@@ -130,10 +130,12 @@ func (r *RIBManager) attachCommunityCommand(args []string) (string, any, error) 
 
 	// The decorated routes are published whether or not others were missed:
 	// each one is correct on its own.
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	for _, a := range affected {
 		change, ok := r.checkBestPathChange(fam, a.nlri, a.addPath, nil)
 		if ok {
-			r.publishBestChanges([]bestChangeEntry{change}, fam)
+			r.publishElected([]bestChangeEntry{change}, fam)
 		}
 	}
 
@@ -262,12 +264,15 @@ func (r *RIBManager) deleteWithCommunityCommand(args []string) (string, any, err
 		receipts = append(receipts, r.sourceLeases.receiptsForPeer(owner)...)
 	}
 
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	for _, route := range toDelete {
 		change, ok := r.checkBestPathChange(fam, route.nlri, route.addPath, nil)
 		if ok {
-			r.publishBestChanges([]bestChangeEntry{change}, fam)
+			r.publishElected([]bestChangeEntry{change}, fam)
 		}
 	}
+	batch.end()
 	aggregates.end() // The settlement below can wait for a slow peer.
 	unsettled := r.settlePurgedSource(active, receipts, release)
 	if refused != nil {

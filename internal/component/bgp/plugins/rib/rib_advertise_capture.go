@@ -303,9 +303,11 @@ func (r *RIBManager) reelectAdvertiseStale(peer uint64, selected family.Family) 
 		})
 	}
 	r.peerMu.RUnlock()
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	for _, key := range keys {
 		if change, changed := r.checkBestPathChange(key.family, key.nlri, key.addPath, nil); changed {
-			r.publishBestChanges([]bestChangeEntry{change}, key.family)
+			r.publishElected([]bestChangeEntry{change}, key.family)
 		}
 	}
 }

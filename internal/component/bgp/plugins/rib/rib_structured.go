@@ -450,6 +450,8 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 
 	// The prefixes of the UPDATE are elected one at a time, so an aggregate waits
 	// for the last of them: before that a contributor can look lost.
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	pass := r.beginAggregateReselection()
 	defer pass.end()
 	for _, ap := range affected {
@@ -486,6 +488,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	} else if len(singleChanges) > 0 {
 		r.publishBestChanges(singleChanges, singleFam)
 	}
+	batch.end()
 	if valid {
 		committed = true
 		r.noteSourceProcessed(peerAddr, se.PeerOwner, se.ConnectionID, msg.MessageID)

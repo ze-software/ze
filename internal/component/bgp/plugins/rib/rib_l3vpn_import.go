@@ -652,7 +652,7 @@ func (r *RIBManager) reselectVPNImportedPrefix(fam family.Family, pfx netip.Pref
 	defer pass.end()
 	change, changed := r.electRoute(fam, nlriBytes, false, false, nil, pass)
 	if changed {
-		r.publishBestChanges([]bestChangeEntry{change}, fam)
+		r.publishElected([]bestChangeEntry{change}, fam)
 	}
 }
 
@@ -818,6 +818,18 @@ func (r *RIBManager) lookupVPNImportedRetainedLocked(owner uint64, fam family.Fa
 		return *cloned, true
 	}
 	return storage.RouteEntry{}, false
+}
+
+// announces reports whether the dispatch of s can announce a route of a VRF: a
+// customer route to the other PEs, or an imported one to the customer's peers.
+func (s *l3vpnBestSnapshot) announces() bool {
+	if !s.isVRFExport {
+		return false
+	}
+	if s.isCEOrigin {
+		return true
+	}
+	return s.present
 }
 
 // syncCEOrigination originates or withdraws a winning imported VPN route toward

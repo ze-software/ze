@@ -115,10 +115,13 @@ func (r *RIBManager) autoExpireStale(peerOwner uint64, owner *peerGRState) {
 	r.peerMu.Unlock()
 	r.dispatchSentLifecycle(writes) //nolint:errcheck // No caller waits on this answer (a timer, or a command whose answer carries no error); updateRouteRequest logs each refusal
 
+	// Ends before the settlement deferred above, which can wait for a slow peer.
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	for _, a := range affected {
 		change, ok := r.checkBestPathChange(a.fam, a.nlri, a.addPath, nil)
 		if ok {
-			r.publishBestChanges([]bestChangeEntry{change}, a.fam)
+			r.publishElected([]bestChangeEntry{change}, a.fam)
 		}
 	}
 }
@@ -782,11 +785,7 @@ func (r *RIBManager) inboundEmpty(selectorStr string) any {
 
 	r.reconcileBestPathBulk(purgedPeers)
 	r.reconcileSourceKeys(sourceKeys)
-	for _, key := range manualKeys {
-		if change, changed := r.checkBestPathChange(key.fam, key.nlriBytes, key.addPath, nil); changed {
-			r.publishBestChanges([]bestChangeEntry{change}, key.fam)
-		}
-	}
+	r.reconcileSourceKeys(manualKeys)
 
 	return map[string]any{"cleared": cleared}
 }
@@ -1697,12 +1696,15 @@ func (r *RIBManager) purgeStaleRoutes(args []string, endCycle func(owner uint64,
 		receipts = append(receipts, r.sourceLeases.receiptsForPeer(owner)...)
 	}
 
+	batch := r.beginForkedBatch()
+	defer batch.end()
 	for _, a := range affected {
 		change, ok := r.checkBestPathChange(a.fam, a.nlri, a.addPath, nil)
 		if ok {
-			r.publishBestChanges([]bestChangeEntry{change}, a.fam)
+			r.publishElected([]bestChangeEntry{change}, a.fam)
 		}
 	}
+	batch.end()
 	aggregates.end() // The settlement below can wait for a slow peer.
 	refused = errors.Join(refused, r.settlePurgedSource(active, receipts, release))
 	if refused != nil {
