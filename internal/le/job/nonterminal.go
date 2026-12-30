@@ -21,11 +21,21 @@ func (a *Admission) streamOwned(ctx context.Context, command *exec.Cmd) (code in
 	if ctx.Err() != nil {
 		return gaterun.CannotStart
 	}
-	signals := make(chan os.Signal, len(forwardedSignals))
-	if caught := relayedSignals(); len(caught) != 0 {
-		signal.Notify(signals, caught...)
+	var signals chan os.Signal
+	if !a.OwnProcessGroup {
+		signals = make(chan os.Signal, len(forwardedSignals))
+		if caught := relayedSignals(); len(caught) != 0 {
+			signal.Notify(signals, caught...)
+		}
+		defer signal.Stop(signals)
+	} else if ctx.Done() == nil {
+		// Preserve SIGINT/TERM handling for nonterminal callers whose root is
+		// Background without racing a caller's own signal root (e.g. SIGHUP
+		// canceling runQEMUHere's ctx so the build stops with SIGTERM).
+		signals = make(chan os.Signal, 1)
+		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+		defer signal.Stop(signals)
 	}
-	defer signal.Stop(signals)
 	if command.Stdin == os.Stdin {
 		if fg, err := unix.IoctlGetInt(0, unix.TIOCGPGRP); err == nil && fg == syscall.Getpgrp() {
 			// A background group reading the controlling tty would get SIGTTIN.

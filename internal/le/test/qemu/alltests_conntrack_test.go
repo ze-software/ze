@@ -5,6 +5,7 @@ package testqemu
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -39,7 +40,15 @@ func TestQEMUAllPreparesConntrackBeforeSuites(t *testing.T) {
 						t.Errorf("suite started after %d conntrack preparations, want exactly one", prepared)
 					}
 					suites++
-					fmt.Fprintln(tally, "pass  1/1  100.0%  1s") //nolint:errcheck // in-memory tally
+					if slices.Contains(argv, "go") && slices.Contains(argv, goTestVerb) {
+						for _, word := range argv {
+							if strings.HasPrefix(word, "./") {
+								fmt.Fprintf(tally, "ok  \tgithub.com/ze-software/ze%s\t0.010s\n", strings.TrimPrefix(strings.TrimSuffix(word, "/..."), ".")) //nolint:errcheck // in-memory tally
+							}
+						}
+					} else {
+						fmt.Fprintln(tally, "pass  1/1  100.0%  1s") //nolint:errcheck // in-memory tally
+					}
 				}
 				return 0
 			}

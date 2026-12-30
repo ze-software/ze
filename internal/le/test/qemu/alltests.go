@@ -521,6 +521,12 @@ var excludedIntegrationPackages = map[string]string{
 	"internal/plugins/iface/vpp": "TestVPPBondLACPDeployment drives a VPP container through the host Docker" +
 		" daemon; build the image with ./le build vpp deployment, then run it through ./le job run as documented" +
 		" in docs/architecture/testing/interop.md",
+	"internal/plugins/fib/vpp": "VPP primary/backup, L3VPN, and next-table deployment proofs drive a VPP container through the host Docker" +
+		" daemon; build the image with ./le build vpp deployment, then run it through ./le job run as documented" +
+		" in docs/architecture/testing/interop.md",
+	"internal/plugins/vrrp/vpp": "VPP VRRP deployment proofs drive a VPP container through the host Docker" +
+		" daemon; build the image with ./le build vpp deployment, then run it through ./le job run as documented" +
+		" in docs/architecture/testing/interop.md",
 	"internal/le/test/qemu": "boots its own QEMU guest on the host (TestDockerLabGuestBootsZeKernel), so it" +
 		" cannot run inside one; run it on the host through ./le job run as documented in" +
 		" docs/architecture/testing/qemu-integration.md",
