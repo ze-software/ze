@@ -251,14 +251,19 @@ module ze-types {
         }
     }
 
+    typedef source-address-auto {
+        type enumeration {
+            enum auto {
+                ze:help "Let the operating system choose the source address.";
+            }
+        }
+        description "Let the operating system choose the source address.";
+    }
+
     typedef source-address-value {
         type union {
             type ip-address;
-            type enumeration {
-                enum auto {
-                    ze:help "Let the operating system choose the source address.";
-                }
-            }
+            type source-address-auto;
         }
         description "An explicit local IPv4 or IPv6 address, or auto to let the operating system choose.";
     }
@@ -266,11 +271,7 @@ module ze-types {
     typedef ipv4-source-address-value {
         type union {
             type ipv4-address;
-            type enumeration {
-                enum auto {
-                    ze:help "Let the operating system choose the source address.";
-                }
-            }
+            type source-address-auto;
         }
         description "An explicit local IPv4 address, or auto to let the operating system choose.";
     }

@@ -17,7 +17,6 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/yang"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -98,13 +97,9 @@ func init() {
 		ConfigureEngineLogger: func(loggerName string) {
 			setLogger(slogutil.Logger(loggerName))
 		},
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.ConfigLogger = func(level string) {
-			setLogger(slogutil.PluginLogger(reg.Name, level))
-		}
-		return cli.RunPlugin(cfg, args)
+		// Updates the daemon's in-process network-instance registry and reads
+		// iface.GetBackend() for VPP table inspection.
+		RunsInProcessOnly: true,
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: network-instance: registration failed: " + err.Error())
@@ -186,6 +181,14 @@ func runNetworkInstancePlugin(conn net.Conn) int {
 
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
+
+	if !p.IsInternal() {
+		logger().Error("plugin 'network-instance' cannot run as a process of its own",
+			"code", diagnostic.CodeDoctorPluginExternalUnsupported,
+			"reason", "it updates the daemon's in-process network-instance registry and reads iface.GetBackend() for VPP table inspection",
+			"fix", "bus { endpoint "+pluginName+" { internal "+pluginName+"; } }")
+		return 1
+	}
 
 	var running atomic.Pointer[instanceView]
 	running.Store(&instanceView{})

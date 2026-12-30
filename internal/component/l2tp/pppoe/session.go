@@ -726,7 +726,10 @@ func (st *SessionTable) isLocalRateInstalled(expected *Session) bool {
 func (st *SessionTable) markLocalRateInstalled(expected *Session) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if expected == nil || st.sessions[expected.SID] != expected {
+	if expected == nil {
+		return
+	}
+	if st.sessions[expected.SID] != expected {
 		return
 	}
 	expected.localRateInstalled = true

@@ -207,6 +207,8 @@ var gatedAddedNodes = map[string][][]string{
 	"network/instance/ospf/address-family/ipv6/interfaces/interface/ldp-sync":           {{"ze_ldp"}},
 	"network/instance/ospf/interfaces/interface/bfd":                                    {{"ze_bfd"}},
 	"network/instance/ospf/interfaces/interface/ldp-sync":                               {{"ze_ldp"}},
+	"network/instance/route-distinguisher":                                              {{"ze_bgp"}},
+	"network/instance/route-target":                                                     {{"ze_bgp"}},
 	"network/instance/static/route/next/hop/bfd":                                        {{"ze_bfd"}},
 	"ospf/address-family/ipv4-multicast/interfaces/interface/bfd":                       {{"ze_bfd"}},
 	"ospf/address-family/ipv4-multicast/interfaces/interface/ldp-sync":                  {{"ze_ldp"}},

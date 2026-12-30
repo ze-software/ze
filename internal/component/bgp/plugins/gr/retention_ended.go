@@ -151,6 +151,7 @@ func (gp *grPlugin) onRetentionEnded(envelope rpc.EventEnvelope) error {
 func (gp *grPlugin) endLongLivedPeriod(mgr *grStateManager, peer grPeer, families []family.Family) []grEndedConnection {
 	gp.withdrawSentLLGR(peer, families)
 	period, held := mgr.endLongLived(peer, families)
+	// refuse-by-default: guards onRetentionEnded -- no active GR cycle for peer leaves owed connections empty while settlement still waits for any running expiry timer
 	if !held {
 		return nil
 	}
