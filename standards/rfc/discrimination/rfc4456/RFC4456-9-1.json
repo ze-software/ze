@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_ClusterListLength",
     "unit-sha": "c4ff37e276596865",
     "claim-sha": "fcbef2ab2742af35",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/bestpath.go::compareAfterMED",
     "producer-sha": "fa57a0666742b0a5",
-    "break": "body of compareAfterMED replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 532: \"if a.ClusterListEntries != b.ClusterListEntries {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC4456-9-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_ClusterListLength",
     "unit-sha": "c4ff37e276596865",
     "claim-sha": "9c53e3ac80fa1fbc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/bestpath.go::compareAfterMED",
     "producer-sha": "fa57a0666742b0a5",
-    "break": "body of compareAfterMED replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 519: \"if a.OriginatorIP.IsValid() \u0026\u0026 b.OriginatorIP.IsValid() {\" -\u003e \"if false {\""
   }
 ]
