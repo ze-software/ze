@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc6396_mrt_mpreach_test.go::TestRFC6396MRTAbbreviatesMPReachNLRI",
     "unit-sha": "dc22683995f2e116",
     "claim-sha": "e5f89c4ebb9a33e8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_mrt.go::abbreviateMPReachForMRT",
     "producer-sha": "a4e3173d64832ce9",
-    "break": "body of abbreviateMPReachForMRT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 289: \"return value[3 : 4+nhLen], true\" -\u003e \"return value, true\""
   },
   {
     "rid": "RFC6396-4.3.4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rib/rfc6396_mrt_mpreach_test.go::TestRFC6396MRTAbbreviatesMPReachNLRI",
     "unit-sha": "dc22683995f2e116",
     "claim-sha": "b86c843e3f605a77",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_mrt.go::appendOtherAttrsWireForMRT",
     "producer-sha": "317633429fbab0a2",
-    "break": "body of appendOtherAttrsWireForMRT replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 306: \"if code == 14 {\" -\u003e \"if true {\""
   }
 ]
