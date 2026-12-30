@@ -650,7 +650,21 @@ func TestDHCPv6ReleaseOnStop(t *testing.T) {
 	// RFC requirement: RFC9915-18.2.7-6 positive -- on Stop the leased address is removed once and a Release carrying the lease goes out.
 	// RFC requirement: RFC9915-18.2.7-7 positive -- on Stop the leased address is removed from the interface once and a Release goes out.
 	r := newV6Rig(t, dHCPConfig{})
-	r.srv.serve = leaseServer(lease10x16x30, true, false)
+	baseServe := leaseServer(lease10x16x30, true, false)
+	var mu sync.Mutex
+	var opsBeforeRelease int
+	sawRelease := false
+	r.srv.serve = func(req *dhcpv6.Message) []*dhcpv6.Message {
+		if req.Type() == dhcpv6.MessageTypeRelease {
+			mu.Lock()
+			if !sawRelease {
+				sawRelease = true
+				opsBeforeRelease = r.countOps("remove-addr " + loopKernelDevice + " " + v6TestCIDR)
+			}
+			mu.Unlock()
+		}
+		return baseServe(req)
+	}
 	r.startWorker()
 	r.runUntil(seconds(5))
 
@@ -678,6 +692,12 @@ func TestDHCPv6ReleaseOnStop(t *testing.T) {
 	}
 	if got := r.countOps("remove-addr " + loopKernelDevice + " " + v6TestCIDR); got != 1 {
 		t.Errorf("address removed %d times on Stop, want 1", got)
+	}
+	mu.Lock()
+	gotBeforeRelease := opsBeforeRelease
+	mu.Unlock()
+	if gotBeforeRelease != 1 {
+		t.Errorf("address removed %d times before first RELEASE was sent, want 1", gotBeforeRelease)
 	}
 }
 
