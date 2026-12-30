@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability",
     "unit-sha": "7528545bc057de0d",
     "claim-sha": "df38ac8dc7462a00",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/header.go::ValidateLengthWithMax",
     "producer-sha": "74b3bd33b6da2c9e",
-    "break": "body of ValidateLengthWithMax replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 177: \"maxLen = MaxMsgLen\" -\u003e \"maxLen = ExtMsgLen\""
   },
   {
     "rid": "RFC8654-6-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability",
     "unit-sha": "7528545bc057de0d",
     "claim-sha": "382ebfd3bb681f5c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/header.go::ValidateLengthWithMax",
     "producer-sha": "74b3bd33b6da2c9e",
-    "break": "body of ValidateLengthWithMax replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 181: \"maxLen = ExtMsgLen\" -\u003e \"maxLen = ExtMsgLen - 1\""
   },
   {
     "rid": "RFC8654-6-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654AnnouncementAccumulation",
     "unit-sha": "a820906b002a77b8",
     "claim-sha": "4eaf9b67864475c8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced",
-    "producer-sha": "d42d5e766f778c99",
-    "break": "body of readAndProcessCoalesced replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "efb9c2796b2ae859",
+    "break": "line 240: \"message.ExtMsgLen\" -\u003e \"message.MaxMsgLen\""
   },
   {
     "rid": "RFC8654-6-1",
@@ -38,21 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654AnnouncementAccumulation",
     "unit-sha": "a820906b002a77b8",
     "claim-sha": "7156181d16944a07",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced",
-    "producer-sha": "d42d5e766f778c99",
-    "break": "body of readAndProcessCoalesced replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC8654-6-1",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN",
-    "unit-sha": "a262f2c0fdbf879a",
-    "claim-sha": "e55ca551b2e35d85",
-    "route": "revert",
-    "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "efb9c2796b2ae859",
+    "break": "line 238: \"message.MaxMsgLen\" -\u003e \"message.ExtMsgLen\""
   },
   {
     "rid": "RFC8654-6-1",
@@ -60,10 +49,42 @@
     "unit": "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN",
     "unit-sha": "a262f2c0fdbf879a",
     "claim-sha": "a8f0401c640025e9",
-    "route": "revert",
-    "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced",
+    "producer-sha": "efb9c2796b2ae859",
+    "break": "line 94: \"s.extendedMessage\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC8654-6-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN",
+    "unit-sha": "a262f2c0fdbf879a",
+    "claim-sha": "e55ca551b2e35d85",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::readFrame",
+    "producer-sha": "fa3ccb097283dad1",
+    "break": "line 113: \"s.extendedMessage\" -\u003e \"s.extendedMessage || len(buf.Buf) \u003e= int(hdr.Length)\"",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/reactor/session.go::getReadBuffer",
+        "producer-sha": "ce8bfd2fe3539aea",
+        "break": "line 1454: \"s.extendedMessage\" -\u003e \"s.extendedMessage || s.negotiated != nil \u0026\u0026 s.negotiated.ExtendedMessageSend\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/reactor/session_read.go::readFrame",
+        "break": "line 113: \"s.extendedMessage\" -\u003e \"s.extendedMessage || len(buf.Buf) \u003e= int(hdr.Length)\"",
+        "seconds": 10,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.184s"
+      },
+      {
+        "producer": "internal/component/bgp/reactor/session.go::getReadBuffer",
+        "break": "line 1454: \"s.extendedMessage\" -\u003e \"s.extendedMessage || s.negotiated != nil \u0026\u0026 s.negotiated.ExtendedMessageSend\"",
+        "seconds": 9,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.173s"
+      }
+    ]
   },
   {
     "rid": "RFC8654-6-1",
@@ -71,10 +92,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_session_open_size_test.go::TestBuildOpenRefusesOver4096",
     "unit-sha": "4502b573c34c6726",
     "claim-sha": "029ebb820f2c501c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_negotiate.go::buildOpenMessage",
     "producer-sha": "8055121cb3a1bd2b",
-    "break": "body of buildOpenMessage replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 387: \"openLen \u003e message.MaxMsgLen\" -\u003e \"openLen \u003e= message.MaxMsgLen\""
   },
   {
     "rid": "RFC8654-6-1",
@@ -82,10 +103,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_session_open_size_test.go::TestBuildOpenRefusesOver4096",
     "unit-sha": "4502b573c34c6726",
     "claim-sha": "c31cbe57e33f260f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_negotiate.go::buildOpenMessage",
     "producer-sha": "8055121cb3a1bd2b",
-    "break": "body of buildOpenMessage replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 387: \"openLen \u003e message.MaxMsgLen\" -\u003e \"openLen \u003e message.ExtMsgLen\""
   },
   {
     "rid": "RFC8654-6-1",
@@ -93,10 +114,10 @@
     "unit": "internal/core/bgp/capability/rfc8654_extended_message_test.go::TestRFC8654ExtendedMessageDirections",
     "unit-sha": "a506ea06be6e100b",
     "claim-sha": "84c6d2bd517cda38",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "bf8ad8b92c72f5b7",
+    "break": "line 275: \"neg.ExtendedMessageRecv = localExtMsg\" -\u003e \"neg.ExtendedMessageRecv = localExtMsg || remoteExtMsg\""
   },
   {
     "rid": "RFC8654-6-1",
@@ -104,9 +125,9 @@
     "unit": "internal/core/bgp/capability/rfc8654_extended_message_test.go::TestRFC8654ExtendedMessageDirections",
     "unit-sha": "a506ea06be6e100b",
     "claim-sha": "273cb2a0539b8d14",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "bf8ad8b92c72f5b7",
+    "break": "line 275: \"neg.ExtendedMessageRecv = localExtMsg\" -\u003e \"neg.ExtendedMessageRecv = localExtMsg \u0026\u0026 remoteExtMsg\""
   }
 ]

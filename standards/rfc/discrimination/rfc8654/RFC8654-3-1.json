@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_rib_recovery_test.go::TestRFC8654ExtendedTwoFamilyWithdrawalRecovery",
     "unit-sha": "e5bf11614768cdea",
     "claim-sha": "9c11306801f3d499",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::processValidatedMessage",
+    "producer-sha": "503fd43b6191696b",
+    "break": "line 583: \"bodies[1:]\" -\u003e \"bodies[:0]\""
   },
   {
     "rid": "RFC8654-3-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_rib_recovery_test.go::TestRFC8654ExtendedTwoFamilyWithdrawalRecovery",
     "unit-sha": "e5bf11614768cdea",
     "claim-sha": "900e732463500e2d",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 613: \"if mpReachCount \u003e 1 || mpUnreachCount \u003e 1 {\" -\u003e \"if mpReachCount+mpUnreachCount \u003e 1 {\""
   },
   {
     "rid": "RFC8654-3-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_rib_recovery_test.go::TestRFC8654TreatAsWithdrawRemovesInstalledRoutes",
     "unit-sha": "a1dab59d435912fb",
     "claim-sha": "9c5ed46e6e259423",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::processValidatedMessage",
+    "producer-sha": "503fd43b6191696b",
+    "break": "line 550: \"len(bodies) == 0\" -\u003e \"len(bodies) \u003c= 1\""
   },
   {
     "rid": "RFC8654-3-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_rib_recovery_test.go::TestRFC8654TreatAsWithdrawRemovesInstalledRoutes",
     "unit-sha": "a1dab59d435912fb",
     "claim-sha": "2c02efa933f3a584",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 421: \"int(binary.BigEndian.Uint16(pathAttrs[pos : pos+2]))\" -\u003e \"int(pathAttrs[pos+1])\""
   },
   {
     "rid": "RFC8654-3-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go::TestRFC8654ExtendedAttributeDiscard",
     "unit-sha": "01b0057fac0d2c89",
     "claim-sha": "db16954e4eadc946",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "6428109f54ba863b",
+    "break": "line 226: \"result.DiscardEntries\" -\u003e \"nil\""
   },
   {
     "rid": "RFC8654-3-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go::TestRFC8654ExtendedAttributeDiscard",
     "unit-sha": "01b0057fac0d2c89",
     "claim-sha": "1cad10399a93b750",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::validateAggregatorAttr",
+    "producer-sha": "75c46c179e096984",
+    "break": "line 925: \"expectedLen = 8\" -\u003e \"expectedLen = 6\""
   },
   {
     "rid": "RFC8654-3-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go::TestRFC8654ExtendedDuplicateAttributes",
     "unit-sha": "36d50c76bd1e0f80",
     "claim-sha": "12d852337eb9c622",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "6428109f54ba863b",
+    "break": "line 104: \"result.DuplicateRanges\" -\u003e \"result.DuplicateRanges[:1]\""
   },
   {
     "rid": "RFC8654-3-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go::TestRFC8654ExtendedDuplicateAttributes",
     "unit-sha": "36d50c76bd1e0f80",
     "claim-sha": "c8cc18c37111b426",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 492: \"if seenCodes[attrCode] \u0026\u0026\" -\u003e \"if (seenCodes[attrCode] || !attribute.AttributeCode(attrCode).Recognized()) \u0026\u0026\""
   },
   {
     "rid": "RFC8654-3-1",
@@ -93,10 +93,10 @@
     "unit": "internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go::TestRFC8654ExtendedDuplicateMPResets",
     "unit-sha": "3df35a8563ad3658",
     "claim-sha": "e595fd24babc9b8d",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 613: \"if mpReachCount \u003e 1 || mpUnreachCount \u003e 1 {\" -\u003e \"if mpReachCount \u003e 1 {\""
   },
   {
     "rid": "RFC8654-3-1",
@@ -104,10 +104,10 @@
     "unit": "internal/component/bgp/reactor/rfc_receive_session_dispatch_test.go::TestRFC8654ExtendedDuplicateMPResets",
     "unit-sha": "3df35a8563ad3658",
     "claim-sha": "5c7c81668d2ee658",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "58b04127b9658cea",
-    "break": "body of applyRFC7606 replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 613: \"mpReachCount \u003e 1\" -\u003e \"mpReachCount \u003e 0\""
   },
   {
     "rid": "RFC8654-3-1",

@@ -5,10 +5,31 @@
     "unit": "internal/component/bgp/reactor/rfc8654_notification_limit_test.go::TestRFC8654NotificationToPeerWithoutExtendedMessage",
     "unit-sha": "6258666b955c3313",
     "claim-sha": "53c3535071a8cc52",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_write.go::Session.notificationWithinPeerLimit",
-    "producer-sha": "3543bce6c1f1d87c",
-    "break": "body of Session.notificationWithinPeerLimit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_write.go::notificationWithinPeerLimit",
+    "producer-sha": "c614fa47338b9479",
+    "break": "line 356: \"ExtendedMessageSend\" -\u003e \"ExtendedMessageRecv\"",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/reactor/session_negotiate.go::publishNegotiation",
+        "producer-sha": "35dbe234a1b15d21",
+        "break": "line 140: \"ExtendedMessageSend\" -\u003e \"ExtendedMessageRecv\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/reactor/session_write.go::notificationWithinPeerLimit",
+        "break": "line 356: \"ExtendedMessageSend\" -\u003e \"ExtendedMessageRecv\"",
+        "seconds": 71,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.171s"
+      },
+      {
+        "producer": "internal/component/bgp/reactor/session_negotiate.go::publishNegotiation",
+        "break": "line 140: \"ExtendedMessageSend\" -\u003e \"ExtendedMessageRecv\"",
+        "seconds": 74,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.150s"
+      }
+    ]
   },
   {
     "rid": "RFC8654-5-3",
@@ -16,9 +37,9 @@
     "unit": "internal/component/bgp/reactor/rfc8654_notification_limit_test.go::TestRFC8654NotificationToPeerWithoutExtendedMessage",
     "unit-sha": "6258666b955c3313",
     "claim-sha": "d3acace6b5109335",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_write.go::Session.notificationWithinPeerLimit",
-    "producer-sha": "3543bce6c1f1d87c",
-    "break": "body of Session.notificationWithinPeerLimit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_write.go::notificationWithinPeerLimit",
+    "producer-sha": "c614fa47338b9479",
+    "break": "line 357: \"peerExtended\" -\u003e \"false\""
   }
 ]

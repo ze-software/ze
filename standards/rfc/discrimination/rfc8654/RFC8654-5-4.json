@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax",
     "unit-sha": "97169d4281b126a9",
     "claim-sha": "2a133cb0fdc403f1",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/header.go::Header.ValidateLengthWithMax",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/header.go::ValidateLengthWithMax",
     "producer-sha": "74b3bd33b6da2c9e",
-    "break": "body of Header.ValidateLengthWithMax replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 190: \"NotifyHeaderBadLength\" -\u003e \"NotifyHeaderBadType\""
   },
   {
     "rid": "RFC8654-5-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax",
     "unit-sha": "97169d4281b126a9",
     "claim-sha": "e98c9cabc9da5653",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/header.go::Header.ValidateLengthWithMax",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/header.go::ValidateLengthWithMax",
     "producer-sha": "74b3bd33b6da2c9e",
-    "break": "body of Header.ValidateLengthWithMax replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 187: \"h.Length \u003e maxLen\" -\u003e \"h.Length \u003e= maxLen\""
   },
   {
     "rid": "RFC8654-5-4",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/message/rfc8654_length_bounds_test.go::TestRFC8654LengthBoundsPerTypeAndCapability",
     "unit-sha": "7528545bc057de0d",
     "claim-sha": "8f5c972bfd222abf",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/header.go::Header.ValidateLengthWithMax",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/header.go::ValidateLengthWithMax",
     "producer-sha": "74b3bd33b6da2c9e",
-    "break": "body of Header.ValidateLengthWithMax replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 190: \"NotifyHeaderBadLength\" -\u003e \"NotifyHeaderBadType\""
   },
   {
     "rid": "RFC8654-5-4",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_bad_length_session_test.go::TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling",
     "unit-sha": "e505f6a0e2320bce",
     "claim-sha": "b4745def98d4faee",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session.go::Session.logNotifyErr",
-    "producer-sha": "a5ddf5ceb36d025b",
-    "break": "body of Session.logNotifyErr replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::readFrame",
+    "producer-sha": "fa3ccb097283dad1",
+    "break": "line 117: \"hdr.Length\" -\u003e \"message.MaxMsgLen\""
   },
   {
     "rid": "RFC8654-5-4",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_fatal_length_cleanup_test.go::TestRFC8654FatalLengthReleasesInstalledRoutes",
     "unit-sha": "67fa5a9adc7cb9e9",
     "claim-sha": "c77a209ef1fff3fa",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_notify.go::notifyPeerClosed",
-    "producer-sha": "9abb823ebd54cf98",
-    "break": "body of notifyPeerClosed replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib.go::applyPeerTransitionLocked",
+    "producer-sha": "69083c80a00a7be3",
+    "break": "line 2029: \"peerRIB != nil {\" -\u003e \"peerRIB != nil \u0026\u0026 t.reason == rpc.ReasonPeerRemoved {\""
   },
   {
     "rid": "RFC8654-5-4",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_fatal_length_cleanup_test.go::TestRFC8654ValidLengthRetainsInstalledRoutes",
     "unit-sha": "888dee4b40c95473",
     "claim-sha": "f39779fbf9133782",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced",
-    "producer-sha": "d42d5e766f778c99",
-    "break": "body of readAndProcessCoalesced replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/header.go::ValidateLengthWithMax",
+    "producer-sha": "74b3bd33b6da2c9e",
+    "break": "line 187: \"h.Length \u003e maxLen\" -\u003e \"h.Length \u003e= maxLen\""
   },
   {
     "rid": "RFC8654-5-4",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go::TestRFC8654FatalLengthHoldsRouteOwnerUntilRecoveryAdmission",
     "unit-sha": "a9fc4309ef9c1f9a",
     "claim-sha": "25a9b7c0b4ef05bc",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/relay_recovery.go::admitRecovery",
-    "producer-sha": "84e65c12ec919177",
-    "break": "body of admitRecovery replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/relay_recovery.go::oweDeparture",
+    "producer-sha": "ce2ee19008eb665e",
+    "break": "line 568: \"record.exclude(departed)\" -\u003e \"record.exclude(departed); delete(table.routes, key)\""
   },
   {
     "rid": "RFC8654-5-4",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/reactor/rfc8654_fatal_owner_order_test.go::TestRFC8654FatalLengthOrdinaryRIBHoldsSourceOwnerUntilSelectedOutput",
     "unit-sha": "66a2e97e0bb061e0",
     "claim-sha": "9ba83196f6db3ebd",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_source_output.go::beginDownSourceHold",
-    "producer-sha": "d69c465dec384a8d",
-    "break": "body of beginDownSourceHold replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_source_lease.go::settleReceipts",
+    "producer-sha": "2358164bee0a3a39",
+    "break": "line 324: \"err := s.manager.selectedDispatch.sourceReleaseReady(active)\" -\u003e \"err := error(nil); _ = active\""
   },
   {
     "rid": "RFC8654-5-4",
@@ -93,9 +93,9 @@
     "unit": "internal/component/bgp/reactor/rfc8654_rib_recovery_test.go::TestRFC8654FatalLengthReelectsAlternateBest",
     "unit-sha": "b5c08db4a7e51119",
     "claim-sha": "b0c31ba5b2c9ee2c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_bestchange.go::emitPurgedWithdraws",
-    "producer-sha": "0f1d0603718a54be",
-    "break": "body of emitPurgedWithdraws replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "33a0b2958f2695d3",
+    "break": "line 1143: \"r.checkBestPathChange(fam, route, false, nil)\" -\u003e \"bestChangeEntry{}, false\""
   }
 ]

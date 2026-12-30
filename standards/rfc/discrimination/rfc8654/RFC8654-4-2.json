@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/rfc8654_update_split_test.go::TestSplitUpdate_VPNChunksFitMaxMessageSize",
     "unit-sha": "2c171b19e485ba0a",
     "claim-sha": "507d5e495918a2ca",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/update_split.go::SplitMPReachNLRIWithAddPath",
-    "producer-sha": "08bdacae42899067",
-    "break": "body of SplitMPReachNLRIWithAddPath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_split.go::splitUpdateWithMP",
+    "producer-sha": "6fcf7af8107e3c50",
+    "break": "line 302: \"overhead - baseLen\" -\u003e \"overhead\""
   },
   {
     "rid": "RFC8654-4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc8654_session_open_size_test.go::TestBuildOpenRefusesOver4096",
     "unit-sha": "4502b573c34c6726",
     "claim-sha": "8f3ff6ec7109223c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_negotiate.go::buildOpenMessage",
     "producer-sha": "8055121cb3a1bd2b",
-    "break": "body of buildOpenMessage replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 387: \"open.Len(nil);\" -\u003e \"open.Len(nil) - message.HeaderLen;\""
   }
 ]

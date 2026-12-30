@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax",
     "unit-sha": "97169d4281b126a9",
     "claim-sha": "97d70d809c9ff732",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/header.go::Header.ValidateLengthWithMax",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/header.go::ValidateLengthWithMax",
     "producer-sha": "74b3bd33b6da2c9e",
-    "break": "body of Header.ValidateLengthWithMax replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 180: \"if extendedMessage {\" -\u003e \"if extendedMessage || h.Type == msgtype.TypeUPDATE {\""
   },
   {
     "rid": "RFC8654-5-1",
@@ -16,21 +16,10 @@
     "unit": "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax",
     "unit-sha": "97169d4281b126a9",
     "claim-sha": "1d5480e8161c4f74",
-    "route": "revert",
-    "producer": "internal/component/bgp/message/header.go::Header.ValidateLengthWithMax",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/header.go::ValidateLengthWithMax",
     "producer-sha": "74b3bd33b6da2c9e",
-    "break": "body of Header.ValidateLengthWithMax replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC8654-5-1",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN",
-    "unit-sha": "a262f2c0fdbf879a",
-    "claim-sha": "db37753a398c3b61",
-    "route": "revert",
-    "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 181: \"maxLen = ExtMsgLen\" -\u003e \"maxLen = ExtMsgLen - 1\""
   },
   {
     "rid": "RFC8654-5-1",
@@ -38,9 +27,41 @@
     "unit": "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN",
     "unit-sha": "a262f2c0fdbf879a",
     "claim-sha": "930acc323a18f0ea",
-    "route": "revert",
-    "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::readFrame",
+    "producer-sha": "fa3ccb097283dad1",
+    "break": "line 113: \"s.extendedMessage\" -\u003e \"s.extendedMessage \u0026\u0026 s.negotiated.ExtendedMessageSend\""
+  },
+  {
+    "rid": "RFC8654-5-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN",
+    "unit-sha": "a262f2c0fdbf879a",
+    "claim-sha": "db37753a398c3b61",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::readFrame",
+    "producer-sha": "fa3ccb097283dad1",
+    "break": "line 113: \"s.extendedMessage\" -\u003e \"s.extendedMessage || len(buf.Buf) \u003e= int(hdr.Length)\"",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/reactor/session.go::getReadBuffer",
+        "producer-sha": "ce8bfd2fe3539aea",
+        "break": "line 1454: \"s.extendedMessage\" -\u003e \"s.extendedMessage || s.negotiated != nil \u0026\u0026 s.negotiated.ExtendedMessageSend\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/reactor/session_read.go::readFrame",
+        "break": "line 113: \"s.extendedMessage\" -\u003e \"s.extendedMessage || len(buf.Buf) \u003e= int(hdr.Length)\"",
+        "seconds": 65,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.199s"
+      },
+      {
+        "producer": "internal/component/bgp/reactor/session.go::getReadBuffer",
+        "break": "line 1454: \"s.extendedMessage\" -\u003e \"s.extendedMessage || s.negotiated != nil \u0026\u0026 s.negotiated.ExtendedMessageSend\"",
+        "seconds": 70,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.205s"
+      }
+    ]
   }
 ]
