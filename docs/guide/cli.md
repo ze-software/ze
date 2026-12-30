@@ -10,6 +10,7 @@ Ze provides an interactive CLI and single-command execution for runtime queries 
 
 ```bash
 ze cli                                                          # Interactive CLI with tab completion
+ze ssh --remote router --user admin                             # Server-hosted interactive SSH PTY terminal
 ze cli -c "show bgp peer"                                       # Execute single command and exit
 ze cli -c "show bgp peer | limit name Ze2"                     # Select the configured name
 ze cli -c "show bgp peer Ze2"                                  # Shortcut for the same peer
@@ -22,9 +23,14 @@ ze start --cli                                                  # Start the daem
 | Command | Access | Use Case |
 |---------|--------|----------|
 | `ze cli` | Interactive, full | Exploring, monitoring, operating |
+| `ze ssh` | Interactive, full | Server-hosted interactive SSH PTY terminal |
 | `ze show <cmd>` | Read-only | Scripting, monitoring dashboards |
 | `ze cli -c <cmd>` | Full | Automation, route injection |
 | `ze start --cli` | Interactive, full | Running the daemon and operating it from one terminal |
+
+`ze ssh` opens the server-hosted interactive SSH PTY terminal using the same connection and AI flags as `ze cli` (`--remote`/`--host`, `--user`/`-u`, `--ai-profile`, `--no-ai`, `--ai-endpoint`, `--ai-model`). It refuses `-c` and unexpected positional arguments with a message pointing to `ze cli -c "<command>"` and `ze ssh --remote <host[:port]>`.
+<!-- source: internal/component/cli/client/main.go -- runSSH, sshUsage, runInteractiveCLI -->
+<!-- source: internal/component/cli/client/register.go -- init -->
 
 With `ze.cli.transcript` enabled, `ze cli -c` records the command and its rendered
 answer under `$XDG_DATA_HOME/ze/transcripts/`. This includes commands served

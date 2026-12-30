@@ -41,6 +41,7 @@ import (
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -80,10 +81,10 @@ func usage() {
 		helpfmt.HelpSection{Title: "Options", Entries: []helpfmt.HelpEntry{
 			{Name: "-c <command>", Desc: "Execute single command and exit (like ssh -c)"},
 			{Name: "--format <format>", Desc: formatDescription},
-			{Name: "--ai-profile <name>", Desc: "Select a named AI profile from ai.conf for this session"},
-			{Name: "--no-ai", Desc: "Disable AI forwarding for this session"},
-			{Name: "--ai-endpoint <url>", Desc: "Override the active AI profile's base-url for this session"},
-			{Name: "--ai-model <model>", Desc: "Override the active AI profile's model for this session"},
+			{Name: "--ai-profile <name>", Desc: flagAIProfileDesc},
+			{Name: flagNoAIName, Desc: flagNoAIDesc},
+			{Name: "--ai-endpoint <url>", Desc: flagAIEndpointDesc},
+			{Name: "--ai-model <model>", Desc: flagAIModelDesc},
 		}},
 	)
 	sections = append(sections, pipeSections...)
@@ -347,10 +348,217 @@ func runOfflineFallback(command, remote string, unanswered func() cmd.DaemonUnan
 	return emitLocalResult(command, answer, code, nil), true
 }
 
+type sshAIFlagValues struct {
+	user       string
+	remote     string
+	aiProfile  string
+	noAI       bool
+	aiEndpoint string
+	aiModel    string
+}
+
+func (v sshAIFlagValues) interactiveOpts(commandPrefix string) interactiveCLIOpts {
+	return interactiveCLIOpts{
+		CommandPrefix: commandPrefix,
+		User:          v.user,
+		Remote:        v.remote,
+		AI: aiCLIOptions{
+			Profile:  v.aiProfile,
+			NoAI:     v.noAI,
+			Endpoint: v.aiEndpoint,
+			Model:    v.aiModel,
+		},
+	}
+}
+
+// runSSH executes the `ze ssh` root command, opening the server-hosted
+// interactive SSH PTY terminal with the same connection and AI flags as `ze cli`
+// (without -c single-command execution).
+func runSSH(args []string) int {
+	if len(args) > 0 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
+		sshUsage()
+		return 0
+	}
+
+	fs := flag.NewFlagSet("ssh", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var flags sshAIFlagValues
+	fs.StringVar(&flags.user, "user", "", flagUserDesc)
+	fs.StringVar(&flags.user, "u", "", flagUserShortDesc)
+	fs.StringVar(&flags.remote, "remote", "", flagRemoteDesc)
+	fs.StringVar(&flags.remote, "host", "", flagHostDesc)
+	fs.StringVar(&flags.aiProfile, "ai-profile", "", flagAIProfileDesc)
+	fs.BoolVar(&flags.noAI, "no-ai", false, flagNoAIDesc)
+	fs.StringVar(&flags.aiEndpoint, "ai-endpoint", "", flagAIEndpointDesc)
+	fs.StringVar(&flags.aiModel, "ai-model", "", flagAIModelDesc)
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			sshUsage()
+			return 0
+		}
+		if isUndefinedFlag(err, "-c") {
+			refusal := opererr.New(
+				"ze ssh does not support single-command execution with -c",
+				"ze ssh opens a server-hosted interactive SSH PTY terminal; single-command execution runs through ze cli -c",
+				`ze cli -c "<command>"`,
+			)
+			var tb textbuf.Buffer
+			tb.Str("error: ").Err(refusal).Byte('\n').StdErr() //nolint:errcheck // CLI error
+			return 1
+		}
+		refusal := opererr.New(
+			"invalid option for ze ssh",
+			err.Error(),
+			"ze ssh --help",
+		)
+		var tb textbuf.Buffer
+		tb.Str("error: ").Err(refusal).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return 1
+	}
+	if fs.NArg() > 0 {
+		refusal := opererr.New(
+			"ze ssh takes no positional arguments",
+			"specify the target daemon with --remote <host[:port]> or omit it for the local daemon",
+			"ze ssh --remote <host[:port]>",
+		)
+		var tb textbuf.Buffer
+		tb.Str("error: ").Err(refusal).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return 1
+	}
+
+	return runInteractiveCLI(flags.interactiveOpts("ssh"))
+}
+
+func isUndefinedFlag(err error, flagName string) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "flag provided but not defined: "+flagName)
+}
+
+func sshUsage() {
+	p := helpfmt.Page{
+		Command:   "ze ssh",
+		ShortHelp: "Server-hosted interactive SSH terminal for Ze daemons",
+		Usage:     []string{"ze ssh [options]"},
+		Sections: []helpfmt.HelpSection{
+			{Title: "Options", Entries: []helpfmt.HelpEntry{
+				{Name: "--user, -u <name>", Desc: flagUserDesc},
+				{Name: "--remote, --host <host[:port]>", Desc: flagRemoteDesc},
+				{Name: "--ai-profile <name>", Desc: flagAIProfileDesc},
+				{Name: flagNoAIName, Desc: flagNoAIDesc},
+				{Name: "--ai-endpoint <url>", Desc: flagAIEndpointDesc},
+				{Name: "--ai-model <model>", Desc: flagAIModelDesc},
+			}},
+		},
+		Examples: []string{
+			"ze ssh                           Interactive SSH terminal to local daemon",
+			"ze ssh --remote router --user admin",
+		},
+	}
+	p.WriteErr()
+}
+
+type interactiveCLIOpts struct {
+	CommandPrefix string
+	User          string
+	Remote        string
+	AI            aiCLIOptions
+}
+
+func ensureRemoteOfflineDNS(commandPrefix, remote string) (func(), bool) {
+	if remote == "" {
+		return func() {}, true
+	}
+	var subCmd textbuf.Buffer
+	subCmd.Str(commandPrefix).Str(" --host ").Str(remote)
+	var addrCmd textbuf.Buffer
+	addrCmd.Str("ze ").Str(commandPrefix).Str(" --host 192.0.2.1")
+	cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
+		OfflineCommand:        subCmd.String(),
+		OfflineAddressCommand: addrCmd.String(),
+	})
+	if dnsErr != nil {
+		var tb textbuf.Buffer
+		tb.Str("error: ").Err(dnsErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return nil, false
+	}
+	return cleanupDNS, true
+}
+
+func loadTargetCredentials(user, remote string) (sshclient.Credentials, error) {
+	if remote == "" {
+		return sshclient.LoadCredentialsWithFlags(user)
+	}
+	host, port := parseRemote(remote)
+	return sshclient.LoadCredentialsForRemote(user, host, port)
+}
+
+func lookupRemoteHostError(remote string) error {
+	if remote == "" {
+		return nil
+	}
+	remoteHost, _ := parseRemote(remote)
+	if !network.HostRequiresDNS(remoteHost) {
+		return nil
+	}
+	if network.CurrentDNSClient() != nil {
+		return nil
+	}
+	_, lookupErr := network.LookupHost(context.Background(), remoteHost)
+	return lookupErr
+}
+
+func runInteractiveCLI(opts interactiveCLIOpts) int {
+	aiCfg, aiEnabled, aiErr := loadAndResolveAI(opts.AI)
+	if aiErr != nil {
+		var tb textbuf.Buffer
+		tb.Str("error: ").Err(aiErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return 1
+	}
+	if !aiEnabled {
+		aiCfg = nil
+	}
+
+	cleanupDNS, ok := ensureRemoteOfflineDNS(opts.CommandPrefix, opts.Remote)
+	if !ok {
+		return 1
+	}
+	defer cleanupDNS()
+
+	creds, err := loadTargetCredentials(opts.User, opts.Remote)
+	if err != nil {
+		if lookupErr := lookupRemoteHostError(opts.Remote); lookupErr != nil {
+			var tb textbuf.Buffer
+			tb.Str("error: ").Err(lookupErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+			return 1
+		}
+		var tb textbuf.Buffer
+		tb.Str("error: ").Err(sshclient.CredentialsUnavailable(err)).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return 1
+	}
+
+	// A remote PTY authenticates its own connection. Probing with an exec
+	// channel on a second connection would make the router verify the same
+	// password twice before the operator can use the terminal.
+	if opts.Remote != "" {
+		return runInteractiveSession(creds, opts.Remote, aiCfg)
+	}
+
+	client := newCLIClient(creds)
+	if _, err := client.SendCommand("show version"); err != nil {
+		if code, ended := endFailedAsk("", "", creds, err); ended {
+			return code
+		}
+	}
+	return runInteractiveSession(creds, "", aiCfg)
+}
+
 // runBGP runs the BGP CLI using the unified cli.Model.
 func runBGP(args []string) int {
 	fs := flag.NewFlagSet("cli", flag.ExitOnError)
-	runCmd := fs.String("c", "", "Execute single command and exit")
+	runCmd := fs.String("c", "", flagCDesc)
 	// Empty means "no override": the daemon renders in its configured default
 	// (environment cli format default). The client cannot resolve that default
 	// itself, because nothing on this startup path loads the configuration.
@@ -359,40 +567,23 @@ func runBGP(args []string) int {
 		"",
 		formatHelpDescription("the daemon's configured format"),
 	)
-	user := fs.String("user", "", "SSH login username (overrides zefs super-admin)")
-	fs.StringVar(user, "u", "", "Short alias for --user")
-	remote := fs.String("remote", "", "Connect to remote daemon (host[:port])")
-	fs.StringVar(remote, "host", "", "Alias for --remote (host[:port])")
-	aiProfile := fs.String("ai-profile", "", "Select a named AI profile from ai.conf for this session")
-	noAI := fs.Bool("no-ai", false, "Disable AI forwarding for this session")
-	aiEndpoint := fs.String("ai-endpoint", "", "Override the active AI profile's base-url for this session")
-	aiModel := fs.String("ai-model", "", "Override the active AI profile's model for this session")
+	var flags sshAIFlagValues
+	fs.StringVar(&flags.user, "user", "", flagUserDesc)
+	fs.StringVar(&flags.user, "u", "", flagUserShortDesc)
+	fs.StringVar(&flags.remote, "remote", "", flagRemoteDesc)
+	fs.StringVar(&flags.remote, "host", "", flagHostDesc)
+	fs.StringVar(&flags.aiProfile, "ai-profile", "", flagAIProfileDesc)
+	fs.BoolVar(&flags.noAI, "no-ai", false, flagNoAIDesc)
+	fs.StringVar(&flags.aiEndpoint, "ai-endpoint", "", flagAIEndpointDesc)
+	fs.StringVar(&flags.aiModel, "ai-model", "", flagAIModelDesc)
 
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 
-	// Resolve and validate laptop AI forwarding settings only for interactive
-	// sessions, before loading credentials or dialing the router.
-	var aiCfg *sshclient.AIForwardConfig
 	if *runCmd == "" {
-		var aiEnabled bool
-		var aiErr error
-		aiCfg, aiEnabled, aiErr = loadAndResolveAI(aiCLIOptions{
-			Profile:  *aiProfile,
-			NoAI:     *noAI,
-			Endpoint: *aiEndpoint,
-			Model:    *aiModel,
-		})
-		if aiErr != nil {
-			var tb textbuf.Buffer
-			tb.Str("error: ").Err(aiErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
-			return 1
-		}
-		if !aiEnabled {
-			aiCfg = nil
-		}
+		return runInteractiveCLI(flags.interactiveOpts("cli"))
 	}
 
 	// A command served in THIS process needs no daemon and no credentials, so
@@ -400,51 +591,26 @@ func runBGP(args []string) int {
 	// layer on no surface: `ze cli -c "show env list | json"` answered
 	// `unknown command`, because YANG declares a wire method for it that no
 	// daemon handler implements.
-	if *runCmd != "" {
-		input := commandWithFormat(*runCmd, *format)
-		if answer, code, served := cmd.ServeLocalWithOptions(input, "", localRenderOptions()); served {
-			tw := openOneShotTranscript("local")
-			defer tw.Close() //nolint:errcheck // best-effort transcript; nil is a no-op
-			return emitLocalResult(input, answer, code, tw)
-		}
+	input := commandWithFormat(*runCmd, *format)
+	if answer, code, served := cmd.ServeLocalWithOptions(input, "", localRenderOptions()); served {
+		tw := openOneShotTranscript("local")
+		defer tw.Close() //nolint:errcheck // best-effort transcript; nil is a no-op
+		return emitLocalResult(input, answer, code, tw)
 	}
 
-	if *remote != "" {
-		var subCmd textbuf.Buffer
-		subCmd.Str("cli --host ").Str(*remote)
-		cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
-			OfflineCommand:        subCmd.String(),
-			OfflineAddressCommand: "ze cli --host 192.0.2.1",
-		})
-		if dnsErr != nil {
-			var tb textbuf.Buffer
-			tb.Str("error: ").Err(dnsErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
-			return 1
-		}
-		defer cleanupDNS()
+	cleanupDNS, ok := ensureRemoteOfflineDNS("cli", flags.remote)
+	if !ok {
+		return 1
 	}
+	defer cleanupDNS()
 
 	// Load SSH credentials to connect to daemon
-	var creds sshclient.Credentials
-	var err error
-	if *remote == "" {
-		creds, err = sshclient.LoadCredentialsWithFlags(*user)
-	} else {
-		host, port := parseRemote(*remote)
-		creds, err = sshclient.LoadCredentialsForRemote(*user, host, port)
-	}
+	creds, err := loadTargetCredentials(flags.user, flags.remote)
 	if err != nil {
-		if *remote != "" {
-			remoteHost, _ := parseRemote(*remote)
-			if network.HostRequiresDNS(remoteHost) {
-				if network.CurrentDNSClient() == nil {
-					if _, lookupErr := network.LookupHost(context.Background(), remoteHost); lookupErr != nil {
-						var tb textbuf.Buffer
-						tb.Str("error: ").Err(lookupErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
-						return 1
-					}
-				}
-			}
+		if lookupErr := lookupRemoteHostError(flags.remote); lookupErr != nil {
+			var tb textbuf.Buffer
+			tb.Str("error: ").Err(lookupErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+			return 1
 		}
 		// No usable credentials means this process cannot ask the daemon; it
 		// does not say whether a daemon runs. A read-only command that
@@ -452,20 +618,13 @@ func runBGP(args []string) int {
 		// data stays readable, and the fallback is handed where the walk to
 		// the daemon stops: nothing listens, or a daemon listens and this
 		// account holds no credentials for it.
-		if code, served := runOfflineFallback(commandWithFormat(*runCmd, *format), *remote, func() cmd.DaemonUnanswered {
+		if code, served := runOfflineFallback(commandWithFormat(*runCmd, *format), flags.remote, func() cmd.DaemonUnanswered {
 			return unansweredWithoutCredentials(*runCmd, err)
 		}); served {
 			return code
 		}
 		fmt.Fprintf(os.Stderr, "error: %v\n", sshclient.CredentialsUnavailable(err))
 		return 1
-	}
-
-	// A remote PTY authenticates its own connection. Probing with an exec
-	// channel on a second connection would make the router verify the same
-	// password twice before the operator can use the terminal.
-	if *remote != "" && *runCmd == "" {
-		return runInteractiveSession(creds, *remote, aiCfg)
 	}
 
 	client := newCLIClient(creds)
@@ -476,17 +635,12 @@ func runBGP(args []string) int {
 	// version` must not send the operator to the offline fallback with
 	// "cannot reach the daemon".
 	if _, err := client.SendCommand("show version"); err != nil {
-		if code, ended := endFailedAsk(commandWithFormat(*runCmd, *format), *remote, creds, err); ended {
+		if code, ended := endFailedAsk(commandWithFormat(*runCmd, *format), flags.remote, creds, err); ended {
 			return code
 		}
 	}
 
-	// If -c specified, execute single command and exit.
-	if *runCmd != "" {
-		return client.runOne(*runCmd, *format)
-	}
-
-	return runInteractiveSession(creds, "", aiCfg)
+	return client.runOne(*runCmd, *format)
 }
 
 // endFailedAsk answers what runBGP does when its first request to the daemon
@@ -1138,6 +1292,7 @@ func nodeAtPath(root *Command, path string) *Command {
 			return nil
 		}
 		child, ok := node.Children[part]
+		// refuse-by-default: guards applyCommandText -- returns nil when a path is absent so text/description walks skip paths created separately by injectPluginCommands.
 		if !ok {
 			return nil
 		}

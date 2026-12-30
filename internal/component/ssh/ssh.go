@@ -72,6 +72,11 @@ var (
 // (TestModelDrainLimitLeavesRoomInTheTeardownMargin adds it up).
 const modelDrainLimitDefault = rpc.DrainTeardownMarginSeconds * time.Second / 6
 
+// subsystemTimeoutDefault bounds short-lived RPC SSH subsystems such as
+// ze-config-upload. Long-lived session subsystems (RegisterSessionSubsystem) do
+// not use this timeout.
+const subsystemTimeoutDefault = 45 * time.Second
+
 type sessionAuthorizerKey struct{}
 
 func setSessionAuthorizer(ctx ssh.Context, authorizer aaa.Authorizer) {
@@ -244,13 +249,15 @@ type Server struct {
 	mu                         sync.Mutex // Protects wish/models, factories and lifecycle callbacks.
 	wish                       *ssh.Server
 	models                     *modelSessions
-	subsystems                 map[string]SubsystemHandler // registered before Start; immutable while serving
-	modelDrainLimit            time.Duration               // how long Stop joins model cleanup
-	listener                   net.Listener                // bound listener (for address resolution)
-	extraListeners             []net.Listener              // additional listeners for multi-address binding
-	endpoints                  []vrfnet.Endpoint           // where the config puts listener, then each extra listener, in order
-	openSocket                 socketOpener                // vrfnet.Listen, outside a test
-	waiting                    waitingListeners            // the listeners of endpoints that have no socket now
+	subsystems                 map[string]SubsystemHandler        // registered before Start; immutable while serving
+	sessionSubsystems          map[string]SessionSubsystemHandler // long-lived session subsystems; immutable while serving
+	modelDrainLimit            time.Duration                      // how long Stop joins model cleanup
+	subsystemTimeout           time.Duration                      // bounds RegisterSubsystem channels (defaults to subsystemTimeoutDefault)
+	listener                   net.Listener                       // bound listener (for address resolution)
+	extraListeners             []net.Listener                     // additional listeners for multi-address binding
+	endpoints                  []vrfnet.Endpoint                  // where the config puts listener, then each extra listener, in order
+	openSocket                 socketOpener                       // vrfnet.Listen, outside a test
+	waiting                    waitingListeners                   // the listeners of endpoints that have no socket now
 	sourceAccess               atomic.Pointer[sourceaccess.Policy]
 	accessCounts               sourceaccess.Counters
 	passwordLimiter            *authlimit.Limiter // refused password logins per remote client; public keys are never counted
@@ -325,6 +332,7 @@ func NewServer(cfg Config) (*Server, error) {
 		defaultedHostKey: defaultedHostKey,
 		logger:           logger,
 		modelDrainLimit:  modelDrainLimitDefault,
+		subsystemTimeout: subsystemTimeoutDefault,
 		openSocket:       vrfnet.Listen,
 		passwordLimiter:  authlimit.NewRemoteOnly(),
 	}
@@ -554,7 +562,7 @@ func (s *Server) Start(ctx context.Context, _ ze.EventBus, _ ze.ConfigProvider) 
 	if s.models != nil && s.models.running() {
 		return errModelDrainOverdue
 	}
-	s.models = &modelSessions{}
+	s.models = newModelSessions()
 
 	// Resolve host key: from storage (blob mode) or filesystem path.
 	hostKeyOpt, err := s.resolveHostKeyOption()

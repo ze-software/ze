@@ -1,5 +1,6 @@
 // Design: docs/architecture/hub-architecture.md -- infrastructure server setup
 // Related: session_factory.go -- builds the session model factory this file wires in
+// Related: cli_subsystem.go -- registerCLISubsystem wiring beside ze-config-upload
 //
 // The ssh side of the compile-out seam (see ssh_infra.go): the build + post-
 // start wiring implementations that touch internal/component/ssh. Compiled only
@@ -202,6 +203,9 @@ func sshBuildImpl(in *sshBuildInputs) sshServer {
 		reloadFn = func() error {
 			return in.ConfigOwner.Reload(context.Background())
 		}
+	}
+	if err := registerCLISubsystem(srv, sessionParams, in.Recorder, reloadFn, in.ReloadWithOrigin, in.LiveVerify); err != nil {
+		panic("BUG: SSH CLI subsystem registration failed: " + err.Error())
 	}
 	baseModelFactory := buildSessionModelFactoryWithHooks(srv, sessionParams, in.Recorder, reloadFn, in.ReloadWithOrigin, in.LiveVerify)
 	srv.SetSessionModelFactory(wrapSessionModelWithInteractive(baseModelFactory, func() *pluginserver.Server { return in.APIServer }))

@@ -267,7 +267,11 @@ accounting and response completion.
 | Command | Description |
 |---------|-------------|
 | `ze cli` | Interactive CLI (with `-c <cmd>` for single command) |
+| `ze ssh` | Server-hosted interactive SSH PTY terminal (shares `--remote`/`--user`/`--ai-*` flags; refuses `-c`, pointing to `ze cli -c`) |
 | `ze show <command>` | Read-only daemon commands |
+
+<!-- source: internal/component/cli/client/main.go -- runSSH, runBGP -->
+<!-- source: internal/component/cli/client/register.go -- init -->
 
 **Ping and traceroute:** `show ping` and `show traceroute` run one-shot ICMP checks from the router itself using ze's internal engine -- no daemon required, they work as local handlers. `monitor ping` and `monitor traceroute` open a live, continuously-updating view (Ctrl-C to stop); pipe either through `| log` for scrollback, or add `| resolve` / `| origin` to enrich traceroute hops with reverse DNS or ASN info. They send from the default [network instance](../guide/network-instances.md) only.
 `size` sets the ICMP payload length (1-65507), not the total packet: unlike `ping(8)`'s "64 bytes" (56 payload + 8 header), `size 1400` sends 1400 payload bytes on top of the ICMP and IP headers. Both `show ping` and `monitor ping` take `count` (1-100) and `size`; omitting `count` on `monitor ping` is what makes it stream until Ctrl-C, and it additionally takes `interval` (100ms-30s).

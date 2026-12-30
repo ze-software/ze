@@ -11,17 +11,35 @@ import (
 	"charm.land/ssh"
 )
 
-// modelSessions joins only TUI/model owners, not exec handlers: an exec lifecycle
-// callback may synchronously call Server.Stop and MUST NOT join itself. The zero
-// value is an empty open generation. Start creates a fresh one for each run;
-// middleware captures that pointer so a late old handler cannot enter a new run.
-// Existing maxSessionsMiddleware bounds admission; this is not another limit or
+// modelSessions joins only TUI/model and long-lived session subsystem owners,
+// not exec handlers: an exec lifecycle callback may synchronously call
+// Server.Stop and MUST NOT join itself. The zero value is an empty open
+// generation without a shutdown signal; Start constructs one via
+// newModelSessions so closing closes when seal starts shutdown. Middleware
+// captures that pointer so a late old handler cannot enter a new run. Existing
+// maxSessionsMiddleware bounds admission; this is not another limit or
 // statistics counter. Safe for concurrent use; MUST NOT be copied after use.
 type modelSessions struct {
 	mu      sync.Mutex
 	active  int
 	sealed  bool
+	closing chan struct{} // made by newModelSessions, closed once in seal before network shutdown
 	drained chan struct{} // made by seal, closed once sealed with no active owner
+}
+
+func newModelSessions() *modelSessions {
+	return &modelSessions{
+		closing: make(chan struct{}),
+	}
+}
+
+// closingChan returns a channel closed when seal begins shutdown, or nil when
+// constructed as a zero value without newModelSessions.
+func (m *modelSessions) closingChan() <-chan struct{} {
+	if m == nil {
+		return nil
+	}
+	return m.closing
 }
 
 // admit reserves ownership before invoking a model factory. A successful caller
@@ -56,17 +74,25 @@ func (m *modelSessions) running() bool {
 	return m.active > 0
 }
 
-// seal refuses later admissions. The owner MUST call wait afterward before
-// releasing borrowed resources. An owner still running when wait answers false
-// keeps using them, so a resource it borrows MUST refuse its late calls once
-// released. seal MUST be called once per generation.
+// seal refuses later admissions and closes closing so active long-lived
+// subsystem sessions unblock before network shutdown. The owner MUST call wait
+// afterward before releasing borrowed resources. An owner still running when
+// wait answers false keeps using them, so a resource it borrows MUST refuse its
+// late calls once released. seal MUST be called once per generation.
 func (m *modelSessions) seal() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.sealed = true
-	m.drained = make(chan struct{})
-	if m.active == 0 {
-		close(m.drained)
+	if !m.sealed {
+		m.sealed = true
+		if m.closing != nil {
+			close(m.closing)
+		}
+	}
+	if m.drained == nil {
+		m.drained = make(chan struct{})
+		if m.active == 0 {
+			close(m.drained)
+		}
 	}
 }
 

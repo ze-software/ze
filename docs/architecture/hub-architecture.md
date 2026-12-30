@@ -678,6 +678,29 @@ runs for a user whose profile lost the edit section while the window was open.
 <!-- source: cmd/ze/hub/service_ssh.go -- sshSessionPolicy -->
 <!-- source: cmd/ze/hub/confirm_window.go -- confirmRevert -->
 
+### ze-cli SSH subsystem
+
+Alongside `ze-config-upload`, `sshBuildImpl` registers the `"ze-cli"` session
+subsystem (`registerCLISubsystem`), sharing `sessionParams`, `reloadFn`,
+`ReloadWithOrigin`, `LiveVerify`, and `audit.Recorder` with the interactive PTY
+session factory (`buildSessionModelFactoryWithHooks`) so policy, masking, and
+reload behavior stay identical across local-render and daemon-rendered SSH
+clients.
+
+`cliSubsystemBackend` delegates operational execution, dynamic tab completion,
+and masked `cli.History` to `ExecutorForUser`, `newPluginAwareCommandCompleter`,
+and the store-backed history log. `cliSubsystemEditor` wraps `newSessionEditorWithHooks`
+and `cli.NewModel` with `sessionConfigAuthorizer` entry/verb gates, secret
+masking (`DisplayContentAtPath`), `CommitOrigin{SupportsConfirm: true}`, and
+candidate snapshots (`CandidateLines`) so `ServerSession` computes `tree-delta`
+line patches automatically. `cliSubsystemStreams` admits multiplexed `!<sid>`
+streams (`dashboard`, `ping`, `traceroute`, `monitor`, `confirm`, `ai`) strictly
+through `admitSSHStream`, `admitSSHAILiveView`, or `AuthorizeEntry` before
+spawning bounded workers that close their accounting intervals on stream end.
+<!-- source: cmd/ze/hub/cli_subsystem.go -- registerCLISubsystem, cliSubsystemBackend -->
+<!-- source: cmd/ze/hub/cli_subsystem_editor.go -- cliSubsystemEditor -->
+<!-- source: cmd/ze/hub/cli_subsystem_streams.go -- cliSubsystemStreams -->
+
 Shutdown keeps plugin connections and storage open until the SIGHUP worker has
 returned. After the shutdown grace, it cancels the worker and waits for cleanup.
 A second termination signal can force exit during this wait. Commit-driven

@@ -11,10 +11,10 @@
 | Scope | partial |
 | Scope gaps | declared commands without leaves (plan/release/fixes/spec-declared-commands-without-leaves.md) |
 | Level | experimental |
-| Components | internal/plugins/signal/main.go, internal/component/ssh/ssh.go, internal/component/command |
+| Components | internal/plugins/signal/main.go, internal/component/ssh/ssh.go, internal/component/command, internal/component/cli/client/register.go |
 | Real-path tests | test/ui/cli-verb-daemon-dispatch.ci, test/ui/send-old-paths-are-refused.ci, test/ui/help-parent-node.ci |
-| Docs | docs/features/cli-commands.md |
-| Doc review | 2026-11-28: `command.Verbs` includes `create`, `update` and `send`. SSH `execMiddleware` maps bare lifecycle controls to canonical requests; the registered interface subcommands retain named selectors. |
+| Docs | docs/features/cli-commands.md, docs/guide/cli.md |
+| Doc review | 2026-12-30: Added `ze ssh` server-hosted interactive SSH PTY command (`docs/guide/cli.md`, `docs/features/cli-commands.md`). Prior 2026-11-28: `command.Verbs` includes `create`, `update` and `send`. SSH `execMiddleware` maps bare lifecycle controls to canonical requests; the registered interface subcommands retain named selectors. |
 | Defect review | 2026-10-07: open: the three Scope gaps specs; spec-cli-question-mark-cannot-be-typed closed on 2026-10-18 |
 | Extra criteria | supported: a gate that every declared command path has a handler = none yet |
 

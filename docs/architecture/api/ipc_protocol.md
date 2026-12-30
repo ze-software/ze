@@ -1620,6 +1620,49 @@ Ze removes the commands when the plugin process exits. See
 
 ---
 
+## Local-Render CLI Subsystem (`ze-cli` v1)
+
+The `"ze-cli"` SSH subsystem reuses the `#<id>` correlated newline-JSON
+request/response grammar (`#<id> <method> [<json>]`, `#<id> ok [<json>]`,
+`#<id> error [<json>]`) and adds a stream-scoped server push frame
+(`!<sid> <event> [<json>]`) for multiplexed UI deltas.
+<!-- source: internal/component/cli/protocol/messages.go -- SubsystemName, ProtocolVersion, MaxControlBytes, MaxFrameBytes, MaxDecompressedBytes, CompressThreshold, MaxActiveStreams, EventStreamRingSize -->
+<!-- source: internal/component/cli/protocol/codec.go -- DecodeFrame, EncodeFrame, FrameReader, OperErrToPayload, PayloadToOperErr -->
+
+### Bounds and Compression
+
+| Limit / Rule | Value | Behavior |
+|--------------|-------|----------|
+| `MaxControlBytes` | 65536 (64 KiB) | Maximum incoming client request line (excluding `\n`); oversized lines fail closed with `ErrControlTooLarge` |
+| `MaxFrameBytes` | 4194304 (4 MiB) | Maximum server response or push frame (excluding `\n`) |
+| `MaxDecompressedBytes` | 4194304 (4 MiB) | Enforced via `io.LimitReader(gz, MaxDecompressedBytes+1)`, rejecting decompression bombs at byte `4 MiB + 1` with `ErrDecompressedTooLarge` |
+| `CompressThreshold` | 1024 bytes | Payloads >= 1024 bytes when `gzip: true` wrap in `{"encoding":"gzip+base64","data":"..."}` |
+| `MaxActiveStreams` | 8 | Maximum concurrent `!<sid>` streams per session; a 9th `stream.open` returns `#<id> error` |
+| State stream queue | depth 1 | `dashboard`, `confirm`, and `ai` coalesce to the latest snapshot/delta without blocking producers |
+| Event stream queue | 64-entry ring | `ping`, `traceroute`, and `monitor` drop the oldest event on overflow and report `dropped` in the next `!<sid> data` frame |
+
+### Methods, Deltas, and Push Events
+
+- **Session & commands:** `hello` (protocol version negotiation exchanging
+  `client-version` and `server-version`, schema hash match, and on
+  `protocol-version` mismatch a 3-part `opererr` naming the router's Ze release
+  version (`version.Release()`) alongside `ze ssh`), `schema.get` (optionally
+  gzipped schema/command bundle), `cmd.exec`, `cmd.complete`, `cmd.history`, and
+  `ping`.
+- **Configuration deltas:** `config.enter`, `config.exec`, `config.tree`, and
+  `config.exit` track canonical candidate hashes (`HashLines`) and incremental
+  `tree-delta` line patches (`ComputeTreeDelta`, `ApplyTreeDelta`), falling back
+  to `full-resync` when patch size exceeds threshold or generations mismatch.
+- **Streams:** `stream.open` and `stream.close` multiplex `!<sid> data` and
+  `!<sid> end` push frames; `dashboard` streams diff consecutive snapshots via
+  `ComputeDashboardDelta` and emit changed/removed peer rows only.
+<!-- source: internal/component/cli/protocol/delta.go -- HashLines, ComputeTreeDelta, ApplyTreeDelta, ComputeDashboardDelta, ApplyDashboardDelta -->
+<!-- source: internal/component/cli/protocol/stream.go -- streamQueue, ClientStream -->
+<!-- source: internal/component/cli/protocol/server.go -- ServerSession, NewServerSession, ServerSession.Run -->
+<!-- source: internal/component/cli/protocol/client.go -- ClientSession, NewClientSession -->
+
+---
+
 ## References
 
 - `architecture.md` - Full API architecture
