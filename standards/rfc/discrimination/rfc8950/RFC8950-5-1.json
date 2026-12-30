@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop",
     "unit-sha": "bfe300fcf7a308c6",
     "claim-sha": "da0814de5181b63d",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRS",
-    "producer-sha": "b3331e618f1b967d",
-    "break": "body of reactorForwardRS replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult",
+    "producer-sha": "b8639cbdfe16f7c8",
+    "break": "line 812: \"ctxID := peerWire.SourceCtxID()\" -\u003e \"ctxID := bgpctx.ContextID(0)\""
   }
 ]

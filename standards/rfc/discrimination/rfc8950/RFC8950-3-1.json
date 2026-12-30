@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI_ExtendedNextHop",
     "unit-sha": "2e597c1cf5a3bada",
     "claim-sha": "b16b1c19629466b6",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/mpnexthop.go::NextHopProfile.DecodeNextHops",
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/mpnexthop.go::DecodeNextHops",
     "producer-sha": "27a8985909e0d4dd",
-    "break": "body of NextHopProfile.DecodeNextHops replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 218: \"return decodeMPNextHopAddresses(data, 0, 16, 16, 1), nil\" -\u003e \"return NextHopAddrs{}, ErrInvalidNextHopLen\""
   },
   {
     "rid": "RFC8950-3-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/attribute/mpnlri_test.go::TestParseMPReachNLRI_InvalidNextHopLength",
     "unit-sha": "34f52f48bda1dc66",
     "claim-sha": "8a4e2fe9ccf5cfed",
-    "route": "revert",
-    "producer": "internal/core/bgp/attribute/mpnexthop.go::NextHopProfile.DecodeNextHops",
+    "route": "mutant",
+    "producer": "internal/core/bgp/attribute/mpnexthop.go::DecodeNextHops",
     "producer-sha": "27a8985909e0d4dd",
-    "break": "body of NextHopProfile.DecodeNextHops replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 224: \"if len(data)%4 != 0 {\" -\u003e \"if false {\""
   }
 ]
