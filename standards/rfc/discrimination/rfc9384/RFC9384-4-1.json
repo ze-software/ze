@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/cmd/peer/rfc9384_last_error_unsent_test.go::TestBgpSummaryLastErrorSeparatesToldFromCouldNotTell",
     "unit-sha": "8cf346aaeaf5dcae",
     "claim-sha": "e9f3123dc28ceaed",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/cmd/peer/summary.go::lastErrorString",
     "producer-sha": "ef6114a906f875b4",
-    "break": "body of lastErrorString replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 103: \"p.LastNotifDirection == plugin.NotifNone\" -\u003e \"p.LastNotifDirection == plugin.NotifNone || p.LastNotifDirection == plugin.NotifSendFailed\""
   },
   {
     "rid": "RFC9384-4-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/cmd/peer/rfc9384_last_error_unsent_test.go::TestBgpSummaryLastErrorSeparatesToldFromCouldNotTell",
     "unit-sha": "8cf346aaeaf5dcae",
     "claim-sha": "e94e679bc028cbe2",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/cmd/peer/summary.go::lastErrorString",
     "producer-sha": "ef6114a906f875b4",
-    "break": "body of lastErrorString replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 110: \"== plugin.NotifSendFailed\" -\u003e \"!= plugin.NotifNone\""
   },
   {
     "rid": "RFC9384-4-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc9384_peer_last_error_test.go::TestNotificationDeliveredIsNotRecordedAsUnsent",
     "unit-sha": "8e073f9b0899a087",
     "claim-sha": "75b2232569f03e7c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_stats.go::incrNotificationSent",
-    "producer-sha": "9dbe622b839e476c",
-    "break": "body of incrNotificationSent replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "ad2821a923eee139",
+    "break": "line 570: \"plugin.NotifSent\" -\u003e \"plugin.NotifSendFailed\""
   },
   {
     "rid": "RFC9384-4-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/rfc9384_peer_last_error_test.go::TestNotificationRefusedBySocketStillRecordsTheReason",
     "unit-sha": "a225ec37b3cf60f9",
     "claim-sha": "1aef9a55ae4dbf91",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_stats.go::recordNotificationUnsent",
     "producer-sha": "73e88e25ee5b8b3f",
-    "break": "body of recordNotificationUnsent replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 561: \"p.recordNotification(code, subcode, plugin.NotifSendFailed)\" -\u003e \"_, _ = code, subcode\""
   }
 ]
