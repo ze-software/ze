@@ -1,17 +1,17 @@
 {
-  "note": "TestRFC7011ConfiguredRefreshDrivesRetransmit sets template-refresh 30 s and requires counter and flow resends at 30 s and not at 29 s; TestRFC7011ConfiguredRefreshOverridesDefault sets 900 s and requires no resend at 600 or 899 s, so an exporter hard-coding 600 s goes red (both recorded). The config parse into CollectorConfig.TemplateRefresh is the existing TestRFC7011TemplateRefreshConfigurable.",
+  "note": "Section 8.4: \"The Template retransmission interval MUST be configurable\". TestRFC7011TemplateRefreshConfigurable reads 'template-refresh 300' into the collector configuration. TestRFC7011ConfiguredRefreshDrivesRetransmit (30 s, not at 29 s) and TestRFC7011ConfiguredRefreshOverridesDefault (900 s, not at 600 or 899 s) require the counter and the flow Templates to follow the configured interval, so a fixed 600 s in notifySnapshot (recorded) or in exportFlows (by reading) is red. TestRFC7011TemplateRefreshRangeRejected now gives 0 and 86401 as the one bad value and requires the refusal that names it, recorded red when validate accepts any value. The interval tests set the value on the built exporter; newExporter copies the whole CollectorConfig in one assignment, so there is no per-field copy that could lose this leaf alone.",
   "requirement_sha": "d8a3941caf7e374b",
   "tests": {
     "internal/plugins/flowexport/rfc7011_template_refresh_test.go::TestRFC7011ConfiguredRefreshDrivesRetransmit": "30cf331c7f3ccf14",
     "internal/plugins/flowexport/rfc7011_template_refresh_test.go::TestRFC7011ConfiguredRefreshOverridesDefault": "30cf331c7f3ccf14",
-    "internal/plugins/flowexport/rfc7011_test.go::TestRFC7011TemplateRefreshConfigurable": "9a9f62bba8b4a49a",
-    "internal/plugins/flowexport/rfc7011_test.go::TestRFC7011TemplateRefreshRangeRejected": "9a9f62bba8b4a49a"
+    "internal/plugins/flowexport/rfc7011_test.go::TestRFC7011TemplateRefreshConfigurable": "250a0cb7ddf2638b",
+    "internal/plugins/flowexport/rfc7011_test.go::TestRFC7011TemplateRefreshRangeRejected": "250a0cb7ddf2638b"
   },
   "units": {
     "internal/plugins/flowexport/rfc7011_template_refresh_test.go::TestRFC7011ConfiguredRefreshDrivesRetransmit": "d408e2b61c03cb9c",
     "internal/plugins/flowexport/rfc7011_template_refresh_test.go::TestRFC7011ConfiguredRefreshOverridesDefault": "b77550278df04535",
     "internal/plugins/flowexport/rfc7011_test.go::TestRFC7011TemplateRefreshConfigurable": "d81b4418df553d83",
-    "internal/plugins/flowexport/rfc7011_test.go::TestRFC7011TemplateRefreshRangeRejected": "89f1ec40f3dd15b3"
+    "internal/plugins/flowexport/rfc7011_test.go::TestRFC7011TemplateRefreshRangeRejected": "bdfdea2e9ce7c680"
   },
   "verdict": "enforced"
 }
