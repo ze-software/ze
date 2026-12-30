@@ -378,10 +378,56 @@ so an engine outage does not flood logs while keeping fail-closed lookups
 uncached. The remote-metric worker also coalesces lookup failures into one
 `doctor-bgp-next-hop-metrics` warning through the SDK report bus and clears it
 after a successful retry; report calls run outside peer admission and the
-remote cache lock. A revision-feed failure raises a bounded error report before
-closing the plugin, retaining the feed's mandatory-dependency behavior.
-<!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- prospectiveDistance -->
-<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- igpDistance, noteMetricFailure, metricFailureActive, runRemoteMetrics, reportRemoteMetricIssue, reportRemoteMetricFailure -->
+remote cache lock. When a reload removes a network instance, the plugin clears a
+warning that it raised for that instance, because the next RIB of the instance does not
+know of it.
+
+The one-second revision poll, the feed, has the same bound. How it fails decides what
+follows:
+
+| The poll | What follows |
+|----------|--------------|
+| was sent whole, and no answer came in time | The plugin keeps running and polls again. It raises the same warning, and logs it when the warning begins: a lookup that is answered meanwhile ends the warning, and the next late poll begins it again |
+| is the latest of the polls of an instance, and the engine answered none in time for 60 seconds (`metricSilenceMax`) | The feed fails as a refused one does, and the cause says how long the engine was silent |
+| was refused, or was not sent whole | The feed is fatal. The plugin raises an error report, closes its connection, and ends with status 1. Its log names the feed, the network instance and the cause. When the feeds of several instances fail, the first cause stands. After a half-written poll the report cannot arrive, because the connection takes no further request |
+| met a connection that had ended | The feed ends and the plugin with it. This alone does not make the status 1, because a daemon stop closes the connection in the same way. The log has one line at level info, and nothing asks for a restart |
+
+A half-written poll is fatal because the engine cannot read what follows it, and
+because a TLS connection refuses every write after one that timed out.
+
+An answered poll clears the warning. It clears the cached distances only when the
+routing revision changed. It selects the retained paths again when the revision changed,
+or when a next-hop lookup failed since the last answered poll. That lookup is then asked
+again, and the distances in the cache are not.
+
+During an outage the distances already in the cache stay in use, because dropping them
+would withdraw routes that still forward. The price is that a cached distance can be out
+of date until a poll is answered. An engine that answers late still applies what the
+plugin installs, so a route can meanwhile stay on a next hop that is gone. A next hop
+that is not in the cache stays unresolved until the engine answers.
+
+An UPDATE whose next hop is not in the cache waits up to five seconds for each lookup,
+inside the handler of its delivery, and a route request can hold that handler for up to
+60 seconds. The engine waits five seconds for a delivery, and one that failed stays
+failed until the plugin restarts
+([one BGP event](forked-route-install.md#one-bgp-event-sends-its-routes-together)). So
+after a long outage `ze show doctor` can report that `bgp-rib` failed to apply an event
+(`doctor-plugin-panic`) although it runs, and the engine refuses work that needs every
+event applied, such as a source policy change, until `bgp-rib` restarts.
+
+A long outage with many instances can end the plugin sooner. When the engine answers at
+last, more than 100 late answers in a row, with no other line between them, close the
+connection. The plugin can then end with status 0, because it reads the closed connection
+as a stop.
+<!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- prospectiveDistance, askProspectiveLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- igpDistance, noteMetricFailure, metricFailureActive, runRemoteMetrics, metricSilenceMax, metricAnswerLate, failMetricFeed, metricConnectionClosed, reportRemoteMetricIssue, clearRemovedMetricWarning, reportRemoteMetricFailure -->
+<!-- source: internal/component/plugin/process/delivery.go -- deliverBatch, deliveryTimeoutFromEnv, DrainEventsApplied -->
+<!-- source: internal/component/plugin/doctor/checks_delivery.go -- panicRows -->
+<!-- source: internal/component/plugin/server/source_policy.go -- SourcePolicyOwner.Call -->
+<!-- source: pkg/plugin/rpc/mux.go -- discardOrphanResponse, badLine, maxConsecutiveBadLines -->
+<!-- source: internal/component/bgp/plugins/rib/rib.go -- runRIBPlugin -->
+<!-- test: internal/component/bgp/plugins/rib/rib_remote_issue_test.go TestRemoteMetricLateAnswerKeepsTheFeed, TestRemoteMetricFailedLookupIsRetried, TestRemoteMetricOutageEndsWithAChangedRevision, TestRemoteMetricSilentEngineEndsTheFeed, TestRemoteMetricHalfWrittenPollIsFatal, TestMetricFeedKeepsNoCauseForAnEndedConnection, TestRIBPluginExitNamesTheFailedMetricFeed, TestFirstFailedMetricFeedNamesTheCause, TestRemovedInstanceClearsItsMetricWarning, TestEndedConnectionAsksForNoRestart -->
+<!-- test: internal/component/plugin/doctor/checks_delivery_test.go TestDoctorClassChecks -->
 
 Excluded routes remain visible to operators rather than disappearing silently:
 
@@ -692,15 +738,18 @@ gathers the path of every peer holding the prefix.
 <!-- source: internal/component/bgp/plugins/rib/rib_aigp.go -- runAIGPSelection, reselectAIGPRoutes -->
 
 The RIB reads interior distances from the engine's registered `route-metrics`
-RPC when it runs in a subprocess. A one-second revision poll invalidates its
-next-hop cache and reruns selection, including recursive BGP metric changes.
+RPC when it runs in a subprocess. When the routing revision changed, a
+one-second revision poll invalidates its next-hop cache and reruns selection, including
+recursive BGP metric changes. After a failed lookup it reruns selection alone.
 The metric response preserves whether resolution was recursive, so the forked
 cache also distinguishes a computed recursive zero from a direct zero.
 Selected paths and withdrawals return through `route-install` and `route-remove`.
 The subprocess remembers the last path it sent for each route. It skips a path
 the engine Loc-RIB would treat as unchanged, so an UPDATE that keeps the same
 best path sends no RPC.
-Failure of the mandatory metric feed terminates the subprocess connection.
+The metric feed is mandatory: a refused or half-written poll, or an engine that answered
+none in time for 60 seconds, ends the subprocess with status 1. One late answer does not
+(Phase 2 above).
 Derived bindings are deleted. With nothing written, `bgp-rib` receives
 `bgp:update` and `bgp:state` from every peer by its registered participant
 defaults. Only an explicitly written `aigp` configuration activates the

@@ -391,6 +391,7 @@ func (remote *remoteRIB) askProspectiveLocked(fam family.Family, prefix netip.Pr
 	}})
 	// refuse-by-default: guards candidateNextHopResolved -- Resolved=false excludes the candidate; the failed lookup is recorded, reported and not cached.
 	if err != nil {
+		remote.retryOwed = true
 		if remote.noteMetricFailure(true) {
 			logger().Error(remoteMetricProblem, "code", codeRemoteMetricFailure, "next-hop", path.NextHop, "prefix", prefix, "error", err)
 		}

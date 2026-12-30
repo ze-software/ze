@@ -3,18 +3,25 @@ package rib
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/netip"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gaissmai/bart"
 
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -47,8 +54,11 @@ type remoteRIB struct {
 	unsent              []netip.Prefix  // Changed here, not yet acknowledged by the engine.
 	changes             []forkedChanges // Best changes that wait for unsent.
 	metricFailed        bool
+	retryOwed           bool // A next-hop lookup failed since the last answered poll. A later lookup does not clear it.
 	metricIssueRevision uint64
 	metricIssueSent     uint64
+	metricIssueLogged   uint64 // The last revision whose report failed and was logged.
+	metricIssueRaised   bool   // A warning was sent, answered or not, and no clear was answered since.
 }
 
 func (remote *remoteRIB) tableNumber() uint32 {
@@ -116,6 +126,7 @@ func (remote *remoteRIB) askDistanceLocked(addr netip.Addr) (distance igpcost.Di
 	defer cancel()
 	out, err := remote.client.RouteMetricsInInstance(ctx, remote.networkInstance, remote.tableNumber(), []string{addr.String()})
 	if err != nil {
+		remote.retryOwed = true
 		if remote.noteMetricFailure(true) {
 			logger().Error(remoteMetricProblem, "code", codeRemoteMetricFailure, "next-hop", addr, "error", err)
 		}
@@ -171,9 +182,11 @@ func (r *RIBManager) setupRemoteRIB(ctx context.Context) {
 	}
 	tableID := r.tableNumber()
 	r.forkRIB = &remoteRIB{
-		ctx:             ctx,
-		client:          r.plugin,
-		sink:            routeinstall.NewForTable(ctx, r.plugin, tableID),
+		ctx:    ctx,
+		client: r.plugin,
+		sink: routeinstall.NewForTable(ctx, &routeClient{
+			ctx: ctx, plugin: r.plugin, networkInstance: r.networkInstance, table: tableID, failure: r.feedFailure,
+		}, tableID),
 		networkInstance: r.networkInstance,
 		tableID:         tableID,
 		costs:           make(map[netip.Addr]igpcost.Distance),
@@ -181,9 +194,18 @@ func (r *RIBManager) setupRemoteRIB(ctx context.Context) {
 	}
 }
 
+// runRemoteMetrics polls the routing revision of the engine once per second until ctx
+// ends. A late answer is an outage that the next answered poll ends. A refusal, a
+// request that was not sent whole, a closed connection and an engine that answers no
+// poll in time for metricSilenceMax end the feed, and with it the plugin: the engine
+// withdraws its routes at the disconnect. During an outage one round sends at most one report and
+// one poll, each bounded by nextHopMetricTimeout.
 func (r *RIBManager) runRemoteMetrics(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	// The start, then the end of the last round whose poll was answered. A long
+	// selection in that round is not a silence of the engine.
+	heard := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -197,33 +219,97 @@ func (r *RIBManager) runRemoteMetrics(ctx context.Context) {
 				if ctx.Err() != nil {
 					return
 				}
-				logger().Error(remoteMetricProblem, "code", codeRemoteMetricFailure, "error", err)
-				// Preserve the mandatory feed's fatal lifecycle, but retain an error
-				// event before Close removes this process's active warnings.
-				r.reportRemoteMetricFailure(ctx)
+				if metricAnswerLate(err) {
+					silence := time.Since(heard)
+					if silence < metricSilenceMax {
+						// The engine is busy, and the connection still works. The
+						// cached distances stay in use until a poll answers.
+						r.forkRIB.mu.Lock()
+						began := r.forkRIB.noteMetricFailure(true)
+						r.forkRIB.mu.Unlock()
+						if began {
+							logger().Error(remoteMetricProblem, "code", codeRemoteMetricFailure, "error", err)
+						}
+						continue
+					}
+					err = fmt.Errorf("the engine answered no poll in time for %s: %w", silence.Round(time.Second), err)
+				}
+				if metricConnectionClosed(err) {
+					// A daemon stop closes the connection with no other sign, so this
+					// is no fault and asks for no restart.
+					logger().Info(metricFeedClosed, "network-instance", r.metricInstance(), "error", err)
+				} else {
+					logger().Error(endedMessage(metricFeedProblem, r.plugin), "code", codeRemoteMetricFailure, "error", err)
+					// A refused, broken or silent feed is fatal. Keep the cause for the
+					// exit status, and an error event, before Close removes this
+					// process's active warnings.
+					r.failMetricFeed(err)
+					r.reportRemoteMetricFailure(ctx)
+				}
 				_ = r.plugin.Close()
 				return
 			}
 			r.forkRIB.mu.Lock()
-			changed := out.Revision != r.forkRIB.revision
-			if r.forkRIB.metricFailed {
-				// A failed admission was deliberately not cached. Retry retained
-				// paths even when the routing table itself has not changed.
-				changed = true
-			}
+			// A failed admission was deliberately not cached. Retry retained paths
+			// even when the routing table itself has not changed. The answers in the
+			// cache are then still good: asking a loaded engine for them again could
+			// withdraw a route that still forwards.
+			reselect := r.forkRIB.retryOwed
+			r.forkRIB.retryOwed = false
 			r.forkRIB.noteMetricFailure(false)
-			if changed {
+			if out.Revision != r.forkRIB.revision {
+				reselect = true
 				r.forkRIB.revision = out.Revision
 				r.forkRIB.clearCostsLocked()
 				clear(r.forkRIB.prospective)
 			}
 			r.forkRIB.mu.Unlock()
-			if changed {
+			if reselect {
 				r.reselectAIGPRoutes()
 			}
+			heard = time.Now()
 			r.reportRemoteMetricIssue(ctx)
 		}
 	}
+}
+
+// metricSilenceMax is how long the engine may answer no poll of one instance in time
+// before the metric feed fails. It also bounds one route request (routeClient).
+const metricSilenceMax = 60 * time.Second
+
+// failMetricFeed keeps why the metric feed ended, for the exit status of
+// runRIBPlugin. The feeds of all network instances share it, and the first cause
+// stands. A connection that the engine closed is no failure of the feed: a daemon
+// stop closes it with no other sign (sdk.Plugin.Run). Safe for concurrent use.
+func (r *RIBManager) failMetricFeed(err error) {
+	if metricConnectionClosed(err) {
+		return
+	}
+	cause := fmt.Errorf("next-hop metric feed of network instance %s: %w", r.metricInstance(), err)
+	r.feedFailure.CompareAndSwap(nil, &cause)
+}
+
+// metricConnectionClosed reports whether an engine call failed because the
+// connection ended. A refusal by a live engine is an rpc.RPCCallError, which wraps
+// none of these.
+func metricConnectionClosed(err error) bool {
+	if errors.Is(err, io.EOF) {
+		return true
+	}
+	if errors.Is(err, io.ErrClosedPipe) {
+		return true
+	}
+	if errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	// The kernel gives these when the engine closed with a request unread.
+	if errors.Is(err, syscall.ECONNRESET) {
+		return true
+	}
+	if errors.Is(err, syscall.EPIPE) {
+		return true
+	}
+	return errors.Is(err, rpc.ErrMuxConnClosed)
 }
 
 const codeRemoteMetricFailure = "doctor-bgp-next-hop-metrics"
@@ -231,6 +317,27 @@ const codeRemoteMetricFailure = "doctor-bgp-next-hop-metrics"
 const remoteMetricProblem = "The BGP RIB could not read next-hop reachability from the engine; affected paths cannot be selected. Inspect the plugin connection with ze show doctor."
 
 const remoteMetricFix = "ze show doctor"
+
+// metricFeedProblem is for a failed feed, which ends the plugin. endedMessage adds the
+// command that starts it again. remoteMetricProblem is for a plugin that goes on.
+const metricFeedProblem = "The BGP RIB got no usable answer from the engine about routing changes, so it stops and the engine withdraws its routes."
+
+const metricFeedClosed = "The connection to the engine ended, so the BGP RIB stops reading routing changes."
+
+// restartCommand is the command that starts plugin again. It names the plugin as the
+// operator configured it. A plugin that the engine gave no name has the registered one.
+func restartCommand(plugin *sdk.Plugin) string {
+	if name := plugin.InstanceName(); name != "" {
+		return process.RestartCommand(name)
+	}
+	return process.RestartCommand(pluginName)
+}
+
+// endedMessage is problem, which ends plugin, with the command that starts it again.
+func endedMessage(problem string, plugin *sdk.Plugin) string {
+	var message textbuf.Buffer
+	return message.Str(problem).Str(" Start it again with ").Str(restartCommand(plugin)).Byte('.').String()
+}
 
 const remoteIssueSubject = string(sourcePolicyOwner)
 
@@ -267,10 +374,14 @@ func (r *RIBManager) reportRemoteMetricIssue(ctx context.Context) {
 	revision := remote.metricIssueRevision
 	failed := remote.metricFailed
 	pending := revision != remote.metricIssueSent
-	remote.mu.Unlock()
 	if !pending {
+		remote.mu.Unlock()
 		return
 	}
+	if failed {
+		remote.metricIssueRaised = true
+	}
+	remote.mu.Unlock()
 	reportCtx, cancel := context.WithTimeout(ctx, nextHopMetricTimeout)
 	defer cancel()
 	var err error
@@ -281,23 +392,87 @@ func (r *RIBManager) reportRemoteMetricIssue(ctx context.Context) {
 		err = r.plugin.ClearIssueInInstance(reportCtx, r.networkInstance, codeRemoteMetricFailure, remoteIssueSubject)
 	}
 	if err != nil {
-		logger().Error("The BGP RIB could not report its next-hop lookup problem; inspect the plugin connection with ze show doctor.",
-			"code", codeRemoteMetricFailure, "error", err)
+		if ctx.Err() != nil {
+			// The plugin stops, and its warnings end with it. Or its instance is
+			// removed (clearRemovedMetricWarning).
+			return
+		}
+		// An engine that answers no poll can answer no report either. The next
+		// tick sends it again, and the log names it once.
+		remote.mu.Lock()
+		logged := remote.metricIssueLogged == revision
+		remote.metricIssueLogged = revision
+		remote.mu.Unlock()
+		if !logged {
+			logger().Error("The BGP RIB could not report its next-hop lookup problem; inspect the plugin connection with ze show doctor.",
+				"code", codeRemoteMetricFailure, "error", err)
+		}
 		return
 	}
 	remote.mu.Lock()
 	remote.metricIssueSent = revision
+	if !failed {
+		remote.metricIssueRaised = false
+	}
 	remote.mu.Unlock()
 }
 
+// clearRemovedMetricWarning clears the lookup warning of an instance that the running
+// plugin removes. The next RIB of the instance does not know of it. One bounded request
+// is sent, under the run context of the plugin, because the context of the metric worker
+// has ended. Caller MUST have joined that worker.
+func (r *RIBManager) clearRemovedMetricWarning() {
+	remote := r.forkRIB
+	if remote == nil {
+		return
+	}
+	remote.mu.Lock()
+	raised := remote.metricIssueRaised
+	remote.mu.Unlock()
+	if !raised {
+		return
+	}
+	ctx, cancel := context.WithTimeout(remote.ctx, nextHopMetricTimeout)
+	defer cancel()
+	err := r.plugin.ClearIssueInInstance(ctx, r.networkInstance, codeRemoteMetricFailure, remoteIssueSubject)
+	if err == nil {
+		return
+	}
+	// The warnings of a plugin that stops end with it.
+	if remote.ctx.Err() != nil {
+		return
+	}
+	if metricConnectionClosed(err) {
+		return
+	}
+	logger().Error("The BGP RIB could not clear the next-hop lookup warning of a removed network instance, so the warning stays until the plugin stops. It is out of date and needs no action.",
+		"code", codeRemoteMetricFailure, "network-instance", r.metricInstance(), "error", err)
+}
+
 func (r *RIBManager) reportRemoteMetricFailure(ctx context.Context) {
+	raiseEngineFailure(ctx, r.plugin, r.networkInstance, metricFeedProblem)
+}
+
+// raiseEngineFailure sends the error report of problem, which ends the plugin. The
+// caller MUST close the connection after it, not before.
+func raiseEngineFailure(ctx context.Context, plugin *sdk.Plugin, networkInstance, problem string) {
 	reportCtx, cancel := context.WithTimeout(ctx, nextHopMetricTimeout)
 	defer cancel()
-	if err := r.plugin.RaiseIssue(reportCtx, sdk.Issue{NetworkInstance: r.networkInstance, Severity: rpc.ReportError,
-		Code: codeRemoteMetricFailure, Subject: remoteIssueSubject, Message: remoteMetricProblem, Fix: remoteMetricFix}); err != nil {
-		logger().Error("The BGP RIB could not report its failed metric feed; inspect the plugin connection with ze show doctor.",
+	message := endedMessage(problem, plugin)
+	if err := plugin.RaiseIssue(reportCtx, sdk.Issue{NetworkInstance: networkInstance, Severity: rpc.ReportError,
+		Code: codeRemoteMetricFailure, Subject: remoteIssueSubject, Message: message, Fix: restartCommand(plugin)}); err != nil {
+		logger().Error("The BGP RIB could not report the failure that stops it; inspect the plugin connection with ze show doctor.",
 			"code", codeRemoteMetricFailure, "error", err)
 	}
+}
+
+// metricAnswerLate reports whether the request that returned err was sent whole and
+// only its answer did not come in time. The connection is then good for the next
+// request. MuxConn.CallRPC returns that deadline bare, and wraps the one that ends the
+// write ("send request: "). After a deadline in the write the request can be half
+// written, and a TLS connection refuses every later write.
+func metricAnswerLate(err error) bool {
+	return err == context.DeadlineExceeded //nolint:errorlint // identity: a wrapped deadline is one of the write
 }
 
 // bgpLocRIBInstanceLabeled is the Loc-RIB Instance BGP labeled-unicast

@@ -199,7 +199,7 @@ func TestRepeatedFailureIsReportedOnce(t *testing.T) {
 // failFinalStep refuses one of the last two steps of a replay while failing is true.
 func failFinalStep(refused string, refuse func() error) func(*replayRig, *bool) {
 	return func(rig *replayRig, failing *bool) {
-		rig.store = (&replayRigStore{rows: []rpc.StoredRoute{rig.member}, position: ptrTo(replayRigPosition), read: func() {}}).page
+		rig.store = (&replayRigStore{rows: []rpc.StoredRoute{rig.member}, position: new(replayRigPosition), read: func() {}}).page
 		rig.final = func(_ context.Context, step string) (json.RawMessage, error) {
 			if step != refused {
 				return nil, nil
@@ -211,5 +211,3 @@ func failFinalStep(refused string, refuse func() error) func(*replayRig, *bool) 
 		}
 	}
 }
-
-func ptrTo(value uint64) *uint64 { return &value }

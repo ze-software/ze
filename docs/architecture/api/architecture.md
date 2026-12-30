@@ -2343,10 +2343,13 @@ creates routes holds neither (owner ruling, 2026-09-18).
 The declaration in step 2 is VOLUNTARY (owner directive, 2026-09-02). A plugin
 declares it when its routes belong to the peer's initial routing update and it
 reports when they are out. A plugin that pushes routes on its own schedule
-declares nothing and is never waited for, and so does every external plugin,
-which is registered nowhere in this tree. The in-tree declarers are `bgp-rib`,
-`bgp-rs`, `bgp-adj-rib-in`, `bgp-watchdog` and `bgp-rr`; each
+declares nothing and is never waited for. An external plugin makes the same two
+declarations at Stage 1. One that declares `FencesLiveForwards` as well as
+`SignalsSessionReady` holds the fence, and the End-of-RIB waits for its report. One
+that does not is never waited for. The in-tree declarers of `SignalsSessionReady` are
+`bgp-rib`, `bgp-rs`, `bgp-adj-rib-in`, `bgp-watchdog` and `bgp-rr`; each
 replays into an establishing peer and reports at the end of that replay.
+<!-- source: internal/component/plugin/registry/registry.go -- FencesLiveForwards -->
 
 Declaring is not enough on its own, which is why the peer-state grant is the
 third fact. A process reports FROM the peer-up event, the only moment it can
@@ -2396,13 +2399,30 @@ barrier cover every route-pushing binding without widening that window.
 if p.drainAndCloseQueueGate(session, addr, opMaxMsgSize) { // Queueing gate opens HERE.
 	return // A queued teardown ended the session.
 }
-p.wakeForwardOverflow() // Parked forwarded UPDATEs go out.
+wakeFirst := start == initialSyncStartGateWaiter || p.firstRoutesOwned()
+if wakeFirst {
+	p.wakeForwardOverflow() // The parked UPDATEs can hold the replay of a fence owner.
+}
 
-// No wait for the reports of step 5. A route-creating process is a peer for
-// this decision, and Ze does not hold its own marker for a peer's.
-// Then one End-of-RIB per negotiated family, and finally:
+// The wait for a peer-up notification that still runs, and the case of
+// manual-eor, which sends no marker and waits for nothing, are left out here.
+
+// Waits until the replay fence is down, and for no process outside the fence.
+place := p.awaitFirstRoutes(session)
+if place == markerSessionEnded {
+	session.initialSyncEOROwed.Store(false)
+	return // The session ended, so it gets no marker.
+}
+// One End-of-RIB per negotiated family. With fence owners the markers go through
+// the peer's forward queue. Without any they are written at once.
+p.sendInitialMarkers(session, addr, nc.Families(), place)
 session.initialSyncEOROwed.Store(false)
+if !wakeFirst {
+	p.wakeForwardOverflow() // The parked UPDATEs go out after the markers.
+}
 ```
+<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes -->
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes, sendInitialMarkers -->
 
 ---
 

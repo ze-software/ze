@@ -3345,6 +3345,7 @@ The order of the phases for D12 and D22 to D26: 5e and 5l first, in either order
 | `announced-state-never-replayed.md` | 2026-12-30 | a new route refused at the loss of its source does not reach a `bgp-rr` or `bgp-rs` client while Ze retains it (`endedWithdrawals`, `reactor/ended_source_withdrawal.go`) -- open, found by reading; needs its own design here |
 | `announced-state-never-replayed.md` | 2026-12-30 | an ADD-PATH client keeps the replaced attributes of a route changed just before the loss (`endedWithdrawals`, `reactor/ended_source_withdrawal.go`) -- open, found by reading; needs its own design here |
 | `announced-state-never-replayed.md` | 2026-12-30 | the resend of the L3VPN routes to a neighbor that came up can send a route after its withdrawal (`handlePeerUpResync`, `rib/rib_l3vpn_export.go`; `resyncVRFCEOriginations`, `rib/rib_l3vpn_import.go`) -- open, found by the review of the L3VPN withdrawal at a session end; the row has the correction |
+| `bound-too-small-for-its-own-burst.md` | 2026-12-30 | with TACACS+ authorization, the source list of `bgp-rs`, `bgp-rr` and `bgp-rpki` does not fit one argument of 255 bytes (`askReplaySourceBatch`, `internal/core/bgp/ribevents/replay_sources.go`) -- open, found by reading; waits for Thomas's answer on whether the server judges the commands of Ze's own plugins |
 
 ## Work Not Done
 

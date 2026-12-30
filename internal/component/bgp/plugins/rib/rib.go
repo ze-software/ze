@@ -613,6 +613,10 @@ type RIBManager struct {
 	// forkBatches holds back what forkRIB sends while an event elects its
 	// routes. All instances of one plugin share it. Set before the RIB is used.
 	forkBatches *forkedBatches
+	// feedFailure holds the first cause that ended the plugin: a failed metric feed
+	// (failMetricFeed) or a route request that the engine did not take (routeClient).
+	// All instances of one plugin share it. Set before the RIB is used.
+	feedFailure *atomic.Pointer[error]
 
 	// unsubForwardObs releases the forward-handle observability
 	// subscription registered by SetLocRIB. Nil when no locRIB is wired
@@ -973,6 +977,7 @@ func newRIBManager(plugin *sdk.Plugin) *RIBManager {
 		routeClock:       newRouteClock(clock.RealClock{}),
 		vrfLeaks:         newVRFLeakStore(),
 		forkBatches:      &forkedBatches{},
+		feedFailure:      new(atomic.Pointer[error]),
 	}
 	r.maximumPaths.Store(1)
 	r.selectionDefer.onSettled = r.selectionFamilyReleased
@@ -1106,6 +1111,11 @@ func runRIBPlugin(conn net.Conn) int {
 		DoctorChecks:        ribDoctorDeclarations(),
 		ApplyBudget:         ribApplyBudgetSecs,
 	})
+	// Run reads the connection that a failed metric feed or routeClient closed as a
+	// clean stop.
+	if cause := rp.feedFailure.Load(); cause != nil {
+		err = errors.Join(err, *cause)
+	}
 	if err != nil {
 		logger().Error("bgp rib plugin failed", "error", err)
 		return 1

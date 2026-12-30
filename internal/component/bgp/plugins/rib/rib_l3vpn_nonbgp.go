@@ -581,7 +581,7 @@ func (ctrl *l3vpnPEController) ensureForkSink(tableID uint32) (*routeinstall.Sin
 	var client routeinstall.Client
 	if ctrl.rp != nil {
 		if ctrl.rp.plugin != nil {
-			client = ctrl.rp.plugin
+			client = &routeClient{ctx: ctrl.ctx, plugin: ctrl.rp.plugin, table: tableID, failure: &ctrl.rp.feedFailure}
 		}
 	}
 	ctrl.mu.Unlock()

@@ -8,7 +8,7 @@
 | Subsystem | bgp |
 | Release reason | Ze's own End-of-RIB can leave before the routes it announces as complete. After a restart, a neighbor that kept Ze's old routes then drops them, and traffic is lost until the new ones arrive (RFC 4724 Sections 4, 4.1 and 4.2). |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md`: this spec changes the hold, the deferral-bound event and the reload rules that it writes. Its code is in the working tree since 2026-12-29 |
+| Depends | `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md`: this spec changes the hold, the deferral-bound event and the reload rules that it writes. That code landed in a8a273f431 |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-30 |
@@ -62,6 +62,8 @@ route ever waits for a marker.
   the client never learns of it. With the longer fence of this spec, more changes would meet
   this. The caller also keeps back the next change of the same source, for every client, and a
   purge of expired routes is refused meanwhile.
+- A `bgp-rib` in its own process ends when the engine answers one of its polls later than
+  5 seconds. The router then keeps its sessions with no RIB.
 - A commit that changes the import policy of a source, or makes the export policy of a client
   reject every route, waits until the forward queue of each client concerned is empty. One
   client behind its fence is enough to make that commit fail. A change that waits in the queue
@@ -245,8 +247,7 @@ timeout, in a field that exists (point 5). `show bgp update-delay` gets one new 
    report it would refuse this for the rest of the session. It answers as `bgp-rs` does
    (`rsOfferDestLocked`): "unresolved" only while a replay is due or runs. The flag stays up
    until the first run of the replay ends, however it ends (`oweReplay`). It opens the lanes
-   of the sources (point 12), and in one departure the clients for which it is up are served
-   last.
+   of the sources (point 12).
 7. **An absent store.** `bgp-adj-rib-in` is optional. When the first call of a replay is
    refused because no running plugin serves the command, the owner sends the FlowSpec rules
    and reports, as today. `bgp-rr` learns to see that at a page too: with no live source, the
@@ -392,6 +393,64 @@ timeout, in a field that exists (point 5). `show bgp update-delay` gets one new 
     the commit that accepts again also changes the import policy of a source, it does not wait
     for its own end. It sends the routes of the other sources, and the client gets one more pass
     when the transaction has ended, accepted or not (`oweExportReconcile`).
+15. **The withdrawal of a validated route.** While the receive store still holds a route as
+    accepted, the live forward leaves its withdrawal to the store. The removal in the store
+    then wakes a relay of `bgp-rs` or `bgp-rr`. The store keeps no record of the route, so the
+    owner adds the session of the source to the relay (`nameRemovedPath`, in
+    `plugins/rs/server_validation.go` and `plugins/rr/validation.go`). The relay can come
+    after the owner forgot that session, and the owner then sends nothing. So the engine sends
+    the withdrawal itself (`reactor/forgotten_session.go`). The live forward notes on the session
+    that it left a withdrawal to a relay (`noteRemovalLeft`). Once the end of the session was
+    delivered to every process and no process holds a source lease on it, the engine withdraws
+    (`withdrawForgotten`). The withdrawal goes through the queue of each client that still holds
+    the route. A route that the departure of the source still owes to a client without ADD-PATH
+    is left out, because the departure takes it back (`departureTakes`). A session that graceful
+    restart retains keeps its lease, so its routes stay.
+16. **An engine that answers late.** A `bgp-rib` in its own process asks the engine once per
+    second for the revision of the routing table (`runRemoteMetrics`), and gives each poll
+    5 seconds. Today one late answer closes the connection. The plugin ends with status 0, its
+    failure policy is `ignore`, and the router keeps its sessions with no RIB. After this work,
+    what happened decides:
+
+    | What happened | What follows |
+    |---------------|--------------|
+    | A poll was sent whole and not answered in 5 seconds | One warning for the outage. The connection, the routes and the cached distances stay, and the next poll asks again |
+    | No poll was answered in time for 60 seconds | An error report, and the connection closes, so the engine withdraws the routes of the plugin. The exit status is 1, and the log has the cause |
+    | A poll was refused, or not written whole | The same end, at once |
+    | One `route-install` or `route-remove` got no answer for 60 seconds | The end of the second row. The batch is not sent again |
+    | One such request was refused | The sink sends it again, three tries in all. When it gives up, the end of the second row, with the refusal as the cause |
+    | One such request could not be sent whole | The end of the second row, with a cause and a text of its own. It can come at once, because a TLS connection refuses every write after one that timed out |
+    | The engine closed the connection, as a daemon stop does | A normal stop. The log has one line at level info, and nothing asks for a restart |
+    | A reload removed a network instance while its warning was up | The plugin clears the warning, because the next RIB of that instance does not know of it |
+
+    The rows on route requests hold for each sink of `bgp-rib` (`routeClient`), the one of a VRF
+    that runs no BGP included. When more than one thing fails, the first cause stands. After a
+    poll or a request that was not written whole, the error report cannot reach the engine, and
+    only the log has the cause. A text that says that the plugin stops names the command that
+    starts it again, with the name that the operator configured (`restartCommand`).
+
+    The 60 seconds of the polls count from the last answered poll, or from the start when none
+    was answered. The selection that such a poll starts does not count. An engine that answers
+    each poll too late ends the feed too. The limit is checked at a late poll, so the connection
+    closes up to about 75 seconds after the last answer.
+
+    An answer with the same revision keeps the cached distances. One with a changed revision
+    clears them, and the paths are selected again. They are also selected again when a next-hop
+    lookup failed since the last answered poll, and only that lookup is asked again.
+
+    So a cached distance can be out of date for up to about 75 seconds. RFC 4271 Section 9.1.2
+    orders Phase 2 again when the cost to the next hop changes, and sets no time for it. While
+    the engine answers nothing, an earlier election could not reach the forwarding plane,
+    because the same engine installs its result. When the engine only answers late, the election
+    comes later than it could, and that is the price. The alternative is no RIB: the engine
+    then withdraws every route that `bgp-rib` installed.
+
+    The outage has one more effect. An UPDATE waits in its handler for each next-hop lookup, up
+    to 5 seconds, and for a route request, up to 60. The engine gives a delivery 5 seconds, and
+    one that failed counts as failed until the plugin is started again. So after a long outage
+    `ze show doctor` can report that `bgp-rib` failed to apply an event (`doctor-plugin-panic`),
+    although it runs and its warning is cleared. Until the restart, the engine also refuses
+    work that needs every event applied, such as a change of an import policy.
 
 `selection-complete` of a fed instance follows its feeder (the completion rule of child
 1). So with `max-delay 10` in `blue` and 120 seconds in the default instance that feeds
@@ -426,6 +485,7 @@ keep old routes for as long as the session lives.
 | A replay of `bgp-rs` or `bgp-rr` that failed | Today's error of the owner, with its code and fix. The one for sources that never caught up says today that the neighbor gets no End-of-RIB and "receives nothing until its session restarts". It says instead that the neighbor was sent no stored route, and that the End-of-RIB and later changes leave when the replay fence falls. The one for a failed read calls the read "optional" today. It says instead that the neighbor misses stored routes, with the same sentence on the fence |
 | A replay of the Adj-RIB-Out by `bgp-rib` that failed | The same, with the number of routes that got no answer. Its code is the one of the request that failed today |
 | The export policy of a client changed, and a source does not reach the receive store | The routes of that source cannot be judged again: one that waited was dropped, and one that the client has stays as the earlier policy judged it. With the client, the source and, as fix, the setting that sends the UPDATEs of the source to the store |
+| An engine that answers a `bgp-rib` in its own process late, or not at all (point 16) | While the plugin goes on, today's warning `doctor-bgp-next-hop-metrics` with its fix. When it ends, an error with the same code. Its text says which of four things happened: no usable answer about routing changes, no answer to route changes, route changes that the engine refused, or route changes that could not be sent. Its fix is the command that starts the plugin again. The cause is in the log |
 
 **Why there is no deadlock:**
 
@@ -477,6 +537,8 @@ keep old routes for as long as the session lives.
 - [ ] `docs/architecture/plugin/plugin-system.md` - "Session-ready reports" and "The SDK stays generic", the primary page of `pkg/plugin` and `internal/component/plugin`
   → Constraint: the declaration is voluntary, and only an owner that declares `FencesLiveForwards` holds the fence
   → Constraint: the SDK carries no code of one plugin, so `OnStopping` says when it runs and names no user
+- [ ] `docs/architecture/route-selection.md` and `docs/architecture/forked-route-install.md` - the metric feed and the route sink of a `bgp-rib` in its own process
+  → Constraint: the engine withdraws the routes of a plugin when its connection ends, so to close the connection is to lose every route of `bgp-rib`
 - [ ] `docs/architecture/testing/interop.md` - Facts of 2026-12-29 about FRR and BIRD
   → Constraint: a helper acts on the marker whether or not a route came before it
 
@@ -484,7 +546,8 @@ keep old routes for as long as the session lives.
 - [ ] `standards/rfc/short/rfc4724.md` - Sections 4, 4.1 and 4.2, read in the full text
   → Constraint: the initial update, then the marker, in every session (`RFC4724-4-1`, `RFC4724-4.2-9`); after a restart the selection comes first (`RFC4724-4.1-7`)
   → Constraint: a timer bounds the deferral (`RFC4724-4.1-8`)
-- [ ] `standards/rfc/short/rfc4271.md` - Section 3, read in the full text
+- [ ] `standards/rfc/short/rfc4271.md` - Sections 3 and 9.1.2, read in the full text
+  → Constraint: Phase 2 runs again when the cost to the next hop changes (`RFC4271-9.1.2-4`), with no time set for it
   → Constraint: the initial data flow is the Adj-Ribs-Out, so the routes of `bgp-rib`, `bgp-rs` and `bgp-rr` are part of it
 - [ ] `standards/rfc/short/rfc7313.md` - Section 4
   → Constraint: no BoRR before the End-of-RIB of the family
@@ -512,9 +575,10 @@ keep old routes for as long as the session lives.
 - [ ] `internal/component/bgp/plugins/rib/selection_completion.go` - `planLocked` skips an instance with no hold when no hold runs, so an instance that `resumeHold` leaves without a hold is never announced
 - [ ] `internal/component/bgp/reactor/relay_bound.go`, `internal/component/bgp/reactor/forward_pool.go`, `internal/component/bgp/reactor/ended_source_withdrawal.go` - `boundForwardStage` queues one carrier for each client and joins all of them, held ones included; `reserveBoundOverflow` parks at most one channel of live carriers for a client and refuses the next; a carrier borrows the bytes of its call, so the end of the call ends it unwritten; the worker writes no announcement of an ended source, and still writes the withdrawals of such an item (`writeEndedWithdrawals`)
 - [ ] `internal/component/bgp/plugins/rs/server_forward.go`, `internal/component/bgp/plugins/rs/server_validation.go`, `internal/component/bgp/plugins/rs/retained_settlement.go` - one worker for each source forwards its UPDATEs and relays its validation changes, one call after the other, so one held client keeps back the next change for every client; `settleAll` waits for these workers
-- [ ] `internal/component/bgp/plugins/rr/validation_lane.go`, `internal/component/bgp/plugins/rr/forward_queue.go`, `internal/component/bgp/plugins/rr/source_cleanup.go` - in the working tree, one lane for each client relays the validation changes; live forwards for a client in its replay go in a lane for each source; `settleEvents` waits five seconds at most for the lanes of the clients, and then for all output that was already admitted
-- [ ] `internal/component/bgp/plugins/gr/owed_removals.go`, `internal/component/bgp/plugins/gr/validation_cleanup.go` - in the working tree, a removal that another plugin or `bgp-rib` refused is recorded once for each connection, family and kind, and one worker asks again until it succeeds
+- [ ] `internal/component/bgp/plugins/rr/validation_lane.go`, `internal/component/bgp/plugins/rr/forward_queue.go`, `internal/component/bgp/plugins/rr/source_cleanup.go` - since bd2ee6c66c, one lane for each client relays the validation changes; live forwards for a client in its replay go in a lane for each source; `settleEvents` waits five seconds at most for the lanes of the clients, and then for all output that was already admitted
+- [ ] `internal/component/bgp/plugins/gr/owed_removals.go`, `internal/component/bgp/plugins/gr/validation_cleanup.go` - since bd2ee6c66c, a removal that another plugin or `bgp-rib` refused is recorded once for each connection, family and kind, and one worker asks again until it succeeds
 - [ ] `internal/component/bgp/reactor/source_policy_reload.go`, `internal/component/bgp/reactor/policy_reload.go` - before this work, `joinSourceWriters` waited until the whole queue of every peer was empty, what a fence keeps included, and so did the reject of an export policy; an announcement that waited under the old import policy was refused at the write, also after the change was undone; the pass after a change of the export policy judged the stored routes and nothing that waited in the queue
+- [ ] `internal/component/bgp/plugins/rib/rib_remote.go`, `internal/core/rib/routeinstall/sink.go`, `internal/component/plugin/server/failure_policy.go` - before this work, `runRemoteMetrics` closed the connection at the first poll that failed for any reason, a late answer included, and the plugin ended with status 0; `Sink.Flush` waits for an answer as long as the plugin runs, and closes the connection after three refusals; a plugin that declares no failure policy has `ignore`, so nothing starts it again
 
 **Behavior to preserve:**
 - The ruling of 2026-09-18 for a neighbor's marker and for every process that only creates routes.
@@ -550,10 +614,12 @@ keep old routes for as long as the session lives.
 | Wait for the peer-up notification | `internal/component/bgp/reactor/peer_up_delivery.go` `awaitInitialSyncStart`, `awaitPeerUpDeliveryForMarker` | The marker waits until every plugin handled the peer-up, so it follows what a handler sent and saw written | Uses it unchanged. It orders the marker after the routes that `bgp-adj-rib-in` sends itself. The three fence owners send outside their handler, so it does not cover them |
 | Peer-up barrier | `internal/component/bgp/reactor/peer.go` `waitPeerUpBarrier` | Orders the marker after a plugin registered the peer | Does not apply: it says that a plugin knows the peer, not that its routes left. It stays |
 | Postponed refresh | `docs/architecture/plugin/rib-storage-design.md`, "Original source catch-up before cold membership"; `runAggregateRetries` | Answers a refresh that came before the marker, for the neighbors with no selected-output worker | Does not apply to the marker: no report waits for it. It stays |
+| Metric feed of a forked RIB | `internal/component/bgp/plugins/rib/rib_remote.go` `runRemoteMetrics`; `docs/architecture/route-selection.md`, "Phase 2: Best-Path Selection (RFC 4271 Section 9.1.2)" | Polls the revision of the routing table each second, and ends the plugin at the first poll that fails | Extends: a late answer no longer ends it, and an engine that is silent for 60 seconds does (point 16) |
+| Route sink of a forked producer | `internal/core/rib/routeinstall/sink.go` `Sink`; `docs/architecture/forked-route-install.md`, "A sink per installer, not a remote Loc-RIB" | Sends installs and removes, repeats a refused request twice, then closes the connection. Waits for an answer without a limit | Uses it unchanged. The client that `bgp-rib` gives its sinks sets the limit, and reports a refusal when the sink gives up (`internal/component/bgp/plugins/rib/rib_remote_client.go` `routeClient`) |
 
 ## Design documents
 
-The working tree already holds many of the page corrections of this spec. A `departs` row
+Many of the page corrections of this spec landed in bd2ee6c66c. A `departs` row
 therefore quotes the page as it stands now, and says what the page said at commit
 `df396f30ed`. The departure is from that older text. It is quoted in
 `### Documents departed from`.
@@ -573,6 +639,7 @@ therefore quotes the page as it stands now, and says what the page said at commi
 | `docs/architecture/bgp/structural-forwarding.md` | Receive validation and cache changes | page this spec changes | "gives up after two minutes without a written page" | departs | The page said "The wait for the sources lasts as long as the replay may, two minutes." The wait and the first page share one budget of two minutes. The replay after it has no fixed length. See `### Documents departed from` |
 | `docs/architecture/bgp/structural-forwarding.md` | Receive validation and cache changes | page this spec changes | "The End-of-RIB and the live forwards leave when the replay fence falls." | departs | The page said that such a client gets "neither stored routes nor End-of-RIB", which was wrong. With this design both leave when the fence falls. See `### Documents departed from` |
 | `docs/architecture/bgp/structural-forwarding.md` | Receive validation and cache changes | page this spec changes; the decision on held clients (point 12) | "A live change does not depend on that call." | agrees | It is point 12. At commit `df396f30ed` this section said nothing of the call or of a held client |
+| `docs/architecture/bgp/structural-forwarding.md` | Receive validation and cache changes | page this spec changes; point 15 of the design | "The engine covers this case itself." | agrees | It is point 15. At commit `df396f30ed` this section already left the withdrawal to the relay. It said nothing of a relay that names the session, or of a session that the owner forgot |
 | `docs/architecture/forward-congestion-pool.md` | Invariant | rule that the held changes rest on | "Congestion does not silently discard a current route." | agrees | Before this work a live change for a client behind its fence broke this rule (point 12). Now it is queued, or the session of the client ends |
 | `docs/architecture/forward-congestion-pool.md` | The replay fence | page this spec changes | "every live item waits behind it" | agrees | A live change that a call hands over is such an item. It keeps its place behind the fence, and the first routes pass it |
 | `docs/architecture/forward-congestion-pool.md` | The replay fence | page this spec changes | "A process that never reports readiness keeps its peer's fence up until 150 seconds have passed without progress of the first routes" | departs | The page kept the fence up "for the life of that session", which was wrong. The limit is invariant 5. See `### Documents departed from` |
@@ -597,6 +664,12 @@ therefore quotes the page as it stands now, and says what the page said at commi
 | `docs/architecture/core-design.md` | 18a. BGP Peer Reload: Swap or Restart | page this spec changes; point 14 of the design | "Rolled-back reloads discard staged peers and send no UPDATEs, except to a peer that is owed the routes of a source left out during the transaction" | departs | The page had no exception. See `### Documents departed from` |
 | `docs/architecture/api/process-protocol.md` | What a bound write waits for | page this spec changes; point 12 of the design | "The earlier writes that can go out now, for 5 seconds at most. It is then written" | departs | The page put such a request behind everything that was queued for the client. See `### Documents departed from` |
 | `docs/architecture/api/process-protocol.md` | Shutdown | page this spec changes; point 12 of the design | "The SDK calls it once, when the event loop has ended for whatever reason and before it joins that handler." | agrees | `bgp-rr` ends the calls of its event handler in that function |
+| `docs/architecture/route-selection.md` | AIGP session policy | page this spec changes; point 16 of the design | "The metric feed is mandatory: a refused or half-written poll, or an engine that answered" | departs | The page said "Failure of the mandatory metric feed terminates the subprocess connection." One late answer no longer does. See `### Documents departed from` |
+| `docs/architecture/route-selection.md` | Phase 2: Best-Path Selection (RFC 4271 Section 9.1.2) | page this spec changes; point 16 of the design | "The plugin keeps running and polls again." | departs | The page said "A revision-feed failure raises a bounded error report before closing the plugin, retaining the feed's mandatory-dependency behavior." Point 16 ends that for a late answer. See `### Documents departed from` |
+| `docs/architecture/forked-route-install.md` | Scope | page this spec changes; point 16 of the design | "answer is not such a failure: the plugin keeps its connection, its routes and its cached" | departs | The page said that "a failed live poll closes the plugin connection", a late one included. See `### Documents departed from` |
+| `docs/architecture/forked-route-install.md` | A sink per installer, not a remote Loc-RIB | page this spec changes; point 16 of the design | "the wait on its own side (`routeClient`), also for the VRFs that run no BGP." | agrees | It is point 16. The sink stays as it is for every other plugin |
+| `docs/architecture/forked-route-install.md` | One BGP event sends its routes together | fact the design rests on | "delivery that fails once stays failed until the plugin restarts." | agrees | It is why a long outage can leave the plugin reported as failed although it runs (point 16) |
+| `standards/rfc/short/rfc4271.md` | Compliance Checklist | contract requirement | "[RFC4271-9.1.2-4] [MUST] If either the immediate next-hop or the IGP cost to the NEXT_HOP (where the NEXT_HOP is resolved through an IGP route) changes, Phase 2 Route Selection MUST be performed again. (§9.1.2)" | agrees | The first answered poll with a changed revision selects again. The RFC sets no time, and an outage can delay it by up to about 75 seconds (point 16) |
 | `docs/guide/graceful-restart.md` | A plugin does not finish a removal | page this spec changes; invariant 15 | "`bgp-gr` asks again after 1 second." | agrees | It is invariant 15 |
 | `docs/architecture/plugin/rib-storage-design.md` | Route-server optional replay read failure | page this spec changes | "It does suppress the End-of-RIB request and the readiness report of the original destination" | departs | The page said that a failed read suppresses neither. The FlowSpec rules still go out, but the replay is not reported as ready (invariant 13). Only a replay with an absent store is. See `### Documents departed from` |
 | `docs/architecture/plugin/rib-storage-design.md` | Reflector optional replay reads and current replay obligations | page this spec changes | "any other failed read, the FlowSpec rules still go out, with no End-of-RIB request and no report" | departs | The page said "End-of-RIB and readiness continue." The same change for the reflector. See `### Documents departed from` |
@@ -922,17 +995,17 @@ between Ze and a plugin were searched for in the same trees by `undecided`,
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | `selection-complete` of an instance comes after everything that the instance selected was given to the workers of its neighbors | `settle` reports a family after its reselection returned, and `takeCompletion` waits for every running one. A worker takes the current selection when its peer comes up | The marker leaves before some selected routes | `TestRestartHoldEndsAfterSelectionComplete`, and `gr-restart-defers-by-default.ci` with 2,000 prefixes | unvalidated |
-| A-2 | The Docker lab can restart Ze so that its OPEN has the Forwarding State bit set | Read: `preservesForwardingState` sets the bit from the configuration, a written `fib { kernel { } }` block, inside the window of a planned restart. It does not look at the kernel. `request restart` ends the process of the Ze container, whose network namespace would take the kernel routes with it | The helper keeps nothing, and the scenario proves nothing | A supervisor in the container starts Ze again, so the namespace stays. The scenario reads the kernel routes while Ze is down, and R and F in Ze's OPEN. The two scenarios are written and have not run yet | unvalidated |
-| A-3 | The higher of the store's position at the first page and the last UPDATE that `bgp-rr` had processed at the peer-up is a safe cut for `bgp-rr`. An UPDATE above it was processed by `bgp-rr` after the peer-up, so it goes to the new session on the live path. One at or below it is in the store once the store's position reached the cut, but for the late UPDATE of an ended source that `## Known Limitations` names | The cut is never below what `bgp-rr` had processed, whatever the store lacks. The store's position alone is not safe: `captureReplaySources` and `liveReplaySources` leave out a source that ended, and the engine tells `bgp-rr` of that end before the store (`sortByReverseDependencyTier`). `coversCut` closes the same gap in `bgp-rs` | A route is on neither path, and the neighbor misses it | `TestReflectorReplayEndsAtItsCut`, with an UPDATE on each side of the cut, one that arrives late with a lower number, routes from before `bgp-rr` ran, and a source that ended with its route retained while the store is behind | unvalidated |
-| A-4 | No functional test needs the marker before a route or before a time | Read: the five tests that commit 9c93f82bb4 loosened accept either order. The checker of `ze-peer` accepts a marker that comes early (`noteMisordered`). The other suites were not read | A test that has nothing to do with this work goes red | One run of the plugin and encode suites after phase 3 | unvalidated |
+| A-1 | `selection-complete` of an instance comes after everything that the instance selected was given to the workers of its neighbors | `settle` reports a family after its reselection returned, and `takeCompletion` waits for every running one. A worker takes the current selection when its peer comes up | The marker leaves before some selected routes | `TestSelectionCompleteFollowsEveryKeyToTheWorkers` (`plugins/rib`). It was red with each of two breaks on 2026-12-30 on Linux: the family reported while a reselection runs, and a selected key not given to the worker | confirmed |
+| A-2 | The Docker lab can restart Ze so that its OPEN has the Forwarding State bit set | Read: `preservesForwardingState` sets the bit from the configuration, a written `fib { kernel { } }` block, inside the window of a planned restart. It does not look at the kernel. `request restart` ends the process of the Ze container, whose network namespace would take the kernel routes with it | The helper keeps nothing, and the scenario proves nothing | A supervisor in the container starts Ze again, so the namespace stays. The scenario reads the kernel routes while Ze is down, and R and F in Ze's OPEN. Both scenarios passed on 2026-12-30 on Linux (amd64) | confirmed |
+| A-3 | The higher of the store's position at the first page and the last UPDATE that `bgp-rr` had processed at the peer-up is a safe cut for `bgp-rr`. An UPDATE above it was processed by `bgp-rr` after the peer-up, so it goes to the new session on the live path. One at or below it is in the store once the store's position reached the cut, but for the late UPDATE of an ended source that `## Known Limitations` names | The cut is never below what `bgp-rr` had processed, whatever the store lacks. The store's position alone is not safe: `captureReplaySources` and `liveReplaySources` leave out a source that ended, and the engine tells `bgp-rr` of that end before the store (`sortByReverseDependencyTier`). `coversCut` closes the same gap in `bgp-rs` | A route is on neither path, and the neighbor misses it | `TestEveryUpdateReachesTheClientOnOneSideOfTheCut` (`plugins/rr`). It was red with each of three breaks: a cut one too low, a floor one too low, and a live path that skips the first UPDATE after it. `TestReflectorReplayEndsAtItsCut` covers the end of the replay | confirmed |
+| A-4 | No functional test needs the marker before a route or before a time | Read: the five tests that commit 9c93f82bb4 loosened accept either order. The checker of `ze-peer` accepts a marker that comes early (`noteMisordered`). The other suites were not read | A test that has nothing to do with this work goes red | The plugin and encode suites ran in full on this work on 2026-12-30 on Linux. Each red test then ran again alone on this work, on a8a273f431~1 (before the hold) and on bd2ee6c66c~1 (before the marker). All but two are red on both older commits too. `rib-pipe-received-count-accounted` was green on both and is red on this work. It turned TACACS+ authorization on, with a server that refused the command by which `bgp-rib` reports `session ready`, so the End-of-RIB and the live changes left only when the replay fence fell, after 150 seconds. `lg-simulated-network` is red now and then on this work and on both older commits: at start Ze replaces each peer once, and refuses a connection that arrives in that moment from an address other than the configured one. That has nothing to do with the marker | broken 2026-12-30: for one test, `rib-pipe-received-count-accounted`. It is corrected: the test now gives its server the policy it needs |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | `bgp-rib` received the bound and never says that it selected. Every neighbor waits 30 seconds more than the longest bound | The new warning, and `reason` `selection-not-reported` | The limit of invariant 11 |
 | R-2 | A plugin other than `bgp-rib` received the bound event, and no `bgp-rib` runs. The hold then waits for an event nobody sends | The same | The same limit |
-| R-3 | An owner that never reports now delays the marker of every session by 150 seconds, and the live changes by 150 instead of 60. An external plugin with a wrong declaration does this | The replay-fence warning names the owner | The limit of invariant 5. The plugin guide says what the declaration costs |
+| R-3 | An owner that never reports now delays the marker of every session by 150 seconds, and the live changes by 150 instead of 60. An external plugin with a wrong declaration does this. So does a TACACS+ server with no policy for the names of Ze's own plugins: it refuses the report of `bgp-rib`, and each neighbor waits 150 seconds | The replay-fence warning names the owner. For a refused report, `doctor-plugin-request-refused` names the plugin and the command | The limit of invariant 5. The plugin guide says what the declaration costs. `docs/guide/tacacs.md`, "Commands of Ze's own plugins", tells the operator what to permit |
 | R-4 | One route that the engine refuses again and again keeps the report back, and then the marker is 150 seconds late | The same warning, and the report of the failed key that exists today | Today the same route keeps the live changes back for 60 seconds. The other routes do not wait |
 | R-5 | The receive store does not catch up with a source within two minutes, or so late that the first page is not written by then. `bgp-rs` or `bgp-rr` gives up, and the neighbor gets no stored route of it. The marker leaves 30 seconds later, or 150 seconds after the last FlowSpec rule | The error that the owner reports, and then the replay-fence warning | No owner still works on stored routes behind the marker, because the wait and the first page share one budget (AC-12). The two minutes are the ones that the whole replay has today, so no neighbor gets fewer routes than today. The error names the repair, as today |
 | R-6 | An ordinary replay to a slow neighbor takes long, so its live changes wait longer than the 60 seconds of today | The forward overflow of that neighbor grows | It is the order that the fence promises: today a live withdrawal overtakes the replayed announcement after 60 seconds. The forward pool keeps its own bounds |
@@ -945,6 +1018,7 @@ between Ze and a plugin were searched for in the same trees by `undecided`,
 | R-13 | A change of the import policy joins the writer of each client. The live changes of a held client stay in its queue until its fence falls, so a join that waits for the whole queue runs out of its 30 seconds, and an ordinary commit is refused because one client is coming up | The refusal says that the destination writers did not settle, and names the client | Corrected by point 13: the join waits for what the writer can write now (`settlePeerForKey`), and the writer judges a waiting announcement by the outcome of the change. A client that does not read can still hold the join through the write in hand, up to its write budget of 30 seconds (AC-16) |
 | R-14 | The outcome of a change of the import policy never comes, and what waits for it stays in the queue, with every later change behind it | The queue of the client grows after its fence fell | The wait ends when the change is accepted, or when each owner answered its undoing, a failed one included. A commit that gets no receipt after it was applied is a defect of the transaction, and no timer hides it |
 | R-15 | After a change of the export policy, a complete pass drops an announcement that waited and whose route the store does not have. The client then misses the route until the source sends it again | The warning that names a source outside the store | Before it reads the store, the pass waits until every UPDATE that Ze accepted has reached it. A pass that fails drops nothing (AC-17) |
+| R-16 | While the engine answers late, a `bgp-rib` in its own process selects with distances that can be out of date, and a route can stay on a next hop that is gone. After a long outage a delivery that failed keeps the plugin reported as failed, and a change of an import policy is refused, until the plugin is started again | The warning `doctor-bgp-next-hop-metrics`, and `doctor-plugin-panic` in `ze show doctor` | The first answered poll with a changed revision clears the distances and selects again. After 60 seconds the plugin ends, and the engine withdraws its routes (AC-18). For the failed delivery, the row in `ze show doctor` names the restart command |
 
 
 ## Blast Radius
@@ -979,10 +1053,11 @@ between Ze and a plugin were searched for in the same trees by `undecided`,
 | AC-11 | What an operator and a process see during the wait. (a) `request quiesce` runs out of time after the release. (b) A neighbor with `manual-eor`. (c) A process asks for a marker of the family | (a) The answer says that a replay has not reported done and names the owner, as today. (b) No automatic marker, and nothing waits for one. (c) That marker is written when it is written today, and Ze adds no second one | In (c) the marker can come before the first routes: the process said so |
 | AC-12 | A client of `bgp-rs`, then of `bgp-rr`. The receive store is behind one source when the client comes up. (a) It catches up after 110 seconds, and the first page is written before second 120. (b) It never catches up. (c) It catches up after 110 seconds, and the first page is slow: it is not read by second 120. (d) A later page is not read within two minutes of the page before it. (e) The source ended just before, graceful restart retains its route, and the store takes its last UPDATE one second after the first page | (a) The client reads the stored routes, then the marker, with no fence warning. (b) The owner raises its error at second 120, sends the FlowSpec rules, and does not report the replay as done. The marker leaves at second 150, or 150 seconds after the last rule, with the fence warning. (c) The owner gives up at second 120, sends the FlowSpec rules, and does not report the replay as done. The marker leaves at second 150, or 150 seconds after the last rule, with the fence warning. (d) As (c), with the times counted from the page before. (e) The client reads the retained route, then the marker | In (b) to (d) the client misses stored routes until a repair. The replay is over when the marker leaves, unless a repair has started one of its own. The client keeps the FlowSpec rules and the pages that it got |
 | AC-13 | A client of `bgp-rs`, then of `bgp-rr`. The receive store runs and holds two pages for it, and there are FlowSpec rules. (a) The store refuses the question about the sources. (b) It refuses the second page. (c) It needs 40 seconds for the second page. (d) It refuses the eligibility read of a route, or the owner was never told of that command. (e) No store is configured, or the configured one was stopped before the client came up. (f) The store stops after it answered the first page. (g) The owner itself rejects every route of the second page, and the store does not answer the third | (a), (b), (d) and (f): the client reads the pages written before the failure, then the FlowSpec rules. The owner raises its error, asks for no End-of-RIB and does not report. The marker leaves 150 seconds after the last route or rule, with the fence warning. Once the replay is over, `bgp-rr` answers for its current routes toward this client again, as `bgp-rs` does. (c) The client reads both pages, the rules and then the marker, with no warning. (e) The client reads the rules and then the marker, with no wait. (g) The owner gives up two minutes after the first page was written, not after the second | In (d) `bgp-rr` still sends the routes that it can judge without that command. In (e) Ze holds no stored route. A failed replay is repeated in the cases of point 6, also when the network is quiet |
-| AC-14 | A and B are clients of `bgp-rs`, then of `bgp-rr`. The replay to A runs for minutes, (a) because A reads slowly, or (b) because the store refuses each repeat. For `bgp-rr`, (b) is a refused question about the sources or a refused eligibility read of a route, because it repeats no page that it could not read. Meanwhile (c) the retention of a lost neighbor ends, and (d) a validation change withdraws a route that B has | (c) The replay does not keep the purge back. The purge waits for the output that was already admitted, succeeds within its limit, and B reads the withdrawal of the retained routes. When one admitted page to A takes longer than that limit, the purge is refused, `bgp-gr` asks again, and it succeeds once the page is written. A page for A that was read before the purge brings none of the routes after it. (d) B reads the withdrawal, whatever A does | A gets its own stored routes when its replay goes on |
+| AC-14 | A and B are clients of `bgp-rs`, then of `bgp-rr`. The replay to A runs for minutes, (a) because A reads slowly, or (b) because the store refuses each repeat. For `bgp-rr`, (b) is a refused question about the sources or a refused eligibility read of a route, because it repeats no page that it could not read. Meanwhile (c) the retention of a lost neighbor ends, and (d) a validation change withdraws a route that B has. (e) Also without such a replay: receive validation is on, and a source withdraws an accepted route that B has. The source stays up, or its session ends before the receive store removed the route | (c) The replay does not keep the purge back. The purge waits for the output that was already admitted, succeeds within its limit, and B reads the withdrawal of the retained routes. When one admitted page to A takes longer than that limit, the purge is refused, `bgp-gr` asks again, and it succeeds once the page is written. A page for A that was read before the purge brings none of the routes after it. (d) B reads the withdrawal, whatever A does. (e) B reads the withdrawal in both cases | A gets its own stored routes when its replay goes on. In (e) B keeps the routes of an ended session that graceful restart retains |
 | AC-15 | A is a client of `bgp-rs`, then of `bgp-rr`, and its fence stays up for five minutes, because its first routes take that long. B is a client with no fence. Meanwhile (a) a source announces a new route each second. (b) It withdraws some of its routes, those of the first table included, and changes others. (c) A validation change makes one route ineligible and another one eligible. (d) The session of a second source ends, after changes of it were queued for A. (e) The retention of a lost neighbor ends | (a) to (c): B reads each change at once, and no caller waits for A. A reads its first routes, and after them every announcement and every withdrawal of that time, with the changes of one prefix in their order. (d) A reads no announcement of the second source that was still queued, and reads its withdrawals. (e) The purge does not wait for the changes that are queued for A, and brings none of the purged routes back | A relayed announcement of a retained source waits for A up to the limit of its caller. When that passes, the owner reports it. A client whose queue passes the bound of the forward pool loses its session |
 | AC-16 | A is a client of `bgp-rs`, then of `bgp-rr`, behind its fence. An announcement of source S waits in its queue, and A may hold an older version of that route. (a) A commit takes the accepting import policy away from S and is accepted. (b) The same commit is undone after it was applied. (c) As (a) and (b), with S in a named network instance. (d) A comes up while such a change of another source is open | (a) The commit does not wait for the fence. A is withdrawn what it holds of S, and never reads the announcement that waited. (b) A holds the route of S again, and after its fence it reads the announcement that waited, not before each owner answered. (c) The same, and the commit does not wait for a peer of another instance. (d) A reads the routes of that source once the change is undone, and none of them when it is accepted | While the change is open, the other live changes that wait behind the announcement wait too |
 | AC-17 | A is a client of `bgp-rs`, then of `bgp-rr`, behind its fence, with changes in its queue. (a) A commit makes the export policy of A reject every route. (b) After (a), a commit accepts again. (c) A commit replaces an accepting policy by another one, or changes the definition of a filter that the policy names. (d) As (b), and the same commit changes the import policy of a source. (e) As (c), with a source whose UPDATEs do not reach the receive store | (a) The commit does not wait for the fence. A is withdrawn at once what it was sent, and reads no announcement that waited. (b) A reads the current routes, and a withdrawal that waited takes back no version that was sent after it. (c) After the pass, A reads no announcement that only the earlier policy judged, and it reads every later one. (d) The commit does not wait for its own end. A reads the routes of the other sources, and those of that source after the transaction if its change was undone. (e) One warning names the source and the setting | An End-of-RIB and a withdrawal that waited are written. When the pass of (c) fails, the queue is written as the earlier policy judged it. In (e) A keeps what it has of that source |
+| AC-18 | `bgp-rib` runs in its own process and has selected routes. (a) The engine does not answer one poll within 5 seconds, and answers a later one, with the same revision or with a changed one. (b) No poll is answered in time for 60 seconds: the engine is silent, or answers each one too late. (c) The engine refuses a poll, or a poll is not written whole. The engine closes the connection. (d) One `route-install` or `route-remove` of `bgp-rib` gets no answer for 60 seconds. (e) The engine refuses such a request until the sink gives up. (f) Such a request cannot be sent whole. (g) A reload removes a network instance while its warning is up | (a) One warning, which the answered poll clears. The plugin goes on, on the same connection and with its routes. With the same revision the cached distances stay. With a changed one they are cleared, and the paths are selected again. (b) An error report, then the connection closes, up to about 75 seconds after the last answered poll. The engine withdraws the routes of the plugin. The exit status is 1, and the log names the feed and how long the engine was silent. The report and the log name the command that starts the plugin again, with its configured name. (c) A refused or half-written poll: the end of (b), at once. A closed connection: a normal stop, with status 0, and no text asks for a restart. (d) The end of (b), and the log names the route table and the request. The batch is sent once. (e) The end of (b), with one report, which says that the engine refused the routes. The log has the refusal. The batch is sent three times. (f) The end of (b), at once when an earlier write timed out. The text says that the routes could not be sent, and the cause gives the time that really passed. (g) The plugin clears the warning of that instance. It sends nothing when no warning was up | In (a) a cached distance can be out of date until a poll is answered, and a next hop that is not in the cache stays unresolved. A lookup that is answered during the outage ends the warning, and the next late poll begins it again. After a long outage the engine can report the plugin as failed until it is started again, although it runs (point 16). After a half-written poll, and in (f), the error report cannot reach the engine, and the log has the cause |
 
 ## End-to-End User Stories
 
@@ -1019,6 +1094,9 @@ between Ze and a plugin were searched for in the same trees by `undecided`,
 | `TestOwedReplayIsStartedAgain` (`internal/core/bgp/ribevents`), `TestOwedReplayRepeatsItselfInAQuietNetwork` (`internal/component/bgp/plugins/rs`, and `internal/component/bgp/plugins/rr`) | AC-13: an owed replay is repeated with no UPDATE and no settlement | new |
 | `TestRepeatedFailureIsReportedOnce`, `TestFailedReplayLeavesNoLane` (`internal/component/bgp/plugins/rr`) | AC-13: one error for a replay that keeps failing, and no lane after a first run that failed | new |
 | `TestLaneTriesAgainByItself` (`internal/component/bgp/plugins/rr`) | AC-14 (d): a validation change that a lane still owes is tried again in a quiet network | new |
+| `TestRemovedPathIsWithdrawnFromTheClient`, `TestEndedRemovalStopsAtItsMessage` (`internal/component/bgp/reactor`) | AC-14 (e), point 15: the client loses the route once the store removed it, with the source up and with its session ended. A late removal takes no newer version and no route of another source | new |
+| `TestRemovedPathNamesItsSession` (`internal/component/bgp/plugins/rs`, and `internal/component/bgp/plugins/rr`), `TestRemovedFlowSpecRuleNamesItsSession` (`internal/component/bgp/plugins/rs`) | Point 15: the relay of a removed path or rule names the session of its source | new |
+| `TestForgottenSessionLosesTheRouteItWithdrew`, `TestForgottenSessionWaitsForItsLastLease`, `TestRemovalAfterTheSessionEndedIsNotLeft` (`internal/component/bgp/reactor`) | AC-14 (e), point 15: the engine sends the withdrawal when the owner forgot the session, and not while a process retains it. A withdrawal that is judged after the end of the session is not left to the store | new |
 | `TestDepartureWaitsForTheOutputOfItsSource` (`internal/component/bgp/plugins/rr`) | Point 6: a departure joins only the output that can carry a route of its own source | new |
 | `TestEndedSourceHoldsUpNoOtherEvent`, `TestForwardLaneNeverHoldsItsCaller`, `TestStoppedLaneTakesNoForward`, `TestStopEndsTheForwardOfAnEvent` (`internal/component/bgp/plugins/rr`) | AC-15 (d), point 12: UPDATEs of a source that just ended hold up no event of another source, and a stop does not wait for them | new |
 | `TestRunCallsOnStoppingBeforeItJoins` (`internal/test/pluginengine`) | Point 12: when the function of `OnStopping` runs | new |
@@ -1033,6 +1111,17 @@ between Ze and a plugin were searched for in the same trees by `undecided`,
 | `TestParkedForwardsFollowADirectPolicyChange`, `TestForwardsFollowADefinitionChange`, `TestPolicyPassWaitsForAcceptedUpdates` (`internal/component/bgp/reactor`) | AC-17 (c), with a pass that failed | new |
 | `TestRestoredExportDoesNotWaitForItsTransaction` (`internal/component/bgp/reactor`), `TestReplayInTransactionDoesNotWait` (`internal/core/bgp/ribevents`) | AC-17 (d) | new |
 | `TestPolicyPassNamesASourceOutsideTheStore` (`internal/component/bgp/reactor`) | AC-17 (e) | new |
+| `TestSelectionCompleteFollowsEveryKeyToTheWorkers` (`internal/component/bgp/plugins/rib`) | A-1: at `selection-complete`, each worker owes or has written every key that the instance selected | new |
+| `TestEveryUpdateReachesTheClientOnOneSideOfTheCut` (`internal/component/bgp/plugins/rr`) | A-3: a client that comes up between two UPDATEs gets each route by the replay or by the live path | new |
+| `TestRemoteMetricLateAnswerKeepsTheFeed`, `TestRemoteMetricFailedLookupIsRetried`, `TestRemoteMetricOutageEndsWithAChangedRevision` (`internal/component/bgp/plugins/rib`) | AC-18 (a): a late answer keeps the connection and the cached distances, a failed lookup is asked again, and a changed revision after an outage clears the distances and selects again | new |
+| `TestRemoteMetricRevisionFeedUnansweredRequestIsBounded` (`internal/component/bgp/plugins/rib`) | AC-18 (a): an unanswered poll is given up in time, raises a warning, and the next poll uses the same connection. It pins the end of the feed today, see below | changed |
+| `TestRemoteMetricSilentEngineEndsTheFeed` (`internal/component/bgp/plugins/rib`) | AC-18 (b), on a fake clock | new |
+| `TestRemoteMetricHalfWrittenPollIsFatal`, `TestMetricFeedKeepsNoCauseForAnEndedConnection`, `TestRIBPluginExitNamesTheFailedMetricFeed`, `TestFirstFailedMetricFeedNamesTheCause` (`internal/component/bgp/plugins/rib`) | AC-18 (c), (e): the end at once, the exit status for a refused poll and a refused route, the first cause in the log, and the restart command with the configured name | new |
+| `TestEndedConnectionAsksForNoRestart` (`internal/component/bgp/plugins/rib`) | AC-18 (c): a connection that the engine closes leaves no cause, no error in the log and no request for a restart | new |
+| `TestUnansweredRouteInstallEndsThePlugin`, subtests `install`, `remove` and `VRF_with_no_BGP` (`internal/component/bgp/plugins/rib`) | AC-18 (d), on a fake clock: one request, then the error report and the end at 60 seconds, also for the sink of a VRF that runs no BGP | new |
+| `TestRefusedRouteRequestEndsThePlugin` (`internal/component/bgp/plugins/rib`) | AC-18 (e): three tries, one report and the refusal as the cause. A refusal and then a silence are one failure. A stop of the plugin and an ended connection are none | new |
+| `TestUnsentRouteRequestNamesTheConnection` (`internal/component/bgp/plugins/rib`) | AC-18 (f): the end at once, with the time that really passed, and a log that names the connection and not the engine | new |
+| `TestRemovedInstanceClearsItsMetricWarning` (`internal/component/bgp/plugins/rib`) | AC-18 (g), with a warning and without one | new |
 | `TestLiveChangesOutliveTheirCallersBehindTheFence`, `TestFencedClientHoldsNoOtherClient` (`internal/component/bgp/reactor`) | AC-15 (a) to (c): the calls end while the fence is up, and end with no change lost. After the first routes, the client reads every announcement and every withdrawal in order. The other client reads each change at once. Red before the fix | new |
 | `TestFullChannelLosesNoLiveChange`, `TestAdmittedChangeOutlivesItsCaller` (`internal/component/bgp/reactor`) | AC-15 (a), with more changes than one channel holds, and a call whose limit passes before its write began. Red before the fix | new |
 | `TestParkedChangesOfAnEndedSource` (`internal/component/bgp/reactor`) | AC-15 (d): the queued announcement is not written, and the queued withdrawal is | new |
@@ -1070,6 +1159,12 @@ independent `ze-test-judge` decides on each change before it lands.
 `TestPeerUpReplayGoesOnWithoutAReceiveStore` in `plugins/rr` pins the absent store and is
 not edited.
 
+**The test of an unanswered poll.** `TestRemoteMetricRevisionFeedUnansweredRequestIsBounded`
+pins that one unanswered poll raises an error report and ends the feed. AC-18 (a) takes that
+away. The test keeps its own limit on the wait, and then expects a warning and a new poll on
+the same connection. `TestRemoteMetricSilentEngineEndsTheFeed` proves the end of the feed and
+its error report. An independent `ze-test-judge` decides on the change before it lands.
+
 `TestSelectedRefreshQueuedDuringInitialOutputDefersReady` pins "refresh, then ready" for a
 BoRR that is accepted, and is not edited.
 
@@ -1079,14 +1174,21 @@ BoRR that is accepted, and is not edited.
 | Time of the replay fence without progress | 150 seconds | 149: up | N-A | 150: down with the warning |
 | Budget of a replay without a written page, the wait for the sources included | 120 seconds | 119: goes on | N-A | 120: failed, no report |
 | Limit of the hold after the longest bound | 30 seconds | 149 seconds with a bound of 120: still held | N-A | 150: released with the warning |
+| Time without a poll that was answered in time | 60 seconds | A late poll before 60: the feed goes on | N-A | The first late poll at 60 or after: the feed ends |
+| Time without an answer to one `route-install` or `route-remove` of `bgp-rib` | 60 seconds | 59: waits | N-A | 60: the plugin ends |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `end-of-rib-follows-table` and its forked twin | `test/plugin/end-of-rib-follows-table.ci`, `test/plugin/end-of-rib-follows-table-forked.ci` | AC-1 (a), (b), AC-11 (a). One neighbor announces 2,000 prefixes. A second one connects after that and reads all of them before the one End-of-RIB, in its first session and in the next. An End-of-RIB before the last prefix fails the test | new |
 | `gr-restart-defers-by-default` and its forked twin | `test/plugin/gr-restart-defers-by-default.ci`, `test/plugin/gr-restart-defers-by-default-forked.ci` | AC-5 (a). The tests of child 1 get one more check: after the restart, the same order with 2,000 prefixes. With one prefix the code of today can win the race | changed |
+| `bgp-rs-rpki-withdraw-relay` and `bgp-rr-rpki-withdraw-relay` | `test/plugin/bgp-rs-rpki-withdraw-relay.ci`, `test/plugin/bgp-rr-rpki-withdraw-relay.ci` | AC-14 (e), with the source up. RPKI accepted a route, and a client of `bgp-rs` or `bgp-rr` has it. The source withdraws the route and stays connected. The test fails when the client does not read the withdrawal | new |
 
-The four files stand in `test/draft/plugin` today, and move to `test/plugin` once they are
+`end-of-rib-follows-table`, its forked twin and the two relay tests stand in `test/plugin`,
+each after 80 clean runs under load. The two `gr-restart-defers-by-default` files still stand
+in `test/draft/plugin`. The forked one was red once in 49 runs: a `bgp-rib` in its own process
+ended when the engine answered its metric poll late. This spec corrects that (point 16,
+AC-18), because the forked test cannot be proven without it. The two files move once they are
 proven.
 
 Of the five tests that commit 9c93f82bb4 loosened, `initial-sync-barrier-raw`,
@@ -1098,13 +1200,13 @@ its comment that nothing waits for the report is corrected.
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| The marker follows the routes | `bgp-gr-restart-marker-order-frr`, `bgp-gr-restart-marker-order-bird` | FRR 10.7.1; BIRD 3.4.1 | A speaker gives Ze 3,000 routes. First session: the helper holds all of them when Ze's End-of-RIB arrives. Then Ze restarts with `request restart`, and in this order: Ze's OPEN has R set and F set for the family; the helper held the routes as stale; a speaker behind the helper reads no withdrawal of a prefix that the source still announces; it reads the withdrawal of one that the source dropped meanwhile; Ze sent one End-of-RIB for the family, after its last route | new. Both scenarios are written. Neither has run yet |
+| The marker follows the routes | `bgp-gr-restart-marker-order-frr`, `bgp-gr-restart-marker-order-bird` | FRR 10.7.1; BIRD 3.4.1 | A speaker gives Ze 3,000 routes. First session: the helper holds all of them when Ze's End-of-RIB arrives. Then Ze restarts with `request restart`, and in this order: Ze's OPEN has R set and F set for the family; the helper held the routes as stale; a speaker behind the helper reads no withdrawal of a prefix that the source still announces; it reads the withdrawal of one that the source dropped meanwhile; Ze sent one End-of-RIB for the family, after its last route | new. Both passed on 2026-12-30 on Linux (amd64). With the wait for the first routes taken out of `peer_initial_sync.go`, three of three runs were red against each helper, at the first session |
 
 ## Subsystems changed
 
-- `internal/component/bgp/reactor` - the wait and the place of the marker, the timer of the replay fence, the end of the startup hold, the live changes for a held client, and what a change of the import or export policy does with them
-- `internal/component/bgp/plugins/rib` - what the session-ready report covers, a refused BoRR in front of it, the completion of an instance that defers nothing, and the older version of a route that a change of the import policy withdraws
-- `internal/component/bgp/plugins/rs` - the time budget of the replay, a failed read that is not reported as done, its repeat in a quiet network, and a change of the import policy during a replay
+- `internal/component/bgp/reactor` - the wait and the place of the marker, the timer of the replay fence, the end of the startup hold, the live changes for a held client, what a change of the import or export policy does with them, and the withdrawal of a validated route whose source session the owner forgot
+- `internal/component/bgp/plugins/rib` - what the session-ready report covers, a refused BoRR in front of it, the completion of an instance that defers nothing, the older version of a route that a change of the import policy withdraws, and what a plugin in its own process does when the engine answers late or not at all
+- `internal/component/bgp/plugins/rs` - the time budget of the replay, a failed read that is not reported as done, its repeat in a quiet network, a change of the import policy during a replay, and the source session that the relay of a removed path names
 - `internal/component/bgp/plugins/rr` - the same, the cut of the replay, a lane for each client for the validation relays, and a lane for each source while a client is in its first replay
 - `internal/component/bgp/plugins/gr` - the repeat of a purge that another process or `bgp-rib` refused
 - `internal/component/bgp/plugins/adj_rib_in` - the timeout that two of its commands declare, and the source that a page leaves out
@@ -1128,7 +1230,7 @@ session-ready declaration in `internal/core/ipc/yang`.
 | CLI commands/flags | No | `show bgp update-delay` keeps its fields |
 | CLI grammar (keyword before value) | N-A | No command |
 | Editor autocomplete | N-A | No leaf |
-| Functional test for new RPC/API | Yes | No new RPC. The behavior is proven by the four tests of `### Functional Tests` |
+| Functional test for new RPC/API | Yes | No new RPC. The behavior is proven by the tests of `### Functional Tests` |
 | Pipe completeness | N-A | No command |
 | Env var registration | N-A | No setting |
 | Doctor check for runtime dependencies | N-A | No new file, socket, module or binary |
@@ -1150,7 +1252,7 @@ session-ready declaration in `internal/core/ipc/yang`.
 | 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4724.md`: `RFC4724-4-1`, `RFC4724-4.1-7` and `RFC4724-4.2-9`, with new discrimination records |
 | 10 | Test infrastructure changed? | No | The scenarios use the lab that exists. `docs/functional-tests.md` says "in either order, because the marker waits for no process" of a selected route, and is corrected |
 | 11 | Adds, completes or removes something a comparison with other router software lists? | Yes | `website/compare/bgp.md`, in `### Public Pages` |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/bgp/structural-forwarding.md`, `docs/architecture/api/architecture.md`, `docs/architecture/forward-congestion-pool.md`, `docs/architecture/update-building.md`, `docs/architecture/core-design.md`, `docs/architecture/bgp/replay-cursor.md`, `docs/architecture/doctor-and-health-checks.md` |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/plugin/plugin-system.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/bgp/structural-forwarding.md`, `docs/architecture/api/architecture.md`, `docs/architecture/forward-congestion-pool.md`, `docs/architecture/update-building.md`, `docs/architecture/core-design.md`, `docs/architecture/bgp/replay-cursor.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/route-selection.md`, `docs/architecture/forked-route-install.md` |
 | 13 | Route metadata keys added/changed? | No | None |
 | 14 | Prometheus counters added/changed? | No | None |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | None |
@@ -1175,6 +1277,8 @@ What each internal page says after this work:
 | `docs/architecture/forward-congestion-pool.md`, "A change of the import policy and what waits"; `docs/architecture/behavior/peer-lifecycle.md`, "In-place import invalidation (RFC 8212 D-2)" and "Configuration restore admission"; `docs/architecture/plugin/rib-storage-design.md`, "Source-policy lifecycle owners"; `docs/architecture/bgp/replay-cursor.md` | A change of the import policy passes what a fence keeps, and its outcome decides what waited. A page that leaves out a source names it |
 | `docs/architecture/forward-congestion-pool.md`, "A change of the export policy and what waits"; `docs/architecture/core-design.md`, the reject of an export policy and "18a. BGP Peer Reload: Swap or Restart" | What a reject and a pass do with what waits, and the pass that a client is owed after a transaction |
 | `docs/architecture/api/process-protocol.md`, "What a bound write waits for", "Cached-write errors and joined output" and "Shutdown" | A withdrawal that names a sent receipt does not wait for a fence. The receipt of a call whose time ran out. `OnStopping` |
+| `docs/architecture/bgp/structural-forwarding.md`, "Receive validation and cache changes" | The relay of a removed path names the session of its source. The engine withdraws the route itself when the owner forgot that session |
+| `docs/architecture/route-selection.md`, "Phase 2: Best-Path Selection (RFC 4271 Section 9.1.2)" and "AIGP session policy"; `docs/architecture/forked-route-install.md`, "A sink per installer, not a remote Loc-RIB" and "Scope" | What a late answer, a silent engine, a refused poll, and a route request that is unanswered, refused or not sent whole each do to a `bgp-rib` in its own process. What a long outage leaves behind |
 
 The rows for `docs/architecture/behavior/peer-lifecycle.md`:
 
@@ -1237,6 +1341,9 @@ The configuration is the same in each case: `graceful-restart` on the peers, and
 7. **While that client reads its first table, the operator commits a change of the import or export policy.**
    - Before: the commit can fail after 30 seconds, because one client is coming up. A route that waited for the client can still be sent as the old policy judged it.
    - After: the commit does not wait for the client. What waited for it follows the policy that is in force after the commit.
+8. **`bgp-rib` runs in its own process, and a busy router answers one of its polls after 7 seconds.**
+   - Before: `bgp-rib` ends as if it had been stopped. The sessions stay up, the routes of BGP are withdrawn, and Ze does not start `bgp-rib` again by itself.
+   - After: one warning, and the routes stay. Only an engine that answers no poll in time for 60 seconds ends `bgp-rib`, with an error, status 1 and the cause in the log.
 
 ### Alternatives set aside
 
@@ -1264,6 +1371,11 @@ The configuration is the same in each case: `graceful-restart` on the peers, and
 | Release what waits as soon as a change is undone | `bgp-rib` denies the source until it answered, so an election would pass over the route, and nobody would send it again |
 | A limit on the lane of a source in `bgp-rr`, with a caller that waits for room | The caller is the goroutine that takes every event. At the limit, one source that ended would hold up the events of all sources, which is what the lane is there to prevent |
 | One call for all UPDATEs of a lane | They would share one deadline. When the fence outlives it, the engine refuses what is left of the call, also for clients with no fence, and nobody sends it again |
+| `restart` as the failure policy of `bgp-rib`, for a late answer | A slow engine would lose the whole table and learn it again each time |
+| No end of the feed at all | An engine that never answers would go unseen, and the routes would stay on distances that nobody checks |
+| One longer deadline for a poll | It hides the outage for its whole length, and still ends the RIB |
+| Send an unanswered batch of routes again | The engine can apply the first copy after a later change of the same route. A removed route then comes back, or a live one goes |
+| The limit of 60 seconds in the shared sink, for all its users | A boot that takes longer than the limit would end them |
 
 ### Documents departed from
 
@@ -1310,6 +1422,9 @@ Each departure below was decided by the main session on the RFC, and is presente
 | `docs/architecture/core-design.md` | Policy address-group resolution and `ConfigReads: ["policy"]`, the change of the local disposition | "rejection drains queued forwards and joins the writer before withdrawing recorded advertisements" | The reject waits for the write in hand and for what the writer can write now, then withdraws at once. The policy in force later decides about the rest |
 | `docs/architecture/core-design.md` | 18a. BGP Peer Reload: Swap or Restart | "Rolled-back reloads discard staged peers and send no UPDATEs." | One exception: a client that was sent a table without a source, because the same transaction changed the import policy of that source, gets one more pass when the transaction has ended |
 | `docs/architecture/api/process-protocol.md` | Cached-write errors and joined output | "its bound maintenance path joins synchronously after that destination's FIFO" | A request that names a sent receipt waits for the earlier writes that can go out now, 5 seconds at most, and is then written. The rule has a section of its own, "What a bound write waits for" |
+| `docs/architecture/route-selection.md` | AIGP session policy | "Failure of the mandatory metric feed terminates the subprocess connection." So one late answer ended the RIB | A refused or half-written poll ends it at once, and an engine that answers no poll in time for 60 seconds ends it then. One late answer does not. The plugin then ends with status 1, and no longer as if it had been stopped |
+| `docs/architecture/route-selection.md` | Phase 2: Best-Path Selection (RFC 4271 Section 9.1.2) | "A revision-feed failure raises a bounded error report before closing the plugin, retaining the feed's mandatory-dependency behavior." | A poll that is refused or not written whole ends the plugin at once, and so does an engine that answers no poll in time for 60 seconds. One late answer raises a warning, and the plugin goes on |
+| `docs/architecture/forked-route-install.md` | Scope | "a failed live poll closes the plugin connection so engine-side disconnect cleanup removes its routes" | The same |
 
 ### Choices for Thomas
 
@@ -1325,11 +1440,11 @@ His ruling stays in force for neighbors and for processes that create routes.
    - Tests: the tests of `plugins/rib`, `plugins/rs`, `plugins/rr` and `plugins/adj_rib_in` in `### Unit Tests`
    - Pages: `rib-storage-design.md`, `structural-forwarding.md`
 3. **Phase: the marker** -- the wait, the place in the forward queue, the fence timer that counts from the last progress, the queued teardown, the order of the quiesce reasons, the judged change of `TestInitialSyncMarkerWaitsForNoProcess`, the live changes for a held client (point 12), the lanes of `bgp-rr`, the repeat of a refused purge in `bgp-gr`, and what a change of the import or export policy does with a held client (points 13 and 14)
-   - Tests: the marker, fence, teardown and quiesce tests of `reactor`, its tests of AC-15 to AC-17, those of `plugins/rib`, `plugins/rs`, `plugins/rr` and `ribevents` for AC-16 and AC-17, those of `plugins/rr` and `plugins/gr` for AC-14, and those of `internal/component/plugin/server`, `pkg/plugin/sdk` and `internal/test/pluginengine` for point 12; `end-of-rib-follows-table` and its twin turn green; one run of the plugin and encode suites (A-4)
+   - Tests: the marker, fence, teardown and quiesce tests of `reactor`, its tests of AC-15 to AC-17, those of `plugins/rib`, `plugins/rs`, `plugins/rr` and `ribevents` for AC-16 and AC-17, those of `plugins/rr` and `plugins/gr` for AC-14, and those of `internal/component/plugin/server`, `pkg/plugin/sdk` and `internal/test/pluginengine` for point 12; for AC-14 (e), in `reactor`, `TestRemovedPathIsWithdrawnFromTheClient`, `TestEndedRemovalStopsAtItsMessage`, `TestForgottenSessionLosesTheRouteItWithdrew`, `TestForgottenSessionWaitsForItsLastLease` and `TestRemovalAfterTheSessionEndedIsNotLeft`, in `plugins/rs` and `plugins/rr` `TestRemovedPathNamesItsSession`, in `plugins/rs` `TestRemovedFlowSpecRuleNamesItsSession`, and the functional tests `bgp-rs-rpki-withdraw-relay` and `bgp-rr-rpki-withdraw-relay`; `end-of-rib-follows-table` and its twin turn green; one run of the plugin and encode suites (A-4)
    - Pages: `peer-lifecycle.md` (the marker and the decision rows), `plugin-system.md`, `process-protocol.md`, `api/architecture.md`, `api/commands.md`, `wire/capabilities.md`, `functional-tests.md`, `plugins.md`, `plugin-development/protocol.md`, `quickstart.md`, the YANG description of the declaration; for the held clients `forward-congestion-pool.md`, `process-protocol.md`, `structural-forwarding.md`, `rib-storage-design.md`, `update-building.md`, and `graceful-restart.md` for the repeat of a purge; for the policy changes `forward-congestion-pool.md`, `peer-lifecycle.md`, `core-design.md`, `rib-storage-design.md` and `replay-cursor.md`; for `OnStopping` `handlers.md` and `README.md` of `docs/plugin-development`
-4. **Phase: the hold** -- the second fact, its limit and the new reason; the fence timer stands still during a hold
-   - Tests: the hold tests of `reactor`, `TestReplayFenceOutlivesTheHold`; the two `gr-restart-defers-by-default` tests turn green
-   - Pages: `peer-lifecycle.md` (the hold), `configuration.md`, `graceful-restart.md`, `docs/features/bgp-protocol.md`, `command-reference.md`, `command-catalogue.md`, the two other YANG descriptions
+4. **Phase: the hold** -- the second fact, its limit and the new reason; the fence timer stands still during a hold; the engine that answers a `bgp-rib` in its own process late (point 16), which the forked twin of `gr-restart-defers-by-default` needs, with the judged change of `TestRemoteMetricRevisionFeedUnansweredRequestIsBounded`
+   - Tests: the hold tests of `reactor`, `TestReplayFenceOutlivesTheHold`; the tests of AC-18 in `plugins/rib`; the two `gr-restart-defers-by-default` tests turn green
+   - Pages: `peer-lifecycle.md` (the hold), `route-selection.md`, `forked-route-install.md`, `configuration.md`, `graceful-restart.md`, `docs/features/bgp-protocol.md`, `command-reference.md`, `command-catalogue.md`, the two other YANG descriptions
 5. **Phase: interop and records** -- the two scenarios, the records of `RFC4724-4-1`, `RFC4724-4.1-7` and `RFC4724-4.2-9`, `features/bgp-protocol.md`, `website/compare/bgp.md`
    - **Goal gate:** a neighbor reads all 2,000 prefixes before the one End-of-RIB, in an ordinary session and after a restart, with `bgp-rib` internal and forked. The restart test is red when the hold ignores `selection-complete`, and all four are red when the marker ignores the reports
 
@@ -1337,7 +1452,7 @@ His ruling stays in force for neighbors and for processes that create routes.
 
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | AC-1 to AC-17 each proven |
+| Completeness | AC-1 to AC-18 each proven |
 | Policy changes | Every way in which a change of the import policy ends wakes the clients whose queue waited for it, a failed owner and an expired receipt included. No pass settles a generation above the one that forwards carry |
 | Held clients | Every way in which a call of `bgp-rs` or `bgp-rr` ends for a live change leaves it written, or queued with bytes of its own, or reports why not. What stays with the call is only what point 12 names. An item in the queue holds nothing that the end of its call frees |
 | Failed reads | In each of the three owners, every error between the peer-up and the report ends with no report and no End-of-RIB request, but for a store that is absent at the first call and a route that the engine or the owner decided against. Every place that drops an error, or answers it with an empty value, is read, and is either changed or named in `## Known Limitations` |
@@ -1422,6 +1537,12 @@ None. No open journal row describes this defect.
 - When the first run of a replay of `bgp-rr` failed, no source gets a new lane, while the fence of that client can still be up. When a source ends in that time, each of its UPDATEs that waits can then hold up all events of `bgp-rr` for up to 30 seconds. It lasts until the fence falls, 150 seconds after the last progress. To keep the lanes open for the life of a session would cost more: beside one slow client, a lane of a live source would grow until the read buffers of all sessions are used up.
 - While a change of the import policy of a source is open, a client whose queue holds an announcement of that source gets none of the live changes behind it either. This ends when the change is accepted, or when each owner answered its undoing.
 - A commit that lets the export policy of a client accept again reads the receive store inside its own transaction, and does not wait for an UPDATE that Ze accepted just before and that has not reached the store. Read, not tested. A client that was sent the table without that route gets it when the source announces it again.
+- `ospf`, `isis`, `static`, `connected`, `rsvp-te` and `redistribute` use the same route sink in their own process. They still wait without a limit for the answer to a route request, as today. When the engine refuses a request three times, their sink closes the connection and the plugin ends with status 0, as today. Only `bgp-rib` reports it and ends with status 1.
+- When `bgp-rib` ends by the limits of point 16, Ze does not start it again by itself, because its failure policy stays `ignore`. The router then has no BGP RIB until the operator restarts the plugin or reloads the configuration. The error, its fix and the exit status say so, where today the end looks like a stop.
+- A long outage with many network instances can end `bgp-rib` with status 0. When the engine answers at last, more than 100 late answers in a row, with no other line between them, close the connection (`maxConsecutiveBadLines`), and the plugin can take that for a stop. Read, not tested.
+- An UPDATE that waits longer than 5 seconds for the engine is a failed delivery, and stays one until `bgp-rib` is started again (point 16). Read, not tested.
+- The error report about a route request of a VRF that runs no BGP names no network instance. The log names its route table.
+- The 60 seconds of the metric feed are checked between two selections. When the engine goes silent while a selection runs, each next hop that is not in the cache waits its own 5 seconds first, so the end comes later. Read, not tested.
 
 ## RFC Documentation (Scope: protocol)
 
@@ -1451,7 +1572,7 @@ the hold.
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-17 all demonstrated
+- [ ] AC-1..AC-18 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: `./le test unit pkg path` for `internal/component/bgp/reactor/`, `internal/component/bgp/plugins/rib/`, `internal/component/bgp/plugins/rs/`, `internal/component/bgp/plugins/rr/`, `internal/component/bgp/plugins/gr/`, `internal/component/bgp/plugins/adj_rib_in/`, `internal/core/bgp/ribevents/`, `internal/component/plugin/server/`, `internal/test/pluginengine/`, `pkg/plugin/rpc/` and `pkg/plugin/sdk/`, `./le test functional plugin` and the encode suite once, because every session is reached, `./le test integration` for the two interop scenarios, and what `./le repo changed scope print both` adds. No agent runs any `./le verify` command

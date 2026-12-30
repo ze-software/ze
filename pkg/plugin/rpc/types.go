@@ -508,9 +508,10 @@ type DeclareRegistrationInput struct {
 	// INITIAL routing update and dispatches `plugin session ready` once they
 	// are out. A peer that attaches the plugin with `send [ update ]` or
 	// `send [ raw ]` and grants it `receive [ state ]` then credits that
-	// report to the session. The End-of-RIB never waits for it: Ze sends its
-	// marker once its own table is out. With FencesLiveForwards, the report
-	// releases live changes held behind the plugin's peer-up replay.
+	// report to the session. Alone, it holds nothing back: Ze sends its
+	// End-of-RIB once its own table is out. With FencesLiveForwards, Ze holds
+	// the End-of-RIB and the live changes of the session until the report, or
+	// until 150 seconds pass with no progress of the replay.
 	//
 	// The declaration is VOLUNTARY (owner directive, 2026-09-02) and it is how
 	// an EXTERNAL plugin opts in: an external process is in no compile-time

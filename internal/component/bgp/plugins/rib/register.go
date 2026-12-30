@@ -102,8 +102,8 @@ func init() {
 	registerL3VPNDoctorCodes()
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:        codeRemoteMetricFailure,
-		Title:       "BGP next-hop reachability lookup failed",
-		Description: "The BGP RIB could not read next-hop reachability from the engine. Affected received paths remain stored but cannot be selected until the connection recovers. A failed revision feed stops the plugin, preserving its mandatory dependency. Inspect ze show doctor for the plugin connection problem and restore that connection.",
+		Title:       "BGP RIB got no usable answer from the engine",
+		Description: "The BGP RIB could not read next-hop reachability from the engine. Affected received paths remain stored but cannot be selected until the engine answers again. A refused next-hop lookup excludes its path and no more. When the engine only answers late, the plugin keeps running with the distances it already has, and one of them can be out of date until the engine answers. When the engine refuses the poll for routing changes, or answers none in time for 60 seconds, or leaves a route install or removal unanswered for 60 seconds, or refuses one three times, or when their connection takes no more data, the plugin reports the error and stops, and the engine withdraws its routes. After a long outage ze show doctor can also report that the plugin failed to apply an event, although it runs. Inspect ze show doctor for the plugin problem. When the plugin has stopped, start it again with " + fixRestartConfiguredPlugin + ".",
 		Examples:    []string{remoteMetricFix, "ze show diagnostic doctor-bgp-next-hop-metrics"},
 	}); err != nil {
 		panic("BUG: bgp rib: next-hop metric diagnostic registration failed: " + err.Error())

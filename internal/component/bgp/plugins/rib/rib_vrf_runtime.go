@@ -60,7 +60,8 @@ type ribPlugin struct {
 	started             bool
 	stopped             bool
 	issues              *issuequeue.Queue
-	forkBatches         forkedBatches // Shared by ribs and the L3VPN sinks.
+	forkBatches         forkedBatches         // Shared by ribs and the L3VPN sinks.
+	feedFailure         atomic.Pointer[error] // Shared by ribs and the L3VPN sinks. The first cause that ended the plugin.
 	ribs                map[string]*RIBManager
 	tableToInstance     map[uint32]string
 	defaultRIB          *RIBManager
@@ -256,6 +257,7 @@ func (rp *ribPlugin) createInstanceManager(instance string, tableID uint32) (*RI
 	r.deferClk = rp.deferClk
 	r.onLeakChange = rp.projectLeakChange
 	r.forkBatches = &rp.forkBatches
+	r.feedFailure = &rp.feedFailure
 	r.resolveSourceTableDistance = rp.resolveTableDistance
 
 	selected, err := newSelectedDispatch(rp.ctx, rp.selectRoutesFor(norm), r.signalSelectedReady, r.reportSelectedDestinations)
@@ -1382,9 +1384,10 @@ func (rp *ribPlugin) sourceProgress(route ribevents.ValidationRoute, min uint64)
 // reload or rollback: withdraws every BGP best path and aggregate installed in
 // its Loc-RIB table or forked sink, stops its workers and releases storage
 // references, deletes its Prometheus gauges, and clears any active selection
-// deferral for that instance.
+// deferral and the next-hop lookup warning for that instance.
 func (r *RIBManager) teardownInstance() {
 	r.shutdownReceivedSourcesWith(true)
+	r.clearRemovedMetricWarning()
 	r.deleteMetrics()
 	if r.completion != nil {
 		r.completion.remove(r.networkInstance)

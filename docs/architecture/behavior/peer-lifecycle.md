@@ -818,8 +818,10 @@ A graceful-restart helper removes the routes it kept for Ze when the marker
 arrives, so a marker ahead of the owners' routes costs it those routes.
 
 **What does not wait, and what is not waited for.** Only the marker waits. The sync
-opens the session's queueing gate and wakes the forwards parked behind it first, so
-a replay that was parked there goes out, and no route waits for a marker. A process
+opens the session's queueing gate and, when it has an owner to wait for, wakes the
+forwards parked behind it first. So a replay that was parked there goes out, and no
+route waits for an owner's report. With no owner the marker is written at once, and the
+parked forwards follow it. A process
 that only creates routes stands where a peer stands (owner ruling, 2026-09-18). Ze
 does not hold its marker for a peer's, so it does not hold it for that process
 either: it declares no fence, and its routes reach the peer before or after the
