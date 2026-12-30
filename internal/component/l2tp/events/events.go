@@ -104,6 +104,7 @@ type SessionUpPayload struct {
 	TunnelID        uint16
 	SessionID       uint16
 	Interface       string
+	IfIndex         uint32 `json:"ifindex,omitzero"`
 	AccessInterface string // access VLAN name (e.g. "eth0.100"); empty for pure LNS
 }
 

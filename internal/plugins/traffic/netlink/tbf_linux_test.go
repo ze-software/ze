@@ -115,9 +115,11 @@ func TestTBFInvalidInputLeavesKernelUntouched(t *testing.T) {
 	cases := []struct {
 		name    string
 		qdisc   traffic.Qdisc
+		egress  traffic.Policer
 		ingress traffic.Policer
 	}{
-		{name: "no-qdisc", ingress: traffic.NewPolicer(8_000_000)},
+		{name: "empty-qos"},
+		{name: "qdisc-and-egress", qdisc: traffic.Qdisc{Type: traffic.QdiscTBF, RateBps: 10_000_000}, egress: traffic.NewPolicer(10_000_000)},
 		{name: "missing", qdisc: traffic.Qdisc{Type: traffic.QdiscTBF}},
 		{name: "sub-byte", qdisc: traffic.Qdisc{Type: traffic.QdiscTBF, RateBps: 7}},
 		{name: "fractional-byte", qdisc: traffic.Qdisc{Type: traffic.QdiscTBF, RateBps: 10_000_001}},
@@ -133,7 +135,7 @@ func TestTBFInvalidInputLeavesKernelUntouched(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ops := newFakeTCOps()
 			b := newBackendWithOps(ops, nil, "boot-1", nil)
-			desired := map[string]traffic.InterfaceQoS{"ppp0": {Qdisc: c.qdisc, Ingress: c.ingress}}
+			desired := map[string]traffic.InterfaceQoS{"ppp0": {Qdisc: c.qdisc, Egress: c.egress, Ingress: c.ingress}}
 			if err := traffic.RunVerifier("kernel", desired); err == nil {
 				t.Fatal("config verifier accepted invalid input")
 			}

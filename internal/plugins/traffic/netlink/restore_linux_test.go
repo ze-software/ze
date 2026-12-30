@@ -217,6 +217,18 @@ func (o *restoreOps) linkByName(name string) (netlink.Link, error) {
 	return link, nil
 }
 
+func (o *restoreOps) linkByIndex(index int) (netlink.Link, error) {
+	if o.linkErr != nil {
+		return nil, o.linkErr
+	}
+	for _, link := range o.links {
+		if link.Attrs().Index == index {
+			return link, nil
+		}
+	}
+	return nil, tcLinkGone{}
+}
+
 // addDevice makes a device on which somebody installed an FQ root with that
 // quantum, which tells the original root of one device from that of another.
 func (o *restoreOps) addDevice(name string, index int, quantum uint32) {

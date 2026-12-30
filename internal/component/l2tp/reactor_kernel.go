@@ -275,7 +275,7 @@ func (r *l2tpReactor) handleKernelSuccess(ksucc kernelSetupSucceeded) {
 		EchoInterval:        policy.CQMEchoInterval,
 	}
 
-	ifaceName := dataplane.Identity().InterfaceName
+	identity := dataplane.Identity()
 	r.tunnelsMu.Lock()
 	live = r.tunnelsByLocalID[ksucc.localTID] == tunnel
 	if live {
@@ -285,7 +285,8 @@ func (r *l2tpReactor) handleKernelSuccess(ksucc kernelSetupSucceeded) {
 		live = ksucc.session.pppAttempt == (ppp.SessionAttempt{})
 	}
 	if live {
-		ksucc.session.pppInterface = ifaceName
+		ksucc.session.pppInterface = identity.InterfaceName
+		ksucc.session.pppIfIndex = identity.NativeIndex
 		ksucc.session.pppAttempt = attempt
 	}
 	r.tunnelsMu.Unlock()
@@ -853,6 +854,7 @@ func (r *l2tpReactor) handleSessionUp(ev ppp.EventSessionUp) {
 	}
 	sess.interfaceMTU = ev.MTU
 	ifaceName := sess.pppInterface
+	ifIndex := sess.pppIfIndex
 	username := sess.username
 	birth := sess.Birth()
 	subscriberID := sess.SubscriberID()
@@ -883,6 +885,7 @@ func (r *l2tpReactor) handleSessionUp(ev ppp.EventSessionUp) {
 			TunnelID:     ev.TunnelID,
 			SessionID:    ev.SessionID,
 			Interface:    ifaceName,
+			IfIndex:      ifIndex,
 		}); err != nil {
 			r.logger.Warn("l2tp: session-up emit failed", "error", err)
 		}

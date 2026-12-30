@@ -81,6 +81,23 @@ type OriginalStateRestorer interface {
 	RestoreOriginal(ctx context.Context, ifaceName string) error
 }
 
+// UnitTarget identifies one created kernel PPP unit by its original native
+// interface index and the initial name captured at creation. Name is for
+// diagnostics only; backends implementing UnitTargetBackend MUST resolve only
+// by IfIndex and verify link type is "ppp".
+type UnitTarget struct {
+	IfIndex uint32
+	Name    string
+}
+
+// UnitTargetBackend is implemented by traffic backends that bind dynamically
+// created PPP subscriber units by immutable original interface index rather than
+// by the reusable pppN device name.
+type UnitTargetBackend interface {
+	ApplyToUnit(ctx context.Context, target UnitTarget, qos InterfaceQoS) error
+	RestoreOriginalUnit(ctx context.Context, target UnitTarget) error
+}
+
 // LeftoverRestorer is implemented by a backend whose dataplane keeps its state when
 // Ze crashes. RestoreLeftovers gives back every interface that no Apply of this
 // backend programmed and that an earlier Ze did not release. It MUST be called

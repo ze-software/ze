@@ -9,6 +9,7 @@ import "github.com/vishvananda/netlink"
 
 type tcOps interface {
 	linkByName(name string) (netlink.Link, error)
+	linkByIndex(index int) (netlink.Link, error)
 	linkList() ([]netlink.Link, error)
 	qdiscList(link netlink.Link) ([]netlink.Qdisc, error)
 	qdiscReplace(qdisc netlink.Qdisc) error
@@ -31,6 +32,7 @@ type tcOps interface {
 type netlinkOps struct{}
 
 func (netlinkOps) linkByName(name string) (netlink.Link, error) { return netlink.LinkByName(name) }
+func (netlinkOps) linkByIndex(index int) (netlink.Link, error)  { return netlink.LinkByIndex(index) }
 func (netlinkOps) linkList() ([]netlink.Link, error)            { return netlink.LinkList() }
 func (netlinkOps) qdiscList(link netlink.Link) ([]netlink.Qdisc, error) {
 	return netlink.QdiscList(link)

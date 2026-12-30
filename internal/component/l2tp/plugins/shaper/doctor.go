@@ -37,7 +37,8 @@ const (
 	// interface and the backend's cause. It is the fix when the backend names none.
 	shaperNotRestoredFix = "ze show warnings"
 	// findingDetailError is the report detail key that holds a finding's cause.
-	findingDetailError = "error"
+	findingDetailError     = "error"
+	findingDetailInterface = "interface"
 
 	notAppliedAtSessionUp = "The shaper could not apply the subscriber's rate when the session came up"
 	notAppliedAtRate      = "The shaper could not apply the subscriber's new rate"
@@ -148,12 +149,12 @@ func retainedFindings(code string) []rpc.DoctorCheckDiagnostic {
 func reportNotApplied(subscriberID, iface, problem, why string, err error) {
 	fix, cause := sessionFailure(err, shaperNotAppliedFix)
 	logger().Warn("l2tp-shaper: "+problem+"; "+why,
-		"code", codeShaperNotApplied, "subscriber", subscriberID, "interface", iface,
+		"code", codeShaperNotApplied, "subscriber", subscriberID, findingDetailInterface, iface,
 		"error", cause, "fix", fix)
 	var message textbuf.Buffer
 	message.Str(problem).Str(" on ").Str(iface).Str("; ").Str(why)
 	report.RaiseWarningFix(Name, codeShaperNotApplied, subscriberID, report.FitMessage(message.String()),
-		fix, map[string]any{"interface": iface, findingDetailError: cause.Error()})
+		fix, map[string]any{findingDetailInterface: iface, findingDetailError: cause.Error()})
 }
 
 // sessionFailure answers the fix and the cause to show for err, which the backend
@@ -177,22 +178,43 @@ func clearNotApplied(subscriberID string) {
 	report.ClearWarning(Name, codeShaperNotApplied, subscriberID)
 }
 
-// reportNotRestored logs and raises the warning of an interface the backend
-// refused to restore after the session subscriberID ended on it. Callers MUST
-// hold mutationMu.
-func reportNotRestored(subscriberID, iface string, err error) {
-	fix, cause := sessionFailure(err, shaperNotRestoredFix)
-	logger().Warn("l2tp-shaper: "+notRestoredProblem+"; "+notRestoredWhy,
-		"code", codeShaperNotRestored, "subscriber", subscriberID, "interface", iface,
-		"error", cause, "fix", fix)
-	report.RaiseWarningFix(Name, codeShaperNotRestored, iface, notRestoredProblem+"; "+notRestoredWhy,
-		fix, map[string]any{"subscriber": subscriberID, findingDetailError: cause.Error()})
+// notRestoredSubject scopes a not-restored warning to the original created PPP
+// unit when an IfIndex is present, so reusing pppN for a replacement session
+// neither clears nor collides with the departed unit's warning.
+func notRestoredSubject(target traffic.UnitTarget) string {
+	if target.IfIndex == 0 {
+		return target.Name
+	}
+	var buf textbuf.Buffer
+	return buf.Str(target.Name).Str("#").Uint(uint64(target.IfIndex)).String()
 }
 
-// clearNotRestored clears the warning of the interface iface: the backend
-// accepted a later program or restore of it. Safe for concurrent use.
-func clearNotRestored(iface string) {
-	report.ClearWarning(Name, codeShaperNotRestored, iface)
+// reportNotRestoredTarget logs and raises the warning of an original unit the
+// backend refused to restore after subscriberID ended on it. Callers MUST hold
+// mutationMu.
+func reportNotRestoredTarget(subscriberID string, target traffic.UnitTarget, err error) {
+	fix, cause := sessionFailure(err, shaperNotRestoredFix)
+	logger().Warn("l2tp-shaper: "+notRestoredProblem+"; "+notRestoredWhy,
+		"code", codeShaperNotRestored, "subscriber", subscriberID, findingDetailInterface, target.Name,
+		"ifindex", target.IfIndex, "error", cause, "fix", fix)
+	details := map[string]any{"subscriber": subscriberID, findingDetailInterface: target.Name, findingDetailError: cause.Error()}
+	if target.IfIndex != 0 {
+		details["ifindex"] = target.IfIndex
+	}
+	report.RaiseWarningFix(Name, codeShaperNotRestored, notRestoredSubject(target),
+		notRestoredProblem+"; "+notRestoredWhy, fix, details)
+}
+
+// clearNotRestoredTarget clears the warning of target when a unit backend
+// accepted a later program or restore of that same original unit.
+func clearNotRestoredTarget(target traffic.UnitTarget) {
+	clearNotRestored(notRestoredSubject(target))
+}
+
+// clearNotRestored clears the warning by stored report subject. Safe for
+// concurrent use.
+func clearNotRestored(subject string) {
+	report.ClearWarning(Name, codeShaperNotRestored, subject)
 }
 
 // clearEveryNotRestored clears that warning of every interface. Safe for concurrent

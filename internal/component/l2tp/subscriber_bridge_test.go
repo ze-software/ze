@@ -72,6 +72,7 @@ func TestAccessInterfacePropagation(t *testing.T) {
 		TunnelID:        1,
 		SessionID:       10,
 		Interface:       "ppp0",
+		IfIndex:         77,
 		AccessInterface: "eth0.100",
 	}); err != nil {
 		t.Fatalf("emit session-up: %v", err)
@@ -86,6 +87,9 @@ func TestAccessInterfacePropagation(t *testing.T) {
 	if received.Session.PppInterface != "ppp0" {
 		t.Fatalf("PppInterface: got %q, want %q", received.Session.PppInterface, "ppp0")
 	}
+	if received.Session.PppIfIndex != 77 {
+		t.Fatalf("PppIfIndex: got %d, want 77", received.Session.PppIfIndex)
+	}
 
 	sess, ok := reg.Get(id)
 	if !ok {
@@ -93,6 +97,9 @@ func TestAccessInterfacePropagation(t *testing.T) {
 	}
 	if sess.AccessInterface != "eth0.100" {
 		t.Fatalf("registry AccessInterface: got %q, want %q", sess.AccessInterface, "eth0.100")
+	}
+	if sess.PppIfIndex != 77 {
+		t.Fatalf("registry PppIfIndex: got %d, want 77", sess.PppIfIndex)
 	}
 }
 

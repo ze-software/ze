@@ -81,6 +81,7 @@ func (b *subscriberBridge) onSessionUp(p *l2tpevents.SessionUpPayload) {
 	sess.TunnelID = p.TunnelID
 	sess.SessionID = p.SessionID
 	sess.PppInterface = p.Interface
+	sess.PppIfIndex = p.IfIndex
 	sess.AccessInterface = p.AccessInterface
 	// ActivatedAt is the first activation: an entry already active keeps
 	// its own, so the published session and the registry agree on it.

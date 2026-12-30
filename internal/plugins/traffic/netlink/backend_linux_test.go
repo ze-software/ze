@@ -11,6 +11,7 @@ import (
 	"net"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -76,6 +77,16 @@ func (f *fakeTCOps) linkByName(name string) (netlink.Link, error) {
 		return nil, fmt.Errorf("link %q not found", name)
 	}
 	return link, nil
+}
+
+func (f *fakeTCOps) linkByIndex(index int) (netlink.Link, error) {
+	f.calls = append(f.calls, "linkByIndex:"+strconv.Itoa(index))
+	for _, link := range f.links {
+		if link.Attrs().Index == index {
+			return link, nil
+		}
+	}
+	return nil, netlink.LinkNotFoundError{}
 }
 
 func (f *fakeTCOps) linkList() ([]netlink.Link, error) {

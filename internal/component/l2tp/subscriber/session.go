@@ -52,6 +52,7 @@ type Session struct {
 	PeerAddr  netip.AddrPort
 
 	PppInterface  string
+	PppIfIndex    uint32 `json:"ppp-ifindex,omitzero"`
 	NegotiatedMRU uint16
 	AuthMethod    string
 

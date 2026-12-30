@@ -169,9 +169,9 @@ type L2TPSession struct {
 	callingNumber string
 
 	// pppInterface is the kernel pppN interface name (e.g. "ppp0").
-	// Set by handleKernelSuccess when the PPP session is started.
-	// Used by SessionUp EventBus event so the shaper can apply TC.
+	// pppIfIndex is the immutable original kernel interface index captured at creation.
 	pppInterface string
+	pppIfIndex   uint32
 
 	// pppAttempt identifies this exact local PPP handoff. Teardown MUST cancel
 	// it even before admission has delivered a worker Control.

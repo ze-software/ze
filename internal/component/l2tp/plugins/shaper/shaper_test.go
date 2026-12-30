@@ -459,20 +459,20 @@ func TestSubscriberSessionUpFallsBackToConfiguredUploadRate(t *testing.T) {
 func TestShaperRefusesMissingDirectionRate(t *testing.T) {
 	mb := setupMockBackend(t)
 	s := &shaperPlugin{}
-	if err := s.applyTC("ppp-invalid", coreshaper.ModeTBF, 0, 0); err == nil {
+	if err := s.applyTC("sub-invalid", traffic.UnitTarget{Name: "ppp-invalid"}, coreshaper.ModeTBF, 0, 0); err == nil {
 		t.Fatal("accepted both rates absent")
 	}
 	if _, ok := mb.getApplied("ppp-invalid"); ok {
 		t.Fatal("invalid rates reached the traffic backend")
 	}
-	if err := s.applyTC("ppp-down-only", coreshaper.ModeTBF, 10_000_000, 0); err != nil {
+	if err := s.applyTC("sub-down-only", traffic.UnitTarget{Name: "ppp-down-only"}, coreshaper.ModeTBF, 10_000_000, 0); err != nil {
 		t.Fatalf("download-only apply failed: %v", err)
 	}
 	downQoS, ok := mb.getApplied("ppp-down-only")
 	if !ok || downQoS.Qdisc.RateBps != 10_000_000 || downQoS.Ingress.Set() {
 		t.Fatalf("unexpected download-only QoS: %+v", downQoS)
 	}
-	if err := s.applyTC("ppp-up-only", coreshaper.ModeTBF, 0, 2_000_000); err != nil {
+	if err := s.applyTC("sub-up-only", traffic.UnitTarget{Name: "ppp-up-only"}, coreshaper.ModeTBF, 0, 2_000_000); err != nil {
 		t.Fatalf("upload-only apply failed: %v", err)
 	}
 	upQoS, ok := mb.getApplied("ppp-up-only")

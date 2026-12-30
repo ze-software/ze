@@ -63,6 +63,7 @@ type rateTransaction struct {
 	request rateRequest
 	token   string
 	peer    netip.Addr
+	target  traffic.UnitTarget
 	before  traffic.InterfaceQoS
 	after   traffic.InterfaceQoS
 	expires time.Time
@@ -202,7 +203,7 @@ func (s *shaperPlugin) prepareRate(request rateRequest, peer netip.Addr) (any, e
 	}
 	// A session whose limit the backend does not hold can still get a new one. Its
 	// rollback then applies the limit the shaper owes it.
-	before, held := s.heldQoS(request.Interface)
+	before, held := s.heldQoS(request.SubscriberID)
 	if !held {
 		mode := state.mode
 		if !mode.Valid() {
@@ -262,7 +263,7 @@ func (s *shaperPlugin) prepareRate(request rateRequest, peer netip.Addr) (any, e
 		return nil, err
 	}
 	before.Qdisc.Classes = slices.Clone(before.Qdisc.Classes)
-	tx := &rateTransaction{request: request, token: rand.Text(), peer: peer, before: before, after: after,
+	tx := &rateTransaction{request: request, token: rand.Text(), peer: peer, target: state.unitTarget(), before: before, after: after,
 		expires: s.rateTime().Add(rateTransactionLifetime)}
 	s.ratePending = tx
 	return map[string]string{rateAnswerTokenKey: tx.token}, nil
@@ -297,7 +298,7 @@ func (s *shaperPlugin) applyRate(request rateRequest, peer netip.Addr) (any, err
 	if _, prepared := change.(*rateTransaction); !prepared {
 		return nil, errors.New("rate transaction is no longer prepared")
 	}
-	if err := s.programQoS(tx.after); err != nil {
+	if err := s.programQoS(tx.request.SubscriberID, tx.target, tx.after); err != nil {
 		// The refused apply can have changed one direction, or removed both limits.
 		if _, restoreErr := s.restoreRate(&rateAttemptedChange{tx}); restoreErr != nil {
 			err = fmt.Errorf("%w; %w", err, restoreErr)
@@ -331,8 +332,8 @@ func (s *shaperPlugin) rollbackRate(request rateRequest, peer netip.Addr) (any, 
 func (s *shaperPlugin) restoreRate(change rateChange) (any, error) {
 	tx := change.transaction()
 	if change.restoreRequired() {
-		_, held := s.heldQoS(tx.before.Interface)
-		if err := s.programQoS(tx.before); err != nil {
+		_, held := s.heldQoS(tx.request.SubscriberID)
+		if err := s.programQoS(tx.request.SubscriberID, tx.target, tx.before); err != nil {
 			// The backend refused the new limit, and can have removed the earlier one.
 			if _, attempted := change.(*rateAttemptedChange); attempted {
 				held = false
@@ -340,7 +341,7 @@ func (s *shaperPlugin) restoreRate(change rateChange) (any, error) {
 			// With no limit in the backend, a retry has none to replace. The slot MUST
 			// NOT stay taken, because that refuses the change of every other subscriber.
 			if !held {
-				delete(s.confirmed, tx.before.Interface)
+				delete(s.confirmed, tx.request.SubscriberID)
 				s.publishRate(tx, tx.before)
 				s.rateLast, s.ratePending = &rateRolledBackChange{tx}, nil
 			}
@@ -371,7 +372,7 @@ func (s *shaperPlugin) commitRate(request rateRequest, peer netip.Addr) (any, er
 	// refused the new rate, or not have been asked yet (applyOwnedRate).
 	// RFC 5176 Section 2.3: "If one or more authorization changes specified in a
 	// CoA-Request cannot be carried out, the NAS MUST send a CoA-NAK."
-	if _, held := s.heldQoS(tx.after.Interface); !held {
+	if _, held := s.heldQoS(tx.request.SubscriberID); !held {
 		return nil, errors.New("traffic control changed its backend, which does not hold the new rate")
 	}
 	s.rateLast, s.ratePending = &rateCommittedChange{tx}, nil
@@ -423,14 +424,14 @@ func modeOfQoS(qos traffic.InterfaceQoS, fallback coreshaper.Mode) coreshaper.Mo
 	return coreshaper.ModeTBF
 }
 
-// invalidateRateInterface prevents a late coordinator reply from restoring a
-// departed subscriber's shaping on an interface another session has reused.
-// Callers MUST hold mutationMu across the session lifetime transition.
-func (s *shaperPlugin) invalidateRateInterface(iface string) {
-	if s.ratePending != nil && s.ratePending.transaction().before.Interface == iface {
+// invalidateRateSession prevents a late coordinator reply from restoring a
+// departed subscriber's shaping even if another session reuses the same pppN
+// interface name. Callers MUST hold mutationMu across the session lifetime transition.
+func (s *shaperPlugin) invalidateRateSession(subscriberID string) {
+	if s.ratePending != nil && s.ratePending.transaction().request.SubscriberID == subscriberID {
 		s.ratePending = nil
 	}
-	if s.rateLast != nil && s.rateLast.transaction().before.Interface == iface {
+	if s.rateLast != nil && s.rateLast.transaction().request.SubscriberID == subscriberID {
 		s.rateLast = nil
 	}
 }

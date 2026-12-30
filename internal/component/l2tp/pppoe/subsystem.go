@@ -632,6 +632,7 @@ func (s *Subsystem) subscriberSession(control ppp.SessionControl, sid uint16) (s
 	sess.AccessInterface = snap.IfName
 	sess.ServiceName = snap.ServiceName
 	sess.PppInterface = snap.Identity.InterfaceName
+	sess.PppIfIndex = snap.Identity.NativeIndex
 	sess.RateOwner = snap.RateOwner
 	if val, ok := s.pendingAuth.Load(pendingAuthFor(control)); ok {
 		info, valid := val.(pendingAuthInfo)
