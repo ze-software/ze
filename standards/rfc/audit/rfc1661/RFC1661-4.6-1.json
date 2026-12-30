@@ -1,5 +1,5 @@
 {
-  "note": "Section 4.6: \"The Restart timer MUST be configurable\". Two of the three LCP roles are now proven from the operator's text to the wire. PPPoE client: 'restart-timer 500' crosses Dial and repeats the first request 350 to 900 ms later, and negotiateLCP spaces its requests exactly 500 ms or 60 s apart. PPPoE server: 'restart-timer 150' crosses applyInterfaceConfig, which boot and reload share, and handlePADR, and a silent subscriber sees the whole budget spent within a second. L2TP server: the parsers, Reload and the StartSession that handleKernelSuccess builds are proven, but the boot copy is not. Subsystem.Start copies the settings into reactorParams (internal/component/l2tp/subsystem.go, 'LCP: s.params.LCP'). TestL2TPStartSessionCarriesLCPRestartConfig steps over it: it hands the parsed value to setLCPConfig itself, and newStartedSubsystem never calls Start. A constant three seconds there makes the value an operator boots with useless and leaves every tag green. To reach 'enforced': a tagged test that starts an L2TP Subsystem from parsed settings through Subsystem.Start and reads the value in the reactor it built, or in the StartSession that reactor sends, with a recorded break of that copy. Beside this, not LCP: the PPPoE client's IPCP retransmits on the constant ipcpRestartInterval, which no setting changes, although RFC 1332 Section 2 makes IPCP \"exactly the same as the Link Control Protocol\" apart from exceptions that do not name this timer.",
+  "note": "Section 4.6: \"The Restart timer MUST be configurable\". All three LCP roles are proven from configuration to use. L2TP server: TestRFC1661L2TPStartCarriesConfiguredLCPLimits parses 'restart-timer 500', runs the real Subsystem.Start and reads 500 ms in the StartSession the started reactor's own loop dispatches; no step hands the value to the reactor, so losing it in Start or in newL2TPReactor (the recorded break) turns it red. The shared Driver's use of StartSession.LCP is timed in the proxy-LCP and PPPoE server tests, and armRestartTimer exactly at 500 ms and 3 s. PPPoE server: 'restart-timer 150' crosses applyInterfaceConfig and handlePADR to the wire. PPPoE client: 'restart-timer 500' crosses Dial to the wire, and negotiateLCP spaces requests exactly 500 ms or 60 s apart. Negative: no early expiry, and the timer stops in Opened. Judged for LCP. Outside this row: the PPPoE client's IPCP retransmits on the constant ipcpRestartInterval, an obligation that comes from RFC 1332 Section 2.",
   "requirement_sha": "bc51a670e569d716",
   "tests": {
     "internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go::TestPPPoEClientLCPTimingFromConfig": "4765fd437d516e0c",
@@ -10,7 +10,8 @@
     "internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go::TestPPPoEStartSessionCarriesLCPRestartConfig": "85cd530b91d16839",
     "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget": "6c3ad0ea16075094",
     "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "7835eefa0751da38",
-    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "7835eefa0751da38"
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "7835eefa0751da38",
+    "internal/component/l2tp/rfc1661_lcp_start_linux_test.go::TestRFC1661L2TPStartCarriesConfiguredLCPLimits": "e3d6fdb6be562ada"
   },
   "units": {
     "internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go::TestPPPoEClientLCPTimingFromConfig": "690ba1eba3e4c522",
@@ -21,7 +22,8 @@
     "internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go::TestPPPoEStartSessionCarriesLCPRestartConfig": "a114556ef19a4d31",
     "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget": "0a302cc4088f86b4",
     "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
-    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "1919a3da01397191"
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "1919a3da01397191",
+    "internal/component/l2tp/rfc1661_lcp_start_linux_test.go::TestRFC1661L2TPStartCarriesConfiguredLCPLimits": "8cd5aa1b0af7e5aa"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

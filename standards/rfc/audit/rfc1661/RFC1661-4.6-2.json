@@ -1,5 +1,5 @@
 {
-  "note": "Section 4.6: \"There is one required restart counter for Terminate-Requests\", and \"Max-Terminate MUST be configurable\". The PPPoE server is now proven from the operator's text to the wire: 'max-terminate 3' crosses applyInterfaceConfig and handlePADR, and a silent subscriber receives exactly three Terminate-Requests. The shared automaton sends exactly two or four, and one when the first is answered. Two parts stay open. (1) The product: the PPPoE client sends LCP Terminate-Requests too (openedLCP.terminate and closeIdleLCP, both through sendLCPTerminateRequest). It sends one, waits for no Terminate-Ack, and its 'lcp' container has no max-terminate leaf, so its limit is a fixed one. Section 4.6 exempts no sender, and the summary's 'Max-Terminate does not apply to it' quotes no RFC sentence. (2) The proof: on the L2TP server the boot copy in Subsystem.Start (reactorParams, 'LCP: s.params.LCP') has no tagged test, because TestL2TPStartSessionCarriesLCPRestartConfig calls setLCPConfig itself and never Start. A constant two there leaves every tag green. To reach 'enforced': give the client the counter, the Restart timer on its Terminate-Request and the max-terminate leaf, with tagged tests from configuration to wire, and tag a test that goes through the L2TP Subsystem.Start, with recorded breaks. Until the client has the counter, the row owes a partial annotation that names it.",
+  "note": "Section 4.6: \"There is one required restart counter for Terminate-Requests\" and \"Max-Terminate MUST be configurable\". The two server roles are proven: the shared automaton sends exactly two or four Terminate-Requests and one when the first is answered, the PPPoE server sends exactly the configured three, and TestRFC1661L2TPStartCarriesConfiguredLCPLimits carries 'max-terminate 3' through Subsystem.Start into the StartSession. The PPPoE client does not comply and no tagged test notices. closeIdleLCP and openedLCP.terminate each send one LCP Terminate-Request, arm no Restart timer, wait for no Terminate-Ack, and the client's 'lcp' container has no max-terminate leaf, so its limit is a fixed one. Section 5.5 makes repeating the request a SHOULD, but Section 4.6 calls the counter required and its configuration a MUST, and exempts no sender; the summary's sentence that Max-Terminate does not apply to the client quotes no RFC text. To reach enforced: the client gets the counter, the Restart timer on its Terminate-Request and the max-terminate leaf, with tagged tests from configuration to the wire and their recorded breaks. Until then the row owes a partial annotation naming the client.",
   "requirement_sha": "7776fff902cc3b78",
   "tests": {
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate": "b8b9e139eaa3fbaa",
@@ -7,7 +7,8 @@
     "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer": "7d8cbb6d1ab6d8d7",
     "internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go::TestRFC1661PPPoEServerSessionUsesConfiguredMaxTerminate": "e9ecbfe60c56bce2",
     "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "7835eefa0751da38",
-    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "7835eefa0751da38"
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "7835eefa0751da38",
+    "internal/component/l2tp/rfc1661_lcp_start_linux_test.go::TestRFC1661L2TPStartCarriesConfiguredLCPLimits": "e3d6fdb6be562ada"
   },
   "units": {
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate": "45de7b5c47a69078",
@@ -15,7 +16,8 @@
     "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer": "0b98016d2ed3319d",
     "internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go::TestRFC1661PPPoEServerSessionUsesConfiguredMaxTerminate": "2b854d132e8579cb",
     "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
-    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "1919a3da01397191"
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "1919a3da01397191",
+    "internal/component/l2tp/rfc1661_lcp_start_linux_test.go::TestRFC1661L2TPStartCarriesConfiguredLCPLimits": "8cd5aa1b0af7e5aa"
   },
   "verdict": "weak"
 }
