@@ -7,11 +7,11 @@
 | Priority | P3 |
 | Subsystem | subscriber |
 | Release reason | L2TP subscriber RADIUS ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
-| RFC gaps | RFC3162-2.3-1, RFC3162-3.2-1, RFC3162-5-1 |
+| RFC gaps | RFC3162-2.3-1, RFC3162-3.2-1, RFC3162-5-1, RFC3579-4.2-1, RFC3579-4.2-2, RFC3579-4.2-3 |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-10-26 |
+| Updated | 2026-12-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -27,6 +27,9 @@ so each is owed work.
 | RFC3162-3.2-1 | `internal/component/l2tp/plugins/authradius/handler.go::buildAccessRequestAttrs`, `internal/component/l2tp/ppp/session_run.go` (re-auth ticker calling `runAuthPhase`) | No Access-Request carries Framed-Interface-Id. With `authentication reauth-interval` set, a CHAP re-authentication on an established session sends an Access-Request after IPv6CP negotiated an Interface-Identifier, and it omits the attribute |
 | RFC3162-2.3-1 | `buildAccessRequestAttrs`, `internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket` | No Framed-IPv6-Prefix encoding exists, so the Reserved field is never written |
 | RFC3162-5-1 | `internal/component/radius/client.go::Exchange` | An empty shared secret is refused (RFC 2865 Section 3), so RADIUS over IPsec ESP with no configured secret cannot run with the zero-length secret this row requires |
+| RFC3579-4.2-1 (added 2026-12-30) | `ExtractConfig` (`internal/component/radius/config.go`), `Client.exchange` (`client.go`) | The same rule as RFC3162-5-1, stated again by RFC 3579 Section 4.2 |
+| RFC3579-4.2-2 (added 2026-12-30) | The same two functions | Nothing ties a RADIUS server to an ESP policy, so Ze cannot check that authentication, integrity and replay protection are on. 3DES-CBC exists in Ze's IPsec and no test runs RADIUS over it |
+| RFC3579-4.2-3 (added 2026-12-30) | The same two functions | HMAC-SHA1-96 exists in Ze's IPsec and no test runs RADIUS over it |
 
 RFC 3162 text, `rfc/full/rfc3162.txt`:
 
@@ -118,6 +121,7 @@ Each tagged unit carries a discrimination record. Scoped evidence:
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `rfc-extension-not-implemented.md` | 2026-10-26 | RADIUS NAS: Framed-Interface-Id, Framed-IPv6-Prefix, zero-length secret over ESP |
+| `rfc-extension-not-implemented.md` | 2026-12-30 | RADIUS over IPsec ESP: zero-length secret, the ESP policy check, 3DES-CBC and HMAC-SHA1-96 |
 | `unwired-feature.md` | 2026-11-20 | `subscriber.Session.IPv6Prefix` never written; `ipv6-prefix` never printed |
 
 ## Acceptance Criteria
@@ -128,3 +132,5 @@ Each tagged unit carries a discrimination record. Scoped evidence:
 | AC-2 | Every Framed-IPv6-Prefix Ze writes carries the Reserved octet, set to zero |
 | AC-3 | A RADIUS server reached over ESP with a non-null transform and no configured secret is run with a zero-length secret; without that protection the empty secret stays refused |
 | AC-4 | Each row is implemented, its `{gap}` removed, with tagged tests and discrimination records |
+| AC-5 | A RADIUS server declared as reached over IPsec is asked only while an ESP policy with authentication, integrity and replay protection covers the path. Without one, Ze sends nothing to that server and names the missing policy (RFC3579-4.2-2) |
+| AC-6 | A login succeeds against a RADIUS server over an ESP policy of 3DES-CBC with HMAC-SHA1-96, in a test that reads the ESP counters of the path (RFC3579-4.2-2, RFC3579-4.2-3) |

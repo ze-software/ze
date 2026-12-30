@@ -30,6 +30,24 @@ Three surfaces still use the older `nlri <family> add ...` form and must be unif
 
 Also add an explicit end-to-end wire test proving `update text next-hop self nlri add <prefix>` (and `update hex`/`b64 nhop set self nlri add <bytes>`) resolving to an IPv6 local address emits `MP_REACH_NLRI` under RFC 8950.
 
+Added 2026-12-30 from the RFC summary review: no interop scenario configures
+`session capability nexthop` (capability 5), so no other implementation has shown
+that it accepts what that wire test asserts. The design adds one FRR scenario over
+an IPv6 session with the capability negotiated for `ipv4/unicast`:
+
+- FRR installs an IPv4 route from Ze through Ze's IPv6 address.
+- Ze installs an IPv4 route from FRR through FRR's IPv6 address.
+- With the capability removed on one side, neither route is exchanged.
+
+Read FRR's source for the capability and the next-hop check before writing the
+steps (a research agent reads it, never the author of the scenario).
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `test-type-not-backfilled.md` | 2026-12-30 | BGP extended next hop: no interop scenario configures `nexthop` |
+
 ## Required Reading
 
 ### Architecture Docs
@@ -68,3 +86,64 @@ Also add an explicit end-to-end wire test proving `update text next-hop self nlr
 | Boundary | How | Verified |
 |----------|-----|----------|
 | (fill during design) | | |
+
+### Integration Points
+- (fill during design)
+
+## Risks & Assumptions
+
+| ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
+|----|-------------------|----------------------|-------------------------|--------|
+| (fill during design) | | | | |
+
+## Wiring Test (MANDATORY -- NOT deferrable)
+
+| Entry Point | → | Feature Code | Test |
+|-------------|---|--------------|------|
+| (fill during design) | → | | |
+
+## Acceptance Criteria
+
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1 | Ze and FRR hold an IPv6 session with capability 5 negotiated for `ipv4/unicast`, and each announces an IPv4 route (added 2026-12-30; the ACs of the three surfaces wait for the design) | Each router installs the other's route through the other's IPv6 address. With the capability removed on one side, neither route is exchanged and the session stays Established | (fill during design) |
+
+## 🧪 TDD Test Plan
+
+### Unit Tests
+| Test | Validates | Status |
+|------|-----------|--------|
+| (fill during design) | | |
+
+### Functional Tests
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| (fill during design) | `test/plugin/` | | |
+
+### Interop Tests (Scope: protocol)
+| Scenario | Directory | Peer Daemon | What It Proves | Status |
+|----------|-----------|-------------|----------------|--------|
+| (name at design time) | `test/interop/scenarios/` | FRR | AC-1 | |
+
+## Subsystems changed
+- `internal/component/bgp/plugins/cmd/update` - the `hex` and `b64` grammar
+- `internal/component/bgp/config` - the static route `update` block
+- `internal/component/bgp/nlriconfig` - the static route rows
+- `internal/component/bgp/yang` - the static route schema
+- `internal/component/bgp/format` - the received UPDATE event text
+- `test/interop/scenarios` - the scenario of AC-1
+- `internal/le/interoplab/bgp` - the checker of AC-1
+
+## Implementation Steps
+
+1. (fill during design)
+
+## Checklist
+
+### Goal Gates (MUST pass)
+- [ ] `./le test unit pkg path` over each changed package, and `./le test integration interop` selecting the scenario of AC-1
+
+### TDD
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)

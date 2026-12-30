@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-23 |
+| Updated | 2026-12-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -29,6 +29,7 @@ The defect was Part 5 of `plan/release/fixes/spec-bgp-add-peer-listener-defects.
 | 2 | `listenTTLForListener` (`reactor.go`) | A dynamic group with a GTSM `ttl`: the SYN-ACK to its neighbor leaves with the default TTL, which a neighbor that enforces GTSM drops, so no session establishes | The listener carries the TTL the group's members send with, so the SYN-ACK leaves with it |
 | 3 | `setTCPMD5Sig`, `ipToSockaddrStorage` (`md5_linux.go`), `md5PeersForListener` | (Inferred from the kernel source, proven by this spec's red test.) A port that serves peers of both address families with a password: the listener of one family is asked to hold the other family's key in a form Linux answers `EINVAL` for, and its bind is refused | A listener holds only the keys its socket can match, and an IPv6 socket holds an IPv4 key as an IPv4-mapped address |
 | 4 | `parsePeerSettings` (`config.go`), through `ParseDynamicGroupTemplate` | `md5 { ip <address>; }` on a dynamic group is accepted and does nothing | The group is refused with the line to delete |
+| 5 | `listenerSpecsInInstance` (`instance.go`) | (Added 2026-12-30 from the RFC summary review; not designed yet, read and not run.) A static peer with `local ip auto` that accepts connections opens no listener, because it names no address, and nothing says so. Unless another peer or group listens on its port, its neighbor cannot connect, and with `connect false` the session never forms | The operator is told, with the setting that fixes it (AC-13) |
 
 ### The five findings and their answers
 
@@ -371,6 +372,7 @@ Derived with `./le spec design documents spec plan/release/fixes/spec-bgp-dynami
 | AC-9 | A passive dynamic group with `ttl { max 1; }`, (a) at load, (b) with the `ttl` added by a reload, (c) removed by a reload; a dialer whose socket accepts only TTL 255 | (a) and (b): every listener that serves the group is bound with listen TTL 255; the dialer completes the handshake, is built as a member and gets OPEN. (c): the listener is rebound with the TTL its remaining claimants require | None |
 | AC-11 | Ze runs against FRR 10.7.1 in `bgp-md5-dynamic-group-frr`: Ze has a passive dynamic group whose range covers FRR's address, with a password; FRR has a neighbor toward Ze with the same password | FRR reaches Established and holds the route Ze announces. The steps then remove FRR's password over vtysh: FRR leaves Established and does not reach it again within the bound, and Ze holds no member for FRR's address. The steps then set the password again: FRR reaches Established again | None: the last step shows the absence in the middle is the missing password and not a broken lab |
 | AC-12 | Ze runs against FRR 10.7.1 in `bgp-gtsm-dynamic-group-frr`: Ze has a passive dynamic group whose range covers FRR's address, with `ttl { max 1; }`; FRR has a neighbor toward Ze with `ttl-security hops 1` | FRR reaches Established | None |
+| AC-13 | (Added 2026-12-30.) A static peer with `local ip auto` that accepts connections, on a listen port where (a) no peer or group of its network instance opens a listener, and (b) another one does; each with `connect` true and `connect` false | (a): `ze doctor` and `ze show doctor` name the peer, say that no listener serves its port because `auto` names no address to listen on, and give the `set bgp peer <name> connection local ip <address>` line. With `connect false` the finding says that the session cannot form. (b): the peer takes its neighbor's connection on that listener, and nothing is reported | A peer with `connect true` in (a) still dials and establishes: `auto` is a valid source for a connection Ze opens |
 
 ## End-to-End User Stories
 
@@ -573,6 +575,7 @@ none. Every question the design met is answered by RFC 2385, RFC 5082, RFC 4486,
 ## Owned journal rows
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| `silent-fall-through.md` | 2026-12-30 | `listenerSpecsInInstance`: a static peer with `local ip auto` gets no listener and no message (AC-13) |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |

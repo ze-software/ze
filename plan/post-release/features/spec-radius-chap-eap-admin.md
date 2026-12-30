@@ -6,9 +6,10 @@
 | Priority | P3 |
 | Subsystem | mgmt-security |
 | Release reason | Additional administrative RADIUS CHAP/EAP methods extend current authentication, without waiving required existing method behavior. |
+| RFC gaps | RFC3579-4.3.4-1 |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-07-16 |
+| Updated | 2026-12-30 |
 
 ## Post-Compaction Recovery
 
@@ -51,6 +52,16 @@ Points to complete:
 | 3 | Admin-session accounting (RFC 2866 Accounting-Request Start/Stop for operator logins) |
 | 4 | Config surface deciding which method is used, and the fallback order between methods |
 | 5 | Update `docs/features.md`, whose row currently names all of this as follow-up work |
+| 6 | One RADIUS secret shared by the EAP admin login and a PAP subscriber login is not accepted in silence (RFC 3579 Section 4.3.4, added 2026-12-30) |
+
+**Out of date, noted 2026-12-30.** The admin login has CHAP and EAP methods today
+(`AuthMethod` in `internal/component/radius/config.go`), and
+`standards/rfc/short/rfc3579.md` exists. So points 1, 2 and 4, the open questions
+O-1 and O-2 and the text above that says PAP-only describe July 2026. Judge the
+spec again before any work on it. Point 6 is open: `ExtractConfig`
+(`internal/component/radius/config.go`) and the subscriber backend
+(`internal/component/l2tp/plugins/authradius/config.go`) each hold a secret, and
+nothing compares them.
 
 ### Open Questions
 
@@ -169,6 +180,13 @@ Points to complete:
 | AC-4 | No auth method configured | PAP, unchanged. An existing deployment needs no config edit |
 | AC-5 | Operator session starts, then ends | Accounting-Request Start then Stop, with the session correlated between them |
 | AC-6 | RADIUS servers unreachable, any method | Plain error → chain falls through to local bcrypt (preserved behavior; the operator is not locked out) |
+| AC-7 | The admin login uses an EAP method, the subscriber login uses PAP, and both name one shared secret | Ze names both settings, says that RFC 3579 Section 4.3.4 forbids the reuse, and gives the line that sets another secret, without printing the secret. Two different secrets are accepted. The design decides between a refusal and a doctor finding |
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `config-accepts-a-value-that-breaks-an-rfc-must.md` | 2026-12-30 | One RADIUS secret shared by an EAP login and a PAP login (AC-7) |
 
 ## End-to-End User Stories (MANDATORY for new features)
 

@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-23 |
+| Updated | 2026-12-30 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -30,6 +30,12 @@ Two product defects added on 2026-12-29, found by reading the code and not repro
 
 5. **Any sender can move a tunnel's peer address:** `handle` (`internal/component/l2tp/reactor.go`) takes the source of any control datagram that names a known local tunnel ID as the tunnel's peer address, before the sequence numbers are checked. Tunnel IDs count up from the listener port, so they are easy to guess. The code comments call this a tolerance of a peer behind a NAT that rebinds; the design decides what of that tolerance stays.
 6. **A dialed tunnel accepts any protocol version:** `handleSCCRP` (`internal/component/l2tp/tunnel_initiator.go`) never reads the Protocol Version that `parseSCCRP` decoded.
+
+Three items added on 2026-12-30 from the RFC summary review (`plan/release/validation/spec-rfc-summary-review.md`):
+
+7. **A PPPoE session cannot run on IPv6 alone:** an access concentrator that rejects IPCP before it first opens, or during an LCP restart, ends the client's whole session, even with IPv6CP open (`negotiateIPCP` in `internal/component/l2tp/pppoeclient/session.go`, `negotiatePhases` in `phases.go`). A session that is already connected keeps IPv6 (`protocolRejected`, `ipcp_independent.go`). RFC 7084 Section 4.2 WLL-3 says the NCPs "MUST be treated as independent of each other and start and terminate independently", and `RFC7084-4.2-10` is judged weak for this. `docs/architecture/l2tp/cpe-1-pppoe-client.md` states today's behavior and changes with the fix.
+8. **No functional test of a refused MS-CHAPv2 login:** unit tests alone cover the Failure packet a subscriber receives.
+9. **No functional test of a required encryption policy:** an Access-Accept whose MS-MPPE-Encryption-Policy is 2 refuses the login (`internal/component/l2tp/plugins/authradius/encryption_policy.go`), and unit tests alone cover it.
 
 ## Required Reading
 
@@ -113,6 +119,9 @@ Two product defects added on 2026-12-29, found by reading the code and not repro
 | AC-5 | A control datagram from another address names a live tunnel's ID, with sequence numbers that are out of window, a duplicate, or in order | Ze sends every later control message of the tunnel to the address the tunnel was established with. RFC 2661 Section 8.1: "Once the source and destination ports and addresses are established, they MUST remain static for the life of the tunnel." | (define at design time) |
 | AC-6 | Ze dials a tunnel and the SCCRP carries a Protocol Version other than 1.0 | Ze sends a StopCCN and the tunnel does not establish (RFC 2661 Section 7.2.1, row `RFC2661-7.2.1-1`); a tagged test covers the dialing side | (define at design time) |
 | AC-7 | Two accounting servers, the first one silent (added 2026-12-29, row in `plan/journal/guard-added-to-one-half-of-a-pair.md`) | The record the second server receives carries an Acct-Delay-Time that counts the seconds since Ze first tried to send it, the time spent on the first server included (RFC 2866 Section 5.2). Today failover starts the value at 0 again | (define at design time) |
+| AC-8 | A PPPoE client with IPv6 enabled, whose access concentrator rejects IPCP (a) before it first opens and (b) during an LCP restart, and opens IPv6CP (added 2026-12-30, row in `plan/journal/ncp-started-behind-another-ncp.md`) | The session comes up, or stays up, with IPv6 on the interface and no IPv4 address; the status and the doctor finding say that the access concentrator refused IPv4. A later IPCP Configure-Request from the peer starts IPv4 (RFC 7084 Section 4.2 WLL-3) | A client with no IPv6 configured still ends the session: no NCP is left to run |
+| AC-9 | An MS-CHAPv2 subscriber with a wrong password, against a RADIUS server, through a running daemon (added 2026-12-30, row in `plan/journal/test-type-not-backfilled.md`) | The peer receives the MS-CHAPv2 Failure packet with the `E=`, `R=`, `C=`, `V=` and `M=` fields of RFC 2759 Section 6, no session opens, and a right password then opens one | (define at design time) |
+| AC-10 | An Access-Accept with MS-MPPE-Encryption-Policy 2, through a running daemon (added 2026-12-30, same row) | The login is refused and the log names the policy as the cause; the same Accept with policy 1 opens the session | (define at design time) |
 
 ## 🧪 TDD Test Plan
 
@@ -133,12 +142,25 @@ Two product defects added on 2026-12-29, found by reading the code and not repro
 | `replacement-written-before-it-is-validated.md` | 2026-12-29 | L2TP `handle` (`internal/component/l2tp/reactor.go`) |
 | `validated-value-discarded-by-its-caller.md` | 2026-12-29 | L2TP `handleSCCRP` (`internal/component/l2tp/tunnel_initiator.go`) |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-12-29 | RADIUS accounting failover, `askChosen` and `exchange` (`internal/component/radius/client.go`) |
+| `ncp-started-behind-another-ncp.md` | 2026-12-30 | PPPoE client: IPCP rejected ends a session whose IPv6CP is open (AC-8) |
+| `test-type-not-backfilled.md` | 2026-12-30 | MS-CHAPv2 refusal and encryption policy 2 have unit tests alone (AC-9, AC-10) |
 
 ## Files to Modify
 - (define at design time)
 
 ## Files to Create
 - (define at design time)
+
+## Implementation Steps
+
+1. (define at design time, one phase per item of the Task)
+
+## Checklist
+
+### TDD
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)
 
 ## Notes
 - Created 2026-11-23 when closing `spec-finish-l2tp` so its unselected open validation items keep a visible, countable spec home (`plan/README.md`, "Deferred work remains a visible spec").
