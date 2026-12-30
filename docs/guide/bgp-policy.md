@@ -268,10 +268,14 @@ withdraws nor resends local/API/static/default/plugin origins.
 When the local disposition also changes, rejection withdraws the session's
 recorded advertisements and acceptance regenerates configured static, default
 and plugin routes. An API original retained by an opted-in selecting provider
-keeps its receipt. A direct one-shot API producer must announce again if
-rejection removed its output, because sent state retains no original input.
+keeps its receipt. Ze also keeps the record of a route that an API program sent
+directly to the neighbor. A policy that rejects it withdraws it from the neighbor,
+and a reload that makes the policy accept it offers it again, so the program does
+not have to announce it twice. The record ends when the program withdraws the route,
+or when it stops, unless Ze is configured to keep its routes on exit.
 Removing the last explicit export policy rejects on EBGP. Routes removed in
 the same reload are still withdrawn.
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- offerWithheldOrigins -->
 <!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds -->
 <!-- source: internal/component/bgp/reactor/origin_grants.go -- replayPeerOrigins -->
 

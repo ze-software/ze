@@ -141,8 +141,17 @@ func policyFinalCase(ctx context.Context, plugin *sdk.Plugin, base *config.Tree,
 			return fmt.Errorf("removed family: %w", err)
 		}
 	}
-	// API-originated export probes have no retained RS source. Restoring the
-	// policy cannot replay a forbidden probe and the next fence remains honest.
+	if !row.accept {
+		// Ze keeps the record of an API route that policy refused, and offers the
+		// route again when a reload makes the policy accept it. The withdrawal ends
+		// that record while the refusing policy still applies, so the restore has no
+		// probe to offer. The record holds the whole attribute block, so the IPv6
+		// route of a raw probe ends with it. The destination requires this
+		// withdrawal, which Ze writes although the peer never held the route.
+		if err := liveStagesRoute(ctx, plugin, "127.0.0.2 update text nlri del "+prefix); err != nil {
+			return err
+		}
+	}
 	if err := policyFinalRestore(ctx, plugin, config.Serialize(base, schema), index); err != nil {
 		return err
 	}

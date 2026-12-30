@@ -588,8 +588,10 @@ their final output receipts; optional receive-store candidates are not replayed.
 A learned-only transition neither withdraws nor resends local, API, static,
 default or plugin origins. When the local disposition changes too, rejection withdraws
 recorded advertisements and acceptance regenerates configured local routes.
-Retained API originals keep their receipts; a direct one-shot API producer must
-reannounce if rejection removed its output.
+Retained API originals keep their receipts. The rejected route of a direct API
+producer stays recorded and is offered again when the policy accepts it, so the
+producer does not reannounce.
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- offerWithheldOrigins -->
 <!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- reconcileSelectedExport -->
 

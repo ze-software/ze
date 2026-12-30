@@ -1466,8 +1466,10 @@ reoffers current learned selections. If the local decision changes, it also
 reoffers current local selections. Event settlement joins their final output
 receipts. Admitted origins keep their receipts through rejection and can return
 when the policy accepts them again. A learned-only transition leaves local
-output in place. Acceptance also regenerates configured local routes. A direct
-one-shot API producer must reannounce if rejection removed its output.
+output in place. Acceptance also regenerates configured local routes. The
+rejected route of a direct API producer stays recorded and is offered again, so
+the producer does not reannounce.
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- offerWithheldOrigins -->
 <!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- reconcileSelectedExport -->
 

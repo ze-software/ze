@@ -1366,8 +1366,20 @@ both negotiated families on that original socket, and the source replies with
 its complete per-family Adj-RIB-Out. The observer waits for the replay marker, received UPDATE counter
 and quiesce before checking the restored route and its original attributes.
 An empty IPv6 Adj-RIB-Out sends no UPDATE; the last epoch replays both IPv6
-prefixes as well as every previously advertised IPv4 prefix. API-originated
-export probes have no retained source, so this replay cannot hide an export leak.
+prefixes as well as every previously advertised IPv4 prefix. The source replays
+no API-originated export probe, so this replay cannot hide an export leak.
+
+Ze keeps the record of an API route that export policy refused, and offers the
+route again when a reload makes the policy accept it
+(`docs/architecture/bgp/structural-forwarding.md`, "Withheld routes are withdrawn").
+Each refused epoch therefore withdraws its probe before it restores the accepting
+policy. The destination requires that withdrawal, which Ze writes on a session that
+has advertised a route, although the peer never held the probe. It still rejects
+every announcement of the probe. This fixture does not cover the new offer itself.
+<!-- source: internal/test/fixture/policy_final.go -- policyFinalCase -->
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- offerWithheldOrigins, withdrawDirectWithOwnership -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- withdrawBatchFromPeers -->
+<!-- test: internal/component/bgp/reactor/withheld_review_test.go TestReview4FinalRejectThenAccept -->
 
 Each epoch ends with acknowledged withdrawals of its permitted probe and fence.
 Otherwise the next final-reject reload would correctly withdraw those older

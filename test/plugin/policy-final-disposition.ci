@@ -8,9 +8,12 @@
 # socket; its replies replay the COMPLETE per-family Adj-RIB-Out, never API probes.
 # The observer waits for those replies and checks the restored import separately.
 # Every export refusal has a later permitted fence on the SAME TCP
-# connection after restoring accept. No route-server is attached: restoration
-# cannot replay API probes. Each epoch ends with acknowledged withdrawals before
-# the next final-reject reload. Both sessions must keep their original connection.
+# connection after restoring accept. Ze offers a refused API route again when a
+# reload makes the policy accept it. Each refused epoch therefore withdraws its
+# probe BEFORE restoring accept, and the sink requires that withdrawal, which Ze
+# writes although the peer never held the route. Each epoch ends with acknowledged
+# withdrawals before the next final-reject reload. Both sessions must keep their
+# original connection.
 # Runtime discrimination: force Policy.AcceptsAtEnd to true WITHOUT changing the
 # new parser; the empty/passing/delta/raw reject assertions must fail at runtime.
 option=timeout:value=180s
@@ -82,16 +85,19 @@ expect=bgp:conn=1:seq=4:withdrawn=180A4701
 expect=bgp:conn=1:seq=4:withdrawn=18C0A901
 action=rewrite:conn=1:seq=4:source=marker.txt:dest=final-clean-1
 reject=bgp:conn=1:scope=announced:pattern=180A4702
+expect=bgp:conn=1:seq=5:withdrawn=180A4702
 expect=bgp:conn=1:seq=5:announced=18C0A902
 action=rewrite:conn=1:seq=5:source=marker.txt:dest=final-fence-2
 expect=bgp:conn=1:seq=6:withdrawn=18C0A902
 action=rewrite:conn=1:seq=6:source=marker.txt:dest=final-clean-2
 reject=bgp:conn=1:scope=announced:pattern=180A4703
+expect=bgp:conn=1:seq=7:withdrawn=180A4703
 expect=bgp:conn=1:seq=7:announced=18C0A903
 action=rewrite:conn=1:seq=7:source=marker.txt:dest=final-fence-3
 expect=bgp:conn=1:seq=8:withdrawn=18C0A903
 action=rewrite:conn=1:seq=8:source=marker.txt:dest=final-clean-3
 reject=bgp:conn=1:scope=announced:pattern=180A4704
+expect=bgp:conn=1:seq=9:withdrawn=180A4704
 expect=bgp:conn=1:seq=9:announced=18C0A904
 action=rewrite:conn=1:seq=9:source=marker.txt:dest=final-fence-4
 expect=bgp:conn=1:seq=10:withdrawn=18C0A904
@@ -107,6 +113,7 @@ expect=bgp:conn=1:seq=13:withdrawn=180A4705
 expect=bgp:conn=1:seq=13:withdrawn=18C0A905
 action=rewrite:conn=1:seq=13:source=marker.txt:dest=final-clean-5
 reject=bgp:conn=1:scope=announced:pattern=180A4706
+expect=bgp:conn=1:seq=14:withdrawn=180A4706
 expect=bgp:conn=1:seq=14:announced=18C0A906
 action=rewrite:conn=1:seq=14:source=marker.txt:dest=final-fence-6
 expect=bgp:conn=1:seq=15:withdrawn=18C0A906
@@ -122,6 +129,7 @@ expect=bgp:conn=1:seq=18:withdrawn=180A4707
 expect=bgp:conn=1:seq=18:withdrawn=18C0A907
 action=rewrite:conn=1:seq=18:source=marker.txt:dest=final-clean-7
 reject=bgp:conn=1:scope=announced:pattern=180A4708
+expect=bgp:conn=1:seq=19:withdrawn=180A4708
 expect=bgp:conn=1:seq=19:announced=18C0A908
 action=rewrite:conn=1:seq=19:source=marker.txt:dest=final-fence-8
 expect=bgp:conn=1:seq=20:withdrawn=18C0A908

@@ -86,8 +86,9 @@ settled when the reload applies and schedules no pass after the commit, so each
 restored learned route is announced once.
 A change to the local route disposition also reconciles configured static,
 default and plugin routes. An original API input retained by an opted-in selecting
-provider keeps its existing receipt. A direct one-shot API producer must announce
-its input again if rejection removed it. Explicit RS/RR forwarding keeps its
+provider keeps its existing receipt. Ze offers the route of an API program that sends
+directly to the neighbor again too, when the old policy rejected it and the new one
+accepts it. The program does not have to announce it twice. Explicit RS/RR forwarding keeps its
 legacy authorized retained-source replay. Ordinary families on that path need
 `bgp-adj-rib-in` attached to their sources, while FlowSpec uses its currently
 authorized selecting RIB paths and does not require the receive store.

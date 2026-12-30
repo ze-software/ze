@@ -2476,8 +2476,9 @@ keep their default. Dynamic variable resolution retains the final.
 
 An API original retained by an opted-in selecting provider keeps its receipt.
 A successful accountable sent entry retains its original export input for its
-own held receipt. A rejected one-shot API route with no remaining receipt has
-no desired entry to replay, so its direct producer still reannounces; a
+own held receipt. A rejected route of a direct API producer stays in the
+direct-origin table, marked as withheld, and a change of the export policy offers
+it again (`offerWithheldOrigins`), so its producer does not reannounce. A
 policy-withdrawn route whose source remains live keeps a separate bounded
 pending-desire record until restoration, source withdrawal, replacement, or
 session retirement.
