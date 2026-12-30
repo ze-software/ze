@@ -547,7 +547,7 @@ interface, or a graceful stop.
 
 ## VPP data plane
 
-On the post-release VPP data plane (`interface backend vpp`, compiled when
+On the VPP data plane (`interface backend vpp`, compiled when
 `ze_vpp` is linked), VRRP dispatches from `internal/plugins/vrrp/backend.go` to
 the compound-gated `internal/plugins/vrrp/vpp` backend (`ze_vrrp && ze_vpp`),
 which programs VPP's native `vrrp_plugin.so` via GoVPP (`binapi/vrrp`) instead

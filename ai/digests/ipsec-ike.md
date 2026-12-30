@@ -9,7 +9,7 @@ Ze's own pure-Go IKEv2 daemon runs as the `ike` plugin: one `PeerSession` gorout
 configured peer drives a per-peer `SA` state machine (RFC 7296 IKE_SA_INIT + IKE_AUTH),
 derives Child SA (ESP) keys, and installs them into the dataplane selected by
 `vpn ipsec backend` — `"kernel"` by default (Linux XFRM via netlink) or `"vpp"`
-(post-release under `ze_vpp`, using generated GoVPP binapi and binding VPP's single
+(under `ze_vpp`, using generated GoVPP binapi and binding VPP's single
 SPD to `vpn ipsec interface` via `SetPolicyInterface` / `vppPolicyInterface`). Two
 UDP listeners (port 500 and NAT-T port 4500) demultiplex inbound packets to SAs
 through one shared `SATable`.

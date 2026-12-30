@@ -1056,7 +1056,7 @@ same day Thomas chose to build this interface model rather than refuse operator
 entries on VPP until it exists. Implemented under `spec-ipsec-vpp-policy-interface`
 (`SetPolicyInterface`, `vppPolicyInterface`, `verifyPolicyInterface`,
 `applyPolicyInterface`, `reconcileSPDPolicies`, "SPD dispositions" below);
-operator selection via `vpn ipsec backend vpp` (post-release under `ze_vpp`,
+operator selection via `vpn ipsec backend vpp` (under `ze_vpp`,
 with `ze.test.ike.dataplane` retained as a private test override) landed in
 `spec-ipsec-dataplane-selector`.
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- SetPolicyInterface, vppPolicyInterface -->
@@ -1086,15 +1086,12 @@ receive interface unchanged and no decrypted flag (`esp_decrypt.c`, v26.06), so 
 input ACL that denies a PROTECT selector also drops the tunnel traffic that entry
 protects. The outcome owed is unchanged: cleartext matching an inbound PROTECT or
 DISCARD entry is dropped, BYPASS passes, and ESP, IKE and decrypted tunnel traffic
-are unaffected. Following the ruling, Thomas brought the real-VPP ESP dual-form
-proof and the operator dataplane selector into the first release, and he reversed
-that the same day: "plan/release/fixes/spec-ipsec-vpp-policy-interface.md will be
-done after the release". `spec-ipsec-vpp-policy-interface` (closed), the ESP dual-form proof
-(`spec-ipsec-vpp-dual-form-proof`, closed) and the selector
-(`spec-ipsec-dataplane-selector`, landed as post-release under `ze_vpp`), which
-both depend on it, stayed post-release work. VPP IPsec is not a first-release
-feature: the first release ships Linux kernel XFRM only, while VPP remains
-post-release (`ai/META-DECISIONS.md`). The design rulings on this page stand;
+are unaffected. `spec-ipsec-vpp-policy-interface` (closed), the ESP dual-form proof
+(`spec-ipsec-vpp-dual-form-proof`, closed), and the operator dataplane selector
+(`spec-ipsec-dataplane-selector`, landed under `ze_vpp`) were initially
+deferred on 2026-11-20; on 2026-12-30 Thomas ruled that the first release
+supports both the Linux kernel and VPP dataplanes (`3c5ba4d6da`,
+`ai/META-DECISIONS.md`). The design rulings on this page stand;
 `spec-ipsec-vpp-policy-interface` implemented the outcome via VPP patches `0106`
 and `0109` below.
 
