@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -80,37 +81,40 @@ func TestSSESnapshotNewlineSafety(t *testing.T) {
 	// unified dispatcher flattens the snapshot through json.Marshal, which compacts
 	// insignificant whitespace, so the embedded newline is normalized away before the
 	// snapshot reaches the SSE writer and the frame stays one intact event.
-	h := testSnapshotHandlers("{\n\"k\":1}", nil)
-	v := viewSpec{command: "show test", title: "T", streamPath: "/t/stream", eventName: "neighbors"}
-	ctx, cancel := context.WithCancel(t.Context())
-	req := httptest.NewRequestWithContext(t.Context(), "GET", "/t/stream", http.NoBody).WithContext(ctx)
-	rec := httptest.NewRecorder()
+	synctest.Test(t, func(t *testing.T) {
+		h := testSnapshotHandlers("{\n\"k\":1}", nil)
+		v := viewSpec{command: "show test", title: "T", streamPath: "/t/stream", eventName: "neighbors"}
+		ctx, cancel := context.WithCancel(t.Context())
+		req := httptest.NewRequestWithContext(t.Context(), "GET", "/t/stream", http.NoBody).WithContext(ctx)
+		rec := httptest.NewRecorder()
 
-	done := make(chan struct{})
-	go func() {
-		h.sse(v)(rec, req)
-		close(done)
-	}()
-	time.Sleep(50 * time.Millisecond)
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("SSE handler did not return after disconnect")
-	}
+		done := make(chan struct{})
+		go func() {
+			h.sse(v)(rec, req)
+			close(done)
+		}()
+		// Returns when the handler has pushed the first snapshot and waits in its loop.
+		synctest.Wait()
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("SSE handler did not return after disconnect")
+		}
 
-	body := rec.Body.String()
-	// the unified typed dispatcher flattens the snapshot via json.Marshal,
-	// which compacts insignificant whitespace, so the embedded newline is normalized away
-	// before the payload reaches the SSE writer. The frame therefore carries the compacted
-	// snapshot as a single intact `data:` line and stays one event rather than splitting.
-	if !strings.Contains(body, "data: {\"k\":1}\n\n") {
-		t.Errorf("compacted snapshot not emitted as a single intact SSE data frame: %q", body)
-	}
-	// The raw newline must never leak into the frame (which would terminate the event early).
-	if strings.Contains(body, "{\n\"k\"") {
-		t.Errorf("raw newline leaked into the SSE frame: %q", body)
-	}
+		body := rec.Body.String()
+		// the unified typed dispatcher flattens the snapshot via json.Marshal,
+		// which compacts insignificant whitespace, so the embedded newline is normalized away
+		// before the payload reaches the SSE writer. The frame therefore carries the compacted
+		// snapshot as a single intact `data:` line and stays one event rather than splitting.
+		if !strings.Contains(body, "data: {\"k\":1}\n\n") {
+			t.Errorf("compacted snapshot not emitted as a single intact SSE data frame: %q", body)
+		}
+		// The raw newline must never leak into the frame (which would terminate the event early).
+		if strings.Contains(body, "{\n\"k\"") {
+			t.Errorf("raw newline leaked into the SSE frame: %q", body)
+		}
+	})
 }
 
 func TestSnapshotViewNoDispatch(t *testing.T) {

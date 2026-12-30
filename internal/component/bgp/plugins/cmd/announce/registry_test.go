@@ -233,7 +233,10 @@ func TestRegistryDurationAutoWithdraw(t *testing.T) {
 	require.Len(t, entries, 1)
 	require.NotNil(t, entries[0].ExpiresAt)
 
-	time.Sleep(100 * time.Millisecond)
+	// The timer drops the entry first and calls the withdrawer after it, so an
+	// empty registry alone does not say that the withdraw was sent.
+	assert.Eventually(t, func() bool { return r.Len() == 0 && rec.count() > 0 },
+		10*time.Second, 5*time.Millisecond, "the timed announcement was not withdrawn")
 
 	assert.Equal(t, 0, r.Len())
 	assert.Equal(t, 1, rec.count())

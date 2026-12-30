@@ -62,7 +62,8 @@ func waitForMonitorPayload(t *testing.T, bus *collectingBus, eventType string, m
 // removed as dead production code: production starts the monitor via
 // Backend.StartMonitor directly (register.go / config_apply.go), so the wrapper
 // existed only for these tests. The same start error the wrapper asserted is
-// asserted here.
+// asserted here. StartMonitor returns with its netlink sockets bound to their
+// groups, so a change made after this call is never missed.
 func startTestMonitor(t *testing.T, bus *collectingBus) {
 	t.Helper()
 	b := GetBackend()
@@ -84,9 +85,6 @@ func TestIntegrationMonitorLinkCreated(t *testing.T) {
 	withNetNS(t, func() {
 		bus := &collectingBus{}
 		startTestMonitor(t, bus)
-
-		// Give the monitor time to subscribe to the netlink socket.
-		time.Sleep(200 * time.Millisecond)
 
 		createDummyForTest(t, "test0")
 
@@ -133,8 +131,6 @@ func TestIntegrationMonitorAddrAdded(t *testing.T) {
 		bus := &collectingBus{}
 		startTestMonitor(t, bus)
 
-		time.Sleep(200 * time.Millisecond)
-
 		createDummyForTest(t, "test0")
 		// Wait for the created event first.
 		waitForEvent(t, bus, ifaceevents.EventCreated)
@@ -164,8 +160,6 @@ func TestIntegrationMonitorAddrRemoved(t *testing.T) {
 	withNetNS(t, func() {
 		bus := &collectingBus{}
 		startTestMonitor(t, bus)
-
-		time.Sleep(200 * time.Millisecond)
 
 		createDummyForTest(t, "test0")
 		waitForEvent(t, bus, ifaceevents.EventCreated)
@@ -199,8 +193,6 @@ func TestIntegrationMonitorLinkDeleted(t *testing.T) {
 	withNetNS(t, func() {
 		bus := &collectingBus{}
 		startTestMonitor(t, bus)
-
-		time.Sleep(200 * time.Millisecond)
 
 		if err := CreateDummy("test0"); err != nil {
 			t.Fatalf("CreateDummy: %v", err)
@@ -236,8 +228,6 @@ func TestIntegrationMonitorLinkUpDown(t *testing.T) {
 	withNetNS(t, func() {
 		bus := &collectingBus{}
 		startTestMonitor(t, bus)
-
-		time.Sleep(200 * time.Millisecond)
 
 		createDummyForTest(t, "test0")
 		// Wait until all creation-time carrier events have been observed.

@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -92,30 +93,33 @@ func TestOSPFNoDispatch(t *testing.T) {
 }
 
 func TestOSPFSSEEmitsAndCloses(t *testing.T) {
-	h := &ospfHandlers{Dispatch: fakeOSPFDispatch(`[{"router-id":"10.0.0.3"}]`, nil)}
-	ctx, cancel := context.WithCancel(t.Context())
-	req := httptest.NewRequestWithContext(t.Context(), "GET", "/ospf/neighbors/stream", http.NoBody).WithContext(ctx)
-	rec := httptest.NewRecorder()
+	synctest.Test(t, func(t *testing.T) {
+		h := &ospfHandlers{Dispatch: fakeOSPFDispatch(`[{"router-id":"10.0.0.3"}]`, nil)}
+		ctx, cancel := context.WithCancel(t.Context())
+		req := httptest.NewRequestWithContext(t.Context(), "GET", "/ospf/neighbors/stream", http.NoBody).WithContext(ctx)
+		rec := httptest.NewRecorder()
 
-	done := make(chan struct{})
-	go func() {
-		h.handleOSPFNeighborsSSE()(rec, req)
-		close(done)
-	}()
+		done := make(chan struct{})
+		go func() {
+			h.handleOSPFNeighborsSSE()(rec, req)
+			close(done)
+		}()
 
-	time.Sleep(50 * time.Millisecond)
-	cancel()
+		// Returns when the handler has pushed the first snapshot and waits in its loop.
+		synctest.Wait()
+		cancel()
 
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("SSE handler did not return after client disconnect (goroutine leak)")
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: neighbors") {
-		t.Errorf("SSE body missing named event: %q", body)
-	}
-	if !strings.Contains(body, "10.0.0.3") {
-		t.Errorf("SSE body missing snapshot data: %q", body)
-	}
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("SSE handler did not return after client disconnect (goroutine leak)")
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "event: neighbors") {
+			t.Errorf("SSE body missing named event: %q", body)
+		}
+		if !strings.Contains(body, "10.0.0.3") {
+			t.Errorf("SSE body missing snapshot data: %q", body)
+		}
+	})
 }

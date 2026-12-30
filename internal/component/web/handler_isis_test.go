@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -105,31 +106,33 @@ func TestISISNoDispatch(t *testing.T) {
 // snapshot and returns when the client disconnects (ctx canceled), proving the
 // loop honors ctx.Done (no goroutine leak).
 func TestISISSSEEmitsAndCloses(t *testing.T) {
-	h := &ISISHandlers{Dispatch: fakeISISDispatch(`[{"system-id":"0000.0000.0003"}]`, nil)}
-	ctx, cancel := context.WithCancel(t.Context())
-	req := httptest.NewRequestWithContext(t.Context(), "GET", "/isis/neighbors/stream", http.NoBody).WithContext(ctx)
-	rec := httptest.NewRecorder()
+	synctest.Test(t, func(t *testing.T) {
+		h := &ISISHandlers{Dispatch: fakeISISDispatch(`[{"system-id":"0000.0000.0003"}]`, nil)}
+		ctx, cancel := context.WithCancel(t.Context())
+		req := httptest.NewRequestWithContext(t.Context(), "GET", "/isis/neighbors/stream", http.NoBody).WithContext(ctx)
+		rec := httptest.NewRecorder()
 
-	done := make(chan struct{})
-	go func() {
-		h.handleISISNeighborsSSE()(rec, req)
-		close(done)
-	}()
+		done := make(chan struct{})
+		go func() {
+			h.handleISISNeighborsSSE()(rec, req)
+			close(done)
+		}()
 
-	// Cancel quickly; the initial push happens before the first tick.
-	time.Sleep(50 * time.Millisecond)
-	cancel()
+		// Returns when the handler has pushed the first snapshot and waits in its loop.
+		synctest.Wait()
+		cancel()
 
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("SSE handler did not return after client disconnect (goroutine leak)")
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: neighbors") {
-		t.Errorf("SSE body missing named event: %q", body)
-	}
-	if !strings.Contains(body, "0000.0000.0003") {
-		t.Errorf("SSE body missing snapshot data: %q", body)
-	}
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("SSE handler did not return after client disconnect (goroutine leak)")
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "event: neighbors") {
+			t.Errorf("SSE body missing named event: %q", body)
+		}
+		if !strings.Contains(body, "0000.0000.0003") {
+			t.Errorf("SSE body missing snapshot data: %q", body)
+		}
+	})
 }

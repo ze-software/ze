@@ -292,8 +292,8 @@ func TestPPPoEClientLifecycle(t *testing.T) {
 	client := NewPPPoEClient(cfg, dialer, slog.Default())
 	client.Start()
 
-	// Give the goroutine time to reach sessStateUp.
-	time.Sleep(50 * time.Millisecond)
+	assert.Eventually(t, func() bool { return client.status().State == "up" },
+		10*time.Second, 5*time.Millisecond, "the session did not come up")
 
 	status := client.status()
 	assert.Equal(t, "up", status.State)

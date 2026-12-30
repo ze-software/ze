@@ -344,15 +344,16 @@ func TestRateTracker_StartStop(t *testing.T) {
 	tracker := newRateTracker()
 	tracker.Start()
 
-	var stopped atomic.Bool
+	stopped := make(chan struct{})
 	go func() {
 		tracker.Stop()
-		stopped.Store(true)
+		close(stopped)
 	}()
 
-	time.Sleep(50 * time.Millisecond)
-	if !stopped.Load() {
-		t.Error("tracker goroutine did not exit after Stop()")
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Error("Stop() did not return")
 	}
 }
 

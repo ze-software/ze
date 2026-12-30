@@ -22,17 +22,30 @@ func testDNSServer(t *testing.T, handler mdns.Handler) (string, func()) {
 	pc, err := lc.ListenPacket(context.Background(), "udp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	started := make(chan struct{})
 	server := &mdns.Server{
-		PacketConn: pc,
-		Handler:    handler,
+		PacketConn:        pc,
+		Handler:           handler,
+		NotifyStartedFunc: func() { close(started) },
 	}
 
+	// Buffered, so the goroutine ends when nobody reads the result.
+	served := make(chan error, 1)
 	go func() {
-		_ = server.ActivateAndServe()
+		served <- server.ActivateAndServe()
 	}()
 
-	// Wait for server to be ready.
-	time.Sleep(10 * time.Millisecond)
+	// Shutdown refuses a server that has not started and leaves its socket open,
+	// so the cleanup needs this wait as much as the queries do.
+	select {
+	case <-started:
+	case err := <-served:
+		_ = pc.Close()
+		t.Fatalf("the test DNS server ended before it started: %v", err)
+	case <-time.After(10 * time.Second):
+		_ = pc.Close()
+		t.Fatal("the test DNS server did not start within 10s")
+	}
 
 	return pc.LocalAddr().String(), func() {
 		_ = server.Shutdown()

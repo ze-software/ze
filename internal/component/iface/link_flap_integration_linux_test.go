@@ -280,8 +280,18 @@ func TestIntegrationLinkFlapDuringCommitKeepsTheRouteMetric(t *testing.T) {
 		}
 
 		startMonitorOnBus(t, bus)
-		time.Sleep(200 * time.Millisecond) // the monitor's initial dump
-		drain()                            // discard what the dump reported
+		// The kernel writes the operstate after SetAdminUp returns. A burst that
+		// starts before it reads up can end carrier-down on an operstate that
+		// never left down, and awaitCarrierSettled would then take that old
+		// state for the end of the burst.
+		deadline := time.Now().Add(monitorEventTimeout)
+		for !kernelCarrier(t, local) {
+			if !time.Now().Before(deadline) {
+				t.Fatalf("the kernel reports no carrier on %s %v after both ends were set up", local, monitorEventTimeout)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		drain() // discard what the monitor reported before the burst
 
 		// A burst that ends carrier-down deprioritizes the route.
 		flapCarrier(t, peer, transitions, false)

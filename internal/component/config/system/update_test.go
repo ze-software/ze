@@ -287,8 +287,12 @@ func TestUpdateCheckStartStop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	uc.Start(ctx)
 
-	time.Sleep(50 * time.Millisecond)
 	st := uc.Status()
+	deadline := time.Now().Add(10 * time.Second)
+	for st.LastCheck.IsZero() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+		st = uc.Status()
+	}
 	if st.LastCheck.IsZero() {
 		t.Error("expected at least one check after Start")
 	}
