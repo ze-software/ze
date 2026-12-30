@@ -21,8 +21,8 @@ func init() {
 	// One prepend reached one client, and the request value was stripped from
 	// what both clients were written (reactor recordRSCommunityEdits).
 	Register("plugin/rs-prepend-control-community", rsObserver04(3, "10.0.0.0/24", true,
-		"ze_bgp_rs_prepend_applied_total 1",
-		"ze_bgp_rs_large_control_community_stripped_total 2"), StopsDaemon)
+		`ze_bgp_rs_prepend_applied_total{network_instance="default"} 1`,
+		`ze_bgp_rs_large_control_community_stripped_total{network_instance="default"} 2`), StopsDaemon)
 	// The marker route 10.0.1.0/24 is the one both receivers get: the RS:X
 	// whitelist withholds 10.0.0.0/24 from one of them on purpose.
 	Register("plugin/rs-control-community-scrub", rsObserver04(3, "10.0.1.0/24", true), StopsDaemon)
