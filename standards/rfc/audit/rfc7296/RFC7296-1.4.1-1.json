@@ -1,15 +1,17 @@
 {
-  "note": "Re-judged 2026-12-30 by reading; no break was observed by this judge. The positives hold. TestRFC7296RefusedRekeyAnswerDeletesTheNewPair requires an authenticated ESP Delete listing the new inbound SPI after a rekey answer ze refuses, and the changes to handleCreateChildSAOwned since the last judgement (a refusal hold, p.clear) leave that Delete in place. TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound requires a Delete naming the retired inbound SPI, and requires cleanupChild to remove both SPIs of the live pair. The only negative is not one. Its claim is that the two SPIs differ and that the dataplane held no removal before the close: the first is a fixture precondition, and the second reads a mockDP created on the line above, which is empty whatever ze does. The one behavioural check beside it, that the Delete does not name the outbound SPI, already follows from the positive's equality check. No negative tag takes the case just outside the clause, a Child SA that is not being closed. Second hole: lcyRetireChildSA passes a nil dataplane to handleOwnedInbound, so no tagged test sees whether the RETIRED pair leaves the dataplane at a rekey (removeChildSAExcept(old, newChild)); the two removals the test counts are those of the replacement at session end. The earlier enforced verdict missed both. Closes with: (a) the negative tag moved to TestRFC7296RefusedRekeyAnswerDeletesTheNewPair, which already requires no Delete to name the Child SA in use, plus an assertion that the dataplane removed neither SPI of that Child SA; (b) lcyRetireChildSA given a mockDP and the test requiring exactly the retired inbound and outbound SPIs removed, and neither SPI of the replacement, after the rekey.",
+  "note": "Section 1.4.1: \"When an SA is closed, both members of the pair MUST be closed\" and \"Each endpoint MUST close its incoming SAs and allow the other endpoint to close the other SA in each pair\". TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound runs a rekey through handleOwnedInbound over a recording dataplane: the Delete names exactly the retired inbound SPI, and the removed set equals exactly the retired inbound and outbound SPIs, so a missing half or an extra removal is red. It then requires cleanupChild, the session's common teardown, to remove both SPIs of the live pair. TestRFC7296RefusedRekeyAnswerDeletesTheNewPair requires one Delete naming only the new inbound SPI when ze refuses a rekey answer. The negatives take the case just outside the clause, a Child SA that is not being closed: the replacement keeps both SPIs, and the Child SA in use keeps both after a refusal. All four tags carry a recorded break. Both holes the previous verdict named are closed. Scope: cleanupChild is called directly, so the session exits that call it are not each driven here; an exit that skipped it would close neither half, which is not the half-closed pair this clause forbids.",
   "requirement_sha": "818d09283b550b29",
   "tests": {
-    "internal/component/ike/engine/rfc7296_lifecycle_test.go::TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound": "1d52b16c2d61f057",
-    "internal/component/ike/engine/rfc7296_lifecycle_test.go::TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound#2": "1d52b16c2d61f057",
-    "internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go::TestRFC7296RefusedRekeyAnswerDeletesTheNewPair": "2a1b9926f5996e48"
+    "internal/component/ike/engine/rfc7296_lifecycle_test.go::TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound": "43d74d7e57ecaf83",
+    "internal/component/ike/engine/rfc7296_lifecycle_test.go::TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound#2": "43d74d7e57ecaf83",
+    "internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go::TestRFC7296RefusedRekeyAnswerDeletesTheNewPair": "65797af40520d6d1",
+    "internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go::TestRFC7296RefusedRekeyAnswerDeletesTheNewPair#2": "65797af40520d6d1"
   },
   "units": {
-    "internal/component/ike/engine/rfc7296_lifecycle_test.go::TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound": "10bcbf3df9761138",
-    "internal/component/ike/engine/rfc7296_lifecycle_test.go::TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound#2": "10bcbf3df9761138",
-    "internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go::TestRFC7296RefusedRekeyAnswerDeletesTheNewPair": "8c3a68d1a4b17855"
+    "internal/component/ike/engine/rfc7296_lifecycle_test.go::TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound": "21b8287b8844476e",
+    "internal/component/ike/engine/rfc7296_lifecycle_test.go::TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound#2": "21b8287b8844476e",
+    "internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go::TestRFC7296RefusedRekeyAnswerDeletesTheNewPair": "82da52235fa34f4d",
+    "internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go::TestRFC7296RefusedRekeyAnswerDeletesTheNewPair#2": "82da52235fa34f4d"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }
