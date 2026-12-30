@@ -1351,7 +1351,7 @@ readable or cleared, the browser resumes your changes by itself. Until the draft
 changes, your view does not follow what others commit.
 <!-- source: internal/component/web/window_notices.go -- draftNotice -->
 <!-- source: internal/component/web/editor.go -- resumeAgain -->
-<!-- source: internal/component/cli/editor_resume.go -- ResumeSession, workingSessionMetadata -->
+<!-- source: internal/component/cli/editor_resume.go -- ResumeSession -->
 <!-- source: internal/component/cli/editor_draft.go -- SaveDraft -->
 
 After a commit applies, a warning can still follow. The configuration is in use, so

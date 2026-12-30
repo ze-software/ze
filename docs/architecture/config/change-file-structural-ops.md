@@ -415,7 +415,8 @@ below). The visible candidate is computed from committed configuration with only
 the entries and operations of the resumed session.
 Saving keeps this isolated candidate while writing the shared draft, and
 candidate serialization excludes other sessions' contested metadata values.
-<!-- source: internal/component/cli/editor_resume.go -- ResumeSession, workingSessionMetadata -->
+<!-- source: internal/component/cli/editor_resume.go -- ResumeSession -->
+<!-- source: internal/component/cli/editor_view.go -- workingViewMetadata -->
 <!-- source: internal/component/cli/editor_draft.go -- SaveDraft -->
 
 After a commit's replay, copied and renamed destinations owned by the creation
@@ -1007,6 +1008,13 @@ also when the change file of the user cannot be read. When the view cannot be
 computed again after a discard, the discard still counts: the answer is a warning and the
 row is written. A store in one file writes when the lock goes. When that write fails, the
 answer is an error, and no row is written.
+
+When the review of a session cannot be computed, its rows list its own changes as the
+files hold them, never the screen, which also has what colleagues saved. After `discard
+all` over a change file that nobody can read, the row lists what the session had saved,
+and says that the changes that were not saved are not listed.
+<!-- source: internal/component/cli/editor_pending_diff.go -- unreviewedChanges -->
+<!-- test: internal/component/cli/editor_take_out_test.go TestDiscardAllRowOverUnreadableChanges -->
 
 An artifact has no `force`. `session discard` there answers the same losses, with the
 commands that remove the files that hold them.

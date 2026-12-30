@@ -1489,7 +1489,9 @@ func (e *Editor) SetSession(session *EditSession) {
 // In an active storage-backed editing session, Diff delegates to PendingReview
 // (the same RenderPendingChanges renderer web EditorManager.Diff uses), so
 // every line names its full configuration path and identical leaf lines under
-// distinct sibling blocks never collapse. Non-session editors with parsed trees
+// distinct sibling blocks never collapse. When the review cannot be computed, the
+// answer is the changes of the session alone, as its files hold them
+// (unreviewedChanges). Non-session editors with parsed trees
 // compare masked set-format lines via ordered LCS and append changed-secret
 // notices; unparsed raw fallback editors compare ordered display lines.
 //
@@ -1507,6 +1509,7 @@ func (e *Editor) Diff() string {
 		}
 		draftLogger.Warn("session pending review failed during diff",
 			"code", diagnostic.CodeDoctorStoreIntegrity, "error", err)
+		return e.unreviewedChanges()
 	}
 
 	var b textbuf.Buffer

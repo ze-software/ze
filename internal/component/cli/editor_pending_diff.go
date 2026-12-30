@@ -36,6 +36,54 @@ func (e *Editor) PendingReview(path []string) (string, error) {
 	return RenderPendingChanges(e.schema, changes)
 }
 
+// unreviewedChanges lists what this session has pending when PendingReview cannot,
+// for the audit rows that read Diff. The screen MUST NOT answer in its place: it
+// also has what colleagues saved, which would then read as changes of this
+// session. An unreadable change file hides only what was not saved, and the text
+// says so. The caller MUST have an active session and a store.
+func (e *Editor) unreviewedChanges() string {
+	notListed := func(err error) string {
+		var why textbuf.Buffer
+		return why.Str("the changes cannot be listed: ").Err(err).String()
+	}
+	guard, err := e.store.AcquireLock(e.originalPath)
+	if err != nil {
+		return notListed(err)
+	}
+	defer guard.Release() //nolint:errcheck // Nothing was written.
+
+	files := resumeFiles{path: ChangePath(e.originalPath, e.session.User)}
+	files.tree, files.meta, files.ops, err = e.readChangeFile(guard, files.path)
+	damaged := errors.Is(err, errChangeFileUnparsable)
+	if damaged {
+		files.tree, files.meta, files.ops, err = config.NewTree(), config.NewMetaTree(), nil, nil
+	}
+	if err != nil {
+		return notListed(err)
+	}
+	files.saved, err = e.readSavedDraft(guard)
+	if err != nil {
+		return notListed(err)
+	}
+
+	var changes []fileChange
+	taken := e.takenBy(guard, files.saved)
+	if !slices.Contains(taken.sessions, e.session.ID) {
+		changes = slices.DeleteFunc(e.changesOfSession(&files, e.session.ID), func(change fileChange) bool {
+			return slices.Contains(taken.keys, change.key)
+		})
+	}
+	listed := e.listLosses(changes)
+	if !damaged {
+		return listed
+	}
+	var text textbuf.Buffer
+	if listed != "" {
+		text.Str(listed).Byte('\n')
+	}
+	return text.Str(files.path).Str(" could not be read, so the changes in it that were not saved are not listed").String()
+}
+
 // pendingReviewFailure explains a review that could not read the committed
 // configuration or the session's files, a storage problem that the Check
 // command of the session finds. A failure that already carries its own advice

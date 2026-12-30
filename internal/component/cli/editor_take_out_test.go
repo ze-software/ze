@@ -578,6 +578,43 @@ func TestDiscardAllOverUnreadableConfiguration(t *testing.T) {
 	assert.False(t, store.Exists(ChangePath(configPath, ed.session.User)))
 }
 
+// TestDiscardAllRowOverUnreadableChanges discards everything over a change file
+// that nobody can read, while the screen also shows what a colleague saved.
+// VALIDATES: AC-19: the audit row lists what the session had saved, a rename
+// included, and says that what was not saved is not listed.
+// PREVENTS: a row that says the user discarded the colleague's change, which stays.
+func TestDiscardAllRowOverUnreadableChanges(t *testing.T) {
+	configPath := writeTestConfig(t, savedReplaySeed)
+	store := newTestTreeStore(t, configPath)
+	marie := resumeSessionEditor(t, store, configPath, "marie", resumeEarlierStart)
+	draftRebuildSet(t, marie, "target", "mtu", "1450")
+	require.NoError(t, marie.SaveDraft())
+
+	ed := resumeAt(t, store, configPath, 1)
+	savedReuseMove(t, ed, "rename", "sibling", "spare")
+	draftRebuildSet(t, ed, "fresh", "mtu", "1500")
+	require.NoError(t, ed.SaveDraft())
+	require.Contains(t, ed.WorkingContent(), "1450", "the screen has the colleague's change")
+	unreadSavedDamage(t, store, configPath, ed.session.User)
+
+	recorder, err := audit.NewMemory(100)
+	require.NoError(t, err)
+	m, err := NewModel(ed, FilesystemAuthorityOperatorLocal)
+	require.NoError(t, err)
+	m.SetAuditRecorder(recorder, audit.SSH, "thomas", "192.0.2.10:2222")
+	_, err = m.dispatchCommand("discard all")
+	require.NoError(t, err)
+
+	rows := recorder.Query(audit.Filter{Action: audit.ActionConfigDiscard})
+	require.Len(t, rows, 1)
+	assert.Contains(t, rows[0].Detail, "interface dummy fresh mtu 1500")
+	assert.Contains(t, rows[0].Detail, "~ rename interface dummy sibling to interface dummy spare")
+	assert.Contains(t, rows[0].Detail, "could not be read, so the changes in it that were not saved are not listed")
+	assert.NotContains(t, rows[0].Detail, "1450")
+	assert.NotContains(t, rows[0].Detail, "private-unparseable-secret")
+	assert.Contains(t, savedDraftText(t, ed), "1450", "the colleague's change stays")
+}
+
 // TestDiscardNotStored discards in a store that writes when its lock goes, and
 // fails to.
 // VALIDATES: `discard all` and `discard session <id>` answer an error, with no

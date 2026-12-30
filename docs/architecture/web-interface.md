@@ -703,7 +703,7 @@ configuration and only the resumed web session's intent, its saved entries in
 their saved order. Other users and this account's SSH
 sessions keep their own values and ownership. Candidate text excludes their
 pending metadata values, including when a leaf is contested.
-<!-- source: internal/component/cli/editor_resume.go -- ResumeSession, workingSessionMetadata -->
+<!-- source: internal/component/cli/editor_resume.go -- ResumeSession -->
 <!-- source: internal/component/web/editor.go -- GetOrCreate -->
 
 A saved draft that nobody can read does not keep the editor closed. It opens on

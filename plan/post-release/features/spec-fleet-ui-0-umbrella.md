@@ -847,6 +847,7 @@ order they run.
 ## Owned journal rows
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| `guard-blocks-its-own-authors-repair.md` | 2026-12-29 | fleet label page: `candidateView` (`internal/component/web/editor_candidate.go`), called by `DropPending` |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |

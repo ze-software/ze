@@ -718,8 +718,7 @@ func (m *Model) cmdDiscardSession(args []string) (commandResult, error) {
 	m.searchCache = "" // tree changed, invalidate cached set-view
 	// The row names what the discard dropped: a path discard keeps the
 	// changes outside its path, and those MUST NOT read as discarded.
-	// Without a path all of them went, also when the screen cannot be computed
-	// again and still shows them.
+	// Without a path all of them went, so what is left is not read.
 	dropped := before
 	if len(request.Path) > 0 {
 		dropped = audit.DroppedDiff(before, m.editor.Diff())
