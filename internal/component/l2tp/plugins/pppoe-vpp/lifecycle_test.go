@@ -6,6 +6,7 @@ package pppoevpp
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 	vppdataplane "github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp"
@@ -72,8 +73,8 @@ func TestVPPEventsDriveLifecycle(t *testing.T) {
 	if !supported {
 		t.Fatal("expected VPP backend to declare changing lifecycle support")
 	}
-	if bus.activeCount() != 7 {
-		t.Fatalf("active subscriptions=%d, want 7", bus.activeCount())
+	if bus.activeCount() != 8 {
+		t.Fatalf("active subscriptions=%d, want 8", bus.activeCount())
 	}
 
 	if !watch.Admit(watch.Snapshot()) {
@@ -105,10 +106,12 @@ func TestVPPEventsDriveLifecycle(t *testing.T) {
 	if !obs.Unavailable() || obs.LossSequence() != 1 {
 		t.Fatalf("after EventDisconnected: unavailable=%v loss=%d", obs.Unavailable(), obs.LossSequence())
 	}
-	_, _ = bus.Emit(vppevents.Namespace, vppevents.EventReconnected, nil)
-	obs = watch.Snapshot()
-	if !obs.RetryRequested() || !watch.Admit(obs) {
-		t.Fatalf("expected Reconnected recovery Admit: retry=%v", obs.RetryRequested())
+	_, _ = bus.Emit(vppevents.Namespace, vppevents.EventReconnected, "{}")
+	obs = awaitLifecycleCondition(t, watch, func(o dataplane.LifecycleObservation) bool {
+		return o.RetryRequested()
+	})
+	if !watch.Admit(obs) {
+		t.Fatal("expected Reconnected recovery Admit")
 	}
 
 	// Withdrawn -> Recovered.
@@ -127,10 +130,12 @@ func TestVPPEventsDriveLifecycle(t *testing.T) {
 	if obs := watch.Snapshot(); !obs.Unavailable() || obs.LossSequence() != 3 {
 		t.Fatalf("after second EventDisconnected: unavailable=%v loss=%d", obs.Unavailable(), obs.LossSequence())
 	}
-	_, _ = bus.Emit(vppevents.Namespace, vppevents.EventConnected, nil)
-	obs = watch.Snapshot()
-	if !obs.RetryRequested() || !watch.Admit(obs) {
-		t.Fatalf("expected Connected Admit: retry=%v", obs.RetryRequested())
+	_, _ = bus.Emit(vppevents.Namespace, vppevents.EventConnected, "{}")
+	obs = awaitLifecycleCondition(t, watch, func(o dataplane.LifecycleObservation) bool {
+		return o.RetryRequested()
+	})
+	if !watch.Admit(obs) {
+		t.Fatal("expected Connected Admit")
 	}
 
 	// Close unsubscribes all handlers and seals further events.
@@ -141,5 +146,52 @@ func TestVPPEventsDriveLifecycle(t *testing.T) {
 	_, _ = bus.Emit(vppevents.Namespace, vppevents.EventDisconnected, nil)
 	if !watch.Snapshot().Closed() {
 		t.Fatal("expected watch to stay Closed after post-Close event")
+	}
+}
+
+func TestVPPForm1HoldIgnoresFollowDataplaneRestoredUntilAdopted(t *testing.T) {
+	backend, err := dataplane.LookupSessionDataplane(vppdataplane.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bus := &vppLifecycleTestBus{}
+	watch, _, err := backend.WatchLifecycle(bus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer watch.Close()
+	if !watch.Admit(watch.Snapshot()) {
+		t.Fatal("initial Admit failed")
+	}
+
+	_, _ = bus.Emit(vppevents.Namespace, vppevents.EventLost, vppevents.LostPayload{Cause: vppevents.LossCauseAliveTest})
+	_, _ = bus.Emit(vppevents.Namespace, vppevents.EventReconnected, "{}")
+	time.Sleep(30 * time.Millisecond)
+	if obs := watch.Snapshot(); !obs.Held() || obs.ResumeRequested() {
+		t.Fatalf("FollowDataplaneRestored during EventLost prematurely left Held: held=%v resume=%v", obs.Held(), obs.ResumeRequested())
+	}
+
+	_, _ = bus.Emit(vppevents.Namespace, vppevents.EventAdopted, nil)
+	obs := watch.Snapshot()
+	if !obs.ResumeRequested() || !watch.Admit(obs) {
+		t.Fatalf("expected EventAdopted -> ResumeRequested -> Admit, got resume=%v", obs.ResumeRequested())
+	}
+}
+
+func awaitLifecycleCondition(t *testing.T, watch *dataplane.LifecycleWatch, pred func(dataplane.LifecycleObservation) bool) dataplane.LifecycleObservation {
+	t.Helper()
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	for {
+		obs := watch.Snapshot()
+		if pred(obs) {
+			return obs
+		}
+		select {
+		case <-watch.Changed():
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for lifecycle condition: held=%v unavailable=%v resume=%v retry=%v closed=%v",
+				obs.Held(), obs.Unavailable(), obs.ResumeRequested(), obs.RetryRequested(), obs.Closed())
+		}
 	}
 }

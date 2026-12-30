@@ -22,6 +22,7 @@ import (
 )
 
 const (
+	pppoeConfigRoot           = "pppoe"
 	pppoeVPPPluginCode        = "doctor-vpp-pppoe-plugin"
 	pppoeVPPPolicerPluginCode = "doctor-vpp-pppoe-policer-plugin"
 )
@@ -37,9 +38,9 @@ func registerStartup() {
 	if err := config.RegisterTreeValidator("pppoe-vpp-control-plane", validateControlPlane); err != nil {
 		panic("BUG: cannot register VPP PPPoE prerequisite validation: " + err.Error())
 	}
-	if err := vppcomp.RegisterStartupFeature("pppoe", vppcomp.StartupFeature{
-		Plugin: "pppoe_plugin.so", Section: "pppoe", Flags: []string{"enable-pass-nd-and-dhcpv6"},
-		ConfigReads: []string{"interface", "pppoe"}, Enabled: startupRequired,
+	if err := vppcomp.RegisterStartupFeature(pppoeConfigRoot, vppcomp.StartupFeature{
+		Plugin: "pppoe_plugin.so", Section: pppoeConfigRoot, Flags: []string{"enable-pass-nd-and-dhcpv6"},
+		ConfigReads: []string{"interface", pppoeConfigRoot}, Enabled: startupRequired,
 		Runtime: &vppcomp.StartupRuntime{Messages: pppoeapi.AllMessages(), Code: pppoeVPPPluginCode,
 			Fix: "ze show diagnostic " + pppoeVPPPluginCode},
 	}); err != nil {
@@ -48,6 +49,12 @@ func registerStartup() {
 	registerPolicerStartup()
 	if err := vppcomp.RegisterInterfaceRoleProvider("pppoe-vpp", interfaceRoleUsages); err != nil {
 		panic("BUG: cannot register VPP PPPoE interface role provider: " + err.Error())
+	}
+	if err := vppcomp.RegisterPresenceCheck("pppoe-vpp", vppdataplane.CheckPresence); err != nil {
+		panic("BUG: cannot register VPP PPPoE presence check: " + err.Error())
+	}
+	if err := vppcomp.RegisterRecoveryCondition("pppoe-vpp", vppdataplane.CheckRecoveryPending); err != nil {
+		panic("BUG: cannot register VPP PPPoE recovery condition: " + err.Error())
 	}
 }
 
@@ -67,7 +74,7 @@ func registerPolicerStartup() {
 		panic("BUG: cannot register VPP PPPoE policer diagnostic: " + err.Error())
 	}
 	if err := vppcomp.RegisterStartupFeature("pppoe-policer", vppcomp.StartupFeature{
-		Plugin: "policer_plugin.so", ConfigReads: []string{"interface", "pppoe"}, Enabled: startupRequired,
+		Plugin: "policer_plugin.so", ConfigReads: []string{"interface", pppoeConfigRoot}, Enabled: startupRequired,
 		Runtime: &vppcomp.StartupRuntime{
 			Messages: []api.Message{
 				(*policer.PolicerAdd)(nil), (*policer.PolicerAddReply)(nil),

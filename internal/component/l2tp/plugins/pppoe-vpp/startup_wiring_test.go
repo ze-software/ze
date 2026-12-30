@@ -4,6 +4,7 @@ package pppoevpp
 
 import (
 	"bytes"
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -109,6 +110,15 @@ func TestVPPPPPoEStartupSelectsOnlyAccessBackend(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestVPPPPPoEStartupRegistersLifecycleHooks(t *testing.T) {
+	if err := vppcomp.RegisterPresenceCheck("pppoe-vpp", func(context.Context, *vppcomp.Connector) error { return nil }); err == nil {
+		t.Fatal("expected duplicate presence check registration for pppoe-vpp")
+	}
+	if err := vppcomp.RegisterRecoveryCondition("pppoe-vpp", func(context.Context) (bool, string) { return false, "" }); err == nil {
+		t.Fatal("expected duplicate recovery condition registration for pppoe-vpp")
 	}
 }
 

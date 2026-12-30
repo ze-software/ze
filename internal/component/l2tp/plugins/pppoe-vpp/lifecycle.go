@@ -7,7 +7,9 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/pkg/ze"
@@ -20,22 +22,26 @@ func subscribeVPPLifecycle(bus ze.EventBus, signals dataplane.LifecycleSignals) 
 	if bus == nil {
 		return nil, errors.New("pppoe-vpp: lifecycle subscription requires an event bus")
 	}
+	var held atomic.Bool
 	bindings := []struct {
 		event   string
 		handler func(any)
 	}{
-		{event: vppevents.EventLost, handler: func(any) { signals.Hold() }},
-		{event: vppevents.EventAdopted, handler: func(any) { signals.Resumed() }},
-		{event: vppevents.EventDisconnected, handler: func(any) { signals.Lost() }},
-		{event: vppevents.EventWithdrawn, handler: func(any) { signals.Lost() }},
-		{event: vppevents.EventConnected, handler: func(any) { signals.Ready() }},
-		{event: vppevents.EventReconnected, handler: func(any) { signals.Ready() }},
-		{event: vppevents.EventRecovered, handler: func(any) { signals.Ready() }},
+		{event: vppevents.EventLost, handler: func(any) { held.Store(true); signals.Hold() }},
+		{event: vppevents.EventAdopted, handler: func(any) { held.Store(false); signals.Resumed() }},
+		{event: vppevents.EventDisconnected, handler: func(any) { held.Store(false); signals.Lost() }},
+		{event: vppevents.EventWithdrawn, handler: func(any) { held.Store(false); signals.Lost() }},
+		{event: vppevents.EventRecovered, handler: func(any) { held.Store(false); signals.Ready() }},
 	}
 	unsubs := make([]func(), 0, len(bindings))
+	var follower *iface.RestoreFollower
 	var once sync.Once
 	unsubscribe := func() {
 		once.Do(func() {
+			if follower != nil {
+				follower.Stop()
+				follower.Wait()
+			}
 			for _, unsub := range slices.Backward(unsubs) {
 				if unsub != nil {
 					unsub()
@@ -50,5 +56,11 @@ func subscribeVPPLifecycle(bus ze.EventBus, signals dataplane.LifecycleSignals) 
 		}
 		unsubs = append(unsubs, unsub)
 	}
+	follower = iface.FollowDataplaneRestored(bus, func() {
+		if held.Load() {
+			return
+		}
+		signals.Ready()
+	})
 	return unsubscribe, nil
 }
