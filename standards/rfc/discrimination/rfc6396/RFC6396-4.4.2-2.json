@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc6396_wire_capture_test.go::TestRFC6396WireCaptureIgnoresSemanticSynthesis",
     "unit-sha": "ec8de363f7726739",
     "claim-sha": "8448f0768b0de878",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_wire.go::observeReceivedWire",
-    "producer-sha": "d4c65db515532f20",
-    "break": "body of observeReceivedWire replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/mrt/component.go::OnBGPMessage",
+    "producer-sha": "45230ab03e20e82f",
+    "break": "line 167: \"as4, rawBytes\" -\u003e \"as4, append(slices.Clip(rawBytes), rawBytes...)\""
   },
   {
     "rid": "RFC6396-4.4.2-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc6396_wire_capture_test.go::TestRFC6396WireMessagesNeverCoalesce",
     "unit-sha": "63bfd95d9ad9f1b4",
     "claim-sha": "6127f06edbe4fe0a",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_wire.go::observeReceivedWire",
-    "producer-sha": "d4c65db515532f20",
-    "break": "body of observeReceivedWire replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/mrt/component.go::OnBGPMessage",
+    "producer-sha": "45230ab03e20e82f",
+    "break": "line 167: \"as4, rawBytes\" -\u003e \"as4, append(slices.Clip(rawBytes), rawBytes...)\""
   },
   {
     "rid": "RFC6396-4.4.2-2",
