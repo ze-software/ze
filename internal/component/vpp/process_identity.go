@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/systemdunit"
 )
 
 type peerIdentityVerdict uint8
@@ -29,6 +29,8 @@ type peerIdentityClassification struct {
 	verdict   peerIdentityVerdict
 	record    StartRecord
 	otherUnit string
+	pid       int
+	cgroup    string
 }
 
 var (
@@ -36,6 +38,7 @@ var (
 	classifyPeerIdentityFn = classifyPeerIdentity
 	peerInUnitFn           = defaultPeerInSystemdUnit
 	peerOtherReleaseUnitFn = defaultPeerInOtherReleaseUnit
+	peerCgroupFn           = bestEffortPeerCgroup
 	terminateWitnessFn     = terminateWitnessByPidfd
 	startVPPUnitFn         = defaultStartVPPUnit
 	stopVPPUnitFn          = defaultStopVPPUnit
@@ -81,21 +84,45 @@ func classifyPeerIdentity(peer *processWitness, startRecordPath, expectedManifes
 	if peer == nil {
 		return peerIdentityClassification{verdict: peerIdentityNotOurs}, errors.New("API peer has no retained pidfd witness")
 	}
+	peerPID := 0
+	if pid, pidErr := peer.pid(); pidErr == nil && pid > 0 {
+		peerPID = pid
+	}
+	peerCG, _ := peerCgroupFn(peer)
 	rec, err := readStartRecord(startRecordPath)
 	if err != nil {
-		return peerIdentityClassification{verdict: peerIdentityNotOurs}, err
+		return peerIdentityClassification{
+			verdict: peerIdentityNotOurs,
+			pid:     peerPID,
+			cgroup:  peerCG,
+		}, err
+	}
+	if peerPID <= 0 {
+		peerPID = rec.PID
 	}
 	if rec.PidfdInode == 0 {
-		return peerIdentityClassification{verdict: peerIdentityNotOurs, record: rec},
-			fmt.Errorf("peer pidfd inode %d does not match start record %d", peer.identity.inode, rec.PidfdInode)
+		return peerIdentityClassification{
+			verdict: peerIdentityNotOurs,
+			record:  rec,
+			pid:     peerPID,
+			cgroup:  peerCG,
+		}, fmt.Errorf("peer pidfd inode %d does not match start record %d", peer.identity.inode, rec.PidfdInode)
 	}
 	if rec.PidfdInode != peer.identity.inode {
-		return peerIdentityClassification{verdict: peerIdentityNotOurs, record: rec},
-			fmt.Errorf("peer pidfd inode %d does not match start record %d", peer.identity.inode, rec.PidfdInode)
+		return peerIdentityClassification{
+			verdict: peerIdentityNotOurs,
+			record:  rec,
+			pid:     peerPID,
+			cgroup:  peerCG,
+		}, fmt.Errorf("peer pidfd inode %d does not match start record %d", peer.identity.inode, rec.PidfdInode)
 	}
 	if strings.TrimSpace(expectedManifestSHA256) == "" {
-		return peerIdentityClassification{verdict: peerIdentityNotOurs, record: rec},
-			errors.New("start record bundle manifest digest does not match this Ze build")
+		return peerIdentityClassification{
+			verdict: peerIdentityNotOurs,
+			record:  rec,
+			pid:     peerPID,
+			cgroup:  peerCG,
+		}, errors.New("start record bundle manifest digest does not match this Ze build")
 	}
 	if rec.ManifestSHA256 != expectedManifestSHA256 {
 		if expectedUnit != "" {
@@ -104,49 +131,57 @@ func classifyPeerIdentity(peer *processWitness, startRecordPath, expectedManifes
 					verdict:   peerIdentityOtherRelease,
 					record:    rec,
 					otherUnit: otherUnit,
+					pid:       peerPID,
+					cgroup:    peerCG,
 				}, nil
 			}
 		}
-		return peerIdentityClassification{verdict: peerIdentityNotOurs, record: rec},
-			errors.New("start record bundle manifest digest does not match this Ze build")
+		return peerIdentityClassification{
+			verdict: peerIdentityNotOurs,
+			record:  rec,
+			pid:     peerPID,
+			cgroup:  peerCG,
+		}, errors.New("start record bundle manifest digest does not match this Ze build")
 	}
 	if expectedUnit == "" {
-		return peerIdentityClassification{verdict: peerIdentityInUnit, record: rec}, nil
+		return peerIdentityClassification{
+			verdict: peerIdentityInUnit,
+			record:  rec,
+			pid:     peerPID,
+			cgroup:  peerCG,
+		}, nil
 	}
-	inUnit, err := peerInUnitFn(rec.PID, expectedUnit)
+	inUnit, cgroup, err := peerInUnitFn(peer, expectedUnit)
 	if err != nil {
-		return peerIdentityClassification{verdict: peerIdentityOutsideUnit, record: rec}, err
+		return peerIdentityClassification{
+			verdict: peerIdentityOutsideUnit,
+			record:  rec,
+			pid:     peerPID,
+			cgroup:  cgroup,
+		}, err
 	}
 	if !inUnit {
-		return peerIdentityClassification{verdict: peerIdentityOutsideUnit, record: rec}, nil
+		return peerIdentityClassification{
+			verdict: peerIdentityOutsideUnit,
+			record:  rec,
+			pid:     peerPID,
+			cgroup:  cgroup,
+		}, nil
 	}
-	return peerIdentityClassification{verdict: peerIdentityInUnit, record: rec}, nil
+	return peerIdentityClassification{
+		verdict: peerIdentityInUnit,
+		record:  rec,
+		pid:     peerPID,
+		cgroup:  cgroup,
+	}, nil
 }
 
 func defaultStartVPPUnit(ctx context.Context, unitName string) error {
-	cmd := exec.CommandContext(ctx, "systemctl", "start", "--no-ask-password", unitName) //nolint:gosec // G204: unitName validated against YY.WW.DR template
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		trimmed := strings.TrimSpace(string(out))
-		if trimmed == "" {
-			return fmt.Errorf("systemctl start %s: %w", unitName, err)
-		}
-		return fmt.Errorf("systemctl start %s: %s (%w)", unitName, trimmed, err)
-	}
-	return nil
+	return systemdunit.Start(ctx, unitName)
 }
 
 func defaultStopVPPUnit(ctx context.Context, unitName string) error {
-	cmd := exec.CommandContext(ctx, "systemctl", "stop", "--no-ask-password", unitName) //nolint:gosec // G204: unitName validated against YY.WW.DR template
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		trimmed := strings.TrimSpace(string(out))
-		if trimmed == "" {
-			return fmt.Errorf("systemctl stop %s: %w", unitName, err)
-		}
-		return fmt.Errorf("systemctl stop %s: %s (%w)", unitName, trimmed, err)
-	}
-	return nil
+	return systemdunit.Stop(ctx, unitName)
 }
 
 func terminateWitnessByPidfd(w *processWitness) error {
@@ -292,15 +327,15 @@ func (m *VPPManager) runOnceSystemdUnit(ctx context.Context) error {
 	}
 
 	var stopErr error
-	if verdict == peerIdentityOutsideUnit {
-		if ctx.Err() == nil {
+	if ctx.Err() == nil {
+		if verdict == peerIdentityOutsideUnit {
 			stopErr = terminateWitnessFn(peer)
 			if stopErr == nil {
 				waitPeerExited(peer, 2*time.Second)
 			}
+		} else {
+			stopErr = stopVPPUnitFn(context.Background(), m.unitName)
 		}
-	} else {
-		stopErr = stopVPPUnitFn(context.Background(), m.unitName)
 	}
 	m.connector.retireManagedConnection(owned)
 	if stopErr != nil {

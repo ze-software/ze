@@ -112,7 +112,9 @@ func TestVPPNotOursIsNotProgrammed(t *testing.T) {
 		unitStops.Add(1)
 		return nil
 	}
-	peerInUnitFn = func(int, string) (bool, error) { return true, nil }
+	peerInUnitFn = func(*processWitness, string) (bool, string, error) {
+		return true, "/system.slice/ze-vpp@26.50.31.service", nil
+	}
 
 	settings := &VPPSettings{
 		Enabled:        true,
@@ -239,9 +241,18 @@ func TestZeVPPOutsideUnitIsUsedUntilFailure(t *testing.T) {
 		}
 		return os.WriteFile(apiSock, nil, 0o600)
 	}
-	stopVPPUnitFn = func(context.Context, string) error { return nil }
-	peerInUnitFn = func(pid int, _ string) (bool, error) {
-		return pid == 5252, nil
+	var unitStops atomic.Int32
+	stopVPPUnitFn = func(context.Context, string) error {
+		unitStops.Add(1)
+		return nil
+	}
+	peerInUnitFn = func(peer *processWitness, _ string) (bool, string, error) {
+		pid, _ := peer.pid()
+		_ = pid
+		if phase.Load() == 0 {
+			return false, "/user.slice/user-1000.slice/session-1.scope", nil
+		}
+		return true, "/system.slice/ze-vpp@26.50.31.service", nil
 	}
 
 	settings := &VPPSettings{
@@ -322,6 +333,9 @@ func TestZeVPPOutsideUnitIsUsedUntilFailure(t *testing.T) {
 	cancel2()
 	if err := <-done2; err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("unexpected recovery exit error: %v", err)
+	}
+	if unitStops.Load() != 0 {
+		t.Fatalf("clean shutdown stopped systemd unit %d times, want 0 (AC-25/C-4)", unitStops.Load())
 	}
 }
 

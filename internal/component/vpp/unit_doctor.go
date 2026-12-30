@@ -102,7 +102,7 @@ func checkVPPStartMethodForCommit(settings *VPPSettings) error {
 				refusal.Fix,
 			)
 		}
-		return nil
+		return checkVPPUnitSignalPermissionForCommit(context.Background())
 	}
 	return checkExecVPPCapabilities()
 }

@@ -35,6 +35,14 @@ type signalableProcessDescriptor interface {
 	ProbeSignal() error
 }
 
+// pidProcessDescriptor is optionally implemented by descriptors that can
+// resolve the local PID from the held kernel handle (e.g. /proc/self/fdinfo/<pidfd>).
+type pidProcessDescriptor interface {
+	pid() (int, error)
+}
+
+var errSignalProbeUnsupported = errors.New("vpp: process descriptor does not support signal probing")
+
 // processWitness owns one descriptor and at most processReferencesMax leases.
 // Binding starts one bounded lifetime worker which owns final descriptor close.
 // The final lease stops it; ordinary Close joins, while exact-exit Retire only
@@ -200,9 +208,22 @@ func (w *processWitness) probeSignal() error {
 	}
 	sig, ok := w.descriptor.(signalableProcessDescriptor)
 	if !ok {
-		return errors.New("vpp: process descriptor does not support signal probing")
+		return errSignalProbeUnsupported
 	}
 	return sig.ProbeSignal()
+}
+
+func (w *processWitness) pid() (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.references == 0 {
+		return 0, io.ErrClosedPipe
+	}
+	pd, ok := w.descriptor.(pidProcessDescriptor)
+	if !ok {
+		return 0, errors.New("vpp: process descriptor does not expose a local PID")
+	}
+	return pd.pid()
 }
 
 // drop performs bookkeeping only. A nonnil result belongs only to the caller

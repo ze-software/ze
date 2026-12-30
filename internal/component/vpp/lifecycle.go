@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -397,6 +398,9 @@ func (m *VPPManager) defaultLifecycleOps() lifecycleOps {
 		checkPresence: func(ctx context.Context) error {
 			return runPresenceChecks(ctx, m.connector)
 		},
+		syncSystemdNRestarts: func(now time.Time, window time.Duration, restarts *restartWindow) {
+			m.syncSystemdUnitRestarts(now, window, restarts)
+		},
 	}
 }
 
@@ -442,29 +446,6 @@ func (m *VPPManager) probeExistingVPPSocket(ctx context.Context) (*socketPeerPro
 		classification: classification,
 		cleanup:        m.connector.Close,
 	}, classifyErr
-}
-
-func (m *VPPManager) stopOtherReleaseUnitProcess(ctx context.Context, otherUnit string, peer *ProcessLease) (stopUnitResult, error) {
-	stopErr := stopVPPUnitFn(ctx, otherUnit)
-	if stopErr != nil && peer != nil {
-		_ = peer.Kill()
-	}
-	deadline := time.Now().Add(startupReadyTimeout)
-	for {
-		proof, err := peerExitProof(peer)
-		if err == nil && proof != nil {
-			return stopUnitResult{terminated: true}, nil
-		}
-		if ctx.Err() != nil {
-			return stopUnitResult{}, ctx.Err()
-		}
-		if time.Now().After(deadline) {
-			return stopUnitResult{}, errors.New("timed out waiting for previous Ze release VPP to exit")
-		}
-		if err := realWaitDuration(ctx, 50*time.Millisecond); err != nil {
-			return stopUnitResult{}, err
-		}
-	}
 }
 
 func peerExitProof(peer *ProcessLease) (ProcessExit, error) {
@@ -587,24 +568,34 @@ func (m *VPPManager) startExecVPPInstance(ctx context.Context, confPath, readyEv
 }
 
 func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent string) (*activeVPPInstance, error) {
+	isRestart := readyEvent == vppevents.EventReconnected
+	prevInv := ""
+	if isRestart && m.unitTracker != nil {
+		prevInv = m.unitTracker.previousInvocationID()
+	}
+
 	if !m.connector.IsConnected() {
 		var connectErr error
-		if _, statErr := os.Stat(m.settings.APISocket); statErr == nil {
-			probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
-			connectErr = m.connector.Connect(probeCtx, 1, 200*time.Millisecond)
-			probeCancel()
+		if isRestart {
+			connectErr = errors.New("vpp restart inspects systemd unit state")
 		} else {
-			connectErr = statErr
+			if _, statErr := os.Stat(m.settings.APISocket); statErr == nil {
+				probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
+				connectErr = m.connector.Connect(probeCtx, 1, 200*time.Millisecond)
+				probeCancel()
+			} else {
+				connectErr = statErr
+			}
 		}
 		if connectErr != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			if err := startVPPUnitFn(ctx, m.unitName); err != nil {
+			if _, err := m.prepareSystemdUnitForConnect(ctx, isRestart, prevInv); err != nil {
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
-				return nil, opererr.Wrap(err, "start VPP systemd unit "+m.unitName, "Failed to start VPP unit.", "ze doctor")
+				return nil, err
 			}
 			connectCtx, connectCancel := context.WithTimeout(ctx, 30*time.Second)
 			defer connectCancel()
@@ -634,6 +625,9 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 			Cause:   classifyErr,
 		}
 	case peerIdentityOutsideUnit:
+		if m.unitTracker != nil {
+			m.unitTracker.clearInvocationID()
+		}
 		msg := "Ze's VPP process is running outside " + m.unitName
 		fix := "Restart VPP through systemd: sudo systemctl restart " + m.unitName
 		detail := ""
@@ -642,6 +636,34 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 		}
 		report.RaiseWarningFix(processReportSource, doctorVPPOutsideUnitCode, componentVPP, msg, fix, map[string]any{reportDetailErrorKey: detail})
 	case peerIdentityInUnit, peerIdentityOtherRelease:
+		if classification.verdict == peerIdentityInUnit && m.unitTracker != nil {
+			qCtx, qCancel := context.WithTimeout(ctx, unitQueryTimeout)
+			props, propsErr := showVPPUnitPropsFn(qCtx, m.unitName, "ActiveState", "InvocationID", "NRestarts")
+			qCancel()
+			if propsErr == nil {
+				if isRestart && prevInv != "" {
+					newInv, _ := props.InvocationID()
+					trimmedNewInv := strings.TrimSpace(newInv)
+					if trimmedNewInv == "" {
+						m.connector.Close()
+						return nil, opererr.New(
+							"systemd unit "+m.unitName+" reported empty InvocationID after restart",
+							"Ze requires a new unit InvocationID before adopting a restarted VPP unit instance.",
+							"systemctl status "+m.unitName,
+						)
+					}
+					if trimmedNewInv == prevInv {
+						m.connector.Close()
+						return nil, opererr.New(
+							"systemd unit "+m.unitName+" kept previous InvocationID after restart",
+							"Ze requires a new unit InvocationID before adopting a restarted VPP unit instance.",
+							"systemctl status "+m.unitName,
+						)
+					}
+				}
+				m.unitTracker.observeConnected(props)
+			}
+		}
 		report.ClearWarning(processReportSource, doctorVPPNotOursCode, componentVPP)
 		report.ClearWarning(processReportSource, doctorVPPOutsideUnitCode, componentVPP)
 	default:
@@ -660,6 +682,14 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 	mgrLease, leaseErr := m.connector.RetainProcessForGeneration(gen)
 	if leaseErr != nil {
 		mgrLease = nil
+	}
+	if mgrLease != nil {
+		if probeErr := mgrLease.ProbeSignal(); probeErr != nil {
+			if !errors.Is(probeErr, errSignalProbeUnsupported) {
+				logger().Warn("vpp: retained VPP peer cannot be signaled through pidfd",
+					"code", codeDoctorVPPProcess, "unit", m.unitName, "error", probeErr)
+			}
+		}
 	}
 	stats, err := m.activateManagedWithMode(ctx, owned, func(path string) (runtimeStatsClient, error) {
 		if genErr != nil {

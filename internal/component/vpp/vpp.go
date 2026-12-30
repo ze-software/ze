@@ -193,6 +193,7 @@ type VPPManager struct {
 	requirements         *startupRequirements
 	linkHold             *LinkHold
 	history              *lifecycleHistory
+	unitTracker          *systemdUnitTracker
 	rmemWriteGuardMu     sync.Mutex
 	removeRmemWriteGuard func()
 }
@@ -222,6 +223,7 @@ func NewVPPManagerCommand(settings *VPPSettings, confDir string, command []strin
 		requirements: newStartupRequirements(settings),
 		linkHold:     ActiveLinkHold(),
 		history:      &lifecycleHistory{},
+		unitTracker:  newSystemdUnitTracker(),
 	}
 }
 

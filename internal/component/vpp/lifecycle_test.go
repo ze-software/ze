@@ -306,8 +306,8 @@ func TestUpgradeWithDifferentManifestDigestPerformsPlannedRestart(t *testing.T) 
 		}
 		prevPeerInUnit := peerInUnitFn
 		t.Cleanup(func() { peerInUnitFn = prevPeerInUnit })
-		peerInUnitFn = func(pid int, unit string) (bool, error) {
-			return pid == 4200 && unit == "ze-vpp@26.50.32.service", nil
+		peerInUnitFn = func(_ *processWitness, unit string) (bool, string, error) {
+			return unit == "ze-vpp@26.50.32.service", "/system.slice/ze-vpp@26.50.32.service", nil
 		}
 		peer, _ := newPeerTestWitness(t, inode)
 		c, err := classifyPeerIdentity(peer, startRecordPath, digest, "ze-vpp@26.50.32.service")

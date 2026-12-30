@@ -1,6 +1,6 @@
 //go:build linux
 
-// Design: docs/research/vpp-deployment-reference.md -- Linux systemd unit membership and pidfd_send_signal.
+// Design: docs/research/vpp-deployment-reference.md -- Linux pidfd-anchored systemd unit membership and pidfd_send_signal.
 
 package vpp
 
@@ -8,16 +8,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/internal/core/systemdunit"
 )
 
-var zeVPPUnitCgroupRE = regexp.MustCompile(`ze-vpp@([A-Za-z0-9._-]+)\.service`)
+var zeVPPUnitNameRE = regexp.MustCompile(`^ze-vpp@[A-Za-z0-9._-]+\.service$`)
 
 func terminatePeerDescriptor(d processDescriptor) error {
 	if sig, ok := d.(signalableProcessDescriptor); ok {
@@ -33,73 +32,93 @@ func terminatePeerDescriptor(d processDescriptor) error {
 	return pidfdSendSignalFn(ld.fd, unix.SIGKILL, nil, 0)
 }
 
-func defaultPeerInOtherReleaseUnit(peer *processWitness, rec StartRecord, expectedUnit string) (string, bool, error) {
+func bestEffortPeerCgroup(peer *processWitness) (string, error) {
+	if peer == nil {
+		return "", errors.New("API peer has no retained pidfd witness")
+	}
+	pid, err := peer.pid()
+	if err != nil {
+		return "", err
+	}
+	return systemdunit.ReadProcessCgroupUnderPidfd(pid, peer.alive)
+}
+
+func defaultPeerInOtherReleaseUnit(peer *processWitness, _ StartRecord, expectedUnit string) (string, bool, error) {
 	if peer == nil {
 		return "", false, nil
 	}
-	if rec.PID <= 0 {
-		return "", false, nil
-	}
-	cgroupPath := "/proc/" + strconv.Itoa(rec.PID) + "/cgroup"
-	data, err := os.ReadFile(cgroupPath) //nolint:gosec // G304: procfs cgroup path for start-record pid; never reads /proc/<pid>/exe
+	pid, err := peer.pid()
 	if err != nil {
 		return "", false, err
 	}
-	matches := zeVPPUnitCgroupRE.FindStringSubmatch(string(data))
-	if len(matches) < 2 {
+	procCG, err := systemdunit.ReadProcessCgroupUnderPidfd(pid, peer.alive)
+	if err != nil {
+		return "", false, err
+	}
+	candidate, inSys := systemdunit.UnitFromCgroupPath(procCG)
+	if !inSys {
 		return "", false, nil
 	}
-	candidate := "ze-vpp@" + matches[1] + ".service"
 	if candidate == expectedUnit {
 		return "", false, nil
 	}
-	if err := peer.alive(); err != nil {
-		return "", false, err
+	if !zeVPPUnitNameRE.MatchString(candidate) {
+		return "", false, nil
 	}
-	out, err := exec.CommandContext(context.Background(), "systemctl", "show", "-p", "ControlGroup", "--value", candidate).Output() //nolint:gosec // G204: candidate matched strict ze-vpp@<release>.service pattern
+	qCtx, cancel := context.WithTimeout(context.Background(), unitQueryTimeout)
+	defer cancel()
+	props, err := showVPPUnitPropsFn(qCtx, candidate, "ControlGroup")
 	if err != nil {
 		return "", false, err
 	}
-	controlGroup := strings.TrimSpace(string(out))
-	if controlGroup == "" {
+	unitCG, ok := props.ControlGroup()
+	if !ok {
 		return "", false, nil
 	}
-	if !strings.Contains(string(data), controlGroup) {
+	trimmedCG := strings.TrimSpace(unitCG)
+	if trimmedCG == "" {
+		return "", false, nil
+	}
+	if trimmedCG == "/" {
+		return "", false, nil
+	}
+	if !systemdunit.MatchesControlGroup(procCG, unitCG) {
 		return "", false, nil
 	}
 	return candidate, true, nil
 }
 
-func defaultPeerInSystemdUnit(pid int, expectedUnit string) (bool, error) {
-	if pid <= 0 {
-		return false, fmt.Errorf("invalid VPP pid %d", pid)
+func defaultPeerInSystemdUnit(peer *processWitness, expectedUnit string) (bool, string, error) {
+	if peer == nil {
+		return false, "", errors.New("API peer has no retained pidfd witness")
 	}
-	cgroupPath := "/proc/" + strconv.Itoa(pid) + "/cgroup"
-	data, err := os.ReadFile(cgroupPath) //nolint:gosec // G304: procfs cgroup path for start-record pid
+	pid, err := peer.pid()
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
-	if !strings.Contains(string(data), expectedUnit) {
-		return false, nil
-	}
-	out, err := exec.CommandContext(context.Background(), "systemctl", "show", "-p", "MainPID", "--value", expectedUnit).Output() //nolint:gosec // G204: validated unit template name
+	procCG, err := systemdunit.ReadProcessCgroupUnderPidfd(pid, peer.alive)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
-	mainPID, err := parseMainPID(string(out))
+	qCtx, cancel := context.WithTimeout(context.Background(), unitQueryTimeout)
+	defer cancel()
+	props, err := showVPPUnitPropsFn(qCtx, expectedUnit, "ActiveState", "ControlGroup")
 	if err != nil {
-		return false, err
+		return false, procCG, err
 	}
-	return mainPID == pid, nil
-}
-
-func parseMainPID(raw string) (int, error) {
-	pid, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil {
-		return 0, fmt.Errorf("invalid unit MainPID %q", strings.TrimSpace(raw))
+	unitCG, ok := props.ControlGroup()
+	if !ok {
+		return false, procCG, fmt.Errorf("systemd unit %q omitted ControlGroup", expectedUnit)
 	}
-	if pid <= 0 {
-		return 0, fmt.Errorf("invalid unit MainPID %q", strings.TrimSpace(raw))
+	trimmedCG := strings.TrimSpace(unitCG)
+	if trimmedCG == "" || trimmedCG == "/" {
+		activeState, _ := props.ActiveState()
+		switch activeState {
+		case unitStateInactive, unitStateFailed:
+			return false, procCG, nil
+		default:
+			return false, procCG, fmt.Errorf("systemd unit %q reported empty/root ControlGroup %q while %q", expectedUnit, unitCG, activeState)
+		}
 	}
-	return pid, nil
+	return systemdunit.MatchesControlGroup(procCG, unitCG), procCG, nil
 }

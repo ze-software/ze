@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/systemdunit"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -944,66 +945,10 @@ func judgeStopTimeout(unitPath, value string) (diagnostic.Diagnostic, bool) {
 	}, true
 }
 
-// errTimespan is the refusal of a value parseSystemdTimespan cannot read.
-var errTimespan = errors.New("not a systemd time span")
-
-// systemdTimespanUnits are the unit names systemd's format_timespan writes
-// (src/basic/time-util.c, systemd 257): y, month, w, d, h, min, s, ms, us. A
-// field is split into its number and its unit before the unit is looked up, so
-// one unit can never match the tail of another ("3month" ends in "h").
-var systemdTimespanUnits = map[string]time.Duration{
-	"y":     31557600 * time.Second,
-	"month": 2629800 * time.Second,
-	"w":     7 * 24 * time.Hour,
-	"d":     24 * time.Hour,
-	"h":     time.Hour,
-	"min":   time.Minute,
-	"s":     time.Second,
-	"ms":    time.Millisecond,
-	"us":    time.Microsecond,
-}
-
-// parseSystemdTimespan reads a span as `systemctl show` prints it ("1min 30s",
-// "1min 29.999000s", "500ms", "infinity"): fields of a decimal number and a unit, summed. It
-// answers unlimited for infinity, and an error for anything else it cannot
-// read, never a zero standing in for an answer. The loop is bounded by the
-// fields of the value.
+// parseSystemdTimespan delegates systemd time span parsing to the shared core
+// systemdunit package.
 func parseSystemdTimespan(value string) (span time.Duration, unlimited bool, err error) {
-	if value == "infinity" {
-		return 0, true, nil
-	}
-	fields := strings.Fields(value)
-	if len(fields) == 0 {
-		return 0, false, errTimespan
-	}
-	for _, field := range fields {
-		part, ok := timespanField(field)
-		if !ok {
-			return 0, false, errTimespan
-		}
-		span += part
-	}
-	return span, false, nil
-}
-
-// timespanField reads one "<number><unit>" field of a systemd time span, as
-// format_timespan writes it: "1min", "29.999000s", "3month". The number is
-// the leading digits and dot, the unit everything after them, and the unit
-// must be one systemdTimespanUnits names exactly.
-func timespanField(field string) (time.Duration, bool) {
-	split := strings.IndexFunc(field, func(r rune) bool { return (r < '0' || r > '9') && r != '.' })
-	if split <= 0 {
-		return 0, false
-	}
-	unit, known := systemdTimespanUnits[field[split:]]
-	if !known {
-		return 0, false
-	}
-	amount, err := strconv.ParseFloat(field[:split], 64)
-	if err != nil {
-		return 0, false
-	}
-	return time.Duration(amount * float64(unit)), true
+	return systemdunit.ParseTimespan(value)
 }
 
 func checkServiceUser(unitPath, name string) []diagnostic.Diagnostic {

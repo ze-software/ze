@@ -3,16 +3,19 @@
 package vpp
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/core/systemdunit"
 )
 
 func setupSystemdDoctorTestRoot(t *testing.T, withUnit, withRule bool, polkitVer string, polkitErr error) {
@@ -335,6 +338,88 @@ func TestStartMethodRefusedWithoutCapability(t *testing.T) {
 		}
 		if err := checkVPPStartMethodForCommit(&VPPSettings{Enabled: true}); err != nil {
 			t.Fatalf("unexpected refusal when all capabilities are present: %v", err)
+		}
+	})
+}
+
+// VALIDATES: AC-24: commit verification on a systemd host refuses enabling VPP
+// when ze-vpp@<release>.service runs as another user (so pidfd kill would be
+// refused) or when signal-0 on the running VPP peer returns EPERM.
+// PREVENTS: committing VPP on a host where Ze lacks kill permission over its unit.
+func TestSystemdCommitVerifyRefusesUnpermittedSignal(t *testing.T) {
+	setupSystemdDoctorTestRoot(t, true, true, "pkcheck version 124\n", nil)
+
+	prevHostGOOS := vppHostGOOS
+	prevForcedUnit := forcedVPPUnitNameFn
+	prevShow := showVPPUnitPropsFn
+	prevEuid := vppEuidFn
+	prevUser := vppCurrentUserFn
+	t.Cleanup(func() {
+		vppHostGOOS = prevHostGOOS
+		forcedVPPUnitNameFn = prevForcedUnit
+		showVPPUnitPropsFn = prevShow
+		vppEuidFn = prevEuid
+		vppCurrentUserFn = prevUser
+	})
+
+	vppHostGOOS = "linux"
+	forcedVPPUnitNameFn = func() string { return "ze-vpp@26.50.32.service" }
+	vppEuidFn = func() int { return 1000 }
+	vppCurrentUserFn = func() (string, error) { return "ze", nil }
+
+	t.Run("unit User mismatch refuses commit", func(t *testing.T) {
+		showVPPUnitPropsFn = func(context.Context, string, ...string) (systemdunit.Properties, error) {
+			return systemdunit.ParseProperties([]byte("LoadState=loaded\nUser=root\n")), nil
+		}
+		err := checkVPPStartMethodForCommit(&VPPSettings{Enabled: true})
+		if err == nil {
+			t.Fatal("expected refusal when unit User=root != ze")
+		}
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("err = %T (%v), want *opererr.Error", err, err)
+		}
+		if !strings.Contains(opErr.Problem(), "User=root") || opErr.Fix() != vppInstallFix {
+			t.Fatalf("unexpected opererr: problem=%q fix=%q", opErr.Problem(), opErr.Fix())
+		}
+	})
+
+	t.Run("matching unit User passes", func(t *testing.T) {
+		showVPPUnitPropsFn = func(context.Context, string, ...string) (systemdunit.Properties, error) {
+			return systemdunit.ParseProperties([]byte("LoadState=loaded\nUser=ze\n")), nil
+		}
+		if err := checkVPPStartMethodForCommit(&VPPSettings{Enabled: true}); err != nil {
+			t.Fatalf("unexpected refusal when unit User=ze: %v", err)
+		}
+	})
+
+	t.Run("running peer signal-0 EPERM refuses commit", func(t *testing.T) {
+		showVPPUnitPropsFn = func(context.Context, string, ...string) (systemdunit.Properties, error) {
+			return systemdunit.ParseProperties([]byte("LoadState=loaded\nUser=ze\n")), nil
+		}
+		desc := &signalTestDescriptor{identity: processIdentity{device: 1, inode: 9501}, probeErr: syscall.EPERM}
+		w, err := newProcessWitness(desc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = w.release() })
+		c := NewConnector("unused")
+		c.mu.Lock()
+		c.conn, c.connected, c.generation = &identityWitnessedConnection{peer: w}, true, 1
+		c.mu.Unlock()
+		setActiveConnector(c)
+		t.Cleanup(func() { setActiveConnector(nil) })
+
+		err = checkVPPStartMethodForCommit(&VPPSettings{Enabled: true})
+		if err == nil {
+			t.Fatal("expected refusal when live peer signal-0 fails with EPERM")
+		}
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("err = %T (%v), want *opererr.Error", err, err)
+		}
+		if opErr.Fix() != vppInstallFix {
+			t.Fatalf("Fix() = %q, want %q", opErr.Fix(), vppInstallFix)
 		}
 	})
 }
