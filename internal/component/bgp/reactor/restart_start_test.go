@@ -46,11 +46,15 @@ func TestStopForRestartRefusesBGPBeforeFirstClose(t *testing.T) {
 		})
 		return r, tables, blue
 	}
-	// refused reports whether blue drops a new BGP route.
+	// refused reports whether blue drops a new BGP route. Each call takes a prefix of its
+	// own: a refusal that begins between an insert and its removal keeps that route.
+	probe := netip.MustParseAddr("100.64.0.0")
 	refused := func(blue *locrib.RIB) bool {
-		blue.Insert(family.IPv4Unicast, prefix, bgpPath)
-		_, stored := blue.Best(family.IPv4Unicast, prefix)
-		blue.Remove(family.IPv4Unicast, prefix, retainedroutes.Source, 0)
+		probe = probe.Next()
+		host := netip.PrefixFrom(probe, 32)
+		blue.Insert(family.IPv4Unicast, host, bgpPath)
+		_, stored := blue.Best(family.IPv4Unicast, host)
+		blue.Remove(family.IPv4Unicast, host, retainedroutes.Source, 0)
 		return !stored
 	}
 
