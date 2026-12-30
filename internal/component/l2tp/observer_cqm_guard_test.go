@@ -333,7 +333,7 @@ func checkObserverCQMInvalidDelivery(t *testing.T,
 			require.Equal(t, "established", beforeEcho.BucketState)
 			require.Equal(t, 13*time.Millisecond, beforeEcho.LastRTT)
 			beforeMetrics := observerCQMMetrics(registry)
-			require.Contains(t, beforeMetrics, "ze_l2tp_lcp_echo_rtt_seconds_count{username=\"alice\"} 1\n")
+			require.Contains(t, beforeMetrics, "ze_l2tp_lcp_echo_rtt_seconds_count 1\n")
 			// A wrongly admitted echo now finalizes another useful bucket.
 			observer.mu.Lock()
 			observer.logins["alice"].current.Start = time.Now().Add(-BucketInterval)

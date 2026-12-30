@@ -88,6 +88,14 @@ func (r *sampleRing) append(b CQMBucket) {
 	}
 }
 
+// last answers the newest bucket, or false when the ring holds none.
+func (r *sampleRing) last() (CQMBucket, bool) {
+	if r.count == 0 {
+		return CQMBucket{}, false
+	}
+	return r.buckets[(r.head-1+len(r.buckets))%len(r.buckets)], true
+}
+
 func (r *sampleRing) snapshot() []CQMBucket {
 	if r.count == 0 {
 		return nil

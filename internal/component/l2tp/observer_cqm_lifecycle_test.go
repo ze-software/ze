@@ -141,8 +141,8 @@ func TestObserverCopiedEchoAfterStopCannotChangeHistoryOrQuality(t *testing.T) {
 	beforeEcho := observer.EchoState("alice")
 	require.Equal(t, 13*time.Millisecond, beforeEcho.LastRTT)
 	beforeMetrics := observerCQMMetrics(registry)
-	require.Contains(t, beforeMetrics, "ze_l2tp_lcp_echo_rtt_seconds_count{username=\"alice\"} 1\n")
-	require.Contains(t, beforeMetrics, "ze_l2tp_bucket_state{username=\"alice\"} 0\n")
+	require.Contains(t, beforeMetrics, "ze_l2tp_lcp_echo_rtt_seconds_count 1\n")
+	require.Contains(t, beforeMetrics, "ze_l2tp_bucket_state{state=\"established\"} 1\n")
 
 	// A wrongly admitted late Echo would close another useful bucket, making
 	// metric and sample mutations observable without sleeping for 100 seconds.
@@ -188,8 +188,8 @@ func TestObserverCopiedEchoAfterStopCannotChangeHistoryOrQuality(t *testing.T) {
 		t.Fatal("real typed Echo delivery did not reach its copied handler")
 	}
 	observer.Stop()
-	// Stop may release its last metric leases. The escaped callback MUST NOT
-	// mutate the metric state that remains after that legitimate cleanup.
+	// Stop takes its logins out of the state gauge. The escaped callback MUST NOT
+	// change a metric after that.
 	afterStopMetrics := observerCQMMetrics(registry)
 	release()
 	select {

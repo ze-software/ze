@@ -22,24 +22,23 @@ func TestObserverBucketEchoCountCrossesUint16Boundary(t *testing.T) {
 	birth := newObserverFixtureBirth(t)
 	start := time.Unix(1000, 0)
 	for index := range 65535 {
-		err := observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventEchoRTT,
+		observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventEchoRTT,
 			start.Add(time.Duration(index)*time.Millisecond), 2*time.Millisecond), "alice")
-		require.NoError(t, err)
 	}
 	summaries := observer.LoginSummaries()
 	require.Len(t, summaries, 1)
 	require.EqualValues(t, 65535, summaries[0].EchoCount, "useful pre-boundary control")
 	require.Equal(t, 2*time.Millisecond, summaries[0].AvgRTT)
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth,
-		ObserverEventEchoRTT, start.Add(65535*time.Millisecond), 4*time.Millisecond), "alice"))
+	observer.observeEvent(generation, cqmAPIEvent(birth,
+		ObserverEventEchoRTT, start.Add(65535*time.Millisecond), 4*time.Millisecond), "alice")
 	summaries = observer.LoginSummaries()
 	require.Len(t, summaries, 1)
 	assert.EqualValues(t, 65536, summaries[0].EchoCount)
 	assert.Equal(t, (65535*2*time.Millisecond+4*time.Millisecond)/65536, summaries[0].AvgRTT)
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth,
-		ObserverEventEchoRTT, start.Add(65536*time.Millisecond), 6*time.Millisecond), "alice"))
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth,
-		ObserverEventEchoRTT, start.Add(BucketInterval), time.Millisecond), "alice"))
+	observer.observeEvent(generation, cqmAPIEvent(birth,
+		ObserverEventEchoRTT, start.Add(65536*time.Millisecond), 6*time.Millisecond), "alice")
+	observer.observeEvent(generation, cqmAPIEvent(birth,
+		ObserverEventEchoRTT, start.Add(BucketInterval), time.Millisecond), "alice")
 	buckets := observer.LoginSamples("alice")
 	require.Len(t, buckets, 1)
 	assert.EqualValues(t, 65537, buckets[0].EchoCount)
@@ -76,18 +75,20 @@ func TestObserverPositiveEchoIntervalsKeepFullExpectedCount(t *testing.T) {
 			})
 			birth := newObserverFixtureBirth(t)
 			start := time.Unix(1000, 0)
-			require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth,
-				ObserverEventEchoRTT, start, 2*time.Millisecond), "alice"))
+			observer.observeEvent(generation, cqmAPIEvent(birth,
+				ObserverEventEchoRTT, start, 2*time.Millisecond), "alice")
 			state := observer.EchoState("alice")
 			require.NotNil(t, state)
 			assert.Equal(t, test.interval, state.EchoInterval)
 			if assert.NotNil(t, state.LossRatio, "positive expected count keeps measured loss") {
 				assert.InDelta(t, test.loss, *state.LossRatio, 1e-15)
 			}
-			require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth,
-				ObserverEventEchoRTT, start.Add(BucketInterval), 3*time.Millisecond), "alice"))
-			assert.Contains(t, cqmAPIScrape(t, registry),
-				"ze_l2tp_lcp_echo_loss_ratio{username=\"alice\"} "+test.metric+"\n")
+			observer.observeEvent(generation, cqmAPIEvent(birth,
+				ObserverEventEchoRTT, start.Add(BucketInterval), 3*time.Millisecond), "alice")
+			// One bucket finished, so the sum is its loss.
+			scraped := cqmAPIScrape(t, registry)
+			assert.Contains(t, scraped, "ze_l2tp_lcp_echo_loss_ratio_sum "+test.metric+"\n")
+			assert.Contains(t, scraped, "ze_l2tp_lcp_echo_loss_ratio_count 1\n")
 		})
 	}
 }

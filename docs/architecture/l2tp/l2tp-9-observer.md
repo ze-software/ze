@@ -75,7 +75,7 @@ depends on who asks:
 
 | Reader | Echoes due |
 |--------|------------|
-| The Prometheus loss gauge, when a bucket closes | Those of the whole 100-second bucket |
+| The Prometheus loss histogram, when a bucket closes | Those of the whole 100-second bucket, or none (below) |
 | `show l2tp echo` and `show l2tp health`, at any moment | Those PPP sent in the current bucket at least one interval ago, or since a later reconnect (below) |
 
 The second row is why a healthy login reads zero ten seconds into its bucket.
@@ -89,8 +89,12 @@ directly at session-up, and again after an LCP renegotiation, where the ticker
 restarts. An answered echo starts the count too, for a login that was evicted
 while its session was up. The time with no session up, and the time after Stop,
 owes no echo. PPP sends none during a renegotiation either, and the live views do
-count the whole intervals one lasts, less the last, as loss. The gauge knows none
-of this: it counts a gap between two sessions as loss.
+count the whole intervals one lasts, less the last, as loss.
+
+The histogram knows less. In a bucket with an answer it counts a gap between two
+sessions as loss. A bucket with no answer owes echoes only when the session that
+sends them now was up before the bucket ended. Otherwise its loss is unknown, and
+it is not counted ([l2tp-10-metrics.md](l2tp-10-metrics.md)).
 
 The loss is unknown in four cases:
 
@@ -115,8 +119,8 @@ after its end is not due in it. So a login that goes silent near the end of a
 bucket shows that bucket's loss until an echo is answered or PPP ends the session,
 about two minutes with a 30-second interval. Counting past the end would give a
 loss for echoes that the row's echo count and round-trip time do not cover, and a
-bucket with one answer that nothing closed would no longer read as the gauge will
-report it.
+bucket with one answer that nothing closed would no longer read as the histogram
+will count it.
 
 **Echoes that start after the bucket ended have a loss of their own.** A login
 that reconnects, or renegotiates LCP, after its bucket's end has nothing left to
@@ -130,7 +134,7 @@ count and the round-trip time of the row stay those of the old bucket until then
 <!-- test: internal/component/l2tp/observer_loss_reconnect_test.go TestEchoLossOfARedialLoop -->
 <!-- test: internal/component/l2tp/observer_loss_reconnect_test.go TestEchoLossOfAHealthyReconnect -->
 
-<!-- source: internal/component/l2tp/observer_loss.go -- echoLoss, startEchoes, refuseEchoes, echoesDue, lossLocked -->
+<!-- source: internal/component/l2tp/observer_loss.go -- echoLoss, startEchoes, refuseEchoes, echoesDue, echoesDueAtClose, lossLocked -->
 <!-- source: internal/component/l2tp/reactor_kernel.go -- handleSessionUp, handleSessionParamsChanged, handleEchoUnsupported -->
 <!-- source: internal/component/l2tp/show_health.go -- compareEchoLoss, handleShowL2TPHealth -->
 

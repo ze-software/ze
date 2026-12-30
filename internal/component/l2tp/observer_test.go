@@ -45,9 +45,9 @@ func TestEventRingRoutesBySessionID(t *testing.T) {
 	second := newObserverFixtureBirth(t)
 	now := time.Now()
 
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: first, Timestamp: now, Type: ObserverEventSessionUp, SessionID: 100}, ""))
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: second, Timestamp: now, Type: ObserverEventSessionUp, SessionID: 200}, ""))
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: first, Timestamp: now, Type: ObserverEventEchoRTT, SessionID: 100}, ""))
+	obs.observeEvent(generation, ObserverEvent{Birth: first, Timestamp: now, Type: ObserverEventSessionUp, SessionID: 100}, "")
+	obs.observeEvent(generation, ObserverEvent{Birth: second, Timestamp: now, Type: ObserverEventSessionUp, SessionID: 200}, "")
+	obs.observeEvent(generation, ObserverEvent{Birth: first, Timestamp: now, Type: ObserverEventEchoRTT, SessionID: 100}, "")
 
 	snap100 := obs.SessionEvents(first)
 	snap200 := obs.SessionEvents(second)
@@ -67,10 +67,10 @@ func TestObserverPoolPreallocation(t *testing.T) {
 
 	// All pool slots should be available
 	for i := range cfg.MaxSessions {
-		require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: births[i], Type: ObserverEventSessionUp, SessionID: uint16(i + 1)}, ""))
+		obs.observeEvent(generation, ObserverEvent{Birth: births[i], Type: ObserverEventSessionUp, SessionID: uint16(i + 1)}, "")
 	}
 	// One more should be silently dropped (pool exhausted)
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: births[cfg.MaxSessions], Type: ObserverEventSessionUp, SessionID: uint16(cfg.MaxSessions + 1)}, ""))
+	obs.observeEvent(generation, ObserverEvent{Birth: births[cfg.MaxSessions], Type: ObserverEventSessionUp, SessionID: uint16(cfg.MaxSessions + 1)}, "")
 	require.Nil(t, obs.SessionEvents(births[cfg.MaxSessions]))
 }
 
@@ -80,7 +80,7 @@ func TestObserverPoolReturnAndReuse(t *testing.T) {
 	first := newObserverFixtureBirth(t)
 	second := newObserverFixtureBirth(t)
 
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: first, Type: ObserverEventSessionUp, SessionID: 1}, ""))
+	obs.observeEvent(generation, ObserverEvent{Birth: first, Type: ObserverEventSessionUp, SessionID: 1}, "")
 	require.Len(t, obs.SessionEvents(first), 1)
 
 	obs.mu.Lock()
@@ -89,7 +89,7 @@ func TestObserverPoolReturnAndReuse(t *testing.T) {
 	require.Nil(t, obs.SessionEvents(first))
 
 	// Pool should have the buffer back
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: second, Type: ObserverEventSessionUp, SessionID: 2}, ""))
+	obs.observeEvent(generation, ObserverEvent{Birth: second, Type: ObserverEventSessionUp, SessionID: 2}, "")
 	require.Len(t, obs.SessionEvents(second), 1)
 }
 
@@ -101,15 +101,15 @@ func TestObserverLRUEviction(t *testing.T) {
 	carol := newObserverFixtureBirth(t)
 	now := time.Now()
 
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: now, Type: ObserverEventEchoRTT, SessionID: 1, RTT: 10 * time.Millisecond}, "alice"))
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: bob, Timestamp: now.Add(time.Second), Type: ObserverEventEchoRTT, SessionID: 2, RTT: 20 * time.Millisecond}, "bob"))
+	obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: now, Type: ObserverEventEchoRTT, SessionID: 1, RTT: 10 * time.Millisecond}, "alice")
+	obs.observeEvent(generation, ObserverEvent{Birth: bob, Timestamp: now.Add(time.Second), Type: ObserverEventEchoRTT, SessionID: 2, RTT: 20 * time.Millisecond}, "bob")
 
 	// Both should exist
 	require.NotNil(t, obs.LoginSamples("alice"))
 	require.NotNil(t, obs.LoginSamples("bob"))
 
 	// Adding a third login should evict alice (LRU -- bob was touched more recently)
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: carol, Timestamp: now.Add(2 * time.Second), Type: ObserverEventEchoRTT, SessionID: 3, RTT: 30 * time.Millisecond}, "carol"))
+	obs.observeEvent(generation, ObserverEvent{Birth: carol, Timestamp: now.Add(2 * time.Second), Type: ObserverEventEchoRTT, SessionID: 3, RTT: 30 * time.Millisecond}, "carol")
 	require.Nil(t, obs.LoginSamples("alice"))
 	require.NotNil(t, obs.LoginSamples("bob"))
 	require.NotNil(t, obs.LoginSamples("carol"))
@@ -123,8 +123,8 @@ func TestLoginContinuity(t *testing.T) {
 	now := time.Now()
 
 	// First session for "alice"; Echo before Up also records its event.
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: first, SessionID: 100, Type: ObserverEventEchoRTT, Timestamp: now, RTT: 10 * time.Millisecond}, "alice"))
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: first, SessionID: 100, Type: ObserverEventSessionUp, Timestamp: now}, ""))
+	obs.observeEvent(generation, ObserverEvent{Birth: first, SessionID: 100, Type: ObserverEventEchoRTT, Timestamp: now, RTT: 10 * time.Millisecond}, "alice")
+	obs.observeEvent(generation, ObserverEvent{Birth: first, SessionID: 100, Type: ObserverEventSessionUp, Timestamp: now}, "")
 
 	// Session ends, event ring released.
 	obs.mu.Lock()
@@ -133,14 +133,14 @@ func TestLoginContinuity(t *testing.T) {
 	require.Nil(t, obs.SessionEvents(first))
 
 	// The replacement's first Echo creates a fresh history before its Up.
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: second, SessionID: 200, Type: ObserverEventEchoRTT, Timestamp: now.Add(time.Second), RTT: 20 * time.Millisecond}, "alice"))
+	obs.observeEvent(generation, ObserverEvent{Birth: second, SessionID: 200, Type: ObserverEventEchoRTT, Timestamp: now.Add(time.Second), RTT: 20 * time.Millisecond}, "alice")
 	snap200 := obs.SessionEvents(second)
 	require.Len(t, snap200, 1)
 	require.Equal(t, ObserverEventEchoRTT, snap200[0].Type)
 	require.Equal(t, 20*time.Millisecond, snap200[0].RTT)
 	require.Equal(t, second, snap200[0].Birth)
 	require.Equal(t, uint16(200), snap200[0].SessionID)
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: second, SessionID: 200, Type: ObserverEventSessionUp, Timestamp: now.Add(time.Second)}, ""))
+	obs.observeEvent(generation, ObserverEvent{Birth: second, SessionID: 200, Type: ObserverEventSessionUp, Timestamp: now.Add(time.Second)}, "")
 
 	// Login samples continue while both replacement events stay independent.
 	require.NotNil(t, obs.LoginSamples("alice"))
@@ -163,14 +163,14 @@ func TestCQMBucketBoundary(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	// Echoes within first bucket
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start, Type: ObserverEventEchoRTT, SessionID: 1, RTT: 10 * time.Millisecond}, "alice"))
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start.Add(50 * time.Second), Type: ObserverEventEchoRTT, SessionID: 1, RTT: 20 * time.Millisecond}, "alice"))
+	obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start, Type: ObserverEventEchoRTT, SessionID: 1, RTT: 10 * time.Millisecond}, "alice")
+	obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start.Add(50 * time.Second), Type: ObserverEventEchoRTT, SessionID: 1, RTT: 20 * time.Millisecond}, "alice")
 
 	// No closed buckets yet (still within 100s)
 	require.Empty(t, obs.LoginSamples("alice"))
 
 	// Echo after bucket boundary triggers close
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start.Add(101 * time.Second), Type: ObserverEventEchoRTT, SessionID: 1, RTT: 30 * time.Millisecond}, "alice"))
+	obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start.Add(101 * time.Second), Type: ObserverEventEchoRTT, SessionID: 1, RTT: 30 * time.Millisecond}, "alice")
 
 	snap := obs.LoginSamples("alice")
 	require.Len(t, snap, 1)
@@ -186,11 +186,11 @@ func TestCQMBucketStateTag(t *testing.T) {
 
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start, Type: ObserverEventEchoRTT, SessionID: 1, RTT: 10 * time.Millisecond}, "alice"))
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start, Type: ObserverEventSessionIPAssigned, SessionID: 1}, "alice"))
+	obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start, Type: ObserverEventEchoRTT, SessionID: 1, RTT: 10 * time.Millisecond}, "alice")
+	obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start, Type: ObserverEventSessionIPAssigned, SessionID: 1}, "alice")
 
 	// Close bucket
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start.Add(101 * time.Second), Type: ObserverEventEchoRTT, SessionID: 1, RTT: 20 * time.Millisecond}, "alice"))
+	obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: start.Add(101 * time.Second), Type: ObserverEventEchoRTT, SessionID: 1, RTT: 20 * time.Millisecond}, "alice")
 
 	snap := obs.LoginSamples("alice")
 	require.Len(t, snap, 1)
@@ -217,14 +217,14 @@ func TestObserverEventSnapshot(t *testing.T) {
 	birth := newObserverFixtureBirth(t)
 	now := time.Now()
 
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: birth,
+	obs.observeEvent(generation, ObserverEvent{Birth: birth,
 		Timestamp: now, Type: ObserverEventSessionUp,
 		SessionID: 42, TunnelID: 1,
-	}, ""))
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: birth,
+	}, "")
+	obs.observeEvent(generation, ObserverEvent{Birth: birth,
 		Timestamp: now.Add(time.Second), Type: ObserverEventEchoRTT,
 		SessionID: 42, TunnelID: 1, RTT: 5 * time.Millisecond,
-	}, ""))
+	}, "")
 
 	events := obs.SessionEvents(birth)
 	require.Len(t, events, 2)
@@ -246,9 +246,9 @@ func TestSessionSummaries(t *testing.T) {
 	second := newObserverFixtureBirth(t)
 	now := time.Now()
 
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: first, Timestamp: now, Type: ObserverEventSessionUp, SessionID: 10}, ""))
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: second, Timestamp: now, Type: ObserverEventSessionUp, SessionID: 20}, ""))
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: first, Timestamp: now.Add(time.Second), Type: ObserverEventEchoRTT, SessionID: 10}, ""))
+	obs.observeEvent(generation, ObserverEvent{Birth: first, Timestamp: now, Type: ObserverEventSessionUp, SessionID: 10}, "")
+	obs.observeEvent(generation, ObserverEvent{Birth: second, Timestamp: now, Type: ObserverEventSessionUp, SessionID: 20}, "")
+	obs.observeEvent(generation, ObserverEvent{Birth: first, Timestamp: now.Add(time.Second), Type: ObserverEventEchoRTT, SessionID: 10}, "")
 
 	summaries := obs.SessionSummaries()
 	require.Len(t, summaries, 2)
@@ -271,8 +271,8 @@ func TestLoginSummaries(t *testing.T) {
 	bob := newObserverFixtureBirth(t)
 	now := time.Now()
 
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: now, Type: ObserverEventEchoRTT, SessionID: 1, RTT: 10 * time.Millisecond}, "alice"))
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: bob, Timestamp: now, Type: ObserverEventEchoRTT, SessionID: 2, RTT: 20 * time.Millisecond}, "bob"))
+	obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: now, Type: ObserverEventEchoRTT, SessionID: 1, RTT: 10 * time.Millisecond}, "alice")
+	obs.observeEvent(generation, ObserverEvent{Birth: bob, Timestamp: now, Type: ObserverEventEchoRTT, SessionID: 2, RTT: 20 * time.Millisecond}, "bob")
 
 	summaries := obs.LoginSummaries()
 	require.Len(t, summaries, 2)
@@ -292,7 +292,7 @@ func TestEchoState(t *testing.T) {
 	alice := newObserverFixtureBirth(t)
 	now := time.Now()
 
-	require.NoError(t, obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: now, Type: ObserverEventEchoRTT, SessionID: 1, RTT: 15 * time.Millisecond}, "alice"))
+	obs.observeEvent(generation, ObserverEvent{Birth: alice, Timestamp: now, Type: ObserverEventEchoRTT, SessionID: 1, RTT: 15 * time.Millisecond}, "alice")
 
 	state := obs.EchoState("alice")
 	require.NotNil(t, state)

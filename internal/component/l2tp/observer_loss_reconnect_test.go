@@ -118,7 +118,7 @@ func TestEchoLossOfSessionsTooShortToMeasure(t *testing.T) {
 //
 // VALIDATES: the loss is unknown before the first answer, then zero, and the
 // buckets that answer closes hold the echoes they held before, which is what
-// the Prometheus gauge reads.
+// the Prometheus histograms read.
 // PREVENTS: a healthy login that reads as dead until its first answer.
 func TestEchoLossOfAHealthyReconnect(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

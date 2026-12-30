@@ -1,5 +1,5 @@
 // Design: docs/architecture/l2tp/l2tp-10-metrics.md -- Prometheus metrics exposure
-// Related: observer.go -- CQM ring buffers that feed histogram/gauge metrics
+// Related: observer_metrics.go -- the finished buckets that feed the echo quality metrics
 // Related: subsystem.go -- Start/Stop wires metrics registration and poller
 
 package l2tp
@@ -35,8 +35,10 @@ type l2tpMetrics struct {
 	sessionRxPktsTotal  metrics.Counter
 	sessionTxPktsTotal  metrics.Counter
 
-	lcpEchoRTTSecs   metrics.HistogramVec
-	lcpEchoLossRatio metrics.GaugeVec
+	// These add up every login, for the same reason. `show l2tp echo` and
+	// `show l2tp health` answer for one.
+	lcpEchoRTTSecs   metrics.Histogram
+	lcpEchoLossRatio metrics.Histogram
 	bucketState      metrics.GaugeVec
 
 	// relayTotal is ze_l2tp_relay_total (relay_metrics.go).
@@ -47,15 +49,12 @@ type l2tpMetrics struct {
 	sessionLCPOpenedTotal metrics.CounterVec
 }
 
-// labelUsername is the Prometheus label carrying the subscriber login.
-const labelUsername = "username"
-
 // labelProxyLCP is the Prometheus label carrying what the LNS did with the
 // LAC's proxy LCP AVPs; its values are ppp.ProxyLCPOutcome's String forms.
 const labelProxyLCP = "proxy_lcp"
 
-// labelState is the Prometheus label carrying a session FSM state; its values
-// are L2TPSessionState's String forms.
+// labelState is the Prometheus label carrying a state; its values are the String
+// forms of L2TPSessionState, or of BucketState for ze_l2tp_bucket_state.
 const labelState = "state"
 
 var echoRTTBuckets = []float64{
@@ -64,6 +63,11 @@ var echoRTTBuckets = []float64{
 	0.1, 0.2, 0.5,
 	1.0, 2.0, 5.0,
 }
+
+// echoLossBuckets separates a clean line from a bad one. A histogram counts a
+// value equal to a bound under that bound, so 0 holds the buckets that lost no
+// echo at all.
+var echoLossBuckets = []float64{0, 0.01, 0.05, 0.1, 0.25, 0.5, 1}
 
 var l2tpMetricsPtr atomic.Pointer[l2tpMetrics]
 
@@ -144,15 +148,20 @@ func bindL2TPMetrics(reg metrics.Registry) *l2tpMetrics {
 		sessionRxPktsTotal:  reg.Counter("ze_l2tp_session_rx_packets_total", "Packets received on the pppN interfaces of all L2TP sessions."),
 		sessionTxPktsTotal:  reg.Counter("ze_l2tp_session_tx_packets_total", "Packets transmitted on the pppN interfaces of all L2TP sessions."),
 
-		lcpEchoRTTSecs:   reg.HistogramVec("ze_l2tp_lcp_echo_rtt_seconds", "LCP echo round-trip time in seconds.", echoRTTBuckets, []string{labelUsername}),
-		lcpEchoLossRatio: reg.GaugeVec("ze_l2tp_lcp_echo_loss_ratio", "Current 100s bucket echo loss ratio per login.", []string{labelUsername}),
-		bucketState:      reg.GaugeVec("ze_l2tp_bucket_state", "Current CQM bucket state per login (established=0, negotiating=1, down=2).", []string{labelUsername}),
+		lcpEchoRTTSecs:   reg.Histogram("ze_l2tp_lcp_echo_rtt_seconds", "Average LCP echo round-trip time of each finished 100s bucket, over all logins.", echoRTTBuckets),
+		lcpEchoLossRatio: reg.Histogram("ze_l2tp_lcp_echo_loss_ratio", "LCP echo loss ratio (0 to 1) of each finished 100s bucket, over all logins.", echoLossBuckets),
+		bucketState:      reg.GaugeVec("ze_l2tp_bucket_state", "Number of tracked logins by the state of their last finished 100s bucket (established, negotiating, down).", []string{labelState}),
 
 		relayTotal: bindRelayMetrics(reg),
 
 		sessionLCPOpenedTotal: reg.CounterVec("ze_l2tp_session_lcp_opened_total",
 			"Sessions whose LCP first reached Opened, by what the LNS did with the LAC's proxy LCP (proxy_lcp: none, accepted, renegotiated).",
 			[]string{labelProxyLCP}),
+	}
+	// Each state has a series from the start. Add keeps the counts of an observer
+	// that is already bound to this registry, where Set would clear them.
+	for state := BucketStateEstablished; state <= BucketStateDown; state++ {
+		m.bucketState.With(state.String()).Add(0)
 	}
 	l2tpMetricsPtr.Store(m)
 	return m

@@ -1,6 +1,6 @@
 // Design: docs/architecture/l2tp/l2tp-9-observer.md -- the echo loss of an unfinished bucket
 // Related: observer.go -- Observer, LoginSummaries and EchoState, which show the loss
-// Related: observer_metrics.go -- observeCQMBucket, the loss gauge of a finished bucket
+// Related: observer_metrics.go -- observeCQMBucket, the loss histogram of finished buckets
 // Related: reactor_kernel.go -- handleSessionUp, handleSessionParamsChanged and handleEchoUnsupported, which say when PPP sends echoes
 
 package l2tp
@@ -130,6 +130,25 @@ func (entry *lruEntry) echoesDue(now time.Time, interval time.Duration) uint64 {
 		}
 	}
 	return entry.echoesBefore + uint64(max(end.Sub(begin), 0)/interval)
+}
+
+// echoesDueAtClose answers the echoes that were due in the current bucket, which
+// has ended and is about to close. A bucket with an answer owes those of the whole
+// interval. One without an answer owes them only when the session that sends
+// echoes now was up before the bucket ended: PPP ends a session whose echoes stay
+// unanswered, so an older silent bucket is time in which the login had no session.
+// Its caller MUST hold Observer.mu.
+func (o *Observer) echoesDueAtClose(entry *lruEntry) uint64 {
+	if entry.current.EchoCount > 0 {
+		return o.expectedEchoesPerBucket
+	}
+	if entry.echoFrom.IsZero() {
+		return 0
+	}
+	if entry.echoFrom.Before(entry.current.Start.Add(BucketInterval)) {
+		return o.expectedEchoesPerBucket
+	}
+	return 0
 }
 
 // lossLocked answers the echo loss of the login's current bucket at now, or of

@@ -37,8 +37,8 @@ func TestObserverEchoLossDistinguishesUnknownAndMeasuredZero(t *testing.T) {
 				EchoInterval: interval,
 			})
 			birth := newObserverFixtureBirth(t)
-			require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth,
-				ObserverEventEchoRTT, time.Unix(1000, 0), 2*time.Millisecond), "alice"))
+			observer.observeEvent(generation, cqmAPIEvent(birth,
+				ObserverEventEchoRTT, time.Unix(1000, 0), 2*time.Millisecond), "alice")
 			state := observer.EchoState("alice")
 			require.NotNil(t, state)
 			require.Equal(t, test.interval, state.EchoInterval)

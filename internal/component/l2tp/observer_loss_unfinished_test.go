@@ -40,7 +40,7 @@ func newLossRig(t *testing.T) *lossRig {
 
 func (r *lossRig) event(birth subscriberid.L2TPBirth, kind ObserverEventType, login string, rtt time.Duration) {
 	r.t.Helper()
-	require.NoError(r.t, r.observer.observeEvent(r.generation, cqmAPIEvent(birth, kind, time.Now(), rtt), login))
+	r.observer.observeEvent(r.generation, cqmAPIEvent(birth, kind, time.Now(), rtt), login)
 }
 
 // up assigns an address to a new session of login, which sends echoes from
@@ -118,7 +118,7 @@ func TestEchoLossOfAnUnfinishedBucket(t *testing.T) {
 // first one that lasted its whole interval.
 //
 // VALIDATES: a new bucket counts its own echoes only, and a bucket read at its
-// end gives the loss the Prometheus gauge gets when it closes.
+// end gives the loss the Prometheus histogram gets when it closes.
 // PREVENTS: a loss that starts again at 100% every 100 seconds.
 func TestEchoLossAfterABucketCloses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

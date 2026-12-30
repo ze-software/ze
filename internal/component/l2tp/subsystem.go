@@ -519,16 +519,9 @@ func (s *Subsystem) onLateMetricsRegistry(gen uint64, reg metrics.Registry) {
 	s.lateMetrics = nil
 	binding := bindL2TPMetrics(reg)
 	subscriber.BindMetrics(reg)
-	var refusals []observerMetricRefusal
-	if s.observer != nil {
-		refusals = s.observer.attachMetrics(binding)
-	}
+	s.observer.attachMetrics(binding)
 	s.startStatsPollerLocked()
 	s.mu.Unlock()
-
-	for _, refusal := range refusals {
-		reportObserverMetricRefusal(refusal.birth, refusal.login, refusal.cause)
-	}
 }
 
 // stopKernelWorkersLocked releases every kernel worker's resources and reaps its

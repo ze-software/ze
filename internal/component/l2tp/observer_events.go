@@ -4,7 +4,6 @@
 package l2tp
 
 import (
-	"errors"
 	"time"
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
@@ -54,26 +53,26 @@ func validateObserverConfig(cfg observerConfig) error {
 // observeEvent admits the entire delivery under the existing state lock.
 // Callers MUST supply original generation and Birth; effects MUST remain inside
 // this admission so Stop or a foreign delivery cannot slip between them.
-func (o *Observer) observeEvent(generation l2tpevents.ObservationGeneration, ev ObserverEvent, login string) error {
+func (o *Observer) observeEvent(generation l2tpevents.ObservationGeneration, ev ObserverEvent, login string) {
 	if o == nil {
-		return nil
+		return
 	}
 	if !generation.IsValid() {
-		return nil
+		return
 	}
 	if !ev.Birth.IsValid() {
-		return nil
+		return
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.admission == observerUnspecified {
-		return nil
+		return
 	}
 	if o.admission == observerClosed {
-		return nil
+		return
 	}
 	if generation != o.generation {
-		return nil
+		return
 	}
 	ring := o.sessions[ev.Birth]
 	entry := o.logins[login]
@@ -82,16 +81,16 @@ func (o *Observer) observeEvent(generation l2tpevents.ObservationGeneration, ev 
 			// A full event pool can leave a useful selected quality contributor
 			// without a ring. Its first Down MUST still finish that same phase.
 			if ev.Type != ObserverEventSessionDown {
-				return nil
+				return
 			}
 			if entry == nil {
-				return nil
+				return
 			}
 			if entry.contributor != ev.Birth {
-				return nil
+				return
 			}
 			if entry.downConsumed {
-				return nil
+				return
 			}
 		}
 	}
@@ -101,46 +100,39 @@ func (o *Observer) observeEvent(generation l2tpevents.ObservationGeneration, ev 
 			o.releaseSessionLocked(ev.Birth)
 		}
 		if login == "" {
-			return nil
+			return
 		}
 		if entry != nil {
 			if entry.contributor != ev.Birth {
-				return nil
+				return
 			}
 			if entry.downConsumed {
-				return nil
+				return
 			}
 			o.promoteEntry(entry)
 		} else {
-			var err error
-			entry, err = o.touchLogin(login, ev.Timestamp, ev.Birth)
-			if errors.Is(err, errLoginUntracked) {
-				return nil
-			}
-			if err != nil {
-				return err
+			var tracked bool
+			if entry, tracked = o.touchLogin(login, ev.Timestamp, ev.Birth); !tracked {
+				return
 			}
 		}
 		entry.downConsumed = true
 		o.stopEchoesLocked(entry, ev.Timestamp)
 		entry.state = BucketStateDown
 		entry.current.State = BucketStateDown
-		return nil
+		return
 	}
 	o.recordEventLocked(ev)
 	if login == "" {
-		return nil
+		return
 	}
 	// Down was handled above; only assignment and echo change quality here.
 	//exhaustive:ignore
 	switch ev.Type {
 	case ObserverEventSessionIPAssigned:
-		entry, err := o.touchLogin(login, ev.Timestamp, ev.Birth)
-		if errors.Is(err, errLoginUntracked) {
-			return nil
-		}
-		if err != nil {
-			return err
+		entry, tracked := o.touchLogin(login, ev.Timestamp, ev.Birth)
+		if !tracked {
+			return
 		}
 		if entry.contributor != ev.Birth {
 			// This session sends no echo until its network phase completes
@@ -153,12 +145,9 @@ func (o *Observer) observeEvent(generation l2tpevents.ObservationGeneration, ev 
 		entry.state = BucketStateEstablished
 		entry.current.State = BucketStateEstablished
 	case ObserverEventEchoRTT:
-		entry, err := o.touchLogin(login, ev.Timestamp, ev.Birth)
-		if errors.Is(err, errLoginUntracked) {
-			return nil
-		}
-		if err != nil {
-			return err
+		entry, tracked := o.touchLogin(login, ev.Timestamp, ev.Birth)
+		if !tracked {
+			return
 		}
 		o.maybeCloseBucket(entry, ev.Timestamp)
 		entry.current.addEcho(ev.RTT)
@@ -170,7 +159,6 @@ func (o *Observer) observeEvent(generation l2tpevents.ObservationGeneration, ev 
 			}
 		}
 	}
-	return nil
 }
 
 // recordEventLocked requires Observer.mu and an already admitted operation.
@@ -217,14 +205,6 @@ func (o *Observer) recordDisconnect(generation l2tpevents.ObservationGeneration,
 	})
 }
 
-// receiveEvent reports a real metric admission failure after observeEvent
-// returned. Reporters MUST run without Observer.mu; custody MUST not call them.
-func (o *Observer) receiveEvent(generation l2tpevents.ObservationGeneration, ev ObserverEvent, login string) {
-	if err := o.observeEvent(generation, ev, login); err != nil {
-		reportObserverMetricRefusal(ev.Birth, login, err)
-	}
-}
-
 func (s *Subsystem) wireObserverSubscriptions(bus ze.EventBus) {
 	obs := s.observer
 	if obs == nil {
@@ -234,25 +214,25 @@ func (s *Subsystem) wireObserverSubscriptions(bus ze.EventBus) {
 		return
 	}
 	obs.addUnsub(l2tpevents.SessionUp.Subscribe(bus, func(p *l2tpevents.SessionUpPayload) {
-		obs.receiveEvent(p.Generation, ObserverEvent{
+		obs.observeEvent(p.Generation, ObserverEvent{
 			Birth: p.Birth, Timestamp: time.Now(), Type: ObserverEventSessionUp,
 			TunnelID: p.TunnelID, SessionID: p.SessionID,
 		}, "")
 	}))
 	obs.addUnsub(l2tpevents.SessionDown.Subscribe(bus, func(p *l2tpevents.SessionDownPayload) {
-		obs.receiveEvent(p.Generation, ObserverEvent{
+		obs.observeEvent(p.Generation, ObserverEvent{
 			Birth: p.Birth, Timestamp: time.Now(), Type: ObserverEventSessionDown,
 			TunnelID: p.TunnelID, SessionID: p.SessionID,
 		}, p.Username)
 	}))
 	obs.addUnsub(l2tpevents.SessionIPAssigned.Subscribe(bus, func(p *l2tpevents.SessionIPAssignedPayload) {
-		obs.receiveEvent(p.Generation, ObserverEvent{
+		obs.observeEvent(p.Generation, ObserverEvent{
 			Birth: p.Birth, Timestamp: time.Now(), Type: ObserverEventSessionIPAssigned,
 			TunnelID: p.TunnelID, SessionID: p.SessionID,
 		}, p.Username)
 	}))
 	obs.addUnsub(l2tpevents.EchoRTT.Subscribe(bus, func(p *l2tpevents.EchoRTTPayload) {
-		obs.receiveEvent(p.Generation, ObserverEvent{
+		obs.observeEvent(p.Generation, ObserverEvent{
 			Birth: p.Birth, Timestamp: time.Now(), Type: ObserverEventEchoRTT,
 			TunnelID: p.TunnelID, SessionID: p.SessionID, RTT: p.RTT,
 		}, p.Username)

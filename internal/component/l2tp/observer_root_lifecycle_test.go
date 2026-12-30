@@ -70,7 +70,7 @@ func TestObserverRootSharesOriginalScopeAndMintsNextRestart(t *testing.T) {
 	// A valid delayed delivery from the prior scope must not allocate a ring
 	// in the restarted native root, while its own original neighbor remains useful.
 	birth := cqmAPIBirth(t)
-	require.NoError(t, root.observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventSessionUp, time.Now(), 0), ""))
+	root.observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventSessionUp, time.Now(), 0), "")
 	require.Empty(t, root.observer.SessionSummaries())
 	cqmAPIEstablished(t, root.observer, root.observer.generation, birth, "alice", time.Now())
 	require.Len(t, root.observer.SessionEvents(birth), 3)

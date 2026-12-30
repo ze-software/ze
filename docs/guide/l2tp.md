@@ -2096,13 +2096,33 @@ stays in the totals, except for what it carried after the last reading.
 <!-- source: internal/component/l2tp/metrics.go -- bindL2TPMetrics, l2tpStatsPoller.poll -->
 <!-- test: internal/component/l2tp/metrics_sessions_test.go TestSessionMetricsNameNoCustomerAndStayBounded, TestSessionTrafficAddsUpAcrossSessions, TestSessionStateCountsSessions -->
 
-### CQM metrics (labels: username)
+### Echo quality
 
-| Metric | Type | Description |
-|--------|------|-------------|
-| `ze_l2tp_lcp_echo_rtt_seconds` | histogram | LCP echo round-trip time |
-| `ze_l2tp_lcp_echo_loss_ratio` | gauge | Current 100s bucket echo loss ratio |
-| `ze_l2tp_bucket_state` | gauge | CQM bucket state (established=0, negotiating=1, down=2) |
+These metrics add up all logins too, and need CQM to be enabled. They show
+whether lines go bad, not which ones. For the quality of each line, use
+`show l2tp health` and `show l2tp echo`.
+
+| Metric | Type | Labels | Description |
+|--------|------|--------|-------------|
+| `ze_l2tp_lcp_echo_rtt_seconds` | histogram | none | Average round-trip time of each finished 100-second bucket with an answered echo |
+| `ze_l2tp_lcp_echo_loss_ratio` | histogram | none | Echo loss of each finished 100-second bucket, from 0 (no loss) to 1 (no answer). The bounds are 0, 0.01, 0.05, 0.1, 0.25, 0.5 and 1 |
+| `ze_l2tp_bucket_state` | gauge | `state` | Logins by the state of their last finished bucket: `established`, `negotiating` or `down` |
+
+This query gives the share of buckets that lost more than 5% of their echoes in
+the last hour:
+
+```promql
+1 - sum(increase(ze_l2tp_lcp_echo_loss_ratio_bucket{le="0.05"}[1h]))
+  / sum(increase(ze_l2tp_lcp_echo_loss_ratio_count[1h]))
+```
+
+Only an answered echo finishes a bucket. A line that goes silent therefore adds
+nothing until it answers again, and a login that went away stays in its last state
+until newer logins take its place. When a login comes back, the time it had no
+session is not counted as loss.
+<!-- source: internal/component/l2tp/observer_metrics.go -- observeCQMBucket, addBucketState -->
+<!-- source: internal/component/l2tp/observer_loss.go -- echoesDueAtClose -->
+<!-- test: internal/component/l2tp/metrics_quality_test.go TestQualityMetricsNameNoLoginAndStayBounded, TestLossHistogramLeavesOutTheTimeWithoutASession, TestBucketStateCountsTrackedLogins -->
 
 ### Relay counter (labels: kind, outcome)
 

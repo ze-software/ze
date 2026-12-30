@@ -46,9 +46,9 @@ func cqmAPIEvent(birth subscriberid.L2TPBirth, kind ObserverEventType, at time.T
 
 func cqmAPIEstablished(t *testing.T, observer *Observer, generation l2tpevents.ObservationGeneration, birth subscriberid.L2TPBirth, login string, at time.Time) {
 	t.Helper()
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventSessionUp, at, 0), ""))
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventSessionIPAssigned, at, 0), login))
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventEchoRTT, at, 11*time.Millisecond), login))
+	observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventSessionUp, at, 0), "")
+	observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventSessionIPAssigned, at, 0), login)
+	observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventEchoRTT, at, 11*time.Millisecond), login)
 }
 
 // MUTATION: accepting absent construction scope creates an observer that cannot
@@ -101,13 +101,13 @@ func TestObserverForeignGenerationHasNoEffectOnUsefulOriginal(t *testing.T) {
 	beforeEvents, beforeLogins := observer.SessionEvents(birth), observer.LoginSummaries()
 	beforeEcho := observer.EchoState("alice")
 	for _, kind := range []ObserverEventType{ObserverEventSessionUp, ObserverEventSessionIPAssigned, ObserverEventEchoRTT, ObserverEventSessionDown} {
-		require.NoError(t, observer.observeEvent(foreign, cqmAPIEvent(birth, kind, at.Add(BucketInterval), 97*time.Millisecond), "alice"))
+		observer.observeEvent(foreign, cqmAPIEvent(birth, kind, at.Add(BucketInterval), 97*time.Millisecond), "alice")
 	}
 	require.Equal(t, beforeEvents, observer.SessionEvents(birth))
 	require.Equal(t, beforeLogins, observer.LoginSummaries())
 	require.Equal(t, beforeEcho, observer.EchoState("alice"))
 	require.Empty(t, observer.LoginSamples("alice"))
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventEchoRTT, at.Add(BucketInterval), 13*time.Millisecond), "alice"))
+	observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventEchoRTT, at.Add(BucketInterval), 13*time.Millisecond), "alice")
 	require.Len(t, observer.LoginSamples("alice"), 1, "the original scope still finalizes a useful bucket")
 }
 
@@ -212,17 +212,17 @@ func TestObserverRetainedSealKeepsKnownHistoryAndRinglessSelectedDown(t *testing
 	observer.RetainKnownSessions()
 	before := observer.SessionSummaries()
 	for _, kind := range []ObserverEventType{ObserverEventSessionUp, ObserverEventSessionIPAssigned, ObserverEventEchoRTT, ObserverEventSessionDown} {
-		require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(foreign, kind, at, time.Second), "mallory"))
+		observer.observeEvent(generation, cqmAPIEvent(foreign, kind, at, time.Second), "mallory")
 	}
 	require.Equal(t, before, observer.SessionSummaries())
 	require.Nil(t, observer.EchoState("mallory"))
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(known, ObserverEventEchoRTT, at, 17*time.Millisecond), "blocker"))
+	observer.observeEvent(generation, cqmAPIEvent(known, ObserverEventEchoRTT, at, 17*time.Millisecond), "blocker")
 	require.Len(t, observer.SessionEvents(known), 4)
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(selected, ObserverEventSessionDown, at, 0), "alice"))
+	observer.observeEvent(generation, cqmAPIEvent(selected, ObserverEventSessionDown, at, 0), "alice")
 	require.Equal(t, "down", observer.EchoState("alice").BucketState)
 	require.Nil(t, observer.SessionEvents(selected), "the ringless exception cannot allocate")
 	beforeLogins := observer.LoginSummaries()
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(selected, ObserverEventSessionDown, at, 0), "alice"))
+	observer.observeEvent(generation, cqmAPIEvent(selected, ObserverEventSessionDown, at, 0), "alice")
 	require.Equal(t, beforeLogins, observer.LoginSummaries())
 }
 
@@ -316,7 +316,7 @@ func TestObserverStopClosesActualServerCopiedCallback(t *testing.T) {
 		t.Fatal("copied callback did not return")
 	}
 	require.NoError(t, <-deliveryErrors)
-	require.NoError(t, observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventSessionDown, time.Now(), 0), "alice"))
+	observer.observeEvent(generation, cqmAPIEvent(birth, ObserverEventSessionDown, time.Now(), 0), "alice")
 	require.Equal(t, beforeEvents, observer.SessionEvents(birth))
 	require.Equal(t, beforeLogins, observer.LoginSummaries())
 	require.Equal(t, beforeSamples, observer.LoginSamples("alice"))

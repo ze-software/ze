@@ -6,7 +6,6 @@
 package l2tp
 
 import (
-	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -187,18 +186,8 @@ type lruEntry struct {
 	echoesBefore uint64
 	echoesLate   bool
 	echoRefused  bool
-	series       cqmSeriesLease
-	metrics      *l2tpMetrics
 	prev         *lruEntry
 	next         *lruEntry
-}
-
-// observerMetricRefusal records a login whose CQM series lease could not be
-// retained during late metric attachment, reported after locks are released.
-type observerMetricRefusal struct {
-	birth subscriberid.L2TPBirth
-	login string
-	cause error
 }
 
 // Observer manages per-session event rings and per-login CQM sample
@@ -212,7 +201,9 @@ type Observer struct {
 	sessions   map[subscriberid.L2TPBirth]*eventRing
 	generation l2tpevents.ObservationGeneration
 	admission  observerAdmission
-	metrics    *l2tpMetrics
+	// metrics is the binding of the registry this observer publishes into, nil
+	// until there is one. It is never replaced by another.
+	metrics *l2tpMetrics
 
 	logins  map[string]*lruEntry
 	lruHead *lruEntry
@@ -435,8 +426,8 @@ func (o *Observer) RetainKnownSessions() {
 }
 
 // Stop closes admission before unsubscribe so copied callbacks are revoked.
-// The owner MUST call it after its final root retires; readers MUST retain
-// their immutable history while actual native series leases are released once.
+// The owner MUST call it after its final root retires. Readers keep the history,
+// and the state gauge stops counting this observer's logins.
 func (o *Observer) Stop() {
 	if o == nil {
 		return
@@ -452,7 +443,7 @@ func (o *Observer) Stop() {
 	// No echo is counted from here on, so none is due either.
 	stopped := time.Now()
 	for _, entry := range o.logins {
-		entry.series.Release()
+		o.metrics.addBucketState(entry.ring, -1)
 		o.stopEchoesLocked(entry, stopped)
 	}
 	o.mu.Unlock()
@@ -462,63 +453,39 @@ func (o *Observer) Stop() {
 }
 
 // attachMetrics binds a late-arriving metrics registry to an observer that
-// started before any registry existed. It never replaces an existing binding
-// (preserving original physical registration custody) and is a no-op once
-// admission has sealed. Already-tracked logins retain their series leases on m;
-// any login whose retention fails keeps its CQM history without publishing
-// unleased samples, and its refusal is returned for reporting outside locks.
-func (o *Observer) attachMetrics(m *l2tpMetrics) []observerMetricRefusal {
+// started before any registry existed, and counts the logins that finished a
+// bucket by then. It never replaces an existing binding, because an observer
+// publishes only into the registry it was bound to, and it does nothing once
+// admission has sealed.
+func (o *Observer) attachMetrics(m *l2tpMetrics) {
 	if o == nil {
-		return nil
+		return
 	}
 	if m == nil {
-		return nil
+		return
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.metrics != nil {
-		return nil
+		return
 	}
 	if o.admission != observerOpen {
-		return nil
+		return
 	}
 	o.metrics = m
-	var refusals []observerMetricRefusal
-	for login, entry := range o.logins {
-		lease, err := m.retainCQMSeries(login)
-		if err != nil {
-			refusals = append(refusals, observerMetricRefusal{
-				birth: entry.contributor, login: login, cause: err,
-			})
-			continue
-		}
-		entry.series = lease
-		entry.metrics = m
+	for _, entry := range o.logins {
+		m.addBucketState(entry.ring, 1)
 	}
-	return refusals
 }
 
-// errLoginUntracked is touchLogin's answer when no sample ring is free and no
-// tracked login can be evicted for one. The event then carries no quality
-// history for that login. It is a bound reached, not a failure: callers MUST
-// drop the event and return nil for it.
-var errLoginUntracked = errors.New("l2tp observer: no sample ring for the login")
-
-// touchLogin answers the tracked entry for login, creating it when a ring is
-// available. It answers errLoginUntracked when none is.
-func (o *Observer) touchLogin(login string, now time.Time, birth subscriberid.L2TPBirth) (*lruEntry, error) {
+// touchLogin answers the tracked entry for login, creating it when it can have a
+// sample ring: a free one, or that of the least recently used login. It answers
+// false when there is neither. That is a bound reached, not a failure: callers
+// MUST then drop the event, which carries no quality history for that login.
+func (o *Observer) touchLogin(login string, now time.Time, birth subscriberid.L2TPBirth) (*lruEntry, bool) {
 	if entry := o.logins[login]; entry != nil {
 		o.promoteEntry(entry)
-		return entry, nil
-	}
-	if len(o.samplePool.free) == 0 && o.lruTail == nil {
-		return nil, errLoginUntracked
-	}
-	// Retain every original physical series before evicting useful history.
-	// A refusal MUST leave that history intact; partial custody MUST be released.
-	series, err := o.metrics.retainCQMSeries(login)
-	if err != nil {
-		return nil, err
+		return entry, true
 	}
 	ring := o.samplePool.acquire()
 	if ring == nil {
@@ -526,17 +493,15 @@ func (o *Observer) touchLogin(login string, now time.Time, birth subscriberid.L2
 		ring = o.samplePool.acquire()
 	}
 	if ring == nil {
-		series.Release()
-		return nil, errLoginUntracked
+		return nil, false
 	}
 	entry := &lruEntry{
-		login: login, ring: ring, state: BucketStateNegotiating,
-		contributor: birth, series: series, metrics: o.metrics,
+		login: login, ring: ring, state: BucketStateNegotiating, contributor: birth,
 		current: CQMBucket{Start: now, State: BucketStateNegotiating},
 	}
 	o.logins[login] = entry
 	o.promoteEntry(entry)
-	return entry, nil
+	return entry, true
 }
 
 func (o *Observer) maybeCloseBucket(entry *lruEntry, now time.Time) {
@@ -550,8 +515,10 @@ func (o *Observer) maybeCloseBucket(entry *lruEntry, now time.Time) {
 	// buckets would just overwrite each other in the ring anyway.
 	ringCap := len(entry.ring.buckets) + 1
 	for i := 0; now.Sub(entry.current.Start) >= BucketInterval && i < ringCap; i++ {
-		entry.metrics.observeCQMBucket(entry.login, entry.current, o.expectedEchoesPerBucket)
+		o.metrics.observeCQMBucket(entry.current, o.echoesDueAtClose(entry))
+		o.metrics.addBucketState(entry.ring, -1)
 		entry.ring.append(entry.current)
+		o.metrics.addBucketState(entry.ring, 1)
 		entry.current = CQMBucket{
 			Start: entry.current.Start.Add(BucketInterval),
 			State: entry.state,
@@ -572,7 +539,7 @@ func (o *Observer) evictLRU() {
 	}
 	o.removeEntry(victim)
 	delete(o.logins, victim.login)
-	victim.series.Release()
+	o.metrics.addBucketState(victim.ring, -1)
 	o.samplePool.release(victim.ring)
 }
 

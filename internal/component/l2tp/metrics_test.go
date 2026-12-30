@@ -62,14 +62,13 @@ func TestObserveCQMBucket(t *testing.T) {
 		MaxRTT:    50 * time.Millisecond,
 		SumRTT:    200 * time.Millisecond,
 	}
-	lease, err := m.retainCQMSeries("user1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lease.Release()
-	m.observeCQMBucket("user1", bucket, 100)
+	m.observeCQMBucket(bucket, 100)
 
-	m.bucketState.With("user1") // should not panic
+	scraped := cqmAPIScrape(t, reg)
+	require.Contains(t, scraped, "ze_l2tp_lcp_echo_rtt_seconds_sum 0.02\n", "the average round-trip time of the bucket")
+	require.Contains(t, scraped, "ze_l2tp_lcp_echo_rtt_seconds_count 1\n")
+	require.Contains(t, scraped, "ze_l2tp_lcp_echo_loss_ratio_sum 0.9\n")
+	require.Contains(t, scraped, "ze_l2tp_lcp_echo_loss_ratio_count 1\n")
 }
 
 func TestObserveCQMBucket_NilMetrics(t *testing.T) {
@@ -78,28 +77,7 @@ func TestObserveCQMBucket_NilMetrics(t *testing.T) {
 	defer l2tpMetricsPtr.Store(old)
 
 	var m *l2tpMetrics
-	m.observeCQMBucket("user1", CQMBucket{EchoCount: 1, SumRTT: time.Millisecond}, 100)
-}
-
-func TestDeleteLoginMetrics(t *testing.T) {
-	reg := metrics.NewPrometheusRegistry()
-	bindL2TPMetrics(reg)
-	defer l2tpMetricsPtr.Store(nil)
-
-	m := l2tpMetricsPtr.Load()
-	lease, err := m.retainCQMSeries("user1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.lcpEchoLossRatio.With("user1").Set(0.05)
-	m.bucketState.With("user1").Set(0)
-
-	lease.Release()
-	// Verify deletion succeeded (no-op on missing is fine).
-	ok := m.lcpEchoLossRatio.Delete("user1")
-	if ok {
-		t.Error("expected series already deleted")
-	}
+	m.observeCQMBucket(CQMBucket{EchoCount: 1, SumRTT: time.Millisecond}, 100)
 }
 
 func TestStatsPoller_CounterDeltas(t *testing.T) {
@@ -216,8 +194,8 @@ func TestSubsystemMetricsBindWhenRegistryArrivesAfterStart(t *testing.T) {
 	sub.mu.Unlock()
 	require.NotNil(t, obs)
 
-	// Track one CQM login before the registry arrives to prove late attach
-	// retains its series leases too.
+	// Track one CQM login before the registry arrives to prove that it
+	// publishes after the late attach too.
 	preBirth := cqmAPIBirth(t)
 	at := time.Unix(2000, 0)
 	cqmAPIEstablished(t, obs, obs.generation, preBirth, "pre-reg", at)
@@ -238,21 +216,21 @@ func TestSubsystemMetricsBindWhenRegistryArrivesAfterStart(t *testing.T) {
 	// Both pre-existing and newly admitted CQM logins publish into reg.
 	postBirth := cqmAPIBirth(t)
 	cqmAPIEstablished(t, obs, obs.generation, postBirth, "post-reg", at)
-	require.NoError(t, obs.observeEvent(obs.generation, cqmAPIEvent(preBirth, ObserverEventEchoRTT, at.Add(BucketInterval), 11*time.Millisecond), "pre-reg"))
-	require.NoError(t, obs.observeEvent(obs.generation, cqmAPIEvent(postBirth, ObserverEventEchoRTT, at.Add(BucketInterval), 19*time.Millisecond), "post-reg"))
+	obs.observeEvent(obs.generation, cqmAPIEvent(preBirth, ObserverEventEchoRTT, at.Add(BucketInterval), 11*time.Millisecond), "pre-reg")
+	require.Contains(t, cqmAPIScrape(t, reg), "ze_l2tp_lcp_echo_rtt_seconds_count 1\n", "the login tracked before the registry publishes")
+	obs.observeEvent(obs.generation, cqmAPIEvent(postBirth, ObserverEventEchoRTT, at.Add(BucketInterval), 19*time.Millisecond), "post-reg")
+	require.Contains(t, cqmAPIScrape(t, reg), "ze_l2tp_lcp_echo_rtt_seconds_count 2\n", "the login tracked after it publishes too")
+	requireBucketStates(t, reg, 2, 0, 0)
 
-	scraped := cqmAPIScrape(t, reg)
-	require.Contains(t, scraped, `ze_l2tp_lcp_echo_rtt_seconds_count{username="pre-reg"} 1`+"\n")
-	require.Contains(t, scraped, `ze_l2tp_lcp_echo_rtt_seconds_count{username="post-reg"} 1`+"\n")
-
-	// Stop cleans up the poller and releases CQM series leases cleanly.
+	// Stop cleans up the poller and stops counting the logins.
 	require.NoError(t, sub.Stop(ctx))
 	sub.mu.Lock()
 	require.Nil(t, sub.statsPoller)
 	sub.mu.Unlock()
+	requireBucketStates(t, reg, 0, 0, 0)
 	afterStop := cqmAPIScrape(t, reg)
-	require.NotContains(t, afterStop, `username="pre-reg"`)
-	require.NotContains(t, afterStop, `username="post-reg"`)
+	require.NotContains(t, afterStop, "pre-reg")
+	require.NotContains(t, afterStop, "post-reg")
 }
 
 // TestSubsystemStopBeforeLateMetricsRegistryStartsNoPoller proves stopping a
