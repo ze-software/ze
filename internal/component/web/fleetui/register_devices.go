@@ -34,7 +34,11 @@ const (
 	fieldLastSeen = "last-seen"
 	fieldModel    = "model"
 	fieldAlarms   = "alarms"
+	fieldHealth   = "health"
 )
+
+// healthFilterValues lists the closed set of last-reported health filter values.
+var healthFilterValues = []string{enumKeyHealthy, enumKeyDegraded, enumKeyDown, enumKeyUnknown}
 
 // The names of the device flags a has: term takes.
 const (
@@ -137,6 +141,7 @@ func registerDeviceFields() {
 
 		return model
 	}).reading(deviceFromInventory))
+	deviceFilters.MustRegisterField(TextField(fieldHealth, healthFilterValues, deviceHealthKey).reading(deviceFromInventory))
 
 	deviceFilters.mustRegisterFlagReading(flagAlarm, deviceFromAlarms, func(view *DeviceView) bool { return view.alarms() > 0 })
 	deviceFilters.mustRegisterFlagReading(flagTask, deviceFromTasks, (*DeviceView).busy)
@@ -213,6 +218,17 @@ func deviceName(view *DeviceView) string {
 // deviceStateKey answers the key of the device's display state.
 func deviceStateKey(view *DeviceView) string {
 	return view.State.Key()
+}
+
+// deviceHealthKey answers the key of the device's overall last-reported
+// health, or "unknown" when unreported or carrying an unrecognized component state.
+func deviceHealthKey(view *DeviceView) string {
+	health := DeviceLastHealth(&view.Device)
+	if health == HealthStateUnspecified {
+		return enumKeyUnknown
+	}
+
+	return health.Key()
 }
 
 // deviceVersion answers the software version the device reported, for a filter,

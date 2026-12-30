@@ -101,7 +101,7 @@ press **Search** (or Enter), or pick a term from **State**, **Label** or
 - A bare word such as `lon` matches device names and label values.
 - `field:value`, `field:a,b`, `field:!value` and `field:>n` / `field:<n` narrow on
   `name`, `state`, `version`, `config`, `group`, `cpu`, `memory`, `uptime`,
-  `last-seen` or `model`.
+  `last-seen`, `model` or `health`.
 - `label:key=value` (or `key:value` for any label key in use) matches a label, and
   `has:alarm` / `has:task` matches open alarms or running tasks.
 
@@ -200,13 +200,30 @@ gave no answer) display why the hub cannot chart them without sending a history
 query. When the hub answers that it is busy with other history queries, the card
 states that it is asking again in the hub's retry delay (`10` seconds on a live
 hub) and retries automatically until drawn.
+
+On the estate and group **Devices** card, every display-state count (`Healthy`,
+`Degraded`, `Down`, `Offline`, `Diverged`, `Unknown`) links to `state:<value>`.
+When an `Offline` or `Diverged` device last reported `Degraded` or `Down`
+overall health — shifting the display-state segment below what `show fleet
+health` counts — a line below the legend reads **Last reported degraded: N**
+linking to `health:degraded` and/or **Last reported down: N** linking to
+`health:down` so every figure on the card equals the rows behind its link. On an
+`Offline` or `Diverged` device's dashboard, **Quick info** adds **Last reported
+health** (`Degraded` or `Down`) directly after **State**. When the
+inventory-health part is absent or fails, each of those lines shows the part's
+state rather than `0` or nothing, and each failing card on a dashboard shows its
+failure and **Retry this card** alone while the rest of the dashboard still
+renders.
 <!-- source: internal/component/web/fleetui/history/history.go -- Part.SetSeries, setSeriesSpan, formatSetSeriesCommand, wrapBusyError -->
 <!-- source: internal/component/web/fleetui/source_errors.go -- ErrHistoryBusy, HistoryBusyRetryError -->
 <!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardChartCard, setChartInfo, chartNodeRefusal, chartAnswer, chartBusy, chartBusyRetrySeconds, chartRefreshSeconds, metricHasMaximum, chartSamplingOff -->
 <!-- source: internal/component/web/fleetui/handler_dashboard.go -- requestSampleInterval -->
-<!-- source: internal/component/web/fleetui/handler_dashboard_cards.go -- estateFigures, peersUpFigure, busiestCardView -->
-<!-- source: internal/component/web/fleetui/handler_dashboard_device.go -- markDeviceSampleAge -->
-<!-- source: internal/component/web/fleetui/summary.go -- SampleAge, sampleAgeText, OldReadings, PeerOldReadings -->
+<!-- source: internal/component/web/fleetui/handler_dashboard_cards.go -- devicesCardView, devicesHealthNotes, estateFigures, peersUpFigure, busiestCardView -->
+<!-- source: internal/component/web/fleetui/handler_dashboard_device.go -- quickInfoView, markDeviceSampleAge -->
+<!-- source: internal/component/web/fleetui/register_devices.go -- fieldHealth, deviceHealthKey -->
+<!-- source: internal/component/web/fleetui/state.go -- DeviceLastHealth, HealthState.Key, ParseHealthState -->
+<!-- source: internal/component/web/fleetui/summary.go -- LastHealthCount, SampleAge, sampleAgeText, OldReadings, PeerOldReadings -->
+<!-- source: internal/component/web/fleetui/component_donut.templ -- Donut, donutNoteLine -->
 <!-- source: internal/component/web/fleetui/page_dashboard.templ -- dashboardBusiest, DashboardBusyView -->
 <!-- source: internal/component/web/fleetui/component_card.templ -- ChartCard, ChartCardView -->
 <!-- source: internal/component/web/fleetui/component_gallery.go -- galleryCharts -->
@@ -214,7 +231,8 @@ hub) and retries automatically until drawn.
 <!-- source: internal/component/web/fleetui/sample/source.go -- estate.SetSeries -->
 <!-- source: internal/component/web/fleetui/sample/history.go -- reported, sampleHistoryBusyError -->
 <!-- test: internal/component/web/fleetui/history/history_test.go TestHistoryPartSelectsASet, TestHistoryPartEndsASetAtAWholeSlot, TestHistoryPartShowsABusyHub -->
-<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr, TestDashboardEstatePageRendersEveryCard, TestLatestFigureShowsItsAge, TestChartWithoutSamplesNamesTheSetting -->
+<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr, TestDashboardEstatePageRendersEveryCard, TestLatestFigureShowsItsAge, TestChartWithoutSamplesNamesTheSetting, TestDevicesCardCountsDegraded, TestDashboardDonutCountsEqualTheirRows, TestDashboardFailingCardKeepsThePage -->
+<!-- test: cmd/ze/hub/fleet_ui_health_test.go TestDevicesCardAgreesWithFleetHealth -->
 <!-- test: internal/component/web/fleetui/sample/estate_test.go TestSampleHistoryHoldsALoneSample, TestSampleHistoryBusyOnceOnVersion139 -->
 <!-- test: test/web/fleet-dashboard-history.wb -->
 <!-- test: test/web/fleet-dashboard-charts.wb -->

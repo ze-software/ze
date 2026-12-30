@@ -46,6 +46,7 @@ var wantFieldParts = map[string]partTerms{
 	"last-seen": {wantNoPart, []string{"last-seen:>1h", "last-seen:<1h"}},
 	"version":   {wantInventory, []string{"version:1.4.2", "version:!1.4.2", "version:1.4.1,1.4.2", "version:!1.4.1,1.4.2"}},
 	"model":     {wantInventory, []string{"model:x", "model:!x"}},
+	"health":    {wantInventory, []string{"health:degraded", "health:!degraded", "health:degraded,down", "health:!degraded,down"}},
 	"group":     {wantAssignments, []string{"group:edge", "group:!edge", "group:core,edge"}},
 	"cpu":       {wantSamples, []string{"cpu:>80", "cpu:<80", "cpu:80"}},
 	"memory":    {wantSamples, []string{"memory:>80", "memory:<80"}},

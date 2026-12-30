@@ -27,6 +27,10 @@ const (
 	enumKeySucceeded    = "succeeded"
 	enumKeyOffline      = "offline"
 	enumKeyWarning      = "warning"
+	enumKeyHealthy      = "healthy"
+	enumKeyDegraded     = "degraded"
+	enumKeyDown         = "down"
+	enumKeyUnknown      = "unknown"
 	enumWordFailed      = "Failed"
 	enumWordDown        = "Down"
 	enumWordDegraded    = "Degraded"
@@ -86,7 +90,7 @@ const (
 
 var (
 	displayStateWords = []string{enumWordUnspecified, "Offline", "Diverged", enumWordDown, enumWordDegraded, "Healthy", "Unknown"}
-	displayStateKeys  = []string{enumKeyUnspecified, enumKeyOffline, "diverged", "down", "degraded", "healthy", "unknown"}
+	displayStateKeys  = []string{enumKeyUnspecified, enumKeyOffline, "diverged", enumKeyDown, enumKeyDegraded, enumKeyHealthy, enumKeyUnknown}
 	// displayStateSeverities ranks the states for sorting, the worst highest:
 	// down, offline, diverged, degraded, unknown, healthy. It follows the
 	// alarm severities: a component down and a device offline are critical,
@@ -130,17 +134,10 @@ func DisplayStates() []DisplayState {
 	}
 }
 
-// DeviceDisplayState derives the display state of a device from its facts, in
-// the order of precedence the fleet interface fixes: offline, diverged, down,
-// degraded, then healthy or unknown.
-func DeviceDisplayState(device *Device) DisplayState {
-	if !device.Connection.Connected {
-		return DisplayStateOffline
-	}
-	if device.Config.State == ConfigStateDiverged {
-		return DisplayStateDiverged
-	}
-
+// DeviceLastHealth derives the overall last-reported health of a device from
+// its latest health report, independent of its connection or configuration
+// divergence.
+func DeviceLastHealth(device *Device) HealthState {
 	var down, degraded, unjudged bool
 	for _, component := range device.Health {
 		switch component.State {
@@ -160,19 +157,44 @@ func DeviceDisplayState(device *Device) DisplayState {
 	}
 
 	if down {
-		return DisplayStateDown
+		return HealthStateDown
 	}
 	if degraded {
-		return DisplayStateDegraded
+		return HealthStateDegraded
 	}
 	if !device.HealthReported {
-		return DisplayStateUnknown
+		return HealthStateUnspecified
 	}
 	if unjudged {
-		return DisplayStateUnknown
+		return HealthStateUnspecified
 	}
 
-	return DisplayStateHealthy
+	return HealthStateHealthy
+}
+
+// DeviceDisplayState derives the display state of a device from its facts, in
+// the order of precedence the fleet interface fixes: offline, diverged, down,
+// degraded, then healthy or unknown.
+func DeviceDisplayState(device *Device) DisplayState {
+	if !device.Connection.Connected {
+		return DisplayStateOffline
+	}
+	if device.Config.State == ConfigStateDiverged {
+		return DisplayStateDiverged
+	}
+
+	switch DeviceLastHealth(device) {
+	case HealthStateDown:
+		return DisplayStateDown
+	case HealthStateDegraded:
+		return DisplayStateDegraded
+	case HealthStateHealthy:
+		return DisplayStateHealthy
+	case HealthStateUnspecified:
+		return DisplayStateUnknown
+	default:
+		return DisplayStateUnknown
+	}
 }
 
 // HealthState is what one health component reports. The zero value is not a
@@ -190,11 +212,24 @@ const (
 	HealthStateDown
 )
 
-var healthStateWords = []string{enumWordUnspecified, "Healthy", enumWordDegraded, enumWordDown}
+var (
+	healthStateWords = []string{enumWordUnspecified, "Healthy", enumWordDegraded, enumWordDown}
+	healthStateKeys  = []string{enumKeyUnspecified, enumKeyHealthy, enumKeyDegraded, enumKeyDown}
+)
 
 // String answers the word a page shows for the component's state.
 func (state HealthState) String() string {
 	return enumText(healthStateWords, state)
+}
+
+// Key answers the state's name in a filter term.
+func (state HealthState) Key() string {
+	return enumText(healthStateKeys, state)
+}
+
+// ParseHealthState answers the health state a filter term names, or false.
+func ParseHealthState(key string) (HealthState, bool) {
+	return enumParse[HealthState](healthStateKeys, key)
 }
 
 // ConfigState is where a device's configuration stands against the hub's

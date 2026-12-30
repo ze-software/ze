@@ -71,8 +71,15 @@ func devicesCardView(scope *dashboardScope, frame CardView) DonutCardView {
 	counts := CountByState(scope.views)
 	unread := deviceFromInventory.missingIn(scope.snapshot, scope.views)
 
+	var segDegraded, segDown int
 	segments := make([]DonutSegmentView, 0, len(counts))
 	for _, count := range counts {
+		if count.State == DisplayStateDegraded {
+			segDegraded = count.Count
+		}
+		if count.State == DisplayStateDown {
+			segDown = count.Count
+		}
 		segment := DonutSegmentView{
 			Word:  count.State.String(),
 			Href:  scope.devicesWith(fieldState, false, count.State.Key()),
@@ -87,9 +94,44 @@ func devicesCardView(scope *dashboardScope, frame CardView) DonutCardView {
 		segments = append(segments, segment)
 	}
 
+	notes := devicesHealthNotes(scope, unread, segDegraded, segDown)
 	frame.TitleHref = scope.tab(dashTabDevices, "").String()
 
-	return DonutCardView{Card: frame, Donuts: []DonutView{{Icon: iconDevice, Total: OwnNumber(DonutTotal(segments)), Segments: segments}}}
+	return DonutCardView{Card: frame, Donuts: []DonutView{{
+		Icon: iconDevice, Total: OwnNumber(DonutTotal(segments)), Segments: segments, Notes: notes,
+	}}}
+}
+
+// devicesHealthNotes answers the last-reported degraded and down lines below
+// the Devices legend when an offline or diverged device shifts either count
+// away from its display-state segment, or holding the inventory-health part
+// state while that part gave no answer.
+func devicesHealthNotes(scope *dashboardScope, unread *Shown, segDegraded, segDown int) []DonutNoteView {
+	if unread != nil {
+		missing := ShownNumber{state: *unread}
+		return []DonutNoteView{
+			{Word: "Last reported degraded", Count: missing},
+			{Word: "Last reported down", Count: missing},
+		}
+	}
+
+	var notes []DonutNoteView
+	if last := LastHealthCount(scope.views, HealthStateDegraded); last != segDegraded {
+		notes = append(notes, DonutNoteView{
+			Word:  "Last reported degraded",
+			Href:  scope.devicesWith(fieldHealth, false, HealthStateDegraded.Key()),
+			Count: OwnNumber(last),
+		})
+	}
+	if last := LastHealthCount(scope.views, HealthStateDown); last != segDown {
+		notes = append(notes, DonutNoteView{
+			Word:  "Last reported down",
+			Href:  scope.devicesWith(fieldHealth, false, HealthStateDown.Key()),
+			Count: OwnNumber(last),
+		})
+	}
+
+	return notes
 }
 
 // displayStateInfo answers what the information mark of a display state

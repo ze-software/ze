@@ -61,6 +61,19 @@ func CountByState(views []DeviceView) []StateCount {
 	return counts
 }
 
+// LastHealthCount counts how many devices in views last reported health as
+// state overall (independent of connection or configuration divergence).
+func LastHealthCount(views []DeviceView, state HealthState) int {
+	count := 0
+	for index := range views {
+		if DeviceLastHealth(&views[index].Device) == state {
+			count++
+		}
+	}
+
+	return count
+}
+
 // ConfigCount is how many devices are in one configuration state.
 type ConfigCount struct {
 	State ConfigState

@@ -64,6 +64,8 @@ func dashboardQuickInfoCard(_ context.Context, _ *PageRequest, scope *dashboardS
 	return QuickInfo(quickInfoView(scope, frame)), nil
 }
 
+const devicesWordLastReportedHealth = "Last reported health"
+
 // quickInfoView answers the Quick info card: the device's identity, state,
 // software, configuration and reachability, each identifier with a copy
 // control. An identity value the device has not reported says so, and one nobody
@@ -91,19 +93,31 @@ func quickInfoView(scope *dashboardScope, frame CardView) QuickInfoView {
 	inventory := &facts.Inventory
 	frame.TitleHref = scope.tab(tabDeviceSystem, "").String()
 
-	return QuickInfoView{Card: frame, Items: []ValueView{
-		{Label: devicesWordName, Text: Own(facts.Name), Mono: true, Copy: true},
-		{Label: devicesWordState, Status: DisplayStatus(device.State)},
-		{Label: devicesWordLabels, Text: Own(""), Tags: labels},
-		{Label: devicesWordModel, Text: inventory.Model.Shown(ownText)},
-		{Label: devicesWordSerial, Text: inventory.Serial.Shown(ownText), Mono: true, Copy: true},
-		{Label: devicesWordSoftware, Text: inventory.SoftwareVersion.Shown(ownText), Mono: true},
-		{Label: devicesWordUptime, Text: device.uptimeShown(durationWords)},
-		{Label: wordConfigTitle, Status: device.configStatus()},
-		{Label: "Configuration version", Text: Own(facts.Config.HubVersion), Mono: true, Copy: true},
-		{Label: devicesWordLastSeen, Text: Own(seen)},
-		{Label: devicesWordAddress, Text: inventory.ManagementAddr.Shown(devicesAddress), Mono: true, Copy: true},
-	}}
+	items := make([]ValueView, 0, 12)
+	items = append(items,
+		ValueView{Label: devicesWordName, Text: Own(facts.Name), Mono: true, Copy: true},
+		ValueView{Label: devicesWordState, Status: DisplayStatus(device.State)},
+	)
+	if device.State == DisplayStateOffline || device.State == DisplayStateDiverged {
+		if missing := deviceFromInventory.missingIn(scope.snapshot, scope.views); missing != nil {
+			items = append(items, ValueView{Label: devicesWordLastReportedHealth, Text: *missing})
+		} else if last := DeviceLastHealth(facts); last == HealthStateDegraded || last == HealthStateDown {
+			items = append(items, ValueView{Label: devicesWordLastReportedHealth, Status: HealthStatus(last)})
+		}
+	}
+	items = append(items,
+		ValueView{Label: devicesWordLabels, Text: Own(""), Tags: labels},
+		ValueView{Label: devicesWordModel, Text: inventory.Model.Shown(ownText)},
+		ValueView{Label: devicesWordSerial, Text: inventory.Serial.Shown(ownText), Mono: true, Copy: true},
+		ValueView{Label: devicesWordSoftware, Text: inventory.SoftwareVersion.Shown(ownText), Mono: true},
+		ValueView{Label: devicesWordUptime, Text: device.uptimeShown(durationWords)},
+		ValueView{Label: wordConfigTitle, Status: device.configStatus()},
+		ValueView{Label: "Configuration version", Text: Own(facts.Config.HubVersion), Mono: true, Copy: true},
+		ValueView{Label: devicesWordLastSeen, Text: Own(seen)},
+		ValueView{Label: devicesWordAddress, Text: inventory.ManagementAddr.Shown(devicesAddress), Mono: true, Copy: true},
+	)
+
+	return QuickInfoView{Card: frame, Items: items}
 }
 
 // durationWords writes how long something has lasted in its largest whole

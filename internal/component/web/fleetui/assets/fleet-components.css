@@ -563,6 +563,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.fleet-donut-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+  font-size: 0.85rem;
+}
+
 .fleet-info-mark {
   display: inline-flex;
   color: var(--text-secondary);

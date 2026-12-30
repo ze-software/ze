@@ -43,6 +43,14 @@ type DonutSegmentView struct {
 	Tone        Tone
 }
 
+// DonutNoteView is a count line shown under a donut's legend, linking to the
+// devices it counts when given or holding the state of an absent part.
+type DonutNoteView struct {
+	Word  string
+	Href  string
+	Count ShownNumber
+}
+
 // infoClass answers the class of the text of the explanation, which names the
 // part of a missing answer.
 func (segment *DonutSegmentView) infoClass() string {

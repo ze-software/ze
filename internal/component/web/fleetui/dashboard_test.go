@@ -169,7 +169,8 @@ func dashboardRowsBehind(t *testing.T, request *PageRequest, href string) int {
 }
 
 // requireSegmentsEqualTheirRows asserts that every segment of every donut of
-// a card counts the rows its link opens.
+// a card counts the rows its link opens, and that any last-reported health
+// note line with a link matches its filtered rows too.
 func requireSegmentsEqualTheirRows(t *testing.T, request *PageRequest, card DonutCardView) {
 	t.Helper()
 
@@ -177,6 +178,12 @@ func requireSegmentsEqualTheirRows(t *testing.T, request *PageRequest, card Donu
 		for _, segment := range donut.Segments {
 			require.Equal(t, segment.Count, OwnNumber(dashboardRowsBehind(t, request, segment.Href)),
 				"the %s segment %q of %s", card.Card.Title, segment.Word, segment.Href)
+		}
+		for _, note := range donut.Notes {
+			if _, given := note.Count.Value(); given && note.Href != "" {
+				require.Equal(t, note.Count, OwnNumber(dashboardRowsBehind(t, request, note.Href)),
+					"the %s note %q of %s", card.Card.Title, note.Word, note.Href)
+			}
 		}
 	}
 }
@@ -203,6 +210,19 @@ func TestDashboardDonutCountsEqualTheirRows(t *testing.T) {
 	software := softwareCardView(scope, CardView{Title: titleSoftware})
 	requireSegmentsEqualTheirRows(t, request, software)
 	require.Equal(t, len(scope.views), DonutTotal(software.Donuts[0].Segments), "the Software card counts every device once")
+
+	t.Run("with offline degraded and diverged down devices", func(t *testing.T) {
+		devs := testDevices()
+		// Make offline coreAms01 last-reported degraded, and diverged rsAms01 last-reported down.
+		devs[3].Health = []HealthComponent{{Name: "disk", State: HealthStateDegraded}}
+		devs[4].Health = []HealthComponent{{Name: "bgp", State: HealthStateDown}}
+		mixedReq := dashboardRequest(t, newSampledSource(devs...), pathEstate)
+		mixedScope := dashboardScopeFor(t, mixedReq)
+
+		devices := devicesCardView(mixedScope, CardView{Title: titleDevices})
+		require.Len(t, devices.Donuts[0].Notes, 2)
+		requireSegmentsEqualTheirRows(t, mixedReq, devices)
+	})
 }
 
 // TestDashboardAttentionCountsEqualTheirRows checks Needs attention.
@@ -1299,4 +1319,103 @@ func TestChartWithoutSamplesNamesTheSetting(t *testing.T) {
 		assert.NotEmpty(t, data.Expected)
 		assert.Equal(t, 60, data.Refresh)
 	})
+}
+
+// TestDevicesCardCountsDegraded proves AC-1 and AC-8 for the Devices card and
+// Quick info: connected degraded devices count in the Degraded segment linking
+// to state:degraded, offline and diverged devices keep their last-reported
+// health counts on "Last reported degraded: N" / "Last reported down: N"
+// linking to health:degraded / health:down and in Quick info ("Last reported
+// health"), and missing or failing InventoryHealthPart renders the part state
+// instead of 0 or nothing.
+func TestDevicesCardCountsDegraded(t *testing.T) {
+	t.Run("connected, offline degraded, and diverged down devices", func(t *testing.T) {
+		devs := testDevices()
+		// Make offline coreAms01 (site=ams) last-reported degraded, and diverged rsAms01 (site=ams) last-reported down.
+		devs[3].Health = []HealthComponent{{Name: "disk", State: HealthStateDegraded}}
+		devs[4].Health = []HealthComponent{{Name: "bgp", State: HealthStateDown}}
+		// Make connected coreLon01 healthy so only rsAms01 holds last-reported down.
+		devs[2].Health = []HealthComponent{{Name: "bgp", State: HealthStateHealthy}}
+		source := newSampledSource(devs...)
+
+		estateReq := dashboardRequest(t, source, pathEstate)
+		estateCard := mustCardMarkup(t, estateReq, cardDevices)
+		// Segment Degraded holds only connected cpe0113 (1); total last-reported degraded is 2 (cpe0113 + coreAms01).
+		assert.Contains(t, estateCard, `<span class="fleet-legend-word">Last reported degraded:</span>`)
+		assert.Contains(t, estateCard, `health%3Adegraded`)
+		assert.Contains(t, estateCard, `<span class="fleet-legend-word">Last reported down:</span>`)
+		assert.Contains(t, estateCard, `health%3Adown`)
+		estateScope := dashboardScopeFor(t, estateReq)
+		estateDonut := devicesCardView(estateScope, CardView{Title: titleDevices})
+		require.Len(t, estateDonut.Donuts[0].Notes, 2)
+		assert.Equal(t, OwnNumber(2), estateDonut.Donuts[0].Notes[0].Count)
+		assert.Equal(t, OwnNumber(1), estateDonut.Donuts[0].Notes[1].Count)
+		requireSegmentsEqualTheirRows(t, estateReq, estateDonut)
+
+		// Group node site=ams holds offline degraded coreAms01 and diverged down rsAms01.
+		groupReq := dashboardRequest(t, source, "/fleet/group/site=ams/dashboard/")
+		groupScope := dashboardScopeFor(t, groupReq)
+		groupDonut := devicesCardView(groupScope, CardView{Title: titleDevices})
+		require.Len(t, groupDonut.Donuts[0].Notes, 2)
+		assert.Equal(t, OwnNumber(1), groupDonut.Donuts[0].Notes[0].Count)
+		assert.Equal(t, OwnNumber(1), groupDonut.Donuts[0].Notes[1].Count)
+		requireSegmentsEqualTheirRows(t, groupReq, groupDonut)
+
+		// Connected degraded device (cpe0113): Quick info shows Degraded via State and omits "Last reported health".
+		connectedQuick := mustCardMarkup(t, dashboardRequest(t, source, "/fleet/device/"+cpe0113+"/dashboard/"), cardQuickInfo)
+		assert.Contains(t, connectedQuick, `<span class="fleet-state-word">Degraded</span>`)
+		assert.NotContains(t, connectedQuick, "Last reported health")
+
+		// Offline degraded device (coreAms01): Quick info shows Offline and "Last reported health: Degraded".
+		offlineQuick := mustCardMarkup(t, dashboardRequest(t, source, "/fleet/device/"+coreAms01+"/dashboard/"), cardQuickInfo)
+		assert.Contains(t, offlineQuick, `<span class="fleet-state-word">Offline</span>`)
+		assert.Contains(t, offlineQuick, `<dt class="fleet-kv-label">Last reported health</dt><dd class="fleet-kv-value"><span class="fleet-state"><span class="fleet-state-mark fleet-tone--warning">`)
+		assert.Contains(t, offlineQuick, `<span class="fleet-state-word">Degraded</span>`)
+
+		// Diverged down device (rsAms01): Quick info shows Diverged and "Last reported health: Down".
+		divergedQuick := mustCardMarkup(t, dashboardRequest(t, source, "/fleet/device/"+rsAms01+"/dashboard/"), cardQuickInfo)
+		assert.Contains(t, divergedQuick, `<span class="fleet-state-word">Diverged</span>`)
+		assert.Contains(t, divergedQuick, `<dt class="fleet-kv-label">Last reported health</dt><dd class="fleet-kv-value"><span class="fleet-state"><span class="fleet-state-mark fleet-tone--error">`)
+		assert.Contains(t, divergedQuick, `<span class="fleet-state-word">Down</span>`)
+
+		// Offline healthy device omits "Last reported health".
+		devs[3].Health = []HealthComponent{{Name: "bgp", State: HealthStateHealthy}}
+		healthyOfflineQuick := mustCardMarkup(t, dashboardRequest(t, newSampledSource(devs...), "/fleet/device/"+coreAms01+"/dashboard/"), cardQuickInfo)
+		assert.NotContains(t, healthyOfflineQuick, "Last reported health")
+	})
+
+	t.Run("missing or failing inventory-health part shows part state on health lines and refuses health filter", func(t *testing.T) {
+		for _, tc := range withoutInventory {
+			t.Run(tc.name, func(t *testing.T) {
+				parts := partsOf(newDashboardSource())
+				parts.InventoryHealthPart = tc.part
+
+				devicesCard := inventoryCard(t, parts, pathEstate, cardDevices)
+				assert.Contains(t, sampledText(devicesCard), "Last reported degraded: "+tc.words)
+				assert.Contains(t, sampledText(devicesCard), "Last reported down: "+tc.words)
+				assert.NotContains(t, devicesCard, `health%3Adegraded`)
+				assert.NotContains(t, devicesCard, `health%3Adown`)
+				// 1 missing class in Unknown legend explanation + 2 in the last-reported health lines = 3.
+				assert.Equal(t, 3, strings.Count(devicesCard, tc.class))
+
+				offlineQuick := inventoryCard(t, parts, deviceTarget(coreAms01, TabDashboard), cardQuickInfo)
+				assert.Contains(t, sampledText(offlineQuick), "Last reported health "+tc.words)
+
+				divergedQuick := inventoryCard(t, parts, deviceTarget(rsAms01, TabDashboard), cardQuickInfo)
+				assert.Contains(t, sampledText(divergedQuick), "Last reported health "+tc.words)
+
+				page := bodyOver(t, parts, "/fleet/estate/devices/?q=health%3Adegraded")
+				assert.Contains(t, page, wantInventory)
+				assert.Contains(t, page, tc.words)
+			})
+		}
+	})
+}
+
+func mustCardMarkup(t *testing.T, req *PageRequest, name string) string {
+	t.Helper()
+
+	card, err := dashboardCardFragment(t.Context(), req, name)
+	require.NoError(t, err)
+	return renderMarkup(t, card)
 }

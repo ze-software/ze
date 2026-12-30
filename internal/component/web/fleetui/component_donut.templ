@@ -13,6 +13,7 @@ type DonutView struct {
 	Caption  string
 	Icon     string
 	Segments []DonutSegmentView
+	Notes    []DonutNoteView
 	Total    ShownNumber
 }
 
@@ -68,6 +69,26 @@ templ legendLine(segment DonutSegmentView) {
 	</li>
 }
 
+// donutNoteLine draws one count line under a donut's legend, linking when
+// Count is given and Href is set, or showing the state of a missing part.
+templ donutNoteLine(note DonutNoteView) {
+	<li class="fleet-legend-line fleet-donut-note">
+		if _, given := note.Count.Value(); given && note.Href != "" {
+			@NavLink(NavLinkView{Href: note.Href, Class: "fleet-legend-link"}) {
+				<span class="fleet-legend-word">{ note.Word + ":" }</span>
+				<span class="fleet-legend-count">
+					@cellText(note.Count.Shown(countText), shownPlace{bare: true, long: true})
+				</span>
+			}
+		} else {
+			<span class="fleet-legend-word">{ note.Word + ":" }</span>
+			<span class="fleet-legend-count">
+				@cellText(note.Count.Shown(countText), shownPlace{bare: true, long: true})
+			</span>
+		}
+	</li>
+}
+
 // Donut draws a ring split by state beside its caption and legend, with the
 // total at the bottom right.
 templ Donut(v DonutView) {
@@ -80,6 +101,13 @@ templ Donut(v DonutView) {
 					@legendLine(segment)
 				}
 			</ul>
+			if len(v.Notes) > 0 {
+				<ul class="fleet-donut-notes">
+					for _, note := range v.Notes {
+						@donutNoteLine(note)
+					}
+				</ul>
+			}
 		</div>
 		<dl class="fleet-donut-total">
 			<dt class="fleet-figure-caption">Total</dt>

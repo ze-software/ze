@@ -469,12 +469,17 @@ func TestInventoryHealthMissing(t *testing.T) {
 			dashboard.InventoryHealthPart = tc.part
 
 			t.Run("Quick info", func(t *testing.T) {
-				for _, name := range []string{edgeLon01, coreAms01, cpe0200} {
+				for _, name := range []string{edgeLon01, coreAms01, cpe0200, rsAms01} {
 					card := inventoryCard(t, dashboard, deviceTarget(name, TabDashboard), cardQuickInfo)
 					for _, label := range inventoryCardLabels {
 						assert.Contains(t, sampledText(card), label+" "+tc.words, "%s", name)
 					}
-					assert.Equal(t, len(inventoryCardLabels), strings.Count(card, tc.class), "%s: no other row is of the part", name)
+					wantMissing := len(inventoryCardLabels)
+					if name == coreAms01 || name == rsAms01 {
+						assert.Contains(t, sampledText(card), "Last reported health "+tc.words, "%s", name)
+						wantMissing++
+					}
+					assert.Equal(t, wantMissing, strings.Count(card, tc.class), "%s: no other row is of the part", name)
 				}
 			})
 

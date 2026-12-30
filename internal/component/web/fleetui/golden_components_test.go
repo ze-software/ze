@@ -85,6 +85,7 @@ func goldenSpecComponents(t *testing.T) golden.Spec {
 		"component_donut.templ": {
 			one("donutRing", donutRing(donut)),
 			one("legendLine", legendLine(donut.Segments[0])),
+			one("donutNoteLine", donutNoteLine(DonutNoteView{Word: "Last reported degraded", Href: "/fleet/estate/devices/?q=health%3Adegraded", Count: OwnNumber(2)})),
 			one("Donut", Donut(donut)),
 			one("DonutCard", DonutCard(cards.Donuts[0])),
 		},

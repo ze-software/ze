@@ -250,13 +250,17 @@ func TestFilterSchemaWithoutLabels(t *testing.T) {
 // PREVENTS: a menu that lists values by hand beside the registry.
 func TestFilterFieldValuesFeedTheAssistedMenus(t *testing.T) {
 	assert.Equal(t, []string{
-		"name", "state", "version", "config", "group", "cpu", "memory", "uptime", "last-seen", "model",
+		"name", "state", "version", "config", "group", "cpu", "memory", "uptime", "last-seen", "model", "health",
 	}, DeviceFilters().Fields())
 	assert.Equal(t, []string{"alarm", "task"}, DeviceFilters().Flags())
 
 	values, closed := DeviceFilters().FieldValues("state")
 	require.True(t, closed)
 	assert.Equal(t, []string{"offline", "diverged", "down", "degraded", "healthy", "unknown"}, values)
+
+	healthValues, closed := DeviceFilters().FieldValues("health")
+	require.True(t, closed)
+	assert.Equal(t, []string{"healthy", "degraded", "down", "unknown"}, healthValues)
 
 	_, closed = DeviceFilters().FieldValues("version")
 	assert.False(t, closed)
