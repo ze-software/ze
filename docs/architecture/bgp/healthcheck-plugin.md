@@ -105,7 +105,7 @@ minute. That limit is per plugin, so a lasting refusal can hide another refused
 request of bgp-healthcheck.
 <!-- source: internal/component/bgp/plugins/healthcheck/doctor.go -- reportWatchdogDispatchFailed, runtimeDoctorCheck -->
 <!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- enterState, recordWatchdogFailure, clearWatchdogFailure -->
-<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponse -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponseInInstance -->
 <!-- test: internal/component/bgp/plugins/healthcheck/watchdog_dispatch_test.go TestWatchdogFailureReportedOncePerStateChange -->
 
 **Metric mode is the default**, matching ExaBGP. Withdraw-on-down is opt-in.

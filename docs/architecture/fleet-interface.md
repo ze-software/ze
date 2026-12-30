@@ -271,7 +271,7 @@ command answers a terminal entry, and without the device view part nothing is se
 to the device.
 <!-- source: internal/component/web/fleetui/source_parts.go -- missingPart, joinFact -->
 <!-- source: internal/component/web/fleetui/handler_dashboard_device.go -- dashboardSampleNote -->
-<!-- source: internal/component/web/fleetui/summary.go -- samplesUnanswered -->
+<!-- source: internal/component/web/fleetui/summary.go -- figuresIn -->
 <!-- source: internal/component/web/fleetui/derive.go -- Connection.relayRefused, Connection.relayProfileShown -->
 <!-- source: internal/component/web/fleetui/unavailable_test.go -- TestLatestSampleMissing, TestRelayGrantNotReported -->
 <!-- source: internal/component/web/fleetui/register_device_pages.go -- askDevice, sectionWithout, deviceCannotAnswer -->
@@ -328,7 +328,7 @@ operator would use it:
 One control still leads to a refusal. An entry of the saved filters whose filter
 reads the part stays a link, because its name comes from the views part, and the
 table then says what was refused.
-<!-- source: internal/component/web/fleetui/table_part.go -- rowPart, rowPart.missing, termPartRefused, sortPartRefused -->
+<!-- source: internal/component/web/fleetui/table_part.go -- rowPart, rowPart.missingIn, termPartRefused, sortPartRefused -->
 <!-- source: internal/component/web/fleetui/table.go -- deviceFilterOver, sortOver, ColumnSet.missing, ColumnSet.answered -->
 <!-- source: internal/component/web/fleetui/handler_devices.go -- devicesHeaders, devicesVersionMenu, devicesSavedMenu -->
 <!-- source: internal/component/web/fleetui/handler_dashboard_cards.go -- busiestCardView, busiestHref -->
@@ -374,7 +374,7 @@ as usual.
 An estate with no device has no row to read a state from. Its tree has no node
 and says that no device is declared, and a group address is not found, which is
 true whatever became of the part.
-<!-- source: internal/component/web/fleetui/tree.go -- TreeLevel.missing, BuildTree, GroupDevices, groupUntold, groupUntoldError, untoldKeys -->
+<!-- source: internal/component/web/fleetui/tree.go -- TreeLevel.missing, BuildTree, GroupDevices, groupUntoldIn, groupUntoldError, untoldKeysIn -->
 <!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesGroupAsDrawn -->
 <!-- source: internal/component/web/fleetui/fact.go -- Shown.named, Shown.Words -->
 <!-- source: internal/component/web/fleetui/shell_view.go -- groupTitle, groupCrumbs -->

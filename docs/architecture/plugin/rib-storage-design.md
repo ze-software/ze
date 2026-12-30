@@ -1716,7 +1716,7 @@ which hands them no positional word.
 <!-- source: internal/component/bgp/ribinspect/selection.go -- CommandQuerySelected, SelectionBatchMax, QuerySelectedBatch, AnswerSelection -->
 <!-- source: internal/component/bgp/plugins/rib/rib_query_selected.go -- querySelectedCommand, queryPathSelected -->
 <!-- source: internal/component/command/tail_judgment.go -- leftoverRefusal -->
-<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponse -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponseInInstance -->
 
 ### Supersedes
 

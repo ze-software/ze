@@ -491,7 +491,7 @@ links is left out by `excluded`.
 The file records the binary's commit and whether its tree was modified. No
 check compares the map with the current source, because that needs a build: run
 the command again on a binary built from a clean commit before a release.
-<!-- source: internal/le/site/binary/binarymap.go -- Measure, sourceOf, packageOf, Read -->
+<!-- source: internal/le/site/binary/binarymap.go -- measure, sourceOf, packageOf, Read -->
 <!-- source: internal/le/site/binary/areas.go -- readAreas, Areas.place -->
 <!-- source: internal/le/site/binary/actions.go -- update -->
 

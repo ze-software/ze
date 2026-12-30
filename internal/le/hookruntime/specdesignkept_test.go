@@ -138,7 +138,7 @@ func TestEditThatChangesTheDesignIsGated(t *testing.T) {
 		{"a changed Task", owner, strings.Replace(note, "Widget.\n", "Widget, revised.\n", 1)},
 		{"a move to ready", owner, strings.Replace(note, "| in-progress |", "| ready |", 1)},
 		{"one more declared file", owner, strings.Replace(note, "## Implementation Steps",
-			"- `internal/component/bgp/reactor/other.go`\n\n## Implementation Steps", 1)},
+			"- `internal/component/bgp/reactor/other.go`\n\n## Implementation Steps", 1)}, // <!-- doc-links: ignore (synthetic fixture path in test, not a real repository file) -->
 		{"no approval", func(string) error { return nil }, note},
 		{"an approval of another text", func(root string) error {
 			return designtest.SeedApproval(root, specFixturePath,

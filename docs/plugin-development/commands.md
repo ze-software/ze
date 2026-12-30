@@ -1171,9 +1171,9 @@ plugin must be allowed to send is that of the bare command.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnExecuteInstanceCommand, refuseInstance -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- CommandInstance, InteractiveRequest -->
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateInteractiveDecls -->
-<!-- source: internal/component/plugin/dispatch/instance_command.go -- instanceRefusal, instanceTableOf, deniesInstance -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- InstanceRefusal, InstanceTableOf, deniesInstance -->
 <!-- source: internal/component/plugin/dispatch/provider_forward.go -- providerAnswer -->
-<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponse, dispatchCommandArgsResponse -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponseInInstance, dispatchCommandArgsResponseInInstance -->
 <!-- test: pkg/plugin/sdk/sdk_execute_instance_test.go TestExecuteCommandInstanceReachesOnlyAHandlerThatTakesOne -->
 
 ## Complex Responses

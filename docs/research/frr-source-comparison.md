@@ -38,7 +38,7 @@ analysis](bgp-implementations-analysis.md). They read earlier releases, so check
 
 **FRR.** Each protocol has its own daemon. The default list has separate entries for `bgpd`, `ospfd`, `ospf6d`,
 `isisd`, `ldpd` and others, all off until you turn them on. `watchfrr`, `zebra` and `staticd` always start (FRR
-`tools/etc/frr/daemons:16-30`). `watchfrr` restarts a daemon that stops (FRR `watchfrr/watchfrr.c:3`).
+`tools/etc/frr/daemons:16-30`). <!-- doc-links: ignore (FRR upstream repository path) --> `watchfrr` restarts a daemon that stops (FRR `watchfrr/watchfrr.c:3`).
 
 Inside a daemon, one event loop runs most of the work. The developer guide describes the event system and the helper
 threads that some daemons add (FRR `doc/developer/process-architecture.rst`). The helpers have narrow jobs:

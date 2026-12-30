@@ -6303,7 +6303,7 @@ builds them under, so a feature-gated backend the tests reach (the `kernel`
 interface backend, for one) registers. The QEMU guest's integration pass takes
 its tags from the same function. A checkout whose manifest cannot be read makes
 the row refuse rather than build with every gate compiled out.
-<!-- source: internal/le/test/integration/gates.go -- IntegrationTags, KernelSuite.argv -->
+<!-- source: internal/le/test/integration/gates.go -- IntegrationTags, kernelSuiteArgv -->
 <!-- test: internal/le/test/integration/kernel_suite_test.go -- TestEveryKernelRowRunsItsDeclaredSuite, TestKernelRowsRefuseWithoutTheFeatureManifest -->
 
 `kernel-module` proves the vendor-kernel module loader runs the host's own

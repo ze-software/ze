@@ -2058,7 +2058,7 @@ to insert nor replays the boot text after a reload. Public plugin config
 remains active-only.
 <!-- source: internal/component/config/tree.go -- ToRunningMap -->
 <!-- source: internal/component/bgp/reactor/reload_tree.go -- RebuildRunningPeers -->
-<!-- source: internal/component/bgp/config/filter_insertion.go -- insertDeclaredFilters, insertForPeer, requiredInsertionRefusal -->
+<!-- source: internal/component/bgp/config/filter_insertion.go -- insertDeclaredFiltersInInstance, insertForPeer, requiredInsertionRefusal -->
 <!-- source: internal/component/bgp/config/library_chains.go -- compileMembers -->
 <!-- source: internal/component/bgp/policychain/chain.go -- CompileUnconfigured, Chain.endFinal -->
 <!-- source: internal/component/bgp/reactor/loopdetect/binding.go -- BindLoopDetection, OwnsChainMembers -->
@@ -2388,7 +2388,7 @@ session and changes the state, its gauge and its health record under one hold of
 `p.mu`, the lock a next session is published under. When the peer has left the
 session, nothing is written.
 <!-- source: internal/component/bgp/reactor/refresh_targets.go -- refreshTarget, chooseRefreshTargets -->
-<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- sendRouteRefreshContext -->
+<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- sendRouteRefreshContextInInstance -->
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- SoftClearPeer -->
 <!-- source: internal/component/bgp/reactor/peer_send.go -- sendRefreshMarker, sendQueuedRefreshMarker -->
 <!-- source: internal/component/bgp/reactor/session_write.go -- sendRouteRefresh, sendUpdateCounted, SendRawMessage -->
@@ -4235,7 +4235,7 @@ Known limits:
   and a replaced object changes nothing.
 <!-- source: internal/plugins/kernel/kernel.go -- routeObserver, handleRouteEvent, publishPreferred, reemitAll, withdrawAll -->
 <!-- source: internal/plugins/kernel/held.go -- heldRoutes, sameRoute, settle -->
-<!-- source: internal/plugins/kernel/follow.go -- followTable, reader, startRound, takeRound, settleReadFor -->
+<!-- source: internal/plugins/kernel/follow.go -- followTable, reader, startRound, takeRoundFor, settleReadFor -->
 <!-- source: internal/plugins/kernel/doctor.go -- importFault, noteFollowFaultFor, noteReadFaultFor, findings, reportLostEventsFor -->
 <!-- source: internal/core/routewatch/maintable_linux.go -- MainTable, AwaitLinkChanges, ReadRoutes, deliver, hidesIPv6Losses, ipv6AddressRemoved, limitedToSource -->
 <!-- source: internal/plugins/kernel/register.go -- runKernelPlugin -->

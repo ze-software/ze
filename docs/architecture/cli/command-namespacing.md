@@ -230,7 +230,7 @@ alone.
 refuses every other subcommand of that root.
 <!-- source: internal/component/iface/cli/main.go -- Run -->
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, RegisterInstanceCommand, AnswersInInstance -->
-<!-- source: internal/component/plugin/dispatch/instance_command.go -- instanceRefusal -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- InstanceRefusal -->
 
 The `network-instance` plugin owns the `network` block and `show network
 instance`, which lists the interfaces of each instance. A named instance runs on

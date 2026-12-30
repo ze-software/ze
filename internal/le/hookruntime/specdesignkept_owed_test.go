@@ -31,7 +31,7 @@ func TestDesignKeptOwesAProducerNoFileSectionLists(t *testing.T) {
 			t.Errorf("a claim about %s was not judged by that file alone (%d):\n%s", named, code, message)
 		}
 	}
-	planned := designKeptEdit(t, "1. Render.\n", "1. Render.\n2. Write `internal/component/bgp/reactor/planned.go`.\n")
+	planned := designKeptEdit(t, "1. Render.\n", "1. Render.\n2. Write `internal/component/bgp/reactor/planned.go`.\n") // <!-- doc-links: ignore (synthetic fixture path in test, not a real repository file) -->
 	if code, message := probeApprovedReady(t, root, "", "writeDesignEvidence", planned); code != 0 {
 		t.Errorf("a file not written yet was owed (%d):\n%s", code, message)
 	}

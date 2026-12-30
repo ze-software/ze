@@ -285,7 +285,7 @@ transaction rolls back (`docs/architecture/api/process-protocol.md`, "Export
 filter definition change"). A plugin process observer of the same event is
 only queued at that point, so its handling grants nothing to the acknowledgment.
 <!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish -->
-<!-- source: internal/component/plugin/server/dispatch.go -- deliverEventCaptured, dispatchEngineEvent -->
+<!-- source: internal/component/plugin/server/dispatch.go -- deliverEventCapturedInInstance, dispatchEngineEvent -->
 
 If a plugin receives `(config, rollback)` while still applying, it finishes the
 in-progress apply and immediately undoes it.

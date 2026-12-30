@@ -4436,7 +4436,7 @@ A line is recognized as operational only when its command declares the form
 network instance red interface eth0` stays the editor's.
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, WithInstance, BareLine, InstanceLine -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
-<!-- source: internal/component/plugin/dispatch/instance_command.go -- deniesInstance, instanceRefusal, instanceTableOf -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- deniesInstance, InstanceRefusal, InstanceTableOf -->
 <!-- source: internal/component/plugin/dispatch/command.go -- isAuthorized, isAuthorizedExplicit, isAuthorizedCommandArgs, RecognizesCommand -->
 <!-- source: internal/component/plugin/dispatch/provider_forward.go -- providerAnswer -->
 <!-- source: internal/component/api/invocation.go -- prepareCommand -->
@@ -7178,7 +7178,7 @@ decision. That is what a built payload has always done, and a generator changes
 only how long the gap is. There is no per-row authorization, so a handler MUST
 NOT yield a row the caller was not already authorized to receive when the
 command was accepted.
-<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponse -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponseInInstance -->
 <!-- source: internal/component/plugin/server/system.go -- commandRows -->
 
 A chain the validator refuses answers one rejected row and pulls nothing, so an

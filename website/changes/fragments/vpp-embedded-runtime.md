@@ -9,7 +9,7 @@ checked: docs/guide/quickstart.md, website/use-cases/appliance-lifecycle/index.m
 
 ## Before
 
-Ze started VPP from a hardcoded system path (`/usr/bin/vpp`) or required external VPP installation, carried VPP patches split across v25.10 (`third_party/vpp-patches/`) and v26.06 (`third_party/vpp-patches-v26.06/`), lacked embedded Linux VPP bundle verification and systemd template isolation (`ze-vpp@<release>.service`), did not place VPP into appliance root images with build-time size validation, and relied on `vppctl` rather than binary-API checks for runtime capability verification. First-release builds still carry no VPP runtime until post-release VPP enablement lands.
+Ze started VPP from a hardcoded system path (`/usr/bin/vpp`) or required external VPP installation, carried VPP patches split across v25.10 (`third_party/vpp-patches/`) and v26.06 (`third_party/vpp-patches-v26.06/`), lacked embedded Linux VPP bundle verification and systemd template isolation (`ze-vpp@<release>.service`), did not place VPP into appliance root images with build-time size validation, and relied on `vppctl` rather than binary-API checks for runtime capability verification. First-release builds still carry no VPP runtime until post-release VPP enablement lands. <!-- doc-links: ignore (historical pre-change directory name removed by this spec) -->
 
 ## After
 

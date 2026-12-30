@@ -2478,7 +2478,7 @@ A plugin can also insert a member of its own on the peers whose config asks
 for it, ahead of yours; an inserted member does not establish operator policy
 either ([Route Policy](route-policy.md), "Members a plugin inserts for you").
 <!-- source: internal/component/bgp/config/peers.go -- prependDefaultFilters, appendDefaultExportFilters -->
-<!-- source: internal/component/bgp/config/filter_insertion.go -- insertDeclaredFilters -->
+<!-- source: internal/component/bgp/config/filter_insertion.go -- insertDeclaredFiltersInInstance -->
 <!-- source: internal/component/policy/chain.go -- ExtractChain, ConcatChains -->
 
 See [Route Filters](redistribution.md) for details.

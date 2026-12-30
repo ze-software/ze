@@ -17,7 +17,7 @@
 # CONTROL:   UDP/80 (unmatched by policy) hits `default`'s `203.0.113.5` listener;
 #            UDP/443 hits `red`'s `203.0.113.5` listener; `ze config validate` with
 #            `interface { backend vpp; }` refuses the policy route.
-# MUTATION:  Clear `Action.Table` in `internal/plugins/policyroute/network_instance.go`
+# MUTATION:  Clear `Action.Table` in `internal/plugins/policyroute/placement.go`
 #            or allocate a 2000..2999 table: UDP/443 goes to `main`, failing seq 27.
 #
 # RUN: ./le test qemu ci test test/plugin/ni-policy-instance.ci

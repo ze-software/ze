@@ -346,7 +346,7 @@ no member of its chain (bgp, group or peer level) runs is refused at load with
 the line to add; a deactivated member counts as absent. Because inserted
 members come first, a procedure such as `bgp-gr:llgr-ingress` judges the
 route as the peer sent it, before your community strip or tag changes it.
-<!-- source: internal/component/bgp/config/filter_insertion.go -- insertDeclaredFilters, insertForPeer, requiredInsertionRefusal -->
+<!-- source: internal/component/bgp/config/filter_insertion.go -- insertDeclaredFiltersInInstance, insertForPeer, requiredInsertionRefusal -->
 <!-- source: internal/component/bgp/plugins/filter_community/community_filter.go -- communityFilterDecls, communityInsertions -->
 <!-- source: internal/component/bgp/plugins/filter_community/chain_member.go -- checkCommunityMembers -->
 <!-- source: internal/component/config/schema_origin.go -- CheckFilterInsertionPaths -->

@@ -41,7 +41,7 @@ When building an image, `ze appliance build` places Ze's pinned VPP bundle at `/
 <!-- source: internal/appliance/vppbundle.go -- CachedVPPBundle -->
 <!-- source: internal/appliance/rootsize.go -- CheckApplianceRootSize, ValidateRootSize -->
 
-The image also includes gokrazy's optional `cmd/heartbeat` telemetry client. When passed `-gus_server <address>`, `cmd/heartbeat` posts machine metadata to that server every minute; Ze passes no `-gus_server` flag in `deploy/appliance/ze/config.json`, so `cmd/heartbeat` exits immediately at boot (status 125) without contacting any server or feeding a watchdog. `TestApplianceHeartbeatHasNoServer` guards against adding `-gus_server` to the appliance configuration.
+The image also includes gokrazy's optional `cmd/heartbeat` telemetry client. When passed `-gus_server <address>`, `cmd/heartbeat` posts machine metadata to that server every minute; Ze passes no `-gus_server` flag in `deploy/appliance/ze/config.json`, so `cmd/heartbeat` exits immediately at boot (status 125) without contacting any server or feeding a watchdog. `TestApplianceHeartbeatHasNoServer` guards against adding `-gus_server` to the appliance configuration. <!-- doc-links: ignore (cmd/heartbeat is gokrazy's upstream telemetry package, not a Ze path) -->
 <!-- source: deploy/appliance/ze/config.json -- GokrazyPackages, PackageConfig -->
 <!-- source: internal/appliance/heartbeat_config_test.go -- TestApplianceHeartbeatHasNoServer, checkHeartbeatHasNoServer -->
 

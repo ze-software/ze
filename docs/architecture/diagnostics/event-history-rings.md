@@ -10,7 +10,7 @@ no debug logging and no external tooling. Three rings supply it.
 | per-tunnel and per-session L2TP FSM | tunnel and session state transitions | `show l2tp tunnel history \| limit id <tid>`, `show l2tp session history \| limit id <sid>` |
 
 <!-- source: internal/component/plugin/server/event_ring.go -- EventRing, Append, EventRecord, AppendWithMeta, appendWithOp, SnapshotWithOp -->
-<!-- source: internal/component/plugin/server/dispatch.go -- deliverEvent, deliverEventWithContext, deliverEventCaptured -->
+<!-- source: internal/component/plugin/server/dispatch.go -- deliverEvent, deliverEventWithContext, deliverEventCapturedInInstance -->
 <!-- source: internal/component/plugin/server/engine_event.go -- EmitEngineEventContext -->
 <!-- source: internal/component/plugin/server/engine_event_gateway.go -- newConfigEventGatewayWithContext, ConfigEventGateway.EmitConfigEvent -->
 <!-- source: internal/component/bgp/reactor/peer_history.go -- fsmHistory, FSMTransition -->

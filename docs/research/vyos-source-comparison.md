@@ -268,7 +268,7 @@ VyOS documents its use with Ansible, Terraform, NAPALM and Salt (see the [compar
 
 The main tests run inside a real VyOS system. A test script sets commands, commits them, and checks the generated file, the kernel state or the running service. There are 115 test files with about 1,100 test functions in `smoketest/scripts/cli/`.
 
-Each pull request builds an ISO and starts it in QEMU. Nine jobs cover the command line, interfaces, configuration loading, RAID 1, VPP, encrypted configuration with a TPM and interface naming (`.github/workflows/package-smoketest.yml:215-223`).
+Each pull request builds an ISO and starts it in QEMU. Nine jobs cover the command line, interfaces, configuration loading, RAID 1, VPP, encrypted configuration with a TPM and interface naming (`.github/workflows/package-smoketest.yml:215-223`). <!-- doc-links: ignore (VyOS upstream workflow path) -->
 
 A second kind of test loads complete configurations taken from production or lab systems. It runs the migration scripts and checks the resulting commands (`smoketest/README.md`, "Configuration Migration"). This tests what an operator cares about in an upgrade: that an old configuration still loads.
 
