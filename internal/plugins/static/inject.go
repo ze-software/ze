@@ -321,8 +321,8 @@ func (rm *routeManager) reportVPPChannelFailure(opErr *opererr.Error) {
 func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 
 	newMap := make(map[routeKey]staticRoute, len(routes))
-	for _, r := range routes {
-		newMap[routeKey{table: r.Table, prefix: r.Prefix}] = r
+	for i := range routes {
+		newMap[routeKey{table: routes[i].Table, prefix: routes[i].Prefix}] = routes[i]
 	}
 
 	// Per-route isolation (spec-fixit-static-per-route-isolation, A-2): a route
@@ -347,10 +347,11 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 		}
 	}
 
-	for _, r := range routes {
+	for i := range routes {
+		r := &routes[i]
 		key := routeKey{table: r.Table, prefix: r.Prefix}
 		existing := rm.routes[key]
-		if rm.installedLocked(key, r) {
+		if rm.installedLocked(key, *r) {
 			// A routing table, or a network instance whose route uses no BFD,
 			// renamed with its ID kept changes no install, so the route is not
 			// reprogrammed; only the name show rib static answers follows the
@@ -360,10 +361,10 @@ func (rm *routeManager) applyRoutesLocked(routes []staticRoute) error {
 			existing.route.NetworkInstance = r.NetworkInstance
 			continue
 		}
-		if rm.resentLocked(existing, r) {
+		if rm.resentLocked(existing, *r) {
 			continue
 		}
-		if err := rm.applyRouteLocked(r); err != nil {
+		if err := rm.applyRouteLocked(*r); err != nil {
 			logger().Warn("static: route skipped, kept rest of section",
 				"prefix", r.Prefix, "table", r.Table, "reason", err)
 		}

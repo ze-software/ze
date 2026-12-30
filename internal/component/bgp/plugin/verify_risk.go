@@ -77,7 +77,7 @@ func checkBGPRiskWarnings(runningTree, candidateTree map[string]any, origin *rpc
 		add(riskCodeBGPRootRemoved, "bgp", msg)
 		return warnings
 	}
-	if !mapBoolTrue(runningTree, "disable") && mapBoolTrue(candidateTree, "disable") {
+	if !mapDisabled(runningTree) && mapDisabled(candidateTree) {
 		msg := "disables BGP carrying the management session route"
 		if routePrefix != "" {
 			msg += " " + routePrefix
@@ -85,8 +85,8 @@ func checkBGPRiskWarnings(runningTree, candidateTree map[string]any, origin *rpc
 		add(riskCodeBGPRootDisabled, "bgp", msg)
 	}
 
-	runPeers, _ := runningTree["peer"].(map[string]any)
-	candPeers, _ := candidateTree["peer"].(map[string]any)
+	runPeers, _ := runningTree[bgpKeyPeer].(map[string]any)
+	candPeers, _ := candidateTree[bgpKeyPeer].(map[string]any)
 	runGroups, _ := runningTree["group"].(map[string]any)
 	candGroups, _ := candidateTree["group"].(map[string]any)
 
@@ -119,7 +119,7 @@ func checkBGPRiskWarnings(runningTree, candidateTree map[string]any, origin *rpc
 			add(riskCodeBGPPeerRemoved, "peer "+peerName, msg)
 			continue
 		}
-		if !mapBoolTrue(rp, "disable") && mapBoolTrue(cp, "disable") {
+		if !mapDisabled(rp) && mapDisabled(cp) {
 			msg := "disables BGP peer " + peerName + " carrying session route"
 			if routePrefix != "" {
 				msg += " " + routePrefix
@@ -153,7 +153,7 @@ func checkBGPRiskWarnings(runningTree, candidateTree map[string]any, origin *rpc
 			add(riskCodeBGPGroupChanged, "group "+groupName, msg)
 			continue
 		}
-		if !mapBoolTrue(rg, "disable") && mapBoolTrue(cg, "disable") {
+		if !mapDisabled(rg) && mapDisabled(cg) {
 			msg := "disables BGP group " + groupName + " used by peers carrying session route"
 			if routePrefix != "" {
 				msg += " " + routePrefix
@@ -174,8 +174,8 @@ func checkBGPRiskWarnings(runningTree, candidateTree map[string]any, origin *rpc
 }
 
 func peerRemoteIP(peer map[string]any) netip.Addr {
-	conn, _ := peer["connection"].(map[string]any)
-	remote, _ := conn["remote"].(map[string]any)
+	conn, _ := peer[bgpKeyConnection].(map[string]any)
+	remote, _ := conn[bgpKeyRemote].(map[string]any)
 	raw, _ := remote["ip"].(string)
 	addr, err := netip.ParseAddr(strings.TrimSpace(raw))
 	if err != nil {
@@ -184,11 +184,11 @@ func peerRemoteIP(peer map[string]any) netip.Addr {
 	return addr.Unmap()
 }
 
-func mapBoolTrue(m map[string]any, key string) bool {
+func mapDisabled(m map[string]any) bool {
 	if m == nil {
 		return false
 	}
-	switch v := m[key].(type) {
+	switch v := m["disable"].(type) {
 	case bool:
 		return v
 	case string:
@@ -199,7 +199,7 @@ func mapBoolTrue(m map[string]any, key string) bool {
 }
 
 func peerPolicyOrRoutingChanged(before, after map[string]any) bool {
-	for _, key := range []string{"policy", "filter", "rib", "family", "connection", "local-as", "remote-as", "router-id", "next-hop"} {
+	for _, key := range []string{"policy", "filter", "rib", "family", bgpKeyConnection, "local-as", "remote-as", bgpKeyRouterID, "next-hop"} {
 		if !reflect.DeepEqual(stripSecrets(before[key]), stripSecrets(after[key])) {
 			return true
 		}

@@ -1087,7 +1087,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 	})
 
 	p.OnConfigOperationDecompose(func(input sdk.ConfigOperationDecomposeInput) (*sdk.ConfigOperationDecomposeOutput, error) {
-		return decomposeBGPOperationInput(context.Background(), input)
+		return decomposeBGPOperationInput(context.Background(), &input)
 	})
 
 	p.OnConfigOperationVerify(func(input sdk.ConfigOperationVerifyInput) error {

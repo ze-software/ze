@@ -51,13 +51,15 @@ func checkStaticRiskWarnings(running, candidate []staticRoute, origin *rpc.Verif
 	vrf := strings.TrimSpace(origin.SessionRoute.VRF)
 
 	candByKey := make(map[staticRouteKey]staticRoute, len(candidate))
-	for _, r := range candidate {
+	for i := range candidate {
+		r := candidate[i]
 		candByKey[staticRouteKey{table: r.Table, prefix: r.Prefix}] = r
 	}
 
 	var warnings []rpc.VerifyWarning
-	for _, r := range running {
-		if !routeInSessionVRF(r, vrf) {
+	for i := range running {
+		r := &running[i]
+		if !routeInSessionVRF(*r, vrf) {
 			continue
 		}
 		if !routeCoversSession(r.Prefix, routePrefix, remoteAddr) {
@@ -74,7 +76,7 @@ func checkStaticRiskWarnings(running, candidate []staticRoute, origin *rpc.Verif
 			})
 			continue
 		}
-		if staticForwardingChanged(r, next) {
+		if staticForwardingChanged(*r, next) {
 			warnings = append(warnings, rpc.VerifyWarning{
 				Code:     riskCodeStaticChanged,
 				Severity: rpc.VerifyWarningSeverityRisk,

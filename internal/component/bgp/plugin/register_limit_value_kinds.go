@@ -73,7 +73,7 @@ func init() {
 		Str(" bytes").String()
 	command.RegisterValueKind(command.ValueKind{
 		Name: ValueKindPeerSelector, Check: checkPeerSelector,
-		Noun: "peer", Plural: "peers", Example: examplePeerAddress,
+		Noun: bgpKeyPeer, Plural: "peers", Example: examplePeerAddress,
 		Form: "A peer is one peer's IP address, such as 192.0.2.1, or its configured name; " +
 			"*, a list, an exclusion, as<N> and a glob select more than one peer; " +
 			peerNameForm,

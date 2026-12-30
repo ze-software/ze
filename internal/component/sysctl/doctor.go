@@ -77,7 +77,7 @@ func sysctlProcfsDoctorCheck() diagnostic.DoctorCheck {
 		Name:         "sysctl-procfs",
 		Phase:        diagnostic.DoctorPhasePostConfig,
 		Order:        2040,
-		Component:    "sysctl",
+		Component:    configRoot,
 		Dependencies: []string{"procfs"},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{doctorSysctlProcfsCode, codeDoctorSysctlNotApplied},

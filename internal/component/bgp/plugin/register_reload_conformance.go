@@ -36,19 +36,19 @@ func init() {
 func bgpConformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootBGP: map[string]any{
-			"router-id": "10.0.0.1",
-			"session": map[string]any{
-				"asn": map[string]any{"local": "65000"},
+			bgpKeyRouterID: "10.0.0.1",
+			bgpKeySession: map[string]any{
+				bgpKeyASN: map[string]any{bgpKeyLocal: "65000"},
 			},
-			"peer": map[string]any{
+			bgpKeyPeer: map[string]any{
 				"edge1": map[string]any{
 					"description": "conformance-alpha",
-					"connection": map[string]any{
-						"local":  map[string]any{"ip": "127.0.0.1", "accept": "false"},
-						"remote": map[string]any{"ip": "192.0.2.1", "connect": "true"},
+					bgpKeyConnection: map[string]any{
+						bgpKeyLocal:  map[string]any{"ip": "127.0.0.1", "accept": "false"},
+						bgpKeyRemote: map[string]any{"ip": "192.0.2.1", "connect": "true"},
 					},
-					"session": map[string]any{
-						"asn": map[string]any{"remote": "65001"},
+					bgpKeySession: map[string]any{
+						bgpKeyASN: map[string]any{bgpKeyRemote: "65001"},
 					},
 					"timer": map[string]any{
 						"receive-hold-time": "90",
@@ -59,19 +59,19 @@ func bgpConformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		configRootBGP: map[string]any{
-			"router-id": "10.0.0.2",
-			"session": map[string]any{
-				"asn": map[string]any{"local": "65000"},
+			bgpKeyRouterID: "10.0.0.2",
+			bgpKeySession: map[string]any{
+				bgpKeyASN: map[string]any{bgpKeyLocal: "65000"},
 			},
-			"peer": map[string]any{
+			bgpKeyPeer: map[string]any{
 				"edge2": map[string]any{
 					"description": "conformance-beta",
-					"connection": map[string]any{
-						"local":  map[string]any{"ip": "127.0.0.1", "accept": "false"},
-						"remote": map[string]any{"ip": "192.0.2.2", "connect": "true"},
+					bgpKeyConnection: map[string]any{
+						bgpKeyLocal:  map[string]any{"ip": "127.0.0.1", "accept": "false"},
+						bgpKeyRemote: map[string]any{"ip": "192.0.2.2", "connect": "true"},
 					},
-					"session": map[string]any{
-						"asn": map[string]any{"remote": "65002"},
+					bgpKeySession: map[string]any{
+						bgpKeyASN: map[string]any{bgpKeyRemote: "65002"},
 					},
 					"timer": map[string]any{
 						"receive-hold-time": "30",

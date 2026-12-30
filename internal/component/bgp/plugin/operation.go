@@ -39,6 +39,16 @@ import (
 
 const configRootBGP = "bgp"
 
+const (
+	bgpKeyPeer       = "peer"
+	bgpKeyRouterID   = "router-id"
+	bgpKeySession    = "session"
+	bgpKeyASN        = "asn"
+	bgpKeyConnection = "connection"
+	bgpKeyRemote     = "remote"
+	bgpKeyLocal      = "local"
+)
+
 var (
 	errBGPOperationNoReactor          = errors.New("bgp operation: no reactor available")
 	errBGPOperationUnsupportedReactor = errors.New("bgp operation: reactor does not support operation callbacks")
@@ -573,7 +583,7 @@ func bgpPeerlessSkeletonChanged(root string, activeRoot, candidateRoot map[strin
 // string.
 func bgpPeerlessSkeleton(configRoot string, root map[string]any) (string, error) {
 	skeleton := maps.Clone(root)
-	delete(skeleton, "peer")
+	delete(skeleton, bgpKeyPeer)
 	stripBGPChildPluginRoots(configRoot, skeleton)
 	if groups, ok := root["group"].(map[string]any); ok {
 		levels := make(map[string]any, len(groups))
@@ -583,7 +593,7 @@ func bgpPeerlessSkeleton(configRoot string, root map[string]any) (string, error)
 				return "", fmt.Errorf("group %s has type %T", name, body)
 			}
 			level := maps.Clone(group)
-			delete(level, "peer")
+			delete(level, bgpKeyPeer)
 			levels[name] = level
 		}
 		skeleton["group"] = levels
@@ -608,12 +618,12 @@ type bgpEffectivePeer struct {
 // peer to the same string resolve it alike.
 func collectBGPEffectivePeers(configRoot string, root map[string]any) (map[string]bgpEffectivePeer, error) {
 	level := maps.Clone(root)
-	delete(level, "peer")
+	delete(level, bgpKeyPeer)
 	delete(level, "group")
 	stripBGPChildPluginRoots(configRoot, level)
 	peers := make(map[string]bgpEffectivePeer)
 	add := func(layer map[string]any, group string, groupLevel map[string]any) error {
-		peerMap, err := bgpSubtree(layer, "peer")
+		peerMap, err := bgpSubtree(layer, bgpKeyPeer)
 		if err != nil {
 			return err
 		}
@@ -643,7 +653,7 @@ func collectBGPEffectivePeers(configRoot string, root map[string]any) (map[strin
 			return nil, fmt.Errorf("group %s has type %T", name, groups[name])
 		}
 		groupLevel := maps.Clone(group)
-		delete(groupLevel, "peer")
+		delete(groupLevel, bgpKeyPeer)
 		if err := add(group, name, groupLevel); err != nil {
 			return nil, err
 		}
@@ -680,7 +690,7 @@ func collectBGPImportLayers(root map[string]any) (map[string]bgpOperationPeer, e
 	peers := make(map[string]bgpOperationPeer)
 	portOverride, overridden := bgptypes.PortOverrideFromEnv()
 	add := func(layer, group map[string]any, groupLayer any) error {
-		peerMap, err := bgpSubtree(layer, "peer")
+		peerMap, err := bgpSubtree(layer, bgpKeyPeer)
 		if err != nil {
 			return err
 		}
@@ -706,7 +716,7 @@ func collectBGPImportLayers(root map[string]any) (map[string]bgpOperationPeer, e
 			if err != nil {
 				return fmt.Errorf("marshal peer %s import layers: %w", name, err)
 			}
-			portText := bgpPeerLayerString(root, group, body, "connection", "remote", "port")
+			portText := bgpPeerLayerString(root, group, body, bgpKeyConnection, bgpKeyRemote, "port")
 			port := uint16(bgptypes.DefaultBGPPort)
 			if portText != "" {
 				n, err := strconv.ParseUint(portText, 10, 16)
@@ -720,7 +730,7 @@ func collectBGPImportLayers(root map[string]any) (map[string]bgpOperationPeer, e
 			}
 			localAddress := bgpPeerLocalAddress(root, group, body)
 			var remote, neighbor netip.AddrPort
-			if addr, err := netip.ParseAddr(bgpPeerLayerString(root, group, body, "connection", "remote", "ip")); err == nil {
+			if addr, err := netip.ParseAddr(bgpPeerLayerString(root, group, body, bgpKeyConnection, bgpKeyRemote, "ip")); err == nil {
 				remote = netip.AddrPortFrom(addr.Unmap(), port)
 				neighbor = remote
 				if local, err := netip.ParseAddr(localAddress); err == nil {
@@ -733,7 +743,7 @@ func collectBGPImportLayers(root map[string]any) (map[string]bgpOperationPeer, e
 				neighbor:     neighbor,
 				raw:          data,
 				layers:       string(layers),
-				routerID:     cmp.Or(bgpPeerLayerString(root, group, body, "session", "router-id"), nestedString(root, "router-id")),
+				routerID:     cmp.Or(bgpPeerLayerString(root, group, body, bgpKeySession, bgpKeyRouterID), nestedString(root, bgpKeyRouterID)),
 				incomplete: slices.ContainsFunc(required, func(path []string) bool {
 					return bgpPeerLayerString(root, group, body, path...) == ""
 				}),
@@ -791,7 +801,7 @@ func bgpSubtree(layer map[string]any, key string) (map[string]any, error) {
 	return subtree, nil
 }
 
-func decomposeBGPOperationInput(ctx context.Context, input sdk.ConfigOperationDecomposeInput) (*sdk.ConfigOperationDecomposeOutput, error) {
+func decomposeBGPOperationInput(ctx context.Context, input *sdk.ConfigOperationDecomposeInput) (*sdk.ConfigOperationDecomposeOutput, error) {
 	instance := cmp.Or(input.Active.NetworkInstance, input.Candidate.NetworkInstance, input.Diff.NetworkInstance)
 	diffTable := input.Candidate.Table
 	if diffTable == 0 {
@@ -962,11 +972,11 @@ func bgpPeerLayerString(root, group, peer map[string]any, path ...string) string
 }
 
 func injectBGPGlobalPeerDefaults(root, peer map[string]any) {
-	if localAS := nestedString(root, "session", "asn", "local"); localAS != "" && nestedString(peer, "session", "asn", "local") == "" {
-		ensureNestedMap(peer, "session", "asn")["local"] = localAS
+	if localAS := nestedString(root, bgpKeySession, bgpKeyASN, bgpKeyLocal); localAS != "" && nestedString(peer, bgpKeySession, bgpKeyASN, bgpKeyLocal) == "" {
+		ensureNestedMap(peer, bgpKeySession, bgpKeyASN)[bgpKeyLocal] = localAS
 	}
-	if routerID, ok := root["router-id"].(string); ok && routerID != "" && nestedString(peer, "session", "router-id") == "" {
-		ensureNestedMap(peer, "session")["router-id"] = routerID
+	if routerID, ok := root[bgpKeyRouterID].(string); ok && routerID != "" && nestedString(peer, bgpKeySession, bgpKeyRouterID) == "" {
+		ensureNestedMap(peer, bgpKeySession)[bgpKeyRouterID] = routerID
 	}
 }
 
@@ -1145,7 +1155,16 @@ func bgpDiffTouchesPeer(diff configtx.DiffSection, instance string) (bool, error
 			if instancePrefix != "" {
 				key = strings.TrimPrefix(key, instancePrefix)
 			}
-			if key == "bgp/peer" || strings.HasPrefix(key, "bgp/peer/") || key == "peer" || strings.HasPrefix(key, "peer/") {
+			if key == "bgp/peer" {
+				return true, nil
+			}
+			if strings.HasPrefix(key, "bgp/peer/") {
+				return true, nil
+			}
+			if key == bgpKeyPeer {
+				return true, nil
+			}
+			if strings.HasPrefix(key, "peer/") {
 				return true, nil
 			}
 		}
@@ -1177,7 +1196,7 @@ func peerRouterIDRotation(changes []bgpPeerChange) bool {
 }
 
 func bgpPeerLocalAddress(root, group, peer map[string]any) string {
-	addr := bgpPeerLayerString(root, group, peer, "connection", "local", "ip")
+	addr := bgpPeerLayerString(root, group, peer, bgpKeyConnection, bgpKeyLocal, "ip")
 	if addr == "auto" {
 		return ""
 	}

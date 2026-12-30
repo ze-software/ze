@@ -504,7 +504,7 @@ func setContainsPort(s Set, port uint16) bool {
 			continue
 		}
 		p, err := strconv.ParseUint(val, 10, 16)
-		if err == nil && uint16(p) == port {
+		if err == nil && p == uint64(port) {
 			return true
 		}
 	}

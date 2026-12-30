@@ -74,7 +74,7 @@ func init() {
 	)
 
 	reg := registry.Registration{
-		Name:        "sysctl",
+		Name:        configRoot,
 		Description: "Kernel tunable management: three-layer precedence, restore on stop",
 		Features:    "yang",
 		YANG:        sysctlyang.ZeSysctlConf,
@@ -568,7 +568,7 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:    cmdShowSysctl,
 			Shape:   shapeTab,
-			Columns: []string{"key", "value", "source", "persistent"},
+			Columns: []string{"key", leafSysctlValue, "source", "persistent"},
 			// `show sysctl` has no `| limit` key, so it declares no default
 			// selector: the dispatcher refuses any word typed after it.
 		},

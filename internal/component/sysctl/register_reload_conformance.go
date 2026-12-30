@@ -39,7 +39,7 @@ func init() {
 	err := registry.RegisterReloadConformance("sysctl", registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newSysctlConformanceHarness()
+			return newSysctlConformanceHarness(), nil
 		},
 	})
 	if err != nil {
@@ -51,16 +51,16 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRoot: map[string]any{
 			"setting": map[string]any{
-				conformanceKeySomaxconn:  map[string]any{"value": "1024"},
-				conformanceKeySyncookies: map[string]any{"value": "1"},
+				conformanceKeySomaxconn:  map[string]any{leafSysctlValue: "1024"},
+				conformanceKeySyncookies: map[string]any{leafSysctlValue: "1"},
 			},
 		},
 	}
 	treeB = map[string]any{
 		configRoot: map[string]any{
 			"setting": map[string]any{
-				conformanceKeySomaxconn: map[string]any{"value": "4096"},
-				conformanceKeyRmemMax:   map[string]any{"value": "1048576"},
+				conformanceKeySomaxconn: map[string]any{leafSysctlValue: "4096"},
+				conformanceKeyRmemMax:   map[string]any{leafSysctlValue: "1048576"},
 			},
 		},
 	}
@@ -139,7 +139,7 @@ type sysctlConformanceHarness struct {
 	closeErr      error
 }
 
-func newSysctlConformanceHarness() (*sysctlConformanceHarness, error) {
+func newSysctlConformanceHarness() *sysctlConformanceHarness {
 	fake := newFakeConformanceSysctlBackend()
 	origBackendFn := newSysctlBackend
 	origBus := getEventBusRef()
@@ -158,7 +158,7 @@ func newSysctlConformanceHarness() (*sysctlConformanceHarness, error) {
 		origEventBus:  origBus,
 	}
 	go h.runEngine(rpc.NewBridgedConn(pluginEnd, h.bridge), h.done)
-	return h, nil
+	return h
 }
 
 func (h *sysctlConformanceHarness) runEngine(conn net.Conn, done chan<- int) {
@@ -183,7 +183,7 @@ func (h *sysctlConformanceHarness) Apply(ctx context.Context, tree map[string]an
 func (h *sysctlConformanceHarness) performStartup(ctx context.Context, sections []rpc.ConfigSection) error {
 	if err := h.expectMethod(ctx, rpc.MethodDeclareRegistration, &rpc.DeclareRegistrationOutput{
 		ProtocolVersion: rpc.ProtocolVersion,
-		PluginName:      "sysctl",
+		PluginName:      configRoot,
 	}); err != nil {
 		return err
 	}

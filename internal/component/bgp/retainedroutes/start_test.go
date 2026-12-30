@@ -188,8 +188,9 @@ func missing(start *Start) []string {
 
 func reports() int {
 	count := 0
-	for _, issue := range report.Errors(0) {
-		if issue.Code == doctorcode.GRMarker {
+	errs := report.Errors(0)
+	for i := range errs {
+		if errs[i].Code == doctorcode.GRMarker {
 			count++
 		}
 	}

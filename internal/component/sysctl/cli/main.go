@@ -81,7 +81,8 @@ func cmdList(_ []string) int {
 	if _, err := fmt.Fprintln(w, "key\ttype\tdescription"); err != nil { //nolint:errcheck // output
 		return 1
 	}
-	for _, k := range all {
+	for i := range all {
+		k := &all[i]
 		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\n", k.Name, typeName(k.Type), k.Description); err != nil { //nolint:errcheck // output
 			return 1
 		}

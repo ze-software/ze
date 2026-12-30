@@ -197,7 +197,9 @@ func (rm *routeManager) withdrawUnansweredLocked() {
 	if rm.unanswered.silent {
 		return
 	}
-	for key, r := range maps.Clone(rm.unanswered.routes) {
+	snapshot := maps.Clone(rm.unanswered.routes)
+	for key := range snapshot {
+		r := snapshot[key]
 		if rs := rm.routes[key]; rs != nil {
 			if rs.programmed != nil {
 				continue
@@ -237,7 +239,8 @@ func (rm *routeManager) abandonUnansweredLocked() {
 // REQUIRES: the caller holds rm.mu.
 func (rm *routeManager) unansweredNamesLocked() string {
 	names := make([]string, 0, len(rm.unanswered.routes))
-	for _, r := range rm.unanswered.routes {
+	for key := range rm.unanswered.routes {
+		r := rm.unanswered.routes[key]
 		var name textbuf.Buffer
 		name.Str(r.Prefix.String()).Str(" in table ")
 		if r.TableName == "" {

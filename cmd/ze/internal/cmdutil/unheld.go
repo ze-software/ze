@@ -203,7 +203,8 @@ func storedConfigExternalPlugins() ([]string, error) {
 	}
 	names := make([]string, 0, len(firstPass.External))
 	seen := make(map[string]struct{}, len(firstPass.External))
-	for _, ext := range firstPass.External {
+	for i := range firstPass.External {
+		ext := &firstPass.External[i]
 		if ext.Name == "" {
 			continue
 		}

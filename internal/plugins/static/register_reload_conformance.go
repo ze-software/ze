@@ -353,7 +353,8 @@ func (h *conformanceHarness) Observe(ctx context.Context) (any, error) {
 	var locPaths []conformanceLocRIBPath
 	for _, fam := range []family.Family{family.IPv4Unicast, family.IPv6Unicast} {
 		h.tables.Main().Iterate(fam, func(prefix netip.Prefix, group locrib.PathGroup) bool {
-			for _, p := range group.Paths {
+			for i := range group.Paths {
+				p := &group.Paths[i]
 				nh := ""
 				if p.NextHop.IsValid() {
 					nh = p.NextHop.String()

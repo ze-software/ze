@@ -20,7 +20,7 @@ func (s *Store) DeniesFullLine(username string, bare, full []string, isReadOnly 
 
 // DeniesFullLineWithProfiles is DeniesFullLine over the profile names one login
 // resolved. It does not read the assignments of the store.
-func (s *Store) DeniesFullLineWithProfiles(username string, profiles []string, bare, full []string, isReadOnly bool) bool {
+func (s *Store) DeniesFullLineWithProfiles(username string, profiles, bare, full []string, isReadOnly bool) bool {
 	return s.deniesFullLine(username, profiles, true, bare, full, isReadOnly)
 }
 

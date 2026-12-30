@@ -151,8 +151,9 @@ func (*retainedScene) stale(t *testing.T, table uint32) map[string]locrib.Path {
 
 func retainedReports() int {
 	count := 0
-	for _, issue := range report.Errors(0) {
-		if issue.Code == reactor.CodeDoctorBGPGRMarker {
+	errs := report.Errors(0)
+	for i := range errs {
+		if errs[i].Code == reactor.CodeDoctorBGPGRMarker {
 			count++
 		}
 	}
