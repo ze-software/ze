@@ -1,15 +1,17 @@
 {
-  "note": "ZeroLengthAttributeMalformed supplies otherwise complete valid attributes and isolates zero-length COMMUNITY, MED and LARGE_COMMUNITY, asserting exact treat-as-withdraw and each offending code; ValidUpdate and the exact systematic EBGP baseline accept the specified zero-length AS_PATH and ATOMIC_AGGREGATE exceptions; severity-floor corruption sweeps are not relied upon as semantic proof",
+  "note": "Re-judged against HEAD after 19522b471a normalized polarities and added TestRFC7606ZeroLengthAttributeActions. All 16 path attributes considered in RFC 7606 are now individually isolated with valid flags, valid mandatory filler, hasNLRI=true, and zero value octets (no trailing-garbage cascade): positive TestRFC7606ZeroLengthAttributeMalformed covers zero-length COMMUNITY, MULTI_EXIT_DISC, and LARGE_COMMUNITY (exact TreatAsWithdraw + AttrCode); new positive TestRFC7606ZeroLengthAttributeActions covers zero-length ORIGIN, NEXT_HOP, EXTENDED_COMMUNITIES, IPV6_EXTENDED_COMMUNITIES, TRAFFIC_ENGINEERING, ATTR_SET, and iBGP LOCAL_PREF, ORIGINATOR_ID, CLUSTER_LIST (exact TreatAsWithdraw + AttrCode + section), AGGREGATOR (exact AttributeDiscard + Section 7.7), and MP_REACH_NLRI plus MP_UNREACH_NLRI (exact SessionReset + Section 5.3 + NOTIFICATION 3/9); negatives TestRFC7606ValidUpdate and TestRFC7606SystematicLengthCorruption Baseline_EBGP accept the two valid Section 4 zero-length exceptions AS_PATH and ATOMIC_AGGREGATE with exact ActionNone. All four tagged units carry verified mutant breaks.",
   "requirement_sha": "4c2a9a9c45d4976a",
   "tests": {
-    "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606ZeroLengthAttributeMalformed": "799feaec3cfefdab",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "bc2b72193ea95ce6"
+    "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606ZeroLengthAttributeMalformed": "d0485d474a9690af",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_zero_length_attributes_test.go::TestRFC7606ZeroLengthAttributeActions": "2bc0e96f41e7b0e1"
   },
   "units": {
-    "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606ZeroLengthAttributeMalformed": "232c90b703220ea8",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "07b9d95ed1e789a5",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "3ae6f048c392bc4f"
+    "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606ZeroLengthAttributeMalformed": "74ea1e0290086698",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "aeb18127ac765c90",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "6601a975d2d4f430",
+    "internal/component/bgp/message/rfc7606_zero_length_attributes_test.go::TestRFC7606ZeroLengthAttributeActions": "b269f8243a8b90e7"
   },
   "verdict": "enforced"
 }

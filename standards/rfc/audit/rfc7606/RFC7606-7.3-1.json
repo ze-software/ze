@@ -1,13 +1,13 @@
 {
-  "note": "SystematicLengthCorruption's isolated padded NEXT_HOP length-eight case uses an exact treat-as-withdraw assertion with AttrCode 3, not the surrounding tables' severity-floor assertion; ValidUpdate accepts length four, while RFC6368 inner NEXT_HOP is correctly ignored in its distinct ATTR_SET context",
+  "note": "Independent HEAD re-judgment against RFC 7606 Section 7.3 (NEXT_HOP malformed if length != 4; SHALL be handled using treat-as-withdraw). Read TestRFC7606SystematicLengthCorruption, TestRFC7606ValidUpdate, and validateNextHopAttr. The isolated padded NEXT_HOP length-8 case in TestRFC7606SystematicLengthCorruption uses the exactAction path asserting exact RFC7606ActionTreatAsWithdraw and AttrCode 3 (not the surrounding severity-floor tables), with valid mandatory attributes and flags 0x40 so no framing or flag cascade occurs. TestRFC7606ValidUpdate asserts exact RFC7606ActionNone for a valid 4-octet NEXT_HOP. Since the prior audit, only unrelated RFC7606-4-2 tag comments changed inside both functions; all inputs and assertions are unchanged. Source re-judgment only; no test or gate run claimed.",
   "requirement_sha": "ff549f0ecdd9105a",
   "tests": {
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "bc2b72193ea95ce6"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "288db44795ebb42e"
   },
   "units": {
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "07b9d95ed1e789a5",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "3ae6f048c392bc4f"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "aeb18127ac765c90",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "6601a975d2d4f430"
   },
   "verdict": "enforced"
 }

@@ -1,19 +1,19 @@
 {
-  "note": "Malformed ATOMIC_AGGREGATE and wrong-width AGGREGATOR cases assert exact attribute-discard with the offending code and discard reason, while valid baselines remain accepted; extended-session discard controls verify the offending attribute is removed and the surviving announcement continues through both readers",
+  "note": "Re-judged against HEAD after sibling RFC7606-4-2 polarity flip in TestRFC7606SystematicLengthCorruption (19522b471a); all 3.f-1 logic and assertions are unchanged. Both Section 3.f attributes are isolated with valid mandatory filler and hasNLRI=true and assert exact AttributeDiscard, AttrCode, and DiscardEntries: ATOMIC_AGGREGATE len 1 (TestRFC7606MalformedAtomicAggregate) and len 2 (TestRFC7606DiscardEntryReasonCodes), and AGGREGATOR len 8 with asn4=false (TestRFC7606AggregatorLen8NoASN4Invalid and TestRFC7606DiscardEntryReasonCodes). TestRFC7606SystematicLengthCorruption Baseline_EBGP (and asn4/baseline_valid) pins exact ActionNone for valid ATOMIC_AGGREGATE and AGGREGATOR, with a verified mutant break on validateAtomicAggAttr.",
   "requirement_sha": "b5770d944f035125",
   "tests": {
     "internal/component/bgp/message/rfc7606_attr_discard_test.go::TestRFC7606DiscardEntryReasonCodes": "c6ef70edfa51afe7",
     "internal/component/bgp/message/rfc7606_attr_discard_test.go::TestRFC7606DiscardEntryReasonCodes#2": "c6ef70edfa51afe7",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606AggregatorLen8NoASN4Invalid": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MalformedAtomicAggregate": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "bc2b72193ea95ce6"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606AggregatorLen8NoASN4Invalid": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MalformedAtomicAggregate": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "288db44795ebb42e"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_attr_discard_test.go::TestRFC7606DiscardEntryReasonCodes": "37b93f552b985f8b",
     "internal/component/bgp/message/rfc7606_attr_discard_test.go::TestRFC7606DiscardEntryReasonCodes#2": "37b93f552b985f8b",
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606AggregatorLen8NoASN4Invalid": "0a79fa12d7dc7b87",
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MalformedAtomicAggregate": "b035dba2219e6d42",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "07b9d95ed1e789a5"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "aeb18127ac765c90"
   },
   "verdict": "enforced"
 }

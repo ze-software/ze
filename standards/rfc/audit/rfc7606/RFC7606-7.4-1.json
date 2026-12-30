@@ -1,13 +1,13 @@
 {
-  "note": "SystematicLengthCorruption's isolated padded MED length-eight case requires exact treat-as-withdraw and AttrCode 4; FlagsOptionalAttributeValid accepts an otherwise valid four-octet MED, and the zero-length MED case independently exercises malformed length zero without a framing cascade",
+  "note": "Independent HEAD re-judgment against RFC 7606 Section 7.4 (MULTI_EXIT_DISC malformed if length != 4; SHALL be handled using treat-as-withdraw). Read TestRFC7606SystematicLengthCorruption, TestRFC7606FlagsOptionalAttributeValid, and validateMEDAttr. The isolated padded MED length-8 case in TestRFC7606SystematicLengthCorruption uses the exactAction path asserting exact RFC7606ActionTreatAsWithdraw and AttrCode 4 (not a severity floor), with valid mandatory attributes and Optional Non-Transitive flags 0x80 so no framing or flag cascade occurs. TestRFC7606FlagsOptionalAttributeValid asserts exact RFC7606ActionNone for a valid 4-octet MED. Since the prior audit, only an unrelated RFC7606-4-2 tag comment changed inside TestRFC7606SystematicLengthCorruption; all inputs and assertions are unchanged. Source re-judgment only; no test or gate run claimed.",
   "requirement_sha": "9eaa52ca7343b402",
   "tests": {
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606FlagsOptionalAttributeValid": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "bc2b72193ea95ce6"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606FlagsOptionalAttributeValid": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "288db44795ebb42e"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606FlagsOptionalAttributeValid": "c95c9823d725fbbc",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "07b9d95ed1e789a5"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "aeb18127ac765c90"
   },
   "verdict": "enforced"
 }

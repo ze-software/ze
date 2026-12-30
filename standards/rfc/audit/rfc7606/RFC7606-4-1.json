@@ -1,17 +1,17 @@
 {
-  "note": "Re-judged 2026-10-24 (independent auditor, after 66858fa127). RFC 7606 Section 4: \"In either of these cases, an error condition exists and the \"treat- as-withdraw\" approach MUST be used (unless some other, more severe error is encountered dictating a stronger approach)\"; the first case is \"the length of the last encountered path attribute would cause the Total Attribute Length to be exceeded when parsing the enclosed path attributes.\" Changed unit: TestRFC7606AttributeLengthConflictTreatAsWithdraw lost its RFC8654-3-1 tag and gained an RFC 7606 quote and a claim naming exactly what it asserts; body unchanged. Buffer isolates case 1: ORIGIN, AS_PATH, NEXT_HOP, then COMMUNITY declaring 8 (a legal COMMUNITY length, so 7.8 cannot fire) with 4 octets following; hasNLRI=true, so the Section 5.2 escalation in structuralError does not apply. Exact TreatAsWithdraw, AttrCode 8 and \"Section 4\" text: a reset or a silent accept both fail it. Producer read: ValidateUpdateRFC7606AddPath bounds check returns structuralError (treat-as-withdraw with reachable NLRI); every session-reset check returns immediately, so the collected strongest before a structural exit is never above treat-as-withdraw and the \"more severe\" carve-out is not downgraded. Case 2 is TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw (1 and 2 trailing octets, 3 with Extended Length: exact TreatAsWithdraw; clean mandatory set: exact None). Positives: that clean control and the exact-None baselines of TestRFC7606SystematicLengthCorruption. Verdict stands.",
+  "note": "Re-judged against HEAD after sibling RFC7606-4-2 polarity flip in TestRFC7606SystematicLengthCorruption (19522b471a); all 4-1 logic and assertions are unchanged. Both Section 4 length-conflict cases are isolated with valid mandatory filler and hasNLRI=true (so Section 5.2 does not fire) and assert exact TreatAsWithdraw with Section 4 description: Case 1 overrun in TestRFC7606AttributeLengthConflictTreatAsWithdraw (COMMUNITY declaring legal length 8 with 4 octets present, AttrCode 8), and Case 2 short tail in TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw (1 octet, 2 octets, and 3 octets with Extended Length bit set). Positives pin exact ActionNone on clean attribute sets in both TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw and TestRFC7606SystematicLengthCorruption Baseline_EBGP. All four tags carry verified mutant breaks, and producer ValidateUpdateRFC7606Peer returns immediately on stronger session-reset errors so the more-severe carve-out holds. (The NLRI-location clause of Section 4 is tracked separately under RFC7606-4-3.)",
   "requirement_sha": "9027ac42bdf73e4d",
   "tests": {
     "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw": "a8996fb398de9acf",
     "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw#2": "a8996fb398de9acf",
-    "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606AttributeLengthConflictTreatAsWithdraw": "799feaec3cfefdab",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "bc2b72193ea95ce6"
+    "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606AttributeLengthConflictTreatAsWithdraw": "d0485d474a9690af",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "288db44795ebb42e"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw": "a02beace3815f0ac",
     "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606FewerThanThreeOctetsRemainTreatAsWithdraw#2": "a02beace3815f0ac",
     "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606AttributeLengthConflictTreatAsWithdraw": "1ef5d370bd1a51fd",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "07b9d95ed1e789a5"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "aeb18127ac765c90"
   },
   "verdict": "enforced"
 }

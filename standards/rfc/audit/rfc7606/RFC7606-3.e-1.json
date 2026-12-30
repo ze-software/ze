@@ -1,17 +1,17 @@
 {
-  "note": "Malformed ORIGIN length, unrecognized AS_PATH segment, invalid IBGP LOCAL_PREF and isolated NEXT_HOP/MED length cases assert exact treat-as-withdraw rather than accepting session reset as a severity floor; exact accepted EBGP/IBGP baselines guard against indiscriminate rejection, and receive controls exercise withdrawal dispatch rather than a producer halt",
+  "note": "Re-judged against HEAD after sibling RFC7606-4-2 polarity flip in TestRFC7606SystematicLengthCorruption (19522b471a); all 3.e-1 logic and assertions are unchanged. All five attributes named in Section 3.e are covered with exact TreatAsWithdraw and AttrCode assertions across the tagged units: ORIGIN (TestRFC7606MalformedOriginLength, AttrCode 1 and Section 7.1 check prevent missing-mandatory confounding), AS_PATH (TestRFC7606ASPathUnrecognizedSegmentType), iBGP LOCAL_PREF (TestRFC7606LocalPrefIBGPInvalid), and NEXT_HOP plus MULTI_EXIT_DISC (padded/NEXT_HOP_len8_garbage and padded/MED_len8_garbage with exactAction=true inside TestRFC7606SystematicLengthCorruption). Baseline_EBGP and Baseline_IBGP pin exact ActionNone for all five valid attributes. All four tagged units carry verified mutant breaks.",
   "requirement_sha": "d38ac6bc2b5bc3ec",
   "tests": {
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ASPathUnrecognizedSegmentType": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606LocalPrefIBGPInvalid": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MalformedOriginLength": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "bc2b72193ea95ce6"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ASPathUnrecognizedSegmentType": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606LocalPrefIBGPInvalid": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MalformedOriginLength": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "288db44795ebb42e"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ASPathUnrecognizedSegmentType": "9f23d5bbe528f31a",
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606LocalPrefIBGPInvalid": "3273d68e3c0de569",
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MalformedOriginLength": "b7f851d2585b9021",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "07b9d95ed1e789a5"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "aeb18127ac765c90"
   },
   "verdict": "enforced"
 }

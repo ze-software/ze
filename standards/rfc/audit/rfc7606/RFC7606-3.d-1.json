@@ -1,19 +1,19 @@
 {
-  "note": "MissingOrigin and MissingASPath assert exact treat-as-withdraw and identify the missing attribute; ValidUpdate accepts the complete mandatory set, and MandatoryAttributesAcrossUpdateForms distinguishes a missing legacy NEXT_HOP from MP-only reception; the corrected empty-MP systematic cases still detect missing ORIGIN/AS_PATH but now require the stronger Section 5.2 session reset rather than an invalid withdrawal of no routes",
+  "note": "Re-judged against HEAD after sibling RFC7606-4-2 polarity flips in TestRFC7606ValidUpdate and TestRFC7606SystematicLengthCorruption (19522b471a); all 3.d-1 logic and assertions are unchanged. TestRFC7606MissingOrigin and TestRFC7606MissingASPath supply valid remaining mandatory attributes with hasNLRI=true and assert exact TreatAsWithdraw plus AttrCode 1 and 2; TestRFC7606ValidUpdate asserts exact ActionNone with all mandatory attributes present; TestRFC7606SystematicLengthCorruption pins missing ORIGIN and AS_PATH diagnosis with an empty MP_REACH_NLRI (escalated to SessionReset per Section 5.2). All four tagged units carry verified mutant breaks. RFC 7606 Section 3.d itself notes RFC 4760 reclassifies NEXT_HOP as effectively discretionary, and legacy NEXT_HOP absence is additionally covered in sibling TestRFC4271MandatoryAttributesAcrossUpdateForms (RFC4271-6.3-7).",
   "requirement_sha": "5acef4812d356633",
   "tests": {
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MissingASPath": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MissingOrigin": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption#2": "bc2b72193ea95ce6",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "bc2b72193ea95ce6"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MissingASPath": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MissingOrigin": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption#2": "288db44795ebb42e",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "288db44795ebb42e"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MissingASPath": "2c564263c38a67e8",
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606MissingOrigin": "b139e048362d4098",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "07b9d95ed1e789a5",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption#2": "07b9d95ed1e789a5",
-    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "3ae6f048c392bc4f"
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption": "aeb18127ac765c90",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606SystematicLengthCorruption#2": "aeb18127ac765c90",
+    "internal/component/bgp/message/rfc7606_test.go::TestRFC7606ValidUpdate": "6601a975d2d4f430"
   },
   "verdict": "enforced"
 }
