@@ -108,7 +108,14 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le mock tacacs --port $PORT3 --key ze-mock-key --user admin:testpass:15:name=tacacs:ready=le mock tacacs: listening on
+# With `authorization true`, Ze asks the TACACS+ server also about the commands of its
+# own plugins (docs/guide/tacacs.md, "Commands of Ze's own plugins"). The prefix rule
+# allows the report that bgp-rib sends when the peer comes up. Without it, the
+# End-of-RIB that the peer expects leaves only after 150 seconds. The user of the rule
+# is the wire name of the endpoint bgp-rib. The rule is a prefix, because the command
+# ends in a session number from a counter that each connection attempt moves. The quote
+# after `~ze~r:` keeps the runner from reading the name as a key of this line.
+cmd=background:seq=1:exec=le mock tacacs --port $PORT3 --key ze-mock-key --user admin:testpass:15 --author-allow-prefix ~ze~r:"AHplOmludGVybmFsOnBsdWdpbjpiZ3Atcmli=request peer 127.0.0.1 plugin session ready session":name=tacacs:ready=le mock tacacs: listening on
 expect=stderr:pattern=ACCT START seq=[0-9]+ total=[0-9]+ cmd="show rib \| limit protocol bgp \| received \| count \| json"
 reject=stderr:pattern=ACCT START .*cmd="show rib bgp received count
 

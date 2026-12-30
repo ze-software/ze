@@ -248,7 +248,8 @@ identities, but use printable wire usernames of the form
 `~ze~r:<base64url identity bytes>` without padding. Human usernames beginning
 `~ze~` after normalization use the separate form
 `~ze~u:<base64url username bytes>` in authentication, authorization and accounting.
-Configure server policy for these wire names; a human lookalike cannot acquire
+Configure server policy for these wire names (a router that runs BGP needs
+[these commands](#commands-of-zes-own-plugins)); a human lookalike cannot acquire
 the internal caller's identity. The wire username limit is 255 bytes, so either
 encoded form accepts at most 186 input bytes. Longer names are refused rather
 than hashed or truncated.
@@ -256,6 +257,74 @@ than hashed or truncated.
 
 <!-- source: internal/component/aaa/aaa.go -- ChainAuthenticator, ErrAuthRejected -->
 <!-- source: internal/component/tacacs/authenticator.go -- handlePass, AuthenStatusFail handling -->
+
+### Commands of Ze's own plugins
+
+With `authorization true`, Ze asks the server also about the commands that its own
+plugins send. On a router that runs BGP, the server must allow these:
+
+| Plugin | Command | When |
+|--------|---------|------|
+| `bgp-rib`, `bgp-adj-rib-in`, `bgp-watchdog` | `request peer <address> plugin session ready session <number>` | A neighbor comes up |
+| `bgp-rs`, `bgp-rr` | `request bgp adj-rib-in claim-replay` | Ze starts |
+| `bgp-rs`, `bgp-rr` | `request bgp adj-rib-in replay routes <address> ...`, then `request peer <address> plugin session ready session <number>` | A route-server client (`bgp-rs`) or an IBGP neighbor (`bgp-rr`) comes up |
+| `bgp-rpki`, when a cache server is configured | `request bgp adj-rib-in enable-validation refresh timeout <seconds>` | Ze starts |
+
+The session number changes, so allow any number there. Ze sends each word of the
+command as its own argument.
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_runtime.go -- signalSelectedReady -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- signalReplayReadyContext -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- signalSessionReady -->
+<!-- source: internal/component/bgp/plugins/watchdog/watchdog.go -- runWatchdogPluginObserved -->
+<!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- claimReplayOwnership, replayForPeer, signalSessionReady -->
+<!-- source: internal/component/bgp/plugins/rr/rr.go -- claimReplayOwnership, dispatchSessionReady -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_reload.go -- changeConfig, validationTimeoutArgs -->
+
+The user name of a plugin is made from the name of its endpoint in the `bus` block,
+or from the name in the table when you declared no endpoint. For `bgp-rib` it is
+`~ze~r:AHplOmludGVybmFsOnBsdWdpbjpiZ3Atcmli`. To get the name of another one, put its
+endpoint name in place of `bgp-rib` in this shell command:
+
+```
+printf '~ze~r:%s\n' "$(printf '\000ze:internal:plugin:bgp-rib' | base64 | tr '+/' '-_' | tr -d '=\n')"
+```
+<!-- source: internal/component/plugin/server/dispatch.go -- internalPluginIdentity -->
+<!-- source: internal/component/tacacs/text.go -- encodeWireUsername -->
+<!-- test: internal/test/mock/tacacs/tacacs_test.go TestAuthorizationPrefixGrant -->
+
+`bgp-rs` and `bgp-rr` also send an End-of-RIB as a command, before they report the
+session. Ze asks about it under the name of its internal caller,
+`~ze~r:AHplOmludGVybmFsOnJwYw`. Allow this name `send bgp <address> update ...`.
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- handleUpdateRoute -->
+<!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- sendEOR -->
+<!-- source: internal/component/bgp/plugins/rr/rr.go -- sendEOR -->
+
+What happens when the server refuses one of these commands:
+
+- The report of `bgp-rib`: each neighbor gets the End-of-RIB, and later route
+  changes, only after 150 seconds. The same is true for the neighbors that `bgp-rs`
+  or `bgp-rr` serves when one of their commands at the start of a session is refused.
+- The report of `bgp-adj-rib-in` or `bgp-watchdog`: Ze logs a warning, and nothing
+  waits.
+- `claim-replay`: a neighbor can get the same routes twice.
+- `enable-validation`: `bgp-rpki` does not connect to the cache servers.
+
+For a refused report, Ze logs `doctor-plugin-request-refused` with the plugin and the
+command. The plugin also reports `doctor-bgp-session-ready-failed`, or, for `bgp-rib`,
+`doctor-bgp-selected-output` in `ze show warnings`. When the 150 seconds end, Ze logs
+`doctor-bgp-replay-fence-released`.
+<!-- source: internal/component/bgp/reactor/replay_progress.go -- defaultReplayFenceTimeout -->
+<!-- source: internal/component/bgp/reactor/peer.go -- expireReplayFence -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponseInInstance -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_diagnostic.go -- reportSelectedDestinations -->
+
+One command can be too long for TACACS+. Before a replay, `bgp-rs` and `bgp-rr` send
+one argument that lists the neighbors whose routes they replay. TACACS+ allows 255
+bytes for an argument, which is too short for three neighbors. Ze then refuses the
+command itself, whatever the server allows.
+<!-- source: internal/core/bgp/ribevents/replay_sources.go -- askReplaySourceBatch -->
+<!-- source: internal/component/tacacs/author.go -- AuthorRequest.MarshalBinaryInto -->
+<!-- source: internal/component/tacacs/authorizer.go -- authorize -->
 
 ## Privilege level mapping
 

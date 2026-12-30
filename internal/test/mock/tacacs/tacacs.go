@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -56,6 +57,57 @@ func (s *stringSliceFlag) String() string { return textbuf.Join(*s, ",") }
 
 func (s *stringSliceFlag) Set(v string) error { *s = append(*s, v); return nil }
 
+// authorPrefixFlag holds the username=command-prefix values of --author-allow-prefix.
+type authorPrefixFlag []string
+
+func (f *authorPrefixFlag) String() string { return textbuf.Join(*f, ",") }
+
+// Set refuses a value that would allow every command, or that no command can match.
+func (f *authorPrefixFlag) Set(v string) error {
+	user, prefix, ok := strings.Cut(v, "=")
+	if !ok {
+		return fmt.Errorf("expected username=command-prefix, got %q", v)
+	}
+	if user == "" {
+		return fmt.Errorf("no username before = in %q", v)
+	}
+	if prefix == "" {
+		return fmt.Errorf("no command after = in %q: it would allow every command", v)
+	}
+	if prefix != strings.TrimSpace(prefix) {
+		return fmt.Errorf("command prefix %q starts or ends with a space: write whole words only", prefix)
+	}
+	*f = append(*f, v)
+	return nil
+}
+
+// authorPolicy is what the mock answers to an AUTHOR request, beside its --user
+// list. A deny rule wins over every grant.
+type authorPolicy struct {
+	deny        []string // A substring of the command.
+	allow       []string // username=command, the whole command.
+	allowPrefix []string // username=command-prefix, the first words of the command.
+}
+
+// grants reports whether an allow rule names user and command. A prefix ends at the
+// end of a word, so "session 1" does not allow "session 12".
+func (p authorPolicy) grants(user, command string) bool {
+	if slices.Contains(p.allow, user+"="+command) {
+		return true
+	}
+	return slices.ContainsFunc(p.allowPrefix, func(rule string) bool {
+		allowedUser, prefix, _ := strings.Cut(rule, "=")
+		if allowedUser != user {
+			return false
+		}
+		rest, ok := strings.CutPrefix(command, prefix)
+		if !ok {
+			return false
+		}
+		return rest == "" || rest[0] == ' '
+	})
+}
+
 func Run(args []string) int {
 	var (
 		listenHost    string
@@ -66,6 +118,7 @@ func Run(args []string) int {
 		logAll        bool
 		authorDeny    stringSliceFlag
 		authorAllow   stringSliceFlag
+		authorPrefix  authorPrefixFlag
 		authenFailMsg string
 	)
 
@@ -78,6 +131,7 @@ func Run(args []string) int {
 	fs.BoolVar(&logAll, "log-packets", true, "log every received packet to stderr")
 	fs.Var(&authorDeny, "author-deny", "deny AUTHOR REQUEST when cmd contains this substring (repeatable)")
 	fs.Var(&authorAllow, "author-allow", "allow an exact AUTHOR username=command pair without granting authentication (repeatable; deny rules still apply)")
+	fs.Var(&authorPrefix, "author-allow-prefix", "allow AUTHOR when the username matches and the command starts with these whole words: username=command-prefix, without granting authentication (repeatable; deny rules still apply)")
 	fs.StringVar(&authenFailMsg, "authen-fail-msg", "", "server message sent with AUTHEN FAIL replies (default: mock-reply)")
 
 	fs.Usage = func() {
@@ -119,6 +173,7 @@ func Run(args []string) int {
 		}
 	}
 
+	policy := authorPolicy{deny: authorDeny, allow: authorAllow, allowPrefix: authorPrefix}
 	keyBytes := []byte(key)
 	for {
 		conn, err := ln.Accept()
@@ -127,11 +182,11 @@ func Run(args []string) int {
 		}
 		n := connCounter.Add(1)
 		remember(Record{Kind: KindConnection, Ordinal: n, Remote: conn.RemoteAddr().String()}, logAll)
-		go tacacsMockHandle(conn, keyBytes, users, authorDeny, authorAllow, authenFailMsg, logAll)
+		go tacacsMockHandle(conn, keyBytes, users, policy, authenFailMsg, logAll)
 	}
 }
 
-func tacacsMockHandle(conn net.Conn, key []byte, users tacacsUserList, authorDeny, authorAllow []string, authenFailMsg string, logPackets bool) {
+func tacacsMockHandle(conn net.Conn, key []byte, users tacacsUserList, policy authorPolicy, authenFailMsg string, logPackets bool) {
 	defer func() { _ = conn.Close() }()
 
 	singleConnect := false
@@ -166,7 +221,7 @@ func tacacsMockHandle(conn net.Conn, key []byte, users tacacsUserList, authorDen
 		case 0x01:
 			tacacsMockReplyAuthen(conn, hdr, body, key, users, authenFailMsg, replyFlags, logPackets)
 		case 0x02:
-			tacacsMockReplyAuthor(conn, hdr, body, key, users, authorDeny, authorAllow, replyFlags, logPackets)
+			tacacsMockReplyAuthor(conn, hdr, body, key, users, policy, replyFlags, logPackets)
 		case 0x03:
 			tacacsMockReplyAcct(conn, hdr, body, key, replyFlags, logPackets)
 		default:
@@ -231,7 +286,7 @@ func tacacsMockReplyAuthen(conn net.Conn, hdr tacacs.PacketHeader, body, key []b
 	remember(Record{Kind: KindAuthen, User: user, Status: status, Pass: status == 0x01}, logPackets)
 }
 
-func tacacsMockReplyAuthor(conn net.Conn, hdr tacacs.PacketHeader, body, key []byte, users tacacsUserList, authorDeny, authorAllow []string, replyFlags uint8, logPackets bool) {
+func tacacsMockReplyAuthor(conn net.Conn, hdr tacacs.PacketHeader, body, key []byte, users tacacsUserList, policy authorPolicy, replyFlags uint8, logPackets bool) {
 	user, cmd, valid := parseAuthorRequest(body)
 	status := uint8(tacacs.AuthorStatusFail)
 	var privilege string
@@ -246,16 +301,11 @@ func tacacsMockReplyAuthor(conn net.Conn, hdr tacacs.PacketHeader, body, key []b
 			}
 			break
 		}
-		for _, allowed := range authorAllow {
-			allowedUser, allowedCommand, ok := strings.Cut(allowed, "=")
-			if !ok || allowedUser != user || allowedCommand != cmd {
-				continue
-			}
+		if policy.grants(user, cmd) {
 			status = tacacs.AuthorStatusPassAdd
-			break
 		}
 	}
-	for _, deny := range authorDeny {
+	for _, deny := range policy.deny {
 		if deny != "" && strings.Contains(cmd, deny) {
 			status = tacacs.AuthorStatusFail
 			privilege = ""

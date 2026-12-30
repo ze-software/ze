@@ -340,7 +340,9 @@ Unknown reserved names and NUL-prefixed authentication inputs remain invalid.
 The encoded username must fit 255 bytes: at most 186 input bytes fit either
 encoded branch. Longer identities are refused, never hashed or shortened.
 Local authorization and unreachable-server fallback still receive the original
-local identity.
+local identity. A server that judges commands therefore needs a policy for the
+plugins of a BGP router, or their session-ready reports are refused
+([the commands and the names](../guide/tacacs.md#commands-of-zes-own-plugins)).
 <!-- source: internal/component/tacacs/text.go -- prepareWireUsername -->
 
 ## Authorization arguments are enforced
