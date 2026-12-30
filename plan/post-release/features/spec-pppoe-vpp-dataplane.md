@@ -723,11 +723,20 @@ and this record before editing; their changes can supersede this snapshot.
      2026-11-29. Its PPPoE counter source reads the session's PPP data-plane
      handle. The per-session Prometheus telemetry stays with
      `spec-pppoe-subscribers-produce-no-accounting-or-telemetry`.
-   - (b) `ClaimAccountingAssignment` and `AccountingAdmission`
-     (`ppp/auth_admission.go`) have no production caller, so no accounting
-     capacity is reserved before Accept. It needs a design; this spec owns it
-     (`invariant-enforced-by-an-absent-call-site.md`, 2026-11-22, Owned
-     journal rows).
+   - (b) Done on 2026-12-30 (`l2tp/plugins/authradius`: `acct_admission.go`,
+     `acct.go`, `handler.go`, `register.go`, `register_acct_doctor.go`,
+     `acct_admission_test.go`): `radiusAcct` enforces a finite
+     `defaultMaxAccountingCapacity` (65535 across active sessions, ending
+     Stops, and provisional reservations). `radiusAuth` calls
+     `reserveAdmission` (`ClaimAccountingAssignment` and
+     `AccountingAdmission`) before Accept on both `AuthMethodNone` and
+     `CodeAccessAccept` (before storing metadata or answering `respond`),
+     rejects with `codeRADIUSAccountingCapacity` when capacity is exhausted,
+     matches `(Birth, NetworkLifetime)` and approves on `onSessionIPAssigned`
+     off the RADIUS wire, awaits `receipt.Assignment` off-callback in
+     `runReservedAccounting`, and frees reservations on abort, early down,
+     or `detach`/`Stop` (journal row in
+     `invariant-enforced-by-an-absent-call-site.md`, 2026-11-22).
    - (c) The L2TP idle timeout reads sysfs by name and reads a failure as
      idle: `zero-value-as-valid-answer.md`, 2026-10-28, owned by
      `spec-lifecycle-invariants`.
@@ -1539,7 +1548,7 @@ parallel packages.
 | `identifier-reused-after-its-owner-is-gone.md` | 2026-11-22 | The kernel subscriber shaper applies and restores tc by `pppN` name (PPPoE handler registry, L2TP session events); owed under AC-26 and "Native PPP writes" |
 | `unwired-feature.md` | 2026-11-22 | VPP subscribers forward unpoliced; a VPP session's CoA rate change is NAKed (policer wiring, AC-9, AC-10, AC-15) |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-11-22 | PPPoE has no operator clear-session command (L2TP has `clear l2tp session`); owed under AC-11 |
-| `invariant-enforced-by-an-absent-call-site.md` | 2026-11-22 | `ClaimAccountingAssignment` and `AccountingAdmission` have no production caller: no accounting capacity is reserved before Accept |
+| `invariant-enforced-by-an-absent-call-site.md` | 2026-11-22 | `ClaimAccountingAssignment` and `AccountingAdmission` had no production caller; wired into `l2tp/plugins/authradius` (`acct_admission.go`, `handler.go`, `acct.go`, `register.go`, `register_acct_doctor.go`) with finite capacity before Accept (fixed 2026-12-30) |
 | `invariant-enforced-by-an-absent-call-site.md` | 2026-11-23 | The VPP provider takes no process lease (F-1, F-2): after an API drop a later VPP exit's proof is lost and retained owners stay quarantined for good |
 
 The earlier row this spec found (`validate-accepts-what-start-refuses.md`, 2026-10-28) is owned by `spec-pppoe-refuse-vpp-backend`.

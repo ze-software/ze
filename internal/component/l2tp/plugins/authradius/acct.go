@@ -23,9 +23,11 @@ import (
 
 	"github.com/ze-software/ze/internal/component/l2tp"
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
+	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
 	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 	"github.com/ze-software/ze/internal/component/radius"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -302,6 +304,16 @@ func (s *acctSession) end(cause l2tpevents.TerminateCause) {
 	s.captureEnd(cause)
 }
 
+// endAt records a session end whose timestamp was already captured when the
+// SessionDown arrived while admission promotion was pending.
+func (s *acctSession) endAt(cause l2tpevents.TerminateCause, at time.Time, atValid bool) {
+	defer close(s.ended)
+	defer s.cancel()
+	s.terminateCause = cause
+	s.finalDuration = uint32(time.Since(s.startTime).Seconds())
+	s.finalAt, s.finalAtValid = at, atValid
+}
+
 // endLive ends the accounting of a session whose network continues: the
 // accounting configuration retired under it. No terminal measurement will
 // come, so the final counters are read from the original unit now, when the
@@ -463,6 +475,9 @@ type radiusAcct struct {
 	mu              sync.Mutex
 	sessions        map[string]*acctSession
 	ending          map[*acctSession]struct{}
+	pending         map[ppp.AuthAdmissionReceipt]*acctReservation
+	pendingByID     map[string][]*acctReservation
+	maxCapacity     int
 	endpoint        *acctEndpoint
 	accepting       bool
 	interval        time.Duration
@@ -481,8 +496,10 @@ type radiusAcct struct {
 // end the other's record.
 func newRADIUSAcct() *radiusAcct {
 	return &radiusAcct{
-		sessions: make(map[string]*acctSession),
-		ending:   make(map[*acctSession]struct{}),
+		sessions:    make(map[string]*acctSession),
+		ending:      make(map[*acctSession]struct{}),
+		pending:     make(map[ppp.AuthAdmissionReceipt]*acctReservation),
+		pendingByID: make(map[string][]*acctReservation),
 	}
 }
 
@@ -640,7 +657,9 @@ func (a *radiusAcct) onSessionIPReleased(payload *subevents.SessionIPReleasedPay
 	// negotiated." A released address is neither any more.
 	if sess := a.sessions[key]; sess != nil {
 		sess.peerAddr = ""
+		return
 	}
+	a.clearPendingIPv4Locked(key, payload.NetworkLifetime)
 }
 
 // onSessionIPAssigned starts the accounting of a session at its first address
@@ -664,11 +683,24 @@ func (a *radiusAcct) onSessionIPAssigned(payload *subevents.SessionIPAssignedPay
 	// The labels the session's Access-Request carried, read from one place
 	// for both transports (AC-28).
 	tunnelID, sessionID := payload.Session.PPPKey()
+	if handled, err := a.queueReservedAssignment(payload, key, tunnelID, sessionID, peerAddr); err != nil {
+		logger().Warn("l2tp-auth-radius: ignoring mismatched assignment for subscriber with pending admission reservation",
+			"code", report.CodeInternalDefect,
+			"subscriber", key,
+			"error", err)
+		return
+	} else if handled {
+		return
+	}
 	a.mu.Lock()
 	endpoint := a.endpoint
 	configured := a.interval
 	portIDFormat := a.nasPortIDFormat
-	if !a.accepting || endpoint == nil {
+	if !a.accepting {
+		a.mu.Unlock()
+		return
+	}
+	if endpoint == nil {
 		a.mu.Unlock()
 		return
 	}
@@ -679,6 +711,12 @@ func (a *radiusAcct) onSessionIPAssigned(payload *subevents.SessionIPAssignedPay
 			sess.peerAddr = peerAddr
 		}
 		a.mu.Unlock()
+		return
+	}
+	limit := a.capacityLocked()
+	if a.usedLocked() >= limit {
+		a.mu.Unlock()
+		reportUnreservedCapacityRefusal(key, limit)
 		return
 	}
 	acctSessID := a.genSessionID(tunnelID, sessionID)
@@ -773,6 +811,10 @@ func (a *radiusAcct) runAccounting(ctx context.Context, sess *acctSession, inter
 	defer sess.endpoint.release()
 	defer a.forgetEnding(sess)
 
+	a.runAccountingBody(ctx, sess, interval)
+}
+
+func (a *radiusAcct) runAccountingBody(ctx context.Context, sess *acctSession, interval time.Duration) {
 	a.containAccounting(sess, sess.bindCapture)
 	a.containAccounting(sess, func() {
 		a.sendAcctStart(sess)
@@ -818,6 +860,8 @@ func (a *radiusAcct) onSessionDown(payload *subevents.SessionDownPayload) {
 	if ok {
 		delete(a.sessions, key)
 		a.ending[sess] = struct{}{}
+	} else {
+		a.recordPendingDownLocked(key, payload.NetworkLifetime, payload.Cause)
 	}
 	a.mu.Unlock()
 
@@ -1061,6 +1105,7 @@ type acctRetirement struct {
 	endpoint *acctEndpoint
 	sessions map[string]*acctSession
 	ending   map[*acctSession]struct{}
+	pending  map[ppp.AuthAdmissionReceipt]*acctReservation
 }
 
 // detach transfers the current endpoint and live sessions to one retirement
@@ -1072,18 +1117,42 @@ type acctRetirement struct {
 // registry entry stops holding the retired Acct-Session-Id here: a CoA-Request
 // or Disconnect-Request naming that id then matches nothing (NAK 503), as the
 // id belongs to no accounting session any more.
+func (a *radiusAcct) hasStateLocked() bool {
+	if a.endpoint != nil {
+		return true
+	}
+	if len(a.sessions) != 0 {
+		return true
+	}
+	if len(a.ending) != 0 {
+		return true
+	}
+	return len(a.pending) != 0
+}
+
 func (a *radiusAcct) detach() *acctRetirement {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.endpoint == nil && len(a.sessions) == 0 && len(a.ending) == 0 {
+	if !a.hasStateLocked() {
 		return nil
 	}
 	for key := range a.sessions {
 		recordIssuedID(key, "")
 	}
-	retired := &acctRetirement{endpoint: a.endpoint, sessions: a.sessions, ending: a.ending}
+	for _, res := range a.pending {
+		res.detached = true
+		res.cancel()
+	}
+	retired := &acctRetirement{
+		endpoint: a.endpoint,
+		sessions: a.sessions,
+		ending:   a.ending,
+		pending:  a.pending,
+	}
 	a.sessions = make(map[string]*acctSession)
 	a.ending = make(map[*acctSession]struct{})
+	a.pending = make(map[ppp.AuthAdmissionReceipt]*acctReservation)
+	a.pendingByID = make(map[string][]*acctReservation)
 	a.endpoint = nil
 	a.accepting = false
 	return retired
@@ -1119,6 +1188,9 @@ func (r *acctRetirement) stopDetached() {
 		r.ending[sess] = struct{}{}
 	}
 	late := r.awaitTasks(acctRecordBound)
+	for _, res := range r.pending {
+		<-res.finished
+	}
 	if len(late) == 0 {
 		return
 	}

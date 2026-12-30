@@ -54,6 +54,7 @@ const (
 // radiusAuth holds the RADIUS client and implements the auth handler.
 type radiusAuth struct {
 	mu              sync.RWMutex
+	acct            *radiusAcct
 	client          *radius.Client
 	nasID           string
 	serverAddr      string
@@ -73,6 +74,76 @@ type attributePolicy struct {
 
 func newRADIUSAuth() *radiusAuth {
 	return &radiusAuth{}
+}
+
+func newRADIUSAuthWithAcct(acct *radiusAcct) *radiusAuth {
+	return &radiusAuth{acct: acct}
+}
+
+func (a *radiusAuth) accountingOwner() *radiusAcct {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.acct
+}
+
+func (a *radiusAuth) reserveAccounting(req ppp.EventAuthRequest) (acctAdmission, error) {
+	acct := a.accountingOwner()
+	if acct == nil {
+		return acctAdmission{}, nil
+	}
+	return acct.reserveAdmission(req)
+}
+
+func (a *radiusAuth) handleReservationErrorSync(req ppp.EventAuthRequest, err error) l2tp.AuthResult {
+	if errors.Is(err, errAccountingCapacityExhausted) {
+		logger().Warn("l2tp-auth-radius: accounting capacity exhausted; rejecting login before accept",
+			"code", codeRADIUSAccountingCapacity, "fix", accountingCapacityFix,
+			"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username)
+		raiseLoginRefusal(req, codeRADIUSAccountingCapacity, "RADIUS accounting capacity is exhausted", accountingCapacityFix)
+		return l2tp.AuthResult{Accept: false, Message: accountingCapacityRefusal}
+	}
+	if ppp.LoginEnded(err) {
+		logger().Info("l2tp-auth-radius: login ended before accounting admission reservation",
+			"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username, "error", err)
+		return l2tp.AuthResult{Accept: false, Message: "login ended"}
+	}
+	if errors.Is(err, errAccountingStopped) {
+		logger().Info("l2tp-auth-radius: accounting retired during admission reservation",
+			"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username, "error", err)
+		return l2tp.AuthResult{Accept: false, Message: "accounting unavailable"}
+	}
+	logger().Warn("l2tp-auth-radius: accounting admission reservation failed; rejecting",
+		"code", report.CodeInternalDefect, "fix", internalDefectFix,
+		"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username, "error", err)
+	raiseLoginRefusal(req, report.CodeInternalDefect, "RADIUS accounting could not reserve subscriber admission", internalDefectFix)
+	return l2tp.AuthResult{Accept: false, Message: "internal error"}
+}
+
+func (a *radiusAuth) handleReservationErrorAsync(req ppp.EventAuthRequest, respond l2tp.AuthRespondFunc, err error) {
+	if errors.Is(err, errAccountingCapacityExhausted) {
+		logger().Warn("l2tp-auth-radius: accounting capacity exhausted; rejecting login before accept",
+			"code", codeRADIUSAccountingCapacity, "fix", accountingCapacityFix,
+			"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username)
+		raiseLoginRefusal(req, codeRADIUSAccountingCapacity, "RADIUS accounting capacity is exhausted", accountingCapacityFix)
+		answerRefusal(req, respond, accountingCapacityRefusal)
+		return
+	}
+	if ppp.LoginEnded(err) {
+		logger().Info("l2tp-auth-radius: Access-Accept arrived after its login ended; reservation discarded",
+			"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username, "error", err)
+		return
+	}
+	if errors.Is(err, errAccountingStopped) {
+		logger().Info("l2tp-auth-radius: accounting retired before Access-Accept could reserve admission",
+			"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username, "error", err)
+		answerRefusal(req, respond, "accounting unavailable")
+		return
+	}
+	logger().Warn("l2tp-auth-radius: accounting admission reservation failed; rejecting",
+		"code", report.CodeInternalDefect, "fix", internalDefectFix,
+		"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username, "error", err)
+	raiseLoginRefusal(req, report.CodeInternalDefect, "RADIUS accounting could not reserve subscriber admission", internalDefectFix)
+	answerRefusal(req, respond, "internal error")
 }
 
 // swapClient replaces the client and returns the old one (caller closes it).
@@ -131,6 +202,9 @@ func (a *radiusAuth) handle(req ppp.EventAuthRequest, respond l2tp.AuthRespondFu
 	// does carry a credential: buildAccessRequestAttrs refuses to build a
 	// request without one.
 	if req.Method == ppp.AuthMethodNone {
+		if _, err := a.reserveAccounting(req); err != nil {
+			return a.handleReservationErrorSync(req, err)
+		}
 		return l2tp.AuthResult{Accept: true, Message: "no-auth accepted (RADIUS carries no credential for it)"}
 	}
 
@@ -309,6 +383,19 @@ func (a *radiusAuth) doRADIUS(req ppp.EventAuthRequest, client *radius.Client, n
 				return
 			}
 		}
+		// Reserve accounting capacity and claim the original admission binding
+		// BEFORE storing subscriber metadata or answering Accept.
+		admission, reserveErr := a.reserveAccounting(req)
+		if reserveErr != nil {
+			a.handleReservationErrorAsync(req, respond, reserveErr)
+			return
+		}
+		accepted := false
+		defer func() {
+			if !accepted {
+				admission.cancel()
+			}
+		}()
 		// Every check that refuses the login comes first, so a refused login
 		// stores no profile and logs none as stored.
 		if meta != nil {
@@ -342,7 +429,9 @@ func (a *radiusAuth) doRADIUS(req ppp.EventAuthRequest, client *radius.Client, n
 			"tunnel", req.TunnelID, "session", req.SessionID, "username", req.Username)
 		if respErr := respond(true, "", authBlob); respErr != nil {
 			l2tp.LogUndeliveredAnswer(logger(), req, respErr)
+			return
 		}
+		accepted = true
 
 	case radius.CodeAccessReject:
 		msg := rejectMessage(resp, req)

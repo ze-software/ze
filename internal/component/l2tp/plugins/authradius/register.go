@@ -46,8 +46,8 @@ type coaRefresher struct {
 }
 
 var (
-	authInstance       = newRADIUSAuth()
 	acctInstance       = newRADIUSAcct()
+	authInstance       = newRADIUSAuthWithAcct(acctInstance)
 	eventBusMu         sync.Mutex
 	storedBus          ze.EventBus
 	coaMu              sync.Mutex
@@ -77,6 +77,7 @@ func authRadiusSends() []rpc.MessageSendDecl {
 
 func init() {
 	registerDoctorCodes()
+	registerAcctDoctorCodes()
 	reg := registry.Registration{
 		Name:                    Name,
 		Description:             "RADIUS authentication and accounting for L2TP PPP sessions",
@@ -146,6 +147,11 @@ func init() {
 	// from starting; only this plugin stages the value, so it declares the code.
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: ppp.CodeDoctorRADIUSFramedMTU}); err != nil {
 		panic("BUG: RADIUS Framed-MTU event registration failed: " + err.Error())
+	}
+	// A login refused or unreserved assignment skipped because accounting
+	// reached its capacity bound is raised on the report bus.
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeRADIUSAccountingCapacity}); err != nil {
+		panic("BUG: RADIUS accounting-capacity event registration failed: " + err.Error())
 	}
 }
 
@@ -560,6 +566,14 @@ func activateRadiusConfig(cfg *radiusConfig, dispatch coaCommandDispatch) error 
 	if len(cfg.AccountingServers) > 0 {
 		acctPrimaryAddr = cfg.AccountingServers[0].Address
 	}
+	// Install the accounting endpoint BEFORE activating authInstance and the
+	// auth handler so an initial L2TP login never arrives before acctInstance
+	// accepts capacity reservations.
+	//
+	// The accountant owns acctClient from here, and closes the one it replaces
+	// once the sessions that started under it have sent their Stops.
+	acctInstance.setClient(acctClient, cfg.NASIdentifier, cfg.AcctInterval, acctPrimaryAddr, cfg.NASPortIDFormat)
+	acctInstance.setExclusions(cfg.Exclusions)
 	// Per-server NAS-IP-Address / NAS-Identifier is applied by radius.Client
 	// when sending to each server, so pass nil as the block-level source here.
 	oldClient := authInstance.swapClient(client, cfg.NASIdentifier, primaryAddr, nil, cfg.NASPortIDFormat)
@@ -575,10 +589,6 @@ func activateRadiusConfig(cfg *radiusConfig, dispatch coaCommandDispatch) error 
 	l2tp.RegisterAuthHandler(l2tp.AuthPriorityRemote, func(req ppp.EventAuthRequest, respond l2tp.AuthRespondFunc) l2tp.AuthResult {
 		return authInstance.handle(req, respond)
 	})
-	// The accountant owns the accounting client from here, and closes the one
-	// it replaces once the sessions that started under it have sent their Stops.
-	acctInstance.setClient(acctClient, cfg.NASIdentifier, cfg.AcctInterval, acctPrimaryAddr, cfg.NASPortIDFormat)
-	acctInstance.setExclusions(cfg.Exclusions)
 	if oldClient != nil {
 		oldClient.Close() //nolint:errcheck // best-effort on replaced client
 	}

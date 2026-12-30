@@ -16,7 +16,13 @@ const codeRADIUSAccountingUnacknowledged = "doctor-radius-accounting-unacknowled
 // without its traffic counters. Declared here for the same reason.
 const codeRADIUSAccountingCounters = "doctor-radius-accounting-counters"
 
-func init() {
+// codeRADIUSAccountingCapacity is the doctor code raised when the RADIUS
+// accountant reaches its finite session and reservation capacity.
+const codeRADIUSAccountingCapacity = "doctor-radius-accounting-capacity"
+
+// registerAcctDoctorCodes registers the RADIUS accounting diagnostic codes
+// before register.go declares the accounting capacity event code.
+func registerAcctDoctorCodes() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:  codeRADIUSAccountingUnacknowledged,
 		Title: "RADIUS accounting record not acknowledged",
@@ -53,5 +59,17 @@ func init() {
 		Examples: []string{exampleShowDoctor, "ze show warnings", "ze " + acctCountersFix},
 	}); err != nil {
 		panic("BUG: RADIUS accounting counters diagnostic registration failed: " + err.Error())
+	}
+	if err := diagnostic.Register(diagnostic.CodeMeta{
+		Code:  codeRADIUSAccountingCapacity,
+		Title: "RADIUS accounting capacity exhausted",
+		Description: "The RADIUS accountant reached its finite limit on active subscriber sessions, " +
+			"in-flight Accounting-Stop handoffs, and provisional admission reservations, so a subscriber " +
+			"login was refused before Access-Accept or an unreserved assignment could not begin " +
+			"accounting. Refusing new admissions prevents a subscriber session from forwarding without " +
+			"accounting. Inspect active sessions with `ze show subscriber` and retry once capacity clears.",
+		Examples: []string{exampleShowDoctor, "ze show subscriber", "ze show diagnostic " + codeRADIUSAccountingCapacity},
+	}); err != nil {
+		panic("BUG: RADIUS accounting capacity diagnostic registration failed: " + err.Error())
 	}
 }
