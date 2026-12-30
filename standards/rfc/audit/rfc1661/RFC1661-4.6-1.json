@@ -1,28 +1,27 @@
 {
-  "code": {
-    "internal/component/iface/pppoe_client_timing.go::parsePPPoEClientTiming": "725d67c431c21c23",
-    "internal/component/l2tp/ppp/session_run.go::armRestartTimer": "98e5417d2bbbbc45",
-    "internal/component/l2tp/pppconfig/lcp.go::ParseLCP": "c4a2f42d76ad4fad",
-    "internal/component/l2tp/pppoeclient/dialer.go::Dialer.Dial": "d7367caad58f785f",
-    "internal/component/l2tp/pppoeclient/session.go::negotiateLCP": "3ba7aadec3192ee5"
-  },
-  "note": "Section 4.6: \"The Restart timer MUST be configurable\". Proven at both ends for each LCP role. Parse: 'l2tp lcp restart-timer 500' (startup and reload parsers), 'pppoe lcp restart-timer 6000' and the client's 'lcp restart-timer 500' reach their settings. Use: the shared server automaton arms exactly 500 ms or 3 s, and the client's negotiateLCP spaces its requests exactly 500 ms or 60 s apart. The new tags close the two breaks the earlier verdict named in those functions. The copy between the ends has no tagged test, so a constant three seconds there makes the operator's value useless and leaves every tag green: Dialer.Dial for the client (the tagged iface test stops at a fake dialer, TestLCPConfiguredBudget starts below Dial), handleKernelSuccess's StartSession for L2TP, and the StartSession that server.go builds for the PPPoE server. TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd (Linux integration) crosses Dial and TestL2TPStartSessionCarriesLCPRestartConfig crosses the L2TP copy, both untagged. No test reads the LCP value of the PPPoE server's StartSession. To reach 'enforced': tag those two and add one for the PPPoE StartSession, each with a recorded break of the copy. Beside this, not LCP: the client's IPCP automaton retransmits on the constant ipcpRestartInterval, which no setting changes.",
+  "note": "Section 4.6: \"The Restart timer MUST be configurable\". Two of the three LCP roles are now proven from the operator's text to the wire. PPPoE client: 'restart-timer 500' crosses Dial and repeats the first request 350 to 900 ms later, and negotiateLCP spaces its requests exactly 500 ms or 60 s apart. PPPoE server: 'restart-timer 150' crosses applyInterfaceConfig, which boot and reload share, and handlePADR, and a silent subscriber sees the whole budget spent within a second. L2TP server: the parsers, Reload and the StartSession that handleKernelSuccess builds are proven, but the boot copy is not. Subsystem.Start copies the settings into reactorParams (internal/component/l2tp/subsystem.go, 'LCP: s.params.LCP'). TestL2TPStartSessionCarriesLCPRestartConfig steps over it: it hands the parsed value to setLCPConfig itself, and newStartedSubsystem never calls Start. A constant three seconds there makes the value an operator boots with useless and leaves every tag green. To reach 'enforced': a tagged test that starts an L2TP Subsystem from parsed settings through Subsystem.Start and reads the value in the reactor it built, or in the StartSession that reactor sends, with a recorded break of that copy. Beside this, not LCP: the PPPoE client's IPCP retransmits on the constant ipcpRestartInterval, which no setting changes, although RFC 1332 Section 2 makes IPCP \"exactly the same as the Link Control Protocol\" apart from exceptions that do not name this timer.",
   "requirement_sha": "bc51a670e569d716",
   "tests": {
     "internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go::TestPPPoEClientLCPTimingFromConfig": "4765fd437d516e0c",
-    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "3a951ab905999caa",
+    "internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go::TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd": "c933af7441a63e5e",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPRestartTimer": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPRestartTimer#2": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer": "7d8cbb6d1ab6d8d7",
-    "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget": "6c3ad0ea16075094"
+    "internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go::TestPPPoEStartSessionCarriesLCPRestartConfig": "85cd530b91d16839",
+    "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget": "6c3ad0ea16075094",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "7835eefa0751da38",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "7835eefa0751da38"
   },
   "units": {
     "internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go::TestPPPoEClientLCPTimingFromConfig": "690ba1eba3e4c522",
-    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
+    "internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go::TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd": "b6e4ab18344f821a",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPRestartTimer": "80ad0eb4194cb168",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPRestartTimer#2": "80ad0eb4194cb168",
     "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer": "0b98016d2ed3319d",
-    "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget": "0a302cc4088f86b4"
+    "internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go::TestPPPoEStartSessionCarriesLCPRestartConfig": "a114556ef19a4d31",
+    "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget": "0a302cc4088f86b4",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "1919a3da01397191"
   },
   "verdict": "weak"
 }

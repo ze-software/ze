@@ -1,30 +1,29 @@
 {
-  "code": {
-    "internal/component/iface/pppoe_client_timing.go::parsePPPoEClientTiming": "725d67c431c21c23",
-    "internal/component/l2tp/ppp/session_run.go::sendConfigureNakOrReject": "4cca71c7667af27e",
-    "internal/component/l2tp/pppconfig/lcp.go::ParseLCP": "c4a2f42d76ad4fad",
-    "internal/component/l2tp/pppoeclient/dialer.go::Dialer.Dial": "d7367caad58f785f",
-    "internal/component/l2tp/pppoeclient/session.go::negotiateLCP": "3ba7aadec3192ee5"
-  },
-  "note": "Section 4.6: \"Max-Failure MUST be configurable\". Proven at both ends for each LCP role. Parse: 'max-failure 6' reaches the L2TP settings (startup and reload parsers, the new tag) and the PPPoE server's settings, and the client's 1 or 255 reaches the Dial configuration. Use: the shared automaton and the client's negotiateLCP each send exactly two or five Naks, then a Reject with the peer's original MRU, and a sent Ack renews the budget. The copy between the ends has no tagged test, so a constant five there leaves every tag green: Dialer.Dial for the client, which the earlier verdict named and no new tag covers, and the StartSession each server builds. TestPPPoEClientLCPConfiguredMaxFailureEndToEnd (Linux integration) counts two Naks and a Reject across Dial, and names that very break in its comment, but is untagged. TestL2TPStartSessionCarriesLCPRestartConfig checks the L2TP copy, untagged. No test reads the LCP value of the PPPoE server's StartSession. To reach 'enforced': tag those two and add one for the PPPoE StartSession, each with a recorded break of the copy.",
+  "note": "Section 4.6: \"Max-Failure MUST be configurable\". Two of the three LCP roles are now proven from the operator's text to the wire. PPPoE client: 'max-failure 2' crosses Dial and draws exactly two Naks, then a Reject with the peer's own MRU. PPPoE server: 'max-failure 2' crosses applyInterfaceConfig, which boot and reload share, and handlePADR, with the same replies. The shared automaton and the client's negotiateLCP also send exactly two or five Naks before the Reject, and a sent Ack renews the budget. L2TP server: the parsers, Reload and the StartSession that handleKernelSuccess builds are proven, but the boot copy is not. Subsystem.Start copies the settings into reactorParams (internal/component/l2tp/subsystem.go, 'LCP: s.params.LCP'), and TestL2TPStartSessionCarriesLCPRestartConfig steps over it: it calls setLCPConfig itself and never Start. A constant five there makes the value an operator boots with useless and leaves every tag green. To reach 'enforced': a tagged test that starts an L2TP Subsystem from parsed settings through Subsystem.Start and reads the value in the reactor it built, or in the StartSession that reactor sends, with a recorded break of that copy.",
   "requirement_sha": "7104b6b68b990684",
   "tests": {
     "internal/component/iface/rfc1661_pppoe_client_lcp_max_failure_test.go::TestPPPoEClientLCPMaxFailureFromConfig": "750076d9b09c6b70",
-    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "3a951ab905999caa",
+    "internal/component/iface/rfc1661_pppoe_max_failure_integration_linux_test.go::TestPPPoEClientLCPConfiguredMaxFailureEndToEnd": "4ba951f035960a36",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxFailure": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxFailure#2": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer": "7d8cbb6d1ab6d8d7",
+    "internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go::TestRFC1661PPPoEServerSessionUsesConfiguredMaxFailure": "e9ecbfe60c56bce2",
     "internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go::TestRFC1661ClientMaxFailureAckRenewsBudget": "8f0dbb2f5223d613",
-    "internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go::TestRFC1661ClientMaxFailureConvertsFurtherNak": "8f0dbb2f5223d613"
+    "internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go::TestRFC1661ClientMaxFailureConvertsFurtherNak": "8f0dbb2f5223d613",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "7835eefa0751da38",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "7835eefa0751da38"
   },
   "units": {
     "internal/component/iface/rfc1661_pppoe_client_lcp_max_failure_test.go::TestPPPoEClientLCPMaxFailureFromConfig": "96c8a0f3afe2ba2d",
-    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
+    "internal/component/iface/rfc1661_pppoe_max_failure_integration_linux_test.go::TestPPPoEClientLCPConfiguredMaxFailureEndToEnd": "57185693f879704a",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxFailure": "f69247e87e920009",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxFailure#2": "f69247e87e920009",
     "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer": "0b98016d2ed3319d",
+    "internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go::TestRFC1661PPPoEServerSessionUsesConfiguredMaxFailure": "efcf6f560844ce59",
     "internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go::TestRFC1661ClientMaxFailureAckRenewsBudget": "6cb38ff785e52d49",
-    "internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go::TestRFC1661ClientMaxFailureConvertsFurtherNak": "722d8421c9b1ab01"
+    "internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go::TestRFC1661ClientMaxFailureConvertsFurtherNak": "722d8421c9b1ab01",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "1919a3da01397191"
   },
   "verdict": "weak"
 }

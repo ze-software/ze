@@ -1,32 +1,31 @@
 {
-  "code": {
-    "internal/component/iface/pppoe_client_timing.go::parsePPPoEClientTiming": "725d67c431c21c23",
-    "internal/component/l2tp/ppp/session_run.go::applyTransition": "3d9de803843ee71f",
-    "internal/component/l2tp/pppconfig/lcp.go::ParseLCP": "c4a2f42d76ad4fad",
-    "internal/component/l2tp/pppoeclient/dialer.go::Dialer.Dial": "d7367caad58f785f",
-    "internal/component/l2tp/pppoeclient/session.go::negotiateLCP": "3ba7aadec3192ee5"
-  },
-  "note": "Section 4.6: \"Max-Configure MUST be configurable\". Proven at both ends for each LCP role. Parse: 'max-configure 4' reaches the L2TP settings (startup and reload parsers) and the PPPoE server's settings, and the client's 'max-configure 3' reaches the Dial configuration. Use: the shared server automaton sends exactly three or five requests, also after accepted proxy LCP through the real Driver, and the client's negotiateLCP sends a silent peer exactly three. The new tags close the breaks the earlier verdict named in those functions. The copy between the ends has no tagged test, so a constant ten there leaves every tag green: Dialer.Dial for the client, and the StartSession each server builds. TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd (Linux integration) counts three requests across Dial and TestL2TPStartSessionCarriesLCPRestartConfig checks the L2TP copy, both untagged. No test reads the LCP value of the PPPoE server's StartSession. To reach 'enforced': tag those two and add one for the PPPoE StartSession, each with a recorded break of the copy.",
+  "note": "Section 4.6: \"Max-Configure MUST be configurable\". Two of the three LCP roles are now proven from the operator's text to the wire. PPPoE client: 'max-configure 3' crosses Dial, and a silent access concentrator counts exactly three requests before the PADT. PPPoE server: 'max-configure 3' crosses applyInterfaceConfig, which boot and reload share, and handlePADR, and a silent subscriber counts exactly three. The shared automaton sends exactly three or five, also after accepted proxy LCP through the real Driver, and stops when the peer answers. L2TP server: the parsers, Reload and the StartSession that handleKernelSuccess builds are proven, but the boot copy is not. Subsystem.Start copies the settings into reactorParams (internal/component/l2tp/subsystem.go, 'LCP: s.params.LCP'), and TestL2TPStartSessionCarriesLCPRestartConfig steps over it: it calls setLCPConfig itself and never Start. A constant ten there makes the value an operator boots with useless and leaves every tag green. To reach 'enforced': a tagged test that starts an L2TP Subsystem from parsed settings through Subsystem.Start and reads the value in the reactor it built, or in the StartSession that reactor sends, with a recorded break of that copy.",
   "requirement_sha": "311ab45a10d13659",
   "tests": {
     "internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go::TestPPPoEClientLCPTimingFromConfig": "4765fd437d516e0c",
-    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "3a951ab905999caa",
+    "internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go::TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd": "c933af7441a63e5e",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure#2": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationAnswerStopsRestartBudget": "898b316c9d23f9bb",
     "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationUsesConfiguredRestartBudget": "898b316c9d23f9bb",
     "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer": "7d8cbb6d1ab6d8d7",
-    "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget": "6c3ad0ea16075094"
+    "internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go::TestPPPoEStartSessionCarriesLCPRestartConfig": "85cd530b91d16839",
+    "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget": "6c3ad0ea16075094",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "7835eefa0751da38",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "7835eefa0751da38"
   },
   "units": {
     "internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go::TestPPPoEClientLCPTimingFromConfig": "690ba1eba3e4c522",
-    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
+    "internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go::TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd": "b6e4ab18344f821a",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure": "9eab96bead30aea0",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxConfigure#2": "9eab96bead30aea0",
     "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationAnswerStopsRestartBudget": "d3d05fd599b7ce82",
     "internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go::TestProxyLCPRenegotiationUsesConfiguredRestartBudget": "1ce9a70c572076e0",
     "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer": "0b98016d2ed3319d",
-    "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget": "0a302cc4088f86b4"
+    "internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go::TestPPPoEStartSessionCarriesLCPRestartConfig": "a114556ef19a4d31",
+    "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget": "0a302cc4088f86b4",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig": "1919a3da01397191"
   },
   "verdict": "weak"
 }
