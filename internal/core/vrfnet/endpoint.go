@@ -56,10 +56,13 @@ func (e Endpoint) Scope() networkinstance.Scope { return e.scope }
 // Address is the host and the port, with no instance in it.
 func (e Endpoint) Address() string { return e.address }
 
-// TCPNetwork answers "tcp4" for an IPv4 address, "tcp6" for an IPv6 address,
+// TCPNetwork answers "tcp4" for an IPv4 address, "tcp6" for one IPv6 address,
 // and "tcp" otherwise. Using the address family prevents Linux from opening
 // 0.0.0.0 as a dual-stack [::] socket whose bound Addr no longer matches
 // 0.0.0.0 on reload.
+//
+// "::" answers "tcp", because it serves IPv6 and IPv4 clients on one socket and
+// "tcp6" opens a socket that refuses IPv4. The bound Addr is [::] either way.
 func (e Endpoint) TCPNetwork() string {
 	const (
 		tcp4 = "tcp4"
@@ -67,6 +70,9 @@ func (e Endpoint) TCPNetwork() string {
 		tcp  = "tcp"
 	)
 	if ap, err := netip.ParseAddrPort(e.address); err == nil {
+		if ap.Addr() == netip.IPv6Unspecified() {
+			return tcp
+		}
 		if ap.Addr().Is6() {
 			return tcp6
 		}
