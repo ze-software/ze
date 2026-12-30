@@ -70,10 +70,11 @@ expect=bgp:conn=1:seq=3:announced=180A0001:attribute=8,FFFF0007
 expect=bgp:conn=1:seq=3:announced=180A0002
 action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000024005040000006418CB0070
 # The long-lived period of source begins: its two retained routes carry LLGR_STALE.
+# Control's route did not change, so another copy of it fails this group (RFC 4271
+# Section 9.2).
 expect=bgp:conn=1:seq=4:withdrawn=180A0001
 expect=bgp:conn=1:seq=4:announced=180A0000:attribute=8,FFFF0006
 expect=bgp:conn=1:seq=4:announced=180A0002:attribute=8,FFFF0006
-expect=bgp:conn=1:seq=4:announced=180A0003:attribute=8,FFFF0006
 action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000024005040000006418CB0071
 # The limit, and not the 194 days source asked for, ends it.
 expect=bgp:conn=1:seq=5:withdrawn=180A0000
