@@ -349,3 +349,49 @@ func TestReconcileExportLocalReplaysOnlyNonSelectedLocal(t *testing.T) {
 	assert.Contains(t, logs.String(), codeDoctorBGPSelectedOutput)
 	assert.Contains(t, logs.String(), "198.51.141.0/24")
 }
+
+// TestReconcileExportLocalGoesOnPastHeldBackRoute answers the first of the two
+// commands of a group as the engine does for a route that it left alone.
+//
+// VALIDATES: the second command still leaves, the group counts in neither replayed
+// nor refused, and no doctor issue is raised.
+// PREVENTS: routes that stay at the peer under the old export policy after a reload,
+// because another route of their group is owed by an election.
+// Break: return the error of a held-back command from offerGroupCommands.
+func TestReconcileExportLocalGoesOnPastHeldBackRoute(t *testing.T) {
+	for name, tc := range leftAloneCauses {
+		t.Run(name, func(t *testing.T) {
+			r := newTestRIBManager(t)
+			issues := attachTestIssues(t, r)
+			holdTwoCommandGroup(t, r, &bgptypes.RawMessage{
+				SourceLocal: true,
+				PrePolicy: wireu.PrePolicyInput{
+					Rail:               wireu.PrePolicyRailAnnounce,
+					ASN4:               true,
+					AttributesDistinct: true,
+					Attributes:         makeDrainTestAttrs(200),
+				},
+			})
+			var sent []rpc.UpdateRouteInput
+			r.updateAnswerHook = func(input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+				sent = append(sent, input)
+				if len(sent) == 1 {
+					return leftAloneAnswer(tc.cause)
+				}
+				return &rpc.UpdateRouteOutput{}, nil
+			}
+
+			status, answer, err := r.handleCommand(
+				ribevents.ReconcileExportLocalCommand, "", []string{"192.0.2.10", "1", "101"},
+			)
+			require.NoError(t, err)
+			require.Equal(t, statusDone, status)
+			require.Len(t, sent, 2)
+			require.NotEqual(t, sent[0].Command, sent[1].Command)
+			require.Equal(t, true, sent[1].Meta[bgptypes.ReconcileMeta])
+			require.Equal(t, reconcileExportLocalResult(0, 0, 0), answer)
+			r.issues.Flush()
+			require.Empty(t, issues.issues())
+		})
+	}
+}

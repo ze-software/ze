@@ -4,43 +4,43 @@
     "polarity": "positive",
     "unit": "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitOnCapability",
     "unit-sha": "f521f8662fae7f15",
-    "claim-sha": "2fd4534d4d2b071d",
-    "route": "revert",
+    "claim-sha": "47d156df5410e8d0",
+    "route": "mutant",
     "producer": "internal/component/bgp/grmarker/grmarker.go::SetRBit",
     "producer-sha": "ec9ad23299eff2fb",
-    "break": "body of SetRBit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 108: \"valueCopy[0] |= rBitMask\" -\u003e \"_ = rBitMask\""
   },
   {
     "rid": "RFC4724-4.1-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitTimeGatePattern",
-    "unit-sha": "51f50c2462a313c4",
-    "claim-sha": "e3eb2c5e62f8bfdb",
-    "route": "revert",
+    "unit-sha": "670a4beb1119c1cd",
+    "claim-sha": "ae3ec7f52490228e",
+    "route": "mutant",
     "producer": "internal/component/bgp/grmarker/grmarker.go::SetRBit",
     "producer-sha": "ec9ad23299eff2fb",
-    "break": "body of SetRBit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 106: \"valueCopy := make([]byte, len(ic.Value))\" -\u003e \"valueCopy := ic.Value\""
   },
   {
     "rid": "RFC4724-4.1-4",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenInsideTheRestartWindowSetsRestartState",
-    "unit-sha": "ec31a313225d20a1",
-    "claim-sha": "8d60a66582327e06",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_gr_flags.go::restartFlagsFor",
-    "producer-sha": "e3ce79b7b265094b",
-    "break": "body of restartFlagsFor replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "unit-sha": "06effecd445dc0b5",
+    "claim-sha": "330f33b124fb19d8",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer.go::pluginCapabilitySnapshot",
+    "producer-sha": "72c2802fbe19d978",
+    "break": "line 1924: \"r.owesRestartState(settings), inRestartWindow\" -\u003e \"inRestartWindow, inRestartWindow\""
   },
   {
     "rid": "RFC4724-4.1-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenOutsideTheRestartWindowClearsRestartState",
-    "unit-sha": "7eeaa6a8775c8b55",
+    "unit-sha": "1acf89f8e2c6575d",
     "claim-sha": "12be7e2ba24a503d",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer.go::Peer.pluginCapabilitySnapshot",
-    "producer-sha": "0e33a1685633471e",
-    "break": "body of Peer.pluginCapabilitySnapshot replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer.go::pluginCapabilitySnapshot",
+    "producer-sha": "72c2802fbe19d978",
+    "break": "line 1924: \"r.owesRestartState(settings), inRestartWindow\" -\u003e \"true, inRestartWindow\""
   }
 ]

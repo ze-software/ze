@@ -342,3 +342,20 @@ func TestPluginCommandIsTheNodePath(t *testing.T) {
 	}
 	require.GreaterOrEqual(t, checked, len(positionalCommands()), "every positional proxy is checked against its node")
 }
+
+// TestWireInjectTakesItsRoutingTable judges the line that the engine sends to a
+// forked bgp-rib for one route of another protocol (Server.injectWireRoute).
+//
+// VALIDATES: the routing table is the first word, and the plugin is handed the four
+// words as they were sent. A line without it is refused.
+// PREVENTS: a model of three words, against which every such route is refused, so
+// that a forked bgp-rib holds no BMP route.
+func TestWireInjectTakesItsRoutingTable(t *testing.T) {
+	const path = "request bgp rib wire-inject"
+	line := []string{"254", "bmp", "192.0.2.1 65001", "AAAAAA=="}
+	handed, err := judgePositional(t, path, line)
+	require.NoError(t, err)
+	assert.Equal(t, line, handed)
+	_, err = judgePositional(t, path, line[1:])
+	require.Error(t, err)
+}

@@ -279,9 +279,9 @@ func TestUpdateRouteRetiredCauseRefusesReplayResult(t *testing.T) {
 		checkRefused(t, out, mustMarshal(t, out))
 	})
 
-	// Unknown cause (3, the first one without a name, and 99) with/without failure
+	// Unknown cause (6, the first one without a name, and 99) with/without failure
 	// and with/without replay-result.
-	for _, unknownCause := range []UpdateRouteFailureCause{UpdateRouteFailureEndOfRIBNotSent + 1, 99} {
+	for _, unknownCause := range []UpdateRouteFailureCause{UpdateRouteFailureSourceEnded + 1, 99} {
 		t.Run("unknown_cause_with_failure_only", func(t *testing.T) {
 			out := &UpdateRouteOutput{Failure: "refused", FailureCause: unknownCause}
 			checkRefused(t, out, mustMarshal(t, out))

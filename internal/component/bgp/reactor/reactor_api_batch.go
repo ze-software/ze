@@ -155,13 +155,12 @@ func announceFactsFor(peer *Peer, fam family.Family, nextHop netip.Addr, isIBGP 
 	}
 }
 
-// boundExpectedSkippedWarning is appended to UpdateRouteOutput.Warnings when a
-// bound adjOutExpected announcement leaves one or more keys off the wire
+// heldRouteSkippedReason is the text of errHeldRouteSkipped, the failure of a
+// bound adjOutExpected announcement that left one or more keys off the wire
 // because the stored receipt was overtaken, absent, zero, or owed to recovery.
-// Announced keeps its command count; callers that require every held key to be
-// written (Configured phase, owner-excluded resend, refeed-local) treat this
-// warning as an incomplete replay.
-const boundExpectedSkippedWarning = "bound replay skipped: route receipt was overtaken, absent, or owed to recovery"
+// Such an answer counts nothing in Announced, although other keys of the batch
+// may have been written.
+const heldRouteSkippedReason = "bound replay skipped: route receipt was overtaken, absent, or owed to recovery"
 
 // announceTarget keeps a build's socket identity out of its byte-equivalence
 // key: peers may share bytes, but a replacement session cannot inherit them.
@@ -204,9 +203,9 @@ type announceTarget struct {
 	// there what became of it and settles nothing (withdrawRefusedBatch). Nil for a
 	// command's own announcement.
 	offer *offerOutcome
-	// expectedSkipped accumulates bound adjOutExpected skipped-key counts across
+	// leftAlone accumulates the held keys the writer left off the wire across
 	// synchronous writes back into writeDirectAnnounceNLRIBatch.
-	expectedSkipped *int
+	leftAlone *keysLeftAlone
 	// directOwner is the participant whose routes this target is sent, zero for a
 	// batch directOriginTable does not track.
 	directOwner plugin.SelectedOwner
@@ -226,8 +225,8 @@ type announceTarget struct {
 // Its address escapes with the targets, so it is one struct: one allocation for
 // each command.
 type announceTally struct {
-	expectedSkipped int
-	withheld        withheldRoutes
+	leftAlone keysLeftAlone
+	withheld  withheldRoutes
 }
 
 // nlriUnitLen is how many NLRIs of one batch a single UPDATE carries toward one
@@ -399,7 +398,7 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 	if target.queueExpectedBatch(batch.InitialReplay, batch.SentOwnerMessage) {
 		// RFC 8212 Section 3 (sentOwnerCurrent): the queued item
 		// carries the request's epoch to the same final writer.
-		return target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile, batch.AllowASSet)(ctx, update, maxSize, addPath)
+		return target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile, batch.AllowASSet, batch.ReplayFilters)(ctx, update, maxSize, addPath)
 	}
 	var owner fwdItem
 	if err := target.initBatchOwner(ctx, &owner, batch); err != nil {
@@ -417,8 +416,8 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 	if !owner.settlesOwnNextHop {
 		target.withheld.keepRefused() // The writer has settled the others.
 	}
-	if owner.expectedSkipped != 0 && target.expectedSkipped != nil {
-		*target.expectedSkipped += owner.expectedSkipped
+	if target.leftAlone != nil {
+		target.leftAlone.add(&owner)
 	}
 	if err != nil {
 		return err
@@ -452,6 +451,7 @@ func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem,
 	// The AS boundary reads it for a received route, even when the originate gate
 	// judges this batch again: that gate sees the attributes sent before.
 	owner.judgedInput = announceExportInput(batch.PrePolicy)
+	owner.refresh = refreshAllowance(batch.ReplayFilters)
 	if batch.SentOwnerMessage != 0 {
 		owner.authority = adjOutExpected
 		owner.expectedMessage = batch.SentOwnerMessage
@@ -516,6 +516,9 @@ func (target announceTarget) sendBatchUpdatePreFiltered(ctx context.Context, upd
 		// or a RIB-selected local output and MUST spare both.
 		owner.ownRouteWithdrawal = true
 	}
+	if !updateAnnounces(update) {
+		owner.denyExpected() // What the stale rail withdraws, export policy or its encoding refused.
+	}
 	// RFC 4271 Section 9.1.3; RFC 8654 Section 4.
 	if err := prepareOriginPolicyRemovals(&owner, removals, maxSize, addPath); err != nil {
 		return err
@@ -562,8 +565,8 @@ func (target announceTarget) sendBatchUpdatePreFiltered(ctx context.Context, upd
 			sendErr = target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, write)
 		}
 	}
-	if owner.expectedSkipped != 0 && target.expectedSkipped != nil {
-		*target.expectedSkipped += owner.expectedSkipped
+	if target.leftAlone != nil {
+		target.leftAlone.add(&owner)
 	}
 	if sendErr == nil {
 		return nil
@@ -930,7 +933,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 			// the gate once for the whole command), so the whole batch goes out
 			// directly, never split between the queue and the direct write.
 		}
-		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, legacyOriginFallback: isLegacyFallback, directOrigin: directOrigin || hasDirectOriginBuild(directBuilds), expectedSkipped: &tally.expectedSkipped, directOwner: directOwner, builds: directBuilds, withheld: &tally.withheld, slots: rail.slots, offer: rail.outcome}
+		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, legacyOriginFallback: isLegacyFallback, directOrigin: directOrigin || hasDirectOriginBuild(directBuilds), leftAlone: &tally.leftAlone, directOwner: directOwner, builds: directBuilds, withheld: &tally.withheld, slots: rail.slots, offer: rail.outcome}
 		target.session = peer.currentSession()
 		if err := destinationCurrent(peer, target.session, sender); err != nil {
 			return err
@@ -1108,8 +1111,10 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
 		}
 		return route.ErrNoPeersAcceptedFamily
 	}
-	if tally.expectedSkipped != 0 && output != nil {
-		output.Warnings = append(output.Warnings, boundExpectedSkippedWarning)
+	if lastErr == nil {
+		// Another refusal in the same command outranks a route left alone: it ends
+		// the refresh, while this one only keeps it.
+		lastErr = tally.leftAlone.err()
 	}
 	if lastErr == nil {
 		output.Announced = uint32(len(batch.NLRIs))
@@ -1133,9 +1138,16 @@ func retainAnnounceError(earlier, later error) error {
 // family negotiation. Aggregation and the final answer MUST use this same set;
 // an ordinary not-ready connection keeps its existing soft handling. A stale
 // route Ze could not build or send (staleUnitRefused) is one of them: the peer
-// did negotiate the family.
+// did negotiate the family. So is a held route left alone, or one whose
+// provenance is malformed.
 func isHardAnnounceError(err error) bool {
 	if staleUnitRefused(err) {
+		return true
+	}
+	if leftAlone(err) {
+		return true
+	}
+	if errors.Is(err, errRelayOriginalSource) {
 		return true
 	}
 	switch {
@@ -1310,7 +1322,7 @@ func (a *reactorAPIAdapter) withdrawBatchFromPeers(ctx context.Context, peers []
 				behind = target.queueExpectedWrite()
 			}
 			if behind {
-				sendErr = target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile, false)(ctx, update, maxMsgSize, facts.addPath)
+				sendErr = target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile, false, nil)(ctx, update, maxMsgSize, facts.addPath)
 			} else {
 				sendErr = target.sendBatchUpdate(ctx, update, maxMsgSize, facts.addPath, batch)
 			}
@@ -1356,8 +1368,9 @@ var errForwardPoolStopped = errors.New("forward pool stopped: update not queued"
 // worker runs the export chain the direct write would have run.
 //
 // The write happens later on the worker, which logs a failure: a nil answer
-// means queued, as a forwarded UPDATE's does.
-func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEpoch uint64, replay bgptypes.ReplayKind, reconcile, allowASSet bool) func(context.Context, *message.Update, int, bool) error {
+// means queued, as a forwarded UPDATE's does. filters is the state of the refresh that
+// offers the routes, nil for none: the worker asks the filters, so the item carries it.
+func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEpoch uint64, replay bgptypes.ReplayKind, reconcile, allowASSet bool, filters *bgptypes.ReplayFilters) func(context.Context, *message.Update, int, bool) error {
 	return func(ctx context.Context, update *message.Update, maxMsgSize int, addPath bool) error {
 		_, retirement := plugin.OriginRetirementFromContext(ctx)
 		key := fwdKeyForSettings(target.peer.settings)
@@ -1365,6 +1378,7 @@ func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEp
 		defer message.PutSplitter(s)
 		return s.Split(update, maxMsgSize, func(family.Family) bool { return addPath }, func(chunk *message.Update) error {
 			item := fwdItem{updates: []*message.Update{chunk}, peer: target.peer, session: target.session, originated: true, allowASSet: allowASSet, nextHopSelf: target.nextHopSelf, scopeGeneration: target.scopeGeneration, reconcile: reconcile, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+			item.refresh = refreshAllowance(filters)
 			item.givesBack = target.givesBack && !retirement
 			item.endsParticipant = participantEndFrom(ctx)
 			if expectedMessage != 0 {
@@ -3233,6 +3247,20 @@ func staleUnitRefused(err error) bool {
 	return errors.As(err, &refused)
 }
 
+// staleStopsBatch reports whether err, from one unit of batch, ends the batch. The
+// routes behind a unit that a filter did not judge would normally meet the same
+// filter. A refresh offers them all the same: some need no plugin, and it waits for a
+// filter that hangs once (ReplayFilters).
+func staleStopsBatch(batch *bgptypes.NLRIBatch, err error) bool {
+	if staleUnitRefused(err) {
+		return false
+	}
+	if batch.ReplayFilters == nil {
+		return true
+	}
+	return !errors.Is(err, errStaleReadvertiseFilterFailed)
+}
+
 // refuseStaleRoute returns cause, the refusal of one stale unit, joined with
 // owedErr, the failure of the withdrawal owed for it (nil when none failed). The
 // answer is a staleRouteRefused unless owedErr failed with the session or the
@@ -3280,7 +3308,7 @@ func staleWithdrawalUnencodable(err error) bool {
 // every message that could not be carried out. A refusal of one route alone (staleRouteRefused) does not stop
 // the batch, so sent can count messages beside a failErr. Any other failure stops
 // it: the session, the export policy generation, or a filter that could not
-// answer. failErr exists so the caller does not report a defect in Ze as a peer
+// answer. A refresh goes on past the last one (staleStopsBatch). failErr exists so the caller does not report a defect in Ze as a peer
 // that declined the family. A policy suppression yields (0, nil): that IS a
 // decision.
 func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target announceTarget, batch *bgptypes.NLRIBatch, nextHop netip.Addr, isIBGP bool, nc *NegotiatedCapabilities) (sent int, failErr error) {
@@ -3318,7 +3346,7 @@ func (a *reactorAPIAdapter) sendStaleReadvertise(ctx context.Context, target ann
 			continue
 		}
 		if unitErr != nil {
-			if !staleUnitRefused(unitErr) {
+			if staleStopsBatch(batch, unitErr) {
 				refused.stopped = unitErr
 				break
 			}
@@ -3368,7 +3396,7 @@ func (a *reactorAPIAdapter) sendStaleForwardWithoutOptedRail(ctx context.Context
 			continue
 		}
 		if unitErr != nil {
-			if !staleUnitRefused(unitErr) {
+			if staleStopsBatch(batch, unitErr) {
 				refused.stopped = unitErr
 				break
 			}
@@ -3563,6 +3591,20 @@ func (a *reactorAPIAdapter) withdrawRefusedStale(ctx context.Context, target ann
 	return refuseStaleRoute(cause, err)
 }
 
+// withdrawDeniedStale withdraws the routes of a stale batch that export policy
+// denied. sent counts a withdrawal accepted for sending. A pending restore names a
+// route the peer does not hold, so its denial writes nothing.
+func (a *reactorAPIAdapter) withdrawDeniedStale(ctx context.Context, target announceTarget, batch *bgptypes.NLRIBatch, facts announceFacts, maxMsgSize int, chain staleChain) (sent bool, err error) {
+	if chain.pendingRestore {
+		return false, nil
+	}
+	sent, err = a.sendStaleWithdrawal(ctx, target, batch, facts, maxMsgSize, chain)
+	if staleWithdrawalUnencodable(err) {
+		err = refuseStaleRoute(err, nil)
+	}
+	return sent, err
+}
+
 // applyStaleOutcome realizes one stale readvertise decision through the
 // prefiltered writer, preserving the generation fence, pending-W no-withdrawal
 // rule, and next-hop scope normalization.
@@ -3592,19 +3634,17 @@ func (a *reactorAPIAdapter) applyStaleOutcome(
 		// payload this speaker could not encode.
 		return false, a.withdrawRefusedStale(ctx, target, batch, facts, maxMsgSize, chain, errStaleReadvertiseBuildFailed)
 	case staleSuppress:
-		return false, nil // filter suppressed the route for this peer
+		if batch.ReplayFilters == nil {
+			return false, nil // filter suppressed the route for this peer
+		}
+		// A refresh sends its EoRR next, and the peer then drops a route that did not
+		// come again. So the rejection is written as the denial it is, as
+		// handleReplayOffer reads it.
+		return a.withdrawDeniedStale(ctx, target, batch, facts, maxMsgSize, chain)
 	case staleDivided:
 		return false, errStaleBatchDivided // the batch loop judges its routes one at a time
 	case staleWithdraw:
-		if chain.pendingRestore {
-			// W names an already-absent route; a continued denial emits no withdrawal.
-			return false, nil
-		}
-		sent, err := a.sendStaleWithdrawal(ctx, target, batch, facts, maxMsgSize, chain)
-		if staleWithdrawalUnencodable(err) {
-			err = refuseStaleRoute(err, nil)
-		}
-		return sent, err
+		return a.withdrawDeniedStale(ctx, target, batch, facts, maxMsgSize, chain)
 	case staleModify, staleKeep:
 		if chain.unowned {
 			// RFC 4271 Section 9.1.3: an unowned stale batch (SentOwnerMessage == 0)

@@ -2,6 +2,50 @@
   {
     "rid": "RFC7313-4-2",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go::TestRefreshEndWaitsForOwedPrefix",
+    "unit-sha": "1cc33b766be608ef",
+    "claim-sha": "a88c99cab834ae18",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_refresh_offers.go::finishRefresh",
+    "producer-sha": "ef60915b978a751c",
+    "break": "line 388: \"peerMarkerEoRR\" -\u003e \"peerMarkerBoRR\""
+  },
+  {
+    "rid": "RFC7313-4-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go::TestRefreshEndWaitsForOwedPrefix",
+    "unit-sha": "1cc33b766be608ef",
+    "claim-sha": "ca4375ccb30a1986",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_refresh_offers.go::finishRefresh",
+    "producer-sha": "ef60915b978a751c",
+    "break": "line 385: \"len(offers.unsettled) != 0\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC7313-4-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go::TestRefreshWithoutFilterAnswerSendsNoEoRR",
+    "unit-sha": "7fb4b1aeb66eb453",
+    "claim-sha": "d8c148c8fc4279eb",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_refresh_offers.go::finishRefresh",
+    "producer-sha": "ef60915b978a751c",
+    "break": "line 388: \"peerMarkerEoRR\" -\u003e \"peerMarkerBoRR\""
+  },
+  {
+    "rid": "RFC7313-4-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go::TestRefreshWithoutFilterAnswerSendsNoEoRR",
+    "unit-sha": "7fb4b1aeb66eb453",
+    "claim-sha": "cef35c94d7501ec2",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_refresh_offers.go::finishRefresh",
+    "producer-sha": "ef60915b978a751c",
+    "break": "line 379: \"offers.unanswered != nil\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC7313-4-2",
+    "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence",
     "unit-sha": "51e873d42a047197",
     "claim-sha": "1a2655168075fc2a",

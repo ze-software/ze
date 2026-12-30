@@ -401,6 +401,7 @@ func TestReplayCommitWithheldDoesNotMarkCommitted(t *testing.T) {
 		},
 	}, sender)
 	require.ErrorIs(t, err, errReplayWriteWithheld)
+	require.False(t, leftAlone(err), "final policy withheld it")
 	require.Len(t, *sent, sentBefore, "withheld commit must emit nothing on TCP")
 	if commit2 != nil {
 		require.Nil(t, commit2.ReplayResult)

@@ -1,12 +1,13 @@
 // Design: docs/architecture/api/process-protocol.md -- Update-route command and admission results: a replay bound to the destination Session it read
 // Related: rib_selected_refresh.go -- replayLegacyRefresh and currentRefreshSession
-// Related: rib_replay.go -- resendRoutesWithCursor, the clear bgp rib out replay
+// Related: rib_replay.go -- resendGroupsWithCursor, the clear bgp rib out replay
 // Related: rib_resend_excluding_owner.go -- resendExcludedSent, the auxiliary replay
 package rib
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"time"
 
@@ -69,28 +70,57 @@ func (r *RIBManager) replayDestinationLocked(owner uint64, address netip.Addr) (
 	return replayDestination{peer: meta.Address, owner: owner, session: meta.refreshSession}, true
 }
 
+// replayDestinationHeldLocked reports whether target is still the RIB's current
+// capture of its owner. The caller MUST hold peerMu.
+func (r *RIBManager) replayDestinationHeldLocked(target replayDestination) bool {
+	current, captured := r.replayDestinationLocked(target.owner, target.peer)
+	return captured && current == target
+}
+
 // sendReplay sends one replay request to target. The caller MUST NOT hold
 // peerMu. Each request rechecks that target is still the RIB's current
 // capture, so a destination Session that ended mid-replay receives nothing
 // more, and a same-address successor is never written through the old tuple.
+//
+// A failure of the engine is reported here. A caller that offers a refused route
+// again uses sendReplayResult and reports only the failures that stay.
 func (r *RIBManager) sendReplay(ctx context.Context, target replayDestination, input rpc.UpdateRouteInput) error {
-	if err := ctx.Err(); err != nil {
+	_, err := r.sendReplayResult(ctx, target, input)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, errReplayDestinationEnded) {
 		return err
 	}
+	if reportsForwardRefusal(input, err) {
+		r.reportForwardRefused(forwardOpUpdateRoute, target.peer.String(), "", err)
+	}
+	return err
+}
+
+// sendReplayResult is sendReplay with the engine's whole answer, and it reports
+// nothing. An answer that did not come in time is errReplayAnswerLost.
+func (r *RIBManager) sendReplayResult(ctx context.Context, target replayDestination, input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if !r.currentRefreshSession(target.peer, target.owner, target.session, false) {
-		return errReplayDestinationEnded
+		return nil, errReplayDestinationEnded
 	}
 	input.PeerSelector = target.peer.String()
-	if target.session == 0 {
-		return r.updateRouteRequest(ctx, input)
-	}
 	work, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	deadline, _ := work.Deadline()
-	input.DestinationOwner = target.owner
-	input.DestinationSession = target.session
-	input.DeadlineMS = deadline.UnixMilli()
-	return r.updateRouteRequest(work, input)
+	if target.session != 0 {
+		deadline, _ := work.Deadline()
+		input.DestinationOwner = target.owner
+		input.DestinationSession = target.session
+		input.DeadlineMS = deadline.UnixMilli()
+	}
+	output, err := r.updateRouteRequestResult(work, input)
+	if isReplayAnswerLost(work, output, err) {
+		return nil, fmt.Errorf("%w: %w", errReplayAnswerLost, err)
+	}
+	return output, err
 }
 
 // isReplaySessionEnded reports whether err proves the captured replay

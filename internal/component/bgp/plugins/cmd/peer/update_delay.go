@@ -25,6 +25,7 @@ const (
 	fieldUpdateDelayPeersHeld      = "peers-held"
 	fieldUpdateDelayPeersConverged = "peers-converged"
 	fieldUpdateDelayMaxDelay       = "max-delay-seconds"
+	fieldUpdateDelayByDefault      = "max-delay-default"
 	fieldUpdateDelayEstablishWait  = "establish-wait-seconds"
 )
 
@@ -73,6 +74,7 @@ func handleBgpUpdateDelay(ctx *plugindispatch.CommandContext, _ command.Validate
 		fieldUpdateDelayPeersHeld:      status.PeersHeld,
 		fieldUpdateDelayPeersConverged: status.PeersConverged,
 		fieldUpdateDelayMaxDelay:       status.MaxDelaySeconds,
+		fieldUpdateDelayByDefault:      status.MaxDelayByDefault,
 		fieldUpdateDelayEstablishWait:  status.EstablishWaitSeconds,
 	}}, nil
 }

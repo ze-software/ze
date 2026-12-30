@@ -305,7 +305,7 @@ func negotiatedOutcomeEqual(a, b *capability.Negotiated) bool {
 //
 // Capabilities is the whole set, and the reason it qualifies is read at its
 // consumers rather than assumed. Its readers are buildOpen, which runs once per
-// connection (session_negotiate.go), and validatePeerFamilies (reactor.go), which
+// connection (session_negotiate.go), and validatePeerFamiliesByKey (reactor.go), which
 // answers on demand; both go through the p.mu-guarded Peer.ConfiguredCapabilities. Nothing in an established
 // session caches it, so the new set governs the next OPEN while the running
 // session keeps the negotiation the probe proved unchanged.

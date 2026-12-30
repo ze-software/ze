@@ -302,15 +302,17 @@ func extractNextHopFromMPReach(value []byte) string {
 	return ""
 }
 
-// collectRibOutRoutes reconstructs Routes from ribOut entries for a peer+family,
-// each at the stale level the refresh rail hands on (replayStaleLevel). Caller
-// holds peerMu.
-func (r *RIBManager) collectRibOutRoutes(destinationOwner uint64, fam family.Family) []*Route {
+// collectRefreshRoutesLocked reconstructs Routes from ribOut entries for a
+// peer+family, each at the stale level the refresh rail hands on
+// (replayStaleLevel). leftOut counts the entries whose recorded export input cannot
+// be read: the peer holds them, so the refresh cannot end. An entry that validation
+// refused is in neither. Caller MUST hold peerMu.
+func (r *RIBManager) collectRefreshRoutesLocked(destinationOwner uint64, fam family.Family) (routes []*Route, leftOut int) {
 	familyRoutes := r.ribOut.FamilyView(destinationOwner, fam)
 	if familyRoutes.Empty() {
-		return nil
+		return nil, 0
 	}
-	routes := make([]*Route, 0, familyRoutes.Len())
+	routes = make([]*Route, 0, familyRoutes.Len())
 	refused := r.replaySourceRefused(fam, familyRoutes)
 	familyRoutes.Range(func(key ribOutKey, entry ribOutEntry) bool {
 		if _, ineligible := refused[key]; ineligible {
@@ -323,12 +325,13 @@ func (r *RIBManager) collectRibOutRoutes(destinationOwner uint64, fam family.Fam
 		// A recorded input that cannot be read leaves the route out of the
 		// refresh (stampReplayInput logs it).
 		if !entry.stampReplayInput(route) {
+			leftOut++
 			return true
 		}
 		routes = append(routes, route)
 		return true
 	})
-	return routes
+	return routes, leftOut
 }
 
 // packEventAttrs builds wire attribute bytes from parsed JSON event fields.

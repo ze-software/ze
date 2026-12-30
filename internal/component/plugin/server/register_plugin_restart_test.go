@@ -101,3 +101,23 @@ func TestRestartRefusesPluginAReloadRemoved(t *testing.T) {
 	require.Nil(t, spawner.pm.Get(removedName),
 		"the refused restart started a process for the removed plugin")
 }
+
+// TestRestartOnRouterWithNoPlugin asks for a restart on a server that has no
+// process manager: before its startup, and after a startup with no plugin to run.
+//
+// VALIDATES: a router that runs no plugin says that the name is no configured
+// plugin. Only a startup that is still to come says that it has not begun.
+// PREVENTS: an operator told to wait for a startup that was over long ago.
+func TestRestartOnRouterWithNoPlugin(t *testing.T) {
+	const name = "restart-no-plugin"
+	s, _ := newLifecycleStartupServer(t)
+	resp := restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
+	require.Equal(t, plugin.StatusError, resp.Status)
+	require.Contains(t, resp.Error, "plugin startup has not begun")
+
+	s.signalStartupComplete()
+	require.Nil(t, s.procManager.Load(), "prerequisite: no plugin, so no process manager")
+	resp = restartByCommand(t, &dispatch.CommandContext{Server: s}, commandtest.Args("name", name))
+	require.Equal(t, plugin.StatusError, resp.Status)
+	require.Contains(t, resp.Error, "is not a configured plugin")
+}

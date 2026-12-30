@@ -656,6 +656,25 @@ func (r *RIBManager) reselectVPNImportedPrefix(fam family.Family, pfx netip.Pref
 	}
 }
 
+// vpnImportedPrefixesLocked answers the prefixes of fam that import route
+// targets brought into this instance. Caller MUST hold r.peerMu.
+func (r *RIBManager) vpnImportedPrefixesLocked(fam family.Family) []netip.Prefix {
+	st, ok := loadL3VPNManagerState(r)
+	// refuse-by-default: guards reselectDeferredFamily -- an instance the VPN controller never attached imports nothing
+	if !ok {
+		return nil
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var prefixes []netip.Prefix
+	for imported := range st.imported.byPrefix {
+		if imported.fam == fam {
+			prefixes = append(prefixes, imported.pfx)
+		}
+	}
+	return prefixes
+}
+
 func (r *RIBManager) gatherVPNImportedCandidatesLocked(
 	fam family.Family,
 	pfx netip.Prefix,

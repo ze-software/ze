@@ -4,15 +4,18 @@ package bgpconfig
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/grmarker"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
+	"github.com/ze-software/ze/internal/component/bgp/retainedroutes"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -24,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -412,35 +416,64 @@ func reserveGRMarker(caps []plugin.InjectedCapability, store storage.Storage) {
 
 // prepareGRMarker uses the accepted capabilities across the default instance
 // and every configured network instance, publishing per-table ZGR3 deadlines
-// through PrepareRestartMarkerTables. A zero-second window cannot authorize an
-// OPEN on the next boot. It hands the storage owner no retained routes.
+// through PrepareRestartMarkerTables. It records the restart whenever a peer
+// declares graceful restart, whatever its Restart Time: the next start owes that
+// peer the Restart State bit. With no such peer there is nothing to record, and
+// the restart is accepted.
+//
+// With a window go the routes BGP won and the forwarding plane holds. Routes
+// that cannot be recorded are reported, and the restart goes on without them,
+// because RFC 4724 asks for their retention "if possible".
 func prepareGRMarker(caps []plugin.InjectedCapability, store storage.Storage, recoveryID string) error {
 	tables, declaration, err := grRestartTables(caps)
 	if err != nil {
 		return err
 	}
-	if len(tables) == 0 {
+	if declaration == nil {
 		return nil
 	}
-	var routesFailure error
 	owner, err := storage.RestartMarkerFor(store)
+	var routesFailure error
 	if err == nil {
-		routesFailure, err = owner.PrepareRestartMarkerTables(time.Now(), tables, nil, recoveryID)
+		var routes []byte
+		var recordErr error
+		if len(tables) > 0 {
+			routes, recordErr = recordRunningRoutes()
+		}
+		routesFailure, err = owner.PrepareRestartMarkerTables(time.Now(), tables, routes, recoveryID)
+		routesFailure = errors.Join(recordErr, routesFailure)
 	}
 	if err != nil {
 		fix := grReservationFix(declaration)
-		reportGRMarkerFailure("prepare", err, fix)
+		retainedroutes.ReportMarkerFailure(retainedroutes.OperationPrepare, err, fix)
 		return fmt.Errorf("BGP could not prepare its graceful restart marker: %w. Correct the filesystem failure, run %s to retry the reservation, then repeat the requested operation", err, fix)
 	}
 	if routesFailure != nil {
-		reportGRRoutesFailure(routesFailure)
+		retainedroutes.ReportRoutesFailure(routesFailure)
 	}
 	return nil
+}
+
+// runningReactor is the reactor the daemon built last. A planned restart reads
+// the running configuration from it, which a reload may have changed since the
+// start. Nil until the first one is built.
+var runningReactor atomic.Pointer[reactor.Reactor]
+
+// recordRunningRoutes answers the record of the routes the running BGP retains,
+// nil when no BGP runs or the running configuration keeps no route.
+func recordRunningRoutes() ([]byte, error) {
+	running := runningReactor.Load()
+	if running == nil {
+		return nil, nil
+	}
+	return retainedroutes.Record(running.RunningTree(), locrib.DefaultTables())
 }
 
 // grRestartTables computes the maximum RFC 4724 restart window (in seconds)
 // per routing table from caps: table 254 for default-instance capabilities, and
 // each named network instance's configured table ID from networkinstance.GetRegistry.
+// A table whose every Restart Time is zero is left out. The declaration answered
+// is nil only when no capability declares graceful restart.
 func grRestartTables(caps []plugin.InjectedCapability) (map[uint32]uint32, *plugin.InjectedCapability, error) {
 	byInstance := make(map[string][]plugin.InjectedCapability)
 	for _, ic := range caps {
@@ -457,12 +490,15 @@ func grRestartTables(caps []plugin.InjectedCapability) (map[uint32]uint32, *plug
 	)
 	for inst, group := range byInstance {
 		window, decl := grmarker.RestartWindow(group)
-		if window == 0 {
+		if decl == nil {
 			continue
 		}
 		if declaration == nil || window > bestWindow {
 			bestWindow = window
 			declaration = decl
+		}
+		if window == 0 {
+			continue
 		}
 		tableID, err := grTableForInstance(inst)
 		if err != nil {
@@ -536,6 +572,17 @@ type bgpInstanceReconcilerHandle interface {
 
 var _ bgpInstanceReconcilerHandle = (*reactor.Reactor)(nil)
 
+// bgpRestartHandle enforces at compile time that *reactor.Reactor satisfies the
+// restart methods bgp/plugin reaches through optional type assertions when it
+// applies the restart window of each named network instance
+// (internal/component/bgp/plugin/register.go, applyStartupGRMarkers).
+type bgpRestartHandle interface {
+	RestartStart() *retainedroutes.Start
+	SetInstanceRestartMarker(instance string, until time.Time, forwardingPreserved bool)
+}
+
+var _ bgpRestartHandle = (*reactor.Reactor)(nil)
+
 // createReactorFromCoordinator builds the whole reactor from the exact selected
 // Configure map. Bootstrap contains infrastructure/schema selectors, not a
 // competing configuration authority.
@@ -573,6 +620,8 @@ func createReactorFromCoordinator(coord registry.CoordinatorAccessor, selected m
 	// the marker says Ze restarted, and the configuration says whether the
 	// forwarding plane kept Ze's routes while it was down.
 	readGRMarker(r, store, result.Tree.ToPluginMap())
+	r.SetRouteTables(locrib.DefaultTables())
+	runningReactor.Store(r)
 
 	if cb := bs.HealthPeerCallback; cb != nil {
 		r.AddPeerLifecycleCallback(cb)

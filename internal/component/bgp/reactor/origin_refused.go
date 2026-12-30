@@ -684,7 +684,7 @@ func (a *reactorAPIAdapter) queueRefusedBatch(ctx context.Context, target announ
 		return err
 	}
 	target.givesBack = true
-	queue := target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, bgptypes.ReplayNone, false, false)
+	queue := target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, bgptypes.ReplayNone, false, false, nil)
 	maxSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, nc.ExtendedMessage))
 	for _, update := range updates {
 		if err := queue(ctx, update, maxSize, addPath); err != nil {

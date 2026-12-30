@@ -531,6 +531,11 @@ func (p *Peer) runOrdinaryReadvertisePass(ctx, passCtx context.Context, session 
 			if ctx.Err() != nil {
 				return
 			}
+			// The strict drain before the refresh would refuse for the same lost event.
+			if lost, ran := errors.AsType[*refeedEventLostError](err); ran {
+				p.settleReadvertiseWarning(lost)
+				return
+			}
 			p.raiseReadvertiseWarning("refeed-local failed for "+fam.String()+": "+err.Error(), defaultReadvertiseDiagFix)
 			return
 		}
@@ -610,6 +615,9 @@ func (p *Peer) runOrdinaryReadvertisePass(ctx, passCtx context.Context, session 
 func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session *Session, nc *NegotiatedCapabilities, families []family.Family, ownerStr, sessionStr string) {
 	r := p.reactor
 
+	// refeedLost is the warning a pass that reaches its end still owes the operator.
+	var refeedLost *refeedEventLostError
+
 	// 1. Local rails per candidate family.
 	for _, fam := range families {
 		if p.currentSession() != session {
@@ -639,6 +647,11 @@ func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session 
 				return
 			}
 		} else if err := p.runRefeedLocalIfAvailable(passCtx, session, ownerStr, sessionStr, fam); err != nil {
+			// The refeed ran, and the learned routes do not depend on the lost event.
+			if lost, ran := errors.AsType[*refeedEventLostError](err); ran {
+				refeedLost = lost
+				continue
+			}
 			if errors.Is(err, errRecoveryDestinationClosed) {
 				return
 			}
@@ -666,7 +679,7 @@ func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session 
 	owners := p.policyReplayOwnersInInstance(instance)
 	if len(owners) == 0 {
 		if p.currentSession() == session {
-			p.clearReadvertiseWarning()
+			p.settleReadvertiseWarning(refeedLost)
 		}
 		return
 	}
@@ -801,8 +814,18 @@ func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session 
 		return
 	}
 	if p.currentSession() == session {
-		p.clearReadvertiseWarning()
+		p.settleReadvertiseWarning(refeedLost)
 	}
+}
+
+// settleReadvertiseWarning ends a pass that sent everything it could. It clears the
+// warning, or raises lost when that is not nil.
+func (p *Peer) settleReadvertiseWarning(lost *refeedEventLostError) {
+	if lost == nil {
+		p.clearReadvertiseWarning()
+		return
+	}
+	p.raiseReadvertiseWarning(lost.Error(), "ze request plugin restart "+lost.process)
 }
 
 // snapshotLiveReadvertiseSources names the Established peers whose routes dest
@@ -939,6 +962,27 @@ func (p *Peer) drainProcessEventsApplied(passCtx context.Context, proc *process.
 	return proc.DrainEventsApplied(drainCtx)
 }
 
+// refeedEventLostError says that refeed-local ran, and that its process failed to
+// apply an event at some time since it started. When that was the sent event of a
+// direct route, the rebuild can have passed the route over, with its old next hop.
+type refeedEventLostError struct {
+	process string
+	cause   error
+}
+
+func (e *refeedEventLostError) Error() string {
+	var tb textbuf.Buffer
+	return tb.Str("plugin ").Str(e.process).
+		Str(" missed an earlier event, so a direct route may keep its previous next hop until the plugin restarts: ").
+		Err(e.cause).String()
+}
+
+func (e *refeedEventLostError) Unwrap() error { return e.cause }
+
+// runRefeedLocalIfAvailable rebuilds the direct rows of fam in the process that holds
+// them, and does nothing without one. A refeedEventLostError says that the rebuild
+// ran: the process had handled every earlier event, and keeps its first failure until
+// it restarts. After any other error the rebuild did not finish.
 func (p *Peer) runRefeedLocalIfAvailable(passCtx context.Context, session *Session, ownerStr, sessionStr string, fam family.Family) error {
 	r := p.reactor
 	// refuse-by-default: guards Peer.runReadvertisePass -- a standalone peer without a reactor or API server has no bgp-rib process holding direct local rows
@@ -962,7 +1006,25 @@ func (p *Peer) runRefeedLocalIfAvailable(passCtx context.Context, session *Sessi
 	if !refeedCmd.Process.Running() {
 		return nil
 	}
-	return p.dispatchBoundFamilyCommand(passCtx, session, ribevents.RefeedLocalCommand, ownerStr, sessionStr, fam)
+	// bgp-rib passes over a row that a newer write overtook. A write from before the
+	// next hop changed carries the old one, so bgp-rib MUST know every such write
+	// before it reads its rows. The writer queues its sent event under writeMu. A write
+	// that comes after this barrier with an older scope starts another pass
+	// (Session.noteLinkScopeWrite).
+	session.drainWriteBarrier()
+	drainErr := p.drainProcessEventsApplied(passCtx, refeedCmd.Process)
+	if drainErr != nil {
+		if !errors.Is(drainErr, process.ErrEventApplicationFailed) {
+			return drainErr
+		}
+	}
+	if err := p.dispatchBoundFamilyCommand(passCtx, session, ribevents.RefeedLocalCommand, ownerStr, sessionStr, fam); err != nil {
+		return err
+	}
+	if drainErr != nil {
+		return &refeedEventLostError{process: refeedCmd.Process.Name(), cause: drainErr}
+	}
+	return nil
 }
 
 // rebuildDirectOriginsForFamily rebuilds standing direct-origin rows of fam

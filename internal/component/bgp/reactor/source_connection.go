@@ -32,9 +32,9 @@ var errSourceReceiptAmbiguous = errors.New("source receipt: two held source sess
 
 // originalReceipt answers the receipt of the held source session that peerOwner
 // received on connectionID, never zero. It answers errRelayOriginalSource when
-// the pair is unrecorded or the store holds no such session: its delivery
-// ended and no lease retains it. It is the inverse of originalConnectionID
-// over the same immutable facts.
+// the pair is unrecorded, and errRelaySourceReleased when the store holds no such
+// session: its delivery ended and no lease retains it. It is the inverse of
+// originalConnectionID over the same immutable facts.
 //
 // The answer names a session and grants nothing: a caller still passes it
 // through originalRelayFacts, the source generation or a process-owned lease,
@@ -67,7 +67,7 @@ func (store *sourceReceiptStore) originalReceipt(peerOwner, connectionID uint64)
 		receipt = id
 	}
 	if receipt == 0 {
-		return 0, errRelayOriginalSource
+		return 0, errRelaySourceReleased
 	}
 	return receipt, nil
 }

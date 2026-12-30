@@ -542,6 +542,7 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 				err := d.refreshStep(destination, refresh)
 				d.mu.Lock()
 				destination.failure = err
+				refresh.failure = err
 				_, retired := errors.AsType[*sessionRetiredRefusal](err)
 				if retired {
 					d.settleRetiredLocked(destination, err)
@@ -555,7 +556,14 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 				if retired {
 					continue // A definite refusal is not retried: the guard above parks the worker.
 				}
-				if err != nil && !selectedDispatchRetry(destination) {
+				if err == nil {
+					continue
+				}
+				// A refresh that cannot finish holds back every ordinary batch.
+				// A route that is gone cannot wait for it: the neighbor would
+				// keep forwarding on it for as long as the refresh fails.
+				d.withdrawBesideRefresh(destination) //nolint:errcheck // sendBatch recorded the failure on the destination, and the next failed step sends the key again
+				if !selectedDispatchRetry(destination) {
 					return
 				}
 				continue

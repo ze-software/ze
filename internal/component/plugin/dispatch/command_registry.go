@@ -56,6 +56,9 @@ type CommandDef struct {
 	Name        string        // Command name (e.g., "myapp status")
 	Completable bool          // Process handles arg completion
 	Timeout     time.Duration // Per-command timeout (0 = default 30s)
+	// AfterQueuedEvents says the command runs after the events queued for the
+	// process (rpc.CommandDecl.AfterQueuedEvents).
+	AfterQueuedEvents bool
 }
 
 // RegisterResult holds the result of a single command registration.
@@ -86,6 +89,9 @@ type RegisteredCommand struct {
 	Timeout      time.Duration    // Per-command timeout
 	Process      *process.Process // Owning process
 	RegisteredAt time.Time
+	// AfterQueuedEvents says routeToProcessWithEvents waits for the events queued
+	// for Process before it sends the command.
+	AfterQueuedEvents bool
 }
 
 // CommandRegistry manages plugin commands.
@@ -218,6 +224,8 @@ func (r *CommandRegistry) Register(proc *process.Process, defs []CommandDef) []R
 			Timeout:      timeout,
 			Process:      proc,
 			RegisteredAt: now,
+
+			AfterQueuedEvents: def.AfterQueuedEvents,
 		}
 		if n := CommandTokenCount(key); n > maxTok {
 			maxTok = n

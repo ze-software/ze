@@ -141,9 +141,16 @@ type pathsLimitHeldPath struct {
 	// rankable: a current source session owns the path, so the RIB ranks it
 	// and an election may demote it.
 	rankable bool
-	// departed: the owed record excludes its ended source, as a departure
-	// does, so the election withdraws it whatever the RIB answers.
+	// departed: its session ended and Ze may not keep its routes, so the
+	// election withdraws it whatever the RIB answers. A departure covers that
+	// session, or a process did not complete the delivery of its end.
 	departed bool
+	// ended: its session ended and no departure covers it, so the receipt of
+	// that session decides (recoveryAdmission.judgeEndedPath).
+	ended bool
+	// unasked: the round asked the RIB to leave the source out, so the answer
+	// says nothing about this path.
+	unasked bool
 }
 
 // pathsLimitHeld reads, under writeMu and the table mutex, the paths this
@@ -185,7 +192,7 @@ func (s *Session) pathsLimitHeld(fam family.Family, route []byte, record *adjOut
 		}
 		if entry := table.routes[entryKey]; entry != nil {
 			path.owner = entry.owner
-			path.rankable, path.departed = pathsLimitHeldState(entry.owner, record)
+			path.classify(record)
 		}
 		held = append(held, path)
 	}
@@ -193,33 +200,65 @@ func (s *Session) pathsLimitHeld(fam family.Family, route []byte, record *adjOut
 	return held, nil
 }
 
-// pathsLimitHeldState classifies one held path. An originated path is neither
-// rankable nor departed: the RIB does not report it, so it keeps its slot
-// (D-7). A path an ended session owns is departed only when the record
-// excludes its source; otherwise graceful restart retains it. Retention is a
-// session fact (adjOutOwnerSessionCurrent): a live session's path whose import
-// admission is superseded stays rankable, so the election can demote it, and
-// never pins its slot as a retained path would. MUST be called with the table
-// mutex held.
+// classify reads what the destination's own table says about the path. An
+// originated path is neither rankable nor departed: the RIB does not report it,
+// so it keeps its slot (D-7). Whether the session is current is a session fact
+// (adjOutOwnerSessionCurrent): a live session's path whose import admission is
+// superseded stays rankable, so the election can demote it. A path of an ended
+// session is departed when a departure in record covers that session. An
+// exclusion that an election made, and a departure of an older session, do not
+// cover it. MUST be called with the table mutex held.
+func (p *pathsLimitHeldPath) classify(record *adjOutOwed) {
+	source := p.owner.source
+	if source == nil {
+		return
+	}
+	if adjOutOwnerSessionCurrent(p.owner) {
+		p.rankable = true
+		return
+	}
+	exclusion, excluded := record.exclusionOf(source.sourceOwner)
+	if excluded {
+		if p.owner.generation <= exclusion.departed {
+			p.departed = true
+			return
+		}
+		p.unasked = !record.announcerLifts(exclusion)
+	}
+	// A targeted down revokes a path while its session stays up. No receipt
+	// closes then, and the departure decides the path.
+	p.ended = !forwardSourceCurrent(source, p.owner.generation)
+}
+
+// judgeEndedPath decides what the election may do with a held path whose
+// session ended. The path is ranked with the others while the electing process
+// retains that session: a long-lived stale path would otherwise hold a slot
+// against a fresh one. It keeps its slot while the end is still being delivered,
+// and the key is noted, so the election after that ranks it. It also keeps its
+// slot when the electing process has no retained lease, because the RIB does
+// not rank it then.
 // RFC 4724 Section 4.2: "The router MUST NOT differentiate between stale and
 // other routing information during forwarding."
-func pathsLimitHeldState(owner adjOutPath, record *adjOutOwed) (rankable, departed bool) {
-	if owner.source == nil {
-		return false, false
+func (admission *recoveryAdmission) judgeEndedPath(key *recoveryAdmitKey, path *pathsLimitHeldPath) {
+	switch sourceReceipts.heldSession(path.owner.sourceReceipt, path.owner.source.sourceOwner, admission.electingOwner()) {
+	case heldSessionEnding:
+		key.pass(path.owner.sourceReceipt)
+	case heldSessionFailed:
+		path.departed = true
+	case heldSessionRetained:
+		path.rankable = !path.unasked
+	case heldSessionUnretained:
+	case heldSessionUnspecified:
+		panic("BUG: ended session of a held path was not judged")
 	}
-	if adjOutOwnerSessionCurrent(owner) {
-		return true, false
-	}
-	_, excluded := record.exclusionOf(owner.source.sourceOwner)
-	return false, excluded
 }
 
 // pinned reports a held path the election may not touch, so it holds its slot
 // whatever the RIB answers: an originated path, which the RIB does not report
-// (D-7), or one graceful restart retains for a source whose session ended.
-// The RIB may still rank a retained path among its survivors once the source
-// is back up, because RFC 4724 forbids telling stale routes apart; the
-// election counts such a path once, as the slot it pins.
+// (D-7), or a path of an ended session that no election can rank now
+// (judgeEndedPath). The RIB can still name such a path, because it reads the
+// state of the source at another moment. The election counts it once, as the
+// slot it pins.
 func (p *pathsLimitHeldPath) pinned() bool {
 	if p.rankable {
 		return false
@@ -301,9 +340,14 @@ func planPathsLimitElection(held []pathsLimitHeldPath, survivors []ribevents.Rec
 }
 
 // pathsLimitHeldIndex is the held path that is survivor, or -1: the same
-// source and the same received path identity.
+// source and the same received path identity. A departed path is on its way out
+// and holds nothing: such a survivor is a route of a newer session, which is
+// sent, or one that queueRecovery passes over.
 func pathsLimitHeldIndex(held []pathsLimitHeldPath, survivor *ribevents.RecoveryRoute) int {
 	for j := range held {
+		if held[j].departed {
+			continue
+		}
 		owner := held[j].owner
 		if owner.source == nil {
 			continue
@@ -340,11 +384,14 @@ func (p *pathsLimitElectionPlan) withdrawals(staged int) []uint32 {
 // the forward rail minted for that source path (D-6), then the withdrawals,
 // which it moves ahead of the announcements so the peer never holds more than
 // its limit (D-5). A survivor the destination may not receive, that cannot be
-// sent as it is, whose source has no session to send it from, or whose original
+// sent as it is, whose source session ended without a right to send its routes,
+// or whose original
 // import admission is superseded (sourcePolicyCurrent), takes no part: the
 // election is planned without it, so a held path keeps its slot unless a path
 // the destination can receive takes it. Nothing staged is a decision too: the
-// destination already holds the best paths it can receive.
+// destination already holds the best paths it can receive. A survivor or a held
+// path whose session is still ending is noted on that session's receipt, whose
+// close asks for the election again (recoveryAdmitKey.pass).
 //
 // draft-abraitis-idr-addpath-paths-limit Section 1: "This indication allows
 // the sender to optimize the transmission of BGP routes by selectively
@@ -355,6 +402,11 @@ func (a *reactorAPIAdapter) queuePathsLimitElection(outcome *ribevents.RecoveryO
 	held, err := admission.session.pathsLimitHeld(fam, route, key.record, settled)
 	if err != nil {
 		return err
+	}
+	for i := range held {
+		if held[i].ended {
+			admission.judgeEndedPath(key, &held[i])
+		}
 	}
 	// RFC 8212 Section 3 (sourcePolicyCurrent): a survivor admitted under a
 	// superseded import policy is not eligible, so the election runs without
@@ -380,6 +432,24 @@ func (a *reactorAPIAdapter) queuePathsLimitElection(outcome *ribevents.RecoveryO
 			NLRIFraming:       rpc.NLRIFramingSourceWire}
 		start := len(admission.items)
 		err := a.queueRecovery(admission.peer, &stored, survivor, admission, admission.sources.receipts, sender)
+		if errors.Is(err, errRecoverySourcePassed) {
+			if admission.excludeEnded(key, survivor) {
+				a.releaseRecoveryTail(admission)
+				return nil
+			}
+		}
+		if errors.Is(err, errForwardNoSource) {
+			// The session or its retention ended after this round had judged it. The
+			// answer can lack the next route, so the RIB is asked again: without
+			// this source while its end is being delivered, and otherwise in a round
+			// that judges its closed receipt (excludeEnded).
+			admission.unsendableSurvivor(key, survivor)
+			a.releaseRecoveryTail(admission)
+			return nil
+		}
+		if errors.Is(err, errRelayNoSource) {
+			key.pass(survivor.SourceReceipt)
+		}
 		refused := pathsLimitSurvivorSkipped(err)
 		if err != nil && !refused {
 			if !errors.Is(err, errForwardWithdrawn) {
@@ -432,7 +502,9 @@ func (a *reactorAPIAdapter) policyStaleSurvivor(survivor ribevents.RecoveryRoute
 }
 
 // pathsLimitSurvivorSkipped reports a survivor the forward rail cannot stage:
-// every destination suppressed it, or its source has no session.
+// every destination suppressed it, or its source session had ended before the
+// round judged it. One that ended after that is no skip: the caller asks the RIB
+// again (errForwardNoSource).
 func pathsLimitSurvivorSkipped(err error) bool {
 	if errors.Is(err, errAllDestinationsSuppressed) {
 		return true
@@ -440,7 +512,7 @@ func pathsLimitSurvivorSkipped(err error) bool {
 	if errors.Is(err, errRelayNoSource) {
 		return true
 	}
-	return errors.Is(err, errForwardNoSource)
+	return errors.Is(err, errRecoverySourcePassed)
 }
 
 // pathsLimitWithdrawFirst moves the items after the first announcements items

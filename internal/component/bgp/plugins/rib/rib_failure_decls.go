@@ -301,7 +301,7 @@ func ownerExcludedResendFailureDecls() []sdk.CommandFailureDecl {
 		},
 		{
 			Message: "The owner-excluded route replay failed for <count> destination(s) (<family>): auxiliary BoRR, bound replay, or EoRR request failed",
-			Why:     "A BoRR, bound replay, or EoRR request failed or expired, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again.",
+			Why:     "When the BoRR was refused, nothing of the family was sent and the peer keeps the routes it has. When a bound replay or EoRR request failed or expired, or the BoRR got no answer, no EoRR follows and the peer may hold stale routes until sent again.",
 			Fix:     fixClearRIBOutFamily,
 		},
 		{
@@ -312,7 +312,7 @@ func ownerExcludedResendFailureDecls() []sdk.CommandFailureDecl {
 		// Multi-destination live failure precedence (rung iii).
 		{
 			Message: "The owner-excluded route replay failed for <count> destinations (<family>)",
-			Why:     "Two or more live destinations failed with brackets left open without EoRR; repeat the owner-excluded replay as typed.",
+			Why:     "Two or more live destinations failed and got no EoRR. The line of each destination says what it was sent; repeat the owner-excluded replay as typed.",
 			Fix:     fixOwnerExcludedRepeat,
 		},
 	}

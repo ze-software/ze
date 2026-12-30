@@ -249,6 +249,10 @@ func (r *Reactor) addPeerLocked(settings *PeerSettings) error {
 	peer.raiseExportPolicyFrom(nextMsgID())
 	r.putPeerInInstanceLocked(inst, key, peer)
 	r.peerGeneration.Add(1)
+	if !settings.IsDynamic {
+		// This peer can replace one that the startup hold still waits for.
+		r.updateDelayOf(inst).adopt(key, peer)
+	}
 
 	// Track peer's prefix demand for pool auto-sizing (AC-28).
 	if r.fwdWeights != nil {

@@ -247,13 +247,42 @@ through one method (`events.InstancePayload`), so the engine names no event type
 
 | Event | What a pinned endpoint receives |
 |-------|---------------------------------|
-| `bgp-rib/best-change`, `flowspec-change`, `selection-deferred`, `selection-complete` | Those of its own instance |
+| `bgp-rib/best-change`, `flowspec-change`, `selection-deferred`, `selection-complete`, `family-selection-complete` | Those of its own instance |
 | `system-rib/best-change` | None. One batch holds the changes of every table, in the order in which the FIB can apply them, and a route of one table can resolve in another |
 | `<protocol>/route-change` (redistribution) | An endpoint pinned to `default` receives a batch whose routes are all in the main table. A batch with a route of another table names the table and no instance, so it reaches no pinned endpoint |
 | Any other, `isis`, `ospf` and `interface` events included | An endpoint pinned to `default` receives it, whatever instance it is about, because the engine reads no instance from its payload. This is a gap: the event of a protocol that runs in `red` reaches it too. So do `ddos-detect/attack-detected` and `attack-characterized`, although their JSON names the instance in `network-instance` |
 
 An event that a plugin emits in a named instance goes by that name, whatever its payload
 states. An endpoint with no pin receives them all, and so do the plugins inside the daemon.
+
+At each start of BGP, after every plugin finished its startup and before the first
+peer starts, the daemon sends one tagless `bgp:deferral-bound`. It says how long
+each network instance defers its route selection at most, and `bgp-rib` waits on it:
+
+```json
+{"instances": [{"seconds": 0}, {"network-instance": "blue", "seconds": 120, "default": true}]}
+```
+
+There is one row for every network instance of the configuration.
+`network-instance` is left out for the default instance. `seconds` is 0 to 3600, and
+0 means that the instance does not wait. `default` is true when the operator wrote no
+`max-delay` and the bound is the one of a restarting start. The event is about every
+instance, so no pinned endpoint receives it.
+<!-- source: internal/core/bgp/events/events.go -- DeferralBound, InstanceDeferralBound -->
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- deferAtStart, publishDeferralBound -->
+
+When an instance deferred its route selection, `bgp-rib` sends one
+`family-selection-complete` for each address family it released, and then one
+`selection-complete` for the network instance. The payload of the first is
+`{"network-instance": "blue", "family": "ipv4/unicast"}`, and `network-instance` is
+left out for the default instance. The routes of the family are in the Loc-RIB before
+its event is sent, by an internal `bgp-rib` and by a forked one. A family that `bgp-rib`
+never saw has no event of its own: `selection-complete` covers it. An instance that
+imports routes of another one waits for that one
+(`docs/architecture/plugin/rib-storage-design.md`, "When a family and an instance are
+complete").
+<!-- source: internal/component/bgp/plugins/rib/selection_completion.go -- emitFamilySelectionComplete, emitSelectionComplete -->
+<!-- source: internal/core/bgp/ribevents/ribevents.go -- FamilySelectionCompleteEvent, SelectionCompleteEvent -->
 <!-- source: internal/core/events/instance.go -- InstancePayload, PayloadNetworkInstance -->
 <!-- source: internal/component/plugin/server/dispatch.go -- deliverEventCapturedInInstance, filterProcsForInstance -->
 <!-- source: internal/component/sysrib/events/events.go -- BestChangeBatch.EventNetworkInstance -->
@@ -629,13 +658,16 @@ reports the refusal under the same code
 (`docs/architecture/doctor-and-health-checks.md`, "The BGP engine's runtime
 check"). An accepted correction starts a repaired peer even when another
 peer still lacks a decoder. The remaining peers start when all configured
-families have decoders. A correction to a dynamic group admits its current
+families have decoders. One barrier holds the peers of every network instance,
+so a family with no decoder in one instance holds the peers of the others too.
+A correction to a dynamic group of the default instance admits its current
 members and later connections, including the first connection to a previously
-empty group. A plugin callback during tentative reconfiguration waits for
+empty group. The members of a group in a named instance wait until the barrier
+opens. A plugin callback during tentative reconfiguration waits for
 publication. A rejected correction grants no new starts. If restoring the
 previous configuration fails, the peers keep waiting until restoration succeeds.
 A failed callback on an already open barrier leaves running peers in service.
-<!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.peersStarted, openPeerStartBarrier, StartPeers, refusePeerStart -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.peersStarted, openPeerStartBarrierByKeyLocked, StartPeers, refusePeerStart -->
 <!-- source: internal/component/bgp/reactor/register_peer_start.go -- prepareRefusedPeerStart, peerStartCandidate.Complete -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- createDynamicPeer -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- AddPeer -->
@@ -2428,6 +2460,37 @@ names the listing that shows its end.
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateTimeoutDecls -->
 <!-- source: internal/component/plugin/server/startup.go -- registrationFromRPC -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks, command-timeouts -->
+
+**Command Order Declaration (Stage 1):**
+
+A command does not go through the plugin's event queue, so it can overtake events
+that arrived before it. Each entry of the `commands` list carries an optional
+`after-queued-events` for a command that must not.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `commands[].after-queued-events` | bool | Optional (`omitempty`). True: the engine sends the command once the plugin has handled every event that was queued before it. Absent means the command can overtake them |
+
+The plugin that owns the command declares it, and the callers do nothing. The
+declaration works the same way for a plugin in the daemon and for one in its own
+process. `registrationFromRPC` carries it into
+`PluginRegistration.CommandAfterEvents`, and `routeToProcessWithEvents` waits with
+`DrainEventsHandled` before it sends the command.
+
+| Case | Result |
+|------|--------|
+| An event failed, before the command or in the wait | The command runs. The order is kept, and the failure is reported as `doctor-plugin-delivery-failed` |
+| The queue is full | The wait includes the time until a place is free |
+| The wait reaches the time limit of the command | The command is refused and never sent. The wait and the answer share the one limit |
+| The plugin stops, or its process is replaced | The command is refused and never sent |
+
+A plugin MUST NOT dispatch such a command of its own from its event handler. The
+wait would include that handler, and the command would be refused at its limit.
+<!-- source: pkg/plugin/rpc/types.go -- CommandDecl.AfterQueuedEvents -->
+<!-- source: internal/component/plugin/dispatch/command.go -- routeToProcessWithEvents, drainCommandEvents -->
+<!-- source: internal/component/plugin/server/doctor_delivery.go -- registerProcessCommands -->
+<!-- test: internal/component/plugin/dispatch/command_after_events_test.go TestDeclaredCommandWaitsForQueuedEvents -->
+<!-- test: internal/component/plugin/server/command_after_events_decl_test.go TestCommandWaitDeclarationReachesTheEngine -->
 <!-- source: internal/component/plugin/server/doctor_delivery.go -- registerProcessCommands -->
 <!-- source: internal/component/plugin/dispatch/command_timeout.go -- ProxyHandlerTimeout, ProxyDeadlineMargin, operatorHandlerTimeout -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- answerExecuteCommand -->
@@ -2855,8 +2918,8 @@ on both transports. A startup request answers every failure.
 #### The stop drain
 
 `request restart` accepts an in-place daemon restart through the shared command
-dispatcher. When BGP has a restart window, the hub durably prepares its local
-marker before accepting the command. The response completes before the hub
+dispatcher. When a BGP peer declares graceful restart, the hub durably prepares the
+local marker before accepting the command. The response completes before the hub
 records `in-place` and signals the stop. SSH uses the same preparation.
 After teardown, in-place restart exits with the shared
 `rpc.DaemonRestartExitStatus` (75), while a clean stop remains 0 and a daemon
@@ -3312,6 +3375,11 @@ a lease on the owner's future lifetime and sends no probe RPC. The caller MUST
 release locks needed by handlers before waiting; neither application nor IPC runs
 under the drain's lifecycle locks.
 
+`DrainEventsHandled` is the strict drain for a caller that needs the order alone. It
+has the same bounds and the same refusals, and a failed event is no error for it. A
+command that declares `after-queued-events` waits with it.
+<!-- source: internal/component/plugin/process/delivery.go -- DrainEventsHandled -->
+
 Transport liveness follows activation, not bridge allocation: a never-activated
 bridge uses the live IPC connection's state. Once activated, the bridge remains
 the strict receipt's authority even if shutdown or failure clears readiness;
@@ -3586,6 +3654,22 @@ before retiring that incarnation's current selected output through the
 server's own reactor. It never looks up an owner by its configured name. A
 failed output removal retires its captured destination session rather than
 leaving the prior advertised frontier for a replacement to inherit.
+
+When the ended process declared the recovery command (`request bgp rib
+recovery`), the cleanup also withdraws, from every client, each route of an ended
+session that this process retained. Nothing else could take such a route back: a
+replacement process is told of live sessions only. The revocation returns the set
+of retained sessions in the step that deletes their leases, so a retention that
+comes later is refused. The cleanup writes the withdrawals itself, because a
+prefix owed to an election would have no process to answer it. The end of a
+process that holds leases and answers no election, such as `bgp-rr` or `bgp-rs`,
+withdraws nothing. When the whole daemon stops, no withdrawal is sent.
+The cleanup serves the clients in turn and gives each one 35 seconds
+(`slotWithdrawalLimit`). A client whose writer needs longer loses its session, and
+no other client does. The replacement process starts after the last client.
+<!-- source: internal/component/bgp/reactor/retained_cleanup.go -- retireRetainedAtProcessEnd, retireRetainedSources -->
+<!-- source: internal/component/bgp/reactor/source_receipt.go -- revokeOwnerRetained -->
+<!-- test: internal/component/bgp/reactor/election_retained_test.go -- TestEndedRIBTakesBackRetainedRoutes, TestSessionEndRacesEndOfRIB -->
 
 `SourceLease(ctx, input)` calls the BGP owner's registered
 `ze-bgp:source-lease` operation. It uses the generic native bridge dispatcher
@@ -4531,16 +4615,76 @@ unchanged. 2 means the request was a BoRR bound to one destination session and
 the engine refused it because it has not sent the End-of-RIB of that family on
 that session (RFC 7313 Section 4). The session lives and nothing was sent, so
 the caller keeps the refresh and asks again. The SDK returns that failure as an
-error answering `errors.Is(err, rpc.ErrEndOfRIBNotSent)`. Zero or absent leaves
-the outcome unknown. A cause with no failure, a value the SDK does not know, and
-a cause 1 or 2 beside a `replay-result` fail validation: the settlement register
-ended with the retired session, so no phase can be true of it, and a refused
-BoRR is no transaction. The engine never builds such a result. On any of
-the three refusals `UpdateRouteOutput.Validate` and `UpdateRouteOutput.Err`
-return the validation error rather than the named one, leaving
+error answering `errors.Is(err, rpc.ErrEndOfRIBNotSent)`. 3 means the request was
+the offer of a refresh bound to one destination session, and an export filter
+whose `on-error` is `reject` gave no answer about its routes. They were neither
+sent nor withdrawn, so the peer keeps the version it holds. `announced` beside this
+cause can still name routes that did not leave, so it is no count of deliveries. A filter that answers
+with a rejection never gives this cause. The failure text names the filter, and
+says when Ze did not ask it. The SDK returns that failure as an error answering
+`errors.Is(err, rpc.ErrExportFilterUnanswered)`. 4 and 5 answer a held route that
+was offered again on one destination session and that the engine left alone. 4 means
+that an election owes the route, or that a newer write overtook it, and the caller
+can offer it again. 5 means that the source of the route can no longer send it: its
+session ended and no process retains it for the caller, its import policy changed, or
+the process that originated it withdrew or replaced the version that the `renew` of a
+`replay-action` was offered. The RIB replaces or removes such a route. The SDK returns errors answering
+`errors.Is(err, rpc.ErrRouteUnsettled)` and `errors.Is(err, rpc.ErrRouteSourceEnded)`.
+Provenance that is missing or malformed is an ordinary refusal with no cause, because
+no later offer would repair it. Zero or absent leaves the outcome unknown.
+
+Causes 4 and 5 speak for the whole request. When it named several routes, some of
+them may have been written, and `announced` is no delivery count beside a failure: a
+batch the engine left in part adds nothing to it. The caller offers each route of
+that request again. That is safe, because the final writer restates only a route the
+destination still holds under the receipt the offer names. When another route of the
+request was refused for a reason with no cause, the answer is that refusal.
+
+One failure can have several reasons. The cause is then the first that applies of 1,
+2, 3, 4 and 5.
+
+A cause with no failure, a value the SDK does not know, and any cause beside a
+`replay-result` fail validation: the settlement register ended with the retired
+session, so no phase can be true of it, a refused BoRR is no transaction, a route no
+filter judged was never prepared, and a route left alone reports no phase. The engine
+never builds such a result. On any of these refusals `UpdateRouteOutput.Validate` and
+`UpdateRouteOutput.Err` return the validation error rather than the named one, leaving
 the outcome unknown and letting no caller read a phase. An unbound request is
 never classified, because one retired session among its targets says nothing
 about the others.
+
+A `replay-action` `offer` of a held route that an election owes answers cause 4 before
+any export filter is asked, and takes no transaction. A `commit` that wrote nothing
+because the route is owed, overtaken or without a source answers cause 4 or 5. The
+caller then learns the phase with `status`: `cancelled` is acknowledged with `ack`, and
+`prepared` is ended with `cancel` first. A commit that the final export policy or a
+PATHS-LIMIT kept off the wire has no cause.
+<!-- source: internal/component/bgp/reactor/route_left_alone.go -- routeLeftAlone, leftAlone -->
+<!-- source: internal/component/bgp/reactor/replay_transition.go -- handleReplayOffer, handleReplayCommit -->
+<!-- source: internal/component/bgp/reactor/origin_receipt.go -- isReceiptCurrent -->
+<!-- test: internal/component/bgp/reactor/route_left_alone_rails_test.go TestCommitOverOccupiedKeyStaysPrepared, TestRenewalOfRetiredOriginRouteNamesTheSource -->
+<!-- test: internal/component/plugin/server/update_route_later_causes_test.go TestRouteLeftAloneCrossesRPC -->
+<!-- test: internal/component/bgp/reactor/route_left_alone_test.go TestOfferOfOwedRouteNamesTheElection -->
+
+A refresh is a series of offers, and it waits once for a filter that does not
+answer in time (5 seconds, `rpc.FilterUpdateTimeout`). Two values carry that:
+
+| Value | Where | Meaning |
+|-------|-------|---------|
+| `filter-timed-out` | The answer, true or absent | A question of this offer reached its time limit. It is set beside a route that was sent too, because a filter whose `on-error` is `accept` lets the route out |
+| `skip-plugin-filters` | The request's `meta`, the boolean `true` | The engine asks no plugin's filter for this offer. Each filter's own `on-error` decides, as after a question that failed |
+
+The caller sets `skip-plugin-filters` on every later offer of the same refresh once
+an answer said `filter-timed-out`. Inside one offer the engine stops asking after the
+first question that reaches the limit. A question that fails sooner does not end the
+asking. The offer of a refresh is a request with `replay-action`, or one with `replay`
+true that is no peer-up replay and no policy reconciliation. The value on any other
+request, or with any content but `true`, is refused with no route written. An offer
+without it asks the filters.
+<!-- source: internal/component/bgp/plugins/cmd/update/replay_filters.go -- replayFiltersOf, noteFilterTimeout -->
+<!-- source: internal/component/bgp/types/replay_filters.go -- ReplayFilters, SkipPluginFiltersMeta -->
+<!-- test: internal/component/bgp/plugins/cmd/update/replay_filters_test.go TestReplayFiltersOfNamesRefreshOffers -->
+<!-- test: internal/component/plugin/server/update_route_filter_unanswered_test.go TestUnansweredExportFilterCrossesRPC -->
 
 The optional `replay-result` object sits beside `failure` and `failure-cause`
 on `UpdateRouteOutput` and carries self-contained replay transaction
@@ -4573,13 +4717,13 @@ meanwhile also answers zero with that warning.
 Warnings and zero counts alone do not establish admission. On the non-transactional
 replay fallback, when a bound `adjOutExpected` announcement (`destination-owner`
 and `destination-session` nonzero under `sent-owner-message`) leaves one or
-more keys off the wire without error because the stored receipt was overtaken
+more keys off the wire because the stored receipt was overtaken
 (`entry.revision != sent-owner-message`), absent (no record and no released
 receipt), zero, or owed to recovery, the final writer stages the skip
 (`session_ownership.go`) and `writeDirectAnnounceNLRIBatch` /
-`replayForwardInput` appends a bound-replay skipped warning to
-`UpdateRouteOutput.Warnings` while leaving `Announced` unchanged. Export or
-import policy exclusions and unbound writes emit no such warning. `Withdrawn`
+`replayForwardInput` answers a failure with cause 4. The batch adds nothing to
+`Announced`. An export policy that rejects the route and an unbound write give no
+such failure. `Withdrawn`
 still counts a completed withheld withdrawal: it is not a count of socket
 writes. Earlier completed counts and warning reasons survive a later failure.
 The BGP redistribution and BGP-LS result readers recognize explicit retention
@@ -4588,7 +4732,7 @@ and keep real admission or transport failures visible.
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- UpdateRouteResult, UpdateRouteRequestResult -->
 <!-- source: internal/component/plugin/server/dispatch.go -- extractUpdateRouteOutput -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- adjOutWrite.isBoundExpected, adjOutWrite.applyStaged -->
-<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- boundExpectedSkippedWarning, writeDirectAnnounceNLRIBatch -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- heldRouteSkippedReason, writeDirectAnnounceNLRIBatch -->
 
 A request that replays a held advertisement (`replay` true under a
 `sent-owner-message` receipt) may carry the export input that advertisement's
@@ -5268,6 +5412,24 @@ a process always handles its events in the order they were queued. That order
 is what lets a bus event a plugin emits inside its state handler
 (`bgp-gr/retention` inside `bgp-gr`'s DOWN handler) reach another plugin ahead
 of the state event the engine delivers after it.
+
+A `state` event goes to one plugin at a time, a plugin before the ones it depends
+on, and the engine waits until each one has handled it. An `eor` event joins the
+queues in the same order and the engine does not wait, so one plugin can be handed an
+End-of-RIB while another one still works on it. Each plugin handles every End-of-RIB
+of a session before the `state` down that ends the session. A failed `eor` delivery
+is reported under `doctor-bgp-plugin-events-undelivered`, except while the daemon
+stops or when the plugin was removed or stopped. An `eor` and the `state` down can
+share a batch, and with it the one `ze.plugin.delivery.timeout` of an external plugin.
+
+The wait at an End-of-RIB is absent because it could close a circle: `bgp-gr` removes
+stale routes in that handler, which can wait for the departure of another source; the
+departure waits for elections, and an election waits until the UPDATEs received from
+every source are handed over, by the same worker that delivers the End-of-RIB.
+<!-- source: internal/component/bgp/server/events.go -- deliverPeerState, onEORReceived, queueEndOfRIB -->
+<!-- source: internal/component/bgp/reactor/relay_recovery.go -- drainRecoverySources -->
+<!-- test: internal/component/bgp/server/end_of_rib_delivery_test.go TestEndOfRIBIsQueuedInOrder -->
+<!-- test: internal/component/bgp/reactor/end_of_rib_during_departure_test.go TestEndOfRIBDuringDeparture -->
 <!-- source: internal/component/plugin/process/event_queue.go -- eventQueue, eventQueueInitialCap, eventQueueShrinkThreshold, eventDeliveryBatchMax -->
 <!-- source: internal/component/plugin/process/delivery.go -- Process.DeliverContext, Process.deliveryLoop, deliverMixedBatch, flushStructuredRun, flushTextRun -->
 
@@ -6136,7 +6298,7 @@ Payload fields cannot select another process's identity.
 | `route-view-read` | Session, consumed cursor, limit and `wait-ms` | Ordered snapshot, delta or reset page, cursor and completion flag | Runtime |
 | `route-view-candidates` | Session, independent snapshot/cursor, limit and optional family/prefix | Whole-prefix candidate JSON, including hidden paths | Runtime |
 | `route-view-distances` | Session, positive operation and complete protocol/distance table | Applied operation and authoritative selected frontier | Configure-safe |
-| `route-view-publish` | Session, consumed cursor, positive operation and existing best-change batch | Accepted operation and cursor | Runtime |
+| `route-view-publish` | Session, consumed cursor, positive operation and either `batch` or non-zero `replay-complete` | Accepted operation and cursor | Runtime |
 | `route-view-close` | Session | Session after fencing and cleanup | Runtime |
 <!-- source: pkg/plugin/rpc/route_view.go -- RouteViewOpenInput through RouteViewCloseOutput -->
 <!-- source: internal/component/sysrib/yang/ze-sysrib-api.yang -- route-view-open through route-view-close -->
@@ -6196,15 +6358,21 @@ their existing formats.
 <!-- source: internal/component/sysrib/route_view_output.go -- publish, withdraw -->
 <!-- source: internal/component/sysrib/route_view.go -- cleanupLocked -->
 
-System replay requests admit only the Broadcast `replay-id`. Zero and targeted
-tokens receive an operator refusal before the request queue changes, with
-`ze request reload` as the recovery command. Both placements keep useful live
-forwarding after that refusal. Repeated broadcast arrivals retain their own
-revision until acknowledged. Before answering, the local reader applies its
-captured authority changes, just as the selected reader applies its next page.
+System replay requests admit both `replay.Broadcast` and non-zero targeted
+writer tokens (up to 64 queued requests; zero `replay-id` still receives an
+operator refusal before the request queue changes, with `ze request reload` as
+the recovery command). Both placements keep useful live forwarding after that
+refusal. After emitting the replay pass, sysrib publishes
+`system-rib/replay-complete` via `route-view-publish` (`replay-complete`,
+mutually exclusive with `batch`) carrying each satisfied `replay-id` token.
+Repeated arrivals retain their own revision until acknowledged. Before answering,
+the local reader applies its captured authority changes, just as the selected
+reader applies its next page.
 <!-- source: internal/core/replay/replay.go -- Broadcast -->
+<!-- source: internal/component/sysrib/events/events.go -- EventReplayComplete, ReplayComplete -->
 <!-- source: internal/component/sysrib/route_view_worker.go -- HandleEvent, replay -->
 <!-- source: internal/component/sysrib/route_view_worker_local.go -- applyLocal -->
+<!-- source: internal/component/sysrib/route_view_output.go -- routeViewPublication -->
 
 A valid publication can arrive after its selected feed was fenced. Its refusal
 is recoverable only when a read on that same authenticated lease returns an

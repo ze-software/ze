@@ -313,7 +313,7 @@ The 8192-byte `ZGR3` record is big-endian:
 | Bytes | Field |
 |-------|-------|
 | 0 to 3 | Magic, `ZGR3` |
-| 4 | Mode: cold, local, pending restore or restored |
+| 4 | Mode: 0 cold, 1 planned (a restart accepted on this router), 2 pending restore, 3 restored, 4 running |
 | 8 to 15 | Sequence |
 | 16 to 31 | Identity (device and inode) of the database directory |
 | 32 to 39 | Unix time of the restart |
@@ -328,23 +328,86 @@ no restart window. The maximum is the largest RFC 4724 Restart Time (4095)
 followed by the largest RFC 9494 Long-Lived Stale Time (16777215). A digest and
 a length of zero name no file.
 
+The record says two separate things. A running record says that BGP ran with
+graceful restart on this database, and nothing else: it has no window and names
+no routes, so it can grant nothing. A planned or restored one says that too, and
+also grants a window to each route table and the retained routes. A cold record is
+one that an older Ze left. It names no database directory, so it proves nothing,
+and Ze writes none.
+
+Three moments write the record:
+
+| Moment | What the record becomes | What it may replace |
+|--------|-------------------------|---------------------|
+| BGP starts and consumes the record | Running | A cold, running, planned or restored one. Never a pending restore, or a record of another database |
+| A peer declares graceful restart (the reservation) | A new pair, running | A missing or damaged pair, or one of another version. An intact pair stays as it is, because it can hold a planned restart still to be used |
+| A planned restart is accepted while a peer declares graceful restart | Planned, or pending restore, also when every window is zero | Any |
+
+No other end of BGP writes anything. A crash, a kill, a power loss, `SIGTERM` and
+`request shutdown` all leave the record running, and so does a reload that
+removes BGP.
+
 `PrepareRestartMarkerTables` publishes the windows of every table with the
-retained routes, and `ConsumeRestartMarkerTables` returns both. The store treats
-the routes as opaque bytes. BGP gives it none today, so a planned restart of BGP
-writes no `database.gr-routes`.
+retained routes. `ConsumeRestartMarkerTables` returns both, and whether BGP ran
+before (`RestartGrant.RanBefore`). The store treats the routes as opaque bytes.
+
+| Record found at the start | BGP ran before | Grant |
+|---------------------------|----------------|-------|
+| None, or cold | No | None |
+| Running | Yes | None |
+| Planned or restored, with an open window | Yes | The open windows and the routes, once |
+| Planned or restored, with every window ended | Yes | None |
+| Pending restore, whose database was not replaced yet | Yes | None, and the record stays |
+| Damaged, or of another database | No, and it is reported | None |
+| Of another version | No, and it is logged | None |
+
+BGP gives it the routes it won in every route table and that the forwarding
+planes hold when the restart is accepted. It gives none when the running
+configuration keeps no route in a forwarding plane (`fib kernel flush-on-stop
+true`, or no `fib` block). It also gives none, and reports
+`doctor-bgp-gr-marker`, when the planes cannot say what they hold or when the
+boot of the kernel cannot be read. The file is big-endian:
+
+| Field | Size in bytes |
+|-------|---------------|
+| Format version, `ZRR1` | 4 |
+| Kernel boot identity: its length, then the text | 1, then that length |
+| Number of route tables, then for each its network instance name (length, text) and its number | 2, then 5 or more each |
+| Number of routes | 4 |
+| For each route: its place in the list of tables, AFI, SAFI, prefix length, address, and the path as `appendPath` writes it | 49 or more |
+
+A record with no route is still a record: it says that the stop left the kernel's
+routes alone. The next start refuses a record whole when it is truncated, holds
+an unknown value or has bytes left over, and reports it. It drops a record of
+another kernel boot, because a boot empties the kernel's tables. After the record
+is accepted and the stop begins, BGP can no longer change the Loc-RIB, so the
+sessions that close withdraw none of these routes.
+<!-- source: internal/component/bgp/retainedroutes/record.go -- Record, selectedRoutes, nextTables -->
+<!-- source: internal/component/bgp/retainedroutes/codec.go -- encodeRecord, appendPath, decodeRecord -->
+<!-- source: internal/component/bgp/reactor/restart_start.go -- keepRoutesForRestart -->
+<!-- test: internal/component/bgp/retainedroutes/codec_test.go TestRetainedRoutesCodecAndBootIdentity -->
+<!-- test: internal/component/bgp/config/retained_routes_test.go TestPrepareWritesRetainedRoutes, TestPrepareWritesRecordWithNoRoutes -->
+<!-- test: internal/component/bgp/reactor/restart_start_test.go TestStopForRestartRefusesBGPBeforeFirstClose -->
 
 The reader judges the version of a record before its size, because each version
 has its own size. An intact record of another version (an older `ZGR2`, which is
 4096 bytes, or a future version) logs at WARN and cold-starts without granting
-any restart window. The next reservation replaces it with a cold `ZGR3` pair. A
+any restart window. The next reservation replaces it with a running `ZGR3` pair. A
 record whose checksum fails is damaged, whatever its version says.
 
 Before accepting a planned restart, the owner writes the complete record to
 the staging file, syncs it, exchanges the two names atomically, then syncs
 their directory. A partial staging write leaves the published record intact.
 At startup BGP can use an unexpired permission once, after the owner durably
-publishes a cold record. If the reservation is damaged, provisioning a fresh
-cold pair gives the next planned restart a clean starting point.
+publishes a running record in its place. When that publication fails, the owner
+returns the failure and still answers that BGP ran before, because it read the
+record. It grants nothing, removes the retained routes when it can, and grants
+nothing for the rest of the process. The next reservation or preparation first
+finishes the failed consumption. If none succeeds, a later start can still use
+the permission, before its window ends.
+
+A store with no disk keeps the record for the life of the process only, so the
+start after any end of that process is cold.
 
 Retained routes are written, synced and renamed into place, and the directory
 is synced, before the record that names them is published. Their file has no
@@ -363,13 +426,14 @@ names is never read, and the next reservation removes it.
 For a full-store restore, the live owner first verifies its private copy of
 the backup. Only that accepted copy may carry the local permission, and the
 retained routes it names, across replacement of the database directory. An
-independent replacement discards all three files. Restoring the same backup separately
-starts cold. An old `meta/bgp/gr-marker` key in an artifact grants nothing.
+independent replacement discards all three files, a running record included. Restoring
+the same backup separately starts cold. An old `meta/bgp/gr-marker` key in an artifact grants nothing.
 The storage tests inject write and sync failures. Capacity under physical
 disk exhaustion has yet to be demonstrated.
-<!-- source: internal/component/config/storage/restart_record.go -- restartMagic, MaxRestartWindowSeconds, restartMarkerRecord.encode, readRestartRecord -->
-<!-- source: internal/component/config/storage/restart_marker.go -- RestartMarkerStorage, RestartGrant, PrepareRestartMarkerTables, ConsumeRestartMarkerTables -->
+<!-- source: internal/component/config/storage/restart_record.go -- restartMagic, MaxRestartWindowSeconds, restartMarkerRecord.encode, readRestartRecord, reserveRestartFiles, publishRunning -->
+<!-- source: internal/component/config/storage/restart_marker.go -- RestartMarkerStorage, RestartGrant, PrepareRestartMarkerTables, ConsumeRestartMarkerTables, finishConsumption -->
 <!-- source: internal/component/config/storage/restart_routes.go -- installRestartRoutes, readRestartRoutes, removeRestartRoutes -->
+<!-- test: internal/component/config/storage/restart_running_test.go TestConsumeLeavesRecordRunning, TestReservationNeverReplacesIntactRecord, TestUnfinishedRunFactLifecycle -->
 <!-- test: internal/component/config/storage/restart_record_test.go TestRestartMarkerServesEachSet -->
 <!-- test: internal/component/config/storage/restart_routes_test.go TestRestartRoutesFollowMarker -->
 <!-- test: internal/component/config/storage/restart_routes_test.go TestRestartRecordCarriesLongWindows -->

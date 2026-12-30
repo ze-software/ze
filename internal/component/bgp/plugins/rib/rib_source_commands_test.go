@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"strconv"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -187,6 +189,49 @@ func TestGRSourceSafetyExpiryKeepsSuccessor(t *testing.T) {
 	r.autoExpireStale(721, original)
 	surviving := grSourceCommandRead(t, r, 721, 31)
 	require.Equal(t, uint64(82), surviving.SourceConnectionID())
+}
+
+// TestReturnMovesStaleDeadlineOfStaleRoutesOnly marks a lost connection with a Restart
+// Time of 5 seconds. The peer is back after 2 seconds and sends one of its two routes
+// again, and the GR plugin marks the original connection once more, for 20 seconds.
+//
+// RFC 4724 Section 4.2: "To put an upper bound on the amount of time a router retains
+// the stale routes, an implementation MAY support a (configurable) timer that imposes
+// this upper bound."
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-15 (d): with no further command
+// from the GR plugin, the RIB removes the stale route 20 + 5 seconds after the return.
+// PREVENTS: the deadline of the loss ending the routes of a peer that is back, a mark
+// that makes a route the peer sent again stale, and a stale-at that moves to the return.
+// MUTATION: set StaleAt to now at every mark in markPhysicalSourceCommand.
+func TestReturnMovesStaleDeadlineOfStaleRoutesOnly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, _ := sourceLeaseTestRIB(t, true)
+		address := netip.MustParseAddr("192.0.2.241")
+		grSourceCommandRoute(t, r, address, 701, 41, 31, 10, nil)
+		grSourceCommandRoute(t, r, address, 701, 41, 31, 11, nil)
+		grSourceCommandRun(t, r, "retain-routes", 701, 41, "on-down", "families", "ipv4/unicast")
+		grSourceCommandRun(t, r, "mark-stale", 701, 41, "restart-time", "5")
+		lost := r.grState[701].StaleAt
+		require.True(t, lost.Equal(time.Now()))
+
+		<-time.After(2 * time.Second)
+		grSourceCommandRoute(t, r, address, 701, 42, 33, 11, nil)
+		grSourceCommandRun(t, r, "mark-stale", 701, 41, "restart-time", "20", "family", "ipv4/unicast")
+		require.True(t, r.grState[701].StaleAt.Equal(lost), "the return moved the recorded time of the loss")
+		require.Equal(t, uint8(1), grSourceCommandRead(t, r, 701, 10).StaleLevel)
+		require.Zero(t, grSourceCommandRead(t, r, 701, 11).StaleLevel, "the peer sent this route again")
+
+		<-time.After(25*time.Second - time.Nanosecond)
+		synctest.Wait()
+		require.Equal(t, uint8(1), grSourceCommandRead(t, r, 701, 10).StaleLevel, "the stale route went too early")
+		<-time.After(time.Nanosecond)
+		synctest.Wait()
+		_, found := r.bgpPeers[701].Lookup(family.IPv4Unicast, []byte{8, 10})
+		require.False(t, found, "the stale route outlived its new deadline")
+		replaced := grSourceCommandRead(t, r, 701, 11)
+		require.Equal(t, uint64(42), replaced.SourceConnectionID())
+	})
 }
 
 // TestGRStateRowAppearsWithTheStaleMark reads the graceful-restart rows between

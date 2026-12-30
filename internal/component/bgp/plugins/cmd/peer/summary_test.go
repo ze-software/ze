@@ -1326,7 +1326,7 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 			"configured", "holding", "released",
 			"reason",
 			"expected-peers", "peers-held", "peers-converged",
-			"max-delay-seconds", "establish-wait-seconds",
+			"max-delay-seconds", "max-delay-default", "establish-wait-seconds",
 		}}},
 	}
 	// Commands BENEATH those branches, as an operator types them.

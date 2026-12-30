@@ -108,7 +108,7 @@ func TestReadGRMarkerValid(t *testing.T) {
 }
 
 // VALIDATES: Expired marker returns no-restart.
-// PREVENTS: Stale marker causing R=1 after window expires.
+// PREVENTS: a stale marker that grants a window, and with it F=1 and the retained routes.
 func TestReadGRMarkerExpired(t *testing.T) {
 	store := newTestStore(t)
 	now := time.Now()
@@ -289,11 +289,11 @@ func TestMaxRestartTime(t *testing.T) {
 // PREVENTS: R-bit not set, peers don't know we restarted.
 //
 // RFC requirement: RFC4724-4.1-4 positive -- SetRBit, the edit restartFlagsFor
-// (reactor/peer_gr_flags.go) applies to the code-64 capability inside the restart window, sets the
-// Restart State bit (0x80 of the first octet) and keeps the Restart Time 120. The window gate itself
-// is not driven here: reactor/rfc4724_restart_state_test.go proves it through the OPEN.
+// (reactor/peer_gr_flags.go) applies to the code-64 capability after a restart, sets the
+// Restart State bit (0x80 of the first octet) and keeps the Restart Time 120. Whether Ze restarted
+// is not decided here: reactor/rfc4724_restart_state_test.go proves that through the OPEN.
 // RFC requirement: RFC4724-4.2-6 negative -- the "unless it has restarted" exception at the edit:
-// SetRBit, the restarted path's edit, does set R, so the R-clear outcome outside the window comes
+// SetRBit, the restarted path's edit, does set R, so the R-clear outcome without a restart comes
 // from skipping the edit, not from an edit that never sets the bit.
 func TestSetRBitOnCapability(t *testing.T) {
 	caps := []plugin.InjectedCapability{
@@ -519,50 +519,27 @@ func TestMaxRestartTimeWithRBitSet(t *testing.T) {
 	}
 }
 
-// --- SetRBit against the restart-window decision ---
+// --- SetRBit edits a copy ---
 
 // VALIDATES: SetRBit sets R on the copy it returns and leaves the caller's caps with R=0.
 // PREVENTS: an R bit leaking into the payload a caller uses when it skips SetRBit.
-// NOTE: the window decision is copied here, not driven. The production gate is
-// Peer.getPluginCapabilities (reactor/peer.go) handing inRestartWindow to restartFlagsFor
+// NOTE: whether Ze restarted is not decided here. The production gate is
+// Reactor.owesRestartState (reactor/restart_start.go), whose answer restartFlagsFor takes
 // (reactor/peer_gr_flags.go); reactor/rfc4724_restart_state_test.go drives it through the OPEN.
 //
-// RFC requirement: RFC4724-4.2-6 positive -- the caps handed to SetRBit keep R=0 after the call
-// (SetRBit edits a copy), so the payload a caller uses outside the restart window, where
-// restartFlagsFor skips SetRBit, carries R clear.
-// RFC requirement: RFC4724-4.1-4 negative -- R is set only on the copy SetRBit returns for the
-// restarted path, never blanket-set on the configured payload itself.
+// RFC requirement: RFC4724-4.2-6 positive -- the caps handed to SetRBit keep R=0 after the call:
+// SetRBit edits a copy, so the configured payload carries R clear.
+// RFC requirement: RFC4724-4.1-4 negative -- R is set only on the copy SetRBit returns, never on
+// the configured payload itself.
 func TestSetRBitTimeGatePattern(t *testing.T) {
 	caps := []plugin.InjectedCapability{
 		{Code: grCapCode, Value: makeGRCapValue(120)},
 	}
 
-	// Before the deadline: the restarted path applies SetRBit.
-	restartUntil := time.Now().Add(10 * time.Second)
-	if !restartUntil.IsZero() && time.Now().Before(restartUntil) {
-		result := SetRBit(caps)
-		if result[0].Value[0]&0x80 == 0 {
-			t.Error("before deadline: R-bit not set")
-		}
-	} else {
-		t.Fatal("expected to be before deadline")
-	}
+	result := SetRBit(caps)
 
-	// After the deadline: the caller skips SetRBit and uses its own caps.
-	restartUntil = time.Now().Add(-10 * time.Second)
-	if !restartUntil.IsZero() && time.Now().Before(restartUntil) {
-		t.Fatal("expected to be after deadline")
-	}
-	// Original caps are used unmodified.
-	if caps[0].Value[0]&0x80 != 0 {
-		t.Error("original cap should have R=0")
-	}
-
-	// Zero RestartUntil (cold start): the caller skips SetRBit.
-	restartUntil = time.Time{}
-	if !restartUntil.IsZero() {
-		t.Fatal("zero time should be zero")
-	}
+	require.Equal(t, []byte{0x80, 0x78}, result[0].Value, "R set on the copy, Restart Time 120 kept")
+	require.Equal(t, []byte{0x00, 0x78}, caps[0].Value, "the caller's payload keeps R clear")
 }
 
 // makeGRCapValueWithFamilies builds a code-64 value carrying a restart time

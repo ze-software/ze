@@ -3217,6 +3217,31 @@ ends the wait. Its routes are in neither `resent` nor `refused`. The list is
 absent when nothing waits. bgp-rib lists the peers it feeds, and the reactor's
 rows for peers with `rib from disable` follow them. The whole refresh leaves once
 the End-of-RIB is sent.
+
+bgp-rib also lists a family as postponed when a route of it cannot be sent yet: a
+route election has not decided it, or a newer change replaced it. The other routes
+of the family are sent and counted. bgp-rib offers that route again every second
+and then sends the EoRR. A family that `clear bgp rib out-excluding-owner` is
+sending at that moment is postponed until that command ends. A family is postponed
+too when another refresh of it started meanwhile and the engine did not say whether
+the BoRR of that refresh left: bgp-rib then sends the whole family again.
+
+The command also offers each route that export policy withdrew from the peer earlier
+on this session, and sends it if policy now permits it. `resent` counts one that
+comes back. One that stays withdrawn is in neither count and does not fail the
+refresh: the peer does not hold it.
+
+When an export filter with `on-error reject` gives no answer about a route that the
+peer holds, or the engine refuses such a route, no EoRR leaves for that family and
+the command answers an error. The same follows when the BoRR or the EoRR did not
+leave, when the engine gave no answer in time, and when the recorded export input of
+a sent route cannot be read. That last route counts in `refused`. The other destinations and families are served first. The error names each
+peer and family with its reason, and the filter where one gave no answer. The peer
+keeps the routes it was not sent again, and Ze does not offer them again by itself.
+The peer-group soft reset gives such a peer the result `failed` with the same
+reason, and a postponed one the result `postponed`.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- clearOutResult -->
+<!-- source: internal/component/bgp/plugins/rib/rib_bound_replay.go -- replayBound -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- resendFamiliesBracketed -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- appendPostponedRefreshes -->
 <!-- source: internal/core/bgp/ribevents/postponed_refresh.go -- PostponedRefresh -->
@@ -3226,6 +3251,21 @@ Before `clear bgp rib out` starts replay, bgp-rib applies its queued events.
 The replay command then uses the same plugin process and connection.
 Both operations share the command deadline. A failed event, stopped owner or
 changed connection refuses the replay before the command is sent.
+
+Four of the hidden commands under `request bgp rib source` wait for the queued events
+too, because bgp-rib declares it for them (`after-queued-events`):
+
+| Command | Waits | Reason |
+|---------|-------|--------|
+| `retain-routes` | Yes | It begins the retention, and a route applied after it is not retained |
+| `purge-stale`, `release-routes`, `delete-with-community` | Yes | They remove routes that a waiting UPDATE can replace |
+| `mark-stale`, `attach-community` | No | They remove nothing |
+
+An event that failed earlier does not refuse them. The 30 seconds of the command and a
+stopped bgp-rib do. The commands an operator types, such as
+`request bgp rib purge-stale`, do not wait.
+<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- sourceCommandDecls -->
+<!-- test: internal/component/bgp/reactor/rfc4724_purge_queued_update_test.go TestEndOfRIBPurgeKeepsAQueuedResentRoute, TestPurgeAfterEarlierFailedEvent -->
 
 When bgp-rib has stopped and the reactor resent the routes of the peers with `rib
 from disable`, the answer is the reactor's counts and a warning that bgp-rib did

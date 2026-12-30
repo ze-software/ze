@@ -973,6 +973,10 @@ table's route-decision debt. Queued forwards still drain separately.
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- owesWithdrawal -->
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- run, decide -->
 <!-- source: internal/component/bgp/reactor/peer_sync_owed.go -- syncOwed, routeDecisionOwed -->
+<!-- source: internal/component/bgp/reactor/ended_source_withdrawal.go -- withdrawAfterSourceEnd, withdrawnPathsOf, endedWithdrawals, writeEndedWithdrawals -->
+<!-- source: internal/component/bgp/reactor/retained_cleanup.go -- slotWithdrawalLimit, retireRetained, writeSlotWithdrawals -->
+<!-- test: internal/component/bgp/reactor/ended_source_rails_test.go TestQueuedWithdrawalOutlivesTheSessionOfItsSource, TestLateWithdrawalReadsEachForm, TestSlowClientDelaysNoLateWithdrawal, TestSlowClientCostsNoOtherClientItsSession, TestBoundWithdrawalOutlivesTheSessionOfItsSource -->
+<!-- test: internal/component/bgp/reactor/ended_source_withdrawal_test.go TestWithdrawalOutlivesTheSessionOfItsSource, TestLateWithdrawalLeavesOtherRoutes -->
 
 A key keeps one record while it is owed, and every later owe merges into it,
 so a round deciding the key never loses an owe made while it ran. The record
@@ -984,7 +988,23 @@ longer current. Where another source, the source's reconnected session, or
 nobody owns it, nothing is owed, so an old DOWN never overwrites a newer route.
 The departure's owe adds the departed source to the excluded set, and the
 departure waits on every record it owed; canceling the wait stops only the
-waiter. At an ADD-PATH destination a departure owes per prefix: the RIB names
+waiter. A departure names only what its source still offered. A source can
+withdraw a route and close its session before a forwarder passes the withdrawal
+on. The engine then still applies the withdrawals of that UPDATE, and refuses its
+announcements (`withdrawAfterSourceEnd`). It takes back only a slot that this
+source filled before the UPDATE, on that session or an older one. A route that the
+same UPDATE also announces stays, because the source's departure names it (RFC 4271
+Section 4.3). The final writer
+owes the slot to the election, or sends the withdrawal when no process answers
+elections. A forward that already waited in the queue of a destination, or that its
+worker was writing when the source ended, is treated in the same way
+(`Session.writeEndedWithdrawals`). These withdrawals always go through the queue of
+each destination, behind the forwards that wait there, so the request that caused
+them never waits for a destination. The cleanup after a stopped process does wait:
+it serves the destinations in turn and gives each one 35 seconds
+(`slotWithdrawalLimit`). It closes the session of a destination whose writer needs
+longer, and no other. At an ADD-PATH
+destination a departure owes per prefix: the RIB names
 each identifier it sent for the source, and the writer withdraws only an
 identifier that no current session owns. A forwarded withdrawal of an owed key
 by a source that does not own it is dropped and recorded as a mover. A bgp-rib
@@ -1017,13 +1037,21 @@ other keys never postpones the decision, and a busy survivor cannot hold a
 replacement back. A key whose survivor's source session ended or
 restarted since the round's receipt, or whose received publication failed, at
 reconstruction or at the final writer, is owed again with that source excluded.
-A survivor whose source has no Established session to send it from is held
-where the destination already has that source's path, any revision, and owed
-again with the source excluded over every session otherwise (ADD-PATH keys are
-never held). Every other key is written: the first
+A survivor whose session has ended is sent when `bgp-rib` retains it, under a
+write token of its lease, and passed over when it does not. While the end of that
+session is still being delivered, the key is held where the destination already
+has that source's path, any revision, and otherwise owed again with the source
+excluded (ADD-PATH keys are never held). In both cases the key is noted, and is
+owed once more when that delivery is over
+(`docs/architecture/plugin/rib-storage-design.md`, "Source-DOWN replacement and
+sent ordering"). Every other key is written: the first
 survivor, in election order, that the destination's export policy permits, as
 the new owner (a denied candidate is stepped past, never written), or the
-withdrawal when no candidate survives or every one is denied. A
+withdrawal when no candidate survives or every one is denied. A route whose
+export filter gives no answer and has `on-error reject` counts as denied here,
+and so does one whose change Ze cannot build. The client usually holds a route
+that is gone, and only the next route or the withdrawal takes that one away.
+A
 written decision removes its record when its epoch has not moved and no
 announcement mover requires another round, completing its waiters; a table
 reset drops every record and completes them too.
@@ -1038,7 +1066,39 @@ the first key with no buffer, writes the keys it staged, and leaves the rest
 owed. After such a partial admission the next round runs at once; when the
 first key already found no buffer, the worker waits 10 ms, doubling to 1 s,
 and resets the destination only after 32 consecutive rounds decided nothing,
-about 25 seconds plus the rounds' own time. Any other
+about 25 seconds plus the rounds' own time.
+
+One round asks its filter questions one after the other and writes only when all
+are decided, so it bounds what it loses to filters that do not answer. The time
+of each question that ends without an answer counts against one allowance of
+5 seconds (`filterAllowance`, `rpc.FilterUpdateTimeout`), whichever filter, route
+or prefix it was for. Once it is spent, the round asks no plugin's filter again:
+each further question fails at once, and that filter's own `on-error` applies. A
+filter that is slow and answers costs nothing. The round waits for the allowance
+and at most one more question, and the next round has an allowance of its own.
+<!-- source: internal/component/bgp/reactor/filter_allowance.go -- filterAllowance -->
+<!-- source: internal/component/bgp/reactor/filter_library.go -- libraryCaller.CallFilter -->
+<!-- test: internal/component/bgp/reactor/election_filter_test.go -- TestElectionPassesOverRouteItsFilterDidNotJudge, TestElectionStopsAskingFilterThatHangs -->
+
+A refresh waits once as well, but it is a series of offers from `bgp-rib`, so its
+allowance is a yes or no that travels with them (`bgptypes.ReplayFilters`). The first
+question that reaches its time limit ends the asking for that offer, and the answer
+says so. `bgp-rib` then asks each later offer of that refresh to skip the filters of
+plugins (`docs/architecture/api/process-protocol.md`, "Update-route command and
+admission results"). A question that fails sooner does not end the asking. A route
+that no filter judged is neither sent nor withdrawn, unlike in an election, and the
+offer fails with a cause of its own. A command of several UPDATEs goes on with the next
+one. A resend that waits behind the forwards of its destination keeps the allowance,
+because the worker asks the filters. The failure text says that a filter was not asked
+only when no question of the offer reached it.
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- staleStopsBatch, queueBehindForwards -->
+<!-- test: internal/component/bgp/reactor/refresh_stale_rails_test.go TestReplayRailsNoteFilterThatHangs, TestQueuedResendCarriesItsAllowance -->
+<!-- test: internal/component/bgp/reactor/group_unanswered_test.go TestRefreshNamesTheFilterThatHung -->
+<!-- source: internal/component/bgp/reactor/filter_allowance.go -- refreshAllowance, noteUnanswered -->
+<!-- source: internal/component/bgp/reactor/origin_intake.go -- AnnounceNLRIBatchResult -->
+<!-- test: internal/component/bgp/reactor/refresh_filter_unanswered_test.go TestRefreshStopsAskingFilterThatHangs, TestRefreshOfReceivedRouteStopsAskingFilterThatHangs -->
+
+Any other
 admission the worker cannot decide resets the destination session. Every
 teardown path seals the session, and sealing stops the worker without
 waiting. `Peer.runOnce`'s deferred cleanup, after the down has been announced,
@@ -1061,8 +1121,8 @@ from the writer would park it forever with `writeMu` held. The round asks the
 RIB with `RecoveryRequest.Limit` set to the peer's bound, read under `writeMu`,
 and the admission plans the prefix from the paths the session holds
 (`pathsLimitHeld`, under `writeMu` then the table mutex, the writer's order):
-a held path the RIB still ranks keeps its identifier, an originated path or one
-graceful restart retains is pinned and keeps its slot, the first survivors that
+a held path the RIB still ranks keeps its identifier, an originated path is
+pinned and keeps its slot, the first survivors that
 are not pinned fill the remaining slots (a pinned path the RIB names among its
 survivors is counted once, as its own slot, so no slot stays empty), the better
 survivors are staged as announcements, and each demoted
@@ -1073,7 +1133,25 @@ RIB cannot answer with a limit counts `ze_bgp_paths_limit_election_failed_total`
 and retries without it, which decides the keys' departures as before; with no
 recovery owner at all the contested prefix keeps its arrival-order paths and is
 counted the same way.
-<!-- source: internal/component/bgp/reactor/session_paths_limit_elect.go -- owePathsLimitElections, pathsLimitHeld, planPathsLimitElection, queuePathsLimitElection, pathsLimitWithdrawFirst -->
+
+A held path whose session ended is judged first by the departures in the owed
+record. One that covers that session makes the path departed: it is withdrawn
+whatever the RIB answers. An exclusion that an election made does not. Otherwise
+the receipt of that session decides (`judgeEndedPath`):
+
+| Receipt of the ended session | The held path |
+|------------------------------|---------------|
+| Open: the end is still being delivered | Pinned. The prefix is noted on the receipt, so the close asks for another election |
+| Closed, and a process did not complete the delivery | Departed |
+| Closed, and the electing process retains the session | Ranked with the others. It is pinned when the round excluded its source for an older session, because the RIB then did not rank it |
+| Closed, and the electing process does not retain it | Pinned |
+
+The writer checks a demotion of such a path again. It drops the withdrawal when
+the round excluded the source for an older session, and the path's session is up
+or its end is still being delivered (`recoverySpares`).
+<!-- source: internal/component/bgp/reactor/session_paths_limit_elect.go -- owePathsLimitElections, pathsLimitHeld, classify, judgeEndedPath, planPathsLimitElection, queuePathsLimitElection, pathsLimitWithdrawFirst -->
+<!-- source: internal/component/bgp/reactor/source_receipt_election.go -- heldSession -->
+<!-- test: internal/component/bgp/reactor/election_limited_rank_test.go -- TestPathsLimitElectionRanksRetainedPath -->
 <!-- source: internal/component/bgp/reactor/session_write.go -- writeUpdateBody -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- owesWithdrawal, stageMover, applyStaged -->
 <!-- source: internal/component/bgp/reactor/adj_rib_out.go -- adjOutOwed, owe, exclude, removeOwed, dropOwed -->
@@ -1116,7 +1194,10 @@ block.
 A received announcement leaves a digest in its slot: 32 bytes over the final
 path attributes, the next hop and the route's GR/LLGR stale level, shared by
 every route of one body section. Sibling NLRI, withdrawals, the MP length
-encoding and the position of MP_REACH_NLRI do not contribute. A later write is a
+encoding and the position of MP_REACH_NLRI do not contribute. A peer-up replay from
+`bgp-rib` names the received message and no source receipt, and it leaves a digest
+too. So does each re-send of the route in that slot, such as a refresh. Only a
+recovery decision reads the digest of a slot with no receipt. A later write is a
 repeat when it comes from the same received UPDATE (source, path, message ID,
 receipt, import epoch, connection, session generation and revocation), the key
 has no other candidate, and the digest and exact NLRI are equal. Only these
@@ -1650,7 +1731,7 @@ attribute block `U` beside the drained wire body so `ribOut` keeps `U`.
 <!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- replayFromMeta -->
 <!-- source: internal/component/bgp/reactor/drain.go -- splitAndWriteDrainUpdate, isolateDrainOversizedNLRI, isolateDrainRefusedSection -->
 <!-- source: internal/component/bgp/reactor/session_write.go -- writeUpdateBodyWithDrain -->
-<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- resendRoutesWithCursor, formatCursorCommands -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- resendGroupsWithCursor, formatCursorCommands -->
 
 A replayed command carries `path-information <id>` only when the stored route
 was received with ADD-PATH, never because its path-id is non-zero.
@@ -1727,7 +1808,7 @@ local ownership at the same final boundary. The old API-only post-send record
 and pre-send forget bridges no longer exist.
 <!-- source: internal/component/bgp/reactor/adj_rib_out.go -- adjRIBOut, announceSignature -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- beginAdjOut, allow, recordSection -->
-<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- resendRoutesWithCursor -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- resendGroupsWithCursor -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- sendRoutes -->
 
 ### A Withdrawal Names a Route This Connection Advertised

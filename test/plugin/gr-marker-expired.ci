@@ -1,13 +1,14 @@
-# gr-marker-expired - verify expired GR marker produces cold start (R=0)
+# gr-marker-expired - verify that an expired GR marker grants no restart window
 #
 # Flow:
 # 1. Compiled fixture creates an expired GR marker (timestamp in the past)
 # 2. Ze starts with GR capability (restart-time=120) and tree storage
-# 3. Ze reads marker, finds it expired, discards it (no RestartUntil set)
-# 4. Ze connects to ze-peer, session establishes with R=0 (cold start)
+# 3. Ze reads marker, finds it expired, uses it up (no RestartUntil set)
+# 4. Ze connects to ze-peer and the session establishes. BGP ran before, so its OPEN
+#    carries R=1 with F=0. This test does not read the OPEN.
 #
-# VALIDATES: AC-4 -- startup with expired marker produces R=0, permission consumed.
-# PREVENTS: Stale marker causing R=1 after restart window expired.
+# VALIDATES: startup with an expired marker grants no window, permission consumed.
+# PREVENTS: Stale marker granting F=1 and retained routes after its window expired.
 
 # The fixture seeds the marker in the host-local record of the database owner the daemon opens.
 
@@ -22,9 +23,10 @@ EOF_WORKDIR
 stdin=peer:terminator=EOF_PEER
 option=timeout:value=15s
 
-# Session establishes normally (cold start behavior): UPDATE + EOR
-expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801
-expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# Session establishes normally: UPDATE + EOR
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
 # ze bgp configuration (identical to gr-marker-cold-start)

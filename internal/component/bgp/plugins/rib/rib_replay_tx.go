@@ -150,6 +150,18 @@ type replayTransitionRequest struct {
 	route         *Route
 	held          *ribOutEntry
 	pending       *pendingDesiredEntry
+	// offers is the refresh this offer belongs to, nil for any other replay.
+	offers *refreshOffers
+}
+
+// endsOnHeldBack reports whether err ends the transition at once: the engine held
+// the route back, and the refresh that req belongs to offers it again after a
+// second. Any other caller has only its own tries.
+func (req *replayTransitionRequest) endsOnHeldBack(err error) bool {
+	if req.offers == nil {
+		return false
+	}
+	return isRouteHeldBack(err)
 }
 
 // retiredStageHandle captures the immutable identity of an in-flight stage
@@ -631,6 +643,8 @@ func (r *RIBManager) executeReplayTransition(ctx context.Context, req *replayTra
 
 	useRenew := req.held == nil && req.pending != nil && req.pending.denialReceipt == ""
 
+	// lost is why the last attempt of a refresh got no answer, nil when it did.
+	var lost error
 	for range replayMaxAdmissionAttempts {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -656,8 +670,11 @@ func (r *RIBManager) executeReplayTransition(ctx context.Context, req *replayTra
 		} else {
 			work, cancel, input = buildReplayOfferInput(ctx, req, txID)
 		}
+		req.offers.stamp(input.Meta)
 		output, err := send(work, input)
 		cancel()
+		req.offers.learn(work, output, err)
+		lost = nil
 
 		if refusal := classifyRetiredSession(req.target.session, output, err); refusal != nil {
 			r.settleReplaySessionRetired(req.target.owner, req.target.session, refusal)
@@ -671,9 +688,14 @@ func (r *RIBManager) executeReplayTransition(ctx context.Context, req *replayTra
 				if cancelErr != nil {
 					return cancelErr
 				}
+				lost = err
 				continue
 			}
-			if isReplaySourceRevokedError(err) {
+			// Before the text checks: the failure's text can quote another one.
+			if errors.Is(err, rpc.ErrExportFilterUnanswered) {
+				return err
+			}
+			if errors.Is(err, rpc.ErrRouteSourceEnded) {
 				if req.pending != nil {
 					r.peerMu.Lock()
 					r.removePendingDesiredLocked(req.pending.pendingKey())
@@ -685,6 +707,10 @@ func (r *RIBManager) executeReplayTransition(ctx context.Context, req *replayTra
 				if req.pending != nil && !useRenew {
 					// After any cut gap on W, refuse the old W proof and renew.
 					useRenew = true
+					continue
+				}
+				if req.endsOnHeldBack(err) {
+					return err
 				}
 				continue
 			}
@@ -755,12 +781,20 @@ func (r *RIBManager) executeReplayTransition(ctx context.Context, req *replayTra
 				return r.cancelPreparedStage(ctx, req.target, tracker, stage, send)
 			}
 
-			retry, commitErr := r.commitStagedTransition(ctx, req.target, tracker, stage, send)
+			retry, withheld, commitErr := r.commitStagedTransition(ctx, req.target, tracker, stage, send)
 			if commitErr != nil {
 				return commitErr
 			}
 			if !retry {
+				// The source sent the route again after the offer, so nothing was
+				// written: the peer still holds the old copy.
+				if req.held != nil && !r.replayStageWasCommitted(stage) {
+					return errReplayReceiptOvertaken
+				}
 				return nil
+			}
+			if req.endsOnHeldBack(withheld) {
+				return withheld
 			}
 			if req.pending != nil {
 				useRenew = true
@@ -774,6 +808,15 @@ func (r *RIBManager) executeReplayTransition(ctx context.Context, req *replayTra
 		}
 	}
 
+	// A refresh keeps a family for a route that an election owes, never for an
+	// engine that does not answer.
+	if lost != nil && req.offers != nil {
+		return fmt.Errorf("%w: %w", errReplayAnswerLost, lost)
+	}
+	if lost != nil {
+		// Both, so that `clear bgp rib out-excluding-owner` fails at once too.
+		return fmt.Errorf("%w: %w: %w", errReplayAdmissionChurn, errReplayAnswerLost, lost)
+	}
 	return errReplayAdmissionChurn
 }
 
@@ -813,18 +856,19 @@ func (r *RIBManager) drainPriorReplayState(ctx context.Context, target replayDes
 
 // commitStagedTransition executes commit(T, candidate) for a staged
 // Prepared transition, reconciling any non-retired failure via status(T).
-// Returns (retry=true, nil) when the attempt was cleanly canceled without
-// writing and the caller may attempt a fresh admission.
-func (r *RIBManager) commitStagedTransition(ctx context.Context, target replayDestination, tracker *replaySessionTracker, stage *replayInFlightStage, send replaySendFunc) (retry bool, err error) {
+// Returns (retry=true, withheld, nil) when the attempt was cleanly canceled
+// without writing and the caller may attempt a fresh admission. withheld is then
+// the failure that the commit answered, nil when it answered none.
+func (r *RIBManager) commitStagedTransition(ctx context.Context, target replayDestination, tracker *replaySessionTracker, stage *replayInFlightStage, send replaySendFunc) (retry bool, withheld, err error) {
 	r.peerMu.Lock()
 	if tracker.retired != nil {
 		retired := tracker.retired
 		r.peerMu.Unlock()
-		return false, retired
+		return false, nil, retired
 	}
 	if stage.sourceRetired {
 		r.peerMu.Unlock()
-		return false, r.cancelPreparedStage(ctx, target, tracker, stage, send)
+		return false, nil, r.cancelPreparedStage(ctx, target, tracker, stage, send)
 	}
 	stage.kind = replayStageCommitting
 	txID := stage.txID
@@ -839,27 +883,23 @@ func (r *RIBManager) commitStagedTransition(ctx context.Context, target replayDe
 
 	if refusal := classifyRetiredSession(target.session, output, sendErr); refusal != nil {
 		r.settleReplaySessionRetired(target.owner, target.session, refusal)
-		return false, refusal
+		return false, nil, refusal
 	}
 	if sendErr != nil {
-		// Any non-retired failure (cause 0, absent cause, transport error,
-		// validation error) leaves commit outcome unknown: keep stage and
-		// probe status(T) on the same captured destination.
-		return r.reconcileInFlightStage(ctx, target, tracker, stage, send)
+		// No non-retired failure names the phase of T, a route that the engine
+		// held back included: keep stage and probe status(T) on the same captured
+		// destination.
+		retry, err = r.reconcileInFlightStage(ctx, target, tracker, stage, send)
+		return retry, sendErr, err
 	}
 	if err := validateReplayResultBinding(output.ReplayResult, target, txID); err != nil {
 		// Unvalidated / mismatched result stays unknown: probe status(T).
-		return r.reconcileInFlightStage(ctx, target, tracker, stage, send)
+		retry, err = r.reconcileInFlightStage(ctx, target, tracker, stage, send)
+		return retry, nil, err
 	}
 	res := output.ReplayResult
-	if res.Phase == rpc.ReplayPhaseCommitted {
-		if res.Digest != digest {
-			return r.reconcileInFlightStage(ctx, target, tracker, stage, send)
-		}
-		if err := r.settleCommittedStage(ctx, target, tracker, stage, res, send); err != nil {
-			return false, err
-		}
-		return false, nil
+	if res.Phase == rpc.ReplayPhaseCommitted && res.Digest == digest {
+		return false, nil, r.settleCommittedStage(ctx, target, tracker, stage, res, send)
 	}
 	if res.Phase == rpc.ReplayPhaseCancelled {
 		r.peerMu.Lock()
@@ -868,11 +908,12 @@ func (r *RIBManager) commitStagedTransition(ctx context.Context, target replayDe
 		}
 		r.peerMu.Unlock()
 		if err := r.sendReplayAck(ctx, target, tracker, txID, send); err != nil {
-			return false, err
+			return false, nil, err
 		}
-		return true, nil
+		return true, nil, nil
 	}
-	return r.reconcileInFlightStage(ctx, target, tracker, stage, send)
+	retry, err = r.reconcileInFlightStage(ctx, target, tracker, stage, send)
+	return retry, nil, err
 }
 
 // reconcileInFlightStage probes status(T) (or cancel(T) if sourceRetired) on
@@ -959,6 +1000,7 @@ func (r *RIBManager) settleCommittedStage(ctx context.Context, target replayDest
 	withdrawWrite := r.applyCommittedStage(stage, res)
 
 	r.peerMu.Lock()
+	stage.kind = replayStageCommitted
 	if tracker.stage == stage {
 		r.clearTrackerStageLocked(tracker)
 	}
@@ -979,6 +1021,14 @@ func (r *RIBManager) settleCommittedStage(ctx context.Context, target replayDest
 	}
 
 	return r.sendReplayAck(ctx, target, tracker, stage.txID, send)
+}
+
+// replayStageWasCommitted reports whether the engine committed stage, so its write
+// left. Caller MUST NOT hold peerMu.
+func (r *RIBManager) replayStageWasCommitted(stage *replayInFlightStage) bool {
+	r.peerMu.RLock()
+	defer r.peerMu.RUnlock()
+	return stage.kind == replayStageCommitted
 }
 
 // cancelPreparedStage sends cancel(T) for a Prepared stage; if a concurrent
@@ -1021,6 +1071,9 @@ func (r *RIBManager) cancelLostPrepare(ctx context.Context, target replayDestina
 	if refusal := classifyRetiredSession(target.session, output, sendErr); refusal != nil {
 		r.settleReplaySessionRetired(target.owner, target.session, refusal)
 		return refusal
+	}
+	if isReplayAnswerLost(work, output, sendErr) {
+		return fmt.Errorf("%w: %w", errReplayAnswerLost, sendErr)
 	}
 	if sendErr != nil {
 		return sendErr
@@ -1612,9 +1665,15 @@ func parseCandidateAttrsAndNextHop(candidate []byte) (attrs []byte, nextHop stri
 	return bytes.Clone(rawAttrs), nextHop
 }
 
+// isReplayCutMismatchError reports whether a fresh offer can succeed where this one
+// did not: the engine held the route back, or the state that the offer named has
+// changed.
 func isReplayCutMismatchError(err error) bool {
 	if err == nil {
 		return false
+	}
+	if errors.Is(err, rpc.ErrRouteUnsettled) {
+		return true
 	}
 	msg := err.Error()
 	if strings.Contains(msg, "output cut changed") {
@@ -1631,13 +1690,6 @@ func isReplayPolicyChangedError(err error) bool {
 		return false
 	}
 	return strings.Contains(err.Error(), "export policy generation changed")
-}
-
-func isReplaySourceRevokedError(err error) bool {
-	if err == nil {
-		return false
-	}
-	return strings.Contains(err.Error(), "no longer current")
 }
 
 // parseLosslessSourceMessageID reads Event.SourceMessageID directly, falling

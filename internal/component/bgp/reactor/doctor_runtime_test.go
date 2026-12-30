@@ -601,7 +601,7 @@ func TestPeerHeldByRefusalLogNamesDoctorCode(t *testing.T) {
 	require.NoError(t, r.AddPeer(settings))
 	held := peerAt(t, r, "127.0.0.98")
 	r.mu.Lock()
-	r.peerStartRefusal = r.validatePeerFamilies(r.peers)
+	r.peerStartRefusal = r.validatePeerFamiliesByKey(r.peersOfEveryInstanceLocked())
 	r.logPeerHeldByRefusalLocked(held)
 	r.mu.Unlock()
 

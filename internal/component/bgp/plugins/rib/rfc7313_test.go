@@ -35,6 +35,7 @@ func rfc7313ReadyRIB(t *testing.T) (*RIBManager, *[]string) {
 
 	dispatched := &[]string{}
 	r.dispatchHook = func(cmd string) { *dispatched = append(*dispatched, cmd) }
+	r.updateHook = func(string, map[string]any) {} // The engine accepts each route.
 	return r, dispatched
 }
 

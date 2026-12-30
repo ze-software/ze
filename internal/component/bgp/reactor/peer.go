@@ -1904,8 +1904,10 @@ func (p *Peer) SetReactor(r *Reactor) {
 // group's template, that group -- in one query, so per-peer and per-group
 // declarations are not lost behind a plugin's global ones.
 //
-// RFC 4724 Section 4.1: If within the restart window (RestartUntil), sets the
-// Restart State bit (R=1) on code-64 capabilities so peers know we restarted.
+// It also writes the two bits of code 64 that report on a restart of Ze
+// (RFC 4724 Section 4.1). The Restart State bit follows the start and this
+// peer's first Established session, never a time. The Forwarding State bit
+// follows the window of a planned restart (RestartUntil).
 func (p *Peer) pluginCapabilitySnapshot() pluginCapabilitySnapshot {
 	injected := p.pluginCapabilityDeclarations()
 	if len(injected) == 0 {
@@ -1914,12 +1916,12 @@ func (p *Peer) pluginCapabilitySnapshot() pluginCapabilitySnapshot {
 	declarations := pluginDeclarationIndex(injected)
 	p.mu.RLock()
 	r := p.reactor
-	inst := canonicalInstance(p.settings.NetworkInstance)
+	settings := p.settings
 	p.mu.RUnlock()
 
-	restartUntil, forwardingPreserved := r.instanceRestartFlags(inst)
+	restartUntil, forwardingPreserved := r.instanceRestartFlags(settings.NetworkInstance)
 	inRestartWindow := !restartUntil.IsZero() && p.clock.Now().Before(restartUntil)
-	injected = restartFlagsFor(injected, inRestartWindow, forwardingPreserved)
+	injected = restartFlagsFor(injected, r.owesRestartState(settings), inRestartWindow, forwardingPreserved)
 
 	caps := make([]capability.Capability, len(injected))
 	for i, ic := range injected {
@@ -1929,9 +1931,10 @@ func (p *Peer) pluginCapabilitySnapshot() pluginCapabilitySnapshot {
 }
 
 // pluginCapabilityDeclarations returns what the injector store declares for
-// this peer, as the plugins wrote it: before the restart-window flags
+// this peer, as the plugins wrote it: before the restart flags
 // pluginCapabilitySnapshot sets, so the reload probe comparing snapshots sees a
-// declaration change and never the passing of the restart deadline.
+// declaration change, and never the end of the restart window or of the Restart
+// State bit.
 func (p *Peer) pluginCapabilityDeclarations() []plugin.InjectedCapability {
 	p.mu.RLock()
 	r := p.reactor
@@ -1941,6 +1944,13 @@ func (p *Peer) pluginCapabilityDeclarations() []plugin.InjectedCapability {
 	if r == nil {
 		return nil
 	}
+	return r.capabilityDeclarationsFor(settings)
+}
+
+// capabilityDeclarationsFor returns what the injector store declares for the
+// peer settings describes, or for the members of the dynamic group whose
+// template it is.
+func (r *Reactor) capabilityDeclarationsFor(settings *PeerSettings) []plugin.InjectedCapability {
 	switch {
 	case r.pluginCapabilitySeam != nil:
 		return r.pluginCapabilitySeam(capabilitySelectors(settings)...)

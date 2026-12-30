@@ -22,7 +22,7 @@ func (store *sourceReceiptStore) beginLive(id uint64, owner plugin.SelectedOwner
 	original := store.entries[id]
 	if original == nil {
 		store.mu.Unlock()
-		return sourceReceiptWrite{}, errors.New("source receipt: live original is unknown or released")
+		return sourceReceiptWrite{}, routeSourceEnded("source receipt: live original is unknown or released")
 	}
 	peer := original.facts.source.info.peer
 	store.mu.Unlock()
@@ -40,7 +40,7 @@ func (store *sourceReceiptStore) beginLive(id uint64, owner plugin.SelectedOwner
 	}
 	record := store.entries[id]
 	if record != original {
-		return sourceReceiptWrite{}, errors.New("source receipt: original delivery changed before admission; reconcile the received snapshot")
+		return sourceReceiptWrite{}, routeSourceEnded("source receipt: original delivery changed before admission; reconcile the received snapshot")
 	}
 	source := &record.facts.source
 	if !record.deliveryOpen {

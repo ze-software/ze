@@ -144,7 +144,7 @@ func (r *RIBManager) handleEoRRForPeer(peerOwner uint64, peerAddr string, fam fa
 	}
 	for _, a := range affected {
 		if change, ok := r.checkBestPathChange(fam, a.nlri, a.addPath, nil); ok {
-			publishBestChanges([]bestChangeEntry{change}, fam)
+			r.publishBestChanges([]bestChangeEntry{change}, fam)
 		}
 	}
 

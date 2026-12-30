@@ -34,3 +34,7 @@ const WithdrawalUntracked = "doctor-bgp-withdrawal-untracked"
 
 // MalformedFromPeer is the code the BGP reactor registers.
 const MalformedFromPeer = "doctor-bgp-malformed-from-peer"
+
+// GRMarker is the code the BGP reactor registers for a failure of the record
+// that authorizes a restart, or of the routes retained with it.
+const GRMarker = "doctor-bgp-gr-marker"

@@ -94,7 +94,7 @@ func TestRestartRoutesFollowMarker(t *testing.T) {
 
 		again, err := marker.ConsumeRestartMarkerTables(routesTestStart)
 		require.NoError(t, err)
-		require.Equal(t, RestartGrant{}, again)
+		require.Equal(t, RestartGrant{RanBefore: true}, again)
 	})
 
 	t.Run("returned until the longest window ends", func(t *testing.T) {
@@ -197,7 +197,7 @@ func TestRestartRoutesFollowMarker(t *testing.T) {
 			reserved bool
 			use      func(marker RestartMarkerStorage) error
 		}{
-			{"consumed cold record", true, consume},
+			{"consumed running record", true, consume},
 			{"consumed missing pair", false, consume},
 			{"reserved again", true, RestartMarkerStorage.ReserveRestartMarker},
 			{"reserved first", false, RestartMarkerStorage.ReserveRestartMarker},
@@ -271,7 +271,7 @@ func TestRestartRoutesFollowMarker(t *testing.T) {
 		FailNextRestartWriteForTest(t, live)
 		grant, err := marker.ConsumeRestartMarkerTables(routesTestStart)
 		require.ErrorIs(t, err, syscall.EIO)
-		require.Equal(t, RestartGrant{}, grant)
+		require.Equal(t, RestartGrant{RanBefore: true}, grant)
 		require.NoFileExists(t, path)
 	})
 
@@ -289,7 +289,7 @@ func TestRestartRoutesFollowMarker(t *testing.T) {
 		require.NoError(t, err)
 		before, err := marker.ConsumeRestartMarkerTables(routesTestStart)
 		require.NoError(t, err)
-		require.Equal(t, RestartGrant{}, before, "the old tree used routes bound to a restore")
+		require.Equal(t, RestartGrant{RanBefore: true}, before, "the old tree used routes bound to a restore")
 		require.FileExists(t, filepath.Join(dir, restartRoutesName), "a pending restore keeps its routes")
 
 		closed, err := owner.Close()
@@ -353,7 +353,7 @@ func TestRestartRoutesFollowMarker(t *testing.T) {
 		require.Equal(t, routesTestBytes, grant.Routes, "the store keeps its own copy")
 		again, err := marker.ConsumeRestartMarkerTables(routesTestStart)
 		require.NoError(t, err)
-		require.Equal(t, RestartGrant{}, again)
+		require.Equal(t, RestartGrant{RanBefore: true}, again)
 	})
 }
 

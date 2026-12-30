@@ -6,9 +6,9 @@
     "unit-sha": "93d9ac68daf07abd",
     "claim-sha": "08eef7c8adfedc90",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rib/ribout_entry.go::collectRibOutRoutes",
-    "producer-sha": "abb974742b8fc713",
-    "break": "line 328: \"routes = append(routes, route)\" -\u003e \"_ = route\""
+    "producer": "internal/component/bgp/plugins/rib/ribout_entry.go::collectRefreshRoutesLocked",
+    "producer-sha": "98cd6ea6240c1241",
+    "break": "line 331: \"routes = append(routes, route)\" -\u003e \"_ = route\""
   },
   {
     "rid": "RFC2918-4-3",

@@ -56,6 +56,39 @@
   },
   {
     "rid": "RFC4724-4.2-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_down_queued_update_test.go::TestDownRetainsAQueuedRouteForAReflectorClient",
+    "unit-sha": "bd8c38aecec2086c",
+    "claim-sha": "80ecfc94722f4301",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_source_commands.go::sourceCommandDecls",
+    "producer-sha": "f3b79c1cc362d064",
+    "break": "line 117: \"AfterQueuedEvents: true\" -\u003e \"AfterQueuedEvents: false\""
+  },
+  {
+    "rid": "RFC4724-4.2-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_down_queued_update_test.go::TestDownRetainsAQueuedRouteForARouteServerClient",
+    "unit-sha": "fcfcc078e27e8c68",
+    "claim-sha": "b6ce875abc2793c9",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_source_commands.go::sourceCommandDecls",
+    "producer-sha": "f3b79c1cc362d064",
+    "break": "line 117: \"AfterQueuedEvents: true\" -\u003e \"AfterQueuedEvents: false\""
+  },
+  {
+    "rid": "RFC4724-4.2-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_down_queued_update_test.go::TestDownRetainsAQueuedRouteForAnOrdinaryClient",
+    "unit-sha": "c120eae65a7baa02",
+    "claim-sha": "d20a49238ed9d1af",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_source_commands.go::sourceCommandDecls",
+    "producer-sha": "f3b79c1cc362d064",
+    "break": "line 117: \"AfterQueuedEvents: true\" -\u003e \"AfterQueuedEvents: false\""
+  },
+  {
+    "rid": "RFC4724-4.2-3",
     "polarity": "negative",
     "unit": "test/plugin/gr-notification-retains-no-route.ci",
     "unit-sha": "4bf792dd1058ca47",

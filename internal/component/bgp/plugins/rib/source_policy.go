@@ -461,7 +461,7 @@ func (r *RIBManager) reelectSourcePolicy(keys map[family.Family]map[string]sourc
 			}
 		}
 		if len(changes) > 0 {
-			publishBestChanges(changes, fam)
+			r.publishBestChanges(changes, fam)
 		}
 	}
 	r.reconcileFlowSpecs()

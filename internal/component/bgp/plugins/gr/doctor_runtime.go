@@ -41,8 +41,8 @@ type grCapabilityOmission struct {
 // grRuntimeConfig is what this plugin reads from the active BGP configuration
 // beyond its capabilities, installed whole by the configuration transaction
 // (Stage 2 configure, reload apply, and rollback): the omissions the runtime
-// doctor check reports, the settings the LLGR egress step reads, and the limits on
-// a received Long-Lived Stale Time.
+// doctor check reports, the settings the LLGR egress step reads, and how long the
+// stale routes of each peer may stay (peerRetentionLimits).
 type grRuntimeConfig struct {
 	omissions      []grCapabilityOmission
 	advertiseStale advertiseStaleSettings

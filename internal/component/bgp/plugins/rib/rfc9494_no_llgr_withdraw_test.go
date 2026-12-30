@@ -40,7 +40,7 @@ func noLLGRSweepRIB(t *testing.T, withNoLLGR bool) (*RIBManager, *testEventBus) 
 	r.bgpPeers[1].Insert(family.IPv4Unicast, attrs, prefix)
 	change, ok := r.checkBestPathChange(family.IPv4Unicast, prefix, false, nil)
 	require.True(t, ok, "setup: the route becomes the best path")
-	publishBestChanges([]bestChangeEntry{change}, family.IPv4Unicast)
+	r.publishBestChanges([]bestChangeEntry{change}, family.IPv4Unicast)
 
 	_, _, err := r.handleCommand("request bgp rib mark-stale", "*", []string{"192.0.2.1", "120"})
 	require.NoError(t, err, "setup: the session's routes are marked stale")

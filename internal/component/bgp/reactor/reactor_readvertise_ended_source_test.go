@@ -185,8 +185,7 @@ func TestReadvertiseWithholdsRetainedStaleRoute(t *testing.T) {
 // route that its own earlier withdrawal left a tombstone for.
 //
 // VALIDATES: the route is sent by the pass itself, and no election is asked.
-// PREVENTS: the offer being owed to an election, which ranks live sources only
-// and so never sends the route.
+// PREVENTS: the offer being owed to an election that has no route of its source.
 func TestReadvertiseRestoresRetainedRouteWithoutElection(t *testing.T) {
 	f := newEndedReloadFixture(t, "", endedReloadFirst)
 	f.retain(f.kept, endedReloadFirst)
@@ -204,7 +203,7 @@ func TestReadvertiseRestoresRetainedRouteWithoutElection(t *testing.T) {
 	tombstones := len(f.dst.adjOut.tombstones)
 	f.dst.adjOut.mu.Unlock()
 	require.Equal(t, 1, tombstones, "the withdrawal left no tombstone, so the case under test is not reached")
-	lookups := f.elect(nil)
+	lookups := f.elect(nil, f.live.peer, f.other.peer)
 
 	f.deny()
 	announced, withdrawn = f.sentSince(f.readvertise())

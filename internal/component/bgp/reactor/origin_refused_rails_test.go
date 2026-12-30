@@ -109,7 +109,7 @@ func TestStaleReplayToItsOwnNextHopIsDenied(t *testing.T) {
 			receipt := f.seedOwner(t)
 			update := &message.Update{PathAttributes: buildTestIPv4Attrs([]uint32{65001}, tc.nextHop, 200, 0, false), NLRI: tenSlash24NLRI}
 
-			body, denied, _, err := f.a.evaluateOriginatedUpdatePlan(f.peer, f.peer.session, update, 1, receipt, false, nil)
+			body, denied, _, err := f.a.evaluateOriginatedUpdatePlan(f.peer, f.peer.session, update, 1, receipt, false, nil, nil)
 			require.NoError(t, err)
 			require.NotEmpty(t, f.calls, "setup: the stale chain judged the route")
 			require.Equal(t, tc.denied, denied)

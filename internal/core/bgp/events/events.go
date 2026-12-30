@@ -43,6 +43,11 @@ const (
 	// once more before a session is Established. It is tagless: the payload names
 	// the peers.
 	EventPeerReadinessChanged = "peer-readiness-changed"
+	// EventDeferralBound is emitted by the BGP reactor, with a DeferralBound
+	// payload, once for each start of BGP: after every plugin declared itself and
+	// before the first peer starts. It is tagless: the payload names the network
+	// instances.
+	EventDeferralBound = "deferral-bound"
 )
 
 // FilterDefinitionPhase values identify which config-transaction phase emitted
@@ -79,6 +84,32 @@ type FilterDefinitionChanged struct {
 // that the peer may start. A name no peer has changes nothing.
 type PeerReadinessChanged struct {
 	Peers []string `json:"peers"`
+}
+
+// DeferralBoundSecondsMax is the end of the range of `bgp update-delay
+// max-delay`, so no bound is longer.
+const DeferralBoundSecondsMax = 3600
+
+// DeferralBound is the JSON payload of EventDeferralBound: how long each network
+// instance defers its route selection at this start of BGP at most (RFC 4724
+// Section 4.1). It holds one row for every network instance of the
+// configuration, one with no bgp block and one that defers nothing included,
+// because a reader needs every bound to know which instance waits for which.
+type DeferralBound struct {
+	Instances []InstanceDeferralBound `json:"instances"`
+}
+
+// EventNetworkInstance implements events.InstancePayload. The event is about
+// every network instance, so an endpoint pinned to one does not receive it.
+func (DeferralBound) EventNetworkInstance() (instance string, confined bool) { return "", false }
+
+// InstanceDeferralBound is the bound of one network instance. Seconds is zero
+// for an instance that defers nothing. Default says that the operator wrote no
+// max-delay there, and that the bound is the one of a restarting start.
+type InstanceDeferralBound struct {
+	NetworkInstance string `json:"network-instance,omitempty"` // empty = default network instance
+	Seconds         uint16 `json:"seconds"`
+	Default         bool   `json:"default,omitempty"`
 }
 
 // Built-in BGP send message kinds. Under the unified bus message registry

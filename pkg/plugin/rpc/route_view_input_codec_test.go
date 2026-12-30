@@ -130,6 +130,7 @@ func TestRouteViewInputRoundTrip(t *testing.T) {
 		&RouteViewCandidatesInput{Session: "s", Snapshot: "pinned", Cursor: 9, Limit: 3, AFI: 1, SAFI: 1, Prefix: netip.MustParsePrefix("192.0.2.0/24")},
 		&RouteViewDistancesInput{Session: "s", Operation: 4, Distances: []RouteViewDistance{{Protocol: "static", Distance: 0}, {Protocol: "ospf", Distance: 110}}},
 		&RouteViewPublishInput{Session: "s", Cursor: 12, Operation: 5, Batch: json.RawMessage(`{"family":"ipv4-unicast","changes":[]}`)},
+		&RouteViewPublishInput{Session: "s", Cursor: 12, Operation: 6, ReplayComplete: 42},
 		&RouteViewCloseInput{Session: "s"},
 	}
 	for _, input := range inputs {

@@ -10,10 +10,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/ze-software/ze/internal/chaos"
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
+	"github.com/ze-software/ze/internal/component/bgp/retainedroutes"
 	"github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/config/migration" // init() registers migration function
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -151,8 +151,14 @@ func injectChaos(r *reactor.Reactor, coord registry.CoordinatorAccessor) {
 	chaosLogger.Info("chaos self-test mode enabled", "seed", resolvedSeed, "rate", rate)
 }
 
-// readGRMarker consumes the local restart authorization before setting the restart flags.
-// RFC 4724 Section 4.1: reactor uses the expiry to set R bit in OPEN capabilities.
+// readGRMarker gives the reactor what this start learned from the restart record
+// before setting the restart flags. The first reactor of the daemon takes what
+// BGP's start hook found. A later one, and one in a process whose plugin server
+// ran no hook, uses up the record itself.
+//
+// The record says two separate things. Whether BGP ran before on this database
+// decides the Restart State bit, and no window limits it. The expiry of a
+// planned restart limits the Forwarding State bit and the retained routes.
 //
 // tree is the configuration this start is running, and it answers the second
 // half of the Restarting Speaker's signal: whether the forwarding plane kept
@@ -160,32 +166,38 @@ func injectChaos(r *reactor.Reactor, coord registry.CoordinatorAccessor) {
 // The question goes to the registry rather than to a named forwarding plugin,
 // so the engine states no plugin's name (registry.ForwardingStatePreserved).
 //
-// Both answers are recorded together because the bits mean nothing apart. The
-// Forwarding State bit reports on "the previous BGP restart", so a start with
-// no marker has nothing to report and the reactor never reads it.
+// The Forwarding State bit reports on "the previous BGP restart", so a start with
+// no unexpired grant has nothing to report and the reactor never reads it.
 func readGRMarker(r *reactor.Reactor, store storage.Storage, tree map[string]any) {
+	if start := retainedroutes.TakeStart(); start != nil {
+		applyRestartStart(r, start, tree)
+		return
+	}
 	if store == nil {
 		return
 	}
 	owner, err := storage.RestartMarkerFor(store)
 	if err != nil {
-		reportGRMarkerFailure("open", err, grStartupFix)
+		retainedroutes.ReportMarkerFailure(retainedroutes.OperationOpen, err, grStartupFix)
 		return
 	}
 	consumeGRMarker(r, owner, tree)
 }
 
 func consumeGRMarker(r *reactor.Reactor, owner storage.RestartMarkerStorage, tree map[string]any) {
-	grant, err := owner.ConsumeRestartMarkerTables(time.Now())
-	if err != nil {
-		reportGRMarkerFailure("consume", err, grStartupFix)
-		return
-	}
-	if grant.RoutesFailure != nil {
-		reportGRRoutesFailure(grant.RoutesFailure)
-	}
-	expiry := grant.Deadlines[networkinstance.DefaultTableID]
+	applyRestartStart(r, retainedroutes.WithoutHook(owner), tree)
+}
+
+// applyRestartStart sets the restart window of the default instance. That of a
+// named one also needs its device, which bgp/plugin asks about when it applies
+// the instance (applyStartupGRMarkers).
+func applyRestartStart(r *reactor.Reactor, start *retainedroutes.Start, tree map[string]any) {
+	r.SetRestartStart(start)
+	expiry := start.Deadlines()[networkinstance.DefaultTableID]
 	if expiry.IsZero() {
+		if start.RanBefore() {
+			slogutil.Logger("bgp.gr").Info("BGP restarted: each peer with graceful restart is told so until its session is back, and that no forwarding state was preserved")
+		}
 		return
 	}
 	preserved := registry.ForwardingStatePreserved(tree)
@@ -194,32 +206,7 @@ func consumeGRMarker(r *reactor.Reactor, owner storage.RestartMarkerStorage, tre
 	slogutil.Logger("bgp.gr").Info("GR restart marker found", "expires", expiry, "forwarding-preserved", preserved)
 }
 
-const grStartupFix = "ze show errors"
-
-// reportGRMarkerFailure records the rejected storage operation and its cause.
-func reportGRMarkerFailure(operation string, err error, fix string) {
-	var message textbuf.Buffer
-	message.Str("BGP could not ").Str(operation).Str(" its graceful restart marker: ").Err(err)
-	if operation == "prepare" {
-		message.Str(". Correct the filesystem failure and restart the capability provider before retrying the original request.")
-	} else {
-		message.Str(". BGP started cold. Inspect the reported filesystem failure. The next graceful restart capability declaration retries the local reservation.")
-	}
-	problem := message.String()
-	slogutil.Logger("bgp.gr").Warn(problem, "code", reactor.CodeDoctorBGPGRMarker, "fix", fix)
-	report.RaiseErrorFix(reportSourceBGP, reactor.CodeDoctorBGPGRMarker, "GR marker "+operation, report.FitMessage(problem), fix)
-}
-
-// reportGRRoutesFailure records a failure of the retained-routes file alone.
-// The restart marker is good, so neither the restart nor the start is refused.
-func reportGRRoutesFailure(err error) {
-	var message textbuf.Buffer
-	message.Str("BGP could not use the file of routes it retains across a restart: ").Err(err)
-	message.Str(". The graceful restart continues, and a route of another protocol can replace a retained BGP route before BGP selects routes again. Correct the filesystem failure before the next planned restart.")
-	problem := message.String()
-	slogutil.Logger("bgp.gr").Warn(problem, "code", reactor.CodeDoctorBGPGRMarker, "fix", grStartupFix)
-	report.RaiseErrorFix(reportSourceBGP, reactor.CodeDoctorBGPGRMarker, "GR retained routes", report.FitMessage(problem), grStartupFix)
-}
+const grStartupFix = retainedroutes.StartupFix
 
 // formatResponseData converts a command response Data value to a JSON string.
 // Its one caller passes plugin.Response.Data, which is a plugin.ResponseData:

@@ -48,7 +48,7 @@ func TestOpenBadPeerASCounted(t *testing.T) {
 
 			counter := registry.counterVecs["ze_bgp_open_rejected_bad_peer_as_total"]
 			require.NotNil(t, counter, "the counter must be registered")
-			series := counter.get(session.addrLabel)
+			series := counter.get(session.addrLabel, "default")
 			if tt.wantCount == 0 {
 				assert.Nil(t, series, "an accepted OPEN must not create a rejection series")
 				return

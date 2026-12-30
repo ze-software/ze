@@ -2932,8 +2932,19 @@ func (d *Dispatcher) routeToProcessWithEvents(cmdCtx *CommandContext, cmd *Regis
 	limit := &limitCause{InvocationLimit{Command: cmd.Name, Plugin: proc.Name(), Limit: cmd.Timeout}}
 	rpcCtx, cancel := context.WithTimeoutCause(parentCtx, cmd.Timeout, limit)
 
+	// A command that declares AfterQueuedEvents needs its place behind the queued
+	// events and no more. An event that failed earlier does not refuse it: that
+	// failure stays for the life of the plugin and would end every later run. A
+	// caller that reads what the events built asks for the strict drain.
+	var drain func(context.Context) error
+	if cmd.AfterQueuedEvents {
+		drain = proc.DrainEventsHandled
+	}
 	if applyEvents {
-		if err := d.drainCommandEvents(rpcCtx, cmd, proc, conn); err != nil {
+		drain = proc.DrainEventsApplied
+	}
+	if drain != nil {
+		if err := d.drainCommandEvents(rpcCtx, cmd, proc, conn, drain); err != nil {
 			invocationWatchOf(rpcCtx).noteExpiry(rpcCtx)
 			cancel()
 			return nil, undrainedCommandRefusal(cmdCtx, cmd, err)
@@ -3003,8 +3014,9 @@ func modelJudgedArgs(lowerName string, args []string, bound map[string]string) (
 
 // drainCommandEvents never substitutes a replacement process or connection for
 // the owner whose queue was drained. No registry or process lock spans the wait.
-func (d *Dispatcher) drainCommandEvents(ctx context.Context, cmd *RegisteredCommand, proc *process.Process, conn *pluginipc.PluginConn) error {
-	if err := proc.DrainEventsApplied(ctx); err != nil {
+// drain is the drain of proc that the command needs, strict or for order alone.
+func (d *Dispatcher) drainCommandEvents(ctx context.Context, cmd *RegisteredCommand, proc *process.Process, conn *pluginipc.PluginConn, drain func(context.Context) error) error {
+	if err := drain(ctx); err != nil {
 		return err
 	}
 	current := d.registry.Lookup(cmd.Name)

@@ -1,5 +1,5 @@
 // Design: docs/architecture/core-design.md -- Policy Filter Chain, external filter definition change
-// Related: reactor_peer_list.go -- putPeerLocked, dropPeerLocked, publishedPeers
+// Related: reactor_peer_list.go -- putPeerInInstanceLocked, dropPeerInInstanceLocked, publishedPeers
 
 package reactor
 
@@ -130,9 +130,16 @@ func TestPublishedPeerListEqualsPeerMap(t *testing.T) {
 	})
 }
 
-// peerMapWriters are the only functions allowed to write Reactor.peers, keyed
-// "<receiver type>.<name>" with an empty receiver for a plain function.
-var peerMapWriters = [...]string{"Reactor.putPeerLocked", "Reactor.dropPeerLocked", ".New"}
+// peerMapWriters are the only functions allowed to write the peer map of a
+// network instance, keyed "<receiver type>.<name>" with an empty receiver for a
+// plain function. New and ConfigureInstance give an instance its empty map.
+var peerMapWriters = [...]string{
+	"Reactor.putPeerInInstanceLocked", "Reactor.dropPeerInInstanceLocked",
+	".New", "Reactor.ConfigureInstance",
+}
+
+// peerMapAccessor is the method that answers the peer map of an instance.
+const peerMapAccessor = "peerMapLocked"
 
 // refusingImporter resolves no import. The check below needs only the type of
 // each selector's base, and every base it looks for is a type of this package,
@@ -144,20 +151,21 @@ func (refusingImporter) Import(path string) (*types.Package, error) {
 }
 
 // TestPeerMapWritesGoThroughThePublishers holds the second half of the
-// published peer list's contract: no production code writes Reactor.peers
-// except putPeerLocked, dropPeerLocked and New.
+// published peer list's contract: no production code writes the peer map of an
+// instance (Reactor.peers, instanceBGPConfig.peers) except the peerMapWriters.
 //
-// VALIDATES: every assignment to Reactor.peers or one of its keys, every
-// delete, clear or maps.Copy/DeleteFunc/Insert of it, its address being taken,
-// and every Reactor literal key naming it, in the package's non-test files,
-// sits in one of the three writers; each of the three is found writing it.
+// VALIDATES: every assignment to such a map or one of its keys, every delete,
+// clear or maps.Copy/DeleteFunc/Insert of it, its address being taken, and every
+// literal key naming the field, in the package's non-test files, sits in one of
+// the writers; each writer is found writing one. A map that peerMapLocked
+// answers counts, and so does a local variable that holds one.
 // PREVENTS: a new peer-set mutation that skips the republish, which
 // TestPublishedPeerListEqualsPeerMap would miss because it drives only the
 // paths that exist today.
 //
 // It reads the source because the defect is a path nobody has written a test
-// for yet. It resolves Reactor.peers by type, so another type's own peers
-// field (weightTracker.peers, a candidate's peers) is not mistaken for it. A
+// for yet. It resolves the two fields by type, so another type's own peers
+// field (weightTracker.peers, a candidate's peers) is not mistaken for them. A
 // write through a map passed to another function is not seen; none exists.
 func TestPeerMapWritesGoThroughThePublishers(t *testing.T) {
 	fset := token.NewFileSet()
@@ -165,11 +173,12 @@ func TestPeerMapWritesGoThroughThePublishers(t *testing.T) {
 
 	info := &types.Info{
 		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+		Defs:       make(map[*ast.Ident]types.Object),
 		Uses:       make(map[*ast.Ident]types.Object),
 	}
 	conf := types.Config{Importer: refusingImporter{}, Error: func(error) {}}
 	pkg, _ := conf.Check("reactor", fset, files, info) //nolint:errcheck // every import is refused on purpose; the selections of this package's own types still resolve
-	field := reactorPeersField(t, pkg)
+	sources := peerMapSources(t, pkg)
 
 	allowed := make(map[string]bool, len(peerMapWriters))
 	for _, writer := range peerMapWriters {
@@ -179,18 +188,18 @@ func TestPeerMapWritesGoThroughThePublishers(t *testing.T) {
 	for _, file := range files {
 		for _, decl := range file.Decls {
 			writer := declName(decl)
-			for _, pos := range peerMapWrites(decl, info, field) {
+			for _, pos := range peerMapWrites(decl, info, sources) {
 				if allowed[writer] {
 					found[writer] = true
 					continue
 				}
-				t.Errorf("%s: %s writes Reactor.peers itself; call putPeerLocked or dropPeerLocked so the published peer list follows",
+				t.Errorf("%s: %s writes the peer map of an instance itself; call putPeerInInstanceLocked or dropPeerInInstanceLocked so the published peer list follows",
 					fset.Position(pos), writer)
 			}
 		}
 	}
 	for _, writer := range peerMapWriters {
-		require.True(t, found[writer], "%s writes no Reactor.peers, so this check reads less than it claims", writer)
+		require.True(t, found[writer], "%s writes no peer map, so this check reads less than it claims", writer)
 	}
 }
 
@@ -221,20 +230,40 @@ func parseProductionSources(t *testing.T, fset *token.FileSet) []*ast.File {
 	return files
 }
 
-// reactorPeersField is the peers field of the package's Reactor struct.
-func reactorPeersField(t *testing.T, pkg *types.Package) *types.Var {
+// peerMapSources are the objects that name the peer map of an instance: the
+// peers fields of Reactor and instanceBGPConfig, and the peerMapLocked method.
+func peerMapSources(t *testing.T, pkg *types.Package) map[types.Object]bool {
 	t.Helper()
 	require.NotNil(t, pkg)
-	object := pkg.Scope().Lookup("Reactor")
-	require.NotNil(t, object, "the package declares no Reactor")
+	sources := map[types.Object]bool{
+		peersField(t, pkg, "Reactor"):           true,
+		peersField(t, pkg, "instanceBGPConfig"): true,
+	}
+	reactor, ok := pkg.Scope().Lookup("Reactor").Type().(*types.Named)
+	require.True(t, ok, "Reactor is not a named type")
+	for method := range reactor.Methods() {
+		if method.Name() == peerMapAccessor {
+			sources[method] = true
+			return sources
+		}
+	}
+	require.FailNow(t, "Reactor has no method "+peerMapAccessor)
+	return nil
+}
+
+// peersField is the peers field of the package's struct typeName.
+func peersField(t *testing.T, pkg *types.Package, typeName string) *types.Var {
+	t.Helper()
+	object := pkg.Scope().Lookup(typeName)
+	require.NotNil(t, object, "the package declares no %s", typeName)
 	structure, ok := object.Type().Underlying().(*types.Struct)
-	require.True(t, ok, "Reactor is not a struct")
+	require.True(t, ok, "%s is not a struct", typeName)
 	for field := range structure.Fields() {
 		if field.Name() == "peers" {
 			return field
 		}
 	}
-	require.FailNow(t, "Reactor has no peers field")
+	require.FailNow(t, typeName+" has no peers field")
 	return nil
 }
 
@@ -261,38 +290,66 @@ func declName(decl ast.Decl) string {
 	return "?." + fn.Name.Name
 }
 
-// peerMapWrites returns the position of every write to field inside decl.
-func peerMapWrites(decl ast.Decl, info *types.Info, field *types.Var) []token.Pos {
-	isField := func(expr ast.Expr) bool {
-		selector, ok := ast.Unparen(expr).(*ast.SelectorExpr)
-		if !ok {
-			return false
+// peerMapWrites returns the position of every write to a peer map inside decl.
+// sources are the objects that name one (peerMapSources). A local variable
+// assigned from one names it too, from that assignment on.
+func peerMapWrites(decl ast.Decl, info *types.Info, sources map[types.Object]bool) []token.Pos {
+	aliases := make(map[types.Object]bool)
+	isMap := func(expr ast.Expr) bool {
+		expr = ast.Unparen(expr)
+		if call, isCall := expr.(*ast.CallExpr); isCall {
+			expr = ast.Unparen(call.Fun)
 		}
-		selection := info.Selections[selector]
-		return selection != nil && selection.Obj() == field
+		switch e := expr.(type) {
+		case *ast.SelectorExpr:
+			selection := info.Selections[e]
+			return selection != nil && sources[selection.Obj()]
+		case *ast.Ident:
+			return aliases[info.ObjectOf(e)]
+		}
+		return false
+	}
+	noteAliases := func(assign *ast.AssignStmt) {
+		if len(assign.Lhs) != len(assign.Rhs) {
+			return
+		}
+		for i, value := range assign.Rhs {
+			name, isIdent := assign.Lhs[i].(*ast.Ident)
+			if !isIdent {
+				continue
+			}
+			if object := info.ObjectOf(name); object != nil && isMap(value) {
+				aliases[object] = true
+			}
+		}
 	}
 	var writes []token.Pos
 	ast.Inspect(decl, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.AssignStmt:
 			for _, target := range n.Lhs {
-				if index, isIndex := ast.Unparen(target).(*ast.IndexExpr); isIndex {
+				target = ast.Unparen(target)
+				if _, isLocal := target.(*ast.Ident); isLocal {
+					continue // A local variable that names another map writes none.
+				}
+				if index, isIndex := target.(*ast.IndexExpr); isIndex {
 					target = index.X
 				}
-				if isField(target) {
+				if isMap(target) {
 					writes = append(writes, target.Pos())
 				}
 			}
+			noteAliases(n)
 		case *ast.CallExpr:
-			if len(n.Args) > 0 && isField(n.Args[0]) && mutatesFirstArgument(n.Fun) {
+			if len(n.Args) > 0 && isMap(n.Args[0]) && mutatesFirstArgument(n.Fun) {
 				writes = append(writes, n.Pos())
 			}
 		case *ast.UnaryExpr:
-			if n.Op == token.AND && isField(n.X) {
+			if n.Op == token.AND && isMap(n.X) {
 				writes = append(writes, n.Pos())
 			}
 		case *ast.KeyValueExpr:
-			if key, isIdent := n.Key.(*ast.Ident); isIdent && info.Uses[key] == field {
+			if key, isIdent := n.Key.(*ast.Ident); isIdent && sources[info.Uses[key]] {
 				writes = append(writes, key.Pos())
 			}
 		}

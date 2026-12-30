@@ -928,6 +928,30 @@ func TestL3VPNBestChangeUnmapsIPv4MappedNextHop(t *testing.T) {
 	assert.Equal(t, netip.MustParseAddr("2001:db8::1"), gotV6)
 }
 
+// VALIDATES: best-path selection reads the CE Route Target policy of a VRF while a
+// config reload attaches the VRF again.
+// PREVENTS: a data race on the fields that the reload rewrites. Only -race sees it.
+func TestL3VPNElectionReadsPolicyBesideReload(t *testing.T) {
+	r, _ := sourceLeaseTestRIB(t, true)
+	entry, err := buildSyntheticLocalEntry(0, netip.MustParseAddr("10.0.0.2"))
+	require.NoError(t, err)
+	t.Cleanup(entry.Release)
+	require.NotNil(t, attachManagerToL3VPN(r, nil, "blue", 100))
+	t.Cleanup(func() { detachManagerFromL3VPN(r) })
+
+	reloaded := make(chan struct{})
+	go func() {
+		defer close(reloaded)
+		for range 1000 {
+			attachManagerToL3VPN(r, nil, "blue", 100)
+		}
+	}()
+	for range 1000 {
+		assert.True(t, r.ceRouteTargetsAllowed(entry), "a VRF with no allow-ce refuses no route")
+	}
+	<-reloaded
+}
+
 // VALIDATES: L3VPN PE defers MPLS pop label RPCs and VPN route exports until
 // Stage 5 OnStarted signals readiness (startL3VPN), then allocates distinct
 // per-(VRF, AF) labels >= 100000 and exports previously withheld local routes.

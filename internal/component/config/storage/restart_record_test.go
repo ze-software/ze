@@ -87,10 +87,10 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 			1999: restartAt.Add(time.Duration(MaxRestartWindowSeconds) * time.Second),
 		}, got.Deadlines)
 
-		// Second consume is cold.
+		// Second consume grants nothing.
 		again, err := marker.ConsumeRestartMarkerTables(restartAt)
 		require.NoError(t, err)
-		require.Empty(t, again)
+		require.Equal(t, RestartGrant{RanBefore: true}, again)
 	})
 
 	t.Run("independent expiry per table", func(t *testing.T) {
@@ -202,7 +202,7 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 				require.NoError(t, err)
 				require.Empty(t, again)
 
-				// Reservation replaces the foreign pair cold with ZGR3.
+				// Reservation replaces the foreign pair with a running ZGR3 one.
 				require.NoError(t, marker.ReserveRestartMarker())
 				raw, err := os.ReadFile(filepath.Join(dir, restartMarkerName))
 				require.NoError(t, err)
@@ -292,6 +292,6 @@ func TestRestartMarkerServesEachSet(t *testing.T) {
 		}, got.Deadlines)
 		again, err := marker.ConsumeRestartMarkerTables(restartAt)
 		require.NoError(t, err)
-		require.Empty(t, again)
+		require.Equal(t, RestartGrant{RanBefore: true}, again)
 	})
 }

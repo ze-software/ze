@@ -65,9 +65,12 @@ func parseBoundReplay(args []string) (boundReplayRequest, error) {
 
 const (
 	boundReplayResultSkipped = "skipped"
-	// boundReplayResultPostponed: nothing was sent, and the whole refresh
-	// follows the End-of-RIB of the family. It is neither success nor failure.
+	// boundReplayResultPostponed: the refresh, or the end of it, follows later
+	// (ribevents.RefreshPostponement). It is neither success nor failure.
 	boundReplayResultPostponed = "postponed"
+	// boundReplayResultFailed: a route was refused, or no filter judged it. It is
+	// also the key of the failed families in the answer of `clear bgp rib out`.
+	boundReplayResultFailed = "failed"
 )
 
 func (r *RIBManager) replayBound(request boundReplayRequest) boundReplayResult {
@@ -98,19 +101,22 @@ func (r *RIBManager) replayBound(request boundReplayRequest) boundReplayResult {
 		}
 		return boundReplayResult{Result: "queued", Reason: "The RIB queued a refresh on the captured session."}
 	}
-	groups := r.collectGroupedRibOutRoutesForFamily(request.owner, request.family)
+	families := r.refreshFamiliesLocked(target, request.family, 0)
 	r.peerMu.RUnlock()
-	if len(groups) == 0 {
+	if len(families) == 0 {
 		return boundReplayResult{Result: boundReplayResultSkipped, Reason: "The captured session has no advertised paths for this family."}
 	}
-	resent, refused, postponed := r.resendFamiliesBracketed(target, groups)
+	resent, refused, postponed, failures := r.resendFamiliesBracketed(target, families)
 	var reason textbuf.Buffer
 	if len(postponed) != 0 {
 		row := postponed[0] // The request names one family.
 		return boundReplayResult{Result: boundReplayResultPostponed, Reason: reason.Str(row.Family).Str(": ").Str(row.Reason).Byte(' ').Str(row.AnsweredWhen).String()}
 	}
+	if len(failures) != 0 {
+		return boundReplayResult{Result: boundReplayResultFailed, Reason: reason.Str("Replayed ").Int(int64(resent)).Str(" paths; ").Int(int64(refused)).Str(" were refused. ").Str(failures[0].Error()).String()}
+	}
 	if refused != 0 {
-		return boundReplayResult{Result: "failed", Reason: reason.Str("Replayed ").Int(int64(resent)).Str(" paths; ").Int(int64(refused)).Str(" were refused.").String()}
+		return boundReplayResult{Result: boundReplayResultFailed, Reason: reason.Str("Replayed ").Int(int64(resent)).Str(" paths; ").Int(int64(refused)).Str(" were refused.").String()}
 	}
 	if resent == 0 {
 		return boundReplayResult{Result: boundReplayResultSkipped, Reason: "The captured session replay produced no paths."}

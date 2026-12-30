@@ -2381,6 +2381,14 @@ is over and the peer completes on it, exactly as `action=sighup` and
 shutdown NOTIFICATION arrived against an empty expectation list and failed the
 test as a message mismatch.
 
+An `action=send`, `action=notification` or `action=close` that follows a rewrite
+runs at once, after the file is written. It waits for no further message, so a
+peer can write a file that arms something and then send or close. A signal action
+runs after the others, and what follows it waits for the next matched message.
+Only `action=sigterm` directly after `action=sighup` does not wait.
+<!-- source: internal/test/peer/peer_actions.go -- runActions, runRewrites -->
+<!-- test: internal/test/peer/peer_actions_test.go TestActionAfterRewriteNeedsNoMessage -->
+
 | Key | Description |
 |-----|-------------|
 | `conn` | Connection number triggering the rewrite |

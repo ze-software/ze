@@ -141,8 +141,9 @@ func (lab *asChangeLab) loseRestartingNeighbor(t *testing.T, stored func() []llg
 
 // requireMemberLLGRDeadline checks the RIB's own record of the LLGR mark.
 // Attaching LLGR_STALE alone can set stale level 2 even if the mark fails.
+// retention is the time from the loss of the session to the expiry.
 // The status view reports times to whole seconds.
-func requireMemberLLGRDeadline(t *testing.T, srv *pluginserver.Server, llst time.Duration) {
+func requireMemberLLGRDeadline(t *testing.T, srv *pluginserver.Server, retention time.Duration) {
 	t.Helper()
 	command := "show rib bgp | received | limit peer " + asChangeAddr.String() + " | status"
 	lowEventually(t, func() bool {
@@ -158,7 +159,7 @@ func requireMemberLLGRDeadline(t *testing.T, srv *pluginserver.Server, llst time
 		}
 		peer := status.Peers[0]
 		period := peer.ExpiresAt.Sub(peer.StaleAt)
-		return period >= llst-time.Second && period <= llst
+		return period >= retention-time.Second && period <= retention
 	}, "the RIB to record the member's LLGR deadline")
 }
 
@@ -195,7 +196,7 @@ func TestRetainedMemberOutlivesItsIdleTime(t *testing.T) {
 			}
 			lowEventually(t, staleAt, "the stale route")
 			if tc.level == 2 {
-				requireMemberLLGRDeadline(t, srv, 60*time.Second)
+				requireMemberLLGRDeadline(t, srv, time.Duration(tc.restart)*time.Second+60*time.Second)
 			}
 			for range 2 {
 				fired := lab.endIdleTime(t, member)

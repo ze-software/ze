@@ -220,11 +220,18 @@ func (p *Peer) storeInboundLocked(inbound inboundConnection) inboundConnection {
 // takeInboundConnection transfers and clears the slot atomically, but MUST NOT
 // release the collision reservation. The caller MUST accept or close its socket
 // and clear collisionHandoff under p.mu only after receipt installation finishes.
+//
+// The wakeup leaves with the connection it announced. Left behind, it would end
+// the backoff after this connection failed, although nothing new had arrived.
 func (p *Peer) takeInboundConnection() inboundConnection {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	inbound := p.inbound
 	p.inbound = nil
+	select {
+	case <-p.inboundNotify:
+	default: // The run loop already consumed the wakeup.
+	}
 	return inbound
 }
 

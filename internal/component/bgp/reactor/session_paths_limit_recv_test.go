@@ -114,7 +114,7 @@ func (r *recvCeiling) refusedCount(t *testing.T) float64 {
 	if counter == nil {
 		t.Fatal("ze_bgp_paths_limit_refused_total must be registered")
 	}
-	series := counter.get(r.session.peerLabel(), family.IPv4Unicast.String())
+	series := counter.get(r.session.peerLabel(), family.IPv4Unicast.String(), "default")
 	if series == nil {
 		return 0
 	}

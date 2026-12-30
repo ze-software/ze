@@ -141,7 +141,7 @@ func replayRequestMeta(route *Route, sentMessage uint64, staleLevel uint8) map[s
 	meta := map[string]any{metaKeyReplay: true,
 		bgptypes.SentOwnerMessageMeta: receipt.Uint(sentMessage).String()}
 	if staleLevel > 0 {
-		meta["stale"] = staleLevel
+		meta[metaKeyStale] = staleLevel
 	}
 	input := route.PrePolicy
 	if !input.Recorded() {

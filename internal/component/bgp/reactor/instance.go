@@ -168,7 +168,6 @@ type instanceBGPConfig struct {
 	dynamicGroups   []*DynamicGroupConfig
 	routerIDs       routerIDClaims
 	sharedRouterID  atomic.Uint32
-	updateDelay     updateDelayHold
 }
 
 // vrfDeviceWaitState records why a named-instance vrffollow.Listener currently

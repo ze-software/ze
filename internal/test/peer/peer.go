@@ -1,6 +1,7 @@
 // Design: docs/architecture/testing/ci-format.md — test BGP peer
 // Detail: message.go — BGP message types, wire helpers, and Message struct
 // Detail: checker.go — message validation against expected patterns
+// Detail: peer_actions.go -- the actions that follow a matched message
 // Detail: expect.go — .ci file loading and option parsing
 // RFC: standards/rfc/short/rfc4724.md — the Graceful Restart capability a .ci declares here
 // RFC: standards/rfc/short/rfc9494.md — the Long-Lived Graceful Restart stale time
@@ -1059,91 +1060,10 @@ func (p *Peer) runMessageLoop(ctx context.Context, conn net.Conn, senderAS uint3
 			return p.completedWithWithdrawals(ctx, conn, pending)
 		}
 
-		// Check if this message completed a sequence - connection should close
-		// and a new connection is expected.
-		if p.checker.sequenceEnded() {
-			// More sequences expected - let connection close and wait for reconnect.
-			return p.endSequence(ctx, conn)
-		}
-
-		// Check for close action after matched message.
-		// Close without NOTIFICATION — triggers GR activation in ze.
-		if p.checker.nextCloseAction() {
-			p.printf("\nclosing connection (action=close)\n")
-			return Result{Success: true}
-		}
-
-		// Check for notification action after matched message.
-		if ok, text := p.checker.nextNotificationAction(); ok {
-			p.printf("\nsending notification: %q\n", text)
-			if _, err := conn.Write(notificationMsg(text)); err != nil {
-				return Result{Success: false, Error: fmt.Errorf("write notification: %w", err)}
-			}
-			if p.checker.Completed() {
-				return p.completedWithWithdrawals(ctx, conn, pending)
-			}
-			// More sequences expected - connection will close and client should reconnect.
-			return Result{Success: true}
-		}
-
-		// Check for send action after matched message.
-		// Unlike notification, send doesn't close connection - continue loop.
-		for {
-			ok, hexData := p.checker.nextSendAction()
-			if !ok {
-				break
-			}
-			data, err := hex.DecodeString(hexData)
-			if err != nil {
-				return Result{Success: false, Error: fmt.Errorf("invalid send hex: %w", err)}
-			}
-			p.printf("\nsending %d bytes to peer\n", len(data))
-			if _, err := conn.Write(data); err != nil {
-				return Result{Success: false, Error: fmt.Errorf("write send: %w", err)}
-			}
-			if p.checker.Completed() {
-				return p.completedWithWithdrawals(ctx, conn, pending)
-			}
-		}
-
-		// The sends just made ended this connection's script: the rest belongs
-		// to the next connection, so this one ends here, as it does when its
-		// script holds only sends (above the loop).
-		if p.checker.sequenceEnded() {
-			return p.endSequence(ctx, conn)
-		}
-
-		// Check for close action after sends (send → close sequence).
-		if p.checker.nextCloseAction() {
-			p.printf("\nclosing connection (action=close)\n")
-			return Result{Success: true}
-		}
-
-		// Check for rewrite action after matched message.
-		// Copies source file to dest in the peer's working directory (tmpfs).
-		for {
-			ok, source, dest := p.checker.nextRewriteAction()
-			if !ok {
-				break
-			}
-			p.printf("\nrewriting %s -> %s\n", source, dest)
-			data, err := os.ReadFile(source) //nolint:gosec // test peer, path from .ci file
-			if err != nil {
-				return Result{Success: false, Error: fmt.Errorf("rewrite read %s: %w", source, err)}
-			}
-			if err := os.WriteFile(dest, data, 0o600); err != nil {
-				return Result{Success: false, Error: fmt.Errorf("rewrite write %s: %w", dest, err)}
-			}
-			// A rewrite can be the last item the file queues, and then the
-			// exchange is over: every arm that consumes an action answers
-			// completion the same way. Without this the peer kept matching, and
-			// the daemon's shutdown NOTIFICATION arrived against an empty
-			// expectation list and was reported as a message mismatch
-			// (test/reload/config-apply-ordering-address-swap.ci, walk-1.log of
-			// 2026-09-11).
-			if p.checker.Completed() {
-				return p.completedWithWithdrawals(ctx, conn, pending)
-			}
+		// The actions that follow this message in the script, and the end of the
+		// connection when the message or an action was the last item of its script.
+		if result, ended := p.runActions(ctx, conn, pending); ended {
+			return result
 		}
 
 		// Check for sighup action after matched message.

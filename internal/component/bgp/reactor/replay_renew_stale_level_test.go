@@ -67,7 +67,9 @@ type renewStaleRun struct {
 // in the named instance when named is true. The neighbor's export filter stands
 // in for llgr-egress toward a neighbor without LLGR: it withdraws a route at
 // stale level 2.
-func renewStale(t *testing.T, named bool, level uint8) *renewStaleRun {
+//
+// Each change runs on the reactor and the request just before the renewal.
+func renewStale(t *testing.T, named bool, level uint8, changes ...func(*Reactor, *bgptypes.NLRIBatch)) *renewStaleRun {
 	t.Helper()
 	peer, api, sender := setupReplayPeerWithRotatedToken(t, family.IPv4Unicast)
 	source, session, receipt := setupReplaySourcePeer(t, api, "10.0.0.19", 65019, 0x0a000013)
@@ -123,11 +125,15 @@ func renewStale(t *testing.T, named bool, level uint8) *renewStaleRun {
 		moveToRenewInstance(t, api.r, peer, source)
 		ctx = command.ContextWithInstance(ctx, renewStaleInstance)
 	}
-	run.out, run.err = api.AnnounceNLRIBatchResult(ctx, selector.All(), bgptypes.NLRIBatch{
+	batch := bgptypes.NLRIBatch{
 		ReplayControl: bgptypes.ReplayControl{
 			Action: bgptypes.ReplayActionRenew, TxID: 1, Family: family.IPv4Unicast, HasFamily: true, KeyNLRI: key, StaleLevel: level,
 		},
-	}, sender)
+	}
+	for _, change := range changes {
+		change(api.r, &batch)
+	}
+	run.out, run.err = api.AnnounceNLRIBatchResult(ctx, selector.All(), batch, sender)
 	return run
 }
 

@@ -180,7 +180,7 @@ func TestStandaloneAddPeerAtBarrierStarts(t *testing.T) {
 // Method: a start map holding one configured peer and one dynamic-group member,
 // as StartPeers sees it when the member was accepted while the barrier was closed.
 //
-// VALIDATES: peerSlice drops IsDynamic peers (update_delay.go, arm).
+// VALIDATES: awaitedPeers drops IsDynamic peers (deferral_bound.go).
 // PREVENTS: a member accepted during plugin startup becoming part of startup
 // convergence, so the hold waits on a peer the operator never configured.
 func TestPeerSliceExcludesDynamicMembers(t *testing.T) {
@@ -189,10 +189,10 @@ func TestPeerSliceExcludesDynamicMembers(t *testing.T) {
 	memberSettings.IsDynamic = true
 	member := NewPeer(memberSettings)
 
-	got := peerSlice(map[netip.AddrPort]*Peer{
-		netip.MustParseAddrPort("127.0.0.71:179"): configured,
-		netip.MustParseAddrPort("127.0.0.72:179"): member,
-	})
+	got, _ := awaitedPeers(map[peerKey]*Peer{
+		{addr: netip.MustParseAddrPort("127.0.0.71:179")}: configured,
+		{addr: netip.MustParseAddrPort("127.0.0.72:179")}: member,
+	}, "")
 	addrs := make([]netip.Addr, 0, len(got))
 	for _, peer := range got {
 		addrs = append(addrs, peer.Settings().Address)
@@ -233,7 +233,7 @@ func TestRestartClosesPeerStartBarrier(t *testing.T) {
 // held peer silent.
 //
 // Method: a borrow-mode reactor holds a configured peer whose family has no
-// decoder, so StartPeers refuses (validatePeerFamilies). The daemon keeps
+// decoder, so StartPeers refuses (validatePeerFamiliesByKey). The daemon keeps
 // running after that (bgp/plugin/register.go), so the error log MUST name the
 // held peer, and a peer AddPeer adds afterwards MUST be held and named too.
 //

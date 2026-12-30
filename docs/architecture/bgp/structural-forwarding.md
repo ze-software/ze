@@ -336,6 +336,8 @@ Three losses stay silent:
 Live cache entries and reconstructed stored-route replays retain their dispatch
 peer and session generation. Source removal or re-establishment invalidates
 queued dispatch, and destination workers check that generation before writing.
+A worker refuses the announcements of such an item and still writes its withdrawals
+([Shared ownership admission](../update-building.md#shared-ownership-admission)).
 Stored replay resolves the **current** dispatch generation; it deliberately does
 not reuse the session generation of GR-retained route bytes.
 
@@ -518,7 +520,9 @@ The owner retains stable source-peer identity and received ADD-PATH presence/ID.
 Ordinary withdrawals do not compare the advertisement's message or session
 generation, so a current session can withdraw a GR-retained path. Queued work
 still checks its captured source generation and destination Session under
-`writeMu`.
+`writeMu`. The withdrawals of an ended source session are the exception: they
+apply to a route of that session or an older one, and spare a newer one
+(`endedWithdrawals`).
 
 Producers preserve path provenance before stripping or regenerating identifiers.
 An ordinary unframed path reuses `fwdItem`'s source fields; transformations that
@@ -630,8 +634,8 @@ Delayed-worker fixtures bind their gate to the observed destination's worker
 key. Native RS forwarding fans out to other workers too; pausing whichever one
 runs first does not establish that the recipient's operation is still queued.
 The source-generation regression checks the held operation's source, received
-generation and message receipt before restarting its source, then keeps the
-exact recipient withdrawal history as its behavioral assertion.
+generation and message receipt before restarting its source. It then checks the
+order on the wire: the old withdrawal comes before the fresh route, never after it.
 <!-- test: internal/component/bgp/reactor/forward_withdrawal_ownership_test.go TestRSWithdrawalOwnershipSourceGeneration -->
 
 The unknown-identifier regression isolates its allocator as well as its source
@@ -716,6 +720,63 @@ If the route server's optional receive-store replay is unavailable on peer-up,
 it replays the authoritative RIB's feasible FlowSpec paths before sending EOR.
 <!-- source: internal/component/bgp/plugins/rib/rib_flowspec_validation.go -- flowSpecEligible, flowSpecPath -->
 <!-- source: internal/component/bgp/plugins/rr/validation.go -- startValidation, replayValidation -->
+
+## A slow export filter
+
+One reactor-wide lock (`aigpState.dispatch`) puts the cached forwards, elections,
+selected routes and AIGP metric replays of all sources in one order. Its holder
+runs the export filters of each destination, and a forked filter has 5 seconds to
+answer each question.
+
+| Work | While one export filter keeps its answer |
+|------|------------------------------------------|
+| Receiving from any other neighbor | Goes on. It does not take the lock |
+| The end of any session | The session leaves Established at once. It does not take the lock |
+| The reconnect of a client whose own election waits for the lock | Waits. The end of its session joins the recovery worker that runs the election (`joinRecovery`), so the client connects again only after that election got the lock |
+| Each other cached forward, election, selected route and metric replay, whatever its source and destination | Waits for the lock |
+| Receiving from a neighbor whose delivery channel is full (256 UPDATEs), because its forwards wait | Waits for room in the channel |
+| Receiving from a source on the route-server fast path, when the filter is one of that source's destinations | Waits. The fast path runs export filters on the source's read goroutine and does not take the lock |
+
+So the limit that remains is a delay of forwards: one slow filter holds back what Ze
+sends to every client on these paths.
+
+A received UPDATE or a session end can therefore remove an AIGP route while a replay
+of that route is in its export filter. The replay is queued after the removal, and
+the destination's worker drops it, because it asks again whether the route is still
+retained before it writes. The UPDATE that removed the route is forwarded under the
+lock, so it is queued behind the replay. A write that is flushed after the removal
+records no recipient for a later metric change.
+
+A source can also end, and its receipt go, while its route waits in the export filter
+of an ADD-PATH client, or while a replay pass waits there for another route. Ze then
+raises no event and counts no refusal, because the end of a session is no defect. A
+receipt missing for a source or a route that is still current is reported as before
+(`doctor-bgp-forward-path-origin`, `doctor-bgp-aigp-original-source`). Any other origin
+failure is reported too, whether the source ended or not.
+
+The route is not announced to the ADD-PATH client, and nothing retries it for ever:
+
+| Forward that lost its source | What happens |
+|------------------------------|--------------|
+| A received UPDATE | It settles as a withdrawal (`errForwardWithdrawn`). The client's worker withdraws an earlier version that the client holds |
+| An AIGP metric replay | It settles in the same way. The client's worker drops it and releases its claim on the record |
+| An election for a client with a PATHS-LIMIT | It answers `errForwardNoSource`. The prefix stays owed and the RIB is asked again, because its answer can lack the next route. The source is left out once its end is judged, so the rounds end, and the client keeps its session (`queuePathsLimitElection`) |
+| A refresh | It answers `errForwardNoSource`, so the client's route is left alone. `bgp-rib` offers it again only until the end of the source settles its row |
+
+An export policy can also exclude some routes of the UPDATE. Their withdrawals then
+have no origin either. The end of the source takes those routes back, so the client is
+not reset. With a source that is still current, that failure resets the client.
+<!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- forwardUpdateSection -->
+<!-- test: internal/component/bgp/reactor/slow_filter_receive_test.go TestForwardOvertakenInTheFilterSparesTheClient, TestForwardOvertakenTellsAnEndFromADefect -->
+<!-- source: internal/component/bgp/reactor/forward_path_origin.go -- forwardOvertaken -->
+<!-- source: internal/component/bgp/reactor/peer_run.go -- runOnce -->
+<!-- source: internal/component/bgp/reactor/recovery_owed.go -- joinRecovery -->
+<!-- test: internal/component/bgp/reactor/slow_filter_receive_test.go TestAIGPReplayPassAfterItsSourceEndsIsSilent, TestPathOriginLostInTheFilterIsSilent -->
+<!-- source: internal/component/bgp/reactor/aigp_readvertise.go -- aigpState, invalidateAIGPReceived, forgetAIGPPeer, currentAIGPAdvertisement, commitAIGPWrites -->
+<!-- source: internal/component/bgp/reactor/forward_validation.go -- forwardUpdateCore -->
+<!-- source: internal/component/bgp/reactor/reactor_api_selected.go -- stageSelected -->
+<!-- source: internal/component/bgp/reactor/delivery.go -- deliveryChannelCapacity -->
+<!-- test: internal/component/bgp/reactor/slow_filter_receive_test.go TestSlowExportFilterHoldsNoOtherNeighbor, TestAIGPRemovalWhileReplayIsInPolicy, TestAIGPRemovalWhileForwardIsInPolicy, TestAIGPRemovalDuringFlushRecordsNoRecipient -->
 
 ## How long a Path Identifier lives
 
@@ -830,8 +891,8 @@ later writer.
 
 The end of a source's session is not a cancellation of the writes that carry its
 routes. The stream being written belongs to the destination, and cutting it
-would reset a healthy peer because another one departed. An UPDATE not yet begun
-is refused, and one already begun finishes within the session's write budget
+would reset a healthy peer because another one departed. The announcements of an
+UPDATE not yet begun are refused, and an UPDATE already begun finishes within the session's write budget
 (30 seconds by default). Ze records the route as sent before it writes it, so
 the source's departure then withdraws it. The writer checks the source once more
 while it holds the lock of that record, so no route is recorded after the
@@ -1174,13 +1235,40 @@ and on the BIRD 3 line (`v3.2`) an old route in `export_rejected_map` is
 as an "idempotent withdraw (filtered on export)". Original withdrawn siblings remain
 received withdrawals and require a matching owner.
 
-A filter step that could not run is a drop, not a reject. Export policy decides
-about the announced routes only, so the withdrawals that UPDATE carries are
+On a live forward and on a replay, a filter step that could not run is a drop,
+not a reject. For a route that an election offers it is the refusal of that
+route: the election tries the next route and then withdraws
+(`docs/architecture/update-building.md`, "Shared ownership admission").
+
+After such a drop, export policy decides about the announced routes only, so the withdrawals that UPDATE carries are
 still sent. The announced routes are neither sent nor withdrawn: the peer keeps
 whatever version of them it holds, and the caller is told of the drop. The
 failure counts the announced routes only. A live forward is not sent again when
 the filter recovers. A stored-route replay is: `bgp-rr` and `bgp-rs` keep the
 failed replay as owed and retry it.
+
+The offer of a refresh gets the same drop under a name of its own, whichever rail
+judged it: `failure-cause` 3, with the filter in the text. A plan of a transactional
+refresh is then no denial, and nothing is prepared. When one command offers several
+routes, one that no filter judged fails the whole UPDATE, also beside a route that the
+policy rejects. The routes of the command's other UPDATEs are still offered. Ze waits for such a filter once in
+the refresh of one family (`docs/architecture/update-building.md`, "Shared ownership
+admission").
+<!-- source: internal/component/bgp/reactor/origin_intake.go -- AnnounceNLRIBatchResult -->
+<!-- source: internal/component/bgp/types/replay_filters.go -- ReplayFilters.Settle -->
+<!-- test: internal/component/bgp/reactor/refresh_filter_unanswered_test.go TestForwardReplayPlanIsNotDeniedByMissingAnswer, TestRefreshAnnouncesLongLivedRoute -->
+<!-- test: internal/component/bgp/reactor/group_unanswered_test.go TestUnansweredPrefixWithdrawsNothing, TestUnansweredGroupFailsTheUpdate -->
+
+A refresh never leaves a denied route to an election, because the peer drops at the EoRR
+what did not come again. The withdrawal is written at once, whichever command asked for
+the refresh, and its sent event (`policy-withdrawn`) tells `bgp-rib` that the route is
+gone. That holds for a stale route that a filter of the stale rail rejects or withdraws,
+for one whose new form cannot be sent, and for the routes that policy takes out of an
+UPDATE it accepts. Outside a refresh, a stale route that such a filter rejects is held
+back and nothing is written.
+<!-- source: internal/component/bgp/reactor/forward_policy_removal.go -- denyExpected, policyRemovalItem -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- withdrawDeniedStale, sendBatchUpdatePreFiltered -->
+<!-- test: internal/component/bgp/reactor/refresh_stale_rails_test.go TestPlainResendWritesStaleRouteAtOnce, TestRemovalOfPartlyDeniedResendIsWrittenAtOnce -->
 <!-- source: internal/component/bgp/reactor/filter_ordered.go -- failedFilterUnits -->
 <!-- source: internal/component/bgp/plugins/rr/replay_retry.go -- replayDebt -->
 <!-- test: internal/component/bgp/reactor/forward_refused_election_test.go TestFailedExportFilterCountsAnnouncedOnly -->
@@ -1284,7 +1372,11 @@ A refused route does not stop its batch. The routes behind it are still
 re-advertised, and the caller gets the first refusal and a count of the others.
 Three failures do stop the batch, because the next route would meet them too: a
 session that failed, an export policy that keeps changing until the retries run
-out, and a filter that cannot answer. The caller gets that error too.
+out, and a filter that cannot answer. The caller gets that error too. A refresh goes on
+past the last one, because it waits only once for a filter that hangs, and some of its
+routes can need no plugin's filter.
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- staleStopsBatch -->
+<!-- test: internal/component/bgp/reactor/refresh_stale_rails_test.go TestStaleResendGoesOnPastUnansweredRoute -->
 
 A transactional refresh treats a route Ze originates that it cannot build, or
 that does not fit, as a route export policy denied. The offer answers a denied
@@ -1680,7 +1772,8 @@ removal owes an asynchronous election. The kept sibling, an unrelated prefix
 or EOR can reach the socket while that key remains owed. The election later
 withdraws it or installs an export-permitted replacement. When no recovery
 decision is owed, the writer emits the admitted withdrawal before the kept
-output as before. Both paths preserve source and exact-receipt ownership.
+output as before. It does so too for a held route that is offered again under its
+sent receipt ("Withheld routes are withdrawn"). Both paths preserve source and exact-receipt ownership.
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- allow, owesWithdrawal -->
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- recoveryOwedFor, run, decide -->
 

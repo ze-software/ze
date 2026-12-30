@@ -432,6 +432,15 @@ func updateWithdraws(update *message.Update) bool {
 	return found
 }
 
+// updateAnnounces reports whether update announces a route.
+func updateAnnounces(update *message.Update) bool {
+	if len(update.NLRI) > 0 {
+		return true
+	}
+	_, _, _, found := attribute.AttrFind(update.PathAttributes, attribute.AttrMPReachNLRI)
+	return found
+}
+
 // withdrawsOnly reports whether body, an answer of export policy, announces
 // nothing. The writer refuses a body that does not parse, so that is not one.
 func withdrawsOnly(body []byte) bool {

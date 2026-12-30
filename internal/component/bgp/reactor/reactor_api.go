@@ -138,6 +138,9 @@ func (o *apiStateObserver) OnPeerClosed(peer *Peer, closed sessionClose) {
 		DestinationSession: closed.destinationSession,
 		ConnectionID:       closed.connectionID,
 	}
+	if closed.receipt != nil { // A nil pointer in the interface would not read as nil.
+		peerInfo.PeerDownReceipt = closed.receipt
+	}
 	o.dispatcher.OnPeerStateChange(&peerInfo, rpc.SessionStateDown, closed.reason)
 }
 

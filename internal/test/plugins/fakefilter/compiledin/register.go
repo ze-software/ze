@@ -37,10 +37,22 @@ func init() {
 		Description: "Test-only: fakefilter declares its filter insertion at Stage 1", Private: true})
 	env.MustRegister(env.EnvEntry{Key: fakefilter.EnvRespawnFile, Type: envTypeString,
 		Description: "Test-only: file fakefilter creates once its restarted run has started", Private: true})
+	env.MustRegister(env.EnvEntry{Key: fakefilter.EnvHoldPrefix, Type: envTypeString,
+		Description: "Test-only: fakefilter:gate holds the route that announces this prefix", Private: true})
+	env.MustRegister(env.EnvEntry{Key: fakefilter.EnvHoldHeldFile, Type: envTypeString,
+		Description: "Test-only: file fakefilter:gate creates once it holds a route", Private: true})
+	env.MustRegister(env.EnvEntry{Key: fakefilter.EnvHoldReleaseFile, Type: envTypeString,
+		Description: "Test-only: file that ends the hold of fakefilter:gate", Private: true})
+	env.MustRegister(env.EnvEntry{Key: fakefilter.EnvFailPrefix, Type: envTypeString,
+		Description: "Test-only: fakefilter:gate can leave the route that announces this prefix without an answer", Private: true})
+	env.MustRegister(env.EnvEntry{Key: fakefilter.EnvFailWhileFile, Type: envTypeString,
+		Description: "Test-only: fakefilter:gate leaves that route without an answer while this file exists", Private: true})
+	env.MustRegister(env.EnvEntry{Key: fakefilter.EnvFailFailedFile, Type: envTypeString,
+		Description: "Test-only: file fakefilter:gate creates each time it leaves a route without an answer", Private: true})
 
 	reg := registry.Registration{
 		Name:        fakefilter.Name,
-		Description: "Test-only SDK filter plugin, compiled in, with a reject prefix and a stop trigger (spec-filter-wire-0-umbrella AC-33, AC-35)",
+		Description: "Test-only SDK filter plugin, compiled in, with a reject prefix, a stop trigger and an export filter that holds or fails one route (spec-filter-wire-0-umbrella AC-33, AC-35)",
 		RunEngine:   runEngine,
 		// The Stage 1 declaration: config load knows fakefilter serves filters.
 		Filters: fakefilter.FilterDecls(),

@@ -129,7 +129,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 
 	wu := msg.WireUpdate
 	if eorFam, isEOR := wu.IsEOR(); isEOR {
-		r.selectionDefer.onPeerEOR(peerAddr, eorFam)
+		r.selectionDefer.onPeerEOR(se.PeerOwner, peerAddr, eorFam)
 	}
 	source, err := r.sourceLeases.acquire(context.Background(), peerAddr, se.PeerOwner, msg.SourceReceipt, se.ConnectionID)
 	if err != nil {
@@ -453,13 +453,6 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	pass := r.beginAggregateReselection()
 	defer pass.end()
 	for _, ap := range affected {
-		// RFC 4724 Section 4.1: "However, it MUST defer route selection for an
-		// address family until it either (a) receives the End-of-RIB marker from
-		// all its peers [...] or (b) the Selection_Deferral_Timer referred to
-		// below has expired."
-		if r.selectionDefer.isDeferred(ap.fam) {
-			continue
-		}
 		change, ok := r.electRoute(ap.fam, ap.nlriBytes, ap.addPath, ap.withdraw, forward, pass)
 		if !ok {
 			continue
@@ -646,6 +639,10 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	directOrigin := msg.DirectOrigin
 	_, replay := se.Meta[metaKeyReplay]
 	_, recovery := se.Meta[bgptypes.RecoveryWriteMeta]
+	var staleLevel uint8 // Zero for every other write: mark-stale raises those copies.
+	if recovery {
+		staleLevel = recoveryWriteLevel(se.Meta)
+	}
 	sourcePaths := msg.SentPathSources
 	sourceOwner := msg.SourceOwner
 	localOrigin := msg.SourceLocal
@@ -707,7 +704,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 		addPath := ctx != nil && ctx.AddPath(ipv4Family)
 		template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: msg.SourceMessageID,
 			SourcePolicyEpoch: msg.SourcePolicyEpoch,
-			SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin}
+			SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin, StaleLevel: staleLevel}
 		input.stamp(&template, ipv4Family)
 		ipv4Ordinal = r.storeSentEntries(destinationOwner, ipv4Family, nlriData, addPath,
 			template, sourcePeer, replay, recovery, sourcePaths, 0)
@@ -726,7 +723,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 			}
 			template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: msg.SourceMessageID,
 				SourcePolicyEpoch: msg.SourcePolicyEpoch,
-				SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin}
+				SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin, StaleLevel: staleLevel}
 			input.stamp(&template, fam)
 			r.storeSentEntries(destinationOwner, fam, nlriBytes, addPath,
 				template, sourcePeer, replay, recovery, sourcePaths, ordinal)
@@ -1102,7 +1099,7 @@ func (r *RIBManager) insertLabeled(peerRIB *storage.PeerRIB, fam family.Family, 
 // The structured event carries the uint8 the step wrote; a JSON event's
 // route-meta decodes it as a float64.
 func receivedLLGRStaleFromMeta(meta map[string]any) bool {
-	switch level := meta["stale"].(type) {
+	switch level := meta[metaKeyStale].(type) {
 	case uint8:
 		return level >= storage.DepreferenceThreshold
 	case float64:

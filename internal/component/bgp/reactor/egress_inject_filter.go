@@ -82,7 +82,11 @@ func (p *Peer) egressGate(session *Session) func(body []byte) (suppress bool, ov
 		facts, pending := p.exportGateFacts()
 		session.gateGeneration = facts.exportGeneration
 		session.gateScopeGeneration = scopeGen
-		suppress, failure, override, extraBodies, follow := p.reactor.exportFilterFromFactsGrouped(p, facts, pending, body)
+		var allowance *filterAllowance
+		if item := session.sentForward; item != nil {
+			allowance = item.refresh
+		}
+		suppress, failure, override, extraBodies, follow := p.reactor.exportFilterFromFactsGrouped(p, facts, pending, body, allowance)
 		session.gateFailed = failure != exportGateDecided
 		session.gateUnbuilt = failure == exportGateUnbuilt
 		session.gateExtraBodies = extraBodies
@@ -112,30 +116,34 @@ func (p *Peer) egressGate(session *Session) func(body []byte) (suppress bool, ov
 // it never contends for this peer's writeMu; the only serialized writes are this
 // peer's own keepalives/routes, which writeMu serializes regardless.
 func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress bool, override []byte, follow [][]byte) {
-	suppress, _, override, follow = r.exportFilterFromFactsDetailed(peer, facts, pending, body)
+	suppress, _, override, follow = r.exportFilterFromFactsDetailed(peer, facts, pending, body, nil)
 	return suppress, override, follow
 }
 
 // exportFilterFromFactsDetailed evaluates the destination peer's export filter
 // chain and says whether suppression came from a failure rather than from a policy
 // denial. Callers MUST NOT withdraw the version the peer holds on
-// exportGateUnanswered, and refuse the route on exportGateUnbuilt.
-func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress bool, failure exportGateFailure, override []byte, follow [][]byte) {
-	suppress, failure, override, _, follow = r.exportFilterFromFactsGrouped(peer, facts, pending, body)
+// exportGateUnanswered, and refuse the route on exportGateUnbuilt. allowance is that
+// of the refresh that offers the route, nil for every other route.
+func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFacts, pending bool, body []byte, allowance *filterAllowance) (suppress bool, failure exportGateFailure, override []byte, follow [][]byte) {
+	suppress, failure, override, _, follow = r.exportFilterFromFactsGrouped(peer, facts, pending, body, allowance)
 	return suppress, failure, override, follow
 }
 
 // exportFilterFromFactsGrouped evaluates the destination peer's export filter
 // chain and returns any additional split UPDATE bodies in extraBodies when a
-// multi-prefix UPDATE diverges across statement rules.
-func (r *Reactor) exportFilterFromFactsGrouped(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress bool, failure exportGateFailure, override []byte, extraBodies, follow [][]byte) {
+// multi-prefix UPDATE diverges across statement rules. allowance is that of the
+// refresh that offers the route, nil for every other route.
+func (r *Reactor) exportFilterFromFactsGrouped(peer *Peer, facts *peerForwardFacts, pending bool, body []byte, allowance *filterAllowance) (suppress bool, failure exportGateFailure, override []byte, extraBodies, follow [][]byte) {
 	if pending {
 		if facts.exportPolicy.RequiresIngress() {
+			allowance.noteUnanswered("", nil)
 			return true, exportGateUnanswered, nil, nil, nil
 		}
 		if facts.peerAS == 0 {
 			withdrawals := policyWithdrawals(body)
 			if withdrawals == nil {
+				allowance.noteUnanswered("", nil)
 				return true, exportGateUnanswered, nil, nil, nil
 			}
 			return false, exportGateDecided, withdrawals, nil, nil
@@ -161,7 +169,7 @@ func (r *Reactor) exportFilterFromFactsGrouped(peer *Peer, facts *peerForwardFac
 		// An originated, injected or redistributed route has no source peer.
 		session := policyview.ExportSession(facts.filterInfo, filterapi.PeerFilterInfo{}, false, filterapi.ExportExplicit)
 		res := r.runEgressPolicyChainASN4ForPeer(peer, facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
-			&session, &update, facts.sendASN4)
+			&session, &update, facts.sendASN4, allowance)
 		if res.withdraw {
 			wSuppress, wFailed, wOverride, wFollow := egressInjectedWithdrawal(peer, body, facts, res.withdrawMember)
 			if wFailed {

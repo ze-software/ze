@@ -44,7 +44,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 - `filterapi/filterapitest` — Shared test double for `filterapi.DefinitionNotifier`.
 - `format` — JSON and text formatting of BGP messages directly from wire bytes.
 - `fsm` — RFC 4271 Section 8 BGP Finite State Machine, timers, and BFD gating.
-- `grmarker` — Translates locally authorized RFC 4724 restart windows into OPEN capabilities.
+- `grmarker` — Reads the RFC 4724 restart window from the declared capabilities, and sets the Restart State and Forwarding State bits.
 - `importobserve` — Opt-in pre-import route observation hooks.
 - `message` — BGP message parsing and buffer-first building for OPEN, UPDATE, KEEPALIVE, NOTIFICATION, and ROUTE-REFRESH.
 - `nlriconfig` — Configured BGP NLRI row codec (`bgp-nlri`), shared named-field YANG payload helpers (`Fields`, `Payload`, `Set`), and route row reader/formatter.
@@ -56,6 +56,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 - `reactor/filter/yang` — Embedded YANG schema module for the BGP loop-detection filter.
 - `reactor/loopdetect` — In-process AS-path loop-detection filter step, stage binding, and Prometheus metrics.
 - `redistribute` — Bridges BGP RIB best-path changes with the generic redistribution subsystem.
+- `retainedroutes` — Records the BGP routes the forwarding plane holds at a planned restart, puts them back as stale Loc-RIB candidates at the next start, and ends their wait.
 - `retention` — Graceful Restart bus events: pre-DOWN family retention verdicts, passive validation lifetime cleanup, and the engine's end of a peer's retention.
 - `rib` — Engine-side RIB helper types and wire commit utilities.
 - `ribinspect` — Configured-list inspection filters (`community-list`, `as-path-list`) and the `request bgp rib query-selected` batching client shared by `bgp-rib` and `bgp-adj-rib-in`.

@@ -119,6 +119,12 @@ func undrainedCommandRefusal(ctx *CommandContext, cmd *RegisteredCommand, err er
 			return stoppedPluginRefusal(ctx, cmd)
 		}
 	}
+	if errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, process.ErrEventApplicationFailed) {
+		var why textbuf.Buffer
+		why.Str("The command runs after the events queued for the plugin, and the plugin did not handle them within ").
+			Str(cmd.Timeout.String()).Str(", so the command was not sent")
+		return opererr.Wrap(err, "Cannot run "+cmd.Name+" on plugin "+endpoint, why.String(), fixShowErrors)
+	}
 	return opererr.Wrap(err, "Cannot run "+cmd.Name+" on plugin "+endpoint,
 		"Queued events were not successfully applied by the same plugin owner, so the command was not sent",
 		fixShowErrors)

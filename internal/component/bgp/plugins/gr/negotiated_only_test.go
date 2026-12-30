@@ -135,7 +135,10 @@ func TestRetainedCycleGoesOnAfterAFailedAttempt(t *testing.T) {
 			next := grFixtureSource(t, "192.0.2.75", 1775, 77)
 			grConnectionOpen(t, gp, next, typed)
 			grConnectionState(t, gp, next, typed, rpc.SessionStateUp)
-			assert.Len(t, *sent, before, "the up keeps the routes until the End-of-RIB")
+			assert.Equal(t, []string{
+				"request bgp rib source mark-stale owner 1775 connection 75 restart-time 360 family ipv4/unicast",
+			}, (*sent)[before:], "the up keeps the routes until the End-of-RIB, for end-of-rib-wait at most")
+			before = len(*sent)
 			gp.handleEOREvent(next, map[string]any{"eor": map[string]any{"family": "ipv4/unicast"}})
 			assert.Equal(t, []string{
 				"request bgp rib source purge-stale owner 1775 connection 75 family ipv4/unicast",

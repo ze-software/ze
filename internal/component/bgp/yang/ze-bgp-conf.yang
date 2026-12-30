@@ -199,9 +199,10 @@ module ze-bgp-conf {
             }
         }
         container update-delay {
-            description "An absent container is the default, and it keeps the behavior Ze had before the container
-                existed: each peer advertises as soon as it reaches Established. The container holds max-delay,
-                which enables the feature and bounds the wait, and establish-wait, which can end the wait early.
+            description "At a start, Ze can hold back what it advertises until its neighbors have sent it their
+                routes. The container holds max-delay, which bounds the wait, and establish-wait, which can end
+                the wait early. With an absent container Ze holds after a restart of BGP only: for at most 120
+                seconds, and only when a peer has graceful restart. Each network instance has a hold of its own.
                 While Ze holds, sessions negotiate, reach Established and receive UPDATE messages as usual. Ze
                 sends no UPDATE and no End-of-RIB marker until the hold ends. RFC 4724 Section 4.1 prescribes
                 the same deferral for a speaker that restarts, and requires the configurable upper bound
@@ -218,15 +219,17 @@ module ze-bgp-conf {
                 type uint16 {
                     range "0..3600";
                 }
-                default 0;
-                description "0 is the default and disables the feature. A value of more than 0 arms the hold when the
-                    daemon starts its peers. The hold ends when every configured peer sends its End-of-RIB
+                description "An absent leaf and 0 are not the same. With an absent leaf, a restart of BGP holds for at
+                    most 120 seconds when a peer of the network instance has graceful restart, and a first start
+                    does not hold. 0 disables the hold at every start. A value of more than 0 arms the hold when
+                    the daemon starts its peers. The hold ends when every configured peer sends its End-of-RIB
                     marker, or when establish-wait ends it early, or when these seconds elapse, whichever comes
                     first. Ze waits for the marker and not for Established, because Established says only that
                     the neighbor answered. RFC 4724 Section 4.1 excludes a peer that advertised no
                     graceful-restart capability and a peer that is itself restarting, and Ze excludes the same
-                    two. A peer that never comes up cannot extend the wait past this number.";
-                ze:help "Seconds to hold the first advertisement. 0 disables the hold.";
+                    two. Ze does not wait for a peer that a shutdown container keeps down, or for one that a
+                    reload removes. A peer that never comes up cannot extend the wait past this number.";
+                ze:help "Seconds to hold the first advertisement. 0 disables it. Unset: 120 after a restart.";
             }
 
             leaf establish-wait {
@@ -237,7 +240,9 @@ module ze-bgp-conf {
                     the hold. When these seconds elapse and one or more peers are held, Ze ends the hold and
                     advertises to them, whether or not they sent an End-of-RIB marker. When no peer is held, Ze
                     keeps waiting until max-delay, because there is no peer to advertise to yet. Ze refuses a
-                    configuration where this value is more than max-delay.";
+                    configuration where this value is more than max-delay. The leaf has no effect after a restart
+                    of BGP in a network instance where a peer has graceful restart: RFC 4724 Section 4.1 lets only
+                    the End-of-RIB markers or max-delay end that wait.";
                 ze:help "Seconds after which the peers that are held end the hold. Must not exceed max-delay.";
             }
         }

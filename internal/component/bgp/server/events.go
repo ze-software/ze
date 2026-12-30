@@ -9,6 +9,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"sort"
@@ -876,8 +877,9 @@ func monitorDeliverLazyTyped(s *pluginserver.Server, et events.EventTypeID, dir 
 const externalIdentity = "external "
 
 // sortByReverseDependencyTier sorts processes so that plugins with MORE dependencies
-// (higher topological tier) come first. This ensures that dependent plugins
-// process state and EOR events before the plugins they depend on.
+// (higher topological tier) come first. A dependent plugin then finishes with a
+// state event before the plugins it depends on are handed it (deliverPeerState),
+// and is handed an End-of-RIB before them (onEORReceived).
 //
 // If TopologicalGraphTiers fails (unreachable after Stage 1 cycle refusal,
 // guarded defensively here), logs at Error naming the recipients and falls back
@@ -1277,10 +1279,12 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 		peerUpTracker, _ = peer.PeerUpReceipt.(peerUpProcessTracker)
 	}
 	acknowledged := 0
+	handled := true // Every process took the event and answered without an error.
 	for _, proc := range procs {
 		var delivery process.EventDelivery
 		results := make(chan process.EventResult, 1)
 		projected := processStatePeer(peer, proc, state, reason)
+		projected.PeerDownReceipt = nil // The engine's own record, not a plugin's.
 		omit := procOmitInstance(proc, &projected)
 		if omit {
 			projected.NetworkInstance = ""
@@ -1302,6 +1306,7 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 			peerUpTracker.BeginPeerUpDelivery(proc.Name())
 		}
 		if !proc.Deliver(delivery) {
+			handled = false
 			if peerUpTracker != nil {
 				peerUpTracker.EndPeerUpDelivery(proc.Name())
 			}
@@ -1328,6 +1333,7 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 			}
 		}
 		if r.Err != nil {
+			handled = false
 			if !s.IsStopping() {
 				// RFC 4724 Section 4.2
 				endFailedStateRecipient(proc, peerAddr, state, reason, r.Err)
@@ -1344,6 +1350,12 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 			signalPeerUpBarrierInInstance(reactor, peer.NetworkInstance, peerAddr)
 			acknowledged++
 		}
+	}
+
+	// An election uses the routes Ze retains from an ended session only when
+	// every process finished with that end, bgp-gr's marks among them.
+	if state == rpc.SessionStateDown && handled && peer.PeerDownReceipt != nil {
+		peer.PeerDownReceipt.PeerDownHandled()
 	}
 
 	// Release valve. When fewer plugins acknowledged than were expected, no
@@ -1560,8 +1572,15 @@ func onPeerNegotiated(s *pluginserver.Server, encoder *format.JSONEncoder, peer 
 // onEORReceived handles End-of-RIB marker detection.
 // RFC 4724 Section 2: EOR signals completion of initial routing exchange for a family.
 // Called when an incoming UPDATE is detected as an EOR marker.
-// EOR events are delivered sequentially in reverse dependency order, like state events,
-// to enable inter-plugin coordination (e.g., bgp-gr triggers stale route purge).
+//
+// The event joins the queue of each plugin in reverse dependency order, bgp-gr before
+// bgp-rib. Unlike a state event, nobody waits for a plugin to finish with it. The
+// caller is the worker that delivers the events of one session, and an election waits
+// for the workers of all sessions (drainRecoverySources in the reactor). bgp-gr's purge
+// at an End-of-RIB can wait for such an election, so a wait here would close a circle.
+//
+// The worker ends before the end of its session is announced, so each End-of-RIB is
+// in every queue ahead of the end of the session.
 func onEORReceived(s *pluginserver.Server, peer *plugin.PeerInfo, family string) {
 	if s.Context().Err() != nil {
 		return // Server shutting down, skip event delivery
@@ -1598,7 +1617,7 @@ func onEORReceived(s *pluginserver.Server, peer *plugin.PeerInfo, family string)
 		}
 	}
 
-	// Deliver sequentially in dependency order.
+	// Enqueue in dependency order, without a result channel.
 	for _, proc := range procs {
 		omit := procOmitInstance(proc, peer)
 		key := instanceFormatCacheKey(proc.Encoding(), omit)
@@ -1606,14 +1625,7 @@ func onEORReceived(s *pluginserver.Server, peer *plugin.PeerInfo, family string)
 		if !cached {
 			output = string(format.AppendEOR(scratchArr[:0], peerForFormatting(peer, omit), family, proc.Encoding()))
 		}
-		results := make(chan process.EventResult, 1)
-		if !proc.Deliver(process.EventDelivery{Output: output, Result: results}) {
-			continue
-		}
-		r := <-results
-		if r.Err != nil && s.Context().Err() == nil {
-			reportProcessWriteFailure(s.Context(), slog.LevelWarn, "OnEORReceived", r.ProcName, r.Err)
-		}
+		queueEndOfRIB(s, proc, output)
 	}
 
 	// Deliver to CLI monitors lazily.
@@ -1636,6 +1648,29 @@ func onEORReceived(s *pluginserver.Server, peer *plugin.PeerInfo, family string)
 			}
 		}
 	}
+}
+
+// errEndOfRIBUndelivered is the cause logged for an End-of-RIB that a plugin did not
+// take. The queue tells its caller only that the delivery failed, and logs the error
+// itself (Process.deliverBatch).
+var errEndOfRIBUndelivered = errors.New("the plugin did not take the event; its \"event delivery failed\" log line has the reason")
+
+// queueEndOfRIB puts one formatted End-of-RIB in the queue of proc and returns. A
+// delivery that fails later is reported at that moment. A stopping daemon, and a plugin
+// that is being removed or stopped, miss the event on purpose: that reports nothing,
+// and neither does a queue that is already closed.
+func queueEndOfRIB(s *pluginserver.Server, proc *process.Process, output string) {
+	proc.Deliver(process.EventDelivery{Output: output, OnFailure: func() {
+		if s.IsStopping() {
+			return
+		}
+		select {
+		case <-proc.Done():
+			return // Process.Stop closes this before it fails what the queue still holds.
+		default: // The plugin runs and did not take the event.
+		}
+		reportProcessWriteFailure(s.Context(), slog.LevelWarn, "End-of-RIB", proc.Name(), errEndOfRIBUndelivered)
+	}})
 }
 
 const (

@@ -29,7 +29,10 @@ import (
 func TestGRSourceAuxiliaryOutputOwnsOriginalLease(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		for _, operation := range []string{"purge-stale", "release-routes", "expiry"} {
-			for _, mode := range []string{"joined", "not-dispatched", "unknown"} {
+			for _, mode := range []string{"joined", "not-dispatched", "unknown", "session-retired", "retired-without-cause"} {
+				// Only the engine's typed answer proves that the destination's Session
+				// is over. The same words with no cause leave the outcome unknown.
+				unknown := mode == "unknown" || mode == "retired-without-cause"
 				t.Run(strconv.FormatBool(native)+"/"+operation+"/"+mode, func(t *testing.T) {
 					ctx := selectedDispatchContext(t)
 					entered, unblock := make(chan rpc.UpdateRouteInput, 1), make(chan struct{})
@@ -42,8 +45,14 @@ func TestGRSourceAuxiliaryOutputOwnsOriginalLease(t *testing.T) {
 						mu.Unlock()
 						entered <- input
 						<-unblock
-						if mode == "unknown" {
+						switch mode {
+						case "unknown":
 							return nil, errors.New("original auxiliary writer completion is unknown")
+						case "session-retired":
+							return &rpc.UpdateRouteOutput{Failure: rpc.ErrTargetSessionRetired.Error(),
+								FailureCause: rpc.UpdateRouteFailureTargetRetired}, nil
+						case "retired-without-cause":
+							return &rpc.UpdateRouteOutput{Failure: rpc.ErrTargetSessionRetired.Error()}, nil
 						}
 						return &rpc.UpdateRouteOutput{Withdrawn: 1}, nil
 					}
@@ -105,7 +114,7 @@ func TestGRSourceAuxiliaryOutputOwnsOriginalLease(t *testing.T) {
 					once.Do(func() { close(unblock) })
 					result := selectedDispatchAwait(t, ctx, done)
 					joined = true
-					if mode == "unknown" {
+					if unknown {
 						if operation != "expiry" {
 							require.Error(t, result)
 						}

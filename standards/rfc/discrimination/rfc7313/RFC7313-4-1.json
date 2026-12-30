@@ -12,6 +12,17 @@
   },
   {
     "rid": "RFC7313-4-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go::TestRefreshFailsWhenMarkerDoesNotLeave",
+    "unit-sha": "33e4f7cbc64cc8b4",
+    "claim-sha": "6e0b7c730c917e1a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_refresh_offers.go::openRefresh",
+    "producer-sha": "6e309b7ac03764bc",
+    "break": "line 123: \"err != nil\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC7313-4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence",
     "unit-sha": "51e873d42a047197",

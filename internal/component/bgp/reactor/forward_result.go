@@ -235,7 +235,8 @@ func (r forwardResult) outcome() error {
 }
 
 // settle MUST run after the source validation and AIGP dispatch locks are
-// released: the live FSM close callback reenters AIGP bookkeeping. It closes
+// released: the close writes a NOTIFICATION to a client that may not read, and
+// the forwards of every source would wait for it. It closes
 // only captured sessions, never a replacement found through the peer. The
 // notified close intentionally takes normal BGP removal rather than GR retention.
 // Not safe for concurrent use with this fan-out's producers.

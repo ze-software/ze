@@ -51,8 +51,10 @@ const grTimerMargin = 5 * time.Second
 // RFC 4724 Section 4.2: "If the session does not get re-established within the
 // "Restart Time" that the peer advertised previously, the Receiving Speaker MUST
 // delete all the stale routes from the peer that it is retaining."
-// A reconnect does not stop the timer. On a session that is back it is the
-// optional bound of the same section: "To put an upper bound on the amount of
+// A reconnect does not stop the timer. The GR plugin moves its deadline at the
+// return of the session, with a source mark-stale that carries end-of-rib-wait.
+// From then on it is the optional bound of the same section, for a GR plugin that
+// stopped before its own timer ended: "To put an upper bound on the amount of
 // time a router retains the stale routes, an implementation MAY support a
 // (configurable) timer that imposes this upper bound."
 //
@@ -266,7 +268,7 @@ func doRegisterBuiltinCommands() {
 				if err != nil {
 					return statusError, "", err
 				}
-				return statusDone, r.outboundResend(args[0], family), nil
+				return clearOutResult(r.outboundResend(args[0], family))
 			}},
 		{[]string{ownerExcludedResendCommand}, (*RIBManager).ownerExcludedResendCommand},
 		{[]string{boundReplayCommand}, (*RIBManager).boundReplayCommand},
@@ -299,7 +301,11 @@ func doRegisterBuiltinCommands() {
 				if len(args) == 0 {
 					return statusError, "", errBgpRibReleaseRoutesRequiresA
 				}
-				return statusDone, r.releaseRoutes(args[0]), nil
+				result, err := r.releaseRetainedRoutes(args[0])
+				if err != nil {
+					return statusError, result, err
+				}
+				return statusDone, result, nil
 			}},
 		{[]string{"request bgp rib mark-stale"},
 			func(r *RIBManager, _ string, args []string) (string, any, error) {
@@ -804,50 +810,59 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 
 	r.peerMu.RLock()
 	var peersToResend []uint64
-	groupsToResend := make(map[uint64][]replayGroup)
+	familiesToResend := make(map[uint64][]refreshFamily)
 	destinations := make(map[uint64]replayDestination)
 	var ordinaryTargets []localOrdinaryRefreshTarget
 
-	r.ribOut.RangePeers(func(peer uint64) bool {
+	choose := func(peer uint64) {
+		if _, chosen := destinations[peer]; chosen {
+			return
+		}
 		if !r.selectsDestination(sel, peer) {
-			return true
+			return
 		}
 		if !r.peerUp[peer] {
-			return true // Only resend to up peers
+			return // Only resend to up peers
 		}
 		if meta := r.peerMeta[peer]; meta != nil {
 			if meta.refreshOrdinary {
-				return true // Ordinary destinations refresh solely through selectedDispatch below.
+				return // Ordinary destinations refresh solely through selectedDispatch below.
 			}
 			if meta.ribFromDisable {
-				return true // Peers with `rib from disable` are answered by the reactor.
+				return // Peers with `rib from disable` are answered by the reactor.
 			}
 		}
 		address, known := r.peerAddressLocked(peer)
 		if !known {
-			return true
+			return
 		}
-		// The resend is bound to the Session whose Adj-RIB-Out this lock
-		// reads, so it relays a route of a retained source that is down.
+		// The resend is bound to the Session captured here, so it relays a route
+		// of a retained source that is down. Only peers and families are chosen
+		// now: resendFamilyBracketed reads the routes, once the BoRR left.
 		target, captured := r.replayDestinationLocked(peer, address)
 		if !captured {
 			logger().Warn("clear bgp rib out skipped a destination whose captured session names another peer",
 				"peer", address, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
-			return true
+			return
 		}
 		destinations[peer] = target
-		var groups []replayGroup
-		if famStr == "" {
-			groups = r.collectGroupedRibOutRoutes(peer)
-		} else if validFamFilter {
-			groups = r.collectGroupedRibOutRoutesForFamily(peer, filterFam)
+		if !validFamFilter {
+			return
 		}
-		if len(groups) > 0 {
+		if families := r.refreshFamiliesLocked(target, filterFam, 0); len(families) > 0 {
 			peersToResend = append(peersToResend, peer)
-			groupsToResend[peer] = groups
+			familiesToResend[peer] = families
 		}
+	}
+	r.ribOut.RangePeers(func(peer uint64) bool {
+		choose(peer)
 		return true
 	})
+	// A peer from which policy withdrew every route has no row, and it is owed them
+	// once policy permits them again.
+	for session := range r.replayPending.byDest {
+		choose(session.owner)
+	}
 
 	if validFamFilter {
 		for owner, up := range r.peerUp {
@@ -901,11 +916,13 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 
 	resent, refused := 0, 0
 	var postponed []ribevents.PostponedRefresh
+	var failures []*refreshFailure
 	for _, peer := range peersToResend {
-		peerResent, peerRefused, peerPostponed := r.resendFamiliesBracketed(destinations[peer], groupsToResend[peer])
+		peerResent, peerRefused, peerPostponed, peerFailures := r.resendFamiliesBracketed(destinations[peer], familiesToResend[peer])
 		resent += peerResent
 		refused += peerRefused
 		postponed = append(postponed, peerPostponed...)
+		failures = append(failures, peerFailures...)
 	}
 
 	// RFC 7313 Section 4: locally initiated refresh on admitted ordinary
@@ -920,6 +937,9 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 	answer := map[string]any{"resent": resent, "refused": refused, jsonKeyPeers: len(peersToResend) + ordinaryPeers}
 	if len(postponed) != 0 {
 		answer[ribevents.PostponedRefreshesKey] = postponed
+	}
+	if len(failures) != 0 {
+		answer[boundReplayResultFailed] = failures
 	}
 	return answer
 }
@@ -937,61 +957,120 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 // every peer; the engine sends them only to a peer that advertised Enhanced Route
 // Refresh (reactor sendRouteRefresh), since Section 4 applies "only if a BGP
 // speaker has received the "Enhanced Route Refresh Capability" from a peer".
-// A family with no route in the Adj-RIB-Out gets no bracket: there is nothing of
-// it this refresh replays, so nothing for the peer to mark stale against.
+// A family with no route in the Adj-RIB-Out, and none that policy withdrew earlier,
+// gets no bracket: there is nothing of it that this refresh offers.
 //
 // A family whose End-of-RIB is not sent yet is postponed: nothing of it is sent
 // now, its routes count as neither resent nor refused, and the retry worker
-// sends its whole refresh later (postponeRefresh). The other families go on.
-func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []replayGroup) (resent, refused int, postponed []ribevents.PostponedRefresh) {
-	byFamily := make(map[family.Family][]replayGroup)
-	families := make([]family.Family, 0, 2)
-	for i := range groups {
-		fam := groups[i].Family
-		if _, seen := byFamily[fam]; !seen {
-			families = append(families, fam)
-		}
-		byFamily[fam] = append(byFamily[fam], groups[i])
-	}
-	// Sort for a deterministic marker order across runs; map iteration is not.
-	slices.SortFunc(families, func(a, b family.Family) int { return strings.Compare(a.String(), b.String()) })
-
-	for _, fam := range families {
-		famGroups := byFamily[fam]
+// sends its whole refresh later (postponeUnfinished). A family with a route that
+// cannot be sent yet is postponed too: the worker offers that route again and
+// sends the EoRR. A family fails without an EoRR when its BoRR did not leave, or
+// when a route of it was refused, was judged by no filter, or has no export input
+// that can be read. The other families go on.
+func (r *RIBManager) resendFamiliesBracketed(target replayDestination, families []refreshFamily) (resent, refused int, postponed []ribevents.PostponedRefresh, failures []*refreshFailure) {
+	for _, asked := range families {
+		fam := asked.family
 		if why, kept := r.joinPostponedRefresh(target, fam); kept {
 			postponed = append(postponed, ribevents.NewPostponedRefresh(target.peer, fam, why))
 			continue
 		}
-		err := r.sendRefreshMarker(target, peerMarkerBoRR, fam)
-		if errors.Is(err, rpc.ErrEndOfRIBNotSent) {
-			r.postponeRefresh(target, fam, ribevents.RefreshPostponedForEndOfRIB)
-			postponed = append(postponed, ribevents.NewPostponedRefresh(target.peer, fam, ribevents.RefreshPostponedForEndOfRIB))
+		famResent, famRefused, err := r.resendFamilyBracketed(target, asked)
+		resent += famResent
+		refused += famRefused
+		if why, kept := r.postponeUnfinished(target, fam, err); kept {
+			postponed = append(postponed, ribevents.NewPostponedRefresh(target.peer, fam, why))
+			continue
+		}
+		if failure, failed := errors.AsType[*refreshFailure](err); failed {
+			failures = append(failures, failure)
 			continue
 		}
 		if isReplaySessionEnded(err) {
-			logger().Warn("clear bgp rib out stopped before BoRR: its destination session ended", "peer", target.peer,
-				"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
-			for i := range famGroups {
-				refused += len(famGroups[i].Prefixes)
-			}
-			continue
-		}
-		famResent, famRefused := r.resendRoutesWithCursor(target, famGroups)
-		resent += famResent
-		refused += famRefused
-		if err := r.sendRefreshMarker(target, peerMarkerEoRR, fam); isReplaySessionEnded(err) {
-			logger().Warn("clear bgp rib out stopped before EoRR: its destination session ended", "peer", target.peer,
+			logger().Warn("clear bgp rib out stopped: its destination session ended", "peer", target.peer,
 				"session", target.session, "family", fam, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 		}
 	}
-	return resent, refused, postponed
+	return resent, refused, postponed, failures
+}
+
+// resendFamilyBracketed sends the whole refresh of one family. The routes are read
+// once the BoRR is accepted: it marked each route sent before it, so a route
+// missing from an earlier read would be removed by the peer at the EoRR.
+//
+// It offers the routes of the Adj-RIB-Out, and after them those that policy
+// withdrew earlier, as the answer to a ROUTE-REFRESH does (answerRefresh): policy
+// can permit them again.
+//
+// The counts are of the routes read then, and refused includes a route left out
+// because its export input cannot be read. offerWithdrawnRoutes says how a route
+// that policy withdrew counts. When no route could be offered, refused is what the
+// family had to offer when the refresh was asked for, and zero for a family that is
+// postponed.
+func (r *RIBManager) resendFamilyBracketed(target replayDestination, asked refreshFamily) (resent, refused int, err error) {
+	turn, err := r.openRefresh(target, asked.family)
+	if errors.Is(err, rpc.ErrEndOfRIBNotSent) {
+		return 0, 0, err
+	}
+	if errors.Is(err, errRefreshBracketTaken) {
+		return 0, 0, err
+	}
+	if err != nil {
+		return 0, asked.routes, err
+	}
+
+	r.peerMu.RLock()
+	if !r.replayDestinationHeldLocked(target) {
+		r.peerMu.RUnlock()
+		return 0, asked.routes, errReplayDestinationEnded
+	}
+	groups, leftOut := r.collectGroupedRibOutRoutesFiltered(target.owner, asked.family, false)
+	withdrawn := r.collectWithdrawnRoutesLocked(target, asked.family, 0)
+	r.peerMu.RUnlock()
+	defer releasePendingDesired(withdrawn)
+
+	offers := &refreshOffers{turn: turn}
+	resent, refused = r.resendGroupsWithCursor(target, groups, offers)
+	restored, unrestored := r.offerWithdrawnRoutes(context.Background(), target, asked.family, withdrawn, offers)
+	offers.noteLeftOut(leftOut[asked.family])
+	return resent + restored, refused + unrestored + leftOut[asked.family], r.finishRefresh(target, asked.family, offers)
+}
+
+// clearOutResult is the answer of `clear bgp rib out`: an error when a refresh of
+// a family failed, once every destination was served. The counts stay beside it.
+// The error names each failure in its own text, so it wraps none of them.
+func clearOutResult(answer any) (string, any, error) {
+	rows, isObject := answer.(map[string]any)
+	if !isObject {
+		return statusError, nil, errors.New("BUG: clear bgp rib out answered no object")
+	}
+	failures, _ := rows[boundReplayResultFailed].([]*refreshFailure)
+	// refuse-by-default: guards handleCommand -- outboundResend leaves the key out when no family failed
+	if len(failures) == 0 {
+		return statusDone, rows, nil
+	}
+	var why textbuf.Buffer
+	for i, failure := range failures {
+		if i > 0 {
+			why.Byte('\n')
+		}
+		why.Str("- ").Str(failure.Address).Str(" (").Str(failure.Family).Str("): ").Str(failure.Reason).
+			Str("; no EoRR was sent, so the peer keeps the routes it was not sent again until a later refresh succeeds")
+	}
+	var problem textbuf.Buffer
+	problem.Str("clear bgp rib out did not finish the refresh of ").Int(int64(len(failures)))
+	if len(failures) == 1 {
+		problem.Str(" family")
+	} else {
+		problem.Str(" families")
+	}
+	return statusError, rows, opererr.New(problem.String(), why.String(), failures[0].repair())
 }
 
 // sendRoutes sends routes to a peer without the "plugin session ready" signal.
 // Used by RFC 7313 route refresh (BoRR/EoRR). Includes full path attributes.
 // RFC 9494: stale routes carry meta["stale"] so egress filters can suppress or modify.
 //
-// Every command carries meta["replay"], for the reason resendRoutesWithCursor
+// Every command carries meta["replay"], for the reason resendGroupsWithCursor
 // states: the session is UP, so the destination peer's Adj-RIB-Out holds every
 // route being re-sent and withholds each one under RFC 4271 Section 9.2
 // (reactor/adj_rib_out.go). The peer asked for them back, so the request says so.
@@ -1008,30 +1087,25 @@ func (r *RIBManager) resendFamiliesBracketed(target replayDestination, groups []
 // so a refresh answered by the two markers alone withdraws the whole family.
 //
 // Every command is bound to target, the destination Session the caller
-// captured (sendReplay). A route forwarded from a source whose session is
+// captured (sendReplayResult). A route forwarded from a source whose session is
 // down but retained reaches the engine's retained source lease only through a
 // bound request; an unbound one is refused for want of a live source.
-// Returns false when target's Session retired mid-replay so the caller stops
-// before emitting EoRR.
-func (r *RIBManager) sendRoutes(target replayDestination, routes []*Route) bool {
+// It answers what became of the routes, and stops when target's Session retired:
+// the rest of its Adj-RIB-Out went with it. After any other refusal, which
+// offerReplay reports, the independent routes still leave.
+func (r *RIBManager) sendRoutes(target replayDestination, routes []*Route) *refreshOffers {
 	sort.Slice(routes, func(i, j int) bool {
 		return routes[i].MsgID < routes[j].MsgID
 	})
 
+	offers := &refreshOffers{}
 	for _, route := range routes {
-		input := rpc.UpdateRouteInput{Command: formatRouteCommand(route),
-			Meta: replayRequestMeta(route, route.MsgID, route.StaleLevel), SourcePolicyEpoch: route.SourcePolicyEpoch}
-		err := r.sendReplay(context.Background(), target, input)
-		if isReplaySessionEnded(err) {
-			// The Session the refresh asked for has gone: the rest of its
-			// Adj-RIB-Out went with it.
-			logger().Warn("refresh replay stopped: its destination session ended", "peer", target.peer,
-				"session", target.session, "code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
-			return false
+		r.offerRoute(context.Background(), target, route, offers)
+		if offers.ended != nil {
+			break
 		}
-		// updateRouteRequest logs any other refusal; independent route commands still proceed.
 	}
-	return true
+	return offers
 }
 
 // ribSummary returns a compact RIB overview object without per-peer tables.
@@ -1254,6 +1328,8 @@ func (r *RIBManager) grStateRowsLocked(admit func(owner uint64) bool) []map[stri
 // A supplied allowlist prunes other families now, without storing another set.
 // onDown is the explicit GR handoff to the ordinary forwarding DOWN owner;
 // standalone commands instead dispatch their own pruned-family withdrawals.
+// A command that pruned a family answers once the selected workers withdrew or
+// replaced its routes. A refusal then leaves the retention in place.
 func (r *RIBManager) retainRoutes(selectorStr string, families []family.Family, onDown bool) (any, error) {
 	sel := selector.ParseDefault(selectorStr)
 	// Retention is an engine authorization operation. Capture selector matches
@@ -1278,7 +1354,24 @@ func (r *RIBManager) retainRoutes(selectorStr string, families []family.Family, 
 		}
 	}
 	defer r.settleSourceLeases(peers...)
-	defer r.beginAggregatePurge().end()
+	// Only a family list removes routes. The affected workers are captured and
+	// the source rights held before that (purgeStaleRoutes).
+	var receipts []uint64
+	var active []*selectedDestination
+	if len(families) != 0 {
+		for _, peer := range peers {
+			receipts = append(receipts, r.sourceLeases.receiptsForPeer(peer)...)
+		}
+		var err error
+		active, err = r.selectedDispatch.sourceDestinations(receipts)
+		if err != nil {
+			return nil, err
+		}
+	}
+	release := r.sourceLeases.holdSourceOutput(receipts, active)
+	defer release()
+	aggregates := r.beginAggregatePurge()
+	defer aggregates.end()
 	r.peerMu.Lock()
 
 	retained := 0
@@ -1303,25 +1396,58 @@ func (r *RIBManager) retainRoutes(selectorStr string, families []family.Family, 
 		retained++
 	}
 	r.peerMu.Unlock()
-	r.dispatchSentLifecycle(writes) //nolint:errcheck // No caller waits on this answer (a timer, or a command whose answer carries no error); updateRouteRequest logs each refusal
+	r.dispatchSentLifecycle(writes) //nolint:errcheck // The retention stands whatever a neighbor outside the selected dispatch answers; updateRouteRequest logs each refusal
 	r.reconcileBestPathBulk(affected)
 	r.reconcileSourceKeys(sourceKeys)
 
-	return map[string]any{"retained-peers": retained}, nil
+	result := map[string]any{"retained-peers": retained}
+	if len(affected) == 0 {
+		return result, nil
+	}
+	aggregates.end() // The settlement below can wait for a slow peer.
+	for _, peer := range affected {
+		receipts = append(receipts, r.sourceLeases.receiptsForPeer(peer)...)
+	}
+	if err := r.settlePurgedSource(active, receipts, release); err != nil {
+		return result, removalUnsettled(err)
+	}
+	return result, nil
 }
 
-// releaseRoutes clears the retain flag and deletes Adj-RIB-In for matching peers.
+// releaseRetainedRoutes clears the retain flag and deletes Adj-RIB-In for matching peers.
 // RFC 4724: Called when restart timer expires or GR completes.
-// Called by bgp-gr plugin via DispatchCommandArgs("request bgp rib release-routes", []string{peer}).
-func (r *RIBManager) releaseRoutes(selectorStr string) any {
+// An operator runs it; bgp-gr releases one connection (releasePhysicalSourceCommand).
+// It answers once the selected workers withdrew or replaced the routes, and an
+// error says that a neighbor can still hold one.
+func (r *RIBManager) releaseRetainedRoutes(selectorStr string) (any, error) {
 	sel := selector.ParseDefault(selectorStr)
-	r.peerMu.Lock()
-
+	// The affected workers are captured and the source rights held before the
+	// routes go (purgeStaleRoutes).
+	r.peerMu.RLock()
+	var retained []uint64
+	for peer := range r.retainedPeers {
+		if r.selectsPeer(sel, peer) {
+			retained = append(retained, peer)
+		}
+	}
+	r.peerMu.RUnlock()
+	var receipts []uint64
+	for _, peer := range retained {
+		receipts = append(receipts, r.sourceLeases.receiptsForPeer(peer)...)
+	}
+	active, err := r.selectedDispatch.sourceDestinations(receipts)
+	if err != nil {
+		return nil, err
+	}
 	released := 0
 	var purgedPeers []uint64
 	var sourceKeys []affectedPrefix
 	defer func() { r.settleSourceLeases(purgedPeers...) }()
-	defer r.beginAggregatePurge().end()
+	release := r.sourceLeases.holdSourceOutput(receipts, active)
+	defer release()
+	aggregates := r.beginAggregatePurge()
+	defer aggregates.end()
+	r.peerMu.Lock()
 	var writes []sentLifecycleWrite
 	for peer := range r.retainedPeers {
 		if !r.selectsPeer(sel, peer) {
@@ -1343,12 +1469,21 @@ func (r *RIBManager) releaseRoutes(selectorStr string) any {
 		released++
 	}
 	r.peerMu.Unlock()
-	r.dispatchSentLifecycle(writes) //nolint:errcheck // No caller waits on this answer (a timer, or a command whose answer carries no error); updateRouteRequest logs each refusal
+	refused := r.dispatchSentLifecycle(writes)
 
 	r.reconcileBestPathBulk(purgedPeers)
 	r.reconcileSourceKeys(sourceKeys)
 
-	return map[string]any{"released-peers": released}
+	aggregates.end() // The settlement below can wait for a slow peer.
+	for _, peer := range purgedPeers {
+		receipts = append(receipts, r.sourceLeases.receiptsForPeer(peer)...)
+	}
+	refused = errors.Join(refused, r.settlePurgedSource(active, receipts, release))
+	result := map[string]any{"released-peers": released}
+	if refused != nil {
+		return result, removalUnsettled(refused)
+	}
+	return result, nil
 }
 
 // markStaleCommand handles "request bgp rib mark-stale <peer> <restart-time> [level [family]]".

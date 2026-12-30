@@ -475,8 +475,9 @@ TCP rail starts, including for a pending incoming candidate. The settings getter
 copies the shared settings under the Peer lock. The plugin getter reads the
 injector once and derives both the declaration index and the capabilities encoded
 in OPEN from that read. It records raw declarations before applying the runtime
-GR restart bits, so expiration of the restart window does not look like a
-configuration change.
+GR restart bits, so the end of the restart window, or of the Restart State bit
+at the peer's first Established session, does not look like a configuration
+change.
 <!-- source: internal/component/bgp/reactor/peer_session_factory.go -- newSession -->
 <!-- source: internal/component/bgp/reactor/peer.go -- settingsSnapshot, pluginCapabilitySnapshot -->
 
@@ -871,16 +872,36 @@ deadline expires with at least one peer held, or `max-delay` expires. The
 reactor logs the condition it released on, and `show bgp update-delay`
 reports it.
 
-The expected set is recorded BY IDENTITY when the hold is armed: the peers
-`StartPeers` had in hand. A dynamic-group member reaches this same FSM
+The hold records the neighbors of the start by address and port when it is
+armed: the configured peers `StartPeers` had in hand. One that a `shutdown`
+container keeps down, its own or that of its group, is left out, because it can
+send nothing. When only such neighbors are configured, and no dynamic group that
+can have members, nothing is armed. A dynamic-group member reaches this same FSM
 callback through `createDynamicPeer`, so it is HELD like any other peer
 and is never COUNTED, because a count taken over the configured peers
 would otherwise be satisfied by an inbound dynamic session. If an undecodable
 family held peer startup, the first accepted repair arms the hold for every
-configured static neighbour, including those still waiting. When a later
-repair replaces one of those peers, the replacement owes its End-of-RIB for
-that neighbour. The original deadlines continue to apply.
-<!-- source: internal/component/bgp/reactor/update_delay.go -- replaceExpected -->
+configured static neighbor, including those still waiting.
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- awaitedPeers, instanceDeferrals -->
+
+The hold waits for the neighbors of the start that are still configured. The
+deadlines of the start never move.
+
+| A reload | The hold |
+|----------|----------|
+| Replaces a peer, because its settings changed | Waits for the new peer object, from the moment it is added (`adopt`) |
+| Removes a neighbor, or adds `shutdown` to it | Stops waiting for it when the reload is accepted (`settleExpected`), and ends as converged when nobody else is left to wait for |
+| Adds the neighbor again, or removes its `shutdown` | Waits for it again |
+| Adds a neighbor that the start did not have | Does not wait for it |
+| Is refused | Changes nothing |
+
+`CompleteExportReconcileTx` is the one end that every reload reaches, so it calls
+`settleStartupHolds`. A removal alone settles nothing: the peer that replaces a
+removed one is added after it. `delete bgp peer` is no reload, so the next
+accepted reload or a deadline ends that wait.
+<!-- source: internal/component/bgp/reactor/update_delay.go -- adopt, settleExpected -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- CompleteExportReconcileTx -->
+<!-- test: internal/component/bgp/reactor/startup_hold_reload_test.go TestRemovedPeerLeavesTheHold, TestReplacedPeerIsStillAwaited, TestRefusedReloadKeepsTheHold, TestNeighborKeptDownIsNotAwaited, TestNeighborShutDownByAReloadLeavesTheHold -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestAcceptedCorrectionStartsOnlyRepairedPeers -->
 
 "Finishes its initial routing update" means the peer's End-of-RIB marker
@@ -897,12 +918,11 @@ finished" rather than "has been Established".
 
 The hold itself defers the initial routing update and the End-of-RIB
 marker that closes it. Best-path selection is deferred beside it: when
-`max-delay` is above zero, `bgp-rib` holds selection for each address
-family until every peer it waits for has sent its End-of-RIB for that
-family, or until `max-delay` expires (RFC 4724 Section 4.1). The two run
+the reactor tells it a bound above zero, `bgp-rib` holds selection for each
+address family until every peer it waits for has sent its End-of-RIB for that
+family, or until that bound expires (RFC 4724 Section 4.1). The two run
 separately, each with its own timer.
-<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral, evaluateReleasesLocked, reselectDeferredFamily -->
-<!-- source: internal/component/bgp/plugins/rib/config_tx.go -- installConfig -->
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- deferSelection, selectionDeferral, evaluateReleasesLocked, reselectDeferredFamily -->
 
 Nothing else on the outbound path changes, and that is the design. Step
 8 above already closed the initial-sync gate, so a held peer keeps the
@@ -913,10 +933,45 @@ the initial routing update has not completed. RFC 4724 Section 4.1
 requires the marker once that update completes, so a marker sent from
 under the hold would claim a completion that had not happened.
 
-An absent `max-delay`, or `max-delay 0`, arms nothing and leaves this
-sequence exactly as it reads above.
+Each network instance has a hold of its own, with its own peers and its own
+`max-delay` (`updateDelayOf`). A marker, or a lost session, of a peer in one
+instance says nothing about another one. `show network instance <name> bgp
+update-delay` reports the hold of one instance.
+
+The reactor decides the bound of every instance once for each start of BGP, after
+every plugin declared its capabilities and before the first peer starts
+(`deferAtStart`):
+
+| `max-delay` of the instance | First start | Restarting start |
+|-----------------------------|-------------|------------------|
+| Not written | No hold | 120 seconds, when a peer or a dynamic group of the instance has graceful restart and no `shutdown`. No hold otherwise |
+| `0` | No hold | No hold |
+| A value above zero | That value | That value |
+
+A start is a restarting one when BGP ran with graceful restart on this database
+before (`RestartingStart`). With no hold, this sequence is exactly as it reads
+above.
+
+On a restarting start, `establish-wait` does not run in an instance with graceful
+restart. RFC 4724 Section 4.1 lets only the End-of-RIB markers or the timer end
+the wait of a Restarting Speaker, and `bgp-rib` selects at those two alone. An
+End-of-RIB sent earlier would make the helpers drop routes Ze has not selected
+yet.
+<!-- test: internal/component/bgp/reactor/startup_hold_reload_test.go TestRestartingStartHasNoEstablishWait -->
+
+The reactor then sends the bounds of all instances in one
+`bgp:deferral-bound` event, and `bgp-rib` arms its own deferral on that event. A
+reload decides nothing, so it arms nothing, and an instance that the start did
+not know has no hold. The hold of an instance stays under its name when a reload
+removes the instance or gives it another table. An instance that comes back goes
+on with what is left of that hold, for the neighbors of the start that came back
+with it.
+<!-- test: internal/component/bgp/reactor/startup_hold_reload_test.go TestInstanceAddedAgainKeepsTheRestOfItsHold, TestNewInstanceDefersNothing -->
 
 <!-- source: internal/component/bgp/reactor/update_delay.go — updateDelayHold, Peer.startInitialRoutes -->
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- DeferralBound, deferAtStart, updateDelayOf -->
+<!-- source: internal/component/bgp/retainedroutes/start.go -- DefaultMaxDelay -->
+<!-- test: internal/component/bgp/reactor/deferral_bound_test.go TestReactorPublishesDeferralBoundBeforePeersStart, TestInstanceHoldUsesItsOwnMaxDelay, TestUpdateDelayHoldArmsOnDefaultBound -->
 
 **On transition *out of* `StateEstablished`:** the FSM callback runs the
 leave arm (`leaveSession`, `peer_session_end.go`) on whichever goroutine drains
@@ -1010,7 +1065,7 @@ receiver sends Cease / Out of Resources.
 | Prefix teardown, family mode `never` (the default) | No delay, because there is no next attempt. The peer enters `PeerStateIdleHold`, raises a `doctor-bgp-prefix-hold` warning, refuses each inbound connection with Cease / Connection Rejected (RFC 4486 Section 4, `refuseHeldInbound`, which the administrative hold shares) and waits for the peer context to end. Only an operator recreating the peer brings it back. |
 | Prefix teardown, family mode `timer` (`idle-timeout > 0`) | Separate backoff: `PrefixIdleTimeout * 2^(teardownCount-1)`, capped at 1 hour. `prefixTeardownCount` capped at 60 to prevent `time.Duration` overflow. Per RFC 4486. |
 | Prefix teardown, family mode `backoff` | The normal exponential backoff of the first row. This is the explicit opt-in, and it was the accidental behavior of every zero `idle-timeout` until 2026-08-03. |
-| Inbound connection arrives during backoff | Reset `delay` to `reconnectMin` and continue immediately. `inboundNotify` is a buffered channel (size 1) signaled by `setInboundConnection`. |
+| Inbound connection arrives during backoff | Reset `delay` to `reconnectMin` and continue immediately. `inboundNotify` is a buffered channel (size 1) signaled by `setInboundConnection`. The signal leaves with its connection (`takeInboundConnection`), so a connection that failed ends no later backoff. |
 
 <!-- source: internal/component/bgp/reactor/peer_run.go — run backoff arms, cycleStayedEstablished -->
 <!-- source: internal/component/bgp/reactor/peer_stats.go — setEstablishedNow, EstablishedAt -->

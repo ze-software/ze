@@ -34,7 +34,7 @@ var errRawOwnership = errors.New("raw diagnostic bytes sent; session retired bec
 // errAdjOutPolicy refuses received replay or recovery work whose original
 // import-policy admission is absent or superseded. It is an error, never a
 // silent no-op, so the caller keeps the work owed instead of counting it sent.
-var errAdjOutPolicy = errors.New("outbound path was admitted under an import policy that is no longer current")
+var errAdjOutPolicy = routeSourceEnded("outbound path was admitted under an import policy that is no longer current")
 
 // adjOutWrite borrows one UPDATE's provenance. The pooled maps are bounded by
 // native paths in one extended message and cleared before release. They are not
@@ -63,6 +63,7 @@ type adjOutWrite struct {
 	movers          map[adjOutKey]adjOutPath
 	refused         map[adjOutKey]struct{}
 	expectedSkipped map[adjOutKey]struct{}
+	sourceEnded     map[adjOutKey]struct{} // Held keys whose source can no longer send them.
 	announces       map[adjOutKey]adjOutPath
 	contested       map[adjOutKey]struct{}
 	directHeldBack  map[adjOutKey]selectedOutput
@@ -102,6 +103,7 @@ var adjOutWritePool = sync.Pool{New: func() any {
 		movers:          make(map[adjOutKey]adjOutPath),
 		refused:         make(map[adjOutKey]struct{}),
 		expectedSkipped: make(map[adjOutKey]struct{}),
+		sourceEnded:     make(map[adjOutKey]struct{}),
 		announces:       make(map[adjOutKey]adjOutPath),
 		contested:       make(map[adjOutKey]struct{}),
 		directHeldBack:  make(map[adjOutKey]selectedOutput),
@@ -153,11 +155,8 @@ func (s *Session) beginAdjOut(raw bool) (*adjOutWrite, error) {
 			if err := item.bound.current(item.peer, s); err != nil {
 				return nil, err
 			}
-		} else if item.authority == adjOutForwarded && !item.replayRestore && !forwardSourceCurrent(item.receivedPeer, item.receivedGeneration) {
-			// Transactional replayRestore writes verify either a live source or
-			// an active GR retention lease under writeMu immediately before
-			// entering writeRawUpdateBody (handleReplayCommit).
-			return nil, errAdjOutProvenance
+		} else if err := forwardedSourceEnded(item); err != nil {
+			return nil, err
 		}
 		if item.authority == adjOutInitial {
 			if err := s.checkInitialWrite(item); err != nil {
@@ -213,9 +212,16 @@ func (s *Session) beginAdjOut(raw bool) (*adjOutWrite, error) {
 }
 
 // forwardedSourceEnded refuses an item that carries a live source's route once
-// that source's session has ended. A retained write and a replay restore are
-// authorized without a live source, so they pass. It takes no lock: the caller
-// holds the destination's writeMu and adjOut.mu.
+// that source's session has ended. These are authorized without a live source,
+// so they pass:
+//   - a retained write;
+//   - a replay restore, whose source or retention lease handleReplayCommit
+//     checked under this writeMu hold;
+//   - the source removals of an elected retained route (retainedSource), whose
+//     parent the round's write token covers under this writeMu hold
+//     (recoveryAdmission.covers).
+//
+// It takes no lock: the caller holds the destination's writeMu.
 func forwardedSourceEnded(item *fwdItem) error {
 	if item == nil {
 		return nil
@@ -234,6 +240,9 @@ func forwardedSourceEnded(item *fwdItem) error {
 		return nil
 	}
 	if item.replayRestore {
+		return nil
+	}
+	if item.retainedSource {
 		return nil
 	}
 	if !forwardSourceCurrent(item.receivedPeer, item.receivedGeneration) {
@@ -375,14 +384,28 @@ func (w *adjOutWrite) key(fam family.Family, raw []byte, withdraw bool) (adjOutK
 // recoverySpares reports whether the owed record of an ADD-PATH identifier's
 // prefix spares owner's path (adjOutOwed.spares): a recovery is owed per
 // prefix, identifier zero (oweDeparture). With no record nothing is spared.
-func (w *adjOutWrite) recoverySpares(key adjOutKey, owner adjOutPath) bool {
+// demotion is a limited election's withdrawal of a path that its plan judged.
+// It spares a path of a source the round excluded only while that path's
+// session is up or its end is still being delivered: the RIB did not rank the
+// path then. Once the end was delivered, the plan has decided the path
+// (recoveryAdmission.judgeEndedPath).
+func (w *adjOutWrite) recoverySpares(key adjOutKey, owner adjOutPath, demotion bool) bool {
 	prefix := key
 	prefix.path.received = 0
 	record := w.table.owed[prefix]
 	if record == nil {
 		return false
 	}
-	return record.spares(owner)
+	if !record.spares(owner) {
+		return false
+	}
+	if !demotion {
+		return true
+	}
+	if adjOutOwnerSessionCurrent(owner) {
+		return true
+	}
+	return sourceReceipts.receiptOpen(owner.sourceReceipt)
 }
 
 func adjOutSameOwner(a, b adjOutPath) bool {
@@ -419,7 +442,7 @@ func isDirectOriginWrite(item *fwdItem) bool {
 
 // isBoundExpected reports whether this write is an adjOutExpected write bound
 // to a captured destination owner and session. Only bound Expected
-// announcements surface overtaken/absent/owed skips as UpdateRouteOutput warnings.
+// announcements answer for the keys left alone (keysLeftAlone).
 func (w *adjOutWrite) isBoundExpected() bool {
 	item := w.session.sentForward
 	return item != nil && item.authority == adjOutExpected &&
@@ -505,6 +528,9 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		if !withdraw && item.authority != adjOutExpected && item.authority != adjOutUnspecified {
 			if !sourcePolicyCurrent(owner.source, owner.policyEpoch) {
 				if item.authority == adjOutForwarded {
+					if item.replayRestore {
+						w.sourceEnded[key] = struct{}{}
+					}
 					return false, nil
 				}
 				return false, errAdjOutPolicy
@@ -534,11 +560,14 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 				if item.replayRestore {
 					break
 				}
-				if w.offersRetained(owner) {
+				if w.offersRetained(key, owner) {
 					if w.leavesRetained(key, entry, owner) {
 						return false, nil
 					}
 					break
+				}
+				if newerSessionHolds(key, entry, owner) {
+					return false, nil
 				}
 				if w.oweAnnouncement(fam, key, entry, owner, raw) {
 					return false, nil
@@ -645,6 +674,9 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 			// fenced, and a local owner has no import policy.
 			if !withdraw {
 				if !sentOwnerCurrent(owner, window, item.sourcePolicyEpoch) {
+					if w.isBoundExpected() {
+						w.sourceEnded[key] = struct{}{}
+					}
 					return false, nil
 				}
 				if owner.source != nil {
@@ -703,7 +735,7 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 					return false, nil
 				}
 			}
-			if key.addPath && w.recoverySpares(key, entry.owner) {
+			if key.addPath && w.recoverySpares(key, entry.owner, item.pathsLimitDemotion) {
 				// RFC 4724 Section 4.2: nor is a newer session's path
 				// that ended under graceful restart, which no departure
 				// the record carries covers.
@@ -1104,20 +1136,53 @@ func (w *adjOutWrite) oweAnnouncement(fam family.Family, key adjOutKey, entry *a
 
 // offersRetained reports whether this write is the offer, by a policy reload or
 // an interface re-advertisement, of a route whose source session ended and which
-// the replaying process retains (relayRetainedRun). A recovery election ranks
-// routes of live sessions only (unsendableSurvivor), so owing such an offer to
-// it would lose the route. leavesRetained decides instead.
-func (w *adjOutWrite) offersRetained(owner adjOutPath) bool {
+// the replaying process retains (relayRetainedRun), and which no election can
+// decide. leavesRetained decides it instead. Every other retained offer goes to
+// the election as a live one does (oweAnnouncement).
+func (w *adjOutWrite) offersRetained(key adjOutKey, owner adjOutPath) bool {
 	switch w.session.sentForward.relay {
 	case fwdRelayPolicyReload, fwdRelayReadvertise:
-		return !forwardSourceCurrent(owner.source, owner.generation)
+		if forwardSourceCurrent(owner.source, owner.generation) {
+			return false
+		}
+		return !w.electsRetained(key, owner)
 	case fwdRelayNone, fwdRelayStored, fwdRelayValidation:
 		return false
 	}
 	return false
 }
 
-// leavesRetained reports whether a retained route such a pass offers is
+// electsRetained reports whether an election can decide a retained offer: the
+// process that answers elections receives the source, and the end of the source's
+// session was delivered. Before that delivery an election passes over the route.
+func (w *adjOutWrite) electsRetained(key adjOutKey, owner adjOutPath) bool {
+	if key.addPath {
+		return false // Every path reaches an ADD-PATH destination.
+	}
+	if !w.recoveryOwedFor(owner.source) {
+		return false
+	}
+	return !sourceReceipts.receiptOpen(owner.sourceReceipt)
+}
+
+// newerSessionHolds reports whether the key's entry is the same path from a
+// newer session of owner's source. A retained offer of the older session must
+// not take its place. Ownership equality ignores the session, so
+// oweAnnouncement sees no contest between the two.
+func newerSessionHolds(key adjOutKey, entry *adjRIBOutRoute, owner adjOutPath) bool {
+	if key.addPath {
+		return false
+	}
+	if entry == nil {
+		return false
+	}
+	if entry.owner.generation <= owner.generation {
+		return false
+	}
+	return adjOutSameOwner(entry.owner, owner)
+}
+
+// leavesRetained reports whether a retained route that offersRetained names is
 // left unsent because the key has another holder: an owed record, whose election
 // answers it, another source's route, or a route of the same source's newer
 // session. With none of them no other candidate is on its way, or its own offer
@@ -1201,6 +1266,7 @@ func (w *adjOutWrite) clearStaged() {
 	clear(w.movers)
 	clear(w.refused)
 	clear(w.expectedSkipped)
+	clear(w.sourceEnded)
 	clear(w.announces)
 	clear(w.contested)
 	clear(w.directHeldBack)
@@ -1232,6 +1298,14 @@ func (w *adjOutWrite) applyStaged() {
 			item.expectedSkipped += len(w.expectedSkipped)
 			if item.bound != nil && item.bound.request != nil {
 				item.bound.request.expectedSkipped.Store(true)
+			}
+		}
+	}
+	if len(w.sourceEnded) != 0 {
+		if item := w.session.sentForward; item != nil {
+			item.sourceEnded += len(w.sourceEnded)
+			if item.bound != nil && item.bound.request != nil {
+				item.bound.request.sourceEnded.Store(true)
 			}
 		}
 	}

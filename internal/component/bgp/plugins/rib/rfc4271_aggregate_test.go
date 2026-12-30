@@ -183,7 +183,7 @@ func insertSelectedRoute(t *testing.T, r *RIBManager, owner uint64, peerAddr net
 	nlri := store.PrefixToNLRIInto(pfx, nlriBuf[:])
 	pr.Insert(fam, attrs, nlri)
 	if change, ok := r.checkBestPathChange(fam, nlri, false, nil); ok {
-		publishBestChanges([]bestChangeEntry{change}, fam)
+		r.publishBestChanges([]bestChangeEntry{change}, fam)
 	}
 }
 
@@ -197,7 +197,7 @@ func withdrawSelectedRoute(t *testing.T, r *RIBManager, owner uint64, fam family
 	nlri := store.PrefixToNLRIInto(pfx, nlriBuf[:])
 	pr.Withdraw(fam, nlri)
 	if change, ok := r.checkBestPathChange(fam, nlri, false, nil); ok {
-		publishBestChanges([]bestChangeEntry{change}, fam)
+		r.publishBestChanges([]bestChangeEntry{change}, fam)
 	}
 }
 

@@ -39,6 +39,9 @@ type sessionClose struct {
 	// negotiatedOnly says the session ended before it came up
 	// (endNegotiatedSession). Plugins receive it as plugin.PeerInfo.NegotiatedOnly.
 	negotiatedOnly bool
+	// receipt is the ended session's source receipt, nil when it had none. The
+	// down event carries it to deliverPeerState (plugin.PeerInfo.PeerDownReceipt).
+	receipt *liveSourceReceipt
 }
 
 // closeCause returns the first close reason recorded on session

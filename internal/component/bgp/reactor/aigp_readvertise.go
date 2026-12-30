@@ -94,9 +94,17 @@ type aigpReplayTicket struct {
 	outcome aigpOutcome
 }
 
-// dispatch serializes receive invalidation and replay enqueueing. mu protects
-// only retained generations and write receipts; it never enters the reactor,
-// RIB or session write locks.
+// dispatch puts the forwards, elections and metric replays of all sources in one
+// order. Its holder runs the export filters of every destination, and a filter
+// may answer late, so the receive path and the end of a session MUST NOT take
+// it: each neighbor would then wait for the slow filter of one client.
+//
+// mu protects only retained generations and write receipts; it never enters the
+// reactor, RIB or session write locks, and no filter runs under it. It alone
+// guards the removal of a received route, which can therefore happen while a
+// replay of that route is in its export policy. The replay is then queued after
+// the removal, and the destination's worker drops it (currentAIGPAdvertisement).
+// A write that ends after the removal records no recipient (commitAIGPWrites).
 // State is bounded by live received paths, and per recipient by the keys
 // written to it: an advertisement, or a cost-withheld withdrawal that may
 // never have reached the wire.
@@ -178,7 +186,8 @@ func (s *aigpState) removeLocked(key aigpSourceKey) {
 }
 
 // invalidateAIGPReceived runs before import policy, so a rejected replacement
-// cannot leave its previous generation available to metric replay.
+// cannot leave its previous generation available to metric replay. It runs on the
+// source's read goroutine and MUST NOT wait for an export filter (aigpState).
 func (r *Reactor) invalidateAIGPReceived(peer netip.Addr, wu *wireu.WireUpdate) {
 	original, err := aigpOriginalSource(peer, wu)
 	if err != nil {
@@ -194,8 +203,6 @@ func (r *Reactor) invalidateAIGPReceived(peer netip.Addr, wu *wireu.WireUpdate) 
 	}
 	identity := aigpIdentity(&original)
 	s := &r.aigp
-	s.dispatch.Lock()
-	defer s.dispatch.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.routes) == 0 {
@@ -396,10 +403,12 @@ func (s *Session) commitAIGPWrites(ok bool) {
 	s.aigpPending = s.aigpPending[:0]
 }
 
+// forgetAIGPPeer removes what the ended session received and what it was sent. It
+// runs in the FSM leave arm, after the FSM left Established, so a write of this
+// session that commits later records nothing. It MUST NOT wait for an export
+// filter (aigpState).
 func (r *Reactor) forgetAIGPPeer(peer *Peer, session *Session) {
 	s := &r.aigp
-	s.dispatch.Lock()
-	defer s.dispatch.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for key := range s.routes {
@@ -427,6 +436,10 @@ func (r *Reactor) forgetAIGPPeer(peer *Peer, session *Session) {
 	}
 }
 
+// currentAIGPAdvertisement reports whether ad still describes what its recipient
+// holds and its received route is still retained. The answer can expire at once,
+// so a replay asks before its policy runs and the worker asks again before the
+// write.
 func (r *Reactor) currentAIGPAdvertisement(ad *aigpAdvertisement) bool {
 	r.aigp.mu.Lock()
 	defer r.aigp.mu.Unlock()
@@ -483,7 +496,13 @@ func (r *Reactor) replayAIGP(ad *aigpAdvertisement, revision uint64) {
 	adapter := &reactorAPIAdapter{r: r}
 	src, sourceErr := aigpOriginalSource(ad.route.key.peer, ad.route.wire)
 	if sourceErr != nil {
-		reportAIGPOriginalSourceFailure(ad.route.key.peer, sourceErr)
+		// A pass can wait in one recipient's export filter while the source of a
+		// later record ends. Its receipt goes after its routes (forgetAIGPPeer,
+		// then closeSourceReceipt), so only a route still retained lost facts that
+		// it needs.
+		if r.currentAIGPAdvertisement(ad) {
+			reportAIGPOriginalSourceFailure(ad.route.key.peer, sourceErr)
+		}
 		return
 	}
 	if ad.key.peer.currentSession() != ad.session {

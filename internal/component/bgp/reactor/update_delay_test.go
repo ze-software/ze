@@ -42,6 +42,8 @@ package reactor
 
 import (
 	"context"
+	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -70,6 +72,17 @@ func updateDelayClock() *sim.FakeClock {
 	return sim.NewFakeClock(time.Date(2026, 9, 8, 12, 0, 0, 0, time.UTC))
 }
 
+// updateDelayPeers counts the neighbors these tests built.
+var updateDelayPeers atomic.Uint32
+
+// newUpdateDelayPeer is a peer with an address of its own, as two neighbors of
+// one configuration have. The hold knows a neighbor by it.
+func newUpdateDelayPeer() *Peer {
+	n := updateDelayPeers.Add(1)
+	address := netip.AddrFrom4([4]byte{198, 18, byte(n >> 8), byte(n)})
+	return NewPeer(NewPeerSettings(address, 65000, 65001, 0x01010101))
+}
+
 // updateDelayTestPeer builds a peer attached to r and already published as
 // Established, which is the state the FSM callback calls startInitialRoutes in.
 // Its session's initial-sync gate is closed and the End-of-RIB owed before the
@@ -79,7 +92,7 @@ func updateDelayClock() *sim.FakeClock {
 // from the End-of-RIB wait: a peer that advertised no Graceful Restart
 // capability has promised no marker.
 func updateDelayTestPeer(r *Reactor) *Peer {
-	p := newTestPeer()
+	p := newUpdateDelayPeer()
 	p.reactor = r
 	p.setTestInitialSync(1, true)
 	p.setState(PeerStateEstablished)
@@ -89,7 +102,7 @@ func updateDelayTestPeer(r *Reactor) *Peer {
 // updateDelayGRPeer is a peer that DID negotiate Graceful Restart over families
 // address families, so the hold waits for that many End-of-RIB markers from it.
 func updateDelayGRPeer(r *Reactor, families int) *Peer {
-	p := newTestPeer()
+	p := newUpdateDelayPeer()
 	p.reactor = r
 	negotiated := make(map[family.Family]bool, families)
 	for i := range families {

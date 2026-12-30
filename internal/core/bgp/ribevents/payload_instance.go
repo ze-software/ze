@@ -11,6 +11,7 @@ var (
 	_ events.InstancePayload = (*FlowSpecChange)(nil)
 	_ events.InstancePayload = (*SelectionDeferredEvent)(nil)
 	_ events.InstancePayload = (*SelectionCompleteEvent)(nil)
+	_ events.InstancePayload = (*FamilySelectionCompleteEvent)(nil)
 )
 
 // EventNetworkInstance names the instance whose best paths changed.
@@ -31,6 +32,15 @@ func (c *FlowSpecChange) EventNetworkInstance() (instance string, confined bool)
 
 // EventNetworkInstance names the instance that defers its route selection.
 func (e *SelectionDeferredEvent) EventNetworkInstance() (instance string, confined bool) {
+	if e == nil {
+		return "", true
+	}
+	return e.NetworkInstance, true
+}
+
+// EventNetworkInstance names the instance whose family finished its route
+// selection.
+func (e *FamilySelectionCompleteEvent) EventNetworkInstance() (instance string, confined bool) {
 	if e == nil {
 		return "", true
 	}

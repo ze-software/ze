@@ -20,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -37,7 +38,7 @@ const (
 	// vpnLocRIBInstance distinguishes imported L3VPN PE routes in Loc-RIB from
 	// local VRF BGP routes (bgpLocRIBInstance), aggregates (+1), and labeled
 	// unicast (+2). Never re-exported back into VPNv4/VPNv6.
-	vpnLocRIBInstance uint32 = bgpLocRIBInstance + 3
+	vpnLocRIBInstance = ribevents.LocRIBInstanceVPNImport
 
 	// vpnImportedOwnerMask marks a synthetic storeOwner in RIBManager encoding
 	// the origin VRF table ID (same-PE RFC 4364 Section 4.3.6) or DefaultTableID
@@ -132,14 +133,16 @@ var l3vpnPluginControllers sync.Map
 var l3vpnManagerRegistry sync.Map
 
 type l3vpnManagerState struct {
-	mgr      *RIBManager
+	mgr *RIBManager
+
+	// allowCE is the CE Route Target policy of the VRF, nil when it has none.
+	allowCE atomic.Pointer[[]attribute.ExtendedCommunity]
+
+	// mu guards the fields below: a config reload rewrites them on a live manager.
+	mu       sync.Mutex
 	ctrl     *l3vpnPEController
 	instance string
 	tableID  uint32
-
-	allowCE atomic.Pointer[[]attribute.ExtendedCommunity]
-
-	mu       sync.Mutex
 	imported *vpnImportStore
 }
 
@@ -920,9 +923,8 @@ func (r *RIBManager) ceRouteTargetsAllowed(entry storage.RouteEntry) bool {
 	if !ok {
 		return true
 	}
-	if st.instance == "" {
-		return true
-	}
+	// Best-path selection runs beside a config reload, so it reads the policy alone:
+	// st.mu guards instance, and the default instance never has a policy.
 	allowPtr := st.allowCE.Load()
 	if allowPtr == nil {
 		return true

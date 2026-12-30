@@ -226,7 +226,7 @@ func replayPendingOfferMeta(route *Route, denialReceipt string, denialCut uint64
 		bgptypes.ReplayCutMeta:           cutBuf.Uint(denialCut).String(),
 	}
 	if staleLevel > 0 {
-		meta["stale"] = staleLevel
+		meta[metaKeyStale] = staleLevel
 		meta[bgptypes.ReplayStaleLevelMeta] = staleLevel
 	}
 	stampPrePolicyRequestMeta(meta, route)
@@ -839,42 +839,98 @@ func (p *pendingDesiredEntry) configuredRefreshEligible() bool {
 	return (p.configStatic || !p.selected) && p.localOrigin
 }
 
-// collectPendingDesiredLocked returns cloned snapshots of eligible pending
-// desired entries for (destOwner, destSession) and optional filterFam (zero =
-// all families). When configuredOnly is true, returns only configured-phase
-// local entries (config-static or direct non-selected local origin). The caller
-// MUST hold peerMu and MUST call release() on every returned entry after use.
-func (r *RIBManager) collectPendingDesiredLocked(destOwner, destSession uint64, filterFam family.Family, configuredOnly bool) []*pendingDesiredEntry {
-	if r.replayPending.count == 0 {
-		return nil
-	}
-	fams := r.replayPending.byDest[replayDestSession{owner: destOwner, session: destSession}]
-	if len(fams) == 0 {
-		return nil
-	}
-	hasFilter := filterFam != (family.Family{})
-	var out []*pendingDesiredEntry
-	for fam, entries := range fams {
-		if hasFilter && fam != filterFam {
+// eachPendingDesiredLocked calls fn for each entry of dest in filterFam (zero =
+// every family) whose source still desires the export. fn MUST NOT keep the entry
+// or change the store. Caller MUST hold peerMu.
+func (r *RIBManager) eachPendingDesiredLocked(dest replayDestSession, filterFam family.Family, fn func(*pendingDesiredEntry)) {
+	everyFam := filterFam == (family.Family{})
+	for fam, entries := range r.replayPending.byDest[dest] {
+		if !everyFam && fam != filterFam {
 			continue
 		}
 		for _, entry := range entries {
-			if entry.denialReceipt == "" {
-				continue
+			if r.entryEligibleForPendingLocked(fam, entry.key, entry.asRibOutEntry()) {
+				fn(entry)
 			}
-			if configuredOnly {
-				if !entry.configuredRefreshEligible() {
-					continue
-				}
-			}
-			asRibOut := entry.asRibOutEntry()
-			if !r.entryEligibleForPendingLocked(fam, entry.key, asRibOut) {
-				continue
-			}
-			out = append(out, entry.clone())
 		}
 	}
+}
+
+// collectConfiguredPendingLocked returns snapshots of the configured-phase local
+// entries of fam for (destOwner, destSession), config-static or direct
+// non-selected local origin, that hold a denial receipt. Caller MUST hold peerMu
+// and MUST call release() on every returned entry after use.
+func (r *RIBManager) collectConfiguredPendingLocked(destOwner, destSession uint64, fam family.Family) []*pendingDesiredEntry {
+	var out []*pendingDesiredEntry
+	r.eachPendingDesiredLocked(replayDestSession{owner: destOwner, session: destSession}, fam, func(entry *pendingDesiredEntry) {
+		if entry.denialReceipt == "" {
+			return
+		}
+		if entry.configuredRefreshEligible() {
+			out = append(out, entry.clone())
+		}
+	})
 	return out
+}
+
+// eachWithdrawnRouteLocked calls fn for each route that policy withdrew on
+// target's session and that a refresh of filterFam (zero = every family) offers
+// again. A route of excludedSource is left out, and zero excludes none. An
+// uncaptured target has no session to hold one. fn has the limits of
+// eachPendingDesiredLocked. Caller MUST hold peerMu.
+//
+// An entry with no denial receipt was withdrawn by a replay that had no
+// transaction, and executeReplayTransition renews it.
+func (r *RIBManager) eachWithdrawnRouteLocked(target replayDestination, filterFam family.Family, excludedSource uint64, fn func(*pendingDesiredEntry)) {
+	if target.session == 0 {
+		return
+	}
+	r.eachPendingDesiredLocked(replayDestSession{owner: target.owner, session: target.session}, filterFam, func(entry *pendingDesiredEntry) {
+		if excludedSource != 0 && entry.sourceOwner == excludedSource {
+			return
+		}
+		fn(entry)
+	})
+}
+
+// collectWithdrawnRoutesLocked returns snapshots of the routes that
+// eachWithdrawnRouteLocked names. Caller MUST hold peerMu and MUST give the answer
+// to releasePendingDesired after use.
+func (r *RIBManager) collectWithdrawnRoutesLocked(target replayDestination, fam family.Family, excludedSource uint64) []*pendingDesiredEntry {
+	var out []*pendingDesiredEntry
+	r.eachWithdrawnRouteLocked(target, fam, excludedSource, func(entry *pendingDesiredEntry) {
+		out = append(out, entry.clone())
+	})
+	return out
+}
+
+// releasePendingDesired releases the snapshots of collectWithdrawnRoutesLocked.
+// Caller MUST NOT use them afterwards.
+func releasePendingDesired(entries []*pendingDesiredEntry) {
+	for _, entry := range entries {
+		entry.release()
+	}
+}
+
+// pendingDesiredOfKeyLocked is collectWithdrawnRoutesLocked for the one key of fam
+// on target's session, nil when no eligible entry holds it. A session has one
+// ADD-PATH mode for a family, so at most one entry matches. The caller MUST hold
+// peerMu and MUST call release() on a non-nil answer after use.
+func (r *RIBManager) pendingDesiredOfKeyLocked(target replayDestination, fam family.Family, key ribOutKey) *pendingDesiredEntry {
+	for _, addPath := range [...]bool{false, true} {
+		entry, found := r.lookupPendingDesiredLocked(replayPendingKey{
+			dest:   replayDestSession{owner: target.owner, session: target.session},
+			family: fam,
+			entry:  replayPendingEntryKey{key: key, addPath: addPath},
+		})
+		if !found {
+			continue
+		}
+		if r.entryEligibleForPendingLocked(fam, key, entry.asRibOutEntry()) {
+			return entry.clone()
+		}
+	}
+	return nil
 }
 
 // configuredPendingFamiliesLocked returns the families that have live

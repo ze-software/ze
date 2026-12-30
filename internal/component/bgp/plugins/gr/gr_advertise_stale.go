@@ -210,8 +210,8 @@ func changedAdvertiseStale(before, after grRuntimeConfig) filterapi.DefinitionCh
 
 // newRuntimeConfigTx returns the plugin's side of the config transaction. An
 // install replaces the capability omissions the doctor check reports, the
-// max-stale-time limits the next session loss reads and the
-// advertise-llgr-stale settings the egress step reads. notifier tells the
+// max-stale-time limits the next session loss reads, the end-of-rib-wait the next
+// return reads and the advertise-llgr-stale settings the egress step reads. notifier tells the
 // reactor which peers and groups the settings changed for, so a commit sends
 // them their stale routes, or the withdrawals, with no session restart.
 func (gp *grPlugin) newRuntimeConfigTx(notifier filterapi.DefinitionNotifier) *filterapi.DefinitionTx[grRuntimeConfig] {

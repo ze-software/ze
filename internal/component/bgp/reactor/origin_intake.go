@@ -27,9 +27,16 @@ func (a *reactorAPIAdapter) AnnounceNLRIBatch(ctx context.Context, sel *selector
 	return a.announceNLRIBatch(ctx, sel, batch, sender, &output)
 }
 
+// AnnounceNLRIBatchResult is the one place that names an unanswered export filter
+// to the sender of a refresh offer. The announce rail answers nil for such a route
+// (Session.noteUnanswered), and the other rails have a cause of their own for it.
+// A session that ended keeps its own cause.
 func (a *reactorAPIAdapter) AnnounceNLRIBatchResult(ctx context.Context, sel *selector.Selector, batch bgptypes.NLRIBatch, sender plugin.Sender) (*rpc.UpdateRouteOutput, error) {
 	output := &rpc.UpdateRouteOutput{}
 	err := a.announceNLRIBatch(ctx, sel, batch, sender, output)
+	if !errors.Is(err, rpc.ErrTargetSessionRetired) {
+		err = batch.ReplayFilters.Settle(err)
+	}
 	if err != nil {
 		output.Failure = err.Error()
 	}

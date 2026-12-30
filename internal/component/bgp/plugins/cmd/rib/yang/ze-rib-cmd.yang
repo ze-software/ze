@@ -248,9 +248,12 @@ and its literal peer selectors keep their existing grammar.";
 after a policy change to push updated attributes without tearing down the session. The
 selector is mandatory: clear bgp rib out alone is refused, and * is the explicit form for
 every peer. A family typed after its keyword, as family ipv4/unicast, limits the replay to
-that family. A family whose End-of-RIB is not sent yet on the session is replayed after it
-(RFC 7313 Section 4): the answer lists it under postponed, with the reason and what ends
-the wait.";
+that family. A route that export policy withdrew earlier is offered again, and is sent if
+policy now permits it. The answer lists a family under postponed, with the reason and what
+ends the wait, when its End-of-RIB is not sent yet on the session (RFC 7313 Section 4), when
+a route election has not decided one of its routes, or while clear bgp rib out-excluding-owner
+sends it. When the refresh of a family fails, the other peers and families are served, and
+the command then answers an error that names the peer, the family and the reason.";
                     ze:help "Re-advertise all routes to a peer.";
 
                     uses ribapi:clear-out-input;
@@ -868,6 +871,13 @@ optional keyword leaf protocol to read a non-BGP protocol namespace.";
 bgp-rib runs forked (such as BMP Route Monitoring). Never typed by an operator.";
                     ze:help "Internal cross-process wire route injection for bgp-rib.";
 
+                    leaf table-id {
+                        type uint32;
+                        mandatory true;
+                        description "Routing table that receives the route: the table of the network
+instance the UPDATE belongs to.";
+                        ze:help "Routing table number";
+                    }
                     leaf protocol {
                         type string { length "1..64"; }
                         mandatory true;

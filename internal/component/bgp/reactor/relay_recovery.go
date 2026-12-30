@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -39,6 +41,11 @@ var errRecoveryBufferPartial = errors.New("source-DOWN recovery deferred keys: r
 // key of the admission, so nothing was decided. Other writes hold the buffers,
 // and the worker backs off before its next round (recoveryStallMax).
 var errRecoveryBufferStalled = errors.New("source-DOWN recovery decided nothing: read buffer pool exhausted")
+
+// errRecoverySourcePassed: the elected route's session ended, the end was
+// delivered, and nothing lets this election send the route
+// (electionSourcePassed). The next route of the same answer is tried.
+var errRecoverySourcePassed = errors.New("elected route's source session ended and its routes cannot be sent")
 
 // recoveryAdmission owns every route and post-policy section from one lookup
 // of one destination session's owed keys. Producers MUST stage all items
@@ -75,6 +82,19 @@ type recoveryAdmission struct {
 	// original import admission is superseded (sourcePolicyCurrent). Nil
 	// until admit holds one; read by writes for a recoveryKeyPolicyStale key.
 	policyHeld []bool
+	// elector is the process that answers this round. Its retained leases are
+	// the only right to send a route of an ended session. Nil grants none.
+	elector *process.Process
+	// electing is elector's identity, read once and only when an answer names
+	// an ended session or the client holds a path of one (electingOwner). The zero value holds no lease.
+	electing     plugin.SelectedOwner
+	electingRead bool
+	// tokens holds one write token for each ended session the round writes a
+	// route of. admit takes them, and fwdPool.releaseRecoveryItems gives them back.
+	tokens []sourceReceiptWrite
+	// unanswered is what the round may still wait for export filters that do
+	// not answer.
+	unanswered filterAllowance
 }
 
 // newRecoveryAdmission builds the admission of one lookup of destination
@@ -86,7 +106,74 @@ type recoveryAdmission struct {
 // zero, which every session lifts.
 func (a *reactorAPIAdapter) newRecoveryAdmission(ctx context.Context, peer *Peer, session *Session, keys []recoveryAdmitKey) *recoveryAdmission {
 	return &recoveryAdmission{peer: peer, session: session, ctx: ctx, done: make(chan struct{}),
-		sources: a.recoverySources(), keys: keys}
+		sources: a.recoverySources(), keys: keys, unanswered: newFilterAllowance(session)}
+}
+
+// electingOwner is the identity that holds the electing process's leases. The
+// worker reads it before the round is dispatched, because the read takes the
+// process's lock and admit runs under writeMu.
+func (admission *recoveryAdmission) electingOwner() plugin.SelectedOwner {
+	if admission.electingRead {
+		return admission.electing
+	}
+	admission.electingRead = true
+	if admission.elector == nil {
+		return admission.electing
+	}
+	owner, err := admission.elector.SelectedOwner()
+	if err != nil {
+		// refuse-by-default: guards sourceReceiptRecord.electionLease -- the zero owner of a process that ended holds no lease, so its retained routes are passed over
+		return admission.electing
+	}
+	admission.electing = owner
+	return owner
+}
+
+// endedSource judges survivor's ended session for this round.
+func (admission *recoveryAdmission) endedSource(survivor *ribevents.RecoveryRoute) electionSourceState {
+	if survivor.SourceReceipt == 0 {
+		// No receipt was recorded, so nothing says that its end was delivered.
+		return electionSourceOpen
+	}
+	return sourceReceipts.electionSource(survivor.SourceReceipt, survivor.SourceOwner,
+		admission.electingOwner(), survivor.SourcePolicyEpoch)
+}
+
+// takeToken takes the write token that section's ended session needs, once for
+// each session of the round. False leaves the section unwritten. Only a route
+// that the round judged as a retained one may take it: a route judged while its
+// session was up carries none of the marks its source got since.
+func (admission *recoveryAdmission) takeToken(section *fwdItem) bool {
+	if !section.retainedSource {
+		return false
+	}
+	for i := range admission.tokens {
+		if admission.tokens[i].lease.record.id == section.sourceReceipt {
+			return true
+		}
+	}
+	token, err := sourceReceipts.beginElection(section.sourceReceipt, admission.electing, section.sourcePolicyEpoch)
+	if err != nil {
+		// refuse-by-default: guards admit -- without a token the section is not written, and the key stays owed for a round that finds the next route
+		return false
+	}
+	admission.tokens = append(admission.tokens, token)
+	return true
+}
+
+// covers reports whether a token of this round still lets the worker write
+// section, whose source session ended. A purge that began since admit revoked
+// the lease and waits for the token.
+func (admission *recoveryAdmission) covers(section *fwdItem) bool {
+	if !section.retainedSource {
+		return false
+	}
+	for i := range admission.tokens {
+		if admission.tokens[i].lease.record.id == section.sourceReceipt {
+			return admission.tokens[i].current() == nil
+		}
+	}
+	return false
 }
 
 // recoveryKeyOutcome is one owed key's outcome at its admission.
@@ -144,6 +231,25 @@ type recoveryAdmitKey struct {
 	held bool
 	// gone is the exclusion a re-owe adds, for recoveryKeyReowed only.
 	gone adjOutExclusion
+	// goneClosed says that gone names a session whose receipt had closed, so
+	// the exclusion waits for no close (excludeEnded).
+	goneClosed bool
+	// passed holds the receipts, still open when the round read them, of ended
+	// sessions whose route this decision left out or left in place. settle notes
+	// the key on each one.
+	passed []uint64
+}
+
+// pass records that the decision passed over receipt id while its session's
+// end was still being delivered.
+func (key *recoveryAdmitKey) pass(id uint64) {
+	if id == 0 {
+		return // No receipt was recorded, so none will close.
+	}
+	if slices.Contains(key.passed, id) {
+		return
+	}
+	key.passed = append(key.passed, id)
 }
 
 // mark assigns key k to every item staged since the previous mark.
@@ -253,8 +359,12 @@ func (admission *recoveryAdmission) admit(session *Session) bool {
 		switch admission.sourceState(section) {
 		case receiveCutCurrent:
 		case receiveCutEnded:
-			admission.reowe(j)
-			continue
+			// RFC 4724 Section 4.2: a route the electing process retains is
+			// sent under a token of its lease, which a purge waits for.
+			if !admission.takeToken(section) {
+				admission.reowe(j)
+				continue
+			}
 		case receiveCutUnspecified:
 			panic("BUG: recovery source fence returned no cut state")
 		}
@@ -336,8 +446,9 @@ func (admission *recoveryAdmission) writes(j int) bool {
 
 // reowe re-owes item j's key with the item's source excluded. A key whose
 // candidate has no source is a withdrawal and has no source to exclude. A key
-// whose revision the destination holds is decided as held: the source's own
-// departure, or its next session, settles that path.
+// whose revision the destination holds is decided as held and noted on the
+// session's receipt, whose close decides it again. Once that receipt closed,
+// settle excludes nobody and leaves the key owed instead.
 func (admission *recoveryAdmission) reowe(j int) {
 	key := &admission.keys[admission.itemKeys[j]]
 	if admission.items[j].receivedPeer == nil {
@@ -345,11 +456,62 @@ func (admission *recoveryAdmission) reowe(j int) {
 	}
 	if key.held {
 		key.outcome = recoveryKeyHeld
+		key.pass(admission.items[j].sourceReceipt)
 		return
 	}
 	key.outcome = recoveryKeyReowed
 	key.gone = adjOutExclusion{source: admission.items[j].receivedPeer.sourceOwner,
-		generation: admission.items[j].receivedGeneration}
+		generation: admission.items[j].receivedGeneration, receipt: admission.items[j].sourceReceipt}
+}
+
+// notePassed notes a decided key on every receipt the decision passed over. It
+// reports false when one of them closed since the round read it: the close
+// found no note, so the key MUST stay owed. MUST be called with the
+// destination's table mutex held, in the section that removes the record.
+func (admission *recoveryAdmission) notePassed(key *recoveryAdmitKey, record *adjOutOwed) bool {
+	for _, id := range key.passed {
+		if !sourceReceipts.note(id, admission.peer, key.key, record) {
+			return false
+		}
+	}
+	return true
+}
+
+// excludes reports whether settle writes key.gone. The exclusion of a session
+// whose end is still being delivered lasts until its receipt closes, so the
+// test of the receipt, the note and the exclusion are one step. Once the
+// receipt closed nobody is excluded, and the next round judges the source by
+// its closed receipt. MUST be called with the destination's table mutex held.
+func (admission *recoveryAdmission) excludes(key *recoveryAdmitKey, record *adjOutOwed) bool {
+	if key.gone.receipt == 0 {
+		return true
+	}
+	if key.goneClosed {
+		return true
+	}
+	return sourceReceipts.note(key.gone.receipt, admission.peer, key.key, record)
+}
+
+// excludeEnded re-owes a limited election's key without an ended session whose
+// route cannot be sent. The answer names at most as many routes as the limit,
+// so the next best route can be missing from it, and the RIB is asked again.
+// It reports false when the record already excluded that session: the caller
+// then passes over the route and excludes nothing, so the rounds end.
+func (admission *recoveryAdmission) excludeEnded(key *recoveryAdmitKey, survivor *ribevents.RecoveryRoute) bool {
+	table := &admission.peer.adjOut
+	table.mu.Lock()
+	exclusion, excluded := key.record.exclusionOf(survivor.SourceOwner)
+	table.mu.Unlock()
+	if excluded && exclusion.receipt >= survivor.SourceReceipt {
+		return false
+	}
+	generation := admission.sources.issued
+	if source := sourceReceipts.recoverySource(survivor.SourceReceipt, survivor.SourceOwner); source.ok {
+		generation = source.generation
+	}
+	key.outcome, key.goneClosed = recoveryKeyReowed, true
+	key.gone = adjOutExclusion{source: survivor.SourceOwner, generation: generation, receipt: survivor.SourceReceipt}
+	return true
 }
 
 // settle applies every key's outcome once the admission's writes are flushed,
@@ -360,7 +522,9 @@ func (admission *recoveryAdmission) reowe(j int) {
 // decision stands, as the RIB's best as drained, and the record stays owed
 // with its epoch moved, so the next round elects with the newer route. The
 // admission's own write notes no announcement, so no round re-triggers
-// itself.
+// itself. A decision that passed over a source whose end is still being
+// delivered is noted on that source's receipt in the same section
+// (notePassed, excludes), and the close of the receipt owes the key again.
 func (admission *recoveryAdmission) settle() {
 	admission.settled = true
 	table := &admission.peer.adjOut
@@ -384,9 +548,16 @@ func (admission *recoveryAdmission) settle() {
 				reowed = true
 				continue
 			}
+			if !admission.notePassed(key, record) {
+				record.epoch++
+				reowed = true
+				continue
+			}
 			table.removeOwed(key.key, record)
 		case recoveryKeyReowed:
-			record.exclude(key.gone)
+			if admission.excludes(key, record) {
+				record.exclude(key.gone)
+			}
 			reowed = true
 		case recoveryKeyPolicyStale:
 			// RFC 4271 Section 9.2: a departed or withdrawn route is
@@ -791,10 +962,12 @@ func (a *reactorAPIAdapter) releaseRecoveryItemsFrom(admission *recoveryAdmissio
 // record's advertisement, or at an ADD-PATH destination each identifier the
 // RIB names; SURVIVORS writes the first candidate, in election order, whose
 // original import admission is current (sourcePolicyCurrent) and that the
-// destination's export policy permits, and the withdrawal when none is. A survivor whose session ended or restarted since the round's receipt
-// is written nowhere: the key is re-owed with that source excluded, so the
-// next round elects over the survivors without it, and the admission's other
-// keys are still decided.
+// destination's export policy permits, and the withdrawal when none is. A
+// survivor of an ended session is sent when the electing process retains it,
+// and passed over when it does not. While that session's end is still being
+// delivered nobody knows which, so the survivor is written nowhere: the key is
+// re-owed with that source excluded, the next round elects over the survivors
+// without it, and the admission's other keys are still decided.
 // RFC 4271 Section 9.2: "All newly installed routes and all newly unfeasible
 // routes for which there is no replacement route SHALL be advertised to its
 // peers by means of an UPDATE message."
@@ -841,6 +1014,9 @@ func (a *reactorAPIAdapter) queueRecoveryOutcome(outcome *ribevents.RecoveryOutc
 			// the Clients." The next candidate in election order is tried.
 			continue
 		}
+		if errors.Is(err, errRecoverySourcePassed) {
+			continue
+		}
 		if errors.Is(err, errRelayNoSource) {
 			admission.unsendableSurvivor(key, survivor)
 			return nil
@@ -881,14 +1057,13 @@ func (a *reactorAPIAdapter) queueRecoveryOutcome(outcome *ribevents.RecoveryOutc
 	return queueRecoveryWithdrawal(admission.peer, admission.nlri, fam, admission, false)
 }
 
-// unsendableSurvivor decides key k when its elected survivor's source has no
-// Established session to send it from: a source graceful restart holds, or
-// one going away. Where the destination already holds that source's path,
-// the key is held (admit, adjOutHolds) and nothing is written: the newer
-// revision cannot be sent until the source's next session announces it, and
-// keeping the source's path is what retention asks, while the source's own
-// departure or the RIB's stale purge withdraws it if the source does not
-// return. Otherwise the key is re-owed with the source excluded over every
+// unsendableSurvivor decides key k when its elected survivor's session ended
+// and that end is still being delivered, so nobody knows yet whether the route
+// is retained (electionSourceOpen). Where the destination already holds that
+// source's path, the key is held (admit, adjOutHolds) and nothing is written.
+// The key is noted on the session's receipt, and the election after its close
+// keeps the path or replaces it (settle). Otherwise the key is re-owed with the
+// source excluded until that close, over every
 // session the round's source snapshot knew, so the next round elects without
 // it. The bound is the newest generation issued when that snapshot was taken
 // (recoverySourceSnapshot.issued), never the clock at this decision and never
@@ -901,10 +1076,12 @@ func (a *reactorAPIAdapter) queueRecoveryOutcome(outcome *ribevents.RecoveryOutc
 func (admission *recoveryAdmission) unsendableSurvivor(key *recoveryAdmitKey, survivor *ribevents.RecoveryRoute) {
 	if held, holds := admission.heldSurvivor(key.key, survivor); holds {
 		key.candidate, key.sessionless = held, true
+		key.pass(survivor.SourceReceipt)
 		return
 	}
 	key.outcome = recoveryKeyReowed
-	key.gone = adjOutExclusion{source: survivor.SourceOwner, generation: admission.sources.issued}
+	key.gone = adjOutExclusion{source: survivor.SourceOwner, generation: admission.sources.issued,
+		receipt: survivor.SourceReceipt}
 }
 
 // heldSurvivor returns the destination's path for key when it is survivor's
@@ -988,24 +1165,26 @@ func recoveryStagedAnnouncement(items []fwdItem) bool {
 // routes for which there is no replacement route SHALL be advertised to its
 // peers by means of an UPDATE message."
 // Queue order retains earlier forwards before this replacement or withdrawal.
+// A replacement whose session ended is judged and encoded with the facts of
+// that session, which its receipt keeps, never with those of the source's next
+// one. errRelayNoSource says that its end is still being delivered, and
+// errRecoverySourcePassed that it cannot be sent.
+// RFC 4724 Section 4.2: "The router MUST NOT differentiate between stale and
+// other routing information during forwarding."
 func (a *reactorAPIAdapter) queueRecovery(destination *Peer, route *rpc.StoredRoute, survivor *ribevents.RecoveryRoute, admission *recoveryAdmission, sources map[*Peer]recoverySourceReceipt, sender plugin.Sender) error {
 	source := sourceReceipts.recoverySource(survivor.SourceReceipt, survivor.SourceOwner)
-	if !source.ok {
-		return errRelayNoSource
-	}
-	receipt, present := sources[source.info.peer]
-	if !present {
-		return errRelayNoSource
-	}
-	if receipt.generation != source.generation {
-		return errRelayNoSource
-	}
-	switch receipt.cut.state(source.info.peer) {
-	case receiveCutCurrent:
-	case receiveCutEnded:
-		return errRelayNoSource
-	case receiveCutUnspecified:
-		panic("BUG: recovery source receipt returned no cut state")
+	retained := false
+	if !recoverySourceLive(&source, sources) {
+		switch admission.endedSource(survivor) {
+		case electionSourceOpen:
+			return errRelayNoSource
+		case electionSourcePassed:
+			return errRecoverySourcePassed
+		case electionSourceRetained:
+			retained = true
+		case electionSourceUnspecified:
+			panic("BUG: ended recovery source was not judged")
+		}
 	}
 	if survivor.StaleLevel != 0 {
 		// RFC 9494 Section 4.3: "The route SHOULD NOT be advertised to any
@@ -1024,7 +1203,41 @@ func (a *reactorAPIAdapter) queueRecovery(destination *Peer, route *rpc.StoredRo
 	}
 	defer a.r.recentUpdates.Release(id)
 	source.info.sender, source.info.recovery = sender, admission
-	return a.forwardUpdateCore(update, id, []*Peer{destination}, source.info)
+	source.info.retainedElection = retained
+	first := len(admission.items)
+	err = a.forwardUpdateCore(update, id, []*Peer{destination}, source.info)
+	if retained {
+		for i := range admission.items[first:] {
+			admission.items[first+i].retainedSource = true
+		}
+	}
+	return err
+}
+
+// recoverySourceLive reports whether source is the live session the round's
+// snapshot captured, and still is.
+func recoverySourceLive(source *relaySource, sources map[*Peer]recoverySourceReceipt) bool {
+	if !source.ok {
+		return false
+	}
+	receipt, present := sources[source.info.peer]
+	if !present {
+		return false
+	}
+	if receipt.generation != source.generation {
+		return false
+	}
+	if !forwardSourceCurrent(source.info.peer, source.generation) {
+		return false
+	}
+	switch receipt.cut.state(source.info.peer) {
+	case receiveCutCurrent:
+		return true
+	case receiveCutEnded:
+		return false
+	case receiveCutUnspecified:
+	}
+	panic("BUG: recovery source receipt returned no cut state")
 }
 
 // queueRecoveryWithdrawal stages one destination-framed withdrawal NLRI

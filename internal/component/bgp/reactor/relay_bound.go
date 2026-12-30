@@ -37,6 +37,7 @@ type boundForwardRequest struct {
 	resolved        map[*Peer]plugin.Sender // This call's captured target set; no persistent registry.
 	targetError     error
 	expectedSkipped atomic.Bool
+	sourceEnded     atomic.Bool
 
 	// Batch-scoped cancellation contexts cached across UPDATEs in one
 	// ForwardUpdatesBound / RelayStoredRouteBound call. Released by
@@ -321,9 +322,21 @@ func cachedSourceForRequest(update *ReceivedUpdate, bound *boundForwardRequest) 
 	}
 	return source.info, stage, nil
 }
+
+// forwardOriginalCurrent reports whether update may be staged with source's
+// facts. The session that received it is up, or a bound stage holds a write of
+// its lease, or an election chose it and the electing process retains it
+// (retainedElection). The last case permits staging alone: the destination's
+// writer still needs a write token of the round (recoveryAdmission.admit,
+// takeToken and covers), and leaves the route unsent without one.
+// RFC 4724 Section 4.2: "The router MUST NOT differentiate between stale and
+// other routing information during forwarding."
 func forwardOriginalCurrent(update *ReceivedUpdate, source forwardSourceInfo) bool {
 	if update.receivedPeer != source.peer {
 		return false
+	}
+	if source.retainedElection {
+		return true
 	}
 	if source.bound != nil {
 		return source.bound.source.current() == nil

@@ -9,10 +9,11 @@ import (
 )
 
 // captureScopedSourceKeysLocked preserves only this operation's current native
-// keys while manual forwarding can hide a different learned winner. It creates
-// no history. Caller MUST hold peerMu and later reconcileSourceKeys unlocked.
+// keys while a route that no neighbor sent can win the forwarding and hide a
+// different learned winner (forwardingCanHideLearnedLocked). It creates no
+// history. Caller MUST hold peerMu and later reconcileSourceKeys unlocked.
 func (r *RIBManager) captureScopedSourceKeysLocked(routes *storage.PeerRIB) []affectedPrefix {
-	if len(r.ribInPool[bgpProtocolID]) == 0 {
+	if !r.forwardingCanHideLearnedLocked() {
 		return nil
 	}
 	if routes == nil {
@@ -32,12 +33,28 @@ func (r *RIBManager) captureScopedSourceKeysLocked(routes *storage.PeerRIB) []af
 	return keys
 }
 
+// forwardingCanHideLearnedLocked reports whether this instance holds a route
+// that can win the forwarding without entering the learned selection: an
+// operator's injected route, or one that an import rule or a route target
+// brought from another instance, such as a static or connected route. The best
+// record then names no neighbor, so the purge of one (purgeBestPrevForOwner)
+// does not find its route in the learned selection. Caller MUST hold peerMu.
+func (r *RIBManager) forwardingCanHideLearnedLocked() bool {
+	if len(r.ribInPool[bgpProtocolID]) != 0 {
+		return true
+	}
+	if r.vrfLeaks != nil && len(r.vrfLeaks.entries) != 0 {
+		return true
+	}
+	return r.hasL3VPNImportedLocked()
+}
+
 // reconcileSourceKeys MUST follow captureScopedSourceKeysLocked with peerMu
 // released. Its finite operation-local key set is also its memory/work bound.
 func (r *RIBManager) reconcileSourceKeys(keys []affectedPrefix) {
 	for _, key := range keys {
 		if change, changed := r.checkBestPathChange(key.fam, key.nlriBytes, key.addPath, nil); changed {
-			publishBestChanges([]bestChangeEntry{change}, key.fam)
+			r.publishBestChanges([]bestChangeEntry{change}, key.fam)
 		}
 	}
 }

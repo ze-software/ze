@@ -70,6 +70,7 @@ type PluginRegistration struct {
 	Commands           []string                 // Command names to register
 	CommandCompletable map[string]bool          // Command name -> process handles arg completion (from CommandDecl)
 	CommandTimeout     map[string]time.Duration // Command name -> declared bound (from CommandDecl.Timeout); absent means none declared, so DefaultCommandTimeout applies
+	CommandAfterEvents map[string]bool          // Command name -> runs after the plugin's queued events (from CommandDecl.AfterQueuedEvents)
 	Receive            []string                 // Message types to receive (update, open, negotiated, etc.)
 	SchemaDeclarations []SchemaDeclaration      // Schema extensions for capability config
 	WantsConfigRoots   []string                 // Config roots to receive (e.g., ["bgp", "environment"] via "declare wants config <root>"), plus ConfigReads

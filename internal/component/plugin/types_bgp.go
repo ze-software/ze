@@ -288,6 +288,12 @@ type PeerInfo struct {
 		AcknowledgePeerUp(string)
 		PeerUpRefused()
 	} `json:"-"`
+	// PeerDownReceipt is told that every process handled this DOWN without an
+	// error. The engine sets it for a session that ended, and never hands it to
+	// a plugin, internal or forked. Nil on every other event.
+	PeerDownReceipt interface {
+		PeerDownHandled()
+	} `json:"-"`
 	// SentObservation pins only the original Session's event publication.
 	// It grants no forwarding or retention right and never enters wire JSON.
 	SentObservation SentObservation `json:"-"`
@@ -640,13 +646,23 @@ const UpdateDelayReasonNotReleased = "not-released"
 // (ai/rules/plugins.md). JSON keys are kebab-case, so `| json` renders what the
 // CLI renders.
 type UpdateDelayStatus struct {
-	// Configured says the operator set a max-delay. When false the daemon
-	// never held anything: every count is zero, Holding and Released are
-	// false, and Reason is UpdateDelayReasonNotReleased. Reason is the one
-	// field that is NOT the Go zero value, because a state with no word for
-	// it is what that constant exists to prevent.
+	// Configured says the operator set a max-delay above zero. Once a hold was
+	// armed it says that this value armed it, whatever a reload wrote since, so
+	// it and MaxDelayByDefault are never both true. When they are both false the
+	// daemon never held anything: every
+	// count is zero, Holding and Released are false, and Reason is
+	// UpdateDelayReasonNotReleased. Reason is the one field that is NOT the Go
+	// zero value, because a state with no word for it is what that constant
+	// exists to prevent.
 	Configured bool `json:"configured"`
-	// MaxDelaySeconds and EstablishWaitSeconds are the two configured bounds.
+	// MaxDelayByDefault says the hold was armed with the default bound: BGP
+	// restarted, a peer has graceful restart, and the operator wrote no
+	// max-delay.
+	MaxDelayByDefault bool `json:"max-delay-default"`
+	// MaxDelaySeconds and EstablishWaitSeconds are the two bounds of the hold,
+	// or the configured ones when none was armed. EstablishWaitSeconds is zero
+	// for the hold of a restarting start with graceful restart: only MaxDelay
+	// and convergence end that one.
 	MaxDelaySeconds      int `json:"max-delay-seconds"`
 	EstablishWaitSeconds int `json:"establish-wait-seconds"`
 	// Holding says the hold is armed and has not released: this speaker is

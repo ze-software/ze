@@ -76,7 +76,8 @@ type groupKey struct {
 // pathID, StaleLevel, source identity, export input).
 // Each distinct AttrHandle is decoded once. Returns groups ready for replay.
 func (r *RIBManager) collectGroupedRibOutRoutes(destinationOwner uint64) []replayGroup {
-	return r.collectGroupedRibOutRoutesFiltered(destinationOwner, family.Family{}, false)
+	groups, _ := r.collectGroupedRibOutRoutesFiltered(destinationOwner, family.Family{}, false)
+	return groups
 }
 
 // collectPeerUpReplay returns the Adj-RIB-Out groups to re-advertise to a peer
@@ -101,7 +102,8 @@ func (r *RIBManager) collectGroupedRibOutRoutes(destinationOwner uint64) []repla
 // Caller must hold peerMu.
 func (r *RIBManager) collectPeerUpReplay(destinationOwner uint64, seenBefore bool) []replayGroup {
 	if seenBefore {
-		return r.collectGroupedRibOutRoutesFiltered(destinationOwner, family.Family{}, true)
+		groups, _ := r.collectGroupedRibOutRoutesFiltered(destinationOwner, family.Family{}, true)
+		return groups
 	}
 	// Say it rather than decline silently (ai/rules/evidence.md): a
 	// non-empty Adj-RIB-Out here means the reordering actually happened and a
@@ -114,14 +116,54 @@ func (r *RIBManager) collectPeerUpReplay(destinationOwner uint64, seenBefore boo
 }
 
 // collectGroupedRibOutRoutesForFamily is like collectGroupedRibOutRoutes but
-// restricted to a single address family.
+// restricted to a single address family. A zero fam means every family.
 func (r *RIBManager) collectGroupedRibOutRoutesForFamily(destinationOwner uint64, fam family.Family) []replayGroup {
-	return r.collectGroupedRibOutRoutesFiltered(destinationOwner, fam, false)
+	groups, _ := r.collectGroupedRibOutRoutesFiltered(destinationOwner, fam, false)
+	return groups
+}
+
+// refreshFamily is a family that a refresh of one destination covers, with the
+// number of routes it had to offer when the refresh was asked for.
+type refreshFamily struct {
+	family family.Family
+	routes int
+}
+
+// refreshFamiliesLocked answers the families that a refresh of target covers, in
+// name order: those in which it was sent a route that validation did not refuse
+// since, or in which policy withdrew a route that is offered again
+// (eachWithdrawnRouteLocked, which reads excludedSource). A zero filterFam means
+// every family. The routes are read later, once the BoRR left. Caller MUST hold
+// peerMu.
+func (r *RIBManager) refreshFamiliesLocked(target replayDestination, filterFam family.Family, excludedSource uint64) []refreshFamily {
+	routes := make(map[family.Family]int)
+	hasFilter := filterFam != (family.Family{})
+	r.ribOut.RangePeerFamilies(target.owner, func(fam family.Family, rows ribOutFamilyView) bool {
+		if hasFilter && fam != filterFam {
+			return true
+		}
+		routes[fam] = rows.Len() - len(r.replaySourceRefused(fam, rows))
+		return true
+	})
+	r.eachWithdrawnRouteLocked(target, filterFam, excludedSource, func(entry *pendingDesiredEntry) {
+		routes[entry.family]++
+	})
+	var families []refreshFamily
+	for fam, count := range routes {
+		if count > 0 {
+			families = append(families, refreshFamily{family: fam, routes: count})
+		}
+	}
+	// Map iteration is not deterministic, and the marker order must be.
+	slices.SortFunc(families, func(a, b refreshFamily) int { return strings.Compare(a.family.String(), b.family.String()) })
+	return families
 }
 
 // collectGroupedRibOutRoutesFiltered groups ribOut entries for replay.
 // When filterFam is zero-value, all families are included.
 // Peer-up replay omits config-static entries: sendInitialRoutes owns them.
+// leftOut counts, by family, the entries whose recorded export input cannot be
+// read. The peer holds them, so a refresh of that family cannot end.
 //
 // CONTRACT: returns nil when there is nothing to replay, which is the normal
 // state of a fresh peer. Callers MUST NOT read nil-ness as "this peer did not
@@ -131,9 +173,9 @@ func (r *RIBManager) collectGroupedRibOutRoutesForFamily(destinationOwner uint64
 // it, the live forwards parked behind the fence stay parked for the session.
 // Test the emptiness you
 // mean (len(groups) == 0), never the nil-ness of the return.
-func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64, filterFam family.Family, peerUp bool) []replayGroup {
+func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64, filterFam family.Family, peerUp bool) (collected []replayGroup, leftOut map[family.Family]int) {
 	if !r.ribOut.HasPeer(destinationOwner) {
-		return nil
+		return nil, nil
 	}
 
 	type pendingGroup struct {
@@ -221,7 +263,7 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 	})
 
 	if len(groups) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	decoded := make(map[attrpool.Handle]*Route)
@@ -254,6 +296,10 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 		// export input belongs to this group alone. A group whose recorded
 		// input cannot be read is left out (stampReplayInput logs it).
 		if !pg.firstEntry.stampReplayInput(&routeCopy) {
+			if leftOut == nil {
+				leftOut = make(map[family.Family]int)
+			}
+			leftOut[pg.key.Family] += len(pg.prefixes)
 			continue
 		}
 
@@ -275,7 +321,7 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 		})
 	}
 
-	return result
+	return result, leftOut
 }
 
 // sortGroupsForMinimalDeltas sorts replay groups to minimize attribute deltas.
@@ -498,11 +544,11 @@ groups:
 	r.signalReplayReadyContext(ctx, peerAddr, initialReplay)
 }
 
-// resendRoutesWithCursor replays routes using cursor mode for manual resend.
+// resendGroupsWithCursor replays routes using cursor mode for manual resend.
 // Unlike replayRoutesWithCursor, it does not send "plugin session ready".
 // Both replay paths build stale and replay metadata with replayRequestMeta:
 // replayRoutesWithCursor sends through updateRouteWithProvenanceContext and
-// resendRoutesWithCursor sends through sendReplay.
+// resendGroupsWithCursor sends through offerReplay.
 //
 // Every command carries meta["replay"], and it is what keeps this rail reaching
 // the wire. The session is UP, so the destination peer's Adj-RIB-Out holds every
@@ -518,14 +564,16 @@ groups:
 // with a refused command is abandoned as replayRoutesWithCursor abandons one:
 // the cursor is reset so the next group carries full attributes rather than a
 // delta against a state the engine never took, and the group's routes count
-// in refused, including any an earlier command of that group delivered.
+// in refused, including any an earlier command of that group delivered. A group
+// the engine could not send yet counts in neither: its keys go to offers, as
+// does each failure. Once the session ended, every group left counts in refused.
 //
 // Every route command is bound to target, the destination Session the caller
-// captured (sendReplay), so a route of a source whose session is down but
+// captured (sendReplayResult), so a route of a source whose session is down but
 // retained reaches the engine's retained source lease. The cursor resets stay
 // selector-only: the cursor is keyed by process and selector, and the
 // selector is the capture's own address.
-func (r *RIBManager) resendRoutesWithCursor(target replayDestination, groups []replayGroup) (resent, refused int) {
+func (r *RIBManager) resendGroupsWithCursor(target replayDestination, groups []replayGroup, offers *refreshOffers) (resent, refused int) {
 	if len(groups) == 0 {
 		return 0, 0
 	}
@@ -538,19 +586,27 @@ func (r *RIBManager) resendRoutesWithCursor(target replayDestination, groups []r
 	sortGroupsForMinimalDeltas(groups)
 
 	var prev *Route
-groups:
 	for i := range groups {
 		g := &groups[i]
-		cmds := formatCursorCommands(g, prev)
-		meta := replayRequestMeta(g.Route, g.MinMsgID, g.StaleLevel)
-		for _, cmd := range cmds {
-			input := rpc.UpdateRouteInput{Command: cmd, Meta: meta, SourcePolicyEpoch: g.SourcePolicyEpoch}
-			if err := r.sendReplay(context.Background(), target, input); err != nil {
-				r.updateRoute(peerAddr)
+		if offers.ended != nil {
+			refused += len(g.Prefixes)
+			continue
+		}
+		keys, err := replayGroupKeys(g)
+		if err == nil {
+			err = r.offerReplay(context.Background(), target, &replayOffer{
+				commands: formatCursorCommands(g, prev), again: formatCursorCommands(g, nil),
+				route: g.Route, sentID: g.MinMsgID, staleLevel: g.StaleLevel, epoch: g.SourcePolicyEpoch,
+			}, offers)
+		}
+		offers.note(err, keys...)
+		if err != nil {
+			r.updateRoute(peerAddr)
+			prev = nil
+			if !isReplayUnsettled(err) {
 				refused += len(g.Prefixes)
-				prev = nil
-				continue groups
 			}
+			continue
 		}
 		resent += len(g.Prefixes)
 		if g.Route.RawAttrs == "" {
@@ -958,6 +1014,13 @@ func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam fa
 // refeedLocal rebuilds every direct locally originated Adj-RIB-Out row of req
 // through one bound Expected update-route write that carries no replay marker
 // and no BoRR/EoRR/EoR markers.
+//
+// A row the engine held back is passed over and not counted as rebuilt: the
+// election that owes the key, or the newer write that overtook the row, sends the
+// current next hop. That holds only when this RIB applied every sent event from
+// before the next hop changed, because a write it does not know yet can carry the
+// old one. The caller MUST wait for those events first
+// (Peer.runRefeedLocalIfAvailable in the reactor).
 func (r *RIBManager) refeedLocal(ctx context.Context, req boundFamilyRequest, send replaySendFunc) (map[string]any, error) {
 	if !r.currentRefreshSession(req.peer, req.owner, req.session, true) {
 		return nil, opererr.New(
@@ -1006,7 +1069,11 @@ func (r *RIBManager) refeedLocal(ctx context.Context, req boundFamilyRequest, se
 				fix.String(),
 			)
 		}
-		if err := r.refeedLocalRow(ctx, req, route, send); err != nil {
+		err := r.refeedLocalRow(ctx, req, route, send)
+		if isRouteHeldBack(err) {
+			continue
+		}
+		if err != nil {
 			return nil, err
 		}
 		rebuilt++
@@ -1057,6 +1124,9 @@ func (r *RIBManager) refeedLocalRow(ctx context.Context, req boundFamilyRequest,
 			"The destination session retired before direct-row refeed completed; its replacement session advertises current routes from scratch.",
 			fix.String(),
 		)
+	}
+	if isRouteHeldBack(err) {
+		return err // refeedLocal passes the row over, so no operator reads this.
 	}
 	if err != nil {
 		var why textbuf.Buffer

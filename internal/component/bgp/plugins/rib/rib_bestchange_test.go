@@ -308,7 +308,7 @@ func TestReplayBestPathsOrdersAgainstIncrementalWithdraw(t *testing.T) {
 					return
 				}
 				close(withdrawReady)
-				publishBestChanges([]bestChangeEntry{change}, fam)
+				r.publishBestChanges([]bestChangeEntry{change}, fam)
 			})
 			<-withdrawReady
 			return nil

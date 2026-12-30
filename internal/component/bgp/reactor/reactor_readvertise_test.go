@@ -465,6 +465,7 @@ func TestRFC2545ExpectedNonReplayCallerCensus(t *testing.T) {
 		"reactor_api_forward.go":   true, // fenceHeld (forward-rail refresh replay)
 		"relay_retire_original.go": true, // withdrawal-only original retirement
 		"replay_transition.go":     true, // handleReplayCommit (always sets metaKeyReplay: true)
+		"retained_cleanup.go":      true, // retireRetained: withdrawals only (writeSelectedWithdrawal); its opening item writes nothing
 	}
 
 	entries, err := os.ReadDir(".")
@@ -969,14 +970,14 @@ func TestRFC2545StaleScopeWriteStartsPass(t *testing.T) {
 }
 
 // TestRFC2545BoundExpectedSkippedKeyWarning verifies that a bound
-// adjOutExpected announcement whose final writer skips a key with no error
-// appends boundExpectedSkippedWarning to UpdateRouteOutput.Warnings (leaving
-// Announced unchanged) across all four skip cases (absent/no-released,
-// overtaken revision, zero SentOwnerMessage, owed to recovery), while policy
-// exclusion and unbound Expected writes emit no warning.
+// adjOutExpected announcement whose final writer skips a key fails with
+// rpc.ErrRouteUnsettled and counts nothing in Announced, for a key that is
+// absent, overtaken or owed to recovery. The writer records a zero
+// SentOwnerMessage as skipped too. Policy exclusion and unbound Expected writes
+// give neither a failure nor a warning.
 //
-// VALIDATES: Spec "The Configured phase does not consume a key it did not write"
-// — bound Expected skipped-key warning on UpdateRouteOutput.Warnings.
+// VALIDATES: Spec "The Configured phase does not consume a key it did not write":
+// the caller of a bound Expected write learns that a key was skipped.
 // PREVENTS: a bound replay silently treating an overtaken, absent, zero-receipt,
 // or recovery-owed key as written without telling the caller.
 func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
@@ -1049,10 +1050,11 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 		// 198.51.101.0/24 is absent from adjOut and has no released receipt.
 		batch, sender := makeBatch(t, []byte{24, 198, 51, 101}, peer.sourceOwner, peer.session.initialReplay.Load(), receipt)
 		out, err := adapter.AnnounceNLRIBatchResult(t.Context(), selector.All(), batch, sender)
-		require.NoError(t, err)
+		require.ErrorIs(t, err, rpc.ErrRouteUnsettled)
+		require.NotErrorIs(t, err, rpc.ErrRouteSourceEnded)
 		require.NotNil(t, out)
-		assert.Contains(t, out.Warnings, boundExpectedSkippedWarning)
-		assert.Equal(t, uint32(1), out.Announced, "Announced count must stay unchanged")
+		assert.Empty(t, out.Warnings)
+		assert.Zero(t, out.Announced, "nothing was written")
 	})
 
 	t.Run("case-2-overtaken-revision", func(t *testing.T) {
@@ -1083,10 +1085,11 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 
 		batch, sender := makeBatch(t, []byte{24, 198, 51, 100}, peer.sourceOwner, peer.session.initialReplay.Load(), oldReceipt)
 		out, err := adapter.AnnounceNLRIBatchResult(t.Context(), selector.All(), batch, sender)
-		require.NoError(t, err)
+		require.ErrorIs(t, err, rpc.ErrRouteUnsettled)
+		require.NotErrorIs(t, err, rpc.ErrRouteSourceEnded)
 		require.NotNil(t, out)
-		assert.Contains(t, out.Warnings, boundExpectedSkippedWarning)
-		assert.Equal(t, uint32(1), out.Announced)
+		assert.Empty(t, out.Warnings)
+		assert.Zero(t, out.Announced, "nothing was written")
 	})
 
 	t.Run("case-3-zero-sent-owner-message", func(t *testing.T) {
@@ -1125,10 +1128,11 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 
 		batch, sender := makeBatch(t, []byte{24, 198, 51, 100}, peer.sourceOwner, peer.session.initialReplay.Load(), receipt)
 		out, err := adapter.AnnounceNLRIBatchResult(t.Context(), selector.All(), batch, sender)
-		require.NoError(t, err)
+		require.ErrorIs(t, err, rpc.ErrRouteUnsettled)
+		require.NotErrorIs(t, err, rpc.ErrRouteSourceEnded)
 		require.NotNil(t, out)
-		assert.Contains(t, out.Warnings, boundExpectedSkippedWarning)
-		assert.Equal(t, uint32(1), out.Announced)
+		assert.Empty(t, out.Warnings)
+		assert.Zero(t, out.Announced, "nothing was written")
 	})
 
 	t.Run("negative-control-policy-exclusion-emits-no-warning", func(t *testing.T) {
@@ -1142,7 +1146,7 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 		out, err := adapter.AnnounceNLRIBatchResult(t.Context(), selector.All(), batch, sender)
 		require.NoError(t, err)
 		require.NotNil(t, out)
-		assert.Empty(t, out.Warnings, "export policy exclusion must not emit boundExpectedSkippedWarning")
+		assert.Empty(t, out.Warnings, "export policy exclusion must not emit a warning")
 	})
 
 	t.Run("negative-control-unbound-expected-emits-no-warning", func(t *testing.T) {
@@ -1152,7 +1156,7 @@ func TestRFC2545BoundExpectedSkippedKeyWarning(t *testing.T) {
 		out, err := adapter.AnnounceNLRIBatchResult(t.Context(), selector.All(), batch, sender)
 		require.NoError(t, err)
 		require.NotNil(t, out)
-		assert.Empty(t, out.Warnings, "unbound Expected write must not emit boundExpectedSkippedWarning")
+		assert.Empty(t, out.Warnings, "unbound Expected write must not emit a warning")
 	})
 }
 

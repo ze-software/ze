@@ -540,7 +540,7 @@ func TestReactorMultiPrefixUpdateSplitsByRuleOutcome(t *testing.T) {
 			filterapi.PeerFilterInfo{Address: peerAddr, PeerAS: 65001, LocalAS: 65000},
 			filterapi.PeerFilterInfo{}, false, filterapi.ExportExplicit,
 		)
-		out := r.runEgressPolicyChainASN4ForPeer(nil, expPolicy, peerAddr.String(), 65001, 65000, false, &session, wu, true)
+		out := r.runEgressPolicyChainASN4ForPeer(nil, expPolicy, peerAddr.String(), 65001, 65000, false, &session, wu, true, nil)
 
 		require.True(t, out.accept)
 		require.NotNil(t, out.wireOverride)

@@ -90,8 +90,15 @@ type sourceReceiptRecord struct {
 	id           uint64
 	facts        sourceReceiptFacts
 	deliveryOpen bool
-	leases       map[plugin.SelectedOwner]*sourceReceiptLease
-	writes       uint64
+	// downHandled says that every process handled the session's end without an
+	// error (PeerDownHandled). Without it no election uses the session's routes.
+	downHandled bool
+	// notes are the prefixes an election decided without this source while
+	// deliveryOpen stood. close takes them. Bounded by one for each client
+	// session and prefix.
+	notes  map[recoveryNoteKey]recoveryNote
+	leases map[plugin.SelectedOwner]*sourceReceiptLease
+	writes uint64
 }
 
 // liveSourceReceipt holds the source session's admitted event-delivery lifetime,
@@ -125,14 +132,19 @@ func (store *sourceReceiptStore) issue(facts *sourceReceiptFacts) (*liveSourceRe
 
 func (live *liveSourceReceipt) ID() uint64 { return live.record.id }
 
-// close releases the delivery reference after its applied DOWN boundary.
+// close releases the delivery reference after its applied DOWN boundary, then
+// owes again each prefix an election decided without this source meanwhile.
 // It MUST follow issue, even when no plugin acquired a lease. Repeated cleanup
 // is safe; no caller may publish another event with this receipt afterward.
+// The caller MUST hold no reactor, peer or table lock.
 func (live *liveSourceReceipt) close() {
 	live.store.mu.Lock()
-	defer live.store.mu.Unlock()
 	live.record.deliveryOpen = false
+	notes := live.record.notes
+	live.record.notes = nil
 	live.store.dropUnused(live.record)
+	live.store.mu.Unlock()
+	oweNoted(live.record.id, notes)
 }
 
 // sourceReceiptLease belongs to one authenticated selecting process incarnation.
@@ -236,7 +248,7 @@ func (lease *sourceReceiptLease) retain() error {
 func (lease *sourceReceiptLease) current() error {
 	select {
 	case <-lease.revoked:
-		return errors.New("source receipt: selecting owner's lease was revoked")
+		return routeSourceEnded("source receipt: selecting owner's lease was revoked")
 	default:
 		return lease.owner.Current()
 	}
@@ -284,10 +296,10 @@ func (lease *sourceReceiptLease) acceptsWrite(epoch uint64) error {
 	}
 	source := &lease.record.facts.source
 	if source.info.peer.stopping.Load() {
-		return errors.New("source receipt: original peer has been removed or stopped")
+		return routeSourceEnded("source receipt: original peer has been removed or stopped")
 	}
 	if !sourcePolicyCurrent(source.info.peer, epoch) {
-		return errors.New("source receipt: original route policy admission is no longer current")
+		return routeSourceEnded("source receipt: original route policy admission is no longer current")
 	}
 	if forwardSourceCurrent(source.info.peer, source.generation) {
 		return nil
@@ -295,7 +307,7 @@ func (lease *sourceReceiptLease) acceptsWrite(epoch uint64) error {
 	if lease.retained {
 		return nil
 	}
-	return errors.New("source receipt: original source session is down without retained authority")
+	return routeSourceEnded("source receipt: original source session is down without retained authority")
 }
 
 func (write sourceReceiptWrite) current() error {
@@ -394,26 +406,40 @@ func (lease *sourceReceiptLease) invalidate() {
 	lease.store.dropUnused(lease.record)
 }
 
-// revokeOwner is called by the engine's existing process-stop cleanup, never a
-// watcher. It revokes all captured leases before waiting on any one of them.
-// The caller MUST invoke it for the old incarnation before replacement is ready.
-func (store *sourceReceiptStore) revokeOwner(ctx context.Context, owner plugin.SelectedOwner) error {
+// revokeOwnerRetained is called by the engine's existing process-stop cleanup,
+// never a watcher. It revokes all captured leases before waiting on any one of
+// them. The caller MUST invoke it for the old incarnation before replacement is
+// ready. It returns the receipts of the ended sessions that owner retained,
+// taken under the lock that revokes them: the lease goes with the revocation,
+// and retain takes the same lock, so a session is in the set or its retention
+// is refused. The set is complete also when the error is not nil.
+func (store *sourceReceiptStore) revokeOwnerRetained(ctx context.Context, owner plugin.SelectedOwner) (map[uint64]struct{}, error) {
 	store.mu.Lock()
 	var pending []<-chan struct{}
+	var retained map[uint64]struct{}
 	// The scan is bounded by current source-session and retained-lease records.
-	for _, record := range store.entries {
-		if lease := record.leases[owner]; lease != nil {
-			lease.invalidate()
-			pending = append(pending, lease.idle)
+	for id, record := range store.entries {
+		lease := record.leases[owner]
+		if lease == nil {
+			continue
 		}
+		source := &record.facts.source
+		if lease.retained && !forwardSourceCurrent(source.info.peer, source.generation) {
+			if retained == nil {
+				retained = make(map[uint64]struct{})
+			}
+			retained[id] = struct{}{}
+		}
+		lease.invalidate()
+		pending = append(pending, lease.idle)
 	}
 	store.mu.Unlock()
 	for _, idle := range pending {
 		if err := waitSourceReceiptWrites(ctx, idle); err != nil {
-			return err
+			return retained, err
 		}
 	}
-	return nil
+	return retained, nil
 }
 
 func waitSourceReceiptWrites(ctx context.Context, idle <-chan struct{}) error {
@@ -468,7 +494,7 @@ func (store *sourceReceiptStore) verifyLiveSource(id, owner, connectionID, polic
 	defer store.mu.Unlock()
 	record := store.entries[id]
 	if record == nil {
-		return errors.New("source receipt: source session is unknown or released")
+		return routeSourceEnded("source receipt: source session is unknown or released")
 	}
 	if record.facts.peerOwner != owner {
 		return errors.New("source receipt: source identity mismatch")
@@ -478,10 +504,10 @@ func (store *sourceReceiptStore) verifyLiveSource(id, owner, connectionID, polic
 	}
 	peer := record.facts.source.info.peer
 	if peer == nil {
-		return errors.New("source receipt: original peer has been removed or stopped")
+		return routeSourceEnded("source receipt: original peer has been removed or stopped")
 	}
 	if peer.stopping.Load() {
-		return errors.New("source receipt: original peer has been removed or stopped")
+		return routeSourceEnded("source receipt: original peer has been removed or stopped")
 	}
 	if !sourcePolicyCurrent(peer, policyEpoch) {
 		return errAdjOutPolicy
@@ -498,5 +524,5 @@ func (store *sourceReceiptStore) verifyLiveSource(id, owner, connectionID, polic
 			}
 		}
 	}
-	return errors.New("source receipt: source session has ended and caller holds no live lease")
+	return routeSourceEnded("source receipt: source session has ended and caller holds no live lease")
 }

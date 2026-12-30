@@ -85,11 +85,18 @@ type fwdItem struct {
 	// the final writer left off the wire because the receipt was absent,
 	// overtaken, zero, or owed to recovery (applied in adjOutWrite.applyStaged).
 	expectedSkipped int
+	// sourceEnded counts the keys of a held route's re-send or restore that the
+	// final writer left off the wire because their source can no longer send them.
+	sourceEnded int
 
 	// pathsLimitDemotion marks an election's withdrawal of a path the RIB
 	// ranked outside the peer's PATHS-LIMIT: its owner is current, and the
 	// recovery writer withdraws it anyway (session_paths_limit_elect.go).
 	pathsLimitDemotion bool
+	// retainedSource marks an elected route whose source session had ended when
+	// the round judged it. Only a write token of the round lets the worker write
+	// it (recoveryAdmission.covers).
+	retainedSource bool
 	// recoveryWithdrawFam and recoveryWithdrawNLRI hold a staged recovery
 	// withdrawal's address family and destination-framed wire NLRI bytes
 	// (including any four-octet ADD-PATH Path Identifier), staged without a
@@ -142,6 +149,9 @@ type fwdItem struct {
 	// unanswered is set by the writer when a filter did not answer for this item.
 	// The write answers nil, and the version the peer holds stays.
 	unanswered bool
+	// refresh is the allowance of the refresh offer this item writes, which the
+	// originate gate reads (Peer.egressGate). Nil for every other item.
+	refresh *filterAllowance
 	// withheld, where the rail set it, collects the routes of this item that the
 	// peer was not sent, each with its cause. A route it does not name was sent, or
 	// the peer held it already.
@@ -177,7 +187,11 @@ type fwdItem struct {
 	provenance        *fwdProvenance
 	// policyRemovals are at most two source-owned children written before this
 	// item's effective output. They never nest or own a queue/cache completion.
-	policyRemovals       []fwdPolicyRemoval
+	policyRemovals []fwdPolicyRemoval
+	// endedPaths are the routes that an UPDATE withdrew, for an item that carries no
+	// body because the UPDATE's source session had ended (withdrawAfterSourceEnd).
+	// The items of all clients share the slice, so nothing may change it.
+	endedPaths           []withdrawnPath
 	writeBody            int    // Original body ordinal, before final ownership filtering
 	expectedMessage      uint64 // Exact sent receipt for replay/cleanup, never ordinary withdrawal
 	initialReplay        uint64 // Exact peer-up Session receipt
@@ -483,17 +497,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 	}
 
 	defer func() {
-		session.sentMeta = nil         // Clear route metadata on all exit paths.
-		session.sentSourcePeerStr = "" // Clear source peer string on all exit paths.
-		session.sentSourceMessageID = 0
-		session.sentAIGPOrigin = sendOrigin{}
-		session.sentAIGPRevision = 0
-		session.sentAIGPCostWithheld = false
-		session.sentForward = nil
-		session.sentConfigStatic = false
-		session.sentNextHopSelf = false
-		session.sentDirectOrigin = false
-		session.sentScopeGeneration = 0
+		session.clearItemFacts()
 		session.commitAIGPWrites(false)
 	}()
 
@@ -531,11 +535,22 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 			if item.authority == adjOutInitial && !item.initialLocal {
 				sourceCurrent = initialSourceCurrent(item.receivedPeer, item.receivedGeneration, item.initialSourceState)
 			}
+			if recovery := items[i].recovery; recovery != nil && !sourceCurrent {
+				sourceCurrent = recovery.covers(item)
+			}
 			if item.authority != adjOutExpected && !sourceCurrent {
 				if recovery := items[i].recovery; recovery != nil {
 					for _, k := range staged[j] {
 						recovery.reowe(k)
 					}
+					continue
+				}
+				// Nothing else names the routes that this item withdraws, so the end
+				// of its source does not drop them with its announcements.
+				if err := session.writeEndedWithdrawals(item); err != nil {
+					reportForwardWorkerWriteFailure(session, peer, item.originated, err)
+					failRecoveryWrites(items, session, err)
+					return
 				}
 				continue
 			}
@@ -568,10 +583,22 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 			// RFC 4271 Section 9.1.3: admit source removals before output or
 			// EOR. An active RIB owner may settle the wire decision later.
 			pendingBeforeRemoval := len(session.aigpPending)
+			// The source can end while its item is written. The writer then refuses
+			// the rest of the item, and the later items of the batch still go out.
+			ended := false
 			if err := session.writePolicyRemovals(item); err != nil {
-				flushAcceptedBatchBeforeError(session, peer, pendingBeforeRemoval)
-				failRecoveryWrites(items, session, err)
-				return
+				if ended = item.endedInWrite(err); ended {
+					discardPendingAIGPSince(session, pendingBeforeRemoval)
+					err = session.writeEndedWithdrawals(item)
+				}
+				if err != nil {
+					flushAcceptedBatchBeforeError(session, peer, pendingBeforeRemoval)
+					failRecoveryWrites(items, session, err)
+					return
+				}
+			}
+			if ended {
+				continue
 			}
 			// A refused announcement is withdrawn up to here (fwdItem.refusedAfter).
 			newest := currentMsgID()
@@ -584,6 +611,13 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 					err = session.writeOriginatedBodyPreFiltered(body)
 				} else {
 					err = session.writeRawUpdateBody(body)
+				}
+				if err != nil && item.endedInWrite(err) {
+					ended = true
+					discardPendingAIGPSince(session, pendingBefore)
+					if err = session.writeEndedWithdrawals(item); err == nil {
+						break
+					}
 				}
 				if err != nil {
 					reportForwardWorkerWriteFailure(session, peer, item.originated, err)
@@ -610,11 +644,20 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 				}
 				item.writeBody++
 			}
+			if ended {
+				continue
+			}
 			for index, update := range item.updates {
 				pendingBefore := len(session.aigpPending)
 				// Forward sections already passed policy; originated items
 				// retain the ordinary writer's export gate.
 				if err := session.writeUpdateGated(update, item.originated); err != nil {
+					if item.endedInWrite(err) {
+						discardPendingAIGPSince(session, pendingBefore)
+						if err = session.writeEndedWithdrawals(item); err == nil {
+							break
+						}
+					}
 					reportForwardWorkerWriteFailure(session, peer, item.originated, err)
 					if item.originated && isRouteScopedSendError(err) {
 						discardPendingAIGPSince(session, pendingBefore)
@@ -662,6 +705,22 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 			recovery.settle()
 		}
 	}
+}
+
+// clearItemFacts drops what the worker told the writer about the item it wrote, so
+// that no later write is attributed to that item. Caller MUST hold session.writeMu.
+func (s *Session) clearItemFacts() {
+	s.sentMeta = nil
+	s.sentSourcePeerStr = ""
+	s.sentSourceMessageID = 0
+	s.sentAIGPOrigin = sendOrigin{}
+	s.sentAIGPRevision = 0
+	s.sentAIGPCostWithheld = false
+	s.sentForward = nil
+	s.sentConfigStatic = false
+	s.sentNextHopSelf = false
+	s.sentDirectOrigin = false
+	s.sentScopeGeneration = 0
 }
 
 // discardPendingAIGPSince drops uncommitted AIGP write receipts appended since
@@ -1153,7 +1212,9 @@ func (fp *fwdPool) releaseItem(item *fwdItem) {
 	}
 }
 
-// releaseRecoveryItems releases a cold operation's staged cache and pool handles.
+// releaseRecoveryItems releases a cold operation's staged cache and pool handles
+// and gives back its write tokens. Every round ends here: written, refused,
+// canceled or stopped.
 // The staging producer MUST call this on failure; releaseItem owns it after
 // dispatch. Children have no recovery pointer, so completion belongs to the
 // enclosing item alone, including cancellation and stopped-pool cleanup.
@@ -1165,6 +1226,10 @@ func (fp *fwdPool) releaseRecoveryItems(recovery *recoveryAdmission) {
 		fp.releaseItem(&recovery.items[i])
 	}
 	recovery.items = nil
+	for i := range recovery.tokens {
+		recovery.tokens[i].complete()
+	}
+	recovery.tokens = nil
 }
 
 // Dispatch sends a work item to the worker for the given key.
@@ -1327,6 +1392,19 @@ func (fp *fwdPool) TryDispatch(key fwdKey, item *fwdItem) bool {
 		}
 		return false
 	}
+}
+
+// enqueueForward queues item for its destination and never waits. It keeps the
+// order of the destination's forwards: behind the overflow and behind the replay
+// fence. It answers false only once the pool has stopped. The pointer contract is
+// Dispatch's.
+func (fp *fwdPool) enqueueForward(key fwdKey, item *fwdItem) bool {
+	if !item.peer.forwardOrderHold(item.initialUpdate) {
+		if fp.TryDispatch(key, item) {
+			return true
+		}
+	}
+	return fp.dispatchOverflow(key, item)
 }
 
 // tryDispatchBound keeps a standalone full channel bounded. When ordered

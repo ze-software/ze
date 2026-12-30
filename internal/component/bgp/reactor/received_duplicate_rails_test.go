@@ -111,6 +111,52 @@ func TestSelectedReceivedDuplicateWithPathsLimit(t *testing.T) {
 	require.Empty(t, f.peer.adjOut.routes)
 }
 
+// TestRecoveryDecisionAfterResendComparesBytes gives a peer a route by a peer-up
+// replay from bgp-rib, which names no source receipt. It sends the route again as a
+// refresh does, and then offers it as the decision of a recovery round, first with
+// the same bytes and then with another MED.
+//
+// VALIDATES: the refresh leaves a digest in the slot, so the decision writes nothing
+// for equal bytes and writes the changed ones.
+// PREVENTS: a peer that keeps the old attributes of an elected route after an export
+// change, as GRACEFUL_SHUTDOWN in a stop drain is (RFC 4271 Section 9.1.3).
+func TestRecoveryDecisionAfterResendComparesBytes(t *testing.T) {
+	rail := newOwedRail(t)
+	owedRailInitialReplay(t, rail, 7)
+	written := recoveryWrittenUpdates(t, rail.conn.written())
+	require.Len(t, written, 1)
+	sent := fwdPackUpdateBody(written[0])
+	replayed, held := adjOutTestEntry(rail.destination)
+	require.True(t, held)
+	require.Zero(t, replayed.owner.sourceReceipt, "guard: the replay names no source receipt")
+	require.NotEmpty(t, replayed.signature, "guard: the replay leaves a digest")
+
+	resend := fwdItem{originated: true, authority: adjOutExpected, expectedMessage: replayed.revision,
+		sourcePolicyEpoch: replayed.owner.policyEpoch}
+	adjOutTestSend(t, rail.destination, nil, &resend, append([]byte(nil), sent...))
+	require.Len(t, recoveryWrittenUpdates(t, rail.conn.written()), 2, "a refresh always writes")
+	resent, held := adjOutTestEntry(rail.destination)
+	require.True(t, held)
+	require.Equal(t, replayed.signature, resent.signature, "the same bytes leave the same digest")
+
+	decide := func(body []byte) {
+		t.Helper()
+		owner := resent.owner
+		item := fwdItem{authority: adjOutRecovery, receivedPeer: owner.source,
+			receivedGeneration: owner.generation, sourcePolicyEpoch: owner.policyEpoch,
+			sourceMessageID: owner.message}
+		adjOutTestSend(t, rail.destination, owner.source, &item, body)
+	}
+	decide(append([]byte(nil), sent...))
+	require.Len(t, recoveryWrittenUpdates(t, rail.conn.written()), 2, "the peer already holds the elected route")
+	decide(ownershipRailBody(family.IPv4Unicast, false, syncOrderPrefixWire, 77))
+	written = recoveryWrittenUpdates(t, rail.conn.written())
+	require.Len(t, written, 3, "the elected route has other attributes now")
+	_, _, med, found := attribute.AttrFind(written[2].PathAttributes, attribute.AttrMED)
+	require.True(t, found)
+	require.Equal(t, []byte{0, 0, 0, 77}, med)
+}
+
 // TestReloadRelayTakesOverSelectedSlot offers the received UPDATE a selecting
 // process wrote again, with the same bytes, on the rail of a policy reload.
 //

@@ -41,6 +41,7 @@ These are top-level plugins that own config roots and manage OS or routing resou
 | `bgp/update` | UPDATE sent or received |
 | `bgp/congestion` | Forward path congestion state change |
 | `bgp/listener/ready` | Listener bound to address |
+| `bgp/deferral-bound` | Once for each start of BGP, before its first peer starts. Says how long each network instance defers its route selection, and arms the deferral of `bgp-rib` |
 | `locator-origin/snapshot-request` | Requests active IGP locator-originator sources to replay their current SRv6 locator snapshot on startup |
 
 **Bus subscribes:**
@@ -51,6 +52,7 @@ These are top-level plugins that own config roots and manage OS or routing resou
 | `locator-origin/snapshot` | Updates the read-locked in-daemon SRv6 locator-originator index consulted by BGP-MUP receive checks |
 | `bgp:filter-definition-changed` | On `apply`/`rollback`, raises the export generation and watermark of each matching peer and sends no UPDATEs. On `commit`, enqueues matching established peers (optionally narrowed by `peers`/`groups`) onto the export-reconcile worker. On empty `phase`, does both. Runs inside the emit and never takes `r.mu` (`onFilterDefinitionChanged`) |
 | `bgp:peer-readiness-changed` | Wakes each peer the notice names that waits for the data of an import filter, so the peer asks its filter plugins again. Starts and ends no session itself, and never takes `r.mu` (`onPeerReadinessChanged`) |
+| `bgp-rib/family-selection-complete`, `bgp-rib/selection-complete` | Removes the routes of the last run that BGP did not select again, for one address family or for the whole network instance (`retainedroutes.BeforeStart`) |
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- subscribeFilterDefinitions, onFilterDefinitionChanged, subscribePeerReadiness, onPeerReadinessChanged -->
 <!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- enqueueExportReconcile, runExportReconcileWorker -->
 
@@ -473,6 +475,7 @@ rib/
 system-rib/
   best-change              rib -> fib-kernel, fib-p4, fib-dummy
   replay-request           fib-kernel, fib-p4, fib-dummy -> rib
+  replay-complete          rib -> fib-vpp (targeted token barrier after replay)
 
 mpls-fib/
   entry                    ldp, rsvp-te, ospf, bgp-epe -> fib-kernel, fib-vpp, fib-dummy (refuses)
@@ -514,6 +517,7 @@ startup dependencies in the `Dependencies` field.
 | flow-export | `bgp-rib/best-change` | bgp-rib | Rebuilds the prefix-to-AS tree that enriches exported flow records |
 | BGP reactor | `bgp:filter-definition-changed` | bgp-filter-community, bgp-filter-family, bgp-filter-remove-private-as, bgp-role, bgp-gr, any third-party export filter | Each declares the message in `Sends`. During `config-apply` and `config-rollback`, it emits `phase: "apply"` or `"rollback"` so the reactor advances matching peers' export watermarks synchronously before the emit returns. On `config-committed`, it emits `phase: "commit"` (optionally scoped by `peers` or `groups`) so the reactor enqueues matching established peers onto its export-reconcile worker and never takes `r.mu`. Third-party plugins emitting an empty `phase` trigger both |
 | fib-kernel | `system-rib/best-change` | rib | Programs OS routing table |
+| fib-vpp | `system-rib/replay-complete` | rib | Signals completion of a targeted sysrib replay token so VPP adoption sweeps run after replay drains |
 | fib-p4 | `system-rib/best-change` | rib | Programs P4 switch entries |
 | fib-dummy | `system-rib/best-change` | rib | Holds selected routes in memory and programs none |
 | fib-dummy | `mpls-fib/entry` | ldp, rsvp-te, ospf, bgp-epe | Refuses every addressed label batch so label protocols never advertise unforwarded labels |

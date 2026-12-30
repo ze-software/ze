@@ -114,10 +114,13 @@ the selected peers. Use '| depth <n>' or '| recursive' to expand these branches.
             container update-delay {
                 config false;
                 ze:command "ze-bgp:update-delay";
-                description "The command takes no argument, because the hold belongs to the speaker and not to a
-peer. configured says an operator set bgp update-delay max-delay. holding says this speaker is withholding its
-first advertisement right now, and released says the hold has ended. reason names the condition that ended it:
-converged, establish-wait or max-delay. expected-peers, peers-held and peers-converged say what the hold is
+                description "The command takes no argument, because the hold belongs to a network instance and
+not to a peer. This is the hold of the default instance, and show network instance NAME bgp update-delay answers the
+one of NAME. configured says an operator set bgp update-delay max-delay. max-delay-default says the hold runs with the
+default bound of 120 seconds, because BGP restarted, a peer has graceful restart and no max-delay is set. holding says
+this instance is withholding its first advertisement right now, and released says the hold has ended. reason names the condition that ended it:
+converged, establish-wait or max-delay. establish-wait-seconds is 0 when establish-wait cannot end the hold, as after a
+restart with graceful restart. expected-peers, peers-held and peers-converged say what the hold is
 still waiting for, so you can name the neighbor that has not finished. Read this command when a speaker has come
 up and advertised nothing: it separates a hold that is working from a daemon that is wedged.";
                 ze:help "Show the startup convergence hold and what it waits for.";

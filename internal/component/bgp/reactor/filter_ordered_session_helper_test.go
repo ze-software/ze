@@ -12,5 +12,5 @@ func (r *Reactor) runEgressPolicyChain(policy filterapi.Policy, address string, 
 }
 
 func (r *Reactor) runEgressPolicyChainASN4(policy filterapi.Policy, address string, peerAS, localAS uint32, internal bool, session *policyview.Session, update *wireu.WireUpdate, asn4 bool) egressStepResult {
-	return r.runEgressPolicyChainASN4ForPeer(nil, policy, address, peerAS, localAS, internal, session, update, asn4)
+	return r.runEgressPolicyChainASN4ForPeer(nil, policy, address, peerAS, localAS, internal, session, update, asn4, nil)
 }

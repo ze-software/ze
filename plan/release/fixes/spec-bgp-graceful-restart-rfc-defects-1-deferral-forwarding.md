@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-22 |
+| Updated | 2026-12-29 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -19,11 +19,27 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 Split from `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` (D7,
 recorded 2026-11-24 from journal row
-`reconciler-claims-state-another-owner-installed`). The parent owns D5a, D5b,
-D8 to D12, D16 to D18, V1, I1, its own acceptance criteria and its journal
-rows. This child owns D7 and, since 2026-12-22, D13, D14 and D15 (below), the
-acceptance criteria AC-1 to AC-16 and the journal rows in `## Owned journal
-rows`. AC-1 to AC-8 and AC-16 cover the retained routes. AC-9 and AC-10 carry
+`reconciler-claims-state-another-owner-installed`). Each item has one owner:
+
+- **The parent** owns D11, D12, D16 to D19, D22 to D26, V2, the NOTIFICATION
+  half of I1, its own acceptance criteria and its journal rows. Its phase 5b
+  (D11 and D16) lands after this spec.
+- **The second child**, `spec-bgp-graceful-restart-rfc-defects-2-llgr-egress`,
+  owned D5a, D5b, D8, D9, D10, D20, D21 and V1. That work has landed and its
+  spec is closed (`9f54712155`, `7e98ff62fa`).
+- **This child** owns D7 and, since 2026-12-22, D13, D14 and D15 (below). Since
+  2026-12-29 it owns D27 (the default bound) and D28 to D30 (BGP in named
+  network instances, which landed on 2026-12-27). It owns the acceptance
+  criteria AC-1 to AC-27 and the journal rows in `## Owned journal rows`.
+- **Child 2**, `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-2-restart-marker.md`,
+  owns D31: when Ze's own End-of-RIB leaves after a restart.
+
+**Words.** A *named instance* is a network instance (a VRF) other than the
+default one. Each has a route table, 1000 to 1999. Each rule below holds for the
+default instance and for every named one, with the differences stated in
+`### Design: the same rules in each network instance`.
+
+AC-1 to AC-8 and AC-16 cover the retained routes. AC-9 and AC-10 carry
 what the parent's D11 (its AC-11, the Forwarding State bit) reads from this
 child: the record-valid fact, the recorded prefixes the kernel no longer holds,
 and a record written at every stop that opens a retention window and preserves
@@ -39,8 +55,8 @@ per family until End-of-RIB or `Selection_Deferral_Timer` expiry. During that
 window `bgp-rib` publishes nothing to the daemon's Loc-RIB, so the Loc-RIB holds
 no BGP candidate for a prefix P whose BGP route is still in the kernel. An OSPF,
 IS-IS or static route for P therefore wins selection at once, even when BGP's
-administrative distance beats it. `sysrib` publishes it, `fib-kernel` finds P's
-table in `staleTables`, treats the install as a replace, and the retained BGP
+administrative distance beats it. `sysrib` publishes it, `fib-kernel` finds P
+and its table in `staleRoutes`, treats the install as a replace, and the retained BGP
 route is gone before BGP has selected anything. Traffic leaves BGP's path for
 the whole deferral window. RFC 4724 Section 4.1:
 
@@ -61,10 +77,12 @@ Loc-RIB, marked stale, until BGP's own selection replaces or removes them.
    an operator's `request restart`, `request reboot` or accepted full-store
    restore prepares the restart marker, BGP also hands the storage owner the
    BGP paths the Loc-RIB has selected and the kernel holds a route of Ze's for.
-   The storage owner keeps them in a
+   It does so for every route table, and each route names its network instance.
+   The storage owner keeps them all in one
    private host-local file beside the marker, next to `database.lock`, and the
    marker record names that file by digest and length. The record is written
-   at every stop that opens a retention window while the running configuration
+   at every stop that opens a retention window, in any instance, while the
+   running configuration
    preserves forwarding state, even when no BGP route qualifies: it then holds
    its format version and the kernel boot identity alone, which is still the
    evidence that this stop left the forwarding plane in place on this boot.
@@ -93,7 +111,10 @@ Loc-RIB, marked stale, until BGP's own selection replaces or removes them.
    is valid, this start preserves forwarding state and its `max-delay` is not
    `0`. A recorded prefix the kernel no longer holds is never seeded: its
    candidate would keep a waiting IGP route out of a kernel that forwards
-   nothing for it. Otherwise it seeds nothing.
+   nothing for it. Otherwise it seeds nothing. This is the default instance. A
+   named instance is judged and seeded when BGP is configured, once Ze knows
+   that its device outlived the restart
+   (`### Design: the same rules in each network instance`).
 3. **Selection while deferred.** A stale candidate competes at BGP's real
    administrative distance (`ebgp` or `ibgp`, under `rib { distance }`) and
    metric. A competing route with a worse distance loses and never reaches the
@@ -130,6 +151,10 @@ route selection and holds its first advertisement: the value of RFC 4724's
 | D13 | RFC 4724 Section 4.1 (`RFC4724-4.1-5`): "However, it MUST defer route selection for an address family until it either (a) receives the End-of-RIB marker from all its peers [...] or (b) the Selection_Deferral_Timer referred to below has expired." (`RFC4724-4.1-8`): "an implementation MUST support a (configurable) timer that imposes this upper bound" | With graceful restart configured and `bgp update-delay max-delay` unset, a restarted Ze defers nothing. `updateDelayHold.arm` (`internal/component/bgp/reactor/update_delay.go`) answers false unless `max-delay` is above zero. `installConfig` (`internal/component/bgp/plugins/rib/config_tx.go`) arms the deferral only for a value above zero, and `parseSelectionDeferralConfig` answers 0 for an absent leaf, so absent and `0` cannot be told apart. The schema gives the leaf `default 0`. So Ze selects and advertises from the first routes it hears, on the default configuration | A restarting start defers by default. `max-delay` unset: a restarting start uses the default bound, and a cold start holds nothing, as today. `max-delay 0`: no start defers, which is the operator's explicit choice. `max-delay` above zero: every start holds for up to that value, as today. The daemon decides the bound once, and both halves use that one answer: the reactor's first-advertisement hold and the selection deferral of `bgp-rib`, internal or forked. `show bgp update-delay` reports a hold that runs on the default, its value, and that the value is the default |
 | D14 | RFC 4724 Section 4.1 (`RFC4724-4.1-4`): "To re-establish the session with its peer, the Restarting Speaker MUST set the "Restart State" bit in the Graceful Restart Capability of the OPEN message." Section 3, for a capability that lists no family: "In that case, the value of the "Restart Time" field advertised by the sender is irrelevant." | `prepareGRMarker` (`internal/component/bgp/config/register.go`) arms no marker when `grmarker.RestartWindow` answers 0. That window is read from the Restart Time of code 64 alone, which is `0` when a peer declares only `long-lived`, or an empty `graceful-restart { }`. The next OPEN then carries R clear after `request restart`, although `StopForRestart` closed every session in silence so that peers could retain. R is also dropped when the window runs out (`pluginCapabilitySnapshot`, `internal/component/bgp/reactor/peer.go`) | R follows the restart, never a time window: every restarting start sets it for each peer that declares graceful restart, until that peer's session is first Established in this run. The window keeps its other two uses, how long the retained routes and the Forwarding State bit are valid, and keeps its length, the longest Restart Time. The parent's D16 widens it by the Long-Lived Stale Time, in the same phase that makes F depend on evidence: widened alone, today's F rule, which reads the configuration only, would claim preserved forwarding for up to 194 days |
 | D15 | RFC 4724 Section 4: "`Restarting Speaker` refers to a router whose BGP has restarted", and `RFC4724-4.1-4` as above | After a crash, a kill, a power loss, `SIGTERM` or `request shutdown` no restart preparation ran (`acceptStop`, `internal/component/plugin/server/daemon_restart.go`, runs it for a restart, a reboot and a restore only), so the marker is cold and the first OPEN carries R clear | After every such stop, the start is a restarting start: R set, F clear for every family of code 64, and the default deferral applies. The F bit of code 71 is a constant 1 today (`internal/component/bgp/plugins/gr/gr_llgr.go`), so it is wrong after such a stop as after any cold start; the parent's D16 makes it follow code 64 |
+| D27 | `RFC4724-4.1-8`, as in D13. The RFC names no number | No default bound exists | The default bound is 120 seconds. A decision of the main session, under `### Choices for Thomas` |
+| D28 | `RFC4724-4.1-5` and `RFC4724-4.1-8`, as in D13, for the peers of each instance | The `bgp update-delay` of a named instance is parsed and never armed. `Reactor.updateDelay` is armed once, with the setting of the default instance and the peers of all instances. `startInitialRoutes`, `updateDelayPeerDown`, `updateDelayEndOfRIB` and `replaceExpected` (`register_peer_start.go`) read that one hold, and `instanceBGPConfig.updateDelay` is read by `report` (`update_delay.go`) alone. So a VRF's hold is silently ignored, and the default instance's hold also holds the peers of every VRF | The reactor arms one hold for each instance, with that instance's setting and peers, and each peer obeys the hold of its own instance |
+| D29 | `RFC4724-4.1-6`: "any previously marked stale information MUST be removed", after "the BGP speaker performs route selection" | `waitAndSweepStale` (`internal/plugins/fib/kernel/fibkernel.go`) ignores `NetworkInstance` in both events, reads `ActiveSelectionDeferral`, which answers for the default instance only, and sweeps every table at the first `SelectionComplete`. The first instance to finish removes the retained routes of the others. A deferral of a VRF alone is not seen at all when it was noted before `fib-kernel` started | One deadline for each instance. A completion sweeps the tables of its own instance only |
+| D30 | `RFC4724-4.1-5`, as in D13 | `isDeferred` is asked in `rib_structured.go` and `rib_validation.go`, before the election. `electRoute` (`rib_bestchange.go`) does not ask. `reselectLeakedPrefix`, `reselectVPNImportedPrefix`, `reevaluateDefaultTableBGPVRFImports` and `reselectAIGPRoutes` therefore elect and publish a route of a family that is still deferred. A change of the default table starts the third one, a seeded stale candidate included | The question moves into `electRoute`, the one door of every election, and the release also reselects leaked and imported prefixes |
 
 **Why D15 is a breach and not a choice.** The definition says "restarted" and
 makes no difference between a planned restart, an unplanned one and a service
@@ -234,6 +259,44 @@ a restarting start.
 | planned or restored, expired | yes | none |
 | pending restore, whose tree was not replaced yet | yes | none, and the record stays |
 | of another database tree, or damaged | no, and it is reported | none |
+| of another format version, older or newer | no, and it is reported | none |
+
+The last row is what `consumeRestartMarkerTables` does today: a warning under
+`doctor-store-integrity`, no error, a cold start (`warnUnknownRestartVersion`).
+It stays. Ze cannot read the layout, so it cannot know whether the record says
+that BGP ran. The reservation then replaces the pair, created running, when a
+peer declares graceful restart.
+
+**One record for the router, one window for each route table.** Whether BGP ran
+is one fact of the router. The grant is a map: each route table has its own
+expiry, as `localDeadlines` answers today. Where this spec says "the expiry" or
+"the grant", it means that of the instance's table.
+
+**The record format is `ZGR3`.** It replaces `ZGR2`, and Ze keeps no reader for
+the old one (nothing is released). It has room for what the parent's D16 writes
+in its phase 5b, so that phase changes no format. The largest window D16 can ask
+for is 4095 + 16,777,215 = 16,781,310 seconds, which needs 25 bits.
+
+| Bytes (8192, big-endian) | Content |
+|--------------------------|---------|
+| 0 to 72 | As in `ZGR2`: format version, mode (running is the new value), sequence, tree identity, time of the restart, recovery identity |
+| 72 to 4076 | 1001 windows of 4 bytes, in seconds: the default table, then tables 1000 to 1999. A value above 16,781,310 makes the record damaged |
+| 4076 to 4108 | SHA-256 digest of the retained-routes file. All zero: no file |
+| 4108 to 4116 | Length of that file |
+| 4116 to 8160 | Zero |
+| 8160 to 8192 | SHA-256 digest of the bytes before it |
+
+The owner reads the format version before it judges the size. Today
+`openRestartRecord` checks the size first, so a `ZGR2` file of 4096 bytes would
+be reported as damaged and not as another version.
+
+**The record is consumed once per start, at one place.** Today there are two:
+`consumeStartupGRMarkers` when a named instance has a `bgp` block, and
+`readGRMarker` otherwise. With the running mode, a second consumption in the same
+start would answer "BGP ran before" on a first start ever. The start hook
+replaces both for the first reactor. The single-table calls
+`PrepareRestartMarker` and `ConsumeRestartMarker` go, and the calls for all
+tables stay.
 
 **When the start cannot write.** The owner read the record, so the start is
 still a restarting start and sets R, but it gives no grant: a permission that
@@ -277,6 +340,10 @@ another program removed it while Ze was down.
   `fib-kernel` runs in the daemon process only and its registration reads the
   kernel, not its own memory. The parent's D11 asked for this question first; it
   is built here, and D11 reads the answer.
+- **A route in the kernel is not always enough.** A route whose every next hop
+  is dead is not held. A route that redirects into another route table is held
+  only when that table can still forward the prefix
+  (`### Design: the same rules in each network instance`).
 - **At the stop** BGP asks it for the BGP winners, and records the ones held.
 - **At the start** BGP asks it for the recorded prefixes, and seeds the ones
   still held.
@@ -290,27 +357,184 @@ another program removed it while Ze was down.
   an internal and a forked `bgp-rib`. The process ends next, so nothing lifts
   it. `Stop` does not do this.
 
+### Design: the same rules in each network instance
+
+The drafting agent's choice, the smallest that reuses what the instance code has.
+
+**One file for all tables.** The routes of every table go into the one
+retained-routes file, whenever the window of any instance is above zero. A VRF
+can hold BGP routes that it imported from another instance and have no graceful
+restart peer, or no `bgp` block, of its own. Each route carries its instance
+name, its table, and the path's own instance number in the Loc-RIB: a fresh path
+replaces a stale one only under the same `(source, instance)` key, and an import
+into a VRF with no `bgp` block uses another number than a BGP best
+(`installImportedRouteInVRF`, `buildImportLocRIBPath`). The file is valid until
+the longest window ends.
+
+**A VRF that was made anew holds nothing.** The kernel drops the routes of a VRF
+whose device or table goes. `networkinstance.InstanceForwardingPreserved`
+answers whether the device existed with its table when this Ze started. The
+interface plugin records that when it places the interfaces
+(`instanceStartupTracker.recordStartup`), after the start hook ran, and an
+unknown instance answers no. It also answers no for a device that this run of Ze
+made, so it is asked at the start only, never at the stop. A device that another
+program made again, with the right table, before Ze started answers yes
+(`instancePlacer.plan` adopts it). The kernel then holds none of Ze's routes in
+that table, so `ForwardingStateHeld` finds each recorded prefix missing. The
+moments differ:
+
+| Table | Forwarding State decided | Stale routes seeded |
+|-------|--------------------------|---------------------|
+| default | in the start hook | in the start hook, before the first plugin phase. A route that redirects into a named instance waits (below) |
+| named instance | when BGP is configured, where `applyStartupGRMarkers` decides it today | at the same moment, and only when `InstanceForwardingPreserved` answers yes |
+
+BGP is configured after the interfaces are applied (`StartAfter` of its
+registration) and before a route producer publishes: static, OSPF, IS-IS, RSVP-TE
+and BGP publish only after `activateBootRoutingPlugins`, which runs after every
+plugin phase (A-12). A named instance's Forwarding State input needs three
+things, as today: its own unexpired window, `ForwardingStatePreserved`, and
+`InstanceForwardingPreserved`.
+
+Its routes are seeded when the record is valid, when the instance name and the
+table number both match this configuration, and when `max-delay` of that instance
+is not `0`. An instance with no `bgp` block follows the default instance's
+`max-delay`. `ForwardingStateHeld` is asked about its prefixes at that moment.
+When the name, the table or the device does not match, nothing is seeded there,
+and each of its recorded prefixes is handed to the reactor as missing. A
+`max-delay` of `0` stops the seeding alone: the missing prefixes are still the
+ones the kernel lost. An instance can be seeded and then get the bound zero, for
+example when none of its peers declares graceful restart. The completion rule
+below says when its stale candidates go.
+
+**A missing prefix counts in its own instance.** One missing prefix clears F for
+its own family in the network instance whose table held it. It leaves the other
+families, and the other instances, alone. RFC 4724 Section 3 defines the bit for
+"routes that were advertised with the given AFI and SAFI", and a session
+advertises the routes of its own instance. This child hands over each missing
+prefix with its instance, table and family. The parent's AC-11 applies the rule,
+and until it lands no bit reads the missing prefixes.
+
+**A route that redirects to another table.** Most routes name a next hop, and Ze
+programs the direct next hop and its interface. The kernel drops such a route
+with the device. Some routes of an instance have no next hop of their own: the
+kernel looks the packet up again in the route table of another instance. This is
+a *redirect* (`nextTableEncap`, `internal/plugins/fib/kernel/nexthop_linux.go`).
+Example: `blue` has the connected prefix 192.0.2.0/24, and `green` imports it on
+the same router. In the table of `green` the route says "look in the table of
+`blue`". When `blue` loses the prefix, the redirect stays in the table of
+`green` and forwards nothing. So:
+
+- The record keeps the table that a redirect names.
+- `ForwardingStateHeld` answers held for a redirect only when the kernel holds
+  the redirect, and the table it names holds the same prefix by a route that
+  forwards: at least one live next hop, not a discard route, and not a redirect
+  itself. That route can have any owner. A connected route is the kernel's, so
+  Ze's own listing cannot answer for it. `fib-kernel` makes the second listing
+  only when a recorded route is a redirect. A route with several next hops needs
+  this for each redirect among them.
+- When the table belongs to a named instance, `InstanceForwardingPreserved` of
+  that instance must also answer yes, at the start.
+- The start hook runs before that answer exists. A route of the default table
+  that redirects into a named instance is therefore kept back, and judged and
+  seeded with the named instances when BGP is configured. Until then the missing
+  prefixes of the default instance are not final either.
+- A redirect that is not held is missing in the instance that advertises it, so
+  it clears F there and not in the instance that lost the prefix.
+
+One step is enough. No instance passes on a route that is itself a redirect
+(`captureLeakSnapshot`, `isNonExportableLocRIBPath`), so no chain of redirects
+exists.
+
+**No election while deferred (D30).** `electRoute` asks `isDeferred` first. For a
+deferred family it marks the family dirty and elects nothing, whoever called it.
+`evaluateReleasesLocked` and `releaseAll` mark a family released before they
+reselect it, so the release itself passes. `reselectDeferredFamily` collects the
+prefixes of the peers only. It also collects the leaked prefixes and the imported
+VPN prefixes from now on, because their elections were refused too.
+
+**When the wait of an instance ends (the completion rule).** An instance is *fed*
+by another when its import rules or its import route targets take routes from it.
+One rule holds for every instance of a start on which at least one bound is above
+zero. The other places of this spec point here.
+
+- `bgp-rib` announces the completion of a family in an instance once that
+  instance and each one that feeds it have released the family, and the final
+  completion once none of them defers any family.
+- An instance whose bound is zero defers nothing, so it counts as having released
+  every family from the start. An instance with no `bgp` block has the bound
+  zero. Only the feeders of such an instance can keep it waiting. When none of
+  them defers, or nothing feeds it, `bgp-rib` announces its final completion as
+  soon as it has the bound event.
+
+Without the wait for the feeders, `blue` could finish first, its stale imported
+routes would be removed, and the default instance would bring them back a minute
+later. `bgp-rib` waits for the release of the feeder, never for the feeder's
+announcement, so two instances that feed each other do not wait for ever. Without
+the second point nothing would end the wait of an instance with the bound zero:
+its stale candidates would hold back a waiting IGP route until the hook's timer.
+The main session decided the second point on 2026-12-29.
+
+When the bound of every instance is zero, `bgp-rib` announces nothing, and BGP's
+start hook removes the stale candidates
+(`### Design: BGP tells bgp-rib the deferral bound over the bus`).
+
+**`fib-kernel` sweeps one instance at a time (D29).** `waitAndSweepStale` keeps
+one deadline for each instance. At its start it reads
+`ActiveSelectionDeferralInInstance` for the default instance and for each one of
+`networkinstance.GetRegistry().Named()`. A completion sweeps the tables of its
+instance, and an expired deadline does the same. A table that belongs to no
+configured instance goes with the default one. Two events of different instances
+must both arrive, and the two events of one instance are read in the order they
+were sent: today's channels hold one event and drop the next, and a `select` over
+two channels keeps no order. The labels are replayed after each sweep, as after
+the one of today.
+
+**An instance that waited for nothing is swept at `sweep-delay`.** This is the
+drafting agent's choice, and the completion rule needs it. `sweepStale` removes
+every leftover route of a table, whatever protocol it came from. The completion
+of an instance that waits for nothing arrives when BGP starts its peers, before
+OSPF, or a BGP peer without graceful restart, can have brought its routes back.
+Swept at that moment, the instance would lose routes that `sweep-delay` protects
+on a router with no deferral. So `bgp-rib` sends `selection-deferred` only for an
+instance that waits, for itself or for a feeder. `fib-kernel` takes a completion
+with no `selection-deferred` before it as the end of the noted wait: it sweeps
+that instance `sweep-delay` after its own start, or at once when that time has
+passed.
+
 ### Design: BGP tells `bgp-rib` the deferral bound over the bus
 
 This too is the drafting agent's choice. The storage owner's answer says whether
-the start is a restarting start. The bound is decided once per start of BGP, in
-the reactor, when it arms its own hold: every plugin has declared by then, and
-no peer has started. It is `max-delay` when the operator wrote one, the default
-when the start is a restarting start and a peer declares graceful restart, and
-zero otherwise. The reactor then publishes a new BGP bus event, **deferral
-bound**, carrying the number of seconds and whether that number is the default.
-A bound of zero is published too. `bgp` declares the event in its sends and
-`bgp-rib` in its receives, so an internal and a forked `bgp-rib` take it the
+the start is a restarting start. The bounds are decided once per start of BGP, in
+the reactor, when it arms its own holds: every plugin has declared by then, and
+no peer has started. Each instance has its own (D28). It is that instance's
+`max-delay` when the operator wrote one, the default when the start is a
+restarting start and a peer of that instance declares graceful restart, and
+zero otherwise. `ParseUpdateDelay` has to tell an unset `max-delay` from `0`,
+which it cannot today. The reactor then publishes one new BGP bus event,
+**deferral bound**, with one row for each network instance of the configuration:
+its name (left out for the default one), the number of seconds, and whether that
+number is the default. An instance with no `bgp` block has a row too, with the
+bound zero, because `bgp-rib` is not given the configuration of every such
+instance. One event for all, because `bgp-rib` needs every bound to know which
+feeders are still deferred and which bound is the longest. It is published once
+per start of BGP, although `StartPeers` can run again. An instance that is new to
+this start arms nothing. One that this start knew, and that a reload removed and
+added again or bound to another table, goes on with the rest of its hold: each
+half keeps the end time of its own hold and the neighbors of the start (AC-25).
+A bound of zero is published too. `bgp` declares the event in
+its sends and `bgp-rib` in its receives, so an internal and a forked `bgp-rib` take it the
 same way. `bgp-rib` arms its deferral on the event and no longer reads
 `max-delay`. It still reads its static peers from its configuration. The peer
 events that follow use the same delivery queue of the same process, so they
 arrive after the bound. A `bgp-rib` that never gets the event does not defer
 (R-15, R-16); the reactor's own hold does not depend on the event.
 
-When the bound turns out to be zero although routes were seeded (the new
-configuration has no graceful restart left), the stale candidates are removed at
-that moment. The hook's timer starts at the hook and starts again here, so a
-slow start does not use it up.
+When the bound of every instance turns out to be zero although routes were seeded
+(the new configuration has no graceful restart left), the hook removes all stale
+candidates at that moment. When only some bounds are zero, the completion rule of
+`### Design: the same rules in each network instance` covers each instance. The
+hook's timer starts at the hook and starts again here, with the longest bound
+plus 30 seconds, so a slow start does not use it up.
 
 **`fib-kernel` waits from its first moment.** `fib-kernel` starts before the
 bound is known. When its own start ends it reads the deferral once
@@ -325,25 +549,41 @@ the first plugin phase, notes the deferral itself, with the call that exists
 - It notes one at every start that can defer, whether it seeds routes or not:
   when `max-delay` is above zero, and when `max-delay` is unset on a restarting
   start.
-- The value is `max-delay`, or the default bound when it is unset, plus the
-  30 seconds of the hook's own timer. Whenever it notes one, the hook also
-  subscribes to the completion events and arms that timer.
-- The hook clears the note at `SelectionComplete`, at a bound of zero, when its
-  timer fires and when it is stopped. A forked `bgp-rib` cannot clear a value of
-  the daemon.
+- It judges each instance by its own `max-delay`. When any instance can defer, it
+  notes the default instance and every named one
+  (`NoteSelectionDeferredInInstance`), because a fed instance waits for another.
+- The value is the longest `max-delay` of these instances, or the default bound
+  where it is unset, plus the 30 seconds of the hook's own timer. Whenever it
+  notes one, the hook also subscribes to the completion events and arms that one
+  timer. An event ends the wait, and clears the note, of its own instance.
+- The hook clears the note of an instance at its `SelectionComplete`, and every
+  note when the bound of every instance is zero, when its timer fires and when it
+  is stopped. A forked `bgp-rib` cannot clear a value of the daemon.
 
 There is no moment, from the start of `fib-kernel` on, in which a start that can
-defer looks to it like one that does not. When the bound turns out to be zero
+defer looks to it like one that does not. When every bound turns out to be zero
 after `fib-kernel` read the note, its first timer stays the longer one, so
 leftover routes are swept later than `sweep-delay` that once (R-21).
 
 `selection-deferred` and `selection-complete`, which `bgp-rib` publishes for
-`fib-kernel`, keep their form. `selection-deferred` now follows the bound event,
-and carries the bound plus the same 30 seconds. Its one reader is `fib-kernel`,
-which restarts its timer with that value plus `sweep-delay`: with `sweep-delay
-0` and the bare bound, the sweep and the release at the bound would fall due at
-the same moment. A second start of BGP in the same daemon run needs no note,
-because `fib-kernel` marks routes as stale only at its own start.
+`fib-kernel`, keep their form. `selection-deferred` now follows the bound event.
+In every instance it carries the same value: the longest bound of all instances
+of this start, plus the same 30 seconds, as the note does. Its one reader is
+`fib-kernel`, which restarts the deadline of that instance with that value plus
+`sweep-delay`: with `sweep-delay 0` and the bare bound, the sweep and the release
+at the bound would fall due at the same moment.
+
+The instance's own bound would be too short for a fed one. Example: `blue` has
+`max-delay 30` and imports from the default instance, whose bound is 120. Table
+1001 would be swept after about 60 seconds with `sweep-delay 0`, and after 90 with
+its default of 30, while `blue` can complete at 120. Its prefixes would have no
+kernel route in between. The deadline is only the
+fallback for a completion that never comes. A normal sweep follows the completion
+of the instance, so the longer fallback costs nothing in normal operation. The
+main session decided this on 2026-12-29.
+
+A second start of BGP in the same daemon run needs no note, because `fib-kernel`
+marks routes as stale only at its own start.
 
 This also corrects a defect found while reading for the design. `installConfig`
 arms the deferral at every accepted configuration, so a reload that adds
@@ -356,7 +596,7 @@ What the operator writes stays as it is:
 
 | Configuration | Cold start | Restarting start |
 |---------------|------------|------------------|
-| no `update-delay` | no wait | up to the default bound (C-1) |
+| no `update-delay` | no wait | up to the default bound, 120 seconds (D27) |
 | `bgp { update-delay { max-delay 60; } }` | up to 60 seconds | up to 60 seconds |
 | `bgp { update-delay { max-delay 0; } }` | no wait | no wait |
 
@@ -365,19 +605,19 @@ What the operator writes stays as it is:
 ### Architecture Docs
 - [ ] `ai/doors/system.md` - process boundary, shared machinery
   → Constraint: `bgp-rib` and `sysrib` run internal or forked, so deferral release reaches the daemon over the EventBus and the stale mark crosses the `route-view` RPC; a planned restart is authorized through the live database owner's restart-marker operations, never a raw file or a store key
-- [ ] `ai/doors/core.md` - `internal/core/rib/locrib`, `internal/core/bgp/ribevents`
+- [ ] `internal/core/rib/README.md`, `internal/core/bgp/README.md` - `internal/core/rib/locrib`, `internal/core/bgp/ribevents`
   → Constraint: `internal/core/` imports no component or plugin, so the stale mark and its sweeps on the Loc-RIB name a source id, never BGP; the restart record lives beside `database.lock` so a copied database authorizes nothing
-- [ ] `ai/doors/config-yang.md` - `internal/component/config/storage`
+- [ ] `internal/component/config/README.md` - `internal/component/config/storage`
   → Constraint: `config` holds zero BGP imports; the storage owner stores opaque bytes for the restart owner
-- [ ] `ai/doors/forwarding.md` - `sysrib`, `fib-kernel`, kernel route ownership
+- [ ] `internal/component/sysrib/README.md`, `internal/plugins/fib/README.md`, `ai/rules/platform-linux.md` - `sysrib`, `fib-kernel`, kernel route ownership
   → Constraint: protocols never write the kernel; the proof reads the Linux kernel route table inside QEMU, never a backend mock alone
-- [ ] `ai/doors/bgp-engine.md`, `ai/doors/bgp-plugins.md` - `bgp/config`, `bgp/plugin`, `bgp/plugins/rib`
+- [ ] `internal/component/bgp/README.md`, `docs/architecture/bgp/README.md`, `internal/component/bgp/plugins/rib/README.md` - `bgp/config`, `bgp/plugin`, `bgp/plugins/rib`
   → Constraint: BGP compiles out with `ze_bgp`, so no always-on package imports it; `bgp-rib` reaches the daemon through the bus only
-- [ ] `ai/doors/plugin-infra.md` - `pkg/plugin/rpc`, `plugin/registry`, `plugin/server`
+- [ ] `internal/component/plugin/README.md`, `pkg/plugin/README.md` - `pkg/plugin/rpc`, `plugin/registry`, `plugin/server`
   → Constraint: a JSON tag in `rpc` is wire, so the stale mark is one added optional field; `plugin/registry` and `plugin/server` name no BGP type, so the pre-tier hook is a generic `Registration` field
-- [ ] `ai/doors/hub-engine.md` - daemon start and stop wiring
+- [ ] `docs/architecture/hub-architecture.md` - daemon start and stop wiring
   → Constraint: the hub carries no BGP knowledge and is not changed: its existing restart-preparation call is enough, because BGP reads the running configuration from its own reactor
-- [ ] `ai/doors/le-tooling.md` - test fixtures and `.ci` tests
+- [ ] `internal/test/README.md`, `docs/architecture/testing/ci-format.md` - test fixtures and `.ci` tests
   → Constraint: a `.ci` that needs a Linux kernel feature carries `option=needs-linux` and runs in the QEMU VM; a compiled fixture returns an error when an assertion fails
 - [ ] `docs/architecture/storage-backends.md` - "BGP graceful-restart permission", Design decisions, Facts
   → Decision: the marker stays beside the database, outside the restorable key space, and a backup never arms another router; the retained-routes record follows the same rule
@@ -404,35 +644,39 @@ What the operator writes stays as it is:
 
 ## Current Behavior (MANDATORY)
 
-**Source files read (at HEAD on 2026-12-07):**
+**Source files read (at HEAD on 2026-12-07, names and record format checked again on 2026-12-29):**
 - [ ] `internal/core/rib/locrib/candidate.go` - `Path` carries the selection and forwarding fields and `Hidden`; `Equal` compares them; `key` is `(Source, Instance)`. It has no stale mark
 - [ ] `internal/core/rib/locrib/entry.go` - `selectBest` orders by `AdminDistance` then `Metric` and skips invalid and hidden paths
-- [ ] `internal/core/rib/locrib/manager.go` - `Insert`, `InsertForward` and `Remove` are the only ways a path enters or leaves; no call inserts a stale path or removes every path of one source
+- [ ] `internal/core/rib/locrib/manager.go` - `Insert`, `InsertForward`, `Remove` and `RemoveBatch` are the only ways a path enters or leaves; `TableSet` (`table_set.go`) holds one such Loc-RIB for each route table; no call inserts a stale path or removes every path of one source
 - [ ] `internal/core/rib/locrib/distance.go`, `internal/core/rib/locrib/policy.go` - `resolvedDistance` ranks a BGP path as `ebgp` or `ibgp`; `Reselect` re-judges each stored path from `producerPath`, which copies the whole path and restores only the chain-settable fields
-- [ ] `internal/core/bgp/ribevents/ribevents.go` - declares `SelectionDeferred` and `SelectionComplete`; no per-family completion event; `ActiveSelectionDeferral` reads a process-local atomic
+- [ ] `internal/core/bgp/ribevents/ribevents.go` - declares `SelectionDeferred` and `SelectionComplete`; no per-family completion event; `ActiveSelectionDeferral` reads a process-local map under a mutex, which holds one value for each network instance, and answers for the default instance; `ActiveSelectionDeferralInInstance` answers for a named one
 - [ ] `internal/component/bgp/plugins/rib/selection_deferral.go`, `internal/component/bgp/plugins/rib/config_tx.go`, `internal/component/bgp/plugins/rib/register.go` - `arm` runs whenever `max-delay` is above zero; `evaluateReleasesLocked` marks every known family released but hands only dirty families to `reselectDeferredFamily`; `releaseAll` walks only dirty families; `reselectDeferredFamily` publishes the family's best changes before it returns; `emitSelectionComplete` fires once all families are released; `ribBusSends` declares the two existing selection events
-- [ ] `internal/component/config/storage/restart_marker.go`, `internal/component/config/storage/restart_record.go`, `internal/component/config/storage/restart_recovery.go` - `RestartMarkerStorage` offers `ReserveRestartMarker`, `PrepareRestartMarker` and `ConsumeRestartMarker`; the record is a 4 KiB checksummed file pair `database.gr-state` and `database.gr-stage` beside `database.lock`, holding a mode, a sequence, the database tree identity, an expiry and a recovery identity, with the rest of the record unused; `ConsumeRestartMarker` publishes a cold record before it returns a grant and refuses a record of another tree; `replaceRestartTree` rebinds the record of an accepted restore to the new tree and discards every other
+- [ ] `internal/component/config/storage/restart_marker.go`, `internal/component/config/storage/restart_record.go`, `internal/component/config/storage/restart_recovery.go` - `RestartMarkerStorage` offers `ReserveRestartMarker`, `PrepareRestartMarker` and `ConsumeRestartMarker` for the default route table, and `PrepareRestartMarkerTables` and `ConsumeRestartMarkerTables` for several; the record is a 4 KiB checksummed file pair `database.gr-state` and `database.gr-stage` beside `database.lock`, in the format `ZGR2` since `0e10f94624`: a mode, a sequence, the database tree identity, the time of the restart, a recovery identity, and one restart window in seconds (at most 4095) for the default route table and for each VRF table, 1000 to 1999, with the last 1990 payload bytes unused; an intact record of another format version is reported and the start is cold; consumption publishes a cold record before it returns a grant and refuses a record of another tree; `replaceRestartTree` rebinds the record of an accepted restore to the new tree and discards every other
 - [ ] `internal/component/config/infra/bgp.go`, `cmd/ze/hub/infra_setup.go` - `GRMarkerHooks` holds `Reserve` and `Prepare`, taking the accepted capabilities, the store and a recovery identity; the hub installs reserve, prepare, restart and reboot together through `SetCapabilityRestartLifecycle`
 - [ ] `internal/component/plugin/server/daemon_restart.go` - `acceptStop` runs the restart preparation for a restart, a reboot and a restore, never for a shutdown, and refuses the stop when it fails
 - [ ] `internal/component/plugin/types.go` - the reactor's `GetConfigTree` returns the running map of the whole configuration, which `SetConfigTree` replaces after a successful reload
-- [ ] `internal/component/bgp/config/register.go`, `internal/component/bgp/config/loader.go` - `prepareGRMarker` arms the marker for the longest declared restart time and writes nothing for zero; `createReactorFromCoordinator` consumes the marker through `readGRMarker` while BGP itself starts, and records `RestartUntil` and `ForwardingStatePreserved` on the reactor; failures are reported under `doctor-bgp-gr-marker`
+- [ ] `internal/component/bgp/config/register.go`, `internal/component/bgp/config/loader.go` - `prepareGRMarker` arms the marker with the longest declared restart time of each network instance, in that instance's route table (`grRestartTables`), and writes nothing when all are zero; `createReactorFromCoordinator` consumes the marker through `readGRMarker` while BGP itself starts, and records `RestartUntil` and `ForwardingStatePreserved` on the reactor; failures are reported under `doctor-bgp-gr-marker`
 - [ ] `internal/component/bgp/grmarker/grmarker.go` - translates the restart window into the R and F bits; it no longer reads or writes a marker
-- [ ] `internal/component/bgp/plugin/register.go` - the BGP registration declares `Receives`, `Dependencies` and `StartAfter`; it declares no hook that runs before the plugin tiers
+- [ ] `internal/component/bgp/plugin/register.go` - the BGP registration declares `Receives`, `Dependencies` and `StartAfter`; it declares no hook that runs before the plugin tiers. When a named network instance has a `bgp` block, `consumeStartupGRMarkers` consumes the marker here for every route table, before the reactor is built, and `applyStartupGRMarkers` hands each instance its deadline
 - [ ] `internal/component/plugin/registry/registry.go` - `Registration.BootEffect` runs once at daemon start; `PreservesForwardingState` answers `ForwardingStatePreserved(tree)` from the whole lowered configuration
 - [ ] `internal/component/plugin/server/startup.go`, `cmd/ze/hub/main.go` - `runPluginStartup` resolves the selected phases and starts them with `runPluginPhase`; `RunBootEffects` is called from the hub after the plugin server is started, so a boot effect runs too late to seed a table the first tier reads
 - [ ] `pkg/zefs/keys.go` - holds no graceful-restart key: the marker left the restorable key space
 - [ ] `pkg/plugin/rpc/route_view.go` - `RouteViewPath` carries every selected-path field over the `route-view` RPC; it has no stale field
 - [ ] `internal/component/sysrib/route_view_path.go`, `internal/component/sysrib/projection_path.go`, `internal/component/sysrib/route_view_forwarding.go` - `routeViewCopyEntry` writes a `locrib.Path` to the wire, `projectionPath` reads it back, `prepareRouteViewSelectedMetadata` builds the `protocolRoute`
 - [ ] `internal/component/sysrib/sysrib.go`, `internal/component/sysrib/fibimport.go` - `recomputeForwarding` emits an Add for a new winner, declines an `osInstalled` or withheld winner through `recordOSInstalledWinner` and `recordWithheldWinner`, and treats an unchanged winner as a no-op; `cascadeRecompute`, `trackNextHopGroup`, `applyFIBImport` and `fibStateChange` guard `osInstalled` and FIB permission, and nothing guards a winner the kernel already holds from a previous run
-- [ ] `internal/plugins/fib/kernel/fibkernel.go`, `internal/plugins/fib/kernel/backend_linux.go`, `internal/plugins/fib/kernel/register.go` - `startupSweep` records every surviving route in `retained` and `staleTables`; `ownsSlotLocked` lets an install replace a stale slot; `replaceOwnedRoute` then removes the superseded entry; `waitAndSweepStale` sweeps on `SelectionComplete` or its own timer; `preservesForwardingState` answers from `flush-on-stop`
+- [ ] `internal/plugins/fib/kernel/fibkernel.go`, `internal/plugins/fib/kernel/backend_linux.go`, `internal/plugins/fib/kernel/register.go` - `startupSweep` records every surviving route, by prefix and table, in `retained` and `staleRoutes`; `ownsSlotLocked` lets an install replace a stale slot; `replaceOwnedRoute` then removes the superseded entry; `waitAndSweepStale` sweeps on `SelectionComplete` or its own timer; `preservesForwardingState` answers from `flush-on-stop`
 - [ ] `internal/plugins/traffic/netlink/snapshot_linux.go` - `currentBootID` reads `/proc/sys/kernel/random/boot_id` and binds a saved qdisc snapshot to one kernel boot
+- [ ] `internal/component/bgp/reactor/instance.go`, `internal/component/bgp/reactor/update_delay.go`, `internal/component/bgp/reactor/register_peer_start.go` - `instanceBGPConfig` has a setting `UpdateDelay` and a hold `updateDelay` of its own, and nothing arms the hold of a named instance; each of `holdOrStartInitialRoutes`, `startInitialRoutes`, `updateDelayPeerDown`, `updateDelayEndOfRIB` and the `replaceExpected` call of a corrected peer reads the one hold of the reactor; `UpdateDelayStatusInInstance` already reports by instance
+- [ ] `internal/core/networkinstance/forwarding_preserved.go`, `internal/component/iface/instance_startup_state.go` - `InstanceForwardingPreserved` answers yes only when the VRF device existed with its table when Ze first placed it; a device that Ze made, or made again for another table, answers no, and so does an unknown instance or the default one
+- [ ] `internal/component/bgp/plugins/rib/rib_bestchange.go`, `internal/component/bgp/plugins/rib/rib_vrf_runtime.go` - `electRoute` is the one door of every election and does not ask `isDeferred`; it hands the winner to the leak and L3VPN projections; `ribPlugin` holds one `RIBManager` for each instance with a `bgp` block, in one process, and `installConfig` arms the deferral of each from its own configuration
 
 **Behavior to preserve:**
 - A cold start installs IGP and BGP routes at once, as today, unless the operator set `max-delay` above zero. Any start that seeds no stale candidate (a cold start, no valid retained-routes record, `flush-on-stop` true or `max-delay 0`) installs IGP routes at once; whether its BGP routes wait is decided by D13 alone.
 - During deferral, a prefix with no stale candidate takes an IGP or static route at once, and so does a prefix whose stale candidate loses on administrative distance.
 - `max-delay` above zero holds on every start, cold ones included, and `max-delay 0` holds on none. `establish-wait` without a `max-delay` stays refused.
 - The marker's own behavior: reservation, the refusal of a restart whose marker cannot be persisted, and single consumption. The Restart State bit changes as D14 and D15 say. The Forwarding State bit of code 64 keeps today's rule: set only while a consumed grant is unexpired, from `registry.ForwardingStatePreserved` over this start's configuration. A restarting start with no grant therefore sends F clear. The parent's AC-11 adds the evidence this spec hands the reactor (the record-valid fact and the prefixes the kernel lost).
-- `fib-kernel`'s `startupSweep`, `waitAndSweepStale`, `staleTables` and `retained`, and `TestRFC4724RestartingSpeakerForwardingState`, are untouched.
+- `fib-kernel`'s `startupSweep`, `staleRoutes` and `retained`, and `TestRFC4724RestartingSpeakerForwardingState`, are untouched. `waitAndSweepStale` behaves as today on a router with no named instance; with one, D29 changes it.
+- The Forwarding State input of a named instance: `applyStartupGRMarkers` (`internal/component/bgp/plugin/register.go`) sets it from `ForwardingStatePreserved` and `InstanceForwardingPreserved`, through `Reactor.SetInstanceRestartMarker`.
 - Internal and forked `sysrib`, and internal and forked `bgp-rib`, select and forward identically.
 
 **Behavior to change:**
@@ -444,30 +688,41 @@ What the operator writes stays as it is:
 - D15: a start after any stop that was not a planned restart (a crash, a kill, a power loss, `SIGTERM`, `request shutdown`) is a restarting start when BGP ran with graceful restart before, with the Forwarding State bit clear.
 - The first timer of `fib-kernel`'s stale sweep allows for the deferral at every start that can defer, whatever `sweep-delay` is and whether `bgp-rib` is internal or forked, because BGP's start hook notes the deferral before the first plugin phase.
 - `bgp-rib` arms its deferral on the bound BGP publishes, once per start of BGP's peers. A reload that changes `max-delay` no longer arms one in the middle of a run.
+- D28: `bgp update-delay` of a named instance holds that instance's peers, and the default instance's holds no peer of a VRF.
+- D29: the end of the deferral in one instance sweeps the stale kernel routes of that instance only.
+- An instance with the bound zero, beside one with a bound above zero, is completed by `bgp-rib` too: at once, or when the instances that feed it have released. `fib-kernel` sweeps it no earlier than `sweep-delay` when it waited for nothing.
+- `selection-deferred` carries the longest bound of all instances of the start plus 30 seconds, not the instance's own `max-delay`.
+- D30: no import, leak or AIGP change elects a route of a deferred family.
+- The retained routes of a VRF compete in its own Loc-RIB as those of the default table do, unless its device or table was made anew.
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Modes of the marker record | `internal/component/config/storage/restart_record.go` `restartMarkerRecord`; `restart_marker.go` `ConsumeRestartMarker` | A record is cold, local, pending restore or restored. Consumption publishes a cold record before it answers | Extends (D14, D15): a fifth mode, running, with no expiry and no routes. Consumption publishes running in place of cold, for a cold record too, and answers whether BGP ran before |
+| Modes of the marker record | `internal/component/config/storage/restart_record.go` `restartMarkerRecord`; `restart_marker.go` `ConsumeRestartMarkerTables` | A record is cold, local, pending restore or restored. Consumption publishes a cold record before it answers | Extends (D14, D15): a fifth mode, running, with no expiry and no routes. Consumption publishes running in place of cold, for a cold record too, and answers whether BGP ran before |
 | Marker reservation at each publication of capabilities | `internal/component/bgp/config/register.go` `reserveGRMarker`; called through `SetCapabilityRestartLifecycle` when `publishCapabilities` runs (`internal/component/plugin/server/capability_observer.go`), at every declaration, reload and release of a plugin | Makes sure a marker could be written later, whenever a peer declares graceful restart. It keeps an intact pair and builds a missing or damaged one, cold | Extends: the pair it builds is running, not cold. An intact pair is still left alone. The plugin server and the hub are unchanged. Peers start after every plugin phase, so the record is durable before the first OPEN |
 | Orderly end of BGP | `internal/component/bgp/reactor/reactor.go` `Stop`, `StopForRestart` | `Stop` sends each peer a NOTIFICATION within the shutdown budget and logs an overrun. `StopForRestart` closes in silence | `Stop` is unchanged, and writes no record. Extends `StopForRestart`: it first makes the daemon's Loc-RIB refuse later changes of BGP. It writes no record: the preparation already did |
 | Ze's own routes in the kernel | `internal/plugins/fib/kernel/backend_linux.go` `listZeRoutes`; `internal/component/plugin/registry/registry.go` `Registration.PreservesForwardingState` | One netlink listing of every protocol-250 route outside the MPLS push-context tables, read by `startupSweep`. The registry asks each plugin whether it keeps routes, from configuration | Extends: a sibling registry question, `ForwardingStateHeld`, which `fib-kernel` answers from that listing, at the stop and at the start |
 | Why Ze stopped last time | `last_stop.go`, key `meta/plugin/last-stop` | Remembers the reason of an accepted stop | Does not apply: nothing writes it on a kill, and it lives in the key space a backup copies |
-| Bus events between BGP and `bgp-rib` | `internal/component/bgp/plugin/register.go` `bgpBusSends`; `ribBusReceives` and `dispatchReplayRequest` in `internal/component/bgp/plugins/rib`; `internal/component/plugin/server/dispatch.go` `deliverEventCaptured` | `bgp-rib` takes declared bus events, internal and forked, through the queue that also carries its peer events | Extends with one declared event, the deferral bound |
+| Bus events between BGP and `bgp-rib` | `internal/component/bgp/plugin/register.go` `bgpBusSends`; `ribBusReceives` and `dispatchReplayRequest` in `internal/component/bgp/plugins/rib`; `internal/component/plugin/server/dispatch.go` `deliverEventCapturedInInstance` | `bgp-rib` takes declared bus events, internal and forked, through the queue that also carries its peer events | Extends with one declared event, the deferral bound |
 | Arming of the two waits | `internal/component/bgp/reactor/update_delay.go` `updateDelayHold.arm`; `internal/component/bgp/plugins/rib/config_tx.go` `installConfig` | Each reads `max-delay` from its own configuration. The second also arms on a reload | Extends the first, which takes the bound from the start hook. Replaces the second: the event arms the deferral |
-| Process-local deferral value | `internal/core/bgp/ribevents/ribevents.go` `NoteSelectionDeferred`, `ClearSelectionDeferred`, `ActiveSelectionDeferral` | Tells `fib-kernel`, which only runs in the daemon, that an internal `bgp-rib` is deferring | Extends its callers, not the value: BGP's start hook also notes the longest deferral plus 30 seconds before the first plugin phase, and clears it. It cannot carry the bound to a forked `bgp-rib`, so the bus event does |
-| Restart marker owned by the storage owner | `internal/component/config/storage/restart_marker.go` `RestartMarkerStorage`; `internal/component/config/storage/restart_record.go` `restartMarkerRecord`; `docs/architecture/storage-backends.md`, "BGP graceful-restart permission" | Keeps one router's restart permission in a private file pair beside `database.lock`, bound to the database tree, consumed once | Extends: the record names one more private file, the retained routes, by digest and length; prepare takes the bytes and consume returns them with the grant. No second owner, place or lifecycle is added |
+| Process-local deferral value | `internal/core/bgp/ribevents/ribevents.go` `NoteSelectionDeferredInInstance`, `ClearSelectionDeferredInInstance`, `ActiveSelectionDeferralInInstance`, and the forms for the default instance | Tells `fib-kernel`, which only runs in the daemon, that an internal `bgp-rib` is deferring. It holds one value for each instance | Extends its callers, not the value: BGP's start hook also notes the longest deferral plus 30 seconds before the first plugin phase, for the default instance and every named one, and clears each. `fib-kernel` reads each (D29). It cannot carry the bound to a forked `bgp-rib`, so the bus event does |
+| Restart marker owned by the storage owner | `internal/component/config/storage/restart_marker.go` `RestartMarkerStorage`; `internal/component/config/storage/restart_record.go` `restartMarkerRecord`; `docs/architecture/storage-backends.md`, "BGP graceful-restart permission" | Keeps one router's restart permission in a private file pair beside `database.lock`, bound to the database tree, consumed once | Extends: the record names one more private file, the retained routes, by digest and length; prepare takes the bytes and consume returns them with the grant. Only the calls for all tables stay (`PrepareRestartMarkerTables`, `ConsumeRestartMarkerTables`); the two for the default table alone go. No second owner, place or lifecycle is added |
 | Restart preparation seam | `internal/component/config/infra/bgp.go` `GRMarkerHooks`, `PrepareGRMarker`; `cmd/ze/hub/infra_setup.go` `SetCapabilityRestartLifecycle`; `internal/component/plugin/server/daemon_restart.go` `acceptStop` | Runs BGP's marker preparation before a restart, reboot or restore is accepted, and refuses the stop when it fails | Reuses unchanged: BGP's preparation, already called there, also records the routes. It reads the running configuration from the reactor BGP built (`GetConfigTree`), so the seam carries nothing new |
-| Marker consumption at BGP start | `internal/component/bgp/config/loader.go` `readGRMarker`, `consumeGRMarker` | Consumes the marker while the BGP plugin builds its reactor, in the second startup tier | Replaces the call site for the first reactor of a daemon run: consumption moves before the first tier, and that reactor takes what was consumed. A later reactor of the same run consumes when it is built, as today. One consumption per start of BGP remains |
-| Forwarding-state prediction | `internal/component/plugin/registry/registry.go` `ForwardingStatePreserved`, `Registration.PreservesForwardingState` | Answers from configuration whether a forwarding plugin keeps its routes after ze stops | Uses it at stop (running configuration) and at start, and changes nothing in it here. Until the parent's D16 (its phase 5b) lands, it sees only a written `fib` block. From then on it asks only the FIB writers that will run. One that Ze loads itself, for `static`, OSPF or IS-IS, counts too, and `fib-kernel` answers with its defaults when no block is written |
+| Marker consumption at BGP start | `internal/component/bgp/config/loader.go` `readGRMarker`, `consumeGRMarker`; `internal/component/bgp/plugin/register.go` `consumeStartupGRMarkers`, `applyStartupGRMarkers` | Consumes the marker while the BGP plugin builds its reactor, in the second startup tier. The second pair does it, for every route table, when a named network instance has a `bgp` block | Replaces both pairs for the first reactor of a daemon run: consumption moves before the first tier, and that reactor takes what was consumed. `applyStartupGRMarkers` stays the place where a named instance gets its deadline, and also seeds it. A later reactor of the same run asks the storage owner when it is built. One consumption per start of BGP remains |
+| Forwarding-state prediction | `internal/component/plugin/registry/registry.go` `ForwardingStatePreserved`, `Registration.PreservesForwardingState` | Answers from configuration whether a forwarding plugin keeps its routes after ze stops | Uses it at stop (running configuration) and at start, and changes nothing in it here. Until the parent's D16 (its phase 5b) lands, it sees only a written `fib` block. From then on it asks only the FIB writers that will run. One that Ze loads itself, for `static`, OSPF, IS-IS, LDP, RSVP-TE or `bgp-epe`, counts too, and `fib-kernel` answers with its defaults when no block is written |
 | Kernel boot identity | `internal/plugins/traffic/netlink/snapshot_linux.go` `currentBootID`; `docs/architecture/storage-backends.md`, Facts | Binds a saved qdisc snapshot to the kernel boot that it describes | Extends the same rule to the retained routes: the record carries the boot identity and is ignored on another boot. BGP reads the file itself, because a BGP package cannot import a traffic backend |
 | Unified Loc-RIB selection | `internal/core/rib/locrib/manager.go` `RIB.Insert`, `Remove`; `internal/core/rib/locrib/entry.go` `selectBest`; `internal/core/rib/locrib/distance.go` `resolvedDistance`, `Reselect` | Selects across protocols by distance then metric for internal and forked `sysrib` | Extends: a stale mark on `Path`, an insert that sets it, and a removal of every stale path of one source, for one family or all. Selection itself is unchanged |
 | Selected routing view | `pkg/plugin/rpc/route_view.go` `RouteViewPath`; `internal/component/sysrib/route_view_path.go` `routeViewCopyEntry`; `internal/component/sysrib/projection_path.go` `projectionPath` | Carries the selected path from the daemon's Loc-RIB to a forked `sysrib` | Extends: one optional `stale` field, written and read at those two sites |
 | `sysrib` winners Ze does not program | `internal/component/sysrib/sysrib.go` `recordOSInstalledWinner`; `internal/component/sysrib/fibimport.go` `recordWithheldWinner`, `trackNextHopGroup`, `fibStateChange` | Records a best route without an install, and keeps it out of next-hop tracking, cascades and the permission sweep | Extends: an unprogrammed stale winner is a third such state, declined at the same five sites |
-| Selection deferral and its bus events | `internal/component/bgp/plugins/rib/selection_deferral.go` `evaluateReleasesLocked`, `releaseAll`, `reselectDeferredFamily`, `emitSelectionComplete`; `internal/core/bgp/ribevents/ribevents.go` `SelectionComplete` | Holds selection per family, reselects dirty families on release and announces the end of deferral | Extends: every released family, dirty or route-less, is announced in a per-family event after its reselection |
+| Selection deferral and its bus events | `internal/component/bgp/plugins/rib/selection_deferral.go` `evaluateReleasesLocked`, `releaseAll`, `reselectDeferredFamily`, `emitSelectionComplete`; `internal/core/bgp/ribevents/ribevents.go` `SelectionComplete` | Holds selection per family, reselects dirty families on release and announces the end of deferral | Extends: every released family, dirty or route-less, is announced in a per-family event after its reselection. An instance that never armed (`arm` refuses a bound of zero) is announced as complete too, by the completion rule of `### Design: the same rules in each network instance`. `emitSelectionDeferred` carries the longest bound of all instances plus 30 seconds |
 | Boot effect of a registration | `internal/component/plugin/registry/registry.go` `Registration.BootEffect`; `cmd/ze/hub/main.go` `RunBootEffects` | Runs a plugin's own boot work once per daemon start, after the plugin server is started | Does not apply: it runs after the first tier started. A sibling field, `BeforeStart`, runs before the first tier and follows the same shape |
-| Stale retention in `fib-kernel` | `internal/plugins/fib/kernel/fibkernel.go` `startupSweep`, `waitAndSweepStale`, `ownsSlotLocked` | Keeps the previous run's routes and sweeps the unrefreshed ones after `SelectionComplete` | Reuses untouched: with the stale candidate winning in the Loc-RIB, no install arrives for the losing IGP route, and the deferral it reads at its start is the one BGP's start hook noted |
+| Stale retention in `fib-kernel` | `internal/plugins/fib/kernel/fibkernel.go` `startupSweep`, `waitAndSweepStale`, `ownsSlotLocked` | Keeps the previous run's routes and sweeps the unrefreshed ones after `SelectionComplete` | Reuses the retention untouched: with the stale candidate winning in the Loc-RIB, no install arrives for the losing IGP route, and the deferral it reads at its start is the one BGP's start hook noted. Extends `waitAndSweepStale`: one deadline and one sweep for each instance (D29), its events read in the order sent, and no sweep before `sweep-delay` for an instance that waited for nothing |
+| Whether a VRF outlived the restart | `internal/core/networkinstance/forwarding_preserved.go` `InstanceForwardingPreserved`; `internal/component/iface/instance_startup_state.go` `instanceStartupTracker.recordStartup` | Answers whether the device existed with its table when Ze started. Unknown is no | Uses it as it is, for the Forwarding State input as today and now also before a route of that instance is seeded |
+| Hold of each instance | `internal/component/bgp/reactor/instance.go` `instanceBGPConfig.updateDelay`; `internal/component/bgp/config/update_delay.go` `ParseUpdateDelay` | The setting is parsed and shown for each instance, and only the default one is armed | Extends (D28): each instance's hold is armed. No second hold type |
+| Election in `bgp-rib` | `internal/component/bgp/plugins/rib/rib_bestchange.go` `electRoute`; `isDeferred` | Every reselection ends in `electRoute`. Two of its callers ask `isDeferred` first | Extends (D30): `electRoute` asks, so a caller cannot forget |
+| Routes between instances | `internal/component/bgp/plugins/rib` `projectLeakChange`, `applyDefaultVPNBestSnapshot`, `installImportedRouteInVRF` | Projects the best routes of one instance into another as soon as they change | Reuses unchanged. `bgp-rib` reads the same rules to know which instance feeds which |
+| Redirect to another route table | `internal/plugins/fib/kernel/nexthop_linux.go` `buildRouteEncap`, `nextTableEncap`, `routeHasNextTableEncap`; `internal/component/sysrib/sysrib.go` `resolveMemberChecked` | A route with a table and no next hop is programmed as a second lookup in that table. Nothing checks that the table still holds the prefix | Extends the held question alone: a redirect is held only when the table it names forwards the prefix. How it is programmed is unchanged |
 | Kernel proof of a restart in a `.ci` | `test/ldp/restart-keeps-bgp-route-at-push-slot.ci`; `internal/test/fixture/ldp_label_ownership_linux.go` | Drives a restart in network namespaces under QEMU and reads the kernel routes | Extends: two new `.ci` tests and one fixture of the same shape, restarting through the real `request restart` |
 
 ## Design documents
@@ -488,6 +743,10 @@ What the operator writes stays as it is:
 | `docs/guide/graceful-restart.md` | The Two Bits Ze Sets at Connection Time | page this spec changes | "the window a new connection gets 0, which is a cold start." | departs | D14 and D15: the Restart State bit follows the restart, not a window. See `### Documents departed from` |
 | `docs/guide/graceful-restart.md` | The Two Bits Ze Sets at Connection Time | page this spec changes | "If startup cannot read or durably consume the local marker, the Restart State and Forwarding State bits stay clear." | departs | D15: when the marker was read and only its consumption could not be saved, the restart is known, so R is set. F stays clear. See `### Documents departed from` |
 | `docs/architecture/storage-backends.md` | BGP graceful-restart permission | subsystem `internal/component/config/storage`; page this spec changes | "At startup BGP can use an unexpired permission once, after the owner durably publishes a cold record. If the reservation is damaged, provisioning a fresh cold pair gives the next planned restart a clean starting point." | departs | D15: the start and the reservation publish a running record, not a cold one. The permission is still used once, after that publication. See `### Documents departed from` |
+| `docs/architecture/storage-backends.md` | BGP graceful-restart permission | subsystem `internal/component/config/storage`; page this spec changes | "When the running BGP configuration enables graceful restart, the live database owner reserves two 4 KiB files beside `database.lock`." | departs | The two files are 8 KiB each, and a planned stop can write a third one, the retained routes. See `### Documents departed from` |
+| `docs/architecture/storage-backends.md` | BGP graceful-restart permission | subsystem `internal/component/config/storage`; page this spec changes | "The 4096-byte `ZGR2` record carries a magic header (`"ZGR2"`), mode, sequence, database directory identity, router restart Unix timestamp, optional private recovery digest, a 2-byte (`uint16`) RFC 4724 restart window (`0..4095` seconds, `0` meaning no restart window) for the default routing table (`254`) and every VRF routing table (`1000..1999`), zero padding, and a trailing SHA-256 checksum over the preceding 4064 bytes." | departs | The record is `ZGR3`, 8192 bytes, with 4-byte windows and the digest and length of the retained-routes file. See `### Documents departed from` |
+| `docs/architecture/storage-backends.md` | BGP graceful-restart permission | subsystem `internal/component/config/storage`; page this spec changes | "`PrepareRestartMarkerTables` and `ConsumeRestartMarkerTables` publish and consume per-table deadlines, while `PrepareRestartMarker` and `ConsumeRestartMarker` operate on table `254`." | departs | Only the calls for all tables stay. See `### Documents departed from` |
+| `docs/architecture/storage-backends.md` | BGP graceful-restart permission | subsystem `internal/component/config/storage`; page this spec changes | "An intact record carrying an unknown format version (such as an older `ZGR1` or a future version) logs at WARN and cold-starts without granting any restart window, and reservation replaces the pair with a cold `ZGR2` pair." | departs | The start still logs, grants no window and starts cold, but the new pair is a running `ZGR3` one. See `### Documents departed from` |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "a command path names the subject and stops" | agrees | Adds no command path and no selector word |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "It may narrow that answer, extend it, transform it, or deliver it somewhere" | agrees | Adds and replaces no pipe operation |
 | `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "renders its scalar key-value block above" | agrees | Changes no text or table layout |
@@ -551,7 +810,7 @@ What the operator writes stays as it is:
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Move them together with BGP BFD into BFD's compound-gated augment" | agrees | Touches no BFD leaf |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "Standardize all BFD clients on the BGP form `bfd { profile <name>; }`" | agrees | Touches no BFD client grammar |
 | `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-10-14 | "Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it" | agrees | Touches no COMMUNITIES attribute and no further advertisement: the RFC 4724 Section 4.1 stale mark here is the Restarting Speaker's own forwarding state in the Loc-RIB, distinct from the LLGR_STALE community of a received route, and a stale candidate is never advertised (A-4), so no path this design adds can remove or add LLGR_STALE |
-| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-10-14 | "the Section 4.6 NO_EXPORT the GR egress filter adds is not dropped by the Suppress" | agrees | Sends no route to any neighbour and changes no egress filter or `send-community` handling, so it neither adds nor drops a Section 4.6 NO_EXPORT; that fix is the parent's D5b |
+| `docs/guide/graceful-restart.md` | Design decisions | decision of 2026-10-14 | "the Section 4.6 NO_EXPORT the GR egress filter adds is not dropped by the Suppress" | agrees | Sends no route to any neighbour and changes no egress filter or `send-community` handling, so it neither adds nor drops a Section 4.6 NO_EXPORT; that fix was D5b of the second child, and it has landed |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-23 | "Every engine operation names the message it carries" | agrees | Adds no engine operation; the stale field rides the existing `route-view` read, and the new event is declared in the sender's and the receiver's registration |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-25 | "never drops events on queue overflow" | agrees | The per-family and final completion events rely on lossless delivery; the timer covers only a `bgp-rib` that never emits |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-28 | "a plugin that only an optional dependency edge loads" | agrees | The pre-tier hook runs only for registrations in the selected startup set and cannot fail the boot, so it changes no plugin's fail-closed or dropped status. If `bgp-rib` is absent, the timer removes the stale candidates |
@@ -589,6 +848,7 @@ What the operator writes stays as it is:
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "starts each declared external program in query mode" | agrees | The pre-tier hook runs only in a starting daemon, never in a command that parses a config |
 | `docs/architecture/plugin/rib-storage-design.md` | Design decisions | decision of 2026-12-04 | "The RIB owes no order between different prefixes it sends together" | agrees | The per-family event follows the family's whole reselection and relies on no order between its prefixes |
 | `docs/architecture/bgp/structural-forwarding.md` | Design decisions | decision of 2026-12-01 | "Record the exact count, latest reason and time" | agrees | Touches no refusal accounting |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | decision of 2026-12-29 | "When next-hop self resolves to an IPv6 address for an IPv4 nlri add route" | agrees | Encodes no route toward a peer: a stale candidate is never advertised (A-4) |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the edge of the tree is a screen display only" | agrees | Adds no configuration syntax |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into one multi-entry block" | agrees | Adds no configuration syntax |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is the line that opens a context" | agrees | Adds no validation hint |
@@ -608,7 +868,7 @@ What the operator writes stays as it is:
 | `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-27 | "ExaBGP wrapper endpoints request `base64`" | agrees | Touches no UPDATE delivery format |
 | `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-08 | "The token-position rule for operational commands stays unchanged." | agrees | Adds no command |
 | `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "configuration paths are `bgp epe` and `bgp ls-export`" | agrees | Adds no configuration path |
-| `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | decision of 2026-12-04 | "fib-kernel itself rewrites each protected kernel route" | agrees | `fib-kernel` is unchanged, and an unprogrammed stale winner hands it nothing to arm; a route OSPF wins is programmed with its backup as today |
+| `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | decision of 2026-12-04 | "fib-kernel itself rewrites each protected kernel route" | agrees | Two things change in `fib-kernel`: its stale sweep, one for each network instance, and the held answer. An unprogrammed stale winner hands it nothing to arm; a route OSPF wins is programmed with its backup as today |
 | `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | decision of 2026-12-04 | "Fast-reroute metrics are split by layer" | agrees | Adds no metric |
 | `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "No default: refuse to start Looking Glass unless auth-mode" | agrees | The storage change is the restart record alone; no looking-glass or web surface is touched |
 | `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Login form + session cookie" | agrees | Touches no login |
@@ -628,11 +888,11 @@ What the operator writes stays as it is:
 | `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "claims every discovered device by default" | agrees | Touches no `ze init` |
 | `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "takes only an explicit answer" | agrees | Asks the operator nothing |
 | `docs/features/interfaces.md` | Design decisions | decision of 2026-12-06 | "no `request interface` mutation command" | agrees | Adds no command and no RPC |
-| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "checks only the kernel capabilities it actually requires" | agrees | The interop scenarios of D13 to D15 need no kernel capability of the host and declare none. The two kernel `.ci` tests declare `needs-linux` with `net-admin` and nothing wider |
-| `docs/architecture/testing/interop.md` | Facts | fact the design rests on (C-1, D15) | "FRR 10.7.1 defers route selection for 120 seconds by default (`bgp graceful-restart select-defer-time`), once it is in restart mode (`bgp graceful-restart`, or `graceful-restart` on a neighbor). The default helper mode defers nothing. It is one timer per family. A cold start in restart mode waits too. It ends early when every awaited peer sent End-of-RIB; a peer that never comes up is awaited to the end, and a peer that came up and went down again is not." | agrees | C-1 proposes the same number. FRR also waits on a cold start in restart mode; Ze waits on a restarting start only, because RFC 4724 Section 4.1 binds the Restarting Speaker |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "checks only the kernel capabilities it actually requires" | agrees | The interop scenarios of D13 to D15 need no kernel capability of the host and declare none. The kernel `.ci` tests declare `needs-linux` with `net-admin` and nothing wider |
+| `docs/architecture/testing/interop.md` | Facts | fact the design rests on (D27, D15) | "FRR 10.7.1 defers route selection for 120 seconds by default (`bgp graceful-restart select-defer-time`), once it is in restart mode (`bgp graceful-restart`, or `graceful-restart` on a neighbor). The default helper mode defers nothing. It is one timer per family. A cold start in restart mode waits too. It ends early when every awaited peer sent End-of-RIB; a peer that never comes up is awaited to the end, and a peer that came up and went down again is not." | agrees | D27 takes the same number. FRR also waits on a cold start in restart mode; Ze waits on a restarting start only, because RFC 4724 Section 4.1 binds the Restarting Speaker |
 | `docs/architecture/testing/interop.md` | Facts | fact the design rests on (D15) | "Neither FRR 10.7.1 nor BIRD 3.4.1 detects that its BGP restarted. FRR sets the Restart State bit for the first 120 seconds after any start, a first start and a crash included. BIRD sets it only while it recovers from a start with `-R`." | agrees | There is no behavior to copy, so D15 follows the RFC text alone |
-| `docs/architecture/testing/interop.md` | Facts | fact the design rests on (C-1, R-13) | "As a helper, FRR 10.7.1 waits for the neighbor for the announced Restart Time. When the session is back in time, it keeps the stale routes until End-of-RIB or until 360 seconds after the loss of the session (`stalepath-time`). BIRD 3.4.1 also waits for the announced Restart Time, and no timer was found that ends the stale routes once the session is back." | agrees | A default bound of 120 seconds ends before either gives up on Ze's old routes |
-| `docs/architecture/testing/interop.md` | Facts | fact the design rests on (C-1) | "BIRD 3.4.1 waits up to 240 seconds by default after a restart (`graceful restart wait`), with one timer for the whole daemon, and only when it was started with `-R`. It holds its exports and not its selection. A configured peer that never comes up holds the whole wait." | agrees | C-1 names it as the second option. The bound of both runs in full when a peer stays down, as Ze's does |
+| `docs/architecture/testing/interop.md` | Facts | fact the design rests on (D27, R-13) | "As a helper, FRR 10.7.1 waits for the neighbor for the announced Restart Time. When the session is back in time, it keeps the stale routes until End-of-RIB or until 360 seconds after the loss of the session (`stalepath-time`). BIRD 3.4.1 also waits for the announced Restart Time, and no timer was found that ends the stale routes once the session is back." | agrees | A default bound of 120 seconds ends before either gives up on Ze's old routes |
+| `docs/architecture/testing/interop.md` | Facts | fact the design rests on (D27) | "BIRD 3.4.1 waits up to 240 seconds by default after a restart (`graceful restart wait`), with one timer for the whole daemon, and only when it was started with `-R`. It holds its exports and not its selection. A configured peer that never comes up holds the whole wait." | agrees | D27 set this number aside. The bound of both runs in full when a peer stays down, as Ze's does |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "End the historical 4.2 api-flow comparison" | agrees | Touches no ExaBGP comparison |
 | `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race in spec #4" | agrees | Touches no VPN helper |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support" | agrees | Suppresses no route on flap history: a stale candidate is held by the restart, for one bounded window |
@@ -713,7 +973,7 @@ What the operator writes stays as it is:
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "clears a shared draft that Ze cannot read" | agrees | Changes no discard command |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "confirms a discard that Ze stopped" | agrees | Changes no discard command |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "Resuming a session that clashes with the current one" | agrees | Changes no editing session |
-| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-25 | "runs as one VRF-aware process serving all network instances" | agrees | Changes no process model. The record names the route table of each prefix, so a VRF keeps its own routes (AC-16 (d)) |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-25 | "runs as one VRF-aware process serving all network instances" | agrees | Changes no process model. The holds, the sweep deadlines and the seeded routes are state for each instance inside that one process. The record names the instance and the route table of each prefix, so a VRF keeps its own routes (AC-16 (d), AC-17) |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-23 | "Ze never starts with a policy route" | agrees | Touches no policy route |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-24 | "When startup refuses the configuration text itself" | agrees | Refuses no configuration that Ze accepts today. A damaged or unusable record is reported, and `ze` starts (AC-5) |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-27 | "By default a long-lived stale route is to be withheld from every BGP neighbor that did not advertise LLGR, internal neighbors included." | agrees | Changes no choice of the neighbors that get a long-lived stale route. The stale candidates here are other routes: they hold a place in the Loc-RIB while selection is deferred |
@@ -773,14 +1033,15 @@ What the operator writes stays as it is:
 - **Release:** `bgp-rib` releasing a family, on End-of-RIB or on `Selection_Deferral_Timer` expiry.
 
 ### Transformation Path
-1. **Record at a planned stop.** BGP's preparation is called as today with the accepted capabilities, the store and the recovery identity. It reads the running configuration from the reactor BGP built. When at least one peer declares graceful restart, it records that this stop is a planned restart whatever the times are (D14). When none does, it writes nothing and the restart is accepted. When the retention window, the longest Restart Time over the declared peers until the parent's D16 widens it, is above zero and `ForwardingStatePreserved` holds for that configuration, it walks the daemon's Loc-RIB, collects every prefix whose selected path is a BGP path that is not itself stale, asks `ForwardingStateHeld` which of them the kernel holds, and encodes those: route table, family, prefix, the distance inputs (eBGP or iBGP, distance override), metric, and the forwarding fields of the path and of its equal-cost members. The encoding opens with a format version and the kernel boot identity. It is written whether or not any prefix qualifies: a Loc-RIB with no BGP best, or a kernel that holds none of them, gives a record of the header alone, so the next start can still learn that this stop preserved forwarding on this kernel boot. When the boot identity cannot be read, no record is written and the failure is reported under `doctor-bgp-gr-marker`, as a write failure is. BGP passes the encoding to the storage owner with the marker expiry. When the stop then begins, `StopForRestart` makes the daemon's Loc-RIB refuse every later change of source `bgp` before it closes the first session, so the kernel keeps what the record names.
+1. **Record at a planned stop.** BGP's preparation is called as today with the accepted capabilities, the store and the recovery identity. It reads the running configuration from the reactor BGP built. When at least one peer declares graceful restart, it records that this stop is a planned restart whatever the times are (D14). When none does, it writes nothing and the restart is accepted. When the retention window, the longest Restart Time over the declared peers until the parent's D16 widens it, is above zero and `ForwardingStatePreserved` holds for that configuration, it walks the daemon's Loc-RIB, collects every prefix whose selected path is a BGP path that is not itself stale, asks `ForwardingStateHeld` which of them the kernel holds, and encodes those: network instance, route table, family, prefix, the table that a redirect names, the distance inputs (eBGP or iBGP, distance override), metric, and the forwarding fields of the path and of its equal-cost members. The encoding opens with a format version and the kernel boot identity. It is written whether or not any prefix qualifies: a Loc-RIB with no BGP best, or a kernel that holds none of them, gives a record of the header alone, so the next start can still learn that this stop preserved forwarding on this kernel boot. When the boot identity cannot be read, no record is written and the failure is reported under `doctor-bgp-gr-marker`, as a write failure is. BGP passes the encoding to the storage owner with the marker expiry. When the stop then begins, `StopForRestart` makes the daemon's Loc-RIB refuse every later change of source `bgp` before it closes the first session, so the kernel keeps what the record names.
 2. **Publication by the storage owner.** The owner writes the bytes to a private staging file beside `database.lock`, syncs it, renames it to the retained-routes name and syncs the directory. Only then does it publish the marker record, as today, with the file's digest and length added. A record whose digest field is zero names no file. When the write of the file fails, the owner publishes the marker with a zero digest and returns the failure beside success of the marker; BGP reports it under `doctor-bgp-gr-marker` and the restart proceeds. When the marker publication fails, the stop is refused as today and the file, which no record names, is inert and removed at the next reservation, preparation or consumption. The in-memory store keeps the bytes in memory with its marker.
 3. **Restore.** `replaceRestartTree` rebinds the record of an accepted restore to the new tree. The record keeps its digest and length, so the retained routes follow the marker; every path that discards the marker pair also removes the retained-routes file.
-4. **Consumption before the first tier.** The plugin server calls `Registration.BeforeStart` of each registration in the selected startup set, in plugin-name order, before it starts the first plugin phase, with the lowered configuration of this start, the live store and the event bus, and registers the stop function each returns. BGP's hook consumes the marker. The storage owner first publishes a running record in place of the one it read, a cold one included; a pending restore and a record of another tree stay as they are, and a missing pair is left to the reservation. Then it answers whether BGP ran before and, when the expiry is unexpired, the expiry; when the record also names a file whose length and digest match, it returns its bytes. It removes the file in every case but the pending restore's. When the publication fails, it still answers the first question, returns no expiry and no bytes, removes the file if it can, and reports the failure. BGP's hook then decides the record-valid fact: true only when bytes came back, decode whole and carry a boot identity equal to the running kernel's, and false for every other case (no grant, an expired grant, a record that named no file, a length or digest mismatch, a truncated or altered encoding, another boot, a boot identity that cannot be read). For a valid record it then asks `ForwardingStateHeld` about every recorded prefix, and keeps the ones the kernel no longer holds as the missing prefixes. Both answers are found whenever bytes come back, before and independent of the seeding conditions of step 5, so `bgp update-delay max-delay` never changes them. BGP keeps the storage owner's answer, the fact and the missing prefixes for the first reactor it builds, which takes them in place of consuming the marker itself. In this spec the reactor stores the fact and the missing prefixes beside the grant, and its Forwarding State input keeps today's rule; the parent's AC-11 reads them.
-5. **Seeding.** BGP seeds when all of these hold: the record-valid fact is true, `ForwardingStatePreserved` holds for this start's configuration, `max-delay` is not `0`, and the record holds at least one route the kernel still holds. It inserts each of those paths into the Loc-RIB as a stale candidate of source `bgp`, and never a missing prefix. The Loc-RIB resolves its distance and applies import policy as for any insert. A reason not to seed is logged; a damaged record is also reported under `doctor-bgp-gr-marker`. Then, at every start that can defer (`max-delay` above zero, or unset on a restarting start), whether or not it seeded a path, the hook notes the deferral for `fib-kernel` (`ribevents.NoteSelectionDeferred`) with the value `max-delay`, or the default when it is unset, plus 30 seconds, subscribes to the two completion events and arms a timer of the same length. A start that cannot defer notes nothing, subscribes to nothing and arms no timer. The hook's stop function cancels the timer, unsubscribes, clears the note, and removes the remaining stale candidates.
-5b. **The running record and the bound.** When the plugins' capabilities are accepted, the marker reservation creates the pair, running, if a peer declares graceful restart and no usable pair exists. Then the reactor starts its peers: it decides the bound, arms its hold with it, starts the hook's timer again and publishes the deferral-bound event first, and `bgp-rib` arms its deferral on that event. A bound of zero removes the stale candidates and clears the note at once.
+4. **Consumption before the first tier.** The plugin server calls `Registration.BeforeStart` of each registration in the selected startup set, in plugin-name order, before it starts the first plugin phase, with the lowered configuration of this start, the live store and the event bus, and registers the stop function each returns. BGP's hook consumes the marker. The storage owner first publishes a running record in place of the one it read, a cold one included; a pending restore and a record of another tree stay as they are, and a missing pair is left to the reservation. Then it answers whether BGP ran before and, when the expiry is unexpired, the expiry; when the record also names a file whose length and digest match, it returns its bytes. It removes the file in every case but the pending restore's. When the publication fails, it still answers the first question, returns no expiry and no bytes, removes the file if it can, and reports the failure. BGP's hook then decides the record-valid fact: true only when bytes came back, decode whole and carry a boot identity equal to the running kernel's, and false for every other case (no grant, an expired grant, a record that named no file, a length or digest mismatch, a truncated or altered encoding, another boot, a boot identity that cannot be read). For a valid record it then asks `ForwardingStateHeld` about every recorded prefix, and keeps the ones the kernel no longer holds as the missing prefixes, each with its network instance, route table and family. Step 5c says which prefixes wait for that answer. Both answers are found whenever bytes come back, before and independent of the seeding conditions of step 5, so `bgp update-delay max-delay` never changes them. BGP keeps the storage owner's answer, the fact and the missing prefixes for the first reactor it builds, which takes them in place of consuming the marker itself. In this spec the reactor stores the fact and the missing prefixes beside the grant, and its Forwarding State input keeps today's rule; the parent's AC-11 reads them.
+5. **Seeding.** BGP seeds when all of these hold: the record-valid fact is true, `ForwardingStatePreserved` holds for this start's configuration, `max-delay` is not `0`, and the record holds at least one route the kernel still holds. It inserts each of those paths into the Loc-RIB as a stale candidate of source `bgp`, and never a missing prefix. The Loc-RIB resolves its distance and applies import policy as for any insert. A reason not to seed is logged; a damaged record is also reported under `doctor-bgp-gr-marker`. Then, at every start that can defer (`max-delay` above zero, or unset on a restarting start), whether or not it seeded a path, the hook notes the deferral for `fib-kernel` (`ribevents.NoteSelectionDeferred`) with the longest `max-delay` of all instances, or the default where it is unset, plus 30 seconds, subscribes to the two completion events and arms a timer of the same length. A start that cannot defer notes nothing, subscribes to nothing and arms no timer. The hook's stop function cancels the timer, unsubscribes, clears the note, and removes the remaining stale candidates.
+5b. **The running record and the bound.** When the plugins' capabilities are accepted, the marker reservation creates the pair, running, if a peer declares graceful restart and no usable pair exists. Then the reactor starts its peers: it decides the bound of each instance, arms its holds with them, starts the hook's timer again and publishes the deferral-bound event first, and `bgp-rib` arms its deferral on that event. When every bound is zero, the hook removes the stale candidates and clears the note at once. Otherwise `bgp-rib` ends the wait of each instance by the completion rule of `### Design: the same rules in each network instance`, which covers an instance whose bound is zero too.
+5c. **Named instances.** Step 1 walks the Loc-RIB of every route table (`locrib.DefaultTables`) and writes one file when the window of any instance is above zero; each route names its instance, its table and its own instance number in the Loc-RIB. Step 4 consumes one record for the router and keeps one expiry for each table. Step 5 seeds the default table only: the routes of a named instance are kept in process and seeded when BGP is configured, where `applyStartupGRMarkers` runs, under the conditions of `### Design: the same rules in each network instance`. A route of the default table that redirects into a named instance waits for the same moment. Until then the record-valid fact is final. The missing prefixes of a named instance are not, and neither are those of the default instance when it has such a route. The reactor has both before it builds an OPEN. In step 5b the reactor arms one hold for each instance whose bound is above zero, and publishes one event with a row for each instance, those with no `bgp` block included. In step 7 each completion event names its instance, the daemon's subscriber removes the stale candidates of that instance's table alone, and `bgp-rib` sends the event by the completion rule.
 6. **Selection while deferred.** `selectBest` is unchanged and does not read the stale mark. For a prefix whose stale candidate wins, an arriving worse route is stored as a losing candidate and the Loc-RIB dispatches no change. `sysrib` carries the mark from the Loc-RIB path, or from `RouteViewPath.stale` when forked, into its `protocolRoute`. A stale winner for a prefix Ze has not programmed is recorded as best with no install, no next-hop tracking, no cascade and no permission-sweep install, as an `osInstalled` winner is. A stale winner for a prefix Ze has programmed in this run (a better route won it and then left) is programmed from the stale path's fields with an Update, so the prefix is not left without a route. A change from a stale winner to a fresh one is never a no-op: `sysrib` emits the Add that refreshes the kernel route even when every forwarding field is equal.
-7. **Release.** `evaluateReleasesLocked` and `releaseAll` return every family they release, dirty or not. For each, `bgp-rib` runs `reselectDeferredFamily` when the family is dirty, which publishes its best changes before it returns, and then emits the per-family completion event. A fresh BGP insert replaces the stale path of the same `(source, instance)` key; `Equal` compares the mark, so the Loc-RIB dispatches the change. The daemon's subscriber removes the family's remaining stale candidates on the per-family event and all of them on `SelectionComplete`, after which it clears the note, cancels the timer and unsubscribes. A prefix with a waiting candidate is promoted and programmed; a prefix with none is removed from the Loc-RIB, `sysrib` sends no Withdraw for an entry it never programmed, and `fib-kernel` sweeps the kernel route on `SelectionComplete`.
+7. **Release.** `evaluateReleasesLocked` and `releaseAll` return every family they release, dirty or not. For each, `bgp-rib` runs `reselectDeferredFamily` when the family is dirty, which publishes its best changes before it returns, and then emits the per-family completion event. A fresh BGP insert replaces the stale path of the same `(source, instance)` key; `Equal` compares the mark, so the Loc-RIB dispatches the change. The daemon's subscriber removes the family's remaining stale candidates on the per-family event and all of an instance on its `SelectionComplete`, after which it clears the note of that instance. When every instance completed, it cancels the timer and unsubscribes. A prefix with a waiting candidate is promoted and programmed; a prefix with none is removed from the Loc-RIB, `sysrib` sends no Withdraw for an entry it never programmed, and `fib-kernel` sweeps the kernel route on `SelectionComplete`, no earlier than `sweep-delay` in an instance that waited for nothing.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -788,6 +1049,7 @@ What the operator writes stays as it is:
 | BGP ↔ storage owner | `RestartMarkerStorage` prepare and consume, carrying opaque bytes | No |
 | Plugin server ↔ `ze_bgp`-gated BGP | `Registration.BeforeStart`; the existing `GRMarkerHooks` seam, unchanged | No |
 | BGP ↔ forwarding plugin | `ForwardingStateHeld` through the registry, a set of prefixes in and the held ones out, at the stop and at the start | No |
+| Interface plugin ↔ BGP | `networkinstance.InstanceForwardingPreserved`, a value of the daemon process, read when BGP is configured and never at the stop | No |
 | BGP reactor ↔ daemon Loc-RIB | The refusal of source `bgp` that `StopForRestart` sets | No |
 | BGP start hook ↔ reactor | The storage owner's answer, the record-valid fact and the missing prefixes, kept in process by the hook and taken by the reactor when BGP builds it in the second tier; no plugin boundary is crossed | No |
 | `bgp-rib` (internal or forked) ↔ daemon | EventBus per-family and final completion events; the existing `route-install` RPC for fresh paths | No |
@@ -800,21 +1062,25 @@ What the operator writes stays as it is:
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| EventBus BGP deferral bound | writer | The reactor, where it arms `updateDelayHold` (`internal/component/bgp/reactor/update_delay.go`); declared in `bgpBusSends` | No event carries the bound today: each side reads `max-delay` for itself | Change: new event carrying the seconds and whether they are the default. Sent once per start of BGP's peers, zero included |
+| EventBus BGP deferral bound | writer | The reactor, where it arms `updateDelayHold` (`internal/component/bgp/reactor/update_delay.go`); declared in `bgpBusSends` | No event carries the bound today: each side reads `max-delay` for itself | Change: new event with one row for each network instance, those with no `bgp` block included: the name, the seconds and whether they are the default. Sent once per start of BGP, zero included |
 | EventBus BGP deferral bound | reader | `bgp-rib`, through `dispatchReplayRequest` (`internal/component/bgp/plugins/rib/rib_event_sdk.go`); declared in `ribBusReceives` | `installConfig` arms from `max-delay` today | Change: the event replaces that read. No other reader |
-| Restart marker record, running mode | writer | The storage owner (`internal/component/config/storage/restart_marker.go`): at the consumption, at the reservation of a missing or damaged pair, and in place of the cold record that compensates a failed publication today | The mode is one field of the record | Change: one more mode value. A binary from before this change refuses a mode it does not know, reports it and starts cold |
-| Restart marker record, running mode | reader | `ConsumeRestartMarker`; `replaceRestartTree`, which keeps a pending or restored record and discards any other | The only readers of the mode | Change: consumption answers whether BGP ran before, beside the grant. A running record of the tree a restore replaced is discarded, as a local one is today |
+| Restart marker record, running mode | writer | The storage owner (`internal/component/config/storage/restart_marker.go`): at the consumption, at the reservation of a missing or damaged pair, and in place of the cold record that compensates a failed publication today | The mode is one field of the record | Change: one more mode value. A binary from before this change never reads it: `openRestartRecord` there checks the size before the version, so it reports the 8192-byte `ZGR3` record as damaged, with the wrong size, under `doctor-bgp-gr-marker`, and starts cold |
+| Restart marker record, running mode | reader | `ConsumeRestartMarkerTables`; `replaceRestartTree`, which keeps a pending or restored record and discards any other | The only readers of the mode | Change: consumption answers whether BGP ran before, beside the grant. A running record of the tree a restore replaced is discarded, as a local one is today |
 | `route-view` read, `RouteViewPath.stale` | writer | `internal/component/sysrib/route_view_path.go` `routeViewCopyEntry` | Builds every wire path from the Loc-RIB best | Change: optional boolean, omitted when false, so every other entry is byte-identical |
 | `route-view` read, `RouteViewPath.stale` | reader | `internal/component/sysrib/projection_path.go` `projectionPath` | The only decoder of a wire path into a `locrib.Path` | Change: reads the field; a third-party reader that ignores an unknown field sees an ordinary BGP path |
-| EventBus `bgp-rib` per-family completion | writer | `internal/component/bgp/plugins/rib/selection_deferral.go`, beside `emitSelectionComplete`; declared in `ribBusSends` | Both release paths end in `runReleasedFamilies` | Change: new event carrying the family; the form of `selection-deferred` and `selection-complete` is unchanged. The value `selection-deferred` carries is the bound plus 30 seconds, not the bare `max-delay`; `fib-kernel` is its one reader |
-| EventBus `bgp-rib` per-family completion | reader | BGP's `BeforeStart` hook, declared in `bgpBusReceives` | No reader exists today; `fib-kernel` reads only `SelectionComplete` and is unchanged | Change: one new reader in the daemon |
-| Restart marker record and retained-routes file | writer | `internal/component/config/storage/restart_record.go` `publishRestartFile`, `restartMarkerRecord.encode`; callers `prepareGRMarker` and the fixtures `internal/test/fixture/plugin_shell_extra_3.go`, `internal/test/fixture/ldp_label_ownership_linux.go` | The record's bytes after the recovery identity are unused today | Change: digest and length in that unused space; a record written before this change, and a caller that arms a marker with no routes, name no file |
-| Restart marker record and retained-routes file | reader | `internal/component/config/storage/restart_record.go` `readRestartRecord`; `internal/component/config/storage/restart_marker.go` `ConsumeRestartMarker`; `internal/component/config/storage/restart_recovery.go` `replaceRestartTree`, `discardRestartFiles` | The only readers and removers of the pair | Change: consume returns the bytes; rebind keeps the fields; discard removes the file |
+| EventBus `bgp-rib` per-family completion | writer | `internal/component/bgp/plugins/rib/selection_deferral.go`, beside `emitSelectionComplete`; declared in `ribBusSends` | Both release paths end in `runReleasedFamilies` | Change: new event carrying the family; the form of `selection-deferred` and `selection-complete` is unchanged. The value `selection-deferred` carries is the longest bound of all instances of the start plus 30 seconds, the same in every instance, not the bare `max-delay`; `fib-kernel` is its one reader |
+| EventBus `bgp-rib` per-family completion | reader | BGP's `BeforeStart` hook, declared in `bgpBusReceives` | No reader exists today; `fib-kernel` reads only the final completion and `selection-deferred` | Change: one new reader in the daemon. It reads `network-instance` |
+| EventBus final completion and `selection-deferred`, by instance | writer | `internal/component/bgp/plugins/rib/selection_deferral.go` `emitSelectionDeferred`, `emitSelectionComplete` | Both events carry `network-instance` today, left out for the default instance | Preserve the form. The completion follows the completion rule: after the feeders released (AC-22), and for an instance with the bound zero too (AC-24). `selection-deferred` is sent only for an instance that waits, for itself or for a feeder |
+| EventBus final completion and `selection-deferred`, by instance | reader | `internal/plugins/fib/kernel/fibkernel.go` `waitAndSweepStale` | Ignores the instance of both events | Change (D29): reads it, and sweeps that instance's tables only. It reads the two events of one instance in the order sent. A completion with no `selection-deferred` before it sweeps no earlier than `sweep-delay` |
+| Restart marker record and retained-routes file | writer | `internal/component/config/storage/restart_record.go` `publishRestartFile`, `restartMarkerRecord.encode`; callers `prepareGRMarker` and the fixtures `internal/test/fixture/plugin_shell_extra_3.go`, `internal/test/fixture/ldp_label_ownership_linux.go` | `ZGR2`: 4096 bytes, with windows of 2 bytes | Change: `ZGR3`, 8192 bytes, with windows of 4 bytes, the digest and the length. A `ZGR2` record is reported as another version and the start is cold; no reader for it is kept. A caller that arms a marker with no routes names no file |
+| Restart marker record and retained-routes file | reader | `internal/component/config/storage/restart_record.go` `readRestartRecord`; `internal/component/config/storage/restart_marker.go` `ConsumeRestartMarkerTables`; `internal/component/config/storage/restart_recovery.go` `replaceRestartTree`, `discardRestartFiles` | The only readers and removers of the pair | Change: consume returns the bytes; rebind keeps the fields; discard removes the file |
 
-Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and forward-tracker subscribers of `bgp-rib`, the reactor's AIGP re-advertisement and OSPF's default-route watch) read no new field. They are preserved: a stale best is a BGP best to them, as the route was before the restart (A-4).
+Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and forward-tracker subscribers of `bgp-rib`, the reactor's AIGP re-advertisement, OSPF's default-route watch, and the two L3VPN watches of `bgp-rib` in `rib_l3vpn_pe.go` and `rib_l3vpn_nonbgp.go`) read no new field. They are preserved: a stale best is a BGP best to them, as the route was before the restart (A-4).
 
 ### Integration Points
-- `RestartMarkerStorage` prepare and consume gain the retained-routes bytes; every caller is updated, the two test fixtures included.
+- `RestartMarkerStorage`: the prepare and consume calls for all tables gain the retained-routes bytes. The two calls for the default table alone go, and every caller is updated, the two test fixtures included.
+- BGP's configuration step, where `applyStartupGRMarkers` runs: it judges and seeds the named instances, and the default-table routes that redirect into one. It asks `networkinstance.InstanceForwardingPreserved`, at the start only.
+- One deferral-bound event with one row for each network instance, those with no `bgp` block included, and one hold in the reactor for each instance whose bound is above zero.
 - `Registration.BeforeStart`, called by the plugin server before the first phase.
 - The first reactor of a daemon run takes the storage owner's answer, the record-valid fact and the missing prefixes from BGP's start hook in place of `readGRMarker`; the parent's AC-11 reads the last two (its Integration Points, D11). A later reactor asks the storage owner itself.
 - `registry.ForwardingStateHeld`, answered by `fib-kernel` and asked by BGP at the stop and at the start.
@@ -840,18 +1106,29 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | A-1 | `reselectDeferredFamily` has published the family's fresh paths into the daemon's Loc-RIB when it returns, internal and forked | `selection_deferral.go`: it calls `publishBestChanges` before returning | The per-family sweep could remove a path BGP re-learned | `TestSelectionDeferralEmitsFamilyCompleteBeforeAllComplete`, and the forked `.ci` | unvalidated |
 | A-2 | The Loc-RIB still holds BGP's selected paths when the preparation runs | `acceptStop` runs the preparation before the stop action; the hub's restart action stops the reactor afterwards | An empty record, so no retention | `TestPrepareWritesRetainedRoutes`, and the `.ci` | unvalidated |
 | A-3 | The plugin server has this start's lowered configuration, the live store and the event bus before it starts the first phase | The server reads `s.reactor.GetConfigTree()` in its autoload step and is itself the event bus | The hook needs them passed in by the hub, which then joins the changed subsystems | `TestBeforeStartRunsBeforeFirstPhase` | unvalidated |
-| A-4 | No Loc-RIB change subscriber advertises a route to a BGP peer from a stale best | The five subscribers named in the census recompute metrics, track forwarding or originate an OSPF default | A stale path advertised before selection, against RFC 4724 Section 4.1 | Read each subscriber at implementation; the `.ci` asserts no UPDATE for a retained prefix before End-of-RIB | unvalidated |
+| A-4 | No Loc-RIB change subscriber advertises a route to a BGP peer from a stale best, once D30 landed | Read on 2026-12-29. A stale candidate never enters the store of `bgp-rib`, so no leak and no VPN export reads it (`captureLeakSnapshot`, `captureL3VPNSnapshotLocked`, `isNonExportableLocRIBPath`). It can start an election of other routes, though: `reevaluateDefaultTableBGPVRFImports` and `reselectAIGPRoutes` run at a change of the default table and elect in a deferred family. The reactor's hold keeps such a route from a peer (`Peer.shouldQueue`) while the hold runs, and nothing keeps it out of the Loc-RIB and the kernel. D30 is the guard | A route chosen before selection reaches the kernel, or a peer, against RFC 4724 Section 4.1 | `TestNoElectionWhileFamilyIsDeferred`; the `.ci` asserts no UPDATE for a retained prefix before End-of-RIB | unvalidated |
 | A-5 | An in-daemon subscription made from the hook receives `bgp-rib` events from an internal and a forked `bgp-rib` under the default bus registration | `fib-kernel` subscribes to `SelectionComplete` the same way | The sweep waits for the timer | The forked `.ci` asserts the IGP route is installed before the timer could fire | unvalidated |
-| A-6 | The restart record has room for a digest and a length | `restart_record.go`: 72 of 4064 payload bytes are used | A second record version | `TestRestartRoutesFollowMarker` | unvalidated |
+| A-6 | A record of 8192 bytes keeps the marker's guarantees: both files are allocated in advance and published by one exchange of names | `reserveRestartFiles` and `openRestartRecord` (`restart_record.go`) check the size and the allocated blocks against one constant | A restart on a full disk could lose its marker | `TestRestartRecordCarriesLongWindows` | unvalidated |
 | A-7 | The reactor's running map holds the `fib` root, and a reload that changes `flush-on-stop` replaces it | `internal/component/plugin/types.go`: `GetConfigTree` is the whole configuration tree and `SetConfigTree` replaces it after a reload | A record written for a stop that flushes the kernel, or none for one that keeps it | `TestPrepareWritesRetainedRoutes`, reload case | unvalidated |
 | A-8 | The deferral-bound event reaches `bgp-rib` before any event of a peer of the same run, internal and forked | `internal/component/plugin/server/dispatch.go` and `internal/component/bgp/server/events.go` both end in the one delivery queue of the receiving process, and the reactor publishes the bound before it starts a peer | `bgp-rib` selects from the first routes before it learns that it must wait | `TestReactorPublishesDeferralBoundBeforePeersStart`, and `gr-restart-defers-by-default-forked.ci` | unvalidated |
 | A-9 | The running record is on disk before the first OPEN that carries graceful restart | The reservation runs when capabilities are published, and peers start after every plugin phase | A crash in the first seconds of a run is taken for a cold start | `TestCutOffRunMakesARestartingStart` | unvalidated |
 | A-10 | Once the Loc-RIB refuses BGP's changes, nothing else in the stopping daemon removes a retained BGP route from the kernel: not `sysrib` when a next hop goes away with a stopping IGP, not `fib-kernel` with `flush-on-stop` false | Not read to the end: the path from the Loc-RIB through `sysrib` to `fib-kernel` during the stop | The kernel loses the route while Ze is down. The held question at the start then seeds nothing for it, so the start is safe and the route is not retained | `gr-restart-keeps-bgp-route-over-igp.ci` reads the kernel table while the daemon is down | unvalidated |
 | A-11 | `fib-kernel`'s listing can be made before its own start, from the daemon process, with the start's configuration | Its registration already answers `PreservesForwardingState` there, and the listing reads netlink alone | The hook cannot ask, so it seeds nothing | `TestForwardingStateHeldListsZeRoutes` | unvalidated |
+| A-12 | No route producer publishes into the table of a named instance before BGP is configured | `signalStartupComplete` calls `activateBootRoutingPlugins` (`internal/component/plugin/server/routing_activate.go`) after every plugin phase, and static, OSPF, IS-IS, RSVP-TE and BGP declare `OnRoutingActivate` | An IGP route of the VRF is installed over the retained one before the seed | `gr-restart-vrf-keeps-bgp-route.ci`, with an OSPF route in the VRF | unvalidated |
+| A-13 | The interface plugin recorded every configured VRF before BGP is configured | BGP's registration has `StartAfter: interface`, and interfaces run in the first boot stage (`runPluginStartup`) | The VRF answers "unknown", so F is clear and nothing is seeded: safe, and the routes are not retained | `gr-restart-vrf-keeps-bgp-route.ci` | unvalidated |
+| A-14 | `bgp-rib` knows, before the first release, which instance feeds which | It holds the import rules and route targets of every instance in one process (`ribPlugin`) | A fed instance ends too early and its imported routes leave the kernel until the feeder ends | `TestFedInstanceCompletesAfterItsFeeders` | unvalidated |
+| A-15 | The kernel keeps a redirect in one table when the table it names loses the prefix, or when the VRF device of that table goes | Read in the code: the redirect is a lookup encapsulation on `lo` (`buildRouteEncap`), so no device of the other instance carries it. Not run | The kernel removes the redirect itself. The listing then finds it gone, and the extra check only repeats that answer | `gr-restart-vrf-keeps-bgp-route.ci`, second pass, which reads the table of `green` while Ze is down | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
+| R-22 | A VRF is deleted while Ze is down, and Ze claims forwarding that the kernel lost | `TestNamedInstanceSeedNeedsItsDeviceAndTable` | `InstanceForwardingPreserved` decides both F and the seed when Ze makes the device again, and an unknown instance answers no. When another program made it again before Ze started, that question answers yes. The held question then finds every recorded prefix missing, so nothing is seeded, and F is clear for those families once the parent's AC-11 lands |
+| R-26 | A redirect outlives the route it points at, and Ze claims forwarding for a prefix that goes nowhere | `TestForwardingStateHeldListsZeRoutes`, redirect cases | A redirect is held only when the table it names forwards the prefix, and a named instance there must have outlived the restart (AC-23) |
+| R-23 | An external producer that installs at once, without `OnRoutingActivate`, writes into a VRF table before its seed | A retained route of the VRF is replaced during the start | The fresh BGP route repairs it at the release. Stated under Known Limitations |
+| R-24 | A fed instance waits for the longest of its feeders, so an IGP route of a VRF can wait for the default instance's bound | `show bgp update-delay` lists the hold of each instance | Only a prefix with a stale candidate waits. `max-delay` on the feeder shortens it |
+| R-27 | An instance with the bound zero beside a deferring one: nothing ends its wait, so its stale candidates hold back an IGP route until the hook's timer; or its completion sweeps its leftover routes before OSPF or a BGP peer has brought them back | `TestZeroBoundInstanceCompletesItself`, `TestInstanceThatWaitedForNothingIsSweptAtSweepDelay` | `bgp-rib` completes it by the completion rule, and `fib-kernel` sweeps it no earlier than `sweep-delay` (AC-24) |
+| R-28 | `bgp-rib` never completes one instance. Its leftover kernel routes stay for the longest bound of all instances plus 30 seconds and `sweep-delay`, and not for its own shorter bound | The orphan warning of the sweep comes late | Only the failure case pays: a normal sweep follows the completion. A shorter deadline would sweep a fed instance that still waits (AC-22) |
+| R-25 | A VRF table number is given to another VRF between stop and start | `TestNamedInstanceSeedNeedsItsDeviceAndTable` | The name and the number must both match |
 | R-15 | The operator writes a `bus` block that keeps the deferral-bound event from `bgp-rib`, which then selects at once | `show bgp update-delay` reports a hold while `bgp-rib` publishes routes to the Loc-RIB | The reactor's own hold still withholds every advertisement. The registered default is shown beside what the operator wrote, and the guide names the event |
 | R-16 | `bgp-rib` alone restarts while the hold runs. No start of BGP follows, so no event reaches it and it selects at once | Its start is logged | The same: the reactor's hold still withholds every advertisement. Stated under Known Limitations |
 | R-17 | A full table makes the kernel listing slow, at the stop and at the start | Time of the preparation and of the hook in the `.ci` | One listing answers for every prefix. At the stop, the request's own context bounds it as it bounds the record (R-7). At the start, `startupSweep` makes the same listing today |
@@ -866,11 +1143,11 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | R-7 | A full table makes the record large and slow to write inside the preparation | Time of the preparation in the `.ci` | The encoding is binary and streamed to the staging file; the request's own context bounds it, and a preparation that exceeds it publishes the marker without the routes |
 | R-8 | On release, `fib-kernel`'s own sweep and the promoted IGP install race for a prefix BGP did not re-learn | The `.ci` reads the final kernel route | Both orders end with the IGP route installed; the per-family event promotes before `SelectionComplete` in the usual case |
 | R-9 | The record-valid fact is decided only when seeding would run, so a start with `max-delay 0` or `flush-on-stop` true hands the reactor false for a valid record | `TestStartHookHandsRecordValidFact`, `max-delay 0` case | The fact is decided in step 4, before and apart from the seeding conditions of step 5 |
-| R-12 | One configured peer that stays down after a restart keeps Ze from selecting and advertising for the whole default bound (D13): `evaluateReleasesLocked` releases nothing until every expected static peer was seen. A router with only dynamic groups expects no static peer, so it releases nothing before the bound and always waits the whole of it | AC-11 cases (b) and (c) | The RFC requires the wait, and the bound ends it. FRR 10.7.1 and BIRD 3.4.1 wait the whole bound for a peer that stays down too. `show bgp update-delay` says how many peers Ze waits for, and `max-delay` shortens it or turns it off |
+| R-12 | One configured peer that stays down after a restart keeps Ze from selecting and advertising for the whole default bound (D13): `evaluateReleasesLocked` releases nothing until every expected static peer was seen. A router with only dynamic groups expects no static peer, so it releases nothing before the bound and always waits the whole of it | AC-11 cases (b) and (c) | The RFC requires the wait, and the bound ends it. FRR 10.7.1 and BIRD 3.4.1 wait the whole bound for a peer that stays down too. `show bgp update-delay` says how many peers Ze waits for, and `max-delay` shortens it or turns it off. A neighbor that `shutdown` keeps down is not awaited (AC-27), and removing the neighbor or shutting it down during the wait ends the wait for it (AC-26, AC-27) |
 | R-13 | A helper drops the stale routes it kept for Ze before Ze has advertised again, because its own stale limit is shorter than the restart and the deferral together. Ze's own helper is the case at hand: it removes them the Restart Time plus 5 seconds after the loss, 125 seconds by default, even when the session is back | The outage in a Ze-to-Ze restart whose peer set is incomplete | The parent's D18 gives the helper a limit of its own that starts when the session is back. FRR 10.7.1 keeps them until 360 seconds after the loss and no limit was found in BIRD 3.4.1, so 120 seconds fits both. A peer with a shorter limit needs a lower `max-delay`, which the guide says |
 | R-14 | The record stays running however long ago BGP ended: also when BGP or graceful restart was removed from the configuration and comes back months later | AC-14, `TestUnfinishedRunFactLifecycle` | BGP did run on this database before and has restarted, so R is true, and the cost is one deferral window |
 | R-20 | After `SIGTERM` or `request shutdown` and a start, the peers hold no route of Ze, and get none until the default deferral ends: the whole bound when a configured peer stays down (D15) | AC-14 (d), (e); `show bgp update-delay` reports the hold | The RFC requires the deferral of every Restarting Speaker (`RFC4724-4.1-5`). It ends at the last End-of-RIB, the bound ends it otherwise, and `max-delay` shortens it or turns it off. The guide says so |
-| R-21 | The hook notes a deferral and the bound then turns out to be zero, because the new configuration has no graceful restart left. `fib-kernel` keeps its longer first timer, so leftover routes stay in the kernel up to the default bound, 30 seconds and `sweep-delay` after its start | The orphan warning of the sweep comes late | It happens at a start without graceful restart that follows a run with it. The stale candidates themselves are removed at the zero bound, so a waiting IGP route replaces a leftover route at once; only a prefix with no other route keeps the old one that long |
+| R-21 | The hook notes a deferral and the bound of every instance then turns out to be zero, because the new configuration has no graceful restart left. `fib-kernel` keeps its longer first timer, so leftover routes stay in the kernel up to the default bound, 30 seconds and `sweep-delay` after its start | The orphan warning of the sweep comes late | It happens at a start without graceful restart that follows a run with it. The stale candidates themselves are removed at the zero bound, so a waiting IGP route replaces a leftover route at once; only a prefix with no other route keeps the old one that long |
 | R-10 | A stop whose Loc-RIB holds no BGP best (no peer up yet, every route withdrawn) writes no record, so the next start can never hand the reactor a valid record after it | `TestPrepareWritesRecordWithNoRoutes` | The record is written whether or not a prefix qualifies; a record of the header alone is valid |
 | R-11 | Between stop and start, on the same kernel boot, a third party removes Ze's protocol-250 routes, and the record still reads valid | `TestStartHookSeedsOnlyHeldPrefixes` | The start asks the kernel (`ForwardingStateHeld`). A missing prefix is not seeded, so a waiting IGP route is installed at once, and the reactor is told which are missing, which the parent's AC-11 reads for the Forwarding State bit |
 
@@ -888,6 +1165,8 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 |-------------|---|--------------|------|
 | `request restart` of a real `ze` with `fib kernel`, `bgp update-delay max-delay`, a GR peer and a competing OSPF and static route, on the Linux kernel | → | preparation → storage record → `BeforeStart` → stale candidates → `sysrib` → release → sweep | `test/plugin/gr-restart-keeps-bgp-route-over-igp.ci` |
 | The same with `bgp-rib` and `sysrib` forked | → | bus events and `RouteViewPath.stale` across the process boundary | `test/plugin/gr-restart-keeps-bgp-route-over-igp-forked.ci` |
+| `request restart` of a real `ze` whose VRF `blue` has its own `bgp` block, on the Linux kernel | → | one record for all tables → the VRF seeded when BGP is configured → the sweep of one instance at a time | `test/plugin/gr-restart-vrf-keeps-bgp-route.ci` |
+| `bgp update-delay max-delay` in the `bgp` block of a VRF | → | the reactor's hold for each instance and its row in the bound event | `test/plugin/gr-update-delay-per-instance.ci` |
 
 ## Acceptance Criteria
 
@@ -896,12 +1175,12 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | AC-1 | The previous run selected an eBGP route for prefix P and left it in the kernel; `ze` came back from `request restart` with `flush-on-stop` false and `max-delay` unset or above zero; an OSPF route for P, ranked behind eBGP, enters the Loc-RIB before P's family is released | The Loc-RIB's best for P is the stale eBGP candidate and the OSPF route is a losing candidate; the routing view entry for P carries `stale`; `sysrib`, internal and forked, emits no FIB change for P; the kernel holds the previous run's route for P, same next hop and priority, for the whole window | The OSPF candidate stays stored, ready for promotion. Prefixes with no stale candidate are untouched |
 | AC-2 | The same restart; P's family is released: (a) BGP re-learns P, with the same or another next hop; (b) BGP does not re-learn P, including a family for which the peer sent only End-of-RIB while another family is still deferred | (a) the fresh path replaces the stale one, `sysrib` emits an Add or Update, and `fib-kernel` refreshes P so the final sweep keeps it. (b) the per-family event removes the stale candidate at once, the OSPF route is promoted and installed, and the BGP route is gone from the kernel | A prefix with neither a re-learned BGP path nor another candidate leaves the Loc-RIB, and `fib-kernel` removes its kernel route on `SelectionComplete` |
 | AC-3 | The same restart; prefix Q has no retained BGP route; prefix R has one, and a static route for R ranked ahead of eBGP arrives | Q and R are selected and installed in the kernel at once, during deferral | R's stale candidate stays a losing candidate until release removes it |
-| AC-4 | After seeding: (a) `bgp-rib` never emits `SelectionComplete`; (b) the bound is zero when the reactor arms its hold, because the new configuration has no graceful restart left; (c) the start is so slow that BGP arms its hold after the first timer of the hook would have fired; (d) `fib kernel sweep-delay 0`, with `bgp-rib` internal and forked, and `max-delay` unset or above zero | (a) the timer removes the stale candidates the deferral bound plus 30 seconds after the reactor armed its hold, or after the hook when BGP never starts, and the waiting routes are installed. (b) they are removed at once. (c) the candidates that the first timer removed are gone, no IGP route waited longer than that timer, and the start goes on. (d) from its own start on, `fib-kernel` sweeps no retained route before `SelectionComplete`, or before the timer of (a) when that never comes. In every case the deferral noted for `fib-kernel` is cleared when the stale candidates are released | Routes inserted by live protocols are untouched. In (b) `fib-kernel` sweeps a leftover route with no other candidate later than `sweep-delay` (R-21) |
-| AC-5 | A stop that owes no retained-routes record: `flush-on-stop` true in the running configuration, including after a reload changed it; no FIB writer that keeps its routes (before the parent's phase 5b lands, that means no written `fib` block that keeps them; once it lands, a writer that Ze loads itself, for `static`, OSPF or IS-IS, counts as a written one, so such a stop owes a record); every Restart Time zero (once the parent's D16 lands, only when no peer has a Long-Lived Stale Time above zero either); `SIGTERM` or `request shutdown`. A start that must not seed: `max-delay 0`, `flush-on-stop` true, an expired grant, a truncated or altered record | No retained-routes record is written by such a stop, and one left by an earlier stop is not reused. Such a start seeds nothing, removes the record, and installs IGP routes at once; BGP's own deferral runs as D13 says. A damaged record is reported under `doctor-bgp-gr-marker` with its fix, and `ze` starts. A start that seeds nothing still hands the reactor its record-valid fact (AC-9) | Non-BGP routes are unchanged. The Restart State bit of the next start is decided by AC-13 to AC-15, not by this record |
+| AC-4 | After seeding: (a) `bgp-rib` never emits `SelectionComplete`; (b) the bound of every instance is zero when the reactor arms its holds, because the new configuration has no graceful restart left; (c) the start is so slow that BGP arms its hold after the first timer of the hook would have fired; (d) `fib kernel sweep-delay 0`, with `bgp-rib` internal and forked, and `max-delay` unset or above zero | (a) the timer removes the stale candidates the longest bound of all instances plus 30 seconds after the reactor armed its holds, or after the hook when BGP never starts, and the waiting routes are installed. (b) they are removed at once. (c) the candidates that the first timer removed are gone, no IGP route waited longer than that timer, and the start goes on. (d) from its own start on, `fib-kernel` sweeps no retained route before `SelectionComplete`, or before the timer of (a) when that never comes. The `selection-deferred` event of every instance that waits carries the longest bound of all instances of this start plus 30 seconds. In every case the deferral noted for `fib-kernel` is cleared when the stale candidates are released | Routes inserted by live protocols are untouched. In (b) `fib-kernel` sweeps a leftover route with no other candidate later than `sweep-delay` (R-21) |
+| AC-5 | A stop that owes no retained-routes record: `flush-on-stop` true in the running configuration, including after a reload changed it; no FIB writer that keeps its routes (before the parent's phase 5b lands, that means no written `fib` block that keeps them; once it lands, a writer that Ze loads itself, for `static`, OSPF, IS-IS, LDP, RSVP-TE or `bgp-epe`, counts as a written one, so such a stop owes a record); every Restart Time zero (once the parent's D16 lands, only when no peer has a Long-Lived Stale Time above zero either); `SIGTERM` or `request shutdown`. A start that must not seed: `max-delay 0`, `flush-on-stop` true, an expired grant, a truncated or altered record | No retained-routes record is written by such a stop, and one left by an earlier stop is not reused. Such a start seeds nothing, removes the record, and installs IGP routes at once; BGP's own deferral runs as D13 says. A damaged record is reported under `doctor-bgp-gr-marker` with its fix, and `ze` starts. A start that seeds nothing still hands the reactor its record-valid fact (AC-9) | Non-BGP routes are unchanged. The Restart State bit of the next start is decided by AC-13 to AC-15, not by this record |
 | AC-6 | AC-1 to AC-3 with `bgp-rib` and `sysrib` each internal and forked | The Loc-RIB selection, the absence of FIB writes during deferral and the state after release are the same in every placement; `TestRFC4724RestartingSpeakerForwardingState` is unedited and green | The routing view's snapshot, delta and reset guarantees are unchanged |
 | AC-7 | The retained routes of router A: its database is backed up, copied, inspected, or restored on router B or into another database directory; A is started twice; A's kernel boots again between stop and start | Only A's first start after the planned restart, on the same kernel boot and database tree, seeds stale candidates. B seeds none. A's second start seeds none. After a kernel boot A seeds none, while the marker still sets the Restart State bit | The marker's own grant is unchanged in each case |
 | AC-8 | (a) A full-store restore is accepted with its restart, on a router that preserves forwarding state. (b) A restore is rejected. (c) The retained-routes file cannot be written at `request restart` | (a) the routes follow the marker to the restored tree and are seeded at the next start. (b) no retained-routes file remains. (c) the restart is accepted with its marker, the failure is reported under `doctor-bgp-gr-marker`, and the next start seeds nothing | In (c) the retained BGP routes can be displaced during deferral, as today: RFC 4724 asks for retention "if possible", and refusing the restart would undo the marker's reservation for a full disk |
-| AC-9 | The start after a planned restart, on a store fake with an injected kernel boot identity: (a) a valid record of the same boot, with `bgp update-delay max-delay` unset or above zero; (b) the same with `max-delay 0`; (c) the same with `flush-on-stop` true in this start's configuration; (d) a record of another boot; (e) a truncated, altered or length-mismatched record; (f) a marker with no record (the stop flushed, or the write failed); (g) an expired grant; (h) no marker | The reactor BGP builds holds the consumed grant and the record-valid fact the hook decided: true in (a), (b) and (c), false in (d) to (g); in (h) it holds no grant and the fact is false. In (a) and (b), when the kernel no longer holds one recorded prefix, the reactor also holds that prefix as missing. In (c) no plugin preserves under this start's configuration, so the reactor holds every recorded prefix as missing. Only (a) seeds stale candidates. In every case the reactor's Forwarding State input is today's `ForwardingStatePreserved` over this start's configuration, and is read only with an unexpired grant | The Restart State bit follows AC-13 to AC-15. The parent's AC-11 makes the Forwarding State bit depend on the fact and on the missing prefixes; until it lands, no bit reads them |
+| AC-9 | The start after a planned restart, on a store fake with an injected kernel boot identity: (a) a valid record of the same boot, with `bgp update-delay max-delay` unset or above zero; (b) the same with `max-delay 0`; (c) the same with `flush-on-stop` true in this start's configuration; (d) a record of another boot; (e) a truncated, altered or length-mismatched record; (f) a marker with no record (the stop flushed, or the write failed); (g) an expired grant; (h) no marker | The reactor BGP builds holds the consumed grant and the record-valid fact the hook decided: true in (a), (b) and (c), false in (d) to (g); in (h) it holds no grant and the fact is false. In (a) and (b), when the kernel no longer holds one recorded prefix, the reactor also holds that prefix as missing, with its network instance, route table and family. A missing prefix of one instance says nothing about another instance, or about another family. In (c) no plugin preserves under this start's configuration, so the reactor holds every recorded prefix as missing. Only (a) seeds stale candidates. In every case the reactor's Forwarding State input is today's `ForwardingStatePreserved` over this start's configuration, and is read only with an unexpired grant | The Restart State bit follows AC-13 to AC-15. The parent's AC-11 makes the Forwarding State bit depend on the fact and on the missing prefixes; until it lands, no bit reads them |
 | AC-10 | `request restart` with GR, `flush-on-stop` false and the Loc-RIB holding no BGP best (no GR peer has come up, or every BGP route was withdrawn) | The storage owner holds a retained-routes file the marker record names, holding the format version and the boot identity and no route; the next start on the same boot hands the reactor a true record-valid fact, seeds no stale candidate, and installs IGP and static routes at once. The deferral it notes for `fib-kernel` ends as in AC-4 | The ordinary BGP start and every non-BGP route are unchanged: with nothing seeded, no IGP route waits for BGP. BGP's own deferral runs as D13 says |
 | AC-11 | `request restart` with graceful restart on every peer, `max-delay` unset, peers A and B configured, `bgp-rib` internal and forked. (a) A sends its End-of-RIB 5 seconds after Ze is back and B 10 seconds after. (b) B never comes up. (c) The router has only dynamic groups | (a) Ze sends no UPDATE and no End-of-RIB to A or B before B's End-of-RIB, then advertises routes chosen from what both sent. (b) The same silence toward A until the default bound expires, then Ze advertises. (c) As (b), however early the peers send their End-of-RIB: Ze cannot know how many will come. During the wait `show bgp update-delay` reports the hold as running, its value, that the value is the default, and how many peers it waits for | A family for which every peer already sent its End-of-RIB is selected without waiting for another family, as today |
 | AC-12 | `max-delay` unset, `0` and `45`, each on a cold start and on a restarting start; `establish-wait 10` with no `max-delay`; and a reload that adds `max-delay 60` in the middle of a run | The reload holds nothing: `bgp-rib` goes on selecting, and 60 applies at the next start. Unset: nothing held on the cold start, the default bound on the restarting start. `0`: nothing held on either. `45`: a hold of at most 45 seconds on both. `establish-wait 10` alone is refused at commit with its fix, as today | A configuration with no graceful restart anywhere never has a deferral bound by default, so `max-delay` unset holds nothing there |
@@ -909,11 +1188,23 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | AC-14 | Ze runs BGP with graceful restart and ends by (a) `kill -9`, (b) a crash, (c) a stop cut off before it told every peer, (d) `SIGTERM`, (e) `request shutdown`; (f) the first start ever; (g) the database of (a) copied to, or restored on, another router; (h) as (a), but the pair could not be created during that run; (i) a planned restart whose start cannot publish the consumption (the store turned read-only) | (a) to (e): the first OPEN to each peer carries R set and F clear for every family of code 64, and the start defers as D13 says. (f) and (g): R clear, and with `max-delay` unset nothing is held. (h): Ze started and ran as usual, `doctor-bgp-gr-marker` reported the failure with its fix, and the next start is cold. (i): R set, F clear, no route seeded, the failure reported, and the retained-routes file removed when the store allows it | The retained routes of an earlier planned restart are never used after (a) to (e): that record was consumed at the start of the run that ended. After (i) a later start can still use the planned record, before its expiry, on the same kernel boot and for prefixes the kernel holds. The F bit of code 71 stays a constant until the parent's D16 |
 | AC-15 | Who may write the record. (a) Capabilities are published between the acceptance of `request restart` and the stop. (b) They are published by a start that found a pending restore. (c) `bgp-gr` is released for a replacement, and the daemon is killed before the new one declares. (d) A reload removes graceful restart, and the daemon is killed. (e) A reload removes BGP and a later one adds it again, in one daemon run, with graceful restart before and after. (f) `request restart` is refused because its marker cannot be persisted | (a) the planned record is unchanged, and the next start has its grant and its routes. (b) the pending record is unchanged. (c) the next start is a restarting start. (d) the next start sends no code 64 and defers nothing. (e) the second BGP is a restarting start with F clear, no grant and nothing seeded, whether or not the first one could tell every peer that it stopped. (f) the record stays as it was and BGP's routes go on changing in the Loc-RIB | A record of another database tree is reported at each start and left alone until a planned restart replaces it, so the start after any other stop before that is cold |
 | AC-16 | Only what the kernel holds. (a) A BGP winner that `sysrib` left unprogrammed at the stop. (b) A recorded prefix whose kernel route another program removed while Ze was down, with an OSPF route for it. (c) A planned restart where peer A negotiated graceful restart and peer B did not, both with routes in the kernel, `bgp-rib` internal and forked. (d) The same prefix in the main table and in a VRF, and the kernel lost one of them. (e) The kernel listing fails | (a) it is not recorded. (b) it is not seeded, and the OSPF route is installed at once. (c) the kernel holds the routes of A and of B while the daemon is down, and both are seeded. (d) only the one still held is seeded. (e) nothing is recorded at the stop, or nothing is seeded at the start, and the failure is reported | `Stop` (after `SIGTERM` or `request shutdown`) still withdraws as today. A route the kernel holds at the start and loses during deferral is not looked at again |
+| AC-17 | `request restart` on a router with VRF `blue` (table 1001) that has its own `bgp` block with graceful restart, and an OSPF route in `blue` for a prefix its BGP peer announced: (a) the VRF is untouched while Ze is down; (b) its device is deleted while Ze is down, so Ze makes it again at its start; (c) the configuration of the start gives `blue` another table, or gives table 1001 to another name; (d) VRF `green` has no `bgp` block and imports a BGP route of the default instance; (e) the window of `blue` ended and that of the default instance did not; (f) `max-delay 0` in `blue` only | (a) as AC-1 and AC-2, in table 1001. (b) the OPEN to the peers of `blue` has R set and F clear, no route of `blue` is seeded, and the reactor holds its recorded prefixes as missing. (c) as (b), for F too: a changed table or name means that Ze makes a new device, so `InstanceForwardingPreserved` answers no. (d) the imported route is recorded and seeded in `green`, and stays until the default instance released it. (e) F is clear for `blue` and set for the default instance as today. (f) nothing is seeded in `blue`, the default instance is seeded | In (b), (c) and (f) the OSPF route of the VRF is installed at once, and the default instance keeps its routes and its F. In (e) the routes of `blue` are still seeded: the record is valid and the kernel holds them |
+| AC-18 | D29. `fib-kernel` holds retained routes in the default table and in table 1001 at its start: (a) both instances announced `selection-deferred`, and the default instance completes while `blue` is deferred; (b) a deferral is noted for `blue` only, with `sweep-delay 0`, which tests `fib-kernel` alone, because BGP's own hook notes every instance when one can defer; (c) both complete at the same moment; (d) a retained route is in a table of no configured instance | (a) the stale routes of the default table are removed, and those of 1001 stay until `blue` completes. (b) those of 1001 stay, and the default table is swept at once. (c) both tables are swept. (d) it is removed with the default table's | On a router with no named instance the sweep is as today |
+| AC-19 | D28, on a cold start: (a) `max-delay 30` in `blue`, none in the default instance; (b) `max-delay 60` in the default instance, none in `blue`. On a restarting start: (c) unset in both, with graceful restart in `blue` only | (a) the peers of `blue` get no UPDATE before their End-of-RIB or 30 seconds, and the default instance's peers get theirs at once. (b) the reverse. (c) `blue` holds up to 120 seconds, and the default instance holds nothing: neither its peers, nor an IGP route behind a stale candidate (AC-24 (a)). `show bgp update-delay` reports the hold of each instance | An End-of-RIB or a loss of a peer counts in its own instance only |
+| AC-20 | D30. A family is deferred in `blue`, and (a) a route of another instance that `blue` imports changes, (b) a VPN route with a matching route target changes, (c) a route of the default table changes, a seeded stale one included, (d) an AIGP cost changes | `bgp-rib` elects and publishes nothing for that family, internal and forked. At the release the leaked and imported prefixes are elected with the others | A family that is not deferred is elected at once, as today |
+| AC-21 | (a) a window of 16,781,310 seconds, for the default table and for table 1999; (b) 16,781,311; (c) an intact `ZGR2` file; (d) a record of a later version | (a) written and read back unchanged. (b) refused when it is written, and damaged when it is read. (c) and (d) reported as another version under `doctor-store-integrity`, a cold start, and the next reservation replaces the pair, created running | Windows up to 4095 seconds behave as today until the parent's D16 |
+| AC-22 | `blue` imports routes of the default instance, and every peer of `blue` sent its End-of-RIB while the default instance is still deferred; also two instances that import from each other. The same with `max-delay 30` in `blue`, `max-delay` unset in the default instance (a bound of 120 seconds), `sweep-delay` at `0` and at its default of 30 seconds, and a peer of the default instance that stays down | The completion of `blue` is announced only after the default instance released the family and its routes were projected. The stale imported routes stay in the Loc-RIB and in the kernel until then. The two instances that feed each other both complete. With `max-delay 30`, table 1001 is not swept at 60 seconds (`sweep-delay 0`) or at 90 (the default): the kernel keeps the imported routes until `blue` completes, after the default instance released at 120 seconds | An instance that nothing feeds completes on its own peers, and at once when its bound is zero (AC-24) |
+| AC-24 | A restarting start on which one bound is above zero and another is zero. (a) The case of AC-19 (c): graceful restart in `blue` only, nothing feeds the default instance, the record holds routes of both, and an OSPF route waits behind a stale candidate of the default instance. (b) The same, and the default instance imports routes of `blue`. (c) VRF `red` has no `bgp` block, its recorded routes were seeded, and nothing feeds it any more. (d) `max-delay 0` in the default instance, with graceful restart in both. (e) The bound of every instance is zero | (a) `bgp-rib` announces the completion of the default instance as soon as it has the bound event, and sends no `selection-deferred` for it. Its stale candidates go, and the OSPF route is installed at once, not at the hook's timer. `fib-kernel` sweeps the default table `sweep-delay` after its own start, and no earlier. `blue` keeps its routes until its own release. (b) the default instance completes each family when `blue` has released it, and its `selection-deferred` carries the value of `blue`. (c) as (a), in the table of `red`. (d) nothing is seeded in the default instance, and its sweep is as in (a). (e) `bgp-rib` announces nothing, and AC-4 (b) applies | A leftover route that OSPF or a BGP peer brings back before `sweep-delay` is refreshed and stays |
+| AC-23 | Redirects. `blue` has a connected prefix that `green` imports on the same router, so the route in `green` redirects into the table of `blue`. After `request restart`, while Ze is down: (a) the route of the prefix is deleted from the table of `blue`; (b) the device of `blue` is deleted, so Ze makes it again at its start; (c) as (b), for a route with no next hop that the default instance leaks from `blue`; (d) nothing is touched; (e) the route in the table of `blue` is there and its every next hop is dead, or it is a discard route | (a), (b) and (e): the prefix is not seeded in `green`, and the reactor holds it as missing for `green`, although the redirect is still in the table of `green`. (c) the same for the default instance, decided when BGP is configured and before the first OPEN. (d) the route is seeded in `green` and is not missing. In each case the kernel route in the table of `blue` counts whoever owns it | A route of `green` that has a next hop is judged as in AC-16. The missing prefix clears F for its family in `green` once the parent's AC-11 lands. It says nothing about F of `blue`, which AC-17 decides |
+| AC-25 | `blue` has a hold of 120 seconds. During it a reload (a) removes `blue` and a later one adds it again with the neighbors of the start, (b) gives `blue` another table, (c) adds `blue` again with other neighbors only, (d) adds `green`, which the start did not know; (e) `blue` comes back after its hold ended | (a) and (b): the reactor advertises nothing in `blue` and `bgp-rib` selects nothing there until each neighbor of the start that is configured again sent a new End-of-RIB, or until 120 seconds after the start. `show network instance blue bgp update-delay` reports the hold with its first `max-delay`. (c), (d) and (e): routes are selected and advertised at once | A changed `max-delay` in the same commit applies at the next start |
+| AC-26 | During a hold with neighbors A and B, A is done and B never comes up. (a) A reload removes B. (b) A reload changes B, so Ze removes and adds it. (c) A reload that removes B is refused. (d) A reload adds C | (a) the hold ends as converged when the reload is accepted, in the reactor and in `bgp-rib`. (b) and (c) the hold waits for B until its End-of-RIB or the bound. (d) C is held and not awaited | `delete bgp peer` is no reload: the next accepted reload or the bound ends that wait |
+| AC-27 | A restarting start with graceful restart. (a) `max-delay 60` and `establish-wait 10`, A up and B down. (b) B has `shutdown`, on itself or on its group. (c) The only neighbor has `shutdown`, with no dynamic group. (d) A reload adds `shutdown` to B during the hold, and a later one removes it | (a) nothing is advertised at 10 seconds. The hold ends at the last End-of-RIB or at 60 seconds, and `show bgp update-delay` answers 0 for `establish-wait-seconds`. (b) B is not awaited. (c) nothing is armed, and the bound event says zero. (d) as the removal in AC-26 (a), then B is awaited again if the hold still runs when the later reload is accepted | On a cold start, and in an instance with no graceful restart, `establish-wait` ends the hold as before |
 
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
+| 6 | Restarts a router whose customers are in VRFs | one record for all tables → the VRF seeded once its device is confirmed → deferral, hold and sweep of that instance | `test/plugin/gr-restart-vrf-keeps-bgp-route.ci` |
 | 4 | Turns on graceful restart, sets no `update-delay`, and runs `request restart` | restarting start → default bound → deferral in `bgp-rib` and hold in the reactor → End-of-RIB from every peer → first advertisement | `test/plugin/gr-restart-defers-by-default.ci` |
 | 5 | Loses the daemon to a crash, or stops the service, and starts it again | running record → restarting start → R set, F clear → deferral | `test/plugin/gr-restart-state-bit-after-kill.ci` |
 | 1 | Runs `request restart` on a router where OSPF converges before BGP | preparation → record → pre-tier seed → OSPF loses to stale eBGP → kernel keeps the BGP route → release refreshes it or promotes OSPF | `test/plugin/gr-restart-keeps-bgp-route-over-igp.ci` |
@@ -933,14 +1224,14 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | `TestPrepareWritesRetainedRoutes` (`internal/component/bgp/config`) | AC-5, AC-8: records the selected BGP paths when the running configuration preserves forwarding; writes none for `flush-on-stop` true, also after a reload set it, or when every Restart Time is zero (once the parent's D16 lands, only when no peer has a Long-Lived Stale Time above zero either); leaves out a winner the kernel does not hold (AC-16 (a), (d), (e)); a storage write failure leaves the marker prepared and raises the report | new |
 | `TestStartHookSeedsOnlyHeldPrefixes` (`internal/component/bgp/config`) | AC-9, AC-16: a recorded prefix the forwarding plane no longer holds is not seeded and is handed to the reactor as missing; a held one is seeded, marked stale; an answer that fails seeds nothing (tagged `RFC4724-4.1-2`) | new |
 | `TestForwardingStateHeldNeedsEveryPreservingPlane` (`internal/component/plugin/registry`) | AC-9 (c), AC-16: a prefix is held only when every preserving plugin holds it; a preserving plugin with no answer holds nothing; one that flushes is not asked; with no preserving plugin no prefix is held | new |
-| `TestForwardingStateHeldListsZeRoutes` (`internal/plugins/fib/kernel`) | AC-16: the answer comes from the listing of Ze's own routes, by table and prefix, before the plugin runs; a route of another protocol number does not count; a failed listing holds nothing | new |
+| `TestForwardingStateHeldListsZeRoutes` (`internal/plugins/fib/kernel`) | AC-16, AC-23: the answer comes from the listing of Ze's own routes, by table and prefix, before the plugin runs; a route of another protocol number does not count as the recorded route; a failed listing holds nothing. For a redirect: held when the table it names has the prefix by a route of any owner; not held when that route is gone, has only dead next hops, discards, or is a redirect; a route with several next hops needs each redirect among them held. The second listing is not made when no recorded route is a redirect | new |
 | `TestLocRIBRefusesClosedSource` (`internal/core/rib/locrib`) | AC-16 (c): once a source is refused, its inserts and removals change nothing and dispatch nothing, in every table; other sources go on | new |
 | `TestStopForRestartRefusesBGPBeforeFirstClose` (`internal/component/bgp/reactor`) | AC-16 (c), AC-15 (f): the refusal is set before the first session closes, `Stop` never sets it, and a refused restart leaves it unset | new |
 | `TestReservationNeverReplacesIntactRecord` (`internal/component/config/storage`) | AC-15 (a), (b), (c): reservation over a planned, pending, restored, running and cold pair changes no byte; over a missing or damaged pair it creates a running one | new |
 | `TestSecondBGPStartAsksTheStorageOwner` (`internal/component/bgp/config`) | AC-15 (d), (e): only the first reactor takes the hook's answer; a later one is a restarting start with no grant and no seed; a start with no graceful restart left sends no code 64 and gets a bound of zero | new |
 | `TestDeferralBoundFollowsRestartAndMaxDelay` (`internal/component/bgp/config`) | AC-12: the bound for `max-delay` unset, `0` and `45` on a cold and on a restarting start; a configuration with no graceful restart gives none; the default is declared once and both halves read it | new |
 | `TestSelectionDeferralArmsOnDefaultBound` (`internal/component/bgp/plugins/rib`) | AC-11: with `max-delay` unset, deferral arms on a restarting start and not on a cold one; it releases on the last peer's End-of-RIB, and at the default bound on a fake clock when a peer never comes up (tagged `RFC4724-4.1-5` and `RFC4724-4.1-8`) | new |
-| `TestReactorPublishesDeferralBoundBeforePeersStart` (`internal/component/bgp/reactor`) | AC-11, AC-12: the reactor publishes the bound once per start of its peers, before the first peer starts, with the default mark; a bound of zero is published too | new |
+| `TestReactorPublishesDeferralBoundBeforePeersStart` (`internal/component/bgp/reactor`) | AC-11, AC-12: the reactor publishes the bound once per start of its peers, before the first peer starts, with the default mark; a bound of zero is published too, and an instance with no `bgp` block has a row with zero (AC-24 (c)) | new |
 | `TestReloadArmsNoSelectionDeferral` (`internal/component/bgp/plugins/rib`) | AC-12: an accepted configuration that adds or raises `max-delay` in the middle of a run arms no deferral, and selection goes on. Red before the fix | new |
 | `TestConsumeLeavesRecordRunning` (`internal/component/config/storage`) | AC-14: reading a planned, restored, running or cold record publishes a running one, and a pending restore stays as it is; the answer says "ran before" for each but the cold one; a second read answers "ran before" with no expiry and no routes; a planned record whose expiry has passed still answers a restarting start (AC-13); a publication that fails answers "ran before" with no grant and removes the routes file (AC-14 (i)) | new |
 | `TestUpdateDelayHoldArmsOnDefaultBound` (`internal/component/bgp/reactor`) | AC-11: the same for the first-advertisement hold, and what `show bgp update-delay` reports for a hold that runs on the default | new |
@@ -951,11 +1242,32 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | `TestStartHookHandsRecordValidFact` (`internal/component/bgp/config`) | AC-9: cases (a) to (h) drive the hook with a store fake and an injected boot identity, then build the reactor and read the grant, the fact and the missing prefixes it holds; in (c) every recorded prefix is missing; only (a) seeds; the Forwarding State input equals `ForwardingStatePreserved` of the start's configuration in every case | new |
 | `TestPrepareWritesRecordWithNoRoutes` (`internal/component/bgp/config`) | AC-10: preparation over a Loc-RIB with no BGP best writes a header-only record the marker names; consuming it on the same boot gives a true fact and no stale candidate | new |
 | `TestBeforeStartRunsBeforeFirstPhase` (`internal/component/plugin/server`) | AC-4: the hook of a selected registration runs before any plugin process is started, an unselected one's does not, and its stop function runs at server stop | new |
-| `TestStartHookNotesDeferralForKernelSweep` (`internal/component/bgp/config`) | AC-4, AC-10: when the hook returns, `ribevents.ActiveSelectionDeferral` answers `max-delay` or the default plus 30 seconds, on a restarting start with `max-delay` unset and on any start with it above zero, seeded or not; it answers zero on a cold start with `max-delay` unset and on any start with `0`; `SelectionComplete`, a bound of zero, the timer and the stop function each clear it | new |
-| `TestSelectionDeferredCarriesReleaseMargin` (`internal/component/bgp/plugins/rib`) | AC-4 (d): `selection-deferred` carries the bound plus 30 seconds. Red before the fix | new |
-| `TestRetainedStaleSweepOnEventsAndTimer` (`internal/component/bgp/config`) | AC-4: the per-family event sweeps one family, the final event sweeps all and cancels the timer, a bound of zero sweeps all, and the timer sweeps when no event arrives | new |
+| `TestStartHookNotesDeferralForKernelSweep` (`internal/component/bgp/config`) | AC-4, AC-10: when the hook returns, `ribevents.ActiveSelectionDeferral` answers the longest `max-delay` of all instances, or the default where it is unset, plus 30 seconds, on a restarting start with `max-delay` unset and on any start with one above zero, seeded or not, and the default instance and every named one answer the same value; it answers zero on a cold start with `max-delay` unset and on any start with `0` in every instance; `SelectionComplete` clears it for its own instance; a bound of zero in every instance, the timer and the stop function each clear all | new |
+| `TestSelectionDeferredCarriesReleaseMargin` (`internal/component/bgp/plugins/rib`) | AC-4 (d): with a bound of 30 seconds in `blue` and of 120 in the default instance, the `selection-deferred` of each one carries 150 seconds. Red before the fix | new |
+| `TestShortBoundFedInstanceOutlastsItsFeeder` (`internal/plugins/fib/kernel`) | AC-22, `max-delay 30` in `blue`: on a fake clock, which `waitAndSweepStale` has to accept (it calls `time.NewTimer` today), `selection-deferred` of `blue` carries 150 seconds; the stale route of table 1001 is still there after 60, 90 and 120 seconds, with `sweep-delay` at `0` and at 30, and goes at the `SelectionComplete` of `blue` (tagged `RFC4724-4.1-6`) | new |
+| `TestZeroBoundInstanceCompletesItself` (`internal/component/bgp/plugins/rib`) | AC-24: cases (a) to (d) announce the completion of the instance with the bound zero, at once when nothing that defers feeds it and after its feeder's release otherwise, and `selection-deferred` only for an instance that waits; case (e) announces nothing. Red before the fix | new |
+| `TestInstanceThatWaitedForNothingIsSweptAtSweepDelay` (`internal/plugins/fib/kernel`) | AC-24 (a): a completion with no `selection-deferred` before it sweeps the default table `sweep-delay` after the start of `fib-kernel`, not before, and at once when that time has passed; a `selection-deferred` followed at once by its completion sweeps at once; table 1001 stays (tagged `RFC4724-4.1-6`) | new |
+| `TestRetainedStaleSweepOnEventsAndTimer` (`internal/component/bgp/config`) | AC-4, AC-24 (a): the per-family event sweeps one family of its instance, the final event sweeps that instance alone, the timer is cancelled when every instance completed, a bound of zero in every instance sweeps all, and the timer sweeps what is left when no event arrives | new |
 | `TestSelectionDeferralEmitsFamilyCompleteBeforeAllComplete` (`internal/component/bgp/plugins/rib`) | AC-2: a dirty family's event follows its reselection; a route-less family's event is emitted on its End-of-RIB while another family is deferred; the timer path emits one per family | new |
 | `TestSysRIBDeferralRetainsBGPWinnerOverIGP_LocalAndForked` (`internal/component/sysrib`) | AC-1, AC-2, AC-3, AC-6: in both modes an unprogrammed stale winner emits nothing and is not tracked, cascaded or installed by the permission sweep; Q and R are installed; stale to fresh emits an Add with equal fields; a stale winner over a programmed prefix emits an Update | new |
+| `TestNamedInstanceSeedNeedsItsDeviceAndTable` (`internal/component/bgp/plugin`) | AC-17 (a) to (c), (e), (f), AC-9, AC-23 (b), (c): what is seeded, what is missing and the F input of each instance, with `InstanceForwardingPreserved` yes, no and unknown; a missing prefix carries its own instance and no other; a route of `green`, and one of the default table, that redirects into an instance that answers no is missing where it was, and the default-table one is not judged before BGP is configured | new |
+| `TestRetainedRoutesNameTheirInstance` (`internal/component/bgp/config`) | AC-17 (a), (d), AC-23: the record holds the routes of every table with the name, the table, the path's own instance number and the table a redirect names; a fresh import replaces its stale path | new |
+| `TestStartConsumesTheRecordOnce` (`internal/component/bgp/config`) | AC-14 (f), AC-17: a first start with a `bgp` block in a VRF is cold; no second site consumes the record | new |
+| `TestSweepLeavesTheInstanceStillDeferred` (`internal/plugins/fib/kernel`) | AC-18 (a), (c), (d): `SelectionComplete` of the default instance leaves the stale route of table 1001, and that of `blue` removes it (tagged `RFC4724-4.1-6`). Red before the fix | new |
+| `TestSweepWaitsForANamedInstanceAlone` (`internal/plugins/fib/kernel`) | AC-18 (b): a deferral noted for `blue` only, with `sweep-delay 0`. Red before the fix | new |
+| `TestInstanceHoldUsesItsOwnMaxDelay` (`internal/component/bgp/reactor`) | AC-19: each peer obeys the hold of its instance, and the published event has one row for each (tagged `RFC4724-4.1-8`). Red before the fix | new |
+| `TestInstanceAddedAgainKeepsTheRestOfItsHold`, `TestNewInstanceDefersNothing` (`internal/component/bgp/reactor`) | AC-25 (a), (c), (d): the first bound counts, and the neighbors of the start end the hold | new |
+| `TestInstanceAddedAgainDefersForWhatIsLeft`, `TestResumedHoldElectsNothingBeforeItIsArmed`, `TestInstanceAddedAfterItsHoldEndedDefersNothing`, `TestNewInstanceDefersNothing`, `TestStartOfBGPForgetsInterruptedHolds` (`internal/component/bgp/plugins/rib`) | AC-25: the same for route selection, with the table change of (b) and (e) | new |
+| `TestRemovedPeerLeavesTheHold`, `TestReplacedPeerIsStillAwaited`, `TestRefusedReloadKeepsTheHold` (`internal/component/bgp/reactor`) | AC-26 (a) to (d), in the default instance and in `blue` | new |
+| `TestReloadDropsRemovedPeerFromDeferral` (`internal/component/bgp/plugins/rib`) | AC-26 (a), (b) for route selection | new |
+| `TestRestartingStartHasNoEstablishWait`, `TestNeighborKeptDownIsNotAwaited`, `TestNeighborShutDownByAReloadLeavesTheHold` (`internal/component/bgp/reactor`) | AC-27 (a) to (d) | new |
+| `TestNeighborKeptDownIsNotAwaited` (`internal/component/bgp/plugins/rib`) | AC-27 (b) for route selection | new |
+| `TestUpdateDelayStatusKeepsWhatArmedTheHold` (`internal/component/bgp/reactor`) | AC-11, AC-12: `show bgp update-delay` names what armed a running hold, whatever a reload writes | new |
+| `TestReactorEndsTheWaitOfTheStartHook` (`internal/component/bgp/reactor`) | AC-4 (b): the reactor tells the start hook that every bound is zero | new |
+| `TestNoElectionWhileFamilyIsDeferred` (`internal/component/bgp/plugins/rib`) | AC-20: cases (a) to (d), then the release elects the leaked and imported prefixes (tagged `RFC4724-4.1-5`). Red before the fix | new |
+| `TestRestartRecordCarriesLongWindows` (`internal/component/config/storage`) | AC-21 (a), (b) | new |
+| `TestOtherRecordVersionStartsColdAndIsReplaced` (`internal/component/config/storage`) | AC-21 (c), (d): the version is judged before the size | new |
+| `TestFedInstanceCompletesAfterItsFeeders` (`internal/component/bgp/plugins/rib`) | AC-22, AC-17 (d) | new |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -963,10 +1275,13 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | Retained-routes length in the marker record | 0 (no file) or the exact file length | the file's length | a file shorter than the record says: none returned, file removed | a file longer than the record says: none returned, file removed |
 | `bgp update-delay max-delay` | `0..3600` seconds, existing parser; unset is its own case (D13) | `3600`; `0` defers and seeds nothing | refused by the existing parser | refused by the existing parser |
 | Retention window (longest Restart Time, until the parent's D16 adds the Long-Lived Stale Time) | `0..4095` seconds | `4095` | `0`: R is set when a peer declares graceful restart, and no retained-routes record is written | refused by the existing parser of the leaf |
+| Window of one route table in the `ZGR3` record | `0..16781310` seconds | `16781310` | N-A: unsigned | `16781311`: refused when written, damaged when read |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
+| `gr-restart-vrf-keeps-bgp-route` | `test/plugin/gr-restart-vrf-keeps-bgp-route.ci` | AC-17 (a), (b), AC-18 (a), AC-23 (b), AC-24 (a): Linux, in QEMU. The default instance and VRF `blue` each have a graceful restart peer, and OSPF in `blue` offers a prefix that the BGP peer of `blue` announced. After `request restart` the default instance's peer sends End-of-RIB first: the kernel keeps the BGP route in table 1001 until the peer of `blue` sends its own. A second pass deletes the device of `blue` while Ze is down, and Ze makes it again at its start: F is clear toward the peer of `blue`, and the OSPF route is installed at once. In that pass a third VRF, `green`, imports a connected prefix of `blue` and has a static route for it, ranked behind the imported one. The test reads the redirect in the table of `green` while Ze is down (A-15), and after the start the static route takes the prefix at once. A third pass covers AC-24 (a): graceful restart in `blue` only, and OSPF in the default table offers a prefix that the default instance's BGP peer announced before the restart. The OSPF route replaces the retained one before the peer of `blue` sends its End-of-RIB, and table 1001 keeps its routes until then. Red before the fix | new |
+| `gr-update-delay-per-instance` | `test/plugin/gr-update-delay-per-instance.ci` | AC-19 (a), (b): `max-delay` in `blue` only holds the peer of `blue` and not the default instance's, then the reverse. Red before the fix | new |
 | `gr-restart-defers-by-default` | `test/plugin/gr-restart-defers-by-default.ci` | AC-11 (a): graceful restart on two peers, no `update-delay`, `request restart`. Peer A sends routes and End-of-RIB first, peer B later with a better path for one of them. A sees no UPDATE before B's End-of-RIB and never sees the losing path. Control: a cold start of the same configuration advertises without waiting. Red before the fix | new |
 | `gr-restart-defers-by-default-forked` | `test/plugin/gr-restart-defers-by-default-forked.ci` | The same with `bgp-rib` forked | new |
 | `gr-restart-state-bit-without-restart-time` | `test/plugin/gr-restart-state-bit-without-restart-time.ci` | AC-13 (a) and (b): after `request restart` the OPEN each peer receives has R set. Red before the fix | new |
@@ -974,9 +1289,9 @@ Loc-RIB change subscribers other than `sysrib` (the AIGP, forward-observer and f
 | `gr-restart-keeps-bgp-route-over-igp` | `test/plugin/gr-restart-keeps-bgp-route-over-igp.ci` | Linux, in QEMU, with network namespaces: `ze` with `fib kernel`, GR and `max-delay` learns P, R and S from a GR peer, is restarted with `request restart`, and meets an OSPF route for P and Q and a static route for R ranked ahead of eBGP before the peer's End-of-RIB. Reads the kernel table: P keeps its BGP route, Q and R are installed at once, no UPDATE for P, R or S leaves before End-of-RIB; then the peer re-announces R only: P moves to OSPF, S is removed. Red before the fix on P | new |
 | `gr-restart-keeps-bgp-route-over-igp-forked` | `test/plugin/gr-restart-keeps-bgp-route-over-igp-forked.ci` | The same scenario with `bgp-rib` and `sysrib` forked, and `fib kernel sweep-delay 0` (AC-4 (d)): the kernel still holds P's BGP route until the peer's End-of-RIB | new |
 
-Both follow `test/ldp/restart-keeps-bgp-route-at-push-slot.ci`: one `.ci` line driving a registered fixture, `option=needs-linux:caps=net-admin`, `option=storage:value=disk`. Unlike that fixture they restart through the real `request restart`, so the record is written by the path under test.
+The two `over-igp` tests and the VRF one follow `test/ldp/restart-keeps-bgp-route-at-push-slot.ci`: one `.ci` line driving a registered fixture, `option=needs-linux:caps=net-admin`, `option=storage:value=disk`. Unlike that fixture they restart through the real `request restart`, so the record is written by the path under test.
 
-In both, a second BGP peer has no graceful restart, and the fixture reads the
+In the two `over-igp` tests, a second BGP peer has no graceful restart, and the fixture reads the
 kernel table while the daemon is down: the routes of both peers are there
 (AC-16 (c), A-10). It then deletes one recorded route before it starts the
 daemon again, and that prefix takes its OSPF route at once (AC-16 (b)).
@@ -990,7 +1305,7 @@ daemon again, and that prefix takes its OSPF route at once (AC-16 (b)).
 
 D7 itself changes no byte on a BGP session: it is the Restarting Speaker's local
 forwarding plane, proven against the Linux kernel in QEMU as
-`ai/doors/forwarding.md` requires.
+`ai/rules/platform-linux.md` requires.
 
 ## Subsystems changed
 
@@ -1004,7 +1319,7 @@ forwarding plane, proven against the Linux kernel in QEMU as
 - `internal/component/bgp/plugins/rib` - releases report every family; the per-family event is emitted and declared
 - `pkg/plugin/rpc` - `RouteViewPath.stale`
 - `internal/component/sysrib` - carries the mark; declines an unprogrammed stale winner; stale to fresh is a change
-- `internal/test/fixture` - the fixture behind the two `.ci` tests, and the two marker callers updated to the new prepare
+- `internal/test/fixture` - the fixtures behind the `.ci` tests, and the two marker callers updated to the new prepare
 
 D13, D14 and D15 add these, and widen the work in the storage, `bgp/config`,
 `bgp/plugin` and `bgp/plugins/rib` subsystems above:
@@ -1016,8 +1331,17 @@ D13, D14 and D15 add these, and widen the work in the storage, `bgp/config`,
 The rule that only held prefixes are recorded and seeded adds:
 
 - `internal/component/plugin/registry` - `ForwardingStateHeld`, beside `ForwardingStatePreserved`
-- `internal/plugins/fib/kernel` - the answer, from its listing of Ze's own routes
+- `internal/plugins/fib/kernel` - the answer, from its listing of Ze's own routes, and for a redirect from the table it names
 - `internal/core/rib/locrib` - the refusal of one source's changes
+
+The rules for each network instance (D28 to D30, the `ZGR3` record) add no
+package. They widen the work in these:
+
+- `internal/component/config/storage` - the record of 8192 bytes with windows of 4 bytes; the two calls for the default table alone go
+- `internal/component/bgp/plugin` - the marker is consumed in the start hook alone; the named instances, and the default-table routes that redirect into one, are judged and seeded when BGP is configured
+- `internal/component/bgp/reactor` - one hold for each instance, one bound event with one row each, the missing prefixes by instance
+- `internal/component/bgp/plugins/rib` - `electRoute` elects nothing in a deferred family; the release elects the leaked and imported prefixes too; every instance completes by the completion rule, one with the bound zero too; `selection-deferred` carries the longest bound plus 30 seconds
+- `internal/plugins/fib/kernel` - one sweep deadline and one sweep for each instance, its two events read in the order sent, and no sweep before `sweep-delay` for an instance that waited for nothing
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -1040,17 +1364,17 @@ The rule that only held prefixes are recorded and seeded adds:
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
 | 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | Fixes an RFC 4724 Section 4.1 defect of the existing Restarting Speaker |
-| 2 | Config syntax changed? | Yes | The meaning of an unset `max-delay` changes (D13), and rows 6 and 17 follow it: `docs/guide/configuration.md`, `docs/features/bgp-protocol.md` and `docs/architecture/behavior/peer-lifecycle.md` (see `### Documents departed from`) |
+| 2 | Config syntax changed? | Yes | The meaning of an unset `max-delay` changes (D13), and rows 6 and 17 follow it: `docs/guide/configuration.md`, `docs/features/bgp-protocol.md` and `docs/architecture/behavior/peer-lifecycle.md` (see `### Documents departed from`). The same three pages say that each network instance has a hold of its own (D28) |
 | 3 | CLI command added/changed? | Yes | `show bgp update-delay` reports a hold that runs on the default |
 | 4 | API/RPC added/changed? | Yes | `docs/architecture/api/process-protocol.md`: `RouteViewPath.stale` and the per-family completion event |
 | 5 | Plugin added/changed? | No | No new plugin |
-| 6 | Has a user guide page? | Yes | `docs/guide/graceful-restart.md`: forwarding retention during deferral, and when it does not apply; the default deferral after a restart, how to shorten it and how to turn it off (D13); when the Restart State bit is set (D14, D15) |
+| 6 | Has a user guide page? | Yes | `docs/guide/graceful-restart.md`, outside its Design decisions section: forwarding retention during deferral, in VRFs too, and when it does not apply; the default deferral after a restart, how to shorten it and how to turn it off (D13); when the Restart State bit is set (D14, D15) |
 | 7 | Wire format changed? | No | No byte layout changes. The value of the Restart State bit and the moment of the first UPDATE do (D13 to D15), which row 6 documents and the interop scenarios prove |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md`, as row 4 |
-| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4724.md`: the new tests tagged on `RFC4724-4.1-1`, `4.1-2`, `4.1-4`, `4.1-5`, `4.1-8` and `4.2-6`, with their discrimination records |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | `standards/rfc/short/rfc4724.md`: the new tests tagged on `RFC4724-4.1-1`, `4.1-2`, `4.1-4`, `4.1-5`, `4.1-6`, `4.1-8` and `4.2-6`, with their discrimination records |
 | 10 | Test infrastructure changed? | No | Uses the existing fixture and QEMU `.ci` runner |
 | 11 | Affects daemon comparison? | No | None |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/storage-backends.md` ("BGP graceful-restart permission"), `docs/architecture/rib/unified-locrib.md`, `docs/architecture/hub-architecture.md` (the pre-tier hook beside the boot effect), `docs/architecture/plugin/plugin-relationships.md` |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/storage-backends.md` ("BGP graceful-restart permission": the `ZGR3` record, its size, its windows and the third file), `docs/architecture/plugin/rib-storage-design.md` (no election while a family is deferred, and the completion rule), `docs/architecture/fib/README.md` and `internal/plugins/fib/README.md` (one stale sweep for each instance, and the held answer), `docs/architecture/rib/unified-locrib.md`, `docs/architecture/hub-architecture.md` (the pre-tier hook beside the boot effect), `docs/architecture/plugin/plugin-relationships.md` |
 | 13 | Route metadata keys added/changed? | No | None |
 | 14 | Prometheus counters added/changed? | No | None |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | The per-family completion event in `ribevents`, the `bgp-rib` sends and the `bgp` receives; the deferral-bound event in `bgp/events`, the `bgp` sends and the `bgp-rib` receives; `Registration.BeforeStart`. Both events are described in `docs/architecture/api/process-protocol.md` |
@@ -1105,6 +1429,15 @@ of it.
    - After: the kernel keeps the routes of both until BGP has selected again.
 11. **An operator deletes the kernel route of 198.51.100.0/24 while Ze is down.**
    - After: the prefix is not seeded, so the OSPF route is installed at once. Without the check, OSPF would wait for BGP over an empty kernel slot.
+12. **`request restart` on a router with customers in VRF `blue`, which has its own `bgp` block with graceful restart. The configuration is `network { instance blue { table 1001; interface [ eth1 ]; bgp { update-delay { max-delay 60; } ... } } }`. The peers of the default instance are back after 5 seconds, and the peer of `blue` after 30.**
+   - Before: `max-delay 60` in `blue` does nothing. At second 5 the default instance is done, and Ze removes the retained routes of every table, those of `blue` included. The customers of `blue` lose the BGP routes until second 30.
+   - After: the routes of `blue` stay in table 1001 until the peer of `blue` has sent its routes, or for 60 seconds at most. The default instance does not wait for `blue`.
+13. **The same restart, and VRF `green` imports 192.0.2.0/24, a connected prefix of `blue`. The device of `blue` is deleted while Ze is down.**
+   - After: the route of `green` still points at the table of `blue`, which is empty. Ze does not count it as retained, so a waiting route of `green` is installed at once.
+14. **`request restart` with graceful restart on the peers of `blue` only. The default instance has a BGP peer without it, whose route for 198.51.100.0/24 the kernel kept, and OSPF offers the same prefix.**
+   - After: the default instance waits for nothing. Its retained routes stop competing as soon as BGP starts its peers, so the OSPF route is installed then, and not 150 seconds later. A leftover route that nothing brings back goes at `sweep-delay`. `blue` waits for its own peers.
+15. **`request restart` where `blue` has `max-delay 30` and imports routes of the default instance, which waits up to 120 seconds for a peer that stays down.**
+   - After: the imported routes stay in table 1001 until the default instance has selected, 120 seconds at most. With a deadline made from the 30 seconds of `blue`, they would leave the kernel at second 90 (30, the margin of 30, and the default `sweep-delay` of 30) and come back at second 120.
 
 ### Alternatives set aside
 
@@ -1137,6 +1470,19 @@ of it.
 | `bgp-rib` asks BGP for the bound when it starts (D13) | `bgp-rib` starts one tier before BGP, so nobody answers yet |
 | Each side computes the default itself (D13) | A forked `bgp-rib` cannot know the kind of start, and two declarations of one number drift apart |
 | Treating a crash as a cold start (D15) | The RFC's definition covers every restart, and its latitude for unplanned ones is about the Forwarding State bit alone |
+| "BGP ran" kept for each instance (D15) | The RFC speaks of a router whose BGP restarted, and one process runs every instance. 1001 facts could disagree about one restart |
+| Seeding the VRFs in the start hook, and removing the routes when the device proves new | For that time a waiting route of the VRF loses to a candidate the kernel does not hold |
+| One bound event for each instance (D28) | `bgp-rib` needs every bound to know which feeders still defer, so it would have to guess when the last event came |
+| `fib-kernel`, or the start hook, works out which instance feeds which | Import rules and route targets belong to `bgp-rib`. A second reader of them would drift |
+| `selection-deferred` carries the instance's own bound plus 30 seconds | A fed instance can wait longer than its own bound, so `fib-kernel` would sweep its table while it still waits (AC-22) |
+| `selection-deferred` carries the longest bound of the instance and its feeders | It needs the feeder graph in one more place, and gains only in the failure case, where the completion never comes |
+| The start hook or `fib-kernel` ends the wait of an instance with the bound zero | Neither knows which instance feeds it. `bgp-rib` does, and already announces every other completion |
+| `fib-kernel` sweeps an instance that waited for nothing at its completion | That is the moment BGP starts its peers. The sweep takes every leftover route of the table, so OSPF and static routes not yet back would leave the kernel |
+| A second record version beside `ZGR2`, or a reader kept for it | Nothing is released, so no router has a record to keep. A cold start after the update costs nothing else |
+| Windows of 3 bytes in the record | 24 bits hold 16,777,215 seconds, and the parent's D16 asks for up to 16,781,310 |
+| One missing prefix clears F in every instance | RFC 4724 Section 3 defines the bit for the routes advertised with an AFI and SAFI, and a session advertises the routes of its own instance. A peer of `green` would drop routes that the kernel still forwards |
+| Counting a redirect as held because the kernel holds it | It outlives the route it points at, so Ze would claim forwarding for a prefix that goes nowhere |
+| Never recording a redirect | A waiting route would replace a redirect that still forwards, against RFC 4724 Section 4.1 |
 
 ### Documents departed from
 
@@ -1144,21 +1490,42 @@ None of these is a decision row. Each states today's behavior.
 
 | Document | Section | Before | After | Rationale and doc update |
 |----------|---------|--------|-------|--------------------------|
-| `docs/architecture/behavior/peer-lifecycle.md` | The startup hold | "An absent `max-delay`, or `max-delay 0`, arms nothing" | Absent arms the default bound on a restarting start and nothing on a cold one; `0` arms nothing | D13, `RFC4724-4.1-5`. Updated in this spec |
+| `docs/architecture/behavior/peer-lifecycle.md` | The startup convergence hold | "An absent `max-delay`, or `max-delay 0`, arms nothing" | Absent arms the default bound on a restarting start and nothing on a cold one; `0` arms nothing | D13, `RFC4724-4.1-5`. Updated in this spec |
 | `docs/features/bgp-protocol.md` | Startup convergence hold (`update-delay`) | "An absent `max-delay`, or `max-delay 0`, is the default and holds nothing." | The same change | D13. Updated in this spec |
 | `docs/guide/configuration.md` | Startup Convergence Hold (`update-delay`) | "0, the default, disables the hold" | `0` disables the hold and is not the default. The page's advice stays: keep `max-delay` below the time a neighbor keeps stale routes. Its sentence on a neighbor that runs Ze ("five seconds after the Restart Time, counted from the loss of the session, so there the restart and `max-delay` together must take less than that") stays true until the parent's D18 lands, which updates it | D13. Updated in this spec, with the same text in the schema |
 | `docs/guide/graceful-restart.md` | The Two Bits Ze Sets at Connection Time | The Restart State bit follows the marker's window | The bit follows the restart, planned or not, until the session is back | D14 and D15. Updated in this spec |
 | `docs/guide/graceful-restart.md` | The Two Bits Ze Sets at Connection Time | "If startup cannot read or durably consume the local marker, the Restart State and Forwarding State bits stay clear." | Both stay clear when the marker cannot be read. When it was read and only its consumption could not be saved, the Restart State bit is set and the Forwarding State bit stays clear | D15, AC-14 (i). Updated in this spec |
 | `docs/architecture/storage-backends.md` | BGP graceful-restart permission | "At startup BGP can use an unexpired permission once, after the owner durably publishes a cold record. If the reservation is damaged, provisioning a fresh cold pair gives the next planned restart a clean starting point." | The start and the reservation publish a running record, which says that BGP ran with graceful restart on this database. The permission is still used once, after that publication | D15. Updated in this spec |
+| `docs/architecture/storage-backends.md` | BGP graceful-restart permission | "When the running BGP configuration enables graceful restart, the live database owner reserves two 4 KiB files beside `database.lock`." | The owner reserves two files of 8 KiB. A planned restart that keeps forwarding state also writes a third private file, the retained routes, which the record names. That file is not reserved, so a full disk can lose it and not the marker | The windows need 4 bytes each, and the retained routes have no fixed size (D7). Updated in this spec |
+| `docs/architecture/storage-backends.md` | BGP graceful-restart permission | "The 4096-byte `ZGR2` record carries a magic header (`"ZGR2"`), mode, sequence, database directory identity, router restart Unix timestamp, optional private recovery digest, a 2-byte (`uint16`) RFC 4724 restart window (`0..4095` seconds, `0` meaning no restart window) for the default routing table (`254`) and every VRF routing table (`1000..1999`), zero padding, and a trailing SHA-256 checksum over the preceding 4064 bytes." | The 8192-byte `ZGR3` record carries the same fields with a 4-byte window for each table (`0..16781310` seconds), one more mode, running, and the digest and length of the retained-routes file. The checksum covers the preceding 8160 bytes | The parent's D16 needs windows of up to 16,781,310 seconds, D15 needs the mode, and the retained routes need the digest and the length. Updated in this spec |
+| `docs/architecture/storage-backends.md` | BGP graceful-restart permission | "`PrepareRestartMarkerTables` and `ConsumeRestartMarkerTables` publish and consume per-table deadlines, while `PrepareRestartMarker` and `ConsumeRestartMarker` operate on table `254`." | The two calls for all tables stay, and also carry the retained routes. The two calls for table `254` alone go | One record is consumed once, at one place, for every table. Updated in this spec |
+| `docs/architecture/storage-backends.md` | BGP graceful-restart permission | "An intact record carrying an unknown format version (such as an older `ZGR1` or a future version) logs at WARN and cold-starts without granting any restart window, and reservation replaces the pair with a cold `ZGR2` pair." | An intact record of another version, `ZGR2` included, still logs at WARN and starts cold with no window. The reservation replaces the pair with a running `ZGR3` pair | D15 and the new format. AC-21 (c), (d). Updated in this spec |
 
 ### Choices for Thomas
 
-**C-1: how long a restarted Ze waits by default (D13).** After a restart, Ze
+None is open, and no phase waits for an answer. The main session took the
+decisions below on 2026-12-29 under the criterion in `ai/META-DECISIONS.md`,
+"Because nothing is released, documentation can change". Thomas did not rule
+them.
+
+- **The wait after a crash.** D15 stands: a crash, a kill and `SIGTERM` are
+  restarts, so Ze waits after them by default.
+- **The marker storage** is reserved as soon as any peer declares graceful
+  restart, whatever its times are (D14).
+- **One fallback value for every instance.** `selection-deferred` carries the
+  longest bound of all instances of the start plus 30 seconds, because an
+  instance can wait for one that feeds it (AC-22).
+- **An instance that has nothing to wait for is ended by `bgp-rib`**, at once, or
+  when the instances that feed it have released (AC-24).
+- **D27: a restarted Ze waits 120 seconds by default.** The rest of this section
+  is that decision.
+
+After a restart, Ze
 must wait until every peer has sent all its routes before it chooses and
 advertises. The RFC asks for an upper limit on that wait and names no number,
 except that it has to be "large enough, so as to provide all the peers of the
 Restarting Speaker with enough time to send all the routes" (RFC 4724 Section
-4.1). The number is Thomas's.
+4.1).
 
 Example: Ze restarts, peer A is back at once, and peer B stays down. A receives
 nothing new from Ze until the limit. After a planned restart that kept the
@@ -1167,9 +1534,9 @@ crash or `systemctl stop`, A has no route of Ze until the limit.
 
 | Option | Who uses it | What it costs |
 |--------|-------------|---------------|
-| **120 seconds (recommended)** | FRR 10.7.1 | With a peer that stays down, the others wait 2 minutes |
-| 240 seconds | BIRD 3.4.1 | The same wait is 4 minutes. A very large table has more time to arrive |
-| Shorter, for example 60 seconds | Neither | Ze can choose before a large peer has sent its table, then change its mind |
+| **120 seconds (chosen)** | FRR 10.7.1 | With a peer that stays down, the others wait 2 minutes |
+| 240 seconds (set aside) | BIRD 3.4.1 | The same wait is 4 minutes. A very large table has more time to arrive |
+| Shorter, for example 60 seconds (set aside) | Neither | Ze can choose before a large peer has sent its table, then change its mind |
 
 Why 120. It is FRR's number. The other routers keep Ze's old routes long enough:
 FRR until 360 seconds after the session was lost, and BIRD with no limit found.
@@ -1195,19 +1562,20 @@ which also holds a first start, and turns it off with `max-delay 0`.
 
 1. **Phase: wiring.** `Registration.BeforeStart` and its call before the first plugin phase; the stale mark on `Path` and `RouteViewPath`; the per-family event and its two bus declarations. Tests first: `TestBeforeStartRunsBeforeFirstPhase`, and the functional test written and red on P.
 2. **Phase: Loc-RIB.** The stale insert and the sweeps. Tests: the three `TestLocRIB...`. Page: `docs/architecture/rib/unified-locrib.md`.
-3. **Phase: storage.** The record names the file; prepare, consume, rebind, discard. Test: `TestRestartRoutesFollowMarker`. Page: `docs/architecture/storage-backends.md`.
-4. **Phase: BGP stop and start.** The encoding with the boot identity; preparation; the pre-tier hook consuming, seeding, subscribing and arming the timer; the reactor taking the consumed grant and the record-valid fact. Tests: `TestRetainedRoutesCodecAndBootIdentity`, `TestPrepareWritesRetainedRoutes`, `TestPrepareWritesRecordWithNoRoutes`, `TestStartHookHandsRecordValidFact`, `TestRetainedStaleSweepOnEventsAndTimer`. Pages: `docs/architecture/hub-architecture.md`, `docs/architecture/plugin/plugin-relationships.md`.
-5. **Phase: release.** `bgp-rib` reports every released family and emits the event. Test: `TestSelectionDeferralEmitsFamilyCompleteBeforeAllComplete`. Page: `docs/architecture/api/process-protocol.md`.
+3. **Phase: storage.** The record names the file; prepare, consume, rebind, discard. The `ZGR3` format, and the version judged before the size. The two calls for the default table alone go. Tests: `TestRestartRoutesFollowMarker`, `TestRestartRecordCarriesLongWindows`, `TestOtherRecordVersionStartsColdAndIsReplaced`. Page: `docs/architecture/storage-backends.md`.
+4. **Phase: BGP stop and start.** The encoding with the boot identity; preparation; the pre-tier hook consuming, seeding, subscribing and arming the timer; the reactor taking the consumed grant and the record-valid fact. The routes of every table in one file, one consumption for the router, and the named instances seeded when BGP is configured: `TestRetainedRoutesNameTheirInstance`, `TestStartConsumesTheRecordOnce`, `TestNamedInstanceSeedNeedsItsDeviceAndTable`. Tests: `TestRetainedRoutesCodecAndBootIdentity`, `TestPrepareWritesRetainedRoutes`, `TestPrepareWritesRecordWithNoRoutes`, `TestStartHookHandsRecordValidFact`, `TestRetainedStaleSweepOnEventsAndTimer`. Pages: `docs/architecture/hub-architecture.md`, `docs/architecture/plugin/plugin-relationships.md`.
+5. **Phase: release.** `bgp-rib` reports every released family and emits the event. `electRoute` elects nothing in a deferred family (D30), and every instance completes by the completion rule: a fed one after its feeders, one with the bound zero too. Tests: `TestSelectionDeferralEmitsFamilyCompleteBeforeAllComplete`, `TestNoElectionWhileFamilyIsDeferred`, `TestFedInstanceCompletesAfterItsFeeders`, and `TestZeroBoundInstanceCompletesItself`, which reads the bound event and so turns green with phase 9. Pages: `docs/architecture/api/process-protocol.md`, `docs/architecture/plugin/rib-storage-design.md`.
 6. **Phase: `sysrib`.** The mark in `protocolRoute`; the declined stale winner at the five sites; stale to fresh as a change. Test: `TestSysRIBDeferralRetainsBGPWinnerOverIGP_LocalAndForked`.
-7. **Phase: held routes.** It lands with phase 4, because seeding without it can block an IGP route: `ForwardingStateHeld` and its answer, the check at the stop and at the start, and the Loc-RIB's refusal of BGP's changes during a planned restart. Tests: `TestForwardingStateHeldNeedsEveryPreservingPlane`, `TestForwardingStateHeldListsZeRoutes`, `TestStartHookSeedsOnlyHeldPrefixes`, `TestLocRIBRefusesClosedSource`, `TestStopForRestartRefusesBGPBeforeFirstClose`. The hook's note of the deferral for `fib-kernel` lands here too, because seeded routes need it: `TestStartHookNotesDeferralForKernelSweep`.
+7. **Phase: held routes.** It lands with phase 4, because seeding without it can block an IGP route: `ForwardingStateHeld` and its answer, the check at the stop and at the start, and the Loc-RIB's refusal of BGP's changes during a planned restart. Tests: `TestForwardingStateHeldNeedsEveryPreservingPlane`, `TestForwardingStateHeldListsZeRoutes`, `TestStartHookSeedsOnlyHeldPrefixes`, `TestLocRIBRefusesClosedSource`, `TestStopForRestartRefusesBGPBeforeFirstClose`. The hook's note of the deferral for `fib-kernel` lands here too, because seeded routes need it: `TestStartHookNotesDeferralForKernelSweep`. It notes every instance, and `fib-kernel` sweeps one instance at a time (D29): `TestSweepLeavesTheInstanceStillDeferred`, `TestSweepWaitsForANamedInstanceAlone`, `TestShortBoundFedInstanceOutlastsItsFeeder`, `TestInstanceThatWaitedForNothingIsSweptAtSweepDelay`. The redirect rule (AC-23) is part of the held answer. Pages: `docs/architecture/fib/README.md`, `internal/plugins/fib/README.md`.
 8. **Phase: restarting starts (D14, D15).** The running mode of the marker record, published at the consumption and created at the reservation of a missing or damaged pair; the preparation that writes a planned record whatever the Restart Times, and nothing when no peer declares graceful restart; whether BGP ran before in the answer of the consumption; a later BGP start of the same run; R until first Established. Tests: `TestUnfinishedRunFactLifecycle`, `TestConsumeLeavesRecordRunning`, `TestReservationNeverReplacesIntactRecord`, `TestSecondBGPStartAsksTheStorageOwner`, `TestCutOffRunMakesARestartingStart`, `TestRestartStateBitOwedWithoutRestartTime`, `TestRestartStateBitEndsAtFirstEstablished`, and their two `.ci` tests.
-9. **Phase: default deferral (D13).** After C-1 is settled: one bound, decided by the reactor when it arms its hold and published to `bgp-rib` as the deferral-bound event. Tests: `TestDeferralBoundFollowsRestartAndMaxDelay`, `TestReactorPublishesDeferralBoundBeforePeersStart`, `TestReloadArmsNoSelectionDeferral`, `TestSelectionDeferralArmsOnDefaultBound`, `TestSelectionDeferredCarriesReleaseMargin`, `TestUpdateDelayHoldArmsOnDefaultBound`, `gr-restart-defers-by-default.ci` and its forked twin. Pages: those of `### Documents departed from`.
-10. **Phase: proof.** The three interop scenarios, the two kernel `.ci` tests green in QEMU, the `RFC4724-4.1-1`, `4.1-2`, `4.1-4`, `4.1-5`, `4.1-8` and `4.2-6` tags and their discrimination records, `docs/guide/graceful-restart.md`, and the owned journal rows marked fixed in the closing commit.
+9. **Phase: default deferral (D13).** The default is 120 seconds (D27). One bound for each instance, decided by the reactor when it arms its holds and published to `bgp-rib` as the deferral-bound event, and each peer under the hold of its own instance (D28): `TestInstanceHoldUsesItsOwnMaxDelay`, `gr-update-delay-per-instance.ci`. Tests: `TestDeferralBoundFollowsRestartAndMaxDelay`, `TestReactorPublishesDeferralBoundBeforePeersStart`, `TestReloadArmsNoSelectionDeferral`, `TestSelectionDeferralArmsOnDefaultBound`, `TestSelectionDeferredCarriesReleaseMargin`, `TestUpdateDelayHoldArmsOnDefaultBound`, `gr-restart-defers-by-default.ci` and its forked twin. Pages: those of `### Documents departed from`.
+10. **Phase: proof.** The three interop scenarios, the three kernel `.ci` tests green in QEMU (`gr-restart-vrf-keeps-bgp-route.ci` is the third), the `RFC4724-4.1-1`, `4.1-2`, `4.1-4`, `4.1-5`, `4.1-6`, `4.1-8` and `4.2-6` tags and their discrimination records, `docs/guide/graceful-restart.md`, and the owned journal rows marked fixed in the closing commit.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | AC-1 to AC-16 each proven; AC-1 to AC-3 and AC-16 (b) and (c) read from the kernel table |
+| Completeness | AC-1 to AC-27 each proven; AC-1 to AC-3, AC-16 (b) and (c), AC-17 (a) and (b), AC-18 (a), AC-23 (b) and AC-24 (a) read from the kernel table |
+| Network instances | Every rule names the instance it reads; a missing prefix, a hold, a sweep and a completion event never act on another instance; `InstanceForwardingPreserved` is asked at the start only |
 | Marker writers | The three moments of the design are the only writers, no path writes cold, and none makes an intact planned or pending record running before a start used it |
 | Feature completeness | Internal and forked `bgp-rib` and `sysrib` |
 | Correctness | No store key holds the routes; the file is returned once, only with a grant of this tree; another boot seeds nothing; the hook runs before the first phase, and notes the deferral before it returns; `Reselect` keeps the mark; a route-less family emits its event; the timer and the stop function remove what is left and clear the note |
@@ -1219,7 +1587,7 @@ which also holds a first start, and turns it off with `max-delay 0`.
 | Deliverable | Verification method |
 |-------------|---------------------|
 | Unit tests of each changed package pass | The scoped package tests, with `-tags ze_bgp` for the BGP packages |
-| Kernel proof passes in QEMU | `./le test qemu ci test test/plugin/gr-restart-keeps-bgp-route-over-igp.ci`, and the forked twin |
+| Kernel proof passes in QEMU | `./le test qemu ci test test/plugin/gr-restart-keeps-bgp-route-over-igp.ci`, the forked twin, and `test/plugin/gr-restart-vrf-keeps-bgp-route.ci` |
 | The existing `RFC4724-4.1-1` test is untouched | `git diff` of `internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go` is empty |
 
 ### Security Review Checklist
@@ -1263,6 +1631,17 @@ which also holds a first start, and turns it off with `max-delay 0`.
 | BGP publishes the deferral bound as a bus event before it starts a peer (D13) | A field in the delivered configuration; a rewritten configuration; a state-store key; a question from `bgp-rib`; two computations of the default | The daemon alone knows whether the start is a restarting one. The bus already serves an internal and a forked `bgp-rib` alike, through the queue that carries its peer events |
 | Running is published by the start that consumes the record, and no stop writes a record (D15) | Running or cold at each change of capabilities; cold after a stop that told every peer | Only the start uses up a permission. The RFC's MUST on R has no exception for an orderly stop |
 | BGP records and seeds only prefixes the kernel holds, and a planned restart stops BGP's changes at the Loc-RIB | Trusting the boot identity alone; keeping only the routes of graceful restart peers; stopping the changes in `bgp-rib` | An unprogrammed stale winner over an empty kernel slot drops traffic. The Loc-RIB is the one point an internal and a forked `bgp-rib` share |
+| A restarting start waits 120 seconds by default (D27) | 240 seconds; a shorter bound | FRR's number and Ze's own default Restart Time. The helpers keep the old routes longer. Decided by the main session |
+| One `update-delay` hold for each network instance (D28) | One hold for the router | Each instance has its own setting and its own peers, and the hold of one said nothing to the peers of another |
+| A hold belongs to the start, and a reload only changes who is left to wait for. Each half keeps the end time and the neighbors of the start by instance name (AC-25, AC-26) | The reactor publishes the bound again; `bgp-rib` keeps the old RIB; such a commit is refused during the hold | No new event and no new wire field. A new publication could reach `bgp-rib` after it elected in the new RIB. A refusal would keep the operator from repairing a VRF for up to an hour. Decided by the main session on 2026-12-29 |
+| After a restart `establish-wait` ends no hold where graceful restart is on, and a neighbor kept down by `shutdown` is not awaited (AC-27) | Tell `bgp-rib` of `establish-wait` too; wait for every configured neighbor | RFC 4724 Section 4.1 ends the wait at the markers or the timer alone. A neighbor that opens no session sends no marker, so it would make each restart silent for the whole bound. Decided by the main session on 2026-12-29 |
+| `fib-kernel` sweeps one instance at a time (D29) | One sweep after the last instance completed | The RFC orders the removal after route selection, and each instance selects on its own. A slow VRF would keep the stale routes of all the others |
+| `electRoute` refuses to elect in a deferred family (D30) | A check in each caller | Four callers had no check. One door cannot be forgotten by the next caller |
+| One completion rule: an instance completes when it and its feeders have released, and one with the bound zero counts as released from the start | Each instance completes alone; the hook or `fib-kernel` ends the instances with the bound zero | A fed instance's stale imported routes would be removed, and come back when the feeder ends. Without a completion, an instance with the bound zero would hold back IGP routes until the hook's timer. The second half was decided by the main session on 2026-12-29 |
+| `selection-deferred` carries the longest bound of all instances plus 30 seconds | The instance's own bound; the longest of the instance and its feeders | It is the fallback for a completion that never comes, and must outlast every feeder. The feeder graph stays in one place. Decided by the main session on 2026-12-29 |
+| `fib-kernel` sweeps an instance that waited for nothing no earlier than `sweep-delay` | Sweep at its completion | The sweep takes the leftover routes of every protocol, and they are not back yet when BGP starts its peers. The drafting agent's choice |
+| One record for the router, format `ZGR3`, consumed once at one place | A record for each instance; a second version beside `ZGR2` | One owner and one use. A second consumption in the same start would answer "BGP ran before" on a first start ever |
+| A redirect is held only when the table it names forwards the prefix | Trust the route in the kernel; never record a redirect | The kernel keeps a redirect whose source is gone |
 
 ## Known Limitations
 
@@ -1271,6 +1650,7 @@ which also holds a first start, and turns it off with `max-delay 0`.
 - After `SIGTERM` or `request shutdown` and a start, Ze's peers have none of its routes until the deferral ends (R-20). The operator shortens the wait with `max-delay`, or turns it off with `max-delay 0`.
 - After `request reboot`, or a kernel that booted again, the Restart State bit is set and no route is retained. Until the parent's AC-11 lands, the Forwarding State bit of code 64 keeps today's rule while the grant is unexpired, the start's configuration alone, so it can still claim forwarding that the kernel lost. This spec delivers what AC-11 reads: the record-valid fact and the missing prefixes (AC-9), and a record at every forwarding-preserving stop that opens a retention window (AC-10).
 - A route the kernel holds at the start and loses during deferral stays a stale candidate until its family is released.
+- An external route producer that installs as soon as it starts, without `OnRoutingActivate`, can replace a retained route of a VRF before that VRF is seeded (R-23). The fresh BGP route repairs it at the release.
 - A record of another database tree is never used and never replaced by running, so on that router a crash is a cold start until the next planned restart writes a record of its own (AC-15).
 
 ## RFC Documentation (Scope: protocol)
@@ -1281,8 +1661,8 @@ event, and each site where `sysrib` declines a stale winner.
 
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
-| RFC 4724 Section 4.1 (`RFC4724-4.1-1`, `RFC4724-4.1-2`, `RFC4724-4.1-3`, `RFC4724-4.1-6`) | With graceful restart enabled, `fib kernel` at its default `flush-on-stop` false and `bgp update-delay max-delay` unset, a planned restart keeps the BGP routes of the Loc-RIB in the kernel, marked stale in the Loc-RIB, against worse-ranked routes through deferral, and refreshes or removes them once selection has run | `flush-on-stop true` retains nothing; `max-delay 0` defers nothing and seeds nothing; `rib { distance }` ranking another protocol ahead of BGP installs that route during deferral | `test/plugin/gr-restart-keeps-bgp-route-over-igp.ci`, `TestLocRIBStaleCandidateCompetesAndIsSwept`, `TestStartHookSeedsOnlyHeldPrefixes`, `TestSysRIBDeferralRetainsBGPWinnerOverIGP_LocalAndForked` | `TestPrepareWritesRetainedRoutes`, prefix R of the `.ci` |
-| RFC 4724 Section 4.1 (`RFC4724-4.1-5`, `RFC4724-4.1-8`, D13) | With graceful restart enabled and nothing else set, a restarting start defers route selection until every peer's End-of-RIB or the default bound | `max-delay 0` never defers; `max-delay N` bounds every start at N seconds; a cold start defers nothing by default | `test/plugin/gr-restart-defers-by-default.ci`, `TestSelectionDeferralArmsOnDefaultBound` | `TestDeferralBoundFollowsRestartAndMaxDelay` |
+| RFC 4724 Section 4.1 (`RFC4724-4.1-1`, `RFC4724-4.1-2`, `RFC4724-4.1-3`, `RFC4724-4.1-6`) | With graceful restart enabled, `fib kernel` at its default `flush-on-stop` false and `bgp update-delay max-delay` unset, a planned restart keeps the BGP routes of the Loc-RIB in the kernel, marked stale in the Loc-RIB, against worse-ranked routes through deferral, and refreshes or removes them once selection has run | `flush-on-stop true` retains nothing; `max-delay 0` defers nothing and seeds nothing; `rib { distance }` ranking another protocol ahead of BGP installs that route during deferral | `test/plugin/gr-restart-keeps-bgp-route-over-igp.ci`, `TestLocRIBStaleCandidateCompetesAndIsSwept`, `TestStartHookSeedsOnlyHeldPrefixes`, `TestSysRIBDeferralRetainsBGPWinnerOverIGP_LocalAndForked`; in a VRF `test/plugin/gr-restart-vrf-keeps-bgp-route.ci`, and for `RFC4724-4.1-6` `TestSweepLeavesTheInstanceStillDeferred`, `TestShortBoundFedInstanceOutlastsItsFeeder` and `TestInstanceThatWaitedForNothingIsSweptAtSweepDelay` | `TestPrepareWritesRetainedRoutes`, prefix R of the `.ci` |
+| RFC 4724 Section 4.1 (`RFC4724-4.1-5`, `RFC4724-4.1-8`, D13) | With graceful restart enabled and nothing else set, a restarting start defers route selection until every peer's End-of-RIB or the default bound | `max-delay 0` never defers; `max-delay N` bounds every start at N seconds; a cold start defers nothing by default | `test/plugin/gr-restart-defers-by-default.ci`, `TestSelectionDeferralArmsOnDefaultBound`; for `RFC4724-4.1-5` also `TestNoElectionWhileFamilyIsDeferred`, and for `RFC4724-4.1-8` in each instance `TestInstanceHoldUsesItsOwnMaxDelay` | `TestDeferralBoundFollowsRestartAndMaxDelay`, `test/plugin/gr-update-delay-per-instance.ci` |
 | RFC 4724 Section 4.1 (`RFC4724-4.1-4`) and Section 4.2 (`RFC4724-4.2-6`), D14 and D15 | Every restarting start sets the Restart State bit until the session is back, whatever the Restart Time and whether or not the restart was planned; no other start sets it | The first start ever, and a start with no usable record of this database, stay cold | `test/plugin/gr-restart-state-bit-without-restart-time.ci`, `test/plugin/gr-restart-state-bit-after-kill.ci`, `TestRestartStateBitEndsAtFirstEstablished`, `TestCutOffRunMakesARestartingStart` cases (a) to (e) and (i) | `TestCutOffRunMakesARestartingStart` cases (f) to (h) |
 
 ## Checklist
@@ -1301,10 +1681,10 @@ event, and each site where `sysrib` declines a stale winner.
 - [ ] Integration Checklist marks every row Yes / No / N-A with reason
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-16 all demonstrated
+- [ ] AC-1..AC-27 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] Scoped unit tests and the two QEMU `.ci` tests pass in the main checkout (run by the main thread; GitHub CI runs whole-tree verification on push)
+- [ ] Scoped unit tests and the three QEMU `.ci` tests pass in the main checkout (run by the main thread; GitHub CI runs whole-tree verification on push)
 - [ ] Feature code integrated (`internal/*`, `pkg/*`), not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
 - [ ] Architectural Verification table filled, including registration over hardcoding

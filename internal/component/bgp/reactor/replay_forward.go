@@ -130,13 +130,18 @@ func (a *reactorAPIAdapter) replayForwardInput(ctx context.Context, sel *selecto
 		held = append(held, peer)
 	}
 	if len(held) != 0 {
-		replay := relayReplay{heldReceipt: batch.SentOwnerMessage, metadata: metadata}
+		replay := relayReplay{heldReceipt: batch.SentOwnerMessage, metadata: metadata, refresh: refreshAllowance(batch.ReplayFilters)}
 		if err := a.relayRoutesToPeersInInstance(ctx, inst, sel, held, routes, sender, bound, replay); err != nil {
 			return err
 		}
 	}
-	if bound != nil && bound.expectedSkipped.Load() && output != nil {
-		output.Warnings = append(output.Warnings, boundExpectedSkippedWarning)
+	if bound != nil {
+		if bound.expectedSkipped.Load() {
+			return errHeldRouteSkipped
+		}
+		if bound.sourceEnded.Load() {
+			return errHeldRouteEnded
+		}
 	}
 	output.Announced = uint32(len(batch.NLRIs)) //nolint:gosec // bounded parsed native batch
 	return nil

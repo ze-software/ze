@@ -17,7 +17,6 @@ import (
 	"reflect"
 	"slices"
 	"sync/atomic"
-	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/blackholecfg"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
@@ -26,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -42,7 +42,7 @@ type ribConfig struct {
 	notation          asn.Notation
 	redirect          flowSpecRedirectConfig
 	distances         map[string]uint8
-	selectionDeferral time.Duration
+	configured        bool // the instance has a bgp block: a removed one arrives as an empty section
 	expectedPeers     []netip.Addr
 	aggregates        aggregateConfig
 	inspectionPolicy  *policy.Registry
@@ -213,6 +213,7 @@ func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSec
 				return ribPluginConfig{}, false, err
 			}
 			next.defaultCfg = parsed
+			next.defaultCfg.expectedPeers = configuredPeers(bgpCfg, peersHeldByPlugins(section))
 			next.isRouteReflector = parseDefaultRouteReflector(bgpCfg)
 		case instanceRootBGP:
 			hasInstanceBGP = true
@@ -296,6 +297,20 @@ func parseRIBPluginConfigSections(base ribPluginConfig, sections []sdk.ConfigSec
 		return next, true, nil
 	}
 	return ribPluginConfig{}, false, nil
+}
+
+// peersHeldByPlugins answers the peers of the default instance that BGP leaves
+// out of its start because a plugin cannot run them. The BGP configuration asks
+// the same registry (peersHeldInTree), so both leave out the same peers.
+func peersHeldByPlugins(section sdk.ConfigSection) map[string]configjson.PeerHold {
+	held, err := configjson.PeerHolds([]sdk.ConfigSection{section})
+	if err != nil {
+		// The plugin refuses the same section itself. Route selection can wait
+		// for the peers it keeps down until the bound.
+		logger().Warn("a plugin could not read which peers it keeps down",
+			"code", diagnostic.CodeConfigPluginVerify, "error", err, "fix", "ze config validate")
+	}
+	return held
 }
 
 func parseConfigSubtree(data, root, label string) (map[string]any, bool, error) {
@@ -513,6 +528,7 @@ func parseInstanceRIBSection(section sdk.ConfigSection, distances map[string]uin
 // config subtree (either top-level `bgp` or `network/instance/<name>/bgp`).
 func parseBGPConfigFields(cfg ribConfig, bgpCfg map[string]any, groups policygroup.Lookup) (ribConfig, error) {
 	var err error
+	cfg.configured = len(bgpCfg) > 0
 	cfg.maximumPaths, cfg.relaxASPath, err = extractMultipathConfig(bgpCfg)
 	if err != nil {
 		return ribConfig{}, err
@@ -539,10 +555,7 @@ func parseBGPConfigFields(cfg ribConfig, bgpCfg map[string]any, groups policygro
 	if err != nil {
 		return ribConfig{}, err
 	}
-	cfg.selectionDeferral, cfg.expectedPeers, err = parseSelectionDeferralConfig(bgpCfg)
-	if err != nil {
-		return ribConfig{}, err
-	}
+	cfg.expectedPeers = configuredPeers(bgpCfg, nil)
 	// RFC 4271 Section 9.2.2.2, Section 5.1.7; RFC 9774 Section 5.2
 	cfg.aggregates, err = parseAggregateConfig(bgpCfg)
 	if err != nil {
@@ -646,11 +659,14 @@ func (r *RIBManager) installConfig(cfg ribConfig, recordsNotation bool) error {
 		nextAggregates = &aggCopy
 	}
 	r.aggregateCfg.Store(nextAggregates)
-	if cfg.selectionDeferral > 0 {
-		if r.selectionDefer.arm(r.deferClock(), cfg.selectionDeferral, cfg.expectedPeers, r.reselectDeferredFamily, r.emitSelectionComplete) {
-			r.emitSelectionDeferred(cfg.selectionDeferral)
-		}
+	if !cfg.configured {
+		r.resetSelectionDeferral()
 	}
+	// A configuration arms no hold. The next start of BGP waits for these peers
+	// (ribPlugin.deferSelection), and a hold that runs reads them once the reload
+	// is accepted (ribPlugin.settleHolds).
+	expected := cfg.expectedPeers
+	r.expectedPeers.Store(&expected)
 	if recordsNotation {
 		asn.Record(cfg.notation)
 	}

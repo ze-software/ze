@@ -29,6 +29,10 @@ type fwdPathOrigin struct {
 	messageID    uint64
 }
 
+// errFwdPathOriginReleased says that the receipt of the source session is gone. It
+// is the one origin failure that the end of a session causes (forwardOvertaken).
+var errFwdPathOriginReleased = errors.New("path identifier origin: original source receipt was released")
+
 // newFwdPathOrigin resolves original facts in one leaf receipt-store read.
 // The caller MUST pass the original ReceivedUpdate, never an effective wire
 // copy: policy and section copies do not carry the original validation MsgID.
@@ -52,7 +56,7 @@ func newFwdPathOrigin(update *ReceivedUpdate) (fwdPathOrigin, error) {
 	defer sourceReceipts.mu.Unlock()
 	record := sourceReceipts.entries[update.SourceReceipt]
 	if record == nil {
-		return fwdPathOrigin{}, errors.New("path identifier origin: original source receipt was released")
+		return fwdPathOrigin{}, errFwdPathOriginReleased
 	}
 	if record.facts.peerOwner != update.SourceOwner {
 		return fwdPathOrigin{}, errors.New("path identifier origin: receipt belongs to another peer owner")
@@ -106,6 +110,35 @@ func fwdBodyPathOrigin(update *ReceivedUpdate, body []byte, sendCtx *bgpctx.Enco
 		return fwdPathOrigin{}, nil
 	}
 	return origin, err
+}
+
+// forwardOvertaken reports whether cause, the error that left a forward of update
+// without its origin, comes from the ordinary end of its source, or of the record
+// that an AIGP replay re-advertises, after the forward began: for example while an
+// export filter kept its answer. The receipt went with that end, so its absence is
+// neither a refusal to count nor a defect to report, and the destination's worker
+// writes no announcement of update.
+//
+// Any other cause is a defect, whatever became of the source. So is a released
+// receipt of a selected or a bound forward, whose write token keeps the receipt.
+// The session itself is asked, not forwardOriginalCurrent: an election may stage the
+// route of an ended session, whose receipt goes when its retention ends.
+func (r *Reactor) forwardOvertaken(update *ReceivedUpdate, source forwardSourceInfo, cause error) bool {
+	if !errors.Is(cause, errFwdPathOriginReleased) {
+		return false
+	}
+	if source.selected != nil {
+		return false
+	}
+	if source.bound != nil {
+		return false
+	}
+	if replay := update.aigpReplay; replay != nil {
+		if !r.currentAIGPAdvertisement(replay.record) {
+			return true
+		}
+	}
+	return !forwardSourceCurrent(update.receivedPeer, update.receivedGeneration)
 }
 
 // fwdPathMapping holds one bounded latest original stamp beside the current ID.

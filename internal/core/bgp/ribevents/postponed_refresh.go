@@ -20,6 +20,16 @@ const (
 	// RefreshPostponedForEndOfRIB: the End-of-RIB of the family is not sent on
 	// this session yet, so no BoRR may leave.
 	RefreshPostponedForEndOfRIB
+	// RefreshPostponedForPrefixes: the BoRR and the other routes left, and some
+	// prefixes cannot be sent yet: an election owes them, a newer write overtook
+	// them, or their source can no longer send them. The EoRR waits for them.
+	RefreshPostponedForPrefixes
+	// RefreshPostponedForOwnerExcluded: `clear bgp rib out-excluding-owner` has a
+	// BoRR of its own open for the family.
+	RefreshPostponedForOwnerExcluded
+	// RefreshPostponedForUnansweredBoRR: another refresh of the family asked for a
+	// BoRR and got no answer. That BoRR can have marked the routes sent before it.
+	RefreshPostponedForUnansweredBoRR
 )
 
 // Texts answers why the refresh is kept, and what ends the wait.
@@ -28,6 +38,15 @@ func (p RefreshPostponement) Texts() (reason, answeredWhen string) {
 	case RefreshPostponedForEndOfRIB:
 		return "Ze has not sent its End-of-RIB for this family on this session yet.",
 			"The whole refresh follows the End-of-RIB at once, or within about 11 seconds when a raw packet carried it. A peer with manual-eor waits until the End-of-RIB is requested."
+	case RefreshPostponedForPrefixes:
+		return "Ze cannot send some prefixes of this family yet: a route election has not decided them, or a newer change replaced them.",
+			"Ze sends the other routes at once, offers these prefixes again every second, and ends the refresh when none is left."
+	case RefreshPostponedForOwnerExcluded:
+		return "The command clear bgp rib out-excluding-owner is sending this family to the peer now.",
+			"The whole refresh starts when that command ends."
+	case RefreshPostponedForUnansweredBoRR:
+		return "Another refresh of this family started, and Ze does not know whether its start marker (BoRR) reached the peer.",
+			"Ze sends the whole refresh again within a few seconds."
 	case RefreshPostponementUnspecified:
 		return "BUG: the refresh is kept for no recorded reason.", "BUG: nothing recorded ends this wait."
 	}

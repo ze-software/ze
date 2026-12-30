@@ -45,6 +45,7 @@ func ribBusSends() []rpc.MessageSendDecl {
 		{Message: ribevents.Namespace + ":" + eventFlowSpecChange},
 		{Message: ribevents.Namespace + ":" + ribevents.EventSelectionDeferred},
 		{Message: ribevents.Namespace + ":" + ribevents.EventSelectionComplete},
+		{Message: ribevents.Namespace + ":" + ribevents.EventFamilySelectionComplete},
 		{Message: ribevents.Namespace + ":" + ribevents.EventFlowSpecGate},
 		{Message: ribevents.Namespace + ":" + ribevents.EventGateQuery},
 		{Message: bgpevents.Namespace + ":" + bgpevents.SendUpdate},
@@ -79,6 +80,8 @@ func ribBusReceives() []rpc.MessageReceiveDecl {
 		},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventNegotiated},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventEOR},
+		// The one thing that arms the deferral of route selection.
+		{Message: bgpevents.Namespace + ":" + bgpevents.EventDeferralBound},
 		{Message: ribevents.Namespace + ":" + ribevents.EventValidationChange},
 		{Message: ribevents.Namespace + ":" + ribevents.EventValidationGate},
 		{Message: ribevents.Namespace + ":" + ribevents.EventGateQuery},
@@ -144,6 +147,7 @@ func init() {
 		ribevents.EventValidationChange, ribevents.EventValidationGate, eventFlowSpecChange,
 		ribevents.EventFlowSpecGate, ribevents.EventGateQuery,
 		ribevents.EventSelectionDeferred, ribevents.EventSelectionComplete,
+		ribevents.EventFamilySelectionComplete,
 	)
 
 	reg := registry.Registration{

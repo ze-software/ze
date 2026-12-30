@@ -140,13 +140,19 @@ func handlePluginRestart(ctx *dispatch.CommandContext, validated command.Validat
 			"the restart is run by the daemon's plugin server",
 			"ze start")), nil
 	}
+	// Read before the manager, as in doctorSnapshot: a startup that completed with
+	// no manager ran no plugin.
+	started := srv.startupComplete()
 	pm := srv.procManager.Load()
 	if pm == nil {
+		if started {
+			return plugin.OperatorErrorResponse(pluginNotConfigured(name)), nil
+		}
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" cannot be restarted: plugin startup has not begun",
 			"the daemon has not handed its plugins to a process manager yet",
 			"ze show doctor")), nil
 	}
-	if !srv.startupComplete() {
+	if !started {
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" cannot be restarted while startup is in progress",
 			"plugin startup has not finished wiring runtime supervision yet",
 			"wait for startup to finish, run ze show doctor, then run "+process.RestartCommand(name))), nil
@@ -255,9 +261,15 @@ func pluginRestartFailure(name string, err error) *opererr.Error {
 // configured plugin can be: an unknown name is refused rather than guessed.
 func pluginRestartRefusal(pm *process.ProcessManager, name string) *opererr.Error {
 	if !slices.Contains(pm.ConfiguredNames(), name) {
-		return opererr.New("plugin "+name+" is not a configured plugin",
-			"only a plugin the configuration or its auto-load started can be restarted",
-			"ze show doctor, which names every configured plugin")
+		return pluginNotConfigured(name)
 	}
 	return nil
+}
+
+// pluginNotConfigured is the refusal of a name that no configured plugin has. A
+// router that runs no plugin answers it for every name.
+func pluginNotConfigured(name string) *opererr.Error {
+	return opererr.New("plugin "+name+" is not a configured plugin",
+		"only a plugin the configuration or its auto-load started can be restarted",
+		"ze show doctor, which names every configured plugin")
 }

@@ -657,6 +657,8 @@ with the route's own next hop. A negotiated 16- or 32-octet IPv6 next hop remain
 in MP_REACH during reconstruction, including recovery after a cost withdrawal.
 Withdrawals, replacements and disconnects invalidate retained generations; queued
 replays check the generation and destination session again before writing.
+An invalidation does not wait for a replay whose export filter is slow
+([a slow export filter](bgp/structural-forwarding.md#a-slow-export-filter)).
 A replay already queued for a record with the same outcome is not queued again,
 so one batch never writes the same UPDATE twice. The forward worker releases
 that claim when its batch ends, whether the write emitted the UPDATE or nothing

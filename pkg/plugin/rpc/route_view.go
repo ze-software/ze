@@ -275,15 +275,17 @@ type RouteViewDistancesOutput struct {
 	Cursor    uint64 `json:"cursor"`
 }
 
-// RouteViewPublishInput wraps an unchanged system best-change batch. Raw JSON
-// keeps public SDK code independent of the owning component's event type.
-// The sender MUST retain its operation until acknowledged. The receiver MUST
-// fence stale generations before emission and retain idempotent acknowledgments.
+// RouteViewPublishInput wraps an unchanged system best-change batch or a
+// replay-complete completion token. Raw JSON keeps public SDK code independent
+// of the owning component's event type. The sender MUST retain its operation
+// until acknowledged. The receiver MUST fence stale generations before
+// emission and retain idempotent acknowledgments.
 type RouteViewPublishInput struct {
-	Session   string          `json:"session"`
-	Cursor    uint64          `json:"cursor"`
-	Operation uint64          `json:"operation"`
-	Batch     json.RawMessage `json:"batch"`
+	Session        string          `json:"session"`
+	Cursor         uint64          `json:"cursor"`
+	Operation      uint64          `json:"operation"`
+	Batch          json.RawMessage `json:"batch,omitempty"`
+	ReplayComplete uint64          `json:"replay-complete,omitempty"`
 }
 
 // RouteViewPublishOutput acknowledges one emitted forwarding batch.

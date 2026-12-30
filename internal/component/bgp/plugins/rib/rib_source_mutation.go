@@ -428,6 +428,9 @@ func (r *RIBManager) withdrawPhysicalRemovedSentLocked(source ribPhysicalSource,
 				if _, gone := owners[original]; !gone {
 					return false, false
 				}
+				if r.selectedWorkerOwnsSentLocked(destination, entry) {
+					return false, false
+				}
 				writes = append(writes, r.sentRemoval(destination, fam, key, entry))
 				entry.release()
 				return false, true

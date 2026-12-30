@@ -57,7 +57,7 @@ var (
 	errRelayHex        = errors.New("relay-stored-route: stored route hex does not decode")
 	errRelayTooLarge   = errors.New("relay-stored-route: stored route exceeds the maximum UPDATE size")
 	errRelayAttrs      = errors.New("relay-stored-route: stored attribute block is malformed")
-	errRelayNoSource   = errors.New("relay-stored-route: source peer is not established")
+	errRelayNoSource   = routeSourceEnded("relay-stored-route: source peer is not established")
 	errRelayBufferPool = errors.New("relay-stored-route: read buffer pool exhausted")
 	errRelayNextHopLen = errors.New("relay-stored-route: ipv4 unicast next-hop is not 4 bytes")
 	errRelayIncomplete = errors.New("relay-stored-route: replay incomplete, some routes were not relayed")
@@ -262,8 +262,19 @@ type relayReplay struct {
 	heldReceipt  uint64
 	metadata     map[string]any
 	plan         *replayForwardPlan
+	refresh      *filterAllowance // that of a refresh offer, nil for every other relay
 	policyReload bool
 	readvertise  bool
+}
+
+// offersAgain reports whether err leaves the route of a refresh for a later offer.
+// bgp-rib repeats that offer each second until the route is settled or its row is
+// replaced, so it is no refusal to count and no failure to log.
+func (replay *relayReplay) offersAgain(err error) bool {
+	if replay.heldReceipt == 0 && replay.plan == nil {
+		return false
+	}
+	return leftAlone(err)
 }
 
 // relayKind names the relay of route for its forward items. relayRunLen keeps
@@ -351,6 +362,9 @@ func (a *reactorAPIAdapter) relayRoutesToPeersInInstance(ctx context.Context, in
 		src, sourceErr := a.relaySourceForRequestInInstance(ctx, inst, srcAddr, route, sender, bound)
 		if sourceErr != nil {
 			for _, peer := range matchingPeers {
+				if replay.offersAgain(sourceErr) {
+					break
+				}
 				if peer.Settings().Address != srcAddr {
 					peer.recordRefusal(forwardSourceMissing, run, refusalDetail{})
 				}
@@ -383,6 +397,7 @@ func (a *reactorAPIAdapter) relayRoutesToPeersInInstance(ctx context.Context, in
 			// first send read.
 			src.info.heldReceipt = replay.heldReceipt
 			src.info.replayPlan = replay.plan
+			src.info.refresh = replay.refresh
 			src.metadata = replay.metadata
 		}
 
@@ -465,6 +480,9 @@ func (a *reactorAPIAdapter) relayRoutesToPeersInInstance(ctx context.Context, in
 			if bound != nil {
 				stage, stageErr := bound.stage(src.receipt, routes[i].SourcePolicyEpoch)
 				if stageErr != nil {
+					if replay.offersAgain(stageErr) {
+						return stageErr
+					}
 					for _, peer := range targets {
 						peer.recordRefusal(forwardRecoveryFailed, consumed, refusalDetail{})
 					}
@@ -502,7 +520,8 @@ func (a *reactorAPIAdapter) relayRoutesToPeersInInstance(ctx context.Context, in
 			// It is no silent success either: the refusal is counted on the peer,
 			// so `show doctor` reports it, and the step that refused it logged a
 			// warning with the cause. A second warning for each chunk would only
-			// repeat that one.
+			// repeat that one. A source that ended meanwhile is no refusal, and
+			// nothing is counted or logged for it (forwardOvertaken).
 			relayed += consumed
 			fwdLogger().Debug("relay-stored-route: route not announced, any earlier version is withdrawn",
 				"source", route.SourcePeer, "destination", destination,
@@ -523,6 +542,8 @@ func (a *reactorAPIAdapter) relayRoutesToPeersInInstance(ctx context.Context, in
 			}
 			eligible -= consumed
 			continue
+		case replay.offersAgain(fwdErr):
+			lastErr = fwdErr
 		default:
 			fwdLogger().Error("relay-stored-route: forward failed",
 				"code", codeDoctorBGPForwardSuppressed,
@@ -550,6 +571,9 @@ func (a *reactorAPIAdapter) relayRoutesToPeersInInstance(ctx context.Context, in
 		if lastErr == nil {
 			reportEngineDefect("stored route replay accounting", "Ze could not account for every eligible stored route after replay and had no recorded refusal cause.")
 			lastErr = errRelayIncomplete
+		}
+		if replay.offersAgain(lastErr) {
+			return lastErr
 		}
 		fwdLogger().Info("relay-stored-route: incomplete replay",
 			"destination", destination, "relayed", relayed, "eligible", eligible, "err", lastErr)

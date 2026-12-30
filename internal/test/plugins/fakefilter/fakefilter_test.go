@@ -135,8 +135,8 @@ func TestFakeFilterStopTriggerFiresOnce(t *testing.T) {
 // prefix, and fails closed: the on-error AC-33 asserts.
 func TestFakeFilterDeclaration(t *testing.T) {
 	decls := FilterDecls()
-	if len(decls) != 2 {
-		t.Fatalf("declared %d filters, want 2", len(decls))
+	if len(decls) != 3 {
+		t.Fatalf("declared %d filters, want 3", len(decls))
 	}
 	decl := decls[0]
 	if decl.Name != FilterName || decl.Direction != sdk.FilterImport || decl.OnError != sdk.OnErrorReject {

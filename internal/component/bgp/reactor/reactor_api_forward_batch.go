@@ -1,5 +1,6 @@
 // Design: docs/architecture/core-design.md -- Batch update forwarding and dedup
 // Related: reactor_api_forward.go -- single-update forwarding
+// Related: ended_source_withdrawal.go -- the withdrawals of an UPDATE whose source ended
 
 package reactor
 
@@ -183,6 +184,22 @@ func (a *reactorAPIAdapter) forwardUpdatesInInstance(instance string, updateIDs 
 				srcInfo.bound = stage
 			}
 			if sourceErr != nil {
+				complete, withdrawErr := withdrawAfterSourceEnd(update, matchingPeers)
+				if withdrawErr != nil {
+					dispatchErr = errors.Join(dispatchErr, withdrawErr)
+				}
+				if complete {
+					// It announced nothing, so nothing of it was refused.
+					if pluginName != "" && bound == nil {
+						if ackErr := a.r.recentUpdates.Ack(id, pluginName); ackErr != nil {
+							reportCacheAckFailure(pluginName, id, ackErr)
+							cacheLogger().Warn("cache ack after withdrawal failed", "code", codeDoctorBGPCachePressure, "fix", fixCachePressure,
+								"id", id, "plugin", pluginName, "err", ackErr)
+						}
+					}
+					processed++
+					return
+				}
 				for _, peer := range matchingPeers {
 					if peer != update.receivedPeer {
 						peer.recordForwardRefusal(forwardSourceMissing, update.WireUpdate)
@@ -219,12 +236,16 @@ func (a *reactorAPIAdapter) forwardUpdatesInInstance(instance string, updateIDs 
 			if len(filtered) > 0 {
 				srcInfo.sender = sender
 				fwdErr := a.forwardUpdateCore(update, id, filtered, srcInfo)
+				if fwdErr != nil {
+					fwdErr = withdrawAfterFailedForward(fwdErr, update, filtered)
+				}
 				switch {
 				case fwdErr == nil:
 				case errors.Is(fwdErr, errForwardWithdrawn):
 					// Settled (errForwardWithdrawn): the caller owes no retry, so
 					// this is not one of its failures. The refusal itself was
-					// logged at WARN and counted on the peer.
+					// logged at WARN and counted on the peer, unless the source
+					// had only ended meanwhile (forwardOvertaken).
 					fwdLogger().Debug("ForwardUpdatesDirect: route not announced, any earlier version is withdrawn",
 						"id", id, "err", fwdErr)
 				default:

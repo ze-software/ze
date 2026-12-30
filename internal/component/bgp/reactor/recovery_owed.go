@@ -150,7 +150,9 @@ func (s *Session) recoveryOwed() bool {
 // for the key is not the forwarder's and its answer only delays the
 // withdrawal behind every later UPDATE: the writer sends it as it stands.
 // A departure keeps recoveryOwed alone: its keys come from the RIB's own
-// command, so an owner is already engaged.
+// command, so an owner is already engaged. So does a late withdrawal of a source
+// that was removed (withdrawAfterSourceEnd): the delivery graph no longer names
+// that source, which says nothing about the routes that the owner holds.
 // The writer MUST ask through adjOutWrite.recoveryOwedFor, which calls this
 // once per source per write; a call per key would let one UPDATE's keys see
 // two answers and read the delivery graph once per NLRI.
@@ -160,7 +162,7 @@ func (s *Session) recoveryOwedFor(source *Peer) bool {
 		return false
 	}
 	command := worker.owner()
-	owed := command != nil && worker.ownerReceives(command, source)
+	owed := command != nil && (source.stopping.Load() || worker.ownerReceives(command, source))
 	if owed == source.recoveryProviderMiss.Load() {
 		source.recoveryProviderMiss.Store(!owed)
 	}
@@ -341,8 +343,9 @@ func (w *recoveryWorker) retire(err error) {
 // chunk is still owed after its admission: left owed on a moved epoch, or on
 // a candidate that withdrew the key, re-owed with a source excluded, or re-owed
 // because an announcement reached the key since the snapshot. Each such retry
-// needs a merge, an exclusion or a new write of that key by a source since the
-// snapshot, so rounds are paced by those UPDATEs and cannot hot-loop on their
+// needs a merge, an exclusion, the end of a source session or of its lease, or
+// a new write of that key by a source since the
+// snapshot, so rounds are paced by those events and cannot hot-loop on their
 // own.
 func (w *recoveryWorker) round() (bool, error) {
 	fam, chunk, more := w.snapshotChunk(w.snapshotBuf, recoveryChunkKeys())
@@ -576,6 +579,7 @@ func (w *recoveryWorker) decide(fam family.Family, chunk []recoveryOwedKey) erro
 	if err != nil {
 		return err
 	}
+	admission.elector = command.Process
 	admission.items = w.takeItems(len(outcomes))
 	admission.itemKeys = w.takeItemKeys(len(outcomes))
 	sender := plugin.SenderOf(command.Process.Name())

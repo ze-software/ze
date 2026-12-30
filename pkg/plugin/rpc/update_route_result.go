@@ -49,6 +49,23 @@ const (
 	// End-of-RIB of that family has not been sent on that session. The session
 	// lives and nothing was sent: the caller asks again later.
 	UpdateRouteFailureEndOfRIBNotSent
+	// UpdateRouteFailureFilterUnanswered is set only on a request bound to one
+	// destination session, when an export filter whose on-error is reject gave no
+	// answer about its routes. They were neither sent nor withdrawn, so the peer
+	// keeps the version it holds. The failure text names the filter.
+	UpdateRouteFailureFilterUnanswered
+	// UpdateRouteFailureUnsettled is set only on a request bound to one
+	// destination session, when it offered a held route again and the engine left
+	// it alone: an election owes the route, or a newer write overtook it. The
+	// route can be offered again. A request with several routes is answered as a
+	// whole: some of them may have been sent, and the counts do not say which.
+	UpdateRouteFailureUnsettled
+	// UpdateRouteFailureSourceEnded is set only on a request bound to one
+	// destination session, when it offered a received route whose source can no
+	// longer send it: the source session ended with nobody retaining it, or its
+	// import policy changed. The RIB replaces or removes the route. It speaks for
+	// a request with several routes as UpdateRouteFailureUnsettled does.
+	UpdateRouteFailureSourceEnded
 )
 
 // ReplayPhase is the lifecycle phase of one session-bound replay transaction.
@@ -288,6 +305,44 @@ type endOfRIBNotSentFailure struct{ reason string }
 func (failure *endOfRIBNotSentFailure) Error() string { return failure.reason }
 func (failure *endOfRIBNotSentFailure) Unwrap() error { return ErrEndOfRIBNotSent }
 
+// ErrExportFilterUnanswered is the engine's report that an export filter gave no
+// answer about the routes of a request, and that its on-error is reject. Nothing
+// decided about those routes, so they were neither sent nor withdrawn. A filter
+// that answered with a rejection never gives it. Test it with errors.Is.
+var ErrExportFilterUnanswered = errors.New("an export filter did not answer")
+
+// filterUnansweredFailure keeps the engine's whole failure text, which names the
+// filter, while answering errors.Is(err, ErrExportFilterUnanswered), on the
+// framed and direct transports.
+type filterUnansweredFailure struct{ reason string }
+
+func (failure *filterUnansweredFailure) Error() string { return failure.reason }
+func (failure *filterUnansweredFailure) Unwrap() error { return ErrExportFilterUnanswered }
+
+// ErrRouteUnsettled is the engine's report that it left a held route alone when it
+// was offered again: an election owes the route, or a newer write overtook it. The
+// offer can be repeated. Test it with errors.Is.
+var ErrRouteUnsettled = errors.New("an election owes the route, or a newer write overtook it")
+
+// ErrRouteSourceEnded is the engine's report that the source of an offered route
+// can no longer send it. The RIB replaces or removes that route. Provenance that
+// is malformed never gives it. Test it with errors.Is.
+var ErrRouteSourceEnded = errors.New("the source of the route can no longer send it")
+
+// routeUnsettledFailure keeps the engine's whole failure text while answering
+// errors.Is(err, ErrRouteUnsettled), on the framed and direct transports.
+type routeUnsettledFailure struct{ reason string }
+
+func (failure *routeUnsettledFailure) Error() string { return failure.reason }
+func (failure *routeUnsettledFailure) Unwrap() error { return ErrRouteUnsettled }
+
+// routeSourceEndedFailure keeps the engine's whole failure text while answering
+// errors.Is(err, ErrRouteSourceEnded), on the framed and direct transports.
+type routeSourceEndedFailure struct{ reason string }
+
+func (failure *routeSourceEndedFailure) Error() string { return failure.reason }
+func (failure *routeSourceEndedFailure) Unwrap() error { return ErrRouteSourceEnded }
+
 // RouteAdmission is raw result input at the SDK boundary. One value describes
 // one native key in one concrete authorized Peer scope. Generation identifies
 // the retained contribution; it is not an OriginReceipt or a writer revision.
@@ -399,8 +454,10 @@ func (output *UpdateRouteOutput) Validate() error {
 }
 
 // validateFailureCause refuses a cause no Failure carries, a cause this SDK
-// does not know, and either known cause beside a replay-result: the settlement
-// register ended with a retired Session, and a refused BoRR is no transaction.
+// does not know, and every known cause beside a replay-result: the settlement
+// register ended with a retired Session, a refused BoRR is no transaction, a route
+// no filter judged was never prepared, and an offer or a commit that left the
+// route alone reports no phase.
 func (output *UpdateRouteOutput) validateFailureCause() error {
 	// Open wire enum: a newer or foreign engine can send any value.
 	switch output.FailureCause {
@@ -422,6 +479,22 @@ func (output *UpdateRouteOutput) validateFailureCause() error {
 			return errors.New("update-route End-of-RIB failure cause carries a replay-result; a refused BoRR is no replay transaction")
 		}
 		return nil
+	case UpdateRouteFailureFilterUnanswered:
+		if output.Failure == "" {
+			return errors.New("update-route failure cause has no failure; return the failure the engine refused the work with")
+		}
+		if output.ReplayResult != nil {
+			return errors.New("update-route filter failure cause carries a replay-result; a route no filter judged was never prepared")
+		}
+		return nil
+	case UpdateRouteFailureUnsettled, UpdateRouteFailureSourceEnded:
+		if output.Failure == "" {
+			return errors.New("update-route failure cause has no failure; return the failure the engine refused the work with")
+		}
+		if output.ReplayResult != nil {
+			return errors.New("update-route failure cause of a route left alone carries a replay-result; ask the phase of its transaction with a status request")
+		}
+		return nil
 	default:
 		return errors.New("update-route failure cause is unknown; the outcome stays unknown to the caller")
 	}
@@ -429,8 +502,10 @@ func (output *UpdateRouteOutput) validateFailureCause() error {
 
 // Err preserves a real command failure while leaving partial counts, receipts
 // and warnings available to the caller. Intentional suppression is success.
-// A retired-session failure answers errors.Is(err, ErrTargetSessionRetired),
-// and a BoRR refused before the End-of-RIB errors.Is(err, ErrEndOfRIBNotSent).
+// A retired-session failure answers errors.Is(err, ErrTargetSessionRetired), a
+// BoRR refused before the End-of-RIB errors.Is(err, ErrEndOfRIBNotSent), and a
+// route whose export filter gave no answer errors.Is(err, ErrExportFilterUnanswered).
+// A held route left alone answers ErrRouteUnsettled or ErrRouteSourceEnded.
 func (output *UpdateRouteOutput) Err() error {
 	if err := output.Validate(); err != nil {
 		return err
@@ -441,6 +516,15 @@ func (output *UpdateRouteOutput) Err() error {
 		}
 		if output.FailureCause == UpdateRouteFailureEndOfRIBNotSent {
 			return &endOfRIBNotSentFailure{reason: output.Failure}
+		}
+		if output.FailureCause == UpdateRouteFailureFilterUnanswered {
+			return &filterUnansweredFailure{reason: output.Failure}
+		}
+		if output.FailureCause == UpdateRouteFailureUnsettled {
+			return &routeUnsettledFailure{reason: output.Failure}
+		}
+		if output.FailureCause == UpdateRouteFailureSourceEnded {
+			return &routeSourceEndedFailure{reason: output.Failure}
 		}
 		return errors.New(output.Failure)
 	}

@@ -3,6 +3,7 @@
 // RFC: standards/rfc/short/rfc9494.md — Long-Lived Graceful Restart (LLGR) procedures
 // Overview: gr.go — GR plugin entry point, event dispatch, and capability storage
 // Related: gr_llgr.go — LLGR capability types used by state machine for LLST tracking
+// Related: gr_end_of_rib_wait.go -- the bound on the wait for a returned peer's End-of-RIBs
 
 package gr
 
@@ -61,6 +62,11 @@ type grPeerState struct {
 	// enter LLGR at DOWN instead. Zero means no conventional GR remains.
 	restartDeadline time.Time
 
+	// endOfRIBWait bounds how long the session that returned may leave a family of
+	// staleFamilies without its End-of-RIB (gr_end_of_rib_wait.go). Nil while no
+	// session is back, and once no family outside its long-lived period is left.
+	endOfRIBWait *endOfRIBWait
+
 	// inLLGR is true while at least one family has an LLGR timer.
 	// Other families can still be in their conventional GR period.
 	inLLGR bool
@@ -90,7 +96,9 @@ type grPeerState struct {
 //   - onSessionDown: creates GR state, marks families stale, starts restart timer
 //   - handleTimerExpired: checks for LLGR; transitions or purges
 //   - onSessionReestablished: validates new GR/LLGR caps, purges non-forwarding families
+//   - startEndOfRIBWait: bounds the wait for the End-of-RIBs of the returned session
 //   - onEORReceived: purges stale for family, stops LLST timer during LLGR
+//   - End-of-RIB wait expiry: purges stale for the families still waiting
 //   - LLST timer expiry: purges stale for that family; if last family, releases routes
 type grStateManager struct {
 	mu    sync.Mutex
@@ -127,6 +135,10 @@ type grStateManager struct {
 
 	// onLLGRComplete is called when all LLGR families have expired or completed.
 	onLLGRComplete func(source grSource)
+
+	// onEndOfRIBWaitEnded is called when a returned peer did not send every
+	// End-of-RIB in time.
+	onEndOfRIBWaitEnded func(ended endedWait)
 }
 
 // grExpiry counts the running timer callbacks of one owner. idle closes when the
@@ -480,6 +492,7 @@ func (m *grStateManager) onSessionDownPlan(source grSource, cap *grPeerCap, llgr
 			prev.restartTimer = nil
 		}
 		prev.restartDeadline = time.Time{}
+		prev.stopEndOfRIBWaitLocked()
 
 		if len(prev.llgrFamilies) > 0 {
 			preservedLLGR = prev.llgrFamilies
@@ -701,6 +714,9 @@ func (m *grStateManager) onSessionReestablishedComplete(source grSource, newCap 
 		return grSource{}, nil, false, false
 	}
 	retainedSource := state.source
+	if state.reestablishedConnectionID != source.connectionID {
+		state.stopEndOfRIBWaitLocked() // it was the wait of another session
+	}
 	state.reestablishedConnectionID = source.connectionID
 	wasInLLGR := state.inLLGR
 	// The per-family "LLGR period has begun" set, captured before
@@ -846,6 +862,9 @@ func (m *grStateManager) onEORReceivedComplete(source grSource, fam family.Famil
 		timer.Stop()
 		delete(state.llgrFamilies, fam)
 		state.inLLGR = len(state.llgrFamilies) > 0
+	}
+	if len(state.awaitedLocked()) == 0 {
+		state.stopEndOfRIBWaitLocked()
 	}
 
 	// All families synchronized -> GR/LLGR complete.
@@ -1128,6 +1147,7 @@ func (m *grStateManager) stopAll() {
 		if state.restartTimer != nil {
 			state.restartTimer.Stop()
 		}
+		state.stopEndOfRIBWaitLocked()
 		m.stopLLSTTimersLocked(state)
 		delete(m.peers, owner)
 	}
@@ -1140,6 +1160,7 @@ func (m *grStateManager) clearPeerLocked(source grPeer) {
 		if state.restartTimer != nil {
 			state.restartTimer.Stop()
 		}
+		state.stopEndOfRIBWaitLocked()
 		m.stopLLSTTimersLocked(state)
 		delete(m.peers, source.owner)
 	}

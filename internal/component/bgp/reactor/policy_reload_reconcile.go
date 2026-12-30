@@ -197,11 +197,19 @@ func (r *Reactor) dropPendingExportReconcile(txID string, p *Peer) {
 // reconciliations (txID == "" for section reloads). When accepted is true,
 // recorded peers are enqueued onto the coalescing worker without blocking.
 // When accepted is false, the pending set is discarded without sending UPDATEs.
+//
+// It is the one end that every reload reaches, so an accepted one also tells the
+// startup holds which neighbors are left (settleStartupHolds). A refused one MUST
+// NOT: its undo has not put the removed peers back yet. The caller MUST NOT hold
+// r.mu.
 func (r *Reactor) CompleteExportReconcileTx(txID string, accepted bool) {
 	if r == nil {
 		return
 	}
 	r.exportReconcile.completeTx(txID, accepted)
+	if accepted {
+		r.settleStartupHolds()
+	}
 }
 
 // needsPostCommitExportReconcile reports whether a hot-swapped export policy

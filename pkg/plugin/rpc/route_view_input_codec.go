@@ -123,13 +123,16 @@ func (input *RouteViewDistancesInput) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// UnmarshalJSON retains the consumed frontier and owns the complete batch.
+// UnmarshalJSON retains the consumed frontier and owns the complete batch or
+// replay-complete token. Exactly one of batch or non-zero replay-complete
+// must be present.
 func (input *RouteViewPublishInput) UnmarshalJSON(data []byte) error {
 	var decoded struct {
-		Session   *string          `json:"session"`
-		Cursor    *uint64          `json:"cursor"`
-		Operation *uint64          `json:"operation"`
-		Batch     *json.RawMessage `json:"batch"`
+		Session        *string          `json:"session"`
+		Cursor         *uint64          `json:"cursor"`
+		Operation      *uint64          `json:"operation"`
+		Batch          *json.RawMessage `json:"batch"`
+		ReplayComplete *uint64          `json:"replay-complete"`
 	}
 	if err := routeViewDecodeInput(data, MethodRouteViewPublish, &decoded); err != nil {
 		return err
@@ -142,6 +145,21 @@ func (input *RouteViewPublishInput) UnmarshalJSON(data []byte) error {
 	}
 	if decoded.Operation == nil {
 		return errors.New("routing-view publish requires non-null operation; resend the retained operation identity")
+	}
+	if decoded.ReplayComplete != nil {
+		if *decoded.ReplayComplete == 0 {
+			return errors.New("routing-view publish replay-complete must be non-zero")
+		}
+		if decoded.Batch != nil {
+			return errors.New("routing-view publish cannot carry both batch and replay-complete")
+		}
+		*input = RouteViewPublishInput{
+			Session:        *decoded.Session,
+			Cursor:         *decoded.Cursor,
+			Operation:      *decoded.Operation,
+			ReplayComplete: *decoded.ReplayComplete,
+		}
+		return nil
 	}
 	if decoded.Batch == nil {
 		return errors.New("routing-view publish requires non-null batch; resend the retained forwarding batch")

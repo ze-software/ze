@@ -468,6 +468,9 @@ func (p *Peer) runOnce() (runErr error) {
 			// Before Established is published, so the first owed key has a worker.
 			session.startRecovery(p)
 			p.cycleReachedEstablished.Store(true)
+			if p.reactor != nil {
+				p.reactor.endRestartState(p.settings)
+			}
 			// Dynamic peers: set PeerAS from OPEN and resolve config variables, on
 			// every establishment (the AS can change on reconnection). It comes
 			// before enterEstablished, which reads iBGP or eBGP off the AS to name

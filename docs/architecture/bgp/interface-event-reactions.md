@@ -465,7 +465,7 @@ by the state of each route's source:
 | Source of the route | What the pass does |
 |---------------------|--------------------|
 | Session up | Sends the route |
-| Session ended, retained by the replaying process (graceful restart, long-lived graceful restart) | Sends the route under that process's lease. It opens no election, which ranks live sources only. An election already open for the prefix decides it |
+| Session ended, retained by the replaying process (graceful restart, long-lived graceful restart) | Sends the route under that process's lease, or leaves it to an election, by the rule of a policy reload ([Routes of an ended source](../core-design.md#18a-bgp-peer-reload-swap-or-restart)) |
 | Session ended, no retained lease of that process | Leaves the route out and goes on to the next one and to later pages. When a second process replays to the client, the route is offered to it too, because it may retain the source |
 | Session ended while the pass waited for its last received routes | Leaves the routes out of this pass |
 
@@ -483,6 +483,7 @@ which this pass never does.
 <!-- source: internal/component/bgp/reactor/policy_reload_relay.go -- policyReloadWalk, relayRetainedRun -->
 <!-- source: internal/component/bgp/reactor/session_ownership_received.go -- fwdRelayReadvertise -->
 <!-- test: internal/component/bgp/reactor/reactor_readvertise_ended_source_test.go TestReadvertiseRelaysEndedSourceUnderLease, TestReadvertiseWithholdsRetainedStaleRoute, TestReadvertiseRestoresRetainedRouteWithoutElection -->
+<!-- test: internal/component/bgp/reactor/policy_reload_election_test.go TestReadvertiseSendsRetainedRouteThroughElection -->
 
 Two Linux daemon tests prove live netlink condition-flip re-advertisement on a
 single surviving TCP connection without source resend.

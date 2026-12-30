@@ -254,6 +254,7 @@ func (p *Peer) sessionDown(session *Session, publication *receivePublication, de
 	closed := leave.close(publication.failed.Load())
 	closed.destinationSession = session.initialReplay.Load()
 	closed.connectionID = session.connectionID
+	closed.receipt = session.sourceReceipt.Load()
 	reason := closed.reason
 	leave.transition.Reason = reason
 	// Raise session-dropped on the report bus only when nothing else

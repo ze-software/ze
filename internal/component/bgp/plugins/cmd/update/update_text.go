@@ -1496,6 +1496,18 @@ func handleUpdateText(ctx *plugindispatch.CommandContext, args []string) (*plugi
 // DispatchNLRIGroups sends NLRI groups to the reactor for announce/withdraw.
 // Returns response with counts and any warnings, or error response.
 func DispatchNLRIGroups(ctx *plugindispatch.CommandContext, groups []bgptypes.NLRIGroup) (*plugin.Response, error) {
+	filters, err := replayFiltersOf(ctx)
+	if err != nil {
+		return updateRouteAdmissionFailure(err)
+	}
+	resp, err := dispatchNLRIGroups(ctx, groups, filters)
+	noteFilterTimeout(resp, filters)
+	return resp, err
+}
+
+// dispatchNLRIGroups is DispatchNLRIGroups with what a refresh offer says about
+// the filters of plugins, nil for every other request.
+func dispatchNLRIGroups(ctx *plugindispatch.CommandContext, groups []bgptypes.NLRIGroup, filters *bgptypes.ReplayFilters) (*plugin.Response, error) {
 	bgpReactor, errResp, bgpErr := requireBGPReactor(ctx)
 	if bgpErr != nil {
 		return errResp, bgpErr
@@ -1600,6 +1612,7 @@ func DispatchNLRIGroups(ctx *plugindispatch.CommandContext, groups []bgptypes.NL
 			Stale:             staleLevel,
 			Replay:            replay,
 			ReplayControl:     replayControl,
+			ReplayFilters:     filters,
 			DestinationOwner:  destinationOwner,
 			SourcePolicyEpoch: ctx.SourcePolicyEpoch,
 			OriginAdmissionID: plugin.OriginAdmissionID(originCtx),
@@ -1669,6 +1682,7 @@ func DispatchNLRIGroups(ctx *plugindispatch.CommandContext, groups []bgptypes.NL
 				Replay:               replay,
 				Reconcile:            reconcile,
 				ReplayControl:        replayControl,
+				ReplayFilters:        filters,
 				SentOwnerMessage:     sentOwnerMessage,
 				DestinationOwner:     destinationOwner,
 				SourcePolicyEpoch:    ctx.SourcePolicyEpoch,
@@ -1765,7 +1779,8 @@ func DispatchNLRIGroups(ctx *plugindispatch.CommandContext, groups []bgptypes.NL
 		}
 	}
 
-	if announced == 0 && withdrawn == 0 && len(admissions) == 0 && replayResult == nil {
+	// A message answer has no place for the time limit a filter reached.
+	if announced == 0 && withdrawn == 0 && len(admissions) == 0 && replayResult == nil && !filters.TimedOut() {
 		msg := "no routes to announce or withdraw"
 		if len(warnings) > 0 {
 			msg = textbuf.Join(warnings, "; ")

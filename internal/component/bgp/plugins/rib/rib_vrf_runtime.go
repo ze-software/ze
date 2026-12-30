@@ -24,6 +24,7 @@ import (
 	configredist "github.com/ze-software/ze/internal/component/config/redistribute"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
@@ -78,6 +79,16 @@ type ribPlugin struct {
 	runningCfg          *ribPluginConfig
 	installEpoch        uint64
 	retired             map[string]retiredRIBInstance
+
+	// interrupted holds what is left of the hold of each network instance whose
+	// RIB stopped while it deferred route selection (interruptHold, resumeHold).
+	// Under mu.
+	interrupted map[string]interruptedHold
+	deferClk    clock.Clock // given to every RIBManager; nil is the real clock
+
+	// completion announces the end of deferred route selection for every
+	// network instance, one with no bgp block included. It has its own lock.
+	completion *selectionCompletion
 }
 
 type retiredRIBInstance struct {
@@ -98,6 +109,7 @@ func newRIBPlugin(ctx context.Context, p *sdk.Plugin, recordsNotation bool) *rib
 		recordsNotation: recordsNotation,
 		ribs:            make(map[string]*RIBManager),
 		tableToInstance: make(map[uint32]string),
+		completion:      newSelectionCompletion(),
 	}
 }
 
@@ -236,6 +248,8 @@ func (rp *ribPlugin) createInstanceManager(instance string, tableID uint32) (*RI
 	norm := normalizeInstanceName(instance)
 	r := newRIBManagerForInstance(rp.plugin, norm, tableID)
 	r.issues = rp.issues
+	r.completion = rp.completion
+	r.deferClk = rp.deferClk
 	r.onLeakChange = rp.projectLeakChange
 	r.resolveSourceTableDistance = rp.resolveTableDistance
 
@@ -381,8 +395,7 @@ func (rp *ribPlugin) installConfig(cfg ribPluginConfig) error {
 	rp.mu.Unlock()
 
 	for _, mgr := range removed {
-		rp.withdrawAllLeaksFrom(mgr.tableNumber())
-		mgr.teardownInstance()
+		rp.retireManager(mgr)
 	}
 
 	// 3. Add new named instances or update existing ones in deterministic order.
@@ -404,6 +417,7 @@ func (rp *ribPlugin) installConfig(cfg ribPluginConfig) error {
 				created.teardownInstance()
 				return err
 			}
+			rp.resumeHold(created)
 			rp.mu.Lock()
 			if rp.stopped {
 				rp.mu.Unlock()
@@ -412,6 +426,7 @@ func (rp *ribPlugin) installConfig(cfg ribPluginConfig) error {
 			}
 			if existing, tableBusy := rp.tableToInstance[desired.tableID]; tableBusy && existing != desired.instance {
 				rp.mu.Unlock()
+				rp.interruptHold(created)
 				created.teardownInstance()
 				return fmt.Errorf("bgp-rib: table-id %d already owned by instance %q", desired.tableID, existing)
 			}
@@ -433,6 +448,10 @@ func (rp *ribPlugin) installConfig(cfg ribPluginConfig) error {
 	}
 	rp.reconcileImportRules(cfg.imports)
 	rp.reconcileL3VPN(cfg)
+	// Only now are the import rules of every instance in force, so only now is it
+	// known which instance waits for which. The start of BGP arms the holds
+	// (deferSelection). A configuration only goes on with one (resumeHold).
+	rp.completion.plan(selectionFeeds(&cfg))
 	return nil
 }
 
@@ -519,6 +538,8 @@ func (rp *ribPlugin) shutdown() {
 	clear(rp.ribs)
 	clear(rp.tableToInstance)
 	rp.mu.Unlock()
+
+	rp.completion.stop()
 
 	rp.shutdownL3VPN()
 	if cancel != nil {
@@ -691,6 +712,16 @@ func (rp *ribPlugin) dispatchText(jsonStr string) {
 		reportErr := raiseTransientIssue(rp.issues, diagnostic.CodeDoctorInternalDefect, "l3vpn-event", msg, fixShowErrors)
 		logger().Warn("bgp-rib: l3vpn event refused",
 			"code", diagnostic.CodeDoctorInternalDefect, "error", l3vpnErr, issuequeue.Outcome(reportErr))
+		return
+	} else if handled {
+		return
+	}
+
+	if handled, boundErr := rp.handleDeferralBound(jsonStr); boundErr != nil {
+		msg := textbuf.New().Str("bgp-rib: deferral-bound event refused, so routes are selected at once: ").Err(boundErr).String()
+		reportErr := raiseTransientIssue(rp.issues, diagnostic.CodeDoctorInternalDefect, "deferral-bound", msg, fixShowErrors)
+		logger().Warn("bgp-rib: deferral-bound refused, so routes are selected at once",
+			"code", diagnostic.CodeDoctorInternalDefect, "error", boundErr, issuequeue.Outcome(reportErr))
 		return
 	} else if handled {
 		return
@@ -1016,8 +1047,7 @@ func (rp *ribPlugin) handleConfigOperationApply(input *sdk.ConfigOperationApplyI
 	rp.mu.Unlock()
 
 	for _, r := range retiring {
-		rp.withdrawAllLeaksFrom(r.mgr.tableNumber())
-		r.mgr.teardownInstance()
+		rp.retireManager(r.mgr)
 	}
 	return &rpc.ConfigOperationApplyOutput{Status: rpc.StatusOK}, nil
 }
@@ -1035,11 +1065,23 @@ func (rp *ribPlugin) handleConfigOperationCommit(_ sdk.ConfigOperationCommitInpu
 	return nil
 }
 
+// retireManager stops the RIB of a named instance that rp.ribs no longer holds:
+// it remembers what is left of its hold, withdraws what other instances imported
+// from its table, and tears it down.
+func (rp *ribPlugin) retireManager(mgr *RIBManager) {
+	rp.interruptHold(mgr)
+	rp.withdrawAllLeaksFrom(mgr.tableNumber())
+	mgr.teardownInstance()
+}
+
 // handleConfigComplete settles SectionRetire undo state at the whole-reload
-// boundary when accepted or restores retired instances if rejected.
+// boundary when accepted or restores retired instances if rejected. The daemon
+// calls it for every reload that changes a bgp block, because bgp-rib takes part
+// in each of them, so an accepted one also tells the holds which peers are left.
 func (rp *ribPlugin) handleConfigComplete(_ context.Context, input sdk.ConfigCompleteInput) error {
 	if input.Accepted {
 		rp.clearRetiredInstances()
+		rp.settleHolds()
 		return nil
 	}
 	return rp.restoreRetiredInstances()
@@ -1083,6 +1125,7 @@ func (rp *ribPlugin) restoreRetiredInstances() error {
 			created.teardownInstance()
 			return err
 		}
+		rp.resumeHold(created)
 		rp.mu.Lock()
 		if rp.stopped {
 			rp.mu.Unlock()
@@ -1091,6 +1134,7 @@ func (rp *ribPlugin) restoreRetiredInstances() error {
 		}
 		if existing, busy := rp.tableToInstance[snap.tableID]; busy && existing != snap.instance {
 			rp.mu.Unlock()
+			rp.interruptHold(created)
 			created.teardownInstance()
 			return fmt.Errorf("bgp-rib: table-id %d already owned by instance %q on rollback", snap.tableID, existing)
 		}
@@ -1111,6 +1155,12 @@ func (rp *ribPlugin) restoreRetiredInstances() error {
 	}
 	if restoreImports {
 		rp.reconcileImportRules(restoredImports)
+	}
+	rp.mu.RLock()
+	running := rp.runningCfg
+	rp.mu.RUnlock()
+	if running != nil {
+		rp.completion.plan(selectionFeeds(running))
 	}
 	return nil
 }
@@ -1326,6 +1376,9 @@ func (rp *ribPlugin) sourceProgress(route ribevents.ValidationRoute, min uint64)
 func (r *RIBManager) teardownInstance() {
 	r.shutdownReceivedSourcesWith(true)
 	r.deleteMetrics()
+	if r.completion != nil {
+		r.completion.remove(r.networkInstance)
+	}
 	ribevents.ClearSelectionDeferredInInstance(r.networkInstance)
 }
 

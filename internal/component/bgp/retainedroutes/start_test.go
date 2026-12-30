@@ -1,0 +1,449 @@
+// Design: docs/architecture/hub-architecture.md -- BGP's work before the first plugin phase
+// Related: start.go -- newStart, judge
+// Related: wait.go -- the end of the wait
+
+package retainedroutes
+
+import (
+	"errors"
+	"net"
+	"net/netip"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/test/sim"
+)
+
+var otherSource = redistevents.RegisterProtocol("ospf")
+
+// testBus delivers each event to its subscribers in the caller.
+type testBus struct{ handlers map[string][]*func(any) }
+
+func (b *testBus) Emit(namespace, event string, payload any) (int, error) {
+	for _, handler := range slices.Clone(b.handlers[namespace+":"+event]) {
+		(*handler)(payload)
+	}
+	return 0, nil
+}
+
+func (b *testBus) Subscribe(namespace, event string, handler func(any)) func() {
+	if b.handlers == nil {
+		b.handlers = make(map[string][]*func(any))
+	}
+	key := namespace + ":" + event
+	b.handlers[key] = append(b.handlers[key], &handler)
+	return func() {
+		b.handlers[key] = slices.DeleteFunc(b.handlers[key], func(have *func(any)) bool { return have == &handler })
+	}
+}
+
+func (b *testBus) subscribers() int {
+	total := 0
+	for _, handlers := range b.handlers {
+		total += len(handlers)
+	}
+	return total
+}
+
+// scene is one start of BGP after a planned restart that recorded routes.
+type scene struct {
+	tree     map[string]any
+	routes   []Route
+	windows  map[uint32]uint32 // nil: no restart was planned
+	lost     []netip.Prefix    // what the plane no longer holds
+	planeErr error
+	boot     string // the boot that wrote the record, testBoot when empty
+	unset    time.Duration
+
+	clock  *sim.FakeClock
+	tables *locrib.TableSet
+	bus    *testBus
+	asked  []registry.ForwardingRoute
+}
+
+// tree answers a configuration whose default instance and VRF blue write the
+// given max-delay, "" for none. VRF green has no bgp block.
+func tree(defaultDelay, blueDelay string) map[string]any {
+	block := func(delay string) map[string]any {
+		if delay == "" {
+			return map[string]any{"router-id": "192.0.2.1"}
+		}
+		return map[string]any{"update-delay": map[string]any{"max-delay": delay}}
+	}
+	return map[string]any{
+		"plane": map[string]any{},
+		"bgp":   block(defaultDelay),
+		"network": map[string]any{"instance": map[string]any{
+			"blue":  map[string]any{"table": "1001", "bgp": block(blueDelay)},
+			"green": map[string]any{"table": "1002"},
+		}},
+	}
+}
+
+func (c *scene) start(t *testing.T) *Start {
+	t.Helper()
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	t.Cleanup(ReplaceBootIdentityForTest(func() (string, error) { return testBoot, nil }))
+	snapshot := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snapshot) })
+	require.NoError(t, registry.Register(registry.Registration{
+		Name: "test-plane", Description: "a forwarding plane that keeps its routes",
+		RunEngine:  func(net.Conn) int { return 0 },
+		CLIHandler: func([]string) int { return 0 },
+		PreservesForwardingState: func(tree map[string]any) bool {
+			_, written := tree["plane"]
+			return written
+		},
+		HoldsForwardingState: func(routes []registry.ForwardingRoute) ([]bool, error) {
+			c.asked = append(c.asked, routes...)
+			held := make([]bool, len(routes))
+			for i := range routes {
+				held[i] = !slices.Contains(c.lost, routes[i].Prefix)
+			}
+			return held, c.planeErr
+		},
+	}))
+
+	c.clock = sim.NewFakeClock(time.Unix(1_800_000_000, 0))
+	c.tables = locrib.NewTableSet()
+	c.bus = &testBus{}
+	store := storage.CreateMemory()
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	if c.windows != nil {
+		boot := c.boot
+		if boot == "" {
+			boot = testBoot
+		}
+		raw, err := encodeRecord(boot, c.routes)
+		require.NoError(t, err)
+		owner, err := storage.RestartMarkerFor(store)
+		require.NoError(t, err)
+		require.NoError(t, owner.ReserveRestartMarker())
+		failure, err := owner.PrepareRestartMarkerTables(c.clock.Now(), c.windows, raw, "")
+		require.NoError(t, errors.Join(err, failure))
+	}
+	start := newStart(registry.BeforeStartInput{Config: c.tree, Store: store, EventBus: c.bus},
+		environment{clock: c.clock, tables: c.tables, defaultMaxDelay: c.unset})
+	t.Cleanup(start.stop)
+	return start
+}
+
+func route(instance string, table uint32, prefix string, path locrib.Path) Route { //nolint:gocritic // hugeParam: a test builds each route once
+	path.IsBGP = true
+	fam := family.IPv4Unicast
+	parsed := netip.MustParsePrefix(prefix)
+	if parsed.Addr().Is6() {
+		fam = family.IPv6Unicast
+	}
+	return Route{Instance: instance, Table: table, Family: fam, Prefix: parsed, Path: path}
+}
+
+func via(address string) locrib.Path {
+	return locrib.Path{NextHop: netip.MustParseAddr(address), IsEBGP: true}
+}
+
+// stale answers the prefixes of table whose BGP path is a stale candidate.
+func (c *scene) stale(table uint32) []string {
+	found := []string{}
+	rib, known := c.tables.Lookup(table)
+	if !known {
+		return found
+	}
+	for _, fam := range recordFamilies {
+		rib.Iterate(fam, func(prefix netip.Prefix, group locrib.PathGroup) bool {
+			for i := range group.Paths {
+				if group.Paths[i].Source == Source && group.Paths[i].Stale {
+					found = append(found, prefix.String())
+				}
+			}
+			return true
+		})
+	}
+	slices.Sort(found)
+	return found
+}
+
+func missing(start *Start) []string {
+	found := []string{}
+	for _, prefix := range start.Missing() {
+		found = append(found, prefix.Instance+" "+prefix.Prefix.String())
+	}
+	slices.Sort(found)
+	return found
+}
+
+func reports() int {
+	count := 0
+	for _, issue := range report.Errors(0) {
+		if issue.Code == doctorcode.GRMarker {
+			count++
+		}
+	}
+	return count
+}
+
+func note(instance string) time.Duration {
+	return ribevents.ActiveSelectionDeferralInInstance(instance)
+}
+
+var (
+	windowBoth  = map[uint32]uint32{254: 120, 1001: 120}
+	alwaysThere = func(string) bool { return true }
+)
+
+// VALIDATES: AC-9, AC-16 (b), (e): a recorded route is put back as a stale
+// candidate only while the forwarding plane holds it. One it lost is missing,
+// and a route of another protocol then wins the prefix at once.
+// PREVENTS: a stale winner that nothing programs, over a prefix the kernel lost.
+func TestStartHookSeedsOnlyHeldPrefixes(t *testing.T) {
+	scene := &scene{
+		tree: tree("60", ""), windows: windowBoth,
+		routes: []Route{
+			route("", 254, "198.51.100.0/24", via("192.0.2.1")),
+			route("", 254, "203.0.113.0/24", via("192.0.2.1")),
+		},
+		lost: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")},
+	}
+	start := scene.start(t)
+	assert.Equal(t, []string{"198.51.100.0/24"}, scene.stale(254))
+	assert.Equal(t, []string{" 203.0.113.0/24"}, missing(start))
+	assert.True(t, start.RecordValid())
+
+	for _, prefix := range []string{"198.51.100.0/24", "203.0.113.0/24"} {
+		scene.tables.Main().Insert(family.IPv4Unicast, netip.MustParsePrefix(prefix), locrib.Path{Source: otherSource, NextHop: netip.MustParseAddr("192.0.2.9")})
+	}
+	kept, _ := scene.tables.Main().Best(family.IPv4Unicast, netip.MustParsePrefix("198.51.100.0/24"))
+	assert.Equal(t, Source, kept.Source, "the retained eBGP route still wins over OSPF")
+	replaced, _ := scene.tables.Main().Best(family.IPv4Unicast, netip.MustParsePrefix("203.0.113.0/24"))
+	assert.Equal(t, otherSource, replaced.Source)
+
+	scene.planeErr = errors.New("listing refused")
+	start = scene.start(t)
+	assert.Empty(t, scene.stale(254), "a plane that cannot answer holds nothing")
+	assert.Len(t, start.Missing(), 2)
+	assert.Equal(t, 1, reports())
+}
+
+// VALIDATES: AC-4, AC-24 (a): the end of one family of one instance removes the
+// stale candidates of that family there, the end of an instance removes the rest
+// of its own, and the end of the last one stops the timer. A longest bound of
+// zero, the timer and the stop each remove what is left.
+// PREVENTS: a stale candidate that holds an IGP route back for ever, and one
+// that goes while its own instance still selects.
+func TestRetainedStaleSweepOnEventsAndTimer(t *testing.T) {
+	build := func(t *testing.T) (*scene, *Start) {
+		t.Helper()
+		labeled := via("192.0.2.1")
+		labeled.Instance = ribevents.LocRIBInstanceLabeled
+		scene := &scene{tree: tree("60", "30"), windows: windowBoth, routes: []Route{
+			route("", 254, "198.51.100.0/24", via("192.0.2.1")),
+			route("", 254, "198.51.101.0/24", labeled),
+			route("", 254, "2001:db8:1::/48", via("2001:db8::1")),
+			route("blue", 1001, "198.51.100.0/24", via("192.0.2.1")),
+		}}
+		start := scene.start(t)
+		start.JudgeNamedInstances(alwaysThere)
+		require.Len(t, scene.stale(254), 3)
+		require.Len(t, scene.stale(1001), 1)
+		return scene, start
+	}
+	emitFamily := func(t *testing.T, scene *scene, instance string, fam family.Family) {
+		t.Helper()
+		_, err := ribevents.FamilySelectionComplete.Emit(scene.bus, &ribevents.FamilySelectionCompleteEvent{NetworkInstance: instance, Family: fam})
+		require.NoError(t, err)
+	}
+	emitInstance := func(t *testing.T, scene *scene, instance string) {
+		t.Helper()
+		_, err := ribevents.SelectionComplete.Emit(scene.bus, &ribevents.SelectionCompleteEvent{NetworkInstance: instance})
+		require.NoError(t, err)
+	}
+
+	t.Run("events", func(t *testing.T) {
+		scene, _ := build(t)
+		emitFamily(t, scene, "", family.IPv4Unicast)
+		assert.Equal(t, []string{"198.51.101.0/24", "2001:db8:1::/48"}, scene.stale(254), "labeled unicast is another family")
+		assert.Len(t, scene.stale(1001), 1)
+		emitFamily(t, scene, "", family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel})
+		assert.Equal(t, []string{"2001:db8:1::/48"}, scene.stale(254))
+		emitInstance(t, scene, "")
+		assert.Empty(t, scene.stale(254))
+		assert.Len(t, scene.stale(1001), 1, "blue still selects")
+		assert.Zero(t, note(""))
+		assert.NotZero(t, note("blue"))
+		emitInstance(t, scene, "blue")
+		assert.Empty(t, scene.stale(1001))
+		emitInstance(t, scene, "green")
+		assert.Zero(t, scene.bus.subscribers())
+		_, armed := scene.clock.NextTimer()
+		assert.False(t, armed)
+	})
+	t.Run("timer", func(t *testing.T) {
+		scene, _ := build(t)
+		scene.clock.Add(89 * time.Second)
+		assert.Len(t, scene.stale(254), 3)
+		scene.clock.Add(time.Second)
+		assert.Empty(t, scene.stale(254))
+		assert.Empty(t, scene.stale(1001))
+		assert.Zero(t, note("blue"))
+	})
+	t.Run("the reactor starts the timer again", func(t *testing.T) {
+		scene, start := build(t)
+		scene.clock.Add(80 * time.Second)
+		start.BoundsDecided(60 * time.Second)
+		start.BoundsDecided(0) // a later start of peers decides nothing
+		scene.clock.Add(89 * time.Second)
+		assert.Len(t, scene.stale(254), 3)
+		scene.clock.Add(time.Second)
+		assert.Empty(t, scene.stale(254))
+	})
+	t.Run("every bound is zero", func(t *testing.T) {
+		scene, start := build(t)
+		start.BoundsDecided(0)
+		assert.Empty(t, scene.stale(254))
+		assert.Empty(t, scene.stale(1001))
+		assert.Zero(t, note(""))
+		assert.Zero(t, scene.bus.subscribers())
+	})
+	t.Run("stop", func(t *testing.T) {
+		scene, start := build(t)
+		start.stop()
+		assert.Empty(t, scene.stale(254))
+		assert.Zero(t, note("green"))
+		assert.Zero(t, scene.bus.subscribers())
+	})
+	t.Run("a route BGP learned again stays", func(t *testing.T) {
+		scene, _ := build(t)
+		fresh := via("192.0.2.1")
+		fresh.Source = Source
+		fresh.IsBGP = true
+		scene.tables.Main().Insert(family.IPv4Unicast, netip.MustParsePrefix("198.51.100.0/24"), fresh)
+		emitInstance(t, scene, "")
+		best, found := scene.tables.Main().Best(family.IPv4Unicast, netip.MustParsePrefix("198.51.100.0/24"))
+		require.True(t, found)
+		assert.False(t, best.Stale)
+	})
+	t.Run("the wait ended before BGP is configured", func(t *testing.T) {
+		scene := &scene{tree: tree("60", "30"), windows: windowBoth, routes: []Route{route("blue", 1001, "198.51.100.0/24", via("192.0.2.1"))}}
+		start := scene.start(t)
+		scene.clock.Add(90 * time.Second)
+		start.JudgeNamedInstances(alwaysThere)
+		assert.Empty(t, scene.stale(1001), "nothing would end the wait of a route put back now")
+		assert.Empty(t, missing(start))
+	})
+}
+
+// VALIDATES: AC-4, AC-10: when the hook returns, fib-kernel reads for every
+// network instance the longest max-delay plus 30 seconds, whether or not a route
+// was put back. An unwritten max-delay takes the default at a restarting start
+// and defers nothing at a cold one.
+// PREVENTS: fib-kernel sweeping the kernel route of a retained prefix, because
+// it starts before bgp-rib can say that it defers.
+func TestStartHookNotesDeferralForKernelSweep(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		tree    map[string]any
+		windows map[uint32]uint32
+		want    time.Duration
+	}{
+		{name: "the longest of two", tree: tree("30", "45"), want: 75 * time.Second},
+		{name: "written, restarting", tree: tree("30", "0"), windows: windowBoth, want: 60 * time.Second},
+		{name: "not written, restarting", tree: tree("", ""), windows: windowBoth, want: 150 * time.Second},
+		{name: "not written in blue only, restarting", tree: tree("0", ""), windows: windowBoth, want: 150 * time.Second},
+		{name: "not written, cold", tree: tree("", "")},
+		{name: "zero in every instance, restarting", tree: tree("0", "0"), windows: windowBoth},
+		{name: "a value the schema refuses", tree: tree("3601", "0"), windows: windowBoth},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scene := &scene{tree: tc.tree, windows: tc.windows, unset: 120 * time.Second}
+			start := scene.start(t)
+			for _, instance := range []string{"", "blue", "green"} {
+				assert.Equal(t, tc.want, note(instance), "instance %q", instance)
+			}
+			start.stop()
+			for _, instance := range []string{"", "blue", "green"} {
+				assert.Zero(t, note(instance), "instance %q after the stop", instance)
+			}
+		})
+	}
+}
+
+// VALIDATES: an instance whose operator wrote max-delay 0 defers nothing at a
+// restarting start, so nothing is put back there, while another instance defers.
+// PREVENTS: a stale candidate whose wait nobody ends, because the hook reads a
+// written 0 as an unwritten value and takes the default bound.
+func TestStartHookPutsNothingBackWhereNothingDefers(t *testing.T) {
+	scene := &scene{
+		tree: tree("0", "30"), windows: windowBoth, unset: DefaultMaxDelay,
+		routes: []Route{
+			route("", 254, "198.51.100.0/24", via("192.0.2.1")),
+			route("blue", 1001, "198.51.100.0/24", via("192.0.2.1")),
+		},
+	}
+	start := scene.start(t)
+	start.JudgeNamedInstances(alwaysThere)
+	assert.Empty(t, scene.stale(254))
+	assert.Equal(t, []string{"198.51.100.0/24"}, scene.stale(1001))
+	assert.Empty(t, missing(start), "a route that is not put back is still held")
+}
+
+// VALIDATES: AC-23: the question to the forwarding plane names the table of each
+// redirect, and only of a redirect.
+// PREVENTS: a redirect judged by itself, which forwards nothing once the table
+// it names lost the prefix.
+func TestForwardingQuestionNamesEveryRedirect(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		path locrib.Path
+		want []uint32
+	}{
+		{name: "no next hop", path: locrib.Path{NextHopTableID: 1001}, want: []uint32{1001}},
+		{name: "implicit null alone", path: locrib.Path{NextHopTableID: 1001, Labels: []uint32{3}}, want: []uint32{1001}},
+		{name: "one member of a group", path: locrib.Path{NextHopTableID: 1001, NextHop: netip.MustParseAddr("192.0.2.1"), ECMP: []locrib.NextHop{{}}}, want: []uint32{1001}},
+		{name: "next hop in another table", path: locrib.Path{NextHopTableID: 1001, NextHop: netip.MustParseAddr("192.0.2.1")}},
+		{name: "device", path: locrib.Path{NextHopTableID: 1001, Interface: "eth0"}},
+		{name: "label", path: locrib.Path{NextHopTableID: 1001, Labels: []uint32{16}}},
+		{name: "segment identifier", path: locrib.Path{NextHopTableID: 1001, SRv6SID: netip.MustParseAddr("2001:db8::1")}},
+		{name: "own table", path: locrib.Path{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) { assert.Equal(t, tc.want, nextTables(&tc.path)) })
+	}
+}
+
+// VALIDATES: AC-13, AC-14: a start is a restarting one because BGP ran before,
+// with or without a window that is still open, and an instance whose max-delay is
+// not written then has the default bound. A first start has neither.
+// PREVENTS: a crash, or a peer with a Restart Time of zero, that makes the next
+// start select its routes at once.
+func TestRestartingStartNeedsNoWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		windows    map[uint32]uint32
+		restarting bool
+	}{
+		{"first start", nil, false},
+		{"restart with no window", map[uint32]uint32{}, true},
+		{"restart with a window", windowBoth, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scene := &scene{tree: tree("", ""), windows: tc.windows, unset: 120 * time.Second}
+			start := scene.start(t)
+			assert.Equal(t, tc.restarting, start.RanBefore())
+			assert.Equal(t, tc.restarting, note("") > 0, "the sweep of the kernel waits only where a start defers")
+			assert.Len(t, start.Deadlines(), len(tc.windows))
+		})
+	}
+}

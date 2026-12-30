@@ -52,8 +52,12 @@ func init() {
 // says: no origin is withdrawn and no selected output is retired. A peer sees
 // the session's own end (the Cease of Reactor.Stop, or the silence of
 // StopForRestart) and never a withdrawal just before it.
+//
+// When the process that answers elections ended, every route it retained is
+// withdrawn first (retireRetainedAtProcessEnd): nothing else could take such a
+// route back.
 func sourceGenerationCleanup(server *pluginserver.Server, proc *process.Process) {
-	sourceLeaseCleanup(proc)
+	retained := sourceLeaseCleanup(proc)
 	owner, captured := proc.SelectedOwnerForCleanup()
 	if !captured {
 		return
@@ -62,6 +66,7 @@ func sourceGenerationCleanup(server *pluginserver.Server, proc *process.Process)
 		sealOriginOwnerAtDaemonStop(server, proc, owner)
 		return
 	}
+	retireRetainedAtProcessEnd(server, proc, retained)
 	keep := proc.KeepsOnExit()
 	var originErr error
 	switch origins := server.Reactor().(type) {
@@ -119,19 +124,23 @@ func sealOriginOwnerAtDaemonStop(server *pluginserver.Server, proc *process.Proc
 
 // sourceLeaseCleanup uses the captured ended token, not a live constructor or
 // name lookup. The existing process-generation cleanup invokes it after request
-// dispatch drains and before publishing a replacement incarnation.
-func sourceLeaseCleanup(proc *process.Process) {
+// dispatch drains and before publishing a replacement incarnation. It returns
+// the receipts of the ended sessions that the process retained.
+func sourceLeaseCleanup(proc *process.Process) map[uint64]struct{} {
 	owner, captured := proc.SelectedOwnerForCleanup()
+	// refuse-by-default: guards retireRetainedAtProcessEnd -- a process that never held a selecting identity retained nothing
 	if !captured {
-		return
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), rpc.CancellableRequestTimeout+rpc.RequestCancelTimeout)
 	defer cancel()
-	if err := sourceReceipts.revokeOwner(ctx, owner); err != nil {
+	retained, err := sourceReceipts.revokeOwnerRetained(ctx, owner)
+	if err != nil {
 		message := report.FitMessage("Source leases for stopped process " + proc.Name() + " were revoked, but their final writes did not finish: " + err.Error())
 		report.RaiseErrorFix(reportSourceBGP, codeSourceLeaseCleanup, proc.Name(), message, "ze request restart")
 		peerLogger().Error(message, "code", codeSourceLeaseCleanup, "plugin", proc.Name(), "fix", "ze request restart")
 	}
+	return retained
 }
 
 // completeSourceLeaseRemoval is a terminal barrier after Cease/stop and outside

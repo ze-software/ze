@@ -156,8 +156,9 @@ func TestRecoveryRemovalDispatcherStopCancelsInFlight(t *testing.T) {
 
 // recoverySentEvent projects one sent UPDATE to destination at the named
 // store site, carrying the candidate's provenance (source 192.0.2.10, owner
-// 101, received message 81) and, when marked, the recovery-write meta.
-func recoverySentEvent(t *testing.T, r *RIBManager, site string, destination netip.Addr, fam family.Family, raw []byte, marked bool) {
+// 101, received message 81) and, when marked, the recovery-write meta. level is
+// the stale level the election offered the route at, left out for a fresh one.
+func recoverySentEvent(t *testing.T, r *RIBManager, site string, destination netip.Addr, fam family.Family, raw []byte, marked bool, level ...uint8) {
 	t.Helper()
 	if site == "structured" {
 		ctxID, err := bgpctx.Registry.Register(bgpctx.EncodingContextWithAddPath(true, map[family.Family]bool{fam: false}))
@@ -177,6 +178,9 @@ func recoverySentEvent(t *testing.T, r *RIBManager, site string, destination net
 		if marked {
 			meta[bgptypes.RecoveryWriteMeta] = true
 		}
+		if len(level) != 0 {
+			meta[metaKeyStale] = level[0]
+		}
 		r.handleSentStructured(&rpc.StructuredEvent{
 			PeerOwner: 201, PeerAddress: destination.String(), SourcePeerStr: "192.0.2.10", MessageID: 91, Meta: meta,
 			RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: wireAttrs, SourceMessageID: 81, SourceOwner: 101},
@@ -189,6 +193,9 @@ func recoverySentEvent(t *testing.T, r *RIBManager, site string, destination net
 	event.RouteMeta[bgptypes.SourceOwnerMeta] = "101"
 	if marked {
 		event.RouteMeta[bgptypes.RecoveryWriteMeta] = true
+	}
+	if len(level) != 0 {
+		event.RouteMeta[metaKeyStale] = float64(level[0]) // JSON numbers decode as float64.
 	}
 	if site == "family-ops" {
 		event.RawNLRI = nil

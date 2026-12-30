@@ -86,7 +86,7 @@ func replaceRestartTree(parent *os.File, intent importIntent, recovery *recovery
 				record.tree = intent.newTree()
 				return publishRestartFile(t, &record)
 			}
-		case markerCold, markerLocal:
+		case markerCold, markerLocal, markerRunning:
 		}
 	}
 	return discardRestartFiles(parent)

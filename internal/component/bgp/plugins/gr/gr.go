@@ -5,6 +5,7 @@
 // Detail: gr_llgr.go — LLGR capability decode, config extraction, CLI decode (RFC 9494)
 // Detail: gr_consecutive.go — consecutive restarts during the LLGR period (RFC 9494 Section 4.2)
 // Detail: gr_stale_time_limit.go — the local limit on a received Long-Lived Stale Time (RFC 9494 Section 4.2)
+// Detail: gr_end_of_rib_wait.go -- how long a returned peer's stale routes wait for its End-of-RIB (RFC 4724 Section 4.2)
 // Detail: retention_ended.go — the engine ends a peer's retention before its timers do
 //
 // Package gr implements a Graceful Restart plugin for ze (RFC 4724, RFC 9494).
@@ -167,9 +168,9 @@ type grState struct {
 	// Cleared on readable reconnect, disconnect, or peer removal. Guarded by mu.
 	openDecodeFailures map[uint64]openDecodeFailureRecord
 	// configuredPeers holds, per peer owner, the configuration name and group of
-	// the peer's last state event, by which its max-stale-time limits are found
-	// (gr_stale_time_limit.go). onPeerRemoved drops it. Guarded by mu; a missing
-	// owner gets the default limit.
+	// the peer's last state event, by which its max-stale-time limits and its
+	// end-of-rib-wait are found (gr_stale_time_limit.go). onPeerRemoved drops it.
+	// Guarded by mu; a missing owner gets the defaults.
 	configuredPeers map[uint64]grConfiguredPeer
 }
 
@@ -190,9 +191,9 @@ type grPlugin struct {
 	// staleAdvertising is the advertise-llgr-stale setting of each peer and what
 	// the egress step logged for it. It has its own lock, never held with mu.
 	staleAdvertising staleAdvertising
-	// staleLimits is the max-stale-time of each peer's long-lived families, nil
-	// before the first install. A session loss reads it once, so a reload leaves
-	// a running timer alone.
+	// staleLimits is the max-stale-time of each peer's long-lived families and its
+	// end-of-rib-wait, nil before the first install. A session loss reads the first
+	// once and a return the second, so a reload leaves a running timer alone.
 	staleLimits atomic.Pointer[staleLimitSettings]
 
 	// answerHook, when non-nil and dispatchHook is nil, answers a dispatched
@@ -487,6 +488,7 @@ func (gp *grPlugin) newWiredStateManager() *grStateManager {
 		gp.dispatchRetained(source, "request bgp rib source release-routes")
 		gp.forgetEarlierRetained(source)
 	}
+	mgr.onEndOfRIBWaitEnded = gp.removeUnansweredFamilies
 	return mgr
 }
 
@@ -704,11 +706,13 @@ func (gp *grPlugin) extractGRCapsWithStatus(source grSource, data []byte, foundG
 // (nil for a DOWN that continues none). The RIB's answer says which of them
 // still own routes, and that answer becomes the record of the earlier
 // connections this cycle addresses (recordEarlierRetained).
-func (gp *grPlugin) retainPeerFamilies(source grSource, previous []grSource) {
+//
+// It answers false when the RIB did not apply the retention.
+func (gp *grPlugin) retainPeerFamilies(source grSource, previous []grSource) bool {
 	families := gp.stateManagerFor(source.networkInstance).retainedFamilies(source)
 	if len(families) == 0 {
 		gp.dropEarlierRetainedInInstance(source.networkInstance, source.owner)
-		return
+		return true
 	}
 	args := make([]string, 2, 2+len(families))
 	args[0] = "on-down"
@@ -718,6 +722,28 @@ func (gp *grPlugin) retainPeerFamilies(source grSource, previous []grSource) {
 	}
 	answer, applied := gp.dispatchSourceAnswer(source, "request bgp rib source retain-routes", args...)
 	gp.recordEarlierRetained(source, previous, answer, applied)
+	if !gp.dispatches() {
+		return true // unit test without a hook -- no RIB was asked, so none refused
+	}
+	return applied
+}
+
+// dropRefusedRetention ends the cycle that this DOWN of source began, because the
+// RIB did not apply its retention. bgp-rr and bgp-rs would otherwise keep routes at
+// their clients that no timer and no End-of-RIB removes. With the cycle gone the
+// verdict of the DOWN names no family, and the DOWN is an ordinary departure.
+//
+// previous is every connection that the cycle continued. bgp-adj-rib-in keeps their
+// rows until their cleanup event, which no timer of this plugin sends any more.
+func (gp *grPlugin) dropRefusedRetention(source grSource, previous []grSource) {
+	gp.stateManagerFor(source.networkInstance).endCycle(source.grPeer)
+	for _, earlier := range previous {
+		var subject textbuf.Buffer
+		subject.Str("refused retention owner ").Uint(earlier.owner).Str(" connection ").Uint(earlier.connectionID)
+		if err := gp.emitCleanup(context.Background(), earlier, nil, false, subject.String()); err != nil {
+			continue // emitCleanup reported it, and the other connections still owe theirs.
+		}
+	}
 }
 
 // handleStructuredState processes a structured state event.
@@ -778,7 +804,10 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 			}
 		}
 		if plan.activated {
-			gp.retainPeerFamilies(source, previous)
+			if !gp.retainPeerFamilies(source, previous) {
+				gp.dropRefusedRetention(source, previous)
+				return
+			}
 			perFamily := plan.preservedLLGRActive || (len(plan.immediateLLGRFams) > 0 && cap.RestartTime > 0)
 			if perFamily {
 				for _, fam := range plan.markStaleFams {
@@ -801,6 +830,7 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 		}
 
 	case rpc.SessionStateUp:
+		returnedAt := time.Now()
 		gp.mu.Lock()
 		if !gp.connectionCurrentLocked(source) {
 			gp.mu.Unlock()
@@ -815,16 +845,12 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 		}
 		newLLGRCap := gp.exchangedLLGRLocked(source)
 		mgr := st.state
+		configured := st.configuredPeers[source.owner]
 		gp.mu.Unlock()
 
 		retainedSource, purged, _, completed := mgr.onSessionReestablishedComplete(source, newCap, newLLGRCap)
-		for _, fam := range purged {
-			gp.dispatchRetained(retainedSource, "request bgp rib source purge-stale", "family", fam.String())
-		}
-		if completed {
-			gp.dispatchRetained(retainedSource, "request bgp rib source release-routes")
-			gp.forgetEarlierRetained(retainedSource)
-		}
+		gp.endStaleFamilies(retainedSource, purged, completed)
+		gp.awaitEndOfRIB(mgr, source, configured, returnedAt)
 	case rpc.SessionStateUnspecified, rpc.SessionStateCount:
 		// These states do not change graceful-restart state.
 	default:
@@ -1024,7 +1050,8 @@ func (gp *grPlugin) handleNegotiatedOnlyDown(source grSource) {
 //   - A close it forbids (rpc.ReasonNotification, rpc.ReasonAdjRIBInInvalid)
 //     → standard BGP (no retention)
 //   - The session never came up (negotiated-only) → handleNegotiatedOnlyDown
-//   - Peer reconnects → validate new GR cap, purge non-forwarding families
+//   - Peer reconnects → validate new GR cap, purge non-forwarding families, and wait
+//     end-of-rib-wait at most for the End-of-RIB of the others (awaitEndOfRIB)
 func (gp *grPlugin) handleStateEvent(source grSource, payload map[string]any) {
 	state, _ := payload["state"].(string)
 	reason, _ := payload["reason"].(string)
@@ -1059,19 +1086,17 @@ func (gp *grPlugin) handleEOREvent(source grSource, payload map[string]any) {
 	}
 
 	retainedSource, shouldPurge, completed := gp.stateManagerFor(source.networkInstance).onEORReceivedComplete(source, fam)
+	// RFC 4724: purge only stale routes for this family (selective, not
+	// nuclear), from every connection the retained cycle holds.
+	var purged []family.Family
 	if shouldPurge {
-		// RFC 4724: purge only stale routes for this family (selective, not
-		// nuclear), from every connection the retained cycle holds.
-		gp.dispatchRetained(retainedSource, "request bgp rib source purge-stale", "family", famStr)
+		purged = append(purged, fam)
 		logger().Debug("gr: EOR received, purging stale routes", "peer", source, "family", famStr)
 	}
-	if completed {
-		// RFC 4724 Section 4.2: every retained family has completed End-of-RIB;
-		// release the retained original cycle so bgp-rib clears its gr-state,
-		// safety timer, and retainedPeers entry.
-		gp.dispatchRetained(retainedSource, "request bgp rib source release-routes")
-		gp.forgetEarlierRetained(retainedSource)
-	}
+	// RFC 4724 Section 4.2: once every retained family has completed End-of-RIB,
+	// the retained original cycle is released so bgp-rib clears its gr-state,
+	// safety timer, and retainedPeers entry.
+	gp.endStaleFamilies(retainedSource, purged, completed)
 }
 
 // onTimerExpired is called when a peer's restart timer fires.

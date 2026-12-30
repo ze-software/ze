@@ -65,7 +65,7 @@ func TestRestartMarkerPrivateFailureKeepsPublishedGrant(t *testing.T) {
 	}
 }
 
-// VALIDATES: reservation repairs damaged private storage cold.
+// VALIDATES: reservation repairs damaged private storage, and grants nothing.
 // PREVENTS: a corrupt active record or an incomplete pair inheriting a valid grant.
 func TestRestartMarkerRereservationRepairsCold(t *testing.T) {
 	for _, damage := range []string{"corrupt active", "short active", "missing stage", "short stage"} {
@@ -281,7 +281,7 @@ func TestRestartMarkerFollowsOnlyItsAcceptedSnapshot(t *testing.T) {
 			}
 			again, err := marker.ConsumeRestartMarker(now)
 			require.NoError(t, err)
-			require.True(t, again.IsZero(), "a second startup must be cold")
+			require.True(t, again.IsZero(), "a second startup must have no grant")
 		})
 	}
 }
@@ -328,7 +328,7 @@ func TestRestartMarkerIgnoresUnpublishedStage(t *testing.T) {
 	got, err := marker.ConsumeRestartMarker(now)
 	require.NoError(t, err)
 	require.Equal(t, now.Add(time.Minute).Unix(), got.Unix())
-	// The active inode is durably cold. Simulate a future interrupted write
+	// The active inode durably grants nothing. Simulate a future interrupted write
 	// leaving a complete armed record in staging, without an exchange.
 	stage := filepath.Join(dir, restartStageName)
 	require.NoError(t, os.WriteFile(stage, armed, 0o600))
@@ -342,7 +342,7 @@ func TestRestartMarkerIgnoresUnpublishedStage(t *testing.T) {
 	require.True(t, got.IsZero(), "the previous armed inode under the staging name must not grant another restart")
 }
 
-// VALIDATES: cold compensation when the directory refuses to sync an exchanged grant.
+// VALIDATES: a compensating record when the directory refuses to sync an exchanged grant.
 // PREVENTS: an unacknowledged restart surviving a close and reopen.
 func TestRestartMarkerDirectorySyncFailure(t *testing.T) {
 	dir := t.TempDir()
@@ -374,7 +374,7 @@ func TestRestartMarkerDirectorySyncFailure(t *testing.T) {
 }
 
 // VALIDATES: a failed directory sync during consumption cannot authorize a startup.
-// PREVENTS: granting before cold is durable or replay after the compensation is synced.
+// PREVENTS: granting before the running record is durable or replay after the compensation is synced.
 func TestRestartMarkerConsumeDirectorySyncFailure(t *testing.T) {
 	dir := t.TempDir()
 	source := newTreeStorage(t, dir)
@@ -396,7 +396,7 @@ func TestRestartMarkerConsumeDirectorySyncFailure(t *testing.T) {
 	expiry, err := marker.ConsumeRestartMarker(now)
 	require.ErrorIs(t, err, syscall.EIO)
 	require.True(t, expiry.IsZero())
-	require.Equal(t, 2, barriers, "cold compensation must reach the directory sync")
+	require.Equal(t, 2, barriers, "the compensating record must reach the directory sync")
 	require.NoError(t, source.Close())
 	reopened, err := Open(dir)
 	require.NoError(t, err)

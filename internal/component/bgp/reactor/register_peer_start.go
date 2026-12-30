@@ -51,7 +51,6 @@ func startIdentity(s *PeerSettings) peerStartIdentity {
 
 type peerStartBaseline struct {
 	settings  *PeerSettings
-	peer      *Peer
 	undecoded bool
 	released  bool
 }
@@ -86,12 +85,12 @@ func preparePeerStartCandidate(server *pluginserver.Server, ctx context.Context,
 		return nil, nil //nolint:nilnil // Ordinary peer startup belongs to plugin readiness.
 	}
 	if r.peerStartPublication == nil {
-		p := &peerStartPublication{reactor: r, pending: make(map[uint64]bool), before: make(map[peerStartIdentity]peerStartBaseline, len(r.peers)), groups: make(map[string]peerStartBaseline, len(r.dynamicGroups))}
+		p := &peerStartPublication{reactor: r, pending: make(map[uint64]bool), before: make(map[peerStartIdentity]peerStartBaseline, r.totalPeerCountLocked()), groups: make(map[string]peerStartBaseline, len(r.dynamicGroups))}
 		decoders := r.peerFamilyDecoders()
-		for _, peer := range r.peers {
+		r.forEachPeerLocked(func(_ peerKey, peer *Peer) {
 			s := peer.reloadSettingsSnapshot()
-			p.before[startIdentity(s)] = peerStartBaseline{settings: s, peer: peer, undecoded: decoders.refusal(peer) != nil, released: peer.releasedAfterRefusal}
-		}
+			p.before[startIdentity(s)] = peerStartBaseline{settings: s, undecoded: decoders.refusal(peer) != nil, released: peer.releasedAfterRefusal}
+		})
 		for _, group := range r.dynamicGroups {
 			if s := group.Settings; s != nil {
 				p.groups[group.GroupName] = peerStartBaseline{settings: s, undecoded: decoders.missingFamily(s.Capabilities) != ""}
@@ -185,8 +184,8 @@ func (c *peerStartCandidate) Complete(ctx context.Context, accepted bool) error 
 		r.mu.Unlock()
 		return nil
 	}
-	population := maps.Clone(r.peers)
-	waiting := make(map[netip.AddrPort]*Peer)
+	population := r.peersOfEveryInstanceLocked()
+	waiting := make(map[peerKey]*Peer)
 	decoders := r.peerFamilyDecoders()
 	groups := make(map[string]bool, len(r.dynamicGroups))
 	for _, group := range r.dynamicGroups {
@@ -206,9 +205,6 @@ func (c *peerStartCandidate) Complete(ctx context.Context, accepted bool) error 
 	for key, peer := range population {
 		s := peer.reloadSettingsSnapshot()
 		before := p.before[startIdentity(s)]
-		if !s.IsDynamic {
-			r.updateDelay.replaceExpected(before.peer, peer)
-		}
 		if current := decoders.refusal(peer); current != nil {
 			if blocker == nil {
 				blocker = current
@@ -224,7 +220,9 @@ func (c *peerStartCandidate) Complete(ctx context.Context, accepted bool) error 
 			waiting[key] = peer
 			continue
 		}
-		if s.IsDynamic && groups[s.GroupName] {
+		// groups names the dynamic groups of the default instance alone. A
+		// member in a named one waits until the barrier opens.
+		if key.instance == "" && s.IsDynamic && groups[s.GroupName] {
 			waiting[key] = peer
 			continue
 		}
@@ -245,7 +243,7 @@ func (c *peerStartCandidate) Complete(ctx context.Context, accepted bool) error 
 
 	// GTSM reconciliation and the locator event call other owners and must
 	// run without r.mu. peerStartMu keeps another publication from starting.
-	r.preparePeerStartup(population)
+	r.preparePeerStartupByKey(population)
 	r.mu.Lock()
 	if r.peerStartPublication != p {
 		r.mu.Unlock()
@@ -259,25 +257,26 @@ func (c *peerStartCandidate) Complete(ctx context.Context, accepted bool) error 
 	decoders = r.peerFamilyDecoders()
 	if !r.peersStarted {
 		r.releasedDynamicGroups = groups
-		for key, peer := range r.peers {
+		for addr, peer := range r.peers {
 			s := peer.Settings()
 			if !peer.releasedAfterRefusal && s.IsDynamic && groups[s.GroupName] && decoders.refusal(peer) == nil {
-				waiting[key] = peer
+				waiting[peerKey{addr: addr}] = peer
 			}
 		}
 	}
 	// A member can arrive while the startup dependencies run. Recheck the
 	// live families before opening the global barrier and never start a peer
-	// whose configuration was removed meanwhile.
+	// whose configuration was removed meanwhile. The barrier holds the peers of
+	// every network instance, so it opens for all of them.
 	if open {
-		if current := r.validatePeerFamilies(r.peers); current == nil {
-			waiting = r.openPeerStartBarrierLocked()
+		if current := r.validatePeerFamiliesByKey(r.peersOfEveryInstanceLocked()); current == nil {
+			waiting = r.openPeerStartBarrierByKeyLocked()
 		} else {
 			r.peerStartRefusal = current
 		}
 	}
 	for key, peer := range waiting {
-		if r.peers[key] != peer {
+		if r.peerMapLocked(key.instance)[key.addr] != peer {
 			continue
 		}
 		if !r.peersStarted {
@@ -294,6 +293,14 @@ func (c *peerStartCandidate) Complete(ctx context.Context, accepted bool) error 
 		reactorLogger().Info("bgp peers started")
 	}
 	return nil
+}
+
+// peersOfEveryInstanceLocked copies the peers of every network instance, the
+// default one included. Caller MUST hold r.mu.
+func (r *Reactor) peersOfEveryInstanceLocked() map[peerKey]*Peer {
+	peers := make(map[peerKey]*Peer, r.totalPeerCountLocked())
+	r.forEachPeerLocked(func(key peerKey, peer *Peer) { peers[key] = peer })
+	return peers
 }
 
 func (b peerStartBaseline) requiresStart(current *PeerSettings, session *Session) bool {

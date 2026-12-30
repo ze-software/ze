@@ -451,8 +451,8 @@ func grCapabilityFor(peerMap, groupMap map[string]any) map[string]any {
 
 // refusePeerGRFamilies checks both the "short-lived family" list and the
 // "long-lived family" list of one capability map against the families the
-// session carries, and checks each long-lived entry's stale-time and
-// max-stale-time.
+// session carries, and checks end-of-rib-wait and each long-lived entry's stale-time
+// and max-stale-time.
 func refusePeerGRFamilies(capMap map[string]any, peerAddr string, sessionFamilies []string) error {
 	statement, exists := capMap[grConfigName]
 	// refuse-by-default: guards refuseUncarriedGRFamiliesSubtree -- a peer with no graceful-restart container has no GR families to check
@@ -462,6 +462,10 @@ func refusePeerGRFamilies(capMap map[string]any, peerAddr string, sessionFamilie
 	grData, ok := statement.(map[string]any)
 	if !ok {
 		return refuseGRWord(peerAddr, grConfigName, statement, "enable, disable, require or refuse")
+	}
+	if _, err := endOfRIBWaitOf(grData); err != nil {
+		return fmt.Errorf("peer %s: graceful-restart %w: set %s to a value in %d..%d seconds",
+			peerAddr, err, endOfRIBWaitLeaf, endOfRIBWaitMin, endOfRIBWaitMax)
 	}
 	if err := refusePeerPhaseFamilies(grData, grShortLivedNode, peerAddr, sessionFamilies, false); err != nil {
 		return err

@@ -23,6 +23,31 @@ func (d *selectedDispatch) admittedDestinations() []*selectedDestination {
 	return active
 }
 
+// serves reports whether the worker of the Session id still sends, withdraws and
+// replaces the selected routes of the Peer owner. A worker that the engine's
+// refusal retired sends nothing more. Safe for concurrent use, peerMu included.
+func (d *selectedDispatch) serves(owner uint64, id selectedDestinationID) bool {
+	if d == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.stopped {
+		return false
+	}
+	if d.fatal != nil {
+		return false
+	}
+	destination := d.destinations[id]
+	if destination == nil {
+		return false
+	}
+	if destination.owner != owner {
+		return false
+	}
+	return destination.retired == nil
+}
+
 // sourceDestinations MUST be captured before mutating a source as well as read
 // afterwards. An unsent old winner can disappear without leaving an output
 // receipt; its replacement still owes the destinations captured here. Callers

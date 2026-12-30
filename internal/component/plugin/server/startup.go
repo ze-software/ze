@@ -1989,6 +1989,12 @@ func registrationFromRPC(input *rpc.DeclareRegistrationInput) *plugin.PluginRegi
 			}
 			reg.CommandTimeout[cmd.Name] = time.Duration(cmd.Timeout) * time.Second
 		}
+		if cmd.AfterQueuedEvents {
+			if reg.CommandAfterEvents == nil {
+				reg.CommandAfterEvents = make(map[string]bool, len(input.Commands))
+			}
+			reg.CommandAfterEvents[cmd.Name] = true
+		}
 	}
 
 	// Stage 1 YANG modules (input.Schemas) are read directly at boot by

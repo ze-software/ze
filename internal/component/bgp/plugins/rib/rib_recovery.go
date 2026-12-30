@@ -137,7 +137,8 @@ func recoveryIdentity(fam family.Family, raw []byte, addPath bool) (ribOutKey, e
 // most request.Limit of them when it is nonzero. Every path of every source
 // is a candidate, an ADD-PATH source's several identifiers included. Each
 // excluded source's candidates, the destination's own, and those of down peers
-// are skipped before election. Election needs no sent entry for the key.
+// whose routes are not retained are skipped before election. Election needs no
+// sent entry for the key.
 // This existing Adj-RIB-Out wire query does not offer an installation into the
 // local forwarding table. Only its private gather purpose omits that feasibility
 // check; source policy, receive validation and self-next-hop guards still apply.
@@ -220,7 +221,12 @@ func (r *RIBManager) recoverySurvivorsLocked(request *ribevents.RecoveryRequest,
 }
 
 // recoveryEligibleLocked keeps a candidate electable for the key. The
-// destination never receives its own path back (RFC 4271 Section 9.2).
+// destination never receives its own path back (RFC 4271 Section 9.2). A source
+// that is down takes part while bgp-gr retains its routes. compareBeforeMED then
+// ranks them: a route below storage.DepreferenceThreshold by its attributes
+// alone, and a long-lived stale one after every route below that level.
+// RFC 4724 Section 4.2: "The router MUST NOT differentiate between stale and
+// other routing information during forwarding."
 func (r *RIBManager) recoveryEligibleLocked(request *ribevents.RecoveryRequest, key *ribevents.RecoveryKey, candidate *Candidate) bool {
 	if candidate.PeerOwner == request.DestinationOwner {
 		return false
@@ -229,7 +235,7 @@ func (r *RIBManager) recoveryEligibleLocked(request *ribevents.RecoveryRequest, 
 		return false
 	}
 	if up, known := r.peerUp[candidate.PeerOwner]; known && !up {
-		return false
+		return r.retainedPeers[candidate.PeerOwner]
 	}
 	return true
 }

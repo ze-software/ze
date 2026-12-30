@@ -12,7 +12,7 @@
 | Status | skeleton |
 | Priority | P1 |
 | Subsystem | bgp |
-| Release reason | Egress withdrawal bookkeeping must reflect routes actually advertised to each destination. In three cases a peer keeps, or is still sent, a route that Ze must withdraw. |
+| Release reason | Egress withdrawal bookkeeping must reflect routes actually advertised to each destination. In four cases a peer keeps, or is still sent, a route that Ze must withdraw. |
 | Scope | protocol |
 | Depends | - |
 | Phase | - |
@@ -105,6 +105,22 @@ miss it. Each was read at its producer and none was run. This spec now owns them
 RFC 4271 Section 9.1.3, quoted above, governs the second and the third case. In
 the first one the plugin has withdrawn the route, and the peer must not get it
 or keep it.
+
+### Added on 2026-12-30: a full best-path table keeps a removed route
+
+A fourth case, read at its producer and not run. `bgp-rib` records each best path
+with an index into three tables of at most 65536 values: peers, next hops and
+metrics (MED and AIGP). `internNextHop` and `internMetric` never free a value. When
+a table is full, `checkRouteBestChangeLocked` returns before it updates the Loc-RIB
+and the neighbors. A purge that leaves another path then leaves the removed route in
+both. The end of a session is not affected: its purge drops the route from both
+first. A full peer table has the same gap, although it frees its slots. Ze reports
+`doctor-bgp-best-change-untracked` once.
+
+Two repairs are not enough. `removeAdvertise` alone leaves the forwarding wrong, and
+it would withdraw valid routes whose MED changed. To publish alone announces a route
+that is not installed (RFC 4271 Section 9.1.3). The design needs values that are
+freed, or an election that installs without a record.
 
 ## Required Reading
 
@@ -327,6 +343,7 @@ Draft at skeleton; fixed at design.
 | AC-11 | a plugin withdraws a route that no other plugin holds while the peer's queue is closed and full, and the plugin's announcement of it is still queued | the peer is never sent that route, and a version it already holds is withdrawn |
 | AC-12 | export policy denies one plugin's older version while another plugin's newer command writes, and the newer command ends without writing | the version the peer holds, which the denied one was to replace, is withdrawn |
 | AC-13 | every export filter answers for a forwarded route, and the change they ask for cannot be built, on either rail | the version the peer holds is withdrawn, and no retry is owed. When a filter did not answer, the held version still stays |
+| AC-14 | the next-hop table, the metric table or the peer table of `bgp-rib` is full, and a purge removes the best path of a prefix that has another path | the Loc-RIB and every neighbor go to the other path, and none keeps the removed one. With no other path, the prefix is withdrawn |
 
 ## End-to-End User Stories
 
@@ -463,6 +480,7 @@ Not written at skeleton. Phase 1 is wiring, as the template requires.
 | `guard-added-to-one-half-of-a-pair.md` | 2026-12-23 | `writeWithdrawNLRIBatch`: a plugin's withdrawal with a full queue (AC-11) |
 | `record-written-before-the-operation-succeeds.md` | 2026-12-23 | `recordAnnounced`: an older version denied while a newer command writes (AC-12) |
 | `guard-added-to-one-half-of-a-pair.md` | 2026-12-23 | `forwardUpdateSection`: a forwarded route whose export change cannot be built (AC-13) |
+| `guard-addition-drops-what-it-refuses.md` | 2026-12-30 | `internNextHop`, `internMetric` of `bgp-rib`: a full best-path table keeps a removed route (AC-14) |
 
 ## RFC Documentation (Scope: protocol)
 

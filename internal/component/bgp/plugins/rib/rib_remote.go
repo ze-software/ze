@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/rib/igpcost"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -250,7 +251,7 @@ func (r *RIBManager) reportRemoteMetricFailure(ctx context.Context) {
 // family (SAFI 1), so BGP-LU arbitrates against OSPF, IS-IS, static, connected
 // and BGP unicast in one PathGroup without overwriting BGP unicast
 // (bgpLocRIBInstance) or aggregates (bgpLocRIBInstance + 1).
-const bgpLocRIBInstanceLabeled uint32 = bgpLocRIBInstance + 2
+const bgpLocRIBInstanceLabeled = ribevents.LocRIBInstanceLabeled
 
 // bgpLocRIBTarget returns the Loc-RIB family and instance a BGP family mirrors
 // into. Labeled unicast (SAFI 4) shares the forwarding table with SAFI 1
@@ -258,10 +259,7 @@ const bgpLocRIBInstanceLabeled uint32 = bgpLocRIBInstance + 2
 // arbitration and prospective next-hop checks see one table; every other
 // mirrored family keeps its own family and bgpLocRIBInstance.
 func bgpLocRIBTarget(fam family.Family) (family.Family, uint32) {
-	if fam.SAFI == family.SAFIMPLSLabel {
-		return family.Family{AFI: fam.AFI, SAFI: family.SAFIUnicast}, bgpLocRIBInstanceLabeled
-	}
-	return fam, bgpLocRIBInstance
+	return ribevents.LocRIBTarget(fam)
 }
 
 func (r *RIBManager) removeLocRIB(fam family.Family, prefix netip.Prefix) {

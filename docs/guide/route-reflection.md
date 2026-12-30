@@ -607,4 +607,8 @@ times out, or a refeed or refresh step fails, Ze raises
 `doctor-bgp-next-hop-readvertise` in `ze show doctor`. Some routes advertised to
 that peer can still carry the previous link-local next hop until the next clean
 re-advertisement pass succeeds or the session resets, which clears the warning.
+When the RIB process missed an event, the warning names it and asks for
+`ze request plugin restart <name>`: toward a route-server or route-reflector client
+Ze still sends the learned routes with the new next hop, and only a direct
+announcement can keep the previous one.
 <!-- source: internal/component/bgp/reactor/readvertise_diagnostic.go -- CodeDoctorBGPNextHopReadvertise, registerReadvertiseDiagnostic, raiseReadvertiseWarning, clearReadvertiseWarning -->

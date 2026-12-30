@@ -13,7 +13,8 @@ module ze-graceful-restart {
          per-family long-lived (LLGR) graceful restart.";
 
     revision 2026-12-29 {
-        description "graceful-restart > long-lived > family > max-stale-time: limit the stale time a peer asks for.";
+        description "graceful-restart > long-lived > family > max-stale-time: limit the stale time a peer asks for.
+            graceful-restart > end-of-rib-wait: limit the wait for the End-of-RIB of a peer that is back.";
     }
 
     revision 2026-12-27 {
@@ -150,6 +151,21 @@ module ze-graceful-restart {
                         ze:help "Longest stale time Ze accepts from the peer, in seconds.";
                     }
                 }
+            }
+
+            leaf end-of-rib-wait {
+                type uint16 {
+                    range "1..4095";
+                }
+                units "seconds";
+                default "360";
+                description "How long Ze keeps the stale routes of a peer that is back within its Restart Time and has
+                    not sent its End-of-RIB marker, counted from the return of the session. When the time ends, Ze
+                    removes the routes the peer did not send again, as it does at the End-of-RIB, and logs the peer and
+                    the address families (RFC 4724 Section 4.2). A family in its long-lived period keeps its own timer.
+                    The setting changes nothing Ze sends, and it also applies without short-lived. A change does not
+                    touch a wait that runs: it applies when a session next returns.";
+                ze:help "Longest wait for a returned peer's End-of-RIB, in seconds.";
             }
         }
     }

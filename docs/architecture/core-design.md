@@ -2307,9 +2307,11 @@ such readers until they released `r.mu` before they write ("The refresh commands
 release the reactor lock before they write" below). The list does not depend on
 that: it keeps the subscriber out of the cycle whatever reader is in it. The
 reactor therefore keeps a published peer list,
-`Reactor.peerList`, an atomic pointer to an immutable slice of every peer in
-`r.peers`, configured and dynamic. Every production insert into `r.peers` goes
-through `putPeerLocked` and every delete through `dropPeerLocked`, each called
+`Reactor.peerList`, an atomic pointer to an immutable slice of every peer,
+configured and dynamic, of every network instance. The default instance keeps
+its peers in `r.peers` and a named one in `instanceBGPConfig.peers`. Every
+production insert into such a map goes through `putPeerInInstanceLocked` and
+every delete through `dropPeerInInstanceLocked`, each called
 with `r.mu` held for writing, storing a fresh slice rather than changing the
 old one (`New` stores the empty list). The subscriber loads `publishedPeers`,
 locks each peer's own `p.mu` (`matchFilterDefinitionsChanged`), releases
@@ -2321,7 +2323,7 @@ message id and has sent nothing, so it owes no raise. A peer removed after the
 load is raised to no effect (Design decisions, 2026-11-30).
 `TestPublishedPeerListEqualsPeerMap` compares the list with `r.peers` after
 every mutation path, `TestPeerMapWritesGoThroughThePublishers` refuses a write
-to `r.peers` anywhere else, and `TestFilterDefinitionEventTakesNoReactorLock`
+to the peer map of any instance elsewhere, and `TestFilterDefinitionEventTakesNoReactorLock`
 recreates the cycle and requires the notice to return while a writer waits on
 `r.mu`.
 
@@ -2411,7 +2413,7 @@ the refs stay owed to the repair install the transaction makes next.
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged, matchFilterDefinitionsChanged -->
 <!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, CompleteExportReconcileTx -->
 <!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.peers, Reactor.peerList -->
-<!-- source: internal/component/bgp/reactor/reactor_peer_list.go -- putPeerLocked, dropPeerLocked, publishPeersLocked, publishedPeers -->
+<!-- source: internal/component/bgp/reactor/reactor_peer_list.go -- putPeerInInstanceLocked, dropPeerInInstanceLocked, publishPeersLocked, publishedPeers -->
 <!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish, DefinitionPublisher.Committed, DefinitionTx -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.NamesExternalFilter -->
 
@@ -2651,7 +2653,11 @@ MP_REACH_NLRI, as a `policychain.MatchRoute`: when every prefix shares one
 outcome, the single fast path allocates nothing and drops any denied entries
 (`DropNLRI`); when prefixes diverge onto different attribute deltas,
 `runLibraryChain` partitions and emits one rewritten UPDATE per distinct
-outcome. A statement never judges a prefix the UPDATE withdraws (the body
+outcome. When one prefix gets no verdict, because a filter behind the statement
+failed and has `on-error reject`, the whole UPDATE fails and names that filter,
+whatever the other prefixes got. The same holds for a pass over the rewritten
+groups that a filter behind them cannot judge. A failure denies no route, so on
+export nothing is withdrawn for it. A statement never judges a prefix the UPDATE withdraws (the body
 Withdrawn Routes, MP_UNREACH_NLRI), on the whole-UPDATE run and on the
 per-prefix run alike. The path attributes its rules read "apply to all
 destinations carried in the NLRI field" (RFC 4271 Section 4.3), not to the
@@ -2680,7 +2686,10 @@ of that chain (below). A plugin filter that declares no reads is never sent the
 route: Ze has no field to send it, so such a member fails every route under
 `reject`, whatever on-error it declared (`judgeExternal`, `errExternalNoReads`).
 <!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementPerPrefix, singlePrefixEntry, runStatementMultiPrefix -->
-<!-- source: internal/component/bgp/policychain/statement_group.go -- collectAnnouncedCIDREntries, buildWithdrawalOnlyGroup -->
+<!-- source: internal/component/bgp/policychain/statement_group.go -- RunGrouped, collectAnnouncedCIDREntries, buildWithdrawalOnlyGroup -->
+<!-- source: internal/component/bgp/reactor/filter_library.go -- runPostPassAcrossGroups -->
+<!-- test: internal/component/bgp/policychain/statement_group_failure_test.go TestRunGroupedFailureOutranksEveryOtherAnswer -->
+<!-- test: internal/component/bgp/reactor/group_unanswered_test.go TestUnansweredPrefixWithdrawsNothing, TestUnansweredGroupFailsTheUpdate -->
 <!-- source: internal/component/bgp/reactor/reactor_notify.go -- enqueueFilteredIngress -->
 <!-- test: internal/component/bgp/policychain/statement_withdrawn_test.go TestStatementJudgesNoWithdrawnPrefix, TestRunGroupedAndRunAgreeBesideWithdrawals -->
 
@@ -5170,13 +5179,23 @@ again and relayed in its new state, and a route the peer already holds is not
 sent twice. Any other refusal ends the pass as a failure, and so do the end of
 the destination's session and the deadline.
 
-A retained route opens no election, because an election ranks routes of live
-sessions only. The writer sends the route when no other route holds its
+At a peer without ADD-PATH, a retained route that such a pass offers is decided
+as follows:
+
+| The route | Who decides |
+|-----------|-------------|
+| The process that answers elections (`bgp-rib`) receives its source, and the end of its session was delivered to every plugin | The election, under the same conditions as for a live route: another source holds the prefix, an earlier election or withdrawal is recorded for it, or an election is due. With none of them the route is written at once |
+| The end of its session is still being delivered | The writer: an election passes over the route until then |
+| No process that answers elections receives its source | The writer |
+
+Where the writer decides, it sends the route when no other route holds its
 prefix at the peer, its own earlier withdrawal included. It leaves the route out
-when another source, or a newer session of the same source, holds the prefix or
-when an election for it is already due. A live route offered later in the same
-pass meets the retained one, and the election replaces it.
-<!-- source: internal/component/bgp/reactor/session_ownership.go -- offersRetained, leavesRetained -->
+when another source holds the prefix or when an election for it is already due.
+In every case it leaves the route out when a newer session of the same source
+holds the prefix. A live route offered later in the same pass meets the retained
+one, and the election decides between them.
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- offersRetained, electsRetained, leavesRetained, newerSessionHolds -->
+<!-- test: internal/component/bgp/reactor/policy_reload_election_test.go TestPolicyReloadSendsRetainedRouteThroughElection -->
 <!-- test: internal/component/bgp/reactor/policy_reload_retained_election_test.go TestPolicyReloadRestoresRetainedRouteWithoutElection, TestPolicyReloadRetainedRouteYieldsToLiveSource -->
 
 When several processes replay to one peer, a route counts as replayed only after

@@ -1258,7 +1258,7 @@ func systemLocalInterfaceAddrs() ([]netip.Addr, error) {
 func (r *RIBManager) publishAggregateRoute(agg *synthesizedAggregate, action routeaction.Action) {
 	r.insertLocRIBInstance(agg.Family, agg.Prefix, aggregateDiscardPath(agg.NextHop, agg.MED), nil)
 	entry := aggregateBestChange(agg, action)
-	publishBestChanges([]bestChangeEntry{entry}, agg.Family)
+	r.publishBestChanges([]bestChangeEntry{entry}, agg.Family)
 	r.settleAggregatePeers(agg.Prefix, agg, true)
 	// After the announcements, so a peer that is sent the aggregate goes from the
 	// learned route to it with no withdrawal between.
@@ -1267,7 +1267,7 @@ func (r *RIBManager) publishAggregateRoute(agg *synthesizedAggregate, action rou
 
 // bgpLocRIBInstanceAggregate is the Loc-RIB Instance an aggregate is installed
 // under, beside the learned route for the same prefix (bgpLocRIBInstance).
-const bgpLocRIBInstanceAggregate uint32 = bgpLocRIBInstance + 1
+const bgpLocRIBInstanceAggregate = ribevents.LocRIBInstanceAggregate
 
 // aggregateDiscardPath is the Loc-RIB path of an aggregate, the one construction
 // for the install and for the question whether a contributor survives it.
@@ -1406,7 +1406,7 @@ func (r *RIBManager) withdrawAggregateRoute(agg *synthesizedAggregate) {
 			NextHop:      agg.NextHop,
 			ProtocolType: routeaction.ProtocolIBGP,
 		}
-		publishBestChanges([]bestChangeEntry{entry}, agg.Family)
+		r.publishBestChanges([]bestChangeEntry{entry}, agg.Family)
 		// The learned route of the prefix forwards again, so peers may have it.
 		r.selectedDispatch.setAggregateStanding(advertiseKey{family: agg.Family, prefix: agg.Prefix}, false)
 	}

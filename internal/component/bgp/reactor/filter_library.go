@@ -80,6 +80,9 @@ type libraryIntentContext struct {
 	// refused routes are withdrawn for every source peer (RFC 4271 Section 9)
 	// and retained in a route server's Adj-RIB-In (RFC 7947 Section 2.1).
 	extractDenied bool
+	// allowance bounds what the election or the refresh that offers this route
+	// still waits for filters that do not answer. Nil on every other run.
+	allowance *filterAllowance
 }
 
 // libraryGroupResult is one additional rewritten UPDATE group beyond the
@@ -282,7 +285,7 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 		PriorAccept:   intent.priorAccept,
 		BodyRewritten: intent.chainInput != nil && !bytes.Equal(intent.chainInput, payload)}
 	if api := r.filterAPI(); api != nil {
-		route.Caller = libraryCaller{api: api}
+		route.Caller = libraryCaller{api: api, allowance: intent.allowance}
 	}
 	run.sets.SetRoute(route)
 	defer run.sets.SetRoute(policychain.ExternalRoute{})
@@ -310,6 +313,9 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 			}
 		}
 		logMemberFailures(failures, peer, site)
+		if outcome.Failed {
+			intent.allowance.noteUnanswered(outcome.Member, failures)
+		}
 	}
 	if outcome.Action != policychain.OutcomeAccept {
 		return libraryResult{outcome: outcome}
@@ -438,6 +444,9 @@ func (r *Reactor) materializeGroupedLibraryChain(chain *policychain.Chain, run *
 			}
 		}
 		logMemberFailures(failures, peer, site)
+		if grouped.Outcome.Failed {
+			intent.allowance.noteUnanswered(grouped.Outcome.Member, failures)
+		}
 	}
 	if grouped.Outcome.Action != policychain.OutcomeAccept {
 		return libraryResult{outcome: grouped.Outcome}
@@ -674,6 +683,8 @@ func (r *Reactor) runPostEgressRPKIValidation(library filterapi.LibraryChain, re
 // runPostPassAcrossGroups applies either runFinalJudges (rpki == false) or
 // runPostEgressRPKIValidation (rpki == true) independently to each split group
 // of res, retaining only the groups that pass and preserving all group metadata.
+// A group that a member rejects is left out. A group whose member failed, or whose
+// change cannot be built, fails the whole UPDATE, as in policychain.Chain.RunGrouped.
 func (r *Reactor) runPostPassAcrossGroups(library filterapi.LibraryChain, res libraryResult, input []byte, ctxID bgpctx.ContextID, session *policyview.Session, intent libraryIntentContext, site, peer string, record func(policychain.MemberTrace), rpki bool) libraryResult {
 	all := make([]libraryGroupResult, 0, 1+len(res.extraGroups))
 	all = append(all, libraryGroupResult{
@@ -712,12 +723,15 @@ func (r *Reactor) runPostPassAcrossGroups(library filterapi.LibraryChain, res li
 		} else {
 			checked = r.runFinalJudges(library, single, input, ctxID, session, intent, site, peer, record)
 		}
-		if checked.outcome.Action != policychain.OutcomeAccept {
-			lastNonAccept = checked
-			deniedPrefixes = append(deniedPrefixes, grp.prefixes...)
-			continue
+		// Neither failure denies the group. Left out beside the groups that pass, its
+		// routes would be withdrawn as denied ones (Session.withheldFrom).
+		if checked.outcome.Failed {
+			return checked
 		}
 		if checked.failed {
+			return checked
+		}
+		if checked.outcome.Action != policychain.OutcomeAccept {
 			lastNonAccept = checked
 			deniedPrefixes = append(deniedPrefixes, grp.prefixes...)
 			continue
@@ -984,7 +998,11 @@ func (r *Reactor) buildDeniedAnnouncementPayload(scratch *valueScratch, folded *
 // libraryCaller reaches an external member's plugin through the plugin
 // server's filter transport. A nil transport leaves the route's Caller nil,
 // and the member then fails under its on-error (fail-closed by default).
-type libraryCaller struct{ api filterTransport }
+type libraryCaller struct {
+	api filterTransport
+	// allowance is that of the run (libraryIntentContext.allowance), nil for none.
+	allowance *filterAllowance
+}
 
 func (c libraryCaller) FilterDeclaration(plugin, filter string) (policychain.ExternalDeclaration, bool) {
 	reads, sets, onError, ok := c.api.FilterDeclaration(plugin, filter)
@@ -1010,9 +1028,18 @@ func (c libraryCaller) FilterDeclaration(plugin, filter string) (policychain.Ext
 // Raw replies pass the canonical decoder here, before judgeExternal can make
 // them terminal: a framing or mandatory tunnel failure is that member's
 // failure, and normalization reaches the live body and the display trace.
+//
+// An election or a refresh stops asking once its allowance is spent, whichever
+// filter, route or prefix used it. The member then fails at once under its
+// on-error.
 func (c libraryCaller) CallFilter(plugin string, route *rpc.FilterRoute) (*rpc.FilterUpdateOutput, error) {
+	if c.allowance.exhausted() {
+		return nil, c.allowance.skipped()
+	}
+	started := c.allowance.started()
 	out, err := c.api.CallFilterUpdate(context.Background(), plugin, route)
 	if err != nil {
+		c.allowance.charge(started, err)
 		return out, err
 	}
 	if out != nil {
@@ -1020,6 +1047,7 @@ func (c libraryCaller) CallFilter(plugin string, route *rpc.FilterRoute) (*rpc.F
 			if len(out.Raw) > 0 {
 				override, rawErr := decodeFilterRawOverride(out.Raw)
 				if rawErr != nil {
+					c.allowance.charge(started, rawErr)
 					return nil, rawErr
 				}
 				// Canonical decoding of a nonempty body succeeds only with

@@ -25,10 +25,10 @@ import (
 	"time"
 
 	bfdapi "github.com/ze-software/ze/internal/component/bfd/api"
+	"github.com/ze-software/ze/internal/component/bgp/retainedroutes"
 	"github.com/ze-software/ze/internal/component/bgp/transaction"
 	bgpyang "github.com/ze-software/ze/internal/component/bgp/yang"
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/gtsm"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -36,6 +36,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/busparticipant"
 	"github.com/ze-software/ze/internal/core/bgp/configop"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/capture"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/events"
@@ -101,6 +102,9 @@ func bgpBusSends() []rpc.MessageSendDecl {
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventConnected},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventFSM},
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventSignal},
+		// How long each network instance defers its route selection at this
+		// start. bgp-rib arms its own deferral on it (reactor/deferral_bound.go).
+		{Message: bgpevents.Namespace + ":" + bgpevents.EventDeferralBound},
 		{Message: locatororigin.Namespace + ":" + locatororigin.EventSnapshotRequest},
 	}
 }
@@ -117,6 +121,10 @@ func bgpBusReceives() []rpc.MessageReceiveDecl {
 		// A filter plugin tells the reactor a waiting peer may start
 		// (reactor_filter_events.go).
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventPeerReadinessChanged},
+		// bgp-rib says that it selected its routes again after a restart, so the
+		// routes of the last run may go (retainedroutes.BeforeStart).
+		{Message: ribevents.Namespace + ":" + ribevents.EventFamilySelectionComplete},
+		{Message: ribevents.Namespace + ":" + ribevents.EventSelectionComplete},
 	}
 }
 
@@ -153,7 +161,7 @@ func init() {
 		bgpevents.EventResumed, bgpevents.EventRPKI, bgpevents.EventListenerReady,
 		bgpevents.EventUpdateNotification, bgpevents.EventConnected, bgpevents.EventFSM,
 		bgpevents.EventSignal, bgpevents.SendRaw, bgpevents.EventFilterDefinitionChanged,
-		bgpevents.EventPeerReadinessChanged,
+		bgpevents.EventPeerReadinessChanged, bgpevents.EventDeferralBound,
 	)
 
 	dirTag := events.DirectionTagDef()
@@ -186,6 +194,8 @@ func init() {
 		// Tagless: a filter plugin names refs, not a peer or a direction.
 		bgpevents.EventFilterDefinitionChanged,
 		bgpevents.EventPeerReadinessChanged,
+		// Tagless: one event names every network instance.
+		bgpevents.EventDeferralBound,
 	} {
 		if err := events.RegisterMessage(bgpevents.Namespace, msg); err != nil {
 			panic("BUG: bgp: register message " + msg + ": " + err.Error())
@@ -226,6 +236,7 @@ func init() {
 		StartAfter:         []string{"interface", "firewall"},
 		RoutingDistance:    registry.RoutingDistanceDecl{ResolveKey: resolveBGPDistanceKey},
 		FatalOnConfigError: true,
+		BeforeStart:        retainedroutes.BeforeStart,
 		RunEngine:          runBGPEngine,
 		ConfigureEngineLogger: func(loggerName string) {
 			_ = loggerName // BGP uses its own lazy loggers
@@ -474,6 +485,12 @@ type bgpInstanceRestartMarkerSetter interface {
 	SetInstanceRestartMarker(instance string, until time.Time, forwardingPreserved bool)
 }
 
+// bgpRestartCarrier is satisfied by *reactor.Reactor, which holds what this start
+// of BGP learned from the restart record.
+type bgpRestartCarrier interface {
+	RestartStart() *retainedroutes.Start
+}
+
 // bgpInstanceRemover is satisfied by *reactor.Reactor to tear down a removed
 // named network instance without disturbing any other instance.
 type bgpInstanceRemover interface {
@@ -514,27 +531,6 @@ type pendingInstanceBGP struct {
 	interfaces []string
 	tree       map[string]any
 	removed    bool
-}
-
-// consumeStartupGRMarkers consumes per-table RFC 4724 ZGR3 restart deadlines
-// once from store at startup. Returns an empty map when store is nil or cold.
-func consumeStartupGRMarkers(store storage.Storage, now time.Time) (map[uint32]time.Time, error) {
-	if store == nil {
-		return map[uint32]time.Time{}, nil
-	}
-	owner, err := storage.RestartMarkerFor(store)
-	if err != nil {
-		return nil, err
-	}
-	grant, err := owner.ConsumeRestartMarkerTables(now)
-	if err != nil {
-		return nil, err
-	}
-	if grant.RoutesFailure != nil {
-		slogutil.Logger("bgp.gr").Warn("BGP could not use the file of routes it retains across a restart; the graceful restart continues without it",
-			"code", "doctor-bgp-gr-marker", "error", grant.RoutesFailure, "fix", "ze show errors")
-	}
-	return grant.Deadlines, nil
 }
 
 // collectStartupInstanceTables returns the routing table ID for every named
@@ -581,38 +577,35 @@ func collectStartupInstanceTables(selected map[string]any, sections []sdk.Config
 	return tables
 }
 
-// applyStartupGRMarkers installs per-table ZGR3 restart deadlines and
-// per-instance Forwarding State flags onto handle (RFC 4724 Section 4.1).
-// For named instances, Forwarding State requires both a forwarding plane that
-// preserves routes and iface confirming the VRF device already existed with
-// its configured table at startup (AC-27, AC-50).
-func applyStartupGRMarkers(handle registry.BGPReactorHandle, selected map[string]any, instanceTables map[string]uint32, deadlines map[uint32]time.Time) {
-	if handle == nil {
+// applyStartupGRMarkers judges the retained routes of the named network
+// instances, then installs the restart deadline and the Forwarding State flag of
+// each one onto handle (RFC 4724 Section 4.1). The default instance has its own
+// from the reactor factory. For a named instance, Forwarding State requires both
+// a forwarding plane that preserves routes and iface confirming the VRF device
+// already existed with its configured table at startup (AC-27, AC-50). The
+// retained routes follow the same device, whether or not the instance has a
+// restart window or a bgp block of its own.
+func applyStartupGRMarkers(handle registry.BGPReactorHandle, selected map[string]any, instanceTables map[string]uint32) {
+	carrier, ok := handle.(bgpRestartCarrier)
+	if !ok {
 		return
 	}
+	start := carrier.RestartStart()
+	if start == nil {
+		return
+	}
+	start.JudgeNamedInstances(ni.InstanceForwardingPreserved)
+
+	setter, ok := handle.(bgpInstanceRestartMarkerSetter)
+	if !ok {
+		return
+	}
+	deadlines := start.Deadlines()
 	if len(deadlines) == 0 {
 		return
 	}
 	planePreserved := registry.ForwardingStatePreserved(selected)
-	setter, hasInstanceSetter := handle.(bgpInstanceRestartMarkerSetter)
 	grLog := slogutil.Logger("bgp.gr")
-
-	if expiry, ok := deadlines[ni.DefaultTableID]; ok && !expiry.IsZero() {
-		if hasInstanceSetter {
-			setter.SetInstanceRestartMarker("", expiry, planePreserved)
-		} else {
-			handle.SetRestartUntil(expiry)
-		}
-		grLog.Info("GR restart marker applied",
-			"network-instance", ni.DefaultName,
-			"table", ni.DefaultTableID,
-			"expires", expiry,
-			"forwarding-preserved", planePreserved)
-	}
-
-	if !hasInstanceSetter {
-		return
-	}
 	for _, inst := range slices.Sorted(maps.Keys(instanceTables)) {
 		tableID := instanceTables[inst]
 		expiry, ok := deadlines[tableID]
@@ -715,15 +708,6 @@ func runBGPEngine(conn net.Conn) (result int) {
 			return fmt.Errorf("bgp: select Configure authority: %w", err)
 		}
 		instanceTables := collectStartupInstanceTables(selected, sections)
-		var grDeadlines map[uint32]time.Time
-		if len(instanceTables) > 0 {
-			var grErr error
-			grDeadlines, grErr = consumeStartupGRMarkers(coord.Bootstrap().Store, time.Now())
-			if grErr != nil {
-				slogutil.Logger("bgp.gr").Warn("BGP could not consume per-table graceful restart markers",
-					"code", "doctor-bgp-gr-marker", "error", grErr, "fix", "ze show errors")
-			}
-		}
 		createdReactor, err := factoryFn(coord, selected)
 		if err != nil {
 			return fmt.Errorf("bgp: create reactor: %w", err)
@@ -784,7 +768,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 		maps.Copy(activeInstances, startupInstances)
 		activeTreeMu.Unlock()
 
-		applyStartupGRMarkers(bgpReactor, selected, instanceTables, grDeadlines)
+		applyStartupGRMarkers(bgpReactor, selected, instanceTables)
 
 		// Wire reactor to hub-owned infrastructure.
 		bgpMu.Lock()

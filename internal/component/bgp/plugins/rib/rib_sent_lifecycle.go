@@ -87,6 +87,24 @@ func sentReceivedOwner(fam family.Family, key ribOutKey, entry *ribOutEntry) (re
 	return receivedOwner{key: key, message: entry.SourceMessageID, addPath: entry.SourceAddPath}, true
 }
 
+// selectedWorkerOwnsSentLocked reports whether the selected worker of the
+// destination sent this copy and still serves its Session. Every caller publishes
+// the new selection after it removed the received path, and that worker then
+// replaces or withdraws the route. A second withdrawal from here would start an
+// election at a destination that needs none, and the engine resets the
+// destination's session when no election can run. The row stays until the sent
+// event of the worker's write. Caller MUST hold peerMu.
+func (r *RIBManager) selectedWorkerOwnsSentLocked(destination uint64, entry *ribOutEntry) bool {
+	if !entry.Selected {
+		return false
+	}
+	address, known := r.peerAddressLocked(destination)
+	if !known {
+		return false
+	}
+	return r.selectedDispatch.serves(destination, selectedDestinationID{peer: address, session: entry.DestinationSession})
+}
+
 // withdrawRemovedSentLocked withdraws only the received owners this operation
 // removed. A fresh received revision can precede both forwarding and sent
 // projection; absence of an old revision alone is not a purge instruction.
@@ -107,6 +125,9 @@ func (r *RIBManager) withdrawRemovedSentLocked(source uint64, removed removedRec
 					return false, false
 				}
 				if _, gone := owners[owner]; !gone {
+					return false, false
+				}
+				if r.selectedWorkerOwnsSentLocked(destination, entry) {
 					return false, false
 				}
 				writes = append(writes, r.sentRemoval(destination, fam, key, entry))
@@ -131,6 +152,9 @@ func (r *RIBManager) pruneSentSourceLocked(source uint64, keep []family.Family) 
 		return !slices.Contains(keep, fam)
 	}, func(destination uint64, fam family.Family, key ribOutKey, entry *ribOutEntry) (bool, bool) {
 		if entry.SourceOwner != source {
+			return false, false
+		}
+		if r.selectedWorkerOwnsSentLocked(destination, entry) {
 			return false, false
 		}
 		writes = append(writes, r.sentRemoval(destination, fam, key, entry))
@@ -347,8 +371,14 @@ func sentLifecycleMeta(write sentLifecycleWrite) map[string]any {
 // emitted no removal for this destination, because the entry was not yet
 // projected. The entry is then removed here, in the same peerMu section that
 // stored it, and the removal the purge would have emitted is queued for the
-// recovery-removal dispatcher, never sent on the event path. Caller MUST hold
-// peerMu.
+// recovery-removal dispatcher, never sent on the event path.
+//
+// A survivor whose long-lived period started in the same window gets the same
+// removal: the copy was judged as a route the destination may hold unmarked, and
+// the start of the period changed only the copies it found. The removal starts an
+// election, which offers the route again at its level. Caller MUST hold peerMu.
+//
+// RFC 9494 Section 4.3: "The route SHOULD NOT be advertised to any neighbor from which the Long-Lived Graceful Restart Capability has not been received."
 func (r *RIBManager) projectRecoveryWriteLocked(destination uint64, fam family.Family, key ribOutKey) {
 	entry, stored := r.ribOut.Get(destination, fam, key)
 	if !stored {
@@ -365,10 +395,56 @@ func (r *RIBManager) projectRecoveryWriteLocked(destination uint64, fam family.F
 			"destination", destination, "family", fam, "source", entry.SourcePeer, issuequeue.Outcome(reportErr))
 		return
 	}
-	if !gone {
+	if gone {
+		r.removeProjectedLocked(destination, fam, key, entry)
 		return
 	}
-	r.removeProjectedLocked(destination, fam, key, entry)
+	if r.recoveryCandidateCrossed(fam, key, entry) {
+		r.removeProjectedLocked(destination, fam, key, entry)
+	}
+}
+
+// recoveryCandidateCrossed reports whether the received path sent was built from
+// is long-lived stale now, while sent was judged below that level. A path the
+// source has replaced since answers false, as in recoveryCandidateGone: the new
+// revision reaches the destination by itself. Caller holds peerMu.
+func (r *RIBManager) recoveryCandidateCrossed(fam family.Family, key ribOutKey, sent ribOutEntry) bool {
+	if sent.StaleLevel >= storage.DepreferenceThreshold {
+		return false
+	}
+	received := r.bgpPeers[sent.SourceOwner]
+	// refuse-by-default: guards projectRecoveryWriteLocked -- a source with no received routes was answered as gone before this question
+	if received == nil {
+		return false
+	}
+	var inline [4]storage.PrefixPath
+	paths, addPath, _ := sentSourcePaths(received, fam, key, &sent, inline[:0])
+	crossed := false
+	for i := range paths {
+		path := &paths[i]
+		if addPath == sent.SourceAddPath && path.PathID == sent.SourcePath && path.Entry.MsgID == sent.SourceMessageID {
+			level := storage.AdvertisedStaleLevel(path.Entry.StaleLevel, path.Entry.ReceivedLLGRStale)
+			crossed = level >= storage.DepreferenceThreshold
+		}
+		path.Release()
+	}
+	return crossed
+}
+
+// recoveryWriteLevel is the stale level the election offered the route of a
+// recovery write at, zero for a fresh route. The reactor hands the level to the
+// export chain in the route metadata, and the sent event carries it back: as the
+// uint8 bgp-rib answered in-process, as a float64 in a JSON event.
+func recoveryWriteLevel(meta map[string]any) uint8 {
+	switch level := meta[metaKeyStale].(type) {
+	case uint8:
+		return level
+	case float64:
+		if level > 0 && level <= 255 {
+			return uint8(level)
+		}
+	}
+	return storage.StaleLevelFresh
 }
 
 // projectForwardedWriteLocked is R-12 for a forwarded write. A lifecycle
@@ -388,6 +464,9 @@ func (r *RIBManager) projectForwardedWriteLocked(destination uint64, fam family.
 		return
 	}
 	if !r.forwardedSourceGone(fam, key, entry) {
+		return
+	}
+	if r.selectedWorkerOwnsSentLocked(destination, &entry) {
 		return
 	}
 	r.removeProjectedLocked(destination, fam, key, entry)

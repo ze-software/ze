@@ -203,10 +203,14 @@ type adjOutAnnouncer struct {
 // departed is the newest session a DEPARTURE covers, zero when none did: only
 // a departure says a path is gone, so only it lets a write withdraw one. A
 // survivor that could not be written says only that it cannot be sent.
+// receipt names the ended session an election excluded, zero for a departure's
+// exclusion. The close of that receipt lifts the election's part
+// (adjOutOwed.liftElection), and a round excludes one receipt at most once.
 type adjOutExclusion struct {
 	source     uint64 // original Peer owner, never address identity
 	generation uint64
 	departed   uint64
+	receipt    uint64
 }
 
 // adjOutOwed is one key whose decision belongs to the destination's recovery
@@ -321,6 +325,7 @@ func (o *adjOutOwed) exclude(exclusion adjOutExclusion) {
 		}
 		existing.generation = max(existing.generation, exclusion.generation)
 		existing.departed = max(existing.departed, exclusion.departed)
+		existing.receipt = max(existing.receipt, exclusion.receipt)
 		return
 	}
 	o.excluded = append(o.excluded, exclusion)
@@ -365,7 +370,8 @@ func (o *adjOutOwed) noteAnnouncer(owner adjOutPath, mover bool) {
 	}
 	for i := range o.announcers {
 		if o.announcers[i].source == owner.source {
-			o.announcers[i].generation = owner.generation
+			// A policy reload can offer a route of an older session, which ended.
+			o.announcers[i].generation = max(o.announcers[i].generation, owner.generation)
 			return
 		}
 	}

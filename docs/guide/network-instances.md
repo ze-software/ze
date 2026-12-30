@@ -211,7 +211,8 @@ and referenced by name.
   auto-loads `connected` without a separate `connected` block. Commits that delete a bound
   local address are refused naming the instance and peer, while runtime address loss holds
   only that instance's peer dormant. Planned restarts store per-table deadlines in the `ZGR3`
-  restart marker so each instance advertises its own Restart and Forwarding State bits.
+  restart marker so each instance advertises its own Forwarding State bits. The Restart
+  State bit is one fact of the router: every peer of every instance gets it after a restart.
 - **Default-only refusals:** Inside an instance `bgp` block, Ze refuses non-unicast families (`l2vpn/evpn`, `ipv4/mpls-vpn`, `ipv6/mpls-vpn`, FlowSpec, and others). It also refuses default-only plugins (`bmp`, `ls-export`, `epe`, `healthcheck`, `watchdog`), router-global `as-notation`, and unpinned external plugins. Each refusal names the exact `delete` command that fixes the configuration. Backbone `ipv4/mpls-vpn` and `ipv6/mpls-vpn` sessions run in `default` and connect to instances through [L3VPN PE configuration](#l3vpn-pe-in-a-network-instance).
 <!-- source: internal/component/bgp/config/instance_validate.go -- validateInstanceBGPBlocks, checkInstanceBGPFamilies, checkInstanceBGPPlugins -->
 <!-- source: internal/component/bgp/config/local_address_removed.go -- verifyLocalAddressKept -->

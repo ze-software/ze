@@ -37,13 +37,125 @@ absent = `default`): `BestChangeBatch`, `ReplayPage`, `ReplaySource`,
 `ValidationRoute` (updating `validationRouteJSON`, `JSONSizeBound` for a
 15-byte max label, and refusing >15-byte labels on marshal/unmarshal),
 `RecoveryRequest` (`AppendRecoveryArgs`/`ParseRecoveryArgs`), `FlowSpecChange`,
-`SelectionDeferredEvent`, and `SelectionCompleteEvent`. The payloads that are events
+`SelectionDeferredEvent`, `SelectionCompleteEvent`, and
+`FamilySelectionCompleteEvent`. The payloads that are events
 also state it through `events.InstancePayload`, which keeps an event from an endpoint
 pinned to another instance, for a `bgp-rib` inside the daemon and a forked one alike
 (`docs/architecture/api/process-protocol.md`, "VRF-pinned external endpoints").
 Selection deferral
 tracking is keyed per network instance (`NoteSelectionDeferredInInstance`,
 `ClearSelectionDeferredInInstance`, `ActiveSelectionDeferralInInstance`).
+
+The Loc-RIB path instances of BGP (best path, aggregate, labeled unicast, VPN
+import) are declared once, in `ribevents`, because the daemon reads them too: its
+start hook puts retained routes back under them. `LocRIBReleaseTargets` answers
+which of them the end of one BGP family settles.
+`bgp-rib/family-selection-complete` carries that end.
+<!-- source: internal/core/bgp/ribevents/loc_rib_target.go -- LocRIBTarget, LocRIBReleaseTargets -->
+<!-- test: internal/core/bgp/ribevents/loc_rib_target_test.go TestLocRIBReleaseTargets -->
+
+#### No election in a deferred family
+
+RFC 4724 Section 4.1 makes a restarting router wait before it selects routes.
+Each `RIBManager` holds its own families (`selectionDeferral`), and `electRoute`,
+the one function every election goes through, refuses to elect in a held family.
+So no caller can forget the question. An UPDATE, a route imported from another
+instance, a change of the default table and a change of a next-hop cost all elect
+nothing there. The refusal marks the family. Its release then elects every prefix
+of the peers, and every prefix imported by an import rule or by a route target
+(`reselectDeferredFamily`).
+
+A new wait starts with one event, `bgp:deferral-bound`, and with nothing else
+(`deferSelection`). The reactor sends it once for each start of BGP, before its
+first peer starts, with the bound of every network instance. `bgp-rib` does not read
+`max-delay`, so a reload that adds or changes it arms nothing. Without the event
+`bgp-rib` defers nothing.
+
+From its own configuration `bgp-rib` takes the static peers to wait for. It leaves
+out a peer that the configuration keeps down: one with `shutdown` on itself or on
+its group, and one that a plugin holds down (`configjson.PeerHolds`). The reactor
+runs no session with either.
+
+A reload changes a running hold in two ways:
+
+| The reload | The hold |
+|------------|----------|
+| Removes a peer, or shuts it down | Stops waiting for it, once the daemon accepts the reload (`config-complete`). When no peer of the start is left, the hold ends. A peer that the reload replaces is still awaited. A peer that it adds never is |
+| Removes a named instance, changes its table, or binds it again | The RIB stops, and `bgp-rib` keeps the end time of the hold and the peers of the start under the instance name (`interruptHold`). When the instance is back, or the reload is undone, the new RIB goes on with the rest of that hold (`resumeHold`). Each peer owes a new End-of-RIB, because its session ended |
+
+The reload that ends a wait elects nothing in its `config-complete` callback. The
+daemon waits for that callback, and every participant of the reload shares one time
+limit, so a large table would make the commit fail. The callback decides the release
+(`keepExpected`). A goroutine then reselects the families and announces them
+(`settleOwed`), as the timer does at the bound. A release that was decided is not
+taken back. When a second reload brings the peer back before the goroutine ran, a
+released family stays released, and the peer is awaited for the other families only.
+When BGP starts again in between, the old release still reselects its families,
+under the hold of the new start, and announces nothing. A RIB that stops drops a
+release that did not start, and waits for one that runs (`selectionDeferral.stop`).
+
+A peer that a reload replaces always ends its old session here first. The reactor
+waits until `bgp-rib` took the `down` of the removed peer before it adds the new one
+(`completeRemovals`), so the End-of-RIB of the old session counts no more when
+`config-complete` arrives.
+
+The old session can still deliver its last UPDATEs, and a second `down`, after the
+new peer negotiated (`Peer.sessionDown`). The hold therefore keeps the `peer-owner`
+of the session that negotiated last, and ignores an End-of-RIB, a `down` or a
+negotiated event of a replaced peer. The structured and the text events both carry
+it. An End-of-RIB that names no owner does not count for a session that named one,
+so the wait then ends at the bound. The owner names the peer and not the connection.
+That is enough: a peer runs one session after the other, and announces the end of
+each before the next one starts.
+
+The wait never becomes longer than the bound of the start. An instance that this
+start of BGP did not know selects at once. So does one whose hold had ended before
+it was removed, and one that comes back with none of the peers of the start. The
+next start of BGP forgets every interrupted hold. Removing the `bgp` block of the
+default instance ends its hold.
+<!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- electRoute -->
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral, handleDeferralBound, deferSelection, reselectDeferredFamily, armSelectionDeferral, resetSelectionDeferral, keepExpected, settleOwed, interruptHold, resumeHold, settleHolds, configuredPeers -->
+<!-- source: internal/component/bgp/plugins/rib/rib_vrf_runtime.go -- retireManager, handleConfigComplete -->
+<!-- source: internal/component/bgp/plugins/rib/config_tx.go -- peersHeldByPlugins -->
+<!-- source: internal/component/bgp/reactor/peer_removal.go -- completeRemovals -->
+<!-- source: internal/component/bgp/reactor/peer_session_end.go -- Peer.sessionDown -->
+<!-- test: internal/component/bgp/plugins/rib/selection_owner_test.go TestHoldIgnoresEventsOfReplacedPeer -->
+<!-- test: internal/component/bgp/plugins/rib/selection_reload_test.go TestReloadDropsRemovedPeerFromDeferral, TestSecondReloadBeforeReleaseRuns, TestReleaseOfAnEarlierStartStillReselects, TestStopEndsTheReleaseOfAReload, TestInstanceAddedAgainDefersForWhatIsLeft, TestNewInstanceDefersNothing, TestNeighborKeptDownIsNotAwaited -->
+<!-- test: internal/component/bgp/plugins/rib/selection_completion_test.go TestNoElectionWhileFamilyIsDeferred, TestSelectionDeferralArmsAgainWhenBGPReturns -->
+<!-- test: internal/component/bgp/plugins/rib/selection_bound_test.go TestSelectionDeferralArmsOnDefaultBound, TestReloadArmsNoSelectionDeferral, TestSelectionDeferredCarriesReleaseMargin, TestZeroBoundInstanceCompletesItself -->
+
+#### When a family and an instance are complete
+
+`bgp-rib` announces `family-selection-complete` for each family, one with no route
+included, and then `selection-complete` for the network instance. Each follows
+the reselection and its publication into the Loc-RIB, so a subscriber can remove
+what is still marked stale.
+
+An instance is *fed* by another when its import rules or its import route targets
+take routes from it. One rule holds for all of them (`selectionCompletion`):
+
+| Event | Sent when |
+|-------|-----------|
+| `selection-deferred` | An instance waits, for itself or for one that feeds it. It carries the longest bound of all instances, because a fed instance can wait as long as its feeder, plus 30 seconds (`ribevents.SelectionReleaseMargin`). `bgp-rib` releases at the bound, so its own report comes before a reader gives up |
+| `family-selection-complete` | The instance, and each one that feeds the family, released it |
+| `selection-complete` | Neither the instance nor one that feeds it defers any family |
+
+An instance that defers nothing counts as having released every family. When
+nothing that defers feeds it, it is complete at once, with no `selection-deferred`
+before. An instance with no `bgp` block is one of these. When no instance defers,
+nothing is announced.
+
+Without the wait for the feeders, the daemon would remove the retained routes an
+instance imported, and the feeder would bring them back later. The rule reads the
+release of a feeder and not its announcement, so two instances that feed each
+other both complete. Import route targets feed `ipv4/unicast` and `ipv6/unicast`
+from the VPN family of the default instance, and from an instance of this router
+that exports one of the targets. An import rule passes on the routes that its source
+took by route target, so the feeders of those routes feed the importing instance
+too. No other import reaches a third instance.
+<!-- source: internal/component/bgp/plugins/rib/selection_completion.go -- selectionCompletion, plan, announceLocked, selectionFeeds -->
+<!-- source: internal/component/bgp/plugins/rib/rib_vrf_runtime.go -- installConfig -->
+<!-- test: internal/component/bgp/plugins/rib/selection_completion_test.go TestSelectionDeferralEmitsFamilyCompleteBeforeAllComplete, TestSelectionCompleteWaitsForEveryRunningReselection, TestFedInstanceCompletesAfterItsFeeders, TestInstanceThatWaitsForNothingCompletesAtOnce -->
 
 In `ze-rib.yang`, the existing `grouping rib-settings` is reused to augment
 `/network/instance/*/bgp` (and its `group`, `peer`, and `group/peer` scopes)
@@ -274,6 +386,16 @@ admitted received candidates before applying destination export policy. A
 manual forwarding winner cannot suppress a change in that learned selection.
 Both selections share one retained candidate snapshot; no historical route
 store is added.
+
+In a VRF, a static or connected route that an import rule or a route target
+brought in can win the forwarding in the same way. The best record of the prefix
+then names no neighbor. An operation that takes a neighbor's routes away
+therefore elects each of its prefixes again while the instance holds an injected
+or imported route (`forwardingCanHideLearnedLocked`). Without this, the other
+neighbors would keep the route.
+<!-- source: internal/component/bgp/plugins/rib/rib_source_keys.go -- captureScopedSourceKeysLocked, forwardingCanHideLearnedLocked, reconcileSourceKeys -->
+<!-- test: internal/component/bgp/plugins/rib/rib_operator_removal_settlement_test.go TestImportedWinnerDoesNotHideLearnedRemoval, TestSourceKeyReconciliationNamesItsInstance -->
+
 GR and LLGR retention explicitly retain the matching leases before permitting
 the candidates to survive physical DOWN. Passive storage can keep an untrusted
 receipt without a lease; that receipt alone never authorizes dissemination.
@@ -301,7 +423,7 @@ read them to invalidate and restore a source in place.
 <!-- source: internal/component/bgp/plugins/rib/rib_recovery.go -- recoveryCandidateWithLabels -->
 <!-- source: internal/component/bgp/plugins/rib/rib_flowspec_validation.go -- flowSpecPath -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- RawRoute, replayStoredRoute -->
-<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- groupKey, replayRoutesWithCursor, resendRoutesWithCursor -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- groupKey, replayRoutesWithCursor, resendGroupsWithCursor -->
 
 ### Bounded selected output
 
@@ -499,6 +621,18 @@ the neighbor's other refreshes and routes.
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- refreshStep, dropUnnegotiatedRefresh -->
 <!-- test: internal/component/bgp/plugins/rib/rib_refresh_unnegotiated_family_test.go TestLocalRefreshGoesOnPastFamilyNeighborDidNotNegotiate -->
 
+A refresh whose step fails is tried again each second, and it holds back the
+ordinary batches of its neighbor. Two examples are an export filter that does not
+answer, and a BoRR that Ze may not send before its End-of-RIB. The withdrawals do
+not wait: after each failed step the worker sends one ordinary batch of the
+pending keys that have no route any more (`withdrawBesideRefresh`). RFC 7313
+Section 4 lets a changed route entry leave during a refresh. The refresh reads the
+current selection for each of its batches, so it does not announce such a key
+again. A replacement route still waits for the refresh. A source cleanup still
+waits for the whole refresh, because the refresh can hold routes of that source.
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- withdrawBesideRefresh -->
+<!-- test: internal/component/bgp/plugins/rib/rib_selected_refresh_withdrawal_test.go TestWithdrawalLeavesBesideFailingRefresh -->
+
 Two kinds of caller join a destination, and they read a retired one differently.
 A refresh asked that destination for output, so `barrierDestinations` reports it
 refused, also when the Session's DOWN removed the worker before the caller woke.
@@ -573,6 +707,16 @@ one pointer per unjoined worker; a retry prunes only workers whose done channel
 has closed, never a worker merely replaced by a new Session. These obligations
 end with the source lease and add no source or destination history. Unrelated
 source releases continue independently. Lease and dispatcher mutexes never nest.
+
+The operator commands `release-routes`, `delete-with-community` and
+`retain-routes` with a family list do the same as `purge-stale`. They answer done
+once the neighbors with a selected worker were sent the withdrawals or the
+replacements. If that cannot be confirmed within 30 seconds, the answer is an
+error that says a neighbor can still hold a route. The routes stay removed.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- retainRoutes, releaseRetainedRoutes -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands_community.go -- deleteWithCommunityCommand -->
+<!-- test: internal/component/bgp/plugins/rib/rib_operator_removal_settlement_test.go TestOperatorRemovalAnswersAfterItsWithdrawal -->
+
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- requestRefresh, refreshStep, replayLegacyRefresh, currentRefreshSession, rememberRefreshSession -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_barrier.go -- sourceDestinations, sourceReleaseReady -->
 <!-- source: internal/component/bgp/plugins/rib/rib_source_lease.go -- holdSourceOutput, settleReceipts -->
@@ -793,9 +937,11 @@ until restoration (`W -> S2`), source withdrawal or replacement (including a
 remove/re-add with identical bytes), GR expiry, purge, or destination session
 retirement; any of those cancels an in-flight `T`, joins any concurrent commit
 (retiring a winning `S2` by exact owner), drops matching pending entries, and
-releases all pool references back to baseline. Physical GR cleanup retains its
-captured owner, destination session, and original sent receipt for its held
-withdrawals.
+releases all pool references back to baseline. An entry holds no certificate when
+the withdrawal was written by a replay without a transaction, such as the plain
+commands of `clear bgp rib out`. Only a fresh offer (`renew`) can restore it.
+Physical GR cleanup retains its captured owner, destination session, and original
+sent receipt for its held withdrawals.
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- pendingDesiredEntry, replayPendingStore, storePendingDesiredLocked -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- replayInFlightStage, handleReplayTransitionSentLocked, cancelAndJoinRetiredStages -->
 
@@ -1019,13 +1165,20 @@ YANG RPC):
   extra provenance fields (the reactor reads provenance from the live `adjOut`
   owner matched by `sent-owner-message`), and returns the `{resent, refused,
   peers}` summary map.
+- A group longer than 4000 bytes is several commands. When the engine holds a
+  route of one command back (`failure-cause` 4 or 5), the later commands of the
+  group still go, and no doctor issue is raised. The drain does not offer that
+  route again: the election that owes it, the newer write that overtook it, or
+  the replacement of a route whose source ended passes the same session writer,
+  which adds what the drain scope asks for. A group with such a route counts in
+  neither `resent` nor `refused`, although its other routes may have left.
 <!-- source: internal/component/bgp/drainverdict/verdict.go -- Epoch, Scope, Judge -->
 <!-- source: internal/component/bgp/drainverdict/rewrite.go -- Growth, Rewrite, RewriteAttrs, WithholdReplay -->
-<!-- source: internal/component/bgp/plugins/rib/rib_drain.go -- drainReplayCommand, drainReplayWalk, collectGroupedRibOutRoutesForDrainLocked, drainReplayRequestMeta -->
+<!-- source: internal/component/bgp/plugins/rib/rib_drain.go -- drainReplayCommand, drainReplayWalk, collectGroupedRibOutRoutesForDrainLocked, drainReplayRequestMeta, offerGroupCommands, updateHeldRoute -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- RIBManager.handleSent, commandDecls -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- drain-replay -->
 <!-- source: internal/component/bgp/plugins/rib/rib_structured.go -- RIBManager.handleSentStructured -->
-<!-- test: internal/component/bgp/plugins/rib/rib_drain_test.go -- TestRIBDrainReplayCommand, TestRIBDrainWalkIncludesIneligible, TestRIBOutInternsUndrainedAttrs -->
+<!-- test: internal/component/bgp/plugins/rib/rib_drain_test.go -- TestRIBDrainReplayCommand, TestRIBDrainWalkIncludesIneligible, TestRIBOutInternsUndrainedAttrs, TestRIBDrainGoesOnPastHeldBackRoute, TestRIBDrainRefusalAfterHeldBackRoute -->
 
 ### Committed export-policy local Adj-RIB-Out reconciliation
 
@@ -1052,12 +1205,16 @@ in `commandDecls()`, no YANG RPC):
   (`SentOwnerMessageMeta`, `replay: true`, `pre-policy-*`) plus
   `bgptypes.ReconcileMeta` (`reconcile: true`), and returns
   `{"replayed": N, "refused": R, "skipped_unrecorded": M}`.
+- Goes on with the next command of a group when the engine holds a route of one
+  command back, as the drain does. The election or the newer write that settles
+  the route applies the export policy itself. A group with such a route counts in
+  neither `replayed` nor `refused`, and raises no doctor issue.
 <!-- source: internal/core/bgp/ribevents/replay.go -- ReconcileExportLocalCommand -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/yang/ze-rib-cmd.yang -- reconcile-export-local -->
 <!-- source: internal/component/bgp/types/types.go -- ReconcileMeta, NLRIBatch -->
 <!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- DispatchNLRIGroups, reconcileFromMeta -->
 <!-- source: internal/component/bgp/plugins/rib/rib_reconcile_local.go -- reconcileExportLocalCommand, collectReconcileExportLocalLocked, resendReconcileLocalGroups -->
-<!-- test: internal/component/bgp/plugins/rib/rib_reconcile_local_test.go -- TestReconcileExportLocalReplaysOnlyNonSelectedLocal -->
+<!-- test: internal/component/bgp/plugins/rib/rib_reconcile_local_test.go -- TestReconcileExportLocalReplaysOnlyNonSelectedLocal, TestReconcileExportLocalGoesOnPastHeldBackRoute -->
 <!-- test: internal/component/bgp/plugins/cmd/update/update_text_test.go -- TestUpdateTextReconcileMeta -->
 
 ### Condition-flip direct-row refeed and settled selected family refresh
@@ -1078,7 +1235,7 @@ output authority). On DirectBridge, `handleSentStructured` reads `ConfigStatic`,
   direct rows alongside config-static rows (including an ADD-PATH direct path
   beside a selected path of the same prefix). `pendingDesiredEntry` and
   `replayInFlightStage` carry `selected` and `nextHopSelf`, and
-  `collectPendingDesiredLocked`, `configuredPendingFamiliesLocked`, and
+  `collectConfiguredPendingLocked`, `configuredPendingFamiliesLocked`, and
   `replayConfiguredSent` use `configuredRefreshEligible()` (`(configStatic || !selected) && localOrigin`)
   while keeping `replayTransitionRequest.configuredKey` strictly
   `ConfigStatic && LocalOrigin` so direct rows never invoke static/default
@@ -1100,8 +1257,17 @@ output authority). On DirectBridge, `handleSentStructured` reads `ConfigStatic`,
   `bgp.FormatAnnounceCommand` emits `nhop set self` on `update hex`; explicit
   global otherwise), and rebuilds each row via one bound Expected write that
   carries `sent-owner-message` and no `replay` marker, with no BoRR, EoRR, or
-  EoR markers. Warnings or writer errors report the row as not rebuilt with an
-  operator error.
+  EoR markers. When the engine leaves a row alone (`failure-cause` 4 or 5), the
+  command goes on with the next row, and `rebuilt` does not count that one: the
+  election that owes the key, or the newer write that overtook the row, sends the
+  current next hop. A write from before the change would carry the old one. So the
+  reactor waits, before it sends the command, until `bgp-rib` applied the sent
+  event of every earlier write. Any other failure answers an operator error.
+  When `bgp-rib` failed an event since it started, the reactor sends the command
+  all the same. Toward a client of `bgp-rs` or `bgp-rr` the pass then goes on with
+  the learned routes, and ends with a warning that asks for a restart of `bgp-rib`,
+  because a direct row whose sent event was lost can keep the old next hop. Toward
+  an ordinary destination the pass stops there, with the warning.
 - **Hidden `request bgp rib refresh-selected`:** hidden by `ze:hidden` on its
   node in `ze-rib-cmd.yang`, declared with `Shape: shapeMap`
   (`ribevents.RefreshSelectedCommand`), taking the same
@@ -1118,10 +1284,14 @@ output authority). On DirectBridge, `handleSentStructured` reads `ConfigStatic`,
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- parseBoundFamilyCommand, refeedLocalCommand, refreshSelectedCommand, refreshSelected -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- collectDirectRefeedRowsLocked, refeedLocal, refeedLocalRow -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- errReplayReceiptOvertaken, executeReplayTransition, replayInFlightStage -->
-<!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- pendingDesiredEntry, configuredRefreshEligible, collectPendingDesiredLocked, configuredPendingFamiliesLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- pendingDesiredEntry, configuredRefreshEligible, collectConfiguredPendingLocked, collectWithdrawnRoutesLocked, configuredPendingFamiliesLocked -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go -- configuredForSession, replayConfiguredSent -->
 <!-- source: internal/component/bgp/format.go -- FormatAnnounceCommand -->
+<!-- source: internal/component/bgp/reactor/reactor_readvertise.go -- runRefeedLocalIfAvailable -->
 <!-- test: internal/component/bgp/plugins/rib/rib_refeed_local_test.go -- TestRIBRefeedLocalNextHopSelfAndExplicit -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refeed_held_back_test.go -- TestRefeedLocalGoesOnPastHeldBackRow -->
+<!-- test: internal/component/bgp/reactor/reactor_readvertise_refeed_test.go -- TestRefeedLocalKnowsEveryEarlierWrite, TestReadvertiseGoesOnAfterFailedEventOfRIB -->
+<!-- test: internal/component/bgp/plugins/rib/rib_route_left_alone_test.go TestRefeedLocalPassesOverRouteLeftAlone -->
 <!-- test: internal/component/bgp/plugins/rib/rib_refresh_selected_test.go -- TestRIBRefreshSelectedCommand -->
 
 ### Source-DOWN replacement and sent ordering
@@ -1174,9 +1344,18 @@ still current, or newer than the bound, so a source that re-announced the key
 and then restarted under graceful restart stays electable and its retained
 route is not skipped (`adjOutOwed.electableExcluded`). There is no mode field; the two triggers differ
 only in data. The RIB skips every candidate of an excluded source, the
-destination's own candidates and those of down peers, without deleting any
-received state from a possibly reconnected session. Election needs no sent
-entry for the key.
+destination's own candidates and those of a down peer whose routes are not
+retained, without deleting any received state from a possibly reconnected
+session. Election needs no sent entry for the key.
+
+A down peer whose routes graceful restart retains takes part
+(`recoveryEligibleLocked`, `retainedPeers`). `compareBeforeMED` ranks its routes
+with the others. In the Restart Time they rank by their attributes alone,
+because RFC 4724 Section 4.2 forbids telling stale routes apart. Once they are
+long-lived stale (stale level 2 and above) they rank after every other route
+(RFC 9494 Section 4.4).
+<!-- source: internal/component/bgp/plugins/rib/rib_recovery.go -- recoveryEligibleLocked -->
+<!-- test: internal/component/bgp/plugins/rib/rfc4724_election_retained_test.go -- TestRFC4724ElectionRanksRetainedRoute -->
 
 This is a forwarded-wire replacement query over received state, not an offer
 to install a route in Ze's forwarding Loc-RIB. Its private gather admission
@@ -1269,6 +1448,16 @@ lookup, so its path was applied before the write and its absence can only
 mean removal. An entry without its candidate's provenance (source, owner,
 received message) is stored as before and logged.
 
+The long-lived period of the survivor's source can start in the same window. The
+copy was then judged as a route that any neighbor may hold unmarked, and
+`mark-stale` changed only the copies it found. The sent event also carries the
+stale level the election offered the route at, and the projection records it on
+the copy. A copy below level 2 whose received path, in the same revision, is at
+level 2 or above gets the removal that a purged route gets. That removal starts
+an election, which offers the route again at its level.
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_lifecycle.go -- recoveryCandidateCrossed, recoveryWriteLevel -->
+<!-- test: internal/component/bgp/plugins/rib/rib_recovery_crossing_test.go TestElectionCrossingLongLivedStart -->
+
 A forwarded write meets the same window from the other side. Commands and
 events reach bgp-rib on different goroutines, so a lifecycle removal of A's
 retained path (purge-stale, release-routes, restart-time expiry, a community
@@ -1352,13 +1541,35 @@ newer revision. A survivor whose live source accepted more UPDATEs
 since the round's cut is still written: an UPDATE of the key itself reaches the
 destination's writer as a mover or as a later write, so a busy source never
 postpones the decision. A survivor whose source session changed owes only its own key again,
-with that source excluded. A survivor whose source has no Established session
-to send it from (a source graceful restart holds, or one going away) cannot be
-written. Where the destination already holds that source's path, whatever its
-revision, the key is held and nothing is written: the newer revision waits for
-the source's next session to announce it, and the source's own departure or
-the RIB's stale purge withdraws the path if the source does not return. An
-ADD-PATH key, owed per prefix, never holds this way. Otherwise the key is
+with that source excluded.
+
+A survivor whose source session has ended is judged by that session's receipt
+(`sourceReceiptStore.electionSource`):
+
+| The session's end | What the round does |
+|-------------------|---------------------|
+| Every process handled it, and the electing process holds a retained lease | The route is written with the facts of the session that received it, under one write token for that session. The forward rail and the export policy take it as they take a live route (`forwardOriginalCurrent`), which gives no right to write it. `recoveryAdmission.admit` takes the token under the destination's `writeMu`, and `fwdPool.releaseRecoveryItems` gives it back when the round ends. A round that waits in the queue holds none, so a purge waits only for a write that has started |
+| It was delivered, and the route cannot be sent: nothing is retained, the retention ended, the peer was removed, its import policy was replaced, or a process refused, failed or timed out on the event | The round passes over the route and tries the next one of the same answer. Nobody is excluded. At a client with a PATHS-LIMIT the answer can lack the next route, so the round excludes that session once and asks again (`excludeEnded`) |
+| It is still being delivered, so nobody knows whether the routes are retained | The election does not wait. It decides without that source and notes the client and the prefix on the receipt (`sourceReceiptStore.note`) |
+
+The lease alone is not enough for the first row. `bgp-gr` retains the routes
+first and marks them after, so an election in between could send a long-lived
+stale route without its mark. The receipt closes after both. The record that
+every process handled the end travels in the engine, in the `down` event's
+`plugin.PeerInfo.PeerDownReceipt`. `deliverPeerState` calls it, and no plugin
+sees it.
+
+The close of the receipt owes each noted prefix again, once, and lifts the
+exclusion that the election made for that session. An exclusion that a departure
+made stays. The notes are dropped when no process answers elections and when the
+daemon stops. The test of the receipt, the note and the exclusion are one step
+under the lock that the close takes (`recoveryAdmission.settle`), so a round that
+finds the receipt closed leaves the prefix owed for the next one.
+
+While the end is still being delivered, a destination that already holds that
+source's path, whatever its revision, keeps it: nothing is written, nobody is
+excluded, and the prefix is noted. An ADD-PATH key, owed per prefix, never holds
+this way. Otherwise the key is
 owed again with the source excluded over every session the round's source
 snapshot knew: the survivor was judged sessionless against that snapshot, so
 the exclusion's bound is the newest generation issued when the snapshot was
@@ -1369,7 +1580,14 @@ it: every session a receipt names is at or below the bound, and a session it
 does not name that started after the snapshot is above it. A session the source starts after the snapshot, even during the RIB
 lookup, and even one that announces the key and then ends under graceful
 restart before the next round, lifts it (`recoveryAdmission.unsendableSurvivor`). Siblings do not invalidate one another, and
-unrelated output to the destination never cancels a decision. Item release
+unrelated output to the destination never cancels a decision.
+<!-- source: internal/component/bgp/reactor/source_receipt_election.go -- electionSource, beginElection, note, oweNoted -->
+<!-- source: internal/component/bgp/reactor/relay_recovery.go -- takeToken, covers, excludes, notePassed, excludeEnded -->
+<!-- source: internal/component/bgp/reactor/relay_bound.go -- forwardOriginalCurrent -->
+<!-- source: internal/component/bgp/server/events.go -- deliverPeerState -->
+<!-- test: internal/component/bgp/reactor/election_retained_test.go -- TestElectionSendsRetainedWinnerUnderLease, TestElectionDoesNotWaitForRetentionDecision, TestFailedDownDeliveryKeepsSourceOutOfElections -->
+
+Item release
 answers one completion after releasing all child resources, including
 cancellation and pool shutdown, and a canceled or unrun admission leaves its
 keys owed. A read-buffer shortage while staging defers the unstaged keys to a
@@ -2769,12 +2987,21 @@ live forward preceded authorization.
 ### Who Reads a Best-Path Change
 
 `publishBestChanges` (`rib_bestchange.go`) turns a best-path change into an
-event, and it has two readers. It emits the batch on `(bgp-rib, best-change)`,
-which `system-rib` takes for FIB arbitration. It also calls
+event, and sends it two ways. It emits the batch on `(bgp-rib, best-change)`,
+which BMP Loc-RIB monitoring and flow export read. It also calls
 `redistribute.EmitBestChange`, which converts the same batch into a
-`redistevents.RouteChangeBatch` under the `bgp` protocol id.
+`redistevents.RouteChangeBatch` under the `bgp` protocol id. `system-rib` reads
+neither: it takes the routes for the FIB from the changes of the Loc-RIB.
 
-It is not the only caller of `EmitBestChange`. `replayRedistribute`
+It is a method of `RIBManager`, and the batch names the network instance and the
+table of that manager. Every election publishes through the manager that ran it, so
+a reader can tell a change in a VRF from a change in the default instance.
+<!-- source: internal/component/bgp/plugins/bmp/bmp_locrib.go -- handleBestChange -->
+<!-- source: internal/plugins/flowexport/enrichbgp.go -- applyBatch -->
+<!-- source: internal/component/sysrib/route_view_worker_local.go -- newRouteViewLocalCapture -->
+<!-- test: internal/component/bgp/plugins/rib/rib_publish_instance_test.go TestSourcePolicyChangeNamesItsInstance, TestRefreshSweepNamesItsInstance, TestAggregateNamesItsInstance, TestStaleCommandsNameTheirInstance -->
+
+`publishBestChanges` is not the only caller of `EmitBestChange`. `replayRedistribute`
 (`rib_bestchange.go`) answers a consumer that registered late: it walks the
 whole best-path table with `collectBestPaths` and emits directly, carrying the
 request's `ReplayID` so the orchestrator routes the answer to that one consumer.
@@ -3691,7 +3918,12 @@ deadline it removes the expired input of every retained connection and
 arms the next timer before waiting for withdrawals to complete. A per-family
 `purge-stale` also removes that family from `familyExpiry`, recomputes
 `ExpiresAt`, and re-arms the cycle timer. A family still in conventional GR
-keeps its own Restart Time plus five seconds.
+keeps its own Restart Time plus five seconds until the session is back. At the
+return the GR plugin sends `mark-stale` again for each such family, with
+`end-of-rib-wait` as the time. From then on the family keeps its stale routes for
+that time plus five seconds, counted from the return. The mark reaches only routes
+of the original connection, so a route the peer sent again stays fresh, and
+`stale-at` keeps the time of the loss.
 
 `request bgp rib attach-community` and `request bgp rib source attach-community`
 attach a community to stale routes and to their sent copies, and skip fresh
@@ -3728,6 +3960,15 @@ including when the peer held zero routes at DOWN.
 The safety timer also clears the cycle five seconds after its last deadline if
 no release arrived. The RIB discards the cycle when the peer goes down without
 retention.
+
+The commands do not go through the RIB's event queue. `retain-routes`, `purge-stale`,
+`release-routes` and `delete-with-community` of `request bgp rib source` declare
+`after-queued-events`, so the engine sends them once the RIB has handled the UPDATEs
+queued before them. `mark-stale` and `attach-community` remove nothing and do not wait.
+The RIB's own timers, the reactor's `purge-retained` and the operator commands do not
+wait either, so they can still overtake a queued UPDATE.
+<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- sourceCommandDecls -->
+<!-- source: internal/component/plugin/dispatch/command.go -- routeToProcessWithEvents -->
 
 `peerGRState.source` says who opened a cycle, and so which purge ends it:
 
@@ -5154,7 +5395,7 @@ the engine would refuse it for want of a live source. A peer with no captured
 Session keeps the unbound form.
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_destination.go -- replayDestination, replayDestinationLocked, sendReplay -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- replayLegacyRefresh -->
-<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- resendRoutesWithCursor -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- resendGroupsWithCursor -->
 
 The engine refuses a BoRR that comes before the End-of-RIB of its family
 (`rpc.ErrEndOfRIBNotSent`). On that refusal the legacy ROUTE-REFRESH replay,
@@ -5176,7 +5417,89 @@ new BoRR and sends the whole answer, with or without the event. A peer may
 receive a BoRR at any time (RFC 7313 Section 4). Every entry goes with its
 session. `clear bgp rib out-excluding-owner` fails such a family at once and
 keeps nothing.
-<!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- postponedRefresh, postponeRefresh, markEndOfRIBApplied, attemptPostponedRefresh, settlePostponedRefresh -->
+
+The peer removes at the EoRR every route it was not sent again, so these three
+refreshes send it only when each route was sent, withdrawn or settled
+(`finishRefresh`). What an offer that failed does to its family:
+
+| Why the route did not leave | The other routes | The family |
+|-----------------------------|------------------|------------|
+| An election owes it, a newer write overtook it, or its source can no longer send it | Sent | Kept |
+| Its source sent it again during the offer, so the RIB cancelled that offer | Sent | Kept. The new route is offered |
+| Its export filter gave no answer, and has `on-error reject` | Sent | Failed, with no EoRR and nothing kept, also when another route is owed |
+| Its recorded export input or its key cannot be read | Sent | Failed. The peer holds the route, so an EoRR would remove it |
+| Any other refusal of the engine | A ROUTE-REFRESH stops where the engine has replay transactions. The two commands go on | Failed, with the engine's reason |
+| Policy withdrew it earlier, and it is refused now for any reason but the next two rows | Sent | Goes on. The route is settled |
+| The answer to its offer was lost each time | As for any other refusal. No further route that policy withdrew is offered | Failed |
+| The session ended | Not sent | Ended |
+
+*A marker that does not leave.* When the BoRR is refused for another reason than the
+End-of-RIB, an ended session or a running owner-excluded command, no route and no
+EoRR follows, and the family fails. A refused EoRR fails the family too. The same
+holds for `clear bgp rib out-excluding-owner`. Its error says what the peer was left
+with: after a refused BoRR the peer was sent nothing and keeps its routes
+(`errBoRRNotSent`). A neighbor without Enhanced Route Refresh is owed no marker, so
+the engine does not ask whether that neighbor's bus filter takes `bgp:refresh`, and
+its refresh goes on (`SendBoundRefreshInInstance`). When the answer to the BoRR was
+lost, the BoRR can have left
+(`errBoRRUnanswered`). It then marked the routes that another refresh of the family
+sent before it. So that other refresh sends no EoRR and starts again as a whole,
+whichever of the four refreshes lost the answer. The one that lost it fails.
+
+*The routes are read after the BoRR was accepted* (`resendFamilyBracketed`,
+`answerRefresh`, `resendExcludedFamily`). The BoRR marked every route sent before
+it. A route missing from an earlier read would be removed at the EoRR.
+
+*A route that policy withdrew earlier* is offered after the others, by a
+ROUTE-REFRESH, both commands and `clear bgp rib out-excluding-owner`, because policy
+can permit it again (`offerPending`). A peer or a family that holds only such routes
+gets its markers too. The peer was sent the withdrawal, so no BoRR marked the route
+and no EoRR can remove it. That is why a refusal settles it, a filter without an
+answer included. Ze logs the first reason of each refresh and the number of routes
+under `doctor-bgp-selected-output`. A route that only waits for an election is not
+logged. The entry stays, and the next refresh offers it again. `resent` counts a
+route that the peer holds again. One that stays withdrawn is in neither count.
+
+*The typed causes* `failure-cause` 4 (`rpc.ErrRouteUnsettled`) and 5
+(`rpc.ErrRouteSourceEnded`) say that the engine left an offered route alone. In a
+refresh they end the transaction of that key at once, because the kept family offers
+it again. A replay outside a refresh keeps its eight tries for cause 4.
+
+*A kept family* is the same entry as above, now with the prefixes it owes
+(`refreshOffers`). The worker offers them again every second between the same
+markers, each with the row of that moment. A prefix with no row is settled,
+because the peer was sent its withdrawal. One EoRR leaves when none is left. No
+event handler and no command waits: an election round waits until `bgp-rib`
+applied its queued events. A new request for the family starts the whole answer
+again with a new BoRR. Ze logs a kept family at Info, and again when the reason for
+the wait changes.
+
+*A failed family* is an error of `clear bgp rib out`, once every destination was
+served, and the result `failed` of the peer-group replay. A ROUTE-REFRESH and a
+kept family have nobody to tell, so Ze logs it under
+`doctor-bgp-selected-output`. The route is not offered again until the next
+refresh.
+
+*A filter that hangs is waited for once* in the refresh of one family. After an
+answer with `filter-timed-out`, or an answer lost after the 10 seconds of its
+request, every later offer of that family carries the metadata
+`skip-plugin-filters`. A kept family takes that along. Another family and the next
+refresh start without it. A lost answer makes `bgp-rib` offer the route again: once
+more after each lost answer on plain commands, and up to eight times in all with
+replay transactions.
+
+*One pair of markers at a time.* Each BoRR that was accepted, or whose answer was
+lost, counts a generation of its family and session (`refreshBracket`), and only the
+refresh that sent the last BoRR sends an EoRR. While `clear bgp rib out-excluding-owner` runs, a family whose
+BoRR it sent is held: a refresh that arrives is kept, and a kept one starts again
+as a whole after the command.
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_offers.go -- refreshOffers, finishRefresh, resumeRefresh, refreshBracket, openRefresh, openExcludedRefresh, offerPending, offerWithdrawnRoutes -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- outboundResend, resendFamilyBracketed -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_offers_test.go TestRefreshKeepsRouteTheEngineHoldsBack, TestRefreshReadsItsRoutesAfterTheBoRR, TestRefreshFailsForRowItCannotRead -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_withdrawn_test.go TestRefreshOffersRouteThatPolicyWithdrew, TestRefreshSettlesRouteThatPolicyWithdrew, TestRefreshWaitsForRouteReplacedDuringItsOffer -->
+<!-- test: internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go TestRefreshFailsWhenMarkerDoesNotLeave, TestOwnerExcludedResendSaysWhatFailedMarkerLeft, TestRefreshStartsAgainAfterBoRRWithoutAnswer, TestRefreshStartsAgainAfterOverlappingBoRRWithoutAnswer -->
+<!-- test: internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go TestRefreshEndWaitsForOwedPrefix, TestRefreshWithoutFilterAnswerSendsNoEoRR -->
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- postponedRefresh, postponeUnfinished, markEndOfRIBApplied, attemptPostponedRefresh, settlePostponedRefresh -->
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- beginRefresh, answerRefresh -->
 <!-- source: internal/core/bgp/ribevents/postponed_refresh.go -- PostponedRefresh, RefreshPostponement -->
 <!-- test: internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go TestPostponedRefreshWithoutTheSentEvent -->
@@ -5239,6 +5562,16 @@ skips. Ready, held and UNKNOWN batches remain. There is no completed-source
 ledger or separate retry worker; pruning takes only the existing lease mutex,
 after releasing the batch mutex, and performs no engine I/O.
 
+A SENT row that the selected worker of its destination wrote is no auxiliary
+output while that worker serves the Session (`selectedWorkerOwnsSentLocked`). No
+lifecycle removal withdraws such a row. The removal publishes the new selection,
+and the worker replaces or withdraws the route. The row goes with the sent event
+of that write. A second withdrawal would start an election at a neighbor that
+needs none, and after one failed event of `bgp-rib` no election can run, so Ze
+would reset that neighbor's session at an End-of-RIB.
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_lifecycle.go -- selectedWorkerOwnsSentLocked -->
+<!-- test: internal/component/bgp/plugins/rib/rib_source_selected_row_test.go TestSourceRemovalLeavesSelectedRowToItsWorker -->
+
 A positive original constrained SDK answer follows the engine's synchronous
 bound-maintenance path. Zero withdrawals or a missing answer is not proof.
 A known local NotDispatched or validated joined failure can retry the original
@@ -5246,7 +5579,18 @@ target. UNKNOWN retains the original request and deadline, refuses cleanup and
 blocks blind retry: another target's DOWN, current absence, cancellation ACK or
 a later call's NotDispatched cannot settle an earlier original writer.
 
-<!-- source: internal/component/bgp/plugins/rib/rib_source_sent_output.go -- ribSourceSentOutput -->
+A neighbor that was sent the route can be down when the cleanup runs, because its
+DOWN keeps its SENT rows, or it can leave meanwhile. The engine then refuses the
+withdrawal with `failure-cause` 1, and that settles it: the withdrawal is bound to
+the Session that was sent the route, and the neighbor loses the route with that
+Session. The cleanup goes on and releases the source lease. It cannot wait for the
+DOWN of a neighbor that leaves, because `bgp-gr` gets each DOWN before `bgp-rib` and
+can be waiting for this same cleanup. The same refusal without the cause stays
+UNKNOWN. This is wider than what a selected destination accepts
+(`selectedDestination.sessionEnded`), whose worker has other requests that the
+engine can refuse with the same cause on a live Session.
+
+<!-- source: internal/component/bgp/plugins/rib/rib_source_sent_output.go -- ribSourceSentOutput, joinPhysicalSentAttempt -->
 <!-- test: internal/component/bgp/plugins/rib/rib_source_auxiliary_test.go TestGRSourceAuxiliaryOutputOwnsOriginalLease -->
 <!-- test: internal/component/bgp/plugins/rib/rib_source_auxiliary_pruning_test.go TestGRSourceAuxiliaryDebtPrunesOnlyCompletedBatches -->
 
@@ -5263,23 +5607,38 @@ bound to its captured owner and session through bound Begin, route, and End
 requests; a replaced destination cannot lend its successor to the rest of that
 bracket. A full current-policy run consumes the original export input, while an
 opted-only stale run consumes the sent attributes; a policy denial is scoped to
-the held sent receipt. A previously policy-withdrawn auxiliary route has no
-SENT bytes and is included in the captured family only while its source lease
-and authenticated denial token W remain current (still excluding the named
-source owner). Full policy can restore it on that same session; continued
+the held sent receipt. The command captures only the destinations and their
+families first. It reads the routes of a family once that family's BoRR left. A
+previously policy-withdrawn auxiliary route has no SENT bytes and is included only
+while its source still offers it (still excluding the named source owner). Full policy can restore it on that same session; continued
 denial sends no further withdrawal, and source or destination retirement
 removes it. An unchanged authenticated output cut permits a conditional
 restore; a cut gap refuses the old proof and requires a fresh current-owner
-offer (`renew`). Continued churn beyond the admission cap, an overtaken held row that does not
-settle within the command's 30 s budget, or an unknown outcome withholds End
-(RFC 7313 Section 4: no EoRR). When a held row's replay is overtaken —
-`errReplayReceiptOvertaken` after `sendReplayAck` on `ReplayPhaseCancelled` on
-the transactional path (`resendExcludedGroupTransactional`), or a warning on
-`UpdateRouteOutput` on the non-transactional fallback (`resendExcludedGroupLegacy`)
-— the resend waits 1 s (`ownerExcludedRetryDelay`), re-checks
-`currentRefreshSession`, re-reads the current SENT row(s) under `peerMu`, and
-retries inside the same open bracket (skipping any row withdrawn meanwhile). No
-same-session replay emits an initial readiness report. On success the command
+offer (`renew`).
+
+The destination holds every SENT row, so a row that was not sent again withholds
+End (RFC 7313 Section 4: no EoRR). What the command does with such a row first:
+
+| Why the row did not leave | With replay transactions (`resendExcludedGroupTransactional`) | On plain commands (`resendExcludedGroupLegacy`) |
+|---------------------------|------------------------------|-------------------|
+| Its source sent the route again during the offer (`errReplayReceiptOvertaken`) | Offered again after 1 s | Answered as `failure-cause` 4 |
+| `failure-cause` 4, or with transactions an export policy or output cut that changed | Offered again at once, eight tries in all, then again after 1 s | Offered again after 1 s |
+| `failure-cause` 5 | Offered again after 1 s | Offered again after 1 s |
+| Any other refusal, or a lost answer | The family fails. A lost answer has eight tries first | The family fails |
+| Its sent attributes or its export input cannot be read | The family fails | The family fails |
+
+Before each offer that follows the 1 s wait (`ownerExcludedRetryDelay`), the
+command checks `currentRefreshSession` and reads the SENT row again under `peerMu`,
+between the same markers. A row withdrawn meanwhile is settled. A row that is still
+not sent when the command's 30 s budget ends fails the family.
+
+A route that policy withdrew earlier is offered after the SENT rows. It withholds End
+only when the answer to its offer was lost, the session ended, or the 30 s ended. Any
+other refusal settles it, because the destination does not hold the route and no EoRR
+can remove it (`offerPending`). Ze logs the number of those routes and the first
+reason once for each family under `doctor-bgp-selected-output`.
+
+No same-session replay emits an initial readiness report. On success the command
 reports refreshed and refused destination counts. A destination that negotiated
 none of the families is in neither count, and the command does not wait for it
 beyond the engine's answer. When any destination fails
@@ -5292,7 +5651,10 @@ live failures, or `ze show bgp peer | limit ip <address>` when every failed sess
 ended); another destination's success does not clear it. A destination whose
 replay settles an engine refusal with `failure-cause` 1 counts as refused at
 once, never as refreshed.
-<!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, capture, selected, resend, resendExcludedSent, buildFailureError -->
+<!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, capture, selected, resend, resendExcludedSent, resendExcludedFamily, resendExcludedKeyTransactional, resendExcludedGroupLegacy, buildFailureError -->
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_offers.go -- offerPending, offerWithdrawnRoutes, logStillWithdrawn -->
+<!-- test: internal/component/bgp/plugins/rib/rib_refresh_withdrawn_test.go TestOwnerExcludedResendReadsItsRoutesAfterTheBoRR, TestRefreshOffersRouteThatPolicyWithdrew, TestRefreshSettlesRouteThatPolicyWithdrew, TestRefreshFailsWhenOfferOfWithdrawnRouteIsLost -->
+<!-- test: internal/component/bgp/plugins/rib/rib_route_left_alone_test.go TestOwnerExcludedResendRetriesRouteLeftAlone, TestOwnerExcludedTransactionWaitsForRouteLeftAlone -->
 
 ### L3VPN PE Control Plane
 

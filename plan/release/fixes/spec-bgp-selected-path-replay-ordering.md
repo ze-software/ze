@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-19 |
+| Updated | 2026-12-30 |
 
 Split out of `spec-rfc7947-adj-rib-in-accepts-filtered-updates`
 on 2026-11-22 (owner approval) so RFC 7947 Section 2.1 pre-policy Adj-RIB-In
@@ -78,6 +78,16 @@ inventory of `bgp-rib` still have to take the revision of the new source
 UPDATE, and today only a write and its sent event move them. The tickets of
 this spec concern the same slot, so the two are designed together. AC-8 states
 the result, and its tests are named by that design.
+
+**One slow export filter holds every forward (added 2026-12-30).**
+`aigp.dispatch` is held while export filters run, so one client's slow filter
+delays the cached forwards, elections, selected routes and AIGP replays of all
+sources. AC-9 states the result. Step 5 of the Transformation Path keeps
+`aigp.dispatch` and also says that no lock is held across export IPC. Today
+both cannot be true, so the design has to reconcile them. When receive
+validation is on, or the UPDATE carries FlowSpec, `forwardUpdateValidated` also
+holds the source's `validationForwardMu` across the same filters. The design
+also names the tests of AC-9.
 
 ## Required Reading
 
@@ -333,6 +343,7 @@ the result, and its tests are named by that design.
 | AC-6 | Caller cancels context / hits deadline, source or destination peer retires/reconnects, receive store disconnects/reconnects or is `r.terminal != nil`, or same calling process submits a 2nd concurrent cold query | The engine returns explicit `canceled` or `refused` outcome (busy refusal for a 2nd concurrent query), performs zero late writes to `adjOut` or the wire, and unregisters only the exact ticket identity so zero stale tickets remain and any successor ticket for the same key is undisturbed | A valid earlier active ticket survives a rejected 2nd concurrent busy request from the same process, and a newly registered successor ticket survives stale cleanup of an older ticket |
 | AC-7 | The same single-path replay ordering, drain, delayed answer, cancellation, and busy-refusal scenarios run over both DirectBridge (internal plugin) and forked subprocess TLS RPC | Both transports execute the single `replayPathRequest` evaluator and produce identical `ReplayPathOutput` outcomes (`applied`, `superseded`, `refused`, `canceled`), wire output, and `adjOut` state | None: transport-specific behavioral divergence is forbidden |
 | AC-8 | A source sends a new UPDATE for a route the destination holds, and after export policy its bytes equal those last written | The slot and the sent inventory of `bgp-rib` name the new source UPDATE, so the source's later withdrawal reaches the destination, and a delayed replay of the earlier UPDATE answers `superseded`. Nothing is written to the destination | An UPDATE whose bytes after export differ is written once. A route refresh writes the route again, because the peer asked for it |
+| AC-9 | A client's export filter keeps its answer | Forwards from another source to another client are sent before the answer comes. A client whose own election is waiting at that moment, and whose session ends, connects again before the answer comes | What the held filter judges waits: the routes offered to that client. The forwards of the same source that follow a held one can wait too, because the order of one source is kept |
 
 ## End-to-End User Stories
 
@@ -521,7 +532,7 @@ none
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-1..AC-8 has a concrete implementation at file:line and a non-vacuous test |
+| Completeness | Every AC-1..AC-9 has a concrete implementation at file:line and a non-vacuous test |
 | Feature completeness | All 4 user stories execute end-to-end across DirectBridge and forked RPC with no broken link |
 | Correctness | Lock order strictly preserved (`aigp.dispatch` before `validationForwardMu`; `writeMu` before `adjOut.mu`; no locks held across `receiveCut().wait`, `drainReceiveStore`, or `ForwardToPlugin`); `acceptedReceive` always precedes source-ticket invalidation; sticky destination invalidation catches `absent → announce → withdraw → absent` ABA |
 | Naming | YANG/JSON fields kebab-case (`destination-owner`, `destination-session`, `source-owner`, `source-connection-id`, `path-id`, `deadline-ms`, `completed`, `outcome`, `reason`); explicit outcomes `applied`/`superseded`/`refused`/`canceled` |
@@ -567,6 +578,7 @@ none
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `guard-added-to-one-half-of-a-pair.md` | 2026-12-18 | `adjOutWrite.holdsReceived` compares within one received UPDATE only |
+| `lock-held-across-a-join.md` | 2026-12-30 | `aigp.dispatch` held while export filters run |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
@@ -608,7 +620,7 @@ none
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-8 all demonstrated
+- [ ] AC-1..AC-9 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: the scoped package tests (`./le test unit pkg path ...`), `./le test functional plugin`, `./le plugin boundary check`, `./le plugin declarations check`, `./le arch tier check`, and `./le doc check all`

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -44,6 +45,14 @@ func (r *RIBManager) settlePurgedSource(active []*selectedDestination, receipts 
 	ctx, cancel := context.WithTimeout(parent, rpc.CancellableRequestTimeout)
 	defer cancel()
 	return r.settleSourceOutput(ctx, active, receipts, release)
+}
+
+// removalUnsettled is the refusal of an operator command that removed received
+// routes and could not confirm that their withdrawals left. The routes are gone
+// from the RIB, so running the command again withdraws nothing more.
+func removalUnsettled(cause error) error {
+	return opererr.Wrap(cause, "The routes were removed, but a neighbor can still hold one of them",
+		"A neighbor refused its withdrawal, or the withdrawal has not left yet", fixShowRIBStatus)
 }
 
 // beginDownSourceHold captures affected ordinary selected-output destinations

@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC4724-4.2-13",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/gr/rfc4724_end_of_rib_wait_test.go::TestEndOfRIBWaitEndsStaleRoutesAfterReturn",
+    "unit-sha": "05bffd33b4ac4640",
+    "claim-sha": "ad7cbcd89e89b238",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go::startEndOfRIBWait",
+    "producer-sha": "421f93f23516924e",
+    "break": "line 175: \"returnedAt.Add(length)\" -\u003e \"returnedAt.Add(length/2)\""
+  },
+  {
+    "rid": "RFC4724-4.2-13",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/gr/rfc4724_end_of_rib_wait_test.go::TestEndOfRIBWaitEndsStaleRoutesAfterReturn",
+    "unit-sha": "05bffd33b4ac4640",
+    "claim-sha": "fbd3a689971255a2",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go::awaitedLocked",
+    "producer-sha": "9266ce1a3af04a9f",
+    "break": "line 227: \"; longLived {\" -\u003e \"; longLived \u0026\u0026 false {\""
+  }
+]

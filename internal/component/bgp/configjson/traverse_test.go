@@ -198,6 +198,23 @@ func TestPeerRemoteIP(t *testing.T) {
 	assert.Equal(t, "", PeerRemoteIP(nil, nil))
 }
 
+// TestPeerShutdown verifies who the shutdown container holds down.
+//
+// VALIDATES: the container on the peer or on its group holds the peer, with a
+// message or without one, as the resolved peer of the reactor has it.
+// PREVENTS: a plugin that waits for a neighbor that opens no session.
+func TestPeerShutdown(t *testing.T) {
+	bare := map[string]any{"shutdown": map[string]any{}}
+	message := map[string]any{"shutdown": map[string]any{"message": "maintenance"}}
+
+	assert.True(t, PeerShutdown(bare, nil))
+	assert.True(t, PeerShutdown(message, nil))
+	assert.True(t, PeerShutdown(nil, bare), "a peer with no field of its own takes the container of its group")
+	assert.True(t, PeerShutdown(map[string]any{"description": "p"}, message))
+	assert.False(t, PeerShutdown(map[string]any{"description": "p"}, map[string]any{}))
+	assert.False(t, PeerShutdown(nil, nil))
+}
+
 // TestGetCapability_Present verifies capability extraction from session config.
 //
 // VALIDATES: GetCapability navigates session.capability correctly.

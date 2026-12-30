@@ -224,7 +224,10 @@ func (c *Chain) RunGrouped(view *policyview.View, sets *RunSets, record func(Mem
 	var withdrawIndices []int
 	var lastRejectOutcome Outcome
 	var lastWithdrawOutcome Outcome
-	anyFailed := false
+	// failedOutcome is the first prefix that no filter judged. It fails the whole
+	// UPDATE, whatever the other prefixes got: a clean reject would deny a route
+	// that nothing denied.
+	var failedOutcome Outcome
 
 	for idx, entry := range entries {
 		out, entrySets, rawAbort := c.evalSinglePrefixChain(view, sets, entry, display, memberTraces)
@@ -244,9 +247,9 @@ func (c *Chain) RunGrouped(view *policyview.View, sets *RunSets, record func(Mem
 			return GroupedOutcome{Outcome: out}, true
 		}
 		if out.Failed {
-			anyFailed = true
-			lastRejectOutcome = out
-			deniedIndices = append(deniedIndices, idx)
+			if !failedOutcome.Failed {
+				failedOutcome = out
+			}
 			continue
 		}
 		if out.Action == OutcomeWithdraw {
@@ -286,8 +289,8 @@ func (c *Chain) RunGrouped(view *policyview.View, sets *RunSets, record func(Mem
 	}
 	c.reportGroupedStatements(view, sets)
 
-	if anyFailed {
-		return GroupedOutcome{Outcome: lastRejectOutcome}, true
+	if failedOutcome.Failed {
+		return GroupedOutcome{Outcome: failedOutcome}, true
 	}
 	if len(withdrawIndices) > 0 && len(groups) == 0 {
 		return GroupedOutcome{Outcome: lastWithdrawOutcome}, true

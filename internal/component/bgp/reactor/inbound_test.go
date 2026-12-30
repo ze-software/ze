@@ -95,6 +95,29 @@ func TestInboundNotifyWakesBackoff(t *testing.T) {
 	}
 }
 
+// TestInboundWakeupLeavesWithItsConnection takes a stored connection and looks
+// for the wakeup it raised.
+//
+// VALIDATES: a taken connection leaves no wakeup, and the next one raises its own.
+// PREVENTS: a peer that skips its backoff once a connection from the slot failed.
+// MUTATION: takeInboundConnection leaves inboundNotify as it is.
+func TestInboundWakeupLeavesWithItsConnection(t *testing.T) {
+	settings := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, 65002, 0x01020304)
+	settings.Connection = ConnectionPassive
+	peer := NewPeer(settings)
+	for range 2 {
+		client, server := net.Pipe()
+		t.Cleanup(func() {
+			_ = client.Close()
+			_ = server.Close()
+		})
+		peer.setInboundConnection(server)
+		require.Len(t, peer.inboundNotify, 1, "a stored connection wakes the run loop")
+		require.Equal(t, server, inboundConn(peer.takeInboundConnection()))
+		require.Empty(t, peer.inboundNotify, "the wakeup outlived its connection")
+	}
+}
+
 // TestInboundNotifyIdempotent verifies that multiple setInboundConnection calls
 // do not block when the channel already has a pending signal.
 //

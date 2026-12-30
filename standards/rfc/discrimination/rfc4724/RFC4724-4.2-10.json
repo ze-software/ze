@@ -20,5 +20,16 @@
     "producer": "internal/component/bgp/plugins/rib/storage/familyrib.go::FamilyRIB.Insert",
     "producer-sha": "4585e64a2d69fb70",
     "break": "body of FamilyRIB.Insert replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4724-4.2-10",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_purge_queued_update_test.go::TestEndOfRIBPurgeKeepsAQueuedResentRoute",
+    "unit-sha": "51ce40728e49c006",
+    "claim-sha": "097522d555e7c85a",
+    "route": "mutant",
+    "producer": "internal/component/plugin/dispatch/command.go::routeToProcessWithEvents",
+    "producer-sha": "044ccb2abe9982f4",
+    "break": "line 2940: \"if cmd.AfterQueuedEvents {\" -\u003e \"if false {\""
   }
 ]

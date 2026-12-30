@@ -558,6 +558,7 @@ needs: the module carries the help and the arguments.
 | `Completable` | bool | No | Whether the command supports tab completion |
 | `Failures` | []CommandFailureDecl | No | Operational failures with a message, an optional explanation and a fix |
 | `Timeout` | int | No | Time to wait for the answer in seconds, from 1 to 3600. Omit it or set it to zero for the 30-second default |
+| `AfterQueuedEvents` | bool | No | Whether the command runs after the events that already wait for your plugin. The wait counts toward `Timeout`. Omit it for a command that can overtake them. Wire key `after-queued-events` |
 | `Shape` | string | No | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `Columns` | []string | No | The answer's keys, in the order a person reads them. Needs a `Shape` that has rows |
 | `AddressFields` | []string | No | The keys whose value holds an IP address or a prefix. Needs a `Shape` |

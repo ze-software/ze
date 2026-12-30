@@ -10,7 +10,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// errRelayOriginalSource refuses provenance that names no source session, or
+// contradicts the one it names. No later offer of the same route repairs it.
 var errRelayOriginalSource = errors.New("stored relay original source is missing or inconsistent; reconcile its original received snapshot")
+
+// errRelaySourceReleased refuses a route whose source session ended with no process
+// retaining it. bgp-rs reads the text up to the colon (isDepartedSourceRelayError).
+var errRelaySourceReleased = routeSourceEnded("stored relay original source is missing or inconsistent: its session ended and no process retains it; reconcile its original received snapshot")
 
 // originalRelaySource does not acquire a lease or make a GR decision. Recorded
 // rows resolve only their original Session. The all-zero operator variant is
@@ -56,7 +62,10 @@ func (a *reactorAPIAdapter) originalRelayFactsInInstance(instance string, addres
 	}
 	source := sourceReceipts.recoverySource(route.SourceReceipt, route.SourceOwner)
 	if !source.ok {
-		return relaySource{}, errRelayOriginalSource
+		if _, err := sourceReceipts.originalPeer(route.SourceReceipt); err != nil {
+			return relaySource{}, errRelaySourceReleased
+		}
+		return relaySource{}, errRelayOriginalSource // Another peer owns the session.
 	}
 	if source.info.peer != nil && source.info.peer.networkInstance() != inst {
 		return relaySource{}, errRelayOriginalSource

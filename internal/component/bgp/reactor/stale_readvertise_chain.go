@@ -85,6 +85,9 @@ type staleChain struct {
 	// judges one route at a time (the replay transition). Only a body of several
 	// can be divided (staleLossOf).
 	routes int
+	// allowance bounds what the filters of a refresh offer may cost, nil when the
+	// batch is not one (refreshAllowance).
+	allowance *filterAllowance
 }
 
 // staleChainFor answers the stale readvertise chain toward peer for a route whose
@@ -113,6 +116,7 @@ func staleChainFor(peer *Peer, message uint64) staleChain {
 func staleChainForBatch(peer *Peer, batch *bgptypes.NLRIBatch) staleChain {
 	chain := staleChainFor(peer, batch.SentOwnerMessage)
 	chain.routes = len(batch.NLRIs)
+	chain.allowance = refreshAllowance(batch.ReplayFilters)
 	if batch.ReplayControl.DenialReceipt != "" {
 		chain.judgeAll = true
 		chain.pendingRestore = true
@@ -436,13 +440,14 @@ func (r *Reactor) runStaleChainWithMeta(chain staleChain, dest filterapi.PeerFil
 	if library == nil {
 		// Only a reload that removed the chain after the rail was chosen reaches
 		// this. The route owes a judgement nothing can give, so it is withheld.
+		chain.allowance.noteUnanswered("", nil)
 		return libraryResult{outcome: policychain.Outcome{Action: policychain.OutcomeReject, Failed: true}}, true
 	}
 	// A locally originated stale re-advertisement carries no source peer.
 	session := policyview.ExportSession(dest, filterapi.PeerFilterInfo{}, false, filterapi.ExportExplicit).
 		WithExportMetadata(meta)
 	intent := libraryIntentContext{owner: chain.owner, asn4: chain.asn4, localAS: dest.LocalAS, peerAS: dest.PeerAS,
-		asPathEditable: !dest.IsIBGP}
+		asPathEditable: !dest.IsIBGP, allowance: chain.allowance}
 	address := dest.Address.String()
 	run := func(payload []byte) libraryResult {
 		var update wireu.WireUpdate
@@ -748,9 +753,11 @@ func (a *reactorAPIAdapter) evaluateStaleForwardWholeChain(
 	library := chain.policy.Library()
 	if library == nil {
 		if runOpted {
+			chain.allowance.noteUnanswered("", nil)
 			return staleFilterFailed, nil, nil, nil
 		}
 		if hasActiveFilter(chain.policy, directionExport) {
+			chain.allowance.noteUnanswered("", nil)
 			return staleFilterFailed, nil, nil, nil
 		}
 		// RFC 8212 Section 3: classify the destination when no library chain is compiled.
@@ -830,6 +837,7 @@ func (a *reactorAPIAdapter) evaluateStaleForwardWholeChain(
 			asPathEditable:     !destFilter.IsIBGP,
 			skipReadvertise:    runOpted,
 			skipRPKIValidation: rpkiExport,
+			allowance:          chain.allowance,
 		}
 		res := a.r.runLibraryChain(library, &sourceWire, sourcePayload, &policySession, pass1Intent,
 			directionExport, modifySiteStaleReadvertise, address, nil)
@@ -1005,6 +1013,7 @@ func (a *reactorAPIAdapter) evaluateStaleForwardWholeChain(
 		peerAS:         destFilter.PeerAS,
 		asPathEditable: !destFilter.IsIBGP,
 		chainInput:     forwardedBody,
+		allowance:      chain.allowance,
 	}
 	rewrote := pass1Rewrote || mods.HasModifications()
 	res := libraryResult{

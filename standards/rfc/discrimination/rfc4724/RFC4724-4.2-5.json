@@ -12,6 +12,17 @@
   },
   {
     "rid": "RFC4724-4.2-5",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc4724_election_retained_test.go::TestRFC4724ElectionRanksRetainedRoute",
+    "unit-sha": "82ed88bed9121251",
+    "claim-sha": "ed97f978904204df",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_recovery.go::recoveryEligibleLocked",
+    "producer-sha": "a8c5ddf07aad0fe0",
+    "break": "line 238: \"return r.retainedPeers[candidate.PeerOwner]\" -\u003e \"return false\""
+  },
+  {
+    "rid": "RFC4724-4.2-5",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc4724_stale_forwarding_test.go::TestRFC4724GRStaleRouteIsDecidedByItsAttributesAlone",
     "unit-sha": "d075cd2c56bbdd38",

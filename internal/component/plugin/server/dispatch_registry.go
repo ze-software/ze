@@ -634,8 +634,15 @@ func (s *Server) handleUpdateRoute(ctx context.Context, proc *process.Process, i
 // failure stays unclassified. The command's error is read, never its text.
 //
 // A BoRR the engine refused before the End-of-RIB of its family gets a cause of
-// its own, so the caller keeps the refresh and asks again. A session that also
-// retired answers nothing later, so that cause wins.
+// its own, so the caller keeps the refresh and asks again. So does an offer whose
+// export filter gave no answer: its route was neither sent nor withdrawn, so no
+// transaction was prepared. An offer that left a held route alone has two more: an
+// election owes the route or a newer write overtook it, and its source can no
+// longer send it.
+//
+// One error can answer several of them, and the first one below wins. A session
+// that retired answers nothing later. A filter that gave no answer ends the
+// refresh, while the last two only keep it.
 func classifyBoundUpdateRouteFailure(output *rpc.UpdateRouteOutput, destinationSession uint64, dispatchErr error) {
 	if destinationSession == 0 {
 		return
@@ -643,17 +650,25 @@ func classifyBoundUpdateRouteFailure(output *rpc.UpdateRouteOutput, destinationS
 	if output.Failure == "" {
 		return
 	}
-	if !errors.Is(dispatchErr, rpc.ErrTargetSessionRetired) {
-		if errors.Is(dispatchErr, rpc.ErrEndOfRIBNotSent) {
-			output.ReplayResult = nil
-			output.FailureCause = rpc.UpdateRouteFailureEndOfRIBNotSent
-		}
+	cause := rpc.UpdateRouteFailureUnspecified
+	switch {
+	case errors.Is(dispatchErr, rpc.ErrTargetSessionRetired):
+		cause = rpc.UpdateRouteFailureTargetRetired
+	case errors.Is(dispatchErr, rpc.ErrEndOfRIBNotSent):
+		cause = rpc.UpdateRouteFailureEndOfRIBNotSent
+	case errors.Is(dispatchErr, rpc.ErrExportFilterUnanswered):
+		cause = rpc.UpdateRouteFailureFilterUnanswered
+	case errors.Is(dispatchErr, rpc.ErrRouteUnsettled):
+		cause = rpc.UpdateRouteFailureUnsettled
+	case errors.Is(dispatchErr, rpc.ErrRouteSourceEnded):
+		cause = rpc.UpdateRouteFailureSourceEnded
+	default:
 		return
 	}
-	// The settlement register ended with the retired Session, so no phase can
-	// be true of it and the engine never builds cause 1 beside replay-result.
+	// No phase is true beside a cause (UpdateRouteOutput.Validate). The settlement
+	// register, for one, ended with a retired Session.
 	output.ReplayResult = nil
-	output.FailureCause = rpc.UpdateRouteFailureTargetRetired
+	output.FailureCause = cause
 }
 
 // opDispatchCommand is the shared handler for dispatch-command (JSON + Direct).

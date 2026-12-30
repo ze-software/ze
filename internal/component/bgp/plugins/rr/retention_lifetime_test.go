@@ -65,17 +65,21 @@ func TestRetentionBusOwnershipLifetime(t *testing.T) {
 			down := "peer " + owned + " remote as 65001 state down peer-owner 701 connection-id 41 session-generation 7"
 			deliver(up)
 			entries := map[withdrawalKey]withdrawalInfo{{owner: 701, connection: 41, route: "retained"}: {SourceOwner: 701, ConnectionID: 41, SourceReceipt: 70, Family: family.IPv4Unicast}}
-			rr.withdrawals[owned] = entries
+			putEntries(rr, owned, entries)
 			emit(owned, 701, 41, []family.Family{family.IPv4Unicast})
 			deliver(down)
-			if len(entries) != 1 {
-				t.Fatal("owned verdict lost its retained family before DOWN")
-			}
-			for _, info := range entries {
-				if !info.Retained || info.Closing {
-					t.Fatal("owned family became a departure instead of retained authority")
+			func() {
+				rr.withdrawalMu.Lock()
+				defer rr.withdrawalMu.Unlock()
+				if len(entries) != 1 {
+					t.Fatal("owned verdict lost its retained family before DOWN")
 				}
-			}
+				for _, info := range entries {
+					if !info.Retained || info.Closing {
+						t.Fatal("owned family became a departure instead of retained authority")
+					}
+				}
+			}()
 			if kept, err := rr.retained.Take(701, 41); err != nil || kept != nil {
 				t.Fatal("DOWN left a verdict behind")
 			}
@@ -133,24 +137,36 @@ func TestRetentionStructuredOwnershipLifetime(t *testing.T) {
 		rrFixtureStart(t, rr, rrOriginalFixture(t, peer, 701, connection), 70+uint64(index), 7, 141+uint64(index))
 		mustDispatchText(t, rr, retentionEvent(t, peer, 701, connection, family.IPv4Unicast))
 		entries := map[withdrawalKey]withdrawalInfo{{owner: 701, connection: connection, route: "retained"}: {SourceOwner: 701, ConnectionID: connection, SourceReceipt: 70 + uint64(index), Family: family.IPv4Unicast}}
-		rr.withdrawals[peer] = entries
+		putEntries(rr, peer, entries)
 		mustHandleState(t, rr, &rpc.StructuredEvent{
 			PeerAddress: peer, PeerOwner: 701, ConnectionID: connection, State: rpc.SessionStateDown, Reason: reason,
 			SessionGeneration: 7,
 		})
-		if len(entries) != 1 {
-			t.Fatal("structured lifetime lost its GR verdict before DOWN")
-		}
-		for _, info := range entries {
-			if !info.Retained || info.Closing {
-				t.Fatal("structured retained family became a departure")
+		func() {
+			rr.withdrawalMu.Lock()
+			defer rr.withdrawalMu.Unlock()
+			if len(entries) != 1 {
+				t.Fatal("structured lifetime lost its GR verdict before DOWN")
 			}
-		}
+			for _, info := range entries {
+				if !info.Retained || info.Closing {
+					t.Fatal("structured retained family became a departure")
+				}
+			}
+		}()
 		mustDispatchText(t, rr, retentionEvent(t, peer, 701, connection, family.IPv4Unicast))
 		if kept, err := rr.retained.Take(701, connection); err != nil || kept != nil {
 			t.Fatal("structured DOWN left admission open")
 		}
 	}
+}
+
+// putEntries replaces the routes held for peer. The departure worker of an earlier
+// DOWN can still read the map, so the write takes its lock.
+func putEntries(rr *routeReflector, peer string, entries map[withdrawalKey]withdrawalInfo) {
+	rr.withdrawalMu.Lock()
+	defer rr.withdrawalMu.Unlock()
+	rr.withdrawals[peer] = entries
 }
 
 // retentionLifetimeProcess owns one process delivery worker and, for RPC, one

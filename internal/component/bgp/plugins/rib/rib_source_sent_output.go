@@ -180,7 +180,16 @@ func (s *ribSourceLeases) forgetPhysicalSentOutput(output *ribSourceSentOutput) 
 // joinPhysicalSentAttempt consumes the original constrained SDK answer. The
 // engine's bound maintenance path MUST synchronously join after the captured
 // FIFO (reactor_api_batch.go:queueExpectedWrite/destinationBatchQueues). Zero
-// withdrawals, nil output and any error do not prove the requested withdrawal.
+// withdrawals, nil output and any other error do not prove the requested withdrawal.
+//
+// The typed retired-session answer (classifyRetiredSession) settles the attempt.
+// The withdrawal is bound to the Session that was sent the route, and the engine
+// gives that answer only when that Session has ended or is sealed for its end, so
+// the neighbor loses the route with the connection. The destination's DOWN is no
+// substitute: it keeps the sent row, so a neighbor that went down earlier meets this
+// too, and bgp-gr can hold the event back while it waits for this command. The address comes from the same owner's metadata, so the selector
+// cannot be what the engine refused.
+//
 // Existing hooks are test-only; the shipped path always calls the real SDK.
 func (r *RIBManager) joinPhysicalSentAttempt(ctx context.Context, input rpc.UpdateRouteInput) error {
 	if r.updateRefuseHook != nil {
@@ -193,6 +202,9 @@ func (r *RIBManager) joinPhysicalSentAttempt(ctx context.Context, input rpc.Upda
 		return nil
 	}
 	result, err := r.sendUpdateRouteRequestResult(ctx, input)
+	if classifyRetiredSession(input.DestinationSession, result, err) != nil {
+		return nil // The destination's Session took the route with it.
+	}
 	if err != nil {
 		return err
 	}
@@ -218,9 +230,12 @@ func joinPhysicalSentOutputs(ctx context.Context, r *RIBManager, outputs []*ribS
 // substitute. Caller MUST hold peerMu; live source leases were captured outside.
 func (r *RIBManager) physicalSentOutputReadyLocked(source ribPhysicalSource, receipts []uint64) error {
 	var err error
-	r.ribOut.RangeAll(func(_ uint64, _ family.Family, _ ribOutKey, entry ribOutEntry) bool {
+	r.ribOut.RangeAll(func(destination uint64, _ family.Family, _ ribOutKey, entry ribOutEntry) bool {
 		if !source.matchesSent(&entry) {
 			return true
+		}
+		if r.selectedWorkerOwnsSentLocked(destination, &entry) {
+			return true // That worker writes it, so it is no auxiliary output.
 		}
 		if entry.DestinationSession == 0 {
 			err = sourceCommandRefused("Original auxiliary output has no captured destination session")

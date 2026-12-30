@@ -43,6 +43,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
 	"github.com/ze-software/ze/internal/component/bgp/reactor/loopdetect"
+	"github.com/ze-software/ze/internal/component/bgp/retainedroutes"
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/config"
@@ -64,6 +65,7 @@ import (
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/syncutil"
@@ -169,10 +171,10 @@ type Config struct {
 	// Hub holds TLS transport config for external plugins (nil = no TLS listener).
 	Hub *plugin.HubConfig
 
-	// UpdateDelay is the startup convergence hold (`bgp update-delay`). The
-	// zero value disables it, which is what an absent config leaf produces, so
-	// every peer takes the path it took before the feature existed. See the
-	// UpdateDelay type (update_delay.go).
+	// UpdateDelay is the startup convergence hold (`bgp update-delay`) of the
+	// default instance. The zero value is an absent container: a restarting
+	// start then holds for the default bound, and a cold one does not hold. See
+	// the UpdateDelay type (update_delay.go).
 	UpdateDelay UpdateDelay
 
 	// DrainOnShutdownSec is the configured graceful-shutdown drain wait in
@@ -180,10 +182,9 @@ type Config struct {
 	// RFC 8326 Section 4.3: "BGP Implementers SHOULD provide configuration knobs that utilize the GRACEFUL_SHUTDOWN community to inform BGP neighbors in preparation for an impending neighbor shutdown."
 	DrainOnShutdownSec uint32
 
-	// RestartUntil is the deadline until which this speaker advertises R=1
-	// (Restart State) in GR capabilities. Set from a zefs marker on startup.
-	// Zero value means cold start (R=0).
-	// RFC 4724 Section 4.1: Restarting Speaker sets R-bit in OPEN.
+	// RestartUntil is the end of the window a planned restart was granted. The
+	// Forwarding State bit is sent only before it. The Restart State bit does not
+	// depend on it (Reactor.RestartingStart). Zero value means no grant.
 	RestartUntil time.Time
 
 	// ForwardingPreserved reports whether ze's routes stayed in the
@@ -284,6 +285,14 @@ type Reactor struct {
 	// without bgp-rib OriginIntake (origin_direct.go). Zero value is ready.
 	directOrigins directOriginTable
 	config        *Config
+
+	// restartStart and routeTables are written before StartWithContext and read
+	// afterwards (restart_start.go).
+	restartStart *retainedroutes.Start
+	routeTables  *locrib.TableSet
+	// restartState holds the peers whose session was Established in this run, so
+	// that Ze stops telling them that it restarted (restart_start.go).
+	restartState restartStateEnds
 
 	// Injectable abstractions for simulation.
 	clock             clock.Clock
@@ -643,10 +652,17 @@ type Reactor struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	// updateDelay holds the initial routing update of every peer that reaches
-	// Established during startup convergence. Inert until StartPeers arms it,
-	// and armed only when Config.UpdateDelay names a max-delay (update_delay.go).
-	updateDelay updateDelayHold
+	// updateDelay holds the initial routing update of every peer of the default
+	// instance that reaches Established during startup convergence, and
+	// instanceHolds has the hold of each named instance that defers. Inert until
+	// deferAtStart arms them, which happens once: deferralDecided, under r.mu,
+	// says that it did (deferral_bound.go). It publishes the map then, and
+	// nothing writes it afterwards: the hold of an instance that a reload
+	// removes stays, for the case that it comes back. Read a hold through
+	// updateDelayOf.
+	updateDelay     updateDelayHold
+	instanceHolds   atomic.Pointer[map[string]*updateDelayHold]
+	deferralDecided bool
 
 	// drainMu serializes drain scope transitions and RunStopDrain / RunInstanceDrain runs.
 	// drainScope and instanceDrainScopes hold immutable scopes read lock-free
@@ -1058,25 +1074,18 @@ func (r *Reactor) StartPeers() error {
 	return nil
 }
 
-// preparePeerStartup establishes the common preconditions before the first
-// ordinary or repaired peer starts.
-func (r *Reactor) preparePeerStartup(configured map[netip.AddrPort]*Peer) {
-	byKey := make(map[peerKey]*Peer, len(configured))
-	for k, p := range configured {
-		byKey[peerKey{instance: "", addr: k}] = p
-	}
-	r.preparePeerStartupByKey(byKey)
-}
-
+// preparePeerStartupByKey establishes the common preconditions before the first
+// ordinary or repaired peer starts. configured MUST hold the peers of every
+// network instance: their bounds are decided together (deferAtStart).
 func (r *Reactor) preparePeerStartupByKey(configured map[peerKey]*Peer) {
-	// Arm the startup convergence hold BEFORE the first peer starts, so no peer
-	// can reach Established through the unheld path while the hold is being set
-	// up. These peers are the expected set BY IDENTITY: a dynamic-group member
-	// is held like any other peer and never counted toward convergence, even
-	// one accepted during plugin startup and so already in r.peers, and a peer
+	// Arm the startup convergence holds BEFORE the first peer starts, so no peer
+	// can reach Established through the unheld path while its hold is being set
+	// up. The holds wait for these peers BY NAME: a dynamic-group member is
+	// held like any other peer and never counted toward convergence, even one
+	// accepted during plugin startup and so already in r.peers, and a neighbor
 	// a later config reload adds is not part of this startup's convergence
-	// either (updateDelayHold.arm).
-	r.updateDelay.arm(r.ctx, r.clock, r.config.UpdateDelay, peerSliceByKey(configured))
+	// either (updateDelayHold.atStart).
+	r.deferAtStart(configured)
 
 	// Before the first peer dials, and after Ze's static routes: this call
 	// writes the host routes. StartWithContext published the filter before the
@@ -1088,34 +1097,6 @@ func (r *Reactor) preparePeerStartupByKey(configured map[peerKey]*Peer) {
 	r.requestLocatorOriginReplay()
 }
 
-// peerSlice is the configured peers of a start map, as the expected set the
-// startup convergence hold records by identity. Both start paths build it the
-// same way, so neither can hand the hold a different population. A dynamic-group
-// member is left out: it can be in the map because it was accepted while the
-// peer start barrier was closed (Reactor.peersStarted), and it is never part of
-// startup convergence.
-func peerSlice(peers map[netip.AddrPort]*Peer) []*Peer {
-	out := make([]*Peer, 0, len(peers))
-	for _, peer := range peers {
-		if peer.Settings().IsDynamic {
-			continue
-		}
-		out = append(out, peer)
-	}
-	return out
-}
-
-func peerSliceByKey(peers map[peerKey]*Peer) []*Peer {
-	out := make([]*Peer, 0, len(peers))
-	for _, peer := range peers {
-		if peer.Settings().IsDynamic {
-			continue
-		}
-		out = append(out, peer)
-	}
-	return out
-}
-
 func (r *Reactor) openPeerStartBarrierByKey() map[peerKey]*Peer {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1123,19 +1104,9 @@ func (r *Reactor) openPeerStartBarrierByKey() map[peerKey]*Peer {
 	return r.openPeerStartBarrierByKeyLocked()
 }
 
-// openPeerStartBarrierLocked is openPeerStartBarrier for a caller that already
-// holds r.mu for writing, and MUST be called with it held.
-func (r *Reactor) openPeerStartBarrierLocked() map[netip.AddrPort]*Peer {
-	byKey := r.openPeerStartBarrierByKeyLocked()
-	peers := make(map[netip.AddrPort]*Peer, len(r.peers))
-	for k, peer := range byKey {
-		if k.instance == "" {
-			peers[k.addr] = peer
-		}
-	}
-	return peers
-}
-
+// openPeerStartBarrierByKeyLocked is openPeerStartBarrierByKey for a caller that
+// already holds r.mu for writing. The caller MUST start every peer it answers,
+// those of the named network instances included: nothing else starts them.
 func (r *Reactor) openPeerStartBarrierByKeyLocked() map[peerKey]*Peer {
 	r.peersStarted = true
 	r.peerStartRefusal = nil
@@ -1386,8 +1357,9 @@ func (r *Reactor) SetConfigPath(path string) {
 	r.config.ConfigPath = path
 }
 
-// SetRestartUntil sets the GR restart deadline. While the clock reads before
-// this deadline, OPEN messages include R=1 in GR capabilities (RFC 4724 Section 4.1).
+// SetRestartUntil sets the end of the window a planned restart was granted. The
+// Forwarding State bit is sent only before it (RFC 4724 Section 4.1). Whether the
+// Restart State bit is sent comes from SetRestartStart, and no time limits it.
 // MUST be called before StartWithContext -- not safe for concurrent use.
 func (r *Reactor) SetRestartUntil(t time.Time) {
 	r.config.RestartUntil = t
@@ -1699,7 +1671,7 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 	// already filled the peers and the groups. The selected firewall plugin has
 	// loaded its backend by then (StartAfter, ../plugin/register.go). It is
 	// before the lock because the publication takes it. A failure is logged and
-	// does not stop the start: preparePeerStartup publishes again, with the
+	// does not stop the start: preparePeerStartupByKey publishes again, with the
 	// host routes.
 	//
 	// RFC 5082 Section 2.2: "For maximal protection, ingress filtering should be applied before the packet goes through the scarce resource."
@@ -2278,7 +2250,11 @@ func (r *Reactor) Stop() {
 // that marker asks them to keep. RFC 8538 is the extension that lets a
 // NOTIFICATION coexist with graceful restart, and Ze does not implement it
 // (docs/features/rfc-status.md), so there is no third option here.
+//
+// The routes BGP selected stay in the forwarding plane while Ze is down, so BGP
+// is closed out of the Loc-RIB before the first session closes.
 func (r *Reactor) StopForRestart() {
+	r.keepRoutesForRestart()
 	r.stop(false)
 }
 
@@ -2696,21 +2672,11 @@ var nativeFamilies = map[string]bool{
 	family.IPv6Multicast.String(): true,
 }
 
-// validatePeerFamilies checks that all explicitly configured peer families have decoders.
+// validatePeerFamiliesByKey checks that all explicitly configured peer families have decoders.
 // If a peer has a family block, every family must have a plugin OR be a native family.
 // If no family block, validation passes (sendOpen will use all plugin decode families).
 //
 // Returns error if any configured family lacks a decoder, preventing startup.
-func (r *Reactor) validatePeerFamilies(peers map[netip.AddrPort]*Peer) *undecodedFamilyRefusal {
-	decoders := r.peerFamilyDecoders()
-	for _, peer := range peers {
-		if refused := decoders.refusal(peer); refused != nil {
-			return refused
-		}
-	}
-	return nil
-}
-
 func (r *Reactor) validatePeerFamiliesByKey(peers map[peerKey]*Peer) *undecodedFamilyRefusal {
 	decoders := r.peerFamilyDecoders()
 	for _, peer := range peers {

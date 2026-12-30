@@ -991,7 +991,7 @@ A peer selector given to bgp-rib by name matches the configured name the
 session's state events carried (`selectsPeer`), since bgp-rib keys sessions by
 address. A session whose events named it nothing is selected by no name.
 <!-- source: internal/component/bgp/plugins/rib/rib_peer_name.go -- selectsPeer -->
-<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- replayRoutesWithCursor, resendRoutesWithCursor -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- replayRoutesWithCursor, resendGroupsWithCursor -->
 
 ### Protocol
 
@@ -1979,7 +1979,8 @@ command argument, which expands the chain in the client process and answers
 
 ## Dependencies
 
-Plugins can declare dependencies on other plugins. The engine starts plugins in dependency order and delivers state/EOR events to dependents first.
+Plugins can declare dependencies on other plugins. The engine starts plugins in dependency order and delivers state/EOR events to dependents first. It waits until one plugin has finished with the event before it hands it to the next only at the start and the end of a session. It hands an End-of-RIB to each plugin in that order and does not wait, so a plugin MUST NOT assume that the plugins which depend on it have finished with that End-of-RIB.
+<!-- source: internal/component/bgp/server/events.go -- deliverPeerState, onEORReceived -->
 
 ```
 # bgp-gr depends on bgp-rib and policy

@@ -25,7 +25,7 @@ const (
 	codeDoctorBGPMalformedFromPeer       = doctorcode.MalformedFromPeer
 	// CodeDoctorBGPGRMarker identifies a failure reserving, preparing or consuming the
 	// local graceful-restart marker.
-	CodeDoctorBGPGRMarker        = "doctor-bgp-gr-marker"
+	CodeDoctorBGPGRMarker        = doctorcode.GRMarker
 	codeDoctorBGPDrainIncomplete = "doctor-bgp-drain-incomplete"
 	codeDoctorBGPPeerCongested   = "doctor-bgp-peer-congested"
 	// CodeDoctorBGPRFC8212NoPolicy is the doctor diagnostic code "doctor-bgp-rfc8212-no-policy".
@@ -179,7 +179,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        CodeDoctorBGPGRMarker,
 		Title:       "BGP graceful restart marker unavailable",
-		Description: "BGP could not reserve, prepare or consume its local graceful restart marker. Failed preparation rejects the requested restart, reboot or restore and leaves Ze serving. Failed consumption starts BGP without restart flags. Correct the reported filesystem access or capacity failure. Restarting the named capability provider retries the reservation. Then repeat the original request.",
+		Description: "BGP could not reserve, prepare or consume its local graceful restart marker. Failed preparation rejects the requested restart, reboot or restore and leaves Ze serving. When startup cannot read the marker, BGP starts without restart flags. When it read the marker and could not save that it was used, BGP sets the Restart State bit alone. Correct the reported filesystem access or capacity failure. Restarting the named capability provider retries the reservation. Then repeat the original request.",
 		Examples:    []string{exampleShowErrors, exampleShowDoctor},
 	},
 	{

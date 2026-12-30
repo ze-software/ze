@@ -1305,7 +1305,19 @@ func (r *RIBManager) checkRouteBestChange(fam family.Family, nlriBytes []byte, a
 // pass. The aggregates the elected prefix can contribute to are noted in pass,
 // whose end recomputes each once. A nil pass recomputes them here, or marks them
 // while a purge runs (recomputeAggregateRule).
+//
+// Every election goes through here, so this is where a deferred family is
+// refused: an import from another instance, a change of the default table or of a
+// next-hop cost elects nothing in it either. The refusal marks the family, and
+// its release reselects it (reselectDeferredFamily).
 func (r *RIBManager) electRoute(fam family.Family, nlriBytes []byte, addPath, withdraw bool, forward locrib.ForwardHandle, pass *aggregateReselection) (bestChangeEntry, bool) {
+	// RFC 4724 Section 4.1: "However, it MUST defer route selection for an
+	// address family until it either (a) receives the End-of-RIB marker from
+	// all its peers [...] or (b) the Selection_Deferral_Timer referred to
+	// below has expired."
+	if r.selectionDefer.isDeferred(fam) {
+		return bestChangeEntry{}, false
+	}
 	defer r.reportAdvertiseAfterElection()
 	// RFC 4271 Section 9.2.2.2: recompute configured aggregates after releasing
 	// the per-prefix shard lock when a contributing CIDR prefix changes.
@@ -2065,7 +2077,7 @@ func (r *RIBManager) replayPath(fam family.Family, pfx netip.Prefix, routeKey []
 // per-path Instance would let two BGP paths of one prefix sit in the Loc-RIB,
 // where locrib.selectBest ranks them by distance and metric alone and would
 // override the RFC 4271 decision this RIB already made.
-const bgpLocRIBInstance uint32 = 0
+const bgpLocRIBInstance = ribevents.LocRIBInstanceBest
 
 // cidrKeyOctetsMax bounds the wire key of a CIDR path: a 4-octet path
 // identifier, a prefix-length octet and up to 16 address octets.
@@ -2683,11 +2695,6 @@ func (r *RIBManager) collectBestPaths() map[family.Family][]bestChangeEntry {
 	return changesByFamily
 }
 
-// publishBestChanges emits a best-change batch on the EventBus under
-// (bgp-rib, best-change) via the typed BestChange handle. Called AFTER the
-// RIB lock is released. In-process subscribers receive *BestChangeBatch
-// directly; external plugin processes receive the JSON marshaling that the
-// bus produces lazily (only when at least one external subscriber exists).
 // reconcileBestPath runs best-path selection for a single prefix after a
 // command-driven mutation (inject, withdraw). Caller MUST release peerMu first:
 // checkRouteBestChange takes the owning shard before its peer read admission.
@@ -2735,23 +2742,16 @@ var bestChangeEmitMu sync.RWMutex
 // redistEmitMu for redistribute) so the two hops never nest locks.
 var redistEmitMu sync.RWMutex
 
+// publishBestChanges emits a best-change batch on the EventBus under
+// (bgp-rib, best-change) via the typed BestChange handle, and the same batch
+// for redistribution. In-process subscribers receive *BestChangeBatch
+// directly; external plugin processes receive the JSON marshaling that the
+// bus produces lazily (only when at least one external subscriber exists).
+//
+// The batch names the network instance and the table of r, so r MUST be the
+// manager that elected the changes: a consumer applies them to that table.
+// Caller MUST release the RIB locks first.
 func (r *RIBManager) publishBestChanges(changes []bestChangeEntry, fam family.Family) {
-	publishBestChangesInInstance(r.issues, r.networkInstance, r.tableNumber(), changes, fam)
-}
-
-func publishBestChanges(changes []bestChangeEntry, fam family.Family) {
-	var issues *issuequeue.Queue
-	var instance string
-	var table uint32
-	if mgr := activeManager.Load(); mgr != nil {
-		issues = mgr.issues
-		instance = mgr.networkInstance
-		table = mgr.tableNumber()
-	}
-	publishBestChangesInInstance(issues, instance, table, changes, fam)
-}
-
-func publishBestChangesInInstance(issues *issuequeue.Queue, instance string, table uint32, changes []bestChangeEntry, fam family.Family) {
 	eb := getEventBus()
 	if eb == nil {
 		return
@@ -2759,8 +2759,8 @@ func publishBestChangesInInstance(issues *issuequeue.Queue, instance string, tab
 
 	batch := &bestChangeBatch{
 		Protocol:        protocolNameBGP,
-		NetworkInstance: instance,
-		Table:           table,
+		NetworkInstance: r.networkInstance,
+		Table:           r.tableNumber(),
 		Family:          fam,
 		Changes:         changes,
 	}
@@ -2770,7 +2770,7 @@ func publishBestChangesInInstance(issues *issuequeue.Queue, instance string, tab
 	if err != nil {
 		var detail textbuf.Buffer
 		detail.Str("best-change emit failed for family ").Str(fam.String())
-		reportEventNotEmittedWithIssues(issues, ribevents.EventBestChange, "BMP, FIB, and redistribution consumers", detail.String(), err)
+		reportEventNotEmittedWithIssues(r.issues, ribevents.EventBestChange, "BMP, FIB, and redistribution consumers", detail.String(), err)
 	}
 	redistEmitMu.RLock()
 	defer redistEmitMu.RUnlock()

@@ -205,7 +205,7 @@ func (store *sourceReceiptStore) originalPeer(id uint64) (*Peer, error) {
 	defer store.mu.Unlock()
 	record := store.entries[id]
 	if record == nil {
-		return nil, errors.New("source-lease receipt is unknown or released; reconcile the original source snapshot")
+		return nil, routeSourceEnded("source-lease receipt is unknown or released; reconcile the original source snapshot")
 	}
 	return record.facts.source.info.peer, nil
 }
@@ -218,11 +218,11 @@ func (store *sourceReceiptStore) ownedLease(id uint64, owner plugin.SelectedOwne
 	}
 	record := store.entries[id]
 	if record == nil {
-		return nil, errors.New("source-lease receipt is unknown or released; reconcile the original source snapshot")
+		return nil, routeSourceEnded("source-lease receipt is unknown or released; reconcile the original source snapshot")
 	}
 	lease := record.leases[owner]
 	if lease == nil {
-		return nil, errors.New("source-lease was not acquired by this process incarnation; acquire it before the original DOWN completes")
+		return nil, routeSourceEnded("source-lease was not acquired by this process incarnation; acquire it before the original DOWN completes")
 	}
 	return lease, nil
 }

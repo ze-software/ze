@@ -672,6 +672,10 @@ type NLRIBatch struct {
 	// parameters (renew, offer, commit, status, cancel, ack). Zero Action
 	// leaves ordinary announce/refresh behavior unchanged.
 	ReplayControl ReplayControl
+	// ReplayFilters is set on the offer of a refresh alone. The engine then waits
+	// for one plugin's filter that does not answer and for no other, and records
+	// there which route no filter judged. Nil asks every filter.
+	ReplayFilters *ReplayFilters `json:"-"`
 	// Replay marks a batch that RE-ADVERTISES what a peer was already sent, so
 	// the destination peer's Adj-RIB-Out must not suppress it. ReplayRefresh is
 	// set by the RIB plugin's resend rail (clear bgp rib out and RFC 2918

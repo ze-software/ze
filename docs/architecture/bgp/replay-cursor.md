@@ -106,7 +106,25 @@ session as a definite non-delivery with zero `status(T)` probes and releases
 all staged and pending state back to pool baseline. A stale command cannot
 overwrite a later advertisement. `failure-cause` 2 (`rpc.ErrEndOfRIBNotSent`)
 settles nothing: it refuses a BoRR before the End-of-RIB on a live session, and
-the refresh is kept for later.
+the refresh is kept for later. `failure-cause` 3 (`rpc.ErrExportFilterUnanswered`)
+settles nothing either: no filter judged the route, so it was neither sent nor
+withdrawn, and the refresh of its family ends without an EoRR. A route that policy
+withdrew earlier is the exception: the peer does not hold it, so the refresh goes on.
+
+A manual resend reads two more things from each answer. `failure-cause` 4
+(`rpc.ErrRouteUnsettled`) or 5 (`rpc.ErrRouteSourceEnded`) says that the engine left
+a key of the command out. `bgp-rib` then sends the later commands of the group,
+offers the keys of that group again every second, and the EoRR waits for them.
+`filter-timed-out`, or an answer lost after 10 seconds, puts `skip-plugin-filters` on
+every later command of that family. After each lost answer the cursor is reset and
+the group is offered once more with full attributes, because the lost command can
+have moved the cursor.
+
+After the groups, a manual resend offers the routes that policy withdrew earlier,
+one replay transaction for each, because policy can permit them again
+(`docs/architecture/plugin/rib-storage-design.md`, "Reflector original sessions
+and retained membership" onward, the paragraphs on a refused BoRR).
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_offers.go -- offerReplay, refreshOffers, offerWithdrawnRoutes -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_pending.go -- pendingDesiredEntry, replayPendingStore -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_tx.go -- executeReplayTransition, reconcileInFlightStage, settleReplaySessionRetired -->
 <!-- test: internal/component/bgp/plugins/rib/rib_refresh_prepolicy_test.go TestRefreshPolicyDenialAndRestorationFeedback -->
@@ -209,7 +227,9 @@ stale rail's opted-member-only run reads. A route whose sent event recorded no
 input (`Unrecorded`), or whose recorded input cannot be read back from the
 attribute pool, is left out of the replay and logged under
 `doctor-bgp-selected-output`, and it keeps a configured refresh open: replaying
-the sent view would apply export policy a second time.
+the sent view would apply export policy a second time. Every other refresh of its
+family sends the other routes and fails without an EoRR, because the peer still
+holds the route.
 
 A route whose input the `forward` rail recorded is a received route, so its
 request also names the received revision the entry holds: `source-peer`,

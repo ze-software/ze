@@ -593,7 +593,7 @@ func TestBGPRuntimePolicyASPathEdits(t *testing.T) {
 	_, received := prependFixture([]byte{byte(attribute.ASSequence), 5, 0xfb, 0xf0}, nil)
 	policy := libraryPolicy(t, libraryIntentExport, libraryTypeIntents, routepolicy.FinalAccept)
 	out := r.runEgressPolicyChainASN4ForPeer(peer, policy, peer.addrString, 65002, 131072, false,
-		explicitExportTestSession(true), testWireUpdate(received), false)
+		explicitExportTestSession(true), testWireUpdate(received), false, nil)
 	require.True(t, out.accept)
 	if out.wireOverride != nil {
 		assert.Equal(t, attrValues(t, received)[byte(attribute.AttrASPath)], attrValues(t, out.wireOverride.Payload())[byte(attribute.AttrASPath)])

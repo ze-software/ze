@@ -287,10 +287,10 @@ func TestPathsLimitElectionKeepsNonRIBPaths(t *testing.T) {
 	}
 }
 
-// TestPathsLimitElectionRetainedSurvivorFillsOneSlot proves a path graceful
-// restart retains is counted once: it pins its slot, and when the RIB ranks it
-// among the survivors (its source is back up, and RFC 4724 forbids telling a
-// stale route apart) the next survivor still takes the remaining slot, so the
+// TestPathsLimitElectionRetainedSurvivorFillsOneSlot proves a path of an ended
+// session that no election can rank is counted once: it pins its slot, and when
+// the RIB names it all the same (it read the state of the source at another
+// moment), the next survivor still takes the remaining slot, so the
 // peer receives its limit of paths rather than one fewer. Method: limit 2, the
 // destination holds the retained path and one outranked path, and the RIB
 // answers the retained path first, then a better newcomer.
@@ -348,7 +348,7 @@ func TestPathsLimitElectionFailureWarnsOnce(t *testing.T) {
 	if counter == nil {
 		t.Fatal("ze_bgp_paths_limit_election_failed_total must be registered")
 	}
-	series := counter.get(session.peerLabel(), family.IPv4Unicast.String())
+	series := counter.get(session.peerLabel(), family.IPv4Unicast.String(), "default")
 	if series == nil {
 		t.Fatal("the failed election was not counted")
 	}

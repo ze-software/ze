@@ -128,11 +128,12 @@ func TestPartialEORLeavesRetainedCycleActive(t *testing.T) {
 	releaseAll := "request bgp rib source release-routes owner 701 connection 41"
 
 	gp.handleEOREvent(successor, rfc4724EOR(family.IPv4Unicast))
-	assert.Equal(t, []string{purgeIPv4}, sent(), "partial EOR must dispatch only per-family purge-stale, never release-routes")
+	marks := []string{waitMark(360, "ipv4/unicast"), waitMark(360, "ipv6/unicast")}
+	assert.Equal(t, append(marks, purgeIPv4), sent(), "partial EOR must dispatch only per-family purge-stale, never release-routes")
 	assert.True(t, gp.state.peerActive(successor), "GR state must remain active while IPv6 still awaits EOR")
 
 	gp.handleEOREvent(successor, rfc4724EOR(family.IPv6Unicast))
-	assert.Equal(t, []string{purgeIPv4, purgeIPv6, releaseAll}, sent(), "final EOR must dispatch its purge-stale followed by release-routes")
+	assert.Equal(t, append(marks, purgeIPv4, purgeIPv6, releaseAll), sent(), "final EOR must dispatch its purge-stale followed by release-routes")
 	assert.False(t, gp.state.peerActive(successor), "GR state must clear once the final retained family receives EOR")
 }
 

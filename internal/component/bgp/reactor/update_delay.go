@@ -8,6 +8,7 @@ package reactor
 
 import (
 	"context"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -16,15 +17,14 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// UpdateDelay is the startup convergence hold an operator configures under
-// `bgp update-delay`. It answers one question: how long does this speaker defer
-// its initial routing update so a reboot advertises one settled set of routes
-// rather than a churn of partial ones.
+// UpdateDelay is what an operator wrote under `bgp update-delay` of one network
+// instance. It answers one question: how long does this speaker defer its
+// initial routing update so a reboot advertises one settled set of routes rather
+// than a churn of partial ones.
 //
-// MaxDelay of zero means the operator configured nothing, and the hold is never
-// armed. That is the single off switch, and it is checked in one place
-// (updateDelayHold.arm), so an absent leaf leaves every peer on the path it took
-// before this type existed.
+// The zero value says that the operator wrote nothing. A restarting start then
+// defers for the default bound, and a cold one does not defer (DeferralBound,
+// deferral_bound.go). Off is the operator's off switch.
 //
 // RFC 4724 Section 4.1 describes the same behavior for a Restarting Speaker and
 // requires the outer bound this type carries: "To put an upper bound on the
@@ -33,8 +33,12 @@ import (
 // that timer, offered for a cold start as well as a graceful one.
 type UpdateDelay struct {
 	// MaxDelay is the outer bound. When it expires the hold releases whatever
-	// the peers are doing. Zero disables the feature.
+	// the peers are doing. Zero says that the operator wrote no bound above
+	// zero, and Off says whether he wrote the zero.
 	MaxDelay time.Duration
+
+	// Off says that the operator wrote `max-delay 0`: no start defers.
+	Off bool
 
 	// EstablishWait is how long to wait for the expected peers to finish their
 	// initial routing update before releasing on the peers that DID come up.
@@ -45,11 +49,8 @@ type UpdateDelay struct {
 	EstablishWait time.Duration
 }
 
-// Enabled reports whether the operator asked for a hold at all.
-//
-// It is the ONE reading of the off switch. A caller that compared MaxDelay to
-// zero itself would be a second copy of the rule, and the two would disagree the
-// day a second field can enable the feature.
+// Enabled reports whether there is a bound to hold for. What a start does with a
+// setting the operator did not write is DeferralBound's answer.
 func (u UpdateDelay) Enabled() bool {
 	return u.MaxDelay > 0
 }
@@ -134,8 +135,15 @@ type updateDelayPeer struct {
 type updateDelayHold struct {
 	mu sync.Mutex
 
-	// settings is what the operator configured. Written once by arm.
+	// settings is what the hold runs with, whatever a reload writes later.
+	// Written once by arm.
 	settings UpdateDelay
+
+	// instance is the network instance whose peers this holds, "" for the
+	// default one. byDefault says that its max-delay is the default bound of a
+	// restarting start. Both are written once by armInstance.
+	instance  string
+	byDefault bool
 
 	// ctx is the reactor's context. The two timer callbacks read it and refuse
 	// to release once it is done: a shutdown must stop the WAIT, and must not
@@ -153,18 +161,23 @@ type updateDelayHold struct {
 	// reason is why the hold ended. updateDelayNotReleased until release.
 	reason updateDelayReleaseReason
 
-	// expected is the IDENTITY of every peer whose convergence this hold waits
-	// for: the peers Reactor.StartPeers had in hand when it armed the hold. It
-	// is a set of identities rather than a count, because held is populated by
-	// any peer that establishes, dynamic-group members included, and a count
+	// atStart names the neighbors this hold was armed for, by address and port.
+	// It never changes while the hold runs: a neighbor that a later reload adds
+	// is not part of this start, and counting it would move the finish line
+	// after the race started.
+	atStart map[netip.AddrPort]struct{}
+
+	// expected is every neighbor this hold waits for, with its current peer
+	// object: those of atStart that are still configured. A reload can replace
+	// the object (adopt), and an accepted one decides who is left
+	// (settleExpected).
+	//
+	// It names neighbors rather than counting them, because held is populated
+	// by any peer that establishes, dynamic-group members included, and a count
 	// would let an inbound dynamic session satisfy a denominator that was
 	// measured over the statically configured peers alone. A dynamic member is
 	// HELD like every other peer and is never COUNTED.
-	//
-	// It never grows. A peer a later config reload adds is not part of this
-	// startup's convergence, and counting it would move the finish line after
-	// the race started.
-	expected map[*Peer]struct{}
+	expected map[netip.AddrPort]*Peer
 
 	// held is the set of peers whose initial routing update (and, when
 	// established through startEstablishedSession, deferred peer-up delivery)
@@ -173,9 +186,10 @@ type updateDelayHold struct {
 	// rather than "has been Established at some point".
 	held map[*Peer]heldInitialUpdate
 
-	// tracked carries the convergence state of the expected peers that have
-	// established. A peer leaves it when it leaves Established, so a session
-	// that came up and dropped stops counting toward the release.
+	// tracked carries the convergence state of the neighbors of atStart that
+	// have established, one that is not expected included: a reload that is not
+	// accepted yet can make it so. A peer leaves it when it leaves Established,
+	// so a session that came up and dropped stops counting toward the release.
 	tracked map[*Peer]*updateDelayPeer
 
 	// maxDelay and establishWait are the two deadlines, stopped on release.
@@ -190,14 +204,24 @@ type updateDelayHold struct {
 	finalConverged int
 }
 
+// armInstance arms the hold with what this start decided for its instance, over
+// the neighbors of that instance it waits for (Reactor.deferAtStart).
+func (h *updateDelayHold) armInstance(ctx context.Context, clk clock.Clock, deferral *instanceDeferral) {
+	h.mu.Lock()
+	h.instance = deferral.instance
+	h.byDefault = deferral.byDefault
+	h.mu.Unlock()
+	h.arm(ctx, clk, UpdateDelay{MaxDelay: deferral.bound, EstablishWait: deferral.establishWait}, deferral.awaited)
+}
+
 // arm starts the hold. It MUST be called before any peer can reach Established,
 // which is why StartPeers calls it before it starts a single peer.
 //
 // peers is the expected set: the configured peers the reactor is about to
-// start. A dynamic-group member is never in it, even one accepted while the
-// peer start barrier was closed and so started with the configured peers
-// (peerSlice, reactor.go). An EMPTY set still arms the hold. That separation is deliberate and it is two jobs, not
-// one: whether the feature runs is decided by the operator's config alone, and
+// start (awaitedPeers, deferral_bound.go). A dynamic-group member is never in
+// it, even one accepted while the peer start barrier was closed and so started
+// with the configured peers. An EMPTY set still arms the hold. That separation is deliberate and it is two jobs, not
+// one: whether the feature runs is decided by the bound of the instance, and
 // whether CONVERGENCE can end the hold is decided by the expected set
 // (releaseIfConvergedLocked refuses an empty one). Folding them together made
 // the feature silently inert on a config that declares only dynamic groups,
@@ -221,9 +245,12 @@ func (h *updateDelayHold) arm(ctx context.Context, clk clock.Clock, settings Upd
 	h.settings = settings
 	h.ctx = ctx
 	h.armed = true
-	h.expected = make(map[*Peer]struct{}, len(peers))
+	h.atStart = make(map[netip.AddrPort]struct{}, len(peers))
+	h.expected = make(map[netip.AddrPort]*Peer, len(peers))
 	for _, p := range peers {
-		h.expected[p] = struct{}{}
+		key := p.fwdKey().peerAddr
+		h.atStart[key] = struct{}{}
+		h.expected[key] = p
 	}
 	h.held = make(map[*Peer]heldInitialUpdate, len(peers))
 	h.tracked = make(map[*Peer]*updateDelayPeer, len(peers))
@@ -231,32 +258,98 @@ func (h *updateDelayHold) arm(ctx context.Context, clk clock.Clock, settings Upd
 	reactorLogger().Info("update-delay armed: the initial routing update is held",
 		"expected-peers", len(h.expected),
 		"max-delay", settings.MaxDelay,
-		"establish-wait", settings.EstablishWait)
+		"establish-wait", settings.EstablishWait,
+		"network-instance", metricInstanceLabel(h.instance))
 
 	h.startDeadlinesLocked(clk)
 	return true
 }
 
-// replaceExpected carries one configured neighbor across a peer replacement
-// during startup recovery. Only the original expected population counts.
-func (h *updateDelayHold) replaceExpected(old, next *Peer) {
-	if old == nil {
-		return
-	}
-	if old == next {
-		return
-	}
+// adopt gives an expected neighbor the peer object that replaces its old one:
+// a reload removes and adds a peer whose settings changed, and the undo of a
+// refused reload adds a removed one again. The new object owes its own
+// End-of-RIB. A neighbor that is not expected stays so.
+//
+// It releases nothing, so the caller can hold r.mu.
+func (h *updateDelayHold) adopt(key netip.AddrPort, next *Peer) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if _, exists := h.expected[old]; exists {
-		delete(h.expected, old)
-		if prev, ok := h.held[old]; ok {
-			prev.delivery.finish()
-			delete(h.held, old)
-		}
-		delete(h.tracked, old)
-		h.expected[next] = struct{}{}
+	if !h.runningLocked() {
+		return
 	}
+	old, expected := h.expected[key]
+	if !expected {
+		return
+	}
+	if old != next {
+		h.forgetLocked(old)
+		h.expected[key] = next
+	}
+}
+
+// settleExpected takes what an accepted reload left: configured holds every
+// neighbor of the instance that can be awaited. One of the start that is not
+// configured any more is no longer expected, and one that is configured again is
+// expected again. When none is left, or when all of those are done, the hold
+// ends as converged.
+//
+// It runs when a reload is accepted and not at each removal, because a changed
+// peer is removed first and added after.
+func (h *updateDelayHold) settleExpected(configured map[netip.AddrPort]*Peer) {
+	h.mu.Lock()
+	if !h.runningLocked() {
+		h.mu.Unlock()
+		return
+	}
+	for key := range h.atStart {
+		next := configured[key]
+		old := h.expected[key]
+		if old == next {
+			continue
+		}
+		if old != nil {
+			h.forgetLocked(old)
+		}
+		if next == nil {
+			delete(h.expected, key)
+		} else {
+			h.expected[key] = next
+		}
+	}
+	var updates []heldInitialUpdate
+	switch {
+	case h.stoppingLocked():
+		// A shutdown stops the wait. It does not advertise (release).
+	case len(h.atStart) > 0 && len(h.expected) == 0:
+		updates = h.releaseLocked(updateDelayConverged)
+	default:
+		updates = h.releaseIfConvergedLocked()
+	}
+	h.mu.Unlock()
+	runHeldInitialUpdates(updates)
+}
+
+// running reports whether the hold was armed and has not ended.
+func (h *updateDelayHold) running() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.runningLocked()
+}
+
+// runningLocked is running for a caller that holds h.mu.
+func (h *updateDelayHold) runningLocked() bool {
+	return h.armed && !h.released
+}
+
+// forgetLocked drops what the hold keeps of one peer object: the initial routing
+// update it owes, with its open peer-up delivery, and its convergence. The
+// caller MUST hold h.mu.
+func (h *updateDelayHold) forgetLocked(p *Peer) {
+	if prev, ok := h.held[p]; ok {
+		prev.delivery.finish()
+		delete(h.held, p)
+	}
+	delete(h.tracked, p)
 }
 
 // startDeadlinesLocked arms the two deadlines. The caller MUST hold h.mu.
@@ -312,9 +405,10 @@ func (h *updateDelayHold) holdInitialUpdate(p *Peer, session *Session) bool {
 //     (plus sync and deferred peer-up delivery for any previously held peers),
 //     and the caller still owns delivery.finish and announceEstablished for p.
 func (h *updateDelayHold) holdInitialUpdateWithDelivery(p *Peer, session *Session, delivery *peerUpDelivery) (owned, stillHeld bool) {
+	key := p.fwdKey().peerAddr
 	h.mu.Lock()
 
-	if !h.armed || h.released {
+	if !h.runningLocked() {
 		h.mu.Unlock()
 		return false, false
 	}
@@ -326,7 +420,7 @@ func (h *updateDelayHold) holdInitialUpdateWithDelivery(p *Peer, session *Sessio
 		prev.delivery.finish()
 	}
 	h.held[p] = heldInitialUpdate{peer: p, session: session, delivery: delivery}
-	if _, expected := h.expected[p]; expected {
+	if _, atStart := h.atStart[key]; atStart {
 		h.trackLocked(p)
 	}
 
@@ -348,8 +442,8 @@ func (h *updateDelayHold) holdInitialUpdateWithDelivery(p *Peer, session *Sessio
 	return true, false
 }
 
-// trackLocked starts counting one expected peer's convergence, and settles it at
-// once when RFC 4724 excludes it from the wait. The caller MUST hold h.mu.
+// trackLocked records the convergence of one neighbor of the start, and settles
+// it at once when RFC 4724 excludes it from the wait. The caller MUST hold h.mu.
 //
 // RFC 4724 Section 4.1 names both exclusions, and this is the same sentence the
 // deferral itself comes from: the speaker defers "until it either (a) receives
@@ -468,14 +562,10 @@ func (h *updateDelayHold) peerDown(p *Peer) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	if !h.armed || h.released {
+	if !h.runningLocked() {
 		return
 	}
-	if prev, ok := h.held[p]; ok {
-		prev.delivery.finish()
-		delete(h.held, p)
-	}
-	delete(h.tracked, p)
+	h.forgetLocked(p)
 }
 
 // release ends the hold for the named reason and runs every held peer's initial
@@ -549,13 +639,7 @@ func (h *updateDelayHold) releaseIfConvergedLocked() []heldInitialUpdate {
 	if len(h.expected) == 0 {
 		return nil
 	}
-	settled := 0
-	for _, record := range h.tracked {
-		if record.settled {
-			settled++
-		}
-	}
-	if settled < len(h.expected) {
+	if h.settledCountLocked() < len(h.expected) {
 		return nil
 	}
 	return h.releaseLocked(updateDelayConverged)
@@ -608,7 +692,8 @@ func (h *updateDelayHold) releaseLocked(reason updateDelayReleaseReason) []heldI
 	reactorLogger().Info("update-delay released: the initial routing update runs now",
 		"reason", reason.String(),
 		"peers", h.finalHeld,
-		"expected", h.finalExpected)
+		"expected", h.finalExpected,
+		"network-instance", metricInstanceLabel(h.instance))
 
 	// Every map goes. Each holds a *Peer for every peer this startup began with,
 	// and a hold that has released will never read one again; keeping them
@@ -616,6 +701,7 @@ func (h *updateDelayHold) releaseLocked(reason updateDelayReleaseReason) []heldI
 	h.held = nil
 	h.tracked = nil
 	h.expected = nil
+	h.atStart = nil
 
 	return updates
 }
@@ -624,8 +710,8 @@ func (h *updateDelayHold) releaseLocked(reason updateDelayReleaseReason) []heldI
 // routing update. The caller MUST hold h.mu.
 func (h *updateDelayHold) settledCountLocked() int {
 	settled := 0
-	for _, record := range h.tracked {
-		if record.settled {
+	for _, p := range h.expected {
+		if record := h.tracked[p]; record != nil && record.settled {
 			settled++
 		}
 	}
@@ -719,20 +805,29 @@ func (r *Reactor) UpdateDelayStatusInInstance(networkInstance string) plugin.Upd
 	if ic == nil {
 		return (&updateDelayHold{}).report(UpdateDelay{})
 	}
-	return ic.updateDelay.report(settings)
+	return r.updateDelayOf(inst).report(settings)
 }
 
-// report renders the hold's state. settings is passed in rather than read from
-// h, because an unarmed hold has none: a daemon that has parsed the leaves and
-// not yet started its peers must still print what it will do.
+// report renders the hold's state. settings is what the operator wrote. It gives
+// the two bounds of an unarmed hold, which has none: a daemon that has parsed the
+// leaves and not yet started its peers must still print what it will do. An armed
+// hold reports the bounds it runs with, and whether the operator wrote them. A
+// reload changes neither.
 func (h *updateDelayHold) report(settings UpdateDelay) plugin.UpdateDelayStatus {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	bounds := settings
+	configured := settings.Enabled()
+	if h.armed {
+		bounds = h.settings
+		configured = !h.byDefault
+	}
 	out := plugin.UpdateDelayStatus{
-		Configured:           settings.Enabled(),
-		MaxDelaySeconds:      int(settings.MaxDelay / time.Second),
-		EstablishWaitSeconds: int(settings.EstablishWait / time.Second),
+		Configured:           configured,
+		MaxDelayByDefault:    h.byDefault,
+		MaxDelaySeconds:      int(bounds.MaxDelay / time.Second),
+		EstablishWaitSeconds: int(bounds.EstablishWait / time.Second),
 		Holding:              h.armed && !h.released,
 		Released:             h.released,
 		Reason:               h.reason.String(),
@@ -770,7 +865,7 @@ func (h *updateDelayHold) report(settings UpdateDelay) plugin.UpdateDelayStatus 
 // release that both reach one session start one goroutine between them.
 func (p *Peer) startInitialRoutes(session *Session) {
 	r := p.reactor
-	if r != nil && r.updateDelay.holdInitialUpdate(p, session) {
+	if r != nil && r.updateDelayOf(p.networkInstance()).holdInitialUpdate(p, session) {
 		return
 	}
 	p.spawnInitialSync(session)
@@ -785,7 +880,7 @@ func (p *Peer) startInitialRoutes(session *Session) {
 func (p *Peer) holdOrStartInitialRoutes(session *Session, delivery *peerUpDelivery) bool {
 	r := p.reactor
 	if r != nil {
-		owned, stillHeld := r.updateDelay.holdInitialUpdateWithDelivery(p, session, delivery)
+		owned, stillHeld := r.updateDelayOf(p.networkInstance()).holdInitialUpdateWithDelivery(p, session, delivery)
 		if owned {
 			return stillHeld
 		}
@@ -801,7 +896,7 @@ func (p *Peer) updateDelayPeerDown() {
 	if r == nil {
 		return
 	}
-	r.updateDelay.peerDown(p)
+	r.updateDelayOf(p.networkInstance()).peerDown(p)
 }
 
 // updateDelayEndOfRIB tells the startup convergence hold this peer sent the
@@ -816,5 +911,5 @@ func (p *Peer) updateDelayEndOfRIB(fam family.Family) {
 	if r == nil {
 		return
 	}
-	r.updateDelay.peerEndOfRIB(p, fam)
+	r.updateDelayOf(p.networkInstance()).peerEndOfRIB(p, fam)
 }

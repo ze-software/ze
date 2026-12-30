@@ -33,8 +33,8 @@ func TestEstablishedDestinationIsItsPublishedNode(t *testing.T) {
 
 	r.mu.Lock()
 	r.publishDeliveryGraphLocked()
-	peers := peerSlice(r.peers)
 	r.mu.Unlock()
+	peers := r.PeersInInstance("")
 
 	require.Len(t, peers, 2)
 	published := srv.DeliveryGraph()

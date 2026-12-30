@@ -77,8 +77,9 @@ var errAllDestinationsSuppressed = errors.New("all destinations suppressed by eg
 // (reactor_peers.go doRemovePeer), while the UPDATEs they sent stay in the
 // recent-update cache for a plugin to forward. Such a route is about to be
 // withdrawn anyway, so sending it under the WRONG transform is strictly worse
-// than not sending it.
-var errForwardNoSource = errors.New("forward: source peer is not an established peer, refusing to forward")
+// than not sending it. That is true of an announcement alone. The withdrawals of
+// such an UPDATE still reach the clients (withdrawAfterSourceEnd).
+var errForwardNoSource = routeSourceEnded("forward: source peer is not an established peer, refusing to forward")
 
 // AnnounceEOR sends an End-of-RIB marker for the given address family each
 // time it is asked: an operator or a script that asks for the marker gets it,
@@ -693,8 +694,30 @@ func (a *reactorAPIAdapter) ForwardUpdateInInstance(networkInstance string, sel 
 	}
 	srcInfo, sourceErr := originalCachedSource(update)
 	if sourceErr != nil {
+		a.r.mu.RLock()
+		var clients []*Peer
+		for _, peer := range a.r.peerMapLocked(inst) {
+			if peer == update.receivedPeer {
+				continue
+			}
+			if sel.Matches(peer.Settings().Address) {
+				clients = append(clients, peer)
+			}
+		}
+		clients, refused := filterForwardPermittedPeers(clients, origin, permissionRoutes{wire: update.WireUpdate})
+		a.r.mu.RUnlock()
+		if len(clients) == 0 && refused > 0 {
+			return sendNotPermitted("selector "+sel.String(), origin)
+		}
+		complete, err := withdrawAfterSourceEnd(update, clients)
+		if complete {
+			if len(clients) == 0 {
+				return fmt.Errorf("no peers match selector %s", sel)
+			}
+			return err
+		}
 		a.recordUnavailableForwardInInstance(inst, sel, origin, update.receivedPeer, update.WireUpdate, forwardSourceMissing)
-		return sourceErr
+		return errors.Join(sourceErr, err)
 	}
 	// Resolve destinations only after immutable original source validation. A
 	// configured sibling sharing the address remains a different destination.
@@ -738,7 +761,10 @@ func (a *reactorAPIAdapter) ForwardUpdateInInstance(networkInstance string, sel 
 	}
 
 	srcInfo.sender = sender
-	return a.forwardUpdateCore(update, updateID, permittedPeers, srcInfo)
+	if err := a.forwardUpdateCore(update, updateID, permittedPeers, srcInfo); err != nil {
+		return withdrawAfterFailedForward(err, update, permittedPeers)
+	}
+	return nil
 }
 
 // A cached-source admission failure precedes normal destination selection.
@@ -789,6 +815,11 @@ type forwardSourceInfo struct {
 	sender         plugin.Sender
 	recovery       *recoveryAdmission
 	selected       *selectedForwardStage
+	// retainedElection is true when an election chose the route of an ended
+	// session that the electing process retains. It lets forwardOriginalCurrent
+	// stage the route and gives no right to write it. Only queueRecovery sets
+	// it, beside recovery.
+	retainedElection bool
 	// initialUpdate is true when the forward carries part of the destination's
 	// initial routing update, a peer-up replay, so it passes the destination's
 	// replay fence (Peer.forwardOrderHold). Only the relay rail sets it, from
@@ -811,6 +842,9 @@ type forwardSourceInfo struct {
 	// replayPlan, when non-nil, captures the post-policy effective bytes for a
 	// transactional replay-action offer/renew without touching TCP, adjOut, or SENT.
 	replayPlan *replayForwardPlan
+	// refresh is the allowance of the refresh offer this forward carries out, nil
+	// for every other forward (filterAllowance).
+	refresh *filterAllowance
 }
 
 // fenceHeld binds item to the held advertisement a refresh restates. The
@@ -1009,6 +1043,9 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 	// Counts the messages this section owes against those it dispatched, so a
 	// refused announcement is told apart from a dropped one (forwardTally).
 	var tally forwardTally
+	// Set when the source ended under a forward whose writer cannot find the path
+	// it sent, so nothing was staged for that destination (forwardOvertaken).
+	sourceEnded := false
 	for _, peer := range matchingPeers {
 		session := peer.currentSession()
 		if result.failed(session) {
@@ -1135,8 +1172,8 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			withdrawn := false
 			for range a.r.orderedEgressSteps {
 				chainSession := policyview.ExportSession(destFilter, srcFilter, srcInfo.resolved, srcInfo.exportKind()).WithExportMetadata(update.Meta)
-				res := a.r.runEgressPolicyChainForPeer(peer, facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
-					&chainSession, sourceWire)
+				res := a.r.runForwardEgressPolicyChain(peer, facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
+					&chainSession, sourceWire, srcInfo.filterAllowance())
 				if !res.accept {
 					suppressed = true
 					stepFailed = res.failed
@@ -1175,7 +1212,12 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			// The withdrawals the UPDATE carries are not the policy's to decide
 			// (fwdCarried), so they go out as withdrawals below. An UPDATE that
 			// announces nothing loses nothing, and is no drop.
-			if suppressed && stepFailed {
+			//
+			// For a route that an election offers, the step that could not run is
+			// the refusal of that route below, as its on-error reject says. The
+			// client usually holds a route that is gone, so a drop would leave it
+			// there: the election tries the next route, and then withdraws.
+			if suppressed && stepFailed && srcInfo.recovery == nil {
 				stepCarried = withdrawals.carried.of(sourceWire)
 				if stepCarried.err != nil {
 					peer.recordForwardWithdrawalFailure(sourceWire, withdrawMember)
@@ -1197,7 +1239,8 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				exportWireOverride = nil
 				extraEgressGroups = nil
 			}
-			// A genuine policy reject decided this destination must not hold
+			// A policy reject, or an election's filter that did not answer,
+			// decided this destination must not hold
 			// the route, and it may hold the previous generation: it is sent the
 			// withdrawal, so it is not counted as suppressed.
 			if suppressed {
@@ -1224,11 +1267,15 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			}
 			srcInfo.fenceHeld(&retirement)
 			if err := prepareFwdPolicyRemovals(&retirement, update, update.WireUpdate, exportRemovals, facts); err != nil {
-				reportAtomicAggregateRetirementFailure(facts.addrStr, err)
-				result.fail(session, err)
-				ordinaryDestinations--
 				a.r.fwdPool.releaseItem(&retirement)
-				continue
+				// The end of the source takes back every route it still offered, the
+				// excluded ones too, so the client keeps its session.
+				if !a.r.forwardOvertaken(update, srcInfo, err) {
+					reportAtomicAggregateRetirementFailure(facts.addrStr, err)
+					result.fail(session, err)
+					ordinaryDestinations--
+					continue
+				}
 			}
 			exportRemovals = nil
 			if len(retirement.policyRemovals) != 0 {
@@ -1793,17 +1840,22 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					// sent (fwdBodyPathOrigin).
 					pathOrigin, originErr := fwdBodyPathOrigin(update, effectiveWire.Payload(), bgpctx.Registry.Get(destCtxID), !srcInfo.writerFindsPath())
 					if originErr != nil {
-						peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
-						reportForwardPathOriginFailure(facts.addrStr, originErr)
+						overtaken := a.r.forwardOvertaken(update, srcInfo, originErr)
+						if !overtaken {
+							peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
+							reportForwardPathOriginFailure(facts.addrStr, originErr)
+						}
 						dedup.abandon(candidate)
 						if mods.IsWithdraw() {
 							// This is the withdrawal, and it cannot name the route.
+							sourceEnded = sourceEnded || overtaken
 							a.r.fwdPool.releaseItem(&item)
 							returnPeerBuf(heldPool, heldBufIdx)
 							continue
 						}
 						if !srcInfo.writerFindsPath() {
 							// No withdrawal can name the route either.
+							sourceEnded = sourceEnded || overtaken
 							a.r.fwdPool.releaseItem(&item)
 							returnPeerBuf(heldPool, heldBufIdx)
 							continue
@@ -2051,6 +2103,12 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					return result
 				}
 			}
+		}
+		if sourceEnded {
+			// Not a drop: on a drop the recovery worker resets the client, and on
+			// this error the election asks the RIB again (queuePathsLimitElection).
+			result.err = errForwardNoSource
+			return result
 		}
 		if ordinaryDestinations > 0 {
 			result.err = errNoEstablishedPeersToForwardTo

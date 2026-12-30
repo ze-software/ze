@@ -75,7 +75,7 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 				}
 				return true
 			})
-			pendingRows := r.collectPendingDesiredLocked(input.PeerOwner, input.DestinationSession, fam, true)
+			pendingRows := r.collectConfiguredPendingLocked(input.PeerOwner, input.DestinationSession, fam)
 			for _, p := range pendingRows {
 				item := configuredRefreshItem{key: p.key, addPath: p.addPath}
 				if _, dup := seen[item]; !dup {

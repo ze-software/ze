@@ -771,3 +771,96 @@ func TestRIBDrainReplayAfterFlag(t *testing.T) {
 	require.True(t, hasComm)
 	assert.Equal(t, attribute.CommunityGracefulShutdown, attribute.Community(binary.BigEndian.Uint32(commVal)))
 }
+
+// twoCommandRoutes is a number of /24 routes that one group sends in two commands
+// (maxNLRIBytesPerCommand).
+const twoCommandRoutes = 600
+
+// holdTwoCommandGroup makes 192.0.2.10 an up destination, owner 1 and session 101,
+// that holds twoCommandRoutes routes of one sent UPDATE. raw gives the origin of the
+// UPDATE, and its wire fields are filled here.
+func holdTwoCommandGroup(t *testing.T, r *RIBManager, raw *bgptypes.RawMessage) {
+	t.Helper()
+	peer := netip.MustParseAddr("192.0.2.10")
+	r.peerMeta[1] = &peerMetadata{Address: peer, Session: 101, refreshOwner: 1, refreshSession: 101}
+	r.peerUp[1] = true
+	r.updateHook = func(string, map[string]any) {} // Takes the cursor resets.
+
+	nlri := make([]byte, 0, 4*twoCommandRoutes)
+	for i := range twoCommandRoutes {
+		nlri = append(nlri, 24, 10, byte(i>>8), byte(i))
+	}
+	ctxID, err := bgpctx.Registry.Register(bgpctx.EncodingContextForASN4(true))
+	require.NoError(t, err)
+	raw.WireUpdate = wireu.NewWireUpdate(buildDrainTestBody(makeDrainTestAttrs(100), nlri), ctxID)
+	raw.AttrsWire, err = raw.WireUpdate.Attrs()
+	require.NoError(t, err)
+	r.handleSentStructured(&rpc.StructuredEvent{
+		PeerAddress: peer.String(), PeerOwner: 1, DestinationSession: 101, MessageID: 5, RawMessage: raw,
+	})
+}
+
+// TestRIBDrainGoesOnPastHeldBackRoute answers the first of the two commands of a
+// group as the engine does for a route that it left alone.
+//
+// VALIDATES: the second command still leaves, the group counts in neither resent nor
+// refused, and no doctor issue is raised.
+// PREVENTS: routes that keep their old attributes through a drain, because another
+// route of their group is owed by an election.
+// Break: return the error of a held-back command from offerGroupCommands.
+func TestRIBDrainGoesOnPastHeldBackRoute(t *testing.T) {
+	for name, tc := range leftAloneCauses {
+		t.Run(name, func(t *testing.T) {
+			r := newTestRIBManager(t)
+			issues := attachTestIssues(t, r)
+			holdTwoCommandGroup(t, r, &bgptypes.RawMessage{})
+			var sent []rpc.UpdateRouteInput
+			r.updateAnswerHook = func(input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+				sent = append(sent, input)
+				if len(sent) == 1 {
+					return leftAloneAnswer(tc.cause)
+				}
+				return &rpc.UpdateRouteOutput{}, nil
+			}
+
+			status, answer, err := r.handleCommand(cmdDrainReplay, "", []string{"generation", "0", "epoch", "1"})
+			require.NoError(t, err)
+			require.Equal(t, statusDone, status)
+			require.Len(t, sent, 2)
+			require.NotEqual(t, sent[0].Command, sent[1].Command)
+			require.Equal(t, metaReplayDrain, sent[1].Meta[metaKeyReplay])
+			require.Equal(t, map[string]any{jsonKeyResent: 0, reconcileKeyRefused: 0, jsonKeyPeers: 1}, answer)
+			r.issues.Flush()
+			require.Empty(t, issues.issues())
+		})
+	}
+}
+
+// TestRIBDrainRefusalAfterHeldBackRoute refuses the second command of a group for a
+// reason that no later write settles.
+//
+// VALIDATES: the whole group counts as refused, and one doctor issue is raised.
+// PREVENTS: a real refusal hidden by a route held back earlier in the same group.
+// Break: skip every error in offerGroupCommands.
+func TestRIBDrainRefusalAfterHeldBackRoute(t *testing.T) {
+	r := newTestRIBManager(t)
+	issues := attachTestIssues(t, r)
+	holdTwoCommandGroup(t, r, &bgptypes.RawMessage{})
+	sent := 0
+	r.updateAnswerHook = func(rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+		sent++
+		if sent == 1 {
+			return leftAloneAnswer(rpc.UpdateRouteFailureUnsettled)
+		}
+		return nil, errors.New("the engine refused the route")
+	}
+
+	_, answer, err := r.handleCommand(cmdDrainReplay, "", []string{"generation", "0", "epoch", "1"})
+	require.NoError(t, err)
+	require.Equal(t, 2, sent)
+	require.Equal(t, map[string]any{jsonKeyResent: 0, reconcileKeyRefused: twoCommandRoutes, jsonKeyPeers: 1}, answer)
+	r.issues.Flush()
+	raised := issues.issues()
+	require.Len(t, raised, 1)
+	require.Equal(t, codeDoctorBGPForwardRefused, raised[0].Code)
+}

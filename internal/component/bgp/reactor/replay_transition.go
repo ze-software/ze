@@ -66,8 +66,8 @@ var (
 	errReplayTxStale              = errors.New("replay transaction id is already consumed or superseded")
 	errReplayTxConflict           = errors.New("replay settlement register holds an unresolved transaction for this caller; settle or ack it first")
 	errReplayTxUnknown            = errors.New("replay transaction is unknown or no longer prepared")
-	errReplaySourceRevoked        = errors.New("replay source, recipe, or origin authority is no longer current")
-	errReplayPreconditionChanged  = errors.New("replay destination slot precondition changed before commit")
+	errReplaySourceRevoked        = routeSourceEnded("replay source, recipe, or origin authority is no longer current")
+	errReplayPreconditionChanged  = routeUnsettled("replay destination slot precondition changed before commit")
 	errReplayRegisterFull         = errors.New("replay settlement register is full; acknowledge settled transactions")
 	errReplayRenewUnresolved      = errors.New("replay renew could not obtain current export authority")
 	errReplayWriteWithheld        = errors.New("replay commit candidate was withheld by the destination writer")
@@ -1114,7 +1114,14 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 			sourcePathID = entry.owner.received
 			sourceAddPath = entry.owner.addPath
 		}
+		owed := peer.adjOut.owed[adjKey] != nil
 		peer.adjOut.mu.Unlock()
+		if matched && owed {
+			// The final writer would keep the route off the wire (adjOutWrite.allow).
+			// Refused here, no export filter is asked for it each second.
+			session.releaseWrites()
+			return errReplayKeyOwed
+		}
 		if !matched {
 			destSession := session.initialReplay.Load()
 			var res *rpc.ReplayResult
@@ -1172,6 +1179,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 		var staleChainSnap staleChain
 		if staleLevel > 0 {
 			staleChainSnap = staleChainFor(peer, batch.SentOwnerMessage)
+			staleChainSnap.allowance = refreshAllowance(batch.ReplayFilters)
 			if isRestore {
 				// W names an absent policy-withdrawn route with no prior
 				// passing judgment: always evaluate the whole chain even when
@@ -1620,6 +1628,12 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 		}
 		postCut, _ := peer.adjOut.currentOutputCut(session)
 		slot.markCancelled(destSession, peer.sourceOwner, postCut)
+		// The writer staged why it left the key alone. Final policy and PATHS-LIMIT
+		// stage nothing, and their refusal has no cause.
+		left := keysLeftAlone{unsettled: owner.expectedSkipped, sourceEnded: owner.sourceEnded}
+		if cause := left.err(); cause != nil {
+			return fmt.Errorf("%w: %w", errReplayWriteWithheld, cause)
+		}
 		return errReplayWriteWithheld
 	}
 	if err := session.flushWrites(); err != nil {
@@ -1750,7 +1764,8 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 		if recipe.scopeGeneration != 0 {
 			scopeGen = recipe.scopeGeneration
 		}
-		candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, recipe.update, ctrl.StaleLevel, 0, true, nil)
+		candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, recipe.update, ctrl.StaleLevel, 0, true, nil,
+			refreshAllowance(batch.ReplayFilters))
 		if evalErr != nil {
 			if !peer.settleReplayRefusal(fam, evalErr) {
 				return evalErr
@@ -1834,7 +1849,7 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 			// RFC 9494 Section 4.3
 			metadata[metaStaleKey] = ctrl.StaleLevel
 		}
-		relay := relayReplay{metadata: metadata, plan: &plan}
+		relay := relayReplay{metadata: metadata, plan: &plan, refresh: refreshAllowance(batch.ReplayFilters)}
 		bound := replayRetainedBoundRequest(ctx, peer, session, payload.SourceReceipt, srcRoute.SourceOwner, exportOwner)
 		if err := a.relayRoutesToPeersInInstance(ctx, peer.networkInstance(), sel, []*Peer{peer}, []rpc.StoredRoute{srcRoute}, sender, bound, relay); err != nil {
 			if !errors.Is(err, errAllDestinationsSuppressed) {
@@ -1870,7 +1885,8 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 	if buildErr != nil {
 		return buildErr
 	}
-	candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, upd, ctrl.StaleLevel, 0, true, nil)
+	candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, upd, ctrl.StaleLevel, 0, true, nil,
+		refreshAllowance(batch.ReplayFilters))
 	if evalErr != nil {
 		if !peer.settleReplayRefusal(fam, evalErr) {
 			return evalErr
@@ -2233,7 +2249,8 @@ func (a *reactorAPIAdapter) planForwardReplay(
 		return replayForwardPlan{}, err
 	}
 	plan := replayForwardPlan{session: session}
-	relay := relayReplay{heldReceipt: working.SentOwnerMessage, metadata: metadata, plan: &plan}
+	relay := relayReplay{heldReceipt: working.SentOwnerMessage, metadata: metadata, plan: &plan,
+		refresh: refreshAllowance(batch.ReplayFilters)}
 	bound := replayRetainedBoundRequest(ctx, peer, session, receipt, working.ReplaySource.Owner, callerOwner)
 	if err := a.relayRoutesToPeersInInstance(ctx, peer.networkInstance(), sel, []*Peer{peer}, routes, sender, bound, relay); err != nil {
 		if errors.Is(err, errAllDestinationsSuppressed) {
@@ -2316,7 +2333,8 @@ func (a *reactorAPIAdapter) planOriginatedReplay(
 	if upd == nil {
 		return nil, false, 0, &replayRouteRefused{cause: errBuildRejected}
 	}
-	return a.evaluateOriginatedUpdatePlan(peer, session, upd, staleLevel, batch.SentOwnerMessage, forceJudgeAll, working.PrePolicyMeta)
+	return a.evaluateOriginatedUpdatePlan(peer, session, upd, staleLevel, batch.SentOwnerMessage, forceJudgeAll, working.PrePolicyMeta,
+		refreshAllowance(batch.ReplayFilters))
 }
 
 func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
@@ -2327,6 +2345,7 @@ func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
 	sentReceipt uint64,
 	forceJudgeAll bool,
 	prePolicyMeta map[string]any,
+	allowance *filterAllowance,
 ) ([]byte, bool, uint64, error) {
 	handle := getBuildBuf()
 	defer putBuildBuf(handle)
@@ -2343,6 +2362,7 @@ func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
 	// Stale rail evaluation when staleLevel > 0 and an opted-in chain exists.
 	if staleLevel > 0 {
 		chain := staleChainFor(peer, sentReceipt)
+		chain.allowance = allowance
 		if forceJudgeAll {
 			chain.judgeAll = true
 			chain.pendingRestore = true
@@ -2388,7 +2408,7 @@ func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
 
 	facts, pending := peer.exportGateFacts()
 	exportGen := facts.exportGeneration
-	suppress, failure, override, _ := a.r.exportFilterFromFactsDetailed(peer, facts, pending, body)
+	suppress, failure, override, _ := a.r.exportFilterFromFactsDetailed(peer, facts, pending, body, allowance)
 	switch failure {
 	case exportGateUnanswered:
 		return nil, false, 0, errors.New("export policy evaluation failed")

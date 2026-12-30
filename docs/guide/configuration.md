@@ -1116,8 +1116,22 @@ bgp {
 
 | Leaf | Meaning | Required |
 |------|---------|----------|
-| `max-delay` | Seconds to hold the first advertisement. 0, the default, disables the hold | No |
+| `max-delay` | Seconds to hold the first advertisement, 0 to 3600. 0 disables the hold. When it is not written, Ze holds after a restart only (below) | No |
 | `establish-wait` | Seconds after which the peers that ARE up end the hold. Must not be more than `max-delay` | No |
+
+What you write for `max-delay` decides what each start does:
+
+| `max-delay` | First start | Start after BGP ran with graceful restart before |
+|-------------|-------------|--------------------------------------------------|
+| not written | no hold | up to 120 seconds, when a peer has graceful restart |
+| `60` | up to 60 seconds | up to 60 seconds |
+| `0` | no hold | no hold |
+
+Each network instance has its own `update-delay` and its own hold. A value under
+`bgp` holds the peers of the default instance alone. For the instance `blue`,
+write it under `network instance blue bgp`, and read its hold with
+`show network instance blue bgp update-delay`.
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- DeferralBound, deferAtStart -->
 
 The hold ends on the first of three conditions. Every configured peer finishes
 its initial routing update to Ze. Or `establish-wait` elapses with one or more
@@ -1138,6 +1152,17 @@ reaches Established.
 A dynamic-group member is held like every other peer, and is never counted toward
 the release. The peers Ze waits for are the ones its configuration names.
 
+Ze does not wait for a neighbor that `shutdown` keeps down, on the peer or on its
+group. When you remove a neighbor or shut it down while Ze holds, Ze stops
+waiting for it at the commit.
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- awaitedPeers, settleStartupHolds -->
+
+`establish-wait` has no effect after a restart in a network instance where a peer
+has graceful restart. There, RFC 4724 Section 4.1 lets only the End-of-RIB markers
+or `max-delay` end the wait. `show bgp update-delay` then answers 0 for
+`establish-wait-seconds`.
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- instanceDeferrals -->
+
 `establish-wait` alone does nothing: it can only end early a hold that
 `max-delay` armed. When `establish-wait` elapses and NO peer is established, Ze
 keeps waiting until `max-delay`, because there is no peer to advertise to yet. Ze
@@ -1154,6 +1179,11 @@ level, which the WARN default suppresses.
 next restart.** A reload validates the new values and Ze keeps running with the
 hold it already armed, or with none. Ze never re-arms a hold on a speaker that is
 already advertising, because that would withhold routes a neighbor has.
+
+A network instance that you remove during its hold and add again, or bind to
+another table, goes on with the rest of that hold. It does not wait longer than
+the first `max-delay`. An instance that you add for the first time does not wait.
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- updateDelayOf -->
 
 A long hold has a cost. While Ze holds, a route a plugin pushes toward a peer is
 queued rather than sent, and that queue is bounded (`bgp peer behavior
@@ -1176,11 +1206,11 @@ restarted, and requires the configurable upper bound `max-delay` supplies.
 Some neighbors also limit how long they keep stale routes after the session is
 back (RFC 4724 Section 4.2 allows such a timer, and RFC 8538 Section 4.1 requires
 an implementation to support one). Keep `max-delay` below that limit. A neighbor
-that runs Ze removes the routes still stale five seconds after the Restart Time,
-counted from the loss of the session, so there the restart and `max-delay`
-together must take less than that.
-<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
-<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- grTimerMargin -->
+that runs Ze keeps them for its
+[`end-of-rib-wait`](graceful-restart.md#limit-the-wait-for-end-of-rib), 360
+seconds by default. That time counts from the return of the session, so the length
+of the restart plays no part.
+<!-- source: internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go -- awaitEndOfRIB, endOfRIBWaitDefault -->
 
 <!-- source: internal/component/bgp/config/update_delay.go -- ParseUpdateDelay -->
 <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold -->

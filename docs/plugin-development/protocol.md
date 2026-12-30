@@ -335,6 +335,7 @@ Each `CommandDecl` has these fields:
 | `failures` | `[]CommandFailureDecl` | Optional operational failure modes (`omitempty`). Each entry carries required `message`, optional `why` (`omitempty`), and required `fix` (the exact command or action alone, without a leading `fix: ` prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in `ZE_PLUGIN_MODE=declare` |
 | `examples` | `[]CommandExampleDecl` | Each example gives a command line without a leading `ze ` and a one-line summary |
 | `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no license to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
+| `after-queued-events` | `bool` | Whether the command runs after the events that already wait for your plugin. Ze then sends the command once your plugin has handled them, also when one of them failed. Set it on a command whose result depends on those events, such as one that removes routes an earlier UPDATE can replace. The wait counts toward `timeout`, and a command whose wait reaches it is refused and never sent. Do not dispatch such a command of your own from your event handler: it would wait for that handler. Absent means the command can overtake queued events |
 | `interactive` | `bool` | Declares that this command holds a bidirectional session with input, resize, signals, and ordered output. Requires `interactive-one-shot` |
 | `interactive-one-shot` | `string` | One-shot answer form derived for an interactive command on non-terminal surfaces. Must be `"bounded"` when `interactive` is true and empty when `interactive` is false |
 | `default-selector` | `string` | What one word typed after the command stands for: a key of the command's `\| limit` operation (`show l2tp session 7` runs as `\| limit id 7`), or `first` for the count of `\| first <n>`. A selector naming neither, or one on a command whose `\| limit` operation declares no keys, fails Stage 1 (the `command-declarations` check) |
@@ -1457,8 +1458,30 @@ of its own. `1` says that the session ended, so send it no retry
 (`rpc.ErrTargetSessionRetired`). `2` answers a BoRR that came before Ze's
 End-of-RIB for the family (`rpc.ErrEndOfRIBNotSent`). The session is alive and
 nothing was sent. Send no route and no EoRR for that refresh, keep it, and start
-again with a BoRR after the End-of-RIB.
-<!-- source: pkg/plugin/rpc/update_route_result.go -- UpdateRouteFailureTargetRetired, UpdateRouteFailureEndOfRIBNotSent -->
+again with a BoRR after the End-of-RIB. `3` answers a held route that you offered
+again for a refresh when an export filter with `on-error` `reject` gave no answer
+(`rpc.ErrExportFilterUnanswered`). The route was neither sent nor withdrawn, and the
+peer still holds it. Offer the other routes, but send no EoRR for that family: the
+peer would remove the route there. The failure text names the filter to repair.
+
+`4` and `5` answer a held route that you offered again and that Ze left alone. `4`
+says that Ze is choosing a new route for the prefix, or that a newer message replaced
+the route (`rpc.ErrRouteUnsettled`). Offer it again a little later. `5` says that the
+neighbor that sent the route to Ze can no longer send it (`rpc.ErrRouteSourceEnded`).
+Wait until your copy of the route is replaced or removed. In both cases go on with the
+other routes, and send no EoRR for the family before each route is settled.
+
+`4` and `5` speak for the whole request. If it named several routes, Ze may have sent
+some of them, and `announced` does not say which. Offer all of them again: Ze sends a
+route again only while the peer still holds the version you name.
+
+The answer to such an offer can also carry `filter-timed-out`, with or without a
+failure. It says that Ze waited 5 seconds for a filter that did not answer. Put
+`skip-plugin-filters` with the boolean `true` in the `meta` of each later offer of the
+same refresh. Ze then asks no plugin's filter for it, and each filter's own `on-error`
+decides. Ze refuses the value on any request that is no offer of a refresh.
+<!-- source: internal/component/bgp/plugins/cmd/update/replay_filters.go -- replayFiltersOf -->
+<!-- source: pkg/plugin/rpc/update_route_result.go -- UpdateRouteFailureTargetRetired, UpdateRouteFailureEndOfRIBNotSent, UpdateRouteFailureFilterUnanswered, UpdateRouteFailureUnsettled, UpdateRouteFailureSourceEnded -->
 
 Use `SelectRefresh` to bracket a selected replay on that same owner's stream.
 Preserve the captured address, `peer-owner` and `destination-session`, and name

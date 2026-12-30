@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 )
 
-var errReceivePublicationStopped = errors.New("received UPDATE delivery stopped before publication")
+var errReceivePublicationStopped = routeSourceEnded("received UPDATE delivery stopped before publication")
 var errReceivePublicationFailed = errors.New("received UPDATE delivery failed before publication")
 
 // receivePublication is a scalar frontier, not a message queue or route store.

@@ -23,9 +23,10 @@ const updateDelaySecondsMax = 3600
 // ParseUpdateDelay reads the `bgp update-delay` container and returns the
 // startup convergence hold it configures.
 //
-// An absent container returns the zero UpdateDelay, which disables the hold. So
-// does an explicit `max-delay 0`, which is the leaf's YANG default: the operator
-// naming the default and the operator naming nothing produce the same reactor.
+// An absent container, or one with no max-delay, returns the zero UpdateDelay: a
+// restarting start defers for the default bound, and a cold one does not defer
+// (UpdateDelay.DeferralBound). An explicit `max-delay 0` is another answer, Off:
+// no start defers. A caller of updateDelaySeconds cannot tell the two apart.
 //
 // It is the ONE producer of a reactor.UpdateDelay, and it is called twice for a
 // reason. CreateReactorFromTree calls it for the VALUE it puts in the reactor
@@ -69,7 +70,9 @@ func ParseUpdateDelay(tree *config.Tree) (reactor.UpdateDelay, error) {
 			establishWait, maxDelay)
 	}
 
+	_, written := container.Get("max-delay")
 	return reactor.UpdateDelay{
+		Off:           written && maxDelay == 0,
 		MaxDelay:      time.Duration(maxDelay) * time.Second,
 		EstablishWait: time.Duration(establishWait) * time.Second,
 	}, nil

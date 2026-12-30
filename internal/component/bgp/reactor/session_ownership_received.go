@@ -30,7 +30,8 @@ const (
 	fwdRelayPolicyReload
 	// fwdRelayReadvertise: an interface or neighbor change offers every stored
 	// route of a family again. It is always written, and a route of an ended
-	// source opens no election (adjOutWrite.offersRetained).
+	// source goes to an election only where one can decide it
+	// (adjOutWrite.electsRetained).
 	fwdRelayReadvertise
 )
 
@@ -154,7 +155,7 @@ func (w *adjOutWrite) holdsReceived(key adjOutKey, entry *adjRIBOutRoute, owner 
 	if !adjOutSameReceivedUpdate(entry.owner, owner) {
 		return false
 	}
-	if w.offersRetained(owner) {
+	if w.offersRetained(key, owner) {
 		// allow admitted this offer without an election (leavesRetained), so
 		// a contested bit left by an earlier candidate decides nothing here.
 		return w.sameReceivedBytes(key, entry, raw)
@@ -172,7 +173,8 @@ func (w *adjOutWrite) holdsReceived(key adjOutKey, entry *adjRIBOutRoute, owner 
 // RFC 4271 Section 9.1.3: "All routes in the Loc-RIB are processed into
 // Adj-RIBs-Out according to configured policy."
 // A slot with no digest was written from no recorded source session, so its
-// revision alone decides. An ADD-PATH key is decided per prefix, never held.
+// revision alone decides, unless the route is long-lived stale. An ADD-PATH key
+// is decided per prefix, never held.
 func (w *adjOutWrite) holdsRecovered(key adjOutKey, entry *adjRIBOutRoute, owner adjOutPath, raw []byte) bool {
 	if key.addPath {
 		return false
@@ -181,9 +183,22 @@ func (w *adjOutWrite) holdsRecovered(key adjOutKey, entry *adjRIBOutRoute, owner
 		return false
 	}
 	if entry.signature == nil {
-		return true
+		// RFC 9494 Section 4.3: a long-lived stale route carries LLGR_STALE, and
+		// nothing says that the recorded copy does, so it is written again.
+		return staleLevelOf(w.session.sentMeta) < longLivedStaleLevel
 	}
 	return w.sameReceivedBytes(key, entry, raw)
+}
+
+// longLivedStaleLevel is the stale level from which a route is long-lived stale
+// (RFC 9494 Section 4.3) and loses to every route below it.
+const longLivedStaleLevel uint8 = 2
+
+// staleLevelOf reads the stale level that a write carries. A route that carries
+// none is fresh, level 0.
+func staleLevelOf(meta map[string]any) uint8 {
+	level, _ := meta[metaStaleKey].(uint8)
+	return level
 }
 
 // sameReceivedBytes compares this section's digest and raw with the evidence
@@ -231,7 +246,12 @@ func (w *adjOutWrite) retainSelected(key adjOutKey, entry *adjRIBOutRoute) (bool
 
 // recordsDigest reports whether recordNLRI keeps the digest of owner's route:
 // every received announcement whose UPDATE is recorded. A peer-up replay from
-// bgp-rib names the received message and no receipt.
+// bgp-rib names the received message and no receipt. A re-send of the slot that
+// it wrote (adjOutExpected) keeps that owner, so it has no receipt either. Without
+// a digest holdsRecovered would take the slot for the elected route on its
+// revision alone, and a stop drain would leave GRACEFUL_SHUTDOWN off it. Only
+// holdsRecovered reads the digest of a slot with no receipt: holdsReceived never
+// takes one for the same received UPDATE.
 func (w *adjOutWrite) recordsDigest(owner adjOutPath) bool {
 	if owner.source == nil {
 		return false
@@ -243,7 +263,10 @@ func (w *adjOutWrite) recordsDigest(owner adjOutPath) bool {
 		return true
 	}
 	item := w.session.sentForward
-	return item != nil && item.authority == adjOutInitial
+	if item == nil {
+		return false
+	}
+	return item.authority == adjOutInitial || item.authority == adjOutExpected
 }
 
 // keepReceivedDigest answers the evidence of a received route: prior when it
@@ -295,8 +318,7 @@ func (w *adjOutWrite) receivedDigest() []byte {
 // attributes did not change. A route that carries no level is fresh, level 0.
 func (w *adjOutWrite) readReceivedDigest() bool {
 	walk := &w.walk
-	level, _ := w.session.sentMeta[metaStaleKey].(uint8)
-	w.digester.start(level)
+	w.digester.start(staleLevelOf(w.session.sentMeta))
 	iter := attribute.NewAttrIterator(walk.attrs)
 	start := 0
 	var reach []byte

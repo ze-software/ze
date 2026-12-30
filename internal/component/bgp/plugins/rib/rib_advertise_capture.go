@@ -305,7 +305,7 @@ func (r *RIBManager) reelectAdvertiseStale(peer uint64, selected family.Family) 
 	r.peerMu.RUnlock()
 	for _, key := range keys {
 		if change, changed := r.checkBestPathChange(key.family, key.nlri, key.addPath, nil); changed {
-			publishBestChanges([]bestChangeEntry{change}, key.family)
+			r.publishBestChanges([]bestChangeEntry{change}, key.family)
 		}
 	}
 }

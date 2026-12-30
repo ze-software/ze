@@ -64,7 +64,7 @@ var errRestartExchangeNotSynced = errors.New("the exchanged restart record could
 // unknownRestartVersionError reports an intact restart record carrying a
 // checksum-valid header whose magic differs from restartMagic (for example,
 // an older ZGR2 record or a future ZGR4 record). Consumers log at WARN and
-// cold-start; reservation replaces the pair cold.
+// cold-start; reservation replaces the pair with a running one.
 type unknownRestartVersionError struct {
 	path    string
 	version string
@@ -84,12 +84,15 @@ const (
 	markerLocal
 	markerPendingRestore
 	markerRestored
+	// markerRunning says that BGP ran with graceful restart on this database. It
+	// carries no window and no routes, so it can grant nothing.
+	markerRunning
 )
 
 // ZGR3 wire layout (8192 bytes fixed, big-endian):
 //
 //	[0:4]       magic ("ZGR3")
-//	[4]         mode (0=cold, 1=local, 2=pending-restore, 3=restored)
+//	[4]         mode (0=cold, 1=local, 2=pending-restore, 3=restored, 4=running)
 //	[5:8]       reserved (zero)
 //	[8:16]      sequence (uint64)
 //	[16:24]     tree device identity (uint64)
@@ -250,6 +253,20 @@ func (r *restartMarkerRecord) valid() bool {
 			return false
 		}
 		return !r.hasAnyTable()
+	case markerRunning:
+		if r.tree.Inode == 0 {
+			return false
+		}
+		if r.restartAt != 0 {
+			return false
+		}
+		if r.recovery != [sha256.Size]byte{} {
+			return false
+		}
+		if r.namesRoutes() {
+			return false
+		}
+		return !r.hasAnyTable()
 	case markerLocal:
 		if r.tree.Inode == 0 {
 			return false
@@ -335,13 +352,20 @@ func readNamedRestartRecord(parent *os.File, name string) (restartMarkerRecord, 
 	return record, errors.Join(err, file.Close())
 }
 
-// The active name alone grants a restart. Verify the private staging inode
-// can still receive the mandatory cold publication, without reading its bytes.
-func readRestartPair(parent *os.File) (restartMarkerRecord, error) {
+// readActiveRestart reads the record of the active name, the only one that says
+// anything about the last run. It does not look at the staging inode.
+func readActiveRestart(parent *os.File) (restartMarkerRecord, error) {
 	active, err := readNamedRestartRecord(parent, restartMarkerName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return restartMarkerRecord{}, errMarkerNotReserved
 	}
+	return active, err
+}
+
+// readRestartPair reads the active record, and verifies that the private staging
+// inode can still receive the next publication, without reading its bytes.
+func readRestartPair(parent *os.File) (restartMarkerRecord, error) {
+	active, err := readActiveRestart(parent)
 	if err != nil {
 		return restartMarkerRecord{}, err
 	}
@@ -352,6 +376,9 @@ func readRestartPair(parent *os.File) (restartMarkerRecord, error) {
 	return active, stage.Close()
 }
 
+// reserveRestartFiles leaves an intact pair alone, whatever its mode: it can hold
+// a planned restart that is still to be used. A missing or damaged pair is
+// created running, because its caller runs BGP with graceful restart.
 func reserveRestartFiles(t *treeEncoding) error {
 	record, err := readRestartPair(t.folder)
 	if err == nil {
@@ -385,11 +412,15 @@ func reserveRestartFiles(t *treeEncoding) error {
 	}
 	// If an armed active name has lost its staging partner, making a new
 	// stage beside it could revive the grant after a crash. Retire both
-	// names durably before provisioning the complete cold pair.
+	// names durably before provisioning the complete new pair.
+	running, err := runningRestart(t)
+	if err != nil {
+		return err
+	}
 	if err := discardRestartFiles(t.folder); err != nil {
 		return err
 	}
-	initial := (&restartMarkerRecord{}).encode()
+	initial := running.encode()
 	for _, name := range []string{restartStageName, restartMarkerName} {
 		if err := installBytes(t.folder, t.folder, t.lock, name, initial[:], t.barrier); err != nil {
 			return err
@@ -446,6 +477,31 @@ func publishRestartFile(t *treeEncoding, record *restartMarkerRecord) error {
 	return nil
 }
 
-func makeRestartFileCold(t *treeEncoding) error {
-	return publishRestartFile(t, &restartMarkerRecord{})
+// runningRestart answers the record that says BGP ran with graceful restart on
+// this database tree.
+func runningRestart(t *treeEncoding) (restartMarkerRecord, error) {
+	root, err := recoveryIdentity(t.root)
+	if err != nil {
+		return restartMarkerRecord{}, err
+	}
+	return restartMarkerRecord{mode: markerRunning, tree: root}, nil
+}
+
+// publishRunning replaces the record with a running one. durable says that the
+// disk holds it, which can be true beside an error: when the first exchange could
+// not be synced, a second publication that is synced settles what the disk holds,
+// and the caller still learns of the failure.
+func publishRunning(t *treeEncoding) (durable bool, err error) {
+	record, err := runningRestart(t)
+	if err != nil {
+		return false, err
+	}
+	err = publishRestartFile(t, &record)
+	if !errors.Is(err, errRestartExchangeNotSynced) {
+		return err == nil, err
+	}
+	if again := publishRestartFile(t, &record); again != nil {
+		return false, errors.Join(err, fmt.Errorf("restart marker durability is indeterminate: %w", again))
+	}
+	return true, err
 }

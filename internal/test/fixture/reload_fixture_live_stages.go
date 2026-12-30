@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -38,7 +39,9 @@ const (
 //	reload <source>              copy <source> over ze-bgp.conf, then SIGHUP the daemon (daemon.pid)
 //	has <command> => <needle>    poll <command> until its JSON answer contains <needle>
 //	lacks <command> => <needle>  poll <command> until its JSON answer does not contain <needle>
-//	refused <command> => <needle>  send <command> once: it must be refused, with <needle> in the refusal
+//	refused <command> => <needle> [=> <needle>...]  send <command> once: it must be refused, with each <needle> in the refusal
+//	answers <command> => <needle> [=> <needle>...]  send <command> once: it must be carried out, with each <needle> in the answer
+//	remove-file <path>           remove a file of the work directory, which must exist
 //	say <text>                   print <text> to stderr, where a .ci await or expect reads it
 //	route <peer> <command>       send one route command (`update text ...`) to <peer>, once
 //
@@ -98,33 +101,98 @@ func runLiveStage(ctx context.Context, plugin *sdk.Plugin, step string) error {
 		return liveStagesRead(ctx, plugin, rest, false)
 	case outcomeRefused:
 		return liveStagesRefused(ctx, plugin, rest)
+	case "answers":
+		return liveStagesAnswers(ctx, plugin, rest)
+	case "remove-file":
+		return liveStagesRemoveFile(rest)
 	case "route":
 		return liveStagesRoute(ctx, plugin, rest)
 	case "say":
 		fmt.Fprintln(os.Stderr, rest) //nolint:errcheck // the .ci reads this line; a lost write fails its await
 		return nil
 	}
-	return errors.New("unknown step: want await-file, cover, reload, has, lacks, refused, route or say")
+	return errors.New("unknown step: want await-file, cover, reload, has, lacks, refused, answers, remove-file, route or say")
+}
+
+// liveStagesNeedles splits `<command> => <needle> [=> <needle>...]`, the form of
+// the steps that send a command once. An empty part is refused: an empty needle
+// is in every answer.
+func liveStagesNeedles(spec string) (command string, needles []string, err error) {
+	parts := strings.Split(spec, " => ")
+	if len(parts) < 2 {
+		return "", nil, errors.New("want `<command> => <needle> [=> <needle>...]`")
+	}
+	for i, part := range parts {
+		parts[i] = strings.TrimSpace(part)
+		if parts[i] == "" {
+			return "", nil, errors.New("a part of `<command> => <needle> [=> <needle>...]` is empty")
+		}
+	}
+	return parts[0], parts[1:], nil
+}
+
+// missingNeedle answers the first needle that text does not contain. found is
+// false when text contains them all.
+func missingNeedle(text string, needles []string) (missing string, found bool) {
+	for _, needle := range needles {
+		if !strings.Contains(text, needle) {
+			return needle, true
+		}
+	}
+	return "", false
+}
+
+// liveStagesAnswers sends one command the daemon must carry out, and fails unless
+// the answer contains each needle. It never polls, unlike `has`: a command that
+// acts would act again, and a later answer would hide what the first one said.
+func liveStagesAnswers(ctx context.Context, plugin *sdk.Plugin, spec string) error {
+	command, needles, err := liveStagesNeedles(spec)
+	if err != nil {
+		return err
+	}
+	status, value, err := dispatchJSON(ctx, plugin, command)
+	if err != nil {
+		return err
+	}
+	if status != statusDone {
+		return fmt.Errorf("the daemon answered status %s: %v", status, value)
+	}
+	answer, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if missing, found := missingNeedle(string(answer), needles); found {
+		return fmt.Errorf("the answer does not contain %s: %.600s", missing, answer)
+	}
+	return nil
+}
+
+// liveStagesRemoveFile removes one file of the work directory. A file that is not
+// there is an error: the state it stood for never held.
+func liveStagesRemoveFile(path string) error {
+	if !filepath.IsLocal(path) {
+		return fmt.Errorf("%q is not a file of the work directory", path)
+	}
+	return os.Remove(path)
 }
 
 // liveStagesRefused sends one command the daemon must refuse, and fails unless
-// the refusal contains the needle. It never polls: a command accepted once has
+// the refusal contains each needle. It never polls: a command accepted once has
 // already acted, and a later refusal would hide that.
 func liveStagesRefused(ctx context.Context, plugin *sdk.Plugin, spec string) error {
-	command, needle, found := strings.Cut(spec, " => ")
-	if !found {
-		return errors.New("want `refused <command> => <needle>`")
+	command, needles, err := liveStagesNeedles(spec)
+	if err != nil {
+		return err
 	}
-	needle = strings.TrimSpace(needle)
-	status, value, err := dispatchJSON(ctx, plugin, strings.TrimSpace(command))
+	status, value, err := dispatchJSON(ctx, plugin, command)
 	if err == nil {
 		if status == statusDone {
 			return fmt.Errorf("the daemon carried the command out and answered %v", value)
 		}
 		err = fmt.Errorf("status %s: %v", status, value)
 	}
-	if !strings.Contains(err.Error(), needle) {
-		return fmt.Errorf("the refusal does not contain %s: %w", needle, err)
+	if missing, found := missingNeedle(err.Error(), needles); found {
+		return fmt.Errorf("the refusal does not contain %s: %w", missing, err)
 	}
 	return nil
 }

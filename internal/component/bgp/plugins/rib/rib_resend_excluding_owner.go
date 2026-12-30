@@ -166,44 +166,33 @@ func (r *RIBManager) ownerExcludedResendCommand(_ string, args []string) (string
 }
 
 // excludedSentReplay is one auxiliary destination's captured control
-// observation and its SENT groups. It narrows output only. The final engine
-// writer still grants or refuses each captured owner/session pair. Snapshot
-// collection MUST hold peerMu and MUST finish before any RPC, selected lock or
-// worker join begins.
+// observation and the families that its refresh covers. It narrows output only.
+// The final engine writer still grants or refuses each captured owner/session
+// pair. The routes are read later, once the BoRR of their family left
+// (resendExcludedFamily). Snapshot collection MUST hold peerMu and MUST finish
+// before any RPC, selected lock or worker join begins.
 type excludedSentReplay struct {
-	destination   replayDestination
-	excludedOwner string
-	groups        []replayGroup
-	pending       []*pendingDesiredEntry
+	destination replayDestination
+	families    []family.Family
 }
 type excludedSelectedReplay struct {
 	destination *selectedDestination
 	families    []family.Family
 }
 
-func releaseExcludedPending(sent []excludedSentReplay) {
-	for i := range sent {
-		for _, p := range sent[i].pending {
-			p.release()
-		}
-		sent[i].pending = nil
-	}
-}
+var errExcludedNoSnapshot = errors.New("a retained sent route has no immutable attribute snapshot")
 
 func (request *ownerExcludedResend) capture(r *RIBManager) ([]replayDestination, []excludedSentReplay, error) {
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
 	var selected []replayDestination
 	var sent []excludedSentReplay
-	var excludedBuf textbuf.Buffer
-	excludedStr := excludedBuf.Uint(request.owner).String()
 	// This operation-local cut is bounded by the existing live peer population.
 	for owner, up := range r.peerUp {
 		if !up {
 			continue
 		}
 		if owner == 0 {
-			releaseExcludedPending(sent)
 			return nil, nil, errors.New("a live destination has no original owner")
 		}
 		if owner == request.owner {
@@ -211,76 +200,40 @@ func (request *ownerExcludedResend) capture(r *RIBManager) ([]replayDestination,
 		}
 		meta := r.peerMeta[owner]
 		if meta == nil {
-			releaseExcludedPending(sent)
 			return nil, nil, errors.New("a live destination has no captured control metadata")
 		}
-		var groups []replayGroup
-		var pending []*pendingDesiredEntry
+		destination := replayDestination{peer: meta.Address, owner: owner, session: meta.refreshSession}
+		var families []family.Family
 		if !meta.refreshOrdinary {
-			if request.family == (family.Family{}) {
-				groups = r.collectGroupedRibOutRoutes(owner)
-			} else {
-				groups = r.collectGroupedRibOutRoutesForFamily(owner, request.family)
-			}
-			if meta.refreshSession != 0 {
-				allPending := r.collectPendingDesiredLocked(owner, meta.refreshSession, request.family, false)
-				for _, p := range allPending {
-					if p.sourceOwner == request.owner {
-						p.release()
-						continue
-					}
-					pending = append(pending, p)
-				}
+			for _, covered := range r.refreshFamiliesLocked(destination, request.family, request.owner) {
+				families = append(families, covered.family)
 			}
 			// A live receive-only peer without any retained SENT state or
 			// eligible pending desired entry is not an output recipient.
-			if len(groups) == 0 && len(pending) == 0 {
+			if len(families) == 0 {
 				continue
 			}
 		}
 		if !meta.Address.IsValid() {
-			for _, p := range pending {
-				p.release()
-			}
-			releaseExcludedPending(sent)
 			return nil, nil, errors.New("a live destination has no observed address")
 		}
 		if meta.refreshOwner != owner {
-			for _, p := range pending {
-				p.release()
-			}
-			releaseExcludedPending(sent)
 			return nil, nil, errors.New("a live destination has no matching original owner")
 		}
 		if meta.refreshSession == 0 {
-			for _, p := range pending {
-				p.release()
-			}
-			releaseExcludedPending(sent)
 			return nil, nil, errors.New("a live destination has no captured UP receipt")
 		}
-		destination := replayDestination{peer: meta.Address, owner: owner, session: meta.refreshSession}
 		if meta.refreshOrdinary {
 			selected = append(selected, destination)
 			continue
 		}
-		for i := range groups {
-			if groups[i].Route.RawAttrs == "" {
-				for _, p := range pending {
-					p.release()
-				}
-				releaseExcludedPending(sent)
-				return nil, nil, errors.New("a retained sent route has no immutable attribute snapshot")
-			}
+		// Refused here as well as after the BoRR, so that such a row leaves the
+		// peer without open markers.
+		if !excludedGroupsHoldSnapshots(r.collectGroupedRibOutRoutesForFamily(owner, request.family)) {
+			return nil, nil, errExcludedNoSnapshot
 		}
-		if len(groups) != 0 || len(pending) != 0 {
-			sent = append(sent, excludedSentReplay{
-				destination:   destination,
-				excludedOwner: excludedStr,
-				groups:        groups,
-				pending:       pending,
-			})
-		}
+		slices.SortFunc(families, resendFamilyOrder)
+		sent = append(sent, excludedSentReplay{destination: destination, families: families})
 	}
 	slices.SortFunc(selected, func(a, b replayDestination) int {
 		if a.owner < b.owner {
@@ -301,6 +254,17 @@ func (request *ownerExcludedResend) capture(r *RIBManager) ([]replayDestination,
 		return 0
 	})
 	return selected, sent, nil
+}
+
+// excludedGroupsHoldSnapshots reports whether every group holds the attributes
+// that were sent. Without them a command would restate parsed fields only.
+func excludedGroupsHoldSnapshots(groups []replayGroup) bool {
+	for i := range groups {
+		if groups[i].Route.RawAttrs == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (request *ownerExcludedResend) selected(r *RIBManager, target replayDestination) (excludedSelectedReplay, error) {
@@ -373,7 +337,6 @@ func (request *ownerExcludedResend) resend(ctx context.Context, r *RIBManager) (
 	if err != nil {
 		return nil, err
 	}
-	defer releaseExcludedPending(sent)
 	selected := make([]excludedSelectedReplay, 0, len(targets))
 	for _, target := range targets {
 		snapshot, err := request.selected(r, target)
@@ -406,8 +369,11 @@ func (request *ownerExcludedResend) resend(ctx context.Context, r *RIBManager) (
 			}
 		}
 	}
+	// A refresh kept for a family that this command sends starts once it ended.
+	var held []*refreshBracket
+	defer func() { releaseExcludedRefreshes(held) }()
 	for _, snapshot := range sent {
-		failedFam, err := r.resendExcludedSent(ctx, snapshot)
+		failedFam, err := request.resendExcludedSent(ctx, r, snapshot, &held)
 		if err != nil {
 			refused++
 			failures = append(failures, excludedDestinationFailure{
@@ -537,6 +503,10 @@ func (request *ownerExcludedResend) buildFailureError(r *RIBManager, failures []
 			why.Str("; the captured session ended, and the new session's initial advertisement sends this family again")
 		case errors.Is(failure.cause, rpc.ErrEndOfRIBNotSent):
 			why.Str("; nothing of this family was sent to this peer, and this command does not send it later")
+		case errors.Is(failure.cause, errBoRRNotSent):
+			why.Str("; nothing of this family was sent to this peer, which keeps the routes it has, and no EoRR follows")
+		case errors.Is(failure.cause, errBoRRUnanswered):
+			why.Str("; no EoRR follows, and if the BoRR left, the peer may hold stale routes of this family until they are sent again")
 		default:
 			why.Str("; the bracket was left open with no EoRR, so the peer may hold stale routes of this family until they are sent again")
 		}
@@ -657,74 +627,80 @@ func (r *RIBManager) sendExcludedReplay(ctx context.Context, target replayDestin
 
 // resendExcludedSent MUST use only the captured destination. Every route and
 // marker MUST preserve that same tuple through the bounded SDK request. No
-// readiness report belongs to a same-session operational resend.
-func (r *RIBManager) resendExcludedSent(ctx context.Context, snapshot excludedSentReplay) (family.Family, error) {
-	byFamily := make(map[family.Family][]replayGroup)
-	pendingByFamily := make(map[family.Family][]*pendingDesiredEntry)
-	seenFamily := make(map[family.Family]struct{})
-	var families []family.Family
-	addFamily := func(fam family.Family) {
-		if _, seen := seenFamily[fam]; !seen {
-			seenFamily[fam] = struct{}{}
-			families = append(families, fam)
+// readiness report belongs to a same-session operational resend. held collects
+// each family whose BoRR left (openExcludedRefresh).
+func (request *ownerExcludedResend) resendExcludedSent(ctx context.Context, r *RIBManager, snapshot excludedSentReplay, held *[]*refreshBracket) (family.Family, error) {
+	for _, fam := range snapshot.families {
+		turn, err := r.openExcludedRefresh(ctx, snapshot.destination, fam, held)
+		if err != nil {
+			return fam, err
 		}
-	}
-	for _, group := range snapshot.groups {
-		addFamily(group.Family)
-		byFamily[group.Family] = append(byFamily[group.Family], group)
-	}
-	for _, pending := range snapshot.pending {
-		addFamily(pending.family)
-		pendingByFamily[pending.family] = append(pendingByFamily[pending.family], pending)
-	}
-	slices.SortFunc(families, resendFamilyOrder)
-	sendTx := r.defaultReplaySend()
-	useTx := r.supportsReplayTransactions() && sendTx != nil
-	for _, fam := range families {
-		if _, err := r.sendExcludedReplay(ctx, snapshot.destination, rpc.UpdateRouteInput{PeerMarker: peerMarkerBoRR, MarkerFamily: fam.String()}); err != nil {
+		if err := request.resendExcludedFamily(ctx, r, snapshot.destination, fam); err != nil {
 			return fam, err
 		}
 		// RFC 7313 Section 4: "After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message."
-		for i := range byFamily[fam] {
-			group := &byFamily[fam][i]
-			if useTx {
-				if err := r.resendExcludedGroupTransactional(ctx, snapshot.destination, snapshot.excludedOwner, group, sendTx); err != nil {
-					return fam, err
-				}
-				continue
-			}
-			if err := r.resendExcludedGroupLegacy(ctx, snapshot.destination, group); err != nil {
-				return fam, err
-			}
-		}
-		for _, pending := range pendingByFamily[fam] {
-			r.peerMu.RLock()
-			staleLevel := r.pendingStaleLevelLocked(pending)
-			r.peerMu.RUnlock()
-			route := pending.toRoute(staleLevel)
-			if route == nil {
-				return fam, errors.New("auxiliary pending desired route has no readable export input")
-			}
-			err := r.executeReplayTransition(ctx, &replayTransitionRequest{
-				target:        snapshot.destination,
-				family:        fam,
-				key:           pending.key,
-				addPath:       pending.addPath,
-				configuredKey: pending.configStatic && pending.localOrigin,
-				excludedOwner: snapshot.excludedOwner,
-				staleLevel:    staleLevel,
-				route:         route,
-				pending:       pending,
-			}, sendTx)
-			if err != nil {
-				return fam, err
-			}
-		}
-		if _, err := r.sendExcludedReplay(ctx, snapshot.destination, rpc.UpdateRouteInput{PeerMarker: peerMarkerEoRR, MarkerFamily: fam.String()}); err != nil {
+		err = turn.close(func() error {
+			_, sendErr := r.sendExcludedReplay(ctx, snapshot.destination, rpc.UpdateRouteInput{PeerMarker: peerMarkerEoRR, MarkerFamily: fam.String()})
+			return sendErr
+		})
+		// The same command running beside this one sent a later BoRR, and its EoRR
+		// ends both.
+		if err != nil && !errors.Is(err, errRefreshBracketTaken) {
 			return fam, err
 		}
 	}
 	return family.Family{}, nil
+}
+
+// resendExcludedFamily offers the routes of fam to target. It reads them, so the
+// BoRR MUST have left before the call: that BoRR marked each route sent before it,
+// and the peer would remove at the EoRR one that an earlier read missed. An error
+// means that no EoRR may follow. Caller MUST NOT hold peerMu.
+func (request *ownerExcludedResend) resendExcludedFamily(ctx context.Context, r *RIBManager, target replayDestination, fam family.Family) error {
+	r.peerMu.RLock()
+	if !r.replayDestinationHeldLocked(target) {
+		r.peerMu.RUnlock()
+		return errReplayDestinationEnded
+	}
+	groups, leftOut := r.collectGroupedRibOutRoutesFiltered(target.owner, fam, false)
+	withdrawn := r.collectWithdrawnRoutesLocked(target, fam, request.owner)
+	r.peerMu.RUnlock()
+	defer releasePendingDesired(withdrawn)
+	if !excludedGroupsHoldSnapshots(groups) {
+		return errExcludedNoSnapshot
+	}
+
+	var number textbuf.Buffer
+	excludedOwner := number.Uint(request.owner).String()
+	send := r.refreshTransactions(target)
+	for i := range groups {
+		if send != nil {
+			if err := r.resendExcludedGroupTransactional(ctx, target, excludedOwner, &groups[i], send); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := r.resendExcludedGroupLegacy(ctx, target, &groups[i]); err != nil {
+			return err
+		}
+	}
+
+	// Only the withdrawn routes share these offers: a held row has its own tries.
+	offers := &refreshOffers{excludedOwner: excludedOwner}
+	r.offerWithdrawnRoutes(ctx, target, fam, withdrawn, offers)
+	offers.logStillWithdrawn(target, fam)
+	if offers.ended != nil {
+		return offers.ended
+	}
+	if offers.refused != nil {
+		return offers.refused // The answer to an offer was lost.
+	}
+	// A row whose export input cannot be read is in no group, and the peer holds
+	// it: an EoRR would remove a route that Ze records as sent.
+	if routes := leftOut[fam]; routes != 0 {
+		return leftOutError(routes)
+	}
+	return nil
 }
 
 // rebuildExcludedRowLocked reads the current SENT row for (owner, fam, key)
@@ -779,6 +755,10 @@ func (r *RIBManager) resendExcludedGroupLegacy(ctx context.Context, target repla
 			Meta:              meta,
 			SourcePolicyEpoch: group.SourcePolicyEpoch,
 		})
+		if isRouteHeldBack(err) {
+			warned = true // Offered again below, as after a warning.
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -843,6 +823,10 @@ func (r *RIBManager) resendExcludedGroupLegacy(ctx context.Context, target repla
 					Meta:              rowMeta,
 					SourcePolicyEpoch: row.route.SourcePolicyEpoch,
 				})
+				if isRouteHeldBack(err) {
+					rowWarned = true
+					continue
+				}
 				if err != nil {
 					if ctx.Err() != nil {
 						return &excludedOvertakenError{
@@ -922,7 +906,20 @@ func (r *RIBManager) resendExcludedGroupTransactional(ctx context.Context, targe
 	return nil
 }
 
+// isExcludedRowOwed reports whether the transaction of a held row ended with err
+// because the engine left the route alone, so that the row is read and offered again
+// after ownerExcludedRetryDelay. An engine that gave no answer fails the family.
+func isExcludedRowOwed(err error) bool {
+	if errors.Is(err, errReplayAnswerLost) {
+		return false
+	}
+	return isReplayUnsettled(err)
+}
+
+// resendExcludedKeyTransactional offers the row of key until it is sent, has no row
+// any more, or ctx ends. Caller MUST NOT hold peerMu.
 func (r *RIBManager) resendExcludedKeyTransactional(ctx context.Context, target replayDestination, excludedOwner string, fam family.Family, prefix string, key ribOutKey, send replaySendFunc) error {
+	// overtaken is set once the engine left the row alone.
 	overtaken := false
 	// Bounded by ctx (rpc.CancellableRequestTimeout, 30 s) and 1 s retry wait.
 	for {
@@ -961,7 +958,7 @@ func (r *RIBManager) resendExcludedKeyTransactional(ctx context.Context, target 
 		if txErr == nil {
 			return nil
 		}
-		if !errors.Is(txErr, errReplayReceiptOvertaken) {
+		if !isExcludedRowOwed(txErr) {
 			if overtaken && ctx.Err() != nil {
 				return &excludedOvertakenError{peer: target.peer, family: fam, row: prefix, cause: txErr}
 			}

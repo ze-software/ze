@@ -111,6 +111,9 @@ const (
 	protocolNameBGP = "bgp"
 	// metaKeyReplay marks re-advertisements and their sent-event feedback.
 	metaKeyReplay = "replay"
+	// metaKeyStale carries the stale level of a route (RFC 9494), on a request to
+	// the engine and on the events of the routes the engine sends and receives.
+	metaKeyStale = "stale"
 	// metaReplayDrain is the replay meta value sent by request bgp rib drain-replay.
 	metaReplayDrain = "drain"
 	// cmdDrainReplay is the hidden internal command triggered by BGP stop drain.
@@ -330,6 +333,7 @@ type peerGRState struct {
 	// still owned a route (earlierRetainedLocked); nil for a first restart.
 	earlier     []uint64
 	StaleAt     time.Time   // when routes were marked stale (disconnect time)
+	marked      bool        // a source mark-stale set StaleAt; a later mark of the cycle keeps it
 	RestartTime uint16      // peer's negotiated restart time in seconds
 	ExpiresAt   time.Time   // last deadline of this cycle
 	expiryTimer *time.Timer // safety-net timer — auto-purges stale if no command arrives
@@ -400,6 +404,11 @@ type RIBManager struct {
 	// refusal and the request goes no further. Production leaves it nil.
 	updateRefuseHook func(input rpc.UpdateRouteInput) error
 
+	// updateAnswerHook, when non-nil, gives the engine's whole answer to an
+	// update-route request that updateRefuseHook let through, so a test can
+	// answer a warning or a failure cause. Production leaves it nil.
+	updateAnswerHook func(input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error)
+
 	// purgeRemoveHook, when non-nil, runs in emitPurgedWithdraws at the instant
 	// a route the purge left with no candidate leaves the Loc-RIB, so a test
 	// can land a concurrent election there. Production leaves it nil.
@@ -421,9 +430,18 @@ type RIBManager struct {
 	sourcePolicy map[uint64]*sourcePolicyTxn
 
 	// selectionDefer holds the RFC 4724 Section 4.1 per-family route selection
-	// deferral state when `bgp update-delay max-delay` is configured.
+	// deferral state, armed by bgp:deferral-bound. expectedPeers is the peers of
+	// the configuration in force: the next hold waits for them, and a running one
+	// stops waiting for a peer they lack (settleHolds).
 	selectionDefer selectionDeferral
+	expectedPeers  atomic.Pointer[[]netip.Addr]
 	deferClk       clock.Clock
+
+	// completion says when this instance is complete, together with the
+	// instances that feed it (selection_completion.go). Set once by
+	// createInstanceManager; nil for a RIBManager that runs alone, which
+	// announces its own release.
+	completion *selectionCompletion
 
 	// ribInPool stores routes received FROM non-BGP protocols (e.g. BMP),
 	// keyed by source protocol then protocol-defined peer key. BMP keys are
@@ -460,6 +478,7 @@ type RIBManager struct {
 	replayPendingCount  atomic.Int64
 	replayInFlightCount atomic.Int64
 	// Test-only hooks for transactional replay unit tests. Production leaves both nil.
+	// replaySendHook also answers a bound marker or route that no hook above takes.
 	replayTxSupportOverride *bool
 	replaySendHook          replaySendFunc
 
@@ -954,6 +973,7 @@ func newRIBManager(plugin *sdk.Plugin) *RIBManager {
 		vrfLeaks:         newVRFLeakStore(),
 	}
 	r.maximumPaths.Store(1)
+	r.selectionDefer.onSettled = r.selectionFamilyReleased
 	return r
 }
 
@@ -1141,37 +1161,47 @@ func (r *RIBManager) updateRouteWithMetaContext(parent context.Context, peerSele
 
 // updateRouteRequest bounds a command RPC by the caller's lifecycle context.
 func (r *RIBManager) updateRouteRequest(parent context.Context, input rpc.UpdateRouteInput) error {
-	if r.updateRefuseHook != nil {
-		if err := r.updateRefuseHook(input); err != nil {
-			if reportsForwardRefusal(input, err) {
-				r.reportForwardRefused(forwardOpUpdateRoute, input.PeerSelector, "", err)
-			}
-			return err
-		}
-	}
-	if input.PeerMarker != "" {
-		if r.dispatchHook != nil {
-			var tb textbuf.Buffer
-			r.dispatchHook(tb.Str("request peer ").Str(input.PeerSelector).Byte(' ').Str(input.PeerMarker).Byte(' ').Str(input.MarkerFamily).String())
-			return nil
-		}
-	}
-	if r.updateHook != nil {
-		r.updateHook(input.Command, input.Meta)
-		return nil
-	}
-	if input.NetworkInstance == "" {
-		input.NetworkInstance = r.networkInstance
-	}
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-	defer cancel()
-	_, _, err := r.plugin.UpdateRouteRequest(ctx, input)
+	_, err := r.updateRouteRequestResult(parent, input)
 	if err != nil {
 		if reportsForwardRefusal(input, err) {
 			r.reportForwardRefused(forwardOpUpdateRoute, input.PeerSelector, "", err)
 		}
 	}
 	return err
+}
+
+// updateRouteRequestResult is updateRouteRequest with the engine's whole answer,
+// and it reports nothing: its caller decides whether a refusal is a failure.
+func (r *RIBManager) updateRouteRequestResult(parent context.Context, input rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
+	if r.updateRefuseHook != nil {
+		if err := r.updateRefuseHook(input); err != nil {
+			return nil, err
+		}
+	}
+	if input.PeerMarker != "" {
+		if r.dispatchHook != nil {
+			var tb textbuf.Buffer
+			r.dispatchHook(tb.Str("request peer ").Str(input.PeerSelector).Byte(' ').Str(input.PeerMarker).Byte(' ').Str(input.MarkerFamily).String())
+			return &rpc.UpdateRouteOutput{}, nil
+		}
+	}
+	if r.updateAnswerHook != nil {
+		return r.updateAnswerHook(input)
+	}
+	if r.updateHook != nil {
+		r.updateHook(input.Command, input.Meta)
+		return &rpc.UpdateRouteOutput{}, nil
+	}
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	if input.DestinationSession != 0 {
+		// A bound marker reaches the same engine as the replay transactions that
+		// follow it (defaultReplaySend). Production has one sender for both.
+		if r.replaySendHook != nil {
+			return r.replaySendHook(ctx, input)
+		}
+	}
+	return r.sendUpdateRouteRequestResult(ctx, input)
 }
 
 // dispatchPeerAction sends a peer lifecycle or route-refresh command through the
@@ -1321,6 +1351,10 @@ func (r *RIBManager) handleSent(event *Event) {
 	directOrigin, _ := event.RouteMeta[bgptypes.DirectOriginMeta].(bool)
 	_, replay := event.RouteMeta[metaKeyReplay]
 	_, recovery := event.RouteMeta[bgptypes.RecoveryWriteMeta]
+	var staleLevel uint8 // Zero for every other write: mark-stale raises those copies.
+	if recovery {
+		staleLevel = recoveryWriteLevel(event.RouteMeta)
+	}
 
 	r.peerMu.Lock()
 	defer r.peerMu.Unlock()
@@ -1343,7 +1377,7 @@ func (r *RIBManager) handleSent(event *Event) {
 		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: sourceMessageID,
 			SourcePolicyEpoch: event.SourcePolicyEpoch,
 			NextHop:           sentFamilyNextHop(event, fam), SourceID: sourceID, SourceOwner: sourceOwner, SourceConnectionID: sentSourceConnection(event.RouteMeta),
-			LocalOrigin: localOrigin}
+			LocalOrigin: localOrigin, StaleLevel: staleLevel}
 		input.stamp(&template, fam)
 		r.storeSentEntries(destinationOwner, fam, nlri, event.AddPath[fam],
 			template, sourcePeer, replay, recovery, sourcePaths, 0)
@@ -1390,6 +1424,7 @@ func (r *RIBManager) handleSent(event *Event) {
 						SourceOwner:        sourceOwner,
 						SourceConnectionID: sentSourceConnection(event.RouteMeta),
 						LocalOrigin:        localOrigin,
+						StaleLevel:         staleLevel,
 					}
 					input.stamp(&stored, fam)
 					setSentPathSource(&stored, fam, ordinal, sourcePaths, &sourceIndex)
@@ -1866,7 +1901,7 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 		return // Zero is unrecorded, never a wildcard source owner.
 	}
 	if state == rpc.SessionStateDown {
-		r.selectionDefer.onPeerDown(peerAddr)
+		r.selectionDefer.onPeerDown(peerOwner, peerAddr)
 		if se.Reason != rpc.ReasonPeerRemoved {
 			r.peerMu.RLock()
 			current := r.sourceSessionCurrentLocked(peerOwner, se.DestinationSession)
@@ -2158,7 +2193,7 @@ func (r *RIBManager) handleState(event *Event) {
 		r.reportInternalDefect("state-peer-as/"+peerAddr.String(), "state event states no readable peer AS, so the peer is sent no aggregate", err)
 	}
 	if state == "down" {
-		r.selectionDefer.onPeerDown(peerAddr)
+		r.selectionDefer.onPeerDown(peerOwner, peerAddr)
 		if event.Reason != rpc.ReasonPeerRemoved {
 			r.peerMu.RLock()
 			current := r.sourceSessionCurrentLocked(peerOwner, event.DestinationSession)

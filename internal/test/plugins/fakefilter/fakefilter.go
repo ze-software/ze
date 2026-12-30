@@ -1,6 +1,7 @@
 // Design: docs/plugin-development/handlers.md -- route filters, the one evaluator both transports call
 // Related: compiledin/register.go -- the compiled-in registration of this plugin
 // Related: cmd/ze-fakefilter/main.go -- the same plugin built as its own binary
+// Detail: gate.go -- the export filter that holds one route or leaves one without an answer
 //
 // Package fakefilter is a test-only filter plugin written against the public
 // SDK alone, as a third party's Go filter compiled into the tree would be
@@ -23,6 +24,10 @@
 // startup is done it creates the respawned file, so a test peer can hold its
 // next route until the new slot answers. Every judged route is logged with the
 // generation that judged it.
+//
+// Its export filter fakefilter:gate (gate.go) judges nothing. It holds the
+// route of one prefix until a test releases it, and leaves another without an
+// answer for as long as a test asks.
 package fakefilter
 
 import (
@@ -65,8 +70,8 @@ const (
 	transportBatch = "batch"
 )
 
-// FilterDecls is the plugin's filter declarations: judge, and session-judge,
-// which also reads a session fact. They have two readers and
+// FilterDecls is the plugin's filter declarations: judge, session-judge, which
+// also reads a session fact, and the export filter gate. They have two readers and
 // MUST stay one function: compiledin puts it on registry.Registration.Filters,
 // which config load reads before any plugin runs, and Run sends it in the
 // Stage 1 registration, which the daemon judges the chain against. On-error is
@@ -81,6 +86,11 @@ func FilterDecls() []sdk.FilterDecl {
 		Name:      SessionFilterName,
 		Direction: sdk.FilterImport,
 		Reads:     []string{fieldPrefix, fieldPeerName},
+		OnError:   sdk.OnErrorReject,
+	}, {
+		Name:      GateFilterName,
+		Direction: sdk.FilterExport,
+		Reads:     []string{fieldPrefix},
 		OnError:   sdk.OnErrorReject,
 	}}
 }
@@ -135,12 +145,8 @@ type routeFields struct {
 	PeerName *string `json:"peer-name"`
 }
 
-// evaluate is the plugin's one evaluator. It rejects a route that carries
-// rejectPrefix, accepts every other route it can read, and refuses one it
-// cannot, so the member's on-error decides that route rather than a verdict
-// the fixture made up. It keeps nothing from the route past the call: the
-// unmarshal copies what it reports.
-func (j *judge) evaluate(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
+// readFields answers the declared fields of the route, copied out of it.
+func readFields(route *sdk.FilterRoute) (*routeFields, error) {
 	raw, err := route.Fields()
 	if err != nil {
 		return nil, fmt.Errorf("fakefilter: read the declared fields: %w", err)
@@ -149,8 +155,21 @@ func (j *judge) evaluate(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return nil, fmt.Errorf("fakefilter: decode the declared fields: %w", err)
 	}
+	return &fields, nil
+}
+
+// evaluate is the evaluator of judge and session-judge. It rejects a route that carries
+// rejectPrefix, accepts every other route it can read, and refuses one it
+// cannot, so the member's on-error decides that route rather than a verdict
+// the fixture made up. It keeps nothing from the route past the call: the
+// unmarshal copies what it reports.
+func (j *judge) evaluate(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
+	fields, err := readFields(route)
+	if err != nil {
+		return nil, err
+	}
 	action, verdict := sdk.FilterAccept, "accept"
-	if routeCarries(&fields, j.rejectPrefix) {
+	if routeCarries(fields, j.rejectPrefix) {
 		action, verdict = sdk.FilterReject, "reject"
 	}
 	// The engine's typed view reaches the evaluator only through the slot;
@@ -205,9 +224,15 @@ const (
 
 // TriggerFrom reads the trigger through lookup, which answers a key's value
 // or "" when it is unset: the compiled-in copy passes ze's env.Get, the
-// binary reads its own environment. A malformed number or boolean is refused.
+// binary reads its own environment. A malformed number or boolean is refused,
+// and so is a gate with half of its keys.
 func TriggerFrom(lookup func(key string) string) (Trigger, error) {
+	gate, err := gateTriggerFrom(lookup)
+	if err != nil {
+		return Trigger{}, err
+	}
 	tr := Trigger{
+		Gate:          gate,
 		RejectPrefix:  lookup(EnvRejectPrefix),
 		StoppedFile:   lookup(EnvStoppedFile),
 		RespawnedFile: lookup(EnvRespawnFile),
@@ -256,6 +281,8 @@ type Trigger struct {
 	// forked under another name serves <Process>:judge, so its insertion
 	// names that reference (FilterInsertions).
 	Process string
+	// Gate is what the export filter gate does.
+	Gate GateTrigger
 	// generation is set by startGeneration, never by the environment.
 	generation int
 }
@@ -367,7 +394,13 @@ func Run(p *sdk.Plugin, tr Trigger, log *slog.Logger) int {
 			"peer-name", j.peerName, "prefix", j.prefix,
 			"transport", j.transport, "verdict", j.verdict)
 	}
-	p.OnFilter(newJudge(tr, stop, report).evaluate)
+	judged := newJudge(tr, stop, report)
+	p.OnFilter(func(route *sdk.FilterRoute) (*sdk.FilterUpdateOutput, error) {
+		if route.Filter() == GateFilterName {
+			return tr.Gate.evaluate(func() bool { return engineClosed(ctx, p) }, route)
+		}
+		return judged.evaluate(route)
+	})
 	if tr.generation == 2 && tr.RespawnedFile != "" {
 		p.OnStarted(func(context.Context) error {
 			log.Info("fakefilter started again", "generation", tr.generation)

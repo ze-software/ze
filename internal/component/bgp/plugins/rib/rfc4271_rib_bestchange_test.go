@@ -149,7 +149,7 @@ func TestRIBBestChangePublish(t *testing.T) {
 	assert.Equal(t, 20, change.Priority, "eBGP should have priority 20")
 
 	// Publish and verify the EventBus event.
-	publishBestChanges([]bestChangeEntry{change}, fam)
+	r.publishBestChanges([]bestChangeEntry{change}, fam)
 
 	evt := bus.firstEvent()
 	require.NotNil(t, evt)
@@ -776,7 +776,7 @@ func TestRIBBestChangeBatchPeerDown(t *testing.T) {
 
 	// Publish as single batch.
 	require.Len(t, changes, 3, "should have 3 withdraw changes")
-	publishBestChanges(changes, fam)
+	r.publishBestChanges(changes, fam)
 
 	// Verify one best-change batch plus one generic redistribution batch.
 	assert.Equal(t, 2, bus.eventCount(), "should emit best-change and redistribution batches")

@@ -8,16 +8,16 @@ package reactor
 
 import "net/netip"
 
-// putPeerLocked records peer under key in the default instance's peer map and
-// republishes the peer list. Every production insert into r.peers goes through
-// it, and TestPeerMapWritesGoThroughThePublishers refuses one that does not.
+// putPeerLocked is putPeerInInstanceLocked for the default instance.
 // The caller MUST hold r.mu for writing.
 func (r *Reactor) putPeerLocked(key netip.AddrPort, peer *Peer) {
 	r.putPeerInInstanceLocked("", key, peer)
 }
 
 // putPeerInInstanceLocked records peer under (instance, key) and republishes
-// the peer list across all instances. The caller MUST hold r.mu for writing.
+// the peer list across all instances. Every production insert into the peer map
+// of an instance goes through it, and TestPeerMapWritesGoThroughThePublishers
+// refuses one that does not. The caller MUST hold r.mu for writing.
 func (r *Reactor) putPeerInInstanceLocked(instance string, key netip.AddrPort, peer *Peer) {
 	inst := canonicalInstance(instance)
 	pm := r.peerMapLocked(inst)
@@ -28,16 +28,16 @@ func (r *Reactor) putPeerInInstanceLocked(instance string, key netip.AddrPort, p
 	r.publishPeersLocked()
 }
 
-// dropPeerLocked removes key from the default instance's peer map and
-// republishes the peer list. Every production delete from r.peers goes through
-// it, and TestPeerMapWritesGoThroughThePublishers refuses one that does not.
+// dropPeerLocked is dropPeerInInstanceLocked for the default instance.
 // The caller MUST hold r.mu for writing.
 func (r *Reactor) dropPeerLocked(key netip.AddrPort) {
 	r.dropPeerInInstanceLocked("", key)
 }
 
 // dropPeerInInstanceLocked removes (instance, key) and republishes the peer
-// list across all instances. The caller MUST hold r.mu for writing.
+// list across all instances. Every production delete from the peer map of an
+// instance goes through it, and TestPeerMapWritesGoThroughThePublishers refuses
+// one that does not. The caller MUST hold r.mu for writing.
 func (r *Reactor) dropPeerInInstanceLocked(instance string, key netip.AddrPort) {
 	inst := canonicalInstance(instance)
 	pm := r.peerMapLocked(inst)
@@ -54,10 +54,8 @@ func (r *Reactor) dropPeerInInstanceLocked(instance string, key netip.AddrPort) 
 // publishPeersLocked replaces the published peer list with a fresh slice of
 // every peer across all instances, configured and dynamic alike. It never
 // changes a slice it published: a reader that loaded the old one keeps a whole,
-// if older, view. peerSlice is not this: it answers the configured peers of a
-// start map and leaves the dynamic ones out. The caller MUST hold r.mu for
-// writing, so two publishers cannot interleave and leave the older list
-// stored.
+// if older, view. The caller MUST hold r.mu for writing, so two publishers
+// cannot interleave and leave the older list stored.
 func (r *Reactor) publishPeersLocked() {
 	list := make([]*Peer, 0, r.totalPeerCountLocked())
 	r.forEachPeerLocked(func(_ peerKey, peer *Peer) {

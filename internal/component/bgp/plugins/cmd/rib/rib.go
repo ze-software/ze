@@ -337,7 +337,7 @@ func positionalCommands() []positionalCommand {
 		{wireMethod: "ze-bgp:rib-query-routes", path: cmdRibQueryRoutes,
 			leaves: []positionalLeaf{keyword("protocol")}},
 		{wireMethod: "ze-bgp:rib-wire-inject", path: "request bgp rib wire-inject",
-			leaves: []positionalLeaf{value("protocol"), value("peer-key"), value("update-body")}},
+			leaves: []positionalLeaf{value("table-id"), value("protocol"), value("peer-key"), value("update-body")}},
 	}
 }
 

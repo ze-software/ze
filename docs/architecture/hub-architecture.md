@@ -482,10 +482,63 @@ at once and no further hook.
 
 A start that is refused because a plugin's dependency is missing calls no hook.
 A reload calls none, and a plugin that only an unclaimed address family loads is
-selected too late for one. No plugin declares the hook yet.
+selected too late for one.
 <!-- source: internal/component/plugin/registry/before_start.go -- BeforeStartInput -->
 <!-- source: internal/component/plugin/server/before_start.go -- runBeforeStart, beforeStartRegistrations -->
 <!-- test: internal/component/plugin/server/before_start_test.go TestBeforeStartRunsBeforeFirstPhase, TestBeforeStartEndsWorkOfAStoppingServer -->
+
+`bgp` declares the hook. It uses up the graceful restart record, the only place a
+start does so, and keeps what it learned for the first reactor. The record says
+two separate things: whether BGP ran with graceful restart on this database
+before, and the grant of a planned restart when one is still valid
+(`docs/architecture/storage-backends.md`, "BGP graceful-restart permission"). The
+first makes the start a restarting one, whatever ended the last run and however
+long ago. The reactor reads it as `RestartingStart`. The Forwarding State bit and
+the retained routes follow the grant alone.
+
+A later reactor of the same daemon asks the storage owner itself and puts no route
+back. The record is running by then, so when the first BGP ran with graceful
+restart, the later one is a restarting start with no grant.
+
+The hook puts the retained routes of the default instance back in the Loc-RIB as
+stale candidates, before a route of another protocol can arrive. It does so for a
+route the forwarding planes still hold (`registry.ForwardingStateHeld`), and only
+where `update-delay max-delay` defers route selection. A recorded route they no
+longer hold is noted as missing. The routes of a named instance wait until BGP is
+configured, because only then is it known whether the device of the instance
+outlived the restart. So does a route of the default table that redirects into a
+named instance. When the device was made again, all of them are missing.
+
+At every start that can defer, the hook also tells `fib-kernel` to hold its sweep:
+for each network instance, for the longest `max-delay` plus 30 seconds. Where
+`max-delay` is not written, a restarting start counts 120 seconds
+(`DefaultMaxDelay`) and any other start counts none. The hook runs before a plugin
+can say that a peer has graceful restart, so the reactor can decide a shorter bound
+later: it does so once, before its first peer starts, and tells the hook the
+longest one (`BoundsDecided`). The wait
+then ends in one of these ways, and each one removes the stale candidates it
+covers and clears the note of its instance:
+
+| What happens | What ends |
+|--------------|-----------|
+| `bgp-rib/family-selection-complete` | One address family of one instance. The note stays |
+| `bgp-rib/selection-complete` | One instance |
+| The longest bound is zero when the reactor starts its peers | Every instance |
+| The timer: the longest bound plus 30 seconds, from the hook, and again from the start of the peers | Every instance |
+| The server stops | Every instance |
+
+`bgp-rib` sends both events for every network instance, one with no `bgp` block
+included. An instance that imports routes of another one is complete only when
+that one has released too (`docs/architecture/plugin/rib-storage-design.md`,
+"When a family and an instance are complete").
+<!-- source: internal/component/bgp/retainedroutes/start.go -- BeforeStart, TakeStart, WithoutHook, RanBefore, JudgeNamedInstances -->
+<!-- source: internal/component/bgp/reactor/restart_start.go -- RestartingStart -->
+<!-- source: internal/component/bgp/retainedroutes/wait.go -- deferralBounds, startWait, familyComplete, instanceComplete, boundsDecided, expired -->
+<!-- source: internal/component/bgp/plugin/register.go -- applyStartupGRMarkers -->
+<!-- test: internal/component/bgp/retainedroutes/start_test.go TestStartHookSeedsOnlyHeldPrefixes, TestRetainedStaleSweepOnEventsAndTimer, TestStartHookNotesDeferralForKernelSweep, TestRestartingStartNeedsNoWindow -->
+<!-- test: internal/component/bgp/config/restarting_start_test.go TestCutOffRunMakesARestartingStart, TestSecondBGPStartAsksTheStorageOwner -->
+<!-- test: internal/component/bgp/plugin/retained_instance_test.go TestNamedInstanceSeedNeedsItsDeviceAndTable -->
+<!-- test: internal/component/bgp/config/retained_routes_test.go TestStartConsumesTheRecordOnce, TestStartHookHandsRecordValidFact -->
 
 The launch records a `ConfigSource` on the shared storage handle. Explicit-file
 starts always read that file and refresh stored history; bare starts read the

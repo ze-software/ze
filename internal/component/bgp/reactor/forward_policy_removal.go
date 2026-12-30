@@ -12,6 +12,7 @@ import (
 	"errors"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -40,13 +41,13 @@ func policyRemovalItem(parent *fwdItem, removal *fwdPolicyRemoval) fwdItem {
 		// and initial replay authority MUST retain their stricter fences.
 		authority = adjOutForwarded
 	}
-	return fwdItem{
+	child := fwdItem{
 		peer: parent.peer, session: parent.session, authority: authority,
 		bound: parent.bound, destinationOwner: parent.destinationOwner, destinationSession: parent.destinationSession,
 		meta: parent.meta, sourcePeerStr: parent.sourcePeerStr,
 		sourceMessageID: parent.sourceMessageID, sourcePolicyEpoch: parent.sourcePolicyEpoch,
 		sourceReceipt: parent.sourceReceipt, selected: parent.selected,
-		receivedPeer: parent.receivedPeer, receivedGeneration: parent.receivedGeneration,
+		receivedPeer: parent.receivedPeer, receivedGeneration: parent.receivedGeneration, retainedSource: parent.retainedSource,
 		exportGeneration: parent.exportGeneration, scopeGeneration: parent.scopeGeneration, initialUpdate: parent.initialUpdate,
 		expectedMessage: parent.expectedMessage, initialReplay: parent.initialReplay,
 		initialLocal: parent.initialLocal, initialSourcePath: parent.initialSourcePath,
@@ -57,6 +58,21 @@ func policyRemovalItem(parent *fwdItem, removal *fwdPolicyRemoval) fwdItem {
 		originated:         parent.originated,
 		rawBodies:          removal.rawBodies, updates: removal.updates, provenance: removal.provenance,
 	}
+	child.denyExpected() // Policy took these routes out of the UPDATE.
+	return child
+}
+
+// denyExpected makes item, a withdrawal that offers a held route again and was
+// denied, one that the writer sends at once (isPolicyDenialWithdrawal). A route left
+// to an election is not written before the EoRR of a refresh, and the neighbor then
+// drops it while Ze records it as sent. The sent event tells bgp-rib that the route
+// is gone. An item that names no sent receipt is left as it is.
+func (item *fwdItem) denyExpected() {
+	if item.authority != adjOutExpected {
+		return
+	}
+	item.replayTransition = bgptypes.ReplayTransitionPolicyWithdrawn
+	item.replayPriorReceipt = item.expectedMessage
 }
 
 // writeOriginPolicyRemovals borrows owned policy bodies synchronously while the

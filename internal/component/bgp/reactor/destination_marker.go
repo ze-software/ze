@@ -92,12 +92,6 @@ func (a *reactorAPIAdapter) SendBoundRefreshInInstance(ctx context.Context, netw
 			PeerOwner: owner, DestinationSession: replay, Family: family.Family{AFI: family.AFI(afi), SAFI: family.SAFI(safi)}.String(),
 			Action: action, DeadlineMS: deadline.UnixMilli()}, lifetime)
 	}
-	a.r.mu.RLock()
-	_, refused := filterPermittedPeers([]*Peer{peer}, refreshOrigin(sender))
-	a.r.mu.RUnlock()
-	if refused != 0 {
-		return sendNotPermitted("original destination", refreshOrigin(sender))
-	}
 	negotiated := session.Negotiated()
 	if negotiated == nil {
 		return errAdjOutSession
@@ -106,8 +100,16 @@ func (a *reactorAPIAdapter) SendBoundRefreshInInstance(ctx context.Context, netw
 	if !slices.Contains(negotiated.Families(), fam) {
 		return ErrFamilyNotNegotiated
 	}
+	// A neighbor without the capability is sent no marker, so the process needs no
+	// permission for one: a refusal here would stop the refresh of its routes.
 	if !negotiated.EnhancedRouteRefresh {
 		return nil
+	}
+	a.r.mu.RLock()
+	_, refused := filterPermittedPeers([]*Peer{peer}, refreshOrigin(sender))
+	a.r.mu.RUnlock()
+	if refused != 0 {
+		return sendNotPermitted("original destination", refreshOrigin(sender))
 	}
 	marker := &message.RouteRefresh{AFI: message.AFI(afi), SAFI: message.SAFI(safi), Subtype: subtype}
 	if err := session.sendBoundMarker(ctx, marker, replay, lifetime, peer); err != nil {

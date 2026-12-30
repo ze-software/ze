@@ -5,10 +5,11 @@ bodies, fixtures, benchmarks and pinned digests that use it are not converted
 in the same work. Each one then goes red where nobody runs it, or stays green
 because the new behavior removed what it checked.
 
-Captured: 2026-11-02 rule testing/the-affected-population-is-not-the-edited-population/a-behavior-change-re-validates-every-repository-user
+Captured: 2026-11-02 rule testing/the-affected-population-is-not-the-edited-population/the-tests-you-write-for-a-change-are-green-by-construction
 
 | Date | Spec | Surface | Symptom | Fix |
 |------|------|---------|---------|-----|
+| 2026-12-30 | spec-bgp-graceful-restart-rfc-defects (found, not caused) | Hidden command `request bgp rib wire-inject` (`ze-rib-cmd.yang`, `plugins/cmd/rib/rib.go`) against its sender `injectWireRoute` (`plugin/server/dispatch_registry.go`) | d73dbdb215 put the table number first on the line; the node still declares three words. The dispatcher refuses the fourth, so a forked bgp-rib gets no BMP route and `show rib bmp` is empty. `show-rib-bmp-provider-forked.ci` is red | fixed: the node and its proxy declare a mandatory first leaf `table-id` (`TestWireInjectTakesItsRoutingTable`) |
 | 2026-11-01 | bgp-rfc8212-ebgp-default-reject | `BenchmarkReactorForwardRSMixedRetry`, `.ci` daemon configs | After ff2aac12b0 refused an EBGP direction with no policy, the benchmark's route-server clients had no export policy and its first pass selected 0 destinations; several hundred `.ci` configs dropped every route, and some tests stayed green only because nothing was sent | fixed: be17e3283c and the per-suite `.ci` policy commits; `TestRepositoryConfigsValidate` now refuses an EBGP direction left closed outside an RFC 8212 test |
 | 2026-11-01 | bgp-rfc8212-ebgp-default-reject | interop `ze.conf` files, `test/interop-l2tp` `TestNativeConfigBytesArePinned` | 747d82e911 added the RFC 8212 filter to 147 interop configs but did not repin `02-ppp-bgp-redistribute-frr/ze.conf`, and put a copy inside `control-plane-protection { bgp { } }`, where ze refused the config | fixed: 074da560f3 repins the digest; 3648c2c9d2 removes the misplaced copy |
 | 2026-11-01 | - | `needs-linux` `.ci` under `test/plugin/` and `test/firewall/` | 1ae1c731bd (an expect reads only the stream it names) and 7278126c3f (ze's counter on every nft rule) left dns-stub, firewall and nft-output expectations on the old contract, unseen while the nightly ran no `needs-linux` test | fixed: 852a5abe33, all files pass in the QEMU guest on Ze's runtime kernel |

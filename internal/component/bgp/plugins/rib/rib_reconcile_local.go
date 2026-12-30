@@ -372,6 +372,10 @@ func (r *RIBManager) collectReconcileExportLocalLocked(destinationOwner, session
 // resendReconcileLocalGroups replays collected local export-reconcile groups
 // through the cursor update-route path with pre-policy input metadata,
 // SentOwnerMessageMeta, replay=true, and ReconcileMeta=true.
+//
+// A route the engine held back is not offered again: the election that owes it, or
+// the newer write that overtook it, applies the export policy itself. A group with
+// such a route counts in neither replayed nor refused.
 func (r *RIBManager) resendReconcileLocalGroups(target replayDestination, groups []replayGroup) (replayed, refused int) {
 	if len(groups) == 0 {
 		return 0, 0
@@ -382,28 +386,30 @@ func (r *RIBManager) resendReconcileLocalGroups(target replayDestination, groups
 	sortGroupsForMinimalDeltas(groups)
 
 	var prev *Route
-groups:
 	for i := range groups {
 		g := &groups[i]
-		cmds := formatCursorCommands(g, prev)
 		meta := replayRequestMeta(g.Route, g.MinMsgID, g.StaleLevel)
 		meta[bgptypes.ReconcileMeta] = true
-		for _, cmd := range cmds {
-			input := rpc.UpdateRouteInput{Command: cmd, Meta: meta, SourcePolicyEpoch: g.SourcePolicyEpoch}
-			if err := r.sendReconcileLocal(context.Background(), target, input); err != nil {
-				r.updateRoute(peerAddr)
-				if isReplaySessionEnded(err) {
-					for j := i; j < len(groups); j++ {
-						refused += len(groups[j].Prefixes)
-					}
-					return replayed, refused
+		heldBack, err := offerGroupCommands(formatCursorCommands(g, prev), func(command string) error {
+			return r.sendReconcileLocal(context.Background(), target, rpc.UpdateRouteInput{
+				Command: command, Meta: meta, SourcePolicyEpoch: g.SourcePolicyEpoch,
+			})
+		})
+		if err != nil {
+			r.updateRoute(peerAddr)
+			if isReplaySessionEnded(err) {
+				for j := i; j < len(groups); j++ {
+					refused += len(groups[j].Prefixes)
 				}
-				refused += len(g.Prefixes)
-				prev = nil
-				continue groups
+				return replayed, refused
 			}
+			refused += len(g.Prefixes)
+			prev = nil
+			continue
 		}
-		replayed += len(g.Prefixes)
+		if !heldBack {
+			replayed += len(g.Prefixes)
+		}
 		if g.Route.RawAttrs == "" {
 			prev = g.Route
 		}
@@ -428,7 +434,7 @@ func (r *RIBManager) sendReconcileLocal(ctx context.Context, target replayDestin
 	}
 	input.PeerSelector = target.peer.String()
 	if target.session == 0 {
-		return r.updateRouteRequest(ctx, input)
+		return r.updateHeldRoute(ctx, input)
 	}
 	work, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -436,7 +442,7 @@ func (r *RIBManager) sendReconcileLocal(ctx context.Context, target replayDestin
 	input.DestinationOwner = target.owner
 	input.DestinationSession = target.session
 	input.DeadlineMS = deadline.UnixMilli()
-	return r.updateRouteRequest(work, input)
+	return r.updateHeldRoute(work, input)
 }
 
 // currentReconcileLocalSession reports whether target still names a live up

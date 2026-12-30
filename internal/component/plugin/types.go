@@ -519,6 +519,8 @@ type RouteResult struct {
 	Admissions   []rpc.RouteAdmission `json:"admissions,omitempty"`
 	Failure      string               `json:"failure,omitempty"`
 	ReplayResult *rpc.ReplayResult    `json:"replay-result,omitempty"`
+	// FilterTimedOut is rpc.UpdateRouteOutput.FilterTimedOut.
+	FilterTimedOut bool `json:"filter-timed-out,omitempty"`
 }
 
 // NewResponse creates a new Response with the given status and data.

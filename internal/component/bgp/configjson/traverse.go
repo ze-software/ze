@@ -324,6 +324,18 @@ func PeerRemoteIP(peerMap, groupMap map[string]any) string {
 	return ""
 }
 
+// PeerShutdown reports whether the `shutdown` container keeps a peer down, so
+// that it opens no session. The container has no "off" value: written on the peer
+// or on its group, it holds the peer, as the merge of the two does in the reactor.
+func PeerShutdown(peerMap, groupMap map[string]any) bool {
+	for _, level := range []map[string]any{peerMap, groupMap} {
+		if _, held := level["shutdown"].(map[string]any); held {
+			return true
+		}
+	}
+	return false
+}
+
 // GetCapability returns the capability map for a peer or group config map.
 // Capabilities live under session > capability in the YANG peer config structure.
 // Returns nil if no capability container exists.

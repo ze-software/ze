@@ -126,7 +126,7 @@ in-process or `redistevents` and `routeinstall` forked, and `bgp-rib` and
 | ADD-PATH | 69 | RFC 7911 | Multiple paths per prefix |
 | Extended Message | 6 | RFC 8654 | Up to 65535 bytes: local advertisement permits receive, peer advertisement permits send; OPEN and KEEPALIVE are unchanged |
 | Extended Next Hop | 5 | RFC 8950 | IPv6 next-hop for IPv4 NLRI |
-| Graceful Restart | 64 | RFC 4724 | Session preservation across restarts (Restarting Speaker: R-bit from the restart marker kept beside the database, written by a planned restart or reboot) |
+| Graceful Restart | 64 | RFC 4724 | Session preservation across restarts (Restarting Speaker: after any restart, planned or not, the R-bit is set for each peer until its session is back; the restart marker kept beside the database remembers that BGP ran) |
 | Long-Lived GR | 71 | RFC 9494 | Extended stale route retention with LLGR_STALE community and depreference |
 | BGP Role | 9 | RFC 9234 | Peer relationship role |
 | Hostname | 73 | draft-walton-bgp-hostname-capability | FQDN capability |
@@ -317,22 +317,31 @@ The hold applies at startup alone. A reload validates a changed `update-delay`
 and Ze keeps the hold it already armed, or none: re-arming would withhold routes
 from a neighbor that already has them.
 
-An absent `max-delay`, or `max-delay 0`, is the default and holds nothing.
+When `max-delay` is not written, Ze holds after a restart of BGP for at most 120
+seconds, when a peer has graceful restart, and does not hold at its first start.
+`max-delay 0` holds nothing at any start. Each network instance has its own
+`update-delay`, its own hold and its own peers to wait for. After such a restart
+`establish-wait` does not end the hold: only the markers or the time limit do.
+
+Ze does not wait for a neighbor that `shutdown` keeps down, or for one that a
+reload removes. A network instance that a reload removes and adds again goes on
+with the rest of its hold.
 
 <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold, Peer.startInitialRoutes -->
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- DeferralBound, deferAtStart -->
 <!-- source: internal/component/bgp/config/update_delay.go -- ParseUpdateDelay -->
 
-With `max-delay` set, `bgp-rib` also defers best-path selection per address
-family when Ze starts, as RFC 4724 Section 4.1 requires of a restarting
-speaker. A family is selected once every configured peer has negotiated and
+While the hold can run, `bgp-rib` also defers best-path selection per address
+family when Ze starts, for the same time at most, as RFC 4724 Section 4.1
+requires of a restarting speaker. A family is selected once every configured peer has negotiated and
 each one that advertised Graceful Restart without the Restart State bit has
 sent its End-of-RIB marker for that family, or once `max-delay` expires. A peer
 that advertised no graceful-restart capability, and a peer whose capability
 carries the Restart State bit because it is restarting itself, are not waited
-for. The deferral is armed once per daemon start, and a reload does not arm it
-again.
+for. The deferral is armed once per start of BGP. A reload does not arm it again,
+and an instance that a reload removes and adds again goes on with what is left.
 
-<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral, onPeerNegotiated, evaluateReleasesLocked, parseSelectionDeferralConfig -->
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral, onPeerNegotiated, evaluateReleasesLocked, deferSelection -->
 
 ### Route aggregation (`bgp aggregate`)
 

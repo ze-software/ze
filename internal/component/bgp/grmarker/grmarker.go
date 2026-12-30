@@ -1,8 +1,8 @@
 // Design: docs/architecture/core-design.md -- GR restart marker for Restarting Speaker detection
 // RFC: standards/rfc/short/rfc4724.md
 //
-// Package grmarker translates the locally authorized RFC 4724 restart window
-// into the capabilities carried in OPEN.
+// Package grmarker reads the RFC 4724 restart window from the declared
+// capabilities, and sets the two restart bits of the ones carried in OPEN.
 package grmarker
 
 import "github.com/ze-software/ze/internal/component/plugin"
@@ -50,7 +50,8 @@ const grTupleFlagsOffset = 3
 // RFC 4724 Section 4.1: "the 'Forwarding State' bit for an address family in
 // the capability can be set only if the forwarding state has indeed been
 // preserved for that address family during the restart." So this runs only
-// inside the restart window, beside SetRBit, and never on a cold start.
+// inside the window of a planned restart, and never on a cold start or after a
+// crash. SetRBit has a condition of its own.
 func SetFBit(caps []plugin.InjectedCapability) []plugin.InjectedCapability {
 	result := make([]plugin.InjectedCapability, len(caps))
 	for i, ic := range caps {

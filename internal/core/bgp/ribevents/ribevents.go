@@ -58,12 +58,22 @@ const (
 	EventReplayComplete    = "replay-complete"    // protocol RIB finished emitting every replay batch for a token
 	EventSelectionDeferred = "selection-deferred" // RFC 4724 Section 4.1 selection deferral armed
 	EventSelectionComplete = "selection-complete" // RFC 4724 Section 4.1 deferred route selection finished
+	// EventFamilySelectionComplete says one address family finished (RFC 4724 Section 4.1).
+	EventFamilySelectionComplete = "family-selection-complete"
 )
 
-// SelectionDeferredEvent signals that the BGP RIB armed RFC 4724 Section 4.1
-// route selection deferral bounded by MaxDelay (Selection_Deferral_Timer).
-// Downstream FIB writers extend their stale-route sweep deadline past MaxDelay
-// so preserved forwarding entries are not deleted before BGP selects routes.
+// SelectionReleaseMargin is how much later than the longest deferral bound of a
+// start a reader gives up on a selection that was never announced. bgp-rib
+// releases at the bound, and its release and what it publishes come first. The
+// start hook of BGP and SelectionDeferredEvent both add it.
+const SelectionReleaseMargin = 30 * time.Second
+
+// SelectionDeferredEvent signals that a network instance waits for the RFC 4724
+// Section 4.1 route selection, its own or that of an instance that feeds it.
+// MaxDelay is the longest bound of every instance at this start of BGP, plus
+// SelectionReleaseMargin. Downstream FIB writers extend their stale-route sweep
+// deadline past MaxDelay so preserved forwarding entries are not deleted before
+// BGP selects routes.
 type SelectionDeferredEvent struct {
 	NetworkInstance string        `json:"network-instance,omitempty"`
 	MaxDelay        time.Duration `json:"max_delay"`
@@ -76,32 +86,45 @@ type SelectionCompleteEvent struct {
 	NetworkInstance string `json:"network-instance,omitempty"`
 }
 
+// FamilySelectionCompleteEvent signals that the BGP RIB finished RFC 4724
+// Section 4.1 deferred route selection for one address family of one network
+// instance and published the routes it selected. A route of Family that the
+// daemon kept from the previous run, and that BGP did not select again, is no
+// longer owed. It precedes the SelectionCompleteEvent of its instance.
+type FamilySelectionCompleteEvent struct {
+	NetworkInstance string        `json:"network-instance,omitempty"`
+	Family          family.Family `json:"family"`
+}
+
 // SelectionDeferred is the typed EventBus handle for EventSelectionDeferred.
 var SelectionDeferred = events.Register[*SelectionDeferredEvent](Namespace, EventSelectionDeferred)
 
 // SelectionComplete is the typed EventBus handle for EventSelectionComplete.
 var SelectionComplete = events.Register[*SelectionCompleteEvent](Namespace, EventSelectionComplete)
 
+// FamilySelectionComplete is the typed EventBus handle for
+// EventFamilySelectionComplete.
+var FamilySelectionComplete = events.Register[*FamilySelectionCompleteEvent](Namespace, EventFamilySelectionComplete)
+
 // selectionDeferrals holds the active RFC 4724 Section 4.1
 // Selection_Deferral_Timer upper bound per normalized network instance ("" for
-// default) while bgp-rib is deferring route selection. Recording this state
-// alongside the EventBus signal closes the startup race where bgp-rib arms
-// deferral at Stage 2 (OnConfigure) before downstream FIB writers subscribe at
-// Stage 5 (OnStarted).
+// default) while BGP defers its route selection. BGP's start hook records it
+// before any plugin runs, because a downstream FIB writer starts its sweep before
+// the bounds are decided and before bgp-rib can send its event.
 var (
 	selectionDeferralsMu sync.RWMutex
 	selectionDeferrals   = make(map[string]time.Duration)
 )
 
-// NoteSelectionDeferred records that bgp-rib armed RFC 4724 Section 4.1
-// route selection deferral bounded by maxDelay for the default network instance.
+// NoteSelectionDeferred records that BGP defers its RFC 4724 Section 4.1 route
+// selection in the default network instance, and that a reader has to wait for
+// maxDelay at most.
 func NoteSelectionDeferred(maxDelay time.Duration) {
 	NoteSelectionDeferredInInstance("", maxDelay)
 }
 
-// NoteSelectionDeferredInInstance records that bgp-rib armed RFC 4724 Section
-// 4.1 route selection deferral bounded by maxDelay for instance ("" or
-// "default" normalizes to default).
+// NoteSelectionDeferredInInstance records the same for instance ("" or "default"
+// normalizes to default). maxDelay includes SelectionReleaseMargin.
 func NoteSelectionDeferredInInstance(instance string, maxDelay time.Duration) {
 	norm := normalizeNetworkInstance(instance)
 	selectionDeferralsMu.Lock()

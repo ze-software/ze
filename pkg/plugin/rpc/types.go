@@ -884,6 +884,16 @@ type CommandDecl struct {
 	// CommandTimeoutCeilingSeconds at Stage 1, never clamping it.
 	Timeout int `json:"timeout,omitempty"`
 
+	// AfterQueuedEvents declares that the command runs after every event that
+	// already waits for the plugin when the command arrives. The engine then
+	// sends the command once the plugin has handled those events, also when one
+	// of them failed. The wait and the answer share the command's Timeout, and a
+	// command whose wait reaches it is refused and never sent. Absent means the
+	// command can overtake queued events. A plugin MUST NOT dispatch its own
+	// command that declares this from an event handler: the wait would include
+	// that handler.
+	AfterQueuedEvents bool `json:"after-queued-events,omitempty"`
+
 	// DefaultSelector names what one word typed after the command stands for:
 	// one key of the command's `| limit` operation (`show l2tp session 7` runs
 	// as `| limit id 7`), or "first" for the count of `| first <n>`. Absent,
@@ -1518,6 +1528,11 @@ type UpdateRouteOutput struct {
 	// FailureCause classifies Failure for a caller that tracks delivery. It is
 	// nonzero only beside a Failure, and zero leaves the outcome unknown.
 	FailureCause UpdateRouteFailureCause `json:"failure-cause,omitempty"`
+	// FilterTimedOut says that a plugin's export filter did not answer the engine
+	// in time (FilterUpdateTimeout) while it judged the routes of a refresh. It is
+	// set with or without a Failure: a filter whose on-error is accept lets the
+	// route out. The caller asks later offers of that refresh to skip the filters.
+	FilterTimedOut bool `json:"filter-timed-out,omitempty"`
 	// ReplayResult carries optional typed replay transaction phase and settlement
 	// facts for a session-bound replay control. It is refused beside a FailureCause.
 	ReplayResult *ReplayResult `json:"replay-result,omitempty"`

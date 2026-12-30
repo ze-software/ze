@@ -52,14 +52,29 @@ routing table reports counted
 | `graceful-restart / short-lived / family` | list (`name`) | -- | Address families code 64 names when `short-lived` is present. Absent: every family the peer carries; present: only the listed families |
 | `graceful-restart / long-lived / family / stale-time` | uint32 | -- | Per-family Long-Lived Stale Time in seconds (0-16777215, mandatory per entry) advertised in code 71 |
 | `graceful-restart / long-lived / family / max-stale-time` | uint32 | 86400 | Longest stale time in seconds (0-16777215) Ze accepts from the peer for this family. See [Limit the stale time a peer asks for](#limit-the-stale-time-a-peer-asks-for) |
+| `graceful-restart / end-of-rib-wait` | uint16 | 360 | How long in seconds (1-4095) Ze keeps the stale routes of a peer that is back and has not sent its End-of-RIB. See [Limit the wait for End-of-RIB](#limit-the-wait-for-end-of-rib) |
 | `session / advertise-llgr-stale` | `enable` or `disable` | none stated, treated as `disable` | Send long-lived stale routes to an internal neighbor that did not advertise LLGR (RFC 9494 Section 4.6). It is a leaf of `session`, on a peer or a group, and the peer's value wins. See [Stale routes toward a neighbor without LLGR](#stale-routes-toward-a-neighbor-without-llgr) |
 <!-- source: internal/component/bgp/plugins/gr/yang/ -- ze-graceful-restart YANG schema -->
 
-Set [`bgp update-delay max-delay`](configuration.md#startup-convergence-hold-update-delay)
-as well, so that Ze's own restart is graceful. Its default is 0, and without it a
-restarted Ze does not defer route selection. It sends its End-of-RIB marker as
-soon as its own table is out, and that marker makes helpers drop the routes Ze
-has not relearned.
+After a restart, Ze waits for the End-of-RIB of its peers before it selects routes
+and advertises them. Its own End-of-RIB makes helpers drop the routes Ze has not
+relearned, so it must not come too early. You configure nothing for this: in each
+network instance where a peer has graceful restart, Ze waits for 120 seconds at
+most. A peer that stays down makes Ze wait for all of that time, unless you
+remove it or shut it down: Ze does not wait for a peer that `shutdown` keeps
+down. A network instance that you remove and add again during the wait goes on
+with the rest of it. To change the limit, set
+[`bgp update-delay max-delay`](configuration.md#startup-convergence-hold-update-delay).
+A value there also applies to a first start, and `max-delay 0` turns the wait off.
+Set a lower value when a neighbor keeps the old routes of Ze for less time than
+that.
+
+`show bgp update-delay` says whether Ze waits, and `max-delay-default` is true
+when it does so for the default time. A `bus` block that keeps `bgp:deferral-bound`
+from `bgp-rib` makes `bgp-rib` select routes at once. So does a restart of `bgp-rib`
+alone while Ze waits. In both cases Ze still advertises nothing before its wait
+ends.
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- DeferralBound, deferAtStart -->
 <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold, Peer.startInitialRoutes -->
 <!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral.arm -->
 
@@ -69,7 +84,7 @@ the neighbor asks for one earlier, or you run `clear bgp rib out`, Ze postpones
 the refresh and sends all of it after the End-of-RIB. The command lists the
 family under `postponed`. With `behavior { manual-eor true; }` the wait lasts
 until the End-of-RIB is requested.
-<!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- postponeRefresh -->
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- postponeUnfinished -->
 <!-- source: internal/component/bgp/reactor/refresh_postponed.go -- answerPostponedRefreshes -->
 
 ## How It Works
@@ -157,13 +172,28 @@ The payload above is built when the configuration is loaded, so it carries what
 the operator configured and nothing about a restart. Two bits say what happened
 to Ze, and both are written on the way to the OPEN.
 
-The Restart State bit says Ze has restarted. `ze signal restart` writes the
-restart marker, and the reactor sets the bit while that marker is live. Outside
-the window a new connection gets 0, which is a cold start.
+The Restart State bit says Ze has restarted. Ze sets it at every start of a
+router whose BGP ran with graceful restart before, whatever ended that run: `ze
+request restart`, `ze signal restart`, a reboot, `ze request shutdown`, `SIGTERM`
+(`systemctl stop`), a crash, a kill or a power loss. The Restart Time does not
+matter, and no time limits the bit. Each peer with graceful restart gets it in
+every OPEN until its session is Established again. An OPEN after that, in the
+same run, has the bit clear, because Ze did not restart in between.
+
+The bit is clear at the first start with graceful restart, and at a start on a
+database that came from a backup or from another router. A daemon with no
+database on disk cannot remember its last run, so its bit is always clear at the
+start.
+
+A peer that restarts at the same time as Ze does not wait for the End-of-RIB of
+Ze when the bit is set (RFC 4724 Section 3).
 
 The Forwarding State bit of an address family says the routes of that family
-were still being forwarded while Ze was down. Ze sets it inside the same window,
-and only when the forwarding plane kept its routes. The kernel FIB does keep
+were still being forwarded while Ze was down. Ze sets it only after a planned
+restart (`ze request restart`, `ze signal restart`, a reboot or a full restore),
+only while the longest Restart Time of the peers has not passed since that restart
+was accepted, and only when the forwarding plane kept its routes. After any other
+end of Ze, nothing proves what was kept, so the bit is 0. The kernel FIB does keep
 them by default: `fib { kernel { } }` leaves every route it installed in place
 as Ze stops, marks them on the way back up and removes only the ones that do not
 return (`flush-on-stop`, `sweep-delay`). Writing `flush-on-stop true`, or
@@ -177,7 +207,10 @@ while the session is down either way, and a clear bit makes it drop them at
 re-establishment rather than waiting for Ze to re-advertise.
 <!-- source: internal/component/bgp/plugins/gr/gr_capability.go -- parseGRCapValue, extractGRCapabilities -->
 <!-- source: internal/component/bgp/reactor/peer_gr_flags.go -- restartFlagsFor -->
+<!-- source: internal/component/bgp/reactor/restart_start.go -- RestartingStart, owesRestartState, endRestartState -->
 <!-- source: internal/component/bgp/grmarker/grmarker.go -- SetRBit, SetFBit -->
+<!-- test: internal/component/bgp/reactor/restart_state_bit_test.go TestRestartStateBitEndsAtFirstEstablished -->
+<!-- test: internal/component/bgp/config/restarting_start_test.go TestCutOffRunMakesARestartingStart, TestRestartStateBitOwedWithoutRestartTime -->
 <!-- source: internal/plugins/fib/kernel/register.go -- preservesForwardingState -->
 
 These two bits belong to code 64. The LLGR capability, code 71, has an F bit of
@@ -191,10 +224,11 @@ sends End-of-RIB or the peer's timer expires.
 <!-- source: internal/component/bgp/grmarker/grmarker.go -- SetFBit -->
 
 When the running configuration enables BGP graceful restart, Ze reserves a
-private record beside the database. A restart, reboot or full-data restore
-with a graceful restart window records its expiry before the command succeeds.
-The next start consumes that permission once. An unexpired permission sets the
-Restart State bit. The forwarding plane determines the Forwarding State bit.
+private record beside the database. The record says that BGP ran with graceful
+restart here, which sets the Restart State bit at the next start. A restart,
+reboot or full-data restore also records its window before the command succeeds,
+when a peer declares graceful restart. The next start uses that permission once,
+and only an unexpired one can set the Forwarding State bit.
 
 A backup carries no permission to claim a restart. Ze ignores the old
 `meta/bgp/gr-marker` value in a database or backup created by an older version.
@@ -203,8 +237,10 @@ particular replacement.
 
 If reservation fails, `ze show doctor` reports `doctor-bgp-gr-marker`.
 A failed marker preparation rejects the command and keeps the current BGP
-sessions running. If startup cannot read or durably consume the local marker,
-the Restart State and Forwarding State bits stay clear. Read the startup
+sessions running. If startup cannot read the local marker, the Restart State and
+Forwarding State bits stay clear. If it read the marker and could not save that it
+was used, the restart is known: the Restart State bit is set and the Forwarding
+State bit stays clear. Read the startup
 failure with `ze show errors`. Correct the reported filesystem problem, such
 as denied directory access or insufficient space. A new accepted Graceful
 Restart declaration retries the reservation. For an active reservation
@@ -212,10 +248,34 @@ failure, doctor gives the command for the configured endpoint, for example
 `ze request plugin restart gr` for the `gr` endpoint above. After the
 reservation succeeds, repeat the original restart, reboot or restore command.
 <!-- source: internal/component/bgp/config/register.go -- reserveGRMarker, prepareGRMarker -->
-<!-- source: internal/component/bgp/config/loader.go -- consumeGRMarker, reportGRMarkerFailure -->
-<!-- source: internal/component/config/storage/restart_marker.go -- RestartMarkerFor, PrepareRestartMarker, ConsumeRestartMarker -->
+<!-- source: internal/component/bgp/config/loader.go -- readGRMarker, applyRestartStart -->
+<!-- source: internal/component/bgp/retainedroutes/report.go -- ReportMarkerFailure, ReportRoutesFailure -->
+<!-- source: internal/component/config/storage/restart_marker.go -- RestartMarkerFor, PrepareRestartMarkerTables, ConsumeRestartMarkerTables -->
 <!-- test: internal/component/bgp/config/gr_marker_reservation_test.go TestBGPStartupRequiresLocalRestartPermission -->
 <!-- test: internal/component/bgp/config/gr_marker_doctor_test.go TestBGPGRMarkerStartupReportsStorageFailure -->
+
+### The Routes Ze Keeps While It Restarts
+
+A planned restart (`ze request restart`) leaves the BGP routes in the kernel when
+`fib { kernel { } }` keeps them, for every peer, whatever it negotiated. Ze also
+records which routes those are. The next start puts them back before OSPF, IS-IS or
+a static route can take their place, so the kernel keeps the BGP route of a prefix
+until BGP has chosen again.
+
+A route that is ranked better than BGP still wins at once. A route BGP does not
+learn again gives way when route selection ends, or 30 seconds after the longest
+wait at the latest: 150 seconds when no `max-delay` is written. Ze does not put
+back a route the kernel lost while Ze was down, a route of a VRF whose device was
+made again, or any route after the kernel booted again. In a network instance with
+`max-delay 0`, Ze puts none back, and another protocol can replace a BGP route
+during the restart.
+
+A restart whose routes cannot be recorded or read back goes on without them.
+`ze show errors` then shows `doctor-bgp-gr-marker` with the reason.
+<!-- source: internal/component/bgp/retainedroutes/record.go -- Record -->
+<!-- source: internal/component/bgp/retainedroutes/start.go -- BeforeStart, JudgeNamedInstances -->
+<!-- source: internal/component/bgp/retainedroutes/wait.go -- deferralBounds, startWait -->
+<!-- test: internal/component/bgp/config/retained_routes_test.go TestPrepareWritesRetainedRoutes, TestStartHookHandsRecordValidFact -->
 
 ### Normal Session
 
@@ -228,8 +288,9 @@ reservation succeeds, repeat the original restart, reboot or restore command.
 2. **RIB marks routes as stale** -- routes kept in forwarding but flagged
 3. **Restart timer starts** -- countdown from `restart-time` seconds
 4. **Peer reconnects** -- new session established, fresh routes received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart Capability at all, are purged with `purge-stale` at once (RFC 4724 Section 4.2). When re-establishment purges every remaining retained family, the GR plugin also dispatches `release-routes` so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately. When the address belongs to a dynamic group member and connects with another AS, it is another peer: the BGP engine ends the retention of the previous one before the session is established ("When the engine ends a retention" below), and closes the session if that fails
+   The families kept in their Restart Time wait for their End-of-RIB from now on, for `end-of-rib-wait` at most ("Limit the wait for End-of-RIB" below). The GR plugin sends `mark-stale` for each of them, with that time, so `bgp-rib` moves its own deadline. The Restart Time plays no further part
 5. **Fresh routes replace stale** -- each new route implicitly clears its stale flag
-6. **End-of-RIB received** -- GR plugin sends `purge-stale` to RIB for that family
+6. **End-of-RIB received** -- GR plugin sends `purge-stale` to RIB for that family. It does the same for every family still waiting when `end-of-rib-wait` ends. When another neighbor leaves at that moment and Ze is still choosing the routes that replace its own, the purge follows that choice. Ze goes on with the messages of both the returned peer and every other one meanwhile
 7. **Remaining stale routes removed** -- any route not refreshed is withdrawn; once the final retained family completes End-of-RIB, the GR plugin dispatches `release-routes` across the retained original connections so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- handleStructuredState, handleEOREvent -->
 <!-- source: internal/component/bgp/plugins/gr/gr_state.go -- onSessionReestablishedComplete, onEORReceivedComplete -->
@@ -242,7 +303,10 @@ leaves nonretained-family wire withdrawals to the forwarding DOWN owner (RS);
 no second retained-route inventory is kept. The operator form
 `request bgp rib retain-routes <selector>` remains peer-wide. Supplying
 `[family ...]` restricts it to those families and withdraws the others directly,
-including when the source session is still established.
+including when the source session is still established. The command then answers
+once the neighbors were sent the withdrawals, as `request bgp rib release-routes`
+and `request bgp rib delete-with-community` do. It answers an error when Ze cannot
+confirm that within 30 seconds.
 
 The GR plugin uses the internal `request bgp rib source` commands, always
 with `owner <original-owner> connection <original-connection>` before the
@@ -264,6 +328,19 @@ without it and names `request bgp rib source purge-stale` for that connection
 and family as the fix. The GR plugin reports that error under
 `doctor-bgp-gr-rib-command-failed`.
 <!-- source: internal/component/bgp/plugins/rib/rib_commands_community.go -- isLLGRStaleCommunity -->
+
+`retain-routes`, `purge-stale`, `release-routes` and `delete-with-community` run after
+the UPDATEs that already wait for `bgp-rib`. A route that the peer announced just
+before its session was lost is therefore retained, and a route that it sent again just
+before its End-of-RIB stays. The wait and the command have 30 seconds together.
+
+When `bgp-rib` refuses `retain-routes`, or that time ends, nothing is retained. The GR
+plugin then drops the restart of that peer, and `bgp-rr` and `bgp-rs` treat the loss as
+an ordinary one. The refusal is reported under `doctor-bgp-gr-rib-command-failed`.
+<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- sourceCommandDecls -->
+<!-- source: internal/component/bgp/plugins/gr/gr.go -- retainPeerFamilies, dropRefusedRetention -->
+<!-- test: internal/component/bgp/reactor/rfc4724_down_queued_update_test.go TestDownRetainsAQueuedRouteForAnOrdinaryClient -->
+<!-- test: internal/component/bgp/plugins/gr/refused_retention_test.go TestRefusedRetainPublishesEmptyVerdict -->
 
 Retention uses the existing active GR state and original source leases. Family
 cleanup can empty that cycle before LLGR's next operation; its active state
@@ -288,6 +365,33 @@ remains peer-wide when the family is omitted. GR supplies the particular
 family when raising routes to LLGR level 2, so entering LLGR for one family
 does not raise another family's level.
 
+#### Another neighbor withdraws the same prefix
+
+A client of `bgp-rs` or `bgp-rr` can hold the route of one neighbor while Ze
+retains the same prefix from a neighbor that is restarting. When the first
+neighbor withdraws the prefix or leaves, Ze chooses the next route among all the
+routes it holds, the retained ones included. The client receives the retained
+route and keeps the prefix. When the retention ends and no other route is left,
+the client receives the withdrawal.
+
+Two cases send the client a withdrawal although Ze retained a route:
+
+- `bgp-rib` stops. Ze then withdraws every retained route from the clients,
+  because nothing could remove such a route later.
+- A plugin did not finish handling the end of the restarting neighbor's session.
+  Ze then cannot know whether the retained routes carry their marks, and sends
+  none of them.
+
+An export filter with `on-error reject` that gives no answer refuses the route it
+was asked about. Ze tries the next route, and withdraws the prefix when none is
+left. The client's session stays up. The prefix stays missing at that client until
+it next changes, also when the filter answers again. `ze doctor` names the filter
+under `doctor-bgp-filter-failing`. Ze waits at most about 5 seconds for such
+filters each time it chooses for a client.
+<!-- source: internal/component/bgp/reactor/relay_recovery.go -- queueRecoveryOutcome -->
+<!-- source: internal/component/bgp/reactor/retained_cleanup.go -- retireRetainedAtProcessEnd -->
+<!-- source: internal/component/bgp/reactor/filter_allowance.go -- filterAllowance -->
+
 ### Restart Timer Expiry
 
 Without LLGR, Ze releases the peer's retained routes when the received
@@ -298,12 +402,54 @@ rather than leaving an observable GR retention window.
 <!-- source: internal/component/bgp/plugins/gr/gr_state.go -- onSessionDownDeferred, startRestartTimer, handleTimerExpired -->
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- handleStructuredState, handleStateEvent, onTimerExpired, releaseRoutes -->
 
+### Limit the wait for End-of-RIB
+
+A peer that restarted can need minutes before it advertises again: it first waits for
+its own peers (RFC 4724 Section 4.1). Ze keeps its stale routes meanwhile, until the
+peer sends the End-of-RIB marker of the family. `end-of-rib-wait` limits that time for
+a peer that never sends the marker. It counts from the return of the session, and is
+360 seconds when not set. This block waits 10 minutes:
+
+```ze-routing-capability
+capability {
+    graceful-restart {
+        short-lived {
+            restart-time 120;
+        }
+        end-of-rib-wait 600;
+    }
+}
+```
+
+| A peer that announced a Restart Time of 120 seconds | Its stale routes |
+|-----------------------------------------------------|------------------|
+| Does not come back | Go 120 seconds after the loss, or enter their long-lived period |
+| Is back after 20 seconds and sends End-of-RIB 135 seconds after the loss | Stay until the End-of-RIB. The ones it did not send again go then |
+| Is back after 20 seconds and never sends End-of-RIB | The ones it did not send again go 600 seconds after the return, 360 without the setting |
+| Is back and is lost again before its End-of-RIB | Go at the second loss. The routes of the second session start a new Restart Time |
+
+When the time ends, Ze logs the peer and the families at level `info`. Raise the value
+for a peer that takes longer to send its table.
+
+A family in its long-lived period does not use this setting. Its own timer goes on
+after the return (RFC 9494 Section 4.2).
+
+The setting is a limit on what Ze keeps, and the peer does not see it. It also applies
+to a peer whose block has no `short-lived`, and the default applies to a peer with no
+`graceful-restart` block. A container on a peer replaces the one on its group. A commit
+that changes the value does not change a wait that runs: it applies when the session
+next returns.
+<!-- source: internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go -- awaitEndOfRIB, handleEndOfRIBWaitEnded, removeUnansweredFamilies, endOfRIBWaitOf -->
+<!-- test: internal/component/bgp/plugins/gr/rfc4724_end_of_rib_wait_test.go TestEndOfRIBWaitEndsStaleRoutesAfterReturn -->
+
 ### Fail-Safe
 
 For a nonzero Restart Time, the RIB also starts a safety timer at
 `restart-time + 5s`. This margin leaves the GR plugin time to finish its work.
-The timer keeps running after the peer reconnects, so a route still stale when it
-expires is removed even though the session is back.
+When the peer is back, the GR plugin gives the RIB a new deadline for each family
+still in its Restart Time: `end-of-rib-wait` plus five seconds, counted from the
+return. If the GR plugin stops then, the RIB removes the routes that are still stale at
+that deadline.
 With a zero Restart Time the GR plugin releases routes immediately or enters
 the negotiated LLGR period. If it stops partway through, the RIB drops any
 routes the plugin left fresh on the lost connection as it processes DOWN.
@@ -319,6 +465,9 @@ plugin stops between retaining the new connection and marking its routes. A
 blocked withdrawal cannot extend another family's deadline. Other families
 still in conventional Graceful Restart keep their own safety timers. The five
 seconds after the last deadline allow the plugin to finish releasing the cycle.
+
+A purge is refused when `bgp-rib` does not handle its queued UPDATEs within 30 seconds.
+The routes that are still stale then stay until these safety timers end.
 <!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- markLLGRStale -->
 <!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- markStaleCommand, grTimerMargin -->
@@ -384,7 +533,7 @@ come back.
 Ze stops `bgp-gr` when it does not finish the start or the end of a session
 within `ze.plugin.delivery.timeout` (5 seconds by default). The same holds for
 `bgp-rib` in a child process, and one long command of `bgp-rib` can use up that
-time. Raise the setting, or keep both in the daemon, which is the default.
+time. So can the wait of `bgp-gr` for the UPDATEs queued for `bgp-rib`. Raise the setting, or keep both in the daemon, which is the default.
 <!-- source: internal/component/bgp/server/events.go -- endFailedStateRecipient -->
 
 The route server and reflector decide which families to retain from `bgp-gr`'s
@@ -771,8 +920,10 @@ the current locally decorated attributes.
 
 State and End-of-RIB events run in reverse implementation-dependency order:
 `bgp-gr` precedes `bgp-rib`, including when either is loaded under an operator
-alias such as `gr` or `rib`. This lets GR request retention before the RIB
-processes peer-down. An external program does not inherit a compiled-in
+alias such as `gr` or `rib`. At the start and the end of a session, each plugin
+finishes with the event before the next one is handed it. This lets GR request
+retention before the RIB processes peer-down. An End-of-RIB is handed over in the
+same order, and Ze does not wait until one plugin has finished with it. An external program does not inherit a compiled-in
 plugin's dependency edges merely by sharing its name: it is ordered by the
 edges its own Stage 1 declaration carries, and Stage 1 refuses any declaration
 whose `dependencies`, `optional-dependencies`, or `start-after` edges close a
@@ -939,27 +1090,32 @@ member is judged over the export input too. Both views of a route the RIB
 marked LLGR-stale hold LLGR_STALE, so each pass sends it with the community.
 Source exclusion still matches the exact owner. A previously
 policy-withdrawn auxiliary route has no SENT bytes and is included in the
-captured family only while its source lease and denial token W remain current.
+captured family only while its source still offers it.
 Full policy can restore it on that same session; continued denial sends no
 further withdrawal, and source or destination retirement removes it. When its
 source entered LLGR meanwhile, or an operator raised its routes to level 2 with
 `request bgp rib mark-stale`, the restore sends it at stale level 2 with
 LLGR_STALE, or withholds it, as the table above says. An
 unchanged authenticated output cut permits a conditional restore; a cut gap
-refuses the old proof and requires a fresh current-owner offer. Continued churn, an overtaken row that does not settle within the command's
-30 s budget, or an unknown outcome withholds EoRR (RFC 7313 Section 4). On an
-overtaken-receipt cancellation (transactional replay) or warning
-(non-transactional fallback), the resend waits 1 s, re-reads the current SENT
-row under the same destination session, and retries inside the open bracket
-(skipping any row that was withdrawn meanwhile) until every surviving row is
-written or the budget ends. Replacing a destination refuses its remaining
+refuses the old proof and requires a fresh current-owner offer. A refusal of such
+a route is logged and does not fail the resend, because the neighbor does not hold
+the route.
+
+When a newer change replaces a route that the neighbor holds while Ze offers it,
+the resend waits 1 s, reads the route again under the same destination session,
+and offers it again between the same BoRR and EoRR. A route withdrawn meanwhile is
+skipped. A route the neighbor holds that could not be sent again within the
+command's 30 s budget, or an answer that was lost, withholds the EoRR (RFC 7313
+Section 4), because the neighbor would remove at the EoRR each route it was not
+sent again. When the BoRR does not leave, Ze sends no route and no EoRR of that
+family. Replacing a destination refuses its remaining
 old-session output. On success the command reports refreshed and refused
 destination counts; on any failed destination it returns one operator error
 counting the failed destinations, listing each failed peer, family, and cause,
 and naming the repair command on the last line, and `bgp-gr` reports the
 failure without dispatching a second resend. It sends no initial readiness
 report for this same-session replay.
-<!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- capture, resend, resendExcludedSent -->
+<!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- capture, resend, resendExcludedSent, resendExcludedFamily -->
 
 A neighbor that sends ROUTE-REFRESH while a restarting peer's routes are
 retained gets those routes again, before and after they are marked stale (RFC

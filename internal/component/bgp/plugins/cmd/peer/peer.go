@@ -147,7 +147,7 @@ var cmdBgpUpdateDelayColumns = command.ColumnOrder{
 	fieldUpdateDelayConfigured, fieldUpdateDelayHolding, fieldUpdateDelayReleased,
 	fieldUpdateDelayReason,
 	fieldUpdateDelayExpectedPeers, fieldUpdateDelayPeersHeld, fieldUpdateDelayPeersConverged,
-	fieldUpdateDelayMaxDelay, fieldUpdateDelayEstablishWait,
+	fieldUpdateDelayMaxDelay, fieldUpdateDelayByDefault, fieldUpdateDelayEstablishWait,
 }
 
 var (

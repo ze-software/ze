@@ -888,8 +888,9 @@ func TestHandleCommand_RIBOutboundResend(t *testing.T) {
 	r.peerUp[2] = true
 
 	status, data, err := r.handleCommand("clear bgp rib out", "*", []string{"10.0.0.1"})
-	require.NoError(t, err)
-	assert.Equal(t, "done", status)
+	require.ErrorContains(t, err, "10.0.0.1")
+	require.ErrorContains(t, err, family.IPv4Unicast.String())
+	assert.Equal(t, "error", status)
 	// The test plugin's send fails, so the engine takes nothing: the one
 	// selected route is reported refused, never counted as resent.
 	assert.Contains(t, dataStr(t, data), `"resent":0`)
@@ -968,20 +969,28 @@ func TestRIBPluginHandleCommandCanonicalNames(t *testing.T) {
 		pipe    []sdk.PipeOperation // the declared list: a route read's scope is typed after a pipe
 		wantOK  bool
 		wantIn  string // substring expected in data
+		wantErr string // text of an error that comes with the data, "" for none
 	}{
-		{"show rib bgp | status", cmdShowRIB, nil, ribPipe(pipeOpStatus), true, `"running":true`},
-		{"show rib bgp | received", "request bgp rib query-routes", nil, ribPipe("received"), true, "10.0.0.1"},
-		{"clear bgp rib in", "clear bgp rib in", []string{"*"}, nil, true, `"cleared"`},
+		{"show rib bgp | status", cmdShowRIB, nil, ribPipe(pipeOpStatus), true, `"running":true`, ""},
+		{"show rib bgp | received", "request bgp rib query-routes", nil, ribPipe("received"), true, "10.0.0.1", ""},
+		{"clear bgp rib in", "clear bgp rib in", []string{"*"}, nil, true, `"cleared"`, ""},
 		// The answer is flat rows now, so the direction is a FIELD rather than
 		// an envelope key: `"direction":"sent"` is what `adj-rib-out` used to
 		// be, and it says the same thing about the same route.
-		{"show rib bgp | advertised", "request bgp rib query-routes", nil, ribPipe("advertised"), true, `"direction":"sent"`},
-		{"clear bgp rib out", "clear bgp rib out", []string{"*"}, nil, true, `"resent"`},
+		{"show rib bgp | advertised", "request bgp rib query-routes", nil, ribPipe("advertised"), true, `"direction":"sent"`, ""},
+		{"clear bgp rib out", "clear bgp rib out", []string{"*"}, nil, false, `"resent"`,
+			"clear bgp rib out did not finish the refresh of"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			status, data, err := r.handleCommand(tt.command, "*", tt.args, tt.pipe...)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Equal(t, "error", status)
+				assert.Contains(t, dataStr(t, data), tt.wantIn, "command %q data", tt.command)
+				return
+			}
 			if tt.wantOK {
 				require.NoError(t, err, "command %q should succeed", tt.command)
 				assert.Equal(t, "done", status)
@@ -2215,8 +2224,10 @@ func TestOutboundResendAllFamilies(t *testing.T) {
 	})
 
 	status, data, err := r.handleCommand("clear bgp rib out", "*", []string{"*"})
-	require.NoError(t, err)
-	assert.Equal(t, "done", status)
+	require.ErrorContains(t, err, "10.0.0.1")
+	require.ErrorContains(t, err, family.IPv4Unicast.String())
+	require.ErrorContains(t, err, family.IPv6Unicast.String())
+	assert.Equal(t, "error", status)
 
 	var result map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, data), &result))
@@ -2244,8 +2255,10 @@ func TestOutboundResendSingleFamily(t *testing.T) {
 	})
 
 	status, data, err := r.handleCommand("clear bgp rib out", "*", []string{"*", "family", family.IPv4Unicast.String()})
-	require.NoError(t, err)
-	assert.Equal(t, "done", status)
+	require.ErrorContains(t, err, "10.0.0.1")
+	require.ErrorContains(t, err, "ipv4/unicast")
+	assert.NotContains(t, err.Error(), "ipv6/unicast")
+	assert.Equal(t, "error", status)
 
 	var result map[string]any
 	require.NoError(t, json.Unmarshal(mustMarshal(t, data), &result))
@@ -2384,8 +2397,10 @@ func TestOutboundResendSelectorFromArgs(t *testing.T) {
 	// Dispatch with selector "!10.0.0.1" in args (all except 10.0.0.1).
 	// peer param is "*" (as it would be for plugin-dispatched commands).
 	status, data, err := r.handleCommand("clear bgp rib out", "*", []string{"!10.0.0.1"})
-	require.NoError(t, err)
-	assert.Equal(t, "done", status)
+	require.ErrorContains(t, err, "10.0.0.2 (")
+	require.ErrorContains(t, err, family.IPv4Unicast.String())
+	assert.NotContains(t, err.Error(), "10.0.0.1 (")
+	assert.Equal(t, "error", status)
 
 	// Only 10.0.0.2 should be resent (1 peer, 1 route)
 	var result map[string]any

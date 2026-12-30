@@ -133,7 +133,7 @@ func (r *RIBManager) attachCommunityCommand(args []string) (string, any, error) 
 	for _, a := range affected {
 		change, ok := r.checkBestPathChange(fam, a.nlri, a.addPath, nil)
 		if ok {
-			publishBestChanges([]bestChangeEntry{change}, fam)
+			r.publishBestChanges([]bestChangeEntry{change}, fam)
 		}
 	}
 
@@ -209,11 +209,21 @@ func (r *RIBManager) deleteWithCommunityCommand(args []string) (string, any, err
 		return statusError, "", fmt.Errorf("invalid community hex %q (must be 8 hex chars = 4 bytes)", commHex)
 	}
 
-	r.peerMu.Lock()
-
-	owners := r.sourceOwnersAtAddressLocked(peerAddr)
+	// The answer follows the withdrawals, so the affected workers are captured
+	// and the source rights held before the routes go (purgeStaleRoutes).
+	receipts := r.sourceLeases.receiptsAtAddress(peerAddr)
+	active, err := r.selectedDispatch.sourceDestinations(receipts)
+	if err != nil {
+		return statusError, nil, fmt.Errorf("delete-with-community removed nothing: %w", err)
+	}
+	var owners []uint64
 	defer func() { r.settleSourceLeases(owners...) }()
-	defer r.beginAggregatePurge().end()
+	release := r.sourceLeases.holdSourceOutput(receipts, active)
+	defer release()
+	aggregates := r.beginAggregatePurge()
+	defer aggregates.end()
+	r.peerMu.Lock()
+	owners = r.sourceOwnersAtAddressLocked(peerAddr)
 
 	type deletedNLRI struct {
 		nlri    []byte
@@ -248,17 +258,25 @@ func (r *RIBManager) deleteWithCommunityCommand(args []string) (string, any, err
 
 	r.peerMu.Unlock()
 	refused := r.dispatchSentLifecycle(writes)
+	for _, owner := range owners {
+		receipts = append(receipts, r.sourceLeases.receiptsForPeer(owner)...)
+	}
 
 	for _, route := range toDelete {
 		change, ok := r.checkBestPathChange(fam, route.nlri, route.addPath, nil)
 		if ok {
-			publishBestChanges([]bestChangeEntry{change}, fam)
+			r.publishBestChanges([]bestChangeEntry{change}, fam)
 		}
 	}
+	aggregates.end() // The settlement below can wait for a slow peer.
+	unsettled := r.settlePurgedSource(active, receipts, release)
 	if refused != nil {
 		return statusError, nil, fmt.Errorf("delete-with-community removed %d paths of peer %s, but a destination "+
 			"refused their withdrawal and still advertises them until its session restarts: %w; each destination's "+
-			"bus filter must allow `bgp:update` from this RIB endpoint", deleted, peerAddr, refused)
+			"bus filter must allow `bgp:update` from this RIB endpoint", deleted, peerAddr, errors.Join(refused, unsettled))
+	}
+	if unsettled != nil {
+		return statusError, nil, removalUnsettled(unsettled)
 	}
 
 	logger().Debug("delete-with-community", "peer", peerAddr, "family", familyStr,
@@ -323,6 +341,7 @@ func (r *RIBManager) attachCommunity(entry *storage.RouteEntry, comm []byte) boo
 	}
 
 	newCommHandle, err := pool.Communities.Intern(newData)
+	// refuse-by-default: guards attachCommunityCommand -- false is a route it counts into the operator error it answers
 	if err != nil {
 		return false
 	}

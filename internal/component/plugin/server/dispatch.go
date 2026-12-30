@@ -900,6 +900,7 @@ func extractUpdateRouteOutput(resp *plugin.Response, dispatchErr error) *rpc.Upd
 				output.Warnings, output.Admissions = result.Warnings, result.Admissions
 				output.Failure = result.Failure
 				output.ReplayResult = result.ReplayResult
+				output.FilterTimedOut = result.FilterTimedOut
 			}
 		}
 		output.Warnings = append(output.Warnings, resp.Warnings...)

@@ -331,14 +331,54 @@ func drainReplayRequestMeta(sentMessage uint64, staleLevel uint8) map[string]any
 		bgptypes.SentOwnerMessageMeta: receipt.Uint(sentMessage).String(),
 	}
 	if staleLevel > 0 {
-		meta["stale"] = staleLevel
+		meta[metaKeyStale] = staleLevel
 	}
 	return meta
+}
+
+// offerGroupCommands sends the commands of one group in order. One that the engine
+// held a route back from does not stop the others: the engine took its attributes,
+// so the cursor holds them for the next command. Any other error ends the group and
+// is returned.
+func offerGroupCommands(commands []string, send func(command string) error) (heldBack bool, err error) {
+	for _, command := range commands {
+		sendErr := send(command)
+		if sendErr == nil {
+			continue
+		}
+		if !isRouteHeldBack(sendErr) {
+			return heldBack, sendErr
+		}
+		heldBack = true
+	}
+	return heldBack, nil
+}
+
+// updateHeldRoute is updateRouteRequest for the offer of a route the destination
+// holds. An answer that the engine held the route back raises no doctor issue:
+// another write settles that route.
+func (r *RIBManager) updateHeldRoute(ctx context.Context, input rpc.UpdateRouteInput) error {
+	_, err := r.updateRouteRequestResult(ctx, input)
+	if err == nil {
+		return nil
+	}
+	if isRouteHeldBack(err) {
+		return err
+	}
+	r.reportForwardRefused(forwardOpUpdateRoute, input.PeerSelector, "", err)
+	return err
 }
 
 // resendDrainRoutesWithCursor replays a peer's drain groups using cursor mode
 // without BoRR/EoRR markers. Every command carries meta["replay"] = "drain"
 // beside sent-owner-message.
+//
+// A route the engine held back is not offered again. The election that owes it, the
+// newer write that overtook it, or the RIB's replacement of a route whose source
+// ended goes through the session writer, which adds what the drain scope asks for.
+//
+// resent counts the routes of every group the engine accepted whole, and refused
+// those of every group it refused. A group with a route held back counts in neither.
 func (r *RIBManager) resendDrainRoutesWithCursor(target replayDestination, groups []replayGroup) (resent, refused int) {
 	if len(groups) == 0 {
 		return 0, 0
@@ -349,21 +389,23 @@ func (r *RIBManager) resendDrainRoutesWithCursor(target replayDestination, group
 	sortGroupsForMinimalDeltas(groups)
 
 	var prev *Route
-groups:
 	for i := range groups {
 		g := &groups[i]
-		cmds := formatCursorCommands(g, prev)
 		meta := drainReplayRequestMeta(g.MinMsgID, g.StaleLevel)
-		for _, cmd := range cmds {
-			input := rpc.UpdateRouteInput{Command: cmd, Meta: meta, SourcePolicyEpoch: g.SourcePolicyEpoch}
-			if err := r.sendDrainReplay(context.Background(), target, input); err != nil {
-				r.updateRoute(peerAddr)
-				refused += len(g.Prefixes)
-				prev = nil
-				continue groups
-			}
+		heldBack, err := offerGroupCommands(formatCursorCommands(g, prev), func(command string) error {
+			return r.sendDrainReplay(context.Background(), target, rpc.UpdateRouteInput{
+				Command: command, Meta: meta, SourcePolicyEpoch: g.SourcePolicyEpoch,
+			})
+		})
+		if err != nil {
+			r.updateRoute(peerAddr)
+			refused += len(g.Prefixes)
+			prev = nil
+			continue
 		}
-		resent += len(g.Prefixes)
+		if !heldBack {
+			resent += len(g.Prefixes)
+		}
 		if g.Route.RawAttrs == "" {
 			prev = g.Route
 		}
@@ -386,7 +428,7 @@ func (r *RIBManager) sendDrainReplay(ctx context.Context, target replayDestinati
 	}
 	input.PeerSelector = target.peer.String()
 	if target.session == 0 {
-		return r.updateRouteRequest(ctx, input)
+		return r.updateHeldRoute(ctx, input)
 	}
 	work, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -394,7 +436,7 @@ func (r *RIBManager) sendDrainReplay(ctx context.Context, target replayDestinati
 	input.DestinationOwner = target.owner
 	input.DestinationSession = target.session
 	input.DeadlineMS = deadline.UnixMilli()
-	return r.updateRouteRequest(work, input)
+	return r.updateHeldRoute(work, input)
 }
 
 // currentDrainSession reports whether target still names an up destination

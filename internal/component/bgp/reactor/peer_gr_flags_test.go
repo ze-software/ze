@@ -25,6 +25,28 @@ func grCapWithIPv4Unicast() []plugin.InjectedCapability {
 	}
 }
 
+// VALIDATES: RFC 4724 Section 4.1: the two bits have separate conditions. A
+// restart with no window left sets R alone. A session lost and made again inside
+// the window sets F alone, because Ze did not restart in between.
+// PREVENTS: a crash that claims preserved forwarding, and a second OPEN inside
+// the window that makes the peer drop the routes it keeps for Ze.
+func TestRestartFlagsAreIndependent(t *testing.T) {
+	for _, tt := range []struct {
+		name            string
+		restarted       bool
+		inRestartWindow bool
+		want            []byte
+	}{
+		{"restarted, no window", true, false, []byte{0x80, 0x78, 0x00, 0x01, 0x01, 0x00}},
+		{"session back once, window open", false, true, []byte{0x00, 0x78, 0x00, 0x01, 0x01, 0x80}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := restartFlagsFor(grCapWithIPv4Unicast(), tt.restarted, tt.inRestartWindow, true)
+			assert.Equal(t, tt.want, got[0].Value)
+		})
+	}
+}
+
 func TestRestartFlagsFor(t *testing.T) {
 	tests := []struct {
 		name                string
@@ -67,7 +89,7 @@ func TestRestartFlagsFor(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := restartFlagsFor(grCapWithIPv4Unicast(), tt.inRestartWindow, tt.forwardingPreserved)
+			got := restartFlagsFor(grCapWithIPv4Unicast(), tt.inRestartWindow, tt.inRestartWindow, tt.forwardingPreserved)
 			assert.Equal(t, tt.want, got[0].Value, tt.why)
 		})
 	}

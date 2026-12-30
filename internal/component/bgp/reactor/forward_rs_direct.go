@@ -28,7 +28,9 @@ import "github.com/ze-software/ze/internal/component/bgp/fsm"
 //   - (true, false, session): a write FAILED partway; the item is consumed, nothing
 //     reliable reached the peer
 //   - (true, false, nil): peer not Established; skip (caller must call done)
-//   - (false, false, nil): TryLock failed or no session; fall back to pool
+//   - (false, false, nil): TryLock failed, no session, or the source's session
+//     ended; fall back to pool. The worker refuses the announcements of an ended
+//     source and writes its withdrawals (Session.writeEndedWithdrawals)
 //
 // handled and delivered are separate on purpose. handled answers "is this item
 // finished with, do not re-dispatch it"; delivered answers "did the UPDATE reach
@@ -37,7 +39,7 @@ import "github.com/ze-software/ze/internal/component/bgp/fsm"
 // Established or whose write errored.
 func tryDirectWriteNoFlush(item *fwdItem) (handled, delivered bool, dst *Session) {
 	if !forwardSourceCurrent(item.receivedPeer, item.receivedGeneration) {
-		return true, false, nil
+		return false, false, nil
 	}
 	peer := item.peer
 	if peer == nil {
@@ -77,7 +79,7 @@ func tryDirectWriteNoFlush(item *fwdItem) (handled, delivered bool, dst *Session
 
 	if !forwardSourceCurrent(item.receivedPeer, item.receivedGeneration) {
 		session.releaseFastPathWrites()
-		return true, false, nil
+		return false, false, nil
 	}
 	if item.session != session {
 		session.releaseFastPathWrites()
@@ -114,12 +116,16 @@ func tryDirectWriteNoFlush(item *fwdItem) (handled, delivered bool, dst *Session
 	// surviving output or EOR and counts this destination only once. An active
 	// RIB owner may settle the wire withdrawal or replacement later.
 	// refuse-by-default: guards reactorForwardRSSectionResult -- handled consumes once; delivered=false refuses delivery and retry after partial output
+	pending := len(session.aigpPending)
 	if err := session.writePolicyRemovals(item); err != nil {
+		settleDirectEnd(session, item, pending, err)
 		return true, false, session
 	}
 	for _, body := range item.rawBodies {
 		// refuse-by-default: guards reactorForwardRSSectionResult -- handled consumes once; delivered=false refuses delivery and retry after partial output
+		pending = len(session.aigpPending)
 		if err := session.writeRawUpdateBody(body); err != nil {
+			settleDirectEnd(session, item, pending, err)
 			return true, false, session
 		}
 		item.writeBody++
@@ -128,10 +134,27 @@ func tryDirectWriteNoFlush(item *fwdItem) (handled, delivered bool, dst *Session
 		// Pre-filtered: forwardUpdateCore already ran this peer's export chain
 		// (and only then the EBGP prepend). See writeUpdatePreFiltered.
 		// refuse-by-default: guards reactorForwardRSSectionResult -- handled consumes once; delivered=false refuses delivery and retry after partial output
+		pending = len(session.aigpPending)
 		if err := session.writeUpdatePreFiltered(update); err != nil {
+			settleDirectEnd(session, item, pending, err)
 			return true, false, session
 		}
 		item.writeBody++
 	}
 	return true, true, session
+}
+
+// settleDirectEnd writes the withdrawals of item when cause is the end of its
+// source during the write, as the worker does (fwdBatchHandler). Nobody sends the
+// item again, and the departure of the source does not name those routes. pending is
+// the number of AIGP receipts before the refused write. Any other cause is left to
+// the caller. The caller MUST hold writeMu and MUST flush.
+func settleDirectEnd(session *Session, item *fwdItem, pending int, cause error) {
+	if !item.endedInWrite(cause) {
+		return
+	}
+	discardPendingAIGPSince(session, pending)
+	if err := session.writeEndedWithdrawals(item); err != nil {
+		reportForwardWorkerWriteFailure(session, item.peer, item.originated, err)
+	}
 }

@@ -510,6 +510,36 @@ func (p *Process) DrainEventsApplied(ctx context.Context) error {
 	}
 }
 
+// DrainEventsHandled waits until the plugin has handled every prior admission,
+// whether or not it applied each one. It is DrainEventsApplied for a caller that
+// needs the order alone: an event that failed, now or earlier, was reported then
+// and is not an error here.
+//
+// Nil means everything admitted before the call had its delivery attempt and the
+// owner was still accepting work at the final check. ctx bounds the whole wait,
+// a full queue included. A stopped plugin is an error.
+// Callers MUST NOT hold locks needed by plugin handlers, and MUST NOT call this
+// from a handler of the same plugin.
+// Safe for concurrent use after process startup.
+func (p *Process) DrainEventsHandled(ctx context.Context) error {
+	err := p.DrainEventsApplied(ctx)
+	if !errors.Is(err, ErrEventApplicationFailed) {
+		return err
+	}
+	// The strict drain answers a kept failure before it looks at the deadline and
+	// at the owner. A queue that closed answers its barrier with a failure too.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("plugin %s: queued events were not handled in time: %w", p.Name(), ctxErr)
+	}
+	p.eventMu.RLock()
+	ownerErr := p.deliveryOwnerError()
+	p.eventMu.RUnlock()
+	if ownerErr != nil {
+		return fmt.Errorf("plugin %s: event owner stopped: %w", p.Name(), ownerErr)
+	}
+	return nil
+}
+
 // admitAppliedBarrier bounds queue admission by the caller's context too.
 // Deliver's ordinary fire-and-forget admission semantics remain unchanged.
 func (p *Process) admitAppliedBarrier(ctx context.Context, result chan<- EventResult) error {

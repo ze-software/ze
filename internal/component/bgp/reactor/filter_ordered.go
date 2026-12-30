@@ -279,6 +279,12 @@ func importSession(src *filterapi.PeerFilterInfo, external bool, peerAS uint32) 
 // ModAccumulator, so the payload is never rewritten in the egress pass.
 // session MUST NOT be nil, as on runEgressPolicyChainASN4ForPeer.
 func (r *Reactor) runEgressPolicyChainForPeer(owner *Peer, exportPolicy filterapi.Policy, destAddrStr string, destPeerAS, destLocalAS uint32, destInternal bool, session *policyview.Session, wireUpdate *wireu.WireUpdate) egressStepResult {
+	return r.runForwardEgressPolicyChain(owner, exportPolicy, destAddrStr, destPeerAS, destLocalAS, destInternal, session, wireUpdate, nil)
+}
+
+// runForwardEgressPolicyChain is runEgressPolicyChainForPeer with the allowance
+// of the election or the refresh that offers the route, nil when none does.
+func (r *Reactor) runForwardEgressPolicyChain(owner *Peer, exportPolicy filterapi.Policy, destAddrStr string, destPeerAS, destLocalAS uint32, destInternal bool, session *policyview.Session, wireUpdate *wireu.WireUpdate, allowance *filterAllowance) egressStepResult {
 	if !hasActiveFilter(exportPolicy, directionExport) {
 		// RFC 8212 Section 3: classify the destination, not the source encoding.
 		return egressStepResult{accept: exportPolicy.AcceptsExportAtEnd(!destInternal, session.ExportKind())}
@@ -286,7 +292,7 @@ func (r *Reactor) runEgressPolicyChainForPeer(owner *Peer, exportPolicy filterap
 	// A forwarded wire is still in the SOURCE peer's encoding, so the AS_PATH
 	// raw bytes are 2- or 4-octet per the source's negotiated ASN4.
 	srcCtx := bgpctx.Registry.Get(wireUpdate.SourceCtxID())
-	return r.runEgressPolicyChainASN4ForPeer(owner, exportPolicy, destAddrStr, destPeerAS, destLocalAS, destInternal, session, wireUpdate, srcCtx != nil && srcCtx.ASN4())
+	return r.runEgressPolicyChainASN4ForPeer(owner, exportPolicy, destAddrStr, destPeerAS, destLocalAS, destInternal, session, wireUpdate, srcCtx != nil && srcCtx.ASN4(), allowance)
 }
 
 // runEgressPolicyChainASN4ForPeer is the shared body of the export policy chain. It is
@@ -315,7 +321,10 @@ func (r *Reactor) runEgressPolicyChainForPeer(owner *Peer, exportPolicy filterap
 // session carries the destination's facts and, on a forwarded route, the
 // source's (policyview.ExportSession), which the chain's session fact fields
 // read. It MUST NOT be nil, and the pointer is not kept past the call.
-func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filterapi.Policy, destAddrStr string, destPeerAS, destLocalAS uint32, destInternal bool, session *policyview.Session, wireUpdate *wireu.WireUpdate, asn4 bool) egressStepResult {
+//
+// allowance is that of the election or the refresh that offers the route, nil for
+// every other route.
+func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filterapi.Policy, destAddrStr string, destPeerAS, destLocalAS uint32, destInternal bool, session *policyview.Session, wireUpdate *wireu.WireUpdate, asn4 bool, allowance *filterAllowance) egressStepResult {
 	if !session.ExportKind().Known() {
 		return egressStepResult{}
 	}
@@ -327,6 +336,7 @@ func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filt
 		// A ref only the ingress pass can run fails the export chain: no
 		// export step can run it.
 		if exportPolicy.RequiresIngress() {
+			allowance.noteUnanswered("", nil)
 			if owner != nil {
 				for i, ref := range exportPolicy.Filters() {
 					if !ref.Inactive && exportPolicy.InProcess(i) {
@@ -340,7 +350,7 @@ func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filt
 		}
 		// External members reach their plugin as on the import step.
 		rpkiExport := r.holdsRPKIValidation(library)
-		intent := libraryIntentContext{owner: owner, asn4: asn4, localAS: destLocalAS, peerAS: destPeerAS, asPathEditable: !destInternal, skipRPKIValidation: rpkiExport}
+		intent := libraryIntentContext{owner: owner, asn4: asn4, localAS: destLocalAS, peerAS: destPeerAS, asPathEditable: !destInternal, skipRPKIValidation: rpkiExport, allowance: allowance}
 		res := r.runLibraryChain(library, wireUpdate, wireUpdate.Payload(), session, intent,
 			directionExport, modifySiteExportChain, destAddrStr, nil)
 		res = r.runFinalJudges(library, res, wireUpdate.Payload(), wireUpdate.SourceCtxID(), session, intent,
@@ -410,6 +420,7 @@ func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filt
 	slog.Warn("export filter: a filter is configured but no filter chain was compiled for it -- fail-closed",
 		"code", codeDoctorBGPFilterNotCompiled, "fix", exampleShowDoctor,
 		"peer", destAddrStr)
+	allowance.noteUnanswered("", nil)
 	return egressStepResult{failed: true} // accept == false: suppress route for this peer
 }
 

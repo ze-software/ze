@@ -523,7 +523,9 @@ func (store *originReceiptStore) invalidate(record *originReceiptRecord) {
 }
 
 // isReceiptCurrent verifies that origin receipt id is still the active,
-// unrevoked, unreplaced contribution for (peerOwner, fam, keyNLRI, pathID).
+// unrevoked, unreplaced contribution for (peerOwner, fam, keyNLRI, pathID). It
+// answers rpc.ErrRouteSourceEnded for one that was withdrawn, revoked or replaced:
+// nobody can send that version any more. A wrong identity is an ordinary refusal.
 func (store *originReceiptStore) isReceiptCurrent(id, peerOwner uint64, fam family.Family, keyNLRI []byte, pathID uint32, hasPathID bool) error {
 	if store == nil {
 		return errors.New("origin receipt: missing issuer or identity")
@@ -541,13 +543,13 @@ func (store *originReceiptStore) isReceiptCurrent(id, peerOwner uint64, fam fami
 	}
 	record := store.receipts[id]
 	if record == nil {
-		return errors.New("origin receipt: contribution was withdrawn or revoked")
+		return routeSourceEnded("origin receipt: contribution was withdrawn, revoked or replaced")
 	}
 	if record.revoked {
-		return errors.New("origin receipt: contribution was withdrawn or revoked")
+		return routeSourceEnded("origin receipt: contribution was withdrawn or revoked")
 	}
 	if store.current[record.key] != record {
-		return errors.New("origin receipt: contribution was replaced")
+		return routeSourceEnded("origin receipt: contribution was replaced")
 	}
 	if record.key.peerOwner != peerOwner {
 		return errors.New("origin receipt: peer scope mismatch")

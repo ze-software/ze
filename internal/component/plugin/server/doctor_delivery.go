@@ -49,7 +49,8 @@ func registerProcessCommands(r *dispatch.CommandRegistry, proc *process.Process,
 			Completable: reg.CommandCompletable[name],
 			// Absent from the map is zero: the plugin declared no bound, and
 			// Register applies DefaultCommandTimeout.
-			Timeout: reg.CommandTimeout[name],
+			Timeout:           reg.CommandTimeout[name],
+			AfterQueuedEvents: reg.CommandAfterEvents[name],
 		}
 	}
 	for _, result := range r.Register(proc, defs) {

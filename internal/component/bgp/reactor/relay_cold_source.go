@@ -128,7 +128,7 @@ func (a *reactorAPIAdapter) retainedColdRelaySource(source *relaySource, bound *
 		return relaySource{}, current
 	}
 	if !retained {
-		return relaySource{}, errors.New("original cold relay source ended without retained membership; use its existing retained lease before replay")
+		return relaySource{}, routeSourceEnded("original cold relay source ended without retained membership; use its existing retained lease before replay")
 	}
 	return *source, nil
 }

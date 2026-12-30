@@ -3,6 +3,7 @@
 // Related: gr.go -- handleStructuredState, the one caller that lowers a received time
 // Related: gr_capability.go -- refusePeerPhaseFamilies, which refuses a value out of range
 // Related: gr_llgr_exchange.go -- exchangedLLGRLocked, the families the limits apply to
+// Related: gr_end_of_rib_wait.go -- end-of-rib-wait, the other limit a peer's block holds
 // Related: doctor_runtime.go -- grRuntimeConfig, the transaction value that holds the limits
 
 package gr
@@ -39,12 +40,20 @@ func (l familyStaleLimits) of(fam family.Family) uint32 {
 	return maxStaleTimeDefault
 }
 
+// peerRetentionLimits is what the graceful-restart block that governs one peer says
+// about how long its stale routes stay.
+type peerRetentionLimits struct {
+	staleTimes familyStaleLimits
+	// endOfRIBWait is end-of-rib-wait in seconds (gr_end_of_rib_wait.go).
+	endOfRIBWait uint16
+}
+
 // peerStaleLimits holds the limits of every peer of one network instance. A
 // static peer is keyed by its name, a dynamic group by configjson.GroupKey.
 //
 // A static peer that lists no family keeps its entry: without it, a lookup would
 // fall through to the entry of a dynamic group that also names the peer.
-type peerStaleLimits map[configjson.PeerConfigKey]familyStaleLimits
+type peerStaleLimits map[configjson.PeerConfigKey]peerRetentionLimits
 
 // staleLimitSettings holds the limits of each normalized network instance. It is
 // immutable once published.
@@ -89,7 +98,7 @@ func readStaleLimits(bgpSubtree map[string]any) (peerStaleLimits, error) {
 	peers := make(peerStaleLimits)
 	var unreadable error
 	configjson.ForEachPeer(bgpSubtree, func(name string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
-		limits, err := familyStaleLimitsOf(grCapabilityFor(peerMap, groupMap))
+		limits, err := retentionLimitsIn(grCapabilityFor(peerMap, groupMap))
 		if err != nil {
 			unreadable = fmt.Errorf("peer %s: %w", name, err)
 			return
@@ -106,10 +115,24 @@ func readStaleLimits(bgpSubtree map[string]any) (peerStaleLimits, error) {
 	return peers, nil
 }
 
-// familyStaleLimitsOf reads the limits of the capability block that governs one
-// peer. A block without long-lived families has none.
-func familyStaleLimitsOf(capMap map[string]any) (familyStaleLimits, error) {
+// retentionLimitsIn reads the limits of the capability block that governs one peer.
+// A peer without a graceful-restart block has the defaults.
+func retentionLimitsIn(capMap map[string]any) (peerRetentionLimits, error) {
 	grData, _ := capMap[grConfigName].(map[string]any)
+	staleTimes, err := familyStaleLimitsOf(grData)
+	if err != nil {
+		return peerRetentionLimits{}, err
+	}
+	wait, err := endOfRIBWaitOf(grData)
+	if err != nil {
+		return peerRetentionLimits{}, fmt.Errorf("graceful-restart %w", err)
+	}
+	return peerRetentionLimits{staleTimes: staleTimes, endOfRIBWait: wait}, nil
+}
+
+// familyStaleLimitsOf reads the limits of one graceful-restart block. A block
+// without long-lived families has none.
+func familyStaleLimitsOf(grData map[string]any) (familyStaleLimits, error) {
 	longData, _ := grData[grLongLivedNode].(map[string]any)
 	limits := make(familyStaleLimits)
 	for _, entry := range configvalue.ListEntries(longData[grFamilyNode]) {
@@ -132,17 +155,23 @@ func parseStaleLimits(running staleLimitSettings, sections []sdk.ConfigSection) 
 	return settingsByInstance(running, sections, readStaleLimits)
 }
 
-// staleLimitsOf answers the installed limits of one peer. Before the first
-// install, and for a peer configuration does not name, every family has the
+// retentionLimitsOf answers the installed limits of one peer, and false before the
+// first install and for a peer configuration does not name. Safe for concurrent use.
+func (gp *grPlugin) retentionLimitsOf(instance string, peer grConfiguredPeer) (peerRetentionLimits, bool) {
+	settings := gp.staleLimits.Load()
+	// refuse-by-default: guards endOfRIBWaitFor -- false makes each caller take its default, and no limit is read from the empty value
+	if settings == nil {
+		return peerRetentionLimits{}, false
+	}
+	return configjson.LookupPeerConfig((*settings)[normalizeGRInstance(instance)], "", peer.name, peer.group)
+}
+
+// staleLimitsOf answers the installed max-stale-time limits of one peer. Before the
+// first install, and for a peer configuration does not name, every family has the
 // default. Safe for concurrent use.
 func (gp *grPlugin) staleLimitsOf(instance string, peer grConfiguredPeer) familyStaleLimits {
-	settings := gp.staleLimits.Load()
-	if settings == nil {
-		return nil
-	}
-	peers := (*settings)[normalizeGRInstance(instance)]
-	limits, _ := configjson.LookupPeerConfig(peers, "", peer.name, peer.group) // a miss is the nil map, which answers the default
-	return limits
+	limits, _ := gp.retentionLimitsOf(instance, peer) // a miss is the nil map, which answers the default
+	return limits.staleTimes
 }
 
 // recordConfiguredPeer keeps the configuration name and group the engine put in a

@@ -102,14 +102,26 @@ func registerSourceCommands() {
 // sourceCommandDecls declares the six source commands. The ze:hidden of their
 // request bgp rib source container (ze-rib-cmd.yang) hides them, and each
 // one's node carries its summary.
+//
+// A command that begins the retention or removes routes runs after the UPDATEs
+// that already wait for this plugin. mark-stale and attach-community remove
+// nothing, and at a DOWN they follow a command that waited.
 func sourceCommandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
-		{Name: cmdRIBSourceRetainRoutes, Shape: shapeMap, Instance: true},
-		{Name: cmdRIBSourceReleaseRoutes, Shape: shapeMap, Instance: true},
+		// RFC 4724 Section 4.2: "When the Receiving Speaker detects termination of the
+		// TCP session for a BGP session with a peer that has advertised the Graceful
+		// Restart Capability, it MUST retain the routes received from the peer for all
+		// the address families that were previously received in the Graceful Restart
+		// Capability and MUST mark them as stale routing information."
+		// A route still in the queue was received from the peer too.
+		{Name: cmdRIBSourceRetainRoutes, Shape: shapeMap, Instance: true, AfterQueuedEvents: true},
+		{Name: cmdRIBSourceReleaseRoutes, Shape: shapeMap, Instance: true, AfterQueuedEvents: true},
 		{Name: cmdRIBSourceMarkStale, Shape: shapeMap, Instance: true},
-		{Name: cmdRIBSourcePurgeStale, Shape: shapeMap, Instance: true},
+		// RFC 4724 Section 4.2: "The Receiving Speaker MUST replace the stale routes by
+		// the routing updates received from the peer."
+		{Name: cmdRIBSourcePurgeStale, Shape: shapeMap, Instance: true, AfterQueuedEvents: true},
 		{Name: cmdRIBSourceAttachCommunity, Shape: shapeMap, Instance: true},
-		{Name: cmdRIBSourceDeleteWithCommunity, Shape: shapeMap, Instance: true},
+		{Name: cmdRIBSourceDeleteWithCommunity, Shape: shapeMap, Instance: true, AfterQueuedEvents: true},
 	}
 }
 
@@ -316,9 +328,16 @@ func (r *RIBManager) markPhysicalSourceCommand(_ string, args []string) (string,
 	r.markPendingSourceStaleLocked(source, filterFam, level)
 	r.stopGRExpiryLocked(state)
 	now := time.Now()
+	// The first mark records the loss of the session. The marks after it, at the
+	// return of the peer or at the start of LLGR, only move a deadline.
+	staleAt := now
+	if state.marked {
+		staleAt = state.StaleAt
+	}
 	replacement := &peerGRState{
 		source: &source, earlier: state.earlier, familyExpiry: state.familyExpiry,
-		StaleAt: now, RestartTime: uint16(restart), ExpiresAt: state.ExpiresAt,
+		// refuse-by-default: guards cmdRIBSourceMarkStale -- the next mark of the cycle reads it and keeps StaleAt, the time of the loss
+		StaleAt: staleAt, marked: true, RestartTime: uint16(restart), ExpiresAt: state.ExpiresAt,
 	}
 	if replacement.familyExpiry == nil {
 		replacement.familyExpiry = make(map[family.Family]time.Time)

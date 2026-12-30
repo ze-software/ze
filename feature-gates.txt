@@ -389,6 +389,7 @@ ze_bgp   internal/component/bgp/plugins/softver
 ze_bgp   internal/component/bgp/plugins/watchdog
 ze_bgp   internal/component/bgp/reactor
 ze_bgp   internal/component/bgp/reactor/filter
+ze_bgp   internal/component/bgp/retainedroutes
 ze_bgp   internal/component/bgp/textparse
 ze_bgp   internal/component/bgp/types
 ze_bgp   internal/plugins/flowspec-firewall
