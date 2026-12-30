@@ -357,7 +357,8 @@ func (c *restartChannel) policerFor(swIfIndex interface_types.InterfaceIndex, fa
 // deleteInterface takes an interface away as VPP does: its features go, those of
 // the output and of policer-classify both, and its policer slots stay
 // (vnet_feature_add_del_sw_interface).
-func (c *restartChannel) deleteInterface(swIfIndex interface_types.InterfaceIndex) {
+func (c *restartChannel) deleteInterface() {
+	const swIfIndex interface_types.InterfaceIndex = 5
 	c.interfaces = slices.DeleteFunc(c.interfaces, func(held *interfaces.SwInterfaceDetails) bool {
 		return held.SwIfIndex == swIfIndex
 	})

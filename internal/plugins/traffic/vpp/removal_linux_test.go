@@ -252,7 +252,7 @@ func TestRemovalSparesAForeignPolicerAtAReusedIndex(t *testing.T) {
 			ch.policers[foreign] = ch.policers[eth0Output]
 			delete(ch.policers, eth0Output)
 			if !interfaceStays {
-				ch.deleteInterface(5)
+				ch.deleteInterface()
 			}
 			mustApply(t, b, ch, map[string]traffic.InterfaceQoS{})
 			if _, held := ch.policers[foreign]; !held {

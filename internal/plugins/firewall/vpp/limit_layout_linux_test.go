@@ -106,7 +106,7 @@ func TestTablesOfOneLimit(t *testing.T) {
 // PREVENTS: a table for each term where one does, and a session that names the
 // policer of the other term.
 func TestTablesOfTwoLimits(t *testing.T) {
-	limits := plannedLimits(t, sshTerm(1_000_000), dnsTerm(500_000))
+	limits := plannedLimits(t, sshTerm(1_000_000), dnsTerm())
 	const vlan = ethernetHeaderOctets + vlanTagOctets
 	layouts := frameLayouts(vlan)
 

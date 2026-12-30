@@ -159,7 +159,7 @@ type configChange struct {
 }
 
 func configChanges() []configChange {
-	ssh, dns := sshTerm(1_000_000), dnsTerm(500_000)
+	ssh, dns := sshTerm(1_000_000), dnsTerm()
 	web := acceptTerm("web", protocolPort("tcp", 80)...)
 	openSSH := acceptTerm("ssh", protocolPort("tcp", 22)...)
 	openDNS := acceptTerm("dns", protocolPort("udp", 53)...)
@@ -363,10 +363,10 @@ func TestNATFailureLeavesNoAcceptWithoutItsLimit(t *testing.T) {
 	if errors.Is(err, sdk.ErrRunningConfigLost) {
 		t.Errorf("apply = %v, want previous configuration reported active on complete NAT undo", err)
 	}
-	if vpp.accepts(limitIface, ip_types.IP_API_PROTO_TCP, 80) {
+	if vpp.accepts(ip_types.IP_API_PROTO_TCP, 80) {
 		t.Error("the ACL of the failed apply is still live")
 	}
-	if !vpp.accepts(limitIface, ip_types.IP_API_PROTO_TCP, 22) {
+	if !vpp.accepts(ip_types.IP_API_PROTO_TCP, 22) {
 		t.Error("the ACL of the earlier config is gone")
 	}
 	assertPolicedBy(t, vpp, limitIface, frameTo(0, 6, "192.0.2.1", 22), sshLimit)
@@ -384,13 +384,13 @@ func TestRefusedFirstApplyKeepsTheLimitsOfAnEarlierZe(t *testing.T) {
 	mustApplyLimits(t, newOpsBackend(), vpp, sshTerm(1_000_000))
 	vpp.ifaces["vxlan1"] = 7
 
-	requireRefusal(t, applyWithOpsLocked(newOpsBackend(), vpp, inputTable(sshTerm(1_000_000), dnsTerm(500_000))),
+	requireRefusal(t, applyWithOpsLocked(newOpsBackend(), vpp, inputTable(sshTerm(1_000_000), dnsTerm())),
 		"cannot apply limit-rate to interface vxlan1", "fix: ")
 	assertPolicedBy(t, vpp, limitIface, frameTo(0, 6, "192.0.2.1", 22), sshLimit)
-	if !vpp.accepts(limitIface, ip_types.IP_API_PROTO_TCP, 22) {
+	if !vpp.accepts(ip_types.IP_API_PROTO_TCP, 22) {
 		t.Error("the ACL of the earlier Ze is gone")
 	}
-	if vpp.accepts(limitIface, ip_types.IP_API_PROTO_UDP, 53) {
+	if vpp.accepts(ip_types.IP_API_PROTO_UDP, 53) {
 		t.Error("the refused apply left an accept")
 	}
 }

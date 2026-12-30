@@ -198,7 +198,8 @@ func TestZeL2TPListenerReachesTheLabBridge(t *testing.T) {
 				}
 			})
 		}
-		config, err := os.ReadFile(mountSource(t, peerByName(t, value.Peers, peerZe), "/etc/ze/ze.conf"))
+		zePeer := peerByName(t, value.Peers, peerZe)
+		config, err := os.ReadFile(mountSource(t, &zePeer, "/etc/ze/ze.conf"))
 		if err != nil {
 			t.Fatalf("read %s ze config: %v", plan.Source.Name, err)
 		}
@@ -435,7 +436,8 @@ func TestInitiatorPreparationRendersSelectedPeer(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		path := mountSource(t, peerByName(t, prepared.Peers, peerZe), "/etc/ze/ze.conf")
+		zePeer := peerByName(t, prepared.Peers, peerZe)
+		path := mountSource(t, &zePeer, "/etc/ze/ze.conf")
 		relative, err := filepath.Rel(root, path)
 		if err != nil || !filepath.IsLocal(relative) {
 			t.Fatalf("rendered path %q is not Docker-shared: %v", path, err)
@@ -488,7 +490,7 @@ func restoreEnvironment(t *testing.T, keys []string) {
 	})
 }
 
-func mountSource(t *testing.T, peer interoplab.PeerConfig, target string) string {
+func mountSource(t *testing.T, peer *interoplab.PeerConfig, target string) string {
 	t.Helper()
 	for _, mount := range peer.Mounts {
 		if mount.Target == target && mount.ReadOnly {

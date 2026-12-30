@@ -344,8 +344,8 @@ func (v *limitVPP) takes(swIfIndex interface_types.InterfaceIndex, packet arriva
 	return false
 }
 
-func (v *limitVPP) accepts(swIfIndex interface_types.InterfaceIndex, protocol ip_types.IPProto, port uint16) bool {
-	return v.takes(swIfIndex, arrival{protocol: protocol, port: port})
+func (v *limitVPP) accepts(protocol ip_types.IPProto, port uint16) bool {
+	return v.takes(limitIface, arrival{protocol: protocol, port: port})
 }
 
 func (v *limitVPP) ipOffsets() (map[interface_types.InterfaceIndex]uint8, error) {

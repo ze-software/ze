@@ -339,7 +339,7 @@ func TestScenarioInterfaceMadeAgain(t *testing.T) {
 	t.Run("same index", func(t *testing.T) {
 		ch, b := newRestartChannel(), newOpsBackend()
 		mustApply(t, b, ch, desired)
-		ch.deleteInterface(5)
+		ch.deleteInterface()
 		ch.interfaces = append(ch.interfaces, ethernetInterface("eth0", 5))
 		mustApply(t, b, ch, desired)
 		mustPolice(t, ch, 5, 0, protocolTCP, 0, webPolicer)
@@ -348,7 +348,7 @@ func TestScenarioInterfaceMadeAgain(t *testing.T) {
 	t.Run("another index", func(t *testing.T) {
 		ch, b := newRestartChannel(), newOpsBackend()
 		mustApply(t, b, ch, desired)
-		ch.deleteInterface(5)
+		ch.deleteInterface()
 		ch.interfaces = append(ch.interfaces, ethernetInterface("eth0", 9))
 		mustApply(t, b, ch, desired)
 		mustPolice(t, ch, 9, 0, protocolTCP, 0, webPolicer)
@@ -368,7 +368,7 @@ func TestScenarioInterfaceMadeAgain(t *testing.T) {
 func TestScenarioOutputRemovedAfterTheIndexChanged(t *testing.T) {
 	ch, b := newRestartChannel(), newOpsBackend()
 	mustApply(t, b, ch, eth0OneClassHTB())
-	ch.deleteInterface(5)
+	ch.deleteInterface()
 	ch.interfaces = append(ch.interfaces, ethernetInterface("eth0", 9))
 	mustApply(t, b, ch, map[string]traffic.InterfaceQoS{})
 	if got := eth0Policers(ch); len(got) != 0 {
@@ -382,7 +382,7 @@ func TestScenarioOutputRemovedAfterTheIndexChanged(t *testing.T) {
 func TestScenarioFailedApplyAfterTheIndexChanged(t *testing.T) {
 	ch, b := newRestartChannel(), newOpsBackend()
 	mustApply(t, b, ch, eth0OneClassHTB())
-	ch.deleteInterface(5)
+	ch.deleteInterface()
 	ch.interfaces = append(ch.interfaces, ethernetInterface("eth0", 9))
 
 	// The first class is bound before the second one fails.

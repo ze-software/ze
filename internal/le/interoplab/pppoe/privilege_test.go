@@ -48,7 +48,8 @@ func TestPPPoELabPeersRunWithoutPrivilege(t *testing.T) {
 		if err != nil {
 			t.Fatalf("plan %s: %v", source.Name, err)
 		}
-		for _, peer := range plan.Peers {
+		for i := range plan.Peers {
+			peer := &plan.Peers[i]
 			want := peerGrants(peer.Name, ipv6)
 			for _, problem := range grantcheck.Problems(grantcheck.ParsePeer(peer, grantcheck.StagedRoots(t)...), want) {
 				t.Errorf("%s: peer %s %s", source.Name, peer.Name, problem)

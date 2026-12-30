@@ -72,7 +72,7 @@ func TestProblemsCatchEveryExtraGrant(t *testing.T) {
 		Capabilities: []string{"NET_ADMIN"},
 		Mounts:       []interoplab.Mount{{Source: "/lab/scenario/ze.conf", Target: "/etc/ze/ze.conf", ReadOnly: true}},
 	}
-	if problems := Problems(ParsePeer(peer, "/lab"), Grants{Capabilities: []string{"NET_ADMIN"}}); len(problems) != 0 {
+	if problems := Problems(ParsePeer(&peer, "/lab"), Grants{Capabilities: []string{"NET_ADMIN"}}); len(problems) != 0 {
 		t.Fatalf("a read-only staged config mount reported %v", problems)
 	}
 	for name, change := range map[string]func(*interoplab.PeerConfig){
@@ -89,7 +89,7 @@ func TestProblemsCatchEveryExtraGrant(t *testing.T) {
 		changed := peer
 		changed.Mounts = slices.Clone(peer.Mounts)
 		change(&changed)
-		if problems := Problems(ParsePeer(changed, "/lab"), Grants{Capabilities: []string{"NET_ADMIN"}}); len(problems) == 0 {
+		if problems := Problems(ParsePeer(&changed, "/lab"), Grants{Capabilities: []string{"NET_ADMIN"}}); len(problems) == 0 {
 			t.Errorf("%s: %+v passed the exact check", name, changed)
 		}
 	}
@@ -228,8 +228,8 @@ func TestParsePeerResolvesSymlinksAndRefusesSockets(t *testing.T) {
 	t.Cleanup(func() { listener.Close() }) //nolint:errcheck // test listener
 
 	want := Grants{Capabilities: []string{"NET_ADMIN"}}
-	peerWith := func(source string) interoplab.PeerConfig {
-		return interoplab.PeerConfig{
+	peerWith := func(source string) *interoplab.PeerConfig {
+		return &interoplab.PeerConfig{
 			Capabilities: []string{"NET_ADMIN"},
 			Mounts:       []interoplab.Mount{{Source: source, Target: "/etc/ze/ze.conf", ReadOnly: true}},
 		}

@@ -198,7 +198,7 @@ func TestOSPFv3SRScenarioRunsFreeRouter(t *testing.T) {
 		t.Errorf("freeRouter starts from %q, want %q", peers[0].Image, rsvpte.FreeRtrImage)
 	}
 	want := grantcheck.Grants{Capabilities: []string{capabilityNetAdmin, "NET_RAW"}}
-	for _, problem := range grantcheck.Problems(grantcheck.ParsePeer(peers[0], grantcheck.StagedRoots(t)...), want) {
+	for _, problem := range grantcheck.Problems(grantcheck.ParsePeer(&peers[0], grantcheck.StagedRoots(t)...), want) {
 		t.Error(problem)
 	}
 	for _, row := range []struct {

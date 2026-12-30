@@ -117,7 +117,8 @@ func ipsecPeerGrants(scenario, peer string) grantcheck.Grants {
 // from the writes the lab makes.
 func TestIPsecLabPeersRunWithoutPrivilege(t *testing.T) {
 	for name, scenario := range preparedIPsecScenarios(t) {
-		for _, peer := range scenario.Peers {
+		for i := range scenario.Peers {
+			peer := &scenario.Peers[i]
 			for _, problem := range grantcheck.Problems(grantcheck.ParsePeer(peer, grantcheck.StagedRoots(t)...), ipsecPeerGrants(name, peer.Name)) {
 				t.Errorf("%s: peer %s %s", name, peer.Name, problem)
 			}

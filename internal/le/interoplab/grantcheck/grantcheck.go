@@ -153,7 +153,7 @@ var dockerSubcommands = map[string]bool{"container": true, "create": true, "run"
 // behind it), a source whose symlinks do not resolve, or a mount from
 // anywhere else (/, the Docker socket, /lib/modules) is recorded as
 // source:target[:ro].
-func ParsePeer(peer interoplab.PeerConfig, stagedRoots ...string) Grants {
+func ParsePeer(peer *interoplab.PeerConfig, stagedRoots ...string) Grants {
 	g := Parse(peer.Capabilities, peer.Arguments)
 	g.AppArmorProfile = peer.AppArmorProfile
 	for _, mount := range peer.Mounts {

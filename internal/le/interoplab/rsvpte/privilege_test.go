@@ -189,7 +189,8 @@ func TestRSVPTELabPeersRunWithoutPrivilege(t *testing.T) {
 		if err != nil {
 			t.Fatalf("plan %s: %v", source.Name, err)
 		}
-		for _, peer := range plan.Peers {
+		for i := range plan.Peers {
+			peer := &plan.Peers[i]
 			// The scripted RSVP speakers send raw RSVP and program their
 			// routes: NET_ADMIN and NET_RAW, nothing else.
 			want := grantcheck.Grants{Capabilities: []string{"NET_ADMIN", "NET_RAW"}}

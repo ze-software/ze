@@ -60,8 +60,8 @@ func sshTerm(bytesPerSecond uint64) firewall.Term {
 	return limitTerm("ssh", bytesPerSecond, protocolPort("tcp", 22)...)
 }
 
-func dnsTerm(bytesPerSecond uint64) firewall.Term {
-	return limitTerm("dns", bytesPerSecond, protocolPort("udp", 53)...)
+func dnsTerm() firewall.Term {
+	return limitTerm("dns", 500_000, protocolPort("udp", 53)...)
 }
 
 // inputTable is of family ip: the verifier refuses a limit in an inet table on a
@@ -202,8 +202,8 @@ func TestLimitRateChanged(t *testing.T) {
 func TestLimitRemoved(t *testing.T) {
 	vpp := oneLimitVPP()
 	b := newOpsBackend()
-	mustApplyLimits(t, b, vpp, sshTerm(1_000_000), dnsTerm(500_000))
-	mustApplyLimits(t, b, vpp, dnsTerm(500_000))
+	mustApplyLimits(t, b, vpp, sshTerm(1_000_000), dnsTerm())
+	mustApplyLimits(t, b, vpp, dnsTerm())
 
 	assertPolicedBy(t, vpp, limitIface, frameTo(0, 6, "192.0.2.1", 22), "")
 	assertPolicedBy(t, vpp, limitIface, frameTo(0, 17, "192.0.2.1", 53), dnsLimit)
@@ -263,7 +263,7 @@ func TestLimitDisjointTermsApplied(t *testing.T) {
 		return limitTerm(name, 1_000_000, append(protocolPort("tcp", 22), sourceTerm("", prefix).Matches...)...)
 	}
 	vpp := oneLimitVPP()
-	mustApplyLimits(t, newOpsBackend(), vpp, sshFrom("ten", "10.0.0.0/8"), dnsTerm(500_000), sshFrom("eleven", "11.0.0.0/8"))
+	mustApplyLimits(t, newOpsBackend(), vpp, sshFrom("ten", "10.0.0.0/8"), dnsTerm(), sshFrom("eleven", "11.0.0.0/8"))
 
 	assertPolicedBy(t, vpp, limitIface, frameTo(0, 6, "10.0.0.1", 22), "ze-fw/wan/input/ten")
 	assertPolicedBy(t, vpp, limitIface, frameTo(0, 17, "10.0.0.1", 53), dnsLimit)
@@ -304,7 +304,7 @@ func TestLimitFailedApplyKeepsThePrevious(t *testing.T) {
 		acls := slices.Clone(vpp.existingACL)
 
 		vpp.writes, vpp.failWrite = 0, failing
-		err := applyWithOpsLocked(b, vpp, inputTable(sshTerm(2_000_000), dnsTerm(500_000)))
+		err := applyWithOpsLocked(b, vpp, inputTable(sshTerm(2_000_000), dnsTerm()))
 		if vpp.writes < failing {
 			if err != nil {
 				t.Fatalf("apply with no scripted failure: %v", err)
@@ -332,7 +332,7 @@ func TestLimitFailedApplyKeepsThePrevious(t *testing.T) {
 			}
 		}
 
-		mustApplyLimits(t, b, vpp, dnsTerm(500_000))
+		mustApplyLimits(t, b, vpp, dnsTerm())
 		assertPolicedBy(t, vpp, limitIface, frameTo(0, 6, "192.0.2.1", 22), "")
 		assertPolicedBy(t, vpp, limitIface, frameTo(0, 17, "192.0.2.1", 53), dnsLimit)
 		if len(vpp.tables) != oneMaskTables || len(vpp.policers) != 2 {
@@ -430,10 +430,10 @@ func TestLimitAfterZeRestarted(t *testing.T) {
 		mask: make([]byte, classifyVectorOctets), next: noTable,
 		sessions: []fakeSession{{match: make([]byte, classifyVectorOctets), policer: 0, tag: 0}},
 	}
-	mustApplyLimits(t, newOpsBackend(), vpp, sshTerm(1_000_000), dnsTerm(500_000))
+	mustApplyLimits(t, newOpsBackend(), vpp, sshTerm(1_000_000), dnsTerm())
 
 	restarted := newOpsBackend()
-	mustApplyLimits(t, restarted, vpp, dnsTerm(500_000))
+	mustApplyLimits(t, restarted, vpp, dnsTerm())
 	assertPolicedBy(t, vpp, limitIface, frameTo(0, 6, "192.0.2.1", 22), "")
 	assertPolicedBy(t, vpp, limitIface, frameTo(0, 17, "192.0.2.1", 53), dnsLimit)
 

@@ -44,7 +44,8 @@ func TestL2TPLabPeersRunWithoutPrivilege(t *testing.T) {
 				}
 			})
 		}
-		for _, peer := range scenario.Peers {
+		for i := range scenario.Peers {
+			peer := &scenario.Peers[i]
 			for _, mount := range peer.Mounts {
 				if mount.Source == "/lib/modules" {
 					t.Errorf("%s: peer %s mounts the host's /lib/modules", plan.Source.Name, peer.Name)
