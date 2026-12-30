@@ -905,12 +905,6 @@ func (rt *ospfRuntime) onFollowUnread(err error) {
 		issuequeue.Outcome(raiseErr))
 }
 
-// drainTargets collects the active drain engines and configured drain wait for
-// every active network instance, ordered deterministically by instance name.
-func (rt *ospfRuntime) drainTargets(cfg *ospfTransactionConfig) []vrfDrainTarget {
-	return rt.drainTargetsFor(cfg, nil)
-}
-
 // drainTargetsFor collects the active drain engines and configured drain wait
 // for active network instances. When instances is non-empty (instance-scoped
 // reload drain), only those named instances are collected so default and

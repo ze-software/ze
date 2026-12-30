@@ -94,9 +94,11 @@ func ospfRiskWarnings(active, candidate *ospfConfig, origin *rpc.VerifyOrigin) [
 		warnings = appendOSPFFamilyRiskWarnings(warnings, "ospfv3", active.V6, &nextV6, route)
 	}
 
-	for _, prevExtra := range active.V6Extra {
+	for i := range active.V6Extra {
+		prevExtra := &active.V6Extra[i]
 		var nextExtra ospfConfig
-		for _, candExtra := range candidate.V6Extra {
+		for j := range candidate.V6Extra {
+			candExtra := &candidate.V6Extra[j]
 			if candExtra.af == prevExtra.af {
 				nextExtra = candExtra.cfg
 				break

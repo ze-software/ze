@@ -286,7 +286,8 @@ func (e *engine) ipsecInterfaceSnapshot(name string) []any {
 	e.mu.Unlock()
 
 	out := make([]any, 0, len(ifaces))
-	for _, ic := range ifaces {
+	for i := range ifaces {
+		ic := &ifaces[i]
 		if name != "" && ic.Name != name {
 			continue
 		}
@@ -337,7 +338,8 @@ func transportSocketProtector(t *ospfv3transport.Transport) func(string, datapla
 // It changes no kernel state: engine.reconcile reopens each interface whose block changed.
 func (i *ipsecInstaller) setConfig(interfaces []interfaceConfig) {
 	next := make(map[string]ipsecInterfaceConfig)
-	for _, ic := range interfaces {
+	for j := range interfaces {
+		ic := &interfaces[j]
 		if ic.IPsec != nil {
 			next[ic.Name] = *ic.IPsec
 		}

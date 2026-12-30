@@ -73,8 +73,8 @@ func (e *engine) applyNSSADefaults() {
 	cfg := e.cfg
 	db := e.lsdb
 	running := make([]interfaceConfig, 0, len(e.running))
-	for _, ic := range e.running {
-		running = append(running, ic)
+	for name := range e.running {
+		running = append(running, e.running[name])
 	}
 	e.mu.Unlock()
 	if db == nil || cfg.RouterID == (types.RouterID{}) {

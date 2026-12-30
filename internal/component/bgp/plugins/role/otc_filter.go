@@ -114,7 +114,7 @@ func otcInsertions() []rpc.FilterInsertion {
 // roleImportPath is the condition the OTC members read under a resolved peer:
 // the role import leaf, which this plugin's own YANG module adds.
 func roleImportPath() []string {
-	return []string{roleKeyword, "import"}
+	return []string{roleKeyword, roleKeyImport}
 }
 
 // roleFilterDecls is every filter this plugin serves, and roleInsertions

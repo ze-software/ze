@@ -3,7 +3,7 @@
   "requirement_sha": "db38daf7ff5cee61",
   "tests": {
     "internal/component/ike/engine/child_test.go::TestChildSAInstallsInDataplane": "cbdde5358773e168",
-    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecSAPerDestinationWithOSPFSelector": "28a49145afb5a31a"
+    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecSAPerDestinationWithOSPFSelector": "d92fb604920480db"
   },
   "units": {
     "internal/component/ike/engine/child_test.go::TestChildSAInstallsInDataplane": "2a472ab8d65d410d",

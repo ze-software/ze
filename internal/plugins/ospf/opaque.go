@@ -113,7 +113,7 @@ func opaqueTypeLabel(opaqueType uint8) string { return textbuf.StringUint8(opaqu
 
 func registeredLabel(registered bool) string {
 	if registered {
-		return "true"
+		return ospfBoolTrue
 	}
 	return "false"
 }

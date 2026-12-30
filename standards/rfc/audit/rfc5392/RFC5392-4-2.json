@@ -2,7 +2,7 @@
   "note": "Re-judged 2026-12-21: lowered from enforced. The recent edit (enable became enabled) weakened nothing; the weakness was there before it. RFC 5392 Section 4: \"Hellos MUST NOT be exchanged over the inter-AS link, and consequently, an OSPF adjacency MUST NOT be formed.\" The negative shows an inter-as interface is passive and absent from activeInterfaces, with an intra-AS control, but runs no engine and reads no neighbor state. The positive, TestInterASTEOriginatesWithoutNeighbor, asserts only that the advertisement is built from config with an empty topology. It feeds in no Hello and reads no neighbor table, so it stays green if an adjacency forms on the link, and its recorded break is in buildInterASTELink, which forms none. No code defect found: openConfiguredInterface opens no transport for a passive interface, so no peer packet reaches the neighbor machine. To raise it: on an engine with an inter-as interface, offer a peer's Hello on that link and assert that no neighbor appears, beside an active interface where one does.",
   "requirement_sha": "3c3921bb4f22f238",
   "tests": {
-    "internal/plugins/ospf/rfc5392_interas_passive_test.go::TestRFC5392InterASInterfaceIsPassive": "28653b11594b0c04",
+    "internal/plugins/ospf/rfc5392_interas_passive_test.go::TestRFC5392InterASInterfaceIsPassive": "472d5dd0f8d55332",
     "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterASTEOriginatesWithoutNeighbor": "bd592466d96f8b32"
   },
   "units": {

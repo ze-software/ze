@@ -575,7 +575,8 @@ func (e *engine) updateLDPSyncMachines() {
 	}
 	e.mu.Lock()
 	desired := make(map[string]ldpSyncConfig, len(e.running))
-	for _, ic := range e.running {
+	for name := range e.running {
+		ic := e.running[name]
 		if !ic.LDPSyncEnabled {
 			continue
 		}

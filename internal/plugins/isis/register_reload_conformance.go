@@ -45,17 +45,25 @@ func init() {
 	}
 }
 
+const (
+	isisDefaultNETExample = "49.0001.0000.0000.0001.00"
+	isisKeyInterfaces     = "interfaces"
+	isisKeyCircuitType    = "circuit-type"
+	isisKeyHelloInterval  = "hello-interval"
+	isisKeyMetric         = "metric"
+)
+
 func conformanceTrees() (map[string]any, map[string]any) {
 	treeA := map[string]any{
 		configRoot: map[string]any{
-			"net":   "49.0001.0000.0000.0001.00",
+			"net":   isisDefaultNETExample,
 			"level": "l2",
-			"interfaces": map[string]any{
-				"interface": map[string]any{
+			isisKeyInterfaces: map[string]any{
+				labelInterface: map[string]any{
 					"eth0": map[string]any{
-						"circuit-type":   "point-to-point",
-						"hello-interval": "3600",
-						"metric":         "10",
+						isisKeyCircuitType:   circuitTypeP2P,
+						isisKeyHelloInterval: "3600",
+						isisKeyMetric:        "10",
 					},
 				},
 			},
@@ -63,19 +71,19 @@ func conformanceTrees() (map[string]any, map[string]any) {
 	}
 	treeB := map[string]any{
 		configRoot: map[string]any{
-			"net":   "49.0001.0000.0000.0001.00",
+			"net":   isisDefaultNETExample,
 			"level": "l1-l2",
-			"interfaces": map[string]any{
-				"interface": map[string]any{
+			isisKeyInterfaces: map[string]any{
+				labelInterface: map[string]any{
 					"eth0": map[string]any{
-						"circuit-type":   "point-to-point",
-						"hello-interval": "3600",
-						"metric":         "25",
+						isisKeyCircuitType:   circuitTypeP2P,
+						isisKeyHelloInterval: "3600",
+						isisKeyMetric:        "25",
 					},
 					"eth1": map[string]any{
-						"circuit-type":   "point-to-point",
-						"hello-interval": "1800",
-						"metric":         "30",
+						isisKeyCircuitType:   circuitTypeP2P,
+						isisKeyHelloInterval: "1800",
+						isisKeyMetric:        "30",
 					},
 				},
 			},

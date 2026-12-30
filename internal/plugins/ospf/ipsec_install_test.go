@@ -178,7 +178,7 @@ func TestIPsecInstallOnInterfaceUp(t *testing.T) {
 
 // onInterfaceUp is secure for a test that reads what reached the dataplane, not the answer
 // (the answer has its own tests, rfc5838_ipsec_order_test.go).
-func (i *ipsecInstaller) onInterfaceUp(ifindex int, name string) { _ = i.secure(ifindex, name) }
+func (i *ipsecInstaller) onInterfaceUp(ifindex int, name string) { _ = i.secure(ifindex, name) } //nolint:unparam // ifindex stays explicit at test call sites to mirror secure(ifindex, name)
 
 func TestIPsecInstallBeforeFirstHello(t *testing.T) {
 	// R-1/AC-7: install completes synchronously within the up callback, so the kernel

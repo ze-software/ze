@@ -231,7 +231,7 @@ func parseIRRSectionsWithPrevious(sections []sdk.ConfigSection, previous irrDeli
 // peer or group session irr as-set that fails irr.ValidateASSetName
 // (exact-or-reject, AC-34), and any import chain entry that names this plugin
 // with a filter it does not serve.
-func parseIRRDelivery(bgpCfg map[string]any) (irrDelivery, error) {
+func parseIRRDelivery(bgpCfg map[string]any) (irrDelivery, error) { //nolint:unparam // default-instance wrapper matching parseIRRDeliveryInInstance; callers currently inspect only the error
 	if err := validateIRRASSetConfig(bgpCfg); err != nil {
 		return irrDelivery{}, err
 	}

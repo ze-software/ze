@@ -24,7 +24,7 @@ type chainLevel struct {
 // in one fixed order, so a config with two bad references always has the same
 // one named first.
 func chainLevels(bgpCfg map[string]any) []chainLevel {
-	levels := []chainLevel{{what: "the bgp root", path: "bgp", values: bgpCfg}}
+	levels := []chainLevel{{what: "the bgp root", path: configRootBGP, values: bgpCfg}}
 	addPeers := func(level map[string]any, levelPath string) {
 		peers, ok := level["peer"].(map[string]any)
 		if !ok {
@@ -36,7 +36,7 @@ func chainLevels(bgpCfg map[string]any) []chainLevel {
 			}
 		}
 	}
-	addPeers(bgpCfg, "bgp")
+	addPeers(bgpCfg, configRootBGP)
 	groups, ok := bgpCfg["group"].(map[string]any)
 	if !ok {
 		return levels

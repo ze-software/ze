@@ -11,9 +11,9 @@ import "testing"
 
 func bfdIface(t *testing.T, cfg ospfConfig, name string) interfaceConfig {
 	t.Helper()
-	for _, ic := range cfg.Interfaces {
-		if ic.Name == name {
-			return ic
+	for i := range cfg.Interfaces {
+		if cfg.Interfaces[i].Name == name {
+			return cfg.Interfaces[i]
 		}
 	}
 	t.Fatalf("interface %q not parsed", name)

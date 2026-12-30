@@ -15,12 +15,14 @@ func newAreas(cfg ospfConfig) map[types.AreaID]*area {
 	for _, ac := range cfg.Areas {
 		areas[ac.AreaID] = &area{id: ac.AreaID, areaType: ac.AreaType, interfaces: make(map[string]interfaceConfig)}
 	}
-	for _, ic := range cfg.enrolledInterfaces() {
+	enrolled := cfg.enrolledInterfaces()
+	for i := range enrolled {
+		ic := &enrolled[i]
 		a := areas[ic.AreaID]
 		if a == nil {
 			continue
 		}
-		a.interfaces[ic.Name] = ic
+		a.interfaces[ic.Name] = *ic
 	}
 	return areas
 }

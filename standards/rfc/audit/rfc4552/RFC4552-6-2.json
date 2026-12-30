@@ -2,7 +2,7 @@
   "note": "Re-judged 2026-12-28 (independent /ze-rfc-audit mode rejudge) against RFC 4552 Section 6: 'The implementation MUST support multiple SPDs with an SPD selection function that provides an ability to choose a specific SPD based on interface.' Updated TestIPsecPoliciesInterfaceScopedWildcard continues to assert that every installed OSPF policy (now all 6 policies: 3 PolicyRoleOSPF PROTECT and 3 PolicyRoleOSPFCatchAll DISCARD across Out, In, Fwd) carries IfIndex == testIfIndex and wildcard ::/0 selectors with UpperProto 89, so per-interface SPDs remain strictly isolated by interface (and TestIPsecDisabledInterfaceBypass covers disabled interfaces). Current mutant discrimination record on buildIPsecPolicies verifies red on IfIndex 0. Single-polarity positive per annotation.",
   "requirement_sha": "1673b7a562541a00",
   "tests": {
-    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard": "28a49145afb5a31a"
+    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard": "d92fb604920480db"
   },
   "units": {
     "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard": "646279bebfe3af0d"

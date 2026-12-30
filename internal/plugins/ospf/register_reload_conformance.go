@@ -43,6 +43,14 @@ func init() {
 	}
 }
 
+const (
+	ospfBoolTrue   = "true"
+	ospfKeyAreaID  = "area-id"
+	ospfKeyCost    = "cost"
+	ospfKeyAreas   = "areas"
+	ospfKeyPassive = "passive"
+)
+
 func conformanceTrees() (map[string]any, map[string]any) {
 	// Passive interfaces keep OSPF off raw IP sockets on both darwin and linux
 	// while exercising full config verify/apply/rollback and child-instance
@@ -50,17 +58,17 @@ func conformanceTrees() (map[string]any, map[string]any) {
 	treeA := map[string]any{
 		Namespace: map[string]any{
 			"router-id": "10.0.0.1",
-			"areas": map[string]any{
-				"area": map[string]any{
-					"0": map[string]any{"area-id": "0"},
+			ospfKeyAreas: map[string]any{
+				labelArea: map[string]any{
+					"0": map[string]any{ospfKeyAreaID: "0"},
 				},
 			},
-			"interfaces": map[string]any{
-				"interface": map[string]any{
+			keyInterfaces: map[string]any{
+				labelInterface: map[string]any{
 					"eth0": map[string]any{
-						"area":    "0",
-						"passive": "true",
-						"cost":    "17",
+						colArea:        "0",
+						ospfKeyPassive: ospfBoolTrue,
+						ospfKeyCost:    "17",
 					},
 				},
 			},
@@ -69,23 +77,23 @@ func conformanceTrees() (map[string]any, map[string]any) {
 	treeB := map[string]any{
 		Namespace: map[string]any{
 			"router-id": "10.0.0.1",
-			"areas": map[string]any{
-				"area": map[string]any{
-					"0": map[string]any{"area-id": "0"},
+			ospfKeyAreas: map[string]any{
+				labelArea: map[string]any{
+					"0": map[string]any{ospfKeyAreaID: "0"},
 				},
 			},
-			"interfaces": map[string]any{
-				"interface": map[string]any{
+			keyInterfaces: map[string]any{
+				labelInterface: map[string]any{
 					"eth0": map[string]any{
-						"area":    "0",
-						"passive": "true",
-						"cost":    "29",
+						colArea:        "0",
+						ospfKeyPassive: ospfBoolTrue,
+						ospfKeyCost:    "29",
 					},
 					"eth1": map[string]any{
-						"area":        "0",
-						"passive":     "true",
-						"cost":        "42",
-						"instance-id": "5",
+						colArea:        "0",
+						ospfKeyPassive: ospfBoolTrue,
+						ospfKeyCost:    "42",
+						"instance-id":  "5",
 					},
 				},
 			},

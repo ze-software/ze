@@ -73,8 +73,10 @@ func authWaitDiagnostics(cfg ospfConfig, now time.Time) []diagnostic.Diagnostic 
 func authWaitDiagnosticsWithPath(cfg ospfConfig, rootPath string, now time.Time) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
 	src := newAuthSourcesWithPath(&cfg, rootPath)
-	for _, ic := range cfg.activeInterfaces() {
-		keys, refusal := src.resolve(&ic)
+	active := cfg.activeInterfaces()
+	for i := range active {
+		ic := &active[i]
+		keys, refusal := src.resolve(ic)
 		if refusal != nil {
 			continue // authDiagnostics reports it.
 		}
@@ -84,7 +86,7 @@ func authWaitDiagnosticsWithPath(cfg ospfConfig, rootPath string, now time.Time)
 			continue
 		}
 		first := slices.IndexFunc(keys, func(k resolvedKey) bool { return k.sendStart.Equal(next) })
-		kc := src.chains[src.chainName(&ic)]
+		kc := src.chains[src.chainName(ic)]
 		var tb textbuf.Buffer
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     codeOSPFAuthKeyNotStarted,
@@ -106,8 +108,9 @@ func authWaitDiagnosticsWithPath(cfg ospfConfig, rootPath string, now time.Time)
 func authDiagnosticsWithPath(cfg ospfConfig, rootPath string) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
 	src := newAuthSourcesWithPath(&cfg, rootPath)
-	for _, ic := range cfg.activeInterfaces() {
-		if _, refusal := src.resolve(&ic); refusal != nil {
+	active := cfg.activeInterfaces()
+	for i := range active {
+		if _, refusal := src.resolve(&active[i]); refusal != nil {
 			diags = append(diags, authDiagnostic(codeOSPFAuthNoUsableKey, diagnostic.SeverityError, refusal))
 		}
 	}
@@ -125,13 +128,10 @@ func authDiagnostic(code string, severity diagnostic.Severity, text *opererr.Err
 	}
 }
 
-// chainFaultWarnings answers the first fault of each key chain that a commit refuses, or
-// would refuse if an interface used the chain. A used chain with no usable key is left out,
-// because its interfaces are reported (authDiagnostics).
-func chainFaultWarnings(cfg *ospfConfig) []*opererr.Error {
-	return chainFaultWarningsWithPath(cfg, Namespace)
-}
-
+// chainFaultWarningsWithPath answers the first fault of each key chain that a
+// commit refuses, or would refuse if an interface used the chain. A used chain
+// with no usable key is left out, because its interfaces are reported
+// (authDiagnostics).
 func chainFaultWarningsWithPath(cfg *ospfConfig, rootPath string) []*opererr.Error {
 	var warnings []*opererr.Error
 	used := newAuthSourcesWithPath(cfg, rootPath).usedChains(cfg)
@@ -176,20 +176,18 @@ func keyChainDiagnosticsWithPath(cfg *ospfConfig, rootPath string, now time.Time
 			diags = append(diags, authDiagnostic(codeOSPFAuthPasswordAccepted, diagnostic.SeverityWarning, warning))
 		}
 	}
-	for _, ic := range cfg.activeInterfaces() {
-		if warning := src.unreadChainWarning(&ic); warning != nil {
+	active := cfg.activeInterfaces()
+	for i := range active {
+		if warning := src.unreadChainWarning(&active[i]); warning != nil {
 			diags = append(diags, authDiagnostic(codeOSPFAuthKeyChain, diagnostic.SeverityWarning, warning))
 		}
 	}
 	return diags
 }
 
-// passwordBesideDigestWarning answers the warning about a simple password that kc accepts at
-// now although a digest key signs, or nil. It names the password that is accepted longest.
-func passwordBesideDigestWarning(kc *keyChainConfig, now time.Time) *opererr.Error {
-	return passwordBesideDigestWarningWithPath(Namespace, kc, now)
-}
-
+// passwordBesideDigestWarningWithPath answers the warning about a simple
+// password that kc accepts at now although a digest key signs, or nil. It
+// names the password that is accepted longest.
 func passwordBesideDigestWarningWithPath(rootPath string, kc *keyChainConfig, now time.Time) *opererr.Error {
 	keys, _ := resolveChainKeys(kc)
 	if !digestSigns(keys, now) {
@@ -304,14 +302,6 @@ type stateReader interface {
 	ListKeys(string) ([]string, error)
 }
 
-func checkGRState(store stateReader) error {
-	keys, err := store.ListKeys(grRestartFactKeyPrefix)
-	if err != nil {
-		return err
-	}
-	return decodeGRStateKeys(store, keys)
-}
-
 // checkGRStateForInstance validates every persisted restart-fact blob belonging
 // to instance ("" or "default" checks default keys `v4-*`/`v6-*`; a named
 // instance checks `<name>-v4-*`/`<name>-v6-*` without matching sibling names).
@@ -399,8 +389,8 @@ func grRestarterConfigured(cfg *ospfConfig) bool {
 // into BFD, used by the informational BFD-plugin-absent doctor check.
 func bfdEnabledInterfaceCount(cfg ospfConfig) int {
 	count := 0
-	for _, ic := range cfg.Interfaces {
-		if ic.BFD.Enabled {
+	for i := range cfg.Interfaces {
+		if cfg.Interfaces[i].BFD.Enabled {
 			count++
 		}
 	}
@@ -444,7 +434,8 @@ func ospfConfigDiagnosticsWithScope(cfg ospfConfig, instance, rootPath string) [
 		}
 	}
 	areas := cfg.areaSet()
-	for _, ic := range cfg.Interfaces {
+	for i := range cfg.Interfaces {
+		ic := &cfg.Interfaces[i]
 		if _, ok := areas[ic.AreaID]; ok {
 			continue
 		}

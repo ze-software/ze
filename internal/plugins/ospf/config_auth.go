@@ -65,29 +65,14 @@ func keyPathFor(rootPath string, kc *keyChainConfig, id uint32) string {
 	return tb.Str(chainPathFor(rootPath, kc.Name)).Str(" key ").Uint32(id).String()
 }
 
-// keyPath is the config path of the key id of kc, as a command takes it.
-func keyPath(kc *keyChainConfig, id uint32) string {
-	return keyPathFor(Namespace, kc, id)
-}
-
 // interfaceAuthPathFor is the config path of the authentication of ic under rootPath.
 func interfaceAuthPathFor(rootPath string, ic *interfaceConfig) string {
 	return authRootPath(rootPath) + " interfaces interface " + configtext.QuoteCommandWord(ic.Name) + " authentication"
 }
 
-// interfaceAuthPath is the config path of the authentication of ic, as a command takes it.
-func interfaceAuthPath(ic *interfaceConfig) string {
-	return interfaceAuthPathFor(Namespace, ic)
-}
-
 // keyFixFor is the command that sets rest under the key k of kc at rootPath.
 func keyFixFor(rootPath string, kc *keyChainConfig, k *keyConfig, rest string) string {
 	return "set " + keyPathFor(rootPath, kc, k.KeyID) + " " + rest
-}
-
-// keyFix is the command that sets rest under the key k of kc.
-func keyFix(kc *keyChainConfig, k *keyConfig, rest string) string {
-	return keyFixFor(Namespace, kc, k, rest)
 }
 
 // keyProblem opens a problem text with the chain and the key it is about.
@@ -201,15 +186,11 @@ func resolveSecret(rootPath string, kc *keyChainConfig, k *keyConfig) ([]byte, *
 	return plain, nil
 }
 
-// md5SecretWarning answers the warning about an md5 key whose secret is longer than the 16
-// octets that sign, or nil. Such a key works, also with a neighbor that cuts the secret at
-// the same place, so nothing refuses it.
+// md5SecretWarningWithPath answers the warning about an md5 key whose secret is
+// longer than the 16 octets that sign, or nil. Such a key works, also with a
+// neighbor that cuts the secret at the same place, so nothing refuses it.
 //
 // RFC 2328 Section D.4.3: "The 16 byte MD5 key is appended to the OSPF packet."
-func md5SecretWarning(kc *keyChainConfig, k *keyConfig) *opererr.Error {
-	return md5SecretWarningWithPath(Namespace, kc, k)
-}
-
 func md5SecretWarningWithPath(rootPath string, kc *keyChainConfig, k *keyConfig) *opererr.Error {
 	if k.Algorithm != packet.AuthMD5 {
 		return nil
@@ -280,12 +261,9 @@ func refusedInEveryChain(fault *opererr.Error) bool {
 	return true
 }
 
-// chainFault answers the first reason the configuration is refused for because of kc, or nil.
-// used says whether an interface that exchanges packets signs with the chain.
-func chainFault(kc *keyChainConfig, used bool) *opererr.Error {
-	return chainFaultWithPath(Namespace, kc, used)
-}
-
+// chainFaultWithPath answers the first reason the configuration under
+// rootPath is refused for because of kc, or nil. used says whether an
+// interface that exchanges packets signs with the chain.
 func chainFaultWithPath(rootPath string, kc *keyChainConfig, used bool) *opererr.Error {
 	keys := make([]resolvedKey, 0, len(kc.Keys))
 	unfinished := false
@@ -412,11 +390,13 @@ func (s authSources) chainName(ic *interfaceConfig) string {
 // other one: the interface is refused, and its fix makes it read that chain.
 func (s authSources) usedChains(cfg *ospfConfig) map[string]bool {
 	used := map[string]bool{}
-	for _, ic := range cfg.activeInterfaces() {
+	active := cfg.activeInterfaces()
+	for i := range active {
+		ic := &active[i]
 		if ic.Authentication.Mode == authModeNone {
 			continue
 		}
-		name := s.chainName(&ic)
+		name := s.chainName(ic)
 		if name == "" {
 			name = ic.Authentication.KeyChain
 		}
@@ -624,9 +604,10 @@ func validateAuthWithPath(cfg *ospfConfig, rootPath string) error {
 			return fault
 		}
 	}
-	for _, ic := range cfg.activeInterfaces() {
+	active := cfg.activeInterfaces()
+	for i := range active {
 		// RFC 5709 Section 3.2
-		if _, refusal := src.resolve(&ic); refusal != nil {
+		if _, refusal := src.resolve(&active[i]); refusal != nil {
 			return refusal
 		}
 	}

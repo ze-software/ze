@@ -218,14 +218,16 @@ func validateSharedIPsec(families []v6AFConfig) error {
 	var protected []interfaceConfig
 	used := make(map[uint32]bool)
 	for i := range families {
-		for _, ic := range families[i].cfg.activeInterfaces() {
+		active := families[i].cfg.activeInterfaces()
+		for j := range active {
+			ic := &active[j]
 			if ic.IPsec == nil {
 				continue
 			}
-			if err := validateIPsecInterface(ic); err != nil {
+			if err := validateIPsecInterface(*ic); err != nil {
 				return fmt.Errorf("address-family %s: %w", families[i].af, err)
 			}
-			protected = append(protected, ic)
+			protected = append(protected, *ic)
 			used[ic.IPsec.SPI] = true
 		}
 	}

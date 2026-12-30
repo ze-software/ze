@@ -164,7 +164,8 @@ func (e *engine) externalInterfaces() (ospfConfig, []interfaceConfig) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	running := make([]interfaceConfig, 0, len(e.running))
-	for _, ic := range e.running {
+	for name := range e.running {
+		ic := e.running[name]
 		if !ic.Passive {
 			if rt := e.interfaces[ic.Name]; rt != nil {
 				if rt.State() == ospfiface.StateDown {
@@ -231,7 +232,8 @@ func (e *engine) externalScopeFor(cfg ospfConfig, running []interfaceConfig, act
 	sort.Slice(running, func(i, j int) bool { return running[i].Name < running[j].Name })
 	attachedNormal := false
 	seen := make(map[types.AreaID]int, len(running))
-	for _, ic := range running {
+	for i := range running {
+		ic := &running[i]
 		if activeIfaces != nil && !activeIfaces[ic.Name] {
 			continue
 		}

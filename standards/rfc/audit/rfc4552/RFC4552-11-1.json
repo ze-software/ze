@@ -2,7 +2,7 @@
   "note": "Re-judged 2026-12-28 (independent /ze-rfc-audit mode rejudge) against RFC 4552 Section 11: 'The IPsec protection barrier MUST be around the OSPF protocol.' Both TestIPsecPoliciesInterfaceScopedWildcard and updated TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection assert across both esp and ah interfaces that every Out, In, and Fwd OSPF policy (proto 89) protects via SPActionProtect with the configured ESP/AH transform and SA ReqID, and additionally verify PolicyRoleOSPFCatchAll DISCARD at PriorityUnmatched in all three directions. Current revert discrimination records on buildIPsecPolicies cover both tests. Single-polarity positive per annotation.",
   "requirement_sha": "34643c7aa4f918a3",
   "tests": {
-    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard": "28a49145afb5a31a",
+    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard": "d92fb604920480db",
     "internal/plugins/ospf/rfc4552_barrier_test.go::TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection": "79e307a2e9b9abc2"
   },
   "units": {

@@ -434,10 +434,6 @@ type roleConfigIssue struct {
 	fix     string
 }
 
-func roleConfigFix(group, peer, suffix string) string {
-	return roleConfigFixInInstance("", group, peer, suffix)
-}
-
 func roleConfigFixInInstance(instance, group, peer, suffix string) string {
 	var tb textbuf.Buffer
 	tb.Str("set ")
@@ -586,12 +582,8 @@ func validateExportValue(instance, label, group, peer string, rawExport any) []r
 	}
 }
 
-// collectRoleValueIssues walks bgpSubtree in sorted order and returns every
-// invalid role or export-token value (AC-66).
-func collectRoleValueIssues(bgpSubtree map[string]any) []roleConfigIssue {
-	return collectRoleValueIssuesInInstance("", bgpSubtree)
-}
-
+// collectRoleValueIssuesInInstance walks bgpSubtree in sorted order and
+// returns every invalid role or export-token value (AC-66).
 func collectRoleValueIssuesInInstance(instance string, bgpSubtree map[string]any) []roleConfigIssue {
 	var issues []roleConfigIssue
 	prefix := roleSubjectPrefix(instance)
@@ -651,14 +643,10 @@ func validateRoleConfigValuesInInstance(instance string, bgpSubtree map[string]a
 	)
 }
 
-// collectRoleConfigIssues returns every AC-60 (missing usable remote IP) and
-// AC-66 (invalid role / export token) issue in bgpSubtree, sorted
-// deterministically. Dynamic group templates whose remote IP is filled per
-// connecting member are skipped (AC-60).
-func (r *roleRun) collectRoleConfigIssues(bgpSubtree map[string]any) []roleConfigIssue {
-	return r.collectRoleConfigIssuesInInstance("", bgpSubtree)
-}
-
+// collectRoleConfigIssuesInInstance returns every AC-60 (missing usable
+// remote IP) and AC-66 (invalid role / export token) issue in bgpSubtree,
+// sorted deterministically. Dynamic group templates whose remote IP is filled
+// per connecting member are skipped (AC-60).
 func (r *roleRun) collectRoleConfigIssuesInInstance(instance string, bgpSubtree map[string]any) []roleConfigIssue {
 	issues := collectRoleValueIssuesInInstance(instance, bgpSubtree)
 	prefix := roleSubjectPrefix(instance)

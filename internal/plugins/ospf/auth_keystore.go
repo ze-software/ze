@@ -341,9 +341,10 @@ func (s *authStore) configure(cfg ospfConfig) {
 	// receives arrive on the transit ifindex (verified against the same interface). The
 	// synthetic virtual interface has no OS ifindex, so a name-keyed entry for it would be
 	// dead: both signing and verification key on the real transit interface.
-	senders := make(map[string]bool, len(cfg.Interfaces))
-	for _, ic := range cfg.activeInterfaces() {
-		senders[ic.Name] = true
+	active := cfg.activeInterfaces()
+	senders := make(map[string]bool, len(active))
+	for i := range active {
+		senders[active[i].Name] = true
 	}
 	s.mu.Lock()
 	// The engine stops an interface that is removed, disabled or made passive or loopback only

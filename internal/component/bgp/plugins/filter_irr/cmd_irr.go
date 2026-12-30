@@ -20,11 +20,11 @@ const (
 // showIRRCheck): which policy it is, then what it answers, then the detail.
 var (
 	irrEntryColumns = []string{
-		columnASN, columnFilter, "as-set", "selected-by", "status", "reason", "error",
+		columnASN, columnFilter, irrKeyASSet, "selected-by", "status", "reason", "error",
 		"ipv4-count", "ipv6-count", "server", "generation", "checked-at", "refreshed-at", "peers",
 	}
 	irrCheckColumns = []string{
-		"prefix", columnASN, columnFilter, "as-set", "selected-by", "accepted", "reason", "matched-entry",
+		"prefix", columnASN, columnFilter, irrKeyASSet, "selected-by", "accepted", "reason", "matched-entry",
 	}
 )
 

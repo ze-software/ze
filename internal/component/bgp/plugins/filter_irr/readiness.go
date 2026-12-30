@@ -93,12 +93,8 @@ func startAnswer(verdict readyVerdict) *sdk.PeerReadyOutput {
 	return &sdk.PeerReadyOutput{Answer: sdk.PeerReadyStart}
 }
 
-// readinessOf judges a question by the published snapshot. The caller MUST NOT hold
-// plug.mu: a publisher takes the restore gate first.
-func (plug *irrPlugin) readinessOf(q *peerQuestion) readyVerdict {
-	return plug.readinessOfInInstance(&plug.irrInstanceState, q)
-}
-
+// readinessOfInInstance judges a question by the published snapshot. The
+// caller MUST NOT hold plug.mu: a publisher takes the restore gate first.
 func (plug *irrPlugin) readinessOfInInstance(inst *irrInstanceState, q *peerQuestion) readyVerdict {
 	if inst == nil {
 		return readyVerdict{state: readyNoPolicy}
@@ -167,11 +163,7 @@ func (snap *irrSnapshot) readyUnder(q *peerQuestion, filter string) readyVerdict
 	return answer
 }
 
-// explainWait says why the peer waits and which command ends it.
-func (plug *irrPlugin) explainWait(in *sdk.PeerReadyInput, verdict readyVerdict, standing memberStanding) (reason, fix string) {
-	return plug.explainWaitInInstance(&plug.irrInstanceState, in, verdict, standing)
-}
-
+// explainWaitInInstance says why the peer waits and which command ends it.
 func (plug *irrPlugin) explainWaitInInstance(inst *irrInstanceState, in *sdk.PeerReadyInput, verdict readyVerdict, standing memberStanding) (reason, fix string) {
 	var why textbuf.Buffer
 	switch verdict.state {

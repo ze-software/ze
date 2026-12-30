@@ -148,13 +148,9 @@ func (m *memberMark) unmeet() { m.state.CompareAndSwap(memberMet, memberUnmet) }
 // end marks the member dropped, and reports false when a verdict met it since unmeet.
 func (m *memberMark) end() bool { return m.state.CompareAndSwap(memberUnmet, memberEnded) }
 
-// memberMarksLocked answers the mark of each followed member for the next snapshot:
-// the one the last snapshot has, else a new one. The caller MUST hold plug.mu for
-// writing.
-func (plug *irrPlugin) memberMarksLocked() map[session]*memberMark {
-	return plug.memberMarksForLocked(&plug.irrInstanceState)
-}
-
+// memberMarksForLocked answers the mark of each followed member for the next
+// snapshot: the one the last snapshot has, else a new one. The caller MUST
+// hold plug.mu for writing.
 func (plug *irrPlugin) memberMarksForLocked(inst *irrInstanceState) map[session]*memberMark {
 	last := inst.snapshot.Load()
 	marks := make(map[session]*memberMark, len(inst.members))
@@ -340,14 +336,10 @@ func rangesOf(configs []*irrConfig) map[string]bool {
 	return ranges
 }
 
-// keepMembersLocked drops the members of a listen range no judging configuration
-// has, or whose chains name the filter no more, and answers those whose AS number
-// names a list. Past memberMax the others go: no list depends on their record.
-// The caller MUST hold plug.mu for writing.
-func (plug *irrPlugin) keepMembersLocked(judging []*irrConfig) []session {
-	return plug.keepMembersForLocked(&plug.irrInstanceState, judging)
-}
-
+// keepMembersForLocked drops the members of a listen range no judging
+// configuration has, or whose chains name the filter no more, and answers
+// those whose AS number names a list. Past memberMax the others go: no list
+// depends on their record. The caller MUST hold plug.mu for writing.
 func (plug *irrPlugin) keepMembersForLocked(inst *irrInstanceState, judging []*irrConfig) []session {
 	if len(inst.members) == 0 {
 		return nil

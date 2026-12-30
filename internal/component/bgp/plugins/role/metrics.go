@@ -201,7 +201,7 @@ func (r *roleRun) loadDropTable() dropTable {
 // recordDropEvent adds one route drop to the 1-hour rolling window for
 // (peer, reason). A key already in the table costs one map read and one
 // compare-and-swap: no shared lock and no allocation. Safe for concurrent use.
-func (r *roleRun) recordDropEvent(peer netip.Addr, reason dropReason, now time.Time) {
+func (r *roleRun) recordDropEvent(peer netip.Addr, reason dropReason, now time.Time) { //nolint:unparam // default-instance test wrapper mirroring recordDropEventInInstance; callers pass dropReason explicitly
 	r.recordDropEventInInstance("", peer, reason, now)
 }
 

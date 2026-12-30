@@ -905,7 +905,8 @@ func (e *engine) openInterfaces() error {
 	if len(enrolled) > 0 {
 		e.startNeighborRetransmitLoop()
 	}
-	for _, ic := range enrolled {
+	for i := range enrolled {
+		ic := enrolled[i]
 		if err := e.openConfiguredInterface(ic); err != nil {
 			// A per-interface open failure is retryable, never fatal to the engine.
 			// The transport leaves the interface enabled-but-not-open and its
@@ -1104,8 +1105,8 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	e.releaseSPF()
 
 	desired := make(map[string]interfaceConfig, len(desiredList))
-	for _, ic := range desiredList {
-		desired[ic.Name] = ic
+	for i := range desiredList {
+		desired[desiredList[i].Name] = desiredList[i]
 	}
 	for name := range current {
 		if _, keep := desired[name]; !keep {
@@ -1116,7 +1117,8 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 	// RFC 4552 Section 3. An interface whose IPsec changed closes here and opens again
 	// below. No clear packet gets in between, because no socket is there to receive it. All
 	// of them close first, so an interface can take the SPI another one gives up.
-	for name, want := range desired {
+	for name := range desired {
+		want := desired[name]
 		have, exists := current[name]
 		if !exists {
 			continue
@@ -1128,7 +1130,8 @@ func (e *engine) reconcile(newCfg ospfConfig) reconcileResult {
 		delete(current, name)
 		res.changed[name] = true
 	}
-	for name, want := range desired {
+	for name := range desired {
+		want := desired[name]
 		have, exists := current[name]
 		switch {
 		case !exists:
@@ -1205,17 +1208,20 @@ func (e *engine) disableUnused(oldCfg, newCfg ospfConfig, running map[string]int
 		return
 	}
 	used := make(map[string]bool)
-	for _, ic := range newCfg.activeInterfaces() {
-		used[ic.Name] = true
+	activeNew := newCfg.activeInterfaces()
+	for i := range activeNew {
+		used[activeNew[i].Name] = true
 	}
-	for _, ic := range oldCfg.activeInterfaces() {
-		if used[ic.Name] {
+	activeOld := oldCfg.activeInterfaces()
+	for i := range activeOld {
+		name := activeOld[i].Name
+		if used[name] {
 			continue
 		}
-		if _, open := running[ic.Name]; open && e.ipsec == nil {
+		if _, open := running[name]; open && e.ipsec == nil {
 			continue // reconcile closes it below
 		}
-		e.transport.DisableInterface(ic.Name)
+		e.transport.DisableInterface(name)
 	}
 }
 
@@ -1411,7 +1417,7 @@ func (e *engine) holdInterfacesWithNoOpenKey() []string {
 		return nil
 	}
 	var stopped []string
-	for name, ic := range e.running {
+	for name := range e.running {
 		// An interface whose link is down has no runtime to stop, or no open socket.
 		if e.interfaces[name] == nil {
 			continue
@@ -1426,7 +1432,7 @@ func (e *engine) holdInterfacesWithNoOpenKey() []string {
 		if !e.auth.lacksSendKey(name) {
 			continue
 		}
-		e.startInterfaceLocked(ic)
+		e.startInterfaceLocked(e.running[name])
 		stopped = append(stopped, name)
 	}
 	slices.Sort(stopped)
@@ -1487,9 +1493,10 @@ func (e *engine) silentInterfaces() (names []string, graceHold bool) {
 	if !e.graceHold {
 		return e.auth.heldBackInterfaces(), false
 	}
-	for _, ic := range e.cfg.activeInterfaces() {
-		if slices.Contains(e.helloHeld, ic.Name) {
-			names = append(names, ic.Name)
+	active := e.cfg.activeInterfaces()
+	for i := range active {
+		if slices.Contains(e.helloHeld, active[i].Name) {
+			names = append(names, active[i].Name)
 		}
 	}
 	slices.Sort(names)
@@ -1802,7 +1809,8 @@ func (e *engine) onInterfaceMoved(name string, oldIfIndex, _ int) {
 func (e *engine) startInterfaceUpLocked(name string, ifindex int) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, ic := range e.cfg.Interfaces {
+	for i := range e.cfg.Interfaces {
+		ic := &e.cfg.Interfaces[i]
 		if ic.Name != name || !ic.Enabled || ic.Passive || ic.NetworkType == types.NetworkLoopback {
 			continue
 		}
@@ -1816,12 +1824,12 @@ func (e *engine) startInterfaceUpLocked(name string, ifindex int) bool {
 		if !bound {
 			return false
 		}
-		e.running[name] = ic
+		e.running[name] = *ic
 		var fallbackID uint32
 		if ifindex > 0 {
 			fallbackID = uint32(ifindex)
 		}
-		e.startInterfaceWithFallbackIDLocked(ic, fallbackID)
+		e.startInterfaceWithFallbackIDLocked(*ic, fallbackID)
 		return true
 	}
 	return false
@@ -2012,15 +2020,16 @@ func (e *engine) lsdbTopology() []ospflsdb.InterfaceInfo {
 	e.mu.Lock()
 	cfg := e.cfg
 	running := make([]interfaceConfig, 0, len(e.running))
-	for _, ic := range e.running {
-		running = append(running, ic)
+	for name := range e.running {
+		running = append(running, e.running[name])
 	}
 	ifaces := make(map[string]*ospfiface.Interface, len(e.interfaces))
 	maps.Copy(ifaces, e.interfaces)
 	e.mu.Unlock()
 
 	out := make([]ospflsdb.InterfaceInfo, 0, len(running))
-	for _, ic := range running {
+	for i := range running {
+		ic := &running[i]
 		areaKind := string(areaTypeFor(cfg, ic.AreaID))
 		state := ""
 		var dr, bdr types.RouterID
@@ -2072,7 +2081,7 @@ func (e *engine) lsdbTopology() []ospflsdb.InterfaceInfo {
 			Address:            ipv4.address,
 			NetworkMask:        ipv4.mask,
 			InterfaceID:        ifaceID,
-			Cost:               interfaceCost(ic, cfg.ReferenceBandwidth),
+			Cost:               interfaceCost(*ic, cfg.ReferenceBandwidth),
 			RouterID:           cfg.RouterID,
 			Options:            ospfOptionsForAreaType(areaKind),
 			DR:                 dr,
@@ -2102,7 +2111,7 @@ func (e *engine) lsdbTopology() []ospflsdb.InterfaceInfo {
 		// synchronized, force the P2P link metric to LSInfinity, or (broadcast, non-
 		// cut-edge) withhold the transit link. Computed at origination only, so the
 		// configured cost survives for restoration.
-		e.applyLDPSyncOverride(&info, ic)
+		e.applyLDPSyncOverride(&info, *ic)
 		out = append(out, info)
 	}
 	// spec-ospf-ext-7: append each reachable virtual link as a synthetic backbone

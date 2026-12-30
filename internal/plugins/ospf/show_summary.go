@@ -44,8 +44,8 @@ func (e *engine) processSummary() processSummaryView {
 	draining := e.draining.Load()
 
 	attached := make(map[types.AreaID]int, len(cfg.Areas))
-	for _, ic := range cfg.Interfaces {
-		attached[ic.AreaID]++
+	for i := range cfg.Interfaces {
+		attached[cfg.Interfaces[i].AreaID]++
 	}
 	attachedAreas := make([]types.AreaID, 0, len(attached))
 	for id := range attached {

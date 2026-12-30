@@ -81,11 +81,11 @@ func (v *vrfISIS) consumer() *isisredistribute.Consumer {
 	return v.redistConsumer
 }
 
-// setActive marks whether routing activation has completed for v. vrffollow
-// callbacks do not open raw sockets before activation.
-func (v *vrfISIS) setActive(active bool) {
+// setActive marks routing activation completed for v. vrffollow callbacks do
+// not open raw sockets before activation.
+func (v *vrfISIS) setActive() {
 	v.mu.Lock()
-	v.active = active
+	v.active = true
 	v.mu.Unlock()
 }
 
@@ -389,12 +389,6 @@ func unconfiguredDefaultInstanceError() error {
 	)
 }
 
-// allEngines returns a snapshot of every live engine across all configured
-// network instances, ordered deterministically by instance name.
-func (rt *isisRuntime) allEngines() []*engine {
-	return rt.drainEnginesFor(nil)
-}
-
 // drainEnginesFor returns live engines filtered to instances when non-empty
 // (for repeatable instance-scoped reload drains), or all live engines when
 // empty (for whole-daemon shutdown/restart).
@@ -530,7 +524,7 @@ func (rt *isisRuntime) rollbackRetired(txID string) error {
 					continue
 				}
 			}
-			created.setActive(true)
+			created.setActive()
 			created.rejudge(context.Background())
 		}
 	}
@@ -689,7 +683,7 @@ func (rt *isisRuntime) installLiveConfig(next runtimeConfig) error {
 			applyErr = errors.Join(applyErr, res.err)
 		}
 		if isNew {
-			v.setActive(true)
+			v.setActive()
 		}
 	}
 	return applyErr
@@ -783,7 +777,7 @@ func (rt *isisRuntime) activateAll(cfg runtimeConfig) error {
 	for _, v := range list {
 		want := desired[v.name]
 		if !want.cfg.Present() {
-			v.setActive(true)
+			v.setActive()
 			log.Warn("isis: no net configured, engine idle",
 				"code", codeNETMissing, "instance", v.name, "fix", "ze doctor")
 			if !v.isNamed() {
@@ -798,7 +792,7 @@ func (rt *isisRuntime) activateAll(cfg runtimeConfig) error {
 			}
 			return fmt.Errorf("isis: opening circuits: %w", err)
 		}
-		v.setActive(true)
+		v.setActive()
 		if !v.isNamed() {
 			v.eng.publishLocatorOrigin()
 		}

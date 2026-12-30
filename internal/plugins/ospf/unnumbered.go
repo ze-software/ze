@@ -41,7 +41,8 @@ func checkUnnumberedNetworkTypesWithPath(cfg ospfConfig, rootPath string, sectio
 	if err != nil {
 		return err
 	}
-	for _, ic := range cfg.Interfaces {
+	for i := range cfg.Interfaces {
+		ic := &cfg.Interfaces[i]
 		if _, unnumbered := devices[ic.Name]; !unnumbered {
 			continue
 		}
@@ -94,11 +95,12 @@ func unnumberedDonorDiagnosticsWithPath(cfg ospfConfig, rootPath string, borrowe
 		rootPath = Namespace
 	}
 	inOSPF := make(map[string]struct{}, len(cfg.Interfaces))
-	for _, ic := range cfg.Interfaces {
-		inOSPF[ic.Name] = struct{}{}
+	for i := range cfg.Interfaces {
+		inOSPF[cfg.Interfaces[i].Name] = struct{}{}
 	}
 	var diags []diagnostic.Diagnostic
-	for _, ic := range cfg.Interfaces {
+	for i := range cfg.Interfaces {
+		ic := &cfg.Interfaces[i]
 		donor, unnumbered := borrowers[ic.Name]
 		if !unnumbered {
 			continue

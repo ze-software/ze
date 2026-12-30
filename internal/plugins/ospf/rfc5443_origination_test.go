@@ -55,13 +55,14 @@ func rfc5443Engine(t *testing.T, cost, teMetric string) (*engine, *fakeTimers) {
 func rfc5443Reconcile(t *testing.T, e *engine, cfg *ospfConfig) {
 	t.Helper()
 	desired := map[string]ldpSyncConfig{}
-	for _, ic := range cfg.Interfaces {
+	for i := range cfg.Interfaces {
+		ic := &cfg.Interfaces[i]
 		if !ic.LDPSyncEnabled {
 			continue
 		}
 		desired[ic.Name] = ldpSyncConfig{
 			HoldDown:    time.Duration(ic.LDPSyncHoldDown) * time.Second,
-			Cost:        interfaceCost(ic, cfg.ReferenceBandwidth),
+			Cost:        interfaceCost(*ic, cfg.ReferenceBandwidth),
 			NetworkType: string(ic.NetworkType),
 		}
 	}

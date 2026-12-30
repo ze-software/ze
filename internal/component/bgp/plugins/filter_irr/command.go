@@ -138,15 +138,11 @@ func irrAfterViewFault(viewName string, after []sdk.PipeOperation) error {
 	return command.AfterViewFault(cmdShowIRR, viewName, next)
 }
 
-// renderIRRView answers `| status` or `| summary` (viewName). With no `| get`
-// before it, the view is this plugin's own count over the policies the
-// `| limit` selects. After a `| get`, it describes the branch the get selected,
-// which holds no policy to count, so it is the catalog's generic view of
-// that answer, the one the engine runs over any command's answer.
-func (plug *irrPlugin) renderIRRView(filter irrLimitFilter, viewName string, before []string, recursive bool) (string, any, error) {
-	return plug.renderIRRViewInInstance("", filter, viewName, before, recursive)
-}
-
+// renderIRRViewInInstance answers `| status` or `| summary` (viewName) for
+// networkInstance. With no `| get` before it, the view is this plugin's own
+// count over the policies the `| limit` selects. After a `| get`, it describes
+// the branch the get selected, which holds no policy to count, so it is the
+// catalog's generic view of that answer.
 func (plug *irrPlugin) renderIRRViewInInstance(networkInstance string, filter irrLimitFilter, viewName string, before []string, recursive bool) (string, any, error) {
 	if len(before) == 0 {
 		return plug.renderIRRStatusInInstance(networkInstance, filter, viewName == pipeOpSummary)
@@ -200,12 +196,9 @@ func irrViewPosition(pipes []sdk.PipeOperation) (int, bool) {
 	return 0, false
 }
 
-// renderIRRBranch answers `show bgp irr` with no view: the entries, or the
-// branch the `| get` paths select, the `prefixes` branch built lazily.
-func (plug *irrPlugin) renderIRRBranch(filter irrLimitFilter, getPaths []string, recursive bool) (string, any, error) {
-	return plug.renderIRRBranchInInstance("", filter, getPaths, recursive)
-}
-
+// renderIRRBranchInInstance answers `show bgp irr` in networkInstance with no
+// view: the entries, or the branch the `| get` paths select, the `prefixes`
+// branch built lazily.
 func (plug *irrPlugin) renderIRRBranchInInstance(networkInstance string, filter irrLimitFilter, getPaths []string, recursive bool) (string, any, error) {
 	if len(getPaths) > 0 {
 		segments := strings.Split(getPaths[0], ".")

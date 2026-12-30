@@ -61,7 +61,8 @@ func (e *engine) externalScopeV6For(cfg ospfConfig, running []interfaceConfig, a
 	sort.Slice(running, func(i, j int) bool { return running[i].Name < running[j].Name })
 	attachedNormal := false
 	seen := make(map[types.AreaID]int, len(running))
-	for _, ic := range running {
+	for i := range running {
+		ic := &running[i]
 		if activeIfaces != nil && !activeIfaces[ic.Name] {
 			continue
 		}

@@ -19,8 +19,9 @@ func rfc5392Interfaces(t *testing.T, te string) (interfaceConfig, bool) {
 		t.Fatalf("interfaces = %+v", cfg.Interfaces)
 	}
 	active := false
-	for _, ic := range cfg.activeInterfaces() {
-		if ic.Name == "eth0" {
+	activeIfaces := cfg.activeInterfaces()
+	for i := range activeIfaces {
+		if activeIfaces[i].Name == "eth0" {
 			active = true
 		}
 	}

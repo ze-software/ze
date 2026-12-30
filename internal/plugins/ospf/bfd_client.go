@@ -121,8 +121,8 @@ func (e *engine) deleteBFDInstanceGauges() {
 	e.mu.Lock()
 	sessions := e.bfdMetrics.Sessions
 	areas := make([][2]string, 0, len(e.running))
-	for name, ic := range e.running {
-		areas = append(areas, [2]string{name, ic.AreaID.String()})
+	for name := range e.running {
+		areas = append(areas, [2]string{name, e.running[name].AreaID.String()})
 	}
 	e.mu.Unlock()
 	for _, pair := range areas {
@@ -487,7 +487,8 @@ func (e *engine) reconcileBFD(desired map[string]interfaceConfig) {
 	}
 	e.mu.Lock()
 	wants := make(map[string]want, len(e.running))
-	for name, ic := range e.running {
+	for name := range e.running {
+		ic := e.running[name]
 		// A BFD-only change does not enter the interface restart branch, so update the running
 		// config's BFD here from the desired config.
 		if d, ok := desired[name]; ok {
@@ -601,7 +602,8 @@ func checkBFDOptInsWithPath(cfg ospfConfig, rootPath string, sections []configSe
 		}
 	}
 	var optIns []string
-	for _, ic := range cfg.Interfaces {
+	for i := range cfg.Interfaces {
+		ic := &cfg.Interfaces[i]
 		if ic.BFD.Enabled {
 			optIns = append(optIns, rootPath+" interface "+ic.Name)
 		}
@@ -609,7 +611,8 @@ func checkBFDOptInsWithPath(cfg ospfConfig, rootPath string, sections []configSe
 	families := cfg.v6Families()
 	for i := range families {
 		family := &families[i]
-		for _, ic := range family.cfg.Interfaces {
+		for j := range family.cfg.Interfaces {
+			ic := &family.cfg.Interfaces[j]
 			if ic.BFD.Enabled {
 				optIns = append(optIns, rootPath+" address-family "+family.af.String()+" interface "+ic.Name)
 			}

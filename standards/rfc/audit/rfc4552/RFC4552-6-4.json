@@ -2,7 +2,7 @@
   "note": "Re-judged 2026-12-28 (independent /ze-rfc-audit mode rejudge) against RFC 4552 Section 6: 'The implementation MUST be able to tag the inbound packets with the ID of the interface (physical or virtual) via which it arrived.' Linux tags arriving packets with arrival interface index; Ze supplies IfIndex on inbound policies. Updated TestIPsecPoliciesInterfaceScopedWildcard continues to assert SADirIn presence for both PolicyRoleOSPF and PolicyRoleOSPFCatchAll and IfIndex == testIfIndex on every policy (including inbound). Current mutant discrimination record on buildIPsecPolicies verifies red when SADirIn sets IfIndex 0. Single-polarity positive per annotation.",
   "requirement_sha": "44b605a955cabf24",
   "tests": {
-    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard": "28a49145afb5a31a"
+    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard": "d92fb604920480db"
   },
   "units": {
     "internal/plugins/ospf/ipsec_install_test.go::TestIPsecPoliciesInterfaceScopedWildcard": "646279bebfe3af0d"

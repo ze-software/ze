@@ -510,7 +510,7 @@ func (e *engine) showInterface(pipes []sdk.PipeOperation) (string, any, error) {
 			keyInterfacesActive:  activeCount,
 			"interfaces-passive": passiveCount,
 			keyAdjacenciesUp:     adjUp,
-			"interfaces":         rows,
+			isisKeyInterfaces:    rows,
 		}, nil
 	}
 	if wantSummary {
@@ -521,7 +521,7 @@ func (e *engine) showInterface(pipes []sdk.PipeOperation) (string, any, error) {
 			keyAdjacenciesUp:     adjUp,
 		}, nil
 	}
-	return rpc.StatusDone, map[string]any{"interfaces": rows}, nil
+	return rpc.StatusDone, map[string]any{isisKeyInterfaces: rows}, nil
 }
 
 // showHostname renders `show isis hostname` wrapped in `{"hostnames": [...]}`.

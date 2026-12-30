@@ -387,7 +387,7 @@ func (plug *irrPlugin) refuseFields(in *sdk.FilterUpdateInput, err error) *sdk.F
 // the prefixes it holds. A withdrawal drops them, an accepted prefix is no
 // longer held, and a rejected one is held when holds says a list of the session
 // may still admit it: any other hold could only leak.
-func (plug *irrPlugin) trackVerdict(in *sdk.FilterUpdateInput, from session, holds bool, judged *routeNLRI) {
+func (plug *irrPlugin) trackVerdict(in *sdk.FilterUpdateInput, from session, holds bool, judged *routeNLRI) { //nolint:unparam // default-instance test wrapper mirroring trackVerdictInInstance; callers pass holds explicitly
 	plug.trackVerdictInInstance(&plug.irrInstanceState, in, from, holds, judged)
 }
 

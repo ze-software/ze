@@ -2,7 +2,7 @@
   "note": "Re-judged 2026-12-28 (independent /ze-rfc-audit mode rejudge) against RFC 4552 Section 11 rules 2 and 3 (enabled-interface SPD). Updated TestIPsecInstallOnInterfaceUp (mutant record on installLocked) and TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection (revert record on buildIPsecPolicies) assert across esp and ah interfaces that Out/In/Fwd proto-89 policies install SPActionProtect with ESP/AH and SA ReqID, source selector covering fe80::/10 (::/0, wider as annotated), and destination ::/0, plus PolicyRoleOSPFCatchAll DISCARD in Out/In/Fwd at PriorityUnmatched. Single-polarity positive per annotation; virtual-link rules 4 and 5 stay gap row RFC4552-11-4.",
   "requirement_sha": "9868de92654cd2e0",
   "tests": {
-    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecInstallOnInterfaceUp": "28a49145afb5a31a",
+    "internal/plugins/ospf/ipsec_install_test.go::TestIPsecInstallOnInterfaceUp": "d92fb604920480db",
     "internal/plugins/ospf/rfc4552_barrier_test.go::TestRFC4552BarrierPoliciesProtectOSPFInEveryDirection": "79e307a2e9b9abc2"
   },
   "units": {

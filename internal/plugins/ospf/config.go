@@ -581,12 +581,13 @@ func (c ospfConfig) areaSet() map[types.AreaID]struct{} {
 func (c ospfConfig) enrolledInterfaces() []interfaceConfig {
 	areas := c.areaSet()
 	out := make([]interfaceConfig, 0, len(c.Interfaces))
-	for _, ic := range c.Interfaces {
+	for i := range c.Interfaces {
+		ic := &c.Interfaces[i]
 		if !ic.Enabled {
 			continue
 		}
 		if _, ok := areas[ic.AreaID]; ok {
-			out = append(out, ic)
+			out = append(out, *ic)
 		}
 	}
 	return out
@@ -598,9 +599,9 @@ func (c ospfConfig) enrolledInterfaces() []interfaceConfig {
 // only be configured on an ABR, so this drives the config-time AC-3 rejection.
 func (c ospfConfig) isAreaBorderRouter() bool {
 	seen := make(map[types.AreaID]struct{}, len(c.Interfaces))
-	for _, ic := range c.Interfaces {
-		if ic.Enabled {
-			seen[ic.AreaID] = struct{}{}
+	for i := range c.Interfaces {
+		if c.Interfaces[i].Enabled {
+			seen[c.Interfaces[i].AreaID] = struct{}{}
 		}
 	}
 	return len(seen) >= 2
@@ -609,9 +610,13 @@ func (c ospfConfig) isAreaBorderRouter() bool {
 func (c ospfConfig) activeInterfaces() []interfaceConfig {
 	enrolled := c.enrolledInterfaces()
 	out := enrolled[:0]
-	for _, ic := range enrolled {
-		if !ic.Passive && ic.NetworkType != types.NetworkLoopback {
-			out = append(out, ic)
+	for i := range enrolled {
+		ic := &enrolled[i]
+		if ic.Passive {
+			continue
+		}
+		if ic.NetworkType != types.NetworkLoopback {
+			out = append(out, *ic)
 		}
 	}
 	return out
@@ -623,8 +628,8 @@ func (c ospfConfig) activeInterfaces() []interfaceConfig {
 // and it also anchors redistribution / default-origination on the base IPv4 unicast table.
 func (c ospfConfig) instanceIDSet() []uint8 {
 	seen := map[uint8]struct{}{0: {}}
-	for _, ic := range c.Interfaces {
-		for _, id := range ic.InstanceIDs {
+	for i := range c.Interfaces {
+		for _, id := range c.Interfaces[i].InstanceIDs {
 			seen[id] = struct{}{}
 		}
 	}
@@ -646,9 +651,10 @@ func (c ospfConfig) forInstance(id uint8) ospfConfig {
 	sub.InstanceID = id
 	sub.V6 = nil
 	sub.Interfaces = make([]interfaceConfig, 0, len(c.Interfaces))
-	for _, ic := range c.Interfaces {
+	for i := range c.Interfaces {
+		ic := &c.Interfaces[i]
 		if ic.inInstance(id) {
-			sub.Interfaces = append(sub.Interfaces, ic)
+			sub.Interfaces = append(sub.Interfaces, *ic)
 		}
 	}
 	return sub
@@ -979,7 +985,8 @@ func validateConfigAFWithPath(cfg ospfConfig, isV6 bool, rootPath string) error 
 		}
 		areas[a.AreaID] = struct{}{}
 	}
-	for _, ic := range cfg.Interfaces {
+	for i := range cfg.Interfaces {
+		ic := &cfg.Interfaces[i]
 		if _, ok := areas[ic.AreaID]; !ok {
 			return fmt.Errorf("%w: interface %q area %s", ErrUndeclaredArea, ic.Name, ic.AreaID.String())
 		}
@@ -999,7 +1006,7 @@ func validateConfigAFWithPath(cfg ospfConfig, isV6 bool, rootPath string) error 
 			return fmt.Errorf("%w: interface %q", ErrNBMANoNeighbors, ic.Name)
 		}
 		// RFC 3630 / RFC 5392: the traffic-engineering inter-as cross-field requirements.
-		if err := validateTEInterface(ic); err != nil {
+		if err := validateTEInterface(*ic); err != nil {
 			return err
 		}
 		// RFC 4552 is an IPv6-family (OSPFv3) feature only (§5); an IPsec block on an
@@ -1008,7 +1015,7 @@ func validateConfigAFWithPath(cfg ospfConfig, isV6 bool, rootPath string) error 
 			if !isV6 {
 				return fmt.Errorf("%w: interface %q", ErrIPsecIPv4Family, ic.Name)
 			}
-			if err := validateIPsecInterface(ic); err != nil {
+			if err := validateIPsecInterface(*ic); err != nil {
 				return err
 			}
 		}
@@ -1796,7 +1803,7 @@ func configBool(v any, def bool) bool {
 		return b
 	case string:
 		switch b {
-		case "true":
+		case ospfBoolTrue:
 			return true
 		case "false":
 			return false

@@ -146,8 +146,8 @@ func checkOSPFInterfaceName(instances []afInstance, cmd, name string) error {
 	for _, inst := range instances {
 		e := inst.eng
 		e.mu.Lock()
-		for _, ic := range e.cfg.Interfaces {
-			names = append(names, ic.Name)
+		for i := range e.cfg.Interfaces {
+			names = append(names, e.cfg.Interfaces[i].Name)
 		}
 		for key := range e.interfaces {
 			names = append(names, key)

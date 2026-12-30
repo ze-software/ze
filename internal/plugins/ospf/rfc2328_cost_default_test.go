@@ -23,11 +23,12 @@ func rfc2328DefaultedCosts(t *testing.T, referenceBandwidth string) map[string]u
 		t.Fatalf("parseOSPFConfig: %v", err)
 	}
 	costs := map[string]uint16{}
-	for _, ic := range cfg.Interfaces {
+	for i := range cfg.Interfaces {
+		ic := &cfg.Interfaces[i]
 		if ic.HasCost {
 			t.Fatalf("interface %s has a cost leaf, want none", ic.Name)
 		}
-		costs[ic.Name] = interfaceCost(ic, cfg.ReferenceBandwidth)
+		costs[ic.Name] = interfaceCost(*ic, cfg.ReferenceBandwidth)
 	}
 	return costs
 }

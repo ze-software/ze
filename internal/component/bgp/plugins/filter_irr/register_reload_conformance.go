@@ -65,28 +65,35 @@ type irrConformanceHarness struct {
 	txSeq      int64
 }
 
+const (
+	irrKeyASSet            = "as-set"
+	irrKeySession          = "session"
+	irrKeyRemote           = "remote"
+	conformanceIRRRouterID = "192.0.2.1"
+)
+
 func irrConformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
-		"bgp": map[string]any{
-			"router-id": "192.0.2.1",
-			"session": map[string]any{
-				"asn": map[string]any{
+		configRootBGP: map[string]any{
+			"router-id": conformanceIRRRouterID,
+			irrKeySession: map[string]any{
+				columnASN: map[string]any{
 					"local": "65000",
 				},
 			},
 			"peer": map[string]any{
 				"peer-a": map[string]any{
 					"connection": map[string]any{
-						"remote": map[string]any{
-							"ip": "192.0.2.1",
+						irrKeyRemote: map[string]any{
+							"ip": conformanceIRRRouterID,
 						},
 					},
-					"session": map[string]any{
-						"asn": map[string]any{
-							"remote": "65001",
+					irrKeySession: map[string]any{
+						columnASN: map[string]any{
+							irrKeyRemote: "65001",
 						},
 						"irr": map[string]any{
-							"as-set": "AS-ALPHA",
+							irrKeyASSet: "AS-ALPHA",
 						},
 					},
 					"filter": map[string]any{
@@ -100,26 +107,26 @@ func irrConformanceTrees() (treeA, treeB map[string]any) {
 		},
 	}
 	treeB = map[string]any{
-		"bgp": map[string]any{
-			"router-id": "192.0.2.1",
-			"session": map[string]any{
-				"asn": map[string]any{
+		configRootBGP: map[string]any{
+			"router-id": conformanceIRRRouterID,
+			irrKeySession: map[string]any{
+				columnASN: map[string]any{
 					"local": "65000",
 				},
 			},
 			"peer": map[string]any{
 				"peer-b": map[string]any{
 					"connection": map[string]any{
-						"remote": map[string]any{
+						irrKeyRemote: map[string]any{
 							"ip": "192.0.2.2",
 						},
 					},
-					"session": map[string]any{
-						"asn": map[string]any{
-							"remote": "65002",
+					irrKeySession: map[string]any{
+						columnASN: map[string]any{
+							irrKeyRemote: "65002",
 						},
 						"irr": map[string]any{
-							"as-set": "AS-BETA",
+							irrKeyASSet: "AS-BETA",
 						},
 					},
 					"filter": map[string]any{

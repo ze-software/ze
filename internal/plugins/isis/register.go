@@ -278,7 +278,7 @@ func registerISIS() {
 		Dependencies: []string{"sysctl", policy.PluginName},
 		// Order IS-IS after the interface plugin when both are selected so
 		// logical interfaces and devices are present before IS-IS activates.
-		StartAfter: []string{"interface"},
+		StartAfter: []string{labelInterface},
 		// IS-IS's routes reach forwarding only through the writer of the data
 		// plane `interface { backend }` selects (fib-kernel on kernel, fib-vpp
 		// on VPP), so the engine resolves and loads that writer. Naming
@@ -378,7 +378,7 @@ func registerISISDoctor() {
 // netCompletions returns example NETs for `net` tab-completion. There is no
 // enumerable set, so it offers a canonical template the operator can edit.
 func netCompletions() []string {
-	return []string{"49.0001.0000.0000.0001.00"}
+	return []string{isisDefaultNETExample}
 }
 
 // systemIDCompletions returns an example System ID for `system-id` completion.
@@ -770,8 +770,8 @@ func commandDecls() []sdk.CommandDecl {
 			Instance:        true,
 			DefaultSelector: colName,
 			Columns: []string{
-				colName, colLevel, "circuit-type", "metric",
-				keyAdjacenciesUp, "passive", "hello-interval", "hold-multiplier",
+				colName, colLevel, isisKeyCircuitType, isisKeyMetric,
+				keyAdjacenciesUp, "passive", isisKeyHelloInterval, "hold-multiplier",
 			},
 			Examples: []sdk.CommandExampleDecl{
 				{Command: cmdShowInterface, Summary: "Show all IS-IS-enabled circuits"},

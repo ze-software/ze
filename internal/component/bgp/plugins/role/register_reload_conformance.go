@@ -30,19 +30,25 @@ func init() {
 	}
 }
 
+const (
+	roleKeyImport        = "import"
+	conformancePeerEdge  = "edge"
+	conformanceKeyRemote = "remote"
+)
+
 func roleConformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootBGP: map[string]any{
 			"peer": map[string]any{
-				"edge": map[string]any{
+				conformancePeerEdge: map[string]any{
 					"connection": map[string]any{
-						"remote": map[string]any{"ip": "192.0.2.2"},
+						conformanceKeyRemote: map[string]any{"ip": "192.0.2.2"},
 					},
 					"session": map[string]any{
-						"asn": map[string]any{"remote": "65002"},
+						"asn": map[string]any{conformanceKeyRemote: "65002"},
 					},
 					"role": map[string]any{
-						"import": roleCustomer,
+						roleKeyImport: roleCustomer,
 					},
 				},
 			},
@@ -51,15 +57,15 @@ func roleConformanceTrees() (treeA, treeB map[string]any) {
 	treeB = map[string]any{
 		configRootBGP: map[string]any{
 			"peer": map[string]any{
-				"edge": map[string]any{
+				conformancePeerEdge: map[string]any{
 					"connection": map[string]any{
-						"remote": map[string]any{"ip": "192.0.2.2"},
+						conformanceKeyRemote: map[string]any{"ip": "192.0.2.2"},
 					},
 					"session": map[string]any{
-						"asn": map[string]any{"remote": "65002"},
+						"asn": map[string]any{conformanceKeyRemote: "65002"},
 					},
 					"role": map[string]any{
-						"import": roleProvider,
+						roleKeyImport: roleProvider,
 					},
 				},
 			},

@@ -191,25 +191,6 @@ func (w *peerWaits) forget(peer string) {
 	delete(w.asked, peer)
 }
 
-// run is the worker. It returns when ctx is canceled: the loop has no other end, by
-// design, as it lives as long as the filter.
-func (w *peerWaits) run(ctx context.Context) {
-	again := time.NewTimer(fetchReportInterval)
-	again.Stop()
-	defer again.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-w.wake:
-		case <-again.C:
-		}
-		if w.pass(ctx) {
-			again.Reset(fetchReportInterval)
-		}
-	}
-}
-
 // pass names the peers whose lists are stored, then reads what the fetches of the
 // others came to. It reports whether a peer still waits. Only the worker calls it.
 func (w *peerWaits) pass(ctx context.Context) bool {

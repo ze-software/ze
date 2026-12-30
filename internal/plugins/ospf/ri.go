@@ -450,7 +450,9 @@ func boolGauge(b bool) float64 {
 func attachedAreaIDs(cfg ospfConfig) []types.AreaID {
 	seen := map[types.AreaID]struct{}{}
 	var out []types.AreaID
-	for _, ic := range cfg.enrolledInterfaces() {
+	enrolled := cfg.enrolledInterfaces()
+	for i := range enrolled {
+		ic := &enrolled[i]
 		if _, ok := seen[ic.AreaID]; ok {
 			continue
 		}
@@ -465,8 +467,9 @@ func attachedAreaIDs(cfg ospfConfig) []types.AreaID {
 // router also advertises area-scoped RI into attached NSSAs), in ascending order.
 func attachedNSSAAreas(cfg ospfConfig) []types.AreaID {
 	attached := map[types.AreaID]struct{}{}
-	for _, ic := range cfg.enrolledInterfaces() {
-		attached[ic.AreaID] = struct{}{}
+	enrolled := cfg.enrolledInterfaces()
+	for i := range enrolled {
+		attached[enrolled[i].AreaID] = struct{}{}
 	}
 	var out []types.AreaID
 	for _, a := range cfg.Areas {
@@ -486,8 +489,8 @@ func attachedNSSAAreas(cfg ospfConfig) []types.AreaID {
 func activeInterfaceNames(cfg ospfConfig) []string {
 	enrolled := cfg.enrolledInterfaces()
 	out := make([]string, 0, len(enrolled))
-	for _, ic := range enrolled {
-		out = append(out, ic.Name)
+	for i := range enrolled {
+		out = append(out, enrolled[i].Name)
 	}
 	slices.Sort(out)
 	return out
@@ -496,9 +499,9 @@ func activeInterfaceNames(cfg ospfConfig) []string {
 // interfaceArea returns the area an interface is bound to (for link-scoped RI, whose
 // sequence bookkeeping still keys on the interface's area).
 func (c ospfConfig) interfaceArea(name string) types.AreaID {
-	for _, ic := range c.Interfaces {
-		if ic.Name == name {
-			return ic.AreaID
+	for i := range c.Interfaces {
+		if c.Interfaces[i].Name == name {
+			return c.Interfaces[i].AreaID
 		}
 	}
 	return types.BackboneArea

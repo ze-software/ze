@@ -241,7 +241,7 @@ func registerOSPF() {
 		ConfigReads: []string{bfdapi.ConfigRoot, ifcomp.ConfigRoot, policy.RootName},
 		// policy is a hard dependency of every protocol with a filter attachment:
 		// the filter instances its chains name live under the policy root.
-		Dependencies: []string{"interface", "sysctl", policy.PluginName},
+		Dependencies: []string{labelInterface, "sysctl", policy.PluginName},
 		// OSPF's routes reach forwarding only through the writer of the data
 		// plane `interface { backend }` selects (fib-kernel on kernel, fib-vpp
 		// on VPP), so the engine resolves and loads that writer. Naming
@@ -902,7 +902,7 @@ func commandDecls() []sdk.CommandDecl {
 			Name:     cmdShowProcess,
 			Shape:    rpc.AnswerTypeTable,
 			Instance: true,
-			Columns:  []string{"area-id", colType, "interface-count"},
+			Columns:  []string{ospfKeyAreaID, colType, "interface-count"},
 		},
 		{
 			Name:     cmdShowInstance,
@@ -934,7 +934,7 @@ func commandDecls() []sdk.CommandDecl {
 			DefaultSelector: ospfLimitKeyName,
 			Shape:           rpc.AnswerTypeTable,
 			Instance:        true,
-			Columns:         []string{"name", colArea, colState, "network-type", "cost", "neighbor-count", colDR, colBDR, colPriority, "passive", "hello-interval", "dead-interval"},
+			Columns:         []string{"name", colArea, colState, "network-type", ospfKeyCost, "neighbor-count", colDR, colBDR, colPriority, ospfKeyPassive, "hello-interval", "dead-interval"},
 		},
 		{
 			Name:            cmdShowDatabase,
@@ -960,7 +960,7 @@ func commandDecls() []sdk.CommandDecl {
 			Name:          cmdShowVirtualLinks,
 			Shape:         rpc.AnswerTypeTable,
 			Instance:      true,
-			Columns:       []string{"remote-router-id", "transit-area", colState, "cost"},
+			Columns:       []string{"remote-router-id", "transit-area", colState, ospfKeyCost},
 			AddressFields: []string{colNextHop, "neighbor-address"},
 		},
 		{
@@ -988,13 +988,13 @@ func commandDecls() []sdk.CommandDecl {
 			Name:     cmdShowIPv6,
 			Shape:    rpc.AnswerTypeTable,
 			Instance: true,
-			Columns:  []string{keywordAddressFamily, fieldInstanceID, colRouterID, "interfaces", "neighbors"},
+			Columns:  []string{keywordAddressFamily, fieldInstanceID, colRouterID, keyInterfaces, "neighbors"},
 		},
 		{
 			Name:     cmdShowIPv6Instance,
 			Shape:    rpc.AnswerTypeTable,
 			Instance: true,
-			Columns:  []string{keywordAddressFamily, fieldInstanceID, colRouterID, "areas", "neighbors"},
+			Columns:  []string{keywordAddressFamily, fieldInstanceID, colRouterID, ospfKeyAreas, "neighbors"},
 		},
 		{
 			Name:            cmdShowIPv6Interface,
