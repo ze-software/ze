@@ -17,6 +17,11 @@ import (
 
 // TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd observes configured
 // retransmission and budget exhaustion from initial operator-configured Dial.
+//
+// RFC requirement: RFC1661-4.6-1 positive -- a PPPoE client configured with "restart-timer 500" repeats its first unanswered Configure-Request 350 to 900 ms after sending it.
+// RFC requirement: RFC1661-4.6-3 positive -- a PPPoE client configured with "max-configure 3" sends a silent access concentrator exactly three Configure-Requests before its PADT.
+//
+//ze:guest-root
 func TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd(t *testing.T) {
 	if !userns.Enter(t) {
 		return

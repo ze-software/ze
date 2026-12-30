@@ -13,6 +13,28 @@
   {
     "rid": "RFC1661-5.2-1",
     "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckEchoesOptionsVerbatim",
+    "unit-sha": "b391e0473d7127f1",
+    "claim-sha": "94115745bd613954",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::sendConfigureAck",
+    "producer-sha": "19ede7ebf60984f8",
+    "break": "line 2725: \"LCPConfigureAck\" -\u003e \"LCPConfigureReject\""
+  },
+  {
+    "rid": "RFC1661-5.2-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureRejectForUnrecognizedOption",
+    "unit-sha": "ccb9c1878cf93469",
+    "claim-sha": "d6feccc1500886f9",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::performAction",
+    "producer-sha": "6f18ce7b7e1e1fe2",
+    "break": "line 2472: \"s.sendConfigureNakOrReject(current)\" -\u003e \"s.sendConfigureAck(current)\""
+  },
+  {
+    "rid": "RFC1661-5.2-1",
+    "polarity": "positive",
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go::TestRFC1661ClientAckRepeatsOptionsInReceivedOrder",
     "unit-sha": "e04353a477e8b68d",
     "claim-sha": "a35ed4d7db559210",

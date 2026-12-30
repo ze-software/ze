@@ -12,6 +12,28 @@
   },
   {
     "rid": "RFC1661-5.2-2",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckDoesNotReorderOptions",
+    "unit-sha": "c42b80ae156d113f",
+    "claim-sha": "c5f17ffcabe4d8c6",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::sendConfigureAck",
+    "producer-sha": "19ede7ebf60984f8",
+    "break": "line 2725: \"req.Data)\" -\u003e \"func() []byte { d := req.Data; if len(d) \u003e 2 \u0026\u0026 d[0] == LCPOptMagic \u0026\u0026 int(d[1]) \u003c len(d) { return append(append([]byte(nil), d[d[1]:]...), d[:d[1]]...) }; return d }())\""
+  },
+  {
+    "rid": "RFC1661-5.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckEchoesOptionsVerbatim",
+    "unit-sha": "b391e0473d7127f1",
+    "claim-sha": "efcb372a43f7d3fb",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::sendConfigureAck",
+    "producer-sha": "19ede7ebf60984f8",
+    "break": "line 2725: \"req.Data)\" -\u003e \"append(append([]byte(nil), req.Data[:max(len(req.Data)-1, 0)]...), 0))\""
+  },
+  {
+    "rid": "RFC1661-5.2-2",
     "polarity": "positive",
     "unit": "internal/component/l2tp/pppoeclient/client_owner_test.go::TestClientInitialAttachmentFollowsIPCP",
     "unit-sha": "3f82ae2582565cec",

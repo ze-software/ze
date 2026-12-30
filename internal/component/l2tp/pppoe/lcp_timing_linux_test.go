@@ -10,17 +10,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
-
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
+	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane"
 )
 
 // TestPPPoEStartSessionCarriesLCPRestartConfig admits a subscriber through the
 // production PADR handler. Its unanswered LCP requests must use the operator's
 // 150 ms / three-transmission budget, so losing either copy into StartSession
 // fails the wire observation instead of merely comparing configuration structs.
+//
+// RFC requirement: RFC1661-4.6-1 positive -- a PPPoE server configured with "restart-timer 150" spaces the Configure-Requests a silent subscriber receives by at least 100 ms and spends the whole budget within a second.
+// RFC requirement: RFC1661-4.6-3 positive -- a PPPoE server configured with "max-configure 3" sends a silent subscriber exactly three Configure-Requests before the session goes down.
 func TestPPPoEStartSessionCarriesLCPRestartConfig(t *testing.T) {
 	p := extractFromConfigText(t, "set pppoe interface eth0\nset pppoe lcp restart-timer 150\nset pppoe lcp max-configure 3\n")
 	driver := ppp.NewProductionDriver(slog.Default())

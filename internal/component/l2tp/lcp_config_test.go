@@ -56,6 +56,11 @@ func TestL2TPParseLCPContainer(t *testing.T) {
 
 // TestL2TPStartSessionCarriesLCPRestartConfig exercises the production reactor
 // dispatch, then reloads it and proves an earlier StartSession retains its value.
+//
+// RFC requirement: RFC1661-4.6-1 positive -- the PPP session an L2TP server starts carries the configured Restart timer, 500 ms, and six seconds after a reload.
+// RFC requirement: RFC1661-4.6-2 positive -- the PPP session an L2TP server starts carries the configured Max-Terminate, three, and seven after a reload.
+// RFC requirement: RFC1661-4.6-3 positive -- the PPP session an L2TP server starts carries the configured Max-Configure, four, and eight after a reload.
+// RFC requirement: RFC1661-4.6-4 positive -- the PPP session an L2TP server starts carries the configured Max-Failure, six, and nine after a reload.
 func TestL2TPStartSessionCarriesLCPRestartConfig(t *testing.T) {
 	_, r, stop := newUnstartedReactor(t)
 	defer stop()

@@ -13,6 +13,17 @@
   {
     "rid": "RFC1661-4.6-4",
     "polarity": "positive",
+    "unit": "internal/component/iface/pppoe_max_failure_integration_linux_test.go::TestPPPoEClientLCPConfiguredMaxFailureEndToEnd",
+    "unit-sha": "6af136708eea0d04",
+    "claim-sha": "13805700b6f970a1",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/dialer.go::dialPrepared",
+    "producer-sha": "f5206a254f62fa5a",
+    "break": "line 288: \"cfg.Timing.LCPMaxFailure,\" -\u003e \"5,\""
+  },
+  {
+    "rid": "RFC1661-4.6-4",
+    "polarity": "positive",
     "unit": "internal/component/l2tp/lcp_config_test.go::TestL2TPParseLCPContainer",
     "unit-sha": "95fee542af5f2b86",
     "claim-sha": "1aec7b85a602d7c6",
@@ -20,6 +31,17 @@
     "producer": "internal/component/l2tp/subsystem_reload.go::extractFromProvider",
     "producer-sha": "7451a07817abf9f3",
     "break": "line 362: \"lcp, err := pppconfig.ParseLCP(\\\"l2tp\\\", l2tpRoot[\\\"lcp\\\"])\" -\u003e \"lcp, err := pppconfig.ParseLCP(\\\"l2tp\\\", l2tpRoot[\\\"lcp\\\"]); if err == nil { lcp, err = ppp.NewLCPConfig(lcp.RestartTimer(), lcp.MaxTerminate(), lcp.MaxConfigure(), 5) }\""
+  },
+  {
+    "rid": "RFC1661-4.6-4",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig",
+    "unit-sha": "7827fbb3a0a2d394",
+    "claim-sha": "182a539cba1e9102",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/reactor_kernel.go::handleKernelSuccess",
+    "producer-sha": "1c6ab7ae833fc64a",
+    "break": "line 250: \"policy.LCP,\" -\u003e \"func() ppp.LCPConfig { kept := policy.LCP; broken, err := ppp.NewLCPConfig(kept.RestartTimer(), kept.MaxTerminate(), kept.MaxConfigure(), 5); if err != nil { return kept }; return broken }(),\""
   },
   {
     "rid": "RFC1661-4.6-4",
@@ -53,6 +75,17 @@
     "producer": "internal/component/l2tp/pppconfig/lcp.go::ParseLCP",
     "producer-sha": "550ccb69a23c4b7a",
     "break": "line 72: \"defaults[i] = n\" -\u003e \"if i != 3 { defaults[i] = n }\""
+  },
+  {
+    "rid": "RFC1661-4.6-4",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go::TestRFC1661PPPoEServerSessionUsesConfiguredMaxFailure",
+    "unit-sha": "46f7b1739790e8c5",
+    "claim-sha": "f917710342f9c1d9",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
+    "producer-sha": "1036bb024067864e",
+    "break": "line 444: \"s.lcpConfig,\" -\u003e \"func() ppp.LCPConfig { kept := s.lcpConfig; broken, err := ppp.NewLCPConfig(kept.RestartTimer(), kept.MaxTerminate(), kept.MaxConfigure(), 5); if err != nil { return kept }; return broken }(),\""
   },
   {
     "rid": "RFC1661-4.6-4",

@@ -20,6 +20,10 @@ import (
 // TestPPPoEClientLCPConfiguredMaxFailureEndToEnd reads actual replies from
 // operator-configured Dial, then proves an answering peer can still open PPP.
 // MUTATION: replace Dial's configured max-failure snapshot with five.
+//
+// RFC requirement: RFC1661-4.6-4 positive -- a PPPoE client configured with "max-failure 2" answers a repeated unacceptable MRU with exactly two Configure-Naks and then a Configure-Reject of the peer's own option.
+//
+//ze:guest-root
 func TestPPPoEClientLCPConfiguredMaxFailureEndToEnd(t *testing.T) {
 	if !userns.Enter(t) {
 		return
