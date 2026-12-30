@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc4302_ah_unknown_spi_linux_test.go::TestRFC4302InstalledSPIAHPacketFindsItsSA",
     "unit-sha": "fa439e80c35b3d5f",
     "claim-sha": "09823076fcfbf2b9",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecInterfaceSAs",
     "producer-sha": "585210642d31eeae",
-    "break": "body of buildIPsecInterfaceSAs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1097: \"buildIPsecSA(ifindex, local, dataplane.SADirIn, c),\" -\u003e \"buildIPsecSA(ifindex, local, dataplane.SADirOut, c),\""
   },
   {
     "rid": "RFC4302-3.4.2-1",
@@ -38,9 +38,9 @@
     "unit": "internal/plugins/ospf/rfc4302_ipsec_test.go::TestAHInboundRequirePolicyInstalled",
     "unit-sha": "36ad11afbe3bada9",
     "claim-sha": "113aa3e2c91efccf",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecPolicies",
     "producer-sha": "a3902a723d7c65ce",
-    "break": "body of buildIPsecPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1222: \"mk(dataplane.SADirIn),\" -\u003e \"// mk(dataplane.SADirIn),\""
   }
 ]

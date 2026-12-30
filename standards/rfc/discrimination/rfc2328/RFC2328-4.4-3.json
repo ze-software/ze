@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/transport/rfc2328_link_test.go::TestOSPFTransportPassesLinkIndicationsToOSPF",
     "unit-sha": "0fe436c8480e4d2b",
     "claim-sha": "3ce9e1d3ac619f56",
-    "route": "revert",
-    "producer": "internal/plugins/ospf/transport/transport.go::HandleLinkUp",
-    "producer-sha": "5b24521846c47af0",
-    "break": "body of HandleLinkUp replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ospf/transport/transport.go::openNew",
+    "producer-sha": "222bd688825463e6",
+    "break": "line 655: \"if onUp != nil {\" -\u003e \"if false \u0026\u0026 onUp != nil {\""
   },
   {
     "rid": "RFC2328-4.4-3",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/transport/rfc2328_link_test.go::TestOSPFTransportPassesNoIndicationForNonOSPFInterface",
     "unit-sha": "ac30a6e4badfcd74",
     "claim-sha": "608179439e292647",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/transport/transport.go::HandleLinkUp",
-    "producer-sha": "5b24521846c47af0",
-    "break": "body of HandleLinkUp replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "5ae6545c114ff40a",
+    "break": "line 594: \"if !enabled {\" -\u003e \"if false \u0026\u0026 !enabled {\""
   }
 ]

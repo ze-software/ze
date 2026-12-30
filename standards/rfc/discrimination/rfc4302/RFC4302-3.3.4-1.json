@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc4302_ipsec_pmtu_integration_linux_test.go::TestAHPathMTUIsSignaledToTheLocalSender",
     "unit-sha": "75e4866eebbbff7c",
     "claim-sha": "497f223b351350c1",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecPolicies",
     "producer-sha": "a3902a723d7c65ce",
-    "break": "body of buildIPsecPolicies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1221: \"mk(dataplane.SADirOut),\" -\u003e \"// mk(dataplane.SADirOut),\""
   },
   {
     "rid": "RFC4302-3.3.4-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc4302_ipsec_pmtu_integration_linux_test.go::TestAHPathMTUIsSignaledToTheLocalSender",
     "unit-sha": "75e4866eebbbff7c",
     "claim-sha": "fa06674caf993e0c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::removeLocked",
-    "producer-sha": "7fb7af038fd3a7a4",
-    "break": "body of removeLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "53b0b92c8e662b45",
+    "break": "line 862: \"i.uninstallLocked(i.removalDataplane(), name, cur)\" -\u003e \"_ = cur\""
   }
 ]

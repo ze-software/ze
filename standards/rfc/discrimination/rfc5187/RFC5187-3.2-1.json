@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/rfc5187_preserve_restart_linux_test.go::TestRFC5187InterfaceIDPreservedAcrossRestart",
     "unit-sha": "26cbec28fc27c6c1",
     "claim-sha": "44b433c664929fde",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/gr_preserve.go::restoreInterfaceIDs",
     "producer-sha": "1685335bd18d3c5f",
-    "break": "body of restoreInterfaceIDs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 93: \"maps.Copy(e.gr.preservedIfaceIDs, m)\" -\u003e \"maps.Copy(e.gr.preservedIfaceIDs, m); for k, v := range e.gr.preservedIfaceIDs { e.gr.preservedIfaceIDs[k] = v + 1 }\""
   },
   {
     "rid": "RFC5187-3.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc5187_preserve_restart_linux_test.go::TestRFC5187InterfaceIDPreservedAcrossRestart",
     "unit-sha": "26cbec28fc27c6c1",
     "claim-sha": "b51dbc47e353ee82",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/gr_preserve.go::restoreInterfaceIDs",
     "producer-sha": "1685335bd18d3c5f",
-    "break": "body of restoreInterfaceIDs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 93: \"maps.Copy(e.gr.preservedIfaceIDs, m)\" -\u003e \"if false { maps.Copy(e.gr.preservedIfaceIDs, m) }\""
   }
 ]

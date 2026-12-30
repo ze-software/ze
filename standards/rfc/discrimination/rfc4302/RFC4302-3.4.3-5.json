@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc4302_sa_set_test.go::TestRFC4302MinimumReplayWindowReachesEverySA",
     "unit-sha": "f8d77bfc93053034",
     "claim-sha": "8548a588eb316027",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecSA",
     "producer-sha": "2c1b05c1421a4f8c",
-    "break": "body of buildIPsecSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1153: \"ReplayWin: ipsecReplayWindowFor(dir, c),\" -\u003e \"ReplayWin: 0,\""
   }
 ]

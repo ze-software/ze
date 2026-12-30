@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc4303_esp_test.go::TestRFC4303ESPReplayWindowCarriesIntegrity",
     "unit-sha": "aa742a3c5b6702ef",
     "claim-sha": "c08eb5bcde463362",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecSA",
     "producer-sha": "2c1b05c1421a4f8c",
-    "break": "body of buildIPsecSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1140: \"AuthAlgo: c.AuthAlgo,\" -\u003e \"AuthAlgo: \\\"\\\",\""
   },
   {
     "rid": "RFC4303-3.4.3-2",

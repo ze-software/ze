@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ospf/ipsec_install_test.go::TestIPsecSAPerDestinationWithOSPFSelector",
     "unit-sha": "2de77b535ba9309b",
     "claim-sha": "32d7571ef28c3cd0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecInterfaceSAs",
     "producer-sha": "585210642d31eeae",
-    "break": "body of buildIPsecInterfaceSAs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1095: \"buildIPsecSA(ifindex, ospfv3transport.AllSPFRouters, ipsecSharedDir, c),\" -\u003e \"buildIPsecSA(ifindex, ospfv3transport.AllSPFRouters, dataplane.SADirOut, c),\""
   },
   {
     "rid": "RFC4552-7-1",
@@ -16,10 +16,10 @@
     "unit": "internal/plugins/ospf/rfc4552_same_keys_test.go::TestRFC4552EveryStateSharesSPIAndKeys",
     "unit-sha": "6d7378cf24aca9a9",
     "claim-sha": "f089971903d466e6",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecInterfaceSAs",
     "producer-sha": "585210642d31eeae",
-    "break": "body of buildIPsecInterfaceSAs replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1097: \"buildIPsecSA(ifindex, local, dataplane.SADirIn, c),\" -\u003e \"buildIPsecSA(ifindex, local, dataplane.SADirIn, ipsecInterfaceConfig{SPI: c.SPI + 1, Protocol: c.Protocol}),\""
   },
   {
     "rid": "RFC4552-7-1",
@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/rfc4552_same_keys_test.go::TestRFC4552EveryStateSharesSPIAndKeys",
     "unit-sha": "6d7378cf24aca9a9",
     "claim-sha": "3c6e46b9e5f367ae",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecSA",
     "producer-sha": "2c1b05c1421a4f8c",
-    "break": "body of buildIPsecSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1143: \"EncKey:   c.encKeyBytes(),\" -\u003e \"EncKey:   nil,\""
   }
 ]

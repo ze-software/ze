@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc4303_esp_probe_linux_test.go::TestRFC4303InboundESPMapsByConfiguredDestination",
     "unit-sha": "8fd49a7e6609f3c1",
     "claim-sha": "9d65caa6b95def26",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecSA",
     "producer-sha": "2c1b05c1421a4f8c",
-    "break": "body of buildIPsecSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1130: \"Dst:   dst.AsSlice(),\" -\u003e \"Dst:   dst.Next().AsSlice(),\""
   },
   {
     "rid": "RFC4303-2.1-2",
@@ -49,9 +49,9 @@
     "unit": "internal/plugins/ospf/rfc4303_esp_test.go::TestRFC4303InboundESPSAKeyedOnConfiguredDestination",
     "unit-sha": "e6b3c478bfb1ec1e",
     "claim-sha": "5aba42d807f20e70",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecSA",
     "producer-sha": "2c1b05c1421a4f8c",
-    "break": "body of buildIPsecSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1130: \"Dst:   dst.AsSlice(),\" -\u003e \"Dst:   dst.Next().AsSlice(),\""
   }
 ]

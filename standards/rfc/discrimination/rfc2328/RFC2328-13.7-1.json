@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ospf/rfc2328_active_neighbor_test.go::TestRFC2328LSAckBelowExchangeDiscarded",
     "unit-sha": "ef48638df375dade",
     "claim-sha": "4bca8bf4f3db93fc",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/neighbor/table.go::AcceptsFlooding",
     "producer-sha": "2824e06c16337298",
-    "break": "body of AcceptsFlooding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 609: \"if n.State \u003c stateExchange {\" -\u003e \"if false \u0026\u0026 n.State \u003c stateExchange {\""
   }
 ]

@@ -27,9 +27,9 @@
     "unit": "internal/plugins/ospf/rfc3623_unplanned_cold_start_test.go::TestRFC3623UnplannedColdStartOriginatesGraceLSA",
     "unit-sha": "9ce7e3c6c29988af",
     "claim-sha": "3f202cef4ae2336a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/instance.go::openInterfaces",
-    "producer-sha": "c05e3b12568669c7",
-    "break": "body of openInterfaces replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "c13bb53fa39d5ecd",
+    "break": "line 930: \"if e.gr.maybeUnplannedRestart() {\" -\u003e \"if false \u0026\u0026 e.gr.maybeUnplannedRestart() {\""
   }
 ]

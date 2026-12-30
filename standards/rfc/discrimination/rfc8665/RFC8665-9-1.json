@@ -27,10 +27,10 @@
     "unit": "internal/plugins/ospf/rfc8665_ext_malformed_test.go::TestRFC8665LengthInvalidSubTLVIgnoredByBGPLSExport",
     "unit-sha": "38cbfa2a2121b501",
     "claim-sha": "056babc0a018982a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/bgpls_export.go::extendedV2Prefix",
     "producer-sha": "ba5e25ac65b1b50d",
-    "break": "body of extendedV2Prefix replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1063: \"p.Attributes = append(p.Attributes, bgplsPrefixAttribute(\u0026sid, sub.Value[0]))\" -\u003e \"if sid.MTID == 0 { p.Attributes = append(p.Attributes, bgplsPrefixAttribute(\u0026sid, sub.Value[0])) }\""
   },
   {
     "rid": "RFC8665-9-1",
@@ -38,10 +38,10 @@
     "unit": "internal/plugins/ospf/rfc8665_ext_malformed_test.go::TestRFC8665LengthInvalidSubTLVIgnoredByBGPLSExport",
     "unit-sha": "38cbfa2a2121b501",
     "claim-sha": "03af406d67db7c75",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/bgpls_export.go::extendedV2Prefix",
     "producer-sha": "ba5e25ac65b1b50d",
-    "break": "body of extendedV2Prefix replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1037: \"if srExtPrefixLengthInvalid(\u0026ext) {\" -\u003e \"if false \u0026\u0026 srExtPrefixLengthInvalid(\u0026ext) {\""
   },
   {
     "rid": "RFC8665-9-1",

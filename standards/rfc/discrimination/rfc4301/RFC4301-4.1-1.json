@@ -5,9 +5,9 @@
     "unit": "internal/plugins/ospf/ipsec_install_test.go::TestIPsecSAPerDestinationWithOSPFSelector",
     "unit-sha": "2de77b535ba9309b",
     "claim-sha": "afba151d25e9ebc5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/plugins/ospf/ipsec_install.go::buildIPsecSA",
     "producer-sha": "2c1b05c1421a4f8c",
-    "break": "body of buildIPsecSA replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1132: \"Mode:  dataplane.ModeTransport,\" -\u003e \"Mode:  dataplane.ModeTunnel,\""
   }
 ]
