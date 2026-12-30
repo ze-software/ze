@@ -434,6 +434,11 @@ started, and a service found then is answered as a start still settling.
 The mark behind the second row and the finding of `ze doctor` are cleared
 together when the hub starts again in the same process, so no answer sends the
 operator to an empty report.
+
+A start that leaves a refused block out also keeps the configuration as it was
+written, so `show health` still has the row of the service it took down. An
+accepted reload ends that record.
+<!-- source: cmd/ze/hub/start_omission.go -- recordStartOmission -->
 <!-- source: internal/component/plugin/dispatch/subsystem_absence.go -- SubsystemPhaseOf, SubsystemAbsence -->
 <!-- source: internal/component/plugin/server/subsystem_absence.go -- SubsystemsStarting -->
 <!-- source: internal/component/plugin/dispatch/subsystem_refusal.go -- SetSubsystemStartRefused, SubsystemStartRefused, ResetSubsystemStartRefused -->
@@ -493,8 +498,20 @@ two separate things: whether BGP ran with graceful restart on this database
 before, and the grant of a planned restart when one is still valid
 (`docs/architecture/storage-backends.md`, "BGP graceful-restart permission"). The
 first makes the start a restarting one, whatever ended the last run and however
-long ago. The reactor reads it as `RestartingStart`. The Forwarding State bit and
-the retained routes follow the grant alone.
+long ago. The reactor reads it as `RestartingStart`. The retained routes follow the
+grant alone. The Forwarding State bit follows the grant and what the hook learned: a
+valid record, the families that every FIB writer of this start which programs them
+keeps (`FamilyPreserved`), and the recorded routes that are missing (`Lost`). It ends with
+the wait that the hook started: `StaleState` answers `StaleSelectionOver` for a family
+once the table below ended it, and always `StaleNeverWaited` where `max-delay` is 0. The
+log names each of the two in its own words. A reload that gives a named instance
+another table drops the grant of that instance. One that makes its VRF device
+again, undone or not, leaves the grant and clears the bit there: the reactor asks
+`networkinstance.InstanceForwardingPreserved` for each OPEN.
+<!-- source: internal/component/bgp/reactor/peer_gr_flags.go -- forwardingStateKept -->
+<!-- source: internal/component/bgp/retainedroutes/start.go -- StaleState -->
+<!-- source: internal/component/bgp/reactor/instance_reconcile.go -- reconcileInstanceWithJournal -->
+<!-- source: internal/component/bgp/reactor/operation.go -- ensureInstanceForOperation -->
 
 A later reactor of the same daemon asks the storage owner itself and puts no route
 back. The record is running by then, so when the first BGP ran with graceful
@@ -1724,8 +1741,8 @@ All three registries (SchemaRegistry, SubsystemManager, CommandRegistry) are pop
 
 | Registry | Hot-path method | Used by |
 |----------|----------------|---------|
-| SchemaRegistry | `FindHandler` | Hub.RouteCommand (Orchestrator config dispatch) |
-| SubsystemManager | `Get`, `FindHandler` | Hub.RouteCommand, Dispatcher.Dispatch (CLI/API) |
+| SchemaRegistry | `FindHandler` | Nothing in the daemon calls it |
+| SubsystemManager | `FindHandler` | Dispatcher.Dispatch (CLI/API) |
 | CommandRegistry | `Lookup` | Dispatcher.Dispatch (CLI/API) |
 
 Pre-freeze reads fall back to the RLock path. Post-freeze mutations (e.g., `Unregister` during plugin crash recovery) rebuild and republish the frozen snapshot atomically.
@@ -1988,13 +2005,20 @@ During this state:
   any excluded service blocks or data-plane features, and the 1-based rollback
   revision for stored configurations. `buildRescueReport` drives the terminal
   notice, one error log line under `doctor-config-rescue`, the runtime doctor
-  check `hub-config-rescue` (`Order: 2800`), and SSH login warnings. All
+  check `hub-config-rescue` (`Order: 2800`), the `configuration` row of
+  `show health` (degraded, with the doctor message), and SSH login warnings. All
   surfaces say "earlier configuration" and never expose refused values or the
   word "rescue" outside `doctor-config-rescue`.
 - An accepted reload, import, rollback, restore, or hub push calls `endRescue`
   (clearing the overlay, `activeRescue`, and the window gate) and then moves
   the `recovery` pointer via `recordRecoveryIfSettled`.
 
+Downgrade recovery does not set `activeRescue`: it publishes the saved
+configuration as the active one, so nothing is refused. `recoverBootConfig`
+records it, and the same doctor check and health row report it, under
+`doctor-config-downgraded`. An accepted reload or the next start clears it.
+
+<!-- source: cmd/ze/hub/earlier_config_health.go -- earlierConfigFindings, checkEarlierConfigHealth, recordDowngradeRecovery -->
 <!-- source: cmd/ze/hub/rescue.go -- BuildRescueMark, newRescueGate, endRescue, recordRecoveryIfSettled -->
 <!-- source: cmd/ze/hub/rescue_report.go -- buildRescueReport, activateAndReportRescue, checkConfigRescue, rescueLoginWarning -->
 <!-- source: cmd/ze/hub/register_config_rescue.go -- init -->

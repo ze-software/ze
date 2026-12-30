@@ -1,13 +1,15 @@
 {
-  "note": "Insert of a stale prefix clears StaleLevel to fresh with the new attributes; the negative keeps an unrefreshed stale prefix stale while a new prefix is fresh",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: \"The Receiving Speaker MUST replace the stale routes by the routing updates received from the peer.\" TestEndOfRIBPurgeKeepsAQueuedResentRoute drives a returned neighbor over real sessions, with bgp-rib in the daemon and on a connection of its own. The neighbor sends one of two stale routes again and its End-of-RIB while the UPDATE waits in bgp-rib's queue. The route ends fresh in bgp-rib and the client reads no withdrawal of it, so a purge that overtakes the UPDATE turns it red. In the store, an insert over a stale prefix clears the level, and a stale prefix that was not sent again keeps it.",
   "requirement_sha": "eb9b7c4980430e56",
   "tests": {
     "internal/component/bgp/plugins/rib/storage/rfc4724_stale_test.go::TestFamilyRIB_InsertClearsStale": "dc1f58aea4e1377e",
-    "internal/component/bgp/plugins/rib/storage/rfc4724_stale_test.go::TestFamilyRIB_InsertNewDuringStale": "dc1f58aea4e1377e"
+    "internal/component/bgp/plugins/rib/storage/rfc4724_stale_test.go::TestFamilyRIB_InsertNewDuringStale": "dc1f58aea4e1377e",
+    "internal/component/bgp/reactor/rfc4724_purge_queued_update_test.go::TestEndOfRIBPurgeKeepsAQueuedResentRoute": "40b6b6a23e8853f3"
   },
   "units": {
     "internal/component/bgp/plugins/rib/storage/rfc4724_stale_test.go::TestFamilyRIB_InsertClearsStale": "282085d10ccf597b",
-    "internal/component/bgp/plugins/rib/storage/rfc4724_stale_test.go::TestFamilyRIB_InsertNewDuringStale": "8d7ae43ea109aa66"
+    "internal/component/bgp/plugins/rib/storage/rfc4724_stale_test.go::TestFamilyRIB_InsertNewDuringStale": "8d7ae43ea109aa66",
+    "internal/component/bgp/reactor/rfc4724_purge_queued_update_test.go::TestEndOfRIBPurgeKeepsAQueuedResentRoute": "d263f9387d9b0a96"
   },
   "verdict": "enforced"
 }

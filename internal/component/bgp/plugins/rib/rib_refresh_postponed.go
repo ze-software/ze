@@ -1,5 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- a refresh asked for before the End-of-RIB.
-// Related: rib_selected_refresh.go -- answerRefresh, the whole answer to one refresh
+// Related: rib_selected_refresh.go -- queueSelectedRefresh, and answerRefresh, the whole answer to one refresh
 // Related: aggregate_retry.go -- runAggregateRetries, the worker that answers later
 // Related: rib_replay_tx.go -- the retire functions that end a session's state
 package rib
@@ -21,13 +21,15 @@ const (
 	postponedRefreshRetryDelay = time.Second
 	// postponedRefreshProbeDelay is how long the worker waits for the sent
 	// End-of-RIB event before it asks the engine for a BoRR without one. An
-	// End-of-RIB written by a raw packet publishes no sent event.
+	// End-of-RIB written by a raw packet publishes no sent event. The worker of an
+	// ordinary destination waits as long after its BoRR (sentEventOwed).
 	postponedRefreshProbeDelay = 10 * time.Second
 )
 
-// errRefreshEventsPending says that the engine accepted the BoRR of a postponed
-// refresh, and that bgp-rib has not applied the sent event of the End-of-RIB, so
-// its copy of the Adj-RIB-Out can miss routes sent before it.
+// errRefreshEventsPending says that bgp-rib has not applied the sent event of the
+// End-of-RIB, so its copy of the Adj-RIB-Out can miss routes sent before it. The retry
+// worker below and the worker of an ordinary destination (refreshStep) answer it after
+// an accepted BoRR. errBoRRHeldForSentRoutes wraps it, and there no BoRR was asked for.
 var errRefreshEventsPending = errors.New("the routes sent before the End-of-RIB are not all recorded yet")
 
 // postponedRefreshKey is one family of one destination session.
@@ -53,19 +55,118 @@ type postponedRefresh struct {
 	borrAccepted bool
 }
 
-// postponedRefreshes is guarded by RIBManager.peerMu. Every entry of either map
-// goes with its session.
+// routeRefreshEnhanced is the word of a negotiated event for RFC 7313
+// (format.DecodedNegotiated.RouteRefresh).
+const routeRefreshEnhanced = "enhanced"
+
+// postponedRefreshes is guarded by RIBManager.peerMu. Every entry of each map
+// goes with its session, except those of enhanced.
 type postponedRefreshes struct {
-	kept map[postponedRefreshKey]*postponedRefresh
+	// early holds the families a session asked for before its UP event came
+	// (keepEarlyRefresh). The UP event takes them (answerEarlyRefreshes).
+	early map[postponedRefreshKey]struct{}
+	kept  map[postponedRefreshKey]*postponedRefresh
 	// endOfRIB holds the families whose sent End-of-RIB event is applied. Sent
-	// events are applied in order, so every route sent before it is recorded.
+	// events are applied in order, so every route sent before it is recorded. A
+	// family whose wait for that event ran out is here too (endSentEventWait).
 	endOfRIB map[postponedRefreshKey]struct{}
+	// enhanced holds the owners whose last negotiated session has enhanced route
+	// refresh (noteRouteRefresh). An entry outlives its session, and goes with the
+	// next negotiation or with the owner.
+	enhanced map[uint64]struct{}
 	// brackets holds the BoRR and EoRR order of each family that was refreshed.
 	brackets map[postponedRefreshKey]*refreshBracket
 }
 
 func postponedKey(target replayDestination, fam family.Family) postponedRefreshKey {
 	return postponedRefreshKey{destination: replayDestSession{owner: target.owner, session: target.session}, family: fam}
+}
+
+// keepEarlyRefresh keeps a request that came before the UP event of its session,
+// and answers whether it did. The engine delivers a ROUTE-REFRESH when it arrives,
+// and the UP event only when the startup convergence hold lets the session send its
+// first routes. A family is kept once however often it is asked for, and the engine
+// passes on only the families the session negotiated. An owner has one session at a
+// time, so a request drops what an earlier session of the owner asked for: a bus filter
+// can keep every UP and DOWN from bgp-rib. So a peer cannot grow this beyond the
+// families of one session.
+// It answers false for an owner that is up: the session is that one, or it ended.
+// Caller MUST NOT hold peerMu.
+//
+// RFC 2918 Section 4: "Otherwise, the BGP speaker shall re-advertise to that peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its outbound route filtering policy."
+func (r *RIBManager) keepEarlyRefresh(target replayDestination, fam family.Family) bool {
+	if target.owner == 0 {
+		return false
+	}
+	if target.session == 0 {
+		return false
+	}
+	key := postponedKey(target, fam)
+	r.peerMu.Lock()
+	if r.peerUp[target.owner] {
+		r.peerMu.Unlock()
+		return false
+	}
+	_, asked := r.postponed.early[key]
+	if !asked {
+		for other := range r.postponed.early {
+			if other.destination.owner != target.owner {
+				continue
+			}
+			if other.destination.session != target.session {
+				delete(r.postponed.early, other)
+			}
+		}
+		if r.postponed.early == nil {
+			r.postponed.early = make(map[postponedRefreshKey]struct{})
+		}
+		r.postponed.early[key] = struct{}{}
+	}
+	r.peerMu.Unlock()
+	if !asked {
+		logPostponedRefresh(target, fam, ribevents.RefreshPostponedForEndOfRIB)
+	}
+	return true
+}
+
+// takeEarlyRefreshes removes the families kept for session before its UP event,
+// and answers them. Caller MUST NOT hold peerMu.
+func (r *RIBManager) takeEarlyRefreshes(session replayDestSession) []family.Family {
+	r.peerMu.Lock()
+	defer r.peerMu.Unlock()
+	var asked []family.Family
+	for key := range r.postponed.early {
+		if key.destination != session {
+			continue
+		}
+		asked = append(asked, key.family)
+		delete(r.postponed.early, key)
+	}
+	return asked
+}
+
+// answerEarlyRefreshes queues the refreshes that the session of t asked for before
+// this UP event, and sends nothing itself: the initial sync can wait for the handler
+// of this event to return. The UP event decides who answers. The worker of an ordinary
+// destination sends the first routes, then the refresh. For any other destination
+// the refresh waits like one that came before the End-of-RIB. With `rib from disable`
+// the reactor answers, and it had the request itself.
+// Caller MUST NOT hold peerMu or aggregateMu.
+func (r *RIBManager) answerEarlyRefreshes(t peerTransition) {
+	target := replayDestination{peer: t.addr, owner: t.owner, session: t.destinationSession}
+	for _, fam := range r.takeEarlyRefreshes(replayDestSession{owner: target.owner, session: target.session}) {
+		if t.ribFromDisable {
+			continue
+		}
+		if t.ordinaryDestination {
+			r.queueSelectedRefresh(target.peer.String(), target.owner, target.session, true, fam)
+			continue
+		}
+		entry := &postponedRefresh{target: target, reason: ribevents.RefreshPostponedForEndOfRIB}
+		if r.keepPostponedRefresh(postponedKey(target, fam), entry) {
+			r.wakePostponedRefreshes()
+		}
+	}
 }
 
 // joinPostponedRefresh adds this request to a refresh the session is already
@@ -186,7 +287,7 @@ func (r *RIBManager) keepPostponedRefresh(key postponedRefreshKey, entry *postpo
 	case ribevents.RefreshPostponedForPrefixes, ribevents.RefreshPostponedForOwnerExcluded,
 		ribevents.RefreshPostponedForUnansweredBoRR:
 		entry.retryAt = entry.retryAt.Add(postponedRefreshRetryDelay)
-	case ribevents.RefreshPostponedForEndOfRIB:
+	case ribevents.RefreshPostponedForEndOfRIB, ribevents.RefreshPostponedForSentRoutes:
 		if _, applied := r.postponed.endOfRIB[key]; !applied {
 			entry.retryAt = entry.retryAt.Add(postponedRefreshProbeDelay)
 		}
@@ -265,9 +366,94 @@ func (r *RIBManager) endOfRIBApplied(target replayDestination, fam family.Family
 	return applied
 }
 
+// noteRouteRefresh records what a negotiated event says of route refresh. The engine
+// delivers it before the UP event of the session. Caller MUST NOT hold peerMu.
+func (r *RIBManager) noteRouteRefresh(owner uint64, negotiated string) {
+	if owner == 0 {
+		return
+	}
+	r.peerMu.Lock()
+	defer r.peerMu.Unlock()
+	if negotiated != routeRefreshEnhanced {
+		delete(r.postponed.enhanced, owner)
+		return
+	}
+	if r.postponed.enhanced == nil {
+		r.postponed.enhanced = make(map[uint64]struct{})
+	}
+	r.postponed.enhanced[owner] = struct{}{}
+}
+
+// awaitsSentEvent answers whether a refresh of fam on target's session has to wait for
+// the sent event of the End-of-RIB. Until that event is applied, the Adj-RIB-Out can
+// miss routes that the reactor sent before it, and the peer would remove them at the
+// EoRR.
+//
+// It is false where the answer loses nothing or the event cannot come: a peer
+// without enhanced route refresh gets no EoRR, and a session that ran before the RIB
+// joined it can have had its End-of-RIB before. A peer whose negotiated event a bus
+// filter kept from bgp-rib counts as one without. A session that ended waits for nothing:
+// the request for its BoRR then says that it ended. Caller MUST NOT hold peerMu.
+func (r *RIBManager) awaitsSentEvent(target replayDestination, fam family.Family) bool {
+	if target.session == 0 {
+		return false
+	}
+	r.peerMu.RLock()
+	_, enhanced := r.postponed.enhanced[target.owner]
+	meta := r.peerMeta[target.owner]
+	attached := meta != nil && meta.attachedObserver
+	held := r.replayDestinationHeldLocked(target)
+	r.peerMu.RUnlock()
+	if !held {
+		return false
+	}
+	if !enhanced {
+		return false
+	}
+	if attached {
+		return false
+	}
+	return !r.endOfRIBApplied(target, fam)
+}
+
+// postponeForSentEvent keeps a refresh of fam that target's session asked for while
+// awaitsSentEvent holds, and answers whether it does. The reason of a kept one is
+// ribevents.RefreshPostponedForSentRoutes. Caller MUST NOT hold peerMu or aggregateMu.
+func (r *RIBManager) postponeForSentEvent(target replayDestination, fam family.Family) bool {
+	if !r.awaitsSentEvent(target, fam) {
+		return false
+	}
+	entry := &postponedRefresh{target: target, reason: ribevents.RefreshPostponedForSentRoutes}
+	if r.keepPostponedRefresh(postponedKey(target, fam), entry) {
+		logPostponedRefresh(target, fam, ribevents.RefreshPostponedForSentRoutes)
+		r.wakePostponedRefreshes()
+	}
+	return true
+}
+
+// endSentEventWait counts the End-of-RIB of fam as applied once the wait for its sent
+// event ran out. No later refresh of the session waits for that event again.
+// Caller MUST NOT hold peerMu.
+func (r *RIBManager) endSentEventWait(target replayDestination, fam family.Family) {
+	r.peerMu.Lock()
+	defer r.peerMu.Unlock()
+	if !r.replayDestinationHeldLocked(target) {
+		return // The session ended, and its marks with it.
+	}
+	if r.postponed.endOfRIB == nil {
+		r.postponed.endOfRIB = make(map[postponedRefreshKey]struct{})
+	}
+	r.postponed.endOfRIB[postponedKey(target, fam)] = struct{}{}
+}
+
 // dropPostponedRefreshesLocked forgets every kept refresh and End-of-RIB of the
 // destinations ended accepts. Caller MUST hold peerMu.
 func (r *RIBManager) dropPostponedRefreshesLocked(ended func(replayDestSession) bool) {
+	for key := range r.postponed.early {
+		if ended(key.destination) {
+			delete(r.postponed.early, key)
+		}
+	}
 	for key := range r.postponed.kept {
 		if ended(key.destination) {
 			delete(r.postponed.kept, key)
@@ -354,6 +540,7 @@ func (r *RIBManager) attemptPostponedRefresh(ctx context.Context, fam family.Fam
 		return r.resumeRefresh(ctx, entry.target, fam, entry.offers)
 	}
 	if entry.borrAccepted {
+		r.endSentEventWait(entry.target, fam)
 		return r.answerRefresh(ctx, entry.target, fam)
 	}
 	if r.endOfRIBApplied(entry.target, fam) {
@@ -399,6 +586,7 @@ func (r *RIBManager) settlePostponedRefreshLocked(key postponedRefreshKey, entry
 	again := entry.again
 	entry.again = false
 	if errors.Is(err, rpc.ErrEndOfRIBNotSent) {
+		entry.reason = ribevents.RefreshPostponedForEndOfRIB
 		entry.retryAt = now.Add(postponedRefreshProbeDelay)
 		// The event is published before the engine counts the End-of-RIB as
 		// written, so a refusal beside an applied event lasts a moment.

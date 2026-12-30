@@ -531,9 +531,9 @@ func TestExtractRestartCapabilities_DynamicTemplate(t *testing.T) {
 		{
 			name: "LLGR", extract: extractLLGRCapabilities, code: 71,
 			want: map[string]string{
-				"group:ix": "00010180001c20",
-				"member":   "00010180000e10",
-				"ix":       "00010180000708",
+				"group:ix": "00010100001c20",
+				"member":   "00010100000e10",
+				"ix":       "00010100000708",
 			},
 		},
 	}

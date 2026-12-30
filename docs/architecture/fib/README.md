@@ -41,14 +41,24 @@ The AF_MPLS in-labels and the nexthop objects belong to no single instance. `swe
 
 ## The routes the kernel still holds
 
-`registry.ForwardingStateHeld` answers which of a list of routes the forwarding planes still hold. A plugin that keeps its routes when ze stops (`PreservesForwardingState`) also declares `HoldsForwardingState`, and a route counts only when every such plugin holds it. A plugin that has no answer, or fails to look, holds nothing, and the caller gets an error to report.
+`registry.ForwardingStateHeld` answers which of a list of routes the forwarding planes still hold. It asks only the FIB writers that its caller names. At a planned restart BGP names the ones that run (`registry.LoadedPlugins`), because a reload keeps the writer that the engine added, also when `interface { backend }` changes. At the start no plugin runs yet, so BGP names the ones that the start loads for the configuration (`config.FIBWritersThatWillRun`). Both include a writer that the engine added for a route producer. A plugin that keeps its routes when ze stops (`PreservesForwardingState`) also declares `HoldsForwardingState`, and a route counts only when every such plugin that runs holds it. A FIB writer declares the address families it programs (`ForwardingStateFamilies`), whether or not it keeps them: `fib-kernel` declares IPv4 and IPv6 unicast and keeps both, unless it flushes at the stop. `fib-vpp` declares the same two and has no `PreservesForwardingState`, so it claims neither, and `ForwardingStateHeld` does not ask it. VPP can still hold the routes: one in its systemd unit keeps its FIB while Ze restarts ([fib-vpp-route-ownership.md](fib-vpp-route-ownership.md#the-sweep)), and one that Ze spawned stops with Ze. Nothing compares what VPP holds with what Ze installed, so Ze claims nothing. A plugin that has no answer, or fails to look, holds nothing, and the caller gets an error to report.
+
+What a protocol may tell its neighbors is a stricter question, and `registry.PreservedFamilies` answers it: a family counts only when every running writer that declares it keeps its routes, because the neighbors' traffic can enter any of the planes. With `fib-kernel` beside `fib-vpp`, `PreservedFamilies` is empty and `WritersLosingFamily` names `fib-vpp`, so BGP leaves the Forwarding State bit clear and logs that name. The kernel routes there serve the router's own traffic. `ForwardingStatePreserved` and `ForwardingStateHeld` still answer for `fib-kernel` alone, so those routes are recorded at a planned restart and put back at the start.
 
 `fib-kernel` answers from a listing of the kernel, by table and prefix, on a socket of its own. It needs no running plugin and changes nothing. A route is held when Ze installed it and one of its next hops is live. A route can also redirect: a next hop sends the packet to be looked up again in another table. Such a route is held only when each table it names forwards the same prefix, by a route of any owner. That target does not count when it is gone, has only dead next hops, discards the packet, or is itself a redirect. The other tables are listed only when a held route has a redirect.
 
-<!-- source: internal/component/plugin/registry/forwarding_held.go -- ForwardingStateHeld, ForwardingRoute -->
+<!-- source: internal/component/plugin/registry/forwarding_held.go -- ForwardingStateHeld, ForwardingRoute, PreservedFamilies, WritersLosingFamily -->
+<!-- test: internal/component/plugin/registry/forwarding_state_test.go -- TestPreservedFamiliesNeedEveryWriterOfTheFamily -->
+<!-- test: internal/component/bgp/reactor/forwarding_state_test.go -- TestForwardingStateBitNeedsEveryWriterOfTheFamily -->
+<!-- source: internal/component/bgp/retainedroutes/record.go -- runningFIBWriters, fibWritersOfStart -->
 <!-- source: internal/plugins/fib/kernel/forwarding_held.go -- heldForwardingState, forwardingTargets -->
 <!-- source: internal/plugins/fib/kernel/forwarding_held_linux.go -- openForwardingReader, listTableRoutes, parseTableRoute, applyNexthopObject -->
 <!-- test: internal/component/plugin/registry/forwarding_held_test.go -- TestForwardingStateHeldNeedsEveryPreservingPlane -->
+<!-- source: internal/plugins/fib/kernel/register.go -- preservesForwardingState, preservedFamilies -->
+<!-- test: internal/plugins/fib/vpp/forwarding_families_test.go -- TestFibVPPDeclaresItsFamiliesAndPreservesNone -->
+<!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive, startSystemdVPPInstance -->
+<!-- test: internal/plugins/fib/kernel/preserved_families_test.go -- TestForwardingStatePreservedAsksWritersThatRun -->
+<!-- test: internal/plugins/fib/kernel/preserved_families_integration_linux_test.go -- TestKernelPlaneDeclaresOnlyFamiliesItKeeps -->
 <!-- test: internal/plugins/fib/kernel/forwarding_held_test.go -- TestForwardingStateHeldListsZeRoutes -->
 <!-- test: internal/plugins/fib/kernel/forwarding_held_linux_test.go -- TestParseTableRoute, TestApplyNexthopObject -->
 

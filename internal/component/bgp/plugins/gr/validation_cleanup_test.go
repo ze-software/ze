@@ -88,19 +88,19 @@ func grJSONLLGROpenEnvelope(t *testing.T, direction, peer string, owner, conn ui
 
 // TestGRReportsRefusedOwnerExcludedResend proves AC-11's bgp-gr caller half
 // over the real SDK dispatch path (both DirectBridge and external wire): when
-// readvertiseLLGR dispatches clear bgp rib out-excluding-owner and the engine
+// readvertiseLLGR dispatches request bgp rib source readvertise and the engine
 // returns an error answer (surfaced by the SDK as a Go error into
-// dispatchCommandAnswer's err != nil branch), bgp-gr raises its report under
+// runCommandInInstance's err != nil branch), bgp-gr raises its report under
 // doctor-bgp-gr-rib-command-failed and dispatches no second resend.
 //
-// VALIDATES: AC-11 (gr.go dispatchCommandAnswer, gr_consecutive.go readvertiseLLGR,
+// VALIDATES: AC-11 (gr.go runCommandInInstance, gr_consecutive.go readvertiseLLGR,
 // doctor_runtime.go reportRIBCommandFailed).
-// PREVENTS: a refused owner-excluded resend failing silently or retrying in a loop.
+// PREVENTS: a refused resend failing silently or retrying in a loop.
 func TestGRReportsRefusedOwnerExcludedResend(t *testing.T) {
 	refusedErr := opererr.New(
-		"The owner-excluded route replay failed for 1 destination (ipv4/unicast)",
-		"- 192.0.2.70 (ipv4/unicast): overtaken row 198.51.101.0/24 did not settle; the bracket was left open with no EoRR",
-		"ze clear bgp rib out 192.0.2.70 ipv4/unicast",
+		"Ze could not send 1 long-lived stale route (ipv4/unicast) again to 1 neighbor",
+		"- 192.0.2.70: 1 route can be left without the LLGR_STALE mark: the offer of 198.51.101.0/24 was refused",
+		"ze clear bgp rib out 192.0.2.70 family ipv4/unicast",
 	)
 
 	for _, transport := range pluginengine.Transports() {
@@ -128,7 +128,7 @@ func TestGRReportsRefusedOwnerExcludedResend(t *testing.T) {
 					if err := json.Unmarshal(params, &in); err != nil {
 						return nil, err
 					}
-					if in.Command == "clear bgp rib out-excluding-owner" {
+					if in.Command == "request bgp rib source readvertise" {
 						mu.Lock()
 						resendCalls = append(resendCalls, slices.Clone(in.Args))
 						mu.Unlock()
@@ -183,18 +183,18 @@ func TestGRReportsRefusedOwnerExcludedResend(t *testing.T) {
 			assert.Equal(t, rpc.ReportError, ev.Severity)
 			assert.Equal(t, fixShowDoctor, ev.Fix)
 			assert.Contains(t, ev.Subject, peerAddr)
-			assert.Contains(t, ev.Subject, "clear bgp rib out-excluding-owner")
-			assert.Contains(t, ev.Message, "clear bgp rib out-excluding-owner")
+			assert.Contains(t, ev.Subject, "request bgp rib source readvertise")
+			assert.Contains(t, ev.Message, "request bgp rib source readvertise")
 			assert.Contains(t, ev.Message, "198.51.101.0/24")
 
 			mu.Lock()
 			calls := slices.Clone(resendCalls)
 			mu.Unlock()
-			require.Len(t, calls, 1, "bgp-gr must not dispatch a second owner-excluded resend after refusal")
-			require.Equal(t, []string{"owner", "1702", "family", "ipv4/unicast"}, calls[0])
+			require.Len(t, calls, 1, "bgp-gr must not dispatch a second resend after refusal")
+			require.Equal(t, []string{"owner", "1702", "connection", "42", "family", "ipv4/unicast"}, calls[0])
 
 			assert.Contains(t, logs.String(), "code="+codeDoctorBGPGRRIBCommandFailed)
-			assert.Contains(t, logs.String(), "clear bgp rib out-excluding-owner")
+			assert.Contains(t, logs.String(), "request bgp rib source readvertise")
 		})
 	}
 }

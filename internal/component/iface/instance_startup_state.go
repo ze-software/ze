@@ -26,7 +26,8 @@ const (
 	// kernel with the configured table when Ze first placed it at startup.
 	InstanceDeviceStartupFound
 	// InstanceDeviceStartupCreated means Ze created the VRF device (or deleted
-	// and recreated it because its table differed) at startup or on reload.
+	// and recreated it because its table differed) at startup or on reload, or that
+	// the undo of a failed placement made it again.
 	InstanceDeviceStartupCreated
 )
 
@@ -105,6 +106,18 @@ func (t *instanceStartupTracker) recordReload(wanted []networkinstance.Instance,
 			t.states[name] = InstanceDeviceStartupCreated
 		}
 	}
+}
+
+// recordMadeAgain records that this run deleted the VRF device of an instance, for an
+// undo that gives the device back. The kernel dropped the routes of the old device, so
+// the instance is Created whether or not the new device could be made.
+func (t *instanceStartupTracker) recordMadeAgain(name string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.states == nil {
+		t.states = make(map[string]InstanceDeviceStartupState, 1)
+	}
+	t.states[name] = InstanceDeviceStartupCreated
 }
 
 func (t *instanceStartupTracker) state(name string) InstanceDeviceStartupState {

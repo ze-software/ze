@@ -31,5 +31,16 @@
     "producer": "internal/component/bgp/plugins/rib/rib_recovery.go::recoveryEligibleLocked",
     "producer-sha": "a8c5ddf07aad0fe0",
     "break": "line 238: \"return r.retainedPeers[candidate.PeerOwner]\" -\u003e \"return false\""
+  },
+  {
+    "rid": "RFC9494-4.4-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc9494_replay_election_test.go::TestLongLivedResendIsLeftToElection",
+    "unit-sha": "7f750c948935155e",
+    "claim-sha": "09f40fcf31712da7",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/replay_election.go::leaveResend",
+    "producer-sha": "f64e6340e0e5c243",
+    "break": "line 148: \"s.oweResend(peer, owe)\" -\u003e \"_ = owe\""
   }
 ]

@@ -180,8 +180,9 @@ Optional metadata:
 | `DataPlaneSelector` | `*DataPlaneSelector` | Backend selector leaf (`LeafPath`), governed config roots (`Roots`), primary selector flag (`SelectsDataPlane`, unique across the registry), and backend list callback (`RegisteredBackends`) |
 | `DataPlaneFeatures` | `[]DataPlaneFeature` | Forwarding-plane requirements (`Planes` or `FollowsSelector`, mutually exclusive) and active-in-config rule (`DataPlaneInUseConfigRoot`, `DataPlaneInUsePredicate`, or `DataPlaneInUseSelectedPlugin`). Subsystems with no plugin registration declare predicate features through `RegisterDataPlaneFeature` |
 | `HostSideDataPlane` | `bool` | Marks that this declaration acts on the Linux host itself, beside the selected data plane; requires `DataPlane` or at least one `DataPlaneFeatures` entry |
-| `PreservesForwardingState` | `func(tree map[string]any) bool` | Whether the routes this plugin installs stay in its forwarding plane when ze stops, under the given configuration. `registry.ForwardingStatePreserved` answers yes when one plugin does |
-| `HoldsForwardingState` | `func(routes []ForwardingRoute) ([]bool, error)` | Which of the asked routes the forwarding plane holds now, read from the plane and not from a running engine. `registry.ForwardingStateHeld` asks every plugin that preserves its routes and counts a route as held only when each of them holds it. A preserving plugin that declares none, or fails, holds nothing, and the caller reports the error (`docs/architecture/fib/README.md`) |
+| `PreservesForwardingState` | `func(tree map[string]any) bool` | Whether the routes this plugin installs stay in its forwarding plane when ze stops, under the given configuration. Only a FIB writer that runs is asked: the caller passes the names (`config.FIBWritersThatWillRun` at a start, `registry.LoadedPlugins` in a running daemon). So a writer whose section is absent was loaded by the engine, and answers for its defaults. `registry.ForwardingStatePreserved` answers yes when one of them does, which decides whether BGP records its routes at a planned restart. It does not decide what BGP tells its neighbors (`ForwardingStateFamilies`) |
+| `ForwardingStateFamilies` | `[]family.Family` | The address families whose routes this plugin writes in its forwarding plane. `registry.WritersDeclaringFamily` answers which writers declare a family, whatever they do at a stop: the doctor check of `forwarding-state-always` asks it. The declaration alone says nothing about a restart: the routes stay only when `PreservesForwardingState` says yes, and a plugin without that function keeps none. `registry.PreservedFamilies` lists a family only when every running writer that declares it keeps its routes, and `registry.WritersLosingFamily` names the ones that do not. So a declaration without `PreservesForwardingState` keeps the Forwarding State bit of the family clear, whatever another writer keeps. A plugin that has it lists only a family that `HoldsForwardingState` can answer for, because BGP tells its neighbors that the routes of the family survived. `fib-kernel` and `fib-vpp` declare IPv4 and IPv6 unicast, and `fib-vpp` keeps none |
+| `HoldsForwardingState` | `func(routes []ForwardingRoute) ([]bool, error)` | Which of the asked routes the forwarding plane holds now, read from the plane and not from a running engine. `registry.ForwardingStateHeld` asks every FIB writer that runs and preserves its routes, and counts a route as held only when each of them holds it. A preserving plugin that declares none, or fails, holds nothing, and the caller reports the error (`docs/architecture/fib/README.md`) |
 | `NoDataPlaneChoice` | `bool` | Marks a `ProgramsFIB` plugin with empty `DataPlane` as the deliberate choice to program no data plane (`fib-dummy`). `validateDataPlaneDecl` refuses it without `ProgramsFIB` or with a `DataPlane`, and `evaluateDataPlaneVerdict` refuses it alongside any other `ProgramsFIB` plugin in use |
 | `RunsInProcessOnly` | `bool` | The plugin reaches daemon state a forked process does not hold. Config validation refuses `process separate;` for it, the process start refuses it too, and `ze doctor` reports an `external` block that runs it (`doctor-plugin-external-unsupported`). Such a plugin registers no `CLIHandler`: `ze plugin <name>` then exits 1 and prints the problem, the reason and the `internal` endpoint to write (`cli.Run`, `inProcessOnlyError`), while a declaration query (`ZE_PLUGIN_MODE=declare`) is still answered. `l2tp-pool` alone keeps a handler, because its engine refuses a forked start with a reason of its own. A handler that only returns an exit code hides that reason, and `TestInProcessOnlyPluginsSayWhyTheyStop` refuses it over every registered plugin. A plugin that needs only the event bus does not set it. Every other selectable plugin owes a `CLIHandler` that runs it (`TestForkablePluginsHaveARealCLIHandler`) |
 | `PeerUpBarrier` | `bool` | The plugin registers the peer on the peer-up event, so End-of-RIB waits for it |
@@ -616,29 +617,20 @@ from one answer, `registry.PluginsForConfigPaths`, so a config the doors call
 valid is one boot can resolve. A minimal build validating a config whose root
 needs a compiled-out dependency is refused naming the missing build tag, as its
 boot is. The FIB plugin boot adds for the configured data plane is the one
-member these doors do not resolve, because the data plane is read by the
-`iface` component, which `config` does not import.
+member these doors do not resolve.
 
 The set those doors resolve starts from `ExtractPluginsFromTree`. When that
 extraction fails, the set is unknown, so the dependency refusal is not asked:
 `verifyTree` reports the extraction failure once, as a
 `*config.PluginExtractionError`, and that failure refuses the config as
-`LoadConfig` refuses it. A failure from a registered extractor carries the
-section it reads (`RegisterPluginExtractor`): the bgp extractor fails when the
-bgp tree does not resolve, and a door that checks the bgp section itself
-drops the relayed copy rather than list one failure twice. `ze config
-validate` drops it because its bgp check reports the same `ResolveBGPTree`
-failure; the editor drops it when its own pass (or, at commit, the engine's
-peer resolution) already refused the config, and adds it otherwise. `ze
-doctor` drops it from its `config-semantics` check, because its bgp peer check
-(`doctor-config-bgp-peer`) reports the same `ResolveBGPTree` failure and is
-registered by the package that registers the bgp extractor. A failure
-in the `bus { }` block itself carries no section and is always reported,
-under `config-plugin-extract` in `ze config validate`.
+`LoadConfig` refuses it. Only the `bus { }` block and the command line name
+plugins, so no config section can cause this failure. Every door reports it:
+`ze config validate` under `config-plugin-extract`, the editor, and the
+`config-semantics` check of `ze doctor`.
 
-<!-- source: internal/component/config/loader.go -- PluginExtractionError, RegisterPluginExtractor, ExtractPluginsFromTree -->
+<!-- source: internal/component/config/loader.go -- PluginExtractionError, ExtractPluginsFromTree -->
 <!-- source: internal/component/config/validate_semantic.go -- ValidateSemantics -->
-<!-- source: internal/component/cli/validator.go -- editorReportsPluginVerifyError, pluginVerifyTransitionError -->
+<!-- source: internal/component/cli/validator.go -- Validate, pluginVerifyTransitionError -->
 <!-- source: internal/component/config/cli/cmd_validate.go -- runValidation -->
 <!-- source: internal/component/plugin/registry/missing_dependency.go -- MissingDependencyError, newMissingDependencyError, UnloadedDependencyError -->
 <!-- source: internal/component/plugin/registry/registry.go -- ResolveDependencies, PluginsForConfigPaths -->
@@ -904,10 +896,30 @@ is configuration that the producer declares, in `ConfigRoots` or `ConfigReads`
 table are such configuration, so they load the writer. An IGP that `bgp ls-export` pulls
 is not: the path is a setting of BGP, so the IGP runs and loads no writer at boot. `ze doctor`,
 the kernel capability checks and
-the offline `| implied` evaluation judge the same set. A reload, and the undo of a rejected
-one, ask the same question for the plugins that they start (`computeWillRunProducers`), so
+the offline `| implied` evaluation judge the same set. `config.FIBWritersThatWillRun` answers
+which writers a start loads for a configuration, the one that the engine adds included. The kernel
+capability checks use it, and so does BGP at its start, which asks before any plugin runs whether
+the routes survived a restart. A plugin given with `--plugin` counts as a written one. That is the
+`--plugin` of the process that asks: `ze doctor` and `ze config validate` count what their own
+command line has, and not that of a daemon. An endpoint or a `--plugin` that has the name of a
+FIB plugin and runs a foreign program keeps boot from adding a writer (`hasConfiguredPlugin`), so
+the answer is then empty, unless the configuration chooses another FIB plugin.
+
+That answer is not what a daemon runs after a reload, which keeps the writer that the engine
+added (row 3 below). A caller in a running daemon asks `registry.LoadedPlugins`, which the plugin
+server answers from its processes. BGP does so at a planned restart, before it records the routes
+that the forwarding planes hold. When no plugin server answers, it records nothing and reports it.
+<!-- source: internal/component/bgp/retainedroutes/record.go -- runningFIBWriters, fibWritersOfStart -->
+<!-- source: internal/component/plugin/registry/filter_declaration.go -- LoadedPlugins -->
+<!-- test: internal/component/plugin/server/fib_writers_boot_test.go TestFIBWritersThatWillRunAskBoot -->
+<!-- test: internal/component/bgp/config/retained_routes_test.go TestStopRecordsWhatTheRunningWritersHold -->
+
+A reload, and the undo of a rejected
+one, ask `registry.HeldNeedProducers` too, for the plugins that they start (`computeWillRunProducers`), so
 the commit that adds the first network instance with static routes loads the writer too. A
 reload also counts each producer that already runs, whatever loaded it.
+<!-- source: internal/component/config/fib_writers.go -- FIBWritersThatWillRun, PluginsThatWillRun -->
+<!-- test: internal/component/config/infra/fib_writers_test.go TestFIBWritersThatWillRunMatchBoot -->
 <!-- source: internal/component/plugin/registry/dataplane_writer.go -- HeldNeedProducers -->
 <!-- source: internal/component/plugin/server/reload_dataplane_writer.go -- computeWillRunProducers -->
 <!-- test: internal/component/plugin/server/instance_autoload_test.go TestFirstInstanceBlockLoadsFIBWriter -->
@@ -927,6 +939,15 @@ the same declaration covers routes and MPLS label entries. When no plugin
 programs the selected data plane (or its writer is compiled out),
 `JudgeDataPlaneWriter` refuses the load, and `ze doctor` reports the same
 refusal through `plugin-dataplane-writer`.
+
+Startup, reload and `ze doctor` read the data plane through one function,
+`ConfigDataPlane`, which asks the registered primary `DataPlaneSelector`. When
+no plugin registers that selector, or it cannot be read, each of them reports
+the refusal for a producer that needs a writer. It is never read as "no data
+plane".
+<!-- source: internal/component/plugin/server/startup_autoload.go -- ConfigDataPlane, unreadDataPlane -->
+<!-- source: internal/component/plugin/server/config.go -- ServerConfig.DataPlaneRefusal -->
+<!-- test: internal/component/plugin/server/startup_dataplane_refusal_test.go TestUnregisteredDataPlaneSelectorIsReported -->
 
 On config reload, `judgeReloadWriters` evaluates the whole candidate (the
 producers that will run, the candidate's chosen `ProgramsFIB` plugins from the
@@ -1080,10 +1101,11 @@ The count is taken over the delivery set rather than the registry. A plugin that
 declares the barrier but subscribes to no state events never takes delivery, so
 counting it would cost every peer the full timeout.
 
-The barrier is separate from the session-ready report below. This one says a
-plugin has REGISTERED the peer and holds the End-of-RIB; that one says a
-plugin's peer-up replay is out, lowers the replay fence, and holds no
-End-of-RIB. The dispatcher
+The barrier is separate from the session-ready report below. The barrier says that
+a plugin has REGISTERED the peer. The report says that a plugin's peer-up replay is
+out, and the last one lowers the replay fence. The End-of-RIB waits for both
+([what the marker orders](../behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+The dispatcher
 delivers the peer-up event to one plugin at a time and waits for each
 delivery's result on the FSM callback goroutine (`deliverPeerState`), for an
 in-process plugin and an external one alike. The initial sync is started before
@@ -1108,8 +1130,10 @@ the notification, so no plugin handler delays it.
 The startup convergence hold (`update-delay`) is the exception: while it owns a
 session's initial update no sync runs and the gate stays closed. The peer-up
 notification waits for the release too, so no peer-up handler runs before it.
-The plugins still receive the session's negotiated event, its UPDATEs and its
-End-of-RIB markers meanwhile, and `show bgp peer` answers `established`. The
+The plugins still receive the session's negotiated event, its UPDATEs, its
+End-of-RIB markers and its ROUTE-REFRESH messages meanwhile, and `show bgp peer`
+answers `established`. A plugin that answers a ROUTE-REFRESH must keep one that comes
+before the peer-up, as `bgp-rib` does. The
 release starts the sync and the notification together
 (`runHeldInitialUpdates`). A session that ends during the hold gives its plugins
 no peer-up.

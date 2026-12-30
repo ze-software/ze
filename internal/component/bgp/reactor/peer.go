@@ -2000,10 +2000,8 @@ func (p *Peer) SetReactor(r *Reactor) {
 // group's template, that group -- in one query, so per-peer and per-group
 // declarations are not lost behind a plugin's global ones.
 //
-// It also writes the two bits of code 64 that report on a restart of Ze
-// (RFC 4724 Section 4.1). The Restart State bit follows the start and this
-// peer's first Established session, never a time. The Forwarding State bit
-// follows the window of a planned restart (RestartUntil).
+// It also writes the bits of code 64 and code 71 that report on a restart of Ze
+// (restartFlagsFor).
 func (p *Peer) pluginCapabilitySnapshot() pluginCapabilitySnapshot {
 	injected := p.pluginCapabilityDeclarations()
 	if len(injected) == 0 {
@@ -2015,9 +2013,7 @@ func (p *Peer) pluginCapabilitySnapshot() pluginCapabilitySnapshot {
 	settings := p.settings
 	p.mu.RUnlock()
 
-	restartUntil, forwardingPreserved := r.instanceRestartFlags(settings.NetworkInstance)
-	inRestartWindow := !restartUntil.IsZero() && p.clock.Now().Before(restartUntil)
-	injected = restartFlagsFor(injected, r.owesRestartState(settings), inRestartWindow, forwardingPreserved)
+	injected = r.restartFlagsFor(injected, settings, p.clock.Now())
 
 	caps := make([]capability.Capability, len(injected))
 	for i, ic := range injected {

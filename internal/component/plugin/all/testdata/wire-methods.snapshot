@@ -94,6 +94,7 @@ ze-bgp:rib-source-attach-community
 ze-bgp:rib-source-delete-with-community
 ze-bgp:rib-source-mark-stale
 ze-bgp:rib-source-purge-stale
+ze-bgp:rib-source-readvertise
 ze-bgp:rib-source-release-routes
 ze-bgp:rib-source-retain-routes
 ze-bgp:rib-wire-inject

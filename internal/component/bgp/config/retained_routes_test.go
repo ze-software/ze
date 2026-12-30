@@ -37,6 +37,7 @@ type retainedScene struct {
 	bootErr  error
 	lost     []string // what the plane does not hold
 	planeErr error
+	loaded   []string // the plugins that run
 }
 
 func retainedTree(maxDelay string, flush bool) map[string]any {
@@ -54,15 +55,17 @@ func newRetainedScene(t *testing.T) *retainedScene {
 	t.Helper()
 	report.ResetForTest()
 	t.Cleanup(report.ResetForTest)
-	scene := &retainedScene{dir: t.TempDir(), boot: "one-boot"}
+	scene := &retainedScene{dir: t.TempDir(), boot: "one-boot", loaded: []string{"bgp-rib", "test-plane"}}
 	t.Cleanup(retainedroutes.ReplaceBootIdentityForTest(func() (string, error) { return scene.boot, scene.bootErr }))
 	snapshot := registry.Snapshot()
 	registry.Reset()
 	t.Cleanup(func() { registry.Restore(snapshot) })
 	require.NoError(t, registry.Register(registry.Registration{
 		Name: "test-plane", Description: "a forwarding plane that keeps its routes unless it flushes them",
-		RunEngine:  func(net.Conn) int { return 0 },
-		CLIHandler: func([]string) int { return 0 },
+		ConfigRoots: []string{"plane"}, ProgramsFIB: true,
+		RunEngine:               func(net.Conn) int { return 0 },
+		CLIHandler:              func([]string) int { return 0 },
+		ForwardingStateFamilies: []family.Family{family.IPv4Unicast, family.IPv6Unicast},
 		PreservesForwardingState: func(tree map[string]any) bool {
 			plane, written := tree["plane"].(map[string]any)
 			return written && plane["flush"] == false
@@ -75,6 +78,14 @@ func newRetainedScene(t *testing.T) *retainedScene {
 			return held, scene.planeErr
 		},
 	}))
+	require.NoError(t, registry.Register(registry.Registration{
+		Name: "test-lossy-plane", Description: "a forwarding plane that loses its routes with ze",
+		ConfigRoots: []string{"lossy-plane"}, ProgramsFIB: true,
+		RunEngine:               func(net.Conn) int { return 0 },
+		CLIHandler:              func([]string) int { return 0 },
+		ForwardingStateFamilies: []family.Family{family.IPv4Unicast, family.IPv6Unicast},
+	}))
+	t.Cleanup(registry.SetRuntimeLoadedPlugins(func() []string { return scene.loaded }))
 	var err error
 	scene.store, err = storage.Create(scene.dir)
 	require.NoError(t, err)
@@ -128,7 +139,7 @@ func (s *retainedScene) restart(t *testing.T, tree map[string]any) (*reactor.Rea
 	t.Cleanup(stop)
 	cfg := new(reactor.Config)
 	r := reactor.New(cfg)
-	readGRMarker(r, s.store, tree)
+	readGRMarker(r, s.store)
 	require.NotNil(t, r.RestartStart())
 	return r, cfg
 }
@@ -228,6 +239,101 @@ func TestPrepareWritesRetainedRoutes(t *testing.T) {
 	})
 }
 
+// Goal: the stop records what the FIB writers that run hold, also when a start on the
+// same configuration loads another writer.
+// Method: stop a router whose configuration names the plane that keeps its routes, with
+// another set of plugins running, or with nobody who can say which ones run.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects D11, D16. RFC 4724 Section 4.1:
+// "can be set only if the forwarding state has indeed been preserved".
+// PREVENTS: a valid record of no route after a reload kept fib-vpp over a change to
+// `interface { backend kernel; }`, or when a foreign program runs under the name of a
+// FIB plugin. The next start then told the neighbors that nothing was lost.
+func TestStopRecordsWhatTheRunningWritersHold(t *testing.T) {
+	const prefix = "198.51.100.0/24"
+	for _, tc := range []struct {
+		name    string
+		loaded  []string
+		unknown bool // no plugin server says what runs
+		routes  bool
+		reports int
+	}{
+		{name: "the plane of the configuration runs", loaded: []string{"bgp-rib", "test-plane"}, routes: true},
+		{name: "a reload kept another writer", loaded: []string{"bgp-rib", "test-lossy-plane"}},
+		{name: "no writer of ze runs", loaded: []string{"bgp-rib"}},
+		{name: "nobody says what runs", unknown: true, reports: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scene := newRetainedScene(t)
+			scene.insert(t, networkinstance.DefaultTableID, prefix, retainedGateway)
+			tree := retainedTree("60", false)
+			scene.runs(tree)
+			scene.loaded = tc.loaded
+			if tc.unknown {
+				registry.SetRuntimeLoadedPlugins(nil)
+			}
+
+			require.NoError(t, prepareGRMarker(retainedCaps(120), scene.store, ""), "the restart goes on")
+			assert.Equal(t, tc.reports, retainedReports())
+			r, cfg := scene.restart(t, tree)
+			assert.False(t, cfg.RestartUntil.IsZero(), "the window stays")
+			assert.True(t, r.RestartStart().RanBefore(), "the Restart State bit stays")
+			assert.Equal(t, tc.routes, r.RestartStart().RecordValid())
+			if tc.routes {
+				assert.Contains(t, scene.stale(t, networkinstance.DefaultTableID), prefix)
+			} else {
+				assert.Empty(t, scene.stale(t, networkinstance.DefaultTableID))
+			}
+		})
+	}
+}
+
+// Goal: a second planned restart hides nothing that the first one left undone.
+// Method: restart a router with two routes, let BGP learn one of them again, and
+// restart it once more before its route selection ends. In the second case the
+// kernel lost the other route at the first restart.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects D11: the record of a stop is all
+// or nothing. The window and the restart itself are still recorded.
+// PREVENTS: a valid record without the missing route, after which the peers are
+// told that ze kept forwarding it.
+func TestSecondRestartDuringSelectionWritesNoRecord(t *testing.T) {
+	const learned, waiting = "198.51.100.0/24", "203.0.113.0/24"
+	for _, tc := range []struct {
+		name string
+		lost []string
+	}{
+		{name: "the route is still stale"},
+		{name: "the first restart lost the route", lost: []string{waiting}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scene := newRetainedScene(t)
+			tree := retainedTree("60", false)
+			scene.insert(t, networkinstance.DefaultTableID, learned, retainedGateway)
+			scene.insert(t, networkinstance.DefaultTableID, waiting, retainedGateway)
+			scene.runs(tree)
+			require.NoError(t, prepareGRMarker(retainedCaps(120), scene.store, ""))
+
+			scene.lost = tc.lost
+			r, _ := scene.restart(t, tree)
+			require.True(t, r.RestartStart().RecordValid(), "the first restart left a record")
+			require.Len(t, r.RestartStart().Missing(), len(tc.lost))
+			adapter, ok := r.ReactorLifecycleAdapter().(interface{ SetConfigTree(map[string]any) })
+			require.True(t, ok)
+			adapter.SetConfigTree(tree)
+			runningReactor.Store(r)
+			scene.insert(t, networkinstance.DefaultTableID, learned, retainedGateway)
+			require.NoError(t, prepareGRMarker(retainedCaps(120), scene.store, ""))
+
+			r, cfg := scene.restart(t, tree)
+			assert.False(t, r.RestartStart().RecordValid())
+			assert.False(t, cfg.RestartUntil.IsZero(), "the window stays")
+			assert.True(t, r.RestartStart().RanBefore(), "the Restart State bit stays")
+			assert.Zero(t, retainedReports(), "nothing failed")
+		})
+	}
+}
+
 // VALIDATES: AC-10: a stop whose Loc-RIB holds no BGP winner still writes a
 // record. The next start on the same boot learns that it is valid, and puts
 // nothing back.
@@ -307,7 +413,7 @@ func TestStartHookHandsRecordValidFact(t *testing.T) {
 			start := r.RestartStart()
 			assert.Equal(t, tc.valid, start.RecordValid())
 			assert.Equal(t, tc.grant, !cfg.RestartUntil.IsZero())
-			assert.Equal(t, tc.grant && registry.ForwardingStatePreserved(tc.tree), cfg.ForwardingPreserved)
+			assert.Equal(t, tc.grant && registry.ForwardingStatePreserved(tc.tree, []string{"test-plane"}), cfg.ForwardingPreserved)
 			var missing []string
 			for _, prefix := range start.Missing() {
 				assert.Equal(t, networkinstance.DefaultTableID, prefix.Table)
@@ -343,7 +449,7 @@ func TestStartConsumesTheRecordOnce(t *testing.T) {
 
 	cfg = new(reactor.Config)
 	later := reactor.New(cfg)
-	readGRMarker(later, scene.store, retainedTree("60", false))
+	readGRMarker(later, scene.store)
 	assert.True(t, cfg.RestartUntil.IsZero())
 	assert.Empty(t, later.RestartStart().Deadlines())
 	assert.False(t, later.RestartStart().RecordValid())

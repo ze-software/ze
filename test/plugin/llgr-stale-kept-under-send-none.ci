@@ -52,7 +52,6 @@ option=timeout:value=55s
 option=linger:value=true
 option=asn:value=65004
 option=open:value=router-id:id=192.0.2.4
-option=repeats:value=true
 action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDEC400304C0000204C00804FDF200C8180A0200
 expect=bgp:conn=1:seq=2:announced=180A0100
 action=rewrite:conn=1:seq=2:source=marker.txt:dest=source-relayed
@@ -72,7 +71,6 @@ option=asn:value=65002
 option=open:value=router-id:id=192.0.2.2
 option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
 option=open:value=llgr:stale-time=120:family=ipv4/unicast
-option=repeats:value=true
 reject=bgp:conn=1:pattern=FDF200C8
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A0100
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C0000204180A0200
@@ -90,6 +88,8 @@ option=asn:value=65003
 option=open:value=router-id:id=192.0.2.3
 option=open:value=graceful-restart:restart-time=3:family=ipv4/unicast
 option=open:value=llgr:stale-time=120:family=ipv4/unicast
+# late connects as the period starts, so it can get 10.1.0.0/24 twice: with its first
+# routes, and from the resend that begins the period.
 option=repeats:value=true
 reject=bgp:conn=1:pattern=FDF200C8
 # NO_EXPORT belongs to a neighbor without LLGR alone.

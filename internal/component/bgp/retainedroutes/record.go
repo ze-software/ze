@@ -57,19 +57,58 @@ func bootIdentity() (string, error) {
 	return identity, nil
 }
 
+// runningFIBWriters answers the FIB writers of ze that run now, by name. The stop asks
+// it, and not what a start would load for the same configuration: a reload keeps the
+// writer that ze loaded, also when the data plane changes. An error means that nobody
+// can say what runs.
+func runningFIBWriters() ([]string, error) {
+	running, known := registry.LoadedPlugins()
+	if !known {
+		return nil, errors.New("find which plugin installs the routes: no plugin server says which plugins run")
+	}
+	var writers []string
+	for _, name := range running {
+		if registry.ProgramsFIB(name) {
+			writers = append(writers, name)
+		}
+	}
+	return writers, nil
+}
+
+// fibWritersOfStart answers the FIB writers that this start loads for active, a
+// configuration without its inactive parts. No plugin runs yet, so only the
+// configuration can say it. One that Ze loads itself, for a static route or an OSPF
+// route, is in the answer: it keeps its routes as a written one does.
+func fibWritersOfStart(active map[string]any) ([]string, error) {
+	tree, err := config.TreeFromPluginMap(active)
+	if err != nil {
+		return nil, fmt.Errorf("read the configuration: %w", err)
+	}
+	writers, err := config.FIBWritersThatWillRun(tree)
+	if err != nil {
+		return nil, fmt.Errorf("find which plugin installs the routes: %w", err)
+	}
+	return writers, nil
+}
+
 // Record answers the bytes to store for a planned restart: every route BGP won
 // in tables, in any network instance of tree, that the forwarding planes hold.
 // tree is the running configuration. A record with no route is still a record:
 // it says that this stop left the forwarding plane alone on this kernel boot.
 //
-// It answers nil and no error when no plugin keeps its routes under tree. On an
+// It answers nil and no error when no FIB writer that runs keeps its routes under
+// tree. The caller MUST ask while the plugins still run. On an
 // error nothing may be stored, and the caller MUST report it: a record that
 // leaves out routes nobody could ask about would read as routes BGP never had.
 //
 // RFC 4724 Section 4.1: "When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale."
 func Record(tree map[string]any, tables *locrib.TableSet) ([]byte, error) {
 	active := config.ActiveConfigMap(tree)
-	if !registry.ForwardingStatePreserved(active) {
+	writers, err := runningFIBWriters()
+	if err != nil {
+		return nil, err
+	}
+	if !registry.ForwardingStatePreserved(active, writers) {
 		return nil, nil
 	}
 	instances, err := networkinstance.ParseMap(active)
@@ -81,7 +120,7 @@ func Record(tree map[string]any, tables *locrib.TableSet) ([]byte, error) {
 		return nil, err
 	}
 	routes := selectedRoutes(tables, instances.Named())
-	held, err := registry.ForwardingStateHeld(active, forwardingRoutes(routes))
+	held, err := registry.ForwardingStateHeld(active, writers, forwardingRoutes(routes))
 	if err != nil {
 		return nil, fmt.Errorf("ask which routes the forwarding plane holds: %w", err)
 	}

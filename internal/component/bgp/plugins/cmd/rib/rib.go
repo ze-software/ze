@@ -262,6 +262,8 @@ func positionalCommands() []positionalCommand {
 			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily), keyword(leafCommunity)})},
 		{wireMethod: "ze-bgp:rib-source-delete-with-community", path: "request bgp rib source delete-with-community",
 			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily), keyword(leafCommunity)})},
+		{wireMethod: "ze-bgp:rib-source-readvertise", path: "request bgp rib source readvertise",
+			leaves: slices.Concat(physicalSource, []positionalLeaf{keyword(leafFamily)})},
 		{wireMethod: "ze-bgp:rib-recovery", path: "request bgp rib recovery", leaves: []positionalLeaf{
 			value(leafDestination), value("destination-owner"), value(leafFamily), value("add-path"), value("sent-add-path"),
 			keyword("limit"), rest("key"),

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/networkinstance"
 )
 
@@ -554,8 +555,9 @@ func makeGRCapValueWithFamilies(restartTime int, families ...[2]int) []byte {
 	return value
 }
 
-// VALIDATES: SetFBit sets the Forwarding State bit on EVERY address-family
-// tuple of a code-64 capability, and changes nothing else in the value.
+// VALIDATES: SetFBit sets the Forwarding State bit on each address-family tuple of
+// a code-64 capability whose family the forwarding plane keeps, here all of them,
+// and changes nothing else in the value.
 // PREVENTS: Ze telling a peer it preserved no forwarding state after a restart
 // that preserved it, which RFC 4724 Section 4.2 answers by having the peer
 // "immediately remove all the stale routes" for that family.
@@ -565,7 +567,7 @@ func TestSetFBitOnEveryFamilyTuple(t *testing.T) {
 		{Code: grCapCode, Value: makeGRCapValueWithFamilies(300, [2]int{1, 1}, [2]int{2, 1}), Plugin: "gr"},
 	}
 
-	result := SetFBit(caps)
+	result := SetFBit(caps, everyFamily)
 
 	want := []byte{0x01, 0x2c, 0x00, 0x01, 0x01, 0x80, 0x00, 0x02, 0x01, 0x80}
 	if !bytes.Equal(result[0].Value, want) {
@@ -581,8 +583,8 @@ func TestSetFBitLeavesRestartFlagsAlone(t *testing.T) {
 		{Code: grCapCode, Value: makeGRCapValueWithFamilies(120, [2]int{1, 1})},
 	}
 
-	both := SetFBit(SetRBit(caps))
-	reversed := SetRBit(SetFBit(caps))
+	both := SetFBit(SetRBit(caps), everyFamily)
+	reversed := SetRBit(SetFBit(caps, everyFamily))
 
 	if !bytes.Equal(both[0].Value, reversed[0].Value) {
 		t.Fatalf("order changed the value: % x vs % x", both[0].Value, reversed[0].Value)
@@ -606,20 +608,20 @@ func TestSetFBitNoFamilyTuple(t *testing.T) {
 		{Code: grCapCode, Value: []byte{0x00, 0x78}},
 	}
 
-	result := SetFBit(caps)
+	result := SetFBit(caps, everyFamily)
 
 	if !bytes.Equal(result[0].Value, []byte{0x00, 0x78}) {
 		t.Errorf("SetFBit value = % x, want 00 78", result[0].Value)
 	}
 }
 
-// VALIDATES: non-code-64 capabilities are returned byte for byte.
+// VALIDATES: a capability other than code 64 and code 71 is returned byte for byte.
 // PREVENTS: the F bit reaching a capability whose octets mean something else.
 func TestSetFBitLeavesOtherCapabilitiesAlone(t *testing.T) {
 	multiprotocol := []byte{0x00, 0x01, 0x00, 0x01}
 	caps := []plugin.InjectedCapability{{Code: 1, Value: multiprotocol}}
 
-	result := SetFBit(caps)
+	result := SetFBit(caps, everyFamily)
 
 	if !bytes.Equal(result[0].Value, multiprotocol) {
 		t.Errorf("SetFBit changed code 1: % x", result[0].Value)
@@ -633,9 +635,56 @@ func TestSetFBitOriginalUnmodified(t *testing.T) {
 	original := makeGRCapValueWithFamilies(120, [2]int{1, 1})
 	caps := []plugin.InjectedCapability{{Code: grCapCode, Value: original}}
 
-	SetFBit(caps)
+	SetFBit(caps, everyFamily)
 
 	if original[5] != 0x00 {
 		t.Errorf("original flags octet modified: 0x%02x", original[5])
 	}
+}
+
+// everyFamily is a forwarding plane that keeps the routes of every family.
+func everyFamily(family.Family) bool { return true }
+
+// Goal: the window of a restart is the time a neighbor can keep the routes of ze.
+// Method: declare code 64 and code 71 to one or two peers and compare the seconds.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-12 (f), (g): the largest sum
+// of Restart Time and Long-Lived Stale Time for one family of one peer. RFC 9494
+// Section 4.2: "limited by the sum of the Restart Time [...] and the Long-Lived
+// Stale Time".
+// PREVENTS: a grant that ends while the neighbors still keep the routes, and one
+// that adds up the times of two peers or of two families.
+func TestRestartWindowCountsLongLivedStaleTime(t *testing.T) {
+	ipv4, ipv6 := [2]int{1, 1}, [2]int{2, 1}
+	gr := func(peer string, seconds int, families ...[2]int) plugin.InjectedCapability {
+		return plugin.InjectedCapability{Code: 64, Value: makeGRCapValueWithFamilies(seconds, families...), PeerAddr: peer}
+	}
+	llgr := func(peer string, seconds int, fam [2]int) plugin.InjectedCapability {
+		return plugin.InjectedCapability{Code: 71, PeerAddr: peer, Value: []byte{
+			byte(fam[0] >> 8), byte(fam[0]), byte(fam[1]), 0, byte(seconds >> 16), byte(seconds >> 8), byte(seconds),
+		}}
+	}
+	for _, tt := range []struct {
+		name string
+		caps []plugin.InjectedCapability
+		want int
+	}{
+		{"one family in both", []plugin.InjectedCapability{gr("a", 5, ipv4), llgr("a", 3600, ipv4)}, 3605},
+		{"code 71 declared first", []plugin.InjectedCapability{llgr("a", 3600, ipv4), gr("a", 5, ipv4)}, 3605},
+		{"code 64 lists no family", []plugin.InjectedCapability{gr("a", 0), llgr("a", 3600, ipv4)}, 3600},
+		{"two families are not added", []plugin.InjectedCapability{gr("a", 100, ipv4), llgr("a", 50, ipv4), llgr("a", 120, ipv6)}, 150},
+		{"two peers are not added", []plugin.InjectedCapability{gr("a", 100, ipv4), gr("b", 5, ipv4), llgr("b", 60, ipv4)}, 100},
+		{"the longest each field holds", []plugin.InjectedCapability{gr("a", 4095, ipv4), llgr("a", 16777215, ipv4)}, 16781310},
+		{"both are zero", []plugin.InjectedCapability{gr("a", 0, ipv4), llgr("a", 0, ipv4)}, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, declaration := RestartWindow(tt.caps)
+			require.Equal(t, tt.want, got)
+			require.NotNil(t, declaration)
+			require.Equal(t, uint8(64), declaration.Code)
+		})
+	}
+	got, declaration := RestartWindow([]plugin.InjectedCapability{llgr("a", 3600, ipv4)})
+	require.Zero(t, got, "code 71 without code 64 is ignored (RFC 9494 Section 4.5)")
+	require.Nil(t, declaration)
 }

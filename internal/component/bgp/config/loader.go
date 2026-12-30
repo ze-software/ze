@@ -9,6 +9,7 @@ package bgpconfig
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/ze-software/ze/internal/chaos"
@@ -32,6 +33,9 @@ import (
 // Controlled by ze.log.bgp.config environment variable.
 // Uses LazyLogger to pick up config file settings applied after init().
 var configLogger = slogutil.LazyLogger("bgp.config")
+
+// restartLogger answers the logger of graceful restart. Tests replace it.
+var restartLogger = func() *slog.Logger { return slogutil.Logger("bgp.gr") }
 
 // loadReactor parses config and creates a configured Reactor.
 func loadReactor(input string) (*reactor.Reactor, error) {
@@ -160,17 +164,12 @@ func injectChaos(r *reactor.Reactor, coord registry.CoordinatorAccessor) {
 // decides the Restart State bit, and no window limits it. The expiry of a
 // planned restart limits the Forwarding State bit and the retained routes.
 //
-// tree is the configuration this start is running, and it answers the second
-// half of the Restarting Speaker's signal: whether the forwarding plane kept
-// Ze's routes while Ze was down, which is the per-family Forwarding State bit.
-// The question goes to the registry rather than to a named forwarding plugin,
-// so the engine states no plugin's name (registry.ForwardingStatePreserved).
-//
 // The Forwarding State bit reports on "the previous BGP restart", so a start with
-// no unexpired grant has nothing to report and the reactor never reads it.
-func readGRMarker(r *reactor.Reactor, store storage.Storage, tree map[string]any) {
+// no unexpired grant has nothing to report. With one, the reactor decides the bit
+// for each family (Reactor.forwardingStateKept).
+func readGRMarker(r *reactor.Reactor, store storage.Storage) {
 	if start := retainedroutes.TakeStart(); start != nil {
-		applyRestartStart(r, start, tree)
+		applyRestartStart(r, start)
 		return
 	}
 	if store == nil {
@@ -181,29 +180,42 @@ func readGRMarker(r *reactor.Reactor, store storage.Storage, tree map[string]any
 		retainedroutes.ReportMarkerFailure(retainedroutes.OperationOpen, err, grStartupFix)
 		return
 	}
-	consumeGRMarker(r, owner, tree)
+	consumeGRMarker(r, owner)
 }
 
-func consumeGRMarker(r *reactor.Reactor, owner storage.RestartMarkerStorage, tree map[string]any) {
-	applyRestartStart(r, retainedroutes.WithoutHook(owner), tree)
+func consumeGRMarker(r *reactor.Reactor, owner storage.RestartMarkerStorage) {
+	applyRestartStart(r, retainedroutes.WithoutHook(owner))
 }
 
 // applyRestartStart sets the restart window of the default instance. That of a
 // named one also needs its device, which bgp/plugin asks about when it applies
 // the instance (applyStartupGRMarkers).
-func applyRestartStart(r *reactor.Reactor, start *retainedroutes.Start, tree map[string]any) {
+func applyRestartStart(r *reactor.Reactor, start *retainedroutes.Start) {
 	r.SetRestartStart(start)
-	expiry := start.Deadlines()[networkinstance.DefaultTableID]
+	deadlines := start.Deadlines()
+	expiry := deadlines[networkinstance.DefaultTableID]
 	if expiry.IsZero() {
-		if start.RanBefore() {
-			slogutil.Logger("bgp.gr").Info("BGP restarted: each peer with graceful restart is told so until its session is back, and that no forwarding state was preserved")
+		if !start.RanBefore() {
+			return
+		}
+		// A named instance can have a window where the default one has none. Its
+		// peers can be told that forwarding was preserved, and its own line says so
+		// (applyStartupGRMarkers).
+		if len(deadlines) > 0 {
+			restartLogger().Info("BGP restarted: each peer with graceful restart is told so until its session is back. Those in the default network instance are also told that no forwarding state was preserved there, except where the configuration sets the Forwarding State bit")
+		} else {
+			restartLogger().Info("BGP restarted: each peer with graceful restart is told so until its session is back, and that no forwarding state was preserved, except where the configuration sets the Forwarding State bit")
 		}
 		return
 	}
-	preserved := registry.ForwardingStatePreserved(tree)
+	// It says whether there is a family that every FIB writer of it keeps. False does
+	// not say that the routes are lost: one writer can keep them where another loses
+	// the same family. What the neighbors are told is decided for each family later
+	// (Reactor.logForwardingStateClear).
+	familyKept := start.ForwardingPreserved()
 	r.SetRestartUntil(expiry)
-	r.SetForwardingPreserved(preserved)
-	slogutil.Logger("bgp.gr").Info("GR restart marker found", "expires", expiry, "forwarding-preserved", preserved)
+	r.SetForwardingPreserved(familyKept)
+	restartLogger().Info("GR restart marker found", "expires", expiry, "family-kept-by-all-its-fib-writers", familyKept)
 }
 
 const grStartupFix = retainedroutes.StartupFix

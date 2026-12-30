@@ -1261,8 +1261,10 @@ func (r *RIBManager) dispatch(event *Event) {
 	case rpc.EventKindEoRR:
 		// RFC 7313 Section 4: End of Route Refresh from peer - purge remaining stale routes
 		r.handleEoRR(event)
+	case rpc.EventKindNegotiated:
+		r.noteRouteRefresh(event.PeerOwner, event.RouteRefresh)
 	case rpc.EventKindUnspecified, rpc.EventKindOpen, rpc.EventKindNotification,
-		rpc.EventKindKeepalive, rpc.EventKindEOR, rpc.EventKindNegotiated,
+		rpc.EventKindKeepalive, rpc.EventKindEOR,
 		rpc.EventKindUpdateFiltered, rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
 		// These events do not change the RIB.
 	default:
@@ -2125,7 +2127,8 @@ func (r *RIBManager) finishRetentionOnDownLocked(state *peerGRState, effects *pe
 
 // settlePeerTransition does the work applyPeerTransitionLocked left for after
 // peerMu is released: it joins the retired replay stages, clears the per-peer
-// failure records of a peer that is not up, and purges a departed peer.
+// failure records of a peer that is not up, purges a departed peer, and queues the
+// refreshes that a session asked for before this UP event.
 // Caller MUST NOT hold peerMu.
 func (r *RIBManager) settlePeerTransition(t peerTransition, effects peerTransitionEffects) {
 	defer effects.aggregates.end()
@@ -2159,6 +2162,12 @@ func (r *RIBManager) settlePeerTransition(t peerTransition, effects peerTransiti
 
 	if t.reason == rpc.ReasonPeerRemoved {
 		r.forgetAggregateHolder(t.owner)
+	}
+	if t.isUp {
+		if t.attachedDestination() {
+			r.selectedDispatch.noteAttached(t.addr, t.destinationSession)
+		}
+		r.answerEarlyRefreshes(t)
 	}
 	// RFC 9774 Section 6.2: a peer that was up before this RIB attached to it
 	// is owed the aggregates too, and no peer-up replay follows for it.

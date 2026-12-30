@@ -6,9 +6,14 @@
 package bgpconfig
 
 import (
+	"bytes"
+	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -125,7 +130,8 @@ func TestCutOffRunMakesARestartingStart(t *testing.T) {
 
 // VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-13: a planned restart is
 // recorded whenever a peer declares graceful restart, whatever its Restart Time,
-// and the next start is a restarting one. The window is the longest Restart Time.
+// and the next start is a restarting one. The window is the longest
+// sum of the Restart Time and the Long-Lived Stale Time of one family of one peer.
 // With no such peer nothing is written and the restart is accepted.
 // PREVENTS: `request restart` that closes every session in silence and then opens
 // them with the Restart State bit clear, because no peer has a Restart Time.
@@ -133,13 +139,13 @@ func TestRestartStateBitOwedWithoutRestartTime(t *testing.T) {
 	gr := func(seconds byte) plugin.InjectedCapability {
 		return plugin.InjectedCapability{Code: 64, Value: []byte{0, seconds}, Plugin: "bgp-gr"}
 	}
-	longLived := plugin.InjectedCapability{Code: 71, Value: []byte{0, 1, 1, 0x80, 0, 14, 16}, Plugin: "bgp-gr"}
+	longLived := plugin.InjectedCapability{Code: 71, Value: []byte{0, 1, 1, 0x00, 0, 14, 16}, Plugin: "bgp-gr"}
 	for _, tc := range []struct {
 		name   string
 		caps   []plugin.InjectedCapability
 		window bool
 	}{
-		{"long-lived alone", []plugin.InjectedCapability{gr(0), longLived}, false},
+		{"long-lived alone", []plugin.InjectedCapability{gr(0), longLived}, true},
 		{"an empty graceful-restart block", []plugin.InjectedCapability{gr(0)}, false},
 		{"one peer with a Restart Time and one without", []plugin.InjectedCapability{gr(0), gr(30)}, true},
 	} {
@@ -172,6 +178,51 @@ func TestRestartStateBitOwedWithoutRestartTime(t *testing.T) {
 	})
 }
 
+// Goal: the log denies preserved forwarding for all peers only when that is true in
+// every network instance, and else for the default instance alone.
+// Method: start after a planned restart whose windows cover no instance, the named one
+// alone, or the default one, and read what graceful restart logs.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects D16, what the log says of the
+// Forwarding State bit.
+// PREVENTS: a router with graceful restart only in a VRF whose log denies the
+// preserved forwarding that the peers in the VRF are told of.
+func TestRestartLineSpeaksForTheInstancesWithNoWindow(t *testing.T) {
+	const (
+		all         = "until its session is back, and that no forwarding state was preserved"
+		defaultOnly = "Those in the default network instance are also told that no forwarding state was preserved there"
+		found       = "GR restart marker found"
+	)
+	for _, tc := range []struct {
+		name    string
+		windows map[uint32]uint32
+		want    string
+	}{
+		{name: "no window", want: all},
+		{name: "a window in a named instance alone", windows: map[uint32]uint32{1001: 60}, want: defaultOnly},
+		{name: "a window in the default instance", windows: map[uint32]uint32{networkinstance.DefaultTableID: 60}, want: found},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scene := newRetainedScene(t)
+			owner, err := storage.RestartMarkerFor(scene.store)
+			require.NoError(t, err)
+			failure, err := owner.PrepareRestartMarkerTables(time.Now(), tc.windows, nil, "")
+			require.NoError(t, errors.Join(err, failure))
+			var sink bytes.Buffer
+			previous := restartLogger
+			restartLogger = func() *slog.Logger { return slog.New(slog.NewTextHandler(&sink, nil)) }
+			t.Cleanup(func() { restartLogger = previous })
+
+			r, _ := scene.restart(t, retainedTree("60", false))
+			require.True(t, r.RestartingStart())
+			require.Len(t, r.RestartStart().Deadlines(), len(tc.windows))
+			for _, line := range []string{all, defaultOnly, found} {
+				assert.Equal(t, line == tc.want, strings.Contains(sink.String(), line), "%q in %s", line, sink.String())
+			}
+		})
+	}
+}
+
 // VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-15 (e): BGP removed and
 // added again in one run of the daemon is a restarting start with no grant, and
 // puts nothing back. The first BGP of the run keeps what the start hook found.
@@ -181,7 +232,7 @@ func TestSecondBGPStartAsksTheStorageOwner(t *testing.T) {
 	second := func(scene *retainedScene) (*reactor.Reactor, *reactor.Config) {
 		cfg := new(reactor.Config)
 		r := reactor.New(cfg)
-		readGRMarker(r, scene.store, retainedTree("60", false))
+		readGRMarker(r, scene.store)
 		return r, cfg
 	}
 	t.Run("after a planned restart", func(t *testing.T) {

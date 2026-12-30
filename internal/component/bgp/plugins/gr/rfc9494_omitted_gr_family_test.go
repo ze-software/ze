@@ -228,10 +228,10 @@ func TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry(t *testing.
 				release := make(chan struct{})
 				finished := make(chan struct{})
 				gp.dispatchHook = func(command string, args ...string) {
-					if command == "clear bgp rib out-excluding-owner" {
-						if len(args) == 4 {
-							if args[3] == "ipv4/unicast" {
-								require.Equal(t, []string{"owner", "701", "family", "ipv4/unicast"}, args)
+					if command == "request bgp rib source readvertise" {
+						if len(args) == 6 {
+							if args[5] == "ipv4/unicast" {
+								require.Equal(t, []string{"owner", "701", "connection", "41", "family", "ipv4/unicast"}, args)
 								close(entered)
 								<-release
 							}

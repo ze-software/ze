@@ -1,13 +1,17 @@
 {
-  "note": "Two clauses, both asserted. Sender: TestRFC9494_FlagsReservedBitsZeroOnSend fails unless the encoded Flags octet is exactly 0x80 (any reserved bit set goes red). Receiver: TestRFC9494_FlagsReservedBitsIgnoredOnReceive fails if a 0xFF Flags octet errors or decodes differently from 0x80, and if 0x7F leaks into the F bit.",
+  "code": {
+    "internal/component/bgp/grmarker/grmarker.go::SetFBit": "d8cb8ec33f4d6c37",
+    "internal/component/bgp/plugins/gr/gr_forwarding_always.go::forwardStateFlags": "47b326645a0460f2"
+  },
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 3.1: \"The remaining bits are reserved and MUST be set to zero by the sender and ignored by the receiver.\" The receiver clause holds: 0xFF decodes as 0x80, and 0x7F reads as F clear. The sender clause is only half proved now. TestRFC9494_FlagsReservedBitsZeroOnSend reads the value that the plugin declares from the configuration, with forwarding-state-always not set, and requires 0x00. Since this work grmarker.SetFBit writes the same octet afterwards, for each OPEN after a planned restart, and forwardStateFlags sets it for a family under forwarding-state-always. No tag of this row reads the octet after either write, so a break that sets a reserved bit there leaves both tagged tests green. The code complies: both write 0x80 alone. TestSetFBitInLongLivedCapability asserts the whole value after SetFBit and is not tagged; a tag on it closes most of this.",
   "requirement_sha": "e0ad66d4bf961ace",
   "tests": {
-    "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_FlagsReservedBitsIgnoredOnReceive": "fbb1a8177ead42a5",
-    "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_FlagsReservedBitsZeroOnSend": "fbb1a8177ead42a5"
+    "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_FlagsReservedBitsIgnoredOnReceive": "4a65c05334bf1a4e",
+    "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_FlagsReservedBitsZeroOnSend": "4a65c05334bf1a4e"
   },
   "units": {
     "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_FlagsReservedBitsIgnoredOnReceive": "9ed2c95dddedfb3b",
-    "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_FlagsReservedBitsZeroOnSend": "f44fb34c3fa1e7b7"
+    "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_FlagsReservedBitsZeroOnSend": "ea9fb92d4b33a9f4"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

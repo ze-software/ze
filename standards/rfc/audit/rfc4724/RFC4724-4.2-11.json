@@ -1,27 +1,27 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleEOREvent": "d427140cd84cc5a9",
-    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.dispatchRetained": "5f8ba62080bee34d",
-    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onEORReceived": "ed64d7aed416a581",
-    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onEORReceivedComplete": "f4bf2ade00fb4c52",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.purgePhysicalSourceCommand": "5b94ccdfc7881b41",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.releasePhysicalSourceCommand": "20c0cbeb4c64a358"
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleEOREvent": "92a9dde82178f55d",
+    "internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go::grPlugin.endStaleFamilies": "62cfa31c0841677b",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onEORReceivedComplete": "5a0d4b2f90fefce7",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.purgePhysicalSourceCommand": "5b94ccdfc7881b41"
   },
-  "note": "Re-judged after commit 280d216666, by reading; no test was run. RFC 4724 Section 4.2: \"Once the End-of-RIB marker for an address family is received from the peer, it MUST immediately remove any routes from the peer that are still marked as stale for that address family.\" That commit gave purgePhysicalSourceCommand a trailing if-held word. handleEOREvent does not send it, so the purge an End-of-RIB dispatches parses and removes as before: the stale routes of the named connection and family. TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes pins the one exact command, sent before the handler returns, while a second family is still retained. TestRFC4724EndOfRIBLeavesOtherFamiliesStale fails on a purge of the other family or of the whole peer, and on any command for a family the peer did not retain. The two state manager tests observe the decision only, in both polarities. TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes reads the real RIB: the stale routes of both earlier connections go and the refreshed route stays. It retains one family, so the End-of-RIB also completes the cycle and sends release-routes after the purge; that test alone therefore does not show that the purge did the removal. The exact-command test does, for what is sent.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: \"Once the End-of-RIB marker for an address family is received from the peer, it MUST immediately remove any routes from the peer that are still marked as stale for that address family.\" handleEOREvent sends the purge through endStaleFamilies now, before it returns, and the engine runs it behind the UPDATEs that came before the marker. TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes and TestRFC4724EndOfRIBLeavesOtherFamiliesStale match the exact command, for that family alone, and none for a family that is not retained. TestEndOfRIBPurgeKeepsAQueuedResentRoute reads the route that was not sent again gone from the real RIB and withdrawn at the client over a real session, and TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes the routes of two earlier connections gone.",
   "requirement_sha": "3a7dc061a2a9ae09",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerEORForNonGRPeer": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerEORPurge": "9f3429deeea442b3",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBLeavesOtherFamiliesStale": "8cad4182f5cd12f0",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes": "8cad4182f5cd12f0",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes": "dbf2211c45e2d485"
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBLeavesOtherFamiliesStale": "acb87cddcd116acc",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes": "acb87cddcd116acc",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes": "dbf2211c45e2d485",
+    "internal/component/bgp/reactor/rfc4724_purge_queued_update_test.go::TestEndOfRIBPurgeKeepsAQueuedResentRoute": "40b6b6a23e8853f3"
   },
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerEORForNonGRPeer": "0b7a49426d6068bb",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerEORPurge": "887c3b01fbeb6ce2",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBLeavesOtherFamiliesStale": "f3a2354f259e3d45",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes": "2f9317c29ef4b7ac",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes": "231aac26fe723de4"
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBLeavesOtherFamiliesStale": "2c97d3df0931014b",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes": "ba720abcf2683e62",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes": "231aac26fe723de4",
+    "internal/component/bgp/reactor/rfc4724_purge_queued_update_test.go::TestEndOfRIBPurgeKeepsAQueuedResentRoute": "d263f9387d9b0a96"
   },
   "verdict": "enforced"
 }

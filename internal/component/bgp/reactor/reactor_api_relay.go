@@ -573,14 +573,11 @@ func (a *reactorAPIAdapter) relayRoutesToPeersInInstance(ctx context.Context, in
 
 	// A partial relay is NOT a success.
 	//
-	// Note what this does and does not buy: bgp-rs sends End-of-RIB on BOTH its
-	// success and failure paths (rs/server_handlers.go, "Always send EOR when
-	// replay terminates"), so an error here does NOT stop the peer being told its
-	// table is complete. What it does do is return the failed operation
-	// and skip bgp-rs's delta-convergence loop. Reporting it remains right --
-	// silence would leave a partial replay indistinguishable from a whole one --
-	// but the EOR-suppression that would make it fully fail-closed lives in
-	// bgp-rs and is not this function's to give.
+	// The error keeps the peer from being told too early that its table is complete.
+	// After a failed relay, bgp-rs and bgp-rr keep the peer-up replay owed: they ask
+	// for no End-of-RIB, do not report the session as ready, and start the replay
+	// again. Ze's own marker then waits until a repeat succeeds or the replay fence
+	// falls (Peer.awaitFirstRoutes).
 	if relayed < eligible {
 		if lastErr == nil {
 			reportEngineDefect("stored route replay accounting", "Ze could not account for every eligible stored route after replay and had no recorded refusal cause.")

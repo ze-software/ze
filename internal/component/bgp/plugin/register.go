@@ -581,11 +581,11 @@ func collectStartupInstanceTables(selected map[string]any, sections []sdk.Config
 // instances, then installs the restart deadline and the Forwarding State flag of
 // each one onto handle (RFC 4724 Section 4.1). The default instance has its own
 // from the reactor factory. For a named instance, Forwarding State requires both
-// a forwarding plane that preserves routes and iface confirming the VRF device
+// a family that every FIB writer of it keeps and iface confirming the VRF device
 // already existed with its configured table at startup (AC-27, AC-50). The
 // retained routes follow the same device, whether or not the instance has a
 // restart window or a bgp block of its own.
-func applyStartupGRMarkers(handle registry.BGPReactorHandle, selected map[string]any, instanceTables map[string]uint32) {
+func applyStartupGRMarkers(handle registry.BGPReactorHandle, instanceTables map[string]uint32) {
 	carrier, ok := handle.(bgpRestartCarrier)
 	if !ok {
 		return
@@ -604,7 +604,7 @@ func applyStartupGRMarkers(handle registry.BGPReactorHandle, selected map[string
 	if len(deadlines) == 0 {
 		return
 	}
-	planePreserved := registry.ForwardingStatePreserved(selected)
+	familyKept := start.ForwardingPreserved()
 	grLog := slogutil.Logger("bgp.gr")
 	for _, inst := range slices.Sorted(maps.Keys(instanceTables)) {
 		tableID := instanceTables[inst]
@@ -615,13 +615,14 @@ func applyStartupGRMarkers(handle registry.BGPReactorHandle, selected map[string
 		if expiry.IsZero() {
 			continue
 		}
-		preserved := planePreserved && ni.InstanceForwardingPreserved(inst)
-		setter.SetInstanceRestartMarker(inst, expiry, preserved)
+		deviceKept := ni.InstanceForwardingPreserved(inst)
+		setter.SetInstanceRestartMarker(inst, expiry, familyKept && deviceKept)
 		grLog.Info("GR restart marker applied",
 			"network-instance", inst,
 			"table", tableID,
 			"expires", expiry,
-			"forwarding-preserved", preserved)
+			"family-kept-by-all-its-fib-writers", familyKept,
+			"vrf-device-kept", deviceKept)
 	}
 }
 
@@ -768,7 +769,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 		maps.Copy(activeInstances, startupInstances)
 		activeTreeMu.Unlock()
 
-		applyStartupGRMarkers(bgpReactor, selected, instanceTables)
+		applyStartupGRMarkers(bgpReactor, instanceTables)
 
 		// Wire reactor to hub-owned infrastructure.
 		bgpMu.Lock()

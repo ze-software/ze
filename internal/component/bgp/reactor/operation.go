@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/netip"
 	"slices"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
@@ -406,10 +407,19 @@ func (a *reactorAPIAdapter) ensureInstanceForOperation(op *rpc.ConfigOperation, 
 		a.r.clearInstanceDrainScope(inst)
 		return nil
 	}
+	nextCfg := prevCfg
+	if nextTableID != prevTableID {
+		// The restart grant is about the routes of one table. Nothing of the last
+		// run is in the table the instance moves to. The undo keeps the grant.
+		moved := *prevCfg
+		moved.RestartUntil = time.Time{}
+		moved.ForwardingPreserved = false
+		nextCfg = &moved
+	}
 	return j.Record(
 		func() error {
 			a.r.clearInstanceDrainScope(inst)
-			return a.r.ConfigureInstance(inst, nextTableID, prevVRFDevice, nextMembers, prevCfg)
+			return a.r.ConfigureInstance(inst, nextTableID, prevVRFDevice, nextMembers, nextCfg)
 		},
 		func() error {
 			return a.r.ConfigureInstance(inst, prevTableID, prevVRFDevice, prevMembers, prevCfg)

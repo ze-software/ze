@@ -1,13 +1,10 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::handleStateEvent": "fe01d151a4782513",
-    "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "27ae850dbda6ea47",
-    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.dispatchRetained": "5f8ba62080bee34d",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "22784506913c0d02",
-    "internal/component/bgp/plugins/rib/rib_source_mutation.go::RIBManager.retainPhysicalStateLocked": "873ff22278bac3f4"
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStateEvent": "870ac9beef5d680c",
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "da652b300168e8f9",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionDownPlan": "8198a8c70b6fbdae"
   },
-  "note": "Independent re-judgement 2026-12-28 after commit 49c852e5a3, by reading; no test was run. RFC 4724 Section 4.2: \"To deal with possible consecutive restarts, a route (from the peer) previously marked as stale MUST be deleted.\" The commit records, in onSessionDownPlan, the connection whose routes join a running LLGR period; the conventional path, which still sets purgeAllPrevious before the new cycle is built, is unchanged. The verdict rests on rfc4724_consecutive_test.go, which drives both drops through handleStateEvent into the real RIB: the route not sent again (198.51.100.0/24) is gone, and the route sent again before the second drop (198.51.101.0/24) survives at stale level 1, so deletion comes before marking and does not reach fresh routes. TestGRConsecutiveRestartClearsPriorStale supports it on the state manager's family set alone. A family in a running LLGR period is kept across the drop, which RFC 9494 Section 4.2 prescribes; that exception is judged under the RFC 9494 rows. The comment in gr_state_test.go still names clearPeerLocked as the producer, and the deletion on this path is delete(m.peers, source.owner).",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: \"To deal with possible consecutive restarts, a route (from the peer) previously marked as stale MUST be deleted.\" onSessionDownPlan also ends the End-of-RIB wait of the earlier return now; its conventional path still sets purgeAllPrevious, and handleStructuredState sends that purge before the new retention. Both tests in rfc4724_consecutive_test.go lose the session twice and read the real RIB: the route not sent again is gone, and the one sent again is stale at level 1. No purge, or a purge after the new marks, turns them red. A family in a running long-lived period is kept, as RFC 9494 Section 4.2 prescribes.",
   "requirement_sha": "488066b292b60d55",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRConsecutiveRestartClearsPriorStale": "9f3429deeea442b3",

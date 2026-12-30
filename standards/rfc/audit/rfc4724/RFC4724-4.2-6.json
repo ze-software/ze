@@ -1,17 +1,17 @@
 {
-  "note": "Rejudged independently against RFC 4724 Section 4.2: \"In re-establishing the session, the \"Restart State\" bit in the Graceful Restart Capability of the OPEN message sent by the Receiving Speaker MUST NOT be set unless the Receiving Speaker has restarted.\" TestRFC4724OpenOutsideTheRestartWindowClearsRestartState parses OPEN after cold-start and expired deadlines and asserts R clear with Restart Time 120. Its opposite, TestRFC4724OpenInsideTheRestartWindowSetsRestartState, parses the same configured payload inside the restart window and asserts R set, Time 120 and the unchanged IPv4/unicast tuple, so a producer that never sets R does not pass the pair. The test-only wire view still invokes the production Peer.pluginCapabilitySnapshot and restartFlagsFor; buildOpenFromSnapshot encodes that captured offer. The supplementary grmarker units prove the R-bit edit and preservation of the caller's unmodified payload, not the runtime window gate. The fixture adaptation and helper-comment correction preserve the original test inputs, tags and assertions. Discrimination freshness is checked separately by the main thread; this rejudgment makes no new execution claim.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: \"the \"Restart State\" bit in the Graceful Restart Capability of the OPEN message sent by the Receiving Speaker MUST NOT be set unless the Receiving Speaker has restarted.\" TestRFC4724OpenOutsideTheRestartWindowClearsRestartState parses the OPEN and requires R clear on a cold start, with a passed deadline and no restart, and after endRestartState ran for the peer although the window is still open. A bit set always, or kept after the peer was back, turns it red. TestRFC4724OpenInsideTheRestartWindowSetsRestartState shows the exception: R is set after a restart. The two grmarker tests prove that the edit works on a copy and are support only.",
   "requirement_sha": "3f66e2036378a8e6",
   "tests": {
-    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitOnCapability": "34bd116327a0ce76",
-    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitTimeGatePattern": "34bd116327a0ce76",
-    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenInsideTheRestartWindowSetsRestartState": "f70c32c6e6809de1",
-    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenOutsideTheRestartWindowClearsRestartState": "f70c32c6e6809de1"
+    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitOnCapability": "6fd9038158d93287",
+    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitTimeGatePattern": "6fd9038158d93287",
+    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenInsideTheRestartWindowSetsRestartState": "19c581de505cc9a0",
+    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenOutsideTheRestartWindowClearsRestartState": "19c581de505cc9a0"
   },
   "units": {
-    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitOnCapability": "fd70be72ebae4fd8",
-    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitTimeGatePattern": "a186dce965271faa",
-    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenInsideTheRestartWindowSetsRestartState": "b6bfef2470cdbbfb",
-    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenOutsideTheRestartWindowClearsRestartState": "be3ceba3049e2527"
+    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitOnCapability": "678a5db359e901c2",
+    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitTimeGatePattern": "8e00c76173d39aca",
+    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenInsideTheRestartWindowSetsRestartState": "3b7dce9057ff2156",
+    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenOutsideTheRestartWindowClearsRestartState": "d39142a659b6d045"
   },
   "verdict": "enforced"
 }

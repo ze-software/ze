@@ -187,13 +187,10 @@ type Config struct {
 	// depend on it (Reactor.RestartingStart). Zero value means no grant.
 	RestartUntil time.Time
 
-	// ForwardingPreserved reports whether ze's routes stayed in the
-	// forwarding plane across the restart RestartUntil describes. It decides
-	// the per-family Forwarding State bit of the GR capability, and it is
-	// read only while that deadline is in the future, because the bit speaks
-	// about "the previous BGP restart" and a cold start had none.
-	// RFC 4724 Section 4.1: the bit "can be set only if the forwarding state
-	// has indeed been preserved for that address family during the restart".
+	// ForwardingPreserved reports whether the FIB writers that run keep the routes
+	// of any family over a restart (retainedroutes.Start). It is one of the conditions of the per-family
+	// Forwarding State bit (forwardingStateKept), and it is read only while
+	// RestartUntil is in the future.
 	ForwardingPreserved bool
 
 	// Standalone selects self-hosting mode: the reactor creates and owns its own
@@ -655,14 +652,18 @@ type Reactor struct {
 	// updateDelay holds the initial routing update of every peer of the default
 	// instance that reaches Established during startup convergence, and
 	// instanceHolds has the hold of each named instance that defers. Inert until
-	// deferAtStart arms them, which happens once: deferralDecided, under r.mu,
-	// says that it did (deferral_bound.go). It publishes the map then, and
+	// deferAtStart arms them, which happens once: deferralStart holds when it did,
+	// nil before (deferral_bound.go). It publishes the map then, and
 	// nothing writes it afterwards: the hold of an instance that a reload
 	// removes stays, for the case that it comes back. Read a hold through
 	// updateDelayOf.
-	updateDelay     updateDelayHold
-	instanceHolds   atomic.Pointer[map[string]*updateDelayHold]
-	deferralDecided bool
+	updateDelay   updateDelayHold
+	instanceHolds atomic.Pointer[map[string]*updateDelayHold]
+	deferralStart atomic.Pointer[time.Time]
+
+	// forwardingClearLogged has each cause of a clear Forwarding State bit that
+	// was logged (logForwardingStateClear).
+	forwardingClearLogged forwardingClearLog
 
 	// drainMu serializes drain scope transitions and RunStopDrain / RunInstanceDrain runs.
 	// drainScope and instanceDrainScopes hold immutable scopes read lock-free
@@ -1365,9 +1366,9 @@ func (r *Reactor) SetRestartUntil(t time.Time) {
 	r.config.RestartUntil = t
 }
 
-// SetForwardingPreserved records whether ze's routes survived in the
-// forwarding plane across the restart, which sets the per-family Forwarding
-// State bit of the GR capability (RFC 4724 Section 4.1).
+// SetForwardingPreserved records whether the FIB writers that run keep the routes
+// of any family over a restart, one of the conditions of the per-family Forwarding State
+// bit (forwardingStateKept).
 // MUST be called before StartWithContext -- not safe for concurrent use.
 func (r *Reactor) SetForwardingPreserved(preserved bool) {
 	r.config.ForwardingPreserved = preserved

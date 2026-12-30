@@ -321,13 +321,18 @@ func attachSentCommunity(entry *ribOutEntry, community []byte) bool {
 
 // blockWithCommunity answers a copy of the attribute block wire whose
 // COMMUNITIES attribute also holds community, creating the attribute when the
-// block has none. changed is false, and no copy is made, when the block
+// block has none. A new attribute goes before the first one with a higher type
+// code, as storage.RouteEntry.ToWireBytes writes it: the resend and the election
+// of one route then have one digest at the final writer. An MP attribute is no
+// such place, because the forward path moves it to the front (attrEmitter.run).
+// changed is false, and no copy is made, when the block
 // already holds it. ok is false for a block whose framing does not walk, or
 // whose COMMUNITIES attribute cannot grow by one more value. wire may be
 // pooled bytes and is never written. The loop is bounded by len(wire): every
 // pass consumes one whole attribute.
 func blockWithCommunity(wire, community []byte) (replacement []byte, changed, ok bool) {
 	code := byte(attribute.AttrCommunity)
+	place := len(wire)
 	for offset := 0; offset < len(wire); {
 		if len(wire)-offset < 3 {
 			return nil, false, false
@@ -346,6 +351,9 @@ func blockWithCommunity(wire, community []byte) (replacement []byte, changed, ok
 			return nil, false, false
 		}
 		if wire[offset+1] != code {
+			if offset < place && followsCommunities(wire[offset+1]) {
+				place = offset
+			}
 			offset = end
 			continue
 		}
@@ -371,8 +379,21 @@ func blockWithCommunity(wire, community []byte) (replacement []byte, changed, ok
 		return replacement, true, true
 	}
 	replacement = make([]byte, 0, len(wire)+3+len(community))
-	replacement = append(replacement, wire...)
-	return appendAttr(replacement, code, 0xc0, community), true, true
+	replacement = append(replacement, wire[:place]...)
+	replacement = appendAttr(replacement, code, 0xc0, community)
+	return append(replacement, wire[place:]...), true, true
+}
+
+// followsCommunities reports whether a new COMMUNITIES attribute goes before one
+// with this type code. An MP attribute keeps its place and decides nothing.
+func followsCommunities(code byte) bool {
+	if code == byte(attribute.AttrMPReachNLRI) {
+		return false
+	}
+	if code == byte(attribute.AttrMPUnreachNLRI) {
+		return false
+	}
+	return code > byte(attribute.AttrCommunity)
 }
 
 // dispatchSentLifecycle sends each lifecycle write and answers every refusal,

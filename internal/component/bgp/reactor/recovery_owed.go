@@ -155,7 +155,8 @@ func (s *Session) recoveryOwed() bool {
 // that source, which says nothing about the routes that the owner holds.
 // The writer MUST ask through adjOutWrite.recoveryOwedFor, which calls this
 // once per source per write; a call per key would let one UPDATE's keys see
-// two answers and read the delivery graph once per NLRI.
+// two answers and read the delivery graph once per NLRI. The offer of a resend
+// names one key and asks here (resendElectionFor).
 func (s *Session) recoveryOwedFor(source *Peer) bool {
 	worker := s.recovery.Load()
 	if worker == nil {
@@ -343,10 +344,12 @@ func (w *recoveryWorker) retire(err error) {
 // chunk is still owed after its admission: left owed on a moved epoch, or on
 // a candidate that withdrew the key, re-owed with a source excluded, or re-owed
 // because an announcement reached the key since the snapshot. Each such retry
-// needs a merge, an exclusion, the end of a source session or of its lease, or
-// a new write of that key by a source since the
-// snapshot, so rounds are paced by those events and cannot hot-loop on their
-// own.
+// needs a merge, an exclusion, the end of a source session or of its lease, a new
+// write of that key by a source, or a long-lived resend that owed the key
+// (oweResend) since the snapshot, so rounds are paced by those events and cannot
+// hot-loop on their own. The resends have a bound: bgp-rib does not repeat one that
+// was left to the election, makes eight tries at most when an answer is lost, and sends
+// each path of the source once to a client with a PATHS-LIMIT.
 func (w *recoveryWorker) round() (bool, error) {
 	fam, chunk, more := w.snapshotChunk(w.snapshotBuf, recoveryChunkKeys())
 	if len(chunk) == 0 {

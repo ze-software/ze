@@ -47,8 +47,6 @@ EOF_LIVE
 
 # inside (AS 65000, no LLGR), the internal member.
 stdin=inside:terminator=EOF_INSIDE
-# Ze sends a route again when the source enters its long-lived period.
-option=repeats:value=true
 option=tcp_connections:value=1
 option=timeout:value=55s
 option=asn:value=65000
@@ -70,8 +68,6 @@ EOF_INSIDE
 
 # outside (AS 65003, no LLGR), the external member.
 stdin=outside:terminator=EOF_OUTSIDE
-# Ze sends a route again when the source enters its long-lived period.
-option=repeats:value=true
 option=tcp_connections:value=1
 option=timeout:value=55s
 option=asn:value=65003

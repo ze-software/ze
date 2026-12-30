@@ -30,6 +30,9 @@ const (
 	// RefreshPostponedForUnansweredBoRR: another refresh of the family asked for a
 	// BoRR and got no answer. That BoRR can have marked the routes sent before it.
 	RefreshPostponedForUnansweredBoRR
+	// RefreshPostponedForSentRoutes: the sent event of the End-of-RIB is not applied
+	// yet, so the Adj-RIB-Out can miss routes that were sent before it.
+	RefreshPostponedForSentRoutes
 )
 
 // Texts answers why the refresh is kept, and what ends the wait.
@@ -47,6 +50,9 @@ func (p RefreshPostponement) Texts() (reason, answeredWhen string) {
 	case RefreshPostponedForUnansweredBoRR:
 		return "Another refresh of this family started, and Ze does not know whether its start marker (BoRR) reached the peer.",
 			"Ze sends the whole refresh again within a few seconds."
+	case RefreshPostponedForSentRoutes:
+		return "Ze has not recorded all the routes that it sent at the start of this session yet.",
+			"The whole refresh starts at once when they are recorded, or within about 11 seconds. On a session with graceful restart it never starts before Ze has sent its End-of-RIB."
 	case RefreshPostponementUnspecified:
 		return "BUG: the refresh is kept for no recorded reason.", "BUG: nothing recorded ends this wait."
 	}

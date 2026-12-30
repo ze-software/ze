@@ -1,30 +1,30 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::newWiredStateManager": "d9f5dc548320700d",
+    "internal/component/bgp/plugins/gr/gr.go::newWiredStateManager": "e6e9bb3ddbbf965a",
     "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "2e7d6b0de07310e5",
     "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked": "773650d92137ea6c",
     "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired": "8a3d58fa11dd22b8",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "22784506913c0d02"
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "8198a8c70b6fbdae"
   },
-  "note": "Independent re-judgement 2026-12-28, by reading; no test was run. The real-RIB entry tests assert that each family timer runs for its own received Long-Lived Stale Time and expires exactly then. TestOnTimerExpired_WithLLGR ignores the llst argument and TestOnSessionDown_ZeroGR_ZeroLLST passes behind three redundant zero checks; neither has a discrimination record and the verdict does not rest on them.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: one timer for each family with a nonzero received stale time. The real-RIB tests read each family at its own bound: an omitted family counts from the DOWN, a listed one from the end of its Restart Time, a sibling's entry does not reset a running timer, and a blocked readvertisement does not postpone the sibling's. Negatives: a stale time of zero, or a family that Ze did not declare, arms no timer. newWiredStateManager now sends the readvertisement per source connection after the marks; the timers are armed before it, in onSessionDownPlan and enterLLGRLocked. TestOnTimerExpired_WithLLGR and TestOnSessionDown_ZeroGR_ZeroLLST are thin and the verdict does not rest on them.",
   "requirement_sha": "1f2696c1a36dff3c",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionDown_ZeroGR_ZeroLLST": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnTimerExpired_WithLLGR": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494BothTimesZeroRetainsNothing": "58294aabb20b976d",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494RestartTimeThenLongLivedStaleTime": "58294aabb20b976d",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry": "6ace69b59121ba20",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyRetainsRealRIB": "6ace69b59121ba20",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry": "6ace69b59121ba20",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved": "6ace69b59121ba20"
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry": "6253e11e0dc366e8",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyRetainsRealRIB": "6253e11e0dc366e8",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry": "6253e11e0dc366e8",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved": "6253e11e0dc366e8"
   },
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionDown_ZeroGR_ZeroLLST": "56ad6a0d80f382ec",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnTimerExpired_WithLLGR": "891f31ba4016f6d3",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494BothTimesZeroRetainsNothing": "257fa339a12671b7",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494RestartTimeThenLongLivedStaleTime": "91da4f0da04bef13",
-    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry": "5c7605d4c237976e",
+    "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry": "98ee6f4f17458a5a",
     "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyRetainsRealRIB": "c4ad25a08a4ca34d",
     "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyTimerSurvivesConventionalEntry": "9dc84597b84d2f48",
     "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyWithoutLLSTIsRemoved": "997ab9f407f6cb04"

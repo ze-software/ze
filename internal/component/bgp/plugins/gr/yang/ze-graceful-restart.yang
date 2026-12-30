@@ -12,6 +12,10 @@ module ze-graceful-restart {
          RFC 9494, code 71). Configures per-peer short-lived (GR) and
          per-family long-lived (LLGR) graceful restart.";
 
+    revision 2026-12-30 {
+        description "graceful-restart > forwarding-state-always: always set the Forwarding State bit of a family.";
+    }
+
     revision 2026-12-29 {
         description "graceful-restart > long-lived > family > max-stale-time: limit the stale time a peer asks for.
             graceful-restart > end-of-rib-wait: limit the wait for the End-of-RIB of a peer that is back.";
@@ -65,7 +69,8 @@ module ze-graceful-restart {
                     names every address family the peer carries in code 64 unless the family list below narrows the
                     set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The
                     Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a
-                    restart. Omitting this container sends code 64 with Restart Time 0 and no family tuples.";
+                    restart, and always for a family under forwarding-state-always. Omitting this container sends code
+                    64 with Restart Time 0 and no family tuples.";
                 ze:help "Conventional Graceful Restart phase (RFC 4724, code 64).";
 
                 leaf restart-time {
@@ -166,6 +171,19 @@ module ze-graceful-restart {
                     The setting changes nothing Ze sends, and it also applies without short-lived. A change does not
                     touch a wait that runs: it applies when a session next returns.";
                 ze:help "Longest wait for a returned peer's End-of-RIB, in seconds.";
+            }
+
+            leaf-list forwarding-state-always {
+                type zt:address-family;
+                ze:validate "registered-address-family";
+                description "The address families for which Ze sets the Forwarding State bit in every OPEN, in codes 64
+                    and 71, wherever that capability lists the family. A first start and the return after a crash are
+                    included. It is for a router that forwards no traffic for the family, such as a dedicated route
+                    reflector (RFC 9494 Section 5). On a router that forwards, a peer can send traffic to routes that
+                    Ze no longer has. Without it, the bit is set only when the routes stayed in the forwarding plane
+                    over a planned restart. Each family must be one the session carries and one that code 64 or code 71
+                    lists. The Restart State bit does not change.";
+                ze:help "Address families whose Forwarding State bit is always set.";
             }
         }
     }

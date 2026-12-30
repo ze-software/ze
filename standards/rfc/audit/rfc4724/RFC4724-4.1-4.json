@@ -1,17 +1,17 @@
 {
-  "note": "Rejudged independently against RFC 4724 Section 4.1: \"To re-establish the session with its peer, the Restarting Speaker MUST set the \"Restart State\" bit in the Graceful Restart Capability of the OPEN message.\" TestRFC4724OpenInsideTheRestartWindowSetsRestartState supplies a future restart deadline and a plugin code-64 value with R clear, builds and parses OPEN, and asserts R set, Restart Time 120 and the unchanged IPv4/unicast tuple. TestRFC4724OpenOutsideTheRestartWindowClearsRestartState supplies cold-start and expired deadlines and asserts R clear with Time 120, so unconditional setting and unconditional omission both fail. The test-only wire view delegates to Peer.pluginCapabilitySnapshot; that production function captures declarations once and invokes restartFlagsFor before buildOpenFromSnapshot packs its captured capabilities. Supplementary TestSetRBitOnCapability and TestSetRBitTimeGatePattern pin the SetRBit edit and copy preservation; their copied time condition is not the production-window proof. The fixture adaptation and helper-comment correction preserve these inputs, tags and assertions. Discrimination freshness is checked separately by the main thread; this rejudgment makes no new execution claim.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"To re-establish the session with its peer, the Restarting Speaker MUST set the \"Restart State\" bit in the Graceful Restart Capability of the OPEN message.\" The bit no longer depends on the restart window. TestRFC4724OpenInsideTheRestartWindowSetsRestartState parses the OPEN with the window open, passed and absent and requires R set, Restart Time 120 and the tuple unchanged, so a bit tied to the window again, or to a planned restart alone, turns it red. TestRFC4724OpenOutsideTheRestartWindowClearsRestartState requires R clear on a cold start, so a bit set always turns it red. The bit ends for a peer once its session was Established (endRestartState, called by runOnce): Section 4.1 asks for it \"To re-establish the session\". The two grmarker tests prove the edit alone. Limit, outside the tests: a daemon with no database on disk cannot know that BGP ran before, and sends R clear after a restart.",
   "requirement_sha": "869c311ad2e0caaa",
   "tests": {
-    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitOnCapability": "34bd116327a0ce76",
-    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitTimeGatePattern": "34bd116327a0ce76",
-    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenInsideTheRestartWindowSetsRestartState": "f70c32c6e6809de1",
-    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenOutsideTheRestartWindowClearsRestartState": "f70c32c6e6809de1"
+    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitOnCapability": "6fd9038158d93287",
+    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitTimeGatePattern": "6fd9038158d93287",
+    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenInsideTheRestartWindowSetsRestartState": "19c581de505cc9a0",
+    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenOutsideTheRestartWindowClearsRestartState": "19c581de505cc9a0"
   },
   "units": {
-    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitOnCapability": "fd70be72ebae4fd8",
-    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitTimeGatePattern": "a186dce965271faa",
-    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenInsideTheRestartWindowSetsRestartState": "b6bfef2470cdbbfb",
-    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenOutsideTheRestartWindowClearsRestartState": "be3ceba3049e2527"
+    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitOnCapability": "678a5db359e901c2",
+    "internal/component/bgp/grmarker/rfc4724_grmarker_test.go::TestSetRBitTimeGatePattern": "8e00c76173d39aca",
+    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenInsideTheRestartWindowSetsRestartState": "3b7dce9057ff2156",
+    "internal/component/bgp/reactor/rfc4724_restart_state_test.go::TestRFC4724OpenOutsideTheRestartWindowClearsRestartState": "d39142a659b6d045"
   },
   "verdict": "enforced"
 }

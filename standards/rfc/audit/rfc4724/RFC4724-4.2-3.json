@@ -1,15 +1,13 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::handleStateEvent": "fe01d151a4782513",
-    "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "27ae850dbda6ea47",
-    "internal/component/bgp/plugins/gr/gr.go::retainPeerFamilies": "22c792cb8145fa59",
-    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.recordEarlierRetained": "d7dcb67d3bcf441b",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "22784506913c0d02",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::markPhysicalSourceCommand": "5713f09f5ad87e6a",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::retainPhysicalSourceCommand": "f05902fff28ff404"
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStateEvent": "870ac9beef5d680c",
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "da652b300168e8f9",
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.retainPeerFamilies": "ff6c7c1989b3cd0e",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionDownPlan": "8198a8c70b6fbdae",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.markPhysicalSourceCommand": "e5ef7b9aaf0dbb5f",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.retainPhysicalSourceCommand": "f05902fff28ff404"
   },
-  "note": "Independent re-judgement 2026-12-28, by reading; no test was run. TestRFC4724SessionDownRetainsAndMarksRoutesStale drives the session-down path into the real RIB and reads the routes of both advertised families as retained and stale; the peer without the capability loses them. gr-retained-count-on-tcp-loss.ci and gr-notification-retains-no-route.ci show both outcomes over TCP. TestGRStateManagerRouteRetention, TestGRStateManagerNoGRCapability and TestRFC4724RetentionCoversEveryAdvertisedFamily read the state machine only and have no discrimination record.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: \"it MUST retain the routes received from the peer for all the address families that were previously received in the Graceful Restart Capability and MUST mark them as stale routing information.\" TestRFC4724SessionDownRetainsAndMarksRoutesStale reads both advertised families stale in the real RIB, and a family the capability did not list as gone. The three TestDownRetainsAQueuedRoute tests lose the session while the last UPDATE waits in bgp-rib's queue and read that route retained at level 1, with no withdrawal at the client: a retention that overtakes the UPDATE turns them red. The two .ci tests show retention after a TCP loss and none after a NOTIFICATION. markPhysicalSourceCommand now also marks copies that stand behind the source and keeps the time of the loss; the routes it marks are as before. When bgp-rib refuses or does not answer the retention within its limit, nothing is retained and the error is reported.",
   "requirement_sha": "3a8fbfa725f71668",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNoGRCapability": "9f3429deeea442b3",
@@ -17,6 +15,9 @@
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724RetentionCoversEveryAdvertisedFamily": "e137aefc043ab63e",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale": "e137aefc043ab63e",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownWithoutCapabilityRetainsNothing": "e137aefc043ab63e",
+    "internal/component/bgp/reactor/rfc4724_down_queued_update_test.go::TestDownRetainsAQueuedRouteForAReflectorClient": "3fd50796c103cb66",
+    "internal/component/bgp/reactor/rfc4724_down_queued_update_test.go::TestDownRetainsAQueuedRouteForARouteServerClient": "3fd50796c103cb66",
+    "internal/component/bgp/reactor/rfc4724_down_queued_update_test.go::TestDownRetainsAQueuedRouteForAnOrdinaryClient": "3fd50796c103cb66",
     "test/plugin/gr-notification-retains-no-route.ci": "fc88bbdade43c22c",
     "test/plugin/gr-retained-count-on-tcp-loss.ci": "8d57ddb3e9e3719e"
   },
@@ -26,6 +27,9 @@
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724RetentionCoversEveryAdvertisedFamily": "61d8e50836407665",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale": "585a8535dc6c5a3c",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownWithoutCapabilityRetainsNothing": "ed8dd249f2c03168",
+    "internal/component/bgp/reactor/rfc4724_down_queued_update_test.go::TestDownRetainsAQueuedRouteForAReflectorClient": "5b208384d9abd25a",
+    "internal/component/bgp/reactor/rfc4724_down_queued_update_test.go::TestDownRetainsAQueuedRouteForARouteServerClient": "55b28340794f3a60",
+    "internal/component/bgp/reactor/rfc4724_down_queued_update_test.go::TestDownRetainsAQueuedRouteForAnOrdinaryClient": "1b06f447e3ed4cdb",
     "test/plugin/gr-notification-retains-no-route.ci": "fc88bbdade43c22c",
     "test/plugin/gr-retained-count-on-tcp-loss.ci": "8d57ddb3e9e3719e"
   },

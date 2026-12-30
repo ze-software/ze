@@ -390,7 +390,7 @@ func TestMaxStaleTimeRange(t *testing.T) {
 			text := entryConfig(tc.entry)
 			payload, declared := llgrPayloadForConfig(t, text)
 			require.True(t, declared)
-			assert.Equal(t, "00010180000e10", payload, "code 71 carries stale-time and never the limit")
+			assert.Equal(t, "00010100000e10", payload, "code 71 carries stale-time and never the limit")
 
 			gp := &grPlugin{}
 			require.NoError(t, gp.newRuntimeConfigTx(&filterapitest.Notifier{}).Configure(bgpSection(deliverBGPSection(t, text))))

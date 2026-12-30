@@ -53,7 +53,7 @@ func JudgeDataPlaneWriter(producers, chosenFIB []string, dataPlane string) (stri
 // boot loads, MUST ask this: boot (Server.getConfigPathAutoLoaded), a reload and
 // its undo (server.computeWillRunProducers), the offline answers
 // (server.EvaluateImpliedEndpoints, doctor.checkDataPlaneWriter, the doctor
-// check of fib-dummy) and the kernel checks (kernelcap.pluginsThatWillRun).
+// check of fib-dummy) and the kernel checks (config.PluginsThatWillRun).
 //
 // An error is a hard dependency that names cannot resolve, which refuses boot.
 func HeldNeedProducers(names []string, needHolds NeedHolds) ([]string, error) {

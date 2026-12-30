@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // VALIDATES: spec-vpp-failure-lifecycle Phase 6 (AC-23, finding 6) -- an OPEN
@@ -74,11 +75,24 @@ func TestRestartOpenCarriesFBitZero(t *testing.T) {
 		wantFamilies(t, gr, false)
 	})
 
+	// restarted gives r a planned restart whose stop recorded the routes of both
+	// families and whose plane still holds them. Only what runs at the start differs.
+	restarted := func(t *testing.T, r *Reactor, running map[string]any, preserves bool) {
+		t.Helper()
+		restart := plannedRestart{
+			stop: planeTree("plane"), start: running,
+			families: []family.Family{family.IPv4Unicast, family.IPv6Unicast},
+		}
+		start := restart.run(t)
+		require.Equal(t, preserves, start.ForwardingPreserved(), "the plane that runs")
+		r.SetRestartStart(start)
+		r.SetRestartUntil(time.Now().Add(time.Hour))
+		r.SetForwardingPreserved(start.ForwardingPreserved())
+	}
+
 	t.Run("VPP non-preserving forwarding plane inside restart window", func(t *testing.T) {
 		gr := buildOpenGR(t, func(r *Reactor) {
-			r.SetRestartStart(restartedStart(t))
-			r.SetRestartUntil(time.Now().Add(time.Hour))
-			r.SetForwardingPreserved(false)
+			restarted(t, r, planeTree("plane", "flush"), false)
 		})
 		assert.True(t, gr.RestartState, "restarting Ze sets R=1")
 		wantFamilies(t, gr, false)
@@ -86,9 +100,7 @@ func TestRestartOpenCarriesFBitZero(t *testing.T) {
 
 	t.Run("kernel preserving forwarding plane inside restart window unchanged", func(t *testing.T) {
 		gr := buildOpenGR(t, func(r *Reactor) {
-			r.SetRestartStart(restartedStart(t))
-			r.SetRestartUntil(time.Now().Add(time.Hour))
-			r.SetForwardingPreserved(true)
+			restarted(t, r, planeTree("plane"), true)
 		})
 		assert.True(t, gr.RestartState, "restarting Ze sets R=1")
 		wantFamilies(t, gr, true)

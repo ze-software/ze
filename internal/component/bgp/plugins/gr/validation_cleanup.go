@@ -115,7 +115,7 @@ func cleanupScopeOf(source grSource, command string, args []string) (scope grCle
 			return scope, true, errCleanupInvalid
 		}
 		scope.noLLGR = true
-	// refuse-by-default: guards prepareValidationCleanup -- retain, mark-stale and attach-community remove nothing, so they owe no cleanup
+	// refuse-by-default: guards prepareValidationCleanup -- retain, mark-stale, attach-community and readvertise remove nothing, so they owe no cleanup
 	default:
 		return scope, false, nil
 	}

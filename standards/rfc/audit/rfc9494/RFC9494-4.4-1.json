@@ -1,13 +1,17 @@
 {
-  "note": "Forbidden: a least-preferred route beating one that is not. TestSelectBest_LLGRStaleDepreference gives the stale candidate LOCAL_PREF 300 against 100 and fails, in both input orders, unless the normal route wins, so removing Step 0 goes red. Negative: TestSelectBest_BothLLGRStale fails unless two stale candidates fall through to LOCAL_PREF, so the rule orders only across the least-preferred boundary.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.4: a least preferred route is less preferred than any that is not. TestSelectBest_LLGRStaleDepreference gives the stale candidate LOCAL_PREF 300 against 100, in both input orders. TestRFC4724ElectionRanksRetainedRoute does the same through the stored routes of a source that is down: first at level 1, last at level 2. TestLongLivedResendIsLeftToElection requires that a client whose route became long-lived stale is moved to the route of another source, with no withdrawal between; its ranking is supplied by the test, and the test above proves the ranking. Negative: two stale candidates are decided on LOCAL_PREF. Limits: the third test is untracked and has no discrimination record; two routes at different levels of 2 and above, which only an operator command can make, are ordered by level and not by the normal tiebreaking.",
   "requirement_sha": "a3a019491077def8",
   "tests": {
     "internal/component/bgp/plugins/rib/bestpath_test.go::TestSelectBest_BothLLGRStale": "ae729071cdaf7dce",
-    "internal/component/bgp/plugins/rib/bestpath_test.go::TestSelectBest_LLGRStaleDepreference": "ae729071cdaf7dce"
+    "internal/component/bgp/plugins/rib/bestpath_test.go::TestSelectBest_LLGRStaleDepreference": "ae729071cdaf7dce",
+    "internal/component/bgp/plugins/rib/rfc4724_election_retained_test.go::TestRFC4724ElectionRanksRetainedRoute": "0d4c8cb2e9ca5a08",
+    "internal/component/bgp/reactor/rfc9494_replay_election_test.go::TestLongLivedResendIsLeftToElection": "77baf319b4c3ecaf"
   },
   "units": {
     "internal/component/bgp/plugins/rib/bestpath_test.go::TestSelectBest_BothLLGRStale": "844428dff19e287b",
-    "internal/component/bgp/plugins/rib/bestpath_test.go::TestSelectBest_LLGRStaleDepreference": "1c03e7016f963cbf"
+    "internal/component/bgp/plugins/rib/bestpath_test.go::TestSelectBest_LLGRStaleDepreference": "1c03e7016f963cbf",
+    "internal/component/bgp/plugins/rib/rfc4724_election_retained_test.go::TestRFC4724ElectionRanksRetainedRoute": "ea27bf1a0b38fdef",
+    "internal/component/bgp/reactor/rfc9494_replay_election_test.go::TestLongLivedResendIsLeftToElection": "7885d24b22c805d3"
   },
   "verdict": "enforced"
 }

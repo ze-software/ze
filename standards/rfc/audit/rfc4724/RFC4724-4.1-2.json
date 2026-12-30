@@ -1,11 +1,9 @@
 {
   "code": {
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "4858f86184511f08",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.recordInstalledLocked": "8c8ff93453b133a0",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9ef71c87ad221e32",
-    "internal/plugins/fib/kernel/routekey.go::changeKey": "b02d031b10cca4f2"
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.recordInstalledLocked": "701fa0ed437b5555",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9661d75175d7df9e"
   },
-  "note": "Re-judged 2026-12-24 against RFC 4724 Section 4.1 (\"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.\"). processEvent gained one statement, reportSRv6InstanceLocked, after the loop over the changes. It reads pendingChanges and its own srv6Refused set and raises or clears a warning, so it touches no stale mark. startupSweep still retains and counts every listed route under its prefix and table, and recordInstalledLocked still drops the mark under the key of the change that installed it. A route the kernel refuses, the new SRv6 refusal included, never reaches recordInstalledLocked and keeps its mark. The test asserts that both surviving routes are retained and marked, that the refreshed route loses its mark, and that a new route never has one. Deleting the mark in startupSweep, or the clear in recordInstalledLocked, turns it red.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.\" startupSweep counts each listed route in staleRoutes under its prefix and table, and recordInstalledLocked clears the mark when a change installs that key. The test requires the mark on both surviving routes, none on the refreshed one and none on a new one. Without the mark in startupSweep, or without the clear in recordInstalledLocked, it goes red.",
   "requirement_sha": "b6752ce2c70f05c9",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "39774ca644a90042",

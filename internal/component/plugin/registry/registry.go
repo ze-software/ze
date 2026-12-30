@@ -469,13 +469,14 @@ type Registration struct {
 	// stay in the forwarding plane after ze stops. It is handed the whole
 	// lowered configuration and reads its OWN config root out of it, because
 	// a root is a path such as "fib/kernel" and the plugin already owns the
-	// reader for that shape. A configuration naming no such root answers
-	// false: a plugin that installs nothing has nothing to preserve.
+	// reader for that shape. Only a writer that runs for the configuration is
+	// asked, so one whose root is absent was loaded by the engine and answers
+	// for its defaults.
 	//
 	// It exists so that RFC 4724's Forwarding State bit can be answered
 	// without the BGP engine naming a forwarding plugin. The engine asks
-	// ForwardingStatePreserved and the plugin that owns the fact replies
-	// (Peer.getPluginCapabilities, internal/component/bgp/reactor/peer.go).
+	// PreservedFamilies and the plugin that owns the fact replies
+	// (retainedroutes.Start, internal/component/bgp/retainedroutes/start.go).
 	//
 	// The answer is a PREDICTION about the stop that has not happened yet, and
 	// configuration is the only thing that can carry it: RFC 4724 Section 4.2
@@ -483,6 +484,19 @@ type Registration struct {
 	// address family depend upon the actual forwarding state and
 	// configuration."
 	PreservesForwardingState func(tree map[string]any) bool
+
+	// ForwardingStateFamilies are the address families whose routes this plugin
+	// writes in its forwarding plane (WritersDeclaringFamily). The declaration
+	// alone says nothing about a restart: the routes count as kept only when
+	// PreservesForwardingState says yes. A plugin without that function claims
+	// none, also where its plane can still hold them, as VPP can. A family that one
+	// running writer declares and does not claim to keep counts as not preserved,
+	// whatever the others keep (PreservedFamilies).
+	//
+	// A plugin that has PreservesForwardingState MUST list only a family that
+	// HoldsForwardingState can answer for: a protocol tells its neighbors that
+	// the routes of the family survived.
+	ForwardingStateFamilies []family.Family
 
 	// HoldsForwardingState answers which of routes this plugin's forwarding
 	// plane holds now, one answer for each route in the order asked, or an
@@ -1703,34 +1717,6 @@ func CollectRPCHandlers() map[string]func(json.RawMessage) (any, error) {
 	// Handlers from AddRPCHandlers (e.g., bgp/server/codec.go).
 	maps.Copy(handlers, rpcHandlers)
 	return handlers
-}
-
-// ForwardingStatePreserved reports whether any registered plugin keeps the
-// routes it installed in the forwarding plane after ze stops, under the given
-// configuration tree.
-//
-// tree is the whole lowered configuration, and each plugin reads its own
-// config root out of it. The answer is the OR across plugins, because one
-// forwarding plane that retains the routes is enough for them to be there
-// when ze comes back.
-//
-// A tree that no plugin answers for returns false, which is the fail-closed
-// answer: with nothing installing routes into a plane that outlives ze, no
-// forwarding state is preserved, and RFC 4724 Section 4.1 allows the
-// Forwarding State bit only where it "has indeed been preserved".
-func ForwardingStatePreserved(tree map[string]any) bool {
-	mu.RLock()
-	defer mu.RUnlock()
-
-	for _, reg := range plugins {
-		if reg.PreservesForwardingState == nil {
-			continue
-		}
-		if reg.PreservesForwardingState(tree) {
-			return true
-		}
-	}
-	return false
 }
 
 // IsFatalOnConfigError returns true if the named plugin has FatalOnConfigError set.

@@ -107,6 +107,11 @@ type ReplayResult struct {
 	// where the writer holds no candidate wire bytes; prepared status probes MUST
 	// omit Candidate while offer-prepared answers MUST carry it.
 	StatusOnly bool `json:"status-only,omitempty"`
+	// LeftToElection says why a canceled transaction wrote nothing: an election
+	// decides what the destination gets for the route. The route is settled, and
+	// the caller MUST NOT offer it again. Only an offer that permitted it gets this
+	// answer.
+	LeftToElection bool `json:"left-to-election,omitempty"`
 }
 
 // String returns the wire spelling of phase for diagnostics. Code MUST compare
@@ -180,6 +185,9 @@ func (result *ReplayResult) Validate() error {
 		if result.Restored {
 			return errors.New("update-route replay-result cannot be both denied and restored")
 		}
+	}
+	if result.LeftToElection && result.Phase != ReplayPhaseCancelled {
+		return errors.New("update-route replay-result left to an election is not canceled")
 	}
 	if len(result.DenialReceipt) > replayDenialReceiptMaxLen {
 		return errors.New("update-route replay-result denial-receipt exceeds maximum length")

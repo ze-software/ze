@@ -89,7 +89,7 @@ func TestNormalizedOpenRetainsNativeFamilies(t *testing.T) {
 							rib.requireStale("2001:db8::/32", 2)
 						}
 						for _, fam := range wantFamilies {
-							command := "clear bgp rib out-excluding-owner owner 701 family " + fam.String()
+							command := "request bgp rib source readvertise owner 701 connection 41 family " + fam.String()
 							if !slices.Contains(rec.all(), command) {
 								t.Errorf("family-native readvertisement missing: %s", command)
 							}

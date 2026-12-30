@@ -72,6 +72,7 @@ const (
 	cmdRIBSourcePurgeStale          = "request bgp rib source purge-stale"
 	cmdRIBSourceAttachCommunity     = "request bgp rib source attach-community"
 	cmdRIBSourceDeleteWithCommunity = "request bgp rib source delete-with-community"
+	cmdRIBSourceReadvertise         = "request bgp rib source readvertise"
 )
 
 type ribSourceCommandDefinition struct {
@@ -88,6 +89,7 @@ func ribSourceCommands() []ribSourceCommandDefinition {
 		{cmdRIBSourcePurgeStale, (*RIBManager).purgePhysicalSourceCommand},
 		{cmdRIBSourceAttachCommunity, (*RIBManager).attachPhysicalSourceCommunityCommand},
 		{cmdRIBSourceDeleteWithCommunity, (*RIBManager).deletePhysicalSourceCommunityCommand},
+		{cmdRIBSourceReadvertise, (*RIBManager).readvertisePhysicalSourceCommand},
 	}
 }
 
@@ -99,13 +101,15 @@ func registerSourceCommands() {
 	}
 }
 
-// sourceCommandDecls declares the six source commands. The ze:hidden of their
+// sourceCommandDecls declares the seven source commands. The ze:hidden of their
 // request bgp rib source container (ze-rib-cmd.yang) hides them, and each
 // one's node carries its summary.
 //
 // A command that begins the retention or removes routes runs after the UPDATEs
 // that already wait for this plugin. mark-stale and attach-community remove
-// nothing, and at a DOWN they follow a command that waited.
+// nothing, and at a DOWN they follow a command that waited. readvertise waits
+// too: a route that Ze sent just before has no row until its event is applied,
+// and the client would keep that copy without LLGR_STALE.
 func sourceCommandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		// RFC 4724 Section 4.2: "When the Receiving Speaker detects termination of the
@@ -122,6 +126,7 @@ func sourceCommandDecls() []sdk.CommandDecl {
 		{Name: cmdRIBSourcePurgeStale, Shape: shapeMap, Instance: true, AfterQueuedEvents: true},
 		{Name: cmdRIBSourceAttachCommunity, Shape: shapeMap, Instance: true},
 		{Name: cmdRIBSourceDeleteWithCommunity, Shape: shapeMap, Instance: true, AfterQueuedEvents: true},
+		{Name: cmdRIBSourceReadvertise, Shape: shapeMap, Instance: true, AfterQueuedEvents: true},
 	}
 }
 

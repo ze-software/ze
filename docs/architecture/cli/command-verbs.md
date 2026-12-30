@@ -473,7 +473,13 @@ peer that negotiated Route Refresh. Outbound refresh delegates the captured
 session and family to the RIB replay worker. A configured peer with no
 established session or without the family negotiated has a skipped result.
 Each action reports its own result. A queued action has been accepted for
-later processing. A refresh request leaves route convergence to the session.
+later processing. An outbound refresh is `postponed`, with its reason, when Ze
+has not sent its End-of-RIB for the family on that session: nothing is sent yet,
+and the RIB sends the whole refresh after the End-of-RIB. It is `postponed` too
+when the RIB has not recorded all the routes that Ze sent at the start of the
+session, or when it cannot send a route of the family yet
+([reasons](../api/commands.md)). A refresh request leaves route convergence to the
+session.
 Reconnects create new sessions that an earlier reset cannot target.
 <!-- source: internal/component/bgp/plugins/cmd/peer/reset.go -- resetCommand.handle, resetOnePeer -->
 <!-- source: internal/component/bgp/plugins/rib/rib_bound_replay.go -- RIBManager.replayBound -->

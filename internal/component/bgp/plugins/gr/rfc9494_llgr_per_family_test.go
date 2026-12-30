@@ -80,8 +80,8 @@ func TestRFC9494_PerFamilyLLGRConfigPositive(t *testing.T) {
 		payload, ok := llgrPayloadForConfig(t, cfg)
 		require.True(t, ok, "code 71 must be declared for both configured families")
 
-		// 0001 01 80 000000 (ipv4/unicast, LLST=0) + 0002 01 80 ffffff (ipv6/unicast, LLST=16777215)
-		assert.Equal(t, "0001018000000000020180ffffff", payload)
+		// 0001 01 00 000000 (ipv4/unicast, LLST=0) + 0002 01 00 ffffff (ipv6/unicast, LLST=16777215)
+		assert.Equal(t, "0001010000000000020100ffffff", payload)
 	})
 }
 
@@ -159,7 +159,7 @@ func TestLLGRSkipGRPhaseOmitsShortLived(t *testing.T) {
 		"omitting short-lived sends code 64 with Restart Time 0 and no family tuples")
 	llgrPayload, ok := llgrPayloadForConfig(t, cfg)
 	require.True(t, ok)
-	assert.Equal(t, "00010180000e10", llgrPayload,
+	assert.Equal(t, "00010100000e10", llgrPayload,
 		"code 71 carries only ipv4/unicast with stale-time 3600")
 }
 
@@ -261,7 +261,7 @@ func TestLLGRDefensiveValidationAndTupleCap(t *testing.T) {
 
 	assert.Empty(t, parseLLGRCapValue(capWith("not-a-number"), "10.0.0.1"), "non-integer stale-time is skipped")
 	assert.Empty(t, parseLLGRCapValue(capWith(float64(-5)), "10.0.0.1"), "negative stale-time is skipped")
-	assert.Equal(t, "00010180ffffff", parseLLGRCapValue(capWith(float64(llgrStaleTimeMax+99)), "10.0.0.1"), "out-of-range stale-time clamps to 24-bit max")
+	assert.Equal(t, "00010100ffffff", parseLLGRCapValue(capWith(float64(llgrStaleTimeMax+99)), "10.0.0.1"), "out-of-range stale-time clamps to 24-bit max")
 
 	registerRIBLessFamily(t)
 	withRIBLess := map[string]any{
@@ -274,7 +274,7 @@ func TestLLGRDefensiveValidationAndTupleCap(t *testing.T) {
 			},
 		},
 	}
-	assert.Equal(t, "0001018000003c", parseLLGRCapValue(withRIBLess, "10.0.0.1"),
+	assert.Equal(t, "0001010000003c", parseLLGRCapValue(withRIBLess, "10.0.0.1"),
 		"family the RIB cannot store must be omitted from code 71")
 
 	assert.LessOrEqual(t, llgrFamilyMax*7, 255, "llgrFamilyMax must fit in one RFC 5492 capability length octet")

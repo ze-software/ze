@@ -1,5 +1,5 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- the kernel capability tier
-// Related: predicate.go -- pluginsThatWillRun
+// Related: ../config/fib_writers.go -- PluginsThatWillRun
 
 package kernelcap
 
@@ -15,7 +15,7 @@ import (
 // VALIDATES: the kernel checks count the producer of a block in a network
 // instance, as boot does, and not a producer that another feature loads.
 // PREVENTS: no kernel check for a router whose only routes are in an instance.
-// MUTATION: return willRun from pluginsThatWillRun and the instance turns red.
+// MUTATION: return willRun from config.PluginsThatWillRun and the instance turns red.
 func TestProducerOfAnInstanceWillRun(t *testing.T) {
 	snapshot := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snapshot) })
@@ -47,7 +47,7 @@ func TestProducerOfAnInstanceWillRun(t *testing.T) {
 	forFeature := config.NewTree()
 	forFeature.GetOrCreateContainer("held-need-owner").Set("export", "all")
 	for tree, want := range map[*config.Tree]bool{inInstance: true, forFeature: false} {
-		names, err := pluginsThatWillRun(tree)
+		names, err := config.PluginsThatWillRun(tree)
 		if err != nil {
 			t.Fatal(err)
 		}

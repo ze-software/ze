@@ -890,6 +890,9 @@ func (p *instancePlacer) deleteDevices() error {
 				if !removed {
 					return nil
 				}
+				// placeInterfaces records a run that succeeds. One that fails comes here only,
+				// and its record would still say that the device outlived the restart.
+				instanceStartupDevices.recordMadeAgain(device.Name)
 				return p.kernel.CreateInstanceDevice(device.Name, device.Table, device.Alias)
 			},
 		); err != nil {

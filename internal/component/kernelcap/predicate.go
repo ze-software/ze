@@ -13,7 +13,6 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 )
 
@@ -31,15 +30,11 @@ const kernelDataPlane = "kernel"
 var labeledFamilies = []string{"ipv4/mpls-label", "ipv6/mpls-label", "ipv4/mpls-vpn", "ipv6/mpls-vpn"}
 
 // kernelFIBLoads reports whether the engine loads the kernel FIB writer for
-// tree. The operator can write it (a `fib { kernel { } }` block, or a bus
-// endpoint that runs it). With no FIB writer chosen, the engine adds the writer
-// of the data plane `interface { backend }` selects as soon as one plugin that
-// will run declares registry.Registration.NeedsDataPlane. That second answer is
-// registry.JudgeDataPlaneWriter, the judgement boot and reload make, so no
-// producer is named here.
+// tree. The operator can choose it (a `fib { kernel { } }` block, a bus endpoint
+// that runs it, or `--plugin`), or the engine adds it. config.FIBWritersThatWillRun
+// answers both, so no producer is named here.
 //
-// The answer is about tree alone. A plugin given only on the command line
-// (`--plugin`) is not in it.
+// A command that runs offline knows only the `--plugin` of its own command line.
 func kernelFIBLoads(tree *config.Tree) bool {
 	if tree == nil {
 		return false
@@ -53,57 +48,12 @@ func kernelFIBLoads(tree *config.Tree) bool {
 	if !registered {
 		return false
 	}
-	willRun, err := pluginsThatWillRun(tree)
-	// refuse-by-default: guards MPLSInUse -- the config loader refuses the same bus block, and boot refuses the same unresolved dependency, so no plugin runs for this config
+	writers, err := config.FIBWritersThatWillRun(tree)
+	// refuse-by-default: guards MPLSInUse -- the config loader and boot refuse a configuration whose writer cannot be judged (doctor-plugin-no-dataplane-writer), so no plugin runs for it
 	if err != nil {
 		return false
 	}
-	if slices.Contains(willRun, kernelWriter) {
-		return true
-	}
-	schema, err := config.YANGSchema()
-	// refuse-by-default: guards MPLSInUse -- no config parses without the schema, so no plugin runs for this config
-	if err != nil {
-		return false
-	}
-	dataPlane, err := config.ResolvePrimaryDataPlane(tree, schema)
-	// refuse-by-default: guards MPLSInUse -- with no data plane to read, the engine finds no writer to add
-	if err != nil {
-		return false
-	}
-	writer, err := registry.JudgeDataPlaneWriter(willRun, willRun, dataPlane)
-	// refuse-by-default: guards MPLSInUse -- the engine refuses to start on this error, and doctor-plugin-no-dataplane-writer reports it
-	if err != nil {
-		return false
-	}
-	return writer == kernelWriter
-}
-
-// pluginsThatWillRun answers the compiled plugins boot counts when it judges
-// the data-plane writer (Server.appendDataPlaneWriterWithReason): the ones the
-// config sections select, the ones the bus endpoints run, then the producers
-// that own the config of a held need (registry.HeldNeedProducers). An endpoint that
-// has the name of a compiled plugin replaces it, also when it runs a foreign
-// program, and a foreign program is no compiled plugin.
-func pluginsThatWillRun(tree *config.Tree) ([]string, error) {
-	endpoints, err := config.ExtractPluginsFromTree(tree)
-	if err != nil {
-		return nil, err
-	}
-	written := make(map[string]bool, len(endpoints))
-	var compiled []string
-	for i := range endpoints {
-		written[endpoints[i].Name] = true
-		compiled = append(compiled, plugin.RegistryNames(endpoints[i])...)
-	}
-	selected := registry.PluginsForConfigPaths(config.CollectContainerPaths(tree))
-	selected = slices.DeleteFunc(selected, func(name string) bool { return written[name] })
-	willRun := slices.Concat(selected, compiled)
-	held, err := registry.HeldNeedProducers(willRun, config.ConfigNeedHolds(tree.ToMap()))
-	if err != nil {
-		return nil, err
-	}
-	return append(willRun, held...), nil
+	return slices.Contains(writers, kernelWriter)
 }
 
 // MPLSInUse reports whether the configuration asks the LINUX KERNEL to forward

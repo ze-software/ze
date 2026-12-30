@@ -67,7 +67,7 @@ func TestForkedLongLivedStartAnswersItsOwnFilter(t *testing.T) {
 
 // forkedHandlerWaitsForResend loses the session of a peer whose Restart Time is 0,
 // so the long-lived period starts inside bgp-gr's handler of the loss. That
-// handler sends "clear bgp rib out-excluding-owner" and waits for it, while Ze asks
+// handler sends "request bgp rib source readvertise" and waits for it, while Ze asks
 // bgp-gr's own llgr-egress about each route the command sends. The neighbor must
 // get the route marked LLGR_STALE, and no withdrawal.
 func forkedHandlerWaitsForResend(t *testing.T) {

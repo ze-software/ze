@@ -14,11 +14,11 @@
     "rid": "RFC9494-5-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_per_family_test.go::TestRFC9494_PerFamilyLLGRConfigPositive",
-    "unit-sha": "a9ba0d2cae04e71f",
+    "unit-sha": "3651ce5cbf242354",
     "claim-sha": "cd93e6183dea6b95",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValueWithOmissionsInInstance",
-    "producer-sha": "fc512cbe982b76ff",
-    "break": "line 189: \"tuples == llgrFamilyMax\" -\u003e \"tuples == 1\""
+    "producer-sha": "1f3c93d7e65d4255",
+    "break": "line 190: \"tuples == llgrFamilyMax\" -\u003e \"tuples == 1\""
   }
 ]

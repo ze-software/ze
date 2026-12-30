@@ -6016,8 +6016,9 @@ End-of-RIB of FRR in time.
 ### What a helper keeps of a restarted Ze, by its Forwarding State bits
 
 `bgp-gr-restart-bits-frr` and `bgp-gr-restart-bits-bird` restart Ze six times beside one
-helper (RFC 4724 Section 4.2, RFC 9494 Section 4.2). Neither has run yet. They use the
-supervisor, the captures and the frozen source of the scenarios above.
+helper (RFC 4724 Section 4.2, RFC 9494 Section 4.2). Both passed on 2026-12-30 on Linux. The
+red runs of both are still owed. They use the supervisor, the captures and the frozen source
+of the scenarios above.
 
 Ze has two configurations. With `ze.conf` it runs no FIB writer. With `ze-kernel.conf` it
 runs `fib { kernel { } }`, and lists FlowSpec and EVPN beside IPv4 unicast.
@@ -6656,8 +6657,8 @@ is not packet-forwarding evidence.
 | 101 | bgp-gr-restart-state-crash-frr | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1 (helper), one raw speaker | The Restart State bit set and the Forwarding State bit clear after SIGKILL, and again after SIGTERM: FRR drops the routes it kept and sends its own at once, and both sides converge (AC-14 of the same spec). Verified 2026-12-30 on Linux: PASS. Its red run is still owed |
 | 102 | bgp-gr-restart-state-crash-bird | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), BIRD 3.4.1 (helper), one raw speaker | The same scenario with BIRD. Verified 2026-12-30 on Linux: PASS. Its red run is still owed |
 | 103 | bgp-gr-default-deferral | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1, BIRD 3.4.1 | After `request restart` neither neighbor gets an UPDATE before both sent their End-of-RIB, and each then gets only the final choice of Ze (AC-11 of the same spec). Verified 2026-12-30 on Linux: PASS. Its red run is still owed |
-| 104 | bgp-gr-restart-bits-frr | Ze (bgp-rib, bgp-gr, bgp-route-refresh, rib, connected; fib-kernel from its fifth start on), FRR 10.7.1 (helper), one raw speaker | What FRR keeps of a restarted Ze (RFC 4724 Section 4.2, RFC 9494 Section 4.2, RFC 7313 Section 4; `spec-bgp-graceful-restart-rfc-defects`, parts of AC-12, AC-14 and AC-33). "What a helper keeps of a restarted Ze, by its Forwarding State bits" above has the claims and what makes each one red. Not yet run |
-| 105 | bgp-gr-restart-bits-bird | Ze (bgp-rib, bgp-gr, bgp-route-refresh, rib, connected; fib-kernel from its fifth start on), BIRD 3.4.1 (helper), one raw speaker | The same scenario with BIRD as the helper. Not yet run |
+| 104 | bgp-gr-restart-bits-frr | Ze (bgp-rib, bgp-gr, bgp-route-refresh, rib, connected; fib-kernel from its fifth start on), FRR 10.7.1 (helper), one raw speaker | What FRR keeps of a restarted Ze (RFC 4724 Section 4.2, RFC 9494 Section 4.2, RFC 7313 Section 4; `spec-bgp-graceful-restart-rfc-defects`, parts of AC-12, AC-14 and AC-33). "What a helper keeps of a restarted Ze, by its Forwarding State bits" above has the claims and what makes each one red. Passed on 2026-12-30 on Linux, no red run yet |
+| 105 | bgp-gr-restart-bits-bird | Ze (bgp-rib, bgp-gr, bgp-route-refresh, rib, connected; fib-kernel from its fifth start on), BIRD 3.4.1 (helper), one raw speaker | The same scenario with BIRD as the helper. Passed on 2026-12-30 on Linux, no red run yet |
 <!-- source: test/interop/scenarios/ -- scenario directories -->
 <!-- source: internal/le/interoplab/bgp/register_local_address_dormant_frr.go -- init -->
 <!-- source: internal/le/interoplab/bgp/check_local_address_dormant_frr.go -- checkLocalAddressDormantFRR -->

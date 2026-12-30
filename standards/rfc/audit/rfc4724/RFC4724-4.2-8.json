@@ -1,27 +1,25 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::grPlugin.forgetGRCapability": "3b2d442dfc97e143",
-    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "27ae850dbda6ea47",
-    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablished": "b7221332ee8e6135",
-    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablishedComplete": "a77af624aec9ed68",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.purgePhysicalSourceCommand": "5b94ccdfc7881b41",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.releasePhysicalSourceCommand": "20c0cbeb4c64a358"
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "da652b300168e8f9",
+    "internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go::grPlugin.endStaleFamilies": "62cfa31c0841677b",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablishedComplete": "8c4f184167f74e85",
+    "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily": "566f92750e48fe40"
   },
-  "note": "Re-judged after commit 280d216666 against RFC 4724 Section 4.2: on re-establishment, the stale routes of a family MUST be removed immediately if its F bit is clear, if the new GR capability omits it, or if no GR capability is received. That commit gave purgePhysicalSourceCommand a trailing if-held word. The re-establishment purge in handleStructuredState does not send it (only settleEndedPeer does), so on this path arguments are parsed and stale entries removed as before. With the word, only errSourceNotHeld becomes a zero answer, and physicalSourceKnownLocked excludes that error while any received route of the connection remains, so no stale route can be reported as purged. The five tagged tests are unchanged. The positives assert the purge for all three triggers: the two dispatch tests match the exact command list, through handleEvent (JSON) for each trigger and through handleStructuredEvent for the absent capability, and ReconnectFBitZero checks the state machine. The negatives assert that nothing is purged when F is set for every retained family. Scope: the tagged tests observe the state machine or the dispatched command, as their claims say, and none of them reads the RIB. Removal itself is proven by untagged tests: TestGRSourceCommandsPreserveOtherPhysicalRoutes for the command, and TestReconnectDroppingAllFamiliesReleasesRetainedCycleInRealRIB end to end for the absent capability alone. An explicit code-64 capability with no tuple shares the omitted-family branch and is not tested separately.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: when the F bit of a family is clear in the new capability, the family is missing from it, or no Graceful Restart Capability is received, \"the Receiving Speaker MUST immediately remove all the stale routes from the peer that it is retaining for that address family.\" reconnectKeepsFamily keeps a family only when the new capability lists it with F set. TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily matches the exact commands for the three triggers from a received OPEN, and requires that the other family is only marked again; the structured path is held for the missing capability. The negatives require no purge with F set for both families. Limit: the tagged tests read the commands and not the RIB; untagged tests of bgp-rib prove what the command removes. A code 64 with no tuple takes the branch of the omitted family and has no case of its own.",
   "requirement_sha": "53f5275147da817c",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectFBitZero": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectWithFBit": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/rfc4724_capability_absent_test.go::TestRFC4724ReestablishedWithoutCapabilityPurgesOnTheStructuredPath": "77fb237e944cf43a",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithForwardingStateKeepsTheRoutes": "8cad4182f5cd12f0",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily": "8cad4182f5cd12f0"
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithForwardingStateKeepsTheRoutes": "acb87cddcd116acc",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily": "acb87cddcd116acc"
   },
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectFBitZero": "890cfd8657d83ac5",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectWithFBit": "de286e2a37ad3a5b",
     "internal/component/bgp/plugins/gr/rfc4724_capability_absent_test.go::TestRFC4724ReestablishedWithoutCapabilityPurgesOnTheStructuredPath": "388daca60c326c7f",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithForwardingStateKeepsTheRoutes": "461ac5f51ea24375",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily": "d34be30542dd1bfb"
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithForwardingStateKeepsTheRoutes": "43afc1ededa028f2",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily": "0396e5440670a4eb"
   },
   "verdict": "enforced"
 }

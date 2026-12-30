@@ -2,6 +2,7 @@
 // Related: register.go -- the DoctorChecks entry that installs checkGRCapabilityConfig
 // Related: gr_capability.go -- parseGRCapValue warnings carrying codeDoctorBGPGRCapability
 // Related: gr_llgr.go -- parseLLGRCapValue warnings carrying codeDoctorBGPGRCapability
+// Related: doctor_forwarding_always.go -- the check of forwarding-state-always
 //
 // The post-config doctor check reads the pruned bgp section the engine
 // delivers to this plugin and surfaces the exact Graceful Restart (code 64)
@@ -65,6 +66,21 @@ var grDoctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"unsupported or overflowing tuples from codes 64 and 71. Remedy: adjust `short-lived` and `long-lived` " +
 			"timers and family lists under `session capability graceful-restart`, then run `ze config validate`.",
 		Examples: []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorBGPGRCapability},
+	},
+	{
+		Code:  codeDoctorBGPGRForwardingAlways,
+		Title: "forwarding-state-always is set on a router that forwards for the address family",
+		Description: "`session capability graceful-restart forwarding-state-always` names an address family, and a FIB writer " +
+			"that runs for this configuration writes routes of that family to a forwarding table. Ze then tells the peers that " +
+			"it kept its forwarding state, also after a reboot or a crash that lost it, and they send traffic to routes this " +
+			"router no longer has until Ze has sent its End-of-RIB. The setting is for a router that forwards nothing, such as " +
+			"a dedicated route reflector. The remedy depends on the router. (1) It forwards traffic for the family: remove the " +
+			"family from `forwarding-state-always`. (2) It forwards nothing and needs no route of Ze in its kernel or in VPP: write " +
+			"`fib { dummy { } }` in place of every other `fib` block. To remove the `fib` block alone is not enough, because Ze " +
+			"loads the kernel or VPP writer again for static routes, OSPF, IS-IS, LDP, RSVP-TE and BGP EPE. (3) It forwards " +
+			"nothing for BGP and needs other routes there, for example OSPF routes to reach its peers: write " +
+			"`rib { fib-withhold [ bgp ] }`.",
+		Examples: []string{exampleDoctorJSON, exampleShowDiagPrefix + codeDoctorBGPGRForwardingAlways},
 	},
 	{
 		Code:  codeDoctorBGPGRCapabilityDecode,
@@ -167,16 +183,26 @@ func checkGRCapabilityConfig(ctx registry.DoctorCheckContext) []rpc.DoctorCheckD
 	}}
 }
 
-func grCapabilityIssuesFromTree(tree *config.Tree, omittedFamilies bool) ([]string, error) {
+// activeConfig answers a copy of tree without its inactive parts. The checks share
+// tree, so they MUST NOT change it.
+func activeConfig(tree *config.Tree) (*config.Tree, error) {
 	schema, err := config.YANGSchema()
 	if err != nil {
 		return nil, err
 	}
-	clone := tree.Clone()
-	config.PruneInactive(clone, schema)
+	active := tree.Clone()
+	config.PruneInactive(active, schema)
+	return active, nil
+}
+
+func grCapabilityIssuesFromTree(tree *config.Tree, omittedFamilies bool) ([]string, error) {
+	active, err := activeConfig(tree)
+	if err != nil {
+		return nil, err
+	}
 
 	var issues []string
-	for _, block := range config.BGPBlocks(clone) {
+	for _, block := range config.BGPBlocks(active) {
 		if block.Tree == nil {
 			continue
 		}

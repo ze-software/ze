@@ -63,14 +63,14 @@ func TestRFC9494_NoLLGRCapWithoutGRContainer(t *testing.T) {
 	assert.Empty(t, extractGRCapabilities(jsonStr), "no GR capability either")
 }
 
-// TestRFC9494_FlagsReservedBitsZeroOnSend verifies the encoder writes only the F bit.
+// TestRFC9494_FlagsReservedBitsZeroOnSend verifies the configured value sets no bit of the Flags octet.
 //
-// VALIDATES: the per-family Flags octet is exactly 0x80.
+// VALIDATES: the per-family Flags octet of the configured value is exactly 0x00: reserved bits
+// zero, and F clear until the reactor sets it for an OPEN (TestForwardingStateBitPerFamily).
 // PREVENTS: garbage in the reserved bits of an advertised LLGR capability.
 //
-// RFC requirement: RFC9494-3.1-2 positive -- parseLLGRCapValue writes the literal 0x80 as the
-// per-family Flags octet (internal/component/bgp/plugins/gr/gr_llgr.go:168), so bits 1-7 are
-// zero on send.
+// RFC requirement: RFC9494-3.1-2 positive -- the value that extractLLGRCapabilities declares for
+// a family has the Flags octet 0x00, so every reserved bit is zero.
 func TestRFC9494_FlagsReservedBitsZeroOnSend(t *testing.T) {
 	t.Parallel()
 
@@ -80,7 +80,7 @@ func TestRFC9494_FlagsReservedBitsZeroOnSend(t *testing.T) {
 	payload, err := hex.DecodeString(caps[0].Payload)
 	require.NoError(t, err)
 	require.Len(t, payload, 7, "one AFI/SAFI tuple")
-	assert.Equal(t, byte(0x80), payload[3], "Flags octet carries the F bit and zero reserved bits")
+	assert.Equal(t, byte(0x00), payload[3], "Flags octet has zero reserved bits, and F clear")
 }
 
 // TestRFC9494_FlagsReservedBitsIgnoredOnReceive verifies reserved bits do not change decoding.

@@ -1,21 +1,23 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/selection_deferral.go::parseSelectionDeferralConfig": "31fc2f86f4297abb",
-    "internal/component/bgp/plugins/rib/selection_deferral.go::parseUpdateDelaySecondsValue": "ed335fcbc0d7e543",
-    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.arm": "b25f46f6be549a01",
-    "internal/component/bgp/reactor/update_delay.go::updateDelayHold.arm": "3a5b3863756ee981"
+    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.arm": "99736decb6450256",
+    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.releaseAll": "5cffbf97b8012dc9",
+    "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.resume": "49ac5838f8151673",
+    "internal/component/bgp/reactor/deferral_bound.go::UpdateDelay.DeferralBound": "c9a2cfc672f10a40",
+    "internal/component/bgp/reactor/update_delay.go::updateDelayHold.arm": "91aa8a9ca7ef53af",
+    "internal/component/bgp/reactor/update_delay.go::updateDelayHold.boundPassed": "dc7aefe1043191b5"
   },
-  "note": "Independent re-audit against RFC 4724 Section 4.1 ('To put an upper bound on the amount of time a router defers its route selection, an implementation MUST support a (configurable) timer that imposes this upper bound') after updateDelayHold.arm changed its held map value type from *Session to heldInitialUpdate (carrying optional deferred peer-up delivery) and header comments updated to standards/rfc/short/rfc4724.md. Timer arming and MaxDelay deadline logic are unchanged. Both pairs of tagged tests (TestRFC4724RIBSelectionDeferralPerFamilyAndTimer in bgp-rib and TestRFC4724SelectionDeferralTimerAndExclusions in reactor) remain unchanged in body and prove configurable 45s and 90s upper bounds plus 0 disabling deferral.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"an implementation MUST support a (configurable) timer that imposes this upper bound.\" The reactor now decides the bound (DeferralBound: the written max-delay, or 120 seconds at a restarting start) and bgp-rib arms on its event. Both tagged tests hold at one second before 45 and before 90 seconds and release at each, and arm nothing for zero, so a fixed or a missing timer turns them red. The bgp-rib test hands the seconds to armSelectionDeferral itself, so the way from the leaf to that call is proven by the untagged tests its header names. The reactor hold can last 30 seconds longer when nobody reports the selection, which is a bound too.",
   "requirement_sha": "cbb447e289521efb",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "cfc540c2cfb1ac9e",
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "cfc540c2cfb1ac9e",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "24fe33c6dfc58c13",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "24fe33c6dfc58c13",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions": "b38bdd0b0e9d9d08",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions#2": "b38bdd0b0e9d9d08"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "cb44b3a2df4c8a99",
-    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "cb44b3a2df4c8a99",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "17c3fdef7fc7a508",
+    "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer#2": "17c3fdef7fc7a508",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions": "246c58969a3aa7eb",
     "internal/component/bgp/reactor/rfc4724_restarting_test.go::TestRFC4724SelectionDeferralTimerAndExclusions#2": "246c58969a3aa7eb"
   },

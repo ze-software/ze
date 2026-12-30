@@ -60,13 +60,13 @@ expect=bgp:conn=1:seq=3:announced=180A0000
 expect=bgp:conn=1:seq=3:announced=180A0001:attribute=8,FFFF0007
 expect=bgp:conn=1:seq=3:announced=180A0002
 action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000024005040000006418CB0070
-# Source's LLGR entry replays the entire receiver family, including control's
-# already-stale route. Every retained prefix MUST carry LLGR_STALE in its own
-# UPDATE; packed announcements may satisfy several checks in this group.
+# Source's LLGR entry sends source's routes again and no other. Control's route did
+# not change, so another copy of it fails this group (RFC 4271 Section 9.2). Every
+# retained prefix MUST carry LLGR_STALE in its own UPDATE; packed announcements may
+# satisfy several checks in this group.
 expect=bgp:conn=1:seq=4:withdrawn=180A0001
 expect=bgp:conn=1:seq=4:announced=180A0000:attribute=8,FFFF0006
 expect=bgp:conn=1:seq=4:announced=180A0002:attribute=8,FFFF0006
-expect=bgp:conn=1:seq=4:announced=180A0003:attribute=8,FFFF0006
 action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000024005040000006418CB0071
 # Expiry MUST withdraw both short-LLST routes on this live destination socket.
 expect=bgp:conn=1:seq=5:withdrawn=180A0000

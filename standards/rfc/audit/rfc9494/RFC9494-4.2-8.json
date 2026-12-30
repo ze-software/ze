@@ -1,11 +1,12 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "27ae850dbda6ea47",
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "da652b300168e8f9",
+    "internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go::grPlugin.endStaleFamilies": "62cfa31c0841677b",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablished": "b7221332ee8e6135",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablishedComplete": "a77af624aec9ed68",
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablishedComplete": "8c4f184167f74e85",
     "internal/component/bgp/plugins/gr/gr_state.go::reconnectKeepsFamily": "566f92750e48fe40"
   },
-  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.2 (once the LLGR Period begins, immediate removal on re-establishment when the new LLGR capability clears F, omits the family, or neither GR nor LLGR is received). handleStructuredState's SessionStateUp branch now resolves st and mgr for source.networkInstance and calls connectionCurrentLocked, exchangedLLGRLocked, mgr.onSessionReestablishedComplete, dispatchRetained(retainedSource, purge-stale/release-routes), and forgetEarlierRetained with no cross-VRF fallback. No compliance defect introduced by 0dc0ccfc7c. All 7 tagged tests prove all three bullets plus both negative boundaries (both F bits set; family still in conventional GR period). Note: all 7 tagged tests call grStateManager.onSessionReestablished directly rather than driving handleStructuredState -> dispatchRetained end-to-end.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: \"the Helper MUST immediately remove all the stale routes from the peer\" when the new LLGR Capability clears the F bit, omits the family, or is absent with GR. The seven tagged tests prove the decision in both directions, per family and per period. None observes a removal: each calls grStateManager.onSessionReestablished and reads the families it returns. The routes go only because handleStructuredState hands that list to endStaleFamilies, a new function, which sends purge-stale and release-routes. Drop that call, or address the wrong connection in it, and all seven stay green while Ze keeps, prefers and advertises routes that the RFC orders gone. The tagged tests of RFC4724-4.2-8 read the dispatched purge, but for a family in its Restart Time and never in its long-lived period. The code complies as read. A tag on a test that reconnects during the long-lived period over the registered bgp-rib (newGRWithRealRIB, rfc9494Reconnect) and finds the route gone closes this. The earlier verdict named the limit and called the row enforced.",
   "requirement_sha": "2136b71bc93919d1",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestOnSessionReestablished_DuringLLGR": "9f3429deeea442b3",
@@ -25,5 +26,5 @@
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_LLGRFBitClearPurges": "54651047f4c5634f",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_test.go::TestOnSessionReestablished_NoLLGRCapPurgesLLGRPeriodFamily": "ae18fc1f5c6ad03b"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

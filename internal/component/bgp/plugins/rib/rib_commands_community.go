@@ -369,8 +369,8 @@ func (r *RIBManager) attachCommunity(entry *storage.RouteEntry, comm []byte) boo
 	newBundleHandle := storage.Bundles.Intern(newBundle)
 	storage.Bundles.Release(entry.Bundle)
 	entry.Bundle = newBundleHandle
-	// Zero disables the original-wire fast path: this owned bundle no longer
-	// describes those bytes, so a fresh identical UPDATE MUST replace it.
-	entry.AttrFingerprint = 0
+	// This owned bundle no longer describes the received bytes, so a fresh identical
+	// UPDATE MUST replace it.
+	entry.NoteAttachedCommunity(comm)
 	return true
 }

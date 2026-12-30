@@ -135,6 +135,7 @@ func TestKernelPredicatesFollowTheLoadedFIBWriter(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		text       string
+		cli        []string // what `--plugin` gives
 		mpls       bool
 		transitMTU bool
 		srv6       bool
@@ -165,8 +166,13 @@ func TestKernelPredicatesFollowTheLoadedFIBWriter(t *testing.T) {
 			text: "bus { endpoint ldp { internal ldp; } }\n" + labeledBGP,
 			mpls: true, srv6: true,
 		},
+		{name: "labeled bgp, --plugin runs the kernel writer", text: labeledBGP, cli: []string{"ze.fib-kernel"}, mpls: true, srv6: true},
+		{name: "ldp, --plugin runs another writer", text: ldp, cli: []string{"ze.fib-dummy"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			saved := config.CommandLinePlugins()
+			t.Cleanup(func() { config.RecordCommandLinePlugins(saved) })
+			config.RecordCommandLinePlugins(tc.cli)
 			schema, err := config.YANGSchema()
 			require.NoError(t, err)
 			tree, err := config.NewParser(schema).Parse(tc.text)

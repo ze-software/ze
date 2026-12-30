@@ -38,6 +38,9 @@ var (
 	// has. errBoRRUnanswered says that the BoRR can have left, and nothing after it.
 	errBoRRNotSent    = errors.New("the BoRR did not leave, so no route followed")
 	errBoRRUnanswered = errors.New("the engine did not say whether the BoRR left, so no route followed it")
+	// errBoRRHeldForSentRoutes says why `clear bgp rib out-excluding-owner` asks for no
+	// BoRR of a family while awaitsSentEvent holds.
+	errBoRRHeldForSentRoutes = fmt.Errorf("%w: %w", errBoRRNotSent, errRefreshEventsPending)
 )
 
 // borrFailure names what the failed request for a BoRR left at the peer. ctx,
@@ -140,8 +143,12 @@ func (r *RIBManager) openRefresh(target replayDestination, fam family.Family) (r
 // releaseExcludedRefreshes once the command ends. A refresh that is kept for the
 // family starts again as a whole after that: this BoRR marked its routes again.
 // The error of a BoRR that failed is the ended session, rpc.ErrEndOfRIBNotSent, or
-// errBoRRNotSent or errBoRRUnanswered with the cause.
+// errBoRRNotSent or errBoRRUnanswered with the cause. It is errBoRRHeldForSentRoutes
+// when the refresh would have to wait for a sent event: this command keeps nothing.
 func (r *RIBManager) openExcludedRefresh(ctx context.Context, target replayDestination, fam family.Family, held *[]*refreshBracket) (refreshTurn, error) {
+	if r.awaitsSentEvent(target, fam) {
+		return refreshTurn{}, errBoRRHeldForSentRoutes
+	}
 	bracket := r.refreshBracketOf(target, fam)
 	bracket.mu.Lock()
 	defer bracket.mu.Unlock()

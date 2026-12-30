@@ -46,7 +46,6 @@ stdin=client:terminator=EOF_CLIENT
 option=tcp_connections:value=1
 option=timeout:value=55s
 option=linger:value=true
-option=repeats:value=true
 option=asn:value=65002
 option=open:value=router-id:id=192.0.2.2
 option=open:value=graceful-restart:restart-time=120
@@ -63,7 +62,6 @@ stdin=reflected:terminator=EOF_REFLECTED
 option=tcp_connections:value=1
 option=timeout:value=55s
 option=linger:value=true
-option=repeats:value=true
 option=asn:value=65000
 option=open:value=router-id:id=192.0.2.6
 option=open:value=graceful-restart:restart-time=120

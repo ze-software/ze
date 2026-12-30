@@ -76,6 +76,7 @@ func TestForwardingStateHeldNeedsEveryPreservingPlane(t *testing.T) {
 			t.Cleanup(func() { Restore(snap) })
 			Reset()
 			tree := make(map[string]any)
+			var writers []string
 			for _, plane := range tc.planes {
 				reg := preservingReg(plane.name, "plane-"+plane.name)
 				reg.HoldsForwardingState = plane.answer
@@ -86,10 +87,11 @@ func TestForwardingStateHeldNeedsEveryPreservingPlane(t *testing.T) {
 				if plane.keeps {
 					keeps = "yes"
 				}
+				writers = append(writers, plane.name)
 				tree["plane-"+plane.name] = map[string]any{"keeps": keeps}
 			}
 
-			held, err := ForwardingStateHeld(tree, routes)
+			held, err := ForwardingStateHeld(tree, writers, routes)
 			if !slices.Equal(held, tc.want) {
 				t.Errorf("held = %v, want %v", held, tc.want)
 			}
@@ -106,5 +108,46 @@ func TestForwardingStateHeldNeedsEveryPreservingPlane(t *testing.T) {
 				t.Errorf("error = %v, want it to name %s", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// Goal: a plane that would keep its routes, and does not run, has no say.
+// Method: register two preserving planes, hand over the name of one as the writer
+// that runs, and make the other fail the test when it is asked.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects D16, "The writer that runs".
+// PREVENTS: routes counted as lost because a plane that installs none does not hold
+// them, and a reported failure of a plane the configuration does not run.
+func TestForwardingStateHeldDoesNotAskAPlaneThatDoesNotRun(t *testing.T) {
+	snap := Snapshot()
+	t.Cleanup(func() { Restore(snap) })
+	Reset()
+	runs, idle := preservingReg("runs", "plane-a"), preservingReg("idle", "plane-b")
+	runs.HoldsForwardingState = func([]ForwardingRoute) ([]bool, error) { return []bool{true}, nil }
+	idle.HoldsForwardingState = func([]ForwardingRoute) ([]bool, error) {
+		t.Error("a plane that does not run was asked what it holds")
+		return nil, errors.New("not running")
+	}
+	for _, reg := range []Registration{runs, idle} {
+		if err := Register(reg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree := map[string]any{"plane-a": map[string]any{"keeps": "yes"}, "plane-b": map[string]any{"keeps": "yes"}}
+	routes := []ForwardingRoute{{Prefix: netip.MustParsePrefix("192.0.2.0/24"), Table: 254}}
+	for _, tc := range []struct {
+		writers []string
+		want    []bool
+	}{
+		{[]string{"runs"}, []bool{true}},
+		{nil, []bool{false}},
+	} {
+		held, err := ForwardingStateHeld(tree, tc.writers, routes)
+		if err != nil {
+			t.Errorf("writers %v: error = %v, want none", tc.writers, err)
+		}
+		if !slices.Equal(held, tc.want) {
+			t.Errorf("writers %v: held = %v, want %v", tc.writers, held, tc.want)
+		}
 	}
 }

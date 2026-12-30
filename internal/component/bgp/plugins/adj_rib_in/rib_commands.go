@@ -1451,11 +1451,9 @@ func (r *AdjRIBInManager) replayCommand(args []string) (string, any, error) {
 	}
 
 	// The relay carries the whole replay (original arg as the destination), in
-	// bounded chunks. A failure surfaces as statusError so the caller can tell a
-	// replay that happened from one that did not: bgp-rs logs it at ERROR and
-	// skips its delta-convergence loop rather than converging against nothing.
-	// It still sends End-of-RIB either way (rs/server_handlers.go, "Always send
-	// EOR when replay terminates"), so this is visibility, not suppression.
+	// bounded chunks. A failure surfaces as statusError, so the caller can tell a
+	// replay that happened from one that did not. bgp-rs and bgp-rr do not send
+	// this command: they read pages with "replay routes" and relay them themselves.
 	if err := r.relayRoutes(args[0], routes); err != nil {
 		return statusError, "", fmt.Errorf("request bgp adj-rib-in replay peer %s: %w", args[0], err)
 	}

@@ -4,6 +4,7 @@ package rib
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -20,16 +21,27 @@ func (d *selectedDispatch) doctorFailures() []rpc.DoctorCheckDiagnostic {
 	defer d.mu.Unlock()
 	var findings []rpc.DoctorCheckDiagnostic
 	for _, destination := range d.destinations {
-		if destination.failure == nil {
+		if !faultLocked(destination) {
 			continue
-		}
-		if destination.sessionEnded() {
-			continue // Nothing remains owed to an ended Session, and no operator action restores it.
 		}
 		findings = append(findings, rpc.DoctorCheckDiagnostic{Code: codeDoctorBGPSelectedOutput,
 			Severity: "error", Message: selectedDestinationFailure(selectedDestinationID{peer: destination.peer, session: destination.session}, destination.failure), Fix: fixShowBGPPeerRows})
 	}
 	return findings
+}
+
+// faultLocked answers whether the failure of destination is one to report. A refresh
+// that waits for the sent event of the End-of-RIB is none: it ends within seconds and
+// asks nothing of the operator. unsettledStatus still shows it.
+// Caller MUST hold the dispatch mutex.
+func faultLocked(destination *selectedDestination) bool {
+	if destination.failure == nil {
+		return false
+	}
+	if destination.sessionEnded() {
+		return false // Nothing remains owed to an ended Session, and no operator action restores it.
+	}
+	return !errors.Is(destination.failure, errRefreshEventsPending)
 }
 
 func selectedDestinationFailure(id selectedDestinationID, cause error) string {
@@ -80,11 +92,8 @@ func (d *selectedDispatch) reportCauseLocked() error {
 	var first *selectedDestination
 	count := 0
 	for _, destination := range d.destinations {
-		if destination.failure == nil {
+		if !faultLocked(destination) {
 			continue
-		}
-		if destination.sessionEnded() {
-			continue // As in doctorFailures: an ordinary close is not a fault.
 		}
 		count++
 		if first == nil {

@@ -102,7 +102,7 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 					if !found || entry.StaleLevel != 2 {
 						t.Fatal("sent owned attributes did not enter LLGR")
 					}
-					wantAttrs := appendAttr(bytes.Clone(attrs), 8, 0xc0, []byte{255, 255, 0, 6})
+					wantAttrs := nativeAttrsWithCommunities(attrs, []byte{255, 255, 0, 6})
 					if !bytes.Equal(wire, wantAttrs) {
 						t.Fatal("decoration changed unrelated wire attributes")
 					}

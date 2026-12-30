@@ -164,6 +164,7 @@ func (r *RIBManager) forgetPeerSourceLocked(owner uint64) {
 	delete(r.peerUp, owner)
 	delete(r.sourceApplied, owner)
 	delete(r.retainedPeers, owner)
+	delete(r.postponed.enhanced, owner)
 }
 
 // sourceOwnersAtAddressLocked implements the deliberate address-wide operator

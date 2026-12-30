@@ -1,6 +1,7 @@
 // Design: docs/architecture/behavior/peer-lifecycle.md -- the startup convergence hold, one for each network instance
 // Related: update_delay.go -- the hold of one instance
 // Related: restart_start.go -- RestartingStart, and the wait of the retained routes
+// Related: ../config/register.go -- recordRunningRoutes, which asks SelectsAfterRestart
 // Related: reactor.go -- preparePeerStartupByKey, the one caller
 // Related: register_doctor_selection.go -- the warning of a hold whose selection nobody reported
 // RFC: standards/rfc/short/rfc4724.md -- Section 4.1, the upper bound of a deferred route selection
@@ -73,11 +74,8 @@ type instanceDeferral struct {
 //
 // configured is every peer about to start. The caller MUST NOT hold r.mu.
 func (r *Reactor) deferAtStart(configured map[peerKey]*Peer) {
-	r.mu.Lock()
-	decided := r.deferralDecided
-	r.deferralDecided = true
-	r.mu.Unlock()
-	if decided {
+	now := r.clock.Now()
+	if !r.deferralStart.CompareAndSwap(nil, &now) {
 		return
 	}
 
@@ -286,6 +284,38 @@ func (r *Reactor) updateDelayOf(instance string) *updateDelayHold {
 		}
 	}
 	return &updateDelayHold{}
+}
+
+// SelectsAfterRestart reports whether the route selection of a restarting start is
+// not over in some network instance. Until then the selected routes are not all the
+// routes that a peer can still hold from the run before.
+//
+// The wait of the retained routes knows it for the first reactor of the daemon. A
+// later one has no such wait, so its own holds answer too. Before deferAtStart BGP
+// selected nothing. Where nothing defers, as with max-delay 0, there is no
+// selection to wait for. Like updateDelayOf, it takes no lock of the reactor. Safe
+// for concurrent use.
+func (r *Reactor) SelectsAfterRestart() bool {
+	if !r.RestartingStart() {
+		return false
+	}
+	if r.restartStart.Selecting() {
+		return true
+	}
+	if r.deferralStart.Load() == nil {
+		return true
+	}
+	if r.updateDelay.running() {
+		return true
+	}
+	if holds := r.instanceHolds.Load(); holds != nil {
+		for _, hold := range *holds {
+			if hold.running() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // settleStartupHolds tells each running hold which neighbors an accepted reload

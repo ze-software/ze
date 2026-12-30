@@ -369,9 +369,12 @@ func plugin15AssertRouteAbsent(ctx context.Context, p *sdk.Plugin, prefix, label
 // The marker wait comes first because quiet alone proves nothing about it: the
 // counters can hold still before ze writes the marker, and a caller that then
 // disables the session would tear down a connection whose ze-peer still expects
-// that marker. Ze promises no order between its marker and a route that is not
-// of its own table, so the marker is not a fence for any route here; it is only
-// the frame each destination ze-peer requires before the scenario moves on.
+// that marker. The marker follows the first routes that the relay plugin owes the
+// session (docs/architecture/behavior/peer-lifecycle.md, "What the End-of-RIB
+// marker orders, and what it does not"). No session here is owed one, and the
+// marker has no order with a route that is created later. So it is a fence for no
+// route here, only the frame each destination ze-peer requires before the scenario
+// moves on.
 // The counter is per session (Peer.ClearStats zeroes it), so after the
 // caller's connections-established wait, one marker is this session's marker.
 // Every caller's destination carries one family, so one marker is all of them.

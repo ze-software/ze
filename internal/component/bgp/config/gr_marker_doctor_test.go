@@ -49,7 +49,7 @@ func TestBGPGRMarkerStartupReportsStorageFailure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			report.ResetForTest()
 			t.Cleanup(report.ResetForTest)
-			consumeGRMarker(reactor.New(&reactor.Config{}), tc.store, nil)
+			consumeGRMarker(reactor.New(&reactor.Config{}), tc.store)
 			var issues []report.Issue
 			for _, issue := range report.Errors(0) {
 				if issue.Code == "doctor-bgp-gr-marker" {

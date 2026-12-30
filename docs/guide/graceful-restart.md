@@ -53,6 +53,7 @@ routing table reports counted
 | `graceful-restart / long-lived / family / stale-time` | uint32 | -- | Per-family Long-Lived Stale Time in seconds (0-16777215, mandatory per entry) advertised in code 71 |
 | `graceful-restart / long-lived / family / max-stale-time` | uint32 | 86400 | Longest stale time in seconds (0-16777215) Ze accepts from the peer for this family. See [Limit the stale time a peer asks for](#limit-the-stale-time-a-peer-asks-for) |
 | `graceful-restart / end-of-rib-wait` | uint16 | 360 | How long in seconds (1-4095) Ze keeps the stale routes of a peer that is back and has not sent its End-of-RIB. See [Limit the wait for End-of-RIB](#limit-the-wait-for-end-of-rib) |
+| `graceful-restart / forwarding-state-always` | leaf-list of address families | none | Address families whose Forwarding State bit Ze always sets. Only for a router that forwards no traffic for them. See [Always claim preserved forwarding](#always-claim-preserved-forwarding) |
 | `session / advertise-llgr-stale` | `enable` or `disable` | none stated, treated as `disable` | Send long-lived stale routes to an internal neighbor that did not advertise LLGR (RFC 9494 Section 4.6). It is a leaf of `session`, on a peer or a group, and the peer's value wins. See [Stale routes toward a neighbor without LLGR](#stale-routes-toward-a-neighbor-without-llgr) |
 <!-- source: internal/component/bgp/plugins/gr/yang/ -- ze-graceful-restart YANG schema -->
 
@@ -90,9 +91,18 @@ Until Ze has sent its End-of-RIB for a family, it may not start a refresh of tha
 family toward a neighbor with Enhanced Route Refresh (RFC 7313 Section 4). When
 the neighbor asks for one earlier, or you run `clear bgp rib out`, Ze postpones
 the refresh and sends all of it after the End-of-RIB. The command lists the
-family under `postponed`. With `behavior { manual-eor true; }` the wait lasts
+family under `postponed`. The request of a neighbor is also kept when it comes while
+Ze waits after a restart and has sent the neighbor nothing yet. With
+`behavior { manual-eor true; }` the wait lasts
 until the End-of-RIB is requested. Only the refresh waits: new routes and withdrawals
 still leave, and neither a commit nor the removal of stale routes waits for it.
+
+With or without graceful restart, a refresh toward such a neighbor at the start of a
+session also waits until `bgp-rib` has recorded the routes that Ze sent first. The
+neighbor would otherwise drop the missing ones at the end of the refresh. That takes
+about 11 seconds at most when Ze has sent its End-of-RIB.
+`clear bgp rib out-excluding-owner` does not wait: it fails, and its error names the
+command that does.
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_barrier.go -- eventsSettledLocked, outputSettledLocked -->
 <!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- postponeUnfinished -->
 <!-- source: internal/component/bgp/reactor/refresh_postponed.go -- answerPostponedRefreshes -->
@@ -180,7 +190,10 @@ advertising a Restart Time of zero, or both". `short-lived family` and
 
 The payload above is built when the configuration is loaded, so it carries what
 the operator configured and nothing about a restart. Two bits say what happened
-to Ze, and both are written on the way to the OPEN.
+to Ze, and both are written on the way to the OPEN. One case differs: for a family
+under [`forwarding-state-always`](#always-claim-preserved-forwarding) the payload
+already has the Forwarding State bit, and what this section says of that bit does not
+apply to it.
 
 The Restart State bit says Ze has restarted. Ze sets it at every start of a
 router whose BGP ran with graceful restart before, whatever ended that run: `ze
@@ -199,15 +212,70 @@ A peer that restarts at the same time as Ze does not wait for the End-of-RIB of
 Ze when the bit is set (RFC 4724 Section 3).
 
 The Forwarding State bit of an address family says the routes of that family
-were still being forwarded while Ze was down. Ze sets it only after a planned
-restart (`ze request restart`, `ze signal restart`, a reboot or a full restore),
-only while the longest Restart Time of the peers has not passed since that restart
-was accepted, and only when the forwarding plane kept its routes. After any other
-end of Ze, nothing proves what was kept, so the bit is 0. The kernel FIB does keep
-them by default: `fib { kernel { } }` leaves every route it installed in place
-as Ze stops, marks them on the way back up and removes only the ones that do not
-return (`flush-on-stop`, `sweep-delay`). Writing `flush-on-stop true`, or
-configuring no FIB at all, means nothing was preserved and the bit stays 0.
+were still being forwarded while Ze was down. Ze decides it for each family, and
+for each network instance on its own. The bit is 1 only when all of these hold:
+
+1. The restart was a planned one (`ze request restart`, `ze signal restart`), and Ze
+   is back before the peers gave up its old routes: within the Restart Time and the
+   `stale-time` after it.
+2. The kernel is still the same boot, and Ze could record its routes at the stop and
+   read them back. After a reboot the bit is 0, because the kernel starts with no
+   route. Ze records nothing when you restart it again before it has selected its
+   routes after the restart before, because it does not know yet which ones are
+   missing.
+3. Every plugin that writes routes of this family to a forwarding plane tells Ze that it
+   keeps them over a restart. The kernel FIB says so for IPv4 and IPv6 unicast. The VPP
+   FIB writes the same two and does not say so, because Ze does not check which routes
+   VPP kept. The bit is therefore 0 wherever the VPP FIB runs, also beside the kernel FIB.
+   For FlowSpec, EVPN and VPN families the bit is always 0. This has to hold for the
+   plugins that ran at the stop, and for the ones that the new start loads. When Ze
+   loaded the FIB plugin itself, a commit that changes `interface { backend }` does not
+   replace it, so the plugin of the new backend runs only after the restart. The bit is 0
+   after that restart when one of the two is the VPP FIB. One case is not covered. Ze ran
+   the VPP FIB beside the kernel FIB, and the new start has the kernel backend and the
+   kernel FIB alone, after a full restore or an edit of the file while Ze was down. The
+   bit is then 1, although the traffic of the peers went through VPP and Ze did not check
+   the routes there. Ze cannot see a program
+   outside its own plugins that writes routes to a forwarding plane, such as one that an
+   `external` endpoint runs: the bit then rests on the FIB plugins of Ze alone. When such
+   a program has the name of a FIB plugin of Ze, such as `endpoint fib-kernel`, Ze loads
+   no FIB plugin for your route protocols, and the bit is 0.
+4. The kernel still holds every recorded route of the family. One lost route, for
+   example one that another program deleted, clears the bit for its family in its
+   network instance. The bit is also 0 in a network instance whose VRF device was made
+   again since Ze stopped, by the start or by a later commit.
+5. Ze still waits with the route selection of the family. When that ends, the routes
+   that no peer sent again are removed, so a session that opens later gets 0. One
+   family can end before another. With `max-delay 0` there is no wait, and the bit is
+   always 0.
+
+| The configuration | The bit for IPv4 and IPv6 unicast after `ze request restart` |
+|-------------------|--------------------------------------------------------------|
+| `fib { kernel { } }` | 1 |
+| No `fib` block, with static routes, OSPF, IS-IS, LDP, RSVP-TE or BGP EPE | 1: Ze loads the kernel FIB itself, so you need no block. With `interface { backend vpp; }` it loads the VPP FIB, and the bit is 0 |
+| `fib { kernel { flush-on-stop true; } }` | 0 |
+| `fib { vpp { } }` | 0: Ze does not check which routes VPP kept |
+| `fib { kernel { } vpp { } }` | 0: the traffic of the peers goes through VPP. The kernel routes are for the router's own traffic, and Ze still keeps those |
+| `fib { dummy { } }` | 0 |
+| No `fib` block, and BGP as the only protocol | 0: Ze installs no route in the kernel |
+
+On a router with VPP, what happens to the routes in VPP depends on who runs VPP
+([how Ze starts VPP](vpp.md#how-ze-starts-vpp-exec-vs-systemd)):
+
+| VPP runs | While Ze restarts |
+|----------|-------------------|
+| In its systemd unit | VPP keeps running and forwards by the routes it has. Ze does not check them against the ones it installed, so the bit is 0. The peers drop the routes of Ze when the session is back, also the ones that VPP still forwards, until Ze sends them again |
+| As a child of Ze: on the appliance, in a container, on a host without systemd | VPP stops with Ze, and its routes are gone |
+<!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive, startSystemdVPPInstance, startExecVPPInstance -->
+<!-- source: internal/plugins/fib/vpp/register.go -- init, runFibVPPWithOpeners -->
+
+After a planned restart Ze logs once, for each family with a clear bit, which
+condition did not hold (`ze.log.bgp.gr` at level `info`). It does so when it opens the
+first session with a peer after the restart, while the time of condition 1 runs. A
+session that is lost and opened again later logs nothing. For a lost route the line
+gives the number of them and one example. When a plugin beside the kernel FIB does not
+say that it keeps the family, the line names it, for example `fib-vpp`. A clear bit needs no action: Ze sends the routes
+again.
 
 The bit decides what the peer does the moment Ze comes back. RFC 4724 Section
 4.2: if it "is not set in the newly received Graceful Restart Capability ...
@@ -216,7 +284,16 @@ peer that it is retaining for that address family". So a peer holds Ze's routes
 while the session is down either way, and a clear bit makes it drop them at
 re-establishment rather than waiting for Ze to re-advertise.
 <!-- source: internal/component/bgp/plugins/gr/gr_capability.go -- parseGRCapValue, extractGRCapabilities -->
-<!-- source: internal/component/bgp/reactor/peer_gr_flags.go -- restartFlagsFor -->
+<!-- source: internal/component/bgp/reactor/peer_gr_flags.go -- restartFlagsFor, forwardingStateKept, logForwardingStateClear -->
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- SelectsAfterRestart -->
+<!-- source: internal/component/bgp/retainedroutes/start.go -- StaleState -->
+<!-- test: internal/component/bgp/config/retained_routes_test.go TestSecondRestartDuringSelectionWritesNoRecord -->
+<!-- test: internal/component/bgp/reactor/forwarding_state_test.go TestForwardingStateClearIsLoggedForTheRestartAlone, TestInstanceThatChangesTableLosesItsRestartGrant -->
+<!-- source: internal/component/config/fib_writers.go -- FIBWritersThatWillRun -->
+<!-- source: internal/component/bgp/retainedroutes/record.go -- runningFIBWriters -->
+<!-- test: internal/component/bgp/config/retained_routes_test.go TestStopRecordsWhatTheRunningWritersHold -->
+<!-- source: internal/component/plugin/registry/forwarding_held.go -- PreservedFamilies, WritersLosingFamily -->
+<!-- test: internal/component/bgp/reactor/forwarding_state_test.go TestForwardingStateBitNeedsRecordOfThisBoot, TestForwardingStateBitPerFamily, TestForwardingStateBitNeedsEveryWriterOfTheFamily -->
 <!-- source: internal/component/bgp/reactor/restart_start.go -- RestartingStart, owesRestartState, endRestartState -->
 <!-- source: internal/component/bgp/grmarker/grmarker.go -- SetRBit, SetFBit -->
 <!-- test: internal/component/bgp/reactor/restart_state_bit_test.go TestRestartStateBitEndsAtFirstEstablished -->
@@ -224,21 +301,52 @@ re-establishment rather than waiting for Ze to re-advertise.
 <!-- source: internal/plugins/fib/kernel/register.go -- preservesForwardingState -->
 
 These two bits belong to code 64. The LLGR capability, code 71, has an F bit of
-its own for each family, and Ze always sends it as 1, on a cold start too. RFC
-9494 Section 3.1 says a set bit "indicates that the state has been preserved",
-so after a cold start Ze reports preserved state it does not have. A peer that
-also applies the code-64 rule above still drops Ze's stale routes when code 64
-has the bit clear. A peer that reads only the code-71 bit keeps them until Ze
-sends End-of-RIB or the peer's timer expires.
-<!-- source: internal/component/bgp/plugins/gr/gr_llgr.go -- parseLLGRCapValueWithOmissions -->
+its own for each family. It follows the same conditions, so a family listed in both
+capabilities has the same bit in both, and a first start sends 0 in both.
+
+With `long-lived` alone, code 64 lists no family. What the peer then keeps depends on
+its software:
+
+- FRR 10.7.1 keeps none of Ze's routes when the session is lost.
+- BIRD 3.4.1 keeps Ze's long-lived routes while Ze is down, and drops them when Ze is
+  back, whatever the bit of code 71 says. RFC 4724 Section 4.2 requires a peer to drop
+  the routes of a family that the new code 64 does not list.
+- A peer that runs Ze does the same as BIRD, when it has the family under `long-lived` too.
+
+To have any of them keep the routes until Ze has sent them again, write `short-lived`
+with a Restart Time of zero beside `long-lived`. FRR also needs
+`bgp long-lived-graceful-restart stale-time` in its own configuration: its default is 0,
+and it then keeps no long-lived route. A Restart Time of zero also skips the conventional
+period:
+<!-- source: docs/architecture/testing/interop.md -- Facts -->
+<!-- source: internal/component/bgp/plugins/gr/gr_state.go -- onSessionDownPlan, reconnectKeepsFamily -->
+<!-- test: internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go TestLLGROmittedGRFamilyRetainsRealRIB -->
+
+```ze-routing-capability
+capability {
+    graceful-restart {
+        short-lived {
+            restart-time 0;
+        }
+        long-lived {
+            family {
+                ipv4/unicast 3600
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/bgp/plugins/gr/gr_llgr.go -- parseLLGRCapValueWithOmissionsInInstance -->
+<!-- test: internal/component/bgp/plugins/gr/llgr_configured_flag_test.go TestLLGRConfiguredValueCarriesFClear -->
 <!-- source: internal/component/bgp/grmarker/grmarker.go -- SetFBit -->
 
 When the running configuration enables BGP graceful restart, Ze reserves a
 private record beside the database. The record says that BGP ran with graceful
 restart here, which sets the Restart State bit at the next start. A restart,
 reboot or full-data restore also records its window before the command succeeds,
-when a peer declares graceful restart. The next start uses that permission once,
-and only an unexpired one can set the Forwarding State bit.
+when a peer declares graceful restart. That window is the longest Restart Time and
+`stale-time` together that Ze advertises to one peer for one family. The next start
+uses that permission once, and only an unexpired one can set the Forwarding State bit.
 
 A backup carries no permission to claim a restart. Ze ignores the old
 `meta/bgp/gr-marker` value in a database or backup created by an older version.
@@ -250,7 +358,8 @@ A failed marker preparation rejects the command and keeps the current BGP
 sessions running. If startup cannot read the local marker, the Restart State and
 Forwarding State bits stay clear. If it read the marker and could not save that it
 was used, the restart is known: the Restart State bit is set and the Forwarding
-State bit stays clear. Read the startup
+State bit stays clear. In both cases the Forwarding State bit of a family under
+`forwarding-state-always` is still set. Read the startup
 failure with `ze show errors`. Correct the reported filesystem problem, such
 as denied directory access or insufficient space. A new accepted Graceful
 Restart declaration retries the reservation. For an active reservation
@@ -264,13 +373,87 @@ reservation succeeds, repeat the original restart, reboot or restore command.
 <!-- test: internal/component/bgp/config/gr_marker_reservation_test.go TestBGPStartupRequiresLocalRestartPermission -->
 <!-- test: internal/component/bgp/config/gr_marker_doctor_test.go TestBGPGRMarkerStartupReportsStorageFailure -->
 
+### Always Claim Preserved Forwarding
+
+A route reflector that forwards no traffic has no forwarding state to lose, yet by the
+rule above its Forwarding State bit is 0 after a restart, and its peers drop its routes.
+`forwarding-state-always` names the address families for which Ze sets the bit in every
+OPEN, at a first start and after a crash too:
+
+```ze-routing-capability
+capability {
+    graceful-restart {
+        short-lived {
+            restart-time 120;
+        }
+        long-lived {
+            family {
+                ipv4/unicast 3600
+                ipv6/unicast 3600
+            }
+        }
+        forwarding-state-always [ ipv4/unicast ipv6/unicast ];
+    }
+}
+```
+
+Set it only on a router that forwards nothing for the family. RFC 9494 Section 5 allows
+it for "control-plane-only entities, such as dedicated route reflectors". On a router
+that forwards, the peers send traffic after a crash or a reboot to routes the router no
+longer has, until Ze has sent its End-of-RIB.
+
+| Point | What Ze does |
+|-------|--------------|
+| Which capability | The bit is set in code 64 and in code 71, wherever that capability lists the family. The setting adds no family to either |
+| Which session | The peer's `graceful-restart` block replaces the one of its group, this setting included |
+| The Restart State bit | Does not change |
+| A restart record that Ze cannot read | The Restart State bit stays clear, and the Forwarding State bit is still 1 |
+| A family the session does not carry, or that neither capability lists | Ze refuses the configuration in `ze config validate`, at commit and at start, and names the peer and the family |
+
+Two things decide how long the peers keep the routes:
+
+- They drop what Ze has not sent again when its End-of-RIB arrives. Ze waits for the
+  End-of-RIB of its own peers first, after a crash as after a planned restart. With
+  `bgp update-delay max-delay 0` it does not wait. Its End-of-RIB can then come too
+  early, and the peers drop the routes.
+- With `long-lived` alone, code 64 lists no family, whatever code 71 says. FRR then keeps
+  no route from the loss of the session on, and BIRD and Ze drop them when the session is
+  back. Write `short-lived` beside it.
+
+`ze doctor` reports `doctor-bgp-gr-forwarding-state-always` when the kernel FIB or the VPP
+FIB runs and a family under the setting is IPv4 or IPv6 unicast, plain or labeled
+(`ipv4/mpls-label`). That includes a router with no `fib` block whose static routes, OSPF,
+IS-IS, LDP, RSVP-TE or BGP EPE make Ze load one of the two. The remedy depends on the
+router:
+
+| The router | What to write |
+|------------|---------------|
+| Forwards traffic for the family | Take the family off `forwarding-state-always` |
+| Forwards nothing, and needs no route of Ze in its kernel or in VPP | `fib { dummy { } }`, in place of every other `fib` block. Without a `fib` block Ze can load the kernel FIB or the VPP FIB again |
+| Forwards nothing for BGP, and needs other routes there, such as OSPF routes to reach its peers | `rib { fib-withhold [ bgp ] }` |
+
+Ze gives no warning for a router that forwards through P4, by FlowSpec rules, or by
+another program that reads its routes. A FIB given with `--plugin` counts as a written one.
+Offline, `ze doctor` and `ze config validate` count only the `--plugin` of their own command
+line, so give them the one the daemon has.
+<!-- source: internal/component/bgp/plugins/gr/gr_forwarding_always.go -- forwardStateFlags, refuseUnofferedForwardingAlways -->
+<!-- source: internal/component/bgp/plugins/gr/doctor_forwarding_always.go -- checkForwardingAlways -->
+<!-- test: internal/component/bgp/plugins/gr/gr_forwarding_always_test.go TestForwardingStateAlwaysSetsBothCapabilities, TestForwardingStateAlwaysRefusesUnofferedFamily -->
+<!-- test: internal/component/bgp/plugins/gr/doctor_forwarding_always_test.go TestDoctorForwardingStateAlwaysOnForwardingRouter -->
+
 ### The Routes Ze Keeps While It Restarts
 
-A planned restart (`ze request restart`) leaves the BGP routes in the kernel when
-`fib { kernel { } }` keeps them, for every peer, whatever it negotiated. Ze also
+A planned restart (`ze request restart`) leaves the BGP routes in the kernel when the
+kernel FIB runs and keeps them, for every peer, whatever it negotiated. It runs with
+`fib { kernel { } }`, also beside `fib { vpp { } }`, and without a `fib` block when Ze
+loads it for another protocol. Ze also
 records which routes those are. The next start puts them back before OSPF, IS-IS or
 a static route can take their place, so the kernel keeps the BGP route of a prefix
 until BGP has chosen again.
+
+When you restart Ze again before BGP has chosen its routes, Ze records none, and the
+start after that puts none back. OSPF, IS-IS or a static route can then replace a BGP
+route until BGP has chosen.
 
 A route that is ranked better than BGP still wins at once. A route BGP does not
 learn again gives way when route selection ends, or 30 seconds after the longest
@@ -339,7 +522,7 @@ and family as the fix. The GR plugin reports that error under
 `doctor-bgp-gr-rib-command-failed`.
 <!-- source: internal/component/bgp/plugins/rib/rib_commands_community.go -- isLLGRStaleCommunity -->
 
-`retain-routes`, `purge-stale`, `release-routes` and `delete-with-community` run after
+`retain-routes`, `purge-stale`, `release-routes`, `delete-with-community` and `readvertise` run after
 the UPDATEs that already wait for `bgp-rib`. A route that the peer announced just
 before its session was lost is therefore retained, and a route that it sent again just
 before its End-of-RIB stays. The wait and the command have 30 seconds together.
@@ -926,12 +1109,9 @@ the time that remains. This also applies when Restart Time is zero.
 The timer fixture `llgr-peer-stale-time-drives-timer.ci` gives the source a
 3-second LLST and a control peer 60 seconds, against Ze's local 3600. Its
 receiver acknowledges the control's initial route and LLGR_STALE advertisement
-before the source advertises. This order matters: each LLGR entry calls
-`clear bgp rib out-excluding-owner`, which resends the whole family to every
-destination except the peer entering LLGR, not just the routes from that peer.
-The source's later transition must therefore
-deliver its two retained routes and the already-stale control route, each
-with LLGR_STALE in the same UPDATE as that route. Only the receiver grants
+before the source advertises. Each LLGR entry sends again only the routes of the peer
+that enters it. The source's later transition therefore delivers its two retained routes,
+each with LLGR_STALE in the same UPDATE as that route, and not the control route again. Only the receiver grants
 route-server and RIB output; the strict source and control peers receive only
 the observer's release markers. Destination acknowledgments fence the real
 TCP closes, the stale phase, and both short-LLST expiry withdrawals. The
@@ -940,7 +1120,7 @@ on the receiver's wire.
 <!-- source: internal/test/fixture/plugin_fixture_llgr_lifecycle.go -- llgrLifecycle -->
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- wireStateCallbacks -->
 <!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- readvertiseLLGR -->
-<!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, resend -->
+<!-- source: internal/component/bgp/plugins/rib/rib_source_readvertise.go -- readvertisePhysicalSourceCommand -->
 
 A peer selector given to bgp-rib by name matches the configured name the
 session's state events carried (`selectsPeer`), since bgp-rib keys sessions by
@@ -1140,9 +1320,18 @@ Internal means the session's reactor-supplied `ibgp` fact, including a session
 configured for RFC 7705 AS migration. A migration session can be internal while
 its peer AS differs from the effective local AS.
 
-Automatic stale re-advertisement uses `clear bgp rib out-excluding-owner owner
-<original-owner> [family <afi/safi>]` to omit the exact original peer whose
-restart triggered it. The owner is a nonzero unsigned 64-bit runtime identity;
+When a long-lived period starts, every other neighbor gets the routes that became stale,
+once, and no route that did not change. A neighbor for which `bgp-rib` chooses the routes
+gets them from the stale mark. The GR plugin sends `request bgp rib source readvertise
+owner <id> connection <id> family <afi/safi>` for the others, such as the clients of
+`bgp-rr` and `bgp-rs`. When Ze holds the same prefix from another source, such a client
+gets that route instead, because a long-lived stale route loses to every other one. One
+without LLGR then keeps the old route until that choice is made. A route that cannot be
+sent is reported under `doctor-bgp-gr-rib-command-failed`, with the command that repairs it.
+<!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- readvertiseLLGR -->
+
+To send a whole family again by hand, use `clear bgp rib out-excluding-owner owner
+<original-owner> [family <afi/safi>]`, which omits one exact original peer. The owner is a nonzero unsigned 64-bit runtime identity;
 it narrows replay and grants no send permission. The ordinary `clear bgp rib
 out` command keeps its selector grammar, including peers literally named
 `owner` or `exclude-owner`.

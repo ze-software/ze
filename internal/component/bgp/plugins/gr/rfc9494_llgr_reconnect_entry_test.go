@@ -273,7 +273,7 @@ func TestRFC9494ReconnectDuringLLGREntrySendsTheRestToTheOriginalConnection(t *t
 	require.GreaterOrEqual(t, time.Duration(remainingNs), minRemaining)
 	require.LessOrEqual(t, time.Duration(remainingNs), maxRemaining)
 	require.Equal(t, []string{"family", "ipv4/unicast"}, rest[1][11:])
-	require.Equal(t, []string{"clear bgp rib out-excluding-owner", "owner", owner, "family", "ipv4/unicast"}, rest[2])
+	require.Equal(t, []string{"request bgp rib source readvertise", "owner", owner, "connection", original, "family", "ipv4/unicast"}, rest[2])
 
 	gp.state.mu.Lock()
 	running := captured.llgrFamilies[family.IPv4Unicast]

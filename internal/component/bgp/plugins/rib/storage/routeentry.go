@@ -104,6 +104,7 @@ type RouteEntry struct {
 	// ~N^2/2^65 for N distinct attribute blobs (at 1M uniques, P < 10^-7).
 	// A collision causes a missed attribute update; RIB refresh recovers.
 	// Zero fingerprint means "not set" (first insert or legacy entry).
+	// NoteAttachedCommunity changes it with an attribute set changed in place.
 	AttrFingerprint uint64
 	AttrLen         uint32
 	// Bundle references a shared Bundle in BundlePool containing the 12

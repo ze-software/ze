@@ -40,8 +40,6 @@ EOF_LIVE
 
 # plain (AS 65000, no LLGR), which states no advertise-llgr-stale.
 stdin=plain:terminator=EOF_PLAIN
-# Ze sends a route again when the source enters its long-lived period.
-option=repeats:value=true
 option=tcp_connections:value=1
 option=timeout:value=55s
 option=asn:value=65000
@@ -60,8 +58,6 @@ EOF_PLAIN
 
 # opted (AS 65000, no LLGR), with advertise-llgr-stale enable.
 stdin=opted:terminator=EOF_OPTED
-# Ze sends a route again when the source enters its long-lived period.
-option=repeats:value=true
 option=tcp_connections:value=1
 option=timeout:value=55s
 option=asn:value=65000

@@ -150,15 +150,23 @@ type replayTransitionRequest struct {
 	route         *Route
 	held          *ribOutEntry
 	pending       *pendingDesiredEntry
-	// offers is the refresh this offer belongs to, nil for any other replay.
+	// offers is the refresh or the resend this offer belongs to, nil for any other
+	// replay.
 	offers *refreshOffers
+	// leaveToElection lets the engine leave the held route to an election
+	// (bgptypes.ReplayLeaveToElectionMeta). A refresh MUST NOT set it.
+	leaveToElection bool
 }
 
 // endsOnHeldBack reports whether err ends the transition at once: the engine held
 // the route back, and the refresh that req belongs to offers it again after a
-// second. Any other caller has only its own tries.
+// second. Any other caller has only its own tries, and so has a held row of
+// `clear bgp rib out-excluding-owner`.
 func (req *replayTransitionRequest) endsOnHeldBack(err error) bool {
 	if req.offers == nil {
+		return false
+	}
+	if req.held != nil && req.offers.excludedOwner != "" {
 		return false
 	}
 	return isRouteHeldBack(err)
@@ -457,6 +465,9 @@ func buildReplayOfferInput(ctx context.Context, req *replayTransitionRequest, tx
 		if req.staleLevel > 0 {
 			meta[bgptypes.ReplayStaleLevelMeta] = req.staleLevel
 		}
+		if req.leaveToElection {
+			meta[bgptypes.ReplayLeaveToElectionMeta] = true
+		}
 		input.Command = formatRouteCommand(req.route)
 		input.Meta = meta
 		if !req.configuredKey {
@@ -734,6 +745,12 @@ func (r *RIBManager) executeReplayTransition(ctx context.Context, req *replayTra
 			}
 			if ackErr := r.sendReplayAck(ctx, req.target, tracker, txID, send); ackErr != nil {
 				return ackErr
+			}
+			if res.LeftToElection {
+				if !req.leaveToElection {
+					return fmt.Errorf("%w: a route was left to an election without permission", errReplayResultInvalid)
+				}
+				return nil // Settled: the election sends the destination its answer.
 			}
 			if req.held != nil {
 				return errReplayReceiptOvertaken

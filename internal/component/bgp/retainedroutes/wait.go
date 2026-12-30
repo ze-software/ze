@@ -12,8 +12,8 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/networkinstance"
-	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -37,8 +37,9 @@ type wait struct {
 	bounds map[string]time.Duration
 
 	mu          sync.Mutex
-	waiting     map[string]struct{} // the instances whose wait runs
-	decided     bool                // boundsDecided was called
+	waiting     map[string]struct{}         // the instances whose wait runs
+	ended       map[instanceFamily]struct{} // the families whose wait ended before that of their instance
+	decided     bool                        // boundsDecided was called
 	timer       clock.Timer
 	round       int // the timer that counts: one that was replaced can still fire
 	unsubscribe []func()
@@ -108,6 +109,7 @@ func startWait(env environment, bus ze.EventBus, named []networkinstance.Instanc
 		tables:  map[string]uint32{"": networkinstance.DefaultTableID},
 		bounds:  bounds,
 		waiting: make(map[string]struct{}, len(named)+1),
+		ended:   make(map[instanceFamily]struct{}),
 	}
 	for i := range named {
 		w.tables[named[i].Name] = named[i].TableID
@@ -153,6 +155,36 @@ func (w *wait) holds(instance string) bool {
 	return waiting
 }
 
+// staleState answers Start.StaleState: the stale routes of fam are kept while holds
+// says so for the instance, and bgp-rib did not release the family.
+func (w *wait) staleState(instance string, fam family.Family) StaleState {
+	if w == nil {
+		return StaleNeverWaited
+	}
+	if w.bounds[instance] <= 0 {
+		return StaleNeverWaited
+	}
+	if !w.holds(instance) {
+		return StaleSelectionOver
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, ended := w.ended[instanceFamily{instance: instance, family: fam}]; ended {
+		return StaleSelectionOver
+	}
+	return StaleKept
+}
+
+// runs reports whether the wait of any instance runs.
+func (w *wait) runs() bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.waiting) > 0
+}
+
 func (w *wait) boundsDecided(longest time.Duration) {
 	if w == nil {
 		return
@@ -186,28 +218,28 @@ func eventInstance(name string) string {
 	return name
 }
 
-// rib answers the Loc-RIB of instance while its wait runs.
-func (w *wait) rib(instance string) (*locrib.RIB, bool) {
-	w.mu.Lock()
-	_, waiting := w.waiting[instance]
-	w.mu.Unlock()
-	if !waiting {
-		return nil, false
-	}
-	return w.env.tables.Lookup(w.tables[instance])
-}
-
 // familyComplete removes what BGP did not select again in one family of one
-// instance.
+// instance. The family counts as ended first, so nothing claims that its routes
+// are kept while they go.
 //
 // RFC 4724 Section 4.1: "After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed."
 func (w *wait) familyComplete(event *ribevents.FamilySelectionCompleteEvent) {
 	if event == nil {
 		return
 	}
-	rib, waiting := w.rib(eventInstance(event.NetworkInstance))
+	instance := eventInstance(event.NetworkInstance)
+	w.mu.Lock()
+	_, waiting := w.waiting[instance]
+	if waiting {
+		w.ended[instanceFamily{instance: instance, family: event.Family}] = struct{}{}
+	}
+	w.mu.Unlock()
 	if !waiting {
 		return
+	}
+	rib, used := w.env.tables.Lookup(w.tables[instance])
+	if !used {
+		return // no route ever needed this table, so it holds no stale one
 	}
 	fam, pathInstances := ribevents.LocRIBReleaseTargets(event.Family)
 	for _, pathInstance := range pathInstances {

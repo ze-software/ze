@@ -272,7 +272,7 @@ func (rp *ribPlugin) createInstanceManager(instance string, tableID uint32) (*RI
 	r.selectedDispatch = selected
 	r.peerMu.Unlock()
 
-	if err := selected.setRefreshWriters(rp.selectRefreshFor(norm), r.replayConfiguredRefresh); err != nil {
+	if err := r.bindSelectedRefresh(selected, rp.selectRefreshFor(norm)); err != nil {
 		logger().Error("BGP selected refresh could not start", "network-instance", r.metricInstance(), "error", err,
 			"code", codeDoctorBGPSelectedOutput, "fix", "ze request restart")
 		_ = selected.stop(context.Background())

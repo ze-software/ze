@@ -45,6 +45,39 @@
   },
   {
     "rid": "RFC7313-4-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go::TestExcludingOwnerResendGoesOnAfterFailure",
+    "unit-sha": "0a9fc09a369a3013",
+    "claim-sha": "0119ac06e7eeeada",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go::endExcludedFamily",
+    "producer-sha": "1022aaecb6ade2dc",
+    "break": "line 776: \"return open.failed\" -\u003e \"_, _ = r.sendExcludedReplay(context.WithoutCancel(ctx), open.target, rpc.UpdateRouteInput{PeerMarker: peerMarkerEoRR, MarkerFamily: open.family.String()}); return open.failed\""
+  },
+  {
+    "rid": "RFC7313-4-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go::TestExcludingOwnerResendRetriesOwedPrefix",
+    "unit-sha": "cf6a503677d1ee2a",
+    "claim-sha": "966c7c5b28256e9e",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go::endExcludedFamily",
+    "producer-sha": "1022aaecb6ade2dc",
+    "break": "line 779: \"_, sendErr := r.sendExcludedReplay(ctx, open.target, rpc.UpdateRouteInput{PeerMarker: peerMarkerEoRR, MarkerFamily: open.family.String()})\" -\u003e \"var sendErr error\""
+  },
+  {
+    "rid": "RFC7313-4-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go::TestExcludingOwnerResendRetriesOwedPrefix",
+    "unit-sha": "cf6a503677d1ee2a",
+    "claim-sha": "2a5ed92556b32807",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go::endExcludedFamily",
+    "producer-sha": "1022aaecb6ade2dc",
+    "break": "line 776: \"return open.failed\" -\u003e \"_, _ = r.sendExcludedReplay(context.WithoutCancel(ctx), open.target, rpc.UpdateRouteInput{PeerMarker: peerMarkerEoRR, MarkerFamily: open.family.String()}); return open.failed\""
+  },
+  {
+    "rid": "RFC7313-4-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence",
     "unit-sha": "51e873d42a047197",

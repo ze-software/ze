@@ -1,17 +1,27 @@
 {
-  "note": "Re-judged 2026-11-14 by an independent auditor who authored neither 08fe903803 nor the uncommitted phase 2 of spec-single-owner-lifecycle-2-bgp-session. RFC 4724 Section 4.1 read: \"Once the initial update is complete for an address family (including the case that there is no routing update to send), the End-of-RIB marker MUST be sent.\" Unit read: TestRFC4724EndOfRIBSentOnceTheInitialUpdateIsComplete (both tags); only its two sync calls changed. 08fe903803 moved the initial-sync gate (sendingInitialRoutes) and the End-of-RIB owed mark (initialSyncEOROwed) from Peer onto Session. In the tagged units named stale it replaced peer.sendInitialRoutes() with peer.runInitialSyncNow(), which is Peer.sendInitialRoutes(p.testInitialSync()) (initial_sync_helpers_test.go): the same production sync body, run on the session the fixture installed (or one built with NewSession(p.settings) and published through establishedSession as enterEstablished does); it replaced peer.<flag>.Store(v) with peer.testInitialSync().<flag>.Store(v) or setTestInitialSync, and drainAndCloseQueueGate now takes that session. git diff 08fe903803^ against the working tree shows no assertion, expected byte, driven input or tag prose changed in any of them, each under the RFC-approved line 08fe903803 carries. Questions 1, 3 and 4 answer exactly as the earlier judgement below; question 2 still rests on the same producers, whose discrimination records are retaken by ./le rfc record after this stamp. Verdict unchanged: enforced. Earlier judgement follows. New unit TestRFC4724EndOfRIBSentOnceTheInitialUpdateIsComplete drives peer.sendInitialRoutes on an established peer and reads the socket. Positive: empty table -> the wire is exactly the IPv4 unicast EoR (the RFC's \"including the case that there is no routing update to send\"); with default-originate -> [UPDATE 0.0.0.0/0, EoR], EORSent 1. Negative: no EoR precedes the route and exactly one follows it (a marker before completion violates \"Once the initial update is complete\"). Observed-red records +/- (revert peer_initial_sync.go::sendEORFamilies); both polarities share one break, which reddens the unit as a whole rather than the ordering clause alone. Message-level EoR encoding units stay as supplementary.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"Once the initial update is complete for an address family (including the case that there is no routing update to send), the End-of-RIB marker MUST be sent.\" TestRestartHoldEndsAfterSelectionComplete reads an empty wire after the last End-of-RIB of the neighbors, and after the bound, while the selection is not reported, and one IPv4 unicast marker once it is. TestMarkerWaitsForAnOwnerThatWaitsForItsSources reads the marker behind a route written at second 110 and after the report, never before. TestRFC4724EndOfRIBSentOnceTheInitialUpdateIsComplete reads the marker alone with nothing to send, and once behind the default route. A marker that precedes the routes, or that never comes, turns one of them red. An owner that never reports loses its wait after 150 seconds with a warning, which bounds the wait and is tested as such.",
   "requirement_sha": "53683d3892cd3a1e",
   "tests": {
     "internal/component/bgp/message/rfc4724_eor_test.go::TestBuildEOR_IPv4Unicast": "4a9dd7a5b4b0c878",
     "internal/component/bgp/message/rfc4724_eor_test.go::TestIsEndOfRIBAnyFamily": "4a9dd7a5b4b0c878",
     "internal/component/bgp/reactor/rfc4724_initial_update_eor_test.go::TestRFC4724EndOfRIBSentOnceTheInitialUpdateIsComplete": "2392fce666d9e6d3",
-    "internal/component/bgp/reactor/rfc4724_initial_update_eor_test.go::TestRFC4724EndOfRIBSentOnceTheInitialUpdateIsComplete#2": "2392fce666d9e6d3"
+    "internal/component/bgp/reactor/rfc4724_initial_update_eor_test.go::TestRFC4724EndOfRIBSentOnceTheInitialUpdateIsComplete#2": "2392fce666d9e6d3",
+    "internal/component/bgp/reactor/rfc4724_marker_first_routes_test.go::TestMarkerFollowsReplayReport": "feab0905d76c4c99",
+    "internal/component/bgp/reactor/rfc4724_selection_hold_test.go::TestRestartHoldEndsAfterSelectionComplete": "095bd8fec2856dab",
+    "internal/component/bgp/reactor/rfc4724_selection_hold_test.go::TestRestartHoldEndsAfterSelectionComplete#2": "095bd8fec2856dab",
+    "internal/component/bgp/reactor/rfc4724_slow_owner_marker_test.go::TestMarkerWaitsForAnOwnerThatWaitsForItsSources": "2c1e00ea8b65823b",
+    "internal/component/bgp/reactor/rfc4724_slow_owner_marker_test.go::TestMarkerWaitsForAnOwnerThatWaitsForItsSources#2": "2c1e00ea8b65823b"
   },
   "units": {
     "internal/component/bgp/message/rfc4724_eor_test.go::TestBuildEOR_IPv4Unicast": "7abbe50b86d5a9cc",
     "internal/component/bgp/message/rfc4724_eor_test.go::TestIsEndOfRIBAnyFamily": "e93ddad02f874260",
     "internal/component/bgp/reactor/rfc4724_initial_update_eor_test.go::TestRFC4724EndOfRIBSentOnceTheInitialUpdateIsComplete": "96b4b1102c06b5ff",
-    "internal/component/bgp/reactor/rfc4724_initial_update_eor_test.go::TestRFC4724EndOfRIBSentOnceTheInitialUpdateIsComplete#2": "96b4b1102c06b5ff"
+    "internal/component/bgp/reactor/rfc4724_initial_update_eor_test.go::TestRFC4724EndOfRIBSentOnceTheInitialUpdateIsComplete#2": "96b4b1102c06b5ff",
+    "internal/component/bgp/reactor/rfc4724_marker_first_routes_test.go::TestMarkerFollowsReplayReport": "a25ee9851e5a00ee",
+    "internal/component/bgp/reactor/rfc4724_selection_hold_test.go::TestRestartHoldEndsAfterSelectionComplete": "c70ec1675caf2776",
+    "internal/component/bgp/reactor/rfc4724_selection_hold_test.go::TestRestartHoldEndsAfterSelectionComplete#2": "c70ec1675caf2776",
+    "internal/component/bgp/reactor/rfc4724_slow_owner_marker_test.go::TestMarkerWaitsForAnOwnerThatWaitsForItsSources": "d3d74ac50893ee3c",
+    "internal/component/bgp/reactor/rfc4724_slow_owner_marker_test.go::TestMarkerWaitsForAnOwnerThatWaitsForItsSources#2": "d3d74ac50893ee3c"
   },
   "verdict": "enforced"
 }

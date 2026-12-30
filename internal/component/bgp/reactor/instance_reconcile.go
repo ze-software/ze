@@ -195,8 +195,12 @@ func (r *Reactor) reconcileInstanceWithJournal(inst string, tableID uint32, vrfD
 		if prevCfg.Port != 0 {
 			nextCfg.Port = prevCfg.Port
 		}
-		nextCfg.RestartUntil = prevCfg.RestartUntil
-		nextCfg.ForwardingPreserved = prevCfg.ForwardingPreserved
+		// The restart grant is about the routes of one table. Nothing of the last
+		// run is in the table the instance moves to.
+		if tableID == prevTableID {
+			nextCfg.RestartUntil = prevCfg.RestartUntil
+			nextCfg.ForwardingPreserved = prevCfg.ForwardingPreserved
+		}
 	}
 
 	if err := j.Record(

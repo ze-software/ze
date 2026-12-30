@@ -1085,6 +1085,9 @@ func (r *RIBManager) handleSelectionDeferralText(jsonStr string) (bool, error) {
 			}
 		}
 		r.selectionDefer.onPeerNegotiated(session.PeerOwner, peerAddr, hasGR, restartState, families)
+		// The event ends here, so dispatch does not see what else it says.
+		routeRefresh, _ := negObj["route-refresh"].(string)
+		r.noteRouteRefresh(session.PeerOwner, routeRefresh)
 		return true, nil
 	}
 	eorObj, hasEOR := payload["eor"].(map[string]any)

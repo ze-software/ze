@@ -93,21 +93,29 @@ const (
 	replaySlotOutcomeHeld replaySlotOutcome = iota
 	replaySlotOutcomeDenied
 	replaySlotOutcomeRestored
+	// replaySlotOutcomeLeftToElection is a canceled transaction whose route an
+	// election decides.
+	replaySlotOutcomeLeftToElection
 )
 
 type replaySlotState struct {
-	owner             plugin.SelectedOwner
-	ownerKey          string
-	txID              uint64
-	phase             rpc.ReplayPhase
-	cut               uint64
-	exportGeneration  uint64
-	scopeGeneration   uint64
-	digest            string
-	candidateHash     [sha256.Size]byte
-	finalMessageID    uint64
-	denialReceipt     string
-	outcome           replaySlotOutcome
+	owner            plugin.SelectedOwner
+	ownerKey         string
+	txID             uint64
+	phase            rpc.ReplayPhase
+	cut              uint64
+	exportGeneration uint64
+	scopeGeneration  uint64
+	digest           string
+	candidateHash    [sha256.Size]byte
+	finalMessageID   uint64
+	denialReceipt    string
+	outcome          replaySlotOutcome
+	// owesElection: the commit that writes the candidate owes the prefix to an
+	// election too (resendElectionOwed).
+	owesElection bool
+	// staleLevel is the level that the offer stated, zero for a fresh route.
+	staleLevel        uint8
 	configuredKey     bool
 	family            family.Family
 	addPath           bool
@@ -635,6 +643,7 @@ func (slot *replaySlotState) toReplayResult(peer *Peer, session *Session, status
 		if statusOnly {
 			res.StatusOnly = true
 		}
+		res.LeftToElection = slot.outcome == replaySlotOutcomeLeftToElection
 	case rpc.ReplayPhaseUnspecified:
 	default:
 	}
@@ -1013,6 +1022,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 		recipeEpoch         uint64
 		receivedPeer        *Peer
 		receivedGen         uint64
+		election            resendElection
 	)
 
 	// Step 1: validate cut, register slot, and held S / authenticated W under writeMu.
@@ -1116,6 +1126,14 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 		}
 		owed := peer.adjOut.owed[adjKey] != nil
 		peer.adjOut.mu.Unlock()
+		if matched {
+			election = session.resendElectionFor(batch, adjKey, receivedPeer, sourceReceipt, owed)
+		}
+		if election == resendElectionLeft {
+			err := session.leaveResend(peer, batch, keyNLRI, callerKey, callerOwner, currentCut, output)
+			session.releaseWrites()
+			return err
+		}
 		if matched && owed {
 			// The final writer would keep the route off the wire (adjOutWrite.allow).
 			// Refused here, no export filter is asked for it each second.
@@ -1357,6 +1375,10 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 		return errReplayPolicyChanged
 	}
 
+	if denied && election == resendElectionOwed && !addPath {
+		return session.leaveResend(peer, batch, keyNLRI, callerKey, callerOwner, nowCut, output)
+	}
+
 	destSession := session.initialReplay.Load()
 
 	// Continued denial on an already-absent key writes nothing on the wire and
@@ -1433,6 +1455,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 		sourcePathID: sourcePathID, sourceAddPath: sourceAddPath, originReceipt: originReceipt,
 		directSeq: directSeq, recipeEpoch: recipeEpoch, forwardRail: forwardRail,
 		receivedPeer: receivedPeer, receivedGen: receivedGen,
+		owesElection: election == resendElectionOwed, staleLevel: staleLevel,
 	}
 	output.ReplayResult = slot.toReplayResult(peer, session, false, candidate)
 	return nil
@@ -1503,6 +1526,13 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 		return errReplayDigestMismatch
 	}
 	destSession := session.initialReplay.Load()
+
+	var owe resendOwe
+	if slot.owesElection {
+		if owe, err = newResendOwe(slot.family, rawKeyNLRI, slot.addPath, isDenied); err != nil {
+			return err
+		}
+	}
 
 	var recipe configuredRecipe
 	if isRestored {
@@ -1595,6 +1625,13 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 	prevSrcPeer, prevSrcMsg := session.sentSourcePeerStr, session.sentSourceMessageID
 	session.sentForward = &owner
 	session.sentMeta = map[string]any{metaKeyReplay: true}
+	if slot.staleLevel != 0 {
+		// The digest of the copy holds the level (readReceivedDigest). Without it an
+		// election that chooses this route again would write it a second time. No
+		// filter reads the level here. bgp-rib takes no level from this event either:
+		// the row of a restored route gets it from the stage of its replay.
+		session.sentMeta[metaStaleKey] = slot.staleLevel
+	}
 	session.sentReplayTransition = owner.replayTransition
 	session.sentReplayPriorReceipt = owner.replayPriorReceipt
 	session.sentSourcePeerStr = owner.sourcePeerStr
@@ -1649,6 +1686,9 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 	}
 
 	finalMsgID := session.sentReceipt.MessageID()
+	if slot.owesElection {
+		session.oweResend(peer, owe)
+	}
 	postCut, _ := peer.adjOut.currentOutputCut(session)
 
 	var denialCert string
@@ -2036,7 +2076,7 @@ func (a *reactorAPIAdapter) finishRenewPrepare(
 		sourcePathID: sourcePathID, sourceAddPath: sourceAddPath, originReceipt: originReceipt,
 		directSeq: directSeq, recipeEpoch: recipeEpoch, forwardRail: forwardRail,
 		receivedPeer: receivedPeer, receivedGen: receivedGen,
-		renewOwner: renewOwner, renewRevision: renewRevision,
+		renewOwner: renewOwner, renewRevision: renewRevision, staleLevel: ctrl.StaleLevel,
 	}
 	output.ReplayResult = slot.toReplayResult(peer, session, false, candidate)
 	return nil

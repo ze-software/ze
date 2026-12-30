@@ -15,7 +15,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
-	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -94,7 +93,7 @@ func TestAttachCommunityReportsUndecoratedSentCopy(t *testing.T) {
 	decorated := testRibOutGet(&r.ribOut, 201, fam, key)
 	sent, err := pool.RibOut.Get(decorated.AttrHandle)
 	require.NoError(t, err)
-	require.Equal(t, appendAttr(nativeSentAttrs(), byte(attribute.AttrCommunity), 0xc0, []byte{0xff, 0xff, 0, 6}), sent,
+	require.Equal(t, nativeAttrsWithCommunities(nativeSentAttrs(), []byte{0xff, 0xff, 0, 6}), sent,
 		"the copy that could take the community is decorated")
 	require.Equal(t, storage.DepreferenceThreshold, decorated.StaleLevel)
 	require.Equal(t, missed, testRibOutGet(&r.ribOut, 203, fam, key), "the missed copy is left as it was")

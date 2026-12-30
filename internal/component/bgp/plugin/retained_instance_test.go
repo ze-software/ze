@@ -102,8 +102,10 @@ func TestNamedInstanceSeedNeedsItsDeviceAndTable(t *testing.T) {
 			t.Cleanup(func() { registry.Restore(snapshot) })
 			require.NoError(t, registry.Register(registry.Registration{
 				Name: "test-plane", Description: "a forwarding plane that keeps and holds every route",
-				RunEngine:  func(net.Conn) int { return 0 },
-				CLIHandler: func([]string) int { return 0 },
+				RunEngine:   func(net.Conn) int { return 0 },
+				CLIHandler:  func([]string) int { return 0 },
+				ConfigRoots: []string{"plane"}, ProgramsFIB: true,
+				ForwardingStateFamilies: []family.Family{family.IPv4Unicast, family.IPv6Unicast},
 				PreservesForwardingState: func(tree map[string]any) bool {
 					_, written := tree["plane"]
 					return written
@@ -112,6 +114,7 @@ func TestNamedInstanceSeedNeedsItsDeviceAndTable(t *testing.T) {
 					return slices.Repeat([]bool{true}, len(routes)), nil
 				},
 			}))
+			t.Cleanup(registry.SetRuntimeLoadedPlugins(func() []string { return []string{"test-plane"} }))
 			t.Cleanup(ni.RegisterInstanceForwardingPreserved(func(instance string) bool { return slices.Contains(tc.outlived, instance) }))
 
 			// The stop: one route of each kind, recorded from tables of its own.
@@ -147,7 +150,7 @@ func TestNamedInstanceSeedNeedsItsDeviceAndTable(t *testing.T) {
 			assert.Empty(t, handle.start.Missing())
 
 			instances := collectStartupInstanceTables(tc.start, nil)
-			applyStartupGRMarkers(handle, tc.start, instances)
+			applyStartupGRMarkers(handle, instances)
 			assert.Equal(t, tc.put, putBackPrefixes())
 			var missing []string
 			for _, prefix := range handle.start.Missing() {

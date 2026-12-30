@@ -60,6 +60,7 @@ func TestRibProxyRPCRegistration(t *testing.T) {
 		"ze-bgp:rib-source-purge-stale",
 		"ze-bgp:rib-source-attach-community",
 		"ze-bgp:rib-source-delete-with-community",
+		"ze-bgp:rib-source-readvertise",
 		"ze-bgp:rib-recovery",
 		"ze-bgp:rib-drain-replay",
 		"ze-bgp:rib-reconcile-export-local",

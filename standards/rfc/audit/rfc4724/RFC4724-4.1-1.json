@@ -1,10 +1,10 @@
 {
   "code": {
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.run": "a4abd7e03ca71c65",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9ef71c87ad221e32",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.run": "cebb28122289fffa",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9661d75175d7df9e",
     "internal/plugins/fib/kernel/register.go::parseFIBConfig": "5d239669c5e02957"
   },
-  "note": "Re-judged 2026-12-22 against RFC 4724 Section 4.1 (\"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB\") after fib-kernel began to own a route by prefix and table. startupSweep now records each listed route under routeKey{prefix, table} and still writes nothing to the kernel; run and parseFIBConfig keep their behaviour. TestRFC4724RestartingSpeakerForwardingState names table 254 in its changes and its kernel listing and keeps every assertion. Positive: the default FlushOnStop is false, run with it deletes nothing at stop, and startupSweep deletes nothing. Negative: flush-on-stop true deletes 198.51.100.0/24 at stop.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB\". run now reads flush-on-stop from the current configuration, and startupSweep also lists nexthop objects; neither deletes a route by default. TestRFC4724RestartingSpeakerForwardingState requires no delete at the stop with the default configuration and none in startupSweep, and requires the delete with flush-on-stop true. A default of true, a flush without the setting, or a delete at the start turns it red. What happens to the routes when route selection ends is judged under RFC4724-4.1-6.",
   "requirement_sha": "2ddf81c616c9924e",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "39774ca644a90042",

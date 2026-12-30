@@ -47,12 +47,12 @@
     "rid": "RFC9494-4.2-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_omitted_gr_family_test.go::TestLLGROmittedGRFamilyReadvertisementDoesNotDelaySiblingExpiry",
-    "unit-sha": "4f1db95dbef5f5a0",
+    "unit-sha": "128ee191f345cd4b",
     "claim-sha": "c66ba88b19c157ca",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan",
-    "producer-sha": "f650409d81790042",
-    "break": "line 619: \"m.startRestartTimer(source, state)\" -\u003e \"if pending != nil { pending.fire(); pending = nil }; m.startRestartTimer(source, state)\""
+    "producer-sha": "e72ce9264d795252",
+    "break": "line 632: \"m.startRestartTimer(source, state)\" -\u003e \"if pending != nil { pending.fire(); pending = nil }; m.startRestartTimer(source, state)\""
   },
   {
     "rid": "RFC9494-4.2-2",

@@ -1045,9 +1045,11 @@ traceroute` stay plain local commands, because `ze cli -c` answers a
 local-data command in its own process before it asks the daemon, and a ping
 asked through `ze cli` is sent from the router; `show interface` and `show
 version` stay plain local for the same reason, since each describes the
-daemon's host or binary. An interactive `ze cli` session never answers in the
-client's process: it is a shell on the daemon (`sshclient.RunInteractive`),
-where every typed line is dispatched. The agent setup commands are plain local
+daemon's host or binary. An interactive `ze cli` session never answers operational commands in the
+client's process: it connects over the `ze-cli` SSH subsystem
+(`localclient.RunLocalInteractiveSession`) and dispatches every typed line to the
+daemon (`cmd.exec` / `stream.open`), while `ze ssh` opens a server-hosted SSH
+PTY (`sshclient.RunInteractiveWithAI`). The agent setup commands are plain local
 because a person sets their agent up at a shell, where the handler reaches
 their home; `ze cli` is the router's CLI, so every form of it gets the
 daemon's answer. The two fleet commands are plain local for the same reason:
@@ -1070,8 +1072,9 @@ daemon route like every other caller path (`command.CallerPath`).
 <!-- source: internal/plugins/skills/register.go -- agent setup registrations -->
 <!-- source: internal/component/managed/cmd_fleet.go -- changeFleetLocal, changeFleetThroughDaemon, handleFleetDisable, handleFleetEnable, storeManagedFlag -->
 <!-- source: internal/component/managed/register.go -- request fleet disable and enable registration -->
-<!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractive -->
-<!-- source: internal/component/cli/client/main.go -- runInteractiveSession, execute -->
+<!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractive, RunInteractiveWithAI -->
+<!-- source: internal/component/cli/localclient/local_session.go -- RunLocalInteractiveSession -->
+<!-- source: internal/component/cli/client/main.go -- runLocalInteractiveSession, runSSHInteractiveSession, execute -->
 <!-- source: internal/component/ping/cmd/monitor.go -- handleMonitorPing, streamMonitorPing -->
 <!-- source: internal/component/traceroute/cmd/monitor.go -- handleMonitorTraceroute, streamMonitorTraceroute -->
 
@@ -1523,14 +1526,18 @@ atomically validates the current, non-retired Session and credits only the
 sending process. Missing/stale receipts fail without releasing live forwards;
 looking up a fresh token to finish old work is forbidden. Explicit operator
 readiness is a no-op, not authority to release a named process's replay fence.
-Ze's own End-of-RIB does not wait for these reports.
+Ze's own End-of-RIB waits for the report of a process that declares the replay
+fence, and for no other
+([peer lifecycle](../behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes -->
 
 SDK producers send this complete YANG command with `DispatchCommand`, not
 `DispatchCommandArgs`: the latter accepts an exact plugin command registration,
 whereas this builtin is registered by its `ze-bgp:plugin-session-peer-ready` wire
-method. Completion means that the producer finished its replay attempts, not
-that every history entry was delivered. A rejected entry cannot strand the
-live-forward fence; independent entries are still attempted, and completion
+method. Completion means that every route the producer owed at the start of the
+session was answered, not that each one was delivered: a route the engine
+refused is answered too, and the other entries are still attempted. A replay in
+which a read failed, or a request got no answer, is not reported. Completion
 always retains the original token.
 <!-- source: internal/component/bgp/plugins/cmd/peer/session.go -- handlePeerSessionReady -->
 <!-- source: internal/component/bgp/reactor/peer.go -- SignalAPIReady, creditAPIReadyContext -->
@@ -3222,6 +3229,14 @@ absent when nothing waits. bgp-rib lists the peers it feeds, and the reactor's
 rows for peers with `rib from disable` follow them. The whole refresh leaves once
 the End-of-RIB is sent.
 
+bgp-rib also postpones a family when it has not recorded all the routes that Ze sent at
+the start of the session. This applies to a peer with Enhanced Route Refresh. An EoRR
+would make that peer remove the routes that are missing from the answer. The refresh
+starts at once when the routes are recorded, or within about 11 seconds. On a session
+with graceful restart it never starts before Ze has sent its End-of-RIB.
+`clear bgp rib out-excluding-owner` does not postpone. It fails such a family, sends
+nothing of it, and names `clear bgp rib out` for that peer and family as the repair.
+
 bgp-rib also lists a family as postponed when a route of it cannot be sent yet: a
 route election has not decided it, or a newer change replaced it. The other routes
 of the family are sent and counted. bgp-rib offers that route again every second
@@ -3249,20 +3264,23 @@ reason, and a postponed one the result `postponed`.
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- resendFamiliesBracketed -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- appendPostponedRefreshes -->
 <!-- source: internal/core/bgp/ribevents/postponed_refresh.go -- PostponedRefresh -->
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_offers.go -- openExcludedRefresh -->
 <!-- test: internal/component/bgp/plugins/cmd/rib/clear_out_postponed_test.go TestClearRibOutListsPostponedRefreshes -->
+<!-- test: internal/component/bgp/plugins/rib/rib_selected_refresh_sent_event_test.go TestClearRIBOutWaitsForSentEvent -->
 
 Before `clear bgp rib out` starts replay, bgp-rib applies its queued events.
 The replay command then uses the same plugin process and connection.
 Both operations share the command deadline. A failed event, stopped owner or
 changed connection refuses the replay before the command is sent.
 
-Four of the hidden commands under `request bgp rib source` wait for the queued events
+Five of the hidden commands under `request bgp rib source` wait for the queued events
 too, because bgp-rib declares it for them (`after-queued-events`):
 
 | Command | Waits | Reason |
 |---------|-------|--------|
 | `retain-routes` | Yes | It begins the retention, and a route applied after it is not retained |
 | `purge-stale`, `release-routes`, `delete-with-community` | Yes | They remove routes that a waiting UPDATE can replace |
+| `readvertise` | Yes | A route that Ze sent just before has no row until its event is applied, and would stay unmarked at the client |
 | `mark-stale`, `attach-community` | No | They remove nothing |
 
 An event that failed earlier does not refuse them. The 30 seconds of the command and a
@@ -3316,6 +3334,13 @@ jumps cannot shorten or extend retention. The command accepts 1 through
 9223372036854775807, the positive values that fit a signed 64-bit duration.
 <!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- markLLGRStale -->
 <!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
+
+When that period starts, `bgp-gr` sends the hidden
+`request bgp rib source readvertise owner <owner> connection <connection> family <family>`.
+It sends the marked routes of that connection again, once, to each neighbor whose routes
+`bgp-rib` does not choose, and no other route. The answer counts them under
+`readvertised`. A route that cannot be sent fails alone, and the error names the neighbor.
+<!-- source: internal/component/bgp/plugins/rib/rib_source_readvertise.go -- readvertisePhysicalSourceCommand -->
 
 The engine asks `bgp-rib` what these commands left with the hidden
 `request bgp rib query-retained <peer>`. It changes nothing and answers
@@ -5363,7 +5388,7 @@ queries remain failures rather than empty successful inventories.
 - **The attached console** of `ze start --cli` asks the daemon for
   `system command list` at attach time. It filters the compiled RPC list against
   that answer, then injects each non-hidden plugin command
-  (`buildRuntimeTreeFromDispatch`, `injectPluginCommands`). Both help texts
+  (`runtimeTreeFromDispatch`, `injectPluginCommands`). Both help texts
   travel on that answer, so the tree carries the summary and the explanation. A
   plugin a later reload adds is absent until the operator attaches again.
 
@@ -5734,7 +5759,7 @@ name alone. The selected candidate's summary is on message line 2, whole
 <!-- source: internal/component/api/schema.go -- OpenAPISchema, commandRequestSchema -->
 <!-- source: cmd/ze/hub/command_meta.go -- commandMeta, buildCommandMeta -->
 
-<!-- source: internal/component/config/yang/command.go -- mergeYANGEntry, mergeHelpText, GetHelpExtension, PathToHelp -->
+<!-- source: internal/component/config/yang/command.go -- mergeYANGEntry, mergeHelpText, GetHelpExtension, BuildCommandMetadata -->
 <!-- source: internal/component/command/node.go -- Node, CommandEntry -->
 <!-- source: internal/component/plugin/dispatch/command_registry.go -- RegisteredCommand -->
 <!-- source: internal/plugins/meta/cmd/help.go -- commandHelp, commandHelpText -->
@@ -7316,7 +7341,7 @@ serve with `unknown method: <verb>`. The
 <!-- source: pkg/fleet/report.go -- InventoryReport, HealthReport, ReportBodyMax -->
 <!-- source: pkg/fleet/sample.go -- SampleReport, SampleReportBodyMax, SourceSnapshot -->
 <!-- source: internal/component/managed/hub/managed.go -- hub-side handlers -->
-<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport, ManagedFleetHealth -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport -->
 <!-- source: internal/component/managed/client.go -- client-side handlers -->
 <!-- source: internal/component/managed/report.go -- startSessionReporter -->
 <!-- source: internal/component/managed/sample.go -- sessionSampler -->

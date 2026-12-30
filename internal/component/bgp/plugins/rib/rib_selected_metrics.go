@@ -32,7 +32,7 @@ func (r *RIBManager) updateSelectedMetrics(m *ribMetrics) {
 		for _, destination := range d.destinations {
 			pending += len(destination.pending)
 			inFlight += len(destination.inFlight)
-			if destination.failure != nil {
+			if faultLocked(destination) {
 				failed++
 			}
 		}

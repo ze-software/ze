@@ -360,7 +360,8 @@ func RuntimeFilterInsertionsForInstance(networkInstance string) []ProcessFilterI
 // of every plugin process this daemon runs, configured or auto-loaded, under
 // each name its config files it by (an alias's `use` included). Config load
 // places a compiled-in plugin's filter insertions only where that plugin
-// runs (LoadedPlugins). Called once at plugin server startup; nil removes it.
+// runs (LoadedPlugins), and a planned restart of BGP asks which FIB writers run
+// (retainedroutes.Record). Called once at plugin server startup; nil removes it.
 //
 // It is a runtime seam, callable after Seal: the plugin server starts after
 // the registry is sealed.

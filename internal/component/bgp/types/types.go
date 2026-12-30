@@ -444,6 +444,12 @@ const (
 	ReplayStaleLevelMeta    = "replay-stale-level"
 	ReplayExcludedOwnerMeta = "replay-excluded-owner"
 	ReplayConfiguredKeyMeta = "replay-configured-key"
+	// ReplayLeaveToElectionMeta is the bool true on the offer of a long-lived stale
+	// route outside every refresh (request bgp rib source readvertise). It lets the
+	// engine leave the route to an election, which can choose a fresh one. A refresh
+	// MUST NOT set it: an election writes nothing when the destination holds the
+	// answer, and the destination would remove that route at the EoRR.
+	ReplayLeaveToElectionMeta = "replay-leave-to-election"
 )
 
 // MetaReplayDrain is the wire and metadata value of meta["replay"] that marks a
@@ -551,6 +557,8 @@ type ReplayControl struct {
 	StaleLevel    uint8
 	ExcludedOwner string
 	ConfiguredKey bool
+	// LeaveToElection is ReplayLeaveToElectionMeta.
+	LeaveToElection bool
 }
 
 // NLRIBatch represents a batch of NLRIs with shared attributes.

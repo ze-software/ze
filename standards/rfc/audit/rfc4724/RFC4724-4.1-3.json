@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9ef71c87ad221e32"
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "9661d75175d7df9e"
   },
-  "note": "Re-judged 2026-12-22 against RFC 4724 Section 4.1 (\"It MUST NOT differentiate between stale and other information during forwarding.\") and the {single-polarity: positive} annotation, which still describes the code. startupSweep changed only the key of its own bookkeeping (prefix and table): it makes no backend write, so the kernel forwards a stale route exactly as before. The test still requires backend.deleted, backend.replaced and backend.added to be empty after startupSweep, so a sweep that removed, re-added or changed the metric of a stale route turns it red.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"It MUST NOT differentiate between stale and other information during forwarding.\" startupSweep still writes no route to the kernel: its new call, startupNexthopSweep, belongs to the nexthop objects and is not in the test backend. The test requires no delete, no replace and no add after startupSweep, so a sweep that removed a stale route or gave it another metric turns it red. The single-polarity annotation still describes the code: the kernel forwards by the same entry.",
   "requirement_sha": "af0da39317e5e83a",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "39774ca644a90042"

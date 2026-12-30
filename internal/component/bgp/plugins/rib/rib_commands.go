@@ -961,16 +961,24 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 //
 // A family whose End-of-RIB is not sent yet is postponed: nothing of it is sent
 // now, its routes count as neither resent nor refused, and the retry worker
-// sends its whole refresh later (postponeUnfinished). A family with a route that
-// cannot be sent yet is postponed too: the worker offers that route again and
-// sends the EoRR. A family fails without an EoRR when its BoRR did not leave, or
-// when a route of it was refused, was judged by no filter, or has no export input
-// that can be read. The other families go on.
+// sends its whole refresh later (postponeUnfinished). A family whose End-of-RIB has
+// a sent event that is not applied yet is postponed in the same way
+// (postponeForSentEvent). The commands apply the queued events once, before they run
+// (ForwardToPluginAfterEvents). They serve the peers one after another, so a peer
+// served late can have been sent routes after that. A family with a route that cannot
+// be sent yet is postponed too: the worker offers that route again and sends the EoRR.
+// A family fails without an EoRR when its BoRR did not leave, or when a route of it
+// was refused, was judged by no filter, or has no export input that can be read.
+// The other families go on.
 func (r *RIBManager) resendFamiliesBracketed(target replayDestination, families []refreshFamily) (resent, refused int, postponed []ribevents.PostponedRefresh, failures []*refreshFailure) {
 	for _, asked := range families {
 		fam := asked.family
 		if why, kept := r.joinPostponedRefresh(target, fam); kept {
 			postponed = append(postponed, ribevents.NewPostponedRefresh(target.peer, fam, why))
+			continue
+		}
+		if r.postponeForSentEvent(target, fam) {
+			postponed = append(postponed, ribevents.NewPostponedRefresh(target.peer, fam, ribevents.RefreshPostponedForSentRoutes))
 			continue
 		}
 		famResent, famRefused, err := r.resendFamilyBracketed(target, asked)
@@ -2499,7 +2507,8 @@ func (r *RIBManager) refreshSelectedCommand(_ string, args []string) (string, an
 
 // refreshSelected queues a selected refresh for req on the ordinary deciding
 // dispatcher and waits for that destination to settle before returning. When
-// req.prefixes is non-empty, only those keys are re-offered without BoRR/EoRR.
+// req.prefixes is non-empty, only those keys are re-offered without BoRR/EoRR, and a
+// refresh that waits for the End-of-RIB does not hold the answer (barrierKeys).
 func (r *RIBManager) refreshSelected(ctx context.Context, req boundFamilyRequest) (map[string]any, error) {
 	if r.selectedDispatch == nil {
 		return nil, opererr.New(
@@ -2518,7 +2527,9 @@ func (r *RIBManager) refreshSelected(ctx context.Context, req boundFamilyRequest
 	d := r.selectedDispatch
 	var dest *selectedDestination
 	var err error
+	settle := func() error { return d.barrierDestinations(ctx, []*selectedDestination{dest}) }
 	if len(req.prefixes) > 0 {
+		settle = func() error { return d.barrierKeys(ctx, dest) }
 		dest, err = d.requestPrefixRefreshTarget(req.peer, req.owner, req.session, req.family, req.prefixes)
 	} else {
 		dest, err = d.requestRefreshTarget(req.peer, req.owner, req.session, req.family)
@@ -2531,7 +2542,7 @@ func (r *RIBManager) refreshSelected(ctx context.Context, req boundFamilyRequest
 			fixShowRIBStatus,
 		)
 	}
-	if err := d.barrierDestinations(ctx, []*selectedDestination{dest}); err != nil {
+	if err := settle(); err != nil {
 		d.mu.Lock()
 		fatalErr := d.fatal
 		d.mu.Unlock()

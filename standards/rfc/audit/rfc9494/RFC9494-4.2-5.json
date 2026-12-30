@@ -1,20 +1,20 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::newWiredStateManager": "d9f5dc548320700d",
+    "internal/component/bgp/plugins/gr/gr.go::newWiredStateManager": "e6e9bb3ddbbf965a",
     "internal/component/bgp/plugins/gr/gr.go::wireStateCallbacks": "2e7d6b0de07310e5",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.removeNoLLGR": "d0b6bcfd4989d70a",
-    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR": "6fe66dcd35b338da",
+    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR": "483699528b30c604",
     "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive": "004c22aadea40be6",
     "internal/component/bgp/plugins/rib/rib_source_commands.go::deletePhysicalSourceCommunityCommand": "257995fcf44c5984",
     "internal/component/bgp/plugins/rib/rib_source_mutation.go::removePhysicalSource": "5019275f34ee16fb"
   },
-  "note": "Independent re-judgment 2026-12-27 after commit 0dc0ccfc7c against RFC 9494 Section 4.2 (\"If any of the routes from the peer have been marked with the NO_LLGR community, either as sent by the peer or as the result of a configured policy, they MUST NOT be retained and MUST be removed as per the normal operation of [RFC4271].\"). wireStateCallbacks delegates to newWiredStateManager (running removeNoLLGR first under per-instance mgr.llgrFamilyActive), restalePreservedLLGR scopes retainedConnections and llgrFamilyActive by source.networkInstance, and removeNoLLGR is unchanged. No compliance defect introduced by 0dc0ccfc7c. All 8 tagged cases (including test/plugin/llgr-import-no-llgr.ci) prove both peer-sent and import-policy-added NO_LLGR removal, normal RFC 4271 best-change withdrawal, mid-entry reconnect removal, and selective retention of routes without NO_LLGR.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: routes marked NO_LLGR, by the peer or by policy, are not retained and are removed as in RFC 4271. removeNoLLGR is still the first command of the entry and is sent for each retained connection on a consecutive restart; the change around it is the readvertisement that follows. The entry tests read the real RIB: the NO_LLGR route is gone and its sibling stays, also when a reconnect comes while the deletion is held. TestRFC9494NoLLGRSweepWithdrawsTheBestPath requires the one Withdraw of the best path, and its pair none. llgr-import-no-llgr.ci adds the community by import policy and loses a real TCP session, with an unmarked control route that stays.",
   "requirement_sha": "fac8847e101227fd",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod": "58294aabb20b976d",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillRemovesNoLLGRRoutes": "6bb211dfe5dd6bff",
-    "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494NoLLGRSweepWithdrawsTheBestPath": "6db9a071c8149288",
-    "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494SweepKeepsTheBestPathWithoutNoLLGR": "6db9a071c8149288",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillRemovesNoLLGRRoutes": "541996cab9ccfd65",
+    "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494NoLLGRSweepWithdrawsTheBestPath": "055d3b5595142eb5",
+    "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494SweepKeepsTheBestPathWithoutNoLLGR": "055d3b5595142eb5",
     "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestDeleteWithCommunity": "8ab0e5ef9f42bb64",
     "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_StaleRouteWithoutNoLLGRRetained": "697c85fcb4c13cb2",
     "test/plugin/llgr-import-no-llgr.ci": "e58f9449af444b77",

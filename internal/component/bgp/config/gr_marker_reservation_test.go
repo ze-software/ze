@@ -39,17 +39,17 @@ func TestBGPStartupRequiresLocalRestartPermission(t *testing.T) {
 	binary.BigEndian.PutUint64(data, uint64(expiration.Unix())) //nolint:gosec // A future test timestamp is positive.
 	require.NoError(t, store.WriteKey("meta/bgp/gr-marker", data))
 	cfg := new(reactor.Config)
-	readGRMarker(reactor.New(cfg), store, nil)
+	readGRMarker(reactor.New(cfg), store)
 	require.True(t, cfg.RestartUntil.IsZero(), "a backup's legacy marker cannot arm the receiving router")
 	owner, err := storage.RestartMarkerFor(store)
 	require.NoError(t, err)
 	require.NoError(t, owner.ReserveRestartMarker())
 	armDefaultTable(t, owner, expiration)
 	cfg = new(reactor.Config)
-	readGRMarker(reactor.New(cfg), store, nil)
+	readGRMarker(reactor.New(cfg), store)
 	require.Equal(t, expiration.Unix(), cfg.RestartUntil.Unix())
 	cfg = new(reactor.Config)
-	readGRMarker(reactor.New(cfg), store, nil)
+	readGRMarker(reactor.New(cfg), store)
 	require.True(t, cfg.RestartUntil.IsZero())
 }
 
@@ -111,7 +111,7 @@ func TestBGPGRMarkerDamagedLocalRecordStartsCold(t *testing.T) {
 	armDefaultTable(t, owner, time.Now().Add(time.Minute))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "database.gr-state"), []byte("broken"), 0o600))
 	cfg := new(reactor.Config)
-	readGRMarker(reactor.New(cfg), store, nil)
+	readGRMarker(reactor.New(cfg), store)
 	require.True(t, cfg.RestartUntil.IsZero())
 	for _, issue := range report.Errors(0) {
 		if issue.Code == reactor.CodeDoctorBGPGRMarker {

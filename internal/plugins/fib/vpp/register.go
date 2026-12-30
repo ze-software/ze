@@ -18,6 +18,7 @@ import (
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/networkinstance"
@@ -64,9 +65,14 @@ func init() {
 		// have its static routes programmed.
 		ProgramsFIB: true,
 		DataPlane:   "vpp",
-		YANG:        fibvppyang.ZeFibVPPConf,
-		Sends:       fibVPPSends(),
-		RunEngine:   runFibVPPPlugin,
+		// The families this plugin programs. It has no PreservesForwardingState: a
+		// VPP in its systemd unit keeps its routes while ze restarts, but nothing
+		// checks which ones it kept. So where this plugin runs no neighbor is told
+		// that they were kept, also when another writer beside it keeps its own routes.
+		ForwardingStateFamilies: []family.Family{family.IPv4Unicast, family.IPv6Unicast},
+		YANG:                    fibvppyang.ZeFibVPPConf,
+		Sends:                   fibVPPSends(),
+		RunEngine:               runFibVPPPlugin,
 		// `ze config validate` runs no plugin, so the refusals of a start are
 		// judged in this process.
 		InProcessConfigVerifier: verifyFibVPPConfig,

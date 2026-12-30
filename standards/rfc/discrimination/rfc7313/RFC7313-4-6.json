@@ -24,6 +24,28 @@
   {
     "rid": "RFC7313-4-6",
     "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go::TestRFC7313RefreshBeforePeerUpIsAnsweredAfterEndOfRIB",
+    "unit-sha": "3fc590ae19dae33f",
+    "claim-sha": "332abf74586c322b",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib.go::settlePeerTransition",
+    "producer-sha": "1d638208c90c8c55",
+    "break": "line 2170: \"r.answerEarlyRefreshes(t)\" -\u003e \"_ = t\""
+  },
+  {
+    "rid": "RFC7313-4-6",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go::TestRFC7313RefreshBeforePeerUpWithoutSelectingOwner",
+    "unit-sha": "b2055ab19cde542c",
+    "claim-sha": "ac531fc4e0113c50",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib.go::settlePeerTransition",
+    "producer-sha": "1d638208c90c8c55",
+    "break": "line 2170: \"r.answerEarlyRefreshes(t)\" -\u003e \"_ = t\""
+  },
+  {
+    "rid": "RFC7313-4-6",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported",
     "unit-sha": "e6971903291c0c4e",
     "claim-sha": "c2e393f8121c4566",

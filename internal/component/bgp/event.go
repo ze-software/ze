@@ -603,6 +603,9 @@ type Event struct {
 	// AFI/SAFI names (e.g. "ipv4"/"unicast") via family.AFI/SAFI TextMarshaler.
 	AFI  family.AFI  `json:"afi,omitempty"`
 	SAFI family.SAFI `json:"safi,omitempty"`
+	// RouteRefresh is, on a negotiated event, what the session negotiated: "absent",
+	// "normal" or "enhanced" (format.DecodedNegotiated). Empty on every other event.
+	RouteRefresh string `json:"route-refresh,omitempty"`
 
 	// Pool storage raw fields (format=full only).
 	// Hex-encoded wire bytes for pool-based storage. The per-family maps use

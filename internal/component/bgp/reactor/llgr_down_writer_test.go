@@ -23,6 +23,7 @@ import (
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
+	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -31,7 +32,11 @@ import (
 // its route has reached both the real RIB and recipient socket. Actual GR, RS,
 // RIB and peer-loop handlers must retain that owner, then advertise LLGR_STALE
 // without any intervening withdrawal. No test command marks or retains routes.
-// The final writer receipt must remain unchanged through the LLGR replay.
+// The route keeps its original received UPDATE and connection throughout. The
+// resend keeps the writer receipt too when it writes the route itself, which it
+// does while the end of the source's session is still being delivered. Later it
+// leaves the route to an election (RFC 9494 Section 4.3: "Treat the route as the
+// least preferred in route selection"), whose one write has a receipt of its own.
 func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 	for _, restart := range []uint16{0, 3} {
 		name := "immediate"
@@ -82,6 +87,9 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 			}, "actual sent projection before DOWN")
 			writer := &ownershipRailFixture{destination: receiver.peer}
 			receipt := llgrWriterReceipt(t, writer, raw, 0, source.peer)
+			owner := llgrWriterOwner(t, writer, raw)
+			require.NotZero(t, owner.message)
+			require.NotZero(t, owner.connectionID)
 
 			// TCP EOF drives peer_run's Established exit, apiStateObserver,
 			// ordered GR/RS/RIB DOWN delivery and GR's own restart timer.
@@ -98,11 +106,33 @@ func TestLLGRActualDownKeepsWriterOwner(t *testing.T) {
 			require.Len(t, rows, 1)
 			require.Equal(t, uint8(2), rows[0].Attributes.StaleLevel)
 			require.True(t, retainsUnicast(), "the DOWN's retention verdict stands through LLGR entry")
-			require.Equal(t, receipt, llgrWriterReceipt(t, writer, raw, 0, source.peer),
-				"LLGR resend preserves the actual Session owner's receipt")
+			require.Equal(t, owner, llgrWriterOwner(t, writer, raw),
+				"the stale copy is the same received route of the same connection")
+			resent := llgrWriterReceipt(t, writer, raw, 0, source.peer)
+			if restart == 0 {
+				require.Equal(t, receipt, resent, "LLGR resend preserves the actual Session owner's receipt")
+			} else {
+				require.Greater(t, resent, receipt, "the election wrote the route")
+			}
+			announced, stale, withdrawn := llgrDownWire(t, receiver, raw)
+			require.Equal(t, []int{2, 1, 0}, []int{announced, stale, withdrawn}, "one stale copy after the fresh one")
 			require.Equal(t, PeerStateEstablished, receiver.peer.State())
 		})
 	}
+}
+
+// llgrWriterOwner reads who the Session-bound writer table says sent the IPv4 unicast
+// route raw, without ADD-PATH.
+func llgrWriterOwner(t *testing.T, f *ownershipRailFixture, raw []byte) adjOutPath {
+	t.Helper()
+	var scratch [nlrisplit.PrefixKeyScratchSize]byte
+	var path fwdPathKey
+	require.NoError(t, fwdPathKeyFor(&path, family.IPv4Unicast, 0, raw, false, scratch[:]))
+	f.destination.adjOut.mu.Lock()
+	defer f.destination.adjOut.mu.Unlock()
+	entry := f.destination.adjOut.routes[adjOutKey{path: path}]
+	require.NotNil(t, entry)
+	return entry.owner
 }
 
 // llgrDownLiveRouter keeps production event delivery and real TCP on both peers.

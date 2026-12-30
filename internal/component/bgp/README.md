@@ -44,7 +44,7 @@ The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE 
 - `filterapi/filterapitest` — Shared test double for `filterapi.DefinitionNotifier`.
 - `format` — JSON and text formatting of BGP messages directly from wire bytes.
 - `fsm` — RFC 4271 Section 8 BGP Finite State Machine, timers, and BFD gating.
-- `grmarker` — Reads the RFC 4724 restart window from the declared capabilities, and sets the Restart State and Forwarding State bits.
+- `grmarker` — Reads the restart window from the declared RFC 4724 and RFC 9494 capabilities, and sets the Restart State bit and the per-family Forwarding State bits.
 - `importobserve` — Opt-in pre-import route observation hooks.
 - `message` — BGP message parsing and buffer-first building for OPEN, UPDATE, KEEPALIVE, NOTIFICATION, and ROUTE-REFRESH.
 - `nlriconfig` — Configured BGP NLRI row codec (`bgp-nlri`), shared named-field YANG payload helpers (`Fields`, `Payload`, `Set`), and route row reader/formatter.

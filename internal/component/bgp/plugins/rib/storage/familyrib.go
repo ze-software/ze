@@ -1031,12 +1031,27 @@ func entriesEqual(a, b RouteEntry) bool {
 // are already four-octet, so two identical byte strings can no longer mean two
 // different AS paths.
 func attrFingerprint(attrBytes []byte) uint64 {
-	h := uint64(14695981039346656037) // FNV offset basis
-	for _, b := range attrBytes {
+	return extendFingerprint(14695981039346656037, attrBytes) // FNV offset basis
+}
+
+func extendFingerprint(h uint64, data []byte) uint64 {
+	for _, b := range data {
 		h ^= uint64(b)
 		h *= 1099511628211 // FNV prime
 	}
 	return h
+}
+
+// NoteAttachedCommunity gives the entry's attribute set its new identity after
+// community was attached to it in place. The set no longer has the received bytes,
+// so a fresh UPDATE with those bytes replaces the entry. Two reads of the changed
+// set compare equal, so an election that finds it again publishes nothing. An
+// unknown fingerprint stays unknown.
+func (e *RouteEntry) NoteAttachedCommunity(community []byte) {
+	if e.AttrFingerprint == 0 {
+		return
+	}
+	e.AttrFingerprint = extendFingerprint(e.AttrFingerprint, community)
 }
 
 // insertMultiNoOp checks if the multi (ADD-PATH) entry exists with a matching

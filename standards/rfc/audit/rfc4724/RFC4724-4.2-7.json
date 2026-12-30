@@ -1,22 +1,20 @@
 {
   "code": {
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.onTimerExpired": "a7dfd54b5a4578fd",
     "internal/component/bgp/plugins/gr/gr.go::grPlugin.releaseRoutes": "4bb36f221c688af3",
-    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.dispatchRetained": "5f8ba62080bee34d",
     "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.handleTimerExpired": "c2441b59573d46c2",
-    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablished": "b7221332ee8e6135",
-    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablishedComplete": "a77af624aec9ed68",
-    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.startRestartTimer": "a34f543433ad3d45",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.releasePhysicalSourceCommand": "20c0cbeb4c64a358"
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablishedComplete": "8c4f184167f74e85",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.startRestartTimer": "a34f543433ad3d45"
   },
-  "note": "Independent re-judgment 2026-12-20 against RFC 4724 Section 4.2 (\"If the session does not get re-established within the 'Restart Time' that the peer advertised previously, the Receiving Speaker MUST delete all the stale routes from the peer that it is retaining.\"). Producer changes since 7250b99fe7: handleTimerExpired brackets its work with beginExpiryLocked so the retention-ended settlement waits for it; startRestartTimer changed comments only; releaseRoutes moved its capability pruning into forgetConnectionCapabilities, same behaviour; releasePhysicalSourceCommand calls removePhysicalSource with removalCompleteCycle, the former complete=true. Expiry still dispatches release-routes for every retained connection and deletes every stale route. All tagged units are unchanged.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: \"If the session does not get re-established within the \"Restart Time\" that the peer advertised previously, the Receiving Speaker MUST delete all the stale routes from the peer that it is retaining.\" The return of the session now also starts the wait for End-of-RIB; the Restart Time timer is stopped there as before. TestRFC4724RestartTimeExpiryDeletesTheStaleRoutes requires release-routes once one second passed, and TestRFC4724ZeroRestartTimeExpiresAfterStaleMarking reads the route gone from the real RIB on both event paths. TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes requires the two new marks and nothing else for twice the Restart Time after a return. A timer that deletes nothing, or that survives the return, turns one of them red.",
   "requirement_sha": "1a6b5822ed2f2ffa",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectWithFBit": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRestartExpiryAfterReconnect": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRestartExpiryRejectsOldCycle": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerTimerExpiry": "9f3429deeea442b3",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes": "8cad4182f5cd12f0",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724RestartTimeExpiryDeletesTheStaleRoutes": "8cad4182f5cd12f0",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes": "acb87cddcd116acc",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724RestartTimeExpiryDeletesTheStaleRoutes": "acb87cddcd116acc",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724ZeroRestartTimeExpiresAfterStaleMarking": "e137aefc043ab63e"
   },
   "units": {
@@ -24,7 +22,7 @@
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRestartExpiryAfterReconnect": "cd8283a556e4c35b",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRestartExpiryRejectsOldCycle": "2747e2b558457638",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerTimerExpiry": "fb4bd32d941e37d6",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes": "b4884c554946ff88",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithinRestartTimeKeepsTheRoutes": "668782ef7e17bc12",
     "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724RestartTimeExpiryDeletesTheStaleRoutes": "0a46242935466061",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724ZeroRestartTimeExpiresAfterStaleMarking": "f0b3c7e675449999"
   },

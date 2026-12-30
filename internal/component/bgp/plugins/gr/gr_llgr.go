@@ -182,6 +182,7 @@ func parseLLGRCapValueWithOmissionsInInstance(instance string, capMap map[string
 	if len(entries) == 0 {
 		return ""
 	}
+	always := forwardingAlwaysOf(grData)
 
 	var buf []byte
 	tuples := 0
@@ -266,11 +267,15 @@ func parseLLGRCapValueWithOmissionsInInstance(instance string, capMap map[string
 		}
 
 		// RFC 9494 Section 3.1: each tuple is 7 bytes:
-		// AFI (2 bytes) + SAFI (1 byte) + Flags (1 byte: F-bit=1, reserved=0) + LLST (3 bytes).
+		// AFI (2 bytes) + SAFI (1 byte) + Flags (1 byte: F-bit, reserved=0) + LLST (3 bytes).
+		// "When set (value 1), the bit indicates that the state has been preserved."
+		// The configuration cannot know that, so the bit is clear here unless the
+		// operator ordered it (forwarding-state-always). The engine sets it when it
+		// builds the OPEN, with the one of code 64 (grmarker.SetFBit).
 		buf = append(buf,
 			byte(f.AFI>>8), byte(f.AFI),
 			byte(f.SAFI),
-			0x80, // F-bit set (forwarding state preserved); bits 1-7 MUST be zero
+			forwardStateFlags(always, entry.Key), // bits 1-7 MUST be zero
 			byte(llst>>16), byte(llst>>8), byte(llst),
 		)
 		tuples++

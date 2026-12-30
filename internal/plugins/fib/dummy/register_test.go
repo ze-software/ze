@@ -242,7 +242,7 @@ func TestForwardingStateNotPreservedWithDummy(t *testing.T) {
 			"dummy": map[string]any{},
 		},
 	}
-	assert.False(t, registry.ForwardingStatePreserved(tree))
+	assert.False(t, registry.ForwardingStatePreserved(tree, []string{"fib-dummy"}))
 }
 
 func TestParseFIBDummyConfig(t *testing.T) {

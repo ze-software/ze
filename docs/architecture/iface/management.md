@@ -713,11 +713,13 @@ not make count as interfaces of the default instance. One rule decides it,
 | the interface list of one named network instance: named-instance OSPF | `iface.ListInstanceInterfaces(name)`. Returns only links whose master is Ze's VRF device for `name`, so named-instance router-id derivation reads strictly its own instance's interfaces |
 | `net.Interfaces`: the self-signed certificate, the container doctor | `vrfnet.InstanceLinks` |
 | links it has listed already: RSVP-TE | `vrfnet.InstanceLinksIn`, because its netlink handle can be in another network namespace than the calling thread |
-| VRF device startup found-vs-created state (RFC 4724 F-bit) | `iface.InstanceDeviceStartup` / `iface.InstanceForwardingPreserved`, recorded on the first startup `placeInterfaces` pass |
+| VRF device startup found-vs-created state (RFC 4724 F-bit) | `iface.InstanceDeviceStartup` / `iface.InstanceForwardingPreserved`, recorded on the first startup `placeInterfaces` pass. A reload that makes the device again changes it to created, and so does the undo of a `placeInterfaces` run that had deleted the device |
 <!-- source: internal/component/iface/address_owed.go -- owedAddresses.owesInInstance, owedBy -->
 <!-- source: internal/component/iface/instance_startup_state.go -- InstanceDeviceStartupState, InstanceDeviceStartup, InstanceForwardingPreserved -->
 <!-- test: internal/component/iface/address_owed_test.go TestOwedAddressesInInstance -->
+<!-- source: internal/component/iface/instance_place.go -- instancePlacer.deleteDevices -->
 <!-- test: internal/component/iface/instance_startup_state_test.go TestForwardingStatePerInstance -->
+<!-- test: internal/component/iface/instance_startup_undo_test.go TestUndoneDeleteOfAVRFDeviceIsNoSurvivor -->
 
 `InstanceLinks` asks the kernel as little as it can, because the BGP aggregate reads the
 addresses for each route change:

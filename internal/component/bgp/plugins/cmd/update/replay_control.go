@@ -60,6 +60,7 @@ func replayControlFromMeta(meta map[string]any, sentOwnerMessage uint64, groups 
 			bgptypes.ReplayStaleLevelMeta,
 			bgptypes.ReplayExcludedOwnerMeta,
 			bgptypes.ReplayConfiguredKeyMeta,
+			bgptypes.ReplayLeaveToElectionMeta,
 		} {
 			if _, exists := meta[key]; exists {
 				return bgptypes.ReplayControl{}, errors.New(key + " requires replay-action")
@@ -220,6 +221,13 @@ func replayControlFromMeta(meta map[string]any, sentOwnerMessage uint64, groups 
 		ctrl.ConfiguredKey = cfg
 	}
 
+	if rawLeave, exists := meta[bgptypes.ReplayLeaveToElectionMeta]; exists {
+		if rawLeave != any(true) {
+			return bgptypes.ReplayControl{}, errors.New("replay-leave-to-election must be the boolean true")
+		}
+		ctrl.LeaveToElection = true
+	}
+
 	if err := validateReplayControlShape(&ctrl, sentOwnerMessage, groups); err != nil {
 		return bgptypes.ReplayControl{}, err
 	}
@@ -229,6 +237,15 @@ func replayControlFromMeta(meta map[string]any, sentOwnerMessage uint64, groups 
 func validateReplayControlShape(ctrl *bgptypes.ReplayControl, sentOwnerMessage uint64, groups []bgptypes.NLRIGroup) error {
 	if sentOwnerMessage != 0 && ctrl.DenialReceipt != "" {
 		return errors.New("ambiguous replay authority: cannot specify both sent-owner-message and replay-denial-receipt")
+	}
+	if ctrl.LeaveToElection {
+		// An election decides over a route the destination holds.
+		if ctrl.Action != bgptypes.ReplayActionOffer {
+			return errors.New("replay-leave-to-election is accepted only on replay-action offer")
+		}
+		if sentOwnerMessage == 0 {
+			return errors.New("replay-leave-to-election requires sent-owner-message")
+		}
 	}
 	// Open wire enum: closed ReplayAction values parsed above.
 	switch ctrl.Action {

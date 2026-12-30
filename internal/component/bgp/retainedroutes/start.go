@@ -61,6 +61,10 @@ type Start struct {
 	tree  map[string]any
 	named []networkinstance.Instance
 
+	writers      []string        // the FIB writers that run for tree
+	writersKnown bool            // false also for a Start that WithoutHook built
+	families     []family.Family // the ones no writer that programs them loses in a restart
+
 	ranBefore   bool
 	deadlines   map[uint32]time.Time
 	recordValid bool
@@ -68,6 +72,22 @@ type Start struct {
 	mu      sync.Mutex
 	later   []Route // judged by JudgeNamedInstances
 	missing []MissingPrefix
+	lost    map[instanceFamily]LostRoutes // missing, counted
+}
+
+// instanceFamily names one address family of one network instance, "" for the
+// default one.
+type instanceFamily struct {
+	instance string
+	family   family.Family
+}
+
+// LostRoutes says how many recorded routes of one family in one network instance
+// the forwarding plane no longer holds, and names one of them. Count zero is an
+// answer: it lost none.
+type LostRoutes struct {
+	Count int
+	First netip.Prefix
 }
 
 // environment is what a Start reaches outside its input. Tests replace it.
@@ -157,6 +177,15 @@ func newStart(input registry.BeforeStartInput, env environment) *Start {
 	}
 	s.ranBefore = grant.RanBefore
 	s.deadlines = grant.Deadlines
+	writers, err := fibWritersOfStart(s.tree)
+	if err != nil {
+		// Boot refuses the same configuration. No writer is asked then, so every
+		// recorded route is missing.
+		reportNotKept("BGP cannot tell which plugin installs its routes, so it keeps no route of the last run", err)
+	}
+	s.writers = writers
+	s.writersKnown = err == nil
+	s.families = registry.PreservedFamilies(s.tree, writers)
 	routes := s.decode(grant.Routes)
 
 	instances, err := networkinstance.ParseMap(s.tree)
@@ -280,7 +309,7 @@ func (s *Start) judge(routes []Route) {
 	if len(routes) == 0 {
 		return
 	}
-	held, err := registry.ForwardingStateHeld(s.tree, forwardingRoutes(routes))
+	held, err := registry.ForwardingStateHeld(s.tree, s.writers, forwardingRoutes(routes))
 	if err != nil {
 		ReportRoutesFailure(err)
 	}
@@ -332,6 +361,16 @@ func (s *Start) addMissing(routes []Route) {
 			Instance: routes[i].Instance, Table: routes[i].Table,
 			Family: routes[i].Family, Prefix: routes[i].Prefix,
 		})
+		if s.lost == nil {
+			s.lost = make(map[instanceFamily]LostRoutes)
+		}
+		key := instanceFamily{instance: routes[i].Instance, family: routes[i].Family}
+		lost := s.lost[key]
+		if lost.Count == 0 {
+			lost.First = routes[i].Prefix
+		}
+		lost.Count++
+		s.lost[key] = lost
 	}
 }
 
@@ -356,6 +395,63 @@ func (s *Start) Missing() []MissingPrefix {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.missing)
+}
+
+// Lost answers what Missing lists of one family in one network instance, "" for
+// the default one, without a copy of the list. It is final once
+// JudgeNamedInstances returned.
+func (s *Start) Lost(instance string, fam family.Family) LostRoutes {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lost[instanceFamily{instance: instance, family: fam}]
+}
+
+// StaleState says whether the routes of the last run stay in place for one address
+// family in one network instance until BGP has selected its routes again, and why
+// not.
+type StaleState uint8
+
+const (
+	StaleUnspecified StaleState = iota // no answer: Start.StaleState never gives it
+	// StaleKept: BGP still waits with its route selection.
+	StaleKept
+	// StaleSelectionOver: the wait ended, and what nothing refreshed is removed.
+	StaleSelectionOver
+	// StaleNeverWaited: the instance waits for nothing, because its max-delay is 0, so
+	// no route was put back. A Start that WithoutHook built answers it too.
+	StaleNeverWaited
+)
+
+// StaleState answers for fam in one network instance, "" for the default one.
+func (s *Start) StaleState(instance string, fam family.Family) StaleState {
+	return s.wait.staleState(instance, fam)
+}
+
+// Selecting reports whether some network instance still waits for the end of its
+// route selection.
+func (s *Start) Selecting() bool { return s.wait.runs() }
+
+// ForwardingPreserved reports whether FamilyPreserved is true for any family. It
+// says nothing about the last run: RecordValid does.
+func (s *Start) ForwardingPreserved() bool { return len(s.families) > 0 }
+
+// NoWriterKeepsRoutes reports that the FIB writers of this start are known, and
+// that none of them keeps a route over a restart. A caller MUST NOT read false as
+// "the routes were kept": the writers can be unknown, and one can keep its routes
+// where another loses the same family. FamilyPreserved says that.
+func (s *Start) NoWriterKeepsRoutes() bool {
+	return s.writersKnown && !registry.ForwardingStatePreserved(s.tree, s.writers)
+}
+
+// FamilyPreserved reports whether the FIB writers that run for the configuration
+// of this start keep the routes of fam over a restart: one of them declares the
+// family, and each one that declares it keeps its routes.
+func (s *Start) FamilyPreserved(fam family.Family) bool { return slices.Contains(s.families, fam) }
+
+// WritersLosingFamily answers the FIB writers of this start that declare fam and
+// do not claim to keep their routes over a restart, by name.
+func (s *Start) WritersLosingFamily(fam family.Family) []string {
+	return registry.WritersLosingFamily(s.tree, s.writers, fam)
 }
 
 // BoundsDecided says how long the reactor defers at most, over every network

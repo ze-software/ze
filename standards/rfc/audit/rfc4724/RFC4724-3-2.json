@@ -1,15 +1,15 @@
 {
-  "note": "Sender half: TestGracefulRestartEncodeReservedBits (WriteTo masks to R bit and 12-bit time). Receiver half: TestRFC4724ReceiverIgnoresReservedRestartFlags parses the nibble with reserved 0x3 set, R clear and set, and requires the result equal to the clean parse. Judge breaks: R bit read with mask 0x9000, and Restart Time read with mask 0x3FFF, each turned the test red. Only 0x3 used because RFC 8538 assigned the N bit.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 3: \"The remaining bits are reserved and MUST be set to zero by the sender and ignored by the receiver.\" Sender: TestGracefulRestartEncodeReservedBits reads mask 0x70 of the first octet as zero for a normal and for an over-range Restart Time (0xFFFF), so WriteTo without its 0x0FFF mask turns it red. Receiver: TestRFC4724ReceiverIgnoresReservedRestartFlags requires the parse with 0x3 set to equal the clean parse, R clear and R set, so a reserved bit read as R or as Restart Time turns it red. Bit 0x4 is left out because RFC 8538 assigned it. Limit: the OPEN Ze sends carries the value bgp-gr built and SetRBit edited, not WriteTo; the OPEN bytes are read by the RFC4724-4.1-4 and RFC4724-4-4 tests.",
   "requirement_sha": "82503bdc2d2d8e2e",
   "tests": {
-    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits": "a659594f16fb390a",
-    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits#2": "a659594f16fb390a",
+    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits": "727a4760133e4464",
+    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits#2": "727a4760133e4464",
     "internal/core/bgp/capability/rfc4724_reserved_bits_test.go::TestRFC4724ReceiverIgnoresReservedRestartFlags": "22761b4223e9384d",
     "internal/core/bgp/capability/rfc4724_reserved_bits_test.go::TestRFC4724ReceiverIgnoresReservedRestartFlags#2": "22761b4223e9384d"
   },
   "units": {
-    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits": "46c5c81f27202784",
-    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits#2": "46c5c81f27202784",
+    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits": "6eb8688814098971",
+    "internal/core/bgp/capability/capability_test.go::TestGracefulRestartEncodeReservedBits#2": "6eb8688814098971",
     "internal/core/bgp/capability/rfc4724_reserved_bits_test.go::TestRFC4724ReceiverIgnoresReservedRestartFlags": "85c4483729721ded",
     "internal/core/bgp/capability/rfc4724_reserved_bits_test.go::TestRFC4724ReceiverIgnoresReservedRestartFlags#2": "85c4483729721ded"
   },

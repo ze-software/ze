@@ -30,7 +30,7 @@ func grBusSends() []rpc.MessageSendDecl {
 		{Message: events.NamespaceCLI + ":request bgp rib source release-routes"},
 		{Message: events.NamespaceCLI + ":request bgp rib source delete-with-community"},
 		{Message: events.NamespaceCLI + ":request bgp rib source attach-community"},
-		{Message: events.NamespaceCLI + ":clear bgp rib out-excluding-owner"},
+		{Message: events.NamespaceCLI + ":" + cmdRIBSourceReadvertise},
 		{Message: retention.Namespace + ":" + retention.EventType},
 		{Message: retention.Namespace + ":" + retention.CleanupEventType},
 	}, filterapi.DefinitionSends()...)
@@ -166,6 +166,14 @@ func init() {
 			Platforms:    []string{"any"},
 			Codes:        []string{codeDoctorBGPGRCapability},
 			Check:        checkGRCapabilityConfig,
+		}, {
+			Name:         "bgp-gr-forwarding-state-always",
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        2136,
+			Dependencies: []string{"config-tree"},
+			Platforms:    []string{"any"},
+			Codes:        []string{codeDoctorBGPGRForwardingAlways},
+			Check:        checkForwardingAlways,
 		}},
 		RunEngine: runGRPlugin,
 		InProcessDecoder: func(input, output *bytes.Buffer) int {

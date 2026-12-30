@@ -1,26 +1,31 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/selection_deferral.go::RIBManager.emitSelectionComplete": "2fa97c12882663ba",
-    "internal/component/bgp/plugins/rib/selection_deferral.go::RIBManager.emitSelectionDeferred": "5ab6a1882fec91bc",
-    "internal/core/bgp/ribevents/ribevents.go::ActiveSelectionDeferral": "c46dd4e344976104",
-    "internal/core/bgp/ribevents/ribevents.go::ClearSelectionDeferred": "6ec7bef1e00a5345",
-    "internal/core/bgp/ribevents/ribevents.go::NoteSelectionDeferred": "6fd3b85a58a779cb",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "4858f86184511f08",
+    "internal/component/bgp/plugins/rib/selection_completion.go::emitSelectionComplete": "63ac70d815deb437",
+    "internal/component/sysrib/route_view_worker_local.go::routeViewLocalCapture.offer": "5b3ec0e3d32b8457",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.sweepInstance": "f1e54acdab7e1754",
     "internal/plugins/fib/kernel/fibkernel.go::fibKernel.sweepRouteLocked": "1077597a564d0197",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.sweepStale": "72261080c7d75018",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.waitAndSweepStale": "398011d254ab8a8b",
-    "internal/plugins/fib/kernel/register.go::runFIBKernelPlugin": "472c86f29585f624",
-    "internal/plugins/fib/kernel/routekey.go::changeKey": "b02d031b10cca4f2"
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.waitAndSweepStale": "67d2da71c7db437d",
+    "internal/plugins/fib/kernel/sweep_schedule.go::sweepSchedule.selectionComplete": "7bf299bf08fb1326"
   },
-  "note": "Re-judged 2026-12-24 against RFC 4724 Section 4.1 (\"After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed.\"). processEvent gained one statement, reportSRv6InstanceLocked, after the loop over the changes. It only raises or clears a warning: programming, the stale marks and the sweep are as they were judged. An SRv6 route in the table of a network instance that the kernel refuses is not recorded as installed, so a stale entry of it is still swept. The test requires the sweep to wait past the 25 ms fallback while selection is deferred, the refreshed route to be programmed with its new next hop, the unrefreshed route to be deleted after SelectionComplete, and the refreshed and new routes to stay. A sweep that ignores the deferral, or one that ignores what was installed, turns it red.",
+  "note": "Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.1: \"After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed.\" The removal is well held: the sweep waits for the selection of each network instance, an instance that still waits keeps its routes, and the unrefreshed route is deleted at the end. The order of the two halves is not. In every tagged test that refreshes a route, the test itself calls processEvent before it emits SelectionComplete. In the daemon nothing orders them. bgp-rib emits SelectionComplete when its reselection has written the Loc-RIB; sysrib takes those writes through a queue of keys and a worker (routeViewLocalCapture.offer, consumeLocal) and emits the FIB change later; fib-kernel makes the instance due at the completion itself (sweepSchedule.selectionComplete) and sweepRouteLocked deletes every route that is not in installed yet. sysrib programs nothing for a retained stale winner (retainedByKernel), so after a planned restart installed does not hold it either. A route BGP selected again, whose key still waits in sysrib, is therefore deleted from the kernel and installed again after it. A test that emits SelectionComplete first and then delivers the refresh would show it, and none does. Found by reading the producers, not observed in a run.",
   "requirement_sha": "702f26d8a1c2ef0b",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "39774ca644a90042",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "39774ca644a90042"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "39774ca644a90042",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestInstanceThatWaitedForNothingIsSweptAtSweepDelay": "0e743ff51bd112d1",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestShortBoundFedInstanceOutlastsItsFeeder": "0e743ff51bd112d1",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred": "0e743ff51bd112d1",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred#2": "0e743ff51bd112d1",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepWaitsForANamedInstanceAlone": "0e743ff51bd112d1"
   },
   "units": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "9c0c54e87344b0d0",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "9c0c54e87344b0d0"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "9c0c54e87344b0d0",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestInstanceThatWaitedForNothingIsSweptAtSweepDelay": "5202c0105cafebc9",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestShortBoundFedInstanceOutlastsItsFeeder": "146a50607a8bc744",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred": "8594530f5ae04ea2",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepLeavesTheInstanceStillDeferred#2": "8594530f5ae04ea2",
+    "internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go::TestSweepWaitsForANamedInstanceAlone": "f9b2230bf9b75214"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

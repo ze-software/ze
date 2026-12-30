@@ -2,6 +2,7 @@ package reactor
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -41,7 +42,8 @@ func TestRestartFlagsAreIndependent(t *testing.T) {
 		{"session back once, window open", false, true, []byte{0x00, 0x78, 0x00, 0x01, 0x01, 0x80}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := restartFlagsFor(grCapWithIPv4Unicast(), tt.restarted, tt.inRestartWindow, true)
+			r, settings := flagsReactor(t, tt.restarted, tt.inRestartWindow, true)
+			got := r.restartFlagsFor(grCapWithIPv4Unicast(), settings, time.Now())
 			assert.Equal(t, tt.want, got[0].Value)
 		})
 	}
@@ -89,7 +91,8 @@ func TestRestartFlagsFor(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := restartFlagsFor(grCapWithIPv4Unicast(), tt.inRestartWindow, tt.inRestartWindow, tt.forwardingPreserved)
+			r, settings := flagsReactor(t, tt.inRestartWindow, tt.inRestartWindow, tt.forwardingPreserved)
+			got := r.restartFlagsFor(grCapWithIPv4Unicast(), settings, time.Now())
 			assert.Equal(t, tt.want, got[0].Value, tt.why)
 		})
 	}

@@ -102,8 +102,10 @@ func (c *scene) start(t *testing.T) *Start {
 	t.Cleanup(func() { registry.Restore(snapshot) })
 	require.NoError(t, registry.Register(registry.Registration{
 		Name: "test-plane", Description: "a forwarding plane that keeps its routes",
-		RunEngine:  func(net.Conn) int { return 0 },
-		CLIHandler: func([]string) int { return 0 },
+		RunEngine:   func(net.Conn) int { return 0 },
+		CLIHandler:  func([]string) int { return 0 },
+		ConfigRoots: []string{"plane"}, ProgramsFIB: true,
+		ForwardingStateFamilies: []family.Family{family.IPv4Unicast, family.IPv6Unicast},
 		PreservesForwardingState: func(tree map[string]any) bool {
 			_, written := tree["plane"]
 			return written
@@ -273,6 +275,29 @@ func TestRetainedStaleSweepOnEventsAndTimer(t *testing.T) {
 		require.NoError(t, err)
 	}
 
+	t.Run("the start says what is still kept", func(t *testing.T) {
+		scene, start := build(t)
+		require.Equal(t, StaleKept, start.StaleState("", family.IPv4Unicast))
+		require.Equal(t, StaleKept, start.StaleState("blue", family.IPv4Unicast))
+		emitFamily(t, scene, "", family.IPv4Unicast)
+		assert.Equal(t, StaleSelectionOver, start.StaleState("", family.IPv4Unicast), "the family is released")
+		assert.Equal(t, StaleKept, start.StaleState("", family.IPv6Unicast))
+		assert.Equal(t, StaleKept, start.StaleState("blue", family.IPv4Unicast))
+		emitInstance(t, scene, "")
+		assert.Equal(t, StaleSelectionOver, start.StaleState("", family.IPv6Unicast))
+		assert.True(t, start.Selecting(), "blue still selects")
+		scene.clock.Add(90 * time.Second)
+		assert.Equal(t, StaleSelectionOver, start.StaleState("blue", family.IPv4Unicast))
+		assert.False(t, start.Selecting())
+	})
+	t.Run("the start says where it waits for nothing", func(t *testing.T) {
+		one := (&scene{tree: tree("0", "30"), windows: windowBoth}).start(t)
+		assert.Equal(t, StaleNeverWaited, one.StaleState("", family.IPv4Unicast))
+		assert.Equal(t, StaleKept, one.StaleState("blue", family.IPv4Unicast))
+		assert.Equal(t, StaleNeverWaited, one.StaleState("green", family.IPv4Unicast), "no bgp block of its own")
+		none := (&scene{tree: tree("0", "0"), windows: windowBoth}).start(t)
+		assert.Equal(t, StaleNeverWaited, none.StaleState("blue", family.IPv4Unicast))
+	})
 	t.Run("events", func(t *testing.T) {
 		scene, _ := build(t)
 		emitFamily(t, scene, "", family.IPv4Unicast)

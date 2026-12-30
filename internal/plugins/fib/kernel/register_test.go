@@ -26,9 +26,9 @@ func TestPreservesForwardingState(t *testing.T) {
 		want bool
 	}{
 		{
-			name: "no fib block at all",
+			name: "no fib block at all, so the defaults apply",
 			tree: map[string]any{},
-			want: false,
+			want: true,
 		},
 		{
 			name: "configured, flush-on-stop absent",

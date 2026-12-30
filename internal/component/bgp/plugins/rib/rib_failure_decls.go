@@ -14,6 +14,7 @@ const (
 	fixRestartConfiguredPlugin = "ze request plugin restart <configured-name>"
 	fixShowPeerDetail          = "ze show bgp peer | limit ip <peer>"
 	fixClearRIBOutFamily       = "ze clear bgp rib out <peer> family <afi/safi>"
+	fixClearRIBOutPeer         = "ze clear bgp rib out <peer>"
 	fixOwnerExcludedScope      = "ze clear bgp rib out-excluding-owner owner <nonzero-owner> [family <afi/safi>]"
 	fixOwnerExcludedRepeat     = "ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]"
 )
@@ -306,8 +307,14 @@ func ownerExcludedResendFailureDecls() []sdk.CommandFailureDecl {
 		},
 		{
 			Message: "The owner-excluded route replay failed for <count> destination(s) (<family>): overtaken row did not settle before the command deadline",
-			Why:     "A captured sent row stayed overtaken when the 30 s budget ended, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again.",
+			Why:     "One or more captured sent rows stayed overtaken when the 30 s budget ended (the first is named, the others are counted), leaving the bracket open with no EoRR so the peer may hold stale routes until sent again.",
 			Fix:     fixClearRIBOutFamily,
+		},
+		// Several failed families of one live destination.
+		{
+			Message: "The owner-excluded route replay failed for 1 destination (all families)",
+			Why:     "Two or more families of one live destination failed and got no EoRR. The line of each family says what the destination was sent.",
+			Fix:     fixClearRIBOutPeer,
 		},
 		// Multi-destination live failure precedence (rung iii).
 		{

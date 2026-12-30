@@ -197,11 +197,10 @@ func TestReplayEmptyRibOut(t *testing.T) {
 // branch and dispatch "plugin session ready".
 //
 // This asserts the report that lowers the replay fence, not a return value. The
-// End-of-RIB waits for no report (owner ruling, 2026-09-18). The report is
-// credited by Peer.SignalAPIReady (reactor/peer.go), and once every fence owner
-// has reported, Peer.lowerReplayFence releases the live forwarded UPDATEs
-// parked while the peer-up replay passed. No report means the fence stays up
-// for the whole session.
+// report is credited by Peer.SignalAPIReady (reactor/peer.go). Once every fence
+// owner has reported, Peer.lowerReplayFence lets the End-of-RIB and the live
+// forwards leave that waited for the peer-up replay. With no report they wait
+// until the fence falls, after 150 seconds without progress.
 //
 // Deliberately driven from handleState/handleStructuredState rather than by
 // calling runPeerUpReplay without groups directly: the bug was never in the
@@ -215,9 +214,8 @@ func TestReplayEmptyRibOut(t *testing.T) {
 // never reports.
 // PREVENTS: the nil-vs-empty conflation returning, in which
 // collectGroupedRibOutRoutesFiltered's nil-on-empty made `if replayGroups != nil`
-// skip the replay call entirely. That once stalled the EOR by 2.5s on every fresh
-// session; the EOR now waits for no report, and the missing report would keep
-// the replay fence up for the session instead.
+// skip the replay call entirely. The missing report would hold back the
+// End-of-RIB and the live forwards of every fresh session for 150 seconds.
 func TestPeerUpEmptyRibOutSignalsReady(t *testing.T) {
 	const addr = "10.0.0.1"
 	const initialReplay uint64 = 18446744073709551615

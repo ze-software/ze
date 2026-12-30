@@ -69,7 +69,6 @@ option=tcp_connections:value=1
 option=timeout:value=80s
 option=asn:value=65000
 option=open:value=router-id:id=192.0.2.2
-option=repeats:value=true
 # No copy of the route comes with LLGR_STALE, and the live route is kept.
 reject=bgp:conn=1:pattern=FFFF0006
 reject=bgp:conn=1:scope=withdrawn:pattern=180A0200
@@ -89,7 +88,6 @@ option=tcp_connections:value=1
 option=timeout:value=80s
 option=asn:value=65000
 option=open:value=router-id:id=192.0.2.3
-option=repeats:value=true
 # Neither route is withdrawn: the marked copy replaces the unmarked one.
 reject=bgp:conn=1:scope=withdrawn:pattern=180A
 expect=bgp:conn=1:seq=1:announced=180A0100:attribute=5,00000064

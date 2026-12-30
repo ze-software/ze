@@ -30,5 +30,5 @@ Owns the dataplane FIB writer plugins that subscribe to `(system-rib, best-chang
 - `kernel/yang` -- Embedded compiled YANG configuration and command schemas (`ze-fib-conf.yang`, `ze-fib-kernel-cmd.yang`).
 - `p4` -- `fib-p4` plugin: P4Runtime FIB writer skeleton and noop backend abstraction with `show fib p4`.
 - `p4/yang` -- Embedded compiled YANG configuration and command schemas (`ze-fib-p4-conf.yang`, `ze-fib-p4-cmd.yang`).
-- `vpp` -- `fib-vpp` plugin (`ze_vpp`-gated, post-release): programs VPP IP, MPLS, and SRv6 forwarding tables via GoVPP, sweeps stale routes, serves `show fib vpp` and doctor checks, and registers its `ReloadConformance` fixture (`register_reload_conformance.go`, `TestFibVPPConformanceTableIDPendingThenRestart`).
+- `vpp` -- `fib-vpp` plugin (`ze_vpp`-gated): programs VPP IP, MPLS, and SRv6 forwarding tables via GoVPP, sweeps stale routes, serves `show fib vpp` and doctor checks, and registers its `ReloadConformance` fixture (`register_reload_conformance.go`, `TestFibVPPConformanceTableIDPendingThenRestart`).
 - `vpp/yang` -- Embedded compiled YANG configuration and command schemas (`ze-fib-vpp-conf.yang`, `ze-fib-vpp-cmd.yang`).

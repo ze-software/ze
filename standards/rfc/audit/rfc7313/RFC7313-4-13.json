@@ -5,7 +5,7 @@
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes": "5307f4fd9bb74422",
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes#2": "5307f4fd9bb74422",
     "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt": "c018af9b29b7bb3c",
-    "internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go::TestRefreshFailsWhenMarkerDoesNotLeave": "3023458abe3aad42",
+    "internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go::TestRefreshFailsWhenMarkerDoesNotLeave": "cb752ac36a5a33ed",
     "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer": "da1d37e1c6224b11",
     "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer#2": "da1d37e1c6224b11"
   },

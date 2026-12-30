@@ -114,13 +114,20 @@ type selectedDestination struct {
 	// refreshUnnegotiated holds the families whose refresh the engine answered
 	// with "not negotiated". A Session negotiates once, so an entry stays true.
 	refreshUnnegotiated map[family.Family]struct{}
-	// refreshPostponed holds the queued families whose BoRR the engine refused
-	// because the End-of-RIB has not left (postponeRefreshLocked). The readiness
+	// refreshPostponed holds the queued families whose refresh waits for the
+	// End-of-RIB or for its sent event (postponeRefreshLocked). The readiness
 	// report ends it, and after the report the next second does.
 	refreshPostponed map[family.Family]struct{}
-	// refreshRefusal is that refusal while a refresh waits for the next second, and
-	// nil at any other time. A batch that leaves meanwhile keeps it as the failure.
+	// refreshWaits holds each postponed refresh until it captures its keys.
+	refreshWaits map[family.Family]selectedRefreshWait
+	// refreshRefusal is why a postponed refresh waits for the next second, and nil
+	// at any other time. A batch that leaves meanwhile keeps it as the failure.
 	refreshRefusal error
+	// readyAt is when ready became true. attached is true for a Session that ran
+	// before the RIB joined it (noteAttached). Both say whether the sent event of
+	// the End-of-RIB can still come (startingLocked).
+	readyAt  time.Time
+	attached bool
 	// first holds the keys that were current when the Session came up and that the
 	// engine has not answered yet. They are written before any later key, and the
 	// readiness report waits for them alone. Each is in pending too.
@@ -156,6 +163,11 @@ type selectedDispatch struct {
 	send            rpc.SelectRoutesHandler
 	refresh         selectedRefreshSender
 	configured      selectedConfiguredReplay
+	// endOfRIBApplied reports whether the RIB applied the sent event of the
+	// End-of-RIB of one family. It is set before the first admission and never
+	// changed, takes peerMu, and MUST NOT be called with mu held. Nil means that no
+	// refresh waits for the event (sentEventOwed).
+	endOfRIBApplied func(owner, session uint64, fam family.Family) bool
 	ready           func(context.Context, string, uint64) error
 	reporter        *selectedReporter
 	current         map[advertiseKey]*selectedScopedRoute
@@ -510,7 +522,7 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 	// reportFailed is true from a refused readiness report until the next batch or
 	// the next retry pause, so a report that fails holds back no route.
 	reportFailed := false
-	// refreshRetry runs while a refused BoRR waits for its next try
+	// refreshRetry runs while a postponed refresh waits for its next try
 	// (postponeRefreshLocked). askAgain is true once it fired.
 	refreshRetry := time.NewTimer(time.Second)
 	refreshRetry.Stop()
@@ -593,6 +605,7 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 			}
 			if d.refreshQueuedLocked(destination) {
 				refresh := d.startRefreshLocked(destination)
+				begins := refresh.phase == selectedRefreshBegin
 				d.mu.Unlock()
 				err := d.refreshStep(destination, refresh)
 				d.mu.Lock()
@@ -604,7 +617,14 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 						refreshRetry.Reset(time.Second)
 					}
 				}
-				destination.failure = err
+				// A postponed refresh goes on to the ordinary batch below. A real
+				// failure stands until then: a batch that leaves ends it, and so
+				// does an empty one. It stands too when a refresh only began,
+				// because no route was answered. The next step that succeeds ends it.
+				sentNoRoute := postponed || (begins && err == nil)
+				if !sentNoRoute || !failsOutput(destination.failure) {
+					destination.failure = err
+				}
 				refresh.failure = err
 				_, retired := errors.AsType[*sessionRetiredRefusal](err)
 				if retired {
@@ -620,7 +640,7 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 					continue // A definite refusal is not retried: the guard above parks the worker.
 				}
 				if postponed {
-					continue // It has sent nothing, so it holds back no ordinary batch.
+					continue // It has sent no route, so it holds back no ordinary batch.
 				}
 				if err == nil {
 					continue
@@ -756,10 +776,10 @@ func (d *selectedDispatch) completeReady(destination *selectedDestination) bool 
 		d.signalReportLocked()
 		return false
 	}
-	destination.ready = true
+	destination.ready, destination.readyAt = true, time.Now()
 	destination.failure = nil
 	destination.first = nil
-	destination.refreshPostponed = nil // The marker can leave now, so ask for the BoRR again.
+	destination.refreshPostponed = nil // The End-of-RIB can leave now, so try each refresh again.
 	d.signalChangeLocked()
 	return true
 }

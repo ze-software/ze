@@ -4,15 +4,15 @@
     "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValueWithOmissions": "8294f6b1af36eaf2",
     "internal/component/bgp/plugins/gr/gr_llgr_exchange.go::exchangedLLGRLocked": "047a69e23121b218"
   },
-  "note": "Independent re-judgement 2026-12-28, by reading; no test was run. Only the configured AFI/SAFI is declared and honored: exchangedLLGRLocked drops a family the peer advertised that Ze did not declare. The per-family tests go through the configuration loader in both polarities.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 5: affirmative configuration for each AFI/SAFI. The positive goes through the configuration loader: one configured family of two gives one tuple, and two give two, each with its own stale time, 0 and 16777215 included. Its expected bytes now have the F bit clear, because the configuration no longer claims preserved state; which families are declared is asserted as before. Negatives: short-lived alone and an empty long-lived container declare no code 71, and a family that only the peer listed is purged at the end of its Restart Time and never gets LLGR_STALE.",
   "requirement_sha": "4e1028432967a8d4",
   "tests": {
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_per_family_test.go::TestRFC9494_PerFamilyLLGRConfigNegative": "c3694dd2699a3d21",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_per_family_test.go::TestRFC9494_PerFamilyLLGRConfigPositive": "c3694dd2699a3d21"
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_per_family_test.go::TestRFC9494_PerFamilyLLGRConfigNegative": "02ae050126a3202f",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_per_family_test.go::TestRFC9494_PerFamilyLLGRConfigPositive": "02ae050126a3202f"
   },
   "units": {
     "internal/component/bgp/plugins/gr/rfc9494_llgr_per_family_test.go::TestRFC9494_PerFamilyLLGRConfigNegative": "2ef55c774108a7f7",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_per_family_test.go::TestRFC9494_PerFamilyLLGRConfigPositive": "fd0a0e670e7f3aa4"
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_per_family_test.go::TestRFC9494_PerFamilyLLGRConfigPositive": "18484b3a4d218d96"
   },
   "verdict": "enforced"
 }

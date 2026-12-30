@@ -460,20 +460,29 @@ func prepareGRMarker(caps []plugin.InjectedCapability, store storage.Storage, re
 var runningReactor atomic.Pointer[reactor.Reactor]
 
 // recordRunningRoutes answers the record of the routes the running BGP retains,
-// nil when no BGP runs or the running configuration keeps no route.
+// nil when no BGP runs or the running configuration keeps no route. It is nil too
+// while BGP still selects its routes after the restart before. The routes which
+// that restart kept, and the ones it lost, are not among the selected ones yet. A
+// record would leave them out, and the next start would tell the peers that nothing
+// is missing.
 func recordRunningRoutes() ([]byte, error) {
 	running := runningReactor.Load()
 	if running == nil {
 		return nil, nil
 	}
+	if running.SelectsAfterRestart() {
+		slogutil.Logger("bgp.gr").Info("BGP records no route for this restart, so neighbors are told that no forwarding state was preserved, except where the configuration sets the Forwarding State bit: it has not finished its route selection after the last restart")
+		return nil, nil
+	}
 	return retainedroutes.Record(running.RunningTree(), locrib.DefaultTables())
 }
 
-// grRestartTables computes the maximum RFC 4724 restart window (in seconds)
-// per routing table from caps: table 254 for default-instance capabilities, and
-// each named network instance's configured table ID from networkinstance.GetRegistry.
-// A table whose every Restart Time is zero is left out. The declaration answered
-// is nil only when no capability declares graceful restart.
+// grRestartTables computes the longest restart window (in seconds, RFC 4724 and
+// RFC 9494, grmarker.RestartWindow) per routing table from caps: table 254 for
+// default-instance capabilities, and each named network instance's configured
+// table ID from networkinstance.GetRegistry. A table whose every Restart Time and
+// Long-Lived Stale Time is zero is left out. The declaration answered is nil only
+// when no capability declares graceful restart.
 func grRestartTables(caps []plugin.InjectedCapability) (map[uint32]uint32, *plugin.InjectedCapability, error) {
 	byInstance := make(map[string][]plugin.InjectedCapability)
 	for _, ic := range caps {
@@ -507,7 +516,7 @@ func grRestartTables(caps []plugin.InjectedCapability) (map[uint32]uint32, *plug
 		if tables == nil {
 			tables = make(map[uint32]uint32)
 		}
-		tables[tableID] = uint32(window) //nolint:gosec // RestartWindow reads the 12 bits of the Restart Time (0..4095)
+		tables[tableID] = uint32(window) //nolint:gosec // RestartWindow adds a 12-bit and a 24-bit field (0..16781310)
 	}
 	return tables, declaration, nil
 }
@@ -616,10 +625,8 @@ func createReactorFromCoordinator(coord registry.CoordinatorAccessor, selected m
 	// Chaos injection from hub-stored config.
 	injectChaos(r, coord)
 
-	// GR marker from storage (RFC 4724 Section 4.1). The tree goes with it:
-	// the marker says Ze restarted, and the configuration says whether the
-	// forwarding plane kept Ze's routes while it was down.
-	readGRMarker(r, store, result.Tree.ToPluginMap())
+	// GR marker from storage (RFC 4724 Section 4.1).
+	readGRMarker(r, store)
 	r.SetRouteTables(locrib.DefaultTables())
 	runningReactor.Store(r)
 

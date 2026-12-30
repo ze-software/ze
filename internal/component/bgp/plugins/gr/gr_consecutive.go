@@ -37,6 +37,7 @@ import (
 const (
 	answerKeyEarlierConnections = "earlier-connections"
 	cmdRIBSourceMarkStale       = "request bgp rib source mark-stale"
+	cmdRIBSourceReadvertise     = "request bgp rib source readvertise"
 )
 
 // grEarlierRetained is the record of one retained cycle's earlier connections.
@@ -249,7 +250,7 @@ func (gp *grPlugin) restalePreservedLLGR(source grSource, families []family.Fami
 		// neighbor that it is retaining."
 		gp.dispatchRetained(source, "request bgp rib source purge-stale", "family", famStr)
 	}
-	gp.readvertiseLLGR(source, restaled)
+	gp.readvertiseLLGR(gp.retainedConnections(source), restaled)
 }
 
 // removeNoLLGR deletes the stale routes of one family that carry NO_LLGR.
@@ -290,13 +291,20 @@ func (gp *grPlugin) markLLGRStale(source grSource, fam family.Family) {
 		"long-lived-remaining", textbuf.StringInt(int64(remaining)), "family", fam.String())
 }
 
-// readvertiseLLGR resends, to every other peer, the routes of the families
-// whose stale routes have just gained LLGR_STALE.
+// readvertiseLLGR sends the routes of the connections in sources again to the
+// neighbors that the stale mark does not reach. MUST follow the commands that mark
+// those routes. A failure is reported and not repeated: the report names the repair.
+//
 // RFC 9494 Section 4.2: "Note that this requirement implies that the routes
 // would need to be readvertised in order to disseminate the modified
 // community."
-func (gp *grPlugin) readvertiseLLGR(source grSource, families []family.Family) {
+// RFC 4271 Section 9.2: "A BGP speaker SHOULD NOT advertise a given feasible BGP
+// route from its Adj-RIB-Out if it would produce an UPDATE message containing the
+// same BGP route as was previously advertised."
+func (gp *grPlugin) readvertiseLLGR(sources []grSource, families []family.Family) {
 	for _, fam := range families {
-		gp.dispatchCommandInInstance(source.networkInstance, source.peer(), "clear bgp rib out-excluding-owner", "owner", textbuf.StringUint(source.owner), "family", fam.String())
+		for _, source := range sources {
+			gp.dispatchSource(source, cmdRIBSourceReadvertise, "family", fam.String())
+		}
 	}
 }

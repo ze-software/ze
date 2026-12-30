@@ -37,6 +37,16 @@ func (entry ribOutEntry) configuredForSession(session uint64) bool {
 	return (entry.ConfigStatic || !entry.Selected) && entry.LocalOrigin && entry.DestinationSession == session
 }
 
+// bindSelectedRefresh binds what a selected refresh of d needs: the markers that
+// send writes, the configured routes this RIB recorded, and whether all of those that
+// left before the End-of-RIB are recorded. It MUST precede destination admission.
+func (r *RIBManager) bindSelectedRefresh(d *selectedDispatch, send selectedRefreshSender) error {
+	d.endOfRIBApplied = func(owner, session uint64, fam family.Family) bool {
+		return r.endOfRIBApplied(replayDestination{owner: owner, session: session}, fam)
+	}
+	return d.setRefreshWriters(send, r.replayConfiguredRefresh)
+}
+
 func (r *RIBManager) replayConfiguredRefresh(ctx context.Context, input rpc.SelectRefreshInput, state *selectedConfiguredRefresh) error {
 	return r.replayConfiguredSent(ctx, input, state, r.sendUpdateRouteRequestResult)
 }

@@ -9,9 +9,14 @@
 // puts in every OPEN for a peer configured with a "graceful-restart" container.
 // The reactor takes the payload verbatim (Peer.getPluginCapabilities,
 // internal/component/bgp/reactor/peer.go), with one edit: restartFlagsFor
-// (internal/component/bgp/reactor/peer_gr_flags.go) sets the Restart State
-// bit while the restart marker is live, and the per-family Forwarding State
-// bit when the forwarding plane kept Ze's routes across that restart.
+// (internal/component/bgp/reactor/peer_gr_flags.go) sets two kinds of bit. It
+// sets the Restart State bit when BGP ran with graceful restart on this
+// database before, until the session with the peer is Established once. No
+// time limits it (Reactor.owesRestartState). It sets the Forwarding State bit
+// of a family when the forwarding plane kept Ze's routes across a planned
+// restart whose window is still open (Reactor.forwardingStateKept). A
+// Forwarding State bit that is already set here, by forwarding-state-always
+// (gr_forwarding_always.go), stays set.
 
 package gr
 
@@ -162,8 +167,10 @@ const grFamilyTupleLen = 4
 // address family>".
 const grFamilyMax = 63
 
-// grForwardStateClear is the "Flags for Address Family" octet this file
-// writes: every bit zero, which is the whole octet a cold start sends.
+// grForwardStateClear is the "Flags for Address Family" octet of a family that
+// is not under forwarding-state-always: every bit zero, which is the whole octet
+// a cold start sends. For a family under that setting the octet is
+// grForwardStateSet from the start (forwardStateFlags).
 //
 // RFC 4724 Section 4.1: "Unless allowed via configuration, the "Forwarding
 // State" bit for an address family in the capability can be set only if the
@@ -172,13 +179,20 @@ const grFamilyMax = 63
 // is before any restart is known, so it cannot make that claim HERE. It is
 // made later, by the same route the Restart State bit takes: restartFlagsFor
 // (internal/component/bgp/reactor/peer_gr_flags.go) sets both on the way to
-// the OPEN, from the restart marker and from the forwarding plane's own
-// answer. Leaving this octet clear is therefore the starting point rather
-// than the final word, and a cold start never reaches that edit.
+// the OPEN, from what the start learned of the last run and from the
+// forwarding plane's own answer. Leaving this octet clear is therefore the
+// starting point rather than the final word. A cold start goes through that
+// edit too: no planned restart is open then, so forwardingStateKept answers
+// no for every family and the octet stays clear.
 //
 // RFC 4724 Section 3 covers the rest of the octet: "The remaining bits are
 // reserved and MUST be set to zero by the sender and ignored by the receiver".
 const grForwardStateClear = 0x00
+
+// grForwardStateSet is the same octet with the Forwarding State bit alone. It is
+// the most significant bit in code 64 (RFC 4724 Section 3) and in code 71 (RFC
+// 9494 Section 3.1).
+const grForwardStateSet = 0x80
 
 // grShortLivedNode and grLongLivedNode are the two symmetric phase containers
 // under "graceful-restart": short-lived governs code 64 (RFC 4724) and
@@ -250,6 +264,7 @@ func parseGRCapValueWithOmissionsInInstance(instance string, capMap map[string]a
 	}
 
 	families := grAdvertisedFamilies(shortData, sessionFamilies)
+	always := forwardingAlwaysOf(grData)
 
 	restartTime := uint16(grRestartTimeDefault)
 	if rtVal, exists := shortData[grRestartTimeLeaf]; exists {
@@ -267,8 +282,8 @@ func parseGRCapValueWithOmissionsInInstance(instance string, capMap map[string]a
 	}
 
 	// RFC 4724 Section 3: Restart Flags (4 bits) then Restart Time (12 bits).
-	// The flags nibble stays zero here; see grForwardStateClear for the two
-	// bits Ze does not set in this function.
+	// The flags nibble stays zero here: the Restart State bit is a fact of a
+	// restart, which the configuration does not know (grForwardStateClear).
 	value := make([]byte, 0, 2+len(families)*grFamilyTupleLen)
 	value = append(value, byte(restartTime>>8), byte(restartTime))
 
@@ -330,7 +345,7 @@ func parseGRCapValueWithOmissionsInInstance(instance string, capMap map[string]a
 		value = append(value,
 			byte(fam.AFI>>8), byte(fam.AFI),
 			byte(fam.SAFI),
-			grForwardStateClear,
+			forwardStateFlags(always, name),
 		)
 		tuples++
 	}
@@ -359,11 +374,11 @@ func grAdvertisedFamilies(shortData map[string]any, sessionFamilies []string) []
 	return names
 }
 
-// refuseUncarriedGRSections runs the graceful-restart family check and the
-// advertise-llgr-stale check over every bgp and network/instance/*/bgp section of
-// one delivery. It is the whole of what this plugin refuses, and the offline
-// validate, config-verify and Stage 2 all call it so that they answer alike
-// (register.go; parseGRRuntimeConfigOver).
+// refuseUncarriedGRSections runs the graceful-restart family check, the
+// forwarding-state-always check and the advertise-llgr-stale check over every bgp
+// and network/instance/*/bgp section of one delivery. It is the whole of what this
+// plugin refuses, and the offline validate, config-verify and Stage 2 all call it
+// so that they answer alike (register.go; parseGRRuntimeConfigOver).
 func refuseUncarriedGRSections(sections []sdk.ConfigSection) error {
 	for _, section := range sections {
 		switch section.Root {
@@ -374,6 +389,9 @@ func refuseUncarriedGRSections(sections []sdk.ConfigSection) error {
 			bgpSubtree, ok := configjson.ParseBGPSubtree(section.Data)
 			if !ok {
 				continue // the capability extractor refuses JSON that cannot be read
+			}
+			if err := refuseUnofferedForwardingAlways("", bgpSubtree); err != nil {
+				return err
 			}
 			if err := refuseExternalAdvertiseStale("", bgpSubtree); err != nil {
 				return err
@@ -390,6 +408,9 @@ func refuseUncarriedGRSections(sections []sdk.ConfigSection) error {
 				continue
 			}
 			if err := refuseUncarriedGRFamiliesSubtree(inst, bgpSubtree); err != nil {
+				return err
+			}
+			if err := refuseUnofferedForwardingAlways(inst, bgpSubtree); err != nil {
 				return err
 			}
 			if err := refuseExternalAdvertiseStale(inst, bgpSubtree); err != nil {

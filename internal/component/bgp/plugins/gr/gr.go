@@ -494,7 +494,7 @@ func (gp *grPlugin) newWiredStateManager() *grStateManager {
 		gp.markLLGRStale(source, fam)
 	}
 	mgr.onLLGREntryDone = func(source grSource, families []family.Family) {
-		gp.readvertiseLLGR(source, families)
+		gp.readvertiseLLGR([]grSource{source}, families)
 	}
 	// RFC 9494 Section 4.2: the expiry and the release reach every connection
 	// the cycle retains, not only the one that ended last.
@@ -1270,18 +1270,6 @@ func (gp *grPlugin) dispatches() bool {
 		return true
 	}
 	return gp.answerHook != nil
-}
-
-func (gp *grPlugin) dispatchCommandInInstance(networkInstance, peer, command string, args ...string) bool {
-	if !gp.dispatches() {
-		return false // No production command was applied without an SDK.
-	}
-	// refuse-by-default: guards readvertiseLLGR -- false says that the command was not applied, and the refusal is reported here
-	if _, err := gp.runCommandInInstance(context.Background(), networkInstance, command, args); err != nil {
-		gp.reportRIBCommandFailed(peer, command, args, err)
-		return false
-	}
-	return true
 }
 
 // runCommandInInstance runs one command and answers why it was not applied. The plugin

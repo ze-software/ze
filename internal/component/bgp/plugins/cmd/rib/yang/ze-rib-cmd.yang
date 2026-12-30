@@ -5,7 +5,7 @@ module ze-rib-cmd {
     import ze-types { prefix zt; }
     import ze-rib-api { prefix ribapi; }
     description "BGP RIB operations: query routes, manage Adj-RIB, inject test routes";
-    revision 2026-12-29 { description "request bgp rib purge-stale takes an optional stale level after the family, so a purge can leave the routes below that level. The hidden source purge-stale command takes if-held, which accepts a connection the RIB no longer holds. request bgp rib purge-retained, a hidden command, purges the stale routes of a retention the BGP engine ended and ends its restart cycle."; }
+    revision 2026-12-29 { description "request bgp rib source readvertise, a hidden command, sends the routes of one connection and family again when their long-lived period starts. request bgp rib purge-stale takes an optional stale level after the family, so a purge can leave the routes below that level. The hidden source purge-stale command takes if-held, which accepts a connection the RIB no longer holds. request bgp rib purge-retained, a hidden command, purges the stale routes of a retention the BGP engine ended and ends its restart cycle."; }
     revision 2026-12-28 { description "Add optional rest-of-line instance leaf to drain-replay for instance-scoped drain."; }
     revision 2026-12-21 { description "Rename the router leaf of request bgp rib withdraw router to router-prefix, so the protocol typed first is read as the protocol."; }
     revision 2026-12-19 { description "The hidden source mark-stale command carries the remaining duration of each long-lived family timer. request bgp rib query-retained, a hidden command, counts the stale routes retained for the peer at one address. The peer of request bgp rib inject, withdraw peer, mark-stale, purge-stale, attach-community and delete-with-community can carry the interface zone of an IPv6 link-local address. The typedef replay-peer-address is renamed scoped-peer-address, as commands other than replay use it."; }
@@ -251,8 +251,8 @@ every peer. A family typed after its keyword, as family ipv4/unicast, limits the
 that family. A route that export policy withdrew earlier is offered again, and is sent if
 policy now permits it. The answer lists a family under postponed, with the reason and what
 ends the wait, when its End-of-RIB is not sent yet on the session (RFC 7313 Section 4), when
-a route election has not decided one of its routes, or while clear bgp rib out-excluding-owner
-sends it. When the refresh of a family fails, the other peers and families are served, and
+the routes sent at the start of the session are not all recorded yet, when a route election
+has not decided one of its routes, or while clear bgp rib out-excluding-owner sends it. When the refresh of a family fails, the other peers and families are served, and
 the command then answers an error that names the peer, the family and the reason.";
                     ze:help "Re-advertise all routes to a peer.";
 
@@ -605,6 +605,25 @@ community, as long-lived graceful restart does for NO_LLGR.";
 
                         uses physical-source;
                         uses source-family-community;
+                    }
+
+                    container readvertise {
+                        config false;
+                        ze:command "ze-bgp:rib-source-readvertise";
+                        ze:task-support forbidden;
+                        description "Sends the routes of one connection and family again, once, to each
+neighbor whose routes bgp-rib does not choose. bgp-gr asks for it when the
+long-lived period starts (RFC 9494 Section 4.2).";
+                        ze:help "Send the marked routes of one connection again.";
+
+                        uses physical-source;
+                        leaf family {
+                            type zt:address-family;
+                            ze:keyword-only;
+                            mandatory true;
+                            description "The family whose routes are sent again.";
+                            ze:help "Address family, such as ipv4/unicast";
+                        }
                     }
                 }
 

@@ -5,9 +5,11 @@
 package rib
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"slices"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -161,17 +163,139 @@ func nextRefresh(destination *selectedDestination) int {
 	})
 }
 
+// selectedRefreshWait is what the worker knows of a refresh that it postponed. It goes
+// when that refresh captures its keys.
+type selectedRefreshWait struct {
+	// begun is true once the neighbor was sent the BoRR. It is sent no second one.
+	begun bool
+	// until ends the wait of a begun refresh for the sent event of the End-of-RIB.
+	until time.Time
+}
+
+// noteAttached records that the RIB joined the Session of peer while it ran, so the
+// sent event of its End-of-RIB can have passed before. Caller MUST NOT hold d.mu.
+func (d *selectedDispatch) noteAttached(peer netip.Addr, session uint64) {
+	if d == nil {
+		return // No ordinary destination, so no refresh of this worker.
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if destination := d.destinations[selectedDestinationID{peer: peer, session: session}]; destination != nil {
+		destination.attached = true
+	}
+}
+
+// startingLocked answers whether the End-of-RIB can have left so lately that its sent
+// event is still on its way: before the readiness report, which the End-of-RIB follows,
+// and for a time after it. Caller MUST hold the dispatch mutex.
+func startingLocked(destination *selectedDestination, now time.Time) bool {
+	if destination.attached {
+		return false
+	}
+	if !destination.ready {
+		return true
+	}
+	return now.Before(destination.readyAt.Add(postponedRefreshProbeDelay))
+}
+
+// noteBegin follows an accepted Begin of fam. It makes the refresh wait for the sent
+// event of the End-of-RIB (sentEventOwed) at the start of a Session, and after a BoRR
+// that was refused, because the End-of-RIB has then just left. At any other time an
+// event that did not come yet never comes, so the refresh goes on at once. A neighbor
+// that gets no markers removes nothing at the end, so its refresh goes on too.
+// Caller MUST NOT hold d.mu.
+func (d *selectedDispatch) noteBegin(destination *selectedDestination, fam family.Family, outcome rpc.SelectedRefreshOutcome) {
+	if outcome != rpc.SelectedRefreshWritten {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.endOfRIBApplied == nil {
+		return
+	}
+	now := time.Now()
+	if _, refused := destination.refreshWaits[fam]; !refused {
+		if !startingLocked(destination, now) {
+			return
+		}
+	}
+	if destination.refreshWaits == nil {
+		destination.refreshWaits = make(map[family.Family]selectedRefreshWait)
+	}
+	destination.refreshWaits[fam] = selectedRefreshWait{begun: true, until: now.Add(postponedRefreshProbeDelay)}
+}
+
+// refreshBegun answers whether the neighbor has the BoRR of a postponed refresh of fam.
+// Caller MUST NOT hold d.mu.
+func (d *selectedDispatch) refreshBegun(destination *selectedDestination, fam family.Family) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return destination.refreshWaits[fam].begun
+}
+
+// sentEventOwed answers whether a refresh of fam that has begun still waits for the sent
+// event of the End-of-RIB. The reactor writes the configured and direct routes, and the
+// RIB learns of each from its sent event. Those events are applied in the order of the
+// writes, beside this worker. So before the event of the End-of-RIB the RIB can miss a
+// route that left ahead of the BoRR, and the neighbor would remove it at the EoRR.
+//
+// The wait has an end, because an End-of-RIB can publish no event (a raw packet) or
+// never leave (manual-eor without graceful restart). By then the events of the routes
+// that left ahead of the BoRR have had postponedRefreshProbeDelay to be applied.
+// Caller MUST NOT hold d.mu, because endOfRIBApplied takes peerMu.
+func (d *selectedDispatch) sentEventOwed(destination *selectedDestination, fam family.Family) bool {
+	d.mu.Lock()
+	wait := destination.refreshWaits[fam]
+	applied := d.endOfRIBApplied
+	d.mu.Unlock()
+	if !wait.begun {
+		return false
+	}
+	if !time.Now().Before(wait.until) {
+		return false
+	}
+	return !applied(destination.owner, destination.session, fam)
+}
+
+// barrierKeys joins destination for a caller that asked for a write of some keys
+// (requestPrefixRefreshTarget). It does not wait for a postponed refresh, which that
+// caller did not ask for: the reactor holds direct withdrawals until this returns. A
+// retired destination is an error, as in barrierDestinations.
+func (d *selectedDispatch) barrierKeys(ctx context.Context, destination *selectedDestination) error {
+	refused, err := d.awaitDestinations(ctx, []*selectedDestination{destination}, d.eventsSettledLocked)
+	for _, refusal := range refused {
+		err = errors.Join(err, refusal.err)
+	}
+	return err
+}
+
+// failsOutput answers whether failure, the failure of a destination, says that output
+// cannot leave. It is false for nil and for the reason why a postponed refresh waits
+// (postponeRefreshLocked), because that refresh holds back no route. What an operator is
+// told is another question: faultLocked reports an End-of-RIB that has not left.
+func failsOutput(failure error) bool {
+	if failure == nil {
+		return false
+	}
+	if errors.Is(failure, errRefreshEventsPending) {
+		return false
+	}
+	return !errors.Is(failure, rpc.ErrEndOfRIBNotSent)
+}
+
 // postponeRefreshLocked puts a refresh back in its queue, and answers whether it did. It
-// does so for a BoRR that the engine refused because the End-of-RIB has not left. Such a
-// refresh has sent nothing and captured no key, so it holds back no route: the worker
-// goes on with the ordinary batches.
+// does so for a BoRR that the engine refused because the End-of-RIB has not left, and for
+// a refresh whose BoRR left and that waits for the sent event of the End-of-RIB
+// (sentEventOwed). Neither has sent a route or captured a key, so it holds back no route:
+// the worker goes on with the ordinary batches.
 //
 // Before the readiness report the refresh waits for it. The End-of-RIB waits for the
-// report too, so a report that waited for this refresh would never come. Every other
-// refresh stays in front of the report. After the report the End-of-RIB can still be
-// missing for long, when an operator or a process sends it (manual-eor) or another fence
-// owner still replays. The worker then asks for the BoRR again each second, and
-// refreshRefusal says meanwhile why the refresh waits.
+// report too, so a report that waited for this refresh would come late or never. Every
+// other refresh stays in front of the report. After the report the End-of-RIB can still
+// be missing for long, when an operator or a process sends it (manual-eor) or another
+// fence owner still replays. The worker then tries again each second, and refreshRefusal
+// says meanwhile why the refresh waits. The sent event does not wake the worker: the
+// answer follows it within that second.
 //
 // RFC 7313 Section 4: "For a BGP speaker that supports the BGP Graceful Restart, it MUST NOT send a BoRR for an <AFI, SAFI> to a neighbor before it sends the EoR for the <AFI, SAFI> to the neighbor."
 // Caller MUST hold d.mu.
@@ -179,7 +303,14 @@ func (d *selectedDispatch) postponeRefreshLocked(destination *selectedDestinatio
 	if refresh.phase != selectedRefreshBegin {
 		return false
 	}
-	if !errors.Is(refusal, rpc.ErrEndOfRIBNotSent) {
+	switch {
+	case errors.Is(refusal, errRefreshEventsPending):
+	case errors.Is(refusal, rpc.ErrEndOfRIBNotSent):
+		if destination.refreshWaits == nil {
+			destination.refreshWaits = make(map[family.Family]selectedRefreshWait)
+		}
+		destination.refreshWaits[refresh.family] = selectedRefreshWait{}
+	default: // Any other failure keeps the refresh active, and the worker tries its step again.
 		return false
 	}
 	if destination.ready {

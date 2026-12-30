@@ -328,6 +328,16 @@ no restart window. The maximum is the largest RFC 4724 Restart Time (4095)
 followed by the largest RFC 9494 Long-Lived Stale Time (16777215). A digest and
 a length of zero name no file.
 
+BGP gives a route table the longest time a neighbor in it can keep the routes of
+Ze: the largest sum of the Restart Time and the Long-Lived Stale Time that Ze
+advertises to one peer for one family. A family that only the long-lived
+capability lists counts with a Restart Time of zero, so a peer with `long-lived`
+alone opens a window too. The times of two peers or of two families are never
+added together.
+<!-- source: internal/component/bgp/grmarker/grmarker.go -- RestartWindow -->
+<!-- source: internal/component/bgp/config/register.go -- grRestartTables -->
+<!-- test: internal/component/bgp/grmarker/rfc4724_grmarker_test.go TestRestartWindowCountsLongLivedStaleTime -->
+
 The record says two separate things. A running record says that BGP ran with
 graceful restart on this database, and nothing else: it has no window and names
 no routes, so it can grant nothing. A planned or restored one says that too, and
@@ -362,10 +372,18 @@ before (`RestartGrant.RanBefore`). The store treats the routes as opaque bytes.
 | Of another version | No, and it is logged | None |
 
 BGP gives it the routes it won in every route table and that the forwarding
-planes hold when the restart is accepted. It gives none when the running
-configuration keeps no route in a forwarding plane (`fib kernel flush-on-stop
-true`, or no `fib` block). It also gives none, and reports
-`doctor-bgp-gr-marker`, when the planes cannot say what they hold or when the
+planes hold when the restart is accepted. It gives none when no FIB writer that runs
+keeps its routes: with `fib kernel flush-on-stop
+true`, with a FIB writer that keeps nothing, and when no FIB writer runs, as for BGP
+alone with no `fib` block. A writer that Ze loaded itself, for static routes, OSPF or
+IS-IS, counts as a written one. The plugin server says which writers run
+(`registry.LoadedPlugins`), because a reload can keep another one than a start on the
+same configuration loads. It gives none either while its route selection after
+the restart before still runs in some network instance (`SelectsAfterRestart`): the
+routes that restart kept or lost are not selected yet, so a record would hide them.
+BGP also gives none, and reports
+`doctor-bgp-gr-marker`, when nobody can say which writers run, when the planes cannot
+say what they hold or when the
 boot of the kernel cannot be read. The file is big-endian:
 
 | Field | Size in bytes |
@@ -382,7 +400,7 @@ an unknown value or has bytes left over, and reports it. It drops a record of
 another kernel boot, because a boot empties the kernel's tables. After the record
 is accepted and the stop begins, BGP can no longer change the Loc-RIB, so the
 sessions that close withdraw none of these routes.
-<!-- source: internal/component/bgp/retainedroutes/record.go -- Record, selectedRoutes, nextTables -->
+<!-- source: internal/component/bgp/retainedroutes/record.go -- Record, runningFIBWriters, selectedRoutes, nextTables -->
 <!-- source: internal/component/bgp/retainedroutes/codec.go -- encodeRecord, appendPath, decodeRecord -->
 <!-- source: internal/component/bgp/reactor/restart_start.go -- keepRoutesForRestart -->
 <!-- test: internal/component/bgp/retainedroutes/codec_test.go TestRetainedRoutesCodecAndBootIdentity -->

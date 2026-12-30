@@ -920,7 +920,7 @@ module ze-plugin-engine {
                 type boolean;
                 default false;
                 ze:help "Report when initial replay has completed";
-                description "The plugin reports the captured peer session token after its initial routes are out. This declaration grants no peer attachment or send permission. End-of-RIB waits for no report.";
+                description "The plugin reports the captured peer session token after its initial routes are out. This declaration grants no peer attachment or send permission. On its own it holds nothing back: Ze waits for the report only when the plugin also declares fences-live-forwards.";
             }
             leaf fences-live-forwards {
                 type boolean;
@@ -929,7 +929,7 @@ module ze-plugin-engine {
                     error-message "fences-live-forwards requires signals-session-ready true";
                 }
                 ze:help "Hold live forwards behind initial replay";
-                description "Opt into the existing per-session replay fence. The plugin must also declare signals-session-ready and report that captured session after its initial replay. No timer releases this fence, and the declaration grants no peer permission.";
+                description "Opt into the existing per-session replay fence: Ze holds the live forwards to the peer and its automatic End-of-RIB until the report. The plugin must also declare signals-session-ready and report that captured session after its initial replay. Ze stops waiting when no first route was written or decided against for 150 seconds, or when the process exits or is detached from the peer. The declaration grants no peer permission.";
             }
             leaf event-settlement {
                 type boolean;
@@ -1954,6 +1954,12 @@ module ze-plugin-engine {
                 default false;
                 ze:help "Whether this answer came from a settlement-register probe";
                 description "True when status, cancel, or ack answered from the fixed per-session settlement register without candidate wire bytes.";
+            }
+            leaf left-to-election {
+                type boolean;
+                default false;
+                ze:help "Whether an election decides the route instead";
+                description "True on a canceled transaction whose offer carried replay-leave-to-election: nothing was written, an election decides what the destination gets for the route, and the caller does not offer it again.";
             }
         }
         list admissions {

@@ -200,7 +200,7 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 
 			source := f.source.Settings().Address.String()
 			// GR retains and marks the physical source that sent these routes,
-			// then readvertises to all other owners. Keep this identity across
+			// then readvertises them to every other client. Keep this identity across
 			// the reconnect so EOR cannot purge its successor's refreshed route.
 			originalOwner := strconv.FormatUint(f.source.sourceOwner, 10)
 			originalConnection := strconv.FormatUint(f.source.currentSession().connectionID, 10)
@@ -212,7 +212,7 @@ func TestLLGREORWriterKeepsRefreshedRoute(t *testing.T) {
 			sourceCommand("request bgp rib source retain-routes", "on-down", "families", "ipv4/unicast")
 			sourceCommand("request bgp rib source mark-stale", "restart-time", "0", "stale-level", "2", "family", "ipv4/unicast")
 			sourceCommand("request bgp rib source attach-community", "family", "ipv4/unicast", "community", "ffff0006")
-			grCommand("clear bgp rib out-excluding-owner", "owner", originalOwner, "family", "ipv4/unicast")
+			sourceCommand("request bgp rib source readvertise", "family", "ipv4/unicast")
 			drainSent()
 			require.Len(t, ownershipRailRead(t, f.conn.written(), f.destination.sendCtx.Load()), 4)
 			// LLGR replay must preserve, not manufacture, logical writer receipts.

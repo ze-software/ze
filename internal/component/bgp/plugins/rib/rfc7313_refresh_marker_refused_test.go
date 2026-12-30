@@ -105,6 +105,43 @@ func TestOwnerExcludedResendSaysWhatFailedMarkerLeft(t *testing.T) {
 	}
 }
 
+// TestOwnerExcludedResendFailsBeforeSentEvent runs `clear bgp rib out-excluding-owner`
+// while the sent event of the End-of-RIB to a peer is not applied. That event never comes.
+//
+// VALIDATES: the command fails at once, sends that peer nothing and keeps nothing. The
+// error says that the routes are not recorded yet and names `clear bgp rib out` for the
+// peer and the family. That command ends the wait, and the first one then succeeds.
+// PREVENTS: a BoRR and an EoRR around an incomplete table, on which the peer removes a
+// route that Ze sent it, and a repair that never repairs.
+// Break: in openExcludedRefresh, drop the awaitsSentEvent test.
+func TestOwnerExcludedResendFailsBeforeSentEvent(t *testing.T) {
+	e := postponedRefreshRIB(t)
+	e.endOfRIB[postponedTestOwner] = true
+	negotiateRefresh(e, routeRefreshEnhanced)
+	resend := func() error {
+		_, _, err := e.rib.handleCommand(ownerExcludedResendCommand, "*", []string{"owner", "701", "family", "ipv4/unicast"})
+		return err
+	}
+	err := resend()
+	require.ErrorContains(t, err, errRefreshEventsPending.Error())
+	require.ErrorContains(t, err, "nothing of this family was sent to this peer")
+	require.ErrorContains(t, err, "ze clear bgp rib out "+postponedTestPeer+" family ipv4/unicast")
+	require.NotContains(t, err.Error(), "the bracket was left open")
+	require.Equal(t, 1, e.asked, "only the BoRR of the other peer was asked for")
+	require.Empty(t, e.wire[postponedTestOwner])
+	require.Empty(t, e.rib.postponed.kept)
+
+	status, _, err := e.rib.handleCommand("clear bgp rib out", "*", []string{postponedTestPeer, "family", "ipv4/unicast"})
+	require.NoError(t, err)
+	require.Equal(t, statusDone, status)
+	e.after(postponedRefreshProbeDelay)
+	e.after(postponedRefreshRetryDelay)
+	repaired := []string{peerMarkerBoRR, peerMarkerBoRR, "route", peerMarkerEoRR}
+	require.Equal(t, repaired, e.wire[postponedTestOwner])
+	require.NoError(t, resend())
+	require.Equal(t, append(repaired, peerMarkerBoRR, "route", peerMarkerEoRR), e.wire[postponedTestOwner])
+}
+
 // TestRefreshStartsAgainAfterBoRRWithoutAnswer keeps a refresh for a route that an
 // election owes. Then `clear bgp rib out-excluding-owner` sends a BoRR, and the
 // answer to it is lost.

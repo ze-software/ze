@@ -16,7 +16,7 @@ Owns the `bgp-gr` plugin: RFC 4724 Graceful Restart (capability code 64) and RFC
 | `docs/architecture/route-selection.md` | Stale-route depreference rules (`LLGR_STALE`) during best-path selection |
 | `docs/architecture/plugin/plugin-relationships.md` | `bgp-gr/retention` bus ordering and reverse-dependency peer-state delivery |
 | `docs/architecture/plugin/rib-storage-design.md` | Retained-source commands and validation cleanup between `bgp-gr`, `bgp-rib`, and `bgp-adj-rib-in` |
-| `docs/architecture/doctor-and-health-checks.md` | Config and runtime doctor checks (`bgp-gr-capability`, `bgp-gr-runtime`) |
+| `docs/architecture/doctor-and-health-checks.md` | Config and runtime doctor checks (`bgp-gr-capability`, `bgp-gr-forwarding-state-always`, `bgp-gr-runtime`) |
 | `docs/architecture/bgp/README.md` | BGP engine architecture and plugin boundary overview |
 | `standards/rfc/short/rfc4724.md` | Graceful Restart Mechanism for BGP requirements |
 | `standards/rfc/short/rfc9494.md` | Long-Lived Graceful Restart (LLGR) requirements |

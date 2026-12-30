@@ -612,6 +612,10 @@ func matchOwnerExcludedDecl(t *testing.T, decl command.CommandFailure, rendered 
 	if decl.Message == "The owner-excluded route replay failed for <count> destinations (<family>)" {
 		return sub[1] != "1" && len(whyLines) >= 2 && strings.Contains(rendered.Why(), "no EoRR")
 	}
+	// Several failed families of one live destination: repair that one alone.
+	if decl.Message == "The owner-excluded route replay failed for 1 destination (all families)" {
+		return rendered.Problem() == decl.Message && len(whyLines) >= 2 && strings.Contains(rendered.Why(), "no EoRR")
+	}
 	_, causeTag, hasTag := strings.Cut(decl.Message, "): ")
 	if !hasTag {
 		return false
@@ -1707,6 +1711,20 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				assert.Contains(t, rendered.Problem(), "2 destinations")
 				assert.Contains(t, rendered.Problem(), "all families")
 				assert.Equal(t, "ze clear bgp rib out-excluding-owner owner 701", rendered.Fix())
+				return cmdErr
+			}},
+			{name: "g4_two_families_of_one_live", run: func(t *testing.T) error {
+				r := newAuxFixture(t, 702)
+				resendRow(t, r, 702, 0, 0, "2001:db8:1::/48", 1799)
+				r.updateHook = func(string, map[string]any) {}
+				r.updateRefuseHook = func(in rpc.UpdateRouteInput) error {
+					if in.PeerMarker == "" {
+						return errors.New("write refused")
+					}
+					return nil
+				}
+				st, _, cmdErr := r.handleCommand(ownerExcludedResendCommand, "*", []string{"owner", "701"})
+				require.Equal(t, statusError, st)
 				return cmdErr
 			}},
 		}

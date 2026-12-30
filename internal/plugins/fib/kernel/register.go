@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/health"
 	"github.com/ze-software/ze/internal/core/metrics"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
@@ -129,15 +130,16 @@ func parseFIBConfig(sections []sdk.ConfigSection) (fibConfig, error) {
 }
 
 // preservesForwardingState answers whether the routes this plugin installs are
-// still in the kernel after ze stops, which is what RFC 4724's Forwarding
-// State bit reports to a peer (registry.ForwardingStatePreserved,
-// internal/component/plugin/registry/registry.go).
+// still in the kernel after ze stops. RFC 4724's Forwarding State bit reports that
+// to a peer, unless another writer that runs loses the same family
+// (registry.PreservedFamilies,
+// internal/component/plugin/registry/forwarding_held.go).
 //
-// Two facts decide it and both are configuration. The operator must have
-// written a `fib { kernel { } }` block, because a plugin that was never
-// configured installs no route to preserve. And flush-on-stop must be off,
-// because the plugin removes every route it installed as it stops when that
-// leaf is true (f.run, fibkernel.go). The default keeps them, and
+// It is asked only when this plugin runs, so one setting decides:
+// flush-on-stop must be off, because the plugin removes every route it installed
+// as it stops when that leaf is true (f.run, fibkernel.go). With no
+// `fib { kernel { } }` block the engine loaded the plugin itself, for a route
+// producer, and it runs on its defaults. The default keeps the routes, and
 // ze-fib-conf.yang says so: "The default false keeps those routes in the
 // kernel after shutdown, which supports graceful restart."
 //
@@ -153,11 +155,7 @@ func parseFIBConfig(sections []sdk.ConfigSection) (fibConfig, error) {
 // the daemon never reaches a state where this prediction matters, and false
 // is the answer that claims nothing.
 func preservesForwardingState(tree map[string]any) bool {
-	section := configvalue.Section(configRoot, tree)
-	if section == nil {
-		return false
-	}
-	raw, present := section["flush-on-stop"]
+	raw, present := configvalue.Section(configRoot, tree)["flush-on-stop"]
 	if !present {
 		return true
 	}
@@ -167,6 +165,13 @@ func preservesForwardingState(tree map[string]any) bool {
 	}
 	return !flush
 }
+
+// preservedFamilies are the families whose routes stay in the kernel over a
+// restart of ze and that heldForwardingState can answer for. It lists a route by
+// table and prefix, which names a unicast route alone. FlowSpec is programmed by
+// another plugin, which drops its rules at every start, and ze programs no
+// forwarding state for a VPN or EVPN route.
+var preservedFamilies = []family.Family{family.IPv4Unicast, family.IPv6Unicast}
 
 func init() {
 	// This plugin raises the fib-* warning codes (fibkernel.go); the FIB
@@ -279,6 +284,7 @@ func init() {
 		DataPlane:                kernelPlaneName,
 		HostSideDataPlane:        true,
 		PreservesForwardingState: preservesForwardingState,
+		ForwardingStateFamilies:  preservedFamilies,
 		HoldsForwardingState:     heldForwardingState,
 		InProcessConfigVerifier:  verifyFIBConfig,
 		Sends:                    fibKernelSends(),

@@ -668,7 +668,7 @@ suppression counts as a completed batch because its old output was retired.
 | `ze_rib_selected_destinations` | gauge | `network_instance` | Admitted destination Sessions |
 | `ze_rib_selected_pending_keys` | gauge | `network_instance` | Pending reconciliation keys across current destinations |
 | `ze_rib_selected_inflight_keys` | gauge | `network_instance` | Keys in final-writer batches currently in flight |
-| `ze_rib_selected_failed_destinations` | gauge | `network_instance` | Current destinations with an unresolved output failure |
+| `ze_rib_selected_failed_destinations` | gauge | `network_instance` | Current destinations with an unresolved output failure. A route refresh that waits a few seconds at the start of a session is not counted |
 | `ze_rib_selected_batches_total` | counter | `outcome`, `network_instance` | Batches by `outcome`: `completed` or `failed` |
 
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- SetMetricsRegistry -->

@@ -98,6 +98,7 @@ func TestBGPPluginCodesRegistered(t *testing.T) {
 		"doctor-bgp-gr-capability",
 		"doctor-bgp-llgr-egress-unloaded",
 		"doctor-bgp-gr-capability-decode",
+		"doctor-bgp-gr-forwarding-state-always",
 
 		// Healthcheck and watchdog (AC-51..AC-57).
 		"doctor-bgp-healthcheck-down",

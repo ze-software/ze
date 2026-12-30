@@ -14,11 +14,11 @@
     "rid": "RFC9494-3.1-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_test.go::TestRFC9494_FlagsReservedBitsZeroOnSend",
-    "unit-sha": "588220dcfe8fd7a8",
-    "claim-sha": "957567bf2541feb1",
+    "unit-sha": "e76af4898f5f7298",
+    "claim-sha": "0e4c792875026136",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_llgr.go::parseLLGRCapValueWithOmissionsInInstance",
-    "producer-sha": "fc512cbe982b76ff",
-    "break": "line 273: \"0x80,\" -\u003e \"0x81,\""
+    "producer-sha": "1f3c93d7e65d4255",
+    "break": "line 278: \"forwardStateFlags(always, entry.Key),\" -\u003e \"forwardStateFlags(always, entry.Key)|0x01,\""
   }
 ]

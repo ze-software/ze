@@ -129,6 +129,7 @@ runtime check reports no other fault of that configuration.
 | Check | Plugin | Reports | Severity | Code |
 |-------|--------|---------|----------|------|
 | `bgp-gr-capability` | `bgp-gr` | each graceful restart timer Ze clamps or cannot use and, without the daemon, each family Ze omits from capability 64 or 71: unknown, not storable, or over the maximum number of families | warning | `doctor-bgp-gr-capability` |
+| `bgp-gr-forwarding-state-always` | `bgp-gr` | each peer and family under `forwarding-state-always` whose routes a FIB writer of this configuration programs, also when Ze adds that writer itself. The writer declares its families in `ForwardingStateFamilies`: `fib-kernel` and `fib-vpp` declare IPv4 and IPv6 unicast, and labeled unicast counts as unicast (`ribevents.LocRIBTarget`). Silent when `rib fib-withhold` holds `bgp`. It has no runtime counterpart, so the daemon reports it too. The message gives the three remedies, and the fix is `ze show diagnostic` of the code | warning | `doctor-bgp-gr-forwarding-state-always` <!-- source: internal/component/bgp/plugins/gr/doctor_forwarding_always.go -- checkForwardingAlways, judgeForwardingAlways --> <!-- test: internal/component/bgp/plugins/gr/doctor_forwarding_always_test.go TestDoctorForwardingStateAlwaysOnForwardingRouter, TestDoctorForwardingStateAlwaysFollowsTheForwardingTable --> |
 | `bgp-rib-family-storage` | `bgp-rib` | each family a peer's session carries, the group's families included, that has no NLRI splitter, so its routes would not be stored. A family this process does not know is not reported, because a plugin can register it when it starts | warning | `doctor-bgp-family-unstorable` |
 | `bgp-bmp-receiver-listen` | `bgp-bmp` | each `environment bmp server` address that cannot be bound, with the refusal the kernel gave | warning when the address is already in use, because a running Ze may hold it; error for every other refusal | `doctor-bmp-receiver-not-listening` |
 <!-- source: internal/component/bgp/plugins/rib/doctor_config.go -- familyConfigDoctorCheck, checkConfiguredFamilies -->
@@ -1359,15 +1360,19 @@ programs kernel labels is the one that carries the requirement. The answer
 | A producer that the setting of another feature loads, such as the IGP of `bgp ls-export`, and nothing else | no |
 | The same as the second row with `backend vpp` | no, the engine loads `fib-vpp` |
 | Another FIB writer chosen, such as `fib { p4 { } }` | no |
+| No `fib` block, and a bus endpoint or a `--plugin` that runs a foreign program under the name of a FIB plugin | no, the engine loads no writer |
 | A labeled BGP family, with no FIB writer and no such plugin | no, nothing writes routes |
 
 The second row comes from `registry.JudgeDataPlaneWriter`, the judgement boot and
 reload make (`docs/architecture/plugin/plugin-system.md`), and the next two from
 `registry.HeldNeedProducers`. So an `ldp { }` block
-with no `fib { }` block is refused on a kernel with no MPLS. The predicates read
-the config only: a plugin given with `--plugin` on the command line is not in
-their answer.
-<!-- source: internal/component/kernelcap/predicate.go -- kernelFIBLoads, pluginsThatWillRun -->
+with no `fib { }` block is refused on a kernel with no MPLS. A plugin given with
+`--plugin` counts as a written one, because boot loads it: `--plugin ze.fib-kernel`
+beside a labeled BGP family is refused on that kernel, and `ldp { }` with
+`--plugin ze.fib-dummy` is not. A command that runs offline, such as
+`ze config validate`, counts only the `--plugin` of its own command line.
+<!-- source: internal/component/kernelcap/predicate.go -- kernelFIBLoads -->
+<!-- source: internal/component/config/fib_writers.go -- FIBWritersThatWillRun, PluginsThatWillRun -->
 <!-- source: internal/component/plugin/registry/dataplane_writer.go -- JudgeDataPlaneWriter -->
 <!-- source: internal/component/plugin/registry/dataplane_writer.go -- HeldNeedProducers -->
 <!-- test: internal/component/doctor/capability_test.go TestKernelPredicatesFollowTheLoadedFIBWriter -->
@@ -2813,7 +2818,7 @@ remains owned by that original resource until its recovery is confirmed.
 | `plugin-fatal-stop` | pre-config | `doctor-plugin-stop-cleanup-late` (warning) | each `stop-cleanup-late` entry of the last-stop record: the stop went on before that plugin finished its cleanup, so state it installs may remain | `journalctl -u ze --until <time> \| grep <plugin>` |
 | `plugin-autoload` | post-config | `doctor-plugin-autoload-unresolved` (error) | the config's auto-load set that `registry.ResolveDependencies` refuses, with the boot refusal's text | the fix the refusal names |
 | `plugin-setup` | pre-config | `doctor-plugin-setup-failed` (error for hard, warning for soft) | each `registry.SetupResults` failure, with the recorded reason | the remedy after the reason's last `; `, else `ze show plugin list` |
-| `plugin-dataplane-writer` | post-config | `doctor-plugin-no-dataplane-writer` (error) | the plugins the config runs (its auto-load set, less any name a plugin block declares, its compiled-in plugin blocks, and the producers that own the block of a held need; a foreign `external { run }` program is none of them) hold a `NeedsDataPlane` producer, no `ProgramsFIB` plugin is selected or configured, and `registry.JudgeDataPlaneWriter` refuses the data plane the config selects: the boot and reload refusal of `appendDataPlaneWriterWithReason` / `judgeReloadWriters`, in its words | the fix the refusal names |
+| `plugin-dataplane-writer` | post-config | `doctor-plugin-no-dataplane-writer` (error) | the plugins the config runs (its auto-load set, less any name a plugin block declares, its compiled-in plugin blocks, and the producers that own the block of a held need; a foreign `external { run }` program is none of them) hold a `NeedsDataPlane` producer, no `ProgramsFIB` plugin is selected or configured, and `registry.JudgeDataPlaneWriter` refuses the data plane the config selects, or `ConfigDataPlane` could not read it: the boot and reload refusal of `appendDataPlaneWriterWithReason` / `judgeReloadWriters`, in its words | the fix the refusal names |
 | `fib-dummy-holds-routes` | post-config | `doctor-fib-dummy-holds-routes` (warning when any `NeedsDataPlane` producer is selected, naming each; info otherwise; silent without `fib dummy`) | `fib dummy` holds selected system RIB routes in memory and writes them to no forwarding table (named-table static routes, policy routing, IPsec tunnel-source guards, and interface addresses are outside the system RIB and untouched) | `delete fib dummy` |
 | `recent-events` | runtime | `doctor-fib-dummy-invalid-change` (warning event, raised once for each reason via `RaiseIssue`) | `fib-dummy` received a `(system-rib, best-change)` entry carrying an invalid prefix or no route table, counted it in `invalid-changes`, and held it nowhere | `ze show fib dummy \| counters` |
 | `plugin-removal-recovery` | runtime | `doctor-plugin-removal-unrecovered` (error) | each `pluginRemoval` whose restore after a refused reload failed (`recoveryErr`), with plugin and cause | `ze request reload`, which retries the restore first |

@@ -230,9 +230,9 @@ func (d *selectedDispatch) settledLocked(destination *selectedDestination) bool 
 }
 
 // eventsSettledLocked is settledLocked for a caller that asked for no refresh. A
-// refresh that waits for the End-of-RIB (postponeRefreshLocked) does not count: with
-// manual-eor it can wait for ever, and its refusal is then the failure of the
-// destination. A write that failed beside it keeps its key pending.
+// refresh that waits for the End-of-RIB or its sent event (postponeRefreshLocked) does
+// not count: with manual-eor it can wait for ever, and its refusal is then the failure
+// of the destination. A write that failed beside it keeps its key pending.
 func (d *selectedDispatch) eventsSettledLocked(destination *selectedDestination) bool {
 	if destination.failure != nil {
 		if destination.refreshRefusal == nil {
@@ -257,9 +257,9 @@ func (d *selectedDispatch) eventsSettledLocked(destination *selectedDestination)
 // readiness report, which carries no route: the engine refuses that report for
 // a Session that is tearing down, and no source cleanup may wait for it.
 //
-// It leaves out a refresh that has not begun too. It has sent nothing and captured no
-// route. It reads the selection once its BoRR is accepted, so it holds no route of a
-// source that was removed before. With manual-eor that can take for ever.
+// It leaves out a refresh that captured no route yet too. At most its BoRR has left. It
+// reads the selection when it goes on, so it holds no route of a source that was
+// removed before. With manual-eor that can take for ever.
 func (d *selectedDispatch) outputSettledLocked(destination *selectedDestination) bool {
 	if refresh := destination.refreshActive; refresh != nil {
 		if refresh.phase != selectedRefreshBegin {
@@ -282,7 +282,8 @@ func (d *selectedDispatch) outputSettledLocked(destination *selectedDestination)
 }
 
 // errSelectedOutputConverging reports that every unsettled destination is
-// still healthy and actively flushing its queued or in-flight selected output.
+// still healthy and actively flushing its queued or in-flight selected output. One
+// whose refresh waits (postponeRefreshLocked) is healthy too.
 // Callers MUST still keep source leases alive, while avoiding spurious fault
 // reports during normal convergence.
 var errSelectedOutputConverging = errors.New("selected output has not settled")
@@ -346,9 +347,9 @@ func (d *selectedDispatch) sourceReleaseReady(active []*selectedDestination) err
 		}
 		if !d.outputSettledLocked(destination) {
 			cause := destination.failure
-			if cause != nil {
+			if failsOutput(cause) {
 				allConverging = false
-			} else {
+			} else { // A refresh that waits holds back none of this output.
 				cause = errors.New("selected output is queued or in flight")
 			}
 			pending = append(pending, selectedUnsettled{id: id, cause: cause})

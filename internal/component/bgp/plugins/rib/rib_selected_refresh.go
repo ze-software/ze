@@ -13,6 +13,10 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// errNoSelectedDestination refuses a refresh of a Session whose UP event was not
+// applied, or whose worker is gone.
+var errNoSelectedDestination = errors.New("selected refresh names no admitted destination Session; use its current ordinary UP receipt")
+
 type selectedRefreshSender func(context.Context, rpc.SelectRefreshInput) (*rpc.SelectRefreshOutput, error)
 
 type selectedRefreshPhase uint8
@@ -108,7 +112,7 @@ func (d *selectedDispatch) requestRefreshTarget(peer netip.Addr, owner, session 
 	}
 	destination := d.destinations[selectedDestinationID{peer: peer, session: session}]
 	if destination == nil {
-		return nil, errors.New("selected refresh names no admitted destination Session; use its current ordinary UP receipt")
+		return nil, errNoSelectedDestination
 	}
 	if destination.owner != owner {
 		return nil, errors.New("selected refresh owner differs from its captured destination; preserve the original Peer owner")
@@ -168,7 +172,7 @@ func (d *selectedDispatch) requestPrefixRefreshTarget(peer netip.Addr, owner, se
 	}
 	destination := d.destinations[selectedDestinationID{peer: peer, session: session}]
 	if destination == nil {
-		return nil, errors.New("selected refresh names no admitted destination Session; use its current ordinary UP receipt")
+		return nil, errNoSelectedDestination
 	}
 	if destination.owner != owner {
 		return nil, errors.New("selected refresh owner differs from its captured destination; preserve the original Peer owner")
@@ -330,7 +334,9 @@ func (d *selectedDispatch) startRefreshLocked(destination *selectedDestination) 
 // captureRefreshLocked takes the family cut only after Begin's final receipt.
 // The source set is frozen and bounded by that cut, so later source churn
 // cannot turn a held marker into an unbounded history of source identities.
+// A refresh that was postponed waits for nothing more.
 func (d *selectedDispatch) captureRefreshLocked(destination *selectedDestination, refresh *selectedRefreshRun) {
+	delete(destination.refreshWaits, refresh.family)
 	refresh.keys = make(map[advertiseKey]struct{})
 	refresh.sources = make(map[uint64]struct{})
 	keys := make(map[advertiseKey]struct{}, len(d.current))
@@ -364,19 +370,27 @@ func (d *selectedDispatch) captureRefreshLocked(destination *selectedDestination
 // refreshStep runs on the destination's existing worker. No event handler
 // waits here and no new goroutine or per-request timer is created. The worker
 // MUST await Begin and every replay receipt before End; End MUST NOT settle
-// route work that has not received its own final receipt.
+// route work that has not received its own final receipt. At the start of a
+// Session the worker MUST also await the sent event of the End-of-RIB before it
+// reads the configured routes (sentEventOwed).
 func (d *selectedDispatch) refreshStep(destination *selectedDestination, refresh *selectedRefreshRun) error {
 	switch refresh.phase {
 	case selectedRefreshUnspecified:
 		panic("BUG: selected refresh has an unspecified worker phase")
 	case selectedRefreshBegin:
-		outcome, err := d.refreshMarker(destination, refresh, rpc.SelectedRefreshBegin)
-		if err != nil {
-			return err
+		if !d.refreshBegun(destination, refresh.family) {
+			outcome, err := d.refreshMarker(destination, refresh, rpc.SelectedRefreshBegin)
+			if err != nil {
+				return err
+			}
+			if outcome == rpc.SelectedRefreshFamilyNotNegotiated {
+				d.dropUnnegotiatedRefresh(destination, refresh)
+				return destination.ctx.Err()
+			}
+			d.noteBegin(destination, refresh.family, outcome)
 		}
-		if outcome == rpc.SelectedRefreshFamilyNotNegotiated {
-			d.dropUnnegotiatedRefresh(destination, refresh)
-			return destination.ctx.Err()
+		if d.sentEventOwed(destination, refresh.family) {
+			return errRefreshEventsPending
 		}
 		d.mu.Lock()
 		if destination.ctx.Err() == nil {
@@ -689,9 +703,15 @@ func (d *selectedDispatch) withdrawBesideRefresh(destination *selectedDestinatio
 // SENT replay under the existing grants; observing a selected owner's state
 // does not give that observer the selected owner's route or marker authority.
 // The caller preserves the original receiving owner and Session.
+// A request that comes before the UP event of its Session is kept for that event
+// (keepEarlyRefresh), whoever answers it then.
 func (r *RIBManager) queueSelectedRefresh(peer string, owner, session uint64, eligible bool, fam family.Family) {
 	address, err := parsePeerAddr(peer)
+	target := replayDestination{peer: address, owner: owner, session: session}
 	if err == nil && !eligible && !r.currentRefreshSession(address, owner, session, eligible) {
+		if r.keepEarlyRefresh(target, fam) {
+			return
+		}
 		logger().Debug("refresh observation belongs to an ended or unowned Session", "peer", peer, "session", session)
 		return
 	}
@@ -704,6 +724,11 @@ func (r *RIBManager) queueSelectedRefresh(peer string, owner, session uint64, el
 			err = errors.New("ordinary refresh has no deciding dispatcher; restart the configured RIB process")
 		} else {
 			err = r.selectedDispatch.requestRefresh(address, owner, session, fam)
+		}
+	}
+	if errors.Is(err, errNoSelectedDestination) {
+		if r.keepEarlyRefresh(target, fam) {
+			return
 		}
 	}
 	if err != nil {
@@ -744,6 +769,9 @@ func (r *RIBManager) replayLegacyRefresh(peer netip.Addr, owner, session uint64,
 	r.peerMu.RUnlock()
 
 	if _, kept := r.joinPostponedRefresh(target, fam); kept {
+		return
+	}
+	if r.postponeForSentEvent(target, fam) {
 		return
 	}
 	// Every answer but a postponed one is reported where it ended.
@@ -846,6 +874,7 @@ func (r *RIBManager) sendRoutesTransactional(ctx context.Context, target replayD
 
 // rememberRefreshSession stores only the latest live state observation in the
 // existing peer metadata. It grants nothing and keeps no ended-Session ledger.
+// A Session that ends takes the refreshes it was owed with it.
 // Callers MUST invoke it before taking peerMu, on both ordinary state rails.
 func (r *RIBManager) rememberRefreshSession(peer netip.Addr, owner, session uint64, up, ordinary, ribFromDisable bool) {
 	if session == 0 {
@@ -861,7 +890,12 @@ func (r *RIBManager) rememberRefreshSession(peer netip.Addr, owner, session uint
 		}
 		metadata.refreshOwner, metadata.refreshSession, metadata.refreshOrdinary = owner, session, ordinary
 		metadata.ribFromDisable = ribFromDisable
-	} else if metadata != nil && metadata.refreshSession == session {
+		return
+	}
+	// A Session that ended before its UP event has no other state here.
+	ended := replayDestSession{owner: owner, session: session}
+	r.dropPostponedRefreshesLocked(func(destination replayDestSession) bool { return destination == ended })
+	if metadata != nil && metadata.refreshSession == session {
 		metadata.refreshOwner, metadata.refreshSession, metadata.refreshOrdinary = 0, 0, false
 		metadata.ribFromDisable = false
 	}

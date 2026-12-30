@@ -247,7 +247,7 @@ func TestGRReconnectRevokesHeldLLGREntryTail(t *testing.T) {
 	require.GreaterOrEqual(t, time.Duration(remainingNs), minRemaining)
 	require.LessOrEqual(t, time.Duration(remainingNs), maxRemaining)
 	require.Equal(t, []string{"family", "ipv4/unicast"}, tail[1][11:])
-	require.Equal(t, []string{"clear bgp rib out-excluding-owner", "owner", "1346", "family", "ipv4/unicast"}, tail[2])
+	require.Equal(t, []string{"request bgp rib source readvertise", "owner", "1346", "connection", "2346", "family", "ipv4/unicast"}, tail[2])
 	require.Equal(t, []family.Family{family.IPv4Unicast}, gp.state.retainedFamilies(old))
 	grConnectionState(t, gp, fresh, true, rpc.SessionStateDown)
 	require.Equal(t, []family.Family{family.IPv4Unicast}, gp.state.retainedFamilies(fresh))
