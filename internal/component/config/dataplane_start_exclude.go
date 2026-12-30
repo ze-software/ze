@@ -55,7 +55,7 @@ func excludeDataPlaneMismatches(
 		if entries[i].hardRefusal {
 			return nil, nil, nil, originalErr
 		}
-		if leavesOutBootHolder(&entries[i], holders) {
+		if leavesOutBootHolder(tree, &entries[i], holders) {
 			return nil, nil, nil, originalErr
 		}
 	}
@@ -111,13 +111,13 @@ func bootHolders() []bootHolder {
 // of its boot-holding config roots: ze would then start without all of that
 // configuration, which an essential service never does
 // (plan/records/ruling-essential-services-hold-boot.md).
-func leavesOutBootHolder(entry *dataPlaneVerdictEntry, holders []bootHolder) bool {
+func leavesOutBootHolder(tree *Tree, entry *dataPlaneVerdictEntry, holders []bootHolder) bool {
 	for _, holder := range holders {
 		if holder.name != "" && entry.stripPlugin == holder.name {
 			return true
 		}
 		for _, root := range holder.roots {
-			if entryTouchesRoot(entry, root) {
+			if entryTouchesRoot(tree, entry, root) {
 				return true
 			}
 		}
@@ -127,7 +127,7 @@ func leavesOutBootHolder(entry *dataPlaneVerdictEntry, holders []bootHolder) boo
 
 // entryTouchesRoot answers whether any path entry would remove, disable or
 // rewrite lies at or under root.
-func entryTouchesRoot(entry *dataPlaneVerdictEntry, root string) bool {
+func entryTouchesRoot(tree *Tree, entry *dataPlaneVerdictEntry, root string) bool {
 	for _, path := range entry.removeRoots {
 		if pathUnderRoot(path, root) {
 			return true
@@ -139,6 +139,9 @@ func entryTouchesRoot(entry *dataPlaneVerdictEntry, root string) bool {
 		}
 	}
 	for _, path := range entry.disablePaths {
+		if strings.Contains(path, "[*]") && tree != nil && !tree.hasWildcardPath(path) {
+			continue
+		}
 		if pathUnderRoot(path, root) {
 			return true
 		}

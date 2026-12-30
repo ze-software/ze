@@ -97,6 +97,7 @@ var findingMessageFields = []string{
 	"Msg",
 	"PanicValue",
 	"Reason",
+	"Remedy",
 	"Segment",
 	"SourceToken",
 	"Text",

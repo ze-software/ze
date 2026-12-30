@@ -147,7 +147,11 @@ type rootImports struct {
 // composition root imports, blank and named apart. A named import outside the
 // le tree (os, strings) supports the root handler and is no tool.
 func toolImports(src []byte) (rootImports, error) {
-	file, err := parser.ParseFile(token.NewFileSet(), registerPath, src, parser.ImportsOnly)
+	return toolImportsOf(registerPath, src)
+}
+
+func toolImportsOf(filePath string, src []byte) (rootImports, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), filePath, src, parser.ImportsOnly)
 	if err != nil {
 		return rootImports{}, err
 	}
@@ -162,7 +166,7 @@ func toolImports(src []byte) (rootImports, error) {
 		inTree := strings.HasPrefix(path, leTree)
 		if blank && !inTree {
 			var tb textbuf.Buffer
-			return rootImports{}, errors.New(tb.Str(registerPath).Str(" imports ").Str(path).
+			return rootImports{}, errors.New(tb.Str(filePath).Str(" imports ").Str(path).
 				Str(", which is not an le tool package").String())
 		}
 		if !inTree {
@@ -178,6 +182,47 @@ func toolImports(src []byte) (rootImports, error) {
 	slices.Sort(imports.blank)
 	slices.Sort(imports.named)
 	return imports, nil
+}
+
+// readSiblingRegisterImports merges zone-split composition roots (such as
+// register_ze.go) under toolsDir into merged so unscoped builds account for
+// every wired tool package.
+func readSiblingRegisterImports(dest string, merged *rootImports) error {
+	entries, err := os.ReadDir(filepath.Join(dest, toolsDir))
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, "register_") {
+			continue
+		}
+		if !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		rel := toolsDir + "/" + name
+		extraSrc, readErr := os.ReadFile(filepath.Join(dest, filepath.FromSlash(rel))) //nolint:gosec // the extracted tree, at a fixed path
+		if readErr != nil {
+			return readErr
+		}
+		extra, parseErr := toolImportsOf(rel, extraSrc)
+		if parseErr != nil {
+			return parseErr
+		}
+		merged.blank = append(merged.blank, extra.blank...)
+		merged.named = append(merged.named, extra.named...)
+	}
+	slices.Sort(merged.blank)
+	merged.blank = slices.Compact(merged.blank)
+	slices.Sort(merged.named)
+	merged.named = slices.Compact(merged.named)
+	return nil
 }
 
 // wired returns the sorted short names of the packages the composition root
@@ -607,6 +652,9 @@ func Run(ctx context.Context, repo, rev string) (Verdict, int, error) {
 	}
 	rootImported, err := toolImports(src)
 	if err != nil {
+		return verdict, 2, err
+	}
+	if err := readSiblingRegisterImports(dest, &rootImported); err != nil {
 		return verdict, 2, err
 	}
 

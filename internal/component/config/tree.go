@@ -194,6 +194,17 @@ func (t *Tree) removeValue(name string) {
 	t.removeValuePresent(name)
 }
 
+func (t *Tree) hasValuePresent(name string) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	_, hasValue := t.values[name]
+	_, hasMulti := t.multiValues[name]
+	_, hasInactive := t.inactiveValues[name]
+	_, hasInactiveMembers := t.inactiveMembers[name]
+	_, hasStoredSecret := t.storedSecrets[name]
+	return hasValue || hasMulti || hasInactive || hasInactiveMembers || hasStoredSecret
+}
+
 func (t *Tree) removeValuePresent(name string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -1382,6 +1393,59 @@ func removeWildcardSegments(cur *Tree, segments []string) bool {
 		}
 	}
 	return removed
+}
+
+// hasWildcardPath reports whether at least one node matching path exists in t
+// without mutating t, mirroring RemoveWildcardPath segment semantics.
+func (t *Tree) hasWildcardPath(path string) bool {
+	if t == nil {
+		return false
+	}
+	trimmed := strings.TrimLeft(path, PathSep)
+	if trimmed == "" {
+		return false
+	}
+	segments := splitTreePath(trimmed)
+	if len(segments) == 0 {
+		return false
+	}
+	return hasWildcardSegments(t, segments)
+}
+
+func hasWildcardSegments(cur *Tree, segments []string) bool {
+	if cur == nil {
+		return false
+	}
+	if len(segments) == 0 {
+		return false
+	}
+	name, key, isList, ok := parseTreePathSegment(segments[0])
+	if !ok {
+		return false
+	}
+	if len(segments) == 1 {
+		if isList {
+			if key == "*" {
+				return len(cur.listEntriesSnapshot(name)) > 0
+			}
+			return cur.getListEntry(name, key) != nil
+		}
+		return cur.GetContainer(name) != nil || len(cur.listEntriesSnapshot(name)) > 0 || cur.hasValuePresent(name)
+	}
+
+	tail := segments[1:]
+	if !isList {
+		return hasWildcardSegments(cur.GetContainer(name), tail)
+	}
+	if key != "*" {
+		return hasWildcardSegments(cur.getListEntry(name, key), tail)
+	}
+	for _, entry := range cur.listEntriesSnapshot(name) {
+		if hasWildcardSegments(entry, tail) {
+			return true
+		}
+	}
+	return false
 }
 
 // listEntriesSnapshot returns a deterministic slice copy of all entry trees
