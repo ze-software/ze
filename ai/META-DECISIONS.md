@@ -284,10 +284,13 @@ to.
   runs through its `ze-*` skill, and research agents carry the relevant design
   page so they investigate only what it leaves silent or wrong.
 - The main thread supervises: it verifies every report against source, schedules
-  one CPU-intensive job at a time after checking `./le job report`, and keeps
-  spare agents busy while a run blocks. Develop, build, and test on the Mac,
-  using the `claude` Linux server when native Linux avoids a slow VM (and
-  measuring performance on the Mac; see `ai/owner/machines.md`).
+  one CPU-intensive job at a time on the Mac after checking `./le job report`,
+  and keeps spare agents busy while a run blocks. Develop on the Mac, and
+  actively offload heavy builds, tests, lints, RFC/mutant runs, and Linux/Docker
+  suites (or any run when Mac `./le job` has waiting jobs) to the 32-core
+  `claude` Linux server (up to 4 concurrent isolated detached worktrees via
+  `./le coord host`), keeping quick idle checks and all performance measurements
+  on the Mac (`ai/owner/machines.md`).
 - Model tiers are vendor-agnostic (each harness uses its own models; never
   launch Claude from another harness because a spec names Opus): use the
   development tier (Opus on Claude Code) for anything needing judgment (design,

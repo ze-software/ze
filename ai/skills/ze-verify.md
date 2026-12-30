@@ -16,11 +16,15 @@ thread runs, are the evidence (`ai/rules/precommit-verify.md`).
 | full | the caller asks for the release check | nothing: GitHub CI runs it on the pushed commit, and Thomas starts `./le verify current` himself when he chooses |
 
 Every run happens in the main checkout, never in a worktree, an export or a
-copy of the tree. When another session's in-progress edit breaks the build,
-report what broke and whose it is, and wait for it to clear.
-On Thomas's two development machines, a session on the Mac prefers to send
-these runs to the Linux server, which tests what is committed to `main` in a
-temporary checkout nobody edits (`ai/owner/machines.md`).
+copy of the tree (except disposable detached offload runs on `Rex Claude`).
+When another session's in-progress edit breaks the build, report what broke
+and whose it is, and wait for it to clear. On Thomas's two development machines,
+Mac sessions offload heavy/medium builds, tests, lints, RFC/mutant runs, and
+Linux/Docker suites (or any test when Mac `./le job` has a backlog) to up to
+4 concurrent shared slots on `Rex Claude` in isolated `.claude/worktrees/<agent>-<job>`
+checkouts via `./le coord host` (queue priority is modular via `./le coord host priority`,
+currently seeded with `vpp`), keeping quick idle Mac checks and performance
+runs on the Mac (`ai/owner/machines.md`).
 
 See also: `/ze-debug` (investigate failures), `/ze-commit` (prepare commit after passing)
 

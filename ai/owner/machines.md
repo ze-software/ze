@@ -16,14 +16,20 @@ file does not apply.
 
 ## Which machine a test runs on
 
-Agents develop on the Mac, and build and test there. A session on the Mac uses
-the `claude` server when the work needs a Linux host and a virtual machine on
-the Mac would be slow: the server runs Ze's kernel natively, which makes that
-work easier. A session Thomas starts on the server develops and tests there, in
-its shared checkout like any other session. The main thread reads
-`./le job report` on the machine running the test before starting it. A test
-runs once, on one machine: once one machine runs it, the other never repeats
-it.
+The server `claude` (`Rex Claude`: 32 CPUs, 31 GiB RAM, 4 native job slots) is
+the preferred build and test offload server for Mac sessions. Develop on the
+Mac, and offload heavy or medium runs to `Rex Claude` (multi-package unit tests,
+`-race`, lint sweeps, RFC/mutant discrimination batches, break scripts, and
+functional/Docker/VPP/netns suites), as well as any test when the Mac
+`./le job` queue has waiting jobs or Mac disk space is tight. Keep quick
+single-package checks when the Mac is idle (under ~30s) and all performance
+or QEMU timing measurements on the Mac.
+
+A session Thomas starts on the server develops and tests there, in its shared
+checkout like any other session. The main thread reads `./le job report` on
+the machine running the test before starting it (confirming `>= 4 GiB`
+available RAM and `>= 5 GiB` free disk). A test runs once, on one machine:
+once one machine runs it, the other never repeats it.
 
 The one exception is a performance figure (time or throughput that is
 reported, compared or recorded). The server is a KVM guest on a host nobody
@@ -39,38 +45,53 @@ can watch.
 
 ## Work that is tested on the other machine
 
-Develop it in the main checkout of the machine you are on, like any other work,
-and never in a worktree. The other machine tests commits only, so the order is:
+Develop in the main checkout of the machine you are on, like any other work,
+and never in a worktree for editing. The other machine runs disposable tests in
+temporary detached worktrees (`.claude/worktrees/<agent>-<job>`) and never
+edits shared files there:
 
-1. Commit the work to `main` through `./le commit create`. A commit owes no
-   green run first (`ai/rules/pre-release.md`), so name in its body the test
-   that is still to run on the other machine.
-2. Carry `main` to the other machine through git, and test that commit there in
-   a temporary checkout, detached at the commit.
-3. Remove the temporary checkout when the run ends, green or red.
-4. Fix a red in the main checkout here, with a further commit, and test again.
+1. Carry committed `main` via `git bundle create ~/tmp/<name>.bundle origin/main..main`
+   (or an uncommitted test patch via `git diff > ~/tmp/<name>.patch`) through
+   `rex cp <local> "Rex Claude":tmp/`. Commit-based verification still names
+   any remaining remote check in the commit body when needed.
+2. Open a unique detached worktree under `.claude/worktrees/<agent>-<job>` on
+   `Rex Claude` (`FETCH_HEAD` or `origin/main`, optionally applying `<name>.patch`
+   inside that worktree only).
+3. Remove the temporary worktree and bundle/patch when the run ends, green or
+   red.
+4. Fix a red in the main checkout here, and test again.
 
-The temporary checkout exists for the length of one run. Nobody edits or
-commits in it, so it never holds work that has to be brought back. The other
-machine's shared checkout is not used, because its own sessions keep
-uncommitted work in it.
-
-Work you cannot commit yet is tested on the machine you are on.
+Each temporary worktree exists only for one run under one agent's slot. Nobody
+edits or commits in it, so it never holds work that has to be brought back. The
+other machine's shared checkout is never used for agent offload runs, because
+its own sessions keep uncommitted work in it.
 
 ## What you may do on the other machine
 
 Two things, without asking, and nothing else:
 
-1. Bring your `main` to it through git, and open a temporary checkout of the
-   commit under test, detached, under `.claude/worktrees/<name>`.
-2. Run the tests of the feature you are working on in that checkout, then
-   remove it.
+1. Bring your `main` (committed via `git bundle`) and/or an uncommitted test
+   patch (`git diff` via `rex cp`) to `claude` (`Rex Claude`), and open a
+   unique temporary checkout detached under `.claude/worktrees/<agent>-<job>`.
+2. Run builds, lints, unit/RFC/mutant suites, Docker, VPP, and functional
+   tests in that temporary checkout, then remove it when the run ends.
 
-Everything else on the other machine waits for Thomas's authorisation: a build
-for its own sake, a cleanup, reading or listing files, changing its
-config. The connection check, the Rex session a test runs in, reading that
-test's output and the `./le job report` read before a test starts are part of
-running the test.
+Up to **4 agents concurrently** share `claude` (`Rex Claude`) in separate
+isolated `.claude/worktrees/<agent>-<job>` worktrees via `./le coord host`.
+Wrap a remote run cleanly with `./le coord host run host claude agent <name> purpose "<what>" command <cmd...>`,
+or acquire/wait explicitly with `./le coord host acquire host claude agent <name> purpose "<what>" [wait]`
+and release immediately with `./le coord host release host claude agent <name>`. Reserve
+`exclusive` strictly for tests that mutate host-global state (fixed host
+ports, global host netns, or VPP/Docker suites that cannot share the host).
+Queue priority is modular and configured dynamically via `./le coord host priority`
+(`list`, `set`, `clean`), defaulting to auto-matching active rules
+(currently seeded with `vpp` matching VPP/DPDK specs, paths, and purposes ahead
+of normal waiters; override per request with `priority auto|normal|<rule>`).
+Everything else on the other machine waits for Thomas's authorisation: reading
+or listing unrelated files, or changing its config. The connection check, the
+temporary Rex session a test runs in, reading that test's output and the
+`./le job report` read before a test starts (`>= 4 GiB` available RAM and
+`>= 5 GiB` free disk) are part of running the test.
 
 The other machine's shared checkout changes only through its own sessions and
 git. Never edit, copy or patch a file there, and never stash, discard or
@@ -79,8 +100,9 @@ the place the work is to land, with `git pull --rebase --no-autostash` and only
 when its tree is clean; a dirty tree is reported to him instead.
 
 Where the commits come from: the Mac reaches the server, so the Mac fetches
-the server's `main` directly over SSH. The server cannot reach the
-Mac's git, so the Mac's commits travel to the server as a git bundle, which
+the server's `main` directly over SSH when SSH is available, or via `rex -S`.
+The server cannot reach the Mac's git, so the Mac's commits travel to the server
+as a git bundle (via `rex cp` over Tailscale, or `scp` if SSH answers), which
 moves commits between development machines and publishes nothing. Pushing to
 origin still needs Thomas's order.
 
@@ -101,48 +123,44 @@ X() { "$REX" -S "Rex Claude" "$@"; }
 X whoami --json   # fails when the server or Tailscale is down; `"$REX" hosts check` says which
 ```
 
-If Rex host `Rex Claude` does not answer, try SSH host `claude`
-(`"$REX" -S ssh://claude`, or plain `ssh claude`), which uses the VPN
-when it answers and Tailscale otherwise; if the server is unreachable or lacks
+Prefer `rex cp` over Tailscale for moving a git bundle or patch file to
+`"Rex Claude":tmp/`. Plain `ssh claude` / `scp claude` may fail with
+`Too many authentication failures`; if `Rex Claude` is unreachable or lacks
 capacity/space, run the tests locally on the Mac instead and note that in your
 report.
 
-Read the server's load before choosing it:
-
-```sh
-ssh claude 'export PATH=/usr/local/go/bin:$HOME/go/bin:$PATH GOPATH=$HOME/go &&
-  cd ~/Code/github.com/ze-software/ze/main && ./le job report'
-```
-
-Ship the commits of `main` that origin does not have as a bundle, in a command
-of its own. The copy goes over SSH:
+Ship the commits of `main` that origin does not have as a bundle:
 
 ```sh
 git bundle create ~/tmp/<name>.bundle origin/main..main
-scp ~/tmp/<name>.bundle claude:tmp/<name>.bundle && rm ~/tmp/<name>.bundle
+"$REX" cp ~/tmp/<name>.bundle "Rex Claude":tmp/<name>.bundle && rm -f ~/tmp/<name>.bundle
 ```
 
-Then run the test in a pane of a Rex session on the server. Name the session
-after the work, wait for the run, read the pane, then close the session. A
-pane's shell does not read the profile, and neither does a non-interactive
-`ssh claude '<cmd>'`, so put Go on PATH first. The pane fetches the bundle
-into the temporary checkout and removes both after the run. It fetches origin
-first, because the bundle holds only what comes after origin's `main`. When
-`main` holds nothing origin lacks, git refuses to write an empty bundle: skip it
-and use `origin/main` in place of `FETCH_HEAD`.
+Then run the test in a **single-window** Rex session on the server (`X new ... -- ...`),
+never `X new` followed by a second `X run` (which leaves an extra idle `shell`
+tab behind). Install an `EXIT` trap immediately after creating the session so
+it and its window always close on green, red, error, or timeout:
 
 ```sh
-X new ze-unit-bgp --json
-X run -s ze-unit-bgp --label tests --keep-open --focus=false --json --wait -- sh -c \
+created=$(X new ze-unit-<agent>-<job> --window tests --keep-open --json -- sh -c \
   'export PATH=/usr/local/go/bin:$HOME/go/bin:$PATH GOPATH=$HOME/go &&
    cd ~/Code/github.com/ze-software/ze/main &&
-   git fetch origin && git fetch ~/tmp/<name>.bundle main &&
-   git worktree add --detach .claude/worktrees/<name> FETCH_HEAD &&
-   (cd .claude/worktrees/<name> && ./le test unit <package>);
-   status=$?; git worktree remove .claude/worktrees/<name>; rm ~/tmp/<name>.bundle; exit $status'
-X capture -s ze-unit-bgp -b <block_ids[0] from run> --trim
-X kill ze-unit-bgp
+   ./le job report &&
+   git fetch origin && git fetch ~/tmp/<agent>-<job>.bundle main &&
+   git worktree add --detach .claude/worktrees/<agent>-<job> FETCH_HEAD &&
+   (cd .claude/worktrees/<agent>-<job> && ./le test unit <package>);
+   status=$?; git worktree remove --force .claude/worktrees/<agent>-<job> >/dev/null 2>&1 || true; rm -f ~/tmp/<agent>-<job>.bundle ~/tmp/<agent>-<job>.patch; exit $status')
+sid=$(printf '%s' "$created" | jq -er '.session_id')
+bid=$(printf '%s' "$created" | jq -er '.initial_windows[0].block_ids[0]')
+trap 'X kill "$sid" >/dev/null 2>&1 || true' EXIT
+X wait -s "$sid" "$bid"; rc=$?
+X capture -s "$sid" -b "$bid" --trim
+exit "$rc"
 ```
+
+When `main` holds nothing origin lacks, git refuses to write an empty bundle:
+skip the bundle copy and use `origin/main` in place of `FETCH_HEAD`. Keep the
+`EXIT` trap intact so no empty `shell` or finished `tests` tab ever remains open.
 
 ## From the server to the Mac
 
@@ -158,26 +176,26 @@ rex -S mac whoami --json   # fails when the Mac is asleep, offline or off the ta
 Report a Mac that does not answer to Thomas and don't work around it: only he
 can bring it back. Never run the test on the server instead.
 
-A test runs in a pane of a Rex session on the Mac. Name the session after the
-work, wait for the run, read the pane, then close the session. A pane's shell
-does not read the profile either, so take Go from Homebrew's directory. The Mac
-fetches the server's `main` over SSH into a temporary checkout, and removes it
-after the run:
+Run the test in a single-window Rex session on the Mac with an `EXIT` trap so
+nothing stays open after the run:
 
 ```sh
-X='rex -S mac'
-$X new ze-unit-bgp --json
-$X run -s ze-unit-bgp --label tests --keep-open --focus=false --json --wait -- sh -c \
+X() { rex -S mac "$@"; }
+created=$(X new ze-unit-bgp --window tests --keep-open --json -- sh -c \
   'export PATH=/opt/homebrew/bin:$HOME/go/bin:$PATH &&
    cd /Users/thomas/Code/github.com/ze-software/ze/main &&
    git fetch claude:Code/github.com/ze-software/ze/main main &&
    git worktree add --detach .claude/worktrees/<name> FETCH_HEAD &&
    (cd .claude/worktrees/<name> && ./le test unit <package>);
-   status=$?; git worktree remove .claude/worktrees/<name>; exit $status'
-$X capture -s ze-unit-bgp -b <block_ids[0] from run> --trim
-$X kill ze-unit-bgp
+   status=$?; git worktree remove --force .claude/worktrees/<name> >/dev/null 2>&1 || true; exit $status')
+sid=$(printf '%s' "$created" | jq -er '.session_id')
+bid=$(printf '%s' "$created" | jq -er '.initial_windows[0].block_ids[0]')
+trap 'X kill "$sid" >/dev/null 2>&1 || true' EXIT
+X wait -s "$sid" "$bid"; rc=$?
+X capture -s "$sid" -b "$bid" --trim
+exit "$rc"
 ```
 
-`run --wait` exits with the command's status. A pane keeps about 64 MiB of
+`wait` exits with the command's status. A pane keeps about 64 MiB of
 output, so a long run writes its log to a file and you read that file.
 `rex __internal skill` prints the full Rex guide.

@@ -46,25 +46,30 @@ holds), `ai/owner/machines.md` (the two machines).
 
 ## run: a test Thomas can watch
 
-Use a pane when he wants to watch the run or it is long. A short scoped test
-stays in an ordinary Bash call.
+Ordinary builds, tests, and lints stay in your own shell (`./le ...` or `./le job run`)
+and do **not** open a Rex tab. Open a local pane only when Thomas explicitly asks
+to watch a long run.
 
 1. Read `./le job report` and start only when `/ze-verify` step 1 allows it.
    A pane takes the same job slot as any other run.
-2. Start it from the repository root:
+2. Start it from the repository root and install an `EXIT` trap immediately so
+   the tab never stays leaked on error, timeout, or completion:
 
    ```sh
-   rex run --label ze-unit-bgp --keep-open --focus=false --json --wait \
-     --env CLAUDE_CODE_SESSION_ID -c "$PWD" -- ./le test unit <group>
+   created=$(rex run --label ze-unit-bgp --keep-open --focus=false --json \
+     --env CLAUDE_CODE_SESSION_ID -c "$PWD" -- ./le test unit <group>)
+   bid=$(printf '%s' "$created" | jq -er '.block_ids[0]')
+   trap 'rex block close "$bid" >/dev/null 2>&1 || true' EXIT
+   rex wait "$bid"; rc=$?
+   rex capture -b "$bid" --trim
+   exit "$rc"
    ```
 
-   `--wait` returns the test's exit status. For a run that can outlast the Bash
-   timeout, start this same command as a background Bash call, which notifies
-   you when it ends. Do not poll the pane.
-3. Read the result with `rex capture -b <block> --trim`. Exit status 0 is not
+   Do not poll the pane.
+3. Read the result with `rex capture -b "$bid" --trim`. Exit status 0 is not
    enough: find the test's own name in the output (`ai/rules/commands.md`).
-4. Close a green pane with `rex block close <block>`. Leave a red one open for
-   Thomas until it is dealt with, and say which pane it is.
+4. Close the pane on both green and red (`EXIT` trap handles this) unless
+   Thomas explicitly asked to keep a failing pane open.
 
 ## serve: a daemon or a log
 
@@ -73,15 +78,16 @@ prompt and the program can be started again. Name `bash`, because Thomas's login
 shell is Nushell, which rejects shell syntax such as `export` and `&&`:
 
 ```sh
-rex run --label ze-daemon --focus=false --json \
-  --env CLAUDE_CODE_SESSION_ID -c "$PWD" -- bash
-rex send --submit -b <block> '<command>'
+created=$(rex run --label ze-daemon --focus=false --json \
+  --env CLAUDE_CODE_SESSION_ID -c "$PWD" -- bash)
+bid=$(printf '%s' "$created" | jq -er '.block_ids[0]')
+rex send --submit -b "$bid" '<command>'
 ```
 
 Take the `ze` binary path from the owning `./le test` action, never `bin/ze`
 (`ai/rules/commands.md`). Capture the pane to confirm it is ready before you
-say so. Stop it with `rex send-key -b <block> ctrl+c` and close the tab when the
-work ends.
+say so. Stop it with `rex send-key -b "$bid" ctrl+c` and close the tab with
+`rex block close "$bid"` as soon as the daemon is no longer needed.
 
 ## continue: start the next Claude session
 
@@ -115,15 +121,32 @@ Read `ai/owner/machines.md` first. It says which machine runs a test, what you
 are allowed to do there, and gives the full commands. It applies only to
 Thomas's two machines.
 
+- Mac sessions should proactively offload heavy Go tests, `-race`, lint sweeps,
+  RFC/mutant runs, break scripts, and Linux/Docker tests to `Rex Claude`
+  (32 cores, 4 concurrent shared slots), and offload any build or test when
+  Mac `./le job` has a backlog.
 - `rex hosts check` lists the host labels and whether each answers. Use the
-  label exactly as listed. `REX_BLOCK` means nothing with `-S`: name a session
-  with `-s`.
-- Only a commit is tested there, in a temporary checkout. Do not use `rex cp` to
-  carry source files across.
-- Remove the temporary checkout and close the Rex session when the run ends,
-  green or red.
+  label exactly as listed (for example `"Rex Claude"`). `REX_BLOCK` means
+  nothing with `-S`: name the session with `-s`.
+- Run under a lease via `./le coord host run host claude agent <name> purpose "<what>" command <cmd...>`
+  (or acquire/wait via `./le coord host acquire host claude agent <name> purpose "<what>" [wait]`
+  and release via `./le coord host release host claude agent <name>`). Pass
+  `exclusive` ONLY for host-global tests (fixed host ports, global netns, or
+  VPP/Docker runs that cannot share the host). Queue priority is modular via
+  `./le coord host priority` (currently seeded with `vpp` priority; pass
+  `priority auto|normal|<rule>` if needed, default `auto`).
+- Always use a unique temporary detached worktree per agent and job:
+  `.claude/worktrees/<agent>-<job>` (carry commits via `git bundle` and/or
+  uncommitted test diffs via `rex cp <local> "Rex Claude":tmp/<name>`; never
+  edit `claude`'s shared checkout directly).
+- Always create a **single-window** remote session (`X new <label> --window tests --keep-open --json -- ...`),
+  never `X new` followed by a second `X run` tab, and install
+  `trap 'X kill "$sid" >/dev/null 2>&1 || true' EXIT` immediately before
+  `X wait` and `X capture`. Check `./le job report` (`>= 4 GiB` available RAM,
+  `>= 5 GiB` free disk), remove `.claude/worktrees/<agent>-<job>` and temp files,
+  and close the remote Rex session when the run ends, green or red.
 
 ## Done when
 
 Done when you read the result from the pane and reported it. Every pane and
-session you created is closed, or you told Thomas why it stays open.
+session you created (local or remote) is closed, or you told Thomas why it stays open.
