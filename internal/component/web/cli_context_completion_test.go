@@ -52,7 +52,7 @@ func TestWebConfigCompletionKeepsSessionFormatOutOfContext(t *testing.T) {
 	assert.Equal(t, []string{"set"}, complete("set", terminalModeConfig))
 	children := complete("set ", terminalModeConfig)
 	assert.Contains(t, children, "daemon")
-	assert.Contains(t, children, "log")
+	assert.Contains(t, children, "hide-version")
 	assert.NotContains(t, children, "set cli format")
 	assert.Contains(t, complete("set", terminalModeOperational), "set cli format")
 }

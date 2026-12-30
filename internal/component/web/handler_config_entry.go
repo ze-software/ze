@@ -184,11 +184,14 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 						fmt.Sprintf("invalid %s: %v", fieldPath, valErr))
 					return
 				}
-				// Check unique constraint.
-				if conflict := checkUniqueConstraint(tree, schema, listPath, entryKey, fieldPath, value); conflict != "" {
-					returnAddError(w, r, renderer, schema, mgr, username, listPath,
-						fmt.Sprintf("duplicate %s %q (already used by %s)", fieldPath, value, conflict))
-					return
+				// Check unique constraint only for fields YANG declares unique.
+				if slices.Contains(collectUniqueFields(ln), fieldPath) {
+					if conflict := checkUniqueConstraint(tree, schema, listPath, entryKey, fieldPath, value); conflict != "" {
+						var tb textbuf.Buffer
+						msg := tb.Str("duplicate ").Str(fieldPath).Byte(' ').Quoted(value).Str(" (already used by ").Str(conflict).Byte(')').String()
+						returnAddError(w, r, renderer, schema, mgr, username, listPath, msg)
+						return
+					}
 				}
 			}
 

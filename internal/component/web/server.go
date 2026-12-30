@@ -420,7 +420,7 @@ func (s *WebServer) Reconfigure(ctx context.Context, endpoints []vrfnet.Endpoint
 		raw, err := s.openListener(ctx, ep)
 		if err != nil {
 			closeAllListeners(newLns, s.logger)
-			return err
+			return fmt.Errorf("web server reconfigure bind: %w", err)
 		}
 		ln := sourceaccess.NewListener(raw, policy, &s.accessCounts)
 		resolvedEp := resolvedEndpoint(ep, ln)

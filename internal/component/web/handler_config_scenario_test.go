@@ -26,6 +26,7 @@ func TestScenario_BGPPeerCreateAndCommit(t *testing.T) {
 		t.Helper()
 		form := url.Values{
 			"name":                       {name},
+			"field:connection/local/ip":  {"auto"},
 			"field:connection/remote/ip": {remoteIP},
 			"field:session/asn/remote":   {remoteASN},
 		}
@@ -274,11 +275,13 @@ func TestScenario_FullRouterSetup(t *testing.T) {
 
 	add("bgp/peer/", url.Values{
 		"name":                       {"isp-transit"},
+		"field:connection/local/ip":  {"auto"},
 		"field:connection/remote/ip": {"198.51.100.1"},
 		"field:session/asn/remote":   {"64496"},
 	})
 	add("bgp/peer/", url.Values{
 		"name":                       {"customer-acme"},
+		"field:connection/local/ip":  {"auto"},
 		"field:connection/remote/ip": {"172.16.1.2"},
 		"field:session/asn/remote":   {"65100"},
 	})
