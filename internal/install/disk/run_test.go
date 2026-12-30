@@ -541,7 +541,7 @@ func TestRunISOUpdatesAFinishedInstallInPlace(t *testing.T) {
 	oldImg, layout := buildFixtureImage(t, fixtureImageOpts{host: 0x11223344, rootAFill: 0x11, rootBFill: 0x22, mbrSeed: 0x30})
 	newImg, _ := buildFixtureImage(t, fixtureImageOpts{host: 0x55667788, rootAFill: 0xA1, rootBFill: 0xB2, mbrSeed: 0x60})
 	dir := t.TempDir()
-	imgPath, shaPath := writeGzipImageAndSHA(t, dir, "ze.img", newImg)
+	imgPath, shaPath := writeGzipImageAndSHA(t, dir, newImg)
 
 	before := bytes.Clone(oldImg)
 	disk := newMemDisk(oldImg)

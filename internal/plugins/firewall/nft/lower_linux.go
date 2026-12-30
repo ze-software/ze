@@ -1433,23 +1433,23 @@ func lowerMatchBranches(ctx *lowerCtx, m firewall.Match) ([][]expr.Any, error) {
 	case firewall.MatchOutputNetworkInstance:
 		return single(lowerOutputNetworkInstance(ctx, v.Name))
 	case firewall.MatchConnState:
-		return single(lowerConnStateMatch(v.States))
+		return single(lowerConnStateMatch(v.States), nil)
 	case firewall.MatchMark:
-		return single(lowerMarkMatch(v.Value, v.Mask))
+		return single(lowerMarkMatch(v.Value, v.Mask), nil)
 	case firewall.MatchConnMark:
-		return single(lowerConnMarkMatch(v.Value, v.Mask))
+		return single(lowerConnMarkMatch(v.Value, v.Mask), nil)
 	case firewall.MatchDSCP:
-		return single(lowerDSCPMatch(ctx.tableFamily(), v.Value))
+		return single(lowerDSCPMatch(ctx.tableFamily(), v.Value), nil)
 	case firewall.MatchICMPType:
-		return single(lowerICMPTypeMatch(unix.IPPROTO_ICMP, v.Type))
+		return single(lowerICMPTypeMatch(unix.IPPROTO_ICMP, v.Type), nil)
 	case firewall.MatchICMPv6Type:
-		return single(lowerICMPTypeMatch(unix.IPPROTO_ICMPV6, v.Type))
+		return single(lowerICMPTypeMatch(unix.IPPROTO_ICMPV6, v.Type), nil)
 	case firewall.MatchInSet:
 		return lowerMatchInSetBranches(ctx, v)
 	case firewall.MatchTCPFlags:
-		return single(lowerTCPFlagsMatch(v.Flags, v.Mask))
+		return single(lowerTCPFlagsMatch(v.Flags, v.Mask), nil)
 	case firewall.MatchHopLimit:
-		return single(lowerIPv6HopLimitMatch(ctx.tableFamily(), v.Value))
+		return single(lowerIPv6HopLimitMatch(ctx.tableFamily(), v.Value), nil)
 	case firewall.MatchIPv4TTLBelow:
 		return single(lowerIPv4TTLBelowMatch(ctx.tableFamily(), v.Floor))
 	case firewall.MatchIPv6HopLimitBelow:
@@ -2371,7 +2371,7 @@ func lowerProtoMatch(proto string) ([]expr.Any, error) {
 // vendor/github.com/google/nftables/expr/ct.go) are INVALID=1, ESTABLISHED=2,
 // RELATED=4, NEW=8, UNTRACKED=64 -- NOT the sequential iota order the abstract
 // enum uses. Map each flag explicitly so NEW/INVALID don't swap places.
-func lowerConnStateMatch(states firewall.ConnState) ([]expr.Any, error) {
+func lowerConnStateMatch(states firewall.ConnState) []expr.Any {
 	var mask uint32
 	if states&firewall.ConnStateInvalid != 0 {
 		mask |= expr.CtStateBitINVALID
@@ -2391,10 +2391,10 @@ func lowerConnStateMatch(states firewall.ConnState) ([]expr.Any, error) {
 		&expr.Ct{Key: expr.CtKeySTATE, Register: 1},
 		&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 4, Mask: maskBytes, Xor: make([]byte, 4)},
 		&expr.Cmp{Op: expr.CmpOpNeq, Register: 1, Data: make([]byte, 4)},
-	}, nil
+	}
 }
 
-func lowerMarkMatch(value, mask uint32) ([]expr.Any, error) {
+func lowerMarkMatch(value, mask uint32) []expr.Any {
 	valBytes := make([]byte, 4)
 	binary.NativeEndian.PutUint32(valBytes, value)
 	maskBytes := make([]byte, 4)
@@ -2403,13 +2403,13 @@ func lowerMarkMatch(value, mask uint32) ([]expr.Any, error) {
 		&expr.Meta{Key: expr.MetaKeyMARK, Register: 1},
 		&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 4, Mask: maskBytes, Xor: make([]byte, 4)},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: valBytes},
-	}, nil
+	}
 }
 
 // lowerConnMarkMatch mirrors lowerMarkMatch but reads from the
 // conntrack mark rather than the packet mark. Masked compare works
 // the same way: load, AND, compare.
-func lowerConnMarkMatch(value, mask uint32) ([]expr.Any, error) {
+func lowerConnMarkMatch(value, mask uint32) []expr.Any {
 	valBytes := make([]byte, 4)
 	binary.NativeEndian.PutUint32(valBytes, value)
 	maskBytes := make([]byte, 4)
@@ -2418,7 +2418,7 @@ func lowerConnMarkMatch(value, mask uint32) ([]expr.Any, error) {
 		&expr.Ct{Key: expr.CtKeyMARK, Register: 1},
 		&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 4, Mask: maskBytes, Xor: make([]byte, 4)},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: valBytes},
-	}, nil
+	}
 }
 
 // lowerIfaceMatch emits Meta(IIFNAME|OIFNAME) + Cmp. Exact matches
@@ -2463,7 +2463,7 @@ func lowerIfaceMatch(key expr.MetaKey, name string, wildcard bool) ([]expr.Any, 
 // guard beside it, which additionally refuses an IPv6 packet whose next header
 // is 1; that packet does carry an ICMPv4 header, so reading its type byte as
 // an ICMPv4 type is not the misread this guard exists to stop.
-func lowerICMPTypeMatch(l4proto, icmpType uint8) ([]expr.Any, error) {
+func lowerICMPTypeMatch(l4proto, icmpType uint8) []expr.Any {
 	return []expr.Any{
 		&expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{l4proto}},
@@ -2475,7 +2475,7 @@ func lowerICMPTypeMatch(l4proto, icmpType uint8) ([]expr.Any, error) {
 			Len:           1,
 		},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{icmpType}},
-	}, nil
+	}
 }
 
 // lowerDSCPMatch matches the IPv4 DSCP field. validateMatch already refuses
@@ -2485,13 +2485,13 @@ func lowerICMPTypeMatch(l4proto, icmpType uint8) ([]expr.Any, error) {
 // In an inet table that read reaches IPv6 packets too, where offset 1 holds
 // the traffic-class low nibble and the flow-label high nibble, so the guard
 // is what keeps an IPv4-only match off IPv6 traffic; nfprotoGuard carries why.
-func lowerDSCPMatch(family nftables.TableFamily, value uint8) ([]expr.Any, error) {
+func lowerDSCPMatch(family nftables.TableFamily, value uint8) []expr.Any {
 	// DSCP is in the TOS byte (offset 1 in IPv4 header), top 6 bits.
 	return append(nfprotoGuard(family, unix.NFPROTO_IPV4),
 		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 1, Len: 1},
 		&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 1, Mask: []byte{0xFC}, Xor: []byte{0x00}},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{value << 2}},
-	), nil
+	)
 }
 
 // lowerIPv4TTLBelowMatch matches an IPv4 packet whose TTL is strictly below
@@ -2536,11 +2536,11 @@ func lowerIPv4TTLBelowMatch(family nftables.TableFamily, floor uint8) ([]expr.An
 //
 // In an inet table the same offset is the IPv4 header's fragment-offset low
 // byte, so the read carries an nfproto IPv6 guard ahead of the payload read.
-func lowerIPv6HopLimitMatch(family nftables.TableFamily, value uint8) ([]expr.Any, error) {
+func lowerIPv6HopLimitMatch(family nftables.TableFamily, value uint8) []expr.Any {
 	return append(nfprotoGuard(family, unix.NFPROTO_IPV6),
 		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 7, Len: 1},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{value}},
-	), nil
+	)
 }
 
 // lowerIPv6HopLimitBelowMatch matches an IPv6 packet whose Hop Limit is
@@ -2981,7 +2981,7 @@ func setDSCPv6(dscp uint8) []expr.Any {
 // omitting `protocol tcp` inspects only TCP headers and never reads byte 13
 // of UDP or ICMP payloads. nftables equivalent:
 // `tcp flags & <mask> == <flags>`.
-func lowerTCPFlagsMatch(flags, mask firewall.TCPFlags) ([]expr.Any, error) {
+func lowerTCPFlagsMatch(flags, mask firewall.TCPFlags) []expr.Any {
 	if mask == 0 {
 		mask = flags
 	}
@@ -2989,10 +2989,11 @@ func lowerTCPFlagsMatch(flags, mask firewall.TCPFlags) ([]expr.Any, error) {
 		&expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1},
 		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.IPPROTO_TCP}},
 		&expr.Payload{
-			DestRegister: 1,
-			Base:         expr.PayloadBaseTransportHeader,
-			Offset:       13,
-			Len:          1,
+			OperationType: expr.PayloadLoad,
+			DestRegister:  1,
+			Base:          expr.PayloadBaseTransportHeader,
+			Offset:        13,
+			Len:           1,
 		},
 		&expr.Bitwise{
 			SourceRegister: 1,
@@ -3006,7 +3007,7 @@ func lowerTCPFlagsMatch(flags, mask firewall.TCPFlags) ([]expr.Any, error) {
 			Register: 1,
 			Data:     []byte{byte(flags)},
 		},
-	}, nil
+	}
 }
 
 // lowerSetTCPMSS clamps the TCP MSS option to at most the given value. The

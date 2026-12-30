@@ -409,7 +409,7 @@ func (rr *routeReflector) forwardUpdate(ctx context.Context, source peerIdentity
 	if rr.stopping.Load() {
 		return rr.plugin.ReleaseCachedInInstance(ctx, rr.networkInstance, []uint64{msgID})
 	}
-	targets := rr.targets(source, family.Family{})
+	targets := rr.targets(source)
 	return rr.forwardCaptured(ctx, source, msgID, targets)
 }
 
@@ -759,7 +759,7 @@ func (rr *routeReflector) enqueueDeparture(source peerIdentity, entries map[with
 	// through current peers after this source's original DOWN was delivered.
 	work := departureWork{entries: entries}
 	if len(entries) > 0 {
-		work.batches = []departureBatch{{entries: entries, targets: rr.targets(source, family.Family{})}}
+		work.batches = []departureBatch{{entries: entries, targets: rr.targets(source)}}
 	}
 	rr.departureMu.Lock()
 	defer rr.departureMu.Unlock()

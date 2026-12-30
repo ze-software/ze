@@ -353,10 +353,10 @@ func adminFiltersContent(ctx context.Context, request *PageRequest) (templ.Compo
 			Menu: &MenuView{
 				Label: "Actions for " + filter.Name,
 				Items: []ActionView{
-					changeAction("rename-filter", wordRename, filter.Name, "The filter keeps its terms under the new name."),
-					changeAction("default-filter", "Set as default", filter.Name, "The devices table opens with this filter."),
+					changeAction(savedFilterRenameAction, wordRename, filter.Name, "The filter keeps its terms under the new name."),
+					changeAction(savedFilterDefaultAction, "Set as default", filter.Name, "The devices table opens with this filter."),
 				},
-				Destructive: []ActionView{removeAction("remove-filter", wordRemove, filter.Name, "The saved filter is forgotten.")},
+				Destructive: []ActionView{removeAction(savedFilterRemoveAction, wordRemove, filter.Name, "The saved filter is forgotten.")},
 			},
 		})
 	}

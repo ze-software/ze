@@ -68,10 +68,11 @@ func TestLoaderLoadsActPoliceOnVendorKernel(t *testing.T) {
 	}
 
 	tree := config.NewTree()
-	pol := tree.GetOrCreateContainer("policy").AddListEntry("shaper", "broadband", config.NewTree())
+	pol := config.NewTree()
 	pol.Set("mode", "policer")
 	pol.Set("download-rate", "10mbit")
 	pol.Set("upload-rate", "2mbit")
+	tree.GetOrCreateContainer("policy").AddListEntry("shaper", "broadband", pol)
 	tree.GetOrCreateContainer("l2tp").Set("shaper", "broadband")
 
 	// First run: act_police is absent before load and must be loaded via modprobe.

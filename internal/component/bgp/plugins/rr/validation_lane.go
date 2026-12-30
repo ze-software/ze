@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
-	"github.com/ze-software/ze/internal/core/family"
 )
 
 const (
@@ -91,7 +90,7 @@ func (rr *routeReflector) startLanesLocked(q *validationQueue) {
 	if q.stopped {
 		return
 	}
-	for _, target := range rr.targets(peerIdentity{}, family.Family{}) {
+	for _, target := range rr.targets(peerIdentity{}) {
 		if q.lanes[target.identity] == nil {
 			rr.startLaneLocked(q, target)
 		}

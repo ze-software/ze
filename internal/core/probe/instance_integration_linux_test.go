@@ -158,7 +158,7 @@ func TestInstanceProbeDatagramSocket(t *testing.T) {
 	}
 	withClampedPath(t, func(p *clampedPath) {
 		addRedPath(t, p)
-		setPingGroupRange(t, "0 0")
+		setPingGroupRange(t)
 		dropNetRawOnThisThread(t)
 		requireRedProbe(t, SocketDatagram)
 	})

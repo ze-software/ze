@@ -41,11 +41,11 @@ import (
 // the sender namespace.
 const pingGroupRangePath = "/proc/sys/net/ipv4/ping_group_range"
 
-// setPingGroupRange writes the range the datagram socket is checked
-// against. "1 0" is the kernel's disabled default.
-func setPingGroupRange(t *testing.T, value string) {
+// setPingGroupRange writes "0 0" into ping_group_range so the unprivileged
+// datagram socket is permitted ("1 0" is the kernel's disabled default).
+func setPingGroupRange(t *testing.T) {
 	t.Helper()
-	if err := os.WriteFile(pingGroupRangePath, []byte(value), 0o644); err != nil {
+	if err := os.WriteFile(pingGroupRangePath, []byte("0 0"), 0o644); err != nil {
 		t.Fatalf("write %s: %v", pingGroupRangePath, err)
 	}
 }
@@ -89,7 +89,7 @@ func TestProbeUnprivilegedSocketReportsNextHopMTU(t *testing.T) {
 		return
 	}
 	withClampedPath(t, func(_ *clampedPath) {
-		setPingGroupRange(t, "0 0")
+		setPingGroupRange(t)
 		dropNetRawOnThisThread(t)
 		for _, df := range []DFMode{DFHonorCache, DFBypassCache} {
 			sock, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, df, "")
@@ -203,7 +203,7 @@ func TestProbeUnprivilegedFallbackIsNotTriedForOtherRefusals(t *testing.T) {
 		return
 	}
 	withClampedPath(t, func(_ *clampedPath) {
-		setPingGroupRange(t, "0 0")
+		setPingGroupRange(t)
 		openRawICMP = func(context.Context, string, string, func(string, string, syscall.RawConn) error) (net.PacketConn, error) {
 			return nil, syscall.EAFNOSUPPORT
 		}
@@ -232,7 +232,7 @@ func TestProbeUnprivilegedSocketIgnoresAnotherFlow(t *testing.T) {
 		return
 	}
 	withClampedPath(t, func(_ *clampedPath) {
-		setPingGroupRange(t, "0 0")
+		setPingGroupRange(t)
 		dropNetRawOnThisThread(t)
 		first, err := OpenICMP(context.Background(), FamilyIPv4, netip.Addr{}, DFBypassCache, "")
 		if err != nil {

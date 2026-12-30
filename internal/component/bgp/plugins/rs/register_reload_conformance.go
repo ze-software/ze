@@ -44,7 +44,7 @@ func init() {
 	if err := registry.RegisterReloadConformance(rsPluginName, registry.ReloadConformanceFixture{
 		Trees: conformanceTrees,
 		NewHarness: func() (registry.ReloadConformanceHarness, error) {
-			return newConformanceHarness()
+			return newConformanceHarness(), nil
 		},
 	}); err != nil {
 		panic("BUG: " + rsPluginName + ": register reload conformance: " + err.Error())
@@ -57,9 +57,9 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 			"route-server": map[string]any{
 				"worker-queue-size": "1024",
 			},
-			"peer": map[string]any{
+			tokenPeer: map[string]any{
 				"client-a": map[string]any{
-					rsClientLeaf: "true",
+					rsClientLeaf: sessionFactTrue,
 				},
 			},
 		},
@@ -69,9 +69,9 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 			"route-server": map[string]any{
 				"worker-queue-size": "2048",
 			},
-			"peer": map[string]any{
+			tokenPeer: map[string]any{
 				"client-a": map[string]any{
-					rsClientLeaf: "true",
+					rsClientLeaf: sessionFactTrue,
 				},
 			},
 		},
@@ -101,7 +101,7 @@ type conformanceHarness struct {
 	closeErr   error
 }
 
-func newConformanceHarness() (*conformanceHarness, error) {
+func newConformanceHarness() *conformanceHarness {
 	sdk.HostOwnsSignals()
 	engineEnd, pluginEnd := net.Pipe()
 	h := &conformanceHarness{
@@ -112,7 +112,7 @@ func newConformanceHarness() (*conformanceHarness, error) {
 		serveDone:  make(chan struct{}),
 	}
 	go h.runPlugin()
-	return h, nil
+	return h
 }
 
 func (h *conformanceHarness) onStart(host *rsHost) {

@@ -222,6 +222,8 @@ func (o *ownRoutes) install(p Peer) error {
 // putRouteBack writes a withdrawn GTSM route again in the main table and
 // answers cause, with the error of the write when the kernel refused that too.
 // A nil route is a peer that had none.
+//
+//nolint:unused // referenced by docs/architecture/gtsm.md while another session owns edits there
 func putRouteBack(addr netip.Addr, withdrawn *netlink.Route, cause error) error {
 	return putRouteBackInTable(addr, withdrawn, cause, unix.RT_TABLE_MAIN)
 }
@@ -355,12 +357,6 @@ func coversAddr(held *netlink.Addr, addr netip.Addr) bool {
 	return held.Peer != nil && held.Peer.Contains(ip)
 }
 
-// ownRouteAddr answers the address of a GTSM host route in the main table, and
-// false for any other route.
-func ownRouteAddr(route *netlink.Route) (netip.Addr, bool) {
-	return ownRouteAddrInTable(route, unix.RT_TABLE_MAIN)
-}
-
 // ownRouteAddrInTable answers the address of a GTSM host route in tableID, and
 // false for any other route.
 func ownRouteAddrInTable(route *netlink.Route, tableID uint32) (netip.Addr, bool) {
@@ -473,7 +469,7 @@ func applyHopLimitRoutesInTable(tableID uint32, vrfDevice string, wanted, previo
 	return errors.Join(errs...)
 }
 
-// installHopLimitRoute writes the peer's host route, carrying the hop limit as
+// installHopLimitRouteInTable writes the peer's host route, carrying the hop limit as
 // its RTAX_HOPLIMIT metric.
 //
 // The next hop is the one the kernel resolves for the peer address without this
@@ -487,10 +483,6 @@ func applyHopLimitRoutesInTable(tableID uint32, vrfDevice string, wanted, previo
 //
 // The next hop is a copy. A path that changes later is seen when the peer is
 // resolved again (SetPeers), and a multipath route gives one of its paths.
-func installHopLimitRoute(p Peer) error {
-	return installHopLimitRouteInTable(p, unix.RT_TABLE_MAIN, "")
-}
-
 func installHopLimitRouteInTable(p Peer, tableID uint32, vrfDevice string) error {
 	resolved, err := resolveNextHopInInstance(p.Addr, vrfDevice)
 	if err != nil {

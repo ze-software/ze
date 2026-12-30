@@ -527,7 +527,7 @@ func chainBootHub(t *testing.T, onFetch func(fleet.ConfigFetchRequest) fleet.Con
 			}
 			go func() {
 				defer conn.Close() //nolint:errcheck // test cleanup
-				if _, readErr := readAuthLine(conn, 512); readErr != nil {
+				if _, readErr := readAuthLine(conn); readErr != nil {
 					return
 				}
 				if _, writeErr := conn.Write([]byte("#0 ok\n")); writeErr != nil {
@@ -804,7 +804,7 @@ func startWaitHub(t *testing.T, present func(handshake int32, root *pki.Root) (*
 			}
 			opened = append(opened, conn)
 			_ = conn.SetDeadline(time.Now().Add(bootWaitBound))
-			if _, readErr := readAuthLine(conn, 512); readErr != nil {
+			if _, readErr := readAuthLine(conn); readErr != nil {
 				_ = conn.Close() // The client refused the certificate.
 				continue
 			}
@@ -1343,7 +1343,7 @@ func namedBootHub(t *testing.T, certDNSName string) (port string, root *pki.Root
 			}
 			go func() {
 				defer conn.Close() //nolint:errcheck // test cleanup
-				if _, readErr := readAuthLine(conn, 512); readErr != nil {
+				if _, readErr := readAuthLine(conn); readErr != nil {
 					return
 				}
 				if _, writeErr := conn.Write([]byte("#0 ok\n")); writeErr != nil {

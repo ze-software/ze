@@ -136,15 +136,6 @@ func stateChangedString(p *plugin.PeerInfo) string {
 	return p.LastStateChange.Format(time.RFC3339)
 }
 
-// ribStatusCommand is the canonical line that selects BGP's table on show rib,
-// the bgp provider bgp/plugins/cmd/rib registers. Kept as a
-// string constant, not an import: cmd/peer reaches the RIB plugin's per-peer
-// route counts by runtime dispatch (`show rib | limit protocol bgp | status`,
-// narrowed by
-// `| limit peer` and `| limit family`), preserving plugin self-containment,
-// exactly as cmd/rib does. See ai/rules/plugins.md.
-const ribStatusCommand = "show rib | limit protocol bgp"
-
 // ribRouteCount is a peer's Adj-RIB-In (in) and Adj-RIB-Out (out) size.
 type ribRouteCount struct {
 	In               int  `json:"in"`

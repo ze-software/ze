@@ -52,7 +52,7 @@ func TestRRPhysicalStateKeepsSiblingAndSuccessorBothInputs(t *testing.T) {
 			require.True(t, rr.peers[successor].Up)
 			require.True(t, rr.peers[sibling].Up)
 			require.Equal(t, uint64(142), rr.peers[successor].DestinationSession)
-			targets := rr.targets(peerIdentity{owner: 999, address: netip.MustParseAddr("192.0.2.9"), connection: 99}, family.Family{})
+			targets := rr.targets(peerIdentity{owner: 999, address: netip.MustParseAddr("192.0.2.9"), connection: 99})
 			require.Len(t, targets, 2)
 			feed(701, 40, rpc.SessionStateUp)
 			require.NotContains(t, rr.peers, peerIdentity{owner: 701, connection: 40, address: original.address})

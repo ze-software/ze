@@ -255,17 +255,6 @@ func (scope *dashboardScope) devicesWith(field string, negated bool, values ...s
 	return scope.tab(dashTabDevices, filter).String()
 }
 
-// names answers the names of the scope's devices, as a history question
-// takes them.
-func (scope *dashboardScope) names() []string {
-	names := make([]string, 0, len(scope.views))
-	for index := range scope.views {
-		names = append(names, scope.views[index].Device.Name)
-	}
-
-	return names
-}
-
 // dashboardRange answers the chart range of the request. A request built
 // without one shows the default range.
 func dashboardRange(request *PageRequest) ChartRange {

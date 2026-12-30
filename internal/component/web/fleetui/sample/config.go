@@ -42,8 +42,6 @@ const (
 
 	// fetchDelay is how long after a revision is written a device fetches it.
 	fetchDelay = 20 * time.Second
-	// localChanges counts the local edits of the diverged device.
-	localChanges = 3
 )
 
 // configShape is what differs between two texts of one device's

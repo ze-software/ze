@@ -98,9 +98,9 @@ func init() {
 		// on bgp-adj-rib-in's Stage-2 configure, which completes before peers
 		// start. See ClaimPeerUpReplay in server_handlers.go.
 		Claims:            []string{ClaimPeerUpReplay, disseminationRole},
-		ClaimSessionScope: []rpc.FilterSessionFact{{Fact: rsClientLeaf, Values: []string{"true"}}},
+		ClaimSessionScope: []rpc.FilterSessionFact{{Fact: rsClientLeaf, Values: []string{sessionFactTrue}}},
 		// noteSourceUpdate counts the UPDATEs of route-server clients alone.
-		ReplaySourceScope: []rpc.FilterSessionFact{{Fact: rsClientLeaf, Values: []string{"true"}}},
+		ReplaySourceScope: []rpc.FilterSessionFact{{Fact: rsClientLeaf, Values: []string{sessionFactTrue}}},
 		Dissemination:     disseminationDecls(),
 		// handleState makes a peer a live forward target (Up + ForwardFrom, one
 		// critical section, server_handlers.go). An UPDATE taken delivery of

@@ -717,10 +717,7 @@ func TestLowerMasqueradeWithFlags(t *testing.T) {
 // PREVENTS: the parser accepting `connection-mark 0x10/0xff` and
 // Apply returning "unsupported match type" (the pre-P0 behavior).
 func TestLowerMatchConnMark(t *testing.T) {
-	exprs, err := lowerConnMarkMatch(0x10, 0xFF)
-	if err != nil {
-		t.Fatalf("lowerConnMarkMatch: %v", err)
-	}
+	exprs := lowerConnMarkMatch(0x10, 0xFF)
 	if len(exprs) != 3 {
 		t.Fatalf("len = %d, want 3 (Ct + Bitwise + Cmp)", len(exprs))
 	}
@@ -997,10 +994,7 @@ func TestLowerRedirectRejectsFlags(t *testing.T) {
 // nftables `icmp type <n>` rule compiles to.
 // PREVENTS: LNS rule 40 (icmp type-name echo-request) lowering wrong.
 func TestLowerICMPTypeMatch(t *testing.T) {
-	exprs, err := lowerICMPTypeMatch(unix.IPPROTO_ICMP, 8)
-	if err != nil {
-		t.Fatalf("lowerICMPTypeMatch: %v", err)
-	}
+	exprs := lowerICMPTypeMatch(unix.IPPROTO_ICMP, 8)
 	if len(exprs) != 4 {
 		t.Fatalf("len = %d, want 4 (l4proto dependency + Payload load + Cmp)", len(exprs))
 	}

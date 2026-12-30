@@ -106,6 +106,8 @@ func MetadataNamed(name string) (Metadata, bool) {
 // WithImportMetadata answers the session with meta as the ingress pass's
 // metadata map, which a metadata set writes. meta MUST be non-nil and MUST be
 // the map the received event carries.
+//
+//nolint:gocritic // hugeParam: Session value semantics preserve immutable per-chain state.
 func (s Session) WithImportMetadata(meta map[string]any) Session {
 	s.meta, s.metaWritable = meta, meta != nil
 	return s
@@ -114,6 +116,8 @@ func (s Session) WithImportMetadata(meta map[string]any) Session {
 // WithExportMetadata answers the session with meta as the received route's
 // metadata map, which the metadata fields read and no set writes: every
 // destination of the route shares it.
+//
+//nolint:gocritic // hugeParam: Session value semantics preserve immutable per-chain state.
 func (s Session) WithExportMetadata(meta map[string]any) Session {
 	s.meta, s.metaWritable = meta, false
 	return s

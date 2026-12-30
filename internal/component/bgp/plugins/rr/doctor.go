@@ -531,9 +531,9 @@ func checkReflectorAttachGrantsTree(tree *config.Tree) []rpc.DoctorCheckDiagnost
 		return nil
 	}
 	rrEndpoints := make(map[string]bool)
-	for _, pc := range plugins {
-		if pc.CompiledIdentity() == rrPluginName {
-			rrEndpoints[pc.Name] = true
+	for i := range plugins {
+		if plugins[i].CompiledIdentity() == rrPluginName {
+			rrEndpoints[plugins[i].Name] = true
 		}
 	}
 	if len(rrEndpoints) == 0 {

@@ -14,7 +14,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -117,10 +116,10 @@ func TestFailedReplayLeavesNoLane(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				rig := newReplayRig(t)
 				test.setup(rig)
-				_, held := rig.rr.targetsWithHold(rig.source, family.Family{})
+				_, held := rig.rr.targetsWithHold(rig.source)
 				require.True(t, held, "control: the peer-up owes a report")
 				rig.replay(t)
-				targets, held := rig.rr.targetsWithHold(rig.source, family.Family{})
+				targets, held := rig.rr.targetsWithHold(rig.source)
 				require.Len(t, targets, 1, "the client still gets the live changes")
 				require.False(t, held)
 				require.Equal(t, test.owed, rig.rr.peers[rig.client].replayDebt != nil)

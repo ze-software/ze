@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin/registry"
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -159,7 +158,7 @@ func TestReflectorServesInternalPeers(t *testing.T) {
 			require.Empty(t, rr.replays.snapshot(), "eBGP peer UP must not start a replay goroutine")
 
 			targetAddrs := func(src peerIdentity) []string {
-				got := rr.targets(src, family.Family{})
+				got := rr.targets(src)
 				addrs := make([]string, 0, len(got))
 				for _, target := range got {
 					addrs = append(addrs, target.identity.address.String())

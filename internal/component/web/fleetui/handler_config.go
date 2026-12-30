@@ -70,8 +70,11 @@ const (
 
 // The keys of the two resolutions of a divergence. Each gives up one side.
 const (
-	keepDeviceKey = "keep-device"
-	restoreHubKey = "restore-hub"
+	keepDeviceKey            = "keep-device"
+	restoreHubKey            = "restore-hub"
+	savedFilterRenameAction  = "rename-filter"
+	savedFilterRemoveAction  = "remove-filter"
+	savedFilterDefaultAction = "default-filter"
 )
 
 // ErrResolutionRefused means a divergence was not resolved: the device has not
@@ -82,32 +85,32 @@ var ErrResolutionRefused = errors.New("the resolution of the divergence was refu
 // request carries, with the words its toast says it would have done. The
 // toast is the whole of what a prototype action does.
 var manageActions = map[string]string{
-	"edit-config":     "Edit the configuration",
-	"rollback":        "Roll back to this version",
-	keepDeviceKey:     "Keep the device's changes",
-	restoreHubKey:     "Restore the hub's version",
-	"pause":           "Pause the rollout",
-	"resume":          "Resume the rollout",
-	"abort":           "Abort the rollout",
-	"force-complete":  "Force the rollout complete",
-	rolloutStartKey:   "Start the rollout",
-	"add-device":      "Add the device",
-	"edit-device":     "Edit the device",
-	"remove-device":   "Remove the device",
-	"rename-value":    "Rename the label value",
-	"remove-key":      "Remove the label key",
-	"add-view":        "Add a tree view",
-	"move-up":         "Move the level up",
-	"move-down":       "Move the level down",
-	"remove-view":     "Remove the tree view",
-	"rename-filter":   "Rename the saved filter",
-	"remove-filter":   "Remove the saved filter",
-	"default-filter":  "Make the saved filter the default",
-	"edit-template":   "Change the template",
-	"change-access":   "Change the access of the profile",
-	"change-setting":  "Change the setting",
-	"change-history":  "Change the history retention",
-	"preview-default": "Preview the template",
+	"edit-config":            "Edit the configuration",
+	"rollback":               "Roll back to this version",
+	keepDeviceKey:            "Keep the device's changes",
+	restoreHubKey:            "Restore the hub's version",
+	"pause":                  "Pause the rollout",
+	"resume":                 "Resume the rollout",
+	"abort":                  "Abort the rollout",
+	"force-complete":         "Force the rollout complete",
+	rolloutStartKey:          "Start the rollout",
+	"add-device":             "Add the device",
+	"edit-device":            "Edit the device",
+	"remove-device":          "Remove the device",
+	"rename-value":           "Rename the label value",
+	"remove-key":             "Remove the label key",
+	"add-view":               "Add a tree view",
+	"move-up":                "Move the level up",
+	"move-down":              "Move the level down",
+	"remove-view":            "Remove the tree view",
+	savedFilterRenameAction:  "Rename the saved filter",
+	savedFilterRemoveAction:  "Remove the saved filter",
+	savedFilterDefaultAction: "Make the saved filter the default",
+	"edit-template":          "Change the template",
+	"change-access":          "Change the access of the profile",
+	"change-setting":         "Change the setting",
+	"change-history":         "Change the history retention",
+	"preview-default":        "Preview the template",
 }
 
 // manageAction answers an action of the manage family that submits the
@@ -189,7 +192,7 @@ func manageActionAnswer(ctx context.Context, request *PageRequest, form url.Valu
 }
 
 func isSavedFilterAction(key string) bool {
-	return key == "default-filter" || key == "remove-filter" || key == "rename-filter"
+	return key == savedFilterDefaultAction || key == savedFilterRemoveAction || key == savedFilterRenameAction
 }
 
 // manageSavedFilterAction executes saved-filter mutations against ViewsPart on
@@ -207,15 +210,15 @@ func manageSavedFilterAction(
 	var err error
 	var message, detail string
 	switch key {
-	case "default-filter":
+	case savedFilterDefaultAction:
 		err = request.Source.ViewsPart.SetDefaultFilter(ctx, target)
 		message = "Default filter updated."
 		detail = textbuf.New().Quoted(echoText(target)).Str(" is now the default filter for the estate Devices tab.").Slice()
-	case "remove-filter":
+	case savedFilterRemoveAction:
 		err = request.Source.ViewsPart.RemoveFilter(ctx, target)
 		message = "Saved filter removed."
 		detail = textbuf.New().Str("Removed ").Quoted(echoText(target)).Str(" from your saved filters.").Slice()
-	case "rename-filter":
+	case savedFilterRenameAction:
 		return manageRenameSavedFilter(ctx, request.Source.ViewsPart, target, strings.TrimSpace(form.Get("name")))
 	default:
 		return ToastView{}, true, opererr.New(

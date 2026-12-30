@@ -236,7 +236,7 @@ func sha256Hex(data []byte) string {
 	return textbuf.StringHex(sum[:])
 }
 
-func writeGzipImageAndSHA(t *testing.T, dir, name string, raw []byte) (string, string) {
+func writeGzipImageAndSHA(t *testing.T, dir string, raw []byte) (string, string) {
 	t.Helper()
 	var gzBuf bytes.Buffer
 	gw := gzip.NewWriter(&gzBuf)
@@ -246,12 +246,12 @@ func writeGzipImageAndSHA(t *testing.T, dir, name string, raw []byte) (string, s
 	if err := gw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	imgPath := filepath.Join(dir, name+".gz")
+	imgPath := filepath.Join(dir, "ze.img.gz")
 	if err := os.WriteFile(imgPath, gzBuf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	shaPath := imgPath + ".sha256"
-	if err := os.WriteFile(shaPath, []byte(sha256Hex(gzBuf.Bytes())+"  "+name+".gz\n"), 0o600); err != nil {
+	if err := os.WriteFile(shaPath, []byte(sha256Hex(gzBuf.Bytes())+"  ze.img.gz\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return imgPath, shaPath

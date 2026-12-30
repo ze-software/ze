@@ -141,6 +141,8 @@ type hookFile struct {
 
 // parseHookFile reads Go syntax, top-level functions, binding comments, and the
 // native action registry when this is the file that declares it.
+//
+//nolint:unparam // accepts filename alongside text to match parseHookFileWithConsts.
 func parseHookFile(text, path string) (hookFile, error) {
 	return parseHookFileWithConsts(text, path, nil)
 }

@@ -57,16 +57,22 @@ func ExportSession(dest, source filterapi.PeerFilterInfo, sourceKnown bool, kind
 
 // IsExport identifies an engine-created export context. It says nothing about
 // whether the supplied kind is known; callers MUST judge that independently.
+//
+//nolint:gocritic // hugeParam: Session value semantics preserve immutable per-chain state.
 func (s Session) IsExport() bool { return s.exporting }
 
 // ExportKind answers the authority supplied for this export run, or unknown
 // when none was supplied. It is operational context, never a filter field or
 // metadata a plugin can set.
+//
+//nolint:gocritic // hugeParam: Session value semantics preserve immutable per-chain state.
 func (s Session) ExportKind() filterapi.ExportKind { return s.exportKind }
 
 // UnconfiguredAccepts answers the absent policy default for this route's
 // direction. Import retains its session-only rule; export additionally reads
 // authenticated per-route authority. Compiled chains MUST read this each run.
+//
+//nolint:gocritic // hugeParam: Session value semantics preserve immutable per-chain state.
 func (s Session) UnconfiguredAccepts() bool {
 	if s.exporting {
 		return filterapi.UnconfiguredExportAccepts(s.EBGP, s.exportKind)

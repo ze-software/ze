@@ -188,7 +188,11 @@ func quickParseTextEvent(text string) (string, uint64, string, string, error) {
 	s := textparse.NewScanner(text)
 
 	// peer
-	if tok, ok := s.Next(); !ok || tok != "peer" {
+	tok, ok := s.Next()
+	if !ok {
+		return "", 0, "", "", errInvalidTextEventMissingPeerPrefix
+	}
+	if tok != tokenPeer {
 		return "", 0, "", "", errInvalidTextEventMissingPeerPrefix
 	}
 	// <addr>

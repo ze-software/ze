@@ -62,12 +62,12 @@ func (rr *routeReflector) sourcePolicyActor(owner, generation uint64) (peerIdent
 	return peerIdentity{}, false
 }
 
-func (rr *routeReflector) targets(source peerIdentity, fam family.Family) []peerTarget {
-	targets, _ := rr.targetsWithHold(source, fam)
+func (rr *routeReflector) targets(source peerIdentity) []peerTarget {
+	targets, _ := rr.targetsWithHold(source)
 	return targets
 }
 
-func (rr *routeReflector) targetsWithHold(source peerIdentity, fam family.Family) ([]peerTarget, bool) {
+func (rr *routeReflector) targetsWithHold(source peerIdentity) ([]peerTarget, bool) {
 	rr.mu.RLock()
 	defer rr.mu.RUnlock()
 	src := rr.peers[source]
@@ -77,7 +77,7 @@ func (rr *routeReflector) targetsWithHold(source peerIdentity, fam family.Family
 		if identity.owner == source.owner {
 			continue
 		}
-		if !state.takesLocked(src, fam) {
+		if !state.takesLocked(src, family.Family{}) {
 			continue
 		}
 		if state.awaitingSessionReady {

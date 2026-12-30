@@ -130,6 +130,8 @@ type sharedPath struct {
 // Reset points the view at update for a new chain run, dropping every value
 // the previous run decoded. update MUST stay valid, and its bytes unchanged,
 // until Clear or the next Reset.
+//
+//nolint:gocritic // hugeParam: Session is copied onto View at the start of a filter run.
 func (v *View) Reset(update *wireu.WireUpdate, session Session) {
 	v.update = update
 	v.session = session

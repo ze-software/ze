@@ -215,16 +215,6 @@ func parseConfigSectionObject(data, root string) (map[string]any, error) {
 	return raw, nil
 }
 
-// validateRSNoImportASPathPrepend refuses any peer or dynamic-group template
-// whose effective session > rs-client is true when its active import filter
-// chain (global, group, or peer level) references a policy { statement }
-// definition carrying set { as-path-prepend }.
-//
-// RFC 7947 Section 2.2.2.1: "the route server SHOULD NOT prepend its own AS number to the AS_PATH segment nor modify the AS_PATH segment in any other way."
-func validateRSNoImportASPathPrepend(bgpTree, policyTree map[string]any) error {
-	return validateRSNoImportASPathPrependInInstance("", bgpTree, policyTree)
-}
-
 func validateRSNoImportASPathPrependInInstance(instance string, bgpTree, policyTree map[string]any) error {
 	prependDefs := collectPrependModifyDefs(policyTree)
 	if len(prependDefs) == 0 {
@@ -384,11 +374,6 @@ func statementRefName(ref string) string {
 		return name
 	}
 	return ""
-}
-
-// peerTargetLabel formats a peer or dynamic-group template for operator errors.
-func peerTargetLabel(name string, origin configjson.PeerOrigin) string {
-	return peerTargetLabelInInstance("", name, origin)
 }
 
 func peerTargetLabelInInstance(instance, name string, origin configjson.PeerOrigin) string {

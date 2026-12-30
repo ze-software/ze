@@ -344,10 +344,10 @@ func (walk *absentWalk) choose(t *testing.T) {
 	walk.objects = append(walk.objects, fleetui.Address{Kind: fleetui.ObjectTasks}, fleetui.Address{Kind: fleetui.ObjectAdmin})
 }
 
-// ask requests one address. part names the part the run is about. A handler
+// ask requests one address. A handler
 // that panics answers no page, and the walk goes on. Markup that is byte for
 // byte that of the first whole run is not read a second time.
-func (walk *absentWalk) ask(ctx context.Context, routes http.Handler, part, address string) *walkAnswer {
+func (walk *absentWalk) ask(ctx context.Context, routes http.Handler, address string) *walkAnswer {
 	walk.requests.Add(1)
 
 	asked := &walkAsked{parts: map[string]bool{}}
@@ -409,10 +409,10 @@ func (walk *absentWalk) ask(ctx context.Context, routes http.Handler, part, addr
 
 // askAll requests every address, as many at a time as the machine has
 // processors, and answers in the order of addresses.
-func (walk *absentWalk) askAll(ctx context.Context, routes http.Handler, part string, addresses []string) []*walkAnswer {
+func (walk *absentWalk) askAll(ctx context.Context, routes http.Handler, addresses []string) []*walkAnswer {
 	answers := make([]*walkAnswer, len(addresses))
 	walkEach(len(addresses), func(index int) {
-		answers[index] = walk.ask(ctx, routes, part, addresses[index])
+		answers[index] = walk.ask(ctx, routes, addresses[index])
 	})
 
 	return answers
@@ -429,7 +429,7 @@ func (walk *absentWalk) askAsking(ctx context.Context, routes http.Handler, part
 			answers[index] = whole
 			return
 		}
-		answers[index] = walk.ask(ctx, routes, part, addresses[index])
+		answers[index] = walk.ask(ctx, routes, addresses[index])
 	})
 
 	return answers
@@ -468,7 +468,7 @@ func (walk *absentWalk) collect(ctx context.Context) []walkFinding {
 	}
 
 	for len(pending) > 0 {
-		answers := walk.askAll(ctx, routes, "", pending)
+		answers := walk.askAll(ctx, routes, pending)
 		pending = nil
 		for _, answer := range answers {
 			if answer.refused && bare[answer.address] {
@@ -757,7 +757,7 @@ func (walk *absentWalk) changeAll(ctx context.Context) []walkFinding {
 	}
 
 	findings := []walkFinding{}
-	for _, answer := range walk.askAll(ctx, walk.routes(parts), "", walk.addresses) {
+	for _, answer := range walk.askAll(ctx, walk.routes(parts), walk.addresses) {
 		if answer.problem != "" {
 			findings = append(findings, walkFinding{run: walkRunSecond, address: answer.address, problem: answer.problem})
 			continue
@@ -790,7 +790,7 @@ func (walk *absentWalk) judgePart(ctx context.Context, part string) (findings []
 	failing := walk.routes(walkSetPart(walk.parts, part, walk.part(part, walkFails)))
 
 	changed := walk.askAsking(ctx, second, part, walk.addresses)
-	without := walk.askAll(ctx, leftOut, part, walk.addresses)
+	without := walk.askAll(ctx, leftOut, walk.addresses)
 	failed := walk.askAsking(ctx, failing, part, walk.addresses)
 	for index, address := range walk.addresses {
 		for _, run := range []struct {

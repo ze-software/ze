@@ -431,6 +431,8 @@ func parseImageStart(image, answer string) (ImageStart, error) {
 // its Prestart (wrapStart), against the image start the container would run.
 // It is the composition runScenario applies to every link member and every
 // peer with a Prestart, so a suite's test reads the start a container gets.
+//
+//nolint:gocritic // hugeParam: intentional value copy so wrapStart mutates only the returned PeerConfig.
 func ComposeStart(peer PeerConfig, links []Link, start ImageStart) PeerConfig {
 	wrapStart(&peer, linkScript(links, LinkMemberships(links, peer.Name, peer.Host)), start)
 	return peer

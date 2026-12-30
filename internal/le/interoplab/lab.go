@@ -614,7 +614,7 @@ func (s Suite) runScenario(ctx context.Context, plan ScenarioPlan, references ma
 			continue
 		}
 		phase = PhaseReadiness
-		if err := lab.waitPeer(ctx, *peer); err != nil {
+		if err := lab.waitPeer(ctx, peer); err != nil {
 			result.Error = err.Error()
 			return result
 		}
@@ -831,7 +831,7 @@ func (l *Lab) cleanup(ctx context.Context, created createdResources) []string {
 
 // waitPeer MUST satisfy the probe's exit and stdout requirements before the suite
 // starts the next peer. It passes the declared environment to every attempt.
-func (l *Lab) waitPeer(ctx context.Context, peer PeerConfig) error {
+func (l *Lab) waitPeer(ctx context.Context, peer *PeerConfig) error {
 	ready := peer.Ready
 	if ready.Timeout <= 0 {
 		return errors.New("peer readiness timeout must be positive")

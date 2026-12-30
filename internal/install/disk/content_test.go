@@ -262,7 +262,7 @@ func TestDiskOf4096ByteSectorsIsRefused(t *testing.T) {
 // PREVENTS: an ISO refusal that sends the operator to an image server.
 func TestRunISOErasesOtherDataOnlyWhenAccepted(t *testing.T) {
 	img, _ := buildFixtureImage(t, fixtureImageOpts{host: 0x11223344})
-	imgPath, shaPath := writeGzipImageAndSHA(t, t.TempDir(), "ze.img", img)
+	imgPath, shaPath := writeGzipImageAndSHA(t, t.TempDir(), img)
 	foreign := gptDiskOf(foreignPartitions()).Image()
 	for _, tc := range []struct {
 		name       string
@@ -343,7 +343,7 @@ func TestInstallWritesOnlyTheDiskItJudged(t *testing.T) {
 	torn := bytes.Clone(oldImg)
 	torn[gptdisk.SectorBytes+16] ^= 0xff
 	foreign := gptDiskOf(foreignPartitions()).Image()
-	imgPath, shaPath := writeGzipImageAndSHA(t, t.TempDir(), "ze.img", newImg)
+	imgPath, shaPath := writeGzipImageAndSHA(t, t.TempDir(), newImg)
 	host, port, _ := startRealImageHTTPServer(t, newImg)
 
 	for _, tc := range []struct {

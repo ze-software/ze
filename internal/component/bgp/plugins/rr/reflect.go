@@ -55,7 +55,7 @@ func (rr *routeReflector) reflectWire(event *rpc.StructuredEvent, msg *bgptypes.
 	entered := rr.forwards.enter(source.owner)
 	rr.withdrawalMu.Unlock()
 	state.leaseMu.Unlock()
-	targets, held := rr.targetsWithHold(source, family.Family{})
+	targets, held := rr.targetsWithHold(source)
 	if rr.enqueueForwardIfNeeded(source, msg.MessageID, targets, held, "cached reflection", entered) {
 		return nil
 	}
@@ -104,7 +104,7 @@ func (rr *routeReflector) reflectText(address string, owner, connection, receipt
 	entered := rr.forwards.enter(source.owner)
 	rr.withdrawalMu.Unlock()
 	state.leaseMu.Unlock()
-	targets, held := rr.targetsWithHold(source, family.Family{})
+	targets, held := rr.targetsWithHold(source)
 	if rr.enqueueForwardIfNeeded(source, msgID, targets, held, "cached text reflection", entered) {
 		return nil
 	}

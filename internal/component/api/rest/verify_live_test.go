@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+//nolint:unparam // helper keeps remoteAddr explicit at each spoofed-header test call site.
 func doRESTBodyFrom(t *testing.T, srv *RESTServer, method, path, body, remoteAddr string, headers map[string]string) doResult {
 	t.Helper()
 	var reader io.Reader = http.NoBody

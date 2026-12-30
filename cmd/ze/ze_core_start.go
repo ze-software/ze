@@ -1118,7 +1118,7 @@ func authenticateFirstSession(ctx context.Context, conn net.Conn, token, name st
 	release := context.AfterFunc(ctx, func() {
 		_ = conn.Close() //nolint:errcheck // interrupts the read below
 	})
-	authLine, readErr := readAuthLine(conn, 512)
+	authLine, readErr := readAuthLine(conn)
 	if !release() {
 		return fmt.Errorf("read auth response: %w", ctx.Err())
 	}
@@ -1168,8 +1168,10 @@ func firstConfigBytes(resp fleet.ConfigFetchResponse) ([]byte, error) {
 	return data, nil
 }
 
-// readAuthLine reads from conn byte-by-byte until newline or maxSize.
-func readAuthLine(conn net.Conn, maxSize int) ([]byte, error) {
+const authResponseMaxBytes = 512
+
+// readAuthLine reads from conn byte-by-byte until newline or authResponseMaxBytes.
+func readAuthLine(conn net.Conn) ([]byte, error) {
 	buf := make([]byte, 0, 128)
 	b := make([]byte, 1)
 	for {
@@ -1187,8 +1189,8 @@ func readAuthLine(conn net.Conn, maxSize int) ([]byte, error) {
 			return buf, nil
 		}
 		buf = append(buf, b[0])
-		if len(buf) >= maxSize {
-			return nil, fmt.Errorf("auth response exceeds %d bytes", maxSize)
+		if len(buf) >= authResponseMaxBytes {
+			return nil, fmt.Errorf("auth response exceeds %d bytes", authResponseMaxBytes)
 		}
 	}
 }

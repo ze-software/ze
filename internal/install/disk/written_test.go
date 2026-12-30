@@ -22,7 +22,7 @@ import (
 // PREVENTS: the growth or the seed mount changing a disk that took the name.
 func TestInstallStopsWhenAnotherDiskTakesTheName(t *testing.T) {
 	img, _ := buildFixtureImage(t, fixtureImageOpts{host: 0x11223344})
-	imgPath, shaPath := writeGzipImageAndSHA(t, t.TempDir(), "ze.img", img)
+	imgPath, shaPath := writeGzipImageAndSHA(t, t.TempDir(), img)
 	host, port, _ := startRealImageHTTPServer(t, img)
 
 	for _, tc := range []struct {

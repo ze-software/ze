@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -70,7 +69,7 @@ func TestRRUpdateSendDenialKeepsSource(t *testing.T) {
 			}))
 
 			third := rrOriginalFixture(t, "192.0.2.3", 703, 43)
-			targets := rr.targets(third, family.Family{})
+			targets := rr.targets(third)
 			require.Len(t, targets, 1)
 			require.Equal(t, permitted, targets[0].identity)
 
