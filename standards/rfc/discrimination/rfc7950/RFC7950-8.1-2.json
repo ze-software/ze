@@ -16,10 +16,10 @@
     "unit": "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadRefusesAConstraintViolation",
     "unit-sha": "5470c1a55734eb55",
     "claim-sha": "ba07c32a3761a178",
-    "route": "revert",
-    "producer": "internal/component/config/validate_sections.go::refuseInvalidCustomSections",
-    "producer-sha": "27694d2c0b824c14",
-    "break": "body of refuseInvalidCustomSections replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/config/loader.go::loadConfig",
+    "producer-sha": "49f8601445e4aa33",
+    "break": "line 187: \"err != nil\" -\u003e \"err != nil \u0026\u0026 startMode\""
   },
   {
     "rid": "RFC7950-8.1-2",
