@@ -7,24 +7,30 @@ judge and a commit. No spec owns this. He has not ordered a push.
 
 ## RESUME HERE
 
-Commit namespace: `./le commit session session b74c870c`. Board name:
-`hand14-claude` (`./le coord report`). `win10-agy` still holds an old claim on
-the handover folder, silent for days; ours was recorded beside it with `force`.
+Two commit namespaces hold judge approvals. Give `./le commit create` the right
+one: `session 3e4c0971` for packages 5 and 6, `session b74c870c` for 3, 7 and 8.
+Board name: `hand14-claude` (`./le coord report`). `win10-agy` still holds an old
+claim on the handover folder; ours was recorded beside it with `force`.
 
 S is `tmp/session/2026-12-30-140846/scratch`. `S/reports/<agent id>-<n>.md` holds
 each agent's full report: its exact files, its owed commands and what a judge
 must decide. A report is a claim, so read the producing code before acting on it.
+T is `tmp/session/2026-12-30-182806/scratch`, of the second session.
 
-Take "Packages" in this order: 5, 4, then the rest. Each is a commit of its own:
+Take "Packages" in this order: 5 with 6, 3, 8, 7, 9. Each is a commit of its own:
 run its tests, get its judge, commit, remove the handover page it frees. Then do
 "Pages" and remove this page.
 
-The Mac had a load above 300. Use the server for committed code.
-`~/tmp/hand14-fn.sh` is a working script for it: it sends a bundle of
-`main~400..main`, never fetches from GitHub, and copies the logs out before it
-removes its checkout. A fresh checkout has no generated YANG, so run
-`./le yang glue update` in it before a functional test. Send independent runs
-together, and keep one CPU-heavy job at a time on the Mac.
+- A judge wants staged disclosure: the units and their sources first, the diff
+  second, the code and the reasons last (`ai/skills/ze-test-judge.md`).
+- An agent brief that names a file is refused until this session has read that
+  file's README and design pages with the Read tool.
+- The Mac is loaded: a test build of the hub takes from four to ten minutes. Run
+  it in the background, one CPU-heavy job at a time.
+- The server is for committed code. `~/tmp/hand14-fn.sh` is a working script for
+  it: it sends a bundle of `main~400..main` and never fetches from GitHub. A fresh
+  checkout has no generated YANG, so run `./le yang glue update` in it before a
+  functional test.
 
 ## Committed
 
@@ -33,6 +39,7 @@ together, and keep one CPU-heavy job at a time on the Mac.
 | a0776cc0e4 | A `::` listener serves IPv4 again. Both SSH tests passed by name on Linux. Owed there: `./le test bgp plugin --pattern source-access-dual-stack` |
 | c3732116ca | The rules `documentation` and `writing`, and the pages on design approval |
 | fdcdd8d222 | The agent rules handover removed |
+| fa97611580 | Package 4: no unsigned write to the disk of an appliance. Owed there: `TestPreparedGokrazyRuntimeBuildsOffline`, which met a file another session was still writing |
 
 ## Packages, uncommitted
 
@@ -49,29 +56,67 @@ together, and keep one CPU-heavy job at a time on the Mac.
    "Existing Mechanisms" section. Until it lands, spec-rfc-summary-review holds the
    journal row for the AIGP default in a confederation.
 3. **The `~/tmp` hook refusal** (a803f3d0bb4f90a6f, judge ac15e67a1673bb9d1).
-   Approved, and the approval covers the text now in the tree. The package has not
-   run whole on this code: earlier runs met other edits that did not build. Owed:
-   the package, breaks A and B, lint, `./le ai hooks unit`. Then remove
-   `2026-12-05-hook-false-refusals.md`.
-4. **Security: unsigned appliance update addresses** (ad02e004c362fa6cc). The
-   vendored gokrazy no longer registers `/update/device-specific/<name>`, which
-   wrote raw disk sectors without a signed statement on three boards Ze does not
-   ship. Owed: its six commands. One gap needs an owner: after a switch and before
-   the reboot, a holder of a second signed statement can overwrite the chosen root
-   slot with unsigned bytes, because `/update/root` writes before it checks.
+   Committed as 9024acae58, with both breaks watched red and the hook fixtures
+   green. Nothing is owed on the code. The page `2026-12-05-hook-false-refusals.md` can go when
+   the three items of its last section are in the specs it names. The hint item is
+   there; the other two were not checked.
+4. **Security: unsigned appliance update addresses.** Committed as fa97611580. One
+   gap needs an owner: after a switch and before the reboot, a holder of a second
+   signed statement can overwrite the chosen root slot with unsigned bytes,
+   because `/update/root` writes before it checks. Two reds of its packages are not
+   its own: govpp differs from upstream with no patch since da9f32740c, and the
+   module download cache of gokrazy is not populated on this Mac.
 5. **Security: hub listeners and certificates** (ad5977a3de42ab866). A looking
    glass started by environment variable with no `auth-mode` was served without
-   login on `0.0.0.0:8443`, against the ruling of 2026-11-24. Fixed in the tree,
-   with the certificate variable that was ignored and a wrong conflict message. It
-   owes a judge for its edits A to E, then its nine commands. The hub's main file
-   is shared with another session.
+   login on `0.0.0.0:8443`, against the ruling of 2026-11-24. Fixed in the tree and
+   reviewed. The reload path compares the same settings and has no such hole. The
+   judge approved all eight units, edits A to E are applied, and every one of its
+   tests is green on the Mac (`T/job-unit-pkg-72f321e7.log`). Owed: the bare
+   `ze_core` build, lint, and commands 6 to 9 of the report, then the commit.
+
+   That run of the hub ended early: `TestStartOmissionKeepsRowsWhenTheTextCannotBeRead`,
+   an uncommitted test of another session, panics on purpose-written code
+   (`start_omission.go`), so no test of a later file ran. To see the rest, name the
+   tests with `run`. Reds of that run that no package here explains, causes not
+   looked for: `TestManagedServerStopJoinsStoredRead` and
+   `TestOwnerStopEndsLiveConnection` (no listener in the list),
+   `TestSessionEditorRefusesUndeclaredClient` (a permission refusal comes first),
+   and four `TestCheckKeyFilePath...` (the Mac's `/private` prefix in the path).
+
+   The hub's main file
+   holds lines of another session that call its untracked files
+   (`start_omission.go`, `earlier_config_health.go`, the `runningconfig` package):
+   commit by hunk, or with them.
 6. **Hub reload and startup** (a759b88272cf5dd15). Moving an MCP listener or
    editing its access list no longer needs a restart. An instance drain waits for
    a late plugin; that cause is an inference, and its command 4 (50 runs under
-   load on Linux) decides. It owes a judge for seven edits. It needs an owner for:
-   a failed start gives an operator's bad setting the code that says "Nothing in
-   the configuration causes it". After 5 and 6, remove
-   `2026-12-27-hub-tests-hidden-by-a-crash.md`.
+   load on Linux) decides.
+
+   A failed start gave an operator's bad setting `doctor-internal-defect`, which
+   says "Nothing in the configuration causes it". It now gives
+   `doctor-start-refused`, and two builtins with one wire method raise the event of
+   a defect, in the daemon and in `ze start --web-only`. Pages and two new tests
+   are written (`startup_failure_code_test.go`, `service_tls_test.go`), never run.
+   **Red:** `./le arch doctor-coverage check` refuses the new code, because no
+   doctor check declares it. The intended answer is the last-stop record: write the
+   refused start there as `RecordRefusedSchemaStop` does, and let the check that
+   reads the record declare and report the code, so `ze doctor` names it after a
+   failed start.
+
+   The test edits are applied, and every unit is approved in the ledger of
+   3e4c0971. Nothing has been compiled since they went in. Changing an approved
+   test again needs a new verdict. Owed:
+   - The hub tests on the Mac, by name (see package 5), and the bare build. Break to
+     watch: drop `ErrWireMethodHeld` from `reportBuiltinDefect`, and both
+     `wire_collision` cases go red.
+   - The report's commands 1 to 6. Command 4 needs Linux.
+   - Two comment edits the judge asked for: drop "deactivated server entry" from
+     the comment of `TestCommitKeepsSessionListener`, and name the moved
+     `TestCommitKeepsSessionListenerDeactivatedEntry` in `yang-config-design.md`.
+   - Seen, not changed: a wire collision in `ze start --web-only` ends with
+     `fix: ze show doctor`, which no daemon is left to answer.
+
+   After 5 and 6, remove `2026-12-27-hub-tests-hidden-by-a-crash.md`.
 7. **One reader of the data plane** (a68dc4029e13ab9e4, second report; judge
    aff232605927a0a1f). Approved. The commit must also remove the old test file the
    report names: until then the tests of the interface component do not compile.
@@ -80,19 +125,20 @@ together, and keep one CPU-heavy job at a time on the Mac.
    `08-plugin-dependencies-and-subsystems.md`.
 8. **Dead code** (a270f71f33b021ec4). The agent removed tests with `sed` before a
    judge had approved them, against the rules. HEAD holds every original. Judge
-   ab560c9e89950cc4e then approved 30 units and refused two:
-   - `TestISISP2PIIHRoundTrip` lost the variable `tw` and does not compile, so no
-     test of the IS-IS packet package runs. The report gives the line to put back;
-     then ask for a new verdict.
-   - `TestFleetHealthAggregation` was the only proof that `show fleet health` leaves
-     out a device the hub no longer declares. Write the test the report describes on
-     the live handler, then ask for a new verdict.
+   ab560c9e89950cc4e then approved 30 units and refused two. An agent answered both
+   refusals and fixed the LDP defect the judge found; `T/report-package8.md` holds
+   its files, breaks, owed commands and what a judge must decide. Nothing of it has
+   been compiled or run.
+   - `TestISISP2PIIHRoundTrip` compares against `tw` again. It owes a new verdict.
+   - `TestShowFleetHealthOmitsUndeclaredDevice` proves the rule on the live handler.
+     The deletion of `TestFleetHealthAggregation` owes a new verdict.
+   - An LDP neighbor that sends a label above 20 bits now draws a fatal
+     Notification. Before, Ze stored it, and a replay could lose the bindings of
+     every neighbor. Still to fix or give an owner: a Label Mapping with no label is
+     published as Explicit NULL.
 
    The commit body names one change: an external plugin schema that uses
-   `ze:edit-shortcut` is now refused. The judge also found an LDP defect to fix or
-   give an owner: a received label above 20 bits is stored, and the system RIB later
-   refuses the whole batch, so one peer's bad label can lose every peer's bindings
-   on a replay (read, not run). The old SSH client shim does not compile until its
+   `ze:edit-shortcut` is now refused. The old SSH client shim does not compile until its
    file is removed. Run `./le yang glue update` first. Not done: the four
    functions the report kept, everything under the BGP component, and the NLRI JSON
    writers, which need the `deadcode` run. Found: the config-claims gate counts
