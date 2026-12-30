@@ -1,17 +1,19 @@
 {
-  "note": "Re-judged by reading; no break was observed by this judge. Both halves of the sentence are proven by two positives: TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier (identical contents, byte-identical datagram, same Identifier) and TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator (Acct-Delay-Time required to differ, new Identifier and Request Authenticator). Two other tags fail. (1) The only negative, TestRFC2866AccountingDistinctRequestsDifferIdentifier, sends two separate requests, each answered, and no retransmission: that is the RFC2866-4.1-4 case, and it stays green if a retransmission breaks this clause. (2) TestRFC2866AccountingRetransmitTakesANewIdentifier retransmits after 150 ms, so Acct-Delay-Time is 0 in both datagrams and the contents are identical, yet it requires a new Identifier. Its claim says the delay value is updated, which the body never checks, and the first sentence of this row requires the opposite for identical contents. Configured timeouts are at least 1 second, so the shipped client does not meet that case. Closes with the changed-attributes test tagged as the negative, and the 150 ms test given a timeout over one second with an assertion that the value changed. The earlier enforced verdict missed both.",
+  "note": "Re-judged 2026-12-30 by reading, after 92057e5bab; no break was observed by this judge. The row has two halves with opposite answers, and each is now read off the wire. Identical contents: TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier drops the first datagram and requires the retransmission to be byte-identical, Identifier included. Changed contents: TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator (positive and negative) and TestRFC2866AccountingRetransmitTakesANewIdentifier wait 1.1 s, require the two Acct-Delay-Time values to differ, then require a new Identifier; the first also requires a new Request Authenticator equal to an independent Section 3 MD5 of its own datagram. A client that always keeps the Identifier fails the second group, and one that always changes it fails the first, so the pair is the omitted-delay test against the changed-delay tests, not the two tags on one function. Both defects of the earlier weak verdict are closed: the 150 ms retransmission that demanded a new Identifier for identical contents is gone, and a changed-attributes negative exists. Limitation: the negative tag on TestRFC2866AccountingDistinctRequestsDifferIdentifier sends two answered requests and no retransmission, so it proves nothing about this row. The verdict does not rest on it. Producer read: client.go exchange re-stamps the delay and draws NextID only when attempt > 0 and the client stamps Acct-Delay-Time; both configuration schemas hold the timeout at 1 second or more, so a stamped retransmission always changes its contents.",
   "requirement_sha": "57c04f27af1ae359",
   "tests": {
-    "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingDistinctRequestsDifferIdentifier": "6dcfa6f98e925263",
-    "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifier": "6dcfa6f98e925263",
-    "internal/component/radius/rfc2866_acct_delay_time_omit_test.go::TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier": "4b950159b4212d2b",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "c11cd1895d36c46a"
+    "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingDistinctRequestsDifferIdentifier": "947f275718dd359d",
+    "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifier": "947f275718dd359d",
+    "internal/component/radius/rfc2866_acct_delay_time_omit_test.go::TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier": "6b0b5fdc64b664d9",
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "0cc943269b99f1d8",
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator#2": "0cc943269b99f1d8"
   },
   "units": {
     "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingDistinctRequestsDifferIdentifier": "afc28b9ebd1ff1e0",
-    "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifier": "c4a07547407c5fc3",
-    "internal/component/radius/rfc2866_acct_delay_time_omit_test.go::TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier": "e7a05c2667ead367",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "75faa9d88708c6c8"
+    "internal/component/radius/rfc2866_accounting_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifier": "73463991982f9f4b",
+    "internal/component/radius/rfc2866_acct_delay_time_omit_test.go::TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier": "2af567e2c59a5db1",
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "5f036e3907c7c919",
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator#2": "5f036e3907c7c919"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

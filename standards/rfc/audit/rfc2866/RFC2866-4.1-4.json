@@ -1,17 +1,19 @@
 {
-  "note": "Re-judged by reading; no break was observed by this judge. Both triggers are proven positively and separately: TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator (attributes change, no reply received) and TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes (reply received, attributes byte-identical). The negative is not one: TestRFC2866IdentifierCounterCoversTheWholeSpace calls NextID 256 times and checks the values are distinct, which is the positive property again, on a helper, with no request sent. The case just outside the clause is a retransmission with unchanged attributes and no reply, where the same section says \"For retransmissions where the contents are identical, the Identifier MUST remain unchanged\"; a client that changes the Identifier on every send passes every tag of this row. RFC2865-4.1-5 has that negative for the Access-Request. Closes with a RFC2866-4.1-4 negative tag on TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier, which already checks it. The earlier enforced verdict did not examine the negative.",
+  "note": "Re-judged 2026-12-30 by reading, after 92057e5bab; no break was observed by this judge. Each trigger is proven alone on the wire. Attributes change, no reply received: TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator. Valid reply received, attributes byte-identical: TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes. The negative the earlier weak verdict found missing now exists: TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier takes the case just outside both triggers (no reply, attributes unchanged) and requires the Identifier to stay, which is what Section 4.1 says for it: \"For retransmissions where the contents are identical, the Identifier MUST remain unchanged.\" A client that changes the Identifier on every send passes both positives and fails there. Limitation: the negative tag on TestRFC2866IdentifierCounterCoversTheWholeSpace is the positive property again on the NextID helper, with no request sent; the verdict does not rest on it. TestRFC2866IdentifierChangesForANewRequest holds both triggers at once and isolates neither. Producers read: client.go askChosen (NextID per request) and exchange (NextID per re-stamped retransmission).",
   "requirement_sha": "dcb1d7f4e8205c4b",
   "tests": {
+    "internal/component/radius/rfc2866_acct_delay_time_omit_test.go::TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier": "6b0b5fdc64b664d9",
     "internal/component/radius/rfc2866_packet_test.go::TestRFC2866IdentifierChangesForANewRequest": "5ee7328e5d8dc6d7",
     "internal/component/radius/rfc2866_packet_test.go::TestRFC2866IdentifierCounterCoversTheWholeSpace": "5ee7328e5d8dc6d7",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "c11cd1895d36c46a",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes": "c11cd1895d36c46a"
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "0cc943269b99f1d8",
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes": "0cc943269b99f1d8"
   },
   "units": {
+    "internal/component/radius/rfc2866_acct_delay_time_omit_test.go::TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier": "2af567e2c59a5db1",
     "internal/component/radius/rfc2866_packet_test.go::TestRFC2866IdentifierChangesForANewRequest": "e9166933ae908595",
     "internal/component/radius/rfc2866_packet_test.go::TestRFC2866IdentifierCounterCoversTheWholeSpace": "9fccf2d0268a27a2",
-    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "75faa9d88708c6c8",
+    "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator": "5f036e3907c7c919",
     "internal/component/radius/rfc2866_sent_request_test.go::TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes": "35dc7b69e8b6ac4e"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }
