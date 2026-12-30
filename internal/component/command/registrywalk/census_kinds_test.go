@@ -943,6 +943,14 @@ func censusTable() []censusRow {
 		nameRow("show log recent", "component", "plugins/log/cmd handlers.go component filter", "bgp"),
 		pluginNameRow("show log recent", "plugins/log/cmd handlers.go InspectPlugin"),
 		nameRow("show log recent", "operation", "plugins/log/cmd handlers.go operation filter", "op-1"),
+		nameRow("show log recent", "host", "plugins/log/cmd handlers.go host filter", "router-1"),
+		{
+			command: "show log recent", key: "state", kind: "log-state",
+			handler:   "plugins/log/cmd register.go checkLogState",
+			accepts:   []string{"pending", "PENDING"},
+			canonical: map[string]string{"PENDING": "pending"},
+			refuses:   []string{"bogus"},
+		},
 		{
 			command: "show system kernel-log", key: "level", kind: "kernel-log-level",
 			handler: "plugins/host-cmd/cmd show_kernel_log_linux.go",

@@ -182,6 +182,15 @@ func (r *textRefines) apply(refine *gyang.Statement, target *gyang.Entry) {
 			target.Description = property.Argument
 		case property.Keyword == "default":
 			target.Default = []string{property.Argument}
+		case property.Keyword == "mandatory":
+			switch property.Argument {
+			case "true":
+				target.Mandatory = gyang.TSTrue
+			case "false":
+				target.Mandatory = gyang.TSFalse
+			default:
+				r.fail(refine, "carries mandatory "+property.Argument+", want true or false")
+			}
 		case strings.Contains(property.Keyword, ":"):
 			replaced[r.extensionName(property)] = true
 			extensions = append(extensions, property)
@@ -252,7 +261,8 @@ const textRefineFixture = `module text-refine {
 	extension mark;
 	grouping inner {
 		leaf a { type string; default "declared"; description "declared text"; t:help "declared help"; t:mark; }
-		leaf b { type string; description "declared b"; }
+		leaf b { type string; mandatory true; description "declared b"; }
+		container box;
 		choice pick { case first { leaf f { type string; } } }
 	}
 	grouping middle {
@@ -262,7 +272,12 @@ const textRefineFixture = `module text-refine {
 		}
 	}
 	container plain { uses inner; }
-	container nested { uses middle { refine a { description "outer text"; t:help "outer help"; } } }
+	container nested {
+		uses middle {
+			refine a { description "outer text"; t:help "outer help"; }
+			refine b { mandatory false; }
+		}
+	}
 	container deep { uses inner { refine pick/first/f { default "deep"; } } }
 	container grafted;
 	augment "/t:grafted" { uses inner { refine a { default "grafted"; } } }
@@ -282,11 +297,12 @@ func TestTextOracleAppliesRefines(t *testing.T) {
 		holder, defaultValue, description string
 		extensions                        []string
 		siblingDescription                string
+		siblingMandatory                  gyang.TriState
 	}{
-		{"plain", "declared", "declared text", []string{"t:help declared help", "t:mark "}, "declared b"},
-		{"nested", "middle", "outer text", []string{"t:mark ", "t:help outer help"}, "middle b"},
-		{"deep", "declared", "declared text", []string{"t:help declared help", "t:mark "}, "declared b"},
-		{"grafted", "grafted", "declared text", []string{"t:help declared help", "t:mark "}, "declared b"},
+		{"plain", "declared", "declared text", []string{"t:help declared help", "t:mark "}, "declared b", gyang.TSTrue},
+		{"nested", "middle", "outer text", []string{"t:mark ", "t:help outer help"}, "middle b", gyang.TSFalse},
+		{"deep", "declared", "declared text", []string{"t:help declared help", "t:mark "}, "declared b", gyang.TSTrue},
+		{"grafted", "grafted", "declared text", []string{"t:help declared help", "t:mark "}, "declared b", gyang.TSTrue},
 	} {
 		t.Run(want.holder, func(t *testing.T) {
 			holder := root.Dir[want.holder]
@@ -301,6 +317,7 @@ func TestTextOracleAppliesRefines(t *testing.T) {
 			}
 			assert.Equal(t, want.extensions, extensions)
 			assert.Equal(t, want.siblingDescription, holder.Dir["b"].Description)
+			assert.Equal(t, want.siblingMandatory, holder.Dir["b"].Mandatory)
 		})
 	}
 	assert.Equal(t, []string{"deep"}, root.Dir["deep"].Dir["pick"].Dir["first"].Dir["f"].Default)
@@ -313,7 +330,7 @@ func TestTextOracleAppliesRefines(t *testing.T) {
 // PREVENTS: the equivalence test passing over a refine neither side applied.
 func TestTextOracleRefusesWhatItDoesNotModel(t *testing.T) {
 	for _, refused := range []struct{ name, statement, message string }{
-		{"property", `container x { uses inner { refine a { mandatory true; } } }`, "carries mandatory"},
+		{"property", `container x { uses inner { refine box { presence "present"; } } }`, "carries presence"},
 		{"target", `container x { uses inner { refine absent { description "x"; } } }`, "matched no node"},
 		{"deviation", `deviation "/t:plain/t:b" { deviate add { default "x"; } }`, "would apply before the refines"},
 	} {

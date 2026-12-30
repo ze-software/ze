@@ -28,6 +28,7 @@ func TestAllRaceChildOverridesLauncherCGO(t *testing.T) {
 	raceChildren := 0
 	run := func(name string, argv []string, root string, environment []string, tally io.Writer) int {
 		if !slices.Contains(argv, "-race") {
+			_, _ = io.WriteString(tally, "ok  \tgithub.com/ze-software/ze/internal/core/env\t0.01s\n") //nolint:errcheck // test writer
 			return 0
 		}
 		raceChildren++

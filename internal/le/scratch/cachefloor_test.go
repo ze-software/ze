@@ -48,7 +48,7 @@ func TestCacheFloorFollowsTheOldestRunningBuild(t *testing.T) {
 	}{
 		{name: "no build", processes: []procscan.Process{process(5, 9*time.Hour, "vim", "go.mod")}, want: 65 * minute, workDir: 30 * minute, why: "no build"},
 		{name: "the oldest of two builds", processes: []procscan.Process{process(6, 3*minute, "go", "build"), process(7, 10*minute, "go", "test")}, want: 75 * minute, workDir: 40 * minute, why: "pid 7"},
-		{name: "this run", processes: []procscan.Process{process(1, 20*minute, "go", "run")}, want: 65 * minute, workDir: 30 * minute, why: "no build"},
+		{name: "this run", processes: []procscan.Process{{PID: 1, StartedAt: now.Add(-20 * minute), Argv: []string{"go", "run"}}}, want: 65 * minute, workDir: 30 * minute, why: "no build"},
 		{name: "a job slot", processes: []procscan.Process{process(8, 5*minute, "/bin/le", "job", "run")}, holders: []job.Holder{{PID: 8, Label: "lint"}}, want: 70 * minute, workDir: 35 * minute, why: "le job lint"},
 		{name: "a guest", processes: []procscan.Process{process(8, 5*minute, "/usr/bin/qemu-system-aarch64")}, want: 70 * minute, workDir: 35 * minute, why: "pid 8"},
 		{name: "a container", processes: []procscan.Process{process(8, 5*minute, "docker", "run")}, want: 70 * minute, workDir: 35 * minute, why: "pid 8"},

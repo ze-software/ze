@@ -125,7 +125,8 @@ func TestMutationLaunchBoundary(t *testing.T) {
 			t.Fatalf("unsafe invocation %q permitted", words)
 		}
 	}
-	run, err := mutationCommand([]string{"go", "-C", "sub", "run", gomuPath, "run", "./pkg"}, "/project")
+	chdirArgs := []string{"go", "-C", "sub", "run", gomuPath, "run", "./pkg"}
+	run, err := mutationCommand(chdirArgs, "/project")
 	if err != nil || run == nil || run.dir != "/project/sub" || !slices.Equal(run.args, []string{"./pkg"}) {
 		t.Fatalf("changed directory or package: %+v %v", run, err)
 	}

@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/netip"
@@ -19,6 +20,7 @@ import (
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -499,6 +501,14 @@ func TestDetailColumnOrderBeatsStatisticsForMinimalPeer(t *testing.T) {
 // the peer address field ("address") on `| capabilities` and `| statistics`
 // for `show bgp`.
 func TestPeerCapabilitiesAndStatisticsSupportResolve(t *testing.T) {
+	restore := network.RegisterDNSClient(network.DNSClientFunc(func(_ context.Context, name string, qtype uint16) ([]string, uint32, string, error) {
+		if qtype == network.DNSTypePTR && name == "1.2.0.192.in-addr.arpa." {
+			return []string{"peer1.example.test."}, 60, "NOERROR", nil
+		}
+		return nil, 0, "NOERROR", nil
+	}))
+	t.Cleanup(restore)
+
 	cases := []struct {
 		command   string
 		payload   string
