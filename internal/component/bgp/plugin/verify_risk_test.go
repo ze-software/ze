@@ -56,8 +56,9 @@ func TestPluginRiskWarnings(t *testing.T) {
 
 	t.Run("unrelated peer edit emits zero warnings", func(t *testing.T) {
 		cand := baseTree()
-		cand["peer"].(map[string]any)["unrelated"].(map[string]any)["description"] = "new"
-		cand["peer"].(map[string]any)["unrelated"].(map[string]any)["disable"] = "true"
+		unrelated := mapAt(t, cand, "peer", "unrelated")
+		unrelated["description"] = "new"
+		unrelated["disable"] = "true"
 		if got := checkBGPRiskWarnings(baseTree(), cand, origin("bgp", "192.0.2.1", "198.51.100.0/24")); len(got) != 0 {
 			t.Fatalf("expected 0 warnings, got %#v", got)
 		}
@@ -72,7 +73,7 @@ func TestPluginRiskWarnings(t *testing.T) {
 
 	t.Run("md5 password change alone emits zero warnings and leaks no secret", func(t *testing.T) {
 		cand := baseTree()
-		cand["peer"].(map[string]any)["transit-a"].(map[string]any)["connection"].(map[string]any)["md5"].(map[string]any)["password"] = "rotated-secret-value"
+		mapAt(t, cand, "peer", "transit-a", "connection", "md5")["password"] = "rotated-secret-value"
 		if got := checkBGPRiskWarnings(baseTree(), cand, origin("bgp", "192.0.2.1", "198.51.100.0/24")); len(got) != 0 {
 			t.Fatalf("expected 0 warnings for md5-only change, got %#v", got)
 		}
@@ -80,44 +81,44 @@ func TestPluginRiskWarnings(t *testing.T) {
 
 	cases := []struct {
 		name     string
-		mutate   func(map[string]any) map[string]any
+		mutate   func(*testing.T, map[string]any) map[string]any
 		wantCode string
 	}{
 		{
 			name: "remove matching peer",
-			mutate: func(c map[string]any) map[string]any {
-				delete(c["peer"].(map[string]any), "transit-a")
+			mutate: func(t *testing.T, c map[string]any) map[string]any {
+				delete(mapAt(t, c, "peer"), "transit-a")
 				return c
 			},
 			wantCode: riskCodeBGPPeerRemoved,
 		},
 		{
 			name: "disable matching peer",
-			mutate: func(c map[string]any) map[string]any {
-				c["peer"].(map[string]any)["transit-a"].(map[string]any)["disable"] = "true"
+			mutate: func(t *testing.T, c map[string]any) map[string]any {
+				mapAt(t, c, "peer", "transit-a")["disable"] = "true"
 				return c
 			},
 			wantCode: riskCodeBGPPeerDisabled,
 		},
 		{
 			name: "modify policy on matching peer",
-			mutate: func(c map[string]any) map[string]any {
-				c["peer"].(map[string]any)["transit-a"].(map[string]any)["policy"] = map[string]any{"import": []any{"reject-all"}}
+			mutate: func(t *testing.T, c map[string]any) map[string]any {
+				mapAt(t, c, "peer", "transit-a")["policy"] = map[string]any{"import": []any{"reject-all"}}
 				return c
 			},
 			wantCode: riskCodeBGPPolicyChanged,
 		},
 		{
 			name: "modify group used by matching peer",
-			mutate: func(c map[string]any) map[string]any {
-				c["group"].(map[string]any)["upstreams"].(map[string]any)["policy"] = map[string]any{"import": []any{"deny"}}
+			mutate: func(t *testing.T, c map[string]any) map[string]any {
+				mapAt(t, c, "group", "upstreams")["policy"] = map[string]any{"import": []any{"deny"}}
 				return c
 			},
 			wantCode: riskCodeBGPGroupChanged,
 		},
 		{
 			name: "remove entire bgp root",
-			mutate: func(map[string]any) map[string]any {
+			mutate: func(*testing.T, map[string]any) map[string]any {
 				return map[string]any{}
 			},
 			wantCode: riskCodeBGPRootRemoved,
@@ -126,7 +127,7 @@ func TestPluginRiskWarnings(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cand := tc.mutate(baseTree())
+			cand := tc.mutate(t, baseTree())
 			warnings := checkBGPRiskWarnings(baseTree(), cand, origin("bgp", "192.0.2.1", "198.51.100.0/24"))
 			if len(warnings) == 0 {
 				t.Fatalf("expected risk warning %q, got none", tc.wantCode)
@@ -149,4 +150,17 @@ func TestPluginRiskWarnings(t *testing.T) {
 			}
 		})
 	}
+}
+
+func mapAt(t *testing.T, root map[string]any, keys ...string) map[string]any {
+	t.Helper()
+	cur := root
+	for _, key := range keys {
+		next, ok := cur[key].(map[string]any)
+		if !ok {
+			t.Fatalf("key %q is %T, want map[string]any", key, cur[key])
+		}
+		cur = next
+	}
+	return cur
 }

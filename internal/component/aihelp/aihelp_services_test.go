@@ -37,7 +37,7 @@ func TestAIHelpListsEveryEnvironmentService(t *testing.T) {
 	}
 	wantNames := []string{
 		"api-server", "backup", "bgp", "bmp", "chaos", "cli", "daemon",
-		"exabgp", "gnmi", "l2tp", "log", "looking-glass", "mcp", "mtu",
+		"exabgp", "gnmi", "l2tp", "looking-glass", "mcp", "mtu",
 		"ntp", "reactor", "ssh", "web",
 	}
 	if !slices.Equal(wantNames, names) {

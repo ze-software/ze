@@ -299,11 +299,32 @@ func TestDecodeNotificationInvalid(t *testing.T) {
 // "ipv6/unicast send-receive" for AddPathBoth, and skips entries with AddPathNone.
 // PREVENTS: byte-drift when migrating formatCapability off fmt.Sprintf.
 func TestDecodeOpenAddPathReceive(t *testing.T) {
-	// OPEN with AddPath cap (code 69) carrying three tuples:
+	// Valid wire OPEN with AddPath cap (code 69) carrying two valid tuples:
 	//   ipv4/unicast receive (mode=1)
 	//   ipv6/unicast both    (mode=3)
-	//   ipv4/multicast none  (mode=0, must be skipped)
-	openBytes := []byte{
+	validOpen := []byte{
+		0x04,       // version 4
+		0xfd, 0xe9, // AS 65001
+		0x00, 0x5a, // hold 90
+		0x01, 0x02, 0x03, 0x04, // router id 1.2.3.4
+		0x0c, // opt param len = 12
+		// Optional Parameter type=2 (Capabilities), length=10
+		0x02, 0x0a,
+		// AddPath capability code=69 (0x45), length=8
+		0x45, 0x08,
+		0x00, 0x01, 0x01, 0x01, // ipv4/unicast receive
+		0x00, 0x02, 0x01, 0x03, // ipv6/unicast both
+	}
+
+	decoded := DecodeOpen(validOpen)
+
+	require.Len(t, decoded.Capabilities, 2, "valid tuples decoded: %+v", decoded.Capabilities)
+	require.Equal(t, DecodedCapability{Code: 69, Name: "addpath", Value: "ipv4/unicast receive"}, decoded.Capabilities[0])
+	require.Equal(t, DecodedCapability{Code: 69, Name: "addpath", Value: "ipv6/unicast send-receive"}, decoded.Capabilities[1])
+
+	// Wire OPEN whose AddPath cap includes Send/Receive=0 (invalid per RFC 7911 §4):
+	// the entire capability is treated as not understood and rendered as raw octets.
+	invalidOpen := []byte{
 		0x04,       // version 4
 		0xfd, 0xe9, // AS 65001
 		0x00, 0x5a, // hold 90
@@ -315,14 +336,11 @@ func TestDecodeOpenAddPathReceive(t *testing.T) {
 		0x45, 0x0c,
 		0x00, 0x01, 0x01, 0x01, // ipv4/unicast receive
 		0x00, 0x02, 0x01, 0x03, // ipv6/unicast both
-		0x00, 0x01, 0x02, 0x00, // ipv4/multicast none (skipped)
+		0x00, 0x01, 0x02, 0x00, // ipv4/multicast mode=0 (invalid -> ignore capability)
 	}
 
-	decoded := DecodeOpen(openBytes)
-
-	require.Len(t, decoded.Capabilities, 2, "none mode must be skipped: %+v", decoded.Capabilities)
-	require.Equal(t, DecodedCapability{Code: 69, Name: "addpath", Value: "ipv4/unicast receive"}, decoded.Capabilities[0])
-	require.Equal(t, DecodedCapability{Code: 69, Name: "addpath", Value: "ipv6/unicast send-receive"}, decoded.Capabilities[1])
+	ignored := DecodeOpen(invalidOpen)
+	require.Equal(t, []DecodedCapability{{Code: 69, Name: "unknown-69", Value: "000101010002010300010200"}}, ignored.Capabilities)
 }
 
 // TestDecodeNotification_UnknownSubcode verifies the "Subcode(N)" fallback.

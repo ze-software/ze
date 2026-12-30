@@ -128,15 +128,33 @@ func TestNetworkInstanceMistakeRefusedFirst(t *testing.T) {
 // field today, and the refusal names it and the keys an instance holds.
 // PREVENTS: an instance that accepts a protocol block and runs none.
 func TestNetworkInstancePrematureSubblocksRejected(t *testing.T) {
-	for keyword, statement := range map[string]string{
-		"bgp":                 "bgp { }",
-		"ospf":                "ospf { }",
-		"isis":                "isis { }",
-		"static":              "static { }",
-		"import":              "import blue;",
-		"route-distinguisher": "route-distinguisher 65000:1;",
-		"route-target":        "route-target 65000:1;",
-	} {
+	gated := map[string]struct {
+		statement string
+		tag       string
+	}{
+		"bgp":                 {statement: "bgp { }", tag: "ze_bgp"},
+		"ospf":                {statement: "ospf { }", tag: "ze_ospf"},
+		"isis":                {statement: "isis { }", tag: "ze_isis"},
+		"route-distinguisher": {statement: "route-distinguisher 65000:1;", tag: "ze_bgp"},
+		"route-target":        {statement: "route-target 65000:1;", tag: "ze_bgp"},
+	}
+	for keyword, tc := range gated {
+		for door, load := range configDoors {
+			t.Run(keyword+"/"+door, func(t *testing.T) {
+				_, err := load("network { instance red { table 1001; "+tc.statement+" } }", "test.conf", nil)
+				require.Error(t, err)
+				for _, named := range []string{keyword, tc.tag, "compiled without"} {
+					assert.ErrorContains(t, err, named)
+				}
+			})
+		}
+	}
+	ungatedOrUnknown := map[string]string{
+		"static":     "static { }",
+		"import":     "import blue;",
+		"vrf-policy": "vrf-policy { }",
+	}
+	for keyword, statement := range ungatedOrUnknown {
 		for door, load := range configDoors {
 			t.Run(keyword+"/"+door, func(t *testing.T) {
 				_, err := load("network { instance red { table 1001; "+statement+" } }", "test.conf", nil)
@@ -144,6 +162,7 @@ func TestNetworkInstancePrematureSubblocksRejected(t *testing.T) {
 				for _, named := range []string{keyword, ni.TableLeaf, ni.InterfaceLeaf} {
 					assert.ErrorContains(t, err, named)
 				}
+				assert.NotContains(t, err.Error(), "build tag")
 			})
 		}
 	}

@@ -429,8 +429,8 @@ func TestSchemaWantsConfigPopulated(t *testing.T) {
 		t.Fatalf("failed to get ze-bgp-conf schema: %v", err)
 	}
 
-	if !slices.Equal(bgpSchema.WantsConfig, []string{"bgp", "bfd", "policy"}) {
-		t.Errorf("ze-bgp WantsConfig should be [bgp bfd policy], got %v", bgpSchema.WantsConfig)
+	if !slices.Equal(bgpSchema.WantsConfig, []string{"bgp", "network/instance/*/bgp", "bfd", "policy"}) {
+		t.Errorf("ze-bgp WantsConfig should be [bgp network/instance/*/bgp bfd policy], got %v", bgpSchema.WantsConfig)
 	}
 }
 
