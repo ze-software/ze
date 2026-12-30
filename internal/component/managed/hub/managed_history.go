@@ -339,6 +339,7 @@ type historySeriesBucketAccum struct {
 	sum          float64
 	maxVal       float64
 	hasVal       bool
+	hasMax       bool
 	value        float64
 	count        uint32
 	obsMinutes   uint32
@@ -1966,32 +1967,20 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 	boundaryUnix := ceilDivInt64(nowUTC.Unix()-int64(HistoryFineHorizonMinutes)*60, HistoryCoarseSlotMinutes*60) * HistoryCoarseSlotMinutes * 60
 	boundary := time.Unix(boundaryUnix, 0).UTC()
 
-	coarseSlots, fineMinutes := buildSeriesTimeGrid(clippedFrom, clippedUntil, boundary)
-	nativeBucketCount := len(coarseSlots) + len(fineMinutes)
-	if nativeBucketCount == 0 {
-		return []HistorySeriesRow{}, nil
-	}
-	effectivePoints := nativeBucketCount
-	if query.Points > 0 && query.Points < effectivePoints {
-		effectivePoints = query.Points
-	}
-
-	// Pre-check row bound before allocating full output.
-	seriesCount := len(specs)
-	if !query.Reduce {
-		seriesCount *= len(names)
-	}
-	if seriesCount > 0 && effectivePoints > HistoryQueryMaxRows/seriesCount {
-		return nil, historyRowBoundError(seriesCount * effectivePoints)
-	}
-
 	if query.Reduce {
+		slotMinutes := h.setSlotMinutesLocked(names, clippedFrom)
+		periods := buildReducedPeriods(clippedFrom, clippedUntil, boundary, slotMinutes, query.Points)
+		if len(periods) == 0 {
+			return []HistorySeriesRow{}, nil
+		}
+		effectivePoints := len(periods)
+		seriesCount := len(specs)
+		if seriesCount > 0 && effectivePoints > HistoryQueryMaxRows/seriesCount {
+			return nil, historyRowBoundError(seriesCount * effectivePoints)
+		}
 		rows := make([]HistorySeriesRow, 0, seriesCount*effectivePoints)
 		for _, spec := range specs {
-			buckets := h.buildReducedBucketsLocked(names, &spec, coarseSlots, fineMinutes, clippedFrom, clippedUntil)
-			if query.Points > 0 && len(buckets) > query.Points {
-				buckets = rebucketSeriesAccum(buckets, query.Points, &spec, true)
-			}
+			buckets := h.buildReducedBucketsOnePassLocked(names, &spec, clippedFrom, clippedUntil, slotMinutes, periods)
 			for i := range buckets {
 				rows = append(rows, accumToSeriesRow("", nil, &spec, &buckets[i], true))
 			}
@@ -2005,6 +1994,22 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 		return rows, nil
 	}
 
+	coarseSlots, fineMinutes := buildSeriesTimeGrid(clippedFrom, clippedUntil, boundary)
+	nativeBucketCount := len(coarseSlots) + len(fineMinutes)
+	if nativeBucketCount == 0 {
+		return []HistorySeriesRow{}, nil
+	}
+	effectivePoints := nativeBucketCount
+	if query.Points > 0 && query.Points < effectivePoints {
+		effectivePoints = query.Points
+	}
+
+	// Pre-check row bound before allocating full output.
+	seriesCount := len(specs) * len(names)
+	if seriesCount > 0 && effectivePoints > HistoryQueryMaxRows/seriesCount {
+		return nil, historyRowBoundError(seriesCount * effectivePoints)
+	}
+
 	rows := make([]HistorySeriesRow, 0, seriesCount*effectivePoints)
 	for _, name := range names {
 		labels := maps.Clone(meta[name].Labels)
@@ -2012,7 +2017,7 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 		for _, spec := range specs {
 			buckets := h.buildDeviceBucketsLocked(dev, &spec, coarseSlots, fineMinutes, clippedFrom, clippedUntil)
 			if query.Points > 0 && len(buckets) > query.Points {
-				buckets = rebucketSeriesAccum(buckets, query.Points, &spec, false)
+				buckets = rebucketDeviceByTime(buckets, clippedFrom, clippedUntil, query.Points)
 			}
 			for i := range buckets {
 				rows = append(rows, accumToSeriesRow(name, labels, &spec, &buckets[i], false))
@@ -2317,6 +2322,7 @@ func (h *ManagedHistoryStore) buildDeviceBucketsLocked(dev *historyDevice, spec 
 				acc.sum = sum
 				acc.maxVal = maxVal
 				acc.hasVal = true
+				acc.hasMax = true
 				acc.value = sum / float64(cnt)
 				acc.count = cnt
 				acc.obsMinutes = uint32(bits.OnesCount16(obsMask))
@@ -2350,6 +2356,7 @@ func (h *ManagedHistoryStore) buildDeviceBucketsLocked(dev *historyDevice, spec 
 				acc.sum = b.Sum
 				acc.maxVal = b.Max
 				acc.hasVal = true
+				acc.hasMax = true
 				acc.value = b.Sum / float64(b.Count)
 				acc.count = uint32(b.Count)
 				acc.obsMinutes = 1
@@ -2369,8 +2376,256 @@ func (h *ManagedHistoryStore) buildDeviceBucketsLocked(dev *historyDevice, spec 
 	return out
 }
 
-func (h *ManagedHistoryStore) buildReducedBucketsLocked(names []string, spec *fleet.SampleFigureSpec, coarseSlots, fineMinutes []int64, from, until time.Time) []historySeriesBucketAccum {
-	out := make([]historySeriesBucketAccum, 0, len(coarseSlots)+len(fineMinutes))
+type reducedPeriod struct {
+	start      time.Time
+	end        time.Time
+	resolution string
+	minStart   int64
+	minEnd     int64
+	slotOffset int
+	slotCount  int
+}
+
+func (h *ManagedHistoryStore) setSlotMinutesLocked(names []string, clippedFrom time.Time) int64 {
+	maxSec := max(0, h.cfg.IntervalSeconds)
+	for _, name := range names {
+		dev := h.devices[name]
+		if dev == nil {
+			continue
+		}
+		if !dev.latest.hasReport {
+			continue
+		}
+		if !dev.latest.receivedAt.Before(clippedFrom) {
+			maxSec = max(maxSec, dev.latest.lastIntervalSec)
+		}
+	}
+	if maxSec <= 0 {
+		return 1
+	}
+	return max(int64(1), ceilDivInt64(int64(maxSec), 60))
+}
+
+func buildReducedPeriods(clippedFrom, clippedUntil, boundary time.Time, slotMinutes int64, points int) []reducedPeriod {
+	rangeMinStart := floorDivInt64(clippedFrom.Unix(), 60)
+	rangeMinEnd := ceilDivInt64(clippedUntil.Unix(), 60)
+	if rangeMinStart >= rangeMinEnd {
+		return nil
+	}
+	slotStartIdx := floorDivInt64(rangeMinStart, slotMinutes)
+	slotEndIdx := ceilDivInt64(rangeMinEnd, slotMinutes)
+	totalSlots := max(int64(1), slotEndIdx-slotStartIdx)
+
+	periodResolution := func(pStart, pEnd time.Time) string {
+		if !pEnd.After(boundary) {
+			return historyResolutionCoarse
+		}
+		if !pStart.Before(boundary) {
+			return historyResolutionFine
+		}
+		return historyResolutionCombined
+	}
+
+	if points > 0 {
+		slotsPerPeriod := max(int64(1), ceilDivInt64(totalSlots, int64(points)))
+		periods := make([]reducedPeriod, 0, min(int(totalSlots), points))
+		for pSlotStart := slotStartIdx; pSlotStart < slotEndIdx; pSlotStart += slotsPerPeriod {
+			pSlotEnd := min(pSlotStart+slotsPerPeriod, slotEndIdx)
+			pMinStart := max(pSlotStart*slotMinutes, rangeMinStart)
+			pMinEnd := min(pSlotEnd*slotMinutes, rangeMinEnd)
+			pStart := time.Unix(pSlotStart*slotMinutes*60, 0).UTC()
+			if clippedFrom.After(pStart) {
+				pStart = clippedFrom
+			}
+			pEnd := time.Unix(pSlotEnd*slotMinutes*60, 0).UTC()
+			if clippedUntil.Before(pEnd) {
+				pEnd = clippedUntil
+			}
+			periods = append(periods, reducedPeriod{
+				start:      pStart,
+				end:        pEnd,
+				resolution: periodResolution(pStart, pEnd),
+				minStart:   pMinStart,
+				minEnd:     pMinEnd,
+				slotOffset: int(pSlotStart - slotStartIdx),
+				slotCount:  int(pSlotEnd - pSlotStart),
+			})
+		}
+		return periods
+	}
+
+	if slotMinutes == 1 {
+		coarseSlots, fineMinutes := buildSeriesTimeGrid(clippedFrom, clippedUntil, boundary)
+		periods := make([]reducedPeriod, 0, len(coarseSlots)+len(fineMinutes))
+		for _, slot15 := range coarseSlots {
+			slotStart := time.Unix(slot15*HistoryCoarseSlotMinutes*60, 0).UTC()
+			slotEnd := slotStart.Add(HistoryCoarseSlotMinutes * time.Minute)
+			pMinStart, pMinEnd, clipStart, clipEnd := clipMinuteRange(slotStart, slotEnd, clippedFrom, clippedUntil)
+			periods = append(periods, reducedPeriod{
+				start:      clipStart,
+				end:        clipEnd,
+				resolution: historyResolutionCoarse,
+				minStart:   pMinStart,
+				minEnd:     pMinEnd,
+				slotOffset: int(pMinStart - rangeMinStart),
+				slotCount:  int(max(int64(1), pMinEnd-pMinStart)),
+			})
+		}
+		for _, minute := range fineMinutes {
+			slotStart := time.Unix(minute*60, 0).UTC()
+			slotEnd := slotStart.Add(time.Minute)
+			clipStart, clipEnd := clipTimeRange(slotStart, slotEnd, clippedFrom, clippedUntil)
+			periods = append(periods, reducedPeriod{
+				start:      clipStart,
+				end:        clipEnd,
+				resolution: historyResolutionFine,
+				minStart:   minute,
+				minEnd:     minute + 1,
+				slotOffset: int(minute - rangeMinStart),
+				slotCount:  1,
+			})
+		}
+		return periods
+	}
+
+	// slotMinutes > 1 without points: align boundary to whole sampling slots,
+	// widening coarse periods to multiples of HistoryCoarseSlotMinutes and fine
+	// periods to one sampling slot each.
+	boundaryMin := floorDivInt64(boundary.Unix(), 60)
+	coarseEndSlot := min(ceilDivInt64(boundaryMin, slotMinutes), slotEndIdx)
+	coarseSlotsPerPeriod := max(int64(1), ceilDivInt64(HistoryCoarseSlotMinutes, slotMinutes))
+	periods := make([]reducedPeriod, 0, totalSlots)
+	for pSlotStart := slotStartIdx; pSlotStart < coarseEndSlot; pSlotStart += coarseSlotsPerPeriod {
+		pSlotEnd := min(pSlotStart+coarseSlotsPerPeriod, coarseEndSlot)
+		pMinStart := max(pSlotStart*slotMinutes, rangeMinStart)
+		pMinEnd := min(pSlotEnd*slotMinutes, rangeMinEnd)
+		pStart := time.Unix(pSlotStart*slotMinutes*60, 0).UTC()
+		if clippedFrom.After(pStart) {
+			pStart = clippedFrom
+		}
+		pEnd := time.Unix(pSlotEnd*slotMinutes*60, 0).UTC()
+		if clippedUntil.Before(pEnd) {
+			pEnd = clippedUntil
+		}
+		periods = append(periods, reducedPeriod{
+			start:      pStart,
+			end:        pEnd,
+			resolution: historyResolutionCoarse,
+			minStart:   pMinStart,
+			minEnd:     pMinEnd,
+			slotOffset: int(pSlotStart - slotStartIdx),
+			slotCount:  int(pSlotEnd - pSlotStart),
+		})
+	}
+	fineStartSlot := max(slotStartIdx, coarseEndSlot)
+	for pSlotStart := fineStartSlot; pSlotStart < slotEndIdx; pSlotStart++ {
+		pSlotEnd := pSlotStart + 1
+		pMinStart := max(pSlotStart*slotMinutes, rangeMinStart)
+		pMinEnd := min(pSlotEnd*slotMinutes, rangeMinEnd)
+		pStart := time.Unix(pSlotStart*slotMinutes*60, 0).UTC()
+		if clippedFrom.After(pStart) {
+			pStart = clippedFrom
+		}
+		pEnd := time.Unix(pSlotEnd*slotMinutes*60, 0).UTC()
+		if clippedUntil.Before(pEnd) {
+			pEnd = clippedUntil
+		}
+		periods = append(periods, reducedPeriod{
+			start:      pStart,
+			end:        pEnd,
+			resolution: historyResolutionFine,
+			minStart:   pMinStart,
+			minEnd:     pMinEnd,
+			slotOffset: int(pSlotStart - slotStartIdx),
+			slotCount:  1,
+		})
+	}
+	return periods
+}
+
+type coarseCursor struct {
+	ring        *coarseRing
+	pos         int
+	valIdx      int
+	curSlot15   int64
+	hasCur      bool
+	minuteMeans [HistoryCoarseSlotMinutes]float64
+	minuteMask  uint16
+}
+
+func newCoarseCursor(ring *coarseRing, startSlot15 int64) coarseCursor {
+	if ring == nil {
+		return coarseCursor{}
+	}
+	if ring.count == 0 {
+		return coarseCursor{}
+	}
+	pos, valStart := ring.lowerBoundPos(startSlot15)
+	if pos >= ring.count {
+		return coarseCursor{}
+	}
+	return coarseCursor{ring: ring, pos: pos, valIdx: valStart}
+}
+
+func (c *coarseCursor) atMinute(absMin int64) (float64, bool) {
+	if c.ring == nil {
+		return 0, false
+	}
+	wantSlot15 := floorDivInt64(absMin, HistoryCoarseSlotMinutes)
+	if !c.hasCur || wantSlot15 != c.curSlot15 {
+		c.hasCur = false
+		for c.pos < c.ring.count {
+			b := c.ring.buckets[(c.ring.head+c.pos)%len(c.ring.buckets)]
+			if b.Slot15 < wantSlot15 {
+				c.valIdx = (c.valIdx + bits.OnesCount16(b.MinuteMask)) % len(c.ring.minuteVals)
+				c.pos++
+				continue
+			}
+			if b.Slot15 > wantSlot15 {
+				return 0, false
+			}
+			c.curSlot15 = b.Slot15
+			c.minuteMask = b.MinuteMask
+			packed := 0
+			for off := range HistoryCoarseSlotMinutes {
+				if b.MinuteMask&(1<<off) == 0 {
+					continue
+				}
+				mSum, mCnt := c.ring.minuteAt(c.valIdx, packed)
+				packed++
+				c.minuteMeans[off] = mSum / float64(mCnt)
+			}
+			c.valIdx = (c.valIdx + packed) % len(c.ring.minuteVals)
+			c.pos++
+			c.hasCur = true
+			break
+		}
+		if !c.hasCur {
+			return 0, false
+		}
+	}
+	off := int(absMin - wantSlot15*HistoryCoarseSlotMinutes)
+	if c.minuteMask&(1<<off) == 0 {
+		return 0, false
+	}
+	return c.minuteMeans[off], true
+}
+
+func (h *ManagedHistoryStore) buildReducedBucketsOnePassLocked(
+	names []string,
+	spec *fleet.SampleFigureSpec,
+	clippedFrom, clippedUntil time.Time,
+	slotMinutes int64,
+	periods []reducedPeriod,
+) []historySeriesBucketAccum {
+	rangeMinStart := floorDivInt64(clippedFrom.Unix(), 60)
+	rangeMinEnd := ceilDivInt64(clippedUntil.Unix(), 60)
+	slotStartIdx := floorDivInt64(rangeMinStart, slotMinutes)
+	slotEndIdx := ceilDivInt64(rangeMinEnd, slotMinutes)
+	totalSlots := int(max(int64(1), slotEndIdx-slotStartIdx))
+	numMinutes := int(max(int64(1), rangeMinEnd-rangeMinStart))
+	numPeriods := len(periods)
+
 	figIdx := historyFigureIdx[spec.Name]
 	denIdx := -1
 	if spec.Denominator != "" {
@@ -2379,316 +2634,380 @@ func (h *ManagedHistoryStore) buildReducedBucketsLocked(names []string, spec *fl
 		}
 	}
 
-	// Pre-resolve device series pointers once per query.
-	seriesList := make([]*historySeries, len(names))
-	denList := make([]*historySeries, len(names))
-	for i, name := range names {
+	minAvgSum := make([]float64, numMinutes)
+	minRawSum := make([]float64, numMinutes)
+	minRawCount := make([]uint32, numMinutes)
+	minContrib := make([]uint32, numMinutes)
+
+	slotHasAny := make([]bool, totalSlots)
+
+	histMeanSum := make([]float64, totalSlots)
+	histDevCount := make([]uint32, totalSlots)
+	var histNumSum, histDenSum []float64
+	var histPairCount []uint32
+	if denIdx >= 0 {
+		histNumSum = make([]float64, totalSlots)
+		histDenSum = make([]float64, totalSlots)
+		histPairCount = make([]uint32, totalSlots)
+	}
+
+	periodContrib := make([]int, numPeriods)
+	periodRawSum := make([]float64, numPeriods)
+	periodRawCount := make([]uint32, numPeriods)
+	periodObsMins := make([]uint32, numPeriods)
+	periodSingleMax := make([]float64, numPeriods)
+
+	startSlot15 := floorDivInt64(rangeMinStart, HistoryCoarseSlotMinutes)
+	endSlot15 := ceilDivInt64(rangeMinEnd, HistoryCoarseSlotMinutes)
+
+	for _, name := range names {
 		dev := h.devices[name]
 		if dev == nil {
 			continue
 		}
-		seriesList[i] = dev.series[figIdx]
+		ser := dev.series[figIdx]
+		if ser == nil {
+			continue
+		}
+		if ser.coarse.count == 0 {
+			continue
+		}
+		pos, valIdx := ser.coarse.lowerBoundPos(startSlot15)
+		if pos >= ser.coarse.count {
+			continue
+		}
+
+		var denSer *historySeries
+		var denCursor coarseCursor
 		if denIdx >= 0 {
-			denList[i] = dev.series[denIdx]
-		}
-	}
-
-	for _, slot15 := range coarseSlots {
-		slotStart := time.Unix(slot15*HistoryCoarseSlotMinutes*60, 0).UTC()
-		slotEnd := slotStart.Add(HistoryCoarseSlotMinutes * time.Minute)
-		minStart, minEnd, clipStart, clipEnd := clipMinuteRange(slotStart, slotEnd, from, until)
-		totalMins := uint32(max(int64(1), minEnd-minStart))
-
-		var minSums [HistoryCoarseSlotMinutes]float64
-		var minCounts [HistoryCoarseSlotMinutes]uint32
-		var minMeanSums [HistoryCoarseSlotMinutes]float64
-		var unionMask uint16
-
-		acc := historySeriesBucketAccum{
-			start:        clipStart,
-			end:          clipEnd,
-			resolution:   historyResolutionCoarse,
-			totalMinutes: totalMins,
-			missing:      len(names),
-		}
-		var singleMax float64
-		for devIdx, ser := range seriesList {
-			if ser == nil {
-				continue
+			denSer = dev.series[denIdx]
+			if denSer != nil {
+				denCursor = newCoarseCursor(&denSer.coarse, startSlot15)
 			}
-			b, valStart, ok := ser.coarse.lookupRaw(slot15)
-			if !ok {
-				continue
+		}
+
+		curPeriod := -1
+		curSlot := int64(-1)
+		slotMinSum := 0.0
+		slotMinCnt := 0
+		slotPairNumSum := 0.0
+		slotPairDenSum := 0.0
+		slotPairCnt := 0
+
+		periodIdx := 0
+		periodSlots := 0
+		periodSlotMeanSum := 0.0
+		periodPairSlots := 0
+		periodPairNumSum := 0.0
+		periodPairDenSum := 0.0
+		devSingleMax := 0.0
+		hasSingleMax := false
+
+		flushSlot := func() {
+			if slotMinCnt <= 0 {
+				curSlot = -1
+				return
 			}
-			var devSum float64
-			var devCount uint32
-			var devMask uint16
-			baseMin := slot15 * HistoryCoarseSlotMinutes
-			packedIdx := 0
+			slotHasAny[int(curSlot-slotStartIdx)] = true
+			periodSlots++
+			periodSlotMeanSum += slotMinSum / float64(slotMinCnt)
+			if slotPairCnt > 0 {
+				periodPairSlots++
+				periodPairNumSum += slotPairNumSum / float64(slotPairCnt)
+				periodPairDenSum += slotPairDenSum / float64(slotPairCnt)
+			}
+			slotMinSum = 0
+			slotMinCnt = 0
+			slotPairNumSum = 0
+			slotPairDenSum = 0
+			slotPairCnt = 0
+			curSlot = -1
+		}
+
+		flushPeriod := func() {
+			flushSlot()
+			if curPeriod >= 0 && periodSlots > 0 {
+				p := &periods[curPeriod]
+				periodContrib[curPeriod]++
+				kIdx := p.slotOffset + periodSlots - 1
+				histDevCount[kIdx]++
+				histMeanSum[kIdx] += periodSlotMeanSum / float64(periodSlots)
+				if periodPairSlots > 0 {
+					kPairIdx := p.slotOffset + periodPairSlots - 1
+					histPairCount[kPairIdx]++
+					histNumSum[kPairIdx] += periodPairNumSum / float64(periodPairSlots)
+					histDenSum[kPairIdx] += periodPairDenSum / float64(periodPairSlots)
+				}
+				if hasSingleMax && periodContrib[curPeriod] == 1 {
+					periodSingleMax[curPeriod] = devSingleMax
+				}
+			}
+			periodSlots = 0
+			periodSlotMeanSum = 0
+			periodPairSlots = 0
+			periodPairNumSum = 0
+			periodPairDenSum = 0
+			devSingleMax = 0
+			hasSingleMax = false
+			curPeriod = -1
+		}
+
+		for pos < ser.coarse.count {
+			b := ser.coarse.buckets[(ser.coarse.head+pos)%len(ser.coarse.buckets)]
+			if b.Slot15 >= endSlot15 {
+				break
+			}
+			baseMin := b.Slot15 * HistoryCoarseSlotMinutes
+			packed := 0
 			for off := range HistoryCoarseSlotMinutes {
 				if b.MinuteMask&(1<<off) == 0 {
 					continue
 				}
-				mSum, mCnt := ser.coarse.minuteAt(valStart, packedIdx)
-				packedIdx++
+				mSum, mCnt := ser.coarse.minuteAt(valIdx, packed)
+				packed++
 				absMin := baseMin + int64(off)
-				if absMin < minStart {
+				if absMin < rangeMinStart {
 					continue
 				}
-				if absMin >= minEnd {
+				if absMin >= rangeMinEnd {
 					continue
 				}
-				devMask |= 1 << off
-				devSum += mSum
-				devCount += uint32(mCnt)
-				minSums[off] += mSum
-				minCounts[off] += uint32(mCnt)
-				minMeanSums[off] += mSum / float64(mCnt)
-			}
-			if devCount == 0 {
-				continue
-			}
-			if acc.contribMask == nil {
-				acc.contribMask = make(map[int]struct{})
-			}
-			acc.contribMask[devIdx] = struct{}{}
-			acc.contributors++
-			acc.sum += devSum
-			acc.count += devCount
-			unionMask |= devMask
-			if acc.contributors == 1 {
-				if devMask == b.MinuteMask {
-					singleMax = b.Max
-				} else {
-					singleMax = devSum / float64(devCount)
+				for periodIdx < numPeriods && absMin >= periods[periodIdx].minEnd {
+					periodIdx++
+				}
+				if periodIdx >= numPeriods {
+					continue
+				}
+				if curPeriod != periodIdx {
+					flushPeriod()
+					curPeriod = periodIdx
+				}
+				absSlot := floorDivInt64(absMin, slotMinutes)
+				if curSlot != absSlot {
+					flushSlot()
+					curSlot = absSlot
+				}
+
+				mMean := mSum / float64(mCnt)
+				relMin := int(absMin - rangeMinStart)
+				minAvgSum[relMin] += mMean
+				minRawSum[relMin] += mSum
+				minRawCount[relMin] += uint32(mCnt)
+				minContrib[relMin]++
+				if minContrib[relMin] == 1 {
+					periodObsMins[periodIdx]++
+				}
+				periodRawSum[periodIdx] += mSum
+				periodRawCount[periodIdx] += uint32(mCnt)
+				slotMinSum += mMean
+				slotMinCnt++
+
+				if denCursor.ring != nil {
+					if denMean, hasDen := denCursor.atMinute(absMin); hasDen {
+						slotPairNumSum += mMean
+						slotPairDenSum += denMean
+						slotPairCnt++
+					}
+				}
+
+				if periodContrib[periodIdx] == 0 {
+					candMax := mMean
+					p := &periods[periodIdx]
+					if baseMin >= p.minStart && baseMin+HistoryCoarseSlotMinutes <= p.minEnd {
+						candMax = b.Max
+					} else if fb, ok := ser.fine.lookup(absMin); ok {
+						candMax = fb.Max
+					}
+					if !hasSingleMax || candMax > devSingleMax {
+						devSingleMax = candMax
+						hasSingleMax = true
+					}
 				}
 			}
-			if denList[devIdx] != nil {
-				if dSum, _, dCnt, _, hasDen := denList[devIdx].coarse.lookupClipped(slot15, minStart, minEnd); hasDen {
-					acc.pairedNumSum += devSum / float64(devCount)
-					acc.pairedDenSum += dSum / float64(dCnt)
-					acc.hasPaired = true
-				}
-			}
+			valIdx = (valIdx + packed) % len(ser.coarse.minuteVals)
+			pos++
 		}
-
-		acc.missing = len(names) - acc.contributors
-		if acc.contributors > 0 {
-			acc.hasVal = true
-			acc.obsMinutes = uint32(bits.OnesCount16(unionMask))
-
-			var alignedPeak float64
-			hasPeak := false
-			var estateSumOverMins float64
-			for off := range HistoryCoarseSlotMinutes {
-				if unionMask&(1<<off) == 0 {
-					continue
-				}
-				var estateAtMin float64
-				switch spec.Agg {
-				case fleet.SampleAggSum:
-					estateAtMin = minMeanSums[off]
-				case fleet.SampleAggMean:
-					estateAtMin = minSums[off] / float64(minCounts[off])
-				case fleet.SampleAggRatio, fleet.SampleAggUnspecified:
-					estateAtMin = minMeanSums[off]
-				default:
-					// Open enum from pkg/fleet.
-					estateAtMin = minMeanSums[off]
-				}
-				estateSumOverMins += estateAtMin
-				if !hasPeak || estateAtMin > alignedPeak {
-					alignedPeak = estateAtMin
-					hasPeak = true
-				}
-			}
-
-			switch spec.Agg {
-			case fleet.SampleAggSum:
-				acc.value = estateSumOverMins / float64(acc.obsMinutes)
-			case fleet.SampleAggMean:
-				acc.value = acc.sum / float64(acc.count)
-			case fleet.SampleAggRatio:
-				if r, ok := fleet.SampleRatioValue(acc.pairedNumSum, acc.pairedDenSum); ok {
-					acc.value = r
-				}
-			case fleet.SampleAggUnspecified:
-				acc.value = estateSumOverMins / float64(acc.obsMinutes)
-			default:
-				// Open enum from pkg/fleet.
-				acc.value = estateSumOverMins / float64(acc.obsMinutes)
-			}
-
-			if acc.contributors == 1 && singleMax > alignedPeak {
-				acc.maxVal = singleMax
-			} else {
-				acc.maxVal = alignedPeak
-			}
-		}
-		out = append(out, acc)
+		flushPeriod()
 	}
 
-	for _, minute := range fineMinutes {
-		slotStart := time.Unix(minute*60, 0).UTC()
-		slotEnd := slotStart.Add(time.Minute)
-		clipStart, clipEnd := clipTimeRange(slotStart, slotEnd, from, until)
+	out := make([]historySeriesBucketAccum, numPeriods)
+	for pIdx := range numPeriods {
+		p := &periods[pIdx]
+		totalMins := uint32(max(int64(1), p.minEnd-p.minStart))
 		acc := historySeriesBucketAccum{
-			start:        clipStart,
-			end:          clipEnd,
-			resolution:   historyResolutionFine,
-			totalMinutes: 1,
+			start:        p.start,
+			end:          p.end,
+			resolution:   p.resolution,
+			totalMinutes: totalMins,
 			missing:      len(names),
 		}
-		var sumOfDeviceMeans float64
-		var singleMax float64
-		for devIdx, ser := range seriesList {
-			if ser == nil {
-				continue
-			}
-			b, ok := ser.fine.lookup(minute)
-			if !ok {
-				continue
-			}
-			if acc.contribMask == nil {
-				acc.contribMask = make(map[int]struct{})
-			}
-			acc.contribMask[devIdx] = struct{}{}
-			acc.contributors++
-			acc.sum += b.Sum
-			acc.count += uint32(b.Count)
-			devMean := b.Sum / float64(b.Count)
-			sumOfDeviceMeans += devMean
-			if acc.contributors == 1 {
-				singleMax = b.Max
-			}
-			if denList[devIdx] != nil {
-				if db, hasDen := denList[devIdx].fine.lookup(minute); hasDen {
-					acc.pairedNumSum += devMean
-					acc.pairedDenSum += db.Sum / float64(db.Count)
-					acc.hasPaired = true
-				}
+		activeSlots := 0
+		for s := range p.slotCount {
+			if slotHasAny[p.slotOffset+s] {
+				activeSlots++
 			}
 		}
-		acc.missing = len(names) - acc.contributors
-		if acc.contributors > 0 {
-			acc.hasVal = true
-			acc.obsMinutes = 1
-			switch spec.Agg {
-			case fleet.SampleAggSum:
-				acc.value = sumOfDeviceMeans
-			case fleet.SampleAggMean:
-				acc.value = acc.sum / float64(acc.count)
-			case fleet.SampleAggRatio:
-				if r, ok := fleet.SampleRatioValue(acc.pairedNumSum, acc.pairedDenSum); ok {
-					acc.value = r
-				}
-			case fleet.SampleAggUnspecified:
-				acc.value = sumOfDeviceMeans
-			default:
-				// Open enum from pkg/fleet.
-				acc.value = sumOfDeviceMeans
-			}
-			if acc.contributors == 1 {
-				acc.maxVal = singleMax
-			} else {
-				acc.maxVal = acc.value
-			}
+		if activeSlots == 0 {
+			out[pIdx] = acc
+			continue
 		}
-		out = append(out, acc)
-	}
 
+		contrib := periodContrib[pIdx]
+		acc.contributors = contrib
+		acc.missing = len(names) - contrib
+		acc.hasVal = true
+		acc.sum = periodRawSum[pIdx]
+		acc.count = periodRawCount[pIdx]
+		acc.obsMinutes = periodObsMins[pIdx]
+
+		weightedSum := 0.0
+		pairedNum := 0.0
+		pairedDen := 0.0
+		hasPairAny := false
+		for k := 1; k <= p.slotCount; k++ {
+			kIdx := p.slotOffset + k - 1
+			weight := 1.0
+			if k < activeSlots-1 {
+				weight = float64(k) / float64(activeSlots)
+			}
+			if histDevCount[kIdx] > 0 {
+				weightedSum += histMeanSum[kIdx] * weight
+			}
+			if len(histPairCount) > 0 && histPairCount[kIdx] > 0 {
+				pairedNum += histNumSum[kIdx] * weight
+				pairedDen += histDenSum[kIdx] * weight
+				hasPairAny = true
+			}
+		}
+
+		if hasPairAny {
+			acc.pairedNumSum = pairedNum
+			acc.pairedDenSum = pairedDen
+			acc.hasPaired = true
+		}
+		switch spec.Agg {
+		case fleet.SampleAggSum:
+			acc.value = weightedSum
+		case fleet.SampleAggMean:
+			acc.value = acc.sum / float64(acc.count)
+		case fleet.SampleAggRatio:
+			acc.value = weightedSum
+		case fleet.SampleAggUnspecified:
+			acc.value = weightedSum
+		default:
+			// Open enum from pkg/fleet.
+			acc.value = weightedSum
+		}
+
+		if contrib == 1 {
+			acc.hasMax = true
+			acc.maxVal = periodSingleMax[pIdx]
+		} else {
+			allFull := true
+			sawActive := false
+			peak := 0.0
+			for m := p.minStart; m < p.minEnd; m++ {
+				relMin := int(m - rangeMinStart)
+				mc := minContrib[relMin]
+				if mc == 0 {
+					continue
+				}
+				if mc != uint32(contrib) {
+					allFull = false
+					break
+				}
+				var minVal float64
+				if spec.Agg == fleet.SampleAggMean {
+					minVal = minRawSum[relMin] / float64(minRawCount[relMin])
+				} else {
+					minVal = minAvgSum[relMin]
+				}
+				if !sawActive || minVal > peak {
+					peak = minVal
+					sawActive = true
+				}
+			}
+			if allFull && sawActive {
+				acc.hasMax = true
+				acc.maxVal = peak
+			}
+		}
+		out[pIdx] = acc
+	}
 	return out
 }
 
-func rebucketSeriesAccum(in []historySeriesBucketAccum, points int, spec *fleet.SampleFigureSpec, reduced bool) []historySeriesBucketAccum {
-	n := len(in)
+func rebucketDeviceByTime(in []historySeriesBucketAccum, from, until time.Time, points int) []historySeriesBucketAccum {
 	if points <= 0 {
 		return in
 	}
-	if n <= points {
+	if len(in) <= points {
 		return in
 	}
-	out := make([]historySeriesBucketAccum, 0, points)
-	for g := range points {
-		lo := (g * n) / points
-		hi := ((g + 1) * n) / points
-		if lo >= hi {
+	totalNS := until.Sub(from)
+	if totalNS <= 0 {
+		return in
+	}
+
+	type windowAccum struct {
+		bucket historySeriesBucketAccum
+		used   bool
+	}
+	windows := make([]windowAccum, points)
+	for i := range in {
+		b := &in[i]
+		offset := max(b.start.Sub(from), 0)
+		hi, lo := bits.Mul64(uint64(offset), uint64(points))
+		wIdx, _ := bits.Div64(hi, lo, uint64(totalNS))
+		w := int(min(wIdx, uint64(points-1)))
+		slot := &windows[w]
+		if !slot.used {
+			slot.used = true
+			slot.bucket = *b
+			slot.bucket.pairedNumSum = b.pairedNumSum * float64(b.obsMinutes)
+			slot.bucket.pairedDenSum = b.pairedDenSum * float64(b.obsMinutes)
 			continue
 		}
-		first := in[lo]
-		last := in[hi-1]
-		merged := historySeriesBucketAccum{
-			start:      first.start,
-			end:        last.end,
-			resolution: first.resolution,
+		dst := &slot.bucket
+		dst.end = b.end
+		if b.resolution != dst.resolution {
+			dst.resolution = historyResolutionCombined
 		}
-		var weightedSum float64
-		var totalSelected int
-		var unionContrib map[int]struct{}
-		for i := lo; i < hi; i++ {
-			b := &in[i]
-			if b.resolution != merged.resolution {
-				merged.resolution = historyResolutionCombined
-			}
-			merged.totalMinutes += b.totalMinutes
-			if b.contributors+b.missing > totalSelected {
-				totalSelected = b.contributors + b.missing
-			}
-			if !b.hasVal {
-				continue
-			}
-			merged.obsMinutes += b.obsMinutes
-			merged.sum += b.sum
-			merged.count += b.count
-			if !merged.hasVal || b.maxVal > merged.maxVal {
-				merged.maxVal = b.maxVal
-			}
-			merged.hasVal = true
-			weightedSum += b.value * float64(b.obsMinutes)
-			if b.hasPaired {
-				merged.pairedNumSum += b.pairedNumSum * float64(b.obsMinutes)
-				merged.pairedDenSum += b.pairedDenSum * float64(b.obsMinutes)
-				merged.hasPaired = true
-			}
-			if len(b.contribMask) > 0 {
-				if unionContrib == nil {
-					unionContrib = make(map[int]struct{}, len(b.contribMask))
-				}
-				for idx := range b.contribMask {
-					unionContrib[idx] = struct{}{}
-				}
-			} else if b.contributors > merged.contributors {
-				merged.contributors = b.contributors
-			}
+		dst.totalMinutes += b.totalMinutes
+		if !b.hasVal {
+			continue
 		}
-		if len(unionContrib) > 0 {
-			merged.contributors = len(unionContrib)
+		dst.obsMinutes += b.obsMinutes
+		dst.sum += b.sum
+		dst.count += b.count
+		if !dst.hasVal || b.maxVal > dst.maxVal {
+			dst.maxVal = b.maxVal
 		}
-		merged.missing = max(0, totalSelected-merged.contributors)
-		if merged.hasVal {
-			if reduced {
-				switch spec.Agg {
-				case fleet.SampleAggMean:
-					merged.value = merged.sum / float64(merged.count)
-				case fleet.SampleAggRatio:
-					if r, ok := fleet.SampleRatioValue(merged.pairedNumSum, merged.pairedDenSum); ok {
-						merged.value = r
-					}
-				case fleet.SampleAggSum, fleet.SampleAggUnspecified:
-					if merged.obsMinutes > 0 {
-						merged.value = weightedSum / float64(merged.obsMinutes)
-					}
-				default:
-					// Open enum from pkg/fleet.
-					if merged.obsMinutes > 0 {
-						merged.value = weightedSum / float64(merged.obsMinutes)
-					}
-				}
-			} else {
-				merged.value = merged.sum / float64(merged.count)
-			}
+		dst.hasVal = true
+		dst.hasMax = dst.hasMax || b.hasMax
+		dst.contributors = 1
+		dst.missing = 0
+		if b.hasPaired {
+			dst.pairedNumSum += b.pairedNumSum * float64(b.obsMinutes)
+			dst.pairedDenSum += b.pairedDenSum * float64(b.obsMinutes)
+			dst.hasPaired = true
 		}
-		out = append(out, merged)
+	}
+
+	out := make([]historySeriesBucketAccum, 0, points)
+	for i := range windows {
+		if !windows[i].used {
+			continue
+		}
+		b := windows[i].bucket
+		if b.hasVal {
+			b.value = b.sum / float64(b.count)
+		}
+		if b.hasPaired && b.obsMinutes > 0 {
+			b.pairedNumSum /= float64(b.obsMinutes)
+			b.pairedDenSum /= float64(b.obsMinutes)
+		}
+		out = append(out, b)
 	}
 	return out
 }
@@ -2718,9 +3037,11 @@ func accumToSeriesRow(device string, labels map[string]string, spec *fleet.Sampl
 	_ = reduced
 	if acc.hasVal {
 		v := acc.value
-		m := acc.maxVal
 		row.Value = &v
-		row.Max = &m
+		if acc.hasMax {
+			m := acc.maxVal
+			row.Max = &m
+		}
 		if acc.hasPaired {
 			if r, ok := fleet.SampleRatioValue(acc.pairedNumSum, acc.pairedDenSum); ok {
 				row.Ratio = &r
@@ -2977,6 +3298,30 @@ func (r *coarseRing) minuteAt(valStart, packedOffset int) (float64, uint16) {
 		return r.minuteVals[idx], r.minuteCounts[idx]
 	}
 	return r.minuteVals[idx], 1
+}
+
+func (r *coarseRing) lowerBoundPos(slot15 int64) (pos, valStart int) {
+	if r.count == 0 {
+		return 0, 0
+	}
+	lo, hi := 0, r.count
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if r.buckets[(r.head+mid)%len(r.buckets)].Slot15 < slot15 {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	skip := 0
+	for i := range lo {
+		skip += bits.OnesCount16(r.buckets[(r.head+i)%len(r.buckets)].MinuteMask)
+	}
+	valIdx := 0
+	if len(r.minuteVals) > 0 {
+		valIdx = (r.valHead + skip) % len(r.minuteVals)
+	}
+	return lo, valIdx
 }
 
 // lookupRaw finds slot15 and returns its coarseBucket along with the starting

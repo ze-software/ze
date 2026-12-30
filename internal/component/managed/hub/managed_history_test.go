@@ -1566,3 +1566,307 @@ func TestQueryLatestAllows4096DevicesOver4MiB(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "exceeding the 16 MiB output bound")
 }
+
+// TestSetSumWithDevicesInDifferentMinutes proves AC-12 and AC-20 across 1m,
+// 15m, and 34m periods: weighted set sums, one-missed-slot forgiveness, absent
+// maxima whenever any active minute lacks a contributor, single-contributor
+// maxima, same-minute maxima, and 15-second sub-minute averaging so Max >= Value.
+func TestSetSumWithDevicesInDifferentMinutes(t *testing.T) {
+	ingest := func(t *testing.T, h *ManagedHistoryStore, dev string, val float64, at time.Time) {
+		t.Helper()
+		require.NoError(t, h.Ingest(dev, &fleet.SampleReport{
+			SchemaVersion: fleet.SampleSchemaVersion,
+			Samples:       []fleet.SampleReading{{Figure: fleet.FigureTrafficIn, Value: val}},
+		}, at))
+	}
+
+	assertMaxAtLeastValue := func(t *testing.T, rows []HistorySeriesRow) {
+		t.Helper()
+		for i := range rows {
+			if rows[i].Value != nil && rows[i].Max != nil {
+				require.GreaterOrEqual(t, *rows[i].Max+1e-9, *rows[i].Value, "row %d %s..%s", i, rows[i].Start, rows[i].End)
+			}
+		}
+	}
+
+	t.Run("three devices in three distinct minutes over 15m and 34m", func(t *testing.T) {
+		end := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		cfg := plugin.DefaultHubHistoryConfig()
+		cfg.IntervalSeconds = 300
+		h := NewManagedHistoryStore(ManagedHistoryStoreConfig{Config: cfg, Now: func() time.Time { return end }})
+		meta := map[string]HistoryDeviceMeta{
+			"d1": {Declared: true}, "d2": {Declared: true}, "d3": {Declared: true},
+		}
+		start := end.Add(-34 * time.Minute)
+		// With 5-minute interval, slot width is 5m. Put d1 at min +0, d2 at min +1, d3 at min +2 inside each 5m slot.
+		for s := 0; s*5 < 34; s++ {
+			base := start.Add(time.Duration(s*5) * time.Minute)
+			ingest(t, h, "d1", 100, base)
+			if base.Add(time.Minute).Before(end) {
+				ingest(t, h, "d2", 100, base.Add(time.Minute))
+			}
+			if base.Add(2 * time.Minute).Before(end) {
+				ingest(t, h, "d3", 100, base.Add(2*time.Minute))
+			}
+		}
+
+		// 15m window [11:30, 11:45): all 3 report 100 in distinct minutes of each 5m slot.
+		rows15, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+			Figure: fleet.FigureTrafficIn, From: start, Until: start.Add(15 * time.Minute), Reduce: true, Points: 1,
+		}, end)
+		require.NoError(t, err)
+		require.Len(t, rows15, 1)
+		require.NotNil(t, rows15[0].Value)
+		require.InDelta(t, 300.0, *rows15[0].Value, 1e-9)
+		require.Nil(t, rows15[0].Max, "different minutes must omit max")
+
+		// 34m window [11:26, 12:00) collapsed to 1 period.
+		rows34, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+			Figure: fleet.FigureTrafficIn, From: start, Until: end, Reduce: true, Points: 1,
+		}, end)
+		require.NoError(t, err)
+		require.Len(t, rows34, 1)
+		require.NotNil(t, rows34[0].Value)
+		require.InDelta(t, 300.0, *rows34[0].Value, 1e-9)
+		require.Nil(t, rows34[0].Max)
+		assertMaxAtLeastValue(t, rows34)
+	})
+
+	t.Run("failover 838 and no maximum", func(t *testing.T) {
+		end := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		cfg := plugin.DefaultHubHistoryConfig()
+		cfg.IntervalSeconds = 60
+		h := NewManagedHistoryStore(ManagedHistoryStoreConfig{Config: cfg, Now: func() time.Time { return end }})
+		meta := map[string]HistoryDeviceMeta{"a": {Declared: true}, "b": {Declared: true}}
+		start := end.Add(-34 * time.Minute)
+		for m := range 34 {
+			ts := start.Add(time.Duration(m) * time.Minute)
+			if m < 3 {
+				ingest(t, h, "a", 100, ts)
+				ingest(t, h, "b", 100, ts)
+			} else {
+				ingest(t, h, "b", 900, ts)
+			}
+		}
+		rows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+			Figure: fleet.FigureTrafficIn, From: start, Until: end, Reduce: true, Points: 1,
+		}, end)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.NotNil(t, rows[0].Value)
+		require.InDelta(t, (300.0+28200.0)/34.0, *rows[0].Value, 1e-6)
+		require.Nil(t, rows[0].Max, "partial contributor must omit max")
+	})
+
+	t.Run("last period with pending device, part period, and one lost sample", func(t *testing.T) {
+		end := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		cfg := plugin.DefaultHubHistoryConfig()
+		cfg.IntervalSeconds = 60
+		h := NewManagedHistoryStore(ManagedHistoryStoreConfig{Config: cfg, Now: func() time.Time { return end }})
+		meta := map[string]HistoryDeviceMeta{"d1": {Declared: true}, "d2": {Declared: true}, "d3": {Declared: true}}
+		start := end.Add(-34 * time.Minute)
+		// d1 steady all 34m; d2 loses 1 sample (33m); d3 reports only half (17m, missing last period too).
+		for m := range 34 {
+			ts := start.Add(time.Duration(m) * time.Minute)
+			ingest(t, h, "d1", 100, ts)
+			if m != 10 {
+				ingest(t, h, "d2", 100, ts)
+			}
+			if m < 17 {
+				ingest(t, h, "d3", 100, ts)
+			}
+		}
+
+		// First 34m combined: d1=100, d2=100 (1 lost slot forgiven), d3=50 (17/34) -> 250.
+		rows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+			Figure: fleet.FigureTrafficIn, From: start, Until: end, Reduce: true, Points: 1,
+		}, end)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.NotNil(t, rows[0].Value)
+		require.InDelta(t, 250.0, *rows[0].Value, 1e-6)
+		require.Nil(t, rows[0].Max)
+
+		// One lost sample only [11:26, 11:43) over a 2-device set d1+d2: d1=17/17, d2=16/17 (forgiven) -> sum=200.
+		hLost := NewManagedHistoryStore(ManagedHistoryStoreConfig{Config: cfg, Now: func() time.Time { return end }})
+		lostMeta := map[string]HistoryDeviceMeta{"d1": {Declared: true}, "d2": {Declared: true}}
+		for m := range 17 {
+			ts := start.Add(time.Duration(m) * time.Minute)
+			ingest(t, hLost, "d1", 100, ts)
+			if m != 10 {
+				ingest(t, hLost, "d2", 100, ts)
+			}
+		}
+		lostRows, err := hLost.QuerySeries(allowAllFleetScope(), lostMeta, HistorySeriesQuery{
+			Figure: fleet.FigureTrafficIn, From: start, Until: start.Add(17 * time.Minute), Reduce: true, Points: 1,
+		}, end)
+		require.NoError(t, err)
+		require.Len(t, lostRows, 1)
+		require.NotNil(t, lostRows[0].Value)
+		require.InDelta(t, 200.0, *lostRows[0].Value, 1e-6)
+		require.Nil(t, lostRows[0].Max)
+
+		// Last 1m [11:59, 12:00) where d3 has not reported yet: d1+d2 only -> 200, Contributors=2, Missing=1, Max=200.
+		lastRows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+			Figure: fleet.FigureTrafficIn, From: end.Add(-time.Minute), Until: end, Reduce: true, Points: 1,
+		}, end)
+		require.NoError(t, err)
+		require.Len(t, lastRows, 1)
+		require.NotNil(t, lastRows[0].Value)
+		require.InDelta(t, 200.0, *lastRows[0].Value, 1e-6)
+		require.Equal(t, 2, lastRows[0].Contributors)
+		require.Equal(t, 1, lastRows[0].Missing)
+		require.NotNil(t, lastRows[0].Max)
+		assertMaxAtLeastValue(t, lastRows)
+	})
+
+	t.Run("one contributor and same-minute contributors keep max", func(t *testing.T) {
+		end := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		cfg := plugin.DefaultHubHistoryConfig()
+		cfg.IntervalSeconds = 15
+		h := NewManagedHistoryStore(ManagedHistoryStoreConfig{Config: cfg, Now: func() time.Time { return end }})
+		start := end.Add(-2 * time.Minute)
+
+		// Device A sends 2 samples in min0 (10, 30 -> avg 20) and 1 sample in min1 (40).
+		ingest(t, h, "a", 10, start)
+		ingest(t, h, "a", 30, start.Add(15*time.Second))
+		ingest(t, h, "a", 40, start.Add(time.Minute))
+
+		// Single contributor keeps sample peak (40).
+		oneRows, err := h.QuerySeries(allowAllFleetScope(), map[string]HistoryDeviceMeta{"a": {Declared: true}}, HistorySeriesQuery{
+			Figure: fleet.FigureTrafficIn, From: start, Until: end, Reduce: true, Points: 1,
+		}, end)
+		require.NoError(t, err)
+		require.Len(t, oneRows, 1)
+		require.NotNil(t, oneRows[0].Max)
+		require.InDelta(t, 40.0, *oneRows[0].Max, 1e-9)
+		assertMaxAtLeastValue(t, oneRows)
+
+		// Add B in exact same minutes with 1 sample in min0 (100) and 2 samples in min1 (50, 90 -> avg 70).
+		ingest(t, h, "b", 100, start)
+		ingest(t, h, "b", 50, start.Add(time.Minute))
+		ingest(t, h, "b", 90, start.Add(time.Minute+15*time.Second))
+
+		bothRows, err := h.QuerySeries(allowAllFleetScope(), map[string]HistoryDeviceMeta{"a": {Declared: true}, "b": {Declared: true}}, HistorySeriesQuery{
+			Figure: fleet.FigureTrafficIn, From: start, Until: end, Reduce: true, Points: 1,
+		}, end)
+		require.NoError(t, err)
+		require.Len(t, bothRows, 1)
+		require.NotNil(t, bothRows[0].Value)
+		require.NotNil(t, bothRows[0].Max)
+		// min0 sum = 20 + 100 = 120; min1 sum = 40 + 70 = 110 -> avg = 115, max = 120.
+		require.InDelta(t, 115.0, *bothRows[0].Value, 1e-9)
+		require.InDelta(t, 120.0, *bothRows[0].Max, 1e-9)
+		assertMaxAtLeastValue(t, bothRows)
+	})
+}
+
+// TestSetPeriodsHoldWholeSamplingSlots verifies that set queries widen periods
+// narrower than the hub's sampling interval (5m and 7m) to aligned whole slots,
+// never exceed query.Points, and keep steady totals exact.
+func TestSetPeriodsHoldWholeSamplingSlots(t *testing.T) {
+	for _, intervalSec := range []int{300, 420} {
+		t.Run(fmt.Sprintf("%ds", intervalSec), func(t *testing.T) {
+			slotMins := int64(intervalSec / 60)
+			slotDur := time.Duration(slotMins) * time.Minute
+			epochStart := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			// Align start to an exact slot boundary on UTC epoch.
+			baseSlot := ceilDivInt64(epochStart.Unix(), slotMins*60)
+			start := time.Unix(baseSlot*slotMins*60, 0).UTC()
+			end := start.Add(6 * slotDur)
+
+			cfg := plugin.DefaultHubHistoryConfig()
+			cfg.IntervalSeconds = intervalSec
+			h := NewManagedHistoryStore(ManagedHistoryStoreConfig{Config: cfg, Now: func() time.Time { return end }})
+			meta := map[string]HistoryDeviceMeta{"d1": {Declared: true}, "d2": {Declared: true}}
+
+			for s := range 6 {
+				slotBase := start.Add(time.Duration(s) * slotDur)
+				require.NoError(t, h.Ingest("d1", &fleet.SampleReport{
+					SchemaVersion: fleet.SampleSchemaVersion,
+					Samples:       []fleet.SampleReading{{Figure: fleet.FigureTrafficIn, Value: 100}},
+				}, slotBase))
+				require.NoError(t, h.Ingest("d2", &fleet.SampleReport{
+					SchemaVersion: fleet.SampleSchemaVersion,
+					Samples:       []fleet.SampleReading{{Figure: fleet.FigureTrafficIn, Value: 100}},
+				}, slotBase.Add(2*time.Minute)))
+			}
+
+			// Ask for 300 points (each < 1 slot): must widen to 1 sampling slot each (6 rows).
+			rows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+				Figure: fleet.FigureTrafficIn, From: start, Until: end, Reduce: true, Points: 300,
+			}, end)
+			require.NoError(t, err)
+			require.Len(t, rows, 6)
+			for i := range rows {
+				require.Equal(t, int64(0), rows[i].Start.Unix()%(slotMins*60))
+				require.Equal(t, int64(0), rows[i].End.Unix()%(slotMins*60))
+				require.NotNil(t, rows[i].Value)
+				require.InDelta(t, 200.0, *rows[i].Value, 1e-9)
+			}
+
+			// Ask for 2 points over 6 slots: 3 slots per period (2 rows).
+			twoRows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+				Figure: fleet.FigureTrafficIn, From: start, Until: end, Reduce: true, Points: 2,
+			}, end)
+			require.NoError(t, err)
+			require.Len(t, twoRows, 2)
+			for i := range twoRows {
+				require.NotNil(t, twoRows[i].Value)
+				require.InDelta(t, 200.0, *twoRows[i].Value, 1e-9)
+			}
+		})
+	}
+}
+
+// TestPointsGroupByTime verifies that a 1-week query with Points groups both
+// single-device and set series into equal-length time periods across the 1-day
+// seam rather than concentrating points inside the last day.
+func TestPointsGroupByTime(t *testing.T) {
+	end := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	start := end.Add(-7 * 24 * time.Hour)
+	h := NewManagedHistoryStore(ManagedHistoryStoreConfig{
+		Config: plugin.DefaultHubHistoryConfig(),
+		Now:    func() time.Time { return end },
+	})
+	meta := map[string]HistoryDeviceMeta{"d1": {Declared: true}}
+
+	for d := range 7 {
+		ts := start.Add(time.Duration(d)*24*time.Hour + time.Hour)
+		require.NoError(t, h.Ingest("d1", &fleet.SampleReport{
+			SchemaVersion: fleet.SampleSchemaVersion,
+			Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 50}},
+		}, ts))
+	}
+
+	seam := end.Add(-24 * time.Hour)
+	for _, reduce := range []bool{false, true} {
+		rows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+			Device: func() string {
+				if reduce {
+					return ""
+				}
+				return "d1"
+			}(),
+			Figure: fleet.FigureCPUUsed,
+			From:   start,
+			Until:  end,
+			Reduce: reduce,
+			Points: 28,
+		}, end)
+		require.NoError(t, err)
+		require.Len(t, rows, 28)
+
+		beforeSeam, afterSeam := 0, 0
+		for i := range rows {
+			if rows[i].Start.Before(seam) {
+				beforeSeam++
+			} else {
+				afterSeam++
+			}
+		}
+		// 6 days before seam (24 periods of 6h), 1 day after seam (4 periods of 6h).
+		require.Equal(t, 24, beforeSeam, "reduce=%v", reduce)
+		require.Equal(t, 4, afterSeam, "reduce=%v", reduce)
+	}
+}

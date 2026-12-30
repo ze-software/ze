@@ -1259,10 +1259,17 @@ malformed payloads, replaced sessions, or backwards hub wall-clock steps.
   buckets per reported figure (`sum`, `max`, `count`).
 - **Coarse ring (`15m` for `retention-days`, default `7d`):** up to 672
   15-minute UTC buckets (`sum`, `max`, `count`, 15-bit minute mask) paired with
-  a flat packed circular buffer of per-minute contributions so set queries
-  derive exact estate peaks from aligned minutes observed together. Queries
-  crossing the 1-day seam align on a 15-minute UTC boundary so each period is
-  counted once, and empty intervals stay explicit gaps (`gap: true`).
+  a flat packed circular buffer of per-minute contributions covering the full
+  retention so set queries derive exact estate sums and peaks from minutes. For
+  reduced set queries, a period is a whole number of UTC sampling slots folded
+  from minutes in one pass per device (`| points` yields equal-length periods
+  across the 1-day seam), summing each contributor's slot-mean readings weighted
+  by `k/K` when present in fewer than `K-1` of the period's `K` active slots
+  and emitting `max` only when every active minute held every contributor. Each
+  minute is counted once, and a period with no sample stays an explicit gap
+  (`gap: true`). For a single device with `| points`, native slots are grouped
+  by equal time windows across the seam and a window too short to hold the
+  start of any native slot is omitted.
 - **Persistence and checkpointing:** flushed every 5 minutes by a long-lived
   worker and joined on graceful shutdown (`FlushFinal`) before releasing the
   borrowed hub store. Each device persists versioned JSON latest data under
