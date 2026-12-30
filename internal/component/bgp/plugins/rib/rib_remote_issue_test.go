@@ -447,7 +447,11 @@ func requireSilentRequestEndsThePlugin(ctx context.Context, t *testing.T, engine
 			continue
 		}
 		requireMetricPoll(t, request)
-		require.NoError(t, engine.SendResult(ctx, request.ID, &rpc.RouteMetricsOutput{}))
+		// The plugin can close its connection between its poll and this answer. The next
+		// read then MUST find the end of the connection.
+		if err := engine.SendResult(ctx, request.ID, &rpc.RouteMetricsOutput{}); !errors.Is(err, io.ErrClosedPipe) {
+			require.NoError(t, err)
+		}
 	}
 	<-acted
 	require.Equal(t, 60*time.Second, time.Since(start))
