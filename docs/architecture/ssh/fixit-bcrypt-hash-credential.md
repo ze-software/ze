@@ -25,7 +25,7 @@ redact credential tokens in the command log.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
-| A configuration that no parser reads is shown with what follows a secret keyword hidden (`MaskUnreadText`). Asked whether it is, Thomas answered "Yes". The rest of this row is the main session's wording | Printing the text of an unreadable configuration with the value after a secret keyword in clear | plan/release/fixes/spec-config-draft-replay-marker.md | 2026-12-29 |
+| A configuration that no parser reads is shown with what follows a secret keyword hidden (`MaskUnreadText`). Asked whether it is, Thomas answered "Yes". The rest of this row is the main session's wording | Printing the text of an unreadable configuration with the value after a secret keyword in clear | 45f1300f07 | 2026-12-29 |
 
 ## Decisions
 
