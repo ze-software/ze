@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go::TestEnforceFirstASConfigDisablesCheckPerPeer",
     "unit-sha": "13f4e245af2a01c7",
     "claim-sha": "e3966243b1252292",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::firstASPeer",
     "producer-sha": "e509ce243a6cf957",
-    "break": "body of firstASPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 389: \"!s.settings.EnforceFirstAS\" -\u003e \"!s.settings.EnforceFirstAS \u0026\u0026 peerAS == 0\""
   },
   {
     "rid": "RFC7947-2.2.2.2-1",

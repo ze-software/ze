@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/reactor/forward_med_test.go::TestForwardKeepsMEDForRouteServerClient",
     "unit-sha": "5ac28600b17ab65b",
     "claim-sha": "1bbbf860c349fde2",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_med.go::applyFactsMED",
-    "producer-sha": "7a8d013aec5b5395",
-    "break": "body of applyFactsMED replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_med.go::medPropagationAllowedTo",
+    "producer-sha": "e6ad75a35873aae9",
+    "break": "line 90: \"|| rsClient\" -\u003e \"|| rsClient \u0026\u0026 !isEBGP\""
   }
 ]
