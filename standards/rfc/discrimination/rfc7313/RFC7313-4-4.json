@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale",
     "unit-sha": "7c2bd8877fd6ec43",
     "claim-sha": "557dd19c9da5abfe",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_refresh_rx.go::RIBManager.handleBoRRForPeer",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_refresh_rx.go::handleBoRRForPeer",
     "producer-sha": "c1d8d4cba7cfba08",
-    "break": "body of RIBManager.handleBoRRForPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 79: \"MarkFamilyStale(fam, \" -\u003e \"MarkAllStale(\""
   },
   {
     "rid": "RFC7313-4-4",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale",
     "unit-sha": "7c2bd8877fd6ec43",
     "claim-sha": "63b0fb393fb59865",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_refresh_rx.go::RIBManager.handleBoRRForPeer",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_refresh_rx.go::handleBoRRForPeer",
     "producer-sha": "c1d8d4cba7cfba08",
-    "break": "body of RIBManager.handleBoRRForPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 79: \"storage.StaleLevelFresh+1\" -\u003e \"storage.StaleLevelFresh\""
   },
   {
     "rid": "RFC7313-4-4",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR",
     "unit-sha": "acc3f0577c986cee",
     "claim-sha": "4fc1a4fea54891ec",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/selected_refresh_eor.go::normalizeReceivedRouteRefresh",
     "producer-sha": "bd412acceffeaa13",
-    "break": "body of Session.normalizeReceivedRouteRefresh replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 83: \"neg.PeerAdvertised\" -\u003e \"neg.LocalAdvertised\""
   },
   {
     "rid": "RFC7313-4-4",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/reactor/rfc7313_received_set_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet",
     "unit-sha": "985f0cce37350250",
     "claim-sha": "7b28ccdaeac4d44b",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/selected_refresh_eor.go::normalizeReceivedRouteRefresh",
     "producer-sha": "bd412acceffeaa13",
-    "break": "body of Session.normalizeReceivedRouteRefresh replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 83: \"neg.PeerAdvertised\" -\u003e \"neg.LocalAdvertised\""
   }
 ]

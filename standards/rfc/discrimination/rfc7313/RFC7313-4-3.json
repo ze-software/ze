@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc7313_subtype_action_test.go::TestRFC7313PeerMarkersStartNoRefresh",
     "unit-sha": "e744aabf7c30eeca",
     "claim-sha": "e098e90399306e39",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_structured.go::handleRefreshStructured",
-    "producer-sha": "877df789f93608fb",
-    "break": "body of handleRefreshStructured replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "d6228f7f575b985b",
+    "break": "line 1044: \"RawBytes[2]\" -\u003e \"RawBytes[0]\""
   },
   {
     "rid": "RFC7313-4-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc7313_subtype_action_test.go::TestRFC7313SubtypeZeroStartsTheRefresh",
     "unit-sha": "d0a8e3c3d61d4653",
     "claim-sha": "0c35100ff4231848",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_structured.go::handleRefreshStructured",
-    "producer-sha": "877df789f93608fb",
-    "break": "body of handleRefreshStructured replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "d6228f7f575b985b",
+    "break": "line 1045: \"case 0:\" -\u003e \"case 3:\""
   },
   {
     "rid": "RFC7313-4-3",

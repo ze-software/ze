@@ -1,25 +1,25 @@
 [
   {
     "rid": "RFC7313-4-13",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes",
-    "unit-sha": "39a2aa5d6ecd6ae2",
-    "claim-sha": "dd03d830718a205f",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.outboundResend",
-    "producer-sha": "6d65d42f8b6a41ae",
-    "break": "body of RIBManager.outboundResend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7313-4-13",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes",
     "unit-sha": "39a2aa5d6ecd6ae2",
     "claim-sha": "c860bdeda06d881e",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.outboundResend",
-    "producer-sha": "6d65d42f8b6a41ae",
-    "break": "body of RIBManager.outboundResend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::outboundResend",
+    "producer-sha": "22fbf642f91f202b",
+    "break": "line 812: \"selectsDestination(sel, peer)\" -\u003e \"selectsDestination(selector.All(), peer)\""
+  },
+  {
+    "rid": "RFC7313-4-13",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes",
+    "unit-sha": "39a2aa5d6ecd6ae2",
+    "claim-sha": "dd03d830718a205f",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::resendFamiliesBracketed",
+    "producer-sha": "4c554dd003d4bca2",
+    "break": "line 965: \"peerMarkerBoRR\" -\u003e \"peerMarkerEoRR\""
   },
   {
     "rid": "RFC7313-4-13",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer",
     "unit-sha": "7d20662e1c5b197d",
     "claim-sha": "355651c2c7d791d5",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendRIBFromDisabledPeers",
-    "producer-sha": "d23c49c371b0704a",
-    "break": "body of Reactor.ResendRIBFromDisabledPeers replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendRIBFromDisabledPeersFamily",
+    "producer-sha": "d5b5897d988323b0",
+    "break": "line 226: \"r.ResendDirectAndConfiguredForPeer(ctx, peer, session, fam)\" -\u003e \"peer.refreshStaticRoutesForFamily(ctx, session, fam, nil)\""
   },
   {
     "rid": "RFC7313-4-13",
@@ -49,9 +49,9 @@
     "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer",
     "unit-sha": "7d20662e1c5b197d",
     "claim-sha": "de797d74d1e598de",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendRIBFromDisabledPeers",
-    "producer-sha": "d23c49c371b0704a",
-    "break": "body of Reactor.ResendRIBFromDisabledPeers replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/selected_refresh.go::sendEngineRefreshMarker",
+    "producer-sha": "9a7aa5a5223b6d62",
+    "break": "line 185: \"negotiated.EnhancedRouteRefresh\" -\u003e \"negotiated.RouteRefresh\""
   }
 ]

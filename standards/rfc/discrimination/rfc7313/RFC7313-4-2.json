@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence",
     "unit-sha": "51e873d42a047197",
     "claim-sha": "1a2655168075fc2a",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::sendRoutes",
-    "producer-sha": "14f44ee159945932",
-    "break": "body of sendRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::answerRefresh",
+    "producer-sha": "8179f5fa7b937167",
+    "break": "line 765: \"r.sendRefreshMarker(target, peerMarkerEoRR, fam)\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC7313-4-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc7313_test.go::TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR",
     "unit-sha": "54a73d924a6444f8",
     "claim-sha": "8bf3e40bfdb945cb",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.replayLegacyRefresh",
-    "producer-sha": "39e32dfac5e5e565",
-    "break": "body of RIBManager.replayLegacyRefresh replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::answerRefresh",
+    "producer-sha": "8179f5fa7b937167",
+    "break": "line 765: \"r.sendRefreshMarker(target, peerMarkerEoRR, fam)\" -\u003e \"error(nil)\""
   },
   {
     "rid": "RFC7313-4-2",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip",
     "unit-sha": "515ba12fbe74185c",
     "claim-sha": "d372ff37132cc5d8",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::RIBManager.replayConfiguredSent",
-    "producer-sha": "79b5923089b0a232",
-    "break": "body of RIBManager.replayConfiguredSent replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::refreshStep",
+    "producer-sha": "ec75026a5748b39b",
+    "break": "line 384: \"selectedRefreshConfigured\" -\u003e \"selectedRefreshEnd\""
   },
   {
     "rid": "RFC7313-4-2",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer",
     "unit-sha": "7d20662e1c5b197d",
     "claim-sha": "b0c3e80be272e5f4",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer",
-    "producer-sha": "52de3cdb6f041a5a",
-    "break": "body of Reactor.ResendDirectAndConfiguredForPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::ResendDirectAndConfiguredForPeer",
+    "producer-sha": "4b4f32d2dca392ca",
+    "break": "line 130: \"borrWritten \u0026\u0026\" -\u003e \"!borrWritten \u0026\u0026\""
   },
   {
     "rid": "RFC7313-4-2",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc7313_refresh_order_test.go::TestRFC7313EoRRFollowsTheRoutesItCloses",
     "unit-sha": "72dde77c589a3427",
     "claim-sha": "20a59950b506f43a",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_send.go::sendQueuedRefreshMarker",
-    "producer-sha": "143cefd3bdff747c",
-    "break": "body of sendQueuedRefreshMarker replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_send.go::sendRefreshMarker",
+    "producer-sha": "121d5ae384201713",
+    "break": "line 159: \"len(p.opQueue) \u003e 0\" -\u003e \"len(p.opQueue) \u003e= 0\""
   },
   {
     "rid": "RFC7313-4-2",
@@ -60,9 +60,9 @@
     "unit": "internal/component/bgp/reactor/rfc7313_refresh_order_test.go::TestRFC7313EoRRFollowsTheRoutesItCloses",
     "unit-sha": "72dde77c589a3427",
     "claim-sha": "b649b515fbbe256b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/peer_send.go::sendRefreshMarker",
-    "producer-sha": "7afd496889682336",
-    "break": "body of sendRefreshMarker replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "121d5ae384201713",
+    "break": "line 159: \"gateClosed || len(p.opQueue) \u003e 0\" -\u003e \"false \u0026\u0026 (gateClosed || len(p.opQueue) \u003e 0)\""
   }
 ]

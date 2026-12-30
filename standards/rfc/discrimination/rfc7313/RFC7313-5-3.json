@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7313_error_scope_test.go::TestRouteRefreshUnknownSubtypeIsIgnoredWhateverItsLength",
     "unit-sha": "534b0c18560045de",
     "claim-sha": "7c5becc27415890e",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_handlers.go::routeRefreshSubtypeUnknown",
-    "producer-sha": "e9dacbb8a3d807f7",
-    "break": "body of routeRefreshSubtypeUnknown replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_handlers.go::screenRouteRefresh",
+    "producer-sha": "cc9c4ad61bf6c6d3",
+    "break": "line 576: \"return true, nil\" -\u003e \"return false, s.refuseRouteRefreshBadLength(body)\""
   },
   {
     "rid": "RFC7313-5-3",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc7313_reactor_b_test.go::TestRouteRefreshUnknownSubtypeNeverDelivered",
     "unit-sha": "2f946ea90cbc886e",
     "claim-sha": "9ffce23af0de80c5",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_handlers.go::routeRefreshSubtypeUnknown",
-    "producer-sha": "e9dacbb8a3d807f7",
-    "break": "body of routeRefreshSubtypeUnknown replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "15eae8e4632f4d9b",
+    "break": "line 617: \"return true\" -\u003e \"return false\""
   },
   {
     "rid": "RFC7313-5-3",
@@ -27,9 +27,9 @@
     "unit": "internal/component/bgp/reactor/rfc7313_reactor_b_test.go::TestRouteRefreshUnknownSubtypeNeverDelivered",
     "unit-sha": "2f946ea90cbc886e",
     "claim-sha": "721340ce2df1341f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_handlers.go::routeRefreshSubtypeUnknown",
-    "producer-sha": "e9dacbb8a3d807f7",
-    "break": "body of routeRefreshSubtypeUnknown replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "15eae8e4632f4d9b",
+    "break": "line 602: \"message.RouteRefreshBoRR, message.RouteRefreshEoRR\" -\u003e \"message.RouteRefreshBoRR\""
   }
 ]
