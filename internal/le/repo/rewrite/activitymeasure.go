@@ -15,7 +15,8 @@ import (
 // lines, or commits.
 type ActivitySeries struct {
 	// Total sums the window, ActiveDays counts the days that carried anything,
-	// and Peak is the largest single day, which PeakDay names.
+	// and Peak is the largest single day, which PeakDay names: the earliest of
+	// them when several days tie, as the activity page script also answers.
 	Total      int
 	ActiveDays int
 	Peak       int
@@ -189,11 +190,17 @@ func measureSeries(values map[time.Time]int, start, today time.Time) ActivitySer
 			continue
 		}
 		series.Total += value
-		if value > 0 {
-			series.ActiveDays++
+		if value <= 0 {
+			continue
 		}
+		series.ActiveDays++
 		if value > series.Peak {
 			series.Peak, series.PeakDay = value, day
+			continue
+		}
+		// The map is read in random order, so a tie is settled by the date.
+		if value == series.Peak && day.Before(series.PeakDay) {
+			series.PeakDay = day
 		}
 	}
 	return series

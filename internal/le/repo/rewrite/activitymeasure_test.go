@@ -243,3 +243,29 @@ func TestMonthLabelsNameTheOpeningMonth(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: PeakDay is the earliest of the days that tie for the largest count,
+// and today when no day carried anything.
+// PREVENTS: a published page that names a different busiest day on each build,
+// because the counts are read from a map in random order. Ten tied days over
+// fifty readings leave a random choice no practical chance to pass.
+func TestMeasureSeriesNamesTheEarliestOfTiedPeakDays(t *testing.T) {
+	start := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+	today := start.AddDate(0, 0, 20)
+	values := map[time.Time]int{start: 1, start.AddDate(0, 0, 1): 0}
+	for offset := range 10 {
+		values[start.AddDate(0, 0, 5+offset)] = 7
+	}
+	for range 50 {
+		series := measureSeries(values, start, today)
+		if want := start.AddDate(0, 0, 5); !series.PeakDay.Equal(want) {
+			t.Fatalf("the peak day is %s, want %s", series.PeakDay.Format(dayLayout), want.Format(dayLayout))
+		}
+		if series.Peak != 7 || series.Total != 71 || series.ActiveDays != 11 {
+			t.Fatalf("peak %d, total %d, active days %d, want 7, 71, 11", series.Peak, series.Total, series.ActiveDays)
+		}
+	}
+	if series := measureSeries(map[time.Time]int{start: 0}, start, today); !series.PeakDay.Equal(today) {
+		t.Errorf("with no activity the peak day is %s, want today", series.PeakDay.Format(dayLayout))
+	}
+}
