@@ -31,21 +31,20 @@ R99, R103 to R107, R109 to R113, and D7 of `docs/research/sdwan-mef-70.2-ledger.
 ### External Prerequisites
 
 - **Mandatory explicit rule disposition (`accept`, `drop`, `continue`) in
-  `internal/plugins/policyroute/`:** Today `translate.go` (`buildActions`)
-  emits `firewall.SetMark` without `firewall.Accept{}` on `table` and `next-hop`
-  rules, silently falling through to later rules. Every `policy route` rule must
-  declare explicit `accept`, `drop`, or `continue` before Child 2 wires SD-WAN
-  rules.
+  `internal/plugins/policyroute/` (landed, YANG revision 2026-12-27):** Every
+  `policy route` rule states `accept`, `drop` or `continue`. `buildActions` in
+  `translate.go` emits `firewall.Accept{}` for an `accept` rule, so a rule with a
+  `table` or a `next-hop` falls through to later rules only when it says
+  `continue`. This child owes nothing here.
 - **Dual-family IPv4+IPv6 `MatchDSCP`:** Today `MatchDSCP` in
   `internal/component/firewall` and `internal/plugins/firewall/nft` is
   IPv4-only (`ze-firewall-conf.yang`, `validate.go`, `lower_linux.go`). Dual-family
   IPv6 Traffic Class lowering must land in `firewall`/`nft` as a public
   prerequisite before AC-1 can pass for IPv6.
-- **Removing `order` on `policy route`:** Today `policy route` sorts rules by
-  the `order` leaf rather than written order. Removing `order` across the whole
-  repository (paired with `spec-config-list-entry-insert`)
-  is a standalone public `policy route` change and NOT a blocker for this child;
-  SD-WAN rules work deterministically with `order` until that public change lands.
+- **Written rule order in `policy route` (landed 2026-12-30, follows
+  `spec-config-list-entry-insert`):** The `order` leaf is removed. The rules of a
+  `policy route` run in the order they are written, and `insert` moves one.
+  SD-WAN rules use the same order, so this child owes nothing here.
 
 ## How MEF 70.2 is written in Ze
 
@@ -54,7 +53,7 @@ R99, R103 to R107, R109 to R113, and D7 of `docs/research/sdwan-mef-70.2-ledger.
 | Zone (non-overlapping, at most one default) | `policy address-group` referenced as `source-address @group` | Validate at commit that source-zone address groups used across SD-WAN rules do not overlap (R19-R24), and require every SD-WAN rule to name a `source-address` |
 | Application flow definition | A `policy route` rule | Add dual-family `dscp` match to `when` (sharing firewall's `dscp` once IPv6 lowering lands) |
 | Named application | The rule's name | None |
-| Definition order, first match wins | `policy route` rule order with explicit disposition | Uses existing `policy route` evaluation order (`order` leaf today; written order once the separate public `order`-removal spec lands), with explicit `accept` / `drop` / `continue` |
+| Definition order, first match wins | `policy route` rule order with explicit disposition | Uses the written order of the `policy route` rules, with explicit `accept` / `drop` / `continue` |
 | Application flow group | Address and port groups, or rules sharing a profile | None |
 | Assignment for one access port | `interface` of the `policy route` | None |
 | Assignment of a policy | `then { sdwan <profile>; accept; }` | Flat `sdwan` leaf in `then` (wired with Child 3) |

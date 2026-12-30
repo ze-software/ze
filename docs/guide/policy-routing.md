@@ -124,7 +124,6 @@ policy {
             }
         }
         rule block-quic {
-            order 20;
             when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
@@ -135,7 +134,6 @@ policy {
             }
         }
         rule surfprotect-syn {
-            order 30;
             when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
@@ -149,7 +147,6 @@ policy {
             }
         }
         rule surfprotect-tcp {
-            order 40;
             when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
@@ -260,7 +257,7 @@ that carries nothing reads zero while its siblings climb.
 
 A policy that names no interface matches every ingress interface.
 
-The `order` leaf still decides which rule runs first. The nftables rules
+The rules run in [the order you write them](#rule-ordering). The nftables rules
 of one policy rule stay together, in the order the interfaces are
 listed.
 <!-- source: internal/plugins/policyroute/translate.go -- ruleTerms, termName -->
@@ -513,36 +510,58 @@ it removes the policy routing of the first, which stays without it until its res
 
 ## Rule ordering
 
-Rules are evaluated in `order` value order (lower first). Rules with
-equal order are sorted alphabetically by name. If `order` is omitted,
-it defaults to 0.
+The rules of a policy run from the first to the last, in the order you write them, as the
+terms of a firewall chain do. The name of a rule does not decide when it runs. In this
+example `steer-net` never sees a packet for 192.0.2.10, because `keep-host` ends the
+evaluation for it:
 
 ```ze
 policy {
     route example {
         interface eth1;
-        rule first {
-            order 10;
+        rule keep-host {
             when { destination-address 192.0.2.10; }
             then { accept; }
         }
-        rule second {
-            order 20;
+        rule steer-net {
             when { destination-address 192.0.2.0/24; }
             then {
                 table 100;
                 accept;
             }
         }
-        rule third {
-            order 30;
-            when { destination-address 0.0.0.0/0; }
-            then { accept; }
+        rule block-smtp {
+            when { protocol tcp; destination-port 25; }
+            then { drop; }
         }
     }
 }
 ```
-<!-- source: internal/plugins/policyroute/yang/ze-policyroute-conf.yang -- rule order -->
+<!-- source: internal/plugins/policyroute/config.go -- parsePolicyRoute -->
+<!-- source: test/policy/policy-interface-list.ci -- the kernel holds the rules in the written order, which is not the alphabetical one -->
+
+A rule that you add goes to the end. To put a rule in another place, use `insert` in the
+configuration editor:
+
+```
+insert policy route example rule block-smtp before keep-host
+```
+
+The new order takes effect at `commit`, and `show | compare` shows the moved rule before
+that. [Moving a list entry](config-editor.md#moving-a-list-entry) describes the command.
+
+A move can cut off the session you type in, for example when a `drop` rule that matches it
+now runs before the rule that accepts it. If the commit changes which rules run before a
+rule that drops or steers your session, Ze refuses a plain `commit now` from a remote
+session and names that rule. Use `commit confirmed 120`: if you lose access and cannot type
+`commit accept`, Ze goes back to the earlier configuration.
+<!-- source: internal/plugins/policyroute/verify_risk.go -- policyRouteRiskWarnings, movedRules -->
+<!-- source: internal/component/config/transaction/verify_risk.go -- TxCoordinator.checkRiskGate -->
+
+This is the order of the rules in one policy. When several policies match a packet, Ze runs
+the policies in the alphabetical order of their names, wherever they stand in the
+configuration. To decide which of two rules comes first, put both in one policy.
+<!-- source: internal/plugins/policyroute/config.go -- parsePolicyConfig -->
 
 ## Reserved ranges
 

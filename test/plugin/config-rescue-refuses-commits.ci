@@ -67,7 +67,7 @@ environment {
 policy {
 	route bad-route {
 		rule first {
-			order ten;
+			then { table ten; accept; }
 		}
 	}
 }
@@ -91,7 +91,7 @@ cmd=stop:seq=4:name=good:signal=term
 cmd=foreground:seq=5:exec=cp bad.conf router.conf:exit=0
 cmd=background:seq=6:name=rescue:exec=ze start router.conf:ready=SSH server listening
 cmd=foreground:seq=7:exec=le test fixture plugin/session-editor $PORT2 router.conf commit-refused.script:timeout=90s:exit=0
-expect=file:path=router.conf:contains=order ten
+expect=file:path=router.conf:contains=table ten
 cmd=foreground:seq=8:exec=ze cli -c "show config running":exit=0
 expect=stdout:contains=good-router
 reject=stdout:contains=edited-during-rescue

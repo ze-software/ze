@@ -380,6 +380,10 @@ func TestParsePolicyConfigValidCombinations(t *testing.T) {
 	}
 }
 
+// VALIDATES: the rules of a policy come out in the order they are written, which the engine
+// delivers under "@rule", each with its own content.
+// PREVENTS: a sort by name, or the order of a Go map. The written order here is neither the
+// alphabetical one nor its reverse.
 func TestParsePolicyConfigRuleOrder(t *testing.T) {
 	input := `{
 		"policy": {
@@ -388,21 +392,19 @@ func TestParsePolicyConfigRuleOrder(t *testing.T) {
 					"interface": "eth0",
 					"rule": {
 						"last": {
-							"order": "30",
 							"when": { "protocol": "udp" },
 							"then": { "drop": "" }
 						},
 						"first": {
-							"order": "10",
 							"when": { "protocol": "tcp" },
 							"then": { "accept": "" }
 						},
 						"middle": {
-							"order": "20",
 							"when": { "protocol": "icmp" },
 							"then": { "drop": "" }
 						}
-					}
+					},
+					"@rule": ["first", "middle", "last"]
 				}
 			}
 		}
@@ -419,9 +421,25 @@ func TestParsePolicyConfigRuleOrder(t *testing.T) {
 	if rules[0].Name != "first" || rules[1].Name != "middle" || rules[2].Name != "last" {
 		t.Errorf("order wrong: got %s, %s, %s", rules[0].Name, rules[1].Name, rules[2].Name)
 	}
+	if rules[0].Match.Protocol != "tcp" || rules[1].Match.Protocol != "icmp" || rules[2].Match.Protocol != "udp" {
+		t.Errorf("the rules carry %s, %s, %s, want tcp, icmp, udp",
+			rules[0].Match.Protocol, rules[1].Match.Protocol, rules[2].Match.Protocol)
+	}
 }
 
-func TestParsePolicyConfigRuleOrderTiebreakByName(t *testing.T) {
+// VALIDATES: two rules that arrive with no order are refused, and the refusal names the policy
+// and the list.
+// PREVENTS: an invented order, such as the alphabet, deciding which rule a packet meets first.
+func TestParsePolicyConfigRulesNeedTheirOrder(t *testing.T) {
+	_, err := parsePolicyConfig(`{"policy":{"route":{"test":{"rule":{` +
+		`"bravo":{"then":{"accept":""}},"alpha":{"then":{"drop":""}}}}}}}`)
+	requireRefusal(t, err, `policy route "test"`, "rule: 2 entries delivered with no order")
+}
+
+// VALIDATES: a name decides nothing: bravo is written before alpha, and it stays first.
+// PREVENTS: a leftover sort by name, which broke the tie between two rules when a rule had an
+// order value.
+func TestParsePolicyConfigRunsRulesAsWritten(t *testing.T) {
 	input := `{
 		"policy": {
 			"route": {
@@ -436,7 +454,8 @@ func TestParsePolicyConfigRuleOrderTiebreakByName(t *testing.T) {
 							"when": { "protocol": "udp" },
 							"then": { "drop": "" }
 						}
-					}
+					},
+					"@rule": ["bravo", "alpha"]
 				}
 			}
 		}
@@ -447,8 +466,8 @@ func TestParsePolicyConfigRuleOrderTiebreakByName(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	rules := policies[0].Rules
-	if rules[0].Name != "alpha" || rules[1].Name != "bravo" {
-		t.Errorf("tiebreak wrong: got %s, %s", rules[0].Name, rules[1].Name)
+	if rules[0].Name != "bravo" || rules[1].Name != "alpha" {
+		t.Errorf("order wrong: got %s, %s, want bravo, alpha", rules[0].Name, rules[1].Name)
 	}
 }
 

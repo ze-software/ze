@@ -117,8 +117,8 @@ func TestRescueTriggersAreTheText(t *testing.T) {
 	if strings.Contains(encoded, secret) {
 		t.Fatalf("rescue mark leaked secret value: %s", encoded)
 	}
-	if got, ok := extractInvalidValueField(`invalid value for order: invalid uint32: "ten"`); !ok || got != "order" {
-		t.Fatalf("extractInvalidValueField = (%q, %v), want (order, true)", got, ok)
+	if got, ok := extractInvalidValueField(`invalid value for table: invalid uint32: "ten"`); !ok || got != "table" {
+		t.Fatalf("extractInvalidValueField = (%q, %v), want (table, true)", got, ok)
 	}
 	if got, ok := extractInvalidValueField(`unexpected secret ` + secret); ok || got != "" {
 		t.Fatalf("extractInvalidValueField leaked (%q, %v)", got, ok)

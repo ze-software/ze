@@ -212,7 +212,7 @@ func TestRescueKeepsSecretEnvironment(t *testing.T) {
 	markJSON, err := hub.MarshalRescueMark(hub.RescueMark{
 		ConfigPath:  "/etc/ze/router.conf",
 		Reason:      hub.RescueReasonLoadConfig,
-		SettingPath: "order",
+		SettingPath: "table",
 		Line:        14,
 	})
 	if err != nil {

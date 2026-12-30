@@ -503,7 +503,7 @@ func TestPolicyTwinRuleNameCollisionRefused(t *testing.T) {
 		Data: `{"policy":{"route":{"pbr":{"rule":{` +
 			`"r1":{"when":{"source-address":"@noc"},"then":{"accept":{}}},` +
 			`"r1_v6":{"when":{"protocol":"tcp"},"then":{"drop":{}}}` +
-			`}}}}}`,
+			`},"@rule":["r1","r1_v6"]}}}}`,
 	}
 	err := verifyPolicyConfig([]sdk.ConfigSection{route, groups})
 	if err == nil {

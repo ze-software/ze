@@ -293,11 +293,7 @@ func limitSections(policies ...string) []sdk.ConfigSection {
 
 // limitPolicy answers the JSON of a policy named after its interface, with count rules.
 func limitPolicy(interfaceName string, count int, then func(i int) string) string {
-	rules := make([]string, count)
-	for i := range rules {
-		rules[i] = fmt.Sprintf(`"r%d":{"order":"%d","when":{"protocol":"tcp"},"then":{%s}}`, i, i, then(i))
-	}
-	return fmt.Sprintf(`"on-%s":{"interface":%q,"rule":{%s}}`, interfaceName, interfaceName, strings.Join(rules, ","))
+	return fmt.Sprintf(`"on-%s":{"interface":%q,%s}`, interfaceName, interfaceName, rulesJSON(count, then))
 }
 
 // hopsFrom answers different next hops of 10.<net>.0.0/16.

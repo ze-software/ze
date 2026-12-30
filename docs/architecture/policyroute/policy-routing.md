@@ -86,8 +86,30 @@ total once for each interface.
 
 The terms of one rule stay together, in leaf-list order within each family,
 where the single term sat. At most one of them can match a packet. Their
-relative order therefore decides nothing, and the `order` leaf keeps deciding
-which rule runs first.
+relative order therefore decides nothing, and the order of the rules decides
+which one runs first.
+
+### Rules run in the written order
+
+<!-- source: internal/plugins/policyroute/config.go -- parsePolicyRoute -->
+<!-- source: internal/plugins/policyroute/verify_risk.go -- movedRules -->
+<!-- test: internal/plugins/policyroute/config_test.go TestParsePolicyConfigRuleOrder, TestParsePolicyConfigRulesNeedTheirOrder -->
+<!-- test: internal/plugins/policyroute/installer_test.go TestPolicyReorderReachesTheKernel -->
+<!-- test: internal/plugins/policyroute/verify_risk_test.go TestReorderedPolicyRulesWarn -->
+
+`rule` is `ordered-by user`, and `parsePolicyRoute` reads it with `configorder.Entries`, as
+the firewall reads the terms of a chain. Nothing sorts the rules after that, and `ze_pr`
+holds their terms in the same order. Two or more rules that arrive with no order are
+refused. The operator does not order the policies themselves: Ze sorts them by name.
+
+A commit that only moves a rule changes no rule. Two comparisons see it all the same:
+
+- `policiesUnchanged` compares the rules as a list, so another order is a change, and `ze_pr`
+  is written again.
+- The risk check of a remote commit (`policyRouteRiskWarnings`) counts a rule as changed when
+  other rules run before it than before the commit. It compares the set of the rules in front,
+  among those that both configurations have. The rank alone would pass over the middle rule of
+  a reversed list.
 
 ### The device of an interface
 
@@ -794,6 +816,7 @@ Conflicting dispositions, conflicting routing targets (`table` + `next-hop`), `d
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | Every `policy route` rule must declare an explicit disposition (`accept`, `drop`, or `continue`), separating rule termination (`accept`, `continue`) from optional routing targets (`table`, `next-hop`) and fixing `buildActions` so `accept` emits `firewall.Accept{}` after marking. | Leaving rule disposition implicit after `table`, `next-hop`, or `tcp-mss`, or silently continuing after a steering rule that did not ask for `continue`. | plan/post-release/features/spec-sdwan-0-umbrella.md | 2026-12-27 |
+| Thomas: "then remove order from policy route once insert is done". The approved reading: the rules of a `policy route` run in the order they are written, as firewall terms do, and `insert` moves one. | An `order` leaf on a rule, a sort of the rules by number or by name, or an order that Ze makes up when none is delivered. | d0247cf8dc | 2026-12-27 |
 
 ## The registry pattern this reinforces
 

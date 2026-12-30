@@ -488,11 +488,10 @@ func TestPolicyWithoutInterfaceMatchesEveryIngress(t *testing.T) {
 }
 
 // TestPolicyInterfaceListKeepsRuleOrder proves the interface group does not
-// disturb the sequence the order leaf establishes. The method is the whole
-// config path, because the sort by order lives in parsePolicyRoute rather than
-// in translate. The config gives the order 10 rule first. The four terms must
-// still come out as the order 0 group, then the order 10 group, each group
-// contiguous.
+// disturb the order the rules are written in. The method is the whole config
+// path, because parsePolicyRoute reads that order and translate keeps it. The
+// rule written first is the last by name. The four terms must come out as the
+// group of the first rule, then the group of the second, each group contiguous.
 func TestPolicyInterfaceListKeepsRuleOrder(t *testing.T) {
 	input := `{
 		"policy": {
@@ -500,17 +499,16 @@ func TestPolicyInterfaceListKeepsRuleOrder(t *testing.T) {
 				"steer": {
 					"interface": ["eth0", "l2tp*"],
 					"rule": {
-						"late": {
-							"order": "10",
+						"web": {
 							"when": { "protocol": "udp" },
 							"then": { "drop": "" }
 						},
-						"early": {
-							"order": "0",
+						"dns": {
 							"when": { "protocol": "tcp" },
 							"then": { "accept": "" }
 						}
-					}
+					},
+					"@rule": ["web", "dns"]
 				}
 			}
 		}
@@ -528,7 +526,7 @@ func TestPolicyInterfaceListKeepsRuleOrder(t *testing.T) {
 	}
 
 	chain := result.Tables[0].Chains[0]
-	want := []string{"steer-early-1", "steer-early-2", "steer-late-1", "steer-late-2"}
+	want := []string{"steer-web-1", "steer-web-2", "steer-dns-1", "steer-dns-2"}
 	if len(chain.Terms) != len(want) {
 		t.Fatalf("expected %d terms (2 rules x 2 interfaces), got %d", len(want), len(chain.Terms))
 	}

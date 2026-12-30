@@ -56,11 +56,10 @@ func (s InterfaceSpec) band() ruleBand {
 	return bandDefault
 }
 
-// PolicyRule is a single rule within a policy route.
-// Order controls evaluation sequence (lower values first).
+// PolicyRule is a single rule within a policy route. A packet meets the rules in the order of
+// PolicyRoute.Rules, which is the order the operator wrote.
 type PolicyRule struct {
 	Name   string
-	Order  uint32
 	Match  PolicyMatch
 	Action PolicyAction
 }

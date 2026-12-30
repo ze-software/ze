@@ -34,7 +34,7 @@ func TestRescueLeavesStoreUnchanged(t *testing.T) {
 	bound := storage.BindConfigSource(raw, path, storage.ConfigSourceFile)
 
 	running := []byte("system { host-name earlier; }\n")
-	refused := []byte("policy { route bad { order ten; } }\n")
+	refused := []byte("policy { route bad { rule first { then { table ten; accept; } } } }\n")
 	pushed := []byte("system { host-name pushed; }\n")
 
 	if _, err := storage.WriteCandidateVersion(bound, path, running, time.Now().Add(-time.Hour)); err != nil {
@@ -63,7 +63,7 @@ func TestRescueLeavesStoreUnchanged(t *testing.T) {
 		t.Fatalf("SetRescueRunning: %v", err)
 	}
 	SetActiveRescue(&RescueState{
-		Mark:         RescueMark{ConfigPath: path, Reason: RescueReasonLoadConfig, SettingPath: "order", Line: 1},
+		Mark:         RescueMark{ConfigPath: path, Reason: RescueReasonLoadConfig, SettingPath: "table", Line: 1},
 		RunningData:  running,
 		RunningStamp: time.Now().Add(-time.Hour),
 	})

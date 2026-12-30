@@ -63,7 +63,7 @@ func TestRescueRefusesEveryCommit(t *testing.T) {
 			bound := storage.BindConfigSource(raw, path, mode.sourceMode)
 
 			running := []byte("system { log { level warn; } }\n")
-			refused := []byte("policy { route bad { order " + secretVal + "; } }\n")
+			refused := []byte("policy { route bad { rule first { then { table " + secretVal + "; accept; } } } }\n")
 			if err := os.WriteFile(path, refused, 0o600); err != nil {
 				t.Fatalf("write file: %v", err)
 			}
@@ -84,7 +84,7 @@ func TestRescueRefusesEveryCommit(t *testing.T) {
 			mark := RescueMark{
 				ConfigPath:  path,
 				Reason:      RescueReasonLoadConfig,
-				SettingPath: "order",
+				SettingPath: "table",
 				Line:        14,
 			}
 			SetActiveRescue(&RescueState{Mark: mark, RunningData: running, RunningStamp: time.Now().Add(-time.Hour)})
@@ -121,7 +121,7 @@ func TestRescueRefusesEveryCommit(t *testing.T) {
 				if !strings.Contains(text, "earlier configuration") {
 					t.Fatalf("%s: refusal missing 'earlier configuration': %q", label, text)
 				}
-				if !strings.Contains(text, "order") || !strings.Contains(text, "14") {
+				if !strings.Contains(text, "table") || !strings.Contains(text, "14") {
 					t.Fatalf("%s: refusal missing setting/line: %q", label, text)
 				}
 				if !strings.Contains(text, mode.wantFixSubstr) {
@@ -214,7 +214,7 @@ func TestRescueRefusesEveryCommit(t *testing.T) {
 		t.Cleanup(window.Stop)
 		daemonConfirmWindow.Store(window)
 		SetActiveRescue(&RescueState{
-			Mark:         RescueMark{ConfigPath: path, Reason: RescueReasonLoadConfig, SettingPath: "order", Line: 10},
+			Mark:         RescueMark{ConfigPath: path, Reason: RescueReasonLoadConfig, SettingPath: "table", Line: 10},
 			RunningData:  running,
 			RunningStamp: time.Now().Add(-time.Hour),
 		})

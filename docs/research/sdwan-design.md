@@ -109,13 +109,9 @@ never falls through to `main`.
   instance. When firewall rules support named network instances, `network {
   instance <name> { sdwan { ... } } }` augments the exact same grouping with zero
   config break (matching `bgp-instance-config`).
-- **Rule order:** Today `policy route` sorts rules by the `order` leaf and
-  ignores written order. Removing `order` in favor of written order (with
-  `insert policy route ... before ...` from
-  `plan/post-release/features/spec-config-list-entry-insert.md`) is a standalone
-  public `policy route` change, not owned by this spec set. Until that
-  prerequisite lands, SD-WAN rules work with `order` as `policy route` already
-  does.
+- **Rule order:** `policy route` runs its rules in the order they are written,
+  and `insert policy route <name> rule <a> before <b>` moves one. SD-WAN rules
+  use that order as it is.
 
 ## How Ze knows the rest
 

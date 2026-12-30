@@ -130,7 +130,7 @@ func TestRescueKeepsOnlyAWholeVersion(t *testing.T) {
 	mark := RescueMark{
 		ConfigPath:  "/var/lib/ze/ze.conf",
 		Reason:      RescueReasonLoadConfig,
-		SettingPath: "order",
+		SettingPath: "table",
 		Line:        14,
 	}
 

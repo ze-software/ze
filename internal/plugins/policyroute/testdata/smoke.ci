@@ -31,7 +31,6 @@ policy {
 	route smoke {
 		interface "lo";
 		rule allow-smoke {
-			order 10;
 			when {
 				destination-port 80;
 				protocol tcp;

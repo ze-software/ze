@@ -19,7 +19,7 @@ const (
 )
 
 // policyRouteRiskWarnings returns structured "risk" warnings when the candidate
-// policy-routing configuration adds, changes, or removes rules or tables that
+// policy-routing configuration adds, changes, moves, or removes rules or tables that
 // match the committing session's remote address or egress interface. Warning
 // text never includes secret values.
 func policyRouteRiskWarnings(prev *policyInstall, candidate []PolicyRoute, origin *rpc.VerifyOrigin) []rpc.VerifyWarning {
@@ -96,6 +96,42 @@ func indexPolicyRules(rules []PolicyRule) map[string]PolicyRule {
 	return out
 }
 
+// movedRules answers the names of the rules in both prev and next whose place among those
+// common rules changed: other common rules run before them than before the commit. The rank
+// alone does not say it, because the middle rule of a reversed list keeps its rank. A rule
+// that only one of the two holds moves nothing, and gets its own warning.
+func movedRules(prev, next []PolicyRule) map[string]bool {
+	inNext := indexPolicyRules(next)
+	ranks := make(map[string]int, len(prev))
+	rank := 0
+	for i := range prev {
+		if _, common := inNext[prev[i].Name]; common {
+			ranks[prev[i].Name] = rank
+			rank++
+		}
+	}
+
+	moved := make(map[string]bool)
+	rank = 0
+	highest := -1 // The highest old rank of the rules before this one.
+	for i := range next {
+		old, common := ranks[next[i].Name]
+		if !common {
+			continue
+		}
+		// The same rules run before it when its rank is the same and none of them came from behind it.
+		if old != rank {
+			moved[next[i].Name] = true
+		}
+		if highest > old {
+			moved[next[i].Name] = true
+		}
+		highest = max(highest, old)
+		rank++
+	}
+	return moved
+}
+
 func appendPolicyDiffWarnings(
 	warnings []rpc.VerifyWarning,
 	prevPolicy PolicyRoute,
@@ -118,12 +154,17 @@ func appendPolicyDiffWarnings(
 		prevRules = indexPolicyRules(prevPolicy.Rules)
 	}
 	nextRules := indexPolicyRules(nextPolicy.Rules)
+	moved := movedRules(prevPolicy.Rules, nextPolicy.Rules)
 
 	for i := range nextPolicy.Rules {
 		rule := nextPolicy.Rules[i]
 		prevRule, ruleExisted := prevRules[rule.Name]
+		change := "adding or modifying a policy-routing rule matching management traffic may disrupt the committing session"
 		if ruleExisted && reflect.DeepEqual(prevRule, rule) && !ifaceChanged {
-			continue
+			if !moved[rule.Name] {
+				continue
+			}
+			change = "changing which rules run before a policy-routing rule matching management traffic may disrupt the committing session"
 		}
 		if !isSteeringOrDropAction(&rule.Action) {
 			if !ruleExisted {
@@ -138,7 +179,7 @@ func appendPolicyDiffWarnings(
 				Code:     prWarnMgmtChange,
 				Severity: rpc.VerifyWarningSeverityRisk,
 				Subject:  prSubject(nextPolicy.Name, rule.Name),
-				Message:  prMessage("adding or modifying a policy-routing rule matching management traffic may disrupt the committing session", &rule.Action),
+				Message:  prMessage(change, &rule.Action),
 				Fix:      prWarnFix,
 			})
 			continue

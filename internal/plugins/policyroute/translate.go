@@ -409,7 +409,7 @@ func twinRuleCollisionError(policyName, sourceRule, twinRule string) error {
 // The order the rules run in is unchanged. At most one term of the group can
 // match a given packet, so their relative order decides nothing, and the group
 // sits where the single term sat: after the terms of the previous rule and
-// before those of the next, in the order the policy's `order` leaf established.
+// before those of the next, in the order the operator wrote the rules.
 //
 // actions holds the actions of each band the policy needs (policyBands), because a member
 // of a network instance and an interface of the default one get different marks. The terms

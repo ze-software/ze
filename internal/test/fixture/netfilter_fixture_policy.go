@@ -355,6 +355,68 @@ func policyReload(ctx context.Context, _ []string) error {
 	return signalProcess(pid, syscall.SIGTERM)
 }
 
+// policyPortOrder answers the destination port each rule of a ze_pr listing matches, in the
+// order the kernel runs the rules. A rule with no port, such as a jump, is left out.
+func policyPortOrder(listing string) []string {
+	var ports []string
+	for _, rule := range policyRuleLines(listing) {
+		fields := strings.Fields(rule)
+		at := slices.Index(fields, "dport")
+		if at < 0 {
+			continue
+		}
+		if at+1 < len(fields) {
+			ports = append(ports, fields[at+1])
+		}
+	}
+	return ports
+}
+
+// policyReorder proves that the kernel runs the rules of a policy as they are written, also
+// after a reload that moves one rule and changes nothing else. Both configurations hold the
+// same three rules, which differ in the port they match. Neither order is the alphabetical
+// one of the rule names.
+func policyReorder(ctx context.Context, _ []string) error {
+	pid, err := waitDaemon(ctx, 200)
+	if err != nil {
+		return err
+	}
+	if err := awaitPolicyPorts(ctx, "BOOT: ", "80", "53", "443"); err != nil {
+		return err
+	}
+	if err := stageReloadConfig(); err != nil {
+		return err
+	}
+	if err := signalProcess(pid, syscall.SIGHUP); err != nil {
+		return err
+	}
+	if err := awaitPolicyPorts(ctx, "RELOAD: ", "443", "80", "53"); err != nil {
+		return err
+	}
+	return signalProcess(pid, syscall.SIGTERM)
+}
+
+// awaitPolicyPorts waits until the kernel runs the rules of ze_pr for the ports want, in that
+// order, and prints what it found behind phase.
+func awaitPolicyPorts(ctx context.Context, phase string, want ...string) error {
+	const delay = 50 * time.Millisecond
+	var listing string
+	var err error
+	ordered := Poll(ctx, WaitAttempts(40, delay, 120), delay, func() bool {
+		listing, err = netfilterCommandOutput(ctx, "nft", "list", "table", "inet", "ze_pr")
+		return err == nil && slices.Equal(policyPortOrder(listing), want)
+	})
+	if err != nil {
+		return fmt.Errorf("%sze_pr cannot be listed: %w", phase, err)
+	}
+	found := policyPortOrder(listing)
+	if !ordered {
+		return fmt.Errorf("%sthe kernel runs the rules for ports %v, want %v; got:\n%s", phase, found, want, listing)
+	}
+	fmt.Println(phase + "the kernel runs the rules for ports " + strings.Join(found, " "))
+	return nil
+}
+
 func containsRule(rules []string, fragment string) bool {
 	for _, rule := range rules {
 		if strings.Contains(rule, fragment) {

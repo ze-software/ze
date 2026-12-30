@@ -1,0 +1,110 @@
+# Test: the kernel runs the rules of a policy route as they are written, also after
+#       a reload that moves one rule.
+# QUESTION: When a reload changes the order of the rules and nothing else, does the
+#           kernel run them in the new order?
+# WHY A UNIT TEST CANNOT DECIDE IT: the order has to pass the config diff, the
+#           delivery to the plugin and the nftables backend, and each of them can
+#           take rules that hold the same content for no change.
+# VALIDATES: the rules of a policy route run in the written order at a start and
+#            after a reload whose only change is that order.
+# PREVENTS: a moved rule that `show` prints in its new place and the kernel runs in
+#           the old one.
+#
+# Three rules, each with a port of its own. config2.conf holds the same rules with
+# `quic` moved before `web`, which is what `insert policy route steer rule quic
+# before web` writes. Neither order is the alphabetical one (dns, quic, web), so a
+# sort by name fails at both places.
+#
+# Requires CAP_NET_ADMIN. Shares ze_pr and the ip-rule table with the rest of
+# test/policy/: see policy-boot-apply.ci, ISOLATION.
+
+option=needs-linux:caps=net-admin
+# For a network namespace of its own: the start of a Ze with no policy removes the
+# policy routing it finds in its namespace. The test does not use the link.
+option=netns-link:name=polns0:address=203.0.113.1/24
+
+stdin=ze-bgp:terminator=EOF_CONF
+firewall {
+	backend kernel;
+}
+policy {
+	route steer {
+		interface eth0;
+		rule web {
+			when {
+				protocol tcp;
+				destination-port 80;
+			}
+			then {
+				accept;
+			}
+		}
+		rule dns {
+			when {
+				protocol udp;
+				destination-port 53;
+			}
+			then {
+				accept;
+			}
+		}
+		rule quic {
+			when {
+				protocol udp;
+				destination-port 443;
+			}
+			then {
+				drop;
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=config2.conf:terminator=EOF_CONF2
+firewall {
+	backend kernel;
+}
+policy {
+	route steer {
+		interface eth0;
+		rule quic {
+			when {
+				protocol udp;
+				destination-port 443;
+			}
+			then {
+				drop;
+			}
+		}
+		rule web {
+			when {
+				protocol tcp;
+				destination-port 80;
+			}
+			then {
+				accept;
+			}
+		}
+		rule dns {
+			when {
+				protocol udp;
+				destination-port 53;
+			}
+			then {
+				accept;
+			}
+		}
+	}
+}
+EOF_CONF2
+
+option=env:var=ze.log.policy.routes:value=info
+option=env:var=ze.log.firewall:value=info
+
+cmd=background:seq=1:exec=ze -:stdin=ze-bgp
+expect=stderr:contains=policy routes applied
+cmd=foreground:seq=2:exec=le test fixture policy/policy-reorder:timeout=15s
+expect=exit:code=0
+expect=stdout:contains=BOOT: the kernel runs the rules for ports 80 53 443
+expect=stdout:contains=RELOAD: the kernel runs the rules for ports 443 80 53

@@ -274,7 +274,7 @@ func newFakeKernel(reachable ...string) *fakeKernel {
 func steering(name string, destinations ...any) PolicyRoute {
 	policy := PolicyRoute{Name: name, Interfaces: []InterfaceSpec{{Name: "eth0"}}}
 	for i, d := range destinations {
-		rule := PolicyRule{Name: fmt.Sprintf("r%d", i), Order: uint32(i), Match: PolicyMatch{Protocol: "tcp"}}
+		rule := PolicyRule{Name: fmt.Sprintf("r%d", i), Match: PolicyMatch{Protocol: "tcp"}}
 		switch d := d.(type) {
 		case int:
 			rule.Action = PolicyAction{Type: ActionTable, Disposition: DispositionAccept, Table: uint32(d)}
@@ -386,6 +386,63 @@ func TestPolicyNumbersKeepTheirMeaning(t *testing.T) {
 				t.Errorf("the kernel holds rules %+v and routes %+v beside those of the policies", k.rules, k.routes)
 			}
 		})
+	}
+}
+
+// VALIDATES: a reload whose only change is the order of the rules writes ze_pr again with its
+// terms in the new order, and every mark leads where it led. A reload with the same order
+// writes nothing.
+// PREVENTS: a moved rule that the configuration shows in its new place and the kernel runs in
+// the old one, because each rule still has the content it had.
+func TestPolicyReorderReachesTheKernel(t *testing.T) {
+	config := func(order string) []PolicyRoute {
+		t.Helper()
+		policies, err := parsePolicyConfig(`{"policy":{"route":{"p":{"interface":"eth0","rule":{` +
+			`"web":{"when":{"protocol":"tcp"},"then":{"table":"100","accept":""}},` +
+			`"dns":{"when":{"protocol":"udp"},"then":{"table":"200","accept":""}},` +
+			`"rest":{"then":{"drop":""}}` +
+			`},"@rule":[` + order + `]}}}}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return policies
+	}
+	k := newFakeKernel()
+	s := newFakeState(k)
+	running := func() []string {
+		var names []string
+		for _, term := range policyTerms(t, *k.table) {
+			names = append(names, term.Name)
+		}
+		return names
+	}
+
+	written := `"web","dns","rest"`
+	if err := s.install(config(written), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := running(), []string{"p-web", "p-dns", "p-rest"}; !slices.Equal(got, want) {
+		t.Fatalf("the kernel runs %q, want %q", got, want)
+	}
+	leads := k.leads()
+
+	k.writes = nil
+	if err := s.install(config(written), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(k.writes) != 0 {
+		t.Fatalf("the same order wrote %q", k.writes)
+	}
+
+	checkMeaning(t, k)
+	if err := s.install(config(`"dns","web","rest"`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := running(), []string{"p-dns", "p-web", "p-rest"}; !slices.Equal(got, want) {
+		t.Errorf("after the move the kernel runs %q, want %q", got, want)
+	}
+	if got := k.leads(); !maps.Equal(got, leads) {
+		t.Errorf("after the move the marks lead to %v, and led to %v", got, leads)
 	}
 }
 
@@ -672,7 +729,7 @@ func TestPolicyNextHopLimit(t *testing.T) {
 		}
 	}
 	first.Rules = append(first.Rules, PolicyRule{
-		Name: "again", Order: 1000, Match: PolicyMatch{Protocol: "udp"}, Action: first.Rules[0].Action,
+		Name: "again", Match: PolicyMatch{Protocol: "udp"}, Action: first.Rules[0].Action,
 	})
 	for _, policy := range []PolicyRoute{first, second, first} {
 		if err := s.install([]PolicyRoute{policy}, nil); err != nil {
@@ -695,11 +752,8 @@ func TestPolicyNextHopLimit(t *testing.T) {
 	requireRefusal(t, err, refusal, "then { table 100; accept; }")
 
 	// The verify of a commit gives the same answer.
-	rules := make([]string, 501)
-	for i := range rules {
-		rules[i] = fmt.Sprintf(`"r%d":{"order":"%d","when":{"protocol":"tcp"},"then":{"next-hop":"10.1.%d.%d","accept":""}}`, i, i, i>>8, i&255)
-	}
-	config := `{"policy":{"route":{"many":{"interface":"eth0","rule":{` + strings.Join(rules, ",") + `}}}}}`
+	rules := rulesJSON(501, func(i int) string { return fmt.Sprintf(`"next-hop":"10.1.%d.%d","accept":""`, i>>8, i&255) })
+	config := `{"policy":{"route":{"many":{"interface":"eth0",` + rules + `}}}}`
 	err = verifyPolicyConfig([]sdk.ConfigSection{{Root: configRoot, Data: config}})
 	requireRefusal(t, err, refusal)
 
@@ -716,6 +770,17 @@ func TestPolicyNextHopLimit(t *testing.T) {
 	}
 	_, err = newAllocator().translate([]PolicyRoute{steering("many", tables...)})
 	requireRefusal(t, err, "10001 different destinations, and the limit is 10000", "same table")
+}
+
+// rulesJSON answers the rules r0, r1 and so on of a policy as the engine delivers them: the
+// rules by name, and the order they are written in beside them. then is the block of rule i.
+func rulesJSON(count int, then func(i int) string) string {
+	rules, order := make([]string, count), make([]string, count)
+	for i := range rules {
+		rules[i] = fmt.Sprintf(`"r%d":{"when":{"protocol":"tcp"},"then":{%s}}`, i, then(i))
+		order[i] = fmt.Sprintf(`"r%d"`, i)
+	}
+	return `"rule":{` + strings.Join(rules, ",") + `},"@rule":[` + strings.Join(order, ",") + `]`
 }
 
 func requireRefusal(t *testing.T, err error, texts ...string) {

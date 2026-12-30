@@ -4,6 +4,7 @@ package yang_test
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -59,6 +60,27 @@ func TestTCPMSS(t *testing.T) {
 		"set firewall table wan chain fwd term clamp then tcp-mss ",
 		"set policy route wan rule clamp then tcp-mss ",
 	}, []string{"1", "1400", "65535"}, []string{"0", "65536"})
+}
+
+// VALIDATES: a policy route rule has no `order` leaf, in file form and in set form, and the
+// refusal names the word.
+// PREVENTS: an accepted number that decides nothing, because the rules run as they are written.
+func TestRuleHasNoOrderLeaf(t *testing.T) {
+	schema := ruleSchema(t)
+	_, fileErr := config.NewParser(schema).Parse("policy { route wan { rule first { order 10; then { accept; } } } }")
+	_, setErr := config.NewSetParser(schema).Parse("set policy route wan rule first order 10")
+	for form, err := range map[string]error{"file": fileErr, "set": setErr} {
+		if err == nil {
+			t.Errorf("the %s form accepted order", form)
+			continue
+		}
+		if !strings.Contains(err.Error(), "order") {
+			t.Errorf("the %s form refused with %q, which does not name order", form, err)
+		}
+	}
+	if _, err := config.NewParser(schema).Parse("policy { route wan { rule first { then { accept; } } } }"); err != nil {
+		t.Errorf("the same rule with no order: %v", err)
+	}
 }
 
 // VALIDATES: both table selectors exclude every range Ze allocates as well as the kernel tables.

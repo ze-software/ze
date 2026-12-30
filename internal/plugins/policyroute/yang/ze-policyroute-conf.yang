@@ -13,6 +13,10 @@ module ze-policyroute-conf {
          based on L3/L4 match criteria. Implemented via nftables
          packet marking and ip rule table selection.";
 
+    revision 2026-12-30 {
+        description "Remove the order leaf of a rule. The rules run in the order they are written.";
+    }
+
     revision 2026-12-27 {
         description "Require explicit rule disposition (accept, drop, or continue) alongside optional routing targets (table, next-hop, network-instance).";
     }
@@ -86,38 +90,25 @@ module ze-policyroute-conf {
             list rule {
                 key "name";
                 ordered-by user;
-                description "Ze sorts the rules by the order leaf, lowest first, and it
-                             breaks a tie by name. The position of a rule in the config
-                             file does not decide its position in the chain. A rule with
-                             no order leaf takes 0 and runs first. Each rule becomes one
-                             nftables term for each interface the policy names, and one
-                             term when it names none. The terms of one rule stay
-                             together, so the order leaf still decides which rule the
-                             kernel reads first.";
+                description "A packet meets the rules in the order they are written, from
+                             the first to the last. The insert command moves a rule
+                             before or after another one. Each rule becomes one nftables
+                             term for each interface the policy names, and one term when
+                             it names none. The terms of one rule stay together, so the
+                             kernel reads the rules in the written order.";
                 ze:help
-                    "Ordered list of match/action rules.";
+                    "Match/action rules, which run in the order they are written.";
 
                 leaf name {
                     type string;
-                    description "The name breaks a tie between two rules that carry the
-                                 same order value, and Ze then sorts those rules
-                                 alphabetically. It is also the second half of the
-                                 nftables term name <policy>-<rule>. The name takes 1 to
-                                 255 characters from the set of letters, digits,
-                                 underscore, hyphen and dot. The policy name and the
-                                 rule name together have at most 247 bytes, and fewer
-                                 when the policy names several interfaces.";
+                    description "The name is the second half of the nftables term name
+                                 <policy>-<rule>. It does not decide when the rule runs.
+                                 The name takes 1 to 255 characters from the set of
+                                 letters, digits, underscore, hyphen and dot. The policy
+                                 name and the rule name together have at most 247 bytes,
+                                 and fewer when the policy names several interfaces.";
                     ze:help
                         "Rule name.";
-                }
-
-                leaf order {
-                    type uint32;
-                    description "Evaluation order (lower values first). Rules with
-                                 equal order are sorted by name. If omitted,
-                                 defaults to 0.";
-                    ze:help
-                        "Evaluation order of this rule, lower values first.";
                 }
 
                 container when {

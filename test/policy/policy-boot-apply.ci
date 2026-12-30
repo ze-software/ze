@@ -46,7 +46,6 @@ policy {
 			}
 		}
 		rule block-quic {
-			order 10;
 			when {
 				destination-port 80,443;
 				protocol udp;

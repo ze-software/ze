@@ -3,7 +3,7 @@
 #       the store cleanly before self-execing into the earlier configuration.
 # QUESTION: After `good.conf` ran and stopped, when `bad.conf` declares an
 #           external plugin that passes Stage 1 alongside a refused value
-#           (`order ten`), does the rescue start `good.conf` cleanly without
+#           (`table ten`), does the rescue start `good.conf` cleanly without
 #           leaving a plugin process or lock behind?
 # WHY A UNIT TEST CANNOT DECIDE IT: Proves assumption A-1 (nothing left after
 #           `runYANGConfig` returns: no plugin, no lock, no socket) and AC-2 (d)
@@ -73,7 +73,7 @@ environment {
 policy {
 	route bad-route {
 		rule first {
-			order ten;
+			then { table ten; accept; }
 		}
 	}
 }

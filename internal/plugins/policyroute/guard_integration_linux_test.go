@@ -42,7 +42,7 @@ func everyPacketTo(table uint32) []PolicyRule {
 	action := PolicyAction{Type: ActionTable, Disposition: DispositionContinue, Table: table}
 	return []PolicyRule{
 		{Name: "steer4", Match: PolicyMatch{DestinationAddresses: []string{"0.0.0.0/0"}}, Action: action},
-		{Name: "steer6", Order: 1, Match: PolicyMatch{DestinationAddresses: []string{"::/0"}}, Action: action},
+		{Name: "steer6", Match: PolicyMatch{DestinationAddresses: []string{"::/0"}}, Action: action},
 	}
 }
 
@@ -295,7 +295,6 @@ func TestPolicyGuardNetNS(t *testing.T) {
 
 			policy := PolicyRoute{Name: "p", Interfaces: []InterfaceSpec{{Name: "zegu0", Instance: test.instance}}, Rules: append(everyPacketTo(operatorTable), PolicyRule{
 				Name:   "later",
-				Order:  2,
 				Match:  PolicyMatch{Protocol: "udp", DestinationPort: "7002"},
 				Action: PolicyAction{Disposition: DispositionDrop},
 			})}

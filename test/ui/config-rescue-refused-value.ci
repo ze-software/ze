@@ -1,8 +1,8 @@
-# Test: when `ze start <file>` refuses a value such as `order ten` in a policy
+# Test: when `ze start <file>` refuses a value such as `table ten` in a policy
 #       route, it runs the earlier configuration that previously ran on this
 #       router instead of exiting 1.
 # QUESTION: After a valid explicit-file configuration ran and stopped, and the
-#           file is then edited to hold `order ten` in a policy route, does
+#           file is then edited to hold `table ten` in a policy route, does
 #           `ze start <file>` keep the process alive on the earlier
 #           configuration, serve SSH, and report `doctor-config-rescue`?
 # WHY A UNIT TEST CANNOT DECIDE IT: Proves the real `ze start` process,
@@ -68,7 +68,7 @@ environment {
 policy {
 	route bad-route {
 		rule first {
-			order ten;
+			then { table ten; accept; }
 		}
 	}
 }
@@ -82,7 +82,7 @@ cmd=stop:seq=4:name=good:signal=term
 cmd=foreground:seq=5:exec=cp bad.conf router.conf:exit=0
 cmd=background:seq=6:name=rescue:exec=ze start router.conf:ready=SSH server listening
 expect=stderr:contains=earlier configuration
-expect=stderr:contains=order
+expect=stderr:contains=at line 21 (table)
 
 cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
 expect=stdout:contains=good-router

@@ -570,7 +570,7 @@ Every criterion is a proposal of 2026-12-22, awaiting Thomas's approval.
 | `TestStartReportsExposureOfLeftOutBlock` (`internal/component/config`, `internal/plugins/copp`, `internal/component/ike/engine`) | AC-6 (g): a block whose registration states an exposure is left out like any other, for a refused value and for a walk failure, and its record holds that text. Each of the two owners states one | |
 | `TestStartKeepsEntryOfRefusedClosedLeaf` (`internal/component/config`) | AC-6 (b): with a leaf at a fixed path registered as a closed block, the other values of its container stay, the leaf reads as not stated even when it has a default, and the record holds the `KeptEffect` and the parser's refusal, once. AC-8 adds a leaf below a list entry | |
 | `TestStartClosesRefusedProfile` (`internal/component/config/infra`) | AC-6 (c): for a refusal in each part of a profile, every command the written profile denies is still denied. Each case runs for a user with that profile alone, and for a user whose second profile allows the command. A refused `regex` value in a deny entry is one of the cases | |
-| `TestStartJudgesRefusedPolicyRouteAsRuled` (`internal/plugins/policyroute`) | AC-6: a refused `order` in one rule of a policy route does what Thomas answers under `### Choices for Thomas`. The expected result is written when he has answered | |
+| `TestStartJudgesRefusedPolicyRouteAsRuled` (`internal/plugins/policyroute`) | AC-6: a refused `table` in one rule of a policy route does what Thomas answers under `### Choices for Thomas`. The expected result is written when he has answered | |
 | `TestStoredEditorOpensRefusedValue` (`internal/component/cli`) | AC-7, in file and set form, for a refused value, an unknown name and a refused list key: the editor opens and shows the statement with its refusal, a secret in it masked, and the tree does not hold it. A write with no session is refused. A forced one names each statement it drops in set form, and is refused in file form | |
 | `TestSessionCommitCorrectsRefusedStatement` (`internal/component/cli`) | AC-7, for a session commit and a candidate commit, over a committed file that still holds the refused statement: an unrelated commit is refused naming it, and so is a forced one; a `set` that corrects it commits; a `delete` of an unknown name commits; the written file parses strictly and has lost no other statement | |
 | `TestWebEditorOpensRefusedValue` (`cmd/ze/hub`) | AC-7: the web editor and an API session, built by the daemon's own factories, open the config, show the statement, refuse an unrelated commit and accept the correction | |
@@ -953,18 +953,18 @@ The design needs Thomas's approval, as any design does. One question has no ruli
                }
            }
            rule use-second-line {
-               order ten;
                then {
-                   table 100;
+                   table ten;
+                   accept;
                }
            }
        }
    }
    ```
 
-   `order` takes a number, so `ten` is refused.
+   `table` takes a number, so `ten` is refused.
 
-   - **Start without the route `guests`, and report it (the agent's recommendation).** BGP, SSH and the other routes run. Until the value is corrected, guests can send mail that the file drops, and their other traffic takes the main routing table instead of table 100. The log and `ze doctor` say so.
+   - **Start without the route `guests`, and report it (the agent's recommendation).** BGP, SSH and the other routes run. Until the value is corrected, guests can send mail that the file drops, and their other traffic takes the main routing table instead of the table of the second line. The log and `ze doctor` say so.
    - **Do not start.** Nothing opens, and one wrong value in one policy route keeps BGP and SSH down.
 
    Two of your decisions apply. On 2026-11-29 you listed the services that must hold the start, and policy routes are not on that list, so every other service "could be missing and it would not prevent the engineer to fix it". On 2026-12-12 you ruled "Protect the entire `policy` root against data-plane pruning at startup. Refuse startup if that pruning would change policy. Keep separate handling for invalid group definitions." That decision is about a data plane that cannot run a policy, and Ze already refuses to start then. It does not say what a wrong value does.

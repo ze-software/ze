@@ -1,0 +1,46 @@
+# Test: a session moves a policy route rule before another and commits
+# VALIDATES: `insert policy route <name> rule <a> before <b>` is a change that
+#            `show | compare` shows, and the committed file holds the new order, which
+#            is the order the rules run in
+# PREVENTS: a moved rule that the comparison hides, or a commit that keeps the old order
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session { asn { local 65000; } }
+}
+policy {
+  route wan {
+    interface eth0;
+    rule web { when { protocol tcp; destination-port 80; } then { accept; } }
+    rule dns { when { protocol udp; destination-port 53; } then { accept; } }
+    rule quic { when { protocol udp; destination-port 443; } then { drop; } }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=ssh
+
+input=type:text=insert policy route wan rule quic before web
+input=enter
+expect=error:none
+expect=status:contains=Moved rule quic before web
+expect=dirty:true
+
+input=type:text=show | compare
+input=enter
+expect=error:none
+expect=viewport:contains=rule quic
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+
+restart=editor
+input=type:text=show policy
+input=enter
+expect=error:none
+expect=viewport:pattern=(?ms)rule quic \{.*rule web \{.*rule dns \{

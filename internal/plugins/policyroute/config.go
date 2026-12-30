@@ -9,11 +9,11 @@ import (
 	"math"
 	"net/netip"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/iprule"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -105,29 +105,18 @@ func parsePolicyRoute(name string, m map[string]any) (PolicyRoute, error) {
 		}
 	}
 
-	ruleMap, ok := m["rule"].(map[string]any)
-	if !ok {
-		return pr, nil
+	// A packet meets the rules in the order of this slice, and the operator writes that order.
+	entries, err := configorder.Entries(m, "rule", "name")
+	if err != nil {
+		return PolicyRoute{}, err
 	}
-
-	for rName, rv := range ruleMap {
-		rm, ok := rv.(map[string]any)
-		if !ok {
-			continue
-		}
-		rule, err := parsePolicyRule(rName, rm)
+	for _, entry := range entries {
+		rule, err := parsePolicyRule(entry.Key, entry.Map)
 		if err != nil {
-			return PolicyRoute{}, fmt.Errorf("rule %q: %w", rName, err)
+			return PolicyRoute{}, fmt.Errorf("rule %q: %w", entry.Key, err)
 		}
 		pr.Rules = append(pr.Rules, rule)
 	}
-
-	sort.Slice(pr.Rules, func(i, j int) bool {
-		if pr.Rules[i].Order != pr.Rules[j].Order {
-			return pr.Rules[i].Order < pr.Rules[j].Order
-		}
-		return pr.Rules[i].Name < pr.Rules[j].Name
-	})
 
 	return pr, nil
 }
@@ -144,14 +133,6 @@ func parsePolicyRule(name string, m map[string]any) (PolicyRule, error) {
 		return PolicyRule{}, fmt.Errorf("rule name: %w", err)
 	}
 	rule := PolicyRule{Name: name}
-
-	if v, ok := m["order"].(string); ok {
-		order, err := strconv.ParseUint(v, 10, 32)
-		if err != nil {
-			return PolicyRule{}, fmt.Errorf("order: invalid value %q: %w", v, err)
-		}
-		rule.Order = uint32(order)
-	}
 
 	when, hasWhen, err := firewall.PacketMatchBlock(m)
 	if err != nil {

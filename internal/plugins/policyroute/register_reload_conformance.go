@@ -36,7 +36,6 @@ func reloadConformanceTrees() (treeA, treeB map[string]any) {
 					"interface": []any{"eth0"},
 					"rule": map[string]any{
 						"r1": map[string]any{
-							"order": "10",
 							"when": map[string]any{
 								"protocol": "tcp",
 							},
@@ -57,7 +56,6 @@ func reloadConformanceTrees() (treeA, treeB map[string]any) {
 					"interface": []any{"eth1"},
 					"rule": map[string]any{
 						"r1": map[string]any{
-							"order": "10",
 							"when": map[string]any{
 								"protocol": "udp",
 							},

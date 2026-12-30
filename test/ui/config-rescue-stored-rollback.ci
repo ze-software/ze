@@ -70,7 +70,7 @@ environment {
 policy {
 	route bad-route {
 		rule first {
-			order ten;
+			then { table ten; accept; }
 		}
 	}
 }
