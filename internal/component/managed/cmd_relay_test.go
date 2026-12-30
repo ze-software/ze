@@ -366,3 +366,85 @@ func TestRelayCommandGrantAndHubScope(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "permission denied")
 }
+
+// VALIDATES: spec-fleet-9 WP8b: relay run and operate registrations attach
+// ObserveRefusal and pre-dispatch refusals emit one denied command.relay audit
+// entry carrying device, command, class, refusal-kind, and no inner text.
+func TestRelayCommandObserverAndRefusalAudit(t *testing.T) {
+	root := testRoot(t)
+	installCA(t, root)
+	hubSrv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
+		Authority: root,
+		Listeners: []managedhub.ManagedListener{{
+			Addr:    "127.0.0.1:0",
+			Clients: map[string]string{relayTestDevice: testHubToken},
+		}},
+		ReadConfig: func(string) ([]byte, error) { return []byte("/* cfg */"), nil },
+	})
+	require.NoError(t, err)
+	require.NoError(t, hubSrv.Start(t.Context()))
+	t.Cleanup(hubSrv.Stop)
+
+	hubServer, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(hubServer.Stop)
+	hubDisp := hubServer.Dispatcher()
+
+	runCmd := hubDisp.Lookup(pathFleetCommandDeviceRun)
+	require.NotNil(t, runCmd)
+	require.NotNil(t, runCmd.ObserveRefusal)
+	opCmd := hubDisp.Lookup(pathFleetCommandDeviceOperate)
+	require.NotNil(t, opCmd)
+	require.NotNil(t, opCmd.ObserveRefusal)
+
+	store := authz.NewStore()
+	store.AssignProfiles("ro-user", []string{authz.ReadOnlyProfile})
+	roAuth := authz.StoreAuthorizer{Store: store}
+
+	const secretInner = "show secret-arg-never-audited"
+	_, dispErr := hubDisp.Dispatch(&plugindispatch.CommandContext{
+		Server:     hubServer,
+		Username:   "ro-user",
+		Surface:    "ssh",
+		Authorizer: roAuth,
+	}, `request fleet command device `+relayTestDevice+` run "`+secretInner+`"`)
+	require.Error(t, dispErr)
+
+	// Invalid device name triggers line refusal and omits Device from audit.
+	_, lineErr := hubDisp.Dispatch(&plugindispatch.CommandContext{
+		Server:   hubServer,
+		Username: "ro-user",
+		Surface:  "web",
+	}, `request fleet command device run operate "`+secretInner+`"`)
+	require.Error(t, lineErr)
+
+	require.NoError(t, hubDisp.WaitRefusals(t.Context()))
+	require.NoError(t, hubSrv.Audit().Flush(t.Context()))
+
+	entries, qErr := managedhub.ManagedAuditQuery(managedhub.ResolveFleetDeviceScope(&plugindispatch.CommandContext{}), managedhub.FleetAuditQuery{
+		Type: managedhub.FleetAuditCommandRelay,
+	})
+	require.NoError(t, qErr)
+	require.Len(t, entries, 2)
+
+	var foundAuth, foundLine bool
+	for _, entry := range entries {
+		assert.Equal(t, managedhub.FleetAuditOutcomeDenied, entry.Outcome)
+		assert.Equal(t, "ro-user", entry.Actor)
+		assert.NotContains(t, entry.Summary, secretInner)
+		switch entry.Metadata["refusal-kind"] {
+		case "authorization":
+			foundAuth = true
+			assert.Equal(t, relayTestDevice, entry.Device)
+			assert.Equal(t, pathFleetCommandDeviceRun, entry.Metadata["command"])
+			assert.Equal(t, "read", entry.Metadata["class"])
+			assert.Equal(t, "ssh", entry.Surface)
+		case "line":
+			foundLine = true
+			assert.Empty(t, entry.Device)
+			assert.Equal(t, "web", entry.Surface)
+		}
+	}
+	assert.True(t, foundAuth)
+	assert.True(t, foundLine)
+}

@@ -200,6 +200,9 @@ type ManagedAuditStoreConfig struct {
 	MaxEntries int
 	// Now supplies UTC timestamps. Nil defaults to time.Now.
 	Now func() time.Time
+	// KnownDevices optionally returns the devices currently known to the hub
+	// (declared or remembered) for hub-wide audit entry visibility checks.
+	KnownDevices func() []string
 }
 
 type auditPageRef struct {
@@ -305,6 +308,7 @@ type ManagedAuditStore struct {
 	// Reader/health shared state protected by mu.
 	mu                 sync.Mutex
 	started            bool
+	knownDevices       func() []string
 	current            *auditGeneration
 	retiredGens        []*auditGeneration
 	pendingDeletePages []uint64
@@ -340,12 +344,29 @@ func NewManagedAuditStore(cfg ManagedAuditStoreConfig) (*ManagedAuditStore, erro
 		writerMaxEntries: maxEntries,
 		writerCursors:    make(map[string]auditDeviceCursor),
 		writerGenID:      1,
+		knownDevices:     cfg.KnownDevices,
 		current:          initialGen,
 		health: ManagedAuditHealth{
 			MaxEntries: maxEntries,
 			NextSeq:    1,
 		},
 	}, nil
+}
+
+// SetKnownDevices sets the callback returning the hub's known device names
+// (declared or remembered) for evaluating hub-wide audit entry visibility.
+// Safe for concurrent use.
+func (s *ManagedAuditStore) SetKnownDevices(fn func() []string) {
+	s.mu.Lock()
+	s.knownDevices = fn
+	s.mu.Unlock()
+}
+
+func (s *ManagedAuditStore) knownDevicesFn() func() []string {
+	s.mu.Lock()
+	fn := s.knownDevices
+	s.mu.Unlock()
+	return fn
 }
 
 // ValidFleetAuditEventType reports whether eventType is a non-empty, bounded,
@@ -862,6 +883,7 @@ func (s *ManagedAuditStore) visitMatches(scope FleetDeviceScope, q FleetAuditQue
 		return
 	}
 
+	knownDevices := s.knownDevicesFn()
 	deviceAllowed := make(map[string]bool)
 	var hubScope auditHubScopeCache
 	visited := 0
@@ -869,7 +891,7 @@ func (s *ManagedAuditStore) visitMatches(scope FleetDeviceScope, q FleetAuditQue
 		entries := page.entries
 		for ei := len(entries) - 1; ei >= 0; ei-- {
 			entry := &entries[ei]
-			if !auditEntryAuthorized(scope, entry.Device, deviceAllowed, &hubScope) {
+			if !auditEntryAuthorized(scope, entry.Device, knownDevices, deviceAllowed, &hubScope) {
 				continue
 			}
 			if !auditEntryMatchesQuery(entry, q) {
@@ -891,10 +913,14 @@ type auditHubScopeCache struct {
 	allowed bool
 }
 
-func auditEntryAuthorized(scope FleetDeviceScope, device string, cache map[string]bool, hubScope *auditHubScopeCache) bool {
+func auditEntryAuthorized(scope FleetDeviceScope, device string, knownDevices func() []string, cache map[string]bool, hubScope *auditHubScopeCache) bool {
 	if device == "" {
 		if !hubScope.checked {
-			hubScope.allowed = scope.AllowsHubScope(fleetAuditShowCommand, nil)
+			var known []string
+			if knownDevices != nil {
+				known = knownDevices()
+			}
+			hubScope.allowed = scope.AllowsHubScope(fleetAuditShowCommand, known)
 			hubScope.checked = true
 		}
 		return hubScope.allowed

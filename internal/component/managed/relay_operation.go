@@ -293,50 +293,45 @@ func (op *relayOperation) answer(resp *plugin.Response) {
 // line exceeds fleet.RelayFrameBytesMax or the cumulative output exceeds
 // fleet.RelayOutputBytesMax so the hub does not drop the session.
 func (op *relayOperation) Write(line []byte) (int, error) {
-	var capAuditReason string
-	var finishedNormal bool
-
 	op.wire.Lock()
 	if len(line) > fleet.RelayFrameBytesMax {
 		sent, claimed := op.claim()
+		op.wire.Unlock()
 		if claimed {
-			capAuditReason = "frame exceeded 1 MiB"
+			op.recordAudit(audit.OutcomeError, "frame exceeded 1 MiB")
 			if op.session.ctx.Err() == nil {
-				op.writeEndLocked(sent, relayLineTooLarge(len(line)))
+				op.writeEnd(sent, relayLineTooLarge(len(line)))
 			}
 			op.cancel(errRelayOutputOver)
-		}
-		op.wire.Unlock()
-		if capAuditReason != "" {
-			op.recordAudit(audit.OutcomeError, capAuditReason)
 		}
 		return 0, errRelayOperationOver
 	}
 	if op.exceedsOutputCap(line) {
 		sent, claimed := op.claim()
-		if claimed {
-			if op.session.ctx.Err() == nil {
-				op.writeEndLocked(sent, relayOutputTooLarge())
-			}
-			op.cancel(errRelayOutputOver)
-		}
 		op.wire.Unlock()
 		if claimed {
 			op.recordAudit(audit.OutcomeError, "output exceeded 4 MiB")
+			if op.session.ctx.Err() == nil {
+				op.writeEnd(sent, relayOutputTooLarge())
+			}
+			op.cancel(errRelayOutputOver)
 		}
 		return 0, errRelayOperationOver
 	}
-	if !op.takes(line) {
+	accepted, isTerminal := op.takes(line)
+	if !accepted {
 		op.wire.Unlock()
 		return 0, errRelayOperationOver
 	}
-	n, err := op.session.writeLine(line)
-	finishedNormal = err == nil && op.written()
-	op.wire.Unlock()
-
-	if finishedNormal {
+	if isTerminal {
+		op.wire.Unlock()
 		op.finishAudit(audit.OutcomeSuccess, "")
+		op.wire.Lock()
 	}
+	op.setWriting(true)
+	n, err := op.session.writeLine(line)
+	op.written()
+	op.wire.Unlock()
 	return n, err
 }
 
@@ -366,14 +361,14 @@ func isRelayTerminatorKind(kind string) bool {
 
 // takes records one line of the answer, and answers false when the answer may
 // have no more lines from its worker.
-func (op *relayOperation) takes(line []byte) bool {
+func (op *relayOperation) takes(line []byte) (accepted, isTerminal bool) {
 	op.mu.Lock()
 	defer op.mu.Unlock()
 	if op.over {
-		return false
+		return false, false
 	}
 	if op.cut {
-		return false // the rows are not complete, so no buffered doc or end may go out
+		return false, false // the rows are not complete, so no buffered doc or end may go out
 	}
 	switch relayLineKind(line) {
 	case rpc.AnswerKindHead:
@@ -384,10 +379,16 @@ func (op *relayOperation) takes(line []byte) bool {
 		op.sent.faults++
 	case rpc.AnswerKindTerminator, rpc.AnswerKindWarning, rpc.AnswerKindSummary:
 		op.over = true
+		isTerminal = true
 	}
 	op.sent.bytes += int64(len(line))
-	op.writing = true
-	return true
+	return true, isTerminal
+}
+
+func (op *relayOperation) setWriting(v bool) {
+	op.mu.Lock()
+	op.writing = v
+	op.mu.Unlock()
 }
 
 func (op *relayOperation) written() bool {
@@ -428,8 +429,8 @@ func (op *relayOperation) endError(reason *opererr.Error, auditReason string) {
 	if !claimed {
 		return
 	}
-	op.writeEnd(sent, reason)
 	op.recordAudit(audit.OutcomeError, auditReason)
+	op.writeEnd(sent, reason)
 }
 
 // writeEnd writes reason as the whole answer, or behind the rows the hub already

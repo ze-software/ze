@@ -6,6 +6,7 @@
 package dispatch
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -145,6 +146,15 @@ func (d *Dispatcher) ReportRefusedLine(ctx *CommandContext, line string, kind Re
 		read.peer = ctx.Peer
 	}
 	d.reportRefusal(ctx, line, kind, &read)
+}
+
+// WaitRefusals waits until every queued refusal observer report has finished
+// running, or until ctx is canceled. A nil d returns nil immediately.
+func (d *Dispatcher) WaitRefusals(ctx context.Context) error {
+	if d == nil {
+		return nil
+	}
+	return d.refusals.wait(ctx)
 }
 
 // reportRefusal hands the refusal of input to the observer of the command it

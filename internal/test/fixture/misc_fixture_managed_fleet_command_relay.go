@@ -120,14 +120,25 @@ func (s *fleetHoldScenario) verifyFiniteCommandRelay(ctx context.Context) error 
 		return fmt.Errorf("expected hub authorization denial for %s, got:\n%s", fleetRelayDeniedUser, hubDeniedOut)
 	}
 
-	// AC-8: hub audit log records command.relay entries without inner command text.
+	// AC-8: hub audit log records command.relay entries without inner command text,
+	// including the pre-dispatch authorization refusal for fleetRelayDeniedUser.
 	rows, rawAudit, err := s.waitAuditRows(ctx, " | limit type "+managedhub.FleetAuditCommandRelay, func(got []fleetAuditFixtureRow) bool {
-		return len(got) >= 2
-	}, "command.relay audit entries")
+		for i := range got {
+			r := &got[i]
+			if r.Actor == fleetRelayDeniedUser && r.Outcome == managedhub.FleetAuditOutcomeDenied &&
+				r.Device == caTrustClientName && r.Metadata["refusal-kind"] == "authorization" {
+				return len(got) >= 3
+			}
+		}
+		return false
+	}, "command.relay audit entries including pre-dispatch denial")
 	if err != nil {
 		return err
 	}
 	if strings.Contains(rawAudit, "request reload") {
+		return fmt.Errorf("hub audit leaked inner command text:\n%s", rawAudit)
+	}
+	if strings.Contains(rawAudit, "show fleet") {
 		return fmt.Errorf("hub audit leaked inner command text:\n%s", rawAudit)
 	}
 	if rows[0].Metadata["op-id"] == "" {

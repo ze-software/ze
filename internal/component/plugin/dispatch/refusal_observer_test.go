@@ -586,3 +586,33 @@ func TestObserverIsDeclaredInTheRegistration(t *testing.T) {
 		assert.Equal(t, resp, observedResp)
 	})
 }
+
+func TestWaitRefusals(t *testing.T) {
+	var nilDisp *Dispatcher
+	require.NoError(t, nilDisp.WaitRefusals(context.Background()))
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var delivered []RefusedCommand
+	d := kioskDispatcher(t, kioskDone, func(refused RefusedCommand) {
+		close(started)
+		<-release
+		delivered = append(delivered, refused)
+	})
+	require.NoError(t, d.WaitRefusals(context.Background()), "idle WaitRefusals")
+
+	d.ReportRefusedLine(kioskCaller(), kioskResetLine, RefusalAuthorization)
+	<-started
+
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.ErrorIs(t, d.WaitRefusals(cancelCtx), context.Canceled)
+
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- d.WaitRefusals(context.Background()) }()
+	close(release)
+	require.NoError(t, <-waitDone)
+	require.Len(t, delivered, 1)
+	assert.Equal(t, kioskReset, delivered[0].Path)
+	require.NoError(t, d.WaitRefusals(context.Background()))
+}

@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -261,6 +262,7 @@ type ManagedServer struct {
 	stopOnce             sync.Once
 	setQueries           *historySetQueryLimiter
 	relay                *managedHubRelay
+	relayRefusals        *relayRefusalRecorder
 	onSetQueryFigureDone func(figure string)
 	beforeSampleIngest   func(name string)
 	afterSampleIngest    func(name string)
@@ -410,14 +412,16 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 		OnHealthChanged: srv.alarms.OnHistoryHealth,
 	})
 	auditStore, err := NewManagedAuditStore(ManagedAuditStoreConfig{
-		Store:      cfg.Store,
-		MaxEntries: auditCfg.MaxEntries,
-		Now:        srv.currentTime,
+		Store:        cfg.Store,
+		MaxEntries:   auditCfg.MaxEntries,
+		Now:          srv.currentTime,
+		KnownDevices: srv.knownDeviceNames,
 	})
 	if err != nil {
 		return nil, err
 	}
 	srv.audit = auditStore
+	srv.relayRefusals = newRelayRefusalRecorder(cfg.Clock, srv.RecordAudit)
 	svc.sampleInterval = srv.history.IntervalSeconds
 	svc.onHeldCleared = srv.refreshDeviceConfigAlarm
 	srv.mDeclared.Set(float64(len(devices)))
@@ -1516,6 +1520,9 @@ func (s *ManagedServer) Stop() {
 		}
 		s.wg.Wait()
 		s.stopDeviceRecords() // final disconnects may follow writer cancellation
+		if s.relayRefusals != nil {
+			s.relayRefusals.Stop()
+		}
 		if s.audit != nil {
 			s.audit.Stop()
 		}
@@ -1567,6 +1574,15 @@ func (s *ManagedServer) RecordAudit(entry FleetAuditEntry) bool {
 
 func (s *ManagedServer) recordAudit(entry FleetAuditEntry) {
 	_ = s.RecordAudit(entry)
+}
+
+func (s *ManagedServer) knownDeviceNames() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Collect(maps.Keys(s.devices))
 }
 
 // ManagedAuditQuery answers a caller-scoped, newest-first fleet audit query

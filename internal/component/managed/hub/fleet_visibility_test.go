@@ -275,3 +275,82 @@ func TestFleetRelayClassCheck(t *testing.T) {
 		assert.False(t, AuthorizeFleetRelayClass(openCtx, "", FleetRelayClassRead))
 	})
 }
+
+// VALIDATES: spec-fleet-9 AC-8 shared hub-scope visibility check used by both
+// hub alarms and hub-wide audit entries.
+func TestFleetHubScope(t *testing.T) {
+	t.Parallel()
+
+	store := authz.NewStore()
+	store.AddProfile(authz.Profile{
+		Name: "all-devices",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: fleetAuditShowCommand},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name .*$", Regex: true},
+			},
+		},
+	})
+	store.AddProfile(authz.Profile{
+		Name: "listed-only",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: fleetAuditShowCommand},
+				{Number: 20, Action: authz.Allow, Match: "show fleet device | limit name edge-01"},
+			},
+		},
+	})
+	store.AddProfile(authz.Profile{
+		Name: "prefix-only",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: fleetAuditShowCommand},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+			},
+		},
+	})
+	store.AddProfile(authz.Profile{
+		Name: "deny-one",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Deny, Match: "show fleet device | limit name edge-02"},
+				{Number: 20, Action: authz.Allow, Match: fleetAuditShowCommand},
+				{Number: 30, Action: authz.Allow, Match: "^show fleet device \\| limit name .*$", Regex: true},
+			},
+		},
+	})
+	store.AddProfile(authz.Profile{
+		Name: "devices-only-no-audit-cmd",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^show fleet device \\| limit name .*$", Regex: true},
+			},
+		},
+	})
+	store.AssignProfiles("all", []string{"all-devices"})
+	store.AssignProfiles("listed", []string{"listed-only"})
+	store.AssignProfiles("prefix", []string{"prefix-only"})
+	store.AssignProfiles("denyone", []string{"deny-one"})
+	store.AssignProfiles("nocmd", []string{"devices-only-no-audit-cmd"})
+
+	sa := authz.StoreAuthorizer{Store: store}
+	known := []string{"edge-01", "edge-02"}
+
+	assert.True(t, ResolveFleetDeviceScope(&testFleetScopeCtx{auth: sa, username: "all"}).AllowsHubScope(fleetAuditShowCommand, known))
+	assert.True(t, ResolveFleetDeviceScope(&testFleetScopeCtx{auth: sa, username: "all"}).AllowsHubScope(fleetAuditShowCommand, nil))
+	assert.False(t, ResolveFleetDeviceScope(&testFleetScopeCtx{auth: sa, username: "listed"}).AllowsHubScope(fleetAuditShowCommand, known))
+	assert.False(t, ResolveFleetDeviceScope(&testFleetScopeCtx{auth: sa, username: "listed"}).AllowsHubScope(fleetAuditShowCommand, nil))
+	assert.False(t, ResolveFleetDeviceScope(&testFleetScopeCtx{auth: sa, username: "prefix"}).AllowsHubScope(fleetAuditShowCommand, known))
+	assert.False(t, ResolveFleetDeviceScope(&testFleetScopeCtx{auth: sa, username: "prefix"}).AllowsHubScope(fleetAuditShowCommand, nil))
+	assert.False(t, ResolveFleetDeviceScope(&testFleetScopeCtx{auth: sa, username: "denyone"}).AllowsHubScope(fleetAuditShowCommand, known))
+	assert.True(t, ResolveFleetDeviceScope(&testFleetScopeCtx{auth: sa, username: "denyone"}).AllowsHubScope(fleetAuditShowCommand, nil))
+	assert.False(t, ResolveFleetDeviceScope(&testFleetScopeCtx{auth: sa, username: "nocmd"}).AllowsHubScope(fleetAuditShowCommand, known))
+	assert.True(t, ResolveFleetDeviceScope(&testFleetScopeCtx{username: "no-rbac"}).AllowsHubScope(fleetAuditShowCommand, known))
+	assert.False(t, ResolveFleetDeviceScope(&testFleetScopeCtx{auth: &unsupportedScopeAuthorizer{}, username: "all"}).AllowsHubScope(fleetAuditShowCommand, known))
+	assert.False(t, ResolveFleetDeviceScope(nil).AllowsHubScope(fleetAuditShowCommand, known))
+}

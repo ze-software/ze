@@ -80,6 +80,8 @@ var lineCallers = map[sourceFunc]callerAnswer{
 	{dirHub, "sshStreamingExecutorFactory"}:                       owedByWP3c,
 	{dirHub, "sshLiveViewAdmission"}:                              owedByWP3c,
 	{dirHub, "sshMonitorSessionFactory"}:                          owedByWP3c,
+	{dirHub, "cliSubsystemStreams.openDashboardStream"}:           owedByWP3c,
+	{dirHub, "cliSubsystemStreams.openCommandStream"}:             owedByWP3c,
 	{dirAPI, "APIEngine.Execute"}:                                 owedByWP3c,
 	{dirAPI, "APIEngine.Stream"}:                                  owedByWP3c,
 	{dirAPI, "APIEngine.OpenSession"}:                             owedByWP3c,

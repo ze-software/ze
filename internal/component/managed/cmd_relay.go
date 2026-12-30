@@ -44,15 +44,30 @@ func registerRelayCommands() {
 			WireMethod:          wireFleetCommandDeviceRun,
 			Handler:             handleFleetCommandDeviceRun,
 			HandlerTimeout:      relayCommandTimeout,
+			ObserveRefusal:      observeRelayCommandRefusal,
 			AnswersCallerAtOnce: true,
 		},
 		plugindispatch.RPCRegistration{
 			WireMethod:          wireFleetCommandDeviceOperate,
 			Handler:             handleFleetCommandDeviceOperate,
 			HandlerTimeout:      relayCommandTimeout,
+			ObserveRefusal:      observeRelayCommandRefusal,
 			AnswersCallerAtOnce: true,
 		},
 	)
+}
+
+func observeRelayCommandRefusal(refused plugindispatch.RefusedCommand) {
+	managedhub.ManagedObserveRelayRefusal(managedhub.RelayRefusalReport{
+		Path:      refused.Path,
+		Device:    refused.Values[leafRelayDeviceName],
+		Label:     refused.Values["label"],
+		Username:  refused.Username,
+		Surface:   refused.Surface,
+		OpID:      refused.OpID,
+		Kind:      refused.Kind.String(),
+		RefusedAt: refused.RefusedAt,
+	})
 }
 
 func relayCommandTimeout(command.ValidatedArgs) time.Duration {
@@ -87,9 +102,6 @@ func executeSingleDeviceRelay(
 			"specify a command line inside quotes to run on the device",
 			"request fleet command device "+configtext.QuoteCommandWord(device)+" run \"show fleet\"")), nil
 	}
-	if refusal := streamingOnlyRelayRefusal(device, innerLine); refusal != nil {
-		return plugin.OperatorErrorResponse(refusal), nil
-	}
 	var actor, surface string
 	var ctx context.Context
 	if cmdCtx != nil {
@@ -100,7 +112,7 @@ func executeSingleDeviceRelay(
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	resp, err := managedhub.ManagedRelayExecute(ctx, &managedhub.RelayExecuteRequest{
+	req := &managedhub.RelayExecuteRequest{
 		Scope:       managedhub.ResolveFleetDeviceScope(cmdCtx),
 		Actor:       actor,
 		Surface:     surface,
@@ -108,7 +120,12 @@ func executeSingleDeviceRelay(
 		Device:      device,
 		Class:       class,
 		Command:     innerLine,
-	})
+	}
+	if refusal := streamingOnlyRelayRefusal(device, innerLine); refusal != nil {
+		managedhub.ManagedRecordRelayRefusal(req, managedhub.FleetAuditOutcomeDenied, "streaming command requires monitor fleet command")
+		return plugin.OperatorErrorResponse(refusal), nil
+	}
+	resp, err := managedhub.ManagedRelayExecute(ctx, req)
 	if errors.Is(err, managedhub.ErrManagedNotServing) {
 		return plugin.OperatorErrorResponse(notServingRelayRefusal()), nil
 	}
@@ -135,9 +152,6 @@ func NewDeviceDispatcher(device string, class managedhub.FleetRelayClass, fallba
 // srv is nil).
 func NewServerDeviceDispatcher(srv *managedhub.ManagedServer, device string, class managedhub.FleetRelayClass, fallback aaa.Authorizer) plugin.CommandDispatcher {
 	return func(ctx context.Context, caller plugin.CallerIdentity, line string) (*plugin.Response, error) {
-		if refusal := streamingOnlyRelayRefusal(device, line); refusal != nil {
-			return plugin.OperatorErrorResponse(refusal), nil
-		}
 		if ctx == nil {
 			ctx = context.Background()
 		}
@@ -149,6 +163,14 @@ func NewServerDeviceDispatcher(srv *managedhub.ManagedServer, device string, cla
 			Device:      device,
 			Class:       class,
 			Command:     line,
+		}
+		if refusal := streamingOnlyRelayRefusal(device, line); refusal != nil {
+			if srv != nil {
+				srv.RecordRelayRefusal(0, req, managedhub.FleetAuditOutcomeDenied, "streaming command requires monitor fleet command")
+			} else {
+				managedhub.ManagedRecordRelayRefusal(req, managedhub.FleetAuditOutcomeDenied, "streaming command requires monitor fleet command")
+			}
+			return plugin.OperatorErrorResponse(refusal), nil
 		}
 		var resp *plugin.Response
 		var err error

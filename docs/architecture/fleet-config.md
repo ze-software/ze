@@ -1559,7 +1559,11 @@ and managed components emit these built-in event types:
   commits an operator decision.
 - Offline device mode transitions: `fleet.disable`, `fleet.enable`, and
   `fleet.receipt.gap` ingested from authenticated device receipt batches.
+- Hub command relay: `command.relay` emitted for executed and refused relay
+  attempts, including pre-dispatch command refusals observed by registered
+  commands (`ObserveRelayRefusal`, `RecordRelayRefusal`).
 <!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditQuery, ManagedAuditHealth, ValidFleetAuditEventType, FleetAuditQueueSize, FleetAuditPageMaxEntries, NewManagedAuditStore -->
+<!-- source: internal/component/managed/hub/managed_relay_refusals.go -- RelayRefusalHourLimit, RelayRefusalMaxTrackedAccounts, relayRefusalRecorder, ManagedObserveRelayRefusal, ManagedRecordRelayRefusal -->
 <!-- source: internal/component/managed/hub/managed_serve.go -- ManagedAuditQuery, handleFleetAuditReceipts, recordConfigRejectAudit -->
 
 #### Bounded async writer, immutable pages, and retention
@@ -2289,19 +2293,28 @@ contract used by web and CLI consumers.
   `command.relay` (`FleetAuditCommandRelay`) entry carrying `op-id` (matching
   the device's `ActionCommandRelay` entry when sent), device, actor, surface,
   outcome (`success`, `denied`, `error`), relay command path, and class, with
-  no inner command arguments. The YANG `relay-device-name` typedef refuses
+  no inner command arguments. Both hub admission refusals and pre-dispatch
+  command refusals (`ObserveRefusal` on `run`/`operate`) flow through
+  `relayRefusalRecorder`, listing at most 24 entries per account per hour (with
+  `refusal-limit-until` on the 24th) and emitting one summary entry on expiry or
+  `ManagedServer.Stop` before `ManagedAuditStore.Stop` (and sharing one overflow
+  bucket past 256 tracked accounts). Hub-wide entries without a device name are
+  visible only when `AllowsHubScope` passes for every known device (`KnownDevices`).
+  The YANG `relay-device-name` typedef refuses
   `run`, `operate`, and `help` (case-insensitive) with `invert-match` so an
   action keyword cannot collide with a device name.
 <!-- source: internal/component/aaa/command_args.go -- FleetRelayCommandBase, FleetRelayClassTokens -->
-<!-- source: internal/component/managed/hub/fleet_visibility.go -- FleetDeviceScope.AllowsRelayClass, AuthorizeFleetRelayClass -->
+<!-- source: internal/component/managed/hub/fleet_visibility.go -- FleetDeviceScope.AllowsRelayClass, AuthorizeFleetRelayClass, FleetDeviceScope.AllowsHubScope -->
 <!-- source: internal/component/managed/hub/audit.go -- FleetAuditCommandRelay, FleetAuditOutcomeDenied, FleetAuditOutcomes -->
 <!-- source: internal/component/managed/hub/managed_relay.go -- ManagedRelayExecute, ManagedServer.RelayExecute, HubRelayMaxPerDevice, HubRelayMaxTotal -->
-<!-- source: internal/component/managed/cmd_relay.go -- registerRelayCommands, NewDeviceDispatcher, NewServerDeviceDispatcher -->
+<!-- source: internal/component/managed/hub/managed_relay_refusals.go -- RelayRefusalHourLimit, relayRefusalRecorder, ManagedObserveRelayRefusal, ManagedRecordRelayRefusal -->
+<!-- source: internal/component/managed/cmd_relay.go -- registerRelayCommands, observeRelayCommandRefusal, NewDeviceDispatcher, NewServerDeviceDispatcher -->
 <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- relay-device-name, relay-command-line -->
 <!-- test: internal/component/aaa/local_scope_test.go TestFleetRelayClassTokens -->
-<!-- test: internal/component/managed/hub/fleet_visibility_test.go TestFleetRelayClassCheck -->
+<!-- test: internal/component/managed/hub/fleet_visibility_test.go TestFleetRelayClassCheck, TestFleetHubScope -->
 <!-- test: internal/component/managed/hub/managed_relay_test.go TestRelayAdmissionAndCancel, TestRelayAnswerBounds, TestRelayAuditAndCapabilities -->
-<!-- test: internal/component/managed/cmd_relay_test.go TestRelayCommandGrantAndHubScope -->
+<!-- test: internal/component/managed/hub/managed_relay_refusals_test.go TestRelayRefusalRecorder -->
+<!-- test: internal/component/managed/cmd_relay_test.go TestRelayCommandGrantAndHubScope, TestRelayCommandObserverAndRefusalAudit -->
 <!-- test: test/managed/fleet-command-relay.ci -->
 
 ### Hub certificate and client trust

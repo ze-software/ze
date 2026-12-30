@@ -183,6 +183,7 @@ the log.
 | `fleet.disable` | A managed device records `request fleet disable` and delivers its receipt on reconnect |
 | `fleet.enable` | A managed device records `request fleet enable` and delivers its receipt on reconnect |
 | `fleet.receipt.gap` | A managed device reports that its offline receipt outbox overflowed before it reconnected |
+| `command.relay` | A hub relays a command attempt to a device, or refuses a known relay command attempt before dispatch |
 
 ### Querying Fleet Audit Entries
 
@@ -197,7 +198,7 @@ these command-specific pipe operations:
 | `limit since <RFC3339>` | Keep only entries with `event-time` at or after this RFC 3339 instant |
 | `limit until <RFC3339>` | Keep only entries with `event-time` at or before this RFC 3339 instant |
 | `limit actor <name>` | Keep only entries of one exact actor: `service:managed-hub`, `device:<name>`, or the user name of an operator |
-| `limit outcome <outcome>` | Keep only entries with this outcome: `success`, `error`, `holding` or `rejected` |
+| `limit outcome <outcome>` | Keep only entries with this outcome: `success`, `error`, `holding`, `rejected`, or `denied` |
 | `limit cursor <cursor>` | Continue an earlier answer below its last entry |
 | `first <n>` | Return at most this many entries, 1 to 1,000 |
 | `count` | Return how many entries match, in place of the entries |
@@ -250,10 +251,12 @@ below). An entry the hub has pruned is in no page and in no count.
 To read fleet audit rows, a user profile must allow both `show fleet audit` and
 `show fleet device | limit name <device>` for each device the user can inspect. Ze
 enforces per-device authorization before it applies pipe filters or counts. A
-restricted user never sees rows for unauthorized devices or hub-wide events.
-Filtering by a device the hub does not hold, when no row matches, is refused
-rather than answered with an empty list, and the refusal lists up to 16 of the
-devices the hub holds that the user may read. A denied device gets the same
+restricted user never sees rows for unauthorized devices or hub-wide events. An
+account whose grant covers every device (whatever devices the hub holds) can
+read hub-wide entries without a device name, such as refused `label` attempts
+and hourly refusal count summaries. Filtering by a device the hub does not hold,
+when no row matches, is refused rather than answered with an empty list, and the
+refusal lists up to 16 of the devices the hub holds that the user may read. A denied device gets the same
 refusal as an unknown one. `ze show fleet audit edge-01` is the short form of
 `ze show fleet audit '|' limit device edge-01`.
 
@@ -264,6 +267,28 @@ refusal as an unknown one. An actor who did something, but nothing the other
 filters select, answers an empty list.
 <!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, unheldAuditActorRefusal -->
 <!-- source: internal/component/managed/cmd_devices.go -- unheldDeviceRefusal, unknownDeviceRefusal -->
+
+### Command Relay Audit Entries
+
+Every `command.relay` attempt writes one `command.relay` entry on the hub,
+carrying the operation identifier, command path, class, outcome, and device name
+when known, without storing any words of the inner command. When a command
+surface has resolved a line to a relay command, any refusal before its handler
+is reported as `denied` with its `refusal-kind`. Three kinds of line write no
+entry: a line refused before a surface reads it (for example REST or gRPC fields
+that do not decode, a REST or gRPC parameter holding a space, a tab or a line
+break, the web length limit, a refused web editor entry, an SSH exec setting,
+or daemon startup), a line that names no command (such as a misspelling or an
+open quote), and a line an operator withdrew at the AI assistant's `[y/N]`
+prompt. A Tab completion refused by the hub writes no entry either.
+
+Attempts of one account that send nothing to a device are listed at most 24
+times per hour; the 24th entry carries a notice (`refusal-limit-until`), and
+further refused attempts in that hour are counted and summarized in one hub-wide
+entry when the hour ends or the hub stops (past 256 tracked accounts, further
+accounts share one aggregate count entry). When the hub's audit queue has 1,024
+entries waiting for disk, `ManagedAuditStore.Append` drops new entries rather than
+blocking commands and reports `doctor-managed-audit-dropped`.
 
 ### Retention Configuration
 

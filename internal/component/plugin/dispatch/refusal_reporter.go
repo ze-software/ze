@@ -5,6 +5,7 @@
 package dispatch
 
 import (
+	"context"
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -50,6 +51,7 @@ type refusalReporter struct {
 	mu      sync.Mutex
 	waiting []refusalReport // at most refusalQueueMax, and refusalAccountMax of one account
 	working bool            // a worker runs, or is about to
+	idle    chan struct{}   // closed when working flips back to false
 	lost    uint64          // reports dropped since the worker last found the queue empty
 }
 
@@ -74,6 +76,7 @@ func (r *refusalReporter) enqueue(next refusalReport) (firstLost bool) {
 	r.waiting = append(r.waiting, next)
 	if !r.working {
 		r.working = true
+		r.idle = make(chan struct{})
 		go r.work()
 	}
 	return false
@@ -146,8 +149,33 @@ func (r *refusalReporter) endWork() {
 		go r.work()
 		return
 	}
+	if r.idle != nil {
+		close(r.idle)
+		r.idle = nil
+	}
 	r.waiting = nil
 	r.working = false
+}
+
+// wait blocks until every queued report has been delivered or ctx ends.
+func (r *refusalReporter) wait(ctx context.Context) error {
+	r.mu.Lock()
+	if !r.working {
+		r.mu.Unlock()
+		return nil
+	}
+	ch := r.idle
+	r.mu.Unlock()
+	if ctx == nil {
+		<-ch
+		return nil
+	}
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // warnReportsLost says that reports are being lost. first is the first one lost,

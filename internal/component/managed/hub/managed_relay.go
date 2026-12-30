@@ -142,11 +142,11 @@ func (s *ManagedServer) RelayExecute(ctx context.Context, req *RelayExecuteReque
 
 	wireClass, refusal := wireRelayClass(req.Class)
 	if refusal != nil {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeDenied, "unknown relay class")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "unknown relay class")
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
 	if refusal := validateRelayCommandText(req); refusal != nil {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "invalid command line")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "invalid command line")
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
 
@@ -161,14 +161,14 @@ func (s *ManagedServer) RelayExecute(ctx context.Context, req *RelayExecuteReque
 		if hitDevice {
 			reason = "per-device relay slots busy"
 		}
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, reason)
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, reason)
 		return plugin.OperatorErrorResponse(hubRelayBusyRefusal(req.Device, hitDevice, hitTotal, s.relay.maxPerDevice, s.relay.maxTotal)), nil
 	}
 	defer s.relay.release(req.Device)
 
 	budget, refusal := relayExecutionBudget(ctx, req.Deadline)
 	if refusal != nil {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "deadline already elapsed")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "deadline already elapsed")
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
 
@@ -186,26 +186,26 @@ func (s *ManagedServer) RelayExecute(ctx context.Context, req *RelayExecuteReque
 
 func (s *ManagedServer) admitHubRelayCaller(opID uint64, req *RelayExecuteRequest) *opererr.Error {
 	if !validRelayActor(req.Actor) {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeDenied, "caller identity missing or invalid")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "caller identity missing or invalid")
 		return opererr.New(
 			"relay command refused: authenticated hub caller identity is required",
 			"every relayed command must carry the hub operator account for authorization and audit",
 			"authenticate to the hub before running a fleet command")
 	}
 	if req.Surface == RelaySurface {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeDenied, "nested command relay forbidden")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "nested command relay forbidden")
 		return nestedRelayRefusal()
 	}
 	if req.Actor == aaa.ReservedInternalPrefix+RelaySurface {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeDenied, "nested command relay forbidden")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "nested command relay forbidden")
 		return nestedRelayRefusal()
 	}
 	if !req.Scope.AllowsDevice(req.Device) {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeDenied, "device unknown or outside caller visibility")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "device unknown or outside caller visibility")
 		return hubUnknownDeviceRefusal(req.Device)
 	}
 	if !req.Scope.AllowsRelayClass(req.Device, req.Class) {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeDenied, "relay class denied by hub policy")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "relay class denied by hub policy")
 		return hubClassDeniedRefusal(req.Device, req.Class)
 	}
 	return nil
@@ -224,22 +224,22 @@ func (s *ManagedServer) resolveRelaySession(opID uint64, req *RelayExecuteReques
 	s.mu.Unlock()
 
 	if !declared {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeDenied, "device not declared on hub")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeDenied, "device not declared on hub")
 		return nil, nil, hubUnknownDeviceRefusal(req.Device)
 	}
 	if mc == nil {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "device offline")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "device offline")
 		return nil, nil, opererr.New(
 			"device "+configtext.QuoteCommandWord(req.Device)+" is not connected to this hub",
 			"command relay requires an active managed connection to the device",
 			hubRelayDevicesFix)
 	}
 	if relayState.Grant == ManagedRelayUnsupported {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "device software does not support relay")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "device software does not support relay")
 		return nil, nil, hubRelayUnsupportedRefusal(req.Device)
 	}
 	if relayState.Grant == ManagedRelayUnknown {
-		s.recordRelayAudit(opID, req, FleetAuditOutcomeError, "device relay capability unknown")
+		s.RecordRelayRefusal(opID, req, FleetAuditOutcomeError, "device relay capability unknown")
 		return nil, nil, opererr.New(
 			"device "+configtext.QuoteCommandWord(req.Device)+" has not reported command relay capability yet",
 			"the hub has not yet received the device's config-fetch or ping capability advertisement on this session",
@@ -611,13 +611,17 @@ func (s *ManagedServer) recordRelayAudit(opID uint64, req *RelayExecuteRequest, 
 	if s == nil {
 		return
 	}
+	s.recordAudit(buildRelayAuditEntry(opID, req, outcome, reason))
+}
+
+func buildRelayAuditEntry(opID uint64, req *RelayExecuteRequest, outcome, reason string) FleetAuditEntry {
 	device := ""
 	if fleet.ValidDeviceKeyName(req.Device) {
 		device = req.Device
 	}
 	actor := boundedAuditLabel(req.Actor)
 	if actor == "" {
-		actor = "unknown"
+		actor = hubRelayUnknownLabel
 	}
 	surface := boundedAuditLabel(req.Surface)
 	if surface == "" {
@@ -634,7 +638,7 @@ func (s *ManagedServer) recordRelayAudit(opID uint64, req *RelayExecuteRequest, 
 	if req.Class != "" {
 		meta["class"] = boundedAuditLabel(string(req.Class))
 	}
-	s.recordAudit(FleetAuditEntry{
+	return FleetAuditEntry{
 		Type:     FleetAuditCommandRelay,
 		Device:   device,
 		Actor:    actor,
@@ -642,7 +646,7 @@ func (s *ManagedServer) recordRelayAudit(opID uint64, req *RelayExecuteRequest, 
 		Outcome:  outcome,
 		Summary:  boundedRelaySummary(reason),
 		Metadata: meta,
-	})
+	}
 }
 
 const hubRelayAuditLabelMax = 128
