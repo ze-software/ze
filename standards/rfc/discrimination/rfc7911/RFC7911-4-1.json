@@ -5,10 +5,31 @@
     "unit": "internal/component/bgp/reactor/rfc_open_family_capability_test.go::TestRFC7911OpenCarriesOneAddPathInstance",
     "unit-sha": "ee658261f318e407",
     "claim-sha": "82751b616c0fdc74",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/config_capabilities.go::parseAddPathFromTree",
-    "producer-sha": "3e2e780303dcdcc9",
-    "break": "body of parseAddPathFromTree replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5dc5e51113fa7154",
+    "break": "line 441: \"ps.Capabilities = append(ps.Capabilities, addPath)\" -\u003e \"for _, f := range addPath.Families { ps.Capabilities = append(ps.Capabilities, \u0026capability.AddPath{Families: []capability.AddPathFamily{f}}) }\"",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/reactor/session_negotiate.go::coalesceAddPath",
+        "producer-sha": "5faffb722246078a",
+        "break": "line 547: \"if merged == nil {\" -\u003e \"if merged == nil || c != nil {\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/reactor/config_capabilities.go::parseAddPathFromTree",
+        "break": "line 441: \"ps.Capabilities = append(ps.Capabilities, addPath)\" -\u003e \"for _, f := range addPath.Families { ps.Capabilities = append(ps.Capabilities, \u0026capability.AddPath{Families: []capability.AddPathFamily{f}}) }\"",
+        "seconds": 70,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.121s"
+      },
+      {
+        "producer": "internal/component/bgp/reactor/session_negotiate.go::coalesceAddPath",
+        "break": "line 547: \"if merged == nil {\" -\u003e \"if merged == nil || c != nil {\"",
+        "seconds": 73,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.123s"
+      }
+    ]
   },
   {
     "rid": "RFC7911-4-1",
@@ -16,9 +37,30 @@
     "unit": "internal/component/bgp/reactor/rfc_open_family_capability_test.go::TestRFC7911PerFamilyAddPathStaysOneInstance",
     "unit-sha": "c61ffda16c738bc8",
     "claim-sha": "643b5e1ce39f1031",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/config_capabilities.go::parseAddPathFromTree",
-    "producer-sha": "3e2e780303dcdcc9",
-    "break": "body of parseAddPathFromTree replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "5dc5e51113fa7154",
+    "break": "line 441: \"ps.Capabilities = append(ps.Capabilities, addPath)\" -\u003e \"for _, f := range addPath.Families { ps.Capabilities = append(ps.Capabilities, \u0026capability.AddPath{Families: []capability.AddPathFamily{f}}) }\"",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/reactor/session_negotiate.go::coalesceAddPath",
+        "producer-sha": "5faffb722246078a",
+        "break": "line 547: \"if merged == nil {\" -\u003e \"if merged == nil || c != nil {\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/reactor/config_capabilities.go::parseAddPathFromTree",
+        "break": "line 441: \"ps.Capabilities = append(ps.Capabilities, addPath)\" -\u003e \"for _, f := range addPath.Families { ps.Capabilities = append(ps.Capabilities, \u0026capability.AddPath{Families: []capability.AddPathFamily{f}}) }\"",
+        "seconds": 11,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.122s"
+      },
+      {
+        "producer": "internal/component/bgp/reactor/session_negotiate.go::coalesceAddPath",
+        "break": "line 547: \"if merged == nil {\" -\u003e \"if merged == nil || c != nil {\"",
+        "seconds": 12,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.138s"
+      }
+    ]
   }
 ]

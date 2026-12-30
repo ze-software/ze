@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_invalid_mode_session_test.go::TestRFC7911DefinedModesAreNotIgnoredAtTheSession",
     "unit-sha": "01c089bf074f12df",
     "claim-sha": "cd7a8719525b12d2",
-    "route": "revert",
-    "producer": "internal/core/bgp/capability/capability.go::IsIgnored",
-    "producer-sha": "b95f5eed8d614e86",
-    "break": "body of IsIgnored replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/capability.go::defined",
+    "producer-sha": "46a2940d96803b98",
+    "break": "line 540: \"m \u003e= AddPathReceive\" -\u003e \"m \u003e AddPathReceive\""
   },
   {
     "rid": "RFC7911-4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc7911_invalid_mode_session_test.go::TestRFC7911InvalidModeIgnoresTheCapabilityAtTheSession",
     "unit-sha": "686dcd2736aeb1d1",
     "claim-sha": "08fd359d3bd6f795",
-    "route": "revert",
-    "producer": "internal/core/bgp/capability/capability.go::IsIgnored",
-    "producer-sha": "b95f5eed8d614e86",
-    "break": "body of IsIgnored replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/capability.go::parseAddPath",
+    "producer-sha": "8acf0aa4a532877e",
+    "break": "line 592: \"offset += 4\" -\u003e \"offset += len(data)\""
   }
 ]

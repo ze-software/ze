@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go::TestForwardPathIDKeepsTheSourceOfARebuiltFrame",
     "unit-sha": "e6f14d63643eb23e",
     "claim-sha": "483845944469c318",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "a27cf1e2ff6f0929",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult",
+    "producer-sha": "b8639cbdfe16f7c8",
+    "break": "line 952: \"body, ok := \" -\u003e \"if opaqueReady { pathOrigin.source.sourceID = 0 }; body, ok := \""
   },
   {
     "rid": "RFC7911-2-2",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go::TestForwardPathIDKeptWhenOneUpdateWithdrawsAndAnnouncesIt",
     "unit-sha": "6dff914a0a4e8975",
     "claim-sha": "c42d540febbf9d28",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "a27cf1e2ff6f0929",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::fwdReleaseIPv4Withdrawn",
+    "producer-sha": "54e4a2892367d2c8",
+    "break": "line 653: \"withdrawn, announced)\" -\u003e \"withdrawn, announced[:0])\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -27,10 +27,31 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go::TestForwardPathIDWithdrawCarriesTheAnnouncedValue",
     "unit-sha": "512b1fb9a4272f85",
     "claim-sha": "b1f38cf941036479",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "a27cf1e2ff6f0929",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::fwdPatchPathIDs",
+    "producer-sha": "4f4a3c9ab0f36cf6",
+    "break": "line 561: \"if !known {\" -\u003e \"if !known || withdraw {\"",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/reactor/session_ownership.go::allow",
+        "producer-sha": "0965d3d73b2c5923",
+        "break": "line 519: \"key.path.received\" -\u003e \"fwdPathIDUnassigned\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/reactor/forward_path_id.go::fwdPatchPathIDs",
+        "break": "line 561: \"if !known {\" -\u003e \"if !known || withdraw {\"",
+        "seconds": 73,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.173s"
+      },
+      {
+        "producer": "internal/component/bgp/reactor/session_ownership.go::allow",
+        "break": "line 519: \"key.path.received\" -\u003e \"fwdPathIDUnassigned\"",
+        "seconds": 77,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.157s"
+      }
+    ]
   },
   {
     "rid": "RFC7911-2-2",
@@ -38,10 +59,31 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go::TestForwardPathIDsFreedOnRelayedWithdraw",
     "unit-sha": "cd6fd6dba71ff59b",
     "claim-sha": "22c7340b50ccf897",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "a27cf1e2ff6f0929",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::fwdPatchPathIDs",
+    "producer-sha": "4f4a3c9ab0f36cf6",
+    "break": "line 561: \"if !known {\" -\u003e \"if !known || withdraw {\"",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/reactor/session_ownership.go::allow",
+        "producer-sha": "0965d3d73b2c5923",
+        "break": "line 519: \"key.path.received\" -\u003e \"fwdPathIDUnassigned\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/reactor/forward_path_id.go::fwdPatchPathIDs",
+        "break": "line 561: \"if !known {\" -\u003e \"if !known || withdraw {\"",
+        "seconds": 12,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.142s"
+      },
+      {
+        "producer": "internal/component/bgp/reactor/session_ownership.go::allow",
+        "break": "line 519: \"key.path.received\" -\u003e \"fwdPathIDUnassigned\"",
+        "seconds": 10,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t0.166s"
+      }
+    ]
   },
   {
     "rid": "RFC7911-2-2",
@@ -49,10 +91,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDBoundaryReceivedValues",
     "unit-sha": "30ac2436cee48f52",
     "claim-sha": "27a9dd5c7e8a2342",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "356be613feb08fba",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::fwdPathKeyFor",
+    "producer-sha": "3433ad49e5b81c9f",
+    "break": "line 99: \"received: received,\" -\u003e \"received: received % ^uint32(0),\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -60,21 +102,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDDiffersForTwoSourcePeers",
     "unit-sha": "d7a917ee59e45422",
     "claim-sha": "66a29fb278373b08",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "356be613feb08fba",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
-  },
-  {
-    "rid": "RFC7911-2-2",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDFiniteNamespace",
-    "unit-sha": "a91a1563d116f231",
-    "claim-sha": "956732775c3a243b",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::mintLocked",
-    "producer-sha": "fa8b3bd61e741101",
-    "break": "body of mintLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::framed",
+    "producer-sha": "e430fdab34963580",
+    "break": "line 382: \"fwdPathIDs.generatePath(m.origin, \u0026key)\" -\u003e \"received\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -82,10 +113,21 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDFiniteNamespace",
     "unit-sha": "a91a1563d116f231",
     "claim-sha": "fd4f24d04171ac0d",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_path_id.go::mintLocked",
     "producer-sha": "fa8b3bd61e741101",
-    "break": "body of mintLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 306: \"if _, live := t.used[id]; !live {\" -\u003e \"if id != fwdPathIDUnassigned {\""
+  },
+  {
+    "rid": "RFC7911-2-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDFiniteNamespace",
+    "unit-sha": "a91a1563d116f231",
+    "claim-sha": "956732775c3a243b",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
+    "producer-sha": "a27cf1e2ff6f0929",
+    "break": "line 179: \"ok {\" -\u003e \"ok \u0026\u0026 mapping.id \u003e 1 {\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -93,10 +135,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDMatchesAnnounceAndWithdraw",
     "unit-sha": "5e59a9148330d771",
     "claim-sha": "018182a8deb32eed",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "356be613feb08fba",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::framed",
+    "producer-sha": "e430fdab34963580",
+    "break": "line 380: \"return id, ok, nil\" -\u003e \"_ = id; return received, ok, nil\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -104,10 +146,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDSeparatesNonAddPathSources",
     "unit-sha": "cf665a008d5848ca",
     "claim-sha": "3b1ea12a5e9e2300",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generate",
-    "producer-sha": "53faf4865730dc76",
-    "break": "body of generate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_body.go::fwdReencodeNLRIs",
+    "producer-sha": "a6e6bd6b1fae06d1",
+    "break": "line 943: \"memo.unframed(withdraw)\" -\u003e \"0, true\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -115,10 +157,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDStableForEachDestination",
     "unit-sha": "c6514386d1b2cdb5",
     "claim-sha": "cab37148bde5cd45",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
     "producer-sha": "a27cf1e2ff6f0929",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 184: \"perSource[*key] = fwdPathMapping{id: id, origin: origin}\" -\u003e \"_ = perSource\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -126,10 +168,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go::TestForwardPathIDSurvivesAttributeChange",
     "unit-sha": "9c925fc55f98dd65",
     "claim-sha": "de6826917b89f968",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "356be613feb08fba",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "a27cf1e2ff6f0929",
+    "break": "line 184: \"perSource[*key] = fwdPathMapping{id: id, origin: origin}\" -\u003e \"_ = perSource\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -137,10 +179,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_mp_test.go::TestForwardPathIDMPGeneration",
     "unit-sha": "ef9642b12ecc0eba",
     "claim-sha": "6e127fb1c9d37123",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "a27cf1e2ff6f0929",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::fwdRegenerateRawPathIDs",
+    "producer-sha": "76e8d9f3b485fe3b",
+    "break": "line 523: \"if needUnreach {\" -\u003e \"if needUnreach \u0026\u0026 needV4 {\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -148,10 +190,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_mp_test.go::TestForwardPathIDMPGeneration",
     "unit-sha": "ef9642b12ecc0eba",
     "claim-sha": "95ee061b9940b3a4",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "a27cf1e2ff6f0929",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::fwdRegenerateRawPathIDs",
+    "producer-sha": "76e8d9f3b485fe3b",
+    "break": "line 505: \"if needReach {\" -\u003e \"if needReach \u0026\u0026 needV4 {\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -159,10 +201,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_test.go::TestForwardPathIDStableAcrossUpdates",
     "unit-sha": "ab335b6225bc9d73",
     "claim-sha": "cc7930d58e115146",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "356be613feb08fba",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "a27cf1e2ff6f0929",
+    "break": "line 174: \"perSource := t.byPath[origin.source]\" -\u003e \"origin.source = fwdPathSource{}; perSource := t.byPath[origin.source]\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -170,10 +212,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_forward_path_id_test.go::TestForwardPathIDsDifferForCollidingSources",
     "unit-sha": "2d38fc9771b54f12",
     "claim-sha": "d4009dda7c9d96c0",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::generatePath",
-    "producer-sha": "a27cf1e2ff6f0929",
-    "break": "body of generatePath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::framed",
+    "producer-sha": "e430fdab34963580",
+    "break": "line 382: \"fwdPathIDs.generatePath(m.origin, \u0026key)\" -\u003e \"received\""
   },
   {
     "rid": "RFC7911-2-2",
@@ -181,10 +223,10 @@
     "unit": "internal/component/bgp/reactor/rfc7911_zz_pathid_growth_probe_test.go::TestPathIDKeyFollowsWhatTheSourceFramed",
     "unit-sha": "1f69d9c77b711c69",
     "claim-sha": "dd4e365c9e19edec",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/forward_path_id.go::releasePath",
-    "producer-sha": "02950b9cce474bdf",
-    "break": "body of releasePath replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_path_id.go::fwdPathKeyFor",
+    "producer-sha": "3433ad49e5b81c9f",
+    "break": "line 101: \"out.nlri[:]\" -\u003e \"out.nlri[:1]\""
   },
   {
     "rid": "RFC7911-2-2",

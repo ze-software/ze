@@ -5,10 +5,10 @@
     "unit": "internal/core/bgp/capability/rfc7911_family_scope_test.go::TestRFC7911AddPathNegotiationIsPerFamily",
     "unit-sha": "6948f0ace7d41717",
     "claim-sha": "d888fb3681a86823",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "bf8ad8b92c72f5b7",
+    "break": "line 423: \"(lm == AddPathSend || lm == AddPathBoth)\" -\u003e \"(lm == AddPathSend)\""
   },
   {
     "rid": "RFC7911-5-1",
@@ -16,9 +16,9 @@
     "unit": "internal/core/bgp/capability/rfc7911_family_scope_test.go::TestRFC7911AddPathNegotiationIsPerFamily",
     "unit-sha": "6948f0ace7d41717",
     "claim-sha": "70be58a87aed3265",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "bf8ad8b92c72f5b7",
+    "break": "line 423: \"(lm == AddPathSend || lm == AddPathBoth)\" -\u003e \"(len(localModes) \u003e 0)\""
   }
 ]
