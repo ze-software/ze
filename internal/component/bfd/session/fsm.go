@@ -327,6 +327,27 @@ func (m *Machine) DefectDown() {
 	m.onStateChange(prev)
 }
 
+// ForwardingPlaneReset moves a live session to Down with diagnostic 4
+// (Forwarding Plane Reset) when the local forwarding plane was reset.
+// Sessions already in Down or AdminDown are left unchanged so AdminDown
+// survives and an existing Down diagnostic is not overwritten.
+//
+// Not safe for concurrent use: the caller holds the owning Loop lock.
+func (m *Machine) ForwardingPlaneReset() {
+	// RFC 5880 Section 6.8.15: "When the forwarding plane in the local
+	// system is reset for some reason, such that the remote system can no
+	// longer rely on the local forwarding state, the local system MUST set
+	// bfd.LocalDiag to 4 (Forwarding Plane Reset), and set bfd.SessionState
+	// to Down."
+	if m.vars.SessionState != packet.StateUp && m.vars.SessionState != packet.StateInit {
+		return
+	}
+	prev := m.vars.SessionState
+	m.vars.LocalDiag = packet.DiagForwardingPlaneReset
+	m.vars.SessionState = packet.StateDown
+	m.onStateChange(prev)
+}
+
 // Build fills c with the next outgoing Control packet for this session.
 //
 // The caller is the express-loop goroutine; Build is called either when

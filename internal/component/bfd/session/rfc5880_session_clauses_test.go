@@ -392,3 +392,124 @@ func TestRFC5880InitClearsLearnedRemoteDiscr(t *testing.T) {
 		t.Fatalf("bfd.RemoteDiscr after Init = %d, want 0", got)
 	}
 }
+
+// RFC requirement: RFC5880-6.8.15-1 positive -- ForwardingPlaneReset on an Up
+// or Init session moves bfd.SessionState to Down (never AdminDown), sets
+// bfd.LocalDiag to 4 (DiagForwardingPlaneReset), updates Build().State and
+// Build().Diag, notifies the session callback with (StateDown, 4), and raises
+// bfd.DesiredMinTxInterval to SlowStartIntervalUs.
+func TestForwardingPlaneResetSetsDiagFourAndDown(t *testing.T) {
+	t.Run("from Up", func(t *testing.T) {
+		clk := newFakeClock()
+		m, rec := newMachine(t, clk)
+		rfc5880BringUp(t, m)
+		if m.DesiredMinTxIntervalUs() != 300_000 {
+			t.Fatalf("precondition: Up DesiredMinTxInterval = %d, want 300000", m.DesiredMinTxIntervalUs())
+		}
+		seen := len(rec.transitions)
+
+		m.ForwardingPlaneReset()
+
+		if m.State() != packet.StateDown {
+			t.Fatalf("bfd.SessionState = %v, want Down (never AdminDown)", m.State())
+		}
+		if m.LocalDiag() != packet.DiagForwardingPlaneReset {
+			t.Fatalf("bfd.LocalDiag = %v (%d), want DiagForwardingPlaneReset (4)", m.LocalDiag(), m.LocalDiag())
+		}
+		pkt := m.Build()
+		if pkt.State != packet.StateDown {
+			t.Fatalf("Build().State = %v, want Down", pkt.State)
+		}
+		if pkt.Diag != packet.DiagForwardingPlaneReset {
+			t.Fatalf("Build().Diag = %v (%d), want DiagForwardingPlaneReset (4)", pkt.Diag, pkt.Diag)
+		}
+		if m.DesiredMinTxIntervalUs() != SlowStartIntervalUs {
+			t.Fatalf("bfd.DesiredMinTxInterval = %d, want SlowStartIntervalUs (%d)", m.DesiredMinTxIntervalUs(), SlowStartIntervalUs)
+		}
+		if len(rec.transitions) != seen+1 || rec.transitions[seen] != (transition{packet.StateDown, packet.DiagForwardingPlaneReset}) {
+			t.Fatalf("notify transitions = %v, want one Down with DiagForwardingPlaneReset", rec.transitions[seen:])
+		}
+	})
+
+	t.Run("from Init", func(t *testing.T) {
+		clk := newFakeClock()
+		m, rec := newMachine(t, clk)
+		if err := m.Receive(recv(packet.StateDown, 0)); err != nil {
+			t.Fatalf("Receive Down: %v", err)
+		}
+		if m.State() != packet.StateInit {
+			t.Fatalf("precondition: expected Init, got %v", m.State())
+		}
+		seen := len(rec.transitions)
+
+		m.ForwardingPlaneReset()
+
+		if m.State() != packet.StateDown {
+			t.Fatalf("bfd.SessionState = %v, want Down", m.State())
+		}
+		if m.LocalDiag() != packet.DiagForwardingPlaneReset {
+			t.Fatalf("bfd.LocalDiag = %v (%d), want DiagForwardingPlaneReset (4)", m.LocalDiag(), m.LocalDiag())
+		}
+		pkt := m.Build()
+		if pkt.State != packet.StateDown || pkt.Diag != packet.DiagForwardingPlaneReset {
+			t.Fatalf("Build() = (state=%v, diag=%v), want (Down, 4)", pkt.State, pkt.Diag)
+		}
+		if m.DesiredMinTxIntervalUs() != SlowStartIntervalUs {
+			t.Fatalf("bfd.DesiredMinTxInterval = %d, want SlowStartIntervalUs (%d)", m.DesiredMinTxIntervalUs(), SlowStartIntervalUs)
+		}
+		if len(rec.transitions) != seen+1 || rec.transitions[seen] != (transition{packet.StateDown, packet.DiagForwardingPlaneReset}) {
+			t.Fatalf("notify transitions = %v, want one Down with DiagForwardingPlaneReset", rec.transitions[seen:])
+		}
+	})
+}
+
+// RFC requirement: RFC5880-6.8.15-1 negative -- ForwardingPlaneReset is a
+// no-op when the session is already in AdminDown or Down: it preserves the
+// original state and diagnostic and emits zero notify callbacks.
+func TestForwardingPlaneResetPreservesAdminDownAndDown(t *testing.T) {
+	t.Run("AdminDown stays AdminDown", func(t *testing.T) {
+		clk := newFakeClock()
+		m, rec := newMachine(t, clk)
+		rfc5880BringUp(t, m)
+		m.AdminDown(packet.DiagAdminDown)
+		seen := len(rec.transitions)
+
+		m.ForwardingPlaneReset()
+
+		if m.State() != packet.StateAdminDown {
+			t.Fatalf("bfd.SessionState = %v, want AdminDown", m.State())
+		}
+		if m.LocalDiag() != packet.DiagAdminDown {
+			t.Fatalf("bfd.LocalDiag = %v, want DiagAdminDown", m.LocalDiag())
+		}
+		if len(rec.transitions) != seen {
+			t.Fatalf("notify transitions = %v, want zero callbacks", rec.transitions[seen:])
+		}
+	})
+
+	t.Run("Down preserves existing diagnostic", func(t *testing.T) {
+		clk := newFakeClock()
+		m, rec := newMachine(t, clk)
+		rfc5880BringUp(t, m)
+		clk.advance(m.DetectionInterval())
+		if !m.CheckDetection(clk.Now()) {
+			t.Fatal("precondition: detection did not expire")
+		}
+		if m.State() != packet.StateDown || m.LocalDiag() != packet.DiagControlDetectExpired {
+			t.Fatalf("precondition: state=%v diag=%v, want Down and DiagControlDetectExpired", m.State(), m.LocalDiag())
+		}
+		seen := len(rec.transitions)
+
+		m.ForwardingPlaneReset()
+
+		if m.State() != packet.StateDown {
+			t.Fatalf("bfd.SessionState = %v, want Down", m.State())
+		}
+		if m.LocalDiag() != packet.DiagControlDetectExpired {
+			t.Fatalf("bfd.LocalDiag = %v, want DiagControlDetectExpired", m.LocalDiag())
+		}
+		if len(rec.transitions) != seen {
+			t.Fatalf("notify transitions = %v, want zero callbacks", rec.transitions[seen:])
+		}
+	})
+}

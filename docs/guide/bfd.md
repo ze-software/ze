@@ -1170,10 +1170,21 @@ interface that does not exist is refused. Make the interface first.
 <!-- source: internal/component/bfd/reopen.go -- openOnDevice, startReopener, boundLoopKeys -->
 <!-- source: internal/core/vrffollow/follower.go -- Follower, FollowRetryMax -->
 <!-- source: internal/component/bfd/problems.go -- settleWaitingLoops, clearFailedLook -->
-<!-- test: internal/component/bfd/reopen_test.go TestInstanceLoopReopensOnANewDevice -->
+<!-- test: internal/component/bfd/reopen_test.go TestInstanceLoopReopensOnANewDevice, TestBoundLoopReopensOnRecreatedDevice -->
 <!-- test: internal/component/bfd/rfc5880_instance_sockets_test.go TestInstanceLoopKeepsItsClients, TestClientGetsSessionWithoutDevice -->
 <!-- test: internal/component/bfd/instance_device_missing_test.go TestOwnProcessFollowsTheDevice -->
 <!-- test: internal/component/bfd/default_loop_device_test.go TestDefaultLoopFollowsItsInterface, TestInterfaceThatGoesDownKeepsTheSockets, TestUnboundDefaultLoopKeepsItsSockets, TestDefaultLoopWithNoInterfaceAtTheCommit -->
+
+On a forced VPP restart (`vpp/reconnected`), any VPP-backed BFD session still
+in `up` or `init` transitions to `down` with diagnostic `forwarding-plane-reset`
+(code 4, RFC 5880 §6.8.15) and notifies its clients immediately, while
+`admin-down` and non-VPP sessions stay untouched. When Ze adopts the same
+running VPP process without restarting it (`vpp/adopted`), forwarding continues
+and live BFD sessions remain `up`. Bound loops automatically reopen on
+recreated VPP TAP devices without restarting Ze.
+<!-- source: internal/component/bfd/bfd.go -- runtimeState.startVPPWatcher, runtimeState.handleVPPReconnected, defaultIsVPPBacked -->
+<!-- source: internal/component/bfd/session/fsm.go -- Machine.ForwardingPlaneReset -->
+<!-- test: internal/component/bfd/bfd_test.go TestBFDForwardingPlaneResetOnFormTwoRestart, TestBFDAdoptedDoesNotResetForwardingPlane -->
 
 `SO_BINDTODEVICE` can only name one device per socket, so under a
 non-default VRF the session `interface` leaf is ignored -- the socket

@@ -35,6 +35,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bfd/engine"
 	"github.com/ze-software/ze/internal/component/bfd/packet"
 	"github.com/ze-software/ze/internal/component/bfd/transport"
+	ifcomp "github.com/ze-software/ze/internal/component/iface"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -42,9 +43,11 @@ import (
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/internal/core/vrffollow"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
+	"github.com/ze-software/ze/pkg/ze"
 )
 
 // pluginLogger is the package-level logger. Set via UseLogger from
@@ -100,7 +103,11 @@ type runtimeState struct {
 	linkIndexes func() (map[string]int, error)
 	// newSockets builds the control transport of a loop, and its echo transport or
 	// nil. Neither is started. A test replaces it, to open no socket.
-	newSockets     func(key loopKey, device string, bindV6 bool) (control, echo transport.Transport)
+	newSockets func(key loopKey, device string, bindV6 bool) (control, echo transport.Transport)
+	// isVPPBacked reports whether a session key runs over VPP so form-2
+	// VPP restarts reset only VPP-backed sessions. Defaults to
+	// defaultIsVPPBacked; tests may override it.
+	isVPPBacked    func(api.Key) bool
 	cfg            *pluginConfig
 	captureEnabled bool
 	// undo is what a rollback of the open config transaction restores, nil
@@ -143,6 +150,7 @@ func newRuntimeState() *runtimeState {
 		pinned:         make(map[api.Key]api.SessionHandle),
 		discriminators: engine.NewDiscriminators(),
 		linkIndexes:    vrffollow.LinkIndexes,
+		isVPPBacked:    defaultIsVPPBacked,
 		followed:       make(map[loopKey]func()),
 		waitingLoops:   make(map[loopKey]bool),
 	}
@@ -955,10 +963,17 @@ func runBFDPlugin(conn net.Conn) int {
 	)
 
 	state := newRuntimeState()
-	// stopReopener ends the follower OnStarted started. Its worker takes
-	// runtimeStateGuard, so it ends before stopAll does and outside the lock.
-	var stopReopener atomic.Pointer[func()]
+	// stopReopener and stopVPPWatcher end the workers OnStarted started.
+	// Both workers take runtimeStateGuard, so they stop before stopAll does
+	// and outside the lock.
+	var (
+		stopReopener   atomic.Pointer[func()]
+		stopVPPWatcher atomic.Pointer[func()]
+	)
 	defer func() {
+		if stop := stopVPPWatcher.Load(); stop != nil {
+			(*stop)()
+		}
 		if stop := stopReopener.Load(); stop != nil {
 			(*stop)()
 		}
@@ -1113,8 +1128,11 @@ func runBFDPlugin(conn net.Conn) int {
 		api.SetRawCaptureProvider(svc)
 		svcPublished.Store(true)
 
-		stop := state.startReopener(daemonBus(), clock.RealClock{})
+		bus := daemonBus()
+		stop := state.startReopener(bus, clock.RealClock{})
 		stopReopener.Store(&stop)
+		stopWatcher := state.startVPPWatcher(bus)
+		stopVPPWatcher.Store(&stopWatcher)
 
 		// Re-bind the Prometheus registry at OnStarted time in case
 		// the registry was not yet installed when ConfigureMetrics
@@ -1249,4 +1267,93 @@ func retiredBFDInstanceNames(raw json.RawMessage) ([]string, error) {
 		names = append(names, s.NetworkInstance)
 	}
 	return names, nil
+}
+
+// vppBackendName is the registered name of the VPP interface backend.
+const vppBackendName = "vpp"
+
+// defaultIsVPPBacked reports whether key belongs to a VPP-backed session.
+// Returns false when VPP is not the active iface backend, or when key names
+// an interface whose resolved binding is a Linux kernel device rather than
+// VPP. Otherwise returns true so sessions whose VPP interface has not yet
+// reappeared during reconnect still reset.
+func defaultIsVPPBacked(key api.Key) bool {
+	if ifcomp.ActiveBackendName() != vppBackendName {
+		return false
+	}
+	if key.Interface != "" {
+		if binding, err := ifcomp.Resolve(key.Interface); err == nil {
+			if _, kErr := binding.KernelIndex(); kErr == nil {
+				return false
+			}
+		}
+		if ifcomp.ActiveBackendName() != vppBackendName {
+			return false
+		}
+	}
+	return true
+}
+
+// handleVPPReconnected transitions every VPP-backed session still in Up or
+// Init to Down with diagnostic 4 (Forwarding Plane Reset) on a form-2 VPP
+// restart (vpp/reconnected). Form-1 adoption (vpp/adopted) preserves
+// forwarding and never invokes this handler.
+func (r *runtimeState) handleVPPReconnected() {
+	runtimeStateGuard.Lock()
+	defer runtimeStateGuard.Unlock()
+	match := r.isVPPBacked
+	if match == nil {
+		match = defaultIsVPPBacked
+	}
+	total := 0
+	for _, loop := range r.loops {
+		total += loop.ForwardingPlaneReset(match)
+	}
+	if total > 0 {
+		logger().Info("bfd forwarding plane reset after vpp reconnect", "sessions", total)
+	}
+}
+
+// runVPPWatcher drains coalesced vpp/reconnected notifications until done closes.
+func (r *runtimeState) runVPPWatcher(trigger, done <-chan struct{}, wg *sync.WaitGroup) {
+	defer wg.Done()
+	for {
+		select {
+		case <-done:
+			return
+		case <-trigger:
+			r.handleVPPReconnected()
+		}
+	}
+}
+
+// startVPPWatcher starts one long-lived worker subscribed to vpp/reconnected
+// (form-2 VPP restarts only, never vpp/adopted). The EventBus callback enqueues
+// non-blockingly into a depth-1 buffered channel so the bus never blocks on
+// runtimeStateGuard. The returned stop func unsubscribes, stops the worker, and
+// waits for it to exit; callers MUST call it without runtimeStateGuard held.
+func (r *runtimeState) startVPPWatcher(bus ze.EventBus) (stop func()) {
+	if bus == nil {
+		return func() {}
+	}
+	trigger := make(chan struct{}, 1)
+	done := make(chan struct{})
+	unsub := bus.Subscribe(vppevents.Namespace, vppevents.EventReconnected, func(_ any) {
+		select {
+		case trigger <- struct{}{}:
+		case <-done:
+		default:
+		}
+	})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go r.runVPPWatcher(trigger, done, &wg)
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			unsub()
+			close(done)
+			wg.Wait()
+		})
+	}
 }

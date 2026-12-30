@@ -243,6 +243,42 @@ an undo after a failed move (`listenContext`). The hub has one follower for all 
 <!-- source: internal/core/vrffollow/listener.go -- Listener, ListenNow, ListenNowOrLater, ListenerInputs, ErrNoDevice, settle, tell -->
 <!-- test: internal/core/vrffollow/listener_test.go TestListenerSurvivesDevice, TestListenerOpenNowRefusesAbsentDevice, TestListenerNeedsANamedInstance, TestListenerCloseEndsAccept, TestListenerKeepsItsPort, TestListenerOpensOneSocketNow, TestListenerTellsEachCauseOnce, TestClosedListenerIsForgotten, TestListenerCloseRacesWithReopen -->
 
+### Forwarding plane reset on VPP restart
+
+When VPP restarts in form (2) (`vpp/reconnected`), a new VPP process starts
+with empty forwarding state, so peers can no longer rely on local forwarding
+state. `runtimeState.startVPPWatcher` subscribes strictly to
+`vpp/reconnected` (never `vpp/adopted`) through one long-lived worker reading a
+depth-1 trigger channel and calls `runtimeState.handleVPPReconnected`. Under
+`runtimeStateGuard`, it invokes `Loop.ForwardingPlaneReset(r.isVPPBacked)` on
+every live loop.
+
+`Loop.ForwardingPlaneReset` iterates the loop's sessions under `Loop.mu`, skips
+sessions that do not match `defaultIsVPPBacked` (`iface.ActiveBackendName() ==
+"vpp"`, excluding sessions whose resolved interface binding is a Linux kernel
+device), and calls `Machine.ForwardingPlaneReset()` on every matched session
+still in `Up` or `Init`. Per RFC 5880 Section 6.8.15, `ForwardingPlaneReset`
+sets `bfd.LocalDiag` to `4` (`packet.DiagForwardingPlaneReset`) and moves
+`bfd.SessionState` to `Down` (never `AdminDown`), raises
+`bfd.DesiredMinTxInterval` to the 1 s slow-start floor, transmits a Control
+packet carrying diagnostic 4 when a control socket is open, and notifies
+subscribed clients. Sessions already in `AdminDown` or `Down` are untouched so
+administrative shutdowns and prior diagnostics survive.
+
+On form (1) adoption (`vpp/adopted`), the same pidfd-proven VPP process kept
+forwarding, so BFD does not subscribe to `vpp/adopted` and leaves live sessions
+intact. For recreated VPP TAP devices on a bound loop, `startReopener` and
+`vrffollow.Follower` already close the stale sockets and open new ones while
+keeping the loop, sessions, discriminators, and client subscriptions intact.
+
+<!-- source: internal/component/bfd/session/fsm.go -- Machine.ForwardingPlaneReset -->
+<!-- source: internal/component/bfd/engine/engine.go -- Loop.ForwardingPlaneReset -->
+<!-- source: internal/component/bfd/bfd.go -- runtimeState.startVPPWatcher, runtimeState.handleVPPReconnected, defaultIsVPPBacked -->
+<!-- test: internal/component/bfd/session/rfc5880_session_clauses_test.go TestForwardingPlaneResetSetsDiagFourAndDown, TestForwardingPlaneResetPreservesAdminDownAndDown -->
+<!-- test: internal/component/bfd/engine/forwarding_plane_reset_test.go TestLoopForwardingPlaneReset -->
+<!-- test: internal/component/bfd/bfd_test.go TestBFDForwardingPlaneResetOnFormTwoRestart, TestBFDAdoptedDoesNotResetForwardingPlane -->
+<!-- test: internal/component/bfd/reopen_test.go TestBoundLoopReopensOnRecreatedDevice -->
+
 ### Panic containment
 
 BFD reads packets a peer controls on two goroutines, and each one runs its

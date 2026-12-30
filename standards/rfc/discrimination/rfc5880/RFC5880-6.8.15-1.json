@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC5880-6.8.15-1",
+    "polarity": "negative",
+    "unit": "internal/component/bfd/session/rfc5880_session_clauses_test.go::TestForwardingPlaneResetPreservesAdminDownAndDown",
+    "unit-sha": "fe32d3eaee8b0023",
+    "claim-sha": "d1eab84e7517970a",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/fsm.go::ForwardingPlaneReset",
+    "producer-sha": "9698f47d8aa41404",
+    "break": "line 342: \"m.vars.SessionState != packet.StateUp \u0026\u0026 m.vars.SessionState != packet.StateInit\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC5880-6.8.15-1",
+    "polarity": "positive",
+    "unit": "internal/component/bfd/session/rfc5880_session_clauses_test.go::TestForwardingPlaneResetSetsDiagFourAndDown",
+    "unit-sha": "dd4d4e60a99733b8",
+    "claim-sha": "c97cac51c1502436",
+    "route": "mutant",
+    "producer": "internal/component/bfd/session/fsm.go::ForwardingPlaneReset",
+    "producer-sha": "9698f47d8aa41404",
+    "break": "line 342: \"m.vars.SessionState != packet.StateUp \u0026\u0026 m.vars.SessionState != packet.StateInit\" -\u003e \"true\""
+  }
+]

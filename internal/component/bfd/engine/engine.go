@@ -779,6 +779,42 @@ func (l *Loop) FlushAdminDown(diag packet.Diag) {
 	}
 }
 
+// ForwardingPlaneReset moves every matched live session on the loop that is
+// still Up or Init to Down with diagnostic 4 (Forwarding Plane Reset) and
+// transmits a Control packet for each transitioned session when a control
+// socket is open. Returns the number of transitioned sessions.
+//
+// RFC 5880 Section 6.8.15: forwarding-plane reset signaling.
+func (l *Loop) ForwardingPlaneReset(match func(api.Key) bool) int {
+	now := l.clk.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	canSend := l.hasControlSocketLocked()
+	resetCount := 0
+	for _, entry := range l.entries {
+		if match != nil && !match(entry.machine.Key()) {
+			continue
+		}
+		state := entry.machine.State()
+		if state != packet.StateUp && state != packet.StateInit {
+			continue
+		}
+		entry.machine.ForwardingPlaneReset()
+		resetCount++
+		if !canSend {
+			continue
+		}
+		if entry.machine.NextTxDeadline().IsZero() {
+			continue
+		}
+		l.sendLocked(entry, entry.machine.Build())
+		base := entry.machine.TransmitInterval()
+		reduction := l.applyJitter(base, entry.machine.DetectMult())
+		entry.machine.AdvanceTxWithJitter(now, reduction)
+	}
+	return resetCount
+}
+
 // EnsureSession is the public api.Service entry point. If a session the
 // request shares already exists (sharedEntryLocked), its refcount is bumped
 // and the handle names the key that session was created with, which can carry

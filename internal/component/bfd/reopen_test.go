@@ -8,7 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bfd/api"
+	"github.com/ze-software/ze/internal/component/bfd/engine"
 	"github.com/ze-software/ze/internal/component/bfd/packet"
 	"github.com/ze-software/ze/internal/component/bfd/transport"
 	"github.com/ze-software/ze/internal/core/clock"
@@ -344,4 +347,106 @@ func awaitLook(t *testing.T, looks <-chan struct{}, what string) {
 	case <-time.After(10 * time.Second):
 		t.Fatalf("timed out waiting for %s", what)
 	}
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle Phase 6a (AC-39) -- a default-VRF
+// single-hop loop bound to a recreated VPP TAP device (ifindex 10 -> 42 via
+// linkIndexes and interface/down + interface/created events on the EventBus)
+// closes its stale sockets, opens new sockets on the new device index, and
+// preserves the loop, local discriminator, session identity, and client
+// subscription.
+// PREVENTS: bound single-hop BFD sockets remaining pinned to a vanished VPP
+// TAP ifindex after a form-2 VPP restart.
+func TestBoundLoopReopensOnRecreatedDevice(t *testing.T) {
+	f := newDefaultFixture(t, map[string]int{"tap-eth0": 10})
+	looks := make(chan struct{}, 8)
+	f.state.linkIndexes = func() (map[string]int, error) {
+		indexes := f.indexes
+		looks <- struct{}{}
+		return indexes, nil
+	}
+
+	f.apply(t, `{"bfd":{"enabled":"true","single-hop-session":{"192.0.2.7":{"local":"192.0.2.1","interface":"tap-eth0"}}}}`)
+	svc := &pluginService{state: f.state}
+	req := api.SessionRequest{
+		Peer: netip.MustParseAddr("192.0.2.7"), Local: netip.MustParseAddr("192.0.2.1"),
+		Interface: "tap-eth0", VRF: api.DefaultVRF, Mode: api.SingleHop,
+		DesiredMinTxInterval: 50_000, RequiredMinRxInterval: 50_000, DetectMult: 3,
+	}
+	handle, err := svc.EnsureSession(req)
+	require.NoError(t, err)
+	changes := handle.Subscribe()
+
+	bus := newTestEventBus()
+	stop := f.state.startReopener(bus, clock.RealClock{})
+	defer stop()
+	awaitLook(t, looks, "the look at start")
+
+	startPeer := func() *engine.Loop {
+		runtimeStateGuard.Lock()
+		far := f.far[defaultLoop]
+		runtimeStateGuard.Unlock()
+		peerLoop := engine.NewLoop(far, clock.RealClock{})
+		require.NoError(t, peerLoop.Start())
+		t.Cleanup(func() { _ = peerLoop.Stop() })
+		peerReq := req
+		peerReq.Peer, peerReq.Local = peerReq.Local, peerReq.Peer
+		_, ensureErr := peerLoop.EnsureSession(peerReq)
+		require.NoError(t, ensureErr)
+		return peerLoop
+	}
+
+	firstPeer := startPeer()
+	awaitChange(t, changes, packet.StateUp)
+	before := f.onlySession(t)
+	runtimeStateGuard.Lock()
+	oldLoop := f.state.loops[defaultLoop]
+	startIdx := f.state.loopIndexes[defaultLoop]
+	runtimeStateGuard.Unlock()
+	require.Equal(t, 10, startIdx)
+	require.Len(t, f.sockets(), 1)
+	requireOpen(t, f.sockets()[0], true)
+
+	// Recreate the VPP TAP device: first deleted (down), then created at index 42.
+	require.NoError(t, firstPeer.Stop())
+	f.indexes = map[string]int{}
+	_, err = bus.Emit(ifaceevents.Namespace, ifaceevents.EventDown, `{"name":"tap-eth0","unit":0,"type":"tap","index":10,"mtu":1500}`)
+	require.NoError(t, err)
+	awaitLook(t, looks, "the look after interface/down")
+	require.Eventually(t, func() bool {
+		runtimeStateGuard.Lock()
+		idx := f.state.loopIndexes[defaultLoop]
+		runtimeStateGuard.Unlock()
+		return idx == 0
+	}, 10*time.Second, time.Millisecond, "loop index did not clear after interface/down")
+	requireOpen(t, f.sockets()[0], false)
+	awaitChange(t, changes, packet.StateDown)
+
+	f.indexes = map[string]int{"tap-eth0": 42}
+	_, err = bus.Emit(ifaceevents.Namespace, ifaceevents.EventCreated, `{"name":"tap-eth0","unit":0,"type":"tap","index":42,"mtu":1500}`)
+	require.NoError(t, err)
+	awaitLook(t, looks, "the look after interface/created")
+	require.Eventually(t, func() bool {
+		runtimeStateGuard.Lock()
+		idx := f.state.loopIndexes[defaultLoop]
+		runtimeStateGuard.Unlock()
+		return idx == 42
+	}, 10*time.Second, time.Millisecond, "loop index did not reopen after interface/created")
+
+	pairs := f.sockets()
+	require.Len(t, pairs, 2)
+	require.Equal(t, "tap-eth0", pairs[1].device)
+	requireOpen(t, pairs[1], true)
+	runtimeStateGuard.Lock()
+	gotIdx := f.state.loopIndexes[defaultLoop]
+	gotLoop := f.state.loops[defaultLoop]
+	runtimeStateGuard.Unlock()
+	require.Equal(t, 42, gotIdx)
+	require.Same(t, oldLoop, gotLoop, "loop must survive device recreation")
+
+	startPeer()
+	awaitChange(t, changes, packet.StateUp)
+	after := f.onlySession(t)
+	require.Equal(t, before.LocalDiscr, after.LocalDiscr)
+	require.Equal(t, before.Refcount, after.Refcount)
 }
