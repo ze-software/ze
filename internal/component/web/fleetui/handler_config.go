@@ -64,6 +64,7 @@ const (
 	wordConfigTitle     = "Configuration"
 	wordHistory         = "History"
 	wordStateLine       = "State"
+	wordNotRecorded     = "Not recorded"
 	wordReadOnlyOffline = "The device is offline: the hub cannot change its configuration until it connects again."
 )
 
@@ -512,7 +513,8 @@ func configHistoryFragment(ctx context.Context, request *PageRequest, _ string) 
 	}
 
 	held := configVersions(ctx, request, device.Device.Name)
-	versions, _ := held.Value()
+	list, _ := held.Value()
+	versions := list.Versions
 
 	rows := make([]RowView, 0, len(versions))
 	for index := range versions {
@@ -528,12 +530,21 @@ func configHistoryFragment(ctx context.Context, request *PageRequest, _ string) 
 			rollback.Reason = wordReadOnlyOffline
 		}
 
+		at := TextCell(Own(wordNotRecorded))
+		if !version.At.IsZero() {
+			at = whenCell(request, version.At)
+		}
+		actor := wordNotRecorded
+		if version.Actor != "" {
+			actor = version.Actor
+		}
+
 		rows = append(rows, RowView{
 			ID: version.Version, Name: version.Version,
 			EyeHref: rowAddress(request, version.Version),
 			Opened:  request.Address.View.Row == version.Version,
 			Cells: []CellView{
-				whenCell(request, version.At), MonoCell(Own(version.Version)), TextCell(Own(version.Actor)),
+				at, MonoCell(Own(version.Version)), TextCell(Own(actor)),
 				TextCell(Own(version.Summary)), StatusCell(ConfigVersionResultStatus(version.Result)),
 			},
 			Menu: &MenuView{Label: "Actions for version " + version.Version, Items: []ActionView{rollback}},
@@ -556,19 +567,19 @@ func configHistoryFragment(ctx context.Context, request *PageRequest, _ string) 
 
 // configVersions answers the versions the hub has held for device, newest
 // first, or the state of the config-history part.
-func configVersions(ctx context.Context, request *PageRequest, device string) Fact[[]ConfigVersion] {
+func configVersions(ctx context.Context, request *PageRequest, device string) Fact[ConfigVersions] {
 	return partFact(ctx, request.Source.ConfigHistoryPart, partConfigHistory,
-		func(part ConfigHistoryPart, ctx context.Context) ([]ConfigVersion, error) {
+		func(part ConfigHistoryPart, ctx context.Context) (ConfigVersions, error) {
 			return part.ConfigVersions(ctx, device)
 		})
 }
 
-// configVersionText answers the configuration of device at version, or the
+// configVersionDetail answers the masked detail of device at version, or the
 // state of the config-history part.
-func configVersionText(ctx context.Context, request *PageRequest, device, version string) Fact[string] {
+func configVersionDetail(ctx context.Context, request *PageRequest, device, version string) Fact[VersionDetail] {
 	return partFact(ctx, request.Source.ConfigHistoryPart, partConfigHistory,
-		func(part ConfigHistoryPart, ctx context.Context) (string, error) {
-			return part.ConfigText(ctx, device, version)
+		func(part ConfigHistoryPart, ctx context.Context) (VersionDetail, error) {
+			return part.ConfigVersion(ctx, device, version)
 		})
 }
 
@@ -655,16 +666,17 @@ func divergenceMissingView(name string, missing *Shown) DivergenceView {
 }
 
 // divergenceView answers the view of a divergence: the banner of the spec's
-// wireframe, the diff with the hub on the left, and the resolutions. The
-// destructive one is offered only once the difference has been opened.
+// wireframe, the masked changes from the hub on the left to the device on the
+// right, and the resolutions. The destructive one is offered only once the
+// difference has been opened and shown.
 func divergenceView(request *PageRequest, divergence *Divergence) DivergenceView {
 	name := divergence.Device
 
+	bannerText := divergenceBannerText(divergence)
 	banner := CalloutView{
 		Title: divergenceTitle(name),
-		Text: textbuf.New().Str("Edited: ").Int(int64(divergence.Changes)).Str(changesWord(divergence.Changes)).
-			Str(", last at ").Str(divergence.EditedAt.Format(clockLayout)).Str(".").String(),
-		Link: &LinkView{Label: "Review the difference", Href: subAddress(request, divergenceSub)},
+		Text:  bannerText,
+		Link:  &LinkView{Label: "Review the difference", Href: subAddress(request, divergenceSub)},
 	}
 
 	keep := manageAction(keepDeviceKey, "Keep the device's changes", name, &ConfirmView{
@@ -691,14 +703,77 @@ func divergenceView(request *PageRequest, divergence *Divergence) DivergenceView
 
 	view := DivergenceView{Banner: banner, Opened: opened, Keep: keep, Restore: restore}
 	if opened {
-		view.Diff = DiffView{
-			LeftTitle:  "Hub configuration (" + divergence.HubVersion + ")",
-			RightTitle: "Device configuration (" + divergence.DeviceVersion + ")",
-			Rows:       DiffLines(divergence.HubText, divergence.DeviceText),
+		if divergence.DiffUnavailable == "" {
+			view.Diff = DiffView{
+				LeftTitle:  "Hub configuration (" + divergence.HubVersion + ")",
+				RightTitle: "Device configuration (" + divergence.DeviceVersion + ")",
+				Rows:       changeDiffRows(divergence.Diff),
+			}
+			view.DiffTruncated = divergence.DiffTruncated
+		} else {
+			view.DiffUnavailable = divergence.DiffUnavailable
+			view.Restore.Disabled = true
+			view.Restore.Reason = "The difference cannot be shown, so the hub's version cannot be restored from this page."
 		}
 	}
 
 	return view
+}
+
+// divergenceBannerText answers the second line of a divergence banner. An
+// unanswered edit count never renders as zero.
+func divergenceBannerText(divergence *Divergence) string {
+	count, given := divergence.Changes.Value()
+	if !given {
+		text := textbuf.New().Str("The number of changes is not known.")
+		if divergence.DiffUnavailable != "" {
+			text.Byte(' ').Str(divergence.DiffUnavailable)
+		}
+
+		return text.String()
+	}
+
+	text := textbuf.New().Str("Edited: ").Int(int64(count)).Str(changesWord(count))
+	if !divergence.EditedAt.IsZero() {
+		text.Str(", last at ").Str(divergence.EditedAt.Format(clockLayout))
+	}
+
+	return text.Byte('.').String()
+}
+
+// changeDiffRows converts masked statement changes from a hub diff into rows
+// of the two-column diff component.
+func changeDiffRows(changes []ConfigChange) []DiffRowView {
+	rows := make([]DiffRowView, 0, len(changes))
+	for index := range changes {
+		change := &changes[index]
+		row := DiffRowView{Kind: change.Kind}
+		switch change.Kind {
+		case DiffAdded:
+			row.Right = formatChangeSide(change.Path, change.New, change.SecretChanged)
+		case DiffRemoved:
+			row.Left = formatChangeSide(change.Path, change.Old, change.SecretChanged)
+		case DiffChanged, DiffSame, DiffUnspecified:
+			row.Left = formatChangeSide(change.Path, change.Old, change.SecretChanged)
+			row.Right = formatChangeSide(change.Path, change.New, change.SecretChanged)
+		}
+		rows = append(rows, row)
+	}
+
+	return rows
+}
+
+// formatChangeSide formats one statement change for one column of a diff.
+func formatChangeSide(path, value string, secretChanged bool) string {
+	text := path
+	if value != "" {
+		text = path + ": " + value
+	}
+	if secretChanged {
+		text += " (secret changed)"
+	}
+
+	return text
 }
 
 // changesWord answers the noun after a count of changes.
@@ -733,13 +808,18 @@ func configPanel(ctx context.Context, request *PageRequest) (templ.Component, er
 		}
 		divergence, _ := sides.Value()
 
+		lastEdit := Own(wordNotRecorded)
+		if !divergence.EditedAt.IsZero() {
+			lastEdit = Own(whenText(request, divergence.EditedAt))
+		}
+
 		return PanelWithDiff(PanelDiffView{Panel: PanelView{
 			Title: title, CloseHref: closeHref,
 			Cards: []PanelCardView{{Title: "Both sides", Rows: []ValueView{
 				{Label: "Hub holds", Text: Own(divergence.HubVersion), Mono: true},
 				{Label: "Device holds", Text: Own(divergence.DeviceVersion), Mono: true},
-				{Label: "Local edits", Text: Own(countText(divergence.Changes))},
-				{Label: "Last edit", Text: Own(whenText(request, divergence.EditedAt))},
+				{Label: "Local edits", Text: divergence.Changes.Shown(countText)},
+				{Label: "Last edit", Text: lastEdit},
 			}}},
 		}}), nil
 	}
@@ -749,18 +829,27 @@ func configPanel(ctx context.Context, request *PageRequest) (templ.Component, er
 	if missing := held.missing(); missing != nil {
 		return PanelContent(PanelView{Title: "Version " + wanted, CloseHref: closeHref, Missing: missing}), nil
 	}
-	versions, _ := held.Value()
+	list, _ := held.Value()
 
-	compared, err := versionDiff(ctx, request, name, versions, wanted)
+	compared, err := versionDiff(ctx, request, name, list.Versions, wanted)
 	if err != nil {
 		return nil, err
 	}
 	version := &compared.version
 
+	recordedAt := Own(wordNotRecorded)
+	if !version.At.IsZero() {
+		recordedAt = Own(whenText(request, version.At))
+	}
+	actor := wordNotRecorded
+	if version.Actor != "" {
+		actor = version.Actor
+	}
+
 	rows := []ValueView{
 		{Label: configWordVersion, Text: Own(version.Version), Mono: true, Copy: true},
-		{Label: wordTime, Text: Own(whenText(request, version.At))},
-		{Label: auditWordActor, Text: Own(version.Actor)},
+		{Label: wordTime, Text: recordedAt},
+		{Label: auditWordActor, Text: Own(actor)},
 		{Label: wordSummary, Text: Own(version.Summary)},
 		{Label: "Result on the device", Status: ConfigVersionResultStatus(version.Result)},
 	}
@@ -775,6 +864,7 @@ func configPanel(ctx context.Context, request *PageRequest) (templ.Component, er
 		},
 		Diff:    compared.diff,
 		Missing: compared.missing,
+		Note:    compared.note,
 	}), nil
 }
 
@@ -782,11 +872,13 @@ func configPanel(ctx context.Context, request *PageRequest) (templ.Component, er
 // version before it.
 type comparedVersion struct {
 	version ConfigVersion
-	// diff is nil for the oldest version, which has no earlier one, and while
-	// a text is missing.
+	// diff is nil for the oldest version, which has no earlier one, while the
+	// detail is missing, or when the hub cannot render the difference.
 	diff *DiffView
-	// missing is the state of a text that could not be read, or nil.
+	// missing is the state of a detail that could not be read, or nil.
 	missing *Shown
+	// note explains why no diff can be shown or how many changes were left out.
+	note string
 }
 
 // versionDiff compares the version wanted of a device's configuration with the
@@ -798,26 +890,26 @@ func versionDiff(ctx context.Context, request *PageRequest, device string, versi
 		}
 
 		compared := comparedVersion{version: versions[index]}
-		if index+1 >= len(versions) {
-			return compared, nil
-		}
-		previous := versions[index+1].Version
-
-		held := configVersionText(ctx, request, device, wanted)
+		held := configVersionDetail(ctx, request, device, wanted)
 		if compared.missing = held.missing(); compared.missing != nil {
 			return compared, nil
 		}
-		text, _ := held.Value()
+		detail, _ := held.Value()
 
-		held = configVersionText(ctx, request, device, previous)
-		if compared.missing = held.missing(); compared.missing != nil {
+		if detail.Unavailable != "" {
+			compared.note = detail.Unavailable
 			return compared, nil
 		}
-		before, _ := held.Value()
+		if detail.PreviousVersion == "" && len(detail.Changes) == 0 {
+			return compared, nil
+		}
 
 		compared.diff = &DiffView{
-			LeftTitle: "Version " + previous, RightTitle: "Version " + wanted,
-			Rows: DiffLines(before, text),
+			LeftTitle: "Version " + detail.PreviousVersion, RightTitle: "Version " + wanted,
+			Rows: changeDiffRows(detail.Changes),
+		}
+		if detail.DiffTruncated > 0 {
+			compared.note = countText(detail.DiffTruncated) + " further changes are not shown."
 		}
 
 		return compared, nil

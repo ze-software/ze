@@ -60,15 +60,15 @@ func (source *dashboardTestSource) Rollouts(context.Context) ([]Rollout, error) 
 	return source.rollouts, nil
 }
 
-func (source *dashboardTestSource) AuditEntries(context.Context) ([]AuditEntry, error) {
-	return []AuditEntry{
+func (source *dashboardTestSource) AuditEntries(_ context.Context, _ AuditQuery) (AuditPage, error) {
+	return AuditPage{Entries: []AuditEntry{
 		{ID: "e1", At: testNow.Add(-10 * time.Minute), Actor: "thomas", Summary: "pushed the configuration", Devices: 4},
 		{ID: "e2", At: testNow.Add(-time.Hour), Actor: "alice", Event: "label", Target: edgeLon01, Devices: 1},
-	}, nil
+	}}, nil
 }
 
 func (source *dashboardTestSource) Divergence(_ context.Context, device string) (Divergence, error) {
-	return Divergence{Device: device, Changes: 3, EditedAt: testNow.Add(-time.Hour)}, nil
+	return Divergence{Device: device, Changes: Given(3), EditedAt: testNow.Add(-time.Hour)}, nil
 }
 
 func (source *dashboardTestSource) EstateSeries(_ context.Context, _ []string, metric Metric, span TimeSpan) (Series, error) {

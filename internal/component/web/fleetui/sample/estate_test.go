@@ -302,8 +302,9 @@ func TestSampleEstateInvariants(t *testing.T) {
 	})
 
 	t.Run("audit trail", func(t *testing.T) {
-		entries, err := source.AuditEntries(t.Context())
+		page, err := source.AuditEntries(t.Context(), fleetui.AuditQuery{})
 		require.NoError(t, err)
+		entries := page.Entries
 		require.NotEmpty(t, entries)
 
 		taskIDs := map[string]struct{}{}
@@ -743,22 +744,32 @@ func TestSampleConfigDivergesByThreeChanges(t *testing.T) {
 
 	divergence, err := source.Divergence(ctx, deviceRsFra01)
 	require.NoError(t, err)
-	assert.Equal(t, 3, divergence.Changes)
+	changes, given := divergence.Changes.Value()
+	require.True(t, given)
+	assert.Equal(t, 3, changes)
 	assert.NotEqual(t, divergence.HubVersion, divergence.DeviceVersion)
+	require.Len(t, divergence.Diff, 3)
 
-	for _, change := range []string{"receive-hold-time 30;", "maximum 500000;", "peer lab-probe {"} {
-		assert.Contains(t, divergence.DeviceText, change)
-		assert.NotContains(t, divergence.HubText, change)
-	}
+	assert.Contains(t, divergence.Diff, fleetui.ConfigChange{
+		Path: "bgp group " + peerGroupMembers + " timer receive-hold-time", Kind: fleetui.DiffChanged, Old: "90", New: "30",
+	})
+	assert.Contains(t, divergence.Diff, fleetui.ConfigChange{
+		Path: "bgp group " + peerGroupMembers + " session family " + familyIPv4 + " prefix maximum", Kind: fleetui.DiffChanged, Old: "1000000", New: "500000",
+	})
+	assert.Contains(t, divergence.Diff, fleetui.ConfigChange{
+		Path: "bgp group " + peerGroupMembers + " peer " + probePeer.name, Kind: fleetui.DiffAdded, New: probePeer.address.String(),
+	})
 
 	sampled := devices()
 	for at := range sampled {
 		name := sampled[at].Name
 
-		versions, listErr := source.ConfigVersions(ctx, name)
+		list, listErr := source.ConfigVersions(ctx, name)
 		require.NoError(t, listErr)
+		versions := list.Versions
 		require.NotEmpty(t, versions, name)
 		assert.Equal(t, sampled[at].Config.HubVersion, versions[0].Version, name)
+		assert.True(t, versions[0].Current, name)
 
 		seen := map[string]struct{}{}
 		for index := range versions {
@@ -767,9 +778,19 @@ func TestSampleConfigDivergesByThreeChanges(t *testing.T) {
 				assert.True(t, versions[index].At.Before(versions[index-1].At), "%s: newest first", name)
 			}
 
-			text, textErr := source.ConfigText(ctx, name, versions[index].Version)
+			detail, textErr := source.ConfigVersion(ctx, name, versions[index].Version)
 			require.NoError(t, textErr)
-			assert.Equal(t, strings.Count(text, "{"), strings.Count(text, "}"), name)
+			assert.Empty(t, detail.Unavailable, name)
+			assert.NotEmpty(t, detail.Text, name)
+			assert.Equal(t, strings.Count(detail.Text, "{"), strings.Count(detail.Text, "}"), name)
+			if index+1 < len(versions) {
+				assert.Equal(t, versions[index+1].Version, detail.PreviousVersion, name)
+				prev, prevErr := source.ConfigVersion(ctx, name, versions[index+1].Version)
+				require.NoError(t, prevErr)
+				if detail.Text != prev.Text {
+					assert.NotEmpty(t, detail.Changes, name)
+				}
+			}
 		}
 		assert.Len(t, seen, len(versions), "%s: every version has its own identifier", name)
 	}

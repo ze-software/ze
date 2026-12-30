@@ -45,12 +45,14 @@ type ConfigTextView struct {
 // opened, and the two resolutions. Missing is the state of the divergence part,
 // drawn in place of the difference, and nil when the part answered.
 type DivergenceView struct {
-	Banner  CalloutView
-	Opened  bool
-	Diff    DiffView
-	Missing *Shown
-	Keep    ActionView
-	Restore ActionView
+	Banner          CalloutView
+	Opened          bool
+	Diff            DiffView
+	DiffUnavailable string
+	DiffTruncated   int
+	Missing         *Shown
+	Keep            ActionView
+	Restore         ActionView
 }
 
 // PanelDiffView is a side panel followed by a diff, and a note under it.
@@ -120,7 +122,14 @@ templ DivergenceSection(v DivergenceView) {
 			@cellText(*v.Missing, shownPlace{long: true})
 		</p>
 	} else if v.Opened {
-		@Diff(v.Diff)
+		if v.DiffUnavailable != "" {
+			<p class="fleet-manage-note">{ v.DiffUnavailable }</p>
+		} else {
+			@Diff(v.Diff)
+			if v.DiffTruncated > 0 {
+				<p class="fleet-manage-note">{ countText(v.DiffTruncated) + " further changes are not shown." }</p>
+			}
+		}
 	}
 	<div class="fleet-manage-resolve">
 		@ActionButton(v.Keep)

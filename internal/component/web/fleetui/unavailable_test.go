@@ -66,8 +66,8 @@ func (part refusingActivity) Task(context.Context, string) (TaskDetail, error) {
 // failingConfigHistory is a config-history part whose audit trail fails.
 type failingConfigHistory struct{ ConfigHistoryPart }
 
-func (failingConfigHistory) AuditEntries(context.Context) ([]AuditEntry, error) {
-	return nil, opererr.New(failingHistoryWords, "The store is closed.", "ze show doctor")
+func (failingConfigHistory) AuditEntries(context.Context, AuditQuery) (AuditPage, error) {
+	return AuditPage{}, opererr.New(failingHistoryWords, "The store is closed.", "ze show doctor")
 }
 
 // failingRollouts is a rollout part that answers an error to every question.

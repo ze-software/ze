@@ -46,22 +46,30 @@ func (source *manageSource) DeviceConfig(_ context.Context, device string) (Devi
 	return DeviceConfig{Device: device, Version: manageVersionNew, Text: manageConfigNew}, nil
 }
 
-func (source *manageSource) ConfigVersions(context.Context, string) ([]ConfigVersion, error) {
-	return []ConfigVersion{
-		{Version: manageVersionNew, At: testNow.Add(-time.Hour), Actor: "alice", Summary: manageSummaryNew, Result: ConfigVersionResultApplied},
-		{Version: manageVersionOld, At: testNow.Add(-48 * time.Hour), Actor: "bob", Summary: manageSummaryOld, Result: ConfigVersionResultApplied},
-	}, nil
+func (source *manageSource) ConfigVersions(context.Context, string) (ConfigVersions, error) {
+	return ConfigVersions{Versions: []ConfigVersion{
+		{Version: manageVersionNew, Current: true, At: testNow.Add(-time.Hour), Actor: "alice", Summary: manageSummaryNew, Result: ConfigVersionResultApplied, Readable: true},
+		{Version: manageVersionOld, At: testNow.Add(-48 * time.Hour), Actor: "bob", Summary: manageSummaryOld, Result: ConfigVersionResultApplied, Readable: true},
+	}}, nil
 }
 
-func (source *manageSource) ConfigText(_ context.Context, device, version string) (string, error) {
+func (source *manageSource) ConfigVersion(_ context.Context, device, version string) (VersionDetail, error) {
 	switch version {
 	case manageVersionNew:
-		return manageConfigNew, nil
+		return VersionDetail{
+			Version:         ConfigVersion{Version: manageVersionNew, Current: true, At: testNow.Add(-time.Hour), Actor: "alice", Summary: manageSummaryNew, Result: ConfigVersionResultApplied, Readable: true},
+			PreviousVersion: manageVersionOld,
+			Text:            manageConfigNew,
+			Changes:         []ConfigChange{{Path: "bgp peer core hold-time", Kind: DiffChanged, Old: "90", New: "180"}},
+		}, nil
 	case manageVersionOld:
-		return manageConfigOld, nil
+		return VersionDetail{
+			Version: ConfigVersion{Version: manageVersionOld, At: testNow.Add(-48 * time.Hour), Actor: "bob", Summary: manageSummaryOld, Result: ConfigVersionResultApplied, Readable: true},
+			Text:    manageConfigOld,
+		}, nil
 	}
 
-	return "", versionUnknown(device, version)
+	return VersionDetail{}, versionUnknown(device, version)
 }
 
 func (source *manageSource) Divergence(_ context.Context, device string) (Divergence, error) {
@@ -70,9 +78,13 @@ func (source *manageSource) Divergence(_ context.Context, device string) (Diverg
 	}
 
 	return Divergence{
-		Device: rsAms01, HubVersion: manageVersionOld, HubText: manageConfigOld,
-		DeviceVersion: manageVersionDevice, DeviceText: manageConfigDevice,
-		Changes: 3, EditedAt: time.Date(2026, 11, 18, 2, 14, 0, 0, time.UTC),
+		Device: rsAms01, HubVersion: manageVersionOld, DeviceVersion: manageVersionDevice,
+		Changes:  Given(3),
+		EditedAt: time.Date(2026, 11, 18, 2, 14, 0, 0, time.UTC),
+		Diff: []ConfigChange{
+			{Path: "bgp peer core hold-time", Kind: DiffChanged, Old: "90", New: "30"},
+			{Path: "bgp peer core passive", Kind: DiffAdded},
+		},
 	}, nil
 }
 
@@ -122,12 +134,12 @@ func (source *manageSource) Rollout(_ context.Context, name string) (RolloutDeta
 	}, nil
 }
 
-func (source *manageSource) AuditEntries(context.Context) ([]AuditEntry, error) {
-	return []AuditEntry{
+func (source *manageSource) AuditEntries(context.Context, AuditQuery) (AuditPage, error) {
+	return AuditPage{Entries: []AuditEntry{
 		{ID: "A-3", At: testNow.Add(-time.Hour), Actor: "alice", Event: "config-push", Target: edgeLon01, Devices: 1, Result: AuditResultSucceeded, Summary: manageSummaryNew, TaskID: "T-1"},
 		{ID: "A-2", At: testNow.Add(-3 * time.Hour), Actor: "bob", Event: "rollout-start", Target: "role:edge", Devices: 3, Result: AuditResultStarted, Summary: manageSummaryStart},
 		{ID: "A-1", At: testNow.Add(-48 * time.Hour), Actor: "bob", Event: "config-push", Target: edgeLon01, Devices: 1, Result: AuditResultSucceeded, Summary: manageSummaryOld},
-	}, nil
+	}}, nil
 }
 
 func (source *manageSource) Templates(context.Context) ([]Template, error) {
@@ -135,9 +147,12 @@ func (source *manageSource) Templates(context.Context) ([]Template, error) {
 }
 
 func (source *manageSource) AccessProfiles(context.Context) ([]AccessProfile, error) {
+	all := AccessGrant{Scope: AccessScopeAll}
+	none := AccessGrant{Scope: AccessScopeNone}
+
 	return []AccessProfile{
-		{Name: "admin", FleetMode: true, Console: true, Diagnostics: true, ConfigPush: true, Rollouts: true},
-		{Name: "viewer", FleetMode: true},
+		{Name: "admin", FleetMode: all, Console: all, Diagnostics: all, ConfigPush: all, Rollouts: all},
+		{Name: "viewer", FleetMode: all, Console: none, Diagnostics: none, ConfigPush: none, Rollouts: none},
 	}, nil
 }
 
@@ -453,4 +468,111 @@ func TestManageActionQuotesAtMostAnEcho(t *testing.T) {
 
 		break
 	}
+}
+
+// unknownDivergenceSource reports a divergence whose count and diff the hub
+// could not compute, and a version whose detail cannot be shown.
+type unknownDivergenceSource struct {
+	*manageSource
+}
+
+func (source *unknownDivergenceSource) Divergence(_ context.Context, device string) (Divergence, error) {
+	if device != rsAms01 {
+		return Divergence{}, DeviceUnknownError(device)
+	}
+
+	return Divergence{
+		Device:          rsAms01,
+		HubVersion:      manageVersionOld,
+		DeviceVersion:   manageVersionDevice,
+		DiffUnavailable: "The stored configuration could not be parsed.",
+	}, nil
+}
+
+func (source *unknownDivergenceSource) ConfigVersions(context.Context, string) (ConfigVersions, error) {
+	return ConfigVersions{Versions: []ConfigVersion{
+		{Version: manageVersionNew, Current: true, Summary: manageSummaryNew, Result: ConfigVersionResultNotFetched},
+		{Version: manageVersionOld, Summary: manageSummaryOld, Result: ConfigVersionResultApplied},
+	}}, nil
+}
+
+func (source *unknownDivergenceSource) ConfigVersion(_ context.Context, device, version string) (VersionDetail, error) {
+	if version != manageVersionNew {
+		return VersionDetail{}, versionUnknown(device, version)
+	}
+
+	return VersionDetail{
+		Version:         ConfigVersion{Version: manageVersionNew, Current: true, Summary: manageSummaryNew, Result: ConfigVersionResultNotFetched},
+		PreviousVersion: manageVersionOld,
+		Unavailable:     "The version exceeds 1 MiB and is not shown.",
+	}, nil
+}
+
+func (source *unknownDivergenceSource) AccessProfiles(context.Context) ([]AccessProfile, error) {
+	return []AccessProfile{
+		{
+			Name:        "ops-subset",
+			FleetMode:   AccessGrant{Scope: AccessScopeAll},
+			Console:     AccessGrant{Scope: AccessScopeNotAvailable},
+			Diagnostics: AccessGrant{Scope: AccessScopeSome, Devices: 3},
+			ConfigPush:  AccessGrant{Scope: AccessScopeSome, Devices: 2},
+			Rollouts:    AccessGrant{Scope: AccessScopeNone},
+		},
+	}, nil
+}
+
+// TestManagePartUnrecordedAndScopedAnswers verifies AC-16 and AC-20 behaviors
+// added with WP 3e: unknown divergence counts never render as zero, unavailable
+// diffs keep Restore disabled and surface the hub's reason, unrecorded actors
+// and times render "Not recorded", and access cells distinguish all four
+// scopes.
+func TestManagePartUnrecordedAndScopedAnswers(t *testing.T) {
+	src := &unknownDivergenceSource{manageSource: newManageSource()}
+	handler := &fleetHandler{source: partsOf(src), pages: &registeredPages}
+
+	// Unanswered Changes never reads as zero; unavailable diff disables Restore
+	// even after opening the divergence view.
+	configClosed := manageBodyOver(t, handler, "/fleet/device/"+rsAms01+"/config/")
+	assert.Contains(t, configClosed, "The number of changes is not known.")
+	assert.NotContains(t, configClosed, "0 changes")
+	assert.Contains(t, configClosed, "The stored configuration could not be parsed.")
+
+	configOpened := manageBodyOver(t, handler, "/fleet/device/"+rsAms01+"/config/?sub="+divergenceSub)
+	assert.Contains(t, configOpened, "The stored configuration could not be parsed.")
+	openedReq, err := NewPageRequest(t.Context(), partsOf(src), testAddress(t, "/fleet/device/"+rsAms01+"/config/?sub="+divergenceSub), testUser)
+	require.NoError(t, err)
+	div, err := src.Divergence(t.Context(), rsAms01)
+	require.NoError(t, err)
+	openedView := divergenceView(openedReq, &div)
+	assert.True(t, openedView.Restore.Disabled)
+	assert.Contains(t, openedView.Restore.Reason, "cannot be shown")
+
+	// Device dashboard card uses the same non-zero wording.
+	dash := manageBodyOver(t, handler, "/fleet/device/"+rsAms01+"/dashboard/")
+	assert.Contains(t, dash, "The number of changes is not known.")
+	assert.NotContains(t, dash, "0 change")
+
+	// Unrecorded actor/time in version table and side panel, plus unavailable
+	// version diff reason.
+	assert.Contains(t, configClosed, "Not recorded")
+	versionPanel := manageBodyOver(t, handler, "/fleet/device/"+rsAms01+"/config/?id="+manageVersionNew)
+	assert.Contains(t, versionPanel, "Not recorded")
+	assert.Contains(t, versionPanel, "The version exceeds 1 MiB and is not shown.")
+
+	// Access table scopes: Every device, Some devices (N), No device, Not available.
+	accessBody := manageBodyOver(t, handler, "/fleet/admin/"+tabAdminAccess+"/")
+	assert.Contains(t, accessBody, "Every device")
+	assert.Contains(t, accessBody, "Some devices (3)")
+	assert.Contains(t, accessBody, "Some devices (2)")
+	assert.Contains(t, accessBody, "No device")
+	assert.Contains(t, accessBody, wordNotAvailable)
+}
+
+func manageBodyOver(t *testing.T, handler *fleetHandler, target string) string {
+	t.Helper()
+
+	recorder := getFleet(t, handler, target)
+	require.Equal(t, http.StatusOK, recorder.Code, "page %s", target)
+
+	return recorder.Body.String()
 }

@@ -183,12 +183,17 @@ func (query *auditQuery) apply(entries []AuditEntry) []AuditEntry {
 	return kept
 }
 
+func auditAllEntries(part ConfigHistoryPart, ctx context.Context) (AuditPage, error) {
+	return part.AuditEntries(ctx, AuditQuery{})
+}
+
 // auditContent builds the audit page: the filtered table, newest first, with
 // the time range menu and the export links. While the entries are missing, their
 // state stands in place of the rows, the counts and the export links.
 func auditContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	held := partFact(ctx, request.Source.ConfigHistoryPart, partConfigHistory, ConfigHistoryPart.AuditEntries)
-	entries, given := held.Value()
+	held := partFact(ctx, request.Source.ConfigHistoryPart, partConfigHistory, auditAllEntries)
+	auditPage, given := held.Value()
+	entries := auditPage.Entries
 	missing := held.missing()
 
 	view := request.Address.View
@@ -328,11 +333,12 @@ func auditExports(filter string) []LinkView {
 // While the entries are missing, nobody can say what the address names, so the
 // panel holds their state alone.
 func auditPanel(ctx context.Context, request *PageRequest) (templ.Component, error) {
-	held := partFact(ctx, request.Source.ConfigHistoryPart, partConfigHistory, ConfigHistoryPart.AuditEntries)
+	held := partFact(ctx, request.Source.ConfigHistoryPart, partConfigHistory, auditAllEntries)
 	if missing := held.missing(); missing != nil {
 		return PanelContent(PanelView{CloseHref: rowAddress(request, ""), Missing: missing}), nil
 	}
-	entries, _ := held.Value()
+	auditPage, _ := held.Value()
+	entries := auditPage.Entries
 
 	wanted := request.Address.View.Row
 	index := -1
@@ -396,7 +402,8 @@ func auditDiff(ctx context.Context, request *PageRequest, entry *AuditEntry) (*D
 	if missing := held.missing(); missing != nil {
 		return nil, missing, nil
 	}
-	versions, _ := held.Value()
+	list, _ := held.Value()
+	versions := list.Versions
 
 	for index := range versions {
 		if !versions[index].At.Equal(entry.At) {
@@ -460,13 +467,13 @@ func (export *auditExport) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answerRefusal(w, refusal, refusalStatus(refusal))
 		return
 	}
-	entries, err := export.source.AuditEntries(r.Context())
+	auditPage, err := export.source.AuditEntries(r.Context(), AuditQuery{})
 	if err != nil {
 		answerRefusal(w, err, refusalStatus(err))
 		return
 	}
 
-	kept := parsed.apply(entries)
+	kept := parsed.apply(auditPage.Entries)
 	kept = kept[:min(len(kept), auditExportMax)]
 
 	var body bytes.Buffer

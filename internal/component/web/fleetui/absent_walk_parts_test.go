@@ -663,21 +663,21 @@ func (part *walkPart) DeviceConfig(ctx context.Context, device string) (fleetui.
 	})
 }
 
-func (part *walkPart) ConfigVersions(ctx context.Context, device string) ([]fleetui.ConfigVersion, error) {
-	return walkAnswerOf(ctx, part, "ConfigVersions", func() ([]fleetui.ConfigVersion, error) {
+func (part *walkPart) ConfigVersions(ctx context.Context, device string) (fleetui.ConfigVersions, error) {
+	return walkAnswerOf(ctx, part, "ConfigVersions", func() (fleetui.ConfigVersions, error) {
 		return part.whole.ConfigVersions(ctx, device)
 	})
 }
 
-func (part *walkPart) ConfigText(ctx context.Context, device, version string) (string, error) {
-	return walkAnswerOf(ctx, part, "ConfigText", func() (string, error) {
-		return part.whole.ConfigText(ctx, device, version)
+func (part *walkPart) ConfigVersion(ctx context.Context, device, version string) (fleetui.VersionDetail, error) {
+	return walkAnswerOf(ctx, part, "ConfigVersion", func() (fleetui.VersionDetail, error) {
+		return part.whole.ConfigVersion(ctx, device, version)
 	})
 }
 
-func (part *walkPart) AuditEntries(ctx context.Context) ([]fleetui.AuditEntry, error) {
-	return walkAnswerOf(ctx, part, "AuditEntries", func() ([]fleetui.AuditEntry, error) {
-		return part.whole.AuditEntries(ctx)
+func (part *walkPart) AuditEntries(ctx context.Context, query fleetui.AuditQuery) (fleetui.AuditPage, error) {
+	return walkAnswerOf(ctx, part, "AuditEntries", func() (fleetui.AuditPage, error) {
+		return part.whole.AuditEntries(ctx, query)
 	})
 }
 

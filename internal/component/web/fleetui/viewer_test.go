@@ -128,13 +128,13 @@ func (source viewerSource) Devices(ctx context.Context) ([]Device, error) {
 	return []Device{testConnected(name, "1.4.2", 10, 10, "site=lon", "role=edge")}, nil
 }
 
-func (source viewerSource) AuditEntries(ctx context.Context) ([]AuditEntry, error) {
+func (source viewerSource) AuditEntries(ctx context.Context, _ AuditQuery) (AuditPage, error) {
 	name, err := source.device(ctx)
 	if err != nil {
-		return nil, err
+		return AuditPage{}, err
 	}
 
-	return []AuditEntry{{ID: "e1", At: testNow, Actor: "hub", Event: "label", Target: name, Devices: 1}}, nil
+	return AuditPage{Entries: []AuditEntry{{ID: "e1", At: testNow, Actor: "hub", Event: "label", Target: name, Devices: 1}}}, nil
 }
 
 func (source viewerSource) Console(ctx context.Context, _, _ string) (ConsoleAnswer, error) {

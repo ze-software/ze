@@ -359,3 +359,55 @@ func auditAt(snap *snapshot) []fleetui.AuditEntry {
 
 	return entries
 }
+
+// auditPageAt answers one filtered and bounded page of the sample audit trail.
+func auditPageAt(snap *snapshot, query fleetui.AuditQuery) fleetui.AuditPage {
+	all := auditAt(snap)
+	filtered := make([]fleetui.AuditEntry, 0, len(all))
+	pastCursor := query.Cursor == ""
+
+	for index := range all {
+		entry := &all[index]
+		if !pastCursor {
+			if entry.ID == query.Cursor {
+				pastCursor = true
+			}
+			continue
+		}
+		if query.Actor != "" && entry.Actor != query.Actor {
+			continue
+		}
+		if query.Event != "" && entry.Event != query.Event {
+			continue
+		}
+		if query.Device != "" && entry.Target != query.Device {
+			continue
+		}
+		if query.Outcome != "" && entry.Result.Key() != query.Outcome {
+			continue
+		}
+		if !query.Since.IsZero() && entry.At.Before(query.Since) {
+			continue
+		}
+		if !query.Until.IsZero() && entry.At.After(query.Until) {
+			continue
+		}
+		filtered = append(filtered, *entry)
+	}
+
+	limit := fleetui.AuditEntriesMax
+	if query.Limit > 0 && query.Limit < limit {
+		limit = query.Limit
+	}
+	if len(filtered) <= limit {
+		return fleetui.AuditPage{Entries: filtered}
+	}
+
+	page := filtered[:limit]
+
+	return fleetui.AuditPage{
+		Entries: page,
+		HasMore: true,
+		Cursor:  page[limit-1].ID,
+	}
+}

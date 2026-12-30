@@ -361,48 +361,152 @@ func revisionResult(stage *configStage, number uint8) (fleetui.ConfigVersionResu
 	return fleetui.ConfigVersionResultNotFetched, ""
 }
 
+// configSource answers the source label of a device's configuration.
+func configSource(row *deviceRow) string {
+	if template := roleTable[row.role].template; template != "" {
+		return "template " + template
+	}
+
+	return "device"
+}
+
+// revisionAnsweredAt answers when the device last answered a revision.
+func revisionAnsweredAt(stage *configStage, snap *snapshot, number uint8) time.Time {
+	if stage.state == fleetui.ConfigStateRejected && number == stage.hub {
+		return snap.ago(rejectedFor)
+	}
+	if stage.fetched && number <= stage.device {
+		return snap.ago(revisions[number-1].age - fetchDelay)
+	}
+
+	return time.Time{}
+}
+
 // configVersions answers the versions the hub has held for a device, the
 // newest first.
-func configVersions(row *deviceRow, snap *snapshot) []fleetui.ConfigVersion {
+func configVersions(row *deviceRow, snap *snapshot) fleetui.ConfigVersions {
 	stage := stageOf(row)
+	source := configSource(row)
 
 	versions := make([]fleetui.ConfigVersion, 0, stage.hub)
 	for number := stage.hub; number >= revisionFirst; number-- {
 		written := &revisions[number-1]
 		result, answer := revisionResult(stage, number)
 		versions = append(versions, fleetui.ConfigVersion{
-			Version: versionID(row.name, number),
-			At:      snap.ago(written.age),
-			Actor:   written.actor,
-			Summary: written.summary,
-			Result:  result,
-			Answer:  answer,
+			Version:    versionID(row.name, number),
+			Current:    number == stage.hub,
+			Source:     source,
+			At:         snap.ago(written.age),
+			Actor:      written.actor,
+			Summary:    written.summary,
+			Result:     result,
+			Answer:     answer,
+			AnsweredAt: revisionAnsweredAt(stage, snap, number),
+			Readable:   true,
 		})
 	}
 
-	return versions
+	return fleetui.ConfigVersions{Versions: versions}
 }
 
-// configTextOf answers the text of one version of a device's configuration:
-// a revision the hub has held, or the diverged device's own edit.
-func configTextOf(row *deviceRow, version string) (string, error) {
-	stage := stageOf(row)
-
-	for number := revisionFirst; number <= stage.hub; number++ {
-		if versionID(row.name, number) == version {
-			return configText(row, &revisions[number-1].shape), nil
+// shapeGroups answers the ordered distinct peer group names in peers.
+func shapeGroups(row *deviceRow, shape *configShape) []string {
+	peers := shapedPeers(row, shape)
+	groups := make([]string, 0, len(peers))
+	for at := range peers {
+		if len(groups) == 0 || groups[len(groups)-1] != peers[at].group {
+			groups = append(groups, peers[at].group)
 		}
 	}
-	if stage.local {
-		if versionID(row.name, revisionLocal) == version {
-			return configText(row, &localShape), nil
+
+	return groups
+}
+
+// shapeChanges answers structured masked statement changes from before to after.
+func shapeChanges(row *deviceRow, before, after *configShape) []fleetui.ConfigChange {
+	var changes []fleetui.ConfigChange
+	groups := shapeGroups(row, after)
+	if before.holdTime != after.holdTime {
+		for _, group := range groups {
+			changes = append(changes, fleetui.ConfigChange{
+				Path: "bgp group " + group + " timer receive-hold-time",
+				Kind: fleetui.DiffChanged,
+				Old:  textbuf.StringUint(before.holdTime),
+				New:  textbuf.StringUint(after.holdTime),
+			})
 		}
+	}
+	if before.prefixMax != after.prefixMax {
+		for _, group := range groups {
+			changes = append(changes, fleetui.ConfigChange{
+				Path: "bgp group " + group + " session family " + familyIPv4 + " prefix maximum",
+				Kind: fleetui.DiffChanged,
+				Old:  textbuf.StringUint(before.prefixMax),
+				New:  textbuf.StringUint(after.prefixMax),
+			})
+		}
+	}
+	if before.withoutLastPeer && !after.withoutLastPeer {
+		peers := rolePeers[row.role]
+		if len(peers) > 1 {
+			last := peers[len(peers)-1]
+			changes = append(changes, fleetui.ConfigChange{
+				Path: "bgp group " + last.group + " peer " + last.name,
+				Kind: fleetui.DiffAdded,
+				New:  last.address.String(),
+			})
+		}
+	}
+	if !before.withProbePeer && after.withProbePeer {
+		peers := rolePeers[row.role]
+		changes = append(changes, fleetui.ConfigChange{
+			Path: "bgp group " + peers[len(peers)-1].group + " peer " + probePeer.name,
+			Kind: fleetui.DiffAdded,
+			New:  probePeer.address.String(),
+		})
+	}
+
+	return changes
+}
+
+// versionDetail answers one version of a device's configuration, with its
+// masked text and its masked changes against the version before it.
+func versionDetail(row *deviceRow, snap *snapshot, version string) (fleetui.VersionDetail, error) {
+	stage := stageOf(row)
+	versions := configVersions(row, snap).Versions
+
+	for index := range versions {
+		if versions[index].Version != version {
+			continue
+		}
+		number := stage.hub - uint8(index)
+		detail := fleetui.VersionDetail{
+			Version: versions[index],
+			Text:    configText(row, &revisions[number-1].shape),
+		}
+		if index+1 < len(versions) {
+			detail.PreviousVersion = versions[index+1].Version
+			detail.Changes = shapeChanges(row, &revisions[number-2].shape, &revisions[number-1].shape)
+		}
+
+		return detail, nil
+	}
+	if stage.local && versionID(row.name, revisionLocal) == version {
+		detail := fleetui.VersionDetail{
+			Text: configText(row, &localShape),
+		}
+		detail.Version.Version = version
+		detail.Version.Source = "device"
+		detail.Version.At = snap.ago(divergedFor)
+		detail.Version.Readable = true
+
+		return detail, nil
 	}
 
 	problem := textbuf.New().Str("The hub holds no version ").Quoted(version).
 		Str(" of the configuration of ").Str(row.name).Str(".").Slice()
 
-	return "", opererr.Wrap(fleetui.ErrObjectUnknown, problem,
+	return fleetui.VersionDetail{}, opererr.Wrap(fleetui.ErrObjectUnknown, problem,
 		"The version is not one the hub has held for this device, so there is no text to show.",
 		devicePage(row.name, tabConfig))
 }
@@ -419,14 +523,16 @@ func divergenceOf(row *deviceRow, snap *snapshot) (fleetui.Divergence, error) {
 			devicePage(row.name, tabConfig))
 	}
 
+	changes := shapeChanges(row, &revisions[stage.hub-1].shape, &localShape)
+
 	return fleetui.Divergence{
 		Device:        row.name,
 		HubVersion:    versionID(row.name, stage.hub),
-		HubText:       configText(row, &revisions[stage.hub-1].shape),
 		DeviceVersion: versionID(row.name, revisionLocal),
-		DeviceText:    configText(row, &localShape),
-		Changes:       localChanges,
+		Changes:       fleetui.Given(len(changes)),
 		EditedAt:      snap.ago(divergedFor),
+		Diff:          changes,
+		Revert:        "none",
 	}, nil
 }
 
@@ -472,10 +578,13 @@ func templatesAt(snap *snapshot) []fleetui.Template {
 
 // accessProfiles answers what each profile of the sample hub may do.
 func accessProfiles() []fleetui.AccessProfile {
+	all := fleetui.AccessGrant{Scope: fleetui.AccessScopeAll}
+	none := fleetui.AccessGrant{Scope: fleetui.AccessScopeNone}
+
 	return []fleetui.AccessProfile{
-		{Name: "admin", FleetMode: true, Console: true, Diagnostics: true, ConfigPush: true, Rollouts: true},
-		{Name: relayProfile, FleetMode: true, Console: true, Diagnostics: true, ConfigPush: true},
-		{Name: "read-only", FleetMode: true},
+		{Name: "admin", FleetMode: all, Console: all, Diagnostics: all, ConfigPush: all, Rollouts: all},
+		{Name: relayProfile, FleetMode: all, Console: all, Diagnostics: all, ConfigPush: all, Rollouts: none},
+		{Name: "read-only", FleetMode: all, Console: none, Diagnostics: none, ConfigPush: none, Rollouts: none},
 	}
 }
 

@@ -186,12 +186,21 @@ func deviceConfigView(request *PageRequest, scope *dashboardScope, frame CardVie
 }
 
 // divergenceCallout answers the banner of a device whose configuration was
-// edited on the device.
+// edited on the device. An unanswered edit count never renders as zero.
 func divergenceCallout(request *PageRequest, scope *dashboardScope, divergence *Divergence) *CalloutView {
-	text := textbuf.New().
-		Str("The device holds ").Str(changesText(divergence.Changes)).
-		Str(" made on the device ").Str(RelativeTime(request.Snapshot.Now.Sub(divergence.EditedAt))).
-		Str(", so its configuration is not the hub's.").Slice()
+	text := "The number of changes is not known."
+	if count, given := divergence.Changes.Value(); given {
+		buf := textbuf.New().
+			Str("The device holds ").Str(changesText(count)).
+			Str(" made on the device")
+		if !divergence.EditedAt.IsZero() {
+			buf.Byte(' ').Str(RelativeTime(request.Snapshot.Now.Sub(divergence.EditedAt)))
+		}
+		buf.Str(", so its configuration is not the hub's.")
+		text = buf.Slice()
+	} else if divergence.DiffUnavailable != "" {
+		text += " " + divergence.DiffUnavailable
+	}
 
 	return &CalloutView{
 		Title: titleDivergedCallout,

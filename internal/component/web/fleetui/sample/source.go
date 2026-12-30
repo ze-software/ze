@@ -377,26 +377,27 @@ func (*estate) DeviceConfig(_ context.Context, device string) (fleetui.DeviceCon
 }
 
 // ConfigVersions answers the versions the sample hub has held for a device.
-func (source *estate) ConfigVersions(_ context.Context, device string) ([]fleetui.ConfigVersion, error) {
+func (source *estate) ConfigVersions(_ context.Context, device string) (fleetui.ConfigVersions, error) {
 	row, err := findRow(device)
 	if err != nil {
-		return nil, err
+		return fleetui.ConfigVersions{}, err
 	}
 
 	return configVersions(row, source.snapshot()), nil
 }
 
-// ConfigText answers the text of one version of a device's configuration.
-func (*estate) ConfigText(_ context.Context, device, version string) (string, error) {
+// ConfigVersion answers one version of a device's configuration, with its
+// masked text and its masked changes against the version before it.
+func (source *estate) ConfigVersion(_ context.Context, device, version string) (fleetui.VersionDetail, error) {
 	row, err := findRow(device)
 	if err != nil {
-		return "", err
+		return fleetui.VersionDetail{}, err
 	}
 
-	return configTextOf(row, version)
+	return versionDetail(row, source.snapshot(), version)
 }
 
-// Divergence answers both sides of the diverged device's configuration.
+// Divergence answers the masked changes of the diverged device's configuration.
 func (source *estate) Divergence(_ context.Context, device string) (fleetui.Divergence, error) {
 	row, err := findRow(device)
 	if err != nil {
@@ -416,9 +417,9 @@ func (source *estate) Rollout(_ context.Context, name string) (fleetui.RolloutDe
 	return rolloutAt(source.snapshot(), name)
 }
 
-// AuditEntries answers the audit trail of the last week.
-func (source *estate) AuditEntries(context.Context) ([]fleetui.AuditEntry, error) {
-	return auditAt(source.snapshot()), nil
+// AuditEntries answers one page of the sample audit trail matching query.
+func (source *estate) AuditEntries(_ context.Context, query fleetui.AuditQuery) (fleetui.AuditPage, error) {
+	return auditPageAt(source.snapshot(), query), nil
 }
 
 // Templates answers the configuration templates.

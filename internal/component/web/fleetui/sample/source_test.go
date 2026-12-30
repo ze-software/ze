@@ -130,20 +130,21 @@ func TestSampleAnswersEveryQuestion(t *testing.T) {
 			return config.Text != "" && config.Version != "", err
 		}},
 		{"ConfigVersions", func() (bool, error) {
-			versions, err := source.ConfigVersions(ctx, device)
-			return len(versions) > 0, err
+			list, err := source.ConfigVersions(ctx, device)
+			return len(list.Versions) > 0, err
 		}},
-		{"ConfigText", func() (bool, error) {
+		{"ConfigVersion", func() (bool, error) {
 			config, err := source.DeviceConfig(ctx, device)
 			if err != nil {
 				return false, err
 			}
-			text, err := source.ConfigText(ctx, device, config.Version)
-			return text == config.Text, err
+			detail, err := source.ConfigVersion(ctx, device, config.Version)
+			return detail.Text == config.Text && detail.Version.Readable, err
 		}},
 		{"Divergence", func() (bool, error) {
 			divergence, err := source.Divergence(ctx, deviceRsFra01)
-			return divergence.HubText != divergence.DeviceText, err
+			changes, given := divergence.Changes.Value()
+			return given && changes > 0 && len(divergence.Diff) > 0 && divergence.HubVersion != divergence.DeviceVersion, err
 		}},
 		{"Rollouts", func() (bool, error) {
 			rollouts, err := source.Rollouts(ctx)
@@ -154,8 +155,8 @@ func TestSampleAnswersEveryQuestion(t *testing.T) {
 			return len(detail.Devices) > 0, err
 		}},
 		{"AuditEntries", func() (bool, error) {
-			entries, err := source.AuditEntries(ctx)
-			return len(entries) > 0, err
+			page, err := source.AuditEntries(ctx, fleetui.AuditQuery{})
+			return len(page.Entries) > 0, err
 		}},
 		{"Templates", func() (bool, error) {
 			templates, err := source.Templates(ctx)

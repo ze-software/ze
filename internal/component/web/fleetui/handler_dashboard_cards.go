@@ -501,11 +501,15 @@ func rolloutStatus(state RolloutState) Status {
 // audit entries, the newest first. On a hub without the config-history part it
 // holds that state.
 func dashboardChangesCard(ctx context.Context, request *PageRequest, _ *dashboardScope, frame CardView) (templ.Component, error) {
-	held, err := partCard(ctx, request.Source.ConfigHistoryPart, partConfigHistory, ConfigHistoryPart.AuditEntries)
+	held, err := partCard(ctx, request.Source.ConfigHistoryPart, partConfigHistory,
+		func(part ConfigHistoryPart, ctx context.Context) (AuditPage, error) {
+			return part.AuditEntries(ctx, AuditQuery{Limit: dashboardChangesMax})
+		})
 	if err != nil {
 		return nil, err
 	}
-	entries, _ := held.Value()
+	auditPage, _ := held.Value()
+	entries := auditPage.Entries
 
 	ordered := slices.Clone(entries)
 	slices.SortStableFunc(ordered, func(a, b AuditEntry) int { return b.At.Compare(a.At) })

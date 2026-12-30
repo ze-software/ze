@@ -30,8 +30,6 @@ const (
 	wordChange      = "Change"
 	wordRemove      = "Remove"
 	wordRename      = "Rename"
-	wordAllowed     = "Allowed"
-	wordNotAllowed  = "Not allowed"
 	wordAddDevice   = "Add device"
 	wordFilters     = "Saved filters"
 	wordTreeViews   = "Tree views"
@@ -560,12 +558,20 @@ func (use *templateUse) previewRows(request *PageRequest) []ValueView {
 }
 
 // accessStatus answers whether a profile may use a capability.
-func accessStatus(allowed bool) CellView {
-	if allowed {
-		return StatusCell(Status{Tone: ToneSuccess, Word: wordAllowed})
+func accessStatus(grant AccessGrant) CellView {
+	switch grant.Scope {
+	case AccessScopeAll:
+		return StatusCell(Status{Tone: ToneSuccess, Word: grant.Scope.String()})
+	case AccessScopeSome:
+		word := textbuf.New().Str(grant.Scope.String()).Str(" (").Int(int64(grant.Devices)).Byte(')').String()
+		return StatusCell(Status{Tone: ToneAccent, Word: word})
+	case AccessScopeNone, AccessScopeNotAvailable:
+		return StatusCell(Status{Tone: ToneMuted, Word: grant.Scope.String()})
+	case AccessScopeUnspecified:
+		return StatusCell(Status{Tone: ToneNeutral, Word: grant.Scope.String()})
+	default:
+		return StatusCell(Status{Tone: ToneNeutral, Word: grant.Scope.String()})
 	}
-
-	return StatusCell(Status{Tone: ToneMuted, Word: wordNotAllowed})
 }
 
 // adminAccessContent builds the Access page: authorization profiles against
