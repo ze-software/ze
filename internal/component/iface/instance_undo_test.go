@@ -441,6 +441,7 @@ func (r *commitRun) apply(op *tx.ConfigOperation) error {
 		return err
 	}
 	r.open(origin)
+	//exhaustive:ignore
 	switch op.Type {
 	case operationConfigureIfaces:
 		journal, err = r.configure(origin)

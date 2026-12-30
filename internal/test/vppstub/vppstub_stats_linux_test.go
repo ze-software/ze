@@ -6,7 +6,6 @@
 package vppstub
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,8 +67,7 @@ func TestVPPStubStatsegRoundTrip(t *testing.T) {
 	errFaultFile := filepath.Join(dir, "fail-errors")
 	bufFaultFile := filepath.Join(dir, "fail-buffer-pools")
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	cfg := &vppStubStatsConfig{
 		socketPath:      statsSock,

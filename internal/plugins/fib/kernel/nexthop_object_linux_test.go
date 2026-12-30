@@ -9,6 +9,7 @@ package fibkernel
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -183,9 +184,7 @@ func (f *fakeNexthopKernel) DumpRouteNexthopIDs() (map[routeNHSlot]uint32, error
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := make(map[routeNHSlot]uint32, len(f.routes))
-	for k, v := range f.routes {
-		out[k] = v
-	}
+	maps.Copy(out, f.routes)
 	return out, nil
 }
 
@@ -329,11 +328,11 @@ func (h *fakeNHNetlinkHandle) LinkList() ([]netlink.Link, error) {
 }
 
 func (h *fakeNHNetlinkHandle) LinkByName(name string) (netlink.Link, error) {
-	return &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: name, Index: 4}}, nil
+	return &netlink.Dummy{Name: name, Index: 4}, nil
 }
 
 func (h *fakeNHNetlinkHandle) LinkByIndex(index int) (netlink.Link, error) {
-	return &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "eth0", Index: index}}, nil
+	return &netlink.Dummy{Name: "eth0", Index: index}, nil
 }
 
 func newFakeNHBackend(k *fakeNexthopKernel) (*netlinkBackend, *fakeNHNetlinkHandle) {

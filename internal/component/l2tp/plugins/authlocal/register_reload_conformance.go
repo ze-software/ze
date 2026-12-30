@@ -22,9 +22,9 @@ const (
 	conformanceUserBob   = "bob"
 	conformanceUserCarol = "carol"
 
-	conformancePassAliceA = "conformance-secret-a"
-	conformancePassAliceB = "conformance-secret-b"
-	conformancePassBobA   = "conformance-bob-a"
+	conformancePassAliceA = "conformance-secret-a" //nolint:gosec // test fixture credential
+	conformancePassAliceB = "conformance-secret-b" //nolint:gosec // test fixture credential
+	conformancePassBobA   = "conformance-bob-a"    //nolint:gosec // test fixture credential
 	conformancePassCarolB = "conformance-carol-b"
 
 	conformanceTxID              = "conformance-tx"

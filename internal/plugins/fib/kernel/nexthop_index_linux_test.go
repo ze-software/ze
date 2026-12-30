@@ -35,7 +35,7 @@ func (b *outsideIfaceBackend) LinuxControlDevice(int) (iface.LinuxControlDevice,
 func TestKernelRouteNamesTheLinuxDevice(t *testing.T) {
 	const backendName, port = "fib-outside-test", "ze-fib-outside"
 	require.NoError(t, iface.RegisterBackend(backendName, func() (iface.Backend, error) {
-		return &outsideIfaceBackend{zoneIfaceBackend: zoneIfaceBackend{name: port, index: 1}, linux: 23}, nil
+		return &outsideIfaceBackend{name: port, index: 1, linux: 23}, nil
 	}))
 	require.NoError(t, iface.LoadBackend(backendName))
 	t.Cleanup(func() { require.NoError(t, iface.CloseBackend()) })

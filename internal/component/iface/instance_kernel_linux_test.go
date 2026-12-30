@@ -423,6 +423,7 @@ func commitOnKernel(t *testing.T, from, to []networkinstance.Instance) *kernelCo
 
 func (c *kernelCommit) apply(op *tx.ConfigOperation) (*sdk.Journal, error) {
 	hold := c.holds.open("tx-instance", tx.ReloadOrigin{}, c.candidate, c.running)
+	//exhaustive:ignore
 	switch op.Type {
 	case operationPlaceInterfaces:
 		return applyPlaceInterfaces(tx.ReloadOrigin{}, c.candidate, c.running, GetBackend())

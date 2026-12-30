@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"os"
 	"strconv"
@@ -135,9 +136,7 @@ func newVPPStubStatsServer(parent context.Context, cfg *vppStubStatsConfig, verb
 	}
 
 	faultsCopy := make(vppStubStatsFaults, len(cfg.faults))
-	for group, path := range cfg.faults {
-		faultsCopy[group] = path
-	}
+	maps.Copy(faultsCopy, cfg.faults)
 	srv := &vppStubStatsServer{
 		cfg: vppStubStatsConfig{
 			socketPath:      cfg.socketPath,
@@ -318,7 +317,7 @@ func (b *vppStatsegBuilder) allocVecHeader(length uint32, payloadBytes int) (hdr
 	if err != nil {
 		return 0, 0, err
 	}
-	*(*uint64)(unsafe.Pointer(&b.mem[hdrOff])) = uint64(length)
+	*(*uint64)(unsafe.Pointer(&b.mem[hdrOff])) = uint64(length) //nolint:gosec // bounded offset in 64 KiB statseg mmap buffer
 	return hdrOff, hdrOff + 8, nil
 }
 
@@ -356,7 +355,7 @@ func (b *vppStatsegBuilder) addSimpleCounterVector(rows [][]uint64, initialLen u
 		cellOffsets[i] = make([]int, len(row))
 		for j, val := range row {
 			cellOff := innerDataOff + j*8
-			*(*uint64)(unsafe.Pointer(&b.mem[cellOff])) = val
+			*(*uint64)(unsafe.Pointer(&b.mem[cellOff])) = val //nolint:gosec // bounded offset in 64 KiB statseg mmap buffer
 			cellOffsets[i][j] = cellOff
 		}
 	}
@@ -376,8 +375,8 @@ func (b *vppStatsegBuilder) addCombinedCounterVector(rows [][][2]uint64) (int, e
 		*(*uint64)(unsafe.Pointer(&b.mem[outerDataOff+i*8])) = uint64(innerDataOff) //nolint:gosec // offset within 64 KiB buffer
 		for j, pair := range row {
 			pairOff := innerDataOff + j*16
-			*(*uint64)(unsafe.Pointer(&b.mem[pairOff])) = pair[0]
-			*(*uint64)(unsafe.Pointer(&b.mem[pairOff+8])) = pair[1]
+			*(*uint64)(unsafe.Pointer(&b.mem[pairOff])) = pair[0]   //nolint:gosec // bounded offset in 64 KiB statseg mmap buffer
+			*(*uint64)(unsafe.Pointer(&b.mem[pairOff+8])) = pair[1] //nolint:gosec // bounded offset in 64 KiB statseg mmap buffer
 		}
 	}
 	return outerDataOff, nil
@@ -564,7 +563,7 @@ func (s *vppStubStatsServer) populateStatseg() error {
 	bufFaultUnionOff := 0
 	for i, spec := range entries {
 		entryOff := dirVecDataOff + i*entrySize
-		entry := (*vppStatsegDirEntryV2)(unsafe.Pointer(&s.mem[entryOff]))
+		entry := (*vppStatsegDirEntryV2)(unsafe.Pointer(&s.mem[entryOff])) //nolint:gosec // bounded offset in 64 KiB statseg mmap buffer
 		entry.directoryType = spec.dirType
 		entry.unionData = spec.unionData
 		copy(entry.name[:len(entry.name)-1], spec.name)
@@ -617,7 +616,7 @@ func (s *vppStubStatsServer) populateStatseg() error {
 	// Publish the v2 shared header with base=0 so every stored pointer is a
 	// direct byte offset valid across any client mmap address, and
 	// errorVector=0 so GoVPP selects VPP v2 dirTypeMapping (including GAUGE 9).
-	hdr := (*vppStatsegHeaderV2)(unsafe.Pointer(&s.mem[0]))
+	hdr := (*vppStatsegHeaderV2)(unsafe.Pointer(&s.mem[0])) //nolint:gosec // bounded offset in 64 KiB statseg mmap buffer
 	hdr.version = vppStatsegVersionV2
 	hdr.base = 0
 	hdr.epoch = vppStatsegInitialEpoch
@@ -745,15 +744,15 @@ func (s *vppStubStatsServer) syncFaultsLocked() error {
 }
 
 func (s *vppStubStatsServer) storeUint64(off int, val uint64) {
-	atomic.StoreUint64((*uint64)(unsafe.Pointer(&s.mem[off])), val)
+	atomic.StoreUint64((*uint64)(unsafe.Pointer(&s.mem[off])), val) //nolint:gosec // bounded offset in 64 KiB statseg mmap buffer
 }
 
 func (s *vppStubStatsServer) storeInProgress(val int64) {
 	off := int(unsafe.Offsetof(vppStatsegHeaderV2{}.inProgress))
-	atomic.StoreInt64((*int64)(unsafe.Pointer(&s.mem[off])), val)
+	atomic.StoreInt64((*int64)(unsafe.Pointer(&s.mem[off])), val) //nolint:gosec // bounded offset in 64 KiB statseg mmap buffer
 }
 
 func (s *vppStubStatsServer) bumpEpoch() {
 	off := int(unsafe.Offsetof(vppStatsegHeaderV2{}.epoch))
-	atomic.AddInt64((*int64)(unsafe.Pointer(&s.mem[off])), 1)
+	atomic.AddInt64((*int64)(unsafe.Pointer(&s.mem[off])), 1) //nolint:gosec // bounded offset in 64 KiB statseg mmap buffer
 }

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"sync"
@@ -171,9 +172,7 @@ func (h *firewallConformanceHarness) Apply(ctx context.Context, tree map[string]
 func (h *firewallConformanceHarness) withBackend(tree map[string]any) map[string]any {
 	rawFW, _ := tree[ConfigRoot].(map[string]any)
 	cloned := make(map[string]any, len(rawFW)+1)
-	for k, v := range rawFW {
-		cloned[k] = v
-	}
+	maps.Copy(cloned, rawFW)
 	cloned["backend"] = h.backendName
 	return map[string]any{ConfigRoot: cloned}
 }

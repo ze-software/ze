@@ -97,6 +97,7 @@ func TestPlanMakesNothingTheKernelHas(t *testing.T) {
 
 	var made []string
 	for i := range ops {
+		//exhaustive:ignore
 		switch ops[i].Type {
 		case operationAddInterface:
 			made = append(made, ifaceOperationName(&ops[i]))

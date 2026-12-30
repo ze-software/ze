@@ -101,9 +101,7 @@ func (b *fakeConformanceTrafficBackend) Apply(_ context.Context, desired map[str
 	defer b.mu.Unlock()
 	b.closed = false
 	next := make(map[string]InterfaceQoS, len(desired))
-	for name, qos := range desired {
-		next[name] = qos
-	}
+	maps.Copy(next, desired)
 	b.applied = next
 	return nil
 }

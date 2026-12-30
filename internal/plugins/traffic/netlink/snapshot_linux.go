@@ -191,8 +191,9 @@ const qdiscTypeNoop = "noop"
 // hiddenRoot stands for the noop root that the kernel does not list.
 func hiddenRoot(linkIndex int) netlink.Qdisc {
 	return &netlink.GenericQdisc{
-		QdiscAttrs: netlink.QdiscAttrs{LinkIndex: linkIndex, Parent: netlink.HANDLE_ROOT},
-		QdiscType:  qdiscTypeNoop,
+		LinkIndex: linkIndex,
+		Parent:    netlink.HANDLE_ROOT,
+		QdiscType: qdiscTypeNoop,
 	}
 }
 

@@ -36,7 +36,7 @@ func sampleMemory(pgid int) (uint64, error) {
 // readGroupMemory sums the resident bytes of process group pgid, or of the process
 // self when pgid is zero. proc is the root of the process table.
 func readGroupMemory(proc string, pgid, self int) (uint64, error) {
-	directory, err := os.Open(proc)
+	directory, err := os.Open(proc) //nolint:gosec // reads /proc from caller-supplied proc root
 	if err != nil {
 		return 0, err
 	}
@@ -51,7 +51,7 @@ func readGroupMemory(proc string, pgid, self int) (uint64, error) {
 		if err != nil {
 			continue // Not a process: /proc also holds files such as meminfo.
 		}
-		stat, err := os.ReadFile(filepath.Join(proc, name, "stat"))
+		stat, err := os.ReadFile(filepath.Join(proc, name, "stat")) //nolint:gosec // reads /proc/<pid>/stat from caller-supplied proc root
 		if isProcessGone(err) {
 			continue
 		}
@@ -90,11 +90,11 @@ func isProcessGone(err error) bool {
 // parseStat answers the process group and the resident bytes of one stat line. The
 // command name can hold spaces and parentheses, so the fields start after the last one.
 func parseStat(stat []byte) (int, uint64, error) {
-	end := bytes.LastIndexByte(stat, ')')
-	if end < 0 {
+	_, after, found := bytes.CutLast(stat, []byte(")"))
+	if !found {
 		return 0, 0, errors.New("no command name in its stat line")
 	}
-	fields := bytes.Fields(stat[end+1:])
+	fields := bytes.Fields(after)
 	if len(fields) <= statResident {
 		return 0, 0, errors.New("its stat line ends before the resident size")
 	}

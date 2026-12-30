@@ -179,7 +179,7 @@ func (h *conformanceHarness) startup(ctx context.Context, sections []rpc.ConfigS
 	if err := h.expectOK(ctx, conformanceRSMethodReady); err != nil {
 		return err
 	}
-	go h.serveRequests()
+	go h.serveRequests() //nolint:gosec // G118: harness server goroutine outlives startup ctx and stops when Close closes h.mux
 	if _, err := h.mux.CallRPC(ctx, rpc.MethodRuntimeReady, nil); err != nil {
 		return fmt.Errorf("runtime-ready: %w", err)
 	}

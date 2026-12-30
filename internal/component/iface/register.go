@@ -1571,6 +1571,7 @@ func runEngine(conn net.Conn) int {
 		// primitive for in. It is one operation among the others, ordered
 		// last, and its journal is rolled back the same way theirs is.
 		var j *sdk.Journal
+		//exhaustive:ignore
 		switch input.Operation.Type {
 		case operationConfigureIfaces:
 			j, err = applyPendingConfig(otherOperations{journals: operationJournals, txID: input.TransactionID}, hold)

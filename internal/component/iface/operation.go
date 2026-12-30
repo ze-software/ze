@@ -660,6 +660,7 @@ func verifyIfaceOperation(op *sdk.ConfigOperation) error {
 	if op == nil {
 		return fmt.Errorf("interface operation is required")
 	}
+	//exhaustive:ignore
 	switch op.Type {
 	case operationAddInterface, operationRemoveInterface:
 		if ifaceOperationName(op) == "" {
@@ -696,6 +697,7 @@ func applyIfaceOperation(op *sdk.ConfigOperation, b Backend, creator DeviceCreat
 	}
 	j := sdk.NewJournal()
 	var err error
+	//exhaustive:ignore
 	switch op.Type {
 	case operationAddInterface:
 		name := ifaceOperationName(op)
