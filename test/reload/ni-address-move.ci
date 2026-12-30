@@ -135,7 +135,7 @@ network {
 EOF_CONF1
 
 # Commit 1: removes 192.0.2.1/24 from eth1 while red-peer still binds 192.0.2.1 -> REFUSED.
-tmpfs=refused-del.conf:terminator=EOF_REFUSED
+tmpfs=refused-del.conf:refused=config-network-instance:terminator=EOF_REFUSED
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".

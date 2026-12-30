@@ -367,8 +367,9 @@ reject=stdout:contains=network instances need Linux
 
 cmd=foreground:seq=14:exec=ze config validate -:stdin=block-bgp
 expect=exit:code=1
-expect=stdout:pattern=(?s)line 5: unknown field in bgp: as-notation\b.*\brouter-id\b
-expect=stdout:pattern=(?s)line 5: unknown field in bgp: as-notation\b.*\bpeer\b
+expect=stdout:contains=line 5: unknown field in bgp: as-notation (network instance red bgp as-notation: as-notation runs in the default instance only)
+expect=stdout:contains=as-notation is router-global and runs in the default instance only
+expect=stdout:contains=fix: delete network instance red bgp as-notation
 
 cmd=foreground:seq=15:exec=ze config validate -:stdin=block-ospf
 expect=exit:code=1

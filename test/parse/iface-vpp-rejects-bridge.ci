@@ -1,11 +1,10 @@
-# Test: bridge is rejected under backend vpp
-# VALIDATES: spec-backend-feature-gate AC-1 -- commit-time feature gate
-#            rejects a bridge list entry when the active backend is vpp,
-#            naming the /interface/bridge YANG path and the vpp backend.
-# PREVENTS: vpp receiving an Apply call for bridge creation that it has
-#           never implemented, with an opaque "CreateBridge not supported"
-#           error surfacing long after commit.
-stdin=config:terminator=EOF_CONF
+# Test: plain bridge is accepted under backend vpp, while kernel-only bridge unit features are refused
+# VALIDATES: spec-vrf-vpp-advanced Phase 4 (bridge domains on VPP via ze:backend "kernel vpp")
+#            and spec-backend-feature-gate AC-1 (commit-time ze:backend "kernel" gate refuses
+#            a kernel-only child under /interface/bridge/br0 when the active backend is vpp).
+# PREVENTS: VPP bridge acceptance regressing or a kernel-only child under a VPP bridge
+#           bypassing the commit-time backend feature gate.
+stdin=bridge-valid:terminator=EOF_VALID
 interface {
 	backend vpp;
 	bridge br0 {
@@ -14,10 +13,32 @@ interface {
 		}
 	}
 }
-EOF_CONF
+EOF_VALID
 
-cmd=foreground:seq=1:exec=ze config validate -:stdin=config
+stdin=bridge-dhcp-refused:refused=config-plugin-verify:terminator=EOF_DHCP
+interface {
+	backend vpp;
+	bridge br0 {
+		mac {
+			address 02:00:00:00:00:01;
+		}
+		unit 0 {
+			ipv4 {
+				dhcp {
+					enabled true;
+				}
+			}
+		}
+	}
+}
+EOF_DHCP
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=bridge-valid
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=bridge-dhcp-refused
 expect=exit:code=1
-expect=stdout:contains=/interface/bridge
+expect=stdout:contains=/interface/bridge/br0/unit/0/ipv4/dhcp
 expect=stdout:contains="vpp"
 expect=stdout:contains=kernel

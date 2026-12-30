@@ -313,7 +313,7 @@ bus {
 EOF_VALID
 
 # --- AC-5 refusal: pinning network-instance on a built-in internal endpoint ---
-stdin=refused-internal:refused=config-parse:terminator=EOF_REFUSED_INTERNAL
+stdin=refused-internal:refused=config-plugin-extract:terminator=EOF_REFUSED_INTERNAL
 network {
 	instance red {
 		table 1000;

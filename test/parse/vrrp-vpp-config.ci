@@ -7,9 +7,9 @@
 #           binary compiles `ze-vrrp-conf.yang` without `ze:backend "kernel"`
 #           on `container vrrp`, inherits parent `veth`/`bridge` gates through
 #           `walkBackendNode`, and dispatches into `vrrpvpp.Verify`.
-# VALIDATES: spec-vrrp-7 AC-1, AC-2 -- valid VPP ethernet/dummy/VLAN IPv4
+# VALIDATES: spec-vrrp-7 AC-1, AC-2 -- valid VPP ethernet/dummy/VLAN/bridge IPv4
 #            (checksum rfc5798-compatible) and IPv6 VRRPv3 with track interface
-#            validate cleanly, while veth, bridge, version 2, defaulted IPv4
+#            validate cleanly, while veth, version 2, defaulted IPv4
 #            checksum rfc9568, and preempt-delay-seconds > 0 are refused.
 #            (VPP bond carries `ze:os "linux"` and is covered in the Linux-only
 #            companion `vrrp-vpp-bond-config.ci`.)
@@ -133,15 +133,15 @@ expect=exit:code=1
 expect=stdout:contains=veth
 expect=stdout:contains=kernel
 
-# --- seq=4: VPP bridge carrying vrrp refused by parent ze:backend "kernel" ---
-stdin=vpp-bridge-refused:terminator=EOF_BRIDGE_REFUSED
+# --- seq=4: VPP bridge carrying VRRPv3 accepted (bridge is ze:backend "kernel vpp") ---
+stdin=vpp-bridge-valid:terminator=EOF_BRIDGE_VALID
 interface {
     backend vpp;
     bridge br0 {
         unit 0 {
             ipv4 {
                 vrrp {
-                    group bad-bridge {
+                    group br4 {
                         vrid 31;
                         checksum rfc5798-compatible;
                         virtual-address [ 192.0.2.31 ];
@@ -151,12 +151,11 @@ interface {
         }
     }
 }
-EOF_BRIDGE_REFUSED
+EOF_BRIDGE_VALID
 
-cmd=foreground:seq=4:exec=ze config validate -:stdin=vpp-bridge-refused:exit=1
-expect=exit:code=1
-expect=stdout:contains=bridge
-expect=stdout:contains=kernel
+cmd=foreground:seq=4:exec=ze config validate -:stdin=vpp-bridge-valid:exit=0
+expect=exit:code=0
+expect=stdout:contains=configuration valid
 
 # --- seq=5: VPP ethernet IPv4 VRRP version 2 refused -------------------------
 stdin=vpp-v2-refused:terminator=EOF_V2_REFUSED

@@ -1,8 +1,8 @@
 # Test: omitted backend selectors default to kernel and accept kernel-only features.
 # Question: do `interface`, `firewall`, and `traffic control` blocks without a
 #           `backend` leaf resolve to `kernel` and validate `ze:backend "kernel"`
-#           features (`bridge`, `connection-mark`, TBF `rate`), while changing
-#           only `interface backend` to `vpp` refuses naming the `bridge` node?
+#           features (`veth`, `connection-mark`, TBF `rate`), while changing
+#           only `interface backend` to `vpp` refuses naming the `veth` node?
 #           A unit test cannot prove all three live YANG modules default to
 #           `kernel` and match every `ze:backend "kernel"` annotation in
 #           `ze config validate`.
@@ -13,10 +13,8 @@
 #           configs that omit explicit `backend` leaves.
 stdin=defaults:terminator=EOF_DEFAULTS
 interface {
-	bridge br0 {
-		mac {
-			address 02:00:00:00:00:01;
-		}
+	veth v0 {
+		peer v0-peer;
 	}
 }
 firewall {
@@ -50,13 +48,11 @@ traffic {
 }
 EOF_DEFAULTS
 
-stdin=vpp-bridge:terminator=EOF_VPP_BRIDGE
+stdin=vpp-veth:terminator=EOF_VPP_VETH
 interface {
 	backend vpp;
-	bridge br0 {
-		mac {
-			address 02:00:00:00:00:01;
-		}
+	veth v0 {
+		peer v0-peer;
 	}
 }
 firewall {
@@ -88,14 +84,14 @@ traffic {
 		}
 	}
 }
-EOF_VPP_BRIDGE
+EOF_VPP_VETH
 
 cmd=foreground:seq=1:exec=ze config validate -:stdin=defaults
 expect=exit:code=0
 expect=stdout:contains=configuration valid
 
-cmd=foreground:seq=2:exec=ze config validate -:stdin=vpp-bridge
+cmd=foreground:seq=2:exec=ze config validate -:stdin=vpp-veth
 expect=exit:code=1
-expect=stdout:contains=/interface/bridge/br0
+expect=stdout:contains=/interface/veth/v0
 expect=stdout:contains="vpp"
 expect=stdout:contains=kernel

@@ -77,7 +77,7 @@ EOF_DESTINATION
 cmd=foreground:seq=1:exec=ze config validate -:stdin=source
 expect=exit:code=1
 expect=stdout:contains=network instance red redistribute destination bgp import as112: the source as112 has no route in the table of a network instance
-expect=stdout:contains=fix: delete network instance red redistribute destination bgp import as112
+expect=stdout:contains=fix: delete network instance red redistribute destination bgp
 expect=stdout:contains=network instance red redistribute destination bgp: bgp does not run in network instance red
 expect=stdout:pattern=(?s)the source as112 has no route.*bgp does not run in network instance red
 
