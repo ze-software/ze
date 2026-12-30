@@ -13,6 +13,7 @@
 package flowexport
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -84,14 +85,20 @@ func TestRFC7011TemplateRefreshConfigurable(t *testing.T) {
 // TestRFC7011TemplateRefreshRangeRejected verifies an out-of-range
 // template-refresh is rejected on the config surface.
 func TestRFC7011TemplateRefreshRangeRejected(t *testing.T) {
-	// RFC requirement: RFC7011-8-2 negative -- an out-of-range template-refresh (0 or 86401) is rejected by Validate (config.go:372-374), so a garbage interval cannot reach the exporter
+	// RFC requirement: RFC7011-8-2 negative -- a template-refresh outside 1 to 86400 (0 or 86401) is refused by Validate, and the refusal names that value alone
 	for _, refresh := range []int{0, 86401} {
 		cfg := &Config{Collectors: []CollectorConfig{{
 			Name: "c1", Address: "10.0.0.1", Port: 4739, Protocol: "ipfix",
-			PollingInterval: 20, TemplateRefresh: refresh,
+			PollingInterval: 20, TemplateRefresh: refresh, MaxDatagramSize: DatagramSizeDefault,
 		}}}
-		if err := cfg.Validate(); err == nil {
+		err := cfg.Validate()
+		if err == nil {
 			t.Errorf("template-refresh %d: Validate accepted an out-of-range value", refresh)
+			continue
+		}
+		// The interval is the one bad value, so it must be the one cause named.
+		if want := fmt.Sprintf("collector \"c1\": template-refresh %d out of range 1-86400", refresh); err.Error() != want {
+			t.Errorf("template-refresh %d: Validate refused with %q, want %q", refresh, err, want)
 		}
 	}
 }

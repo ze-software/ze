@@ -36,11 +36,11 @@
     "rid": "RFC7011-8-2",
     "polarity": "negative",
     "unit": "internal/plugins/flowexport/rfc7011_test.go::TestRFC7011TemplateRefreshRangeRejected",
-    "unit-sha": "4bc6eb952b5941e0",
-    "claim-sha": "742a6858b12ea6a9",
-    "route": "revert",
-    "producer": "internal/plugins/flowexport/config.go::Validate",
-    "producer-sha": "5681502e5edf38f7",
-    "break": "body of Validate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "unit-sha": "a774656abd7189d6",
+    "claim-sha": "c3f711beafd89b43",
+    "route": "mutant",
+    "producer": "internal/plugins/flowexport/config.go::CollectorConfig.validate",
+    "producer-sha": "82bef2f8271716a3",
+    "break": "line 399: \"if c.TemplateRefresh \u003c 1 || c.TemplateRefresh \u003e 86400 {\" -\u003e \"if (c.TemplateRefresh \u003c 1 || c.TemplateRefresh \u003e 86400) \u0026\u0026 false {\""
   }
 ]
