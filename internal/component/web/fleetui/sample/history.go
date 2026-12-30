@@ -172,7 +172,7 @@ func figure(row *deviceRow, metric fleetui.Metric, offset time.Duration) (float6
 		return 0.62 * trafficFigure(row, offset, noise), true
 	case fleetui.MetricPeersEstablished:
 		return float64(peersEstablishedAt(row, offset)), true
-	case fleetui.MetricDevicesConnected, fleetui.MetricUnspecified:
+	case fleetui.MetricDevicesReporting, fleetui.MetricUnspecified:
 		return 0, false
 	}
 
@@ -375,9 +375,18 @@ func seriesRefused(metric fleetui.Metric, scope string) error {
 		"open /fleet/")
 }
 
-// deviceSeries answers the samples of one metric of one device inside span.
+// clampChartBudget bounds the bucket budget requested from the sample source.
+func clampChartBudget(maxPoints int) int {
+	if maxPoints <= 0 {
+		return 300
+	}
+
+	return min(maxPoints, fleetui.ReduceBudgetMax)
+}
+
+// deviceSeries answers the reduced buckets of one metric of one device inside span.
 func deviceSeries(
-	snap *snapshot, device string, metric fleetui.Metric, span fleetui.TimeSpan,
+	snap *snapshot, device string, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int,
 ) (fleetui.Series, error) {
 	row, err := findRow(device)
 	if err != nil {
@@ -401,65 +410,169 @@ func deviceSeries(
 		value, _ := figure(row, metric, offset)
 		points = append(points, fleetui.Point{At: snap.start.Add(offset), Value: value})
 	}
+	if len(points) == 0 {
+		return fleetui.Series{Metric: metric, Interval: grid.interval}, nil
+	}
 
-	return fleetui.Series{Metric: metric, Interval: grid.interval, Points: points}, nil
+	buckets, err := fleetui.Reduce(points, span, grid.interval, clampChartBudget(maxPoints))
+	if err != nil {
+		return fleetui.Series{}, err
+	}
+
+	return fleetui.Series{Metric: metric, Interval: grid.interval, Buckets: buckets}, nil
 }
 
-// estateSeries answers one metric summed over the named devices inside span.
-// The connected devices metric counts the devices that reported.
-func estateSeries(
-	snap *snapshot, devices []string, metric fleetui.Metric, span fleetui.TimeSpan,
+// matchingSetRows answers the sample devices selected by set.
+func matchingSetRows(set fleetui.DeviceSet) []*deviceRow {
+	rows := make([]*deviceRow, 0, len(deviceRows))
+	for at := range deviceRows {
+		row := &deviceRows[at]
+		if !rowMatchesSet(row, set) {
+			continue
+		}
+		rows = append(rows, row)
+	}
+
+	return rows
+}
+
+func rowMatchesSet(row *deviceRow, set fleetui.DeviceSet) bool {
+	if set.Version != "" && releaseTable[row.release].version != set.Version {
+		return false
+	}
+	if len(set.Labels) == 0 && len(set.LabelsAbsent) == 0 {
+		return true
+	}
+	labels := labelsOf(row)
+	for _, want := range set.Labels {
+		if !slices.Contains(labels, want) {
+			return false
+		}
+	}
+	for _, absent := range set.LabelsAbsent {
+		if slices.ContainsFunc(labels, func(label fleetui.Label) bool { return label.Key == absent }) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// setSeries answers one metric reduced over set inside span, counting for each
+// period how many devices reported for the whole period, for a part of it, and
+// not at all.
+func setSeries(
+	snap *snapshot, set fleetui.DeviceSet, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int,
 ) (fleetui.Series, error) {
 	if metric == fleetui.MetricUnspecified {
 		return fleetui.Series{}, seriesRefused(metric, "the estate")
 	}
 
-	rows := make([]*deviceRow, 0, len(devices))
-	for _, name := range devices {
-		row, err := findRow(name)
+	rows := matchingSetRows(set)
+	grid := gridFor(snap, span)
+	budget := clampChartBudget(maxPoints)
+	buckets, err := fleetui.Reduce(nil, span, grid.interval, budget)
+	if err != nil {
+		return fleetui.Series{}, err
+	}
+	if len(rows) == 0 {
+		return fleetui.Series{Metric: metric, Interval: grid.interval}, nil
+	}
+
+	var raw []fleetui.Point
+	if metric != fleetui.MetricDevicesReporting {
+		raw = make([]fleetui.Point, 0, historyPointsMax)
+	}
+	slotEnd := min(grid.end, grid.first+time.Duration(historyPointsMax)*grid.interval)
+
+	for bucketIdx := range buckets {
+		bucket := &buckets[bucketIdx]
+		fromOffset := bucket.At.Sub(snap.start)
+		toOffset := bucket.End.Sub(snap.start)
+		firstSlot := max(grid.first, ceilTo(fromOffset, grid.interval))
+		endSlot := min(slotEnd, toOffset)
+
+		slotsInBucket := 0
+		rowHits := make([]int, len(rows))
+		slotReporting := make([]int, 0, 8)
+
+		for offset := firstSlot; offset < endSlot; offset += grid.interval {
+			slotsInBucket++
+			reporting := 0
+			total := 0.0
+			for rowIdx, row := range rows {
+				if !reported(row, snap, offset) {
+					continue
+				}
+				reporting++
+				rowHits[rowIdx]++
+				if metric != fleetui.MetricDevicesReporting {
+					value, _ := figure(row, metric, offset)
+					total += value
+				}
+			}
+			if reporting > 0 {
+				slotReporting = append(slotReporting, reporting)
+				if metric != fleetui.MetricDevicesReporting {
+					raw = append(raw, fleetui.Point{At: snap.start.Add(offset), Value: total})
+				}
+			}
+		}
+
+		whole, part, missing := 0, 0, 0
+		for _, hits := range rowHits {
+			switch {
+			case hits == 0:
+				missing++
+			case slotsInBucket <= 1 || hits >= slotsInBucket-1:
+				whole++
+			default:
+				part++
+			}
+		}
+		contributors := whole + part
+		bucket.Whole, bucket.Part, bucket.Missing = whole, part, missing
+
+		if contributors == 0 {
+			continue
+		}
+		if metric == fleetui.MetricDevicesReporting {
+			bucket.HasAverage = true
+			bucket.Average = float64(contributors)
+			bucket.HasMaximum = false
+			continue
+		}
+
+		allPresentInEveryActiveSlot := true
+		for _, r := range slotReporting {
+			if r != contributors {
+				allPresentInEveryActiveSlot = false
+				break
+			}
+		}
+		bucket.HasMaximum = allPresentInEveryActiveSlot
+	}
+
+	if metric != fleetui.MetricDevicesReporting {
+		reduced, err := fleetui.Reduce(raw, span, grid.interval, budget)
 		if err != nil {
 			return fleetui.Series{}, err
 		}
-		rows = append(rows, row)
+		for index := range min(len(buckets), len(reduced)) {
+			if reduced[index].Gap() {
+				continue
+			}
+			buckets[index].Samples = reduced[index].Samples
+			buckets[index].HasAverage = reduced[index].HasAverage
+			buckets[index].Average = reduced[index].Average
+			buckets[index].Maximum = reduced[index].Maximum
+			if !buckets[index].HasMaximum {
+				buckets[index].Maximum = 0
+			}
+		}
 	}
 
-	grid := gridFor(snap, span)
-	points := make([]fleetui.Point, 0, historyPointsMax)
-
-	for offset := grid.first; offset < grid.end; offset += grid.interval {
-		if len(points) == historyPointsMax {
-			break
-		}
-
-		total, reporting := estateFigure(rows, snap, metric, offset)
-		if metric == fleetui.MetricDevicesConnected {
-			total = float64(reporting)
-		} else if reporting == 0 {
-			continue
-		}
-
-		points = append(points, fleetui.Point{At: snap.start.Add(offset), Value: total})
-	}
-
-	return fleetui.Series{Metric: metric, Interval: grid.interval, Points: points}, nil
-}
-
-// estateFigure answers the sum of metric over the rows that reported at
-// offset, and how many did.
-func estateFigure(
-	rows []*deviceRow, snap *snapshot, metric fleetui.Metric, offset time.Duration,
-) (total float64, reporting int) {
-	for _, row := range rows {
-		if !reported(row, snap, offset) {
-			continue
-		}
-		reporting++
-
-		value, _ := figure(row, metric, offset)
-		total += value
-	}
-
-	return total, reporting
+	return fleetui.Series{Metric: metric, Interval: grid.interval, Buckets: buckets}, nil
 }
 
 // historyUsage answers how much the history of the sample estate would hold.

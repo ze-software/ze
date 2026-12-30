@@ -662,7 +662,7 @@ func latestFigure(latest *LatestSample, metric Metric) (Fact[float64], bool) {
 		return factOf(latest.TrafficOutBps, rateFigure), true
 	case MetricPeersEstablished:
 		return factOf(latest.PeersEstablished, countFigure), true
-	case MetricUnspecified, MetricDevicesConnected:
+	case MetricUnspecified, MetricDevicesReporting:
 		return Fact[float64]{}, false
 	}
 
@@ -713,17 +713,28 @@ var ErrReduceRefused = errors.New("the series cannot be reduced")
 type Bucket struct {
 	// At is the start of the period.
 	At time.Time
-	// Samples counts the samples of the period. Average and Maximum mean
-	// nothing while it is zero: see Gap.
+	// End is the end of the period.
+	End time.Time
+	// Samples counts the samples of the period when reduced from raw points.
 	Samples int
-	Average float64
-	Maximum float64
+	// HasAverage reports whether Average holds a value. While false, the period
+	// is a gap (Gap()).
+	HasAverage bool
+	Average    float64
+	// HasMaximum reports whether Maximum holds a value.
+	HasMaximum bool
+	Maximum    float64
+	// Whole, Part, and Missing count the devices of a set period: those that
+	// reported for the whole period, for a part of it, and not at all.
+	Whole   int
+	Part    int
+	Missing int
 }
 
 // Gap reports whether the period holds no sample. A chart draws nothing
 // there and never joins the points on either side.
 func (bucket Bucket) Gap() bool {
-	return bucket.Samples == 0
+	return !bucket.HasAverage
 }
 
 // Reduce fits the points of a series to a chart at most budget points wide.
@@ -761,7 +772,13 @@ func Reduce(points []Point, span TimeSpan, interval time.Duration, budget int) (
 	buckets := make([]Bucket, count)
 	sums := make([]float64, count)
 	for index := range buckets {
-		buckets[index].At = span.From.Add(time.Duration(index) * width)
+		start := span.From.Add(time.Duration(index) * width)
+		end := start.Add(width)
+		if end.After(span.To) {
+			end = span.To
+		}
+		buckets[index].At = start
+		buckets[index].End = end
 	}
 
 	for _, point := range points {
@@ -774,7 +791,7 @@ func Reduce(points []Point, span TimeSpan, interval time.Duration, budget int) (
 
 		slot := int(point.At.Sub(span.From) / width)
 		bucket := &buckets[slot]
-		if bucket.Gap() {
+		if bucket.Samples == 0 {
 			bucket.Maximum = point.Value
 		}
 		bucket.Maximum = max(bucket.Maximum, point.Value)
@@ -783,8 +800,10 @@ func Reduce(points []Point, span TimeSpan, interval time.Duration, budget int) (
 	}
 
 	for index := range buckets {
-		if !buckets[index].Gap() {
+		if buckets[index].Samples > 0 {
+			buckets[index].HasAverage = true
 			buckets[index].Average = sums[index] / float64(buckets[index].Samples)
+			buckets[index].HasMaximum = true
 		}
 	}
 

@@ -612,18 +612,18 @@ func (part *walkPart) AssignmentOf(ctx context.Context, name string) (fleetui.As
 }
 
 func (part *walkPart) DeviceSeries(
-	ctx context.Context, device string, metric fleetui.Metric, span fleetui.TimeSpan,
+	ctx context.Context, device string, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int,
 ) (fleetui.Series, error) {
 	return walkAnswerOf(ctx, part, "DeviceSeries", func() (fleetui.Series, error) {
-		return part.whole.DeviceSeries(ctx, device, metric, span)
+		return part.whole.DeviceSeries(ctx, device, metric, span, maxPoints)
 	})
 }
 
-func (part *walkPart) EstateSeries(
-	ctx context.Context, devices []string, metric fleetui.Metric, span fleetui.TimeSpan,
+func (part *walkPart) SetSeries(
+	ctx context.Context, set fleetui.DeviceSet, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int,
 ) (fleetui.Series, error) {
-	return walkAnswerOf(ctx, part, "EstateSeries", func() (fleetui.Series, error) {
-		return part.whole.EstateSeries(ctx, devices, metric, span)
+	return walkAnswerOf(ctx, part, "SetSeries", func() (fleetui.Series, error) {
+		return part.whole.SetSeries(ctx, set, metric, span, maxPoints)
 	})
 }
 

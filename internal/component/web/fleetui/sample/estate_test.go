@@ -817,42 +817,44 @@ func TestSampleHistoryIsTheSameAtEveryStart(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	series, err := first.DeviceSeries(ctx, deviceEdgePar02, fleetui.MetricTrafficIn, week(testStart))
+	series, err := first.DeviceSeries(ctx, deviceEdgePar02, fleetui.MetricTrafficIn, week(testStart), fleetui.SeriesBucketsMax)
 	require.NoError(t, err)
-	again, err := second.DeviceSeries(ctx, deviceEdgePar02, fleetui.MetricTrafficIn, week(later))
+	again, err := second.DeviceSeries(ctx, deviceEdgePar02, fleetui.MetricTrafficIn, week(later), fleetui.SeriesBucketsMax)
 	require.NoError(t, err)
 
-	require.NotEmpty(t, series.Points)
-	require.LessOrEqual(t, len(series.Points), historyPointsMax)
-	require.Len(t, again.Points, len(series.Points))
+	require.NotEmpty(t, series.Buckets)
+	require.LessOrEqual(t, len(series.Buckets), fleetui.SeriesBucketsMax)
+	require.Len(t, again.Buckets, len(series.Buckets))
 
 	gaps := 0
-	highest := series.Points[0]
-	for at := range series.Points {
-		point := series.Points[at]
-		assert.InDelta(t, point.Value, again.Points[at].Value, 0, "the same value at every start")
-		assert.Equal(t, point.At.Sub(testStart), again.Points[at].At.Sub(later))
-
-		if point.Value > highest.Value {
-			highest = point
-		}
-		if at == 0 {
+	var highest fleetui.Bucket
+	hasSample := false
+	for at := range series.Buckets {
+		bucket := series.Buckets[at]
+		assert.Equal(t, bucket.Gap(), again.Buckets[at].Gap())
+		assert.Equal(t, bucket.At.Sub(testStart), again.Buckets[at].At.Sub(later))
+		if bucket.Gap() {
+			gaps++
 			continue
 		}
-
-		step := point.At.Sub(series.Points[at-1].At)
-		require.Positive(t, step, "in time order")
-		if step > series.Interval {
-			gaps++
+		assert.InDelta(t, bucket.Average, again.Buckets[at].Average, 0, "the same value at every start")
+		if !hasSample || bucket.Average > highest.Average {
+			highest = bucket
+			hasSample = true
 		}
 	}
 
-	assert.Equal(t, 1, gaps, "one gap, where the device was offline")
+	require.True(t, hasSample)
+	assert.Positive(t, gaps, "gap buckets where the device was offline")
 	assert.LessOrEqual(t, (testStart.Sub(highest.At) - spikeAge).Abs(), time.Hour, "the highest traffic is the spike")
 
-	connected, err := first.EstateSeries(ctx, []string{deviceEdgePar02, deviceCoreLon01},
-		fleetui.MetricDevicesConnected, week(testStart))
+	reporting, err := first.SetSeries(ctx, fleetui.DeviceSet{Labels: []fleetui.Label{{Key: labelRole, Value: "route-server"}}},
+		fleetui.MetricDevicesReporting, week(testStart), fleetui.SeriesBucketsMax)
 	require.NoError(t, err)
-	require.NotEmpty(t, connected.Points)
-	assert.InDelta(t, 2, connected.Points[len(connected.Points)-1].Value, 0, "both devices report now")
+	require.NotEmpty(t, reporting.Buckets)
+	last := reporting.Buckets[len(reporting.Buckets)-1]
+	assert.InDelta(t, 4, last.Average, 0, "all four route servers report now")
+	assert.False(t, last.HasMaximum, "devices-reporting carries no maximum")
+	assert.Equal(t, 4, last.Whole)
+	assert.Equal(t, 0, last.Missing)
 }

@@ -98,12 +98,12 @@ func TestSampleAnswersEveryQuestion(t *testing.T) {
 			return len(filters) > 0, err
 		}},
 		{"DeviceSeries", func() (bool, error) {
-			series, err := source.DeviceSeries(ctx, device, fleetui.MetricCPU, week)
-			return len(series.Points) > 0, err
+			series, err := source.DeviceSeries(ctx, device, fleetui.MetricCPU, week, fleetui.SeriesBucketsMax)
+			return len(series.Buckets) > 0, err
 		}},
-		{"EstateSeries", func() (bool, error) {
-			series, err := source.EstateSeries(ctx, []string{device, deviceCoreLon01}, fleetui.MetricTrafficIn, week)
-			return len(series.Points) > 0, err
+		{"SetSeries", func() (bool, error) {
+			series, err := source.SetSeries(ctx, fleetui.DeviceSet{Labels: []fleetui.Label{{Key: labelSite, Value: "lon"}}}, fleetui.MetricTrafficIn, week, fleetui.SeriesBucketsMax)
+			return len(series.Buckets) > 0, err
 		}},
 		{"HistoryUsage", func() (bool, error) {
 			usage, err := source.HistoryUsage(ctx)

@@ -11,29 +11,39 @@ import (
 
 // The bounds of the history answers.
 const (
-	// SeriesPointsMax bounds the points of one series: a week of samples
-	// taken every thirty seconds.
-	SeriesPointsMax = 20160
+	// SeriesBucketsMax bounds the buckets of one reduced series: about the
+	// width in pixels of the widest chart card.
+	SeriesBucketsMax = dashboardChartBudget
 	// HistoryDevicesMax bounds the devices the history usage answer names.
 	HistoryDevicesMax = 10
 )
 
+// DeviceSet is the subset of devices a set history query selects on the hub:
+// devices carrying every label in Labels, lacking every label key in
+// LabelsAbsent, and running Version when non-empty. The zero value selects the
+// estate. It never holds device names.
+type DeviceSet struct {
+	Labels       []Label
+	LabelsAbsent []string
+	Version      string
+}
+
 // HistoryPart answers from the hub's bounded history of what devices report.
 type HistoryPart interface {
-	// DeviceSeries answers the samples of one metric of one device inside
-	// span, in time order, at most SeriesPointsMax. A period the device did
-	// not report in holds no point: the answer has a gap there.
+	// DeviceSeries answers the reduced buckets of one metric of one device
+	// inside span, in time order, at most SeriesBucketsMax (clamped by
+	// maxPoints). A period the device did not report in is a gap bucket.
 	// Asked by: the charts of the device dashboard and the side panel of an
 	// interface row. Answered by: fleet-ui-3.
-	DeviceSeries(ctx context.Context, device string, metric Metric, span TimeSpan) (Series, error)
+	DeviceSeries(ctx context.Context, device string, metric Metric, span TimeSpan, maxPoints int) (Series, error)
 
-	// EstateSeries answers one metric summed over the named devices inside
-	// span, in time order, at most SeriesPointsMax. The hub sums, so the
-	// answer does not grow with the number of devices, which is at most
-	// DevicesMax.
+	// SetSeries answers one metric reduced over set inside span, in time order,
+	// at most SeriesBucketsMax (clamped by maxPoints). The hub selects and
+	// reduces on the server, so neither the request nor the answer grows with
+	// the number of devices.
 	// Asked by: the charts of the estate and group dashboards.
 	// Answered by: fleet-ui-3.
-	EstateSeries(ctx context.Context, devices []string, metric Metric, span TimeSpan) (Series, error)
+	SetSeries(ctx context.Context, set DeviceSet, metric Metric, span TimeSpan, maxPoints int) (Series, error)
 
 	// HistoryUsage answers how much the history holds against its cap.
 	// Asked by: the history administration page. Answered by: fleet-ui-3.
@@ -59,9 +69,9 @@ const (
 	MetricTrafficIn
 	// MetricTrafficOut is the traffic sent, in bits per second.
 	MetricTrafficOut
-	// MetricDevicesConnected is the number of connected devices. It is a
-	// series of the estate, never of one device.
-	MetricDevicesConnected
+	// MetricDevicesReporting is the number of devices that reported in each
+	// period. It is a series of a set, never of one device.
+	MetricDevicesReporting
 	// MetricPeersEstablished is the number of established BGP peers.
 	MetricPeersEstablished
 )
@@ -69,11 +79,11 @@ const (
 var (
 	metricKeys = []string{
 		enumKeyUnspecified, "cpu", "memory", "storage", "load",
-		"traffic-in", "traffic-out", "devices-connected", "peers-established",
+		"traffic-in", "traffic-out", "devices-reporting", "peers-established",
 	}
 	metricWords = []string{
 		enumWordUnspecified, devicesWordCPU, "Memory", "Storage", "Load",
-		"Traffic in", "Traffic out", "Devices connected", "Peers established",
+		"Traffic in", "Traffic out", "Devices reporting", "Peers established",
 	}
 	metricUnits = []string{
 		"", "%", "%", "%", "", metricUnitRate, metricUnitRate, "devices", "peers",
@@ -113,13 +123,13 @@ type Point struct {
 	Value float64
 }
 
-// Series is the samples of one metric over a period.
+// Series is the reduced buckets of one metric over a period.
 type Series struct {
 	Metric Metric
 	// Interval is the time between two samples when none is missing. Two
 	// points further apart than that are separated by a gap.
 	Interval time.Duration
-	Points   []Point
+	Buckets  []Bucket
 }
 
 // HistoryUsage is how much the hub's history holds.

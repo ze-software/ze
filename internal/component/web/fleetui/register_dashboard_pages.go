@@ -36,7 +36,7 @@ const (
 	titleAlarms        = "Alarms"
 	titleAttention     = "Needs attention"
 	titleBusiest       = "Busiest devices"
-	titleConnected     = "Devices connected"
+	titleReporting     = "Devices reporting"
 )
 
 func init() {
@@ -65,7 +65,7 @@ func registerEstateCards() {
 		{Name: cardRollouts, Title: rolloutsTitle, Span: 4, Build: dashboardRolloutsCard},
 		{Name: cardChanges, Title: "Recent changes", Span: 4, Build: dashboardChangesCard},
 		{Name: cardBusiest, Title: titleBusiest, Span: 4, Build: dashboardBusiestCard},
-		{Name: cardChartPrefix + chartDevicesConnected, Title: titleConnected, Span: 6, Build: dashboardChartCard(chartDevicesConnected)},
+		{Name: cardChartPrefix + chartDevicesReporting, Title: titleReporting, Span: 6, Build: dashboardChartCard(chartDevicesReporting)},
 		{Name: cardChartPrefix + chartTraffic, Title: "Traffic, estate total", Span: 6, Build: dashboardChartCard(chartTraffic)},
 	} {
 		mustRegisterDashboardCard(ObjectEstate, card)
@@ -84,7 +84,7 @@ func registerGroupCards() {
 		{Name: cardAlarms, Title: titleAlarms, Span: 8, Build: dashboardAlarmsCard},
 		{Name: cardAttention, Title: titleAttention, Span: 4, Build: dashboardAttentionCard},
 		{Name: cardBusiest, Title: titleBusiest, Span: 4, Build: dashboardBusiestCard},
-		{Name: cardChartPrefix + chartDevicesConnected, Title: titleConnected, Span: 6, Build: dashboardChartCard(chartDevicesConnected)},
+		{Name: cardChartPrefix + chartDevicesReporting, Title: titleReporting, Span: 6, Build: dashboardChartCard(chartDevicesReporting)},
 		{Name: cardChartPrefix + chartTraffic, Title: "Traffic, group total", Span: 6, Build: dashboardChartCard(chartTraffic)},
 	} {
 		mustRegisterDashboardCard(ObjectGroup, card)

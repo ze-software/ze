@@ -322,18 +322,18 @@ func (*estate) AssignmentOf(_ context.Context, name string) (fleetui.Assignment,
 	return factOfDevice(name, assignmentOf), nil
 }
 
-// DeviceSeries answers the generated history of one metric of one device.
+// DeviceSeries answers the generated reduced history of one metric of one device.
 func (source *estate) DeviceSeries(
-	_ context.Context, device string, metric fleetui.Metric, span fleetui.TimeSpan,
+	_ context.Context, device string, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int,
 ) (fleetui.Series, error) {
-	return deviceSeries(source.snapshot(), device, metric, span)
+	return deviceSeries(source.snapshot(), device, metric, span, maxPoints)
 }
 
-// EstateSeries answers the generated history of one metric over devices.
-func (source *estate) EstateSeries(
-	_ context.Context, devices []string, metric fleetui.Metric, span fleetui.TimeSpan,
+// SetSeries answers the generated reduced history of one metric over a set of devices.
+func (source *estate) SetSeries(
+	_ context.Context, set fleetui.DeviceSet, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int,
 ) (fleetui.Series, error) {
-	return estateSeries(source.snapshot(), devices, metric, span)
+	return setSeries(source.snapshot(), set, metric, span, maxPoints)
 }
 
 // HistoryUsage answers how much the sample history would hold.

@@ -517,10 +517,10 @@ func TestBusiest(t *testing.T) {
 // takes.
 // PREVENTS: a ranking of zeros shown as a ranking.
 func TestBusiestRefusesAMetricNoSampleHolds(t *testing.T) {
-	_, err := Busiest(testViews(), MetricDevicesConnected, 5)
+	_, err := Busiest(testViews(), MetricDevicesReporting, 5)
 
 	refusal := requireRefusalOf(t, err, ErrRankRefused)
-	assert.Contains(t, refusal.Problem(), `"devices-connected"`)
+	assert.Contains(t, refusal.Problem(), `"devices-reporting"`)
 	assert.Equal(t, "rank by one of: cpu, memory, storage, load, traffic-in, traffic-out, peers-established", refusal.Fix())
 }
 
@@ -538,7 +538,7 @@ func TestRankRefusalStillNamesEveryMetric(t *testing.T) {
 	views := DeriveDevices([]Device{device}, Given([]Alarm{}), Given([]Task{}), testNow)
 
 	for _, scope := range [][]DeviceView{views, nil} {
-		for _, metric := range []Metric{MetricUnspecified, MetricDevicesConnected} {
+		for _, metric := range []Metric{MetricUnspecified, MetricDevicesReporting} {
 			_, err := Busiest(scope, metric, 5)
 
 			refusal := requireRefusalOf(t, err, ErrRankRefused)
@@ -633,10 +633,10 @@ func TestReduceKeepsAverageAndMaximum(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []Bucket{
-		{At: start, Samples: 3, Average: 2, Maximum: 3},
-		{At: start.Add(3 * time.Minute), Samples: 3, Average: 40, Maximum: 90},
-		{At: start.Add(6 * time.Minute), Samples: 3, Average: 5, Maximum: 5},
-		{At: start.Add(9 * time.Minute), Samples: 3, Average: 1, Maximum: 3},
+		{At: start, End: start.Add(3 * time.Minute), Samples: 3, HasAverage: true, Average: 2, HasMaximum: true, Maximum: 3},
+		{At: start.Add(3 * time.Minute), End: start.Add(6 * time.Minute), Samples: 3, HasAverage: true, Average: 40, HasMaximum: true, Maximum: 90},
+		{At: start.Add(6 * time.Minute), End: start.Add(9 * time.Minute), Samples: 3, HasAverage: true, Average: 5, HasMaximum: true, Maximum: 5},
+		{At: start.Add(9 * time.Minute), End: testNow, Samples: 3, HasAverage: true, Average: 1, HasMaximum: true, Maximum: 3},
 	}, buckets)
 }
 

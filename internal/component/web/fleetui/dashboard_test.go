@@ -71,17 +71,37 @@ func (source *dashboardTestSource) Divergence(_ context.Context, device string) 
 	return Divergence{Device: device, Changes: Given(3), EditedAt: testNow.Add(-time.Hour)}, nil
 }
 
-func (source *dashboardTestSource) EstateSeries(_ context.Context, _ []string, metric Metric, span TimeSpan) (Series, error) {
-	return Series{Metric: metric, Interval: dashboardTestInterval, Points: dashboardTestPoints(span, 10)}, nil
+func (source *dashboardTestSource) SetSeries(_ context.Context, _ DeviceSet, metric Metric, span TimeSpan, maxPoints int) (Series, error) {
+	buckets, err := Reduce(dashboardTestPoints(span, 10), span, dashboardTestInterval, min(max(maxPoints, 1), ReduceBudgetMax))
+	if err != nil {
+		return Series{}, err
+	}
+	for index := range buckets {
+		if buckets[index].Gap() {
+			buckets[index].Missing = 7
+		} else {
+			buckets[index].Whole = 7
+		}
+		if metric == MetricDevicesReporting {
+			buckets[index].HasMaximum = false
+			buckets[index].Maximum = 0
+		}
+	}
+
+	return Series{Metric: metric, Interval: dashboardTestInterval, Buckets: buckets}, nil
 }
 
 // DeviceSeries answers no sample for the device that never reported one.
-func (source *dashboardTestSource) DeviceSeries(_ context.Context, device string, metric Metric, span TimeSpan) (Series, error) {
+func (source *dashboardTestSource) DeviceSeries(_ context.Context, device string, metric Metric, span TimeSpan, maxPoints int) (Series, error) {
 	if device == cpe0200 {
-		return Series{Metric: metric, Interval: dashboardTestInterval, Points: []Point{}}, nil
+		return Series{Metric: metric, Interval: dashboardTestInterval}, nil
+	}
+	buckets, err := Reduce(dashboardTestPoints(span, 20), span, dashboardTestInterval, min(max(maxPoints, 1), ReduceBudgetMax))
+	if err != nil {
+		return Series{}, err
 	}
 
-	return Series{Metric: metric, Interval: dashboardTestInterval, Points: dashboardTestPoints(span, 20)}, nil
+	return Series{Metric: metric, Interval: dashboardTestInterval, Buckets: buckets}, nil
 }
 
 // dashboardTestPoints answers one sample every interval over the last week,
@@ -485,7 +505,7 @@ func TestDashboardChartHonoursTheRange(t *testing.T) {
 		{"&range=week", 7 * 24 * time.Hour},
 	}
 	for _, each := range cases {
-		_, data := dashboardChartAnswer(t, pathChartEstate+"?item="+chartDevicesConnected+each.query)
+		_, data := dashboardChartAnswer(t, pathChartEstate+"?item="+chartDevicesReporting+each.query)
 		require.NotEmpty(t, data.Timestamps)
 		require.Equal(t, testNow.Add(-each.span).Unix(), data.Timestamps[0], "the range %q", each.query)
 		require.LessOrEqual(t, len(data.Timestamps), dashboardChartBudget)
@@ -565,4 +585,67 @@ func TestDashboardChartRefusalsNameTheirFix(t *testing.T) {
 
 	failed := chartFailed(ErrDeadline)
 	assert.Contains(t, failed.Message, "Fix: ze show doctor")
+}
+
+type bucketSeriesHistory struct {
+	series Series
+}
+
+func (h bucketSeriesHistory) DeviceSeries(_ context.Context, _ string, _ Metric, _ TimeSpan, _ int) (Series, error) {
+	return h.series, nil
+}
+
+func (h bucketSeriesHistory) SetSeries(_ context.Context, _ DeviceSet, _ Metric, _ TimeSpan, _ int) (Series, error) {
+	return h.series, nil
+}
+
+func (h bucketSeriesHistory) HistoryUsage(context.Context) (HistoryUsage, error) {
+	return HistoryUsage{}, nil
+}
+
+// TestDashboardChartAnswersBuckets verifies AC-10/AC-23 bucket mapping.
+//
+// VALIDATES: chartAnswer maps pre-reduced Buckets directly (Ends, nullable
+// Maximum when HasMaximum is false, and Whole/Part/Missing set counts).
+// PREVENTS: chartAnswer re-reducing buckets or fabricating a maximum on a
+// partial set period.
+func TestDashboardChartAnswersBuckets(t *testing.T) {
+	source := newDashboardSource()
+	part := bucketSeriesHistory{
+		series: Series{
+			Metric:   MetricTrafficIn,
+			Interval: 5 * time.Minute,
+			Buckets: []Bucket{
+				{
+					At: testNow.Add(-10 * time.Minute), End: testNow.Add(-5 * time.Minute),
+					HasAverage: true, Average: 300, HasMaximum: true, Maximum: 350,
+					Whole: 3, Part: 0, Missing: 0,
+				},
+				{
+					At: testNow.Add(-5 * time.Minute), End: testNow,
+					HasAverage: true, Average: 250, HasMaximum: false,
+					Whole: 2, Part: 1, Missing: 0,
+				},
+			},
+		},
+	}
+	parts := partsOf(source)
+	parts.HistoryPart = part
+	fragments := http.HandlerFunc((&fleetHandler{source: parts, pages: &registeredPages}).serveFragment)
+	answer := getFleet(t, fragments, pathChartEstate+"?item="+chartTraffic)
+	require.Equal(t, http.StatusOK, answer.Code)
+
+	var data chartData
+	require.NoError(t, json.Unmarshal(answer.Body.Bytes(), &data))
+
+	require.False(t, data.Empty)
+	require.Equal(t, []int64{testNow.Add(-10 * time.Minute).Unix(), testNow.Add(-5 * time.Minute).Unix()}, data.Timestamps)
+	require.Equal(t, []int64{testNow.Add(-5 * time.Minute).Unix(), testNow.Unix()}, data.Ends)
+	require.Len(t, data.Series, 2)
+	require.Equal(t, []int{3, 2}, data.Series[0].Whole)
+	require.Equal(t, []int{0, 1}, data.Series[0].Part)
+	require.Equal(t, []int{0, 0}, data.Series[0].Missing)
+	require.NotNil(t, data.Series[0].Maximum[0])
+	require.InDelta(t, 350, *data.Series[0].Maximum[0], 0)
+	require.Nil(t, data.Series[0].Maximum[1], "partial period has no maximum")
 }

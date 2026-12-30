@@ -30,7 +30,7 @@ const dashboardChartBudget = 300
 
 // The keys of the charts, the item of their fragment address.
 const (
-	chartDevicesConnected = "devices-connected"
+	chartDevicesReporting = "devices-reporting"
 	chartTraffic          = "traffic"
 	chartCPU              = "cpu"
 	chartMemory           = "memory"
@@ -51,7 +51,7 @@ type dashboardChart struct {
 
 // dashboardCharts holds every chart, by key.
 var dashboardCharts = []dashboardChart{
-	{Key: chartDevicesConnected, Metrics: []Metric{MetricDevicesConnected}},
+	{Key: chartDevicesReporting, Metrics: []Metric{MetricDevicesReporting}},
 	{Key: chartTraffic, Metrics: []Metric{MetricTrafficIn, MetricTrafficOut}},
 	{Key: chartCPU, Metrics: []Metric{MetricCPU}},
 	{Key: chartMemory, Metrics: []Metric{MetricMemory}},
@@ -111,6 +111,7 @@ func chartCardView(request *PageRequest, chart dashboardChart, frame CardView) C
 type chartData struct {
 	Unit       string            `json:"unit"`
 	Timestamps []int64           `json:"timestamps"`
+	Ends       []int64           `json:"ends,omitempty"`
 	Series     []chartDataSeries `json:"series"`
 	Empty      bool              `json:"empty"`
 	Message    string            `json:"message,omitempty"`
@@ -124,6 +125,9 @@ type chartDataSeries struct {
 	Name    string     `json:"name"`
 	Average []*float64 `json:"average"`
 	Maximum []*float64 `json:"maximum"`
+	Whole   []int      `json:"whole,omitempty"`
+	Part    []int      `json:"part,omitempty"`
+	Missing []int      `json:"missing,omitempty"`
 }
 
 // The message of a chart with nothing to draw.
@@ -135,9 +139,8 @@ func dashboardChartFragment(ctx context.Context, request *PageRequest, item stri
 	return fragmentJSON(chartAnswer(ctx, request, item)), nil
 }
 
-// chartAnswer answers the data of the chart key names. Every series of one
-// chart is reduced with the same period and the widest interval among them,
-// so their points share the timestamps.
+// chartAnswer answers the data of the chart key names from the reduced
+// buckets returned by the history part.
 func chartAnswer(ctx context.Context, request *PageRequest, key string) chartData {
 	chart, held := lookupChart(key)
 	if !held {
@@ -154,7 +157,7 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 
 	answers := make([]Series, 0, len(chart.Metrics))
 	var interval time.Duration
-	points := 0
+	hasSamples := false
 	for _, metric := range chart.Metrics {
 		answer := chartSeries(ctx, request, &scope, metric, span)
 		series, given := answer.Value()
@@ -163,7 +166,12 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 		}
 		answers = append(answers, series)
 		interval = max(interval, series.Interval)
-		points += len(series.Points)
+		for index := range series.Buckets {
+			if !series.Buckets[index].Gap() {
+				hasSamples = true
+				break
+			}
+		}
 	}
 
 	data := chartData{
@@ -172,7 +180,7 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 		Series:     []chartDataSeries{},
 		Refresh:    int(interval / time.Second),
 	}
-	if points == 0 {
+	if !hasSamples {
 		data.Empty = true
 		data.Message = chartNoSamples
 		data.Expected = chartExpected(now, interval)
@@ -180,53 +188,100 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 		return data
 	}
 
+	hasEnds := len(answers[0].Buckets) > 0 && !answers[0].Buckets[0].End.IsZero()
+	if hasEnds {
+		data.Ends = make([]int64, 0, len(answers[0].Buckets))
+	}
 	for index, series := range answers {
-		buckets, reduceErr := Reduce(series.Points, span, interval, dashboardChartBudget)
-		if reduceErr != nil {
-			return chartFailed(reduceErr)
-		}
 		if index == 0 {
-			for _, bucket := range buckets {
+			for bucketIndex := range series.Buckets {
+				bucket := &series.Buckets[bucketIndex]
 				data.Timestamps = append(data.Timestamps, bucket.At.Unix())
+				if hasEnds {
+					data.Ends = append(data.Ends, bucket.End.Unix())
+				}
 			}
 		}
-		data.Series = append(data.Series, chartLine(chart.Metrics[index], buckets))
+		data.Series = append(data.Series, chartLine(chart.Metrics[index], series.Buckets))
 	}
 
 	return data
 }
 
+// chartDeviceSet turns a group node path into the DeviceSet a set query selects
+// on the hub.
+func chartDeviceSet(levels []GroupLevel) DeviceSet {
+	var set DeviceSet
+	for _, level := range levels {
+		switch level.Key {
+		case fieldVersion:
+			if !level.Missing {
+				set.Version = level.Value
+			}
+		case fieldState, fieldGroup:
+		default:
+			if level.Missing {
+				set.LabelsAbsent = append(set.LabelsAbsent, level.Key)
+			} else {
+				set.Labels = append(set.Labels, Label{Key: level.Key, Value: level.Value})
+			}
+		}
+	}
+
+	return set
+}
+
 // chartSeries asks the history for one metric over the scope: the device's
-// own series on a device's dashboard, the sum over the scope's devices
+// own series on a device's dashboard, the set series over the scope's node
 // otherwise.
 func chartSeries(ctx context.Context, request *PageRequest, scope *dashboardScope, metric Metric, span TimeSpan) Fact[Series] {
 	return partFact(ctx, request.Source.HistoryPart, partHistory, func(part HistoryPart, ctx context.Context) (Series, error) {
 		if scope.device != nil {
-			return part.DeviceSeries(ctx, scope.device.Device.Name, metric, span)
+			return part.DeviceSeries(ctx, scope.device.Device.Name, metric, span, dashboardChartBudget)
 		}
 
-		return part.EstateSeries(ctx, scope.names(), metric, span)
+		return part.SetSeries(ctx, chartDeviceSet(request.Address.Group), metric, span, dashboardChartBudget)
 	})
 }
 
 // chartLine answers one line of a chart from its reduced buckets: the
-// average and the maximum of each period, null where the period is a gap.
+// average and the maximum of each period, null where the period is a gap or
+// has no maximum. Set coverage counts are carried when present.
 func chartLine(metric Metric, buckets []Bucket) chartDataSeries {
 	line := chartDataSeries{
 		Name:    metric.String(),
 		Average: make([]*float64, 0, len(buckets)),
 		Maximum: make([]*float64, 0, len(buckets)),
 	}
+	hasCoverage := false
 	for index := range buckets {
 		bucket := &buckets[index]
+		if bucket.Whole > 0 || bucket.Part > 0 || bucket.Missing > 0 {
+			hasCoverage = true
+		}
 		if bucket.Gap() {
 			line.Average = append(line.Average, nil)
 			line.Maximum = append(line.Maximum, nil)
 			continue
 		}
-		average, maximum := bucket.Average, bucket.Maximum
+		average := bucket.Average
 		line.Average = append(line.Average, &average)
-		line.Maximum = append(line.Maximum, &maximum)
+		if bucket.HasMaximum {
+			maximum := bucket.Maximum
+			line.Maximum = append(line.Maximum, &maximum)
+		} else {
+			line.Maximum = append(line.Maximum, nil)
+		}
+	}
+	if hasCoverage {
+		line.Whole = make([]int, 0, len(buckets))
+		line.Part = make([]int, 0, len(buckets))
+		line.Missing = make([]int, 0, len(buckets))
+		for index := range buckets {
+			line.Whole = append(line.Whole, buckets[index].Whole)
+			line.Part = append(line.Part, buckets[index].Part)
+			line.Missing = append(line.Missing, buckets[index].Missing)
+		}
 	}
 
 	return line
