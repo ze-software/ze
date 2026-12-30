@@ -302,10 +302,10 @@
     "unit": "internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go::TestRPCDecodeNLRIRealSDKConsumers",
     "unit-sha": "75b7e60df8c1041e",
     "claim-sha": "1d3307b221623ca8",
-    "route": "revert",
-    "producer": "internal/component/plugin/ipc/rpc.go::SendDecodeNLRI",
-    "producer-sha": "88608fd398cbbfa7",
-    "break": "body of SendDecodeNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/vpn/types.go::parseVPN",
+    "producer-sha": "a3575a7cc34f247c",
+    "break": "line 171: \"if withdraw {\" -\u003e \"if withdraw \u0026\u0026 nlriData[0] != 0x80 {\""
   },
   {
     "rid": "RFC8277-2.4-1",
@@ -313,9 +313,9 @@
     "unit": "internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go::TestRPCDecodeNLRIRealSDKConsumers",
     "unit-sha": "75b7e60df8c1041e",
     "claim-sha": "b0f2dce09afb957c",
-    "route": "revert",
-    "producer": "pkg/plugin/sdk/sdk_engine.go::DecodeNLRI",
-    "producer-sha": "d078bc21a0e13e6a",
-    "break": "body of DecodeNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/nlri/vpn/types.go::parseVPN",
+    "producer-sha": "a3575a7cc34f247c",
+    "break": "line 171: \"if withdraw {\" -\u003e \"if withdraw \u0026\u0026 nlriData[0] == 0x80 {\""
   }
 ]
