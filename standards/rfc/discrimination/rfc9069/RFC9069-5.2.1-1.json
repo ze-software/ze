@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestLocRIBPeerUpAndPeerDownCarryTheGlobalTableName",
     "unit-sha": "4e83473bbad1eecf",
     "claim-sha": "7a9859a4d9ecc93f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::locRIBTableNameTLV",
     "producer-sha": "12bb84cc07a5835c",
-    "break": "body of locRIBTableNameTLV replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 72: \"return makeStringTLV(PeerTLVVRFTableName, locRIBTableName)\" -\u003e \"return makeStringTLV(PeerTLVVRFTableName, \\\"wrong\\\")\""
   },
   {
     "rid": "RFC9069-5.2.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc9069_test.go::TestMonitoredPeerUpCarriesNoTableNameTLV",
     "unit-sha": "717747f069c951d2",
     "claim-sha": "17d66a54552a252a",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/bmp/sender.go::writePeerUpLocked",
-    "producer-sha": "ad07ac77807a7773",
-    "break": "body of writePeerUpLocked replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/bmp/sender.go::writePeerUp",
+    "producer-sha": "4ec0599b1690c223",
+    "break": "line 974: \"return ss.writePeerUpLocked(peer, localAddr, localPort, remotePort, sentOpen, recvOpen, nil)\" -\u003e \"return ss.writePeerUpLocked(peer, localAddr, localPort, remotePort, sentOpen, recvOpen, []TLV{locRIBTableNameTLV()})\""
   }
 ]

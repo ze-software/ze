@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go::TestHandleBestChangeEmitsPeerUpThenRM",
     "unit-sha": "bebd2577491eae58",
     "claim-sha": "9e079455f29888c0",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/bmp/bmp_locrib.go::ensureLocRIBPeerUp",
     "producer-sha": "76feb7bbe11304ba",
-    "break": "body of ensureLocRIBPeerUp replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1177: \"err = ss.writePeerUpLocked(peer, zeroAddr, 0, 0, open, open, tlvs)\" -\u003e \"err = ss.writePeerUpLocked(peer, zeroAddr, 0, 0, open, nil, tlvs)\""
   }
 ]
