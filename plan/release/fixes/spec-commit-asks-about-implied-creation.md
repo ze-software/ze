@@ -19,9 +19,9 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-**Provenance.** Found while closing
-`plan/release/fixes/spec-config-draft-replay-marker.md`, by reading the code. Not run:
-the first step of this spec is a failing test for each case below. When a test passes on
+**Provenance.** Found while closing the spec of the shared draft
+(`config-draft-replay-marker`, commit 45f1300f07), by reading the code. Not run: the
+first step of this spec is a failing test for each case below. When a test passes on
 today's code, that case is not a defect and leaves this spec.
 
 **The problem.** You work in an entry that only a colleague's pending change makes. When
