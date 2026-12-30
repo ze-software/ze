@@ -82,10 +82,10 @@ to.
   management-only recovery mode. Order configuration changes (not process
   launches) as: interfaces first, then SSH independently of firewall and BGP,
   then eligible routing changes by configured RIB distance, one second apart.
-- Production is Linux only. Non-Linux defects and VPP work are post-release; the
-  first release ships the kernel dataplane, so VPP specs belong under
-  `plan/post-release/` and first-release surfaces describe VPP as working but
-  unsupported in the first release.
+- Production is Linux only, and non-Linux defects are post-release. The first
+  release supports two dataplanes, the Linux kernel and VPP, so VPP work is
+  release work. Never describe VPP as post-release, or as unsupported in the
+  first release; a page or spec that still says so is out of date.
 - Shipped optional features are default-on and compile-out-able: list them in
   `feature-gates.txt` under `ze_<feature>` so standard builds include them
   while custom builds can strip them. Never remove a compile-out gate to make a
