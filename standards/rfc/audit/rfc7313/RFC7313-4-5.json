@@ -1,10 +1,14 @@
 {
   "code": {
-    "internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh": "f125f2af3e6fc7cd",
+    "internal/component/bgp/plugins/adj_rib_in/host.go::adjRIBHost.handleStructuredEvents": "3a9cfdb43b549dc3",
+    "internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch": "72ec70cc67469a97",
+    "internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.walkReplayRoutes": "7f5f032c9430d8d1",
+    "internal/component/bgp/plugins/rib/rib_refresh_rx.go::RIBManager.handleEoRRForPeer": "93547c846d05d860",
+    "internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh": "bb47829ec8dedae2",
     "internal/component/bgp/reactor/session_prefix_set.go::Session.applyReceivedRefreshMarker": "6f7e7c84483f3f66"
   },
-  "note": "Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: 'When a BGP speaker receives an EoRR message from a peer, it MUST immediately remove any routes from the peer that are still marked as stale for that <AFI, SAFI>.'). TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale changed only by dropping the local-AS argument from insertSelectedRoute (commit f6df6a226f, in HEAD); its assertions (still-stale pDrop and pBackup removed at once on EoRR, pDrop withdrawn from Loc-RIB with BestChangeWithdraw, pBackup failing over to peer 2, refreshed pKeep and stale sibling family and peer routes kept, an EoRR with no BoRR ignored) are intact. New negative TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet asserts that from a peer without capability 70 a third octet of 2 is delivered as subtype 0, raises no RefreshEnd and leaves routes-received at 2, while its capability-70 arm asserts 'eorr', RefreshEnd and routes-received falling to 0, so the session's received route set (purgeStale) removes the stale routes immediately as bgp-rib does and the negative cannot pass vacuously. Verdict remains enforced.",
-  "requirement_sha": "35c94a51e10f4189",
+  "note": "Partial audit against RFC 7313 Section 4: Tested \"it MUST immediately remove\" (bgp-rib and the session's received route set remove the stale routes); Gap \"any routes from the peer that are still marked as stale for that <AFI, SAFI>\" (bgp-adj-rib-in keeps them because internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and adjRIBHost.handleStructuredEvents ignore EventKindEoRR, and AdjRIBInManager.walkReplayRoutes replays unpurged routes to bgp-rs/bgp-rr clients). Within the Tested scope, all four audit questions pass: (1) TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale asserts RFC \u00a74 immediate purge on EoRR in bgp-rib (Loc-RIB withdrawal with BestChangeWithdraw and failover to peer 2) across structured and JSON rails, and TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet proves Session.ReadAndProcess -> normalizeReceivedRouteRefresh -> applyReceivedRefreshMarker -> purgeStale drops routes-received from 2 to 0 on EoRR; (2) exact Lookup/Loc-RIB/BestChange/routes-received assertions fail on non-compliance, backed by mutant records against handleEoRRForPeer and normalizeReceivedRouteRefresh; (3) clean isolated routes and 4-octet frames avoid cascade confounding; (4) covers immediate removal and scoping for bgp-rib and the session set, with distinct positive (EoRR after BoRR with Cap 70) and negative (refreshed route kept, simultaneously-stale sibling family and sibling peer kept, unsolicited EoRR without prior BoRR ignored, and non-Cap-70 octet 2 leaving routes-received at 2) polarities.",
+  "requirement_sha": "6cbb9c39ed4e7d38",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "5307f4fd9bb74422",
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "5307f4fd9bb74422",
@@ -15,5 +19,5 @@
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "90001d36f886514c",
     "internal/component/bgp/reactor/rfc7313_received_set_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet": "82281221da96d591"
   },
-  "verdict": "enforced"
+  "verdict": "partial"
 }

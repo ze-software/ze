@@ -1,10 +1,13 @@
 {
   "code": {
-    "internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh": "f125f2af3e6fc7cd",
+    "internal/component/bgp/plugins/adj_rib_in/host.go::adjRIBHost.handleStructuredEvents": "3a9cfdb43b549dc3",
+    "internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch": "72ec70cc67469a97",
+    "internal/component/bgp/plugins/rib/rib_refresh_rx.go::RIBManager.handleBoRRForPeer": "e460b671c18e9c22",
+    "internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh": "bb47829ec8dedae2",
     "internal/component/bgp/reactor/session_prefix_set.go::Session.applyReceivedRefreshMarker": "6f7e7c84483f3f66"
   },
-  "note": "Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: 'When a BGP speaker receives a BoRR message from a peer, it MUST mark all the routes with the given Address Family Identifier and Subsequent Address Family Identifier, <AFI, SAFI> [RFC2918], from that peer as stale.', scoped by 'applicable only if a BGP speaker has received the \"Enhanced Route Refresh Capability\" from a peer'). Since the last verdict, TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale changed only by dropping the local-AS argument from six insertSelectedRoute calls (commit f6df6a226f, already in HEAD, no working-tree diff); every assertion (all peer 1 IPv4 routes stale on BoRR, peer 1 IPv6, peer 2 IPv4 and a subtype-0 refresh left fresh, on the structured and JSON rails) is intact. New negative TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet drives ReadAndProcess through the peer's own receiver and asserts, from a peer without capability 70, a third octet of 1 delivered as subtype 0 ('type':'refresh'), no RefreshBegin import observation and no route moved into the session's stale set; its paired arm with capability 70 asserts 'borr', RefreshBegin and both routes moved, so the negative cannot pass on a receiver that ignores every BoRR. That isolates the capability scope and proves the session's received route set (applyReceivedRefreshMarker, markStale) moves with bgp-rib. TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR still pins the normalization. Verdict remains enforced.",
-  "requirement_sha": "6460051606a15a4b",
+  "note": "Partial audit against RFC 7313 Section 4: Tested \"it MUST mark\" (bgp-rib and the session's received route set mark the family stale); Gap \"all the routes with the given Address Family Identifier and Subsequent Address Family Identifier\" (bgp-adj-rib-in holds its own copy of the peer's routes and marks none of them because internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and adjRIBHost.handleStructuredEvents treat EventKindBoRR as no-op). Within the Tested scope, all four audit questions pass: (1) TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale asserts RFC \u00a74 stale marking on both structured and JSON rails (and identical-attribute re-advertisement clearing stale) and TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet proves Session.ReadAndProcess -> normalizeReceivedRouteRefresh -> applyReceivedRefreshMarker moves the session's received route set to stale; (2) exact StaleLevel and stale-set cardinality assertions would fail on non-compliance, backed by mutant records against handleBoRRForPeer and normalizeReceivedRouteRefresh; (3) clean isolated routes and 4-octet frames avoid confounding rules; (4) covers stale marking and Cap-70 scoping for bgp-rib and the session set, with distinct positive (BoRR with Cap 70) and negative (wrong family, wrong peer, subtype 0, and non-Cap-70 reserved octet in TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR and TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet) polarities.",
+  "requirement_sha": "35f2ee1eddfcb911",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale": "5307f4fd9bb74422",
     "internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go::TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale#2": "5307f4fd9bb74422",
@@ -17,5 +20,5 @@
     "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR": "bb93f4805c7206dc",
     "internal/component/bgp/reactor/rfc7313_received_set_test.go::TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet": "82281221da96d591"
   },
-  "verdict": "enforced"
+  "verdict": "partial"
 }
