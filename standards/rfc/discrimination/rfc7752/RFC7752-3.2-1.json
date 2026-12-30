@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc9552_capability_test.go::TestRFC9552LinkStateNeverSentToIncapablePeer",
     "unit-sha": "bf51265095f0307c",
     "claim-sha": "aff0a7ef4fbf9e13",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::reactorAPIAdapter.AnnounceNLRIBatch",
-    "producer-sha": "ba490902cd81fbc4",
-    "break": "body of reactorAPIAdapter.AnnounceNLRIBatch replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::writeDirectAnnounceNLRIBatchWithFallback",
+    "producer-sha": "5db2988f92c5d1ce",
+    "break": "line 963: \"if nc == nil || !nc.Has(peerBatch.Family) {\" -\u003e \"if nc == nil {\""
   },
   {
     "rid": "RFC7752-3.2-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc9552_capability_test.go::TestRFC9552LinkStateSentToCapablePeer",
     "unit-sha": "32a924711a8a2844",
     "claim-sha": "325bdcb6def12adb",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::reactorAPIAdapter.AnnounceNLRIBatch",
-    "producer-sha": "ba490902cd81fbc4",
-    "break": "body of reactorAPIAdapter.AnnounceNLRIBatch replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::writeDirectAnnounceNLRIBatchWithFallback",
+    "producer-sha": "5db2988f92c5d1ce",
+    "break": "line 963: \"if nc == nil || !nc.Has(peerBatch.Family) {\" -\u003e \"if nc == nil || !nc.Has(peerBatch.Family) || peerBatch.Family.AFI == family.AFIBGPLS {\""
   },
   {
     "rid": "RFC7752-3.2-1",
@@ -49,9 +49,9 @@
     "unit": "internal/core/bgp/capability/rfc7752_bgpls_test.go::TestRFC7752BGPLSCapabilityNotNegotiatedWhenPeerSilent",
     "unit-sha": "c53e404e00f645c0",
     "claim-sha": "63e73d3b7f4e865e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
-    "producer-sha": "f5de8d610f57837f",
-    "break": "body of Negotiate replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "bf8ad8b92c72f5b7",
+    "break": "line 363: \"if remoteFamilies[f] {\" -\u003e \"if true || remoteFamilies[f] {\""
   }
 ]
