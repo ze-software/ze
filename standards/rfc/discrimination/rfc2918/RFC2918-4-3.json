@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918RefreshDoesNotSendToDownPeer",
     "unit-sha": "923c3f010e29db10",
     "claim-sha": "cc8cea8b01d8ded9",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rib/rib_structured.go::handleRefreshStructured",
-    "producer-sha": "7781cecd656d0739",
-    "break": "body of handleRefreshStructured replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::queueSelectedRefresh",
+    "producer-sha": "a705f4edd1d514b6",
+    "break": "line 696: \"return\" -\u003e \"_ = r.answerRefresh(context.Background(), replayDestination{peer: address, owner: owner}, fam); return\""
   },
   {
     "rid": "RFC2918-4-3",
@@ -38,10 +38,31 @@
     "unit": "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp",
     "unit-sha": "0af184b51aeb3d0c",
     "claim-sha": "a95d33ce89b48447",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::currentRefreshSession",
     "producer-sha": "74a51b7fe55339eb",
-    "break": "body of currentRefreshSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 921: \"if owner == 0 || !r.peerUp[owner] || metadata == nil {\" -\u003e \"if owner == 0 || metadata == nil {\"",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::replayLegacyRefresh",
+        "producer-sha": "9da049a8fd9530c9",
+        "break": "line 729: \"if !r.peerUp[owner] {\" -\u003e \"if false {\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::currentRefreshSession",
+        "break": "line 921: \"if owner == 0 || !r.peerUp[owner] || metadata == nil {\" -\u003e \"if owner == 0 || metadata == nil {\"",
+        "seconds": 24,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/plugins/rib\t0.031s"
+      },
+      {
+        "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::replayLegacyRefresh",
+        "break": "line 729: \"if !r.peerUp[owner] {\" -\u003e \"if false {\"",
+        "seconds": 23,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/plugins/rib\t0.041s"
+      }
+    ]
   },
   {
     "rid": "RFC2918-4-3",
