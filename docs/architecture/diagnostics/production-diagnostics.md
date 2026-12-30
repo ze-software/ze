@@ -349,6 +349,16 @@ finds them from the VRF devices that Ze made. If it cannot read them,
 blocks, the default one first, and each block that was cut has `truncated`.
 <!-- source: internal/component/support/support.go -- collectRoutes, routeBlock -->
 
+The `config` module hides secrets in two steps. First, each leaf that the schema marks
+as a secret shows `/* SECRET-DATA */`, and so does each secret inside the text of a
+configuration template. Then each leaf whose name is in a fixed list shows `REDACTED`,
+because a leaf that the schema does not mark can hold a secret too. If the schema cannot
+be loaded, the module holds no configuration and says why. `--sensitive` turns off both
+steps, and the module holds every secret in clear, the ones stored as `$9$` included.
+A `$9$` value inside a template keeps the form it was written in.
+<!-- source: internal/component/support/support.go -- collectConfig -->
+<!-- source: internal/component/support/sanitize.go -- maskedConfig, sanitizeConfig -->
+
 The `dns` module (`collectDNS` / `collectDNSFromResolvers` in
 `internal/component/support/support.go`) records Ze's own selected DNS servers
 and origins from `system.ProcessResolvers()` (matching `show system dns`) and

@@ -2,9 +2,23 @@
 
 package support
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/ze-software/ze/internal/component/config"
+)
 
 const redactedValue = "REDACTED"
+
+// maskedConfig answers the configuration as a bundle for another person holds
+// it. The schema mask goes first: it hides each leaf the schema marks as a
+// secret, and each secret inside the text of a template, which no name finds.
+// The mask by name follows, for a leaf the schema does not mark.
+//
+// The caller MUST hold a schema: config.MaskSecrets masks nothing without one.
+func maskedConfig(tree *config.Tree, schema *config.Schema) map[string]any {
+	return sanitizeConfig(config.MaskSecrets(tree, schema).ToMap())
+}
 
 var sensitiveLeafNames = map[string]bool{
 	"password":           true,

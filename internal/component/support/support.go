@@ -46,6 +46,7 @@ const (
 	keyName      = "name"
 	keyPath      = "path"
 	keyReason    = "reason"
+	keyTree      = "tree"
 )
 
 // SupportManifest is the top-level metadata written to manifest.json.
@@ -635,15 +636,20 @@ func collectConfig(opts *collectOptions) (any, error) {
 		}, nil
 	}
 
-	tree := result.Tree.ToMap()
-	if !opts.Sensitive {
-		tree = sanitizeConfig(tree)
+	if opts.Sensitive {
+		return map[string]any{keyPath: configName, keyTree: result.Tree.ToMap()}, nil
 	}
-
-	return map[string]any{
-		keyPath: configName,
-		"tree":  tree,
-	}, nil
+	schema, schemaErr := config.YANGSchema()
+	if schemaErr != nil {
+		// Without the schema nothing says which value is a secret, so the bundle
+		// holds no configuration.
+		return map[string]any{
+			keyAvailable: false,
+			keyReason:    tb.Reset().Str("the configuration is left out because its secrets cannot be hidden: ").Err(schemaErr).String(),
+			keyPath:      configName,
+		}, nil
+	}
+	return map[string]any{keyPath: configName, keyTree: maskedConfig(result.Tree, schema)}, nil
 }
 
 // collectCrashes gathers crash reports of both kinds, plus the readiness block.
