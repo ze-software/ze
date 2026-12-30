@@ -2017,10 +2017,11 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			// dispatchedCount below answers a drop or a suppression, never success.
 		case srcInfo.bound != nil:
 			// Bound forward callers (forwardUpdates, relayRoutesToPeers) already
-			// hold a cache retain on updateID across stage.flush() and
-			// stage.release(), and stage.flush() synchronously joins every
-			// admitted worker before returning, so per-item retainN/Release
-			// closures are redundant.
+			// hold a cache retain on updateID until stage.release(), and
+			// forwardUpdateCore joins every admitted worker before that
+			// (boundForwardStage.join), so per-item retainN/Release
+			// closures are redundant. An item that leaves the stage takes a
+			// retain of its own (boundForwardStage.takeItem).
 			for i := range pending {
 				owner, session := srcInfo.bound.request.senderFor(pending[i].item.peer).Destination()
 				pending[i].item.destinationOwner = owner

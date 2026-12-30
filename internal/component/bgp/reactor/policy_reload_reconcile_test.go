@@ -161,6 +161,25 @@ func parseIPv4Prefixes(t *testing.T, raw []byte) []netip.Prefix {
 	return out
 }
 
+// VALIDATES: the end of a section reload, accepted or not, queues no pass for a peer that an
+// open transaction owes one. The end of the transaction queues it.
+// PREVENTS: a pass that runs before the transaction has decided the import policy of a
+// source. It occupies the only export worker, and can leave the routes of that source out
+// although the transaction gives them back.
+func TestSectionReloadLeavesThePeersOfATransaction(t *testing.T) {
+	for _, accepted := range []bool{true, false} {
+		r := newTestReactor(t)
+		peer, _ := newInitialSyncPeer(t, true, family.IPv4Unicast)
+		r.oweExportReconcile(peer)
+		r.CompleteExportReconcileTx("", accepted)
+		require.Zero(t, r.exportReconcile.pendingCount(), "the transaction is still open")
+		r.CompleteExportReconcileTx("tx-open", accepted)
+		require.Same(t, peer, r.exportReconcile.takeNext())
+		r.CompleteExportReconcileTx("tx-next", accepted)
+		require.Zero(t, r.exportReconcile.pendingCount(), "the pass is owed once")
+	}
+}
+
 // TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards proves BGP
 // ExportPolicy swaps defer reconciliation until transaction commit and discard
 // pending peers completely on rollback, for both operation transactions and

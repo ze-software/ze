@@ -672,6 +672,7 @@ func TestUpdateDelayReasonWords(t *testing.T) {
 		{updateDelayConverged, "converged"},
 		{updateDelayEstablishWait, "establish-wait"},
 		{updateDelayMaxDelay, "max-delay"},
+		{updateDelaySelectionNotReported, "selection-not-reported"},
 	} {
 		require.Equal(t, tc.want, tc.reason.String())
 	}

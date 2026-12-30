@@ -8,6 +8,10 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// cachedWriteCall runs a cached write over JSON. A bound one returns only what its
+// receipt proves, also when ctx ended while the engine still wrote (MuxConn.CallCachedWrite).
+// A receipt without a failure is a success then too: the engine wrote the change, or
+// queued it for a client that is behind and will write it, so nothing is owed.
 func (p *Plugin) cachedWriteCall(ctx context.Context, method string, input any, bound bool, deadline int64) error {
 	var result json.RawMessage
 	var err error
@@ -18,7 +22,7 @@ func (p *Plugin) cachedWriteCall(ctx context.Context, method string, input any, 
 	if p.engineBridgeActive() {
 		result, err = p.callEngineWithResult(ctx, method, input)
 	} else {
-		result, err = p.engineMux.CallRPCCancellable(ctx, method, input)
+		result, err = p.engineMux.CallCachedWrite(ctx, method, input)
 	}
 	if err != nil {
 		return err
@@ -27,11 +31,5 @@ func (p *Plugin) cachedWriteCall(ctx context.Context, method string, input any, 
 	if err := json.Unmarshal(result, &output); err != nil {
 		return err
 	}
-	if err := output.Validate(deadline); err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return rpc.CompletedCachedWrite(deadline, err).Validate(deadline)
-	}
-	return nil
+	return output.Validate(deadline)
 }

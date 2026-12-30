@@ -356,10 +356,12 @@ func TestInitialSyncEORWaitsForPeerUpBarrier(t *testing.T) {
 //
 // RFC requirement: RFC4724-4-1 positive -- "The End-of-RIB marker MUST be sent by
 // a BGP speaker to its peer once it completes the initial routing update ... for
-// an address family" (RFC 4724 Section 4). That update is ze's own table: a
-// process which creates routes stands where a peer stands (owner ruling,
-// 2026-09-18, recorded by `./le rfc approve`), so the marker follows the table
-// and the split is what keeps the queueing gate from outliving it.
+// an address family" (RFC 4724 Section 4). The process here declares no replay
+// fence, so that update is ze's own table: a process which only creates routes
+// stands where a peer stands (owner ruling, 2026-09-18, recorded by
+// `./le rfc approve`). The marker follows the table, and the split is what keeps
+// the queueing gate from outliving it. TestMarkerFollowsReplayReport has the
+// other case, a marker that waits for a fence owner.
 //
 // VALIDATES: when sendInitialRoutes returns, the marker is on the wire, the
 // QUEUEING gate is shut, the forwarding rails are free, and the peer is settled.
@@ -812,11 +814,14 @@ func TestInitialSyncEORSentWhenNeitherSideDeclaredAFamily(t *testing.T) {
 //
 // RFC requirement: RFC4724-4-1 positive -- "The End-of-RIB marker MUST be sent by
 // a BGP speaker to its peer once it completes the initial routing update ... for
-// an address family" (RFC 4724 Section 4). That update is ze's OWN table: a
-// process which creates routes stands where a peer stands, and ze never holds
-// its own marker for a peer's (owner ruling, 2026-09-18, recorded by
-// `./le rfc approve`). So the marker is owed the moment ze's table is on the
-// wire, and a process that has not reported cannot postpone it.
+// an address family" (RFC 4724 Section 4). A process which only creates routes
+// owns no part of that update: it stands where a peer stands, and ze never
+// holds its own marker for a peer's (owner ruling, 2026-09-18, recorded by
+// `./le rfc approve`). Such a process declares no replay fence. So the marker
+// is owed the moment ze's table is on the wire, and a process that has not
+// reported cannot postpone it. TestMarkerFollowsReplayReport has the other
+// case: a process that does declare the fence owes a part of the update, and
+// the marker follows its report.
 //
 // VALIDATES: the marker reaches the wire with a route-pushing process named and
 // SILENT, and it is the initial-sync marker rather than a second one.
@@ -833,7 +838,7 @@ func TestInitialSyncMarkerWaitsForNoProcess(t *testing.T) {
 		testPeerEndpointGrant{Name: "listener", Receive: []string{bgpevents.EventState}}, // receives events; pushes no route
 	))
 	peer.resetAPISync([]string{"pusher-one", "pusher-two"})
-	raiseTestReplayFence(peer, "pusher-one", "pusher-two")
+	peer.raiseReplayFence()
 
 	done := make(chan struct{})
 	go func() {
@@ -851,9 +856,8 @@ func TestInitialSyncMarkerWaitsForNoProcess(t *testing.T) {
 	}, 2*time.Second, time.Millisecond,
 		"the marker must not wait for a process that creates routes")
 
-	assert.True(t, peer.initialUpdateOwed.Load(),
-		"neither named process reported, so the replay fence their reports would lower is still up: "+
-			"the marker went out without it, which is the ruling")
+	assert.False(t, peer.initialUpdateOwed.Load(),
+		"neither named process declares the replay fence, so the session raised none")
 	assert.Zero(t, creditedReports(peer),
 		"neither named process reported, so the session credited no report")
 	assert.Equal(t, eorWire(family.IPv4Unicast), conn.written(),
@@ -861,11 +865,10 @@ func TestInitialSyncMarkerWaitsForNoProcess(t *testing.T) {
 }
 
 // TestInitialSyncBarrierCreditsOnlyTheProcessesItNames pins whose report the
-// session credits, and when the reports lower the replay fence. The marker
-// waits for no report (owner ruling, 2026-09-18); what a report does is lower
-// the fence (Peer.initialUpdateOwed) that parks live forwards behind a fence
-// owner's peer-up replay, so crediting the wrong process would let a live
-// forward overtake that replay.
+// session credits, and when the reports lower the replay fence. The fence
+// (Peer.initialUpdateOwed) parks live forwards behind the peer-up replay of its
+// owners, and the automatic End-of-RIB waits for it too. So crediting the wrong
+// process would let a live forward, or the marker, overtake that replay.
 //
 // It reads the credit set and the fence directly rather than the wire: the
 // wire says nothing about who was credited.

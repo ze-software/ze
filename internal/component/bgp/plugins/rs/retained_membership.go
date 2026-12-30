@@ -573,6 +573,7 @@ func (rs *routeServer) checkColdRoutes(ctx context.Context, routes []rpc.StoredR
 		var answer ribevents.EligibilityAnswer
 		// The finite replay context bounds catch-up. Pending is structured unknown,
 		// not a verdict: neither a stale page nor another source's progress can win.
+		delay := inFlightSourcePollInitial
 		for {
 			if err := ctx.Err(); err != nil {
 				return nil, &optionalReceiveReadError{cause: err}
@@ -594,6 +595,9 @@ func (rs *routeServer) checkColdRoutes(ctx context.Context, routes []rpc.StoredR
 			if len(answer.Answers) != 0 {
 				return nil, &optionalReceiveReadError{cause: errors.New("route-server pending eligibility query also carried a route verdict")}
 			}
+			if delay, err = pausePendingQuery(ctx, delay); err != nil {
+				return nil, &optionalReceiveReadError{cause: err}
+			}
 		}
 		if len(answer.Answers) != 1 {
 			return nil, &optionalReceiveReadError{cause: errors.New("route-server eligibility answer does not match its one original path")}
@@ -603,6 +607,20 @@ func (rs *routeServer) checkColdRoutes(ctx context.Context, routes []rpc.StoredR
 		}
 	}
 	return checked, nil
+}
+
+// pausePendingQuery waits for delay before a store that is still behind is asked the
+// same question again, and answers the next pause: twice this one, up to
+// replayConvergenceDelay. It returns the error of ctx when that ends first.
+func pausePendingQuery(ctx context.Context, delay time.Duration) (time.Duration, error) {
+	timer := time.NewTimer(delay)
+	select {
+	case <-timer.C:
+		return min(delay*2, replayConvergenceDelay), nil
+	case <-ctx.Done():
+		timer.Stop()
+		return delay, ctx.Err()
+	}
 }
 
 // currentColdFlowSpec asks the mandatory selecting RIB rather than the optional
@@ -617,6 +635,7 @@ func (rs *routeServer) currentColdFlowSpec(ctx context.Context, command string, 
 	if err != nil {
 		return false, err
 	}
+	delay := inFlightSourcePollInitial
 	for {
 		if err := ctx.Err(); err != nil {
 			return false, err
@@ -638,6 +657,9 @@ func (rs *routeServer) currentColdFlowSpec(ctx context.Context, command string, 
 			}
 			if len(answer.Routes) != 0 {
 				return false, errors.New("route-server pending FlowSpec query also carried routes")
+			}
+			if delay, err = pausePendingQuery(ctx, delay); err != nil {
+				return false, err
 			}
 			continue
 		}

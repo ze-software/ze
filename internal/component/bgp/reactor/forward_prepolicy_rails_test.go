@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -294,7 +295,7 @@ func TestSentEventKeepsAnEmptyForwardInput(t *testing.T) {
 	sent := wireu.NewWireUpdate(sentBody, encoding)
 	origin := &wireu.SentOrigin{PrePolicyRail: wireu.PrePolicyRailForward, PrePolicyASN4: true, PrePolicyAttributes: inputReach}
 
-	input := sentPrePolicyInput(origin, sent, netip.MustParseAddr("10.0.0.2"))
+	input := sentPrePolicyInput(origin, sent, "", netip.MustParseAddr("10.0.0.2"))
 	require.Equal(t, wireu.PrePolicyRailForward, input.Rail)
 	require.True(t, input.AttributesDistinct, "an empty input differs from the sent ORIGIN and AS_PATH")
 	require.NotNil(t, input.Attributes, "the empty block is present")
@@ -311,4 +312,50 @@ func TestSentEventKeepsAnEmptyForwardInput(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, event.PrePolicy.Attributes, "the JSON reader keeps the empty block present")
 	requireSamePrePolicy(t, input, event.PrePolicy)
+}
+
+// TestUnreadableSentInputNamesTheInstance sends an UPDATE whose export input is cut
+// short to the peer 10.0.0.2 of the default instance, then to the one of blue.
+//
+// VALIDATES: the log line and the warning of each give the reset of that peer in its
+// instance, and one warning does not replace the other.
+// PREVENTS: an operator who runs the printed command and resets the peer of the default
+// instance at the same address, or who has to fill in an address.
+// MUTATION: reportSentInputUnrecorded with instance "".
+func TestUnreadableSentInputNamesTheInstance(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	sink := closeLogSink(t)
+	encoding, err := bgpctx.Registry.Register(bgpctx.EncodingContextForASN4(true))
+	require.NoError(t, err)
+	body := prePolicyRailBody([]byte{24, 198, 51, 100}, prePolicyRailOrigin, prePolicyRailPath, prePolicyRailNextHop)
+	origin := &wireu.SentOrigin{PrePolicyRail: wireu.PrePolicyRailForward, PrePolicyASN4: true, PrePolicyAttributes: []byte{0x40, 0x01}}
+	resets := map[string]string{
+		"":     "ze request peer 10.0.0.2 teardown 4",
+		"blue": "ze request network instance blue peer 10.0.0.2 teardown 4",
+	}
+	for instance := range resets {
+		input := sentPrePolicyInput(origin, wireu.NewWireUpdate(body, encoding), instance, netip.MustParseAddr("10.0.0.2"))
+		require.False(t, input.Recorded(), "an input that cannot be read is not recorded")
+	}
+
+	logged := map[string]any{}
+	for _, record := range closeRecordsWith(closeLogRecords(t, sink), "code", codeDoctorBGPExportInputUnusable) {
+		instance, named := record["network-instance"].(string)
+		require.True(t, named)
+		logged[instance] = record["fix"]
+	}
+	raised := map[string]string{}
+	for _, issue := range report.Warnings() {
+		require.Equal(t, codeDoctorBGPExportInputUnusable, issue.Code)
+		raised[issue.NetworkInstance] = issue.Fix
+		if issue.NetworkInstance == "blue" {
+			require.Contains(t, issue.Message, "sent to 10.0.0.2 of network instance blue")
+		}
+	}
+	require.Equal(t, resets, raised)
+	require.Len(t, logged, len(resets))
+	for instance, reset := range resets {
+		require.Equal(t, reset, logged[instance])
+	}
 }

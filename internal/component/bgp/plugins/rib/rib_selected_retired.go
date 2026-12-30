@@ -87,6 +87,8 @@ func (d *selectedDispatch) settleRetiredLocked(destination *selectedDestination,
 	destination.refreshPending = nil
 	destination.refreshOrder = nil
 	destination.reofferKeys = nil
+	destination.first = nil // The retired worker reports nothing.
+	destination.ahead = nil
 }
 
 // sessionEnded answers whether the engine proved that this destination's Session

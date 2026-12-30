@@ -185,9 +185,9 @@ Optional metadata:
 | `NoDataPlaneChoice` | `bool` | Marks a `ProgramsFIB` plugin with empty `DataPlane` as the deliberate choice to program no data plane (`fib-dummy`). `validateDataPlaneDecl` refuses it without `ProgramsFIB` or with a `DataPlane`, and `evaluateDataPlaneVerdict` refuses it alongside any other `ProgramsFIB` plugin in use |
 | `RunsInProcessOnly` | `bool` | The plugin reaches daemon state a forked process does not hold. Config validation refuses `process separate;` for it, the process start refuses it too, and `ze doctor` reports an `external` block that runs it (`doctor-plugin-external-unsupported`). Such a plugin registers no `CLIHandler`: `ze plugin <name>` then exits 1 and prints the problem, the reason and the `internal` endpoint to write (`cli.Run`, `inProcessOnlyError`), while a declaration query (`ZE_PLUGIN_MODE=declare`) is still answered. `l2tp-pool` alone keeps a handler, because its engine refuses a forked start with a reason of its own. A handler that only returns an exit code hides that reason, and `TestInProcessOnlyPluginsSayWhyTheyStop` refuses it over every registered plugin. A plugin that needs only the event bus does not set it. Every other selectable plugin owes a `CLIHandler` that runs it (`TestForkablePluginsHaveARealCLIHandler`) |
 | `PeerUpBarrier` | `bool` | The plugin registers the peer on the peer-up event, so End-of-RIB waits for it |
-| `SignalsSessionReady` | `bool` | The plugin's routes belong to a peer's initial routing update and it reports `plugin session ready` when they are out. The report lowers the replay fence when the plugin also declares `FencesLiveForwards`; the End-of-RIB waits for no report ("Session-ready reports") |
+| `SignalsSessionReady` | `bool` | The plugin's routes belong to a peer's initial routing update and it reports `plugin session ready` when they are out. The report counts only when the plugin also declares `FencesLiveForwards`: it then lowers the replay fence, which holds live forwards and the automatic End-of-RIB ("Session-ready reports") |
 | `ExitConfirmsCleanup` | `bool` | Exit zero confirms this original engine's native cleanup. The daemon reserves reporting capacity before internal startup or accepted external Stage 1. The live declaration must agree for a compiled internal engine. |
-| `FencesLiveForwards` | `bool` | The plugin replays a peer's routes on peer-up while it also forwards live changes to that peer. The engine holds the peer's live forwards until the plugin's session-ready report. Counts only with `SignalsSessionReady`. Stage 1 uses `fences-live-forwards`; bgp-rib, bgp-rs and bgp-rr declare it on both transports |
+| `FencesLiveForwards` | `bool` | The plugin replays a peer's routes on peer-up while it also forwards live changes to that peer. The engine holds the peer's live forwards and its automatic End-of-RIB until the plugin's session-ready report. Counts only with `SignalsSessionReady`. Stage 1 uses `fences-live-forwards`; bgp-rib, bgp-rs and bgp-rr declare it on both transports |
 | `RelaysOnRSFastPath` | `bool` | The BGP route-server fast path forwards received UPDATEs on this plugin's behalf, in place of its cached forward. The fast path reads the compiled bus filter (`DeliveryGraph`): it relays a source only when the compiled filter delivers `bgp:update` (direction `received`) from that source to this endpoint, and reaches a destination only when the compiled filter admits `bgp:update` from this endpoint to that destination — the same filter the cached forward answers to. `registry.RelaysOnRSFastPath` resolves through the endpoint's compiled registration identity. `bgp-rs` declares it |
 | `YANG` | `string` | YANG schema content |
 | `Commands` | `[]rpc.CommandDecl` | The commands the plugin serves, and what each answer holds. It is the SAME slice the runner sends at Stage 1, taken from the plugin's one `commandDecls()` function, so a reader that links the composition root sees a declaration with no engine started. `./le plugin declarations check` holds the two readings together, in both directions and field by field |
@@ -1106,8 +1106,14 @@ Ze's own table, the joined replay, the End-of-RIB. The BFD client starts before
 the notification, so no plugin handler delays it.
 
 The startup convergence hold (`update-delay`) is the exception: while it owns a
-session's initial update no sync runs, the gate stays closed until the hold
-releases, and a handler that joins a replay waits for its own deadline.
+session's initial update no sync runs and the gate stays closed. The peer-up
+notification waits for the release too, so no peer-up handler runs before it.
+The plugins still receive the session's negotiated event, its UPDATEs and its
+End-of-RIB markers meanwhile, and `show bgp peer` answers `established`. The
+release starts the sync and the notification together
+(`runHeldInitialUpdates`). A session that ends during the hold gives its plugins
+no peer-up.
+<!-- source: internal/component/bgp/reactor/update_delay.go -- holdInitialUpdateWithDelivery, runHeldInitialUpdates, runHeldPeerUpDelivery -->
 
 The wait is bounded. A barrier still shut when the sync reaches it (the
 dispatcher could not find the peer to record a signal or the lowered count)
@@ -1139,28 +1145,30 @@ The token comes from the original peer-UP event. The report does one thing: it
 lowers the peer's replay fence (below) once every fence owner has reported. It
 does not assert successful route delivery.
 
-**The engine does NOT hold the peer's End-of-RIB for that report (owner ruling,
-2026-09-18).** A process that creates routes is treated like a peer when the
-marker is decided, and Ze does not wait for a peer to send its marker before
-sending its own. The marker goes out as soon as `sendInitialRoutes` has written
-the routes the peer itself owns. A plugin that reports later has its routes
-delivered as ordinary updates after the marker, which is what RFC 4724 Section 2
-describes for anything outside the initial update.
+**The peer's automatic End-of-RIB waits for the fence owners, and for no other
+process.** A fence owner sends a part of the peer's initial update, and RFC 4724
+Section 4 wants the marker after that update. A process that only creates routes is
+treated like a peer (owner ruling, 2026-09-18): it declares no fence, Ze does not wait
+for it, and its routes reach the peer before or after the marker
+(`docs/architecture/behavior/peer-lifecycle.md`, "What the End-of-RIB marker orders,
+and what it does not").
 
 | Step | What |
 |------|------|
 | The plugin declares | `SignalsSessionReady: true` in its `registry.Registration` |
 | The engine names | `Peer.initialUpdateReporters` keeps a binding when the peer grants the route-push rail, the plugin declares, and the peer grants `receive [ state ]` |
 | The plugin reports | One `plugin session ready` per establishment, from its peer-up handler, sent even when it had nothing to replay |
-| The peer does not wait | The End-of-RIB follows `sendInitialRoutes` directly and waits for no report |
+| The marker waits | `Peer.awaitFirstRoutes` holds the automatic End-of-RIB until the fence is down. With no fence owner it follows `sendInitialRoutes` directly |
 | The engine fences | `Peer.raiseReplayFence` raises the replay fence (`Peer.initialUpdateOwed`) over the named processes that also declare `FencesLiveForwards`, before Established is published. While it is up, a live forwarded change for this peer waits in its forward worker's overflow, and an item marked as part of the initial update (`rpc.StoredRoute.InitialUpdate`) passes (`Peer.forwardOrderHold`) |
 | The report lowers the fence | `Peer.SignalAPIReady` credits the report and, once every fence owner has reported, lowers the fence and wakes the forward worker |
 
 The fence exists because a route server's peer-up replay and its live forwards
 reach the peer on two rails with no order between them: without it, a live
 withdraw could overtake the replayed announce of the same prefix and leave it
-installed at the peer. No timer lowers it. A fence owner that never reports
-keeps that peer's live forwards parked until the session ends, and the next
+installed at the peer. An owner that never reports does not keep it up for ever: the
+fence falls after 150 seconds in which no first route was written or decided against,
+with a warning that names the owner
+(`docs/architecture/bgp/structural-forwarding.md`, "The limit of the fence"). The next
 session starts with a fresh set (`Peer.resetAPISync`).
 
 The declaration is VOLUNTARY (owner directive, 2026-09-02). Declaring says WHEN
@@ -1220,6 +1228,26 @@ without a runtime lookup keep their compiled answers.
 <!-- source: internal/component/bgp/reactor/peer_run.go -- Peer.replayFenceOwners -->
 <!-- source: internal/component/plugin/registry/registry.go -- Registration.FencesLiveForwards, registry.FencesLiveForwards -->
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes -->
+
+## Whether the configuration asks for a component
+
+A health row exists only for a component that the configuration asks for. The
+row MUST NOT ask the component itself: one that stopped, or never started, would
+lose the row that reports it. `runningconfig.Asks` answers from the
+configuration instead, and `health.RegisterWhen` takes that answer as its gate.
+
+| State | What `Asks` judges |
+|-------|--------------------|
+| Running | The coordinator's configuration tree, which a reload replaces only when it is accepted |
+| Started without a refused block or a mismatched feature | That tree, then the configuration as the operator wrote it |
+| No server, no tree, or a written text that cannot be read again | Nothing: the answer is yes, so no failure is hidden |
+
+The hub records what a start left out, and clears the record when it accepts a
+reload, because an accepted reload leaves nothing out.
+
+<!-- source: internal/component/plugin/runningconfig/runningconfig.go -- Asks, RecordStartOmission, ClearStartOmission -->
+<!-- source: internal/component/ike/engine/health.go -- ipsecHealthApplies -->
+<!-- source: internal/component/l2tp/health_applies.go -- healthApplies -->
 
 ## Cross-boundary value types
 
@@ -1529,12 +1557,19 @@ cannot inherit the read-gate mutation.
 The RS cleanup handler decodes and seals admission on the ordinary event rail.
 It does not wait there for held source workers, store pages or final output.
 Its combined settlement function uses the applied request's work deadline to
-join departures, UPDATE/validation workers, superseded replay lifetimes and
-actual captured output. It changes removed membership and releases empty
-source leases only after those joins succeed. The cleanup subscription and
+join departures, UPDATE/validation workers and actual captured output. It
+changes removed membership and releases empty source leases only after those
+joins succeed. It joins no running peer-up replay. A page read before the
+cleanup was sealed cannot send a removed route: each route is judged, and its
+output enrolled, under the lock that seals the cleanup. After the cleanup, the
+settlement starts each replay that is still owed and does not wait for it. A
+replay that fails again, or cannot start, stays owed and does not refuse the
+settlement. The cleanup subscription and
 this combined callback must be registered together after the complete role
 integration is in place.
 <!-- source: internal/component/bgp/plugins/rs/retained_settlement.go -- sealCleanup, settleRetainedEvents -->
+<!-- source: internal/component/bgp/plugins/rs/target_snapshot.go -- relayWritten -->
+<!-- test: internal/component/bgp/plugins/rs/replay_purge_test.go TestPurgeDoesNotWaitForARunningReplay -->
 
 A failed settlement keeps its current obligation and names captured target
 identities. Its bounded receipt refers to `ze show bgp rs | status` for the full

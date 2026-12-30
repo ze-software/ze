@@ -7,6 +7,7 @@
 package rib
 
 import (
+	"context"
 	"encoding/binary"
 	"net/netip"
 	"slices"
@@ -195,7 +196,7 @@ func aggregateAnnounceCommandFor(agg *synthesizedAggregate, internal bool) strin
 func (r *RIBManager) settleAggregatePeers(prefix netip.Prefix, agg *synthesizedAggregate, changed bool) {
 	announce, withdraw := r.aggregateSends(prefix, agg, changed)
 	for _, target := range withdraw {
-		r.withdrawAggregateFromPeer(prefix, target)
+		r.withdrawAggregateFromPeer(context.Background(), prefix, target)
 	}
 	if len(announce) == 0 {
 		return
@@ -206,7 +207,7 @@ func (r *RIBManager) settleAggregatePeers(prefix netip.Prefix, agg *synthesizedA
 		if target.internal {
 			cmd = toInternal
 		}
-		r.announceAggregateToPeer(prefix, target, cmd)
+		r.announceAggregateToPeer(context.Background(), prefix, target, cmd)
 	}
 }
 
@@ -306,10 +307,10 @@ func (r *RIBManager) forgetAggregateHolder(owner uint64) {
 // withdrawAggregateFromPeer takes the aggregate back from one peer. A peer the
 // engine refused the withdrawal for stays a holder, so its next session, or the
 // next change of the aggregate, tries again.
-func (r *RIBManager) withdrawAggregateFromPeer(prefix netip.Prefix, target aggregateSend) {
+func (r *RIBManager) withdrawAggregateFromPeer(ctx context.Context, prefix netip.Prefix, target aggregateSend) {
 	r.dropAggregateRetry(prefix, target)
 	cmd := formatAggregateWithdrawCommand(&synthesizedAggregate{Prefix: prefix, Family: aggregateFamily(prefix)})
-	if !r.sendAggregateCommand(target.addr, cmd) {
+	if !r.sendAggregateCommand(ctx, target.addr, cmd) {
 		return
 	}
 	r.aggregateMu.Lock()
@@ -318,21 +319,25 @@ func (r *RIBManager) withdrawAggregateFromPeer(prefix netip.Prefix, target aggre
 }
 
 // sendAggregateCommand reports whether the engine accepted the command.
-// updateRouteWithMeta already logs and raises a refusal.
-func (r *RIBManager) sendAggregateCommand(peerAddr, cmd string) bool {
-	return r.updateRouteWithMeta(peerAddr, cmd, map[string]any{"rib-aggregate": true}) == nil
+// updateRouteRequest already logs and raises a refusal.
+func (r *RIBManager) sendAggregateCommand(ctx context.Context, peerAddr, cmd string) bool {
+	return r.updateRouteWithMetaContext(ctx, peerAddr, cmd, map[string]any{"rib-aggregate": true}) == nil
 }
 
 // replayAggregatesToPeer brings a peer that has just come up to date with every
 // aggregate: it is announced those it is not withheld from, and withdrawn from
-// those it still holds and no longer may (RFC 9774 Section 6.2).
+// those it still holds and no longer may (RFC 9774 Section 6.2). It stops when ctx,
+// the context of the session, ends: the next session is sent all of them again.
 // Caller MUST NOT hold aggregatePublishMu.
-func (r *RIBManager) replayAggregatesToPeer(owner uint64, peerAddr string) {
+func (r *RIBManager) replayAggregatesToPeer(ctx context.Context, owner uint64, peerAddr string) {
 	if peerAddr == "" {
 		return
 	}
 	for _, prefix := range r.aggregatePrefixesFor(owner) {
-		r.replayAggregateToPeer(prefix, aggregateSend{owner: owner, addr: peerAddr})
+		if ctx.Err() != nil {
+			return
+		}
+		r.replayAggregateToPeer(ctx, prefix, aggregateSend{owner: owner, addr: peerAddr})
 	}
 }
 
@@ -360,14 +365,17 @@ func (r *RIBManager) aggregatePrefixesFor(owner uint64) []netip.Prefix {
 // that held it while the engine waits on that loop would stop both. So a
 // recomputation can send its own command between this one's decision and its
 // send, and the last thing the peer hears would be the older of the two.
-func (r *RIBManager) replayAggregateToPeer(prefix netip.Prefix, target aggregateSend) {
+func (r *RIBManager) replayAggregateToPeer(ctx context.Context, prefix netip.Prefix, target aggregateSend) {
 	owed, internal, holds := r.aggregateOwedTo(prefix, target.owner)
 	for {
 		if owed != nil {
-			r.announceAggregateToPeer(prefix, target, aggregateAnnounceCommandFor(owed, internal))
+			r.announceAggregateToPeer(ctx, prefix, target, aggregateAnnounceCommandFor(owed, internal))
 			holds = true
 		} else if holds {
-			r.withdrawAggregateFromPeer(prefix, target)
+			r.withdrawAggregateFromPeer(ctx, prefix, target)
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		next, nextInternal, stillHolds := r.aggregateOwedTo(prefix, target.owner)
 		if next == owed {

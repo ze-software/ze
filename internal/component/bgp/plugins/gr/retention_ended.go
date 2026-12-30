@@ -2,6 +2,7 @@
 // RFC: standards/rfc/short/rfc4724.md -- Section 4.2, Procedures for the Receiving Speaker
 // Overview: gr.go -- handleEvent delivers the event, runGRPlugin registers the settlement
 // Related: validation_cleanup.go -- emitCleanup, the event each connection's stores apply
+// Related: owed_removals.go -- endOwedRemovals, the removals this end takes over
 // Related: gr_state.go -- endCycle, endLongLived, expiryRunning and awaitExpiry
 // Related: gr_llgr_exchange.go -- withdrawSentLLGR
 //
@@ -78,7 +79,8 @@ func (c grEndedConnection) equal(other grEndedConnection) bool {
 // arrived before this event, under the same owner.
 // RFC 4724 Section 4.2.
 // instanceForOwnerLocked locates the network instance that currently owns
-// owner (by active GR cycle, expiry, caps, or earlier-retained state). Defaults
+// owner (by active GR cycle, expiry, caps, earlier-retained state or an owed
+// removal). Defaults
 // to "" when no named instance holds owner. Caller MUST hold gp.mu.
 func (gp *grPlugin) instanceForOwnerLocked(owner uint64) string {
 	for inst, st := range gp.instances {
@@ -95,6 +97,9 @@ func (gp *grPlugin) instanceForOwnerLocked(owner uint64) string {
 			return inst
 		}
 		if _, ok := st.earlierRetained[owner]; ok {
+			return inst
+		}
+		if _, ok := st.owedRemovals[owner]; ok {
 			return inst
 		}
 	}
@@ -118,9 +123,17 @@ func (gp *grPlugin) onRetentionEnded(envelope rpc.EventEnvelope) error {
 	}
 	var retained []grEndedConnection
 	if ended.Setting() == "" {
+		// The engine purges bgp-rib for these connections too. The cycle that named
+		// them can be gone, so this is the last record of the cleanup they are owed.
+		owed := gp.endOwedRemovals(peer)
+		for _, source := range owed {
+			retained = append(retained, grEndedConnection{source: source})
+		}
 		if current, held := mgr.endCycle(peer); held {
 			for _, source := range gp.retainedConnections(current) {
-				retained = append(retained, grEndedConnection{source: source})
+				if !slices.Contains(owed, source) {
+					retained = append(retained, grEndedConnection{source: source})
+				}
 			}
 			gp.forgetEarlierRetained(current)
 			gp.forgetConnectionCapabilities(current)
@@ -131,6 +144,9 @@ func (gp *grPlugin) onRetentionEnded(envelope rpc.EventEnvelope) error {
 			return nil
 		}
 		retained = gp.endLongLivedPeriod(mgr, peer, ended.Families())
+		for _, connection := range retained {
+			gp.forgetRemovals(grCleanupScope{source: connection.source, families: connection.families})
+		}
 	}
 	gp.mu.Lock()
 	defer gp.mu.Unlock()

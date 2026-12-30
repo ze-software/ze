@@ -386,6 +386,7 @@ func (r *Reactor) ConfigureInstance(instance string, tableID uint32, vrfDevice s
 			existing.listeners = make(map[string]*Listener)
 		}
 		r.instances[inst] = existing
+		r.updateDelayOf(inst).instanceReturned()
 	}
 
 	existing.TableID = tableID
@@ -494,6 +495,7 @@ func (r *Reactor) RemoveInstance(instance string) error {
 	}
 
 	delete(r.instances, inst)
+	r.updateDelayOf(inst).instanceRemoved()
 	r.publishPeersLocked()
 	r.mu.Unlock()
 

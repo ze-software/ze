@@ -361,7 +361,7 @@ func TestDoctorRouteServerReplayAndSessionReady(t *testing.T) {
 	assert.Equal(t, doctorSeverityWarning, runtimeRows[0].Severity)
 	assert.Contains(t, runtimeRows[0].Message, "192.0.2.21")
 	assert.Contains(t, runtimeRows[0].Message, "delayed behind the replay fence")
-	assert.Contains(t, runtimeRows[0].Message, "End-of-RIB is not held")
+	assert.Contains(t, runtimeRows[0].Message, "live forwards for this peer, and an End-of-RIB that is not sent yet, stay delayed behind the replay fence until it falls")
 	assert.Equal(t, "ze show bgp peer | limit ip 192.0.2.21 | recursive", runtimeRows[0].Fix)
 
 	issues := pub.snapshot()
@@ -553,6 +553,33 @@ func TestDoctorRouteServerTransientEvents(t *testing.T) {
 	assert.Contains(t, logOut, "code="+codeDoctorBGPRSForwardDiscarded)
 	assert.Contains(t, logOut, "code="+codeDoctorBGPWithdrawalUntracked)
 	assert.Contains(t, logOut, "code="+diagnostic.CodeDoctorInternalDefect)
+}
+
+// TestRouteServerResetFixNamesTheInstance has the route server of network instance blue
+// fail to record the routes of an UPDATE, and give up a replay for a source that the
+// receive store is behind for.
+//
+// VALIDATES: the fix of each report resets the peer in its instance, and the second one
+// resets the source and then the client there. Both messages name the instance.
+// PREVENTS: a fix that resets the peer of the same address in the default instance.
+func TestRouteServerResetFixNamesTheInstance(t *testing.T) {
+	rs := &routeServer{networkInstance: "blue"}
+	pub, q := startRSDoctorQueue(t, rs)
+
+	rs.reportWithdrawalUntracked("192.0.2.41", family.IPv4Unicast, "truncated prefix", 1)
+	client, err := newWorkerKey("192.0.2.42", 912, 82)
+	require.NoError(t, err)
+	rs.raiseReplayFailure(client, &ribevents.ReplaySourcesBehindError{Store: []netip.Addr{netip.MustParseAddr("192.0.2.41")}})
+
+	q.Flush()
+	issues := pub.snapshot()
+	require.Len(t, issues, 2)
+	for _, issue := range issues {
+		assert.Contains(t, issue.Message, "peer "+issue.Subject+" of network instance blue")
+	}
+	const source = "ze request network instance blue peer 192.0.2.41 teardown 4"
+	assert.Equal(t, source, issues[0].Fix)
+	assert.Equal(t, source+" && ze request network instance blue peer 192.0.2.42 teardown 4", issues[1].Fix)
 }
 
 // TestBGPPluginRuntimeChecksAnswerBothTransports proves AC-71: bgp-rs answers

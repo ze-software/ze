@@ -454,7 +454,7 @@ func (r *RIBManager) recordSessionReadyFailure(peerAddr string, session uint64, 
 	msgBuf.Str("bgp-rib: session-ready report for peer ").Str(peerAddr).
 		Str(" session ").Uint(session).
 		Str(" was not delivered (").Str(reason).
-		Str("); live forwards for this peer stay delayed behind the replay fence (End-of-RIB is not held)")
+		Str("); the End-of-RIB and the live forwards for this peer are delayed until the replay fence falls, 150 seconds after the last progress")
 	msg := msgBuf.String()
 	reportErr := raiseTransientIssue(r.issues, codeDoctorBGPSessionReadyFailed, peerAddr, msg, fix)
 	logger().Warn(msg,
@@ -749,7 +749,7 @@ func (r *RIBManager) sessionReadyFailedDiagnostics() []rpc.DoctorCheckDiagnostic
 		var tb textbuf.Buffer
 		tb.Str("BGP peer ").Str(e.peer).Str(" session ").Uint(e.session).
 			Str(" session-ready report is still owed (").Str(e.reason).
-			Str("), so live forwards for this peer stay delayed behind the replay fence (End-of-RIB is not held).")
+			Str("), so the End-of-RIB and the live forwards for this peer are delayed until the replay fence falls, 150 seconds after the last progress.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPSessionReadyFailed,
 			Severity: doctorSeverityWarning,
@@ -760,7 +760,7 @@ func (r *RIBManager) sessionReadyFailedDiagnostics() []rpc.DoctorCheckDiagnostic
 	if overflow > 0 {
 		var tb textbuf.Buffer
 		tb.Uint(overflow).Str(" additional peers beyond the ").Int(maxTrackedSessionReadyPeers).
-			Str("-peer tracking cap still owe a session-ready report, delaying their live forwards behind replay.")
+			Str("-peer tracking cap still owe a session-ready report, delaying their End-of-RIB and live forwards.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPSessionReadyFailed,
 			Severity: doctorSeverityWarning,

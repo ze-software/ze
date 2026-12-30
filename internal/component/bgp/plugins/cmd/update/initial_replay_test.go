@@ -10,8 +10,8 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 )
 
-// initialReplayTestMeta is the metadata bgp-rib's replayRoutesWithCursor
-// attaches to a forwarded initial-replay group.
+// initialReplayTestMeta is the metadata bgp-rib's replayGroupsContext attaches to a
+// forwarded initial-replay group.
 func initialReplayTestMeta() map[string]any {
 	return map[string]any{
 		bgptypes.SentOwnerMessageMeta:     "91",

@@ -2,6 +2,7 @@
 // Related: update_delay.go -- the hold of one instance
 // Related: restart_start.go -- RestartingStart, and the wait of the retained routes
 // Related: reactor.go -- preparePeerStartupByKey, the one caller
+// Related: register_doctor_selection.go -- the warning of a hold whose selection nobody reported
 // RFC: standards/rfc/short/rfc4724.md -- Section 4.1, the upper bound of a deferred route selection
 
 package reactor
@@ -16,6 +17,7 @@ import (
 	bgpserver "github.com/ze-software/ze/internal/component/bgp/server"
 	"github.com/ze-software/ze/internal/component/plugin"
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/networkinstance"
@@ -64,6 +66,11 @@ type instanceDeferral struct {
 // have declared its capabilities, and no peer may have started. A later call does
 // nothing, so a reload that adds or changes max-delay arms nothing.
 //
+// Each hold is armed before the event is sent, so a selection that is reported at
+// once finds its hold. When a process got the event, the holds also wait for that
+// report, for the longest bound of all instances and a margin: an instance that
+// imports the routes of another one is selected after it.
+//
 // configured is every peer about to start. The caller MUST NOT hold r.mu.
 func (r *Reactor) deferAtStart(configured map[peerKey]*Peer) {
 	r.mu.Lock()
@@ -101,21 +108,53 @@ func (r *Reactor) deferAtStart(configured map[peerKey]*Peer) {
 	if r.restartStart != nil {
 		r.restartStart.BoundsDecided(longest)
 	}
-	r.publishDeferralBound(event)
+	if r.publishDeferralBound(event) == 0 {
+		return // Nobody was told of the bound, so nobody reports a selection.
+	}
+	limit := longest + ribevents.SelectionReleaseMargin
+	r.updateDelay.awaitSelection(r.clock, limit)
+	for _, hold := range holds {
+		hold.awaitSelection(r.clock, limit)
+	}
 }
 
-// publishDeferralBound sends the bounds to bgp-rib. The events of the peers that
-// start next follow it in the queue of the same process.
-func (r *Reactor) publishDeferralBound(event bgpevents.DeferralBound) {
+// subscribeSelectionComplete tells the hold of a network instance that the routes
+// of the instance are selected. The event reaches the bus the same way from a
+// plugin inside the daemon and from a forked one. MUST run after SetEventBus and
+// before the peers start (deferAtStart).
+func (r *Reactor) subscribeSelectionComplete() {
 	if r.eventBus == nil {
 		return
 	}
-	if _, err := deferralBound.Emit(r.eventBus, event); err != nil {
+	unsubscribe := ribevents.SelectionComplete.Subscribe(r.eventBus, r.onSelectionComplete)
+	r.eventBusUnsubs = append(r.eventBusUnsubs, unsubscribe)
+}
+
+// onSelectionComplete runs on the goroutine of the process that reports, inside its
+// emit. So it takes the lock of that one hold and never r.mu, and the initial syncs
+// it releases run on goroutines of their own.
+func (r *Reactor) onSelectionComplete(event *ribevents.SelectionCompleteEvent) {
+	if event == nil {
+		return
+	}
+	r.updateDelayOf(event.NetworkInstance).selectionComplete()
+}
+
+// publishDeferralBound sends the bounds to bgp-rib, and answers how many processes
+// got them. The events of the peers that start next follow it in the queue of the
+// same process.
+func (r *Reactor) publishDeferralBound(event bgpevents.DeferralBound) int {
+	if r.eventBus == nil {
+		return 0
+	}
+	receivers, err := deferralBound.Emit(r.eventBus, event)
+	if err != nil {
 		reactorLogger().Warn("bgp-rib was not told how long to defer route selection, so it selects routes at once",
 			"code", bgpserver.CodeDoctorBGPPluginEventsUndelivered,
 			"why", "ze still holds back every advertisement until its own deferral ends",
 			"fix", bgpserver.PluginEventsUndeliveredFix, "error", err)
 	}
+	return receivers
 }
 
 // instanceDeferrals decides the bound of every network instance of the

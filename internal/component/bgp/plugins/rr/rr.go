@@ -68,10 +68,9 @@ const (
 	eventOpen   = "open"
 
 	updateRouteTimeout = 60 * time.Second
-	// peerReplayTimeout bounds the stored-page phase of one peer-up replay:
-	// every page read, admission and relay runs under it, so none of them can
-	// begin after it ends.
-	peerReplayTimeout      = 2 * time.Minute
+	// peerReplayTimeout is how long one peer-up replay may go on without a written
+	// page (ribevents.ReplayTimer).
+	peerReplayTimeout      = ribevents.ReplayTimeBudget
 	replayConvergenceMax   = 10
 	replayConvergenceDelay = 20 * time.Millisecond
 	statusDone             = "done"
@@ -90,6 +89,16 @@ type peerState struct {
 	// replaySources belongs to this original established destination. It is
 	// captured once before its replay starts and reads no later actor's state.
 	replaySources []ribevents.ReplaySource
+	// replayFloor is the last UPDATE of any source that this plugin had processed
+	// when this destination came up, captured with replaySources. The cut of the
+	// replay is never below it (ribevents.RelayReplayFloor).
+	replayFloor uint64
+	// replayWalk is how far a failed replay came. Its repeat goes on from there. It
+	// is guarded by mu and cleared with replayDebt.
+	replayWalk replayWalk
+	// replayStarting is true from the peer-up that owes a replay, or from the start of
+	// a repeat, until that run pins this actor. Guarded by mu.
+	replayStarting bool
 	// replayDebt is current work for this original target only, guarded by mu.
 	replayDebt        *peerReplayDebt
 	replayCalls       uint64 // Guarded by mu; pins this original actor until its admitted replay returns.
@@ -97,12 +106,20 @@ type peerState struct {
 	sourceOutputDebt  error
 	departureOwed     *departureWork
 	departureCall     sync.Mutex
-	targetOutputDebt  error
+	// targetOutputDebt is a departure toward this session whose outcome is unknown. It
+	// ends with the session. Guarded by mu.
+	targetOutputDebt error
 	// inventoryRevision and processedMsgID are guarded by withdrawalMu. They
 	// describe only this original actor's current receive projection, not a
 	// tombstone or a second route inventory.
-	inventoryRevision    uint64
-	processedMsgID       uint64
+	inventoryRevision uint64
+	processedMsgID    uint64
+	// processedReceipt and processedPolicyEpoch are those of the UPDATE that
+	// processedMsgID names. A removed path is withdrawn under them, because no
+	// inventory row names them once the source withdrew it (nameRemovedPath).
+	// They stay when the lease of the source goes. Guarded by withdrawalMu.
+	processedReceipt     uint64
+	processedPolicyEpoch uint64
 	leaseMu              sync.Mutex
 	leaseCall            sync.Mutex
 	Address              string
@@ -118,7 +135,10 @@ type peerState struct {
 	Internal             bool // Session is iBGP (internal); false for eBGP (Q-5, AC-19).
 	RRClient             bool // Session is an RFC 4456 route-reflector client.
 	UpdateSendDenied     bool
-	awaitingSessionReady bool   // Guarded by mu; true while reactor forwardOrderHold awaits signalSessionReady.
+	// awaitingSessionReady is true from a peer-up that owes a readiness report until
+	// the first run of its replay ends, however it ends. Live changes go through the
+	// lane of their source meanwhile (rrForwardDispatcher). Guarded by mu.
+	awaitingSessionReady bool
 	ReplayGen            uint64 // Incremented on each state-up, guards stale goroutines
 	Families             map[family.Family]bool
 	Capabilities         map[string]bool
@@ -165,8 +185,6 @@ type nativeLookupKey struct {
 // CLUSTER_LIST prepend, and next-hop rewriting.
 type routeReflector struct {
 	networkInstance string
-	replayRetryMu   sync.Mutex
-	replayRetryIdle chan struct{}
 	cleanupPending  map[peerIdentity]uint64
 	workMu          sync.Mutex
 	workErr         error
@@ -195,6 +213,9 @@ type routeReflector struct {
 	// withdrawals tracks announced routes per source peer for withdrawal on peer-down.
 	// Observed address -> original owner, physical connection and native route key -> withdrawalInfo.
 	withdrawals map[string]map[withdrawalKey]withdrawalInfo
+	// lastProcessedMsgID is the highest UPDATE of any source, ended ones included,
+	// that the inventory has applied (noteProcessedLocked). Guarded by withdrawalMu.
+	lastProcessedMsgID uint64
 	// routeConn, nativeIndex, sourceCounts and addressTracked index withdrawals
 	// under withdrawalMu so hot-path puts, withdraws and stored checks stay O(1).
 	routeConn      map[ownerRouteKey]uint64
@@ -204,9 +225,10 @@ type routeReflector struct {
 	// sourcePolicy holds each source's open source-policy transaction
 	// (source_policy.go), keyed by original owner and guarded by withdrawalMu.
 	sourcePolicy map[uint64]*sourcePolicyTxn
-	// forwards counts the received UPDATEs being reflected, and validation
-	// is the revalidation worker (nil without an event bus): a source-policy
-	// phase waits for both (settleSource).
+	// forwards counts the output being handed to the engine, and validation holds the
+	// validation lane of each client (nil without an event bus). A settlement waits for
+	// both, and so does a source-policy phase, but only for the output that can carry a
+	// route of its own source (settleEvents, settleSource).
 	forwards        forwardGate
 	forwardDispatch *rrForwardDispatcher
 	validation      *validationQueue
@@ -232,6 +254,9 @@ type routeReflector struct {
 	// owed until it decides them, so a command timeout would only stop the
 	// waiter. Nil in struct-literal unit owners, which have no lifecycle.
 	downCtx context.Context
+	// replayRepeat starts the owed peer-up replays again until downCtx ends. It rests
+	// while downCtx is nil.
+	replayRepeat ribevents.ReplayRepeat
 
 	// dispatchCommandHook replaces SDK DispatchCommandArgs in unit tests.
 	// Nil in production (zero overhead).
@@ -280,6 +305,9 @@ func serveRouteReflector(p *sdk.Plugin) int {
 
 	// Register text event handler for fork-mode delivery (fallback).
 	p.OnEvent(host.handleTextEvent)
+	// Run joins the event handler that runs before it returns, and that handler can wait
+	// for the engine for as long as one forward has.
+	p.OnStopping(host.beginStop)
 	p.OnEventSettlement(host.settleEvents)
 	p.OnDoctorCheck(host.doctorCheck)
 	p.OnCurrentExportOffer(host.handleCurrentExportOffer)
@@ -385,11 +413,13 @@ func (rr *routeReflector) forwardUpdate(ctx context.Context, source peerIdentity
 	return rr.forwardCaptured(ctx, source, msgID, targets)
 }
 
-func (rr *routeReflector) forwardCaptured(ctx context.Context, _ peerIdentity, msgID uint64, targets []peerTarget) error {
+func (rr *routeReflector) forwardCaptured(ctx context.Context, source peerIdentity, msgID uint64, targets []peerTarget) error {
 	if rr.stopping.Load() {
 		return rr.plugin.ReleaseCachedInInstance(ctx, rr.networkInstance, []uint64{msgID})
 	}
 	if len(targets) == 0 {
+		logger().Debug("bgp-rr: received UPDATE is reflected to nobody: no peer that is up takes routes of this source",
+			"source", source.address, "message-id", msgID)
 		return rr.plugin.ReleaseCachedInInstance(ctx, rr.networkInstance, []uint64{msgID})
 	}
 	captured := make([]rpc.ForwardTarget, 0, len(targets))
@@ -590,6 +620,7 @@ func (rr *routeReflector) handleStructuredState(se *rpc.StructuredEvent) error {
 		}
 		peer.ReplayGen++
 		peer.awaitingSessionReady = se.InitialReplay != 0
+		peer.replayStarting = true
 		target := peerTarget{identity: identity, session: peer.DestinationSession, generation: peer.ReplayGen}
 		rr.mu.Unlock()
 		rr.startPeerReplay(target, se.InitialReplay)
@@ -651,8 +682,11 @@ func (rr *routeReflector) handleStateDown(source peerIdentity, generation uint64
 	state.awaitingSessionReady = false
 	state.optionalReplayErr = nil
 	state.replayDebt = nil
+	state.replayWalk = replayWalk{}
+	state.targetOutputDebt = nil // No writer can deliver to a session that ended.
 	rr.mu.Unlock()
 	rr.clearSessionReadyFailure(source)
+	rr.endValidationLane(source)
 	rr.withdrawalMu.Lock()
 	entries := make(map[withdrawalKey]withdrawalInfo)
 	for key, info := range rr.withdrawals[source.address.String()] {
@@ -793,57 +827,71 @@ type withdrawalGroup struct {
 	generation uint64
 }
 
+// command names prefixes, routes of the group, in one withdrawal.
+func (group withdrawalGroup) command(prefixes []string) string {
+	if !group.wireForm {
+		return nlriDelCmd(group.family.String(), prefixes)
+	}
+	var text textbuf.Buffer
+	text.Str("update hex nlri ").Str(group.family.String())
+	if group.addPath {
+		text.Str(" addpath")
+	}
+	for _, prefix := range prefixes {
+		text.Str(" del ").Str(prefix)
+	}
+	return text.String()
+}
+
 // sendPeerDown runs one departure on a departure worker. It sends the
 // departed source's routes to every peer except that source, grouped by
 // family, wire form and ADD-PATH, at most withdrawalBatchSize routes per
 // request to bound command length.
+//
+// It asks one peer after the other, and a peer behind its replay fence does not answer
+// before the fence falls. So those come last, after the other peers of every batch
+// (fencedLast).
+//
+// A peer that fails keeps the departure from no other one. Its debt ends with its
+// session, and the settlement after that removes the source's rows without another
+// send (noteTargetOutputFailure).
 func (rr *routeReflector) sendPeerDown(ctx context.Context, source peerIdentity, work departureWork) error {
-	for _, batch := range work.batches {
-		if err := rr.sendDepartureBatch(ctx, source, batch); err != nil {
-			return err
-		}
+	var failed error
+	for _, batch := range rr.fencedLast(work.batches) {
+		failed = errors.Join(failed, rr.sendDepartureBatch(ctx, source, batch))
 	}
-	return nil
+	return failed
 }
 
+// sendDepartureBatch sends a client the whole batch before it goes on to the next one, so a
+// client that does not answer holds back nothing from those before it.
 func (rr *routeReflector) sendDepartureBatch(ctx context.Context, source peerIdentity, work departureBatch) error {
-	byGroup := make(map[withdrawalGroup][]string)
-	for _, info := range work.entries {
-		group := withdrawalGroup{family: info.Family, wireForm: info.WireForm, addPath: info.AddPath, owner: info.SourceOwner, generation: info.Generation}
-		byGroup[group] = append(byGroup[group], info.Prefix)
+	requests := work.requests()
+	var failed error
+	for _, target := range work.targets {
+		failed = errors.Join(failed, rr.sendDepartureTo(ctx, source, target, requests))
 	}
-	for group, prefixes := range byGroup {
-		slices.Sort(prefixes)
-		for i := 0; i < len(prefixes); i += withdrawalBatchSize {
-			end := min(i+withdrawalBatchSize, len(prefixes))
-			command := nlriDelCmd(group.family.String(), prefixes[i:end])
-			if group.wireForm {
-				var text textbuf.Buffer
-				text.Str("update hex nlri ").Str(group.family.String())
-				if group.addPath {
-					text.Str(" addpath")
-				}
-				for _, prefix := range prefixes[i:end] {
-					text.Str(" del ").Str(prefix)
-				}
-				command = text.String()
-			}
-			for _, target := range work.targets {
-				err := rr.recoverRouteSel(ctx, target, command, source, group.owner, group.generation)
-				if err == nil {
-					continue
-				}
-				// The engine can retire the target session before this plugin
-				// sees its DOWN. Its typed refusal is a definite non-delivery:
-				// nothing reached the session and its Adj-RIB-Out ended with
-				// it, so this target is owed nothing and the others still get
-				// the departure.
-				if errors.Is(err, rpc.ErrTargetSessionRetired) {
-					continue
-				}
-				rr.noteTargetOutputFailure(target, "original source departure", err)
-				return err
-			}
+	return failed
+}
+
+// sendDepartureTo sends requests to target, and ends at the first one whose outcome target
+// owes.
+func (rr *routeReflector) sendDepartureTo(ctx context.Context, source peerIdentity, target peerTarget, requests []departureRequest) error {
+	for _, request := range requests {
+		err := rr.recoverRouteSel(ctx, target, request.command, source, request.owner, request.generation)
+		if err == nil {
+			continue
+		}
+		// The engine can retire the target session before this plugin
+		// sees its DOWN. Its typed refusal is a definite non-delivery:
+		// nothing reached the session and its Adj-RIB-Out ended with
+		// it, so this target is owed nothing and the others still get
+		// the departure.
+		if errors.Is(err, rpc.ErrTargetSessionRetired) {
+			continue
+		}
+		if rr.noteTargetOutputFailure(target, "original source departure", err) {
+			return err
 		}
 	}
 	return nil
@@ -1147,8 +1195,16 @@ func recordedFamilyNames(families map[family.Family]bool) []string {
 // destination grants `send [ update ]` to this plugin, the replay owner, and
 // gives the store nothing, so a relay the store sent would be refused.
 //
-// The gen parameter guards against rapid reconnects: if the peer's ReplayGen
+// The target's generation guards against rapid reconnects: if the peer's ReplayGen
 // has changed by the time replay finishes, this goroutine is stale.
+//
+// The whole run has one time budget (ribevents.ReplayTimeBudget): from here to the
+// first written page, the wait for the sources included, then from each written
+// page to the next, and from the last one to the report. The stored routes end at
+// a cut (replayRun.pages). A read that fails ends the replay with no report
+// (endFailedRead), except for a store that is absent at the first call: its table
+// ended with its process, so there is nothing stored to send (nothingStored). Only
+// the stop of the plugin ends parent, and then nobody is left to repeat the replay.
 // initialReplay MUST be the receipt captured by this replay's peer-up event.
 func (rr *routeReflector) replayForPeer(parent context.Context, target peerTarget, initialReplay uint64, done chan struct{}) {
 	defer rr.replays.finish(done)
@@ -1157,116 +1213,53 @@ func (rr *routeReflector) replayForPeer(parent context.Context, target peerTarge
 		return
 	}
 	defer rr.finishPeerReplay(target.identity, state)
-	ctx, cancel := context.WithTimeout(parent, peerReplayTimeout)
-	defer cancel()
-	destination := target.identity.address.String()
-	var relayFailure error
-	var optionalReadFailure error
-	relay := func(ctx context.Context, destination string, routes []rpc.StoredRoute) error {
-		err := rr.relayToPeer(ctx, target, destination, routes)
-		if err != nil {
-			if _, ok := errors.AsType[*optionalReceiveReadError](err); ok {
-				if optionalReadFailure == nil {
-					optionalReadFailure = err
-				}
-				return nil
-			}
-			relayFailure = err
-		}
-		return err
-	}
-	readFailure := rr.waitReplaySources(ctx, target, state.replaySources)
-	if readFailure != nil {
-		if !errors.Is(readFailure, ribevents.ErrReplayStoreAbsent) {
-			rr.rememberReplay(target, initialReplay, readFailure)
-			return
-		}
-	}
-	rr.mu.Lock()
-	state.replaySources = nil
-	rr.mu.Unlock()
+	run := rr.newReplayRun(target, state)
+	failed := run.stored(parent)
 	if !rr.targetCurrent(target) {
 		return
 	}
-	replayed := 0
-	if readFailure == nil {
-		for attempt := 0; attempt <= replayConvergenceMax; attempt++ {
-			relayFailure = nil
-			optionalReadFailure = nil
-			progress, err := ribevents.RelayReplay(ctx, rr.dispatchCommand, relay, destination, 0, "")
-			readFailure = err
-			replayed += progress.Replayed
-			last := progress.LastIndex
-			for range replayConvergenceMax {
-				if readFailure != nil {
-					break
-				}
-				if last == 0 {
-					break
-				}
-				if !rr.targetCurrent(target) {
-					return
-				}
-				delta, err := ribevents.RelayReplay(ctx, rr.dispatchCommand, relay, destination, last, "")
-				replayed += delta.Replayed
-				if err != nil {
-					readFailure = err
-					break
-				}
-				if delta.Replayed == 0 {
-					break
-				}
-				last = delta.LastIndex
-			}
-			if relayFailure == nil {
-				break
-			}
-			if !isJoinedDepartedSourceRelayError(relayFailure) {
-				break
-			}
-			if !rr.targetCurrent(target) {
-				break
-			}
-			if attempt == replayConvergenceMax {
-				break
-			}
-			if err := waitStoredEligibility(ctx); err != nil {
-				break
-			}
+	var absent error
+	if read, unread := errors.AsType[*replayReadError](failed); unread {
+		if parent.Err() != nil {
+			return // The plugin stops: the read did not fail, so nothing is raised.
 		}
+		if !run.nothingStored(read) {
+			run.endFailedRead(parent, initialReplay, read)
+			return
+		}
+		absent = read.cause
+		failed = nil
 	}
-	if relayFailure != nil {
-		rr.rememberReplay(target, initialReplay, relayFailure)
-		return
-	}
-	optionalFailure := readFailure
-	if optionalFailure == nil {
-		optionalFailure = optionalReadFailure
-	}
-	if optionalFailure != nil {
-		// An optional PAGE READ refuses no already joined output. In particular,
-		// its expired context or unannounced eligibility gate must not suppress
-		// mandatory selecting-RIB replay or release of FencesLiveForwards.
-		rr.reportOptionalReplay(parent, target, optionalFailure)
-	}
-	if optionalFailure == nil {
-		rr.reportOptionalReplay(parent, target, nil)
-	}
-	flowCount, failed := rr.replayFlowSpecs(parent, target)
-	replayed += flowCount
 	if failed != nil {
+		run.keepWalk()
 		rr.rememberReplay(target, initialReplay, failed)
 		return
 	}
-	if replayed > 0 {
-		failed = rr.sendEOR(parent, target)
+	// A nil absent clears the report of an earlier run.
+	rr.reportOptionalReplay(parent, target, absent)
+	if failed = run.sendRules(parent, run.timer); failed != nil {
+		run.keepWalk()
+		rr.rememberReplay(target, initialReplay, failed)
+		return
+	}
+	bounded, cancel := run.timer.Bound(parent)
+	defer cancel()
+	if run.walk.replayed > 0 {
+		failed = rr.sendEOR(bounded, target)
 	}
 	if failed == nil {
-		failed = rr.signalSessionReady(parent, target, initialReplay)
+		failed = rr.signalSessionReady(bounded, target, initialReplay)
 	}
-	// These final writes are required. Their unknown completion cannot be
-	// converted into a safe eligibility read retry or an optional-store warning.
-	rr.noteTargetOutputFailure(target, "peer-UP final End-of-RIB and readiness", failed)
+	// Neither step carries a route, so a failure of one leaves no route whose delivery
+	// is unknown, and no settlement waits for it. The replay stays owed. The engine
+	// sends a family's replay marker once in a session and counts one report of this
+	// plugin, so a repeat of a step that did arrive changes nothing.
+	if errors.Is(failed, rpc.ErrTargetSessionRetired) {
+		failed = nil // The session is over and is owed nothing. Its DOWN follows.
+	}
+	if failed != nil {
+		run.keepWalk()
+	}
 	rr.rememberReplay(target, initialReplay, failed)
 }
 
@@ -1318,7 +1311,8 @@ func (rr *routeReflector) sendEOR(parent context.Context, target peerTarget) err
 }
 
 // signalSessionReady reports completion of this plugin's initial replay so the
-// engine can release live forwards held behind it. End-of-RIB is independent.
+// engine can release what it holds behind that replay. A replay that missed a
+// stored route MUST NOT be reported.
 // The local generation check rejects known stale work; the captured receipt also
 // fences a reconnect after that check at the command consumer.
 // initialReplay MUST come from the replay's peer-up event, never a current-session lookup.
@@ -1331,11 +1325,6 @@ func (rr *routeReflector) signalSessionReady(parent context.Context, target peer
 	}
 	err := rr.dispatchSessionReady(parent, target, initialReplay)
 	if err == nil {
-		rr.mu.Lock()
-		if state := rr.peers[target.identity]; state != nil && state.DestinationSession == target.session && state.ReplayGen == target.generation {
-			state.awaitingSessionReady = false
-		}
-		rr.mu.Unlock()
 		rr.clearSessionReadyFailure(target.identity)
 		return nil
 	}

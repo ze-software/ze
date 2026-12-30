@@ -193,7 +193,7 @@ func TestReplayEmptyRibOut(t *testing.T) {
 
 // TestPeerUpEmptyRibOutSignalsReady drives the two peer-up ENTRY POINTS with an
 // empty Adj-RIB-Out, which is the state of every fresh BGP session before any
-// route is originated. It must reach replayRoutesWithCursor's len(groups)==0
+// route is originated. It must reach replayGroupsContext's len(groups)==0
 // branch and dispatch "plugin session ready".
 //
 // This asserts the report that lowers the replay fence, not a return value. The
@@ -204,7 +204,7 @@ func TestReplayEmptyRibOut(t *testing.T) {
 // for the whole session.
 //
 // Deliberately driven from handleState/handleStructuredState rather than by
-// calling replayRoutesWithCursor(addr, nil, receipt) directly: the bug was never in the
+// calling runPeerUpReplay without groups directly: the bug was never in the
 // helper, it was that no caller ever reached it with an empty collection. A test
 // on the helper stays green through the entire bug (see
 // TestReplayReadySignalUsesRequestPeer, which did). Per ai/rules/evidence.md
@@ -303,13 +303,13 @@ func TestPeerUpEmptyRibOutSignalsReadyOnceOnly(t *testing.T) {
 // under "request peer <sel> plugin session ready" (ze-peer-cmd); sending it via
 // update-route, which prepends a bare "peer <sel>", would no longer resolve.
 //
-// VALIDATES: replayRoutesWithCursor emits "request peer <addr> plugin session ready".
+// VALIDATES: runPeerUpReplay emits "request peer <addr> plugin session ready".
 // PREVENTS: Reconnect ready signal silently lost after the update-route split.
 func TestReplayReadySignalUsesRequestPeer(t *testing.T) {
 	var dispatched []string
 	r := &RIBManager{dispatchHook: func(cmd string) { dispatched = append(dispatched, cmd) }}
 
-	r.replayRoutesWithCursor("10.0.0.1", nil, 19)
+	r.runPeerUpReplay(t.Context(), &peerUpReplay{address: "10.0.0.1", cameUp: true, initialReplay: 19})
 
 	require.Len(t, dispatched, 1)
 	assert.Equal(t, "request peer 10.0.0.1 plugin session ready session 19", dispatched[0])

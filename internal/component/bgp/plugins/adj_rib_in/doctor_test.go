@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
@@ -423,7 +424,7 @@ func TestDoctorAdjRIBInPeerUpReplayIncomplete(t *testing.T) {
 	})
 	q.Flush()
 
-	wantFix := fixResetBGPPeerInInstance("", targetPeer.String())
+	wantFix := bgp.ResetPeerCommand("", targetPeer.String())
 	findings := r.runtimeDoctorCheck()
 	require.Len(t, findings, 1)
 	assert.Equal(t, codeDoctorBGPPeerUpReplayIncomplete, findings[0].Code)
@@ -486,7 +487,7 @@ func TestDoctorAdjRIBInSessionReadyFailed(t *testing.T) {
 	})
 	q.Flush()
 
-	wantFix := fixResetBGPPeerInInstance("", targetPeer.String())
+	wantFix := bgp.ResetPeerCommand("", targetPeer.String())
 	findings := r.runtimeDoctorCheck()
 	require.Len(t, findings, 1)
 	assert.Equal(t, codeDoctorBGPSessionReadyFailed, findings[0].Code)
@@ -526,9 +527,10 @@ func TestDoctorAdjRIBInSessionReadyFailed(t *testing.T) {
 // TestDoctorPeerResetFixNamesTheInstance fails the replay and the session-ready
 // report of a peer in network instance red.
 //
-// VALIDATES: the command of each report resets the peer of red.
+// VALIDATES: the command of each report resets the peer of red, and the text of each
+// report names the peer with its instance.
 // PREVENTS: an operator who runs the printed command and resets the peer of the
-// default instance at the same address.
+// default instance at the same address, or who looks for the problem there.
 // MUTATION: reportPeerUpReplayFailure or signalSessionReady with instance "".
 func TestDoctorPeerResetFixNamesTheInstance(t *testing.T) {
 	r := newTestManager(t)
@@ -546,6 +548,7 @@ func TestDoctorPeerResetFixNamesTheInstance(t *testing.T) {
 	require.Len(t, issues, 2)
 	for _, issue := range issues {
 		assert.Equal(t, "ze request network instance red peer 10.0.0.4 teardown 4", issue.Fix, issue.Code)
+		assert.Contains(t, issue.Message, "for peer 10.0.0.4 of network instance red", issue.Code)
 	}
 }
 

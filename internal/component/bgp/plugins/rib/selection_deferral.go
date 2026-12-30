@@ -718,14 +718,20 @@ func (rp *ribPlugin) handleDeferralBound(jsonStr string) (handled bool, err erro
 //
 // RFC 4724 Section 4.1: "To put an upper bound on the amount of time a router defers its route selection, an implementation MUST support a (configurable) timer that imposes this upper bound."
 func (rp *ribPlugin) deferSelection(bounds map[string]time.Duration) {
+	armed := make(map[string]time.Duration, len(bounds))
+	bounded := make(map[string]struct{}, len(bounds))
+	for instance, bound := range bounds {
+		armed[instance] = 0
+		if bound > 0 {
+			bounded[instance] = struct{}{}
+		}
+	}
 	rp.mu.Lock()
 	clear(rp.interrupted)
+	rp.bounded = bounded // replaced, never written after this
 	managers := rp.allRIBsLocked()
 	rp.mu.Unlock()
-	armed := make(map[string]time.Duration, len(bounds))
-	for instance := range bounds {
-		armed[instance] = 0
-	}
+	withoutRIB := maps.Clone(bounded)
 	for _, mgr := range managers {
 		// The hold of an earlier start that ended is forgotten. One that still
 		// runs keeps its own timer.
@@ -733,12 +739,16 @@ func (rp *ribPlugin) deferSelection(bounds map[string]time.Duration) {
 			mgr.resetSelectionDeferral()
 		}
 		armed[mgr.networkInstance] = bounds[mgr.networkInstance]
+		delete(withoutRIB, mgr.networkInstance)
 	}
 	// An instance with no RIB here holds nothing, so nothing would end its wait:
-	// it stays at zero.
+	// it stays at zero, and is complete unless an instance that feeds it defers.
 	rp.completion.begin(armed)
 	for _, mgr := range managers {
 		rp.startHold(mgr, armed[mgr.networkInstance])
+	}
+	for _, instance := range slices.Sorted(maps.Keys(withoutRIB)) {
+		rp.completion.defersNothing(instance)
 	}
 }
 
@@ -767,38 +777,55 @@ func (rp *ribPlugin) interruptHold(mgr *RIBManager) {
 }
 
 // resumeHold makes mgr, a new RIB with its configuration installed, go on with
-// what is left of the hold that its network instance had. It does nothing when no
-// hold was interrupted, when the bound passed since, and when none of the peers of
-// the start is configured. In the last case it keeps the record, because the
-// transaction can still be undone; settleHolds drops it once it is accepted.
+// what is left of the hold that its network instance had. When there is none, and
+// this start of BGP gave the instance a bound, the instance is complete once the
+// transaction is accepted or undone (handleConfigComplete).
 //
 // The caller MUST call it before an event can reach mgr, which would elect, and
 // MUST call selectionCompletion.plan after it, which announces the wait.
+func (rp *ribPlugin) resumeHold(mgr *RIBManager) {
+	if rp.continueHold(mgr) {
+		return
+	}
+	rp.mu.RLock()
+	_, bounded := rp.bounded[mgr.networkInstance]
+	rp.mu.RUnlock()
+	if bounded {
+		rp.completion.returned(mgr.networkInstance)
+	}
+}
+
+// continueHold runs the rest of an interrupted hold in mgr. It answers false, and
+// runs nothing, when no hold was interrupted, when the bound passed since, and when
+// none of the peers of the start is configured. In the last case it keeps the
+// record, because the transaction can still be undone; settleHolds drops it once it
+// is accepted.
 //
 // RFC 4724 Section 4.1: "To put an upper bound on the amount of time a router defers its route selection, an implementation MUST support a (configurable) timer that imposes this upper bound."
-func (rp *ribPlugin) resumeHold(mgr *RIBManager) {
+func (rp *ribPlugin) continueHold(mgr *RIBManager) bool {
 	instance := mgr.networkInstance
 	rp.mu.RLock()
 	hold, interrupted := rp.interrupted[instance]
 	rp.mu.RUnlock()
 	if !interrupted {
-		return
+		return false
 	}
 	left := hold.ends.Sub(mgr.deferClock().Now())
 	if left <= 0 {
 		rp.forgetInterruptedHold(instance)
-		return
+		return false
 	}
 	configured := mgr.peersInForce()
 	awaited := hold.awaited(configured)
 	if hold.noneLeft(awaited) {
-		return
+		return false
 	}
 	rp.forgetInterruptedHold(instance)
 	rp.completion.resume(instance, left)
 	mgr.selectionDefer.resume(mgr.deferClock(), hold, left, configured, mgr.reselectDeferredFamily, mgr.selectionReleased)
 	logger().Info("bgp-rib: the network instance is back before the end of its graceful restart wait, so route selection goes on waiting for its neighbors",
 		"network-instance", mgr.metricInstance(), "seconds-left", int64(left/time.Second), "neighbors", len(awaited))
+	return true
 }
 
 func (rp *ribPlugin) forgetInterruptedHold(instance string) {

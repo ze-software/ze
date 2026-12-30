@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/binary"
 	"net/netip"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -47,6 +50,9 @@ type readyProducerAPI struct {
 	beforeReady   func()
 	attempts      chan error
 	beforeInitial func()
+	// forwarded, when set, takes the IDs of each bound live forward after the real
+	// consumer answered it.
+	forwarded chan []uint64
 }
 
 type readyProducerReceipt struct {
@@ -85,6 +91,14 @@ func (a *readyProducerAPI) RelayStoredRouteBound(ctx context.Context, destinatio
 	err := a.reactorAPIAdapter.RelayStoredRouteBound(ctx, destination, routes, sender, owner)
 	if a.afterRelay != nil {
 		a.afterRelay(sender, err)
+	}
+	return err
+}
+
+func (a *readyProducerAPI) ForwardUpdatesBound(ctx context.Context, ids []uint64, targets []rpc.ForwardTarget, name string, sender plugin.Sender, owner plugin.SelectedOwner) error {
+	err := a.reactorAPIAdapter.ForwardUpdatesBound(ctx, ids, targets, name, sender, owner)
+	if a.forwarded != nil {
+		a.forwarded <- append([]uint64(nil), ids...)
 	}
 	return err
 }
@@ -641,9 +655,41 @@ func TestPeerReadyRIBNativeReconnect(t *testing.T) {
 	}
 }
 
+// readyProducerReplayCode is the doctor and event code of a failed reflector replay.
+const readyProducerReplayCode = "doctor-bgp-rr-replay"
+
+// readyProducerOwedReplay waits until the reflector's own doctor check names a
+// failed replay with cause, and answers all rows of that check.
+func readyProducerOwedReplay(t *testing.T, proc *process.Process, cause string) []rpc.DoctorCheckDiagnostic {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		answer, err := proc.Conn().SendDoctorCheck(ctx, "bgp-rr-replay")
+		require.NoError(t, err, "the reflector never said that its replay is owed")
+		for _, row := range answer.Diagnostics {
+			if row.Code == readyProducerReplayCode && strings.Contains(row.Message, cause) {
+				return answer.Diagnostics
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("the reflector never said that its replay is owed: %+v", answer.Diagnostics)
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
 // TestPeerReadyRRReplayErrorCompletion observes the reflector's genuine
 // source-authority refusal and the resulting held replay fence. A replacement
 // can report ready only after its own stored replay reaches the wire.
+//
+// VALIDATES: a settlement of events succeeds beside a replay that fails, before and
+// after its failure. The reflector raises the error and keeps the replay owed, the
+// end of a settlement starts it again, and no run reports the session as ready. In
+// the stale case the session retires between two attempts of the first run.
+// PREVENTS: a failed replay that refuses the purge of expired routes, and a report
+// that lowers the fence of a client that misses stored routes.
 func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 	for _, stale := range []bool{false, true} {
 		name := "current"
@@ -652,6 +698,8 @@ func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			const owner = "bgp-rr"
+			report.ResetForTest()
+			t.Cleanup(report.ResetForTest)
 			f := ownershipRailNew(t, nil)
 			f.destination.settings.RouteReflectorClient = true
 			f.destination.refreshForwardFacts()
@@ -695,9 +743,14 @@ func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 				raiseTestReplayFence(f.destination, owner)
 			}
 			// Observe the first real writer result for each destination session.
-			// The reflector may retry the same failed source while settling.
+			// The reflector may try the same failed source again within one run.
 			originalResult, successorResult := make(chan error, 1), make(chan error, 1)
-			var onceOriginal, onceSuccessor sync.Once
+			var onceOriginal, onceRepeat, onceSuccessor sync.Once
+			// failed is set once the first run toward the original session has
+			// recorded its failure. That run relays nothing after it, so a later
+			// attempt toward that session belongs to a repeat.
+			var failed atomic.Bool
+			repeatResult := make(chan error, 1)
 			api.afterRelay = func(sender plugin.Sender, err error) {
 				_, session := sender.Destination()
 				switch session {
@@ -708,6 +761,9 @@ func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 						}
 						originalResult <- err
 					})
+					if failed.Load() {
+						onceRepeat.Do(func() { repeatResult <- err })
+					}
 				case successor.initialReplay.Load():
 					onceSuccessor.Do(func() { successorResult <- err })
 				}
@@ -723,18 +779,50 @@ func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("RR replay never reached the actual relay consumer")
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			settled := proc.SettleEventsApplied(ctx)
-			cancel()
-			if stale {
-				require.ErrorContains(t, settled, "outbound work belongs to a retired session")
-			} else {
-				require.ErrorContains(t, settled, "ended without retained membership")
+			settle := func() error {
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				return proc.SettleEventsApplied(ctx)
 			}
+			require.NoError(t, settle(), "a settlement joins output, never a replay")
 
-			// Settlement joined the replay lifecycle. An attempted readiness
-			// receipt would have reached the observation channel by now.
-			require.Empty(t, api.ready)
+			// What ended the run: the writer still refuses the source, or the
+			// session that the replay was for is gone.
+			cause := "ended without retained membership"
+			if stale {
+				cause = "outbound work belongs to a retired session"
+			}
+			rows := readyProducerOwedReplay(t, proc, cause)
+			require.Len(t, rows, 1, "the failed replay is the only thing owed")
+			require.Equal(t, "error", rows[0].Severity)
+			require.NotContains(t, rows[0].Message, "remains owed", "a joined refusal is no unknown write outcome")
+			failed.Store(true)
+
+			// The end of a settlement starts the owed replay again, and only once
+			// the first run has returned. So an attempt of the repeat proves that
+			// the first run is over, with every report it could have made.
+			expired := time.After(5 * time.Second)
+			for repeating := false; !repeating; {
+				require.NoError(t, settle(), "a replay that is owed refuses no settlement")
+				select {
+				case err := <-repeatResult:
+					require.ErrorContains(t, err, cause)
+					repeating = true
+				case <-expired:
+					t.Fatal("no settlement started the owed replay again")
+				case <-time.After(time.Millisecond):
+				}
+			}
+			require.Eventually(t, func() bool {
+				for _, issue := range report.Errors(0) {
+					if issue.Code == readyProducerReplayCode && strings.Contains(issue.Message, cause) {
+						return true
+					}
+				}
+				return false
+			}, 5*time.Second, time.Millisecond, "the failed replay must raise its error")
+
+			require.Empty(t, api.ready, "a failed replay must not report the session as ready")
 			require.False(t, apiSyncReleased(f.destination))
 			require.True(t, f.destination.forwardOrderHold(false))
 			require.Empty(t, f.conn.written())
@@ -745,7 +833,11 @@ func TestPeerReadyRRReplayErrorCompletion(t *testing.T) {
 				require.Same(t, original, f.destination.currentSession())
 			}
 
+			// The DOWN ends the repeats, and the settlement joins an attempt that is
+			// still with the engine. Nothing writes for the original session after it.
 			readyProducerState(t, proc, f.destination, original, rpc.SessionStateDown, 0)
+			require.NoError(t, settle())
+			require.Empty(t, api.ready, "no run toward the original session may report it as ready")
 			if !stale {
 				installSuccessor()
 			}

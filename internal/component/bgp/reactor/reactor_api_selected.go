@@ -56,6 +56,7 @@ func (a *reactorAPIAdapter) SelectRoutes(ctx context.Context, batch *plugin.Sele
 			return nil, fmt.Errorf("select-routes: destination %s key %x: %w", input.Destination, route.KeyNLRI, endedByWriter(session, err))
 		}
 		output.Results[i] = result
+		peer.noteSelected(owner.Sender(), input.DestinationSession, &input.Routes[i], result.Outcome)
 	}
 	return output, nil
 }

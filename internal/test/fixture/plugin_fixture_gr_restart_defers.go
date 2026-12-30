@@ -1,6 +1,7 @@
 // Design: docs/guide/graceful-restart.md -- Ze waits for its neighbors after a restart
 // Related: register_gr_restart_defers.go -- the registration of both drivers of this file
 // Related: plugin_fixture_gr_restart_state_bit.go -- grBitRequestRestart, the planned restart
+// Related: plugin_fixture_end_of_rib_table.go -- endOfRIBAfterRestart, the start with a large table
 // Related: storage_consumer_restart.go -- storageConsumerDaemon, one daemon over a kept database
 // RFC: standards/rfc/short/rfc4724.md -- Section 4.1, the deferral of route selection
 package fixture
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -37,6 +39,9 @@ const (
 
 	grDeferNotReleased = "not-released"
 	grDeferQuiesce     = "request quiesce"
+
+	// What `request quiesce` says of a neighbor during the startup delay.
+	grDeferHeld = "its initial routes wait for the startup delay"
 )
 
 var (
@@ -75,14 +80,15 @@ type grDeferRun struct {
 	first, second net.Conn
 }
 
-// grRestartDefers runs the shipped daemon twice over one database, with graceful
+// grRestartDefers runs the shipped daemon three times over one database, with graceful
 // restart on both neighbors and no update-delay. Its goal is to prove that only
-// the second start, after `request restart`, waits for the End-of-RIB of both.
+// the starts after `request restart` wait for the End-of-RIB of both.
 // Method: the first start is the control. It sends the route of one neighbor to
-// the other while neither has sent an End-of-RIB. In the second start Ze says that
-// it waits, has selected nothing and has sent nothing once it holds the routes of
-// the first neighbor. The better path comes before the End-of-RIB of the second
-// one, which therefore never receives the worse path.
+// the other while neither has sent an End-of-RIB. The second start is judged by
+// endOfRIBAfterRestart: a large table comes before the End-of-RIB of Ze. In the third
+// start Ze says that it waits, has selected nothing and has sent nothing once it holds
+// the routes of the first neighbor. The better path comes before the End-of-RIB of the
+// second one, which therefore never receives the worse path.
 func grRestartDefers(ctx context.Context, args []string) error {
 	if len(args) != 2 {
 		return errors.New("usage: plugin/gr-restart-defers-by-default <internal|forked> <port>")
@@ -124,6 +130,9 @@ func grRestartDefers(ctx context.Context, args []string) error {
 	}
 	if err := run("first-start.log", grDeferFirstStart, grBitRequestRestart); err != nil {
 		return fmt.Errorf("the first start: %w", err)
+	}
+	if err := run("restart-table.log", endOfRIBAfterRestart, grBitRequestRestart); err != nil {
+		return fmt.Errorf("the start with a table of %d prefixes after request restart: %w", eorTablePrefixes, err)
 	}
 	if err := run("restart.log", grDeferAfterRestart, grBitKill); err != nil {
 		return fmt.Errorf("the start after request restart: %w", err)
@@ -281,7 +290,7 @@ func grDeferNothingYet(ctx context.Context, run *grDeferRun) error {
 	}); err != nil {
 		return err
 	}
-	if err := storageConsumerCLI(run.sshPort, grDeferQuiesce, nil); err != nil {
+	if err := grDeferHeldRefusal(storageConsumerCLI(run.sshPort, grDeferQuiesce, nil)); err != nil {
 		return err
 	}
 	selected, err := grDeferRoutes(run.sshPort, shared+" | best")
@@ -294,6 +303,36 @@ func grDeferNothingYet(ctx context.Context, run *grDeferRun) error {
 	for _, address := range []string{roleIncomingSource, roleIncomingDest} {
 		if err := run.sentNothing(address); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// grDeferHeldRefusal requires that refusal, the answer of `request quiesce` during the
+// startup delay, proves that bgp-rib is done with the routes that were queued for it.
+//
+// The quiesce cannot succeed there, because both neighbors owe their whole initial
+// update. It asks every subsystem at the same time and names each one that is not done
+// after ten seconds. So when it names bgp-peer-sync alone, plugin-event-delivery is done:
+// each plugin applied the events that were queued for it when the quiesce began, and
+// bgp-rib wrote what it had selected from them. The reactor counts an End-of-RIB before it
+// queues the event, so this does not prove that bgp-rib has the End-of-RIB of the first
+// neighbor.
+func grDeferHeldRefusal(refusal error) error {
+	if refusal == nil {
+		return errors.New("request quiesce ended during the startup delay, although both neighbors wait for their initial routes")
+	}
+	_, answer, failed := strings.Cut(refusal.Error(), eorTableQuiesceFailed+": ")
+	if !failed {
+		return refusal
+	}
+	pending, reasons, _ := strings.Cut(answer, "\n")
+	if pending != "bgp-peer-sync" {
+		return fmt.Errorf("request quiesce names %q, want bgp-peer-sync alone: %w", pending, refusal)
+	}
+	for _, address := range []string{roleIncomingSource, roleIncomingDest} {
+		if !strings.Contains(reasons, "peer "+address+": "+grDeferHeld) {
+			return fmt.Errorf("request quiesce does not say of %s that %s: %w", address, grDeferHeld, refusal)
 		}
 	}
 	return nil

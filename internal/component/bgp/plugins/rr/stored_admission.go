@@ -24,11 +24,12 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// admitStoredRoute enrolls exactly one current original row before its caller
-// may dispatch output. A true answer owns one forwards.leave obligation; the
-// caller MUST release it after the complete target request has joined.
+// admitStoredRoute judges exactly one current original row. A true answer admits
+// no output: the caller MUST pass the route to enrollStoredRoutes, with the other
+// routes of its page, before it may dispatch any.
 // The loop is bounded by the caller's finite replay/validation deadline. A
 // projection race retries only its read, before any output has been admitted.
+// An eligibility read that did not give a verdict is an *eligibilityReadError.
 func (rr *routeReflector) admitStoredRoute(ctx context.Context, route rpc.StoredRoute) (bool, error) {
 	if _, bounded := ctx.Deadline(); !bounded {
 		return false, errors.New("bgp-rr: current route admission requires a finite deadline")
@@ -47,9 +48,12 @@ func (rr *routeReflector) admitStoredRoute(ctx context.Context, route rpc.Stored
 	if state == nil {
 		return false, nil
 	}
+	if removesPath(&route) {
+		return true, nil
+	}
 	for {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return false, &eligibilityReadError{cause: err}
 		}
 		rr.withdrawalMu.Lock()
 		rr.mu.RLock()
@@ -60,14 +64,14 @@ func (rr *routeReflector) admitStoredRoute(ctx context.Context, route rpc.Stored
 		if !route.Withdraw {
 			verdict, err := rr.storedRouteEligibility(ctx, validation, route, afterMsgID, member)
 			if err != nil {
-				return false, err
+				return false, &eligibilityReadError{cause: err}
 			}
 			switch verdict {
 			case storedEligibilityRejected:
 				return false, nil
 			case storedEligibilityPending:
 				if err := waitStoredEligibility(ctx); err != nil {
-					return false, err
+					return false, &eligibilityReadError{cause: err}
 				}
 				continue
 			case storedEligibilityAccepted:
@@ -102,7 +106,7 @@ func (rr *routeReflector) admitStoredRoute(ctx context.Context, route rpc.Stored
 			rr.withdrawalMu.Unlock()
 			state.leaseMu.Unlock()
 			if err := waitStoredEligibility(ctx); err != nil {
-				return false, err
+				return false, &eligibilityReadError{cause: err}
 			}
 			continue
 		}
@@ -132,7 +136,6 @@ func (rr *routeReflector) admitStoredRoute(ctx context.Context, route rpc.Stored
 				state.leaseMu.Unlock()
 				return false, errors.New("bgp-rr: stored membership names a different source receipt")
 			}
-			rr.forwards.enter()
 		}
 		rr.withdrawalMu.Unlock()
 		state.leaseMu.Unlock()
@@ -140,15 +143,57 @@ func (rr *routeReflector) admitStoredRoute(ctx context.Context, route rpc.Stored
 	}
 }
 
+// enrollStoredRoutes returns those of the judged routes that are still exact rows of
+// the inventory, and enters the forward gate once for each source among them, so the
+// departure of any of these sources waits for the page. The caller MUST leave the gate,
+// with each returned entry, after the complete target request has joined. With no route
+// left it enters nothing, and there is nothing to leave.
+//
+// It checks and enters under withdrawalMu, the lock that seals a row (cleanupSource,
+// handleStateDown). So a route of a sealed or removed row is never sent, and the
+// output of every other one is inside the gate before the row can be sealed. The
+// withdrawal of a removed path needs no row (removesPath).
+func (rr *routeReflector) enrollStoredRoutes(judged []rpc.StoredRoute) ([]rpc.StoredRoute, []forwardEntry) {
+	rr.withdrawalMu.Lock()
+	defer rr.withdrawalMu.Unlock()
+	current := judged[:0]
+	for _, route := range judged {
+		if removesPath(&route) {
+			current = append(current, route)
+			continue
+		}
+		if rr.storedMemberLocked(route) {
+			current = append(current, route)
+		}
+	}
+	var entered []forwardEntry
+	for i := range current {
+		owner := current[i].SourceOwner
+		if slices.ContainsFunc(entered, func(entry forwardEntry) bool { return entry.owner == owner }) {
+			continue
+		}
+		entered = append(entered, rr.forwards.enter(owner))
+	}
+	return current, entered
+}
+
 // storedRouteEligibility checks whether a non-withdrawal stored route is still
 // eligible to relay. Mandatory FlowSpec always queries the selecting-RIB gate.
 // When no receive-store eligibility gate has been announced, an exact route
 // already held in local live inventory needs no remote eligibility round-trip.
+//
+// The relay of a validation change of such a route needs none either, and MUST go out
+// whatever the verdict is. The engine reads the verdict itself (forwardUpdateValidated in
+// the reactor), and a route that is no longer eligible becomes a withdrawal toward a
+// client that was sent it. A replay page has no such mark, so it leaves the route out.
 func (rr *routeReflector) storedRouteEligibility(ctx context.Context, validation ribevents.ValidationRoute, route rpc.StoredRoute, afterMsgID uint64, member bool) (storedEligibility, error) {
 	if ribevents.IsFlowSpec(validation.Family) {
 		return currentStoredFlowSpec(ctx, validation, route, afterMsgID)
 	}
 	if member {
+		if route.ValidationChange {
+			return storedEligibilityAccepted, nil
+		}
 		if rr.currentReceiveGate() == "" {
 			return storedEligibilityAccepted, nil
 		}
@@ -470,7 +515,13 @@ func (rr *routeReflector) rrOfferDestLocked(destAddr netip.Addr, destOwner, dest
 				return rrOfferDestSnapshot{}, rpc.CurrentExportOfferAbsent
 			}
 		}
-		if state.awaitingSessionReady {
+		// Only a replay that is due or running leaves the answer open. A replay that
+		// failed is not reported, and MUST NOT refuse the offers of the rest of the
+		// session.
+		if state.replayStarting {
+			return rrOfferDestSnapshot{}, rpc.CurrentExportOfferUnresolved
+		}
+		if state.replayCalls > 0 {
 			return rrOfferDestSnapshot{}, rpc.CurrentExportOfferUnresolved
 		}
 		return rrOfferDestSnapshot{
@@ -999,8 +1050,9 @@ func (rr *routeReflector) handleCurrentExportOffer(ctx context.Context, input rp
 		return nil, errors.New("bgp-rr: current-export-offer enrollment is stopped")
 	}
 	defer rr.replays.finish(done)
-	rr.forwards.enter()
-	defer rr.forwards.leave()
+	// The answer can name a route of any source.
+	entered := rr.forwards.enterAll()
+	defer rr.forwards.leave(entered)
 
 	if rr.unsettledWork() != nil {
 		return rrExportOfferStatus(&input, rpc.CurrentExportOfferUnresolved), nil

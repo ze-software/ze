@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -29,7 +30,10 @@ type exportReconcileState struct {
 	mu        sync.Mutex
 	pending   map[*Peer]struct{}
 	txPending map[string]map[*Peer]struct{}
-	wake      chan struct{}
+	// owed holds the peers that need a pass when the running transaction ends, whether it
+	// is accepted or not (oweExportReconcile). A section reload leaves them (completeTx).
+	owed map[*Peer]struct{}
+	wake chan struct{}
 	// reconcileHook, when non-nil (unit tests only), replaces the per-peer
 	// reconciliation body inside runExportReconcileWorker so coalescing,
 	// cancellation, and non-blocking enqueue can be observed directly.
@@ -119,17 +123,32 @@ func (s *exportReconcileState) dropTx(txID string, p *Peer) {
 	s.mu.Unlock()
 }
 
+func (s *exportReconcileState) owe(p *Peer) {
+	s.mu.Lock()
+	if s.owed == nil {
+		s.owed = make(map[*Peer]struct{})
+	}
+	s.owed[p] = struct{}{}
+	s.mu.Unlock()
+}
+
 func (s *exportReconcileState) completeTx(txID string, accepted bool) {
 	s.mu.Lock()
 	set := s.txPending[txID]
 	delete(s.txPending, txID)
-	if accepted && len(set) > 0 {
+	if !accepted {
+		set = nil
+	}
+	var owed map[*Peer]struct{}
+	if txID != "" {
+		owed, s.owed = s.owed, nil
+	}
+	if len(set)+len(owed) > 0 {
 		if s.pending == nil {
-			s.pending = make(map[*Peer]struct{}, len(set))
+			s.pending = make(map[*Peer]struct{}, len(set)+len(owed))
 		}
-		for p := range set {
-			s.pending[p] = struct{}{}
-		}
+		maps.Copy(s.pending, set)
+		maps.Copy(s.pending, owed)
 		s.signalLocked()
 	}
 	s.mu.Unlock()
@@ -193,10 +212,21 @@ func (r *Reactor) dropPendingExportReconcile(txID string, p *Peer) {
 	r.exportReconcile.dropTx(txID, p)
 }
 
+// oweExportReconcile has p reconciled when the running transaction ends, accepted or not.
+// It is for a peer whose restoration inside the transaction left out a source that the
+// transaction has not decided: only an abort brings the routes of that source back. The
+// caller MUST NOT hold r.mu, p.mu or a session's writeMu.
+func (r *Reactor) oweExportReconcile(p *Peer) {
+	r.exportReconcile.owe(p)
+}
+
 // CompleteExportReconcileTx finalizes txID's pending export-policy
 // reconciliations (txID == "" for section reloads). When accepted is true,
 // recorded peers are enqueued onto the coalescing worker without blocking.
 // When accepted is false, the pending set is discarded without sending UPDATEs.
+// The peers of oweExportReconcile are enqueued in both cases, but not by a section reload.
+// It ends inside the transaction that still has to decide their sources, and only a change
+// with a transaction ID leaves a source undecided (swapImportInvalidating).
 //
 // It is the one end that every reload reaches, so an accepted one also tells the
 // startup holds which neighbors are left (settleStartupHolds). A refused one MUST

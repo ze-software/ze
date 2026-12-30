@@ -146,7 +146,7 @@ func TestRecoveryAnswerMatchingEntryWritesNothing(t *testing.T) {
 
 // owedRailInitialReplay installs syncOrderPrefix at the rail's destination
 // through a forwarded initial replay of the rail's source, as bgp-rib's
-// replayRoutesWithCursor sends one, naming received message message.
+// replayGroupsContext sends one, naming received message message.
 func owedRailInitialReplay(t *testing.T, rail *owedRail, message uint64) {
 	t.Helper()
 	rail.r.config = &Config{LocalAS: 65000}

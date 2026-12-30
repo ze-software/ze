@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"math"
 	"net/netip"
 	"slices"
@@ -113,6 +114,26 @@ type selectedDestination struct {
 	// refreshUnnegotiated holds the families whose refresh the engine answered
 	// with "not negotiated". A Session negotiates once, so an entry stays true.
 	refreshUnnegotiated map[family.Family]struct{}
+	// refreshPostponed holds the queued families whose BoRR the engine refused
+	// because the End-of-RIB has not left (postponeRefreshLocked). The readiness
+	// report ends it, and after the report the next second does.
+	refreshPostponed map[family.Family]struct{}
+	// refreshRefusal is that refusal while a refresh waits for the next second, and
+	// nil at any other time. A batch that leaves meanwhile keeps it as the failure.
+	refreshRefusal error
+	// first holds the keys that were current when the Session came up and that the
+	// engine has not answered yet. They are written before any later key, and the
+	// readiness report waits for them alone. Each is in pending too.
+	first map[advertiseKey]struct{}
+	// aggregatesOwed is true while the peer-up replay still sends this Session its
+	// aggregates (launchPeerUpReplay). It holds back the report and no route. ahead
+	// holds the aggregates that wait for a write meanwhile, in pending too: the
+	// command behind one ends after 10 seconds, so it goes in front of first.
+	aggregatesOwed bool
+	ahead          map[advertiseKey]struct{}
+	// besideFailure is why the first routes cannot leave, while a batch of later
+	// ones leaves beside them (sendBesideFailing). It is nil at any other time.
+	besideFailure error
 	// retired is the engine's definite refusal of a request bound to this
 	// Session (settleRetiredLocked), and nil before one. Once set, the worker
 	// sends this Session nothing more and waits for DOWN. It does not always
@@ -363,6 +384,13 @@ func (d *selectedDispatch) signalLocked() {
 // destinationUp is called only from the authenticated exact destination-owner
 // projection. An UP received through source/state grants alone is insufficient.
 func (d *selectedDispatch) destinationOwnerUp(peer netip.Addr, owner, session uint64) error {
+	return d.admitDestination(peer, owner, session, false)
+}
+
+// admitDestination is destinationOwnerUp for a caller that also says whether the
+// peer-up replay is about to send the Session its aggregates. The worker then holds
+// its readiness report, and that caller MUST have aggregatesSettled called.
+func (d *selectedDispatch) admitDestination(peer netip.Addr, owner, session uint64, aggregatesOwed bool) error {
 	if owner == 0 {
 		return errors.New("selected destination has no original Peer owner; preserve its authenticated state event")
 	}
@@ -410,13 +438,15 @@ func (d *selectedDispatch) destinationOwnerUp(peer netip.Addr, owner, session ui
 	destination := &selectedDestination{owner: owner, peer: peer, address: address, session: session,
 		envelope: envelope, refreshEnvelope: refreshEnvelope, refreshFamilies: refreshFamilies,
 		ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1),
-		acknowledged: make(map[advertiseKey]selectedAcknowledgment), pending: make(map[advertiseKey]struct{}, len(d.current))}
+		acknowledged: make(map[advertiseKey]selectedAcknowledgment), pending: make(map[advertiseKey]struct{}, len(d.current)),
+		aggregatesOwed: aggregatesOwed}
 	for key := range d.current {
 		destination.pending[key] = struct{}{}
 	}
 	for key := range d.scoped[originScope{peer: peer, owner: owner}] {
 		destination.pending[key] = struct{}{}
 	}
+	destination.first = maps.Clone(destination.pending)
 	d.destinations[id] = destination
 	destination.wake <- struct{}{}
 	// This is the destination Session's one long-lived component worker, not
@@ -477,14 +507,35 @@ func (d *selectedDispatch) stop(ctx context.Context) error {
 
 func (d *selectedDispatch) run(destination *selectedDestination) {
 	defer d.destinationFinished(destination)
+	// reportFailed is true from a refused readiness report until the next batch or
+	// the next retry pause, so a report that fails holds back no route.
+	reportFailed := false
+	// refreshRetry runs while a refused BoRR waits for its next try
+	// (postponeRefreshLocked). askAgain is true once it fired.
+	refreshRetry := time.NewTimer(time.Second)
+	refreshRetry.Stop()
+	defer refreshRetry.Stop()
+	askAgain := false
 	for {
 		select {
 		case <-destination.ctx.Done():
 			return
 		case <-destination.wake:
+		case <-refreshRetry.C:
+			askAgain = true
 		}
 		for destination.ctx.Err() == nil {
+			select {
+			case <-refreshRetry.C:
+				askAgain = true
+			default: // Ordinary work goes on until the second is over.
+			}
 			d.mu.Lock()
+			if askAgain {
+				askAgain = false
+				destination.refreshPostponed = nil
+				destination.refreshRefusal = nil
+			}
 			if destination.ctx.Err() != nil {
 				d.mu.Unlock()
 				return
@@ -545,6 +596,14 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 				d.mu.Unlock()
 				err := d.refreshStep(destination, refresh)
 				d.mu.Lock()
+				waits := destination.refreshRefusal != nil
+				postponed := d.postponeRefreshLocked(destination, refresh, err)
+				if postponed {
+					err = destination.refreshRefusal // nil before the report
+					if err != nil && !waits {
+						refreshRetry.Reset(time.Second)
+					}
+				}
 				destination.failure = err
 				refresh.failure = err
 				_, retired := errors.AsType[*sessionRetiredRefusal](err)
@@ -560,6 +619,9 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 				if retired {
 					continue // A definite refusal is not retried: the guard above parks the worker.
 				}
+				if postponed {
+					continue // It has sent nothing, so it holds back no ordinary batch.
+				}
 				if err == nil {
 					continue
 				}
@@ -572,38 +634,54 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 				}
 				continue
 			}
-			batch, items, buildError := d.batchLocked(destination)
+			if !reportFailed && d.reportDueLocked(destination) {
+				// Keys published since the Session came up can still be pending.
+				d.mu.Unlock()
+				reportFailed = !d.completeReady(destination)
+				continue
+			}
+			early := earlyKeys(destination)
+			batch, items, buildError := d.batchLocked(destination, early)
 			if len(items) == 0 {
-				destination.failure = buildError
-				ready := !destination.ready
+				if early != nil && buildError == nil {
+					// Nothing is owed for any key of the set any more, and the
+					// pass above took each one out of it.
+					d.mu.Unlock()
+					continue
+				}
+				if !reportFailed || buildError != nil {
+					destination.failure = buildError
+					if buildError == nil {
+						destination.failure = destination.refreshRefusal
+					}
+				}
 				d.signalChangeLocked()
 				d.signalReportLocked()
 				d.mu.Unlock()
-				if buildError != nil {
-					if !selectedDispatchRetry(destination) {
-						return
-					}
-					continue
+				if buildError == nil && !reportFailed {
+					break
 				}
-				if ready {
-					if !d.completeReady(destination) {
-						if !selectedDispatchRetry(destination) {
-							return
-						}
-						continue
-					}
-					continue
+				reportFailed = false
+				if early != nil {
+					d.sendBesideFailing(destination, early) //nolint:errcheck // sendBatch recorded the failure on the destination, and the keys stay pending
 				}
-				break
+				if !selectedDispatchRetry(destination) {
+					return
+				}
+				continue
 			}
 			d.admitBatchLocked(destination, items)
 			d.mu.Unlock()
 			err := d.sendBatch(destination, batch, items)
+			reportFailed = false
 			if err == nil {
 				continue
 			}
 			if _, retired := errors.AsType[*sessionRetiredRefusal](err); retired {
 				continue // sendBatch settled it: the guard above parks the worker.
+			}
+			if early != nil {
+				d.sendBesideFailing(destination, early) //nolint:errcheck // sendBatch recorded the failure on the destination, and the keys stay pending
 			}
 			// One bounded retry timer belongs to this worker. Publication can
 			// wake it sooner; healthy recipients have independent workers.
@@ -679,6 +757,9 @@ func (d *selectedDispatch) completeReady(destination *selectedDestination) bool 
 		return false
 	}
 	destination.ready = true
+	destination.failure = nil
+	destination.first = nil
+	destination.refreshPostponed = nil // The marker can leave now, so ask for the BoRR again.
 	d.signalChangeLocked()
 	return true
 }
@@ -724,6 +805,10 @@ func (d *selectedDispatch) completeLocked(destination *selectedDestination, item
 		default:
 			panic("BUG: validated selected outcome is unknown")
 		}
+		// Answered once is enough for the report: a version that was published
+		// during the write is a later change.
+		delete(destination.first, item.key)
+		delete(destination.ahead, item.key)
 		settled := d.keySettledLocked(destination, item.key)
 		if settled {
 			delete(destination.pending, item.key)
@@ -744,10 +829,14 @@ func (d *selectedDispatch) completeLocked(destination *selectedDestination, item
 }
 
 // batchLocked derives absence only from possible output. Suppressed current
-// keys are retained only to avoid re-sending unchanged policy exclusions.
-func (d *selectedDispatch) batchLocked(destination *selectedDestination) (rpc.SelectRoutesInput, []selectedDispatchItem, error) {
+// keys are retained only to avoid re-sending unchanged policy exclusions. It reads
+// the keys of early, and every pending key when early is nil.
+func (d *selectedDispatch) batchLocked(destination *selectedDestination, early map[advertiseKey]struct{}) (rpc.SelectRoutesInput, []selectedDispatchItem, error) {
 	if d.fatal != nil {
 		return destination.envelope.input, nil, d.fatal
+	}
+	if early != nil {
+		return destination.envelope.pack(d.itemsForKeysLocked(destination, early))
 	}
 	return destination.envelope.pack(d.pendingItemsLocked(destination))
 }

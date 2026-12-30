@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/process-protocol.md -- joined original destination replay.
 // Related: selected_flush.go -- shared synchronous forwarding item consumer.
+// Detail: relay_bound_handover.go -- the live changes that the stage gives to the ordinary worker
 package reactor
 
 import (
@@ -247,20 +248,29 @@ func (a *reactorAPIAdapter) relaySourceForRequestInInstance(ctx context.Context,
 }
 
 // boundForwardStage borrows the existing exact process-owned source write until
-// flush completes. No callback can acknowledge queued work as final completion.
-// It owns only items materialized for this one UPDATE, bounded by its sections.
+// join completes. It owns only items materialized for this one UPDATE, bounded by its
+// sections. An item that its client cannot take now leaves the stage for the client's
+// own queue (relay_bound_handover.go), and join does not wait for it.
+// pending, refused and cleanup carry the admitted writes from admit to join.
+// updates and updateID name the cached UPDATE that the items read. The producer MUST
+// set them before admit, while it holds a retain on that UPDATE.
 type boundForwardStage struct {
 	request     *boundForwardRequest
 	source      sourceReceiptWrite
+	updates     *RecentUpdateCache
+	updateID    uint64
 	items       []fwdItem
 	inlineItems [4]fwdItem
 	pendingBuf  [boundFlushInlineTargets]*boundForwardTargetWrite
+	pending     []*boundForwardTargetWrite // Admitted writes, backed by pendingBuf up to its size.
+	refused     error                      // What admit could not queue, reported by join.
+	cleanup     func()                     // Ends a context private to this stage, nil when the request owns it.
 	pooled      bool
 }
 
 // boundForwardStagePool recycles boundForwardStage values allocated by
 // boundForwardRequest.stage. Stages are returned only from release() after
-// flush() has joined every admitted target and all pointer fields are cleared.
+// join() has waited for every admitted target and all pointer fields are cleared.
 var boundForwardStagePool sync.Pool //nolint:gochecknoglobals // hot-path pool avoids per-UPDATE stage allocation
 
 func getBoundForwardStage(request *boundForwardRequest, write sourceReceiptWrite) *boundForwardStage {
@@ -279,8 +289,8 @@ func getBoundForwardStage(request *boundForwardRequest, write sourceReceiptWrite
 }
 
 // stage acquires one original-source write guard. On success the caller MUST
-// call release exactly once on every exit, including materialization or flush
-// failure. Every admitted flush MUST join before the caller releases the stage.
+// call release exactly once on every exit, including materialization or write
+// failure. join MUST return before the caller releases the stage.
 func (request *boundForwardRequest) stage(receipt, epoch uint64) (*boundForwardStage, error) {
 	peer, err := sourceReceipts.originalPeer(receipt)
 	if err != nil {
@@ -361,8 +371,8 @@ func (stage *boundForwardStage) current(peer *Peer, session *Session) error {
 	return stage.source.current()
 }
 
-// release MUST follow a successful stage exactly once, after every admitted
-// flush has joined. The caller MUST release on failure as well as success.
+// release MUST follow a successful stage exactly once, after join returned. The
+// caller MUST release on failure as well as success.
 func (stage *boundForwardStage) release() {
 	for i := range stage.items {
 		item := &stage.items[i]
@@ -379,6 +389,7 @@ func (stage *boundForwardStage) release() {
 	source := stage.source
 	stage.source = sourceReceiptWrite{}
 	stage.request = nil
+	stage.updates, stage.updateID = nil, 0
 	pooled := stage.pooled
 	stage.pooled = false
 	source.complete()
@@ -395,8 +406,8 @@ func (stage *boundForwardStage) release() {
 // sent; a write not yet recorded is refused (beginAdjOut). When the request is
 // batch-managed by ForwardUpdatesBound or RelayStoredRouteBound, the derived
 // contexts are cached across UPDATEs sharing the same source record/lease and
-// released when the request returns. Standalone callers receive a per-flush
-// cleanup function.
+// released when the request returns. Standalone callers receive a cleanup
+// function for this one stage.
 func (stage *boundForwardStage) flushContext() (context.Context, func()) {
 	lease := stage.source.lease
 	if lease == nil {
@@ -423,17 +434,21 @@ func (stage *boundForwardStage) flushContext() (context.Context, func()) {
 	return ctx, nil
 }
 
-// flush MUST follow a successful stage and joins every admitted target before
-// returning. The caller MUST wait for it to return before release, and MUST
-// release the stage on both success and failure.
-func (stage *boundForwardStage) flush() (result error) {
+// admit queues one carrier for each target of the staged items. The caller MUST
+// hold the dispatch lock the items were judged under, so that a target's queue has
+// the order of the verdicts, and MUST call join after it released that lock.
+//
+// admit never waits for a worker, a socket or a full queue. It takes the pool's
+// locks alone, as the unbound rail does under the same lock (fwdPool.TryDispatch).
+// A live change for a target behind its ordering hold, or whose bounded queue is
+// full, goes to that target's ordinary queue and needs no join (handOver). A target
+// it could not queue at all is reported by join.
+func (stage *boundForwardStage) admit() {
 	if len(stage.items) == 0 {
-		return nil
+		return
 	}
-	ctx, cleanup := stage.flushContext()
-	if cleanup != nil {
-		defer cleanup()
-	}
+	var ctx context.Context
+	ctx, stage.cleanup = stage.flushContext()
 	// One carrier per actual target, bounded by the complete admitted target set.
 	// All carriers MUST be dispatched before joining any blocked target.
 	// Up to boundFlushInlineTargets distinct peers avoid heap allocations via
@@ -441,20 +456,7 @@ func (stage *boundForwardStage) flush() (result error) {
 	var visitedInline [boundFlushInlineTargets]*Peer
 	visitedCount := 0
 	var visitedMap map[*Peer]struct{}
-	pending := stage.pendingBuf[:0]
-	defer func() {
-		// This join also precedes source/cache release during panic unwinding.
-		// Cancellation interrupts sockets but MUST NOT bypass admitted ownership.
-		// Each write is returned to boundForwardTargetWritePool ONLY after
-		// <-write.done establishes happens-before with the worker's signalDone.
-		for i, write := range pending {
-			<-write.done
-			result = errors.Join(result, write.err)
-			putBoundForwardTargetWrite(write)
-			pending[i] = nil
-		}
-		clear(stage.pendingBuf[:])
-	}()
+	stage.pending = stage.pendingBuf[:0]
 	for i := range stage.items {
 		item := &stage.items[i]
 		if visitedMap != nil {
@@ -479,23 +481,62 @@ func (stage *boundForwardStage) flush() (result error) {
 		}
 		pool := item.peer.reactor.fwdPool
 		if pool == nil {
-			result = errors.Join(result, errBoundForwardUnsettled)
+			stage.refused = errors.Join(stage.refused, errBoundForwardUnsettled)
 			continue
+		}
+		key := fwdKeyForSettings(item.peer.settings)
+		if item.peer.forwardOrderHold(false) {
+			if stage.handOver(i, key, pool) {
+				continue
+			}
 		}
 		write := getBoundForwardTargetWrite(stage, ctx, item.peer, item.session, item, pool)
 		carrier := fwdItem{peer: item.peer, session: item.session, initialUpdate: item.initialUpdate,
 			boundWrite: write, done: write.signalDone}
-		if !pool.tryDispatchBound(fwdKeyForSettings(item.peer.settings), &carrier) {
+		if !pool.tryDispatchBound(key, &carrier) {
 			putBoundForwardTargetWrite(write)
-			result = errors.Join(result, errBoundForwardUnsettled)
+			if stage.handOver(i, key, pool) {
+				continue
+			}
+			stage.refused = errors.Join(stage.refused, errBoundForwardUnsettled)
 			continue
 		}
-		pending = append(pending, write)
+		stage.pending = append(stage.pending, write)
+		if source := item.receivedPeer; source != nil {
+			pool.recordForwarded(source.settings.Address)
+		}
+	}
+}
+
+// join waits for every write admit queued, and answers what was refused or failed.
+// The caller MUST call it after admit, during panic unwinding too, and before
+// release. It MUST NOT hold the dispatch lock: a write waits for its client, up to
+// the end of the request's context. Without an admitted write it returns at once. A
+// write answers nil when its items went to the target's ordinary queue.
+func (stage *boundForwardStage) join() error {
+	result := stage.refused
+	stage.refused = nil
+	// Cancellation interrupts sockets but MUST NOT bypass admitted ownership.
+	// Each write is returned to boundForwardTargetWritePool ONLY after
+	// <-write.done establishes happens-before with the worker's signalDone.
+	for i, write := range stage.pending {
+		<-write.done
+		result = errors.Join(result, write.err)
+		putBoundForwardTargetWrite(write)
+		stage.pending[i] = nil
+	}
+	stage.pending = nil
+	clear(stage.pendingBuf[:])
+	if stage.cleanup != nil {
+		stage.cleanup()
+		stage.cleanup = nil
 	}
 	return result
 }
 
-func (stage *boundForwardStage) flushPeer(ctx context.Context, target *Peer, session *Session, owner *fwdItem, pool *fwdPool) error {
+// flushPeer writes the items of target. It sets begun before the first of them: from
+// there an error leaves the write with the call, because a part can be on the stream.
+func (stage *boundForwardStage) flushPeer(ctx context.Context, target *Peer, session *Session, owner *fwdItem, pool *fwdPool, begun *bool) error {
 	if err := stage.current(target, session); err != nil {
 		return err
 	}
@@ -527,9 +568,13 @@ func (stage *boundForwardStage) flushPeer(ctx context.Context, target *Peer, ses
 			if item.peer != target {
 				continue
 			}
+			if item.bound == nil {
+				continue // The ordinary worker has it (takeItem).
+			}
 			if item.session != s {
 				return errAdjOutSession
 			}
+			*begun = true
 			pendingBefore := len(s.aigpPending)
 			if err := s.writeSelectedItem(item); err != nil {
 				// Earlier items are whole frames already recorded as sent.
@@ -547,8 +592,8 @@ func (stage *boundForwardStage) flushPeer(ctx context.Context, target *Peer, ses
 
 var errBoundForwardUnsettled = errors.New("captured forward target did not settle on its bounded worker; reconcile its original stored routes before reporting readiness")
 
-// Internal scheduling outcome. No body was written, so the existing worker
-// can park its already-admitted live carrier and keep the caller joined.
+// Internal scheduling outcome. No body was written, so the existing worker can hand
+// the live items over to the target's ordinary queue (fwdPool.handOverCarrier).
 var errBoundForwardHeld = errors.New("captured live forward is held behind the destination's replay")
 
 // boundForwardTargetWrite is one current request obligation on an existing
@@ -567,6 +612,7 @@ type boundForwardTargetWrite struct {
 	done       chan struct{}
 	signalDone func()
 	err        error
+	begun      bool // The worker reached the first item, so the write stays with the call.
 }
 
 // boundForwardTargetWritePool recycles boundForwardTargetWrite structs along
@@ -591,6 +637,7 @@ func getBoundForwardTargetWrite(stage *boundForwardStage, ctx context.Context, p
 	w.owner = *owner
 	w.pool = pool
 	w.err = errBoundForwardUnsettled
+	w.begun = false
 	return w
 }
 
@@ -615,16 +662,26 @@ func (write *boundForwardTargetWrite) markDone() {
 	write.done <- struct{}{}
 }
 
-// run reports whether the carrier must return to overflow without completing.
+// run reports whether nothing was written and the items may outlive the call: the
+// target is behind its ordering hold, or the deadline of the caller ended before the
+// write began. The caller MUST then call handOverCarrier.
 func (write *boundForwardTargetWrite) run() bool {
-	if err := write.ctx.Err(); err != nil {
-		write.err = err
-		return false
-	}
-	err := write.stage.flushPeer(write.ctx, write.peer, write.session, &write.owner, write.pool)
-	if errors.Is(err, errBoundForwardHeld) {
-		return true
+	err := write.ctx.Err()
+	if err == nil {
+		err = write.stage.flushPeer(write.ctx, write.peer, write.session, &write.owner, write.pool, &write.begun)
+		if errors.Is(err, errBoundForwardHeld) {
+			return true
+		}
 	}
 	write.err = err
-	return false
+	if err == nil {
+		return false
+	}
+	if write.begun {
+		return false
+	}
+	if write.ctx.Err() == nil {
+		return false
+	}
+	return write.canHandOver()
 }

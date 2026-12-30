@@ -601,6 +601,93 @@ func TestNewInstanceDefersNothing(t *testing.T) {
 	assert.False(t, deferralManager(t, rig.rp, "blue").selectionDefer.isHolding())
 }
 
+// TestInstanceBackWithoutItsHoldIsComplete proves that the daemon is told when an
+// instance with a bound defers nothing, also while no other instance defers.
+//
+// VALIDATES: child 2 AC-10 and invariant 12: selection-complete comes once, when the
+// reload that brings blue back is accepted, whether blue has other neighbors only,
+// its bound passed, or its hold had ended before. A reload that is undone goes on
+// with the hold and announces no completion. An instance with a bound and no RIB is
+// complete at the start.
+//
+// PREVENTS: the peers of blue getting no route until the longest bound of all
+// instances passed, because the reactor waits for a selection that bgp-rib ended.
+func TestInstanceBackWithoutItsHoldIsComplete(t *testing.T) {
+	const table, otherTable = 1171, 1172
+	old, other := netip.MustParseAddr("192.0.2.81"), netip.MustParseAddr("192.0.2.82")
+	main, blue := interruptedBlue(table, old, nil)
+	reused := blue
+	reused.peer = other.String()
+	start := func(t *testing.T) (*reloadRig, *selectionLog) {
+		t.Helper()
+		log := newSelectionLog(t)
+		rig := newReloadRig(t, main, map[string]deferralSpec{"blue": blue})
+		log.take()
+		return rig, log
+	}
+	// back brings blue back as spec, and requires one completion, at the acceptance.
+	back := func(t *testing.T, rig *reloadRig, log *selectionLog, spec deferralSpec) {
+		t.Helper()
+		require.Empty(t, log.take(), "nothing is complete while blue is away")
+		sections := deferralSections(t, main, map[string]deferralSpec{"blue": spec})
+		rig.apply(t, sections)
+		require.False(t, deferralManager(t, rig.rp, "blue").selectionDefer.isHolding())
+		require.Empty(t, log.take(), "the reload can still be undone")
+		rig.complete(t, true)
+		require.Equal(t, []string{"complete blue"}, log.take())
+		rig.apply(t, sections)
+		rig.complete(t, true)
+		assert.Empty(t, log.take(), "a later reload completes nothing again")
+	}
+
+	t.Run("other neighbors, one reload", func(t *testing.T) {
+		rig, log := start(t)
+		rig.clk.Add(50 * time.Second)
+		rig.retire(t, "blue")
+		back(t, rig, log, reused)
+	})
+	t.Run("other neighbors, a later reload", func(t *testing.T) {
+		rig, log := start(t)
+		rig.apply(t, withoutBGP(t, main, "blue"))
+		rig.complete(t, true)
+		rig.clk.Add(50 * time.Second)
+		back(t, rig, log, reused)
+	})
+	t.Run("the bound passed", func(t *testing.T) {
+		rig, log := start(t)
+		rig.apply(t, withoutBGP(t, main, "blue"))
+		rig.complete(t, true)
+		rig.clk.Add(130 * time.Second)
+		back(t, rig, log, blue)
+	})
+	t.Run("the hold had ended", func(t *testing.T) {
+		rig, log := start(t)
+		convergePeer(deferralManager(t, rig.rp, "blue"), old)
+		require.Equal(t, []string{"family blue ipv4/unicast", "complete blue"}, log.take())
+		rig.retire(t, "blue")
+		back(t, rig, log, blue)
+	})
+	t.Run("the reload is undone", func(t *testing.T) {
+		rig, log := start(t)
+		rig.clk.Add(50 * time.Second)
+		moved := reused
+		moved.table = otherTable
+		rig.apply(t, deferralSections(t, main, map[string]deferralSpec{"blue": moved}))
+		require.Empty(t, log.take())
+		rig.refuse(t)
+		assert.Equal(t, []string{"deferred blue 1m40s"}, log.take(), "70 seconds are left, plus the margin of 30")
+		assert.True(t, deferralManager(t, rig.rp, "blue").selectionDefer.isHolding())
+	})
+	t.Run("no RIB at the start", func(t *testing.T) {
+		rig, log := start(t)
+		// End the hold of blue, so that no instance defers at the next start.
+		convergePeer(deferralManager(t, rig.rp, "blue"), old)
+		log.take()
+		startDeferralBGP(t, rig.rp, main, map[string]deferralSpec{"green": {maxDelay: "120"}})
+		assert.Equal(t, []string{"complete green"}, log.take())
+	})
+}
+
 // TestStartOfBGPForgetsInterruptedHolds proves that each start of BGP decides
 // every wait again.
 //

@@ -81,14 +81,90 @@ withdrawal is dispatched. An ineligible announcement that becomes an accepted
 withdrawal is not reported as suppressed by every destination.
 <!-- source: internal/component/bgp/reactor/forward_validation.go -- forwardUpdateValidated -->
 
+A forward is judged and takes its place in the queue of each destination under
+one hold of the dispatch lock. So the queues have the order of the verdicts: a
+relay that reads a later verdict is written after every forward that read the
+earlier one. This holds for a forward that names its destination owner too, which
+is every relay and live forward of `bgp-rs` and `bgp-rr`. Such a call also waits
+until its destinations are written, and that wait starts after the lock is
+released. A client that reads slowly therefore holds up the call that writes to
+it, with the other destinations of that call, and no other forward. Queueing never
+waits.
+
+A live change does not depend on that call. When the client is behind its ordering
+hold, or its bounded queue has no room, the call leaves the change in the client's
+ordinary queue and does not wait for that client. The same happens to a change that
+waits when the caller's deadline ends, if its write has not begun
+([A live change outlives its call](../forward-congestion-pool.md#a-live-change-outlives-its-call)).
+
+One write is outside this order: `retireOriginalStoredRoute` removes the route
+that a stored withdrawal names directly, past the queue and the lock. It serves
+a withdrawal without a source receipt, one whose source session has ended, and,
+outside FlowSpec, any stored withdrawal while receive validation is off. The
+removal that a validation change relays for an ended source keeps the order: it
+takes its place in the client's queue (`queueEndedRemoval`).
+<!-- source: internal/component/bgp/reactor/forward_validation.go -- forwardUpdateCore -->
+<!-- source: internal/component/bgp/reactor/relay_bound.go -- boundForwardStage.admit, boundForwardStage.join -->
+<!-- source: internal/component/bgp/reactor/relay_retire_original.go -- retireOriginalStoredRoute -->
+<!-- test: internal/component/bgp/reactor/relay_bound_order_test.go TestBoundWithdrawalFollowsPageJudgedBefore, TestBoundAnnouncementFollowsLiveForwardJudgedBefore, TestBoundForwardWaitsForSlowClientWithoutTheDispatchLock, TestBoundAdmissionPanicReleasesTheLockAndJoins -->
+
 A received withdrawal goes through the same engine. The live forward carries it
 only once the gate no longer answers the path eligible; while Adj-RIB-In still
 holds the path as eligible, the withdrawal leaves the live forward and is sent
 by the ValidationChange relay that Adj-RIB-In's removal wakes (`removePending`
 notes every withdrawn key, pending or installed). That relay asks for the
 current path after any revalidation relay queued before it, so the withdrawal
-is written after a queued announcement and never overtaken by one. A route
-withdrawn while still pending is cancelled at its pending record: a verdict
+is written after a queued announcement and never overtaken by one.
+
+Adj-RIB-In keeps no record of a path that it removed, so its answer names no
+source session, and the engine withdraws nothing without one. `bgp-rs` and
+`bgp-rr` add it (`nameRemovedPath`): the receipt, the policy epoch and the
+number of the last UPDATE of that session that they applied. Their own row of
+the path is no help, because the same withdrawal took it out. While they still
+hold a row, it can be newer than the answer, and the number is the one before
+that row. The number bounds the withdrawal once the session has ended: the
+client keeps a version that is newer, one of a later session, and the route of
+another source. For a live session the engine asks the gate again, and leaves
+the withdrawal out when the source offers the path once more. A removed FlowSpec
+rule is named in the same way.
+
+A removal can also reach the forwarder after it has finished the end of the session.
+It then knows the session no more and sends nothing, and the departure of the source
+did not name the path either. The engine covers this case itself. A live forward that
+leaves a withdrawal to the relay marks the session (`noteRemovalLeft`). Such a session
+is over for good once its end was delivered to every process and no process holds a
+source lease on it. The engine then withdraws what each client still holds from it
+(`withdrawForgotten`), through the client's queue, without waiting for the store. A
+session that Graceful Restart retains keeps its lease, so its routes stay. A forwarder
+that retains routes of an ended session MUST therefore hold the lease, as `bgp-rs` and
+`bgp-rr` do. The stop of a forwarder's own process is no such end: its leases go, and
+the routes stay at the clients.
+
+A removal names the import policy under which its session last sent an UPDATE. That
+policy can be replaced before the engine takes the removal:
+
+| Session of the source | What the engine does |
+|-----------------------|----------------------|
+| Up | It refuses the removal (`beginLive`). The policy change itself takes the routes of the earlier policy from the client. `bgp-rs` and `bgp-rr` take the refusal as the end of the removal (`SupersededPolicy`), so it fails no policy change |
+| Ended | It does not compare the policy. The source withdrew the path, which no policy brings back. The message number and the session bound the removal |
+
+The announcement of a validation change can meet the same refusal. It fails no policy
+change in `bgp-rs` either (`settledOutsidePolicyChange`): an accepted change denies the
+path, and an aborted one makes `bgp-adj-rib-in`, and `bgp-rib` for FlowSpec, publish again
+the paths that they restore.
+<!-- source: internal/component/bgp/plugins/rs/server_validation.go -- nameRemovedPath, relayValidationPath -->
+<!-- source: internal/component/bgp/plugins/rr/validation.go -- nameRemovedPath, removesPath -->
+<!-- source: internal/component/bgp/reactor/relay_retire_original.go -- queueEndedRemoval -->
+<!-- source: internal/component/bgp/reactor/forgotten_session.go -- noteRemovalLeft, takeForgotten, withdrawForgotten -->
+<!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- rememberRelayResult, settledOutsidePolicyChange -->
+<!-- source: internal/core/bgp/ribevents/replay.go -- SupersededPolicy -->
+<!-- test: internal/component/bgp/reactor/removed_path_relay_test.go TestRemovedPathIsWithdrawnFromTheClient, TestEndedRemovalStopsAtItsMessage -->
+<!-- test: internal/component/bgp/reactor/forgotten_session_test.go TestForgottenSessionLosesTheRouteItWithdrew, TestForgottenSessionWaitsForItsLastLease, TestRemovalAfterTheSessionEndedIsNotLeft -->
+<!-- test: internal/component/bgp/plugins/rs/removed_path_policy_test.go TestRemovedPathDoesNotFailThePolicyChange -->
+<!-- test: internal/component/bgp/plugins/rs/removed_path_test.go TestRemovedPathNamesItsSession, TestRemovedFlowSpecRuleNamesItsSession -->
+<!-- test: internal/component/bgp/plugins/rr/removed_path_test.go TestRemovedPathNamesItsSession -->
+
+A route withdrawn while still pending is cancelled at its pending record: a verdict
 that arrives later for that generation installs nothing, and the relay answers
 the explicit withdrawal. A destination never advertised the route is sent
 nothing on either rail, by the writer rule in "Withheld routes are withdrawn".
@@ -260,24 +336,76 @@ The replay asks again only about the sources the store is still behind for, afte
 20 milliseconds and then after twice the last pause, up to half a second. The
 route reflector runs the same loop.
 
-The wait for the sources lasts as long as the replay may, two minutes. When it
-runs out, bgp-rs reports `doctor-bgp-rs-lifecycle` for the client and names the
-sources that are still owed: eight of them, and the number of the others. The fix
-it gives is one command line that resets the first source and then the client. A
-new session of a source starts the count of both plugins again, and only a new
-session of the client starts another replay. The client gets
-neither stored routes nor End-of-RIB, and its live forwards stay behind the
-replay fence. bgp-rs does not reset the client, so it stays up with nothing until
-its session restarts. The internal store's position over the whole stream is
-waited for five seconds only, after the first page has left. When that runs out
-the client keeps the pages it got, and the same event is raised.
+*One time budget.* A replay of `bgp-rs` or `bgp-rr` gives up after two minutes
+without a written page (`ReplayTimeBudget`). The span runs from the peer-up to the
+first written page, the wait for the sources included, then from each written page
+to the next, and from the last page to the report. A written FlowSpec rule starts it
+again too. A page of which the owner hands no route to the engine does not, because
+the engine hears nothing of it. So a replay that makes progress has no limit on its
+length. `bgp-adj-rib-in` declares the same budget as the timeout of the two commands
+that the owners read with, so the engine does not end a slow page after 30 seconds.
+Another caller of these commands waits as long as its own limit says.
 
-With no `bgp-adj-rib-in` running there is nothing to wait for, and the client
-gets its FlowSpec rules, End-of-RIB and readiness.
+*The limit of the fence.* The replay fence falls after 150 seconds without progress:
+the budget above plus 30 seconds (`defaultReplayFenceTimeout`). So bgp-rs and bgp-rr
+wrote a route, reported or gave up before it can fall. The time starts afresh when the
+peer-up notification has returned, and each time a first route of the session was written
+or decided against. The timer does not run while a startup hold keeps the session, and
+starts afresh at the release (`suspendReplayFenceTimer`, `resumeReplayFenceTimer`). A
+first route is one that a fence owner had when it was told of the session, and the owner
+marks it as part of the initial update. Two things are no progress, because each could
+keep the fence up for ever beside one route that always fails:
+
+| No progress | How the reactor tells |
+|-------------|-----------------------|
+| A failed attempt | Only a settled answer to the owner's request is noted |
+| A route this session already answered, in whatever version it comes again | The reactor keeps one hash for each answered route, without its version, while the fence is up |
+
+A first route that changed before it was answered still counts, once: the client waits
+for its first answer in any version. The first routes of an owner are finite, so a table
+that changes all the time cannot keep the fence up. No route resets a timer: the rail
+stores the time, and the timer looks at it when it fires (`expireReplayFence`). When the fence falls this way, Ze logs
+`doctor-bgp-replay-fence-released` with the owners that did not report, and the
+End-of-RIB and the held live forwards leave.
+<!-- source: internal/component/bgp/reactor/replay_progress.go -- replayProgress, noteRelayed, noteSelected, noteAnnounced -->
+<!-- source: internal/component/bgp/reactor/peer.go -- armReplayFenceTimerLocked, expireReplayFence -->
+<!-- test: internal/component/bgp/reactor/replay_progress_test.go TestReplayFenceCountsFromTheLastProgress, TestReplayFenceCountsSelectedOutput, TestReplayFenceCountsTheAdjRIBOutReplay, TestReplayFenceStartsAfreshWhenTheOwnersAreTold, TestReplayFenceOutlivesTheHold -->
+
+*A read that fails.* The question about the sources, a page or the eligibility of a
+route can be refused, be unreadable or not arrive in time. The client keeps the pages
+that were written and gets its FlowSpec rules, which need no store. The owner raises
+its error, asks for no End-of-RIB and does not report the replay as ready, because the
+client misses stored routes. The End-of-RIB and the live forwards leave when the
+replay fence falls. The same holds when an internal store does not reach the cut
+within five seconds of the first page.
+
+When the wait for the sources runs out, bgp-rs reports `doctor-bgp-rs-lifecycle` for
+the client and names the sources that are still owed: eight of them, and the number of
+the others. The fix it gives is one command line that resets the first source and then
+the client. A new session of a source starts the count of both plugins again, and one
+of the client starts a whole replay at once.
+
+*A repeat.* At the end of each settlement of its events, bgp-rs starts every failed
+replay again (`retryCurrentReplays`). A timer does the same while a replay is owed, because
+a quiet network brings no settlement
+([its pauses](../plugin/rib-storage-design.md#route-server-optional-replay-read-failure)). The settlement does not wait for it: the repeat
+runs as a lifecycle of its own client, like the first run. So a client that reads slowly,
+or a store that keeps refusing, holds up no purge. The repeat goes on after the last page that was written, and
+one that fails again sends no FlowSpec rule a second time (`replayWalk`). A route that
+the client already has is no progress, and must not keep its replay fence up. The run
+that succeeds sends the rules once more.
+
+*No store.* When no running plugin serves the store's commands at the first call of the
+replay, there is nothing stored to send, and the client gets its FlowSpec rules,
+End-of-RIB and readiness. A store that answered once and is gone later is a failed read.
 <!-- source: internal/component/bgp/plugins/rs/replay_sources.go -- noteSourceUpdate, replaySourcesLocked, owedReplaySources, waitReplaySources -->
 <!-- source: internal/core/bgp/ribevents/replay_wait.go -- ReplaySourceWait.Run, ReplaySourcesBehindError -->
-<!-- source: internal/component/bgp/plugins/rs/replay_read.go -- endReplaySourceWait, finishOptionalReplayRead, replayFailureFix -->
+<!-- source: internal/core/bgp/ribevents/replay_budget.go -- ReplayTimeBudget, ReplayTimer -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- commandDecls -->
+<!-- source: internal/component/bgp/plugins/rs/replay_read.go -- replayWalk, endFailedReplay, finishReplay, reportFailedRead, replayFailureFix -->
 <!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- replayForPeer, coversCut -->
+<!-- test: internal/component/bgp/plugins/rs/replay_budget_test.go TestReplayOutOfTimeDoesNotReport, TestFailedReadDoesNotReport, TestAbsentStoreStillReports, TestRepeatedReplaySendsNoRouteTwice -->
+<!-- test: internal/component/bgp/plugins/adj_rib_in/replay_timeout_test.go TestReplayReadsDeclareTheBudget -->
 <!-- test: internal/component/bgp/plugins/rs/replay_sources_test.go TestPeerUpReplaySendsNoRouteItsSourceWithdrew, TestReplayWaitsOnlyForSourcesThatOweAnUpdate, TestReplaySourceWaitEnds -->
 
 An UPDATE the live forward sends to no client is reported as discarded
@@ -371,7 +499,7 @@ the source Peer still exists. Where each writer applies it:
 
 | Writer | Stale announcement | Still admitted |
 |--------|--------------------|----------------|
-| Forwarded (direct, cached, pool, stored replay) | Dropped before identifier binding, owing or election | Every withdrawal, stale or not |
+| Forwarded (direct, cached, pool, stored replay) | Dropped before identifier binding, owing or election. In the forward queue, one that a change still open or since aborted overtook is kept for the outcome ([what waits](../forward-congestion-pool.md#a-change-of-the-import-policy-and-what-waits)) | Every withdrawal, stale or not |
 | Exact owner (`adjOutExpected`: a plugin's sent-owner replay, resend or abort restore through `update-route`) | Dropped, judged after the revision check (`sentOwnerCurrent`): a live entry re-announces only while its own admission epoch is the live one and the request carries that epoch; a released receipt only as the abort restore of the invalidation that released it (below). An unrecorded or superseded request epoch, an entry admitted under a superseded policy, a record of a finalized or another invalidation, or a source Peer that a configuration change removed (stopping; its replacement is another Peer with its own epoch), is refused. An admitted write re-owns the entry under the request's epoch | The exact-owner removal; a local owner |
 | Initial replay | `checkInitialWrite` and the writer refuse it with an error, never a policy no-op | A local replay |
 | Recovery | Skipped at candidate selection like an export refusal: the next eligible survivor is written, else the owed withdrawal. A PATHS-LIMIT election runs without it and still stages its departure and demotion withdrawals. A stale survivor is never held as retained. A section that turns stale after staging is held back alone (`recoveryKeyPolicyStale`): it is never written or reported written, its key's other sections are written, and the key is re-owed with its epoch moved and the worker woken, never left owed with no round to decide it | Withdrawal decisions and sections; GR expiry |
@@ -430,7 +558,8 @@ none, so a replay in flight after a purge or a source withdrawal still meets no
 entry and is refused.
 <!-- source: internal/component/bgp/reactor/adj_rib_out_released.go -- keepReleased, releasedReceipt, oweReleasedRestore, takeReleased, dropReleasedOwner, dropReleasedAt, dropReleasedSource -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- bindSourcePath -->
-<!-- source: internal/component/bgp/reactor/source_policy_reload.go -- openSourcePolicyWindow, abortSourcePolicyWindow, release, dropReleasedSource -->
+<!-- source: internal/component/bgp/reactor/source_policy_window.go -- openSourcePolicyWindow, abortSourcePolicyWindow, decidesReceipt -->
+<!-- source: internal/component/bgp/reactor/source_policy_reload.go -- release, dropReleasedSource -->
 <!-- test: internal/component/bgp/reactor/rfc8212_abort_restore_test.go TestRFC8212AbortRestore -->
 <!-- test: internal/component/bgp/reactor/rfc8212_abort_restore_test.go TestRFC8212AbortRestoreAfterSurvivor -->
 <!-- test: internal/component/bgp/reactor/rfc8212_released_receipt_test.go TestRFC8212ReleasedReceiptAuthority -->
@@ -718,13 +847,15 @@ that lookup.
 
 For FlowSpec changes, route-server workers fetch the current path attributes
 directly from the selecting RIB instead of using the CIDR-only `replay path`
-command. The reflector queues the same recovery work on its validation worker.
+command. The reflector queues the same recovery work on the
+[validation lane](../plugin/rib-storage-design.md#reflector-optional-replay-reads-and-current-replay-obligations)
+of each client.
 Both use `RelayStoredRoute`, including its normal reflection and egress policy
 checks. The reconstruction retains FlowSpec's required empty next-hop field.
 If the route server's optional receive-store replay is unavailable on peer-up,
 it replays the authoritative RIB's feasible FlowSpec paths before sending EOR.
 <!-- source: internal/component/bgp/plugins/rib/rib_flowspec_validation.go -- flowSpecEligible, flowSpecPath -->
-<!-- source: internal/component/bgp/plugins/rr/validation.go -- startValidation, replayValidation -->
+<!-- source: internal/component/bgp/plugins/rr/validation.go -- startValidation, relayValidationRule -->
 
 ## A slow export filter
 

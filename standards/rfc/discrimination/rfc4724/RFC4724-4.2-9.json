@@ -12,6 +12,17 @@
   },
   {
     "rid": "RFC4724-4.2-9",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_marker_first_routes_test.go::TestMarkerFollowsReplayReport",
+    "unit-sha": "fc1c63f9028bf8c6",
+    "claim-sha": "16d76e29d35dfe9e",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/initial_sync_marker.go::queueInitialMarkers",
+    "producer-sha": "2dd0e43b82f86ca3",
+    "break": "line 135: \"if !claimed {\" -\u003e \"if !claimed || p.Stats().EORSent != 0 {\""
+  },
+  {
+    "rid": "RFC4724-4.2-9",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4724_reactor_b_test.go::TestRFC4724EndOfRIBNotSentBeforeTheInitialUpdateCompletes",
     "unit-sha": "392b9b4405784b82",

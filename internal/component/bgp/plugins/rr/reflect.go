@@ -50,16 +50,17 @@ func (rr *routeReflector) reflectWire(event *rpc.StructuredEvent, msg *bgptypes.
 		return rr.rejectCached(msg.MessageID, err)
 	}
 	state.inventoryRevision++
-	state.processedMsgID = max(state.processedMsgID, msg.MessageID)
-	rr.forwards.enter()
+	rr.noteProcessedLocked(state, msg.MessageID)
+	state.processedReceipt, state.processedPolicyEpoch = msg.SourceReceipt, msg.SourcePolicyEpoch
+	entered := rr.forwards.enter(source.owner)
 	rr.withdrawalMu.Unlock()
 	state.leaseMu.Unlock()
 	targets, held := rr.targetsWithHold(source, family.Family{})
-	if rr.enqueueForwardIfNeeded(source, msg.MessageID, targets, held, "cached reflection") {
+	if rr.enqueueForwardIfNeeded(source, msg.MessageID, targets, held, "cached reflection", entered) {
 		return nil
 	}
-	defer rr.wakeCurrentReplay()
-	defer rr.forwards.leave()
+	defer rr.startOwedReplays()
+	defer rr.forwards.leave(entered)
 	err = rr.forwardCaptured(ctx, source, msg.MessageID, targets)
 	rr.noteForwardFailure("cached reflection", err, source)
 	return forwardResult(err)
@@ -98,16 +99,17 @@ func (rr *routeReflector) reflectText(address string, owner, connection, receipt
 		rr.applyInventoryLocked(address, record)
 	}
 	state.inventoryRevision++
-	state.processedMsgID = max(state.processedMsgID, msgID)
-	rr.forwards.enter()
+	rr.noteProcessedLocked(state, msgID)
+	state.processedReceipt, state.processedPolicyEpoch = receipt, epoch
+	entered := rr.forwards.enter(source.owner)
 	rr.withdrawalMu.Unlock()
 	state.leaseMu.Unlock()
 	targets, held := rr.targetsWithHold(source, family.Family{})
-	if rr.enqueueForwardIfNeeded(source, msgID, targets, held, "cached text reflection") {
+	if rr.enqueueForwardIfNeeded(source, msgID, targets, held, "cached text reflection", entered) {
 		return nil
 	}
-	defer rr.wakeCurrentReplay()
-	defer rr.forwards.leave()
+	defer rr.startOwedReplays()
+	defer rr.forwards.leave(entered)
 	err = rr.forwardCaptured(ctx, source, msgID, targets)
 	rr.noteForwardFailure("cached text reflection", err, source)
 	return forwardResult(err)

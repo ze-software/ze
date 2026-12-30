@@ -210,12 +210,18 @@ type fwdItem struct {
 	receivedPeer         *Peer
 	receivedGeneration   uint64
 	sourcePolicyEpoch    uint64
-	sourceReceipt        uint64 // Original source-session receipt, never a current-peer lookup.
-	selected             *selectedWrite
-	recovery             *recoveryAdmission
-	aigpOrigin           sendOrigin
-	aigpRevision         uint64
-	aigpReplay           *aigpReplayTicket
+	// policyJudged is set by the worker, for one hold of writeMu, on an item that the
+	// import policy of its source admitted at the start of that hold (judgeWaited).
+	policyJudged bool
+	// passesHeld marks a sentinel that does not wait behind the items that a hold
+	// keeps in overflow (fwdPool.settlePeerForKey).
+	passesHeld    bool
+	sourceReceipt uint64 // Original source-session receipt, never a current-peer lookup.
+	selected      *selectedWrite
+	recovery      *recoveryAdmission
+	aigpOrigin    sendOrigin
+	aigpRevision  uint64
+	aigpReplay    *aigpReplayTicket
 	// The writer MUST retain a recomputation candidate only for this refusal.
 	aigpCostWithheld bool
 	// prePolicy is the export input of a forwarded announcement: the received
@@ -481,7 +487,8 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 	// which the recovery owner ends with a Cease of its own.
 	session.holdWrites()
 	defer session.releaseWrites()
-	if peer.policyReplayHolds.Load() != 0 {
+	waits := judgeWaited(items)
+	if waits || peer.policyReplayHolds.Load() != 0 {
 		peer.reactor.fwdPool.requeueForwardHold(key, items)
 	}
 
@@ -877,6 +884,7 @@ func (fp *fwdPool) requeueForwardHold(key fwdKey, items []fwdItem) {
 	// Initial replay can pass the parked live prefix independently.
 	at := worker.policyParkedEnd()
 	worker.overflow = slices.Insert(worker.overflow, at, held...)
+	worker.livePrefix = min(worker.livePrefix, at)
 	worker.policyParked += len(held)
 	pending := worker.overflowPending.Load() + fromChannel
 	worker.overflowPending.Store(max(pending, int64(len(worker.overflow))))
@@ -1077,7 +1085,9 @@ type fwdWorker struct {
 	// only place a fwdWorker is built, and it allocates this.
 	overflowPending *atomic.Int64
 
-	// Live bound overflow has the same budget as the bounded channel.
+	// Live bound overflow has the same budget as the bounded channel. It counts the
+	// carriers whose callers wait behind older overflow, and those of the
+	// announcements that only their stage may write (relay_bound_handover.go).
 	// Initial replay has a separate slot so held live work cannot block it.
 	boundOverflowLive    atomic.Int64
 	boundOverflowInitial atomic.Bool
@@ -1089,6 +1099,48 @@ type fwdWorker struct {
 
 	// instance is the canonical network instance of the destination peer.
 	instance string
+
+	// livePrefix counts the plain live changes at the front of overflow (plainLive).
+	// While the client is behind its hold, a drain keeps them without a look at each.
+	// Every parked change wakes the worker, so a look would cost the whole queue for
+	// each of them. It can be too low, never too high. Protected by overflowMu.
+	livePrefix int
+}
+
+// plainLive reports whether item is a live change of client that owns its memory. The
+// ordering hold covers every such item of one client, or none.
+func (item *fwdItem) plainLive(client *Peer) bool {
+	if item.peer == nil {
+		return false
+	}
+	if item.peer != client {
+		return false
+	}
+	if item.boundWrite != nil {
+		return false
+	}
+	return !item.initialUpdate
+}
+
+// extendLivePrefix counts the plain live changes at the front. The caller MUST hold
+// overflowMu, and MUST know that the first known items are such changes.
+func (w *fwdWorker) extendLivePrefix(known int) {
+	for known < len(w.overflow) && w.overflow[known].plainLive(w.overflow[0].peer) {
+		known++
+	}
+	w.livePrefix = known
+}
+
+// heldPrefix returns how many items at the front the ordering hold keeps for certain.
+// Caller MUST hold overflowMu.
+func (w *fwdWorker) heldPrefix() int {
+	if w.livePrefix == 0 {
+		return 0
+	}
+	if !w.overflow[0].peer.forwardOrderHold(false) {
+		return 0
+	}
+	return w.livePrefix
 }
 
 // policyParkedEnd locates the end of the already parked live prefix. Replay
@@ -1411,7 +1463,9 @@ func (fp *fwdPool) enqueueForward(key fwdKey, item *fwdItem) bool {
 
 // tryDispatchBound keeps a standalone full channel bounded. When ordered
 // overflow or a hold already exists, admit live work up to the channel's
-// capacity and keep one separate initial replay slot.
+// capacity and keep one separate initial replay slot. So the capacity bounds the
+// callers that wait for one client, not its changes: what is refused here goes to
+// the ordinary overflow (boundForwardStage.handOver).
 //
 // A parked carrier is one its caller joins, and the caller can be a plugin's
 // peer-up handler, which the FSM Established callback waits for. The session
@@ -1651,6 +1705,7 @@ func (fp *fwdPool) dispatchOverflow(key fwdKey, item *fwdItem) bool {
 			}
 			copy(w.overflow[i:], w.overflow[i+1:])
 			w.overflow[len(w.overflow)-1] = *item
+			w.livePrefix = min(w.livePrefix, i)
 			fp.releaseItem(&old)
 			if old.done != nil {
 				old.done()
@@ -1964,10 +2019,7 @@ func (fp *fwdPool) safeBatchHandle(key fwdKey, items []fwdItem) {
 			fp.handler(key, items[start:i])
 		}
 		if write.run() {
-			if items[i].channelCounted {
-				fp.wakeBoundOnCancel(key, &items[i])
-			}
-			fp.requeueForwardHold(key, items[i:i+1])
+			fp.handOverCarrier(key, items[i:i+1])
 		}
 		start = i + 1
 	}
@@ -2218,6 +2270,7 @@ func (fp *fwdPool) drainOverflow(key fwdKey, w *fwdWorker) {
 	// hold lifts and the peer wakes this worker (Peer.wakeForwardOverflow).
 	// Items the hold does not cover go out now, ahead of the held ones.
 	items := takeOverflowReleased(w)
+	w.handOverKept()
 	w.overflowMu.Unlock()
 	if len(items) == 0 {
 		return
@@ -2286,7 +2339,8 @@ func (fp *fwdPool) drainOverflow(key fwdKey, w *fwdWorker) {
 //
 // A sentinel (barrier done-callback, wake-up) carries a nil peer. Once an item
 // is held, every later sentinel is held too, so a flush barrier still answers
-// only after everything queued before it is written. A worker holding nothing
+// only after everything queued before it is written. The one exception is the
+// sentinel of settlePeerForKey, which asks only for what can be written now. A worker holding nothing
 // but sentinels holds nothing back.
 //
 // forwardOrderHold reads atomics and takes no peer lock. Keep it that way: a
@@ -2295,17 +2349,23 @@ func (fp *fwdPool) drainOverflow(key fwdKey, w *fwdWorker) {
 func takeOverflowReleased(w *fwdWorker) []fwdItem {
 	items := w.overflow
 	parkedEnd := w.policyParkedEnd()
-	first := firstOverflowHeld(items)
-	if first < 0 {
-		// The common case, with no hold: the whole queue, no copy.
-		w.overflow = nil
-		w.policyParked = 0
-		return items
+	// The hold keeps the live changes at the front, and an earlier drain looked at
+	// them. This one looks only at what came after.
+	prefix := w.heldPrefix()
+	first := prefix
+	var released []fwdItem
+	if prefix == 0 {
+		first = firstOverflowHeld(items)
+		if first < 0 {
+			// The common case, with no hold: the whole queue, no copy.
+			w.overflow = nil
+			w.policyParked, w.livePrefix = 0, 0
+			return items
+		}
+		released = append(released, items[:first]...)
 	}
-	released := make([]fwdItem, 0, len(items)-first)
-	released = append(released, items[:first]...)
-	kept := items[:0]
-	keptParked := 0
+	kept := items[:prefix]
+	keptParked := min(prefix, parkedEnd)
 	keptInitial := false
 	for i := first; i < len(items); i++ {
 		keep := overflowItemHeld(&items[i])
@@ -2325,6 +2385,7 @@ func takeOverflowReleased(w *fwdWorker) []fwdItem {
 	clear(items[len(kept):])
 	w.overflow = kept
 	w.policyParked = keptParked
+	w.extendLivePrefix(prefix)
 	return released
 }
 
@@ -2341,10 +2402,11 @@ func firstOverflowHeld(items []fwdItem) int {
 
 // overflowItemFollows reports whether item MUST stay behind an earlier one that the
 // scan kept, whatever the hold reads now. The initial update passes live changes;
-// nothing passes a kept item of the initial update, and a sentinel passes nothing.
+// nothing passes a kept item of the initial update, and a sentinel passes nothing but
+// for one that waits only for what the worker can write (settlePeerForKey).
 func overflowItemFollows(item *fwdItem, keptInitial bool) bool {
 	if item.peer == nil {
-		return true
+		return !item.passesHeld
 	}
 	if !overflowItemCanWait(item) {
 		return false
@@ -2352,12 +2414,16 @@ func overflowItemFollows(item *fwdItem, keptInitial bool) bool {
 	return keptInitial || !item.initialUpdate
 }
 
-// overflowItemHeld reports whether the ordering hold covers one parked item now.
+// overflowItemHeld reports whether the ordering hold covers one parked item now, or
+// the item waits for the outcome of a change of its source's import policy.
 func overflowItemHeld(item *fwdItem) bool {
 	if !overflowItemCanWait(item) {
 		return false
 	}
-	return item.peer.forwardOrderHold(item.initialUpdate)
+	if item.peer.forwardOrderHold(item.initialUpdate) {
+		return true
+	}
+	return item.awaitsSourcePolicy()
 }
 
 // overflowItemCanWait reports whether a raised ordering hold covers one parked
@@ -2368,7 +2434,9 @@ func overflowItemCanWait(item *fwdItem) bool {
 	}
 	if write := item.boundWrite; write != nil {
 		if write.ctx.Err() != nil {
-			return false // Join cancellation while the hold remains raised.
+			// The caller must be answered while the hold remains raised. A change
+			// that outlives the call keeps its place (handOverKept).
+			return write.canHandOver()
 		}
 		if write.session == nil {
 			return false
@@ -2421,6 +2489,7 @@ func (fp *fwdPool) wakeOverflow(key fwdKey) {
 // after the re-queued items.
 func (fp *fwdPool) requeueOverflow(w *fwdWorker, leftover []fwdItem) {
 	w.overflowMu.Lock()
+	w.livePrefix = 0
 	if len(w.overflow) == 0 {
 		w.overflow = leftover
 	} else {

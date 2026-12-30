@@ -15,19 +15,56 @@ import (
 // use. A transport failure returns CancellationUnsettledError, never a claim
 // that remote work finished. The caller MUST keep params immutable until return.
 func (m *MuxConn) CallRPCCancellable(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	if err := ctx.Err(); err != nil {
+	answer, _, err := m.callCancellable(ctx, method, params)
+	if err != nil {
 		return nil, err
 	}
+	return interpretResponse(answer)
+}
+
+// CallCachedWrite is CallRPCCancellable for a bound cached write, whose answer is the
+// receipt that its writers ended (CachedWriteOutput). A caller whose context ended still
+// gets that receipt: the engine writes the answer of a request before it acknowledges
+// the cancellation. A request that never reached the connection returns
+// CachedWriteNotDispatchedError. Without a receipt the context error is returned, and
+// the outcome of the write is unknown. Safe for concurrent use. The caller MUST validate
+// the receipt, and MUST keep params immutable until return.
+func (m *MuxConn) CallCachedWrite(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	answer, sent, err := m.callCancellable(ctx, method, params)
+	if err == nil {
+		return interpretResponse(answer)
+	}
+	if !sent {
+		return nil, CachedWriteNotDispatched(err)
+	}
+	if answer == nil {
+		return nil, err
+	}
+	receipt, refusal := interpretResponse(answer)
+	if refusal != nil {
+		return nil, fmt.Errorf("%w; the engine answered: %w", err, refusal)
+	}
+	return receipt, nil
+}
+
+// callCancellable sends one request and waits for its answer line, or for the join of
+// its cancellation. sent is false when no byte of the request was written. After an
+// acknowledged cancellation it returns the context error, beside the answer when the
+// recipient wrote one.
+func (m *MuxConn) callCancellable(ctx context.Context, method string, params any) (answer []byte, sent bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	if err := m.readerErr.Load(); err != nil {
-		return nil, fmt.Errorf("mux conn read error: %w", *err)
+		return nil, false, fmt.Errorf("mux conn read error: %w", *err)
 	}
 	encoded, err := json.Marshal(params)
 	if err != nil {
-		return nil, fmt.Errorf("marshal params: %w", err)
+		return nil, false, fmt.Errorf("marshal params: %w", err)
 	}
 	id := m.conn.NextID()
 	if id == 0 {
-		return nil, errors.Join(errors.New("RPC request IDs exhausted; reconnect before sending more requests"), m.Close())
+		return nil, false, errors.Join(errors.New("RPC request IDs exhausted; reconnect before sending more requests"), m.Close())
 	}
 	key := pendingKey(id)
 	response := make(chan []byte, 1)
@@ -39,24 +76,41 @@ func (m *MuxConn) CallRPCCancellable(ctx context.Context, method string, params 
 		return AppendRequest(buf, id, method, encoded)
 	}); err != nil {
 		if !write.begun.Load() {
-			return nil, err
+			return nil, false, err
 		}
-		return nil, m.cancellationUnsettled(err, errors.New("request frame could not be completed"))
+		return nil, true, m.cancellationUnsettled(err, errors.New("request frame could not be completed"))
 	}
 	select {
 	case body := <-response:
-		return interpretResponse(body)
+		return body, true, nil
 	case <-ctx.Done():
-		return nil, m.cancelAndJoin(ctx, id, method)
+		if err := m.cancelAndJoin(ctx, id, method); !settledCancellation(err) {
+			return nil, true, err
+		}
+		// The recipient writes its answer before it acknowledges the cancellation, and
+		// one reader routes both lines in their order. So an answer is here by now.
+		select {
+		case body := <-response:
+			return body, true, ctx.Err()
+		default:
+			return nil, true, ctx.Err()
+		}
 	case <-m.done:
 		select {
 		case body := <-response:
-			return interpretResponse(body)
+			return body, true, nil
 		default:
 			_, err := m.queuedResponse(response)
-			return nil, m.cancellationUnsettled(err, errors.New("connection ended before final settlement"))
+			return nil, true, m.cancellationUnsettled(err, errors.New("connection ended before final settlement"))
 		}
 	}
+}
+
+// settledCancellation reports whether err, which cancelAndJoin returned, stands for a
+// cancellation that the recipient acknowledged.
+func settledCancellation(err error) bool {
+	_, unsettled := errors.AsType[*CancellationUnsettledError](err)
+	return !unsettled
 }
 
 func (m *MuxConn) cancelAndJoin(ctx context.Context, id uint64, method string) error {

@@ -39,6 +39,7 @@ type selectionCompletion struct {
 	mu        sync.Mutex
 	instances map[string]*instanceSelection
 	feeds     map[string][]selectionFeed // of the configuration in force; replaced, never written
+	unsettled map[string]struct{}        // instances whose new RIB has no hold, until settle
 	outbox    []func()
 	sending   bool
 }
@@ -63,7 +64,10 @@ type selectionFeed struct {
 }
 
 func newSelectionCompletion() *selectionCompletion {
-	return &selectionCompletion{instances: make(map[string]*instanceSelection)}
+	return &selectionCompletion{
+		instances: make(map[string]*instanceSelection),
+		unsettled: make(map[string]struct{}),
+	}
 }
 
 func newInstanceSelection() *instanceSelection {
@@ -76,7 +80,8 @@ func newInstanceSelection() *instanceSelection {
 // begin starts the wait of one start of BGP. bounds holds one key for every
 // network instance of the configuration, with zero for one that defers nothing.
 // It forgets the wait of an earlier start, except a hold that still runs. When
-// every bound is zero nothing is announced.
+// every bound is zero nothing is announced. An instance that has a bound and no RIB
+// here has zero in bounds, and the caller MUST pass it to defersNothing next.
 //
 // The caller MUST arm the hold of each instance with a bound above zero next: its
 // end is what completes the instance.
@@ -84,6 +89,7 @@ func (c *selectionCompletion) begin(bounds map[string]time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	maps.DeleteFunc(c.instances, func(_ string, entry *instanceSelection) bool { return !entry.deferring })
+	clear(c.unsettled)
 	feeds := maps.Clone(c.feeds)
 	if feeds == nil {
 		feeds = make(map[string][]selectionFeed, len(bounds))
@@ -120,6 +126,50 @@ func (c *selectionCompletion) resume(instance string, bound time.Duration) {
 	entry.bound = bound
 	entry.deferring = true
 	c.instances[instance] = entry
+	delete(c.unsettled, instance)
+}
+
+// defersNothing completes an instance that this start of BGP gave a bound and that
+// has no RIB here, so no hold will report its end. An instance that feeds it can
+// still hold it back. It does nothing for an instance that has a state already.
+func (c *selectionCompletion) defersNothing(instance string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.instances[instance] != nil {
+		return
+	}
+	c.instances[instance] = newInstanceSelection()
+	c.planLocked()
+}
+
+// returned records that an instance with a bound at this start of BGP has a new
+// RIB, and that this RIB has no hold. The instance completes anew, because the
+// daemon can have a new wait for it too. That waits for settle: the transaction
+// that brought the RIB back can still be undone, and the hold then goes on.
+//
+// The caller MUST call settle once the transaction is accepted or undone.
+func (c *selectionCompletion) returned(instance string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.instances, instance)
+	c.unsettled[instance] = struct{}{}
+}
+
+// settle completes each instance of returned, now that the configuration in force
+// is final.
+func (c *selectionCompletion) settle() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.unsettled) == 0 {
+		return
+	}
+	for instance := range c.unsettled {
+		if c.instances[instance] == nil {
+			c.instances[instance] = newInstanceSelection()
+		}
+	}
+	clear(c.unsettled)
+	c.planLocked()
 }
 
 // plan gives every network instance the ones that feed it. feeds holds one key
@@ -135,7 +185,9 @@ func (c *selectionCompletion) plan(feeds map[string][]selectionFeed) {
 // planLocked reads c.feeds into the state of each instance. When a hold runs, an
 // instance that has none joins the wait too: it says how long it can wait when
 // something that defers feeds it, and is complete at once otherwise. When no
-// hold runs, no instance joins. Caller MUST hold c.mu.
+// hold runs, no instance joins: one that had a bound at this start has its state
+// from begin, defersNothing or settle already. An instance that waits for settle
+// never joins here. Caller MUST hold c.mu.
 func (c *selectionCompletion) planLocked() {
 	feeds := c.feeds
 	var longest time.Duration
@@ -148,6 +200,9 @@ func (c *selectionCompletion) planLocked() {
 		entry := c.instances[instance]
 		if entry == nil {
 			if longest == 0 {
+				continue
+			}
+			if _, waits := c.unsettled[instance]; waits {
 				continue
 			}
 			entry = newInstanceSelection()
@@ -197,6 +252,7 @@ func (c *selectionCompletion) remove(instance string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.instances, instance)
+	delete(c.unsettled, instance)
 	c.announceLocked()
 }
 
@@ -211,6 +267,7 @@ func (c *selectionCompletion) stop() {
 		}
 	}
 	clear(c.instances)
+	clear(c.unsettled)
 	c.outbox = nil
 }
 

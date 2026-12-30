@@ -58,7 +58,7 @@ func recordSentPrePolicy(session *Session) <-chan sentPrePolicyRecord {
 		if err != nil || !announces {
 			return false
 		}
-		record := sentPrePolicyRecord{input: sentPrePolicyInput(wu.SentOrigin(), sent, addr), meta: meta}
+		record := sentPrePolicyRecord{input: sentPrePolicyInput(wu.SentOrigin(), sent, "", addr), meta: meta}
 		sections, err := wire.ParseUpdateSections(sentBody)
 		if err != nil {
 			record.err = err

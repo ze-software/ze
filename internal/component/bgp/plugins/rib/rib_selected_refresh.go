@@ -7,6 +7,7 @@ import (
 	"errors"
 	"iter"
 	"net/netip"
+	"slices"
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -297,18 +298,27 @@ func (d *selectedDispatch) refreshQueuedLocked(destination *selectedDestination)
 	if d.fatal != nil {
 		return false
 	}
-	initialSettled := destination.ready || len(destination.pending) == 0
-	return destination.refreshActive != nil || (initialSettled && len(destination.refreshOrder) != 0)
+	if destination.refreshActive != nil {
+		return true
+	}
+	if len(destination.first) != 0 {
+		return false // The routes of the Session start go first.
+	}
+	return nextRefresh(destination) >= 0
 }
 
 func (d *selectedDispatch) startRefreshLocked(destination *selectedDestination) *selectedRefreshRun {
 	if destination.refreshActive != nil {
 		return destination.refreshActive
 	}
-	fam := destination.refreshOrder[0]
+	next := nextRefresh(destination)
+	if next < 0 {
+		panic("BUG: selected refresh started with none queued")
+	}
+	fam := destination.refreshOrder[next]
 	owner := destination.refreshPending[fam]
 	delete(destination.refreshPending, fam)
-	destination.refreshOrder = destination.refreshOrder[1:]
+	destination.refreshOrder = slices.Delete(destination.refreshOrder, next, next+1)
 	refresh := &selectedRefreshRun{phase: selectedRefreshBegin, family: fam, input: rpc.SelectRefreshInput{
 		NetworkInstance: d.networkInstance, Destination: destination.address, PeerOwner: owner,
 		DestinationSession: destination.session, Family: fam.String(),
@@ -495,10 +505,10 @@ func (d *selectedDispatch) itemsForKeysLocked(destination *selectedDestination, 
 			if current := d.currentForLocked(destination, key); current != nil {
 				route := current.wire
 				stored := *route.Route
-				stored.InitialUpdate = !destination.ready
+				stored.InitialUpdate = owedAtStart(destination, key)
 				route.Route = &stored
 				budget := current.steady
-				if !destination.ready {
+				if stored.InitialUpdate {
 					budget = current.initial
 				}
 				if !yield(selectedDispatchItem{key: key, route: route, source: route.SourceReceipt,
@@ -624,6 +634,12 @@ func (d *selectedDispatch) sendBatch(destination *selectedDestination, batch rpc
 	if err == nil && destination.refreshActive != nil {
 		// A withdrawal that left beside a refresh does not finish the refresh.
 		destination.failure = destination.refreshActive.failure
+	}
+	if err == nil && destination.refreshRefusal != nil {
+		destination.failure = destination.refreshRefusal // A queued refresh still cannot start.
+	}
+	if err == nil && destination.besideFailure != nil {
+		destination.failure = destination.besideFailure // The first routes still cannot leave.
 	}
 	if _, retired := errors.AsType[*sessionRetiredRefusal](err); retired {
 		d.settleRetiredLocked(destination, err)

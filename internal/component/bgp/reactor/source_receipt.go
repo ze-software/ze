@@ -99,6 +99,9 @@ type sourceReceiptRecord struct {
 	notes  map[recoveryNoteKey]recoveryNote
 	leases map[plugin.SelectedOwner]*sourceReceiptLease
 	writes uint64
+	// removalLeft says that a live forward left a withdrawal of the session to the
+	// relay of the receive store or the RIB (noteRemovalLeft).
+	removalLeft bool
 }
 
 // liveSourceReceipt holds the source session's admitted event-delivery lifetime,
@@ -133,7 +136,8 @@ func (store *sourceReceiptStore) issue(facts *sourceReceiptFacts) (*liveSourceRe
 func (live *liveSourceReceipt) ID() uint64 { return live.record.id }
 
 // close releases the delivery reference after its applied DOWN boundary, then
-// owes again each prefix an election decided without this source meanwhile.
+// owes again each prefix an election decided without this source meanwhile. It
+// also ends the routes of a session that no process retains (withdrawForgotten).
 // It MUST follow issue, even when no plugin acquired a lease. Repeated cleanup
 // is safe; no caller may publish another event with this receipt afterward.
 // The caller MUST hold no reactor, peer or table lock.
@@ -142,9 +146,13 @@ func (live *liveSourceReceipt) close() {
 	live.record.deliveryOpen = false
 	notes := live.record.notes
 	live.record.notes = nil
+	forgotten := live.record.takeForgotten()
 	live.store.dropUnused(live.record)
 	live.store.mu.Unlock()
 	oweNoted(live.record.id, notes)
+	if forgotten {
+		withdrawForgotten(live.record)
+	}
 }
 
 // sourceReceiptLease belongs to one authenticated selecting process incarnation.

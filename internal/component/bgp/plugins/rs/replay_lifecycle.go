@@ -1,5 +1,6 @@
 // Design: docs/guide/route-reflection.md -- joining admitted peer-up replay lifecycles.
-// Related: replay_settlement.go -- the applied-event handler and stop owner.
+// Related: retained_settlement.go -- joins the admitted outputs, held in the same type.
+// Related: host.go -- stopAll, which stops the replays and then the outputs.
 package rs
 
 import (

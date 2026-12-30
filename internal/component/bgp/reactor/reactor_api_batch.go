@@ -197,6 +197,9 @@ type announceTarget struct {
 	// nextHopSelf records whether this target resolved its next hop from
 	// next-hop self intent (explicit NextHopSelf or NextHopDefault selecting self).
 	nextHopSelf bool
+	// atOnce marks a withdrawal that does not join the peer's forward queue
+	// (settlesReceipt, withPolicyWithdrawal).
+	atOnce bool
 	// givesBack marks a queued withdrawal of a refused route (fwdItem.givesBack).
 	givesBack bool
 	// offer is set where the write offers a recorded version again. The rail then says
@@ -317,6 +320,7 @@ func (a *reactorAPIAdapter) announceBatchToPeers(ctx context.Context, targets []
 			newest := currentMsgID()
 			answer := buildErr
 			for i := range targets {
+				targets[i].noteAnnounced(batch, batch.NLRIs[off:]) // Decided against.
 				targets[i].peer.recordOriginFailure(buildErr, len(batch.NLRIs)-off)
 				if err := a.withdrawRefusedBatch(ctx, targets[i], batch, batch.NLRIs[off:], newest, false); err != nil {
 					answer = errors.Join(answer, err)
@@ -392,10 +396,10 @@ func (a *reactorAPIAdapter) announceBatchToPeers(ctx context.Context, targets []
 // (sentOwnerCurrent). Its withdrawal is never fenced.
 // RFC 8212 Section 3 (sentOwnerCurrent).
 func (target announceTarget) sendBatchUpdate(ctx context.Context, update *message.Update, maxSize int, addPath bool, batch *bgptypes.NLRIBatch) error {
-	if err := target.settlePriorDestinationWrites(ctx); err != nil {
+	if err := target.settleBeforeBatch(ctx, batch); err != nil {
 		return err
 	}
-	if target.queueExpectedBatch(batch.InitialReplay, batch.SentOwnerMessage) {
+	if target.queueExpectedBatch(batch) {
 		// RFC 8212 Section 3 (sentOwnerCurrent): the queued item
 		// carries the request's epoch to the same final writer.
 		return target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile, batch.AllowASSet, batch.ReplayFilters)(ctx, update, maxSize, addPath)
@@ -420,8 +424,12 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 		target.leftAlone.add(&owner)
 	}
 	if err != nil {
+		if isRouteScopedSendError(err) {
+			target.noteAnnounced(batch, batch.NLRIs) // Decided against.
+		}
 		return err
 	}
+	target.noteAnnounced(batch, batch.NLRIs)
 	if owner.settlesOwnNextHop && owner.ownNextHop {
 		return errNextHopPeerOwn
 	}
@@ -495,7 +503,7 @@ func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem,
 // The caller MUST keep borrowed storage alive, and dispatchOverflow MUST own
 // queued bytes before returning.
 func (target announceTarget) sendBatchUpdatePreFiltered(ctx context.Context, update *message.Update, body []byte, maxSize int, addPath bool, batch *bgptypes.NLRIBatch, removals [][]byte) error {
-	if err := target.settlePriorDestinationWrites(ctx); err != nil {
+	if err := target.settleBeforeBatch(ctx, batch); err != nil {
 		return err
 	}
 	var owner fwdItem
@@ -524,7 +532,7 @@ func (target announceTarget) sendBatchUpdatePreFiltered(ctx context.Context, upd
 		return err
 	}
 	var sendErr error
-	if target.queueExpectedBatch(batch.InitialReplay, batch.SentOwnerMessage) {
+	if target.queueExpectedBatch(batch) {
 		if target.checkExportGeneration && target.peer != nil {
 			if owner.exportGeneration != target.peer.exportGeneration.Load() {
 				return errExportGenerationChanged
@@ -1319,6 +1327,10 @@ func (a *reactorAPIAdapter) withdrawBatchFromPeers(ctx context.Context, peers []
 			var sendErr error
 			behind := false
 			if !accepted {
+				// RFC 8212 Section 3: the peer loses a denied route at once. In the
+				// queue, the withdrawal of a rejecting export policy would also follow
+				// the replay of a policy that accepts again.
+				target.atOnce = policyWithdrawalFrom(ctx) || target.settlesReceipt(batch, true)
 				behind = target.queueExpectedWrite()
 			}
 			if behind {
@@ -3875,15 +3887,36 @@ func batchRedirectsToNextHop(batch *bgptypes.NLRIBatch, nextHop netip.Addr) bool
 	return attribute.FlowSpecRedirectsToNextHop(value)
 }
 
-// Bound maintenance writes synchronously after its captured destination FIFO.
+// Bound maintenance writes synchronously, after the forwards it must follow
+// (settleBeforeBatch).
 // Only legacy unbound maintenance may enter the existing future-write queue.
-func (target announceTarget) queueExpectedBatch(initialReplay, receipt uint64) bool {
-	if initialReplay != 0 || receipt == 0 {
+func (target announceTarget) queueExpectedBatch(batch *bgptypes.NLRIBatch) bool {
+	if batch.InitialReplay != 0 {
+		return false
+	}
+	if batch.SentOwnerMessage == 0 {
+		return false
+	}
+	if target.settlesReceipt(batch, false) {
 		return false
 	}
 	return target.queueExpectedWrite()
 }
+
+// settlesReceipt answers whether batch settles a sent copy for a change of an import
+// policy that is open now, so that it does not wait behind the peer's live changes
+// (sourcePolicyCoordinator.decidesReceipt).
+func (target announceTarget) settlesReceipt(batch *bgptypes.NLRIBatch, withdraw bool) bool {
+	if target.peer.reactor == nil {
+		return false
+	}
+	return target.peer.reactor.sourcePolicy.decidesReceipt(batch.SentOwnerMessage, batch.SourcePolicyEpoch, withdraw)
+}
+
 func (target announceTarget) queueExpectedWrite() bool {
+	if target.atOnce {
+		return false
+	}
 	if target.destinationOwner != 0 {
 		return false
 	}

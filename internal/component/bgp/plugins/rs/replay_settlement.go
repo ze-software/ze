@@ -1,5 +1,5 @@
-// Design: docs/guide/route-reflection.md -- role replay settlement.
-// Related: server_handlers.go -- admission precedes the peer-up goroutine.
+// Design: docs/guide/route-reflection.md -- what cancels the role's own work.
+// Related: retained_settlement.go -- the settlement, which joins no replay.
 package rs
 
 import "context"
@@ -11,12 +11,4 @@ func (rs *routeServer) replayParent() context.Context {
 		return context.Background()
 	}
 	return rs.downCtx
-}
-
-// settleReplays joins every peer-up
-// replay already admitted, including superseded lifecycles, through their final
-// engine call. This is replay settlement only: source worker joins and per-route
-// retention admission are separate requirements of GR cleanup.
-func (rs *routeServer) settleReplays(ctx context.Context) error {
-	return joinReplays(ctx, rs.replays.snapshot())
 }

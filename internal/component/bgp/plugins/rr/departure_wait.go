@@ -1,6 +1,7 @@
 // Design: docs/guide/route-reflection.md -- departure recovery on peer down
-// Related: rr.go -- enqueueDeparture counts each departure it queues
+// Related: rr.go -- enqueueDeparture counts each departure it queues, sendPeerDown sends it
 // Related: source_policy.go -- prepare waits for the source's departures
+// Related: forward_gate.go -- waitSource, the output that goes before a departure
 
 package rr
 
@@ -8,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 )
 
 // departureWait is one source's departures queued or running: count of them,
@@ -17,22 +19,85 @@ type departureWait struct {
 	idle  chan struct{}
 }
 
-// sendDeparture runs one departure on a departure worker (sendPeerDown), then
-// counts it done, waking a source-policy prepare waiting for the source.
-// departureWork keeps the destinations captured on original DOWN separate
-// from comparable withdrawalInfo values used by source-policy pins.
+// departureBatch is what one DOWN of a source withdraws, and the clients that it was
+// reflected to then.
 type departureBatch struct {
 	entries map[withdrawalKey]withdrawalInfo
 	targets []peerTarget
 }
+
+// departureWork keeps the destinations captured on original DOWN separate
+// from comparable withdrawalInfo values used by source-policy pins.
 type departureWork struct {
 	entries map[withdrawalKey]withdrawalInfo
 	batches []departureBatch
 }
 
+// departureRequest is one command of a departure. Every client of the batch gets the same.
+type departureRequest struct {
+	command           string
+	owner, generation uint64
+}
+
+// requests builds the commands of the batch, at most withdrawalBatchSize routes in each.
+func (batch departureBatch) requests() []departureRequest {
+	byGroup := make(map[withdrawalGroup][]string)
+	for _, info := range batch.entries {
+		group := withdrawalGroup{family: info.Family, wireForm: info.WireForm, addPath: info.AddPath, owner: info.SourceOwner, generation: info.Generation}
+		byGroup[group] = append(byGroup[group], info.Prefix)
+	}
+	requests := make([]departureRequest, 0, len(byGroup))
+	for group, prefixes := range byGroup {
+		slices.Sort(prefixes)
+		for part := range slices.Chunk(prefixes, withdrawalBatchSize) {
+			requests = append(requests, departureRequest{command: group.command(part), owner: group.owner, generation: group.generation})
+		}
+	}
+	return requests
+}
+
+// fencedLast returns the batches with the clients whose readiness report is still owed
+// (awaitingSessionReady) taken out, and put behind the last batch. The engine answers for
+// such a client only when its replay fence falls, or when the time of the request is over.
+// It reads the flags once, so a client of several batches is on the same side in all of
+// them and gets them in their order. It does not change batches.
+func (rr *routeReflector) fencedLast(batches []departureBatch) []departureBatch {
+	rr.mu.RLock()
+	defer rr.mu.RUnlock()
+	ordered := make([]departureBatch, 0, len(batches))
+	var last []departureBatch
+	for _, batch := range batches {
+		ready := departureBatch{entries: batch.entries}
+		fenced := departureBatch{entries: batch.entries}
+		for _, target := range batch.targets {
+			state := rr.peers[target.identity]
+			if state != nil && state.awaitingSessionReady {
+				fenced.targets = append(fenced.targets, target)
+			} else {
+				ready.targets = append(ready.targets, target)
+			}
+		}
+		if len(ready.targets) > 0 {
+			ordered = append(ordered, ready)
+		}
+		if len(fenced.targets) > 0 {
+			last = append(last, fenced)
+		}
+	}
+	return append(ordered, last...)
+}
+
+// sendDeparture runs one departure on a departure worker (sendPeerDown), then
+// counts it done, waking a source-policy prepare waiting for the source.
+//
+// It waits first for the output that can carry a route of this source. An UPDATE in the
+// lane of the source can hold a withdrawal that the inventory has applied already, so the
+// departure does not name that route. The output of another source needs no wait: the engine
+// elects what replaces a departed route from bgp-rib. That output can wait for the replay
+// fence of one client, and every other client would keep the departed routes as long.
 func (rr *routeReflector) sendDeparture(source peerIdentity, work departureWork) {
 	ctx := rr.replayParent()
-	err := rr.forwards.wait(ctx)
+	err := rr.forwards.waitSource(ctx, source.owner)
 	blocked := false
 	if err == nil {
 		err = rr.unsettledWork()

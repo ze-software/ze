@@ -130,9 +130,9 @@ func init() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:  CodeDoctorBGPReplayFenceReleased,
 		Title: "BGP peer replay fence released without owner completion report",
-		Description: "A plugin owning this peer's initial-update replay fence exited, was removed by reload, or did not report readiness within the replay fence timeout. " +
-			"Ze lowered the replay fence so live forwarded updates are not wedged for the rest of the session. " +
-			"Inspect the named plugin and peer state.",
+		Description: "A plugin owning this peer's initial-update replay fence exited, was removed by reload, or did not report readiness and sent no first route for 150 seconds. " +
+			"Ze lowered the replay fence, so the End-of-RIB and the later changes that waited for that plugin leave, and the peer can miss routes. " +
+			"Inspect the named plugin, then reset the peer session to have its routes sent again.",
 		Examples: []string{exampleShowDoctor, exampleShowBGPPeerList, "ze show diagnostic " + CodeDoctorBGPReplayFenceReleased},
 	}); err != nil {
 		panic("BUG: reactor: replay-fence-released doctor code registration failed: " + err.Error())

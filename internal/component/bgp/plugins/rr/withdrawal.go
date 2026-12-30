@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
@@ -215,7 +216,7 @@ func (rr *routeReflector) walkVPNNLRIs(sourcePeer string, fam family.Family, nlr
 	var tb textbuf.Buffer
 	defectRaised := false
 	untrackedRaised := false
-	resetFix := resetPeerFix(sourcePeer)
+	resetFix := resetPeerFix(rr.networkInstance, sourcePeer)
 	for _, n := range nlris {
 		wire, ok := n.(*nlri.WireNLRI)
 		if !ok {
@@ -227,7 +228,7 @@ func (rr *routeReflector) walkVPNNLRIs(sourcePeer string, fam family.Family, nlr
 					"fix", replayDoctorFix)
 			} else {
 				defectRaised = true
-				msg := tb.Reset().Str("bgp-rr: VPN inventory requires native NLRI for peer ").Str(sourcePeer).
+				msg := tb.Reset().Str("bgp-rr: VPN inventory requires native NLRI for peer ").Str(bgp.PeerInInstance(rr.networkInstance, sourcePeer)).
 					Str(" family ").Str(familyName).String()
 				reportErr := rr.reportInternalDefect(sourcePeer, msg)
 				logger().Warn("VPN inventory requires native NLRI",
@@ -250,7 +251,7 @@ func (rr *routeReflector) walkVPNNLRIs(sourcePeer string, fam family.Family, nlr
 					"fix", resetFix)
 			} else {
 				untrackedRaised = true
-				msg := tb.Reset().Str("bgp-rr: VPN inventory path identifier rejected for peer ").Str(sourcePeer).
+				msg := tb.Reset().Str("bgp-rr: VPN inventory path identifier rejected for peer ").Str(bgp.PeerInInstance(rr.networkInstance, sourcePeer)).
 					Str(" family ").Str(familyName).Str(": ").Err(err).
 					Str("; clients may keep stale routes if this source disconnects").String()
 				reportErr := rr.raiseTransientError(codeDoctorBGPWithdrawalUntracked, sourcePeer, msg, resetFix)
@@ -275,7 +276,7 @@ func (rr *routeReflector) walkVPNNLRIs(sourcePeer string, fam family.Family, nlr
 					"fix", resetFix)
 			} else {
 				untrackedRaised = true
-				msg := tb.Reset().Str("bgp-rr: VPN inventory identity rejected for peer ").Str(sourcePeer).
+				msg := tb.Reset().Str("bgp-rr: VPN inventory identity rejected for peer ").Str(bgp.PeerInInstance(rr.networkInstance, sourcePeer)).
 					Str(" family ").Str(familyName).Str(": ").Err(err).
 					Str("; clients may keep stale routes if this source disconnects").String()
 				reportErr := rr.raiseTransientError(codeDoctorBGPWithdrawalUntracked, sourcePeer, msg, resetFix)

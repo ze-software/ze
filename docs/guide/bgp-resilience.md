@@ -97,7 +97,8 @@ Use `show rib bgp | status`, `show rib bgp | limit peer <sel>`, warnings, and th
 peer's routes to inspect replay results. A session-ready report means replay
 attempts finished, not that every historical route was delivered.
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ConfigRoots -->
-<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- collectPeerUpReplay, replayRoutesWithCursor -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- collectPeerUpReplay, replayGroupsContext -->
+<!-- source: internal/component/bgp/plugins/rib/rib_source_shutdown.go -- runPeerUpReplay -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- checkInitialWrite, allow -->
 
 ## Route reflection

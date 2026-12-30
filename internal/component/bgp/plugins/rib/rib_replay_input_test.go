@@ -132,7 +132,7 @@ func TestReplayRequestCarriesExportInput(t *testing.T) {
 				}
 
 				*requests = nil
-				r.replayRoutesWithCursor(prePolicyDestination, groups, 99)
+				r.runPeerUpReplay(t.Context(), &peerUpReplay{address: prePolicyDestination, cameUp: true, groups: groups, initialReplay: 99})
 				if len(*requests) != 1 || (*requests)[0].meta[bgptypes.InitialReplayMeta] != "99" {
 					t.Fatalf("peer-up replay issued %v", *requests)
 				}

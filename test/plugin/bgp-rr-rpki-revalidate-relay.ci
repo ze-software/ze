@@ -3,9 +3,11 @@
 # VALIDATES: RFC 6811 Section 4 re-validation reaches a reflection client. The
 #            reflector owns the revalidation relay: bgp-adj-rib-in answers the
 #            stored path (ribevents.ReplayPathCommand) and the reflector sends
-#            it under its own `send [ update ]` grant (rr/validation.go,
-#            replayValidation; ribevents.RelayReplayPath). The destination
-#            grants adj-rib-in only `receive [ update-received state ]`.
+#            it under its own `send [ update ]` grant, in the validation lane
+#            of that client (rr/validation_lane.go, runValidationLane;
+#            rr/validation.go, relayValidationPath; ribevents.RelayReplayPath).
+#            The destination grants adj-rib-in only
+#            `receive [ update-received state ]`.
 # PREVENTS: the revalidated path going out under adj-rib-in's name, refused with
 #           a `send refused` WARN only, so a route admitted by a cache update
 #           never reaches the clients (plan/journal/silent-fall-through.md,

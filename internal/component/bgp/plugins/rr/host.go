@@ -126,13 +126,19 @@ func (h *rrHost) snapshotInstances() []*routeReflector {
 	return out
 }
 
-func (h *rrHost) stopAll(started bool) {
-	instances := h.snapshotInstances()
-	for _, rr := range instances {
+// beginStop marks every reflector as stopping and ends the calls that run on the lifetime
+// of the plugin. It waits for nothing, so the SDK can run it while an event handler still
+// waits in such a call (sdk.Plugin.OnStopping). stopAll MUST follow it.
+func (h *rrHost) beginStop() {
+	for _, rr := range h.snapshotInstances() {
 		rr.stopping.Store(true)
 	}
+	h.stopDown()
+}
+
+func (h *rrHost) stopAll(started bool) {
+	h.beginStop()
 	if !started {
-		h.stopDown()
 		return
 	}
 	h.mu.Lock()
@@ -142,8 +148,7 @@ func (h *rrHost) stopAll(started bool) {
 	for _, stop := range stops {
 		stop()
 	}
-	h.stopDown()
-	for _, rr := range instances {
+	for _, rr := range h.snapshotInstances() {
 		rr.forwardDispatch.stop()
 		rr.replays.stop()
 		rr.stopDepartures()

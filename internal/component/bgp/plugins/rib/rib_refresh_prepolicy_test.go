@@ -88,6 +88,32 @@ func prePolicyEntries(t *testing.T, r *RIBManager) []ribOutEntry {
 	return entries
 }
 
+// TestUnstoredSentInputNamesTheInstance has the RIB of network instance blue receive a
+// sent UPDATE whose export input does not decode.
+//
+// VALIDATES: the report names the peer and gives the reset of that peer in its instance.
+// PREVENTS: a fix that the operator has to complete, or that resets the peer of the
+// default instance at the same address.
+// MUTATION: sentInputFix with instance "".
+func TestUnstoredSentInputNamesTheInstance(t *testing.T) {
+	logs := captureRIBLogs(t)
+	r := newMPHopRIB(t)
+	r.networkInstance = "blue"
+	r.handleSent(&Event{PeerOwner: 1,
+		Message:       &MessageInfo{Type: rpc.EventKindSent, ID: 10},
+		Peer:          mustMarshal(t, PeerInfoJSON{Remote: PeerRemoteInfo{Address: prePolicyDestination, AS: 65001}}),
+		RawAttributes: hex.EncodeToString(prePolicySentAttrs),
+		RawNLRI:       map[family.Family]string{family.IPv4Unicast: hex.EncodeToString(prePolicyNLRI)},
+		FamilyOps:     map[family.Family][]FamilyOperation{family.IPv4Unicast: {{Action: routeaction.Add, NextHop: "10.0.0.1"}}},
+		RouteMeta:     map[string]any{"config-static": true, bgptypes.SourceLocalMeta: true},
+		PrePolicyErr:  errors.New("pre-policy-attributes is not hex")})
+
+	records := warnRecords(t, logs, codeDoctorBGPSelectedOutput)
+	require.Len(t, records, 1)
+	require.Equal(t, prePolicyDestination, records[0]["peer"])
+	require.Equal(t, "ze request network instance blue peer "+prePolicyDestination+" teardown 4", records[0]["fix"])
+}
+
 // TestRefreshReplaysPrePolicyAttributes stores sent UPDATEs with each input
 // shape through both sent handlers and reads the input back from Adj-RIB-Out.
 //

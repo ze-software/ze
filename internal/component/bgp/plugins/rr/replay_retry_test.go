@@ -27,7 +27,7 @@ import (
 
 // TestRRCurrentReplayFailureReconcilesWithoutRestart asks one complete replay
 // question: a required current query refuses before output, so ready stays owed;
-// a later finite settlement reads it again and useful output reaches ready.
+// a later finite settlement starts its repeat and useful output reaches ready.
 func TestRRCurrentReplayFailureReconcilesWithoutRestart(t *testing.T) {
 	bridge := rpc.NewDirectBridge()
 	pluginEnd, engineEnd := net.Pipe()
@@ -83,6 +83,7 @@ func TestRRCurrentReplayFailureReconcilesWithoutRestart(t *testing.T) {
 	allowed = true
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
+	require.NoError(t, rr.settleEvents(ctx), "the settlement starts the repeat")
 	require.NoError(t, rr.settleReplays(ctx))
 	require.Equal(t, 1, relayed, "useful original current route survives reconciliation")
 	require.Equal(t, 1, ready)
@@ -267,8 +268,8 @@ func TestRRValidationReadFailureRetriesAtNextSettlement(t *testing.T) {
 	require.NoError(t, rr.settleValidation(ctx))
 	require.Equal(t, int64(1), relayed.Load(), "the useful original current path must still relay")
 	rr.validation.mu.Lock()
-	pending := len(rr.validation.pending)
-	failed := rr.validation.failed
+	pending := len(rr.validation.changes) + len(rr.validation.lanes[target].owed)
+	failed := rr.validation.lanes[target].failed
 	rr.validation.mu.Unlock()
 	require.Zero(t, pending)
 	require.NoError(t, failed)
@@ -451,14 +452,18 @@ func TestRRReplayDoctorKeepsCurrentScopes(t *testing.T) {
 
 // TestRRHeldReadinessKeepsItsOriginalActor takes the original destination DOWN
 // while its final ready call is held. Source cleanup may not erase that actor
-// before the actual call returns unknown, and the named original debt must
-// refuse settlement while an independent attached actor remains useful.
+// before the actual call returns. The report carries no route, so neither the held
+// call nor its unknown result refuses a settlement, and the ended session is owed no
+// second report. An independent attached actor remains useful.
 func TestRRHeldReadinessKeepsItsOriginalActor(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
+	var reports atomic.Int32
 	role, start := newReplayQuestion(t, func(context.Context, []rpc.StoredRoute) error { return nil }, func(ctx context.Context) error {
-		close(entered)
+		if reports.Add(1) == 1 {
+			close(entered)
+		}
 		select {
 		case <-release:
 			return errors.New("original ready writer completion unknown")
@@ -483,27 +488,32 @@ func TestRRHeldReadinessKeepsItsOriginalActor(t *testing.T) {
 	role.mu.RUnlock()
 	require.NotNil(t, state, "normal DOWN cannot erase an admitted final marker's actor")
 	require.Equal(t, uint64(1), calls)
-	unblock()
-	require.ErrorContains(t, role.settleReplays(ctx), "original ready writer completion unknown")
+	require.NoError(t, role.settleEvents(ctx), "a held report carries no route, so it keeps no purge back")
 	role.mu.RLock()
-	debt := role.peers[original].targetOutputDebt
+	held := role.peers[original]
 	role.mu.RUnlock()
-	require.ErrorContains(t, debt, "original ready writer completion unknown")
+	require.Same(t, state, held, "a settlement cannot erase the actor of a call that still runs")
+	unblock()
+	require.NoError(t, role.settleReplays(ctx))
+	require.NoError(t, role.settleEvents(ctx), "an unknown report result is no unknown route output")
+	role.mu.RLock()
+	require.NotContains(t, role.peers, original, "nothing is owed to the ended session, so its actor is gone")
+	role.mu.RUnlock()
+	require.EqualValues(t, 1, reports.Load(), "the ended session is reported no second time")
 	useful := rrOriginalFixture(t, "192.0.2.252", 174, 204)
 	require.NoError(t, role.handleStructuredState(&rpc.StructuredEvent{PeerAddress: "192.0.2.252", PeerOwner: 174, ConnectionID: 204, SessionGeneration: 1204, DestinationSession: 304, State: rpc.SessionStateUp, Reason: rpc.ReasonAttached, IsIBGP: true, RouteReflectorClient: true}))
 	require.True(t, role.peers[useful].Up, "unrelated accepted state is not poisoned by the original output obligation")
 }
 
-// TestRRUnannouncedReceiveGateDoesNotWedgeReplayFence proves that an
-// unannounced receive-store eligibility gate does not leave a peer's
-// FencesLiveForwards permanently wedged during peer-up replay.
+// TestRRUnannouncedReceiveGateDoesNotWedgeReplayFence proves what an unannounced
+// receive-store eligibility gate leaves of a peer-up replay.
 //
-// VALIDATES: when receiveGate is empty, a cold route is skipped with an
-// optional replay warning while any already-received member route on the page
-// is still relayed, End-of-RIB and session-ready still run, and no replayDebt
-// blocks later settlement.
-// PREVENTS: block-level bus send > to filtering bgp-rib:gate-query from
-// trapping peer-up replay before signalSessionReady and stalling live forwards.
+// VALIDATES: when receiveGate is empty, a cold route is skipped with a replay
+// warning while any already-received member route on the page is still relayed.
+// A replay that skipped a route asks for no End-of-RIB and does not report, and
+// no replayDebt blocks later settlement. One that skipped none does both.
+// PREVENTS: a client told that it holds the whole table although a route of it
+// could not be judged.
 func TestRRUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 	memberRow := rpc.StoredRoute{SourcePeer: "192.0.2.1", SourceOwner: 701, SourceConnectionID: 41, SourceReceipt: 70,
 		MsgID: 80, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRIHex: "180a0004", NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
@@ -516,9 +526,10 @@ func TestRRUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 		pageRoutes  []rpc.StoredRoute
 		wantRelayed []rpc.StoredRoute
 		wantWarn    bool
+		wantReports int // End-of-RIB requests, and reports
 	}{
 		{
-			name:        "cold route releases fence and warns",
+			name:        "cold route is not reported and warns",
 			seedMember:  false,
 			pageRoutes:  []rpc.StoredRoute{coldRow},
 			wantRelayed: nil,
@@ -537,6 +548,7 @@ func TestRRUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 			pageRoutes:  []rpc.StoredRoute{memberRow},
 			wantRelayed: []rpc.StoredRoute{memberRow},
 			wantWarn:    false,
+			wantReports: 1,
 		},
 	}
 
@@ -601,8 +613,8 @@ func TestRRUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 			rr.replayForPeer(t.Context(), target, 17, make(chan struct{}))
 
 			require.Equal(t, tc.wantRelayed, relayed)
-			require.Equal(t, 1, eor, "replay must send End-of-RIB before releasing the fence")
-			require.Equal(t, 1, ready, "signalSessionReady must release FencesLiveForwards")
+			require.Equal(t, tc.wantReports, eor, "End-of-RIB is asked for only after a complete replay")
+			require.Equal(t, tc.wantReports, ready, "only a complete replay is reported")
 			require.Nil(t, rr.peers[recipient].replayDebt, "unannounced optional receive gate must not leave blocking replayDebt")
 			require.NoError(t, rr.unsettledWork())
 			if tc.wantWarn {
@@ -612,7 +624,9 @@ func TestRRUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
+			require.NoError(t, rr.settleEvents(ctx), "no replayDebt blocks a later settlement")
 			require.NoError(t, rr.settleReplays(ctx))
+			require.Equal(t, tc.wantReports, ready, "the settlement repeats nothing")
 		})
 	}
 }

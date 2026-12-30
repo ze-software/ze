@@ -23,7 +23,7 @@ import (
 // fails (RFC 7313 Section 4 lets a changed route entry leave at any time), the
 // refresh then finishes, and it does not announce the withdrawn route again.
 // PREVENTS: a neighbor that keeps a purged route for as long as an export filter
-// does not answer, or as long as Ze may send no BoRR.
+// does not answer, or as long as the engine refuses the end of the refresh.
 // MUTATION: run does not call withdrawBesideRefresh; no withdrawal arrives.
 func TestWithdrawalLeavesBesideFailingRefresh(t *testing.T) {
 	for _, failing := range []string{"begin", "configured", "end"} {

@@ -61,11 +61,11 @@ func establishSettledPeer(t *testing.T, address string, fenced bool) (*Peer, *Se
 // reads as pending, with its initial sync finished and nothing queued, and
 // reads as settled once the fence owner's "plugin session ready" lowers it.
 // PREVENTS: test/plugin/rfc7999-blackhole-readvertise-agreement-forked.ci's
-// failure under load. The End-of-RIB stopped waiting for route processes
-// (owner ruling, 2026-09-18), so the initial-sync facts settle while a route
-// server's replay to the peer is still passing; quiesce answered done, the
-// fixture stopped ze, and the replay died with "no established peers to
-// forward to" at the Cease.
+// failure under load. The initial-sync facts had settled while a route server's
+// replay to the peer was still passing; quiesce answered done, the fixture
+// stopped ze, and the replay died with "no established peers to forward to" at
+// the Cease. The automatic End-of-RIB now waits for the fence, but a peer with
+// `manual-eor` has no such marker, so the fence is still asked by itself.
 func TestPendingSyncWaitsForTheReplayFence(t *testing.T) {
 	registerSyncOwedFenceOwner(t)
 	peer, session := establishSettledPeer(t, "192.0.2.1", true)

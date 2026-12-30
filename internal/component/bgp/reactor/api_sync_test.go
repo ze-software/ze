@@ -278,7 +278,8 @@ func TestAPISyncConcurrent(t *testing.T) {
 // These tests drive SignalPeerAPIReady, the entry point the "peer <addr> plugin
 // session ready" command lands on (bgp/plugins/cmd/peer/session.go:20), and
 // assert the peer-visible effect: the peer's replay fence (Peer.initialUpdateOwed)
-// is lowered. The End-of-RIB waits for no report (owner ruling, 2026-09-18).
+// is lowered. The automatic End-of-RIB waits for that fence, and so for the
+// reports of the fence owners alone (Peer.awaitFirstRoutes).
 // They do not test findPeerByAddr directly -- the bug was never in the helper,
 // it was that the caller never reached it (ai/rules/evidence.md,
 // "Test corollary").
@@ -332,10 +333,11 @@ func (h *warnRecorder) messages() []string {
 // reporter, and answers a probe of whether the fence has been lowered. The
 // fence lowers ONLY when the ready report actually reaches this peer.
 //
-// The report's one effect is that fence (Peer.initialUpdateOwed): ze holds no
-// End-of-RIB for a route-creating process (owner ruling, 2026-09-18). The three
+// The report's one effect is that fence (Peer.initialUpdateOwed). The three
 // tests below are about WHICH peer a ready report is credited to, which the
-// fence answers, and nothing but a credited report lowers it.
+// fence answers. In production the fence also falls by its timer, and when its
+// last owner leaves. This fixture arms no timer and its owner stays, so here
+// nothing but a credited report lowers it.
 func armAPISyncPeer(t *testing.T, r *Reactor, addr netip.Addr, port uint16) (func() bool, uint64) {
 	t.Helper()
 

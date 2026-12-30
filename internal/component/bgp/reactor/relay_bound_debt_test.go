@@ -14,10 +14,11 @@ import (
 )
 
 // TestBoundForwardWorkerDebtSettlesAfterJoin observes actual stored/cached
-// output and pending ownership. A full bounded queue refuses before admission,
-// leaves its original two controls owed, then admits useful output after drain.
+// output and pending ownership. A full bounded queue leaves its original two
+// controls owed on the channel, and the live change goes to the ordinary queue, whose
+// output follows theirs. The next one is admitted to the channel after the drain.
 // MUTATION: Counting a bound carrier outside TryDispatch leaves extra debt on
-// both successful channel admission and full-channel refusal.
+// the channel, for an admitted carrier and for a change that a full channel sent on.
 func TestBoundForwardWorkerDebtSettlesAfterJoin(t *testing.T) {
 	for _, cached := range []bool{false, true} {
 		name := "stored"
@@ -28,7 +29,7 @@ func TestBoundForwardWorkerDebtSettlesAfterJoin(t *testing.T) {
 			for _, full := range []bool{false, true} {
 				admission := "admitted"
 				if full {
-					admission = "full-channel-refused"
+					admission = "full-channel-handed-over"
 				}
 				t.Run(admission, func(t *testing.T) {
 					f := newBoundRelayWireFixture(t, false)
@@ -53,17 +54,19 @@ func TestBoundForwardWorkerDebtSettlesAfterJoin(t *testing.T) {
 						}
 					}
 					require.Zero(t, f.target.peer.fwdChannelPending.Load())
+					written := 0
 					if full {
 						// Replace only this fixture's idle worker, before any work is admitted.
 						f.target.api.r.fwdPool.Stop()
 						entered, release := make(chan struct{}), make(chan struct{})
 						firstDone, secondDone := make(chan struct{}), make(chan struct{})
 						var first, released sync.Once
-						pool := newFwdPool(func(fwdKey, []fwdItem) {
+						pool := newFwdPool(func(key fwdKey, items []fwdItem) {
 							first.Do(func() {
 								close(entered)
 								<-release
 							})
+							fwdBatchHandler(key, items)
 						}, fwdPoolConfig{chanSize: 1, batchLimit: 1, idleTimeout: time.Minute})
 						t.Cleanup(pool.Stop)
 						unblock := func() { released.Do(func() { close(release) }) }
@@ -81,10 +84,11 @@ func TestBoundForwardWorkerDebtSettlesAfterJoin(t *testing.T) {
 						two := fwdItem{peer: f.target.peer, session: f.target.peer.session, done: func() { close(secondDone) }}
 						require.True(t, pool.TryDispatch(key, &two))
 						require.Equal(t, int64(2), f.target.peer.fwdChannelPending.Load(), "one held control and one queued control")
-						require.ErrorIs(t, send(), errBoundForwardUnsettled)
-						require.Empty(t, f.target.conn.written(), "a refused bound carrier cannot claim useful output")
+						require.NoError(t, send(), "the ordinary queue takes a live change that the channel cannot")
+						require.True(t, f.target.peer.forwardOverflowPending(), "the change is owed through overflow")
+						require.Empty(t, f.target.conn.written(), "nothing passes the held control")
 						require.Empty(t, f.target.peer.adjOut.routes)
-						require.Equal(t, int64(2), f.target.peer.fwdChannelPending.Load(), "refusal cannot invent a third admitted item")
+						require.Equal(t, int64(2), f.target.peer.fwdChannelPending.Load(), "a change that is not on the channel cannot count there")
 						unblock()
 						for _, done := range []<-chan struct{}{firstDone, secondDone} {
 							select {
@@ -93,10 +97,15 @@ func TestBoundForwardWorkerDebtSettlesAfterJoin(t *testing.T) {
 								t.Fatal("the admitted controls did not settle after release")
 							}
 						}
+						require.Eventually(t, func() bool {
+							return !f.target.peer.forwardQueuePending()
+						}, 5*time.Second, time.Millisecond, "every debt is settled once the change is written")
+						written = 1
+						require.Len(t, updateBodies(t, f.target.conn.written()), written, "the change is written after the controls")
 						require.Zero(t, f.target.peer.fwdChannelPending.Load())
 					}
 					require.NoError(t, send(), "the actual original source and captured destination remain useful")
-					require.Len(t, updateBodies(t, f.target.conn.written()), 1, "return follows the actual socket flush")
+					require.Len(t, updateBodies(t, f.target.conn.written()), written+1, "return follows the actual socket flush")
 					require.Len(t, f.target.peer.adjOut.routes, 1)
 					for _, entry := range f.target.peer.adjOut.routes {
 						require.Same(t, f.source, entry.owner.source)

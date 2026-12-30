@@ -67,7 +67,6 @@ func TestEndedSourceOwesNoReceiveProgress(t *testing.T) {
 			admitted, err := rr.admitStoredRoute(ctx, route)
 			require.NoError(t, err)
 			require.True(t, admitted, "the peer-up replay sends the route")
-			rr.forwards.leave()
 
 			offer, err := rr.handleCurrentExportOffer(ctx, rrOfferTestInput(destination.address.String(), destination.owner, 502, family.IPv4Unicast, []byte{24, 198, 51, 100}))
 			require.NoError(t, err)

@@ -72,6 +72,7 @@ type endedReloadFixture struct {
 	denied  map[string]bool
 	onJudge map[string]func() // run once, when the export filter is asked about the prefix
 	onPage  func(page int)
+	leftOut string // The source that every page names as left out (leaveOut).
 }
 
 func newEndedReloadFixture(t *testing.T, instance string, owners ...string) *endedReloadFixture {
@@ -166,7 +167,7 @@ func (f *endedReloadFixture) execute(instance sdk.CommandInstance, _, name strin
 	f.mu.Lock()
 	f.calls = append(f.calls, name+"@"+instance.Name)
 	onPage := f.onPage
-	pages := f.pages
+	pages, leftOut := f.pages, f.leftOut
 	f.mu.Unlock()
 	if name != ribevents.ReplayRoutesCommand {
 		return rpc.StatusDone, map[string]int{"replayed": 0}, nil
@@ -183,7 +184,7 @@ func (f *endedReloadFixture) execute(instance sdk.CommandInstance, _, name strin
 	if onPage != nil {
 		onPage(page)
 	}
-	answer := ribevents.ReplayPage{Routes: []rpc.StoredRoute{}}
+	answer := ribevents.ReplayPage{Routes: []rpc.StoredRoute{}, Undecided: leftOut}
 	if page < len(pages) {
 		answer.Routes, answer.More = pages[page], page+1 < len(pages)
 	}
@@ -247,6 +248,14 @@ func (f *endedReloadFixture) serve(pages ...[]rpc.StoredRoute) {
 		}
 	}
 	f.pages = pages
+}
+
+// leaveOut has every page say that it leaves out source, whose import policy is being
+// changed. Empty ends that. It takes no route off a page: serve does.
+func (f *endedReloadFixture) leaveOut(source string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.leftOut = source
 }
 
 func (f *endedReloadFixture) route(source endedReloadSource, prefix string) rpc.StoredRoute {

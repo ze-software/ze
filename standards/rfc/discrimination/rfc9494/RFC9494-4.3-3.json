@@ -122,25 +122,25 @@
   },
   {
     "rid": "RFC9494-4.3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestPeerUpReplayReportsSourceIngressLevel",
+    "unit-sha": "6be792f8368e1fbf",
+    "claim-sha": "126bc945209979b0",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_replay.go::collectGroupedRibOutRoutesFiltered",
+    "producer-sha": "3031bf80be5119cb",
+    "break": "line 231: \"storage.AdvertisedStaleLevel(entry.StaleLevel, receivedLLGRStale)\" -\u003e \"storage.AdvertisedStaleLevel(entry.StaleLevel, false \u0026\u0026 receivedLLGRStale)\""
+  },
+  {
+    "rid": "RFC9494-4.3-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestPeerUpReplayReportsSourceIngressLevel",
-    "unit-sha": "85b56a539b8ccb55",
+    "unit-sha": "6be792f8368e1fbf",
     "claim-sha": "0717ea8140b40000",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/storage/routeentry.go::AdvertisedStaleLevel",
     "producer-sha": "18bc3f80999abda6",
-    "break": "line 49: \"return retention\" -\u003e \"return DepreferenceThreshold /* MUTATION-APPLIED: misclassify fresh replay as LLGR stale */\""
-  },
-  {
-    "rid": "RFC9494-4.3-3",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestPeerUpReplayReportsSourceIngressLevel",
-    "unit-sha": "85b56a539b8ccb55",
-    "claim-sha": "126bc945209979b0",
-    "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rib/rib_replay.go::collectGroupedRibOutRoutesFiltered",
-    "producer-sha": "dffe8006166fdf58",
-    "break": "line 167: \"storage.AdvertisedStaleLevel(entry.StaleLevel, receivedLLGRStale)\" -\u003e \"storage.AdvertisedStaleLevel(entry.StaleLevel, false \u0026\u0026 receivedLLGRStale /* MUTATION-APPLIED: omit received LLGR stale from grouped replay */)\""
+    "break": "line 49: \"return retention\" -\u003e \"return DepreferenceThreshold\""
   },
   {
     "rid": "RFC9494-4.3-3",

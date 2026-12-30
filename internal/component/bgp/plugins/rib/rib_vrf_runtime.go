@@ -85,7 +85,10 @@ type ribPlugin struct {
 	// RIB stopped while it deferred route selection (interruptHold, resumeHold).
 	// Under mu.
 	interrupted map[string]interruptedHold
-	deferClk    clock.Clock // given to every RIBManager; nil is the real clock
+	// bounded holds the network instances to which this start of BGP gave a bound
+	// above zero (deferSelection). Under mu.
+	bounded  map[string]struct{}
+	deferClk clock.Clock // given to every RIBManager; nil is the real clock
 
 	// completion announces the end of deferred route selection for every
 	// network instance, one with no bgp block included. It has its own lock.
@@ -1082,7 +1085,10 @@ func (rp *ribPlugin) retireManager(mgr *RIBManager) {
 // boundary when accepted or restores retired instances if rejected. The daemon
 // calls it for every reload that changes a bgp block, because bgp-rib takes part
 // in each of them, so an accepted one also tells the holds which peers are left.
+// Both ways complete an instance that came back with no hold
+// (selectionCompletion.returned).
 func (rp *ribPlugin) handleConfigComplete(_ context.Context, input sdk.ConfigCompleteInput) error {
+	defer rp.completion.settle()
 	if input.Accepted {
 		rp.clearRetiredInstances()
 		rp.settleHolds()

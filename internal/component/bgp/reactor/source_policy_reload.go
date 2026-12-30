@@ -5,6 +5,7 @@
 // Related: dynamic_peer_as.go -- dropDepartedAS, the other caller of runRetainedPurge
 // Related: retention_withdrawn.go -- the end of a retention the configuration no longer permits
 // Related: retained_purge.go -- retainedPurge, which paths a purge deletes
+// Related: source_policy_window.go -- the window the epochs belong to, and what waited across it
 
 package reactor
 
@@ -184,8 +185,9 @@ func (p *Peer) enterEstablished(session *Session) {
 	// Reset the per-session expectation set: NAME the processes whose routes
 	// belong to this peer's INITIAL routing update. Each reports "plugin
 	// session ready" once its routes are out, and the reports of those that
-	// declared the replay fence lower it. The End-of-RIB waits for none of
-	// them (owner ruling, 2026-09-18).
+	// declared the replay fence lower it. The End-of-RIB waits for that fence
+	// (Peer.awaitFirstRoutes) and for no other of them (owner ruling,
+	// 2026-09-18).
 	//
 	// The names travel, not their count. Every plugin can dispatch that
 	// signal, and several do it for a peer that grants them no send word at
@@ -603,6 +605,7 @@ func (inv *sourceInvalidation) apply(publish, restore func() error) error {
 	if err := inv.r.joinSourceWriters(work, inv.peer); err != nil {
 		return errors.Join(fmt.Errorf("peer %s: destination writers did not settle: %w", inv.peer.addrString, err), inv.fail(restore))
 	}
+	inv.peer.settleSourcePolicyWindow(next)
 	for _, owner := range inv.owners {
 		if err := owner.Call(work, inv.request(rpc.SourcePolicyApply, next, inv.receipt.Deadline())); err != nil {
 			cause := fmt.Errorf("source-policy owner %s: invalidation of peer %s failed: %w", owner.Name(), inv.peer.addrString, err)
@@ -664,6 +667,9 @@ func (inv *sourceInvalidation) completeExclusion() error {
 	if err := inv.r.joinSourceWriters(ctx, inv.peer); err != nil {
 		result = fmt.Errorf("destination writers did not settle: %w", err)
 	}
+	// A client whose writer did not settle can still be in a write that began
+	// before the window. The denial stands, so that write announces no more.
+	inv.peer.settleSourcePolicyWindow(inv.window)
 	finalizable := slices.Clone(inv.owners[:inv.applied])
 	for _, owner := range inv.owners[inv.applied:] {
 		err := owner.Call(ctx, inv.request(rpc.SourcePolicyApply, inv.window, deadline))
@@ -705,7 +711,8 @@ func (inv *sourceInvalidation) undo(restore func() error) error {
 
 // abort restores the previous settings. When apply advanced the source's
 // epoch (window), it fences the tentative admissions with a newer epoch and
-// has every prepared owner restore eligibility under it; before that, it
+// has every prepared owner restore eligibility under it, then releases the
+// announcements that waited for the outcome; before that, it
 // leaves the epoch and the window alone and has every prepared owner release
 // its pins with a zero target. It does not
 // resume input: its caller releases the pause, or holds it for the rest of the
@@ -755,6 +762,11 @@ func (inv *sourceInvalidation) abort(restore func() error) error {
 			result = errors.Join(result, fmt.Errorf("after owner %s: %w", owner.Name(), err))
 		}
 	}
+	// What waited for the outcome is judged only now. An election for a client asks
+	// bgp-rib, which denied the source until it answered. A failed owner ends the wait
+	// too. settleDownstream joins what is written here.
+	inv.peer.answerSourcePolicyWindow(inv.window)
+	inv.r.wakeSourceDestinations(inv.peer)
 	if err := inv.settleDownstream(ctx); err != nil {
 		result = errors.Join(result, err)
 	}
@@ -837,92 +849,49 @@ func (inv *sourceInvalidation) releaseWith(outcome func()) bool {
 	// if any, has landed (abort settles the writers), and nothing else may
 	// re-install them.
 	inv.peer.closeSourcePolicyWindow(inv.window)
+	// What waited for the outcome is written or dropped now.
+	inv.r.wakeSourceDestinations(inv.peer)
 	inv.r.dropReleasedSource(inv.peer)
 	inv.r.sourcePolicy.drop(inv.peer, inv)
 	return true
 }
 
-// sourcePolicyWindow is one source's open in-place import invalidation, as
-// the final writer reads it. Immutable once published (Peer.sourcePolicyWindow).
-type sourcePolicyWindow struct {
-	// applied is the epoch the invalidation's apply issued, the stamp of the
-	// receipts destinations released for it.
-	applied uint64
-	// aborted is set once the abort issued restore, the epoch under which
-	// its owners re-send the released receipts.
-	aborted bool
-	restore uint64
-}
-
-// openSourcePolicyWindow advances the source's epoch for an invalidation's
-// apply and opens its window. Only the coordinator calls it, with input
-// paused.
+// destinationsOf lists the peers that can be sent a route of source: every other peer
+// of its network instance. A nil source stands for every source of the default instance,
+// the only one whose input a restore pauses (restoreImportHold.sourcesLocked). A nil
+// reactor holds no destination.
 //
-// RFC 8212 Section 3: "Routes contained in an Adj-RIB-In associated with an
-// EBGP peer SHALL NOT be considered eligible in the Decision Process if no
-// explicit Import Policy has been applied."
-func (p *Peer) openSourcePolicyWindow() uint64 {
-	next := p.advanceSourcePolicyEpoch()
-	p.sourcePolicyWindow.Store(&sourcePolicyWindow{applied: next})
-	return next
-}
-
-// abortSourcePolicyWindow advances the source's epoch for the abort of an
-// invalidation whose apply advanced it (an abort before that sends its owners
-// target zero and calls nothing here). When the invalidation applied (window is its apply epoch and still
-// open), the window records that this abort issued the new epoch, so its
-// owners' re-sends of the receipts released under window are admitted
-// (sentOwnerCurrent).
-//
-// RFC 8212 Section 3: "Routes contained in an Adj-RIB-In associated with an
-// EBGP peer SHALL NOT be considered eligible in the Decision Process if no
-// explicit Import Policy has been applied."
-func (p *Peer) abortSourcePolicyWindow(window uint64) uint64 {
-	next := p.advanceSourcePolicyEpoch()
-	open := p.sourcePolicyWindow.Load()
-	if open == nil {
-		return next
-	}
-	if open.applied != window {
-		return next
-	}
-	p.sourcePolicyWindow.Store(&sourcePolicyWindow{applied: window, aborted: true, restore: next})
-	return next
-}
-
-// closeSourcePolicyWindow closes the window apply opened under window, and
-// no later one.
-func (p *Peer) closeSourcePolicyWindow(window uint64) {
-	open := p.sourcePolicyWindow.Load()
-	if open == nil {
-		return
-	}
-	if open.applied != window {
-		return
-	}
-	p.sourcePolicyWindow.CompareAndSwap(open, nil)
-}
-
-// dropReleasedSource drops every receipt source released at every other
-// peer's Adj-RIB-Out, under each table's mu, the lock its final writer holds
-// for the whole write. Its callers are the moments no abort restore may name
-// them any more: the invalidation's release (finalize, the rejection receipt,
-// the hold's expiry), the source session's departure, a targeted down's
-// revocation, and the Peer's stop. The caller MUST NOT hold r.mu or a table's
-// mu. A nil reactor holds no destination.
-func (r *Reactor) dropReleasedSource(source *Peer) {
+// The caller MUST hold neither r.mu nor the lock of source. The instance is read before
+// r.mu is taken, so that no lock of a peer is waited for under it.
+func (r *Reactor) destinationsOf(source *Peer) []*Peer {
 	if r == nil {
-		return
+		return nil
+	}
+	instance := ""
+	if source != nil {
+		instance = source.networkInstance()
 	}
 	r.mu.RLock()
-	destinations := make([]*Peer, 0, len(r.peers))
-	for _, peer := range r.peers {
+	defer r.mu.RUnlock()
+	peers := r.peerMapLocked(instance)
+	destinations := make([]*Peer, 0, len(peers))
+	for _, peer := range peers {
 		if peer != source {
 			destinations = append(destinations, peer)
 		}
 	}
-	r.mu.RUnlock()
-	for _, destination := range destinations {
+	return destinations
+}
+
+// dropReleasedSource drops every receipt source released at the Adj-RIB-Out of
+// each of its destinations, under each table's mu, the lock its final writer holds
+// for the whole write. Its callers are the moments no abort restore may name
+// them any more: the invalidation's release (finalize, the rejection receipt,
+// the hold's expiry), the source session's departure, a targeted down's
+// revocation, and the Peer's stop. source MUST NOT be nil. The caller MUST NOT
+// hold r.mu, the lock of source or a table's mu. A nil reactor holds no destination.
+func (r *Reactor) dropReleasedSource(source *Peer) {
+	for _, destination := range r.destinationsOf(source) {
 		destination.adjOut.dropReleasedSource(source)
 	}
 }
@@ -1135,18 +1104,19 @@ func (r *Reactor) drainRouteSubscribers(ctx context.Context) error {
 }
 
 // joinSourceWriters settles every established destination's writer, the pool
-// barrier then writeMu, as reconcileExportFinal does, so each write after it
-// compares the source's current epoch. No reactor or peer lock is held.
+// worker then writeMu, so each write after it compares the source's current
+// epoch. No reactor or peer lock is held.
+//
+// It waits for the writes that are running and for what the worker can write now.
+// It does not wait for what an ordering hold keeps in the queue
+// (fwdPool.settlePeerForKey), which can be minutes: a client that comes up is behind
+// its replay fence until its first routes were sent. What waits there needs no join:
+// the worker judges a forwarded announcement by the policy in force when it writes it
+// (judgeWaited), the final writer does the same for a replay, a recovery and a sent
+// owner's announcement (sourcePolicyCurrent, sentOwnerCurrent), and the rest are
+// withdrawals. An originated announcement is written directly and never waits there.
 func (r *Reactor) joinSourceWriters(ctx context.Context, source *Peer) error {
-	r.mu.RLock()
-	destinations := make([]*Peer, 0, len(r.peers))
-	for _, peer := range r.peers {
-		if peer != source {
-			destinations = append(destinations, peer)
-		}
-	}
-	r.mu.RUnlock()
-	for _, destination := range destinations {
+	for _, destination := range r.destinationsOf(source) {
 		if destination.State() != PeerStateEstablished {
 			continue
 		}
@@ -1155,7 +1125,7 @@ func (r *Reactor) joinSourceWriters(ctx context.Context, source *Peer) error {
 			continue
 		}
 		if r.fwdPool != nil {
-			if err := r.fwdPool.barrierPeerForKey(ctx, destination.fwdKey()); err != nil {
+			if err := r.fwdPool.settlePeerForKey(ctx, destination.fwdKey()); err != nil {
 				return fmt.Errorf("destination %s: %w", destination.addrString, err)
 			}
 		}

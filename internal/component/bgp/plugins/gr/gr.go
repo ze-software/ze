@@ -7,6 +7,7 @@
 // Detail: gr_stale_time_limit.go — the local limit on a received Long-Lived Stale Time (RFC 9494 Section 4.2)
 // Detail: gr_end_of_rib_wait.go -- how long a returned peer's stale routes wait for its End-of-RIB (RFC 4724 Section 4.2)
 // Detail: retention_ended.go — the engine ends a peer's retention before its timers do
+// Detail: owed_removals.go -- asks again for a removal whose cleanup a plugin refused
 //
 // Package gr implements a Graceful Restart plugin for ze (RFC 4724, RFC 9494).
 // It receives per-peer GR config (short-lived, long-lived) during Stage 2,
@@ -22,6 +23,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -159,6 +161,11 @@ type grState struct {
 	// It gains a connection only when a retained cycle ends, so it grows past
 	// one cycle only while a subscriber refuses the cleanup. Guarded by mu.
 	endedRetention map[uint64]grEndedRetention
+	// owedRemovals holds, per peer owner, the removals whose cleanup a plugin
+	// refused, oldest first (owed_removals.go). An owner leaves it when they are
+	// complete, when the engine ends its retention, or when the peer is removed.
+	// No entry is empty. Guarded by mu.
+	owedRemovals map[uint64][]grOwedRemoval
 	// openDecodeWarned rate-limits OPEN capability decode warnings per
 	// (owner, kind), capped at openDecodeWarnMax and pruned in onPeerRemoved.
 	// Guarded by mu.
@@ -195,6 +202,10 @@ type grPlugin struct {
 	// end-of-rib-wait, nil before the first install. A session loss reads the first
 	// once and a return the second, so a reload leaves a running timer alone.
 	staleLimits atomic.Pointer[staleLimitSettings]
+	// removalOwed wakes the worker that repeats the owed removals. It has depth 1,
+	// and a full channel already says all there is to say. Nil in a unit test that
+	// runs no worker.
+	removalOwed chan struct{}
 
 	// answerHook, when non-nil and dispatchHook is nil, answers a dispatched
 	// command in tests with the registered RIB's own answer, in place of the
@@ -242,11 +253,16 @@ func runGRPlugin(conn net.Conn) int {
 		peerCaps:     make(map[uint64]*grPeerCap),
 		peerLLGRCaps: make(map[uint64]*llgrPeerCap),
 		instances:    make(map[string]*grState),
+		removalOwed:  make(chan struct{}, 1),
 	}
 
 	gp.wireStateCallbacks()
+	var stopOwedRemovals func()
 	defer func() {
 		gp.stopAllInstances()
+		if stopOwedRemovals != nil {
+			stopOwedRemovals()
+		}
 		if issues != nil {
 			issues.Stop()
 		}
@@ -280,6 +296,7 @@ func runGRPlugin(conn net.Conn) int {
 		issuesOnce.Do(func() {
 			issues = issuequeue.Start(p)
 			gp.issues = issues
+			stopOwedRemovals = gp.startOwedRemovals()
 		})
 		if err := cfgTx.Configure(sections); err != nil {
 			return err
@@ -741,7 +758,10 @@ func (gp *grPlugin) dropRefusedRetention(source grSource, previous []grSource) {
 		var subject textbuf.Buffer
 		subject.Str("refused retention owner ").Uint(earlier.owner).Str(" connection ").Uint(earlier.connectionID)
 		if err := gp.emitCleanup(context.Background(), earlier, nil, false, subject.String()); err != nil {
-			continue // emitCleanup reported it, and the other connections still owe theirs.
+			// emitCleanup reported it, and the other connections still owe theirs.
+			if !errors.Is(err, errCleanupInvalid) {
+				gp.oweRemoval(grOwedRemoval{scope: grCleanupScope{source: earlier}, cleanupOnly: true})
+			}
 		}
 	}
 }
@@ -1177,21 +1197,69 @@ func (gp *grPlugin) emitRetention(source grSource) {
 	}
 }
 
+// dispatchSource sends one command for the connection of source. A removal that a
+// plugin refused, at the cleanup or bgp-rib at the command, is recorded and repeated
+// until it is done (owed_removals.go).
 func (gp *grPlugin) dispatchSource(source grSource, command string, tail ...string) {
-	gp.dispatchSourceAnswer(source, command, tail...)
+	if !gp.dispatches() {
+		return
+	}
+	scope, removes, err := gp.prepareValidationCleanup(source, command, tail)
+	if err != nil {
+		if !errors.Is(err, errCleanupInvalid) {
+			gp.oweRemoval(grOwedRemoval{scope: scope})
+		}
+		return
+	}
+	_, err = gp.reportedSourceCommand(source, command, tail)
+	if !removes {
+		return
+	}
+	if removalUndone(err) {
+		gp.oweRemoval(grOwedRemoval{scope: scope})
+		return
+	}
+	gp.forgetRemovals(scope)
 }
 
+// dispatchSourceAnswer is dispatchSource for a caller that needs the answer. It answers
+// false when a plugin refused the cleanup or bgp-rib the command. The caller owns what
+// follows: nothing is repeated.
 func (gp *grPlugin) dispatchSourceAnswer(source grSource, command string, tail ...string) (json.RawMessage, bool) {
-	args := make([]string, 0, 4+len(tail))
-	args = append(args, "owner", textbuf.StringUint(source.owner), "connection", textbuf.StringUint(source.connectionID))
-	args = append(args, tail...)
 	if !gp.dispatches() {
 		return nil, false
 	}
-	if !gp.prepareValidationCleanup(source, command, tail) {
+	if _, _, err := gp.prepareValidationCleanup(source, command, tail); err != nil {
 		return nil, false
 	}
-	return gp.dispatchCommandAnswerInInstance(source.networkInstance, source.peer(), command, args...)
+	answer, err := gp.reportedSourceCommand(source, command, tail)
+	// refuse-by-default: guards retainPeerFamilies -- false drops the retention that bgp-rib refused, and the refusal was reported
+	if err != nil {
+		return nil, false
+	}
+	return answer, true
+}
+
+// reportedSourceCommand is sendSourceCommand, and reports a failure to the operator.
+func (gp *grPlugin) reportedSourceCommand(source grSource, command string, tail []string) (json.RawMessage, error) {
+	answer, err := gp.sendSourceCommand(context.Background(), source, command, tail)
+	if err != nil {
+		gp.reportRIBCommandFailed(source.peer(), command, sourceCommandArgs(source, tail), err)
+	}
+	return answer, err
+}
+
+// sendSourceCommand sends one command for the connection of source to bgp-rib. The
+// cleanup of a removal MUST be complete first. The caller MUST report the error, or log
+// it when it was reported before.
+func (gp *grPlugin) sendSourceCommand(ctx context.Context, source grSource, command string, tail []string) (json.RawMessage, error) {
+	return gp.runCommandInInstance(ctx, source.networkInstance, command, sourceCommandArgs(source, tail))
+}
+
+func sourceCommandArgs(source grSource, tail []string) []string {
+	args := make([]string, 0, 4+len(tail))
+	args = append(args, "owner", textbuf.StringUint(source.owner), "connection", textbuf.StringUint(source.connectionID))
+	return append(args, tail...)
 }
 
 func (gp *grPlugin) dispatches() bool {
@@ -1205,33 +1273,36 @@ func (gp *grPlugin) dispatches() bool {
 }
 
 func (gp *grPlugin) dispatchCommandInInstance(networkInstance, peer, command string, args ...string) bool {
-	_, applied := gp.dispatchCommandAnswerInInstance(networkInstance, peer, command, args...)
-	return applied
+	if !gp.dispatches() {
+		return false // No production command was applied without an SDK.
+	}
+	// refuse-by-default: guards readvertiseLLGR -- false says that the command was not applied, and the refusal is reported here
+	if _, err := gp.runCommandInInstance(context.Background(), networkInstance, command, args); err != nil {
+		gp.reportRIBCommandFailed(peer, command, args, err)
+		return false
+	}
+	return true
 }
 
-func (gp *grPlugin) dispatchCommandAnswerInInstance(networkInstance, peer, command string, args ...string) (json.RawMessage, bool) {
+// runCommandInInstance runs one command and answers why it was not applied. The plugin
+// MUST have an SDK or a test hook (dispatches), and the caller MUST report the error.
+func (gp *grPlugin) runCommandInInstance(ctx context.Context, networkInstance, command string, args []string) (json.RawMessage, error) {
 	if gp.dispatchHook != nil {
 		gp.dispatchHook(command, args...)
-		return nil, true
+		return nil, nil
 	}
 	if gp.answerHook != nil {
-		return gp.answerHook(command, args...), true
+		return gp.answerHook(command, args...), nil
 	}
-	if gp.sdk == nil {
-		return nil, false // No production command was applied without an SDK.
-	}
-	ctx := context.Background()
 	status, answer, err := gp.sdk.DispatchCommandArgsInInstance(ctx, networkInstance, command, args, "")
 	if err != nil {
-		gp.reportRIBCommandFailed(peer, command, args, err)
-		return nil, false
+		return nil, err
 	}
 	if status != "done" {
-		gp.reportRIBCommandFailed(peer, command, args, fmt.Errorf("%w (status=%s)", errGRSourceCommandRefused, status))
-		return nil, false
+		return nil, fmt.Errorf("%w (status=%s)", errGRSourceCommandRefused, status)
 	}
 	logger().Debug("gr: dispatch ok", "network-instance", networkInstance, "command", command, "args", args, "status", status)
-	return answer, true
+	return answer, nil
 }
 
 // grResultToPeerCap converts a decoded GR wire result to the state machine's

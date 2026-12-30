@@ -3308,7 +3308,7 @@ warning. The error history for a failed default-route send remains in
 `recent-events`.
 <!-- source: internal/component/bgp/reactor/register_doctor_runtime.go -- init, bgpRuntimeDiagnostics, bgpRuntimeFindings, peersNotStartedFinding, openValidationUnavailableFinding -->
 <!-- source: internal/component/bgp/reactor/doctor_snapshot.go -- doctorSnapshot, Reactor.doctorSnapshot, Peer.recordOpenValidation, undecodedFamilyRefusal, doctorReactorSet -->
-<!-- source: internal/component/bgp/reactor/reactor.go -- StartWithContext, abortStartup, cleanup, validatePeerFamilies, logPeerHeldByRefusalLocked -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- StartWithContext, abortStartup, cleanup, validatePeerFamiliesByKey, logPeerHeldByRefusalLocked -->
 <!-- source: internal/component/bgp/server/register_doctor_codes.go -- CodeDoctorBGPOpenValidationUnavailable, OpenValidationUnavailableFix -->
 <!-- source: internal/component/bgp/server/validate.go -- askOpenValidators -->
 <!-- test: internal/component/bgp/reactor/doctor_runtime_test.go TestBGPRuntimeCheckReadsPublishedReactor -->
@@ -3487,15 +3487,39 @@ code from its `init()`, so the recent-events check declares it.
 <!-- test: internal/component/bgp/reactor/filter_denial_diagnostic_test.go TestIngressDenialNotWithdrawnRaisesItsCodeForThePeer -->
 <!-- test: internal/component/bgp/reactor/filter_denial_diagnostic_test.go TestIngressDeniedSubsetRaisesItsCodeForThePeer -->
 
+The reactor logs `doctor-bgp-replay-fence-released` when a plugin that owes a peer its
+first routes exited, was removed by a reload, or did not report them. The last case comes
+after 150 seconds without progress. The warning then names the plugins and that time, and
+says that the End-of-RIB and the later changes leave now. A peer with `manual-eor` gets no
+End-of-RIB, and its warning names none. The fix resets the peer session, so that every
+plugin sends the first routes again. For a peer of a named network instance the command
+names that instance.
+<!-- source: internal/component/bgp/reactor/peer.go -- expireReplayFence, releaseReplayFenceOwner, releaseReplayFenceAbsentOwners -->
+<!-- source: internal/component/bgp/reactor/replay_progress.go -- replayFenceWarning, replayFenceFix -->
+<!-- test: internal/component/bgp/reactor/replay_progress_test.go TestReplayFenceCountsFromTheLastProgress -->
+
+The reactor logs `doctor-bgp-selection-not-reported` when a startup hold ended although
+no plugin said that it selected the routes of the network instance. It comes 30 seconds
+after the longest `max-delay` of all instances. The warning has the instance and the time
+waited, and the fix shows the hold of that instance.
+<!-- source: internal/component/bgp/reactor/register_doctor_selection.go -- warnSelectionNotReported, updateDelayFix -->
+<!-- test: internal/component/bgp/reactor/rfc4724_selection_hold_test.go TestRestartHoldGivesUpOnSelection -->
+
 The reflector declares the runtime `bgp-rr-replay` check under
 `doctor-bgp-rr-replay`. It reads current original-source/destination output,
-peer replay and validation obligations where the reflector runs. An optional
-page-read refusal is a warning and is also raised through the SDK report bus;
+peer replay and validation obligations where the reflector runs. An absent receive
+store is a warning, and its fix starts `bgp-adj-rib-in`. A read that failed and is not
+repeated is an error: the message says that the peer misses stored routes until its
+next session, and the fix resets the peer. Both are also raised through the SDK report
+bus. A replay that is still owed is an error whose fix resets the source that the store
+is behind for, or else the peer. A message about a failed replay says that, while the
+replay fence is up, the peer's End-of-RIB and later changes leave when it falls. Other
 required unresolved work is an error. A successful read clears the current
-optional finding, and exact ended-source lease settlement clears only the
+finding, and exact ended-source lease settlement clears only the
 matching source output finding. No doctor read applies a repair or confers
 forwarding authority.
-<!-- source: internal/component/bgp/plugins/rr/replay_diagnostic.go -- replayDoctorCheck, reportOptionalReplay -->
+<!-- source: internal/component/bgp/plugins/rr/replay_diagnostic.go -- replayDoctorCheck, reportOptionalReplay, reportStoredReplay, storedReplayFix, replayFailureFix -->
+<!-- test: internal/component/bgp/plugins/rr/replay_repeat_test.go TestUnrepeatedReplayNamesItsRepair -->
 
 
 The route server declares `bgp-rs-lifecycle` under `doctor-bgp-rs-lifecycle`.

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
@@ -145,12 +146,11 @@ func peerDetailFix(peer string) string {
 	return fixShowBGPPeers
 }
 
-// resetPeerFix returns the exact peer reset command when peer is a valid IP
-// address, or the peer list command otherwise.
-func resetPeerFix(peer string) string {
+// resetPeerFix returns the exact command that resets peer of network instance
+// instance when peer is a valid IP address, or the peer list command otherwise.
+func resetPeerFix(instance, peer string) string {
 	if _, err := netip.ParseAddr(peer); err == nil {
-		var tb textbuf.Buffer
-		return tb.Str("ze request peer ").Str(peer).Str(" teardown 4").String()
+		return bgp.ResetPeerCommand(instance, peer)
 	}
 	return fixShowBGPPeers
 }
@@ -210,14 +210,17 @@ func (rr *routeReflector) clearReplayClaimFailure() {
 // recordSessionReadyFailure records an undelivered session-ready report for
 // target, logs under codeDoctorBGPSessionReadyFailed, and raises a recent event.
 // It stores nothing for a session that ended, because no DOWN is left to clear
-// the record.
+// the record. A repeat that cannot deliver the same report raises nothing more, for
+// the reason logFailedRepeat gives.
 func (rr *routeReflector) recordSessionReadyFailure(target peerTarget, session uint64, err error) {
 	reason := "session-ready report was not delivered"
 	if err != nil {
 		reason = err.Error()
 	}
 	if rr.sessionLive(target) {
-		rr.storeSessionReadyFailure(target, session, reason)
+		if rr.storeSessionReadyFailure(target, session, reason) {
+			return
+		}
 	}
 
 	peerAddr := target.identity.address.String()
@@ -226,7 +229,7 @@ func (rr *routeReflector) recordSessionReadyFailure(target peerTarget, session u
 	tb.Str("bgp-rr: session-ready report for peer ").Str(peerAddr).
 		Str(" session ").Uint(session).
 		Str(" was not delivered (").Str(reason).
-		Str("); live forwards for this peer stay delayed behind the replay fence (End-of-RIB is not held)")
+		Str("); live forwards for this peer, and an End-of-RIB that is not sent yet, stay delayed behind the replay fence until it falls")
 	msg := tb.String()
 	reportErr := rr.raiseTransientError(codeDoctorBGPSessionReadyFailed, peerAddr, msg, fix)
 	logger().Warn(msg,
@@ -240,13 +243,15 @@ func (rr *routeReflector) recordSessionReadyFailure(target peerTarget, session u
 
 // storeSessionReadyFailure stores the owed report of target and deletes it
 // again if the session ended meanwhile. A DOWN marks the peer not up before it
-// clears the record, so either that clear or this second look removes it.
-func (rr *routeReflector) storeSessionReadyFailure(target peerTarget, session uint64, reason string) {
+// clears the record, so either that clear or this second look removes it. It reports
+// whether the report was owed already.
+func (rr *routeReflector) storeSessionReadyFailure(target peerTarget, session uint64, reason string) bool {
 	rr.doctorMu.Lock()
 	if rr.sessionReadyOwed == nil {
 		rr.sessionReadyOwed = make(map[peerIdentity]sessionReadyFailure)
 	}
-	if _, exists := rr.sessionReadyOwed[target.identity]; exists {
+	_, exists := rr.sessionReadyOwed[target.identity]
+	if exists {
 		rr.sessionReadyOwed[target.identity] = sessionReadyFailure{session: session, reason: reason}
 	} else if len(rr.sessionReadyOwed) < maxTrackedSessionReadyRR {
 		rr.sessionReadyOwed[target.identity] = sessionReadyFailure{session: session, reason: reason}
@@ -257,6 +262,7 @@ func (rr *routeReflector) storeSessionReadyFailure(target peerTarget, session ui
 	if !rr.sessionLive(target) {
 		rr.clearSessionReadyFailure(target.identity)
 	}
+	return exists
 }
 
 // clearSessionReadyFailure clears an owed session-ready report for identity.
@@ -323,9 +329,9 @@ func (rr *routeReflector) reportWithdrawalUntracked(sourcePeer string, fam famil
 	if peerLabel == "" {
 		peerLabel = rrUnknownPeerLabel
 	}
-	fix := resetPeerFix(sourcePeer)
+	fix := resetPeerFix(rr.networkInstance, sourcePeer)
 	var tb textbuf.Buffer
-	tb.Str("bgp-rr: withdrawal inventory was not updated for source peer ").Str(peerLabel)
+	tb.Str("bgp-rr: withdrawal inventory was not updated for source peer ").Str(bgp.PeerInInstance(rr.networkInstance, peerLabel))
 	if fam.AFI != 0 || fam.SAFI != 0 {
 		tb.Str(" family ").Str(fam.String())
 	}
@@ -412,7 +418,7 @@ func (rr *routeReflector) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 		if s.record.reason != "" {
 			tb.Str(" (").Str(s.record.reason).Byte(')')
 		}
-		tb.Str("; live forwards for this peer stay delayed behind the replay fence (End-of-RIB is not held).")
+		tb.Str("; live forwards for this peer, and an End-of-RIB that is not sent yet, stay delayed behind the replay fence until it falls.")
 		fix := peerDetailFix(peerAddr)
 		if rr.networkInstance != "" {
 			if _, err := netip.ParseAddr(peerAddr); err == nil {

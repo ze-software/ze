@@ -57,11 +57,15 @@ func aggregateDestination(prefix netip.Prefix, target aggregateSend) (originScop
 
 // announceAggregateToPeer sends one announcement and records how it ended. A
 // peer that was not sent the aggregate gets the learned route of the prefix
-// back, and the aggregate again later.
+// back, and the aggregate again later. When ctx ended, nothing is recorded: the
+// session is over or the plugin stops, and the next session is sent every aggregate.
 // Caller MUST NOT hold aggregateMu or peerMu.
-func (r *RIBManager) announceAggregateToPeer(prefix netip.Prefix, target aggregateSend, cmd string) {
+func (r *RIBManager) announceAggregateToPeer(ctx context.Context, prefix netip.Prefix, target aggregateSend, cmd string) {
 	delivery := aggregateDelivery{state: aggregateDeliverySent}
-	if !r.sendAggregateCommand(target.addr, cmd) {
+	if !r.sendAggregateCommand(ctx, target.addr, cmd) {
+		if ctx.Err() != nil {
+			return
+		}
 		delivery = aggregateDelivery{state: aggregateDeliveryFailed, retryAt: r.deferClock().Now().Add(aggregateRetryDelay)}
 		if scope, key, ok := aggregateDestination(prefix, target); ok {
 			if r.selectedDispatch.noteAggregateNotSent(scope, key) {
@@ -193,7 +197,7 @@ func (r *RIBManager) retryAggregates(ctx context.Context) time.Time {
 			if ctx.Err() != nil {
 				return time.Time{} // The plugin is stopping.
 			}
-			r.replayAggregateToPeer(due[i].prefix, due[i].target)
+			r.replayAggregateToPeer(ctx, due[i].prefix, due[i].target)
 		}
 	}
 }

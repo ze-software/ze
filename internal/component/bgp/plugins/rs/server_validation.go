@@ -62,7 +62,9 @@ func (rs *routeServer) replayValidation(key workerKey, route ribevents.Validatio
 	// A validation change is a live change. Its relay leaves
 	// StoredRoute.InitialUpdate false, so the engine holds it behind the
 	// peer-up replay of a destination still replaying, like a forwarded UPDATE
-	// (flushBatch), and nothing here waits.
+	// (flushBatch). The engine queues it for that destination and answers at once. This
+	// source worker waits for the fence, for forwardCachedTimeout at most, only with an
+	// announcement of a source whose session has ended.
 	if ribevents.IsFlowSpec(route.Family) {
 		rs.relayFlowSpecValidation(key, route, targets, mayPark)
 		return
@@ -72,14 +74,81 @@ func (rs *routeServer) replayValidation(key workerKey, route ribevents.Validatio
 	// store (ribevents.ReplayPathCommand).
 	for _, target := range targets {
 		ctx, cancel := context.WithTimeout(context.Background(), forwardCachedTimeout)
-		_, err := ribevents.RelayReplayPath(ctx, rs.dispatchCommand, func(ctx context.Context, destination string, routes []rpc.StoredRoute) error {
-			return rs.relayToTarget(ctx, target, routes)
-		},
-			target.Destination, key.address.String(), route.Family.String(), route.Prefix.String(), strconv.FormatUint(uint64(route.PathID), 10), route.PeerOwner, route.ConnectionID)
+		removed, err := rs.relayValidationPath(ctx, key, route, target)
+		if err != nil && removed && ctx.Err() == nil {
+			// The session of the source can end while the engine takes the withdrawal,
+			// which it then refuses. It takes the second one for an ended source.
+			_, err = rs.relayValidationPath(ctx, key, route, target)
+		}
 		cancel()
+		if removed && ribevents.SupersededPolicy(err) {
+			logRemovalSuperseded(key, target, route, err)
+			continue
+		}
 		if err != nil {
 			rs.reportValidationRelayFailed(key.address.String(), target.Destination, route.Prefix.String(), 1, err)
 		}
+	}
+}
+
+// logRemovalSuperseded notes a removed path whose withdrawal the engine refused, because
+// the import policy of its source was replaced. No failure is raised: the engine took the
+// routes of the earlier policy from the client when it replaced that policy.
+func logRemovalSuperseded(key workerKey, target rpc.ForwardTarget, route ribevents.ValidationRoute, err error) {
+	logger().Warn("bgp-rs: removed path not withdrawn again: the import policy of its source changed",
+		"code", lifecycleDoctorCode, "source", key.address, "target", target.Destination,
+		"family", route.Family, "fix", lifecycleDoctorFix, "error", err)
+}
+
+// relayValidationPath asks the receive store for the path of route and relays the
+// answer to target. removed says that it was a withdrawal, because the store holds the
+// path no more, or holds it only as one it refuses.
+func (rs *routeServer) relayValidationPath(ctx context.Context, key workerKey, route ribevents.ValidationRoute, target rpc.ForwardTarget) (removed bool, err error) {
+	_, err = ribevents.RelayReplayPath(ctx, rs.dispatchCommand, func(ctx context.Context, _ string, routes []rpc.StoredRoute) error {
+		for i := range routes {
+			if routes[i].Withdraw {
+				removed = true
+				rs.nameRemovedPath(key, &routes[i])
+			}
+		}
+		return rs.relayToTarget(ctx, target, routes)
+	},
+		target.Destination, key.address.String(), route.Family.String(), route.Prefix.String(), strconv.FormatUint(uint64(route.PathID), 10), route.PeerOwner, route.ConnectionID)
+	return removed, err
+}
+
+// nameRemovedPath names the session whose path the store or the RIB holds no more. It
+// answers no receipt for a path it dropped, and the engine refuses a withdrawal without
+// one. This route server knows the receipt from the last UPDATE of that session that it
+// applied, also when that UPDATE took the path out of the inventory.
+//
+// MsgID bounds the withdrawal: it covers the versions of the path up to that message.
+// Without a row in the inventory that is the last UPDATE applied, because the source
+// offers no version up to it. A row can be newer than the answer, so the withdrawal
+// covers only what came before it.
+//
+// The route stays as it is before the first UPDATE of the session. MUST NOT be called
+// with withdrawalMu or mu held.
+func (rs *routeServer) nameRemovedPath(key workerKey, route *rpc.StoredRoute) {
+	if route.MsgID != 0 {
+		return // The store named the version itself.
+	}
+	rs.withdrawalMu.Lock()
+	defer rs.withdrawalMu.Unlock()
+	rs.mu.RLock()
+	actor := rs.peers[key]
+	rs.mu.RUnlock()
+	if actor == nil {
+		return
+	}
+	if actor.processedReceipt == 0 {
+		return
+	}
+	route.SourceReceipt = actor.processedReceipt
+	route.SourcePolicyEpoch = actor.processedPolicyEpoch
+	route.MsgID = actor.processedMsgID
+	if _, entry, held := lookupStoredMembershipLocked(rs.withdrawals.Peer(key.address.String()), key, *route); held {
+		route.MsgID = max(entry.msgID, 1) - 1
 	}
 }
 
@@ -107,12 +176,22 @@ func (rs *routeServer) relayFlowSpecValidation(key workerKey, route ribevents.Va
 		stored.SourceReceipt = path.SourceReceipt
 		stored.SourcePolicyEpoch = path.SourcePolicyEpoch
 		stored.Withdraw = false
+	} else {
+		rs.nameRemovedPath(key, &stored)
 	}
 	routes := []rpc.StoredRoute{stored}
 	for _, target := range targets {
 		ctx, cancel := context.WithTimeout(context.Background(), forwardCachedTimeout)
 		err := rs.relayToTarget(ctx, target, routes)
+		if err != nil && stored.Withdraw && ctx.Err() == nil {
+			// The second one is taken for an ended source, as in replayValidation.
+			err = rs.relayToTarget(ctx, target, routes)
+		}
 		cancel()
+		if stored.Withdraw && ribevents.SupersededPolicy(err) {
+			logRemovalSuperseded(key, target, route, err)
+			continue
+		}
 		if err != nil {
 			rs.reportValidationRelayFailed(key.address.String(), target.Destination, "", 1, err)
 		}
@@ -254,11 +333,19 @@ func (rs *routeServer) workerBatch(key workerKey) *forwardBatch {
 // replay passes the destination's replay fence while the live unicast waits
 // behind it. A path whose MessageID is unknown (0) is replayed: sent twice,
 // never dropped.
-func (rs *routeServer) replayFlowSpecs(parent context.Context, destinationKey workerKey, gen, cut uint64) error {
+//
+// finishing says that every read of run succeeded. The rules then go out inside the
+// budget of run, which each written rule starts again. After a failed read they
+// have the limit of this step alone: they need neither the store nor its budget. A
+// repeat leaves out a rule that the client already has (replayWalk.ruleSent).
+func (rs *routeServer) replayFlowSpecs(parent context.Context, run *replayRun, finishing bool, destinationKey workerKey, gen, cut uint64) error {
 	destination := destinationKey.address.String()
-	// A timed-out optional-store replay must not cancel this independent phase.
 	ctx, cancel := context.WithTimeout(parent, updateRouteTimeout)
 	defer cancel()
+	var timer *ribevents.ReplayTimer // nil sets no bound
+	if finishing {
+		timer = run.timer
+	}
 	for _, key := range ribevents.FlowSpecRoutes() {
 		if normalizeRSInstance(key.NetworkInstance) != rs.networkInstance {
 			continue
@@ -284,13 +371,23 @@ func (rs *routeServer) replayFlowSpecs(parent context.Context, destinationKey wo
 		if path.MsgID != 0 && path.MsgID > cut {
 			continue // the live rail's: relayed by the source worker (parkValidation)
 		}
+		if run.walk.ruleSent(key, path, finishing) {
+			continue
+		}
 		route := rpc.StoredRoute{SourcePeer: key.Peer.String(), SourceNetworkInstance: rs.networkInstance, SourceOwner: key.PeerOwner, SourceConnectionID: key.ConnectionID, SourceReceipt: path.SourceReceipt, Family: key.Family.String(),
 			PathID: key.PathID, MsgID: path.MsgID, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 			SourcePolicyEpoch: path.SourcePolicyEpoch,
 			NLRIHex:           hex.EncodeToString([]byte(key.NLRI)), AttrHex: hex.EncodeToString(path.Attributes),
 			InitialUpdate: true} // peer-up replay: passes the destination's replay fence
-		if err := rs.relayReplayRoutes(ctx, destination, []rpc.StoredRoute{route}); err != nil {
+		step, endStep := timer.Bound(ctx)
+		written, err := rs.relayReplayRoutes(step, destination, []rpc.StoredRoute{route})
+		endStep()
+		if err != nil {
 			return err
+		}
+		if written {
+			timer.Written()
+			run.walk.noteRule(key, path, finishing)
 		}
 	}
 

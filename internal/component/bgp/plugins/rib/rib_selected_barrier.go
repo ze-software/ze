@@ -218,12 +218,34 @@ func (d *selectedDispatch) awaitDestinations(ctx context.Context, active []*sele
 }
 
 // settledLocked answers whether the destination has finished everything: its
-// route output and the report that its initial sync is out.
+// route output, each refresh, and the report that its initial sync is out.
 func (d *selectedDispatch) settledLocked(destination *selectedDestination) bool {
 	if destination.failure != nil {
 		return false
 	}
+	if len(destination.refreshOrder) != 0 {
+		return false
+	}
+	return d.eventsSettledLocked(destination)
+}
+
+// eventsSettledLocked is settledLocked for a caller that asked for no refresh. A
+// refresh that waits for the End-of-RIB (postponeRefreshLocked) does not count: with
+// manual-eor it can wait for ever, and its refusal is then the failure of the
+// destination. A write that failed beside it keeps its key pending.
+func (d *selectedDispatch) eventsSettledLocked(destination *selectedDestination) bool {
+	if destination.failure != nil {
+		if destination.refreshRefusal == nil {
+			return false
+		}
+	}
 	if !destination.ready {
+		return false
+	}
+	if destination.refreshActive != nil {
+		return false
+	}
+	if nextRefresh(destination) >= 0 {
 		return false
 	}
 	return d.outputSettledLocked(destination)
@@ -234,9 +256,15 @@ func (d *selectedDispatch) settledLocked(destination *selectedDestination) bool 
 // refresh active, so neither reads as settled. What it leaves out is the
 // readiness report, which carries no route: the engine refuses that report for
 // a Session that is tearing down, and no source cleanup may wait for it.
+//
+// It leaves out a refresh that has not begun too. It has sent nothing and captured no
+// route. It reads the selection once its BoRR is accepted, so it holds no route of a
+// source that was removed before. With manual-eor that can take for ever.
 func (d *selectedDispatch) outputSettledLocked(destination *selectedDestination) bool {
-	if destination.refreshActive != nil || len(destination.refreshOrder) != 0 {
-		return false
+	if refresh := destination.refreshActive; refresh != nil {
+		if refresh.phase != selectedRefreshBegin {
+			return false
+		}
 	}
 	if destination.reofferAll {
 		return false

@@ -302,6 +302,11 @@ every configured peer sends its own End-of-RIB marker, `establish-wait` expires
 with one or more peers established, or `max-delay` expires. A peer that never
 comes up cannot extend the wait past `max-delay`.
 
+After the markers or `max-delay`, Ze also waits until its routes are selected, so
+its own End-of-RIB follows them. That wait ends 30 seconds after the longest
+`max-delay` of all network instances at the latest, with a warning.
+`establish-wait` ends the hold without it.
+
 Ze waits for the marker rather than for Established, because Established says
 only that the neighbor answered. RFC 4724 Section 4.1 excludes two kinds of peer
 from that wait by name, and Ze excludes the same two: a peer that advertised no

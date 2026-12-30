@@ -182,9 +182,9 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeDoctorBGPSessionReadyFailed,
 		Title: "BGP session-ready report or peer-up receipt was not delivered",
-		Description: "A BGP plugin could not deliver its session-ready report or did not receive a peer-up receipt, so live " +
-			"forwards for that peer stay fenced behind replay until cleared. Session-ready is timing only and does not hold " +
-			"End-of-RIB. Remedy: inspect peer and plugin state with `ze show bgp peer | limit ip <address>` and reset the peer if " +
+		Description: "A BGP plugin could not deliver its session-ready report or did not receive a peer-up receipt, so the " +
+			"End-of-RIB and the live forwards for that peer wait behind the replay fence. The fence falls 150 seconds after the " +
+			"last progress, and both leave then. Remedy: inspect peer and plugin state with `ze show bgp peer | limit ip <address>` and reset the peer if " +
 			"live forwards stay delayed.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPSessionReadyFailed},
 	},

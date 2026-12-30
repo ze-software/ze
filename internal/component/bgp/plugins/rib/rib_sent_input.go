@@ -5,6 +5,7 @@
 package rib
 
 import (
+	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
@@ -51,24 +52,27 @@ type sentInput struct {
 }
 
 // sentInputUnrecorded is the problem every sent export input the RIB cannot
-// store is logged as, before the cause; fixSentInputUnrecorded is its fix: the
-// reset sends every route to the peer again, with its input recorded anew.
-const (
-	sentInputUnrecorded = "sent export input not stored, so a route refresh of these routes will be refused " +
-		"rather than apply export policy to the sent attributes a second time"
-	fixSentInputUnrecorded = "ze request peer <address> teardown 4"
-)
+// store is logged as, before the cause.
+const sentInputUnrecorded = "sent export input not stored, so a route refresh of these routes will be refused " +
+	"rather than apply export policy to the sent attributes a second time"
 
-// newSentInput interns input for storage. sentAttrsEmpty says the event's sent
-// attributes, MP excluded, are empty: a shared input is then the empty block,
-// never a display reconstruction the entry's AttrHandle may hold. routeMeta is
-// the event's route metadata, from which only registered policy metadata is
-// kept (policyMetadataSnapshot).
-func newSentInput(input wireu.PrePolicyInput, sentAttrsEmpty bool, routeMeta map[string]any) sentInput {
+// sentInputFix is the command that ends a report about the export input of the
+// routes sent to peer: the reset of that peer, in the instance of r, sends it every
+// route again with its input recorded anew.
+func (r *RIBManager) sentInputFix(peer string) string {
+	return bgp.ResetPeerCommand(r.networkInstance, peer)
+}
+
+// newSentInput interns input, of an UPDATE sent to peer, for storage. sentAttrsEmpty
+// says the event's sent attributes, MP excluded, are empty: a shared input is then the
+// empty block, never a display reconstruction the entry's AttrHandle may hold.
+// routeMeta is the event's route metadata, from which only registered policy metadata
+// is kept (policyMetadataSnapshot).
+func (r *RIBManager) newSentInput(peer string, input wireu.PrePolicyInput, sentAttrsEmpty bool, routeMeta map[string]any) sentInput {
 	if !input.Recorded() {
 		return sentInput{}
 	}
-	result := sentInput{rail: input.Rail, asn4: input.ASN4, meta: policyMetadataSnapshot(routeMeta)}
+	result := sentInput{rail: input.Rail, asn4: input.ASN4, meta: r.policyMetadataSnapshot(peer, routeMeta)}
 	if len(input.MPNextHop) >= 4 {
 		result.mpNextHop = string(input.MPNextHop)
 		result.mpFamily = family.Family{
@@ -90,7 +94,8 @@ func newSentInput(input wireu.PrePolicyInput, sentAttrsEmpty bool, routeMeta map
 		// refuse-by-default: guards prePolicyAttributes -- Unrecorded makes it refuse
 		if err != nil {
 			logger().Warn(sentInputUnrecorded+": the attribute pool cannot hold it",
-				"code", codeDoctorBGPSelectedOutput, "error", err, "fix", fixSentInputUnrecorded)
+				"code", codeDoctorBGPSelectedOutput, "network-instance", r.networkInstance, "peer", peer,
+				"error", err, "fix", r.sentInputFix(peer))
 			return sentInput{}
 		}
 		result.kind = ribOutInputDistinct
@@ -194,8 +199,9 @@ func (in sentInput) release() {
 // fields policyview.MetadataNamed knows), each in its registered kind, and nil
 // when the route carries none: a route with only control keys allocates no
 // map. A JSON number of an octet field arrives as a float64 and is kept as the
-// uint8 the structured event carries; a value outside its kind is dropped.
-func policyMetadataSnapshot(routeMeta map[string]any) map[string]any {
+// uint8 the structured event carries; a value outside its kind is dropped, and the
+// report names peer, which the route was sent to.
+func (r *RIBManager) policyMetadataSnapshot(peer string, routeMeta map[string]any) map[string]any {
 	var snapshot map[string]any
 	for name, value := range routeMeta {
 		field, registered := policyview.MetadataNamed(name)
@@ -206,7 +212,8 @@ func policyMetadataSnapshot(routeMeta map[string]any) map[string]any {
 		if !ok {
 			logger().Warn("sent route metadata value dropped from its export input: the value is not of the kind its key registers, "+
 				"so a route refresh of the route runs export policy without it",
-				"code", codeDoctorBGPSelectedOutput, "key", name, "fix", fixSentInputUnrecorded)
+				"code", codeDoctorBGPSelectedOutput, "network-instance", r.networkInstance, "peer", peer,
+				"key", name, "fix", r.sentInputFix(peer))
 			continue
 		}
 		if snapshot == nil {

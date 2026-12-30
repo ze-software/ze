@@ -14,8 +14,13 @@ pool, buffer ownership, weighted access, and backpressure.
 
 **Congestion does not silently discard a current route.** If the system cannot
 deliver a current route to a peer, it buffers the route or tears down the
-session. Work from an ended source session is different: it is no longer a
-current route and is discarded before writing.
+session. An announcement from an ended source session is different: it is no longer a
+current route and is discarded before writing. So is one that a new import policy
+rejects ([below](#a-change-of-the-import-policy-and-what-waits)). The withdrawals of such an item are
+still written, because nothing else names those routes
+([Shared ownership admission](update-building.md#shared-ownership-admission)).
+<!-- source: internal/component/bgp/reactor/ended_source_withdrawal.go -- writeEndedWithdrawals -->
+<!-- test: internal/component/bgp/reactor/ended_source_rails_test.go TestQueuedWithdrawalOutlivesTheSessionOfItsSource, TestSourceEndsWhileItsWithdrawalIsWritten -->
 
 Each live `fwdItem` retains the source peer and its receive-time forwarding
 generation. The worker checks that the source is still Established, is not
@@ -69,7 +74,12 @@ body as an older queued item, the older item is removed and the new item goes at
 the tail. Replacing the older slot in place would put a recovery announcement
 before an intervening withdrawal and leave the destination withdrawn. The queue
 depth stays unchanged, and the removed item's cache reference and buffer handles
-are released once.
+are released once. This holds for ordinary forwards only. A change that left the call of
+its plugin ([below](#a-live-change-outlives-its-call)) replaces no older item, and no newer
+item replaces it.
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- dispatchOverflow, fwdSupersedeKey -->
+<!-- source: internal/component/bgp/reactor/relay_bound_handover.go -- takeItem -->
+<!-- test: internal/component/bgp/reactor/forward_pool_supersede_test.go TestFwdPool_RouteSuperseding -->
 
 The route-server fast path writes into the destination's `bufWriter` without
 going through the pool, so it also refuses while that destination has items
@@ -181,7 +191,9 @@ closed it joins the peer's own operation queue behind the original
 (`destinationBatchQueues`); while the gate is open it is written directly, even
 with the fence up (`withdrawBatchFromPeers`). See
 `docs/architecture/api/process-protocol.md`, "Accepted redistribution at BGP
-input".
+input". A request that names its destination session and the sent receipt, as `bgp-rib`
+makes for a copy that it recorded as sent, does not join the queue either
+([what a bound write waits for](../architecture/api/process-protocol.md#what-a-bound-write-waits-for)).
 <!-- source: internal/component/bgp/reactor/peer.go -- withdrawBehindForwards -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- queueBehindForwards, splitOnAdvertised -->
 
@@ -226,16 +238,169 @@ automatic marker would go out for the family.
 The fence belongs to one peer. Other destinations read their own fence, so a
 replay on one peer never delays forwarding to another. Held overflow buffers
 still count toward pool denial at 80% and worst-destination teardown at 95%
-after the grace period. A captured forwarding request keeps ownership of its
-source until all admitted destinations finish. Its worker reserves at most a
-channel's worth of additional live carriers and one initial replay carrier in
-overflow. A refusal or cancellation returns to the request as an error. A
-process that never reports readiness keeps its peer's fence up for the life
-of that session.
+after the grace period. A process that never reports readiness keeps its peer's fence up until 150 seconds have
+passed without progress of the first routes
+([the limit of the fence](bgp/structural-forwarding.md#receive-validation-and-cache-changes)).
 <!-- source: internal/component/bgp/reactor/peer.go -- initialUpdateOwed, forwardOrderHold, SignalAPIReady, resetAPISync -->
-<!-- source: internal/component/bgp/reactor/forward_pool.go -- reserveBoundOverflow, takeOverflowReleased -->
-<!-- source: internal/component/bgp/reactor/relay_bound.go -- boundForwardStage.flush -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- takeOverflowReleased -->
 <!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- RelayStoredRoute -->
+
+### A live change outlives its call
+
+`bgp-rs` and `bgp-rr` name the session of each client that they forward to, and
+their call waits for the writes. It has a deadline, 30 seconds at most, and neither
+plugin sends a live change again: the change is above the cut of the client's replay.
+A carrier stands for the call in the client's queue. The worker's overflow takes a
+channel's worth of live carriers and one initial replay carrier at most.
+
+A live change that cannot be written now leaves the call for the client's ordinary
+overflow. It keeps its place, copies its bodies, and holds the cached UPDATE and its
+buffers itself. The call then answers without an error for that client. Success thus
+means written, or queued in order. It happens at three moments:
+
+| When | Condition |
+|------|-----------|
+| The call queues the change (`handOver`) | The client is behind its ordering hold, or its bounded queue has no room |
+| The change waits in overflow (`handOverKept`) | A hold rose after it was queued |
+| The worker reaches it (`handOverCarrier`) | A hold is up, or the deadline of the call has passed, and its write has not begun |
+
+A call whose deadline ends is answered when the worker reaches its carrier, so a write
+to that client that is already running can delay the answer by its own budget.
+
+These stay with the call, and end with an error at its deadline:
+
+- An item of the initial update. Its owner sends it again.
+- A write that has begun, because a part of it can be on the stream.
+- An announcement of a source whose session had ended before the call. Only the source
+  lease of the calling process allows it, and the purge of that source joins the call.
+  A withdrawal of such a source does leave the call.
+- A change whose process ended, whose client has a new session, or whose source the
+  process may no longer receive.
+
+The ordinary worker asks again for the client's session, the source's session and the
+import policy when it writes. A source that ended while its change waited has its
+announcements refused and its withdrawals written. Where no election answers for the
+client, the client keeps the version it had, or none, until the source announces the
+route again or the client gets a new session. The worker does not ask for the process
+or for its grant: both were settled when the change left the call.
+
+With no caller that waits, nothing slows a source down for a client that stays behind.
+Its overflow grows, and the congestion thresholds below decide.
+
+The cost of one more change does not grow with that queue. The change is added without a
+search for an older one with the same body, so a repeated UPDATE waits twice. Each change
+wakes the worker. While the hold is up, the worker passes over the live changes at the
+front that it kept before, and looks only at what came after them (`livePrefix`).
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- livePrefix, heldPrefix, takeOverflowReleased -->
+<!-- test: internal/component/bgp/reactor/relay_bound_parked_test.go TestParkedChangeReadsNoQueue, TestDrainPassesOverWhatTheFenceKeeps -->
+<!-- source: internal/component/bgp/reactor/relay_bound_handover.go -- mayHandOver, workerSettles, handOver, handOverKept, handOverCarrier -->
+<!-- source: internal/component/bgp/reactor/relay_bound.go -- boundForwardStage.admit, boundForwardStage.join, boundForwardTargetWrite.run -->
+<!-- source: internal/component/bgp/reactor/forward_pool.go -- tryDispatchBound, reserveBoundOverflow -->
+<!-- test: internal/component/bgp/reactor/relay_bound_handover_test.go TestLiveChangesOutliveTheirCallersBehindTheFence, TestFencedClientHoldsNoOtherClient, TestParkedChangesOfAnEndedSource, TestRetainedSourceBehindTheFence, TestAdmittedChangeOutlivesItsCaller, TestFullChannelLosesNoLiveChange -->
+
+### A change of the import policy and what waits
+
+A commit that takes the accepting import policy away from an Established source joins
+the writer of each client before it asks the owners to withdraw
+([in-place import invalidation](behavior/peer-lifecycle.md#in-place-import-invalidation-rfc-8212-d-2)).
+The join waits for the write in hand and for what the worker can write now
+(`settlePeerForKey`). It does not wait for what a hold keeps in overflow: a client that
+comes up can be behind its fence for minutes, and the commit has 30 seconds. `Barrier`,
+which `request peer <sel> flush` uses, still waits for all of it.
+
+The worker judges what waited when it writes it (`judgeWaited`):
+
+| The announcement was admitted under | The worker |
+|-------------------------------------|------------|
+| The policy in force | Writes it |
+| The policy before a change that is still open | Keeps it in overflow, in its place, with the live changes behind it, until the change is accepted, or until each owner answered its abort. The coordinator then wakes the worker of each client |
+| The policy before a change that was aborted | Writes it under the live epoch, because that policy is in force again |
+| A policy that an accepted change replaced | Drops it |
+
+The change holds back no withdrawal by itself, but a withdrawal keeps its place behind an
+announcement that waits. An announcement that the worker judged just before
+the change opened is still written: the join waits for that write, and the owners
+withdraw it afterwards. Once the owners are asked, no such write is admitted
+(`settleSourcePolicyWindow`), also when the join gave up on a client.
+
+The clients of a source are the other peers of its network instance (`destinationsOf`).
+The join, the wake and the end of the kept receipts reach those peers and no others.
+
+The owner's withdrawal of a copy that the client was sent, and its restore after an
+abort, do not join the queue while the change is open (`decidesReceipt`). They name one
+exact receipt, which Ze forgets when the change closes. A restore that waited longer
+would find nothing to restore.
+
+An abort ends a hold of this kind once each owner answered it (`answerSourcePolicyWindow`),
+while the input of the source still waits for the receipt of the transaction. It does not
+end the hold earlier. A client without ADD-PATH that lost a route at apply, or was given
+the route of another source, leaves the next announcement to an election, and `bgp-rib`
+denies the source until it answered. The election would then pass over the route that
+waited, and nobody would send it again. An owner that fails has answered too. An accepted change ends it after its receipt, once the
+owners were asked to make the change final. No timer ends it for a change that was
+applied and gets no receipt. There is one such timer: when a commit that relaxed the
+policy is undone, and an owner fails while the rejecting policy comes back, the hold ends
+at the completion deadline at the latest.
+<!-- source: internal/component/bgp/reactor/source_policy_window.go -- judgeSourcePolicy, awaitsSourcePolicy, judgeWaited, judgedEpoch, decidesReceipt, answerSourcePolicyWindow, wakeSourceDestinations -->
+<!-- source: internal/component/bgp/reactor/forward_pool_barrier.go -- settlePeerForKey, barrier -->
+<!-- source: internal/component/bgp/reactor/source_policy_reload.go -- destinationsOf, joinSourceWriters, abort, fail, holdUntilCompletion, expire, releaseWith -->
+<!-- test: internal/component/bgp/reactor/source_policy_window_test.go TestImportPolicyJoinPassesParkedChanges, TestImportPolicyJoinWaitsForRunningWrite, TestParkedAnnouncementFollowsTheOutcome, TestAnnouncementJudgedBeforeTheChange, TestWriteInHandOutlivesAFailedJoin, TestParkedAnnouncementWaitsForTheOwnersOfAnAbort, TestImportPolicyChangeReachesTheClientsOfItsInstance, TestHeldClientKeepsItsRouteAcrossAnAbort -->
+
+### A change of the export policy and what waits
+
+A commit that makes the export policy of an Established client reject every route takes
+the routes back at once. It joins the client's writer as a change of the import policy
+does: it waits for the write in hand and for what the worker can write now
+(`settlePeerForKey`), not for what a hold keeps in overflow. Then it withdraws what the
+client was sent. These withdrawals do not join the queue (`withPolicyWithdrawal`). Behind
+the changes that wait, they would also follow the routes of a policy that accepts again,
+and take them back.
+
+What waited stays in the queue. What becomes of it depends on the policy in force when the
+worker reaches it:
+
+| The export policy then | A forwarded change that waited |
+|------------------------|--------------------------------|
+| Still rejects | The final writer strips the announcements (`policyWithdrawals`). The withdrawals are written |
+| Accepts again | When a policy from before the reject judged the change, the final writer drops its announcements (`exportOvertaken`): the client lost every route at the reject, and the commit that accepts sends it the current routes. It drops a withdrawal too when the client was sent the route again since, from the UPDATE of that withdrawal or a later one (`exportOvertakes`). Every other withdrawal is written |
+
+An End-of-RIB that waited is written in both cases.
+
+A commit can also replace one policy that accepts by another, or change the definition of a
+filter that the policy names and leave the policy as it is. No reject lies between the two
+then. After the commit, Ze offers the client the stored routes again under what is now in
+force. This pass goes through the fence, and it first waits until each UPDATE that Ze has
+accepted is in the store. When it is complete, it has answered for every received route,
+and what an earlier policy or definition judged and still waits follows the second row of
+the table. When the pass fails, or `bgp-adj-rib-in` is not loaded, the queue is written as
+the earlier policy judged it.
+
+Ze knows an earlier judgment by its number: each forward carries the generation of the
+forwarding facts that it read. A changed definition raises the generation of the peer at
+apply and does not rebuild the facts, so the pass rebuilds them before it does anything
+else, and settles the generation of those facts (`forwardedExportGeneration`). A
+settlement above the facts would drop every later route to the client.
+
+A source whose UPDATEs do not reach the store has nothing there to offer. What waits from
+it is dropped, because the new policy can deny it, and the client keeps what it has until
+the source sends the route again. Ze logs a warning that names the source and the setting
+that sends its UPDATEs to the store (`warnSourcesOutsideStore`).
+
+The commit that accepts again reads the store inside its transaction. The same transaction
+can take the import policy away from a source, and the store leaves that source out until
+the transaction ends. The commit does not wait for it. It sends the routes of the other
+sources, and the client gets one more pass when the transaction ends, accepted or not
+(`oweExportReconcile`): after an abort that pass sends the routes that were left out.
+<!-- source: internal/component/bgp/reactor/policy_reload.go -- forwardedExportGeneration, warnSourcesOutsideStore, awaitReceivedPublished -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- oweExportReconcile, CompleteExportReconcileTx -->
+<!-- source: internal/core/bgp/ribevents/replay.go -- RelayReplay, RelayReplayInTransaction -->
+<!-- test: internal/component/bgp/reactor/export_policy_fence_test.go TestExportRejectBehindTheFence, TestParkedForwardsFollowADirectPolicyChange, TestForwardsFollowADefinitionChange, TestRestoredExportDoesNotWaitForItsTransaction, TestPolicyPassNamesASourceOutsideTheStore, TestPolicyPassWaitsForAcceptedUpdates -->
+<!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, replayNonSelectedRoutes -->
+<!-- source: internal/component/bgp/reactor/origin_behind.go -- withPolicyWithdrawal -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- withdrawBatchFromPeers, queueExpectedWrite -->
+<!-- source: internal/component/bgp/reactor/session_write.go -- writeUpdateBodyWithOptions -->
+<!-- source: internal/component/bgp/reactor/filter_ordered.go -- policyWithdrawals -->
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- exportOvertaken, exportOvertakes, settleExportFrom -->
 
 ## Buffer Ownership: Zero-Copy with Copy-on-Modify
 
@@ -259,7 +424,9 @@ on the heap once per update, and every overflow item of that update shares it;
 an input already owned is not copied again. A policy-replay hold that moves
 channel items into overflow (`requeueForwardHold`) takes the same step.
 Captured forwarding carriers borrow a stage whose source remains owned until
-the request joins its destination workers. The carrier owns no route buffer.
+the request joins its destination workers. The carrier owns no route buffer. A
+change that leaves its call ([above](#a-live-change-outlives-its-call)) takes its
+buffers, a hold on the cached UPDATE and a copy of its bodies along.
 
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- fwdItem.rawBodies, dispatchOverflow -->
 <!-- source: internal/component/bgp/reactor/forward_body.go -- ownOverflowBodies -->

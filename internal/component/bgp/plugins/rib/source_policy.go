@@ -254,7 +254,9 @@ func (r *RIBManager) pinDeniedSentLocked(source uint64, denied removedReceivedOw
 				if !ok {
 					return false, false
 				}
-				if !owners.names(owner) {
+				// A client keeps an older copy while the change that replaces it
+				// waits in its forward queue. The new policy rejects both.
+				if !owners.ended(owner) {
 					return false, false
 				}
 				writes = append(writes, r.sentRemoval(destination, fam, key, entry))

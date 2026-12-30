@@ -530,6 +530,9 @@ func (d *selectedDispatch) originIntake(ctx context.Context, input rpc.OriginInt
 		d.mu.Unlock()
 		return nil, err
 	}
+	if value.localAggregate {
+		d.queueAggregateAheadLocked(scope, key)
+	}
 	d.signalLocked()
 	d.mu.Unlock()
 	err = d.originBarrier(ctx, scope, key)

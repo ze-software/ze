@@ -1335,11 +1335,11 @@ func (r *RIBManager) handleSent(event *Event) {
 	// reconstruction, never input.
 	if event.PrePolicyErr != nil {
 		logger().Warn(sentInputUnrecorded+": the event's pre-policy members do not decode",
-			"code", codeDoctorBGPSelectedOutput, "peer", event.GetPeerAddress(), "error", event.PrePolicyErr,
-			"fix", fixSentInputUnrecorded)
+			"code", codeDoctorBGPSelectedOutput, "network-instance", r.networkInstance, "peer", event.GetPeerAddress(),
+			"error", event.PrePolicyErr, "fix", r.sentInputFix(address.String()))
 	}
 	sentAttrsEmpty := rawHex == "" && len(undrainedBytes) == 0
-	input := newSentInput(event.PrePolicy, sentAttrsEmpty, event.RouteMeta)
+	input := r.newSentInput(address.String(), event.PrePolicy, sentAttrsEmpty, event.RouteMeta)
 	defer input.release()
 
 	var sourcePeer string
@@ -1897,7 +1897,7 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 		return
 	}
 	r.rememberRefreshSession(peerAddr, se.PeerOwner, se.DestinationSession, state == rpc.SessionStateUp, se.SelectedDestination, se.RIBFromDisable)
-	ordinaryDestination := r.updateSelectedDestination(peerAddr, state == rpc.SessionStateUp, se.SelectedDestination, se.PeerOwner, se.DestinationSession)
+	ordinaryDestination := r.updateSelectedDestination(peerAddr, state == rpc.SessionStateUp, se.SelectedDestination, se.RIBFromDisable, se.PeerOwner, se.DestinationSession)
 	peerOwner := se.PeerOwner
 	if peerOwner == 0 {
 		return // Zero is unrecorded, never a wildcard source owner.
@@ -1952,10 +1952,10 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 	r.peerMu.Unlock()
 	r.settlePeerTransition(transition, effects)
 
-	// Call on every peer-up, including with zero groups: replayRoutesWithCursor
+	// Call on every peer-up, including with zero groups: runPeerUpReplay
 	// is what signals "plugin session ready", and an empty Adj-RIB-Out still has
 	// to say "nothing to replay, proceed".
-	r.launchPeerUpReplay(peerOwner, se.PeerAddress, effects.cameUp, effects.replayGroups, se.InitialReplay, transition.becameUp() && se.Reason != rpc.ReasonAttached && !se.RIBFromDisable)
+	r.launchPeerUpReplay(transition.replay(se.PeerAddress, &effects))
 }
 
 // peerTransition is the session change one state event reports for a peer,
@@ -1977,6 +1977,15 @@ type peerTransition struct {
 // becameUp reports the down->up transition of the session.
 func (t peerTransition) becameUp() bool { return t.isUp && !t.wasUp }
 
+// replay is the peer-up replay this transition owes, with nothing to do when the
+// peer did not come up. settlePeerTransition sends the aggregates of a peer that was
+// up before this RIB attached. address is the peer as the state event wrote it.
+func (t peerTransition) replay(address string, effects *peerTransitionEffects) *peerUpReplay {
+	return &peerUpReplay{owner: t.owner, peer: t.addr, address: address, session: t.destinationSession,
+		cameUp: effects.cameUp, groups: effects.replayGroups, initialReplay: t.initialReplay,
+		aggregates: t.becameUp() && t.reason != rpc.ReasonAttached && !t.ribFromDisable}
+}
+
 // peerTransitionEffects is the work applyPeerTransitionLocked leaves for its
 // caller to do after it releases peerMu.
 type peerTransitionEffects struct {
@@ -1984,7 +1993,7 @@ type peerTransitionEffects struct {
 	// from replayGroups != nil: collectGroupedRibOutRoutes returns nil both when
 	// the peer did not come up and when it came up with nothing to replay, and a
 	// fresh session is always the latter. Conflating the two made
-	// replayRoutesWithCursor's empty-groups ready signal (rib_replay.go:250-253)
+	// the ready signal of a replay with no groups (runPeerUpReplay)
 	// unreachable and delayed every fresh session's EOR by 2.5s.
 	// See ai/rules/evidence.md (the zero-value trap).
 	cameUp       bool
@@ -2144,7 +2153,8 @@ func (r *RIBManager) settlePeerTransition(t peerTransition, effects peerTransiti
 	// RFC 9774 Section 6.2: a peer that was up before this RIB attached to it
 	// is owed the aggregates too, and no peer-up replay follows for it.
 	if t.attachedDestination() {
-		r.launchPeerUpReplay(t.owner, t.addr.String(), false, nil, 0, true)
+		r.launchPeerUpReplay(&peerUpReplay{owner: t.owner, peer: t.addr, address: t.addr.String(),
+			session: t.destinationSession, aggregates: true})
 	}
 	if t.becameUp() || t.attachedDestination() {
 		r.notifyL3VPNPeerUp(t.addr)
@@ -2182,7 +2192,7 @@ func (r *RIBManager) handleState(event *Event) {
 		return
 	}
 	r.rememberRefreshSession(peerAddr, event.PeerOwner, event.DestinationSession, state == "up", event.SelectedDestination, event.RIBFromDisable)
-	ordinaryDestination := r.updateSelectedDestination(peerAddr, state == "up", event.SelectedDestination, event.PeerOwner, event.DestinationSession)
+	ordinaryDestination := r.updateSelectedDestination(peerAddr, state == "up", event.SelectedDestination, event.RIBFromDisable, event.PeerOwner, event.DestinationSession)
 	peerOwner := event.PeerOwner
 	if peerOwner == 0 {
 		return // Zero is unrecorded, never a wildcard source owner.
@@ -2246,7 +2256,7 @@ func (r *RIBManager) handleState(event *Event) {
 
 	// I/O operations after releasing lock. Called on every peer-up, including
 	// with zero groups (see handleStructuredState).
-	r.launchPeerUpReplay(peerOwner, event.GetPeerAddress(), effects.cameUp, effects.replayGroups, event.InitialReplay, transition.becameUp() && event.Reason != rpc.ReasonAttached && !event.RIBFromDisable)
+	r.launchPeerUpReplay(transition.replay(event.GetPeerAddress(), &effects))
 }
 
 // updatePeerMetadata extracts and stores peer metadata from received events.

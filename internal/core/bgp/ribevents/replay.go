@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -172,6 +173,14 @@ type ReplayPage struct {
 	IngestedMsgID   *uint64           `json:"ingested-msg-id,omitempty"`
 	Family          string            `json:"family,omitempty"`
 	LastCursor      string            `json:"last-cursor,omitempty"`
+
+	// Undecided names a source whose import policy is being changed, when the page
+	// leaves out routes of it that an abort of the change would bring back. Empty
+	// stands for none. Such a page is not the table: nothing else sends those routes
+	// to a client that came up during the change. RelayReplay, RelayReplayFloor and
+	// RelayReplayFamily read the page again until the change is decided.
+	// RelayReplayInTransaction relays it and names the source to its caller.
+	Undecided string `json:"undecided,omitempty"`
 }
 
 // ReplayTupleCursor is the (MsgID, Sequence) resume position of a family-scoped
@@ -270,6 +279,9 @@ type ReplayProgress struct {
 	// IngestedMsgID is the store's ingest position from the last page, or nil
 	// when the store tracks none.
 	IngestedMsgID *uint64
+	// Undecided names a source that a page left out (ReplayPage.Undecided), and empty
+	// stands for none. Only RelayReplayInTransaction sets it: the other walks wait.
+	Undecided string
 }
 
 // ReplayFamilyProgress is what one RelayReplayFamily call delivered.
@@ -341,7 +353,7 @@ func RelayReplayFamily(ctx context.Context, dispatch ReplayDispatch, relay Repla
 		}
 		args = append(args, ReplayFamilyArgument, famName)
 
-		page, err := readReplayPage(ctx, dispatch, ReplayRoutesCommand, args...)
+		page, err := readDecidedPage(ctx, dispatch, args...)
 		if err != nil {
 			return progress, err
 		}
@@ -416,6 +428,82 @@ func validateScopedReplayFamily(page *ReplayPage, want family.Family, wantName s
 // Safe for concurrent use when dispatch and relay are.
 func RelayReplay(ctx context.Context, dispatch ReplayDispatch, relay ReplayRelay,
 	destination string, fromIndex uint64, cut string) (ReplayProgress, error) {
+	return relayReplayPages(ctx, dispatch, relay, readDecidedPage, destination, fromIndex, cut, nil)
+}
+
+// RelayReplayInTransaction is RelayReplay for a caller that runs inside a configuration
+// transaction. A change of an import policy is decided only when that transaction ends,
+// so a caller that waited for the decision would wait for itself. A page that leaves a
+// source out is therefore relayed as it is, and ReplayProgress.Undecided names the
+// source. The caller MUST then have the store read again for destination after the
+// transaction, because an abort brings the routes of the source back.
+//
+// Safe for concurrent use when dispatch and relay are.
+func RelayReplayInTransaction(ctx context.Context, dispatch ReplayDispatch, relay ReplayRelay,
+	destination string, fromIndex uint64, cut string) (ReplayProgress, error) {
+	return relayReplayPages(ctx, dispatch, relay, readRoutesPage, destination, fromIndex, cut, nil)
+}
+
+// ReplayCut is the last UPDATE a replay carries, as a reactor MessageID. Later
+// ones reach the client on the live path. The zero value is no cut, which is not
+// the cut 0: a forked store reports no position to take one from.
+type ReplayCut struct {
+	MsgID uint64
+	Known bool
+}
+
+// Argument is the max-msg-id argument of the cut, or "" for no cut.
+func (c ReplayCut) Argument() string {
+	if !c.Known {
+		return ""
+	}
+	return textbuf.StringUint(c.MsgID)
+}
+
+// CoveredBy reports whether a store at position holds everything the cut covers.
+// No cut and no position both read as covered: a store that reports no position
+// gives nothing to wait for.
+func (c ReplayCut) CoveredBy(position *uint64) bool {
+	if !c.Known {
+		return true
+	}
+	if position == nil {
+		return true
+	}
+	return *position >= c.MsgID
+}
+
+// RelayReplayFloor is RelayReplay for an owner that has no cut yet. The first
+// page is read without one, and says which position the store has reached. The
+// cut is the higher of that position and floor, the last UPDATE the owner itself
+// had processed when the client came up, and it bounds every later page. The
+// position alone is too low for a source that ended, whose last UPDATE the store
+// may lack. floor alone is too low for routes from before the owner ran.
+//
+// The cut returned is the zero ReplayCut when no page was read, or when the store
+// reports no position. It is valid beside the error of a later page.
+//
+// Safe for concurrent use when dispatch and relay are.
+func RelayReplayFloor(ctx context.Context, dispatch ReplayDispatch, relay ReplayRelay,
+	destination string, fromIndex, floor uint64) (ReplayProgress, ReplayCut, error) {
+	var cut ReplayCut
+	progress, err := relayReplayPages(ctx, dispatch, relay, readDecidedPage, destination, fromIndex, "", func(position *uint64) string {
+		if position != nil {
+			cut = ReplayCut{MsgID: max(floor, *position), Known: true}
+		}
+		return cut.Argument()
+	})
+	return progress, cut, err
+}
+
+// replayPageRead reads one page of ReplayRoutesCommand: readDecidedPage or readRoutesPage.
+type replayPageRead func(ctx context.Context, dispatch ReplayDispatch, args ...string) (ReplayPage, error)
+
+// relayReplayPages is the loop of RelayReplay, RelayReplayInTransaction and
+// RelayReplayFloor. takeCut, when set, is called once with the position of the first
+// page read, and its answer is the cut of every page after that one.
+func relayReplayPages(ctx context.Context, dispatch ReplayDispatch, relay ReplayRelay, read replayPageRead,
+	destination string, fromIndex uint64, cut string, takeCut func(position *uint64) string) (ReplayProgress, error) {
 	var progress ReplayProgress
 	cursor := fromIndex
 	for {
@@ -423,11 +511,18 @@ func RelayReplay(ctx context.Context, dispatch ReplayDispatch, relay ReplayRelay
 		if cut != "" {
 			args = append(args, cut)
 		}
-		page, err := readReplayPage(ctx, dispatch, ReplayRoutesCommand, args...)
+		page, err := read(ctx, dispatch, args...)
 		if err != nil {
 			return progress, err
 		}
 		progress.IngestedMsgID = page.IngestedMsgID
+		if page.Undecided != "" {
+			progress.Undecided = page.Undecided
+		}
+		if takeCut != nil {
+			cut = takeCut(page.IngestedMsgID)
+			takeCut = nil
+		}
 		if len(page.Routes) > 0 {
 			if err := relay(ctx, destination, page.Routes); err != nil {
 				return progress, fmt.Errorf("relay of %d replayed routes to %s: %w", len(page.Routes), destination, err)
@@ -475,12 +570,83 @@ func RelayReplayPath(ctx context.Context, dispatch ReplayDispatch, relay ReplayR
 	return len(page.Routes), nil
 }
 
+// SupersededPolicy reports whether the engine refused a relay because it names an import
+// policy that is no longer current. It ends the withdrawal of a removed path: the engine
+// took the routes of the earlier policy from the clients when it replaced that policy.
+// The text is that of the reactor (errAdjOutPolicy): the answer of the engine carries no
+// other mark. A nil err is no refusal.
+func SupersededPolicy(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "under an import policy that is no longer current")
+}
+
+// ReplayUndecidedError is a replay that ended while the import policy of Source was
+// being changed. The client was sent no page that lacks the routes of Source, so the
+// replay is still owed. The zero value is invalid.
+type ReplayUndecidedError struct {
+	Source string
+	cause  error
+}
+
+func (e *ReplayUndecidedError) Error() string {
+	var tb textbuf.Buffer
+	return tb.Str("the import policy of peer ").Str(e.Source).
+		Str(" is being changed, and its stored routes cannot be sent before that ends: ").Err(e.cause).String()
+}
+
+// Unwrap gives the error that ended the wait.
+func (e *ReplayUndecidedError) Unwrap() error { return e.cause }
+
+// readDecidedPage reads one page of ReplayRoutesCommand. A page that leaves out a
+// source whose import policy is being changed (ReplayPage.Undecided) is read again
+// until the change is accepted or aborted. The wait ends with ctx, or with the first
+// read that dispatch refuses, so the budget of the replay bounds it. Its error is
+// then a *ReplayUndecidedError.
+func readDecidedPage(ctx context.Context, dispatch ReplayDispatch, args ...string) (ReplayPage, error) {
+	undecided := ""
+	delay := replayWaitInitial
+	for {
+		page, err := readRoutesPage(ctx, dispatch, args...)
+		if err != nil {
+			if undecided == "" {
+				return page, err
+			}
+			return page, &ReplayUndecidedError{Source: undecided, cause: err}
+		}
+		if page.Undecided == "" {
+			return page, nil
+		}
+		undecided = page.Undecided
+		timer := time.NewTimer(delay)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return ReplayPage{}, &ReplayUndecidedError{Source: undecided, cause: ctx.Err()}
+		}
+		delay = min(2*delay, replayWaitMax)
+	}
+}
+
+// readRoutesPage reads one page of ReplayRoutesCommand as the store answers it, also when
+// the page leaves out a source whose import policy is being changed.
+func readRoutesPage(ctx context.Context, dispatch ReplayDispatch, args ...string) (ReplayPage, error) {
+	return readReplayPage(ctx, dispatch, ReplayRoutesCommand, args...)
+}
+
 // readReplayPage sends command to the store and decodes its ReplayPage. args[0]
-// MUST be the destination, which the errors name.
+// MUST be the destination, which the errors name. A refusal that says that no
+// running plugin serves ReplayRoutesCommand wraps ErrReplayStoreAbsent beside the
+// refusal itself.
 func readReplayPage(ctx context.Context, dispatch ReplayDispatch, command string, args ...string) (ReplayPage, error) {
 	var page ReplayPage
 	status, data, err := dispatch(ctx, command, args...)
 	if err != nil {
+		if replayStoreUnserved(err) {
+			return page, fmt.Errorf("%w: %w", ErrReplayStoreAbsent, err)
+		}
 		return page, err
 	}
 	if status != "done" {

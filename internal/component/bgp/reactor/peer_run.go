@@ -1111,8 +1111,8 @@ func (p *Peer) replayFenceOwners() []string {
 // INITIAL routing update: the session-ready expectation set resetAPISync arms.
 // A report from one of them is credited, and the reports of those that also
 // declared the replay fence lower it (Peer.SignalAPIReady). The End-of-RIB
-// waits for none of them (owner ruling, 2026-09-18): the marker follows ze's
-// own table (sendInitialRoutes, peer_initial_sync.go).
+// follows ze's own table and waits for that fence (awaitFirstRoutes). It waits
+// for no reporter that holds no fence (owner ruling, 2026-09-18).
 //
 // Four facts have to hold together, and each one alone admits a process that
 // can never report:

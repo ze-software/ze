@@ -228,7 +228,9 @@ module ze-bgp-conf {
                     the neighbor answered. RFC 4724 Section 4.1 excludes a peer that advertised no
                     graceful-restart capability and a peer that is itself restarting, and Ze excludes the same
                     two. Ze does not wait for a peer that a shutdown container keeps down, or for one that a
-                    reload removes. A peer that never comes up cannot extend the wait past this number.";
+                    reload removes. A peer that never comes up cannot extend the wait past this number.
+                    Then Ze finishes its route selection before it advertises, for at most 30 seconds more
+                    than the longest max-delay of all network instances.";
                 ze:help "Seconds to hold the first advertisement. 0 disables it. Unset: 120 after a restart.";
             }
 

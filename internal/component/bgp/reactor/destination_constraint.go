@@ -5,7 +5,9 @@ package reactor
 import (
 	"context"
 	"slices"
+	"time"
 
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/selector"
 )
@@ -115,12 +117,50 @@ func destinationCurrent(peer *Peer, session *Session, sender plugin.Sender) erro
 // settlePriorDestinationWrites waits only for this original peer's earlier
 // forwards, never another peer. It creates no forwarding authority. Bound
 // maintenance then writes synchronously and returns its actual final failure.
+//
+// The withdrawals of a rejecting export policy do not wait here. Their caller joined
+// the writer before (reconcileExportFinalKinds), and what a hold still keeps in the
+// queue cannot bring back a route they take away.
 func (target announceTarget) settlePriorDestinationWrites(ctx context.Context) error {
 	if target.destinationOwner == 0 {
 		return nil
 	}
+	if policyWithdrawalFrom(ctx) {
+		return ctx.Err()
+	}
 	if pool := target.peer.reactor.fwdPool; pool != nil {
 		if err := pool.barrierPeerForKey(ctx, target.peer.fwdKey()); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+// receiptJoinLimit bounds how long a write that names a sent receipt waits for the
+// earlier forwards of a slow peer. It is well below rpc.CancellableRequestTimeout, so
+// that the write itself still has its time.
+const receiptJoinLimit = 5 * time.Second
+
+// settleBeforeBatch waits for the forwards that batch must follow, on a bound request.
+//
+// A batch that names a sent receipt needs no order with them: the final writer compares
+// the receipt under writeMu, so the batch touches only the version that the peer holds,
+// and a later version in the queue is written after it. It lets the writer finish what
+// it can write now, which spares the peer a withdrawal that a replacement follows at
+// once. It never waits for what a hold keeps: a peer can be behind its replay fence for
+// minutes, and bgp-rib does not send again a withdrawal whose call ran out of time.
+func (target announceTarget) settleBeforeBatch(ctx context.Context, batch *bgptypes.NLRIBatch) error {
+	if batch.SentOwnerMessage == 0 {
+		return target.settlePriorDestinationWrites(ctx)
+	}
+	if target.destinationOwner == 0 {
+		return nil
+	}
+	if pool := target.peer.reactor.fwdPool; pool != nil {
+		join, cancel := context.WithTimeout(ctx, receiptJoinLimit)
+		defer cancel()
+		err := pool.settlePeerForKey(join, target.peer.fwdKey())
+		if err != nil && join.Err() == nil {
 			return err
 		}
 	}

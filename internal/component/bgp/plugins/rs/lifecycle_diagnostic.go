@@ -50,7 +50,7 @@ func (rs *routeServer) lifecycleDoctorCheck(name string) ([]rpc.DoctorCheckDiagn
 		scope := fmt.Sprintf("Route-server peer %s owner %d connection %d: ", key.address, key.owner, key.connectionID)
 		if actor.replayFailure != nil {
 			rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: statusError,
-				Message: scope + actor.replayFailure.Error(), Fix: replayFailureFix(key.address, actor.replayFailure)})
+				Message: scope + actor.replayFailure.Error(), Fix: replayFailureFix(rs.networkInstance, key.address, actor.replayFailure)})
 		}
 		if actor.sourceReleaseOwed {
 			rows = append(rows, rpc.DoctorCheckDiagnostic{Code: lifecycleDoctorCode, Severity: statusError,

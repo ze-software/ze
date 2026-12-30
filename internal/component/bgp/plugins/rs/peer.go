@@ -21,20 +21,29 @@ type PeerState struct {
 	// A release revokes authority before its RPC can time out. This is one
 	// current join obligation, not permission to admit another output.
 	sourceReleaseOwed bool
-	// withdrawalMu owns both scalars. A cold query MUST carry processedMsgID
+	// withdrawalMu owns these scalars. A cold query MUST carry processedMsgID
 	// and MUST recheck inventoryRevision before put and output enrollment.
 	inventoryRevision uint64
 	processedMsgID    uint64
-	pendingAdoptions  uint64
-	pendingUpdates    uint64
-	adoptionOpen      bool
-	sourceRetained    bool
-	replayFailure     error
-	departure         *sourceDeparture
-	downPending       bool
-	downGeneration    uint64
-	retainedFamilies  map[family.Family]bool
-	cleanup           []retention.Cleanup
+	// processedReceipt and processedPolicyEpoch are those of the UPDATE that
+	// processedMsgID names, under withdrawalMu too. A removed path is withdrawn
+	// under them, because no inventory row names them once the source withdrew it
+	// (nameRemovedPath). They stay when the lease goes, unlike sourceReceipt.
+	processedReceipt     uint64
+	processedPolicyEpoch uint64
+	pendingAdoptions     uint64
+	pendingUpdates       uint64
+	adoptionOpen         bool
+	sourceRetained       bool
+	replayFailure        error
+	// replayWalk is what a failed replay already sent. Its repeat goes on from there.
+	// It is guarded by mu, and goes when replayFailure does.
+	replayWalk       replayWalk
+	departure        *sourceDeparture
+	downPending      bool
+	downGeneration   uint64
+	retainedFamilies map[family.Family]bool
+	cleanup          []retention.Cleanup
 
 	downApplied bool // Exact physical DOWN was consumed; retained actors own this until release.
 	// SessionGeneration is the published original UP generation, never a physical ID.

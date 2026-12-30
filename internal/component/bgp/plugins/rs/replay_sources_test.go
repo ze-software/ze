@@ -318,8 +318,8 @@ func TestReplayWaitsOnlyForSourcesThatOweAnUpdate(t *testing.T) {
 // VALIDATES: how a replay's wait for its sources ends. Each row scripts what
 // the store answers, and the test reads the pages asked for, End-of-RIB, the
 // recorded failure and the raised event. A store that stays behind is reported
-// and the client is told nothing is complete. A refused question is an optional
-// read that failed. A source that goes down ends its part of the wait.
+// and the client is told nothing is complete. So is it after a refused question,
+// a read that failed. A source that goes down ends its part of the wait.
 // PREVENTS: a wait that gives up without a word, or that never gives up.
 func TestReplaySourceWaitEnds(t *testing.T) {
 	const cut = uint64(80)
@@ -338,6 +338,7 @@ func TestReplaySourceWaitEnds(t *testing.T) {
 		endOfRIB bool
 		failure  string // of the replay
 		raised   bool   // an error event says that the replay failed
+		refused  bool   // it failed because the store refused, not because a source stayed behind
 	}{
 		{name: "nothing sent", bound: 5 * time.Second, answer: behind, page: true, endOfRIB: true},
 		{name: "covered", sent: true, bound: 5 * time.Second, answer: func(*routeServer) (bool, error) { return true, nil }, asked: 1, page: true, endOfRIB: true},
@@ -357,7 +358,7 @@ func TestReplaySourceWaitEnds(t *testing.T) {
 		{name: "source ended, its worker stays behind", sent: true, ended: true, bound: 100 * time.Millisecond, answer: behind, failure: "this plugin has not applied the last UPDATE of 192.0.2.51", raised: true},
 		{name: "question refused", sent: true, bound: 5 * time.Second, answer: func(*routeServer) (bool, error) {
 			return false, errors.New("receive store stopped")
-		}, asked: 1, endOfRIB: true, failure: "receive store stopped"},
+		}, asked: 1, failure: "receive store stopped", raised: true, refused: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			logs := captureRSDoctorLogs(t)
@@ -411,14 +412,27 @@ func TestReplaySourceWaitEnds(t *testing.T) {
 			queue.Flush()
 			raised := false
 			for _, issue := range published.snapshot() {
-				if issue.Code == lifecycleDoctorCode && issue.Subject == client.address.String() {
-					raised = issue.Severity == rpc.ReportError
-					require.Contains(t, issue.Message, test.failure)
-					require.Contains(t, issue.Message, "was sent no stored route")
-					require.Equal(t, resetBoth, issue.Fix)
+				if issue.Code != lifecycleDoctorCode || issue.Subject != client.address.String() {
+					continue
 				}
+				raised = issue.Severity == rpc.ReportError
+				require.Contains(t, issue.Message, test.failure)
+				if test.refused {
+					require.Contains(t, issue.Message, "misses stored routes")
+					require.Equal(t, lifecycleDoctorFix, issue.Fix)
+					continue
+				}
+				require.Contains(t, issue.Message, "was sent no stored route")
+				require.Equal(t, resetBoth, issue.Fix)
 			}
 			require.Equal(t, test.raised, raised, "an error event names the client")
+			if test.refused {
+				rows, err := rs.lifecycleDoctorCheck(lifecycleDoctorName)
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				require.Equal(t, lifecycleDoctorFix, rows[0].Fix)
+				return
+			}
 			if test.raised {
 				require.ErrorIs(t, failure, context.DeadlineExceeded)
 				require.Contains(t, logs.String(), "gave up waiting for its sources")

@@ -1,15 +1,13 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- validation-triggered reflection
 // RFC: standards/rfc/short/rfc8955.md -- Section 6, unicast-triggered revalidation
-// Related: source_policy.go -- each source-policy phase waits for the worker (settleValidation)
+// Detail: validation_lane.go -- the queue of changes and the worker of each client
+// Related: source_policy.go -- each source-policy phase waits for the lanes (settleValidation)
 package rr
 
 import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"slices"
-	"strconv"
-	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
@@ -18,52 +16,41 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// validationQueue is the reflector's revalidation worker state: notifications
-// coalesce by received path in pending while the worker performs RPC, and a
-// settle barrier queued in settles is closed once the batch it joined has
-// been relayed. wake holds at most one signal; done is closed when the worker
-// returns. mu guards pending and settles. Safe for concurrent use.
-type validationQueue struct {
-	failed  error // Current queued obligation, guarded by mu; cleared only by a successful batch.
-	mu      sync.Mutex
-	pending map[ribevents.ValidationRoute]struct{}
-	settles []chan struct{}
-	wake    chan struct{}
-	done    chan struct{}
-}
+// validationRelayTimeout is how long the relay of one change to one client may take,
+// the question to the store included. The engine queues a change for a client behind its
+// replay fence and answers at once. Only an announcement of a source whose session has
+// ended stays with the relay, for the whole of it while the fence is up.
+const validationRelayTimeout = 10 * time.Second
 
-// signal wakes the worker, or leaves the wake already pending to collect
-// what the caller queued.
-func (q *validationQueue) signal() {
-	select {
-	case q.wake <- struct{}{}:
-	default:
-		// A pending wake will collect the queued work as well.
-	}
-}
+// validationJoinMax is how long the settlement before a purge waits for the changes
+// that are queued. With the one relay of each lane that is already with the engine
+// (validationRelayTimeout) it stays below the 29 seconds of a settlement.
+const validationJoinMax = 5 * time.Second
 
 // startValidation MUST be paired with the returned stop function before closing
 // the SDK connection, and MUST be called before events or source-policy phases
 // run (in Stage 2 OnConfigure after Stage 1 succeeds): it publishes the queue
-// settleValidation and validationChanged read. Notifications coalesce by
-// received path while the worker performs RPC.
+// settleValidation and validationChanged read. The lanes of the clients start with
+// the first change (startLanesLocked).
 func (rr *routeReflector) startValidation(parent context.Context) func() {
 	ctx, cancel := context.WithCancel(parent)
 	q := &validationQueue{
-		pending: make(map[ribevents.ValidationRoute]struct{}),
-		wake:    make(chan struct{}, 1),
-		done:    make(chan struct{}),
+		ctx:    ctx,
+		latest: make(map[ribevents.ValidationRoute]uint64),
+		lanes:  make(map[peerIdentity]*validationLane),
 	}
 	rr.validation = q
-	go rr.runValidation(ctx, q)
 	return func() {
+		q.mu.Lock()
+		q.stopped = true
+		q.mu.Unlock()
 		cancel()
-		<-q.done
+		q.workers.Wait()
 	}
 }
 
-// validationChanged queues a bgp-rib/validation-change batch for the worker
-// and returns. It MUST NOT wait for that worker: the worker's RPC may need the
+// validationChanged queues a bgp-rib/validation-change batch for the lane of each
+// client and returns. It MUST NOT wait for a lane: the RPC of a lane may need the
 // receive-store command handler that published the notification.
 func (rr *routeReflector) validationChanged(routes []ribevents.ValidationRoute) {
 	q := rr.validation
@@ -81,179 +68,285 @@ func (rr *routeReflector) validationChanged(routes []ribevents.ValidationRoute) 
 		return
 	}
 	q.mu.Lock()
-	for _, route := range routes {
-		q.pending[route] = struct{}{}
+	defer q.mu.Unlock()
+	rr.startLanesLocked(q)
+	q.addLocked(routes)
+	for _, lane := range q.lanes {
+		lane.retry = true
+		lane.signal()
 	}
-	q.mu.Unlock()
-	q.signal()
 }
 
-// runValidation is the revalidation worker startValidation starts: it relays
-// each coalesced batch, then closes the settle barriers queued with it. It
-// returns when ctx ends, closing q.done.
-func (rr *routeReflector) runValidation(ctx context.Context, q *validationQueue) {
-	defer close(q.done)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-q.wake:
-			q.mu.Lock()
-			routes := make([]ribevents.ValidationRoute, 0, len(q.pending))
-			for route := range q.pending {
-				routes = append(routes, route)
-			}
-			clear(q.pending)
-			settles := q.settles
-			q.settles = nil
-			q.mu.Unlock()
-			failed := rr.unsettledWork()
-			if failed == nil {
-				failed = rr.retryPeerReplays(ctx)
-			}
-			if failed == nil {
-				failed = rr.replayValidation(ctx, routes)
-			}
-			q.mu.Lock()
-			q.failed = failed
-			if failed != nil {
-				for _, route := range routes {
-					q.pending[route] = struct{}{}
-				}
-			}
-			q.mu.Unlock()
-			for _, settle := range settles {
-				close(settle)
+// joinValidation waits until each lane has gone once through what it held at the call.
+// A lane whose last pass failed is passed over, or asked again when retry is set. That
+// leaves out a client whose relay ran out of time: it would only wait again. The answer
+// is false when ctx ended first.
+func (rr *routeReflector) joinValidation(ctx context.Context, retry bool) bool {
+	q := rr.validation
+	// refuse-by-default: guards startValidation -- before it runs no lane exists, so no revalidation can be queued
+	if q == nil {
+		return true
+	}
+	type barrier struct{ passed, ended <-chan struct{} }
+	q.mu.Lock()
+	barriers := make([]barrier, 0, len(q.lanes))
+	for _, lane := range q.lanes {
+		if retry {
+			if !isValidationTimeout(lane.failed) {
+				lane.retry = true
 			}
 		}
+		passed := make(chan struct{})
+		lane.settles = append(lane.settles, passed)
+		lane.signal()
+		barriers = append(barriers, barrier{passed: passed, ended: lane.ended})
 	}
+	q.mu.Unlock()
+	for _, lane := range barriers {
+		select {
+		case <-lane.passed:
+		case <-lane.ended:
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
 }
 
-// settleValidation returns once every revalidation the worker held or was
-// relaying when it was called has been relayed: a ValidationChange the
-// receive store published is queued for the worker, so an event drain does
-// not settle it. It refuses when the worker stopped or ctx ended first. One
-// source-policy phase runs at a time, so at most one barrier waits.
+// settleValidation returns once every revalidation that was queued when it was called
+// has been relayed, for a source-policy phase: a ValidationChange the receive store
+// published is queued for the lanes, so an event drain does not settle it. It asks
+// again for each change that failed, and refuses when one fails still, when the lanes
+// stopped or when ctx ended first.
+//
+// It passes over a client whose relay ran out of time. The changes of that client stay
+// owed. They need no place before the phase: the engine reads the verdict and the
+// policy epoch again when it takes them.
 func (rr *routeReflector) settleValidation(ctx context.Context) error {
 	q := rr.validation
-	// refuse-by-default: guards startValidation -- before it runs no worker exists, so no revalidation can be queued
+	// refuse-by-default: guards startValidation -- before it runs no lane exists, so no revalidation can be queued
 	if q == nil {
 		return nil
 	}
-	settle := make(chan struct{})
-	q.mu.Lock()
-	q.settles = append(q.settles, settle)
-	q.mu.Unlock()
-	q.signal()
-	select {
-	case <-settle:
-		q.mu.Lock()
-		failed := q.failed
-		q.mu.Unlock()
-		if failed != nil {
-			return failed
-		}
-		return rr.unsettledWork()
-	case <-q.done:
-		return errors.New("the revalidation worker stopped before it relayed its queued paths")
-	case <-ctx.Done():
+	if !rr.joinValidation(ctx, true) {
 		return errors.New("its revalidation relays did not reach the engine before the source-policy deadline: " +
 			ctx.Err().Error())
 	}
-}
-
-type validationTargetFailure struct {
-	count   int
-	lastErr error
-}
-
-func (rr *routeReflector) replayValidation(ctx context.Context, routes []ribevents.ValidationRoute) error {
-	var failed error
-	var targetFailures map[string]*validationTargetFailure
-	noteTargetFailure := func(targetAddr string, err error) {
-		if targetFailures == nil {
-			targetFailures = make(map[string]*validationTargetFailure)
-		}
-		rec := targetFailures[targetAddr]
-		if rec == nil {
-			rec = &validationTargetFailure{}
-			targetFailures[targetAddr] = rec
-		}
-		rec.count++
-		rec.lastErr = err
+	if q.ctx.Err() != nil {
+		return errors.New("the revalidation workers stopped before they relayed their queued paths")
 	}
-	for _, key := range routes {
-		if !key.Prefix.IsValid() && !ribevents.IsFlowSpec(key.Family) {
-			continue
-		}
-		source, sourceErr := newPeerIdentity(key.Peer.String(), key.PeerOwner, key.ConnectionID)
-		if sourceErr != nil {
-			return sourceErr
-		}
-		targets := rr.targets(source, key.Family)
-		for _, target := range targets {
-			targetAddr := target.identity.address.String()
-			if key.Prefix.IsValid() {
-				// The store answers the path and this reflector relays it, under
-				// the `send [ update ]` grant the operator gave this reflector
-				// and not the store (ribevents.ReplayPathCommand).
-				callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				_, err := ribevents.RelayReplayPath(callCtx, rr.dispatchCommand, func(ctx context.Context, destination string, routes []rpc.StoredRoute) error {
-					return rr.relayToPeer(ctx, target, destination, routes)
-				},
-					targetAddr, key.Peer.String(), key.Family.String(), key.Prefix.String(),
-					strconv.FormatUint(uint64(key.PathID), 10), key.PeerOwner, key.ConnectionID)
-				cancel()
-				if err != nil {
-					if failed == nil {
-						failed = err
-					}
-					noteTargetFailure(targetAddr, err)
-				}
-				continue
-			}
-			stored := rpc.StoredRoute{SourcePeer: key.Peer.String(), Family: key.Family.String(), PathID: key.PathID,
-				SourceOwner: key.PeerOwner, SourceConnectionID: key.ConnectionID,
-				NLRIHex: hex.EncodeToString([]byte(key.NLRI)), NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true,
-				ValidationChange: true}
-			if path, present := ribevents.LookupFlowSpecPath(key); present {
-				stored.AttrHex = hex.EncodeToString(path.Attributes)
-				stored.MsgID = path.MsgID
-				stored.SourcePolicyEpoch = path.SourcePolicyEpoch
-				stored.SourceReceipt = path.SourceReceipt
-				stored.Withdraw = false
-			}
-			rr.fillValidationReceipt(&stored)
-			callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			err := rr.relayToPeer(callCtx, target, targetAddr, []rpc.StoredRoute{stored})
-			cancel()
-			if err != nil && ctx.Err() == nil {
-				if failed == nil {
-					failed = err
-				}
-				noteTargetFailure(targetAddr, err)
-			}
+	for _, failed := range q.failures() {
+		if !isValidationTimeout(failed) {
+			return failed
 		}
 	}
-	if len(targetFailures) > 0 {
-		failedTargets := make([]string, 0, len(targetFailures))
-		for addr := range targetFailures {
-			failedTargets = append(failedTargets, addr)
-		}
-		slices.Sort(failedTargets)
-		for _, addr := range failedTargets {
-			rec := targetFailures[addr]
-			rr.reportValidationRelayFailed(addr, rec.count, rec.lastErr)
-		}
-	}
-	return failed
+	return rr.unsettledWork()
 }
 
-// replayFlowSpecs owns the peer-up snapshot for these families. RelayStoredRoute
-// preserves source authority and rechecks generation, reflection and export policy.
-// fillValidationReceipt reads only the exact original inventory row. A
-// withdrawal whose receive-store row just disappeared still carries its old
-// receipt and ingress, without borrowing a current source at the same address.
+// retryValidation starts another pass of each lane that still owes a change, and does
+// not wait for it. The settlement of events calls it at its end.
+func (rr *routeReflector) retryValidation() {
+	q := rr.validation
+	if q == nil {
+		return
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, lane := range q.lanes {
+		lane.retry = true
+		lane.signal()
+	}
+}
+
+// retryClientValidation is retryValidation for one client. The end of its replay calls
+// it: the report of that replay lowers the fence that the announcement of an ended
+// source ran out of time behind.
+func (rr *routeReflector) retryClientValidation(client peerIdentity) {
+	q := rr.validation
+	if q == nil {
+		return
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if lane := q.lanes[client]; lane != nil {
+		lane.retry = true
+		lane.signal()
+	}
+}
+
+// validationTimeoutError is a relay that had no answer within validationRelayTimeout:
+// the client or the store is slow, or the relay announces a route of an ended source to
+// a client behind its replay fence. The zero value is invalid.
+type validationTimeoutError struct{ cause error }
+
+func (e *validationTimeoutError) Error() string { return e.cause.Error() }
+func (e *validationTimeoutError) Unwrap() error { return e.cause }
+
+func isValidationTimeout(err error) bool {
+	_, timedOut := errors.AsType[*validationTimeoutError](err)
+	return timedOut
+}
+
+// relayValidationChange relays the current state of the route of key to target, when
+// target is a client that is sent the routes of that source and family.
+func (rr *routeReflector) relayValidationChange(parent context.Context, target peerTarget, key ribevents.ValidationRoute) error {
+	if !key.Prefix.IsValid() {
+		if !ribevents.IsFlowSpec(key.Family) {
+			return nil
+		}
+	}
+	source, err := newPeerIdentity(key.Peer.String(), key.PeerOwner, key.ConnectionID)
+	if err != nil {
+		return err
+	}
+	if !rr.targetTakes(target, source, key.Family) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(parent, validationRelayTimeout)
+	defer cancel()
+	removed, err := rr.relayValidationState(ctx, target, key)
+	if err != nil && removed && ctx.Err() == nil {
+		// The session of the source can end while the engine takes the withdrawal,
+		// which it then refuses. It takes the second one for an ended source.
+		removed, err = rr.relayValidationState(ctx, target, key)
+	}
+	if err == nil {
+		return nil
+	}
+	if removed && ribevents.SupersededPolicy(err) {
+		// The engine took the routes of the earlier import policy from the client when
+		// it replaced that policy. Trying again would be refused until the source sends
+		// its next UPDATE, and would hold up each later policy change until then.
+		logger().Warn("bgp-rr: removed path not withdrawn again: the import policy of its source changed",
+			"code", codeDoctorBGPValidationRelayFailed, "source", key.Peer, "target", target.identity.address,
+			"family", key.Family, "fix", replayDoctorFix, "error", err)
+		return nil
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return &validationTimeoutError{cause: err}
+	}
+	return err
+}
+
+// relayValidationState relays the state of the route of key. removed says that it was a
+// withdrawal, because the store or the RIB holds the route no more.
+func (rr *routeReflector) relayValidationState(ctx context.Context, target peerTarget, key ribevents.ValidationRoute) (removed bool, err error) {
+	if key.Prefix.IsValid() {
+		return rr.relayValidationPath(ctx, target, key)
+	}
+	return rr.relayValidationRule(ctx, target, key)
+}
+
+// relayValidationPath relays a unicast or multicast route. The store answers the path
+// and this reflector relays it, under the `send [ update ]` grant the operator gave
+// this reflector and not the store (ribevents.ReplayPathCommand).
+func (rr *routeReflector) relayValidationPath(ctx context.Context, target peerTarget, key ribevents.ValidationRoute) (removed bool, err error) {
+	_, err = ribevents.RelayReplayPath(ctx, rr.dispatchCommand, func(ctx context.Context, destination string, routes []rpc.StoredRoute) error {
+		for i := range routes {
+			if routes[i].Withdraw {
+				removed = true
+				rr.nameRemovedPath(&routes[i])
+			}
+		}
+		_, relayErr := rr.relayToPeer(ctx, target, destination, routes)
+		return relayErr
+	},
+		target.identity.address.String(), key.Peer.String(), key.Family.String(), key.Prefix.String(),
+		textbuf.StringUint(uint64(key.PathID)), key.PeerOwner, key.ConnectionID)
+	return removed, err
+}
+
+// relayValidationRule relays a FlowSpec rule as the selecting RIB holds it, or its
+// withdrawal when the RIB holds none.
+func (rr *routeReflector) relayValidationRule(ctx context.Context, target peerTarget, key ribevents.ValidationRoute) (removed bool, err error) {
+	stored := rpc.StoredRoute{SourcePeer: key.Peer.String(), Family: key.Family.String(), PathID: key.PathID,
+		SourceOwner: key.PeerOwner, SourceConnectionID: key.ConnectionID,
+		NLRIHex: hex.EncodeToString([]byte(key.NLRI)), NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true,
+		ValidationChange: true}
+	if path, present := ribevents.LookupFlowSpecPath(key); present {
+		stored.AttrHex = hex.EncodeToString(path.Attributes)
+		stored.MsgID = path.MsgID
+		stored.SourcePolicyEpoch = path.SourcePolicyEpoch
+		stored.SourceReceipt = path.SourceReceipt
+		stored.Withdraw = false
+	}
+	if stored.Withdraw {
+		rr.nameRemovedPath(&stored)
+	} else {
+		rr.fillValidationReceipt(&stored)
+	}
+	_, err = rr.relayToPeer(ctx, target, target.identity.address.String(), []rpc.StoredRoute{stored})
+	return stored.Withdraw, err
+}
+
+// nameRemovedPath names the session whose path the store or the RIB holds no more. It
+// answers no receipt for a path it dropped, and the engine withdraws nothing without
+// one. This reflector knows the receipt from the last UPDATE of that session that it
+// applied, also when that UPDATE took the path out of the inventory.
+//
+// MsgID bounds the withdrawal: it covers the versions of the path up to that message.
+// Without a row in the inventory that is the last UPDATE applied, because the source
+// offers no version up to it. A row can be newer than the answer, so the withdrawal
+// covers only what came before it.
+//
+// It leaves the route without a receipt, and the reflector then sends nothing, in two
+// cases. The departure of an ended source, or its retention, owns a row that is still in
+// the inventory. And the engine itself takes back the routes of an import policy that
+// was replaced.
+func (rr *routeReflector) nameRemovedPath(route *rpc.StoredRoute) {
+	if route.MsgID != 0 {
+		return // The store named the version itself.
+	}
+	source, err := newPeerIdentity(route.SourcePeer, route.SourceOwner, route.SourceConnectionID)
+	if err != nil {
+		return // relayToPeer refuses the same identity, with this error.
+	}
+	rr.withdrawalMu.Lock()
+	defer rr.withdrawalMu.Unlock()
+	rr.mu.RLock()
+	state := rr.peers[source]
+	live := state != nil && state.Up
+	rr.mu.RUnlock()
+	if state == nil {
+		return
+	}
+	if state.processedReceipt == 0 {
+		return
+	}
+	if excluded, _ := rr.rrSourcePolicyStateLocked(source, state.processedPolicyEpoch); excluded {
+		return
+	}
+	last := state.processedMsgID
+	if info, held := rr.lookupNativeLocked(route.SourcePeer, route.SourceOwner, route.SourceConnectionID, route.Family, route.PathID, route.NLRIHex, false); held {
+		if !live {
+			return
+		}
+		last = max(info.MsgID, 1) - 1
+	}
+	route.SourceReceipt = state.processedReceipt
+	route.SourcePolicyEpoch = state.processedPolicyEpoch
+	route.MsgID = last
+}
+
+// removesPath reports whether route is the withdrawal of a removed path that names its
+// session (nameRemovedPath). It needs no row of the inventory, where the UPDATE that
+// withdrew the path removed it. The engine judges it again: a path that the source
+// offers once more is not withdrawn.
+func removesPath(route *rpc.StoredRoute) bool {
+	if !route.Withdraw {
+		return false
+	}
+	if !route.ValidationChange {
+		return false
+	}
+	if route.SourceReceipt == 0 {
+		return false
+	}
+	return route.MsgID != 0
+}
+
+// fillValidationReceipt reads only the exact original inventory row, without
+// borrowing a current source at the same address.
 func (rr *routeReflector) fillValidationReceipt(route *rpc.StoredRoute) {
 	if route.SourceReceipt != 0 {
 		return
@@ -269,9 +362,16 @@ func (rr *routeReflector) fillValidationReceipt(route *rpc.StoredRoute) {
 	route.SourcePolicyEpoch = info.SourcePolicyEpoch
 }
 
-func (rr *routeReflector) replayFlowSpecs(parent context.Context, captured peerTarget) (int, error) {
+// replayFlowSpecs owns the peer-up snapshot for these families. RelayStoredRoute
+// preserves source authority and rechecks generation, reflection and export policy.
+//
+// timer is the budget of the replay, or nil after a failed read. A written rule
+// starts it again and is noted in sent, so a repeat leaves out the version that the
+// client already has. The engine would count it as progress again, and the replay
+// fence of the client would never fall. A rule with no message ID has no version to
+// compare and is always sent.
+func (rr *routeReflector) replayFlowSpecs(parent context.Context, timer *ribevents.ReplayTimer, captured peerTarget, sent map[ribevents.ValidationRoute]replayedRule) (int, error) {
 	destination := captured.identity.address.String()
-	// Keep mandatory replay independent of an expired optional-store request.
 	ctx, cancel := context.WithTimeout(parent, updateRouteTimeout)
 	defer cancel()
 	replayed := 0
@@ -297,12 +397,25 @@ func (rr *routeReflector) replayFlowSpecs(parent context.Context, captured peerT
 		if !present {
 			continue
 		}
+		version := replayedRule{msgID: path.MsgID, policyEpoch: path.SourcePolicyEpoch}
+		if version.msgID != 0 {
+			if sent[key] == version {
+				continue
+			}
+		}
 		stored := rpc.StoredRoute{SourcePeer: key.Peer.String(), SourceNetworkInstance: rr.networkInstance, Family: key.Family.String(),
 			PathID: key.PathID, MsgID: path.MsgID, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 			SourcePolicyEpoch: path.SourcePolicyEpoch, SourceOwner: key.PeerOwner, SourceConnectionID: key.ConnectionID, SourceReceipt: path.SourceReceipt,
 			NLRIHex: hex.EncodeToString([]byte(key.NLRI)), AttrHex: hex.EncodeToString(path.Attributes),
 			InitialUpdate: true} // peer-up replay: passes the destination's replay fence
-		if err := rr.relayToPeer(ctx, captured, destination, []rpc.StoredRoute{stored}); err != nil {
+		bounded, cancelRelay := timer.Bound(ctx)
+		written, err := rr.relayToPeer(bounded, captured, destination, []rpc.StoredRoute{stored})
+		cancelRelay()
+		if written {
+			timer.Written()
+			sent[key] = version
+		}
+		if err != nil {
 			return replayed, err
 		}
 		replayed++

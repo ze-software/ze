@@ -69,10 +69,15 @@ func (c *FakeClock) Set(t time.Time) {
 // callback, which may take other locks or schedule new timers. Moving backward
 // (target <= now) fires nothing.
 func (c *FakeClock) advanceTo(target time.Time) {
+	// Decided once: the first of two timers due at target moves now to target, and the
+	// second one is still due.
+	c.mu.Lock()
+	forward := target.After(c.now)
+	c.mu.Unlock()
 	for {
 		c.mu.Lock()
 		var earliest *fakeTimer
-		if target.After(c.now) {
+		if forward {
 			for _, t := range c.timers {
 				if t.stopped || t.fired || t.deadline.After(target) {
 					continue

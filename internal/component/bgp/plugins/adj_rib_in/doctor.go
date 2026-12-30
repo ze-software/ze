@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/doctorcode"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -111,19 +112,6 @@ type replayFailureSample struct {
 type sessionReadySample struct {
 	peer   receivedPeer
 	record sessionReadyFailure
-}
-
-// fixResetBGPPeerInInstance returns the exact reset command for peer of network
-// instance inst, "" for the default, alone on one line. Only a new session starts
-// another replay and another session-ready report, and subcode 4 is the Cease
-// subcode Administrative Reset (RFC 4486).
-func fixResetBGPPeerInInstance(inst, peer string) string {
-	var tb textbuf.Buffer
-	tb.Str("ze request ")
-	if inst != "" {
-		tb.Str("network instance ").Str(inst).Byte(' ')
-	}
-	return tb.Str("peer ").Str(peer).Str(" teardown 4").String()
 }
 
 func (r *AdjRIBInManager) instanceLabelPrefix() string {
@@ -475,7 +463,7 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPPeerUpReplayIncomplete,
 			Severity: doctorSeverityWarning,
 			Message:  tb.String(),
-			Fix:      fixResetBGPPeerInInstance(r.networkInstance, peer),
+			Fix:      bgp.ResetPeerCommand(r.networkInstance, peer),
 		})
 	}
 
@@ -494,7 +482,7 @@ func (r *AdjRIBInManager) runtimeDoctorCheck() []rpc.DoctorCheckDiagnostic {
 			Code:     codeDoctorBGPSessionReadyFailed,
 			Severity: doctorSeverityWarning,
 			Message:  tb.String(),
-			Fix:      fixResetBGPPeerInInstance(r.networkInstance, peer),
+			Fix:      bgp.ResetPeerCommand(r.networkInstance, peer),
 		})
 	}
 

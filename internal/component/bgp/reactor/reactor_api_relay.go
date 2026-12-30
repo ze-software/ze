@@ -292,6 +292,15 @@ func (replay *relayReplay) relayKind(route *rpc.StoredRoute) fwdRelayKind {
 	return fwdRelayStored
 }
 
+// relayAnswered reports whether err settles the relayed routes: the writer took
+// them, or Ze decided against them. Every other error is a failed attempt.
+func relayAnswered(err error) bool {
+	if err == nil {
+		return true
+	}
+	return errors.Is(err, errAllDestinationsSuppressed) || errors.Is(err, errForwardWithdrawn)
+}
+
 // relayRoutesToPeers relays routes to matchingPeers, which the caller resolved
 // and checked against sender's send permission. destination names them in the
 // log lines only: an address, or the selector a replay request carried. With a
@@ -493,6 +502,11 @@ func (a *reactorAPIAdapter) relayRoutesToPeersInInstance(ctx context.Context, in
 			}
 			return a.forwardUpdateCore(update, updateID, targets, src.info)
 		}()
+		if relayAnswered(fwdErr) {
+			for _, peer := range targets {
+				peer.noteRelayed(sender, routes[i:i+consumed])
+			}
+		}
 
 		// A route the destination's egress policy suppressed is NOT a failure:
 		// RFC 7947 community policy, RFC 4456 reflection rules and the RFC 9234

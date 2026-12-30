@@ -188,8 +188,13 @@ When receive validation is enabled, pending and rejected paths are withheld on b
 The route reflector also reconciles retained unicast paths on validation
 changes. It coalesces notifications before requesting replay, so a receive-store
 callback never waits for an RPC into that same store. Replayed routes pass the
-reactor's ordinary reflection rules and egress policy.
-<!-- source: internal/component/bgp/plugins/rr/validation.go -- startValidation, replayValidation -->
+reactor's ordinary reflection rules and egress policy. A route that becomes invalid is
+withdrawn from each client that was sent it. Each client gets its changes
+independently, so a client that is slow, or still replays, delays no other. The
+reflector tries a change that failed again after a pause of 1 to 30 seconds, until the
+client has it or its session ends.
+<!-- source: internal/component/bgp/plugins/rr/validation.go -- validationChanged, relayValidationChange -->
+<!-- source: internal/component/bgp/plugins/rr/validation_lane.go -- runValidationLane -->
 
 For IPv4 and IPv6 unicast from a source that negotiated ADD-PATH, the route
 server and reflector track each path by prefix and Path Identifier, so a
@@ -367,12 +372,18 @@ authorization, reflection and export policy.
 <!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- replayForPeer -->
 
 The role process admits a peer-up replay before starting its lifecycle
-goroutine. Its replay join covers stored-route reads, relays, the FlowSpec
+goroutine. The lifecycle covers stored-route reads, relays, the FlowSpec
 phase and the final readiness report. A reconnect can replace the
-peer's current replay gate without removing the older active lifecycle from
-that join. Settlement captures only active lifecycles; completed replays leave
-no history. Stopping the role seals admission, cancels those lifecycles and
-joins them before closing the engine connection.
+peer's current replay gate, and the older lifecycle stays registered until it
+ends; completed replays leave no history. Stopping the role seals admission,
+cancels those lifecycles and joins them before closing the engine connection.
+
+Before stale routes are removed, the reflector waits for the routes it already
+handed to the engine, not for the replays that still run. A replay that goes on
+afterwards leaves the removed routes out. So a client whose replay is slow does not
+keep the stale routes at the other clients.
+<!-- source: internal/component/bgp/plugins/rr/source_cleanup.go -- settleEvents -->
+<!-- source: internal/component/bgp/plugins/rr/stored_admission.go -- enrollStoredRoutes -->
 <!-- source: internal/component/bgp/plugins/rs/replay_lifecycle.go -- replayLifetimes -->
 <!-- source: internal/component/bgp/plugins/rr/replay_lifecycle.go -- replayLifetimes -->
 
@@ -415,16 +426,23 @@ or a replacement session cannot satisfy it. If a configured store still
 owes this progress, the replay keeps its readiness report pending.
 <!-- source: internal/component/bgp/plugins/rr/replay_sources.go -- captureReplaySources, waitReplaySources -->
 
-The reflector completes its readiness report when an optional receive-store
-page read fails, after successfully completing the independent mandatory
-FlowSpec replay and its required output. Earlier successful pages have already
-joined their output. A current-eligibility admission failure instead leaves
-replay owed on the original destination actor; a later finite settlement
-rereads current state without requiring a process restart. A required relay,
-End-of-RIB or readiness failure withholds completion and keeps its original
-output obligation named. The reactor rejects a late token from an old Session,
+The reflector completes its readiness report when no receive store runs, after
+the independent mandatory FlowSpec replay and its required output. When a read of
+a running store fails, the client gets its FlowSpec rules, but no End-of-RIB from the
+reflector and no readiness report, because it misses stored routes. Earlier successful
+pages have already joined their output. After a page that could not be read, only a new
+session of the client starts another replay. After a failed eligibility question the
+replay stays owed to that client. So does a replay that met a source whose import policy
+was being changed for as long as the replay could wait. The next received UPDATE, the end
+of the next settlement, or a timer of 1 to 30 seconds starts it again, in the background
+and without a process restart. It goes on after the last page that was sent. A failed End-of-RIB request or readiness
+report leaves the replay owed in the same way, and its repeat does both steps again.
+A route relay whose outcome is unknown withholds completion too. Until it is settled,
+the reflector starts no repeat and stale routes are not removed, and `ze show doctor`
+names it. The reactor rejects a late token from an old Session,
 so an old lifecycle cannot release a replacement Session's queued live work.
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- replayForPeer, signalSessionReady -->
+<!-- source: internal/component/bgp/plugins/rr/replay_retry.go -- startOwedReplays -->
 <!-- source: internal/component/bgp/reactor/peer.go -- creditAPIReadyContext -->
 
 If no other plugin owns replay for a particular peer, `bgp-adj-rib-in` obtains
@@ -472,14 +490,18 @@ It sends nothing to a client in any phase:
 | Finalize | Drops the denied routes from its withdrawal map, so a later session down does not withdraw them again |
 
 Settling means each phase answers only once no departure recovery of the
-source is queued or running, no received UPDATE is still being reflected, and
-every revalidation relay `bgp-adj-rib-in` queued for `bgp-rr` when it changed
-the paths' eligibility has reached the engine. A phase whose work does not
+source is queued or running, no received UPDATE of the source is still being
+reflected, no page of stored routes that holds one of its routes is with the
+engine, and every revalidation relay `bgp-adj-rib-in` queued for `bgp-rr` when it changed
+the paths' eligibility has reached the engine. A client that takes no relay for 10
+seconds is passed over, and gets its changes later. A phase whose work does not
 finish before the transaction's deadline fails, naming the peer, and the
 transaction rolls back. A prepare that expires keeps the work-specific cause
 in its error and pins no routes. `ze show doctor` reports the reflector's
-current unresolved work.
+current unresolved work. Routes of another neighbor that wait for a client whose
+first table still loads do not hold up the commit.
 <!-- source: internal/component/bgp/plugins/rr/source_policy.go -- prepareSourcePolicy, applySourcePolicy, abortSourcePolicy, finalizeSourcePolicy, settleSource -->
+<!-- test: internal/component/bgp/plugins/rr/replay_owed_test.go TestDepartureWaitsForTheOutputOfItsSource -->
 <!-- source: internal/component/bgp/plugins/rr/departure_wait.go -- awaitDepartures -->
 <!-- source: internal/component/bgp/plugins/rr/forward_gate.go -- forwardGate -->
 <!-- source: internal/component/bgp/plugins/rr/validation.go -- settleValidation -->

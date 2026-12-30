@@ -9,6 +9,8 @@ import (
 	"cmp"
 	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"hash/fnv"
 	"slices"
 	"sort"
@@ -21,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -168,7 +171,7 @@ func (r *RIBManager) refreshFamiliesLocked(target replayDestination, filterFam f
 // CONTRACT: returns nil when there is nothing to replay, which is the normal
 // state of a fresh peer. Callers MUST NOT read nil-ness as "this peer did not
 // come up" or "do not replay" -- an empty result is a legitimate answer and
-// still requires replayRoutesWithCursor to run, because that is what emits the
+// still requires runPeerUpReplay to run, because that is what emits the
 // "plugin session ready" report that lowers the peer's replay fence: without
 // it, the live forwards parked behind the fence stay parked for the session.
 // Test the emptiness you
@@ -468,19 +471,18 @@ func (r *RIBManager) signalReplayReadyContext(parent context.Context, peerAddr s
 	r.clearSessionReadyFailure(peerAddr)
 }
 
-// replayRoutesWithCursor replays routes using cursor mode for efficiency.
-func (r *RIBManager) replayRoutesWithCursor(peerAddr string, groups []replayGroup, initialReplay uint64) {
-	r.replayRoutesWithCursorContext(context.Background(), peerAddr, groups, initialReplay)
-}
-
-// replayRoutesWithCursorContext replays routes under ctx so peer disconnects
-// and RIB shutdown cancel in-flight replay RPCs promptly.
-func (r *RIBManager) replayRoutesWithCursorContext(ctx context.Context, peerAddr string, groups []replayGroup, initialReplay uint64) {
+// replayGroupsContext replays groups under ctx and answers whether the caller may
+// report the session: the engine sent or refused each group. It answers false when
+// the session or the plugin ended, and when a request got no answer in time. In the
+// last case the other groups went out, and it raised the error of the failed replay.
+//
+// The caller MUST NOT report the session on false: the peer's End-of-RIB would then
+// say that an update is complete which is not.
+//
+// RFC 4724 Section 4: "once it completes the initial routing update"
+func (r *RIBManager) replayGroupsContext(ctx context.Context, peerAddr string, groups []replayGroup, initialReplay uint64) bool {
 	if len(groups) == 0 {
-		if ctx.Err() == nil {
-			r.signalReplayReadyContext(ctx, peerAddr, initialReplay)
-		}
-		return
+		return ctx.Err() == nil
 	}
 
 	// Clear any cursor state left over from a prior replay that aborted before
@@ -493,12 +495,15 @@ func (r *RIBManager) replayRoutesWithCursorContext(ctx context.Context, peerAddr
 	sortGroupsForMinimalDeltas(groups)
 
 	var prev *Route
+	total, unanswered := 0, 0 // routes
+	var lost error            // of the first request that got no answer
 groups:
 	for i := range groups {
 		if ctx.Err() != nil {
-			return
+			return false
 		}
 		g := &groups[i]
+		total += len(g.Prefixes)
 		cmds := formatCursorCommands(g, prev)
 		// A peer-up replay re-advertises Adj-RIB-Out through export policy as
 		// a refresh does, so it carries the same export input.
@@ -518,16 +523,31 @@ groups:
 		}
 		for _, cmd := range cmds {
 			if ctx.Err() != nil {
-				return
+				return false
 			}
-			if err := r.updateRouteWithProvenanceContext(ctx, peerAddr, cmd, meta, g.SourcePolicyEpoch); err != nil {
+			err := r.offerInitialReplay(ctx, rpc.UpdateRouteInput{
+				PeerSelector: peerAddr, Command: cmd, Meta: meta, SourcePolicyEpoch: g.SourcePolicyEpoch,
+			})
+			if err != nil {
 				if ctx.Err() != nil {
-					return
+					return false
+				}
+				if isReplaySessionEnded(err) {
+					return false // The next session has a replay and a report of its own.
+				}
+				if errors.Is(err, errReplayAnswerLost) {
+					// The rest of the group is not offered: it is written against
+					// a cursor that the engine may not have. The whole group
+					// counts, an earlier command of it that was answered included.
+					unanswered += len(g.Prefixes)
+					if lost == nil {
+						lost = err
+					}
 				}
 				r.updateRouteContext(ctx, peerAddr)
-				// Rejected history is not delivered, but it must not strand
-				// the live-forward fence. Try the remaining independent groups
-				// with full attributes, then report this captured session done.
+				// A refused group is decided against, and it must not strand the
+				// live-forward fence. Try the remaining independent groups with
+				// full attributes after either failure.
 				prev = nil
 				continue groups
 			}
@@ -538,16 +558,76 @@ groups:
 	}
 
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	r.updateRouteContext(ctx, peerAddr)
-	r.signalReplayReadyContext(ctx, peerAddr, initialReplay)
+	if ctx.Err() != nil {
+		return false
+	}
+	if lost != nil {
+		r.reportReplayUnanswered(peerAddr, unanswered, total, lost)
+		return false
+	}
+	return true
+}
+
+// offerInitialReplay sends one request of a peer-up replay. It reports a refusal
+// of the engine here. It reports neither an answer that did not come in time, which
+// is errReplayAnswerLost and which its caller counts, nor the end of the session.
+func (r *RIBManager) offerInitialReplay(ctx context.Context, input rpc.UpdateRouteInput) error {
+	work, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	output, err := r.updateRouteRequestResult(work, input)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return err
+	}
+	if isReplaySessionEnded(err) {
+		return err
+	}
+	// An answer that comes after the time of the request counts as none.
+	late := errors.Is(err, context.DeadlineExceeded)
+	if !late {
+		late = isReplayAnswerLost(work, output, err)
+	}
+	if late {
+		return fmt.Errorf("%w: %w", errReplayAnswerLost, err)
+	}
+	r.reportForwardRefused(forwardOpUpdateRoute, input.PeerSelector, "", err)
+	return err
+}
+
+// replayFenceEffect says what a session that bgp-rib does not report holds back.
+const replayFenceEffect = "an End-of-RIB and later changes that are still held for it leave when the replay fence falls"
+
+// reportReplayUnanswered logs and raises the error of a peer-up replay in which the
+// engine gave no answer in time for unanswered of its total routes. bgp-rib does not
+// repeat that replay, so the fix is a new session of the peer.
+func (r *RIBManager) reportReplayUnanswered(peerAddr string, unanswered, total int, cause error) {
+	fix := bgp.ResetPeerCommand(r.networkInstance, peerAddr)
+	var msgBuf textbuf.Buffer
+	msg := msgBuf.Str("bgp-rib: peer-up replay for peer ").Str(bgp.PeerInInstance(r.networkInstance, peerAddr)).
+		Str(" failed (the BGP engine gave no answer within 10 seconds for ").Int(int64(unanswered)).
+		Str(" of ").Int(int64(total)).
+		Str(" routes); the peer may be missing these routes; ").Str(replayFenceEffect).String()
+	reportErr := raiseTransientIssue(r.issues, codeDoctorBGPForwardRefused, peerAddr, msg, fix)
+	logger().Warn(msg,
+		"code", codeDoctorBGPForwardRefused,
+		"network-instance", r.networkInstance,
+		"peer", peerAddr,
+		"unanswered", unanswered,
+		"routes", total,
+		"error", cause,
+		"fix", fix,
+		issuequeue.Outcome(reportErr))
 }
 
 // resendGroupsWithCursor replays routes using cursor mode for manual resend.
-// Unlike replayRoutesWithCursor, it does not send "plugin session ready".
+// Unlike runPeerUpReplay, it does not send "plugin session ready".
 // Both replay paths build stale and replay metadata with replayRequestMeta:
-// replayRoutesWithCursor sends through updateRouteWithProvenanceContext and
+// replayGroupsContext sends through offerInitialReplay and
 // resendGroupsWithCursor sends through offerReplay.
 //
 // Every command carries meta["replay"], and it is what keeps this rail reaching
@@ -561,7 +641,7 @@ groups:
 // the stored source peer and stale level instead of claiming a new local route.
 //
 // resent counts the routes of every group the engine accepted whole. A group
-// with a refused command is abandoned as replayRoutesWithCursor abandons one:
+// with a refused command is abandoned as replayGroupsContext abandons one:
 // the cursor is reset so the next group carries full attributes rather than a
 // delta against a state the engine never took, and the group's routes count
 // in refused, including any an earlier command of that group delivered. A group
@@ -580,7 +660,7 @@ func (r *RIBManager) resendGroupsWithCursor(target replayDestination, groups []r
 	peerAddr := target.peer.String()
 
 	// Reset stale cursor state from a prior aborted replay before the first
-	// group merges against it (see replayRoutesWithCursor). (I4)
+	// group merges against it (see replayGroupsContext). (I4)
 	r.updateRoute(peerAddr)
 
 	sortGroupsForMinimalDeltas(groups)

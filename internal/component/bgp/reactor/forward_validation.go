@@ -18,24 +18,38 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// forwardUpdateCore serializes selection and dispatch for one source. A validation
-// replay queued after a change therefore follows any forward that read the old
-// verdict. Both calls use the destination FIFO, including the reactor fast path
-// whenever receive validation is enabled.
-func (a *reactorAPIAdapter) forwardUpdateCore(update *ReceivedUpdate, updateID uint64, matchingPeers []*Peer, srcInfo forwardSourceInfo) error {
+// forwardUpdateCore judges an UPDATE and gives it its place in the queue of each
+// destination under one hold of the dispatch lock. A validation relay that starts
+// after a change therefore follows any forward that read the old verdict. An
+// unbound forward is queued while it is staged, a bound one by admit. Both use the
+// destination FIFO, and so does the reactor fast path whenever receive validation
+// is enabled.
+//
+// The writes of a bound forward are joined after the unlock, because a client that
+// does not read would otherwise hold the forwards of every source. A live change for
+// a client behind its ordering hold is queued and not joined (handOver). The join runs
+// on every exit, a panic included: the caller releases the stage and the cached
+// UPDATE next, and an admitted worker still reads both.
+func (a *reactorAPIAdapter) forwardUpdateCore(update *ReceivedUpdate, updateID uint64, matchingPeers []*Peer, srcInfo forwardSourceInfo) (failure error) {
 	var result forwardResult
 	defer func() { result.settle() }()
-	a.r.aigp.dispatch.Lock()
-
-	result = func() forwardResult {
-		defer a.r.aigp.dispatch.Unlock()
-		return a.forwardUpdateValidated(update, updateID, matchingPeers, srcInfo)
-	}()
-	if srcInfo.bound != nil {
-		if err := srcInfo.bound.flush(); err != nil {
-			return err
-		}
+	stage := srcInfo.bound
+	if stage != nil {
+		stage.updates, stage.updateID = a.r.recentUpdates, updateID
+		defer func() {
+			if err := stage.join(); err != nil {
+				failure = err
+			}
+		}()
 	}
+	a.r.aigp.dispatch.Lock()
+	func() {
+		defer a.r.aigp.dispatch.Unlock()
+		result = a.forwardUpdateValidated(update, updateID, matchingPeers, srcInfo)
+		if stage != nil {
+			stage.admit()
+		}
+	}()
 	return result.outcome()
 }
 
@@ -184,6 +198,15 @@ func forwardValidationWire(update *ReceivedUpdate) (*wireu.WireUpdate, *wireu.Wi
 			return nil, nil, nil, err
 		}
 	}
+	if selection.removalLeft {
+		if !sourceReceipts.noteRemovalLeft(update.SourceReceipt) {
+			// The session of the source has ended. The caller then takes the routes of
+			// this UPDATE from the clients itself (withdrawAfterSourceEnd).
+			if peer := update.receivedPeer; peer != nil && !forwardSourceCurrent(peer, update.receivedGeneration) {
+				return nil, nil, nil, errForwardNoSource
+			}
+		}
+	}
 	if !selection.changed {
 		return wu, nil, nil, nil
 	}
@@ -232,6 +255,9 @@ type validationSelection struct {
 	// and false for the live forward of a received UPDATE. Only a replay
 	// carries FlowSpec rules (flowSpecSection).
 	replay bool
+	// removalLeft says that this live forward leaves a withdrawal to the relay of the
+	// receive store or the RIB (sourceReceiptStore.noteRemovalLeft).
+	removalLeft bool
 	// refused holds the announced FlowSpec rules whose redirect-to-IP action
 	// the RIB refused, framed as received, in a region of scratch.
 	refused []byte
@@ -302,6 +328,9 @@ func (s *validationSelection) section(data []byte, fam family.Family, announce b
 		}
 	}
 	s.changed = batch.flush() || s.changed
+	if !announce && !s.replay && batch.front < len(data) {
+		s.removalLeft = true
+	}
 	return buf[:batch.front], buf[batch.back:], nil
 }
 
@@ -416,6 +445,9 @@ func (s *validationSelection) flowSpecSection(data []byte, fam family.Family, an
 	if !s.replay {
 		if len(data) > 0 {
 			s.changed = true
+			if !announce {
+				s.removalLeft = true
+			}
 		}
 		return nil, nil, nil
 	}

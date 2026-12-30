@@ -672,7 +672,8 @@ type UpdateDelayStatus struct {
 	// Released means the daemon has not started its peers yet.
 	Released bool `json:"released"`
 	// Reason names the condition that ended the hold: converged,
-	// establish-wait, max-delay, or not-released while it still runs.
+	// establish-wait, max-delay, selection-not-reported when nobody said in time
+	// that the routes are selected, or not-released while it still runs.
 	Reason string `json:"reason"`
 	// ExpectedPeers is how many peers the hold waits for, PeersHeld how many
 	// are held right now, and PeersConverged how many expected peers have

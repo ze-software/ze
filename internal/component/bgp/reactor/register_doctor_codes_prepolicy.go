@@ -20,8 +20,9 @@ const (
 	codeDoctorBGPExportInputUnusable = "doctor-bgp-export-input-unusable"
 
 	// fixExportInputUnusable resets the session, so the peer is sent every
-	// route again with its export input recorded anew. Each raise names the
-	// peer in its subject.
+	// route again with its export input recorded anew. It is the form for a raise
+	// that knows no peer, or names it in its subject alone. The report of a sent
+	// UPDATE gives the whole command (reportSentInputUnrecorded).
 	fixExportInputUnusable = "ze request peer <address> teardown 4"
 
 	// exportInputSubjectReplay is the report subject of a problem met while a

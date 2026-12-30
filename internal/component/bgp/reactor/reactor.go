@@ -1776,6 +1776,8 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 	// Before the peers start, so no notice about a waiting peer is missed.
 	r.subscribePeerReadiness()
 	r.subscribeLocatorOrigins()
+	// Before the peers start, so no report of a selection is missed.
+	r.subscribeSelectionComplete()
 	// The neighbor table watch needs no event bus and no interface config:
 	// RFC 2545 Section 3's third-party Link-Local must follow the table in a
 	// BGP-only config, where no interface monitor runs.

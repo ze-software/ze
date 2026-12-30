@@ -49,7 +49,7 @@ func (txn *sourcePolicyTxn) ledgerOf() *sourcepolicy.Ledger {
 // inventory; it holds no attributes and runs no election, and it writes
 // nothing downstream for a phase. A phase settles that work before it
 // answers (settleSource): every departure queued for the source, every
-// UPDATE being reflected, and every revalidation relay the receive store
+// UPDATE of the source being reflected, and every revalidation relay the receive store
 // (bgp-adj-rib-in) queued when the same phase changed the path's eligibility
 // there. Withdrawing a reflected copy at each client, electing what replaces
 // it, and the restamped re-announcement an abort makes belong to bgp-rib,
@@ -358,19 +358,26 @@ func (rr *routeReflector) dropDeniedLocked(source string, actor peerIdentity, bo
 	}
 }
 
-// settleSource returns once no departure of source is queued or running, no
-// UPDATE is being reflected, and every revalidation the validation worker held
-// when it was called has been relayed. It refuses, naming the source and the
-// work, when ctx ends first. MUST NOT be called with withdrawalMu or mu held:
-// the work it waits for takes both.
+// settleSource returns once no departure of source is queued or running, every output
+// handed to the engine before the call that can carry a route of source is done, and every
+// revalidation that was queued when it was called has been relayed, but for a client whose
+// relay ran out of time (settleValidation). It refuses, naming the source and the work, when
+// ctx ends first. MUST NOT be called with withdrawalMu or mu held: the work it waits for
+// takes both.
+//
+// The output of another source holds no route that the phase decides, and can wait for the
+// replay fence of a client for longer than the phase has.
+//
+// It joins no replay, which can run for minutes. The engine advances the policy
+// epoch of the source and settles the destination writers before it asks for apply,
+// and it refuses each announcement that names an older epoch, when it takes the page
+// and again at the writer (sourcePolicyCurrent in the reactor). So a page that a
+// replay read under the old policy is not sent after it.
 func (rr *routeReflector) settleSource(ctx context.Context, owner uint64) error {
-	if err := rr.settleReplays(ctx); err != nil {
-		return err
-	}
 	if err := rr.awaitDepartures(ctx, owner); err != nil {
 		return err
 	}
-	if err := rr.forwards.wait(ctx); err != nil {
+	if err := rr.forwards.waitSource(ctx, owner); err != nil {
 		return err
 	}
 	if err := rr.settleValidation(ctx); err != nil {

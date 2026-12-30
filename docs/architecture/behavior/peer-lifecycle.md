@@ -716,8 +716,9 @@ session there. A dynamic member's idle time then stops (`stopIdleTime`). Then:
    set to the plugin bindings that push routes and declare
    `SignalsSessionReady` (`Peer.resetAPISync`), raises the replay fence
    over those that also declare `FencesLiveForwards`
-   (`Peer.raiseReplayFence`), takes the initial-replay receipt, closes the
-   session's initial-sync gate
+   (`Peer.raiseReplayFence`; it falls after 150 seconds without progress, see
+   [the limit of the fence](../bgp/structural-forwarding.md#receive-validation-and-cache-changes)),
+   takes the initial-replay receipt, closes the session's initial-sync gate
    (`Session.sendingInitialRoutes` to 1), marks its End-of-RIB owed
    (`Session.initialSyncEOROwed`), publishes the session as
    `p.establishedSession`, and only then calls
@@ -801,21 +802,56 @@ the first table has arrived, so that a starting router does not recalculate on
 every UPDATE. It has no bearing on what Ze forwards (owner decision,
 2026-11-14).
 
-The sync sends the marker once it has written Ze's own table for the session:
-the static routes, the default routes, the operations queued for the peer and
-the config-originated family routes. That is the one order Ze promises: its own
-table, then the marker.
+The marker says that the first table is complete, so it follows two things:
 
-The marker waits for nobody else. A process that creates routes stands where a
-peer stands (owner ruling, 2026-09-18): Ze does not hold its marker for a
-peer's, so it does not hold it for a process's routes, for a route forwarded
-from another peer, or for a plugin's replay of existing routes. Each of those
-reaches the peer before or after the marker as timing decides, and forwarding
-is never held back for the marker. RFC 4724 Section 4 requires the marker
-"once it completes the initial routing update" and does not define that
-update or say what may precede the marker.
+1. Ze's own table for the session: the static routes, the default routes, the
+   operations queued for the peer and the config-originated family routes.
+2. The first routes of the replay-fence owners: `bgp-rib`, `bgp-rs`, `bgp-rr`, and
+   an external plugin that declares `FencesLiveForwards`. An owner reports with
+   `plugin session ready` when its routes of the session start are out.
 
-What IS ordered around the sync is route correctness, not the marker. While
+RFC 4724 Section 4 requires the marker "once it completes the initial routing
+update". RFC 4271 Section 3 says what that update is: "The initial data flow is
+the portion of the BGP routing table that is allowed by the export policy, called
+the Adj-Ribs-Out (see 3.2)." The owners hold the part of it that the sync does not.
+A graceful-restart helper removes the routes it kept for Ze when the marker
+arrives, so a marker ahead of the owners' routes costs it those routes.
+
+**What does not wait, and what is not waited for.** Only the marker waits. The sync
+opens the session's queueing gate and wakes the forwards parked behind it first, so
+a replay that was parked there goes out, and no route waits for a marker. A process
+that only creates routes stands where a peer stands (owner ruling, 2026-09-18). Ze
+does not hold its marker for a peer's, so it does not hold it for that process
+either: it declares no fence, and its routes reach the peer before or after the
+marker as timing decides. The same is true of a route forwarded from another peer.
+An owner answers for what was owed when the session came up, not for routes that are
+created later.
+
+**When the wait ends** (`awaitFirstRoutes`):
+
+| What happens | The marker |
+|--------------|------------|
+| The last owner reports | Leaves |
+| The process of an owner that has not reported exits, or a reload detaches it from the peer | Leaves, when no other owner is left to wait for |
+| The timer of the replay fence ends | Leaves, with the warning `doctor-bgp-replay-fence-released` that names the owner |
+| The session ends, or Ze stops | Is not sent |
+
+A session with no owner waits for nothing here, and its marker is written right
+after Ze's own table. A session with an owner always gets its marker through the
+peer's forward queue (`queueEndOfRIB`), because an owner can report while its last
+routes are still queued there. With `manual-eor` there is no automatic marker, so
+nothing waits for the owners.
+
+A teardown that was queued before the gate opened ends the session from the sync
+(`runQueuedTeardown`). It sends the markers before its NOTIFICATION when nothing is
+owed. While an owner has not reported, or a session with owners has forwards that
+are not written yet, it sends the NOTIFICATION alone, because a marker would call an
+incomplete table complete.
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes, sendInitialMarkers, firstRoutesOwed -->
+<!-- source: internal/component/bgp/reactor/peer.go -- dropReplayFenceLocked -->
+<!-- test: internal/component/bgp/reactor/rfc4724_marker_first_routes_test.go TestMarkerFollowsReplayReport, TestMarkerFollowsQueuedReplayRoutes, TestMarkerWaitWakesParkedReplay, TestDepartedOwnerReleasesTheMarker, TestQueuedTeardownWithRoutesOwedSendsNoMarker -->
+
+The order of the routes themselves does not depend on the marker. While
 the session's queueing gate is closed, a forwarded UPDATE is parked behind the
 peer's own queued operations (`forwardOrderHold`), and while a replay is owed,
 a live change is parked behind the replayed routes (the replay fence), so a
@@ -866,11 +902,43 @@ the hold calls `spawnInitialSync` with the session it recorded for every
 peer it registered; the latch starts nothing for a session that has
 ended.
 
-The hold releases on the first of three conditions: every EXPECTED peer
-finishes its initial routing update, the optional `establish-wait`
-deadline expires with at least one peer held, or `max-delay` expires. The
-reactor logs the condition it released on, and `show bgp update-delay`
-reports it.
+The rule of the hold is met when every EXPECTED peer has finished its initial
+routing update, or when `max-delay` expires. The rule alone does not end the hold.
+RFC 4724 Section 4.1 puts the route selection before the advertisement, so the hold
+also needs `bgp-rib/selection-complete` of its network instance:
+
+| What happened | The hold |
+|---------------|----------|
+| The rule was met, and the selection was reported, in either order | Ends. The reason is the rule that was met first: `converged` or `max-delay` |
+| The rule was met, and the selection was not reported | Goes on. `show bgp update-delay` answers `holding true` and `reason not-released`, also when every expected peer has converged |
+| The rule was met, and no process got `bgp:deferral-bound` | Ends. Nobody could report the selection |
+| The bound passed, and a reload had removed the instance | Ends. Nothing is selected there |
+| `establish-wait` expired with at least one peer held | Ends alone, with the reason `establish-wait` |
+| The longest bound of all instances passed, and 30 seconds more (`SelectionReleaseMargin`), with no report | Ends with the reason `selection-not-reported`, and the warning `doctor-bgp-selection-not-reported` |
+
+The last limit counts from the start of the hold. It is the longest bound of all
+instances, because an instance that imports the routes of another one is selected
+after it. A rule that was met stays met: a peer that drops while the hold waits for
+the selection does not start the wait for its End-of-RIB again.
+
+`selection-complete` of an instance that a reload removed does not count. `bgp-rib`
+sends it at once then, and the instance can come back during its hold
+(`instanceRemoved`). The hold then needs the report of the new wait. A report from
+before the removal still counts.
+
+The subscriber takes the lock of the one hold and no other (`onSelectionComplete`),
+because an internal `bgp-rib` runs it inside its own emit. The reactor logs the
+reason, and `show bgp update-delay` reports it.
+<!-- source: internal/component/bgp/reactor/update_delay.go -- meetRuleLocked, awaitSelection, selectionComplete, boundPassed, instanceRemoved, instanceReturned -->
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- subscribeSelectionComplete, onSelectionComplete, publishDeferralBound -->
+<!-- source: internal/component/bgp/reactor/register_doctor_selection.go -- warnSelectionNotReported -->
+<!-- test: internal/component/bgp/reactor/rfc4724_selection_hold_test.go TestRestartHoldEndsAfterSelectionComplete, TestSelectionCompleteAloneDoesNotEndTheHold, TestReportForARemovedInstanceDoesNotCount, TestRestartHoldGivesUpOnSelection, TestHoldWithoutReceiverEndsAsToday, TestEstablishWaitEndsTheHoldAlone -->
+
+The timer of the replay fence does not run while a hold keeps the session, because
+the owners are told of the session at the release. It starts afresh there, and again
+when the peer-up notification has returned.
+<!-- source: internal/component/bgp/reactor/peer.go -- suspendReplayFenceTimer, resumeReplayFenceTimer -->
+<!-- test: internal/component/bgp/reactor/replay_progress_test.go TestReplayFenceOutlivesTheHold -->
 
 The hold records the neighbors of the start by address and port when it is
 armed: the configured peers `StartPeers` had in hand. One that a `shutdown`
@@ -890,7 +958,7 @@ deadlines of the start never move.
 | A reload | The hold |
 |----------|----------|
 | Replaces a peer, because its settings changed | Waits for the new peer object, from the moment it is added (`adopt`) |
-| Removes a neighbor, or adds `shutdown` to it | Stops waiting for it when the reload is accepted (`settleExpected`), and ends as converged when nobody else is left to wait for |
+| Removes a neighbor, or adds `shutdown` to it | Stops waiting for it when the reload is accepted (`settleExpected`). The rule is met as converged when nobody else is left to wait for |
 | Adds the neighbor again, or removes its `shutdown` | Waits for it again |
 | Adds a neighbor that the start did not have | Does not wait for it |
 | Is refused | Changes nothing |
@@ -920,8 +988,8 @@ The hold itself defers the initial routing update and the End-of-RIB
 marker that closes it. Best-path selection is deferred beside it: when
 the reactor tells it a bound above zero, `bgp-rib` holds selection for each
 address family until every peer it waits for has sent its End-of-RIB for that
-family, or until that bound expires (RFC 4724 Section 4.1). The two run
-separately, each with its own timer.
+family, or until that bound expires (RFC 4724 Section 4.1). Each has its own
+timer, and the hold also waits for the end of the selection, as above.
 <!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- deferSelection, selectionDeferral, evaluateReleasesLocked, reselectDeferredFamily -->
 
 Nothing else on the outbound path changes, and that is the design. Step
@@ -960,7 +1028,9 @@ yet.
 <!-- test: internal/component/bgp/reactor/startup_hold_reload_test.go TestRestartingStartHasNoEstablishWait -->
 
 The reactor then sends the bounds of all instances in one
-`bgp:deferral-bound` event, and `bgp-rib` arms its own deferral on that event. A
+`bgp:deferral-bound` event, and `bgp-rib` arms its own deferral on that event. The
+emit answers how many processes got it, so a hold that nobody can report to is known
+before the first peer starts. A
 reload decides nothing, so it arms nothing, and an instance that the start did
 not know has no hold. The hold of an instance stays under its name when a reload
 removes the instance or gives it another table. An instance that comes back goes
@@ -1782,7 +1852,9 @@ covers members of an affected dynamic group before they establish, including
 groups added by the candidate. An existing session's receipt carries its
 HoldTimer budget. The earliest receipt bounds the restore and retains time for
 compensation. Before the firewall can switch, the reactor drains the affected
-receive frontiers, subscriber application and the resulting destination writes.
+receive frontiers, subscriber application and the resulting destination writes. It does
+not drain a change that waits behind the replay fence of a client: the running policy
+admitted that change, and it leaves when the fence falls.
 
 A replacement can continue its handshake. Its UPDATE waits at admission until
 the coordinator confirms the selected policy. If the outcome stays uncertain
@@ -1850,14 +1922,14 @@ BGP operation journal:
 | Step | When | What happens |
 |------|------|--------------|
 | Prepare | before the journal apply, nothing published | the source-policy owners are captured from the delivery graph (the processes granted the peer's received UPDATEs), in their registered dependency order with ties broken by name; a capture with a forwarder (an owner declaring `FencesLiveForwards`) but without the process holding the sent inventory (the RIB recovery owner) is refused, because nobody would withdraw the copies the forwarder sent; `PauseAdmission` with a one-second abort/resume reserve; the receive-publication cut is awaited; a session replaced meanwhile refuses the change (it holds no pause); each owner gets `prepare` with the captured peer address, peer owner, session generation, policy epoch, receive frontier and template generation |
-| Apply | journal apply | the settings are published, the epoch advances (E1) and the source's invalidation window opens under it, every Established destination's writer is joined (pool barrier then `writeMu`), each owner in turn gets `apply` with E1, with the validation-change subscribers drained after each, then the downstream settles (below) |
+| Apply | journal apply | the settings are published, the epoch advances (E1) and the source's invalidation window opens under it, the writer of every Established peer of the source's network instance is joined (what its forward worker can write now, then `writeMu`; the join does not wait for what a hold keeps in the client's queue, which the worker [judges later](../forward-congestion-pool.md#a-change-of-the-import-policy-and-what-waits)), each owner in turn gets `apply` with E1, with the validation-change subscribers drained after each, then the downstream settles (below) |
 | Commit check | operation commit | `Reactor.CheckSourcePolicyTx` refuses a commit whose receipt work deadline has passed, so the transaction rolls back |
 | Abort before apply | a failed owner prepare, or apply refused before it advanced the epoch (budget exhausted, publish failed) | the previous settings are restored if any were published; the epoch does not move and no window opens, so an owner's re-send stamped with the unchanged epoch stays current; each prepared owner, and the owner whose prepare failed (its call may have timed out after it pinned), gets `abort` with target zero and only releases its pins; an owner that never prepared answers it as done; nothing downstream to settle |
-| Abort | journal undo after apply advanced the epoch: a later apply failure, a rolled-back commit, or outer compensation | the previous settings are restored, the epoch advances again (E2) and the window records that this abort issued it, writers are joined, each prepared owner in turn gets `abort` with E2, with the validation-change subscribers drained after each, then the downstream settles (below); input stays paused and the receipt is kept, because the rest of the rollback (section-owned filter definitions included) has not run yet |
+| Abort | journal undo after apply advanced the epoch: a later apply failure, a rolled-back commit, or outer compensation | the previous settings are restored, the epoch advances again (E2) and the window records that this abort issued it, writers are joined, each prepared owner in turn gets `abort` with E2, with the validation-change subscribers drained after each, the announcements that waited for the outcome are released under E2 once each owner answered, with an error or without ([why not earlier](../forward-congestion-pool.md#a-change-of-the-import-policy-and-what-waits)), then the downstream settles (below); input stays paused and the receipt is kept, because the rest of the rollback (section-owned filter definitions included) has not run yet |
 | Resume after abort | `config-complete` rejected for the transaction, sent after the whole rollback | the receipt is released, so the first resumed UPDATE is evaluated under the restored config. A rollback inside the transaction gets this receipt from `runTxCoordinator` once `Execute` returns; an outer rejection gets it from `restoreReload` after the section restore. If none arrives by the receipt's completion deadline, a timer releases the pause, logs the expiry, and the late receipt reports it |
 | Undo on rejection | `config-complete` rejected while an operation journal of the transaction is still recorded | the BGP plugin rolls those journals back first, last operation first (`completeBGPTransaction`), so each invalidation is aborted with its settings restore before the receipt below resumes input; no journal outlives the receipt |
 | Rejection without undo | `config-complete` rejected for an invalidation no journal undid | the published import policy decides (`rejectNotUndone`): while it still rejects, the owners get `finalize` and the receipt reports that the rejected transaction's policy stays in effect, because restoring eligibility would admit the routes under a rejecting policy; only an accepting published policy lets the abort restore them |
-| Finalize | `config-complete` accepted | each owner gets `finalize`, bounded by the receipt's own deadline and the session's live HoldTimer expiry, never by the operation's apply deadline, which a slow accepted reload has passed; then the receipt is released, which closes the window and drops its released receipts |
+| Finalize | `config-complete` accepted | each owner gets `finalize`, bounded by the receipt's own deadline and the session's live HoldTimer expiry, never by the operation's apply deadline, which a slow accepted reload has passed; then the receipt is released, which closes the window, drops its released receipts and has the forward workers drop the announcements that waited |
 
 **Downstream settle.** An owner recomputes best paths before it answers
 `apply` or `abort`, and publishes each change as a RIB best-change and a
@@ -1869,10 +1941,26 @@ process subscribed to the three events, validation changes first
 (`DrainEventSubscribers`, `process-protocol.md`), then joins the destination
 writers again. It does not wait for a recovery round a destination owes: the
 round writes later, and the epoch fences refuse any write it admits under a
-superseded import policy. A drain or join that misses the deadline fails the apply, which
+superseded import policy. Nor does it wait for a relay that a client's replay fence
+holds, which is queued in order behind what the client is owed. The withdrawal of a copy
+that `bgp-rib` recorded as sent does not wait behind that fence
+([what a bound write waits for](../api/process-protocol.md#what-a-bound-write-waits-for)).
+A drain or join that misses the deadline fails the apply, which
 then aborts, or reports the abort as incomplete compensation. Engine-side
 subscribers write inside the emit, before the owner answers, so the join alone
 settles them.
+
+**A route of a peer-up replay does not fail the change.** A replay toward another client
+can have read a route of the source before the apply. The engine refuses that route,
+because it names the epoch before the change. `bgp-rs` and `bgp-rr` keep the replay owed,
+and its repeat reads what the change left. `bgp-rs` passes over a refused withdrawal, and
+a refused announcement of a validation change, in the same way. It still fails the phase
+for the refused announcement of any other offer.
+<!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- settledOutsidePolicyChange, failReplay -->
+<!-- source: internal/component/bgp/plugins/rr/replay_run.go -- replayRun.failed -->
+<!-- source: internal/component/bgp/reactor/relay_original_source.go -- originalRelayFactsInInstance -->
+<!-- test: internal/component/bgp/plugins/rs/replay_policy_change_test.go TestReplayDoesNotFailThePolicyChange -->
+<!-- test: internal/component/bgp/plugins/rs/removed_path_policy_test.go TestRemovedPathDoesNotFailThePolicyChange -->
 
 The receipt is released exactly once, on every path, failure included. A
 failed owner call during apply aborts at once; a failed abort is reported as
@@ -1941,6 +2029,7 @@ retained, as for a peer that is not Established.
 <!-- source: internal/component/bgp/reactor/source_policy_relax.go -- undoImportRelaxation, relaxationUndoFailed, refuseImportSwapEarly -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- planDynamicGroupsLocked -->
 <!-- source: internal/component/bgp/reactor/source_policy_reload.go -- sourceInvalidation.settleDownstream, joinSourceWriters -->
+<!-- source: internal/component/bgp/reactor/source_policy_window.go -- openSourcePolicyWindow, settleSourcePolicyWindow, abortSourcePolicyWindow, answerSourcePolicyWindow, closeSourcePolicyWindow -->
 <!-- source: internal/component/plugin/server/source_policy.go -- DrainEventSubscribers -->
 <!-- source: internal/component/bgp/plugin/operation.go -- decomposeBGPOperations, bgpImportLayersChanged, collectBGPImportLayers, bgpResidualOperation, completeBGPTransaction -->
 <!-- source: internal/component/plugin/server/reload_tx.go -- completeRolledBack, sendTransactionReceipt -->

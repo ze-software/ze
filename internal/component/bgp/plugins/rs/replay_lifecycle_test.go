@@ -5,6 +5,7 @@ package rs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -44,6 +45,31 @@ func replayQuestionWait(t *testing.T, milestone <-chan struct{}, name string) {
 	case <-time.After(5 * time.Second):
 		t.Fatal(name + " did not finish")
 	}
+}
+
+// settleReplays joins every peer-up replay admitted so far, the superseded ones
+// included, through its last engine call. Only tests wait for a replay: the
+// settlement of retained events does not, and a stop cancels them first.
+func (rs *routeServer) settleReplays(ctx context.Context) error {
+	return joinReplays(ctx, rs.replays.snapshot())
+}
+
+// repeatOwedReplays starts the owed replays as a settlement does, waits for the
+// started runs to end, and returns what is still owed. A client whose earlier run
+// has not ended is passed over, as retryCurrentReplays passes over it.
+func repeatOwedReplays(t *testing.T, rs *routeServer) error {
+	t.Helper()
+	rs.retryCurrentReplays()
+	require.NoError(t, rs.settleReplays(t.Context()))
+	rs.mu.RLock()
+	defer rs.mu.RUnlock()
+	var owed error
+	for _, actor := range rs.peers {
+		if actor.replayDone == nil {
+			owed = errors.Join(owed, actor.replayFailure)
+		}
+	}
+	return owed
 }
 
 // newReplayQuestion drives the real role state handler, paginated replay

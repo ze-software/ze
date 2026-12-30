@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md — peer-up replay cut (egress-rail)
-// Overview: rib.go — Adj-RIB-In storage and buildReplayRoutes, which applies this cut
+// Overview: rib.go — Adj-RIB-In storage and selfReplayRoutes, which applies this cut
 // Related: rib_commands.go — the replay command that parses a caller-supplied cut
 
 package adj_rib_in

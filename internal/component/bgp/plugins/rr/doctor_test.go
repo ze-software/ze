@@ -396,7 +396,7 @@ func TestDoctorReflectorReplayAndSessionReady(t *testing.T) {
 	assert.Equal(t, doctorSeverityWarning, runtimeRows[0].Severity)
 	assert.Contains(t, runtimeRows[0].Message, "192.0.2.10")
 	assert.Contains(t, runtimeRows[0].Message, "delayed behind the replay fence")
-	assert.Contains(t, runtimeRows[0].Message, "End-of-RIB is not held")
+	assert.Contains(t, runtimeRows[0].Message, "live forwards for this peer, and an End-of-RIB that is not sent yet, stay delayed behind the replay fence until it falls")
 	assert.Equal(t, "ze show bgp peer | limit ip 192.0.2.10", runtimeRows[0].Fix)
 
 	issues := pub.snapshot()
@@ -439,7 +439,7 @@ func TestDoctorReflectorForwardValidationAndWithdrawalEvents(t *testing.T) {
 	rr.reportUpdateFailure("192.0.2.20", "cached 10", errors.New("shutting down"))
 	rr.stopping.Store(false)
 
-	// AC-20: validation-change before worker started + replayValidation failure.
+	// AC-20: validation-change before the worker started, then a relay that fails.
 	rr.validationChanged([]ribevents.ValidationRoute{{
 		Peer:   netip.MustParseAddr("192.0.2.1"),
 		Family: family.IPv4Unicast,
@@ -456,14 +456,16 @@ func TestDoctorReflectorForwardValidationAndWithdrawalEvents(t *testing.T) {
 	rr.dispatchCommandHook = func(context.Context, string, []string) (string, json.RawMessage, error) {
 		return statusError, nil, errors.New("adj-rib-in unreachable")
 	}
-	valErr := rr.replayValidation(t.Context(), []ribevents.ValidationRoute{{
+	stopValidation := rr.startValidation(t.Context())
+	rr.validationChanged([]ribevents.ValidationRoute{{
 		Peer:         netip.MustParseAddr("192.0.2.1"),
 		PeerOwner:    101,
 		ConnectionID: 11,
 		Family:       family.IPv4Unicast,
 		Prefix:       netip.MustParsePrefix("10.0.1.0/24"),
 	}})
-	require.Error(t, valErr)
+	require.Error(t, rr.settleValidation(t.Context()))
+	stopValidation()
 
 	// AC-74 + AC-24: walkVPNNLRIs non-wire NLRI (internal defect) + malformed VPN identity (withdrawal untracked).
 	vpnFam := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIVPN}
@@ -501,6 +503,94 @@ func TestDoctorReflectorForwardValidationAndWithdrawalEvents(t *testing.T) {
 	assert.Contains(t, logOut, "code="+codeDoctorBGPValidationRelayFailed)
 	assert.Contains(t, logOut, "code="+diagnostic.CodeDoctorInternalDefect)
 	assert.Contains(t, logOut, "code="+codeDoctorBGPWithdrawalUntracked)
+}
+
+// TestReflectorResetFixNamesTheInstance has the reflector of network instance blue fail
+// to record a VPN withdrawal, and an UPDATE it cannot read.
+//
+// VALIDATES: the fix of both reports resets the source peer in its instance. The text of
+// both, of a VPN route in a wrong form and of a validation change that is not relayed
+// names the peer with its instance.
+// PREVENTS: a fix that resets the peer of the same address in the default instance, and
+// a text that sends the operator there.
+func TestReflectorResetFixNamesTheInstance(t *testing.T) {
+	rr := &routeReflector{networkInstance: "blue", withdrawals: make(map[string]map[withdrawalKey]withdrawalInfo)}
+	pub, q := startRRDoctorQueue(t, rr)
+
+	vpn := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIVPN}
+	malformed, err := nlri.NewWireNLRI(vpn, []byte{0x00, 0x00, 0x00, 0x01, 0xff}, true)
+	require.NoError(t, err)
+	rr.withdrawalMu.Lock()
+	rr.walkVPNNLRIs("192.0.2.1", vpn, []nlri.NLRI{malformed}, actionAdd, 1, 1, 101, 11, 1, false)
+	rr.withdrawalMu.Unlock()
+	rr.reportWithdrawalUntracked("192.0.2.2", family.IPv4Unicast, "truncated prefix", 2)
+
+	q.Flush()
+	fixes := make(map[string]string)
+	for _, issue := range pub.snapshot() {
+		require.Equal(t, codeDoctorBGPWithdrawalUntracked, issue.Code)
+		fixes[issue.Subject] = issue.Fix
+		assert.Contains(t, issue.Message, "peer "+issue.Subject+" of network instance blue")
+	}
+	assert.Equal(t, map[string]string{
+		"192.0.2.1": "ze request network instance blue peer 192.0.2.1 teardown 4",
+		"192.0.2.2": "ze request network instance blue peer 192.0.2.2 teardown 4",
+	}, fixes)
+
+	rr.withdrawalMu.Lock()
+	rr.walkVPNNLRIs("192.0.2.3", vpn, []nlri.NLRI{nlri.NewINET(vpn, netip.MustParsePrefix("10.0.2.0/24"), 0, false)}, actionAdd, 1, 1, 103, 13, 1, false)
+	rr.withdrawalMu.Unlock()
+	q.Flush()
+	issues := pub.snapshot()
+	require.Len(t, issues, 3)
+	assert.Contains(t, issues[2].Message, "for peer 192.0.2.3 of network instance blue")
+
+	client, err := newPeerIdentity("192.0.2.4", 104, 14)
+	require.NoError(t, err)
+	rr.validation = &validationQueue{lanes: map[peerIdentity]*validationLane{client: {failed: errors.New("adj-rib-in unreachable")}}}
+	rows, err := rr.doctorCheck(replayDoctorName)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Contains(t, rows[0].Message, "validation changes for peer 192.0.2.4 of network instance blue are not relayed")
+}
+
+// TestOutputDebtFixResetsThePeerThatOwesIt records a write of unknown outcome for a
+// source and for a client of the reflector of network instance blue.
+//
+// VALIDATES: the log line and the doctor row of each debt give the reset of the peer
+// that holds it, in its instance. Only the end of that session ends the debt.
+// PREVENTS: a fix that names the doctor, which the operator reads already, while stale
+// routes stay and failed replays are not repeated.
+// MUTATION: outputDebtFix answers replayDoctorFix.
+func TestOutputDebtFixResetsThePeerThatOwesIt(t *testing.T) {
+	logs := captureRRDoctorLogs(t)
+	source, err := newPeerIdentity("192.0.2.1", 101, 11)
+	require.NoError(t, err)
+	client, err := newPeerIdentity("192.0.2.2", 102, 12)
+	require.NoError(t, err)
+	rr := &routeReflector{networkInstance: "blue", peers: map[peerIdentity]*peerState{
+		source: {Address: "192.0.2.1", Identity: source, Up: true, DestinationSession: 201},
+		client: {Address: "192.0.2.2", Identity: client, Up: true, DestinationSession: 202},
+	}}
+	unknown := errors.New("the engine gave no receipt")
+	rr.noteSourceOutputFailure(source, "stored relay", unknown)
+	require.True(t, rr.noteTargetOutputFailure(peerTarget{identity: client, session: 202}, "peer-down withdrawal", unknown))
+
+	rows, err := rr.doctorCheck(replayDoctorName)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	for _, address := range []string{"192.0.2.1", "192.0.2.2"} {
+		reset := "ze request network instance blue peer " + address + " teardown 4"
+		assert.Contains(t, logs.String(), `fix="`+reset+`"`)
+		named := 0
+		for _, row := range rows {
+			if strings.Contains(row.Message, "Reflector peer "+address+" ") {
+				named++
+				assert.Equal(t, reset, row.Fix)
+			}
+		}
+		assert.Equal(t, 1, named, "each peer has one row")
+	}
 }
 
 // TestBGPPluginRuntimeChecksAnswerBothTransports proves AC-71: bgp-rr answers

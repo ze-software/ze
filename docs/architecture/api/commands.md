@@ -5497,6 +5497,22 @@ a subsystem still had work pending when its drain ended, so stopping the daemon 
 fix: ze request quiesce
 ```
 
+After a start, Ze can hold the initial routes of every session until its neighbors
+sent their End-of-RIB ([the startup convergence hold](../behavior/peer-lifecycle.md#the-startup-convergence-hold)).
+A quiesce fails during that hold too, because each held peer still owes its whole
+initial update. The answer then says that Ze waits on purpose, and shows the command
+that reports the hold, once for each network instance:
+
+```
+peer 192.0.2.1: its initial routes wait for the startup delay (ze show bgp update-delay shows it); peer 192.0.2.2: its initial routes wait for the startup delay
+```
+
+A peer of a named network instance is shown with its instance, as in `peer 192.0.2.1
+of network instance blue`.
+<!-- source: internal/component/bgp/reactor/peer_sync_owed.go -- peerSyncOwedError, peerSyncOwedStartupHold -->
+<!-- source: internal/component/bgp/reactor/update_delay.go -- initialRoutesHeld -->
+<!-- test: internal/component/bgp/reactor/replay_progress_test.go TestQuiesceNamesTheStartupDelay -->
+
 The answer has one fix. When a subsystem refuses with an operator error of its
 own, its problem and its reason stay in the answer, and its fix lines are left out.
 <!-- test: internal/component/plugin/server/quiesce_test.go TestQuiesceAnswerHoldsOneFix -->

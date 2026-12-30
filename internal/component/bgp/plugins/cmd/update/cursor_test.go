@@ -243,8 +243,8 @@ func TestCursorStaleAttrPersistsWithoutDone(t *testing.T) {
 
 // TestCursorDoneClearsStaleAttr verifies the fix mechanism: `done` resets cursor
 // state so a subsequent init does NOT inherit an attribute the new route omits.
-// replayRoutesWithCursor/resendRoutesWithCursor send `update cursor done` at the
-// start of a replay to discard state left by a prior aborted replay, preventing
+// The replays of bgp-rib (replayGroupsContext, resendGroupsWithCursor) send `update
+// cursor done` first, to discard state left by a prior aborted replay, preventing
 // phantom attributes on the first group (I4).
 func TestCursorDoneClearsStaleAttr(t *testing.T) {
 	ctx := cursorTestCtx(t)

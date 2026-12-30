@@ -587,6 +587,10 @@ type adjRIBOutRoute struct {
 	// outlives directHeld: a slot that is being handed back to the RIB still
 	// holds the direct route until the RIB's own is written.
 	origin originSlotKind
+	// judged is the exportGeneration under which a forward last wrote this route or
+	// found it unchanged, zero for every other writer (fwdItem.exportOvertakes). It
+	// is 32 bits wide to fill the padding of the struct.
+	judged uint32
 }
 
 // originSlotKind names who, among the origins of a route Ze originates, put it

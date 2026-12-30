@@ -276,6 +276,9 @@ type routeServer struct {
 	mu       sync.RWMutex
 	workers  *workerPool
 	downCtx  context.Context // Canceled before stopDepartures; no command deadline owns DOWN.
+	// replayRepeat starts the owed peer-up replays again until downCtx ends. It rests
+	// while downCtx is nil, as in a struct-literal unit owner.
+	replayRepeat ribevents.ReplayRepeat
 
 	// departures holds the workers that send each departed source's routes
 	// to the engine (sendBatchedWithdrawals), up to departureWorkers sources
@@ -613,16 +616,17 @@ func (rs *routeServer) dispatchCommand(ctx context.Context, command string, args
 // relayReplayRoutes relays one page of peer-up replay routes, or one
 // revalidated path, under this plugin's own name, which is the name the
 // destination's `send [ update ]` grant is checked against
-// (ribevents.ReplayRoutesCommand, ribevents.ReplayPathCommand).
-func (rs *routeServer) relayReplayRoutes(ctx context.Context, destination string, routes []rpc.StoredRoute) error {
+// (ribevents.ReplayRoutesCommand, ribevents.ReplayPathCommand). written says
+// whether the engine took any of them (relayWritten).
+func (rs *routeServer) relayReplayRoutes(ctx context.Context, destination string, routes []rpc.StoredRoute) (written bool, err error) {
 	target, ok := ctx.Value(replayTargetKey{}).(rpc.ForwardTarget)
 	if !ok {
-		return errors.New("route-server replay has no captured destination UP")
+		return false, errors.New("route-server replay has no captured destination UP")
 	}
 	if target.Destination != destination {
-		return errors.New("route-server replay changed its captured destination")
+		return false, errors.New("route-server replay changed its captured destination")
 	}
-	return rs.relayToTarget(ctx, target, routes)
+	return rs.relayWritten(ctx, target, routes)
 }
 
 // recoverRouteSel sends a source-owned DOWN request through the normal UPDATE

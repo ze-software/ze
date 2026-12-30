@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -159,7 +160,7 @@ func TestValidationRelayMarksFlowSpecRule(t *testing.T) {
 	rr.peers[original].Families = map[family.Family]bool{fam: true}
 	rr.peers[recipient].Families = map[family.Family]bool{fam: true}
 
-	if err := rr.replayValidation(t.Context(), []ribevents.ValidationRoute{key}); err != nil {
+	if err := rr.relayValidationChange(t.Context(), peerTarget{identity: recipient, session: 142}, key); err != nil {
 		t.Fatal(err)
 	}
 	if len(relayed) != 1 {
@@ -174,11 +175,22 @@ func TestValidationRelayMarksFlowSpecRule(t *testing.T) {
 	}
 }
 
+// VALIDATES: a client that comes up is sent the FlowSpec rule that bgp-rib holds,
+// whether or not the receive store answers. After a complete replay the End-of-RIB and
+// the session-ready report follow the rule, in this order. After a page that was
+// refused neither is sent, and the failure is raised for the operator. A run of an
+// earlier session sends nothing.
+// PREVENTS: a store that refuses its page from keeping the rules back, and a client
+// told that its table is complete while stored routes are missing.
 func TestPeerUpReflectsExistingFlowSpecBeforeEOR(t *testing.T) {
 	for _, optionalReplayFails := range []bool{false, true} {
 		name := "optional replay succeeds"
 		if optionalReplayFails {
 			name = "optional replay fails"
+		}
+		want := []string{"rule", "eor", "ready"}
+		if optionalReplayFails {
+			want = []string{"rule"}
 		}
 		t.Run(name, func(t *testing.T) {
 			const source, target = "192.0.2.1", "192.0.2.2"
@@ -207,7 +219,6 @@ func TestPeerUpReflectsExistingFlowSpecBeforeEOR(t *testing.T) {
 			plugin := sdk.NewWithConn("rr-flowspec-replay-test", rpc.NewBridgedConn(pluginEnd, bridge))
 			t.Cleanup(func() { _ = plugin.Close() })
 			var delivered []string
-			done := make(chan struct{}, 2)
 			bridge.SetDispatchCommandArgs(func(_ context.Context, command string, _ []string, _ string) (*rpc.DispatchCommandOutput, error) {
 				if command != ribevents.ReplayRoutesCommand {
 					t.Errorf("unexpected replay command %q", command)
@@ -236,7 +247,6 @@ func TestPeerUpReflectsExistingFlowSpecBeforeEOR(t *testing.T) {
 						return nil, err
 					}
 					delivered = append(delivered, "ready")
-					done <- struct{}{}
 					return json.Marshal(rpc.DispatchCommandOutput{Status: statusDone, DestinationOwner: ready.DestinationOwner, DestinationSession: ready.DestinationSession, DeadlineMS: ready.DeadlineMS})
 				}
 				var input rpc.UpdateRouteInput
@@ -252,7 +262,6 @@ func TestPeerUpReflectsExistingFlowSpecBeforeEOR(t *testing.T) {
 			})
 			bridge.SetDispatchCommand(func(context.Context, string) (*rpc.DispatchCommandOutput, error) {
 				delivered = append(delivered, "ready")
-				done <- struct{}{}
 				return &rpc.DispatchCommandOutput{Status: statusDone}, nil
 			})
 			bridge.SetReady()
@@ -263,19 +272,29 @@ func TestPeerUpReflectsExistingFlowSpecBeforeEOR(t *testing.T) {
 			rr.peers[recipient] = &peerState{Identity: recipient, Address: target, Families: map[family.Family]bool{fam: true}}
 			t.Cleanup(func() { rr.replays.stop() })
 			mustHandleState(t, rr, &rpc.StructuredEvent{PeerAddress: target, PeerOwner: 702, ConnectionID: 42, SessionGeneration: 7, DestinationSession: 142, State: rpc.SessionStateUp, InitialReplay: 17, IsIBGP: true, RouteReflectorClient: true})
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-				t.Fatal("peer-up reflection never completed")
+			joined, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			if err := rr.settleReplays(joined); err != nil {
+				t.Fatalf("peer-up reflection never completed: %v", err)
 			}
-			if !slices.Equal(delivered, []string{"rule", "eor", "ready"}) {
-				t.Fatalf("initial FlowSpec reflection order = %v", delivered)
+			if !slices.Equal(delivered, want) {
+				t.Fatalf("initial FlowSpec reflection = %v, want %v", delivered, want)
+			}
+			rr.mu.RLock()
+			failure := rr.peers[recipient].optionalReplayErr
+			rr.mu.RUnlock()
+			if optionalReplayFails {
+				if failure == nil || !strings.Contains(failure.Error(), "adj-rib-in replay refused") {
+					t.Fatalf("raised failure = %v, want the refusal of the store", failure)
+				}
+			} else if failure != nil {
+				t.Fatalf("a complete replay raised %v", failure)
 			}
 			rr.mu.Lock()
 			rr.peers[recipient].ReplayGen++
 			rr.mu.Unlock()
 			rr.replayForPeer(context.Background(), peerTarget{identity: recipient, session: 142, generation: 1}, 17, make(chan struct{}))
-			if !slices.Equal(delivered, []string{"rule", "eor", "ready"}) {
+			if !slices.Equal(delivered, want) {
 				t.Fatalf("old-session reflection reached reconnected peer: %v", delivered)
 			}
 		})

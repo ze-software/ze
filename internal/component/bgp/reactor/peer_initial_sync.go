@@ -1,5 +1,6 @@
 // Design: docs/architecture/core-design.md — initial route sending on BGP session establishment
 // Overview: peer.go — Peer struct and FSM state machine
+// Detail: initial_sync_marker.go — the wait of the End-of-RIB for the first routes, and how it is sent
 // RFC: standards/rfc/short/rfc4724.md — End-of-RIB marker: sent once the initial routing update completes
 
 package reactor
@@ -44,19 +45,24 @@ func (p *Peer) spawnInitialSync(session *Session) {
 
 // runInitialSync is the body of session's initial-sync goroutine: the sync, then
 // the completion signal the session-end join waits on. MUST only run on the
-// goroutine spawnInitialSync started.
+// goroutine spawnInitialSync or runHeldInitialUpdates started.
+//
+// A startup hold stopped the timer of the replay fence while it kept the session
+// (holdInitialUpdateWithDelivery), so the timer starts afresh here.
 func (p *Peer) runInitialSync(session *Session) {
 	// Registered first so it runs last, after sendInitialRoutes' own panic
 	// recovery: the join MUST see the signal only once nothing of the sync is left.
 	defer close(session.initialSyncDone)
+	p.resumeReplayFenceTimer()
 	p.sendInitialRoutes(session)
 }
 
 // sendInitialRoutes runs session's initial routing update: the static routes
 // configured for this peer (routes with identical attributes are grouped into a
 // single UPDATE message), the default routes, the queued operations, the plugin
-// routes and the End-of-RIB per family. Every write goes to session, the one it
-// serves, never to whatever session the peer holds by then; and every fact it
+// routes and the End-of-RIB per family, which also waits for the first routes of
+// the replay-fence owners (awaitFirstRoutes). Every write goes to session, the one
+// it serves, never to whatever session the peer holds by then; and every fact it
 // clears is session's own (Session.sendingInitialRoutes,
 // Session.initialSyncEOROwed). In production it runs on the goroutine
 // spawnInitialSync started, so at most once per session.
@@ -202,11 +208,11 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 		}
 	}
 
-	// No wait for the processes that push routes is taken anywhere in this
-	// sync: the End-of-RIB follows ze's own table (see the comment above the
-	// End-of-RIB phase below). The marker is still owed after the queueing gate
-	// opens, which is why Session.initialSyncEOROwed (session.go) is a separate
-	// fact from the gate.
+	// No route of this sync waits for a process that pushes routes. Only the
+	// End-of-RIB does, for the replay-fence owners, after the queueing gate
+	// opened (see the End-of-RIB phase below). The marker is still owed then,
+	// which is why Session.initialSyncEOROwed (session.go) is a separate fact from
+	// the gate.
 
 	// Process operation queue in order (maintains announce/withdraw/teardown ordering).
 	// Stop at first teardown - remaining items stay for next session.
@@ -398,16 +404,16 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 	}
 
 	// Hold the session write lock across the family-specific routes, and again
-	// across the EOR. The route-server plugin, when present, sends EOR via
-	// AnnounceEOR -> peer.SendUpdate in a separate goroutine. Without holding
-	// writeMu, the RS EOR can interleave between config routes and EOR markers.
+	// across the markers that are written directly (writeInitialMarkers), so no
+	// other writer interleaves with either run.
 	//
-	// TWO holds rather than one, because the plugin barrier sits between them
-	// and a plugin cannot push its routes through a lock this goroutine is
-	// holding while it waits for that plugin. A replay's End-of-RIB is shut out
-	// across both holds AND the gap by the session's initialSyncEOROwed rather
-	// than by the lock; a requested one waits in the peer's forward queue,
-	// which the queueing gate holds (reactor_api_forward.go, announceEOR).
+	// TWO holds rather than one, because the waits of the End-of-RIB phase sit
+	// between them and a plugin cannot push its routes through a lock this
+	// goroutine is holding while it waits for that plugin. A replay's End-of-RIB
+	// is shut out across both holds AND the gap by the session's
+	// initialSyncEOROwed rather than by the lock; a requested one waits in the
+	// peer's forward queue, which the queueing gate holds (reactor_api_forward.go,
+	// announceEOR).
 	//
 	// holdWrites takes s.writeMu (session_write.go) and arms no write budget:
 	// sendUpdateHeld arms one for each message, so a hold that outlasts the
@@ -454,42 +460,35 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 		return // A queued teardown ended the session: no End-of-RIB phase.
 	}
 
-	// When the peer-up notification is still waiting behind the gate we just
-	// opened, wake the forward overflow before waiting for that notification so
-	// parked writers can complete; otherwise wake it after the End-of-RIB phase
-	// below so forwarded UPDATEs do not race the initial-sync markers for writeMu.
-	if start == initialSyncStartGateWaiter {
+	// The gate is open, so the forwards parked behind it can leave. They are woken
+	// here, before either wait below, when one of those waits is for a writer that
+	// can be among them: a replay the peer-up handler joined, or one of a
+	// replay-fence owner. Otherwise they are woken after the End-of-RIB phase, so
+	// they do not race the markers for writeMu.
+	wakeFirst := start == initialSyncStartGateWaiter || p.firstRoutesOwned()
+	if wakeFirst {
 		p.wakeForwardOverflow()
 	}
 
-	// The marker follows ze's OWN table and waits for nobody, because a process
-	// that creates routes stands where a peer stands (owner ruling,
-	// 2026-09-18). Ze never holds its own End-of-RIB for a peer's, so it does
-	// not hold it for a process's either, and the routes such a process pushes
-	// are ordinary updates when they arrive, exactly as a peer's are.
+	// The marker follows ze's own table and the first routes of the replay-fence
+	// owners, bgp-rib, bgp-rs and bgp-rr among them. RFC 4271 Section 3 calls the
+	// initial data flow the Adj-Ribs-Out, and those processes hold the part of it
+	// that this sync does not. Written right after ze's own table, the marker told
+	// a graceful-restart helper that the update was complete, and the helper
+	// dropped routes that the owners sent a moment later (RFC 4724 Section 4.2).
 	//
-	// This SUPERSEDES the 2026-08-30 ruling for the marker's TIMING. That one
-	// placed a plugin-injected route inside the initial update, and this
-	// function waited up to two seconds for every binding MayPushRoutes
-	// reported true for. The wait was a window rather than a barrier: the queue
-	// gate closes and the forwarding rail reopens ABOVE it, while the marker is
-	// still owed, so a route forwarded from another peer could already reach
-	// the wire ahead of the marker that claims to end the initial table. Which
-	// side of the marker a process's routes landed on then depended on whether
-	// that process answered inside the timeout.
+	// It waits for no process that only creates routes, and for no peer: such a
+	// process stands where a peer stands (owner ruling, 2026-09-18), and its
+	// routes are ordinary updates on either side of the marker. Only the marker
+	// waits. The gate is open, so no route waits for it.
 	//
-	// RFC 4724 Section 4.1 owes the marker "once it completes the initial
-	// routing update", and under this ruling that update is ze's own table.
-	// Only the SENT marker moves: a peer's marker still purges stale routes on
-	// receipt (plugins/gr/gr.go, handleEOREvent), which this does not touch.
-	//
-	// The session's initialSyncEOROwed still keeps a replay's marker from
-	// standing in for this one, and still keeps `request quiesce` from
-	// reporting the peer settled while the marker is owed (peer.go,
-	// pendingSync). A marker a process or the operator asks for is written
-	// whatever this flag says, after the operations this sync drained: when it
-	// claimed the family first, it is the family's marker and this phase skips
-	// the family (reactor_api_forward.go, announceEOR).
+	// The session's initialSyncEOROwed stays set meanwhile. It keeps a replay's
+	// marker from standing in for this one, and `request quiesce` from reporting
+	// the peer settled while the marker is owed (peer.go, pendingSync). A marker a
+	// process or the operator asks for is written whatever this flag says, after
+	// the operations this sync drained: when it claimed the family first, it is
+	// the family's marker and this phase skips the family (reactor_api_forward.go,
+	// announceEOR).
 
 	// A sync that went ahead of the peer-up notification holds its marker until
 	// that notification has returned: the replay its handler joined was parked
@@ -503,74 +502,40 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 		}
 	}
 
-	func() {
-		session.holdWrites()
-		// This separate phase MUST release its own hold on return or panic;
-		// it MUST NOT cover the queue drain or forwarding wake above.
-		defer session.releaseWrites()
-		sendFn := session.sendUpdateHeld
-
-		// `behavior { manual-eor true }` withholds the AUTOMATIC marker, because
-		// something else decides when this peer's RIB is complete: an API client
-		// that originates every route wants the marker after its last announce, not
-		// after a sync that carried none of them.
-		//
-		// It withholds the SEND and nothing else: this phase still releases its
-		// write hold, and the caller clears the session's owed marker below. A
-		// replay's marker is withheld from this peer too, and a marker a process
-		// or the operator asks for is always written, during this sync included
-		// (reactor_api_forward.go, announceEOR). api-manual-eor pins those
-		// obligations.
-		sendEOR := !p.settings.ManualEOR
-		if !sendEOR {
-			routesLogger().Debug("end-of-rib withheld: behavior manual-eor is set",
-				"peer", addr, "phase", "initial-sync")
+	// `behavior { manual-eor true }` withholds the AUTOMATIC marker, because
+	// something else decides when this peer's RIB is complete: an API client
+	// that originates every route wants the marker after its last announce, not
+	// after a sync that carried none of them. With no marker, nothing waits.
+	//
+	// It withholds the marker and nothing else: the session's owed marker is
+	// cleared below. A replay's marker is withheld from this peer too, and a
+	// marker a process or the operator asks for is always written, during this
+	// sync included (reactor_api_forward.go, announceEOR). api-manual-eor pins
+	// those obligations.
+	if p.settings.ManualEOR {
+		routesLogger().Debug("end-of-rib withheld: behavior manual-eor is set",
+			"peer", addr, "phase", "initial-sync")
+	} else {
+		// RFC 4724 Section 4.1: "Once the initial update is complete for an
+		// address family (including the case that there is no routing update to
+		// send), the End-of-RIB marker MUST be sent."
+		place := p.awaitFirstRoutes(session)
+		if place == markerSessionEnded {
+			peerLogger().Debug("initial sync abandoned: the session ended before its first routes were sent", "peer", addr)
+			session.initialSyncEOROwed.Store(false)
+			return
 		}
+		// Every negotiated family gets one, a family with no route included.
+		// Families() answers them in a fixed order (AFI, then SAFI).
+		p.sendInitialMarkers(session, addr, nc.Families(), place)
+	}
 
-		// Send EOR for ALL negotiated families per RFC 4724 Section 4.
-		// RFC 4724: "including the case when there is no update to send"
-		// Families() returns families in deterministic order (sorted by AFI, then SAFI).
-		//
-		// sendFn is session.sendUpdateHeld here (writeMu already held): it writes the
-		// UPDATE AND flushes bufWriter before returning (session_write.go
-		// sendUpdateHeld), so a nil error means the frame left for the socket, not
-		// that it was queued behind the hold. A non-nil error means it did NOT --
-		// sendUpdateHeld returns ErrInvalidState without writing anything once the FSM
-		// has left Established, and the session can go down at any point before this
-		// call. Counting such an attempt would publish an end-of-RIB
-		// the peer never receives, exactly the barrier the compiled functional
-		// observers wait on.
-		for _, fam := range sendEORFamilies(sendEOR, nc.Families()) {
-			// Claim BEFORE sending. A route server announcing EoR when its replay
-			// finishes reaches the same wire through AnnounceReplayEOR, and Ze
-			// sends one automatic End-of-RIB per family per session (the claim
-			// protocol, Peer.claimInitialSyncEOR). A requested marker that claimed
-			// the family first is that marker, queued or already written.
-			if !p.claimInitialSyncEOR(fam) {
-				routesLogger().Debug("end-of-rib already claimed for this session, skipping",
-					"peer", addr, "family", fam, "phase", "initial-sync")
-				continue
-			}
-			if err := sendFn(message.BuildEOR(fam)); err != nil {
-				// Hand the claim back: nothing reached the wire, so the other
-				// producer must still be allowed to deliver the marker.
-				p.releaseInitialSyncEOR(fam)
-				routesLogger().Warn("end-of-rib send failed",
-					"code", codeDoctorBGPSessionDropped,
-					"peer", addr, "family", fam, "phase", "initial-sync", "error", err)
-				break
-			}
-			p.noteMarkerReadiness(session)
-			p.incrEORSent()
-			routesLogger().Debug("sent EOR", "peer", addr, "family", fam)
-		}
-	}()
-
-	// The marker is on the wire, or its send failed and said so. Either way this
-	// session owes no other one, so pendingSync settles and AnnounceEOR stops
-	// deferring to this producer (peer.go, reactor_api_forward.go).
+	// The marker is written or queued, or its send failed and said so. Either way
+	// this session owes no other one, so pendingSync settles once the forward
+	// queue is written, and AnnounceEOR stops deferring to this producer (peer.go,
+	// reactor_api_forward.go).
 	session.initialSyncEOROwed.Store(false)
-	if start != initialSyncStartGateWaiter {
+	if !wakeFirst {
 		p.wakeForwardOverflow()
 	}
 }
@@ -805,8 +770,9 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 }
 
 // runQueuedTeardown carries out a teardown an opQueue drain took off the queue:
-// End-of-RIB for every negotiated family, then the Cease NOTIFICATION, then the
-// queue is cleared and the queueing gate opened. Both drains call it, so a
+// End-of-RIB for every negotiated family when no replay-fence owner still owes
+// the session first routes (firstRoutesOwed), then the Cease NOTIFICATION, then
+// the queue is cleared and the queueing gate opened. Both drains call it, so a
 // teardown queued during either one ends the session the same way.
 //
 // session is the sync's own, and the markers and the NOTIFICATION go to it and
@@ -830,7 +796,14 @@ func (p *Peer) runQueuedTeardown(session *Session, addr string, op peerOp) {
 	if !p.queuedTeardownEnds(session, addr, op, false) {
 		return
 	}
-	// EOR must be sent BEFORE NOTIFICATION per RFC 4724 Section 4.
+	// The markers go before the NOTIFICATION, which ends the output, and only
+	// when the initial update is complete. While an owner still owes first routes
+	// a marker would say so falsely, so the session ends without one.
+	//
+	// RFC 4724 Section 4: "The End-of-RIB marker MUST be sent by a BGP speaker to
+	// its peer once it completes the initial routing update (including the case
+	// when there is no update to send) for an address family after the BGP session
+	// is established."
 	//
 	// eorSent counts frames that reached the socket, never attempts: a failed
 	// send leaves the counter alone so `eor-sent` stays usable as the
@@ -838,7 +811,7 @@ func (p *Peer) runQueuedTeardown(session *Session, addr string, op peerOp) {
 	// error here is session-level (ErrNotConnected / ErrInvalidState / a write
 	// error), so the remaining families would fail identically -- stop, the
 	// same way the queue drain stops on a connection error.
-	if nc := p.negotiated.Load(); nc != nil {
+	if nc := p.negotiated.Load(); nc != nil && !p.firstRoutesOwed() {
 		for _, fam := range nc.Families() {
 			if err := session.SendUpdate(message.BuildEOR(fam)); err != nil {
 				routesLogger().Warn("end-of-rib send failed",
@@ -868,8 +841,8 @@ func (p *Peer) runQueuedTeardown(session *Session, addr string, op peerOp) {
 		routesLogger().Debug("teardown error", "peer", addr, "error", err)
 	}
 	p.mu.Lock()
-	// Clear both facts under mutex for teardown path too: the markers sent
-	// above are the only ones this session gets.
+	// Clear both facts under mutex for teardown path too: the session gets no
+	// marker but the ones sent above.
 	session.sendingInitialRoutes.Store(0)
 	session.initialSyncEOROwed.Store(false)
 	p.mu.Unlock()
@@ -1931,22 +1904,6 @@ func defaultRouteWire(update *message.Update, sendCtxID bgpctx.ContextID) *wireu
 	msg := make([]byte, update.Len(nil))
 	n := update.WriteTo(msg, 0, nil)
 	return wireu.NewWireUpdate(msg[message.HeaderLen:n], sendCtxID)
-}
-
-// sendEORFamilies answers the families the initial sync sends an End-of-RIB
-// for: every negotiated one, or none when `behavior { manual-eor true }` says
-// something else decides when this peer's RIB is complete.
-//
-// It answers a slice rather than the caller skipping the loop, because
-// everything AFTER that loop has to run either way: the write hold is released
-// there and initialSyncEOROwed is cleared there. Returning early instead
-// deadlocked the session's writeMu and suppressed the operator's own marker,
-// which is the one thing the leaf exists to allow.
-func sendEORFamilies(send bool, negotiated []family.Family) []family.Family {
-	if !send {
-		return nil
-	}
-	return negotiated
 }
 
 // queuedNextHopPolicy returns the next-hop policy a queued announcement was

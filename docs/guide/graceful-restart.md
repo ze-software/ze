@@ -74,6 +74,14 @@ when it does so for the default time. A `bus` block that keeps `bgp:deferral-bou
 from `bgp-rib` makes `bgp-rib` select routes at once. So does a restart of `bgp-rib`
 alone while Ze waits. In both cases Ze still advertises nothing before its wait
 ends.
+
+The wait ends when the peers are done, or at the limit, and Ze has selected its
+routes. Its End-of-RIB then follows the selected routes. When `bgp-rib` was told of
+the wait and does not report the selection, for example because it restarted, Ze
+advertises 30 seconds after the longest `max-delay` of all network instances. It
+logs `doctor-bgp-selection-not-reported`, and `show bgp update-delay` gives the
+reason `selection-not-reported`.
+<!-- source: internal/component/bgp/reactor/register_doctor_selection.go -- warnSelectionNotReported -->
 <!-- source: internal/component/bgp/reactor/deferral_bound.go -- DeferralBound, deferAtStart -->
 <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold, Peer.startInitialRoutes -->
 <!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral.arm -->
@@ -83,7 +91,9 @@ family toward a neighbor with Enhanced Route Refresh (RFC 7313 Section 4). When
 the neighbor asks for one earlier, or you run `clear bgp rib out`, Ze postpones
 the refresh and sends all of it after the End-of-RIB. The command lists the
 family under `postponed`. With `behavior { manual-eor true; }` the wait lasts
-until the End-of-RIB is requested.
+until the End-of-RIB is requested. Only the refresh waits: new routes and withdrawals
+still leave, and neither a commit nor the removal of stale routes waits for it.
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_barrier.go -- eventsSettledLocked, outputSettledLocked -->
 <!-- source: internal/component/bgp/plugins/rib/rib_refresh_postponed.go -- postponeUnfinished -->
 <!-- source: internal/component/bgp/reactor/refresh_postponed.go -- answerPostponedRefreshes -->
 
@@ -485,11 +495,43 @@ still in conventional Graceful Restart keep their own safety timers. The five
 seconds after the last deadline allow the plugin to finish releasing the cycle.
 
 A purge is refused when `bgp-rib` does not handle its queued UPDATEs within 30 seconds.
-The routes that are still stale then stay until these safety timers end.
+`bgp-gr` then asks again ("A plugin does not finish a removal" below). These safety timers
+end the stale routes when `bgp-gr` stops meanwhile.
 <!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- markLLGRStale -->
 <!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- markStaleCommand, grTimerMargin -->
 <!-- source: internal/component/bgp/plugins/gr/gr_state.go -- onSessionDownDeferred, startRestartTimer -->
+
+#### A plugin does not finish a removal
+
+Before `bgp-rib` removes routes of a lost session, every other plugin that holds copies
+of them must drop its own and finish what it already sends. A plugin can refuse, for
+example `bgp-rs` while one client reads slowly. `bgp-rib` can refuse too, for example
+when it does not handle its queued UPDATEs within 30 seconds. The routes then stay for
+the moment, and `ze show errors` has `doctor-bgp-gr-rib-command-failed`. You need not
+repeat anything:
+
+- `bgp-gr` asks again after 1 second. The pause doubles while a plugin refuses, up to
+  30 seconds. One try can take 30 seconds for the other plugins and 30 for `bgp-rib`.
+- Each time, `bgp-gr` tries every removal that is still owed. One that is refused again
+  does not hold back the others of the same neighbor.
+- `bgp-gr` runs the repeats one after the other, also those of several neighbors. So one
+  client that reads slowly delays the repeats that follow.
+- This holds for the removal at End-of-RIB, at the end of each timer, and of the NO_LLGR
+  routes at the start of the long-lived period.
+- Each repeat names the connection that was lost, so it removes no route of a session
+  that came later.
+- It ends when `bgp-rib` removed the routes, and when `bgp-rib` answers that it holds
+  nothing of that connection any more.
+- It also ends when the peer is removed from the configuration, and when the engine ends
+  the retention ("When the engine ends a retention" below).
+
+Each refused repeat is logged at level `warn`, with the plugin and the reason. If the
+refusals do not end, `ze request quiesce` names the plugin that does not finish.
+<!-- source: internal/component/bgp/plugins/gr/owed_removals.go -- oweRemoval, runOwedRemovals, repeatRemoval -->
+<!-- source: internal/component/bgp/plugins/gr/validation_cleanup.go -- cleanupFailure, removalFailure, removalUndone -->
+<!-- test: internal/component/bgp/plugins/gr/owed_removals_rib_test.go TestRemovalRefusedByTheRIBIsAskedAgain, TestRemovalEndsWhenTheRIBHoldsNothing, TestOwedPurgeReplacesTheNoLLGRRemoval, TestLastingRefusalHoldsBackNoOtherRemoval, TestRIBSaysThatItHoldsNothing -->
+<!-- test: internal/component/bgp/plugins/gr/owed_removals_test.go TestRefusedCleanupIsAskedAgain, TestRefusedNoLLGRCleanupIsAskedAgain, TestOwedRemovalPauses, TestSteadyRefusalsDoNotPostponeTheRepeats -->
 
 ## Plugin Bindings
 
@@ -645,7 +687,8 @@ alone ("Removing `long-lived` while routes are retained", below):
    subscriber has applied it. With no subscriber it goes on at once.
 2. `bgp-gr` stops the timers of that peer's cycle and drops it, so a later
    End-of-RIB finds nothing to purge. It sends `validation-cleanup` for each
-   connection the cycle retained, which removes the routes from
+   connection the cycle retained, and for each one whose cleanup a plugin refused
+   before, which removes the routes from
    `bgp-adj-rib-in`, `bgp-rs`, `bgp-rr` and `bgp-rpki`. It sends `bgp-rib` no
    command. The capabilities of the connection that has just sent its OPEN stay.
 3. The engine runs its hidden command `request bgp rib purge-retained` for the
@@ -981,12 +1024,15 @@ relabels those bytes as the replacement connection.
 
 For an End-of-RIB purge, expiry or NO_LLGR deletion, GR first closes the exact
 original owner, physical connection and family scope in the received validation
-stores. It joins the captured consumers and their declared deferred replay work,
-then runs the existing selecting-RIB source cleanup and its final-output join.
+stores. It waits until each of them applied that and finished the output it had
+already admitted, then runs the existing selecting-RIB source cleanup and its
+final-output join. It waits for no running replay: a page that was read before
+the cleanup sends no removed route after it.
 The order matters because one source receipt covers a whole original session;
 a retained sibling can still hold it after another path is removed. A failed
-application or replay join is reported as unfinished work and cannot authorize
-the final purge's success. NO_LLGR matches the effective accepted received
+application or output join is reported as unfinished work and cannot authorize
+the final purge's success. GR then asks again ("A plugin does not finish a
+removal" above). NO_LLGR matches the effective accepted received
 attributes, including a community added by the import policy.
 <!-- source: internal/component/bgp/plugins/gr/validation_cleanup.go -- prepareValidationCleanup -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/retained_validation.go -- handleRetainedValidationEvent, cleanupValidationConnectionLocked -->
@@ -1360,6 +1406,12 @@ for LLGR, `stale-level 2 long-lived-remaining <nanoseconds> family <afi/safi>`.
 Family purges append
 `family <afi/safi>`, and community operations append `family <afi/safi>
 community <eight hex digits>`. Release has no operation arguments.
+A purge or a release that is repeated after a refusal is sent as
+`purge-stale` with `if-held` last, because `bgp-rib` can have removed the routes by
+its own timer meanwhile. `delete-with-community` has no `if-held`. When `bgp-rib`
+answers it that the connection has no lifetime left, the repeats end.
+<!-- source: internal/component/bgp/plugins/gr/owed_removals.go -- grOwedRemoval.command -->
+<!-- source: internal/component/bgp/plugins/gr/validation_cleanup.go -- removalUndone -->
 
 The GR plugin sends these arguments through the internal command dispatcher.
 The operator commands outside `source` use peer selectors. The captured owner

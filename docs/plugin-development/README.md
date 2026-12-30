@@ -272,8 +272,10 @@ The Go SDK (`pkg/plugin/sdk`) provides:
 | `OnPeerReady` | `PeerReadyHandler` | Runtime: say whether a peer may start, required with a filter that declares `PeersWait` |
 | `OnBye` | `ByeHandler` | Live removal (reason `removed`) or a subsystem stop. A daemon stop sends no `bye`: it closes the connection and `Run` returns |
 | `OnStarted` | `StartedHandler` | Post-startup: safe to make engine calls |
+| `OnStopping` | `func()` | The event loop has ended and `Run` is about to join the event handler that still runs: end the engine calls of that handler |
 
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- all On* methods -->
+<!-- source: pkg/plugin/sdk/sdk_stopping.go -- OnStopping -->
 
 ### Configuration Methods (call before `Run`)
 

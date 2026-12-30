@@ -296,13 +296,14 @@ What the report does:
 | You report | ze credits the report to your process for that session, once. A second report is not credited again |
 | You report with a token from an older session, or for a session that is going down | ze refuses it with an error naming the problem |
 | You report for a peer ze does not have | ze credits it to nothing and logs a WARN naming the peer |
-| You never report | Ze sends its End-of-RIB marker once its own table is out. For a peer covered by your live-forward fence, live changes remain held until every fence owner reports for the captured session or that session ends |
+| You never report, and you declare no fence | Ze sends its End-of-RIB marker without waiting for you, and holds nothing |
+| You never report, and you declare the fence | The End-of-RIB marker and live changes to that peer wait. Ze gives up when no first route was written or decided against for 150 seconds, or at once when your process exits, and logs a warning that names you |
 
-To hold live forwarded changes behind your initial replay, also declare
+To hold live forwarded changes and the End-of-RIB marker behind your initial replay,
+also declare
 `fences-live-forwards: true`. Stage 1 refuses that flag without
 `signals-session-ready: true`. Send the captured session-ready report after
-replay is out; it releases the hold for that session. End-of-RIB still waits
-for no report. Without the fence opt-in, your existing non-fencing behavior
+replay is out; it releases the hold for that session. Without the fence opt-in, your existing non-fencing behavior
 remains. Neither flag grants an attachment, a receive subscription or send
 permission. Removal or replacement ends the old process's declaration.
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateReplayFenceDeclaration -->
@@ -1451,6 +1452,11 @@ it no retry. Do not
 wait for the peer's DOWN event either: the engine can end a session before that
 event reaches you, and the event can be waiting for the work you are doing.
 Retry any other refusal, because the session can still be established.
+
+`SelectRefresh` answers `failure-cause` `2` to a begin that came before Ze's
+End-of-RIB for the family (`rpc.ErrEndOfRIBNotSent`). Nothing was sent. If you owe Ze a
+session-ready report for this session, send it first: the End-of-RIB waits for it.
+Then ask again.
 <!-- source: pkg/plugin/rpc/selected_failure.go -- SelectedFailureSessionEnded, ErrSelectedSessionEnded -->
 
 An `update-route` request bound to one destination session has a `failure-cause`

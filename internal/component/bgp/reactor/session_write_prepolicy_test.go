@@ -78,7 +78,7 @@ func TestOriginatedPrePolicyInputSurvivesWriterReuse(t *testing.T) {
 			return false
 		}
 		sent := wireu.NewWireUpdate(bytes.Clone(body), ctxID)
-		inputs = append(inputs, sentPrePolicyInput(wu.SentOrigin(), sent, addr))
+		inputs = append(inputs, sentPrePolicyInput(wu.SentOrigin(), sent, "", addr))
 		sections, err := wire.ParseUpdateSections(body)
 		if err != nil {
 			t.Fatal(err)

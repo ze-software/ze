@@ -1692,13 +1692,13 @@ that name plugins not selected by this daemon are inert in
 A plugin CAN set `signals-session-ready` in its `declare-registration` to state
 that its routes belong to a peer's INITIAL routing update and that it dispatches
 `request peer <addr> plugin session ready session <token>` once they are out,
-with the token from the peer-up event. The End-of-RIB waits for no report (owner
-ruling, 2026-09-18): Ze sends its marker once its own table is out. The report
-does one thing: it lowers the peer's replay fence, which holds the peer's live
-forwarded changes behind a plugin's peer-up replay
+with the token from the peer-up event. The report does one thing: it lowers the
+peer's replay fence, which holds the peer's live forwarded changes and Ze's automatic
+End-of-RIB behind a plugin's peer-up replay
 (`docs/architecture/plugin/plugin-system.md`, "Session-ready reports"). An external
 plugin opts into the same hold with `fences-live-forwards: true`, alongside
-`signals-session-ready: true`. Stage 1 refuses a fence with no ready report.
+`signals-session-ready: true`. Without that field its report holds nothing, and Ze
+sends its marker without waiting for the plugin (owner ruling, 2026-09-18). Stage 1 refuses a fence with no ready report.
 The declaration grants no receive or send permission.
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateReplayFenceDeclaration -->
 <!-- source: internal/component/plugin/server/replay_fence.go -- declaresReplayFence -->
@@ -1706,7 +1706,7 @@ The declaration grants no receive or send permission.
 | Field | Type | Description |
 |-------|------|-------------|
 | `signals-session-ready` | bool | The plugin reports when its share of a peer's initial routing update is out |
-| `fences-live-forwards` | bool | Hold live changes behind that replay until the captured session-ready report; requires `signals-session-ready` |
+| `fences-live-forwards` | bool | Hold live changes and the automatic End-of-RIB behind that replay until the captured session-ready report; requires `signals-session-ready` |
 <!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput -->
 
 Both readiness and fencing use the current authenticated Process. A compiled
@@ -2821,6 +2821,21 @@ failure still reaches the owner. A write failure on a live run, including a
 disconnect during the callback, also reaches the owner.
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, callbackWriteFailure -->
 <!-- test: pkg/plugin/sdk/sdk_test.go TestSDKCallbackReplyDuringShutdown -->
+
+`Run` of an internal plugin joins the event handler that still runs before it returns, and
+that handler can wait for an engine call. A plugin ends the context of such a call in the
+function that it gives to `OnStopping`. The SDK calls it once, when the event loop has
+ended for whatever reason and before it joins that handler. It is local to the SDK and sends
+no message.
+
+It covers the event handler alone. The callbacks that run on workers of their own, such as
+event settlement and source policy, are joined inside the event loop, before that function
+runs. They end by the context that the SDK gave them, which it cancels. A callback that waits
+on a context of its own holds the stop.
+<!-- source: pkg/plugin/sdk/sdk_async_callback.go -- asyncCallbackWorkers.stop -->
+<!-- source: pkg/plugin/sdk/sdk_stopping.go -- OnStopping -->
+<!-- source: pkg/plugin/sdk/sdk.go -- Run -->
+<!-- test: internal/test/pluginengine/stopping_test.go TestRunCallsOnStoppingBeforeItJoins -->
 
 Whole-daemon shutdown closes plugin connections without `bye`. The server
 selects the reverse of the existing selected startup dependency graph. The process
@@ -3964,6 +3979,16 @@ and `errors.Is(err, rpc.ErrTargetSessionRetired)`. Zero or absent means the
 receipts stand. A cause beside a receipt and a cause the SDK does not know fail
 validation.
 
+`2` answers a `select-refresh` begin alone. The End-of-RIB of the family has not left
+on this session, so the BoRR may not leave either (RFC 7313 Section 4). Nothing was
+sent and the session lives. The error answers `errors.Is(err, rpc.ErrEndOfRIBNotSent)`
+on both transports. The End-of-RIB can be waiting for the caller's own session-ready
+report, so the caller MUST NOT hold that report for this refresh. It asks again after
+the report. On an End and on `select-routes` the cause fails validation.
+<!-- source: pkg/plugin/rpc/selected_failure.go -- SelectedFailureEndOfRIBNotSent, replacesMarker -->
+<!-- source: internal/component/plugin/server/dispatch_selected_refresh.go -- selectedRefreshFailure -->
+<!-- test: internal/component/plugin/server/dispatch_selected_end_of_rib_test.go TestSelectedRefreshEndOfRIBCauseLeavesTheEngine -->
+
 The reactor gives this cause from two facts: the lookup of the destination
 session, and a write that lost the connection, this call's or another writer's.
 The second is known before the session's state machine leaves Established,
@@ -4178,6 +4203,14 @@ and join them. Each write MUST complete after its final flush or cancellation,
 and copied completion tokens are idempotent. The writer rechecks original
 policy admission, process lifetime and source removal at its socket boundary;
 neither a reconnect nor a retained lease replaces those checks.
+
+The last lease can also end the routes of a session. Take a session that left a
+withdrawal to a validation relay. When its delivery reference has closed and no
+process holds an unrevoked lease on it, the engine withdraws every route that a
+client still holds from it. A process that keeps offering routes of an ended
+session therefore MUST hold its lease until it has settled them
+([receive validation](../bgp/structural-forwarding.md#receive-validation-and-cache-changes)).
+<!-- source: internal/component/bgp/reactor/forgotten_session.go -- withdrawForgotten -->
 
 This table stores facts and lifetime references, never candidates or GR
 durations. It retains only open session-delivery references, current leases
@@ -7981,14 +8014,22 @@ A bound cache call dispatches its complete target set once. Every target uses
 the existing egress pipeline and its captured final writer. The evaluator
 attempts every target on the existing bounded per-peer worker queues before
 joining any writer; a held target cannot prevent a ready sibling from writing.
-A runnable carrier is refused when the channel is full and no ordered overflow
-is pending. Held work or work behind an existing overflow item can use the
-same worker's ordered overflow. The worker admits at most one channel's worth
-of additional live carriers there and one separate initial replay carrier.
-When a hold moves admitted work from the channel, overflow takes its debt
-before the channel releases it. Initial replay can pass live carriers parked
-behind the replay fence. Cancellation wakes the same worker, and canceled or
-retired work completes without writing to a successor's session.
+Work behind an existing overflow item can use the same worker's ordered overflow.
+The worker admits at most one channel's worth of additional live carriers there and
+one separate initial replay carrier. When a hold moves admitted work from the
+channel, overflow takes its debt before the channel releases it. Initial replay can
+pass live changes parked behind the replay fence.
+
+A live change of a target that is behind its ordering hold, whose channel is full, or
+that the worker had not begun to write at the caller's deadline, moves to that
+target's ordinary queue and leaves the call. So success means that each target was
+written, or that the change is queued in order for it. The change is not cancelled
+with the request. An `initial-update` item, a write that has begun, and an
+announcement of a source whose session had already ended stay with the call and end
+with an error at its deadline
+(`docs/architecture/forward-congestion-pool.md`, "A live change outlives its call").
+Cancellation wakes the same worker, and canceled or retired work completes without
+writing to a successor's session.
 A carrier parked behind a destination's initial-sync gate can belong to a
 plugin's peer-up handler, which the engine's Established callback waits for.
 The destination's initial sync is then started without waiting for that
@@ -7996,12 +8037,13 @@ handler, so the gate opens and the carrier joins: Ze's own table, the parked
 replay, then the End-of-RIB
 (`docs/architecture/plugin/plugin-system.md`, "Peer-up barrier").
 The existing cache
-consumer is acknowledged once for each unique ID, after all target writes
-have joined, also on partial refusal or cancellation. A target failure does not
+consumer is acknowledged once for each unique ID, after all target writes that
+stayed with the call have joined, also on partial refusal or cancellation. A target failure does not
 turn another target's useful output into absence. No per-target call can
 acknowledge shared cached IDs early. A final completion receipt confirms the
 whole call settled; it does not grant send or retained-source authority.
-<!-- source: internal/component/bgp/reactor/relay_bound.go -- ForwardUpdatesBound, boundForwardStage.flush -->
+<!-- source: internal/component/bgp/reactor/relay_bound.go -- ForwardUpdatesBound, boundForwardStage.admit, boundForwardStage.join -->
+<!-- source: internal/component/bgp/reactor/relay_bound_handover.go -- handOver, handOverKept, handOverCarrier -->
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- tryDispatchBound, reserveBoundOverflow, requeueForwardHold, takeOverflowReleased -->
 <!-- source: internal/component/bgp/reactor/peer_up_delivery.go -- noteInitialGateWaiter, awaitInitialSyncStart -->
 <!-- source: internal/component/bgp/reactor/reactor_api_forward_batch.go -- forwardUpdatesInInstance -->
@@ -8082,6 +8124,26 @@ all admitted target carriers join, or after refusal before writer admission.
 `completed: true`, the exact `deadline-ms`, `failure` and `failure-cause` let the
 SDK return `CachedWriteJoinedError`; this proves no request-owned target writer
 remains. It does not prove the requested advertisement or cleanup succeeded.
+
+A receipt without a failure says that each change was written, or waits in the queue of a
+client that is behind, which writes it after the call
+([A live change outlives its call](../forward-congestion-pool.md#a-live-change-outlives-its-call)).
+The end of the request's time makes no failure of it: the engine names the deadline or
+the cancellation only as the cause of a write that failed, and the SDK returns success for
+such a receipt also when the context of the caller has ended.
+<!-- source: internal/component/plugin/server/dispatch_cached_bound.go -- boundWriteReceipt -->
+<!-- source: pkg/plugin/sdk/sdk_cached_bound.go -- cachedWriteCall -->
+<!-- test: internal/component/plugin/server/dispatch_cached_expired_test.go TestLateCachedWriteKeepsItsOutcome -->
+
+A bound `forward-cached` or `relay-stored-route` request of a plugin that reaches the
+engine after its deadline gets this output too, with the deadline as its cause, because
+no writer began. The engine then also releases the cached UPDATEs that the
+`forward-cached` names. A request that the engine refuses because it is malformed still
+gets a plain error.
+<!-- source: internal/component/plugin/server/dispatch_cached_bound.go -- forwardCachedRequest, refusedStoredRelay, cachedWriteScope -->
+<!-- source: pkg/plugin/rpc/cached_settlement.go -- cachedWriteExpired -->
+<!-- test: internal/component/plugin/server/dispatch_cached_expired_test.go TestExpiredCachedWriteGetsItsReceipt -->
+
 A local shape/deadline refusal before the SDK calls the engine returns
 `CachedWriteNotDispatchedError`.
 `CachedWriteNotDispatched` requires that actual refusal cause. A nil cause
@@ -8093,6 +8155,18 @@ prove that dispatch was avoided or that target writers joined.
 Generic cancel-request confirms request-handler completion only. It is not a
 cached target-writer completion receipt. Plain context cancellation and deadline
 errors remain unknown even after acknowledged request cancellation.
+
+A caller on the socket whose context ends first still gets the completion output. The
+engine writes the answer of a request before it acknowledges the cancellation, and one
+reader routes both lines, so the answer has arrived when the acknowledgement does.
+`MuxConn.CallCachedWrite` returns it, and the SDK validates it as it does any other: a
+slow write of a plugin in another process that failed ends with `CachedWriteJoinedError`,
+as in process. The plain context error is left for an engine that acknowledged without an
+answer. A request of which no byte was written returns `CachedWriteNotDispatchedError`.
+<!-- source: pkg/plugin/rpc/mux_cancel.go -- MuxConn.CallCachedWrite, callCancellable -->
+<!-- test: pkg/plugin/sdk/sdk_cached_deadline_test.go TestCachedWriteReceiptOutlivesItsCaller -->
+<!-- test: pkg/plugin/rpc/mux_cached_write_test.go TestCachedWriteThatWasNeverSent -->
+
 `CancellationUnsettledError`, transport failure, malformed
 or absent completion, false completion and mismatched deadline prove no such
 join. Every other generic error remains unknown. Lifecycle owners must preserve
@@ -8110,8 +8184,8 @@ RIB rows retain it beside their sent message. This field grants no selected
 ownership. An old cleanup cannot borrow a replacement destination's session
 from current metadata. The existing constrained update-route request carries
 that original destination owner/session and the original sent-owner-message S
-for held maintenance; its bound maintenance path joins synchronously after that
-destination's FIFO. Empty-slot reoffers of a previously policy-withdrawn route
+for held maintenance. The bound maintenance path writes before it answers
+([what a bound write waits for](#what-a-bound-write-waits-for)). Empty-slot reoffers of a previously policy-withdrawn route
 carry the authenticated denial proof W and its unchanged output cut; after any
 cut gap, only the current owner may originate a fresh offer. The same bound
 `update-route` request carries `replay-action` controls (`renew`, `offer`,
@@ -8131,6 +8205,26 @@ operator command syntax stay unchanged.
 <!-- source: internal/component/bgp/server/events.go -- getStructuredEvent -->
 <!-- test: internal/component/bgp/reactor/sent_destination_capture_test.go TestSentDestinationCaptureKeepsOriginalSession -->
 <!-- test: internal/component/bgp/server/events_sent_destination_test.go TestStructuredSentKeepsCapturedDestinationSession -->
+
+### What a bound write waits for
+
+An `update-route` request that names its destination owner and session is written before
+it is answered. A request with a `replay-action` follows its own transaction instead, as
+above. What the others wait for first depends on the sent receipt:
+
+| The request | It waits for |
+|-------------|--------------|
+| Names no sent receipt | Everything that was queued earlier for that client, also what a hold keeps. The deadline of the request ends the wait, and what is left of the request is not written |
+| Names a sent receipt | The earlier writes that can go out now, for 5 seconds at most. It is then written |
+
+A request that names a sent receipt does not wait for what the replay fence keeps. A
+client can be behind its fence for minutes, and `bgp-rib` does not send again a
+withdrawal whose call ran out of time. The order stays right without that wait. The final
+writer compares the receipt under the write lock of the session, so the request changes
+only the version that the client holds. A later version in the queue is written after it.
+<!-- source: internal/component/bgp/reactor/destination_constraint.go -- settleBeforeBatch, receiptJoinLimit, settlePriorDestinationWrites -->
+<!-- source: internal/component/bgp/reactor/forward_pool_barrier.go -- settlePeerForKey, barrierPeerForKey -->
+<!-- test: internal/component/bgp/reactor/export_policy_fence_test.go TestReceiptWithdrawalPassesTheFence -->
 
 ### Launch-verified ExaBGP bridge AS_SET grant
 

@@ -3,12 +3,34 @@
     "rid": "RFC4724-4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/peer_initial_sync_test.go::TestInitialSyncMarkerWaitsForNoProcess",
-    "unit-sha": "b85dfe32ef8c748c",
-    "claim-sha": "4affefea53f93ce6",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/peer_initial_sync.go::Peer.sendInitialRoutes",
-    "producer-sha": "50939d1671422940",
-    "break": "body of Peer.sendInitialRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "unit-sha": "91b42b9c71b58bc1",
+    "claim-sha": "5aaea0beb44e0f39",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/initial_sync_marker.go::writeInitialMarkers",
+    "producer-sha": "eabbc861c373cae3",
+    "break": "line 177: \"session.sendUpdateHeld(message.BuildEOR(fam))\" -\u003e \"error(nil)\""
+  },
+  {
+    "rid": "RFC4724-4-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4724_marker_first_routes_test.go::TestMarkerFollowsReplayReport",
+    "unit-sha": "fc1c63f9028bf8c6",
+    "claim-sha": "a4c6b226f363b294",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer.go::lowerReplayFence",
+    "producer-sha": "77aa12d6e796f6b9",
+    "break": "line 1494: \"!reported {\" -\u003e \"!reported \u0026\u0026 len(p.apiSyncSignalled) == 0 {\""
+  },
+  {
+    "rid": "RFC4724-4-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_marker_first_routes_test.go::TestMarkerFollowsReplayReport",
+    "unit-sha": "fc1c63f9028bf8c6",
+    "claim-sha": "fd256f0da0e5cf96",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/initial_sync_marker.go::queueInitialMarkers",
+    "producer-sha": "2dd0e43b82f86ca3",
+    "break": "line 140: \"!api.queueEndOfRIB(target, fam, message.BuildEOR(fam), true, true)\" -\u003e \"api == nil\""
   },
   {
     "rid": "RFC4724-4-1",

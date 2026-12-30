@@ -50,13 +50,30 @@ func (rr *routeReflector) cleanupSource(envelope rpc.EventEnvelope) error {
 // settleEvents is the combined applied barrier. The caller supplies the finite
 // application deadline. A failure leaves every captured cleanup obligation
 // pending, including a lease release not yet acknowledged by the engine.
+//
+// It joins output, never a replay. A replay can wait for minutes on the store, and
+// what it read before a row was sealed is not sent after it (enrollStoredRoutes). The
+// replays that are owed again start at the end, in goroutines of their own, so one
+// that fails again fails no settlement.
+//
+// The same holds for a validation change that is still queued for a client. It is no
+// output, and it is not sent once its route is sealed, so a purge need not wait for it.
+// The settlement gives the lanes validationJoinMax and goes on without a client that is
+// slower. A relay that is with the engine is in the forward gate, which the settlement
+// joins, and leaves it within validationRelayTimeout. A change that failed was reported,
+// refuses nothing here, and is tried again at the end.
+//
+// A live change that the engine queued for a client that is behind has left the gate,
+// and can be written after the purge. It brings no purged route back: the engine refuses
+// the announcement when the session of its source has ended, and writes its withdrawal.
 func (rr *routeReflector) settleEvents(ctx context.Context) error {
 	if _, bounded := ctx.Deadline(); !bounded {
 		return errors.New("bgp-rr: applied settlement requires a finite deadline")
 	}
-	if err := joinReplays(ctx, rr.replays.snapshot()); err != nil {
-		return err
-	}
+	join, cancel := context.WithTimeout(ctx, validationJoinMax)
+	rr.joinValidation(join, false)
+	cancel()
+	joined := rr.pendingCleanups()
 	if err := rr.forwards.wait(ctx); err != nil {
 		return err
 	}
@@ -66,12 +83,6 @@ func (rr *routeReflector) settleEvents(ctx context.Context) error {
 	if err := rr.reconcileOriginalDepartures(ctx); err != nil {
 		return err
 	}
-	if err := rr.settleReplays(ctx); err != nil {
-		return err
-	}
-	if err := rr.settleValidation(ctx); err != nil {
-		return err
-	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -79,12 +90,21 @@ func (rr *routeReflector) settleEvents(ctx context.Context) error {
 		if err := rr.unsettledWork(); err != nil {
 			return err
 		}
-		rr.withdrawalMu.Lock()
-		pending := make(map[peerIdentity]uint64, len(rr.cleanupPending))
-		maps.Copy(pending, rr.cleanupPending)
-		rr.withdrawalMu.Unlock()
+		pending := rr.pendingCleanups()
 		if len(pending) == 0 {
+			rr.startOwedReplays()
+			rr.retryValidation()
 			return nil
+		}
+		// Events are delivered while this runs, so a row of pending can have been
+		// sealed after the wait above. Its output entered the gate before that. A row
+		// that was sealed before the wait needs no second one, in which the next change
+		// for a slow client could hold it up again.
+		if !maps.Equal(pending, joined) {
+			joined = pending
+			if err := rr.forwards.wait(ctx); err != nil {
+				return err
+			}
 		}
 		for source, version := range pending {
 			if err := rr.awaitDepartures(ctx, source.owner); err != nil {
@@ -142,11 +162,20 @@ func (rr *routeReflector) settleEvents(ctx context.Context) error {
 	}
 }
 
+// pendingCleanups returns the sources that owe a cleanup, with the version of each.
+func (rr *routeReflector) pendingCleanups() map[peerIdentity]uint64 {
+	rr.withdrawalMu.Lock()
+	defer rr.withdrawalMu.Unlock()
+	pending := make(map[peerIdentity]uint64, len(rr.cleanupPending))
+	maps.Copy(pending, rr.cleanupPending)
+	return pending
+}
+
 // noteForwardFailure records only an unknown ordinary forward outcome.
 // Matched writer completion and a proven pre-dispatch refusal still report
 // their failures to the event caller, but own no outstanding writer history.
 // Required output MUST use noteWorkFailure instead; safe current-read replay
-// failures remain in the original peer actor and are reconciled at settlement.
+// failures remain in the original peer actor and are repeated (startOwedReplays).
 func (rr *routeReflector) noteForwardFailure(work string, err error, original ...peerIdentity) {
 	if err == nil {
 		return
@@ -177,6 +206,7 @@ func (rr *routeReflector) noteWorkFailure(work string, err error) {
 	defer rr.workMu.Unlock()
 	if rr.workErr == nil {
 		rr.workErr = errors.New("bgp-rr: " + work + " remains owed: " + err.Error() + "; reconcile and restart this reflector process before retrying cleanup")
+		rr.logOutputDebt(rr.workErr, replayDoctorFix)
 	}
 }
 
@@ -271,11 +301,9 @@ func (rr *routeReflector) releaseEndedSource(ctx context.Context, source peerIde
 	rr.mu.Lock()
 	state.Leased = false
 	if rr.peers[source] == state {
-		if state.targetOutputDebt == nil {
-			if state.departureOwed == nil {
-				if state.replayCalls == 0 {
-					delete(rr.peers, source)
-				}
+		if state.departureOwed == nil {
+			if state.replayCalls == 0 {
+				delete(rr.peers, source)
 			}
 		}
 	}
@@ -340,8 +368,11 @@ func (rr *routeReflector) endOwner(owner uint64) {
 		state.RetainPending = false
 		state.optionalReplayErr = nil
 		state.replayDebt = nil
+		state.replayWalk = replayWalk{}
+		state.targetOutputDebt = nil // No writer can deliver to a session that ended.
 		rr.mu.Unlock()
 		rr.clearOwnerDoctorState(owner)
+		rr.endValidationLane(source)
 		rr.withdrawalMu.Lock()
 		entries := make(map[withdrawalKey]withdrawalInfo)
 		for key, info := range rr.withdrawals[source.address.String()] {

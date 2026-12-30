@@ -291,6 +291,21 @@ func (r *AdjRIBInManager) sourcePolicyDeniedLocked(owner, epoch uint64) bool {
 	return denied && epoch <= bound
 }
 
+// sourcePolicyOpenLocked reports whether a denied route of owner with epoch can come
+// back, because the change of the import policy that denies it is not decided yet. A
+// route that an earlier accepted change denied cannot. MUST hold mu (read or write).
+func (r *AdjRIBInManager) sourcePolicyOpenLocked(owner, epoch uint64) bool {
+	txn := r.sourcePolicy[owner]
+	// refuse-by-default: guards walkReplayRoutes -- without a transaction no abort can bring the route back
+	if txn == nil {
+		return false
+	}
+	if txn.ledger.Stage() != sourcepolicy.StageApplied {
+		return false
+	}
+	return epoch > txn.previousBound
+}
+
 // dropSourcePolicyLocked is the ordinary cleanup when the source's session
 // ends: its transaction and denial bound go with its routes, and a later phase
 // for that transaction is refused rather than applied to a successor session.

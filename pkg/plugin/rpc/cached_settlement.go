@@ -4,7 +4,15 @@ package rpc
 import (
 	"context"
 	"errors"
+	"fmt"
 )
+
+// cachedWriteExpired is the refusal of a cached write whose deadline is past. It wraps
+// context.DeadlineExceeded, so the engine can tell it from a malformed request and
+// answer it with the receipt of a write that no writer began (CompletedCachedWrite).
+func cachedWriteExpired(problem string) error {
+	return fmt.Errorf("%s: %w", problem, context.DeadlineExceeded)
+}
 
 type CachedWriteFailureCause uint8
 

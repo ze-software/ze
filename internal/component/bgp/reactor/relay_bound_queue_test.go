@@ -14,7 +14,8 @@ import (
 )
 
 // A runnable overflow predecessor completes before the real bound writer.
-// While it is held, at most one additional bound carrier is admitted.
+// While it is held, the caller of at most one additional bound carrier waits. The
+// next change goes to the ordinary queue, and is written after that carrier.
 func TestBoundForwardOrdersAfterRunnableOverflow(t *testing.T) {
 	f := newBoundRelayWireFixture(t, false)
 	f.target.api.r.fwdPool.Stop()
@@ -25,7 +26,7 @@ func TestBoundForwardOrdersAfterRunnableOverflow(t *testing.T) {
 	unblock := func() { released.Do(func() { close(release) }) }
 	defer unblock()
 	const holdMarker, predecessorMarker = 1, 2
-	pool := newFwdPool(func(_ fwdKey, items []fwdItem) {
+	pool := newFwdPool(func(key fwdKey, items []fwdItem) {
 		for i := range items {
 			switch items[i].sourceMessageID {
 			case holdMarker:
@@ -35,6 +36,7 @@ func TestBoundForwardOrdersAfterRunnableOverflow(t *testing.T) {
 				prior <- f.target.conn.written()
 			}
 		}
+		fwdBatchHandler(key, items)
 	}, fwdPoolConfig{chanSize: 1, idleTimeout: time.Minute})
 	f.target.api.r.fwdPool = pool
 	t.Cleanup(pool.Stop)
@@ -57,13 +59,18 @@ func TestBoundForwardOrdersAfterRunnableOverflow(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return worker.overflowPending.Load() == 2
 	}, time.Second, time.Millisecond, "one predecessor and one bound carrier remain owed")
-	second := runBoundForwardQueueRelay(work, f, f.route)
+	later := f.route
+	later.NLRIHex = "18c61208"
+	later.MsgID++
+	second := runBoundForwardQueueRelay(work, f, later)
 	select {
 	case err := <-second:
-		require.ErrorIs(t, err, errBoundForwardUnsettled)
+		require.NoError(t, err)
 	case <-work.Done():
 		t.Fatal("the second carrier exceeded the worker's overflow reservation")
 	}
+	require.EqualValues(t, 1, worker.boundOverflowLive.Load(), "one caller waits at most")
+	require.EqualValues(t, 3, worker.overflowPending.Load(), "the second change waits behind the carrier")
 	require.Empty(t, f.target.conn.written())
 	unblock()
 	select {
@@ -78,7 +85,8 @@ func TestBoundForwardOrdersAfterRunnableOverflow(t *testing.T) {
 	default:
 		t.Fatal("the admitted carrier overtook its runnable predecessor")
 	}
-	require.Len(t, updateBodies(t, f.target.conn.written()), 1)
+	require.NoError(t, pool.Barrier(work))
+	requireBoundForwardQueuePrefixes(t, f, 7, 8)
 }
 
 // Cancellation joins the captured writer while Ze's own initial sync gate
@@ -142,8 +150,9 @@ func TestBoundForwardCanceledBehindInitialSyncJoins(t *testing.T) {
 
 // Live work already admitted in the channel remains ordered through an API
 // replay hold and an overlapping policy-replay hold. Two later bound live
-// carriers park independently while initial replay writes, then all four live
-// prefixes follow the replay in their original arrival order.
+// changes park independently while initial replay writes. The callers of all four
+// are answered while the holds are raised, and then all four live prefixes follow
+// the replay in their original arrival order.
 func TestBoundForwardDefersLiveUntilInitialReplayFinishes(t *testing.T) {
 	f := newBoundRelayWireFixture(t, false)
 	peer := f.target.peer
@@ -156,7 +165,7 @@ func TestBoundForwardDefersLiveUntilInitialReplayFinishes(t *testing.T) {
 	unblock := func() { released.Do(func() { close(release) }) }
 	defer unblock()
 	const holdMarker, policyMarker = 1, 2
-	pool := newFwdPool(func(_ fwdKey, items []fwdItem) {
+	pool := newFwdPool(func(key fwdKey, items []fwdItem) {
 		for i := range items {
 			switch items[i].sourceMessageID {
 			case holdMarker:
@@ -170,6 +179,7 @@ func TestBoundForwardDefersLiveUntilInitialReplayFinishes(t *testing.T) {
 				close(policyRaised)
 			}
 		}
+		fwdBatchHandler(key, items)
 	}, fwdPoolConfig{chanSize: 8, idleTimeout: time.Minute})
 	f.target.api.r.fwdPool = pool
 	pool.registerOutgoingPool(key, 4096)
@@ -232,26 +242,20 @@ func TestBoundForwardDefersLiveUntilInitialReplayFinishes(t *testing.T) {
 		t.Fatal("policy replay marker never ran between the direct carriers")
 	}
 	require.True(t, peer.forwardOrderHold(false))
-	requireBoundForwardQueuePrefixes(t, f, 9)
-	liveResults := []<-chan error{first, second, third, fourth}
-	for _, result := range liveResults {
-		select {
-		case err := <-result:
-			t.Fatalf("live carrier joined before the holds opened: %v", err)
-		default:
-		}
-	}
-
-	peer.initialUpdateOwed.Store(false)
-	peer.endPolicyReplay()
-	for _, result := range liveResults {
+	for _, result := range []<-chan error{first, second, third, fourth} {
 		select {
 		case err := <-result:
 			require.NoError(t, err)
 		case <-work.Done():
-			t.Fatal("live carrier did not join after the holds opened")
+			t.Fatal("the caller of a live change waited for the holds")
 		}
 	}
+	require.True(t, peer.forwardOrderHold(false))
+	requireBoundForwardQueuePrefixes(t, f, 9)
+
+	peer.initialUpdateOwed.Store(false)
+	peer.endPolicyReplay()
+	require.NoError(t, pool.Barrier(work))
 	requireBoundForwardQueuePrefixes(t, f, 9, 7, 8, 10, 11)
 }
 

@@ -102,6 +102,10 @@ type Plugin struct {
 	onShareRegistry ShareRegistryHandler
 	onStarted       StartedHandler
 
+	// onStopping runs when the event loop has ended, before Run joins the event handler
+	// that still runs (OnStopping).
+	onStopping func()
+
 	// onAllPluginsReady fires via the event loop after the engine sends the
 	// post-startup callback. Unlike onStarted (which runs synchronously before
 	// the event loop and therefore before other phases may have loaded their
@@ -845,7 +849,9 @@ func (p *Plugin) Run(ctx context.Context, declaration *Registration) (runErr err
 		}
 	}
 
-	// Enter event loop.
+	// Enter event loop. This is the last deferred call, so it runs before every join above.
+	// The loop itself has joined the workers of the async callbacks by then.
+	defer p.stopping()
 	if p.bridge != nil {
 		// Bridge mode: close the pipe so both sides' Conn/MuxConn read loops
 		// exit and release their FrameReader scanner buffers, then run the

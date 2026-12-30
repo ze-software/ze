@@ -38,7 +38,7 @@ func (input RelayStoredRouteInput) Validate() error {
 	}
 	now := time.Now()
 	if input.DeadlineMS <= now.UnixMilli() {
-		return errors.New("stored relay deadline expired; send a live bounded request")
+		return cachedWriteExpired("stored relay deadline expired; send a live bounded request")
 	}
 	if input.DeadlineMS > now.Add(CancellableRequestTimeout).UnixMilli() {
 		return errors.New("stored relay deadline exceeds thirty seconds; send a bounded request")

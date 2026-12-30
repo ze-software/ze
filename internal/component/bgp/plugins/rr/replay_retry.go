@@ -1,9 +1,9 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- finite replay reconciliation.
-// Related: rr.go -- optional reads and required output have distinct outcomes.
+// Related: rr.go -- failed reads and failed output have distinct outcomes.
+// Related: replay_run.go -- the run that a repeat goes on from.
 package rr
 
 import (
-	"context"
 	"errors"
 
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
@@ -18,59 +18,113 @@ type storedAdmissionError struct{ cause error }
 func (e *storedAdmissionError) Error() string { return e.cause.Error() }
 func (e *storedAdmissionError) Unwrap() error { return e.cause }
 
-// optionalReceiveReadError proves an optional receive-store eligibility read
-// could not run because no receive-store eligibility gate was announced.
-// Peer-up replay reports it as an optional replay warning and still finishes
-// mandatory FlowSpec replay, End-of-RIB, and session readiness.
+// optionalReceiveReadError proves a receive-store eligibility read could not run
+// because no receive-store eligibility gate was announced. The other routes of the
+// page and the later pages still go out, but the replay has missed a route, so it
+// is not reported as ready (replayRun.relay).
 type optionalReceiveReadError struct{ cause error }
 
 func (e *optionalReceiveReadError) Error() string { return e.cause.Error() }
 func (e *optionalReceiveReadError) Unwrap() error { return e.cause }
 
+// eligibilityReadError is an eligibility read that was refused, could not be read
+// or was not answered in time, before any output of its page. The zero value is
+// invalid.
+type eligibilityReadError struct{ cause error }
+
+func (e *eligibilityReadError) Error() string { return e.cause.Error() }
+func (e *eligibilityReadError) Unwrap() error { return e.cause }
+
 // peerReplayDebt belongs to one current actor, not process error history.
-// Successful pages have joined; a later reconciliation reads the current
-// snapshot again. An actual failed output is separately retained by workErr
-// and MUST be reconciled before this safe read retry can run.
+// Successful pages have joined; the repeat reads on from the last of them
+// (replayWalk, startOwedReplays). A route relay whose outcome is unknown is kept apart
+// (unsettledWork) and MUST be settled before the repeat can run. A failed End-of-RIB
+// request or report is owed here alone, because neither carries a route.
 type peerReplayDebt struct {
 	target        peerTarget
 	initialReplay uint64
 	cause         error
 }
 
+// rememberReplay records how the replay toward target ended. A cause is owed a
+// repeat, and is reported when none was owed before. A nil cause clears what was owed.
 func (rr *routeReflector) rememberReplay(target peerTarget, initialReplay uint64, cause error) {
-	rr.mu.Lock()
-	state := rr.peers[target.identity]
-	if state == nil {
-		rr.mu.Unlock()
-		return
-	}
-	if !state.Up {
-		rr.mu.Unlock()
-		return
-	}
-	if state.DestinationSession != target.session {
-		rr.mu.Unlock()
-		return
-	}
-	if state.ReplayGen != target.generation {
-		rr.mu.Unlock()
+	owed, recorded := rr.oweReplay(target, initialReplay, cause)
+	if !recorded {
 		return
 	}
 	if cause == nil {
-		state.replayDebt = nil
-		rr.mu.Unlock()
 		return
 	}
-	state.replayDebt = &peerReplayDebt{target: target, initialReplay: initialReplay, cause: cause}
-	rr.mu.Unlock()
+	if owed {
+		logFailedRepeat(target, cause)
+		return
+	}
+	rr.reportReplayFailure(target, cause)
+}
 
+// oweReplay is rememberReplay without the report. owed says that a repeat was owed
+// already. recorded is false when the session of target is over.
+//
+// The live changes need no lane after the first run (awaitingSessionReady). A replay
+// can miss its report for good, or owe it for as long as a store refuses, and the
+// engine's fence falls long before that. While it is up, the engine queues a live
+// change for that client and answers at once.
+func (rr *routeReflector) oweReplay(target peerTarget, initialReplay uint64, cause error) (owed, recorded bool) {
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	state := rr.peers[target.identity]
+	if state == nil {
+		return false, false
+	}
+	if !state.Up {
+		return false, false
+	}
+	if state.DestinationSession != target.session {
+		return false, false
+	}
+	if state.ReplayGen != target.generation {
+		return false, false
+	}
+	owed = state.replayDebt != nil
+	state.awaitingSessionReady = false
+	if cause == nil {
+		state.replayDebt = nil
+		state.replayWalk = replayWalk{}
+		return owed, true
+	}
+	state.replayDebt = &peerReplayDebt{target: target, initialReplay: initialReplay, cause: cause}
+	if rr.downCtx != nil {
+		rr.replayRepeat.Owe(rr.downCtx, rr.repeatOwed)
+	}
+	return owed, true
+}
+
+// repeatOwed starts the owed repeats and reports whether a client still owes one,
+// which it does until its repeat has ended well. It runs after a pause while a repeat
+// is owed (ribevents.ReplayRepeat), because a quiet network brings neither of the
+// events that call startOwedReplays.
+func (rr *routeReflector) repeatOwed() bool {
+	rr.startOwedReplays()
+	return rr.replayOwed()
+}
+
+// logFailedRepeat notes that a repeat failed again. Every received UPDATE can start one,
+// so a store that refuses at once would fill the log and the recent errors. The problem
+// was reported at its first failure, and the doctor row has the cause of the last one.
+func logFailedRepeat(target peerTarget, cause error) {
+	logger().Debug("bgp-rr: the repeat of a peer-up replay failed again", "peer", target.identity.address, "error", cause)
+}
+
+// reportReplayFailure raises and logs the error of a replay that failed.
+func (rr *routeReflector) reportReplayFailure(target peerTarget, cause error) {
 	peerAddr := target.identity.address.String()
 	var tb textbuf.Buffer
 	tb.Str("bgp-rr: peer-up replay for peer ").Str(peerAddr).
 		Str(" failed (").Err(cause).
 		Str("); ").Str(replayFailureEffect(cause))
 	msg := tb.String()
-	fix := replayFailureFix(cause)
+	fix := replayFailureFix(rr.networkInstance, target.identity, cause)
 	reportErr := rr.raiseTransientError(replayDoctorCode, peerAddr, msg, fix)
 	logger().Warn(msg,
 		"code", replayDoctorCode,
@@ -80,96 +134,56 @@ func (rr *routeReflector) rememberReplay(target peerTarget, initialReplay uint64
 		issuequeue.Outcome(reportErr))
 }
 
-// retryPeerReplays is called after joining the already admitted lifecycles.
-// It serializes settlement callers, uses their finite original deadline and
-// starts no background loop. Each live actor gets at most one retry per call.
-func (rr *routeReflector) retryPeerReplays(ctx context.Context) error {
-	for {
-		rr.replayRetryMu.Lock()
-		active := rr.replayRetryIdle
-		if active == nil {
-			rr.replayRetryIdle = make(chan struct{})
-			rr.replayRetryMu.Unlock()
-			break
-		}
-		rr.replayRetryMu.Unlock()
-		select {
-		case <-active:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	defer func() {
-		rr.replayRetryMu.Lock()
-		close(rr.replayRetryIdle)
-		rr.replayRetryIdle = nil
-		rr.replayRetryMu.Unlock()
-	}()
-	if err := rr.unsettledWork(); err != nil {
-		return err
-	}
-	rr.mu.RLock()
-	pending := make([]*peerReplayDebt, 0)
-	for _, state := range rr.peers {
-		if state.Up {
-			if state.replayDebt != nil {
-				pending = append(pending, state.replayDebt)
-			}
-		}
-	}
-	rr.mu.RUnlock()
-	for _, debt := range pending {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !rr.targetCurrent(debt.target) {
-			continue
-		}
-		done := make(chan struct{})
-		callCtx, admitted := rr.replays.begin(ctx, done)
-		if !admitted {
-			return errors.New("bgp-rr: replay stopped before current eligibility could be reconciled")
-		}
-		rr.replayForPeer(callCtx, debt.target, debt.initialReplay, done)
-		if err := rr.unsettledWork(); err != nil {
-			return err
-		}
-		rr.mu.RLock()
-		state := rr.peers[debt.target.identity]
-		var failed error
-		if state != nil {
-			if state.replayDebt != nil {
-				failed = state.replayDebt.cause
-			}
-		}
-		rr.mu.RUnlock()
-		if failed != nil {
-			return failed
-		}
-	}
-	return nil
-}
-
-// wakeCurrentReplay uses only the existing fixed validation worker. With no
-// outstanding current replay it enqueues nothing; no read runs on event input.
-func (rr *routeReflector) wakeCurrentReplay() {
-	if rr.validation == nil {
+// startOwedReplays starts one repeat for each client whose replay is owed again and
+// that has none due or running. A settlement calls it at its end, and so does the
+// reflection of a received UPDATE. It waits for no repeat: each one is a lifecycle of
+// its own client, like the replay at the peer-up, under the lifetime of the plugin
+// (downCtx), and replays.stop joins it. A repeat that fails again is owed again, and
+// raises no second error. Its caller is not told. Safe for concurrent use.
+//
+// It starts nothing while the outcome of a write is unknown.
+func (rr *routeReflector) startOwedReplays() {
+	if !rr.replayOwed() {
 		return
 	}
-	rr.mu.RLock()
-	pending := false
+	if rr.unsettledWork() != nil {
+		return
+	}
+	rr.mu.Lock()
+	var owed []*peerReplayDebt // one for each client at most
 	for _, state := range rr.peers {
-		if state.Up {
-			if state.replayDebt != nil {
-				pending = true
-				break
-			}
+		if !state.Up {
+			continue
+		}
+		if state.replayDebt == nil {
+			continue
+		}
+		if state.replayStarting {
+			continue
+		}
+		if state.replayCalls > 0 {
+			continue
+		}
+		state.replayStarting = true
+		owed = append(owed, state.replayDebt)
+	}
+	rr.mu.Unlock()
+	for _, debt := range owed {
+		rr.launchReplay(debt.target, debt.initialReplay)
+	}
+}
+
+// replayOwed reports whether a client owes a repeat. It keeps the reflection of an
+// UPDATE, which asks each time, off the write lock.
+func (rr *routeReflector) replayOwed() bool {
+	rr.mu.RLock()
+	defer rr.mu.RUnlock()
+	for _, state := range rr.peers {
+		if state.replayDebt != nil {
+			return true
 		}
 	}
-	rr.mu.RUnlock()
-	if pending {
-		rr.validation.signal()
-	}
+	return false
 }
 
 // pinPeerReplay MUST precede replay I/O and MUST pair with finishPeerReplay.
@@ -191,6 +205,7 @@ func (rr *routeReflector) pinPeerReplay(target peerTarget) (*peerState, bool) {
 		return nil, false
 	}
 	state.replayCalls++
+	state.replayStarting = false
 	return state, true
 }
 
@@ -209,6 +224,7 @@ func (rr *routeReflector) finishPeerReplay(source peerIdentity, state *peerState
 		}
 	}
 	rr.mu.Unlock()
+	rr.retryClientValidation(source)
 	if retire {
 		rr.oweCleanup(source)
 		if !rr.enqueueDeparture(source, make(map[withdrawalKey]withdrawalInfo)) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -20,6 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -2094,40 +2096,42 @@ func TestReplayForPeer_NoFamilies_NoEOR(t *testing.T) {
 		"expected no EOR commands for peer without families")
 }
 
-// TestReplayForPeer_FailedReplay_SendsEOR verifies EOR IS sent after a
-// replay dispatch failure, so peers do not hang waiting for end-of-RIB.
+// TestReplayForPeer_FailedReplay_ReportsNothing verifies what a client is told when
+// its peer-up replay cannot read the receive store.
 //
-// VALIDATES: spec-rs-fastpath-2-adjrib -- replayForPeer's error branch now
-// uniformly calls sendEOR regardless of failure kind (missing-dep, IPC
-// timeout, engine error). Previous behavior (no EOR on failure) left
-// EOR-gated peers stuck in initial-sync whenever replay dispatch failed.
-// PREVENTS: regression to the pre-refactor asymmetric-EOR behavior.
-//
-// Superseded: the pre-refactor TestReplayForPeer_FailedReplay_NoEOR
-// asserted the opposite invariant, which was itself the bug we resolved.
-func TestReplayForPeer_FailedReplay_SendsEOR(t *testing.T) {
-	rs := newTestRouteServer(t)
-
-	rs.dispatchCommandHook = func(cmd string, args []string, peer string) (string, json.RawMessage, error) {
-		return statusError, nil, fmt.Errorf("replay failed")
-	}
-
-	eorCh := make(chan struct{})
-	var eorOnce sync.Once
-
+// VALIDATES: the replay asked for its page, and ended with its failure recorded for a
+// repeat. It asked for no End-of-RIB and sent no session-ready report.
+// PREVENTS: an End-of-RIB that tells the client its table is complete while stored
+// routes are missing. The client does not hang: the End-of-RIB of the session leaves
+// when the reactor's replay fence falls.
+func TestReplayForPeer_FailedReplay_ReportsNothing(t *testing.T) {
 	var mu sync.Mutex
-	var commands []string
-	rs.updateRouteHook = func(peer, cmd string) {
-		mu.Lock()
-		commands = append(commands, cmd)
-		mu.Unlock()
-		if strings.Contains(cmd, "eor") {
-			eorOnce.Do(func() { close(eorCh) })
+	var asked, commands, peerCommands []string
+	rs := newTestRouteServerWithPeerCommand(t, func(ctx context.Context, value any) (any, bool, error) {
+		input, err := rsFixtureCommandInput(value)
+		if err != nil {
+			return nil, true, err
 		}
+		mu.Lock()
+		peerCommands = append(peerCommands, input.Command)
+		mu.Unlock()
+		return rsFixtureNativeOperation(ctx, rpc.MethodDispatchCommand, value)
+	})
+	rs.dispatchCommandHook = func(cmd string, _ []string, _ string) (string, json.RawMessage, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, cmd)
+		return statusError, nil, errors.New("replay failed")
+	}
+	rs.updateRouteHook = func(_, cmd string) {
+		mu.Lock()
+		defer mu.Unlock()
+		commands = append(commands, cmd)
 	}
 
+	client := rsFixtureKey("10.0.0.1", 1, 101)
 	rs.mu.Lock()
-	rs.peers[rsFixtureKey("10.0.0.1", 1, 101)] = &PeerState{
+	rs.peers[client] = &PeerState{
 		Address: "10.0.0.1", DestinationSession: 201, SessionGeneration: 3,
 		Up:       true,
 		RSClient: true,
@@ -2137,24 +2141,22 @@ func TestReplayForPeer_FailedReplay_SendsEOR(t *testing.T) {
 
 	rs.dispatchText("peer 10.0.0.1 remote as 65001 state up initial-replay 17 peer-owner 1 connection-id 101 destination-session 201 session-generation 3 rs-client true")
 
-	select {
-	case <-eorCh:
-	case <-time.After(2 * time.Second):
-		t.Fatal("expected EOR after failed replay (unified-error-path behavior)")
-	}
+	require.Eventually(t, func() bool {
+		rs.mu.RLock()
+		defer rs.mu.RUnlock()
+		state := rs.peers[client]
+		return state.replayFailure != nil && state.replayDone == nil
+	}, 5*time.Second, time.Millisecond, "the replay must end with its failure recorded")
 
+	rs.mu.RLock()
+	failure := rs.peers[client].replayFailure
+	rs.mu.RUnlock()
+	require.ErrorContains(t, failure, "replay failed")
 	mu.Lock()
 	defer mu.Unlock()
-	gotEOR := false
-	for _, cmd := range commands {
-		if strings.Contains(cmd, "nlri eor") {
-			gotEOR = true
-			break
-		}
-	}
-	if !gotEOR {
-		t.Errorf("expected ipv4/unicast EOR in commands, got: %v", commands)
-	}
+	require.Contains(t, asked, ribevents.ReplayRoutesCommand, "control: the replay must ask for its page")
+	require.Empty(t, commands, "a failed replay asks for no End-of-RIB")
+	require.Empty(t, peerCommands, "a failed replay sends no session-ready report")
 }
 
 func TestParseWorkerQueueSize(t *testing.T) {

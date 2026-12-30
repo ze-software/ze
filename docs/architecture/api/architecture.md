@@ -2253,10 +2253,10 @@ RIB signals: "request peer <addr> plugin session ready session <captured-token>"
 
 ### API Sync Protocol
 
-Peer-up route replay and Ze's own End-of-RIB have separate lifetimes. Named
-processes report completion for the captured Session; reporters that declare
-`FencesLiveForwards` hold the destination's live-forward replay fence. They do
-not hold Ze's own marker (owner ruling, 2026-09-18).
+Named processes report the end of their peer-up replay for the captured Session.
+Reporters that declare `FencesLiveForwards` hold the destination's replay fence. The
+live forwards and Ze's automatic End-of-RIB wait behind it. A process that only
+creates routes holds neither (owner ruling, 2026-09-18).
 
 1. **Session establishment:** `enterEstablished` closes the session's queueing
    gate (`Session.sendingInitialRoutes`) and marks its marker owed
@@ -2283,9 +2283,9 @@ not hold Ze's own marker (owner ruling, 2026-09-18).
    that token against the current, non-retired Session before crediting the
    sending process. Missing, stale and retired receipts return an error without
    releasing queued work. A credited report is recorded in the expectation
-   set, and nothing waits on the set itself: the End-of-RIB waits for no
-   report (owner ruling, 2026-09-18). The last `FencesLiveForwards` reporter
-   lowers the replay fence (`Peer.creditAPIReadyContext`, `Peer.lowerReplayFence`).
+   set, and nothing waits on the set itself. The last `FencesLiveForwards` reporter
+   lowers the replay fence (`Peer.creditAPIReadyContext`, `Peer.lowerReplayFence`),
+   and the marker of step 9 waits for that.
    Explicit operator readiness remains a no-op and cannot credit a process.
 7. **sendInitialRoutes writes what it owns:** config static routes,
    default-originate, the peer-up barrier, then the family routes. It runs on
@@ -2311,19 +2311,22 @@ not hold Ze's own marker (owner ruling, 2026-09-18).
    attributes included, that the direct write would have sent: one command
    never reaches the wire in two shapes chosen by timing. The separate live-forward replay fence
    remains held until its named reporters finish. A teardown queued during this
-   drain's sends stops it as it stops the first drain (`runQueuedTeardown`:
-   End-of-RIB, then the NOTIFICATION, then the gate opens), and steps 9 and 10
+   drain's sends stops it as it stops the first drain (`runQueuedTeardown`: the
+   End-of-RIB when no fence owner still owes first routes, then the NOTIFICATION,
+   then the gate opens), and steps 9 and 10
    do not run. A teardown that names an earlier session is dropped. A
    peer-level teardown that finds the session already gone is kept at the
    head of the opQueue for the next session, which it ends (logged at Info
    naming the peer). The routes queued behind it are cleared then, unsent.
-9. **End-of-RIB, then the marker fact clears:** one marker per negotiated
-   family, then the session's `initialSyncEOROwed` goes false. The peer does NOT wait for the
-   processes in step 5 first. A process that creates routes is treated like a
-   peer when the marker is decided, and Ze does not hold its own marker for a
-   peer's (owner ruling, 2026-09-18). The barrier the earlier steps build is
-   still what orders a route against the marker while the sync runs; it no
-   longer delays the marker once the sync has written what it owns.
+9. **End-of-RIB, then the marker fact clears:** the sync waits until the replay
+   fence is down (`Peer.awaitFirstRoutes`), sends one marker per negotiated family,
+   and the session's `initialSyncEOROwed` goes false. The wait holds no lock and no
+   route, and ends with the session. A session with fence owners gets its marker
+   through the peer's forward queue, behind what they left there. One without gets it
+   at once. No process outside the fence is waited for: one that only creates routes
+   is treated like a peer (owner ruling, 2026-09-18).
+   [What the marker orders](../behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)
+   has the rule and its RFC ground.
 10. **AnnounceEOR guard:** a marker from another producer (a plugin, the route
     server) is suppressed while `shouldQueue()` is true OR the current session's
     marker is owed (`initialSyncMarkerOwed`).

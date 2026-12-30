@@ -1,6 +1,6 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- a policy change joins the forward worker of its own peer
 // Related: policy_reload.go -- reconcileExportFinalKinds
-// Related: forward_pool_barrier.go -- barrierPeerForKey
+// Related: forward_pool_barrier.go -- settlePeerForKey
 // Related: instance.go -- fwdKey, one forward worker per peer of one instance
 // Related: vrf_relay_test.go -- TestForwardWorkerBelongsToOneInstance
 
@@ -22,7 +22,8 @@ import (
 // PREVENTS: the step joining the idle worker of the default peer at the same
 // address, so a route the VRF worker accepted before the change is written
 // after the withdrawals.
-// Break: barrierPeer(ctx, p.Settings().PeerKey()) in reconcileExportFinalKinds.
+// Break: settlePeerForKey(ctx, fwdKey{peerAddr: p.Settings().PeerKey()}) in
+// reconcileExportFinalKinds.
 func TestFinalRejectJoinsTheWriterOfItsInstance(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })

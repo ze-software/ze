@@ -16,7 +16,7 @@ import (
 // Returns nil on success, or the context error if canceled/timed out.
 // Returns nil immediately if the pool is stopped or has no workers.
 func (fp *fwdPool) Barrier(ctx context.Context) error {
-	return fp.barrier(ctx, nil)
+	return fp.barrier(ctx, nil, false)
 }
 
 // barrierPeer blocks until the worker for a specific peer address in the
@@ -28,13 +28,23 @@ func (fp *fwdPool) barrierPeer(ctx context.Context, peerAddr netip.AddrPort) err
 // barrierPeerForKey blocks until the worker for a specific composite peer key
 // has drained. Returns nil immediately if no worker exists for that key.
 func (fp *fwdPool) barrierPeerForKey(ctx context.Context, target fwdKey) error {
-	return fp.barrier(ctx, func(k fwdKey) bool { return k == target })
+	return fp.barrier(ctx, func(k fwdKey) bool { return k == target }, false)
 }
 
-// barrier is the internal implementation for Barrier and barrierPeer.
-// If filter is nil, all workers are targeted. Otherwise, only workers
-// whose key passes the filter are targeted.
-func (fp *fwdPool) barrier(ctx context.Context, filter func(fwdKey) bool) error {
+// settlePeerForKey blocks until the worker for target has written all that it could
+// write when it was called: the batch in hand, its channel, and the overflow that no
+// hold keeps. It does not wait for the items that a hold keeps, which can be minutes
+// (Peer.forwardOrderHold, fwdItem.awaitsSourcePolicy). The caller MUST NOT take a nil
+// answer for an empty queue.
+func (fp *fwdPool) settlePeerForKey(ctx context.Context, target fwdKey) error {
+	return fp.barrier(ctx, func(k fwdKey) bool { return k == target }, true)
+}
+
+// barrier is the internal implementation for Barrier, barrierPeerForKey and
+// settlePeerForKey. If filter is nil, all workers are targeted. Otherwise, only
+// workers whose key passes the filter are targeted. passesHeld lets the sentinel
+// pass the items that a hold keeps in overflow.
+func (fp *fwdPool) barrier(ctx context.Context, filter func(fwdKey) bool, passesHeld bool) error {
 	fp.mu.Lock()
 	if fp.stopped {
 		fp.mu.Unlock()
@@ -81,7 +91,8 @@ func (fp *fwdPool) barrier(ctx context.Context, filter func(fwdKey) bool) error 
 	for i := range targets {
 		done := targets[i].done
 		sentinel := fwdItem{
-			done: func() { close(done) },
+			passesHeld: passesHeld,
+			done:       func() { close(done) },
 		}
 
 		w := targets[i].worker

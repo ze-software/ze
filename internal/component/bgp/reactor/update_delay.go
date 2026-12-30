@@ -55,7 +55,7 @@ func (u UpdateDelay) Enabled() bool {
 	return u.MaxDelay > 0
 }
 
-// updateDelayReleaseReason says which of the three conditions ended the hold.
+// updateDelayReleaseReason says which condition ended the hold.
 // It is a named type rather than a bool or a string so a reader of the log line,
 // of `show bgp update-delay` and of a future gauge sees the same closed set the
 // code branches on.
@@ -75,6 +75,9 @@ const (
 	updateDelayEstablishWait
 	// updateDelayMaxDelay: the outer bound expired.
 	updateDelayMaxDelay
+	// updateDelaySelectionNotReported: one of the rules above was met, and nobody
+	// said in time that the routes of the instance are selected (awaitSelection).
+	updateDelaySelectionNotReported
 )
 
 // String names the reason for a log line and for the operational report.
@@ -86,6 +89,8 @@ func (r updateDelayReleaseReason) String() string {
 		return "establish-wait"
 	case updateDelayMaxDelay:
 		return "max-delay"
+	case updateDelaySelectionNotReported:
+		return "selection-not-reported"
 	case updateDelayNotReleased:
 		return plugin.UpdateDelayReasonNotReleased
 	default:
@@ -114,11 +119,16 @@ type updateDelayPeer struct {
 // updateDelayHold defers the initial routing update of every peer that reaches
 // Established while it is armed, and runs all of them when it releases.
 //
-// It owns NO goroutine. Both deadlines are clock.AfterFunc timers, so the hold
+// It owns NO goroutine. Its deadlines are clock.AfterFunc timers, so the hold
 // runs on the caller's goroutine and on the timer's, and a test drives it with
-// a fake clock rather than a wall-clock sleep. Both timers are stopped by
-// releaseLocked, and both callbacks refuse to act once the reactor's context is
-// done, so neither can outlive the reactor.
+// a fake clock rather than a wall-clock sleep. Every timer is stopped by
+// releaseLocked, and every callback refuses to act once the reactor's context is
+// done, so none can outlive the reactor.
+//
+// Two facts end it, in either order: its rule was met (meetRuleLocked), and the
+// routes of its instance are selected (selectionComplete). The second one is
+// needed only where somebody can report it (awaitSelection). The establish-wait of
+// a cold start ends the hold alone, as the operator asked.
 //
 // Safe for concurrent use. Every field below is read and written under mu.
 //
@@ -145,7 +155,11 @@ type updateDelayHold struct {
 	instance  string
 	byDefault bool
 
-	// ctx is the reactor's context. The two timer callbacks read it and refuse
+	// absent says that a reload removed the instance and none brought it back yet
+	// (instanceRemoved, instanceReturned).
+	absent bool
+
+	// ctx is the reactor's context. The timer callbacks read it and refuse
 	// to release once it is done: a shutdown must stop the WAIT, and must not
 	// put a routing update on a wire that is closing.
 	ctx context.Context
@@ -160,6 +174,18 @@ type updateDelayHold struct {
 
 	// reason is why the hold ended. updateDelayNotReleased until release.
 	reason updateDelayReleaseReason
+
+	// rule is the rule that was met first: updateDelayConverged or
+	// updateDelayMaxDelay, and updateDelayNotReleased while none was. It is the
+	// reason of a hold that ends by its rule, whenever the selection is reported.
+	rule updateDelayReleaseReason
+
+	// selectionAwaited says that the rule alone does not end the hold, because a
+	// process was told of the bound and reports its selection (awaitSelection).
+	selectionAwaited bool
+
+	// selected says that this report came since the hold was armed.
+	selected bool
 
 	// atStart names the neighbors this hold was armed for, by address and port.
 	// It never changes while the hold runs: a neighbor that a later reload adds
@@ -192,9 +218,11 @@ type updateDelayHold struct {
 	// so a session that came up and dropped stops counting toward the release.
 	tracked map[*Peer]*updateDelayPeer
 
-	// maxDelay and establishWait are the two deadlines, stopped on release.
-	maxDelay      clock.Timer
-	establishWait clock.Timer
+	// maxDelay and establishWait are the two deadlines, and selectionLimit is the
+	// latest end of a hold that waits for the selection. All stop on release.
+	maxDelay       clock.Timer
+	establishWait  clock.Timer
+	selectionLimit clock.Timer
 
 	// finalExpected, finalHeld and finalConverged are the three counts as they
 	// stood at the release, frozen by releaseLocked because it drops every map
@@ -290,8 +318,8 @@ func (h *updateDelayHold) adopt(key netip.AddrPort, next *Peer) {
 // settleExpected takes what an accepted reload left: configured holds every
 // neighbor of the instance that can be awaited. One of the start that is not
 // configured any more is no longer expected, and one that is configured again is
-// expected again. When none is left, or when all of those are done, the hold
-// ends as converged.
+// expected again. When none is left, or when all of those are done, the rule of
+// the hold is met as converged.
 //
 // It runs when a reload is accepted and not at each removal, because a changed
 // peer is removed first and added after.
@@ -321,7 +349,7 @@ func (h *updateDelayHold) settleExpected(configured map[netip.AddrPort]*Peer) {
 	case h.stoppingLocked():
 		// A shutdown stops the wait. It does not advertise (release).
 	case len(h.atStart) > 0 && len(h.expected) == 0:
-		updates = h.releaseLocked(updateDelayConverged)
+		updates = h.meetRuleLocked(updateDelayConverged)
 	default:
 		updates = h.releaseIfConvergedLocked()
 	}
@@ -336,9 +364,24 @@ func (h *updateDelayHold) running() bool {
 	return h.runningLocked()
 }
 
+// holds reports whether the hold keeps the initial routing update of p now. It is
+// false for a hold that was never armed and after the release, which drops the set.
+func (h *updateDelayHold) holds(p *Peer) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, held := h.held[p]
+	return held
+}
+
 // runningLocked is running for a caller that holds h.mu.
 func (h *updateDelayHold) runningLocked() bool {
 	return h.armed && !h.released
+}
+
+// endableLocked reports whether the hold runs and the reactor does not stop: a
+// shutdown ends the wait without an advertisement. The caller MUST hold h.mu.
+func (h *updateDelayHold) endableLocked() bool {
+	return h.runningLocked() && !h.stoppingLocked()
 }
 
 // forgetLocked drops what the hold keeps of one peer object: the initial routing
@@ -359,15 +402,120 @@ func (h *updateDelayHold) forgetLocked(p *Peer) {
 // no work, and a fake clock fires an AfterFunc while it leaves a NewTimer
 // channel inert (internal/test/sim). The timers are stopped by releaseLocked.
 func (h *updateDelayHold) startDeadlinesLocked(clk clock.Clock) {
-	h.maxDelay = clk.AfterFunc(h.settings.MaxDelay, func() {
-		h.release(updateDelayMaxDelay)
-	})
+	h.maxDelay = clk.AfterFunc(h.settings.MaxDelay, h.boundPassed)
 
 	// A zero EstablishWait means the operator set no early deadline, so no timer
 	// is armed for it at all.
 	if h.settings.EstablishWait > 0 {
 		h.establishWait = clk.AfterFunc(h.settings.EstablishWait, h.releaseIfAnyHeld)
 	}
+}
+
+// instanceRemoved records that a reload removed the instance of a running hold. The
+// hold goes on, because a later reload can bring the instance back. It releases
+// nothing, so the caller can hold r.mu.
+func (h *updateDelayHold) instanceRemoved() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.absent = h.runningLocked()
+}
+
+// instanceReturned records that the instance is configured again. A selection that
+// was reported before the removal still counts: the routes of an instance whose
+// selection had ended are selected at once when it comes back. It releases nothing,
+// so the caller can hold r.mu.
+func (h *updateDelayHold) instanceReturned() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.absent = false
+}
+
+// boundPassed is the callback of max-delay. An instance that is not configured at
+// this moment runs no selection that anybody could report, so the hold stops
+// waiting for one.
+func (h *updateDelayHold) boundPassed() {
+	h.mu.Lock()
+	if !h.endableLocked() {
+		h.mu.Unlock()
+		return
+	}
+	if h.absent {
+		h.selectionAwaited = false
+	}
+	updates := h.meetRuleLocked(updateDelayMaxDelay)
+	h.mu.Unlock()
+	runHeldInitialUpdates(updates)
+}
+
+// awaitSelection makes a running hold wait for the selection of its instance too
+// (selectionComplete), for limit at most. The caller MUST call it only when a
+// process was told of the bound, because nobody reports the selection otherwise,
+// and MUST call it before the first peer starts. A report that is here already
+// counts.
+//
+// RFC 4724 Section 4.1: "To put an upper bound on the amount of time a router defers its route selection, an implementation MUST support a (configurable) timer that imposes this upper bound."
+func (h *updateDelayHold) awaitSelection(clk clock.Clock, limit time.Duration) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.runningLocked() {
+		return
+	}
+	if h.selected {
+		return
+	}
+	h.selectionAwaited = true
+	instance := h.instance
+	h.selectionLimit = clk.AfterFunc(limit, func() {
+		if h.release(updateDelaySelectionNotReported) {
+			warnSelectionNotReported(instance, limit)
+		}
+	})
+}
+
+// selectionComplete records that the routes of this instance are selected and
+// published, and ends the hold when its rule was met before. A report for a hold
+// that is not running changes nothing, and neither does a second one.
+//
+// A report for an instance that a reload removed does not count. It says that
+// nothing is selected there any more, and the instance can come back during its
+// wait: its selection then goes on, and is reported again when it ends.
+func (h *updateDelayHold) selectionComplete() {
+	h.mu.Lock()
+	if !h.endableLocked() {
+		h.mu.Unlock()
+		return
+	}
+	if h.absent {
+		h.mu.Unlock()
+		return
+	}
+	h.selected = true
+	if h.rule == updateDelayNotReleased {
+		h.mu.Unlock()
+		return
+	}
+	updates := h.releaseLocked(h.rule)
+	h.mu.Unlock()
+	runHeldInitialUpdates(updates)
+}
+
+// meetRuleLocked records that a rule which ends the hold was met, and ends the hold
+// unless the selection of its instance is still awaited. The first rule stands: it
+// is the reason the hold reports. A rule that was met is not taken back, so a
+// neighbor that drops during the wait for the selection does not start the wait for
+// its End-of-RIB again. Returns nil when the hold goes on. The caller MUST hold
+// h.mu and MUST run the returned updates after it drops the lock.
+func (h *updateDelayHold) meetRuleLocked(rule updateDelayReleaseReason) []heldInitialUpdate {
+	if h.rule == updateDelayNotReleased {
+		h.rule = rule
+	}
+	if h.selectionAwaited && !h.selected {
+		reactorLogger().Info("update-delay waits for the route selection: its own rule is met",
+			"rule", h.rule.String(),
+			"network-instance", metricInstanceLabel(h.instance))
+		return nil
+	}
+	return h.releaseLocked(h.rule)
 }
 
 // holdInitialUpdate registers this peer's initial routing update with the hold,
@@ -406,6 +554,13 @@ func (h *updateDelayHold) holdInitialUpdate(p *Peer, session *Session) bool {
 //     and the caller still owns delivery.finish and announceEstablished for p.
 func (h *updateDelayHold) holdInitialUpdateWithDelivery(p *Peer, session *Session, delivery *peerUpDelivery) (owned, stillHeld bool) {
 	key := p.fwdKey().peerAddr
+	// The replay-fence owners are told of the session at the release, so the timer
+	// of the fence does not run before it. It stops before the hold can own the
+	// session, so no release comes in between, and the sync that this session gets
+	// starts it afresh (runInitialSync), whoever starts that sync.
+	if h.running() {
+		p.suspendReplayFenceTimer()
+	}
 	h.mu.Lock()
 
 	if !h.runningLocked() {
@@ -484,7 +639,7 @@ func (h *updateDelayHold) trackLocked(p *Peer) {
 }
 
 // peerEndOfRIB records the End-of-RIB marker this peer sent FOR ONE FAMILY, and
-// releases the hold when that was the last family an expected peer owed.
+// meets the rule of the hold when that was the last family an expected peer owed.
 //
 // fam is what the marker itself names (WireUpdate.IsEOR), not a count. RFC 4724
 // Section 4.1 defers "for an address family", so a second marker for a family
@@ -568,22 +723,25 @@ func (h *updateDelayHold) peerDown(p *Peer) {
 	h.forgetLocked(p)
 }
 
-// release ends the hold for the named reason and runs every held peer's initial
-// routing update. It is idempotent: a second call after the hold has ended finds
-// released set and does nothing, so the two deadlines and the convergence test
-// can race without producing two initial updates for one peer.
+// release ends the hold for the named reason, whether or not its rule was met or
+// the routes are selected, runs every held peer's initial routing update, and
+// reports whether this call ended it. It is idempotent: a second call after the
+// hold has ended finds released set and does nothing, so the deadlines, the
+// convergence test and the report of the selection can race without producing two
+// initial updates for one peer.
 //
 // A release requested after the reactor's context is done is refused. Shutdown
 // stops the WAIT; it does not advertise.
-func (h *updateDelayHold) release(reason updateDelayReleaseReason) {
+func (h *updateDelayHold) release(reason updateDelayReleaseReason) bool {
 	h.mu.Lock()
-	if !h.armed || h.released || h.stoppingLocked() {
+	if !h.endableLocked() {
 		h.mu.Unlock()
-		return
+		return false
 	}
 	peers := h.releaseLocked(reason)
 	h.mu.Unlock()
 	runHeldInitialUpdates(peers)
+	return true
 }
 
 // releaseIfAnyHeld ends the hold when at least one peer is held, and does
@@ -596,7 +754,7 @@ func (h *updateDelayHold) release(reason updateDelayReleaseReason) {
 // which is the churn the feature exists to remove.
 func (h *updateDelayHold) releaseIfAnyHeld() {
 	h.mu.Lock()
-	if !h.armed || h.released || h.stoppingLocked() {
+	if !h.endableLocked() {
 		h.mu.Unlock()
 		return
 	}
@@ -611,9 +769,9 @@ func (h *updateDelayHold) releaseIfAnyHeld() {
 	runHeldInitialUpdates(peers)
 }
 
-// releaseIfConvergedLocked ends the hold when every expected peer has finished
-// its initial routing update to this speaker. The caller MUST hold h.mu and MUST
-// run the returned peers after it drops the lock.
+// releaseIfConvergedLocked meets the rule of the hold when every expected peer has
+// finished its initial routing update to this speaker (meetRuleLocked). The caller
+// MUST hold h.mu and MUST run the returned peers after it drops the lock.
 //
 // An EMPTY expected set never converges. "Every expected peer is settled" is
 // true of an empty set, so a hold armed on a config with no statically
@@ -627,8 +785,8 @@ func (h *updateDelayHold) releaseIfAnyHeld() {
 // release path an EXTERNAL event drives. An End-of-RIB arriving after the
 // reactor's context is canceled would otherwise release the hold and spawn the
 // initial routing update for every held peer, onto a wire that is closing, which
-// is exactly what this type's own comment says a shutdown must not do. The other
-// two paths are timers this hold owns; this one is a peer's message.
+// is exactly what this type's own comment says a shutdown must not do. The
+// deadlines are timers this hold owns; this one is a peer's message.
 //
 // Returns the held updates to run, nil when nothing was released. It returned a
 // second bool nobody read.
@@ -642,7 +800,7 @@ func (h *updateDelayHold) releaseIfConvergedLocked() []heldInitialUpdate {
 	if h.settledCountLocked() < len(h.expected) {
 		return nil
 	}
-	return h.releaseLocked(updateDelayConverged)
+	return h.meetRuleLocked(updateDelayConverged)
 }
 
 // heldInitialUpdate is one initial routing update the hold owed: the peer, the
@@ -654,7 +812,7 @@ type heldInitialUpdate struct {
 	delivery *peerUpDelivery
 }
 
-// releaseLocked marks the hold ended, stops both deadlines, and returns the
+// releaseLocked marks the hold ended, stops its timers, and returns the
 // initial routing updates it owed. The caller MUST hold h.mu and MUST run the
 // returned updates after it drops the lock.
 //
@@ -673,6 +831,9 @@ func (h *updateDelayHold) releaseLocked(reason updateDelayReleaseReason) []heldI
 	}
 	if h.establishWait != nil {
 		h.establishWait.Stop()
+	}
+	if h.selectionLimit != nil {
+		h.selectionLimit.Stop()
 	}
 
 	updates := make([]heldInitialUpdate, 0, len(h.held))
@@ -887,6 +1048,17 @@ func (p *Peer) holdOrStartInitialRoutes(session *Session, delivery *peerUpDelive
 	}
 	p.spawnInitialSync(session)
 	return false
+}
+
+// initialRoutesHeld reports whether the startup convergence hold keeps this peer's
+// initial routing update now. It takes p.mu and the lock of the hold one after the
+// other and never nests them, so the caller MUST hold neither.
+func (p *Peer) initialRoutesHeld() bool {
+	r := p.reactor
+	if r == nil {
+		return false
+	}
+	return r.updateDelayOf(p.networkInstance()).holds(p)
 }
 
 // updateDelayPeerDown tells the startup convergence hold this peer has left

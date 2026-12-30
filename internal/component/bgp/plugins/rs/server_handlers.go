@@ -197,6 +197,7 @@ func (rs *routeServer) handleOwnerRemoved(event *Event) {
 		actor.retainedFamilies = nil
 		actor.adoptionOpen = false
 		actor.replayFailure = nil
+		actor.replayWalk = replayWalk{}
 		delete(rs.pausedPeers, key)
 		delete(rs.pausedSince, key)
 		keys = append(keys, key)
@@ -240,6 +241,7 @@ func (rs *routeServer) handleStateDown(key workerKey, generation uint64) {
 	peer.downGeneration = generation
 	peer.retainedFamilies = keep
 	peer.replayFailure = nil
+	peer.replayWalk = replayWalk{}
 	destSession := peer.DestinationSession
 	delete(rs.pausedPeers, key)
 	delete(rs.pausedSince, key)
@@ -778,6 +780,7 @@ func (rs *routeServer) handleStateUp(key workerKey, initialReplay, destinationSe
 	peer.downApplied = false
 	peer.adoptionOpen = true
 	peer.replayFailure = nil
+	peer.replayWalk = replayWalk{}
 	peer.SessionGeneration = generation
 	peer.DestinationSession = destinationSession
 	peer.Up = true
@@ -883,42 +886,51 @@ func (rs *routeServer) endReplay(key workerKey, done chan struct{}) {
 // Runs in a per-peer lifecycle goroutine — not blocking the event loop.
 // The gen parameter is the replay generation at the time handleStateUp was called.
 // If the peer's ReplayGen has changed (rapid reconnect), this goroutine is stale
-// and sends nothing more. On every exit it opens done (endReplay), after its
-// End-of-RIB, which releases the live forwards held behind it.
+// and sends nothing more. On every exit it opens done (endReplay).
+//
+// The whole run has one time budget (ribevents.ReplayTimeBudget): from here to the
+// first written page, the wait for the sources included, then from each written
+// page to the next, and from the last one to the report. So a replay that makes
+// progress has no limit on its length, and one that does not gives up before the
+// engine's replay fence can fall. A read that fails ends it with no report
+// (endFailedReplay).
 // initialReplay MUST be the receipt captured by this replay's peer-up event.
 func (rs *routeServer) replayForPeer(parent context.Context, key workerKey, gen, cut, initialReplay uint64, done chan struct{}) {
 	peerAddr := key.address.String()
 	defer rs.endReplay(key, done)
-	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
-	defer cancel()
+	run := rs.startReplayRun(key, gen)
+	defer rs.keepReplayWalk(run, key, gen)
+	ctx := context.WithValue(parent, replayRunKey{}, run)
 
 	// RFC 4271 Section 9.2: "All newly installed routes and all newly unfeasible
 	// routes for which there is no replacement route SHALL be advertised to its
 	// peers by means of an UPDATE message."
 	// The live rail sends this client no withdrawal at or below its cut, so the
 	// first page MUST NOT hold a route such a withdrawal removed.
-	current, waitErr := rs.waitReplaySources(ctx, key, gen)
+	current, waitErr := rs.waitReplaySources(ctx, run, key, gen)
 	if waitErr != nil {
-		rs.endReplaySourceWait(ctx, parent, key, gen, cut, initialReplay, waitErr)
+		rs.endFailedReplay(ctx, run, key, gen, cut, initialReplay, waitErr)
 		return
 	}
 	if !current {
 		return
 	}
 
-	// Full replay from index 0.
+	// Full replay from index 0. A repeat goes on after the last page that was written.
 
-	// "<peer> <from-index> <max-msg-id>": resume from the start, stop at the cut.
+	// "<peer> <from-index> <max-msg-id>": resume from the walk, stop at the cut.
+	from := run.walk.cursor
 	cutArg := textbuf.StringUint(cut)
 
-	first, err := ribevents.RelayReplay(ctx, rs.dispatchCommand, rs.relayReplayRead, peerAddr, 0, cutArg)
+	first, err := ribevents.RelayReplay(ctx, rs.storeDispatch(run), rs.relayReplayRead, peerAddr, from, cutArg)
+	run.walk.cursor = max(from, first.LastIndex)
 	if err != nil {
-		rs.finishOptionalReplayRead(parent, key, gen, cut, initialReplay, err)
+		rs.endFailedReplay(ctx, run, key, gen, cut, initialReplay, err)
 		return
 	}
 
 	rs.noteReplayStore(false)
-	progress := replayProgressOf(first, 0)
+	progress := replayProgressOf(first, from)
 
 	// A rapid reconnect made this goroutine stale: the newer one owns the
 	// peer's replay, and nothing more is sent from here.
@@ -965,7 +977,7 @@ func (rs *routeServer) replayForPeer(parent context.Context, key workerKey, gen,
 				"code", lifecycleDoctorCode,
 				"peer", peerAddr, "cut", cut, "ingested", progress.ingestedString(), "budget", replayCatchUpBudget,
 				"fix", lifecycleDoctorFix)
-			rs.failReplay(key, gen, errors.New("original peer-up replay did not cover its captured cut"))
+			rs.endFailedReplay(ctx, run, key, gen, cut, initialReplay, errReplayCutNotCovered)
 			return
 		}
 		rs.sleep(replayConvergenceDelay)
@@ -975,7 +987,7 @@ func (rs *routeServer) replayForPeer(parent context.Context, key workerKey, gen,
 				"code", lifecycleDoctorCode,
 				"peer", peerAddr, "error", deltaErr,
 				"fix", lifecycleDoctorFix)
-			rs.finishOptionalReplayRead(parent, key, gen, cut, initialReplay, deltaErr)
+			rs.endFailedReplay(ctx, run, key, gen, cut, initialReplay, deltaErr)
 			return
 		}
 		progress = next
@@ -994,7 +1006,7 @@ func (rs *routeServer) replayForPeer(parent context.Context, key workerKey, gen,
 				"code", lifecycleDoctorCode,
 				"peer", peerAddr, "attempt", i, "error", deltaErr,
 				"fix", lifecycleDoctorFix)
-			rs.finishOptionalReplayRead(parent, key, gen, cut, initialReplay, deltaErr)
+			rs.endFailedReplay(ctx, run, key, gen, cut, initialReplay, deltaErr)
 			return
 		}
 		progress = next
@@ -1004,12 +1016,8 @@ func (rs *routeServer) replayForPeer(parent context.Context, key workerKey, gen,
 	}
 
 	// Send End-of-RIB per negotiated family (RFC 4271).
-	// Re-check generation: peer may have reconnected during the delta loop.
-	if err := rs.replayFlowSpecs(parent, key, gen, cut); err != nil {
-		rs.failReplay(key, gen, err)
-		return
-	}
-	rs.finishReplayOutput(parent, key, gen, initialReplay)
+	// sendEOR checks the generation again: the peer may have reconnected meanwhile.
+	rs.finishReplay(ctx, run, key, gen, cut, initialReplay)
 }
 
 // sendEOR sends End-of-RIB markers for each of the peer's negotiated families.
@@ -1062,7 +1070,8 @@ func (rs *routeServer) sendEOR(ctx context.Context, key workerKey, gen, initialR
 }
 
 // signalSessionReady reports completion of this plugin's initial replay so the
-// engine can release live forwards held behind it. End-of-RIB is independent.
+// engine can release what it holds behind that replay. A replay that missed a
+// stored route MUST NOT be reported.
 // initialReplay MUST come from the replay's peer-up event, never a current-session lookup.
 func (rs *routeServer) signalSessionReady(ctx context.Context, target rpc.ForwardTarget, initialReplay uint64) error {
 	if initialReplay == 0 {
@@ -1126,9 +1135,13 @@ func replayProgressOf(walk ribevents.ReplayProgress, prevCursor uint64) replayPr
 }
 
 // deltaReplay relays whatever adj-rib-in has stored since prev.cursor, still
-// bounded by the same cut, and folds the walk into a new progress.
+// bounded by the same cut, and folds the walk into a new progress. Its reads and
+// relays run inside the budget of the replay in ctx (replayRunOf).
 func (rs *routeServer) deltaReplay(ctx context.Context, peerAddr, cutArg string, prev replayProgress) (replayProgress, error) {
-	walk, err := ribevents.RelayReplay(ctx, rs.dispatchCommand, rs.relayReplayRead, peerAddr, prev.cursor, cutArg)
+	run := replayRunOf(ctx)
+	ctx = context.WithValue(ctx, replayRunKey{}, run)
+	walk, err := ribevents.RelayReplay(ctx, rs.storeDispatch(run), rs.relayReplayRead, peerAddr, prev.cursor, cutArg)
+	run.walk.cursor = max(run.walk.cursor, walk.LastIndex)
 	if err != nil {
 		return prev, err
 	}

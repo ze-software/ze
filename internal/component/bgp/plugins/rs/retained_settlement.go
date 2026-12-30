@@ -157,19 +157,18 @@ func (rs *routeServer) settleRetainedEvents(ctx context.Context) (result error) 
 			}
 		}
 	}
-	// Every replay phase and superseded UP replay is admitted before launch.
-	// This join includes escaped store pages and their actual relays.
-	if err := rs.settleReplays(ctx); err != nil {
-		return rs.settlementFailure(workerKey{}, err)
-	}
-	if err := rs.unknownOutputFailure(); err != nil {
-		return err
-	}
-	if err := rs.retryCurrentReplays(ctx); err != nil {
-		return err
-	}
+	// No running replay is joined: a client that reads slowly would refuse the
+	// cleanup of every source. A page that was read before the seal and is offered
+	// after it takes no sealed route along, because relayWritten judges each route
+	// and enrolls its output under withdrawalMu, which sealCleanup takes too. An
+	// output that was enrolled before the seal MUST end before the purge: bgp-rib
+	// withdraws only what was recorded as sent by then.
 	if err := joinReplays(ctx, rs.outputs.snapshot()); err != nil {
 		return rs.settlementFailure(workerKey{}, err)
+	}
+	// This MUST follow the join, which can end an output with an unknown outcome.
+	if err := rs.unknownOutputFailure(); err != nil {
+		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return rs.settlementFailure(workerKey{}, err)
@@ -199,6 +198,7 @@ func (rs *routeServer) settleRetainedEvents(ctx context.Context) (result error) 
 			return rs.settlementFailure(key, err)
 		}
 	}
+	rs.retryCurrentReplays()
 	return ctx.Err()
 }
 

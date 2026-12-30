@@ -1891,7 +1891,7 @@ module ze-plugin-engine {
         leaf failure-cause {
             type uint8 { range "0..5"; }
             description "Classification of failure. 1: the request was bound to one destination session and the engine refused it because that session had retired, a definite non-delivery. 2: the request was a BoRR bound to one destination session and the engine refused it because the End-of-RIB of that family has not been sent on that session; the session lives, nothing was sent, and the caller asks again later. 3: the request was a refresh offer bound to one destination session, and an export filter whose on-error is reject gave no answer about its routes; those routes were neither sent nor withdrawn, and the failure text names the filter. 4: the request offered a held route again on one destination session, and Ze left it alone because an election owes the route or a newer write overtook it; the caller can offer it again. 5: the request offered a received route whose source can no longer send it; the RIB replaces or removes the route. Causes 4 and 5 speak for the whole request: when it named several routes, some may have been sent, and the counts do not say which. 0 or absent: unclassified, the outcome stays unknown. Present only beside a failure and never beside replay-result.";
-            ze:help "Failure cause: 1 session ended, 2 End-of-RIB not sent, 3 no answer from a filter, 4 route owed or overtaken, 5 source ended.";
+            ze:help "Failure: 1 session ended, 2 End-of-RIB unsent, 3 filter silent, 4 route owed, 5 source ended.";
         }
         leaf filter-timed-out {
             type boolean;
@@ -2694,8 +2694,12 @@ matching namespace and event-type.";
         }
         output {
             uses refresh-marker;
-            leaf outcome { type uint8 { range "0..3"; } mandatory true; description "1 written, 2 enhanced markers were not negotiated, 3 the session did not negotiate the family. 0 only beside failure-cause 1."; ze:help "Final marker outcome."; }
-            uses ended-session-cause;
+            leaf outcome { type uint8 { range "0..3"; } mandatory true; description "1 written, 2 enhanced markers were not negotiated, 3 the session did not negotiate the family. 0 only beside a failure-cause."; ze:help "Final marker outcome."; }
+            leaf failure-cause {
+                type uint8 { range "0..2"; }
+                description "Why the marker has no outcome. 1: no established session carries the requested destination and session token any more, so nothing was delivered and the destination is owed nothing. 2: the action was a begin and the End-of-RIB of the family has not been sent on that session; the session lives, nothing was sent, and the caller asks again later. 0 or absent: the outcome stands.";
+                ze:help "Failure classification: 1 ended destination session, 2 End-of-RIB unsent.";
+            }
         }
     }
 

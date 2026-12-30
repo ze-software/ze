@@ -117,7 +117,7 @@ func captureStaleMeta(r *RIBManager) *[]any {
 // (seenBefore true) whose sent copy is current against the source's received
 // route; collectPeerUpReplay must hand on stale level 2 when the source route
 // arrived LLGR_STALE, though the copy's own StaleLevel is 0, and level 0 when
-// it arrived fresh. replayRoutesWithCursor then carries it as meta["stale"].
+// it arrived fresh. runPeerUpReplay then carries it as meta["stale"].
 //
 // VALIDATES: a received LLGR_STALE route replayed to a re-established neighbor reaches the
 // readvertise egress filters at stale level 2.
@@ -149,7 +149,7 @@ func TestPeerUpReplayReportsSourceIngressLevel(t *testing.T) {
 			assert.Equal(t, tc.level, groups[0].Route.StaleLevel)
 
 			levels := captureStaleMeta(r)
-			r.replayRoutesWithCursor(replayStaleDestination.String(), groups, 1)
+			r.runPeerUpReplay(t.Context(), &peerUpReplay{address: replayStaleDestination.String(), cameUp: true, groups: groups, initialReplay: 1})
 			require.Len(t, *levels, 1, "one route command")
 			assert.Equal(t, tc.meta, (*levels)[0])
 		})

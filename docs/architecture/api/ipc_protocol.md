@@ -259,7 +259,19 @@ on completion; another connection's identical ID has no authority. A missing
 receipt or transport failure returns `CancellationUnsettledError`, never a
 successful remote join. A partial cancellable frame ends the connection rather
 than leaving a reusable stream with incomplete framing. The selected-output
-contract specifies its work and cancellation deadlines.
+contract specifies its work and cancellation deadlines. The recipient answers the
+canceled request before it acknowledges the cancellation. `CallRPCCancellable` drops
+that answer and returns the context error; `CallCachedWrite` returns it, because it is
+the receipt that the writers of a cached write ended.
+
+A request that arrives after its deadline is refused before its handler runs. An
+operation whose handler answers such a request itself says so in its scope
+(`RequestScope.AnswerExpired`): the receiver then enrolls the request with a context that
+has ended, and the handler begins no work. The bound cached writes do this, so a late one
+gets its receipt
+([cached-write errors](process-protocol.md#cached-write-errors-and-joined-output)).
+<!-- source: pkg/plugin/rpc/request_receiver.go -- RequestScope.AnswerExpired, RequestReceiver.Admit -->
+<!-- source: internal/component/plugin/server/dispatch_cached_bound.go -- cachedWriteScope -->
 
 The peer can read a complete request before the sender's `Write` returns.
 On a transport with write deadlines, cancellation interrupts the write with
@@ -277,7 +289,7 @@ ends. A duplicate live ID, from any method, ends the connection and cancels and
 joins admitted work; the daemon never answers the duplicate under an ID the
 original call still owns. Completed IDs are not retained as history.
 <!-- source: pkg/plugin/rpc/cancel.go -- CancelRequestInput, CancelRequestOutput, CancellationUnsettledError -->
-<!-- source: pkg/plugin/rpc/mux_cancel.go -- MuxConn.CallRPCCancellable, cancelAndJoin -->
+<!-- source: pkg/plugin/rpc/mux_cancel.go -- MuxConn.CallRPCCancellable, MuxConn.CallCachedWrite, cancelAndJoin -->
 <!-- source: pkg/plugin/rpc/write_cancel.go -- Conn.armWriteCancellation, Conn.installWriteInterrupt, Conn.finishWrite -->
 
 ### Event Format (Engine → Plugin)

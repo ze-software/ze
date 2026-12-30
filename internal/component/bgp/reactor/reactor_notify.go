@@ -903,7 +903,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			if aw, parseErr := wu.Attrs(); parseErr == nil {
 				msg.AttrsWire = aw
 			}
-			msg.PrePolicy = sentPrePolicyInput(origin, wu, peerAddr)
+			msg.PrePolicy = sentPrePolicyInput(origin, wu, peerInfo.NetworkInstance, peerAddr)
 		}
 	}
 

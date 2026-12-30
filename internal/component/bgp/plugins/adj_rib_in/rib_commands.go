@@ -1443,7 +1443,12 @@ func (r *AdjRIBInManager) replayCommand(args []string) (string, any, error) {
 		cut = replayUpTo(maxMsgID)
 	}
 
-	routes, maxSeq := r.buildReplayRoutes(targetPeer, fromIndex, cut)
+	// Read before the walk, for the reason pageAtPosition gives.
+	pos, tracked := r.ingestPosition()
+	routes, maxSeq, err := r.selfReplayRoutes(targetPeer, fromIndex, cut)
+	if err != nil {
+		return statusError, "", err
+	}
 
 	// The relay carries the whole replay (original arg as the destination), in
 	// bounded chunks. A failure surfaces as statusError so the caller can tell a
@@ -1464,7 +1469,7 @@ func (r *AdjRIBInManager) replayCommand(args []string) (string, any, error) {
 	// Omitted rather than zeroed when untracked: 0 is the real "nothing ingested
 	// yet" and is precisely the losing case (see replay_cut.go).
 	result := map[string]any{"last-index": maxSeq, replayKeyReplayed: len(routes)}
-	if pos, tracked := r.ingestPosition(); tracked {
+	if tracked {
 		result["ingested-msg-id"] = pos
 	}
 	return statusDone, result, nil

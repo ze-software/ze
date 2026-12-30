@@ -40,6 +40,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -58,10 +59,9 @@ const (
 // report that cannot get through fails and logs a WARN rather than blocking
 // its caller.
 //
-// No engine timer races it: the End-of-RIB waits for no session-ready report
-// (owner ruling, 2026-09-18), and this plugin declares no replay fence
-// (Registration.FencesLiveForwards), so its report is credited to the peer's
-// expectation set and lowers nothing.
+// No engine timer races it: the End-of-RIB waits only for the reports of plugins that
+// declare a replay fence (Registration.FencesLiveForwards), and this one declares none.
+// Its report is credited to the peer's expectation set and lowers nothing.
 const sessionReadyTimeout = time.Second
 
 // loggerPtr is the package-level logger, disabled by default.
@@ -140,7 +140,7 @@ type RawRoute struct {
 	// RawMessage). It is NOT this plugin's own seqCounter: seqCounter orders
 	// this plugin's stores, whereas MsgID is the ONE quantity bgp-rs and
 	// bgp-adj-rib-in both observe for the same route, which is what lets the
-	// peer-up cut be expressed identically on both sides. See buildReplayRoutes'
+	// peer-up cut be expressed identically on both sides. See selfReplayRoutes'
 	// maxMsgID bound and rs PeerState.ForwardFrom.
 	//
 	// Zero means the producer supplied no generation. Validation decisions with
@@ -383,7 +383,13 @@ func newSeqMap() *seqmap.Map[compactRouteKey, *RawRoute] {
 // of its node in ze-rib-cmd.yang (ze:help, description, ze:hidden and the
 // node's leaves), never of this list. The plugin-to-plugin plumbing below is
 // hidden there.
+//
+// The two commands with which bgp-rs and bgp-rr read this store for a peer-up
+// replay declare the time budget of that replay as their timeout. Without it the
+// engine ends a call after 30 seconds, and a page that needs 40 never arrives.
+// The other callers bring a shorter limit of their own.
 func commandDecls() []sdk.CommandDecl {
+	const replayReadSeconds = int(ribevents.ReplayTimeBudget / time.Second)
 	return []sdk.CommandDecl{
 		// Plugin-to-plugin plumbing for `show rib bgp | adj-rib-in`,
 		// `show rib bgp | pre-policy`, and `show rib bgp | adj-rib-in | status`.
@@ -394,7 +400,7 @@ func commandDecls() []sdk.CommandDecl {
 		// Plugin-to-plugin plumbing: the replay owner (bgp-rr, bgp-rs) or the
 		// reactor reads the routes a replay owes, page by page, and relays them
 		// under the caller's send grant (ribevents.ReplayRoutesCommand).
-		{Name: ribevents.ReplayRoutesCommand, Failures: replayRoutesFailureDecls(), Instance: true},
+		{Name: ribevents.ReplayRoutesCommand, Failures: replayRoutesFailureDecls(), Instance: true, Timeout: replayReadSeconds},
 		// Plugin-to-plugin plumbing: bgp-rr and bgp-rs read one source path's
 		// state after its validation changed and relay it under their own send
 		// grant (ribevents.ReplayPathCommand).
@@ -403,7 +409,7 @@ func commandDecls() []sdk.CommandDecl {
 		// store's eligibility lookup in memory (the daemon's forward path and
 		// a RIB, while this store runs forked) asks it here, the command the
 		// validation-gate announcement names (ribevents.EligibilityRequest).
-		{Name: eligibilityCommand, Instance: true},
+		{Name: eligibilityCommand, Instance: true, Timeout: replayReadSeconds},
 		// Plugin-to-plugin plumbing, not an operator verb: bgp-rs claims
 		// peer-up replay ownership with this at startup.
 		{Name: "request bgp adj-rib-in claim-replay", Instance: true},
@@ -833,8 +839,8 @@ func (r *AdjRIBInManager) handleStructuredState(se *rpc.StructuredEvent) {
 	}
 	if se.RIBFromDisable {
 		// The peer's compiled bus rib block says `from disable`: replay neither
-		// stored routes nor FlowSpec rules, and still report session ready so
-		// End-of-RIB is not held.
+		// stored routes nor FlowSpec rules, and still report session ready, as
+		// every peer-up with a token does.
 		r.signalSessionReady(peer, se.PeerAddress, initialReplay)
 		return
 	}
@@ -851,9 +857,12 @@ func (r *AdjRIBInManager) runPeerUpReplay(peer receivedPeer, peerAddress string,
 	r.clearReplayFailure(peer)
 	// No other plugin drives peer-up replay for THIS peer, so nothing else
 	// tracks a cut and nothing else forwards these routes: replay all of them.
-	// buildReplayRoutes takes RLock internally; relayRoutesTo does I/O and
+	// selfReplayRoutes takes RLock internally; relayRoutesTo does I/O and
 	// waits on the engine.
-	routes, _ := r.buildReplayRoutes(peer.address, 0, unboundedReplay())
+	routes, _, missing := r.selfReplayRoutes(peer.address, 0, unboundedReplay())
+	if missing != nil {
+		r.reportPeerUpReplayFailure(peer, peerAddress, "route replay", len(routes), missing)
+	}
 	if err := r.relayRoutesTo(rpc.RelayStoredRouteInput{NetworkInstance: r.networkInstance, Destination: peerAddress, DestinationOwner: owner, DestinationSession: initialReplay, Routes: routes}); err != nil {
 		r.reportPeerUpReplayFailure(peer, peerAddress, "route replay", len(routes), err)
 	}
@@ -870,11 +879,11 @@ func (r *AdjRIBInManager) reportPeerUpReplayFailure(peer receivedPeer, peerAddre
 	reason := reasonBuf.Reset().Str(kind).Str(" failed: ").Err(err).String()
 	r.recordReplayFailure(peer, reason)
 
-	fix := fixResetBGPPeerInInstance(r.networkInstance, peerAddress)
+	fix := bgp.ResetPeerCommand(r.networkInstance, peerAddress)
 	var msgBuf textbuf.Buffer
 	msg := fitReportText(
 		msgBuf.Reset().Str("adj-rib-in: peer-up ").Str(reason).
-			Str(" for peer ").Str(peerAddress).
+			Str(" for peer ").Str(bgp.PeerInInstance(r.networkInstance, peerAddress)).
 			Str("; the peer may be missing routes learned before it came up").String(),
 		rpc.ReportMessageMax,
 	)
@@ -928,10 +937,10 @@ func (r *AdjRIBInManager) signalSessionReady(peer receivedPeer, peerAddress stri
 	command := tb.Reset().Str("request peer ").Str(peerAddress).Str(" plugin session ready session ").Uint(initialReplay).String()
 	if err := r.sendSessionReady(ctx, command); err != nil {
 		r.recordSessionReadyFailure(peer, initialReplay, err)
-		fix := fixResetBGPPeerInInstance(r.networkInstance, peerAddress)
+		fix := bgp.ResetPeerCommand(r.networkInstance, peerAddress)
 		var msgBuf textbuf.Buffer
 		msg := fitReportText(
-			msgBuf.Reset().Str("adj-rib-in: session-ready report for peer ").Str(peerAddress).
+			msgBuf.Reset().Str("adj-rib-in: session-ready report for peer ").Str(bgp.PeerInInstance(r.networkInstance, peerAddress)).
 				Str(" failed: ").Err(err).
 				Str("; the peer's live forwards stay fenced and delayed behind replay").String(),
 			rpc.ReportMessageMax,
@@ -1263,8 +1272,8 @@ func (r *AdjRIBInManager) handleState(event *bgp.Event) {
 		return
 	}
 	if event.RIBFromDisable {
-		// Match typed delivery: skip stored-route and FlowSpec replay while
-		// still signaling session ready so End-of-RIB is not held.
+		// Match typed delivery: skip stored-route and FlowSpec replay, and still
+		// report session ready.
 		r.signalSessionReady(peer, event.GetPeerAddress(), initialReplay)
 		return
 	}
@@ -1317,8 +1326,8 @@ func (r *AdjRIBInManager) ingestPosition() (msgID uint64, tracked bool) {
 	return r.ingestedMsgID.Load(), r.ingestTracked
 }
 
-// buildReplayRoutes collects the stored routes to replay to a target peer.
-// Returns the routes and the maximum sequence index among them.
+// selfReplayRoutes collects the stored routes that this plugin itself replays to a
+// target peer. Returns the routes and the maximum sequence index among them.
 // Uses seqmap.Since for O(log N + K) delta replay instead of O(N) full scan.
 //
 // fromIndex is a RESUME CURSOR, not a first-wanted index: it is the last-index
@@ -1342,17 +1351,26 @@ func (r *AdjRIBInManager) ingestPosition() (msgID uint64, tracked bool) {
 // local AS first and then running only the session's export filters, so a
 // replayed route and a forwarded one diverged on the wire. That divergence was
 // spec-fixit-bgp-egress-rail-divergence, closed 2026-08-14.
-func (r *AdjRIBInManager) buildReplayRoutes(targetPeer netip.Addr, fromIndex uint64, cut replayCut) ([]rpc.StoredRoute, uint64) {
+//
+// The error says that a source is missing from the routes, because its import policy is
+// being changed (walkReplayRoutes). The routes of the other sources come beside it.
+func (r *AdjRIBInManager) selfReplayRoutes(targetPeer netip.Addr, fromIndex uint64, cut replayCut) ([]rpc.StoredRoute, uint64, error) {
 	var out []rpc.StoredRoute
 	var maxSeq uint64
-	r.walkReplayRoutes(targetPeer, fromIndex, cut, func(seq uint64, source string, rt *RawRoute) bool {
+	undecided := r.walkReplayRoutes(targetPeer, fromIndex, cut, func(seq uint64, source string, rt *RawRoute) bool {
 		out = append(out, r.replayStoredRoute(source, rt))
 		if seq > maxSeq {
 			maxSeq = seq
 		}
 		return true
 	})
-	return out, maxSeq
+	if undecided != "" {
+		return out, maxSeq, opererr.New(
+			"adj-rib-in cannot replay the routes of peer "+undecided,
+			"The import policy of that peer is being changed, and the change is not decided yet. Run the replay again when the commit has ended.",
+			fixReplayPeerUsage)
+	}
+	return out, maxSeq, nil
 }
 
 // walkReplayRoutes calls visit for every stored route a replay to targetPeer
@@ -1362,12 +1380,17 @@ func (r *AdjRIBInManager) buildReplayRoutes(targetPeer netip.Addr, fromIndex uin
 // visit returns false to end the current source's walk; the walk then moves to
 // the next source.
 //
+// undecided names a source with a route that the walk passed over only because a
+// change of its import policy is applied and not decided yet. An abort of the change
+// brings that route back, so what the walk gave is not the table. Empty stands for no
+// such source.
+//
 // It holds the store's read lock for the whole walk, so visit MUST NOT call
 // back into the store. rt is the store's own route: visit MUST NOT modify it
 // or keep it past the call. visit gets the stored route rather than a built
 // rpc.StoredRoute so that the caller builds the value where it keeps it: a
 // pointer to a value built here escapes, one heap allocation per route.
-func (r *AdjRIBInManager) walkReplayRoutes(targetPeer netip.Addr, fromIndex uint64, cut replayCut, visit func(seq uint64, source string, rt *RawRoute) bool) {
+func (r *AdjRIBInManager) walkReplayRoutes(targetPeer netip.Addr, fromIndex uint64, cut replayCut, visit func(seq uint64, source string, rt *RawRoute) bool) (undecided string) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -1393,7 +1416,8 @@ func (r *AdjRIBInManager) walkReplayRoutes(targetPeer netip.Addr, fromIndex uint
 				return true
 			}
 			// RFC 8212 Section 3: an applied import denial excludes the route.
-			if r.sourcePolicyDeniedLocked(rt.SourceOwner, rt.SourcePolicyEpoch) {
+			denied := r.sourcePolicyDeniedLocked(rt.SourceOwner, rt.SourcePolicyEpoch)
+			if denied && !r.sourcePolicyOpenLocked(rt.SourceOwner, rt.SourcePolicyEpoch) {
 				return true
 			}
 			if seq <= fromIndex {
@@ -1411,9 +1435,14 @@ func (r *AdjRIBInManager) walkReplayRoutes(targetPeer netip.Addr, fromIndex uint
 			if cut.excludes(rt.MsgID) {
 				return true
 			}
+			if denied {
+				undecided = sourceStr
+				return true
+			}
 			return visit(seq, sourceStr, rt)
 		})
 	}
+	return undecided
 }
 
 // replayStoredRoute is the rpc.StoredRoute a replay sends for rt, learned from
@@ -1453,12 +1482,9 @@ func replayStoredRoute(source string, rt *RawRoute) rpc.StoredRoute {
 // replay of a large Adj-RIB-In fails as one oversized frame, losing every route
 // at once. relay_chunk.go states the budget and why the bound is bytes.
 //
-// Returns an error when ANY chunk fails. The caller MUST propagate it. bgp-rs
-// sends End-of-RIB on its failure path too (rs/server_handlers.go, "Always send
-// EOR when replay terminates"), so propagating does not by itself stop a peer
-// being told its table is complete -- what it does is make the failure visible
-// at ERROR instead of WARN-and-continue, and skip the delta-convergence loop
-// that would otherwise run against a replay that never happened.
+// Returns an error when ANY chunk fails. The caller MUST propagate it: it makes the
+// failure visible at ERROR instead of WARN-and-continue, and skips the
+// delta-convergence loop that would otherwise run against a replay that never happened.
 func (r *AdjRIBInManager) relayRoutes(destination string, routes []rpc.StoredRoute) error {
 	return r.relayRoutesTo(rpc.RelayStoredRouteInput{Destination: destination, Routes: routes})
 }
@@ -1479,7 +1505,7 @@ func (r *AdjRIBInManager) relayRoutesTo(input rpc.RelayStoredRouteInput) error {
 		if err := r.relayChunk(ctx, chunk); err != nil {
 			logger().Warn("relay-stored-route failed",
 				"code", codeDoctorBGPPeerUpReplayIncomplete,
-				"fix", fixResetBGPPeerInInstance(r.networkInstance, destination),
+				"fix", bgp.ResetPeerCommand(r.networkInstance, destination),
 				"peer", destination, "routes", len(routes),
 				"chunk-start", start, "chunk-routes", end-start, "error", err)
 			return err

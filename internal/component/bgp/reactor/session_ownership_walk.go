@@ -173,6 +173,7 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 		}
 	}
 	w.recordOrigin(entry)
+	entry.judged = item.judgedGeneration()
 	if entry.hasSelection() {
 		w.selected = true
 	}

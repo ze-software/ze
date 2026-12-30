@@ -114,12 +114,14 @@ func (rs *routeServer) owedReplaySources(key workerKey, gen uint64) (sources []r
 //
 // The loop is ribevents.ReplaySourceWait, shared with the route reflector.
 // current is false when the client's session ended or was replaced meanwhile,
-// and the replay then sends nothing. The wait is bounded by ctx, and the caller
-// MUST report the error it ends with (endReplaySourceWait).
-func (rs *routeServer) waitReplaySources(ctx context.Context, key workerKey, gen uint64) (current bool, err error) {
+// and the replay then sends nothing. The wait is bounded by the budget of run,
+// which it shares with the first page, and the caller MUST report the error it
+// ends with (endFailedReplay).
+func (rs *routeServer) waitReplaySources(ctx context.Context, run *replayRun, key workerKey, gen uint64) (current bool, err error) {
+	ask := rs.storeDispatch(run)
 	wait := ribevents.ReplaySourceWait{
 		Dispatch: func(ctx context.Context, command string, args ...string) (string, json.RawMessage, error) {
-			status, data, err := rs.dispatchCommand(ctx, command, args...)
+			status, data, err := ask(ctx, command, args...)
 			if err == nil {
 				rs.noteReplayStore(false)
 			}
@@ -130,7 +132,9 @@ func (rs *routeServer) waitReplaySources(ctx context.Context, key workerKey, gen
 			return rs.owedReplaySources(key, gen)
 		},
 	}
-	current, err = wait.Run(ctx)
+	bounded, cancel := run.timer.Bound(ctx)
+	defer cancel()
+	current, err = wait.Run(bounded)
 	if err != nil {
 		return current, fmt.Errorf("bgp-rs replay source progress: %w", err)
 	}

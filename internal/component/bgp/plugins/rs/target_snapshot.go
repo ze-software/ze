@@ -23,16 +23,24 @@ func targetOf(key workerKey, peer *PeerState) (rpc.ForwardTarget, error) {
 	return rpc.ForwardTarget{Destination: key.address.String(), DestinationOwner: key.owner, DestinationSession: peer.DestinationSession}, nil
 }
 
-func (rs *routeServer) relayToTarget(ctx context.Context, target rpc.ForwardTarget, routes []rpc.StoredRoute) (result error) {
+func (rs *routeServer) relayToTarget(ctx context.Context, target rpc.ForwardTarget, routes []rpc.StoredRoute) error {
+	_, err := rs.relayWritten(ctx, target, routes)
+	return err
+}
+
+// relayWritten is relayToTarget for a caller that has to know whether the engine
+// took any route. written is false when this route server left out every one,
+// which is a success of which the engine hears nothing.
+func (rs *routeServer) relayWritten(ctx context.Context, target rpc.ForwardTarget, routes []rpc.StoredRoute) (written bool, result error) {
 	if target.DestinationOwner == 0 {
-		return errors.New("route-server relay has no captured destination owner")
+		return false, errors.New("route-server relay has no captured destination owner")
 	}
 	if target.DestinationSession == 0 {
-		return errors.New("route-server relay has no captured destination session")
+		return false, errors.New("route-server relay has no captured destination session")
 	}
 	reservations, prepareErr := rs.prepareStoredSources(ctx, routes)
 	if prepareErr != nil {
-		return prepareErr
+		return false, prepareErr
 	}
 	reservationsHeld := true
 	defer func() {
@@ -45,7 +53,7 @@ func (rs *routeServer) relayToTarget(ctx context.Context, target rpc.ForwardTarg
 	for {
 		checked, checkErr := rs.checkColdRoutes(ctx, routes)
 		if checkErr != nil {
-			return checkErr
+			return false, checkErr
 		}
 		rs.withdrawalMu.Lock()
 		filtered, err = rs.admitStoredRoutesLocked(ctx, routes, checked)
@@ -57,18 +65,18 @@ func (rs *routeServer) relayToTarget(ctx context.Context, target rpc.ForwardTarg
 	}
 	if err != nil {
 		rs.withdrawalMu.Unlock()
-		return err
+		return false, err
 	}
 	if len(filtered) == 0 {
 		rs.withdrawalMu.Unlock()
-		return nil
+		return false, nil
 	}
 	routes = filtered
 	done := make(chan struct{})
 	work, admitted := rs.outputs.begin(ctx, done)
 	if !admitted {
 		rs.withdrawalMu.Unlock()
-		return errors.New("route-server output admission is stopped")
+		return false, errors.New("route-server output admission is stopped")
 	}
 	rs.outputMu.Lock()
 	if rs.outputTargets == nil {
@@ -88,7 +96,9 @@ func (rs *routeServer) relayToTarget(ctx context.Context, target rpc.ForwardTarg
 	}()
 	ctx = work
 	if rs.relayStoredRouteHook != nil {
-		return rs.relayStoredRouteHook(target.Destination, routes)
+		err = rs.relayStoredRouteHook(target.Destination, routes)
+		return err == nil, err
 	}
-	return rs.plugin.RelayStoredRoute(ctx, rpc.RelayStoredRouteInput{NetworkInstance: rs.networkInstance, Destination: target.Destination, DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession, Routes: routes})
+	err = rs.plugin.RelayStoredRoute(ctx, rpc.RelayStoredRouteInput{NetworkInstance: rs.networkInstance, Destination: target.Destination, DestinationOwner: target.DestinationOwner, DestinationSession: target.DestinationSession, Routes: routes})
+	return err == nil, err
 }

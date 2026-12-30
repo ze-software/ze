@@ -1,5 +1,5 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- commands, bounds and records of the bgp-adj-rib-in reports.
-// Related: doctor.go -- fixResetBGPPeerInInstance, pruneValidationTimeoutsLocked, reportInternalDefect.
+// Related: doctor.go -- pruneValidationTimeoutsLocked, reportInternalDefect.
 // Related: rib_validation.go -- sweepExpiredPending prunes once per sweep.
 
 package adj_rib_in
@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -24,7 +25,7 @@ import (
 // "request peer <selector> teardown <subcode>" of ze-peer-cmd.yang.
 // PREVENTS: a fix line naming "ze clear bgp peer", which Ze does not have.
 func TestDoctorPeerResetFixIsACommandZeHas(t *testing.T) {
-	assert.Equal(t, "ze request peer 192.0.2.8 teardown 4", fixResetBGPPeerInInstance("", "192.0.2.8"))
+	assert.Equal(t, "ze request peer 192.0.2.8 teardown 4", bgp.ResetPeerCommand("", "192.0.2.8"))
 
 	meta := diagnostic.Lookup("doctor-bgp-peer-up-replay-incomplete")
 	require.NotNil(t, meta)

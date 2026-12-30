@@ -1138,6 +1138,16 @@ its initial routing update to Ze. Or `establish-wait` elapses with one or more
 peers established. Or `max-delay` elapses. A peer that never comes up cannot
 extend the wait past `max-delay`.
 
+After the first or the last of these, Ze also finishes its route selection before
+it advertises. `show bgp update-delay` then answers `holding true` for a moment
+although every peer has converged. An instance that imports the routes of another
+one waits for the selection of that one too. When nothing reports the selection
+within the longest `max-delay` of all network instances plus 30 seconds, Ze
+advertises without it, logs the warning `doctor-bgp-selection-not-reported`, and
+gives the reason `selection-not-reported`. `establish-wait` does not wait for the
+selection.
+<!-- source: internal/component/bgp/reactor/update_delay.go -- meetRuleLocked, awaitSelection -->
+
 **Ze waits for the End-of-RIB marker, not for Established.** Established says the
 neighbor answered; the marker says it has finished sending (RFC 4724 Section 2).
 Releasing on Established would advertise before Ze had learned anything, which is
@@ -1181,8 +1191,8 @@ hold it already armed, or with none. Ze never re-arms a hold on a speaker that i
 already advertising, because that would withhold routes a neighbor has.
 
 A network instance that you remove during its hold and add again, or bind to
-another table, goes on with the rest of that hold. It does not wait longer than
-the first `max-delay`. An instance that you add for the first time does not wait.
+another table, goes on with the rest of that hold. It does not wait for its peers
+longer than the first `max-delay`. An instance that you add for the first time does not wait.
 <!-- source: internal/component/bgp/reactor/deferral_bound.go -- updateDelayOf -->
 
 A long hold has a cost. While Ze holds, a route a plugin pushes toward a peer is

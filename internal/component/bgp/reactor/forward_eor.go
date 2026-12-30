@@ -106,6 +106,7 @@ func settleEndOfRIB(peer *Peer, session *Session, items []fwdItem, written bool)
 		if written {
 			peer.noteMarkerReadiness(session)
 			peer.incrEORSent()
+			routesLogger().Debug("sent EOR", "peer", peer.addrString, "family", mark.family)
 			continue
 		}
 		if mark.ownsClaim {

@@ -323,7 +323,8 @@ func TestBoundForwardStageAndWritePoolLifecycle(t *testing.T) {
 						// Append each peer twice to also test duplicate-peer dedup.
 						stage.items = append(stage.items, fwdItem{peer: peers[i]}, fwdItem{peer: peers[i]})
 					}
-					_ = stage.flush()
+					stage.admit()
+					_ = stage.join()
 					stage.release()
 					req.closeFlushContext()
 					cancel()

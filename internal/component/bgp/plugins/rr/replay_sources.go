@@ -4,15 +4,29 @@ package rr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 )
 
+// noteProcessedLocked records that the inventory has applied UPDATE msgID of the
+// source state. The highest of all sources outlives the source: a client that
+// comes up next takes it as the floor of its cut. Caller MUST hold withdrawalMu.
+func (rr *routeReflector) noteProcessedLocked(state *peerState, msgID uint64) {
+	state.processedMsgID = max(state.processedMsgID, msgID)
+	rr.lastProcessedMsgID = max(rr.lastProcessedMsgID, msgID)
+}
+
 // captureReplaySources runs on the ordered state callback before replay I/O.
 // Its bounds are the physical sources RR can reflect to the new destination.
 // Holding withdrawalMu before mu is the order used by stored admission.
+//
+// It also takes the floor of the cut. An UPDATE above it is processed after the
+// client came up, so it reaches the client on the live path. One at or below it,
+// also of a source that ended, is the replay's to send.
 func (rr *routeReflector) captureReplaySources(target peerTarget) {
 	rr.withdrawalMu.Lock()
 	defer rr.withdrawalMu.Unlock()
@@ -22,6 +36,7 @@ func (rr *routeReflector) captureReplaySources(target peerTarget) {
 	if destination == nil {
 		return
 	}
+	destination.replayFloor = rr.lastProcessedMsgID
 	for source, state := range rr.peers {
 		if source.owner == target.identity.owner {
 			continue
@@ -45,23 +60,55 @@ func (rr *routeReflector) captureReplaySources(target peerTarget) {
 // projection without repeating any partially completed write from this wait.
 // A source that ended no longer owes live progress. Its historical stored
 // paths still require ordinary exact retained membership to be replayed.
-// The loop is ribevents.ReplaySourceWait, shared with the route server.
+// The loop is ribevents.ReplaySourceWait, shared with the route server. ctx
+// bounds it: a replay passes its budget, which the wait shares with the first page.
 func (rr *routeReflector) waitReplaySources(ctx context.Context, target peerTarget, sources []ribevents.ReplaySource) error {
+	dispatch := rr.dispatchCommand
+	run, replaying := ctx.Value(replayRunKey{}).(*replayRun)
+	if replaying {
+		dispatch = run.dispatch // notes that the store answered this replay
+	}
+	var live []ribevents.ReplaySource // of the last round
 	wait := ribevents.ReplaySourceWait{
-		Dispatch:    rr.dispatchCommand,
+		Dispatch:    dispatch,
 		Destination: target.identity.address.String(),
 		Owed: func() ([]ribevents.ReplaySource, []netip.Addr, bool) {
 			if !rr.targetCurrent(target) {
 				return nil, nil, false
 			}
-			return rr.liveReplaySources(sources), nil, true
+			live = rr.liveReplaySources(sources)
+			return live, nil, true
 		},
 	}
-	// The caller checks the target again before it sends anything.
-	if _, err := wait.Run(ctx); err != nil {
+	current, err := wait.Run(ctx)
+	if err != nil {
 		return fmt.Errorf("bgp-rr replay source progress: %w", err)
 	}
+	if !current {
+		return nil // The caller checks the target again before it sends anything.
+	}
+	if replaying {
+		// The wait ended, so the store took in the last UPDATE of each of them.
+		for _, source := range live {
+			run.walk.confirmed = max(run.walk.confirmed, source.MessageID)
+		}
+	}
 	return nil
+}
+
+// unknownCommandMarker is the text of the engine's ErrUnknownCommand, the cause of
+// every refusal of a command that no running plugin serves. A refusal crosses the
+// plugin boundary as text, so the text is read.
+const unknownCommandMarker = "unknown command"
+
+// isReplayStoreAbsent reports whether err, the error of the question about the
+// sources or of a page, says that no running plugin serves the receive store's
+// command. bgp-rs reads the same two forms.
+func isReplayStoreAbsent(err error) bool {
+	if errors.Is(err, ribevents.ErrReplayStoreAbsent) {
+		return true
+	}
+	return strings.Contains(err.Error(), unknownCommandMarker)
 }
 
 // liveReplaySources returns the captured sources whose session is still up.

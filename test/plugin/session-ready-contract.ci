@@ -22,11 +22,13 @@
 #           the barrier was empty on nearly every peer that had one.
 #
 # HOW THE ASSERTIONS DISCRIMINATE. An EMPTY barrier says nothing at all:
-# a dropped declaration is silent on this rail: nothing refuses it, nothing
-# waits for it, and the marker goes out either way, because ze stopped holding
-# its own End-of-RIB for a process that creates routes (owner ruling,
-# 2026-09-18). The two assertions therefore read SignalAPIReady's own two
-# outcomes (internal/component/bgp/reactor/peer.go):
+# a dropped declaration is silent on this rail. Ze holds its End-of-RIB only
+# while the replay fence of a process that declares it is up
+# (Peer.awaitFirstRoutes). With the declaration dropped there is no fence, so
+# nothing refuses it, nothing waits for it, and the marker still goes out, only
+# too early. The peer here has no route to replay, so the wire looks the same.
+# The two assertions therefore read SignalAPIReady's own two outcomes
+# (internal/component/bgp/reactor/peer.go):
 #   "credited to this peer's barrier"
 #                         -- the barrier was armed AND it NAMES the reporting
 #                            process. bgp-rib is the only process attached here,

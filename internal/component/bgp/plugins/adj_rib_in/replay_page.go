@@ -90,13 +90,35 @@ func (r *AdjRIBInManager) replaySequencePage(targetPeer netip.Addr, fromArg, cut
 		cut = replayUpTo(maxMsgID)
 	}
 
-	page := r.buildReplayPage(targetPeer, fromIndex, cut, ribevents.ReplayPageBudget)
-	// Omitted rather than zeroed when untracked: 0 is the real "nothing
-	// ingested yet" (replay_cut.go), and bgp-rs waits on the difference.
-	if pos, tracked := r.ingestPosition(); tracked {
-		page.IngestedMsgID = &pos
+	page, err := r.pageAtPosition(func() (ribevents.ReplayPage, error) {
+		return r.buildReplayPage(targetPeer, fromIndex, cut, ribevents.ReplayPageBudget), nil
+	})
+	if err != nil {
+		return statusError, "", err
 	}
 	return statusDone, page, nil
+}
+
+// pageAtPosition builds a page and stamps it with the ingest position. The position
+// is read BEFORE the walk: the UPDATE it names is stored by then, because
+// noteIngested runs after the store. Read after the walk, it could name an UPDATE
+// that was stored in between and is not in the page. The replay owner would take its
+// cut as covered, stop there and lose that route.
+//
+// The position is omitted rather than zeroed when untracked: 0 is the real "nothing
+// ingested yet" (replay_cut.go). bgp-rs (replayProgress.coversCut) and bgp-rr
+// (ribevents.ReplayCut.CoveredBy) read on until it reaches their cut, and wait for
+// nothing when it is absent.
+func (r *AdjRIBInManager) pageAtPosition(build func() (ribevents.ReplayPage, error)) (ribevents.ReplayPage, error) {
+	pos, tracked := r.ingestPosition()
+	page, err := build()
+	if err != nil {
+		return ribevents.ReplayPage{}, err
+	}
+	if tracked {
+		page.IngestedMsgID = &pos
+	}
+	return page, nil
 }
 
 func (r *AdjRIBInManager) replayFamilyPage(targetPeer netip.Addr, cursorArg, cutArg, familyArg string) (string, any, error) {
@@ -117,12 +139,11 @@ func (r *AdjRIBInManager) replayFamilyPage(targetPeer netip.Addr, cursorArg, cut
 		return statusError, "", fmt.Errorf("request bgp adj-rib-in replay routes: unknown family %q", familyArg)
 	}
 
-	page, err := r.buildFamilyReplayPage(targetPeer, cursor, cut, fam, ribevents.ReplayPageBudget)
+	page, err := r.pageAtPosition(func() (ribevents.ReplayPage, error) {
+		return r.buildFamilyReplayPage(targetPeer, cursor, cut, fam, ribevents.ReplayPageBudget)
+	})
 	if err != nil {
 		return statusError, "", err
-	}
-	if pos, tracked := r.ingestPosition(); tracked {
-		page.IngestedMsgID = &pos
 	}
 	return statusDone, page, nil
 }
@@ -135,10 +156,10 @@ type replaySeqRoute struct {
 }
 
 // buildReplayPage answers ribevents.ReplayRoutesCommand: the routes
-// buildReplayRoutes would replay, in ascending sequence, cut to the first
+// selfReplayRoutes would replay, in ascending sequence, cut to the first
 // budget bytes of serialized routes. More says the walk left routes out; the
 // caller resumes from LastIndex, which the next walk skips strictly (fromIndex
-// is a resume cursor, see buildReplayRoutes), so no route is sent twice. A page
+// is a resume cursor, see selfReplayRoutes), so no route is sent twice. A page
 // always carries at least one route when the store holds one past fromIndex,
 // so a paging caller always advances.
 //
@@ -156,6 +177,9 @@ type replaySeqRoute struct {
 // it is about to evict, and sorts only those. The walk still visits the first
 // route of each source past fromIndex, and the routes of a source that sit
 // below the page's boundary before the boundary is known.
+//
+// Undecided names a source whose routes the page leaves out for a change of its import
+// policy that is not decided (walkReplayRoutes).
 func (r *AdjRIBInManager) buildReplayPage(targetPeer netip.Addr, fromIndex uint64, cut replayCut, budget int) ribevents.ReplayPage {
 	var held replayPageHeap
 	// evicted records that held dropped a route past the budget. It is the
@@ -163,7 +187,7 @@ func (r *AdjRIBInManager) buildReplayPage(targetPeer netip.Addr, fromIndex uint6
 	// higher sequence may still belong to the page. It is also More, because
 	// an evicted or unvisited route is still owed.
 	evicted := false
-	r.walkReplayRoutes(targetPeer, fromIndex, cut, func(seq uint64, from string, rt *RawRoute) bool {
+	undecided := r.walkReplayRoutes(targetPeer, fromIndex, cut, func(seq uint64, from string, rt *RawRoute) bool {
 		if evicted && seq > held.seqMax() {
 			return false
 		}
@@ -176,7 +200,7 @@ func (r *AdjRIBInManager) buildReplayPage(targetPeer netip.Addr, fromIndex uint6
 		}
 		return true
 	})
-	page := ribevents.ReplayPage{NetworkInstance: r.networkInstance, Routes: []rpc.StoredRoute{}}
+	page := ribevents.ReplayPage{NetworkInstance: r.networkInstance, Routes: []rpc.StoredRoute{}, Undecided: undecided}
 	if len(held.routes) == 0 {
 		return page
 	}
@@ -272,6 +296,7 @@ func (r *AdjRIBInManager) buildFamilyReplayPage(targetPeer netip.Addr, cursor ri
 	famName := fam.String()
 	var held replayTupleHeap
 	evicted := false
+	undecided := "" // As in buildReplayPage.
 	var walkErr error
 
 	r.mu.RLock()
@@ -298,7 +323,8 @@ func (r *AdjRIBInManager) buildFamilyReplayPage(targetPeer netip.Addr, cursor ri
 				return true
 			}
 			// RFC 8212 Section 3: an applied import denial excludes the route.
-			if r.sourcePolicyDeniedLocked(rt.SourceOwner, rt.SourcePolicyEpoch) {
+			denied := r.sourcePolicyDeniedLocked(rt.SourceOwner, rt.SourcePolicyEpoch)
+			if denied && !r.sourcePolicyOpenLocked(rt.SourceOwner, rt.SourcePolicyEpoch) {
 				return true
 			}
 			if rt.MsgID == 0 {
@@ -310,6 +336,10 @@ func (r *AdjRIBInManager) buildFamilyReplayPage(targetPeer netip.Addr, cursor ri
 			}
 			tuple := ribevents.ReplayTupleCursor{MsgID: rt.MsgID, Sequence: seq}
 			if tuple.Compare(cursor) <= 0 {
+				return true
+			}
+			if denied {
+				undecided = sourceStr
 				return true
 			}
 			if evicted {
@@ -340,6 +370,7 @@ func (r *AdjRIBInManager) buildFamilyReplayPage(targetPeer netip.Addr, cursor ri
 		NetworkInstance: r.networkInstance,
 		Routes:          []rpc.StoredRoute{},
 		Family:          famName,
+		Undecided:       undecided,
 	}
 	if len(held.routes) == 0 {
 		return page, nil

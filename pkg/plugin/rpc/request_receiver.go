@@ -57,6 +57,16 @@ type RequestScope struct {
 	exclusive bool
 	resource  requestResource
 	deadline  time.Time
+	// answersExpired is set by AnswerExpired.
+	answersExpired bool
+}
+
+// AnswerExpired returns scope for an operation whose handler answers a request that
+// arrived after its deadline. Admit then enrolls such a request, with a context that has
+// ended, instead of refusing it. The handler MUST begin no work under that context.
+func (scope RequestScope) AnswerExpired() RequestScope {
+	scope.answersExpired = true
+	return scope
 }
 
 type requestResource struct {
@@ -144,7 +154,9 @@ func (requests *RequestReceiver) Admit(request *Request) (*RequestAdmission, err
 	}
 	deadline := scope.deadline
 	if !deadline.After(time.Now()) {
-		return admission, context.DeadlineExceeded
+		if !scope.answersExpired {
+			return admission, context.DeadlineExceeded
+		}
 	}
 	ceiling := time.Now().Add(CancellableRequestTimeout)
 	if deadline.After(ceiling) {

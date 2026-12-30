@@ -152,6 +152,23 @@ func TestFakeClockAfterFuncDeadlineOrder(t *testing.T) {
 	}
 }
 
+// TestFakeClockAfterFuncFiresEveryTimerDueAtTheTarget advances the clock exactly to the
+// deadline of two timers.
+//
+// VALIDATES: both fire in that one Add, in the order in which they were armed.
+// PREVENTS: the first one moving the clock to the target and ending the advance, so the
+// second one fired only at the next Add.
+func TestFakeClockAfterFuncFiresEveryTimerDueAtTheTarget(t *testing.T) {
+	c := NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	var order []int
+	c.AfterFunc(time.Second, func() { order = append(order, 1) })
+	c.AfterFunc(time.Second, func() { order = append(order, 2) })
+	c.Add(time.Second)
+	if len(order) != 2 || order[0] != 1 || order[1] != 2 {
+		t.Fatalf("callbacks fired: %v, want [1 2]", order)
+	}
+}
+
 // TestFakeClockNewTimerReturnsTimer verifies NewTimer returns a valid Timer.
 //
 // VALIDATES: NewTimer returns non-nil Timer with non-nil C() channel.

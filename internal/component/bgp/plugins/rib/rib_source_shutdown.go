@@ -4,6 +4,7 @@ package rib
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
@@ -64,7 +65,50 @@ func (r *RIBManager) cancelPeerReplayLocked(peerOwner uint64) {
 	}
 }
 
-// launchPeerUpReplay runs peer-up Adj-RIB-Out and aggregate replay.
+// peerUpReplay is what one session is sent when it comes up.
+type peerUpReplay struct {
+	owner uint64
+	peer  netip.Addr
+	// address is the peer selector of the commands, as the state event wrote it.
+	address string
+	// session is the destination session, which names the selected-output worker
+	// that holds its report for the aggregates. Zero names none.
+	session uint64
+	// cameUp says that this replay sends groups, the Adj-RIB-Out, and reports the
+	// session under initialReplay. A selected-output worker reports its own.
+	cameUp        bool
+	groups        []replayGroup
+	initialReplay uint64
+	aggregates    bool
+}
+
+// runPeerUpReplay sends the Adj-RIB-Out, then the aggregates, then reports the
+// session, or lets its selected-output worker report. An aggregate that could not be
+// sent does not keep back the report (runAggregateRetries). A replay without an
+// answer does (replayGroupsContext), and so does the end of ctx: the session is over.
+//
+// RFC 4724 Section 4: "once it completes the initial routing update"
+func (r *RIBManager) runPeerUpReplay(ctx context.Context, replay *peerUpReplay) {
+	report := false
+	if replay.cameUp {
+		report = r.replayGroupsContext(ctx, replay.address, replay.groups, replay.initialReplay)
+	}
+	if replay.aggregates {
+		r.replayAggregatesToPeer(ctx, replay.owner, replay.address)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if replay.aggregates {
+		r.selectedDispatch.aggregatesSettled(replay.peer, replay.session)
+	}
+	if report {
+		r.signalReplayReadyContext(ctx, replay.address, replay.initialReplay)
+	}
+}
+
+// launchPeerUpReplay runs the peer-up replay of one session (runPeerUpReplay). Its
+// commands run under a context that ends with the session (cancelPeerReplayLocked).
 //
 // In production (a live SDK plugin without synchronous test hooks), replay MUST
 // run off Process.deliveryLoop: on DirectBridge, each replayed update-route RPC
@@ -72,18 +116,11 @@ func (r *RIBManager) cancelPeerReplayLocked(peerOwner uint64) {
 // onto bgp-rib's own bounded eventChan (64 slots). Running replay inline on
 // deliveryLoop self-deadlocks after 64 UPDATEs and stalls deliverPeerState on
 // the peer's read loop.
-func (r *RIBManager) launchPeerUpReplay(peerOwner uint64, peerAddr string, cameUp bool, replayGroups []replayGroup, initialReplay uint64, replayAggregates bool) {
-	if !cameUp && !replayAggregates {
+func (r *RIBManager) launchPeerUpReplay(replay *peerUpReplay) {
+	if !replay.cameUp && !replay.aggregates {
 		return
 	}
-	runSync := func() {
-		if cameUp {
-			r.replayRoutesWithCursor(peerAddr, replayGroups, initialReplay)
-		}
-		if replayAggregates {
-			r.replayAggregatesToPeer(peerOwner, peerAddr)
-		}
-	}
+	runSync := func() { r.runPeerUpReplay(context.Background(), replay) }
 	if r.plugin == nil {
 		runSync()
 		return
@@ -106,14 +143,10 @@ func (r *RIBManager) launchPeerUpReplay(peerOwner uint64, peerAddr string, cameU
 		// synchronous replay and do not call shutdownReceivedSources to join
 		// backgroundWG.
 		r.peerMu.Unlock()
-		if cameUp {
-			r.replayRoutesWithCursor(peerAddr, replayGroups, initialReplay)
-		}
-		if replayAggregates {
-			r.replayAggregatesToPeer(peerOwner, peerAddr)
-		}
+		runSync()
 		return
 	}
+	peerOwner := replay.owner
 	r.cancelPeerReplayLocked(peerOwner)
 	peerCtx, peerCancel := context.WithCancel(r.backgroundCtx)
 	r.peerReplayGen++
@@ -131,12 +164,7 @@ func (r *RIBManager) launchPeerUpReplay(peerOwner uint64, peerAddr string, cameU
 			}
 			r.peerMu.Unlock()
 		}()
-		if cameUp {
-			r.replayRoutesWithCursorContext(peerCtx, peerAddr, replayGroups, initialReplay)
-		}
-		if replayAggregates && peerCtx.Err() == nil {
-			r.replayAggregatesToPeer(peerOwner, peerAddr)
-		}
+		r.runPeerUpReplay(peerCtx, replay)
 	})
 	r.peerMu.Unlock()
 }

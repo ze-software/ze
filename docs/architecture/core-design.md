@@ -1466,7 +1466,7 @@ complete original `Targets` set. Both use the ordinary egress pipeline. The boun
 operation dispatches all target carriers through the existing bounded peer
 workers, then joins them before its one cache acknowledgment. `ReleaseCached`
 handles an UPDATE the consumer will not forward.
-<!-- source: internal/component/bgp/reactor/relay_bound.go -- ForwardUpdatesBound, boundForwardStage.flush -->
+<!-- source: internal/component/bgp/reactor/relay_bound.go -- ForwardUpdatesBound, boundForwardStage.admit, boundForwardStage.join -->
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- ForwardCached, ReleaseCached -->
 
 All output rails converge at the final session writer's ownership admission.
@@ -2293,8 +2293,19 @@ peer, because `reconcileExportFinalKinds` settled them at apply
 export filter, and a change of the learned final alone between policies that
 run the same members (`Policy.SameMembers`), which is an IBGP peer gaining or
 losing its export policy. A second pass over the latter would judge the whole
-table again and send nothing.
-<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- needsPostCommitExportReconcile -->
+table again and send nothing. One peer is enqueued after a rollback too: a peer
+whose policy accepted again inside the transaction while the store left out a
+source whose import policy the same transaction changed (`oweExportReconcile`).
+Only the end of a transaction with an ID enqueues that peer. A section reload ends
+inside the transaction, before the import policy is decided.
+
+The RS/RR pass rebuilds the peer's forwarding facts first when a definition notice
+raised `exportGeneration` above them, because the notice does not. It then settles
+what earlier policies judged
+([what waits in the queue](forward-congestion-pool.md#a-change-of-the-export-policy-and-what-waits)).
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- needsPostCommitExportReconcile, oweExportReconcile, completeTx -->
+<!-- test: internal/component/bgp/reactor/policy_reload_reconcile_test.go TestSectionReloadLeavesThePeersOfATransaction -->
+<!-- source: internal/component/bgp/reactor/policy_reload.go -- forwardedExportGeneration -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- SameMembers -->
 <!-- test: internal/component/bgp/reactor/policy_reload_reconcile_learned_final_test.go -- TestLearnedOnlyFinalChangeOwesNoPostCommitPass -->
 
@@ -2462,8 +2473,12 @@ origins are neither withdrawn nor resent by a learned-only transition.
 <!-- source: internal/component/bgp/reactor/policy_selected_retire.go -- retireOrdinaryLearned -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- reconcileSelectedExport -->
 
-When the local disposition changes, rejection drains queued forwards and joins
-the writer before withdrawing recorded advertisements. Acceptance regenerates
+When the local disposition changes, rejection joins the writer: it waits for the
+write in hand and for the forwards that the worker can write now, then withdraws
+recorded advertisements at once. It does not wait for the forwards that a hold
+keeps in the client's queue
+([what becomes of them](forward-congestion-pool.md#a-change-of-the-export-policy-and-what-waits)).
+Acceptance regenerates
 configured static, default and plugin routes. Explicit RS/RR forwarding and
 authorized Adj-RIB-In self-replay retain their legacy restoration path:
 non-FlowSpec families replay retained received routes under the actual owner's
@@ -5210,7 +5225,8 @@ but always sends the whole family
 <!-- source: internal/component/bgp/reactor/forward_validation.go -- validationInstance -->
 <!-- test: internal/component/bgp/reactor/policy_reload_ended_source_test.go TestPolicyReplayRelaysEndedSourceUnderLease -->
 
-Rolled-back reloads discard staged peers and send no UPDATEs. Unaffected peers
+Rolled-back reloads discard staged peers and send no UPDATEs, except to a peer that is
+owed the routes of a source left out during the transaction (`oweExportReconcile`). Unaffected peers
 stay silent, and fail-closed filter errors preserve held routes.
 <!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- applyHotSwappableSettings, applyHotSwappableSettingsTracked -->
 <!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, replayNonSelectedRoutes -->

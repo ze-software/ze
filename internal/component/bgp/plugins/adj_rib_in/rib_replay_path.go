@@ -37,6 +37,8 @@ func replayPathRefusal(cause error, problem, value, why string) *opererr.Error {
 // ribevents.ReplayPage of at most one route. Unlike peer-up replay it includes
 // ineligible paths: the reactor gate converts them into withdrawals, and
 // preserves eligible announcements. Missing paths carry an explicit withdrawal.
+// It names no receipt and no message, because the store keeps no record of a path it
+// removed: the caller names the session (nameRemovedPath in bgp-rs and bgp-rr).
 //
 // The store answers and relays nothing. The caller (bgp-rr, bgp-rs) relays the
 // route under its own name, because the destination's `send [ update ]` grant

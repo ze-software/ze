@@ -10,6 +10,7 @@ package rib
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -1419,6 +1420,6 @@ func (r *RIBManager) withdrawAggregateRoute(agg *synthesizedAggregate) {
 		if !clk.Now().Before(deadline) {
 			removeDiscard()
 		}
-		r.withdrawAggregateFromPeer(agg.Prefix, target)
+		r.withdrawAggregateFromPeer(context.Background(), agg.Prefix, target)
 	}
 }

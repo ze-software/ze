@@ -20,5 +20,60 @@
     "producer": "internal/component/bgp/reactor/peer_initial_sync.go::sendEORFamilies",
     "producer-sha": "cd6d66e3c0e2a2ea",
     "break": "body of sendEORFamilies replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4724-4.1-7",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_marker_first_routes_test.go::TestMarkerFollowsReplayReport",
+    "unit-sha": "fc1c63f9028bf8c6",
+    "claim-sha": "02a36fb4bda520f4",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/initial_sync_marker.go::writeInitialMarkers",
+    "producer-sha": "eabbc861c373cae3",
+    "break": "line 177: \"session.sendUpdateHeld(message.BuildEOR(fam))\" -\u003e \"error(nil)\""
+  },
+  {
+    "rid": "RFC4724-4.1-7",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_selection_hold_test.go::TestRestartHoldEndsAfterSelectionComplete",
+    "unit-sha": "ae7fd31331b5388f",
+    "claim-sha": "4e27308dcfbb5161",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/initial_sync_marker.go::writeInitialMarkers",
+    "producer-sha": "eabbc861c373cae3",
+    "break": "line 177: \"session.sendUpdateHeld(message.BuildEOR(fam))\" -\u003e \"error(nil)\""
+  },
+  {
+    "rid": "RFC4724-4.1-7",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4724_selection_hold_test.go::TestRestartHoldEndsAfterSelectionComplete",
+    "unit-sha": "ae7fd31331b5388f",
+    "claim-sha": "6e49de2f1dc68a83",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/update_delay.go::meetRuleLocked",
+    "producer-sha": "38935463c6fd1857",
+    "break": "line 512: \"h.selectionAwaited \u0026\u0026 !h.selected\" -\u003e \"h.selectionAwaited \u0026\u0026 h.selected\""
+  },
+  {
+    "rid": "RFC4724-4.1-7",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4724_slow_owner_marker_test.go::TestMarkerWaitsForAnOwnerThatWaitsForItsSources",
+    "unit-sha": "1df6e1de92b76af6",
+    "claim-sha": "5de5067a285a103f",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/initial_sync_marker.go::queueInitialMarkers",
+    "producer-sha": "2dd0e43b82f86ca3",
+    "break": "line 140: \"!api.queueEndOfRIB(target, fam, message.BuildEOR(fam), true, true)\" -\u003e \"api == nil\""
+  },
+  {
+    "rid": "RFC4724-4.1-7",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4724_slow_owner_marker_test.go::TestMarkerWaitsForAnOwnerThatWaitsForItsSources",
+    "unit-sha": "1df6e1de92b76af6",
+    "claim-sha": "d1e31853b801e518",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer.go::effectiveReplayFenceTimeoutLocked",
+    "producer-sha": "82b418745fc91f52",
+    "break": "line 1507: \"return defaultReplayFenceTimeout\" -\u003e \"return 60 * time.Second\""
   }
 ]

@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
@@ -179,12 +180,12 @@ func peerDetailFix(peer string) string {
 	return fixShowBGPPeers
 }
 
-// resetPeerFix returns the exact peer reset command when peer is a valid IP
-// address, or the route-server status command otherwise.
-func resetPeerFix(peer string) string {
+// resetPeerFix returns the exact command that resets peer of network instance
+// instance when peer is a valid IP address, or the route-server status command
+// otherwise.
+func resetPeerFix(instance, peer string) string {
 	if _, err := netip.ParseAddr(peer); err == nil {
-		var tb textbuf.Buffer
-		return tb.Str("ze request peer ").Str(peer).Str(" teardown 4").String()
+		return bgp.ResetPeerCommand(instance, peer)
 	}
 	return lifecycleDoctorFix
 }
@@ -323,7 +324,7 @@ func (rs *routeServer) recordSessionReadyFailure(target rpc.ForwardTarget, initi
 	tb.Str("bgp-rs: session-ready report for peer ").Str(target.Destination).
 		Str(" session ").Uint(initialReplay).
 		Str(" was not delivered (").Str(reason).
-		Str("); live forwards for this peer stay delayed behind the replay fence (End-of-RIB is not held)")
+		Str("); live forwards for this peer, and an End-of-RIB that is not sent yet, stay delayed behind the replay fence until it falls")
 	msg := tb.String()
 	reportErr := raiseTransientIssue(rs.issues, rpc.ReportError, codeDoctorBGPSessionReadyFailed, target.Destination, msg, fix)
 	logger().Warn(msg,
@@ -585,9 +586,9 @@ func (rs *routeServer) reportWithdrawalUntracked(sourcePeer string, fam family.F
 	if peerLabel == "" {
 		peerLabel = rsUnknownPeerLabel
 	}
-	fix := resetPeerFix(sourcePeer)
+	fix := resetPeerFix(rs.networkInstance, sourcePeer)
 	var tb textbuf.Buffer
-	tb.Str("bgp-rs: withdrawal inventory was not updated for source peer ").Str(peerLabel)
+	tb.Str("bgp-rs: withdrawal inventory was not updated for source peer ").Str(bgp.PeerInInstance(rs.networkInstance, peerLabel))
 	if fam.AFI != 0 || fam.SAFI != 0 {
 		tb.Str(" family ").Str(fam.String())
 	}
@@ -762,7 +763,7 @@ func (rs *routeServer) sessionReadyDiagnostics() []rpc.DoctorCheckDiagnostic {
 		if s.record.reason != "" {
 			tb.Str(" (").Str(s.record.reason).Byte(')')
 		}
-		tb.Str("; live forwards for this peer stay delayed behind the replay fence (End-of-RIB is not held).")
+		tb.Str("; live forwards for this peer, and an End-of-RIB that is not sent yet, stay delayed behind the replay fence until it falls.")
 		findings = append(findings, rpc.DoctorCheckDiagnostic{
 			Code:     codeDoctorBGPSessionReadyFailed,
 			Severity: doctorSeverityWarning,

@@ -44,6 +44,7 @@ type sourceLeaseJoin struct {
 func (store *sourceReceiptStore) revokeSources(ctx context.Context, source func(*sourceReceiptRecord) bool, owner func(plugin.SelectedOwner) bool, closeDelivery bool) error {
 	store.mu.Lock()
 	var joins []sourceLeaseJoin
+	var forgotten []*sourceReceiptRecord
 	for _, record := range store.entries {
 		if !source(record) {
 			continue
@@ -58,9 +59,15 @@ func (store *sourceReceiptStore) revokeSources(ctx context.Context, source func(
 			lease.invalidate()
 			joins = append(joins, sourceLeaseJoin{peer: record.facts.source.info.peer, idle: lease.idle})
 		}
+		if record.takeForgotten() {
+			forgotten = append(forgotten, record)
+		}
 		store.dropUnused(record)
 	}
 	store.mu.Unlock()
+	for _, record := range forgotten {
+		withdrawForgotten(record)
+	}
 	for _, join := range joins {
 		if err := waitSourceReceiptWrites(ctx, join.idle); err != nil {
 			return fmt.Errorf("source peer %q at %s port %d: final selected writes did not join: %w",

@@ -250,6 +250,10 @@ func (store *sourceReceiptStore) releaseOwned(ctx context.Context, id uint64, ow
 	}
 	lease.invalidate()
 	idle := lease.idle
+	forgotten := record.takeForgotten()
 	store.mu.Unlock()
+	if forgotten {
+		withdrawForgotten(record)
+	}
 	return waitSourceReceiptWrites(ctx, idle)
 }

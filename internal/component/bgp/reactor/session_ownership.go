@@ -251,6 +251,66 @@ func forwardedSourceEnded(item *fwdItem) error {
 	return nil
 }
 
+// exportOvertaken answers whether item forwards what an export policy decided before
+// the received routes of the peer were last settled as a whole
+// (Peer.exportSettledFrom). An announcement of it would send what the policy in force
+// has not judged, and that policy already answered for the route. A withdrawal of it
+// can still be owed (exportOvertakes).
+//
+// Only a forward carries the generation of the chain that judged it. The writer
+// judges an originated route itself, and an owner sends the other kinds again.
+//
+// RFC 4271 Section 9.1.3: "All routes in the Loc-RIB are processed into
+// Adj-RIBs-Out according to configured policy."
+func (item *fwdItem) exportOvertaken() bool {
+	if item.authority != adjOutForwarded {
+		return false
+	}
+	if item.peer == nil {
+		return false
+	}
+	return item.exportGeneration < item.peer.exportSettledFrom.Load()
+}
+
+// exportOvertakes answers whether the route in entry stands against a withdrawal of the
+// overtaken item: a newer policy sent or confirmed it, from the UPDATE of item or a
+// later one. Every other withdrawal is still owed. The caller MUST have checked that
+// item is overtaken and that its source owns entry.
+func (item *fwdItem) exportOvertakes(entry *adjRIBOutRoute) bool {
+	if item.sourceMessageID == 0 {
+		return false
+	}
+	if entry.owner.message < item.sourceMessageID {
+		return false
+	}
+	return entry.judged > item.judgedGeneration()
+}
+
+// judgedGeneration answers what adjRIBOutRoute.judged records for a write of item. A
+// nil item is a direct write, which no forward chain judged.
+func (item *fwdItem) judgedGeneration() uint32 {
+	if item == nil {
+		return 0
+	}
+	if item.authority != adjOutForwarded {
+		return 0
+	}
+	return uint32(item.exportGeneration) //nolint:gosec // a count of policy changes
+}
+
+// settleExportFrom raises exportSettledFrom to generation. Safe for concurrent use.
+func (p *Peer) settleExportFrom(generation uint64) {
+	for {
+		current := p.exportSettledFrom.Load()
+		if current >= generation {
+			return
+		}
+		if p.exportSettledFrom.CompareAndSwap(current, generation) {
+			return
+		}
+	}
+}
+
 // release MUST follow beginAdjOut on every path, while writeMu is still held.
 func (w *adjOutWrite) release() {
 	w.table.mu.Unlock()
@@ -523,18 +583,27 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		// authority. An expected write is fenced below, after its revision
 		// check, on the exact receipt's owner and the request's epoch
 		// (sentOwnerCurrent). A forwarded announcement is
-		// dropped as the import policy would drop it; a replay or recovery
+		// dropped as the import policy would drop it, but for one that the
+		// worker judged before the policy changed (judgedEpoch); a replay or recovery
 		// survivor fails, so the work stays owed rather than reported sent.
 		if !withdraw && item.authority != adjOutExpected && item.authority != adjOutUnspecified {
 			if !sourcePolicyCurrent(owner.source, owner.policyEpoch) {
-				if item.authority == adjOutForwarded {
+				if item.authority != adjOutForwarded {
+					return false, errAdjOutPolicy
+				}
+				epoch, judged := item.judgedEpoch(owner.source, owner.policyEpoch)
+				if !judged {
 					if item.replayRestore {
 						w.sourceEnded[key] = struct{}{}
 					}
 					return false, nil
 				}
-				return false, errAdjOutPolicy
+				owner.policyEpoch = epoch
 			}
+		}
+		overtaken := item.exportOvertaken()
+		if overtaken && !withdraw {
+			return false, nil
 		}
 		if key.addPath {
 			if owner.source != nil {
@@ -586,6 +655,11 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 			// SHOULD silently ignore it."
 			if key.addPath {
 				if key.path.received == fwdPathIDUnassigned {
+					return false, nil
+				}
+			}
+			if overtaken && entry != nil && adjOutSameOwner(entry.owner, owner) {
+				if item.exportOvertakes(entry) {
 					return false, nil
 				}
 			}
@@ -883,6 +957,8 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 	if held {
 		// RFC 4271 Section 9.2: "A BGP speaker SHOULD NOT advertise a given feasible BGP route from its Adj-RIB-Out
 		// if it would produce an UPDATE message containing the same BGP route as was previously advertised."
+		// The policy of this write accepts what the peer holds.
+		entry.judged = max(entry.judged, w.session.sentForward.judgedGeneration())
 		w.suppressed++
 		return false, nil
 	}

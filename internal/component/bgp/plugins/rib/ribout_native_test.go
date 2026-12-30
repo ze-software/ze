@@ -358,7 +358,7 @@ func TestSentNativeReplayCarriesStaleMetadata(t *testing.T) {
 			ready++
 		}
 	}
-	r.replayRoutesWithCursor(peer.String(), groups, 1)
+	r.runPeerUpReplay(t.Context(), &peerUpReplay{address: peer.String(), cameUp: true, groups: groups, initialReplay: 1})
 	if announcements != 1 {
 		t.Fatalf("peer-up replay sent %d announcements", announcements)
 	}

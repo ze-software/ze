@@ -2057,10 +2057,14 @@ and RIB".
 The bound variants of cached and stored replay materialize normal forward items
 then consume those items through the existing synchronous Session writer. A
 cached call carries the complete captured target set. Its source guard remains
-enrolled until each target's final flush or cancellation joins; only then does
-the caller's existing cumulative cache acknowledgment advance. The receiver
-checks every original owner/session even when there are no routes or IDs.
-<!-- source: internal/component/bgp/reactor/relay_bound.go -- boundForwardStage.flush, flushPeer -->
+enrolled until each target is answered: its final flush or cancellation joined, or
+its change moved into the forward queue of that client, because the client is behind
+its replay fence or slow. Only then does the caller's existing cumulative cache
+acknowledgment advance. A moved change retains the cached UPDATE itself
+([A live change outlives its call](forward-congestion-pool.md#a-live-change-outlives-its-call)).
+The receiver checks every original owner/session even when there are no routes or IDs.
+<!-- source: internal/component/bgp/reactor/relay_bound.go -- boundForwardStage.admit, boundForwardStage.join, flushPeer -->
+<!-- source: internal/component/bgp/reactor/relay_bound_handover.go -- boundForwardStage.handOver -->
 
 An owned stored withdrawal matches only the current acknowledged SENT slot's
 original source owner, physical connection, receipt when supplied, native key,
@@ -2068,6 +2072,8 @@ received path identifier and message generation. It does not ask revoked import
 policy for announce permission. Message zero is not withdrawal authority. A
 newer same-connection generation, selected output and unrelated local output
 remain independent. Missing receipts require explicit prefix-only NLRI framing.
+The removal that a validation change relays for an ended source is the exception:
+its message is an upper bound, and it is queued (`queueEndedRemoval`).
 <!-- source: internal/component/bgp/reactor/relay_retire_original.go -- retireOriginalStoredRoute, originalStoredRetirement -->
 
 ## Design decisions

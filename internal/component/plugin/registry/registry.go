@@ -222,8 +222,8 @@ type Registration struct {
 	// out. The engine names every declaring plugin the peer attaches with a
 	// route-push grant in that session's expectation set and credits its
 	// report (reactor/peer_run.go, initialUpdateReporters). The report lowers
-	// the replay fence when the plugin also declares FencesLiveForwards. The
-	// End-of-RIB waits for no report (owner ruling, 2026-09-18).
+	// the replay fence when the plugin also declares FencesLiveForwards, and
+	// the End-of-RIB waits for that fence. It waits for no other report.
 	//
 	// The declaration is VOLUNTARY (owner directive, 2026-09-02), so it says
 	// WHEN this plugin's routes belong rather than what it may send. A plugin

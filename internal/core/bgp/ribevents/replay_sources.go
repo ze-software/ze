@@ -41,6 +41,17 @@ const ReplaySourceBatchMax = 1024
 // store's refused or incompatible answer.
 var ErrReplayStoreAbsent = errors.New("receive-store replay command is not registered")
 
+// replayStoreUnserved reports whether err is the dispatcher's refusal of
+// ReplayRoutesCommand because no running plugin serves it (forwardRefusal in
+// plugin/dispatch writes it): no store is configured, or the configured one is
+// stopped and its commands were released. Both dispatch transports carry the
+// refusal as text, so the text is read. A registered store that refuses its
+// arguments says something else, and so does the refusal of a store whose
+// process stopped while its commands are still registered (stoppedPluginRefusal).
+func replayStoreUnserved(err error) bool {
+	return strings.Contains(err.Error(), `the command "`+ReplayRoutesCommand+`" is not available: `)
+}
+
 // ReadReplaySourceProgress asks the actual receive store before any relay is
 // admitted. Only a positive reply to every finite batch covers these sources.
 func ReadReplaySourceProgress(ctx context.Context, dispatch ReplayDispatch, destination string, sources []ReplaySource) (bool, error) {
@@ -79,10 +90,7 @@ func askReplaySourceBatch(ctx context.Context, dispatch ReplayDispatch, destinat
 	}
 	status, data, err := dispatch(ctx, ReplayRoutesCommand, destination, "0", ReplaySourceProgressArgument, string(payload))
 	if err != nil {
-		// Both dispatch transports carry the dispatcher's refusal of a
-		// command no running plugin serves (forwardRefusal in plugin/server
-		// writes it). A registered store can separately refuse its args.
-		if strings.Contains(err.Error(), `the command "`+ReplayRoutesCommand+`" is not available: `) {
+		if replayStoreUnserved(err) {
 			return nil, ErrReplayStoreAbsent
 		}
 		return nil, err

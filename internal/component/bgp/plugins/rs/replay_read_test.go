@@ -17,9 +17,10 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// A refused optional read must preserve useful mandatory rule/EOR/ready output
-// on both actual SDK transports. A later successful current read clears its
-// original-UP obligation. Required relay failures are a separate output debt.
+// A refused read must preserve the useful mandatory rule output on both actual
+// SDK transports, and it is not reported: no End-of-RIB request and no ready. A
+// later successful current read clears its original-UP obligation and reports.
+// Required relay failures are a separate output debt.
 func TestRSOptionalReadRefusalCompletesMandatoryReplayAndReconciles(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		t.Run(map[bool]string{false: "framed", true: "native"}[native], func(t *testing.T) {
@@ -92,20 +93,20 @@ func TestRSOptionalReadRefusalCompletesMandatoryReplayAndReconciles(t *testing.T
 			defer cancel()
 			ctx = context.WithValue(ctx, replayTargetKey{}, rsFixtureTarget(target.address.String(), 19, 209))
 			rs.replayForPeer(ctx, target, 1, 42, 17, make(chan struct{}))
-			if !slices.Equal(delivered, []string{"rule", "eor", "ready"}) {
-				t.Fatalf("optional read blocked useful mandatory replay: %v", delivered)
+			if !slices.Equal(delivered, []string{"rule"}) {
+				t.Fatalf("a refused read must send the rule and report nothing: %v", delivered)
 			}
 			if rs.peers[target].replayFailure == nil {
 				t.Fatal("failed current read lost its original-UP reconciliation obligation")
 			}
 			refuseRead = false
-			if err := rs.retryCurrentReplays(ctx); err != nil {
+			if err := repeatOwedReplays(t, rs); err != nil {
 				t.Fatal(err)
 			}
 			if rs.peers[target].replayFailure != nil {
 				t.Fatal("successful current read kept a lifetime-sticky read failure")
 			}
-			if !slices.Equal(delivered, []string{"rule", "eor", "ready", "rule", "eor", "ready"}) {
+			if !slices.Equal(delivered, []string{"rule", "rule", "eor", "ready"}) {
 				t.Fatalf("current retry lost useful mandatory output: %v", delivered)
 			}
 		})
@@ -262,17 +263,16 @@ func TestRSReplayRetriesWhenSourceDepartsMidPage(t *testing.T) {
 // TestRSUnannouncedReceiveGateDoesNotWedgeReplayFence verifies that when
 // bgp-rs has not received a validation-gate announcement (for example because
 // block-level send > to filtered bgp-rib:gate-query), a pre-output cold-route
-// lookup failure in checkColdRoutes is treated as an optional receive-store
-// read failure rather than a required output failure: replayForPeer still
-// sends EOR and calls signalSessionReady (releasing FencesLiveForwards) while
-// recording replayFailure for later retry once the gate is announced.
+// lookup failure in checkColdRoutes is a failed receive-store read rather than a
+// required output failure: replayForPeer asks for no End-of-RIB and does not
+// report, and records replayFailure for a later retry once the gate is
+// announced. The reactor's replay fence falls at its own limit meanwhile.
 //
 // VALIDATES: optionalReceiveReadError from checkColdRoutes bypasses
-// replayOutputError wrapping in relayReplayRead, completes EOR and
-// signalSessionReady, and reconciles cleanly via retryCurrentReplays once
-// receiveGate is announced.
-// PREVENTS: block-level bgp { route-server { bus { send { to ... } } } }
-// permanently wedging a peer's FencesLiveForwards replay fence.
+// replayOutputError wrapping in relayReplayRead, sends neither EOR nor ready,
+// and reconciles cleanly via retryCurrentReplays once receiveGate is announced.
+// PREVENTS: a client told that it holds the whole table although no stored route
+// could be judged.
 func TestRSUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 	rs, source, _, _ := retainedRSTestOwner(t)
 	rs.peers[source].Up = true
@@ -391,8 +391,8 @@ func TestRSUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 	if len(relayed) != 0 {
 		t.Fatalf("unverified cold route was relayed without receiveGate: %#v", relayed)
 	}
-	if !slices.Equal(delivered, []string{"eor", "ready"}) {
-		t.Fatalf("unannounced receiveGate wedged replay fence instead of finishing EOR and ready: delivered=%v", delivered)
+	if !slices.Equal(delivered, []string{}) {
+		t.Fatalf("a replay whose routes could not be judged must send neither EOR nor ready: delivered=%v", delivered)
 	}
 	if rs.peers[target].replayFailure == nil {
 		t.Fatal("missing replayFailure obligation after unannounced receiveGate")
@@ -405,11 +405,14 @@ func TestRSUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 	rs.mu.Lock()
 	rs.receiveGate = "request bgp adj-rib-in eligibility"
 	rs.mu.Unlock()
-	if err := rs.retryCurrentReplays(ctx); err != nil {
+	if err := repeatOwedReplays(t, rs); err != nil {
 		t.Fatalf("retryCurrentReplays failed after receiveGate announced: %v", err)
 	}
 	if len(relayed) != 1 || relayed[0].NLRIHex != coldRoute.NLRIHex {
 		t.Fatalf("retryCurrentReplays did not relay owed cold route: %#v", relayed)
+	}
+	if !slices.Equal(delivered, []string{"route", "eor", "ready"}) {
+		t.Fatalf("a repeat that succeeds must report after its route: delivered=%v", delivered)
 	}
 	if rs.peers[target].replayFailure != nil {
 		t.Fatalf("retryCurrentReplays left stale replayFailure: %v", rs.peers[target].replayFailure)

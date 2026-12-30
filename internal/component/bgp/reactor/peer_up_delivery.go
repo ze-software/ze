@@ -33,6 +33,10 @@ type peerUpDelivery struct {
 	// initial-sync gate while the notification was still running.
 	gateWaiter     chan struct{}
 	gateWaiterOnce sync.Once
+	// replay is the progress of the session's first routes, nil when no process owes
+	// it any. enterEstablished sets it before it publishes Established, so before a
+	// second goroutine can call finish (Peer.takeInitialReplayReceipt).
+	replay *replayProgress
 }
 
 // openPeerUpDelivery opens this session's peer-up notification. The caller MUST
@@ -50,13 +54,18 @@ func (s *Session) openPeerUpDelivery() *peerUpDelivery {
 	return s.peerUpDelivery.Load()
 }
 
-// finish records that the plugin notification has returned. Safe to call more
-// than once.
+// finish records that the plugin notification has returned. The owners of the
+// session's first routes start their replay when they are told of the session, so
+// the replay fence counts its time without progress afresh from here, after a
+// startup hold too. Safe to call more than once.
 func (d *peerUpDelivery) finish() {
 	if d == nil {
 		return
 	}
-	d.returnedOnce.Do(func() { close(d.returned) })
+	d.returnedOnce.Do(func() {
+		d.replay.restart()
+		close(d.returned)
+	})
 }
 
 // noteInitialGateWaiter records that a writer the engine joins is parked behind

@@ -177,10 +177,11 @@ func (s *ribSourceLeases) forgetPhysicalSentOutput(output *ribSourceSentOutput) 
 	}
 }
 
-// joinPhysicalSentAttempt consumes the original constrained SDK answer. The
-// engine's bound maintenance path MUST synchronously join after the captured
-// FIFO (reactor_api_batch.go:queueExpectedWrite/destinationBatchQueues). Zero
-// withdrawals, nil output and any other error do not prove the requested withdrawal.
+// joinPhysicalSentAttempt consumes the original constrained SDK answer. The engine
+// writes a request that names a sent receipt before it answers, and does not wait for
+// what a hold keeps in the client's queue (reactor/destination_constraint.go,
+// settleBeforeBatch). Zero withdrawals, nil output and any other error do not prove the
+// requested withdrawal.
 //
 // The typed retired-session answer (classifyRetiredSession) settles the attempt.
 // The withdrawal is bound to the Session that was sent the route, and the engine

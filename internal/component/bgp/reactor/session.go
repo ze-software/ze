@@ -627,16 +627,19 @@ type Session struct {
 	sendingInitialRoutes atomic.Int32
 
 	// initialSyncEOROwed records that this session's initial-sync End-of-RIB has
-	// not reached the wire yet. Set by enterEstablished beside
+	// been neither written nor queued yet. Set by enterEstablished beside
 	// sendingInitialRoutes, cleared by sendInitialRoutes once its marker loop
 	// has run, and cleared on every path that abandons the sync.
 	//
 	// It is the WIDER of the two facts: the goroutine opens the queueing gate
 	// once it has written every route it owns, and the marker is still owed
-	// after that, until its End-of-RIB loop has run.
+	// after that, while the first routes of the replay-fence owners are owed
+	// (Peer.awaitFirstRoutes) and until its End-of-RIB loop has run. That loop
+	// writes the marker, or queues it behind those first routes.
 	//
-	// Read by pendingSync, so `request quiesce` still means "this peer's initial
-	// update AND its marker are on the wire", and by AnnounceEOR, so another
+	// Read by pendingSync, which also reads the peer's forward queue, so
+	// `request quiesce` still means "this peer's initial update AND its marker
+	// are on the wire", and by AnnounceEOR, so another
 	// producer's marker does not overtake the one this sync owes.
 	initialSyncEOROwed atomic.Bool
 

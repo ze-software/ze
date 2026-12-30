@@ -753,6 +753,26 @@ p.OnBye(func(reason string) error {
 })
 ```
 
+### OnStopping
+
+Called once when the event loop of `Run` has ended, whatever ended it, and before
+`Run` joins the event handler that still runs. End the context of that handler's
+engine calls here, so that the stop of the plugin does not wait for them. The
+function must not wait for a handler, and the engine can already refuse calls.
+Clean up what the handlers use after `Run` returned.
+
+It covers the event handler alone. A callback that runs on a worker of its own, such
+as `OnEventSettlement` or `OnSourcePolicy`, is joined before this function runs. The
+SDK cancels the context it gave that callback, so use that context for its engine
+calls, not one of your own.
+<!-- source: pkg/plugin/sdk/sdk_async_callback.go -- asyncCallbackWorkers.stop -->
+<!-- source: pkg/plugin/sdk/sdk_stopping.go -- OnStopping -->
+
+```go
+ctx, cancel := context.WithCancel(context.Background())
+p.OnStopping(cancel) // the handlers call the engine with ctx
+```
+
 ### OnStarted
 
 Called after the 5-stage startup completes but before the event loop begins.

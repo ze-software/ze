@@ -665,7 +665,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 
 	// The export input beside the sent view, interned before peerMu too. AttrHandle
 	// holds the packed sent attributes, so a shared input is their non-MP part.
-	input := newSentInput(msg.PrePolicy, false, se.Meta)
+	input := r.newSentInput(se.PeerAddress, msg.PrePolicy, false, se.Meta)
 	defer input.release()
 
 	sourcePeer := se.SourcePeerStr

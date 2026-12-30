@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ze-software/ze/internal/component/bgp"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -556,6 +558,7 @@ func (rs *routeServer) unknownOutputFailure() error {
 
 func (rs *routeServer) rememberRelayResult(target rpc.ForwardTarget, routes []rpc.StoredRoute, cause error) {
 	rs.rememberUnknownOutput([]rpc.ForwardTarget{target}, cause)
+	superseded := ribevents.SupersededPolicy(cause)
 	rs.withdrawalMu.Lock()
 	defer rs.withdrawalMu.Unlock()
 	for _, route := range routes {
@@ -575,11 +578,33 @@ func (rs *routeServer) rememberRelayResult(target rpc.ForwardTarget, routes []rp
 			delete(txn.relayFailures, named)
 			continue
 		}
+		if superseded && settledOutsidePolicyChange(&route) {
+			delete(txn.relayFailures, named)
+			continue
+		}
 		if txn.relayFailures == nil {
 			txn.relayFailures = make(map[relayFailureKey]error)
 		}
 		txn.relayFailures[named] = cause
 	}
+}
+
+// settledOutsidePolicyChange reports whether route, which the engine refused because
+// its import policy was replaced, is settled without the transaction of that change.
+// The change MUST NOT fail over it. Nothing is owed for a withdrawal: the change takes
+// the route from the client. The same holds for the announcement of a validation change
+// when the policy change is accepted. When it is aborted, the owners publish the paths
+// that they restore, and each is relayed under the new epoch. A route of a peer-up
+// replay stays owed with its replay (failReplay), whose repeat reads what the change
+// left. The announcement of any other offer is still owed.
+func settledOutsidePolicyChange(route *rpc.StoredRoute) bool {
+	if route.Withdraw {
+		return true
+	}
+	if route.ValidationChange {
+		return true
+	}
+	return route.InitialUpdate
 }
 
 func (rs *routeServer) targetLive(target rpc.ForwardTarget) bool {
@@ -610,26 +635,78 @@ func (rs *routeServer) sourceRelayFailure(owner uint64) error {
 	return nil
 }
 
+// failReplay keeps the replay of generation toward client key owed with cause, and
+// raises the error event that names the client. A repeat that fails again is the same
+// problem and raises none: the doctor row has its cause.
 func (rs *routeServer) failReplay(key workerKey, generation uint64, cause error) {
-	recorded := false
-	rs.mu.Lock()
-	if actor := rs.peers[key]; actor != nil && actor.ReplayGen == generation {
-		actor.replayFailure = cause
-		recorded = true
-	}
-	rs.mu.Unlock()
+	owed, recorded := rs.recordReplayFailure(key, generation, cause)
 	if !recorded {
 		return
 	}
 	if cause == nil {
 		return
 	}
+	if owed {
+		logger().Debug("bgp-rs: a peer-up replay that is owed failed again", "peer", key.address, "error", cause)
+		return
+	}
+	rs.raiseReplayFailure(key, cause)
+}
+
+// repeatOwed starts the owed replays and reports whether a client still owes one,
+// which it does until its repeat has ended well.
+func (rs *routeServer) repeatOwed() bool {
+	rs.retryCurrentReplays()
+	rs.mu.RLock()
+	defer rs.mu.RUnlock()
+	for _, actor := range rs.peers {
+		if actor.Up && actor.replayFailure != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// recordReplayFailure keeps the replay of generation toward client key owed with
+// cause. owed says that it was owed already. recorded is false when the client's
+// session is another one by now, and nothing is kept. An owed replay is started again
+// after a pause (ribevents.ReplayRepeat).
+func (rs *routeServer) recordReplayFailure(key workerKey, generation uint64, cause error) (owed, recorded bool) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	actor := rs.peers[key]
+	if actor == nil {
+		return false, false
+	}
+	if actor.ReplayGen != generation {
+		return false, false
+	}
+	owed = actor.replayFailure != nil
+	actor.replayFailure = cause
+	if cause == nil {
+		return owed, true
+	}
+	if rs.downCtx != nil {
+		rs.replayRepeat.Owe(rs.downCtx, rs.repeatOwed)
+	}
+	return owed, true
+}
+
+// clearReplayFailure ends what the replay of generation toward client key owes. It
+// reports false when the client's session is another one by now.
+func (rs *routeServer) clearReplayFailure(key workerKey, generation uint64) bool {
+	_, current := rs.recordReplayFailure(key, generation, nil)
+	return current
+}
+
+// raiseReplayFailure raises the error event of a failed replay toward client key.
+func (rs *routeServer) raiseReplayFailure(key workerKey, cause error) {
 	peerAddr := key.address.String()
 	var tb textbuf.Buffer
-	tb.Str("bgp-rs: peer-up replay for peer ").Str(peerAddr).
+	tb.Str("bgp-rs: peer-up replay for peer ").Str(bgp.PeerInInstance(rs.networkInstance, peerAddr)).
 		Str(" failed (").Err(cause).
 		Str("); ").Str(replayFailureEffect(cause))
-	_ = raiseTransientIssue(rs.issues, rpc.ReportError, lifecycleDoctorCode, peerAddr, tb.String(), replayFailureFix(key.address, cause))
+	_ = raiseTransientIssue(rs.issues, rpc.ReportError, lifecycleDoctorCode, peerAddr, tb.String(), replayFailureFix(rs.networkInstance, key.address, cause))
 }
 
 func (rs *routeServer) finishReplayOutput(ctx context.Context, key workerKey, generation, initial uint64) {
@@ -637,17 +714,14 @@ func (rs *routeServer) finishReplayOutput(ctx context.Context, key workerKey, ge
 		rs.failReplay(key, generation, err)
 		return
 	}
-	rs.mu.Lock()
-	defer rs.mu.Unlock()
-	if actor := rs.peers[key]; actor != nil && actor.ReplayGen == generation {
-		actor.replayFailure = nil
-	}
+	rs.clearReplayFailure(key, generation)
 }
 
-// retryCurrentReplays reads the authoritative current stores again for only
-// the original still-live UP whose useful initial output remains owed. It
-// never transfers an earlier failed replay to a same-address replacement.
-func (rs *routeServer) retryCurrentReplays(ctx context.Context) error {
+// retryCurrentReplays starts the owed replay of each client that is up. It waits
+// for none of them: a repeat is a lifecycle of its client, like the first run, so
+// a slow client or a store that keeps refusing holds up no other work. A repeat
+// that fails, or does not start, leaves its replay owed for the next call.
+func (rs *routeServer) retryCurrentReplays() {
 	rs.mu.RLock()
 	var keys []workerKey
 	for key, actor := range rs.peers {
@@ -657,35 +731,59 @@ func (rs *routeServer) retryCurrentReplays(ctx context.Context) error {
 	}
 	rs.mu.RUnlock()
 	for _, key := range keys {
-		rs.mu.Lock()
-		actor := rs.peers[key]
-		if actor == nil || !actor.Up || actor.replayFailure == nil {
-			rs.mu.Unlock()
-			continue
-		}
-		target, err := targetOf(key, actor)
-		if err != nil {
-			rs.mu.Unlock()
-			return err
-		}
-		generation, cut, initial := actor.ReplayGen, actor.ForwardFrom, actor.InitialReplay
-		done := make(chan struct{})
-		actor.replayDone = done
-		rs.mu.Unlock()
-		work, admitted := rs.replays.begin(ctx, done)
-		if !admitted {
-			rs.endReplay(key, done)
-			return errors.New("original replay retry was not admitted")
-		}
-		rs.replayForPeer(context.WithValue(work, replayTargetKey{}, target), key, generation, cut, initial, done)
-		rs.mu.RLock()
-		cause := actor.replayFailure
-		rs.mu.RUnlock()
-		if cause != nil {
-			return fmt.Errorf("original replay to %s owner %d session %d remains owed: %w", target.Destination, target.DestinationOwner, target.DestinationSession, cause)
-		}
+		rs.retryCurrentReplay(key)
 	}
-	return nil
+}
+
+// retryCurrentReplay starts the owed replay of client key in a goroutine of its
+// own, which ends with the replay and which replays.stop cancels and joins. It
+// serves the session whose replay failed, never a later one of the same address.
+//
+// A client has one run at a time. A failed read is recorded before its run sends
+// the FlowSpec rules, which can take a minute, and before it leaves its walk on the
+// actor. A repeat that started meanwhile would send the table from its start beside
+// that run. So a client whose replay gate is still shut is passed over.
+func (rs *routeServer) retryCurrentReplay(key workerKey) {
+	rs.mu.Lock()
+	actor := rs.peers[key]
+	if actor == nil {
+		rs.mu.Unlock()
+		return
+	}
+	if !actor.Up {
+		rs.mu.Unlock()
+		return
+	}
+	if actor.replayFailure == nil {
+		rs.mu.Unlock()
+		return
+	}
+	if actor.replayDone != nil {
+		rs.mu.Unlock()
+		return
+	}
+	target, err := targetOf(key, actor)
+	if err != nil {
+		rs.mu.Unlock()
+		rs.warnLifecycle("repeat of a failed peer-up replay refused", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "peer", key.address, "error", err)
+		return
+	}
+	generation, cut, initial := actor.ReplayGen, actor.ForwardFrom, actor.InitialReplay
+	done := make(chan struct{})
+	actor.replayDone = done
+	rs.mu.Unlock()
+	// A run that ended since the settlement looked can have left a write whose
+	// outcome is unknown. Nothing is written again before that is settled.
+	if rs.offerDestinationHasUnknownOutput(target) {
+		rs.endReplay(key, done)
+		return
+	}
+	work, admitted := rs.replays.begin(rs.downCtx, done)
+	if !admitted { // the plugin is stopping
+		rs.endReplay(key, done)
+		return
+	}
+	go rs.replayForPeer(context.WithValue(work, replayTargetKey{}, target), key, generation, cut, initial, done)
 }
 
 type departureWork struct {

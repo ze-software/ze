@@ -77,27 +77,8 @@ func (rr *routeReflector) targetsWithHold(source peerIdentity, fam family.Family
 		if identity.owner == source.owner {
 			continue
 		}
-		if !state.Up {
+		if !state.takesLocked(src, fam) {
 			continue
-		}
-		if !state.Internal {
-			continue
-		}
-		// RFC 4456 Section 6: a route from an internal non-client is reflected
-		// to clients only, never to another internal non-client.
-		if src != nil && src.Internal && !src.RRClient && !state.RRClient {
-			continue
-		}
-		if state.DestinationSession == 0 {
-			continue
-		}
-		if state.UpdateSendDenied {
-			continue
-		}
-		if fam.AFI != 0 {
-			if !state.Families[fam] {
-				continue
-			}
 		}
 		if state.awaitingSessionReady {
 			anyHeld = true
@@ -105,6 +86,51 @@ func (rr *routeReflector) targetsWithHold(source peerIdentity, fam family.Family
 		targets = append(targets, peerTarget{identity: identity, session: state.DestinationSession, generation: state.ReplayGen})
 	}
 	return targets, anyHeld
+}
+
+// takesLocked reports whether this peer is up and is sent the routes of family fam from
+// src, another peer. src is nil when the source is unknown, and the zero family stands
+// for any. MUST be called with the reflector's mu held.
+func (state *peerState) takesLocked(src *peerState, fam family.Family) bool {
+	if !state.Up {
+		return false
+	}
+	if !state.Internal {
+		return false
+	}
+	// RFC 4456 Section 6: a route from an internal non-client is reflected
+	// to clients only, never to another internal non-client.
+	if src != nil && src.Internal && !src.RRClient && !state.RRClient {
+		return false
+	}
+	if state.DestinationSession == 0 {
+		return false
+	}
+	if state.UpdateSendDenied {
+		return false
+	}
+	if fam.AFI != 0 {
+		return state.Families[fam]
+	}
+	return true
+}
+
+// targetTakes reports whether the session of target is still up and is sent the routes
+// of family fam from source.
+func (rr *routeReflector) targetTakes(target peerTarget, source peerIdentity, fam family.Family) bool {
+	if target.identity.owner == source.owner {
+		return false
+	}
+	if !rr.targetCurrent(target) {
+		return false
+	}
+	rr.mu.RLock()
+	defer rr.mu.RUnlock()
+	state := rr.peers[target.identity]
+	if state == nil {
+		return false
+	}
+	return state.takesLocked(rr.peers[source], fam)
 }
 
 // sessionLive reports whether the session target names is still up. Unlike
@@ -154,8 +180,8 @@ func (rr *routeReflector) acquireSourceLease(ctx context.Context, source peerIde
 	if receipt == 0 {
 		return errors.New("bgp-rr: received route has no original source receipt")
 	}
-	rr.forwards.enter()
-	defer rr.forwards.leave()
+	entered := rr.forwards.enter(source.owner)
+	defer rr.forwards.leave(entered)
 	rr.mu.RLock()
 	state := rr.peers[source]
 	rr.mu.RUnlock()
@@ -196,20 +222,22 @@ func (rr *routeReflector) acquireSourceLease(ctx context.Context, source peerIde
 	return nil
 }
 
-func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ string, routes []rpc.StoredRoute) error {
+// relayToPeer relays the routes that this reflector admits to target. written says
+// whether the engine took any of them. It is false beside a nil error when every
+// route was left out or the session ended, of which the engine hears nothing.
+//
+// It judges every route before it enrolls the page, because the question about one
+// route can wait for the store. A page that is still judged holds up no settlement,
+// and a route that is sealed meanwhile is left out (enrollStoredRoutes).
+func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ string, routes []rpc.StoredRoute) (written bool, err error) {
 	if !rr.targetCurrent(target) {
-		return nil
+		return false, nil
 	}
 	rr.mu.RLock()
 	targetState := rr.peers[target.identity]
 	targetClient := targetState != nil && targetState.RRClient
 	rr.mu.RUnlock()
 	admitted := make([]rpc.StoredRoute, 0, len(routes))
-	defer func() {
-		for range admitted {
-			rr.forwards.leave()
-		}
-	}()
 	var optionalReadErr error
 	for _, route := range routes {
 		if !targetClient {
@@ -231,19 +259,25 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 				}
 				continue
 			}
-			return &storedAdmissionError{cause: err}
+			return false, &storedAdmissionError{cause: err}
 		}
 		if accepted {
 			admitted = append(admitted, route)
 		}
 	}
+	admitted, entered := rr.enrollStoredRoutes(admitted)
 	if len(admitted) == 0 {
-		return optionalReadErr
+		return false, optionalReadErr
 	}
+	defer func() {
+		for _, entry := range entered {
+			rr.forwards.leave(entry)
+		}
+	}()
 	if !rr.targetCurrent(target) {
-		return nil
+		return false, nil
 	}
-	err := rr.plugin.RelayStoredRoute(ctx, rpc.RelayStoredRouteInput{NetworkInstance: rr.networkInstance, Destination: target.identity.address.String(), Routes: admitted,
+	err = rr.plugin.RelayStoredRoute(ctx, rpc.RelayStoredRouteInput{NetworkInstance: rr.networkInstance, Destination: target.identity.address.String(), Routes: admitted,
 		DestinationOwner: target.identity.owner, DestinationSession: target.session})
 	for _, route := range admitted {
 		if err != nil {
@@ -256,7 +290,7 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 		}
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	return optionalReadErr
+	return true, optionalReadErr
 }

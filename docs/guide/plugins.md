@@ -991,7 +991,7 @@ A peer selector given to bgp-rib by name matches the configured name the
 session's state events carried (`selectsPeer`), since bgp-rib keys sessions by
 address. A session whose events named it nothing is selected by no name.
 <!-- source: internal/component/bgp/plugins/rib/rib_peer_name.go -- selectsPeer -->
-<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- replayRoutesWithCursor, resendGroupsWithCursor -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- replayGroupsContext, resendGroupsWithCursor -->
 
 ### Protocol
 
@@ -2091,7 +2091,7 @@ A plugin that decides on the peer-up event whether a peer may receive traffic de
 
 ## Session-Ready Report
 
-A plugin that reports completion of its peer-up route replay declares `SignalsSessionReady: true` and dispatches `request peer <addr> plugin session ready session <captured-token>` when its replay attempts finish, including an empty replay. Capture the nonzero uint64 `initial-replay` token from the original peer-UP event before beginning that replay; never fetch a later session's token to finish old work. This report does not assert successful delivery and does not delay the peer's End-of-RIB marker.
+A plugin that reports completion of its peer-up route replay declares `SignalsSessionReady: true` and dispatches `request peer <addr> plugin session ready session <captured-token>` when its replay attempts finish, including an empty replay. Capture the nonzero uint64 `initial-replay` token from the original peer-UP event before beginning that replay; never fetch a later session's token to finish old work. This report does not assert successful delivery. It delays the peer's End-of-RIB marker only when the plugin also declares the replay fence (below).
 
 A plugin that pushes routes on its own schedule can omit the declaration. Permission to send `bgp:update` alone does not make the plugin a session-ready reporter.
 <!-- source: internal/component/bgp/reactor/peer_run.go -- initialUpdateReporters -->
@@ -2104,9 +2104,11 @@ Three facts have to hold before a peer names your endpoint in its barrier, and e
 
 Report once per establishment, from your peer-up handler, and report even when you had nothing to replay: completion accounting must distinguish "finished with nothing to send" from "still working".
 
-**Your report does not hold the peer's End-of-RIB.** A process that creates routes counts as a peer when the marker is decided, and Ze does not wait for a peer's marker before sending its own. The marker follows the routes Ze owns, after the separate peer-up registration barrier. Routes a process pushes after the marker are ordinary updates.
+**Declare the replay fence only when you send a part of the peer's initial update.** A reporter that also declares `FencesLiveForwards` (`fences-live-forwards` at Stage 1) holds two things until it reports: the live forwards to that peer, and Ze's automatic End-of-RIB. The marker tells the peer that the initial update is complete, so it follows your replay. Once all fence owners report, the marker leaves and then the live forwards.
 
-Replay ordering is a separate obligation. A reporter whose registration also declares `FencesLiveForwards` holds live forwarding behind its peer-up replay. Once all fence owners report, the engine releases those live forwards. A reporter without that declaration does not hold the forwarding fence, but a fence owner that never reports can leave live forwards held; neither case holds End-of-RIB.
+A fence owner that never reports delays both. The fence falls when no first route was written or decided against for 150 seconds, or at once when the process exits. Ze then logs `doctor-bgp-replay-fence-released` with the name of the owner.
+
+Without the declaration you hold nothing. A process that only creates routes counts as a peer when the marker is decided, and Ze does not wait for a peer's marker before sending its own. Routes such a process pushes after the marker are ordinary updates.
 <!-- source: internal/component/plugin/registry/registry.go -- Registration.SignalsSessionReady -->
 <!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput.SignalsSessionReady -->
 <!-- source: internal/component/plugin/server/events.go -- (*Server).declaresSessionReady -->

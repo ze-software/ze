@@ -273,7 +273,8 @@ authority on a replacement session. Ordinary Expected refresh/cleanup joins the
 forward queue while the initial gate or older forwards are outstanding.
 
 Replay completion uses `request peer <addr> plugin session ready session
-<captured-token>`, including zero-group and completed error paths. The readiness
+<captured-token>`, including a replay with no group and one in which the engine
+refused a group. A replay in which a request got no answer does not report (below). The readiness
 owner validates that same captured token under the peer's session lock before
 crediting the named process. A stale or missing token cannot release the
 replacement's live work merely because no UPDATE passed through the writer.
@@ -284,6 +285,16 @@ its attribute-delta predecessor, attempts the remaining independent groups with
 full attributes, then reports completion with the original token. The error
 remains logged; neither retrying another group nor completion grants authority
 to the rejected history or to a replacement Session.
+
+A refused group is decided against. A group for which the engine gave no answer
+within the 10 seconds of its request is not: the peer can lack its routes. The other
+groups still go out. Then `bgp-rib` raises an error with the number of routes and the
+code `doctor-bgp-forward-refused`, and does not report the session. The peer's
+End-of-RIB and the later changes behind the replay fence leave when the fence falls.
+The type of the error decides which of the two it is, never its text. A session that
+ended during the replay gets neither an error nor a report.
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- replayGroupsContext, offerInitialReplay, reportReplayUnanswered -->
+<!-- test: internal/component/bgp/plugins/rib/rib_replay_unanswered_test.go TestUnansweredReplayGroupDoesNotReport -->
 <!-- source: internal/component/bgp/reactor/session_ownership.go -- beginAdjOut, allow, recordSection -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendBatchUpdate -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- collectPeerUpReplay, formatCursorCommands -->
@@ -347,6 +358,20 @@ DirectBridge (structured ingest) and forked MuxConn (JSON `format=full` ingest)
 preserve real per-route `MsgID` values, record per-source progress, and serve
 the same family-scoped pages; only the optional aggregate `IngestedMsgID`
 watermark is omitted on the forked transport.
+
+A page of either form can name a source in `undecided`. The import policy of that source
+is being changed, and the page leaves out routes of it that an abort of the change would
+bring back. `RelayReplay`, `RelayReplayFloor` and `RelayReplayFamily` do not relay such a
+page. They read it again until the change is accepted or aborted. When the time of the
+caller runs out first, they end with a `ReplayUndecidedError` that names the source.
+`RelayReplayInTransaction` relays the page as it is, because its caller runs inside the
+transaction that decides the change. It names the source in its answer, and the caller
+owes the client another read after the transaction.
+<!-- source: internal/core/bgp/ribevents/replay.go -- ReplayPage.Undecided, readDecidedPage, ReplayUndecidedError, RelayReplayInTransaction -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- walkReplayRoutes -->
+<!-- test: internal/core/bgp/ribevents/replay_decided_test.go TestReplayWaitsForTheDecisionAboutASource, TestReplayInTransactionDoesNotWait -->
+<!-- test: internal/component/bgp/plugins/adj_rib_in/replay_undecided_test.go TestReplayPageNamesTheUndecidedSource -->
+
 <!-- source: internal/core/bgp/ribevents/replay.go -- ReplayFamilyArgument, ReplayPage, ReplayTupleCursor, ParseReplayTupleCursor, ParseReplayResumeCursor, RelayReplayFamily -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/replay_page.go -- replayRoutesCommand, buildFamilyReplayPage, replayTupleHeap -->
 <!-- test: internal/core/bgp/ribevents/replay_test.go TestAdjRIBInReplayRoutesFamilySelector -->

@@ -377,13 +377,23 @@ type Peer struct {
 
 	// sourcePolicyEpoch identifies the import-policy admission that owns received
 	// routes. It survives ordinary reconnects and is unique across Peer lifetimes.
-	// Only advanceSourcePolicyEpoch writes it; retained work MUST keep its original value.
+	// Only advanceSourcePolicyEpochLocked writes it; retained work MUST keep its original
+	// value, but for an announcement that an aborted invalidation left valid (judgeWaited).
 	sourcePolicyEpoch atomic.Uint64
+
+	// sourcePolicyMu makes a change of the epoch, the window and sourcePolicyRestored
+	// one step for judgeSourcePolicy. It is a leaf: nothing is called under it.
+	sourcePolicyMu sync.Mutex
+
+	// sourcePolicyRestored is the oldest epoch that the live one stands for, because
+	// aborted invalidations put back the policy that admitted under it. Zero: the live
+	// epoch stands for itself alone. Guarded by sourcePolicyMu.
+	sourcePolicyRestored uint64
 
 	// sourcePolicyWindow is the in-place import invalidation this source
 	// holds open, nil when none: the epoch its apply issued and, once it
-	// aborted, the epoch the abort issued. Only the coordinator writes it
-	// (source_policy_reload.go); the final writer reads it to keep and to
+	// aborted, the epoch the abort issued. Only the coordinator writes it, under
+	// sourcePolicyMu (source_policy_window.go); the final writer reads it to keep and to
 	// re-admit released receipts (adjOutWrite.keepReleased, sentOwnerCurrent).
 	sourcePolicyWindow atomic.Pointer[sourcePolicyWindow]
 
@@ -624,7 +634,8 @@ type Peer struct {
 	// ready` report this session credits. Reset on each session establishment
 	// (resetAPISync). A report does one thing: it lowers the replay fence
 	// (initialUpdateOwed, below) once every fence owner has reported. The
-	// End-of-RIB waits for no process (owner ruling, 2026-09-18,
+	// session's automatic End-of-RIB waits for that fence, and for no process
+	// that only creates routes (owner ruling, 2026-09-18,
 	// docs/architecture/behavior/peer-lifecycle.md).
 	//
 	// The set holds NAMES, not a count. A count is fungible: every `plugin
@@ -646,7 +657,9 @@ type Peer struct {
 	// replayed announce of the same prefix and leave it installed here.
 	// Atomic so the hold reads it without p.mu (forward_pool.go, takeOverflowReleased).
 	// `request quiesce` waits on it too (Peer.syncOwed): while it holds, the
-	// replay it fences is still owed to this peer.
+	// replay it fences is still owed to this peer. So does the session's
+	// automatic End-of-RIB (Peer.awaitFirstRoutes). Code that takes it from true
+	// to false MUST do it through dropReplayFenceLocked, which wakes that wait.
 	initialUpdateOwed atomic.Bool
 	// establishedReceipt is the initial-replay receipt enterEstablished took
 	// for the latest session (Session.initialReplay), kept here so the RS fast
@@ -664,6 +677,12 @@ type Peer struct {
 	// staleChainFor read it together with the chain a decision then runs, and the
 	// writer compares that stamp with it (Session.noteExportWrite).
 	exportGeneration atomic.Uint64
+	// exportSettledFrom is the exportGeneration for which the peer's received routes
+	// were last settled as a whole, zero before the first: they were all withdrawn
+	// (reconcileExportFinalKinds) or all offered again (replayNonSelectedRoutes). A
+	// forward that an earlier policy judged and that still waits is then over
+	// (fwdItem.exportOvertaken). It only rises (settleExportFrom).
+	exportSettledFrom atomic.Uint64
 	// staticIndexed is the index of the configured static routes that was built
 	// last (Peer.staticIndex).
 	staticIndexed atomic.Pointer[staticRouteIndex]
@@ -679,16 +698,24 @@ type Peer struct {
 	exportPolicyFrom atomic.Uint64
 	// replayFence names the processes whose report lowers initialUpdateOwed:
 	// the reporters that declared registry.FencesLiveForwards. Protected by p.mu.
-	replayFence        []string
-	replayFenceTimer   clock.Timer   // Bounded fallback timer so an unresponsive owner cannot wedge forwarding. Guarded by p.mu.
+	replayFence []string
+	// replayFenceDown is closed when the fence falls, whatever lowered it. Nil
+	// unless an initial sync waits for that (awaitFirstRoutes makes it).
+	// Guarded by p.mu.
+	replayFenceDown    chan struct{}
+	replayFenceTimer   clock.Timer   // Looks at replayProgress, so an owner that stopped cannot wedge forwarding. Guarded by p.mu.
 	replayFenceSeq     uint64        // Monotonic generation identifying the armed replayFenceTimer. Guarded by p.mu.
-	replayFenceTimeout time.Duration // Zero selects defaultReplayFenceTimeout. Guarded by p.mu.
+	replayFenceTimeout time.Duration // The time without progress. Zero selects defaultReplayFenceTimeout. Guarded by p.mu.
+	// replayProgress is when the first routes of this session last made progress.
+	// Nil while no fence timer runs. Written under p.mu, and read by the rails
+	// without it.
+	replayProgress atomic.Pointer[replayProgress]
 
 	// Peer-up barrier: plugins that must have PROCESSED this session's peer-up
 	// event before its initial-sync End-of-RIB goes out, so that "End-of-RIB
 	// sent" implies "every such plugin has registered this peer". Distinct from
 	// the session-ready expectation set above, which names plugins that SEND
-	// routes and holds no End-of-RIB: a route sender
+	// routes: a route sender
 	// signaling early must not satisfy a registrar's obligation, so the two
 	// barriers never share state (ai/rules/evidence.md).
 	//
@@ -1238,18 +1265,26 @@ func (p *Peer) SetDialer(d network.Dialer) {
 // The names are deduplicated and sorted by initialUpdateReporters, so no
 // process appears twice and the report set below can be compared against this
 // one by length.
-// defaultReplayFenceTimeout bounds how long an unresponsive replay-fence owner
-// can hold live forwards parked behind initialUpdateOwed.
-const defaultReplayFenceTimeout = 60 * time.Second
-
 func (p *Peer) resetAPISync(expected []string) {
 	p.mu.Lock()
 	p.stopReplayFenceTimerLocked()
 	p.apiSyncExpected = expected
 	p.apiSyncSignalled = make(map[string]struct{}, len(expected))
 	p.replayFence = nil
-	p.initialUpdateOwed.Store(false)
+	p.dropReplayFenceLocked()
 	p.mu.Unlock()
+}
+
+// dropReplayFenceLocked takes the replay fence down and wakes the initial sync
+// whose End-of-RIB waits for it (awaitFirstRoutes). It wakes no parked forward:
+// that takes the pool lock, so the caller does it after it released p.mu
+// (wakeForwardOverflow). Caller MUST hold p.mu.
+func (p *Peer) dropReplayFenceLocked() {
+	p.initialUpdateOwed.Store(false)
+	if p.replayFenceDown != nil {
+		close(p.replayFenceDown)
+		p.replayFenceDown = nil
+	}
 }
 
 // raiseReplayFence raises the replay fence for this session over the
@@ -1283,6 +1318,11 @@ func (p *Peer) takeInitialReplayReceipt() {
 	receipt := nextMsgID()
 	session.initialReplay.Store(receipt)
 	p.establishedReceipt.Store(receipt)
+	progress := p.replayProgress.Load()
+	progress.bind(receipt)
+	if delivery := session.peerUpDelivery.Load(); delivery != nil {
+		delivery.replay = progress
+	}
 }
 
 // replayOwns reports whether the route server, and not the RS fast path,
@@ -1314,9 +1354,11 @@ func (p *Peer) replayOwns(updateID uint64) bool {
 // SignalAPIReady is called when "plugin session ready" is received for this
 // peer. It credits the report to the process that SENT it, and the report does
 // one thing: once every fence owner has reported, it lowers the replay fence
-// (Peer.initialUpdateOwed). The End-of-RIB waits for no report: ze never
-// holds its own marker for a route-creating process (owner ruling,
-// 2026-09-18, docs/architecture/behavior/peer-lifecycle.md).
+// (Peer.initialUpdateOwed). The session's automatic End-of-RIB waits for that
+// fence (Peer.awaitFirstRoutes). It waits for no report of a process that holds
+// no fence: ze never holds its own marker for a process that only creates
+// routes (owner ruling, 2026-09-18,
+// docs/architecture/behavior/peer-lifecycle.md).
 //
 // A report from a process the expectation set does not name is not credited,
 // and the line says only that: the set holds the names it holds, and the
@@ -1426,9 +1468,9 @@ func (p *Peer) creditAPIReadyContext(ctx context.Context, sender plugin.Sender, 
 	// The credit is what an operator can see, and it is the only voice this
 	// path has for the POSITIVE case: the not-named branch above says when a
 	// report is dropped, and nothing said when one landed. A dropped process
-	// declaration is silent on the wire, so a test proving the report reached
-	// the barrier that names it had to read an outcome of the old wait; that
-	// wait is gone (owner ruling, 2026-09-18) and this line replaces it.
+	// declaration is silent on the wire, and so is the report of a process that
+	// holds no fence, so a test proving that a report reached the barrier that
+	// names it reads this line.
 	routesLogger().Debug("plugin session ready credited to this peer's barrier",
 		"peer", p.settings.Address.String(), "process", process,
 		"reported", len(p.apiSyncSignalled), "expected", len(p.apiSyncExpected))
@@ -1453,7 +1495,7 @@ func (p *Peer) lowerReplayFence() bool {
 			return false
 		}
 	}
-	p.initialUpdateOwed.Store(false)
+	p.dropReplayFenceLocked()
 	p.stopReplayFenceTimerLocked()
 	return true
 }
@@ -1465,26 +1507,37 @@ func (p *Peer) effectiveReplayFenceTimeoutLocked() time.Duration {
 	return defaultReplayFenceTimeout
 }
 
-// armReplayFenceTimerLocked arms a bounded fallback timer for the current
-// replay fence so a dead or unresponsive owner cannot wedge live forwarding.
+// armReplayFenceTimerLocked arms the timer of the current replay fence, so a dead
+// or unresponsive owner cannot wedge live forwarding, and starts the progress that
+// the timer reads (replayProgress). No route resets the timer: a rail stores the
+// time of a first route, and the timer looks at it when it fires.
 // Caller MUST hold p.mu.
 func (p *Peer) armReplayFenceTimerLocked() {
 	p.stopReplayFenceTimerLocked()
-	seq := p.replayFenceSeq
-	timeout := p.effectiveReplayFenceTimeoutLocked()
 	clk := p.clock
 	if clk == nil {
 		clk = clock.RealClock{}
 	}
-	p.replayFenceTimer = clk.AfterFunc(timeout, func() {
+	progress := newReplayProgress(p, clk)
+	p.replayProgress.Store(progress)
+	p.scheduleReplayFenceLocked(progress, p.effectiveReplayFenceTimeoutLocked())
+}
+
+// scheduleReplayFenceLocked has the timer look at progress after wait. Caller MUST
+// hold p.mu.
+func (p *Peer) scheduleReplayFenceLocked(progress *replayProgress, wait time.Duration) {
+	seq := p.replayFenceSeq
+	p.replayFenceTimer = progress.clock.AfterFunc(wait, func() {
 		p.expireReplayFence(seq)
 	})
 }
 
-// stopReplayFenceTimerLocked stops any armed replay fence timer and advances
-// the fence sequence so a racing callback becomes a no-op. Caller MUST hold p.mu.
+// stopReplayFenceTimerLocked stops any armed replay fence timer, drops the
+// progress it reads and advances the fence sequence, so a racing callback becomes
+// a no-op. Caller MUST hold p.mu.
 func (p *Peer) stopReplayFenceTimerLocked() {
 	p.replayFenceSeq++
+	p.replayProgress.Store(nil)
 	if p.replayFenceTimer != nil {
 		p.replayFenceTimer.Stop()
 		p.replayFenceTimer = nil
@@ -1498,6 +1551,41 @@ func (p *Peer) stopReplayFenceTimer() {
 	p.mu.Unlock()
 }
 
+// suspendReplayFenceTimer stops the timer of a raised replay fence and leaves the
+// fence up, because a startup hold is about to keep the session: its owners are not
+// told of it before the release, so they can make no progress. The progress stays,
+// and a racing callback becomes a no-op. A peer with no fence is left alone.
+func (p *Peer) suspendReplayFenceTimer() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.replayFenceTimer == nil {
+		return
+	}
+	p.replayFenceSeq++
+	p.replayFenceTimer.Stop()
+	p.replayFenceTimer = nil
+}
+
+// resumeReplayFenceTimer starts a suspended timer afresh. It does nothing when the
+// fence is down, when its session ended, and when the timer runs.
+func (p *Peer) resumeReplayFenceTimer() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	progress := p.replayProgress.Load()
+	if progress == nil {
+		return
+	}
+	if p.replayFenceTimer != nil {
+		return
+	}
+	progress.restart()
+	p.scheduleReplayFenceLocked(progress, p.effectiveReplayFenceTimeoutLocked())
+}
+
+// expireReplayFence is the callback of the fence timer. It takes the fence down when
+// no first route made progress for the whole limit, and otherwise has the timer look
+// again when that limit can be reached. The sequence, the progress and the new timer
+// are one step under p.mu, so a session that ends leaves no timer behind.
 func (p *Peer) expireReplayFence(seq uint64) {
 	p.mu.Lock()
 	if p.replayFenceSeq != seq {
@@ -1508,23 +1596,31 @@ func (p *Peer) expireReplayFence(seq uint64) {
 		p.mu.Unlock()
 		return
 	}
+	// The sequence still matches, so the progress this timer was armed with stands.
+	progress := p.replayProgress.Load()
+	idle := progress.idle()
+	if left := p.effectiveReplayFenceTimeoutLocked() - idle; left > 0 {
+		p.scheduleReplayFenceLocked(progress, left)
+		p.mu.Unlock()
+		return
+	}
 	var unreported []string
 	for _, name := range p.replayFence {
 		if _, reported := p.apiSyncSignalled[name]; !reported {
 			unreported = append(unreported, name)
 		}
 	}
-	timeout := p.effectiveReplayFenceTimeoutLocked()
-	p.initialUpdateOwed.Store(false)
-	p.replayFenceTimer = nil
+	manualEOR := p.settings.ManualEOR
+	p.dropReplayFenceLocked()
+	p.stopReplayFenceTimerLocked()
 	p.mu.Unlock()
 
-	routesLogger().Warn("replay fence timed out before owner reported ready; releasing live forwards",
+	routesLogger().Warn(replayFenceWarning(manualEOR),
 		"code", CodeDoctorBGPReplayFenceReleased,
-		"fix", exampleShowBGPPeerList,
+		"fix", replayFenceFix(p.networkInstance(), p.peerAddrLabel()),
 		"peer", p.peerAddrLabel(),
 		"owners", unreported,
-		"timeout", timeout,
+		"without-progress", idle,
 	)
 	p.wakeForwardOverflow()
 }
@@ -2551,6 +2647,15 @@ var sourcePolicyEpochClock atomic.Uint64
 // Writers MUST compare captured provenance under that same writeMu. Safe for
 // concurrent use; a concurrent newer advance is never overwritten.
 func (p *Peer) advanceSourcePolicyEpoch() uint64 {
+	p.sourcePolicyMu.Lock()
+	defer p.sourcePolicyMu.Unlock()
+	p.sourcePolicyRestored = 0
+	return p.advanceSourcePolicyEpochLocked()
+}
+
+// advanceSourcePolicyEpochLocked issues the epoch and leaves sourcePolicyRestored to
+// its caller, which MUST hold sourcePolicyMu.
+func (p *Peer) advanceSourcePolicyEpochLocked() uint64 {
 	next := sourcePolicyEpochClock.Add(1)
 	for {
 		current := p.sourcePolicyEpoch.Load()
@@ -3379,15 +3484,15 @@ func (p *Peer) handOffForwardFlush(session *Session) bool {
 // a session's sync settles only that session: a sync of the session it
 // replaced cannot clear them (Session.sendingInitialRoutes).
 //
-// It also waits for what the initial sync no longer covers. The End-of-RIB
-// stopped waiting for route processes (owner ruling, 2026-09-18), so the two
-// facts above settle while a route server's, reflector's or RIB's peer-up
-// replay to this peer is still passing. The replay fence (initialUpdateOwed)
+// It also waits for what the initial sync does not cover. The automatic
+// End-of-RIB follows a route server's, reflector's or RIB's peer-up replay, but
+// a manual-eor peer has no such marker, so the two facts above can settle while
+// that replay is still passing. The replay fence (initialUpdateOwed)
 // says that replay has not reported done, a policy restoration
 // (policyReplayHolds) is the same work after a policy change, and the peer's
 // forward queue (fwdOverflowPending, fwdChannelPending) holds what a replay or
 // a forward enqueued and the worker has not written yet: a replayed route, or
-// an End-of-RIB a process asked for (queueEndOfRIB).
+// an End-of-RIB that went behind it (queueEndOfRIB).
 //
 // The gate and the marker are set by enterEstablished at Established, so a
 // peer that has not got there yet has neither and used to read as SETTLED.

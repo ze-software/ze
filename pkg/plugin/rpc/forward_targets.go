@@ -58,7 +58,7 @@ func (input ForwardCachedInput) Validate() error {
 		return errors.New("bound forward-cached deadline is missing; supply its positive absolute deadline")
 	}
 	if input.DeadlineMS <= time.Now().UnixMilli() {
-		return errors.New("bound forward-cached deadline expired; send a live bounded request")
+		return cachedWriteExpired("bound forward-cached deadline expired; send a live bounded request")
 	}
 	if input.DeadlineMS > time.Now().Add(CancellableRequestTimeout).UnixMilli() {
 		return errors.New("bound forward-cached deadline exceeds thirty seconds; send a bounded request")

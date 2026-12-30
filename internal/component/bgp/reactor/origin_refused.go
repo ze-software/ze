@@ -517,7 +517,7 @@ func (a *reactorAPIAdapter) withdrawRefusedBatch(ctx context.Context, target ann
 	command := ctx
 	ctx, cancel := settleContext(command)
 	defer cancel()
-	if target.session != nil && target.queueExpectedBatch(batch.InitialReplay, batch.SentOwnerMessage) {
+	if target.session != nil && target.queueExpectedBatch(batch) {
 		return a.queueRefusedBatch(ctx, target, batch, routes)
 	}
 	var owner fwdItem

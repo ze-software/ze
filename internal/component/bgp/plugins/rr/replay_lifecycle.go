@@ -1,5 +1,6 @@
 // Design: docs/guide/route-reflection.md -- joining admitted peer-up replay lifecycles.
-// Related: replay_settlement.go -- the applied-event handler and stop owner.
+// Related: replay_settlement.go -- launchReplay, which starts a lifecycle for a peer-up
+// Related: replay_retry.go -- startOwedReplays, which starts one for an owed repeat
 package rr
 
 import (
@@ -7,12 +8,12 @@ import (
 	"sync"
 )
 
-// replayLifetimes holds only active peer-up lifecycles. The number of entries is
-// bounded by admitted peer-UP lifecycles still executing; completion removes its
-// entry. begin MUST precede launching the lifecycle goroutine. Its owner MUST
-// call finish after the last engine call exactly once, including
-// on cancellation. stop MUST precede SDK connection closure. Safe for concurrent
-// use; the zero value admits work.
+// replayLifetimes holds only active peer-up lifecycles, repeats and offers included,
+// and also those that a reconnect superseded. The number of entries is bounded by the
+// lifecycles still executing; completion removes its entry. begin MUST precede
+// launching the lifecycle goroutine. Its owner MUST call finish after the last engine
+// call exactly once, including on cancellation. stop MUST precede SDK connection
+// closure. Safe for concurrent use; the zero value admits work.
 type replayLifetimes struct {
 	mu      sync.Mutex
 	active  map[chan struct{}]context.CancelFunc
@@ -47,29 +48,6 @@ func (r *replayLifetimes) finish(done chan struct{}) {
 		delete(r.active, done)
 	}
 	close(done)
-}
-
-// snapshot captures the actual active lifecycles, including any superseded by
-// a reconnect. It does not look them up through a peer's current replay gate.
-func (r *replayLifetimes) snapshot() []chan struct{} {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	pending := make([]chan struct{}, 0, len(r.active))
-	for done := range r.active {
-		pending = append(pending, done)
-	}
-	return pending
-}
-
-func joinReplays(ctx context.Context, pending []chan struct{}) error {
-	for _, done := range pending {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	return ctx.Err()
 }
 
 // stop seals admission before cancellation, then joins the captured lifecycles.

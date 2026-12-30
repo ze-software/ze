@@ -63,7 +63,8 @@ func (s *Server) selectRefresh(ctx context.Context, proc *process.Process, input
 		return nil, errors.New("select-refresh reactor is unavailable; start the BGP subsystem before replay")
 	}
 	output, err := reactor.SelectRefresh(ctx, request, owner)
-	if errors.Is(err, rpc.ErrSelectedSessionEnded) {
+	cause := selectedRefreshFailure(input.Action, err)
+	if cause != rpc.SelectedFailureUnspecified {
 		// As in selectRoutes: the cause crosses the transport as a typed field.
 		output = &rpc.SelectRefreshOutput{
 			NetworkInstance:    input.NetworkInstance,
@@ -72,7 +73,7 @@ func (s *Server) selectRefresh(ctx context.Context, proc *process.Process, input
 			DestinationSession: input.DestinationSession,
 			Family:             input.Family,
 			Action:             input.Action,
-			FailureCause:       rpc.SelectedFailureSessionEnded,
+			FailureCause:       cause,
 		}
 		err = nil
 	}
@@ -89,6 +90,22 @@ func (s *Server) selectRefresh(ctx context.Context, proc *process.Process, input
 		return nil, err
 	}
 	return output, nil
+}
+
+// selectedRefreshFailure names the refusal of a marker that a plugin tells apart,
+// and answers unspecified for no refusal and for every other one, which stays an
+// error.
+func selectedRefreshFailure(action rpc.SelectedRefreshAction, refusal error) rpc.SelectedFailureCause {
+	if errors.Is(refusal, rpc.ErrSelectedSessionEnded) {
+		return rpc.SelectedFailureSessionEnded
+	}
+	if action != rpc.SelectedRefreshBegin {
+		return rpc.SelectedFailureUnspecified
+	}
+	if errors.Is(refusal, rpc.ErrEndOfRIBNotSent) {
+		return rpc.SelectedFailureEndOfRIBNotSent
+	}
+	return rpc.SelectedFailureUnspecified
 }
 
 func selectedRefreshCancellationScope(s *Server, proc *process.Process, params json.RawMessage) (requestScope, error) {

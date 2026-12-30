@@ -135,7 +135,8 @@ func (output *SelectRefreshOutput) UnmarshalJSON(data []byte) error {
 }
 
 // Err answers the failure of a validated output: ErrSelectedSessionEnded for a
-// destination session that has ended, and nil for a final marker outcome.
+// destination session that has ended, ErrEndOfRIBNotSent for a begin that came
+// before the End-of-RIB of its family, and nil for a final marker outcome.
 func (output *SelectRefreshOutput) Err() error { return output.FailureCause.err() }
 
 func (output *SelectRefreshOutput) Validate(input SelectRefreshInput) error {
@@ -167,13 +168,13 @@ func (output *SelectRefreshOutput) Validate(input SelectRefreshInput) error {
 	default:
 		return errors.New("select-refresh receipt has an unknown action; request a complete receipt")
 	}
-	ended, err := output.FailureCause.sessionEnded()
+	refused, err := output.FailureCause.replacesMarker(output.Action)
 	if err != nil {
 		return fmt.Errorf("select-refresh receipt: %w", err)
 	}
-	if ended {
+	if refused {
 		if output.Outcome != SelectedRefreshOutcomeUnspecified {
-			return errors.New("select-refresh receipt names both an ended session and a marker outcome; request a complete receipt")
+			return errors.New("select-refresh receipt names both a failure cause and a marker outcome; request a complete receipt")
 		}
 		return nil
 	}

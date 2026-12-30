@@ -130,7 +130,11 @@ func (rs *routeServer) processForward(key workerKey, item workItem) {
 	rs.mu.RLock()
 	if actor := rs.peers[key]; actor != nil {
 		actor.inventoryRevision++
-		actor.processedMsgID = max(actor.processedMsgID, item.msgID)
+		if item.msgID >= actor.processedMsgID {
+			actor.processedMsgID = item.msgID
+			actor.processedReceipt = item.sourceReceipt
+			actor.processedPolicyEpoch = item.sourcePolicyEpoch
+		}
 	}
 	rs.mu.RUnlock()
 	rs.withdrawalMu.Unlock()
