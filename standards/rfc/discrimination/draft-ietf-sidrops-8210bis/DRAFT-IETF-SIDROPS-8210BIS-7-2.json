@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRUnknownVersionErrorReportIsNotAnswered",
     "unit-sha": "f3038d63e9d0b9a1",
     "claim-sha": "ca83778f527f11ea",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.readLoop",
-    "producer-sha": "73e3c5e136016f76",
-    "break": "body of RTRSession.readLoop replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::handleResponseError",
+    "producer-sha": "18d5f48fc3dbc0ac",
+    "break": "line 753: \"hdr.Type != pduErrorRpt\" -\u003e \"hdr.Type != pduErrorRpt || hdr.Version \u003e rtrVersionMax\""
   }
 ]

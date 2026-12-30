@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestASPAEmptyAnnouncementDrawsErrorReport9",
     "unit-sha": "37b09552c2caca73",
     "claim-sha": "7fe982c3df641d0c",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/rpki/rtr_pdu.go::parseASPAPDU",
     "producer-sha": "b9045da80e13f13a",
-    "break": "body of parseASPAPDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 240: \"providerBytes == 0\" -\u003e \"providerBytes \u003c= 4\""
   },
   {
     "rid": "DRAFT-IETF-SIDROPS-8210BIS-5.12-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestASPAEmptyAnnouncementDrawsErrorReport9",
     "unit-sha": "37b09552c2caca73",
     "claim-sha": "c28e7eb1202bcdc4",
-    "route": "revert",
-    "producer": "internal/component/bgp/plugins/rpki/rtr_pdu.go::parseASPAPDU",
-    "producer-sha": "b9045da80e13f13a",
-    "break": "body of parseASPAPDU replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rpki/rtr_response_identity.go::rtrResponseErrorCode",
+    "producer-sha": "c9018e632ddfa263",
+    "break": "line 161: \"return 9, true\" -\u003e \"return 0, true\""
   }
 ]
