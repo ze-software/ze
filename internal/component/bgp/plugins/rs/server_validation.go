@@ -217,10 +217,10 @@ type parkedValidation struct {
 // handled any UPDATE at or above msgID, msgID itself has been handled or will
 // never come: markProcessed then releases the relay. A source that sends
 // nothing more releases it at the worker's idle timeout
-// (releaseParkedValidations), and a source that goes down drops it
-// (dropParkedValidations). One entry per rule: a newer change for the same rule
-// waits for the newer UPDATE, so the list is bounded by the source's rules.
-// Runs on the source worker only.
+// (releaseParkedValidations), and so does a source that goes down, where only a
+// retained path is still announced (dropParkedValidations). One entry per rule: a
+// newer change for the same rule waits for the newer UPDATE, so the list is
+// bounded by the source's rules. Runs on the source worker only.
 func (rs *routeServer) parkValidation(key workerKey, route ribevents.ValidationRoute, msgID uint64) bool {
 	batch := rs.workerBatch(key)
 	if msgID <= batch.processed {
@@ -239,19 +239,34 @@ func (rs *routeServer) parkValidation(key workerKey, route ribevents.ValidationR
 // markProcessed records that the source worker has handled the UPDATE msgID,
 // forwarded or not, and releases every parked relay it was holding for: each
 // one flushes the live batch, then relays. Runs on the source worker only.
+//
+// One UPDATE can release every rule of the source, so the due rules leave the
+// list in one pass. They leave it before the first relay: a rule that the RIB has
+// judged again since is parked again by its own relay, behind the rules still
+// waiting, and MUST NOT find its old entry there.
 func (rs *routeServer) markProcessed(key workerKey, msgID uint64) {
 	batch := rs.workerBatch(key)
 	if msgID > batch.processed {
 		batch.processed = msgID
 	}
-	for i := 0; i < len(batch.parked); {
-		parked := batch.parked[i]
-		if parked.msgID > batch.processed {
-			i++
-			continue
+	isDue := func(parked parkedValidation) bool { return parked.msgID <= batch.processed }
+	var due []parkedValidation
+	for i := range batch.parked {
+		if isDue(batch.parked[i]) {
+			due = append(due, batch.parked[i])
 		}
-		batch.parked = slices.Delete(batch.parked, i, i+1)
-		rs.processValidation(key, parked.route)
+	}
+	if len(due) == 0 {
+		return
+	}
+	batch.parked = slices.DeleteFunc(batch.parked, isDue)
+	// The worker recovers a relay that panics (safeHandle). The rules after that
+	// one stay parked, and the source's next UPDATE releases them.
+	defer func() { batch.parked = slices.Insert(batch.parked, 0, due...) }()
+	for len(due) > 0 {
+		route := due[0].route
+		due = due[1:]
+		rs.processValidation(key, route)
 	}
 }
 
@@ -271,9 +286,12 @@ func (rs *routeServer) releaseParkedValidations(key workerKey) {
 	}
 	count := len(batch.parked)
 	reported := false
+	// Nothing parks during this loop (mayPark is false). Each rule leaves the list
+	// before its relay, so a relay that panics keeps the later rules parked.
 	for len(batch.parked) > 0 {
 		parked := batch.parked[0]
-		batch.parked = slices.Delete(batch.parked, 0, 1)
+		batch.parked[0] = parkedValidation{} // the backing array no longer holds the rule's strings
+		batch.parked = batch.parked[1:]
 		if reported {
 			logger().Warn("FlowSpec rule relayed before its UPDATE was forwarded: the source sent nothing more within the worker idle timeout",
 				"code", codeDoctorBGPRSFlowSpecOutOfOrder,
@@ -292,14 +310,15 @@ func (rs *routeServer) releaseParkedValidations(key workerKey) {
 	}
 }
 
-// dropParkedValidations discards the parked FlowSpec rules of a source worker
-// that is closing, on the source's peer-down or on shutdown. The source's
-// peer-down withdraws its routes, so a rule its targets never received is not
-// relayed now. Called by the worker pool on the worker goroutine (onClose).
+// dropParkedValidations empties the parked list of a source worker that is
+// closing, on the source's peer-down or on shutdown, and drops its batch. Called
+// by the worker pool on the worker goroutine (onClose).
 func (rs *routeServer) dropParkedValidations(key workerKey) {
-	// The physical close callback runs once after the final cached flush. A
-	// retained current path still owes its already-admitted validation replay;
-	// currentStoredRouteLocked excludes unretained/removed predicates per route.
+	// The physical close callback runs once after the final cached flush. Each rule
+	// goes through the relay, which decides what still leaves (admitStoredRoutesLocked):
+	// a retained current path still owes its validation replay, a path the ended
+	// source does not retain is left out, and a rule the RIB no longer holds is
+	// withdrawn. On shutdown the outputs have stopped, so the relay is refused.
 	rs.releaseParkedValidations(key)
 	rs.batches.Delete(key)
 }

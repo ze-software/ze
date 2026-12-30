@@ -622,8 +622,10 @@ that UPDATE: flush, then relay. Per-source delivery is in order, so handling any
 later MessageID also releases it. A source that sends nothing more releases its
 parked rules at the worker's idle timeout, with a warning, because the UPDATE is
 not coming (a route server started after it, or an UPDATE not delivered to it).
-A source that goes down drops them, with a warning, and its peer-down withdraws
-its routes. One parked entry is kept per rule. A rule is parked even when it
+A source that goes down also releases them, with a warning. The relay leaves out
+a path that the ended source does not retain, because its peer-down withdraws
+it. It still announces a retained path, and it withdraws a rule that the RIB no
+longer holds. One parked entry is kept per rule. A rule is parked even when it
 has no target yet, because a target coming up meanwhile takes its cut before
 the rule's UPDATE reaches the route server, and the release selects targets
 again.

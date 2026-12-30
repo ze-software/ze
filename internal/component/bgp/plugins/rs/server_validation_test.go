@@ -2,6 +2,7 @@ package rs
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
@@ -472,6 +473,202 @@ func TestFlowSpecValidationDroppedWhenSourceGoesDown(t *testing.T) {
 	}
 	if parked := f.rs.workerBatch(f.key).parked; len(parked) != 0 {
 		t.Fatalf("source down left %d parked validations behind", len(parked))
+	}
+}
+
+// parkedRules is the order fixture with several FlowSpec rules parked on its
+// source worker, in the order of the MessageIDs given to newParkedRules. Each
+// relay is recorded under the MessageID its rule is judged at, so the sequence
+// names the rules.
+type parkedRules struct {
+	*flowSpecOrderFixture
+	rules  []ribevents.ValidationRoute
+	judged map[ribevents.ValidationRoute]uint64
+	// broken is a rule whose next lookup panics, once. Its zero value names none.
+	broken ribevents.ValidationRoute
+	// batch is held from the start: workerBatch could answer a fresh one later.
+	batch *forwardBatch
+}
+
+func newParkedRules(t *testing.T, msgIDs ...uint64) *parkedRules {
+	t.Helper()
+	p := &parkedRules{flowSpecOrderFixture: newFlowSpecOrderFixture(t, 1), judged: make(map[ribevents.ValidationRoute]uint64)}
+	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x80, 14, 11, 0, 1, 133, 0, 0, 5, 1, 24, 10, 0, 0}
+	present := func(route ribevents.ValidationRoute) bool { return p.judged[route] != 0 }
+	// newFlowSpecOrderFixture registered the cleanup of this provider.
+	ribevents.RegisterFlowSpecLookup(
+		func(route ribevents.ValidationRoute, id uint64) bool { return present(route) && p.judged[route] == id },
+		present,
+		func(route ribevents.ValidationRoute) (ribevents.FlowSpecPath, bool) {
+			if route == p.broken {
+				p.broken = ribevents.ValidationRoute{}
+				panic("relay broken by the test")
+			}
+			return ribevents.FlowSpecPath{Attributes: attrs, SourceReceipt: 301, SourcePolicyEpoch: 5, MsgID: p.judged[route]}, present(route)
+		},
+		func() []ribevents.ValidationRoute { return p.rules }, rsFixtureSourceProgress)
+	p.batch = p.rs.workerBatch(p.key)
+	for i, msgID := range msgIDs {
+		rule := p.rule
+		rule.NLRI = string([]byte{5, 1, 24, 10, 1, byte(i)})
+		p.rules = append(p.rules, rule)
+		p.judge(t, i, msgID)
+		p.rs.processValidation(p.key, rule)
+	}
+	if sent := p.sequence(); len(sent) != 0 {
+		t.Fatalf("rules left before the worker handled their UPDATEs: %v", sent)
+	}
+	if got := p.parked(); !slices.Equal(got, msgIDs) {
+		t.Fatalf("parked rules = %v, want %v", got, msgIDs)
+	}
+	return p
+}
+
+// judge makes the RIB and the inventory hold rule i as UPDATE msgID carried it.
+func (p *parkedRules) judge(t *testing.T, i int, msgID uint64) {
+	t.Helper()
+	rule := p.rules[i]
+	p.judged[rule] = msgID
+	rsFixtureCurrentFlowSpec(t, p.rs, p.key, 301, 5, msgID, rule.Family, hex.EncodeToString([]byte(rule.NLRI)))
+}
+
+// parked lists the MessageIDs the worker still waits for, in list order.
+func (p *parkedRules) parked() []uint64 {
+	ids := make([]uint64, 0, len(p.batch.parked))
+	for i := range p.batch.parked {
+		ids = append(ids, p.batch.parked[i].msgID)
+	}
+	return ids
+}
+
+func (p *parkedRules) require(t *testing.T, when string, sent []string, parked []uint64) {
+	t.Helper()
+	if got := p.sequence(); !slices.Equal(got, sent) {
+		t.Fatalf("%s: worker sent %v, want %v", when, got, sent)
+	}
+	if got := p.parked(); !slices.Equal(got, parked) {
+		t.Fatalf("%s: rules still parked = %v, want %v", when, got, parked)
+	}
+}
+
+// TestParkedFlowSpecRulesReleasedTogether releases several rules of an idle
+// source at once.
+//
+// VALIDATES: every rule is relayed once, in the order it was parked, with one
+// warning each and one report that counts them all; no rule stays parked, and the
+// list no longer holds the NLRI of a released one.
+// PREVENTS: a drain that skips, repeats or reorders a rule, or counts the rules
+// left rather than the rules released.
+func TestParkedFlowSpecRulesReleasedTogether(t *testing.T) {
+	p := newParkedRules(t, 42, 41, 44, 43)
+	logs := captureRSDoctorLogs(t)
+	pub, queue := startRSDoctorQueue(t, p.rs)
+	slots := p.batch.parked
+
+	p.rs.releaseParkedValidations(p.key)
+
+	p.require(t, "idle release", []string{"relay rule-42", "relay rule-41", "relay rule-44", "relay rule-43"}, nil)
+	for i := range slots {
+		if slots[i] != (parkedValidation{}) {
+			t.Errorf("slot %d still holds the released rule %+v", i, slots[i])
+		}
+	}
+	var warned []string
+	for line := range strings.Lines(logs.String()) {
+		if !strings.Contains(line, "code="+codeDoctorBGPRSFlowSpecOutOfOrder) {
+			continue
+		}
+		_, after, _ := strings.Cut(line, " msg-id=")
+		msgID, _, _ := strings.Cut(after, " ")
+		warned = append(warned, msgID)
+	}
+	if want := []string{"42", "41", "44", "43"}; !slices.Equal(warned, want) {
+		t.Errorf("warnings name UPDATEs %v, want %v", warned, want)
+	}
+	queue.Flush()
+	var reports []string
+	for _, issue := range pub.snapshot() {
+		if issue.Code == codeDoctorBGPRSFlowSpecOutOfOrder {
+			reports = append(reports, issue.Message)
+		}
+	}
+	if len(reports) != 1 {
+		t.Fatalf("reports = %q, want one for the whole release", reports)
+	}
+	if !strings.Contains(reports[0], " 4 FlowSpec rules ") {
+		t.Errorf("report %q does not count the 4 released rules", reports[0])
+	}
+}
+
+// TestOneUpdateReleasesEveryDueFlowSpecRule handles one UPDATE that several
+// parked rules wait for, with a rule that waits for a later one between them.
+//
+// VALIDATES: the due rules are relayed in the order they were parked, and the
+// other one stays parked until its own UPDATE.
+// PREVENTS: a release that skips the rule after a released one, or that takes a
+// waiting rule along.
+func TestOneUpdateReleasesEveryDueFlowSpecRule(t *testing.T) {
+	p := newParkedRules(t, 42, 60, 41, 61, 43)
+
+	p.rs.markProcessed(p.key, 40)
+	p.require(t, "UPDATE 40", nil, []uint64{42, 60, 41, 61, 43})
+
+	due := []string{"relay rule-42", "relay rule-41", "relay rule-43"}
+	p.rs.markProcessed(p.key, 43)
+	p.require(t, "UPDATE 43", due, []uint64{60, 61})
+
+	p.rs.markProcessed(p.key, 61)
+	p.require(t, "UPDATE 61", append(due, "relay rule-60", "relay rule-61"), nil)
+}
+
+// TestReleasedFlowSpecRuleJudgedAgainParksAgain has the RIB judge a parked rule
+// again, from a later UPDATE, before the worker handles the first one.
+//
+// VALIDATES: the release parks that rule again, for the later UPDATE and behind
+// the rules still waiting, and relays the other due rule.
+// PREVENTS: a rule relayed ahead of the UPDATE it was last received in, or lost
+// because its old entry was still in the list when it parked again.
+func TestReleasedFlowSpecRuleJudgedAgainParksAgain(t *testing.T) {
+	p := newParkedRules(t, 42, 60, 43)
+	p.judge(t, 0, 50)
+
+	p.rs.markProcessed(p.key, 43)
+	p.require(t, "UPDATE 43", []string{"relay rule-43"}, []uint64{60, 50})
+
+	p.rs.markProcessed(p.key, 60)
+	p.require(t, "UPDATE 60", []string{"relay rule-43", "relay rule-60", "relay rule-50"}, nil)
+}
+
+// TestPanickingFlowSpecRelayKeepsLaterRulesParked breaks the relay of the second
+// of three due rules. The worker recovers the panic and handles the next item.
+//
+// VALIDATES: the rule after the broken one is still parked, in both releases, and
+// the next one relays it.
+// PREVENTS: one broken relay that loses every rule released with it.
+func TestPanickingFlowSpecRelayKeepsLaterRulesParked(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		release func(p *parkedRules)
+	}{
+		{"idle", func(p *parkedRules) { p.rs.releaseParkedValidations(p.key) }},
+		{"update", func(p *parkedRules) { p.rs.markProcessed(p.key, 43) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			p := newParkedRules(t, 41, 42, 43)
+			p.broken = p.rules[1]
+			func() {
+				defer func() {
+					if recover() == nil {
+						t.Error("the broken relay did not panic")
+					}
+				}()
+				test.release(p)
+			}()
+			p.require(t, "after the panic", []string{"relay rule-41"}, []uint64{43})
+
+			test.release(p)
+			p.require(t, "next release", []string{"relay rule-41", "relay rule-43"}, nil)
+		})
 	}
 }
 
