@@ -2,8 +2,8 @@
   "note": "TestTFTPReadLargeFile (strengthened in 658c1900f7) uses a 1024-byte buffer and non-repeating 1500-byte payload (i % 251), asserting exact block sizes [512, 512, 476], full byte equality, and post-final silence; TestTFTPReadExact512 asserts block 1 of a 512-byte file is 512 bytes and continues to 0-byte block 2. Producers serveFile/windowSender.sendWindow/readBlock (window_send.go) frame at 512 bytes with no incoming-DATA reject path on the read-only server, so {single-polarity: positive} holds.",
   "requirement_sha": "177ec2d28dc9434d",
   "tests": {
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "b9fe2ed5082b1002",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "b9fe2ed5082b1002"
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "5ea6851a9ef6524d",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "5ea6851a9ef6524d"
   },
   "units": {
     "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "d23190128d10b928",

@@ -2,8 +2,8 @@
   "note": "TestTFTPReadRequest asserts DATA begins at block 1; TestTFTPReadLargeFile (strengthened in 658c1900f7) asserts consecutive block numbers 1, 2, 3 across a 1500-byte non-repeating file with pre-ACK/post-ACK silence and full byte verification. Producers serveFile (first := 1) and windowSender.sendWindow encode consecutive block numbers with no client-input reject path, so {single-polarity: positive} holds.",
   "requirement_sha": "c3d583281c51b282",
   "tests": {
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "b9fe2ed5082b1002",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadRequest": "b9fe2ed5082b1002"
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "5ea6851a9ef6524d",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadRequest": "5ea6851a9ef6524d"
   },
   "units": {
     "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "2fe33edf4c82de2f",

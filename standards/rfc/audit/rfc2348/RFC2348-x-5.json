@@ -2,8 +2,8 @@
   "note": "Full polarity pair enforced. TestRFC2348ZeroLengthBlockEndsAnExactMultiple negotiates blksize 1024 and asserts 2048 bytes sends [1024, 1024, 0] + 1 s silence (positive), while 1500 sends [1024, 476] + silence and 512 sends [512] + silence (negative, isolating negotiated 1024 from default 512). TestTFTPReadExact512 asserts 512 bytes yields [512, 0] at default 512, and TestTFTPReadLargeFile (strengthened in 658c1900f7) now asserts exact [512, 512, 476] lengths and 300 ms silence after the short final block so an unwanted trailing 0-byte block would fail.",
   "requirement_sha": "d886c63462d6f09f",
   "tests": {
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "b9fe2ed5082b1002",
-    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "b9fe2ed5082b1002",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadExact512": "5ea6851a9ef6524d",
+    "internal/plugins/tftpserver/handler_test.go::TestTFTPReadLargeFile": "5ea6851a9ef6524d",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ZeroLengthBlockEndsAnExactMultiple": "308de1d07109d478",
     "internal/plugins/tftpserver/rfc2347_2348_transfer_test.go::TestRFC2348ZeroLengthBlockEndsAnExactMultiple#2": "308de1d07109d478"
   },
