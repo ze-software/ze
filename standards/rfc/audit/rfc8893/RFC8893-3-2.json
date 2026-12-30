@@ -2,10 +2,10 @@
   "code": {
     "internal/component/bgp/policyview/rpki_origin.go::View.EffectiveOriginAS": "f59a04c85ed88321",
     "internal/component/bgp/reactor/filter_library.go::Reactor.runPostEgressRPKIValidation": "b5a43a5829b2745c",
-    "internal/component/bgp/reactor/filter_ordered.go::Reactor.runEgressPolicyChainASN4ForPeer": "979d1199762720a5",
-    "internal/component/bgp/reactor/peer_forward_facts.go::Peer.buildForwardFacts": "c9b6ece78af0ef4c"
+    "internal/component/bgp/reactor/filter_ordered.go::Reactor.runEgressPolicyChainASN4ForPeer": "6c44b1a394a63759",
+    "internal/component/bgp/reactor/peer_forward_facts.go::Peer.buildForwardFacts": "a8ed004a9a23cf47"
   },
-  "note": "Independent re-audit against RFC 8893 Section 3 ('When applied to egress policy, validation state MUST be determined using the effective origin AS of the route as it will (or would) be announced to the peer') after unified policy statements migrated only-valid to StatementFilterType (rfc8893OnlyValidConfig) and filter_library.go/filter_ordered.go added split-group support while preserving post-egress RPKI validation over the rewritten outgoing body and EffectiveOriginAS. Positive TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS still asserts exact wire AS_PATH [65000, 65001, 65000] on live forward with as-override matching the validator's queried originAS (65000), plus 2-octet AS_PATH + AS4_PATH 4-octet origin reconstruction (4200000100); negative TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS still proves rejection when only stale received origin 65002 is authorized, verifies the validator queried 65000 and never 65002, and verifies withdrawal-only UPDATEs pass unblocked.",
+  "note": "Independent re-audit against RFC 8893 Section 3 ('When applied to egress policy, validation state MUST be determined using the effective origin AS of the route as it will (or would) be announced to the peer') after filterAllowance plumbing in filter_ordered.go and VRF NetworkInstance propagation in Peer.buildForwardFacts. Both tagged tests are unchanged with verified mutant discrimination records; View.EffectiveOriginAS and runPostEgressRPKIValidation preserve post-egress effective origin AS evaluation, confirming exact match between the live wire rightmost AS (and 2-octet AS_PATH + AS4_PATH 4-octet reconstruction) and the validator's queried origin AS, rejection when only stale received origin AS is authorized without ever querying the stale origin, and unblocked withdrawal pass-through.",
   "requirement_sha": "21fb31a734b2d704",
   "tests": {
     "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS": "0349f0cf05925bf6",
