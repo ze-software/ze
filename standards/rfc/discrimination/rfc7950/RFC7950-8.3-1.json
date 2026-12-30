@@ -5,10 +5,10 @@
     "unit": "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitRefusesAConstraintViolation",
     "unit-sha": "7b0387cf27d183c8",
     "claim-sha": "ae91a255383755b5",
-    "route": "revert",
-    "producer": "internal/component/web/editor_commit_window.go::validateTransition",
-    "producer-sha": "a9fcf37371463de2",
-    "break": "body of validateTransition replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/web/editor_commit_window.go::CommitNow",
+    "producer-sha": "fc58e59bd0f54705",
+    "break": "line 198: \"if answer.refusal != \\\"\\\" {\" -\u003e \"if false \u0026\u0026 answer.refusal != \\\"\\\" {\""
   },
   {
     "rid": "RFC7950-8.3-1",
@@ -16,10 +16,10 @@
     "unit": "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitWritesAValidEdit",
     "unit-sha": "a5edd4c54b777df4",
     "claim-sha": "3aa8199d205825fe",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/cli/editor_commit.go::validateStagedTree",
     "producer-sha": "4634bdc826e7f752",
-    "break": "body of validateStagedTree replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 500: \"if err := e.preCommitValidate(config.Serialize(tree, e.schema)); err != nil {\" -\u003e \"if err := e.preCommitValidate(config.Serialize(tree, e.schema)); err == nil {\""
   },
   {
     "rid": "RFC7950-8.3-1",
