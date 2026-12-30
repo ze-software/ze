@@ -15,11 +15,13 @@ import (
 //
 // VALIDATES: an answer that carries no error notification, and that this node refuses for
 // any reason outside the named arms (here, no Nr), sends an ESP Delete listing this node's
-// inbound SPI of the new pair, installs nothing and keeps the Child SA in use.
+// inbound SPI of the new pair, installs nothing and keeps the Child SA in use, with both
+// its SPIs still in the dataplane.
 // PREVENTS: the peer keeping a new SA this node never installed. That refusal used to fall
 // into the default arm of the rekey response handler (inbound.go), which only logged.
 func TestRFC7296RefusedRekeyAnswerDeletesTheNewPair(t *testing.T) {
 	// RFC requirement: RFC7296-1.4.1-1 positive -- a Child SA rekey answer this node refuses closes the new pair: an ESP Delete listing this node's inbound SPI of that pair reaches the peer, while the Child SA in use stays installed.
+	// RFC requirement: RFC7296-1.4.1-1 negative -- the Child SA in use, which the refusal does not close, stays the session's Child SA, and neither its inbound nor its outbound SPI is removed from the dataplane.
 	r := newRefusedRig(t)
 	old, err := createFirstChildSA(r.sa, testESPGroup(), "10.0.0.1", "10.0.0.2", 1, r.dp, slogutil.DiscardLogger())
 	if err != nil {
@@ -45,10 +47,20 @@ func TestRFC7296RefusedRekeyAnswerDeletesTheNewPair(t *testing.T) {
 	if r.ps.getChildSA() != old {
 		t.Error("the refused rekey replaced the Child SA in use")
 	}
-	if !deleteListsSPI(t, r.peer, r.peerTr, inSPI) {
-		t.Errorf("no ESP Delete listing ze's new inbound SPI %#x reached the peer", inSPI)
+	for _, kept := range []uint32{old.InboundSPI, old.OutboundSPI} {
+		if r.dp.wasRemoved(kept) {
+			t.Errorf("the refused rekey removed SPI %#x of the Child SA in use from the dataplane", kept)
+		}
+	}
+	raw := rtxRecv(t, r.peerTr)
+	if raw == nil {
+		t.Fatalf("no ESP Delete listing ze's new inbound SPI %#x reached the peer", inSPI)
+	}
+	// One Delete with one SPI, so the same message cannot also close the Child SA in use.
+	if got := lcyOneESPDelete(t, lcyDecrypt(t, r.peer, raw)); got != inSPI {
+		t.Errorf("the Delete names SPI %#x, want ze's new inbound SPI %#x alone", got, inSPI)
 	}
 	if deleteListsSPI(t, r.peer, r.peerTr, old.InboundSPI) {
-		t.Errorf("the Delete closed the Child SA in use (SPI %#x)", old.InboundSPI)
+		t.Errorf("a second Delete closed the Child SA in use (SPI %#x)", old.InboundSPI)
 	}
 }

@@ -2,8 +2,10 @@ package engine
 
 import (
 	"encoding/binary"
+	"slices"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/transport"
 	"github.com/ze-software/ze/internal/component/ike/wire"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -84,12 +86,20 @@ func lcyESPDeleteChain(spi uint32) []wire.PayloadEntry {
 	}}}
 }
 
-// lcyRetireChildSA runs one Child SA rekey to completion on the owner loop. That
-// exchange is the path where ze decides to delete a Child SA of its own accord. It
-// returns the retired Child SA and the replacement the exchange installed. The
-// rekey request never reaches the wire here, so the only datagram the caller reads
-// afterwards is the one the retirement produced.
+// lcyRetireChildSA is lcyRetireChildSAOn over a dataplane of its own, for a test that
+// does not read what the rekey did to the dataplane.
 func lcyRetireChildSA(t *testing.T, local, peer *SA, ps *PeerSession, myTr *transport.UDPTransport) (retired, replacement *ChildSA) {
+	t.Helper()
+	return lcyRetireChildSAOn(t, local, peer, ps, myTr, &mockDP{})
+}
+
+// lcyRetireChildSAOn runs one Child SA rekey to completion on the owner loop. That
+// exchange is the path where ze decides to delete a Child SA of its own accord. It
+// returns the retired Child SA and the replacement the exchange installed in dp, and
+// dp records every SPI the exchange removed. The rekey request never reaches the wire
+// here, so the only datagram the caller reads afterwards is the one the retirement
+// produced.
+func lcyRetireChildSAOn(t *testing.T, local, peer *SA, ps *PeerSession, myTr *transport.UDPTransport, dp *mockDP) (retired, replacement *ChildSA) {
 	t.Helper()
 	log := slogutil.DiscardLogger()
 	retired = ps.getChildSA()
@@ -105,7 +115,7 @@ func lcyRetireChildSA(t *testing.T, local, peer *SA, ps *PeerSession, myTr *tran
 		t.Fatalf("respondChildRekey: %v", err)
 	}
 	ps.pendingRekey = pending
-	out := ps.handleOwnedInbound(local, transport.Packet{Data: respBytes}, myTr, nil, log)
+	out := ps.handleOwnedInbound(local, transport.Packet{Data: respBytes}, myTr, dp, log)
 	if out.newChild == nil {
 		t.Fatal("the rekey response installed no replacement Child SA")
 	}
@@ -229,13 +239,12 @@ func TestLcyEveryInformationalRequestDrawsAResponse(t *testing.T) {
 
 // VALIDATES: a closed Child SA leaves neither half behind, and its Delete names the
 // incoming half this end owns.
-// RFC requirement: RFC7296-1.4.1-1 positive -- the retirement Delete carries the retired
-// InboundSPI (inbound.go:142), which is the incoming SA of this end. The close path
-// runs cleanupChild (established.go:389) into removeChildSA, and that drops the
-// inbound state and the outbound state together (child.go:339-343).
-// RFC requirement: RFC7296-1.4.1-1 negative -- the two SPIs of a pair differ in this fixture,
-// so naming one of them is a choice. The dataplane held no removal before the close,
-// so two removals afterwards are an effect of the close.
+// RFC requirement: RFC7296-1.4.1-1 positive -- a rekey that retires a Child SA sends a
+// Delete naming its inbound SPI, which is the incoming SA of this end, and removes exactly
+// its inbound and outbound SPIs from the dataplane. The session's Child SA cleanup, which
+// this test calls directly, removes both SPIs of the Child SA then in use.
+// RFC requirement: RFC7296-1.4.1-1 negative -- the replacement Child SA, which the rekey does
+// not close, loses neither of its SPIs when the rekey removes the retired pair.
 func TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound(t *testing.T) {
 	log := slogutil.DiscardLogger()
 	local, peer, ps, peerTr, myTr := lcyLoopback(t)
@@ -244,13 +253,14 @@ func TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound(t *testing.T) {
 	if before == nil {
 		t.Fatal("the session holds no Child SA")
 	}
-	// Negative. A pair with two distinct, non-zero SPIs makes the next check real.
+	// A pair with two distinct, non-zero SPIs makes the next check real.
 	if before.InboundSPI == 0 || before.OutboundSPI == 0 || before.InboundSPI == before.OutboundSPI {
 		t.Fatalf("Child SA SPIs = in:%#x out:%#x, want two distinct non-zero values",
 			before.InboundSPI, before.OutboundSPI)
 	}
 
-	retired, replacement := lcyRetireChildSA(t, local, peer, ps, myTr)
+	rekeyDP := &mockDP{}
+	retired, replacement := lcyRetireChildSAOn(t, local, peer, ps, myTr, rekeyDP)
 	got := rtxRecv(t, peerTr)
 	if got == nil {
 		t.Fatal("the retirement produced no Delete")
@@ -261,6 +271,23 @@ func TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound(t *testing.T) {
 	}
 	if spi == retired.OutboundSPI {
 		t.Error("the Delete names the outbound half, which the far end owns")
+	}
+
+	// Negative. The rekey does not close the replacement, so both its SPIs stay.
+	for _, kept := range []uint32{replacement.InboundSPI, replacement.OutboundSPI} {
+		if !slices.ContainsFunc(rekeyDP.sas, func(p dataplane.SAParams) bool { return p.SPI == kept }) {
+			t.Errorf("the rekey never installed SPI %#x of the replacement pair", kept)
+		}
+		if slices.Contains(rekeyDP.removed, kept) {
+			t.Errorf("the rekey removed SPI %#x of the replacement pair, which is in use", kept)
+		}
+	}
+	// Positive. Both members of the retired pair leave the dataplane, and nothing else.
+	closed := slices.Sorted(slices.Values(rekeyDP.removed))
+	pair := []uint32{retired.InboundSPI, retired.OutboundSPI}
+	slices.Sort(pair)
+	if !slices.Equal(closed, pair) {
+		t.Errorf("the rekey removed SPIs %#x from the dataplane, want exactly the retired pair %#x", closed, pair)
 	}
 
 	// Both members of the pair leave the dataplane when the Child SA closes.

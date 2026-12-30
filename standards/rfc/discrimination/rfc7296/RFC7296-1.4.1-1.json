@@ -2,12 +2,45 @@
   {
     "rid": "RFC7296-1.4.1-1",
     "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_lifecycle_test.go::TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound",
+    "unit-sha": "45f32ff304c40689",
+    "claim-sha": "d0f82cd5b66c2484",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/inbound.go::handleCreateChildSAOwned",
+    "producer-sha": "3d486dda32e0bf2b",
+    "break": "line 534: \"removeChildSAExcept(old, newChild, dp, log)\" -\u003e \"_ = old\""
+  },
+  {
+    "rid": "RFC7296-1.4.1-1",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_lifecycle_test.go::TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound",
+    "unit-sha": "45f32ff304c40689",
+    "claim-sha": "741a91ba65cad3c1",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/inbound.go::handleCreateChildSAOwned",
+    "producer-sha": "3d486dda32e0bf2b",
+    "break": "line 534: \"removeChildSAExcept(old, newChild, dp, log)\" -\u003e \"removeChildSAExcept(old, newChild, dp, log); removeChildSAExcept(newChild, old, dp, log)\""
+  },
+  {
+    "rid": "RFC7296-1.4.1-1",
+    "polarity": "positive",
     "unit": "internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go::TestRFC7296RefusedRekeyAnswerDeletesTheNewPair",
-    "unit-sha": "7a2412d6cec63b28",
+    "unit-sha": "719f5ef7fc967b42",
     "claim-sha": "d8fc7d7b028fea3e",
     "route": "mutant",
     "producer": "internal/component/ike/engine/delete.go::sendDeleteESP",
     "producer-sha": "88333ed346db9a88",
-    "break": "line 105: \"tr == nil\" -\u003e \"true\""
+    "break": "line 111: \"tr == nil\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC7296-1.4.1-1",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go::TestRFC7296RefusedRekeyAnswerDeletesTheNewPair",
+    "unit-sha": "719f5ef7fc967b42",
+    "claim-sha": "d296fbce4b38146f",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/inbound.go::handleCreateChildSAOwned",
+    "producer-sha": "3d486dda32e0bf2b",
+    "break": "line 510: \"ps.sendDeleteESP(sa, tr, p.newInboundSPI, log)\" -\u003e \"ps.sendDeleteESP(sa, tr, p.newInboundSPI, log); removeChildSA(p.oldChild, dp, log)\""
   }
 ]
