@@ -40,6 +40,10 @@ var _ ze.Subsystem = (*Subsystem)(nil)
 // CAP_NET_RAW can start the real subsystem on a socket of its own.
 var openDiscoverySocketFn = openDiscoverySocketInNamespace
 
+var setDiscoveryRecvTimeoutFn = SetRecvTimeout
+var readDiscoveryFrameFn = readDiscoveryFrame
+var closeDiscoverySocketFn = closeDiscoverySocket
+
 const SubsystemName = "pppoe"
 
 // configRoot is the top-level configuration container the PPPoE access
@@ -95,6 +99,12 @@ type Subsystem struct {
 	// startLocked with the PPP driver, cleared by stopLocked after the
 	// drains and the event consumer returned.
 	realmRelay *realmRelay
+
+	// lifecycleWatch tracks changing session-backend outages/adoptions.
+	// lifecycleStop and lifecycleDone own its single background worker.
+	lifecycleWatch *dataplane.LifecycleWatch
+	lifecycleStop  chan struct{}
+	lifecycleDone  chan struct{}
 }
 
 type pendingAuthKey struct {
@@ -164,6 +174,17 @@ func (s *Subsystem) startLocked(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	watch, supported, err := backend.WatchLifecycle(s.bus)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			if watch != nil {
+				watch.Close()
+			}
+		}
+	}()
 	accesses, err := prepareAccessConfiguration(ctx, backend, s.params.Interfaces, nil)
 	if err != nil {
 		return err
@@ -179,10 +200,10 @@ func (s *Subsystem) startLocked(ctx context.Context) (err error) {
 	}
 	defer func() {
 		if err != nil {
-			closeDiscoverySocket(fd)
+			closeDiscoverySocketFn(fd)
 		}
 	}()
-	if err := SetRecvTimeout(fd, 100*time.Millisecond); err != nil {
+	if err := setDiscoveryRecvTimeoutFn(fd, 100*time.Millisecond); err != nil {
 		return fmt.Errorf("pppoe: discovery receive timeout: %w", err)
 	}
 	driver := ppp.NewProductionDriver(s.logger.With("component", "ppp"))
@@ -209,6 +230,9 @@ func (s *Subsystem) startLocked(ctx context.Context) (err error) {
 		}
 		srv.discFD = fd
 		srv.pppDriver = driver
+		if supported && watch != nil {
+			srv.admissionPermit = watch.Admission
+		}
 		servers[srv.ifIndex] = srv
 		s.logger.Info("PPPoE interface configured", "interface", ic.Name, "ifindex", srv.ifIndex)
 	}
@@ -220,6 +244,16 @@ func (s *Subsystem) startLocked(ctx context.Context) (err error) {
 	s.backend = backend
 	s.discFD = fd
 	s.pppDriver = driver
+	if supported && watch != nil {
+		obs := watch.Snapshot()
+		watch.Admit(obs)
+		lifecycleStop := make(chan struct{})
+		lifecycleDone := make(chan struct{})
+		s.lifecycleWatch = watch
+		s.lifecycleStop = lifecycleStop
+		s.lifecycleDone = lifecycleDone
+		go s.runLifecycleWorker(watch, lifecycleStop, lifecycleDone)
+	}
 	s.routeObserver = l2tp.StartSubscriberRouteObserver(
 		s.logger, s.bus, subscriber.AccessPPPoE, routeProtocol, routeChange,
 	)
@@ -258,8 +292,16 @@ func (s *Subsystem) startLocked(ctx context.Context) (err error) {
 // Stop implements ze.Subsystem.
 func (s *Subsystem) Stop(ctx context.Context) error {
 	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
+	watch, lStop, lDone := s.detachLifecycleLocked()
+	if !s.started && lDone == nil {
+		s.lifecycleMu.Unlock()
+		return nil
+	}
+	s.lifecycleMu.Unlock()
+	joinLifecycleWorker(watch, lStop, lDone)
 
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
 	if !s.started {
 		return nil
 	}
@@ -322,9 +364,10 @@ func (s *Subsystem) stopLocked(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.discFD >= 0 {
-		closeDiscoverySocket(s.discFD)
+		closeDiscoverySocketFn(s.discFD)
 		s.discFD = -1
 	}
+	clearBackendLost()
 	var accessErr error
 	if s.accesses != nil {
 		accessErr = closeAccessConfiguration(s.accesses.accesses, nil)
@@ -376,7 +419,7 @@ func (s *Subsystem) discoveryReader() {
 			return
 		default:
 		}
-		n, ifindex, err := readDiscoveryFrame(s.discFD, buf)
+		n, ifindex, err := readDiscoveryFrameFn(s.discFD, buf)
 		if err != nil {
 			if errors.Is(err, errSocketClosed) {
 				return

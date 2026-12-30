@@ -24,14 +24,15 @@ import (
 // control/data-plane operations are safe for concurrent use; mu serializes API
 // state changes, while socket Close interrupts blocking I/O independently.
 type session struct {
-	mu       sync.Mutex
-	identity ppp.SessionIdentity
-	api      *binaryAPI
-	socket   *controlSocket
-	tables   [2]uint32
-	source   uint8
-	sid      uint16
-	mac      [6]byte
+	mu            sync.Mutex
+	identity      ppp.SessionIdentity
+	api           *binaryAPI
+	leaseRetained bool
+	socket        *controlSocket
+	tables        [2]uint32
+	source        uint8
+	sid           uint16
+	mac           [6]byte
 	// readCounters reads the created index from the shared statistics
 	// snapshot; created is when that index existed, so no snapshot taken
 	// before it can answer for this session.
@@ -88,6 +89,10 @@ func (s *session) Close() error {
 	}
 	s.closeErr = errors.Join(s.closeErr, cleanupErr)
 	s.release()
+	if s.leaseRetained {
+		s.leaseRetained = false
+		s.api.releaseLeaseRef()
+	}
 	return s.closeErr
 }
 
@@ -95,6 +100,10 @@ func (s *session) Close() error {
 // cleanup uses this same sequence without reviving the closed session. Every
 // native child owner, including policers, MUST finish before session deletion.
 func (s *session) closeNative(ctx context.Context) error {
+	return s.closeNativeWith(ctx, s.api)
+}
+
+func (s *session) closeNativeWith(ctx context.Context, client *binaryAPI) error {
 	if s.api.processExited() {
 		if s.rates != nil {
 			s.rates.retireExited()
@@ -105,24 +114,27 @@ func (s *session) closeNative(ctx context.Context) error {
 		clear(s.withdrawals)
 		return nil
 	}
-	cleanupErr := s.api.setAdmin(ctx, s.identity.NativeIndex, false)
+	if client == nil {
+		return errors.New("pppoe-vpp: native cleanup has no API owner")
+	}
+	cleanupErr := client.setAdmin(ctx, s.identity.NativeIndex, false)
 	// Inspect both arcs of both families even after a partial/unknown Connect.
 	// An unset local flag cannot prove native forwarding is quarantined.
 	for family := range 2 {
-		cleanupErr = errors.Join(cleanupErr, s.api.setIP(ctx, s.identity.NativeIndex, family == 1, false))
+		cleanupErr = errors.Join(cleanupErr, client.setIP(ctx, s.identity.NativeIndex, family == 1, false))
 	}
 	if s.rates != nil {
-		cleanupErr = errors.Join(cleanupErr, s.rates.Close(ctx))
+		cleanupErr = errors.Join(cleanupErr, s.rates.closeWith(ctx, client))
 	}
 	for route := range s.routes {
-		receipt, err := s.programRoute(ctx, false, route)
+		receipt, err := s.programRouteWith(ctx, client, false, route)
 		cleanupErr = errors.Join(cleanupErr, err)
 		if receipt == routeConfirmed {
 			delete(s.routes, route)
 		}
 	}
 	if cleanupErr == nil && len(s.routes) == 0 && (s.rates == nil || s.rates.released()) {
-		cleanupErr = s.api.remove(ctx, s.sid, s.mac, s.tables[0])
+		cleanupErr = client.remove(ctx, s.sid, s.mac, s.tables[0])
 	}
 	return cleanupErr
 }

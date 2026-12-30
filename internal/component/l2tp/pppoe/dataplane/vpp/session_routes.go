@@ -187,11 +187,15 @@ func (s *session) removeRoute(route sessionRoute) error {
 }
 
 func (s *session) programRoute(ctx context.Context, add bool, route sessionRoute) (routeReceipt, error) {
+	return s.programRouteWith(ctx, s.api, add, route)
+}
+
+func (s *session) programRouteWith(ctx context.Context, client *binaryAPI, add bool, route sessionRoute) (routeReceipt, error) {
 	family := 0
 	if route.destination.Addr().Is6() {
 		family = 1
 	}
-	return s.api.route(ctx, add, s.identity.NativeIndex, s.tables[family], s.source, route.destination, route.gateway, route.metric)
+	return client.route(ctx, add, s.identity.NativeIndex, s.tables[family], s.source, route.destination, route.gateway, route.metric)
 }
 
 // A staged pair cannot be a published family witness. A retained failed

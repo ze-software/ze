@@ -89,6 +89,7 @@ func (o *controlMapOwners) acquire(ctx context.Context, connection *binaryAPI, p
 		}
 		// Both native directions now confirm that the retained cleanup ended.
 		delete(o.entries, key)
+		entry.api.releaseLeaseRef()
 	}
 	if len(o.entries) >= controlMapMax {
 		return nil, errors.New("pppoe-vpp: control mapping ownership limit reached; unresolved mappings must be reconciled before admitting another access")
@@ -98,12 +99,14 @@ func (o *controlMapOwners) acquire(ctx context.Context, connection *binaryAPI, p
 		receipt, changeErr := connection.changeControlPair(ctx, pair, true)
 		err = changeErr
 		if receipt == controlMutationUnknown {
+			connection.retainLeaseRef()
 			o.entries[key] = &controlMapUnconfirmed{api: connection, failure: err}
 			reportMapReconciliation(key, err)
 			return nil, err
 		}
 		owned = receipt == controlMutationConfirmed
 		if owned {
+			connection.retainLeaseRef()
 			o.entries[key] = &controlMapLeaseState{api: connection, owned: true}
 		}
 		if err != nil {
@@ -119,6 +122,9 @@ func (o *controlMapOwners) acquire(ctx context.Context, connection *binaryAPI, p
 		if !present {
 			return nil, errors.Join(errors.New("pppoe-vpp: created control mapping is absent from readback"), o.rollback(key))
 		}
+	}
+	if !owned {
+		connection.retainLeaseRef()
 	}
 	o.entries[key] = &controlMapLeaseState{api: connection, owned: owned, references: 1}
 	return &controlMapLease{owners: o, key: key}, nil
@@ -198,6 +204,7 @@ func (o *controlMapOwners) release(key controlMapKey) error {
 	}
 	if !entry.owned {
 		delete(o.entries, key)
+		entry.api.releaseLeaseRef()
 		return nil
 	}
 	return o.remove(ctx, key)
@@ -206,22 +213,32 @@ func (o *controlMapOwners) release(key controlMapKey) error {
 // remove MUST run under gate after the final lease ends or publication fails.
 // It retains deletion authority until the native result proves removal.
 func (o *controlMapOwners) remove(ctx context.Context, key controlMapKey) error {
+	return o.removeWith(ctx, key, nil)
+}
+
+func (o *controlMapOwners) removeWith(ctx context.Context, key controlMapKey, target *binaryAPI) error {
 	entry, ok := o.entries[key].(*controlMapLeaseState)
 	if !ok {
 		return errors.New("pppoe-vpp: control mapping removal has no confirmed owner")
 	}
 	if entry.api.processExited() {
 		delete(o.entries, key)
+		entry.api.releaseLeaseRef()
 		clearMapReconciliation(key)
 		return nil
 	}
-	absent, err := entry.api.removeControlPairContext(ctx, key.pair)
+	if target == nil {
+		target = entry.api
+	}
+	absent, err := target.removeControlPairContext(ctx, key.pair)
 	switch {
 	case absent:
 		delete(o.entries, key)
+		entry.api.releaseLeaseRef()
 		clearMapReconciliation(key)
 	case entry.api.processExited():
 		delete(o.entries, key)
+		entry.api.releaseLeaseRef()
 		clearMapReconciliation(key)
 		return nil
 	default:

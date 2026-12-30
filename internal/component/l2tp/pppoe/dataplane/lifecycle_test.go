@@ -610,3 +610,90 @@ func (b *lifecycleTestBus) Emit(namespace, event string, payload any) (int, erro
 	}
 	return 0, nil
 }
+
+func TestLifecycleHoldAndResumedForm1Transitions(t *testing.T) {
+	watch, signals := lifecycleTestWatch(t)
+	if !watch.Admit(watch.Snapshot()) {
+		t.Fatal("initial Admit failed")
+	}
+	permit, ok := watch.Admission()
+	if !ok || !watch.Current(permit) {
+		t.Fatal("expected active admission permit before Hold")
+	}
+
+	// Form 1 Hold invalidates active permits without incrementing LossSequence.
+	baseLoss := watch.Snapshot().LossSequence()
+	signals.Hold()
+	obs := watch.Snapshot()
+	if !obs.Held() || obs.Unavailable() || obs.LossSequence() != baseLoss {
+		t.Fatalf("after Hold: held=%v unavailable=%v loss=%d want held", obs.Held(), obs.Unavailable(), obs.LossSequence())
+	}
+	if watch.Current(permit) {
+		t.Fatal("permit remained valid after Form 1 Hold")
+	}
+	if _, ok := watch.Admission(); ok {
+		t.Fatal("Admission succeeded while Held")
+	}
+
+	// Resumed moves Held -> ResumeCandidate, which Admit promotes back to Admitted.
+	signals.Resumed()
+	obs = watch.Snapshot()
+	if !obs.ResumeRequested() || obs.Held() || obs.Unavailable() {
+		t.Fatalf("after Resumed: resume=%v held=%v unavailable=%v", obs.ResumeRequested(), obs.Held(), obs.Unavailable())
+	}
+	if !watch.Admit(obs) {
+		t.Fatal("Admit from ResumeRequested failed")
+	}
+	if !watch.Snapshot().Admitted() {
+		t.Fatal("expected Admitted after Form 1 Admit")
+	}
+}
+
+func TestLifecycleEscalationAndUnavailableIgnoresResumed(t *testing.T) {
+	watch, signals := lifecycleTestWatch(t)
+	if !watch.Admit(watch.Snapshot()) {
+		t.Fatal("initial Admit failed")
+	}
+
+	// Hold -> Lost escalates to Unavailable and increments loss sequence.
+	signals.Hold()
+	signals.Lost()
+	obs := watch.Snapshot()
+	if !obs.Unavailable() || obs.LossSequence() != 1 {
+		t.Fatalf("after Hold+Lost: unavailable=%v loss=%d", obs.Unavailable(), obs.LossSequence())
+	}
+
+	// Resumed and Hold are ignored while Unavailable.
+	signals.Resumed()
+	signals.Hold()
+	obs = watch.Snapshot()
+	if !obs.Unavailable() || obs.Held() || obs.ResumeRequested() {
+		t.Fatalf("Unavailable was corrupted by Resumed/Hold: %+v", obs)
+	}
+
+	// Ready clears Unavailable into Candidate, and Admit opens admission.
+	signals.Ready()
+	obs = watch.Snapshot()
+	if !obs.RetryRequested() || obs.LossSequence() != 1 {
+		t.Fatalf("after Ready: retry=%v loss=%d", obs.RetryRequested(), obs.LossSequence())
+	}
+	if !watch.Admit(obs) {
+		t.Fatal("Admit after Form 2 Ready failed")
+	}
+}
+
+func TestLifecycleHoldThenReadyMovesToResumeCandidate(t *testing.T) {
+	watch, signals := lifecycleTestWatch(t)
+	if !watch.Admit(watch.Snapshot()) {
+		t.Fatal("initial Admit failed")
+	}
+	signals.Hold()
+	signals.Ready()
+	obs := watch.Snapshot()
+	if !obs.ResumeRequested() {
+		t.Fatalf("expected Hold + Ready -> ResumeRequested, got held=%v retry=%v", obs.Held(), obs.RetryRequested())
+	}
+	if !watch.Admit(obs) {
+		t.Fatal("Admit after Hold+Ready failed")
+	}
+}

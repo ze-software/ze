@@ -26,9 +26,10 @@ type controlLink struct {
 	mtu   int
 }
 type accessPreparationOps struct {
-	resolve func(context.Context, string) (iface.Binding, iface.LCPPair, error)
-	control func(context.Context, iface.LCPPair) (controlLink, error)
-	api     func(context.Context) (*binaryAPI, error)
+	resolve   func(context.Context, string) (iface.Binding, iface.LCPPair, error)
+	control   func(context.Context, iface.LCPPair) (controlLink, error)
+	api       func(context.Context) (*binaryAPI, error)
+	reconcile func(context.Context, *binaryAPI) (Reconciliation, error)
 }
 
 // Prepare resolves both actual devices and acquires the PPPoE control map
@@ -37,7 +38,7 @@ type accessPreparationOps struct {
 // access cannot silently change identity while another lease is active.
 func Prepare(ctx context.Context, name string) (dataplane.Access, error) {
 	access, err := prepareAccess(ctx, name, accessPreparationOps{
-		resolve: resolveAccess, control: readControlLink, api: captureAPI,
+		resolve: resolveAccess, control: readControlLink, api: captureAPI, reconcile: reconcileWithAPI,
 	}, &preparedVPPAccesses, preparedVPPMaps)
 	if err != nil {
 		return nil, opererr.Wrap(err, fmt.Sprintf("PPPoE access %q could not be prepared in VPP", name),
@@ -77,6 +78,19 @@ func prepareAccess(ctx context.Context, name string, ops accessPreparationOps,
 	connection, err := ops.api(ctx)
 	if err != nil {
 		return nil, err
+	}
+	apiReleased := false
+	releaseAPI := func() {
+		if !apiReleased {
+			apiReleased = true
+			connection.releaseLeaseRef()
+		}
+	}
+	defer releaseAPI()
+	if ops.reconcile != nil {
+		if _, err := ops.reconcile(ctx, connection); err != nil {
+			return nil, err
+		}
 	}
 	binding, pair, err := ops.resolve(ctx, name)
 	if err != nil {
@@ -137,8 +151,9 @@ func prepareAccess(ctx context.Context, name string, ops accessPreparationOps,
 		snapshot: snapshot, pair: indices, mapping: lease, references: 1}
 	access, err := dataplane.NewAccess(info, &accessPreparationLease{preparation: candidate})
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, lease.Close())
 	}
+	apiReleased = true
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Join(err, access.Close())
 	}
@@ -296,7 +311,9 @@ func (p *accessPreparation) close() error {
 	}
 	p.registry.mu.Unlock()
 	p.mu.Unlock()
-	return p.mapping.Close()
+	err := p.mapping.Close()
+	p.snapshot.api.releaseLeaseRef()
+	return err
 }
 
 // borrow retains this exact preparation. The caller MUST invoke the returned

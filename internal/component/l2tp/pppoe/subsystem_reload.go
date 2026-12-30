@@ -63,14 +63,29 @@ func (s *Subsystem) Reload(ctx context.Context, cfg ze.ConfigProvider) error {
 		return nil
 	}
 	if s.retainedStop {
+		s.joinLifecycleWorkerLocked()
 		if err := s.stopLocked(ctx); err != nil {
 			return err
 		}
 		s.started = true
 		return s.reloadIdle(ctx, next, next.Enabled && len(next.Interfaces) > 0)
 	}
-	running := s.readDone != nil
 	wantRun := next.Enabled && len(next.Interfaces) > 0
+	if s.lifecycleWatch != nil {
+		if s.servers == nil {
+			if !wantRun {
+				s.joinLifecycleWorkerLocked()
+				stopErr := s.stopLocked(ctx)
+				s.started = true
+				s.logger.Info("pppoe reload: subsystem stopped by configuration during backend outage")
+				return stopErr
+			}
+			s.params = next
+			s.logger.Info("pppoe reload: updated configuration while waiting for backend recovery", "interfaces", len(next.Interfaces))
+			return nil
+		}
+	}
+	running := s.readDone != nil
 	if !running {
 		return s.reloadIdle(ctx, next, wantRun)
 	}
@@ -126,6 +141,7 @@ func (s *Subsystem) Reload(ctx context.Context, cfg ze.ConfigProvider) error {
 		s.accesses = prepared
 	}
 	if !wantRun {
+		s.joinLifecycleWorkerLocked()
 		stopErr := s.stopLocked(ctx)
 		s.started = true
 		s.logger.Info("pppoe reload: subsystem stopped by configuration")
@@ -223,7 +239,9 @@ func (s *Subsystem) swapServers(next *Parameters, wantRun bool, additions map[st
 	}
 	s.servers = servers
 	s.params = *next
-	s.discoveryPaused = false
+	if s.lifecycleWatch == nil || s.lifecycleWatch.Snapshot().Admitted() {
+		s.discoveryPaused = false
+	}
 	return removed
 }
 
@@ -287,9 +305,10 @@ func (s *Subsystem) newInterfaceServer(ic *InterfaceConfig, p *Parameters, backe
 			}
 			return opened, nil
 		},
-		peerLeft:  s.peerLeftSession,
-		relayWake: s.relayWake,
-		logger:    s.logger.With("interface", ic.Name),
+		peerLeft:        s.peerLeftSession,
+		relayWake:       s.relayWake,
+		admissionPermit: s.admissionPermitFunc(),
+		logger:          s.logger.With("interface", ic.Name),
 	}
 	applyInterfaceConfig(srv, ic, p)
 	return srv, nil
@@ -321,9 +340,21 @@ func applyInterfaceConfig(srv *InterfaceServer, ic *InterfaceConfig, p *Paramete
 // called with mu, dispatchMu and every session-table lock not held: teardown
 // and the PPP stop both need the event consumer to make progress.
 func (s *Subsystem) closeInterface(ctx context.Context, srv *InterfaceServer) error {
+	return s.closeInterfaceWithPADT(ctx, srv, true)
+}
+
+func (s *Subsystem) closeInterfaceNoPADT(ctx context.Context, srv *InterfaceServer) error {
+	return s.closeInterfaceWithPADT(ctx, srv, false)
+}
+
+func (s *Subsystem) closeInterfaceWithPADT(ctx context.Context, srv *InterfaceServer, sendPADT bool) error {
 	for _, admission := range srv.sessions.admissions() {
 		s.retryRefusedAdmission(srv, admission.session)
-		srv.handleSessionDown(admission.session)
+		if sendPADT {
+			srv.handleSessionDown(admission.session)
+		} else {
+			srv.handleSessionDownNoPADT(admission.session)
+		}
 		if err := s.waitAdmission(ctx, srv, admission.session); err != nil {
 			return err
 		}

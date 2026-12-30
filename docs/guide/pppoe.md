@@ -167,6 +167,23 @@ keeps new PPPoE sessions closed and reports them under
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/link_hold.go -- raisePPPoESession -->
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/session.go -- session.Connect, session.SetAdminUp -->
 
+When the VPP data-plane API connection drops briefly while the supervised VPP
+process stays alive (`vpp` `lost` event), PPPoE places a Form 1 hold on new
+PADR admissions while keeping existing sessions alive. Once VPP adopts the
+connection on the same pidfd-proven process (`vpp` `adopted`), PPPoE runs
+background reconciliation to finish pending cleanups and clean any full-match
+orphaned session creation under an owned control mapping before re-opening
+discovery admission. When VPP dies or is withdrawn (`vpp` `disconnected` or
+`withdrawn`), PPPoE runs a Form 2 loss drain: discovery pauses,
+`doctor-pppoe-backend-lost` is raised, active sessions are torn down without
+PADT using `TerminateCauseLostService`, and access leases are closed until VPP
+reconnects (`vpp` `reconnected`, `connected`, or `recovered`) and clears the
+doctor warning.
+<!-- source: internal/component/l2tp/plugins/pppoe-vpp/lifecycle.go -- subscribeVPPLifecycle -->
+<!-- source: internal/component/l2tp/pppoe/subsystem_lifecycle.go -- runLifecycleWorker, drainForBackendLoss, recoverBackend -->
+<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/reconcile.go -- Reconcile, reconcileUnknownVisible -->
+<!-- source: internal/component/l2tp/pppoe/register_doctor_codes.go -- doctor-pppoe-backend-lost -->
+
 ### Changing the configuration
 
 A committed change to the `pppoe` block applies to the running access

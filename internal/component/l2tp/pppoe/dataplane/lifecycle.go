@@ -20,14 +20,17 @@ import (
 // subsystem lock. It creates no worker; the subscriber owns its sole worker.
 type SubscribeLifecycleFunc func(ze.EventBus, LifecycleSignals) (func(), error)
 
-// LifecycleSignals is the original subscription's notification capability.
-// Lost fences admission synchronously. Ready requests another preparation
-// attempt; it grants no admission, API generation or physical retirement proof.
-// Both methods are safe for concurrent use, including a copied callback after
-// unsubscribe. Only WatchLifecycle can construct their private implementation.
+// LifecycleSignals is the bounded signal surface exposed to a changing
+// session provider. Lost, Ready, Hold, and Resumed coalesce to trigger a fresh
+// lifecycle observation; they grant no admission, API generation, or physical
+// retirement proof. All methods are safe for concurrent use, including a copied
+// callback after unsubscribe. Only WatchLifecycle can construct their private
+// implementation.
 type LifecycleSignals interface {
 	Lost()
 	Ready()
+	Hold()
+	Resumed()
 	lifecycleSignals()
 }
 
@@ -52,6 +55,8 @@ const (
 	lifecycleCandidate
 	lifecycleUnavailable
 	lifecycleAdmitted
+	lifecycleHeld
+	lifecycleResumeCandidate
 	lifecycleClosed
 )
 
@@ -161,7 +166,13 @@ func (w *LifecycleWatch) Admit(observation LifecycleObservation) bool {
 	if !observation.Valid() {
 		return false
 	}
-	if observation.state.phase != lifecycleCandidate {
+	var eligible bool
+	switch observation.state.phase {
+	case lifecycleCandidate, lifecycleResumeCandidate:
+		eligible = true
+	case lifecycleUnspecified, lifecycleUnavailable, lifecycleAdmitted, lifecycleHeld, lifecycleClosed:
+	}
+	if !eligible {
 		return false
 	}
 	admitted := &lifecycleState{phase: lifecycleAdmitted, loss: observation.state.loss}
@@ -184,6 +195,14 @@ func (w *LifecycleWatch) Admission() (LifecyclePermit, bool) {
 		return LifecyclePermit{}, false
 	}
 	return LifecyclePermit{watch: w, state: state}, true
+}
+
+// Current reports whether this permit still authorizes discovery admission.
+func (p LifecyclePermit) Current() bool {
+	if p.watch == nil {
+		return false
+	}
+	return p.watch.Current(p)
 }
 
 // Current accepts only this watch's still-admitted original permit. It MUST
@@ -242,6 +261,39 @@ func (o LifecycleObservation) RetryRequested() bool {
 	return o.state.phase == lifecycleAdmitted
 }
 
+// Unavailable reports whether a Form 2 backend outage has been declared.
+func (o LifecycleObservation) Unavailable() bool {
+	if !o.Valid() {
+		return false
+	}
+	return o.state.phase == lifecycleUnavailable
+}
+
+// Held reports whether new admissions are held during a Form 1 transport loss.
+func (o LifecycleObservation) Held() bool {
+	if !o.Valid() {
+		return false
+	}
+	return o.state.phase == lifecycleHeld
+}
+
+// ResumeRequested reports whether a held backend adopted the same live process
+// and requests reconciliation before re-opening admissions.
+func (o LifecycleObservation) ResumeRequested() bool {
+	if !o.Valid() {
+		return false
+	}
+	return o.state.phase == lifecycleResumeCandidate
+}
+
+// Admitted reports whether discovery permits are currently active.
+func (o LifecycleObservation) Admitted() bool {
+	if !o.Valid() {
+		return false
+	}
+	return o.state.phase == lifecycleAdmitted
+}
+
 // Closed identifies a terminal subscription; its callbacks can never reopen it.
 func (o LifecycleObservation) Closed() bool {
 	if !o.Valid() {
@@ -260,6 +312,8 @@ func (o LifecycleObservation) Failure() error {
 
 func (s *lifecycleSignals) Lost()           { s.watch.transition(lifecycleUnavailable) }
 func (s *lifecycleSignals) Ready()          { s.watch.transition(lifecycleCandidate) }
+func (s *lifecycleSignals) Hold()           { s.watch.transition(lifecycleHeld) }
+func (s *lifecycleSignals) Resumed()        { s.watch.transition(lifecycleResumeCandidate) }
 func (*lifecycleSignals) lifecycleSignals() {}
 
 // transition performs bounded lock-free publication, with no callback or I/O.
@@ -281,19 +335,36 @@ func (w *LifecycleWatch) transition(next lifecyclePhase) {
 			w.terminal.CompareAndSwap(nil, before)
 			return
 		}
-		if next == lifecycleCandidate {
-			if before.phase == lifecycleCandidate {
+		target := next
+		if target == lifecycleHeld {
+			if before.phase == lifecycleUnavailable {
+				return // Form 2 loss cannot downgrade to Form 1 hold.
+			}
+			if before.phase == lifecycleHeld {
 				return
 			}
-			if before.phase == lifecycleAdmitted {
-				return // Duplicate Ready preserves held discovery permits.
+		}
+		if target == lifecycleResumeCandidate {
+			if before.phase != lifecycleHeld {
+				return
 			}
 		}
-		if before.phase == next {
+		if target == lifecycleCandidate {
+			switch before.phase {
+			case lifecycleHeld:
+				target = lifecycleResumeCandidate
+			case lifecycleCandidate, lifecycleResumeCandidate:
+				return
+			case lifecycleAdmitted:
+				return // Duplicate Ready preserves held discovery permits.
+			case lifecycleUnspecified, lifecycleUnavailable, lifecycleClosed:
+			}
+		}
+		if before.phase == target {
 			return // Duplicate loss remains fenced without another loss report.
 		}
-		after := &lifecycleState{phase: next, loss: before.loss, failure: before.failure}
-		if next == lifecycleUnavailable {
+		after := &lifecycleState{phase: target, loss: before.loss, failure: before.failure}
+		if target == lifecycleUnavailable {
 			if before.loss == math.MaxUint64 {
 				after.phase = lifecycleClosed
 				after.failure = errLifecycleLossExhausted

@@ -106,8 +106,15 @@ const (
 // deletion. Known failed cleanups may be retried; unknown creates/binds remain
 // quarantined until the captured VPP generation ends, never guessed or rebound.
 func (o *policerRates) Close(ctx context.Context) error {
+	return o.closeWith(ctx, o.api)
+}
+
+func (o *policerRates) closeWith(ctx context.Context, client policerRateAPI) error {
 	if ctx == nil {
 		return errors.New("pppoe-vpp: policer cleanup requires a context")
+	}
+	if client == nil {
+		return errors.New("pppoe-vpp: policer cleanup requires an API owner")
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -115,7 +122,7 @@ func (o *policerRates) Close(ctx context.Context) error {
 	o.pending, o.last = nil, nil
 	bounded, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
-	return o.cleanup(bounded)
+	return o.cleanupWith(bounded, client)
 }
 
 // retireExited drops all retained policer state without VPP API calls once the
@@ -138,6 +145,10 @@ func (o *policerRates) released() bool {
 // cleanup MUST run under mu, including during compensation of initial setup.
 // Its fixed two slots are also the bound on cleanup after partial acquisition.
 func (o *policerRates) cleanup(ctx context.Context) error {
+	return o.cleanupWith(ctx, o.api)
+}
+
+func (o *policerRates) cleanupWith(ctx context.Context, client policerRateAPI) error {
 	var possible [2]bool
 	for direction, ownership := range o.objects {
 		if object, ok := ownership.(*ownedPolicer); ok {
@@ -145,7 +156,7 @@ func (o *policerRates) cleanup(ctx context.Context) error {
 		}
 	}
 	if policerBindingPossible(possible) {
-		if err := o.api.quarantinePolicers(ctx, o.index, possible[0], possible[1]); err != nil {
+		if err := client.quarantinePolicers(ctx, o.index, possible[0], possible[1]); err != nil {
 			return err
 		}
 	}
@@ -156,7 +167,7 @@ func (o *policerRates) cleanup(ctx context.Context) error {
 		case *unknownPolicer:
 			result = errors.Join(result, fmt.Errorf("pppoe-vpp: creation of policer %q remains unconfirmed; its session index stays quarantined", object.wanted.name))
 		case *ownedPolicer:
-			result = errors.Join(result, o.cleanupObject(ctx, direction, object))
+			result = errors.Join(result, o.cleanupObjectWith(ctx, client, direction, object))
 		}
 	}
 	return result
@@ -169,17 +180,17 @@ func policerBindingPossible(possible [2]bool) bool {
 	return possible[1]
 }
 
-func (o *policerRates) cleanupObject(ctx context.Context, direction int, object *ownedPolicer) error {
+func (o *policerRates) cleanupObjectWith(ctx context.Context, client policerRateAPI, direction int, object *ownedPolicer) error {
 	if object.binding == policerBindingUnknown {
 		return fmt.Errorf("pppoe-vpp: binding of policer %q remains unconfirmed; refusing an unsafe unbind", object.wanted.name)
 	}
 	var result error
 	if object.binding == policerBound {
-		if err := o.requireOwned(ctx, object); err != nil {
+		if err := o.requireOwnedWith(ctx, client, object); err != nil {
 			return err
 		}
 		object.binding = policerBindingUnknown
-		receipt, err := o.bind(ctx, direction, object.index, false)
+		receipt, err := o.bindWith(ctx, client, direction, object.index, false)
 		result = errors.Join(result, err)
 		switch receipt {
 		case policerConfirmed:
@@ -192,7 +203,7 @@ func (o *policerRates) cleanupObject(ctx context.Context, direction int, object 
 			return errors.Join(result, errors.New("pppoe-vpp: policer unbind was not confirmed"))
 		}
 	}
-	found, err := o.api.readPolicer(ctx, object.index, object.wanted.name)
+	found, err := client.readPolicer(ctx, object.index, object.wanted.name)
 	if err != nil {
 		return errors.Join(result, err)
 	}
@@ -200,14 +211,14 @@ func (o *policerRates) cleanupObject(ctx context.Context, direction int, object 
 		o.objects[direction] = nil
 		return result
 	}
-	receipt, err := o.api.deletePolicer(ctx, object.index)
+	receipt, err := client.deletePolicer(ctx, object.index)
 	result = errors.Join(result, err)
 	if receipt == policerConfirmed {
 		o.objects[direction] = nil
 		return result
 	}
 	// A lost delete receipt is recoverable only by this exact indexed read.
-	found, err = o.api.readPolicer(ctx, object.index, object.wanted.name)
+	found, err = client.readPolicer(ctx, object.index, object.wanted.name)
 	result = errors.Join(result, err)
 	if err == nil {
 		if found == nil {
@@ -221,7 +232,11 @@ func (o *policerRates) cleanupObject(ctx context.Context, direction int, object 
 }
 
 func (o *policerRates) requireOwned(ctx context.Context, object *ownedPolicer) error {
-	found, err := o.api.readPolicer(ctx, object.index, object.wanted.name)
+	return o.requireOwnedWith(ctx, o.api, object)
+}
+
+func (o *policerRates) requireOwnedWith(ctx context.Context, client policerRateAPI, object *ownedPolicer) error {
+	found, err := client.readPolicer(ctx, object.index, object.wanted.name)
 	if err != nil {
 		return err
 	}
@@ -232,8 +247,12 @@ func (o *policerRates) requireOwned(ctx context.Context, object *ownedPolicer) e
 }
 
 func (o *policerRates) bind(ctx context.Context, direction int, index uint32, apply bool) (policerReceipt, error) {
+	return o.bindWith(ctx, o.api, direction, index, apply)
+}
+
+func (o *policerRates) bindWith(ctx context.Context, client policerRateAPI, direction int, index uint32, apply bool) (policerReceipt, error) {
 	if direction == 0 {
-		return o.api.bindPolicerInput(ctx, o.index, index, apply)
+		return client.bindPolicerInput(ctx, o.index, index, apply)
 	}
-	return o.api.bindPolicerOutput(ctx, o.index, index, apply)
+	return client.bindPolicerOutput(ctx, o.index, index, apply)
 }

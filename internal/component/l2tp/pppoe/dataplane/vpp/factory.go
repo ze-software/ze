@@ -124,18 +124,19 @@ func openWithOps(ctx context.Context, request dataplane.Request, ops factoryOps)
 	receipt, err = access.api.create(ctx, request.SessionID, request.PeerMAC, table)
 	if receipt.confirmed && receipt.index != 0 && receipt.index != noInterface {
 		owner = &session{
-			identity:  ppp.SessionIdentity{NativeIndex: receipt.index},
-			api:       access.api,
-			socket:    socket,
-			tables:    tables,
-			source:    source,
-			sid:       request.SessionID,
-			mac:       request.PeerMAC,
-			routes:    make(map[sessionRoute]struct{}),
-			addresses: make(map[netip.Prefix]sessionRoute),
-			hold:      ops.hold,
-			linkOwner: ops.owner,
-			release:   reservation.release,
+			identity:      ppp.SessionIdentity{NativeIndex: receipt.index},
+			api:           access.api,
+			leaseRetained: access.api.retainLeaseRef(),
+			socket:        socket,
+			tables:        tables,
+			source:        source,
+			sid:           request.SessionID,
+			mac:           request.PeerMAC,
+			routes:        make(map[sessionRoute]struct{}),
+			addresses:     make(map[netip.Prefix]sessionRoute),
+			hold:          ops.hold,
+			linkOwner:     ops.owner,
+			release:       reservation.release,
 		}
 		owner.retain = func(failure error) {
 			reservation.retain(pendingMutation{api: access.api, request: request, table: table, access: access.dpIndex, local: access.localMAC, session: owner, failure: failure})
@@ -286,6 +287,9 @@ func reserveMAC(mac [6]byte, client *binaryAPI) (*macReservation, error) {
 	if len(macReservations.held) >= sessionMax {
 		return nil, errors.New("pppoe-vpp: session reservation limit reached")
 	}
+	if !client.retainLeaseRef() {
+		return nil, errors.New("pppoe-vpp: session reservation belongs to a retired VPP process")
+	}
 	reservation := &macReservation{mac: mac, api: client}
 	macReservations.held[mac] = reservation
 	return reservation, nil
@@ -293,12 +297,17 @@ func reserveMAC(mac [6]byte, client *binaryAPI) (*macReservation, error) {
 
 func (r *macReservation) release() {
 	macReservations.Lock()
-	defer macReservations.Unlock()
 	if r.pending != nil {
+		macReservations.Unlock()
 		return
 	}
-	if macReservations.held[r.mac] == r {
+	removed := macReservations.held[r.mac] == r
+	if removed {
 		delete(macReservations.held, r.mac)
+	}
+	macReservations.Unlock()
+	if removed {
+		r.api.releaseLeaseRef()
 	}
 }
 func (r *macReservation) retain(failure pendingMutation) {

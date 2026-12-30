@@ -16,15 +16,13 @@ import (
 	"time"
 
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/ethernet_types"
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/memclnt"
 
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp/binapi/feature"
 	zememclnt "github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp/binapi/memclnt"
-
-	"go.fd.io/govpp/binapi/ethernet_types"
-
 	pppoeapi "github.com/ze-software/ze/internal/component/l2tp/pppoe/dataplane/vpp/binapi/pppoe"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 )
@@ -35,11 +33,114 @@ const noInterface = ^uint32(0)
 // binaryAPI owns no persistent channel. Every call opens a context-bound stream
 // and closes it before returning; callers MUST retain the same VPP connector
 // generation for the whole session. No operation reconnects to another process.
+type processLease interface {
+	SameProcess(other processLease) (bool, error)
+	Close() error
+}
+
+type vppProcessLease struct {
+	lease *vppcomp.ProcessLease
+}
+
+func (l vppProcessLease) SameProcess(other processLease) (bool, error) {
+	if l.lease == nil {
+		return false, errors.New("pppoe-vpp: process comparison has a nil lease")
+	}
+	peer, ok := other.(vppProcessLease)
+	if !ok {
+		return false, errors.New("pppoe-vpp: incompatible process lease type")
+	}
+	if peer.lease == nil {
+		return false, errors.New("pppoe-vpp: process comparison has a nil peer lease")
+	}
+	return l.lease.SameProcess(peer.lease)
+}
+
+func (l vppProcessLease) Close() error {
+	if l.lease == nil {
+		return nil
+	}
+	return l.lease.Close()
+}
+
+var retainProcessForGenerationFn = func(connector *vppcomp.Connector, generation uint64) (processLease, error) {
+	lease, err := connector.RetainProcessForGeneration(generation)
+	if err != nil {
+		return nil, err
+	}
+	return vppProcessLease{lease: lease}, nil
+}
+
+var activeConnectorFn = vppcomp.GetActiveConnector
+
+var waitAPIConnectedFn = func(ctx context.Context, connector *vppcomp.Connector, timeout time.Duration) error {
+	return connector.WaitConnected(ctx, timeout)
+}
+
+var connectionGenerationFn = func(connector *vppcomp.Connector) (uint64, error) {
+	return connector.ConnectionGeneration()
+}
+
 type binaryAPI struct {
-	connector  *vppcomp.Connector
-	generation uint64
-	open       func(context.Context) (api.Stream, error)
-	retired    atomic.Bool // exact supervised process proof, never API loss
+	connector     *vppcomp.Connector
+	generation    uint64
+	lease         processLease
+	open          func(context.Context) (api.Stream, error)
+	retired       atomic.Bool // exact supervised process proof, never API loss
+	leaseRefs     atomic.Int64
+	leaseReleased atomic.Bool
+}
+
+func (a *binaryAPI) retainLeaseRef() bool {
+	if a == nil {
+		return false
+	}
+	if a.retired.Load() {
+		return false
+	}
+	if a.lease == nil {
+		return true
+	}
+	for {
+		cur := a.leaseRefs.Load()
+		if cur <= 0 {
+			return false
+		}
+		if a.retired.Load() {
+			return false
+		}
+		if a.leaseRefs.CompareAndSwap(cur, cur+1) {
+			if a.retired.Load() {
+				a.releaseLeaseRef()
+				return false
+			}
+			return true
+		}
+	}
+}
+
+func (a *binaryAPI) releaseLeaseRef() {
+	if a == nil {
+		return
+	}
+	if a.lease == nil {
+		return
+	}
+	if a.leaseRefs.Add(-1) == 0 {
+		a.releaseLease()
+	}
+}
+
+func (a *binaryAPI) releaseLease() {
+	if a == nil {
+		return
+	}
+	if a.lease == nil {
+		return
+	}
+	if a.leaseReleased.CompareAndSwap(false, true) {
+		_ = a.lease.Close()
+	}
 }
 
 func captureAPI(ctx context.Context) (*binaryAPI, error) {
@@ -49,20 +150,31 @@ func captureAPI(ctx context.Context) (*binaryAPI, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	connector := vppcomp.GetActiveConnector()
+	connector := activeConnectorFn()
 	if connector == nil {
 		return nil, errors.New("pppoe-vpp: VPP connector is unavailable")
 	}
-	if err := connector.WaitConnected(ctx, apiTimeout); err != nil {
+	if err := waitAPIConnectedFn(ctx, connector, apiTimeout); err != nil {
 		return nil, err
 	}
-	generation, err := connector.ConnectionGeneration()
+	generation, err := connectionGenerationFn(connector)
 	if err != nil {
 		return nil, err
 	}
-	return &binaryAPI{connector: connector, generation: generation, open: func(ctx context.Context) (api.Stream, error) {
-		return connector.NewStreamForGeneration(ctx, generation)
-	}}, nil
+	lease, err := retainProcessForGenerationFn(connector, generation)
+	if err != nil {
+		return nil, err
+	}
+	apiClient := &binaryAPI{
+		connector:  connector,
+		generation: generation,
+		lease:      lease,
+		open: func(ctx context.Context) (api.Stream, error) {
+			return connector.NewStreamForGeneration(ctx, generation)
+		},
+	}
+	apiClient.leaseRefs.Store(1)
+	return apiClient, nil
 }
 
 func (a *binaryAPI) exchange(ctx context.Context, request api.Message) (reply api.Message, err error) {

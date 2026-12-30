@@ -42,6 +42,10 @@ type OpenFunc func(context.Context, Request) (OpenedSession, error)
 // passes to the caller even on error; Backend.Prepare closes it on refusal.
 type PrepareFunc func(context.Context, string) (Access, error)
 
+// ReconcileFunc reconciles any retained native cleanup state on the backend's
+// current process. A nil reconciler leaves reconciliation as a no-op.
+type ReconcileFunc func(context.Context) error
+
 // Backend is an exact registry selection. Only a successful lookup can create
 // one; its nil interface is invalid, and callers cannot construct a zero value.
 // Prepare is safe for concurrent use if its registered preparer is also safe.
@@ -50,6 +54,8 @@ type Backend interface {
 	// Prepare requires a nonnil context. A successful caller MUST Close the
 	// access after stopping its sessions and discovery dispatch.
 	Prepare(context.Context, string) (Access, error)
+	// Reconcile runs background cleanup reconciliation for the backend.
+	Reconcile(context.Context) error
 	// WatchLifecycle returns explicit absence for a stable provider. A changing
 	// provider's caller MUST subscribe before preparation and Close before
 	// joining its sole lifecycle worker. No notification proves native release.
@@ -67,6 +73,12 @@ var sessionDataplanes sessionRegistry
 // supports Linux kernel TBF/HTB shaping. Unregistered providers default to true.
 func RegisterSessionRateSupport(name string, supportsKernelTC bool) error {
 	return sessionDataplanes.registerRateSupport(name, supportsKernelTC)
+}
+
+// RegisterSessionReconciler registers a background cleanup reconciler for a
+// named PPPoE session backend.
+func RegisterSessionReconciler(name string, reconcile ReconcileFunc) error {
+	return sessionDataplanes.registerReconciler(name, reconcile)
 }
 
 // RegisterSessionDataplane registers a provider's preparer, normally from its
@@ -97,6 +109,7 @@ type sessionRegistry struct {
 	mu          sync.RWMutex
 	providers   map[string]sessionProvider
 	rateSupport map[string]bool
+	reconcilers map[string]ReconcileFunc
 }
 
 type sessionProvider struct {
@@ -158,6 +171,32 @@ func (r *sessionRegistry) supportsKernelTC(name string) bool {
 	return true
 }
 
+func (r *sessionRegistry) registerReconciler(name string, reconcile ReconcileFunc) error {
+	const nameMax = 63
+	if err := naming.ValidateNodeName("PPPoE session backend", name, nameMax); err != nil {
+		return err
+	}
+	if reconcile == nil {
+		return fmt.Errorf("PPPoE session backend %q has no reconciler", name)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.reconcilers == nil {
+		r.reconcilers = make(map[string]ReconcileFunc)
+	}
+	if _, exists := r.reconcilers[name]; exists {
+		return fmt.Errorf("PPPoE session backend %q reconciler is already registered", name)
+	}
+	r.reconcilers[name] = reconcile
+	return nil
+}
+
+func (r *sessionRegistry) reconciler(name string) ReconcileFunc {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.reconcilers[name]
+}
+
 func (r *sessionRegistry) lookup(name string) (Backend, error) {
 	r.mu.RLock()
 	provider, exists := r.providers[name]
@@ -196,6 +235,20 @@ func (b *sessionBackend) Name() string { return b.name }
 
 func (b *sessionBackend) SupportsKernelTC() bool {
 	return sessionDataplanes.supportsKernelTC(b.name)
+}
+
+func (b *sessionBackend) Reconcile(ctx context.Context) error {
+	if nilResource(ctx) {
+		return fmt.Errorf("PPPoE session backend %q requires a context", b.name)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	reconcile := sessionDataplanes.reconciler(b.name)
+	if reconcile == nil {
+		return nil
+	}
+	return reconcile(ctx)
 }
 
 func (b *sessionBackend) Prepare(ctx context.Context, name string) (Access, error) {

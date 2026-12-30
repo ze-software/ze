@@ -127,6 +127,10 @@ type InterfaceServer struct {
 	// interface generation. Tests inject the same ownership-returning boundary.
 	openSession func(context.Context, dataplane.Request) (dataplane.OpenedSession, error)
 
+	// admissionPermit returns an immutable admission permit for the active
+	// backend lifecycle generation when the backend has a changing lifecycle.
+	admissionPermit func() (dataplane.LifecyclePermit, bool)
+
 	// admitting is the session the PADR in dispatch is admitting, so a
 	// contained discovery panic can end it (panic_guard.go). Only the
 	// discovery reader goroutine reads or writes it.
@@ -300,6 +304,23 @@ func (s *InterfaceServer) handlePADR(pkt *Packet) {
 		return
 	}
 
+	var permit dataplane.LifecyclePermit
+	hasPermit := false
+	if s.admissionPermit != nil {
+		var ok bool
+		permit, ok = s.admissionPermit()
+		if !ok {
+			s.logger.Debug("pppoe: PADR refused: backend admission held", "src", net.HardwareAddr(pkt.SrcMAC[:]))
+			var buf [EthMaxLen]byte
+			frame := BuildPADSError(buf[:], s.hwAddr, pkt, s.acName, TagACSystemError)
+			if frame != nil {
+				s.sendFrame(frame)
+			}
+			return
+		}
+		hasPermit = true
+	}
+
 	sid, err := s.sessions.AllocSID()
 	if err != nil {
 		s.logger.Warn("pppoe: session ID exhausted", "error", err, "reason", reasonSessionIDExhausted)
@@ -393,9 +414,17 @@ func (s *InterfaceServer) handlePADR(pkt *Packet) {
 	// stays owned here until bridge preparation. The transport remains
 	// available to the bridge until the PPPoE session ends. The
 	// PPP driver plays no part, so a LAC with none still relays.
+	if s.permitLost(hasPermit, permit) {
+		s.closeAdmitted(sess)
+		return
+	}
 	if s.relayToL2TP(pkt, sid, opened) {
 		// refuse-by-default: guards sendPADS -- a call canceled during Relay cannot publish an accepted admission it no longer owns
 		if s.sessions.transport(sid) != opened {
+			return
+		}
+		if s.permitLost(hasPermit, permit) {
+			s.closeAdmitted(sess)
 			return
 		}
 		s.sendPADS(sid, frame)
@@ -431,6 +460,10 @@ func (s *InterfaceServer) handlePADR(pkt *Packet) {
 		if refusal != nil {
 			s.sendFrame(refusal)
 		}
+		return
+	}
+	if s.permitLost(hasPermit, permit) {
+		s.closeAdmitted(sess)
 		return
 	}
 	s.sendPADS(sid, frame)
@@ -565,17 +598,39 @@ func (s *InterfaceServer) handlePADT(pkt *Packet) {
 // field both go through the session table's lock, so the two goroutines
 // cannot race on it (spec-pppoe-padr-replay-allocates-unbounded-sessions
 // R-2).
+func (s *InterfaceServer) permitLost(hasPermit bool, permit dataplane.LifecyclePermit) bool {
+	if !hasPermit {
+		return false
+	}
+	return !permit.Current()
+}
+
 func (s *InterfaceServer) handleSessionDown(expected *Session) {
+	s.teardownSession(expected, true)
+}
+
+func (s *InterfaceServer) handleSessionDownNoPADT(expected *Session) {
+	s.teardownSession(expected, false)
+}
+
+func (s *InterfaceServer) teardownSession(expected *Session, sendPADT bool) {
 	sess := s.sessions.markTeardown(expected)
 	if sess == nil {
 		return
 	}
-	s.finishSessionDown(sess)
+	if !sendPADT {
+		s.sessions.recordEndCause(sess, l2tpevents.TerminateCauseLostService)
+	}
+	s.finishSessionDownWithPADT(sess, sendPADT)
 }
 
 // finishSessionDown publishes PADT for an admission the table already claimed.
 // The caller MUST keep its SID reserved until this method returns.
 func (s *InterfaceServer) finishSessionDown(sess *Session) {
+	s.finishSessionDownWithPADT(sess, true)
+}
+
+func (s *InterfaceServer) finishSessionDownWithPADT(sess *Session, sendPADT bool) {
 	owner := s.sessions.admissionControl(sess)
 	// Gate this exact wire before PADT. A transferred/queued lease stays with
 	// Driver; its genuine Down/refusal will finish this same admission.
@@ -587,6 +642,9 @@ func (s *InterfaceServer) finishSessionDown(sess *Session) {
 		return
 	}
 	defer s.finishPADT(publication)
+	if !sendPADT {
+		return
+	}
 	var dstMAC [EthALen]byte
 	copy(dstMAC[:], sess.MAC)
 	var buf [EthMaxLen]byte
