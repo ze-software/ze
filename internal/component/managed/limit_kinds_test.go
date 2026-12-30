@@ -106,6 +106,7 @@ func TestFleetLimitKindsRefuseWhatHandlersRefused(t *testing.T) {
 		{fleetSampleLatestPath + " | limit rank 5", "unknown fleet sample figure 5", fleetSampleLatestPath + " | limit rank cpu-used"},
 		{fleetSampleLatestPath + " | limit label missing-equals", "invalid fleet label in | limit label", fleetSampleLatestPath + " | limit label region=west"},
 		{fleetDevicesPath + " | limit label =west", "invalid fleet label in | limit label", fleetDevicesPath + " | limit label region=west"},
+		{fleetSampleSeriesPath + " | limit declared yes", "unknown boolean value yes", fleetSampleSeriesPath + " | limit declared true"},
 		{fleetSampleSeriesPath + " | limit until 2026-11-24T02:00:00+02:00", "invalid UTC timestamp in | limit until", fleetSampleSeriesPath + " | limit until 2026-11-24T00:00:00Z"},
 		{fleetAuditPath + " | limit since yesterday", "invalid RFC 3339 timestamp in | limit since", fleetAuditPath + " | limit since 2026-11-28T00:00:00Z"},
 		{fleetAuditPath + " | limit type config", "invalid fleet audit event type in | limit type", fleetAuditPath + " | limit type config.fetch"},

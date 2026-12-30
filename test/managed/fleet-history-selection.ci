@@ -1,0 +1,16 @@
+# QUESTION: Does show fleet sample series on a real hub daemon select devices
+# by declared state (declared true/false), absent label key (label-absent), and
+# retained software version (version, alone and combined with label), report
+# whole-period/part-period counts, and refuse malformed or post-reduce keys?
+# WHY NOT A UNIT TEST: real CLI pipe parsing, value-kind checking, hub reload
+# undeclaring a device while keeping history, inventory version reporting, and
+# SSH query dispatch run end to end across live ze hub and client sessions.
+# VALIDATES: fleet-ui-3 AC-11, AC-23. Connects three real client sessions with
+# distinct labels, inventory versions, and samples, reloads the hub to undeclare
+# one device while keeping history, asserts filtered reduced series totals with
+# whole-period/part-period counts, and checks malformed and post-reduce refusals.
+option=storage:value=disk
+option=timeout:value=240s
+cmd=foreground:seq=1:exec=le test fixture managed/fleet-history-selection $PORT $PORT2 $PORT3:timeout=240s
+expect=exit:code=0
+expect=stdout:contains=OK: fleet sample series selected declared, label-absent, and version sets with whole-period/part-period counts and refused invalid filters

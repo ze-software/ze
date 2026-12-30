@@ -896,7 +896,9 @@ show fleet health
 show fleet sample latest
 show fleet sample latest | limit rank cpu-used | first 10
 show fleet sample latest | limit label site=lon | reduce
-show fleet sample series | limit figure cpu-used | limit label site=lon | limit from 2026-11-24T00:00:00Z | limit until 2026-11-25T00:00:00Z | reduce | points 300
+show fleet sample series | limit declared true | limit figure cpu-used | limit label site=lon | limit from 2026-11-24T00:00:00Z | limit until 2026-11-25T00:00:00Z | reduce | points 300
+show fleet sample series | limit declared true | limit label-absent site | limit figure traffic-in | reduce
+show fleet sample series | limit declared true | limit version 1.3.9 | limit label site=lon | limit figure traffic-in | reduce
 show fleet sample storage
 show fleet alarm
 show fleet alarm | limit hidden false
@@ -977,6 +979,59 @@ bus {
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container history -->
 <!-- source: pkg/fleet/sample.go -- DefaultSampleIntervalSeconds, DefaultHistoryRetentionDays, DefaultHistoryPerDeviceBytes, DefaultHistoryHubBytes -->
+
+#### What a set total covers and known limits
+
+When `show fleet sample series` runs with `| reduce`, periods are a whole
+number of UTC sampling slots folded from per-minute readings using the longest
+sampling interval in range (`bus hub history interval`, each device's
+`last-interval-sec`, and any retained `earlier-interval-sec`). Each contributor's
+slot-mean readings count in full when present in at least `K - 1` of the `K`
+active slots in the period, or weighted by `k / K` when present in fewer.
+Reduced set rows carry `whole-period` (contributors present in at least `S - 1`
+of all `S` sampling slots of the period, including empty slots where no device
+reported), `part-period`, `contributors`, and `missing`, and omit `max`
+whenever any active minute lacks a contributor.
+
+What stays inexact:
+
+- A total can be lower than real traffic when any device is missing or
+  reported for only a part of the period, because the hub cannot tell a stopped
+  device from one that still forwards without a session.
+- Forgiving one missing sampling slot can make a total slightly higher than real
+  traffic when that device truly carried less during the missed slot.
+- A device whose samples arrive near the edge of a sampling slot can land two
+  samples in one slot (the second is rate-limited) and none in the next; missing
+  two or more slots marks the device as `part-period` and weights its share.
+
+Known limits of set totals (L-1 to L-6) and single-device charts (R-3):
+
+- **L-1:** `Ingest` records the hub's configured interval at receipt rather than
+  the client's timer. After lowering the interval, a device whose config fetch
+  fails keeps sending at its older slower rate and reads low with `part-period`
+  or `missing` marks until it fetches the new interval.
+- **L-2:** When sampling is turned off (`interval 0`) after hourly samples,
+  queries ending on a whole minute inside an hourly slot can read low in the
+  first or last boundary period while middle whole-slot periods stay exact.
+- **L-3:** Single-slot periods (`S = 1`, such as bare `| reduce` at a 1-minute
+  interval) cannot forgive a missed slot, so a late or lost sample drops that
+  device from that row (`missing`).
+- **L-4:** Long-offline declared devices, devices that do not emit the figure,
+  and newly declared devices count as `missing` across earlier periods, keeping
+  partial coverage marks visible without indicating a new fault.
+- **L-5:** If an interval was lowered from 1 hour to 1 minute, any range still
+  reaching back to an hourly sample uses 1-hour slots across the range and can
+  mask an outage under three hours because one missed slot is forgiven.
+- **L-6:** Samples recorded before upgrading to retained `earlier-interval-sec`
+  metadata lack saved earlier intervals, so lowering the interval across those
+  pre-upgrade samples can read low with partial marks until they expire (up to
+  7 days).
+- **R-3:** Single-device charts request points derived from the hub's current
+  interval (`interval 0` uses 1 minute); older periods after lowering the
+  interval or disabling sampling can display gaps where no sample was missed,
+  whereas set queries widen periods automatically.
+<!-- source: internal/component/managed/hub/managed_history.go -- QuerySeries, buildReducedBucketsOnePassSliced -->
+<!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleSeries, applySeriesLimit -->
 
 ### Centralized Fleet Audit Log
 

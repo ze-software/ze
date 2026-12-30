@@ -6925,19 +6925,19 @@ Command-specific:
 
 ### `show fleet sample series`
 
-Show dual-resolution metric history series across authorized managed devices over a half-open UTC time range, preserving offline gaps, bucket coverage, weighted averages, and exact aligned peaks. Narrow or fold observations with \| limit device/label/figure/from/until, \| reduce, and \| points.
+Show dual-resolution metric history series across authorized managed devices over a half-open UTC time range, preserving offline gaps, bucket coverage, weighted set sums, whole-period/part-period counts, and exact aligned peaks. Narrow or fold observations with \| limit declared/device/figure/from/label/label-absent/until/version, \| reduce, and \| points \<N\>. On \| reduce, periods are widened to whole UTC sampling slots (using the longest interval in range across the 1-day seam) and points is a ceiling; sums and ratios forgive one missed slot of K active slots and weight fewer by k/K, max is omitted whenever any active minute lacks a contributor, and whole-period counts devices present in at least S-1 of S slots including empty ones. What stays inexact: partial or missing devices can lower totals, one forgiven slot can raise a total, and jitter near slot edges can leave two missed slots. Known limits L-1..L-6: L-1 a device whose config fetch fails after interval shrink keeps sending at its old rate and reads low with partial marks until updated; L-2 turning sampling off after hourly samples can cut the first/last period inside an hourly slot; L-3 single-slot periods cannot forgive a missed slot; L-4 long-offline, silent, or newly added declared devices keep the partial mark active; L-5 a range spanning a lowered hourly interval uses hourly slots and can mask outages under three hours; L-6 samples from before upgrading lack saved earlier intervals and can read low with partial marks until they expire.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-sample-series`
 Usage: `show fleet sample series`
 Answer shape: `tab`
-Column orders: `device`, `figure`, `unit`, `resolution`, `start`, `end`, `value`, `sum`, `max`, `ratio`, `count`, `observed-minutes`, `total-minutes`, `coverage`, `gap`, `contributors`, `missing`, `labels`
+Column orders: `device`, `figure`, `unit`, `resolution`, `start`, `end`, `value`, `sum`, `max`, `ratio`, `count`, `observed-minutes`, `total-minutes`, `coverage`, `gap`, `contributors`, `missing`, `whole-period`, `part-period`, `labels`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
 Command-specific:
-- `limit` `<device|figure|from|label|until>` `<value>` -- Narrow series observations by device, figure, from, label, or until
-- `points` `<value>` -- Limit each series to at most N points (1 to 2112)
-- `reduce` -- Fold matching devices per figure and UTC slot
+- `limit` `<declared|device|figure|from|label|label-absent|until|version>` `<value>` -- Narrow series observations by declared, device, figure, from, label, label-absent, until, or version
+- `points` `<value>` -- Ceiling on output points (1 to 2112): set periods widen to whole UTC sampling slots using the longest interval in range across the 1-day seam, and single-device native slots group by equal time windows across the seam
+- `reduce` -- Fold matching devices per figure across whole UTC sampling slots: sums and ratios weight contributors by k/K when missing more than one of K active slots, max is omitted if any active minute lacks a contributor, whole-period/part-period count contributors against all S period slots (including empty ones), and partial or missing devices mean totals can read low
 
 ### `show fleet sample storage`
 

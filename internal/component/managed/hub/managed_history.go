@@ -95,6 +95,7 @@ type HistoryDeviceMeta struct {
 	Declared  bool
 	Connected bool
 	Labels    map[string]string
+	Version   string
 }
 
 // ManagedHistoryStoreConfig configures a ManagedHistoryStore instance.
@@ -163,13 +164,16 @@ type HistoryLatestReducedRow struct {
 
 // HistorySeriesQuery configures a series query across one or more devices.
 type HistorySeriesQuery struct {
-	Device string
-	Labels map[string]string
-	Figure string
-	From   time.Time
-	Until  time.Time
-	Reduce bool
-	Points int
+	Device      string
+	Labels      map[string]string
+	LabelAbsent []string
+	Declared    *bool
+	Version     string
+	Figure      string
+	From        time.Time
+	Until       time.Time
+	Reduce      bool
+	Points      int
 }
 
 // HistorySeriesRow is one timestamped bucket in a series query response.
@@ -1829,7 +1833,10 @@ func (h *ManagedHistoryStore) QueryLatest(scope FleetDeviceScope, meta map[strin
 	storeNames := h.snapshotDeviceNamesLocked(filter.Device)
 	h.mu.Unlock()
 
-	names := matchingAuthorizedDevices(scope, meta, storeNames, filter.Device, filter.Labels)
+	names := matchingAuthorizedDevices(scope, meta, storeNames, HistorySeriesQuery{
+		Device: filter.Device,
+		Labels: filter.Labels,
+	})
 	if len(names) > HistoryQueryMaxRows {
 		return nil, historyRowBoundError(len(names))
 	}
@@ -2047,7 +2054,7 @@ func (h *ManagedHistoryStore) prepareSeriesPlan(scope FleetDeviceScope, meta map
 		return seriesQueryPlan{}, opererr.New("empty or reversed time range", "the series start time (from) must be strictly before the end time (until)", "set | from earlier than | until in RFC 3339 UTC format")
 	}
 
-	names := matchingAuthorizedDevices(scope, meta, storeNames, query.Device, query.Labels)
+	names := matchingAuthorizedDevices(scope, meta, storeNames, query)
 	if len(names) == 0 {
 		return seriesQueryPlan{}, nil
 	}
@@ -2370,7 +2377,25 @@ func (h *ManagedHistoryStore) snapshotDeviceNamesLocked(device string) []string 
 	return out
 }
 
-func matchingAuthorizedDevices(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, storeNames []string, device string, labels map[string]string) []string {
+func deviceHasLabels(devLabels, want map[string]string) bool {
+	for k, v := range want {
+		if devLabels[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+func deviceHasAnyLabel(devLabels map[string]string, absent []string) bool {
+	for _, k := range absent {
+		if _, present := devLabels[k]; present {
+			return true
+		}
+	}
+	return false
+}
+
+func matchingAuthorizedDevices(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, storeNames []string, query HistorySeriesQuery) []string {
 	candidates := make(map[string]struct{}, len(meta)+len(storeNames))
 	for name := range meta {
 		candidates[name] = struct{}{}
@@ -2383,21 +2408,21 @@ func matchingAuthorizedDevices(scope FleetDeviceScope, meta map[string]HistoryDe
 		if !scope.AllowsDevice(name) {
 			continue
 		}
-		if device != "" && name != device {
+		if query.Device != "" && name != query.Device {
 			continue
 		}
-		if len(labels) > 0 {
-			devLabels := meta[name].Labels
-			matched := true
-			for k, v := range labels {
-				if devLabels[k] != v {
-					matched = false
-					break
-				}
-			}
-			if !matched {
-				continue
-			}
+		m := meta[name]
+		if query.Declared != nil && m.Declared != *query.Declared {
+			continue
+		}
+		if query.Version != "" && m.Version != query.Version {
+			continue
+		}
+		if len(query.Labels) > 0 && !deviceHasLabels(m.Labels, query.Labels) {
+			continue
+		}
+		if len(query.LabelAbsent) > 0 && deviceHasAnyLabel(m.Labels, query.LabelAbsent) {
+			continue
 		}
 		out = append(out, name)
 	}

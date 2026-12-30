@@ -6,4 +6,5 @@ package fixture
 func init() {
 	Register("managed/fleet-history-reconnect", managedFleetHistoryReconnectDriver)
 	Register("managed/fleet-history-cap", managedFleetHistoryCapDriver)
+	Register("managed/fleet-history-selection", managedFleetHistorySelectionDriver)
 }

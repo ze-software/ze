@@ -29,19 +29,25 @@ const (
 	wireFleetSampleSeries  = "ze-managed:show-fleet-sample-series"
 	wireFleetSampleStorage = "ze-managed:show-fleet-sample-storage"
 
-	pipeOpDevice = "device"
-	pipeOpLabel  = "label"
-	pipeOpFigure = "figure"
-	pipeOpReduce = "reduce"
-	pipeOpRank   = "rank"
-	pipeOpFrom   = "from"
-	pipeOpUntil  = "until"
-	pipeOpPoints = "points"
+	pipeOpDevice      = "device"
+	pipeOpLabel       = "label"
+	pipeOpLabelAbsent = "label-absent"
+	pipeOpDeclared    = "declared"
+	pipeOpVersion     = "version"
+	pipeOpFigure      = "figure"
+	pipeOpReduce      = "reduce"
+	pipeOpRank        = "rank"
+	pipeOpFrom        = "from"
+	pipeOpUntil       = "until"
+	pipeOpPoints      = "points"
 
-	sampleFigureExample = "cpu-used"
-	sampleLabelExample  = "region=west"
-	sampleFromExample   = "2026-11-24T00:00:00Z"
-	sampleUntilExample  = "2026-11-25T00:00:00Z"
+	sampleFigureExample      = "cpu-used"
+	sampleLabelExample       = "region=west"
+	sampleLabelAbsentExample = "region"
+	sampleDeclaredExample    = "true"
+	sampleVersionExample     = "1.0.0"
+	sampleFromExample        = "2026-11-24T00:00:00Z"
+	sampleUntilExample       = "2026-11-25T00:00:00Z"
 )
 
 // fleetSampleLatestLimitKeys and fleetSampleSeriesLimitKeys declare the
@@ -56,11 +62,14 @@ var (
 		limitExample(pipeOpRank, valueKindSampleFigure, sampleFigureExample),
 	)
 	fleetSampleSeriesLimitKeys = newLimitKeySet(pipeOpFigure,
+		limitExample(pipeOpDeclared, command.ValueKindBoolean, sampleDeclaredExample),
 		limitExample(pipeOpDevice, command.ValueKindName, alarmDeviceExample),
 		limitExample(pipeOpFigure, valueKindSampleFigure, sampleFigureExample),
 		limitExample(pipeOpFrom, valueKindSampleTime, sampleFromExample),
 		limitExample(pipeOpLabel, valueKindFleetLabel, sampleLabelExample),
+		limitExample(pipeOpLabelAbsent, command.ValueKindName, sampleLabelAbsentExample),
 		limitExample(pipeOpUntil, valueKindSampleTime, sampleUntilExample),
+		limitExample(pipeOpVersion, command.ValueKindName, sampleVersionExample),
 	)
 )
 
@@ -151,13 +160,21 @@ func registerHistoryCommands() {
 	command.RegisterPipeFilters([]string{fleetSampleSeriesPath},
 		command.PipeFilter{
 			Name:        pipeOpLimit,
-			Description: "Narrow series observations by device, figure, from, label, or until",
+			Description: "Narrow series observations by declared, device, figure, from, label, label-absent, until, or version",
 			Argument:    command.ArgText,
 			Keys:        fleetSampleSeriesLimitKeys.names(),
 			KeyKinds:    fleetSampleSeriesLimitKeys.kinds(),
 		},
-		command.PipeFilter{Name: pipeOpReduce, Description: "Fold matching devices per figure and UTC slot", Argument: command.ArgNone},
-		command.PipeFilter{Name: pipeOpPoints, Description: "Limit each series to at most N points (1 to 2112)", Argument: command.ArgCount},
+		command.PipeFilter{
+			Name:        pipeOpReduce,
+			Description: "Fold matching devices per figure across whole UTC sampling slots: sums and ratios weight contributors by k/K when missing more than one of K active slots, max is omitted if any active minute lacks a contributor, whole-period/part-period count contributors against all S period slots (including empty ones), and partial or missing devices mean totals can read low",
+			Argument:    command.ArgNone,
+		},
+		command.PipeFilter{
+			Name:        pipeOpPoints,
+			Description: "Ceiling on output points (1 to 2112): set periods widen to whole UTC sampling slots using the longest interval in range across the 1-day seam, and single-device native slots group by equal time windows across the seam",
+			Argument:    command.ArgCount,
+		},
 	)
 	// One word after either sample command names a device:
 	// `show fleet sample latest edge-01` runs as `| limit device edge-01`.
@@ -470,7 +487,7 @@ func parseSeriesPipePlan(ops []command.PipeOperation) (seriesPipePlan, *plugin.R
 		default:
 			return seriesPipePlan{}, plugin.OperatorErrorResponse(opererr.New(
 				"unknown fleet sample series pipe operation "+op.Name,
-				"series supports | limit (device, figure, from, label, until), | reduce, and | points filters",
+				"series supports | limit (declared, device, figure, from, label, label-absent, until, version), | reduce, and | points filters",
 				fleetSampleSeriesPath+" | "+pipeOpLimit+" "+pipeOpFigure+" "+sampleFigureExample,
 			))
 		}
@@ -491,6 +508,24 @@ func applySeriesLimit(plan *seriesPipePlan, hasPoints bool, args []string) *plug
 		return refusal
 	}
 	switch key {
+	case pipeOpDeclared:
+		if plan.query.Reduce {
+			return postReduceRefusal(fleetSampleSeriesPath, pipeOpDeclared, sampleDeclaredExample)
+		}
+		var parsed bool
+		switch val {
+		case "true":
+			parsed = true
+		case "false":
+			parsed = false
+		default:
+			return plugin.OperatorErrorResponse(unjudgedValueError(fleetSampleSeriesPath, pipeOpDeclared, val))
+		}
+		if plan.query.Declared != nil && *plan.query.Declared != parsed {
+			plan.impossible = true
+			return nil
+		}
+		plan.query.Declared = &parsed
 	case pipeOpDevice:
 		if plan.query.Reduce {
 			return postReduceRefusal(fleetSampleSeriesPath, pipeOpDevice, "edge-01")
@@ -517,6 +552,20 @@ func applySeriesLimit(plan *seriesPipePlan, hasPoints bool, args []string) *plug
 			return nil
 		}
 		plan.query.Labels[labelKey] = labelVal
+	case pipeOpLabelAbsent:
+		if plan.query.Reduce {
+			return postReduceRefusal(fleetSampleSeriesPath, pipeOpLabelAbsent, sampleLabelAbsentExample)
+		}
+		plan.query.LabelAbsent = append(plan.query.LabelAbsent, val)
+	case pipeOpVersion:
+		if plan.query.Reduce {
+			return postReduceRefusal(fleetSampleSeriesPath, pipeOpVersion, sampleVersionExample)
+		}
+		if plan.query.Version != "" && plan.query.Version != val {
+			plan.impossible = true
+			return nil
+		}
+		plan.query.Version = val
 	case pipeOpFigure:
 		if plan.query.Figure != "" && plan.query.Figure != val {
 			plan.impossible = true
@@ -566,7 +615,7 @@ func applySeriesLimit(plan *seriesPipePlan, hasPoints bool, args []string) *plug
 	default:
 		return plugin.OperatorErrorResponse(opererr.New(
 			fleetSampleSeriesPath+": unknown limit key "+key,
-			"series supports limit keys device, figure, from, label, and until",
+			"series supports limit keys declared, device, figure, from, label, label-absent, until, and version",
 			fleetSampleSeriesPath+" | "+pipeOpLimit+" "+pipeOpFigure+" "+sampleFigureExample,
 		))
 	}
@@ -630,7 +679,7 @@ func requireSinglePipeArg(cmdPath, opName string, args []string, example string)
 func postReduceRefusal(cmdPath, opName, example string) *plugin.Response {
 	return plugin.OperatorErrorResponse(opererr.New(
 		"cannot filter by "+opName+" after reduce",
-		"cannot filter by device or label after reduce because reduced rows carry no device identity",
+		"cannot filter by "+opName+" after reduce because reduced rows carry no device identity",
 		cmdPath+" | "+pipeOpLimit+" "+opName+" "+example+" | reduce",
 	))
 }

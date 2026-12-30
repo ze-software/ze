@@ -121,6 +121,20 @@ func (c *fleetAlarmClient) sendHealth(ctx context.Context, rep fleet.HealthRepor
 	return nil
 }
 
+func (c *fleetAlarmClient) sendInventory(ctx context.Context, rep fleet.InventoryReport) error {
+	body, err := fleet.EncodeInventoryReport(rep)
+	if err != nil {
+		return err
+	}
+	callCtx, cancel := context.WithTimeout(ctx, fleetAlarmRPCTimeout)
+	defer cancel()
+	_, err = c.mc.CallRPC(callCtx, fleet.VerbInventoryReport, json.RawMessage(body))
+	if err != nil {
+		return fmt.Errorf("send inventory report RPC: %w", err)
+	}
+	return nil
+}
+
 func (c *fleetAlarmClient) sendSamples(ctx context.Context, readings []fleet.SampleReading) error {
 	rep := fleet.SampleReport{
 		SchemaVersion: fleet.SampleSchemaVersion,
@@ -141,6 +155,10 @@ func (c *fleetAlarmClient) sendSamples(ctx context.Context, readings []fleet.Sam
 }
 
 func dialFleetAlarmClientOnce(ctx context.Context, addr string) (*fleetAlarmClient, error) {
+	return dialFleetClientOnce(ctx, addr, caTrustClientName, caTrustClientSecret)
+}
+
+func dialFleetClientOnce(ctx context.Context, addr, name, secret string) (*fleetAlarmClient, error) {
 	callCtx, cancel := context.WithTimeout(ctx, fleetAlarmRPCTimeout)
 	defer cancel()
 
@@ -160,9 +178,9 @@ func dialFleetAlarmClientOnce(ctx context.Context, addr string) (*fleetAlarmClie
 		return nil, fmt.Errorf("tls handshake with hub %s: %w", addr, err)
 	}
 
-	if err := pluginipc.SendAuth(callCtx, tlsConn, caTrustClientSecret, caTrustClientName); err != nil {
+	if err := pluginipc.SendAuth(callCtx, tlsConn, secret, name); err != nil {
 		_ = tlsConn.Close() //nolint:errcheck // cleanup on auth failure
-		return nil, fmt.Errorf("send auth for %s: %w", caTrustClientName, err)
+		return nil, fmt.Errorf("send auth for %s: %w", name, err)
 	}
 	if err := tlsConn.SetReadDeadline(time.Now().Add(fleetAlarmRPCTimeout)); err != nil {
 		_ = tlsConn.Close() //nolint:errcheck // cleanup on deadline error
@@ -171,7 +189,7 @@ func dialFleetAlarmClientOnce(ctx context.Context, addr string) (*fleetAlarmClie
 	authLine, err := readAlarmAuthLine(tlsConn)
 	if err != nil {
 		_ = tlsConn.Close() //nolint:errcheck // cleanup on auth read failure
-		return nil, fmt.Errorf("read auth response for %s: %w", caTrustClientName, err)
+		return nil, fmt.Errorf("read auth response for %s: %w", name, err)
 	}
 	if err := tlsConn.SetReadDeadline(time.Time{}); err != nil {
 		_ = tlsConn.Close() //nolint:errcheck // cleanup on deadline reset error
@@ -180,11 +198,11 @@ func dialFleetAlarmClientOnce(ctx context.Context, addr string) (*fleetAlarmClie
 	_, verb, _, parseErr := rpc.ParseLine(authLine)
 	if parseErr != nil {
 		_ = tlsConn.Close() //nolint:errcheck // cleanup on invalid auth line
-		return nil, fmt.Errorf("parse auth response for %s: %w", caTrustClientName, parseErr)
+		return nil, fmt.Errorf("parse auth response for %s: %w", name, parseErr)
 	}
 	if verb != "ok" {
 		_ = tlsConn.Close() //nolint:errcheck // cleanup on rejected auth
-		return nil, fmt.Errorf("hub rejected auth for %s: %s", caTrustClientName, string(authLine))
+		return nil, fmt.Errorf("hub rejected auth for %s: %s", name, string(authLine))
 	}
 
 	rc := rpc.NewConn(tlsConn, tlsConn)
@@ -194,13 +212,13 @@ func dialFleetAlarmClientOnce(ctx context.Context, addr string) (*fleetAlarmClie
 	if err != nil {
 		_ = mc.Close()      //nolint:errcheck // cleanup on fetch failure
 		_ = tlsConn.Close() //nolint:errcheck // cleanup on fetch failure
-		return nil, fmt.Errorf("initial config-fetch for %s: %w", caTrustClientName, err)
+		return nil, fmt.Errorf("initial config-fetch for %s: %w", name, err)
 	}
 	if resp.Version != "" && resp.Status != fleetAlarmFetchStatusCurrent {
 		if ackErr := managed.SendConfigAck(callCtx, mc, fleet.ConfigAck{Version: resp.Version, OK: true}); ackErr != nil {
 			_ = mc.Close()      //nolint:errcheck // cleanup on ack failure
 			_ = tlsConn.Close() //nolint:errcheck // cleanup on ack failure
-			return nil, fmt.Errorf("initial config-ack for %s: %w", caTrustClientName, ackErr)
+			return nil, fmt.Errorf("initial config-ack for %s: %w", name, ackErr)
 		}
 	}
 
@@ -216,10 +234,14 @@ func dialFleetAlarmClientOnce(ctx context.Context, addr string) (*fleetAlarmClie
 }
 
 func dialFleetAlarmClient(ctx context.Context, addr string) (*fleetAlarmClient, error) {
+	return dialFleetClient(ctx, addr, caTrustClientName, caTrustClientSecret)
+}
+
+func dialFleetClient(ctx context.Context, addr, name, secret string) (*fleetAlarmClient, error) {
 	var client *fleetAlarmClient
 	var lastErr error
 	connected := Poll(ctx, fleetAlarmConnectAttempts, fleetAlarmConnectDelay, func() bool {
-		c, err := dialFleetAlarmClientOnce(ctx, addr)
+		c, err := dialFleetClientOnce(ctx, addr, name, secret)
 		if err != nil {
 			lastErr = err
 			return false
@@ -228,7 +250,7 @@ func dialFleetAlarmClient(ctx context.Context, addr string) (*fleetAlarmClient, 
 		return true
 	})
 	if !connected {
-		return nil, fmt.Errorf("managed alarm client %s failed to connect to %s: %w", caTrustClientName, addr, lastErr)
+		return nil, fmt.Errorf("managed client %s failed to connect to %s: %w", name, addr, lastErr)
 	}
 	return client, nil
 }

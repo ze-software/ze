@@ -399,8 +399,11 @@ func TestShowFleetSamplePipelineRefusalsAndCompletion(t *testing.T) {
 		{fleetSampleLatestPath + " | limit rank bogus-metric", "unknown fleet sample figure bogus-metric"},
 		{fleetSampleLatestPath + " | limit label missing-equals", "key=value"},
 		{fleetSampleLatestPath + " | rank cpu-used", "unknown pipe"},
+		{fleetSampleSeriesPath + " | reduce | limit declared true", "cannot filter by declared after reduce"},
 		{fleetSampleSeriesPath + " | reduce | limit device edge-01", "cannot filter by device after reduce"},
 		{fleetSampleSeriesPath + " | reduce | limit label region=west", "cannot filter by label after reduce"},
+		{fleetSampleSeriesPath + " | reduce | limit label-absent region", "cannot filter by label-absent after reduce"},
+		{fleetSampleSeriesPath + " | reduce | limit version 1.0.0", "cannot filter by version after reduce"},
 		{fleetSampleSeriesPath + " | limit figure bogus-metric", "unknown fleet sample figure bogus-metric"},
 		{fleetSampleSeriesPath + " | limit label =west", "key=value"},
 		{fleetSampleSeriesPath + " | limit from 2026-11-25T00:00:00Z | limit until 2026-11-24T00:00:00Z", "empty or reversed time range"},
@@ -437,7 +440,7 @@ func TestShowFleetSamplePipelineRefusalsAndCompletion(t *testing.T) {
 		{fleetSampleLatestPath + " | ran", nil},
 		{fleetSampleLatestPath + " | red", []string{"reduce"}},
 		{fleetSampleSeriesPath + " | lim", []string{"limit"}},
-		{fleetSampleSeriesPath + " | limit ", []string{"device", "figure", "from", "label", "until"}},
+		{fleetSampleSeriesPath + " | limit ", []string{"declared", "device", "figure", "from", "label", "label-absent", "until", "version"}},
 		{fleetSampleSeriesPath + " | poi", []string{"points"}},
 		{fleetSampleSeriesPath + " | unt", nil},
 	} {
@@ -637,4 +640,66 @@ func TestFleetCommandsEnforceDeviceScope(t *testing.T) {
 	var nilStorage managedhub.HistoryStorageStatus
 	require.NoError(t, json.Unmarshal([]byte(nilStorageRaw), &nilStorage))
 	assert.Empty(t, nilStorage.Devices)
+}
+
+func TestShowFleetSampleSeriesNewSelectionKeys(t *testing.T) {
+	base := time.Now().UTC().Truncate(time.Minute)
+	clk := newTestStepClock(base)
+	addr := startHistoryCommandsServer(t, clk, map[string]map[string]string{
+		"edge-01": {"region": "west", "site": "lon"},
+		"edge-02": {"region": "west"},
+	})
+	server := registryDispatcher(t)
+	ctx := &plugindispatch.CommandContext{Server: server}
+
+	mc1 := connectReportCommandClient(t, addr, "edge-01")
+	mc2 := connectReportCommandClient(t, addr, "edge-02")
+	sendTestSample(t, mc1, base, fleet.SampleReading{Figure: fleet.FigureTrafficIn, Value: 100})
+	sendTestSample(t, mc2, base, fleet.SampleReading{Figure: fleet.FigureTrafficIn, Value: 250})
+
+	fromStr := base.Format(time.RFC3339)
+	untilStr := base.Add(time.Minute).Format(time.RFC3339)
+
+	// label-absent + declared + reduce exercises whole-period / part-period end to end.
+	absentRows := decodePipeData[[]managedhub.HistorySeriesRow](t, server, ctx,
+		fleetSampleSeriesPath+" | limit declared true | limit label region=west | limit label-absent site | limit figure traffic-in | limit from "+fromStr+" | limit until "+untilStr+" | reduce")
+	require.Len(t, absentRows, 1)
+	require.NotNil(t, absentRows[0].Value)
+	assert.Equal(t, 250.0, *absentRows[0].Value)
+	assert.Equal(t, 1, absentRows[0].Contributors)
+	require.NotNil(t, absentRows[0].WholePeriod)
+	require.NotNil(t, absentRows[0].PartPeriod)
+	assert.Equal(t, 1, *absentRows[0].WholePeriod)
+	assert.Equal(t, 0, *absentRows[0].PartPeriod)
+
+	// declared false returns empty for currently declared devices.
+	undeclRows := decodePipeData[[]managedhub.HistorySeriesRow](t, server, ctx,
+		fleetSampleSeriesPath+" | limit declared false | limit figure traffic-in | limit from "+fromStr+" | limit until "+untilStr+" | reduce")
+	assert.Empty(t, undeclRows)
+
+	// version filtering with no matching inventory yields empty; conflicting declared true+false yields empty.
+	verMiss := decodePipeData[[]managedhub.HistorySeriesRow](t, server, ctx,
+		fleetSampleSeriesPath+" | limit version 9.9.9 | limit figure traffic-in | limit from "+fromStr+" | limit until "+untilStr+" | reduce")
+	assert.Empty(t, verMiss)
+
+	conflictDecl := decodePipeData[[]managedhub.HistorySeriesRow](t, server, ctx,
+		fleetSampleSeriesPath+" | limit declared true | limit declared false | limit figure traffic-in | limit from "+fromStr+" | limit until "+untilStr+" | reduce")
+	assert.Empty(t, conflictDecl)
+
+	// Refusals for missing/empty/malformed values.
+	for _, tc := range []struct{ line, want string }{
+		{fleetSampleSeriesPath + " | limit declared", "missing boolean value in | limit declared"},
+		{fleetSampleSeriesPath + " | limit label-absent", "missing name in | limit label-absent"},
+		{fleetSampleSeriesPath + " | limit version", "missing name in | limit version"},
+		{fleetSampleSeriesPath + " | limit declared yes", "unknown boolean value yes"},
+	} {
+		resp, dErr := dispatchWithContext(t, server, ctx, tc.line)
+		if dErr != nil {
+			assert.Contains(t, dErr.Error(), tc.want, tc.line)
+			continue
+		}
+		require.NotNil(t, resp, tc.line)
+		require.Equal(t, plugin.StatusError, resp.Status, tc.line)
+		assert.Contains(t, resp.Error, tc.want, tc.line)
+	}
 }

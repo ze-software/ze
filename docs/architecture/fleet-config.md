@@ -1335,9 +1335,12 @@ Three argument-free read commands expose metric history identically across CLI,
 SSH, MCP, REST, gRPC, and the web command line: `show fleet sample latest`,
 `show fleet sample series`, and `show fleet sample storage`. Selection, time
 bounds, reduction, point budgeting, and ranking use command-specific pipe
-operations (`device`, `label`, `figure`, `from`, `until`, `reduce`, `points`,
-`rank`), bounded to 4,096 output rows and 16 MiB serialized JSON for
-`show fleet sample latest` (4 MiB for series queries).
+operations (`declared`, `device`, `label`, `label-absent`, `version`, `figure`,
+`from`, `until`, `reduce`, `points`, `rank`), bounded to 4,096 output rows and
+16 MiB serialized JSON for `show fleet sample latest` (4 MiB for series
+queries). On single-device `show fleet sample series` and `latest` queries,
+`ManagedServer` snapshots only that device's metadata (`historyDeviceMetaFor`),
+and metadata snapshots share immutable label map pointers (`dev.labels`).
 
 The daemon authorizes the submitted history command once through its normal
 authorizer (including TACACS+), then resolves a request-bound

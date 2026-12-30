@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -2832,4 +2833,227 @@ func TestSetQueriesAreFairToAccounts(t *testing.T) {
 	for range 4 {
 		require.NoError(t, <-anonErrCh)
 	}
+}
+
+func TestSeriesOfOneDeviceCopiesItsFactsOnly(t *testing.T) {
+	base := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	clk := newReportTestClock(base)
+	cfg := plugin.DefaultHubHistoryConfig()
+	cfg.IntervalSeconds = 60
+
+	const total = 24
+	clients := make(map[string]string, total)
+	labels := make(map[string]map[string]string, total)
+	for i := range total {
+		name := fmt.Sprintf("dev-%02d", i)
+		clients[name] = testClientSecret
+		labels[name] = map[string]string{"rack": fmt.Sprintf("r-%d", i%4)}
+	}
+	srv, _ := startHistoryTestServer(t, storage.CreateMemory(), clk, cfg, clients, labels)
+
+	for i := range total {
+		name := fmt.Sprintf("dev-%02d", i)
+		srv.mu.Lock()
+		if dev := srv.devices[name]; dev != nil {
+			dev.Inventory = &ManagedInventorySnapshot{
+				Report: fleet.InventoryReport{SoftwareVersion: fmt.Sprintf("2.%d.0", i%3)},
+			}
+		}
+		srv.mu.Unlock()
+		require.NoError(t, srv.history.Ingest(name, &fleet.SampleReport{
+			SchemaVersion: fleet.SampleSchemaVersion,
+			Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: float64(10 + i)}},
+		}, base))
+	}
+
+	target := "dev-07"
+	singleMeta := srv.historyDeviceMetaFor(target)
+	require.Len(t, singleMeta, 1)
+	require.Contains(t, singleMeta, target)
+	gotMeta := singleMeta[target]
+	require.Equal(t, target, gotMeta.Name)
+	require.True(t, gotMeta.Declared)
+	require.False(t, gotMeta.Connected)
+	require.Equal(t, "2.1.0", gotMeta.Version)
+	require.Equal(t, map[string]string{"rack": "r-3"}, gotMeta.Labels)
+
+	// Shared immutable label map avoids per-device map cloning on the snapshot path.
+	srv.mu.Lock()
+	wantPtr := reflect.ValueOf(srv.devices[target].labels).Pointer()
+	srv.mu.Unlock()
+	require.Equal(t, wantPtr, reflect.ValueOf(gotMeta.Labels).Pointer())
+
+	// Querying one device through ManagedServer answers the exact same rows as full snapshot.
+	q := HistorySeriesQuery{
+		Device: target,
+		Figure: fleet.FigureCPUUsed,
+		From:   base,
+		Until:  base.Add(time.Minute),
+	}
+	rowsSingle, err := srv.HistorySeries(allowAllFleetScope(), q)
+	require.NoError(t, err)
+	fullRows, err := srv.history.QuerySeries(allowAllFleetScope(), srv.historyDeviceMetaSnapshot(), q, base)
+	require.NoError(t, err)
+	require.Equal(t, fullRows, rowsSingle)
+
+	// Absent device produces empty metadata and empty rows.
+	require.Empty(t, srv.historyDeviceMetaFor("no-such-dev"))
+}
+
+func TestSampleSeriesDeclaredOnly(t *testing.T) {
+	base := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	h := NewManagedHistoryStore(ManagedHistoryStoreConfig{
+		Config: plugin.DefaultHubHistoryConfig(),
+		Now:    func() time.Time { return base.Add(5 * time.Minute) },
+	})
+	meta := map[string]HistoryDeviceMeta{
+		"decl-1":   {Name: "decl-1", Declared: true, Labels: map[string]string{"site": "lon"}},
+		"decl-2":   {Name: "decl-2", Declared: true, Labels: map[string]string{"site": "lon"}},
+		"undecl-1": {Name: "undecl-1", Declared: false, Labels: map[string]string{"site": "lon"}},
+	}
+	ingest := func(dev string, val float64) {
+		require.NoError(t, h.Ingest(dev, &fleet.SampleReport{
+			SchemaVersion: fleet.SampleSchemaVersion,
+			Samples:       []fleet.SampleReading{{Figure: fleet.FigureTrafficIn, Value: val}},
+		}, base))
+	}
+	ingest("decl-1", 100)
+	ingest("decl-2", 200)
+	ingest("undecl-1", 400)
+
+	now := base.Add(5 * time.Minute)
+	until := base.Add(time.Minute)
+
+	// Nil Declared selects all devices (declared + undeclared).
+	allRows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		Figure: fleet.FigureTrafficIn,
+		From:   base,
+		Until:  until,
+		Reduce: true,
+	}, now)
+	require.NoError(t, err)
+	require.Len(t, allRows, 1)
+	require.NotNil(t, allRows[0].Value)
+	require.Equal(t, 700.0, *allRows[0].Value)
+	require.Equal(t, 3, allRows[0].Contributors)
+
+	// Declared: true excludes undeclared devices.
+	declTrue := true
+	declRows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		Declared: &declTrue,
+		Figure:   fleet.FigureTrafficIn,
+		From:     base,
+		Until:    until,
+		Reduce:   true,
+	}, now)
+	require.NoError(t, err)
+	require.Len(t, declRows, 1)
+	require.NotNil(t, declRows[0].Value)
+	require.Equal(t, 300.0, *declRows[0].Value)
+	require.Equal(t, 2, declRows[0].Contributors)
+
+	// Declared: false selects undeclared devices only (also non-reduced).
+	declFalse := false
+	undeclRows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		Declared: &declFalse,
+		Figure:   fleet.FigureTrafficIn,
+		From:     base,
+		Until:    until,
+		Reduce:   false,
+	}, now)
+	require.NoError(t, err)
+	require.Len(t, undeclRows, 1)
+	require.Equal(t, "undecl-1", undeclRows[0].Device)
+	require.NotNil(t, undeclRows[0].Value)
+	require.Equal(t, 400.0, *undeclRows[0].Value)
+}
+
+func TestSampleSeriesSelectsMissingLabelAndVersion(t *testing.T) {
+	base := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	now := base.Add(5 * time.Minute)
+	h := NewManagedHistoryStore(ManagedHistoryStoreConfig{
+		Config: plugin.DefaultHubHistoryConfig(),
+		Now:    func() time.Time { return now },
+	})
+	meta := map[string]HistoryDeviceMeta{
+		"d1": {Name: "d1", Declared: true, Labels: map[string]string{"site": "lon", "role": "edge"}, Version: "1.3.9"},
+		"d2": {Name: "d2", Declared: true, Labels: map[string]string{"site": "lon"}, Version: "1.3.9"},
+		"d3": {Name: "d3", Declared: true, Labels: map[string]string{"role": "core"}, Version: "1.4.0"},
+		"d4": {Name: "d4", Declared: false, Labels: nil, Version: ""},
+	}
+	for dev, val := range map[string]float64{"d1": 100, "d2": 200, "d3": 400, "d4": 800} {
+		require.NoError(t, h.Ingest(dev, &fleet.SampleReport{
+			SchemaVersion: fleet.SampleSchemaVersion,
+			Samples:       []fleet.SampleReading{{Figure: fleet.FigureTrafficIn, Value: val}},
+		}, base))
+	}
+	until := base.Add(time.Minute)
+
+	// label-absent alone matches devices missing that key (d3, d4).
+	absentSite, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		LabelAbsent: []string{"site"},
+		Figure:      fleet.FigureTrafficIn,
+		From:        base,
+		Until:       until,
+		Reduce:      true,
+	}, now)
+	require.NoError(t, err)
+	require.Len(t, absentSite, 1)
+	require.Equal(t, 1200.0, *absentSite[0].Value)
+	require.Equal(t, 2, absentSite[0].Contributors)
+
+	// Multiple absent keys require ALL named keys to be absent (d4 only).
+	absentBoth, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		LabelAbsent: []string{"site", "role"},
+		Figure:      fleet.FigureTrafficIn,
+		From:        base,
+		Until:       until,
+		Reduce:      true,
+	}, now)
+	require.NoError(t, err)
+	require.Len(t, absentBoth, 1)
+	require.Equal(t, 800.0, *absentBoth[0].Value)
+	require.Equal(t, 1, absentBoth[0].Contributors)
+
+	// Version selection alone matches exact whole version (d1, d2).
+	verRows, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		Version: "1.3.9",
+		Figure:  fleet.FigureTrafficIn,
+		From:    base,
+		Until:   until,
+		Reduce:  true,
+	}, now)
+	require.NoError(t, err)
+	require.Len(t, verRows, 1)
+	require.Equal(t, 300.0, *verRows[0].Value)
+	require.Equal(t, 2, verRows[0].Contributors)
+
+	// Combined label + label-absent + version + declared (d2 only).
+	declTrue := true
+	combo, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		Declared:    &declTrue,
+		Labels:      map[string]string{"site": "lon"},
+		LabelAbsent: []string{"role"},
+		Version:     "1.3.9",
+		Figure:      fleet.FigureTrafficIn,
+		From:        base,
+		Until:       until,
+		Reduce:      true,
+	}, now)
+	require.NoError(t, err)
+	require.Len(t, combo, 1)
+	require.Equal(t, 200.0, *combo[0].Value)
+	require.Equal(t, 1, combo[0].Contributors)
+
+	// Requiring label=site=lon AND label-absent=site matches nothing.
+	conflict, err := h.QuerySeries(allowAllFleetScope(), meta, HistorySeriesQuery{
+		Labels:      map[string]string{"site": "lon"},
+		LabelAbsent: []string{"site"},
+		Figure:      fleet.FigureTrafficIn,
+		From:        base,
+		Until:       until,
+		Reduce:      true,
+	}, now)
+	require.NoError(t, err)
+	require.Empty(t, conflict)
 }

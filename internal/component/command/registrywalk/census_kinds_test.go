@@ -690,6 +690,12 @@ func censusTable() []censusRow {
 			refuses: []string{"bogus-metric", "5"},
 		},
 		{
+			command: "show fleet sample series", key: "declared", kind: command.ValueKindBoolean,
+			handler: "managed cmd_history.go applySeriesLimit",
+			accepts: []string{"true", "false"},
+			refuses: []string{"yes", "TRUE", ""},
+		},
+		{
 			command: "show fleet sample series", key: "device", kind: command.ValueKindName,
 			handler: "managed cmd_history.go applySeriesLimit",
 			accepts: []string{"edge1", "nosuch"},
@@ -718,6 +724,18 @@ func censusTable() []censusRow {
 			handler: "managed cmd_history.go parseLabelPipeValue",
 			accepts: []string{"region=west"},
 			refuses: []string{"=west", "missing-equals"},
+		},
+		{
+			command: "show fleet sample series", key: "label-absent", kind: command.ValueKindName,
+			handler: "managed cmd_history.go applySeriesLimit",
+			accepts: []string{"region", "site"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet sample series", key: "version", kind: command.ValueKindName,
+			handler: "managed cmd_history.go applySeriesLimit",
+			accepts: []string{"1.0.0", "2.1.0-rc1"},
+			refuses: []string{""},
 		},
 		{
 			command: "show fleet audit", key: "actor", kind: command.ValueKindName,

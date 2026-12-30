@@ -889,3 +889,242 @@ func managedFleetHistoryCapDriver(ctx context.Context, args []string) error {
 			return storageLiveOK("fleet metric history evicted oldest buckets under cap pressure, preserved undeclared history, and stayed erased after deletion and hub restart")
 		})
 }
+
+func fleetHistorySelectionHubConfig(sshPort, pluginPort, managedPort string) string {
+	clients := "            client " + caTrustClientName + " { secret \"" + caTrustClientSecret +
+		"\"; label site { value lon; } }\n" +
+		"            client " + fleetReportPeerName + " { secret \"" + caTrustClientSecret + "\" }\n" +
+		"            client " + fleetReloadKeepClient + " { secret \"" + fleetReloadKeepSecret +
+		"\"; label site { value lon; } }\n"
+	return fleetHistoryHubConfig(
+		sshPort, pluginPort, managedPort, clients,
+		fleet.DefaultHistoryPerDeviceBytes, fleet.DefaultHistoryHubBytes,
+	)
+}
+
+// managedFleetHistorySelectionDriver validates show fleet sample series with
+// | limit declared, | limit label-absent, and | limit version against a real ze
+// hub daemon over SSH CLI, plus whole-period/part-period counts and operator
+// refusals for malformed values and post-reduce placement.
+//
+// Args: <hub-ssh-port> <hub-plugin-port> <hub-managed-port>.
+func managedFleetHistorySelectionDriver(ctx context.Context, args []string) error {
+	return fleetHoldRunWithHubConfig(ctx, "managed/fleet-history-selection", args, false, fleetHistorySelectionHubConfig,
+		func(ctx context.Context, s *fleetHoldScenario) error {
+			clientCfg := []byte("bgp {\n    session { asn { local 65000; } }\n    router-id 10.0.0.2\n}\n")
+			for _, name := range []string{fleetReportPeerName, fleetReloadKeepClient} {
+				if err := fleetHoldImportBeside(ctx, s.hubImporter, s.hub, "client-"+name+".conf", clientCfg); err != nil {
+					return fmt.Errorf("import hub config for %s: %w", name, err)
+				}
+			}
+
+			c1, err := dialFleetClient(ctx, s.hubAddress, caTrustClientName, caTrustClientSecret)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = c1.close() }() //nolint:errcheck // best-effort cleanup
+
+			c2, err := dialFleetClient(ctx, s.hubAddress, fleetReportPeerName, caTrustClientSecret)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = c2.close() }() //nolint:errcheck // best-effort cleanup
+
+			c3, err := dialFleetClient(ctx, s.hubAddress, fleetReloadKeepClient, fleetReloadKeepSecret)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = c3.close() }() //nolint:errcheck // best-effort cleanup
+
+			now := time.Now().UTC().Format(time.RFC3339)
+			for _, tc := range []struct {
+				client  *fleetAlarmClient
+				version string
+				traffic float64
+			}{
+				{c1, "2.1.0", 100},
+				{c2, "2.1.0", 200},
+				{c3, "2.2.0", 400},
+			} {
+				if err := tc.client.sendInventory(ctx, fleet.InventoryReport{
+					CollectedAt:     now,
+					SoftwareVersion: tc.version,
+				}); err != nil {
+					return err
+				}
+				if err := tc.client.sendSamples(ctx, []fleet.SampleReading{
+					{Figure: fleet.FigureTrafficIn, Value: tc.traffic},
+				}); err != nil {
+					return err
+				}
+			}
+
+			var latestRows []managedhub.HistoryLatestRow
+			var lastRaw string
+			ready := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
+				rows, raw, qErr := s.queryHistoryLatest(ctx, "")
+				lastRaw = raw
+				if qErr != nil {
+					return false
+				}
+				if len(rows) != 3 {
+					return false
+				}
+				for i := range rows {
+					if !rows[i].HasReport {
+						return false
+					}
+					if _, hasTraffic := rows[i].Figures[fleet.FigureTrafficIn]; !hasTraffic {
+						return false
+					}
+				}
+				invRaw, invErr := storageLiveRequest(ctx, s.hubOperator, "show fleet device inventory"+fleetHistoryRawSuffix)
+				lastRaw = invRaw
+				if invErr != nil {
+					return false
+				}
+				var invRows []fleetInventoryAnswer
+				if decErr := fleetDivergenceDecode(invRaw, &invRows); decErr != nil {
+					return false
+				}
+				if len(invRows) != 3 {
+					return false
+				}
+				for i := range invRows {
+					if invRows[i].SoftwareVersion == "" {
+						return false
+					}
+				}
+				latestRows = rows
+				return true
+			})
+			if !ready {
+				return fmt.Errorf("devices did not report inventory and samples in time: %s", lastRaw)
+			}
+
+			minAt := latestRows[0].ReceivedAt
+			maxAt := latestRows[0].ReceivedAt
+			for i := 1; i < len(latestRows); i++ {
+				if latestRows[i].ReceivedAt.Before(minAt) {
+					minAt = latestRows[i].ReceivedAt
+				}
+				if latestRows[i].ReceivedAt.After(maxAt) {
+					maxAt = latestRows[i].ReceivedAt
+				}
+			}
+			fromTime := minAt.UTC().Truncate(time.Minute)
+			untilTime := maxAt.UTC().Truncate(time.Minute).Add(time.Minute)
+
+			// Reload hub without edge-keep so it becomes undeclared while retaining history.
+			twoClients := "            client " + caTrustClientName + " { secret \"" + caTrustClientSecret +
+				"\"; label site { value lon; } }\n" +
+				"            client " + fleetReportPeerName + " { secret \"" + caTrustClientSecret + "\" }\n"
+			reloadedCfg := fleetHistoryHubConfig(
+				args[0], args[1], args[2], twoClients,
+				fleet.DefaultHistoryPerDeviceBytes, fleet.DefaultHistoryHubBytes,
+			)
+			if err := fleetHoldImportBeside(ctx, s.hubImporter, s.hub, caTrustHubName+".conf", []byte(reloadedCfg)); err != nil {
+				return fmt.Errorf("reload hub removing edge-keep: %w", err)
+			}
+			undeclared := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
+				rows, raw, qErr := s.queryHistoryLatest(ctx, " | limit device "+fleetReloadKeepClient)
+				lastRaw = raw
+				if qErr != nil {
+					return false
+				}
+				if len(rows) != 1 {
+					return false
+				}
+				return !rows[0].Declared && rows[0].HasReport
+			})
+			if !undeclared {
+				return fmt.Errorf("%s did not transition to undeclared with retained history: %s", fleetReloadKeepClient, lastRaw)
+			}
+
+			rangePipes := " | limit figure " + fleet.FigureTrafficIn +
+				" | limit from " + fromTime.Format(time.RFC3339) +
+				" | limit until " + untilTime.Format(time.RFC3339)
+
+			checkSet := func(extraPipes string, wantContrib int, wantVal float64) error {
+				cmd := fleetHistorySeriesPrefix + extraPipes + rangePipes + " | reduce | points 1" + fleetHistoryRawSuffix
+				raw, reqErr := storageLiveRequest(ctx, s.hubOperator, cmd)
+				if reqErr != nil {
+					return fmt.Errorf("%s: %w: %s", cmd, reqErr, raw)
+				}
+				var rows []managedhub.HistorySeriesRow
+				if decErr := fleetDivergenceDecode(raw, &rows); decErr != nil {
+					return fmt.Errorf("%s: decode %w: %s", cmd, decErr, raw)
+				}
+				if len(rows) != 1 {
+					return fmt.Errorf("%s: got %d rows, want 1: %s", cmd, len(rows), raw)
+				}
+				r := &rows[0]
+				if r.Contributors != wantContrib {
+					return fmt.Errorf("%s: contributors=%d, want %d: %s", cmd, r.Contributors, wantContrib, raw)
+				}
+				if r.Value == nil {
+					return fmt.Errorf("%s: value missing: %s", cmd, raw)
+				}
+				if !floatNear(*r.Value, wantVal) {
+					return fmt.Errorf("%s: value=%v, want %g: %s", cmd, r.Value, wantVal, raw)
+				}
+				if r.WholePeriod == nil {
+					return fmt.Errorf("%s: whole-period missing on reduced row: %s", cmd, raw)
+				}
+				if r.PartPeriod == nil {
+					return fmt.Errorf("%s: part-period missing on reduced row: %s", cmd, raw)
+				}
+				if *r.WholePeriod+*r.PartPeriod != r.Contributors {
+					return fmt.Errorf("%s: whole-period(%d)+part-period(%d) != contributors(%d): %s",
+						cmd, *r.WholePeriod, *r.PartPeriod, r.Contributors, raw)
+				}
+				if *r.WholePeriod != wantContrib {
+					return fmt.Errorf("%s: got whole=%d part=%d, want %d/0: %s",
+						cmd, *r.WholePeriod, *r.PartPeriod, wantContrib, raw)
+				}
+				if *r.PartPeriod != 0 {
+					return fmt.Errorf("%s: got whole=%d part=%d, want %d/0: %s",
+						cmd, *r.WholePeriod, *r.PartPeriod, wantContrib, raw)
+				}
+				return nil
+			}
+
+			for _, tc := range []struct {
+				pipes       string
+				wantContrib int
+				wantVal     float64
+			}{
+				{"", 3, 700},
+				{" | limit declared true", 2, 300},
+				{" | limit declared false", 1, 400},
+				{" | limit label-absent site", 2, 600},
+				{" | limit declared true | limit label-absent site", 1, 200},
+				{" | limit version 2.1.0", 2, 300},
+				{" | limit label site=lon | limit version 2.1.0", 1, 100},
+			} {
+				if err := checkSet(tc.pipes, tc.wantContrib, tc.wantVal); err != nil {
+					return err
+				}
+			}
+
+			for _, bad := range []struct{ cmd, want string }{
+				{fleetHistorySeriesPrefix + " | limit declared yes", "unknown boolean value yes"},
+				{fleetHistorySeriesPrefix + " | limit declared", "missing boolean value in | limit declared"},
+				{fleetHistorySeriesPrefix + " | limit label-absent", "missing name in | limit label-absent"},
+				{fleetHistorySeriesPrefix + " | limit version", "missing name in | limit version"},
+				{fleetHistorySeriesPrefix + " | reduce | limit declared true", "cannot filter by declared after reduce"},
+				{fleetHistorySeriesPrefix + " | reduce | limit label-absent site", "cannot filter by label-absent after reduce"},
+				{fleetHistorySeriesPrefix + " | reduce | limit version 2.1.0", "cannot filter by version after reduce"},
+			} {
+				raw, reqErr := storageLiveRequest(ctx, s.hubOperator, bad.cmd)
+				if reqErr == nil {
+					return fmt.Errorf("%s succeeded unexpectedly: %s", bad.cmd, raw)
+				}
+				if !strings.Contains(raw, bad.want) {
+					return fmt.Errorf("%s error %q does not contain %q", bad.cmd, raw, bad.want)
+				}
+			}
+
+			return storageLiveOK("fleet sample series selected declared, label-absent, and version sets with whole-period/part-period counts and refused invalid filters")
+		})
+}

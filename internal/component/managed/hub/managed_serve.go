@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -1946,6 +1945,20 @@ func (s *ManagedServer) recordSampleReport(name string, mc *rpc.MuxConn, report 
 	return nil
 }
 
+func historyDeviceMetaFromLocked(name string, dev *managedDevice) HistoryDeviceMeta {
+	version := ""
+	if dev.Inventory != nil {
+		version = dev.Inventory.Report.SoftwareVersion
+	}
+	return HistoryDeviceMeta{
+		Name:      name,
+		Declared:  dev.declared,
+		Connected: dev.conn != nil,
+		Labels:    dev.labels,
+		Version:   version,
+	}
+}
+
 func (s *ManagedServer) historyDeviceMetaSnapshot() map[string]HistoryDeviceMeta {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1955,14 +1968,21 @@ func (s *ManagedServer) historyDeviceMetaSnapshot() map[string]HistoryDeviceMeta
 		if dev == nil {
 			continue
 		}
-		out[name] = HistoryDeviceMeta{
-			Name:      name,
-			Declared:  dev.declared,
-			Connected: dev.conn != nil,
-			Labels:    maps.Clone(dev.labels),
-		}
+		out[name] = historyDeviceMetaFromLocked(name, dev)
 	}
 	return out
+}
+
+func (s *ManagedServer) historyDeviceMetaFor(name string) map[string]HistoryDeviceMeta {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dev := s.visibleDeviceLocked(name)
+	if dev == nil {
+		return nil
+	}
+	return map[string]HistoryDeviceMeta{
+		name: historyDeviceMetaFromLocked(name, dev),
+	}
 }
 
 // HistoryLatest answers a caller-scoped latest-samples query using live
@@ -1971,7 +1991,12 @@ func (s *ManagedServer) HistoryLatest(scope FleetDeviceScope, filter HistoryLate
 	if s.history == nil {
 		return nil, ErrManagedNotServing
 	}
-	meta := s.historyDeviceMetaSnapshot()
+	var meta map[string]HistoryDeviceMeta
+	if filter.Device == "" {
+		meta = s.historyDeviceMetaSnapshot()
+	} else {
+		meta = s.historyDeviceMetaFor(filter.Device)
+	}
 	return s.history.QueryLatest(scope, meta, filter, s.currentTime().UTC())
 }
 
@@ -1981,7 +2006,12 @@ func (s *ManagedServer) HistorySeries(scope FleetDeviceScope, query HistorySerie
 	if s.history == nil {
 		return nil, ErrManagedNotServing
 	}
-	meta := s.historyDeviceMetaSnapshot()
+	var meta map[string]HistoryDeviceMeta
+	if query.Device == "" {
+		meta = s.historyDeviceMetaSnapshot()
+	} else {
+		meta = s.historyDeviceMetaFor(query.Device)
+	}
 	return s.history.QuerySeries(scope, meta, query, s.currentTime().UTC())
 }
 

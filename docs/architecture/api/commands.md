@@ -973,15 +973,17 @@ daemon's document, decoded strictly; when none answers, it reads the store and
 the server blocks of the hub's stored configuration (`servedClientNames`, the
 rule the hub's `doctor-managed-client-diverged` check uses). The show of one
 client answers the whole-tree diff of `infra.DiffConfigs`, secret-masked, and
-no configuration text; a configuration the hub cannot parse leaves the diff
-unavailable with the reason, and the rest of the answer holds. Both are also
+no configuration text; an entry has `secret-changed` when a secret inside a
+template changed and the masked values do not show it. A configuration the hub
+cannot parse leaves the diff unavailable with the reason, and the rest of the
+answer holds. Both are also
 registered as builtins, `ze-managed:fleet-divergence-list` and
 `ze-managed:fleet-divergence-show`, over the same readers
 (`pluginserver.AnswerLocalData`), as `show doctor` is, and each holds a
 `wire-methods.snapshot` row. The builtin is what knows the caller, so the
 daemon answers for the devices `ResolveFleetDeviceScope` allows it. The show
 declares the `limit` pipe operation (`Keys: []string{"name"}`).
-<!-- source: internal/component/managed/cmd_divergence_show.go -- answerDivergenceListWith, answerDivergenceShowWith, divergenceShowLimitName, storeDivergence, storedServedClients, daemonServedClients, decodeDivergence, handleDivergenceList, handleDivergenceShow -->
+<!-- source: internal/component/managed/cmd_divergence_show.go -- answerDivergenceListWith, answerDivergenceShowWith, divergenceShowLimitName, storeDivergence, storedServedClients, daemonServedClients, decodeDivergence, divergenceChanges, handleDivergenceList, handleDivergenceShow -->
 <!-- source: internal/component/managed/register.go -- show fleet divergence list and show fleet divergence registration -->
 
 `update fleet divergence name <client> adopt version <hash>` changes what the
@@ -2469,8 +2471,10 @@ reload this command still shows the configuration in force, while the file
 already holds the text the daemon refused.
 
 Every secret leaf (`ze:sensitive` or `ze:bcrypt`) is replaced with
-`/* SECRET-DATA */`. The answer leaves the daemon over SSH, REST and gRPC, so it
-never carries the reversible `$9$` form that `show config dump` writes. A daemon
+`/* SECRET-DATA */`. So is each secret inside the text of a template
+(`ze:config-template`), and the rest of that text stays readable. A text that
+does not parse is replaced whole. The answer leaves the daemon over SSH, REST
+and gRPC, so it never carries the reversible `$9$` form that `show config dump` writes. A daemon
 that holds no running tree yet refuses the command and says so. It never
 answers an empty tree.
 
@@ -5427,12 +5431,17 @@ the daemon.
 
 The `plugin-event-delivery` quiescer joins prior event application and each
 observer's declared deferred work. In the RIB this includes queued and in-flight
-selected output and pending final source releases. A stopped observer is skipped;
+selected output and pending final source releases. In `bgp-rr` it includes the
+output that it already handed to the engine, and no peer-up replay: a replay that it
+owes again starts when its settlement ends, and the barrier does not wait for it. It
+waits five seconds at most for validation changes that are queued for a client. A
+stopped observer is skipped;
 a live observer that cannot settle fails the barrier with its cause. Other
 observers continue on their own completion paths.
 <!-- source: internal/component/plugin/server/quiesce.go -- registerPluginEventQuiescer -->
 <!-- source: internal/component/plugin/process/manager.go -- DrainEventDelivery -->
 <!-- source: internal/component/bgp/plugins/rib/rib_event_settlement.go -- settleEvents -->
+<!-- source: internal/component/bgp/plugins/rr/source_cleanup.go -- settleEvents -->
 
 Invocation note: `request quiesce` and `request peer <sel> flush` are api-yang
 RPCs reached through **dispatch-command**, not as direct wire methods. A plugin
@@ -5469,18 +5478,18 @@ no route-decision debt for the captured session. Queued forwards still have
 their separate drain.
 <!-- source: internal/component/bgp/reactor/peer_sync_owed.go -- routeDecisionOwed -->
 
-The End-of-RIB waits for no route process (owner ruling, 2026-09-18), so a route
-server's, reflector's or RIB's peer-up replay can still be passing after the
-marker. The replay fence covers that replay: it is up on an Established peer
-until every process that declared it (`FencesLiveForwards`: bgp-rs, bgp-rr,
-bgp-rib) has sent `plugin session ready` for the session. The peer's forward
+While a route server's, reflector's or RIB's peer-up replay is passing, the peer
+owes that replay and its End-of-RIB, which follows it. The answer names the replay
+first, because the marker waits for it. The replay fence covers the replay: it is up
+on an Established peer until every process that declared it (`FencesLiveForwards`:
+bgp-rs, bgp-rr, bgp-rib) has sent `plugin session ready` for the session. The peer's forward
 queue (its overflow and its worker channel) covers what the replay, a live
 forward or a requested End-of-RIB enqueued: `bgp-forward-pool` runs beside
 `bgp-peer-sync` and can settle before the replay has enqueued anything, so the
-peer-level answer reads the same per-peer counts the forward rails read. No
-timer lowers the fence. A fence owner that never reports keeps the peer
-pending, and the quiesce then fails when its drain ends with an answer that
-names the peer, what it owes, and the process a replay waits for:
+peer-level answer reads the same per-peer counts the forward rails read. A fence
+owner that never reports keeps the peer pending until the fence falls, 150 seconds
+after the last progress. A quiesce whose drain ends before that fails with an answer
+that names the peer, what it owes, and the process a replay waits for:
 
 ```
 quiesce failed for: bgp-peer-sync
@@ -7237,7 +7246,7 @@ sample commands declare no positional arguments or YANG input leaves.
 | Command and RPC name | Shape | Command-specific pipes | Notes |
 |---------|-------|------------------------|-------|
 | `show fleet sample latest` (`ze-managed:show-fleet-sample-latest`) | table | `limit device <name>`, `limit label <key=value>`, `limit figure <name>`, `limit rank <figure>`, `reduce` | Authorized device scope is projected locally before filtering, ranking, or reducing. `limit rank` drops rows missing the named figure and sorts descending then by device name (combine with generic `first N` for top-N). Apply `limit device`, `limit label` and `limit rank` before `reduce`. |
-| `show fleet sample series` (`ze-managed:show-fleet-sample-series`) | table | `limit device <name>`, `limit label <key=value>`, `limit figure <name>`, `limit from <RFC3339>`, `limit until <RFC3339>`, `reduce`, `points <1..2112>` | Half-open UTC range `[from, until)` crossing 1m fine (1d) and 15m coarse (up to 7d) resolutions with explicit gaps (`gap: true`) and aligned coarse set maxima. Bounded to 4,096 rows and 4 MiB serialized output per answer. |
+| `show fleet sample series` (`ze-managed:show-fleet-sample-series`) | table | `limit declared <true\|false>`, `limit device <name>`, `limit label <key=value>`, `limit label-absent <key>`, `limit version <version>`, `limit figure <name>`, `limit from <RFC3339>`, `limit until <RFC3339>`, `reduce`, `points <1..2112>` | Half-open UTC range `[from, until)` crossing 1m fine (1d) and 15m coarse (up to 7d) resolutions with explicit gaps (`gap: true`) and aligned peaks (omitted on reduced set periods where any active minute lacks a contributor). Reduced set rows carry `whole-period` (present in at least `S-1` of `S` period sampling slots, including empty slots) and `part-period` counts alongside `contributors` and `missing`; `points` acts as a ceiling across whole sampling slots. Bounded to 4,096 rows and 4 MiB serialized output per answer, and subject to set-query concurrency limits. |
 | `show fleet sample storage` (`ze-managed:show-fleet-sample-storage`) | document | (generic pipes only) | Authorizes the exact storage path before exposing hub-wide capacity, retention, and checkpoint health; filters per-device `devices` rows through the caller's local device scope. |
 | `show fleet alarm` (`ze-managed:show-fleet-alarm`) | tab (`ShapeTab`) | `limit severity <level>`, `limit kind <kind>`, `limit device <name>`, `limit hidden <true\|false>`, `limit cursor <token>`, `first <1..1024>` | Authorizes caller device scope before deriving same-device `hidden-behind` causes, filtering, counting, sorting, or issuing a snapshot-bound continuation cursor. Unfiltered returns all open alarms with `hidden-behind` on hidden rows (omitted on shown rows); `limit hidden true` selects hidden rows, `limit hidden false` selects shown rows, and other values are refused. Returns bounded pages (up to 1,024 rows) plus complete authorized `total` and severity/visibility `counts` (`visible`, `hidden`) across all pages. |
 | `show fleet alarm history` (`ze-managed:show-fleet-alarm-history`) | tab (`ShapeTab`) | `limit name <name>`, `limit cursor <token>`, `first <1..512>` | Returns newest-first bounded pages (up to 512 events) of one authorized device's open and closed alarm episodes with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and snapshot-bound continuation cursor; refuses unauthorized or unknown devices uniformly. |
@@ -7275,7 +7284,7 @@ over MuxConn after auth, separate from the plugin 5-stage protocol.
 | `sample-report` | Client to hub | Compact JSON `SampleReport` (max 8 KiB, `schema-version: 1`, up to 16 registered finite readings) | `{}` |
 | `ping` | Either direction | `{}`, or `{"relay":{...}}` from a client | `{}` |
 | `relay-command` | Hub to client | `RelayCommandRequest`: identifier, kind, class, hub user, command line and time left | The records of the command, or the text of its failure or refusal, as an answer of several lines. A client serves the kind `run`. No hub sends it yet |
-| `relay-cancel` | Hub to client | `{"id":<N>}` | No side sends or serves it yet |
+| `relay-cancel` | Hub to client | `{"id":<N>}` | `ok`, also for a command that already ended. No hub sends it yet |
 | `relay-event` | Client to hub | `RelayEvent`: a piece of the output of a monitor, or its end | No side sends or serves it yet |
 
 Version hash is truncated SHA-256 (16 hex characters) of config bytes. The `relay`
