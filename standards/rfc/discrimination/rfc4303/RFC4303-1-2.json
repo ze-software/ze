@@ -27,10 +27,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_esp_null_vpp_test.go::TestRFC4303VPPIntegrityOnlyESPIsInstalled",
     "unit-sha": "1fa33d60817e9db8",
     "claim-sha": "8aec66e90ba78196",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/vpp.go::vppCryptoAlg",
-    "producer-sha": "f22d6a8ab817910d",
-    "break": "body of vppCryptoAlg replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "77a5eeaffbf62475",
+    "break": "line 1113: \"ipsec_types.IPSEC_API_CRYPTO_ALG_NONE\" -\u003e \"ipsec_types.IPSEC_API_CRYPTO_ALG_AES_CBC_128\""
   },
   {
     "rid": "RFC4303-1-2",

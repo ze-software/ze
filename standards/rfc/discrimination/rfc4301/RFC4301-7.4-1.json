@@ -38,10 +38,10 @@
     "unit": "internal/component/ike/dataplane/rfc4301_discard_vpp_test.go::TestVPPSPDActionCarriesEveryDisposition",
     "unit-sha": "c25376b2537d2fee",
     "claim-sha": "7e64b11380eb06a8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/ike/dataplane/vpp_policy.go::vppSPDAction",
-    "producer-sha": "bb7810089c2f39bd",
-    "break": "body of vppSPDAction replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "1fcc45196ea6936b",
+    "break": "line 2029: \"ipsec_types.IPSEC_API_SPD_ACTION_DISCARD\" -\u003e \"ipsec_types.IPSEC_API_SPD_ACTION_BYPASS\""
   },
   {
     "rid": "RFC4301-7.4-1",
