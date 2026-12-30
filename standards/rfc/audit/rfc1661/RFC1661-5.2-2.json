@@ -11,16 +11,16 @@
     "internal/component/l2tp/ppp/rfc1661_dns_options_test.go::TestRFC1877ConfigureAckEchoesAcceptable": "6c257cc99b005724",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckDoesNotReorderOptions": "501f5d6d19f891f7",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckEchoesOptionsVerbatim": "501f5d6d19f891f7",
-    "internal/component/l2tp/pppoeclient/client_owner_test.go::TestClientInitialAttachmentFollowsIPCP": "0238670a93760961",
-    "internal/component/l2tp/pppoeclient/connected_changes_test.go::TestConnectedChangesNewestWins": "0158f0794dd0ebf2",
+    "internal/component/l2tp/pppoeclient/rfc1661_client_owner_test.go::TestClientInitialAttachmentFollowsIPCP": "0238670a93760961",
+    "internal/component/l2tp/pppoeclient/rfc1661_connected_changes_test.go::TestConnectedChangesNewestWins": "0158f0794dd0ebf2",
     "internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go::TestRFC1661ClientAckRepeatsOptionsInReceivedOrder": "e239a6b2adc43663"
   },
   "units": {
     "internal/component/l2tp/ppp/rfc1661_dns_options_test.go::TestRFC1877ConfigureAckEchoesAcceptable": "ecc7a65ab70a63e3",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckDoesNotReorderOptions": "a665a70e308bc642",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661ConfigureAckEchoesOptionsVerbatim": "d94762f04091a218",
-    "internal/component/l2tp/pppoeclient/client_owner_test.go::TestClientInitialAttachmentFollowsIPCP": "7e27d012930d7216",
-    "internal/component/l2tp/pppoeclient/connected_changes_test.go::TestConnectedChangesNewestWins": "56f0446879f6abed",
+    "internal/component/l2tp/pppoeclient/rfc1661_client_owner_test.go::TestClientInitialAttachmentFollowsIPCP": "7e27d012930d7216",
+    "internal/component/l2tp/pppoeclient/rfc1661_connected_changes_test.go::TestConnectedChangesNewestWins": "56f0446879f6abed",
     "internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go::TestRFC1661ClientAckRepeatsOptionsInReceivedOrder": "6b2693ef6d2cb549"
   },
   "verdict": "enforced"

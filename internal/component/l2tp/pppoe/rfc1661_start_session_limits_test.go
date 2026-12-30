@@ -1,6 +1,6 @@
 // Design: docs/guide/pppoe.md -- LCP limits an operator configures reach the live PPP session
 // RFC: standards/rfc/short/rfc1661.md -- Section 4.6, Max-Terminate and Max-Failure
-// Related: lcp_timing_linux_test.go -- the Restart timer and Max-Configure over the same copy
+// Related: rfc1661_lcp_timing_linux_test.go -- the Restart timer and Max-Configure over the same copy
 // Related: current_core_fixture_test.go -- the wire the real PPP driver runs over
 
 package pppoe

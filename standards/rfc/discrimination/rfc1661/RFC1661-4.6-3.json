@@ -2,7 +2,7 @@
   {
     "rid": "RFC1661-4.6-3",
     "polarity": "positive",
-    "unit": "internal/component/iface/pppoe_client_lcp_timing_test.go::TestPPPoEClientLCPTimingFromConfig",
+    "unit": "internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go::TestPPPoEClientLCPTimingFromConfig",
     "unit-sha": "5a71f318ab67bf63",
     "claim-sha": "55a09f0b03056b6a",
     "route": "mutant",
@@ -13,7 +13,7 @@
   {
     "rid": "RFC1661-4.6-3",
     "polarity": "positive",
-    "unit": "internal/component/iface/pppoe_lcp_timing_integration_linux_test.go::TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd",
+    "unit": "internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go::TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd",
     "unit-sha": "ff40cc2ffa4b8d44",
     "claim-sha": "4de27deca831d2d4",
     "route": "mutant",
@@ -24,7 +24,7 @@
   {
     "rid": "RFC1661-4.6-3",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/lcp_config_test.go::TestL2TPParseLCPContainer",
+    "unit": "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer",
     "unit-sha": "95fee542af5f2b86",
     "claim-sha": "2f7633f7413a540c",
     "route": "mutant",
@@ -35,7 +35,7 @@
   {
     "rid": "RFC1661-4.6-3",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig",
+    "unit": "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig",
     "unit-sha": "7827fbb3a0a2d394",
     "claim-sha": "20fbb190a0347831",
     "route": "mutant",
@@ -90,7 +90,7 @@
   {
     "rid": "RFC1661-4.6-3",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer",
+    "unit": "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer",
     "unit-sha": "24ef9f7ef085624b",
     "claim-sha": "120ce229df689145",
     "route": "mutant",
@@ -101,7 +101,7 @@
   {
     "rid": "RFC1661-4.6-3",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/pppoe/lcp_timing_linux_test.go::TestPPPoEStartSessionCarriesLCPRestartConfig",
+    "unit": "internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go::TestPPPoEStartSessionCarriesLCPRestartConfig",
     "unit-sha": "d485ec9122bf13f9",
     "claim-sha": "353c6c0abd596f03",
     "route": "mutant",
@@ -112,7 +112,7 @@
   {
     "rid": "RFC1661-4.6-3",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/pppoeclient/lcp_restart_timer_test.go::TestLCPConfiguredBudget",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go::TestLCPConfiguredBudget",
     "unit-sha": "d5e54a53e0b5ae80",
     "claim-sha": "f72645a99072a657",
     "route": "mutant",

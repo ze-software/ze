@@ -553,7 +553,7 @@ On 2026-11-14, the configured-timing tests passed on `7.3.0-ze`:
 three-second Restart timer made both budget tests fail waiting for the second
 Configure-Request. Restoring the configured timer made all three tests pass.
 The peer was the scripted test access concentrator.
-<!-- source: internal/component/iface/pppoe_lcp_timing_integration_linux_test.go -- TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd, TestPPPoEClientLCPConfiguredRestartBudgetEndToEnd, TestPPPoEClientLCPConfiguredBudgetAllowsSuccess -->
+<!-- source: internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go -- TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd, TestPPPoEClientLCPConfiguredRestartBudgetEndToEnd, TestPPPoEClientLCPConfiguredBudgetAllowsSuccess -->
 <!-- source: internal/component/l2tp/pppoeclient/dialer.go -- Dialer.Dial -->
 
 Network-phase reentry uses a constructed connected owner with the existing
@@ -776,7 +776,7 @@ Configure-Request receipts, both initially and after a peer-triggered restart.
 They retain a two-second missing-request deadline and require exactly three
 requests before PADT. The answering-peer control must complete LCP,
 authentication and IPCP with a one-request budget.
-<!-- source: internal/component/iface/pppoe_lcp_timing_integration_linux_test.go -- checkConfiguredLCPBudget, TestPPPoEClientLCPConfiguredBudgetAllowsSuccess -->
+<!-- source: internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go -- checkConfiguredLCPBudget, TestPPPoEClientLCPConfiguredBudgetAllowsSuccess -->
 
 The configured IPv6CP timer test loads a 500 ms interval through registered
 startup and Dial, leaving IPCP unanswered. It requires unchanged request options

@@ -2,7 +2,7 @@
   {
     "rid": "RFC1661-4.6-2",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/lcp_config_test.go::TestL2TPParseLCPContainer",
+    "unit": "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer",
     "unit-sha": "95fee542af5f2b86",
     "claim-sha": "bced08ff5a769305",
     "route": "mutant",
@@ -13,7 +13,7 @@
   {
     "rid": "RFC1661-4.6-2",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig",
+    "unit": "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig",
     "unit-sha": "7827fbb3a0a2d394",
     "claim-sha": "ecde9f21b1bde4f0",
     "route": "mutant",
@@ -46,7 +46,7 @@
   {
     "rid": "RFC1661-4.6-2",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer",
+    "unit": "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer",
     "unit-sha": "24ef9f7ef085624b",
     "claim-sha": "47a7377c5462de9c",
     "route": "mutant",

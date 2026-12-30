@@ -35,7 +35,7 @@
   {
     "rid": "RFC1661-5.2-2",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/pppoeclient/client_owner_test.go::TestClientInitialAttachmentFollowsIPCP",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1661_client_owner_test.go::TestClientInitialAttachmentFollowsIPCP",
     "unit-sha": "3f82ae2582565cec",
     "claim-sha": "ec782c763a8ae6f9",
     "route": "mutant",
@@ -46,7 +46,7 @@
   {
     "rid": "RFC1661-5.2-2",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/pppoeclient/connected_changes_test.go::TestConnectedChangesNewestWins",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1661_connected_changes_test.go::TestConnectedChangesNewestWins",
     "unit-sha": "db908aaef7201c48",
     "claim-sha": "19282c5cdae375c3",
     "route": "mutant",

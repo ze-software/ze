@@ -7,16 +7,16 @@
   "note": "Section 4.6: \"There is one required restart counter for Terminate-Requests\", and \"Max-Terminate MUST be configurable\". Proven for the two servers at both ends: 'max-terminate 3' reaches the L2TP settings (startup and reload parsers) and the PPPoE server's settings, and the shared automaton sends exactly the configured two or four Terminate-Requests, one when the first is answered. The new L2TP tag closes that part of the earlier verdict. Two parts stay open. (1) The product: the PPPoE client also sends LCP Terminate-Requests (openedLCP.terminate, closeIdleLCP). It sends one, waits for no Terminate-Ack and has no max-terminate leaf, so its limit is a fixed one. Section 4.6 exempts no sender, and the summary's 'does not apply to it' quotes no RFC sentence. The row carries no annotation for this. (2) The proof: the copies of the settings into StartSession, one for L2TP and one for the PPPoE server, have no tagged test, so a constant there leaves every tag green. TestL2TPStartSessionCarriesLCPRestartConfig covers the L2TP one, untagged; no test covers the PPPoE one. To reach 'enforced': give the client the counter, the Restart timer on its Terminate-Request and the leaf, with tagged tests, and tag a test of each StartSession copy with a recorded break. Until the client has the counter, the row owes a partial annotation that names it.",
   "requirement_sha": "7776fff902cc3b78",
   "tests": {
-    "internal/component/l2tp/lcp_config_test.go::TestL2TPParseLCPContainer": "3a951ab905999caa",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "3a951ab905999caa",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate": "b8b9e139eaa3fbaa",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate#2": "b8b9e139eaa3fbaa",
-    "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer": "7d8cbb6d1ab6d8d7"
+    "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer": "7d8cbb6d1ab6d8d7"
   },
   "units": {
-    "internal/component/l2tp/lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
+    "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer": "d9545fa63ddc746b",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate": "45de7b5c47a69078",
     "internal/component/l2tp/ppp/rfc1661_configured_restart_test.go::TestConfiguredLCPMaxTerminate#2": "45de7b5c47a69078",
-    "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer": "0b98016d2ed3319d"
+    "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer": "0b98016d2ed3319d"
   },
   "verdict": "weak"
 }

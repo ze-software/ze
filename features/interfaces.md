@@ -26,7 +26,7 @@ notifications. The interface consumer reapplies changed MTU, local/peer addresse
 and the default route; consumer tests cover reapplication and failure handling.
 Target-kernel proof and wholesale interoperability proof remain outstanding.
 <!-- source: internal/component/l2tp/pppoeclient/connected_session.go -- restart -->
-<!-- source: internal/component/l2tp/pppoeclient/connected_changes_test.go -- TestConnectedChangesEveryCompletion, TestConnectedChangesNewestWins -->
+<!-- source: internal/component/l2tp/pppoeclient/rfc1661_connected_changes_test.go -- TestConnectedChangesEveryCompletion, TestConnectedChangesNewestWins -->
 <!-- source: internal/component/iface/pppoe_client.go -- runSession -->
 <!-- source: internal/component/iface/pppoe_changes_test.go -->
 

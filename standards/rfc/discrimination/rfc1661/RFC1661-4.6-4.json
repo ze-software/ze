@@ -2,7 +2,7 @@
   {
     "rid": "RFC1661-4.6-4",
     "polarity": "positive",
-    "unit": "internal/component/iface/pppoe_client_lcp_max_failure_test.go::TestPPPoEClientLCPMaxFailureFromConfig",
+    "unit": "internal/component/iface/rfc1661_pppoe_client_lcp_max_failure_test.go::TestPPPoEClientLCPMaxFailureFromConfig",
     "unit-sha": "15ed986eb7b45178",
     "claim-sha": "a12b0b8e7261e5e4",
     "route": "mutant",
@@ -13,7 +13,7 @@
   {
     "rid": "RFC1661-4.6-4",
     "polarity": "positive",
-    "unit": "internal/component/iface/pppoe_max_failure_integration_linux_test.go::TestPPPoEClientLCPConfiguredMaxFailureEndToEnd",
+    "unit": "internal/component/iface/rfc1661_pppoe_max_failure_integration_linux_test.go::TestPPPoEClientLCPConfiguredMaxFailureEndToEnd",
     "unit-sha": "6af136708eea0d04",
     "claim-sha": "13805700b6f970a1",
     "route": "mutant",
@@ -24,7 +24,7 @@
   {
     "rid": "RFC1661-4.6-4",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/lcp_config_test.go::TestL2TPParseLCPContainer",
+    "unit": "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPParseLCPContainer",
     "unit-sha": "95fee542af5f2b86",
     "claim-sha": "1aec7b85a602d7c6",
     "route": "mutant",
@@ -35,7 +35,7 @@
   {
     "rid": "RFC1661-4.6-4",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig",
+    "unit": "internal/component/l2tp/rfc1661_lcp_config_test.go::TestL2TPStartSessionCarriesLCPRestartConfig",
     "unit-sha": "7827fbb3a0a2d394",
     "claim-sha": "182a539cba1e9102",
     "route": "mutant",
@@ -68,7 +68,7 @@
   {
     "rid": "RFC1661-4.6-4",
     "polarity": "positive",
-    "unit": "internal/component/l2tp/pppoe/lcp_config_test.go::TestPPPoEParseLCPContainer",
+    "unit": "internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go::TestPPPoEParseLCPContainer",
     "unit-sha": "24ef9f7ef085624b",
     "claim-sha": "a8e43dfcc7a1d524",
     "route": "mutant",

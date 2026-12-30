@@ -1,7 +1,7 @@
 //go:build integration && linux
 
 // Design: docs/architecture/l2tp/cpe-1-pppoe-client.md -- caller retry ownership.
-// Related: client_owner_test.go -- each actual attempt releases lifecycle mu.
+// Related: rfc1661_client_owner_test.go -- each actual attempt releases lifecycle mu.
 
 package pppoeclient
 
