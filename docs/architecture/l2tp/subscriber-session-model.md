@@ -356,9 +356,16 @@ borrowed policy has no independent close operation.
 the shared registry (`request l2tp shaper rate` for kernel sessions,
 `request pppoe rate` for VPP sessions). `l2tp-shaper` checks `RateOwner` in
 `onSessionUp` and skips sessions whose declared owner differs from its own
-command, preventing VPP PPPoE sessions from hitting the Linux TC path.
+command, preventing VPP PPPoE sessions from hitting the Linux TC path. During a
+RADIUS CoA rate change, `authradius` `confirmCoA` reconstructs a
+`RateOwnerCommand` from non-empty `Session.RateOwner` (defaulting empty to
+`request l2tp shaper rate`) and runs `prepare`, `apply`, `commit`, and
+`rollback` against that declared owner, with `request pppoe rate` authorized in
+`authRadiusSends`.
 <!-- source: internal/component/l2tp/subscriber/session.go -- Session.RateOwner -->
 <!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- shaperPlugin.onSessionUp -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa_transaction.go -- confirmCoA, rateOwnerCommand -->
+<!-- source: internal/component/l2tp/plugins/authradius/register.go -- authRadiusSends -->
 
 ## Subscriber transmit limit
 

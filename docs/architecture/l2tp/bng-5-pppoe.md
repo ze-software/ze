@@ -795,7 +795,8 @@ calls when the captured VPP generation has exited, otherwise disabling all
 policer features before unbinding and deleting), removes owned routes, and only
 deletes the VPP session interface once every policer and route cleanup is
 confirmed. Runtime rate changes on VPP PPPoE sessions execute through
-`Subsystem.ExecuteRateTransaction` (`request pppoe rate`), while
+`Subsystem.ExecuteRateTransaction` (`request pppoe rate`), routed by
+`authradius` `confirmCoA` from `Session.RateOwner`, while
 `l2tp-shaper` skips sessions whose `RateOwner` names another command. Offline
 verification (`validateRateSupportGate`) refuses `l2tp shaper` under a
 non-kernel-TC PPPoE backend unless kernel L2TP services are co-configured.
@@ -806,6 +807,7 @@ reusing `endAdmission` and `waitAdmission` so VPP/kernel cleanup precedes PADT.
 <!-- source: internal/component/l2tp/pppoe/backend_gate.go -- validateRateSupportGate -->
 <!-- source: internal/component/l2tp/pppoe/cmd/clear.go -- handleClearSessionID, handleClearSessionUser, handleClearSessionAddress -->
 <!-- source: internal/component/l2tp/pppoe/cmd/rate.go -- handleRate -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa_transaction.go -- confirmCoA, rateOwnerCommand -->
 
 The VPP IPv6 carrier borrows that same PPP socket. Its sole reader intercepts
 direct IPv6 Router Solicitations and DHCPv6 client datagrams punted by patch

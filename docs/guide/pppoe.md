@@ -145,12 +145,16 @@ refuse `l2tp shaper` (`delete l2tp shaper`) because TBF/HTB queueing targets Lin
 co-configured L2TP server listeners keep `l2tp shaper` accepted for kernel L2TP tunnels.
 Sessions owned by PPPoE policers carry `rate-owner` `"request pppoe rate"` so the kernel
 `l2tp-shaper` plugin skips them rather than raising `doctor-l2tp-shaper-not-applied`.
-Dynamic CoA rate replacement via `authradius` remains pending until `confirmCoA`
-routes by `RateOwner`.
+Dynamic CoA rate replacement in `authradius` validates each session's declared
+`RateOwner` via `confirmCoA` and dispatches VPP PPPoE rate transactions to
+`request pppoe rate` (declared in `authRadiusSends`), keeping rate and CoS
+owners atomic before emitting `SessionRateChange`.
 <!-- source: internal/component/l2tp/pppoe/dataplane/vpp/factory.go -- openWithOps -->
 <!-- source: internal/component/l2tp/pppoe/subsystem.go -- onSessionIPAssigned, installLocalRate -->
 <!-- source: internal/component/l2tp/pppoe/backend_gate.go -- validateRateSupportGate -->
 <!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp -->
+<!-- source: internal/component/l2tp/plugins/authradius/coa_transaction.go -- confirmCoA, rateOwnerCommand -->
+<!-- source: internal/component/l2tp/plugins/authradius/register.go -- authRadiusSends -->
 
 With `firewall { backend vpp; }`, PPP negotiation completes as usual, while
 subscriber data traffic starts only after the firewall backend binds ACLs to the

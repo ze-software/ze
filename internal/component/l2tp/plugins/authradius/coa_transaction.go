@@ -32,6 +32,24 @@ type coaOwner struct {
 	token   string
 }
 
+const defaultCoARateCommand = "request l2tp shaper rate"
+
+// rateOwnerCommand reconstructs and validates the session's declared operational
+// rate-owner command, defaulting an empty legacy snapshot field to the L2TP shaper.
+func rateOwnerCommand(sub *subscriber.Session) (string, error) {
+	if sub == nil {
+		return defaultCoARateCommand, nil
+	}
+	if sub.RateOwner == "" {
+		return defaultCoARateCommand, nil
+	}
+	cmd, err := subscriber.NewRateOwnerCommand(sub.RateOwner)
+	if err != nil {
+		return "", err
+	}
+	return cmd.Command(), nil
+}
+
 // confirmCoA waits for the rate and CoS owners' synchronous backend results.
 // It uses the existing command dispatcher, whose DirectBridge and RPC routes
 // both authorize the calling plugin and preserve the source peer. No pointer or
@@ -66,7 +84,7 @@ func (cl *coaListener) confirmCoA(sub *subscriber.Session, change *coaChange, pe
 	rollback := func(cause error) error {
 		errs := []error{cause}
 		// The owner set is bounded by the two authorization controls above.
-		for i := len(owners) - 1; i >= 0; i-- { //nolint:modernize // the producer-sha of three RFC 5176 discrimination records covers confirmCoA's code; rewriting this loop stales them
+		for i := len(owners) - 1; i >= 0; i-- { //nolint:modernize // the producer-sha of two RFC 5176 discrimination records covers confirmCoA's code; rewriting this loop stales them
 			_, err := cl.callCoAOwner(owners[i].command, coaOwnerRequest{Operation: "rollback", Token: owners[i].token}, peer)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("restore authorization owner %q: %w", owners[i].command, err))
@@ -75,7 +93,11 @@ func (cl *coaListener) confirmCoA(sub *subscriber.Session, change *coaChange, pe
 		return errors.Join(errs...)
 	}
 	if change.hasRate {
-		if err := prepare("request l2tp shaper rate", coaOwnerRequest{
+		rateCmd, err := rateOwnerCommand(sub)
+		if err != nil {
+			return rollback(err)
+		}
+		if err := prepare(rateCmd, coaOwnerRequest{
 			SubscriberID: sub.ID,
 			TunnelID:     sub.TunnelID, SessionID: sub.SessionID, Interface: sub.PppInterface,
 			DownloadRate: change.download, UploadRate: change.upload,

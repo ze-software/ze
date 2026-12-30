@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/l2tp/subscriber"
-	subevents "github.com/ze-software/ze/internal/component/l2tp/subscriber/events"
 )
 
 const (
@@ -362,13 +361,6 @@ func (s *Subsystem) commitRateLocked(request pppoeRateRequest, peer netip.Addr) 
 		regSess.DownloadRate = tx.rates.Download()
 		regSess.UploadRate = tx.rates.Upload()
 		subscriber.DefaultRegistry.Add(&regSess)
-	}
-	if s.bus != nil {
-		_, _ = subevents.SessionRateChange.Emit(s.bus, &subevents.SessionRateChangePayload{
-			SessionID:    tx.request.SubscriberID,
-			DownloadRate: tx.rates.Download(),
-			UploadRate:   tx.rates.Upload(),
-		})
 	}
 	s.rateLast, s.ratePending = &pppoeCommittedRate{tx}, nil
 	return map[string]string{pppoeRateTokenKey: tx.token}, nil

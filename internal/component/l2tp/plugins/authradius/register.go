@@ -68,6 +68,7 @@ const (
 func authRadiusSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: events.NamespaceCLI + ":request l2tp shaper rate"},
+		{Message: events.NamespaceCLI + ":request pppoe rate"},
 		{Message: events.NamespaceCLI + ":request class-of-service session"},
 		{Message: subevents.Namespace + ":" + subevents.SessionRateChangeEvent},
 		{Message: subevents.Namespace + ":" + subevents.SessionCoSChangeEvent},

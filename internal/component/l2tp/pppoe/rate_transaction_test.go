@@ -72,7 +72,7 @@ func tokenFromTxResult(t *testing.T, res any) string {
 }
 
 func TestExecuteRateTransactionLifecycle(t *testing.T) {
-	t.Run("prepare apply commit updates registry and emits event", func(t *testing.T) {
+	t.Run("prepare apply commit updates registry without premature event", func(t *testing.T) {
 		bus := newRecordBus()
 		ctrl := &rateMockController{t: t}
 		sub, id := seedLocalRateSession(t, bus, 51, 10, ctrl)
@@ -117,8 +117,8 @@ func TestExecuteRateTransactionLifecycle(t *testing.T) {
 		if regSess.DownloadRate != 20_000_000 || regSess.UploadRate != 5_000_000 {
 			t.Fatalf("registry rates = %d/%d, want 20000000/5000000", regSess.DownloadRate, regSess.UploadRate)
 		}
-		if rateEv == nil || rateEv.SessionID != id || rateEv.DownloadRate != 20_000_000 || rateEv.UploadRate != 5_000_000 {
-			t.Fatalf("unexpected SessionRateChange event: %+v", rateEv)
+		if rateEv != nil {
+			t.Fatalf("unexpected SessionRateChange event before CoA coordinator commit: %+v", rateEv)
 		}
 	})
 
