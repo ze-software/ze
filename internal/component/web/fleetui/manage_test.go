@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -460,13 +462,21 @@ func TestManageActionQuotesAtMostAnEcho(t *testing.T) {
 	assert.Contains(t, unknown.Message, echo)
 	assert.Less(t, len(unknown.Message), 200)
 
-	for key := range manageActions {
+	for _, key := range slices.Sorted(maps.Keys(manageActions)) {
+		if key == "rename-filter" {
+			_, err := manageActionAnswer(t.Context(), request, url.Values{
+				paramItem: {key + manageActionSep + long},
+				"name":    {long},
+			})
+			require.ErrorIs(t, err, ErrObjectUnknown)
+			assert.Contains(t, err.Error(), echo)
+			assert.NotContains(t, err.Error(), echo[:echoMax]+"x")
+			continue
+		}
 		known, err := manageActionAnswer(t.Context(), request, url.Values{paramItem: {key + manageActionSep + long}})
-		require.NoError(t, err)
-		assert.Contains(t, known.Detail, echo)
-		assert.NotContains(t, known.Detail, echo[:echoMax]+"x")
-
-		break
+		require.NoError(t, err, "action %s", key)
+		assert.Contains(t, known.Detail, echo, "action %s", key)
+		assert.NotContains(t, known.Detail, echo[:echoMax]+"x", "action %s", key)
 	}
 }
 
