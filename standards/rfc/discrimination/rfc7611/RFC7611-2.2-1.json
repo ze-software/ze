@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc7611_reactor_b_test.go::TestRFC7611AcceptOwnDiscardedForEveryNonRDFamilyInMPReach",
     "unit-sha": "dab40c1dc76d82e1",
     "claim-sha": "c9a2d11d195b6134",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_accept_own.go::discardNonVPNAcceptOwn",
     "producer-sha": "7baf24eac5bc9867",
-    "break": "body of discardNonVPNAcceptOwn replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 36: \"nonRD = true\" -\u003e \"nonRD = nonRD || family.SAFI(mp[2]) == family.SAFIUnicast\""
   },
   {
     "rid": "RFC7611-2.2-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc7611_reactor_b_test.go::TestRFC7611AcceptOwnDiscardedForEveryNonRDFamilyInMPReach",
     "unit-sha": "dab40c1dc76d82e1",
     "claim-sha": "a767404eef3d685e",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_accept_own.go::discardNonVPNAcceptOwn",
     "producer-sha": "7baf24eac5bc9867",
-    "break": "body of discardNonVPNAcceptOwn replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 33: \"family.SAFIVPN, \" -\u003e \"\""
   }
 ]
