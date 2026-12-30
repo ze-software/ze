@@ -95,6 +95,10 @@ func TestRSWithdrawalOwnershipBeforeSentProjection(t *testing.T) {
 // TestRSWithdrawalOwnershipSourceGeneration holds an old withdrawal in the
 // real worker, restarts its source, and then advertises the fresh generation.
 // The marker proves that the queued old withdrawal was consumed, not just late.
+//
+// VALIDATES: the old withdrawal is written before the fresh route, and never after
+// it. Were the source not to announce the prefix again, nothing else would take the
+// old route away from the client.
 func TestRSWithdrawalOwnershipSourceGeneration(t *testing.T) {
 	for _, rail := range []string{"cached", "pool-fallback"} {
 		t.Run(rail, func(t *testing.T) {
@@ -119,10 +123,10 @@ func TestRSWithdrawalOwnershipSourceGeneration(t *testing.T) {
 			f.send(t, rail, f.source, f.ctxID, ownershipRailBody(family.IPv4Unicast, false, syncOrderPrefixWire, 2))
 			gate.release()
 			f.marker(t, rail, 3)
-			f.assertHistory(t, []byte{1, 2}, 0)
+			f.assertOrder(t, 1, 0, 2)
 			f.send(t, rail, f.source, f.ctxID, syncOrderWithdrawBody)
 			f.marker(t, rail, 4)
-			f.assertHistory(t, []byte{1, 2}, 1)
+			f.assertOrder(t, 1, 0, 2, 0)
 		})
 	}
 }
@@ -596,6 +600,38 @@ func (f *ownershipRailFixture) assertHistory(t *testing.T, origins []byte, withd
 	// Retain the committed body-level parser as an independent wire check.
 	count := 0
 	// RFC 4271 Section 4.3.
+	for _, event := range parseWireUpdates(t, f.conn.written()) {
+		if event.withdraws {
+			count++
+		}
+	}
+	if count != withdrawals {
+		t.Errorf("body-level P withdrawals = %d, want %d", count, withdrawals)
+	}
+}
+
+// assertOrder checks every UPDATE for P that the recipient was sent, in the order of
+// the wire: the origin of an announcement, or 0 for a withdrawal.
+func (f *ownershipRailFixture) assertOrder(t *testing.T, want ...byte) {
+	t.Helper()
+	var got []byte
+	withdrawals := 0
+	for _, event := range ownershipRailRead(t, f.conn.written(), f.destination.sendCtx.Load()) {
+		if event.family != family.IPv4Unicast || event.key != string(syncOrderPrefixWire) {
+			continue
+		}
+		if event.withdraw {
+			got = append(got, 0)
+			withdrawals++
+		} else {
+			got = append(got, event.origin)
+		}
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("recipient P history = %v, want %v (0 is a withdrawal)", got, want)
+	}
+	// Retain the committed body-level parser as an independent wire check.
+	count := 0
 	for _, event := range parseWireUpdates(t, f.conn.written()) {
 		if event.withdraws {
 			count++
