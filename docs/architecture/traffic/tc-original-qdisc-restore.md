@@ -141,7 +141,7 @@ the device and the fix for what is left:
 | Ze's ingress policer | `tc filter del dev <device> ingress protocol all prio 200` |
 | both | both commands, with `; ` between them |
 <!-- source: internal/plugins/traffic/netlink/backend_linux.go -- writeOriginal -->
-<!-- source: internal/plugins/traffic/netlink/rename_linux.go -- stillShaped, stillPoliced -->
+<!-- source: internal/plugins/traffic/netlink/rename_linux.go -- stillShaped, stillPolicedSnapshot -->
 <!-- test: internal/plugins/traffic/netlink/ownership_linux_test.go TestFailedReleaseNamesWhatIsLeft -->
 
 A backend that `Close` closed refuses each later `Apply`, `RestoreOriginal`,
@@ -229,7 +229,7 @@ there. A release then finds nothing to delete, and goes on. One case is left: so
 adds a `matchall` of all protocols at priority 200 of that interface after that point and
 before the next `Apply` or release. Ze then takes that filter for its own. A filter of
 another kind or protocol stays, because Linux refuses the delete.
-<!-- source: internal/plugins/traffic/netlink/policer_linux.go -- refuseIngressFilter, recordPolicer, applyIngressPolicer, removeIngressPolicer -->
+<!-- source: internal/plugins/traffic/netlink/policer_linux.go -- refuseIngressFilter, recordPolicers, applyIngressPolicer, removeIngressPolicer -->
 <!-- source: internal/plugins/traffic/netlink/backend_linux.go -- ensureSnapshot -->
 <!-- test: internal/plugins/traffic/netlink/ownership_linux_test.go TestIngressFilterOfSomebodyElseStays, TestPolicerOfACrashedZeIsRemoved, TestEntryThatLosesItsUploadLimitLosesThePolicer -->
 

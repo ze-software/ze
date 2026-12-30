@@ -160,5 +160,5 @@ again with `phase` `"rollback"`, and the apply is refused
 <!-- source: internal/component/bgp/plugins/filter_community/community_filter.go -- communityFilterDecls, evaluateCommunityFilter -->
 <!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- newCommunityConfigTx, publishCommunityConfig, changedCommunityExports, egressFilter, egressFilterWithCommunities -->
 
-<!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyRelationTag, applyIngressFilter -->
+<!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyRelationTagInInstance, applyIngressFilter -->
 <!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholePropagationGuard -->

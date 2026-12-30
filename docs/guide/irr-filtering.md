@@ -380,7 +380,7 @@ Ze accepts a change of case.
 Confirm that the status is `ok`, the AS-SET is the one you expect, and the prefix counts are plausible. `| limit peer` takes the name or the address of a configured peer, or of a [listen-range member](#listen-ranges).
 
 `show bgp irr | status` and `| summary` count what the `| limit` selects. `total-asns` counts the AS numbers and `total-policies` the rows. `ok`, `pending`, `error` and `opted-out` count the rows in each state, beside their prefix totals. The operations apply in the order you type them. A `| get` typed before the view selects what it describes, so `show bgp irr | get prefixes | status` answers the status of the prefix rows (their `count`). The view replaces the command's answer, so what follows it works on that answer: `show bgp irr | status | get ok` answers the number of rows whose list is `ok`, and a `| limit` typed after the view is refused with the line that types it first (`show bgp irr | limit peer <peer> | status`).
-<!-- source: internal/component/bgp/plugins/filter_irr/command.go -- showIRRWithPipes, renderIRRView, genericIRRView -->
+<!-- source: internal/component/bgp/plugins/filter_irr/command.go -- showIRRWithPipes, renderIRRViewInInstance, genericIRRView -->
 <!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- renderIRRStatusInInstance -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChainWith, lateOperationRefusal -->
 

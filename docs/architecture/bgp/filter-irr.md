@@ -195,7 +195,7 @@ asks no server.
 An opted-out reference needs no list. A list that is stored and old answers `ready`,
 so an IRR server that is down keeps no peer waiting that has a list.
 
-The reason comes from `show irr`, which a worker of its own (`peerWaits.run`) asks
+The reason comes from `show irr`, which a worker of its own (`runWaitsCoordinator`) asks
 while a peer waits, at most once in 5 seconds (`fetchReportInterval`). The answer
 itself never waits for that command. When a list or a configuration was published,
 the same worker emits `bgp:peer-readiness-changed` with the waiting peers whose
@@ -214,8 +214,9 @@ peer at most the 10 seconds to the next question.
 A session that is up is never stopped for a missing list. A commit that adds the
 filter or names another set, and `clear irr`, leave it running, and its UPDATEs are
 rejected and held as below.
-<!-- source: internal/component/bgp/plugins/filter_irr/readiness.go -- answerPeerReady, readinessOf, readyUnder, explainWait, explainMissingInInstance -->
-<!-- source: internal/component/bgp/plugins/filter_irr/peer_waits.go -- peerWaits.record, peerWaits.forget, peerWaits.run, peerWaits.settle, peerWaits.announce -->
+<!-- source: internal/component/bgp/plugins/filter_irr/readiness.go -- answerPeerReady, readinessOfInInstance, readyUnder, explainWaitInInstance, explainMissingInInstance -->
+<!-- source: internal/component/bgp/plugins/filter_irr/peer_waits.go -- peerWaits.record, peerWaits.forget, peerWaits.settle, peerWaits.announce -->
+<!-- source: internal/component/bgp/plugins/filter_irr/instance.go -- runWaitsCoordinator -->
 <!-- source: internal/component/bgp/plugins/filter_irr/members.go -- askMemberInInstance, recordMemberInInstance, memberUnusedMax -->
 <!-- test: internal/component/bgp/plugins/filter_irr/readiness_test.go TestPeerReadyAnswers -->
 <!-- test: internal/component/bgp/plugins/filter_irr/peer_waits_test.go TestPeerReadyWithdrawnByCommit, TestPeerReadyForgetsReadyPeer, TestPeerReadyNoNoticeDuringRestore, TestPeerReadyNoticeAfterPeerLeft, TestPeerReadyNoticeAfterQuestionWithNoASNumber -->
@@ -406,7 +407,7 @@ They ignore case only when the name identifies one peer across all enrolled
 sessions and configured peer names. The pipe keeps the exact names it resolved
 when it selects the rows to show.
 <!-- source: internal/component/bgp/plugins/filter_irr/config.go -- parseIRRConfig -->
-<!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- sessionSelected, matchedRowsLocked, showIRRCheck -->
+<!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- sessionSelected, matchedRowsForLocked, showIRRCheck -->
 
 The evaluator finds the policy from the filter name, the `peer-name` and
 `peer-group` fields, and the AS number of the UPDATE. It declares those two

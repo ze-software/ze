@@ -1079,7 +1079,7 @@ are refused at validation and commit.
 <!-- source: internal/component/bgp/plugins/filter_community/community_filter.go -- communityFilterDecls, evaluateCommunityFilter -->
 <!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- egressFilter, egressFilterWithCommunities, newCommunityConfigTx, publishCommunityConfig, changedCommunityExports -->
 <!-- source: internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang -- community-filter-fields -->
-<!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyIngressFilter, applyRelationTag -->
+<!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyIngressFilter, applyRelationTagInInstance -->
 <!-- source: internal/component/bgp/plugins/filter_community/scrub.go -- scrubOwnGACommunities -->
 <!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholePropagationGuard -->
 

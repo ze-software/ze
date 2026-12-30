@@ -799,7 +799,7 @@ A commit refuses a key that Ze could never use, in a chain that an interface use
 A reload, `ze config validate` and a start of Ze refuse the same faults as a commit, with the same message. So Ze does not start with a saved configuration that has one: correct the file with the command in the message, then start Ze again. `ze doctor config <file>` reports an interface with no usable key as `doctor-ospf-auth-no-usable-key`. It warns with `doctor-ospf-auth-key-chain` about a chain that no interface uses and that is not finished, and about an interface in mode `inherit` whose own chain is not read. Ze accepts both.
 
 A chain with a time between two `send-lifetime` windows at which no key signs is refused too, also when that time is over or no interface uses the chain. A chain whose keys all start later is valid: OSPF waits on the interfaces that use it.
-<!-- source: internal/plugins/ospf/config_auth.go -- validateAuth, chainFault, refuseRolloverGap, authSources.resolve -->
+<!-- source: internal/plugins/ospf/config_auth.go -- validateAuth, chainFaultWithPath, refuseRolloverGap, authSources.resolve -->
 <!-- source: internal/plugins/ospf/config.go -- validateConfig -->
 <!-- source: internal/plugins/ospf/doctor.go -- authDiagnosticsWithPath, keyChainDiagnostics -->
 
@@ -816,7 +816,7 @@ A chain can hold a `simple` key and a cryptographic one, so an interface can mov
 
 This is a departure from RFC 2328 section 8.2, which says: "The AuType specified in the packet must match the AuType specified for the associated area." It has a cost. The password goes over the link in clear, so a person on the link can capture it. Until the `accept-lifetime` ends, that person can send OSPF packets that Ze accepts, form an adjacency and inject routes. Keep the time short, and delete the `simple` key when every neighbour signs with the digest. Meanwhile `ze doctor` reports `doctor-ospf-auth-password-accepted` with the time at which it ends.
 <!-- source: internal/plugins/ospf/auth_keystore.go -- resolvedKey.answers, authStore.verify -->
-<!-- source: internal/plugins/ospf/doctor.go -- passwordBesideDigestWarning -->
+<!-- source: internal/plugins/ospf/doctor.go -- passwordBesideDigestWarningWithPath -->
 
 ## OSPFv3 IPsec (RFC 4552)
 

@@ -36,7 +36,7 @@ extended 64-bit cryptographic sequence).
   adjacency and inject routes. `ze doctor` reports it as
   `doctor-ospf-auth-password-accepted`. FRR has one AuType for each interface.
   <!-- source: internal/plugins/ospf/auth_keystore.go -- resolvedKey.answers, authStore.verify -->
-  <!-- source: internal/plugins/ospf/doctor.go -- passwordBesideDigestWarning -->
+  <!-- source: internal/plugins/ospf/doctor.go -- passwordBesideDigestWarningWithPath -->
   <!-- test: internal/plugins/ospf/auth_send_window_test.go TestPasswordToDigestRollover -->
 - **Mode none is the operator's choice, and a contradiction is refused.** Mode
   none opts the interface out of the key chain of its area, because RFC 2328
@@ -100,7 +100,7 @@ extended 64-bit cryptographic sequence).
   chain whose keys are complete, also when the gap is over. The check compares
   each start with the latest stop before it, so a short key inside a longer one is
   no gap.
-  <!-- source: internal/plugins/ospf/config_auth.go -- validateAuth, chainFault, refusedInEveryChain, refuseRolloverGap -->
+  <!-- source: internal/plugins/ospf/config_auth.go -- validateAuth, chainFaultWithPath, refusedInEveryChain, refuseRolloverGap -->
 - **A reload to a digest does not wait for the boot count.** An engine that signed
   nothing with a digest asks for the count when the reload brings a cryptographic
   chain. The reload answers at once. An interface whose own authentication leaves
