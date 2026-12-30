@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/component/config/yang/validator.go::walkTree": "ed94019f07c1ec37"
+    "internal/component/config/yang/validator.go::walkTree": "a0c43a437f31d8d6"
   },
-  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.21.5 and walkTree at HEAD. The change moves list-entry walking into walkList; no when expression is evaluated and no when-dependency order or cycle check exists anywhere on the walk. Unimplemented stands. Earlier judgement follows. RFC 7950 Section 7.21.5 requires evaluating a referenced node's when expression first and forbids circular when dependencies. The compiled node representation can retain when argument strings, but the validator's walkTree consumes neither a when dependency ordering nor a when expression evaluator. The build-time compiler migration did not supply this behavior. The gap remains with spec-config-yang-when-unique-choice.",
+  "note": "Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.21.5 and internal/component/config/yang/validator.go::walkTree at HEAD. Commit f8b66d9f3b removed ValidateContainer and expanded the unknown-key skip comment in walkTree; no when expression evaluation, dependency ordering, or circular-dependency check exists in walkTree or anywhere else in the validator or compiler (model.Node.When is never consumed). No tests are tagged. The gap stays with plan/release/fixes/spec-config-yang-when-unique-choice.md. Unimplemented stands.",
   "requirement_sha": "2950be598bb87418",
   "verdict": "unimplemented"
 }

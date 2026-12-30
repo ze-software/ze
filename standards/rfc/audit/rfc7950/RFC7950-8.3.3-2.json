@@ -1,12 +1,12 @@
 {
   "code": {
-    "internal/component/cli/editor_commit.go::validateStagedTree": "7912ef6d1500911d",
-    "internal/component/cli/validator.go::sectionErrors": "5153a5623a4a7f54",
+    "internal/component/cli/editor_commit.go::validateStagedTree": "a94542c979eea03d",
+    "internal/component/cli/validator.go::sectionErrors": "d8fa84f241ca289c",
     "internal/component/config/validate_sections.go::ValidateCustomSections": "a80040babb1a8287",
     "internal/component/config/validate_sections.go::referenceFailures": "dfbc3e82acf54a30",
-    "internal/component/config/validate_sections.go::validateCustomSectionsSchema": "e03374ede9844fc9"
+    "internal/component/config/validate_sections.go::validateCustomSectionsSchema": "7380d61706eea36c"
   },
-  "note": "Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.3.3 and the changed producers at HEAD. ValidateCustomSections passes a nil left-out hook; validateCustomSectionsSchema walks container and top-level list sections through sectionData and, on a clean walk, checks external plugin projections; referenceFailures takes the snapshot and the left-out hook and still runs only require-instance checks. None of them, validateStagedTree or sectionErrors evaluates when, unique or choice exclusivity at the end of a commit. The gap stays with spec-config-yang-when-unique-choice. Unimplemented stands. Earlier judgement follows. Independent re-judgment against RFC 7950 Section 8.3.3 (\"If the datastore is \"running\" or \"startup\", these constraints MUST be enforced at the end of the <edit-config> or <copy-config> operation.\"). Re-read standards/rfc/full/rfc7950.txt Section 8.3.3, internal/component/cli/validator.go::sectionErrors, and internal/component/config/validate_sections.go::ValidateCustomSections and validateCustomSectionsSchema. Recent diffs in validator.go and validate_sections.go cover pruned activeConfig/candidateKeys addressing, coded GNMI/LG errors, and secret redaction only. None of LoadConfig, validateStagedTree, sectionErrors, or ValidateCustomSections evaluates YANG when, unique, or choice exclusivity constraints, while shipped modules declare unique. The gap under plan/release/fixes/spec-config-yang-when-unique-choice.md stands. All five guard keys retained. Verdict unchanged: unimplemented.",
+  "note": "Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.3.3 and all five cited producers at HEAD. validateStagedTree, ValidateCustomSections, and referenceFailures are unchanged in body; sectionErrors extracted LG diagnostic formatting into findingText (commit dc637b4cbf); validateCustomSectionsSchema added network to validatedSections and skips isInstanceBGPMandatoryPath mandatory errors so bgpMandatoryFailures owns them without duplicates (commits 211ef27576, 0e10f94624). None of LoadConfig, validateStagedTree, sectionErrors, ValidateCustomSections, validateCustomSectionsSchema, or referenceFailures evaluates when, unique, or choice exclusivity, while shipped modules (ze-iface-conf.yang, ze-bgp-conf.yang, ze-healthcheck-conf.yang) declare unique. No tests are tagged. The gap stays with plan/release/fixes/spec-config-yang-when-unique-choice.md. Unimplemented stands.",
   "requirement_sha": "9b94aa906a82e0f8",
   "verdict": "unimplemented"
 }
