@@ -5,10 +5,10 @@
     "unit": "internal/plugins/ldp/rfc5561_capability_test.go::TestRFC5561UnknownCapabilityWithUBitSetDrawsNoNotification",
     "unit-sha": "e4d8fefa9cf5a234",
     "claim-sha": "5647d92672cb8c05",
-    "route": "revert",
-    "producer": "internal/plugins/ldp/session.go::processMessages",
-    "producer-sha": "cc3148aab090bf67",
-    "break": "body of processMessages replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/wire.go::skipTLV",
+    "producer-sha": "d8388e975536c9a7",
+    "break": "line 202: \"if t.IgnoreIfUnknown {\" -\u003e \"if t.IgnoreIfUnknown \u0026\u0026 knownTLVType(t.Type) {\""
   },
   {
     "rid": "RFC5561-6-4",
@@ -16,9 +16,9 @@
     "unit": "internal/plugins/ldp/rfc5561_capability_test.go::TestRFC5561UnknownCapabilityWithUBitSetIsIgnored",
     "unit-sha": "71c766a9988965d5",
     "claim-sha": "7cd3270359c7f194",
-    "route": "revert",
-    "producer": "internal/plugins/ldp/wire.go::DecodeInit",
-    "producer-sha": "48c007e35bc0070e",
-    "break": "body of DecodeInit replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/wire.go::skipTLV",
+    "producer-sha": "d8388e975536c9a7",
+    "break": "line 202: \"if t.IgnoreIfUnknown {\" -\u003e \"if t.IgnoreIfUnknown \u0026\u0026 knownTLVType(t.Type) {\""
   }
 ]
