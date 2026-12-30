@@ -440,3 +440,31 @@ func TestTheMostUngatedTieBreakIsStable(t *testing.T) {
 		t.Errorf("mostUngatedRules = %s", tallyLine(first))
 	}
 }
+
+func TestParseHookRegistryResolvesPackageStringConsts(t *testing.T) {
+	sources := map[string]string{
+		"const.go": `package hookruntime
+const probeBashAction = "pretool-bash"
+`,
+		"runtime.go": `package hookruntime
+type hookCheck func()
+type hookAction struct { checks []hookCheck }
+var nativeHookActions = map[string]hookAction{
+	probeBashAction: {checks: []hookCheck{firstCheck}},
+}
+// ze point: alpha/section/first
+func firstCheck() {}
+`,
+	}
+	consts := packageStringConsts(sources)
+	parsed, err := parseHookFileWithConsts(sources["runtime.go"], "runtime.go", consts)
+	if err != nil {
+		t.Fatalf("parseHookFileWithConsts: %v", err)
+	}
+	if got := strings.Join(parsed.registry["pretool-bash"], ","); got != "firstCheck" {
+		t.Errorf("registry[pretool-bash] = %q, want firstCheck", got)
+	}
+	if _, err := parseHookFile(sources["runtime.go"], "runtime.go"); err == nil || !strings.Contains(err.Error(), "non-string action name") {
+		t.Errorf("parseHookFile without consts = %v, want non-string action name", err)
+	}
+}

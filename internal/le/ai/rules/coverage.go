@@ -142,6 +142,12 @@ type hookFile struct {
 // parseHookFile reads Go syntax, top-level functions, binding comments, and the
 // native action registry when this is the file that declares it.
 func parseHookFile(text, path string) (hookFile, error) {
+	return parseHookFileWithConsts(text, path, nil)
+}
+
+// parseHookFileWithConsts parses one hookruntime source file using consts to
+// resolve string-constant action keys in nativeHookActions.
+func parseHookFileWithConsts(text, path string, consts map[string]string) (hookFile, error) {
 	files := token.NewFileSet()
 	tree, err := parser.ParseFile(files, path, text, parser.ParseComments)
 	if err != nil {
@@ -177,8 +183,91 @@ func parseHookFile(text, path string) (hookFile, error) {
 			}
 		}
 	}
-	out.registry, err = parseHookRegistry(tree)
+	resolved := maps.Clone(consts)
+	if resolved == nil {
+		resolved = map[string]string{}
+	}
+	collectStringConsts(tree, resolved)
+	out.registry, err = parseHookRegistry(tree, resolved)
 	return out, err
+}
+
+func collectStringConsts(tree *ast.File, dst map[string]string) {
+	for _, declaration := range tree.Decls {
+		generic, ok := declaration.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		if generic.Tok != token.CONST {
+			continue
+		}
+		for _, raw := range generic.Specs {
+			spec, ok := raw.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for index, ident := range spec.Names {
+				if index >= len(spec.Values) {
+					continue
+				}
+				lit, ok := spec.Values[index].(*ast.BasicLit)
+				if !ok {
+					continue
+				}
+				if lit.Kind != token.STRING {
+					continue
+				}
+				val, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					continue
+				}
+				if val == "" {
+					continue
+				}
+				dst[ident.Name] = val
+			}
+		}
+	}
+}
+
+func packageStringConsts(sources map[string]string) map[string]string {
+	consts := map[string]string{}
+	fset := token.NewFileSet()
+	for _, name := range sortedKeys(sources) {
+		tree, err := parser.ParseFile(fset, name, sources[name], 0)
+		if err != nil {
+			continue
+		}
+		collectStringConsts(tree, consts)
+	}
+	return consts
+}
+
+func parseActionKey(expr ast.Expr, consts map[string]string) (string, error) {
+	if key, ok := expr.(*ast.BasicLit); ok {
+		if key.Kind != token.STRING {
+			return "", fmt.Errorf("%s contains a non-string action name", hookRegistry)
+		}
+		action, err := strconv.Unquote(key.Value)
+		if err != nil {
+			return "", fmt.Errorf("%s contains an invalid action name", hookRegistry)
+		}
+		if action == "" {
+			return "", fmt.Errorf("%s contains an invalid action name", hookRegistry)
+		}
+		return action, nil
+	}
+	if ident, ok := expr.(*ast.Ident); ok {
+		action, found := consts[ident.Name]
+		if !found {
+			return "", fmt.Errorf("%s contains a non-string action name", hookRegistry)
+		}
+		if action == "" {
+			return "", fmt.Errorf("%s contains an invalid action name", hookRegistry)
+		}
+		return action, nil
+	}
+	return "", fmt.Errorf("%s contains a non-string action name", hookRegistry)
 }
 
 func bindingComment(text, path string, line int, check string) (Binding, bool) {
@@ -201,7 +290,7 @@ func bindingComment(text, path string, line int, check string) (Binding, bool) {
 // never a shortened roster. A file that declares no registry answers an empty
 // map, which the caller tells from a parsed one by its length: a parsed
 // registry always names at least one action.
-func parseHookRegistry(tree *ast.File) (map[string][]string, error) {
+func parseHookRegistry(tree *ast.File, consts map[string]string) (map[string][]string, error) {
 	var literal *ast.CompositeLit
 	for _, declaration := range tree.Decls {
 		generic, ok := declaration.(*ast.GenDecl)
@@ -237,13 +326,9 @@ func parseHookRegistry(tree *ast.File) (map[string][]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s contains a non-keyed action", hookRegistry)
 		}
-		key, ok := entry.Key.(*ast.BasicLit)
-		if !ok || key.Kind != token.STRING {
-			return nil, fmt.Errorf("%s contains a non-string action name", hookRegistry)
-		}
-		action, err := strconv.Unquote(key.Value)
-		if err != nil || action == "" {
-			return nil, fmt.Errorf("%s contains an invalid action name", hookRegistry)
+		action, err := parseActionKey(entry.Key, consts)
+		if err != nil {
+			return nil, err
 		}
 		body, ok := entry.Value.(*ast.CompositeLit)
 		if !ok {
@@ -339,7 +424,6 @@ func nativeHookSources(root string) (map[string]string, []string) {
 	}
 
 	sources := map[string]string{}
-	parsed := map[string]hookFile{}
 	var problems []string
 	for _, entry := range entries {
 		name := entry.Name()
@@ -352,7 +436,11 @@ func nativeHookSources(root string) (map[string]string, []string) {
 			continue
 		}
 		sources[name] = string(body)
-		file, err := parseHookFile(string(body), name)
+	}
+	consts := packageStringConsts(sources)
+	parsed := map[string]hookFile{}
+	for _, name := range sortedKeys(sources) {
+		file, err := parseHookFileWithConsts(sources[name], name, consts)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s/%s: cannot be parsed: %v", hookRuntimeRel, name, err))
 			continue
@@ -470,8 +558,9 @@ func headSources(root, prefix string, names []string) (map[string]string, []stri
 func bindingsAtHead(sources map[string]string, changeSet []Binding) (map[string]map[string]bool, error) {
 	out := map[string]map[string]bool{}
 	bindings := slices.Clone(changeSet)
+	consts := packageStringConsts(sources)
 	for _, name := range sortedKeys(sources) {
-		file, err := parseHookFile(sources[name], name)
+		file, err := parseHookFileWithConsts(sources[name], name, consts)
 		if err != nil {
 			return nil, err
 		}
@@ -611,6 +700,7 @@ func hasContent(path string) bool {
 		return false
 	}
 	raw, err := os.ReadFile(path) // #nosec G304 -- a path a point declared and this walk confined to the checkout
+	// refuse-by-default: guards rationaleProblems -- an unreadable rationale file holds no verified content and fails the rationale check
 	if err != nil {
 		return false
 	}
@@ -668,8 +758,9 @@ func buildGateMap(sources map[string]string, changeSet []Binding, pointsDir, roo
 	}
 
 	var bindings []Binding
+	consts := packageStringConsts(sources)
 	for _, name := range sortedKeys(sources) {
-		file, err := parseHookFile(sources[name], name)
+		file, err := parseHookFileWithConsts(sources[name], name, consts)
 		if err != nil {
 			return gateMap{}, err
 		}

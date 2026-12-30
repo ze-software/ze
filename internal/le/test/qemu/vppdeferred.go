@@ -1478,7 +1478,7 @@ func patch0108ContainerScript(variant string) string {
 	tb.Str("awk 'BEGIN { for (a=10; a<23; a++) for (b=0; b<250; b++) printf \"addr replace 10.108.%d.%d/32 dev ").Str(vppDeferred0108HostIf).Str("\\n\", a, b }' > /tmp/seed_addrs.batch\n")
 	tb.Str("ip -batch /tmp/seed_addrs.batch\n")
 	tb.Str("for _i in $(seq 1 80); do\n")
-	tb.Str("  if vppctl -s ").Str(vppDeferred0108CLISock).Str(" show interface address loop0 | grep -Fq '10.108.22.249/32'; then\n")
+	tb.Str("  if vppctl -s ").Str(vppDeferred0108CLISock).Str(" show interface address loop0 ").Str("| grep -Fq '10.108.22.249/32'; then\n")
 	tb.Str("    break\n")
 	tb.Str("  fi\n")
 	tb.Str("  sleep 0.2\n")

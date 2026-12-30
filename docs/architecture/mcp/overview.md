@@ -512,9 +512,9 @@ already-bound listeners. `buildMCPService` runs only after
 `Dispatch` and `Commands` into `NewStreamable` first, then binds listeners and
 launches `serveMCP`. It prints `MCP server listening on <scheme>://<addr>/` to
 stderr only after listeners bind, so `ze_execute` and every derived tool are
-available on the first accepted `tools/list` request. Shutdown calls
+available on the first accepted `tools/list` request. Shutdown calls <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
 `http.Server.Shutdown`, and the caller must also call `Close` on the handler so
-the task-registry GC goroutine exits. <!-- doc-links: ignore (JSON-RPC method name, not a path) -->
+the task-registry GC goroutine exits.
 
 ## Auto-Generated Tools
 
