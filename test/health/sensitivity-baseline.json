@@ -2,5 +2,5 @@
   "assert-nothing": 104,
   "loop-only": 104,
   "tag-orphan": 0,
-  "unexplained-sleep": 260
+  "unexplained-sleep": 244
 }
