@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/config/rfc4659_vpnv6_label_test.go::TestRFC4659ConfiguredVPNv6RouteKeepsItsLabel",
     "unit-sha": "f431afd9dc71a253",
     "claim-sha": "7dc458d9047c38f8",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/config/peers.go::patchStaticRoutes",
     "producer-sha": "21b23a42631c082f",
-    "break": "body of patchStaticRoutes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 869: \"uint32(l)\" -\u003e \"uint32(l) + 1\""
   },
   {
     "rid": "RFC4659-3.2-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/config/rfc4659_vpnv6_label_test.go::TestRFC4659ConfiguredVPNv6RouteWithoutLabelRefused",
     "unit-sha": "88f40834ee01ae72",
     "claim-sha": "d8fdd5bd391dac28",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/config/peers.go::patchStaticRoutes",
     "producer-sha": "21b23a42631c082f",
-    "break": "body of patchStaticRoutes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 901: \"len(route.Labels) == 0\" -\u003e \"len(route.Labels) == 0 \u0026\u0026 false\""
   },
   {
     "rid": "RFC4659-3.2-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/plugins/cmd/update/rfc4659_vpnv6_label_test.go::TestRFC4659VPNv6AnnouncementCarriesItsLabel",
     "unit-sha": "0d2e3ba98de5b3bc",
     "claim-sha": "1e2cac04bcbb3fc7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/cmd/update/update_text_nlri.go::parseVPNNLRI",
     "producer-sha": "3ae70a1f4d4f4418",
-    "break": "body of parseVPNNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 409: \"uint64(l)\" -\u003e \"uint64(l)+1\""
   },
   {
     "rid": "RFC4659-3.2-1",
@@ -38,9 +38,9 @@
     "unit": "internal/component/bgp/plugins/cmd/update/rfc4659_vpnv6_label_test.go::TestRFC4659VPNv6AnnouncementWithoutLabelRefused",
     "unit-sha": "a70e06be2f5bcde4",
     "claim-sha": "0db9d2263902efe7",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/plugins/cmd/update/update_text_nlri.go::parseVPNNLRI",
     "producer-sha": "3ae70a1f4d4f4418",
-    "break": "body of parseVPNNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 403: \"return nil, 0, fmt.Errorf(\\\"%w: label required for %s\\\", route.ErrMissingLabel, fam)\" -\u003e \"bare, bareErr := wireNLRI(fam, append(append([]byte{byte(64 + prefix.Bits())}, accum.RD.Bytes()...), prefix.Addr().AsSlice()[:(prefix.Bits()+7)/8]...), 0, false); return bare, 0, bareErr\""
   }
 ]

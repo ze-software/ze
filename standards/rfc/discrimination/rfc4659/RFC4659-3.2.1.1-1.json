@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go::TestRFC4659ConfiguredIPv6TransportNextHopWire",
     "unit-sha": "28c0e24ccdb9ef66",
     "claim-sha": "2b90ef467a3004c4",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/message/update_build_vpn.go::buildMPReachVPN",
     "producer-sha": "2bac721b64b5e4f1",
-    "break": "body of buildMPReachVPN replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 246: \"4, nextHop\" -\u003e \"4, nextHop.Next()\""
   },
   {
     "rid": "RFC4659-3.2.1.1-1",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc4659_link_local_peering_test.go::TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair",
     "unit-sha": "97c5bccc87a73480",
     "claim-sha": "2805d4adac751e46",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_next_hop.go::egressNextHopWithheldWithSelf",
-    "producer-sha": "35d7a15943e81dba",
-    "break": "body of egressNextHopWithheldWithSelf replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer-sha": "b6f63d0205b7919c",
+    "break": "line 1434: \"!destOnLink(dest)\" -\u003e \"destOnLink(dest)\""
   }
 ]

@@ -48,10 +48,10 @@
     "unit": "internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go::TestRFC4659VPNv6UpdateAcceptedWhenNegotiated",
     "unit-sha": "ce249d1d344d633b",
     "claim-sha": "b8b9d171cda3415b",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::validateUpdateFamilies",
     "producer-sha": "182720c5a9566e8f",
-    "break": "body of validateUpdateFamilies replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 951: \"!neg.SupportsFamily(fam)\" -\u003e \"(!neg.SupportsFamily(fam) || safi == capability.SAFIVPN)\""
   },
   {
     "rid": "RFC4659-3.4-1",
@@ -59,10 +59,10 @@
     "unit": "internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go::TestRFC4659VPNv6UpdateRefusedWhenNotNegotiated",
     "unit-sha": "62e0295cb6e75a70",
     "claim-sha": "626bc95f344f8dea",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::validateUpdateFamilies",
     "producer-sha": "182720c5a9566e8f",
-    "break": "body of validateUpdateFamilies replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 951: \"!neg.SupportsFamily(fam)\" -\u003e \"!neg.SupportsFamily(fam) \u0026\u0026 safi != capability.SAFIVPN\""
   },
   {
     "rid": "RFC4659-3.4-1",
@@ -70,9 +70,9 @@
     "unit": "internal/component/bgp/reactor/session_negotiate_test.go::TestOpenAdvertisesVPNv6Capability",
     "unit-sha": "78d84b51fb9fbe5d",
     "claim-sha": "1974911124eafd41",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/config.go::parsePeerFromTree",
-    "producer-sha": "c636ff5424758858",
-    "break": "body of parsePeerFromTree replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/config.go::parseFamiliesFromTree",
+    "producer-sha": "d05aeb8c8ace3a1f",
+    "break": "line 1118: \"fam.SAFI\" -\u003e \"capability.SAFIUnicast\""
   }
 ]
