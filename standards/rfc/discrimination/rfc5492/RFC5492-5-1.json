@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedAddPathNotificationPreservesFamilyTuples",
     "unit-sha": "486bb9c6569eb250",
     "claim-sha": "54e8d99417d8479a",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::buildUnsupportedAddPathData",
     "producer-sha": "a1c486773dffff09",
-    "break": "body of buildUnsupportedAddPathData replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1141: \"families[count] = entry\" -\u003e \"families[count] = entry; families[count].Mode = capability.AddPathBoth - entry.Mode\""
   },
   {
     "rid": "RFC5492-5-1",
@@ -16,10 +16,10 @@
     "unit": "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedAddPathNotificationPreservesFamilyTuples",
     "unit-sha": "486bb9c6569eb250",
     "claim-sha": "f37c03ca28fae0ad",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::buildUnsupportedAddPathData",
-    "producer-sha": "a1c486773dffff09",
-    "break": "body of buildUnsupportedAddPathData replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_validation.go::validateAddPathFamilyModes",
+    "producer-sha": "260f1e58aa3fbc53",
+    "break": "line 1020: \"buildUnsupportedAddPathData(f, localCaps)\" -\u003e \"buildUnsupportedCapabilityDataCodes([]capability.Code{capability.CodeAddPath}, localCaps)\""
   },
   {
     "rid": "RFC5492-5-1",
@@ -27,10 +27,10 @@
     "unit": "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedCapabilityNotificationPreservesOpenTuples",
     "unit-sha": "11856a0afd2f320e",
     "claim-sha": "a70018d1a8cb4b9f",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::buildUnsupportedCapabilityDataCodes",
     "producer-sha": "918789ef3b3e4d78",
-    "break": "body of buildUnsupportedCapabilityDataCodes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "break": "line 1089: \"offset += cap.WriteTo(data, offset)\" -\u003e \"cap.WriteTo(data, offset); clear(data[offset+2:]); offset += cap.Len()\""
   },
   {
     "rid": "RFC5492-5-1",
@@ -38,10 +38,10 @@
     "unit": "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedCapabilityNotificationPreservesOpenTuples",
     "unit-sha": "11856a0afd2f320e",
     "claim-sha": "548a82dff5735d2e",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::buildUnsupportedCapabilityDataCodes",
-    "producer-sha": "918789ef3b3e4d78",
-    "break": "body of buildUnsupportedCapabilityDataCodes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_validation.go::validateCapabilityModes",
+    "producer-sha": "4e56fd254960edf1",
+    "break": "line 977: \"missing, localCaps\" -\u003e \"required, localCaps\""
   },
   {
     "rid": "RFC5492-5-1",
@@ -49,10 +49,10 @@
     "unit": "internal/component/bgp/reactor/rfc5492_reactor_b_test.go::TestRFC5492UnsupportedCapabilityDataListsTheCausingSet",
     "unit-sha": "43fe6069ea0ebe3f",
     "claim-sha": "f65c563a23826b0e",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::buildUnsupportedCapabilityDataCodes",
-    "producer-sha": "918789ef3b3e4d78",
-    "break": "body of buildUnsupportedCapabilityDataCodes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/negotiated.go::CheckRequiredCodes",
+    "producer-sha": "a6af4ae02d6a524f",
+    "break": "line 686: \"missing = append(missing, code)\" -\u003e \"missing = []Code{code}\""
   },
   {
     "rid": "RFC5492-5-1",
@@ -60,10 +60,10 @@
     "unit": "internal/component/bgp/reactor/rfc5492_reactor_b_test.go::TestRFC5492UnsupportedCapabilityDataListsTheCausingSet",
     "unit-sha": "43fe6069ea0ebe3f",
     "claim-sha": "01e369a9b2db90d7",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_validation.go::buildUnsupportedCapabilityDataCodes",
-    "producer-sha": "918789ef3b3e4d78",
-    "break": "body of buildUnsupportedCapabilityDataCodes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_validation.go::validateCapabilityModes",
+    "producer-sha": "4e56fd254960edf1",
+    "break": "line 977: \"missing, localCaps\" -\u003e \"required, localCaps\""
   },
   {
     "rid": "RFC5492-5-1",
@@ -71,10 +71,10 @@
     "unit": "internal/component/bgp/reactor/session_test.go::TestBuildUnsupportedCapabilityDataCodes",
     "unit-sha": "7fc95f357c785981",
     "claim-sha": "347f0d72b6180079",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::buildUnsupportedCapabilityDataCodes",
     "producer-sha": "918789ef3b3e4d78",
-    "break": "body of buildUnsupportedCapabilityDataCodes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1089: \"offset += cap.WriteTo(data, offset)\" -\u003e \"cap.WriteTo(data, offset); clear(data[offset+2:]); offset += cap.Len()\""
   },
   {
     "rid": "RFC5492-5-1",
@@ -82,10 +82,10 @@
     "unit": "internal/component/bgp/reactor/session_validate_test.go::TestBuildUnsupportedCapabilityDataCodes_Empty",
     "unit-sha": "a33f579f6022d83f",
     "claim-sha": "52f2e939a75d77df",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::buildUnsupportedCapabilityDataCodes",
     "producer-sha": "918789ef3b3e4d78",
-    "break": "body of buildUnsupportedCapabilityDataCodes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1082: \"return nil\" -\u003e \"if len(codes) == 0 \u0026\u0026 len(caps) \u003e 0 { return buildUnsupportedCapabilityDataCodes([]capability.Code{caps[0].Code()}, caps) }; return nil\""
   },
   {
     "rid": "RFC5492-5-1",
@@ -93,9 +93,9 @@
     "unit": "internal/component/bgp/reactor/session_validate_test.go::TestBuildUnsupportedCapabilityDataCodes_MultipleCodes",
     "unit-sha": "e140c19668da6e2e",
     "claim-sha": "03c1084079a9f3ce",
-    "route": "revert",
+    "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_validation.go::buildUnsupportedCapabilityDataCodes",
     "producer-sha": "918789ef3b3e4d78",
-    "break": "body of buildUnsupportedCapabilityDataCodes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "line 1089: \"offset += cap.WriteTo(data, offset)\" -\u003e \"cap.WriteTo(data, offset); data[offset+1] = byte(cap.Len()); offset += cap.Len()\""
   }
 ]

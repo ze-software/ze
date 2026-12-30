@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492CapabilitiesSpreadOverSeveralParameters",
     "unit-sha": "aae2c86770f21b04",
     "claim-sha": "7bcc19a6d1fa9233",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_handlers.go::handleOpen",
-    "producer-sha": "45b04fd61eb6c854",
-    "break": "body of handleOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/optional_params.go::ParseFromOptionalParams",
+    "producer-sha": "acca6d4466780cf0",
+    "break": "line 196: \"caps = append(caps, parsed...)\" -\u003e \"if caps == nil { caps = parsed }\""
   },
   {
     "rid": "RFC5492-4-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492EveryCapabilitiesParameterReadBeforeRefusing",
     "unit-sha": "428ced1d54caaa93",
     "claim-sha": "0052778dc5a688ca",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_handlers.go::handleOpen",
-    "producer-sha": "45b04fd61eb6c854",
-    "break": "body of handleOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/optional_params.go::ParseFromOptionalParams",
+    "producer-sha": "acca6d4466780cf0",
+    "break": "line 196: \"caps = append(caps, parsed...)\" -\u003e \"if caps == nil { caps = parsed }\""
   }
 ]

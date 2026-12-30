@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/reactor/session_handlers_test.go::TestOpenIgnoresUnknownCapability",
     "unit-sha": "43945298a8c1e9bf",
     "claim-sha": "d9e4da576121e676",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_handlers.go::handleOpen",
-    "producer-sha": "45b04fd61eb6c854",
-    "break": "body of handleOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_handlers.go::validateOpenLocked",
+    "producer-sha": "c18f3b8e6fbdbb2f",
+    "break": "line 268: \"if len(requiredFamilies) \u003e 0 \u0026\u0026 neg != nil {\" -\u003e \"for _, c := range peerCaps { if _, unknown := c.(*capability.Unknown); unknown { _ = s.writeMessageWithin(conn, \u0026message.Notification{ErrorCode: message.NotifyOpenMessage, ErrorSubcode: message.NotifyOpenUnsupportedCapability}, s.controlWriteDeadline()) } }; if len(requiredFamilies) \u003e 0 \u0026\u0026 neg != nil {\""
   }
 ]

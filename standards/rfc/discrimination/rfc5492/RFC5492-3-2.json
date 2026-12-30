@@ -5,10 +5,10 @@
     "unit": "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492UnrecognizedCapabilitiesIgnoredAtTheSession",
     "unit-sha": "fe0cf749a8b8976c",
     "claim-sha": "14dce7fba7e60ef2",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_handlers.go::handleOpen",
-    "producer-sha": "45b04fd61eb6c854",
-    "break": "body of handleOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/capability.go::parseCapability",
+    "producer-sha": "4a766c5bcced3ecc",
+    "break": "line 262: \"return \u0026Unknown{code: code, Data: append([]byte{}, data...)}, nil\" -\u003e \"return nil, fmt.Errorf(\\\"%w for %s\\\", ErrInvalidLength, code)\""
   },
   {
     "rid": "RFC5492-3-2",
@@ -16,9 +16,9 @@
     "unit": "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492UnrecognizedCapabilityNeverReadAsKnown",
     "unit-sha": "30b821076f26d7dd",
     "claim-sha": "0ed4b780c5c86d96",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_handlers.go::handleOpen",
-    "producer-sha": "45b04fd61eb6c854",
-    "break": "body of handleOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/capability.go::parseCapability",
+    "producer-sha": "4a766c5bcced3ecc",
+    "break": "line 262: \"return \u0026Unknown{code: code, Data: append([]byte{}, data...)}, nil\" -\u003e \"if len(data) == 4 { return parseMultiprotocol(data) }; return \u0026Unknown{code: code, Data: append([]byte{}, data...)}, nil\""
   }
 ]

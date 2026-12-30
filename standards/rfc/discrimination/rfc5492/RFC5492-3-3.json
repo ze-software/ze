@@ -5,9 +5,9 @@
     "unit": "internal/component/bgp/reactor/session_handlers_test.go::TestOpenIgnoresUnknownCapability",
     "unit-sha": "43945298a8c1e9bf",
     "claim-sha": "6d34bf520e38d753",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/session_handlers.go::handleOpen",
-    "producer-sha": "45b04fd61eb6c854",
-    "break": "body of handleOpen replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/core/bgp/capability/capability.go::parseCapability",
+    "producer-sha": "4a766c5bcced3ecc",
+    "break": "line 262: \"return \u0026Unknown{code: code, Data: append([]byte{}, data...)}, nil\" -\u003e \"return nil, fmt.Errorf(\\\"%w for %s\\\", ErrInvalidLength, code)\""
   }
 ]
