@@ -1,13 +1,13 @@
 {
   "code": {
-    "internal/component/bgp/plugins/cmd/update/update_text_evpn.go::parseEVPNSection": "7f98c518db6a5ea0",
+    "internal/component/bgp/plugins/cmd/update/update_text_evpn.go::parseEVPNSection": "6f802c99ddf54051",
     "internal/component/bgp/plugins/nlri/evpn/encode.go::l2vpnRouteToEVPNParams": "517c4e0718f36232",
     "internal/component/bgp/plugins/nlri/evpn/encode.go::parseL2VPNArgs": "f1dda2246985a87d",
     "internal/component/bgp/plugins/nlri/evpn/overlay_index.go::checkOverlayIndex": "8a27bf811f7a630f",
     "internal/component/bgp/plugins/nlri/evpn/overlay_index.go::parseOverlayIndex": "3dd9c1c035b8e2b0",
     "internal/component/bgp/plugins/nlri/evpn/plugin.go::buildEVPNFromParams": "b46461e1e0ac382a"
   },
-  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9136 Section 3.1: \"The GW IP field MUST be all bytes zero if it is not used as an Overlay Index.\" Same producer change as RFC9136-3.1-4: 34a0d0d3b2 only extracted parseL2VPNArgs's route-type switch into routeTypeName; GW IP handling and checkOverlayIndex are unchanged. Tagged carriers byte-identical: GW 00000000 pinned under none and esi, gateway 10.1.2.1 refused under esi, none and no keyword. Verdict remains enforced; producer guard keys retained.",
+  "note": "Independent re-judgment against committed HEAD for RFC 9136 Section 3.1: \"The GW IP field MUST be all bytes zero if it is not used as an Overlay Index.\" Commit 19522b471a changed parseEVPNSection only to forward accum.PathID and accum.HasPathID to encodeViaRegistry; gateway and overlay-index handling in parseEVPNSection, l2vpnRouteToEVPNParams, parseL2VPNArgs, buildEVPNFromParams, and checkOverlayIndex is unchanged. TestRFC9136OverlayIndexESINonZeroOnlyAsIndex pins all-zero GW IP bytes (00000000) when overlay-index is none, esi, or omitted, and TestRFC9136OverlayIndexESIRefusedOtherwise isolates and refuses non-zero gateway under esi, none, and omitted overlay-index.",
   "requirement_sha": "dd41e469cf996809",
   "tests": {
     "internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go::TestRFC9136OverlayIndexESINonZeroOnlyAsIndex": "fd68ba22a7176146",

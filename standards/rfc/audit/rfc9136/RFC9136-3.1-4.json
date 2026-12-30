@@ -1,13 +1,13 @@
 {
   "code": {
-    "internal/component/bgp/plugins/cmd/update/update_text_evpn.go::parseEVPNSection": "7f98c518db6a5ea0",
+    "internal/component/bgp/plugins/cmd/update/update_text_evpn.go::parseEVPNSection": "6f802c99ddf54051",
     "internal/component/bgp/plugins/nlri/evpn/encode.go::l2vpnRouteToEVPNParams": "517c4e0718f36232",
     "internal/component/bgp/plugins/nlri/evpn/encode.go::parseL2VPNArgs": "f1dda2246985a87d",
     "internal/component/bgp/plugins/nlri/evpn/overlay_index.go::checkOverlayIndex": "8a27bf811f7a630f",
     "internal/component/bgp/plugins/nlri/evpn/overlay_index.go::parseOverlayIndex": "3dd9c1c035b8e2b0",
     "internal/component/bgp/plugins/nlri/evpn/plugin.go::buildEVPNFromParams": "b46461e1e0ac382a"
   },
-  "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9136 Section 3.1: \"The Ethernet Segment Identifier MUST be a non-zero 10-octet identifier if the ESI is used as an Overlay Index ... It MUST be all bytes zero otherwise.\" Stale only because 34a0d0d3b2 extracted the route-type switch of encode.go::parseL2VPNArgs into routeTypeName (same spellings, same error); the overlay-index parsing, checkOverlayIndex (the only gate before newEVPNType5), l2vpnRouteToEVPNParams, parseEVPNSection and buildEVPNFromParams are unchanged. Tagged carriers byte-identical: TestRFC9136OverlayIndexESINonZeroOnlyAsIndex and TestRFC9136OverlayIndexESIRefusedOtherwise still pin both clauses. Verdict remains enforced; producer guard keys retained.",
+  "note": "Independent re-judgment against committed HEAD for RFC 9136 Section 3.1: \"The Ethernet Segment Identifier MUST be a non-zero 10-octet identifier if the ESI is used as an Overlay Index (see the definition of \\\"Overlay Index\\\" in Section 3.2). It MUST be all bytes zero otherwise.\" Commit 19522b471a changed parseEVPNSection only to thread accum.PathID and accum.HasPathID into encodeViaRegistry for RFC 7911; kwESI, kwGateway, and kwOverlayIndex parsing and forwarding into buildEVPNFromParams and checkOverlayIndex are unchanged. All 4 positive cases in TestRFC9136OverlayIndexESINonZeroOnlyAsIndex pin exact 10-octet non-zero ESI for overlay-index esi and all-zero ESI otherwise, and all 4 negative cases in TestRFC9136OverlayIndexESIRefusedOtherwise isolate and refuse mismatches.",
   "requirement_sha": "3cf966565b9fd6a4",
   "tests": {
     "internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go::TestRFC9136OverlayIndexESINonZeroOnlyAsIndex": "fd68ba22a7176146",
