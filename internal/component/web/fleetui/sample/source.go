@@ -84,6 +84,9 @@ type estate struct {
 	// started reports that the timer goroutine was started.
 	started bool
 	closed  bool
+	// busyVersionDone records whether version=1.3.9 already returned its one
+	// sample busy answer for AC-26.
+	busyVersionDone bool
 }
 
 // Source is the sample data source as New answers it: the parts the fleet pages
@@ -333,6 +336,18 @@ func (source *estate) DeviceSeries(
 func (source *estate) SetSeries(
 	_ context.Context, set fleetui.DeviceSet, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int,
 ) (fleetui.Series, error) {
+	if set.Version == sampleBusyVersion && len(set.Labels) == 0 && len(set.LabelsAbsent) == 0 {
+		source.mu.Lock()
+		already := source.busyVersionDone
+		if !already {
+			source.busyVersionDone = true
+		}
+		source.mu.Unlock()
+		if !already {
+			return fleetui.Series{}, sampleHistoryBusyError()
+		}
+	}
+
 	return setSeries(source.snapshot(), set, metric, span, maxPoints)
 }
 

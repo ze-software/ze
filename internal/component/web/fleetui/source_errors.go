@@ -52,6 +52,18 @@ var (
 	ErrHistoryBusy = errors.New("the hub is busy with other history queries")
 )
 
+// HistoryBusyRetryError wraps ErrHistoryBusy with a caller-specific retry
+// delay in seconds, such as the sample source's shorter browser-test wait.
+type HistoryBusyRetryError struct {
+	Seconds int
+}
+
+// Error answers the canonical busy-history error message.
+func (e HistoryBusyRetryError) Error() string { return ErrHistoryBusy.Error() }
+
+// Unwrap exposes ErrHistoryBusy to errors.Is.
+func (e HistoryBusyRetryError) Unwrap() error { return ErrHistoryBusy }
+
 // Failure is the state a page shows for an answer a source could not give.
 // The zero value is not a failure.
 type Failure uint8

@@ -26,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/component/web/fleetui"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/fleet"
 )
 
 // The shape of the generated history.
@@ -57,6 +58,11 @@ const (
 	loneGapFrom      = 6 * time.Hour
 	loneGapTo        = 4*time.Hour + 30*time.Minute
 	loneSampleAt     = 5*time.Hour + 15*time.Minute
+
+	// sampleBusyVersion is the version node whose first set query answers busy
+	// once with a shorter 3-second wait so AC-26 can be seen and browser-tested.
+	sampleBusyVersion      = "1.3.9"
+	sampleBusyRetrySeconds = 3
 )
 
 // historyIntervals holds the sample intervals a series is answered at, the
@@ -387,6 +393,15 @@ func seriesRefused(metric fleetui.Metric, scope string) error {
 	return opererr.New(problem,
 		"That metric is not one this kind of chart can draw, so there is no series to answer.",
 		"open /fleet/")
+}
+
+func sampleHistoryBusyError() error {
+	return opererr.Wrap(
+		fleetui.HistoryBusyRetryError{Seconds: sampleBusyRetrySeconds},
+		fleet.SampleHistoryBusyProblem,
+		"The hub already runs two set history queries at once.",
+		"wait 3 seconds; the chart asks again by itself",
+	)
 }
 
 // clampChartBudget bounds the bucket budget requested from the sample source.

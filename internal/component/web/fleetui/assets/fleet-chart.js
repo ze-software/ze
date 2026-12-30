@@ -8,22 +8,30 @@
  *     "unit": "%",                        "%", "bit/s", "B" or a count's word: figures are
  *                                         written in its short form (Mb/s, GiB, 42%)
  *     "timestamps": [1763500000, ...],    Unix seconds, ascending, one per period
+ *     "ends": [1763500300, ...],          optional Unix seconds, end of each period
  *     "series": [
  *       {
  *         "name": "CPU",                  equal to a legend item's data-chart-series
  *         "average": [12.5, null, 14.1],  one value per timestamp
- *         "maximum": [30.0, null, 31.2]   optional, one value per timestamp
+ *         "maximum": [30.0, null, 31.2],  optional, one value per timestamp
+ *         "whole": [2, 3, 2],             optional, whole-period device count per bucket
+ *         "part": [1, 0, 0],              optional, partial-period device count per bucket
+ *         "missing": [0, 0, 1]            optional, missing device count per bucket
  *       }
  *     ],
  *     "empty": false,                     true when the history holds no sample
  *     "message": "No samples have been reported yet",
  *     "expected": "The first is expected at 14:05",
- *     "refresh": 60                       seconds until the data is asked again; 0 or absent: never
+ *     "refresh": 60,                      seconds until the data is asked again; 0 or absent: never
+ *     "retry": 10                         optional seconds before re-asking a busy hub
  *   }
  *
  * A null value is a period with no sample. It is drawn as a gap: the line is
  * never joined across it. A series the legend does not name is not drawn, and
- * at most four are.
+ * at most four are. Partial periods (where a set device missed part or all of
+ * the period) are marked with a thin --text-secondary band at the foot of the
+ * plot and an extra legend entry. The page queues chart requests sequentially
+ * so at most one chart request runs at a time across the page.
  *
  * Colours are read from the chart variables when a chart is drawn, so the
  * shell script redraws every chart by dispatching the document event
@@ -41,9 +49,13 @@
   // card keeps its held data and refresh timer without re-fetching.
   // loadsByURL records fetches per address so a replaced element that asks
   // again reveals itself as data-chart-loads > 1.
+  // requestQueue/inFlight/maxParallel serialize chart HTTP requests page-wide.
   var charts = new Map();
   var byURL = new Map();
   var loadsByURL = new Map();
+  var requestQueue = [];
+  var inFlight = 0;
+  var maxParallel = 0;
 
   function cssValue(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -196,6 +208,91 @@
     return gaps;
   }
 
+  function partialPeriodIndices(drawn, length) {
+    var indices = [];
+    for (var i = 0; i < length; i++) {
+      var hasSample = false;
+      var isPartial = false;
+      for (var s = 0; s < drawn.length; s++) {
+        var line = drawn[s];
+        if (!line.whole || !line.part || !line.missing) continue;
+        var whole = line.whole[i] || 0;
+        var part = line.part[i] || 0;
+        var missing = line.missing[i] || 0;
+        if (whole + part > 0) hasSample = true;
+        if (part > 0 || missing > 0) isPartial = true;
+      }
+      if (hasSample && isPartial) indices.push(i);
+    }
+    return indices;
+  }
+
+  function isTotalChart(root) {
+    return root.hasAttribute('data-chart-total') && root.getAttribute('data-chart-total') !== 'false';
+  }
+
+  function updatePartialLegend(root, hasPartial) {
+    var legend = root.querySelector('.fleet-chart-legend');
+    if (!legend) return;
+    var existing = legend.querySelector('[data-chart-partial-legend]');
+    if (!hasPartial) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (!existing) {
+      existing = document.createElement('li');
+      existing.className = 'fleet-chart-legend-item fleet-chart-legend-item--partial';
+      existing.setAttribute('data-chart-partial-legend', 'true');
+
+      var swatch = document.createElement('span');
+      swatch.className = 'fleet-chart-swatch fleet-chart-swatch--partial';
+      existing.appendChild(swatch);
+
+      var name = document.createElement('span');
+      name.className = 'fleet-chart-series-name';
+      name.textContent = 'Not every device reported';
+      existing.appendChild(name);
+
+      if (isTotalChart(root)) {
+        var noteEl = document.createElement('span');
+        noteEl.className = 'fleet-chart-partial-note';
+        noteEl.textContent = 'A total can then be lower than the real traffic.';
+        existing.appendChild(noteEl);
+      }
+
+      legend.appendChild(existing);
+    }
+  }
+
+  function drawPartialBands(plot, timestamps, ends, partialIndices, color) {
+    if (!partialIndices || partialIndices.length === 0 || !plot || !plot.ctx || !plot.bbox) return;
+    var ctx = plot.ctx;
+    var box = plot.bbox;
+    var bandHeight = Math.max(2, Math.round(3 * (window.devicePixelRatio || 1)));
+    var y = box.top + box.height - bandHeight;
+    var fallbackWidth = timestamps.length > 1 ? timestamps[1] - timestamps[0] : 60;
+
+    ctx.save();
+    ctx.fillStyle = color;
+    for (var i = 0; i < partialIndices.length; i++) {
+      var idx = partialIndices[i];
+      var startTs = timestamps[idx];
+      var endTs = Array.isArray(ends) && ends[idx]
+        ? ends[idx]
+        : (idx + 1 < timestamps.length ? timestamps[idx + 1] : startTs + fallbackWidth);
+      var x0 = Math.max(box.left, plot.valToPos(startTs, 'x', true));
+      var x1 = Math.min(box.left + box.width, plot.valToPos(endTs, 'x', true));
+      var w = Math.max(1, x1 - x0);
+      ctx.fillRect(x0, y, w, bandHeight);
+    }
+    ctx.restore();
+  }
+
+  function retryText(seconds) {
+    var n = Math.max(RETRY_SECONDS_MIN, Math.round(seconds));
+    return n === 1 ? '1 second' : n + ' seconds';
+  }
+
   // lines pairs each legend item with its series of the answer, in legend
   // order. An item whose series the answer does not hold is left out.
   function lines(root, data) {
@@ -300,8 +397,16 @@
       holder.hidden = true;
       root.setAttribute('data-chart-dots', '0');
       root.setAttribute('data-chart-gaps', '0');
+      root.setAttribute('data-chart-partial', '0');
+      updatePartialLegend(root, false);
       var message = data.message || 'No samples have been reported yet';
-      note(root, data.expected ? message + '. ' + data.expected : message);
+      if (data.retry > 0) {
+        note(root, message + ' Asking again in ' + retryText(data.retry) + '.');
+      } else if (data.expected) {
+        note(root, message + '. ' + data.expected);
+      } else {
+        note(root, message);
+      }
       showLatest(root, drawn, data.unit, timestamps, ends);
       return;
     }
@@ -344,8 +449,11 @@
       }
     });
 
+    var partial = partialPeriodIndices(drawn, timestamps.length);
     root.setAttribute('data-chart-dots', String(dotsCount));
     root.setAttribute('data-chart-gaps', String(countGaps(drawn[0].average)));
+    root.setAttribute('data-chart-partial', String(partial.length));
+    updatePartialLegend(root, partial.length > 0);
 
     var options = {
       width: Math.max(holder.clientWidth, 1),
@@ -368,6 +476,7 @@
         }
       ],
       hooks: {
+        draw: [function(plot) { drawPartialBands(plot, timestamps, ends, partial, axis); }],
         setCursor: [function(plot) { showCursor(root, plot, drawn, data.unit, timestamps, ends); }]
       }
     };
@@ -384,11 +493,29 @@
 
     var minSeconds = isRetry ? RETRY_SECONDS_MIN : REFRESH_SECONDS_MIN;
     entry.timer = setTimeout(function() {
-      if (entry.root && entry.root.isConnected) load(entry, true);
+      if (entry.root && entry.root.isConnected) enqueueLoad(entry, true);
     }, Math.max(seconds, minSeconds) * 1000);
   }
 
-  function load(entry, fromTimer) {
+  function enqueueLoad(entry, fromTimer) {
+    if (!entry || !entry.root || !entry.root.isConnected) return;
+    if (entry.loading || entry.queued) return;
+    entry.queued = true;
+    entry.queuedFromTimer = Boolean(fromTimer);
+    requestQueue.push(entry);
+    drainQueue();
+  }
+
+  function drainQueue() {
+    while (inFlight < 1 && requestQueue.length > 0) {
+      var next = requestQueue.shift();
+      next.queued = false;
+      if (!next.root || !next.root.isConnected) continue;
+      runLoad(next, next.queuedFromTimer);
+    }
+  }
+
+  function runLoad(entry, fromTimer) {
     var root = entry.root;
     if (!root || !entry.url || typeof uPlot === 'undefined') {
       if (root) note(root, 'The chart cannot be drawn: its script did not load. Reload the page.');
@@ -401,6 +528,11 @@
       root.setAttribute('data-chart-loads', String(entry.loads));
     }
     entry.loading = true;
+    inFlight += 1;
+    maxParallel = Math.max(maxParallel, inFlight);
+    if (document.body) {
+      document.body.setAttribute('data-chart-parallel', String(maxParallel));
+    }
 
     fetch(entry.url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
       .then(function(response) {
@@ -409,15 +541,21 @@
       })
       .then(function(data) {
         entry.loading = false;
-        if (!entry.root || !entry.root.isConnected) return;
+        inFlight = Math.max(0, inFlight - 1);
+        if (!entry.root || !entry.root.isConnected) {
+          drainQueue();
+          return;
+        }
         if (data.empty === true && hasDrawn(entry.data)) {
           var reason = data.message || 'the hub gave no answer';
-          note(entry.root, 'Refresh failed: ' + reason);
           if (data.retry > 0) {
+            note(entry.root, 'Refresh failed: ' + reason + ' Asking again in ' + retryText(data.retry) + '.');
             scheduleRefresh(entry, data.retry, true);
           } else {
+            note(entry.root, 'Refresh failed: ' + reason);
             scheduleRefresh(entry, data.refresh || entry.data.refresh, false);
           }
+          drainQueue();
           return;
         }
         entry.data = data;
@@ -427,20 +565,27 @@
         } else {
           scheduleRefresh(entry, data.refresh, false);
         }
+        drainQueue();
       })
       .catch(function(error) {
         entry.loading = false;
-        if (!entry.root || !entry.root.isConnected) return;
+        inFlight = Math.max(0, inFlight - 1);
+        if (!entry.root || !entry.root.isConnected) {
+          drainQueue();
+          return;
+        }
         var reason = error && error.message ? error.message : 'no reason given';
         if (hasDrawn(entry.data)) {
           note(entry.root, 'Refresh failed (' + reason + ').');
           if (entry.data.refresh > 0) {
             scheduleRefresh(entry, entry.data.refresh, false);
           }
+          drainQueue();
           return;
         }
         destroy(entry.root);
         note(entry.root, 'The samples could not be loaded (' + reason + '). Reload the page to ask again.');
+        drainQueue();
       });
   }
 
@@ -463,8 +608,8 @@
         root.setAttribute('data-chart-loads', String(existing.loads));
         if (existing.data) {
           draw(root);
-        } else if (!existing.loading) {
-          load(existing, false);
+        } else if (!existing.loading && !existing.queued) {
+          enqueueLoad(existing, false);
         }
         return;
       }
@@ -475,12 +620,14 @@
         plot: null,
         timer: null,
         loading: false,
+        queued: false,
+        queuedFromTimer: false,
         loads: loadsByURL.get(url) || 0
       };
       byURL.set(url, entry);
       charts.set(root, entry);
       root.setAttribute('data-chart-loads', String(entry.loads));
-      load(entry, false);
+      enqueueLoad(entry, false);
     });
 
     byURL.forEach(function(entry, url) {

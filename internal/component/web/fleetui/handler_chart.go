@@ -170,8 +170,18 @@ func chartCardView(request *PageRequest, chart dashboardChart, scope *dashboardS
 		Period: dashboardRange(request).String(),
 		URL:    FragmentLink(fragmentDashboardChart, request.Address, chart.Key),
 		Unit:   chart.Metrics[0].Unit(),
+		Total:  scope.device == nil && chart.Key != chartDevicesReporting,
 		Series: series,
 	}
+}
+
+func chartBusyRetrySeconds(err error) int {
+	var custom HistoryBusyRetryError
+	if errors.As(err, &custom) && custom.Seconds > 0 {
+		return custom.Seconds
+	}
+
+	return fleet.SampleHistoryBusyRetrySeconds
 }
 
 func metricHasMaximum(metric Metric) bool {
@@ -254,7 +264,7 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 		series, given := answer.Value()
 		if !given {
 			if errors.Is(answer.failed(), ErrHistoryBusy) {
-				return chartBusy(answer.missing().Words())
+				return chartBusy(answer.missing().Words(), chartBusyRetrySeconds(answer.failed()))
 			}
 			return chartRefused(answer.missing().Words())
 		}
@@ -417,12 +427,16 @@ func chartRefused(message string) chartData {
 
 // chartBusy answers a chart with no line, the hub's busy message, and its
 // retry delay in seconds.
-func chartBusy(message string) chartData {
+func chartBusy(message string, retrySeconds int) chartData {
+	if retrySeconds <= 0 {
+		retrySeconds = fleet.SampleHistoryBusyRetrySeconds
+	}
+
 	return chartData{
 		Timestamps: []int64{},
 		Series:     []chartDataSeries{},
 		Empty:      true,
 		Message:    message,
-		Retry:      fleet.SampleHistoryBusyRetrySeconds,
+		Retry:      retrySeconds,
 	}
 }

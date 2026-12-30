@@ -1002,3 +1002,58 @@ func TestDashboardChartRefreshFloorAndMaximum(t *testing.T) {
 	memoryCard := chartCardView(deviceReq, memoryChart, deviceScope, CardView{Title: "Memory"})
 	assert.False(t, memoryCard.Series[0].Maximum)
 }
+
+// TestDashboardChartBusyCustomRetryAndTotalAttr proves data-chart-total on
+// set-total charts (omitted on Devices reporting and single-device charts),
+// custom busy retry delays via HistoryBusyRetryError, and gallery partial words.
+func TestDashboardChartBusyCustomRetryAndTotalAttr(t *testing.T) {
+	estateBody := getFleet(t, NewRoutes(partsOf(newDashboardSource()), "insecure"), pathEstate).Body.String()
+	assert.Contains(t, estateBody, `data-chart-title="Traffic, estate total" data-chart-total`)
+	assert.NotContains(t, estateBody, `data-chart-title="Devices reporting" data-chart-total`)
+
+	groupBody := getFleet(t, NewRoutes(partsOf(newDashboardSource()), "insecure"), pathDashboardGroup).Body.String()
+	assert.Contains(t, groupBody, `data-chart-title="Traffic, group total" data-chart-total`)
+
+	deviceBody := getFleet(t, NewRoutes(partsOf(newDashboardSource()), "insecure"), pathDevice).Body.String()
+	assert.NotContains(t, deviceBody, `data-chart-total`)
+
+	t.Run("custom retry delay via HistoryBusyRetryError", func(t *testing.T) {
+		parts := partsOf(newDashboardSource())
+		parts.HistoryPart = failingHistoryPart{
+			err: opererr.Wrap(HistoryBusyRetryError{Seconds: 3},
+				fleet.SampleHistoryBusyProblem,
+				"two set queries are running",
+				"wait 3 seconds"),
+		}
+		rec := getFleet(t, NewRoutes(parts, "insecure"), "/fleet/fragment/"+fragmentDashboardChart+"/estate/dashboard/?item="+chartTraffic)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var data chartData
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &data))
+		assert.True(t, data.Empty)
+		assert.Equal(t, 3, data.Retry)
+	})
+
+	t.Run("plain ErrHistoryBusy keeps default 10s retry", func(t *testing.T) {
+		parts := partsOf(newDashboardSource())
+		parts.HistoryPart = failingHistoryPart{
+			err: opererr.Wrap(ErrHistoryBusy,
+				fleet.SampleHistoryBusyProblem,
+				"two set queries are running",
+				"ask again in 10 seconds"),
+		}
+		rec := getFleet(t, NewRoutes(parts, "insecure"), "/fleet/fragment/"+fragmentDashboardChart+"/estate/dashboard/?item="+chartTraffic)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var data chartData
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &data))
+		assert.True(t, data.Empty)
+		assert.Equal(t, fleet.SampleHistoryBusyRetrySeconds, data.Retry)
+	})
+
+	t.Run("gallery renders partial-period words", func(t *testing.T) {
+		var rendered bytes.Buffer
+		require.NoError(t, ComponentGallery(NewGalleryView()).Render(t.Context(), &rendered))
+		html := rendered.String()
+		assert.Contains(t, html, "Not every device reported")
+		assert.Contains(t, html, "A total can then be lower than the real traffic.")
+	})
+}

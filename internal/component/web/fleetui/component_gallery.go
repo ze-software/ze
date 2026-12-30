@@ -337,6 +337,7 @@ func galleryUsageBars() []UsageBarView {
 
 func galleryCharts() []ChartCardView {
 	dashboard := Address{Kind: ObjectDevice, Device: galleryDevice, Tab: TabDashboard, View: ViewParams{Range: ChartRangeWeek}}
+	estateWeek := Address{Kind: ObjectEstate, Tab: TabDashboard, View: ViewParams{Range: ChartRangeWeek}}
 
 	return []ChartCardView{
 		{
@@ -348,6 +349,18 @@ func galleryCharts() []ChartCardView {
 			Card: CardView{Title: "Traffic", Span: 3}, Period: galleryWeek, Unit: "Mbit/s",
 			URL:    FragmentLink(fragmentDashboardChart, dashboard, chartTraffic),
 			Series: []ChartSeriesView{{Name: "In", Color: 1}, {Name: "Out", Color: 3}},
+		},
+		{
+			Card:    CardView{Title: "Traffic, estate total", Span: 3, Info: setChartInfo(chartTraffic)},
+			Period:  galleryWeek,
+			Unit:    "bit/s",
+			URL:     FragmentLink(fragmentDashboardChart, estateWeek, chartTraffic),
+			Total:   true,
+			Partial: true,
+			Series: []ChartSeriesView{
+				{Name: MetricTrafficIn.String(), Color: 1, Maximum: true},
+				{Name: MetricTrafficOut.String(), Color: 3, Maximum: true},
+			},
 		},
 	}
 }

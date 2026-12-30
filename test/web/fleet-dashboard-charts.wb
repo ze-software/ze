@@ -1,11 +1,17 @@
-# Test: chart script preserves data across live updates, draws dots, and switches range
-# VALIDATES: spec-fleet-ui-3 AC-4, AC-15, AC-16 (WP 7) -- charts keep their
-#            data and timer when a live estate update replaces dashboard cards
-#            (AC-15: data-chart-loads stays 1), draw a lone sample between
-#            two gaps as a dot (AC-16: data-chart-dots="1"), show maximum
-#            lines and latest-value timestamps, and redraw on range switch (AC-4).
-# PREVENTS: live updates resetting or re-querying charts, invisible single-sample
-#           peaks/islands, missing latest-value times, or stale range parameters.
+# Test: chart script preserves data across live updates, draws dots, switches range, marks partial periods, and queues busy retries
+# VALIDATES: spec-fleet-ui-3 AC-4, AC-15, AC-16, AC-23, AC-26 (WP 7 & WP 7a) --
+#            charts keep their data and timer when a live estate update replaces
+#            dashboard cards (AC-15: data-chart-loads stays 1), load requests
+#            one at a time (AC-26: body[data-chart-parallel]="1"), mark partial
+#            periods with legend words and the total note omitted on Devices
+#            reporting (AC-23), draw a lone sample between two gaps as a dot
+#            (AC-16: data-chart-dots="1"), show maximum lines and latest-value
+#            timestamps, redraw on range switch (AC-4), and show/retry busy
+#            hub answers on version=1.3.9 without a reload (AC-26).
+# PREVENTS: live updates resetting or re-querying charts, parallel chart bursts
+#           starving the hub, silent partial totals, invisible single-sample
+#           peaks/islands, missing latest-value times, stale range parameters,
+#           or stuck busy charts.
 
 option=needs-build-tag:value=ze_fleet_ui:state=present
 option=needs-build-tag:value=ze_fleet_ui_sample:state=present
@@ -26,6 +32,7 @@ expect=html:id=fleet-card-chart-traffic:not-contains=The samples could not be lo
 expect=html:id=fleet-card-chart-traffic:contains=at 
 expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart:name=data-chart-loads:value=1
 expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart-legend-item:name=data-chart-maximum:value=true
+expect=attribute:selector=body:name=data-chart-parallel:value=1
 
 # Step 1 takes cpe-lon-03 offline and swaps dashboard cards; charts keep held
 # data and timers without re-querying (AC-15).
@@ -44,6 +51,12 @@ expect=html:id=fleet-card-chart-traffic:not-contains=Loading the samples
 expect=html:id=fleet-card-chart-traffic:not-contains=The samples could not be loaded
 expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart:name=data-chart-loads:value=1
 expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart:name=data-chart-url:value=/fleet/fragment/dashboard-chart/estate/dashboard/?item=traffic&range=week
+expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart[data-chart-partial]:not([data-chart-partial="0"]):name=data-chart-loads:value=1
+expect=html:id=fleet-card-chart-traffic:contains=Not every device reported
+expect=html:id=fleet-card-chart-traffic:contains=A total can then be lower than the real traffic.
+expect=html:id=fleet-card-chart-devices-reporting:contains=Not every device reported
+expect=html:id=fleet-card-chart-devices-reporting:not-contains=A total can then be lower than the real traffic.
+expect=attribute:selector=body:name=data-chart-parallel:value=1
 
 # A lone sample between two gaps is marked as a dot on cpe-fra-02 (AC-16).
 action=open:path=/fleet/device/cpe-fra-02/dashboard/
@@ -52,3 +65,16 @@ expect=html:id=fleet-card-chart-cpu:not-contains=The samples could not be loaded
 expect=html:id=fleet-card-chart-cpu:contains=at 
 expect=attribute:selector=#fleet-card-chart-cpu .fleet-chart:name=data-chart-dots:value=1
 expect=attribute:selector=#fleet-card-chart-cpu .fleet-chart-legend-item:name=data-chart-maximum:value=true
+
+# Busy hub answer on version=1.3.9 shows wait text and redraws automatically after retry (AC-26).
+action=open:path=/fleet/group/version=1.3.9/dashboard/
+expect=html:id=fleet-card-chart-devices-reporting:contains=the hub is busy with other history queries
+expect=html:id=fleet-card-chart-devices-reporting:contains=Asking again in 3 seconds
+expect=attribute:selector=body:name=data-chart-parallel:value=1
+expect=html:id=fleet-card-chart-traffic:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-traffic:contains=at 
+expect=html:id=fleet-card-chart-devices-reporting:not-contains=the hub is busy
+expect=html:id=fleet-card-chart-devices-reporting:contains=1 of 1 devices
+expect=html:id=fleet-card-chart-devices-reporting:contains=at 
+expect=attribute:selector=#fleet-card-chart-devices-reporting .fleet-chart:name=data-chart-loads:value=1
+expect=attribute:selector=body:name=data-chart-parallel:value=1

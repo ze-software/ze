@@ -179,25 +179,35 @@ Each set chart legend states how many declared devices each period covers
 (`X of N devices`, or `X of N devices for the whole period, Y for part of it`),
 initializes **Devices reporting** with `of N declared`, and carries an
 information mark noting set-total limits and why connected devices without
-`uptime` samples are omitted. Every legend reading shows the period timestamp
-beside its value (`at HH:MM`, adding the date when not today), and hovering the
-plot shows both the cursor period coverage and values. Metrics that carry peaks
-draw their period maximum as a dashed line, isolated single samples between two
-gaps draw as dots, live updates swapping dashboard cards keep each chart's held
-data and refresh timer (at least 60 seconds when sampling is enabled) without
-re-querying, and a refused or failed refresh preserves the existing plot with a
-status note below it. Group nodes filtered by `state`, configuration `group`,
-or missing `version` (or by a level whose backing part gave no answer) display
-why the hub cannot chart them without sending a history query. When the hub
-answers that it is busy with other history queries, the card asks again after
-the hub's retry delay (`10` seconds).
+`uptime` samples are omitted. When any device missed part or all of a period
+on a set chart, the plot marks that period with a thin band at its foot, adds
+the **Not every device reported** legend entry, and on total charts warns
+`A total can then be lower than the real traffic.` (omitted on **Devices
+reporting**). Every legend reading shows the period timestamp beside its value
+(`at HH:MM`, adding the date when not today), and hovering the plot shows both
+the cursor period coverage and values. Metrics that carry peaks draw their
+period maximum as a dashed line, isolated single samples between two gaps draw
+as dots, charts on a page request their JSON one after another so at most one
+chart request is open at a time, live updates swapping dashboard cards keep each
+chart's held data and refresh timer (at least 60 seconds when sampling is
+enabled) without re-querying, and a refused or failed refresh preserves the
+existing plot with a status note below it. Group nodes filtered by `state`,
+configuration `group`, or missing `version` (or by a level whose backing part
+gave no answer) display why the hub cannot chart them without sending a history
+query. When the hub answers that it is busy with other history queries, the card
+states that it is asking again in the hub's retry delay (`10` seconds on a live
+hub) and retries automatically until drawn.
 <!-- source: internal/component/web/fleetui/history/history.go -- Part.SetSeries, setSeriesSpan, formatSetSeriesCommand, wrapBusyError -->
-<!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardChartCard, setChartInfo, chartNodeRefusal, chartAnswer, chartBusy, chartRefreshSeconds, metricHasMaximum -->
-<!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- formatCoverage, showLatest, showCursor, loneSampleIndices, countGaps, load, scan -->
-<!-- source: internal/component/web/fleetui/sample/history.go -- reported -->
+<!-- source: internal/component/web/fleetui/source_errors.go -- ErrHistoryBusy, HistoryBusyRetryError -->
+<!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardChartCard, setChartInfo, chartNodeRefusal, chartAnswer, chartBusy, chartBusyRetrySeconds, chartRefreshSeconds, metricHasMaximum -->
+<!-- source: internal/component/web/fleetui/component_card.templ -- ChartCard, ChartCardView -->
+<!-- source: internal/component/web/fleetui/component_gallery.go -- galleryCharts -->
+<!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- partialPeriodIndices, updatePartialLegend, drawPartialBands, enqueueLoad, drainQueue, runLoad, formatCoverage, showLatest, showCursor, loneSampleIndices, countGaps, scan -->
+<!-- source: internal/component/web/fleetui/sample/source.go -- estate.SetSeries -->
+<!-- source: internal/component/web/fleetui/sample/history.go -- reported, sampleHistoryBusyError -->
 <!-- test: internal/component/web/fleetui/history/history_test.go TestHistoryPartSelectsASet, TestHistoryPartEndsASetAtAWholeSlot, TestHistoryPartShowsABusyHub -->
-<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum -->
-<!-- test: internal/component/web/fleetui/sample/estate_test.go TestSampleHistoryHoldsALoneSample -->
+<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr -->
+<!-- test: internal/component/web/fleetui/sample/estate_test.go TestSampleHistoryHoldsALoneSample, TestSampleHistoryBusyOnceOnVersion139 -->
 <!-- test: test/web/fleet-dashboard-history.wb -->
 <!-- test: test/web/fleet-dashboard-charts.wb -->
 <!-- test: test/web/fleet-dashboard-offline.wb -->

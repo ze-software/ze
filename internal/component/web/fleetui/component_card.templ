@@ -198,13 +198,18 @@ type ChartSeriesView struct {
 
 // ChartCardView is a line chart card. Period is its subtitle ("Last week").
 // URL answers the chart's JSON, whose shape assets/fleet-chart.js states. At
-// most chartSeriesMax series are drawn. Missing is set on a hub without the part
-// that answers the samples: the card draws that state, and asks for no data.
+// most chartSeriesMax series are drawn. Total marks a set-total chart so its
+// partial-period legend carries the lower-total warning sentence. Partial
+// pre-renders the partial-period legend entry in static previews such as the
+// component gallery. Missing is set on a hub without the part that answers the
+// samples: the card draws that state, and asks for no data.
 type ChartCardView struct {
 	Card    CardView
 	Period  string
 	URL     string
 	Unit    string
+	Total   bool
+	Partial bool
 	Series  []ChartSeriesView
 	Missing *Shown
 }
@@ -236,7 +241,7 @@ templ ChartCard(v ChartCardView) {
 				@cellText(*v.Missing, shownPlace{long: true})
 			</p>
 		} else {
-			<div class="fleet-chart" data-chart-url={ v.URL } data-chart-unit={ v.Unit } data-chart-title={ v.Card.Title }>
+			<div class="fleet-chart" data-chart-url={ v.URL } data-chart-unit={ v.Unit } data-chart-title={ v.Card.Title } data-chart-total?={ v.Total }>
 				<div class="fleet-chart-plot" data-chart-plot="true"></div>
 				<p class="fleet-chart-note" data-chart-note="true" role="status">Loading the samples</p>
 				<p class="fleet-chart-cursor" data-chart-cursor="true" aria-hidden="true"></p>
@@ -246,6 +251,15 @@ templ ChartCard(v ChartCardView) {
 							<span class={ "fleet-chart-swatch", "fleet-fill", chartColorClass(series.Color) }></span>
 							<span class="fleet-chart-series-name">{ series.Name }</span>
 							<span class="fleet-chart-latest" data-chart-latest="true">{ series.Initial }</span>
+						</li>
+					}
+					if v.Partial {
+						<li class="fleet-chart-legend-item fleet-chart-legend-item--partial" data-chart-partial-legend="true">
+							<span class="fleet-chart-swatch fleet-chart-swatch--partial"></span>
+							<span class="fleet-chart-series-name">Not every device reported</span>
+							if v.Total {
+								<span class="fleet-chart-partial-note">A total can then be lower than the real traffic.</span>
+							}
 						</li>
 					}
 				</ul>

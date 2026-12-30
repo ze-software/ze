@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/web/fleetui"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/fleet"
 )
 
 // testStart is the moment the test sources are made at.
@@ -876,4 +877,33 @@ func TestSampleHistoryHoldsALoneSample(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, lone, "expected one isolated sample between two gaps")
+}
+
+// TestSampleHistoryBusyOnceOnVersion139 proves AC-26's sample fixture: the
+// first set query on version=1.3.9 refuses once with HistoryBusyRetryError{3},
+// the second succeeds, and other sets succeed on the first query.
+func TestSampleHistoryBusyOnceOnVersion139(t *testing.T) {
+	source := newTestEstate(t)
+	ctx := t.Context()
+	span := fleetui.TimeSpan{From: testStart.Add(-time.Hour), To: testStart}
+
+	_, err := source.SetSeries(ctx, fleetui.DeviceSet{Version: "1.3.9"}, fleetui.MetricDevicesReporting, span, 300)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, fleetui.ErrHistoryBusy)
+	var retryErr fleetui.HistoryBusyRetryError
+	require.ErrorAs(t, err, &retryErr)
+	assert.Equal(t, 3, retryErr.Seconds)
+	assert.Contains(t, err.Error(), fleet.SampleHistoryBusyProblem)
+
+	second, err := source.SetSeries(ctx, fleetui.DeviceSet{Version: "1.3.9"}, fleetui.MetricDevicesReporting, span, 300)
+	require.NoError(t, err)
+	assert.NotEmpty(t, second.Buckets)
+
+	estateSeries, err := source.SetSeries(ctx, fleetui.DeviceSet{}, fleetui.MetricDevicesReporting, span, 300)
+	require.NoError(t, err)
+	assert.NotEmpty(t, estateSeries.Buckets)
+
+	newestSeries, err := source.SetSeries(ctx, fleetui.DeviceSet{Version: "1.4.2"}, fleetui.MetricDevicesReporting, span, 300)
+	require.NoError(t, err)
+	assert.NotEmpty(t, newestSeries.Buckets)
 }
