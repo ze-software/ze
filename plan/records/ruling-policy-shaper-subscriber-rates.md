@@ -79,3 +79,21 @@ Asked "Is there not a way to pass the speed directly via radius?" and shown
    - **Precedence:** RADIUS CoA > RADIUS Access-Accept > per-interface
      `pppoe interface <if> shaper` > transport default (`pppoe shaper` /
      `l2tp shaper`) > unconfigured (no rate limit).
+
+## Follow-up rulings (2026-12-30)
+
+Thomas approved the recommended option for each of the four remaining C-1
+implementation questions:
+
+1. **Kernel `mode policer`:** implement Linux TC egress policing on `pppN` now so
+   `mode policer` truly polices both directions on kernel.
+2. **Schema leaves:** keep `policy shaper <name>` rate-only (`mode`,
+   `download-rate`, `upload-rate`) with automatic per-backend burst calculation
+   rather than exposing optional burst leaves now.
+3. **Reload behavior:** editing `policy shaper <name>` or changing
+   `pppoe`/`l2tp` `shaper <name>` applies to new sessions only (matching existing
+   `l2tp shaper`); already-running sessions change only via RADIUS CoA.
+4. **One-sided WISPr attributes:** when RADIUS sends only one of
+   `WISPr-Bandwidth-Max-Down` or `WISPr-Bandwidth-Max-Up`, apply the sent
+   direction and leave the omitted direction from the configured `policy shaper`
+   (or unlimited if none is configured).
