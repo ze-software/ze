@@ -138,6 +138,7 @@ and the work an unauthenticated peer can cause stays bounded.
 - [ ] Tests written
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
+- [ ] `./le test unit pkg path ./internal/component/ike/engine run 'TestRFC7296'`, and `./le test integration interop-ipsec` for the named scenario
 
 ### Closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
