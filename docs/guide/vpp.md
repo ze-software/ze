@@ -573,8 +573,8 @@ name, and commit again.
 
 Ze runs only its own patched VPP v26.06 bundle
 (`third_party/vpp-patches-v26.06/README.md`) and never falls back to `/usr/bin/vpp`.
-- **Appliance images** can carry the bundle, which `./le build vpp bundle arch
-  <arch>` prepares before the image is built.
+- **Appliance images** always carry the bundle. `./le build vpp bundle arch
+  <arch>` prepares it, and `ze appliance build` refuses to make an image without it.
 - **Linux hosts:** The Linux downloads do not carry the bundle yet, so VPP does not
   start from them, and `ze doctor` reports `doctor-vpp-bundle-missing`. A `ze` built
   with the `ze_vpp_runtime` tag embeds the bundle with the SHA-256 digest of each

@@ -85,7 +85,10 @@ to.
 - Production is Linux only, and non-Linux defects are post-release. The first
   release supports two dataplanes, the Linux kernel and VPP, so VPP work is
   release work. Never describe VPP as post-release, or as unsupported in the
-  first release; a page or spec that still says so is out of date.
+  first release; a page or spec that still says so is out of date. Every Linux
+  build we ship carries Ze's own VPP, the appliance image and the downloads
+  alike, because Ze never runs a VPP the operator installed: a build that cannot
+  include it is refused rather than shipped without it.
 - Shipped optional features are default-on and compile-out-able: list them in
   `feature-gates.txt` under `ze_<feature>` so standard builds include them
   while custom builds can strip them. Never remove a compile-out gate to make a
