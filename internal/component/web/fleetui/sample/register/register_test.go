@@ -93,7 +93,7 @@ func TestHeldSourceStartsOnTheFirstStep(t *testing.T) {
 	event, err := source.Step()
 	require.NoError(t, err)
 	assert.Equal(t, fleetui.EventDeviceChanged, event.Kind)
-	assert.Equal(t, "cpe-lon-03", event.Device, "the first step takes cpe-lon-03 offline")
+	assert.Equal(t, []string{"cpe-lon-03"}, event.Devices, "the first step takes cpe-lon-03 offline")
 
 	select {
 	case first := <-subscription.Events():

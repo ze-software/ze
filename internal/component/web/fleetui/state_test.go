@@ -120,6 +120,7 @@ func TestStateWordsAndKeys(t *testing.T) {
 	taskWords := map[TaskState]string{
 		TaskStatePending: "Pending", TaskStateRunning: "Running", TaskStateSucceeded: "Succeeded",
 		TaskStateFailed: "Failed", TaskStateCanceled: "Canceled", TaskStatePartlyFailed: "Partly failed",
+		TaskStateWaiting: "Waiting", TaskStateUnknown: "Unknown", TaskStateReplaced: "Replaced", TaskStateSkipped: "Skipped",
 	}
 	for state, word := range taskWords {
 		assert.Equal(t, word, state.String())
@@ -156,10 +157,41 @@ func TestTaskStateActive(t *testing.T) {
 	assert.True(t, TaskStateRunning.Active())
 
 	for _, state := range []TaskState{
-		TaskStateUnspecified, TaskStateSucceeded, TaskStateFailed, TaskStateCanceled, TaskStatePartlyFailed, TaskState(200),
+		TaskStateUnspecified, TaskStateSucceeded, TaskStateFailed, TaskStateCanceled, TaskStatePartlyFailed,
+		TaskStateWaiting, TaskStateUnknown, TaskStateReplaced, TaskStateSkipped, TaskState(200),
 	} {
 		assert.False(t, state.Active(), state.String())
 	}
+}
+
+// TestTaskStateEnded verifies that terminal task states report Ended while
+// pending, running, and waiting report false so "Ended" is never drawn for
+// Waiting.
+func TestTaskStateEnded(t *testing.T) {
+	for _, state := range []TaskState{
+		TaskStateUnspecified, TaskStatePending, TaskStateRunning, TaskStateWaiting, TaskState(200),
+	} {
+		assert.False(t, state.Ended(), state.String())
+	}
+	for _, state := range []TaskState{
+		TaskStateSucceeded, TaskStateFailed, TaskStateCanceled, TaskStatePartlyFailed,
+		TaskStateUnknown, TaskStateReplaced, TaskStateSkipped,
+	} {
+		assert.True(t, state.Ended(), state.String())
+	}
+}
+
+// TestDeriveDevicesSkipsHiddenAlarms checks that open alarms hidden behind a
+// cause do not increment DeviceView.AlarmsOpen.
+func TestDeriveDevicesSkipsHiddenAlarms(t *testing.T) {
+	devices := []Device{{Name: edgeLon01, Connection: Connection{Connected: true}}}
+	alarms := []Alarm{
+		{ID: "a1", Device: edgeLon01, Kind: "device-offline", Severity: AlarmSeverityCritical},
+		{ID: "a2", Device: edgeLon01, Kind: "component-degraded", Severity: AlarmSeverityWarning, HiddenBehindID: "a1"},
+	}
+	views := DeriveDevices(devices, Given(alarms), Given([]Task(nil)), testNow)
+	require.Len(t, views, 1)
+	assert.Equal(t, Given(1), views[0].AlarmsOpen)
 }
 
 // TestDeriveDevicesJoinsAlarmsAndTasks derives the views of the test estate.

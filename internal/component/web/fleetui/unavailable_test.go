@@ -33,11 +33,15 @@ func (failingActivity) err() error {
 	return opererr.New(failingActivityWords, "The store is closed.", "ze show doctor")
 }
 
-func (part failingActivity) Alarms(context.Context) ([]Alarm, error) { return nil, part.err() }
+func (part failingActivity) Alarms(context.Context, string) (AlarmPage, error) {
+	return AlarmPage{}, part.err()
+}
 
-func (part failingActivity) Tasks(context.Context) ([]Task, error) { return nil, part.err() }
+func (part failingActivity) Tasks(context.Context) (TasksAnswer, error) {
+	return TasksAnswer{}, part.err()
+}
 
-func (part failingActivity) Task(context.Context, string) (TaskDetail, error) {
+func (part failingActivity) Task(context.Context, string, string) (TaskDetail, error) {
 	return TaskDetail{}, part.err()
 }
 
@@ -51,16 +55,40 @@ func (refusingActivity) err() error {
 	return opererr.Wrap(ErrUnauthorized, refusedActivityWords, "The hub denied the command.", "ask an administrator")
 }
 
-func (part refusingActivity) Alarms(context.Context) ([]Alarm, error) { return nil, part.err() }
+func (part refusingActivity) Alarms(context.Context, string) (AlarmPage, error) {
+	return AlarmPage{}, part.err()
+}
 
-func (part refusingActivity) AlarmHistory(context.Context, string) ([]AlarmEvent, error) {
+func (part refusingActivity) AlarmHistory(context.Context, string) (AlarmHistory, error) {
+	return AlarmHistory{}, part.err()
+}
+
+func (part refusingActivity) Tasks(context.Context) (TasksAnswer, error) {
+	return TasksAnswer{}, part.err()
+}
+
+func (part refusingActivity) Task(context.Context, string, string) (TaskDetail, error) {
+	return TaskDetail{}, part.err()
+}
+
+func (part refusingActivity) CanCancelTask(context.Context) (bool, error) { return false, part.err() }
+
+func (part refusingActivity) CancelTask(context.Context, string) (Task, error) {
+	return Task{}, part.err()
+}
+
+func (part refusingActivity) CanRetryTask(context.Context) (bool, error) { return false, part.err() }
+
+func (part refusingActivity) RetryTask(context.Context, string) (TaskActionResult, error) {
+	return TaskActionResult{}, part.err()
+}
+
+func (part refusingActivity) DiagnosticTools(context.Context) ([]DiagnosticTool, error) {
 	return nil, part.err()
 }
 
-func (part refusingActivity) Tasks(context.Context) ([]Task, error) { return nil, part.err() }
-
-func (part refusingActivity) Task(context.Context, string) (TaskDetail, error) {
-	return TaskDetail{}, part.err()
+func (part refusingActivity) RunDiagnostic(context.Context, string, []string) (Task, error) {
+	return Task{}, part.err()
 }
 
 // failingConfigHistory is a config-history part whose audit trail fails.
@@ -698,7 +726,7 @@ func TestRelayGrantNotReported(t *testing.T) {
 // fails for the results of each.
 type failingTaskResults struct{ ActivityPart }
 
-func (failingTaskResults) Task(context.Context, string) (TaskDetail, error) {
+func (failingTaskResults) Task(context.Context, string, string) (TaskDetail, error) {
 	return TaskDetail{}, failingActivity{}.err()
 }
 

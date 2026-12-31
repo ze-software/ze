@@ -238,16 +238,16 @@ func walkAssigned(name string) fleetui.Fact[string] {
 // answer and changed point to values of one type.
 func (part *walkPart) place(answer, changed any) {
 	switch first := answer.(type) {
-	case *[]fleetui.Alarm:
-		if other, held := changed.(*[]fleetui.Alarm); held {
-			for index := range *other {
-				(*other)[index].Device = part.quiet
+	case *fleetui.AlarmPage:
+		if other, held := changed.(*fleetui.AlarmPage); held {
+			for index := range other.Alarms {
+				other.Alarms[index].Device = part.quiet
 			}
 		}
-	case *[]fleetui.Task:
-		if other, held := changed.(*[]fleetui.Task); held {
-			for index := range *first {
-				(*other)[index].Devices = part.targets((*first)[index].Devices)
+	case *fleetui.TasksAnswer:
+		if other, held := changed.(*fleetui.TasksAnswer); held {
+			for index := range first.Tasks {
+				other.Tasks[index].Devices = part.targets(first.Tasks[index].Devices)
 			}
 		}
 	case *fleetui.TaskDetail:
@@ -321,7 +321,8 @@ func walkRotated[F any](facts map[string]F, read func(F) string) map[string]stri
 // address or the shape of a page holds them. A list of one of these types
 // keeps its rows, and any other list with items becomes empty.
 var walkKept = map[reflect.Type][]string{
-	reflect.TypeFor[fleetui.Alarm]():         {"ID"},
+	reflect.TypeFor[fleetui.Alarm]():         {"ID", "HiddenBehindID"},
+	reflect.TypeFor[fleetui.AlarmPage]():     {"HasMore", "Cursor"},
 	reflect.TypeFor[fleetui.Task]():          {"ID"},
 	reflect.TypeFor[fleetui.AuditEntry]():    {"ID"},
 	reflect.TypeFor[fleetui.Rollout]():       {"Name"},
@@ -633,27 +634,63 @@ func (part *walkPart) HistoryUsage(ctx context.Context) (fleetui.HistoryUsage, e
 	})
 }
 
-func (part *walkPart) Alarms(ctx context.Context) ([]fleetui.Alarm, error) {
-	return walkAnswerOf(ctx, part, "Alarms", func() ([]fleetui.Alarm, error) {
-		return part.whole.Alarms(ctx)
+func (part *walkPart) Alarms(ctx context.Context, cursor string) (fleetui.AlarmPage, error) {
+	return walkAnswerOf(ctx, part, "Alarms", func() (fleetui.AlarmPage, error) {
+		return part.whole.Alarms(ctx, cursor)
 	})
 }
 
-func (part *walkPart) AlarmHistory(ctx context.Context, device string) ([]fleetui.AlarmEvent, error) {
-	return walkAnswerOf(ctx, part, "AlarmHistory", func() ([]fleetui.AlarmEvent, error) {
+func (part *walkPart) AlarmHistory(ctx context.Context, device string) (fleetui.AlarmHistory, error) {
+	return walkAnswerOf(ctx, part, "AlarmHistory", func() (fleetui.AlarmHistory, error) {
 		return part.whole.AlarmHistory(ctx, device)
 	})
 }
 
-func (part *walkPart) Tasks(ctx context.Context) ([]fleetui.Task, error) {
-	return walkAnswerOf(ctx, part, "Tasks", func() ([]fleetui.Task, error) {
+func (part *walkPart) Tasks(ctx context.Context) (fleetui.TasksAnswer, error) {
+	return walkAnswerOf(ctx, part, "Tasks", func() (fleetui.TasksAnswer, error) {
 		return part.whole.Tasks(ctx)
 	})
 }
 
-func (part *walkPart) Task(ctx context.Context, id string) (fleetui.TaskDetail, error) {
+func (part *walkPart) Task(ctx context.Context, id, cursor string) (fleetui.TaskDetail, error) {
 	return walkAnswerOf(ctx, part, "Task", func() (fleetui.TaskDetail, error) {
-		return part.whole.Task(ctx, id)
+		return part.whole.Task(ctx, id, cursor)
+	})
+}
+
+func (part *walkPart) CanCancelTask(ctx context.Context) (bool, error) {
+	return walkAnswerOf(ctx, part, "CanCancelTask", func() (bool, error) {
+		return part.whole.CanCancelTask(ctx)
+	})
+}
+
+func (part *walkPart) CancelTask(ctx context.Context, id string) (fleetui.Task, error) {
+	return walkAnswerOf(ctx, part, "CancelTask", func() (fleetui.Task, error) {
+		return part.whole.CancelTask(ctx, id)
+	})
+}
+
+func (part *walkPart) CanRetryTask(ctx context.Context) (bool, error) {
+	return walkAnswerOf(ctx, part, "CanRetryTask", func() (bool, error) {
+		return part.whole.CanRetryTask(ctx)
+	})
+}
+
+func (part *walkPart) RetryTask(ctx context.Context, id string) (fleetui.TaskActionResult, error) {
+	return walkAnswerOf(ctx, part, "RetryTask", func() (fleetui.TaskActionResult, error) {
+		return part.whole.RetryTask(ctx, id)
+	})
+}
+
+func (part *walkPart) DiagnosticTools(ctx context.Context) ([]fleetui.DiagnosticTool, error) {
+	return walkAnswerOf(ctx, part, "DiagnosticTools", func() ([]fleetui.DiagnosticTool, error) {
+		return part.whole.DiagnosticTools(ctx)
+	})
+}
+
+func (part *walkPart) RunDiagnostic(ctx context.Context, tool string, devices []string) (fleetui.Task, error) {
+	return walkAnswerOf(ctx, part, "RunDiagnostic", func() (fleetui.Task, error) {
+		return part.whole.RunDiagnostic(ctx, tool, devices)
 	})
 }
 

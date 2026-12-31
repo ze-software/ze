@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -227,7 +228,15 @@ func (scope *eventScope) stale(event Event) regionSet {
 	switch event.Kind {
 	case EventDeviceChanged, EventAlarmOpened, EventAlarmCleared:
 		// The tree shows every device's state and alarm count.
-		if scope.holds(event.Device) {
+		if event.AllDevices {
+			return regionTree | regionContent
+		}
+		if event.HubScope {
+			if scope.kind != ObjectDevice {
+				return regionTree | regionContent
+			}
+		}
+		if slices.ContainsFunc(event.Devices, scope.holds) {
 			return regionTree | regionContent
 		}
 
@@ -529,8 +538,10 @@ func newStepHandler(stepper Stepper) http.Handler {
 		}
 
 		answer := textbuf.New().Str(event.Kind.String())
-		if event.Device != "" {
-			answer.Byte(' ').Str(event.Device)
+		if len(event.Devices) > 0 {
+			answer.Byte(' ').Str(strings.Join(event.Devices, ","))
+		} else if event.AllDevices {
+			answer.Str(" all")
 		}
 
 		// Asked by htmx, from the states page, the line goes in the page and

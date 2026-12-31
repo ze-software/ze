@@ -23,8 +23,8 @@ func TestFeedDeliversToEverySubscription(t *testing.T) {
 	require.NoError(t, err)
 	defer second.Close()
 
-	offline := Event{Kind: EventDeviceChanged, At: testNow, Device: edgeLon01}
-	opened := Event{Kind: EventAlarmOpened, At: testNow, Device: edgeLon01, Subject: "a9"}
+	offline := Event{Kind: EventDeviceChanged, At: testNow, Devices: []string{edgeLon01}}
+	opened := Event{Kind: EventAlarmOpened, At: testNow, Devices: []string{edgeLon01}, Subject: "a9"}
 	feed.Publish(offline)
 	feed.Publish(opened)
 
@@ -146,6 +146,44 @@ func TestFeedCloseEndsEverySubscription(t *testing.T) {
 
 	_, err = feed.Subscribe()
 	requireRefusal(t, err, ErrFeedClosed)
+}
+
+// TestFeedConfiguredMax verifies SetMax enforces a lower stream cap (including
+// 0), does not close already-open subscriptions, and clamps to EventSubscriptionsMax.
+func TestFeedConfiguredMax(t *testing.T) {
+	var feed Feed
+	assert.Equal(t, EventSubscriptionsMax, feed.Max())
+
+	s1, err := feed.Subscribe()
+	require.NoError(t, err)
+	defer s1.Close()
+
+	s2, err := feed.Subscribe()
+	require.NoError(t, err)
+	defer s2.Close()
+
+	// Lowering max below current open count leaves s1 and s2 open, while
+	// refusing any third subscription.
+	feed.SetMax(1)
+	assert.Equal(t, 1, feed.Max())
+	_, err = feed.Subscribe()
+	requireRefusal(t, err, ErrStreamsFull)
+
+	s2.Close()
+	_, err = feed.Subscribe()
+	requireRefusal(t, err, ErrStreamsFull)
+
+	s1.Close()
+	s3, err := feed.Subscribe()
+	require.NoError(t, err)
+	s3.Close()
+
+	feed.SetMax(0)
+	_, err = feed.Subscribe()
+	requireRefusal(t, err, ErrStreamsFull)
+
+	feed.SetMax(EventSubscriptionsMax + 10)
+	assert.Equal(t, EventSubscriptionsMax, feed.Max())
 }
 
 // TestFailureOfReadsTheCause wraps each cause a page shows a state for.

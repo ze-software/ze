@@ -146,7 +146,7 @@ type steppingTestSource struct {
 }
 
 func (steppingTestSource) Step() (Event, error) {
-	return Event{Kind: EventDeviceChanged, Device: edgeLon01}, nil
+	return Event{Kind: EventDeviceChanged, Devices: []string{edgeLon01}}, nil
 }
 
 func (steppingTestSource) Hold() {}

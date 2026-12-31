@@ -145,6 +145,16 @@ func TestResultVocabulariesHaveATonePerValue(t *testing.T) {
 	assert.Len(t, configVersionResultTones, len(configVersionResultWords))
 	assert.Len(t, auditResultTones, len(auditResultWords))
 	assert.Len(t, auditResultKeys, len(auditResultWords))
+	assert.Len(t, taskStateTones, len(taskStateWords))
+	assert.Len(t, taskStateKeys, len(taskStateWords))
+	assert.Len(t, taskStateActive, len(taskStateWords))
+	assert.Len(t, taskStateEnded, len(taskStateWords))
+
+	for state := TaskStatePending; int(state) < len(taskStateWords); state++ {
+		status := TaskStatus(state)
+		assert.NotEqual(t, enumWordUnspecified, status.Word, "task state %d", state)
+		assert.NotEqual(t, ToneUnspecified, status.Tone, "task state %d", state)
+	}
 
 	for result := RolloutResultWaiting; int(result) < len(rolloutResultWords); result++ {
 		status := RolloutResultStatus(result)

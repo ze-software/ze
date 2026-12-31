@@ -662,10 +662,10 @@ func adminHistoryContent(ctx context.Context, request *PageRequest) (templ.Compo
 func adminSettingsContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
 	held := partFact(ctx, request.Source.SettingsPart, partSettings, SettingsPart.Settings)
 
-	setting := func(name, value string) RowView {
+	setting := func(name string, value Shown) RowView {
 		return RowView{
 			ID: name, Name: name,
-			Cells: []CellView{TextCell(Own(name)), MonoCell(Own(value))},
+			Cells: []CellView{TextCell(Own(name)), MonoCell(value)},
 			Menu: &MenuView{Label: "Actions for " + name, Items: []ActionView{
 				changeAction("change-setting", wordChange, name, "The setting is changed in the hub's configuration."),
 			}},
@@ -674,13 +674,13 @@ func adminSettingsContent(ctx context.Context, request *PageRequest) (templ.Comp
 
 	rows := []RowView{}
 	if settings, given := held.Value(); given {
-		threshold := textbuf.New().Str(strconv.FormatFloat(settings.ResourceAlarmPercent, 'f', -1, 64)).
-			Str("% for ").Str(durationText(settings.ResourceAlarmDelay)).String()
 		rows = append(rows,
-			setting("Offline alarm delay", durationText(settings.OfflineAlarmDelay)),
-			setting("Resource alarm threshold", threshold),
-			setting("Finished tasks kept", strconv.Itoa(settings.FinishedTasksKept)),
-			setting("Maximum live streams", strconv.Itoa(settings.EventStreamsMax)),
+			setting("Offline alarm delay", settings.OfflineAlarmDelay.Shown(durationText)),
+			setting("CPU alarm threshold", formatResourceThreshold(settings.CPUAlarmPercent, settings.ResourceAlarmDelay)),
+			setting("Memory alarm threshold", formatResourceThreshold(settings.MemoryAlarmPercent, settings.ResourceAlarmDelay)),
+			setting("Storage alarm threshold", formatResourceThreshold(settings.StorageAlarmPercent, settings.ResourceAlarmDelay)),
+			setting("Finished tasks kept", settings.FinishedTasksKept.Shown(strconv.Itoa)),
+			setting("Maximum live streams", settings.EventStreamsMax.Shown(strconv.Itoa)),
 		)
 	}
 
@@ -694,6 +694,17 @@ func adminSettingsContent(ctx context.Context, request *PageRequest) (templ.Comp
 			Rows: rows, Missing: held.missing(), Controls: true,
 		},
 	}), nil
+}
+
+func formatResourceThreshold(percent Fact[float64], delay Fact[time.Duration]) Shown {
+	return percent.Shown(func(pct float64) string {
+		d, given := delay.Value()
+		if !given {
+			return textbuf.New().Str(strconv.FormatFloat(pct, 'f', -1, 64)).Byte('%').String()
+		}
+		return textbuf.New().Str(strconv.FormatFloat(pct, 'f', -1, 64)).
+			Str("% for ").Str(durationText(d)).String()
+	})
 }
 
 // durationText answers a duration in whole days, hours or minutes when it is

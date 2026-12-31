@@ -1063,6 +1063,9 @@ func devicesAlarmRows(request *PageRequest, name string) []ValueView {
 
 	own := make([]Alarm, 0, devicesPanelAlarmsMax)
 	for index := range alarms {
+		if alarms[index].Hidden() {
+			continue
+		}
 		if alarms[index].Device == name {
 			own = append(own, alarms[index])
 		}

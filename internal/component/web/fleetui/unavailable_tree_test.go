@@ -516,7 +516,7 @@ func TestAbsentLevelEventScope(t *testing.T) {
 	ctx := t.Context()
 	parts := partsOf(newTestSource())
 	answering := parts.InventoryHealthPart
-	changed := Event{Kind: EventDeviceChanged, Device: coreAms01}
+	changed := Event{Kind: EventDeviceChanged, Devices: []string{coreAms01}}
 
 	parts.InventoryHealthPart = nil
 	scope, err := newEventScope(ctx, parts, testAddress(t, "/fleet/group/version=1.4.2/dashboard/"))
@@ -548,12 +548,12 @@ func TestAbsentLevelEventScope(t *testing.T) {
 // PREVENTS: a page that keeps the state of a part that answers again.
 func TestAbsentLevelEventScopeAfterAMember(t *testing.T) {
 	ctx := t.Context()
-	outside := Event{Kind: EventDeviceChanged, Device: coreAms01}
+	outside := Event{Kind: EventDeviceChanged, Devices: []string{coreAms01}}
 	members := map[string]struct{}{cpe0113: {}, edgeLon01: {}, edgeLon02: {}}
 
 	for _, first := range []Event{
-		{Kind: EventDeviceChanged, Device: edgeLon01},
-		{Kind: EventAlarmOpened, Device: edgeLon01},
+		{Kind: EventDeviceChanged, Devices: []string{edgeLon01}},
+		{Kind: EventAlarmOpened, Devices: []string{edgeLon01}},
 		{Kind: EventTaskEnded},
 		{Kind: EventRegistryChanged},
 	} {

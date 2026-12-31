@@ -247,17 +247,26 @@ func (*testSource) PendingChanges(context.Context) (int, error) {
 	return 0, nil
 }
 
-func (source *testSource) Alarms(context.Context) ([]Alarm, error) {
-	return testAlarms(), nil
+func (source *testSource) Alarms(context.Context, string) (AlarmPage, error) {
+	alarms := testAlarms()
+	return AlarmPage{Alarms: alarms, Total: len(alarms), Shown: len(alarms)}, nil
 }
 
-func (source *testSource) Tasks(context.Context) ([]Task, error) {
-	return source.tasks, nil
+func (source *testSource) Tasks(context.Context) (TasksAnswer, error) {
+	running := 0
+	byState := make(map[TaskState]int)
+	for index := range source.tasks {
+		if source.tasks[index].State.Active() {
+			running++
+		}
+		byState[source.tasks[index].State]++
+	}
+	return TasksAnswer{Tasks: source.tasks, Total: len(source.tasks), Running: running, ByState: byState}, nil
 }
 
 // Task answers one task of the test estate, with no per-device result: the
 // shell's task panel asks it of every row it lists.
-func (source *testSource) Task(_ context.Context, id string) (TaskDetail, error) {
+func (source *testSource) Task(_ context.Context, id, _ string) (TaskDetail, error) {
 	for index := range source.tasks {
 		if source.tasks[index].ID == id {
 			return TaskDetail{Task: source.tasks[index]}, nil
@@ -266,6 +275,26 @@ func (source *testSource) Task(_ context.Context, id string) (TaskDetail, error)
 
 	return TaskDetail{}, opererr.Wrap(ErrObjectUnknown, "No task is named "+id+".",
 		"The test estate keeps no such task.", "ask for a task of testTasks")
+}
+
+func (*testSource) CanCancelTask(context.Context) (bool, error) { return true, nil }
+
+func (*testSource) CancelTask(context.Context, string) (Task, error) {
+	return Task{}, partNotAvailable("Canceling a task")
+}
+
+func (*testSource) CanRetryTask(context.Context) (bool, error) { return true, nil }
+
+func (*testSource) RetryTask(context.Context, string) (TaskActionResult, error) {
+	return TaskActionResult{}, partNotAvailable("Retrying a task")
+}
+
+func (*testSource) DiagnosticTools(context.Context) ([]DiagnosticTool, error) {
+	return nil, nil
+}
+
+func (*testSource) RunDiagnostic(context.Context, string, []string) (Task, error) {
+	return Task{}, partNotAvailable("Running diagnostics")
 }
 
 func (source *testSource) Subscribe(context.Context) (*Subscription, error) {

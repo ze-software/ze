@@ -50,6 +50,9 @@ var (
 	// concurrent set queries as its admission limit allows, and the caller
 	// should try again after the hub's retry delay.
 	ErrHistoryBusy = errors.New("the hub is busy with other history queries")
+	// ErrSnapshotExpired means a paginated alarm read could not finish before
+	// the hub retired the snapshot. ReadAllAlarms restarts once from the start.
+	ErrSnapshotExpired = errors.New("alarm snapshot expired")
 )
 
 // HistoryBusyRetryError wraps ErrHistoryBusy with a caller-specific retry

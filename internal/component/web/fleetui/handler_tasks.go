@@ -305,7 +305,7 @@ func activityTaskRow(ctx context.Context, request *PageRequest, task *Task, eye 
 	detail, _ := answer.Value()
 
 	row := taskRowView(request, task)
-	if !task.State.Active() {
+	if task.State.Ended() {
 		row.When += ", after " + activityDuration(task.Ended.Sub(task.Started))
 	}
 	row.EyeHref = eye
@@ -325,7 +325,7 @@ func (list *TaskListView) add(row TaskRowView, missing *Shown) {
 
 // askTask answers the question about the task id, for partFact and partObject.
 func askTask(id string) func(ActivityPart, context.Context) (TaskDetail, error) {
-	return func(part ActivityPart, ctx context.Context) (TaskDetail, error) { return part.Task(ctx, id) }
+	return func(part ActivityPart, ctx context.Context) (TaskDetail, error) { return part.Task(ctx, id, "") }
 }
 
 // taskDetail answers one task with its results, or the state of the activity
@@ -527,7 +527,7 @@ func taskActionToast(ctx context.Context, request *PageRequest, item string) Toa
 	if request.Source.ActivityPart == nil {
 		return refusalToast(partNotAvailable("The task action"), list)
 	}
-	detail, err := request.Source.Task(ctx, id)
+	detail, err := request.Source.Task(ctx, id, "")
 	if err != nil {
 		return refusalToast(err, list)
 	}

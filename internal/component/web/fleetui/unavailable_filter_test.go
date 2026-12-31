@@ -514,12 +514,16 @@ func TestBulkActionOnEveryMatchNeedsAFilter(t *testing.T) {
 // failingAlarms is an activity part that fails for the alarms alone.
 type failingAlarms struct{ ActivityPart }
 
-func (failingAlarms) Alarms(context.Context) ([]Alarm, error) { return nil, failingActivity{}.err() }
+func (failingAlarms) Alarms(context.Context, string) (AlarmPage, error) {
+	return AlarmPage{}, failingActivity{}.err()
+}
 
 // failingTasks is an activity part that fails for the tasks alone.
 type failingTasks struct{ ActivityPart }
 
-func (failingTasks) Tasks(context.Context) ([]Task, error) { return nil, failingActivity{}.err() }
+func (failingTasks) Tasks(context.Context) (TasksAnswer, error) {
+	return TasksAnswer{}, failingActivity{}.err()
+}
 
 // TestAlarmAndTaskFlagsRefusedApart applies both flags while the activity part
 // answers one of its two questions and fails for the other.

@@ -668,11 +668,24 @@ func versionsBehind(views []DeviceView) []string {
 	return []string{}
 }
 
-// TopAlarms answers the most severe alarms, at most limit: the most severe
+// shownAlarms returns the slice of alarms that are not hidden behind another
+// alarm's cause.
+func shownAlarms(alarms []Alarm) []Alarm {
+	shown := make([]Alarm, 0, len(alarms))
+	for index := range alarms {
+		if alarms[index].Hidden() {
+			continue
+		}
+		shown = append(shown, alarms[index])
+	}
+	return shown
+}
+
+// TopAlarms answers the most severe shown alarms, at most limit: the most severe
 // first, then the oldest first. It is the default order of an alarms table
 // and the content of an alarms card.
 func TopAlarms(alarms []Alarm, limit int) []Alarm {
-	ordered := slices.Clone(alarms)
+	ordered := shownAlarms(alarms)
 	slices.SortStableFunc(ordered, func(a, b Alarm) int {
 		if order := cmp.Compare(a.Severity, b.Severity); order != 0 {
 			return order

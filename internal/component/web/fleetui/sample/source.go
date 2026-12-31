@@ -356,29 +356,90 @@ func (source *estate) HistoryUsage(context.Context) (fleetui.HistoryUsage, error
 	return historyUsage(source.snapshot()), nil
 }
 
-// Alarms answers the open alarms.
-func (source *estate) Alarms(context.Context) ([]fleetui.Alarm, error) {
-	return alarmsAt(source.snapshot()), nil
+// Alarms answers one page of open alarms at cursor.
+func (source *estate) Alarms(_ context.Context, cursor string) (fleetui.AlarmPage, error) {
+	return alarmPageAt(source.snapshot(), cursor), nil
 }
 
 // AlarmHistory answers the alarms of one device over the last week.
-func (source *estate) AlarmHistory(_ context.Context, device string) ([]fleetui.AlarmEvent, error) {
+func (source *estate) AlarmHistory(_ context.Context, device string) (fleetui.AlarmHistory, error) {
 	row, err := findRow(device)
 	if err != nil {
-		return nil, err
+		return fleetui.AlarmHistory{}, err
 	}
 
 	return alarmHistoryAt(source.snapshot(), row.name), nil
 }
 
 // Tasks answers the tasks the sample hub keeps.
-func (source *estate) Tasks(context.Context) ([]fleetui.Task, error) {
+func (source *estate) Tasks(context.Context) (fleetui.TasksAnswer, error) {
 	return tasksAt(source.snapshot()), nil
 }
 
 // Task answers one task with its per-device results.
-func (source *estate) Task(_ context.Context, id string) (fleetui.TaskDetail, error) {
-	return taskAt(source.snapshot(), id)
+func (source *estate) Task(_ context.Context, id, cursor string) (fleetui.TaskDetail, error) {
+	return taskAt(source.snapshot(), id, cursor)
+}
+
+// CanCancelTask reports true in the sample build.
+func (*estate) CanCancelTask(context.Context) (bool, error) {
+	return true, nil
+}
+
+// CancelTask answers a demonstrative canceled task.
+func (source *estate) CancelTask(_ context.Context, id string) (fleetui.Task, error) {
+	detail, err := taskAt(source.snapshot(), id, "")
+	if err != nil {
+		return fleetui.Task{}, err
+	}
+	task := detail.Task
+	task.State = fleetui.TaskStateCanceled
+	task.CanCancel = false
+	task.Ended = source.clock()
+	return task, nil
+}
+
+// CanRetryTask reports true in the sample build.
+func (*estate) CanRetryTask(context.Context) (bool, error) {
+	return true, nil
+}
+
+// RetryTask answers a demonstrative retry task.
+func (source *estate) RetryTask(_ context.Context, id string) (fleetui.TaskActionResult, error) {
+	detail, err := taskAt(source.snapshot(), id, "")
+	if err != nil {
+		return fleetui.TaskActionResult{}, err
+	}
+	task := detail.Task
+	task.ID = detail.Task.ID + "-retry"
+	task.RetryOf = detail.Task.ID
+	task.State = fleetui.TaskStateRunning
+	task.Finished = 0
+	task.Failed = 0
+	task.Started = source.clock()
+	task.CanCancel = true
+	task.CanRetry = false
+	return fleetui.TaskActionResult{Task: task}, nil
+}
+
+// DiagnosticTools answers the sample read-only diagnostic tools.
+func (*estate) DiagnosticTools(context.Context) ([]fleetui.DiagnosticTool, error) {
+	return sampleDiagnosticTools(), nil
+}
+
+// RunDiagnostic starts a demonstrative diagnostic task in the sample build.
+func (source *estate) RunDiagnostic(_ context.Context, tool string, devices []string) (fleetui.Task, error) {
+	return fleetui.Task{
+		ID:        "T-sample-tool",
+		Kind:      kindDiagnostic,
+		KindWords: fleetui.TaskKindWords(kindDiagnostic),
+		Actor:     actorThomas,
+		Target:    tool,
+		Devices:   append([]string(nil), devices...),
+		State:     fleetui.TaskStateRunning,
+		CanCancel: true,
+		Started:   source.clock(),
+	}, nil
 }
 
 // DeviceConfig answers the configuration the sample hub holds for a device.

@@ -359,17 +359,21 @@ type AccessProfile struct {
 	Rollouts    AccessGrant
 }
 
-// Settings is the fleet settings of a hub.
+// Settings is the fleet settings of a hub. Any field not answered by the hub
+// carries an unreported Fact and renders as "Not reported", never 0.
 type Settings struct {
 	// OfflineAlarmDelay is how long a device stays without a connection
 	// before its offline alarm opens.
-	OfflineAlarmDelay time.Duration
-	// ResourceAlarmPercent is the use above which a resource alarm opens,
-	// and ResourceAlarmDelay how long it must stay above.
-	ResourceAlarmPercent float64
-	ResourceAlarmDelay   time.Duration
+	OfflineAlarmDelay Fact[time.Duration]
+	// CPUAlarmPercent, MemoryAlarmPercent, and StorageAlarmPercent are the
+	// bus hub alarms resource thresholds above which resource alarms open after
+	// ResourceAlarmDelay.
+	CPUAlarmPercent     Fact[float64]
+	MemoryAlarmPercent  Fact[float64]
+	StorageAlarmPercent Fact[float64]
+	ResourceAlarmDelay  Fact[time.Duration]
 	// FinishedTasksKept is how many finished tasks the hub keeps.
-	FinishedTasksKept int
+	FinishedTasksKept Fact[int]
 	// EventStreamsMax is the maximum of live event streams.
-	EventStreamsMax int
+	EventStreamsMax Fact[int]
 }

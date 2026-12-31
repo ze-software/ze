@@ -111,7 +111,7 @@ func (live *liveStream) close() {
 
 // publish hands one event of kind about device to the source's feed.
 func (live *liveStream) publish(kind EventKind, device string) {
-	live.source.feed.Publish(Event{Kind: kind, At: testNow, Device: device})
+	live.source.feed.Publish(Event{Kind: kind, At: testNow, Devices: []string{device}})
 }
 
 // TestEventStreamScopesTheContent publishes changes inside and outside the
@@ -303,14 +303,14 @@ func TestEventScopeFollowsAGroupThatChanges(t *testing.T) {
 	scope, err := newEventScope(ctx, partsOf(source), Address{Kind: ObjectGroup, Group: path, Tab: TabDashboard})
 	require.NoError(t, err)
 
-	assert.Equal(t, regionTree, scope.stale(Event{Kind: EventDeviceChanged, Device: coreAms01}))
+	assert.Equal(t, regionTree, scope.stale(Event{Kind: EventDeviceChanged, Devices: []string{coreAms01}}))
 	assert.Zero(t, scope.settle(ctx, partsOf(source)), "the group holds the devices it held")
 	assert.Zero(t, scope.settle(ctx, partsOf(source)), "with no change outside the group nothing is read again")
 
 	// The stream believed the group smaller than it is: a device outside
 	// its members changed, and reading the group again finds it inside.
 	delete(scope.members, coreLon01)
-	assert.Equal(t, regionTree, scope.stale(Event{Kind: EventDeviceChanged, Device: coreLon01}))
+	assert.Equal(t, regionTree, scope.stale(Event{Kind: EventDeviceChanged, Devices: []string{coreLon01}}))
 	assert.Equal(t, regionContent, scope.settle(ctx, partsOf(source)))
 	assert.Contains(t, scope.members, coreLon01)
 }
@@ -347,7 +347,7 @@ func (script *stepScript) Step() (Event, error) {
 // PREVENTS: a states page whose controls change the estate with nothing on
 // the page saying so.
 func TestStepRouteAnswersHtmxAToast(t *testing.T) {
-	script := &stepScript{events: []Event{{Kind: EventDeviceChanged, Device: edgeLon01}}}
+	script := &stepScript{events: []Event{{Kind: EventDeviceChanged, Devices: []string{edgeLon01}}}}
 
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, stepPath, http.NoBody)
 	request.Header.Set(headerHTMXRequest, htmxTrue)
@@ -378,7 +378,7 @@ func TestStepRouteAnswersHtmxAToast(t *testing.T) {
 // change.
 func TestStepRouteAdvancesTheScript(t *testing.T) {
 	script := &stepScript{events: []Event{
-		{Kind: EventDeviceChanged, Device: edgeLon01},
+		{Kind: EventDeviceChanged, Devices: []string{edgeLon01}},
 		{Kind: EventTaskEnded},
 	}}
 	handler := newStepHandler(script)

@@ -27,9 +27,11 @@ type DeviceView struct {
 	Device Device
 	// State is the display state, the same wherever the device is shown.
 	State DisplayState
-	// AlarmsOpen counts the open alarms about the device, or holds the state
+	// AlarmsOpen counts the shown open alarms about the device, or holds the state
 	// of the part that did not answer them.
-	AlarmsOpen Fact[int]
+	AlarmsOpen           Fact[int]
+	AlarmsDegraded       bool
+	AlarmsDegradedReason string
 	// TasksActive counts the pending and running tasks that target the
 	// device, or holds the state of the part that did not answer them.
 	TasksActive Fact[int]
@@ -54,6 +56,9 @@ func DeriveDevices(devices []Device, alarms Fact[[]Alarm], tasks Fact[[]Task], n
 	open, _ := alarms.Value()
 	alarmsOpen := make(map[string]int, len(open))
 	for index := range open {
+		if open[index].Hidden() {
+			continue
+		}
 		alarmsOpen[open[index].Device]++
 	}
 

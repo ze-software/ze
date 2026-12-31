@@ -274,6 +274,8 @@ type TreeNode struct {
 	// Attention reports that a device below the node is not healthy. The
 	// row's count then takes the warning color.
 	Attention bool
+	// AlarmsDegraded reports that the estate alarm list is incomplete.
+	AlarmsDegraded bool
 	// Children holds the nodes of the next level, ordered by the level, the
 	// node of the devices that lack the key last.
 	Children []TreeNode
@@ -288,6 +290,8 @@ type TreeDevice struct {
 	State DisplayState
 	// AlarmsOpen is the number the row's badge shows when it is not zero.
 	AlarmsOpen int
+	// AlarmsDegraded reports that the estate alarm list is incomplete.
+	AlarmsDegraded bool
 	// Busy reports that a task targets the device, so a spinner replaces
 	// the row's state icon.
 	Busy bool
@@ -346,6 +350,9 @@ func buildNode(node *TreeNode, members []*DeviceView, levels []builtLevel) {
 		}
 		if member.State != DisplayStateHealthy {
 			node.Attention = true
+		}
+		if member.AlarmsDegraded {
+			node.AlarmsDegraded = true
 		}
 	}
 
@@ -423,10 +430,11 @@ func treeDevices(members []*DeviceView) []TreeDevice {
 	rows := make([]TreeDevice, 0, len(members))
 	for _, member := range members {
 		rows = append(rows, TreeDevice{
-			Name:       member.Device.Name,
-			State:      member.State,
-			AlarmsOpen: member.alarms(),
-			Busy:       member.busy(),
+			Name:           member.Device.Name,
+			State:          member.State,
+			AlarmsOpen:     member.alarms(),
+			AlarmsDegraded: member.AlarmsDegraded,
+			Busy:           member.busy(),
 		})
 	}
 	slices.SortFunc(rows, func(a, b TreeDevice) int { return cmp.Compare(a.Name, b.Name) })

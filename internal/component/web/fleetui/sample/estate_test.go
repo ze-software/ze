@@ -60,10 +60,12 @@ func readEstate(t *testing.T, source *estate) *estateFacts {
 	require.NoError(t, err)
 	facts.devices, err = source.Parts().Devices(ctx)
 	require.NoError(t, err)
-	facts.alarms, err = source.Alarms(ctx)
+	alarmPage, err := source.Alarms(ctx, "")
 	require.NoError(t, err)
-	facts.tasks, err = source.Tasks(ctx)
+	facts.alarms = alarmPage.Alarms
+	taskList, err := source.Tasks(ctx)
 	require.NoError(t, err)
+	facts.tasks = taskList.Tasks
 	facts.rollouts, err = source.Rollouts(ctx)
 	require.NoError(t, err)
 
@@ -223,12 +225,28 @@ func TestSampleEstateInvariants(t *testing.T) {
 	})
 
 	t.Run("alarms", func(t *testing.T) {
-		require.Len(t, facts.alarms, 12)
+		require.Len(t, facts.alarms, 13)
 
+		alarmByID := make(map[string]*fleetui.Alarm, len(facts.alarms))
+		for at := range facts.alarms {
+			alarmByID[facts.alarms[at].ID] = &facts.alarms[at]
+		}
 		severities := map[fleetui.AlarmSeverity]int{}
+		hiddenCount := 0
 		open := 0
 		for at := range facts.alarms {
 			alarm := &facts.alarms[at]
+			if alarm.Hidden() {
+				hiddenCount++
+				facts.view(t, alarm.Device)
+				cause := alarmByID[alarm.HiddenBehindID]
+				require.NotNil(t, cause, alarm.ID)
+				assert.Equal(t, alarm.Device, cause.Device, alarm.ID)
+				assert.False(t, cause.Hidden(), alarm.ID)
+				assert.Equal(t, alarm.HiddenBehindKind, cause.Kind, alarm.ID)
+				assert.Equal(t, alarm.HiddenBehindSummary, cause.Summary, alarm.ID)
+				continue
+			}
 			severities[alarm.Severity]++
 			assertAlarmFitsDevice(t, alarm, facts.view(t, alarm.Device))
 		}
@@ -243,7 +261,8 @@ func TestSampleEstateInvariants(t *testing.T) {
 			fleetui.AlarmSeverityWarning:       5,
 			fleetui.AlarmSeverityInformational: 3,
 		}, severities)
-		assert.Equal(t, 12, open, "every alarm is counted on a device")
+		assert.Equal(t, 12, open, "every shown alarm is counted on a device")
+		assert.Equal(t, 1, hiddenCount, "one open sample alarm is hidden behind its cause")
 	})
 
 	t.Run("alarm history", func(t *testing.T) {
@@ -252,16 +271,16 @@ func TestSampleEstateInvariants(t *testing.T) {
 
 			history, err := source.AlarmHistory(t.Context(), device)
 			require.NoError(t, err)
-			require.NotEmpty(t, history, device)
+			require.NotEmpty(t, history.Events, device)
 
 			uncleared := 0
-			for index := range history {
-				event := &history[index]
+			for index := range history.Events {
+				event := &history.Events[index]
 				assert.LessOrEqual(t, facts.now.Sub(event.Opened), historyRetention, device)
 				if index > 0 {
-					assert.False(t, event.Opened.After(history[index-1].Opened), "%s: newest first", device)
+					assert.False(t, event.Opened.After(history.Events[index-1].Opened), "%s: newest first", device)
 				}
-				if !event.Cleared {
+				if !event.Cleared && event.Hidden != fleetui.AlarmHiddenYes {
 					uncleared++
 				}
 			}
@@ -395,7 +414,7 @@ func assertTaskHolds(t *testing.T, source *estate, facts *estateFacts, task *fle
 		assert.LessOrEqual(t, facts.now.Sub(task.Ended), day, "%s ended in the last day", task.ID)
 	}
 
-	detail, err := source.Task(t.Context(), task.ID)
+	detail, err := source.Task(t.Context(), task.ID, "")
 	require.NoError(t, err)
 	require.Len(t, detail.Results, task.Finished, task.ID)
 	require.Len(t, detail.AuditIDs, 1, task.ID)

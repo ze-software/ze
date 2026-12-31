@@ -22,8 +22,8 @@ func TestSampleTaskKindsHaveWords(t *testing.T) {
 	collect := func() {
 		tasks, err := source.Tasks(ctx)
 		require.NoError(t, err)
-		for index := range tasks {
-			kinds[tasks[index].Kind] = struct{}{}
+		for index := range tasks.Tasks {
+			kinds[tasks.Tasks[index].Kind] = struct{}{}
 		}
 	}
 

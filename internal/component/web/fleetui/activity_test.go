@@ -94,7 +94,7 @@ func newActivitySource() *activitySource {
 	return source
 }
 
-func (source *activitySource) Task(_ context.Context, id string) (TaskDetail, error) {
+func (source *activitySource) Task(_ context.Context, id, _ string) (TaskDetail, error) {
 	for index := range source.details {
 		held := &source.details[index]
 		if held.task.ID == id {
@@ -109,19 +109,22 @@ func (source *activitySource) Task(_ context.Context, id string) (TaskDetail, er
 // AlarmHistory answers three alarms of every device: one open, one that
 // cleared three days ago, and one that cleared ten days ago, which is older
 // than the week the side panel shows.
-func (source *activitySource) AlarmHistory(context.Context, string) ([]AlarmEvent, error) {
+func (source *activitySource) AlarmHistory(context.Context, string) (AlarmHistory, error) {
 	days := func(count int) time.Time { return testNow.Add(-time.Duration(count) * 24 * time.Hour) }
 
-	return []AlarmEvent{
-		{Kind: "component-down", Severity: AlarmSeverityCritical, Summary: "bgp is down", Opened: testNow.Add(-2 * time.Hour)},
-		{
-			Kind: "resource-high", Severity: AlarmSeverityWarning, Summary: "memory above 90%",
-			Opened: days(4), Cleared: true, ClearedAt: days(3),
+	return AlarmHistory{
+		Events: []AlarmEvent{
+			{Kind: "component-down", Severity: AlarmSeverityCritical, Summary: "bgp is down", Opened: testNow.Add(-2 * time.Hour), Hidden: AlarmHiddenNo},
+			{
+				Kind: "resource-high", Severity: AlarmSeverityWarning, Summary: "memory above 90%",
+				Opened: days(4), Cleared: true, ClearedAt: days(3), Hidden: AlarmHiddenNo,
+			},
+			{
+				Kind: "config-rejected", Severity: AlarmSeverityWarning, Summary: "an old rejection",
+				Opened: days(11), Cleared: true, ClearedAt: days(10), Hidden: AlarmHiddenNo,
+			},
 		},
-		{
-			Kind: "config-rejected", Severity: AlarmSeverityWarning, Summary: "an old rejection",
-			Opened: days(11), Cleared: true, ClearedAt: days(10),
-		},
+		RetainedSince: days(7),
 	}, nil
 }
 
@@ -132,7 +135,7 @@ type steppedSource struct {
 }
 
 func (steppedSource) Step() (Event, error) {
-	return Event{Kind: EventDeviceChanged, Device: edgeLon01}, nil
+	return Event{Kind: EventDeviceChanged, Devices: []string{edgeLon01}}, nil
 }
 
 func (steppedSource) Hold() {}
@@ -475,4 +478,115 @@ func TestAlarmsShowAFilterAndASortRefusalTogether(t *testing.T) {
 	assert.Equal(t, base+2, strings.Count(refused, "Fix: "))
 	assert.Contains(t, refused, "nosuchfield")
 	assert.Contains(t, refused, "nosuchcolumn")
+}
+
+type pagedAlarmsStub struct {
+	ActivityPart
+	alarms func(ctx context.Context, cursor string) (AlarmPage, error)
+}
+
+func (s *pagedAlarmsStub) Alarms(ctx context.Context, cursor string) (AlarmPage, error) {
+	return s.alarms(ctx, cursor)
+}
+
+func TestReadAllAlarmsPaginationAndExpiredRetry(t *testing.T) {
+	t.Run("paginates and merges degraded", func(t *testing.T) {
+		var cursors []string
+		stub := &pagedAlarmsStub{
+			alarms: func(_ context.Context, cursor string) (AlarmPage, error) {
+				cursors = append(cursors, cursor)
+				if cursor == "" {
+					return AlarmPage{
+						Alarms:  []Alarm{{ID: "a1"}, {ID: "a2", HiddenBehindID: "a1"}},
+						Total:   3,
+						Shown:   2,
+						Hidden:  1,
+						HasMore: true,
+						Cursor:  "p2",
+					}, nil
+				}
+				return AlarmPage{
+					Alarms:         []Alarm{{ID: "a3"}},
+					Degraded:       true,
+					DegradedReason: "store degraded",
+				}, nil
+			},
+		}
+		got, err := ReadAllAlarms(t.Context(), stub)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"", "p2"}, cursors)
+		require.Len(t, got.Alarms, 3)
+		assert.Equal(t, 3, got.Total)
+		assert.Equal(t, 2, got.Shown)
+		assert.Equal(t, 1, got.Hidden)
+		assert.True(t, got.Degraded)
+		assert.Equal(t, "store degraded", got.DegradedReason)
+	})
+
+	t.Run("restarts once on expired snapshot", func(t *testing.T) {
+		calls := 0
+		stub := &pagedAlarmsStub{
+			alarms: func(_ context.Context, cursor string) (AlarmPage, error) {
+				calls++
+				if calls == 1 {
+					return AlarmPage{Alarms: []Alarm{{ID: "stale"}}, HasMore: true, Cursor: "c1"}, nil
+				}
+				if calls == 2 {
+					return AlarmPage{}, opererr.Wrap(ErrSnapshotExpired, "expired", "rotated", "retry")
+				}
+				if cursor == "" {
+					return AlarmPage{Alarms: []Alarm{{ID: "fresh"}}, Total: 1, Shown: 1}, nil
+				}
+				return AlarmPage{}, nil
+			},
+		}
+		got, err := ReadAllAlarms(t.Context(), stub)
+		require.NoError(t, err)
+		assert.Equal(t, 3, calls)
+		require.Len(t, got.Alarms, 1)
+		assert.Equal(t, "fresh", got.Alarms[0].ID)
+	})
+
+	t.Run("fails when second attempt also expires", func(t *testing.T) {
+		stub := &pagedAlarmsStub{
+			alarms: func(_ context.Context, _ string) (AlarmPage, error) {
+				return AlarmPage{}, opererr.Wrap(ErrSnapshotExpired, "expired", "rotated", "retry")
+			},
+		}
+		_, err := ReadAllAlarms(t.Context(), stub)
+		require.ErrorIs(t, err, ErrSnapshotExpired)
+	})
+
+	t.Run("refuses repeating cursor", func(t *testing.T) {
+		stub := &pagedAlarmsStub{
+			alarms: func(_ context.Context, _ string) (AlarmPage, error) {
+				return AlarmPage{Alarms: []Alarm{{ID: "a1"}}, HasMore: true, Cursor: "same"}, nil
+			},
+		}
+		_, err := ReadAllAlarms(t.Context(), stub)
+		require.Error(t, err)
+	})
+}
+
+type unreportedSettingsStub struct {
+	*manageSource
+}
+
+func (unreportedSettingsStub) Settings(context.Context) (Settings, error) {
+	return Settings{
+		OfflineAlarmDelay: Given(5 * time.Minute),
+		CPUAlarmPercent:   Given(90.0),
+	}, nil
+}
+
+func TestAdminSettingsRendersUnreportedThresholds(t *testing.T) {
+	req := manageRequest(t, "/fleet/admin/settings/")
+	req.Source = partsOf(unreportedSettingsStub{manageSource: newManageSource()})
+	comp, err := adminSettingsContent(t.Context(), req)
+	require.NoError(t, err)
+	body := renderMarkup(t, comp)
+	assert.Contains(t, body, "CPU alarm threshold")
+	assert.Contains(t, body, "Memory alarm threshold")
+	assert.Contains(t, body, "Storage alarm threshold")
+	assert.Contains(t, body, "Not reported")
 }

@@ -37,6 +37,13 @@ const (
 	enumWordRunning     = "Running"
 	enumWordRejected    = "Rejected"
 	enumWordSucceeded   = "Succeeded"
+	enumWordUnknown     = "Unknown"
+	enumWordWaiting     = "Waiting"
+	enumWordReplaced    = "Replaced"
+	enumWordSkipped     = "Skipped"
+	enumKeyWaiting      = "waiting"
+	enumKeyReplaced     = "replaced"
+	enumKeySkipped      = "skipped"
 )
 
 // enumText answers the entry of table for value, or enumInvalid for a value
@@ -338,16 +345,26 @@ const (
 	AuditResultCanceled
 	// AuditResultPartlyFailed means the work failed on some devices.
 	AuditResultPartlyFailed
+	// AuditResultWaiting means devices wait to be reached.
+	AuditResultWaiting
+	// AuditResultUnknown means the hub cannot tell the result.
+	AuditResultUnknown
+	// AuditResultReplaced means a newer write replaced the pending target.
+	AuditResultReplaced
+	// AuditResultSkipped means the device was skipped before running.
+	AuditResultSkipped
 )
 
 var (
 	auditResultWords = []string{
 		enumWordUnspecified, "Recorded", "Started", enumWordPending, enumWordRunning, "Paused",
 		enumWordSucceeded, enumWordFailed, "Canceled", "Partly failed",
+		enumWordWaiting, enumWordUnknown, enumWordReplaced, enumWordSkipped,
 	}
 	auditResultKeys = []string{
 		enumKeyUnspecified, "recorded", "started", enumKeyPending, enumKeyRunning, "paused",
 		enumKeySucceeded, enumKeyFailed, "canceled", "partly-failed",
+		enumKeyWaiting, enumKeyUnknown, enumKeyReplaced, enumKeySkipped,
 	}
 )
 
@@ -436,14 +453,30 @@ const (
 	TaskStateCanceled
 	// TaskStatePartlyFailed means some devices succeeded and some failed.
 	TaskStatePartlyFailed
+	// TaskStateWaiting means the task or target waits for a device.
+	TaskStateWaiting
+	// TaskStateUnknown means the hub cannot tell the state.
+	TaskStateUnknown
+	// TaskStateReplaced means a newer write replaced the target.
+	TaskStateReplaced
+	// TaskStateSkipped means the target was skipped.
+	TaskStateSkipped
 )
 
 var (
-	taskStateWords = []string{enumWordUnspecified, enumWordPending, enumWordRunning, enumWordSucceeded, enumWordFailed, "Canceled", "Partly failed"}
-	taskStateKeys  = []string{enumKeyUnspecified, enumKeyPending, enumKeyRunning, enumKeySucceeded, enumKeyFailed, "canceled", "partly-failed"}
+	taskStateWords = []string{
+		enumWordUnspecified, enumWordPending, enumWordRunning, enumWordSucceeded, enumWordFailed,
+		"Canceled", "Partly failed", enumWordWaiting, enumWordUnknown, enumWordReplaced, enumWordSkipped,
+	}
+	taskStateKeys = []string{
+		enumKeyUnspecified, enumKeyPending, enumKeyRunning, enumKeySucceeded, enumKeyFailed,
+		"canceled", "partly-failed", enumKeyWaiting, enumKeyUnknown, enumKeyReplaced, enumKeySkipped,
+	}
 	// taskStateActive marks the states of a task that is not over: pending
 	// and running.
-	taskStateActive = []bool{false, true, true, false, false, false, false}
+	taskStateActive = []bool{false, true, true, false, false, false, false, false, false, false, false}
+	// taskStateEnded marks terminal states where an end timestamp is valid.
+	taskStateEnded = []bool{false, false, false, true, true, true, true, false, true, true, true}
 )
 
 // String answers the word a page shows for the task state.
@@ -462,6 +495,16 @@ func (state TaskState) Key() string {
 func (state TaskState) Active() bool {
 	if int(state) < len(taskStateActive) {
 		return taskStateActive[state]
+	}
+
+	return false
+}
+
+// Ended reports whether a task in this state has ended and carries an end time.
+// Waiting is never reported as ended.
+func (state TaskState) Ended() bool {
+	if int(state) < len(taskStateEnded) {
+		return taskStateEnded[state]
 	}
 
 	return false

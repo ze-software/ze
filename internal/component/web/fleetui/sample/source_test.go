@@ -110,19 +110,19 @@ func TestSampleAnswersEveryQuestion(t *testing.T) {
 			return len(usage.Largest) == fleetui.HistoryDevicesMax && usage.SizeBytes < usage.CapBytes, err
 		}},
 		{"Alarms", func() (bool, error) {
-			alarms, err := source.Alarms(ctx)
-			return len(alarms) > 0, err
+			alarms, err := source.Alarms(ctx, "")
+			return len(alarms.Alarms) > 0, err
 		}},
 		{"AlarmHistory", func() (bool, error) {
 			history, err := source.AlarmHistory(ctx, deviceEdgeLon04)
-			return len(history) > 0, err
+			return len(history.Events) > 0, err
 		}},
 		{"Tasks", func() (bool, error) {
 			tasks, err := source.Tasks(ctx)
-			return len(tasks) > 0, err
+			return len(tasks.Tasks) > 0, err
 		}},
 		{"Task", func() (bool, error) {
-			detail, err := source.Task(ctx, taskRejectedBatch)
+			detail, err := source.Task(ctx, taskRejectedBatch, "")
 			return len(detail.Results) > 0, err
 		}},
 		{"DeviceConfig", func() (bool, error) {
@@ -168,7 +168,9 @@ func TestSampleAnswersEveryQuestion(t *testing.T) {
 		}},
 		{"Settings", func() (bool, error) {
 			found, err := source.Settings(ctx)
-			return found.OfflineAlarmDelay > 0 && found.FinishedTasksKept > 0, err
+			delay, dGiven := found.OfflineAlarmDelay.Value()
+			kept, kGiven := found.FinishedTasksKept.Value()
+			return dGiven && delay > 0 && kGiven && kept > 0, err
 		}},
 		{"DeviceSystem", func() (bool, error) {
 			system, err := source.DeviceSystem(ctx, device)

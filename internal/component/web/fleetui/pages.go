@@ -39,8 +39,10 @@ type Snapshot struct {
 	// Alarms and Tasks hold what the activity part answers. Without the part,
 	// or when it fails, each holds the state of the part, and so do the counts
 	// of Views.
-	Alarms Fact[[]Alarm]
-	Tasks  Fact[[]Task]
+	Alarms     Fact[[]Alarm]
+	AlarmsList Fact[AlarmsAnswer]
+	Tasks      Fact[[]Task]
+	TasksList  Fact[TasksAnswer]
 	// InventoryHealth, LatestSample, RelayGrant and Assignment hold the
 	// batch state of each device-fact part for this snapshot (given when the
 	// part answered, or not-available / failed with its cause). They carry
@@ -81,15 +83,29 @@ func ReadSnapshot(ctx context.Context, source *Parts) (*Snapshot, error) {
 		return nil, err
 	}
 
-	alarms := partFact(ctx, source.ActivityPart, partActivity, ActivityPart.Alarms)
-	tasks := partFact(ctx, source.ActivityPart, partActivity, ActivityPart.Tasks)
+	alarmsList := partFact(ctx, source.ActivityPart, partActivity, func(part ActivityPart, ctx context.Context) (AlarmsAnswer, error) {
+		return ReadAllAlarms(ctx, part)
+	})
+	tasksList := partFact(ctx, source.ActivityPart, partActivity, ActivityPart.Tasks)
+	alarms := factOf(alarmsList, func(list AlarmsAnswer) []Alarm { return list.Alarms })
+	tasks := factOf(tasksList, func(list TasksAnswer) []Task { return list.Tasks })
+
+	views := DeriveDevices(devices, alarms, tasks, now)
+	if list, given := alarmsList.Value(); given && list.Degraded {
+		for index := range views {
+			views[index].AlarmsDegraded = true
+			views[index].AlarmsDegradedReason = list.DegradedReason
+		}
+	}
 
 	return &Snapshot{
 		Estate:          estate,
 		Now:             now,
-		Views:           DeriveDevices(devices, alarms, tasks, now),
+		Views:           views,
 		Alarms:          alarms,
+		AlarmsList:      alarmsList,
 		Tasks:           tasks,
+		TasksList:       tasksList,
 		InventoryHealth: states.inventory,
 		LatestSample:    states.samples,
 		RelayGrant:      states.grants,

@@ -192,6 +192,7 @@ func scopedAlarms(request *PageRequest) ([]alarmRow, []DeviceView, error) {
 	}
 
 	alarms, _ := request.Snapshot.Alarms.Value()
+	alarms = shownAlarms(alarms)
 	if request.Address.Kind != ObjectEstate {
 		alarms = ScopeAlarms(alarms, devices)
 	}
@@ -431,7 +432,11 @@ func alarmSidePanel(ctx context.Context, request *PageRequest) (templ.Component,
 
 	history := partFact(ctx, request.Source.ActivityPart, partActivity,
 		func(part ActivityPart, ctx context.Context) ([]AlarmEvent, error) {
-			return part.AlarmHistory(ctx, row.Alarm.Device)
+			ans, err := part.AlarmHistory(ctx, row.Alarm.Device)
+			if err != nil {
+				return nil, err
+			}
+			return ans.Events, nil
 		})
 	panel.Cards = append(panel.Cards, alarmHistoryCard(request, row, history))
 

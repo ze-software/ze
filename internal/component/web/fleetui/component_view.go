@@ -97,12 +97,14 @@ var (
 	alarmSeverityTones = []Tone{ToneNeutral, ToneError, ToneWarning, ToneAccent}
 	taskStateTones     = []Tone{
 		ToneNeutral, ToneNeutral, ToneProgress, ToneSuccess, ToneError, ToneMuted, ToneWarning,
+		ToneNeutral, ToneNeutral, ToneMuted, ToneMuted,
 	}
 	rolloutResultTones       = []Tone{ToneNeutral, ToneNeutral, ToneSuccess, ToneError}
 	configVersionResultTones = []Tone{ToneNeutral, ToneSuccess, ToneError, ToneMuted}
 	auditResultTones         = []Tone{
 		ToneNeutral, ToneSuccess, ToneAccent, ToneNeutral, ToneProgress, ToneWarning,
 		ToneSuccess, ToneError, ToneMuted, ToneWarning,
+		ToneNeutral, ToneNeutral, ToneMuted, ToneMuted,
 	}
 )
 

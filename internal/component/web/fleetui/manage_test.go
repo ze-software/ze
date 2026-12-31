@@ -160,8 +160,13 @@ func (source *manageSource) AccessProfiles(context.Context) ([]AccessProfile, er
 
 func (source *manageSource) Settings(context.Context) (Settings, error) {
 	return Settings{
-		OfflineAlarmDelay: 7 * 24 * time.Hour, ResourceAlarmPercent: 90, ResourceAlarmDelay: 5 * time.Minute,
-		FinishedTasksKept: 13, EventStreamsMax: 64,
+		OfflineAlarmDelay:   Given(7 * 24 * time.Hour),
+		CPUAlarmPercent:     Given(90.0),
+		MemoryAlarmPercent:  Given(90.0),
+		StorageAlarmPercent: Given(90.0),
+		ResourceAlarmDelay:  Given(5 * time.Minute),
+		FinishedTasksKept:   Given(13),
+		EventStreamsMax:     Given(64),
 	}, nil
 }
 

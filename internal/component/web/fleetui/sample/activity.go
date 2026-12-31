@@ -14,6 +14,7 @@ package sample
 import (
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,6 +67,11 @@ type alarmRow struct {
 	open    bool
 	// ofFault reports that the alarm reports the fault of its device.
 	ofFault bool
+	// hiddenBehind* mark an open alarm hidden behind an open cause on the same
+	// device.
+	hiddenBehindID      string
+	hiddenBehindKind    string
+	hiddenBehindSummary string
 }
 
 // alarmRows holds the twelve open alarms, four critical, five warnings and
@@ -82,6 +88,12 @@ var alarmRows = []alarmRow{
 		device: deviceEdgeAms02, summary: summaryBGPDown, open: true, ofFault: true,
 	},
 	offlineAlarm("A-1013", deviceCpe0127),
+	{
+		id: "A-1059", kind: alarmComponentDegraded, severity: fleetui.AlarmSeverityWarning,
+		device: deviceCpe0127, summary: summaryIfaceDegraded,
+		detail: "The Ethernet link has errors.", opened: offlineFor[deviceCpe0127] - 10*time.Minute, open: true,
+		hiddenBehindID: "A-1013", hiddenBehindKind: alarmDeviceOffline, hiddenBehindSummary: summaryOffline,
+	},
 	offlineAlarm("A-1056", deviceCpePar07),
 	offlineAlarm("A-1057", deviceCorePar02),
 	outageAlarm("A-1024", deviceEdgePar02),
@@ -228,6 +240,8 @@ func alarmsAt(snap *snapshot) []fleetui.Alarm {
 		alarm := fleetui.Alarm{
 			ID: row.id, Kind: row.kind, Severity: row.severity, Device: row.device,
 			Summary: row.summary, Detail: row.detail, Since: snap.ago(row.opened),
+			HiddenBehindID: row.hiddenBehindID, HiddenBehindKind: row.hiddenBehindKind,
+			HiddenBehindSummary: row.hiddenBehindSummary,
 		}
 		if row.ofFault {
 			if fault, faulty := faultOf(row.device); faulty {
@@ -241,9 +255,41 @@ func alarmsAt(snap *snapshot) []fleetui.Alarm {
 	return alarms
 }
 
+func alarmPageAt(snap *snapshot, cursor string) fleetui.AlarmPage {
+	all := alarmsAt(snap)
+	shown, hidden := 0, 0
+	for index := range all {
+		if all[index].Hidden() {
+			hidden++
+			continue
+		}
+		shown++
+	}
+	offset := 0
+	if cursor != "" {
+		if parsed, err := strconv.Atoi(cursor); err == nil && parsed > 0 {
+			offset = min(parsed, len(all))
+		}
+	}
+	end := min(offset+fleetui.AlarmsMax, len(all))
+	hasMore := end < len(all)
+	nextCursor := ""
+	if hasMore {
+		nextCursor = strconv.Itoa(end)
+	}
+	return fleetui.AlarmPage{
+		Alarms:  all[offset:end],
+		Total:   len(all),
+		Shown:   shown,
+		Hidden:  hidden,
+		HasMore: hasMore,
+		Cursor:  nextCursor,
+	}
+}
+
 // alarmHistoryAt answers the alarms of one device over the week, the newest
 // first.
-func alarmHistoryAt(snap *snapshot, device string) []fleetui.AlarmEvent {
+func alarmHistoryAt(snap *snapshot, device string) fleetui.AlarmHistory {
 	events := make([]fleetui.AlarmEvent, 0, len(alarmRows))
 
 	if device == scriptAlarmDevice {
@@ -261,7 +307,7 @@ func alarmHistoryAt(snap *snapshot, device string) []fleetui.AlarmEvent {
 
 			events = append(events, fleetui.AlarmEvent{
 				Kind: alarmDeviceOffline, Severity: fleetui.AlarmSeverityCritical, Summary: summaryOffline,
-				Opened: outage.from, Cleared: true, ClearedAt: outage.to,
+				Opened: outage.from, Cleared: true, ClearedAt: outage.to, Hidden: fleetui.AlarmHiddenNo,
 			})
 		}
 	}
@@ -269,9 +315,13 @@ func alarmHistoryAt(snap *snapshot, device string) []fleetui.AlarmEvent {
 	open := alarmsAt(snap)
 	for at := range open {
 		if open[at].Device == device {
+			hidden := fleetui.AlarmHiddenNo
+			if open[at].Hidden() {
+				hidden = fleetui.AlarmHiddenYes
+			}
 			events = append(events, fleetui.AlarmEvent{
 				Kind: open[at].Kind, Severity: open[at].Severity, Summary: open[at].Summary,
-				Opened: open[at].Since,
+				Opened: open[at].Since, Hidden: hidden,
 			})
 		}
 	}
@@ -288,13 +338,17 @@ func alarmHistoryAt(snap *snapshot, device string) []fleetui.AlarmEvent {
 		events = append(events, fleetui.AlarmEvent{
 			Kind: row.kind, Severity: row.severity, Summary: row.summary,
 			Opened: snap.ago(row.opened), Cleared: true, ClearedAt: snap.ago(row.cleared),
+			Hidden: fleetui.AlarmHiddenNo,
 		})
 	}
 
 	// The comparison takes indexes: an alarm event is too large to pass by value.
 	sort.SliceStable(events, func(a, b int) bool { return events[a].Opened.After(events[b].Opened) })
 
-	return events
+	return fleetui.AlarmHistory{
+		Events:        events,
+		RetainedSince: snap.ago(historyRetention),
+	}
 }
 
 // The task kinds of the sample hub.
@@ -457,16 +511,20 @@ func auditIDOf(taskID string) string {
 
 // tableTask answers one task of the table with its per-device results.
 func tableTask(row *taskRow, snap *snapshot) fleetui.TaskDetail {
+	auditID := auditIDOf(row.id)
 	detail := fleetui.TaskDetail{
 		Task: fleetui.Task{
-			ID: row.id, Kind: row.kind, Actor: row.actor, Target: row.target,
+			ID: row.id, Kind: row.kind, KindWords: fleetui.TaskKindWords(row.kind),
+			Actor: row.actor, Target: row.target,
 			Devices: slices.Clone(row.devices), State: row.state,
-			Finished: row.answered, Started: snap.ago(row.started),
+			CanCancel: row.state.Active(),
+			CanRetry:  row.state == fleetui.TaskStateFailed || row.state == fleetui.TaskStatePartlyFailed,
+			Finished:  row.answered, Started: snap.ago(row.started),
 		},
 		Results:  make([]fleetui.TaskResult, 0, row.answered),
-		AuditIDs: []string{auditIDOf(row.id)},
+		AuditIDs: []string{auditID},
 	}
-	if !row.state.Active() {
+	if row.state.Ended() {
 		detail.Task.Ended = snap.ago(row.started - row.lasted)
 	}
 
@@ -476,6 +534,7 @@ func tableTask(row *taskRow, snap *snapshot) fleetui.TaskDetail {
 			State:    fleetui.TaskStateSucceeded,
 			Answer:   row.answer,
 			Duration: resultBase + time.Duration(at)*resultStep,
+			AuditIDs: []string{auditID},
 		}
 		if answer, failed := failureOf(row, device); failed {
 			result.State = fleetui.TaskStateFailed
@@ -490,17 +549,22 @@ func tableTask(row *taskRow, snap *snapshot) fleetui.TaskDetail {
 
 // scriptedTask answers one task the script created with its results.
 func scriptedTask(task *scriptTask) fleetui.TaskDetail {
+	auditID := auditIDOf(task.id)
 	detail := fleetui.TaskDetail{
 		Task: fleetui.Task{
-			ID: task.id, Kind: kindDiagnostic, Actor: actorThomas, Target: "selection of 4 devices",
+			ID: task.id, Kind: kindDiagnostic, KindWords: fleetui.TaskKindWords(kindDiagnostic),
+			Actor: actorThomas, Target: "selection of 4 devices",
 			Devices: scriptTaskDevices(), State: task.state,
-			Finished: len(task.results), Started: task.started, Ended: task.ended,
+			CanCancel: task.state.Active(),
+			CanRetry:  task.state == fleetui.TaskStateFailed || task.state == fleetui.TaskStatePartlyFailed,
+			Finished:  len(task.results), Started: task.started, Ended: task.ended,
 		},
 		Results:  slices.Clone(task.results),
-		AuditIDs: []string{auditIDOf(task.id)},
+		AuditIDs: []string{auditID},
 	}
-	for at := range task.results {
-		if task.results[at].State == fleetui.TaskStateFailed {
+	for at := range detail.Results {
+		detail.Results[at].AuditIDs = []string{auditID}
+		if detail.Results[at].State == fleetui.TaskStateFailed {
 			detail.Task.Failed++
 		}
 	}
@@ -538,24 +602,48 @@ func taskDetailsAt(snap *snapshot) []fleetui.TaskDetail {
 }
 
 // tasksAt answers the tasks at the snapshot without their results.
-func tasksAt(snap *snapshot) []fleetui.Task {
+func tasksAt(snap *snapshot) fleetui.TasksAnswer {
 	details := taskDetailsAt(snap)
 
 	tasks := make([]fleetui.Task, 0, len(details))
+	byState := make(map[fleetui.TaskState]int)
+	running := 0
 	for at := range details {
-		tasks = append(tasks, details[at].Task)
+		task := details[at].Task
+		if task.State.Active() {
+			running++
+		}
+		byState[task.State]++
+		tasks = append(tasks, task)
 	}
 
-	return tasks
+	return fleetui.TasksAnswer{
+		Tasks:   tasks,
+		Total:   len(tasks),
+		Running: running,
+		ByState: byState,
+	}
 }
 
 // taskAt answers one task with its results, or refuses an identifier the hub
 // does not keep.
-func taskAt(snap *snapshot, id string) (fleetui.TaskDetail, error) {
+func taskAt(snap *snapshot, id, cursor string) (fleetui.TaskDetail, error) {
 	details := taskDetailsAt(snap)
 	for at := range details {
 		if details[at].Task.ID == id {
-			return details[at], nil
+			detail := details[at]
+			if cursor != "" {
+				if offset, err := strconv.Atoi(cursor); err == nil && offset > 0 {
+					offset = min(offset, len(detail.Results))
+					detail.Results = detail.Results[offset:]
+				}
+			}
+			if len(detail.Results) > fleetui.TaskResultsMax {
+				detail.Results = detail.Results[:fleetui.TaskResultsMax]
+				detail.HasMore = true
+				detail.Cursor = strconv.Itoa(fleetui.TaskResultsMax)
+			}
+			return detail, nil
 		}
 	}
 
@@ -564,4 +652,11 @@ func taskAt(snap *snapshot, id string) (fleetui.TaskDetail, error) {
 	return fleetui.TaskDetail{}, opererr.Wrap(fleetui.ErrObjectUnknown, problem,
 		"The identifier names no task, or names one that ended long enough ago to have been dropped.",
 		"open /fleet/tasks/")
+}
+
+func sampleDiagnosticTools() []fleetui.DiagnosticTool {
+	return []fleetui.DiagnosticTool{
+		{ID: "system-version", Label: "System version", Command: "show version"},
+		{ID: "system-health", Label: "System health", Command: "show system health"},
+	}
 }

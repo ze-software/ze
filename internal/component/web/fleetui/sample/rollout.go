@@ -297,6 +297,14 @@ func auditResultOf(state fleetui.TaskState) fleetui.AuditResult {
 		return fleetui.AuditResultCanceled
 	case fleetui.TaskStatePartlyFailed:
 		return fleetui.AuditResultPartlyFailed
+	case fleetui.TaskStateWaiting:
+		return fleetui.AuditResultWaiting
+	case fleetui.TaskStateUnknown:
+		return fleetui.AuditResultUnknown
+	case fleetui.TaskStateReplaced:
+		return fleetui.AuditResultReplaced
+	case fleetui.TaskStateSkipped:
+		return fleetui.AuditResultSkipped
 	}
 
 	return fleetui.AuditResultUnspecified
@@ -315,7 +323,7 @@ func taskEntry(task *fleetui.Task) fleetui.AuditEntry {
 		Result:  auditResultOf(task.State),
 		TaskID:  task.ID,
 	}
-	if !task.State.Active() {
+	if task.State.Ended() {
 		entry.At = task.Ended
 	}
 

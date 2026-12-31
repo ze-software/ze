@@ -29,12 +29,12 @@ func received(t *testing.T, subscription *fleetui.Subscription) fleetui.Event {
 func findAlarm(t *testing.T, source *estate, id string) (fleetui.Alarm, bool) {
 	t.Helper()
 
-	alarms, err := source.Alarms(t.Context())
+	alarms, err := source.Alarms(t.Context(), "")
 	require.NoError(t, err)
 
-	for at := range alarms {
-		if alarms[at].ID == id {
-			return alarms[at], true
+	for at := range alarms.Alarms {
+		if alarms.Alarms[at].ID == id {
+			return alarms.Alarms[at], true
 		}
 	}
 
@@ -75,12 +75,14 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 		switch event.Kind {
 		case fleetui.EventDeviceChanged:
 			offline = !offline
+			require.Len(t, event.Devices, 1, "step %d", step)
+			eventDevice := event.Devices[0]
 
-			device, deviceErr := source.Parts().Device(ctx, event.Device)
+			device, deviceErr := source.Parts().Device(ctx, eventDevice)
 			require.NoError(t, deviceErr)
 			assert.Equal(t, !offline, device.Connection.Connected, "step %d", step)
 
-			_, viewErr := source.DeviceInterfaces(ctx, event.Device)
+			_, viewErr := source.DeviceInterfaces(ctx, eventDevice)
 			if offline {
 				assert.Equal(t, fleetui.DisplayStateOffline, fleetui.DeviceDisplayState(&device))
 				assert.Equal(t, event.At, device.Connection.LastSeen)
@@ -95,40 +97,44 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 		case fleetui.EventAlarmOpened:
 			alarm, open := findAlarm(t, source, event.Subject)
 			require.True(t, open, "step %d", step)
-			assert.Equal(t, event.Device, alarm.Device)
+			require.Len(t, event.Devices, 1, "step %d", step)
+			assert.Equal(t, event.Devices[0], alarm.Device)
 
-			device, deviceErr := source.Parts().Device(ctx, event.Device)
+			device, deviceErr := source.Parts().Device(ctx, event.Devices[0])
 			require.NoError(t, deviceErr)
 			assert.Greater(t, requireGiven(t, device.Latest.MemoryPercent, device.Name), float64(resourceAlarmPercent))
 
 		case fleetui.EventAlarmCleared:
 			_, open := findAlarm(t, source, event.Subject)
 			assert.False(t, open, "step %d", step)
+			require.Len(t, event.Devices, 1, "step %d", step)
 
-			history, historyErr := source.AlarmHistory(ctx, event.Device)
+			history, historyErr := source.AlarmHistory(ctx, event.Devices[0])
 			require.NoError(t, historyErr)
-			require.NotEmpty(t, history)
-			assert.True(t, history[0].Cleared)
+			require.NotEmpty(t, history.Events)
+			assert.True(t, history.Events[0].Cleared)
 
-			device, deviceErr := source.Parts().Device(ctx, event.Device)
+			device, deviceErr := source.Parts().Device(ctx, event.Devices[0])
 			require.NoError(t, deviceErr)
 			assert.Less(t, requireGiven(t, device.Latest.MemoryPercent, device.Name), float64(resourceAlarmPercent))
 
 		case fleetui.EventTaskProgressed:
 			results++
+			require.Len(t, event.Devices, 1, "step %d", step)
+			eventDevice := event.Devices[0]
 
-			detail, taskErr := source.Task(ctx, event.Subject)
+			detail, taskErr := source.Task(ctx, event.Subject, "")
 			require.NoError(t, taskErr)
 			require.Len(t, detail.Results, results, "step %d", step)
 			assert.Equal(t, results, detail.Task.Finished)
-			assert.Equal(t, event.Device, detail.Results[results-1].Device)
+			assert.Equal(t, eventDevice, detail.Results[results-1].Device)
 			assert.Equal(t, fleetui.TaskStateRunning, detail.Task.State)
-			assert.Contains(t, detail.Task.Devices, event.Device)
+			assert.Contains(t, detail.Task.Devices, eventDevice)
 
 		case fleetui.EventTaskEnded:
 			ended++
 
-			detail, taskErr := source.Task(ctx, event.Subject)
+			detail, taskErr := source.Task(ctx, event.Subject, "")
 			require.NoError(t, taskErr)
 			assert.Equal(t, fleetui.TaskStatePartlyFailed, detail.Task.State)
 			assert.Equal(t, 1, detail.Task.Failed)
@@ -139,7 +145,7 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 			results = 0
 			taskIDs[event.Subject] = struct{}{}
 
-			detail, taskErr := source.Task(ctx, event.Subject)
+			detail, taskErr := source.Task(ctx, event.Subject, "")
 			require.NoError(t, taskErr)
 			assert.Equal(t, fleetui.TaskStateRunning, detail.Task.State)
 			assert.Empty(t, detail.Results)
@@ -156,8 +162,8 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 	tasks, err := source.Tasks(ctx)
 	require.NoError(t, err)
 	running := 0
-	for at := range tasks {
-		if tasks[at].State == fleetui.TaskStateRunning {
+	for at := range tasks.Tasks {
+		if tasks.Tasks[at].State == fleetui.TaskStateRunning {
 			running++
 		}
 	}
@@ -219,12 +225,12 @@ func TestSampleScriptRunsOnItsTimer(t *testing.T) {
 func openOfflineAlarm(t *testing.T, source *estate, device string) (fleetui.Alarm, bool) {
 	t.Helper()
 
-	alarms, err := source.Alarms(t.Context())
+	alarms, err := source.Alarms(t.Context(), "")
 	require.NoError(t, err)
 
-	for at := range alarms {
-		if alarms[at].Device == device && alarms[at].Kind == alarmDeviceOffline {
-			return alarms[at], true
+	for at := range alarms.Alarms {
+		if alarms.Alarms[at].Device == device && alarms.Alarms[at].Kind == alarmDeviceOffline {
+			return alarms.Alarms[at], true
 		}
 	}
 
@@ -268,9 +274,9 @@ func TestSampleScriptOfflineAlarmFollowsTheDevice(t *testing.T) {
 
 		history, historyErr := source.AlarmHistory(t.Context(), scriptDevice)
 		require.NoError(t, historyErr)
-		require.NotEmpty(t, history)
-		assert.Equal(t, alarmDeviceOffline, history[0].Kind)
-		assert.True(t, history[0].Cleared)
+		require.NotEmpty(t, history.Events)
+		assert.Equal(t, alarmDeviceOffline, history.Events[0].Kind)
+		assert.True(t, history.Events[0].Cleared)
 	}
 
 	assert.Equal(t, 2, changes, "one round takes the device offline and brings it back")
@@ -310,6 +316,6 @@ func TestSampleScriptHeldBeforeItsFirstSubscription(t *testing.T) {
 	event, err := source.Step()
 	require.NoError(t, err)
 	assert.Equal(t, fleetui.EventDeviceChanged, event.Kind, "the first step takes a device offline")
-	assert.Equal(t, scriptDevice, event.Device)
+	assert.Equal(t, []string{scriptDevice}, event.Devices)
 	assert.Equal(t, event, received(t, subscription), "the first event published is the stepped one")
 }

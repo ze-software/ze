@@ -206,17 +206,12 @@ var scriptSteps = []scriptStep{
 	{apply: stepTaskCreate},
 }
 
+var scriptTaskTargets = []string{deviceCpeAms01, deviceCpeAms02, deviceCpeFra03, deviceCpeFra01}
+
 // scriptTaskDevices answers the devices a scripted task targets: the devices
 // of the task steps, in their order.
 func scriptTaskDevices() []string {
-	devices := make([]string, 0, len(scriptSteps))
-	for at := range scriptSteps {
-		if scriptSteps[at].result != fleetui.TaskStateUnspecified {
-			devices = append(devices, scriptSteps[at].device)
-		}
-	}
-
-	return devices
+	return slices.Clone(scriptTaskTargets)
 }
 
 // stepDeviceOffline takes the script device offline.
@@ -230,7 +225,7 @@ func stepDeviceOffline(state *scriptState, step *scriptStep, now time.Time) flee
 		state.outages = slices.Delete(state.outages, 0, len(state.outages)-scriptOutagesMax)
 	}
 
-	return fleetui.Event{Kind: fleetui.EventDeviceChanged, At: now, Device: step.device}
+	return fleetui.Event{Kind: fleetui.EventDeviceChanged, At: now, Devices: []string{step.device}}
 }
 
 // stepDeviceBack brings the script device back.
@@ -245,7 +240,7 @@ func stepDeviceBack(state *scriptState, step *scriptStep, now time.Time) fleetui
 		last.open = false
 	}
 
-	return fleetui.Event{Kind: fleetui.EventDeviceChanged, At: now, Device: step.device}
+	return fleetui.Event{Kind: fleetui.EventDeviceChanged, At: now, Devices: []string{step.device}}
 }
 
 // stepAlarmOpen opens the scripted alarm under the next number.
@@ -254,7 +249,7 @@ func stepAlarmOpen(state *scriptState, step *scriptStep, now time.Time) fleetui.
 	state.alarmSince = now
 	state.alarmID = state.nextAlarmID()
 
-	return fleetui.Event{Kind: fleetui.EventAlarmOpened, At: now, Device: step.device, Subject: state.alarmID}
+	return fleetui.Event{Kind: fleetui.EventAlarmOpened, At: now, Devices: []string{step.device}, Subject: state.alarmID}
 }
 
 // stepAlarmClear clears the scripted alarm and keeps it as history.
@@ -268,12 +263,13 @@ func stepAlarmClear(state *scriptState, step *scriptStep, now time.Time) fleetui
 		Opened:    state.alarmSince,
 		Cleared:   true,
 		ClearedAt: now,
+		Hidden:    fleetui.AlarmHiddenNo,
 	})
 	if len(state.alarmsPast) > scriptAlarmsPastMax {
 		state.alarmsPast = slices.Delete(state.alarmsPast, 0, len(state.alarmsPast)-scriptAlarmsPastMax)
 	}
 
-	return fleetui.Event{Kind: fleetui.EventAlarmCleared, At: now, Device: step.device, Subject: state.alarmID}
+	return fleetui.Event{Kind: fleetui.EventAlarmCleared, At: now, Devices: []string{step.device}, Subject: state.alarmID}
 }
 
 // stepTaskResult records the result of one device of the current task.
@@ -286,7 +282,7 @@ func stepTaskResult(state *scriptState, step *scriptStep, now time.Time) fleetui
 		Duration: step.duration,
 	})
 
-	return fleetui.Event{Kind: fleetui.EventTaskProgressed, At: now, Device: step.device, Subject: task.id}
+	return fleetui.Event{Kind: fleetui.EventTaskProgressed, At: now, Devices: []string{step.device}, Subject: task.id}
 }
 
 // stepTaskEnd ends the current task in the state its results give it.

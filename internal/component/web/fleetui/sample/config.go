@@ -590,17 +590,21 @@ func accessProfiles() []fleetui.AccessProfile {
 // a device was last seen, so each of the three offline devices has one open.
 const (
 	offlineAlarmDelay    = 5 * time.Minute
+	cpuAlarmPercent      = 90
 	resourceAlarmPercent = 95
+	storageAlarmPercent  = 90
 	resourceAlarmDelay   = 5 * time.Minute
 )
 
 // settings answers the fleet settings of the sample hub.
 func settings() fleetui.Settings {
 	return fleetui.Settings{
-		OfflineAlarmDelay:    offlineAlarmDelay,
-		ResourceAlarmPercent: resourceAlarmPercent,
-		ResourceAlarmDelay:   resourceAlarmDelay,
-		FinishedTasksKept:    finishedTasksKept,
-		EventStreamsMax:      fleetui.EventSubscriptionsMax,
+		OfflineAlarmDelay:   fleetui.Given(offlineAlarmDelay),
+		CPUAlarmPercent:     fleetui.Given(float64(cpuAlarmPercent)),
+		MemoryAlarmPercent:  fleetui.Given(float64(resourceAlarmPercent)),
+		StorageAlarmPercent: fleetui.Given(float64(storageAlarmPercent)),
+		ResourceAlarmDelay:  fleetui.Given(resourceAlarmDelay),
+		FinishedTasksKept:   fleetui.Given(finishedTasksKept),
+		EventStreamsMax:     fleetui.Given(fleetui.EventSubscriptionsMax),
 	}
 }

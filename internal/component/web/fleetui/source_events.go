@@ -76,9 +76,15 @@ type Event struct {
 	Kind EventKind
 	// At is when the change happened, on the hub's clock.
 	At time.Time
-	// Device names the device the change is about. It is empty for a change
-	// about no single device, such as a task over several.
-	Device string
+	// Devices names the devices the change is about. Empty when AllDevices or
+	// HubScope applies instead.
+	Devices []string
+	// AllDevices reports that every readable device may have changed, such as
+	// on a large registry reload.
+	AllDevices bool
+	// HubScope reports a hub-level alarm transition only visible to readers
+	// permitted on the whole hub.
+	HubScope bool
 	// Subject identifies the alarm or the task of an alarm or task event. It
 	// is empty for the other kinds.
 	Subject string
@@ -100,11 +106,47 @@ type Feed struct {
 	mu            sync.Mutex
 	subscriptions map[*Subscription]struct{}
 	closed        bool
+	max           int
+	maxSet        bool
+}
+
+// SetMax sets the maximum number of concurrent subscriptions permitted by
+// this feed, clamped to [0, EventSubscriptionsMax]. Changing the limit does not
+// close already-open subscriptions.
+func (feed *Feed) SetMax(limit int) {
+	if limit < 0 {
+		limit = 0
+	}
+	if limit > EventSubscriptionsMax {
+		limit = EventSubscriptionsMax
+	}
+
+	feed.mu.Lock()
+	defer feed.mu.Unlock()
+
+	feed.max = limit
+	feed.maxSet = true
+}
+
+// Max answers the effective maximum concurrent subscriptions for this feed.
+func (feed *Feed) Max() int {
+	feed.mu.Lock()
+	defer feed.mu.Unlock()
+
+	return feed.maxLocked()
+}
+
+func (feed *Feed) maxLocked() int {
+	if !feed.maxSet {
+		return EventSubscriptionsMax
+	}
+	return feed.max
 }
 
 // Subscribe opens a subscription. The caller MUST call Close on it when it
-// stops reading. It refuses with ErrStreamsFull when EventSubscriptionsMax
-// subscriptions are open, and with ErrFeedClosed after Close.
+// stops reading. It refuses with ErrStreamsFull when the configured limit (or
+// EventSubscriptionsMax when unset) subscriptions are open, and with
+// ErrFeedClosed after Close.
 func (feed *Feed) Subscribe() (*Subscription, error) {
 	feed.mu.Lock()
 	defer feed.mu.Unlock()
@@ -114,7 +156,7 @@ func (feed *Feed) Subscribe() (*Subscription, error) {
 			"The hub stopped sending events, so this page shows what it read when it opened and does not change.",
 			"reload the page")
 	}
-	if len(feed.subscriptions) >= EventSubscriptionsMax {
+	if len(feed.subscriptions) >= feed.maxLocked() {
 		return nil, opererr.Wrap(ErrStreamsFull, "Live updates are not available for this page.",
 			"The hub already serves its maximum of live pages, so this page does not change until it is reloaded.",
 			"close a fleet page that is no longer needed, then reload this one")

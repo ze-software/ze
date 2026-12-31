@@ -1485,7 +1485,7 @@ func TestDashboardCardsFollowADeviceEvent(t *testing.T) {
 	source.mu.Lock()
 	source.devices[0].Config.State = ConfigStateDiverged
 	source.mu.Unlock()
-	source.feed.Publish(Event{Kind: EventDeviceChanged, At: testNow, Device: edgeLon01})
+	source.feed.Publish(Event{Kind: EventDeviceChanged, At: testNow, Devices: []string{edgeLon01}})
 	ticks <- time.Time{}
 
 	var frame strings.Builder

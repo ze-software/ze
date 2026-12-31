@@ -387,7 +387,8 @@ func dashboardAlarmsCard(_ context.Context, request *PageRequest, scope *dashboa
 func alarmsCardView(request *PageRequest, scope *dashboardScope, frame CardView) DashboardAlarmsView {
 	now := request.Snapshot.Now
 	alarms, given := scope.alarms.Value()
-	top := TopAlarms(alarms, dashboardAlarmsMax)
+	shown := shownAlarms(alarms)
+	top := TopAlarms(shown, dashboardAlarmsMax)
 
 	rows := make([]AlarmRowView, 0, len(top))
 	for index := range top {
@@ -409,7 +410,7 @@ func alarmsCardView(request *PageRequest, scope *dashboardScope, frame CardView)
 	href := scope.alarmsHref()
 	frame.TitleHref = href
 	frame.Counted = given
-	frame.Count = len(alarms)
+	frame.Count = len(shown)
 	frame.Link = &LinkView{Label: wordSeeAll, Href: href}
 
 	return DashboardAlarmsView{

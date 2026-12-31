@@ -272,7 +272,7 @@ func parseTaskTab(key string) (taskTab, error) {
 func taskRowView(request *PageRequest, task *Task) TaskRowView {
 	now := request.Snapshot.Now
 	when := "Started " + RelativeTime(now.Sub(task.Started))
-	if !task.State.Active() {
+	if task.State.Ended() {
 		when = "Ended " + RelativeTime(now.Sub(task.Ended))
 	}
 
