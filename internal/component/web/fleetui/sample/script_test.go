@@ -64,6 +64,7 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 
 	offline := false
 	streamLostOffline := false
+	causeOffline := false
 	results := 0
 	ended := 0
 	dropped := 0
@@ -81,6 +82,17 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 		case fleetui.EventDeviceChanged:
 			require.Len(t, event.Devices, 1, "step %d", step)
 			eventDevice := event.Devices[0]
+			if eventDevice == causeDevice {
+				causeOffline = !causeOffline
+				device, deviceErr := source.Parts().Device(ctx, eventDevice)
+				require.NoError(t, deviceErr)
+				assert.Equal(t, !causeOffline, device.Connection.Connected, "step %d", step)
+				bgpAlarm, open := findAlarm(t, source, "A-1052")
+				require.True(t, open, "step %d: BGP alarm remains open while hidden or shown", step)
+				assert.Equal(t, causeOffline, bgpAlarm.Hidden(), "step %d", step)
+				continue
+			}
+
 			if eventDevice == streamLostDevice {
 				streamLostOffline = !streamLostOffline
 				device, deviceErr := source.Parts().Device(ctx, eventDevice)
@@ -183,6 +195,7 @@ func TestSampleScriptStepsAgree(t *testing.T) {
 
 	assert.False(t, offline, "the device came back at the end of each round")
 	assert.False(t, streamLostOffline, "streamLostDevice returns online at end of second round")
+	assert.False(t, causeOffline, "causeDevice returns online at end of each round")
 	assert.Equal(t, 2, ended, "one task ended in each round")
 	assert.GreaterOrEqual(t, dropped, 1)
 	assert.Len(t, taskIDs, 2, "each round created its own task")

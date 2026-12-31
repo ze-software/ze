@@ -571,3 +571,120 @@ func (s *degradedAlarmsSource) Alarms(context.Context, string) (AlarmPage, error
 		DegradedReason: s.reason,
 	}, nil
 }
+
+type hiddenCauseTestSource struct {
+	*activitySource
+	alarms  []Alarm
+	history AlarmHistory
+}
+
+func (s *hiddenCauseTestSource) Alarms(context.Context, string) (AlarmPage, error) {
+	shown, hidden := 0, 0
+	for index := range s.alarms {
+		if s.alarms[index].Hidden() {
+			hidden++
+			continue
+		}
+		shown++
+	}
+	return AlarmPage{Alarms: s.alarms, Total: len(s.alarms), Shown: shown, Hidden: hidden}, nil
+}
+
+func (s *hiddenCauseTestSource) AlarmHistory(context.Context, string) (AlarmHistory, error) {
+	return s.history, nil
+}
+
+// TestHiddenAlarmLeavesOnlyHistory validates AC-10, AC-11, AC-12, and AC-13:
+// a hidden alarm is absent from the default Alarms table, listed in the cause's
+// side panel and device side panel under its cause, linkable in has:cause back
+// to its cause, leaves only a hidden-marked history row once cleared, and surfaces
+// unknown/degraded/truncated history markers cleanly.
+func TestHiddenAlarmLeavesOnlyHistory(t *testing.T) {
+	src := &hiddenCauseTestSource{
+		activitySource: newActivitySource(),
+		alarms: []Alarm{
+			{
+				ID: "A-cause", Kind: "device-offline", Severity: AlarmSeverityCritical,
+				Device: edgeLon01, Summary: "Device offline", Since: testNow.Add(-15 * time.Minute),
+			},
+			{
+				ID: "A-bgp", Kind: "component-down", Severity: AlarmSeverityCritical,
+				Device: edgeLon01, Summary: "Component bgp is down", Since: testNow.Add(-20 * time.Minute),
+				HiddenBehindID: "A-cause", HiddenBehindKind: "device-offline", HiddenBehindSummary: "Device offline",
+			},
+		},
+		history: AlarmHistory{
+			Events: []AlarmEvent{
+				{
+					Kind: "device-offline", Severity: AlarmSeverityCritical, Summary: "Device offline",
+					Opened: testNow.Add(-15 * time.Minute), Hidden: AlarmHiddenNo,
+				},
+				{
+					Kind: "component-down", Severity: AlarmSeverityCritical, Summary: "Component bgp is down",
+					Opened: testNow.Add(-20 * time.Minute), Hidden: AlarmHiddenYes,
+				},
+				{
+					Kind: "resource-high", Severity: AlarmSeverityWarning, Summary: "Memory high",
+					Opened: testNow.Add(-2 * time.Hour), Cleared: true, ClearedAt: testNow.Add(-90 * time.Minute),
+					Hidden: AlarmHiddenUnknown,
+				},
+			},
+			Degraded:       true,
+			DegradedReason: "partial week",
+			Truncated:      true,
+		},
+	}
+	routes := NewRoutes(partsOf(src), testUser)
+
+	// Default Alarms tab omits A-bgp row and shows "1 hidden behind this" on A-cause.
+	defTab := getFleet(t, routes, "/fleet/fragment/content/estate/alarms/")
+	require.Equal(t, http.StatusOK, defTab.Code)
+	assert.Contains(t, defTab.Body.String(), "1 hidden behind this")
+	assert.NotContains(t, defTab.Body.String(), "Component bgp is down")
+
+	// Cause side panel lists A-bgp under "Hidden behind this alarm".
+	causePanel := getFleet(t, routes, "/fleet/fragment/panel/estate/alarms/?id=A-cause")
+	require.Equal(t, http.StatusOK, causePanel.Code)
+	assert.Contains(t, causePanel.Body.String(), "Hidden behind this alarm")
+	assert.Contains(t, causePanel.Body.String(), "Component bgp is down")
+	assert.Contains(t, causePanel.Body.String(), "View all hidden alarms")
+	assert.Contains(t, causePanel.Body.String(), "component-down")
+	assert.Contains(t, causePanel.Body.String(), "has%3Acause")
+
+	// Alarm history marks hidden, unknown, degraded, and truncated without stamping AlarmHiddenNo.
+	assert.Contains(t, causePanel.Body.String(), "hidden behind a cause")
+	assert.Contains(t, causePanel.Body.String(), "hidden state unknown")
+	assert.Contains(t, causePanel.Body.String(), alarmsDegradedNote+": partial week")
+	assert.Contains(t, causePanel.Body.String(), "Older alarm history entries were trimmed.")
+
+	// Hidden alarm side panel (opened via has:cause) links back to its cause on the default tab.
+	hiddenPanel := getFleet(t, routes, "/fleet/fragment/panel/estate/alarms/?q=has%3Acause&id=A-bgp")
+	require.Equal(t, http.StatusOK, hiddenPanel.Code)
+	assert.Contains(t, hiddenPanel.Body.String(), "Hidden behind")
+	assert.Contains(t, hiddenPanel.Body.String(), "id=A-cause")
+
+	// Device side panel Open alarms card lists A-bgp under its cause A-cause.
+	devPanel := getFleet(t, routes, "/fleet/fragment/panel/estate/devices/?id="+edgeLon01)
+	require.Equal(t, http.StatusOK, devPanel.Code)
+	assert.Contains(t, devPanel.Body.String(), "Device offline")
+	assert.Contains(t, devPanel.Body.String(), "Hidden behind this: Component bgp is down")
+
+	// Once A-bgp clears while hidden, default and has:cause tabs drop it and only history remains marked.
+	src.alarms = src.alarms[:1]
+	src.history.Events[1].Cleared = true
+	src.history.Events[1].ClearedAt = testNow.Add(-1 * time.Minute)
+	src.history.Degraded = false
+	src.history.DegradedReason = ""
+	src.history.Truncated = false
+
+	clearedTab := getFleet(t, routes, "/fleet/fragment/content/estate/alarms/?q=has%3Acause")
+	require.Equal(t, http.StatusOK, clearedTab.Code)
+	assert.NotContains(t, clearedTab.Body.String(), "Component bgp is down")
+
+	clearedCausePanel := getFleet(t, routes, "/fleet/fragment/panel/estate/alarms/?id=A-cause")
+	require.Equal(t, http.StatusOK, clearedCausePanel.Code)
+	assert.NotContains(t, clearedCausePanel.Body.String(), "Hidden behind this alarm")
+	assert.NotContains(t, clearedCausePanel.Body.String(), "Incomplete history")
+	assert.NotContains(t, clearedCausePanel.Body.String(), "Older alarm history entries were trimmed.")
+	assert.Contains(t, clearedCausePanel.Body.String(), "cleared after 19 minutes, hidden behind a cause")
+}

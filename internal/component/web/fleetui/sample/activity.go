@@ -219,6 +219,18 @@ func alarmsAt(snap *snapshot) []fleetui.Alarm {
 		})
 	}
 
+	if snap.script.causeOfflineID != "" {
+		alarms = append(alarms, fleetui.Alarm{
+			ID:       snap.script.causeOfflineID,
+			Kind:     alarmDeviceOffline,
+			Severity: fleetui.AlarmSeverityCritical,
+			Device:   causeDevice,
+			Summary:  summaryOffline,
+			Detail:   detailOffline,
+			Since:    snap.script.causeOfflineAt,
+		})
+	}
+
 	if snap.script.alarmOpen {
 		alarms = append(alarms, fleetui.Alarm{
 			ID:       snap.script.alarmID,
@@ -242,6 +254,11 @@ func alarmsAt(snap *snapshot) []fleetui.Alarm {
 			Summary: row.summary, Detail: row.detail, Since: snap.ago(row.opened),
 			HiddenBehindID: row.hiddenBehindID, HiddenBehindKind: row.hiddenBehindKind,
 			HiddenBehindSummary: row.hiddenBehindSummary,
+		}
+		if snap.script.causeOfflineID != "" && row.device == causeDevice {
+			alarm.HiddenBehindID = snap.script.causeOfflineID
+			alarm.HiddenBehindKind = alarmDeviceOffline
+			alarm.HiddenBehindSummary = summaryOffline
 		}
 		if row.ofFault {
 			if fault, faulty := faultOf(row.device); faulty {

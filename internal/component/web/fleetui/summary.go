@@ -696,8 +696,8 @@ func hiddenAlarms(alarms []Alarm) []Alarm {
 // TopAlarms answers the most severe shown alarms, at most limit: the most severe
 // first, then the oldest first. It is the default order of an alarms table
 // and the content of an alarms card.
-func TopAlarms(alarms []Alarm, limit int) []Alarm {
-	ordered := shownAlarms(alarms)
+func sortAlarms(alarms []Alarm) []Alarm {
+	ordered := slices.Clone(alarms)
 	slices.SortStableFunc(ordered, func(a, b Alarm) int {
 		if order := cmp.Compare(a.Severity, b.Severity); order != 0 {
 			return order
@@ -705,6 +705,12 @@ func TopAlarms(alarms []Alarm, limit int) []Alarm {
 
 		return a.Since.Compare(b.Since)
 	})
+
+	return ordered
+}
+
+func TopAlarms(alarms []Alarm, limit int) []Alarm {
+	ordered := sortAlarms(shownAlarms(alarms))
 
 	return ordered[:min(max(limit, 0), len(ordered))]
 }

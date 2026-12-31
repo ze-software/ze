@@ -28,6 +28,13 @@ var specFleetUI2CheckedPages = map[fleetui.RegisteredPageKey]bool{
 	{Kind: fleetui.ObjectEstate, Tab: "dashboard"}: true,
 	{Kind: fleetui.ObjectGroup, Tab: "dashboard"}:  true,
 	{Kind: fleetui.ObjectDevice, Tab: "dashboard"}: true,
+	{Kind: fleetui.ObjectEstate, Tab: "alarms"}:    true,
+	{Kind: fleetui.ObjectGroup, Tab: "alarms"}:     true,
+	{Kind: fleetui.ObjectDevice, Tab: "alarms"}:    true,
+	{Kind: fleetui.ObjectEstate, Tab: "tasks"}:     true,
+	{Kind: fleetui.ObjectGroup, Tab: "tasks"}:      true,
+	{Kind: fleetui.ObjectDevice, Tab: "tasks"}:     true,
+	{Kind: fleetui.ObjectTasks, Tab: ""}:           true,
 }
 
 type fleetCheckPage struct {
@@ -41,23 +48,23 @@ var fleetCheckedURLs = []fleetCheckPage{
 	{path: "/fleet/estate/dashboard/", wantPath: "/estate/dashboard/"},
 	{path: "/fleet/group/site=lon/dashboard/", wantPath: "/dashboard/"},
 	{path: "/fleet/device/edge-lon-01/dashboard/", wantPath: "/device/edge-lon-01/dashboard/"},
+	{path: "/fleet/estate/alarms/", wantPath: "/alarms/"},
+	{path: "/fleet/group/site=lon/alarms/", wantPath: "/alarms/"},
+	{path: "/fleet/device/edge-lon-01/alarms/", wantPath: "/device/edge-lon-01/alarms/"},
+	{path: "/fleet/estate/tasks/", wantPath: "/tasks/"},
+	{path: "/fleet/group/site=lon/tasks/", wantPath: "/tasks/"},
+	{path: "/fleet/device/edge-lon-01/tasks/", wantPath: "/device/edge-lon-01/tasks/"},
+	{path: "/fleet/tasks/", wantPath: "/fleet/tasks/"},
 }
 
 // specFleetOpenPageOwners lists registered pages owned by later child specs
 // until each child adds its pages to specFleetUI2CheckedPages and its browser walk.
 var specFleetOpenPageOwners = map[fleetui.RegisteredPageKey]string{
-	{Kind: fleetui.ObjectEstate, Tab: "alarms"}:     "spec-fleet-ui-3",
-	{Kind: fleetui.ObjectGroup, Tab: "alarms"}:      "spec-fleet-ui-3",
-	{Kind: fleetui.ObjectDevice, Tab: "alarms"}:     "spec-fleet-ui-9",
 	{Kind: fleetui.ObjectDevice, Tab: "system"}:     "spec-fleet-ui-4",
 	{Kind: fleetui.ObjectDevice, Tab: "interfaces"}: "spec-fleet-ui-4",
 	{Kind: fleetui.ObjectDevice, Tab: "routing"}:    "spec-fleet-ui-4",
 	{Kind: fleetui.ObjectDevice, Tab: "logs"}:       "spec-fleet-ui-4",
 	{Kind: fleetui.ObjectDevice, Tab: "console"}:    "spec-fleet-ui-9",
-	{Kind: fleetui.ObjectEstate, Tab: "tasks"}:      "spec-fleet-ui-9",
-	{Kind: fleetui.ObjectGroup, Tab: "tasks"}:       "spec-fleet-ui-9",
-	{Kind: fleetui.ObjectDevice, Tab: "tasks"}:      "spec-fleet-ui-9",
-	{Kind: fleetui.ObjectTasks, Tab: ""}:            "spec-fleet-ui-9",
 	{Kind: fleetui.ObjectDevice, Tab: "config"}:     "spec-fleet-ui-6",
 	{Kind: fleetui.ObjectEstate, Tab: "rollouts"}:   "spec-fleet-ui-6",
 	{Kind: fleetui.ObjectAdmin, Tab: "access"}:      "spec-fleet-ui-6",

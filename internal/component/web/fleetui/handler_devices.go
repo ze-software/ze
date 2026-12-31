@@ -1051,13 +1051,16 @@ func devicesAlarmRows(request *PageRequest, name string) []ValueView {
 	}
 
 	own := make([]Alarm, 0, devicesPanelAlarmsMax)
+	hiddenByCause := make(map[string][]Alarm)
 	for index := range alarms {
-		if alarms[index].Hidden() {
+		if alarms[index].Device != name {
 			continue
 		}
-		if alarms[index].Device == name {
-			own = append(own, alarms[index])
+		if alarms[index].Hidden() {
+			hiddenByCause[alarms[index].HiddenBehindID] = append(hiddenByCause[alarms[index].HiddenBehindID], alarms[index])
+			continue
 		}
+		own = append(own, alarms[index])
 	}
 	if len(own) == 0 {
 		return []ValueView{{Label: devicesWordAlarms, Text: Own("No alarm open")}}
@@ -1071,6 +1074,18 @@ func devicesAlarmRows(request *PageRequest, name string) []ValueView {
 			label = top[index].Kind
 		}
 		rows = append(rows, ValueView{Label: label, Status: AlarmStatus(top[index].Severity)})
+		children := hiddenByCause[top[index].ID]
+		orderedChildren := sortAlarms(children)
+		for c := range orderedChildren {
+			childLabel := orderedChildren[c].Summary
+			if childLabel == "" {
+				childLabel = orderedChildren[c].Kind
+			}
+			rows = append(rows, ValueView{
+				Label:  "Hidden behind this: " + childLabel,
+				Status: AlarmStatus(orderedChildren[c].Severity),
+			})
+		}
 	}
 
 	return rows

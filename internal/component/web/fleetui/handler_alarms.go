@@ -522,17 +522,23 @@ func alarmSidePanel(ctx context.Context, request *PageRequest) (templ.Component,
 		Cards:     []PanelCardView{alarmCard(request, row)},
 	}
 
+	hiddenChildren := make([]Alarm, 0)
+	for index := range rows {
+		if rows[index].Alarm.HiddenBehindID == row.Alarm.ID {
+			hiddenChildren = append(hiddenChildren, rows[index].Alarm)
+		}
+	}
+	if len(hiddenChildren) > 0 {
+		panel.Cards = append(panel.Cards, alarmHiddenChildrenCard(request, hiddenChildren))
+	}
+
 	if row.Alarm.Device == "" {
 		return PanelContent(panel), nil
 	}
 
 	history := partFact(ctx, request.Source.ActivityPart, partActivity,
-		func(part ActivityPart, ctx context.Context) ([]AlarmEvent, error) {
-			ans, err := part.AlarmHistory(ctx, row.Alarm.Device)
-			if err != nil {
-				return nil, err
-			}
-			return ans.Events, nil
+		func(part ActivityPart, ctx context.Context) (AlarmHistory, error) {
+			return part.AlarmHistory(ctx, row.Alarm.Device)
 		})
 	panel.Cards = append(panel.Cards, alarmHistoryCard(request, row, history))
 
@@ -564,7 +570,7 @@ func alarmCard(request *PageRequest, row *alarmRow) PanelCardView {
 		}
 	}
 
-	return PanelCardView{Title: "Alarm", Rows: []ValueView{
+	rows := []ValueView{
 		{Label: "Severity", Status: AlarmStatus(alarm.Severity)},
 		device,
 		{Label: wordKind, Text: Own(alarm.Kind), Mono: true},
@@ -573,21 +579,94 @@ func alarmCard(request *PageRequest, row *alarmRow) PanelCardView {
 		{Label: wordSince, Text: Own(activityTime(alarm.Since))},
 		{Label: "Open for", Text: Own(activityDuration(now.Sub(alarm.Since)))},
 		{Label: "Identifier", Text: Own(alarm.ID), Mono: true, Copy: true},
-	}}
+	}
+	if alarm.Hidden() {
+		cause := alarm.HiddenBehindSummary
+		if cause == "" {
+			cause = alarm.HiddenBehindKind
+		}
+		if cause == "" {
+			cause = alarm.HiddenBehindID
+		}
+		causeTarget := request.Address
+		causeTarget.View.Filter = alarmFilterWithoutHasCause(causeTarget.View.Filter)
+		causeTarget.View.Page = 1
+		causeTarget.View.Row = alarm.HiddenBehindID
+		rows = append(rows, ValueView{Label: "Hidden behind", Text: Own(cause), Href: causeTarget.String()})
+	}
+
+	return PanelCardView{Title: "Alarm", Rows: rows}
+}
+
+func alarmHiddenChildrenCard(request *PageRequest, children []Alarm) PanelCardView {
+	ordered := sortAlarms(children)
+	now := request.Snapshot.Now
+	rows := make([]ValueView, 0, len(ordered))
+	for index := range ordered {
+		child := &ordered[index]
+		target := request.Address
+		target.View.Filter = alarmFilterWithHasCause(target.View.Filter)
+		target.View.Page = 1
+		target.View.Row = child.ID
+		rows = append(rows, ValueView{
+			Label: child.Kind,
+			Text:  Own(child.Summary + " (" + RelativeTime(now.Sub(child.Since)) + ")"),
+			Href:  target.String(),
+		})
+	}
+	allTarget := request.Address
+	allTarget.View.Filter = alarmFilterWithHasCause(allTarget.View.Filter)
+	allTarget.View.Page = 1
+	allTarget.View.Row = ""
+
+	return PanelCardView{
+		Title: "Hidden behind this alarm",
+		Rows:  rows,
+		Link:  &LinkView{Label: "View all hidden alarms", Href: allTarget.String()},
+	}
+}
+
+func alarmFilterWithoutHasCause(raw string) string {
+	target := filterFlagKey + filterFieldSeparator + activityFlagCause
+	kept := make([]string, 0)
+	for term := range strings.FieldsSeq(raw) {
+		if !strings.EqualFold(term, target) {
+			kept = append(kept, term)
+		}
+	}
+	return strings.Join(kept, " ")
+}
+
+func alarmFilterWithHasCause(raw string) string {
+	if alarmsHasCauseFilter(raw) {
+		return raw
+	}
+	causeTerm := filterFlagKey + filterFieldSeparator + activityFlagCause
+	if raw == "" {
+		return causeTerm
+	}
+	return raw + " " + causeTerm
 }
 
 // alarmHistoryCard answers the alarms that opened or were still open on the
 // alarm's device over the last week, newest first as the source answers
 // them, and the link to the device tab where the condition is examined. A
 // missing history shows its state.
-func alarmHistoryCard(request *PageRequest, row *alarmRow, answer Fact[[]AlarmEvent]) PanelCardView {
+func alarmHistoryCard(request *PageRequest, row *alarmRow, answer Fact[AlarmHistory]) PanelCardView {
 	now := request.Snapshot.Now
 	since := now.Add(-alarmHistorySpan)
 
-	history, _ := answer.Value()
-	rows := make([]ValueView, 0, len(history)+1)
-	for index := range history {
-		event := &history[index]
+	hist, given := answer.Value()
+	rows := make([]ValueView, 0, len(hist.Events)+2)
+	if given && hist.Degraded {
+		note := alarmsDegradedNote
+		if hist.DegradedReason != "" {
+			note += ": " + hist.DegradedReason
+		}
+		rows = append(rows, ValueView{Label: "Incomplete history", Text: Own(note)})
+	}
+	for index := range hist.Events {
+		event := &hist.Events[index]
 		if event.Cleared && event.ClearedAt.Before(since) {
 			continue
 		}
@@ -599,11 +678,21 @@ func alarmHistoryCard(request *PageRequest, row *alarmRow, answer Fact[[]AlarmEv
 		if !event.Cleared {
 			text.Str(", still open")
 		}
+		switch event.Hidden {
+		case AlarmHiddenYes:
+			text.Str(", hidden behind a cause")
+		case AlarmHiddenUnknown:
+			text.Str(", hidden state unknown")
+		case AlarmHiddenNo, AlarmHiddenUnspecified:
+		}
 
 		rows = append(rows, ValueView{Label: "Opened " + RelativeTime(now.Sub(event.Opened)), Text: Own(text.String())})
 	}
+	if given && hist.Truncated {
+		rows = append(rows, ValueView{Label: "Retention", Text: Own("Older alarm history entries were trimmed.")})
+	}
 	if len(rows) == 0 {
-		text := answer.Shown(func([]AlarmEvent) string { return "No alarm opened on this device." })
+		text := answer.Shown(func(AlarmHistory) string { return "No alarm opened on this device." })
 		rows = append(rows, ValueView{Label: "Last week", Text: text})
 	}
 

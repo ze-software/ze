@@ -1113,9 +1113,14 @@ every Alarms table summary, the Alarms tab label, the object header, and the
 tree's device badges and group counts carry the incomplete-store warning at
 every count (including zero).
 
-The alarm side panel shows the alarm, its device's alarms of the week, and a
-link to the device tab where its cause is examined. That tab comes from the
-alarm-kind registry: `mustRegisterAlarmTab(kind, tab)` maps an alarm kind to
+The alarm side panel shows the alarm, its `"Hidden behind"` link back to its
+cause when hidden, a `"Hidden behind this alarm"` card listing each alarm hidden
+behind a cause (`alarmHiddenChildrenCard`), its device's alarms of the week
+(marking `"hidden behind a cause"`, `"hidden state unknown"`, `"Incomplete
+history"`, and trimmed `"Retention"`), and a link to the device tab where its
+cause is examined (`alarmTab`), while the device side panel's Open alarms card
+lists hidden alarms under their cause (`devicesAlarmRows`). That tab comes from
+the alarm-kind registry: `mustRegisterAlarmTab(kind, tab)` maps an alarm kind to
 a device tab, and a kind with no entry links the device's dashboard.
 
 The States page (`/fleet/admin/states/`) belongs to the prototype: it shows
@@ -1123,7 +1128,8 @@ every toast level through the `toast-demo` fragment, and, over a source whose
 event part is a `Stepper`, the controls that step and hold the sample script. A step
 answers the event's line and a toast naming it.
 <!-- source: internal/component/web/fleetui/handler_tasks.go -- tasksContent, activityTaskRow, taskResultsFragment, taskActionAnswer -->
-<!-- source: internal/component/web/fleetui/handler_alarms.go -- mustRegisterAlarmTab, alarmTab, scopedAlarms, alarmSidePanel -->
+<!-- source: internal/component/web/fleetui/handler_alarms.go -- mustRegisterAlarmTab, alarmTab, scopedAlarms, alarmSidePanel, alarmHiddenChildrenCard -->
+<!-- source: internal/component/web/fleetui/handler_devices.go -- devicesAlarmRows -->
 <!-- source: internal/component/web/fleetui/register_activity_pages.go -- registerAlarmTabs -->
 <!-- source: internal/component/web/fleetui/handler_prototype.go -- statesContent, toastDemoFragment -->
 <!-- source: internal/component/web/fleetui/handler_events.go -- scriptAnswer -->

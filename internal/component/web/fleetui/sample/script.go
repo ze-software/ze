@@ -40,6 +40,9 @@ const (
 	// streamLostDevice is the device toggled when stepStreamsAdmit recovers
 	// from the stream-loss test step, without altering scriptDevice's outage count.
 	streamLostDevice = deviceCpeLon02
+	// causeDevice is the device taken offline to hide its open BGP alarm
+	// behind device-offline and brought back so it returns shown.
+	causeDevice = deviceEdgeAms02
 	// scriptAlarmDevice is the device whose memory alarm the script opens and
 	// clears, and scriptAlarmMemory the memory use it reports meanwhile.
 	scriptAlarmDevice = deviceCoreLon01
@@ -124,6 +127,12 @@ type scriptState struct {
 	streamLostAt    time.Time
 	streamLostBack  time.Time
 	streamsBlocked  uint64
+
+	// causeOfflineAt, causeBackAt, and causeOfflineID drive the alarm-cause steps
+	// for test/web/fleet-alarm-cause.wb; causeOfflineID is non-empty while offline.
+	causeOfflineAt time.Time
+	causeBackAt    time.Time
+	causeOfflineID string
 }
 
 // newScriptState answers the state the script starts from: one running task
@@ -235,6 +244,8 @@ var scriptSteps = []scriptStep{
 	{apply: stepTaskCreate},
 	{apply: stepStreamsDrop, dropStreams: true},
 	{apply: stepStreamsAdmit, device: streamLostDevice},
+	{apply: stepCauseDeviceOffline, device: causeDevice},
+	{apply: stepCauseDeviceBack, device: causeDevice},
 }
 
 var scriptTaskTargets = []string{deviceCpeAms01, deviceCpeAms02, deviceCpeFra03, deviceCpeFra01}
@@ -345,6 +356,20 @@ func stepStreamsAdmit(state *scriptState, step *scriptStep, now time.Time) fleet
 	} else {
 		state.streamLostBack = now
 	}
+	return fleetui.Event{Kind: fleetui.EventDeviceChanged, At: now, Devices: []string{step.device}}
+}
+
+func stepCauseDeviceOffline(state *scriptState, step *scriptStep, now time.Time) fleetui.Event {
+	state.causeOfflineAt = now
+	state.causeOfflineID = state.nextAlarmID()
+
+	return fleetui.Event{Kind: fleetui.EventDeviceChanged, At: now, Devices: []string{step.device}}
+}
+
+func stepCauseDeviceBack(state *scriptState, step *scriptStep, now time.Time) fleetui.Event {
+	state.causeBackAt = now
+	state.causeOfflineID = ""
+
 	return fleetui.Event{Kind: fleetui.EventDeviceChanged, At: now, Devices: []string{step.device}}
 }
 

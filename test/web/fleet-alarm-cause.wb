@@ -1,0 +1,71 @@
+# Test: stepped sample cause hides an open alarm behind device-offline and restores it when back
+# VALIDATES: spec-fleet-ui-9 AC-10, AC-11, AC-13, AC-16 (WP 14) -- taking edge-ams-02
+#            offline hides its open "bgp is down" alarm behind device-offline,
+#            shows "1 hidden behind this" on the cause row, lists it inside the
+#            cause side panel and has:cause view, and restores it as shown when back.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=present
+option=env:var=ze.web.fleet.sample.held:value=true
+option=timeout:value=120s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/estate/alarms/
+expect=element:id=fleet-content
+expect=attribute:selector=html:name=data-fleet-stream:value=open
+expect=html:id=fleet-content:contains=bgp is down
+
+# Step through steps 1..12 so edge-ams-02 offline (step 13) is next.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published device-changed cpe-lon-03.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published alarm-opened core-lon-01.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published task-progressed cpe-ams-01.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published task-progressed cpe-ams-02.
+action=wait-html:not-contains=The sample script published device-changed cpe-lon-03.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published device-changed cpe-lon-03.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published alarm-cleared core-lon-01.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published task-progressed cpe-fra-03.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published task-progressed cpe-fra-01.
+action=wait-html:not-contains=The sample script published task-progressed cpe-ams-01.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published task-ended.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published task-created.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published registry-changed all.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published device-changed cpe-lon-02.
+expect=attribute:selector=html:name=data-fleet-stream:value=open
+
+# Step 13 (stepCauseDeviceOffline): hides edge-ams-02 "bgp is down" alarm behind device-offline.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published device-changed edge-ams-02.
+expect=html:id=fleet-content:not-contains=bgp is down
+expect=html:id=fleet-content:contains=1 hidden behind this
+
+# Open the device-offline cause row on edge-ams-02 and verify hidden-behind panel & history.
+action=open:path=/fleet/device/edge-ams-02/alarms/
+expect=html:id=fleet-content:contains=The device is offline
+expect=html:id=fleet-content:contains=1 hidden behind this
+action=click:text=Show the details of The device is offline
+expect=html:id=fleet-side-panel:contains=Hidden behind this alarm
+expect=html:id=fleet-side-panel:contains=bgp is down
+expect=html:id=fleet-side-panel:contains=hidden behind a cause
+
+# has:cause shows the hidden BGP alarm with its cause note.
+action=open:path=/fleet/device/edge-ams-02/alarms/?q=has%3Acause
+expect=html:id=fleet-content:contains=bgp is down
+expect=html:id=fleet-content:contains=Hidden behind: The device is offline
+
+# Step 14 (stepCauseDeviceBack): returns edge-ams-02 online so "bgp is down" is shown again.
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=The sample script published device-changed edge-ams-02.
+action=open:path=/fleet/estate/alarms/
+expect=html:id=fleet-content:contains=bgp is down
