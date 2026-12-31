@@ -1,8 +1,8 @@
 // Design: docs/contributing/gh-pages.md -- the looking glass replay: its le action
-// Related: ../replay/record.go -- Record, the run this action starts
+// Related: replay/record.go -- Record, the run this action starts
 // Related: register.go -- the registration of the area
 
-package sitelgreplaycmd
+package lgreplay
 
 import (
 	"context"
@@ -240,7 +240,7 @@ func stageFailure(stage recordStage, cause error, binary string, port int) *oper
 	case recordStageUnspecified:
 		// Only a defect of this package reaches a failure with no stage: the BUG below.
 	}
-	panic("BUG: sitelgreplaycmd.stageFailure: a run failed at no stage")
+	panic("BUG: lgreplay.stageFailure: a run failed at no stage")
 }
 
 // endedRun answers the operator error of a run whose context ended, and nil

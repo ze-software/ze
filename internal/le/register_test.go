@@ -25,20 +25,64 @@ const leImportPrefix = "github.com/ze-software/ze/internal/le/"
 
 var commandsAtStart = leroot.Commands()
 
+func isCompositionFile(name string) bool {
+	if name == "register.go" {
+		return true
+	}
+	if !strings.HasPrefix(name, "register_") {
+		return false
+	}
+	if !strings.HasSuffix(name, ".go") {
+		return false
+	}
+	return !strings.HasSuffix(name, "_test.go")
+}
+
+// compositionFiles answers internal/le/register.go and every non-test
+// register_<zone>.go zone composition file in dir, sorted by name.
+func compositionFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read %s: %v", dir, err)
+	}
+	var files []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		if isCompositionFile(entry.Name()) {
+			files = append(files, filepath.Join(dir, entry.Name()))
+		}
+	}
+	slices.Sort(files)
+	if len(files) == 0 {
+		t.Fatalf("no composition files found in %s", dir)
+	}
+	return files
+}
+
 func TestCompositionEqualsLiveRegisteringPackagePopulation(t *testing.T) {
 	root, err := lepath.Root()
 	if err != nil {
 		t.Fatalf("find checkout: %v", err)
 	}
 
-	registering := registeringPackages(t, filepath.Join(root, "internal", "le"))
-	imports := compositionImports(t, filepath.Join(root, "internal", "le", "register.go"), registering)
+	leDir := filepath.Join(root, "internal", "le")
+	registering := registeringPackages(t, leDir)
+	files := compositionFiles(t, leDir)
+	imports := make([]string, 0, len(registering))
+	for _, file := range files {
+		fileImports := compositionImports(t, file, registering)
+		if !slices.IsSorted(fileImports) {
+			t.Errorf("%s imports are not sorted: %v", filepath.Base(file), fileImports)
+		}
+		imports = append(imports, fileImports...)
+	}
 	if len(imports) == 0 {
-		t.Fatal("internal/le/register.go blank-imports no registering package")
+		t.Fatal("internal/le composition files blank-import no registering package")
 	}
-	if !slices.IsSorted(imports) {
-		t.Errorf("composition imports are not sorted: %v", imports)
-	}
+	slices.Sort(imports)
 	if duplicate := firstDuplicate(imports); duplicate != "" {
 		t.Errorf("composition imports %s more than once", duplicate)
 	}

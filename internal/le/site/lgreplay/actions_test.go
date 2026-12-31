@@ -1,4 +1,4 @@
-package sitelgreplaycmd
+package lgreplay
 
 import (
 	"context"

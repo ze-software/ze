@@ -1,7 +1,7 @@
 // Design: docs/contributing/gh-pages.md -- the looking glass replay: tour subjects
-// Related: ../replay/tour.go -- Step, Tour, Resolve
+// Related: replay/tour.go -- Step, Tour, Resolve
 
-package sitelgreplaycmd
+package lgreplay
 
 import (
 	"errors"
