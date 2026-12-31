@@ -31,6 +31,7 @@ func init() {
 		tableIDMissingCodeMeta,
 		routeRefusedCodeMeta,
 		routeFailedCodeMeta,
+		noWriterCodeMeta,
 		sourcePriorityCodeMeta,
 		linuxRouteCodeMeta,
 	} {

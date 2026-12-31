@@ -102,6 +102,30 @@ type backend struct {
 	// interface-bound pool entry had to remain in VPP because the interface was
 	// deleted before the entry could be removed.
 	hasStaleInterfaceRecord bool
+
+	// orphanNATMappings holds sorted surviving Ze-tagged NAT44 static mapping
+	// tags when removeReplaced fails to delete departed Ze objects.
+	orphanNATMappings []string
+}
+
+func (b *backend) setOrphanNATMappings(tags []string) {
+	if b == nil {
+		return
+	}
+	b.natStateMu.Lock()
+	b.orphanNATMappings = slices.Clone(tags)
+	b.natStateMu.Unlock()
+}
+
+func (b *backend) orphanNATMappingsSnapshot() []string {
+	// refuse-by-default: guards checkFirewallVPPOrphanNAT -- nil backend holds no orphan NAT state
+	if b == nil {
+		return nil
+	}
+	b.natStateMu.Lock()
+	out := slices.Clone(b.orphanNATMappings)
+	b.natStateMu.Unlock()
+	return out
 }
 
 func newBackend() (firewall.Backend, error) {
@@ -224,6 +248,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 			b.lastApplied = nil
 			b.lastBoundIndexes = nil
 			b.setNATState(nil, nil, false)
+			b.setOrphanNATMappings(nil)
 			b.natEvents.notifyApplied()
 			return nil
 		}
@@ -268,6 +293,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	}
 
 	if err := removeReplaced(ops, nameIndex, heldACLs, newACLIndexes, previous, next, natState); err != nil {
+		b.setOrphanNATMappings(natState.remainingOrphanTags())
 		b.limits = nil
 		return sdk.RunningConfigLost(fmt.Errorf("firewall-vpp: %w", err),
 			"backend vpp applied the new firewall rules, and could not remove the previous ones from VPP",
@@ -277,6 +303,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	b.limits = next
 	b.lastBoundIndexes = boundIndexes
 	b.setNATState(nat.OutsideInterfaces(), natState.pendingOutsideIfaces, natState.hasStaleInterfaceRecord)
+	b.setOrphanNATMappings(nil)
 	b.natEvents.notifyApplied()
 
 	cp := make([]firewall.Table, len(desired))
@@ -497,6 +524,7 @@ func (b *backend) GetCounters(tableName string) ([]firewall.ChainCounters, error
 func (b *backend) Close() error {
 	activeFirewallVPP.CompareAndSwap(b, nil)
 	b.natEvents.Stop()
+	b.setOrphanNATMappings(nil)
 	b.clearPendingNATFinding()
 	b.restored.Stop()
 	return b.process.Close()

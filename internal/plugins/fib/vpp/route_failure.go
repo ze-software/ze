@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/core"
@@ -51,6 +52,8 @@ type routeFailure struct {
 	withdrawn bool
 	// mayHold is true when VPP can hold some version of the route.
 	mayHold bool
+	// firstFailed records when this route first entered routeFailures until cleared.
+	firstFailed time.Time
 }
 
 func collectChangeInterfaces(c *vppChange) []string {
@@ -148,12 +151,20 @@ func (f *fibVPP) noteOutcomeLocked(c *vppChange, err error) {
 		delete(f.routeFailures, key)
 		return
 	}
+	prev, existed := f.routeFailures[key]
+	firstFailed := f.nowTime()
+	if existed {
+		if !prev.firstFailed.IsZero() {
+			firstFailed = prev.firstFailed
+		}
+	}
 	failure := routeFailure{
-		reason:     failureReasonOf(err),
-		err:        err,
-		interfaces: collectChangeInterfaces(c),
-		mpls:       c.singlePathPush(),
-		mayHold:    f.mayHoldLocked(key),
+		reason:      failureReasonOf(err),
+		err:         err,
+		interfaces:  collectChangeInterfaces(c),
+		mpls:        c.singlePathPush(),
+		mayHold:     f.mayHoldLocked(key),
+		firstFailed: firstFailed,
 	}
 	if c.NextHop.IsValid() {
 		failure.nextHop = c.NextHop.String()

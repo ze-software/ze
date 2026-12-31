@@ -644,6 +644,7 @@ func removeDepartedNAT(ops vppOps, state *natReconcileState) error {
 		if err := ops.nat44AddDelStaticMapping(del); err != nil {
 			return fmt.Errorf("delete departed NAT44 DNAT mapping %q: %w", cur.Tag, err)
 		}
+		state.deletedDNATIdx[idx] = true
 	}
 
 	// 7.2. Departed Ze output and inside/outside interface features.
@@ -743,14 +744,7 @@ func removeDepartedNAT(ops vppOps, state *natReconcileState) error {
 	// 7.5. Departed Ze ownership records: pool records first, then outside records.
 	for i := range state.ownedPoolRecords {
 		rec := state.ownedPoolRecords[i].record
-		keep := false
-		for _, inst := range state.resolved {
-			if inst.wantedPoolRec != nil && samePoolRecord(rec, *inst.wantedPoolRec) {
-				keep = true
-				break
-			}
-		}
-		if keep {
+		if state.wantsPoolRecord(rec) {
 			continue
 		}
 		del := rec
@@ -758,19 +752,10 @@ func removeDepartedNAT(ops vppOps, state *natReconcileState) error {
 		if err := ops.nat44AddDelStaticMapping(del); err != nil {
 			return fmt.Errorf("delete departed NAT44 pool ownership record: %w", err)
 		}
+		state.deletedPoolRecIdx[i] = true
 	}
-	for _, rec := range state.ownedOutsideRecords {
-		keep := false
-		for _, inst := range state.resolved {
-			if inst.wantedOutsideRec != nil &&
-				rec.ExternalSwIfIndex == inst.wantedOutsideRec.ExternalSwIfIndex &&
-				rec.ExternalPort == inst.wantedOutsideRec.ExternalPort &&
-				rec.VrfID == inst.wantedOutsideRec.VrfID {
-				keep = true
-				break
-			}
-		}
-		if keep {
+	for i, rec := range state.ownedOutsideRecords {
+		if state.wantsOutsideRecord(rec) {
 			continue
 		}
 		if retainedOutside[rec.ExternalSwIfIndex] {
@@ -782,6 +767,7 @@ func removeDepartedNAT(ops vppOps, state *natReconcileState) error {
 		if err := ops.nat44AddDelStaticMapping(del); err != nil {
 			return fmt.Errorf("delete departed NAT44 outside ownership record: %w", err)
 		}
+		state.deletedOutsideRecIdx[i] = true
 	}
 
 	// 7.6. Departed Ze non-default NAT44-ED VRF routes and tables.

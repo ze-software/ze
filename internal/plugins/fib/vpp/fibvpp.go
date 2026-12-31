@@ -457,7 +457,17 @@ type fibVPP struct {
 	backend     vppBackend
 	mplsBackend mplsBackend
 	srv6Backend srv6Backend
+	now         func() time.Time
 	mu          sync.RWMutex
+}
+
+func (f *fibVPP) nowTime() time.Time {
+	if f != nil {
+		if f.now != nil {
+			return f.now()
+		}
+	}
+	return time.Now()
 }
 
 // adoptedMarks holds the retired writer's in-memory forwarding ownership so an
@@ -477,6 +487,7 @@ func newFibVPP(backend vppBackend) *fibVPP {
 		sysribReplayToken: sysribevents.NewReplayToken(),
 		resolveVPPIndex:   iface.ResolveVPPIndex,
 		backend:           backend,
+		now:               time.Now,
 	}
 }
 
@@ -943,7 +954,7 @@ func (f *fibVPP) processEvent(batch *incomingBatch) {
 		err := f.applyChange(&c, restoreErr)
 		f.noteOutcomeLocked(&c, err)
 		if errors.Is(err, errActionUnknown) {
-			logger().Warn("fib-vpp: skipping change with unspecified action", "prefix", c.Prefix)
+			logger().Warn("fib-vpp: skipping change with unspecified action", "prefix", c.Prefix, "code", codeRouteRefused)
 		}
 		if errors.Is(err, errConnectionLost) {
 			f.connectionLostLocked(batch.Changes[i+1:])
@@ -968,7 +979,7 @@ func (f *fibVPP) processEvent(batch *incomingBatch) {
 // why it names no route VPP has a table for. Caller MUST hold f.mu.
 func (f *fibVPP) acceptChangeLocked(change *incomingChange) (vppChange, bool) {
 	if !change.Prefix.IsValid() {
-		logger().Warn("fib-vpp: skipping change with empty prefix")
+		logger().Warn("fib-vpp: skipping change with empty prefix", "code", codeRouteRefused)
 		return vppChange{}, false
 	}
 	c, err := f.vppChangeOf(change)
@@ -1060,7 +1071,7 @@ func (f *fibVPP) applyChange(c *vppChange, storeErr error) error {
 // the contract of applyChange. Caller must hold f.mu.
 func (f *fibVPP) processMPLSChange(c *vppChange) error {
 	if f.mplsBackend == nil {
-		logger().Warn("fib-vpp: MPLS change but no MPLS backend configured", "prefix", c.Prefix)
+		logger().Warn("fib-vpp: MPLS change but no MPLS backend configured", "prefix", c.Prefix, "code", codeRouteFailed)
 		return errNoMPLSBackend
 	}
 	key := c.key()
@@ -1134,12 +1145,12 @@ func (f *fibVPP) flushRoutes() {
 	for key := range f.installed {
 		if backend, ok := f.srv6Backend.(*govppSRv6Backend); ok && backend.fallbacks[key] != nil {
 			if err := f.removeSRv6Fallback(key); err != nil {
-				logger().Warn("fib-vpp: flush fallback failed", "prefix", key.prefix, "table", key.table, "error", err)
+				logger().Warn("fib-vpp: flush fallback failed", "prefix", key.prefix, "table", key.table, "error", err, "code", codeRouteFailed)
 			}
 			continue
 		}
 		if err := f.delOrdinaryRoute(key); err != nil {
-			logger().Warn("fib-vpp: flush del failed", "prefix", key.prefix, "table", key.table, "error", err)
+			logger().Warn("fib-vpp: flush del failed", "prefix", key.prefix, "table", key.table, "error", err, "code", codeRouteFailed)
 			continue
 		}
 		delete(f.installed, key)
@@ -1148,7 +1159,7 @@ func (f *fibVPP) flushRoutes() {
 	if f.mplsBackend != nil {
 		for key := range f.mplsInstalled {
 			if err := f.removeSRv6Fallback(key); err != nil {
-				logger().Warn("fib-vpp: flush MPLS del failed", "prefix", key.prefix, "table", key.table, "error", err)
+				logger().Warn("fib-vpp: flush MPLS del failed", "prefix", key.prefix, "table", key.table, "error", err, "code", codeRouteFailed)
 			}
 		}
 	}
@@ -1164,7 +1175,7 @@ func (f *fibVPP) flushRoutes() {
 				continue
 			}
 			if err := f.srv6Backend.delSRv6Steer(key.prefix, key.table); err != nil {
-				logger().Warn("fib-vpp: flush SRv6 del failed", "prefix", key.prefix, "table", key.table, "error", err)
+				logger().Warn("fib-vpp: flush SRv6 del failed", "prefix", key.prefix, "table", key.table, "error", err, "code", codeSRv6Refused)
 				continue
 			}
 			delete(f.srv6Installed, key)
@@ -1270,7 +1281,7 @@ func (f *fibVPP) requestLabelReplay(eb ze.EventBus) {
 func (f *fibVPP) run(ctx context.Context, flushOnStop bool) {
 	eb := getEventBus()
 	if eb == nil {
-		logger().Warn("fib-vpp: no event bus configured")
+		logger().Warn("fib-vpp: no event bus configured", "code", codeNoWriter)
 		return
 	}
 

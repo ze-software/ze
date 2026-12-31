@@ -124,7 +124,7 @@ type srv6Backend interface {
 // contract of applyChange. Caller MUST hold f.mu.
 func (f *fibVPP) processSRv6Change(c *vppChange) error {
 	if f.srv6Backend == nil {
-		logger().Warn("fib-vpp: SRv6 change but no SRv6 backend configured", "prefix", c.Prefix)
+		logger().Warn("fib-vpp: SRv6 change but no SRv6 backend configured", "prefix", c.Prefix, "code", codeSRv6Refused)
 		return errNoSRv6Backend
 	}
 	key := c.key()

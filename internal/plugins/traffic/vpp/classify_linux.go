@@ -335,20 +335,20 @@ func (b *backend) classifySlots() map[interface_types.InterfaceIndex]classifyBin
 // removeOrphanTables removes the classify tables of a Ze process that is gone,
 // or of an Apply whose undo did not finish. A table is taken out of the slots of
 // every interface first, because nothing records which interface it was for.
-func removeOrphanTables(ops vppOps, nameIndex map[string]interface_types.InterfaceIndex, tables []uint32) error {
+func removeOrphanTables(ops vppOps, nameIndex map[string]interface_types.InterfaceIndex, tables []uint32) ([]uint32, error) {
 	for _, table := range tables {
 		for name, swIfIndex := range nameIndex {
 			if _, err := ops.classifyUnbind(swIfIndex, table, table); err != nil {
-				return fmt.Errorf("unbind startup classify table %d from %q: %w", table, name, err)
+				return slices.Clone(tables), fmt.Errorf("unbind startup classify table %d from %q: %w", table, name, err)
 			}
 		}
 	}
-	for _, table := range tables {
+	for i, table := range tables {
 		if _, err := ops.classifyAddDelTable(table, nil, classifySkipVectors, noTable, false); err != nil {
-			return fmt.Errorf("delete startup classify table %d: %w", table, err)
+			return slices.Clone(tables[i:]), fmt.Errorf("delete startup classify table %d: %w", table, err)
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // releaseClassifyTables takes the tables of the previous Apply out of the slots

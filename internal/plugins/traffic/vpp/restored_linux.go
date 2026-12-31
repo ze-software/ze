@@ -53,6 +53,7 @@ func (b *backend) forgetRestartedProcess(source incarnation.Source) error {
 		return nil
 	}
 	b.forgetApplied()
+	b.setOrphanState(nil, nil)
 	if err := b.process.Record(source); err != nil {
 		return fmt.Errorf("remember the VPP process: %w", err)
 	}

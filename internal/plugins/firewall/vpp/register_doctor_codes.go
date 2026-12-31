@@ -14,6 +14,10 @@ const (
 	// after an interface event failed.
 	codeDoctorFirewallVPPNATReapply = "doctor-firewall-vpp-nat-reapply"
 
+	// codeDoctorFirewallVPPOrphanNAT reports surviving Ze-tagged NAT44 static
+	// mappings that remain in VPP after orphan cleanup failed.
+	codeDoctorFirewallVPPOrphanNAT = "doctor-firewall-vpp-orphan-nat"
+
 	exampleShowDoctor   = "ze show doctor"
 	exampleShowWarnings = "ze show warnings"
 )
@@ -36,6 +40,13 @@ var natDoctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The finding names the interface, VPP's answer, and the fix of that error. Ze tries again every 30 seconds until an apply succeeds. " +
 			"Correct what VPP's answer names and commit; the finding clears at the next firewall apply that succeeds.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + codeDoctorFirewallVPPNATReapply},
+	},
+	{
+		Code:  codeDoctorFirewallVPPOrphanNAT,
+		Title: "Ze NAT44 mappings remained in VPP after cleanup failed",
+		Description: "Removing departed Ze-tagged (`ze/` or `ze-nat/`) NAT44 static mappings from VPP failed during firewall reconciliation, so stale translations may still exist in VPP while VPP remains connected. " +
+			"Untagged foreign NAT44 mappings are never reported here. Re-commit firewall configuration or restart Ze per the fix command to re-run orphan cleanup; the finding clears once the departed mappings are removed or VPP restarts.",
+		Examples: []string{exampleShowDoctor, "ze show diagnostic " + codeDoctorFirewallVPPOrphanNAT},
 	},
 }
 

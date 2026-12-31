@@ -10,6 +10,7 @@ package fibvpp
 
 import (
 	"slices"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/privilege"
@@ -73,11 +74,12 @@ func routeFailureDoctorFindings(f *fibVPP) []rpc.DoctorCheckDiagnostic {
 	}
 	f.mu.RUnlock()
 
+	now := f.nowTime()
 	slices.SortFunc(failed, func(a, b failedRoute) int { return compareRouteKeys(a.key, b.key) })
 	shown := min(len(failed), labelFindingsMax)
 	var findings []rpc.DoctorCheckDiagnostic
 	for i := range failed[:shown] {
-		findings = append(findings, routeFailedFinding(failed[i].message()))
+		findings = append(findings, routeFailedFinding(failed[i].message(now)))
 	}
 	if rest := len(failed) - shown; rest > 0 {
 		var tb textbuf.Buffer
@@ -87,8 +89,8 @@ func routeFailureDoctorFindings(f *fibVPP) []rpc.DoctorCheckDiagnostic {
 	return findings
 }
 
-// message names the route and why it failed.
-func (r *failedRoute) message() string {
+// message names the route, why it failed, and how long it has stayed failed.
+func (r *failedRoute) message(now time.Time) string {
 	var tb textbuf.Buffer
 	if r.withdrawn {
 		tb.Str("fib-vpp: the withdrawal of route ")
@@ -98,6 +100,10 @@ func (r *failedRoute) message() string {
 	tb.Str(r.key.prefix.String()).Str(" in IP table ").Uint32(r.key.table).Str(" failed. ").Str(r.text())
 	if r.withdrawn {
 		tb.Str(". VPP can still forward the prefix through it")
+	}
+	if !r.firstFailed.IsZero() {
+		age := max(now.Sub(r.firstFailed), 0)
+		tb.Str(" (failing for ").Str(age.Truncate(time.Second).String()).Byte(')')
 	}
 	return tb.String()
 }

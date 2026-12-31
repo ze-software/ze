@@ -74,6 +74,7 @@ func (b *backend) forgetRestartedProcess(source incarnation.Source) {
 		return
 	}
 	b.limits = nil
+	b.setOrphanNATMappings(nil)
 	if err := b.process.Record(source); err != nil {
 		logger().Warn("firewall-vpp: the VPP process cannot be identified, so the next apply rebuilds every rate limit",
 			"code", codeProcessUnidentified, "err", err, "fix", "ze show doctor")

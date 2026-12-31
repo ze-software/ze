@@ -1317,8 +1317,9 @@ func TestFibReportsWedgedDataplane(t *testing.T) {
 			assert.Equal(t, codeRouteFailed, findings[0].Code)
 			assert.Equal(t, string(diagnostic.SeverityError), findings[0].Severity)
 			assert.Equal(t, privilege.RestartRemedy(), findings[0].Fix)
-			assert.Equal(t, "fib-vpp: route 10.1.0.0/24 in IP table 0 failed. VPP did not answer, so Ze does not "+
-				"know if VPP has this route", findings[0].Message)
+			assert.True(t, strings.HasPrefix(findings[0].Message, "fib-vpp: route 10.1.0.0/24 in IP table 0 failed. VPP did not answer, so Ze does not "+
+				"know if VPP has this route (failing for "))
+			assert.True(t, strings.HasSuffix(findings[0].Message, ")"))
 
 			ch.silent = nil
 			f.processEvent(makeBatch(mainRoute(recovery, wedged)))

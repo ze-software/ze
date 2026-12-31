@@ -115,11 +115,14 @@ type natReconcileState struct {
 	ownedIfaceIPv4s     map[interface_types.InterfaceIndex][]netip.Addr
 	proto255UsedPorts   map[natVRFAddrKey]map[uint16]bool
 
-	// Updated during writeNAT so removeDepartedNAT knows what to keep.
-	deletedDNATIdx   map[int]bool
-	keptDNATIdx      map[int]bool
-	deletedIfaceAddr map[interface_types.InterfaceIndex]bool
-	removedPoolAddrs map[natPoolKey]bool
+	// Updated during writeNAT so removeDepartedNAT knows what to keep and what
+	// departed Ze objects were actually deleted.
+	deletedDNATIdx       map[int]bool
+	keptDNATIdx          map[int]bool
+	deletedPoolRecIdx    map[int]bool
+	deletedOutsideRecIdx map[int]bool
+	deletedIfaceAddr     map[interface_types.InterfaceIndex]bool
+	removedPoolAddrs     map[natPoolKey]bool
 
 	// Set by removeDepartedNAT when a ze-nat/outside record must stay because
 	// its interface index no longer exists in VPP (AC-24).
@@ -191,22 +194,24 @@ func newNATReconcileState(plan natPlan, cfg nat44Config, ifaces []vppInterface) 
 		byIdx[iface.Index] = iface
 	}
 	return &natReconcileState{
-		plan:              plan,
-		cfg:               cfg,
-		ifaces:            ifaces,
-		liveIfaceByIndex:  byIdx,
-		poolAddrs:         make(map[natPoolKey]bool),
-		ifaceAddrs:        make(map[interface_types.InterfaceIndex]bool),
-		outputIfaces:      make(map[interface_types.InterfaceIndex]bool),
-		liveVRFTables:     make(map[uint32]map[uint32]bool),
-		ownedIfaces:       make(map[interface_types.InterfaceIndex]bool),
-		ownedVRFs:         make(map[uint32]bool),
-		ownedIfaceIPv4s:   make(map[interface_types.InterfaceIndex][]netip.Addr),
-		proto255UsedPorts: make(map[natVRFAddrKey]map[uint16]bool),
-		deletedDNATIdx:    make(map[int]bool),
-		keptDNATIdx:       make(map[int]bool),
-		deletedIfaceAddr:  make(map[interface_types.InterfaceIndex]bool),
-		removedPoolAddrs:  make(map[natPoolKey]bool),
+		plan:                 plan,
+		cfg:                  cfg,
+		ifaces:               ifaces,
+		liveIfaceByIndex:     byIdx,
+		poolAddrs:            make(map[natPoolKey]bool),
+		ifaceAddrs:           make(map[interface_types.InterfaceIndex]bool),
+		outputIfaces:         make(map[interface_types.InterfaceIndex]bool),
+		liveVRFTables:        make(map[uint32]map[uint32]bool),
+		ownedIfaces:          make(map[interface_types.InterfaceIndex]bool),
+		ownedVRFs:            make(map[uint32]bool),
+		ownedIfaceIPv4s:      make(map[interface_types.InterfaceIndex][]netip.Addr),
+		proto255UsedPorts:    make(map[natVRFAddrKey]map[uint16]bool),
+		deletedDNATIdx:       make(map[int]bool),
+		keptDNATIdx:          make(map[int]bool),
+		deletedPoolRecIdx:    make(map[int]bool),
+		deletedOutsideRecIdx: make(map[int]bool),
+		deletedIfaceAddr:     make(map[interface_types.InterfaceIndex]bool),
+		removedPoolAddrs:     make(map[natPoolKey]bool),
 	}
 }
 
@@ -915,4 +920,88 @@ func boundVPPText(s string, maxLen int) string {
 		count++
 	}
 	return tb.String()
+}
+
+func (s *natReconcileState) wantsPoolRecord(rec natStaticMapping) bool {
+	for _, inst := range s.resolved {
+		if inst.wantedPoolRec == nil {
+			continue
+		}
+		if samePoolRecord(rec, *inst.wantedPoolRec) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *natReconcileState) wantsOutsideRecord(rec natStaticMapping) bool {
+	for _, inst := range s.resolved {
+		if inst.wantedOutsideRec == nil {
+			continue
+		}
+		if rec.ExternalSwIfIndex != inst.wantedOutsideRec.ExternalSwIfIndex {
+			continue
+		}
+		if rec.ExternalPort != inst.wantedOutsideRec.ExternalPort {
+			continue
+		}
+		if rec.VrfID == inst.wantedOutsideRec.VrfID {
+			return true
+		}
+	}
+	return false
+}
+
+// remainingOrphanTags returns sorted tags of departed Ze-owned NAT44 static
+// mappings still left in VPP after orphan cleanup failed. Foreign mappings and
+// outside records intentionally retained for missing deleted interfaces (AC-24)
+// are excluded.
+func (s *natReconcileState) remainingOrphanTags() []string {
+	// refuse-by-default: guards reconcileWithOps -- nil NAT state holds no orphan records
+	if s == nil {
+		return nil
+	}
+	// refuse-by-default: guards reconcileWithOps -- skipped or disabled NAT44 holds no Ze mappings
+	if s.skip {
+		return nil
+	}
+	if !s.cfg.enabled {
+		return nil
+	}
+	var tags []string
+	for idx, cur := range s.ownedDNATs {
+		if s.deletedDNATIdx[idx] {
+			continue
+		}
+		if s.keptDNATIdx[idx] {
+			continue
+		}
+		if isNATTag(cur.Tag) {
+			tags = append(tags, cur.Tag)
+		}
+	}
+	for i := range s.ownedPoolRecords {
+		if s.deletedPoolRecIdx[i] {
+			continue
+		}
+		rec := s.ownedPoolRecords[i].record
+		if s.wantsPoolRecord(rec) {
+			continue
+		}
+		tags = append(tags, rec.Tag)
+	}
+	for i, rec := range s.ownedOutsideRecords {
+		if s.deletedOutsideRecIdx[i] {
+			continue
+		}
+		if s.wantsOutsideRecord(rec) {
+			continue
+		}
+		if _, live := s.liveIfaceByIndex[rec.ExternalSwIfIndex]; !live && s.ifaceAddrs[rec.ExternalSwIfIndex] {
+			continue
+		}
+		tags = append(tags, rec.Tag)
+	}
+	slices.Sort(tags)
+	return tags
 }

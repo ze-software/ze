@@ -10,12 +10,15 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"go.fd.io/govpp/core"
+
 	"github.com/ze-software/ze/internal/component/config/segmentrouting"
 	"github.com/ze-software/ze/internal/component/iface"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -453,7 +456,7 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 	defer cancel()
 	err := p.Run(ctx, engineRegistration())
 	if err != nil {
-		lg.Error("fib-vpp plugin failed", "error", err)
+		lg.Error("fib-vpp plugin failed", "error", err, "code", diagnostic.CodeDoctorPluginStopped)
 		return 1
 	}
 
@@ -477,6 +480,7 @@ func engineRegistration() *sdk.Registration {
 		DoctorChecks: []rpc.DoctorCheckDecl{
 			labelEntriesCheckDecl, staleRoutesCheckDecl, srv6CheckDecl, tableIDCheckDecl,
 			refusedRoutesCheckDecl, routeFailuresCheckDecl, sourcePriorityCheckDecl, linuxRoutesCheckDecl,
+			noWriterCheckDecl,
 		},
 	}
 }
@@ -524,6 +528,8 @@ func answerDoctorCheck(name string, f *fibVPP, unreachable error) ([]rpc.DoctorC
 		return refusedRouteDoctorFindings(f), nil
 	case routeFailuresCheckName:
 		return routeFailureDoctorFindings(f), nil
+	case noWriterCheckName:
+		return noWriterDoctorFindings(f, unreachable), nil
 	case sourcePriorityCheckName:
 		return sourcePriorityDoctorFindings(f), nil
 	case linuxRoutesCheckName:
@@ -567,6 +573,10 @@ func openFibVPPWriterAdopted(connector *vppcomp.Connector, table uint32, store s
 func openFibVPPWriterWithMarks(connector *vppcomp.Connector, table uint32, store srv6StateStore, locators *atomic.Pointer[srv6LocatorConfig], marks *adoptedMarks) (*fibVPP, error) {
 	if connector == nil {
 		return nil, errFibVPPNoConnector
+	}
+	if !connector.IsConnected() {
+		return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
+			"why VPP is not answering", core.ErrNotConnected)
 	}
 	// Read before the channel opens: when VPP reconnects in between, the writer
 	// counts the connection as gone, and the event of the new one opens another.

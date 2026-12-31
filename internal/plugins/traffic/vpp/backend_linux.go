@@ -88,19 +88,67 @@ type backend struct {
 	// restored applies the traffic control again after a VPP restart. Nil when
 	// the process has no EventBus, as in a unit test.
 	restored *iface.RestoreFollower
+
+	connectedFn func() bool
+
+	orphanMu             sync.Mutex
+	orphanPolicers       []string
+	orphanClassifyTables []uint32
 }
 
 // newBackend is the factory registered with traffic.RegisterBackend("vpp").
 // Captures the live accessor for the VPP component; the connector itself
 // is resolved at each Apply so late VPP startup is tolerated.
 func newBackend() (traffic.Backend, error) {
-	return &backend{
+	b := &backend{
 		connector:                 vppcomp.GetActiveConnector,
 		interfaceOutputPolicers:   make(map[string]map[string]uint32),
 		interfaceQdiscTypes:       make(map[string]traffic.QdiscType),
 		interfaceClassifyBindings: make(map[string]classifyBinding),
 		restored:                  followRestoredInterfaces(),
-	}, nil
+	}
+	activeTrafficVPP.Store(b)
+	return b, nil
+}
+
+func (b *backend) isConnected() bool {
+	if b.connectedFn != nil {
+		return b.connectedFn()
+	}
+	if b.connector == nil {
+		return false
+	}
+	conn := b.connector()
+	if conn == nil {
+		return false
+	}
+	return conn.IsConnected()
+}
+
+func (b *backend) setOrphanState(policers []string, tables []uint32) {
+	if b == nil {
+		return
+	}
+	sortedPols := slices.Clone(policers)
+	slices.Sort(sortedPols)
+	sortedTables := slices.Clone(tables)
+	slices.Sort(sortedTables)
+	b.orphanMu.Lock()
+	b.orphanPolicers = sortedPols
+	b.orphanClassifyTables = sortedTables
+	b.orphanMu.Unlock()
+}
+
+func (b *backend) orphanStateSnapshot() ([]string, []uint32) {
+	// refuse-by-default: guards checkTrafficVPPOrphan -- nil backend holds no orphan state
+	if b == nil {
+		return nil, nil
+	}
+	b.orphanMu.Lock()
+	pols := slices.Clone(b.orphanPolicers)
+	tbls := slices.Clone(b.orphanClassifyTables)
+	b.orphanMu.Unlock()
+	return pols, tbls
 }
 
 // Apply reconciles VPP's policer state to match desired InterfaceQoS.
@@ -193,8 +241,9 @@ func (b *backend) applyWithOps(ops vppOps, desired map[string]traffic.InterfaceQ
 	if err != nil {
 		return fmt.Errorf("traffic-vpp: %w", err)
 	}
-	emptied, err := b.cleanupStartupOrphans(ops, nameIndex)
+	emptied, orphanPols, orphanTbls, err := b.cleanupStartupOrphans(ops, nameIndex)
 	if err != nil {
+		b.setOrphanState(orphanPols, orphanTbls)
 		return b.undoApply(err, nil, emptied)
 	}
 
@@ -205,8 +254,9 @@ func (b *backend) applyWithOps(ops vppOps, desired map[string]traffic.InterfaceQ
 	if err := b.applyAll(ops, nameIndex, desired, newOutputPolicers, newQdiscTypes, newClassifyBindings, &undo); err != nil {
 		return b.undoApply(err, undo, emptied)
 	}
-	left, err := b.reconcileRemovals(ops, nameIndex, newOutputPolicers, newClassifyBindings, &undo)
+	left, orphanPols, orphanTbls, err := b.reconcileRemovals(ops, nameIndex, newOutputPolicers, newClassifyBindings, &undo)
 	if err != nil {
+		b.setOrphanState(orphanPols, orphanTbls)
 		return b.undoApply(fmt.Errorf("remove the previous classes: %w", err), undo, emptied)
 	}
 
@@ -218,6 +268,7 @@ func (b *backend) applyWithOps(ops vppOps, desired map[string]traffic.InterfaceQ
 	b.interfaceOutputPolicers = newOutputPolicers
 	b.interfaceQdiscTypes = newQdiscTypes
 	b.interfaceClassifyBindings = newClassifyBindings
+	b.setOrphanState(nil, leftClassifyTableIDs(left))
 	return nil
 }
 
@@ -278,29 +329,29 @@ func (b *backend) undoApply(cause error, undo []func() error, emptied bool) erro
 func (b *backend) cleanupStartupOrphans(
 	ops vppOps,
 	nameIndex map[string]interface_types.InterfaceIndex,
-) (bool, error) {
+) (bool, []string, []uint32, error) {
 	if len(b.interfaceOutputPolicers) != 0 {
-		return false, nil
+		return false, nil, nil, nil
 	}
 	if len(b.interfaceClassifyBindings) != 0 {
-		return false, nil
+		return false, nil, nil, nil
 	}
 	if len(b.leftClassifySlots) != 0 {
-		return false, nil
+		return false, nil, nil, nil
 	}
 	tables, err := ops.steerTables()
 	if err != nil {
-		return false, err
+		return false, nil, nil, err
 	}
 	changed := len(tables) != 0
-	if err := removeOrphanTables(ops, nameIndex, tables); err != nil {
-		return changed, err
+	if remainingTables, err := removeOrphanTables(ops, nameIndex, tables); err != nil {
+		return changed, nil, remainingTables, err
 	}
 	existing, err := ops.dumpPolicers()
 	if err != nil {
-		return changed, fmt.Errorf("dump policers: %w", err)
+		return changed, nil, nil, fmt.Errorf("dump policers: %w", err)
 	}
-	for _, name := range existing {
+	for idx, name := range existing {
 		ifaceName, owned := ifaceNameFromPolicerName(name)
 		if !owned {
 			continue
@@ -308,14 +359,33 @@ func (b *backend) cleanupStartupOrphans(
 		changed = true
 		if swIfIndex, present := nameIndex[ifaceName]; present {
 			if err := ops.policerOutputRelease(name, swIfIndex); err != nil {
-				return changed, fmt.Errorf("unbind startup policer %q: %w", name, err)
+				return changed, remainingOwnedPolicers(existing[idx:]), nil, fmt.Errorf("unbind startup policer %q: %w", name, err)
 			}
 		}
 		if err := ops.policerDeleteByName(name); err != nil {
-			return changed, fmt.Errorf("delete startup policer %q: %w", name, err)
+			return changed, remainingOwnedPolicers(existing[idx:]), nil, fmt.Errorf("delete startup policer %q: %w", name, err)
 		}
 	}
-	return changed, nil
+	return changed, nil, nil, nil
+}
+
+func remainingOwnedPolicers(names []string) []string {
+	var out []string
+	for _, name := range names {
+		if _, owned := ifaceNameFromPolicerName(name); owned {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func leftClassifyTableIDs(left map[interface_types.InterfaceIndex]classifyBinding) []uint32 {
+	var ids []uint32
+	for _, binding := range left {
+		ids = append(ids, binding.ip4Tables...)
+		ids = append(ids, binding.ip6Tables...)
+	}
+	return ids
 }
 
 // boundOutputAt reports whether the output policers Ze tracks for an interface
@@ -595,15 +665,16 @@ func (b *backend) reconcileRemovals(
 	newOutputPolicers map[string]map[string]uint32,
 	newClassifyBindings map[string]classifyBinding,
 	undo *[]func() error,
-) (map[interface_types.InterfaceIndex]classifyBinding, error) {
+) (map[interface_types.InterfaceIndex]classifyBinding, []string, []uint32, error) {
 	policers, err := b.releaseOutputs(ops, nameIndex, newOutputPolicers, newClassifyBindings, undo)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	left, tables, err := b.releaseClassifyTables(ops, nameIndex, newClassifyBindings, undo)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
+	maps.Copy(policers, b.staleClassifyPolicers(newClassifyBindings, newOutputPolicers))
 	deleted := false
 	refused := func(err error) error {
 		if deleted {
@@ -611,30 +682,55 @@ func (b *backend) reconcileRemovals(
 		}
 		return err
 	}
+	deletedTables := make(map[uint32]bool, len(tables))
 	for _, table := range tables {
 		_, err := ops.classifyAddDelTable(table, nil, classifySkipVectors, noTable, false)
 		if alreadyGone(err) {
 			logger().Info("traffic-vpp: VPP no longer holds a classify table of the previous config", "table", table)
+			deletedTables[table] = true
 			continue
 		}
 		if err != nil {
-			return nil, refused(fmt.Errorf("delete classify table %d: %w", table, err))
+			return nil, slices.Collect(maps.Keys(policers)), remainingTableIDs(tables, deletedTables), refused(fmt.Errorf("delete classify table %d: %w", table, err))
 		}
+		deletedTables[table] = true
 		deleted = true
 	}
-	maps.Copy(policers, b.staleClassifyPolicers(newClassifyBindings, newOutputPolicers))
+	deletedPolicers := make(map[string]bool, len(policers))
 	for name, policerIdx := range policers {
 		err := ops.policerDelete(name, policerIdx)
 		if alreadyGone(err) {
 			logger().Info("traffic-vpp: VPP no longer holds a policer of the previous config", "policer", name)
+			deletedPolicers[name] = true
 			continue
 		}
 		if err != nil {
-			return nil, refused(fmt.Errorf("delete policer %q: %w", name, err))
+			return nil, remainingPolicerMapNames(policers, deletedPolicers), nil, refused(fmt.Errorf("delete policer %q: %w", name, err))
 		}
+		deletedPolicers[name] = true
 		deleted = true
 	}
-	return left, nil
+	return left, nil, nil, nil
+}
+
+func remainingTableIDs(tables []uint32, deleted map[uint32]bool) []uint32 {
+	var out []uint32
+	for _, tbl := range tables {
+		if !deleted[tbl] {
+			out = append(out, tbl)
+		}
+	}
+	return out
+}
+
+func remainingPolicerMapNames(policers map[string]uint32, deleted map[string]bool) []string {
+	var out []string
+	for name := range policers {
+		if !deleted[name] {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // releaseOutputs takes the output policers that the new state does not keep off
@@ -802,6 +898,8 @@ func (b *backend) listQdiscsLocked(ifaceName string) traffic.InterfaceQoS {
 // for a reapply in progress, because LoadBackend calls it under a lock that
 // reapply takes.
 func (b *backend) Close() error {
+	activeTrafficVPP.CompareAndSwap(b, nil)
+	b.setOrphanState(nil, nil)
 	if b.restored != nil {
 		b.restored.Stop()
 	}

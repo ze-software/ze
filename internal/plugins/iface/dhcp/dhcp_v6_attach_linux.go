@@ -380,7 +380,7 @@ func (w *v6Worker) queueDAD(p netip.Prefix) {
 // A read that cannot answer declines nothing: a failed read leaves every
 // address pending for the next poll. A backend that does not report
 // addresses (iface.ErrAddressesNotReported), or reports them without their
-// DAD outcome (AddressState.DADReported false, the VPP backend), leaves the
+// DAD outcome (AddressState.DADReported false), leaves the
 // outcome unknown: an address carrying no flag there is not a unique one, so
 // the addresses are dropped from the poll, undeclined, with one Warn.
 func (w *v6Worker) checkDAD() bool {
@@ -445,7 +445,7 @@ var errDADNotReported = errors.New("the iface backend reports interface addresse
 func (w *v6Worker) dadUnreported(err error) {
 	if !w.unreportedWarned {
 		w.unreportedWarned = true
-		loggerPtr.Load().Warn("iface dhcp v6: the iface backend does not report the duplicate address detection outcome of the leased addresses, so ze cannot tell a duplicate from a unique address and declines none of them; run the DHCPv6 client on an interface of the kernel iface backend to have duplicates declined",
+		loggerPtr.Load().Warn("iface dhcp v6: the iface backend does not report the duplicate address detection outcome of the leased addresses, so ze cannot tell a duplicate from a unique address and declines none of them; check 'ze show doctor' to see why the active interface backend is not reporting DAD",
 			"iface", w.c.ifaceName, "addresses", w.dadPending, "err", err, "code", iface.CodeDoctorIfaceStateUnread)
 	}
 	w.dadPending = w.dadPending[:0]
