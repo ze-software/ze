@@ -24,6 +24,7 @@ func init() {
 	for _, kind := range []ObjectKind{ObjectEstate, ObjectGroup} {
 		MustRegisterPage(Page{Kind: kind, Tab: activityTabAlarms, Content: alarmsContent, SidePanel: alarmSidePanel, Primary: estatePrimary})
 	}
+	MustRegisterPage(Page{Kind: ObjectDevice, Tab: activityTabAlarms, Content: alarmsContent, SidePanel: alarmSidePanel})
 
 	MustRegisterPage(Page{Kind: ObjectAdmin, Tab: activityTabStates, Content: statesContent})
 

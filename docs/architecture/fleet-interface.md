@@ -1102,8 +1102,16 @@ every count (including zero). Confirming **Cancel** or **Retry** in a task's
 side panel dispatches live `CancelTask` / `RetryTask` mutations when the
 account's rights permit them, and opening the header **Tasks** drawer persists
 the newest seen failure timestamp in browser storage per hub so the error dot
-only reappears on newer failures. The Alarms tab of the estate and of a group node lists the open alarms,
-the most severe first and the oldest first within a severity.
+only reappears on newer failures. The Alarms tab of the estate, a group node,
+and a device lists the authorized open alarms, the most severe first and the
+oldest first within a severity, defaulting to shown alarms while `has:cause`
+filters to alarms hidden behind their cause (`TableSummaryView` counts shown
+and hidden alarms and links between them). Hub-wide alarms (`Device == ""`)
+appear only on the estate Alarms tab and estate Alarms card under `This hub`
+with no device link. When `AlarmsAnswer.Degraded` is set, the alarms card,
+every Alarms table summary, the Alarms tab label, the object header, and the
+tree's device badges and group counts carry the incomplete-store warning at
+every count (including zero).
 
 The alarm side panel shows the alarm, its device's alarms of the week, and a
 link to the device tab where its cause is examined. That tab comes from the
@@ -1408,3 +1416,22 @@ filtered table fragment (`go test -v -tags 'ze_core ze_web ze_fleet_ui fleetperf
   `420,585` bytes, `p50=42.39ms`, `p95=47.31ms`, `max=66.68ms`, active CPU
   `6.00s` user / `224.84ms` sys, heap `35 MiB` / sys `102 MiB`.
 <!-- source: cmd/ze/hub/fleet_ui_perf_test.go -- TestFleetPagesP95At2000Devices -->
+
+`TestFleetAlarmsListP95At2000Devices` seeds 1,250 open alarms over the same
+2,000-device fixture (650 `component-down`, 600 `config-diverged`, plus 25
+`device-offline` alarms hiding 50 causes, exercising multi-page reads above
+1,024 rows) and measures 100 warm requests each (`go test -v -tags 'ze_core ze_web ze_fleet_ui fleetperf' ./cmd/ze/hub/ -run TestFleetAlarmsListP95At2000Devices`):
+
+- **`alarms-page-unfiltered` (`/fleet/estate/alarms/?size=50`):**
+  `245,946..246,496` bytes, `p50=54.16ms`, `p95=65.44ms`, `max=85.47ms`,
+  active CPU `7.20s` user / `117.55ms` sys, heap `108 MiB` / sys `140 MiB`.
+- **`alarms-fragment-unfiltered` (`/fleet/fragment/content/estate/alarms/?size=50`):**
+  `156,199..156,299` bytes, `p50=66.90ms`, `p95=161.91ms`, `max=218.53ms`,
+  active CPU `8.10s` user / `186.49ms` sys, heap `142 MiB` / sys `160 MiB`.
+- **`alarms-fragment-filtered` (`/fleet/fragment/content/estate/alarms/?q=severity%3Acritical&size=50`):**
+  `160,941` bytes, `p50=65.57ms`, `p95=118.07ms`, `max=157.90ms`, active CPU
+  `8.08s` user / `166.19ms` sys, heap `88 MiB` / sys `164 MiB`.
+- **`alarms-fragment-hidden` (`/fleet/fragment/content/estate/alarms/?q=has%3Acause&size=50`):**
+  `85,481` bytes, `p50=53.71ms`, `p95=56.46ms`, `max=61.01ms`, active CPU
+  `6.98s` user / `94.88ms` sys, heap `103 MiB` / sys `164 MiB`.
+<!-- source: cmd/ze/hub/fleet_ui_perf_test.go -- TestFleetAlarmsListP95At2000Devices -->

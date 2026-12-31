@@ -394,11 +394,17 @@ func refusedOutcome(request *PageRequest, err error, status int) *pageOutcome {
 func describeObject(request *PageRequest) (ObjectHeaderView, []CrumbView, error) {
 	address := request.Address
 	views := request.Snapshot.Views
+	degradedAlarms, degradedNote := alarmsDegraded(request)
 
 	switch address.Kind {
 	case ObjectEstate:
 		name := request.Snapshot.Estate.Name
-		header := ObjectHeaderView{Icon: ObjectIconView{Icon: iconEstate}, Name: Own(name)}
+		header := ObjectHeaderView{
+			Icon:               ObjectIconView{Icon: iconEstate},
+			Name:               Own(name),
+			AlarmsDegraded:     degradedAlarms,
+			AlarmsDegradedNote: degradedNote,
+		}
 
 		// The estate is the root: a breadcrumb would only repeat the name the
 		// object header shows directly above it, so it has none.
@@ -416,8 +422,10 @@ func describeObject(request *PageRequest) (ObjectHeaderView, []CrumbView, error)
 		}
 
 		header := ObjectHeaderView{
-			Icon: ObjectIconView{Icon: iconGroup},
-			Name: groupTitle(views, address.Group[len(address.Group)-1]),
+			Icon:               ObjectIconView{Icon: iconGroup},
+			Name:               groupTitle(views, address.Group[len(address.Group)-1]),
+			AlarmsDegraded:     degradedAlarms,
+			AlarmsDegradedNote: degradedNote,
 		}
 		for index := range members {
 			if members[index].busy() {
@@ -436,11 +444,13 @@ func describeObject(request *PageRequest) (ObjectHeaderView, []CrumbView, error)
 		}
 
 		header := ObjectHeaderView{
-			Icon:   ObjectIconView{Icon: iconDevice, Status: DisplayStatus(view.State), Marked: true},
-			Name:   Own(view.Device.Name),
-			Stated: true,
-			State:  view.State,
-			Busy:   view.busy(),
+			Icon:               ObjectIconView{Icon: iconDevice, Status: DisplayStatus(view.State), Marked: true},
+			Name:               Own(view.Device.Name),
+			Stated:             true,
+			State:              view.State,
+			Busy:               view.busy(),
+			AlarmsDegraded:     degradedAlarms,
+			AlarmsDegradedNote: degradedNote,
 		}
 
 		crumbs := append([]CrumbView{estateCrumb(request)}, groupCrumbs(request, devicePath(request, view), false)...)

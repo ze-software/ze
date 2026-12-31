@@ -179,7 +179,7 @@ templ headerTasks(view HeaderTasksView) {
 		if view.Degraded {
 			<span class="fleet-tasks-degraded" title={ view.DegradedNote }>
 				@Icon("mark-warning")
-				<span class="fleet-sr-only">{ view.DegradedNote }</span>
+				<span class="fleet-visually-hidden">{ view.DegradedNote }</span>
 			</span>
 		}
 		if view.Failed {
@@ -352,8 +352,19 @@ templ objectHeader(view ObjectHeaderView) {
 		if view.Stated {
 			@StateWord(view.State)
 		}
-		if view.Busy {
+		if view.Busy && view.AlarmsDegraded {
 			<span class="fleet-spinner" role="img" aria-label="A task is running on this object" title="A task is running on this object"></span>
+			<span class="fleet-object-alarms-degraded" title={ view.AlarmsDegradedNote }>
+				@Icon("mark-warning")
+				<span class="fleet-visually-hidden">{ view.AlarmsDegradedNote }</span>
+			</span>
+		} else if view.Busy {
+			<span class="fleet-spinner" role="img" aria-label="A task is running on this object" title="A task is running on this object"></span>
+		} else if view.AlarmsDegraded {
+			<span class="fleet-object-alarms-degraded" title={ view.AlarmsDegradedNote }>
+				@Icon("mark-warning")
+				<span class="fleet-visually-hidden">{ view.AlarmsDegradedNote }</span>
+			</span>
 		}
 		<div class="fleet-object-actions">
 			if view.HasPrimary {
@@ -392,8 +403,18 @@ templ breadcrumb(crumbs []CrumbView) {
 templ tabRow(view MainView) {
 	<nav class="fleet-tab-row" aria-label={ view.TabsLabel }>
 		for _, tab := range view.Tabs {
-			@NavLink(NavLinkView{Href: tab.Href, Class: tabClass(tab), Current: tab.Active}) {
-				{ tab.Title }
+			if tab.Degraded {
+				@NavLink(NavLinkView{Href: tab.Href, Class: tabClass(tab), Current: tab.Active}) {
+					{ tab.Title }
+					<span class="fleet-tab-degraded" title={ tab.DegradedNote }>
+						@Icon("mark-warning")
+						<span class="fleet-visually-hidden">{ tab.DegradedNote }</span>
+					</span>
+				}
+			} else {
+				@NavLink(NavLinkView{Href: tab.Href, Class: tabClass(tab), Current: tab.Active}) {
+					{ tab.Title }
+				}
 			}
 		}
 	</nav>

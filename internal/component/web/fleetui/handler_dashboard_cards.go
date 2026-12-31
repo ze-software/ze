@@ -39,10 +39,6 @@ const (
 // and Group cards count. The interface has no setting naming another one.
 const dashboardSiteKey = "site"
 
-// dashboardAlarmDeviceField is the field of an alarms filter that keeps the
-// alarms of one device.
-const dashboardAlarmDeviceField = "device"
-
 // dashboardMetricDefault is what Busiest devices ranks by when the address
 // names nothing.
 const dashboardMetricDefault = MetricCPU
@@ -357,23 +353,14 @@ func groupCardView(request *PageRequest, scope *dashboardScope, frame CardView) 
 	return DashboardGroupView{Card: frame, Labels: labels, Figures: estateFigures(request, scope)}
 }
 
-// alarmsHref answers the alarms the scope counts: the object's alarms tab,
-// or for a device, which has none, the estate's alarms of that device. It
-// answers the empty text, no link, for a device name the filter grammar
-// cannot carry (SetFilterTerm).
+// alarmsHref answers the alarms the scope counts: the object's alarms tab.
 func (scope *dashboardScope) alarmsHref() string {
-	if scope.device == nil {
-		return scope.tab(dashTabAlarms, "").String()
-	}
+	return scope.tab(dashTabAlarms, "").String()
+}
 
-	filter, carried := SetFilterTerm("", dashboardAlarmDeviceField, scope.device.Device.Name)
-	if !carried {
-		return ""
-	}
-	estate := Address{Kind: ObjectEstate, Tab: dashTabAlarms, View: scope.object.View}
-	estate.View.Filter = filter
-
-	return estate.String()
+// hiddenAlarmsHref answers the object's alarms tab filtered to hidden alarms.
+func (scope *dashboardScope) hiddenAlarmsHref() string {
+	return scope.tab(dashTabAlarms, filterFlagKey+filterFieldSeparator+activityFlagCause).String()
 }
 
 // dashboardAlarmsCard is the Alarms card: the most severe open alarms of
@@ -388,6 +375,7 @@ func alarmsCardView(request *PageRequest, scope *dashboardScope, frame CardView)
 	now := request.Snapshot.Now
 	alarms, given := scope.alarms.Value()
 	shown := shownAlarms(alarms)
+	hidden := hiddenAlarms(alarms)
 	top := TopAlarms(shown, dashboardAlarmsMax)
 
 	rows := make([]AlarmRowView, 0, len(top))
@@ -397,9 +385,16 @@ func alarmsCardView(request *PageRequest, scope *dashboardScope, frame CardView)
 		if summary == "" {
 			summary = alarm.Kind
 		}
+		device := alarm.Device
+		deviceHref := ""
+		if device == "" {
+			device = alarmsHubDeviceName
+		} else {
+			deviceHref = deviceAddress(request, alarm.Device).String()
+		}
 		rows = append(rows, AlarmRowView{
-			Device:     alarm.Device,
-			DeviceHref: deviceAddress(request, alarm.Device).String(),
+			Device:     device,
+			DeviceHref: deviceHref,
 			Summary:    summary,
 			Since:      RelativeTime(now.Sub(alarm.Since)),
 			SinceExact: dashboardClock(alarm.Since),
@@ -413,11 +408,26 @@ func alarmsCardView(request *PageRequest, scope *dashboardScope, frame CardView)
 	frame.Count = len(shown)
 	frame.Link = &LinkView{Label: wordSeeAll, Href: href}
 
+	alarmsList, hasAlarmsList := request.Snapshot.AlarmsList.Value()
+	degraded := hasAlarmsList && alarmsList.Degraded
+	degradedNote, degradedReason := "", ""
+	if degraded {
+		degradedNote = alarmsDegradedNote
+		degradedReason = alarmsList.DegradedReason
+	}
+
 	return DashboardAlarmsView{
 		Card: frame,
 		List: AlarmListView{
-			Rows: rows, Missing: scope.alarms.missing(),
-			Empty: GoodNewsView{First: "No open alarms.", Second: "Every device is quiet."},
+			Rows:           rows,
+			Missing:        scope.alarms.missing(),
+			Empty:          GoodNewsView{First: "No open alarms.", Second: "Every device is quiet."},
+			HiddenCount:    len(hidden),
+			HiddenText:     countText(len(hidden)) + " hidden behind their cause",
+			HiddenHref:     scope.hiddenAlarmsHref(),
+			Degraded:       degraded,
+			DegradedNote:   degradedNote,
+			DegradedReason: degradedReason,
 		},
 	}
 }

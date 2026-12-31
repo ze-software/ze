@@ -264,6 +264,16 @@ and the retry of a relayed command sends nothing yet: see
 whether any task ended failed or partly failed since you last opened the **Tasks**
 drawer on this hub; an incomplete or trimmed task store shows a warning banner at
 every task view even when zero tasks are listed.
+
+The **Alarms** tab of an estate, group, or device lists open alarms (linked directly
+from each device's dashboard card and the **Devices** table). Shown alarms appear
+by default, with a summary link (`has:cause`) to view alarms hidden behind a root
+cause; hub-wide alarms appear on the estate pages under `This hub`. When the hub's
+alarm list is incomplete, a warning banner and warning mark appear on the Alarms
+card, table summary, tab, object header, and tree counts even at zero alarms.
+<!-- source: internal/component/web/fleetui/handler_alarms.go -- alarmsContent, alarmSummaryView, alarmSidePanel -->
+<!-- test: internal/component/web/fleetui/links_test.go TestAlarmCountsMatchTheirRows -->
+<!-- test: test/web/fleet-alarm-pages.wb -->
 <!-- source: internal/component/web/fleetui/handler_live_notifications.go -- notificationsFragment, notificationInPageScope -->
 <!-- source: internal/component/managed/hub/managed_changes.go -- RecordAlarmChange, RecordTaskEnded, transitionVisible -->
 <!-- source: internal/component/managed/hub/managed_tasks.go -- defaultTaskKinds, IsRetryable -->

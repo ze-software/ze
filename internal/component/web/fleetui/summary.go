@@ -681,6 +681,18 @@ func shownAlarms(alarms []Alarm) []Alarm {
 	return shown
 }
 
+// hiddenAlarms returns the slice of alarms hidden behind another alarm's cause.
+func hiddenAlarms(alarms []Alarm) []Alarm {
+	hidden := make([]Alarm, 0, len(alarms))
+	for index := range alarms {
+		if !alarms[index].Hidden() {
+			continue
+		}
+		hidden = append(hidden, alarms[index])
+	}
+	return hidden
+}
+
 // TopAlarms answers the most severe shown alarms, at most limit: the most severe
 // first, then the oldest first. It is the default order of an alarms table
 // and the content of an alarms card.

@@ -1113,7 +1113,7 @@ func executeAction(b *Browser, a *WBAction) error {
 		return b.Screenshot(a.Values["file"])
 	case "login":
 		return b.Login(a.Values["user"], a.Values["password"])
-	case "stop-device", "start-device", "push-config":
+	case "stop-device", "start-device", "push-config", "push-rejected-config":
 		fn, _ := b.ctx.Value(serverControlKey{}).(ServerControlFunc)
 		if fn == nil {
 			return fmt.Errorf("action %q requires a server control hook", a.Kind)

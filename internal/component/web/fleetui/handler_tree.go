@@ -170,17 +170,20 @@ func (build *treeBuild) nodeRow(node *TreeNode, depth int) TreeRowView {
 		title = *node.Missing
 	}
 
+	degradedAlarms, degradedNote := alarmsDegraded(request)
 	row := TreeRowView{
-		Key:        nodeKey(node.Path),
-		Title:      title,
-		Href:       address.String(),
-		Icon:       ObjectIconView{Icon: icon},
-		Busy:       nodeBusy(node),
-		Count:      textbuf.New().Int(int64(node.Connected)).Byte('/').Int(int64(node.Total)).Slice(),
-		Attention:  node.Attention,
-		Expandable: node.Total > 0,
-		Expanded:   build.opens(node.Path),
-		Menu:       objectMenu(request, address, title.Words()),
+		Key:                nodeKey(node.Path),
+		Title:              title,
+		Href:               address.String(),
+		Icon:               ObjectIconView{Icon: icon},
+		Busy:               nodeBusy(node),
+		Count:              textbuf.New().Int(int64(node.Connected)).Byte('/').Int(int64(node.Total)).Slice(),
+		Attention:          node.Attention,
+		AlarmsDegraded:     degradedAlarms,
+		AlarmsDegradedNote: degradedNote,
+		Expandable:         node.Total > 0,
+		Expanded:           build.opens(node.Path),
+		Menu:               objectMenu(request, address, title.Words()),
 	}
 	if build.node {
 		row.Selected = build.selects && slices.Equal(node.Path, build.selected)
@@ -220,16 +223,19 @@ func (build *treeBuild) childRows(node *TreeNode, depth int) []TreeRowView {
 // deviceRow builds the row of one device.
 func (build *treeBuild) deviceRow(device *TreeDevice) TreeRowView {
 	address := deviceAddress(build.request, device.Name)
+	degradedAlarms, degradedNote := alarmsDegraded(build.request)
 
 	return TreeRowView{
-		Key:      treeKeyDevice + device.Name,
-		Title:    Own(device.Name),
-		Href:     address.String(),
-		Icon:     ObjectIconView{Icon: iconDevice, Status: DisplayStatus(device.State), Marked: true},
-		Busy:     device.Busy,
-		Alarms:   device.AlarmsOpen,
-		Selected: build.device == device.Name,
-		Menu:     objectMenu(build.request, address, device.Name),
+		Key:                treeKeyDevice + device.Name,
+		Title:              Own(device.Name),
+		Href:               address.String(),
+		Icon:               ObjectIconView{Icon: iconDevice, Status: DisplayStatus(device.State), Marked: true},
+		Busy:               device.Busy,
+		Alarms:             device.AlarmsOpen,
+		AlarmsDegraded:     degradedAlarms,
+		AlarmsDegradedNote: degradedNote,
+		Selected:           build.device == device.Name,
+		Menu:               objectMenu(build.request, address, device.Name),
 	}
 }
 

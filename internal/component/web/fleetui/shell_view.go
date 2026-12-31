@@ -202,6 +202,9 @@ type TreeRowView struct {
 	Count string
 	// Alarms is the number of open alarms of a device row.
 	Alarms int
+	// AlarmsDegraded reports that the hub's alarm store is incomplete.
+	AlarmsDegraded     bool
+	AlarmsDegradedNote string
 	// Attention reports that a device below the row is not healthy, so the
 	// count takes the warning color.
 	Attention  bool
@@ -250,6 +253,9 @@ type ObjectHeaderView struct {
 	State  DisplayState
 	// Busy reports that a task targets the object.
 	Busy bool
+	// AlarmsDegraded reports that the hub's alarm store is incomplete.
+	AlarmsDegraded     bool
+	AlarmsDegradedNote string
 	// HasPrimary reports that Primary holds the object's primary action.
 	HasPrimary bool
 	Primary    ActionView
@@ -268,9 +274,11 @@ type CrumbView struct {
 
 // TabView is one tab of the tab row.
 type TabView struct {
-	Title  string
-	Href   string
-	Active bool
+	Title        string
+	Href         string
+	Active       bool
+	Degraded     bool
+	DegradedNote string
 }
 
 // SidePanelView is the side panel region.
@@ -491,11 +499,20 @@ func sidebarView(request *PageRequest, selects bool) (SidebarView, error) {
 	return SidebarView{AdminActive: onAdmin, Tree: tree, Admin: links}, nil
 }
 
+func alarmsDegraded(request *PageRequest) (bool, string) {
+	alarmsList, hasAlarmsList := request.Snapshot.AlarmsList.Value()
+	if hasAlarmsList && alarmsList.Degraded {
+		return true, alarmsDegradedNote
+	}
+	return false, ""
+}
+
 // tabViews answers the tab row of the object the request shows: one tab per
 // registered tab of its kind, each a link that keeps the object and the tree
 // view. The task list has no tab.
 func tabViews(request *PageRequest) []TabView {
 	address := request.Address
+	degradedAlarms, degradedNote := alarmsDegraded(request)
 
 	tabs := Tabs(address.Kind)
 	views := make([]TabView, 0, len(tabs))
@@ -504,7 +521,12 @@ func tabViews(request *PageRequest) []TabView {
 			Kind: address.Kind, Group: address.Group, Device: address.Device,
 			Tab: tab.Name, View: linkView(request),
 		}
-		views = append(views, TabView{Title: tab.Title, Href: target.String(), Active: tab.Name == address.Tab})
+		tv := TabView{Title: tab.Title, Href: target.String(), Active: tab.Name == address.Tab}
+		if tab.Name == activityTabAlarms && degradedAlarms {
+			tv.Degraded = true
+			tv.DegradedNote = degradedNote
+		}
+		views = append(views, tv)
 	}
 
 	return views

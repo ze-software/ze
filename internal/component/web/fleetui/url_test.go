@@ -345,7 +345,7 @@ func TestTabsAreTheRegisteredSet(t *testing.T) {
 	assert.Equal(t, []string{"dashboard", "devices", "alarms", "rollouts", "tasks"}, names(ObjectEstate))
 	assert.Equal(t, []string{"dashboard", "devices", "alarms", "tasks"}, names(ObjectGroup))
 	assert.Equal(t, []string{
-		"dashboard", "console", "system", "interfaces", "routing", "config", "logs", "tasks",
+		"dashboard", "console", "system", "interfaces", "routing", "config", "logs", "alarms", "tasks",
 	}, names(ObjectDevice))
 	assert.Equal(t, []string{
 		"devices", "labels", "tree-views", "filters", "templates", "access", "audit", "history", "settings", "states",

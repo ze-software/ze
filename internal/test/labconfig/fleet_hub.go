@@ -75,6 +75,10 @@ func FleetDeviceServed() []byte { return fleetDeviceConfig(fleetDeviceServedRout
 // used to trigger a live config-push task on an already running fleet hub.
 func FleetDeviceServedUpdated() []byte { return fleetDeviceConfig(fleetDeviceServedUpdatedRouterID) }
 
+// FleetDeviceServedInvalid is an invalid configuration that the hub serves to
+// edge-01 so the device refuses verification and opens a config-rejected alarm.
+func FleetDeviceServedInvalid() []byte { return fleetDeviceConfig("not-an-ip") }
+
 // FleetDeviceBoot is the configuration the device starts on. It differs from
 // the served one, so the device has a configuration to apply and acknowledge.
 func FleetDeviceBoot() []byte { return fleetDeviceConfig(fleetDeviceBootRouterID) }

@@ -325,7 +325,7 @@ templ TaskPanel(v TaskPanelView) {
 						if tab.Degraded {
 							<span class="fleet-task-tab-degraded" title={ tab.DegradedNote }>
 								@Icon("mark-warning")
-								<span class="fleet-sr-only">{ tab.DegradedNote }</span>
+								<span class="fleet-visually-hidden">{ tab.DegradedNote }</span>
 							</span>
 						}
 					</button>
@@ -338,7 +338,7 @@ templ TaskPanel(v TaskPanelView) {
 						if tab.Degraded {
 							<span class="fleet-task-tab-degraded" title={ tab.DegradedNote }>
 								@Icon("mark-warning")
-								<span class="fleet-sr-only">{ tab.DegradedNote }</span>
+								<span class="fleet-visually-hidden">{ tab.DegradedNote }</span>
 							</span>
 						}
 					</button>
@@ -366,15 +366,30 @@ type AlarmRowView struct {
 // when no alarm is open. Missing is the state of the part the alarms come from,
 // drawn in place of Empty, and nil when the part answered.
 type AlarmListView struct {
-	Rows    []AlarmRowView
-	Empty   GoodNewsView
-	Missing *Shown
+	Rows           []AlarmRowView
+	Empty          GoodNewsView
+	Missing        *Shown
+	HiddenCount    int
+	HiddenText     string
+	HiddenHref     string
+	Degraded       bool
+	DegradedNote   string
+	DegradedReason string
 }
 
 // AlarmList draws open alarms, one per row: the severity word with its mark,
 // the device as a link, the summary, and since when. With none open it says
 // so as good news.
 templ AlarmList(v AlarmListView) {
+	if v.Degraded {
+		<p class="fleet-list-missing fleet-alarm-degraded-note" role="status">
+			@Icon("mark-warning")
+			<span>{ v.DegradedNote }</span>
+			if v.DegradedReason != "" {
+				<span>{ ": " + v.DegradedReason }</span>
+			}
+		</p>
+	}
 	if v.Missing != nil {
 		<p class="fleet-list-missing">
 			@cellText(*v.Missing, shownPlace{long: true})
@@ -386,13 +401,34 @@ templ AlarmList(v AlarmListView) {
 			for _, row := range v.Rows {
 				<li class="fleet-alarm-row">
 					@StatusWord(row.Severity)
-					@NavLink(NavLinkView{Href: row.DeviceHref, Class: "fleet-object-link"}) {
-						{ row.Device }
+					if row.DeviceHref != "" {
+						@NavLink(NavLinkView{Href: row.DeviceHref, Class: "fleet-object-link"}) {
+							{ row.Device }
+						}
+					} else {
+						<span>{ row.Device }</span>
 					}
 					<span class="fleet-alarm-summary">{ row.Summary }</span>
 					<span class="fleet-alarm-since" title={ row.SinceExact }>{ row.Since }</span>
 				</li>
 			}
 		</ul>
+	}
+	if v.Missing == nil && (v.HiddenCount > 0 || v.Degraded) {
+		<p class="fleet-alarm-hidden-line">
+			if v.HiddenHref != "" {
+				@NavLink(NavLinkView{Href: v.HiddenHref, Class: "fleet-card-link"}) {
+					{ v.HiddenText }
+				}
+			} else {
+				<span>{ v.HiddenText }</span>
+			}
+			if v.Degraded {
+				<span class="fleet-alarm-degraded-mark" title={ v.DegradedNote }>
+					@Icon("mark-warning")
+					<span class="fleet-visually-hidden">{ v.DegradedNote }</span>
+				</span>
+			}
+		</p>
 	}
 }

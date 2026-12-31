@@ -1616,6 +1616,23 @@
   white-space: nowrap;
 }
 
+.fleet-alarm-summary-bar,
+.fleet-alarm-hidden-line,
+.fleet-alarm-degraded-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.fleet-alarm-degraded-note,
+.fleet-alarm-degraded-mark {
+  color: var(--warning);
+}
+
 /* --- Terminal --- */
 .fleet-terminal {
   display: flex;

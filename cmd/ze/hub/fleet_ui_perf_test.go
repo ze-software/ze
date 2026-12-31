@@ -374,3 +374,104 @@ func TestFleetPagesP95At2000Devices(t *testing.T) {
 		measureFleetPerfTarget(t, handler, target)
 	}
 }
+
+// TestFleetAlarmsListP95At2000Devices measures estate Alarms tab, fragment,
+// filtered, and has:cause response latency across 100 warm requests over a
+// 2,000-device fixture with >1,024 open alarms on the real hub dispatcher.
+//
+// VALIDATES: spec-fleet-ui-9 WP 13a (AC-6) -- estate Alarms handlers respond
+// within 1s p95 over 100 warm requests when >1,024 alarms are open across 2,000
+// devices.
+// PREVENTS: full-table alarm rendering or >1,024 multi-page enrichment
+// regressing UI responsiveness under high alarm volume.
+func TestFleetAlarmsListP95At2000Devices(t *testing.T) {
+	store, hubConfig := seedFleetPerfEstate(t)
+	previousStore := statestore.Store()
+	statestore.SetStore(store)
+	t.Cleanup(func() { statestore.SetStore(previousStore) })
+	acceptFleetConfiguration(t, fleetDeclaresEdge)
+
+	srv := startManagedTestServer(t, store, hubConfig)
+	require.NotNil(t, srv)
+	t.Cleanup(srv.Stop)
+
+	now := time.Now().UTC()
+	checkedAt := now.Format(time.RFC3339)
+	alarms := srv.Alarms()
+	for i := range 650 {
+		alarms.OnHealthReport(fmt.Sprintf("edge-%04d", i), managedhub.ManagedHealthSnapshot{
+			ReceivedAt: now,
+			Report: fleet.HealthReport{
+				Status:    fleet.HealthStatusDown,
+				CheckedAt: checkedAt,
+				Components: []fleet.HealthComponent{
+					{Name: "bgp", Status: fleet.HealthStatusDown, Reason: "all peers down", CheckedAt: checkedAt},
+				},
+			},
+		})
+	}
+	for i := range 600 {
+		alarms.OnConfigState(fmt.Sprintf("edge-%04d", i), true, "edited locally", false, "")
+	}
+	// Disconnect 25 devices past offline-delay so device-offline opens and
+	// hides their component/config alarms behind a cause, while page 1 (?size=50)
+	// displays both device-offline and component-down alarms.
+	for i := range 25 {
+		dev := fmt.Sprintf("edge-%04d", i)
+		alarms.OnDeviceConnected(dev, now.Add(-20*time.Minute))
+		alarms.OnDeviceDisconnected(dev, now.Add(-10*time.Minute))
+	}
+	alarms.Tick(now)
+
+	pluginSrv, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(pluginSrv.Stop)
+
+	mux := http.NewServeMux()
+	deps := zeweb.RouteDeps{
+		Dispatch:       serverDispatcher(pluginSrv, audit.Web),
+		AcceptedConfig: liveAcceptedConfigTree,
+	}
+	for _, route := range registeredFleetRoutes() {
+		if route.Enabled() {
+			mux.Handle(route.Pattern, route.Build(deps))
+		}
+	}
+	handler := zeweb.AccountMiddleware("admin", mux)
+
+	smokeReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/fleet/estate/alarms/?size=50", http.NoBody)
+	smokeRec := httptest.NewRecorder()
+	handler.ServeHTTP(smokeRec, smokeReq)
+	require.Equal(t, http.StatusOK, smokeRec.Code)
+	smokeBody := smokeRec.Body.String()
+	require.Contains(t, smokeBody, "fleet-alarm-summary-bar")
+	require.Contains(t, smokeBody, "hidden behind their cause")
+	require.Contains(t, smokeBody, "Component bgp is down")
+
+	targets := []fleetPerfTarget{
+		{
+			name:         "alarms-page-unfiltered",
+			target:       "/fleet/estate/alarms/?size=50",
+			wantFragment: "hidden behind their cause",
+		},
+		{
+			name:         "alarms-fragment-unfiltered",
+			target:       "/fleet/fragment/content/estate/alarms/?size=50",
+			wantFragment: "hidden behind their cause",
+		},
+		{
+			name:         "alarms-fragment-filtered",
+			target:       "/fleet/fragment/content/estate/alarms/?q=severity%3Acritical&size=50",
+			wantFragment: "Critical",
+		},
+		{
+			name:         "alarms-fragment-hidden",
+			target:       "/fleet/fragment/content/estate/alarms/?q=has%3Acause&size=50",
+			wantFragment: "Hidden behind:",
+		},
+	}
+
+	for _, target := range targets {
+		measureFleetPerfTarget(t, handler, target)
+	}
+}

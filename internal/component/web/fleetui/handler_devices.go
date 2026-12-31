@@ -31,15 +31,10 @@ import (
 const (
 	// devicesTab is the tab the table is the content of.
 	devicesTab = "devices"
-	// devicesAlarmsTab is the estate's alarms tab, which an alarm count opens
-	// filtered on its device.
-	devicesAlarmsTab = "alarms"
 	// devicesConsoleTab and devicesConfigTab are the device tabs a row's menu
 	// opens.
 	devicesConsoleTab = "console"
 	devicesConfigTab  = "config"
-	// devicesAlarmField is the field of the alarms table that names a device.
-	devicesAlarmField = "device"
 	// devicesFormID is the id of the bulk form the row checkboxes belong to.
 	devicesFormID = "fleet-devices-bulk"
 	// devicesFilterID is the id of the filter field.
@@ -824,16 +819,10 @@ func sampledPercent(percent Fact[float64]) ShownNumber {
 	})
 }
 
-// devicesAlarmsLink answers the address of the estate's alarms filtered on
-// one device, or the empty text, no link, for a name the filter grammar
-// cannot carry (SetFilterTerm).
+// devicesAlarmsLink answers the address of one device's Alarms tab.
 func devicesAlarmsLink(request *PageRequest, name string) string {
-	filter, carried := SetFilterTerm("", devicesAlarmField, name)
-	if !carried {
-		return ""
-	}
-	target := Address{Kind: ObjectEstate, Tab: devicesAlarmsTab, View: linkView(request)}
-	target.View.Filter = filter
+	target := deviceAddress(request, name)
+	target.Tab = activityTabAlarms
 
 	return target.String()
 }

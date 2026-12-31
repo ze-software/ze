@@ -631,9 +631,19 @@ html {
 }
 
 .fleet-tree-alarms {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   font-weight: 600;
   color: var(--fleet-card);
   background: var(--error);
+}
+
+.fleet-tree-count-degraded,
+.fleet-tree-alarms-degraded {
+  display: inline-flex;
+  align-items: center;
+  color: var(--warning);
 }
 
 .fleet-tree-row .fleet-menu {
@@ -873,6 +883,14 @@ html {
   color: var(--text-primary);
   background: var(--bg-surface);
   border-bottom-color: var(--accent);
+}
+
+.fleet-tab-degraded,
+.fleet-object-alarms-degraded {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--warning);
 }
 
 .fleet-content {

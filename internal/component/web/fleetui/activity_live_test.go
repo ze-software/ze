@@ -464,4 +464,110 @@ func TestDegradedListSaysSoAtEveryCount(t *testing.T) {
 			}
 		})
 	}
+
+	for _, tc := range []struct {
+		name     string
+		zeroRows bool
+	}{
+		{name: "alarms/with alarms", zeroRows: false},
+		{name: "alarms/with zero alarms", zeroRows: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &degradedAlarmsSource{
+				activitySource: newActivitySource(),
+				degraded:       true,
+				reason:         "alarm store corrupt",
+				zeroRows:       tc.zeroRows,
+			}
+			routes := NewRoutes(partsOf(src), testUser)
+
+			// 1. Estate, Group, and Device Alarms tabs carry the degraded banner and reason.
+			for _, path := range []string{
+				"/fleet/fragment/content/estate/alarms/",
+				"/fleet/fragment/content/group/site=lon/alarms/",
+				"/fleet/fragment/content/device/" + edgeLon01 + "/alarms/",
+			} {
+				rec := getFleet(t, routes, path)
+				require.Equal(t, http.StatusOK, rec.Code, path)
+				assert.Contains(t, rec.Body.String(), alarmsDegradedNote, path)
+				assert.Contains(t, rec.Body.String(), "alarm store corrupt", path)
+				assert.Contains(t, rec.Body.String(), "fleet-alarm-degraded-mark", path)
+			}
+
+			// 2. Dashboard Alarms cards carry the degraded banner, reason, and footer mark.
+			for _, path := range []string{
+				"/fleet/fragment/dashboard-card/estate/dashboard/?item=alarms",
+				"/fleet/fragment/dashboard-card/group/site=lon/dashboard/?item=alarms",
+				"/fleet/fragment/dashboard-card/device/" + edgeLon01 + "/dashboard/?item=alarms",
+			} {
+				rec := getFleet(t, routes, path)
+				require.Equal(t, http.StatusOK, rec.Code, path)
+				assert.Contains(t, rec.Body.String(), alarmsDegradedNote, path)
+				assert.Contains(t, rec.Body.String(), "alarm store corrupt", path)
+				assert.Contains(t, rec.Body.String(), "fleet-alarm-degraded-mark", path)
+			}
+
+			// 3. Alarms tab row and Object header carry degraded warning marks on all scopes.
+			for _, path := range []string{
+				"/fleet/fragment/object/estate/dashboard/",
+				"/fleet/fragment/object/group/site=lon/dashboard/",
+				"/fleet/fragment/object/device/" + edgeLon01 + "/dashboard/",
+			} {
+				rec := getFleet(t, routes, path)
+				require.Equal(t, http.StatusOK, rec.Code, path)
+				assert.Contains(t, rec.Body.String(), "fleet-tab-degraded", path)
+				assert.Contains(t, rec.Body.String(), "fleet-object-alarms-degraded", path)
+				assert.Contains(t, rec.Body.String(), alarmsDegradedNote, path)
+			}
+
+			// 4. Tree group counts and device alarm badges carry degraded marks even at zero alarms.
+			treeRec := getFleet(t, routes, "/fleet/fragment/tree/device/"+edgeLon01+"/dashboard/")
+			require.Equal(t, http.StatusOK, treeRec.Code)
+			assert.Contains(t, treeRec.Body.String(), "fleet-tree-count-degraded")
+			assert.Contains(t, treeRec.Body.String(), "fleet-tree-alarms-degraded")
+			assert.Contains(t, treeRec.Body.String(), alarmsDegradedNote)
+		})
+	}
+}
+
+type degradedAlarmsSource struct {
+	*activitySource
+	degraded bool
+	reason   string
+	zeroRows bool
+}
+
+func (s *degradedAlarmsSource) Alarms(context.Context, string) (AlarmPage, error) {
+	if s.zeroRows {
+		return AlarmPage{Degraded: s.degraded, DegradedReason: s.reason}, nil
+	}
+	alarms := []Alarm{
+		{
+			ID:       "A-deg-1",
+			Kind:     "component-down",
+			Severity: AlarmSeverityCritical,
+			Device:   edgeLon01,
+			Summary:  "Component bgp down",
+			Since:    testNow.Add(-5 * time.Minute),
+		},
+		{
+			ID:                  "A-deg-2",
+			Kind:                "bgp-peer-down",
+			Severity:            AlarmSeverityWarning,
+			Device:              edgeLon01,
+			Summary:             "Peer 10.0.0.2 down",
+			Since:               testNow.Add(-3 * time.Minute),
+			HiddenBehindID:      "A-deg-1",
+			HiddenBehindKind:    "component-down",
+			HiddenBehindSummary: "Component bgp down",
+		},
+	}
+	return AlarmPage{
+		Alarms:         alarms,
+		Total:          2,
+		Shown:          1,
+		Hidden:         1,
+		Degraded:       s.degraded,
+		DegradedReason: s.reason,
+	}, nil
 }

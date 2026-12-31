@@ -122,12 +122,40 @@ templ treeRow(row TreeRowView) {
 				</span>
 			}
 			if row.Count != "" {
-				<span class={ "fleet-tree-count", templ.KV("fleet-tree-count--attention", row.Attention) } title="Connected devices over all devices">{ row.Count }</span>
+				if row.AlarmsDegraded {
+					<span class={ "fleet-tree-count", templ.KV("fleet-tree-count--attention", row.Attention) } title="Connected devices over all devices">
+						{ row.Count }
+						<span class="fleet-tree-count-degraded" title={ row.AlarmsDegradedNote }>
+							@Icon("mark-warning")
+							<span class="fleet-visually-hidden">{ row.AlarmsDegradedNote }</span>
+						</span>
+					</span>
+				} else {
+					<span class={ "fleet-tree-count", templ.KV("fleet-tree-count--attention", row.Attention) } title="Connected devices over all devices">{ row.Count }</span>
+				}
 			}
 			if row.Alarms > 0 {
+				if row.AlarmsDegraded {
+					<span class="fleet-tree-alarms" title="Open alarms">
+						{ countText(row.Alarms) }
+						<span class="fleet-visually-hidden">open alarms</span>
+						<span class="fleet-tree-alarms-degraded" title={ row.AlarmsDegradedNote }>
+							@Icon("mark-warning")
+							<span class="fleet-visually-hidden">{ row.AlarmsDegradedNote }</span>
+						</span>
+					</span>
+				} else {
+					<span class="fleet-tree-alarms" title="Open alarms">
+						{ countText(row.Alarms) }
+						<span class="fleet-visually-hidden">open alarms</span>
+					</span>
+				}
+			} else if row.Count == "" && row.AlarmsDegraded {
 				<span class="fleet-tree-alarms" title="Open alarms">
-					{ countText(row.Alarms) }
-					<span class="fleet-visually-hidden">open alarms</span>
+					<span class="fleet-tree-alarms-degraded" title={ row.AlarmsDegradedNote }>
+						@Icon("mark-warning")
+						<span class="fleet-visually-hidden">{ row.AlarmsDegradedNote }</span>
+					</span>
 				</span>
 			}
 			if len(row.Menu.Items) + len(row.Menu.Destructive) > 0 {

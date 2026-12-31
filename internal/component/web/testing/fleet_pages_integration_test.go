@@ -48,6 +48,7 @@ var fleetCheckedURLs = []fleetCheckPage{
 var specFleetOpenPageOwners = map[fleetui.RegisteredPageKey]string{
 	{Kind: fleetui.ObjectEstate, Tab: "alarms"}:     "spec-fleet-ui-3",
 	{Kind: fleetui.ObjectGroup, Tab: "alarms"}:      "spec-fleet-ui-3",
+	{Kind: fleetui.ObjectDevice, Tab: "alarms"}:     "spec-fleet-ui-9",
 	{Kind: fleetui.ObjectDevice, Tab: "system"}:     "spec-fleet-ui-4",
 	{Kind: fleetui.ObjectDevice, Tab: "interfaces"}: "spec-fleet-ui-4",
 	{Kind: fleetui.ObjectDevice, Tab: "routing"}:    "spec-fleet-ui-4",

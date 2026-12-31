@@ -1,0 +1,38 @@
+# Test: live alarm pages, device alarms tab, config-rejected lifecycle, and side panel
+# VALIDATES: spec-fleet-ui-9 AC-4, AC-9 (WP 13) -- Estate, Group, and Device
+#            Alarms tabs render live open alarms; pushing an invalid config
+#            opens Warning config-rejected on edge-01 across all three scopes
+#            and its side panel links cleanly to the device tab; pushing a
+#            valid updated configuration clears config-rejected live.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=fleet-hub
+option=timeout:value=120s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/estate/alarms/
+expect=element:id=fleet-content
+expect=html:id=fleet-content:contains=Device edge-01 lets its hub run no command
+expect=html:id=fleet-content:not-contains=Device rejected the hub configuration
+
+# Pushing an invalid config makes edge-01 reject verification and opens config-rejected live.
+action=push-rejected-config
+expect=html:id=fleet-content:contains=Device rejected the hub configuration
+expect=html:id=fleet-content:contains=Warning
+
+# The Group and Device Alarms tabs show edge-01's open config-rejected alarm.
+action=open:path=/fleet/group/site=lon/alarms/
+expect=html:id=fleet-content:contains=Device rejected the hub configuration
+
+action=open:path=/fleet/device/edge-01/alarms/
+expect=html:id=fleet-content:contains=Device rejected the hub configuration
+
+# Open the config-rejected alarm in the side panel and check its device Config tab link.
+action=click:text=Show the details of Device rejected the hub configuration
+expect=html:id=fleet-side-panel:contains=config-rejected
+expect=html:id=fleet-side-panel:contains=Examine on the Config tab
+
+# Pushing a valid configuration clears config-rejected live on the device Alarms tab.
+action=push-config
+expect=html:id=fleet-content:not-contains=Device rejected the hub configuration

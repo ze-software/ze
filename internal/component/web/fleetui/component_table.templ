@@ -376,6 +376,40 @@ templ TableSection(v TableSectionView) {
 				@sectionCreate(v)
 			</div>
 		</header>
+		if v.Summary != nil {
+			if v.Summary.Degraded {
+				<p class="fleet-list-missing fleet-alarm-degraded-note" role="status">
+					@Icon("mark-warning")
+					<span>{ v.Summary.DegradedNote }</span>
+					if v.Summary.DegradedReason != "" {
+						<span>{ ": " + v.Summary.DegradedReason }</span>
+					}
+				</p>
+			}
+			<p class="fleet-alarm-summary-bar">
+				if v.Summary.ShownHref != "" {
+					@NavLink(NavLinkView{Href: v.Summary.ShownHref, Class: "fleet-card-link"}) {
+						{ v.Summary.ShownText }
+					}
+				} else {
+					<span>{ v.Summary.ShownText }</span>
+				}
+				{ ", " }
+				if v.Summary.HiddenHref != "" {
+					@NavLink(NavLinkView{Href: v.Summary.HiddenHref, Class: "fleet-card-link"}) {
+						{ v.Summary.HiddenText }
+					}
+				} else {
+					<span>{ v.Summary.HiddenText }</span>
+				}
+				if v.Summary.Degraded {
+					<span class="fleet-alarm-degraded-mark" title={ v.Summary.DegradedNote }>
+						@Icon("mark-warning")
+						<span class="fleet-visually-hidden">{ v.Summary.DegradedNote }</span>
+					</span>
+				}
+			</p>
+		}
 		if v.Query != nil {
 			@QueryRow(*v.Query)
 		}

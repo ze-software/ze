@@ -791,6 +791,83 @@ func TestHubAlarmsReachOnlyHubReaders(t *testing.T) {
 		assert.NotContains(t, devRec.Body.String(), "History store hidden from device reader")
 		assert.NotContains(t, devRec.Body.String(), "data-fleet-toast")
 	})
+
+	t.Run("table and card", func(t *testing.T) {
+		scopedSrc := &hubAlarmScopedSource{visibleTestSource: src}
+		scopedParts := partsOf(src.testSource)
+		scopedParts.ActivityPart = scopedSrc
+
+		hubRoutes := NewRoutes(scopedParts, "hub-reader")
+		estateTab := getFleet(t, hubRoutes, "/fleet/fragment/content/estate/alarms/")
+		require.Equal(t, http.StatusOK, estateTab.Code)
+		assert.Contains(t, estateTab.Body.String(), "History store full")
+		assert.Contains(t, estateTab.Body.String(), "This hub")
+		assert.Contains(t, estateTab.Body.String(), "2 open")
+
+		estateCard := getFleet(t, hubRoutes, "/fleet/fragment/dashboard-card/estate/dashboard/?item=alarms")
+		require.Equal(t, http.StatusOK, estateCard.Code)
+		assert.Contains(t, estateCard.Body.String(), "History store full")
+		assert.Contains(t, estateCard.Body.String(), "This hub")
+
+		// Hub-wide alarms never appear on group or device Alarms tabs or cards.
+		groupTab := getFleet(t, hubRoutes, "/fleet/fragment/content/group/site=lon/alarms/")
+		require.Equal(t, http.StatusOK, groupTab.Code)
+		assert.NotContains(t, groupTab.Body.String(), "History store full")
+		assert.NotContains(t, groupTab.Body.String(), "This hub")
+
+		deviceTab := getFleet(t, hubRoutes, "/fleet/fragment/content/device/"+edgeLon01+"/alarms/")
+		require.Equal(t, http.StatusOK, deviceTab.Code)
+		assert.NotContains(t, deviceTab.Body.String(), "History store full")
+		assert.NotContains(t, deviceTab.Body.String(), "This hub")
+
+		// Device-only viewer never sees the hub-wide alarm on estate Alarms tab or card.
+		devRoutes := NewRoutes(scopedParts, "dev-only-reader")
+		devEstateTab := getFleet(t, devRoutes, "/fleet/fragment/content/estate/alarms/")
+		require.Equal(t, http.StatusOK, devEstateTab.Code)
+		assert.NotContains(t, devEstateTab.Body.String(), "History store full")
+		assert.NotContains(t, devEstateTab.Body.String(), "This hub")
+		assert.Contains(t, devEstateTab.Body.String(), "1 open")
+
+		devEstateCard := getFleet(t, devRoutes, "/fleet/fragment/dashboard-card/estate/dashboard/?item=alarms")
+		require.Equal(t, http.StatusOK, devEstateCard.Code)
+		assert.NotContains(t, devEstateCard.Body.String(), "History store full")
+		assert.NotContains(t, devEstateCard.Body.String(), "This hub")
+	})
+}
+
+type hubAlarmScopedSource struct {
+	*visibleTestSource
+}
+
+func (s *hubAlarmScopedSource) Alarms(ctx context.Context, _ string) (AlarmPage, error) {
+	viewer, err := ViewerOf(ctx)
+	if err != nil {
+		return AlarmPage{}, err
+	}
+	_, hubScope, err := s.ReadableDevices(viewer.Identity())
+	if err != nil {
+		return AlarmPage{}, err
+	}
+	alarms := []Alarm{
+		{
+			ID:       "A-dev-1",
+			Kind:     "component-down",
+			Severity: AlarmSeverityWarning,
+			Device:   edgeLon01,
+			Summary:  "Component bgp degraded",
+			Since:    testNow.Add(-2 * time.Minute),
+		},
+	}
+	if hubScope {
+		alarms = append([]Alarm{{
+			ID:       "A-hub-1",
+			Kind:     "history-full",
+			Severity: AlarmSeverityCritical,
+			Summary:  "History store full",
+			Since:    testNow.Add(-5 * time.Minute),
+		}}, alarms...)
+	}
+	return AlarmPage{Alarms: alarms, Total: len(alarms), Shown: len(alarms)}, nil
 }
 
 // TestStreamMaximum validates AC-28 and live-streams limits: 0 refuses at once,

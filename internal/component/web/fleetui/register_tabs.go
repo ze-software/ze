@@ -45,6 +45,7 @@ func init() {
 		{Name: tabDeviceRouting, Title: "Routing"},
 		{Name: tabDeviceConfig, Title: "Config"},
 		{Name: tabDeviceLogs, Title: "Logs"},
+		{Name: activityTabAlarms, Title: tabTitleAlarms},
 		{Name: activityTabTasks, Title: tasksTitle},
 	} {
 		MustRegisterTab(ObjectDevice, tab)

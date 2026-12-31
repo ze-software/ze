@@ -53,7 +53,12 @@ const (
 
 // wordOpenAlarms titles the alarms still open, on the alarm page, a dashboard
 // and a device's panel.
-const wordOpenAlarms = "Open alarms"
+const (
+	wordOpenAlarms      = "Open alarms"
+	activityFlagCause   = "cause"
+	alarmsDegradedNote  = "The alarm list may be incomplete"
+	alarmsHubDeviceName = "This hub"
+)
 
 // alarmHistorySpan is how far back the side panel of an alarm shows the
 // alarm history of its device.
@@ -134,6 +139,9 @@ func registerAlarmFields() {
 
 		return row.Device.State.Key()
 	}))
+	alarmFilters.MustRegisterFlag(activityFlagCause, func(row *alarmRow) bool {
+		return row.Alarm.Hidden()
+	})
 }
 
 // registerAlarmColumns registers the columns the alarm table sorts by. The
@@ -192,7 +200,6 @@ func scopedAlarms(request *PageRequest) ([]alarmRow, []DeviceView, error) {
 	}
 
 	alarms, _ := request.Snapshot.Alarms.Value()
-	alarms = shownAlarms(alarms)
 	if request.Address.Kind != ObjectEstate {
 		alarms = ScopeAlarms(alarms, devices)
 	}
@@ -214,15 +221,71 @@ func scopedAlarms(request *PageRequest) ([]alarmRow, []DeviceView, error) {
 	return rows, devices, nil
 }
 
+func alarmsHasCauseFilter(raw string) bool {
+	target := filterFlagKey + filterFieldSeparator + activityFlagCause
+	for term := range strings.FieldsSeq(raw) {
+		if strings.EqualFold(term, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func partitionAlarmRows(allRows []alarmRow) (shown, hidden []alarmRow, hiddenByCause map[string]int) {
+	hiddenByCause = make(map[string]int)
+	for index := range allRows {
+		if allRows[index].Alarm.Hidden() {
+			hidden = append(hidden, allRows[index])
+			hiddenByCause[allRows[index].Alarm.HiddenBehindID]++
+			continue
+		}
+		shown = append(shown, allRows[index])
+	}
+	return shown, hidden, hiddenByCause
+}
+
+func alarmSummaryView(request *PageRequest, shownCount, hiddenCount int) *TableSummaryView {
+	missing := request.Snapshot.Alarms.missing()
+	alarmsList, hasAlarmsList := request.Snapshot.AlarmsList.Value()
+	degraded := hasAlarmsList && alarmsList.Degraded
+	if missing != nil && !degraded {
+		return nil
+	}
+	shownAddr := Address{Kind: request.Address.Kind, Group: request.Address.Group, Device: request.Address.Device, Tab: request.Address.Tab, View: linkView(request)}
+	hiddenAddr := shownAddr
+	hiddenAddr.View.Filter = filterFlagKey + filterFieldSeparator + activityFlagCause
+
+	reason := ""
+	if degraded {
+		reason = alarmsList.DegradedReason
+	}
+	return &TableSummaryView{
+		ShownText:      countText(shownCount) + " open",
+		ShownHref:      shownAddr.String(),
+		HiddenText:     countText(hiddenCount) + " hidden behind their cause",
+		HiddenHref:     hiddenAddr.String(),
+		Degraded:       degraded,
+		DegradedNote:   alarmsDegradedNote,
+		DegradedReason: reason,
+	}
+}
+
 // alarmsContent builds the content of an Alarms tab: the table stack over the
 // open alarms of the object, filtered, sorted and paged by the address. A
 // filter or a sort the table refuses is shown under the field, and the rows
 // are then those before it. While the alarms are missing, the table, the counts
 // and the menu of their kinds hold their state.
 func alarmsContent(_ context.Context, request *PageRequest) (templ.Component, error) {
-	rows, devices, err := scopedAlarms(request)
+	allRows, devices, err := scopedAlarms(request)
 	if err != nil {
 		return nil, err
+	}
+
+	shownRows, hiddenRows, hiddenByCause := partitionAlarmRows(allRows)
+	hasCause := alarmsHasCauseFilter(request.Address.View.Filter)
+	rows := shownRows
+	if hasCause {
+		rows = hiddenRows
 	}
 
 	view := request.Address.View
@@ -260,10 +323,16 @@ func alarmsContent(_ context.Context, request *PageRequest) (templ.Component, er
 	query.Missing = missing
 	pager := activityPager(request.Address, page, alarmsSubject)
 	pager.Missing = missing
-	table := alarmTable(request, PageRows(sorted, page))
+	table := alarmTable(request, PageRows(sorted, page), hiddenByCause, hasCause)
 	table.Missing = missing
 
-	return TableSection(TableSectionView{Title: wordOpenAlarms, Query: query, Pager: pager, Table: table}), nil
+	return TableSection(TableSectionView{
+		Title:   wordOpenAlarms,
+		Summary: alarmSummaryView(request, len(shownRows), len(hiddenRows)),
+		Query:   query,
+		Pager:   pager,
+		Table:   table,
+	}), nil
 }
 
 // alarmKindsInUse answers the kinds of alarms, each once, in text order.
@@ -277,8 +346,34 @@ func alarmKindsInUse(rows []alarmRow) []string {
 	return slices.Compact(kinds)
 }
 
+func alarmDetailText(alarm *Alarm, hiddenCount int, hasCause bool) string {
+	detail := alarm.Detail
+	if hasCause && alarm.Hidden() {
+		cause := alarm.HiddenBehindSummary
+		if cause == "" {
+			cause = alarm.HiddenBehindKind
+		}
+		if cause == "" {
+			cause = alarm.HiddenBehindID
+		}
+		note := "Hidden behind: " + cause
+		if detail == "" {
+			return note
+		}
+		return detail + " — " + note
+	}
+	if hiddenCount > 0 {
+		note := countText(hiddenCount) + " hidden behind this"
+		if detail == "" {
+			return note
+		}
+		return detail + " — " + note
+	}
+	return detail
+}
+
 // alarmTable answers the table of one page of alarms.
-func alarmTable(request *PageRequest, rows []alarmRow) TableView {
+func alarmTable(request *PageRequest, rows []alarmRow, hiddenByCause map[string]int, hasCause bool) TableView {
 	table := TableView{
 		Name:     wordOpenAlarms,
 		Headers:  alarmHeaders(request),
@@ -293,6 +388,7 @@ func alarmTable(request *PageRequest, rows []alarmRow) TableView {
 	for index := range rows {
 		row := &rows[index]
 		alarm := &row.Alarm
+		detail := alarmDetailText(alarm, hiddenByCause[alarm.ID], hasCause)
 
 		table.Rows = append(table.Rows, RowView{
 			ID:      alarm.ID,
@@ -303,7 +399,7 @@ func alarmTable(request *PageRequest, rows []alarmRow) TableView {
 				StatusCell(AlarmStatus(alarm.Severity)),
 				alarmDeviceCell(request, row),
 				TextCell(Own(alarm.Summary)),
-				TextCell(Own(alarm.Detail)),
+				TextCell(Own(detail)),
 				TimeCell(Own(RelativeTime(now.Sub(alarm.Since))), activityTime(alarm.Since)),
 				TextCell(Own(activityDuration(now.Sub(alarm.Since)))),
 			},
@@ -314,11 +410,11 @@ func alarmTable(request *PageRequest, rows []alarmRow) TableView {
 }
 
 // alarmDeviceCell answers the device cell of an alarm: the device's icon with
-// its state and its name, linking to it; the hub's name for an alarm of the
+// its state and its name, linking to it; "This hub" for an alarm of the
 // hub itself; the bare name of a device the estate no longer holds.
 func alarmDeviceCell(request *PageRequest, row *alarmRow) CellView {
 	if row.Alarm.Device == "" {
-		return TextCell(Own(request.Snapshot.Estate.Name))
+		return TextCell(Own(alarmsHubDeviceName))
 	}
 	if row.Device == nil {
 		return TextCell(Own(row.Alarm.Device))
@@ -458,7 +554,7 @@ func alarmCard(request *PageRequest, row *alarmRow) PanelCardView {
 	alarm := &row.Alarm
 	now := request.Snapshot.Now
 
-	device := ValueView{Label: devicesWordDevice, Text: Own(request.Snapshot.Estate.Name)}
+	device := ValueView{Label: devicesWordDevice, Text: Own(alarmsHubDeviceName)}
 	if alarm.Device != "" {
 		device.Text = Own(alarm.Device)
 	}

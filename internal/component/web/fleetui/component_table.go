@@ -503,6 +503,18 @@ func SelectionText(total int, noun string) string {
 	return textbuf.New().Str("selected of ").Int(int64(total)).Byte(' ').Str(noun).String()
 }
 
+// TableSummaryView carries optional count summary links and incomplete-store
+// warnings rendered above the table query row (used by the Alarms tab).
+type TableSummaryView struct {
+	ShownText      string
+	ShownHref      string
+	HiddenText     string
+	HiddenHref     string
+	Degraded       bool
+	DegradedNote   string
+	DegradedReason string
+}
+
 // TableSectionView is one section of a tab's content. Create is its creating
 // action, or CreateMenu when there are several. Query, Bulk and Pager are
 // each absent from a table that does not filter, select or page.
@@ -510,6 +522,7 @@ type TableSectionView struct {
 	Title      string
 	Create     *ActionView
 	CreateMenu *MenuView
+	Summary    *TableSummaryView
 	Query      *QueryRowView
 	Bulk       *BulkView
 	Pager      *PagerView

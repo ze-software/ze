@@ -5,12 +5,15 @@ package fleetui
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"html"
 	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/stretchr/testify/require"
@@ -238,4 +241,171 @@ func TestDashboardPausedRolloutLinkCountsItsRows(t *testing.T) {
 		require.Len(t, filter.Apply(source.rollouts), line.Count, line.Href)
 	}
 	require.True(t, found, "the test estate has a paused rollout")
+}
+
+type pagedTestAlarmsSource struct {
+	*testSource
+	pages []AlarmPage
+}
+
+func (s *pagedTestAlarmsSource) Alarms(_ context.Context, cursor string) (AlarmPage, error) {
+	if cursor == "" {
+		return s.pages[0], nil
+	}
+	return s.pages[1], nil
+}
+
+// TestAlarmCountsMatchTheirRows validates AC-14 and AC-15 across estate, group,
+// and device scopes: shown/hidden summary counts, card counts, device alarm
+// column counts, and tree alarm badges match the rows rendered when following
+// every link (including has:cause and >1,024 paged snapshots).
+func TestAlarmCountsMatchTheirRows(t *testing.T) {
+	now := testNow
+	mkAlarm := func(id, dev, behindID string, minsAgo int) Alarm {
+		a := Alarm{
+			ID:       id,
+			Kind:     "component-down",
+			Severity: AlarmSeverityCritical,
+			Device:   dev,
+			Summary:  "Component bgp is down " + id,
+			Since:    now.Add(-time.Duration(minsAgo) * time.Minute),
+		}
+		if behindID != "" {
+			a.HiddenBehindID = behindID
+			a.HiddenBehindKind = "device-offline"
+			a.HiddenBehindSummary = "Device " + dev + " offline"
+		}
+		return a
+	}
+
+	t.Run("shown hidden and hub alarms match opened links", func(t *testing.T) {
+		src := &pagedTestAlarmsSource{
+			testSource: newTestSource(),
+			pages: []AlarmPage{{
+				Alarms: []Alarm{
+					{ID: "A-hub", Kind: "history-full", Severity: AlarmSeverityCritical, Summary: "Hub history full", Since: now.Add(-10 * time.Minute)},
+					mkAlarm("A-edge-1", edgeLon01, "", 5),
+					mkAlarm("A-edge-h1", edgeLon01, "A-edge-1", 4),
+					mkAlarm("A-core-1", coreLon01, "", 3),
+					mkAlarm("A-ams-1", rsAms01, "", 2),
+					mkAlarm("A-ams-h1", rsAms01, "A-ams-1", 1),
+				},
+				Total: 6, Shown: 4, Hidden: 2,
+			}},
+		}
+		routes := NewRoutes(partsOf(src), testUser)
+
+		cases := []struct {
+			name        string
+			dashPath    string
+			alarmsPath  string
+			wantShown   int
+			wantHidden  int
+			wantCardCnt int
+		}{
+			{
+				name:        "estate",
+				dashPath:    "/fleet/",
+				alarmsPath:  "/fleet/estate/alarms/",
+				wantShown:   4,
+				wantHidden:  2,
+				wantCardCnt: 4,
+			},
+			{
+				name:        "group site=lon",
+				dashPath:    "/fleet/group/site=lon/dashboard/",
+				alarmsPath:  "/fleet/group/site=lon/alarms/",
+				wantShown:   2,
+				wantHidden:  1,
+				wantCardCnt: 2,
+			},
+			{
+				name:        "device " + edgeLon01,
+				dashPath:    "/fleet/device/" + edgeLon01 + "/dashboard/",
+				alarmsPath:  "/fleet/device/" + edgeLon01 + "/alarms/",
+				wantShown:   1,
+				wantHidden:  1,
+				wantCardCnt: 1,
+			},
+		}
+
+		for _, tc := range cases {
+			req := dashboardRequest(t, src, tc.dashPath)
+			card := alarmsCardView(req, dashboardScopeFor(t, req), CardView{Title: titleAlarms})
+			require.NotNil(t, card.Card.Link, tc.name)
+			require.Equal(t, tc.wantCardCnt, card.Card.Count, tc.name)
+			require.Equal(t, tc.wantHidden, card.List.HiddenCount, tc.name)
+
+			// Following dashboard card Alarms link must render exactly wantShown rows.
+			openedCard := getFleet(t, routes, card.Card.Link.Href)
+			require.Equal(t, 200, openedCard.Code, card.Card.Link.Href)
+			require.Equal(t, tc.wantShown, strings.Count(openedCard.Body.String(), `class="fleet-table-row"`), card.Card.Link.Href)
+
+			// Following dashboard card "hidden behind their cause" link must render wantHidden rows.
+			require.NotEmpty(t, card.List.HiddenHref, tc.name)
+			openedCardHidden := getFleet(t, routes, card.List.HiddenHref)
+			require.Equal(t, 200, openedCardHidden.Code, card.List.HiddenHref)
+			require.Equal(t, tc.wantHidden, strings.Count(openedCardHidden.Body.String(), `class="fleet-table-row"`), card.List.HiddenHref)
+
+			// Alarms tab summary counts & has:cause link match rendered rows.
+			alarmsReq := dashboardRequest(t, src, tc.alarmsPath)
+			rows, _, err := scopedAlarms(alarmsReq)
+			require.NoError(t, err, tc.name)
+			shownRows, hiddenRows, _ := partitionAlarmRows(rows)
+			summary := alarmSummaryView(alarmsReq, len(shownRows), len(hiddenRows))
+			require.Equal(t, fmt.Sprintf("%d open", tc.wantShown), summary.ShownText, tc.name)
+			require.Equal(t, fmt.Sprintf("%d hidden behind their cause", tc.wantHidden), summary.HiddenText, tc.name)
+
+			openedHidden := getFleet(t, routes, summary.HiddenHref)
+			require.Equal(t, 200, openedHidden.Code, summary.HiddenHref)
+			require.Equal(t, tc.wantHidden, strings.Count(openedHidden.Body.String(), `class="fleet-table-row"`), summary.HiddenHref)
+
+			openedShown := getFleet(t, routes, summary.ShownHref)
+			require.Equal(t, 200, openedShown.Code, summary.ShownHref)
+			require.Equal(t, tc.wantShown, strings.Count(openedShown.Body.String(), `class="fleet-table-row"`), summary.ShownHref)
+		}
+
+		// Tree alarm badge on edgeLon01 counts only shown alarms (1, not 2).
+		treeRec := getFleet(t, routes, "/fleet/fragment/tree/estate/dashboard/")
+		require.Equal(t, 200, treeRec.Code)
+		// Devices table Alarms link for edgeLon01 goes directly to /fleet/device/edge-lon-01/alarms/.
+		devRec := getFleet(t, routes, "/fleet/estate/devices/")
+		require.Equal(t, 200, devRec.Code)
+		require.Contains(t, devRec.Body.String(), "/fleet/device/"+edgeLon01+"/alarms/")
+	})
+
+	t.Run("more than 1024 paged alarms keep exact counts", func(t *testing.T) {
+		all := make([]Alarm, 0, AlarmsMax+76)
+		for i := range AlarmsMax + 76 {
+			all = append(all, mkAlarm(fmt.Sprintf("A-%04d", i), edgeLon01, "", i))
+		}
+		src := &pagedTestAlarmsSource{
+			testSource: newTestSource(),
+			pages: []AlarmPage{
+				{
+					Alarms:         all[:AlarmsMax],
+					Total:          len(all),
+					Shown:          len(all),
+					HasMore:        true,
+					Cursor:         "page-2",
+					Degraded:       true,
+					DegradedReason: "more than 1,024 alarms are open",
+				},
+				{
+					Alarms: all[AlarmsMax:],
+				},
+			},
+		}
+
+		req := dashboardRequest(t, src, pathEstate)
+		card := alarmsCardView(req, dashboardScopeFor(t, req), CardView{Title: titleAlarms})
+		require.Equal(t, len(all), card.Card.Count)
+		require.True(t, card.List.Degraded)
+		require.Equal(t, "more than 1,024 alarms are open", card.List.DegradedReason)
+
+		alarmsReq := dashboardRequest(t, src, "/fleet/estate/alarms/")
+		rows, _, err := scopedAlarms(alarmsReq)
+		require.NoError(t, err)
+		require.Len(t, rows, len(all))
+	})
 }

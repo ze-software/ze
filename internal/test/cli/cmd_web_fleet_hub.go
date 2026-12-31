@@ -318,6 +318,8 @@ func (f *fleetHubStart) control(ctx context.Context, action string, _ map[string
 		return f.launchAndAwaitDevice(ctx)
 	case "push-config":
 		return f.importConfig(ctx, f.hubDir, zeTestEnv(nil, fleetConfigDirEnv+f.hubDir), "client-"+labconfig.FleetDeviceName+".conf", labconfig.FleetDeviceServedUpdated())
+	case "push-rejected-config":
+		return f.importConfig(ctx, f.hubDir, zeTestEnv(nil, fleetConfigDirEnv+f.hubDir), "client-"+labconfig.FleetDeviceName+".conf", labconfig.FleetDeviceServedInvalid())
 	default:
 		return fmt.Errorf("unknown fleet-hub control action %q", action)
 	}
