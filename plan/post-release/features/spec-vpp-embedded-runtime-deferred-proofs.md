@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-30 |
+| Updated | 2026-12-31 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -212,7 +212,7 @@ No network wire protocol, BGP message, NETCONF/YANG schema, or shipped appliance
 - [x] `third_party/vpp-patches-v26.06/README.md` - document `without-0108` / `without-0107` proof variants and live counterfactual observations once measured
 - [x] `plan/journal/library-default-left-in-place.md` - retire 2026-12-22 `0107` row from `open:` to `fixed:` with live RED-vs-GREEN evidence
 - [x] `plan/journal/discarded-error-becomes-destructive.md` - retire 2026-12-22 `0108` row from `open:` to `fixed:` with live RED-vs-GREEN evidence
-- [x] `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` - record observed measurements for Items 2, 3, and 4 while keeping Item 1 explicitly open/blocked
+- [x] `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` - record observed measurements for Items 1, 2, 3, and 4 (with Item 1 completed under `3c5ba4d6da` and only Item 2 remaining open/blocked)
 
 ## Public Pages
 
@@ -221,7 +221,7 @@ None (developer proof tooling and internal journal closure only).
 ## Design presentation
 
 ### What changes
-Developers gain `./le test qemu vpp-deferred` (with `proof all|dpdk-baseline|patch-0107|patch-0108`) and counterfactual build variants (`without-0107` on `Dockerfile.bundle` and `without-0108` on `Dockerfile`) to run live least-privilege Docker proofs (`./le test deployment vpp-iface` and `./le test deployment vpp`), record a Mac `arm64` non-loopback DPDK + hugepages forwarding baseline, and run RED-vs-GREEN counterfactual proofs for patches `0107` and `0108` so both owned journal rows retire cleanly while Item 1 (`functional-extra` / release evidence re-admission) remains deferred for the VPP-shipping release.
+Developers gain `./le test qemu vpp-deferred` (with `proof all|dpdk-baseline|patch-0107|patch-0108`) and counterfactual build variants (`without-0107` on `Dockerfile.bundle` and `without-0108` on `Dockerfile`) to run live least-privilege Docker proofs (`./le test deployment vpp-iface` and `./le test deployment vpp`), record a Mac `arm64` non-loopback DPDK + hugepages forwarding baseline, and run RED-vs-GREEN counterfactual proofs for patches `0107` and `0108` so both owned journal rows retire cleanly; Item 1 (`vpp` suite wording / release-evidence matrix re-admission) landed under `3c5ba4d6da`, leaving only Item 2 open.
 
 ### Before and after
 1. **Patch `0107` counterfactual bundle:** Before, `third_party/vpp-patches-v26.06/Dockerfile.bundle` built only `baseline` and `dockerLabVM` always exposed default `virtio-net-pci` MTU. After, `without-0107` builds a bundle with `0107` reversed, and `./le test qemu vpp-deferred proof patch-0107` boots QEMU with `host_mtu=1500` to prove `without-0107` fails without the driver-limit log (RED) while `baseline` respects/logs the driver MTU limit (GREEN).
@@ -233,13 +233,13 @@ Developers gain `./le test qemu vpp-deferred` (with `proof all|dpdk-baseline|pat
 |-------------|---------------|
 | Editing `internal/le/test/deployment/` (`win7-agy` active slice) | Overlaps active sibling Phase 1 VPP work; keeping the counterfactual runner in `internal/le/test/qemu/vppdeferred.go` is 100% disjoint and invokes existing `vpp-iface` / `vpp` unmodified |
 | Maintaining separate patch directories for unpatched counterfactuals | Violates the single-v26.06-pin invariant (`TestOneVPPPin`); using `ARG VPP_PROOF_VARIANT=without-*` inside existing `Dockerfile` / `Dockerfile.bundle` isolates a single patch reversal cleanly |
-| Re-admitting `vpp` into `functional-extra` / `evidence` now | Contradicts the 2026-11-28 owner ruling ("VPP is post-release"); Item 1 remains explicitly deferred until the VPP-shipping release |
+| Re-admitting `vpp` into `functional-extra` / `evidence` before `3c5ba4d6da` | Was blocked by the superseded 2026-11-28 owner ruling ("VPP is post-release"); superseded on 2026-12-30 by `3c5ba4d6da`, after which Item 1 landed locally (`069f348fff`) |
 
 ### Documents departed from
 None.
 
 ### Choices for Thomas
-None — every mechanism extends existing `VPP_PROOF_VARIANT`, `dockerLabVM`, and `leaction.Action` patterns, and Item 1 deferral is already governed by the 2026-11-28 owner ruling.
+None -- every mechanism extends existing `VPP_PROOF_VARIANT`, `dockerLabVM`, and `leaction.Action` patterns, and Item 1 (`vpp` / `vpp-deployment` first-release re-admission) landed under `3c5ba4d6da`.
 
 ## Implementation Steps
 
@@ -254,11 +254,11 @@ None — every mechanism extends existing `VPP_PROOF_VARIANT`, `dockerLabVM`, an
 
 ### Phase 3: Retire journal rows and update records
 - Retire `plan/journal/library-default-left-in-place.md` (2026-12-22 row) and `plan/journal/discarded-error-becomes-destructive.md` (2026-12-22 row) from `open:` to `fixed:`.
-- Record observed Item 2/3/4 figures in `third_party/vpp-patches-v26.06/README.md` and `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` (`Status: in-progress`, leaving Item 1 explicitly open/blocked on `spec-release-evidence-gate.md`).
+- Record observed Item 1/2/3/4 results in `third_party/vpp-patches-v26.06/README.md` and `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` (`Status: in-progress`, with Item 1 landed under `3c5ba4d6da` and Item 2 remaining open/blocked).
 - Run `./le doc check all` and `./le go lint run`, then commit locally via `./le commit`.
 
 ### Review Gate
-Before finishing Phase 3 commit, run `/ze-check` / `/ze-review-spec` checks (`./le doc check all`, `./le go lint run`, and scoped unit tests) on all uncommitted changes and verify Item 1 stays deferred without altering `suites.go` or `evidence.go`.
+Before closing this spec once Item 2 finishes, run `/ze-review` / `/ze-review-spec` checks (`./le doc check`, `./le go lint run`, and scoped unit tests) across all changes and confirm both Item 1 and Item 2 acceptance criteria hold.
 
 ## Verification Results (2026-12-29, updated 2026-12-31)
 
@@ -269,6 +269,7 @@ Before finishing Phase 3 commit, run `/ze-check` / `/ze-review-spec` checks (`./
     - `./le go style check path internal/le/test/functional/suites.go path internal/le/test/functional/functional_test.go`: **PASS** (`go style: OK`).
     - `./le go lint run scope ./internal/le/test/functional/...`: `0 findings` in modified `suites.go` and `functional_test.go`; exited 1 on 3 pre-existing findings in unclaimed sibling files (`fleetweb.go` and `run.go` `goconst`, `actions.go` `gocritic`, left untouched).
     - `./le test vpp --all` (initial full run under heavy Rex Claude host load `~43.5`): `fail 68/74 (91.9%, 1469.0s, failed 1 [64], timeout 5 [24, 25, 53, 66, 72])`; retry `./le test vpp 24 25 53 64 66 72`: **PASS `6/6`** (`100.0%, 203.7s`; timings `24:39.3s 25:38.1s 53:9.0s 64:27.6s 66:76.4s 72:13.4s`), establishing `74/74` `.ci` pass at `7b8c1ce0a6`.
+  - Documentation checks on the local working tree (`069f348fff`): `./le doc check retired-commands` (`rc=0`), `./le doc check hierarchy` (`rc=0`), `./le doc check links` (`0` errors on touched files, 1 pre-existing dead path reference in untouched `docs/features/interfaces.md` for `docs/architecture/vpp/`), `./le doc check retired-selector-values` (`0` hits on touched files), `./le doc consistency` (`0` errors on touched files), and `./le doc check all` failing only in `doc-drift` compiling `./cmd/ze` due to an unrelated dirty sibling file (`internal/component/managed/hub/managed_relay_monitor.go`).
 - **Item 2 (Least-privilege Docker VPP proof on Rex Claude): STILL BLOCKED** (`Status` remains `in-progress`):
   - Checked 2026-12-29 at `cb07db77b2` and re-tested 2026-12-30 at `647b8994a8` under unprivileged Docker grants (`NET_ADMIN`, `/dev/net/tun`, `/dev/vhost-net`, writable net sysctl, no `--privileged`, no `IPC_LOCK`): `./le build vpp deployment` passed (`ze-vpp-deployment`), while `./le test deployment vpp-iface` failed (`doctor-vpp-bundle-missing`, `ip4-rx-urpf-strict not observed`) and `./le test deployment vpp` timed out in `TestVPPRealDataplaneInstalls` (`setupRealVPPContext` calling `vppcomp.NewVPPManager` without bundle/`ZE_FOLDER` after `2db8b98f33`).
   - Post-`2db8b98f33` architectural root cause (blocking resolution without editing `win7-agy`-held `internal/component/vpp/` or unclaimed deployment files):
