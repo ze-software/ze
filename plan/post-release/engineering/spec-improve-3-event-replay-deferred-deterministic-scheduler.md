@@ -6,9 +6,16 @@
 | Priority | P3 |
 | Subsystem | evidence |
 | Release reason | Release-independent improve 3 event replay deferred deterministic scheduler work; historical findings do not establish a current product defect. |
-| Depends | - |
+| Depends | `plan/release/validation/spec-network-attack-3-seeded-scheduler.md` |
 | Phase | - |
 | Updated | 2026-08-05 |
+
+**Scope change, 2026-12-31.** Thomas asked for a test mode that controls the
+order in which Ze's goroutines run. `spec-network-attack-3-seeded-scheduler`
+(see Depends) builds that scheduler. This spec keeps the rest: replay of a
+captured production session in its captured order (AC-1 to AC-3), timer expiry
+from a capture (AC-4) and multi-peer replay (AC-5). It builds no second
+scheduler. Its status stays `blocked` until that spec closes.
 
 The capture/replay prerequisite was fulfilled when the parent closed on
 2026-09-05 (`d74f428b47`, `99bbe13ab7`). Status remains `blocked` for the owner
