@@ -430,15 +430,15 @@ type Registration struct {
 	// (decode-nlri, encode-nlri, etc.) without the server importing bgp packages.
 	RPCHandlers map[string]func(json.RawMessage) (any, error)
 
-	// FatalOnConfigError makes a config-path plugin's REFUSAL of its
-	// configuration fatal to ze. When true and the plugin's configure callback
-	// returns an error, ze exits instead of continuing without the plugin. Set
-	// by BGP because an invalid BGP config should not silently produce a
-	// running ze with no BGP.
+	// FatalOnConfigError makes a plugin's REFUSAL of its configuration end the
+	// start also when ze could run without the plugin, because only an optional
+	// dependency loads it. A plugin that the config names, or that such a plugin
+	// needs, ends the start when it fails, whatever this says
+	// (optionalOnlyStartups, internal/component/plugin/server/startup_optional.go).
 	//
-	// A failure to DELIVER the configuration is not a refusal and never stops
-	// ze, whatever this says: a closed connection or a timeout is not a
-	// statement about the configuration (configRefusalIsFatal,
+	// A failure to DELIVER the configuration is not a refusal, so this field
+	// does not count it: a closed connection or a timeout is not a statement
+	// about the configuration (configRefusalIsFatal,
 	// internal/component/plugin/server/startup.go).
 	FatalOnConfigError bool
 

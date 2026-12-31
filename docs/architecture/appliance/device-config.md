@@ -90,10 +90,10 @@ kernel lacks, a certificate or an access list of the plugin hub that cannot be u
 
 The start finds two more faults of the text, which the load does not see. The web server
 and the managed listener of the plugin hub need a certificate with its private key in the
-text, whichever setting or variable names it. And a plugin can refuse its configuration
-when it reads it: on a pushed file each such refusal ends the start
-(`ServerConfig.RefusedConfigEndsStart`), also from a plugin that Ze otherwise runs
-without. A plugin that dies or does not answer gives no verdict on the text.
+text, whichever setting or variable names it. And a plugin that the configuration needs
+can refuse it when it reads it. That ends each start, and on a pushed file Ze goes on
+with the stored configuration in the same start. A plugin that dies or does not answer
+gives no verdict on the text: Ze exits 1, and the next start runs the stored one.
 
 A plugin that refuses late does so after the interfaces took the pushed text. The start
 with the stored configuration corrects the interfaces that it names. What the pushed file
@@ -101,7 +101,6 @@ changed on another interface, such as an address, can stay until the machine res
 
 A listener that cannot open its address, or a listen variable that Ze cannot read, is no
 fault of the text: the service stays down and is reported, and the pushed file stays.
-<!-- source: internal/component/plugin/server/startup.go -- deliverConfigRPC -->
 <!-- test: test/reload/pushed-config-plugin-refuses.ci -->
 
 A Ze that runs as root with its stored configuration also refuses each pushed file that

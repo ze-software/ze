@@ -1330,8 +1330,6 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		CandidateSelection:    loadResult.CandidateSelection,
 		HasCandidateSelection: loadResult.HasCandidateSelection,
 		Hub:                   &hubConfig,
-		// A pushed text that a plugin refuses is refused by each later commit too.
-		RefusedConfigEndsStart: pushed != nil,
 	}
 	apiServer, serverErr := pluginserver.NewServer(serverConfig, coordinator)
 	if serverErr != nil {
@@ -1642,8 +1640,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// file writes until the engine starts and the PID exists.
 	resolverErr := system.ProcessResolvers().Prepare(sc.NameServers, sc.DNSSource)
 	if err := eng.Start(startCtx); err != nil {
-		// Only a plugin's own answer about its configuration is a verdict on the
-		// text. A plugin that dies or does not answer ends the start as before.
+		// An error that a plugin answered is a verdict on a pushed text. A plugin
+		// that dies or does not answer gives none, and the start ends with exit 1.
 		if _, refused := errors.AsType[*rpc.RPCCallError](err); refused {
 			refusePushed(err)
 		}
