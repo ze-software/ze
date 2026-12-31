@@ -130,6 +130,7 @@ This page is the infrastructure it is owed against.
 | L2TP | Docker | `test/interop-l2tp/` | `./le test deployment l2tp`, and `./le test deployment l2tp-ppp` for the full PPP and NCP path |
 | PPPoE (Ze as client) | Docker: accel-ppp | `test/interop-pppoe/` | `./le test deployment docker-pppoe-accel` |
 | PPPoE VPP mechanism (manual Phase 0 proof) | Source-built patched VPP, pppd 2.5.5 and an independent traffic host | Native plain, namespace and VLAN plans in `internal/le/test/deployment/vpppppoe/` | `./le test deployment vpp-pppoe run`, through `./le test qemu docker-lab lab "test deployment vpp-pppoe run"` on Ze's kernel |
+| VPP failure lifecycle (exec, FRR interop, Debian 13 KVM systemd & A-19) | Docker (`ze-vpp-deployment` + FRR 10.7.1) and Debian 13 KVM (`vpp-bundle.tar.zst`) | Scenarios in `internal/le/test/deployment/vpplifecycle/` | `./le test deployment vpp-lifecycle run` |
 | RADIUS (admin login: PAP, CHAP, EAP, Filter-Id) | Docker: FreeRADIUS | `test/interop-radius/scenarios/` | `./le test integration interop-radius` |
 | RADIUS (subscriber: accounting, CoA and Disconnect) | Docker: FreeRADIUS, an xl2tpd + pppd LAC | `test/interop-radius-subscriber/scenarios/` | `./le test integration interop-radius-subscriber` |
 | RSVP-TE (Ze as transit) | Docker: freeRouter, ingress and egress | `test/interop-rsvpte/scenarios/` | `./le test integration interop-rsvpte` |
@@ -1361,6 +1362,56 @@ The scenario runs two unmodified `ze` daemons in that one container with zero
 <!-- source: internal/le/test/deployment/vppevidence.go -- optInScenarioRuns, needsNetns, evidenceKernelCapabilities -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioIPsecVPPTunnel -->
 <!-- source: internal/le/test/deployment/vppevidencecleartext.go -- findVPPSAIndexBySPI, parseVPPSACounters, parseVPPOutboundSACounters -->
+
+## Real VPP failure lifecycle and FRR interop proofs (`vpp-lifecycle`)
+
+`./le test deployment vpp-lifecycle run` (accepting one or more `scenario <name>` filters via `SelectScenarios`) exercises Ze's real VPP v26.06 failure-lifecycle recovery, protocol rebinding, systemd supervision, and privilege boundaries across sixteen named scenarios under `internal/le/test/deployment/vpplifecycle/`:
+
+### Docker `exec` lifecycle proofs (Stage 8A)
+
+Single-router topology with `peerA` and `peerB` containers bridged across a real `ze-vpp-deployment` (`exec`) dataplane:
+
+| Scenario | What it proves |
+|----------|----------------|
+| `vpp-freeze-short` | `SIGSTOP` shorter than `alive-time` leaves VPP `Ready`, preserves PID, emits zero lifecycle loss events, and avoids packet loss beyond the freeze window. |
+| `vpp-freeze-adopt` | `SIGSTOP` past `alive-time` triggers `vpp/lost`, then `SIGCONT` before `verify-time` adopts the same VPP PID (`vpp/adopted`), replays 200 static routes with zero `ip_route_v2_dump`, and resumes forwarding. |
+| `vpp-port-after-api` | Opening VPP's API socket before a configured `os-name` port appears defers `doctor-vpp-port-absent` and binds addresses plus forwarding as soon as the port appears (both at startup and after restart). |
+
+### Docker FRR interop proofs (Stage 8B)
+
+Two-router topology pairing Ze + real VPP against FRR 10.7.1 (`bgpd`, `ospfd`, `ospf6d`, `isisd`, `ldpd`, `bfdd`) plus an external FRR watcher for withdrawal verification:
+
+| Scenario | What it proves |
+|----------|----------------|
+| `vpp-igp-adjacency-frr` | Baseline OSPFv2, OSPFv3, IS-IS, LDP, and BFD sessions come up over VPP LCP TAPs with full route exchange before any loss. |
+| `vpp-restart-ldp-bfd-frr` | Killing VPP inside and beyond the 15 s LDP session hold shows BFD dropping at its detection timer and returning cleanly while LDP holds or re-establishes without restarting Ze. |
+| `vpp-freeze-restart-frr` | Freezing VPP past FRR's hold/dead timers ends the frozen VPP via pidfd (`vpp/reconnected`), rebuilds OSPFv2, OSPFv3, and IS-IS without Ze emitting `down`, and re-opens BGP with GR `F=0` (`[RFC5880-6.8.15-1]`). |
+| `vpp-crash-rebind-frr` | Killing VPP outside Ze and recovering inside FRR's protocol timers rebinds OSPFv2, OSPFv3, IS-IS, and LDP onto recreated LCP TAPs with zero FRR adjacency flap and preserved Interface/Circuit IDs. |
+| `vpp-freeze-timers-frr` | While VPP is `SIGSTOP`-frozen past detection/hold limits, FRR expires BFD and BGP independently on its configured timers before recovery completes. |
+| `vpp-withdraw-frr` | Preventing VPP restart across the recovery deadline triggers `vpp/withdrawn` and withdraws VPP connected/BGP routes from external FRR peers until VPP restarts and `vpp/recovered` restores them automatically. |
+
+### Debian 13 KVM `systemd` and `A-19` privilege proofs (Stage 8C)
+
+Shared warm Debian 13 (Linux 6.12) QEMU/KVM guest (`systemdMemoryMiB = "6144"`, 4 vCPUs, 512 x 2 MiB hugepages, Intel IOMMU enabled) running the installed portable `vpp-bundle.tar.zst` under unprivileged `User=ze`:
+
+| Scenario | What it proves |
+|----------|----------------|
+| `vpp-full-table-dump` | Preloads 1,000,000 IPv4 routes across 600 VRF tables (`poll-sleep 5ms`), restarts `ze.service` beside the live `ze-vpp@26.50.31.service`, and proves `fib-vpp` `markStale` (`ip_route_v2_dump`, 4.494 s) outlasts `alive-time=2s` under long-read accounting without false loss or PID change. |
+| `vpp-systemd-boot` | Verifies inactive `ze-vpp@26.50.31.service` start (`start-method=systemd`), same-manifest adoption (`InvocationID`/`MainPID` unchanged), Ze stop leaving VPP active, and strict stop-before-start planned upgrade from `ze-vpp@26.50.30.service` (modified manifest SHA-256) with zero `vpp/lost`. |
+| `vpp-systemd-restart` | Exercises `Restart=no`, live drop-in reload to `Restart=always` (`NRestarts` tracking without restarting Ze), and `StartLimitBurst=2` (`start-limit-hit` / failed) `reset-failed` + start recovery. |
+| `vpp-systemd-outside-unit` | Distinguishes a Ze-started VPP outside `ze-vpp@<release>.service` (`doctor-vpp-outside-unit`, used while healthy, killed via pidfd when frozen) from a root-owned outside-unit VPP (never signaled; deadline withdraws cleanly). |
+| `vpp-systemd-not-ours` | Starts a foreign non-Ze VPP on `/run/ze-vpp/api.sock`, asserts `doctor-vpp-not-ours` with zero programming or signals (`api trace dump`), and proves automatic `ze-vpp@26.50.31.service` takeover once the foreign VPP stops. |
+| `vpp-systemd-rights` | Confirms `ze.service` runs with zero `CAP_KILL`, refuses live `commit now` enabling VPP when polkit rules are hidden or `User=root` is overridden in a unit drop-in, verifies `/run/ze-vpp/start-record` `pidfd_inode` and `manifest_sha256`, and proves `kill -STOP` recovery via pidfd. |
+| `vpp-cap-ipc-lock` | Proves assumption `A-19` under `exec` mode (`TemporaryFileSystem=/run/systemd`) as `User=ze` with `LimitMEMLOCK=infinity` and `CapEff=0000000000003000` (zero `CAP_IPC_LOCK`), both with 2 MiB hugepages and with an emulated IOMMU `virtio-pci` NIC bound to `vfio-pci` forwarding ICMP pings over LCP TAP `zedpdk0`. |
+
+<!-- source: internal/le/test/deployment/vpplifecycle/report.go -- AllScenarios, SelectScenarios -->
+<!-- source: internal/le/test/deployment/vpplifecycle/docker_lab.go -- newExecLab -->
+<!-- source: internal/le/test/deployment/vpplifecycle/exec_scenarios.go -- runFreezeShortScenario, runFreezeAdoptScenario, runPortAfterAPIScenario -->
+<!-- source: internal/le/test/deployment/vpplifecycle/frr_scenarios.go -- runIGPAdjacencyFRRScenario -->
+<!-- source: internal/le/test/deployment/vpplifecycle/frr_scenarios_recovery.go -- runRestartLDPBFDFRRScenario, runFreezeRestartFRRScenario, runCrashRebindFRRScenario, runFreezeTimersFRRScenario, runWithdrawFRRScenario -->
+<!-- source: internal/le/test/deployment/vpplifecycle/fulltable_scenario.go -- runFullTableDumpScenario, runSystemdFullTableDump -->
+<!-- source: internal/le/test/deployment/vpplifecycle/systemd_guest.go -- systemdGuestPool, writeSystemdCidataISO -->
+<!-- source: internal/le/test/deployment/vpplifecycle/systemd_scenarios.go -- runSystemdBootScenario, runSystemdRestartScenario, runSystemdOutsideScenario, runSystemdNotOursScenario, runSystemdRightsScenario, runCapIPCLockScenario, runCapIPCLock -->
 
 ## Live Interop Tests (`test/interop/`)
 
