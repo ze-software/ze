@@ -1,0 +1,27 @@
+# gr-forwarding-state-always
+#
+# Question: does a router with no FIB writer send the Forwarding State bit of the
+# family under `forwarding-state-always`, at its first start and after `request
+# restart`, to the peer that has the setting and to no other?
+# A unit test cannot decide it: bgp-gr builds the value from the configuration, and
+# the engine edits it on the way to the OPEN of another process.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-33 (a), (b), (c).
+# RFC 4724 Section 4.1: "Unless allowed via configuration, the "Forwarding State" bit
+# for an address family in the capability can be set only if the forwarding state has
+# indeed been preserved for that address family during the restart."
+# PREVENTS: neighbors of a route reflector that drop its routes at each restart,
+# although the operator said that it forwards nothing.
+# Scenario: internal/test/fixture/plugin_fixture_gr_forwarding_always.go. The peer
+# without the setting, and the second family of the peer with it, are the controls.
+option=timeout:value=120s
+option=storage:value=disk
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-forwarding-always internal $PORT:timeout=110s
+expect=exit:code=0
+expect=stderr:contains=OK: the first start: bgp-gr runs with process-mode internal
+expect=stderr:contains=OK: the start after request restart: bgp-gr runs with process-mode internal
+expect=stderr:contains=OK: the first start: peer claimed got the Forwarding State bit of 1 address families in codes 64 and 71
+expect=stderr:contains=OK: the first start: peer plain got the Forwarding State bit of 0 address families in codes 64 and 71
+expect=stderr:contains=OK: the start after request restart: peer claimed got the Forwarding State bit of 1 address families in codes 64 and 71
+expect=stderr:contains=OK: the start after request restart: peer plain got the Forwarding State bit of 0 address families in codes 64 and 71
+reject=stderr:pattern=panic recovered|fatal error
