@@ -579,6 +579,8 @@ none
 |------------|------|-----------------|
 | `guard-added-to-one-half-of-a-pair.md` | 2026-12-18 | `adjOutWrite.holdsReceived` compares within one received UPDATE only |
 | `lock-held-across-a-join.md` | 2026-12-30 | `aigp.dispatch` held while export filters run |
+| `lock-held-across-a-join.md` | 2026-12-30 | revoked source lease cuts a write to another client |
+| `definite-non-delivery-kept-as-unknown-outcome.md` | 2026-12-30 | `endedByWriter`: a selected route refused between the seal and the close of a session |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |

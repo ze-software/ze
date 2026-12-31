@@ -27,7 +27,7 @@ testpass
 $PORT2
 EOF_INIT
 
-tmpfs=sourceless.conf:refused=config-validator-unavailable:terminator=EOF_CONF
+tmpfs=sourceless.conf:refused=config-plugin-verify:terminator=EOF_CONF
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".

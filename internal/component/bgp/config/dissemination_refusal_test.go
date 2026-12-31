@@ -3,6 +3,7 @@
 package bgpconfig
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -48,7 +49,7 @@ func TestDisseminationRefusalNamesTheListAtFault(t *testing.T) {
 			fix: "set bus endpoint bgp-rib receive from /bgp/peer/edge1"},
 		{name: "endpoint allows no UPDATE",
 			endpoints: "endpoint bgp-rib { internal bgp-rib; receive { allow [ bgp:state bgp:refresh ]; } }",
-			problem:   destination, narrowed: ribBlock,
+			problem:   destination + "; " + strings.Replace(destination, "edge1", "edge2", 1), narrowed: ribBlock,
 			fix: "set bus endpoint bgp-rib receive allow bgp:update"},
 		{name: "source of an endpoint that sends nothing",
 			endpoints: "endpoint bgp-rib { internal bgp-rib; send { allow none; } }",
@@ -69,4 +70,28 @@ func TestDisseminationRefusalNamesTheListAtFault(t *testing.T) {
 			requireReplayFixLoads(t, cfg, err)
 		})
 	}
+}
+
+// TestDisseminationRefusalNamesEveryPeer asks what one validation answers when
+// two peers each keep a message from the selected-route owner.
+//
+// VALIDATES: both peers are named, each with the lines that mend its own list,
+// and the configuration loads once they are entered.
+// PREVENTS: one refused commit for each bad peer.
+// MUTATION: return refusals[0] whatever their number in
+// ValidateDisseminationBindings; edge2 is not named.
+func TestDisseminationRefusalNamesEveryPeer(t *testing.T) {
+	const toNone = "bus { send { message bgp:update { to none; } } }"
+	cfg := strings.Replace(replayStoreConfig("", replayExternalSession, toNone),
+		"peer edge2 {", "peer edge2 { "+toNone, 1)
+	_, err := config.LoadConfig(cfg, "", nil)
+	require.Error(t, err)
+	var refusal *opererr.Error
+	require.ErrorAs(t, err, &refusal)
+	for _, peer := range []string{"edge1", "edge2"} {
+		require.Contains(t, refusal.Problem(), `participant "`+peer+`" endpoint "bgp-rib" has incomplete destination grants`)
+		require.Contains(t, refusal.Fix(), "delete bgp peer "+peer+" bus send message bgp:update to none\n"+
+			"set bgp peer "+peer+" bus send message bgp:update to /bus/endpoint/bgp-rib")
+	}
+	requireReplayFixLoads(t, cfg, err)
 }

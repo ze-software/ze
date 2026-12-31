@@ -244,6 +244,14 @@ Response:
 }
 ```
 
+A command that fails answers `"status": "error"` with the reason in `error`.
+When it completed a part of its work, or warned about it, the same answer holds
+that part in `data` and the warnings in `warnings`. gRPC `CommandResponse` has
+the same fields. Read `status` first: `data` beside an error is not a complete
+answer.
+<!-- source: internal/component/api/engine.go -- APIEngine.Execute -->
+<!-- test: internal/component/api/engine_test.go -- TestEngineExecuteFailureKeepsItsAnswer -->
+
 ### Convenience routes
 
 Each convenience route maps to the generic Execute endpoint internally. A

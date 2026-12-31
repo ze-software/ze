@@ -154,6 +154,9 @@ func unauthorizedError(command string) string {
 // Returns ErrUnauthorized if the auth checker denies the request, or if the
 // command writes and the surface that admitted the caller serves reads only
 // (CallerIdentity.ReadOnly).
+// A command that fails keeps in its result the data and the warnings it gave
+// beside the error, and the action owed after delivery. A refused caller gets
+// the refusal alone.
 func (e *APIEngine) Execute(ctx context.Context, req *ExecuteRequest) (*ExecResult, error) {
 	input, readOnly, err := e.prepareCommand(req.Command, req.Params, req.Pipe)
 	if err != nil {
@@ -185,15 +188,25 @@ func (e *APIEngine) Execute(ctx context.Context, req *ExecuteRequest) (*ExecResu
 		).WithLocalAddr(req.Caller.LocalAddr).
 			WithNetworkInstance(req.Caller.NetworkInstance),
 	)
-	resp, err := e.executor(execCtx, req.Caller, input)
-	if err != nil {
-		return &ExecResult{
-			Status: StatusError,
-			Error:  err.Error(),
-		}, err
-	}
+	resp, failure := e.executor(execCtx, req.Caller, input)
 	if resp == nil {
+		if failure != nil {
+			return &ExecResult{Status: StatusError, Error: failure.Error()}, failure
+		}
 		return &ExecResult{Status: StatusDone}, nil
+	}
+	if errors.Is(failure, ErrUnauthorized) {
+		// A warning or a detail can describe what this caller may not read.
+		return &ExecResult{Status: StatusError, Error: failure.Error()}, failure
+	}
+	if failure != nil {
+		resp.Status = StatusError
+		resp.Error = failure.Error()
+		// A failed command wrote no rows, so its generator is not walked.
+		if _, generated := plugin.RecordRows(resp); generated {
+			resp.Data = nil
+		}
+		return resp, failure
 	}
 	// Both transports buffer their result. Finish a record walk before either
 	// snapshots Status/Error/Warnings: the final row can publish its outcome.
@@ -202,11 +215,11 @@ func (e *APIEngine) Execute(ctx context.Context, req *ExecuteRequest) (*ExecResu
 	if records, generated := plugin.RecordRows(resp); generated {
 		data, encodeErr := json.Marshal(records)
 		if encodeErr != nil {
-			failure := opererr.Wrap(encodeErr, "Cannot return the result of "+input,
+			unencodable := opererr.Wrap(encodeErr, "Cannot return the result of "+input,
 				"The command produced a record answer that cannot be encoded", "ze show errors")
-			refused := plugin.OperatorErrorResponse(failure)
+			refused := plugin.OperatorErrorResponse(unencodable)
 			refused.OnTransportComplete(resp.TakeTransportComplete())
-			return refused, failure
+			return refused, unencodable
 		}
 		resp.Data = plugin.RawJSON(data)
 	}

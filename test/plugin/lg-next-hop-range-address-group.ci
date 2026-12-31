@@ -41,7 +41,7 @@ action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001D0200000006800F0
 EOF_PEER
 
 # AC-11 negative config: duplicate canonical range 192.0.2.0/24 beside @ix must be refused.
-stdin=duplicate-range:refused=config-validator-unavailable:terminator=EOF_DUP
+stdin=duplicate-range:refused=config-plugin-verify:terminator=EOF_DUP
 policy {
 	address-group ix {
 		cidr [ 192.0.2.0/24 2001:db8:ff::/64 ];

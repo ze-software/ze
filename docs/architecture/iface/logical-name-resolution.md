@@ -442,6 +442,13 @@ another name. A `mac/match` name then resolves to `lan0`.
 Invalidation happens inside `onLinkEvent` itself, not over a subscriber
 channel, so it is never subject to the discard below.
 
+A resolve reads the device without the resolver's lock. If a link event or a
+selector change comes during that read, the resolve returns what it read and
+caches nothing, so the next resolve reads the device again.
+
+<!-- source: internal/component/iface/resolve.go -- resolveCaptured, publish -->
+<!-- test: internal/component/iface/resolve_test.go -- TestResolveDoesNotCacheAReadAnEventOvertook, TestOvertakenResolveKeepsTheNewerBinding -->
+
 A `created` or `up` event also wakes every `mac/match` name that does not
 currently know its device, and that set is how a freshly appeared device
 reaches a binding it was never bound to. It is deliberately a superset of the

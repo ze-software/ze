@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -551,9 +553,10 @@ func TestEditRefusesWithoutStore(t *testing.T) {
 func TestEditorExecutorAsksForTheDispatcherJSON(t *testing.T) {
 	var sent []string
 	original := execEditorCommand
-	execEditorCommand = func(_ sshclient.Credentials, command string) (string, error) {
+	execEditorCommand = func(_ sshclient.Credentials, command string, body io.Writer) (sshclient.Answer, error) {
 		sent = append(sent, command)
-		return `{"version":"1.2.3"}`, nil
+		_, err := io.WriteString(body, `{"version":"1.2.3"}`)
+		return sshclient.Answer{}, err
 	}
 	t.Cleanup(func() { execEditorCommand = original })
 
@@ -566,6 +569,42 @@ func TestEditorExecutorAsksForTheDispatcherJSON(t *testing.T) {
 	}
 	if len(sent) != 1 || sent[0] != "show version | raw" {
 		t.Errorf("editor executor sent %v, want [\"show version | raw\"]", sent)
+	}
+}
+
+// TestEditorExecutorCarriesTheWarnings asks what the editor's session is given
+// of a command that warns, when it answers and when it fails.
+//
+// VALIDATES: the warning text of the answer frame reaches CommandOutput.Warning,
+// which the session shows above the answer or the error, and stays out of Text.
+// PREVENTS: `ze config edit` showing an answer as clean when `ze <command>`
+// prints a warning about it.
+// MUTATION: leave Warning out of the CommandOutput; both cases go red.
+func TestEditorExecutorCarriesTheWarnings(t *testing.T) {
+	const warning = "warning: the store is read-only"
+	failure := errors.New("no such peer")
+	for name, want := range map[string]error{"answered": nil, "failed": failure} {
+		t.Run(name, func(t *testing.T) {
+			original := execEditorCommand
+			execEditorCommand = func(_ sshclient.Credentials, _ string, body io.Writer) (sshclient.Answer, error) {
+				if _, err := io.WriteString(body, "{\"ok\":\"yes\"}\n"); err != nil {
+					return sshclient.Answer{}, err
+				}
+				return sshclient.Answer{Warnings: warning}, want
+			}
+			t.Cleanup(func() { execEditorCommand = original })
+
+			output, err := sshCommandExecutor(sshclient.Credentials{})("show version")
+			if !errors.Is(err, want) {
+				t.Fatalf("editor executor error = %v, want %v", err, want)
+			}
+			if output.Warning != warning {
+				t.Errorf("warning = %q, want %q", output.Warning, warning)
+			}
+			if output.Text != `{"ok":"yes"}` {
+				t.Errorf("text = %q, want the answer alone", output.Text)
+			}
+		})
 	}
 }
 

@@ -189,14 +189,14 @@ without modifying `pluginimports.go` or `yangglue`:
 - `internal/component/ai` (always-on, zero `charm.land/fantasy` imports,
   mirroring `bfd/api` in [plugin/feature-gates.md](plugin/feature-gates.md)
   "What stays ungated on purpose") owns the nil-able `Runner` seam
-  (`RegisterRunner` / `RegisteredRunner()`), bounded `ChatHistory`
-  (`2..200` messages default `40`, `4096..524288` bytes default `65536`), the
+  (`RegisterRunner` / `RegisteredRunner()`), the most history a runner accepts
+  in one request (`200` messages, `524288` bytes), the
   command-only (`config false`) YANG module
   `internal/component/ai/yang/ze-ai-cmd.yang` (declaring `request ai prompt` with a
   `ze:rest-of-line` text leaf, and `request ai chat`, with zero `ai {}`
   router configuration root), and the always-on `ze-ai:request` and `ze-ai:chat`
   RPC stubs that report `ze_ai` absent on stripped builds.
-<!-- source: internal/component/ai/seam.go -- RegisterRunner, RegisteredRunner, ChatHistory, DefaultChatMaxMessages, DefaultChatMaxBytes, AbsentFeatureError, InteractiveRequiredError -->
+<!-- source: internal/component/ai/seam.go -- RegisterRunner, RegisteredRunner, MaxChatMaxMessages, MaxChatMaxBytes, AbsentFeatureError, InteractiveRequiredError -->
 <!-- source: internal/component/ai/register.go -- handleAIRequest -->
 <!-- source: internal/component/ai/yang/ze-ai-cmd.yang -- container ai, container prompt, leaf text, container chat -->
 - `internal/component/ai/runner` (gated by `ze_ai` in `feature-gates.txt`,

@@ -53,7 +53,7 @@ vpn {
 EOF_PEER_8X8
 
 # 2. Refused: peer traffic-selector 5x13 = 65 pairs
-stdin=peer_5x13:refused=config-validator-unavailable:terminator=EOF_PEER_5X13
+stdin=peer_5x13:refused=config-plugin-verify:terminator=EOF_PEER_5X13
 policy {
 	address-group loc5 {
 		cidr [ 10.10.1.0/24 10.10.2.0/24 10.10.3.0/24 10.10.4.0/24 10.10.5.0/24 ];
@@ -91,7 +91,7 @@ vpn {
 EOF_PEER_5X13
 
 # 3. Refused: peer traffic-selector 65 literal-only pairs
-stdin=peer_lit_65:refused=config-validator-unavailable:terminator=EOF_PEER_LIT_65
+stdin=peer_lit_65:refused=config-plugin-verify:terminator=EOF_PEER_LIT_65
 vpn {
 	ipsec {
 		unmatched bypass;
@@ -182,7 +182,7 @@ vpn {
 EOF_PEER_LIT_65
 
 # 4. Refused: incomplete same-family combination below capacity
-stdin=peer_incomplete:refused=config-validator-unavailable:terminator=EOF_PEER_INCOMPLETE
+stdin=peer_incomplete:refused=config-plugin-verify:terminator=EOF_PEER_INCOMPLETE
 policy {
 	address-group a { cidr [ 10.1.0.0/24 ]; }
 	address-group b { cidr [ 10.2.0.0/24 ]; }
@@ -306,7 +306,7 @@ vpn {
 EOF_SPD_16X16
 
 # 8. Refused: local SPD policy 257 pairs (16x16 IPv4 + 1x1 IPv6 = 257) refused before materializing
-stdin=spd_257:refused=config-validator-unavailable:terminator=EOF_SPD_257
+stdin=spd_257:refused=config-plugin-verify:terminator=EOF_SPD_257
 policy {
 	address-group loc257 {
 		cidr [ 10.100.1.0/24 10.100.2.0/24 10.100.3.0/24 10.100.4.0/24 10.100.5.0/24 10.100.6.0/24 10.100.7.0/24 10.100.8.0/24 10.100.9.0/24 10.100.10.0/24 10.100.11.0/24 10.100.12.0/24 10.100.13.0/24 10.100.14.0/24 10.100.15.0/24 10.100.16.0/24 2001:db8:100::/64 ];

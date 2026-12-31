@@ -8,10 +8,10 @@ l2tp {
     ncp { enable-ipv6cp false; }
 }
 EOF_LOW
-stdin=ipv6-default-low:refused=config-validator-unavailable:terminator=EOF_V6_DEFAULT
+stdin=ipv6-default-low:refused=config-plugin-verify:terminator=EOF_V6_DEFAULT
 l2tp { mru 1279; }
 EOF_V6_DEFAULT
-stdin=ipv6-explicit-low:refused=config-validator-unavailable:terminator=EOF_V6_EXPLICIT
+stdin=ipv6-explicit-low:refused=config-plugin-verify:terminator=EOF_V6_EXPLICIT
 l2tp {
     mru 1279;
     ncp { enable-ipv6cp true; }

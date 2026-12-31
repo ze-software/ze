@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"io"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
@@ -28,9 +29,10 @@ func TestEditorExecutorSendsTheDeclaredOperations(t *testing.T) {
 
 	var sent []string
 	original := execEditorCommand
-	execEditorCommand = func(_ sshclient.Credentials, line string) (string, error) {
+	execEditorCommand = func(_ sshclient.Credentials, line string, body io.Writer) (sshclient.Answer, error) {
 		sent = append(sent, line)
-		return `{"ok":"yes"}`, nil
+		_, err := io.WriteString(body, `{"ok":"yes"}`)
+		return sshclient.Answer{}, err
 	}
 	t.Cleanup(func() { execEditorCommand = original })
 

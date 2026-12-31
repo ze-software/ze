@@ -25,7 +25,7 @@ option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT2
 
 # Negative: conflicting host-sets mapping 192.0.2.0/24 must be refused naming both entries.
-stdin=conflict:refused=config-validator-unavailable:terminator=EOF_CONFLICT
+stdin=conflict:refused=config-plugin-verify:terminator=EOF_CONFLICT
 policy {
 	address-group eu {
 		cidr [ 192.0.2.0/24 2001:db8:e::/48 ];

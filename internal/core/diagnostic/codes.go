@@ -132,7 +132,7 @@ var builtinCodes = append([]CodeMeta{
 	{
 		Code:        CodeConfigPluginVerify,
 		Title:       "Plugin config verification failure",
-		Description: "An in-process plugin config verifier rejected the configuration.",
+		Description: "A configuration check that a plugin or a component of ze registered refused the configuration. The message names the setting to correct.",
 	},
 	{
 		Code:        CodeConfigMCPInvalid,

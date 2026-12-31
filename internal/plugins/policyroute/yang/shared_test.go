@@ -53,6 +53,15 @@ func TestTransportMatch(t *testing.T) {
 	}, []string{"syn", "syn/syn,rst", "none/syn,rst"}, []string{"syn/bogus", "none", "syn/"})
 }
 
+// VALIDATES: the schema takes for a next hop what the plugin takes: an IPv4
+// address, and no IPv6 address, name or prefix.
+// PREVENTS: an editor that accepts or suggests an IPv6 next hop the commit refuses.
+// MUTATION: type the leaf zt:ip-address; the IPv6 address is accepted.
+func TestNextHopTakesIPv4Only(t *testing.T) {
+	checkSetValues(t, []string{"set policy route wan rule steer then next-hop "},
+		[]string{"192.0.2.1"}, []string{"2001:db8::1", "gateway", "192.0.2.0/24"})
+}
+
 // VALIDATES: the fixed MSS clamp has the same name and bounds in both kinds of rule.
 // PREVENTS: the nested firewall grouping losing the modifier or allowing a zero MSS.
 func TestTCPMSS(t *testing.T) {

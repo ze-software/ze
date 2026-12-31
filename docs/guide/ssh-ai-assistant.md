@@ -410,7 +410,6 @@ bounded snapshot of prior turns on each prompt.
     cursor.
 <!-- source: internal/component/cli/model_ai_chat.go -- aiChatHistory, appendTurn, aiChatEvictionNotice, aiChatView.key, handleConfirmKey, closeAIChatView -->
 <!-- source: internal/component/cli/register_view_ai.go -- ViewKeyAIChat, DefaultAIChatMaxMessages, MinAIChatMaxMessages, MaxAIChatMaxMessages, DefaultAIChatMaxBytes, MinAIChatMaxBytes, MaxAIChatMaxBytes -->
-<!-- source: internal/component/ai/seam.go -- ChatHistory, DefaultChatMaxMessages, MinChatMaxMessages, MaxChatMaxMessages, DefaultChatMaxBytes, MinChatMaxBytes, MaxChatMaxBytes -->
 <!-- source: internal/component/cli/model.go -- Model.Close -->
 
 ## RBAC Kill Switch and Audit Attribution

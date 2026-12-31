@@ -799,6 +799,7 @@ Ze completes `draft-ietf-idr-linklocal-capability` across three connected areas:
 | `gate-verdict-depends-on-the-machine.md` | 2026-10-30 | `TestRefreshPeerLinkScopesSkipsAnUnchangedTable` compares against the host's live neighbor table |
 | `rfc-extension-not-implemented.md` | 2026-12-22 | BGP `sharesNextHopSubnet`: no link-local next hop over an IPv4, `fe80::` or loopback session (RFC2545-3-3, RFC2545-3-6) |
 | `discarded-error-becomes-destructive.md` | 2026-12-22 | a failed read of the address table is published to live BGP peers as "no connected subnet" |
+| `test-asserts-superseded-behaviour.md` | 2026-12-30 | the hand-run FRR joint-subnet check expects the global next hop alone |
 
 ## Key Design Decisions
 

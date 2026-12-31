@@ -38,7 +38,7 @@ const (
 // CodedError pairs a diagnostic code with an underlying validation error so
 // scoped tree validators retain their specific diagnostic code (such as
 // config-lg-invalid or config-gnmi-invalid) across ValidateCustomSections and
-// cmd_validate.go without collapsing into config-validator-unavailable.
+// cmd_validate.go, where a refusal with no code gets config-plugin-verify.
 type CodedError struct {
 	Code string
 	Err  error

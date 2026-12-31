@@ -299,7 +299,7 @@ func parsePolicyAction(m map[string]any) (PolicyAction, error) {
 			return PolicyAction{}, fmt.Errorf("next-hop: invalid address %q: %w", v, err)
 		}
 		if !addr.Is4() {
-			return PolicyAction{}, fmt.Errorf("next-hop: IPv6 not yet supported (%s)", v)
+			return PolicyAction{}, fmt.Errorf("next-hop: %s is an IPv6 address, and policy routing steers packets to IPv4 next hops only; write the IPv4 address of the gateway", v)
 		}
 		action.Type = ActionNextHop
 		action.NextHop = addr

@@ -35,7 +35,7 @@ environment {
 }
 EOF_GOOD
 
-stdin=undeclared:refused=config-validator-unavailable:terminator=EOF_UNDECLARED
+stdin=undeclared:refused=config-plugin-verify:terminator=EOF_UNDECLARED
 l2tp {
     enabled true;
     remote lns-a { address 203.0.113.10; }
@@ -68,7 +68,7 @@ environment {
 }
 EOF_LONG
 
-stdin=duplicate:refused=config-validator-unavailable:terminator=EOF_DUPLICATE
+stdin=duplicate:refused=config-plugin-verify:terminator=EOF_DUPLICATE
 l2tp {
     enabled true;
     remote lns-a { address 203.0.113.10; }

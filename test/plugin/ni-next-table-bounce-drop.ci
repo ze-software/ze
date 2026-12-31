@@ -36,7 +36,7 @@ option=env:var=XDG_DATA_HOME:value=.
 option=env:var=ze.ssh.password:value=testpass
 
 # AC-2: Direct self-loop refused.
-tmpfs=self-loop.conf:refused=config-validator-unavailable:terminator=EOF_SELF_LOOP
+tmpfs=self-loop.conf:refused=config-plugin-verify:terminator=EOF_SELF_LOOP
 interface {
 	backend kernel;
 	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
@@ -53,7 +53,7 @@ network {
 EOF_SELF_LOOP
 
 # AC-2: Exact-same-prefix two-instance cycle refused.
-tmpfs=exact-cycle.conf:refused=config-validator-unavailable:terminator=EOF_EXACT_CYCLE
+tmpfs=exact-cycle.conf:refused=config-plugin-verify:terminator=EOF_EXACT_CYCLE
 interface {
 	backend kernel;
 	ethernet eth0 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }

@@ -52,7 +52,7 @@ ddos {
 EOF_M9_HOST_BITS
 
 # M9: ddos detect policy rule -- collision between @a and @b (AC-4)
-stdin=m9_collision:refused=config-validator-unavailable:terminator=EOF_M9_COLLISION
+stdin=m9_collision:refused=config-plugin-verify:terminator=EOF_M9_COLLISION
 policy {
 	address-group a {
 		cidr [ 203.0.113.0/24 ];
@@ -100,7 +100,7 @@ service {
 EOF_M10_HOST_BITS
 
 # M10: service geodns source -- collision between @a and @b
-stdin=m10_collision:refused=config-validator-unavailable:terminator=EOF_M10_COLLISION
+stdin=m10_collision:refused=config-plugin-verify:terminator=EOF_M10_COLLISION
 policy {
 	address-group a {
 		cidr [ 192.0.2.0/24 ];

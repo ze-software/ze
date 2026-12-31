@@ -57,7 +57,7 @@ action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001D0200000006800F0
 EOF_PEER_EXACT
 
 # AC-3 negative configs: unmeetable bounds on unused prefix-lists must be refused.
-stdin=bad-le-below-v6:refused=config-validator-unavailable:terminator=EOF_BAD_LE_V6
+stdin=bad-le-below-v6:refused=config-plugin-verify:terminator=EOF_BAD_LE_V6
 policy {
 	address-group customers {
 		cidr [ 203.0.113.0/24 2001:db8:c::/48 ];
@@ -71,7 +71,7 @@ policy {
 }
 EOF_BAD_LE_V6
 
-stdin=bad-ge-above-v4:refused=config-validator-unavailable:terminator=EOF_BAD_GE_V4
+stdin=bad-ge-above-v4:refused=config-plugin-verify:terminator=EOF_BAD_GE_V4
 policy {
 	address-group customers {
 		cidr [ 203.0.113.0/24 2001:db8:c::/48 ];
@@ -85,7 +85,7 @@ policy {
 }
 EOF_BAD_GE_V4
 
-stdin=bad-invert-le:refused=config-validator-unavailable:terminator=EOF_BAD_INVERT
+stdin=bad-invert-le:refused=config-plugin-verify:terminator=EOF_BAD_INVERT
 policy {
 	address-group inv {
 		cidr [ 192.0.2.1/32 ];

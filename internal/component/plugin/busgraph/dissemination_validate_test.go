@@ -70,7 +70,8 @@ func TestDisseminationValidationCompletesConfiguredInstance(t *testing.T) {
 			require.ErrorContains(t, err, "table")
 			require.ErrorContains(t, err, "bus { endpoint table {")
 			if defect == "source state only" {
-				require.ErrorContains(t, err, "source")
+				require.ErrorContains(t, err, `participant "source"`)
+				require.ErrorContains(t, err, `participant "destination"`)
 				require.ErrorContains(t, err, "receive { allow [ "+disseminationMsg("update")+" "+disseminationMsg("state")+" ]; }")
 				return
 			}

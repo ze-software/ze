@@ -312,6 +312,51 @@ func TestEngineExecuteError(t *testing.T) {
 	assert.Equal(t, "connection refused", result.Error)
 }
 
+// TestEngineExecuteFailureKeepsItsAnswer asks what a REST or gRPC client is
+// given of a command that answers and also fails.
+//
+// VALIDATES: the result holds the error, the data and the warnings of the
+// command, and the action the transport owes after delivery still runs.
+// PREVENTS: a partly completed command read as one that did nothing.
+// MUTATION: build a new ExecResult from the error alone; every check after the
+// error goes red.
+func TestEngineExecuteFailureKeepsItsAnswer(t *testing.T) {
+	failed := errors.New("one of two peers refused the route")
+	delivered := false
+	exec := func(_ context.Context, _ CallerIdentity, _ string) (*plugin.Response, error) {
+		resp := &plugin.Response{Status: StatusDone, Data: plugin.Map{"announced": 1}, Warnings: []string{"warning: peer edge2 is down"}}
+		resp.OnTransportComplete(func() { delivered = true })
+		return resp, failed
+	}
+	eng := NewAPIEngine(exec, fakeCommands(), allowAllAuth(), nil)
+
+	result, err := eng.Execute(t.Context(), &ExecuteRequest{Caller: CallerIdentity{Username: "admin"}, Command: "bgp summary"})
+	require.ErrorIs(t, err, failed)
+	assert.Equal(t, StatusError, result.Status)
+	assert.Equal(t, failed.Error(), result.Error)
+	assert.Equal(t, []string{"warning: peer edge2 is down"}, result.Warnings)
+	data, mErr := json.Marshal(result.Data)
+	require.NoError(t, mErr)
+	assert.JSONEq(t, `{"announced":1}`, string(data))
+	result.TransportComplete()
+	assert.True(t, delivered, "the action owed after delivery is lost")
+}
+
+// VALIDATES: a caller the executor refuses is given the refusal alone.
+// PREVENTS: a warning or a detail that describes what the caller may not read.
+// MUTATION: drop the ErrUnauthorized case in Execute; the data comes back.
+func TestEngineExecuteRefusedCallerGetsTheRefusalAlone(t *testing.T) {
+	exec := func(_ context.Context, _ CallerIdentity, _ string) (*plugin.Response, error) {
+		return &plugin.Response{Status: StatusError, Data: plugin.Map{"secret": true}, Warnings: []string{"warning: secret"}}, ErrUnauthorized
+	}
+	eng := NewAPIEngine(exec, fakeCommands(), allowAllAuth(), nil)
+
+	result, err := eng.Execute(t.Context(), &ExecuteRequest{Caller: CallerIdentity{Username: "admin"}, Command: "bgp summary"})
+	require.ErrorIs(t, err, ErrUnauthorized)
+	assert.Nil(t, result.Data)
+	assert.Empty(t, result.Warnings)
+}
+
 // VALIDATES: an operational error Response (Status=error, typed Data, no Error
 // message, nil Go error -- e.g. as112 health {healthy:false}) reaches the API
 // engine with its diagnostic Data intact, rather than being collapsed to a

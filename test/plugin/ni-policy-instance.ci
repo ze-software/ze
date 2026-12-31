@@ -39,7 +39,7 @@ testpass
 $PORT2
 EOF_INIT
 
-tmpfs=vpp-refused.conf:refused=config-validator-unavailable:terminator=EOF_VPP_REFUSED
+tmpfs=vpp-refused.conf:refused=config-plugin-verify:terminator=EOF_VPP_REFUSED
 vpp {
 	enabled true;
 }

@@ -260,7 +260,8 @@ configuration load. Validation and commit find the `to`, `from` or `allow` list
 at fault, name the missing messages and the block that holds the list, and print
 the editor lines that mend it. When no such list is at fault
 (a tag filter, for example), or when a running endpoint declares its role at
-Stage 1, the fix names the endpoint's own allow lists. A `to` list for all
+Stage 1, the fix names the endpoint's own allow lists. One refusal names every
+such peer, and gives each fix line once. A `to` list for all
 messages that omits `bgp-rib` is not refused: that peer does not use the
 endpoint at all.
 <!-- source: internal/component/bgp/config/dissemination.go -- withListFixes -->
@@ -865,6 +866,11 @@ ordinary built payloads remain typed and unchanged. This keeps late command
 outcomes with their data without decoding the document into a second model.
 The transport still completes the response only after delivery. An answer that
 cannot be encoded becomes a refusal carrying that same delivery action.
+
+A command can fail and still give data or warnings. The response then holds all
+three: `status` is `error`, `error` is the failure, and `data` and `warnings`
+are what the command gave beside it. A caller who may not run the command gets
+the refusal alone.
 <!-- source: internal/component/api/engine.go -- APIEngine.Execute -->
 <!-- source: internal/component/api/rest/server.go -- writeExecResult -->
 <!-- source: internal/component/api/grpc/server.go -- zeServiceImpl.Execute -->

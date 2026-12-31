@@ -115,7 +115,7 @@ bgp {
 }
 EOF_APPLIED
 
-tmpfs=rejected.conf:refused=config-validator-unavailable:terminator=EOF_REJECTED
+tmpfs=rejected.conf:refused=config-plugin-verify:terminator=EOF_REJECTED
 environment {
 	ssh {
 		enabled true;

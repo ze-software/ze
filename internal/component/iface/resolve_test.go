@@ -278,6 +278,90 @@ func TestCacheInvalidatedOnDelete(t *testing.T) {
 	}
 }
 
+// duringReadBackend runs during, once, after it has read the device and before
+// it answers, which is where a link event can overtake a resolve.
+type duringReadBackend struct {
+	*resolveStubBackend
+	during func()
+}
+
+func (b *duringReadBackend) GetLink(name string) (*InterfaceInfo, error) {
+	info, err := b.resolveStubBackend.GetLink(name)
+	if during := b.during; during != nil {
+		b.during = nil
+		during()
+	}
+	return info, err
+}
+
+// TestResolveDoesNotCacheAReadAnEventOvertook asks what the next resolve
+// answers when the device is replaced while the first one reads it.
+//
+// VALIDATES: a link event, or a selector change, that comes between the device
+// read and the cache store leaves nothing cached, so the next resolve reads the
+// new device.
+// PREVENTS: the index of a removed device answered until its next link event.
+// MUTATION: cache the entry in publish whatever r.changes says; both cases go red.
+func TestResolveDoesNotCacheAReadAnEventOvertook(t *testing.T) {
+	for name, overtake := range map[string]func(*resolver, *resolveStubBackend){
+		"link event": func(r *resolver, stub *resolveStubBackend) {
+			stub.ifaces["eth0"] = &InterfaceInfo{Name: "eth0", OsName: "eth0", Index: 9}
+			r.onLinkEvent("eth0", LinkDown, 4)
+			r.onLinkEvent("eth0", LinkAppeared, 9)
+		},
+		"selector change": func(r *resolver, stub *resolveStubBackend) {
+			stub.ifaces["eth1"] = &InterfaceInfo{Name: "eth1", OsName: "eth1", Index: 9}
+			r.setMapping(map[string]string{"eth0": "eth1"}, nil, nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stub := &resolveStubBackend{ifaces: map[string]*InterfaceInfo{
+				"eth0": {Name: "eth0", OsName: "eth0", Index: 4},
+			}}
+			backend := &duringReadBackend{resolveStubBackend: stub}
+			withResolveBackend(t, backend)
+			r := freshResolver()
+			backend.during = func() { overtake(r, stub) }
+
+			_, err := r.resolve("eth0")
+			require.NoError(t, err)
+			after, err := r.resolve("eth0")
+			require.NoError(t, err)
+			require.Equal(t, 9, after.ifindex, "the overtaken read must not be cached")
+		})
+	}
+}
+
+// TestOvertakenResolveKeepsTheNewerBinding asks what an event of the new device
+// invalidates when a slow resolve finishes after a later one.
+//
+// VALIDATES: the slow resolve replaces neither the newer cached binding nor the
+// device recorded for it, so the down event of that device still drops it.
+// PREVENTS: a mac/match name recorded on its old device, whose binding to the
+// new one then survives the removal of the new one.
+// MUTATION: drop the newer check in publish; the last resolve answers index 9.
+func TestOvertakenResolveKeepsTheNewerBinding(t *testing.T) {
+	const mac = "02:00:00:00:00:01"
+	stub := macStub(&InterfaceInfo{Name: "eth1", OsName: "eth1", Index: 9, MAC: mac})
+	withResolveBackend(t, stub)
+	r := freshResolver()
+	r.setMapping(nil, map[string]string{"wan": mac}, nil)
+
+	// The slow resolve read eth0, index 4, before eth1 took its place.
+	before := r.changes
+	slow := cachedBinding{binding: Binding{ifindex: 4, logical: "wan", OsName: "eth0"}}
+	r.onLinkEvent("eth1", LinkAppeared, 9)
+	newer, err := r.resolve("wan")
+	require.NoError(t, err)
+	require.Equal(t, 9, newer.ifindex)
+	r.publish("wan", slow, before)
+
+	delete(stub.ifaces, "eth1")
+	r.onLinkEvent("eth1", LinkDown, 9)
+	_, err = r.resolve("wan")
+	require.ErrorIs(t, err, ErrInterfaceNotFound)
+}
+
 // TestSubscribeNoLeak verifies cancel releases the subscription with no leaked
 // goroutine (fan-out is synchronous; only a channel + map entry are held), and
 // is safe to call twice (AC-7).

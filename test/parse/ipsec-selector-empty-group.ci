@@ -50,7 +50,7 @@ vpn {
 EOF_SOLE_EMPTY
 
 # 2. Refused: literal none leaving zero total pairs
-stdin=literal_none:refused=config-validator-unavailable:terminator=EOF_LITERAL_NONE
+stdin=literal_none:refused=config-plugin-verify:terminator=EOF_LITERAL_NONE
 vpn {
 	ipsec {
 		unmatched bypass;
@@ -80,7 +80,7 @@ vpn {
 EOF_LITERAL_NONE
 
 # 3. Refused: @quarantine (cidr [ none ]) leaving zero total pairs
-stdin=quarantine_only:refused=config-validator-unavailable:terminator=EOF_QUARANTINE_ONLY
+stdin=quarantine_only:refused=config-plugin-verify:terminator=EOF_QUARANTINE_ONLY
 policy {
 	address-group quarantine {
 		cidr [ none ];
@@ -154,7 +154,7 @@ vpn {
 EOF_QUARANTINE_USABLE
 
 # 5. Refused: transport-mode peer with remote group holding 2 hosts
-stdin=transport_two_hosts:refused=config-validator-unavailable:terminator=EOF_TRANSPORT_TWO
+stdin=transport_two_hosts:refused=config-plugin-verify:terminator=EOF_TRANSPORT_TWO
 policy {
 	address-group two-hosts {
 		cidr [ 10.0.0.2/32 10.0.0.3/32 ];
@@ -224,7 +224,7 @@ vpn {
 EOF_TRANSPORT_ONE
 
 # 7. Refused: transport-mode peer with remote group holding a subnet wider than a host
-stdin=transport_wide:refused=config-validator-unavailable:terminator=EOF_TRANSPORT_WIDE
+stdin=transport_wide:refused=config-plugin-verify:terminator=EOF_TRANSPORT_WIDE
 policy {
 	address-group wide-subnet {
 		cidr [ 10.1.0.0/24 ];
@@ -259,7 +259,7 @@ vpn {
 EOF_TRANSPORT_WIDE
 
 # 8. Refused: IPv6 empty complement (cidr [ ::/0 ]; invert yes;) paired with IPv4 prefix -> family mismatch
-stdin=v6_empty_complement_v4:refused=config-validator-unavailable:terminator=EOF_V6_EMPTY_V4
+stdin=v6_empty_complement_v4:refused=config-plugin-verify:terminator=EOF_V6_EMPTY_V4
 policy {
 	address-group empty-v6 {
 		cidr [ ::/0 ];
@@ -295,7 +295,7 @@ vpn {
 EOF_V6_EMPTY_V4
 
 # 9. Refused: family-compatible IPv4 empty complement alone leaves zero total pairs
-stdin=v4_empty_complement_only:refused=config-validator-unavailable:terminator=EOF_V4_EMPTY_ONLY
+stdin=v4_empty_complement_only:refused=config-plugin-verify:terminator=EOF_V4_EMPTY_ONLY
 policy {
 	address-group empty-v4 {
 		cidr [ 0.0.0.0/0 ];

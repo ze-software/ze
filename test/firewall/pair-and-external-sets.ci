@@ -35,7 +35,7 @@ option=env:var=XDG_DATA_HOME:value=.
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.log.firewall:value=info
 
-stdin=ext-addr-invert:refused=config-validator-unavailable:terminator=EOF_EXT_ADDR_INV
+stdin=ext-addr-invert:refused=config-plugin-verify:terminator=EOF_EXT_ADDR_INV
 policy {
 	address-group bad-ext-inv {
 		invert yes;

@@ -162,9 +162,24 @@ func TestChatHistoryBoundAndEviction(t *testing.T) {
 		assert.True(t, h.appendTurn(huge, "ack"))
 		msgs = h.messages()
 		require.Len(t, msgs, 2)
-		assert.Equal(t, huge, msgs[0].Content)
-		assert.Equal(t, "ack", msgs[1].Content)
+		assert.Equal(t, AIMessage{Role: AIMessageRoleUser, Content: huge}, msgs[0])
+		assert.Equal(t, AIMessage{Role: AIMessageRoleAssistant, Content: "ack"}, msgs[1])
 		assert.Equal(t, len(huge)+3, h.bytes())
+	})
+
+	t.Run("byte cap is inclusive", func(t *testing.T) {
+		h, err := newAIChatHistory(DefaultAIChatMaxMessages, MinAIChatMaxBytes)
+		require.NoError(t, err)
+
+		half := strings.Repeat("x", MinAIChatMaxBytes/2)
+		assert.False(t, h.appendTurn(half, half[1:]))
+		assert.False(t, h.appendTurn("y", ""), "a history of exactly the cap keeps every turn")
+		assert.Equal(t, MinAIChatMaxBytes, h.bytes())
+		assert.Equal(t, 4, h.len())
+
+		assert.True(t, h.appendTurn("z", ""), "one byte over the cap evicts the oldest turn")
+		assert.Equal(t, 2, h.bytes())
+		assert.Equal(t, 4, h.len())
 	})
 
 	t.Run("messages returns a detached copy", func(t *testing.T) {

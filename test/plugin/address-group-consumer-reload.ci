@@ -172,7 +172,7 @@ service {
 EOF_STAGE2
 
 # Stage 3: invalid group-only edit colliding @standby with @eu on 192.0.2.0/24 (different host-set).
-tmpfs=stage3-conflict.conf:refused=config-validator-unavailable:terminator=EOF_STAGE3
+tmpfs=stage3-conflict.conf:refused=config-plugin-verify:terminator=EOF_STAGE3
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".

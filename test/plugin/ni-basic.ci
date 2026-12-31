@@ -108,7 +108,7 @@ network {
 EOF_REFUSED_AS_NOTATION
 
 # AC-20: non-unicast family `l2vpn/evpn` inside `network instance red bgp` is refused.
-tmpfs=refused-evpn.conf:refused=config-validator-unavailable:terminator=EOF_REFUSED_EVPN
+tmpfs=refused-evpn.conf:refused=config-plugin-verify:terminator=EOF_REFUSED_EVPN
 interface {
 	backend kernel;
 	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
@@ -137,7 +137,7 @@ network {
 EOF_REFUSED_EVPN
 
 # AC-20: named instance `bgp` block without `router-id` is refused.
-tmpfs=refused-missing-rid.conf:refused=config-validator-unavailable:terminator=EOF_REFUSED_RID
+tmpfs=refused-missing-rid.conf:refused=config-plugin-verify:terminator=EOF_REFUSED_RID
 interface {
 	backend kernel;
 	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }

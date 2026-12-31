@@ -3,7 +3,9 @@
 package busgraph
 
 import (
+	"errors"
 	"slices"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -32,6 +34,42 @@ func (e *DisseminationGrantError) Error() string { return e.Refusal.Error() }
 // Unwrap answers the refusal, so errors.As reaches the operator error.
 func (e *DisseminationGrantError) Unwrap() error { return e.Refusal }
 
+// DisseminationRefusals holds the refusals of a validation that refuses more
+// than one participant, in configuration order. A caller that rewrites one
+// refusal rewrites each and puts them in a new value. Immutable and safe for
+// concurrent use.
+type DisseminationRefusals struct {
+	Refusals []error
+}
+
+// Error answers the text of the one operator error that names every refusal.
+func (r *DisseminationRefusals) Error() string { return r.Unwrap().Error() }
+
+// Unwrap answers one operator error with every problem, and each different
+// reason and fix line once. Participants that one bus line keeps back share it.
+func (r *DisseminationRefusals) Unwrap() error {
+	var problems, whys, fixes []string
+	add := func(lines []string, line string) []string {
+		if slices.Contains(lines, line) {
+			return lines
+		}
+		return append(lines, line)
+	}
+	for _, refusal := range r.Refusals {
+		operator, ok := errors.AsType[*opererr.Error](refusal)
+		if !ok {
+			problems = add(problems, refusal.Error())
+			continue
+		}
+		problems = add(problems, operator.Problem())
+		whys = add(whys, operator.Why())
+		for line := range strings.SplitSeq(operator.Fix(), "\n") {
+			fixes = add(fixes, line)
+		}
+	}
+	return opererr.New(textbuf.Join(problems, "; "), textbuf.Join(whys, "; "), textbuf.Join(fixes, "\n"))
+}
+
 // grantRefusal returns refusal with the messages of required that pd does not
 // send process.
 func (g *DeliveryGraph) grantRefusal(pd *peerDelivery, process string, required []string, refusal *opererr.Error) *DisseminationGrantError {
@@ -52,9 +90,11 @@ func (g *DeliveryGraph) grantRefusal(pd *peerDelivery, process string, required 
 // ValidateDisseminationBindings refuses partial transit configurations against
 // the compiled bus filters. Source and destination grants MUST belong to one
 // configured endpoint. A participant that does not send an endpoint all it needs
-// is refused with a *DisseminationGrantError. The graph and declarations MUST
-// remain immutable during this call.
+// is refused with a *DisseminationGrantError. Two or more refusals are answered
+// together, as *DisseminationRefusals, so one validation names every participant
+// to correct. The graph and declarations MUST remain immutable during this call.
 func (g *DeliveryGraph) ValidateDisseminationBindings(processes []DisseminationProcess) error {
+	var refusals []error
 	for _, process := range processes {
 		if err := registry.CheckDisseminationDeclarations(process.Name, process.Declarations); err != nil {
 			return err
@@ -67,8 +107,9 @@ func (g *DeliveryGraph) ValidateDisseminationBindings(processes []DisseminationP
 				continue
 			}
 			ordinary := !slices.Contains(process.Claims, declaration.Role)
-			if err := g.validateDisseminationProcess(process.Name, ordinary, process.ClaimSessionScope, &declaration); err != nil {
-				return err
+			refusals = append(refusals, g.validateDisseminationProcess(process.Name, ordinary, process.ClaimSessionScope, &declaration)...)
+			if len(refusals) > 0 {
+				continue // An owner is resolved over complete grants only.
 			}
 			for _, pk := range g.order {
 				if _, err := g.ResolveDisseminationOwnerInInstance(pk.instance, pk.addr, declaration.Role, processes); err != nil {
@@ -77,10 +118,19 @@ func (g *DeliveryGraph) ValidateDisseminationBindings(processes []DisseminationP
 			}
 		}
 	}
-	return nil
+	switch len(refusals) {
+	case 0:
+		return nil
+	case 1:
+		return refusals[0]
+	}
+	return &DisseminationRefusals{Refusals: refusals}
 }
 
-func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bool, scope []rpc.FilterSessionFact, declaration *rpc.DisseminationDecl) error {
+// validateDisseminationProcess answers one refusal for each participant whose grants to
+// process are incomplete for declaration, in configuration order.
+func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bool, scope []rpc.FilterSessionFact, declaration *rpc.DisseminationDecl) []error {
+	var refusals []error
 	for _, pk := range g.order {
 		if !g.peerMatchesSessionFactsKey(pk, scope) {
 			continue
@@ -109,10 +159,11 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 				var problem textbuf.Buffer
 				problem.Str("participant ").Quoted(name).Str(" endpoint ").Quoted(process).
 					Str(" has incomplete destination grants for dissemination role ").Quoted(declaration.Role)
-				return g.grantRefusal(pd, process, declaration.DestinationReceive, opererr.New(
+				refusals = append(refusals, g.grantRefusal(pd, process, declaration.DestinationReceive, opererr.New(
 					problem.String(),
 					"the compiled bus filter narrows destination messages required by this dissemination role",
-					fix))
+					fix)))
+				continue
 			}
 			if !g.disseminationSourceInInstance(pk.instance, process, declaration) {
 				if ordinary && g.PeerRIBToDisabledAddrInInstance(pk.instance, pk.addr) {
@@ -122,10 +173,10 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 				var problem textbuf.Buffer
 				problem.Str("participant ").Quoted(name).Str(" destination endpoint ").Quoted(process).
 					Str(" has no complete source on this same instance for dissemination role ").Quoted(declaration.Role)
-				return opererr.New(
+				refusals = append(refusals, opererr.New(
 					problem.String(),
 					"dissemination requires at least one source feeding all declared source messages to the same endpoint",
-					sourceFix)
+					sourceFix))
 			}
 			continue
 		}
@@ -140,10 +191,10 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 			var problem textbuf.Buffer
 			problem.Str("participant ").Quoted(name).Str(" endpoint ").Quoted(process).
 				Str(" has incomplete source grants for dissemination role ").Quoted(declaration.Role)
-			return g.grantRefusal(pd, process, declaration.SourceReceive, opererr.New(
+			refusals = append(refusals, g.grantRefusal(pd, process, declaration.SourceReceive, opererr.New(
 				problem.String(),
 				"the compiled bus filter narrows source messages required by this dissemination role",
-				fix))
+				fix)))
 		}
 	}
 	for _, pk := range g.sourceOnlyOrder {
@@ -172,13 +223,13 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bo
 			var problem textbuf.Buffer
 			problem.Str("participant ").Quoted(name).Str(" endpoint ").Quoted(process).
 				Str(" has incomplete source grants for dissemination role ").Quoted(declaration.Role)
-			return g.grantRefusal(pd, process, declaration.SourceReceive, opererr.New(
+			refusals = append(refusals, g.grantRefusal(pd, process, declaration.SourceReceive, opererr.New(
 				problem.String(),
 				"the compiled bus filter narrows source messages required by this dissemination role",
-				fix))
+				fix)))
 		}
 	}
-	return nil
+	return refusals
 }
 
 // peerOptedOutOfProcessKey reports whether pk intentionally sends zero events

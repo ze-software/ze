@@ -45,8 +45,12 @@ type cachedBinding struct {
 }
 
 type resolver struct {
-	mu        sync.Mutex
-	cache     map[string]cachedBinding
+	mu    sync.Mutex
+	cache map[string]cachedBinding
+	// changes counts the link events and selector changes that can make a
+	// binding stale. resolveCaptured reads the device outside mu and compares
+	// the count before it caches, so an event in between is never lost.
+	changes   uint64
 	subs      map[string]map[int]chan LinkEvent
 	nextSubID int
 	osNames   map[string]string   // logical -> os (only entries that override)
@@ -210,6 +214,7 @@ func (r *resolver) resolveCaptured(name string) (Backend, string, Binding, uint6
 		}
 		delete(r.cache, name)
 	}
+	changes := r.changes
 	r.mu.Unlock()
 
 	// A Binding holds no address, so the link read answers it: an address
@@ -229,17 +234,35 @@ func (r *resolver) resolveCaptured(name string) (Backend, string, Binding, uint6
 		backendsMu.Unlock()
 		return nil, "", Binding{}, 0, fmt.Errorf("iface: backend %q changed while resolving %q; retry after interface reload completes", backendName, name)
 	}
+	r.publish(name, cachedBinding{binding: b, generation: generation}, changes)
+	backendsMu.Unlock()
+	return backend, backendName, b, generation, nil
+}
+
+// publish caches entry for name and records the device it is bound to. changes
+// is r.changes from before the device was read. When it moved, a link event or
+// a selector change came during the read and entry can be older than it, so
+// entry is not cached and the next Resolve reads the device again. The device
+// is still recorded, so its down event reaches name, unless a later read
+// already cached a newer binding.
+func (r *resolver) publish(name string, entry cachedBinding, changes uint64) {
 	r.mu.Lock()
-	if b.OsName != "" {
+	defer r.mu.Unlock()
+	current := r.changes == changes
+	if !current {
+		if _, newer := r.cache[name]; newer {
+			return
+		}
+	}
+	if entry.binding.OsName != "" {
 		if r.boundOS == nil {
 			r.boundOS = make(map[string]string)
 		}
-		r.boundOS[name] = b.OsName
+		r.boundOS[name] = entry.binding.OsName
 	}
-	r.cache[name] = cachedBinding{binding: b, generation: generation}
-	r.mu.Unlock()
-	backendsMu.Unlock()
-	return backend, backendName, b, generation, nil
+	if current {
+		r.cache[name] = entry
+	}
 }
 
 func (r *resolver) addresses(name string) ([]AddrInfo, error) {
@@ -481,6 +504,7 @@ func (r *resolver) onLinkEvent(kernelName string, kind LinkEventKind, index int)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	r.changes++
 	for logical, entry := range r.cache {
 		if entry.generation != generation {
 			delete(r.cache, logical)
@@ -660,6 +684,7 @@ func (r *resolver) setMapping(logicalToOS, logicalToMAC map[string]string, units
 	r.logicalOf = rev
 	r.permMACs = macs
 	r.units = units
+	r.changes++
 	r.cache = make(map[string]cachedBinding)
 	r.boundOS = make(map[string]string)
 	r.mu.Unlock()

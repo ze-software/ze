@@ -226,7 +226,7 @@ func probeSSHWithTimeout(host, port string, timeout time.Duration) bool {
 // string the editor's executor put on the channel, `| raw` included, without
 // opening a connection. The same pattern is in reload_notify.go, for the same
 // reason.
-var execEditorCommand = sshclient.ExecCommand
+var execEditorCommand = sshclient.ExecCommandStream
 
 // sshCommandExecutor is the operational-command executor the editor's Model runs.
 //
@@ -238,14 +238,22 @@ var execEditorCommand = sshclient.ExecCommand
 // part with only the operations the command declares
 // (command.DispatchLine.DeclaredLine): the daemon runs those in the handler,
 // and the residual chain is applied once, here.
+//
+// The answer frame carries the warnings of the command apart from its answer.
+// The model shows them above the answer, or above the error of a command that
+// failed.
 func sshCommandExecutor(creds sshclient.Credentials) cli.CommandExecutor {
 	return func(input string) (cli.CommandOutput, error) {
 		line, err := command.ReadDispatchLine(input)
 		if err != nil {
 			return cli.CommandOutput{}, err
 		}
-		output, err := execEditorCommand(creds, sshclient.RawCommand(line.DeclaredLine()))
-		return cli.CommandOutput{Text: output}, err
+		var body strings.Builder
+		answer, err := execEditorCommand(creds, sshclient.RawCommand(line.DeclaredLine()), &body)
+		return cli.CommandOutput{
+			Text:    strings.TrimSpace(body.String()),
+			Warning: answer.Warnings,
+		}, err
 	}
 }
 

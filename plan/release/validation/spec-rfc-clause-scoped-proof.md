@@ -440,6 +440,7 @@ This changes evidence representation, not native SRv6 BGP EPE origination. That 
 |------------|------|-----------------|
 | `reference-checked-claim-unchecked.md` | 2026-10-26 | `ProvenShareOf` credits a `{single-polarity}` row from its annotation alone |
 | `field-carries-two-meanings.md` | 2026-10-30 | `{partial}` spans are clause-scoped; RFC2131-4.1-15 splits by role (server meets, client fails both clauses) |
+| `check-cannot-see-the-change-it-looks-for.md` | 2026-12-30 | `dropCarrierBlocks` leaves the `tmpfs=` bodies of a `.ci` out of its fingerprint |
 
 ## Review Gate
 

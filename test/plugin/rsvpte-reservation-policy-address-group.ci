@@ -32,7 +32,7 @@ option=timeout:value=45s
 option=env:var=ze.log.rsvp.te:value=info
 
 # AC-6/AC-19 negative: IPv6-only empty complement (HasIPv4 == false) must be refused.
-stdin=ipv6-empty-complement:refused=config-validator-unavailable:terminator=EOF_V6_INV
+stdin=ipv6-empty-complement:refused=config-plugin-verify:terminator=EOF_V6_INV
 policy {
 	address-group empty-v6 {
 		cidr [ ::/0 ];
@@ -54,7 +54,7 @@ rsvp-te {
 EOF_V6_INV
 
 # AC-6 negative: IPv6-only group on endpoint-prefix must be refused.
-stdin=ipv6-endpoint:refused=config-validator-unavailable:terminator=EOF_V6_EP
+stdin=ipv6-endpoint:refused=config-plugin-verify:terminator=EOF_V6_EP
 policy {
 	address-group v6-only {
 		cidr [ 2001:db8::/64 ];

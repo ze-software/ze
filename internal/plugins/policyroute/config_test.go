@@ -243,6 +243,26 @@ func TestParsePolicyConfigNextHop(t *testing.T) {
 	}
 }
 
+// VALIDATES: the refusal of an IPv6 next hop names the address, says that policy
+// routing has IPv4 next hops only, and says what to write.
+// PREVENTS: a refusal that reads as a mistyped address.
+// MUTATION: drop the Is4 check in parsePolicyAction; the policy is accepted.
+func TestParseIPv6NextHopRefused(t *testing.T) {
+	_, err := parsePolicyConfig(`{
+		"policy": { "route": { "test": { "interface": "eth0", "rule": {
+			"r1": { "when": { "protocol": "tcp" }, "then": { "next-hop": "2001:db8::1", "accept": "" } }
+		} } } }
+	}`)
+	if err == nil {
+		t.Fatal("an IPv6 next hop must be refused")
+	}
+	for _, want := range []string{"2001:db8::1 is an IPv6 address", "IPv4 next hops only", "write the IPv4 address of the gateway"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q does not say %q", err, want)
+		}
+	}
+}
+
 func TestParsePolicyConfigRejectReservedTable(t *testing.T) {
 	for _, tbl := range []string{"1000", "1500", "2000", "2999", "3000", "3999"} {
 		input := `{

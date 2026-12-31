@@ -29,7 +29,7 @@ option=timeout:value=45s
 option=env:var=ze.log.ddos.detect:value=info
 
 # AC-4 negative: colliding @a (allow) and @b (deny) on 203.0.113.0/24 must be refused.
-stdin=collision:refused=config-validator-unavailable:terminator=EOF_COLLISION
+stdin=collision:refused=config-plugin-verify:terminator=EOF_COLLISION
 policy {
 	address-group a {
 		cidr [ 203.0.113.0/24 ];

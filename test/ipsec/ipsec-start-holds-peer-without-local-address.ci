@@ -58,7 +58,7 @@ vpn {
 }
 EOF_REMOTE
 
-tmpfs=ipsec-start-holds.conf:refused=config-validator-unavailable:terminator=EOF_CONF
+tmpfs=ipsec-start-holds.conf:refused=config-plugin-verify:terminator=EOF_CONF
 system {
 	authentication {
 		user admin {

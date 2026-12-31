@@ -14,7 +14,7 @@ module ze-policyroute-conf {
          packet marking and ip rule table selection.";
 
     revision 2026-12-30 {
-        description "Remove the order leaf of a rule. The rules run in the order they are written.";
+        description "Remove the order leaf of a rule. The rules run in the order they are written. Type the next-hop of a rule as an IPv4 address.";
     }
 
     revision 2026-12-27 {
@@ -210,9 +210,9 @@ module ze-policyroute-conf {
                     }
 
                     leaf next-hop {
-                        type string;
-                        ze:validate "ip-address";
-                        description "An IPv4 address. Ze allocates a kernel routing table from
+                        type zt:ipv4-address;
+                        description "An IPv4 address. Policy routing has no IPv6 next hops,
+                                     so an IPv6 address is refused. Ze allocates a kernel routing table from
                                      range 2000-2999 for this next-hop. Ze then manages the
                                      default route, the fwmark, and the ip rule in that
                                      table internally. All policies together can use 500

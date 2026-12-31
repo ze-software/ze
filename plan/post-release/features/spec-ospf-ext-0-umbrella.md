@@ -585,6 +585,12 @@ resting decisions are re-litigated by accident.
 - ext-13's full PE-CE outcome remains blocked. Its child distinguishes OSPF-local mechanics from backbone-dependent eligibility and AC-7..AC-12, but the owner must authorise local-only scheduling before that slice starts.
 - The "rested" items (SNMP MIB v2 RFC 4750 + v3 RFC 5643, TOS, QoS, multi-area adjacencies, Flood Reduction / DoNotAge, the standalone ospfclient daemon, and a second separate OSPF engine) are deliberately absent. Reviving any of them requires a fresh design decision and a new spec, not a quiet add to an existing child. RFC 5838 multi-AF and RFC 4552 IPsec are explicitly NOT rested -- they are ext-15 and ext-16. Forking a second OSPF engine is forbidden; a child that introduces one (or references a separate `ospfv3` plugin directory) must be rejected at planning time.
 
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `lock-held-across-a-join.md` | 2026-12-30 | OSPF `grManager.stop`: a reload waits for the save of the restart fact |
+
 ## RFC Documentation
 
 Per-RFC implementation summaries (the `/ze-rfc` deep output) and the short

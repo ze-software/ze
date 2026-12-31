@@ -645,6 +645,10 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 			} else {
 				result.addError(coded.Code, coded.Err.Error())
 			}
+		} else if errors.Is(walkErr, config.ErrCustomValidation) {
+			// A registered check ran and refused the config, under no code of
+			// its own.
+			result.addError(diagnostic.CodeConfigPluginVerify, walkErr.Error())
 		} else {
 			// The old code skipped the whole walk when the validator would not
 			// build, and reported the config valid. A guard that cannot run must

@@ -9,7 +9,6 @@ package ai
 import (
 	"context"
 	"net"
-	"slices"
 	"sync"
 	"time"
 
@@ -24,8 +23,7 @@ const (
 	ProviderOpenAI       = "openai"
 )
 
-// Role identifies the speaker of one conversation message in Request.History
-// and ChatHistory.
+// Role identifies the speaker of one conversation message in Request.History.
 type Role string
 
 const (
@@ -35,121 +33,17 @@ const (
 	RoleAssistant Role = "assistant"
 )
 
-// Message is one text turn entry passed in Request.History or stored in ChatHistory.
+// Message is one text turn entry passed in Request.History.
 type Message struct {
 	Role    Role
 	Content string
 }
 
-// Chat history bounds enforced by ValidateChatHistoryLimits and ChatHistory.
+// The most conversation history a runner accepts in one Request.History.
 const (
-	MinChatMaxMessages     = 2
-	DefaultChatMaxMessages = 40
-	MaxChatMaxMessages     = 200
-	MinChatMaxBytes        = 4096
-	DefaultChatMaxBytes    = 65536
-	MaxChatMaxBytes        = 524288
+	MaxChatMaxMessages = 200
+	MaxChatMaxBytes    = 524288
 )
-
-// ValidateChatHistoryLimits checks that maxMessages and maxBytes fall within
-// their declared minimum and maximum bounds.
-func ValidateChatHistoryLimits(maxMessages, maxBytes int) error {
-	if maxMessages < MinChatMaxMessages {
-		return rangeError("chat max messages", int64(maxMessages), MinChatMaxMessages, MaxChatMaxMessages, "messages")
-	}
-	if maxMessages > MaxChatMaxMessages {
-		return rangeError("chat max messages", int64(maxMessages), MinChatMaxMessages, MaxChatMaxMessages, "messages")
-	}
-	if maxBytes < MinChatMaxBytes {
-		return rangeError("chat max bytes", int64(maxBytes), MinChatMaxBytes, MaxChatMaxBytes, "bytes")
-	}
-	if maxBytes > MaxChatMaxBytes {
-		return rangeError("chat max bytes", int64(maxBytes), MinChatMaxBytes, MaxChatMaxBytes, "bytes")
-	}
-	return nil
-}
-
-// ChatHistory stores bounded in-memory multi-turn conversation messages as
-// alternating user and assistant pairs. When appending a turn exceeds either
-// maxMessages or maxBytes, oldest pairs are evicted until both limits hold or
-// only the newly appended pair remains.
-// NOT safe for concurrent use.
-type ChatHistory struct {
-	maxMessages int
-	maxBytes    int
-	msgs        []Message
-	bytes       int
-}
-
-// NewChatHistory validates maxMessages and maxBytes and returns an empty
-// bounded ChatHistory.
-func NewChatHistory(maxMessages, maxBytes int) (*ChatHistory, error) {
-	if err := ValidateChatHistoryLimits(maxMessages, maxBytes); err != nil {
-		return nil, err
-	}
-	return &ChatHistory{
-		maxMessages: maxMessages,
-		maxBytes:    maxBytes,
-	}, nil
-}
-
-// AppendTurn records one completed user+assistant pair and evicts oldest pairs
-// as needed to stay within maxMessages and maxBytes. It returns true when at
-// least one prior pair was evicted. If the new pair alone exceeds maxBytes, all
-// prior pairs are evicted and the new pair is retained cleanly.
-func (h *ChatHistory) AppendTurn(user, assistant string) bool {
-	h.msgs = append(h.msgs,
-		Message{Role: RoleUser, Content: user},
-		Message{Role: RoleAssistant, Content: assistant},
-	)
-	h.bytes += len(user) + len(assistant)
-
-	evicted := false
-	for len(h.msgs) > 2 {
-		if !h.overLimit() {
-			break
-		}
-		h.bytes -= len(h.msgs[0].Content) + len(h.msgs[1].Content)
-		h.msgs = h.msgs[2:]
-		evicted = true
-	}
-	if evicted {
-		// Copy into a tight slice so evicted strings become eligible for GC.
-		h.msgs = slices.Clone(h.msgs)
-	}
-	return evicted
-}
-
-func (h *ChatHistory) overLimit() bool {
-	if len(h.msgs) > h.maxMessages {
-		return true
-	}
-	if h.bytes > h.maxBytes {
-		return true
-	}
-	return false
-}
-
-// Messages returns a copy of the retained conversation messages in order.
-func (h *ChatHistory) Messages() []Message {
-	return slices.Clone(h.msgs)
-}
-
-// Len returns the number of retained messages.
-func (h *ChatHistory) Len() int {
-	return len(h.msgs)
-}
-
-// Bytes returns the total content byte length of the retained messages.
-func (h *ChatHistory) Bytes() int {
-	return h.bytes
-}
-
-// Reset discards all retained messages and resets the tracked byte count to zero.
-func (h *ChatHistory) Reset() {
-	h.msgs = nil
-	h.bytes = 0
-}
 
 // Turn limit and model bounds enforced by Request validation and AI runners.
 const (

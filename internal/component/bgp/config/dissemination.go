@@ -97,8 +97,15 @@ func validateDisseminationOnGraph(settings []*reactor.PeerSettings, busCtx *bgpC
 // the graph gives names the endpoint's own allow lists, which changes nothing
 // when the peer's list, or the endpoint's from list, keeps the messages back.
 // Every other refusal, and one that no to, from or allow list causes, is
-// returned as it is.
+// returned as it is. Refusals of several participants are each mended this way.
 func withListFixes(busCtx *bgpCompiledBusContext, err error) error {
+	if several, ok := errors.AsType[*busgraph.DisseminationRefusals](err); ok {
+		mended := make([]error, len(several.Refusals))
+		for i, refusal := range several.Refusals {
+			mended[i] = withListFixes(busCtx, refusal) // One level: a member is one refusal.
+		}
+		return &busgraph.DisseminationRefusals{Refusals: mended}
+	}
 	refused, ok := errors.AsType[*busgraph.DisseminationGrantError](err)
 	if !ok {
 		return err

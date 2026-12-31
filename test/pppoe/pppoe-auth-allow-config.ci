@@ -26,7 +26,7 @@ EOF_PAP
 stdin=none:terminator=EOF_NONE
 pppoe { auth-method none; allow-no-auth true; }
 EOF_NONE
-stdin=omitted-method:refused=config-validator-unavailable:terminator=EOF_OMITTED
+stdin=omitted-method:refused=config-plugin-verify:terminator=EOF_OMITTED
 pppoe { auth-method chap-md5; authentication-allow [ pap ]; }
 EOF_OMITTED
 stdin=none-member:refused=config-yang-enum:terminator=EOF_NONE_MEMBER
@@ -35,14 +35,14 @@ EOF_NONE_MEMBER
 stdin=unknown-member:refused=config-yang-enum:terminator=EOF_UNKNOWN
 pppoe { authentication-allow [ chap-md5 bogus ]; }
 EOF_UNKNOWN
-stdin=none-with-list:refused=config-validator-unavailable:terminator=EOF_NONE_LIST
+stdin=none-with-list:refused=config-plugin-verify:terminator=EOF_NONE_LIST
 pppoe {
     auth-method none;
     allow-no-auth true;
     authentication-allow [ chap-md5 ];
 }
 EOF_NONE_LIST
-stdin=none-without-opt-in:refused=config-validator-unavailable:terminator=EOF_NONE_OPT_IN
+stdin=none-without-opt-in:refused=config-plugin-verify:terminator=EOF_NONE_OPT_IN
 pppoe { auth-method none; }
 EOF_NONE_OPT_IN
 

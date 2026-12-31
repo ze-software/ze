@@ -25,7 +25,7 @@ option=timeout:value=110s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.
 
-tmpfs=exact-cycle-vpp.conf:refused=config-validator-unavailable:terminator=EOF_CYCLE_VPP
+tmpfs=exact-cycle-vpp.conf:refused=config-plugin-verify:terminator=EOF_CYCLE_VPP
 vpp {
 	enabled true;
 }

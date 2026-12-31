@@ -8,7 +8,7 @@
 # PREVENTS: a config that validates and then fails to start: the previous
 # expectation (exit 0, "port 0 means OS-assigned") described a listener the
 # daemon never accepted.
-stdin=config:refused=config-validator-unavailable:terminator=EOF_CONF
+stdin=config:refused=config-plugin-verify:terminator=EOF_CONF
 l2tp {
 	enabled true
 }

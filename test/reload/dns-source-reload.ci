@@ -42,7 +42,7 @@ system {
 }
 EOF_CONF
 
-tmpfs=config2.conf:refused=config-validator-unavailable:terminator=EOF_CONF2
+tmpfs=config2.conf:refused=config-plugin-verify:terminator=EOF_CONF2
 bus {
 	endpoint live-stages {
 		external {

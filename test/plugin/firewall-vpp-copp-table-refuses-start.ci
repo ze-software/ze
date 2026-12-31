@@ -13,7 +13,7 @@
 
 option=needs-build-tag:value=ze_vpp:state=present
 
-stdin=ze-bgp:refused=config-validator-unavailable:terminator=EOF_CONF
+stdin=ze-bgp:refused=config-plugin-verify:terminator=EOF_CONF
 interface {
 	backend vpp;
 }
