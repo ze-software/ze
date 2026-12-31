@@ -4,6 +4,7 @@ topic: Config
 feature: config-rescue
 pages: docs/guide/appliance.md
 compare: website/compare/nos.md
+checked: docs/guide/configuration.md, docs/guide/operations.md, website/use-cases/fleet-management/index.md
 found-by: review
 ---
 
