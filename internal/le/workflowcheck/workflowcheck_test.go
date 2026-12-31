@@ -18,6 +18,7 @@ import (
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 
 	_ "github.com/ze-software/ze/internal/le/build/hostdriver"
+	_ "github.com/ze-software/ze/internal/le/build/memorylibrary"
 	_ "github.com/ze-software/ze/internal/le/build/preview"
 	_ "github.com/ze-software/ze/internal/le/build/release"
 	_ "github.com/ze-software/ze/internal/le/go/stdpatch"
@@ -834,6 +835,7 @@ func TestEvidenceNightlyScheduleActionsAndPrivileges(t *testing.T) {
 		"test deployment/docker-l2tp-ppp", "test deployment/docker-pppoe-accel",
 		"test qemu/docker-lab", "setup docker kernel/check", "setup/appliance-modules",
 		"test integration/docker-peers", "test integration/live-rpki",
+		"setup/install", "build memory-library/check",
 	}
 	actions := nativeActions(t, name)
 	for _, action := range want {

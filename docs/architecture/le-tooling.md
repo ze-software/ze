@@ -136,6 +136,7 @@ the entire job and a supervisor samples test workers, including orphans.
 | `./le test weakened selftest` | Weakening detector refuses unapproved weakening and accepts approved records |
 | `./le test smoke check`, `./le test smoke selftest` | Every shipped plugin carries a valid `testdata/smoke.ci` fixture |
 | `./le doc check all` | Documentation links, source anchors, hierarchy, and consistency |
+| `./le build memory-library check` | The committed library of a program started from memory comes from its C source, byte for byte, and passes its C tests, which run on Linux ([vpp-direct-start.md](vpp-direct-start.md), "The library"). `update` compiles it. Both need the pinned zig ([developer-setup.md](../guide/developer-setup.md), "zig") |
 | `./le yang duplicates check` | No declaration of the shipped YANG modules is written twice (below) |
 | `./le config ports check` | Every `ze:listener` service resolves a default address and port it can bind (below) |
 | `./le push check` | Before a push: every verify stage of the `structure` class over the change set the push publishes plus the uncommitted work, lint of the reached packages included ([committing.md](../contributing/committing.md), "Checking before a push") |

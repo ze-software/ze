@@ -34,6 +34,7 @@ import (
 	_ "github.com/ze-software/ze/internal/le/build/gosum"
 	_ "github.com/ze-software/ze/internal/le/build/hostdriver"
 	_ "github.com/ze-software/ze/internal/le/build/installer"
+	_ "github.com/ze-software/ze/internal/le/build/memorylibrary"
 	_ "github.com/ze-software/ze/internal/le/build/preview"
 	_ "github.com/ze-software/ze/internal/le/build/release"
 	_ "github.com/ze-software/ze/internal/le/build/vpp"

@@ -12,10 +12,11 @@ developer host.
 
 | Suite | Workflow and job | Trigger | Blocking |
 |-------|------------------|---------|----------|
-| Every native verification stage. The job reads its list from `./le verify list full` and runs each stage as a native action | `verify.yml`, job `verify` | push and pull_request | yes |
+| Every native verification stage. The job reads its list from `./le verify list full` and runs each stage as a native action | `verify.yml`, job `verify` | push and pull_request, except the push of a tag that starts with `vpp-`, which publishes VPP's files and holds a commit its branch push verified | yes |
 | `./le test fuzz run` | `evidence-nightly.yml`, job `fuzz` | schedule `17 3 * * *` | advisory |
 | `./le test integration docker-peers`: every package test tagged `docker`, on the hosted runner's own Docker, since no container runs Ze | `evidence-nightly.yml`, job `docker-peers` | schedule | advisory |
 | `./le test integration live-rpki`, against a real stayrtr on the hosted runner's own Docker | `evidence-nightly.yml`, job `live-rpki` | schedule | advisory |
+| `./le build memory-library check`: compiles the library of a program started from memory again with the pinned zig, compares the bytes with the committed files, and runs its C tests | `evidence-nightly.yml`, job `memory-library` | schedule | advisory |
 | `./le test integration kernel-module`, `iface`, `fib`, `firewall`, `traffic`, `gtsm`, `as112`, `geodns`. `kernel-module` needs the hosted runner's vendor kernel and skips on Ze's, and `geodns` needs BIND's `dig`, which the QEMU guest image lacks | `evidence-nightly.yml`, job `integration`, under `sudo` | schedule | advisory |
 | `./le test integration interop`, inside `./le test qemu docker-lab` | `evidence-nightly.yml`, job `interop` | schedule | advisory |
 | `./le test integration interop-ipsec`, inside `./le test qemu docker-lab` | `evidence-nightly.yml`, job `ipsec-interop` | schedule | advisory |

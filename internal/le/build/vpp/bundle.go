@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/appliance/kernelbuilder"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/programbundle"
+	buildmemorylibrary "github.com/ze-software/ze/internal/le/build/memorylibrary"
 	"github.com/ze-software/ze/internal/le/interoplab"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
@@ -168,7 +169,10 @@ func buildBundle(ctx context.Context, root, arch, platform string, builder bundl
 			return err
 		}
 		defer os.RemoveAll(ctxDir) //nolint:errcheck // best-effort cleanup of temp Docker context
-		return builder.BuildBundle(ctx, ctxDir, stagingDir, key, baselineVariantName)
+		if err := builder.BuildBundle(ctx, ctxDir, stagingDir, key, baselineVariantName); err != nil {
+			return err
+		}
+		return buildmemorylibrary.CheckBundleImports(filepath.Join(stagingDir, appliance.VPPBundleArchiveName))
 	})
 	if err != nil {
 		return BundleReport{}, err

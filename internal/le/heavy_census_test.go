@@ -57,6 +57,7 @@ var heavyCensus = []censusArea{
 	{area: "repo codeql", heavy: []string{"check"}},
 	{area: "build host-driver", heavy: []string{"run"}},
 	{area: "build installer", every: true},
+	{area: "build memory-library", every: true},
 	{area: "build preview", heavy: []string{"run"}},
 	{area: "chaos selftest", every: true},
 	{area: "perf", heavy: []string{"run", "filter", "samples", "send"}},

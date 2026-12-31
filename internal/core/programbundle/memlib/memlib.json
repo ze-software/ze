@@ -1,0 +1,46 @@
+{
+  "zig": "0.17.1",
+  "options": [
+    "-std=gnu11",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-fno-sanitize=all",
+    "-fPIC",
+    "-fvisibility=hidden",
+    "-fno-builtin",
+    "-fno-stack-protector",
+    "-fno-delete-null-pointer-checks",
+    "-fno-ident",
+    "-shared",
+    "-s",
+    "-Wl,--build-id=none",
+    "-Wl,-soname,libze-memory.so",
+    "-Wl,-z,relro",
+    "-Wl,-z,now",
+    "-Wl,-T,memlib.ld"
+  ],
+  "sources": [
+    {
+      "file": "memlib.c",
+      "sha256": "384b6b59af373e019c71390ec0eb5d7f848e6a9a4d8abe0c9b61d6e74b16e1fb"
+    },
+    {
+      "file": "memlib.ld",
+      "sha256": "1f7cecffa544528a6287f92a3dbc57fcec3a46bc7c4cb235d4c53e1aab31268a"
+    }
+  ],
+  "libraries": [
+    {
+      "file": "memlib-amd64.so",
+      "sha256": "0250485ccc34bd19a863d4871bdd2c2c3f64edc25c0d667a769d7367d8fd99ad",
+      "target": "x86_64-linux-gnu.2.39"
+    },
+    {
+      "file": "memlib-arm64.so",
+      "sha256": "9b4c48edef123ccf964a6b2bed0598e2619096c3a63a16d20adee612197cffad",
+      "target": "aarch64-linux-gnu.2.39"
+    }
+  ]
+}

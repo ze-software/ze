@@ -110,6 +110,8 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `privilege` — Daemon privilege dropping, Linux capability inventory, and restart remedies.
 - `probe` — Low-level ICMP echo and target-resolution helpers shared by active-probe commands.
 - `procfs` — Helpers for reading and decoding Linux `/proc` network state.
+- `programbundle` — Manifest, unpacking, checks and start command of a program that Ze carries.
+- `programbundle/memlib` — The C library, ready built, that answers the file calls of a program started from memory (`./le build memory-library`). Every build that imports it embeds it.
 - `projquota` — Linux ext4 project quota enforcement for bounded directory size caps.
 - `reboot` — Platform-specific system reboot (`reboot(2)` on Linux, unsupported error elsewhere).
 - `redact` — Scrubs credential-bearing tokens from strings before logging.

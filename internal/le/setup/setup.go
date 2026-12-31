@@ -39,6 +39,10 @@ type Setup struct {
 	// Vendor runs `go mod tidy && go mod vendor` at the end of an install run.
 	Vendor bool
 
+	// ZigDownload lets the run download the pinned zig when it is absent. Only
+	// `install` sets it, so no other run fetches 55 MB that few people need.
+	ZigDownload bool
+
 	// Shell runs every external command. A nil Shell takes the real route.
 	Shell *Shell
 
@@ -82,6 +86,9 @@ type Setup struct {
 	// VPPPinned answers the download of the ready-built VPP bundle, or why
 	// there is none. Nil reads the pin of the checkout.
 	VPPPinned func() (func(context.Context) error, error)
+	// Zig is where the pinned zig is looked for and kept. Nil is this host's
+	// cache and PATH.
+	Zig zigStore
 
 	// goBinPathNoted records that this run has printed the PATH line for the
 	// Go install directory, so it is printed once however many tools need it.
@@ -177,6 +184,10 @@ func (s *Setup) Run() (*Report, int) {
 
 	// The VPP that ./ze embeds. It is optional, so it never fails the run.
 	report.Add(s.visitVPPBundle(report))
+
+	// The C compiler of the memory library. Few people need it, so it never
+	// fails the run either.
+	report.Add(s.visitZig(report))
 
 	// A language server on PATH is not sufficient; it must answer.
 	report.Add(visitServer(s.goplsHealth()))

@@ -4,7 +4,8 @@ Ze carries VPP inside its own binary. This page says how VPP can start from thos
 bytes with nothing written to a drive, nothing mounted and no root, why it works,
 and what was proven.
 
-**Status, 2026-12-31: proven by a side test, not in Ze yet.** Today
+**Status, 2026-12-31: proven by a side test. The library is in the tree ("The
+library", below), and Ze does not use it yet.** Today
 `ze vpp bundle exec` starts VPP from a folder it unpacked
 (`docs/research/vpp-deployment-reference.md`). "What the code does today" below
 names the functions this replaces. When the code lands, this section goes and the
@@ -96,6 +97,49 @@ because it brings the C library and the target of both architectures.
 `readlink`, and VPP ran with no crypto engine. So Ze checks after each start that the
 engines and the plugins it asked for are loaded, and a new version of VPP needs that
 check before Ze carries it.
+
+### The library
+
+The wrapper is one C file, `internal/core/programbundle/memlib/memlib.c`, which
+names no program. Two built files, for amd64 and arm64, are committed beside it
+with their record, `memlib.json`. The Go package there embeds the file of its
+architecture, so only a build that carries VPP may import it.
+
+Ze tells the library what is in memory through one more sealed memory file, at
+number 1000:
+
+```text
+ze-memory-table 1 3
+/ze-memory/bin/example
+27 /ze-memory/bin/example
+30 /ze-memory/lib/plugins/one.so
+28
+```
+
+| Line | Holds |
+|------|-------|
+| First | The name of the format, its version, and how many memory files follow. The count finds a table that was cut at the end of a line |
+| Second | The program's own path, which is the answer to a read of `/proc/self/exe`. It has to be one of the names |
+| Each other | The number of a memory file and its name, or the number alone for a file that only the loader needs |
+
+- The writer MUST leave the file offset of the table at 0. The library reads the
+  table from where it stands, because it may import no call that moves the offset.
+- With no table, or with one that breaks a rule, the library says why and ends the
+  process.
+- A folder of the table can be listed, and `stat` and `access` answer for it. It
+  cannot be opened by number: `open` and `dirfd` answer `ENOTSUP`.
+- `dlopen` of a name that is not in the table goes on to the loader unchanged,
+  because only the loader can write the message that `dlerror` answers.
+
+`./le build memory-library update` compiles the library and `check` compares it
+(`docs/guide/developer-setup.md`, "zig"). The linker script beside the source
+leaves out the name of the compiler. Without it, Homebrew's zig 0.17.1 and the
+official one give files that differ in that text alone.
+`internal/le/build/memorylibrary/imports.go` lists each call that a bundled
+program makes with a path, and `./le build vpp bundle` refuses a new bundle that
+makes one which is not on the list.
+<!-- source: internal/core/programbundle/memlib/memlib.c -- load, look_up, dlopen -->
+<!-- source: internal/le/build/memorylibrary/imports.go -- CheckBundleImports, answered, passedOn -->
 
 ## Rules for the code
 

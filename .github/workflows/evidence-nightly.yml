@@ -112,6 +112,31 @@ jobs:
       - name: Live RPKI against a real stayrtr cache
         run: ./le test integration live-rpki
 
+  # The library that a program started from memory loads is committed ready
+  # built. This job compiles it again with the pinned zig, compares the bytes and
+  # runs its C tests, which need Linux.
+  memory-library:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Prepare compiled YANG
+        run: CGO_ENABLED=0 go run ./internal/le/yang/glue/gen ensure
+      # Setup also prepares a workstation, and a runner cannot give it all it asks
+      # for (a new login for the kvm group), so its verdict is not this job's. The
+      # check below refuses, and fails the job, when setup installed no zig.
+      - name: Install the pinned zig
+        continue-on-error: true
+        run: ./le setup install
+      - name: Compare the memory library with its source and run its C tests
+        run: ./le build memory-library check
+
   integration:
     runs-on: ubuntu-latest
     steps:

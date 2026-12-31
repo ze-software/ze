@@ -76,7 +76,7 @@ var actions = leaction.New(area,
 		Does:    doesInstall,
 		Writes:  true,
 		Summary: "install every dev tool, leaving vendor/ alone",
-		Why:     "install as `install` does, and leave vendor/ alone",
+		Why:     "install as `install` does, leave vendor/ alone, and download no zig",
 		Answer:  func() (any, int) { return run(false, false) },
 	},
 	leaction.Action{
@@ -155,7 +155,10 @@ func run(check, vendor bool) (any, int) {
 		leaction.ReportError(err)
 		return nil, 2
 	}
-	setup := &Setup{Root: root, Check: check, Vendor: vendor}
+	// `tools` is the run that neither checks nor vendors, and it leaves zig alone:
+	// only `install` downloads it.
+	install := !check && vendor
+	setup := &Setup{Root: root, Check: check, Vendor: vendor, ZigDownload: install}
 	return setup.Run()
 }
 
