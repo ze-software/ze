@@ -16,7 +16,7 @@
 | RFCs | rfc7606, draft-ietf-bess-mup-safi |
 | Docs | docs/features/bgp-protocol.md |
 | Stub evidence | bgp/bgp-rfc7606-typed-nlri-discard |
-| Doc review | 2026-12-28: judged the section "Unrecognized NLRI types in a typed family" of `docs/features/bgp-protocol.md` and this declaration against `RecognizeNLRI`, `recognizerFor`, `updateCheckFor`, `checkSegmentDiscovery`, `checkDSDOriginator` and `checkISDOriginator` of the MUP plugin, `nlritype.RetainUpdate`, the MUP, MVPN and EVPN registrations, and the text of RFC 9552. That section did not change since 2026-12-17. Corrected here: the RFC 9552 rule on unknown NLRI types is in Section 5.2, not 5.1, and MUP withdraws every malformed route of an implemented type that it can key, not only one Type 1 case. The 25 MUST gaps are still in the MUP summary. Read but not judged against code: how held generations are kept and sent (session_validation_nlritype_held.go, comments only). The other changes to the page since 2026-12-17 (`show rib bgp`, aggregation, OTC, extended communities, L3VPN, long-lived graceful restart) are outside this subject |
+| Doc review | 2026-12-31: the section "Unrecognized NLRI types in a typed family" of `docs/features/bgp-protocol.md` and the MUP functions named here did not change since 2026-12-28, and the MUP summary still holds 25 gaps; the other sections are outside this subject. |
 | Defect review | 2026-10-07: no plan/immediate spec or journal row found naming these NLRI plugins |
 | Extra criteria | supported: MCAST-VPN unrecognized route type discarded through the daemon = test/plugin/rfc7606-54-discard-unrecognized-mcast-vpn-nlri.ci |
 

@@ -16,7 +16,7 @@
 | Interop | bgp/dns-resolver-forward-unbound, bgp/dns-resolver-dhcp-lan, l2tp/dns-resolver-l2tp-subscriber |
 | RFCs | rfc1035, rfc2181, rfc4035 |
 | Docs | docs/guide/dns-resolver.md, docs/architecture/dns/lan-resolver.md |
-| Doc review | 2026-11-28: `forwardDefault` and `forwardRefusals` govern configured and learned upstream sources. `resolver.forward` and `resolver.absorb` handle upstream replies and cache admission as described in the LAN resolver guide. |
+| Doc review | 2026-12-31: `forwardDefault`, `forwardRefusals`, the two doctor codes, the commands and the metric names match the description, and the design page follows the source access lists. Earlier, 2026-11-28: `forwardDefault` and `forwardRefusals` govern configured and learned upstream sources. `resolver.forward` and `resolver.absorb` handle upstream replies and cache admission as described in the LAN resolver guide. |
 | Defect review | 2026-11-27: `spec-dropped-error-4-system-plugins` closed 2026-11-27 (annotated `probeBindable` post-bind `Close()` calls); 2026-11-09: `spec-home-cpe-23b-dns-source-consumers` closed 2026-11-09 |
 
 ## Description

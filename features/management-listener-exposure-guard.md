@@ -12,7 +12,7 @@
 | Components | cmd/ze/hub/mgmt_guard.go |
 | Real-path tests | test/plugin/mgmt-guard-loopback-allowed.ci, test/plugin/mgmt-guard-gnmi-token-allowed.ci, test/plugin/mgmt-guard-gnmi-nonloopback-refused.ci, test/plugin/mgmt-guard-mcp-env-nonloopback-refused.ci, test/plugin/mgmt-guard-web-insecure-env-refused.ci, test/reload/mgmt-guard-reload-refuses-nonloopback.ci, test/reload/mgmt-guard-reload-refuses-unauth.ci |
 | Docs | docs/guide/authentication.md, docs/guide/api.md |
-| Doc review | 2026-11-28: `filterMgmtListener` partitions allowed and refused endpoints. The authentication and API guides document the per-service startup report and the continued availability of other listeners. |
+| Doc review | 2026-12-31: `filterMgmtListener`, `Exposure.Plan` and `mcpListenerAuthenticated` match the description, web alone sets `openOnLoopback`, and the REST server refuses an address off loopback. Earlier, 2026-11-28: `filterMgmtListener` partitions allowed and refused endpoints. The authentication and API guides document the per-service startup report and the continued availability of other listeners. |
 | Defect review | 2026-10-07: plan/journal/ipv6-address-built-by-concatenation.md (2026-08-10) IPv6 loopback ::1 classified non-loopback, unfixed |
 | Extra criteria | supported: an insecure web listener on ::1 boots without a login, and no other management listener does = test/plugin/mgmt-guard-ipv6-loopback-allowed.ci |
 

@@ -14,7 +14,7 @@
 | Interop | ipsec/ike-aes-ccm16, ipsec/psk-site-to-site |
 | RFCs | rfc7296 |
 | Docs | docs/guide/ipsec.md |
-| Doc review | 2026-11-28: The ESP-only cipher and integrity registries in crypto/transform.go keep NULL, 3DES and ChaCha20-Poly1305 out of IKE proposals. crypto/keys.go separates IKE and Child SA key derivation. |
+| Doc review | 2026-12-31: the encryption, PRF, integrity and DH registries in `transform.go` hold the algorithms described, and the guide keeps the ESP-only ciphers out of the IKE SA. Earlier, 2026-11-28: The ESP-only cipher and integrity registries in crypto/transform.go keep NULL, 3DES and ChaCha20-Poly1305 out of IKE proposals. crypto/keys.go separates IKE and Child SA key derivation. |
 | Defect review | 2026-10-07: audit found no open immediate spec against the primitives; the ESN-in-IKE_SA question is held in an open spec not yet confirmed against a peer; journal rows naming a Component, not each re-verified here: feature-test-missing-build-tag.md:4, silent-fall-through.md:58 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

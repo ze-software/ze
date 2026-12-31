@@ -11,7 +11,7 @@
 | Level | experimental |
 | Components | internal/le/interoplab/ipsec, test/interop-ipsec |
 | Docs | docs/functional-tests.md |
-| Doc review | 2026-12-27: The functional guide names the native strongSwan lab and its scenario selector. `waitXFRM` checks installed ESP state. `requireIKEMeasured` checks the measured and confirmed size, exchange count and empty caveats for the shared NAT-T path. `docs/architecture/testing/interop.md` documents all five strongSwan 6.1.0 ESN scenarios. |
+| Doc review | 2026-12-31: the five ESN scenarios exist, `xfrmWaitTimeout` is 30 seconds, and the functional guide names the same lab and selector. Earlier, 2026-12-27: The functional guide names the native strongSwan lab and its scenario selector. `waitXFRM` checks installed ESP state. `requireIKEMeasured` checks the measured and confirmed size, exchange count and empty caveats for the shared NAT-T path. `docs/architecture/testing/interop.md` documents all five strongSwan 6.1.0 ESN scenarios. |
 | Defect review | 2026-10-07: journal balance-assertion-vacuous-without-a-loan.md row unfixed |
 | Extra criteria | supported: a dated record of the suite's pass count = none yet |
 

@@ -12,7 +12,7 @@
 | Components | internal/component/cli/completer.go, internal/component/command/completer.go |
 | Real-path tests | test/editor/completion/backend-filter.et |
 | Docs | docs/guide/configuration.md |
-| Doc review | 2026-11-28: Checked Backends and both backendAllowed methods. They use the selected backend and schema annotations to filter configuration and operational suggestions. |
+| Doc review | 2026-12-31: `Completer.Backends`, both `backendAllowed` methods and the `refreshActiveBackends` calls after each edit match the description. |
 | Defect review | 2026-10-07: audit found no open immediate spec against the completers; journal rows naming a Component, not each re-verified here: concurrent-session-corruption.md:18, guard-added-to-one-half-of-a-pair.md:126, silent-fall-through.md:22, validated-value-discarded-by-its-caller.md:14 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

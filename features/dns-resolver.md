@@ -14,7 +14,7 @@
 | Real-path tests | test/plugin/dns-cache-show.ci, test/plugin/dns-lookup-show.ci, test/plugin/clear-dns-cache.ci, test/plugin/dns-stub-lookup.ci, test/plugin/dns-stub-answer-change.ci |
 | RFCs | rfc1035 |
 | Docs | docs/features/dns-resolver.md |
-| Doc review | 2026-12-26: `Resolver.query` in `resolve/dns/resolver.go` accepts NOERROR and NXDOMAIN and retries timed-out servers after alternatives. Every Ze name lookup routes through `internal/core/network/source` (`LookupHost`, `RegisterDNSClient`) and never reads `/etc/resolv.conf` at runtime; offline CLI reads standard local `ze.conf` with `ze config import-host-dns` for explicit bootstrap. |
+| Doc review | 2026-12-31: the 40 known servers, the import command, the name-server precedence and the network instance of a server entry in the guide match `knownDNSServerValues`, `cmdImportHostDNS` and `Resolver.queryServer`. |
 | Defect review | 2026-10-07: audit found no open immediate spec and no journal row against the resolver |
 | Stub evidence | test/plugin/dns-stub-lookup.ci, test/plugin/dns-stub-answer-change.ci |
 | Extra criteria | supported: resolution against a real recursive server = test/plugin/dns-recursive-lookup.ci |

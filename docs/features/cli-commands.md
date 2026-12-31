@@ -30,9 +30,8 @@ client and the daemon cannot disagree about which words are a command.
 
 A local in-process handler is refused for any argv that reaches a declared
 command below it. `show interface` is registered at two words and takes an
-interface name, so `brief`, `scan`, `type`, `errors`, `rate`, and the two
-`name <name> ...` forms all go to the daemon rather than being read as interface
-names.
+interface name, so `scan`, `rate`, `pppoe-client` and `delegated-prefix` go to
+the daemon rather than being read as interface names.
 <!-- source: internal/component/command/local.go -- LookupLocal prefix refusal -->
 
 ### Peer selectors on a destructive command

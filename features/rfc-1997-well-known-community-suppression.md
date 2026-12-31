@@ -14,7 +14,7 @@
 | Interop | bgp/bgp-wellknown-noexport-frr |
 | RFCs | rfc1997 |
 | Docs | docs/guide/bgp-policy.md |
-| Doc review | 2026-12-28: judged this declaration and the "Well-known communities (RFC 1997)" section of `docs/guide/bgp-policy.md` against `ScanWellKnown`, `AllowsEgressTo`, `wellKnownAllowsEgressInInstance`, the three callers of `scanWellKnownEgress` (forward_rs.go, reactor_api_forward.go, stale_readvertise_chain.go), the ingress steps of reactor_notify.go and `adjOutWrite.allow`. Corrected in both: the scan reads the route after the import chain, not as it arrived, and the writer drops the withdrawal toward a peer that was never sent the route. The last sentence of this declaration, on FRR and BIRD, is removed because it cited no source. Not judged: the sentence of that section on the order of checks in FRR and BIRD, and every other section of the guide. Those sections changed since 2026-11-28 (policy statements, IRR, stale readvertisement, ingress community rules, communities on egress, refresh) and are outside this subject |
+| Doc review | 2026-12-31: the three callers of `scanWellKnownEgress` and the RFC 1997 section of `docs/guide/bgp-policy.md` still match the description; the other sections of the guide are outside this subject. |
 | Defect review | 2026-10-07: no plan/immediate spec or journal row found naming the well-known community gate |
 
 ## Description

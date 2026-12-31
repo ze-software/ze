@@ -13,7 +13,7 @@
 | Components | internal/component/web, cmd/ze/hub/service_web.go, internal/core/selfcert/selfcert.go |
 | Real-path tests | test/ui/web-commit-transactional.ci, test/ui/web-commit-reject.ci, test/ui/web-delete-list-entry.ci, test/ui/web-recovery-session-survives-commit.ci, test/ui/web-tool-decode.ci, test/ui/web-user-removed-by-reload.ci |
 | Docs | docs/features/web-interface.md |
-| Doc review | 2026-11-28: Checked the web build tag, shared htmx version and templ sources in both renderers. Removed the old template count from the description. |
+| Doc review | 2026-12-31: htmx 4.0.0, the `ze_web` gate, `HTTPHeaderHidden` and the certificate helpers match the description; corrected the guide, because a certificate that does not resolve stops the web server, not ze (`webCertificateProblem`). |
 | Defect review | 2026-10-07: no defect row found; plan/post-release/engineering/spec-web-testing-gaps.md records test gaps, not a behavior defect |
 
 ## Description

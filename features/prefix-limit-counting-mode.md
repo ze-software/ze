@@ -12,7 +12,7 @@
 | Components | internal/component/bgp/yang, internal/component/bgp/reactor |
 | Real-path tests | test/plugin/prefix-count-offered.ci, test/plugin/prefix-count-installed.ci, test/plugin/prefix-count-installed-cross-family.ci, test/plugin/prefix-count-installed-reannounce.ci |
 | Docs | docs/guide/configuration.md |
-| Doc review | 2026-11-28: The BGP YANG defaults to offered and counts repeat announcements. `installedPrefixFamilies` selects the retained-prefix path; the configuration guide identifies the policy and withdrawal differences. |
+| Doc review | 2026-12-31: the `count` leaf, its `offered` default and the section of the configuration guide match the description. Earlier, 2026-11-28: The BGP YANG defaults to offered and counts repeat announcements. `installedPrefixFamilies` selects the retained-prefix path; the configuration guide identifies the policy and withdrawal differences. |
 | Defect review | 2026-10-07: journal invariant-enforced-by-an-absent-call-site and guard-added-to-one-half-of-a-pair (2026-10-03) rows on installed counting taken as open |
 
 ## Description

@@ -12,7 +12,7 @@
 | Components | internal/component/config/archive |
 | Real-path tests | test/ui/config-archive-prune.ci |
 | Docs | docs/guide/config-archive.md |
-| Doc review | 2026-11-28: `pruneAfterWrite` runs after a successful archive write. `PruneFileArchives` limits file destinations to names accepted by `ArchiveMatcher`, oldest first. The guide and the `commit-revisions` YANG range agree. |
+| Doc review | 2026-12-31: `pruneAfterWrite`, `ArchiveMatcher` and the `commit-revisions` range and default still match the description, and the guide sections on locations, triggers and tokens were read against them. |
 | Defect review | 2026-12-03: No open archive defects. `spec-config-archive-location-credentials` landed (`9177f87969`, `0c41a281ea`): credentials moved to `username` and `ze:sensitive` `password` leaves, `ValidateArchiveLocation` refuses URL userinfo and non-loopback `http://` (`secret-echoed-to-the-client`, `guard-added-to-one-half-of-a-pair`, 2026-11-08), and `Scheduler.fireAll`/`fireByTrigger` record `ChangeTracker.Record` only after `archiveToLocation` succeeds (`record-written-before-the-operation-succeeds`, 2026-11-10). |
 | Extra criteria | supported: a functional test asserting the retained file count = test/ui/config-archive-prune.ci; supported: a user page documenting commit-revisions = docs/guide/config-archive.md |
 

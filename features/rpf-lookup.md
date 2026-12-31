@@ -12,7 +12,7 @@
 | Components | internal/component/sysrib, internal/core/rib/locrib |
 | Real-path tests | test/plugin/rpf-multicast.ci |
 | Docs | docs/guide/command-reference.md |
-| Doc review | 2026-12-17: The command reference’s `show rib rpf` lookup matches `showRIBRPF` and `LPM` on the unicast and multicast CIDR families. A lookup with no covering route returns `found: false`. |
+| Doc review | 2026-12-31: the `show rib rpf` row of the command reference matches `showRIBRPF`, `isCIDRFamily` and `RIB.LPM`. |
 | Defect review | 2026-10-07: journal command-takes-an-untyped-positional-value (rpf arguments untyped) taken as open |
 
 ## Description

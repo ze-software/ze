@@ -12,7 +12,7 @@
 | Components | internal/component/support, internal/plugins/support |
 | Real-path tests | test/ui/support-basic.ci, test/ui/support-reason.ci, test/ui/support-module-filter.ci, test/ui/support-exclude.ci |
 | Docs | docs/guide/production-diagnostics.md |
-| Doc review | 2026-11-28: checked the guide's platform module against collectPlatform, module availability against the support and plugin server registrations, and local and daemon archive output against Answer, gather and writeArchive. |
+| Doc review | 2026-12-31: `register.go` holds the 20 static and seven core modules, the plugin server adds three, and the archive section of the guide matches `parseArchiveRequest` and `collectRoutes`. |
 | Defect review | 2026-11-28: the 2026-08-28 gate-excludes-part-of-its-population record names the support collector's FreeBSD disk accounting. collectDiskInfo now uses diskspace.Stat and diskUsageFromBlocks. The cross-platform verification gap remains recorded in that journal. |
 | Extra criteria | supported: archive carries one JSON file per module with the documented schema = test/ui/support-archive-schema.ci |
 

@@ -11,7 +11,7 @@
 | Level | experimental |
 | Components | internal/component/config/system/conntrack.go, internal/component/config/system/conntrack_helpers.go, internal/component/firewall/conntrack_helpers.go, internal/core/sysctl/known.go |
 | Docs | docs/guide/configuration.md |
-| Doc review | 2026-11-28: Compared the configuration guide's helper list with conntrackHelpers and ConntrackHelperTables. Each helper has its own nftables object in one of two shared tables, chosen by address family. |
+| Doc review | 2026-12-31: the ten helpers, their families and ports, the two shared tables, the sysctl keys and the guide section on conntrack match `conntrackHelpers`, `ConntrackHelperTables` and `ConntrackManagedKeys`. |
 | Defect review | 2026-10-07: no open spec or journal row found naming conntrack |
 | Extra criteria | supported: a parse test and a privileged apply test for system conntrack = none yet |
 

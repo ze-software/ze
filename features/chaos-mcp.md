@@ -13,7 +13,7 @@
 | Components | internal/chaos/mcp, internal/chaos/watchdog |
 | Real-path tests | test/chaos-web/mcp-control.ci, test/chaos-web/mcp-problems.ci, test/chaos-web/mcp-resources-served.ci, test/chaos-web/mcp-status.ci |
 | Docs | docs/guide/mcp/chaos.md |
-| Doc review | 2026-11-28: The six entries in mcp/tools.go match the chaos guide, `toolStatus` includes `StatsByFamily`, and the watchdog records the listed PROBLEM lines. |
+| Doc review | 2026-12-31: the six tools of `mcp/tools.go` match the guide, and `resolveMCPToken` takes the flag, then the environment, then a random token. |
 | Defect review | 2026-10-07: no journal row or immediate spec names internal/chaos/mcp |
 
 ## Description

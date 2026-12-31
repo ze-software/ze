@@ -15,7 +15,7 @@
 | Real-path tests | test/plugin/as112-enable.ci, test/plugin/as112-health.ci, test/plugin/as112-dot.ci, test/plugin/as112-doh.ci, test/plugin/as112-deny-from.ci, test/plugin/as112-healthcheck-announce.ci, test/plugin/redistribute-as112-announce.ci, test/parse/as112-config.ci |
 | RFCs | rfc7534, rfc7535, rfc7858, rfc8484 |
 | Docs | docs/guide/as112.md |
-| Doc review | 2026-11-28: `as112Producer.reconcile` gates enabled families on serving state when watchdog is enabled. The guide lists the `request as112 healthcheck` RPC. |
+| Doc review | 2026-12-31: the YANG leaves, the metric names, the show and request commands and the `ze_as112` gate match the description, and the guide describes the shared source access lists. Earlier, 2026-11-28: `as112Producer.reconcile` gates enabled families on serving state when watchdog is enabled. The guide lists the `request as112 healthcheck` RPC. |
 | Defect review | 2026-10-07: journal guard-added-to-one-half-of-a-pair.md row names the as112 DNS path; journal rows naming a Component, not each re-verified here: guard-added-to-one-half-of-a-pair.md:48, guard-added-to-one-half-of-a-pair.md:50, guard-added-to-one-half-of-a-pair.md:62, validated-value-discarded-by-its-caller.md:14, zero-value-as-valid-answer.md:47 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

@@ -14,7 +14,7 @@
 | Interop | bgp/bgp-addpath-readvertise-collision-frr |
 | RFCs | rfc7911 |
 | Docs | docs/guide/add-path.md |
-| Doc review | 2026-11-28: `fwdPathKeyFor`, `generatePath` and `releasePath` distinguish source path framing, generated identifiers and withdrawal lifetime. The ADD-PATH guide explains both source cases. |
+| Doc review | 2026-12-31: `generate`, `generatePath`, `releasePath`, `releaseSource` and `mintLocked` match the description of when an identifier is made, kept and freed. Earlier, 2026-11-28: `fwdPathKeyFor`, `generatePath` and `releasePath` distinguish source path framing, generated identifiers and withdrawal lifetime. The ADD-PATH guide explains both source cases. |
 | Defect review | 2026-10-07: journal zero-value-as-valid-answer rows (2026-09-20) name the RIB-out and JSON surfaces not this table; judged not to touch the regeneration table |
 
 ## Description

@@ -13,7 +13,7 @@
 | Components | internal/component/lg |
 | Real-path tests | test/ui/lg-birdwatcher-counts-unavailable.ci, test/ui/lg-peer-table-flat-payload.ci, test/reload/lg-pki-reference-reload.ci, test/plugin/lg-covering-lookup.ci, test/plugin/lg-aspath-search.ci, test/plugin/lg-token-gate.ci, test/plugin/lg-tls-default-on.ci |
 | Docs | docs/features/looking-glass.md |
-| Doc review | 2026-12-03: `authMiddleware` enforces explicit `auth-mode` (`open`, `secret`, `user`; no default) with `ze-lg-session` cookies, HTTP Basic Auth, per-command RBAC (HTTP 403 + `resolve cymru asn-name` degradation), `/lg/events` SSE revocation, per-IP refused-login rate limiting (HTTP 429 with `Retry-After` and `Cache-Control: no-store`, `ze_lg_login_refused_total`), `audit.LookingGlass` `auth-fail` logging, non-loopback TLS enforcement in `secret`/`user` modes, and pre-apply reload refusal on running `auth-mode`/`secret` changes. |
+| Doc review | 2026-12-31: the auth modes, the TLS rule, the routes of the server, the trace graph and the refused reload of `auth-mode` match `ze-lg-conf.yang`, `server.go` and `mgmt_auth_reload.go`. |
 | Defect review | 2026-12-03: `spec-login-identity-for-looking-glass-and-gnmi` implemented explicit `auth-mode`, AAA login, RBAC, rate limiting, and RFC 8522/6585/7235/7617 fixes; no open defect remains. |
 
 ## Description
