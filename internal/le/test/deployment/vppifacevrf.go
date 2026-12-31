@@ -79,7 +79,7 @@ func vrfSplitPortsConfig(oob bool) string {
 		vrfNetworkInstanceBlock(vrfBlueName, vrfBlueTable, []string{bgpSide}, ""),
 		"}\n",
 	)
-	return joined(bgpVPPBlockWith("", "kernel { }\n    vpp { }"), sshBlock, ifaces, nets)
+	return joined(bgpManagedVPPBlockWith("", "kernel { }\n    vpp { }"), sshBlock, ifaces, nets)
 }
 
 func vrfRebindBothRedConfig() string {
@@ -93,7 +93,7 @@ func vrfRebindBothRedConfig() string {
 		vrfNetworkInstanceBlock(vrfBlueName, vrfBlueTable, nil, ""),
 		"}\n",
 	)
-	return joined(bgpVPPBlockWith("", "kernel { }\n    vpp { }"), vrfSSHConfig("", "", ""), ifaces, nets)
+	return joined(bgpManagedVPPBlockWith("", "kernel { }\n    vpp { }"), vrfSSHConfig("", "", ""), ifaces, nets)
 }
 
 func vrfPipeAcrossVRFsConfig() string {
@@ -116,7 +116,7 @@ func vrfPipeAcrossVRFsConfig() string {
 		vrfNetworkInstanceBlock(vrfBlueName, vrfBlueTable, []string{bgpSide, vrfPipePortB}, blueStatic),
 		"}\n",
 	)
-	return joined(bgpVPPBlockWith("", "kernel { }\n    vpp { }"), vrfSSHConfig("", "", ""), ifaces, nets)
+	return joined(bgpManagedVPPBlockWith("", "kernel { }\n    vpp { }"), vrfSSHConfig("", "", ""), ifaces, nets)
 }
 
 func vrfUnderlaySeparationConfig(routerWG, neighborWG bgpKeys) string {
@@ -142,7 +142,7 @@ func vrfUnderlaySeparationConfig(routerWG, neighborWG bgpKeys) string {
 		vrfNetworkInstanceBlock(vrfRedName, vrfRedTable, []string{"gretun0", bgpOverWireguard}, ""),
 		"}\n",
 	)
-	return joined(bgpVPPBlockWithPorts(vppMount+"/ports-vrf-p4.cli", "", fibBlock.String()), ifaces, nets)
+	return joined(bgpManagedVPPBlockWithPorts(vppMount+"/ports-vrf-p4.cli", "", fibBlock.String()), ifaces, nets)
 }
 
 // vrfQuoted wraps s in double quotes for generated Ze config blocks.

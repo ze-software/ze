@@ -151,7 +151,7 @@ func (v *vppIface) proveStandaloneScenarios(selected []*standaloneScenario, work
 // so every container and network is deterministically removed on exit.
 func (v *vppIface) proveStandaloneScenario(one *standaloneScenario, work string) (ScenarioResult, error) {
 	result := ScenarioResult{Feature: one.feature, Outcome: OutcomeFail, Detail: one.missing}
-	v.cliSock = ""
+	v.cliSock = vppManagedCLISock
 	if _, err := v.prepareManagedVPPBundle(work); err != nil {
 		return result, err
 	}

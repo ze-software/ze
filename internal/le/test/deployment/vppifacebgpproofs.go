@@ -62,7 +62,7 @@ func (l *bgpLab) vlanHolds() bgpState {
 // The steering is given by vppctl. It proves the order of the sources, and not
 // that Ze steers a prefix.
 func (l *bgpLab) proveRouteWins() error {
-	config := joined(bgpVPPBlock(""), bgpInterfaces(bgpFullPort, bgpSideEntry), bgpStaticBlock, bgpBlock(bgpPeers[0]))
+	config := joined(bgpManagedVPPBlock(""), bgpInterfaces(bgpFullPort, bgpSideEntry), bgpStaticBlock, bgpBlock(bgpPeers[0]))
 	if err := l.startManagedLab(config); err != nil {
 		return err
 	}
@@ -468,7 +468,7 @@ func (l *bgpLab) provePairLate() error {
 		return err
 	}
 	config := func(entries ...string) string {
-		return joined(bgpVPPBlockWithPorts(vppMount+"/"+pairLatePorts, "", "vpp { }"),
+		return joined(bgpManagedVPPBlockWithPorts(vppMount+"/"+pairLatePorts, "", "vpp { }"),
 			bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry, joined(entries...)))
 	}
 	if err := l.startManagedLab(config()); err != nil {

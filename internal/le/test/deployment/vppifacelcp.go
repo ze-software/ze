@@ -56,6 +56,11 @@ func (v *vppIface) proveLCPPair(container string, one *vppScenario) (ScenarioRes
 	}
 	defer v.stopVPPProcess(daemon, seen)
 
+	if !await(seen, vppDaemonReadyLine, daemon, v.ScenarioWait) {
+		result.LogTail = seen.tailLines()
+		return result, nil
+	}
+
 	pair, lastLCP, err := v.awaitLCPPair(container, lcpLoopbackHostName, daemon)
 	if err != nil {
 		result.LogTail = seen.tailLines()

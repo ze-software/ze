@@ -247,12 +247,36 @@ func TestTheScratchDirectoryHoldsEveryConfiguration(t *testing.T) {
 	if !strings.Contains(string(body), "cli-listen /run/vpp/cli.sock") {
 		t.Errorf("the startup file does not create the CLI socket the queries use:\n%s", body)
 	}
-	if vppCLISock != vppManagedCLISock {
-		t.Errorf("vppCLISock = %q, want %q", vppCLISock, vppManagedCLISock)
+	if vppCLISock != "/run/vpp/cli.sock" {
+		t.Errorf("vppCLISock = %q, want /run/vpp/cli.sock", vppCLISock)
+	}
+	if vppManagedCLISock != "/run/ze-vpp/cli.sock" {
+		t.Errorf("vppManagedCLISock = %q, want /run/ze-vpp/cli.sock", vppManagedCLISock)
+	}
+	for name, cfg := range map[string]string{"vppBase": vppBase, "vppBaseLCP": vppBaseLCP} {
+		if !strings.Contains(cfg, "api-socket /run/vpp/api.sock;") {
+			t.Errorf("%s must target external /run/vpp/api.sock:\n%s", name, cfg)
+		}
+	}
+	for name, cfg := range map[string]string{"vppManagedBase": vppManagedBase, "vppManagedBaseLCP": vppManagedBaseLCP} {
+		if !strings.Contains(cfg, "api-socket "+vppManagedAPISock+";") {
+			t.Errorf("%s must target managed %s:\n%s", name, vppManagedAPISock, cfg)
+		}
 	}
 
 	for i := range vppScenarios {
 		one := &vppScenarios[i]
+		wantExt := one.feature == "ze-restart"
+		if one.legacyExternal != wantExt {
+			t.Errorf("%s legacyExternal = %t, want %t", one.feature, one.legacyExternal, wantExt)
+		}
+		wantSock := vppManagedAPISock
+		if wantExt {
+			wantSock = "/run/vpp/api.sock"
+		}
+		if !strings.Contains(one.config, "api-socket "+wantSock+";") {
+			t.Errorf("%s config missing api-socket %s:\n%s", one.feature, wantSock, one.config)
+		}
 		written, err := os.ReadFile(filepath.Join(work, "ze", one.file, "ze.conf")) //nolint:gosec // a path this test made
 		if err != nil {
 			t.Errorf("read %s: %v", one.file, err)

@@ -71,12 +71,8 @@ const (
 
 const vppExternalConfig = `vpp {
     enabled true;
-    api-socket /run/ze-vpp/api.sock;
-    stats { segment-size 16M; socket-path /run/ze-vpp/stats.sock; }
-    lcp { enabled false; }
-    cpu { poll-sleep 1ms; }
-    memory { main-heap 64M; buffers 1024; hugepage-size default; }
-    plugins { dpdk false; }
+    api-socket /run/vpp/api.sock;
+    stats { socket-path /run/vpp/stats.sock; }
 }
 `
 
@@ -143,18 +139,26 @@ type vppStaticRoute struct {
 	nextHops []string
 }
 
-// vppStaticFIBConfig answers a Ze configuration with managed VPP, fib-vpp
+// vppStaticFIBConfig answers a Ze configuration with external VPP, fib-vpp
 // enabled, and the given main-table static routes. An empty routes slice omits
 // the static block so a reload withdraws every previously programmed route.
 func vppStaticFIBConfig(routes []vppStaticRoute) string {
-	return vppStaticFIBConfigWithPorts(routes, "")
+	var tb textbuf.Buffer
+	tb.Str(vppExternalConfig).Byte('\n').Str("interface {\n    backend vpp;\n}\n\nfib {\n    vpp { }\n}\n")
+	renderStaticFIBRoutes(&tb, routes)
+	return tb.String()
 }
 
 func vppStaticFIBConfigWithPorts(routes []vppStaticRoute, portsCLI string) string {
 	var tb textbuf.Buffer
 	tb.Str(vppManagedEvidenceConfig(portsCLI)).Str("interface {\n    backend vpp;\n}\nfib {\n    vpp { }\n}\n")
+	renderStaticFIBRoutes(&tb, routes)
+	return tb.String()
+}
+
+func renderStaticFIBRoutes(tb *textbuf.Buffer, routes []vppStaticRoute) {
 	if len(routes) == 0 {
-		return tb.String()
+		return
 	}
 	tb.Str("\nstatic {\n    table default {\n")
 	for _, route := range routes {
@@ -165,7 +169,6 @@ func vppStaticFIBConfigWithPorts(routes []vppStaticRoute, portsCLI string) strin
 		tb.Str("            }\n        }\n")
 	}
 	tb.Str("    }\n}\n")
-	return tb.String()
 }
 
 // The mpls-label-pop inputs. The packet-generator interface is the one ze

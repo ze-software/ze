@@ -268,7 +268,7 @@ func (l *bgpLab) proveSLAACTap() error {
 		return err
 	}
 
-	config := joined(bgpVPPBlock(""), bgpInterfaces(bgpFullPort, bgpSideEntry))
+	config := joined(bgpManagedVPPBlock(""), bgpInterfaces(bgpFullPort, bgpSideEntry))
 	if err := l.startManagedLab(config); err != nil {
 		return err
 	}

@@ -82,7 +82,7 @@ const (
 
 func deleteConfig(blocks ...string) string {
 	var text textbuf.Buffer
-	text.Str(vppBaseLCP).Str("interface {\n    backend vpp;\n")
+	text.Str(vppManagedBaseLCP).Str("interface {\n    backend vpp;\n")
 	for _, block := range blocks {
 		text.Str(block)
 	}

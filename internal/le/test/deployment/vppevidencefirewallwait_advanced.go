@@ -284,7 +284,7 @@ func (v *VPP) startExternalVPPMode(container, work string, withLoopback bool) (s
 		return "", err
 	}
 	if withLoopback {
-		v.cliSock = vppLegacyCLISock
+		v.cliSock = vppCLISock
 		if err := v.Docker.ExecDetached(v.ctx, container, vppDaemonCommand, nil); err != nil {
 			return "", errors.New("failed to start external VPP: " + err.Error())
 		}

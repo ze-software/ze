@@ -75,10 +75,27 @@ const (
 	GRERemote = "10.10.10.2"
 )
 
-// The ze VPP block, with LCP off and with it on. Ze supervises its own
+// The ze VPP block, with LCP off and with it on. The external constants talk to
+// an already-running /run/vpp daemon; the managed constants supervise Ze's own
 // bundled VPP inside the container using container-safe memory/plugin defaults.
 const (
 	vppBase = `vpp {
+    enabled true;
+    api-socket /run/vpp/api.sock;
+    stats { socket-path /run/vpp/stats.sock; }
+    lcp { enabled false; }
+    plugins { wireguard true; }
+}
+`
+	vppBaseLCP = `vpp {
+    enabled true;
+    api-socket /run/vpp/api.sock;
+    stats { socket-path /run/vpp/stats.sock; }
+    lcp { enabled true; }
+    plugins { wireguard true; }
+}
+`
+	vppManagedBase = `vpp {
     enabled true;
     api-socket /run/ze-vpp/api.sock;
     stats { segment-size 16M; socket-path /run/ze-vpp/stats.sock; }
@@ -88,7 +105,7 @@ const (
     plugins { dpdk false; wireguard true; }
 }
 `
-	vppBaseLCP = `vpp {
+	vppManagedBaseLCP = `vpp {
     enabled true;
     api-socket /run/ze-vpp/api.sock;
     stats { segment-size 16M; socket-path /run/ze-vpp/stats.sock; }
@@ -216,6 +233,7 @@ type vppScenario struct {
 	fallbackNeedles []string
 	provenDetail    string
 	missingDetail   string
+	legacyExternal  bool
 	prove           func(v *vppIface, container string, one *vppScenario) (ScenarioResult, error)
 }
 
@@ -268,7 +286,7 @@ var vppScenarios = []vppScenario{
 		// VPP's own record that the check is on the interface's receive path.
 		feature:      "ipv4-urpf",
 		file:         "urpf.conf",
-		config:       joined(vppBase, urpfBlock),
+		config:       joined(vppManagedBase, urpfBlock),
 		needsPlugins: []string{URPFPlugin},
 		skipDetail: joined(URPFPlugin, " not loaded in this image; ze refuses an ipv4 rpf-check at apply",
 			" naming the plugin (unit-tested). Image limit recorded."),
@@ -280,7 +298,7 @@ var vppScenarios = []vppScenario{
 	{
 		feature: "gre-tunnel",
 		file:    "tunnel.conf",
-		config:  joined(vppBase, greBlock),
+		config:  joined(vppManagedBase, greBlock),
 		probe:   "show gre tunnel",
 		needles: []string{GRERemote, GRELocal},
 		// A VPP release that names the object differently still lists the
@@ -294,7 +312,7 @@ var vppScenarios = []vppScenario{
 	{
 		feature: "span-mirror",
 		file:    "mirror.conf",
-		config:  joined(vppBase, mirrorBlock),
+		config:  joined(vppManagedBase, mirrorBlock),
 		probe:   "show interface span",
 		// A configured SPAN entry names the source interface and a direction;
 		// an empty table has neither.
@@ -305,7 +323,7 @@ var vppScenarios = []vppScenario{
 	{
 		feature:      "wireguard",
 		file:         "wg.conf",
-		config:       joined(vppBase, wireguardBlock),
+		config:       joined(vppManagedBase, wireguardBlock),
 		needsPlugins: []string{WireguardPlugin},
 		skipDetail: joined(WireguardPlugin, " not loaded in this image; ze rejects at apply",
 			" and doctor-vpp-wireguard flags it (unit-tested). Image limit recorded."),
@@ -317,7 +335,7 @@ var vppScenarios = []vppScenario{
 	{
 		feature:      "lcp-pair",
 		file:         "lcp.conf",
-		config:       joined(vppBaseLCP, lcpBlock),
+		config:       joined(vppManagedBaseLCP, lcpBlock),
 		needsPlugins: []string{LinuxCPPlugin, LinuxNLPlugin},
 		skipDetail: joined(LinuxCPPlugin, " / ", LinuxNLPlugin, " not loaded in this image;",
 			" LCP pair creation is unit-tested and doctor-vpp-lcp-netns covers the",
@@ -342,10 +360,11 @@ var vppScenarios = []vppScenario{
 		prove:         (*vppIface).proveInterfaceDelete,
 	},
 	{
-		feature:      "ze-restart",
-		file:         "restart.conf",
-		config:       restartConfig(restartKeptBlock, restartGoneBlock),
-		needsPlugins: []string{WireguardPlugin},
+		feature:        "ze-restart",
+		file:           "restart.conf",
+		config:         restartConfig(restartKeptBlock, restartGoneBlock),
+		needsPlugins:   []string{WireguardPlugin},
+		legacyExternal: true,
 		skipDetail: joined(WireguardPlugin, " not loaded in this image; what Ze keeps after a restart is",
 			" unit-tested. Image limit recorded."),
 		probe:         "show interface",

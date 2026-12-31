@@ -224,7 +224,9 @@ func (l *standaloneLab) proveVLANQoSReload() error {
 		return err
 	}
 
-	// Sub-phase A: control pair created directly with QoS maps.
+	// Sub-phase A: control pair created directly with QoS maps. Managed startZe
+	// launches a fresh VPP process with no prior QoS map pool; empty QoS tables
+	// are verified in Sub-phase B and Stage 2 via vlanQoSPairPending.
 	if err := l.startZe(qosConfigFile, vlanQoSControlConfig()); err != nil {
 		return err
 	}

@@ -241,7 +241,7 @@ func (l *bgpLab) startLab() error {
 }
 
 func (l *bgpLab) startVPPWithLog() error {
-	l.cliSock = vppLegacyCLISock
+	l.cliSock = vppCLISock
 	cmd := []string{"sh", "-c", "exec vpp -c /run/vpp/startup.conf > /run/vpp/vpp.stderr 2>&1"}
 	if err := l.Docker.ExecDetached(l.ctx, l.vpp, cmd, nil); err != nil {
 		return errors.New("failed to start VPP inside the evidence container: " + err.Error())

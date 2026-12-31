@@ -546,7 +546,7 @@ func decodeHandshake(output string) (at, now uint64, err error) {
 // not. The finding names it, and the two blocks of its fix bring the session.
 func (l *bgpLab) proveFarNeighbor() error {
 	config := func(fib string) string {
-		return joined(bgpVPPBlockWith("", fib), bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry),
+		return joined(bgpManagedVPPBlockWith("", fib), bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry),
 			bgpStaticRoute("198.18.99.0/24", bgpNeighbor4), bgpBlock(bgpFarPeer))
 	}
 	if err := l.ip(l.neighbor, joined("addr replace ", bgpFarPeer.remote, "/32 dev lo")); err != nil {

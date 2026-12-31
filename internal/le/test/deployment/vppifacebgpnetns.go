@@ -111,7 +111,7 @@ func (l *bgpLab) proveSettingRefused() error {
 // learns nothing from that in the named namespace either.
 func (l *bgpLab) proveNamedNetns() error {
 	config := func(entries ...string) string {
-		return joined(bgpVPPBlock(bgpNetnsSetting),
+		return joined(bgpManagedVPPBlock(bgpNetnsSetting),
 			bgpInterfaces(bgpEthernet(bgpPort, bgpPortVPP, bgpPortUnit), bgpSideEntry, joined(entries...)))
 	}
 	if err := l.startManagedLab(config()); err != nil {

@@ -243,6 +243,19 @@ func TestVPPSelectedScenariosFilterAndOrder(t *testing.T) {
 		t.Fatal("managed evidence selection unexpectedly requested external VPP")
 	}
 
+	if !strings.Contains(vppExternalConfig, "api-socket /run/vpp/api.sock;") {
+		t.Fatalf("vppExternalConfig must use external /run/vpp/api.sock:\n%s", vppExternalConfig)
+	}
+	if extFIB := vppStaticFIBConfig(nil); !strings.Contains(extFIB, "api-socket /run/vpp/api.sock;") {
+		t.Fatalf("vppStaticFIBConfig must use external /run/vpp/api.sock:\n%s", extFIB)
+	}
+	if managedFIB := vppStaticFIBConfigWithPorts(nil, ""); !strings.Contains(managedFIB, "api-socket "+vppManagedAPISock+";") {
+		t.Fatalf("vppStaticFIBConfigWithPorts must use %s:\n%s", vppManagedAPISock, managedFIB)
+	}
+	if mplsFIB := vppFIBConfigWithPorts(true, ""); !strings.Contains(mplsFIB, "api-socket "+vppManagedAPISock+";") {
+		t.Fatalf("vppFIBConfigWithPorts must use %s:\n%s", vppManagedAPISock, mplsFIB)
+	}
+
 	v.Scenarios = []string{VPPScenarioFirewall, VPPScenarioIPsec}
 	withIPsec, err := v.selectedScenarioRuns()
 	if err != nil {

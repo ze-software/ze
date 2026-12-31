@@ -111,8 +111,7 @@ const (
 	vppManagedFolderTarget = vppMount + "/folder"
 	vppManagedLocalFolder  = "/var/lib/ze-vpp-folder"
 	vppManagedBackupDir    = zeRunDir + "/backups"
-	vppLegacyCLISock       = "/run/vpp/cli.sock"
-	vppCLISock             = vppManagedCLISock
+	vppCLISock             = "/run/vpp/cli.sock"
 	// zeRunDir is the container-private root under which each daemon's config
 	// directory is staged, so the root daemon owns every ancestor of its store.
 	zeRunDir = "/run/ze"
@@ -306,7 +305,7 @@ func (v *vppIface) effectiveCLISock() string {
 // cleanManagedVPPSockets removes stale managed VPP runtime sockets and start
 // records before launching the next Ze + managed VPP instance in the container.
 func (v *vppIface) cleanManagedVPPSockets(container string) {
-	v.cliSock = ""
+	v.cliSock = vppManagedCLISock
 	_, _ = v.containerText(container, "rm", "-f",
 		vppManagedAPISock, vppManagedCLISock, vppManagedStatsSock, vppManagedStartRecord)
 }
@@ -498,13 +497,13 @@ func (v *vppIface) proveShared(started VPPIfaceReport, selected []*vppScenario, 
 		return report, err
 	}
 
-	return v.proveScenarios(report, selected, manifest)
+	return v.proveScenarios(report, selected, manifest, work)
 }
 
 // proveScenarios checks bundle plugins and runs each scenario until one fails.
-// Each scenario starts Ze supervising its own managed VPP child and cleanly
-// stops Ze (and VPP) before the next scenario begins.
-func (v *vppIface) proveScenarios(report VPPIfaceReport, selected []*vppScenario, manifest *programbundle.Manifest) (VPPIfaceReport, error) {
+// Migrated scenarios start Ze supervising its own managed VPP child, while
+// legacyExternal scenarios share an external /run/vpp daemon across restarts.
+func (v *vppIface) proveScenarios(report VPPIfaceReport, selected []*vppScenario, manifest *programbundle.Manifest, work string) (VPPIfaceReport, error) {
 	loaded := make(map[string]bool, len(vppReportedPlugins))
 	for _, plugin := range vppReportedPlugins {
 		state := bundleHasPlugin(manifest, plugin)
@@ -512,11 +511,23 @@ func (v *vppIface) proveScenarios(report VPPIfaceReport, selected []*vppScenario
 		report.Plugins = append(report.Plugins, PluginState{Name: plugin, Loaded: state})
 	}
 
+	externalStarted := false
 	for _, one := range selected {
 		if err := v.checkDaemonsStopped(); err != nil {
 			return report, err
 		}
-		v.cleanManagedVPPSockets(report.Container)
+		if one.legacyExternal {
+			if externalStarted {
+				v.cliSock = vppCLISock
+			} else {
+				if err := v.startVPP(report.Container, work); err != nil {
+					return report, err
+				}
+				externalStarted = true
+			}
+		} else {
+			v.cleanManagedVPPSockets(report.Container)
+		}
 		result, err := v.proveOne(report.Container, one, loaded)
 		if err != nil {
 			return report, err
@@ -699,7 +710,7 @@ func (v *vppIface) startContainer(name, work string) (func() string, error) {
 // If VPP never creates its API socket, the container's own log is the only
 // evidence of the cause. Thus, the error includes the log.
 func (v *vppIface) startVPP(name, work string) error {
-	v.cliSock = vppLegacyCLISock
+	v.cliSock = vppCLISock
 	if err := v.Docker.ExecDetached(v.ctx, name, vppDaemonCommand, nil); err != nil {
 		return errors.New("failed to start VPP inside the evidence container: " + err.Error())
 	}

@@ -175,7 +175,9 @@ func (v *VPP) Run(ctx context.Context) (report VPPReport, err error) {
 	}
 
 	for _, step := range steps {
-		if !externalVPP {
+		if isExternalVPPScenario(step.name) {
+			v.cliSock = vppCLISock
+		} else {
 			v.cleanManagedVPPSockets(report.Container)
 		}
 		scenario, runErr := step.run(report.Container, work)
@@ -276,20 +278,29 @@ func needsIPsecProbe(steps []vppEvidenceRunStep) bool {
 	return false
 }
 
+// isExternalVPPScenario reports whether one scenario still relies on an
+// externally started /run/vpp daemon rather than Ze's managed VPP bundle.
+func isExternalVPPScenario(name string) bool {
+	switch name {
+	case VPPScenarioIPsec,
+		VPPScenarioFIBStaleSweep,
+		VPPScenarioTrafficInterface,
+		VPPScenarioTrafficProtocol,
+		VPPScenarioTrafficDSCP,
+		VPPScenarioTrafficMultiClass,
+		VPPScenarioFirewall,
+		VPPScenarioFirewallNAT44,
+		VPPScenarioIPsecVPPTunnel:
+		return true
+	}
+	return false
+}
+
 // needsExternalVPP reports whether any selected evidence step still relies on
 // an externally started /run/vpp daemon rather than Ze's managed VPP bundle.
 func needsExternalVPP(steps []vppEvidenceRunStep) bool {
 	for _, step := range steps {
-		switch step.name {
-		case VPPScenarioIPsec,
-			VPPScenarioFIBStaleSweep,
-			VPPScenarioTrafficInterface,
-			VPPScenarioTrafficProtocol,
-			VPPScenarioTrafficDSCP,
-			VPPScenarioTrafficMultiClass,
-			VPPScenarioFirewall,
-			VPPScenarioFirewallNAT44,
-			VPPScenarioIPsecVPPTunnel:
+		if isExternalVPPScenario(step.name) {
 			return true
 		}
 	}

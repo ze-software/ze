@@ -90,12 +90,27 @@ func bgpVPPBlock(lcp string) string { return bgpVPPBlockWith(lcp, "vpp { }") }
 
 // bgpVPPBlockWith also names the places Ze writes its routes to.
 func bgpVPPBlockWith(lcp, fib string) string {
-	return bgpVPPBlockWithPorts(bgpPortsCLIPath, lcp, fib)
+	return joined(`vpp {
+    enabled true;
+    api-socket /run/vpp/api.sock;
+    stats { socket-path /run/vpp/stats.sock; }
+    plugins { wireguard true; }
+`, lcp, "}\nfib {\n    ", fib, "\n}\n")
 }
 
-// bgpVPPBlockWithPorts renders a managed VPP block using portsCLI plus fib
-// configuration, omitting lcp when lcp is empty.
-func bgpVPPBlockWithPorts(portsCLI, lcp, fib string) string {
+// bgpManagedVPPBlock renders a managed VPP block using bgpPortsCLIPath and
+// default vpp FIB routing.
+func bgpManagedVPPBlock(lcp string) string { return bgpManagedVPPBlockWith(lcp, "vpp { }") }
+
+// bgpManagedVPPBlockWith renders a managed VPP block using bgpPortsCLIPath
+// and custom fib routing.
+func bgpManagedVPPBlockWith(lcp, fib string) string {
+	return bgpManagedVPPBlockWithPorts(bgpPortsCLIPath, lcp, fib)
+}
+
+// bgpManagedVPPBlockWithPorts renders a managed VPP block using portsCLI plus
+// fib configuration, omitting lcp when lcp is empty.
+func bgpManagedVPPBlockWithPorts(portsCLI, lcp, fib string) string {
 	return joined(`vpp {
     enabled true;
     api-socket `, vppManagedAPISock, `;

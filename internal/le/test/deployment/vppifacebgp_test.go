@@ -186,12 +186,28 @@ func TestFindingLacks(t *testing.T) {
 	}
 }
 
-// VALIDATES: the vpp block of the BGP scenarios leaves the Linux control plane
-// at its defaults, binds managed VPP sockets, and loads ports.cli.
+// VALIDATES: the external vpp block keeps /run/vpp defaults and no startup
+// script, while the managed vpp block binds managed VPP sockets and loads ports.cli.
 func TestBGPScenariosUseTheDefaults(t *testing.T) {
-	vppBlk := bgpVPPBlock("")
+	extBlk := bgpVPPBlock("")
+	if strings.Contains(extBlk, "lcp") {
+		t.Fatal("the external vpp block of the BGP scenarios has an lcp setting")
+	}
+	if strings.Contains(extBlk, "startup-cli-file") {
+		t.Fatalf("external bgpVPPBlock(\"\") unexpectedly sets startup-cli-file:\n%s", extBlk)
+	}
+	for _, want := range []string{
+		"api-socket /run/vpp/api.sock;",
+		"socket-path /run/vpp/stats.sock;",
+	} {
+		if !strings.Contains(extBlk, want) {
+			t.Errorf("external bgpVPPBlock(\"\") missing %q:\n%s", want, extBlk)
+		}
+	}
+
+	vppBlk := bgpManagedVPPBlock("")
 	if strings.Contains(vppBlk, "lcp") {
-		t.Fatal("the vpp block of the BGP scenarios has an lcp setting")
+		t.Fatal("the managed vpp block of the BGP scenarios has an lcp setting")
 	}
 	for _, want := range []string{
 		"api-socket " + vppManagedAPISock + ";",
@@ -201,7 +217,7 @@ func TestBGPScenariosUseTheDefaults(t *testing.T) {
 		"startup-cli-file " + bgpPortsCLIPath + ";",
 	} {
 		if !strings.Contains(vppBlk, want) {
-			t.Errorf("bgpVPPBlock(\"\") missing %q:\n%s", want, vppBlk)
+			t.Errorf("bgpManagedVPPBlock(\"\") missing %q:\n%s", want, vppBlk)
 		}
 	}
 	for _, linuxCP := range []bool{true, false} {
