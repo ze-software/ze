@@ -379,8 +379,14 @@ func stampFresh(path string, now time.Time) bool {
 // writeStamp replaces the stamp through a rename, so an unlocked reader sees
 // the old value or the new one and never a partial write.
 func writeStamp(path string, now time.Time) error {
+	return replaceFile(path, strconv.AppendInt(nil, now.Unix(), 10))
+}
+
+// replaceFile writes a file of tmp/store-trim beside itself and renames it into
+// place, so a reader sees the old content or the new.
+func replaceFile(path string, content []byte) error {
 	temporary := path + ".new." + strconv.Itoa(os.Getpid())
-	if err := os.WriteFile(temporary, strconv.AppendInt(nil, now.Unix(), 10), 0o600); err != nil {
+	if err := os.WriteFile(temporary, content, 0o600); err != nil {
 		return err
 	}
 	if err := os.Rename(temporary, path); err != nil {
@@ -498,7 +504,9 @@ type BudgetTrim struct {
 	Error          string `json:"error,omitempty"`
 }
 
-// StoreTrim is what one trim did to one store.
+// StoreTrim is what one trim did to one store. Shared and SharedBytes count the
+// builds shareLaunchers replaced by a clone and their length, and Unfinished
+// says why it left some for the next trim.
 type StoreTrim struct {
 	Name           string `json:"name"`
 	Path           string `json:"path"`
@@ -506,6 +514,9 @@ type StoreTrim struct {
 	SizeAfter      int64  `json:"size-after"`
 	EntriesRemoved int    `json:"entries-removed"`
 	Kept           int    `json:"kept,omitempty"`
+	Shared         int    `json:"shared,omitempty"`
+	SharedBytes    int64  `json:"shared-bytes,omitempty"`
+	Unfinished     string `json:"unfinished,omitempty"`
 	Skipped        string `json:"skipped,omitempty"`
 	Refused        string `json:"refused,omitempty"`
 	Contended      string `json:"contended,omitempty"`
@@ -528,7 +539,8 @@ func (r trimReport) verdict() int {
 			return 1
 		}
 	}
-	for _, store := range r.Stores {
+	for i := range r.Stores {
+		store := &r.Stores[i]
 		if store.Refused != "" {
 			return 1
 		}
@@ -573,7 +585,8 @@ func (r trimReport) Text() string {
 		}
 		text.Str(line.String()).Byte('\n')
 	}
-	for _, store := range r.Stores {
+	for i := range r.Stores {
+		store := &r.Stores[i]
 		var line textbuf.Buffer
 		line.PadRight(store.Name, cacheNameWidth)
 		switch {
@@ -586,6 +599,13 @@ func (r trimReport) Text() string {
 				Str(gibibytes(store.SizeAfter)).Str(", ").Int(int64(store.EntriesRemoved)).Str(" removed")
 			if store.Kept != 0 {
 				line.Str(", ").Int(int64(store.Kept)).Str(" kept")
+			}
+			if store.Shared != 0 {
+				line.Str(", ").Int(int64(store.Shared)).Str(" now sharing ").Str(gibibytes(store.SharedBytes)).
+					Str(" with an identical build")
+			}
+			if store.Unfinished != "" {
+				line.Str("; unfinished: ").Str(store.Unfinished)
 			}
 			if store.Contended != "" {
 				line.Str(" (a concurrent build kept writing: ").Str(store.Contended).Byte(')')
@@ -716,9 +736,10 @@ func trimStoresWith(root, automatic string, scan func() ([]procscan.Process, err
 	trimTestTemp(ctx, &testTemp, liveness)
 	report.Stores = append(report.Stores, testTemp)
 	goTemp, goTempErr := goTempDir(ctx)
-	for _, row := range fallbackTempRows(testTemp, goTemp, goTempErr, os.TempDir()) {
-		trimFallbackTemp(ctx, &row, liveness)
-		report.Stores = append(report.Stores, row)
+	fallbackRows := fallbackTempRows(testTemp, goTemp, goTempErr, os.TempDir())
+	for i := range fallbackRows {
+		trimFallbackTemp(ctx, &fallbackRows[i], liveness)
+		report.Stores = append(report.Stores, fallbackRows[i])
 	}
 	return report, report.verdict()
 }

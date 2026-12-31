@@ -77,9 +77,9 @@ func urgentTrimWith(root string, need int64, pass cachePass) UrgentTrim {
 		SizeBefore: line.SizeBefore, SizeAfter: line.SizeAfter,
 		EntriesRemoved: line.EntriesRemoved, Unmet: line.Unmet, Error: line.Error,
 	}
-	for _, row := range rows {
+	for i := range rows {
 		if urgent.Error == "" {
-			urgent.Error = row.Error + row.Refused
+			urgent.Error = rows[i].Error + rows[i].Refused
 		}
 	}
 	return urgent

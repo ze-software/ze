@@ -534,9 +534,12 @@ already running from it keeps its inode. `bin/le`, `bin/ze` and every other
 name check would refuse. A `bin/le-<OS>-<architecture>/` left by the launcher
 before `bin/builds` (`bin/le-Linux-aarch64/`) is judged the same way as a named
 build and goes once idle: the launcher writes no such directory any more.
+Named builds with identical content share their disk space until one is rebuilt
+(the `le-sharing` row, same section).
 
 <!-- source: internal/le/go/toolchain/gotoolchain.go -- NamedLauncherDir, NamedLauncherName -->
 <!-- source: internal/le/scratch/livetrim.go -- trimLaunchers, pathNamedInArgv -->
+<!-- source: internal/le/scratch/launchershare.go -- shareLaunchers -->
 <!-- source: internal/le/session/idle.go -- TreeIdle -->
 
 ## A bare `go test` is not `./le test unit`
@@ -1721,7 +1724,8 @@ may be using, by age and liveness and never by size: named launchers
 (`launchers`, see "Launcher builds do not overwrite running binaries"), session
 directories (`sessions`) and orphaned testbins (`testbins`, both in "Scratch
 files"), the launcher's builds (`builds`) and what agents leave directly in
-`bin/` (`agent-files`). First it checks whether host processes are visible
+`bin/` (`agent-files`). It also makes identical named builds share their disk
+space (`le-sharing`). First it checks whether host processes are visible
 (`procscan.CheckoutProcessScope`): inside a QEMU guest (`ZE_QEMU=1`, the
 `qemu-held-by-host` job stand-in, or a checkout mounted over `9p` or
 `virtiofs`) or a container (`/.dockerenv`, `/run/.containerenv`, or `container`
@@ -1752,6 +1756,32 @@ command still running from a superseded build keeps its file.
 | `builds` | `.building/`, anything else | never: the launcher reclaims a lock whose owner died |
 | `agent-files` | any `bin/` entry but `le`, `le-*`, `le.*`, `ze*` and `builds`, in the Ze checkout only, whose `.gitignore` ignores `/bin/` | nothing in it (its newest mtime, the whole tree for a directory) was written for a day; a symbolic link is never removed |
 | `commit-artifacts` | regular files directly under `tmp/` matching `commit-*.sh`, `commit-*.index`, or `commit-msg-*.txt` (excluding approval files, directories, and symlinks) | the file is at least 7 days old and no running process names it in its argv |
+
+The `le-sharing` row removes nothing. Each named build is 110 to 300 MB and many
+are identical, so it replaces every `bin/le-<name>/le` whose content another one
+holds by a copy-on-write clone (`clonefile` on macOS, `FICLONE` on Linux).
+
+- **The builds stay separate files.** Rewriting one never changes another, which
+  a hard link would not give. Each keeps its mode and modification time, and its
+  directory's time, so the `launchers` row still sees an unused build as unused.
+- **A build in use by its builder is left alone.** The step skips a directory
+  that holds the launcher's `le.new.<pid>`. It renames the clone into place only
+  when the clone hashes equal and the build is still the same inode, size and
+  time.
+- **Where the filesystem cannot clone**, nothing changes and the row is a skip
+  that says so.
+- **An unchanged build is read once.** Only builds of equal size are hashed.
+  `tmp/store-trim/shared-builds.json` records the inode, size, time and SHA-256
+  of each build that was judged, and one that still matches is not read again.
+  No build is replaced on the record alone, so a stale line can only delay
+  sharing. Deleting the file costs one full read.
+- **It stops after five minutes**, says `unfinished`, and the next trim goes on.
+
+The row reports how many builds it shared and their length. Its sizes, like
+those of `du`, count a clone in full: `df` shows the space gained.
+<!-- source: internal/le/scratch/launchershare.go -- shareLaunchers, sharePass.shareBuild, sharePass.replace, readShareRecord -->
+<!-- source: internal/le/scratch/clone_darwin.go -- cloneFile -->
+<!-- source: internal/le/scratch/clone_linux.go -- cloneFile -->
 
 The `test-temp` row is the per-user Go temp base `~/.cache/zt` (see
 "Where a Go test keeps its temp dirs"). No session owns an entry, because every

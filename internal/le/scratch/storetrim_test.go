@@ -411,9 +411,9 @@ func checkoutOnly(t *testing.T) (root string, targets []cleanTarget) {
 
 func rowNamed(t *testing.T, rows []StoreTrim, name string) StoreTrim {
 	t.Helper()
-	for _, row := range rows {
-		if row.Name == name {
-			return row
+	for i := range rows {
+		if rows[i].Name == name {
+			return rows[i]
 		}
 	}
 	t.Fatalf("no %s row in %+v", name, rows)

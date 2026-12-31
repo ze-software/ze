@@ -1,6 +1,7 @@
 // Design: docs/contributing/running-commands.md -- "Scratch files", the liveness stores of the store trim
 // Related: storetrim.go -- trimStores, which runs this pass after the caches
 // Related: cachetrim.go -- treeBytes, the allocated-size walk both passes share
+// Detail: launchershare.go -- the row that makes identical named builds share their content
 // Related: gotemptrim.go -- the rows of the temp directories Go falls back to
 
 package scratch
@@ -88,6 +89,7 @@ const (
 	agentFilesStore      = "agent-files"
 	commitArtifactsStore = "commit-artifacts"
 	exportVendorStore    = "export-vendor"
+	launcherShareStore   = "le-sharing"
 	noSessionRoot        = "no tmp/session directory"
 	testbinPIDPrefix     = "testbin-pid-"
 	scratchSubdir        = "scratch"
@@ -136,8 +138,10 @@ func (pass *livenessPass) processesUnseen() (skipped, failed string) {
 
 // trimLiveness trims the stores a live session or host process may be using:
 // named launchers, session directories, orphaned testbins, the launcher's
-// builds and agents' own entries in bin/. It answers one row for each, in that
-// order.
+// builds, agents' own entries in bin/, commit artifacts and exported vendor
+// trees. The named launchers it keeps then share their content where they are
+// identical (shareLaunchers). It answers one row for each, in the order of
+// livenessRows.
 //
 // Inside an isolated QEMU guest or container (ProcessScopeIsolated), host
 // processes are not visible so every row skips and removes nothing. When the
@@ -170,6 +174,7 @@ func trimLiveness(ctx context.Context, root string, pass *livenessPass) []StoreT
 	trimAgentFiles(ctx, &rows[4], pass)
 	trimCommitArtifacts(ctx, &rows[5], pass)
 	trimExportVendor(ctx, &rows[6], pass)
+	shareLaunchers(ctx, root, &rows[7], buildOperations{clone: cloneFile, hash: hashFile})
 	kept, unwalked := trimSessions(ctx, &rows[1], pass)
 	if unwalked != "" {
 		rows[2].Skipped = unwalked
@@ -181,7 +186,7 @@ func trimLiveness(ctx context.Context, root string, pass *livenessPass) []StoreT
 
 // livenessRows answers the liveness rows, untouched, in report order:
 // launchers, sessions, testbins, builds, agent files, commit artifacts,
-// export-vendor. trimLiveness indexes them in this order.
+// export-vendor, launcher sharing. trimLiveness indexes them in this order.
 func livenessRows(root string) []StoreTrim {
 	return []StoreTrim{
 		{Name: launcherStore, Path: filepath.Join(root, "bin")},
@@ -191,6 +196,7 @@ func livenessRows(root string) []StoreTrim {
 		{Name: agentFilesStore, Path: filepath.Join(root, "bin")},
 		{Name: commitArtifactsStore, Path: filepath.Join(root, "tmp")},
 		{Name: exportVendorStore, Path: filepath.Join(root, "cache", "export-vendor")},
+		{Name: launcherShareStore, Path: filepath.Join(root, "bin")},
 	}
 }
 
@@ -201,7 +207,7 @@ func livenessRows(root string) []StoreTrim {
 func trimLaunchers(ctx context.Context, row *StoreTrim, pass *livenessPass) {
 	entries, err := os.ReadDir(row.Path)
 	if errors.Is(err, fs.ErrNotExist) {
-		row.Skipped = "no bin/ directory"
+		row.Skipped = noBinDirectory
 		return
 	}
 	if err != nil {
@@ -457,7 +463,7 @@ func failedRecordSuffix(suffix string) bool {
 func trimAgentFiles(ctx context.Context, row *StoreTrim, pass *livenessPass) {
 	entries, err := os.ReadDir(row.Path)
 	if errors.Is(err, fs.ErrNotExist) {
-		row.Skipped = "no bin/ directory"
+		row.Skipped = noBinDirectory
 		return
 	}
 	if err != nil {
