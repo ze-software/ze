@@ -9,8 +9,8 @@
 // daemon store is initialized or VPP steering failed). When no persistent store
 // exists and no SRv6 service route was requested, plain IP and MPLS routes are
 // programmed normally and this check stays silent. It runs in the runtime phase
-// through fib-vpp's own doctor callback, because the writer lives in fib-vpp's
-// process, which may be a forked one.
+// through fib-vpp's own doctor callback, because only the running writer in the
+// daemon holds this state.
 //
 // It also warns about SRv6 steering that stays in a VPP table the main table
 // used before `fib vpp table-id` changed, once the replay after the restart had

@@ -13,7 +13,7 @@ const vppDataPlane = "vpp"
 // init registers the reader `show mpls forwarding` answers from when the
 // config selects VPP. It runs in every process that links this package, and
 // the reader reads VPP itself, so it serves the daemon's command handler
-// whether the fib-vpp writer runs in the daemon or forked.
+// without the fib-vpp writer.
 func init() {
 	if err := mplsfib.RegisterForwardingReader(vppDataPlane, readMPLSForwarding); err != nil {
 		panic("BUG: fib-vpp: MPLS forwarding reader registration refused: " + err.Error())

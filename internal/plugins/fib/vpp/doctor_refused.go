@@ -5,7 +5,7 @@
 // The fib-vpp-refused-routes check reports each route the writer refused because
 // its table, or the table its next hop is looked up in, is one no route can
 // name. It runs in the runtime phase through fib-vpp's own doctor callback,
-// because the refusals live in fib-vpp's process, which may be a forked one.
+// because only the running writer in the daemon holds the refusals.
 package fibvpp
 
 import (

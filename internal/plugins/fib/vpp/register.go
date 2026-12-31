@@ -12,7 +12,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/segmentrouting"
 	"github.com/ze-software/ze/internal/component/iface"
-	"github.com/ze-software/ze/internal/component/plugin/cli"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
@@ -77,6 +76,10 @@ func init() {
 		YANG:                    fibvppyang.ZeFibVPPConf,
 		Sends:                   fibVPPSends(),
 		RunEngine:               runFibVPPPlugin,
+		// The plugin reaches VPP through the connector the vpp component holds
+		// in the daemon (vppcomp.GetActiveConnector). A forked process holds
+		// none, so it would program no route.
+		RunsInProcessOnly: true,
 		// `ze config validate` runs no plugin, so the refusals of a start are
 		// judged in this process.
 		InProcessConfigVerifier: verifyFibVPPConfig,
@@ -90,13 +93,6 @@ func init() {
 		ConfigureEventBus: func(eb ze.EventBus) {
 			setFibVPPEventBus(eb)
 		},
-	}
-	reg.CLIHandler = func(args []string) int {
-		cfg := cli.BaseConfig(&reg)
-		cfg.ConfigLogger = func(level string) {
-			setFibVPPLogger(slogutil.PluginLogger(reg.Name, level))
-		}
-		return cli.RunPlugin(cfg, args)
 	}
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: fib-vpp: registration failed: " + err.Error())

@@ -9,6 +9,15 @@ Design notes for forwarding information base programming across the Linux kernel
 | [fib-depth-4-srv6.md](fib-depth-4-srv6.md) | SRv6 ingress encapsulation programming in the kernel and VPP FIB backends |
 | [fib-vpp-route-ownership.md](fib-vpp-route-ownership.md) | Route ownership tagging, stale IP route sweeping, and the routes VPP refused or did not answer for, in `fib-vpp` |
 
+## Both writers run inside the daemon only
+
+`fib-kernel` and `fib-vpp` declare `RunsInProcessOnly`, because each one uses state that a process of its own does not hold. `fib-vpp` reaches VPP through the connection that the `vpp` component holds in the daemon (`vppcomp.GetActiveConnector`). The reasons of `fib-kernel` are in [mpls-kernel.md](../mpls/mpls-kernel.md). Config validation refuses `process separate;` for both, and `ze plugin fib-kernel` and `ze plugin fib-vpp` exit 1 with the `internal` endpoint to write ([registration fields](../plugin/plugin-system.md#registration-fields)).
+
+<!-- source: internal/plugins/fib/vpp/register.go -- init -->
+<!-- source: internal/plugins/fib/kernel/register.go -- init -->
+<!-- source: internal/component/vpp/vpp.go -- GetActiveConnector -->
+<!-- test: internal/plugins/fib/vpp/register_external_test.go -- TestFibVPPRunsInProcessOnly, TestConfigRefusesFibVPPInAProcessOfItsOwn -->
+
 ## Kernel ECMP Nexthop Objects
 
 In `fib-kernel`, single-path routes, discard routes, and kernel LFA/TI-LFA backup rewrites stay direct `netlink.Route` installs (`buildRichRoute`), preserving `RTA_PRIORITY = routePriority(Distance, Metric)` and avoiding unnecessary object churn. Equal-cost multipath routes yielding two or more distinct forwarding targets (`buildMultiPathTargets`) allocate reference-counted `rtprotZE` Linux member nexthops (`NHA_OIF` resolved via `RouteGetWithOptions` when gateway-only, `Nhmsg.Family = AF_INET6` for IPv4-via-IPv6, `RTNH_F_ONLINK`, and per-member `NHA_ENCAP`) and a `NEXTHOP_GRP_TYPE_MPATH` group above `0x40000000` via `RTM_NEWNEXTHOP`, point the route at the group via `RTA_NH_ID`, and release obsolete groups before unreferenced members on replace, withdraw, startup sweep, and stop flush.

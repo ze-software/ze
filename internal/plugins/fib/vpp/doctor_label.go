@@ -8,8 +8,8 @@
 // carried, because VPP has no per-route MTU, and a label route a previous
 // run left in MPLS table 0 that the stale-label sweep (mplsstale.go) could
 // not remove or could not look for. It runs in the runtime phase,
-// through fib-vpp's own doctor callback, because the writer lives in fib-vpp's
-// process, which may be a forked one. An entry the writer refused reaches its
+// through fib-vpp's own doctor callback, because only the running writer in the
+// daemon holds this state. An entry the writer refused reaches its
 // label source as an error, so the source's own check reports it under
 // mplsfib.CodeDoctorNoWriter.
 package fibvpp

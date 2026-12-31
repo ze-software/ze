@@ -12,8 +12,7 @@
 // (1000..1999), while default-table pops and swaps carry no table-id. This
 // reader dumps both through its own GoVPP channel, so it answers from what
 // VPP holds, as the kernel reader answers from AF_MPLS, and it needs nothing of
-// the fib-vpp writer's in-memory state: it answers the same whether fib-vpp runs
-// in the daemon or forked.
+// the fib-vpp writer's in-memory state.
 //
 // VPP carries no owner mark on a route, so every unicast label route with an
 // unreserved in-label, and every IP route with a label stack, is shown: on

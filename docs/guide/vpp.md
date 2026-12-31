@@ -983,6 +983,11 @@ route and logs an ERROR naming the cause; the rest of ze keeps running.
 When VPP connects, the plugin opens its writer and asks the system RIB to
 replay every route. Until then `show fib vpp` answers the cause as an
 error, never an empty route list.
+
+`fib-vpp` runs inside the daemon only, because it uses the daemon's connection to
+VPP. A commit refuses `process separate;` on a `bus` endpoint that runs it
+([plugins](plugins.md)).
+<!-- source: internal/plugins/fib/vpp/register.go -- init, RunsInProcessOnly with no CLIHandler -->
 <!-- source: internal/plugins/fib/vpp/register.go -- Dependencies: ["rib", "vpp"] -->
 <!-- source: internal/plugins/fib/vpp/register.go -- openFibVPPWriter, answerShowFibVPP -->
 

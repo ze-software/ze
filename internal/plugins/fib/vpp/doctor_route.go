@@ -7,8 +7,7 @@
 // that the sweep could not remove, IP tables the writer could not read when it
 // opened, and a writer that could not open at all because VPP would not give
 // it its FIB source. It runs in the runtime phase through fib-vpp's own doctor
-// callback, because the writer lives in fib-vpp's process, which may be a
-// forked one.
+// callback, because only the running writer in the daemon holds this state.
 package fibvpp
 
 import (

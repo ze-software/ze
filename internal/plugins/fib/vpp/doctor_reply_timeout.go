@@ -4,8 +4,8 @@
 //
 // The fib-vpp-route-failures check reports each route VPP did not answer for,
 // refused, or was not asked for. It runs in the runtime phase through fib-vpp's
-// own doctor callback, because the record lives in fib-vpp's process, which may
-// be a forked one.
+// own doctor callback, because only the running writer in the daemon holds the
+// record.
 package fibvpp
 
 import (

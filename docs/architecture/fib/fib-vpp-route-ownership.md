@@ -60,7 +60,7 @@ the main table the system RIB gives `fib-vpp` one route for a prefix, static or
 learned.
 <!-- test: internal/component/sysrib/sysrib_test.go TestStaticWinnerLeavesNoFibVPPRoute -->
 
-Two runtime checks, answered from `fib-vpp`'s own process, report what the order
+Two runtime checks, answered by the running `fib-vpp`, report what the order
 hides. Both are warnings.
 
 | Check and code | Finding | Fix |
