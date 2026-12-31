@@ -14,20 +14,16 @@ owner or is gone.
 
 ## Questions for Thomas
 
-1. Does a pushed config file win over a later commit on the device? Should a
-   pushed config be undone automatically? Which dropped sessions count?
-   (spec-pushed-config-boots-and-reverts; recommended: no, yes, only sessions the
-   previous config also had and no operator closed.)
-   Explained to him on 2026-12-31 at his request; the answer is awaited.
-2. May the 14 November backup and `tmp/access-close/` on the server be deleted
-   (`plan/records/host-leftovers-2026-12-30.md`)? He asked to be told first. The
-   backup was compared on 2026-12-31: every added line of its 155 files is in the
-   history of main.
+None. All six are answered.
 
 ## Answered on 2026-12-31
 
 | Answer | State |
 |---|---|
+| Delete the 14 November backup and `tmp/access-close/` on the server once nothing in them is unique | Done 2026-12-31: every added line of the backup's 155 files is in the history of main, and the folder held six lab logs of 11 November. Nothing of `plan/records/host-leftovers-2026-12-30.md` is left on the server; its Docker image on the Mac was not looked for |
+| Work on the two updater risks | Both real, fixed in 589e2fd987. `./le test qemu appliance-ota` passes from that commit on the Linux server |
+| VPP runs from the ze binary under systemd, without being unpacked (`plan/records/ruling-vpp-runs-from-the-ze-binary.md`, with the side test) | The side test works. The port has its design under way |
+| A pushed configuration file runs once and is removed, with no automatic undo (`plan/records/ruling-pushed-config-runs-once.md`) | Under way in spec-pushed-config-boots-and-reverts, which owns it |
 | An appliance that accepted an update refuses another until it reboots | Done: 5a07f0b9d3, proven on Linux |
 | Rename `show system kernel-log` to `show system kernel log`, with no alias | Done: caa101e775, 6ae180d2de, proven on Linux |
 | Add the missing functional test of the startup-stall spec, then remove the spec | Done: fe03505dcc, ef45ff3545, 762a94411a, proven on Linux |
@@ -48,12 +44,6 @@ owner or is gone.
   journal page `unwired-feature` waits with the first.
 - The one-owner-per-domain-fact umbrella can be removed once it has an independent
   review record.
-- Two risks in the patched gokrazy updater, read on 2026-12-31 and not run.
-  `/update/boot` (`ze appliance push` uses `bootonly`) replaces the boot files
-  without putting the active root back, which its own comment says selects
-  partition 2: on a device that runs from partition 3, that can change the next
-  boot with no commit. After a testboot, the slot the updater writes can be the one
-  that runs.
 - The documentation guard refuses a script under `plan/` or `private/` whatever page
   names it, because its index takes no reference to those folders.
 - `TestNoPythonLeRemains` names one file, the `vppcard.sh` helper of the VPP work

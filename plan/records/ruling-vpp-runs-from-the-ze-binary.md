@@ -1,0 +1,53 @@
+# VPP runs from the ze binary without being unpacked
+
+Thomas Mangin, 2026-12-31 (voice-transcribed).
+
+## What Thomas said
+
+- "could we run the vpp binary from the fs without saving it to the drive something
+  like ze embedfs run vpp ?"
+- "the idea would be to not have to unpack it for some usages"
+- asked which usages: "like setup from systemd"
+- "the argv would have to be changed to fake the vpp call (the the binary is not
+  confused)"
+- offered a plan for after the release that begins with an experiment: "can you make
+  a small test on the side and if it work then port what is learned to ze"
+
+## What it settles
+
+For a VPP started by systemd, Ze runs VPP from the image inside its own binary, with
+no VPP files written to the drive. For that use it replaces the unpacking to disk of
+the decision of 2026-12-24 ("embedded file system into the Z binary so it can be
+extracted", `plan/records/ruling-vpp-control-and-recovery.md`). One file is still
+deployed, and Ze still starts only its own VPP.
+
+## The side test, 2026-12-31
+
+A Go program that embeds the VPP v26.06 bundle, on the Linux server `claude` (Ubuntu
+24.04, kernel 7.4.0-ze, amd64). VPP ran with the acl, tap and urpf plugins, no DPDK
+and 4 KB pages.
+
+| What | Mounted from its own binary | Unpacked to a private tmpfs |
+|------|------------------------------|------------------------------|
+| Time to make the files available | 2.3 ms | 251 ms |
+| VPP answers its CLI after | 705 ms (in a container) | 451 ms (on the host) |
+| Privilege needed | root for the mount, VPP then ran as uid 1000 with no capability | none (user namespace) |
+| Memory of VPP (Rss) | 99 MB, of which 28 MB is clean file cache | 100 MB, plus the 84 MB tmpfs |
+
+The two start times are not comparable: one ran in a container, on a loaded server.
+
+What it showed about the mount:
+
+- The image is a plain `go:embed` of a squashfs. Its place in the file is found from
+  `/proc/self/maps`. It sat at file offset 1932064, which is not a multiple of 512,
+  and the loop device took it.
+- One `LOOP_CONFIGURE` with read-only and autoclear, then a mount in a mount namespace
+  of the process that becomes VPP. The rest of the system does not see the mount, and
+  it left no loop device behind when VPP stopped. Nothing has to unmount it.
+- VPP went on running when the binary on disk was replaced.
+- The loader's `--argv0 vpp` and an explicit plugin path were enough for VPP.
+- Size of the image: gzip 27.3 MB, zstd 23.1 MB, xz 21.1 MB, against 17.7 MB for
+  today's `tar.zst`. Ze's kernel reads gzip and xz squashfs and not zstd.
+
+What it did not show: a run under a systemd unit, DPDK, hugepages, arm64, a stock
+distribution kernel, or a host that forbids loop devices.
