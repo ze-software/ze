@@ -53,6 +53,7 @@ func (s *ManagedServer) MarkManagedConfigChanged(name string) {
 	if device := s.devices[name]; device != nil {
 		device.version.generation++
 		device.version.known = false
+		device.lastWriteAt = s.currentTime().UTC()
 	}
 }
 

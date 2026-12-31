@@ -66,6 +66,13 @@ const managedAuditDroppedCheckName = "managed-audit-dropped"
 // manifest or page keys skipped during startup recovery.
 const managedAuditCorruptCheckName = "managed-audit-corrupt"
 
+// managedTaskWriteCheckName reports failed hub fleet task persistence.
+const managedTaskWriteCheckName = "managed-task-write"
+
+// managedTaskCorruptCheckName reports unreadable persisted hub fleet task keys
+// skipped during startup recovery or an invalid high-water number mark.
+const managedTaskCorruptCheckName = "managed-task-corrupt"
+
 // checkManagedListenerUnbound answers one error per managed listen address the
 // daemon could not bind, naming the address and the kernel's error. A
 // collision with the plugin acceptor is not among them: the local
@@ -537,33 +544,61 @@ func checkManagedAuditWrite(_ diagnostic.DoctorCheckContext) []diagnostic.Diagno
 	return managedAuditWriteRows(record.Audit)
 }
 
+type storeWriteFailedSpec struct {
+	writeFailed bool
+	failCount   uint64
+	lastFailAt  time.Time
+	lastOKAt    time.Time
+	lastErr     string
+	noun        string
+	neverOKNote string
+	suffix      string
+	code        string
+	fix         string
+}
+
+func managedStoreWriteFailedRows(spec storeWriteFailedSpec) []diagnostic.Diagnostic {
+	if !spec.writeFailed {
+		return nil
+	}
+	var message textbuf.Buffer
+	message.Str(spec.noun).Str(" (").Uint(spec.failCount).Str(" failure(s))")
+	if !spec.lastFailAt.IsZero() {
+		message.Str(" at ").Str(spec.lastFailAt.UTC().Format(time.RFC3339))
+	}
+	if spec.lastOKAt.IsZero() {
+		message.Str(" (").Str(spec.neverOKNote).Byte(')')
+	} else {
+		message.Str(" (last successful write at ").Str(spec.lastOKAt.UTC().Format(time.RFC3339)).Byte(')')
+	}
+	if spec.lastErr != "" {
+		message.Str(": ").Str(spec.lastErr)
+	}
+	message.Str("; ").Str(spec.suffix)
+	return []diagnostic.Diagnostic{{
+		Code:     spec.code,
+		Severity: diagnostic.SeverityError,
+		Message:  message.String(),
+		Fix:      spec.fix,
+	}}
+}
+
 func managedAuditWriteRows(health *managedhub.ManagedAuditHealth) []diagnostic.Diagnostic {
 	if health == nil {
 		return nil
 	}
-	if !health.WriteFailed {
-		return nil
-	}
-	var message textbuf.Buffer
-	message.Str("managed fleet audit log write failed (").Uint(health.WriteFailCount).Str(" failure(s))")
-	if !health.LastWriteFailAt.IsZero() {
-		message.Str(" at ").Str(health.LastWriteFailAt.UTC().Format(time.RFC3339))
-	}
-	if health.LastWriteOKAt.IsZero() {
-		message.Str(" (no audit write has succeeded yet)")
-	} else {
-		message.Str(" (last successful write at ").Str(health.LastWriteOKAt.UTC().Format(time.RFC3339)).Str(")")
-	}
-	if health.LastWriteError != "" {
-		message.Str(": ").Str(health.LastWriteError)
-	}
-	message.Str("; configuration delivery continues while previously published audit rows remain readable")
-	return []diagnostic.Diagnostic{{
-		Code:     managedhub.CodeDoctorManagedAuditWriteFailed,
-		Severity: diagnostic.SeverityError,
-		Message:  message.String(),
-		Fix:      "run ze show data check and repair the daemon state store before the next fleet audit batch writes",
-	}}
+	return managedStoreWriteFailedRows(storeWriteFailedSpec{
+		writeFailed: health.WriteFailed,
+		failCount:   health.WriteFailCount,
+		lastFailAt:  health.LastWriteFailAt,
+		lastOKAt:    health.LastWriteOKAt,
+		lastErr:     health.LastWriteError,
+		noun:        "managed fleet audit log write failed",
+		neverOKNote: "no audit write has succeeded yet",
+		suffix:      "configuration delivery continues while previously published audit rows remain readable",
+		code:        managedhub.CodeDoctorManagedAuditWriteFailed,
+		fix:         "run ze show data check and repair the daemon state store before the next fleet audit batch writes",
+	})
 }
 
 // checkManagedAuditDropped reports hub fleet audit queue drops and
@@ -643,5 +678,64 @@ func managedAuditCorruptRows(health *managedhub.ManagedAuditHealth) []diagnostic
 		Severity: diagnostic.SeverityWarning,
 		Message:  message.String(),
 		Fix:      "run ze show data check to inspect damaged keys under meta/fleet/audit/",
+	}}
+}
+
+// checkManagedTaskWrite reports a failed hub fleet task store write while
+// ongoing operations continue with affected items marked not saved.
+func checkManagedTaskWrite(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	record, _ := managedhub.ManagedRuntimeHealth()
+	return managedTaskWriteRows(record.Tasks)
+}
+
+func managedTaskWriteRows(health *managedhub.ManagedTaskHealth) []diagnostic.Diagnostic {
+	if health == nil {
+		return nil
+	}
+	return managedStoreWriteFailedRows(storeWriteFailedSpec{
+		writeFailed: health.WriteFailed,
+		failCount:   health.WriteFailCount,
+		lastFailAt:  health.LastWriteFailAt,
+		lastOKAt:    health.LastWriteOKAt,
+		lastErr:     health.LastWriteError,
+		noun:        "managed fleet task store write failed",
+		neverOKNote: "no task write has succeeded yet",
+		suffix:      "affected task records stay in memory marked not saved",
+		code:        managedhub.CodeDoctorManagedTaskWriteFailed,
+		fix:         "run ze show data check and repair the daemon state store under meta/fleet/task/",
+	})
+}
+
+// checkManagedTaskCorrupt reports unreadable persisted fleet task keys or an
+// invalid/missing task number mark detected during startup load.
+func checkManagedTaskCorrupt(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	record, _ := managedhub.ManagedRuntimeHealth()
+	return managedTaskCorruptRows(record.Tasks)
+}
+
+func managedTaskCorruptRows(health *managedhub.ManagedTaskHealth) []diagnostic.Diagnostic {
+	if health == nil {
+		return nil
+	}
+	if !health.Unreadable && !health.MarkInvalid {
+		return nil
+	}
+	var message textbuf.Buffer
+	message.Str("skipped ").Uint(health.UnreadableCount).Str(" unreadable managed fleet task key(s) on startup load")
+	if !health.LastUnreadableAt.IsZero() {
+		message.Str(" at ").Str(health.LastUnreadableAt.UTC().Format(time.RFC3339))
+	}
+	if health.MarkInvalid {
+		message.Str(" (high-water mark invalid; new tasks use random identifiers)")
+	}
+	if health.LastUnreadableError != "" {
+		message.Str(": ").Str(health.LastUnreadableError)
+	}
+	message.Str("; healthy fleet task records remain readable")
+	return []diagnostic.Diagnostic{{
+		Code:     managedhub.CodeDoctorManagedTaskCorrupt,
+		Severity: diagnostic.SeverityWarning,
+		Message:  message.String(),
+		Fix:      "run ze show data check to inspect damaged keys under meta/fleet/task/",
 	}}
 }

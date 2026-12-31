@@ -409,3 +409,74 @@ func TestCheckManagedAuditCorrupt(t *testing.T) {
 	require.True(t, registered)
 	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedAuditCorrupt))
 }
+
+// VALIDATES: spec-fleet-ui-9 -- managed-task-write reports failed fleet task
+// persistence with failure count, timestamps, last error, and fix.
+// PREVENTS: silent task persistence failures hiding not-saved records.
+func TestCheckManagedTaskWrite(t *testing.T) {
+	require.Empty(t, managedTaskWriteRows(nil))
+	require.Empty(t, managedTaskWriteRows(&managedhub.ManagedTaskHealth{WriteFailed: false}))
+
+	failAt := time.Date(2026, 12, 31, 4, 0, 0, 0, time.UTC)
+	okAt := time.Date(2026, 12, 31, 3, 55, 0, 0, time.UTC)
+	rows := managedTaskWriteRows(&managedhub.ManagedTaskHealth{
+		WriteFailed:     true,
+		WriteFailCount:  3,
+		LastWriteFailAt: failAt,
+		LastWriteOKAt:   okAt,
+		LastWriteError:  "no space left on device",
+	})
+	require.Len(t, rows, 1)
+	require.Equal(t, managedhub.CodeDoctorManagedTaskWriteFailed, rows[0].Code)
+	require.Equal(t, diagnostic.SeverityError, rows[0].Severity)
+	require.Contains(t, rows[0].Message, "3 failure(s)")
+	require.Contains(t, rows[0].Message, failAt.Format(time.RFC3339))
+	require.Contains(t, rows[0].Message, okAt.Format(time.RFC3339))
+	require.Contains(t, rows[0].Message, "no space left on device")
+	require.Contains(t, rows[0].Fix, "ze show data check")
+
+	var registered bool
+	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
+		if check.Name == managedTaskWriteCheckName {
+			registered = true
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedTaskWriteFailed))
+		}
+	}
+	require.True(t, registered)
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedTaskWriteFailed))
+}
+
+// VALIDATES: spec-fleet-ui-9 -- managed-task-corrupt reports unreadable task
+// keys or an invalid high-water mark skipped on startup load with fix.
+// PREVENTS: corrupt task store records or damaged numbering being ignored.
+func TestCheckManagedTaskCorrupt(t *testing.T) {
+	require.Empty(t, managedTaskCorruptRows(nil))
+	require.Empty(t, managedTaskCorruptRows(&managedhub.ManagedTaskHealth{Unreadable: false, MarkInvalid: false}))
+
+	at := time.Date(2026, 12, 31, 5, 0, 0, 0, time.UTC)
+	rows := managedTaskCorruptRows(&managedhub.ManagedTaskHealth{
+		Unreadable:          true,
+		MarkInvalid:         true,
+		UnreadableCount:     2,
+		LastUnreadableAt:    at,
+		LastUnreadableError: "decode fleet task header task-1: invalid character",
+	})
+	require.Len(t, rows, 1)
+	require.Equal(t, managedhub.CodeDoctorManagedTaskCorrupt, rows[0].Code)
+	require.Equal(t, diagnostic.SeverityWarning, rows[0].Severity)
+	require.Contains(t, rows[0].Message, "2 unreadable")
+	require.Contains(t, rows[0].Message, at.Format(time.RFC3339))
+	require.Contains(t, rows[0].Message, "high-water mark invalid")
+	require.Contains(t, rows[0].Message, "decode fleet task header task-1")
+	require.Contains(t, rows[0].Fix, "ze show data check")
+
+	var registered bool
+	for _, check := range diagnostic.DoctorChecksForPhase(diagnostic.DoctorPhaseRuntime) {
+		if check.Name == managedTaskCorruptCheckName {
+			registered = true
+			require.True(t, slices.Contains(check.Codes, managedhub.CodeDoctorManagedTaskCorrupt))
+		}
+	}
+	require.True(t, registered)
+	require.NotNil(t, diagnostic.Lookup(managedhub.CodeDoctorManagedTaskCorrupt))
+}

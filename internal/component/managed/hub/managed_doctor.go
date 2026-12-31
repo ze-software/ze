@@ -262,6 +262,7 @@ type ManagedDoctorRecord struct {
 	History               *ManagedHistoryHealth
 	Alarms                *ManagedAlarmHealth
 	Audit                 *ManagedAuditHealth
+	Tasks                 *ManagedTaskHealth
 	ChainDrifted          []ManagedChainDoctorEntry
 	ChainUnreadable       []ManagedChainUnreadableEntry
 }
@@ -317,6 +318,7 @@ func ManagedRuntimeHealth() (ManagedDoctorRecord, bool) {
 	s.appendHistoryHealth(&record, now)
 	s.appendAlarmHealth(&record)
 	s.appendAuditHealth(&record)
+	s.appendTaskHealth(&record)
 	s.appendChainHealth(&record)
 	return record, true
 }
@@ -327,6 +329,14 @@ func (s *ManagedServer) appendAuditHealth(record *ManagedDoctorRecord) {
 	}
 	health := s.audit.Health()
 	record.Audit = &health
+}
+
+func (s *ManagedServer) appendTaskHealth(record *ManagedDoctorRecord) {
+	if s.tasks == nil {
+		return
+	}
+	health := s.tasks.Health()
+	record.Tasks = &health
 }
 
 func (s *ManagedServer) appendChainHealth(record *ManagedDoctorRecord) {

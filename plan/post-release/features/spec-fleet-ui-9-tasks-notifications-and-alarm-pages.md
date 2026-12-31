@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | web, fleet, cli |
 | Priority | P3 |
 | Subsystem | fleet |
@@ -11,7 +11,7 @@
 | Depends | spec-fleet-ui-5-alarm-list (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`), spec-fleet-ui-8-alarm-causes (closed 2026-11-27; documented in `docs/architecture/fleet-alarms.md`, "Alarm causes"), spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), spec-fleet-1-device-registry (closed 2026-11-25), spec-fleet-3-audit-trail (closed 2026-11-28), spec-fleet-4-inventory-health (closed 2026-11-26), spec-fleet-8-metric-history (closed 2026-11-27), spec-fleet-9-device-command-relay (closed 2026-12-31; documented in `docs/architecture/fleet-config.md`) (packages 15a and 15b only: Run diagnostic) |
 | Phase | 9/9 of plan/post-release/features/spec-fleet-ui-0-umbrella.md |
 | Handoff | - |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-31 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1393,6 +1393,21 @@ landed:
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-22 | "Ze accepts by default a second BGP session" | agrees | No BGP session rule changes |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-23 | "Ze never starts with a policy route" | agrees | No policy route is involved |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-24 | "a service that fails a post-parse check (other than a policy route) is still left out alone" | agrees | A configuration with `live-streams` that a build without the interface reads holds an unknown key, and takes the earlier configuration path as any refused text does |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-27 | "By default a long-lived stale route is to be withheld" | agrees | No BGP route advertisement policy is involved |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2026-12-31 | "Proactive dataplane drift sweep interval is configured by YANG leaf" | agrees | Fleet UI task pages do not touch dataplane drift sweep YANG configuration |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2026-12-31 | "AF_MPLS" | agrees | Fleet UI task pages do not touch FIB MPLS verification |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2026-12-31 | "Dataplane drift checks use one subsystem name per dataplane owner" | agrees | Doctor task checks use fleet subsystem names and do not touch dataplane drift checks |
+| `docs/architecture/plugin/component-boundaries.md` | Design decisions | decision of 2026-10-21 | "a package imports a component or a plugin only to use its service" | agrees | New task and notification packages only import components whose services they call |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-12-29 | "TakeDiscardAudit" | agrees | Config-editor discard auditing is separate from fleet tasks and does not touch `TakeDiscardAudit` |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-12-29 | "`discard session <id>` writes an audit row" | agrees | Session discard audit rows are in the config editor and separate from fleet task records |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "The shared draft of the session editor keeps the full text" | agrees | Session editor shared drafts are unrelated to fleet task management |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "Pending changes carry no numbers" | agrees | Pending session editor changes do not use fleet task numbers |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "When Ze cannot tell what the operator meant" | agrees | Session editor confirmation prompts are unrelated to fleet UI task pages |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "An entry renamed, saved, and renamed again shows as two pending changes" | agrees | Session editor rename tracking is unrelated to fleet tasks |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "When you delete an entry in which a colleague had saved an edit" | agrees | Multi-operator session draft delete handling is unrelated to fleet tasks |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "`discard saved all` clears a shared draft that Ze cannot read" | agrees | Session draft discard commands are unrelated to fleet task storage |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "`discard force <path>` confirms a discard that Ze stopped" | agrees | Session draft discard confirmation is unrelated to fleet tasks |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "Resuming a session that clashes with the current one" | agrees | Session editor resume conflicts are unrelated to fleet tasks |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 

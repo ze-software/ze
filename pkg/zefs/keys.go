@@ -286,6 +286,50 @@ var (
 	KeyManagedAuditIntent   = MustRegister(KeyEntry{Pattern: "meta/managed/audit-intent", Description: "Recoverable write intent guarding managed mode transition and audit receipt recording (JSON)", Private: true, ValueMax: ManagedAuditIntentValueMax})
 )
 
+// Per-key value byte bounds and ListKeys prefixes for the hub-side fleet task
+// model store under meta/fleet/task/. Prefixes include trailing slashes
+// because callers enumerate keys through storage.Storage.ListKeys.
+const (
+	FleetTaskMarkValueMax    = 64
+	FleetTaskHeaderValueMax  = 8 << 10
+	FleetTaskTargetsValueMax = 256 << 10
+	FleetTaskAnswerValueMax  = 100 << 10
+
+	FleetTaskPrefix        = "meta/fleet/task/"
+	FleetTaskHeaderPrefix  = "meta/fleet/task/header/"
+	FleetTaskTargetsPrefix = "meta/fleet/task/targets/"
+	FleetTaskAnswerPrefix  = "meta/fleet/task/answer/"
+)
+
+// Hub-side fleet task model keys. Each key family is Private and bounded by
+// its ValueMax constant; live mutation through daemon data-key commands is
+// refused while the daemon runs. Kept in their own declaration so
+// documentation drift checks read each key group separately.
+var (
+	KeyFleetTaskMark    = MustRegister(KeyEntry{Pattern: "meta/fleet/task/mark", Description: "High-water mark of reserved fleet task identifiers (JSON)", Private: true, ValueMax: FleetTaskMarkValueMax})
+	KeyFleetTaskHeader  = MustRegister(KeyEntry{Pattern: "meta/fleet/task/header/{task}", Description: "Persisted header record of one fleet task (JSON)", Private: true, ValueMax: FleetTaskHeaderValueMax})
+	KeyFleetTaskTargets = MustRegister(KeyEntry{Pattern: "meta/fleet/task/targets/{task}/{page}", Description: "Persisted page of up to 64 fleet task target records (JSON)", Private: true, ValueMax: FleetTaskTargetsValueMax})
+	KeyFleetTaskAnswer  = MustRegister(KeyEntry{Pattern: "meta/fleet/task/answer/{task}/{target}", Description: "Persisted bounded device answer for one fleet task target (JSON)", Private: true, ValueMax: FleetTaskAnswerValueMax})
+)
+
+// IsFleetTaskProtectedKey reports whether key belongs to the hub fleet task
+// store namespace that live daemon data-key mutations must refuse.
+func IsFleetTaskProtectedKey(key string) bool {
+	if KeyFleetTaskMark.Matches(key) {
+		return true
+	}
+	if KeyFleetTaskHeader.Matches(key) {
+		return true
+	}
+	if KeyFleetTaskTargets.Matches(key) {
+		return true
+	}
+	if KeyFleetTaskAnswer.Matches(key) {
+		return true
+	}
+	return strings.HasPrefix(key, FleetTaskPrefix)
+}
+
 // IsFleetAuditProtectedKey reports whether key belongs to the hub fleet audit
 // manifest, journal pages, cursors, or device-side audit receipt namespace that
 // live daemon data-key mutations must refuse.

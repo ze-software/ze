@@ -77,6 +77,11 @@ const ManagedPushTimeout = 10 * time.Second
 // to other clients.
 const managedNotifyWorkers = 4
 
+// managedHeardWindow is how recently a connected device must have sent a
+// message on its session to count as healthy ahead of silent devices in the
+// notice queue.
+const managedHeardWindow = 90 * time.Second
+
 // ManagedListener is one hub server block that accepts managed clients: the
 // address it listens on and the clients it admits there. A client is admitted
 // only on the address of the block that declares it, so a secret configured
@@ -204,6 +209,7 @@ type ManagedServer struct {
 	history              *ManagedHistoryStore
 	alarms               *ManagedAlarmStore
 	audit                *ManagedAuditStore
+	tasks                *ManagedTaskStore
 	detachConfigObserver func()
 	devices              map[string]*managedDevice
 	now                  func() time.Time
@@ -220,9 +226,11 @@ type ManagedServer struct {
 
 	mu sync.Mutex
 	// pending names the connected clients whose config changed and who have
-	// not been told yet. It holds connected names only, so declared clients
+	// not been told yet. pendingOrder keeps the FIFO order of each client's
+	// first unsent write. It holds connected names only, so declared clients
 	// bound it and a change is never dropped for want of room. Guarded by mu.
-	pending map[string]struct{}
+	pending      map[string]struct{}
+	pendingOrder []string
 	// pushing names the clients a notifyWorker is pushing to right now. A
 	// client in it is left in pending for later, so a client that does not
 	// answer holds one worker and never the whole pool. Guarded by mu.
@@ -421,6 +429,14 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 		return nil, err
 	}
 	srv.audit = auditStore
+	taskStore, err := NewManagedTaskStore(ManagedTaskStoreConfig{
+		Store: cfg.Store,
+		Now:   srv.currentTime,
+	})
+	if err != nil {
+		return nil, err
+	}
+	srv.tasks = taskStore
 	srv.relayRefusals = newRelayRefusalRecorder(cfg.Clock, srv.RecordAudit)
 	svc.sampleInterval = srv.history.IntervalSeconds
 	svc.onHeldCleared = srv.refreshDeviceConfigAlarm
@@ -628,6 +644,16 @@ func (s *ManagedServer) Start(ctx context.Context) error {
 			return err
 		}
 	}
+	if s.tasks != nil {
+		if err := s.tasks.LoadFromStore(); err != nil {
+			if s.recordIO != nil {
+				if s.recordIO.subscription != nil {
+					s.recordIO.subscription.Unsubscribe()
+				}
+			}
+			return err
+		}
+	}
 	if s.recordIO != nil {
 		s.detachConfigObserver = s.recordIO.store.SetWriteObserver(s.observeClientConfigWrite)
 	}
@@ -636,6 +662,9 @@ func (s *ManagedServer) Start(ctx context.Context) error {
 		// Use a non-canceled child context so Stop's s.audit.Stop() drains every
 		// final device.disconnect entry enqueued while s.wg.Wait() finishes.
 		s.audit.Start(context.WithoutCancel(s.ctx))
+	}
+	if s.tasks != nil {
+		s.tasks.Start(context.WithoutCancel(s.ctx))
 	}
 	s.ApplyManagedListeners(&ManagedListenerPlan{listens: s.listens, source: s.source, bindErr: s.initialCertErr, certificate: s.certConfig.Certificate})
 	s.listens = nil
@@ -648,8 +677,9 @@ func (s *ManagedServer) Start(ctx context.Context) error {
 	if s.alarms != nil {
 		s.wg.Go(func() { s.alarms.RunLoop(s.ctx) }) // long-lived: evaluates offline deadlines and flushes alarm shards
 	}
-	for range managedNotifyWorkers {
-		s.wg.Go(s.notifyWorker) // long-lived pool: drains config-changed pushes
+	for workerID := range managedNotifyWorkers {
+		id := workerID
+		s.wg.Go(func() { s.notifyWorker(id) }) // long-lived pool: drains config-changed pushes
 	}
 	s.wg.Go(s.closeOnDone) // long-lived: closes listeners on shutdown
 	if bound := len(s.Addrs()); bound > 0 {
@@ -905,6 +935,7 @@ func (s *ManagedServer) serve(name string, mc *rpc.MuxConn) {
 // handleRequest answers one request of client name on mc. session is that
 // connection's memory, which only serve's loop passes.
 func (s *ManagedServer) handleRequest(name string, mc *rpc.MuxConn, req *rpc.Request, session *managedSession) {
+	s.recordSessionHeard(name, mc)
 	switch req.Method {
 	case fleet.VerbConfigFetch:
 		var fr fleet.ConfigFetchRequest
@@ -1290,12 +1321,43 @@ func (s *ManagedServer) holdShownFromCopy(name string, ack fleet.ConfigAck, fetc
 // of writes never loses one, and several writes for one client before a worker
 // reaches it become one push. A client that is not connected is not marked: it
 // fetches the latest config when it connects.
+func (s *ManagedServer) recordSessionHeard(name string, mc *rpc.MuxConn) {
+	now := s.currentTime().UTC()
+	s.mu.Lock()
+	device := s.devices[name]
+	if device != nil {
+		if mc == nil || device.conn == mc {
+			device.lastHeardAt = now
+		}
+	}
+	s.mu.Unlock()
+}
+
+func (s *ManagedServer) removePendingLocked(name string) {
+	if _, ok := s.pending[name]; !ok {
+		return
+	}
+	delete(s.pending, name)
+	for i, queued := range s.pendingOrder {
+		if queued == name {
+			s.pendingOrder = slices.Delete(s.pendingOrder, i, i+1)
+			return
+		}
+	}
+}
+
 func (s *ManagedServer) NotifyConfigChanged(name string) {
 	s.mu.Lock()
 	device := s.devices[name]
 	connected := device != nil && device.conn != nil
+	if device != nil {
+		device.connectedAtWrite = connected
+	}
 	if connected {
-		s.pending[name] = struct{}{}
+		if _, queued := s.pending[name]; !queued {
+			s.pending[name] = struct{}{}
+			s.pendingOrder = append(s.pendingOrder, name)
+		}
 	}
 	s.mu.Unlock()
 	if connected {
@@ -1312,35 +1374,62 @@ func (s *ManagedServer) wakeNotifyWorker() {
 	}
 }
 
-// takePending removes and returns one client owed a push that no worker is
-// pushing to, and marks it as being pushed to. The caller MUST call pushDone
-// with that name after the push. When others remain it puts the wake token
-// back, so another worker starts on them while this one is busy with the
-// client it took.
-func (s *ManagedServer) takePending() (string, bool) {
+func (s *ManagedServer) takePendingForWorker(workerID int) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for name := range s.pending {
+	now := s.currentTime().UTC()
+	chosenIdx := -1
+	oldestFreeIdx := -1
+	preferHeard := workerID < managedNotifyWorkers-1
+	for i, name := range s.pendingOrder {
 		if _, busy := s.pushing[name]; busy {
 			continue // pushDone wakes a worker for it once that push ends.
 		}
-		delete(s.pending, name)
-		s.pushing[name] = struct{}{}
-		if len(s.pending) > 0 {
-			s.wakeNotifyWorker()
+		if oldestFreeIdx < 0 {
+			oldestFreeIdx = i
 		}
-		return name, true
+		if !preferHeard {
+			chosenIdx = i
+			break
+		}
+		device := s.devices[name]
+		if device == nil {
+			continue
+		}
+		if device.lastHeardAt.IsZero() {
+			continue
+		}
+		if now.Sub(device.lastHeardAt) <= managedHeardWindow {
+			chosenIdx = i
+			break
+		}
 	}
-	return "", false
+	if chosenIdx < 0 {
+		chosenIdx = oldestFreeIdx
+	}
+	if chosenIdx < 0 {
+		return "", false
+	}
+	name := s.pendingOrder[chosenIdx]
+	delete(s.pending, name)
+	s.pendingOrder = slices.Delete(s.pendingOrder, chosenIdx, chosenIdx+1)
+	s.pushing[name] = struct{}{}
+	if device := s.devices[name]; device != nil {
+		device.lastNoticeSentAt = now
+	}
+	if len(s.pendingOrder) > 0 {
+		s.wakeNotifyWorker()
+	}
+	return name, true
 }
 
-// pushDone ends the push takePending started for name. It MUST be called
-// after takePending returned that name. A change written while the push was
+// pushDone ends the push takePendingForWorker started for name. It MUST be called
+// after takePendingForWorker returned that name. A change written while the push was
 // in flight left the client in pending, so a worker is woken for what remains.
 func (s *ManagedServer) pushDone(name string) {
 	s.mu.Lock()
 	delete(s.pushing, name)
-	remaining := len(s.pending)
+	remaining := len(s.pendingOrder)
 	s.mu.Unlock()
 	if remaining > 0 {
 		s.wakeNotifyWorker()
@@ -1349,11 +1438,11 @@ func (s *ManagedServer) pushDone(name string) {
 
 // notifyWorker delivers the pushes owed to connected clients, one at a time.
 // A long-lived goroutine started by Start; Stop ends it through the context.
-func (s *ManagedServer) notifyWorker() {
+func (s *ManagedServer) notifyWorker(workerID int) {
 	for {
 		select {
 		case <-s.notifyWake:
-			s.pushPending()
+			s.pushPending(workerID)
 		case <-s.ctx.Done():
 			return
 		}
@@ -1363,9 +1452,9 @@ func (s *ManagedServer) notifyWorker() {
 // pushPending pushes to every client owed a push that no other worker is
 // busy with, until none is left. The loop ends because each turn removes one
 // name from pending, which holds connected clients only.
-func (s *ManagedServer) pushPending() {
+func (s *ManagedServer) pushPending(workerID int) {
 	for {
-		name, owed := s.takePending()
+		name, owed := s.takePendingForWorker(workerID)
 		if !owed {
 			return
 		}
@@ -1407,6 +1496,7 @@ func (s *ManagedServer) pushConfigChanged(name string) {
 	defer cancel()
 	raw, err := mc.CallRPC(pushCtx, fleet.VerbConfigChanged, changed)
 	if err == nil {
+		s.recordSessionHeard(name, mc)
 		s.mPushed.Inc()
 		s.recordAudit(FleetAuditEntry{
 			Type:    FleetAuditConfigPush,
@@ -1529,6 +1619,9 @@ func (s *ManagedServer) Stop() {
 		if s.audit != nil {
 			s.audit.Stop()
 		}
+		if s.tasks != nil {
+			s.tasks.Stop()
+		}
 		if s.history != nil {
 			if err := s.history.FlushFinal(); err != nil {
 				managedLogger().Warn("fleet metric history final shutdown flush failed",
@@ -1560,6 +1653,11 @@ func normalizeAuditConfig(cfg plugin.HubAuditConfig) plugin.HubAuditConfig {
 // Audit returns the server's hub fleet audit store. Safe for concurrent use.
 func (s *ManagedServer) Audit() *ManagedAuditStore {
 	return s.audit
+}
+
+// Tasks returns the server's hub fleet task store. Safe for concurrent use.
+func (s *ManagedServer) Tasks() *ManagedTaskStore {
+	return s.tasks
 }
 
 // RecordAudit enqueues one fleet audit entry on the server's non-blocking audit

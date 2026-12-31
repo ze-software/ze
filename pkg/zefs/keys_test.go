@@ -233,3 +233,86 @@ func TestIfaceOpenWindowKeyRegistered(t *testing.T) {
 		t.Fatalf("Lookup(%q).Pattern = %q, want %q", want, looked.Pattern, want)
 	}
 }
+
+func TestFleetTaskKeysRegistered(t *testing.T) {
+	// VALIDATES: All four fleet task key families are registered as Private with
+	// their explicit ValueMax bounds, match concrete paths via Lookup, and are
+	// classified as protected by IsFleetTaskProtectedKey.
+	// PREVENTS: Missing key registrations, wrong ValueMax caps, or live data
+	// commands bypassing protection for meta/fleet/task/ keys.
+	cases := []struct {
+		name     string
+		entry    KeyEntry
+		valueMax int
+		concrete string
+		params   []string
+	}{
+		{
+			name:     "mark",
+			entry:    KeyFleetTaskMark,
+			valueMax: FleetTaskMarkValueMax,
+			concrete: "meta/fleet/task/mark",
+		},
+		{
+			name:     "header",
+			entry:    KeyFleetTaskHeader,
+			valueMax: FleetTaskHeaderValueMax,
+			concrete: "meta/fleet/task/header/task-1",
+			params:   []string{"task-1"},
+		},
+		{
+			name:     "targets",
+			entry:    KeyFleetTaskTargets,
+			valueMax: FleetTaskTargetsValueMax,
+			concrete: "meta/fleet/task/targets/task-1/0000",
+			params:   []string{"task-1", "0000"},
+		},
+		{
+			name:     "answer",
+			entry:    KeyFleetTaskAnswer,
+			valueMax: FleetTaskAnswerValueMax,
+			concrete: "meta/fleet/task/answer/task-1/t0",
+			params:   []string{"task-1", "t0"},
+		},
+	}
+
+	for _, prefix := range []string{FleetTaskPrefix, FleetTaskHeaderPrefix, FleetTaskTargetsPrefix, FleetTaskAnswerPrefix} {
+		if !strings.HasSuffix(prefix, "/") {
+			t.Fatalf("task prefix %q must end with '/'", prefix)
+		}
+	}
+	if got := KeyFleetTaskHeader.Prefix(); got != FleetTaskHeaderPrefix {
+		t.Fatalf("KeyFleetTaskHeader.Prefix() = %q, want %q", got, FleetTaskHeaderPrefix)
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if !tc.entry.Private {
+				t.Errorf("%s must be Private", tc.entry.Pattern)
+			}
+			if tc.entry.ValueMax != tc.valueMax {
+				t.Errorf("%s ValueMax = %d, want %d", tc.entry.Pattern, tc.entry.ValueMax, tc.valueMax)
+			}
+			if gotKey := tc.entry.Key(tc.params...); gotKey != tc.concrete {
+				t.Errorf("%s Key() = %q, want %q", tc.name, gotKey, tc.concrete)
+			}
+			looked, ok := Lookup(tc.concrete)
+			if !ok {
+				t.Fatalf("Lookup(%q) returned false", tc.concrete)
+			}
+			if looked.Pattern != tc.entry.Pattern {
+				t.Errorf("Lookup(%q).Pattern = %q, want %q", tc.concrete, looked.Pattern, tc.entry.Pattern)
+			}
+			if looked.ValueMax != tc.valueMax {
+				t.Errorf("Lookup(%q).ValueMax = %d, want %d", tc.concrete, looked.ValueMax, tc.valueMax)
+			}
+			if !IsFleetTaskProtectedKey(tc.concrete) {
+				t.Errorf("IsFleetTaskProtectedKey(%q) = false, want true", tc.concrete)
+			}
+		})
+	}
+
+	if IsFleetTaskProtectedKey("meta/fleet/audit/manifest") {
+		t.Errorf("IsFleetTaskProtectedKey accepted unrelated audit key")
+	}
+}

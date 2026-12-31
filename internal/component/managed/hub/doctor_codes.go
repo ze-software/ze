@@ -53,6 +53,10 @@ const (
 	CodeDoctorManagedAuditDropped = "doctor-managed-audit-dropped"
 	// CodeDoctorManagedAuditCorrupt reports unreadable hub fleet audit manifest or page keys skipped on startup load.
 	CodeDoctorManagedAuditCorrupt = "doctor-managed-audit-corrupt"
+	// CodeDoctorManagedTaskWriteFailed reports that persisting hub fleet task records failed.
+	CodeDoctorManagedTaskWriteFailed = "doctor-managed-task-write-failed"
+	// CodeDoctorManagedTaskCorrupt reports unreadable hub fleet task records skipped on startup load or missing/corrupt high-water mark.
+	CodeDoctorManagedTaskCorrupt = "doctor-managed-task-corrupt"
 
 	exampleShowDoctor             = "ze show doctor"
 	exampleShowErrors             = "ze show errors"
@@ -212,6 +216,22 @@ var managedDoctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"New fleet audit entries continue with strictly higher sequence numbers.",
 		Examples:     []string{exampleShowDoctor, managedChainCheckFix, "ze show diagnostic doctor-managed-audit-corrupt"},
 		RelatedCodes: []string{CodeDoctorManagedAuditWriteFailed, CodeDoctorManagedDeviceRecordUnreadable},
+	},
+	{
+		Code:  CodeDoctorManagedTaskWriteFailed,
+		Title: "Managed fleet task store write failed",
+		Description: "The hub could not persist fleet task headers, target pages, answers, or number mark keys to its live state store. " +
+			"Push tasks and in-flight results continue in memory marked not saved while storage errors remain visible.",
+		Examples:     []string{exampleShowDoctor, managedChainCheckFix, "ze show diagnostic doctor-managed-task-write-failed"},
+		RelatedCodes: []string{CodeDoctorManagedTaskCorrupt, CodeDoctorManagedAuditWriteFailed},
+	},
+	{
+		Code:  CodeDoctorManagedTaskCorrupt,
+		Title: "Stored managed fleet task history cannot be read",
+		Description: "One or more persisted fleet task headers, target pages, answers, or the task number mark key failed read, size, or strict JSON validation on startup load and were skipped while healthy tasks remained readable. " +
+			"When the number mark is missing with existing tasks or cannot be read, sequential numbering pauses and tasks use random identifiers.",
+		Examples:     []string{exampleShowDoctor, managedChainCheckFix, "ze show diagnostic doctor-managed-task-corrupt"},
+		RelatedCodes: []string{CodeDoctorManagedTaskWriteFailed, CodeDoctorManagedAuditCorrupt},
 	},
 }
 

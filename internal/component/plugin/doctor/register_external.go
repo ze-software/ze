@@ -205,6 +205,26 @@ func init() {
 		Codes:        []string{managedhub.CodeDoctorManagedAuditCorrupt},
 		Check:        checkManagedAuditCorrupt,
 	})
+	registerOrPanic(diagnostic.DoctorCheck{
+		Name:         managedTaskWriteCheckName,
+		Phase:        diagnostic.DoctorPhaseRuntime,
+		Order:        727,
+		Component:    componentPlugin,
+		Dependencies: []string{doctorDependencyManagedServer},
+		Platforms:    []string{diagnostic.DoctorPlatformAny},
+		Codes:        []string{managedhub.CodeDoctorManagedTaskWriteFailed},
+		Check:        checkManagedTaskWrite,
+	})
+	registerOrPanic(diagnostic.DoctorCheck{
+		Name:         managedTaskCorruptCheckName,
+		Phase:        diagnostic.DoctorPhaseRuntime,
+		Order:        728,
+		Component:    componentPlugin,
+		Dependencies: []string{doctorDependencyManagedServer},
+		Platforms:    []string{diagnostic.DoctorPlatformAny},
+		Codes:        []string{managedhub.CodeDoctorManagedTaskCorrupt},
+		Check:        checkManagedTaskCorrupt,
+	})
 }
 
 // registerOrPanic registers one check and panics on a refusal. Registration

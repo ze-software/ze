@@ -106,15 +106,19 @@ type ManagedDevice struct {
 // guarded by ManagedServer.mu. A listener names the devices it may admit.
 type managedDevice struct {
 	ManagedDeviceRecord
-	conn        *rpc.MuxConn
-	bound       *managedBound // The block that authenticated this session.
-	secret      string        // Used to retire a session whose admission secret was rotated.
-	sessionDone chan struct{}
-	labels      map[string]string
-	version     managedVersionCache
-	declared    bool
-	persisted   bool
-	unreadable  bool
+	conn             *rpc.MuxConn
+	bound            *managedBound // The block that authenticated this session.
+	secret           string        // Used to retire a session whose admission secret was rotated.
+	sessionDone      chan struct{}
+	labels           map[string]string
+	version          managedVersionCache
+	lastHeardAt      time.Time
+	lastWriteAt      time.Time
+	connectedAtWrite bool
+	lastNoticeSentAt time.Time
+	declared         bool
+	persisted        bool
+	unreadable       bool
 	// Last durable bytes distinguish our observer echo from an operator overwrite.
 	durable            []byte
 	readFailure        string
@@ -223,6 +227,7 @@ func (s *ManagedServer) admitOnListenerLocked(name string, addr netip.Addr, conn
 	}
 	device.conn, device.bound, device.secret = conn, bound, secret
 	device.sessionDone = make(chan struct{})
+	device.lastHeardAt = time.Time{}
 	device.ConnectedSince = s.now().UTC()
 	if device.FirstConnected.IsZero() {
 		device.FirstConnected = device.ConnectedSince
@@ -268,7 +273,8 @@ func (s *ManagedServer) disconnectDeviceLocked(name string, conn *rpc.MuxConn) (
 	device.conn, device.bound, device.secret = nil, nil, ""
 	close(device.sessionDone)
 	device.sessionDone = nil
-	delete(s.pending, name)
+	device.lastHeardAt = time.Time{}
+	s.removePendingLocked(name)
 	disconnectedAt := s.now().UTC()
 	s.recordAudit(FleetAuditEntry{
 		EventTime: disconnectedAt,
