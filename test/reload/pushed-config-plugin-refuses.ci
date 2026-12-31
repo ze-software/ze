@@ -57,7 +57,7 @@ environment {
 		enabled true;
 		server main {
 			ip 127.0.0.1;
-			port $PORT2;
+			port $PORT3;
 		}
 	}
 }
@@ -76,7 +76,11 @@ cmd=background:seq=3:name=first:exec=ze start:ready=SSH server listening
 cmd=stop:seq=4:name=first:signal=term
 
 cmd=foreground:seq=5:exec=cp bad.conf config-pushed.conf:exit=0
-cmd=background:seq=6:name=stored:exec=ze start:ready=SSH server listening
+# On Linux, SSH opens before flow-export gives its verdict, so the try answers on its own
+# port for a moment. Only the stored configuration listens on this one.
+cmd=background:seq=6:name=stored:exec=ze start:ready=address=127.0.0.1:$PORT2
+expect=stderr:contains=Ze refused the configuration in config-pushed.conf
+expect=stderr:contains=Ze did not keep the configuration in config-pushed.conf
 cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
 expect=stdout:contains=good-router
 reject=stdout:contains=bad-router
