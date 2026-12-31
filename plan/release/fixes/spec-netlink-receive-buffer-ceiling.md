@@ -81,7 +81,7 @@ Reconciliation against HEAD (2026-12-31):
 | Sysctl floor default store | `internal/component/sysctl/sysctl.go` (`setFloorDefault`, `floorTarget`) & `default_now.go` (`setFloorDefaultNow`, `serveDefaultNow`) | Arbitrates multiple numeric floors (highest wins, no conflict warnings), keeps higher pre-Ze kernel values, yields to higher config, restores next floor or original on release | Already landed; consumed directly by `iface` kernel monitor (`AC-4` landed, `AC-5` consumer added) |
 | Synchronous floor & write guard registration | `internal/core/sysctl/default_now.go` (`SetFloorDefaultNow`, `ClearSourceDefaultsNow`, `RegisterWriteGuard`) | Lets in-process plugins synchronously enforce a kernel floor and block runtime `set sysctl` lowering below it | Extends caller set: `internal/plugins/iface/netlink` calls it just like `internal/component/vpp` does (`C-1`, `C-3`) |
 | VPP 64 MiB `nl-rx-buffer-size` floor | `internal/component/vpp/sysctl_floor.go` (`verifyVPPSysctlFloors`) & `vpp.go` (`ensureSysctlFloor`, `releaseVPPSysctlClaims`) | Enforces 64 MiB candidate verify refusal, startup `net.core.rmem_max` claim + procfs verification + runtime write guard, and release on stop | Already landed (completes `AC-1`, `AC-2`, VPP `AC-3`, `AC-6`); template for `iface` kernel monitor |
-| Candidate verifier pattern | `internal/component/vpp/register.go` (`config.RegisterCandidateVerifier`), `internal/component/iface/register_instance_sockets.go` | Validates cross-section candidate constraints (`sysctl` vs `vpp` or `network instance`) on config edits/commits | Extends with `iface-sysctl-floors` candidate verifier refusing `net.core.rmem_max < 1048576` (`AC-3`, `C-2`) |
+| Cross-section candidate verifier & sysctl tree validator | `internal/component/vpp/register.go` (`config.RegisterCandidateVerifier`) and `internal/component/iface/register_instance_sockets.go` (`config.RegisterTreeValidator` + `sysctl.RegisterWriteGuard`) | Validates cross-section constraints (`sysctl` vs `vpp` via `CandidateVerifier`; `sysctl` vs `network instance` via `TreeValidator` + `WriteGuard`) | Extends `CandidateVerifier` with `iface-sysctl-floors` refusing `net.core.rmem_max < 1048576` (`AC-3`, `C-2`) |
 | Iface netlink monitor lifecycle | `internal/component/iface/register.go` (`b.StartMonitor`, `b.StopMonitor`) & `internal/plugins/iface/netlink/monitor_linux.go` (`start`, `monitorReceiveBufferBytes`) | Opens 1 MiB unforced netlink sockets (`LinkSubscribeWithOptions`, `AddrSubscribeWithOptions`, `NeighSubscribeWithOptions`, router/ND/counter sockets) | Extends `start()` / `StopMonitor()` / `Close()` to acquire and release the 1 MiB `net.core.rmem_max` floor (`AC-5`, `C-1`, `C-3`) |
 
 ## Design documents
@@ -309,7 +309,7 @@ Reconciliation against HEAD (2026-12-31):
 
 ### Integration Points
 - `internal/core/sysctl/default_now.go` (`SetFloorDefaultNow`, `ClearSourceDefaultsNow`, `RegisterWriteGuard`, `ParseInteger`).
-- `internal/plugins/iface/netlink/monitor_linux.go` (`start`) and `backend_linux.go` (`StopMonitor`, `Close`), keeping `monitorReceiveBufferBytes` single-declared (`1 << 20`) cleanly shared with `AC-5` floor verification.
+- `internal/plugins/iface/netlink/monitor_linux.go` (`StartMonitor`, `start`, `StopMonitor`) and `backend_linux.go` (`Close`, which calls `b.StopMonitor()`), keeping `monitorReceiveBufferBytes` single-declared (`1 << 20`) cleanly shared with `AC-5` floor verification.
 - `internal/component/iface/register.go` (or Linux/cross-platform verifier registration under `C-2`).
 
 ### Architectural Verification
@@ -322,7 +322,7 @@ Reconciliation against HEAD (2026-12-31):
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Linux kernel `getsockopt(SO_RCVBUF)` reflects requested `ReceiveBufferSize: 1048576` doubled (`2097152`) once `net.core.rmem_max >= 1048576` | Linux `sock_setsockopt` `SO_RCVBUF` bookkeeping doubling noted in `vpp-host-tuning.md` and `monitor_linux.go` | Test assertion in `AC-5` adjusts to exact socket `SO_RCVBUF` semantics | `TestIntegrationIfaceMonitorGetsFullReceiveBuffer` under `AC-5` | unvalidated |
+| A-1 | Linux kernel `getsockopt(SO_RCVBUF)` reflects requested `ReceiveBufferSize: 1048576` doubled (`2097152`) once `net.core.rmem_max >= 1048576` | Linux kernel `SO_RCVBUF` 2x bookkeeping allocation on netlink sockets (`getsockopt(SO_RCVBUF)` returns `2 * min(requested, net.core.rmem_max)`) | Test assertion in `AC-5` adjusts to exact observed socket `SO_RCVBUF` semantics | `TestIntegrationIfaceMonitorGetsFullReceiveBuffer` under `AC-5` | unvalidated |
 | A-2 | Unprivileged CI/unit test containers may run with read-only `/proc/sys/net/core/rmem_max` (`EACCES` / `EROFS`) | Commit `dda017e501` needed `[ ! -w /proc/sys/net/core/rmem_max ]` guard in `dockerlab.go` | Hard-failing in `StartMonitor` would break non-privileged netlink unit/integration environments unless gated (`C-1`) | Scoped Linux unit/integration runs (`C-1`) | observed in `dda017e501` |
 
 ### Risks
