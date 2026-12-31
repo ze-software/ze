@@ -780,6 +780,12 @@ func censusTable() []censusRow {
 			refuses: []string{"config", "Config.Fetch", ".fetch"},
 		},
 		{
+			command: "show fleet audit", key: "task", kind: "fleet-task-id",
+			handler: "managed register_value_kinds.go checkFleetTaskID (managedhub.IsValidTaskIDFormat)",
+			accepts: []string{"task-1", "task-42", "task-x0123456789abcdef0123456789abcdef"},
+			refuses: []string{"", "task-0", "task-abc", "task-x123", "task-x0123456789ABCDEF0123456789ABCDEF", "bogus"},
+		},
+		{
 			command: "show fleet alarm", key: "cursor", kind: "page-token",
 			handler: "managed cmd_alarms.go (any non-empty word; the server decodes it)",
 			accepts: []string{"bad!!!"},
@@ -815,6 +821,42 @@ func censusTable() []censusRow {
 			handler: "managed cmd_alarms.go (any non-empty word; the server decodes it)",
 			accepts: []string{"bad!!!"},
 			refuses: []string{""},
+		},
+		{
+			command: "show fleet task", key: "actor", kind: command.ValueKindName,
+			handler: "managed cmd_tasks.go parseTaskPipeQuery",
+			accepts: []string{"alice", "service:managed-hub", "nosuch"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet task", key: "cursor", kind: "page-token",
+			handler: "managed cmd_tasks.go (any non-empty word; the server decodes it)",
+			accepts: []string{"bad!!!"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet task", key: "device", kind: command.ValueKindName,
+			handler: "managed cmd_tasks.go parseTaskPipeQuery",
+			accepts: []string{"edge1", "nosuch"},
+			refuses: []string{""},
+		},
+		{
+			command: "show fleet task", key: "id", kind: "fleet-task-id",
+			handler: "managed register_value_kinds.go checkFleetTaskID (managedhub.IsValidTaskIDFormat)",
+			accepts: []string{"task-1", "task-42", "task-x0123456789abcdef0123456789abcdef"},
+			refuses: []string{"", "task-0", "task-abc", "task-x123", "task-x0123456789ABCDEF0123456789ABCDEF", "bogus"},
+		},
+		{
+			command: "show fleet task", key: "kind", kind: "fleet-task-kind",
+			handler: "managed register_value_kinds.go checkFleetTaskKind (managedhub.KnownTaskKinds)",
+			accepts: []string{"config-push", "rollout-batch", "diagnostic-run", "divergence-resolution", "relayed-command", "software-update"},
+			refuses: []string{"", "bogus", "CONFIG-PUSH"},
+		},
+		{
+			command: "show fleet task", key: "state", kind: "fleet-task-state",
+			handler: "managed register_value_kinds.go checkFleetTaskState (managedhub.AllTaskStates)",
+			accepts: []string{"pending", "running", "waiting", "succeeded", "failed", "canceled", "partly-failed"},
+			refuses: []string{"", "bogus", "RUNNING"},
 		},
 		// Services.
 		nameRow("show flow export", "name", "plugins/flowexport cmd_show.go", "collector1"),
