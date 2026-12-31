@@ -88,6 +88,17 @@
   },
   {
     "rid": "RFC2918-4-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc2918_refresh_denial_test.go::TestOrdinaryRefreshDenialWithdrawsHeldRoute",
+    "unit-sha": "360938c92753873a",
+    "claim-sha": "cb0a1843276ab15e",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/denied_withdrawn.go::withdrawDenied",
+    "producer-sha": "33c9551f33b081c6",
+    "break": "line 555: \"s.writeHeldReplayDenialWithdrawal(\u0026update)\" -\u003e \"nil\""
+  },
+  {
+    "rid": "RFC2918-4-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go::TestRFC2918RefreshAnswerHasTheChangedAttributes",
     "unit-sha": "92c4a692fd648b8c",

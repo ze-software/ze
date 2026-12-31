@@ -16,7 +16,7 @@
     "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh": "7527ccb5df115306",
     "internal/component/bgp/reactor/session_write.go::Session.writeUpdateGated": "77d2c15d40a8f5f1"
   },
-  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 2918 Section 4: the speaker shall re-advertise the Adj-RIB-Out of the requested family \"based on its outbound route filtering policy\". Two new positives close one case: a ROUTE-REFRESH that arrives before the UP event of its session is kept (RIBManager.keepEarlyRefresh) and answered with the route, by the selecting owner and from the Adj-RIB-Out, on both event rails. The policy clause is still not proved. TestRFC2918RefreshRunsCurrentExportPolicy is the only tag that changes the policy, it enters through AnnounceNLRIBatch and not through a ROUTE-REFRESH, its filter only accepts or rejects, and at the reject it requires that nothing is written, although the peer holds the route from the first write. No tag refreshes through a policy that modifies attributes, and none requires the withdrawal of a held route that the current policy denies. The other tags run with no export policy or a plain accept. The Gap of the partial marker (a route that stampReplayInput leaves out) is unchanged.",
+  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 2918 Section 4: the speaker shall re-advertise the Adj-RIB-Out \"based on its outbound route filtering policy\". One half of the last finding is closed: a denied route. TestOrdinaryRefreshDenialWithdrawsHeldRoute, tagged now, replays a held route with the receipt of its sent message, as bgp-rib does by default, after the policy starts to reject it. It requires one UPDATE marked as the policy withdrawal of that message, on the rail of originated routes and on the forward rail of received ones, and nothing at a repeat. It reads the bytes of the withdrawal on the first rail alone. It enters at the reactor API and not at a received ROUTE-REFRESH. The other half is open: no tagged test shows that a refresh which bgp-rib answers sends a route with the attributes that a changed policy gives. Only a peer with `rib from disable` has that proof (TestRFC2918RefreshAnswerHasTheChangedAttributes), and the tagged tests of bgp-rib have no export policy. So a replay on the default path that repeats the attributes as first sent leaves every tag green. The Gap of the partial marker (a route that stampReplayInput refuses) is unchanged.",
   "requirement_sha": "c8dce5e439821130",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918ConfigStaticRetainedForRefresh": "601cdad230b16410",
@@ -25,6 +25,9 @@
     "internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go::TestRFC7313RefreshBeforePeerUpWithoutSelectingOwner": "aec7035b6d95e291",
     "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_InternalState": "4edcd212936a1042",
     "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp": "4edcd212936a1042",
+    "internal/component/bgp/reactor/rfc2918_refresh_denial_test.go::TestOrdinaryRefreshDenialWithdrawsHeldRoute": "47091ec28d9e930a",
+    "internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go::TestRFC2918RefreshAnswerHasTheChangedAttributes": "bf78bcbf7b6697b5",
+    "internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go::TestRFC2918RefreshAnswerWithdrawsADeniedRoute": "bf78bcbf7b6697b5",
     "internal/component/bgp/reactor/rfc2918_refresh_scope_test.go::TestRFC2918RefreshIsAnsweredOnWhatZeAdvertised": "7edd3567a43458f7",
     "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy": "f82ed9971c6bbbd4",
     "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy#2": "f82ed9971c6bbbd4",
@@ -41,6 +44,9 @@
     "internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go::TestRFC7313RefreshBeforePeerUpWithoutSelectingOwner": "16210b0e60c0ba57",
     "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_InternalState": "3838d4df1dbb1179",
     "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp": "71a3886b02f0040a",
+    "internal/component/bgp/reactor/rfc2918_refresh_denial_test.go::TestOrdinaryRefreshDenialWithdrawsHeldRoute": "b086da2a9a04d68d",
+    "internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go::TestRFC2918RefreshAnswerHasTheChangedAttributes": "e6a2a0cbebe61fae",
+    "internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go::TestRFC2918RefreshAnswerWithdrawsADeniedRoute": "444eaf6425ecc125",
     "internal/component/bgp/reactor/rfc2918_refresh_scope_test.go::TestRFC2918RefreshIsAnsweredOnWhatZeAdvertised": "2a7863119ac69ffb",
     "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy": "99514dfd670c9b60",
     "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy#2": "99514dfd670c9b60",
