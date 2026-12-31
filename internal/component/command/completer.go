@@ -427,7 +427,10 @@ func (c *TreeCompleter) resolve(words []string) resolvedPath {
 	tookValue := false
 
 	for i, word := range words {
-		if child, ok := current.Children[word]; ok && !child.concealed() {
+		if child, ok := current.Children[word]; ok {
+			if child.concealed() {
+				return resolvedPath{}
+			}
 			nextReg := appendRegisteredWord(registered, word)
 			takes := len(bound) == 0
 			if !takes {

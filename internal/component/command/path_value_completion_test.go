@@ -377,3 +377,38 @@ func TestCompletionThroughPathValue(t *testing.T) {
 		}))
 	})
 }
+
+func TestHiddenChildDoesNotBindAsPathValue(t *testing.T) {
+	selectorDef := mustArgDef(NewStringArg("selector", nil, nil, ArgOptions{Mandatory: true}))
+	tree := &Node{Children: map[string]*Node{
+		"request": {Children: map[string]*Node{
+			"bgp": {Children: map[string]*Node{
+				"rib": {Children: map[string]*Node{
+					"retain-routes":  {WireMethod: "ze-bgp:rib-retain-routes", ShortHelp: "Retain peer routes", ArgDefs: []ArgDef{selectorDef}},
+					"release-routes": {WireMethod: "ze-bgp:rib-release-routes", ShortHelp: "Release peer routes", ArgDefs: []ArgDef{selectorDef}},
+					"source": {
+						Name:   "source",
+						Hidden: true,
+						Children: map[string]*Node{
+							"retain-routes":  {WireMethod: "ze-bgp:rib-source-retain-routes", Hidden: true},
+							"release-routes": {WireMethod: "ze-bgp:rib-source-release-routes", Hidden: true},
+						},
+					},
+				}},
+			}},
+		}},
+	}}
+	completer := NewTreeCompleter(tree)
+
+	got, err := completer.CompleteChecked("request bgp rib source ")
+	require.NoError(t, err)
+	assert.Empty(t, got, "concealed child word must not bind as a path value for visible siblings")
+
+	desc, ok := completer.Explain("request bgp rib source retain-routes")
+	assert.False(t, ok)
+	assert.Empty(t, desc)
+
+	control, err := completer.CompleteChecked("request bgp rib peer-1 ")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"release-routes", "retain-routes"}, suggestedTexts(control))
+}
