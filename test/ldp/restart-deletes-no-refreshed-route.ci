@@ -1,0 +1,30 @@
+# restart-deletes-no-refreshed-route
+#
+# Question: after a planned restart, does the Linux kernel ever delete a route that
+#           BGP learns and selects again?
+# Why a .ci: the unit tests prove the schedule of the sweep. Whether a route outlives
+#           it is decided by three real parts that run at the same time: bgp-rib, the
+#           system RIB in a process of its own, and fib-kernel over netlink.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-28 (a) and AC-29.
+# RFC 4724 Section 4.1: "After the BGP speaker performs route selection, the
+# forwarding state of the speaker MUST be updated and any previously marked
+# stale information MUST be removed."
+# PREVENTS:  fib-kernel sweeping at selection-complete, while the selected routes are
+#            still on their way through the system RIB. The routes come back a moment
+#            later, so a test that reads the end state only passes.
+#
+# Scenario: internal/test/fixture/ldp_restart_refresh_linux.go. It counts the
+# RTM_DELROUTE reports of the kernel, and nothing in it depends on time.
+#
+# STATUS: Linux/QEMU test. It creates network namespaces and a veth pair.
+option=needs-linux:caps=net-admin
+option=storage:value=disk
+option=timeout:value=150s
+
+cmd=foreground:seq=1:exec=le test fixture ldp/neighbor-link netns zrr$PORT run le test fixture ldp/restart-deletes-no-refreshed-route netns zrr$PORT-n:timeout=145s
+expect=exit:code=0
+expect=stderr:contains=OK: after a planned restart the kernel deleted the one route BGP did not learn again, and none of the 1000 it did
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

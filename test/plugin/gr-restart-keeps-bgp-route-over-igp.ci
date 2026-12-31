@@ -1,0 +1,43 @@
+# gr-restart-keeps-bgp-route-over-igp
+#
+# Question: after `request restart`, does the kernel keep each BGP route until the
+#           End-of-RIB, although OSPF offers one of them sooner?
+# Why a .ci: the record of the stop, the start hook, bgp-rib, the system RIB, OSPF and
+# fib-kernel decide it together, over the routes that a real kernel kept.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-1, AC-2, AC-3, AC-16 (b), (c),
+# assumption A-10.
+# RFC 4724 Section 4.1: "When the Restarting Speaker restarts, it MUST retain, if
+# possible, the forwarding state for the BGP routes in the Loc-RIB". Checked: no
+# change of a retained route in the kernel, from the stop to the End-of-RIB.
+# RFC 4724 Section 4.1: "After the BGP speaker performs route selection, the
+# forwarding state of the speaker MUST be updated and any previously marked stale
+# information MUST be removed." Checked: the routes after the End-of-RIB.
+# PREVENTS: an OSPF route that takes the place of a BGP route while BGP comes back, and a
+# sweep that deletes a route BGP learned again.
+#
+# Topology: <prefix>-z (Ze under test) and <prefix>-n (a second Ze that speaks OSPF),
+# joined by the veth pair grz0/grn0. The fixture plays both BGP neighbors on loopback.
+# Scenario: internal/test/fixture/gr_restart_over_igp_linux.go.
+#   10.254.0.0/24  BGP and OSPF, never learned again: BGP until the End-of-RIB, then OSPF
+#   10.254.1.0/24  OSPF only: installed during the wait
+#   10.254.2.0/24  BGP, then a static route ahead of it: static during the wait
+#   10.254.3.0/24  BGP only, never learned again: kept, then swept
+#   10.254.4.0/24  BGP and OSPF, deleted while Ze is down: OSPF during the wait
+#   10.254.5.0/24  BGP, learned again with another next hop: never deleted
+#   10.254.6.0/24  a neighbor without graceful restart: kept, then swept
+#   198.18.0.0/22  1000 host routes, learned again: never deleted
+# No result depends on time. OSPF has converged before the kernel is judged, and Ze says
+# after that that it still waits. max-delay is 600 seconds, longer than this test.
+#
+# RUN: ./le test qemu ci test test/plugin/gr-restart-keeps-bgp-route-over-igp.ci
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=storage:value=disk
+option=timeout:value=240s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-restart-links netns zgo$PORT run le test fixture plugin/gr-restart-over-igp internal $PORT netns zgo$PORT-n:timeout=230s
+expect=exit:code=0
+expect=stderr:contains=OK: with internal bgp-rib and rib, the kernel kept every BGP route until the End-of-RIB, and then only what BGP learned again
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

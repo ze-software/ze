@@ -94,8 +94,10 @@ const familyL2VPNEVPN = "l2vpn/evpn"
 
 // Addresses, prefixes, ports and other network identities.
 const (
-	addrLoopback = "127.0.0.1"
-	envLogBGPGR  = "ze.log.bgp.gr"
+	addrLoopback       = "127.0.0.1"
+	envLogBGPGR        = "ze.log.bgp.gr"
+	cmdRequestShutdown = "request shutdown"
+	signalTermName     = "SIGTERM"
 	// addrLGPeerFirst and addrLGPeerSecond are the pseudo-peers the looking
 	// glass scenarios inject routes under; injectRoute09 makes each route's
 	// next hop its peer.

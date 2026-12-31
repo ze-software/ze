@@ -450,7 +450,7 @@ func isSIGTERMEvent(event string) bool {
 	if decoded.BGP.Signal.Code != int(syscall.SIGTERM) {
 		return false
 	}
-	return decoded.BGP.Signal.Name == "SIGTERM"
+	return decoded.BGP.Signal.Name == signalTermName
 }
 
 func failStopFence(err error) {

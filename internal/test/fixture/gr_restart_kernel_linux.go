@@ -3,6 +3,7 @@
 // Design: docs/architecture/fib/README.md -- the routes of the last run, until BGP selected its routes again
 // Detail: gr_restart_over_igp_linux.go -- a restart of the default instance against OSPF and static
 // Detail: gr_restart_vrf_linux.go -- a restart with BGP in a VRF
+// Detail: gr_restart_stop_linux.go -- the stops that are no restart
 // Related: register_gr_restart_kernel_linux.go -- the registrations
 // Related: kernel_route_watch_linux.go -- the record of what the kernel did with each route
 // Related: plugin_fixture_gr_restart_state_bit.go -- grBitRequestRestart, the planned restart
@@ -185,17 +186,23 @@ func grKeepWriteOSPF(config *textbuf.Buffer, routerID string, links ...string) {
 // grKeepPort is one more interface of the router under test.
 type grKeepPort struct{ link, cidr string }
 
+// grKeepPlacement says which of the two RIBs of the router under test run in a process
+// of their own.
+type grKeepPlacement struct{ bgpRIB, systemRIB bool }
+
 // grKeepWriteBase writes everything of the router under test but its protocols. more
 // holds the interfaces beside those of the default instance and of blue.
-func grKeepWriteBase(config *textbuf.Buffer, forked bool, sweepDelay int, more ...grKeepPort) {
-	process := ""
-	if forked {
-		process = " process separate;"
+func grKeepWriteBase(config *textbuf.Buffer, forked grKeepPlacement, sweepDelay int, more ...grKeepPort) {
+	process := func(separate bool) string {
+		if separate {
+			return " process separate;"
+		}
+		return ""
 	}
 	config.Str("system { authentication { user ").Str(resolveRIRUser).Str(" { password ").Quoted(extra1AdminHash).Str("; profile [ admin ]; } } }\n")
 	config.Str("environment { ssh { enabled true; server main { ip 127.0.0.1; port 0; } } }\n")
-	config.Str("bus {\nendpoint rib { internal rib;").Str(process).Str(" }\nendpoint gr { internal bgp-gr; }\n")
-	config.Str("endpoint bgp-rib { internal bgp-rib;").Str(process).Str(" }\n}\n")
+	config.Str("bus {\nendpoint rib { internal rib;").Str(process(forked.systemRIB)).Str(" }\nendpoint gr { internal bgp-gr; }\n")
+	config.Str("endpoint bgp-rib { internal bgp-rib;").Str(process(forked.bgpRIB)).Str(" }\n}\n")
 	config.Str("connected { }\ninterface { backend kernel;\n")
 	grKeepWriteInterface(config, grKeepMainLink, grKeepMainCIDR)
 	grKeepWriteInterface(config, grKeepBlueLink, grKeepBlueCIDR)

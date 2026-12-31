@@ -1,0 +1,53 @@
+# gr-restart-vrf-keeps-bgp-route
+#
+# Question: after `request restart`, does the VRF blue keep its BGP routes in table 1001
+#           for as long as its own BGP waits, and only if its device outlived the restart?
+# Why a .ci: the VRF device, its table and the redirect between two tables are the
+# kernel's. A unit test cannot say what it keeps when the device goes.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-17 (a), (b), AC-18 (a),
+# AC-23 (b), AC-24 (a), assumptions A-12, A-13, A-15.
+# RFC 4724 Section 4.1: "When the Restarting Speaker restarts, it MUST retain, if
+# possible, the forwarding state for the BGP routes in the Loc-RIB". Checked: no
+# change of a BGP route of blue in the kernel until the End-of-RIB in blue.
+# RFC 4724 Section 4.1: "Unless allowed via configuration, the "Forwarding State" bit
+# for an address family in the capability can be set only if the forwarding state has
+# indeed been preserved for that address family during the restart." Checked: the bit
+# toward blue, with its device kept and with its device made again.
+# PREVENTS: OSPF in a VRF that replaces a BGP route during the restart, one sweep for
+# all instances, and a route kept in a VRF whose table the kernel emptied.
+#
+# Topology: <prefix>-z (Ze under test, its link grz1 in VRF blue, table 1001) and
+# <prefix>-n (a second Ze that speaks OSPF on the first two links), joined by grz0/grn0,
+# grz1/grn1 and grz2/grn2. Only `remade` configures grz2. The fixture plays the BGP
+# neighbor of blue from <prefix>-n, and that of the default instance on loopback. In the
+# default table and that of blue, 10.254.0.0/24 is offered by BGP and
+# OSPF, 10.254.1.0/24 by OSPF alone and 10.254.3.0/24 by BGP alone.
+# Scenario: internal/test/fixture/gr_restart_vrf_linux.go, one pass for each command.
+#   kept        the default instance gets its End-of-RIB first
+#   remade      two more VRFs, both without BGP: yellow (1003, grz2) and green (1002).
+#               Green imports the connected prefix of yellow, has a static route behind
+#               it, and waits as long as blue, whose BGP routes it imports too. While Ze
+#               is down, the devices of blue and yellow are deleted. After the restart
+#               yellow has its connected prefix again and exports it no more, so only a
+#               redirect that Ze kept by mistake can beat the static route
+#   blue-alone  graceful restart in blue only
+# No result depends on time: max-delay is 600 seconds, longer than this test.
+#
+# RUN: ./le test qemu ci test test/plugin/gr-restart-vrf-keeps-bgp-route.ci
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=storage:value=disk
+option=timeout:value=360s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-restart-links netns zva$PORT run le test fixture plugin/gr-restart-vrf kept $PORT netns zva$PORT-n:timeout=115s
+expect=exit:code=0
+expect=stderr:contains=OK: the kernel kept the BGP routes of blue until the neighbor in blue sent its End-of-RIB, after the default instance was done
+cmd=foreground:seq=2:exec=le test fixture plugin/gr-restart-links netns zvb$PORT run le test fixture plugin/gr-restart-vrf remade $PORT netns zvb$PORT-n:timeout=115s
+expect=exit:code=0
+expect=stderr:contains=OK: with the devices of blue and yellow made again, OSPF in blue and static in green took their prefixes at once
+cmd=foreground:seq=3:exec=le test fixture plugin/gr-restart-links netns zvc$PORT run le test fixture plugin/gr-restart-vrf blue-alone $PORT netns zvc$PORT-n:timeout=115s
+expect=exit:code=0
+expect=stderr:contains=OK: with graceful restart in blue alone, OSPF took the prefix of the default instance at once and blue kept its routes
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

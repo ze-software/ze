@@ -1,0 +1,28 @@
+# gr-restart-keeps-bgp-route-over-igp-bgp-rib-forked
+#
+# Question: does gr-restart-keeps-bgp-route-over-igp hold with bgp-rib in a process of its
+#           own and the system RIB in the daemon?
+# Why a .ci: the routes and the end of the wait cross a process boundary on their way to a
+# system RIB that reads the Loc-RIB of the daemon itself.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-6, for AC-1, AC-2 and AC-3.
+# Checked: no change of a retained route in the kernel, from the stop to the End-of-RIB,
+# and the routes after the End-of-RIB.
+# PREVENTS: a wait or a sweep that ends only when both RIBs run in the same place.
+# MUTATION: a forked bgp-rib that does not send selection-complete (sdkEventBus,
+# emitSDKEvent) leaves 10.254.3.0/24 in the kernel after the End-of-RIB.
+#
+# Topology, prefixes and method: gr-restart-keeps-bgp-route-over-igp.ci. As in its forked
+# form, sweep-delay is 0, so nothing but the wait of BGP holds the sweep.
+#
+# RUN: ./le test qemu ci test test/plugin/gr-restart-keeps-bgp-route-over-igp-bgp-rib-forked.ci
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=storage:value=disk
+option=timeout:value=240s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-restart-links netns zgb$PORT run le test fixture plugin/gr-restart-over-igp bgp-rib-forked $PORT netns zgb$PORT-n:timeout=230s
+expect=exit:code=0
+expect=stderr:contains=OK: with forked bgp-rib and internal rib, the kernel kept every BGP route until the End-of-RIB, and then only what BGP learned again
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

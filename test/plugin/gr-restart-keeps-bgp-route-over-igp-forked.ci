@@ -1,0 +1,31 @@
+# gr-restart-keeps-bgp-route-over-igp-forked
+#
+# Question: does gr-restart-keeps-bgp-route-over-igp hold with bgp-rib and the system RIB
+#           in processes of their own, and with `fib kernel sweep-delay 0`?
+# Why a .ci: the stale mark, the wait of BGP and the answer to the replay request of
+# fib-kernel each cross a process boundary here.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-1, AC-2, AC-3 and AC-4 (d).
+# RFC 4724 Section 4.1: "When the Restarting Speaker restarts, it MUST retain, if
+# possible, the forwarding state for the BGP routes in the Loc-RIB". Checked: no
+# change of a retained route in the kernel, from the stop to the End-of-RIB.
+# RFC 4724 Section 4.1: "After the BGP speaker performs route selection, the
+# forwarding state of the speaker MUST be updated and any previously marked stale
+# information MUST be removed." Checked: the routes after the End-of-RIB.
+# PREVENTS: a sweep of the routes of the last run at the start of fib-kernel, and one
+# that overtakes the routes BGP learned again.
+#
+# Topology, prefixes and method: gr-restart-keeps-bgp-route-over-igp.ci. With sweep-delay
+# 0 nothing but the wait of BGP holds the sweep.
+#
+# RUN: ./le test qemu ci test test/plugin/gr-restart-keeps-bgp-route-over-igp-forked.ci
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=storage:value=disk
+option=timeout:value=240s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-restart-links netns zgf$PORT run le test fixture plugin/gr-restart-over-igp forked $PORT netns zgf$PORT-n:timeout=230s
+expect=exit:code=0
+expect=stderr:contains=OK: with forked bgp-rib and rib, the kernel kept every BGP route until the End-of-RIB, and then only what BGP learned again
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

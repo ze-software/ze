@@ -1,0 +1,21 @@
+# gr-restart-forwarding-bit-per-family
+#
+# Question: on a session with unicast, FlowSpec and EVPN, does the shipped daemon claim
+# preserved forwarding after `request restart` for IPv4 unicast alone, with the same
+# answer in the capabilities 64 and 71? Does its first OPEN ever claim nothing?
+# A unit test cannot decide it: the families come from the plugin that writes the
+# kernel, and code 71 passes from bgp-gr through the engine to the OPEN.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-12 (a), (b).
+# RFC 9494 Section 3.1, on the F bit: "When set (value 1), the bit indicates that the
+# state has been preserved."
+# PREVENTS: neighbors that keep FlowSpec rules or EVPN routes of a Ze that lost them,
+# and a first start whose code 71 says that it kept its routes.
+# Scenario: internal/test/fixture/plugin_fixture_gr_forwarding_bit.go.
+option=needs-linux:caps=net-admin
+option=timeout:value=120s
+option=storage:value=disk
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-forwarding-bit family $PORT:timeout=110s
+expect=exit:code=0
+expect=stderr:contains=OK: FlowSpec and EVPN beside unicast: the OPEN after request restart claims what the kernel kept
+reject=stderr:pattern=panic recovered|fatal error

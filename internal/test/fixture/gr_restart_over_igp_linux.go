@@ -48,10 +48,23 @@ var (
 	grOverSentPath     = []byte{2, 2, 0xfd, 0xe8, 0xfd, 0xe9}
 )
 
+// grOverPlacement is one placement of the two RIBs, and how the verdict names it.
+type grOverPlacement struct {
+	forked grKeepPlacement
+	says   string
+}
+
+var grOverPlacements = map[string]grOverPlacement{
+	sysribPlacementInternal: {says: "internal bgp-rib and rib"},
+	sysribPlacementForked:   {forked: grKeepPlacement{bgpRIB: true, systemRIB: true}, says: "forked bgp-rib and rib"},
+	"bgp-rib-forked":        {forked: grKeepPlacement{bgpRIB: true}, says: "forked bgp-rib and internal rib"},
+	"rib-forked":            {forked: grKeepPlacement{systemRIB: true}, says: "internal bgp-rib and forked rib"},
+}
+
 // grOverRun is the two runs of Ze over one database.
 type grOverRun struct {
 	dir, port string
-	forked    bool
+	forked    grKeepPlacement
 }
 
 // grOverSessions are the neighbor with graceful restart and the one without.
@@ -71,12 +84,11 @@ func (s *grOverSessions) close() {
 // happened to the retained routes.
 func grRestartOverIGP(ctx context.Context, args []string) error {
 	if len(args) != 4 {
-		return errors.New("usage: plugin/gr-restart-over-igp <internal|forked> <port> netns <name>")
+		return errors.New("usage: plugin/gr-restart-over-igp <internal|forked|bgp-rib-forked|rib-forked> <port> netns <name>")
 	}
-	if args[0] != sysribPlacementInternal {
-		if args[0] != sysribPlacementForked {
-			return fmt.Errorf("unknown placement %q: want internal or forked", args[0])
-		}
+	placement, known := grOverPlacements[args[0]]
+	if !known {
+		return fmt.Errorf("unknown placement %q: want internal, forked, bgp-rib-forked or rib-forked", args[0])
 	}
 	namespace, err := ldpNeighborNamespace(args[2:])
 	if err != nil {
@@ -93,20 +105,20 @@ func grRestartOverIGP(ctx context.Context, args []string) error {
 	}
 	defer ospf.stop()
 
-	run := &grOverRun{dir: dir, port: args[1], forked: args[0] == sysribPlacementForked}
+	run := &grOverRun{dir: dir, port: args[1], forked: placement.forked}
 	if err := run.first(ctx); err != nil {
 		return fmt.Errorf("the first run: %w", err)
 	}
 	if err := run.second(ctx); err != nil {
 		return fmt.Errorf("the run after request restart: %w\nthe OSPF neighbor:\n%s", err, ospf.contents())
 	}
-	return grKeepVerdict("with ", args[0], " bgp-rib and rib, the kernel kept every BGP route until the End-of-RIB, and then only what BGP learned again")
+	return grKeepVerdict("with ", placement.says, ", the kernel kept every BGP route until the End-of-RIB, and then only what BGP learned again")
 }
 
 func (run *grOverRun) config(static bool) string {
 	var config textbuf.Buffer
 	sweepDelay := 30
-	if run.forked {
+	if run.forked != (grKeepPlacement{}) {
 		sweepDelay = 0 // nothing but the wait of BGP then holds the sweep
 	}
 	grKeepWriteBase(&config, run.forked, sweepDelay)

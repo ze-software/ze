@@ -113,7 +113,7 @@ func (p *grVRFPass) config(port string, restarted bool) string {
 	if p.green {
 		more = []grKeepPort{{link: grKeepYellowLink, cidr: grKeepYellowCIDR}}
 	}
-	grKeepWriteBase(&config, false, p.sweepDelay, more...)
+	grKeepWriteBase(&config, grKeepPlacement{}, p.sweepDelay, more...)
 	grKeepWriteOSPF(&config, "10.0.0.1", grKeepMainLink)
 	if p.green {
 		config.Str("rib { distance { static ").Int(grVRFStaticPriority).Str("; } }\n")

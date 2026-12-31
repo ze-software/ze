@@ -35,7 +35,7 @@ const drainRequesterSettle = 2 * time.Second
 // run is the one this fixture answers. The argument "reactorless" sends
 // `request shutdown` to a daemon with no BGP peer, so it watches no session.
 func drainRequester(ctx context.Context, args []string) error {
-	command := "request shutdown"
+	command := cmdRequestShutdown
 	reactorless := false
 	for _, arg := range args {
 		switch arg {

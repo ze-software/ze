@@ -1,0 +1,296 @@
+# Test: inside a VRF, a bgp-rr client is sent the route Ze retains in that VRF, and
+#   never the route the default instance holds for the same prefix
+# The one question: A, B and the client are in network instance red. The client holds
+#   B's route, A's session drops and Ze retains A's route. B then withdraws. Is the
+#   client sent A's route, while the default instance holds a better route for the
+#   same prefix?
+# A unit test cannot decide it: the instance has to reach bgp-gr, which retains,
+#   bgp-rib, which keeps one store for each instance, and the reactor, which sends
+#   from a session on a real VRF device.
+#
+# RFC 4724 Section 4.2: "The router MUST NOT differentiate between stale and
+#   other routing information during forwarding."
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-27 (i), for a client of bgp-rr.
+# PREVENTS: a retained state looked up in the default instance, where A is unknown,
+#   and an election that ranks the routes of another instance.
+#
+# WHAT WOULD MAKE IT PASS WITHOUT THE FIX, and what stops it:
+#   - A still up when B withdraws: the script first reads A's route at stale level 1
+#     in red. A dials ze once and ze never dials it.
+#   - A's route sent when A's session drops: the first fence (198.51.100.0/24) must
+#     reach the client before any copy of it.
+#   - the default instance holding no route, which would prove nothing about the two
+#     stores: witness, a client in the default instance, must receive that route
+#     before B withdraws, and it refuses a withdrawal of it until ze stops.
+#   - a run on a host without VRF support: it is a skip, never a pass.
+#
+# HOW TO READ A FAILURE: the defect is stages.script stopped at `await-file
+#   client-a-again`: the client got a withdrawal of 180A0900. Its own output says
+#   which frame came, and a frame with C0000209 is the route of the default instance.
+#   A script stopped at any earlier line is a broken test, not the defect.
+#
+# Every session is internal and every peer is a route-reflector client. Routes of
+# 10.9.0.0/24 (180A0900): ORIGIN IGP, AS_PATH, NEXT_HOP, LOCAL_PREF.
+#   A      red      [65001 65001 65001], NEXT_HOP 192.0.2.4, LOCAL_PREF 100
+#   B      red      [65005 65005], NEXT_HOP 192.0.2.5, LOCAL_PREF 100, better than A's
+#   other  default  empty AS_PATH, NEXT_HOP 192.0.2.9, LOCAL_PREF 200, the best of all
+# The client is asserted on NEXT_HOP (attribute 3) and on the ORIGINATOR_ID that
+# bgp-rr adds (attribute 9), which name the source.
+# To a source, 198.51.100.0/24 (18C63364) is the signal for its first action and
+# 203.0.113.0/24 (18CB0071) for its second. To the client they are fences. bgp-rr
+# also reflects the route of A to B, and of B to A: each expects it.
+#
+# The peers of red share one network namespace, behind the veth pair of red. The
+# runner reads no verdict from a peer started by ip netns exec. The client writes its
+# last file only after every byte it asserts, and the runner waits for it. The two
+# peers of the default instance are outside, and the runner reads their verdicts.
+# The endpoint of the script is pinned to red, so it cannot signal the default
+# instance: other announces its route at once.
+#
+# RUN: ./le test qemu ci test test/plugin/gr-election-network-instance.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+tmpfs=sourcea.expect:terminator=EOF_SOURCEA
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.4
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003E02000000234001010040020E02030000FDE90000FDE90000FDE9400304C000020440050400000064180A0900
+# B's route, reflected to A, and the signal to close.
+expect=bgp:conn=1:seq=3:announced=180A0900:attribute=3,C0000205
+expect=bgp:conn=1:seq=3:announced=18CB0071
+# A TCP close with no NOTIFICATION, so RFC 4724 Section 4.2 retention applies.
+action=close:conn=1:seq=4
+EOF_SOURCEA
+
+tmpfs=sourceb.expect:terminator=EOF_SOURCEB
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.5
+# A's route, reflected to B, and the signal to announce.
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=3,C0000204
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDED0000FDED400304C000020540050400000064180A0900
+expect=bgp:conn=1:seq=3:announced=18CB0071
+# Withdrawn 10.9.0.0/24.
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020004180A09000000
+EOF_SOURCEB
+
+tmpfs=client.expect:terminator=EOF_CLIENT
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+# A second copy of the route it holds, live and replayed, is not the subject.
+option=repeats:value=true
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0900
+# 192.0.2.9: the route of the default instance.
+reject=bgp:conn=1:pattern=C0000209
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=3,C0000204
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=9,C0000204
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=client-a
+expect=bgp:conn=1:seq=2:announced=180A0900:attribute=3,C0000205
+expect=bgp:conn=1:seq=2:announced=180A0900:attribute=9,C0000205
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=client-b
+# The first fence: A's departure sent the client nothing.
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=client-kept-b
+# B withdrew: A's retained route replaces B's.
+expect=bgp:conn=1:seq=4:announced=180A0900:attribute=3,C0000204
+expect=bgp:conn=1:seq=4:announced=180A0900:attribute=9,C0000204
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=client-a-again
+expect=bgp:conn=1:seq=5:announced=18CB0071
+action=rewrite:conn=1:seq=5:source=marker.txt:dest=client-done
+EOF_CLIENT
+
+# other (default instance): the best route of the prefix, up for the whole test.
+stdin=other:terminator=EOF_OTHER
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.9
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C0000209400504000000C8180A0900
+EOF_OTHER
+
+# witness (default instance): it holds that route, and none of red's.
+stdin=witness:terminator=EOF_WITNESS
+option=tcp_connections:value=1
+option=timeout:value=80s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.8
+option=repeats:value=true
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0900
+reject=bgp:conn=1:pattern=C0000204
+reject=bgp:conn=1:pattern=C0000205
+expect=bgp:conn=1:seq=1:announced=180A0900:attribute=3,C0000209
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=witness-holds
+EOF_WITNESS
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=vrf.conf:terminator=EOF_CONF
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint relay {
+		internal bgp-rr;
+		# Every peer, so no route depends on the selection of bgp-rib, where a next
+		# hop has to resolve in the table of the instance.
+		send { message bgp:update { to [ /network/instance/red/bgp/peer/sourcea /network/instance/red/bgp/peer/sourceb /network/instance/red/bgp/peer/client /bgp/peer/other /bgp/peer/witness ]; } }
+	}
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+		send { message bgp:update { to none; } }
+	}
+	endpoint live-stages {
+		network-instance red;
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer other {
+		connection { remote { ip 127.0.0.4; connect false; } local { ip 127.0.0.1; port $PORT; accept true; } }
+		session {
+			asn { remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer witness {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; port $PORT; accept true; } }
+		session {
+			asn { remote 65000; }
+			route-reflector-client true; cluster-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+network {
+	instance red {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			router-id 1.2.3.4;
+			session { asn { local 65000; } }
+			peer sourcea {
+				connection { remote { ip 192.0.2.4; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65000; }
+					route-reflector-client true; cluster-id 10.0.0.1
+					family { ipv4/unicast { prefix { maximum 10000; } } }
+					capability { graceful-restart { short-lived { restart-time 120; } } }
+				}
+				behavior { group-updates disable; }
+			}
+			peer sourceb {
+				connection { remote { ip 192.0.2.5; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65000; }
+					route-reflector-client true; cluster-id 10.0.0.1
+					family { ipv4/unicast { prefix { maximum 10000; } } }
+					capability { graceful-restart disable; }
+				}
+				behavior { group-updates disable; }
+			}
+			peer client {
+				connection { remote { ip 192.0.2.2; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65000; }
+					route-reflector-client true; cluster-id 10.0.0.1
+					family { ipv4/unicast { prefix { maximum 10000; } } }
+					capability { graceful-restart disable; }
+				}
+				behavior { group-updates disable; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# The default instance has its route.
+await-file witness-holds
+has show network instance red bgp peer | limit name sourcea | json => "state":"established"
+has show network instance red bgp peer | limit name sourceb | json => "state":"established"
+has show network instance red bgp peer | limit name client | json => "state":"established"
+# A announces, then B.
+route 192.0.2.4 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-a
+route 192.0.2.5 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-b
+has show network instance red rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "192.0.2.5"
+# A closes, and red retains its route.
+route 192.0.2.4 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+has show network instance red rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+has request quiesce => "quiesced"
+route 192.0.2.2 update text origin igp nhop 10.0.0.1 nlri add 198.51.100.0/24
+await-file client-kept-b
+# B withdraws. Its route is gone and A's is still retained.
+route 192.0.2.5 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+lacks show network instance red rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "192.0.2.5"
+has show network instance red rib | limit protocol bgp | limit prefix 10.9.0.0/24 | received => "stale-level":1
+await-file client-a-again
+# A copy still on its way must reach the client before the fence.
+has request quiesce => "quiesced"
+route 192.0.2.2 update text origin igp nhop 10.0.0.1 nlri add 203.0.113.0/24
+await-file client-done
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ip netns add zered$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host1 netns zered$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zered$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zered$PORT address add 192.0.2.2/24 dev host1:exit=0
+cmd=foreground:seq=5:exec=ip -n zered$PORT address add 192.0.2.4/24 dev host1:exit=0
+cmd=foreground:seq=6:exec=ip -n zered$PORT address add 192.0.2.5/24 dev host1:exit=0
+
+cmd=background:seq=7:name=daemon:exec=ze start vrf.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+
+cmd=background:seq=8:name=other:exec=le test peer --bind 127.0.0.4 --dial 127.0.0.1:$PORT:stdin=other
+cmd=background:seq=9:name=witness:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=witness
+cmd=background:seq=10:name=sourcea:exec=ip netns exec zered$PORT le test peer --mode check --bind 192.0.2.4 --dial 192.0.2.1:$PORT sourcea.expect
+cmd=background:seq=11:name=sourceb:exec=ip netns exec zered$PORT le test peer --mode check --bind 192.0.2.5 --dial 192.0.2.1:$PORT sourceb.expect
+cmd=background:seq=12:name=client:exec=ip netns exec zered$PORT le test peer --mode check --bind 192.0.2.2 --dial 192.0.2.1:$PORT client.expect
+
+# The script stops ze once every stage passed. The stop step waits for that, so it
+# cuts nothing, and the file says that the client read all it asserts.
+cmd=stop:seq=13:name=daemon:signal=term:await=Ze stopped.
+cmd=foreground:seq=14:exec=le test fixture plugin/bus-wait-file client-done:exit=0
+cmd=foreground:seq=15:exec=ip netns delete zered$PORT:exit=0

@@ -1,0 +1,243 @@
+# gr-update-delay-per-instance
+#
+# Question: does `bgp update-delay max-delay` in one network instance hold back the
+# peers of that instance, and only those? Run a has it in blue, run b in the default
+# instance.
+# A unit test cannot decide it: the setting of a VRF passes from its own bgp block to
+# the reactor, and the peer it holds is a session on a real VRF device.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-19 (a), (b).
+# RFC 4724 Section 4.1: "To put an upper bound on the amount of time a router defers
+# its route selection, an implementation MUST support a (configurable) timer that
+# imposes this upper bound."
+# PREVENTS: a max-delay in a VRF that is accepted and holds nothing, and one in the
+# default instance that holds the peers of every VRF.
+#
+# Each instance has one peer and one route of its own to advertise to it:
+#   default  198.51.100.0/24 (18C63364)
+#   blue     203.0.113.0/24  (18CB0071)
+# The held peer offers graceful restart, so Ze waits for its End-of-RIB. It sends that
+# marker only once the file release-a or release-b is there. The other peer has graceful
+# restart disabled, so its instance has no hold in run b either, which starts over the
+# database of run a and so after a restart of BGP.
+# max-delay is 600 seconds, longer than this test lives: no timer ends a hold here.
+#
+# WHAT WOULD MAKE IT PASS WITHOUT THE FIX, and what stops it:
+#   - a held peer that is not up yet: the state is read with peers-held 1.
+#   - a free peer that got its route late: its route is on the wire before the marker
+#     of the held peer is sent, because the runner writes release-* after it.
+#   - a run on a host without VRF support: it is a skip, never a pass.
+#
+# The peer of blue is in a network namespace behind the veth of blue. The runner reads
+# no verdict from a peer started by ip netns exec. That peer writes a file once it has
+# its route, and the runner waits for it.
+#
+# RUN: ./le test qemu ci test test/plugin/gr-update-delay-per-instance.ci
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=eth1:peer=host1
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+# Run a: the peer of the default instance is free, the one of blue is held.
+stdin=main-a:terminator=EOF_MAIN_A
+option=tcp_connections:value=1
+option=timeout:value=110s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.8
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=main-a-free
+EOF_MAIN_A
+
+tmpfs=blue-a.expect:terminator=EOF_BLUE_A
+option=tcp_connections:value=1
+option=timeout:value=110s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast
+option=await-file:path=release-a:timeout=100s
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=18CB0071
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=blue-a-released
+EOF_BLUE_A
+
+# Run b: the reverse.
+stdin=main-b:terminator=EOF_MAIN_B
+option=tcp_connections:value=1
+option=timeout:value=110s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.8
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast
+option=await-file:path=release-b:timeout=100s
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=18C63364
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=main-b-released
+EOF_MAIN_B
+
+tmpfs=blue-b.expect:terminator=EOF_BLUE_B
+option=tcp_connections:value=1
+option=timeout:value=110s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+expect=bgp:conn=1:seq=1:announced=18CB0071
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=blue-b-free
+EOF_BLUE_B
+
+tmpfs=run-a.conf:terminator=EOF_RUN_A
+environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+bus {
+	endpoint gr { internal bgp-gr; }
+	endpoint bgp-rib { internal bgp-rib; }
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer main {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; port $PORT; accept true; } }
+		session {
+			asn { remote 65000; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 198.51.100.0/24; }
+		}
+	}
+}
+network {
+	instance blue {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			router-id 1.2.3.4;
+			session { asn { local 65000; } }
+			update-delay { max-delay 600; }
+			peer customer {
+				connection { remote { ip 192.0.2.2; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65000; }
+					family { ipv4/unicast { prefix { maximum 10000; } } }
+					capability { graceful-restart { short-lived { restart-time 120; } } }
+				}
+				behavior { group-updates disable; }
+				update {
+					attribute { origin igp; local-preference 100; next-hop 192.0.2.1; }
+					nlri { ipv4/unicast add 203.0.113.0/24; }
+				}
+			}
+		}
+	}
+}
+EOF_RUN_A
+
+tmpfs=run-b.conf:terminator=EOF_RUN_B
+environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
+interface {
+	backend kernel;
+	ethernet eth1 { unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } } }
+}
+bus {
+	endpoint gr { internal bgp-gr; }
+	endpoint bgp-rib { internal bgp-rib; }
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	update-delay { max-delay 600; }
+	peer main {
+		connection { remote { ip 127.0.0.2; connect false; } local { ip 127.0.0.1; port $PORT; accept true; } }
+		session {
+			asn { remote 65000; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart { short-lived { restart-time 120; } } }
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute { origin igp; local-preference 100; next-hop 10.0.0.1; }
+			nlri { ipv4/unicast add 198.51.100.0/24; }
+		}
+	}
+}
+network {
+	instance blue {
+		table 1001;
+		interface [ eth1 ];
+		bgp {
+			router-id 1.2.3.4;
+			session { asn { local 65000; } }
+			peer customer {
+				connection { remote { ip 192.0.2.2; connect false; } local { ip 192.0.2.1; port $PORT; accept true; } }
+				session {
+					asn { remote 65000; }
+					family { ipv4/unicast { prefix { maximum 10000; } } }
+					capability { graceful-restart disable; }
+				}
+				behavior { group-updates disable; }
+				update {
+					attribute { origin igp; local-preference 100; next-hop 192.0.2.1; }
+					nlri { ipv4/unicast add 203.0.113.0/24; }
+				}
+			}
+		}
+	}
+}
+EOF_RUN_B
+
+cmd=foreground:seq=1:exec=ip netns add zeblue$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host1 netns zeblue$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zeblue$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=4:exec=ip -n zeblue$PORT address add 192.0.2.2/24 dev host1:exit=0
+cmd=foreground:seq=5:exec=ze init:stdin=init-answers:exit=0
+
+# Run a.
+cmd=background:seq=6:name=daemon-a:exec=ze start run-a.conf:ready=Ze running.
+cmd=background:seq=7:name=main-a:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=main-a
+cmd=background:seq=8:name=blue-a:exec=ip netns exec zeblue$PORT le test peer --mode check --bind 192.0.2.2 --dial 192.0.2.1:$PORT blue-a.expect
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file main-a-free:exit=0
+cmd=foreground:seq=10:exec=le test fixture daemon/await-answer-all "show network instance blue bgp update-delay | json compact" '"holding":true' '"peers-held":1' '"expected-peers":1' '"max-delay-seconds":600' '"max-delay-default":false':exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show network instance blue bgp peer | limit name customer | json compact" '"state":"established"' '"updates-sent":0' '"eor-sent":0':exit=0
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show bgp update-delay | json compact" '"holding":false' '"released":false':exit=0
+cmd=foreground:seq=13:exec=le test fixture plugin/bus-touch-file release-a:exit=0
+cmd=foreground:seq=14:exec=le test fixture plugin/bus-wait-file blue-a-released:exit=0
+cmd=foreground:seq=15:exec=le test fixture daemon/await-answer-all "show network instance blue bgp update-delay | json compact" '"released":true' '"reason":"converged"':exit=0
+cmd=stop:seq=16:name=daemon-a:signal=term
+
+# Run b.
+cmd=background:seq=17:name=daemon-b:exec=ze start run-b.conf:ready=Ze running.
+cmd=background:seq=18:name=main-b:exec=le test peer --bind 127.0.0.2 --dial 127.0.0.1:$PORT:stdin=main-b
+cmd=background:seq=19:name=blue-b:exec=ip netns exec zeblue$PORT le test peer --mode check --bind 192.0.2.2 --dial 192.0.2.1:$PORT blue-b.expect
+cmd=foreground:seq=20:exec=le test fixture plugin/bus-wait-file blue-b-free:exit=0
+cmd=foreground:seq=21:exec=le test fixture daemon/await-answer-all "show bgp update-delay | json compact" '"holding":true' '"peers-held":1' '"expected-peers":1' '"max-delay-seconds":600' '"max-delay-default":false':exit=0
+cmd=foreground:seq=22:exec=le test fixture daemon/await-answer-all "show bgp peer | limit name main | json compact" '"state":"established"' '"updates-sent":0' '"eor-sent":0':exit=0
+cmd=foreground:seq=23:exec=le test fixture daemon/await-answer-all "show network instance blue bgp update-delay | json compact" '"holding":false' '"released":false':exit=0
+cmd=foreground:seq=24:exec=le test fixture plugin/bus-touch-file release-b:exit=0
+cmd=foreground:seq=25:exec=le test fixture plugin/bus-wait-file main-b-released:exit=0
+cmd=foreground:seq=26:exec=le test fixture daemon/await-answer-all "show bgp update-delay | json compact" '"released":true' '"reason":"converged"':exit=0
+cmd=stop:seq=27:name=daemon-b:signal=term
+cmd=foreground:seq=28:exec=ip netns delete zeblue$PORT:exit=0
+
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

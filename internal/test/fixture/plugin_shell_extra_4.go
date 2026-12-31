@@ -310,7 +310,7 @@ func pluginShellExtra4TacacsDriver(ctx context.Context, name string, args []stri
 		// It gets no login credential and no permission for other commands.
 		principal := aaa.ReservedInternalPrefix + "plugin:tacacs-author-test"
 		wireUser := "~ze~r:" + base64.RawURLEncoding.EncodeToString([]byte(principal))
-		for _, command := range []string{"request quiesce", "request shutdown"} {
+		for _, command := range []string{"request quiesce", cmdRequestShutdown} {
 			options = append(options, "--author-allow", wireUser+"="+command)
 		}
 	}

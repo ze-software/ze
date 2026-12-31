@@ -1,0 +1,27 @@
+# gr-restart-forwarding-bit
+#
+# Question: after `request restart`, does the shipped daemon tell a peer that it kept
+# forwarding exactly when a FIB writer that keeps its routes ran, also when Ze loaded
+# that writer itself for a static route and no `fib` block is written?
+# A unit test cannot decide it: the answer passes from the plugins that really run,
+# through the private record beside the database and the boot identity of the kernel,
+# to the OPEN of another process.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects AC-11 (a), (e), (l), (n).
+# RFC 4724 Section 4.1: "Unless allowed via configuration, the "Forwarding State" bit
+# for an address family in the capability can be set only if the forwarding state has
+# indeed been preserved for that address family during the restart."
+# PREVENTS: neighbors that drop routes the kernel still forwards, because the operator
+# wrote no `fib` block, and neighbors that send traffic to routes a stop flushed.
+# Scenario: internal/test/fixture/plugin_fixture_gr_forwarding_bit.go. The first start
+# of each router is the control: its OPEN has every bit clear.
+option=needs-linux:caps=net-admin
+option=timeout:value=240s
+option=storage:value=disk
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-forwarding-bit writer $PORT:timeout=230s
+expect=exit:code=0
+expect=stderr:contains=OK: fib kernel: the OPEN after request restart claims what the kernel kept
+expect=stderr:contains=OK: flush-on-stop: the OPEN after request restart claims what the kernel kept
+expect=stderr:contains=OK: a static route and no fib block: the OPEN after request restart claims what the kernel kept
+expect=stderr:contains=OK: BGP alone: the OPEN after request restart claims what the kernel kept
+reject=stderr:pattern=panic recovered|fatal error

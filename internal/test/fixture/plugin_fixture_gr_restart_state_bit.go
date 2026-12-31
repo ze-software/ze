@@ -57,7 +57,7 @@ var grBitScenarios = map[string]grBitScenario{
 		neighbors: []grBitNeighbor{
 			{address: roleIncomingSource, asn: 65001, gracefulRestart: "graceful-restart { short-lived { restart-time 120; } }", families: 1},
 		},
-		ends: []grBitEnd{{"SIGKILL", grBitKill}, {"SIGTERM", grBitTerminate}},
+		ends: []grBitEnd{{"SIGKILL", grBitKill}, {signalTermName, grBitTerminate}},
 	},
 }
 

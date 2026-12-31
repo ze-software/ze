@@ -1,0 +1,32 @@
+# gr-stop-for-good-keeps-no-record
+#
+# Question: does the shipped daemon leave a record of its BGP routes at `request restart`
+#           alone, and none at SIGTERM or `request shutdown`?
+# Why a .ci: SIGTERM reaches no command handler. The signal loop of the daemon decides it,
+# and the record is a file that outlives the process.
+#
+# VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-5: no retained-routes record is
+# written by such a stop, and one left by an earlier stop is not reused.
+# Checked: the file after each stop and each start, and the Forwarding State bit in the
+# next OPEN, set after `request restart` and clear after the other two.
+# PREVENTS: a router stopped for good whose next start holds routes of that run, and tells
+# its neighbors that it kept forwarding on them.
+# MUTATION, `request shutdown`: drop `kind != stopShutdown` from Server.acceptStop.
+# MUTATION, SIGTERM: call apiServer.CaptureRestartCompletion after waitLoop in cmd/ze/hub.
+#
+# Topology: <prefix>-z (Ze under test), of gr-restart-links. The fixture plays the BGP
+# neighbor on loopback. Scenario: internal/test/fixture/gr_restart_stop_linux.go.
+# No result depends on time: before each stop BGP has finished its route selection, which
+# the kernel shows by the removal of a route of the run before.
+#
+# RUN: ./le test qemu ci test test/plugin/gr-stop-for-good-keeps-no-record.ci
+option=needs-linux:caps=net-admin,net-raw,sys-admin:daemon=root
+option=storage:value=disk
+option=timeout:value=240s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/gr-restart-links netns zgt$PORT run le test fixture plugin/gr-stop-for-good $PORT:timeout=230s
+expect=exit:code=0
+expect=stderr:contains=OK: request restart left a record of the BGP routes for one start, and SIGTERM and request shutdown left none
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
