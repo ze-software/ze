@@ -27,7 +27,7 @@ func peers() int {
 // writePeers queries the daemon and writes peer selector completions to w.
 // Separated from peers() for testability.
 func writePeers(w io.Writer) int {
-	// NoPrompt, not LoadCredentials: completion runs with stdin on the operator's
+	// NoPrompt, not LoadCredentialsWithFlags: completion runs with stdin on the operator's
 	// terminal, so the prompting variant would ask for a password and block the
 	// shell mid-completion. Missing completions are recoverable; a hung shell is not.
 	creds, err := sshclient.LoadCredentialsNoPrompt()

@@ -386,17 +386,6 @@ module ze-extensions {
                      'forbidden' = the server never returns a task handle.";
     }
 
-    // Extension: edit-shortcut
-    // Marks a command as available in edit mode as a shortcut.
-    // When typed in edit mode, implicitly runs as 'run <command>'.
-    // Replaces the hardcoded editModeCommands map in model_mode.go.
-    extension edit-shortcut {
-        description "Marks a command as an edit mode shortcut.
-                     Commands with this extension appear in edit mode completions
-                     and execute as operational commands without requiring the
-                     'run' prefix.";
-    }
-
     // Extension: display-key
     // Marks a leaf in a keyless list as the display label for UI navigation.
     // The web interface uses this leaf's value as the entry name in the finder,

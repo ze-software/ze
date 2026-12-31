@@ -82,8 +82,8 @@ func TestRFC9552UnknownBGPLSNLRITypeIsOpaque(t *testing.T) {
 // of the field cannot be carved out, so it is refused rather than carried as an
 // opaque blob of whatever bytes remain.
 //
-// VALIDATES: the element iterator reports a truncated BGP-LS NLRI
-// (iter.Elements.Next, internal/iter/iter.go:50) and ChunkMPNLRI surfaces it.
+// VALIDATES: the BGP-LS walker registered with nlrisplit reports a truncated
+// NLRI, and ChunkMPNLRI surfaces it.
 // PREVENTS: "unknown types are opaque" being widened into "any bytes are
 // opaque", which would propagate a corrupted NLRI field.
 func TestRFC9552MalformedBGPLSNLRIRefused(t *testing.T) {

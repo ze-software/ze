@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	l2tpevents "github.com/ze-software/ze/internal/component/l2tp/events"
-	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/taskguard"
 )
 
@@ -20,7 +19,7 @@ type networkCounterPanicTasks struct {
 }
 
 var networkCounterPanics = sync.OnceValue(func() *networkCounterPanicTasks {
-	guard := taskguard.New("ppp", slogutil.Logger("ppp"))
+	guard := taskguard.New("ppp", pppLog())
 	return &networkCounterPanicTasks{
 		guard: guard,
 		provider: guard.Task("counter-provider",

@@ -7,11 +7,10 @@
 //
 // The daemon claims config per declared path. Server.reloadConfig selects the
 // plugins whose Registration.WantsConfigRoots match the changed paths
-// (internal/component/plugin/server/reload.go), and Hub.RouteCommand resolves a
-// path to a subsystem through SchemaRegistry.FindHandler
-// (internal/component/plugin/server/hub.go). A path matched by neither is
-// accepted, stored, and delivered nowhere: reloadConfig logs Info "config
-// reload: no affected plugins, updating config" and calls SetConfigTree.
+// (internal/component/plugin/server/reload.go). A path no plugin matches is
+// accepted and stored, and reloadConfig delivers it nowhere: it logs Info
+// "config reload: no affected plugins, updating config" and calls
+// SetConfigTree.
 //
 // This package holds the claim semantics and the audit. It holds no inventory:
 // the schema comes from the YANG loader, the claims come from the plugin
@@ -181,9 +180,10 @@ func FromConfigRoots(m map[string][]string) []Claim {
 	return out
 }
 
-// FromHubHandlers converts schema-registry handler paths into claims. A path
-// under a registered handler reaches a subsystem through Hub.RouteCommand even
-// when no plugin declares it as a config root.
+// FromHubHandlers converts schema-registry handler paths into claims, so the
+// audit accepts a path under a registered handler even when no plugin declares
+// it as a config root. Such a claim says that a schema names the path. It does
+// not prove delivery: the daemon routes no config by handler path.
 func FromHubHandlers(paths []string) []Claim {
 	out := make([]Claim, 0, len(paths))
 	for _, p := range paths {

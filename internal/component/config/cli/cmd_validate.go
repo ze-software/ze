@@ -768,10 +768,7 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 	// prefix, run/use mutual exclusion), and answers its failure once as a
 	// *config.PluginExtractionError, reported here under its own code. Skipping
 	// it gave false confidence: configs that fail at boot were passing
-	// validation. A failure relayed from the bgp section's extractor is skipped:
-	// it is the bgp tree failing to resolve, which the bgp block below reports
-	// from infra.ResolveBGPTree whenever a bgp {} block is present, the only
-	// case in which that extractor runs.
+	// validation.
 	for _, verr := range config.VerifyPluginConfig(tree) {
 		var extractErr *config.PluginExtractionError
 		if !errors.As(verr, &extractErr) {
@@ -783,9 +780,6 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 				code = diagnostic.CodeConfigHostBackend
 			}
 			result.addError(code, verr.Error())
-			continue
-		}
-		if extractErr.Section == string(config.ConfigTypeBGP) {
 			continue
 		}
 		result.addError("config-plugin-extract", extractErr.Error())

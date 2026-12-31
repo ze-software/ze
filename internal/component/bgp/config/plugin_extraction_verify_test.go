@@ -9,7 +9,7 @@ import (
 )
 
 // duplicateRemoteIPConfig holds two peers sharing one remote address, a bgp
-// tree ResolveBGPTree refuses, so the bgp plugin extractor fails on it.
+// tree ResolveBGPTree refuses.
 const duplicateRemoteIPConfig = `bgp {
   session { asn { local 65000; } }
   router-id 1.2.3.4;
@@ -75,7 +75,7 @@ func TestVerifyPluginConfigReportsExtractionFailureOnce(t *testing.T) {
 
 // TestDoctorReportsBGPResolveFailureOnce proves that `ze doctor` names a bgp
 // tree that does not resolve once, from the bgp peer check, and not a second
-// time from the config-semantics check relaying the bgp extractor's failure.
+// time from the config-semantics check.
 //
 // VALIDATES: config.ValidateSemantics (the config-semantics doctor check)
 // yields no diagnostic for the duplicate remote IP, while

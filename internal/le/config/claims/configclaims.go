@@ -6,12 +6,13 @@
 // delivered to nobody, and when a declared config root names no schema node.
 //
 // Delivery is claimed per path. Server.reloadConfig selects plugins whose
-// Registration.WantsConfigRoots match the changed paths, and Hub.RouteCommand
-// resolves a path to a subsystem through SchemaRegistry.FindHandler. The
-// parsers (Parser, SetParser) refuse unknown keys against the schema, so an
-// unclaimed schema subtree is still accepted, stored, and delivered nowhere
-// unless claimed: reloadConfig logs Info "config reload: no affected plugins,
-// updating config" and calls SetConfigTree.
+// Registration.WantsConfigRoots match the changed paths. The parsers (Parser,
+// SetParser) refuse unknown keys against the schema, so an unclaimed schema
+// subtree is still accepted, stored, and delivered nowhere: reloadConfig logs
+// Info "config reload: no affected plugins, updating config" and calls
+// SetConfigTree. The audit also counts schema handler paths and direct daemon
+// claims as claims. A handler path does not prove delivery: the daemon routes
+// no config by handler path.
 //
 // Both inventories are read LIVE. The blank import of
 // internal/component/plugin/all links every registration, so the claim side is

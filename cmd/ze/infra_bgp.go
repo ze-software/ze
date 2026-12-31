@@ -2,8 +2,7 @@
 //
 // Links internal/component/bgp/config so its init() fills the always-on seams,
 // gated on ze_bgp alone. The seams are the reactor factory
-// (registry.RegisterReactorFactory), the inline plugin extractor
-// (zeconfig.RegisterPluginExtractor) and four in internal/component/config/infra:
+// (registry.RegisterReactorFactory) and four in internal/component/config/infra:
 // config resolution (SetBGPTreeResolver), peer validation
 // (SetBGPPeerValidator), peer validation with the RFC 8212 policy-absence
 // report `ze config validate` prints (SetBGPPolicyValidator) and the RFC 4724

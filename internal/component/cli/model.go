@@ -144,7 +144,7 @@ type viewportData struct {
 }
 
 // CommandModeCompleter provides completions for command mode.
-// Implemented by CommandCompleter (operational commands) and PluginCompleter (plugin SDK methods).
+// CommandCompleter implements it for operational commands.
 type CommandModeCompleter interface {
 	Complete(input string) []Completion
 	GhostText(input string) string
@@ -1305,7 +1305,7 @@ func (m *Model) refreshActiveBackends() {
 // SetCommandCompleter sets the command mode completer.
 // When set, command mode provides operational command completions.
 // When nil, command mode has no completions (editor-only / standalone mode).
-// Accepts any CommandModeCompleter (e.g., *CommandCompleter or *PluginCompleter).
+// Accepts any CommandModeCompleter (e.g., *CommandCompleter).
 //
 // The backend names a config completer derives are propagated only when the
 // model HAS a config completer. NewCommandModel builds a model with none, which

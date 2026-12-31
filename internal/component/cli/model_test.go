@@ -1435,44 +1435,6 @@ func TestCtrlArrowPageScroll(t *testing.T) {
 	assert.Less(t, m.viewport.YOffset(), afterDown, "Ctrl+Up should scroll up")
 }
 
-// --- Phase 5: Plugin CLI tests ---
-
-// TestPluginCommandCompleter verifies plugin SDK method completions.
-//
-// VALIDATES: AC-11 from spec-unified-cli: tab completion for plugin SDK methods.
-// PREVENTS: Plugin CLI having no completions or wrong completions.
-func TestPluginCommandCompleter(t *testing.T) {
-	pc := newPluginCompleter()
-
-	// Empty input should return all methods
-	all := pc.Complete("")
-	assert.GreaterOrEqual(t, len(all), 10, "should have at least 10 plugin SDK methods")
-
-	// Partial match
-	comps := pc.Complete("up")
-	require.Len(t, comps, 1)
-	assert.Equal(t, "update-route", comps[0].Text)
-
-	// Ghost text for partial input
-	ghost := pc.GhostText("dec")
-	assert.NotEmpty(t, ghost, "should have ghost text for partial 'dec'")
-
-	// No ghost text for empty input
-	assert.Empty(t, pc.GhostText(""), "empty input should have no ghost text")
-
-	// After typing full method + space, show argument hint
-	argComps := pc.Complete("decode-nlri ")
-	require.Len(t, argComps, 1)
-	assert.Equal(t, "hint", argComps[0].Type, "argument hint should be type 'hint'")
-	assert.Contains(t, argComps[0].Text, "family")
-
-	// Unknown method
-	assert.Empty(t, pc.Complete("zzz"), "unknown prefix should have no completions")
-
-	// Verify PluginCompleter satisfies CommandModeCompleter interface
-	var _ CommandModeCompleter = pc
-}
-
 // TestModelDisplaysLoginWarnings verifies that login warnings appear in View() output.
 //
 // VALIDATES: AC-1 from spec-login-warnings: Welcome shows warning message and command.

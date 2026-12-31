@@ -128,6 +128,9 @@ func TestSchemaRegistry_FindHandler(t *testing.T) {
 		{"bgp", "ze-bgp", "bgp"},
 		{"bgp/peer", "ze-bgp-peer", "bgp/peer"},
 
+		// A path that ends at a list key: the key is dropped, then the match is exact
+		{"bgp/peer[address=192.0.2.1]", "ze-bgp-peer", "bgp/peer"},
+
 		// Prefix matches
 		{"bgp/peer/timers", "ze-bgp-peer", "bgp/peer"},
 		{"bgp/peer/capability.add-path", "ze-bgp-peer", "bgp/peer"},

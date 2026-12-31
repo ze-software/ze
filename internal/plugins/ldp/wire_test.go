@@ -305,18 +305,6 @@ func TestLDPPDUHeaderShort(t *testing.T) {
 	}
 }
 
-func TestLDPLabelValidation(t *testing.T) {
-	if err := ValidateLabel(0); err != nil {
-		t.Errorf("label 0: %v", err)
-	}
-	if err := ValidateLabel(MaxLabel); err != nil {
-		t.Errorf("label %d: %v", MaxLabel, err)
-	}
-	if err := ValidateLabel(MaxLabel + 1); err == nil {
-		t.Errorf("label %d: expected error", MaxLabel+1)
-	}
-}
-
 func TestLDPLabelWithdrawEncode(t *testing.T) {
 	m := labelWithdrawMessage{
 		MessageID: 10,

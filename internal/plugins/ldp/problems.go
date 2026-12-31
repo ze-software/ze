@@ -3,10 +3,10 @@
 // Related: discovery.go -- AdjacencyTable carries the per-interface Hello discard record
 // Related: local.go -- allConnectedPrefixes reports a list of addresses it cannot read
 //
-// LDP reports four operating problems: an interface whose Hellos fail to
+// LDP reports five operating problems: an interface whose Hellos fail to
 // send, malformed Hellos discarded on an interface, a session that ended
-// without Ze stopping it, and a session that started while the addresses of
-// this router could not be listed. Each one is a WARN line carrying its doctor code and
+// without Ze stopping it, a session that started while the addresses of
+// this router could not be listed, and an incomplete message ze ignored. Each one is a WARN line carrying its doctor code and
 // a raise on the daemon's report bus under the same code, through the SDK, so
 // the raise reaches the daemon whether LDP runs in it or forked. Every raise
 // goes through the plugin report queue (internal/component/plugin/issuequeue),
@@ -34,6 +34,7 @@ const (
 	codeLDPHelloDiscarded  = "doctor-ldp-hello-discarded"
 	codeLDPSessionEnded    = "doctor-ldp-session-ended"
 	codeLDPAddressesUnread = "doctor-ldp-addresses-unread"
+	codeLDPMessageIgnored  = "doctor-ldp-message-ignored"
 )
 
 // showNeighborCommand lists LDP's adjacencies and sessions, which is where an
@@ -104,6 +105,15 @@ var ldpDiagnosticCodes = []diagnostic.CodeMeta{
 			"still occurs.",
 		Examples: []string{"ze show errors", "ze show diagnostic doctor-ldp-addresses-unread"},
 	},
+	{
+		Code:  codeLDPMessageIgnored,
+		Title: "LDP ignored an incomplete message",
+		Description: "A neighbor sent a Label Mapping with no label or no prefix. Ze ignored it, answered with the Missing " +
+			"Message Parameters Notification (RFC 5036 Section 3.5.1.2.1) and kept the session. Ze learned no label from " +
+			"that message. Only the first such message of a session is reported. Remedy: check the LDP software of the " +
+			"neighbor, which ze show ldp neighbor lists.",
+		Examples: []string{"ze show errors", "ze show diagnostic doctor-ldp-message-ignored"},
+	},
 }
 
 // registerLDPDiagnosticCodes registers LDP's codes and marks each as an event
@@ -126,6 +136,9 @@ func registerLDPDiagnosticCodes() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeLDPAddressesUnread}); err != nil {
 		panic("BUG: register LDP unread addresses event: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeLDPMessageIgnored}); err != nil {
+		panic("BUG: register LDP ignored message event: " + err.Error())
 	}
 }
 
@@ -359,6 +372,28 @@ func reportSessionEnd(log *slog.Logger, sess *Session, err error) {
 		})
 	log.LogAttrs(context.Background(), slog.LevelWarn, issue.Problem(),
 		issue.LogAttrs(slog.String("code", codeLDPSessionEnded),
+			slog.String("peer", peer),
+			issuequeue.Outcome(reportErr))...)
+}
+
+// reportMessageIgnored reports a message of the neighbor peer that ze ignored
+// because a parameter it must carry is missing. The session stays up, so it
+// WARNs and raises an error event. The caller MUST call it at most once per
+// session: the neighbor chooses how many such messages arrive.
+func reportMessageIgnored(log *slog.Logger, peer string, err error) {
+	issue := opererr.Wrap(err,
+		"LDP ignored an incomplete message from neighbor "+peer,
+		"Ze learned no label from it, so traffic to that prefix takes no label from this neighbor. "+
+			"Only the first such message of a session is reported",
+		showNeighborCommand)
+	reportErr := issueQueue.Load().RaiseError(codeLDPMessageIgnored, peer,
+		report.FitMessage(issue.Problem()+": "+err.Error()), issue.Fix(),
+		func(err error) {
+			log.Warn("ldp: an ignored message could not be raised on the daemon's report bus, so show errors does not list it",
+				"code", codeLDPMessageIgnored, "peer", peer, "error", err, "fix", showNeighborCommand)
+		})
+	log.LogAttrs(context.Background(), slog.LevelWarn, issue.Problem(),
+		issue.LogAttrs(slog.String("code", codeLDPMessageIgnored),
 			slog.String("peer", peer),
 			issuequeue.Outcome(reportErr))...)
 }

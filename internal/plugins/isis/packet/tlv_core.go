@@ -53,29 +53,6 @@ func DecodeAreaAddressesTLV(value []byte) (AreaAddressesTLV, error) {
 	return out, nil
 }
 
-// EncodedLen returns the TLV 1 value length (sum of 1+areaLen per entry).
-func (t AreaAddressesTLV) valueLen() int {
-	n := 0
-	for _, a := range t.Areas {
-		n += 1 + a.Len()
-	}
-	return n
-}
-
-// writeAreaAddressesTLV emits TLV 1 (type+length+value) into buf at off.
-func writeAreaAddressesTLV(buf []byte, off int, t AreaAddressesTLV) int {
-	vlen := t.valueLen()
-	buf[off] = TLVAreaAddresses
-	buf[off+1] = byte(vlen)
-	off += TLVHeaderLen
-	for _, a := range t.Areas {
-		buf[off] = byte(a.Len())
-		off++
-		off += a.WriteTo(buf, off)
-	}
-	return off
-}
-
 // ---- TLV 8: Padding (ISO/IEC 10589 clause 9.10) ----
 //
 // The value is meaningless padding (zeros) used to pad an IIH to the interface
@@ -218,14 +195,6 @@ func DecodeProtocolsSupportedTLV(value []byte) protocolsSupportedTLV {
 // carries no such guarantee, and the display path filters it instead
 // (sanitizeHostname, internal/plugins/isis/show.go).
 
-// writeHostnameTLV emits TLV 137 carrying name into buf at off. The caller
-// ensures len(name) is 1..255 (RFC 5301 sec 3); a longer name is a caller
-// error. DecodeHostnameTLV is just the raw value, returned as a string by the
-// caller; no dedicated decoder struct is needed.
-func writeHostnameTLV(buf []byte, off int, name []byte) int {
-	return writeTLV(buf, off, TLVDynamicHostname, name)
-}
-
 // ---- TLV 240: Point-to-Point Three-Way Adjacency (RFC 5303 sec 3.1) ----
 //
 // Value is 1, 5, or 15 octets: Adjacency Three-Way State (1) + Extended Local
@@ -287,51 +256,9 @@ func DecodeP2PThreeWayTLV(value []byte) (P2PThreeWayTLV, error) {
 	return out, nil
 }
 
-// valueLen returns the encoded TLV 240 value length implied by the present
-// fields.
-func (t P2PThreeWayTLV) valueLen() int {
-	switch {
-	case t.HasNeighbor:
-		return p2pThreeWayLenFull
-	case t.HasCircuitID:
-		return p2pThreeWayLenWithLocal
-	default:
-		return p2pThreeWayLenStateOnly
-	}
-}
-
-// writeP2PThreeWayTLV emits TLV 240 into buf at off, writing only the fields
-// the struct marks present (matching the 1/5/15-octet forms).
-func writeP2PThreeWayTLV(buf []byte, off int, t P2PThreeWayTLV) int {
-	vlen := t.valueLen()
-	buf[off] = TLVP2PThreeWay
-	buf[off+1] = byte(vlen)
-	off += TLVHeaderLen
-	buf[off] = byte(t.State)
-	off++
-	if t.HasCircuitID {
-		putBeUint32(buf[off:], t.LocalCircuitID)
-		off += 4
-	}
-	if t.HasNeighbor {
-		off += t.NeighborID.WriteTo(buf, off)
-		putBeUint32(buf[off:], t.NeighborCircuit)
-		off += 4
-	}
-	return off
-}
-
 // beUint32 reads a big-endian uint32 from b[:4]. The caller guarantees len>=4.
 func beUint32(b []byte) uint32 {
 	return uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
-}
-
-// putBeUint32 writes v big-endian into b[:4]. The caller guarantees room.
-func putBeUint32(b []byte, v uint32) {
-	b[0] = byte(v >> 24)
-	b[1] = byte(v >> 16)
-	b[2] = byte(v >> 8)
-	b[3] = byte(v)
 }
 
 // ---- TLV 22: Extended IS Reachability (RFC 5305 sec 3) ----

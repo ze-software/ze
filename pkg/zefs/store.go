@@ -7,7 +7,7 @@
 // Detail: mmap_unix.go -- mmap/munmap for zero-copy reads
 // Detail: mmap_other.go -- heap fallback for non-unix
 // Detail: registry.go -- key registry for centralized key definitions
-// Related: ../../cmd/ze/internal/ssh/client/client.go — reads SSH credentials from meta/ssh/*
+// Related: ../../internal/component/cli/sshclient/client.go — reads SSH credentials from meta/ssh/*
 
 package zefs
 

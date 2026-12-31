@@ -200,8 +200,16 @@ is applied. The Initialization PDU's LSR ID and label-space ID must also match
 the Hello adjacency that opened the session; a mismatch receives Session
 Rejected/No Hello.
 
+A label in a Label Mapping or a Label Withdraw is a 20-bit number, 0 to 1048575.
+When a peer sends any other label, ze sends it a Malformed TLV Value
+Notification, uses nothing from that message, and ends the session, which
+removes the labels of that peer. The labels of the other peers stay in use.
+When a Label Mapping has no label or no prefix, ze sends a Missing Message
+Parameters Notification, ignores that message, and keeps the session. The first
+such message of a session is in `ze show errors` under `doctor-ldp-message-ignored`.
+
 <!-- source: internal/plugins/ldp/session.go -- NewSession, SendInit -->
-<!-- source: internal/plugins/ldp/session.go -- processMessages, rejectInit -->
+<!-- source: internal/plugins/ldp/session.go -- processMessages, rejectInit, refuseMalformedTLV -->
 <!-- source: internal/plugins/ldp/register.go -- sessionConfigForAdj -->
 
 With the LDP log at info (`system { log { subsystem { ldp info; } } }`), ze logs

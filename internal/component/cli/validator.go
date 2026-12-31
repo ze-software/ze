@@ -155,11 +155,7 @@ func NewConfigValidator() (*ConfigValidator, error) {
 func (v *ConfigValidator) Validate(content string) ConfigValidationResult {
 	result, active, parseErr := v.validateCore(content)
 	if parseErr == nil {
-		editorRefused := len(result.Errors) > 0
 		for _, err := range config.VerifyPluginConfig(active.tree) {
-			if !editorReportsPluginVerifyError(err, editorRefused) {
-				continue
-			}
 			result.Errors = append(result.Errors, ConfigValidationError{
 				Message:  err.Error(),
 				Severity: severityError,
@@ -224,9 +220,6 @@ func (v *ConfigValidator) ValidateTransition(previous, candidate string) ConfigV
 	if len(result.Errors) > 0 {
 		return result
 	}
-	// The engine's peer resolution reports a bgp tree that does not resolve, so
-	// the copy VerifyPluginConfigTransition relays from the bgp extractor is
-	// dropped when it did (editorReportsPluginVerifyError).
 	peerErrors := v.bgpPeerErrors(active)
 	// A warning and no error: the commit can be the repair of the text that
 	// cannot be read, and the operator then forces it.
@@ -234,7 +227,7 @@ func (v *ConfigValidator) ValidateTransition(previous, candidate string) ConfigV
 	if unreadable != nil {
 		result.Warnings = append(result.Warnings, ConfigValidationError{Message: unreadable.Error(), Severity: severityWarning})
 	}
-	if err := pluginVerifyTransitionError(previousTree, candidate, len(peerErrors) > 0); err != nil {
+	if err := pluginVerifyTransitionError(previousTree, candidate); err != nil {
 		result.Errors = append(result.Errors, ConfigValidationError{
 			Message:  err.Error(),
 			Severity: severityError,
@@ -247,20 +240,14 @@ func (v *ConfigValidator) ValidateTransition(previous, candidate string) ConfigV
 }
 
 // pluginVerifyTransitionError is config.VerifyPluginConfigContentTransition,
-// with the same parsing, less what editorReportsPluginVerifyError drops. A nil
-// previousTree verifies as no previous config.
-func pluginVerifyTransitionError(previousTree *config.Tree, candidate string, editorRefused bool) error {
+// over a previous config the caller already parsed. A nil previousTree verifies
+// as no previous config.
+func pluginVerifyTransitionError(previousTree *config.Tree, candidate string) error {
 	candidateTree, err := config.ParseTreeForValidation(candidate)
 	if err != nil {
 		return err
 	}
-	var verifyErrors []error
-	for _, verifyErr := range config.VerifyPluginConfigTransition(previousTree, candidateTree) {
-		if editorReportsPluginVerifyError(verifyErr, editorRefused) {
-			verifyErrors = append(verifyErrors, verifyErr)
-		}
-	}
-	return config.JoinPluginConfigVerifyErrors(verifyErrors)
+	return config.JoinPluginConfigVerifyErrors(config.VerifyPluginConfigTransition(previousTree, candidateTree))
 }
 
 // sectionErrors runs config.ValidateCustomSections, the section walk LoadConfig
@@ -404,28 +391,6 @@ func editorReportsSectionFailure(f config.SectionValidationError) bool {
 		return true
 	}
 	return f.Err.Type == yang.ErrTypeReference
-}
-
-// editorReportsPluginVerifyError reports whether a VerifyPluginConfig error is
-// the editor's to add. A plugin extraction failure relayed from the bgp
-// section's extractor is a bgp tree that does not resolve (a duplicate remote
-// IP, a duplicate peer name), and validateWithYANG checks the bgp section
-// itself, once for each offending peer and with its line. So when the editor's
-// own pass already refused the config (editorRefused: validateWithYANG in
-// Validate, the engine's peer resolution in ValidateTransition), the relayed
-// copy is skipped: it repeats the first of those errors. When that pass found nothing,
-// the relayed copy is the only report of a bgp tree the daemon cannot load, so
-// it is added. Every other error, the `bus { }` block's own extraction
-// failures included, is always added.
-func editorReportsPluginVerifyError(err error, editorRefused bool) bool {
-	var extractErr *config.PluginExtractionError
-	if !errors.As(err, &extractErr) {
-		return true
-	}
-	if extractErr.Section != string(config.ConfigTypeBGP) {
-		return true
-	}
-	return !editorRefused
 }
 
 // bgpPeerErrors runs the BGP engine's own peer resolution, the gate the daemon

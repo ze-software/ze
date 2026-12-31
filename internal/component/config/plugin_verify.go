@@ -157,19 +157,12 @@ func VerifyPluginConfig(tree *Tree) []error {
 // once, as a *PluginExtractionError, and the dependency and data-plane checks
 // are then not asked: the set of plugins boot would start is unknown, so they
 // cannot answer, and the failure already refuses the config, as LoadConfig
-// refuses it. A failure ExtractPluginsFromTree produced in the `bus { }`
-// block carries no Section. Doors whose own check of a section reports that
-// section's failure skip the relayed copy by its Section; every other door
-// reports it from here.
+// refuses it.
 func verifyTree(previous map[string]any, candidate *Tree) []error {
 	errs := VerifyPluginConfigMapTransition(previous, candidate.ToPluginMap())
 	selected, err := candidatePluginSelection(candidate, nil)
 	if err != nil {
-		var extractErr *PluginExtractionError
-		if !errors.As(err, &extractErr) {
-			extractErr = &PluginExtractionError{Err: err}
-		}
-		return append([]error{extractErr}, errs...)
+		return append([]error{&PluginExtractionError{Err: err}}, errs...)
 	}
 	if err := refuseUnresolvableDependencies(candidate, selected); err != nil {
 		errs = append([]error{err}, errs...)
@@ -188,8 +181,7 @@ func verifyTree(previous map[string]any, candidate *Tree) []error {
 //
 // It asks registry.ResolveDependencies for the set boot starts: the plugins
 // selected, which verifyTree built with candidatePluginSelection from the
-// `bus { }` block, the registered extractors, and any recorded command-line
-// `--plugin` arguments (dependencyRequest, as ExpandDependencies asks at
+// `bus { }` block and any recorded command-line `--plugin` arguments (dependencyRequest, as ExpandDependencies asks at
 // LoadConfig) and the plugins the config's roots select
 // (registry.PluginsForConfigPaths, as boot auto-load asks in plugin/server
 // getConfigPathPlugins), less the declared ones, which boot also skips. A hard

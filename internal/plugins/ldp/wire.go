@@ -91,9 +91,14 @@ var (
 	errBadVersion   = errors.New("ldp: unsupported version")
 	errShortMessage = errors.New("ldp: message too short")
 	errShortTLV     = errors.New("ldp: TLV too short")
-	errLabelRange   = errors.New("ldp: label out of 20-bit range")
 	// errMissingStatusTLV is a Notification with no Status TLV (RFC 5036 Section 3.5.1).
 	errMissingStatusTLV = errors.New("ldp: notification carries no status TLV")
+	// errMalformedTLVValue is a TLV whose value ze reads and cannot decode (RFC
+	// 5036 Section 3.5.1.2.2). Session.refuseMalformedTLV answers it.
+	errMalformedTLVValue = errors.New("ldp: malformed TLV value")
+	// errMissingParameter is a message without a parameter it must carry (RFC
+	// 5036 Section 3.5.1.2.1). Session.ignoreUnknownTLV answers it.
+	errMissingParameter = errors.New("ldp: mandatory parameter missing")
 )
 
 // PDUHeader is the LDP PDU header (RFC 5036 Section 3.5).
@@ -261,6 +266,7 @@ const (
 
 	statusBadProtocolVersion            = statusFatalBit | 0x00000002
 	statusUnknownTLV             uint32 = 0x00000006
+	statusMalformedTLVValue             = statusFatalBit | 0x00000008
 	statusShutdown                      = statusFatalBit | 0x0000000A
 	statusLoopDetected           uint32 = 0x0000000B
 	statusSessionRejectedNoHello        = statusFatalBit | 0x00000010
@@ -269,6 +275,9 @@ const (
 	// Status Data 0x00000014.
 	statusKeepaliveTimerExpired           = statusFatalBit | 0x00000014
 	statusSessionRejectedBadKeepaliveTime = statusFatalBit | 0x00000018
+	// RFC 5036 Section 3.9 gives Missing Message Parameters E = 0 and Status
+	// Data 0x00000016.
+	statusMissingMessageParameters uint32 = 0x00000016
 	// RFC 5036 Section 3.5.1.2.7: "When such a condition prevents an
 	// implementation from interacting correctly with a peer, the
 	// implementation should, when capable of doing so, use the Internal
@@ -674,6 +683,7 @@ func encodeLabelMapping(buf []byte, m labelMappingMessage) int {
 // decodeLabelMapping reads a Label Mapping message body from buf.
 func decodeLabelMapping(msgID uint32, body []byte) (labelMappingMessage, error) {
 	m := labelMappingMessage{MessageID: msgID}
+	hasFEC, hasLabel := false, false
 	off := 0
 	for off < len(body) {
 		tlv, n, err := DecodeTLV(body[off:])
@@ -687,10 +697,14 @@ func decodeLabelMapping(msgID uint32, body []byte) (labelMappingMessage, error) 
 				return m, err
 			}
 			m.FEC = fec
+			hasFEC = true
 		case TLVTypeGenericLabel:
-			if len(tlv.Value) >= 4 {
-				m.Label = binary.BigEndian.Uint32(tlv.Value[:4])
+			label, err := decodeGenericLabel(tlv.Value)
+			if err != nil {
+				return m, err
 			}
+			m.Label = label
+			hasLabel = true
 		case TLVTypeHopCount:
 			if len(tlv.Value) >= 1 {
 				m.HopCount = tlv.Value[0]
@@ -703,7 +717,42 @@ func decodeLabelMapping(msgID uint32, body []byte) (labelMappingMessage, error) 
 		}
 		off += n
 	}
+	// RFC 5036 Section 3.5.1.2.1: "The message is missing one or more Mandatory
+	// Parameters.  This is a non-fatal error signaled by the Missing Message
+	// Parameters Status Code." Without this refusal an absent label reads as 0,
+	// which is Explicit NULL.
+	if !hasFEC {
+		return m, fmt.Errorf("%w: label mapping has no FEC", errMissingParameter)
+	}
+	if !hasLabel {
+		return m, fmt.Errorf("%w: label mapping has no generic label", errMissingParameter)
+	}
 	return m, nil
+}
+
+// decodeGenericLabel reads the label of a received Generic Label TLV value. It is
+// the one place ze takes a label from a peer, so no label above MaxLabel reaches
+// the LIB: sysrib refuses a whole (mpls-fib, label-binding) batch for one such
+// label, and a replay batch carries the bindings of every peer.
+//
+// ze writes and reads the label as the number the four octets hold: Section
+// 3.10.2 represents Implicit NULL as "a Label field value of 3".
+//
+// RFC 5036 Section 3.4.2.1: "This is a 20-bit label value represented as a 20-bit
+// number in a 4 octet field as follows:"
+// RFC 5036 Section 3.5.1.2.2: "The TLV Value is malformed.  This occurs when the
+// receiver handles the TLV but cannot decode the TLV Value." A value shorter than
+// the field, or above 20 bits, is no label, and errMalformedTLVValue says so.
+func decodeGenericLabel(value []byte) (uint32, error) {
+	if len(value) < 4 {
+		return 0, fmt.Errorf("%w: generic label of %d octets, need 4", errMalformedTLVValue, len(value))
+	}
+	label := binary.BigEndian.Uint32(value[:4])
+	if label > MaxLabel {
+		return 0, fmt.Errorf("%w: generic label %d is above the 20-bit maximum %d",
+			errMalformedTLVValue, label, MaxLabel)
+	}
+	return label, nil
 }
 
 func decodeFECElement(buf []byte) (FECElement, error) {
@@ -847,12 +896,4 @@ func encodeAddressList(buf []byte, msgType uint16, m addressListMessage) int {
 	binary.BigEndian.PutUint16(buf[tlvLenOff:tlvLenOff+2], uint16(off-tlvValStart))
 	binary.BigEndian.PutUint16(buf[2:4], uint16(off-ldpTLVHdrLen))
 	return off
-}
-
-// ValidateLabel checks that a label is within the 20-bit range.
-func ValidateLabel(label uint32) error {
-	if label > MaxLabel {
-		return fmt.Errorf("%w: %d", errLabelRange, label)
-	}
-	return nil
 }

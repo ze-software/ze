@@ -10,7 +10,6 @@
 package ldp
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -152,6 +151,9 @@ type Session struct {
 	// task's panic guard on that goroutine reads it (describeSession), so it
 	// needs no lock.
 	handlingType uint16
+	// incompleteReported records that this session reported an ignored message
+	// with a missing parameter. Only the ReadLoop goroutine uses it.
+	incompleteReported bool
 }
 
 // addPeerAddresses records interface addresses learned from an Address message.
@@ -798,10 +800,12 @@ func (s *Session) decodeLabelWithdraw(msgID uint32, msgBody []byte) (labelWithdr
 			}
 			lw.FEC = fec
 		case TLVTypeGenericLabel:
-			if len(tlv.Value) >= 4 {
-				lw.Label = binary.BigEndian.Uint32(tlv.Value[:4])
-				lw.HasLabel = true
+			label, err := decodeGenericLabel(tlv.Value)
+			if err != nil {
+				return lw, err
 			}
+			lw.Label = label
+			lw.HasLabel = true
 		default:
 			if err := skipTLV(tlv); err != nil {
 				return lw, err
@@ -815,16 +819,47 @@ func (s *Session) decodeLabelWithdraw(msgID uint32, msgBody []byte) (labelWithdr
 // ignoreUnknownTLV applies RFC 5036 Section 3.3 to a decode error. An unknown
 // TLV with the U bit clear draws an Unknown TLV Notification naming the message
 // it arrived in, and the message is ignored, so it returns nil and the caller
-// goes on to the next message. Any other decode error is returned unchanged
-// and ends the session.
+// goes on to the next message. A message without a mandatory parameter is ignored
+// in the same way, with a Missing Message Parameters Notification (Section
+// 3.5.1.2.1). Any other decode error is returned and ends the session, through
+// refuseMalformedTLV, which first tells the peer when the error is a malformed
+// TLV Value.
 func (s *Session) ignoreUnknownTLV(err error, msgHdr MessageHeader) error {
+	if errors.Is(err, errMissingParameter) {
+		if !s.incompleteReported {
+			s.incompleteReported = true
+			reportMessageIgnored(s.log, s.peerAddr.String(), err)
+		}
+		return s.sendNotification(statusMissingMessageParameters, msgHdr.MessageID, msgHdr.Type)
+	}
 	var unknown *unknownTLVError
 	if !errors.As(err, &unknown) {
-		return err
+		return s.refuseMalformedTLV(err, msgHdr)
 	}
 	s.log.Warn("ldp: message ignored, it carries an unknown TLV with the U bit clear",
 		"message-type", msgHdr.Type, "tlv-type", unknown.Type)
 	return s.sendNotification(statusUnknownTLV, msgHdr.MessageID, msgHdr.Type)
+}
+
+// refuseMalformedTLV returns err, which ends the read loop, so the caller closes
+// the transport connection and drops the peer's bindings. When err is a malformed
+// TLV Value it first sends the fatal Notification that names the message. Every
+// other error is returned with nothing sent.
+//
+// A write failure is logged and not returned, as in rejectInit: err is what the
+// caller has to see.
+func (s *Session) refuseMalformedTLV(err error, msgHdr MessageHeader) error {
+	if !errors.Is(err, errMalformedTLVValue) {
+		return err
+	}
+	// RFC 5036 Section 3.5.1.2.2: "It is a fatal error signaled by the Malformed
+	// TLV Value Status Code."
+	if sendErr := s.sendNotification(statusMalformedTLVValue, msgHdr.MessageID, msgHdr.Type); sendErr != nil {
+		s.log.Warn("ldp: the malformed TLV value notification could not be sent",
+			"code", codeLDPSessionEnded, "peer", s.peerAddr.String(), "message-type", msgHdr.Type,
+			"error", sendErr, "fix", showNeighborCommand)
+	}
+	return fmt.Errorf("%w, in message type %#04x", err, msgHdr.Type)
 }
 
 // rejectInit NAKs an Initialization message ze will not accept: it sends the

@@ -72,7 +72,9 @@ state.
 6. **Label distribution in (LabelMapping/Withdraw → LIB → `(mpls-fib, label-binding)`).** `ReadLoop`
    dispatches `MsgTypeLabelMapping`/`MsgTypeLabelWithdraw` to the `onLabel`/
    `onWithdraw` closures (`ldp/session.go`) built in `runSession`
-   (`ldp/register.go`). On a mapping: collect the peer's candidate next hops
+   (`ldp/register.go`). A label above 20 bits never reaches them:
+   `decodeGenericLabel` (`ldp/wire.go`) refuses it and the session ends with a
+   Malformed TLV Value Notification. On a mapping: collect the peer's candidate next hops
    (`bindingNextHops`, `ldp/lib.go`, combining `pickNextHop`, peer-advertised
    addresses, and `PeerAddr`), then atomically `lib.AddRemoteWithNextHops` +
    `applyRemoteBinding` under `fib.withReconcileLock` (`ldp/register.go`,

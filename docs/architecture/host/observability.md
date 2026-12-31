@@ -5,7 +5,7 @@ sysfs, a Prometheus gauge set, a diff engine that names hardware changes, and a
 trend monitor that warns when a resource grows toward exhaustion.
 
 <!-- source: internal/component/host/cached.go -- CachedDetector, Detect, Invalidate -->
-<!-- source: internal/component/host/metrics.go -- RegisterMetrics, CollectOnce, StartRefresh, Stop -->
+<!-- source: internal/component/host/metrics.go -- RegisterMetrics, CollectOnce, StartRefresh -->
 <!-- source: internal/component/host/diff.go -- DiffInventory, DiffEvent -->
 
 ## Decisions

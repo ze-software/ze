@@ -824,17 +824,3 @@ func getEnsureExistsExtension(entry *model.Node) string {
 	}
 	return ""
 }
-
-// hasEditShortcutExtension returns true if the YANG entry has the ze:edit-shortcut extension.
-// This marks a command as available in edit mode as a shortcut (e.g., commit, save).
-func hasEditShortcutExtension(entry *model.Node) bool {
-	if entry == nil {
-		return false
-	}
-	for _, ext := range entry.Extensions {
-		if ext.Name.Local == "edit-shortcut" {
-			return true
-		}
-	}
-	return false
-}

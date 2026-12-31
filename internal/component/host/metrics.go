@@ -37,7 +37,6 @@ type HostMetrics struct {
 
 	cached *CachedDetector
 	prev   *Inventory
-	stopCh chan struct{}
 }
 
 // RegisterMetrics creates and registers all host inventory gauges on
@@ -77,30 +76,19 @@ func (m *HostMetrics) CollectOnce() {
 	m.collectFrom(inv)
 }
 
-// StartRefresh launches a background goroutine that calls CollectOnce
-// at the given interval. Call Stop to terminate the goroutine.
+// StartRefresh launches one background goroutine that calls CollectOnce at the
+// given interval. The goroutine runs for the daemon lifetime, as the exporter
+// that serves the gauges does, so it has no stop. The caller MUST call
+// StartRefresh at most once.
 func (m *HostMetrics) StartRefresh(interval time.Duration) {
-	m.stopCh = make(chan struct{})
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				m.CollectOnce()
-			case <-m.stopCh:
-				return
-			}
+		// Intentionally infinite: only the end of the daemon ends it.
+		for range ticker.C {
+			m.CollectOnce()
 		}
 	}()
-}
-
-// Stop terminates the background refresh goroutine. Safe to call
-// without StartRefresh (no-op if stopCh is nil).
-func (m *HostMetrics) Stop() {
-	if m.stopCh != nil {
-		close(m.stopCh)
-	}
 }
 
 func (m *HostMetrics) emitDiffEvents(prev, curr *Inventory) {

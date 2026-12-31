@@ -13,6 +13,11 @@ import (
 	"github.com/ze-software/ze/internal/core/subscriberid"
 )
 
+// pppLog is the one logger of this package. It is lazy so that it takes the
+// level the config file sets. It is built once because each call of
+// slogutil.Logger resets the level of the subsystem.
+var pppLog = slogutil.LazyLogger("ppp")
+
 // StartSession is the payload sent on Driver.SessionsIn to launch a PPP
 // session. It is the ownership boundary between L2TP or PPPoE and PPP.
 //
@@ -188,7 +193,7 @@ func (s *StartSession) closeFiles() {
 		ReportCleanupFailure(s.Dataplane.Identity(), CleanupSession, err)
 		failure := opererr.Wrap(err, "PPP resources for a refused session could not be released",
 			"Removal remains unconfirmed; inspect the recorded owner error and repair it before retrying service", CleanupFailureFix)
-		slogutil.Logger("ppp").Warn(failure.Problem(), "error", err,
+		pppLog().Warn(failure.Problem(), "error", err,
 			"tunnel-id", s.TunnelID, "session-id", s.SessionID,
 			"why", failure.Why(), "code", CodeDoctorPPPCleanup, "fix", failure.Fix())
 	}

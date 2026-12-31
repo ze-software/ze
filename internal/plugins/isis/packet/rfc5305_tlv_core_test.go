@@ -31,11 +31,15 @@ func TestISISTLVAreaAddressesRoundTrip(t *testing.T) {
 		mustArea(t, []byte{0x49}),
 		mustArea(t, []byte{0x49, 0x00, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c}), // 13 octets (max)
 	}}
-	buf := make([]byte, 256)
-	n := writeAreaAddressesTLV(buf, 0, in)
-	// The encoded region is type+len+value; decode the value through the
+	wire := []byte{
+		TLVAreaAddresses, 20,
+		3, 0x49, 0x00, 0x01,
+		1, 0x49,
+		13, 0x49, 0x00, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c,
+	}
+	// The hand-built region is type+len+value; decode the value through the
 	// generic iterator to confirm framing, then the typed decoder.
-	it := NewTLVIterator(buf[:n])
+	it := NewTLVIterator(wire)
 	typ, value, ok := it.Next()
 	if !ok || typ != TLVAreaAddresses {
 		t.Fatalf("framing: ok=%v typ=%d", ok, typ)
@@ -241,44 +245,35 @@ func TestISISTLV22Truncated(t *testing.T) {
 // coverage in TestISISIgnoreObsoleteTLVs131And133, and ordered multi-NLPID
 // coverage in internal/plugins/isis/lsdb/origination_ipv6_test.go.
 
-// VALIDATES: TLV 137 (Dynamic Hostname) round-trips an ASCII name.
-func TestISISTLVHostname(t *testing.T) {
-	name := []byte("router-1.example.net")
-	buf := make([]byte, 256)
-	n := writeHostnameTLV(buf, 0, name)
-	it := NewTLVIterator(buf[:n])
-	typ, value, _ := it.Next()
-	if typ != TLVDynamicHostname {
-		t.Fatalf("type = %d", typ)
-	}
-	if !bytes.Equal(value, name) {
-		t.Errorf("hostname = %q, want %q", value, name)
-	}
-}
-
 // VALIDATES: AC-9 -- TLV 240 (P2P Three-Way) round-trips at lengths 1, 5, 15.
 func TestISISTLV240ThreeWay(t *testing.T) {
 	sys := types.SystemID{1, 2, 3, 4, 5, 6}
 	cases := []struct {
 		name string
+		wire []byte
 		in   P2PThreeWayTLV
 		vlen int
 	}{
-		{"state-only", P2PThreeWayTLV{State: AdjThreeWayDown}, 1},
-		{"with-local", P2PThreeWayTLV{State: AdjThreeWayInitializing, HasCircuitID: true, LocalCircuitID: 0x01020304}, 5},
-		{"full", P2PThreeWayTLV{
-			State: AdjThreeWayUp, HasCircuitID: true, LocalCircuitID: 0xdeadbeef,
-			HasNeighbor: true, NeighborID: sys, NeighborCircuit: 0xcafef00d,
-		}, 15},
+		{"state-only", []byte{TLVP2PThreeWay, 1, 2}, P2PThreeWayTLV{State: AdjThreeWayDown}, 1},
+		{
+			"with-local",
+			[]byte{TLVP2PThreeWay, 5, 1, 0x01, 0x02, 0x03, 0x04},
+			P2PThreeWayTLV{State: AdjThreeWayInitializing, HasCircuitID: true, LocalCircuitID: 0x01020304},
+			5,
+		},
+		{
+			"full",
+			[]byte{TLVP2PThreeWay, 15, 0, 0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5, 6, 0xca, 0xfe, 0xf0, 0x0d},
+			P2PThreeWayTLV{
+				State: AdjThreeWayUp, HasCircuitID: true, LocalCircuitID: 0xdeadbeef,
+				HasNeighbor: true, NeighborID: sys, NeighborCircuit: 0xcafef00d,
+			},
+			15,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			buf := make([]byte, 32)
-			n := writeP2PThreeWayTLV(buf, 0, tc.in)
-			if n != TLVHeaderLen+tc.vlen {
-				t.Fatalf("encoded %d bytes, want %d", n, TLVHeaderLen+tc.vlen)
-			}
-			it := NewTLVIterator(buf[:n])
+			it := NewTLVIterator(tc.wire)
 			typ, value, _ := it.Next()
 			if typ != TLVP2PThreeWay {
 				t.Fatalf("type = %d", typ)

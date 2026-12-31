@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md — custom validation registry
-// Related: command.go — ze:command and ze:edit-shortcut extensions (same pattern)
+// Related: command.go — ze:command extension (same pattern)
 
 package yang
 

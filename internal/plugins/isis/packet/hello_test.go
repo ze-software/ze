@@ -11,12 +11,9 @@ import (
 // just need a representative TLV in the stream).
 func areaTLV(t *testing.T, area []byte) TLV {
 	t.Helper()
-	a := AreaAddressesTLV{Areas: []types.AreaID{mustArea(t, area)}}
-	buf := make([]byte, 64)
-	n := writeAreaAddressesTLV(buf, 0, a)
-	it := NewTLVIterator(buf[:n])
-	_, value, _ := it.Next()
-	return TLV{Type: TLVAreaAddresses, Value: value}.CopyValue()
+	mustArea(t, area) // refuses a fixture whose area length is out of range
+	value := append([]byte{byte(len(area))}, area...)
+	return TLV{Type: TLVAreaAddresses, Value: value}
 }
 
 // VALIDATES: AC-2 -- LAN L1 and LAN L2 IIH bodies round-trip every field

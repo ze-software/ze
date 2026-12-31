@@ -1,6 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md — config editor
 // Related: completer_command.go — command mode operational completion
-// Related: completer_plugin.go — plugin SDK method completion
 // Detail: completer_validate.go — YANG value validation
 
 package cli

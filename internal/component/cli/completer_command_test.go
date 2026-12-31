@@ -148,72 +148,45 @@ func TestBothCompleterImplementationsAnswerHelp(t *testing.T) {
 	tree := testCommandTree()
 	tree.Children["peer"].Children["list"].Description = "List every peer, with its state and its uptime."
 	commands := NewCommandCompleter(tree)
-	methods := newPluginCompleter()
 
 	cases := []struct {
-		name      string
-		completer CommandModeCompleter
-		input     string
-		want      string
-		wantOK    bool
+		name   string
+		input  string
+		want   string
+		wantOK bool
 	}{
 		{
-			name:      "command declares an explanation",
-			completer: commands,
-			input:     "peer list",
-			want:      "List every peer, with its state and its uptime.",
-			wantOK:    true,
+			name:   "command declares an explanation",
+			input:  "peer list",
+			want:   "List every peer, with its state and its uptime.",
+			wantOK: true,
 		},
 		{
-			name:      "a trailing space still names the command",
-			completer: commands,
-			input:     "peer list ",
-			want:      "List every peer, with its state and its uptime.",
-			wantOK:    true,
+			name:   "a trailing space still names the command",
+			input:  "peer list ",
+			want:   "List every peer, with its state and its uptime.",
+			wantOK: true,
 		},
 		{
-			name:      "command declares no explanation",
-			completer: commands,
-			input:     "peer show",
-			wantOK:    false,
+			name:   "command declares no explanation",
+			input:  "peer show",
+			wantOK: false,
 		},
 		{
-			name:      "input names no command",
-			completer: commands,
-			input:     "peer nonesuch",
-			wantOK:    false,
+			name:   "input names no command",
+			input:  "peer nonesuch",
+			wantOK: false,
 		},
 		{
-			name:      "empty input names no command",
-			completer: commands,
-			input:     "",
-			wantOK:    false,
-		},
-		{
-			name:      "plugin method declares both halves",
-			completer: methods,
-			input:     "decode-nlri",
-			want:      "decode-nlri <family> <hex>\nDecode NLRI from hex",
-			wantOK:    true,
-		},
-		{
-			name:      "plugin method that takes no argument",
-			completer: methods,
-			input:     "unsubscribe-events",
-			want:      "unsubscribe-events\nUnsubscribe from engine events",
-			wantOK:    true,
-		},
-		{
-			name:      "input names no plugin method",
-			completer: methods,
-			input:     "no-such-method",
-			wantOK:    false,
+			name:   "empty input names no command",
+			input:  "",
+			wantOK: false,
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := tc.completer.Explain(tc.input)
+			got, ok := commands.Explain(tc.input)
 			if ok != tc.wantOK {
 				t.Fatalf("Explain(%q) ok = %v, want %v", tc.input, ok, tc.wantOK)
 			}

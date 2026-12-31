@@ -12,11 +12,9 @@ import (
 // ConfigHandlerPaths returns the hub's schema handler and direct daemon claim
 // paths, sorted.
 //
-// Hub.RouteCommand resolves a config path to a subsystem with
-// SchemaRegistry.FindHandler (internal/component/plugin/server/hub.go,
-// schema.go), so a path under one of these reaches a handler even when no
-// plugin declares it as a config root. That makes this the second claim surface
-// a config-completeness check has to union in.
+// A config-completeness check joins these paths with the config roots plugins
+// declare. A handler path says that a schema names the path. It does not prove
+// delivery: the daemon routes no config by handler path.
 //
 // Handler paths come from buildSchemaRegistry, the producer behind `ze schema
 // handlers`. Components that reserve a subtree for daemon-only consumption

@@ -335,7 +335,7 @@
 | `flow.py` | Flow generator | N/A (separate tool) |
 | `netlink.py` | Netlink API interface | `internal/plugins/fib/kernel/`, `internal/plugins/iface/netlink/`, `internal/core/routewatch/` |
 | `shortcuts.py` | CLI shortcuts | command registry and help metadata (`cmd/ze/internal/cmdregistry/`, `internal/component/cmd/`) |
-| `environ.py` | Environment | `internal/component/config/environment.go`, `internal/component/config/env/` |
+| `environ.py` | Environment | `internal/component/config/environment.go`, `internal/core/env/` |
 | `schema.py` | Schema command | `internal/component/bgp/cli/schema.go` |
 | `version.py` | Version command | `internal/component/bgp/cli/version.go` |
 | `error.py` | Error handling | Go errors in owning packages, for example `internal/component/bgp/message/errors.go` |

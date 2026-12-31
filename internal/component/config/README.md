@@ -37,7 +37,6 @@ Owns Ze's YANG-modeled configuration pipeline: schema compilation and linking, h
 | `cli` | Provides the `ze config` subcommand (validate, fmt, diff, edit, migrate, archive, rollback, backup artifacts) |
 | `configneedtest` | Test helpers for plugins declaring `registry.ConfigNeed` values |
 | `confirm` | Owns the daemon's confirmed-commit timer window (`commit confirmed`, `commit accept`, `commit abort`) |
-| `env` | Environment variable resolution with dot and underscore naming support |
 | `infra` | Always-on daemon-startup contract and extractors between the hub and routing engines |
 | `loginservice` | Stdlib-only leaf registry of login service names offered by the current build |
 | `migration` | Rewrites deprecated configuration syntax into its current equivalent |

@@ -121,7 +121,6 @@ standard YANG tools ignore but ze interprets at runtime.
 | `ze:cumulative` | Leaf-list accumulates values from the bgp, group and peer levels instead of the most specific level replacing them | (none) |
 | `ze:decorate` | Attaches a registered display-time decorator to a leaf | decorator name |
 | `ze:display-key` | Names the leaf the web interface shows for a keyless list entry | (none) |
-| `ze:edit-shortcut` | Makes a command available in edit mode without the `run` prefix | (none) |
 | `ze:ensure-exists` | Marks a command container as a resource checkpoint. Each descendant command ensures the resource exists | WireMethod of the rollback handler |
 | `ze:ephemeral` | Node is validated and completed but never written to the config file | (none) |
 | `ze:filter` | Marks a list under the top-level `policy` root as a named filter type. `policy.BuildRegistry` discovers the filter types from this marker, so a list without it (policy routing's `route`) is never taken for one | (none) |
@@ -2013,8 +2012,10 @@ Validation says a config value is well formed. It does not say the value reaches
 anything. Delivery is claimed per path: `Server.reloadConfig` selects the plugins
 whose `WantsConfigRoots` match the changed paths, and those hold both the roots a
 plugin owns (`ConfigRoots`) and the roots it only reads (`ConfigReads`), so a
-read root such as `pki` claims its subtree for every reader. `Hub.RouteCommand`
-resolves a path to a subsystem through `SchemaRegistry.FindHandler`. A daemon
+read root such as `pki` claims its subtree for every reader. The gate also
+counts a schema handler path as a claim. Such a claim says that a schema names
+the path. It does not prove delivery, because the daemon routes no config by
+handler path. A daemon
 component can also register a direct claim when it reserves a subtree for its
 own consumption. For example, PKI registers `pki/local-ca` even on a build with
 no plugins that request the `pki` root. An unmatched path is stored and
@@ -2503,7 +2504,6 @@ internal/component/config/
 internal/component/cli/
     completer.go            # YANG-driven CLI completion
     completer_command.go    # Command mode completion
-    completer_plugin.go     # Plugin SDK method completion
 ```
 
 

@@ -1171,11 +1171,3 @@ func DecodeMessage(data []byte) (*ParsedMessage, error) {
 	}
 	return msg, nil
 }
-
-// ValidateLabel checks that a label is within the 20-bit range.
-func ValidateLabel(label uint32) error {
-	if label > MaxLabel {
-		return fmt.Errorf("%w: %d", errLabelRange, label)
-	}
-	return nil
-}

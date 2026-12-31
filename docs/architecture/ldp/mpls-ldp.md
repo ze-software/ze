@@ -148,12 +148,41 @@ receive path. `plan/post-release/features/spec-ldp-label-request-path.md` owns i
 
 A received Notification is read too: a Status Code with the E bit set ends the
 read loop, which closes the connection and drops the peer's bindings (section
-3.5.1.1). Decoding errors outside the initialization type checks still close
+3.5.1.1). A malformed Generic Label TLV draws a Notification (next section).
+A Label Mapping with no FEC TLV or no Generic Label TLV is ignored: ze answers
+the advisory Missing Message Parameters Notification (0x00000016), and the
+session stays up (section 3.5.1.2.1). An absent label is never read as 0, which
+is Explicit NULL.
+Every other decoding error outside the initialization type checks still closes
 silently; `standards/rfc/short/rfc5036.md` records that remaining gap in RFC5036-2.5.3-2
 and RFC5036-3.5.1-1.
 
 <!-- source: internal/plugins/ldp/session.go -- processMessages, rejectInit, sendNotification, ignoreUnknownTLV -->
 <!-- source: internal/plugins/ldp/wire.go -- encodeNotification, decodeNotification, skipTLV, statusSessionRejectedNoHello -->
+
+## Decision: a label that is not 20 bits ends the session
+
+`decodeGenericLabel` reads the label of every Label Mapping and Label Withdraw a
+peer sends. It accepts 0 to 1048575 in a four-octet value. RFC 5036 section
+3.4.2.1 defines the field as "a 20-bit label value", so a larger number, or a
+value shorter than four octets, is a TLV value ze cannot decode. Section
+3.5.1.2.2 makes that "a fatal error signaled by the Malformed TLV Value Status
+Code": `refuseMalformedTLV` sends the Notification (Status Code 0x80000008, E
+set) naming the message, then the read loop ends, and the session's end closes
+the connection and withdraws the peer's bindings. Neither the label nor anything
+later in that PDU is applied.
+
+Storing the label and leaving the check to `sysrib` was rejected.
+`validateLabelBindingBatch` refuses a whole `(mpls-fib, label-binding)` batch
+for one label above 20 bits, and a replay puts every peer's bindings in one
+batch, so one peer's bad label would cost the bindings of all of them. Masking
+the number to 20 bits was rejected too: ze would forward on a label the peer
+never meant.
+
+<!-- source: internal/plugins/ldp/wire.go -- decodeGenericLabel, decodeLabelMapping, statusMalformedTLVValue -->
+<!-- source: internal/plugins/ldp/session.go -- decodeLabelWithdraw, refuseMalformedTLV -->
+<!-- source: internal/component/sysrib/ldp_binding.go -- validateLabelBindingBatch -->
+<!-- test: internal/plugins/ldp/label_range_test.go TestSessionAcceptsLargestLabel, TestSessionRefusesMalformedLabel, TestSessionIgnoresMappingWithoutMandatoryParameter -->
 
 ## Decision: KeepAlive Timer expiry is reported before the close
 
@@ -329,7 +358,7 @@ VPP) is described in `docs/architecture/mpls/mpls-kernel.md`, "Doctor checks".
 
 ## Decision: a discovery or session problem is logged once per condition
 
-Four problems reach the operator at the default level, each as one WARN line
+Five problems reach the operator at the default level, each as one WARN line
 with what, why and the fix, under a doctor code LDP registers
 (`registerLDPDiagnosticCodes`), and as a raise on the daemon's report bus
 under the same code. The raise goes through the SDK (`RaiseIssue`,
@@ -347,6 +376,7 @@ the same code.
 | A malformed datagram on the discovery port | `doctor-ldp-hello-discarded` | `ze_ldp_hello_discards_total{interface}`, every discard | The first discard after a quiet minute on the interface, as an error event |
 | A session that ended without Ze stopping it | `doctor-ldp-session-ended` | none | Each such end, as an error event; a session Ze stopped (adjacency expiry, reload, a KeepAlive it could not send) is an INFO line |
 | The addresses of this router cannot be listed when a session starts | `doctor-ldp-addresses-unread` | none | Each such session, as an error event with the cause. No subnet counts as connected for that session, so `pickNextHop` answers the transport address |
+| A Label Mapping with no label or no FEC, which ze ignored | `doctor-ldp-message-ignored` | none | The first one of each session, as an error event: the neighbor chooses how many arrive |
 
 A fatal Notification from the neighbor ends the session, so that end is the
 one problem and it WARNs once, under `doctor-ldp-session-ended`. The read loop
@@ -366,7 +396,7 @@ failed close of the discovery socket and a failed TTL set carry the
 refuse-by-default annotation: discovery is stopping in the first case, and
 224.0.0.2 is link-local with a kernel default TTL of 1 in the second.
 
-<!-- source: internal/plugins/ldp/problems.go -- issueQueue, helloSendHealth, helloDiscardLog, noteHelloDiscard, reportSessionEnd, reportAddressesUnread, registerLDPDiagnosticCodes -->
+<!-- source: internal/plugins/ldp/problems.go -- issueQueue, helloSendHealth, helloDiscardLog, noteHelloDiscard, reportSessionEnd, reportMessageIgnored, reportAddressesUnread, registerLDPDiagnosticCodes -->
 <!-- test: internal/plugins/ldp/problems_test.go TestLDPHelloSendRetriesARefusedRaiseOncePerWindow, TestLDPUnreadAddressesAreReported -->
 <!-- source: internal/plugins/ldp/register.go -- discoverOnInterface, processDiscoveryPacket, sendHello, runSession -->
 

@@ -138,68 +138,6 @@ module test-cmd {
 	assert.False(t, hasCommandExtension(statusEntry), "status has no ze:command")
 }
 
-// TestEditShortcutExtension verifies ze:edit-shortcut extension is parsed from YANG.
-//
-// VALIDATES: goyang parses ze:edit-shortcut on command containers.
-// PREVENTS: Edit mode missing shortcut commands.
-func TestEditShortcutExtension(t *testing.T) {
-	loader := newFixtureCompiler()
-
-	err := loader.AddCoreSources()
-	require.NoError(t, err)
-
-	yangText := `
-module test-shortcut {
-    namespace "urn:test:shortcut";
-    prefix ts;
-
-    import ze-extensions { prefix ze; }
-
-    container commit {
-        config false;
-        ze:command "ze-bgp:commit";
-        ze:edit-shortcut;
-        ze:help "Apply config changes";
-    }
-
-    container save {
-        config false;
-        ze:command "ze-bgp:save";
-        ze:edit-shortcut;
-        ze:help "Persist config";
-    }
-
-    container overview {
-        config false;
-        ze:command "ze-bgp:overview";
-        ze:help "Show an overview (not an edit shortcut)";
-    }
-}
-`
-
-	err = loader.AddModuleFromText("test-shortcut.yang", yangText)
-	require.NoError(t, err)
-	schema, err := loader.Resolve()
-	require.NoError(t, err)
-
-	entry := schema.ModuleRoot("test-shortcut").Module()
-	require.NotNil(t, entry)
-
-	commitEntry := entry.Root("commit")
-	require.NotNil(t, commitEntry)
-	assert.Equal(t, "ze-bgp:commit", GetCommandExtension(commitEntry))
-	assert.True(t, hasEditShortcutExtension(commitEntry), "commit should have ze:edit-shortcut")
-
-	saveEntry := entry.Root("save")
-	require.NotNil(t, saveEntry)
-	assert.True(t, hasEditShortcutExtension(saveEntry), "save should have ze:edit-shortcut")
-
-	overviewEntry := entry.Root("overview")
-	require.NotNil(t, overviewEntry)
-	assert.Equal(t, "ze-bgp:overview", GetCommandExtension(overviewEntry))
-	assert.False(t, hasEditShortcutExtension(overviewEntry), "overview should NOT have ze:edit-shortcut")
-}
-
 // TestExtensionNilEntry verifies extension functions handle nil safely.
 //
 // VALIDATES: No panic on nil entry.
@@ -207,7 +145,6 @@ module test-shortcut {
 func TestExtensionNilEntry(t *testing.T) {
 	assert.Equal(t, "", GetCommandExtension(nil))
 	assert.False(t, hasCommandExtension(nil))
-	assert.False(t, hasEditShortcutExtension(nil))
 }
 
 // cmdPluginBase is the relative path from this test package to the BGP plugins directory.
@@ -475,24 +412,6 @@ func TestSimpleCmdModules(t *testing.T) {
 			assert.Equal(t, tt.wireMethod, GetCommandExtension(node.Node()))
 		})
 	}
-}
-
-// TestCommitNoEditShortcut verifies ze-bgp:commit is NOT an edit shortcut.
-// The editor's "commit" (config commit) is internal, not the ze-bgp:commit RPC (named route commits).
-//
-// VALIDATES: ze-bgp:commit does not have ze:edit-shortcut.
-// PREVENTS: Confusion between editor commit and RPC commit.
-func TestCommitNoEditShortcut(t *testing.T) {
-	loader := newFixtureCompiler()
-	err := loader.AddCoreSources()
-	require.NoError(t, err)
-	loadCmdModule(t, loader, cmdPluginBase+"cmd/commit/yang/ze-cli-commit-cmd.yang")
-	schema, err := loader.Resolve()
-	require.NoError(t, err)
-
-	entry := schema.ModuleRoot("ze-cli-commit-cmd").Module()
-	require.NotNil(t, entry)
-	assert.False(t, hasEditShortcutExtension(entry.Root("commit")), "ze-bgp:commit is NOT an edit shortcut")
 }
 
 // TestLogCmdModule verifies the log plugin's command module.

@@ -201,32 +201,20 @@ func trimErrorPrefix(s string) string {
 	return strings.TrimPrefix(s, errorPrefix)
 }
 
-// StreamCommand connects to the daemon via SSH and runs a streaming command.
-// It reads stdout line-by-line and calls the callback for each line.
-// The callback receives each line as the daemon rendered it: the daemon applies
-// the line's whole pipe chain. If the callback returns an error, streaming
-// stops. The function blocks until the session ends (disconnect or callback error).
-func StreamCommand(creds Credentials, command string, callback func(line string) error) error {
-	return streamCommand(context.Background(), creds, command, false, callback)
-}
-
-// StreamPresentedCommand is StreamCommand for a client that presents the
-// events itself: it sets the session rendering key (EnvCLIRender), so the
-// daemon applies every pipe operation of command before its presentation
-// suffix and leaves the suffix to the caller. The caller MUST apply that
-// suffix to each line (command.PresentStreamSuffix).
+// StreamPresentedCommand connects to the daemon via SSH, runs a streaming
+// command, and calls callback for each line of its output. An error from
+// callback stops the stream. The function blocks until the daemon closes the
+// session, callback fails, or ctx ends.
+//
+// The client presents the events itself: the function sets the session
+// rendering key (EnvCLIRender), so the daemon applies every pipe operation of
+// command before its presentation suffix and leaves the suffix to the caller.
+// The caller MUST apply that suffix to each line (command.PresentStreamSuffix).
 //
 // Ending ctx is the caller ending the stream (an operator's Ctrl+C): the
 // session closes and the function answers ctx's error, which the caller tells
 // from a failure with errors.Is(err, context.Canceled).
 func StreamPresentedCommand(ctx context.Context, creds Credentials, command string, callback func(line string) error) error {
-	return streamCommand(ctx, creds, command, true, callback)
-}
-
-// streamCommand runs command on an exec channel, setting the rendering key
-// when the caller presents. It ends when the daemon closes the session, the
-// callback fails, or ctx ends; for the last it answers ctx.Err().
-func streamCommand(ctx context.Context, creds Credentials, command string, presents bool, callback func(line string) error) error {
 	client, err := dialDaemon(creds)
 	if err != nil {
 		return err
@@ -239,10 +227,8 @@ func streamCommand(ctx context.Context, creds Credentials, command string, prese
 	}
 	defer session.Close() //nolint:errcheck // best-effort cleanup
 
-	if presents {
-		if err := session.Setenv(EnvCLIRender, CLIRenderClient); err != nil {
-			return fmt.Errorf("state that this client presents the stream: %w", err)
-		}
+	if err := session.Setenv(EnvCLIRender, CLIRenderClient); err != nil {
+		return fmt.Errorf("state that this client presents the stream: %w", err)
 	}
 
 	stdout, err := session.StdoutPipe()
@@ -764,19 +750,9 @@ func ResolveStoreDir(configPath string) string {
 	return resolve.StoreDir(configPath)
 }
 
-// LoadCredentials reads SSH credentials from the default zefs database
-// using the zefs super-admin username (no CLI flag override).
-//
-// Preserved for callers that have not yet adopted --user.
-//
-// MAY BLOCK on an interactive password prompt. Unattended callers want
-// LoadCredentialsNoPrompt instead.
-func LoadCredentials() (Credentials, error) {
-	return LoadCredentialsWithFlags("")
-}
-
-// LoadCredentialsNoPrompt is LoadCredentials for callers that must never block
-// on input, however interactive the terminal happens to look.
+// LoadCredentialsNoPrompt reads the credentials LoadCredentialsWithFlags reads
+// with no username override, for callers that must never block on input,
+// however interactive the terminal happens to look.
 //
 // Shell tab completion is the motivating case: it runs with stdin attached to
 // the operator's terminal, so the tty check in resolvePassword would happily
@@ -796,7 +772,7 @@ func ReadCredentialsNoPrompt(dbPath string) (Credentials, error) {
 }
 
 // DaemonAddress answers the host and port this client dials to reach the
-// daemon, resolved as LoadCredentials resolves them (the ze.ssh.host and
+// daemon, resolved as LoadCredentialsWithFlags resolves them (the ze.ssh.host and
 // ze.ssh.port env pair, then the store's default pointer, then the built-in
 // default), without reading any credential. A caller that must tell "no
 // daemon listens" from "this account cannot log in" probes this address

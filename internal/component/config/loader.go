@@ -600,8 +600,8 @@ func detectLegacySyntaxHint(input string, parseErr error) string {
 }
 
 // ExtractPluginsFromTree extracts endpoint plugin configurations from a parsed
-// config tree. It reads explicit endpoints from `bus { endpoint <name> { ... } }`
-// and merges any additional plugins supplied by registered plugin extractors.
+// config tree. It reads the explicit endpoints of
+// `bus { endpoint <name> { ... } }`.
 //
 // Declared endpoints are answered in config order so diagnostics and refusal
 // messages are deterministic.
@@ -611,40 +611,13 @@ func ExtractPluginsFromTree(tree *Tree) ([]plugin.PluginConfig, error) {
 		return nil, err
 	}
 
-	// Additional plugins from registered extractors.
-	pluginExtractorMu.RLock()
-	extractors := pluginExtractors
-	pluginExtractorMu.RUnlock()
-
-	explicit := make(map[string]bool, len(plugins))
-	for i := range plugins {
-		explicit[plugins[i].Name] = true
-	}
-
-	for _, extractor := range extractors {
-		inline, err := extractor.extract(tree)
-		if err != nil {
-			return nil, &PluginExtractionError{Section: extractor.section, Err: err}
-		}
-		for i := range inline {
-			if !explicit[inline[i].Name] {
-				plugins = append(plugins, inline[i])
-				explicit[inline[i].Name] = true
-			}
-		}
-	}
-
 	return plugins, nil
 }
 
-// PluginExtractorFunc extracts additional plugin configs from a parsed tree.
-type PluginExtractorFunc func(tree *Tree) ([]plugin.PluginConfig, error)
-
-// PluginExtractionError is the refusal ExtractPluginsFromTree answers when a
-// registered extractor fails. Section names the config section that extractor
-// reads, so a door whose own check of that section already reports the
-// failure (the editor's bgp pass, `ze config validate`'s bgp resolve) can tell
-// the relayed copy from a failure nobody else reports.
+// PluginExtractionError is the refusal VerifyPluginConfig answers when the set
+// of plugins a config starts cannot be built. The type lets a door report that
+// failure under its own code. Section is always empty: only the `bus { }` block
+// and the command line name plugins.
 type PluginExtractionError struct {
 	Section string
 	Err     error
@@ -653,27 +626,6 @@ type PluginExtractionError struct {
 func (e *PluginExtractionError) Error() string { return e.Err.Error() }
 
 func (e *PluginExtractionError) Unwrap() error { return e.Err }
-
-// sectionExtractor is one registered extractor and the section it reads.
-type sectionExtractor struct {
-	section string
-	extract PluginExtractorFunc
-}
-
-var (
-	pluginExtractorMu sync.RWMutex
-	pluginExtractors  []sectionExtractor
-)
-
-// RegisterPluginExtractor registers a function that extracts inline plugin configs
-// from the named section of a parsed config tree. Called from init() in
-// component packages. The section is carried on the extractor's failure
-// (PluginExtractionError) so the section's own check can own the report.
-func RegisterPluginExtractor(section string, fn PluginExtractorFunc) {
-	pluginExtractorMu.Lock()
-	defer pluginExtractorMu.Unlock()
-	pluginExtractors = append(pluginExtractors, sectionExtractor{section: section, extract: fn})
-}
 
 // MergeCliPlugins resolves CLI plugin strings and merges them with extracted plugins.
 func MergeCliPlugins(plugins []plugin.PluginConfig, cliPlugins []string) ([]plugin.PluginConfig, error) {
@@ -781,26 +733,6 @@ func dependencyRequest(plugins []plugin.PluginConfig) (names []string, external 
 	}
 
 	return names, external
-}
-
-// MarkInternalPlugin sets CompiledPlugin and Internal=true if Run resolves to
-// an internal plugin.
-//
-// It asks ResolvePlugin for the TRANSPORT, which is a different question from
-// the one CompiledIdentity answers: this decides whether the engine runs the
-// plugin in a goroutine or forks it.
-func MarkInternalPlugin(pc *plugin.PluginConfig) {
-	if pc.Run == "" {
-		return
-	}
-	resolved, err := plugin.ResolvePlugin(pc.Run)
-	if err != nil {
-		return
-	}
-	if resolved.Type == plugin.PluginTypeInternal {
-		pc.CompiledPlugin = resolved.Name
-		pc.Internal = true
-	}
 }
 
 // MigrateFunc applies the registered config conversions to a parsed tree.
