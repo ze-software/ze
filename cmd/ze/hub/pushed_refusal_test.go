@@ -84,3 +84,13 @@ func TestPushedConfigHoldsAnExpiredCertificate(t *testing.T) {
 	require.NoError(t, err)
 	requirePushedRefusal(t, "set pki ca old certificate "+base64.StdEncoding.EncodeToString(der)+"\n", "expired")
 }
+
+// VALIDATES: AC-7. A Ze that runs as root refuses the daemon user of a pushed text,
+// because its store is open by then, and goes on with the stored configuration.
+// PREVENTS: an exit 1 on an appliance, where Ze runs as root.
+func TestPushedConfigNamesADaemonUser(t *testing.T) {
+	saved := processUID
+	t.Cleanup(func() { processUID = saved })
+	processUID = func() int { return 0 }
+	requirePushedRefusal(t, "set environment daemon user nobody\n", "nobody")
+}

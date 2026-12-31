@@ -102,6 +102,10 @@ var (
 // runYANGConfig without rebooting the machine it runs on; nothing else replaces it.
 var rebootHost = reboot.Reboot
 
+// processUID answers the user this process runs as. It is a variable so a test that
+// is not root can take the start through the privilege check; nothing else replaces it.
+var processUID = os.Getuid
+
 // defaultWebListen is the address the web server binds when none is configured.
 // It is NOT loopback, so it must be resolved before the management-listener
 // guard runs -- see resolveWebListeners.
@@ -659,13 +663,14 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// refused (diskConfigLoaders): they change only when ze restarts.
 	var startedExternal []zePlugin.PluginConfig
 	firstPass, firstPassErr := zeconfig.FirstPass(string(data), configPath, plugins)
-	if os.Getuid() == 0 {
+	if processUID() == 0 {
 		cfg := earlyDropConfigFromFirstPass(firstPass, firstPassErr)
 		hasDisk, storeDir := diskStoreInfo(store, configPath)
-		if dropErr := guardLatePrivilegeDrop(os.Getuid(), cfg, hasDisk, storeDir, privilege.Drop); dropErr != nil {
+		if dropErr := guardLatePrivilegeDrop(processUID(), cfg, hasDisk, storeDir, privilege.Drop); dropErr != nil {
 			refusal := privilegeDropOperatorError(dropErr)
 			fmt.Fprintln(os.Stderr, "error:", refusal.Error())
 			logStartupFailure(stageDropPrivileges, refusal)
+			refusePushed(refusal)
 			return 1
 		}
 	}
