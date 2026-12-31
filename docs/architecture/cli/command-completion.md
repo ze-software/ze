@@ -513,6 +513,63 @@ project local scope, and allowing all when none is installed).
 <!-- source: internal/component/plugin/dispatch/arg_completion.go -- ArgCompleter, ContextArgCompleter, ArgCompletionRequest, BuiltinArgCompletions, WireArgCompletion, MatchPathValueCompletionTargets -->
 <!-- source: internal/component/plugin/server/system.go -- handleArgComplete -->
 
+### On-request and command-line argument completion
+
+Commands whose live suggestions cross a slow boundary (such as a fleet relay) or
+whose trailing argument carries an inner command line mark their schema node
+with `CompleteOnRequest`, `ArgumentCommandLine`, and ancestor
+`PathValueHints[leaf].CompleteOnRequest`. The daemon publishes the matching
+YANG metadata (`complete-on-request`, `argument-command-line`,
+`complete-path-values`) in `system command list`, and `wireDaemonArgCompletion`
+wires those hints on the CLI client tree over a definitionless command tree by
+scanning `PathValueAnchorIndex` across ancestor tokens.
+
+Because typing each keystroke must not flood remote targets,
+`TreeCompleter.CompleteTypingAnswer` returns `CompletionAnswer{Pending: true}`
+without calling an on-request producer, while `CompleteCheckedAnswer`
+(`CompleteTypingResult` vs `CompleteCheckedResult` on `CheckedCommandCompleter`)
+executes it when the operator explicitly asks (for example via `Tab`). Once an
+argument is marked `ArgumentCommandLine`:
+
+- `commandLineWordAndTail` extracts only the inner partial word (respecting
+  inner quotes and `typedPipeStage` pipes) so `TailBytes` replaces only that
+  inner word while leaving completed outer prefix and inner tokens intact, and
+  completion stops once a closing outer quote completes the argument.
+- `CommandLineInsertText` computes two-level insertion text into
+  `Suggestion.InsertText`: `WriteInvocationValue` formats the candidate once for
+  the inner line, then either backslash-escapes `"` and `\` inside an open outer
+  quote or calls `WriteInvocationValue` a second time on an unquoted outer line
+  whenever inner quoting changed the word.
+- `GhostTextFromAnswer` displays single-candidate ghost text only when the
+  candidate shares an unescaped raw prefix, and suppresses multi-candidate
+  common-prefix ghost text whenever any candidate requires escaping.
+- Static child keyword fallback is suppressed inside the inner command line, and
+  `TreeCompleter.Explain` returns no schema description once any inner word has
+  been typed.
+
+In the CLI TUI (`Model`), typing runs `updateCompletions`, whereas `Tab` invokes
+`updateCompletionsOnRequest` only when no dropdown is open or `completionPending`
+is true. Pressing `Tab` cycles an already-open dropdown without re-querying,
+filters retained candidates in place when applying a multi-match common prefix
+(or opens the dropdown instead of partial insertion if escaping applies), applies
+`completionTail` + `InsertText` + trailing space keeping open outer quotes open,
+displays request errors on one status row via `oneRow` without falling through to
+`revealExplanation` (clearing on the next key), and treats `?` inside an open
+quote as a literal character rather than inline help.
+<!-- source: internal/component/command/command_line_completion.go -- CompletionAnswer, PathValueAnchorIndex, CommandLineInsertText, GhostTextFromAnswer -->
+<!-- source: internal/component/command/completer.go -- Suggestion, TreeCompleter.CompleteCheckedAnswer, TreeCompleter.CompleteTypingAnswer, TreeCompleter.Explain -->
+<!-- source: internal/component/command/instance_completion.go -- completeInInstanceAnswer -->
+<!-- source: internal/component/cli/contract/contract.go -- Completion, CompletionResult, CheckedCommandCompleter -->
+<!-- source: internal/component/cli/completer_command.go -- CommandGhostTextResult -->
+<!-- source: internal/component/cli/remote_completer.go -- remoteCompleter.CompleteCheckedResult, remoteCompleter.CompleteTypingResult -->
+<!-- source: internal/component/cli/model.go -- Model.applyCompletion, Model.completeOperational, Model.updateCompletionsOnRequest -->
+<!-- source: internal/component/cli/model_keys.go -- Model.handleTab, Model.handleKey -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- complete-on-request, argument-command-line, complete-path-values -->
+<!-- source: internal/component/plugin/dispatch/command_registry.go -- Completion -->
+<!-- source: internal/component/plugin/dispatch/command.go -- DiscoveredCommands -->
+<!-- source: internal/component/cli/client/inject.go -- wireDaemonArgCompletion -->
+<!-- source: cmd/ze/hub/web_completer.go -- pluginAwareCommandCompleter.CompleteCheckedResult -->
+
 The shell scripts `ze completion <shell>` generates use path 2 for the second
 word of every registered root. A root's second words are the verbs its `Subs`
 hint names: the first word of each comma-separated item, when that word is

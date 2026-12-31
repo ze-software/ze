@@ -46,6 +46,15 @@ type Completion struct {
 	// runtime state, through `system command complete args <cmd>`. Only a
 	// `system command list` row carries it; absent means it does not.
 	Completable bool `json:"completable,omitempty"`
+	// CompleteOnRequest says live candidates are asked only on explicit Tab or
+	// '?', not while typing.
+	CompleteOnRequest bool `json:"complete-on-request,omitempty"`
+	// ArgumentCommandLine says the command's ze:rest-of-line leaf holds an
+	// inner operational command line.
+	ArgumentCommandLine bool `json:"argument-command-line,omitempty"`
+	// CompletePathValues lists path-value leaves on ancestors completed by the
+	// daemon for this command.
+	CompletePathValues []string `json:"complete-path-values,omitempty"`
 }
 
 // CommandDef describes a command to register.

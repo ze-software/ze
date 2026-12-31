@@ -122,3 +122,139 @@ func TestDaemonArgCompletionAsksTheDaemon(t *testing.T) {
 		t.Errorf("decodeCommandList lost the completable flag: %+v", decoded)
 	}
 }
+
+func TestDaemonArgCompletionOnRequest(t *testing.T) {
+	nameDef, err := cmd.NewStringArg("name", nil, nil, cmd.ArgOptions{Anchor: "device", Mandatory: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmdDef, err := cmd.NewStringArg("command", nil, nil, cmd.ArgOptions{Mandatory: true, Rest: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prevArgDefs := cmd.ReplaceArgDefSourceForTest(func(path string) ([]cmd.ArgDef, error) {
+		if path == "request fleet command device run" {
+			return []cmd.ArgDef{nameDef, cmdDef}, nil
+		}
+		return nil, nil
+	})
+	t.Cleanup(func() { cmd.ReplaceArgDefSourceForTest(prevArgDefs) })
+
+	rawList := []byte(`{"commands":[
+		{
+			"value":"request fleet command device run",
+			"short-help":"Run command",
+			"completable":true,
+			"complete-on-request":true,
+			"argument-command-line":true,
+			"complete-path-values":["name"]
+		},
+		{
+			"value":"request plugin restart",
+			"short-help":"Restart plugin",
+			"completable":true
+		}
+	]}`)
+	decoded, err := decodeCommandList(rawList)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decoded) != 2 {
+		t.Fatalf("decoded %d commands, want 2", len(decoded))
+	}
+	entry := decoded[0]
+	if !entry.CompleteOnRequest || !entry.ArgumentCommandLine {
+		t.Fatalf("decodeCommandList lost flags: %+v", entry)
+	}
+	if len(entry.CompletePathValues) != 1 || entry.CompletePathValues[0] != "name" {
+		t.Fatalf("decodeCommandList lost complete-path-values: %+v", entry.CompletePathValues)
+	}
+
+	// Build a definitionless client command tree using MergeCommandPaths (matching injectPluginCommands)
+	// and verify argDefSource + ancestor path-value wiring.
+	tree := &cmd.Node{Children: map[string]*cmd.Node{}}
+	cmd.MergeCommandPaths(tree, []cmd.CommandEntry{
+		{Name: "request fleet command device run", ShortHelp: "Run command"},
+		{Name: "request plugin restart", ShortHelp: "Restart plugin"},
+	})
+
+	var asked []string
+	wireDaemonArgCompletion(tree, decoded, func(line string) (string, error) {
+		asked = append(asked, line)
+		switch line {
+		case `system command complete args "request fleet command device" ed`:
+			return `{"completions":[{"value":"edge-01"}]}`, nil
+		case `system command complete args "request fleet command device edge-01 run" sh`:
+			return `{"completions":[{"value":"show"}]}`, nil
+		case `system command complete args "request fleet command device edge-01 run" "show bgp pe"`:
+			return `{"completions":[{"value":"peer"}]}`, nil
+		case `system command complete args "request plugin restart" al`:
+			return `{"completions":[{"value":"alpha"}]}`, nil
+		default:
+			return `{"completions":[]}`, nil
+		}
+	})
+
+	completer := cmd.NewTreeCompleter(tree)
+
+	// Ordinary command row without the new fields still completes on typing.
+	ordAns, err := completer.CompleteTypingAnswer("request plugin restart al")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ordAns.Pending || len(ordAns.Suggestions) != 1 || ordAns.Suggestions[0].Text != "alpha" {
+		t.Fatalf("ordinary typing suggestions = %+v (asked=%q), want [alpha] immediately", ordAns, asked)
+	}
+	asked = nil
+
+	// Typing sends 0 queries for the path value and both unquoted and quoted command lines.
+	for _, typingInput := range []string{
+		"request fleet command device ed",
+		"request fleet command device edge-01 run sh",
+		`request fleet command device edge-01 run "show bgp pe`,
+	} {
+		ans, err := completer.CompleteTypingAnswer(typingInput)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ans.Pending || len(asked) != 0 {
+			t.Fatalf("typing %q: pending=%v asked=%v, want pending=true and 0 queries", typingInput, ans.Pending, asked)
+		}
+	}
+
+	// Tab (checked) asks exact system command complete args for path value and inner lines.
+	ans, err := completer.CompleteCheckedAnswer("request fleet command device ed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ans.Suggestions) != 1 || ans.Suggestions[0].Text != "edge-01" {
+		t.Fatalf("checked path value suggestions = %+v, want [edge-01]", ans.Suggestions)
+	}
+	ans, err = completer.CompleteCheckedAnswer("request fleet command device edge-01 run sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ans.Suggestions) != 1 || ans.Suggestions[0].Text != "show" {
+		t.Fatalf("checked unquoted command-line suggestions = %+v, want [show]", ans.Suggestions)
+	}
+	ans, err = completer.CompleteCheckedAnswer(`request fleet command device edge-01 run "show bgp pe`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ans.Suggestions) != 1 || ans.Suggestions[0].Text != "peer" {
+		t.Fatalf("checked quoted command-line suggestions = %+v, want [peer]", ans.Suggestions)
+	}
+	wantAsked := []string{
+		`system command complete args "request fleet command device" ed`,
+		`system command complete args "request fleet command device edge-01 run" sh`,
+		`system command complete args "request fleet command device edge-01 run" "show bgp pe"`,
+	}
+	if len(asked) != len(wantAsked) {
+		t.Fatalf("asked = %q, want %q", asked, wantAsked)
+	}
+	for i := range wantAsked {
+		if asked[i] != wantAsked[i] {
+			t.Errorf("asked[%d] = %q, want %q", i, asked[i], wantAsked[i])
+		}
+	}
+}

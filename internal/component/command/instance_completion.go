@@ -92,14 +92,25 @@ func (c *TreeCompleter) instanceNames(words []string, partial string) ([]Suggest
 // bare command typed for instance. It offers a command word that leads to a
 // command that answers in an instance, and the words of a command that is one.
 func (c *TreeCompleter) completeInInstance(bare []string, instance, partial string) ([]Suggestion, error) {
-	path := c.commandPath(bare)
-	answers := AnswersInInstance(path)
-	suggestions, err := c.completeWords(bare, instance, partial)
+	ans, err := c.completeInInstanceAnswer("", bare, instance, partial, false, true)
 	if err != nil {
 		return nil, err
 	}
+	return ans.Suggestions, nil
+}
+
+func (c *TreeCompleter) completeInInstanceAnswer(rawInput string, bare []string, instance, partial string, quoteOpen, onRequest bool) (CompletionAnswer, error) {
+	path := c.commandPath(bare)
+	answers := AnswersInInstance(path)
+	ans, err := c.completeWordsAnswer(rawInput, bare, instance, partial, quoteOpen, onRequest)
+	if err != nil {
+		return CompletionAnswer{}, err
+	}
+	if ans.Pending {
+		return ans, nil
+	}
 	var offered []Suggestion
-	for _, suggestion := range suggestions {
+	for _, suggestion := range ans.Suggestions {
 		if suggestion.Type == SuggestionCommand {
 			var child textbuf.Buffer
 			child.Str(path).Byte(' ').Str(suggestion.Text)
@@ -116,7 +127,8 @@ func (c *TreeCompleter) completeInInstance(bare []string, instance, partial stri
 		}
 		offered = append(offered, suggestion)
 	}
-	return offered, nil
+	ans.Suggestions = offered
+	return ans, nil
 }
 
 // providerOutsideInstance reports whether protocol, on command, is answered by a

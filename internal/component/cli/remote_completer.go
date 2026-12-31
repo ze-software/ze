@@ -263,18 +263,46 @@ func (rc *RemoteCompleter) Complete(input string) []Completion {
 // CompleteChecked returns operational completions for input while preserving
 // RPC or scan errors so callers can surface completion failures clearly.
 func (rc *RemoteCompleter) CompleteChecked(input string) ([]Completion, error) {
-	if rc == nil {
-		return nil, nil
-	}
-	if rc.treeCompleter == nil {
-		return nil, nil
-	}
-
-	suggestions, err := rc.treeCompleter.CompleteChecked(input)
+	res, err := rc.CompleteCheckedResult(input)
 	if err != nil {
 		return nil, err
 	}
-	completions := commandCompletions(suggestions)
+	return res.Candidates, nil
+}
+
+// CompleteCheckedResult completes input as an explicit request (Tab / '?').
+func (rc *RemoteCompleter) CompleteCheckedResult(input string) (CompletionResult, error) {
+	return rc.completeResult(input, true)
+}
+
+// CompleteTypingResult completes input while typing without asking
+// CompleteOnRequest producers.
+func (rc *RemoteCompleter) CompleteTypingResult(input string) (CompletionResult, error) {
+	return rc.completeResult(input, false)
+}
+
+func (rc *RemoteCompleter) completeResult(input string, onRequest bool) (CompletionResult, error) {
+	if rc == nil {
+		return CompletionResult{}, nil
+	}
+	if rc.treeCompleter == nil {
+		return CompletionResult{}, nil
+	}
+
+	var ans command.CompletionAnswer
+	var err error
+	if onRequest {
+		ans, err = rc.treeCompleter.CompleteCheckedAnswer(input)
+	} else {
+		ans, err = rc.treeCompleter.CompleteTypingAnswer(input)
+	}
+	if err != nil {
+		return CompletionResult{}, err
+	}
+	if ans.Pending {
+		return CompletionResult{Pending: true}, nil
+	}
+	completions := commandCompletions(ans.Suggestions)
 
 	words, pipeAt, quoteOpen, _ := command.ScanInvocation(input)
 	if pipeAt < 0 && len(rc.staticTop) > 0 && (len(words) == 0 || (len(words) == 1 && !strings.HasSuffix(input, " ") && !quoteOpen)) {
@@ -285,16 +313,20 @@ func (rc *RemoteCompleter) CompleteChecked(input string) ([]Completion, error) {
 		completions = appendNewCompletions(completions, filterCompletions(rc.staticTop, prefix))
 	}
 
+	res := CompletionResult{
+		Candidates: completions,
+		TailBytes:  ans.TailBytes,
+	}
 	if rc.client == nil {
-		return completions, nil
+		return res, nil
 	}
 	if !rc.needsRemoteOperational(input, pipeAt, words, quoteOpen, completions) {
-		return completions, nil
+		return res, nil
 	}
 
 	remoteItems, err := rc.fetchRemoteCompletions(modeNameOperational, nil, input)
 	if err != nil {
-		return nil, err
+		return CompletionResult{}, err
 	}
 	if pipeAt < 0 {
 		partial := ""
@@ -305,7 +337,8 @@ func (rc *RemoteCompleter) CompleteChecked(input string) ([]Completion, error) {
 			remoteItems = filterCompletions(remoteItems, partial)
 		}
 	}
-	return appendNewCompletions(completions, remoteItems), nil
+	res.Candidates = appendNewCompletions(res.Candidates, remoteItems)
+	return res, nil
 }
 
 func (rc *RemoteCompleter) needsRemoteOperational(
@@ -433,7 +466,12 @@ func nodeAcceptsRemoteArgs(node *command.Node) bool {
 
 // GhostText derives the inline ghost suffix for operational input.
 func (rc *RemoteCompleter) GhostText(input string) string {
-	return CommandGhostText(input, rc.Complete(input))
+	res, err := rc.CompleteTypingResult(input)
+	// refuse-by-default: guards CommandModeCompleter -- an errored or pending completion produces no inline ghost suffix
+	if err != nil {
+		return ""
+	}
+	return CommandGhostTextResult(input, res)
 }
 
 // Explain returns the locally stored long explanation for the command named by

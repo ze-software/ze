@@ -131,6 +131,11 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if m.completionError {
+		m.completionError = false
+		m.statusMessage = ""
+	}
+
 	// Dropdown navigation takes priority
 	if m.showDropdown && len(m.completions) > 0 {
 		switch key.Code {
@@ -478,11 +483,6 @@ func isCommentedSuggestion(comp Completion) bool {
 
 // handleTab handles Tab key press.
 func (m Model) handleTab() (tea.Model, tea.Cmd) {
-	// Ensure completions are populated
-	if len(m.completions) == 0 {
-		m.updateCompletions()
-	}
-
 	if m.showDropdown && len(m.completions) > 0 {
 		if len(m.completions) == 1 {
 			// Single candidate already shown in dropdown (e.g., a commented
@@ -499,9 +499,17 @@ func (m Model) handleTab() (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		// Cycle through dropdown
+		// Cycle through dropdown without issuing any new completion request.
 		m.selected = (m.selected + 1) % len(m.completions)
 		return m, nil
+	}
+
+	// Ensure completions are populated; ask live producers on explicit Tab.
+	if len(m.completions) == 0 || m.completionPending {
+		m.updateCompletionsOnRequest()
+		if m.completionError {
+			return m, nil
+		}
 	}
 
 	if len(m.completions) == 1 && isCommentedSuggestion(m.completions[0]) {
@@ -516,22 +524,28 @@ func (m Model) handleTab() (tea.Model, tea.Cmd) {
 	if m.ghostText != "" && !m.showDropdown {
 		// Accept ghost text (common prefix of multiple matches, or single match)
 		if len(m.completions) > 1 {
-			// Multiple matches: apply common prefix without trailing space, show dropdown
-			m.textInput.SetValue(m.textInput.Value() + m.ghostText)
+			// Multiple matches: apply common prefix without trailing space, filter
+			// retained candidates in place (sending no second request), and show dropdown.
+			extended := m.textInput.Value() + m.ghostText
+			m.textInput.SetValue(extended)
 			m.textInput.CursorEnd()
-			m.updateCompletions()
-			if len(m.completions) > 1 || (len(m.completions) == 1 && isCommentedSuggestion(m.completions[0])) {
+			prefix := m.filterPrefixAfterGhost(extended)
+			m.completions = filterCompletionsByPrefix(m.completions, prefix)
+			m.ghostText = ""
+			m.completionPending = false
+			if len(m.completions) > 1 {
 				m.showDropdown = true
 				m.selected = 0
-				m.syncGhostSuggestions()
+			} else if len(m.completions) == 1 && isCommentedSuggestion(m.completions[0]) {
+				m.showDropdown = true
+				m.selected = 0
 			}
-		} else {
-			// Single match: apply full completion with trailing space
-			var tb textbuf.Buffer
-			m.textInput.SetValue(tb.Str(m.textInput.Value()).Str(m.ghostText).Byte(' ').String())
-			m.textInput.CursorEnd()
-			m.updateCompletions()
+			m.syncGhostSuggestions()
+			return m, nil
 		}
+		// Single match: apply full completion with trailing space and refresh.
+		m.applyCompletion(m.completions[0])
+		m.updateCompletions()
 		return m, nil
 	}
 
@@ -562,6 +576,32 @@ func (m Model) handleTab() (tea.Model, tea.Cmd) {
 	// reveals the explanation the command declares instead (AC-4).
 	m.revealExplanation()
 	return m, nil
+}
+
+func (m *Model) filterPrefixAfterGhost(extended string) string {
+	if m.completionTail > 0 {
+		newTail := min(m.completionTail+len(m.ghostText), len(extended))
+		m.completionTail = newTail
+		return extended[len(extended)-newTail:]
+	}
+	fields := strings.Fields(extended)
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[len(fields)-1]
+}
+
+func filterCompletionsByPrefix(completions []Completion, prefix string) []Completion {
+	if prefix == "" {
+		return completions
+	}
+	filtered := make([]Completion, 0, len(completions))
+	for _, comp := range completions {
+		if strings.HasPrefix(comp.Text, prefix) {
+			filtered = append(filtered, comp)
+		}
+	}
+	return filtered
 }
 
 // revealExplanation puts the long explanation of the typed command on the
@@ -613,7 +653,7 @@ func (m Model) cursorInQuote() bool {
 // the prompt.
 func (m *Model) revealCandidateExplanation(comp Completion) {
 	if input, ok := m.commandCompleterInput(); ok {
-		m.revealExplanationOf(completedInput(input, comp.Text))
+		m.revealExplanationOf(completedTailInput(input, m.completionTail, comp))
 		return
 	}
 

@@ -35,6 +35,7 @@ var knownModelFields = map[string]bool{
 	"viewportRecoverable": true, // Rebuild credential-bearing editor content when switching modes.
 	"completions":         true, "selected": true, "ghostText": true, "showDropdown": true,
 	"completionHint": true, "completionHintDim": true,
+	"completionPending": true, "completionTail": true, "completionError": true,
 	"explanation": true, "explanationSubject": true, "explanationOffset": true,
 	"searchCache":      true,
 	"validationErrors": true, "validationWarnings": true, "validationID": true,

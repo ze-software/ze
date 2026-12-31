@@ -43,9 +43,26 @@ type Completion struct {
 	Text        string
 	ShortHelp   string
 	Description string
+	InsertText  string
 	Type        string
 	Group       string
 	Suggested   bool
+}
+
+// CompletionResult holds the candidates returned by a command completer
+// alongside whether live suggestions await an explicit request and the trailing
+// byte count of the input a candidate replaces on insertion.
+type CompletionResult struct {
+	Candidates []Completion
+	Pending    bool
+	TailBytes  int
+}
+
+// CheckedCommandCompleter distinguishes explicit requests (Tab / '?') from
+// typing-time completion so on-request producers are never queried on keystrokes.
+type CheckedCommandCompleter interface {
+	CompleteCheckedResult(input string) (CompletionResult, error)
+	CompleteTypingResult(input string) (CompletionResult, error)
 }
 
 // ConflictType distinguishes live vs stale conflicts.

@@ -40,6 +40,14 @@ func (c *pluginAwareCommandCompleter) CompleteChecked(input string) ([]cli.Compl
 	return c.completer().CompleteChecked(input)
 }
 
+func (c *pluginAwareCommandCompleter) CompleteCheckedResult(input string) (cli.CompletionResult, error) {
+	return c.completer().CompleteCheckedResult(input)
+}
+
+func (c *pluginAwareCommandCompleter) CompleteTypingResult(input string) (cli.CompletionResult, error) {
+	return c.completer().CompleteTypingResult(input)
+}
+
 func (c *pluginAwareCommandCompleter) GhostText(input string) string {
 	return c.completer().GhostText(input)
 }

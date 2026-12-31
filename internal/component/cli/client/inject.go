@@ -3,8 +3,10 @@
 package client
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	cmd "github.com/ze-software/ze/internal/component/command"
@@ -33,6 +35,14 @@ type commandEntry struct {
 	// Completable says the daemon completes this command's argument from its
 	// runtime state (wireDaemonArgCompletion).
 	Completable bool `json:"completable"`
+	// CompleteOnRequest says live candidates are queried only on explicit Tab or
+	// '?', not while typing.
+	CompleteOnRequest bool `json:"complete-on-request"`
+	// ArgumentCommandLine says the command's rest-of-line leaf carries an
+	// inner operational command line.
+	ArgumentCommandLine bool `json:"argument-command-line"`
+	// CompletePathValues names path-value leaves completed live on ancestors.
+	CompletePathValues []string `json:"complete-path-values"`
 	// RetiredHelp holds the retired summary key when a row still carries it.
 	// decodeCommandList refuses such an answer, because decoding it would leave
 	// Description empty and no reader can tell that from a command that states
@@ -83,29 +93,85 @@ func dispatchQuery(dispatch CommandFunc) daemonQuery {
 }
 
 // wireDaemonArgCompletion hangs an argument hint on every command the
-// daemon marks completable, so Tab after `request plugin restart` offers what
-// the running daemon holds. The hint asks `system command complete args
-// "<cmd>"` with the completed arguments and current partial at each Tab. The
-// shared query decoder preserves failures for the terminal's checked path.
+// daemon marks completable, plus completion-on-request, command-line argument,
+// and path-value hint producers from system command list.
 func wireDaemonArgCompletion(tree *cmd.Node, commands []commandEntry, query daemonQuery) {
-	for i := range commands {
-		if !commands[i].Completable {
+	sorted := slices.Clone(commands)
+	slices.SortFunc(sorted, func(a, b commandEntry) int {
+		return cmp.Compare(strings.ToLower(a.Value), strings.ToLower(b.Value))
+	})
+	for i := range sorted {
+		entry := &sorted[i]
+		if !entry.needsDaemonWiring() {
 			continue
 		}
-		node := cmd.FindNode(tree, strings.Fields(commands[i].Value))
+		pathFields := strings.Fields(entry.Value)
+		node := cmd.FindNode(tree, pathFields)
 		if node == nil {
 			continue
 		}
-		name := commands[i].Value
-		node.ArgumentHints = func(req cmd.HintRequest) ([]cmd.Suggestion, error) {
+		if entry.Completable {
+			name := entry.Value
+			node.ArgumentHints = func(req cmd.HintRequest) ([]cmd.Suggestion, error) {
+				target := req.TypedPath
+				if target == "" {
+					target = name
+				}
+				if req.Instance != "" {
+					target = strings.Join(cmd.WithInstance(strings.Fields(target), req.Instance), " ")
+				}
+				return cmd.ArgumentSuggestions(cmd.ArgumentQuery(query), target, req.Completed, req.Partial)
+			}
+		}
+		if entry.CompleteOnRequest {
+			node.CompleteOnRequest = true
+		}
+		if entry.ArgumentCommandLine {
+			node.ArgumentCommandLine = true
+		}
+		wireDaemonPathValueHints(tree, node, pathFields, entry, query)
+	}
+}
+
+func (c *commandEntry) needsDaemonWiring() bool {
+	if c.Completable {
+		return true
+	}
+	if c.CompleteOnRequest {
+		return true
+	}
+	if c.ArgumentCommandLine {
+		return true
+	}
+	return len(c.CompletePathValues) > 0
+}
+
+func wireDaemonPathValueHints(tree, node *cmd.Node, pathFields []string, entry *commandEntry, query daemonQuery) {
+	for _, leafName := range entry.CompletePathValues {
+		ancIdx := cmd.PathValueAnchorIndex(entry.Value, node, leafName)
+		if ancIdx < 0 {
+			continue
+		}
+		ancNode := cmd.FindNode(tree, pathFields[:ancIdx+1])
+		if ancNode == nil {
+			continue
+		}
+		if ancNode.PathValueHints != nil {
+			continue
+		}
+		prefix := strings.Join(pathFields[:ancIdx+1], " ")
+		ancNode.PathValueHints = func(req cmd.HintRequest) ([]cmd.Suggestion, error) {
 			target := req.TypedPath
 			if target == "" {
-				target = name
+				target = prefix
 			}
 			if req.Instance != "" {
 				target = strings.Join(cmd.WithInstance(strings.Fields(target), req.Instance), " ")
 			}
 			return cmd.ArgumentSuggestions(cmd.ArgumentQuery(query), target, req.Completed, req.Partial)
+		}
+		if entry.CompleteOnRequest {
+			ancNode.CompleteOnRequest = true
 		}
 	}
 }

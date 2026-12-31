@@ -1643,6 +1643,9 @@ func (d *Dispatcher) DiscoveredCommands() iter.Seq[Completion] {
 			row := Completion{
 				Value: cmd.Name, ShortHelp: cmd.ShortHelp, Hidden: cmd.Hidden,
 				Description: cmd.Description, Completable: cmd.HasCompleter(),
+				CompleteOnRequest:   cmd.CompleteOnRequest,
+				ArgumentCommandLine: cmd.ArgumentCommandLine,
+				CompletePathValues:  slices.Clone(cmd.CompletePathValues),
 			}
 			if provider := providers[key]; provider != nil {
 				row.Source = provider.Process.Name()

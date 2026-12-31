@@ -18,6 +18,7 @@ import (
 func TestCompletionThroughPathValue(t *testing.T) {
 	nameDef := mustArgDef(NewStringArg("name", nil, nil, ArgOptions{Mandatory: true}))
 	deviceDef := mustArgDef(NewStringArg("device-name", nil, nil, ArgOptions{Anchor: "device", Mandatory: true}))
+	cmdDef := mustArgDef(NewStringArg("command", nil, nil, ArgOptions{Mandatory: true, Rest: true}))
 	selectorDef := mustArgDef(NewStringArg("selector", nil, nil, ArgOptions{Mandatory: true}))
 
 	withArgDefSource(t, func(path string) ([]ArgDef, error) {
@@ -25,7 +26,7 @@ func TestCompletionThroughPathValue(t *testing.T) {
 		case "request fleet divergence name revert":
 			return []ArgDef{nameDef}, nil
 		case "request fleet command device run":
-			return []ArgDef{deviceDef}, nil
+			return []ArgDef{deviceDef, cmdDef}, nil
 		case "request fleet command device operate":
 			return []ArgDef{deviceDef}, nil
 		case "request peer reset":
@@ -157,5 +158,222 @@ func TestCompletionThroughPathValue(t *testing.T) {
 		got, err = completer.CompleteChecked("request fleet command device edge-01 ")
 		require.NoError(t, err)
 		assert.Equal(t, []string{"run"}, suggestedTexts(got))
+	})
+
+	t.Run("CommandLineAndOnRequest", func(t *testing.T) {
+		pvCalls := 0
+		argCalls := 0
+		var lastArgReq HintRequest
+		argSuggestions := []Suggestion{{Text: "eth0", Type: SuggestionValue}}
+		tree := &Node{Children: map[string]*Node{
+			"request": {Name: "request", Children: map[string]*Node{
+				"fleet": {Name: "fleet", Children: map[string]*Node{
+					"command": {Name: "command", Children: map[string]*Node{
+						"device": {
+							Name:              "device",
+							CompleteOnRequest: true,
+							PathValueHints: func(req HintRequest) ([]Suggestion, error) {
+								pvCalls++
+								return []Suggestion{
+									{Text: "edge-01", Type: SuggestionValue},
+									{Text: "edge 01", Type: SuggestionValue},
+								}, nil
+							},
+							Children: map[string]*Node{
+								"run": {
+									WireMethod:          "m:run",
+									ShortHelp:           "Run command",
+									Description:         "Run a command on the target device.",
+									ArgDefs:             []ArgDef{deviceDef, cmdDef},
+									CompleteOnRequest:   true,
+									ArgumentCommandLine: true,
+									ArgumentHints: func(req HintRequest) ([]Suggestion, error) {
+										argCalls++
+										lastArgReq = req
+										return argSuggestions, nil
+									},
+									Children: map[string]*Node{
+										"static-leak": {Name: "static-leak"},
+									},
+								},
+							},
+						},
+					}},
+				}},
+			}},
+		}}
+		completer := NewTreeCompleter(tree)
+
+		// Typing on CompleteOnRequest nodes returns Pending with 0 producer calls.
+		ans, err := completer.CompleteTypingAnswer("request fleet command device ed")
+		require.NoError(t, err)
+		assert.True(t, ans.Pending)
+		assert.Empty(t, ans.Suggestions)
+		assert.Equal(t, 0, pvCalls)
+
+		// Quoted path value tail and InsertText on checked request.
+		ans, err = completer.CompleteCheckedAnswer(`request fleet command device "edge `)
+		require.NoError(t, err)
+		assert.False(t, ans.Pending)
+		assert.Equal(t, 1, pvCalls)
+		assert.Equal(t, len(`"edge `), ans.TailBytes)
+		require.Len(t, ans.Suggestions, 1)
+		assert.Equal(t, `"edge 01"`, ans.Suggestions[0].InsertText)
+		pvLine := `request fleet command device ` + ans.Suggestions[0].InsertText
+		pvTokens, pvPipe, pvQuoteOpen, err := ScanInvocation(pvLine)
+		require.NoError(t, err)
+		assert.Equal(t, -1, pvPipe)
+		assert.False(t, pvQuoteOpen)
+		assert.Equal(t, []string{"request", "fleet", "command", "device", "edge 01"}, pvTokens)
+
+		// Inner word & tail offsets: unquoted outer, quoted outer, inner quotes, inner pipes.
+		for _, tc := range []struct {
+			name             string
+			input            string
+			candidates       []string
+			wantMatched      []string
+			wantOuterPartial string
+			wantTail         int
+		}{
+			{
+				name:             "unquoted_outer",
+				input:            "request fleet command device edge-01 run show int",
+				candidates:       []string{"interface", "zzz"},
+				wantMatched:      []string{"interface"},
+				wantOuterPartial: "int",
+				wantTail:         len("int"),
+			},
+			{
+				name:             "quoted_outer",
+				input:            `request fleet command device edge-01 run "show int`,
+				candidates:       []string{"interface", "zzz"},
+				wantMatched:      []string{"interface"},
+				wantOuterPartial: "show int",
+				wantTail:         len("int"),
+			},
+			{
+				name:             "inner_quote",
+				input:            `request fleet command device edge-01 run "show \"a`,
+				candidates:       []string{"alpha", "zzz"},
+				wantMatched:      []string{"alpha"},
+				wantOuterPartial: `show "a`,
+				wantTail:         len(`\"a`),
+			},
+			{
+				name:             "inner_pipe_word",
+				input:            `request fleet command device edge-01 run "show peer | gr`,
+				candidates:       []string{"grep", "zzz"},
+				wantMatched:      []string{"grep"},
+				wantOuterPartial: "show peer | gr",
+				wantTail:         len("gr"),
+			},
+			{
+				name:             "inner_pipe_trailing_space",
+				input:            `request fleet command device edge-01 run "show peer | `,
+				candidates:       []string{"grep", "count"},
+				wantMatched:      []string{"grep", "count"},
+				wantOuterPartial: "show peer | ",
+				wantTail:         0,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				argSuggestions = make([]Suggestion, len(tc.candidates))
+				for i, c := range tc.candidates {
+					argSuggestions[i] = Suggestion{Text: c, Type: SuggestionValue}
+				}
+				argCallsBefore := argCalls
+				typing, tErr := completer.CompleteTypingAnswer(tc.input)
+				require.NoError(t, tErr)
+				assert.True(t, typing.Pending)
+				assert.Equal(t, argCallsBefore, argCalls)
+
+				checked, cErr := completer.CompleteCheckedAnswer(tc.input)
+				require.NoError(t, cErr)
+				assert.False(t, checked.Pending)
+				assert.Equal(t, argCallsBefore+1, argCalls)
+				assert.Equal(t, tc.wantOuterPartial, lastArgReq.Partial)
+				assert.Equal(t, tc.wantTail, checked.TailBytes)
+				assert.Equal(t, tc.wantMatched, suggestedTexts(checked.Suggestions))
+			})
+		}
+
+		// All 5 CommandLineInsertText rows in unquoted and quoted outer columns.
+		for _, row := range []struct {
+			cand       string
+			unquotedIn string
+			quotedIn   string
+		}{
+			{cand: `eth0`, unquotedIn: `eth0`, quotedIn: `eth0`},
+			{cand: `a b`, unquotedIn: `"\"a b\""`, quotedIn: `\"a b\"`},
+			{cand: `a"b`, unquotedIn: `"\"a\\\"b\""`, quotedIn: `\"a\\\"b\"`},
+			{cand: `a\b`, unquotedIn: `"\"a\\\\b\""`, quotedIn: `\"a\\\\b\"`},
+			{cand: `a|b`, unquotedIn: `"\"a|b\""`, quotedIn: `\"a|b\"`},
+		} {
+			assert.Equal(t, row.unquotedIn, CommandLineInsertText(row.cand, false), "unquoted %q", row.cand)
+			assert.Equal(t, row.quotedIn, CommandLineInsertText(row.cand, true), "quoted %q", row.cand)
+
+			unquotedLine := "show interface " + CommandLineInsertText(row.cand, false)
+			outerTokens, _, _, uErr := ScanInvocation(unquotedLine)
+			require.NoError(t, uErr)
+			innerTokens, _, _, iErr := ScanInvocation(outerTokens[len(outerTokens)-1])
+			require.NoError(t, iErr)
+			// Only one word sits inside the outer argument token.
+			require.Len(t, innerTokens, 1)
+			assert.Equal(t, row.cand, innerTokens[0], "unquoted grammar round-trip %q", row.cand)
+
+			quotedLine := `"show interface ` + CommandLineInsertText(row.cand, true) + `"`
+			qOuterTokens, _, _, qErr := ScanInvocation(quotedLine)
+			require.NoError(t, qErr)
+			require.Len(t, qOuterTokens, 1)
+			qInnerTokens, _, _, qiErr := ScanInvocation(qOuterTokens[0])
+			require.NoError(t, qiErr)
+			require.Len(t, qInnerTokens, 3)
+			assert.Equal(t, row.cand, qInnerTokens[2], "quoted grammar round-trip %q", row.cand)
+		}
+
+		// After-closing-quote no-op and static keyword leakage suppression.
+		callsBeforeClosed := argCalls
+		closedAns, err := completer.CompleteCheckedAnswer(`request fleet command device edge-01 run "show"`)
+		require.NoError(t, err)
+		assert.False(t, closedAns.Pending)
+		assert.Empty(t, closedAns.Suggestions)
+		assert.Equal(t, callsBeforeClosed, argCalls)
+
+		argSuggestions = []Suggestion{{Text: "status", Type: SuggestionValue}}
+		unquotedAns, err := completer.CompleteCheckedAnswer("request fleet command device edge-01 run s")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"status"}, suggestedTexts(unquotedAns.Suggestions))
+
+		// Explain returns none once an inner word is typed, and describes before inner text.
+		desc, ok := completer.Explain("request fleet command device edge-01 run")
+		assert.True(t, ok)
+		assert.Contains(t, desc, "Run a command")
+		desc, ok = completer.Explain("request fleet command device edge-01 run sh")
+		assert.False(t, ok)
+		assert.Empty(t, desc)
+
+		// GhostTextFromAnswer: single-candidate prefix vs escaping suppression, and multi-candidate suppression.
+		assert.Equal(t, "erfaces", GhostTextFromAnswer("show int", CompletionAnswer{
+			TailBytes:   3,
+			Suggestions: []Suggestion{{Text: "interfaces", InsertText: "interfaces"}},
+		}))
+		assert.Equal(t, "", GhostTextFromAnswer("show a", CompletionAnswer{
+			TailBytes:   1,
+			Suggestions: []Suggestion{{Text: "a b", InsertText: `"a b"`}},
+		}))
+		assert.Equal(t, "ow-", GhostTextFromAnswer("sh", CompletionAnswer{
+			TailBytes: 2,
+			Suggestions: []Suggestion{
+				{Text: "show-bgp", InsertText: "show-bgp"},
+				{Text: "show-interface", InsertText: "show-interface"},
+			},
+		}))
+		assert.Equal(t, "", GhostTextFromAnswer("a", CompletionAnswer{
+			TailBytes: 1,
+			Suggestions: []Suggestion{
+				{Text: "a b", InsertText: `"a b"`},
+				{Text: "a c", InsertText: `"a c"`},
+			},
+		}))
 	})
 }

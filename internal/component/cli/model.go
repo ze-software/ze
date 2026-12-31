@@ -188,6 +188,9 @@ type Model struct {
 	showDropdown      bool   // Whether to show dropdown
 	completionHint    string // Transient description shown on second message line (clears on typing/Enter)
 	completionHintDim bool   // When true, render hint in dim style (partial input); false = bright (confirmed)
+	completionPending bool   // True when live completions await explicit Tab / '?'
+	completionTail    int    // Raw trailing bytes of prompt input replaced by inserting a candidate
+	completionError   bool   // True when the last completion query left a one-row error in statusMessage
 	// explanation holds the long explanation now revealed, as the command
 	// declares it. Empty means none is on screen, and it is what revealLevel
 	// reads to tell revealExplanation from the levels below (model_help_level.go).
@@ -997,8 +1000,23 @@ func (m *Model) applyCompletion(comp Completion) {
 		return
 	}
 
-	m.textInput.SetValue(completedInput(m.textInput.Value(), comp.Text))
+	m.textInput.SetValue(completedTailInput(m.textInput.Value(), m.completionTail, comp))
 	m.textInput.CursorEnd()
+}
+
+func completedTailInput(input string, tailBytes int, comp Completion) string {
+	if tailBytes == 0 {
+		if comp.InsertText == "" {
+			return completedInput(input, comp.Text)
+		}
+	}
+	insert := comp.InsertText
+	if insert == "" {
+		insert = comp.Text
+	}
+	cut := min(tailBytes, len(input))
+	var tb textbuf.Buffer
+	return tb.Str(input[:len(input)-cut]).Str(insert).Byte(' ').String()
 }
 
 // completedInput answers the text a candidate produces when it is applied to
@@ -1080,7 +1098,35 @@ func (m *Model) completeConfig(input string, contextPath []string) ([]Completion
 // completeOperational uses checked completion when the producer performs I/O.
 // Static completers need no error channel. The failure is displayed rather than
 // offered as an insertable candidate, and ghost text reuses the queried answer.
-func (m *Model) completeOperational(input string) {
+func (m *Model) completeOperational(input string, onRequest bool) {
+	m.completionPending = false
+	m.completionTail = 0
+	m.completionError = false
+	if checked, ok := m.commandCompleter.(CheckedCommandCompleter); ok {
+		var res CompletionResult
+		var err error
+		if onRequest {
+			res, err = checked.CompleteCheckedResult(input)
+		} else {
+			res, err = checked.CompleteTypingResult(input)
+		}
+		if err != nil {
+			m.completions = nil
+			m.ghostText = ""
+			m.completionError = true
+			m.statusMessage = oneRow(err.Error())
+			return
+		}
+		m.completions = res.Candidates
+		m.completionPending = res.Pending
+		m.completionTail = res.TailBytes
+		if res.Pending {
+			m.ghostText = ""
+			return
+		}
+		m.ghostText = CommandGhostTextResult(input, res)
+		return
+	}
 	if checked, ok := m.commandCompleter.(interface {
 		CompleteChecked(string) ([]Completion, error)
 	}); ok {
@@ -1088,7 +1134,8 @@ func (m *Model) completeOperational(input string) {
 		if err != nil {
 			m.completions = nil
 			m.ghostText = ""
-			m.statusMessage = err.Error()
+			m.completionError = true
+			m.statusMessage = oneRow(err.Error())
 			return
 		}
 		m.completions = completions
@@ -1098,12 +1145,21 @@ func (m *Model) completeOperational(input string) {
 	m.ghostText = CommandGhostText(input, m.completions)
 }
 
-// updateCompletions updates completions based on current input.
+func (m *Model) updateCompletions() {
+	m.updateCompletionsWith(false)
+}
+
+func (m *Model) updateCompletionsOnRequest() {
+	m.updateCompletionsWith(true)
+}
+
+// updateCompletionsWith updates completions based on current input.
+// onRequest is false while typing and true for explicit Tab / '?' requests.
 // Cross-mode completions:
 //   - Edit mode with "run " prefix → operational command completions
 //   - Command mode with config command prefix → YANG completions
 //   - Command mode top-level → merge operational + config command completions
-func (m *Model) updateCompletions() {
+func (m *Model) updateCompletionsWith(onRequest bool) {
 	input := m.textInput.Value()
 	commandArgs, hasCommandArgs := m.commandCompleterInput()
 	behindTop, underTop := LineBehindTop(input)
@@ -1117,7 +1173,7 @@ func (m *Model) updateCompletions() {
 	case m.mode == ModeConfig && strings.HasPrefix(behindTop, cmdRun+" "):
 		// Config mode with "run " prefix: delegate to command completer for operational completions.
 		if hasCommandArgs {
-			m.completeOperational(commandArgs)
+			m.completeOperational(commandArgs, onRequest)
 		}
 
 	case m.mode == ModeOperational && m.completesFromConfig(input) && m.hasConfigCompleter():
@@ -1127,22 +1183,24 @@ func (m *Model) updateCompletions() {
 	case m.mode == ModeOperational:
 		// Operational mode top-level: merge operational + config command completions.
 		if hasCommandArgs {
-			m.completeOperational(commandArgs)
+			m.completeOperational(commandArgs, onRequest)
 		}
-		m.completions = appendCLIFormatCompletions(m.completions, input, m.cliFormatNames())
-		if m.hasEditor() && (input == "" || strings.HasPrefix(cmdConfigure, input)) {
-			m.completions = append(m.completions, Completion{
-				Text: cmdConfigure, ShortHelp: "Enter config mode", Type: completionCommand,
-			})
-			if m.ghostText == "" && input != "" && strings.HasPrefix(cmdConfigure, input) {
-				m.ghostText = cmdConfigure[len(input):]
+		if !m.completionPending && !m.completionError {
+			m.completions = appendCLIFormatCompletions(m.completions, input, m.cliFormatNames())
+			if m.hasEditor() && (input == "" || strings.HasPrefix(cmdConfigure, input)) {
+				m.completions = append(m.completions, Completion{
+					Text: cmdConfigure, ShortHelp: "Enter config mode", Type: completionCommand,
+				})
+				if m.ghostText == "" && input != "" && strings.HasPrefix(cmdConfigure, input) {
+					m.ghostText = cmdConfigure[len(input):]
+				}
 			}
-		}
-		if m.hasConfigCompleter() {
-			configComps, configGhost := m.completeConfig(input, m.contextPath)
-			m.completions = appendNewCompletions(m.completions, configComps)
-			if m.ghostText == "" {
-				m.ghostText = configGhost
+			if m.hasConfigCompleter() {
+				configComps, configGhost := m.completeConfig(input, m.contextPath)
+				m.completions = appendNewCompletions(m.completions, configComps)
+				if m.ghostText == "" {
+					m.ghostText = configGhost
+				}
 			}
 		}
 

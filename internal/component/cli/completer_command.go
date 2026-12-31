@@ -35,21 +35,50 @@ func (c *CommandCompleter) Complete(input string) []Completion {
 
 // CompleteChecked keeps a live argument-query failure distinct from no values.
 func (c *CommandCompleter) CompleteChecked(input string) ([]Completion, error) {
-	suggestions, err := c.inner.CompleteChecked(input)
+	res, err := c.CompleteCheckedResult(input)
 	if err != nil {
 		return nil, err
 	}
-	return commandCompletions(suggestions), nil
+	return res.Candidates, nil
+}
+
+// CompleteCheckedResult completes input as an explicit request (Tab / '?'),
+// preserving Pending, TailBytes, InsertText, and any query error.
+func (c *CommandCompleter) CompleteCheckedResult(input string) (CompletionResult, error) {
+	ans, err := c.inner.CompleteCheckedAnswer(input)
+	if err != nil {
+		return CompletionResult{}, err
+	}
+	return commandCompletionResult(ans), nil
+}
+
+// CompleteTypingResult completes input while typing, returning Pending=true
+// without querying producers marked CompleteOnRequest.
+func (c *CommandCompleter) CompleteTypingResult(input string) (CompletionResult, error) {
+	ans, err := c.inner.CompleteTypingAnswer(input)
+	if err != nil {
+		return CompletionResult{}, err
+	}
+	return commandCompletionResult(ans), nil
+}
+
+func commandCompletionResult(ans command.CompletionAnswer) CompletionResult {
+	return CompletionResult{
+		Candidates: commandCompletions(ans.Suggestions),
+		Pending:    ans.Pending,
+		TailBytes:  ans.TailBytes,
+	}
 }
 
 func commandCompletions(suggestions []command.Suggestion) []Completion {
 	completions := make([]Completion, len(suggestions))
 	for i, s := range suggestions {
 		completions[i] = Completion{
-			Text:      s.Text,
-			ShortHelp: s.Description,
-			Type:      s.Type,
-			Group:     s.Group,
+			Text:       s.Text,
+			ShortHelp:  s.Description,
+			InsertText: s.InsertText,
+			Type:       s.Type,
+			Group:      s.Group,
 		}
 	}
 	return completions
@@ -60,9 +89,32 @@ func commandCompletions(suggestions []command.Suggestion) []Completion {
 func CommandGhostText(input string, completions []Completion) string {
 	suggestions := make([]command.Suggestion, len(completions))
 	for i, candidate := range completions {
-		suggestions[i] = command.Suggestion{Text: candidate.Text, Type: candidate.Type, Group: candidate.Group}
+		suggestions[i] = command.Suggestion{
+			Text:       candidate.Text,
+			InsertText: candidate.InsertText,
+			Type:       candidate.Type,
+			Group:      candidate.Group,
+		}
 	}
 	return command.GhostTextFrom(input, suggestions)
+}
+
+// CommandGhostTextResult derives the inline ghost suffix from a CompletionResult.
+func CommandGhostTextResult(input string, res CompletionResult) string {
+	suggestions := make([]command.Suggestion, len(res.Candidates))
+	for i, candidate := range res.Candidates {
+		suggestions[i] = command.Suggestion{
+			Text:       candidate.Text,
+			InsertText: candidate.InsertText,
+			Type:       candidate.Type,
+			Group:      candidate.Group,
+		}
+	}
+	return command.GhostTextFromAnswer(input, command.CompletionAnswer{
+		Suggestions: suggestions,
+		Pending:     res.Pending,
+		TailBytes:   res.TailBytes,
+	})
 }
 
 // GhostText returns the best single completion for inline display.

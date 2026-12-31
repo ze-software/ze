@@ -1444,6 +1444,24 @@ module ze-types {
                          through system command complete args.";
             ze:help "Supports tab completion";
         }
+        leaf complete-on-request {
+            type boolean;
+            description "Present and true when live argument suggestions are fetched only
+                         when the operator requests completion.";
+            ze:help "Fetches completion suggestions only on request.";
+        }
+        leaf argument-command-line {
+            type boolean;
+            description "Present and true when the command's trailing argument carries an
+                         inner command line for remote or child completion.";
+            ze:help "Carries an inner command line argument.";
+        }
+        leaf-list complete-path-values {
+            type string;
+            description "Path tokens preceding the command-line argument whose values also
+                         complete on request.";
+            ze:help "Path arguments whose values complete on request.";
+        }
     }
 
     grouping subcommand-list {

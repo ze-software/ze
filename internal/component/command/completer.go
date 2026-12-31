@@ -16,6 +16,7 @@ import (
 type Suggestion struct {
 	Text        string
 	Description string
+	InsertText  string
 	Type        string // one of the suggestion kinds below
 	Group       string // functional group for pipe completions (view, filter, shape, format)
 }
@@ -485,15 +486,20 @@ func appendRegisteredWord(registered []string, word string) []string {
 }
 
 func argDefsForCompletion(path string, n *Node) []ArgDef {
-	if argDefSource != nil {
-		if defs, err := argDefSource(modelPath(path)); err == nil && len(defs) > 0 {
-			return defs
+	if n != nil {
+		if len(n.ArgDefs) > 0 {
+			return n.ArgDefs
 		}
 	}
-	if n == nil {
-		return nil
+	if argDefSource != nil {
+		defs, err := argDefSource(modelPath(path))
+		if err == nil {
+			if len(defs) > 0 {
+				return defs
+			}
+		}
 	}
-	return n.ArgDefs
+	return nil
 }
 
 func (c *TreeCompleter) matchPathValueLeaf(current *Node, regPath []string, value string, bound map[string]string) string {
@@ -625,6 +631,27 @@ func (c *TreeCompleter) Complete(input string) []Suggestion {
 // CompleteChecked preserves runtime-query failures for transports that can
 // refuse a request or display a completion error separately from candidates.
 func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
+	ans, err := c.CompleteCheckedAnswer(input)
+	if err != nil {
+		return nil, err
+	}
+	return ans.Suggestions, nil
+}
+
+// CompleteCheckedAnswer returns candidates along with tail replacement length
+// and whether live candidates await an explicit request, performing live I/O as
+// an explicit user request (Tab / ?).
+func (c *TreeCompleter) CompleteCheckedAnswer(input string) (CompletionAnswer, error) {
+	return c.completeChecked(input, true)
+}
+
+// CompleteTypingAnswer returns candidates while typing: producers marked
+// CompleteOnRequest are left uncalled and answered with Pending=true.
+func (c *TreeCompleter) CompleteTypingAnswer(input string) (CompletionAnswer, error) {
+	return c.completeChecked(input, false)
+}
+
+func (c *TreeCompleter) completeChecked(input string, onRequest bool) (CompletionAnswer, error) {
 	// After a pipe character, complete pipe operators.
 	words, pipeAt, quoteOpen, err := ScanInvocation(input)
 	if pipeAt >= 0 {
@@ -637,24 +664,24 @@ func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
 		commandPart, instance := BareLine(commandPart)
 		typed, stage, stageErr := typedPipeStage(input, pipeAt)
 		if stageErr != nil {
-			return nil, stageErr
+			return CompletionAnswer{}, stageErr
 		}
 		commandPart, typed = judgedCompletionLine(commandPart, typed)
 		operations, completeErr := completePipeForCommand(commandPart, typed, stage)
 		if completeErr != nil {
-			return nil, completeErr
+			return CompletionAnswer{}, completeErr
 		}
 		if instance == "" {
-			return operations, nil
+			return CompletionAnswer{Suggestions: operations}, nil
 		}
-		return stageInInstance(commandPart, stage, operations), nil
+		return CompletionAnswer{Suggestions: stageInInstance(commandPart, stage, operations)}, nil
 	}
 	if err != nil {
-		return nil, err
+		return CompletionAnswer{}, err
 	}
 
 	if c.root == nil || c.root.Children == nil {
-		return nil, nil
+		return CompletionAnswer{}, nil
 	}
 
 	input = strings.TrimLeft(input, " ")
@@ -674,52 +701,108 @@ func (c *TreeCompleter) CompleteChecked(input string) ([]Suggestion, error) {
 	}
 
 	if bare, instance := splitInstanceStart(words); instance != "" {
-		return c.completeInInstance(bare, instance, partial)
+		return c.completeInInstanceAnswer(input, bare, instance, partial, quoteOpen, onRequest)
 	}
-	suggestions, err := c.completeWords(words, "", partial)
+	ans, err := c.completeWordsAnswer(input, words, "", partial, quoteOpen, onRequest)
 	if err != nil {
-		return nil, err
+		return CompletionAnswer{}, err
+	}
+	if ans.Pending {
+		return ans, nil
 	}
 	ofForm, err := c.instanceCandidates(words, partial)
 	if err != nil {
-		return nil, err
+		return CompletionAnswer{}, err
 	}
-	return appendUnoffered(suggestions, ofForm), nil
+	ans.Suggestions = appendUnoffered(ans.Suggestions, ofForm)
+	return ans, nil
 }
 
 // completeWords answers the candidates for the word partial begins, after
 // words. instance is the network instance the live argument values are asked
 // for, and "" for the bare command.
 func (c *TreeCompleter) completeWords(words []string, instance, partial string) ([]Suggestion, error) {
+	ans, err := c.completeWordsAnswer("", words, instance, partial, false, true)
+	if err != nil {
+		return nil, err
+	}
+	return ans.Suggestions, nil
+}
+
+func (c *TreeCompleter) completeWordsAnswer(rawInput string, words []string, instance, partial string, quoteOpen, onRequest bool) (CompletionAnswer, error) {
 	res := c.resolve(words)
 	if res.node == nil {
-		return nil, nil
+		return CompletionAnswer{}, nil
 	}
 	typedPath := formatTypedPath(res.typed)
-	var suggestions []Suggestion
-	if len(res.arguments) == 0 {
-		if !res.tookValue && res.node.PathValueHints != nil {
-			live, err := res.node.PathValueHints(HintRequest{
+	if len(res.arguments) == 0 && !res.tookValue && res.node.PathValueHints != nil {
+		if !onRequest && res.node.CompleteOnRequest {
+			return CompletionAnswer{Pending: true}, nil
+		}
+		live, err := res.node.PathValueHints(HintRequest{
+			Instance:  instance,
+			TypedPath: typedPath,
+			Partial:   partial,
+		})
+		if err != nil {
+			return CompletionAnswer{}, err
+		}
+		tailBytes := lastOuterTokenBytes(rawInput, quoteOpen)
+		matching := make([]Suggestion, 0, len(live))
+		for _, candidate := range live {
+			if strings.HasPrefix(candidate.Text, partial) {
+				candidate.InsertText = formatInvocationValue(candidate.Text)
+				matching = append(matching, candidate)
+			}
+		}
+		return CompletionAnswer{Suggestions: matching, TailBytes: tailBytes}, nil
+	}
+
+	if res.node.ArgumentHints != nil && res.node.ArgumentCommandLine {
+		restActive, closedQuote, wholeOuterQuoted, _ := commandLineOuterState(rawInput, res, instance, partial, quoteOpen)
+		if restActive {
+			if closedQuote {
+				// Nothing is asked once the outer quote of a command line argument closes.
+				return CompletionAnswer{}, nil
+			}
+			if !onRequest && res.node.CompleteOnRequest {
+				return CompletionAnswer{Pending: true}, nil
+			}
+			innerWord, tailBytes, wErr := commandLineWordAndTail(rawInput, partial, quoteOpen, wholeOuterQuoted)
+			if wErr != nil {
+				return CompletionAnswer{}, wErr
+			}
+			live, err := res.node.ArgumentHints(HintRequest{
 				Instance:  instance,
 				TypedPath: typedPath,
+				Completed: res.arguments,
 				Partial:   partial,
 			})
 			if err != nil {
-				return nil, err
+				return CompletionAnswer{}, err
 			}
 			matching := make([]Suggestion, 0, len(live))
 			for _, candidate := range live {
-				if strings.HasPrefix(candidate.Text, partial) {
-					matching = append(matching, candidate)
+				if !strings.HasPrefix(candidate.Text, innerWord) {
+					continue
 				}
+				candidate.InsertText = CommandLineInsertText(candidate.Text, wholeOuterQuoted)
+				matching = append(matching, candidate)
 			}
-			return matching, nil
+			return CompletionAnswer{Suggestions: matching, TailBytes: tailBytes}, nil
 		}
+	}
+
+	var suggestions []Suggestion
+	if len(res.arguments) == 0 {
 		suggestions = c.matchChildrenForBound(res.node, partial, res.registered, res.bound)
 		suggestions = appendSelectorWords(suggestions, res.registered, partial)
 	}
 	if res.node.ArgumentHints == nil {
-		return suggestions, nil
+		return CompletionAnswer{Suggestions: suggestions}, nil
+	}
+	if !onRequest && res.node.CompleteOnRequest {
+		return CompletionAnswer{Pending: true}, nil
 	}
 	live, err := res.node.ArgumentHints(HintRequest{
 		Instance:  instance,
@@ -728,7 +811,7 @@ func (c *TreeCompleter) completeWords(words []string, instance, partial string) 
 		Partial:   partial,
 	})
 	if err != nil {
-		return nil, err
+		return CompletionAnswer{}, err
 	}
 	matching := make([]Suggestion, 0, len(live))
 	for _, candidate := range live {
@@ -736,7 +819,7 @@ func (c *TreeCompleter) completeWords(words []string, instance, partial string) 
 			matching = append(matching, candidate)
 		}
 	}
-	return appendUnoffered(suggestions, matching), nil
+	return CompletionAnswer{Suggestions: appendUnoffered(suggestions, matching)}, nil
 }
 
 // appendUnoffered adds to suggestions each candidate whose text none of them
@@ -853,6 +936,9 @@ func (c *TreeCompleter) Explain(input string) (string, bool) {
 	if node == nil {
 		return "", false
 	}
+	if node.ArgumentCommandLine && len(res.arguments) > 0 {
+		return "", false
+	}
 	if node.Description == "" {
 		return "", false
 	}
@@ -861,7 +947,12 @@ func (c *TreeCompleter) Explain(input string) (string, bool) {
 
 // GhostText returns the best single completion for inline display.
 func (c *TreeCompleter) GhostText(input string) string {
-	return GhostTextFrom(input, c.Complete(input))
+	ans, err := c.CompleteTypingAnswer(input)
+	// refuse-by-default: guards CommandCompleter.GhostText -- an errored or pending completion produces no inline ghost suffix
+	if err != nil {
+		return ""
+	}
+	return GhostTextFromAnswer(input, ans)
 }
 
 // GhostTextFrom derives the suffix from candidates already queried, so an

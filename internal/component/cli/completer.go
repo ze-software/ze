@@ -22,6 +22,14 @@ import (
 // Completion is a type alias of contract.Completion.
 type Completion = contract.Completion
 
+// CompletionResult carries completion candidates together with pending and tail
+// replacement metadata.
+type CompletionResult = contract.CompletionResult
+
+// CheckedCommandCompleter distinguishes typing-time completion from explicit
+// Tab or '?' requests.
+type CheckedCommandCompleter = contract.CheckedCommandCompleter
+
 // The kinds a Completion carries in its Type field. The editor renders each
 // kind differently, so a suggestion that names the wrong kind is shown wrong.
 const (
