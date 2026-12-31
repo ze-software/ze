@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -495,10 +496,17 @@ func TestFleetHeaderCountsTasks(t *testing.T) {
 
 	tasks, given := request.Snapshot.Tasks.Value()
 	require.True(t, given)
-	request.Snapshot.Tasks = Given(append(tasks, Task{ID: "t3", Kind: "upgrade", State: TaskStatePartlyFailed}))
+	request.Snapshot.Tasks = Given(append(tasks, Task{ID: "t-wait", Kind: "config-push", State: TaskStateWaiting}))
+	waiting := headerTasksView(request)
+	assert.False(t, waiting.Failed, "Waiting push task must never light the error dot")
+	assert.Empty(t, waiting.FailedAt)
+
+	failedEnded := testNow.Add(-2 * time.Minute)
+	request.Snapshot.Tasks = Given(append(tasks, Task{ID: "t3", Kind: "upgrade", State: TaskStatePartlyFailed, Ended: failedEnded}))
 	failed := headerTasksView(request)
 	assert.Equal(t, 1, failed.Running)
 	assert.True(t, failed.Failed)
+	assert.Equal(t, failedEnded.UTC().Format(time.RFC3339Nano), failed.FailedAt)
 	assert.Contains(t, failed.Label, "a task failed")
 }
 

@@ -126,6 +126,7 @@ func goldenSpecComponents(t *testing.T) golden.Spec {
 			one("taskSummary", taskSummary(task)),
 			one("taskEye", taskEye(task)),
 			one("TaskRow", TaskRow(task)),
+			one("taskResultsContent", taskResultsContent(TaskResultsFragmentView{Results: task.Results})),
 			one("TaskList", TaskList(overlays.NoTasks)),
 			one("TaskPanel", TaskPanel(overlays.Tasks)),
 			one("AlarmList", AlarmList(cards.Alarms)),

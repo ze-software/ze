@@ -10,10 +10,11 @@ package fleetui
 // row, the pagination row above and below, and the tasks as a list of task
 // and event rows, not a grid.
 type TasksSectionView struct {
-	Title string
-	Query *QueryRowView
-	Pager *PagerView
-	List  TaskListView
+	Title        string
+	DegradedNote string
+	Query        *QueryRowView
+	Pager        *PagerView
+	List         TaskListView
 }
 
 // ActionFormView is the form an action control of the prototype submits once
@@ -65,6 +66,12 @@ templ tasksSection(v TasksSectionView) {
 	<section class="fleet-section" aria-label={ v.Title }>
 		<header class="fleet-section-head">
 			<h2 class="fleet-section-title">{ v.Title }</h2>
+			if v.DegradedNote != "" {
+				<span class="fleet-task-section-degraded" title={ v.DegradedNote }>
+					@Icon("mark-warning")
+					<span>{ v.DegradedNote }</span>
+				</span>
+			}
 		</header>
 		if v.Query != nil {
 			@QueryRow(*v.Query)

@@ -6,11 +6,13 @@ package fleetui
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -377,4 +379,89 @@ func TestNotificationsFollowTheCursor(t *testing.T) {
 	assert.Contains(t, restartedRec.Body.String(), "/fleet/estate/alarms/")
 	assert.Contains(t, restartedRec.Body.String(), "/fleet/tasks/")
 	_ = time.Second
+}
+
+type degradedTasksSource struct {
+	*activitySource
+	degraded  bool
+	truncated bool
+	reason    string
+	zeroRows  bool
+}
+
+func (s *degradedTasksSource) Tasks(context.Context) (TasksAnswer, error) {
+	tasks := s.tasks
+	if s.zeroRows {
+		tasks = nil
+	}
+	running := 0
+	byState := make(map[TaskState]int)
+	for i := range tasks {
+		if tasks[i].State.Active() {
+			running++
+		}
+		byState[tasks[i].State]++
+	}
+	return TasksAnswer{
+		Tasks:          tasks,
+		Total:          len(tasks),
+		Running:        running,
+		ByState:        byState,
+		Degraded:       s.degraded,
+		DegradedReason: s.reason,
+		Truncated:      s.truncated,
+	}, nil
+}
+
+// TestDegradedListSaysSoAtEveryCount validates AC-17 for tasks: an unreadable
+// task store answers degraded and surfaces "The task list may be incomplete"
+// with a warning mark in the header Tasks button, all four task panel tabs,
+// Estate/Group/Device Tasks tabs, and /fleet/tasks/, even when the count is 0.
+func TestDegradedListSaysSoAtEveryCount(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		zeroRows bool
+	}{
+		{name: "with tasks", zeroRows: false},
+		{name: "with zero tasks", zeroRows: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &degradedTasksSource{
+				activitySource: newActivitySource(),
+				degraded:       true,
+				truncated:      true,
+				reason:         "task record corrupt",
+				zeroRows:       tc.zeroRows,
+			}
+			routes := NewRoutes(partsOf(src), testUser)
+
+			// 1. Header Tasks button carries the degraded warning and phrase.
+			headerRec := getFleet(t, routes, "/fleet/fragment/header/estate/dashboard/")
+			require.Equal(t, http.StatusOK, headerRec.Code)
+			assert.Contains(t, headerRec.Body.String(), tasksDegradedNote)
+			assert.Contains(t, headerRec.Body.String(), "fleet-tasks-degraded")
+
+			// 2. Task panel carries the degraded warning inside EVERY tab count (4 tabs) + list body.
+			panelRec := getFleet(t, routes, "/fleet/fragment/tasks/estate/dashboard/?item=all")
+			require.Equal(t, http.StatusOK, panelRec.Code)
+			assert.Equal(t, 4, strings.Count(panelRec.Body.String(), `class="fleet-task-tab-degraded"`),
+				"every task panel tab must show the degraded warning mark even at zero count")
+			assert.Contains(t, panelRec.Body.String(), tasksDegradedNote)
+			assert.Contains(t, html.UnescapeString(panelRec.Body.String()), tasksTruncatedNote)
+
+			// 3. Estate Tasks tab, Group Tasks tab, Device Tasks tab, and /fleet/tasks/ all carry the warning.
+			for _, path := range []string{
+				"/fleet/fragment/content/estate/tasks/",
+				"/fleet/fragment/content/group/site=lon/tasks/",
+				"/fleet/fragment/content/device/" + edgeLon01 + "/tasks/",
+				"/fleet/fragment/content/tasks/",
+			} {
+				rec := getFleet(t, routes, path)
+				require.Equal(t, http.StatusOK, rec.Code, path)
+				assert.Contains(t, rec.Body.String(), tasksDegradedNote, path)
+				assert.Contains(t, rec.Body.String(), "task record corrupt", path)
+				assert.Contains(t, html.UnescapeString(rec.Body.String()), tasksTruncatedNote, path)
+			}
+		})
+	}
 }

@@ -584,7 +584,22 @@
     }
   }
 
+  function onTaskDetailsToggle(event) {
+    var details = event.target;
+    if (!details || !details.open || !details.matches) return;
+    if (!details.matches('.fleet-task-details[data-fleet-task-results]')) return;
+    if (details.dataset.fleetLoaded === 'true') return;
+
+    var url = details.getAttribute('data-fleet-task-results');
+    var slotNode = details.querySelector('.fleet-task-results-slot');
+    if (!url || !slotNode || !window.htmx) return;
+
+    details.dataset.fleetLoaded = 'true';
+    window.htmx.ajax('GET', url, { target: slotNode, swap: 'innerHTML' });
+  }
+
   document.addEventListener('click', onClick, true);
+  document.addEventListener('toggle', onTaskDetailsToggle, true);
   document.addEventListener('change', onChange);
   document.addEventListener('input', onInput);
   document.addEventListener('keydown', onKeydown);

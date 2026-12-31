@@ -176,8 +176,22 @@ templ headerTasks(view HeaderTasksView) {
 		if view.Running > 0 {
 			<span class="fleet-tasks-count">{ countText(view.Running) }</span>
 		}
+		if view.Degraded {
+			<span class="fleet-tasks-degraded" title={ view.DegradedNote }>
+				@Icon("mark-warning")
+				<span class="fleet-sr-only">{ view.DegradedNote }</span>
+			</span>
+		}
 		if view.Failed {
-			<span class="fleet-tasks-failed"></span>
+			<span
+				class="fleet-tasks-failed"
+				if view.FailedAt != "" {
+					data-fleet-tasks-failed-at={ view.FailedAt }
+				}
+				if view.DotScope != "" {
+					data-fleet-tasks-scope={ view.DotScope }
+				}
+			></span>
 		}
 	</button>
 }

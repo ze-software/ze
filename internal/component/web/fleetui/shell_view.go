@@ -11,6 +11,8 @@
 
 package fleetui
 
+import "time"
+
 // The names of the icons a confirmation and a chart tool draw.
 const (
 	iconCheck = "check"
@@ -109,8 +111,13 @@ type HeaderView struct {
 // HeaderTasksView is the Tasks button of the header: the count of tasks that
 // are not over, and whether a task failed.
 type HeaderTasksView struct {
-	Running int
-	Failed  bool
+	Running  int
+	Failed   bool
+	FailedAt string
+	DotScope string
+	Degraded bool
+	// DegradedNote names the incomplete-list warning shown beside the button.
+	DegradedNote string
 	// Label names the button for assistive technology and in its tooltip,
 	// with the count, or the state of the missing tasks.
 	Label string
@@ -409,6 +416,7 @@ func headerTasksView(request *PageRequest) HeaderTasksView {
 	view := HeaderTasksView{}
 
 	tasks, _ := request.Snapshot.Tasks.Value()
+	var newestFailed time.Time
 	for index := range tasks {
 		state := tasks[index].State
 		if state.Active() {
@@ -416,12 +424,28 @@ func headerTasksView(request *PageRequest) HeaderTasksView {
 		}
 		if taskFailed(state) {
 			view.Failed = true
+			if !tasks[index].Ended.IsZero() && tasks[index].Ended.After(newestFailed) {
+				newestFailed = tasks[index].Ended
+			}
 		}
+	}
+	if view.Failed && !newestFailed.IsZero() {
+		view.FailedAt = newestFailed.UTC().Format(time.RFC3339Nano)
+		view.DotScope = request.Snapshot.Estate.Name + ":" + request.Username
+	}
+
+	tasksList, hasTasksList := request.Snapshot.TasksList.Value()
+	if hasTasksList && tasksList.Degraded {
+		view.Degraded = true
+		view.DegradedNote = tasksDegradedNote
 	}
 
 	label := "Tasks, " + countText(view.Running) + " running"
 	if view.Failed {
 		label += ", a task failed"
+	}
+	if view.Degraded {
+		label += ", " + view.DegradedNote
 	}
 	view.Label = label
 

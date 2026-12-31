@@ -115,26 +115,26 @@ func TestPanelPinControlCarriesBothIcons(t *testing.T) {
 }
 
 // TestTaskKindWordsShowsAnUnknownKindByItsName pins the open vocabulary: a
-// kind the table does not hold is shown as the hub names it.
+// task kind uses hub-supplied KindWords when given and falls back to its raw name.
 func TestTaskKindWordsShowsAnUnknownKindByItsName(t *testing.T) {
-	assert.Equal(t, "Config push", TaskKindWords("config-push"))
-	assert.Equal(t, "firmware-flash", TaskKindWords("firmware-flash"))
+	assert.Equal(t, "Config push", taskKindLabel(&Task{Kind: "config-push", KindWords: "Config push"}))
+	assert.Equal(t, "firmware-flash", taskKindLabel(&Task{Kind: "firmware-flash"}))
 }
 
 // TestTaskRowShowsKindWordsAndTarget pins a task row: its name is the kind
-// in words, and the devices it runs on follow as the target.
+// in words, its target follows, and it carries an on-demand results link.
 func TestTaskRowShowsKindWordsAndTarget(t *testing.T) {
 	request := testRequest(t, pathEstate)
 	task := Task{
-		ID: "t1", Kind: "config-push", Target: "role:edge", State: TaskStateRunning,
+		ID: "t1", Kind: "config-push", KindWords: "Config push", Target: "role:edge", State: TaskStateRunning,
 		Devices: []string{edgeLon01, edgeLon02}, Started: testNow.Add(-time.Minute),
 	}
 
-	row, missing := activityTaskRow(context.Background(), request, &task, "")
-	require.Nil(t, missing, "the part answered the results of the task")
-
+	row := activityTaskRow(request, &task, "")
+	require.Equal(t, FragmentLink(fragmentTaskResults, request.Address, task.ID), row.ResultsURL)
 	assert.Equal(t, "Config push", row.Name)
 	assert.Equal(t, "role:edge", row.Target)
+	assert.Equal(t, len(task.Devices), row.ResultCount)
 	assert.Contains(t, renderMarkup(t, TaskRow(row)), "fleet-task-target")
 }
 

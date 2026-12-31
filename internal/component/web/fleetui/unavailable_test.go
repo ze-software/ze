@@ -791,19 +791,26 @@ func TestLabelActionWithoutKeyRefused(t *testing.T) {
 }
 
 // TestTaskListKeepsItsRowsWithoutResults asks for the Tasks page while the hub
-// answers its tasks but not their results.
+// answers its tasks but fails per-device results on demand.
 //
-// VALIDATES: every task keeps its row, and the list says once why the results
-// are missing.
-// PREVENTS: a task list lost because one question about a task failed, and a
-// row with no result that reads as a task no device answered.
+// VALIDATES: every task keeps its row linking to its on-demand results fragment,
+// and expanding that row says once why the results are missing rather than
+// claiming no device answered.
+// PREVENTS: a task list lost because one question about a task failed, and an
+// expanded row with a failing result read that looks like no result yet.
 func TestTaskListKeepsItsRowsWithoutResults(t *testing.T) {
-	const target = "/fleet/fragment/content/tasks/"
+	const (
+		target        = "/fleet/fragment/content/tasks/"
+		resultsTarget = "/fleet/fragment/task-results/tasks/?item=t1"
+	)
 
 	source := newActivitySource()
 	whole := activityFragment(t, source, target)
 	require.Positive(t, taskRows(whole))
 	require.NotContains(t, whole, failingActivityWords)
+	wholeResults := activityFragment(t, source, resultsTarget)
+	require.Contains(t, wholeResults, edgeLon01)
+	require.NotContains(t, wholeResults, failingActivityWords)
 
 	parts := partsOf(source)
 	parts.ActivityPart = failingTaskResults{ActivityPart: source}
@@ -812,8 +819,15 @@ func TestTaskListKeepsItsRowsWithoutResults(t *testing.T) {
 
 	body := answer.Body.String()
 	assert.Equal(t, taskRows(whole), taskRows(body), "every task keeps its row")
-	assert.Equal(t, 1, strings.Count(body, `class="fleet-list-missing"`), "the list says it once")
-	assert.Contains(t, body, failingActivityWords)
+	assert.Contains(t, body, `data-fleet-task-results="`+resultsTarget+`"`, "row links to on-demand results")
+	assert.NotContains(t, body, failingActivityWords)
+
+	resultsAnswer := getFleet(t, http.HandlerFunc(newFleetHandler(parts).serveFragment), resultsTarget)
+	require.Equal(t, http.StatusOK, resultsAnswer.Code)
+	resultsBody := resultsAnswer.Body.String()
+	assert.Equal(t, 1, strings.Count(resultsBody, `class="fleet-list-missing"`), "the expanded results say why once")
+	assert.Contains(t, resultsBody, failingActivityWords)
+	assert.NotContains(t, resultsBody, "No per-device results yet.")
 }
 
 type emptyEstatePart struct {

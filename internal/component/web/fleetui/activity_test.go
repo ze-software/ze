@@ -40,32 +40,32 @@ func activityTasks() []activityTask {
 
 	return []activityTask{
 		{task: Task{
-			ID: "t1", Kind: "config-push", Actor: "thomas", Target: "site=lon role=edge", State: TaskStateRunning,
-			Devices: []string{edgeLon01, edgeLon02}, Finished: 1, Started: minutes(5),
+			ID: "t1", Kind: "config-push", KindWords: "Config push", Actor: "thomas", Target: "site=lon role=edge", State: TaskStateRunning,
+			CanCancel: true, Devices: []string{edgeLon01, edgeLon02}, Finished: 1, Started: minutes(5),
 		}, results: []TaskResult{done(edgeLon01, TaskStateSucceeded, "configuration applied")}},
 		{task: Task{
-			ID: "t2", Kind: "diagnostic-run", Actor: "hub", Target: coreLon01, State: TaskStateSucceeded,
+			ID: "t2", Kind: "diagnostic-run", KindWords: "Diagnostic run", Actor: "hub", Target: coreLon01, State: TaskStateSucceeded,
 			Devices: []string{coreLon01}, Finished: 1, Started: minutes(60), Ended: minutes(59),
 		}, results: []TaskResult{done(coreLon01, TaskStateSucceeded, "all checks passed")}},
 		{task: Task{
-			ID: "t3", Kind: "config-push", Actor: "thomas", Target: "selection of 2 devices", State: TaskStatePartlyFailed,
-			Devices: []string{coreLon01, rsAms01}, Finished: 2, Failed: 1, Started: minutes(130), Ended: minutes(120),
+			ID: "t3", Kind: "config-push", KindWords: "Config push", Actor: "thomas", Target: "selection of 2 devices", State: TaskStatePartlyFailed,
+			CanRetry: true, Devices: []string{coreLon01, rsAms01}, Finished: 2, Failed: 1, Started: minutes(130), Ended: minutes(120),
 		}, results: []TaskResult{
 			done(coreLon01, TaskStateSucceeded, "configuration applied"),
 			done(rsAms01, TaskStateFailed, "refused: the configuration was edited on the device"),
 		}},
 		{task: Task{
-			ID: "t4", Kind: "software-update", Actor: "thomas", Target: cpe0113, State: TaskStateFailed,
-			Devices: []string{cpe0113}, Finished: 1, Failed: 1, Started: minutes(300), Ended: minutes(290),
+			ID: "t4", Kind: "software-update", KindWords: "Software update", Actor: "thomas", Target: cpe0113, State: TaskStateFailed,
+			CanRetry: true, Devices: []string{cpe0113}, Finished: 1, Failed: 1, Started: minutes(300), Ended: minutes(290),
 		}, results: []TaskResult{{
 			Device: cpe0113, State: TaskStateFailed, Answer: "disk full", Truncated: true, Duration: time.Minute,
 		}}},
 		{task: Task{
-			ID: "t5", Kind: "command-batch", Actor: "thomas", Target: edgeLon02, State: TaskStatePending,
-			Devices: []string{edgeLon02}, Started: minutes(1),
+			ID: "t5", Kind: "command-batch", KindWords: "Command batch", Actor: "thomas", Target: edgeLon02, State: TaskStatePending,
+			CanCancel: true, Devices: []string{edgeLon02}, Started: minutes(1),
 		}},
 		{task: Task{
-			ID: "t6", Kind: "diagnostic-run", Actor: "thomas", Target: coreAms01, State: TaskStateCanceled,
+			ID: "t6", Kind: "diagnostic-run", KindWords: "Diagnostic run", Actor: "thomas", Target: coreAms01, State: TaskStateCanceled,
 			Devices: []string{coreAms01}, Started: minutes(600), Ended: minutes(590),
 		}},
 	}
@@ -77,7 +77,9 @@ func activityTasks() []activityTask {
 // a device's alarm history.
 type activitySource struct {
 	*testSource
-	details []activityTask
+	details    []activityTask
+	denyCancel bool
+	denyRetry  bool
 }
 
 // newActivitySource answers a source over the test estate with the tasks of
@@ -92,6 +94,65 @@ func newActivitySource() *activitySource {
 	}
 
 	return source
+}
+
+func (source *activitySource) CanCancelTask(context.Context) (bool, error) {
+	return !source.denyCancel, nil
+}
+
+func (source *activitySource) CancelTask(_ context.Context, id string) (Task, error) {
+	if source.denyCancel {
+		return Task{}, opererr.Wrap(ErrUnauthorized, "Your profile denies cancel.", "No task was stopped.", "request fleet task id cancel")
+	}
+	for i := range source.details {
+		if source.details[i].task.ID != id {
+			continue
+		}
+		canceled := source.details[i].task
+		canceled.State = TaskStateCanceled
+		canceled.CanCancel = false
+		canceled.Ended = testNow
+		source.details[i].task = canceled
+		source.tasks[i] = canceled
+		return canceled, nil
+	}
+	return Task{}, opererr.Wrap(ErrObjectUnknown, "No task is named "+id+".", "The test estate keeps no such task.", "ask for a task")
+}
+
+func (source *activitySource) CanRetryTask(context.Context) (bool, error) {
+	return !source.denyRetry, nil
+}
+
+func (source *activitySource) RetryTask(_ context.Context, id string) (TaskActionResult, error) {
+	if source.denyRetry {
+		return TaskActionResult{}, opererr.Wrap(ErrUnauthorized, "Your profile denies retry.", "No child task was started.", "request fleet task id retry")
+	}
+	for i := range source.details {
+		if source.details[i].task.ID != id {
+			continue
+		}
+		orig := source.details[i].task
+		var failed []string
+		for _, res := range source.details[i].results {
+			if res.State == TaskStateFailed {
+				failed = append(failed, res.Device)
+			}
+		}
+		child := Task{
+			ID:        id + "-retry",
+			Kind:      orig.Kind,
+			KindWords: orig.KindWords,
+			Actor:     orig.Actor,
+			Target:    strings.Join(failed, ", "),
+			Devices:   failed,
+			RetryOf:   id,
+			State:     TaskStateRunning,
+			CanCancel: true,
+			Started:   testNow,
+		}
+		return TaskActionResult{Task: child}, nil
+	}
+	return TaskActionResult{}, opererr.Wrap(ErrObjectUnknown, "No task is named "+id+".", "The test estate keeps no such task.", "ask for a task")
 }
 
 func (source *activitySource) Task(_ context.Context, id, _ string) (TaskDetail, error) {
@@ -269,24 +330,45 @@ func TestTaskSidePanelShowsEachDeviceResult(t *testing.T) {
 	assert.NotContains(t, body, `value="cancel t3"`, "a task that ended cannot be canceled")
 }
 
-// TestTaskActionsAnswerThePrototypeToast confirms Cancel on a running task
-// and Retry on a partly failed one.
-//
-// VALIDATES: each confirmed action answers the toast saying the prototype
-// changed nothing, naming the task, and linking to it.
-// PREVENTS: an action of the prototype that answers nothing, or that claims
-// it did something.
-func TestTaskActionsAnswerThePrototypeToast(t *testing.T) {
-	for _, item := range []string{"cancel t1", "retry t3"} {
-		verb, id, _ := strings.Cut(item, " ")
-		body := postAction(t, newActivitySource(), "/fleet/action/task/tasks/", url.Values{paramItem: {item}})
+// TestTaskActionsCancelAndRetry confirms Cancel on a running task and Retry
+// on a partly failed one, verifying real CancelTask / RetryTask behavior and
+// confirmation toasts.
+func TestTaskActionsCancelAndRetry(t *testing.T) {
+	cancelBody := postAction(t, newActivitySource(), "/fleet/action/task/tasks/", url.Values{paramItem: {"cancel t1"}})
+	assert.Contains(t, cancelBody, "fleet-toast--info")
+	assert.Contains(t, cancelBody, "Canceled Config push t1.")
+	assert.Contains(t, cancelBody, `href="/fleet/tasks/?id=t1"`)
 
-		assert.Contains(t, body, "fleet-toast--info", item)
-		assert.Contains(t, body, changedNothing, item)
-		assert.Contains(t, body, "The "+verb+" of ", item)
-		assert.Contains(t, body, " "+id+" ", item)
-		assert.Contains(t, body, `href="/fleet/tasks/?id=`+id+`"`, item)
-	}
+	retryBody := postAction(t, newActivitySource(), "/fleet/action/task/tasks/", url.Values{paramItem: {"retry t3"}})
+	assert.Contains(t, retryBody, "fleet-toast--success")
+	assert.Contains(t, retryBody, "Started retry task t3-retry.")
+	assert.Contains(t, retryBody, `href="/fleet/tasks/?id=t3-retry"`)
+}
+
+// TestTaskControlsHiddenWithoutRight verifies that Cancel and Retry controls
+// are rendered only when the viewer holds the permission, and that posting an
+// unauthorized action is still refused by the server.
+func TestTaskControlsHiddenWithoutRight(t *testing.T) {
+	allowed := newActivitySource()
+	runningAllowed := activityFragment(t, allowed, "/fleet/fragment/panel/tasks/?id=t1")
+	assert.Contains(t, runningAllowed, `value="cancel t1"`)
+
+	deniedCancel := newActivitySource()
+	deniedCancel.denyCancel = true
+	runningDenied := activityFragment(t, deniedCancel, "/fleet/fragment/panel/tasks/?id=t1")
+	assert.NotContains(t, runningDenied, `value="cancel t1"`)
+	cancelRefusal := postAction(t, deniedCancel, "/fleet/action/task/tasks/", url.Values{paramItem: {"cancel t1"}})
+	assert.Contains(t, cancelRefusal, "fleet-toast--error")
+
+	failedAllowed := activityFragment(t, allowed, "/fleet/fragment/panel/tasks/?id=t3")
+	assert.Contains(t, failedAllowed, `value="retry t3"`)
+
+	deniedRetry := newActivitySource()
+	deniedRetry.denyRetry = true
+	failedDenied := activityFragment(t, deniedRetry, "/fleet/fragment/panel/tasks/?id=t3")
+	assert.NotContains(t, failedDenied, `value="retry t3"`)
+	retryRefusal := postAction(t, deniedRetry, "/fleet/action/task/tasks/", url.Values{paramItem: {"retry t3"}})
+	assert.Contains(t, retryRefusal, "fleet-toast--error")
 }
 
 // TestTaskActionRefusedByState asks to cancel a task that already ended.
@@ -299,7 +381,6 @@ func TestTaskActionRefusedByState(t *testing.T) {
 
 	assert.Contains(t, body, "fleet-toast--error")
 	assert.Contains(t, body, "The task t2 cannot be canceled, because its state is Succeeded.")
-	assert.NotContains(t, body, changedNothing)
 }
 
 // alarmOrder answers the alarm identifiers in the order the eyes of markup

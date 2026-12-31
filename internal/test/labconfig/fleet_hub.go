@@ -24,8 +24,9 @@ const (
 
 // The router-ids that tell the device's two configurations apart.
 const (
-	fleetDeviceBootRouterID   = "1.1.1.1"
-	fleetDeviceServedRouterID = "2.2.2.2"
+	fleetDeviceBootRouterID          = "1.1.1.1"
+	fleetDeviceServedRouterID        = "2.2.2.2"
+	fleetDeviceServedUpdatedRouterID = "2.2.2.3"
 )
 
 // FleetHubPorts are the loopback ports the fleet hub listens on beside its web
@@ -69,6 +70,10 @@ func FleetHub(ctx context.Context, ports FleetHubPorts, users []webtesting.WBAut
 // ze.managed.server, which replaces the address of every configuration the
 // device applies.
 func FleetDeviceServed() []byte { return fleetDeviceConfig(fleetDeviceServedRouterID) }
+
+// FleetDeviceServedUpdated is a subsequent revision of edge-01's configuration
+// used to trigger a live config-push task on an already running fleet hub.
+func FleetDeviceServedUpdated() []byte { return fleetDeviceConfig(fleetDeviceServedUpdatedRouterID) }
 
 // FleetDeviceBoot is the configuration the device starts on. It differs from
 // the served one, so the device has a configuration to apply and acknowledge.

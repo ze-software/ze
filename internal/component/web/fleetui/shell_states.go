@@ -272,12 +272,14 @@ func parseTaskTab(key string) (taskTab, error) {
 func taskRowView(request *PageRequest, task *Task) TaskRowView {
 	now := request.Snapshot.Now
 	when := "Started " + RelativeTime(now.Sub(task.Started))
-	if task.State.Ended() {
+	if task.State == TaskStateWaiting {
+		when = "Waiting"
+	} else if task.State.Ended() {
 		when = "Ended " + RelativeTime(now.Sub(task.Ended))
 	}
 
 	return TaskRowView{
-		Name:   TaskKindWords(task.Kind),
+		Name:   taskKindLabel(task),
 		Target: task.Target,
 		Actor:  task.Actor,
 		When:   when,
@@ -288,17 +290,25 @@ func taskRowView(request *PageRequest, task *Task) TaskRowView {
 }
 
 // taskPanelTab answers the task panel with one tab open. open says whether
-// the panel is drawn shown. Each row is the task list's row, so it expands
-// to its per-device results and its eye opens the task. While the tasks are
-// missing, the list and the count of each tab hold their state.
-func taskPanelTab(ctx context.Context, request *PageRequest, active taskTab, open bool) TaskPanelView {
+// the panel is drawn shown. Each row loads its per-device results on demand
+// when expanded and its eye opens the task. While the tasks are missing or
+// degraded, the list and every tab count carry that state.
+func taskPanelTab(_ context.Context, request *PageRequest, active taskTab, open bool) TaskPanelView {
 	answer := request.Snapshot.Tasks
 	tasks, _ := answer.Value()
+	tasksList, hasTasksList := request.Snapshot.TasksList.Value()
+	degradedNote, degradedReason, truncatedNote := tasksListNotes(hasTasksList, tasksList)
 	page := estateAddress(request)
 
 	view := TaskPanelView{
-		Tabs:    make([]TaskTabView, 0, len(taskTabs)),
-		List:    TaskListView{Empty: taskTabEmpty[active], Missing: answer.missing()},
+		Tabs: make([]TaskTabView, 0, len(taskTabs)),
+		List: TaskListView{
+			Empty:          taskTabEmpty[active],
+			Missing:        answer.missing(),
+			DegradedNote:   degradedNote,
+			DegradedReason: degradedReason,
+			TruncatedNote:  truncatedNote,
+		},
 		AllHref: Address{Kind: ObjectTasks, View: linkView(request)}.String(),
 		Open:    open,
 	}
@@ -312,10 +322,12 @@ func taskPanelTab(ctx context.Context, request *PageRequest, active taskTab, ope
 		}
 
 		view.Tabs = append(view.Tabs, TaskTabView{
-			Label:  taskTabLabels[tab],
-			Href:   FragmentLink(fragmentTasks, page, taskTabKeys[tab]),
-			Count:  answer.Shown(func([]Task) string { return countText(count) }),
-			Active: tab == active,
+			Label:        taskTabLabels[tab],
+			Href:         FragmentLink(fragmentTasks, page, taskTabKeys[tab]),
+			Count:        answer.Shown(func([]Task) string { return countText(count) }),
+			Active:       tab == active,
+			Degraded:     degradedNote != "",
+			DegradedNote: degradedNote,
 		})
 	}
 
@@ -329,7 +341,7 @@ func taskPanelTab(ctx context.Context, request *PageRequest, active taskTab, ope
 
 		eye := linkView(request)
 		eye.Row = tasks[index].ID
-		view.List.add(activityTaskRow(ctx, request, &tasks[index], Address{Kind: ObjectTasks, View: eye}.String()))
+		view.List.add(activityTaskRow(request, &tasks[index], Address{Kind: ObjectTasks, View: eye}.String()), nil)
 	}
 
 	return view

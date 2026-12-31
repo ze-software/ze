@@ -316,6 +316,8 @@ func (f *fleetHubStart) control(ctx context.Context, action string, _ map[string
 			return errors.New("start-device: managed device is already running")
 		}
 		return f.launchAndAwaitDevice(ctx)
+	case "push-config":
+		return f.importConfig(ctx, f.hubDir, zeTestEnv(nil, fleetConfigDirEnv+f.hubDir), "client-"+labconfig.FleetDeviceName+".conf", labconfig.FleetDeviceServedUpdated())
 	default:
 		return fmt.Errorf("unknown fleet-hub control action %q", action)
 	}

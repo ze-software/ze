@@ -45,6 +45,7 @@
   var KEY_TREE_VIEW = 'ze-fleet-tree-view';
   var KEY_TREE_STATE = 'ze-fleet-tree:';
   var KEY_COLUMNS = 'ze-fleet-columns:';
+  var KEY_TASKS_SEEN = 'ze-fleet-tasks-seen:';
   var TREE_VIEW_DEFAULT = 'site-role';
 
   function read(storage, key) {
@@ -1035,6 +1036,30 @@
 
   // --- After a swap ---------------------------------------------------------
 
+  function syncTasksDot() {
+    var dot = document.querySelector('.fleet-tasks-failed[data-fleet-tasks-failed-at]');
+    if (!dot) return;
+    var scope = dot.getAttribute('data-fleet-tasks-scope') || '';
+    var failedAt = Date.parse(dot.getAttribute('data-fleet-tasks-failed-at') || '');
+    if (!scope || isNaN(failedAt)) return;
+    var seen = parseInt(local(KEY_TASKS_SEEN + scope) || '0', 10);
+    dot.hidden = seen >= failedAt;
+  }
+
+  function recordTasksPanelOpened(control) {
+    if (!control || control.getAttribute('data-fleet-toggle') !== 'fleet-task-panel') return;
+    window.setTimeout(function () {
+      var panel = byId('fleet-task-panel');
+      if (!panel || panel.hidden) return;
+      var dot = document.querySelector('.fleet-tasks-failed[data-fleet-tasks-scope]');
+      var scope = dot ? (dot.getAttribute('data-fleet-tasks-scope') || '') : '';
+      if (!scope) return;
+      var failedAt = Date.parse(dot.getAttribute('data-fleet-tasks-failed-at') || '') || 0;
+      setLocal(KEY_TASKS_SEEN + scope, String(Math.max(Date.now(), failedAt)));
+      syncTasksDot();
+    }, 0);
+  }
+
   // afterSwap runs after htmx swapped anything: a navigation inside the
   // shell, a refreshed region, a branch of the tree.
   function afterSwap(event) {
@@ -1046,6 +1071,7 @@
     applyAllColumns();
     followPanel();
     applyPanel();
+    syncTasksDot();
 
     // The enter key asked for the first result of the answer it started.
     // That answer is this swap of the results, whatever it holds: an answer
@@ -1092,6 +1118,9 @@
     if (target.closest('.fleet-search-link')) closeSearch(true);
     if (target.closest('.fleet-tree-link, .fleet-admin-link') && overlaying()) setCollapsed(true);
     if (!target.closest('.fleet-search')) closeSearch(false);
+
+    var panelToggle = target.closest('[data-fleet-toggle="fleet-task-panel"]');
+    if (panelToggle) recordTasksPanelOpened(panelToggle);
 
     var resetCol = target.closest('[data-fleet-col-reset]');
     if (resetCol) {
@@ -1362,6 +1391,7 @@
     applyTreeState();
     applyAllColumns();
     applyPanel();
+    syncTasksDot();
     scrollToSelected();
     openStream();
 

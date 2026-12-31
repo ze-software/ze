@@ -29,15 +29,28 @@ type TaskResultView struct {
 type TaskRowView struct {
 	// Name is the task's kind in words, and Target the summary of the devices
 	// it runs on, drawn after it in the secondary text colour.
-	Name    string
-	Target  string
-	Actor   string
-	When    string
-	EyeHref string
-	Results []TaskResultView
-	Status  Status
-	Done    int
-	Total   int
+	Name        string
+	Target      string
+	Actor       string
+	When        string
+	Note        string
+	EyeHref     string
+	Results     []TaskResultView
+	ResultsURL  string
+	ResultCount int
+	Status      Status
+	Done        int
+	Total       int
+}
+
+// TaskResultsFragmentView is what expanding a task row loads on demand from
+// fragmentTaskResults.
+type TaskResultsFragmentView struct {
+	Results     []TaskResultView
+	OmittedNote string
+	MoreHref    string
+	Empty       string
+	Missing     *Shown
 }
 
 // progressPercent answers the width of a progress bar. A total that is not
@@ -86,6 +99,8 @@ templ taskSummary(v TaskRowView) {
 	</span>
 	if len(v.Results) > 0 {
 		<span class="fleet-pill" title={ strconv.Itoa(len(v.Results)) + " results" }>{ strconv.Itoa(len(v.Results)) }</span>
+	} else if v.ResultsURL != "" && v.ResultCount > 0 {
+		<span class="fleet-pill" title={ strconv.Itoa(v.ResultCount) + " results" }>{ strconv.Itoa(v.ResultCount) }</span>
 	}
 	if v.Total > 0 {
 		@taskProgress(v)
@@ -94,6 +109,9 @@ templ taskSummary(v TaskRowView) {
 		<span class="fleet-task-actor">{ v.Actor }</span>
 	}
 	<span class="fleet-task-when">{ v.When }</span>
+	if v.Note != "" {
+		<span class="fleet-task-note">{ v.Note }</span>
+	}
 	<span class="fleet-task-result">
 		@StatusWord(v.Status)
 	</span>
@@ -108,9 +126,8 @@ templ taskEye(v TaskRowView) {
 	}
 }
 
-// TaskRow draws one task or event as a list row. A row with results expands,
-// by its chevron, to one line per device: the device, its state, its answer
-// and how long it took.
+// TaskRow draws one task or event as a list row. A row with inline or
+// on-demand results expands, by its chevron, to one line per device.
 templ TaskRow(v TaskRowView) {
 	<li class="fleet-task-row">
 		if len(v.Results) > 0 {
@@ -134,6 +151,18 @@ templ TaskRow(v TaskRowView) {
 					}
 				</ul>
 			</details>
+		} else if v.ResultsURL != "" {
+			<details class="fleet-task-details" data-fleet-task-results={ v.ResultsURL }>
+				<summary class="fleet-task-summary">
+					<span class="fleet-task-chevron">
+						@Icon("chevron-right")
+					</span>
+					@taskSummary(v)
+				</summary>
+				<div class="fleet-task-results-slot">
+					<p class="fleet-task-results-loading">Loading results…</p>
+				</div>
+			</details>
 		} else {
 			<div class="fleet-task-summary fleet-task-summary--plain">
 				<span class="fleet-task-chevron"></span>
@@ -144,18 +173,67 @@ templ TaskRow(v TaskRowView) {
 	</li>
 }
 
+// taskResultsContent draws the per-device result list loaded on demand when a
+// task row is expanded.
+templ taskResultsContent(v TaskResultsFragmentView) {
+	if v.Missing != nil {
+		<p class="fleet-list-missing">
+			@cellText(*v.Missing, shownPlace{long: true})
+		</p>
+	} else if len(v.Results) == 0 {
+		<p class="fleet-task-results-empty">{ v.Empty }</p>
+	} else {
+		<ul class="fleet-task-results">
+			for _, result := range v.Results {
+				<li class="fleet-task-result-row">
+					@NavLink(NavLinkView{Href: result.Href, Class: "fleet-object-link"}) {
+						{ result.Device }
+					}
+					@StatusWord(result.Status)
+					<span class="fleet-mono fleet-task-answer">{ result.Answer }</span>
+					<span class="fleet-task-duration">{ result.Duration }</span>
+				</li>
+			}
+		</ul>
+		if v.OmittedNote != "" {
+			<p class="fleet-task-results-note">{ v.OmittedNote }</p>
+		}
+		if v.MoreHref != "" {
+			<button type="button" class="fleet-button fleet-task-results-more" hx-get={ v.MoreHref } hx-target="closest .fleet-task-results-slot" hx-swap="innerHTML">Load more results</button>
+		}
+	}
+}
+
 // TaskListView is a list of tasks or events. Empty is what the list says when
 // it holds none. Missing is the state of the part the tasks come from, drawn
 // under the rows there are and in place of Empty, and nil when the part answered.
 type TaskListView struct {
-	Rows    []TaskRowView
-	Empty   GoodNewsView
-	Missing *Shown
+	Rows           []TaskRowView
+	Empty          GoodNewsView
+	Missing        *Shown
+	DegradedNote   string
+	DegradedReason string
+	TruncatedNote  string
 }
 
 // TaskList draws tasks or events as a list, not a grid. It is the list of
 // the task panel and of the Tasks tabs.
 templ TaskList(v TaskListView) {
+	if v.DegradedNote != "" {
+		<p class="fleet-list-missing fleet-task-degraded-note" role="status">
+			@Icon("mark-warning")
+			<span>{ v.DegradedNote }</span>
+			if v.DegradedReason != "" {
+				<span>{ ": " + v.DegradedReason }</span>
+			}
+		</p>
+	}
+	if v.TruncatedNote != "" {
+		<p class="fleet-list-missing fleet-task-truncated-note" role="status">
+			@Icon("mark-warning")
+			<span>{ v.TruncatedNote }</span>
+		</p>
+	}
 	if len(v.Rows) > 0 {
 		<ul class="fleet-task-list">
 			for _, row := range v.Rows {
@@ -176,10 +254,12 @@ templ TaskList(v TaskListView) {
 // tasks are in it. Href is the fragment address that answers the panel with
 // this tab open.
 type TaskTabView struct {
-	Label  string
-	Href   string
-	Count  Shown
-	Active bool
+	Label        string
+	Href         string
+	Count        Shown
+	Active       bool
+	Degraded     bool
+	DegradedNote string
 }
 
 // taskPanelID is the id of the task panel, which the header's Tasks button
@@ -242,6 +322,12 @@ templ TaskPanel(v TaskPanelView) {
 						<span class="fleet-pill">
 							@cellText(tab.Count, shownPlace{bare: true})
 						</span>
+						if tab.Degraded {
+							<span class="fleet-task-tab-degraded" title={ tab.DegradedNote }>
+								@Icon("mark-warning")
+								<span class="fleet-sr-only">{ tab.DegradedNote }</span>
+							</span>
+						}
 					</button>
 				} else {
 					<button type="button" role="tab" class={ "fleet-task-tab", templ.KV("fleet-task-tab--active", tab.Active) } aria-selected={ boolText(tab.Active) } hx-get={ tab.Href } hx-target={ "#" + taskPanelElementID(v) } hx-swap="outerHTML">
@@ -249,6 +335,12 @@ templ TaskPanel(v TaskPanelView) {
 						<span class="fleet-pill">
 							@cellText(tab.Count, shownPlace{bare: true})
 						</span>
+						if tab.Degraded {
+							<span class="fleet-task-tab-degraded" title={ tab.DegradedNote }>
+								@Icon("mark-warning")
+								<span class="fleet-sr-only">{ tab.DegradedNote }</span>
+							</span>
+						}
 					</button>
 				}
 			}

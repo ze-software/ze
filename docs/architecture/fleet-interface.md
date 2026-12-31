@@ -925,6 +925,8 @@ status 200, so the region shows it. An `item` longer than a filter may be is ref
 | `side-panel` | The side panel region, whole: open on the row `id` names, its sentence with no row, hidden for a page with no panel | - |
 | `tasks` | The task panel, whole | The tab to show it on; empty for the closed panel |
 | `header` | The Tasks button with its count and its failed dot | - |
+| `notifications` | Notification toast batch and next cursor from the hub event feed | The client's last notification cursor |
+| `task-results` | One task row's per-device results loaded on demand, paginated by cursor | `<task-id>[ <cursor>]` |
 | `search` | The devices, then the pages, matching typed text, at most ten | The text |
 | `dashboard-card` | One card of a dashboard | The card's name |
 | `dashboard-chart` | The JSON of one chart card, answered as `application/json` | The chart's key |
@@ -946,8 +948,8 @@ A fragment answers markup, or JSON when its builder answers `fragmentJSON`.
 
 `GET /fleet/events?scope=<page path>` is a server-sent stream for one open
 page. It carries no data of the estate. Each event is named `stale` and lists
-the regions of the page that are stale, among `tree`, `content`, `tasks` and
-`header`, and the script fetches again the fragment of every element marked
+the regions of the page that are stale, among `tree`, `content`, `tasks`,
+`header`, and `notifications`, and the script fetches again the fragment of every element marked
 with that region (`data-fleet-region`, `data-fleet-name`), unless that
 element holds what the operator is doing in the browser: then its refresh
 waits (Hold, below).
@@ -969,6 +971,7 @@ waits (Hold, below).
 | Bulk done | An action carried out on the rows its form posted answers the header `X-Fleet-Selection-Done: true` (`ToastView.SelectionDone`). The script unticks that form's rows, which releases the refresh they held. A refusal, an action with no row and a filter save answer no header, so the rows stay ticked for the operator to try again |
 | Back-forward | A page the browser restores from its back-forward cache runs no script again, and `pagehide` closed its stream: on `pageshow` the script opens the stream again and fetches every region once, as after any lost stream |
 | Header controls | Over a source whose event part is a `Stepper`, the header carries Step and Hold beside the "Sample data" tag (`headerScript`, ids `fleet-proto-step` and `fleet-proto-hold`), so the owner can move the estate one event at a time from any page while reviewing it. Each is a button of its own form, posting to its route with `hx-swap="none"`: the page swaps nothing, the toast lands out of band, and the event reaches every region through the page's stream. Over any other source the header draws no control, because the routes are not mounted |
+<!-- source: internal/component/web/fleetui/handler_live_notifications.go -- notificationsFragment -->
 <!-- source: internal/component/web/fleetui/handler_events.go -- eventStream.ServeHTTP, eventStream.run, eventScope.stale, eventScope.settle, Stepper, newStepHandler, newHoldHandler -->
 <!-- source: internal/component/web/fleetui/assets/fleet.js -- openStream, closeStream, streamFailed, refreshRegion, refreshElement, holdsState, hold, markHeld, releaseHeld, applyHeld, HELD, STREAM_OPEN, start (pageshow) -->
 <!-- source: internal/component/web/fleetui/shell.templ -- heldBanner -->
@@ -1090,9 +1093,16 @@ interface, and a BGP peer's panel shows its session and prefixes only.
 ### Activity
 
 The Tasks tab of the estate, a group node and a device, and the task list,
-list the tasks with their state, progress and duration; a row expands to its
-per-device results (`activityTaskRow`), which the header's task panel shows
-too. The Alarms tab of the estate and of a group node lists the open alarms,
+list the tasks with their state (including **Waiting**), progress and duration;
+expanding a row loads its per-device results on demand from the `task-results`
+fragment (`activityTaskRow`, `taskResultsFragment`), keeping list reads bounded.
+When the task store is degraded or truncated, the header Tasks button, every
+task-panel tab, and every task table display the incomplete-store warning at
+every count (including zero). Confirming **Cancel** or **Retry** in a task's
+side panel dispatches live `CancelTask` / `RetryTask` mutations when the
+account's rights permit them, and opening the header **Tasks** drawer persists
+the newest seen failure timestamp in browser storage per hub so the error dot
+only reappears on newer failures. The Alarms tab of the estate and of a group node lists the open alarms,
 the most severe first and the oldest first within a severity.
 
 The alarm side panel shows the alarm, its device's alarms of the week, and a
@@ -1104,7 +1114,7 @@ The States page (`/fleet/admin/states/`) belongs to the prototype: it shows
 every toast level through the `toast-demo` fragment, and, over a source whose
 event part is a `Stepper`, the controls that step and hold the sample script. A step
 answers the event's line and a toast naming it.
-<!-- source: internal/component/web/fleetui/handler_tasks.go -- tasksContent, activityTaskRow, taskActionAnswer -->
+<!-- source: internal/component/web/fleetui/handler_tasks.go -- tasksContent, activityTaskRow, taskResultsFragment, taskActionAnswer -->
 <!-- source: internal/component/web/fleetui/handler_alarms.go -- mustRegisterAlarmTab, alarmTab, scopedAlarms, alarmSidePanel -->
 <!-- source: internal/component/web/fleetui/register_activity_pages.go -- registerAlarmTabs -->
 <!-- source: internal/component/web/fleetui/handler_prototype.go -- statesContent, toastDemoFragment -->
@@ -1129,14 +1139,15 @@ device's answer, and `AuditResultStatus` (Recorded, Started, Pending, Running,
 Paused, Succeeded, Failed, Canceled, Partly failed) for an audit entry, whose
 filter term and export carry the result's key. A routing adjacency keeps the
 device's own word, toned by `Adjacency.Up` (`AdjacencyStatus`), as a BGP peer
-is by `Established`. A task's kind is shown in words (`TaskKindWords`), its
+is by `Established`. A task's kind is shown in words (`taskKindLabel`, using the
+hub-supplied `Task.KindWords` label and falling back to the raw kind name), its
 target after it in the secondary colour; a kind the table does not hold is
 shown by its name. A full-width block of facts is a quick info card
 (`QuickInfo`: the history page's figures, a rollout's facts); a narrow card,
 such as a device's System cards or the dashboard's Configuration card, keeps
 its label-left, value-right list.
 <!-- source: internal/component/web/fleetui/component_view.go -- RolloutResultStatus, ConfigVersionResultStatus, AuditResultStatus, AdjacencyStatus -->
-<!-- source: internal/component/web/fleetui/handler_tasks.go -- TaskKindWords -->
+<!-- source: internal/component/web/fleetui/handler_tasks.go -- taskKindLabel -->
 <!-- source: internal/component/web/fleetui/handler_admin.go -- secretStatus, defaultFilterCell -->
 <!-- source: internal/component/web/fleetui/handler_config.go -- configContent, divergenceFragment, manageActionAnswer -->
 <!-- source: internal/component/web/fleetui/handler_rollouts.go -- rolloutsContent, rolloutPreviewFragment -->

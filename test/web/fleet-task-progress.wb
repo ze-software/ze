@@ -1,0 +1,56 @@
+# Test: sample scripted task progresses, fails on one device, loads results on demand, and retries only the failed device
+# VALIDATES: spec-fleet-ui-9 AC-1, AC-2 (WP 12) -- expanding a task row fetches
+#            its per-device results on demand, stepping drives the running
+#            diagnostic task to Partly failed on cpe-fra-03, and confirming
+#            Retry in the side panel starts a child task over cpe-fra-03 only.
+# PREVENTS: eager per-row result loading, prototype-only "changed nothing"
+#           Retry answers, or Retry targeting devices that succeeded.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=present
+option=timeout:value=120s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/tasks/?q=kind%3Adiagnostic-run
+action=click:id=fleet-proto-hold
+expect=attribute:selector=html:name=data-fleet-stream:value=open
+expect=html:id=fleet-content:contains=T-2051
+expect=html:id=fleet-content:not-contains=fleet-state-word">Partly failed
+
+# Expand T-2049 on demand at initial load (AC-1).
+action=click:text=group site=lon, role=core
+expect=html:id=fleet-content:contains=core-lon-01
+
+# Step script through device offline (1), resource alarm (2), cpe-ams-01 (3), cpe-ams-02 (4),
+# device back (5), alarm clear (6), cpe-fra-03 fail (7), cpe-fra-01 (8), task end (9).
+action=click:id=fleet-proto-step
+action=click:id=fleet-proto-step
+action=click:id=fleet-proto-step
+action=click:id=fleet-proto-step
+action=click:id=fleet-proto-step
+action=click:id=fleet-proto-step
+action=click:id=fleet-proto-step
+action=click:id=fleet-proto-step
+action=click:id=fleet-proto-step
+
+# Wait for T-2051 to settle Partly failed in /fleet/tasks/, then expand its results on demand.
+expect=html:id=fleet-content:contains=fleet-state-word">Partly failed
+action=click:text=selection of 4 devices
+expect=html:id=fleet-content:contains=cpe-fra-03
+
+# Open T-2051 in the side panel and retry over its failed device cpe-fra-03 only.
+action=open:path=/fleet/tasks/?q=kind%3Adiagnostic-run&id=T-2051
+expect=html:id=fleet-side-panel:contains=cpe-fra-03
+expect=html:id=fleet-side-panel:contains=Partly failed
+expect=html:id=fleet-side-panel:contains=Retry
+action=click:text=button "Retry"
+expect=html:id=fleet-confirm:contains=cpe-fra-03
+action=click:text=button "Confirm"
+
+expect=html:id=fleet-toasts:contains=Started retry task
+expect=html:id=fleet-content:contains=id=T-2052
+expect=html:id=fleet-content:contains=on cpe-fra-03
+action=open:path=/fleet/tasks/?id=T-2052
+expect=html:id=fleet-side-panel:contains=T-2051
+expect=html:id=fleet-side-panel:contains=cpe-fra-03
+expect=html:id=fleet-side-panel:not-contains=cpe-ams-01

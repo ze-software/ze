@@ -72,9 +72,12 @@ const (
 	taskFormRetry  = "fleet-task-retry"
 )
 
-// changedNothing is the message of every toast that answers an action of the
-// prototype.
-const changedNothing = "The prototype changed nothing."
+const (
+	fragmentTaskResults = "task-results"
+	tasksDegradedNote   = "The task list may be incomplete"
+	tasksTruncatedNote  = "Older tasks were dropped early to stay within the store's limit"
+	waitingTaskNote     = "it takes this version when it connects"
+)
 
 // The filter grammar of the task tables. init() fills it, and nothing
 // removes from it. taskDeviceNames reads one device name of a task the way a
@@ -98,27 +101,16 @@ func registerTaskFields() {
 	taskFilters.MustRegisterField(taskDeviceField())
 }
 
-// taskKindWordTable holds the words of the task kinds the hub registers
-// today. Kind is open (a registered kind, named by the hub), so a kind the
-// table does not hold is shown as the hub names it.
-var taskKindWordTable = map[string]string{
-	"config-push":           "Config push",
-	"command-batch":         "Command batch",
-	"diagnostic-run":        "Diagnostic run",
-	"divergence-resolution": "Divergence resolution",
-	"rollout-batch":         "Rollout batch",
-	"software-update":       "Software update",
-}
-
-// TaskKindWords answers a task kind as words, for every place a task kind is
-// shown: task rows, the side panel, the filter menu and the toasts. A kind
-// the hub registered after this table was written is shown by its own name.
-func TaskKindWords(kind string) string {
-	if words, known := taskKindWordTable[kind]; known {
-		return words
+// taskKindLabel answers the display label of a task's kind using the label
+// supplied by the hub in Task.KindWords, falling back to the raw Kind name.
+func taskKindLabel(task *Task) string {
+	if task != nil && task.KindWords != "" {
+		return task.KindWords
 	}
-
-	return kind
+	if task == nil {
+		return ""
+	}
+	return task.Kind
 }
 
 // taskKind answers the kind of a task.
@@ -242,14 +234,24 @@ func tasksContent(ctx context.Context, request *PageRequest) (templ.Component, e
 	rows := PageRows(kept, page)
 
 	missing := request.Snapshot.Tasks.missing()
-	list := TaskListView{Rows: make([]TaskRowView, 0, len(rows)), Empty: tasksEmpty(view.Filter), Missing: missing}
+	tasksList, hasTasksList := request.Snapshot.TasksList.Value()
+	degradedNote, degradedReason, truncatedNote := tasksListNotes(hasTasksList, tasksList)
+
+	list := TaskListView{
+		Rows:           make([]TaskRowView, 0, len(rows)),
+		Empty:          tasksEmpty(view.Filter),
+		Missing:        missing,
+		DegradedNote:   degradedNote,
+		DegradedReason: degradedReason,
+		TruncatedNote:  truncatedNote,
+	}
 	for index := range rows {
-		list.add(activityTaskRow(ctx, request, &rows[index], activityRowHref(request.Address, rows[index].ID)))
+		list.add(activityTaskRow(request, &rows[index], activityRowHref(request.Address, rows[index].ID)), nil)
 	}
 
 	matches := activityMatches(len(kept), len(tasks), tasksSubject)
-	inUse := taskKindsInUse(tasks)
-	kinds := activityFilterMenu(request, wordKind, activityFieldKind, inUse, taskKindWordsOf(inUse))
+	inUseKinds, inUseWords := taskKindsInUse(tasks)
+	kinds := activityFilterMenu(request, wordKind, activityFieldKind, inUseKinds, inUseWords)
 	kinds.Missing = missing
 	menus := []MenuView{
 		activityFilterMenu(request, columnWordState, fieldState, taskStateKeys[1:], taskStateWords[1:]), kinds,
@@ -261,7 +263,27 @@ func tasksContent(ctx context.Context, request *PageRequest) (templ.Component, e
 	pager := activityPager(request.Address, page, tasksSubject)
 	pager.Missing = missing
 
-	return tasksSection(TasksSectionView{Title: tasksTitle, Query: query, Pager: pager, List: list}), nil
+	return tasksSection(TasksSectionView{
+		Title:        tasksTitle,
+		DegradedNote: degradedNote,
+		Query:        query,
+		Pager:        pager,
+		List:         list,
+	}), nil
+}
+
+func tasksListNotes(has bool, answer TasksAnswer) (degradedNote, degradedReason, truncatedNote string) {
+	if !has {
+		return "", "", ""
+	}
+	if answer.Degraded {
+		degradedNote = tasksDegradedNote
+		degradedReason = answer.DegradedReason
+	}
+	if answer.Truncated {
+		truncatedNote = tasksTruncatedNote
+	}
+	return degradedNote, degradedReason, truncatedNote
 }
 
 // tasksEmpty is what a task table with no row says: no match for a filter,
@@ -274,44 +296,73 @@ func tasksEmpty(filter string) GoodNewsView {
 	return GoodNewsView{First: goodNewsAllQuiet, Second: "No task targeted this object"}
 }
 
-// taskKindsInUse answers the kinds of tasks, each once, in text order.
-func taskKindsInUse(tasks []Task) []string {
-	kinds := make([]string, 0, len(tasks))
+// taskKindsInUse answers the kinds of tasks and their labels, each once, in text order.
+func taskKindsInUse(tasks []Task) ([]string, []string) {
+	labels := make(map[string]string, len(tasks))
 	for index := range tasks {
-		kinds = append(kinds, tasks[index].Kind)
+		kind := tasks[index].Kind
+		if _, seen := labels[kind]; !seen || labels[kind] == kind {
+			labels[kind] = taskKindLabel(&tasks[index])
+		}
 	}
-	slices.Sort(kinds)
-
-	return slices.Compact(kinds)
-}
-
-// taskKindWordsOf answers the words of each kind, in the order of kinds.
-func taskKindWordsOf(kinds []string) []string {
+	kinds := slices.Sorted(maps.Keys(labels))
 	words := make([]string, len(kinds))
 	for index, kind := range kinds {
-		words[index] = TaskKindWords(kind)
+		words[index] = labels[kind]
 	}
-
-	return words
+	return kinds, words
 }
 
-// activityTaskRow answers one task as a task and event row: the row of the
-// header task panel, with the time it took once ended, its eye opening it at
-// eye, and one result per device that answered, which the row expands to. When
-// the results cannot be read, the row has none, and their state is answered
-// beside it for the list to show.
-func activityTaskRow(ctx context.Context, request *PageRequest, task *Task, eye string) (TaskRowView, *Shown) {
-	answer := taskDetail(ctx, request, task.ID)
-	detail, _ := answer.Value()
-
+// activityTaskRow answers one task as a lightweight task row whose per-device
+// results load on demand from fragmentTaskResults when the row expands.
+func activityTaskRow(request *PageRequest, task *Task, eye string) TaskRowView {
 	row := taskRowView(request, task)
 	if task.State.Ended() {
 		row.When += ", after " + activityDuration(task.Ended.Sub(task.Started))
 	}
 	row.EyeHref = eye
-	row.Results = taskResultViews(request, &detail)
+	if len(task.Devices) > 0 || task.Finished > 0 {
+		row.ResultsURL = FragmentLink(fragmentTaskResults, request.Address, task.ID)
+		row.ResultCount = len(task.Devices)
+	}
+	if task.State == TaskStateWaiting {
+		row.Note = waitingTaskNote
+	} else if task.Queued > 0 {
+		row.Note = countText(task.Queued) + " not started"
+	}
 
-	return row, answer.missing()
+	return row
+}
+
+// taskResultsFragment loads per-device results for one task on demand when a
+// row is expanded, paginated by task-id[ cursor].
+func taskResultsFragment(ctx context.Context, request *PageRequest, item string) (templ.Component, error) {
+	id, cursor, _ := strings.Cut(item, " ")
+	if id == "" {
+		if missing := request.Snapshot.TasksList.missing(); missing != nil {
+			return taskResultsContent(TaskResultsFragmentView{Missing: missing}), nil
+		}
+		return taskResultsContent(TaskResultsFragmentView{Empty: "Select a task to view its per-device results."}), nil
+	}
+
+	answer := partFact(ctx, request.Source.ActivityPart, partActivity, func(part ActivityPart, callCtx context.Context) (TaskDetail, error) {
+		return part.Task(callCtx, id, cursor)
+	})
+	if missing := answer.missing(); missing != nil {
+		return taskResultsContent(TaskResultsFragmentView{Missing: missing}), nil
+	}
+	detail, _ := answer.Value()
+	view := TaskResultsFragmentView{
+		Results: taskResultViews(request, &detail),
+		Empty:   "No per-device results yet.",
+	}
+	if detail.OmittedResults > 0 {
+		view.OmittedNote = countText(detail.OmittedResults) + " older device results are no longer listed."
+	}
+	if detail.HasMore && detail.Cursor != "" {
+		view.MoreHref = FragmentLink(fragmentTaskResults, request.Address, id+" "+detail.Cursor)
+	}
+	return taskResultsContent(view), nil
 }
 
 // add puts a row at the end of the list. missing is the state of the results of
@@ -328,22 +379,20 @@ func askTask(id string) func(ActivityPart, context.Context) (TaskDetail, error) 
 	return func(part ActivityPart, ctx context.Context) (TaskDetail, error) { return part.Task(ctx, id, "") }
 }
 
-// taskDetail answers one task with its results, or the state of the activity
-// part.
-func taskDetail(ctx context.Context, request *PageRequest, id string) Fact[TaskDetail] {
-	return partFact(ctx, request.Source.ActivityPart, partActivity, askTask(id))
-}
-
 // taskResultViews answers the result of each device of a task, each linking
 // to the task opened on that device's Tasks tab.
 func taskResultViews(request *PageRequest, detail *TaskDetail) []TaskResultView {
 	results := make([]TaskResultView, 0, len(detail.Results))
 	for index := range detail.Results {
 		result := &detail.Results[index]
+		answer := answerText(result)
+		if result.State == TaskStateWaiting && answer == "" {
+			answer = waitingTaskNote
+		}
 		results = append(results, TaskResultView{
 			Device:   result.Device,
 			Href:     taskOnDevice(request, result.Device, detail.Task.ID),
-			Answer:   answerText(result),
+			Answer:   answer,
 			Duration: activityDuration(result.Duration),
 			Status:   TaskStatus(result.State),
 		})
@@ -386,18 +435,19 @@ func taskSidePanel(ctx context.Context, request *PageRequest) (templ.Component, 
 	}
 	detail, _ := answer.Value()
 
-	return taskSide(taskSideView(request, &detail)), nil
+	return taskSide(taskSideView(ctx, request, &detail)), nil
 }
 
-// taskSideView fills the side panel of one task.
-func taskSideView(request *PageRequest, detail *TaskDetail) TaskSideView {
+// taskSideView fills the side panel of one task, gating Cancel and Retry on
+// both the task's capabilities and the viewer's local rights.
+func taskSideView(ctx context.Context, request *PageRequest, detail *TaskDetail) TaskSideView {
 	task := &detail.Task
 
 	closed := request.Address
 	closed.View.Row = ""
 
 	side := TaskSideView{Panel: PanelView{
-		Title:     TaskKindWords(task.Kind) + " " + task.ID,
+		Title:     taskKindLabel(task) + " " + task.ID,
 		CloseHref: closed.String(),
 		Icon:      ObjectIconView{Icon: iconTasks, Status: TaskStatus(task.State), Marked: true},
 		Cards:     taskCards(request, detail),
@@ -405,7 +455,24 @@ func taskSideView(request *PageRequest, detail *TaskDetail) TaskSideView {
 
 	action := ActionAddress(taskActionName, request.Address)
 
-	if task.State.Active() {
+	canCancel := false
+	canRetry := false
+	if request.Source.ActivityPart != nil {
+		if ok, err := request.Source.ActivityPart.CanCancelTask(ctx); err == nil {
+			canCancel = ok
+		}
+		if ok, err := request.Source.ActivityPart.CanRetryTask(ctx); err == nil {
+			canRetry = ok
+		}
+	}
+
+	allowCancel := task.State.Active() && canCancel
+	if request.Source.ActivityPart != nil && task.Kind != "" && !task.CanCancel && task.State == TaskStateRunning {
+		// Push tasks set CanCancel=false on live hub.
+		allowCancel = false
+	}
+
+	if allowCancel {
 		side.Forms = append(side.Forms, ActionFormView{ID: taskFormCancel, Action: action, Item: taskVerbCancel + taskItemSeparator + task.ID})
 		side.Panel.Actions = append(side.Panel.Actions, ActionView{
 			Label: "Cancel", Icon: glyphClose, Form: taskFormCancel,
@@ -419,14 +486,23 @@ func taskSideView(request *PageRequest, detail *TaskDetail) TaskSideView {
 		})
 	}
 
-	if taskFailed(task.State) {
+	allowRetry := taskFailed(task.State) && canRetry
+	if request.Source.ActivityPart != nil && task.Kind != "" && !task.CanRetry && task.Partial {
+		allowRetry = false
+	}
+
+	if allowRetry {
 		failed := failedDevices(detail)
+		targets := "The failed devices only"
+		if len(failed) > 0 {
+			targets = textbuf.New().Str("The failed devices only: ").Join(failed, ", ").String()
+		}
 		side.Forms = append(side.Forms, ActionFormView{ID: taskFormRetry, Action: action, Item: taskVerbRetry + taskItemSeparator + task.ID})
 		side.Panel.Actions = append(side.Panel.Actions, ActionView{
 			Label: "Retry", Icon: glyphRetry, Form: taskFormRetry,
 			Confirm: &ConfirmView{
 				Action:  "Retry the task " + task.ID,
-				Targets: textbuf.New().Str("The failed devices only: ").Join(failed, ", ").String(),
+				Targets: targets,
 				Detail:  "A new task is started over these devices. The devices that succeeded are not asked again.",
 			},
 		})
@@ -442,7 +518,7 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 
 	rows := []ValueView{
 		{Label: "Identifier", Text: Own(task.ID), Mono: true, Copy: true},
-		{Label: wordKind, Text: Own(TaskKindWords(task.Kind))},
+		{Label: wordKind, Text: Own(taskKindLabel(task))},
 		{Label: columnWordState, Status: TaskStatus(task.State)},
 		{Label: rolloutsWordProgress, Text: Own(ProgressText(task.Finished, len(task.Devices)))},
 		{Label: enumWordFailed, Text: Own(textbuf.StringInt(int64(task.Failed)))},
@@ -450,15 +526,46 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 		{Label: "Targets", Text: Own(task.Target)},
 		{Label: rolloutsWordStarted, Text: Own(activityTime(task.Started))},
 	}
-	if !task.State.Active() {
+	if task.State == TaskStateWaiting {
+		rows = append(rows, ValueView{Label: "Status note", Text: Own(waitingTaskNote)})
+	}
+	if task.Queued > 0 {
+		rows = append(rows, ValueView{Label: "Not started", Text: Own(countText(task.Queued))})
+	}
+	if task.RetryOf != "" {
+		retryRow := ValueView{Label: "Retry of", Text: Own(task.RetryOf + " (no longer kept)"), Mono: true}
+		if tasks, given := request.Snapshot.Tasks.Value(); given {
+			for index := range tasks {
+				if tasks[index].ID == task.RetryOf {
+					retryAddr := Address{Kind: ObjectTasks, View: linkView(request)}
+					retryAddr.View.Row = task.RetryOf
+					retryRow = ValueView{Label: "Retry of", Text: Own(task.RetryOf), Href: retryAddr.String(), Mono: true}
+					break
+				}
+			}
+		}
+		rows = append(rows, retryRow)
+	}
+	if task.State.Ended() {
 		rows = append(rows,
 			ValueView{Label: "Ended", Text: Own(activityTime(task.Ended))},
 			ValueView{Label: "Duration", Text: Own(activityDuration(task.Ended.Sub(task.Started)))})
 	}
-	audit := Address{Kind: ObjectAdmin, Tab: activityTabAudit, View: linkView(request)}
+	auditHref := ""
+	if len(detail.AuditIDs) > 0 {
+		auditView := linkView(request)
+		auditView.Filter = "task:" + task.ID
+		auditHref = Address{Kind: ObjectAdmin, Tab: activityTabAudit, View: auditView}.String()
+	}
 	rows = append(rows, ValueView{
-		Label: "Audit entries", Text: Own(strings.Join(detail.AuditIDs, ", ")), Href: audit.String(), Icon: iconAdmin,
+		Label: "Audit entries", Text: Own(strings.Join(detail.AuditIDs, ", ")), Href: auditHref, Icon: iconAdmin,
 	})
+	if detail.OmittedResults > 0 {
+		rows = append(rows, ValueView{
+			Label: "Older results",
+			Text:  Own(countText(detail.OmittedResults) + " older device results are no longer listed."),
+		})
+	}
 
 	cards := make([]PanelCardView, 0, len(detail.Results)+2)
 	cards = append(cards, PanelCardView{Title: "Task", Rows: rows})
@@ -467,11 +574,15 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 	for index := range detail.Results {
 		result := &detail.Results[index]
 		answered[result.Device] = struct{}{}
+		answer := answerText(result)
+		if result.State == TaskStateWaiting && answer == "" {
+			answer = waitingTaskNote
+		}
 		cards = append(cards, PanelCardView{
 			Title: result.Device,
 			Rows: []ValueView{
 				{Label: auditWordResult, Status: TaskStatus(result.State)},
-				{Label: "Answer", Text: Own(answerText(result)), Mono: true},
+				{Label: "Answer", Text: Own(answer), Mono: true},
 				{Label: "Took", Text: Own(activityDuration(result.Duration))},
 			},
 			Link: &LinkView{Label: "Open the device", Href: deviceAddress(request, result.Device).String()},
@@ -542,27 +653,44 @@ func taskActionToast(ctx context.Context, request *PageRequest, item string) Toa
 		if !task.State.Active() {
 			return refusalToast(taskActionRefused(task, "canceled", "only a pending or a running task can be stopped"), link)
 		}
+		canceled, cancelErr := request.Source.CancelTask(ctx, task.ID)
+		if cancelErr != nil {
+			return refusalToast(cancelErr, link)
+		}
 
 		return ToastView{
 			Level:   ToastInformational,
-			Message: changedNothing,
-			Detail: "The cancel of " + TaskKindWords(task.Kind) + " " + task.ID +
-				" was confirmed, and no task was stopped. Devices that had finished keep their result.",
-			Link: link,
+			Message: "Canceled " + taskKindLabel(&canceled) + " " + canceled.ID + ".",
+			Detail:  "Devices that had already answered keep their result.",
+			Link:    link,
 		}
 	case taskVerbRetry:
 		if !taskFailed(task.State) {
 			return refusalToast(taskActionRefused(task, "retried", "only a failed or a partly failed task can be retried"), link)
 		}
+		retried, retryErr := request.Source.RetryTask(ctx, task.ID)
+		if retryErr != nil {
+			return refusalToast(retryErr, link)
+		}
 
-		failed := failedDevices(&detail)
+		childView := linkView(request)
+		childView.Row = retried.Task.ID
+		childLink := &LinkView{Label: wordOpenTask, Href: Address{Kind: ObjectTasks, View: childView}.String()}
+		detailText := "Started " + taskKindLabel(&retried.Task) + " " + retried.Task.ID +
+			" over " + countText(len(retried.Task.Devices)) + " failed devices."
+		if len(retried.Skipped) > 0 {
+			skippedNames := make([]string, len(retried.Skipped))
+			for i := range retried.Skipped {
+				skippedNames[i] = retried.Skipped[i].Device + " (" + retried.Skipped[i].Reason + ")"
+			}
+			detailText += " Left out: " + strings.Join(skippedNames, "; ") + "."
+		}
 
 		return ToastView{
-			Level:   ToastInformational,
-			Message: changedNothing,
-			Detail: textbuf.New().Str("The retry of ").Str(TaskKindWords(task.Kind)).Byte(' ').Str(task.ID).
-				Str(" over its failed devices (").Join(failed, ", ").Str(") was confirmed, and no task was started.").String(),
-			Link: link,
+			Level:   ToastSuccess,
+			Message: "Started retry task " + retried.Task.ID + ".",
+			Detail:  detailText,
+			Link:    childLink,
 		}
 	}
 

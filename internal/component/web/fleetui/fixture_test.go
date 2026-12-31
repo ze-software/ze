@@ -148,8 +148,8 @@ func testAlarms() []Alarm {
 // edge devices, and one that succeeded on core-lon-01.
 func testTasks() []Task {
 	return []Task{
-		{ID: "t1", Kind: "config-push", State: TaskStateRunning, Devices: []string{edgeLon01, edgeLon02}},
-		{ID: "t2", Kind: "diagnostic", State: TaskStateSucceeded, Devices: []string{coreLon01}},
+		{ID: "t1", Kind: "config-push", KindWords: "Config push", State: TaskStateRunning, CanCancel: true, Devices: []string{edgeLon01, edgeLon02}},
+		{ID: "t2", Kind: "diagnostic", KindWords: "Diagnostic", State: TaskStateSucceeded, Devices: []string{coreLon01}},
 	}
 }
 

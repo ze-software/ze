@@ -7,23 +7,20 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/ze-software/ze/internal/component/web/fleetui"
 )
 
 // TestSampleTaskKindsHaveWords pins every task kind the sample answers, the
-// tasks the script creates included, to words of its own: a kind added to the
-// sample without words in fleetui.TaskKindWords fails here.
+// tasks the script creates included, to words of its own returned in KindWords.
 func TestSampleTaskKindsHaveWords(t *testing.T) {
 	source := newTestEstate(t)
 	ctx := t.Context()
 
-	kinds := map[string]struct{}{}
+	kinds := map[string]string{}
 	collect := func() {
 		tasks, err := source.Tasks(ctx)
 		require.NoError(t, err)
 		for index := range tasks.Tasks {
-			kinds[tasks.Tasks[index].Kind] = struct{}{}
+			kinds[tasks.Tasks[index].Kind] = tasks.Tasks[index].KindWords
 		}
 	}
 
@@ -36,7 +33,8 @@ func TestSampleTaskKindsHaveWords(t *testing.T) {
 	}
 
 	require.NotEmpty(t, kinds)
-	for kind := range kinds {
-		assert.NotEqual(t, kind, fleetui.TaskKindWords(kind), "task kind %q has no words", kind)
+	for kind, words := range kinds {
+		assert.NotEmpty(t, words, "task kind %q has empty KindWords", kind)
+		assert.NotEqual(t, kind, words, "task kind %q has no display words", kind)
 	}
 }

@@ -20,6 +20,7 @@
 package sample
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -75,6 +76,10 @@ type outage struct {
 // scriptTask is one task the script created.
 type scriptTask struct {
 	id      string
+	kind    string
+	target  string
+	devices []string
+	retryOf string
 	started time.Time
 	state   fleetui.TaskState
 	// ended means nothing while state is running.
@@ -109,8 +114,9 @@ type scriptState struct {
 
 	// tasks holds the scripted tasks, the newest last. It is never empty: the
 	// last one is the task the script works on.
-	tasks      []scriptTask
-	taskNumber uint64
+	tasks         []scriptTask
+	taskNumber    uint64
+	canceledTasks map[string]time.Time
 
 	// streamLostCount and streamsBlockAt drive the two stream-loss recovery
 	// steps at the end of scriptSteps for test/web/fleet-stream-lost.wb.
@@ -134,10 +140,12 @@ func (state *scriptState) clone() scriptState {
 	copied := *state
 	copied.outages = slices.Clone(state.outages)
 	copied.alarmsPast = slices.Clone(state.alarmsPast)
+	copied.canceledTasks = maps.Clone(state.canceledTasks)
 
 	copied.tasks = make([]scriptTask, len(state.tasks))
 	for at := range state.tasks {
 		copied.tasks[at] = state.tasks[at]
+		copied.tasks[at].devices = slices.Clone(state.tasks[at].devices)
 		copied.tasks[at].results = slices.Clone(state.tasks[at].results)
 	}
 
@@ -147,11 +155,21 @@ func (state *scriptState) clone() scriptState {
 // createTask adds a running task with the next number, and drops the oldest
 // beyond scriptTasksMax.
 func (state *scriptState) createTask(now time.Time) *scriptTask {
-	state.tasks = append(state.tasks, scriptTask{
+	return state.appendTask(scriptTask{
 		id:      textbuf.New().Str(taskPrefix).Uint(state.taskNumber).Slice(),
+		kind:    kindDiagnostic,
+		target:  "selection of 4 devices",
+		devices: scriptTaskDevices(),
 		started: now,
 		state:   fleetui.TaskStateRunning,
 	})
+}
+
+func (state *scriptState) appendTask(task scriptTask) *scriptTask {
+	if task.id == "" {
+		task.id = textbuf.New().Str(taskPrefix).Uint(state.taskNumber).Slice()
+	}
+	state.tasks = append(state.tasks, task)
 	state.taskNumber++
 
 	if len(state.tasks) > scriptTasksMax {

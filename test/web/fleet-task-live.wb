@@ -1,0 +1,25 @@
+# Test: real hub configuration write appears live in the open task panel and ends Succeeded
+# VALIDATES: spec-fleet-ui-9 WP 12 / Wiring Test -- writing a new configuration
+#            for edge-01 on a running real hub triggers config-push, pushes live
+#            updates through ManagedChangeCollector and EventPart to the open
+#            task panel, and shows Succeeded without reloading.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=fleet-hub
+option=timeout:value=120s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/
+expect=attribute:selector=html:name=data-fleet-stream:value=open
+
+action=click:text=button "Tasks
+expect=element:id=fleet-task-panel
+expect=html:id=fleet-task-panel:contains=Tasks
+
+action=click:text=tab "All
+expect=attribute:selector=.fleet-task-tab[hx-get*="item=all"]:name=aria-selected:value=true
+
+action=push-config
+expect=html:id=fleet-task-panel:contains=Configuration push
+expect=html:id=fleet-task-panel:contains=Succeeded

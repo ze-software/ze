@@ -509,23 +509,45 @@ func auditIDOf(taskID string) string {
 	return auditPrefix + strings.TrimPrefix(taskID, taskPrefix)
 }
 
+// sampleTaskKindWords returns the operator-facing label for a sample task kind.
+var sampleTaskKindLabels = map[string]string{
+	kindConfigPush:     "Configuration push",
+	kindRolloutBatch:   "Rollout batch",
+	kindDiagnostic:     "Diagnostic run",
+	kindCommandBatch:   "Command batch",
+	kindSoftwareUpdate: "Software update",
+}
+
+func sampleTaskKindWords(kind string) string {
+	if words, ok := sampleTaskKindLabels[kind]; ok {
+		return words
+	}
+	return kind
+}
+
 // tableTask answers one task of the table with its per-device results.
 func tableTask(row *taskRow, snap *snapshot) fleetui.TaskDetail {
 	auditID := auditIDOf(row.id)
+	state := row.state
+	ended := snap.ago(row.started - row.lasted)
+	if canceledAt, canceled := snap.script.canceledTasks[row.id]; canceled {
+		state = fleetui.TaskStateCanceled
+		ended = canceledAt
+	}
 	detail := fleetui.TaskDetail{
 		Task: fleetui.Task{
-			ID: row.id, Kind: row.kind, KindWords: fleetui.TaskKindWords(row.kind),
+			ID: row.id, Kind: row.kind, KindWords: sampleTaskKindWords(row.kind),
 			Actor: row.actor, Target: row.target,
-			Devices: slices.Clone(row.devices), State: row.state,
-			CanCancel: row.state.Active(),
-			CanRetry:  row.state == fleetui.TaskStateFailed || row.state == fleetui.TaskStatePartlyFailed,
+			Devices: slices.Clone(row.devices), State: state,
+			CanCancel: state.Active(),
+			CanRetry:  state == fleetui.TaskStateFailed || state == fleetui.TaskStatePartlyFailed,
 			Finished:  row.answered, Started: snap.ago(row.started),
 		},
 		Results:  make([]fleetui.TaskResult, 0, row.answered),
 		AuditIDs: []string{auditID},
 	}
-	if row.state.Ended() {
-		detail.Task.Ended = snap.ago(row.started - row.lasted)
+	if state.Ended() {
+		detail.Task.Ended = ended
 	}
 
 	for at, device := range row.devices[:row.answered] {
@@ -550,13 +572,26 @@ func tableTask(row *taskRow, snap *snapshot) fleetui.TaskDetail {
 // scriptedTask answers one task the script created with its results.
 func scriptedTask(task *scriptTask) fleetui.TaskDetail {
 	auditID := auditIDOf(task.id)
+	kind := task.kind
+	if kind == "" {
+		kind = kindDiagnostic
+	}
+	target := task.target
+	if target == "" {
+		target = "selection of 4 devices"
+	}
+	devices := slices.Clone(task.devices)
+	if len(devices) == 0 {
+		devices = scriptTaskDevices()
+	}
 	detail := fleetui.TaskDetail{
 		Task: fleetui.Task{
-			ID: task.id, Kind: kindDiagnostic, KindWords: fleetui.TaskKindWords(kindDiagnostic),
-			Actor: actorThomas, Target: "selection of 4 devices",
-			Devices: scriptTaskDevices(), State: task.state,
+			ID: task.id, Kind: kind, KindWords: sampleTaskKindWords(kind),
+			Actor: actorThomas, Target: target,
+			Devices: devices, State: task.state,
 			CanCancel: task.state.Active(),
 			CanRetry:  task.state == fleetui.TaskStateFailed || task.state == fleetui.TaskStatePartlyFailed,
+			RetryOf:   task.retryOf,
 			Finished:  len(task.results), Started: task.started, Ended: task.ended,
 		},
 		Results:  slices.Clone(task.results),

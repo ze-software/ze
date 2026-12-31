@@ -25,6 +25,8 @@ package sample
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -387,17 +389,44 @@ func (*estate) CanCancelTask(context.Context) (bool, error) {
 	return true, nil
 }
 
-// CancelTask answers a demonstrative canceled task.
+// CancelTask stops a running scripted or sample task and publishes EventTaskEnded.
 func (source *estate) CancelTask(_ context.Context, id string) (fleetui.Task, error) {
-	detail, err := taskAt(source.snapshot(), id, "")
+	source.mu.Lock()
+	defer source.mu.Unlock()
+
+	now := source.clock()
+	for i := range source.script.tasks {
+		st := &source.script.tasks[i]
+		if st.id != id {
+			continue
+		}
+		if !st.state.Active() {
+			return fleetui.Task{}, opererr.New("Task "+id+" is not active.", "Only an active task can be canceled.", "choose an active task")
+		}
+		st.state = fleetui.TaskStateCanceled
+		st.ended = now
+		detail := scriptedTask(st)
+		source.feed.Publish(fleetui.Event{Kind: fleetui.EventTaskEnded, At: now, Devices: slices.Clone(detail.Task.Devices), Subject: id})
+		return detail.Task, nil
+	}
+
+	snap := &snapshot{script: source.script.clone(), now: now}
+	detail, err := taskAt(snap, id, "")
 	if err != nil {
 		return fleetui.Task{}, err
 	}
-	task := detail.Task
-	task.State = fleetui.TaskStateCanceled
-	task.CanCancel = false
-	task.Ended = source.clock()
-	return task, nil
+	if !detail.Task.State.Active() {
+		return fleetui.Task{}, opererr.New("Task "+id+" is not active.", "Only an active task can be canceled.", "choose an active task")
+	}
+	if source.script.canceledTasks == nil {
+		source.script.canceledTasks = make(map[string]time.Time)
+	}
+	source.script.canceledTasks[id] = now
+	detail.Task.State = fleetui.TaskStateCanceled
+	detail.Task.CanCancel = false
+	detail.Task.Ended = now
+	source.feed.Publish(fleetui.Event{Kind: fleetui.EventTaskEnded, At: now, Devices: slices.Clone(detail.Task.Devices), Subject: id})
+	return detail.Task, nil
 }
 
 // CanRetryTask reports true in the sample build.
@@ -405,22 +434,42 @@ func (*estate) CanRetryTask(context.Context) (bool, error) {
 	return true, nil
 }
 
-// RetryTask answers a demonstrative retry task.
+// RetryTask starts a child task over the failed devices of id and publishes EventTaskCreated.
 func (source *estate) RetryTask(_ context.Context, id string) (fleetui.TaskActionResult, error) {
-	detail, err := taskAt(source.snapshot(), id, "")
+	source.mu.Lock()
+	defer source.mu.Unlock()
+
+	now := source.clock()
+	snap := &snapshot{script: source.script.clone(), now: now}
+	detail, err := taskAt(snap, id, "")
 	if err != nil {
 		return fleetui.TaskActionResult{}, err
 	}
-	task := detail.Task
-	task.ID = detail.Task.ID + "-retry"
-	task.RetryOf = detail.Task.ID
-	task.State = fleetui.TaskStateRunning
-	task.Finished = 0
-	task.Failed = 0
-	task.Started = source.clock()
-	task.CanCancel = true
-	task.CanRetry = false
-	return fleetui.TaskActionResult{Task: task}, nil
+	if detail.Task.State != fleetui.TaskStateFailed && detail.Task.State != fleetui.TaskStatePartlyFailed {
+		return fleetui.TaskActionResult{}, opererr.New("Task "+id+" has not failed.", "Only a failed or partly failed task can be retried.", "choose a failed task")
+	}
+
+	var failed []string
+	for i := range detail.Results {
+		if detail.Results[i].State == fleetui.TaskStateFailed {
+			failed = append(failed, detail.Results[i].Device)
+		}
+	}
+	if len(failed) == 0 {
+		failed = slices.Clone(detail.Task.Devices)
+	}
+	target := strings.Join(failed, ", ")
+	created := source.script.appendTask(scriptTask{
+		kind:    detail.Task.Kind,
+		target:  target,
+		devices: failed,
+		retryOf: id,
+		started: now,
+		state:   fleetui.TaskStateRunning,
+	})
+	child := scriptedTask(created).Task
+	source.feed.Publish(fleetui.Event{Kind: fleetui.EventTaskCreated, At: now, Devices: slices.Clone(failed), Subject: child.ID})
+	return fleetui.TaskActionResult{Task: child}, nil
 }
 
 // DiagnosticTools answers the sample read-only diagnostic tools.
@@ -433,7 +482,7 @@ func (source *estate) RunDiagnostic(_ context.Context, tool string, devices []st
 	return fleetui.Task{
 		ID:        "T-sample-tool",
 		Kind:      kindDiagnostic,
-		KindWords: fleetui.TaskKindWords(kindDiagnostic),
+		KindWords: sampleTaskKindWords(kindDiagnostic),
 		Actor:     actorThomas,
 		Target:    tool,
 		Devices:   append([]string(nil), devices...),

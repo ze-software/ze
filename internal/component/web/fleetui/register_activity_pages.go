@@ -29,6 +29,7 @@ func init() {
 
 	MustRegisterAction(taskActionName, taskActionAnswer)
 	MustRegisterFragment(fragmentNotifications, FragmentMarkup, notificationsFragment)
+	MustRegisterFragment(fragmentTaskResults, FragmentMarkup, taskResultsFragment)
 	MustRegisterFragment(fragmentToastDemo, FragmentMarkup, toastDemoFragment)
 }
 
