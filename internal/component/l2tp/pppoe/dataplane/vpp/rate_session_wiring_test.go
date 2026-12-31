@@ -158,9 +158,9 @@ func (s *wiredSessionStream) RecvMsg() (api.Message, error) {
 		}, nil
 	case *policer.PolicerInputV2:
 		if !req.Apply && s.r.failUnbind {
-			return &policer.PolicerInputV2Reply{Retval: -1}, nil
+			return &policer.PolicerInputReply{Retval: -1}, nil
 		}
-		return &policer.PolicerInputV2Reply{}, nil
+		return &policer.PolicerInputReply{}, nil
 	case *policer.PolicerOutputV2:
 		if !req.Apply && s.r.failUnbind {
 			return &policer.PolicerOutputReply{Retval: -1}, nil

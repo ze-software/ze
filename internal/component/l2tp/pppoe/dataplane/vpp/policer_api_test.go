@@ -269,7 +269,7 @@ func TestVPPPolicerMutationReceipts(t *testing.T) {
 	}{
 		{"input", func(a *binaryAPI) (policerReceipt, error) {
 			return a.bindPolicerInput(context.Background(), 73, 9, false)
-		}, &policer.PolicerInputV2Reply{}, &policer.PolicerInputV2Reply{Retval: -1}, (*policer.PolicerInputV2Reply)(nil)},
+		}, &policer.PolicerInputReply{}, &policer.PolicerInputReply{Retval: -1}, (*policer.PolicerInputReply)(nil)},
 		{"output", func(a *binaryAPI) (policerReceipt, error) {
 			return a.bindPolicerOutput(context.Background(), 73, 9, false)
 		}, &policer.PolicerOutputReply{}, &policer.PolicerOutputReply{Retval: -1}, (*policer.PolicerOutputReply)(nil)},

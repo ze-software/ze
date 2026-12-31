@@ -64,7 +64,8 @@ func registerStartup() {
 // loading a plugin then would restart VPP under the sessions it carries.
 //
 // Messages holds what the rate owner (policer_api.go of the session data plane)
-// sends and receives. VPP answers PolicerOutputV2 with PolicerOutputReply.
+// sends and receives. VPP answers PolicerInputV2 with PolicerInputReply and
+// PolicerOutputV2 with PolicerOutputReply.
 func registerPolicerStartup() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code: pppoeVPPPolicerPluginCode, Title: "VPP policer plugin not loaded for PPPoE",
@@ -80,7 +81,7 @@ func registerPolicerStartup() {
 				(*policer.PolicerAdd)(nil), (*policer.PolicerAddReply)(nil),
 				(*policer.PolicerDel)(nil), (*policer.PolicerDelReply)(nil),
 				(*policer.PolicerDumpV2)(nil), (*policer.PolicerDetails)(nil),
-				(*policer.PolicerInputV2)(nil), (*policer.PolicerInputV2Reply)(nil),
+				(*policer.PolicerInputV2)(nil), (*policer.PolicerInputReply)(nil),
 				(*policer.PolicerOutputV2)(nil), (*policer.PolicerOutputReply)(nil),
 				(*policer.PolicerUpdate)(nil), (*policer.PolicerUpdateReply)(nil),
 			},

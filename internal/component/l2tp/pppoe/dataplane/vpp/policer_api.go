@@ -200,7 +200,9 @@ func (a *binaryAPI) bindPolicerInput(ctx context.Context, index, policerIndex ui
 	if requestWasNotSent(err) {
 		return policerRefused, err
 	}
-	reply, ok := message.(*policer.PolicerInputV2Reply)
+	// The pinned policer_api.c v2 handler replies using the old
+	// VL_API_POLICER_INPUT_REPLY ID, not POLICER_INPUT_V2_REPLY.
+	reply, ok := message.(*policer.PolicerInputReply)
 	if !ok {
 		return policerUnknown, errors.Join(err, fmt.Errorf("pppoe-vpp: input binding reply %T", message))
 	}
