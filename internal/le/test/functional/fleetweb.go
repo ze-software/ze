@@ -192,7 +192,10 @@ func extractFailedWebCases(output string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for line := range strings.SplitSeq(output, "\n") {
-		for token := range strings.FieldsSeq(line) {
+		if !isFailedWebLine(line) {
+			continue
+		}
+		for token := range strings.FieldsSeq(stripANSISequences(line)) {
 			trimmed := strings.Trim(token, `"'(),[]{}:;`)
 			if trimmed == "" {
 				continue
@@ -212,6 +215,52 @@ func extractFailedWebCases(output string) []string {
 		}
 	}
 	return out
+}
+
+func isFailedWebLine(line string) bool {
+	clean := stripANSISequences(line)
+	if strings.Contains(clean, `"status":"fail"`) {
+		return true
+	}
+	for token := range strings.FieldsSeq(clean) {
+		if token == "FAIL" {
+			return true
+		}
+		if token == "TIME" {
+			return true
+		}
+	}
+	return false
+}
+
+func stripANSISequences(s string) string {
+	if !strings.ContainsRune(s, '\x1b') {
+		return s
+	}
+	var tb textbuf.Buffer
+	i := 0
+	for i < len(s) {
+		if s[i] != '\x1b' {
+			tb.Byte(s[i])
+			i++
+			continue
+		}
+		i++
+		if i < len(s) && s[i] == '[' {
+			i++
+			for i < len(s) {
+				c := s[i]
+				i++
+				if c < '@' {
+					continue
+				}
+				if c <= '~' {
+					break
+				}
+			}
+		}
+	}
+	return tb.String()
 }
 
 type fleetWebScopeDecision struct {

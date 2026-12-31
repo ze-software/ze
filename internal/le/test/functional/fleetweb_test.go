@@ -190,3 +190,28 @@ func TestRunFleetWebRealBuildHubGoFailureNamesRerun(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractFailedWebCasesIgnoresPassAndSkipLines(t *testing.T) {
+	output := strings.Join([]string{
+		"-        18/23  SKIP  92  test/web/fleet-saved-filter.wb  -- does not satisfy option",
+		"5.0s     8/23  PASS  82  test/web/fleet-device-console.wb",
+		`VERIFY STEP: {"file":"test/web/fleet-device-console.wb","step":1,"line":8,"kind":"action","assert":"open","status":"pass"}`,
+		"\x1b[31m8.0s     10/23  FAIL  84  test/web/fleet-estate-live.wb\x1b[0m",
+		`VERIFY STEP: {"file":"test/web/fleet-dashboard-history.wb","step":15,"line":29,"kind":"action","assert":"click","status":"fail"}`,
+		"120.0s   5/23  TIME  79  test/web/fleet-dashboard-history.wb",
+	}, "\n")
+
+	got := extractFailedWebCases(output)
+	want := []string{
+		"test/web/fleet-estate-live.wb",
+		"test/web/fleet-dashboard-history.wb",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("extractFailedWebCases = %#v, want %#v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("extractFailedWebCases[%d] = %q, want %q (all=%#v)", i, got[i], want[i], got)
+		}
+	}
+}
