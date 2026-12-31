@@ -269,10 +269,13 @@ filter. `internal/core/drift/register.go` also registers the `dataplane-drift`
 `ze show system drift`). No drift checker mutates dataplane state or report-bus
 warnings.
 
-The `fib-kernel` check compares routes by route table and prefix, in every route
-table. `checked` counts the routes `fib-kernel` holds in all of them. The subject
-of a finding is the prefix alone for a route of the main table, and the prefix
-with its table for any other, such as `10.0.0.0/8 table 1001`.
+The `fib-kernel` check compares routes by route table, prefix, and metric, in
+every route table. It retains every Ze route listed for each prefix and table,
+and reports missing routes, next-hop mismatches, and any extra Ze routes
+(including stale routes left at other metrics) with the metric in `detail`.
+`checked` counts the routes `fib-kernel` holds in all tables. The subject of a
+finding is the prefix alone for a route of the main table, and the prefix with
+its table for any other, such as `10.0.0.0/8 table 1001`.
 <!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift -->
 <!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey.String -->
 

@@ -212,3 +212,161 @@ func TestFIBKernelNextTableDriftClean(t *testing.T) {
 	assert.Equal(t, 0, out.Drifted)
 	assert.Empty(t, out.Findings)
 }
+
+// VALIDATES: checkDrift keeps every route listed for a prefix and table, checks
+// metric alongside next hop, and reports a stale lower-metric Ze route as extra
+// regardless of kernel listing order.
+// PREVENTS: a stale lower-metric route being overwritten in the actual map by a
+// higher-metric desired route and missed by the drift check.
+func TestFIBKernelDriftStaleLowerMetricRoute(t *testing.T) {
+	stale := installedRoute{prefix: "10.0.0.0/24", nextHop: "192.0.2.1", table: mainTableID, metric: 20}
+	wanted := installedRoute{prefix: "10.0.0.0/24", nextHop: "192.0.2.2", table: mainTableID, metric: 200}
+
+	for _, tc := range []struct {
+		name   string
+		routes []installedRoute
+	}{
+		{name: "stale listed first", routes: []installedRoute{stale, wanted}},
+		{name: "wanted listed first", routes: []installedRoute{wanted, stale}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFIBKernel(&driftRouteBackend{routes: tc.routes})
+			key := mainRoute("10.0.0.0/24")
+			change := &incomingChange{
+				TableID:  mainTableID,
+				Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
+				NextHop:  netip.MustParseAddr("192.0.2.2"),
+				Distance: 200,
+			}
+			f.mu.Lock()
+			f.recordInstalledLocked(key, change, false, false)
+			f.mu.Unlock()
+
+			out := f.checkDrift()
+			assert.Equal(t, string(drift.StatusDrifted), out.Status)
+			assert.Equal(t, 1, out.Checked)
+			assert.Equal(t, 1, out.Drifted)
+			require.Len(t, out.Findings, 1)
+			assert.Equal(t, "10.0.0.0/24", out.Findings[0].Subject)
+			assert.Equal(t, string(drift.KindExtra), out.Findings[0].Kind)
+			assert.Equal(t, driftStateAbsent, out.Findings[0].Expected)
+			assert.Equal(t, "192.0.2.1", out.Findings[0].Actual)
+			assert.Equal(t, "metric 20", out.Findings[0].Detail)
+		})
+	}
+}
+
+// VALIDATES: checkDrift reports both missing (at expected metric) and extra
+// (at actual metric) when the kernel holds a Ze route only at the wrong metric.
+// PREVENTS: a route installed at the wrong priority passing the drift check.
+func TestFIBKernelDriftWrongMetricOnly(t *testing.T) {
+	f := newFIBKernel(&driftRouteBackend{
+		routes: []installedRoute{
+			{prefix: "10.0.0.0/24", nextHop: "192.0.2.2", table: mainTableID, metric: 20},
+		},
+	})
+	key := mainRoute("10.0.0.0/24")
+	change := &incomingChange{
+		TableID:  mainTableID,
+		Prefix:   netip.MustParsePrefix("10.0.0.0/24"),
+		NextHop:  netip.MustParseAddr("192.0.2.2"),
+		Distance: 200,
+	}
+	f.mu.Lock()
+	f.recordInstalledLocked(key, change, false, false)
+	f.mu.Unlock()
+
+	out := f.checkDrift()
+	assert.Equal(t, string(drift.StatusDrifted), out.Status)
+	assert.Equal(t, 1, out.Checked)
+	assert.Equal(t, 2, out.Drifted)
+	require.Len(t, out.Findings, 2)
+	assert.Equal(t, string(drift.KindMissing), out.Findings[0].Kind)
+	assert.Equal(t, "10.0.0.0/24", out.Findings[0].Subject)
+	assert.Equal(t, "192.0.2.2", out.Findings[0].Expected)
+	assert.Equal(t, driftStateAbsent, out.Findings[0].Actual)
+	assert.Equal(t, "metric 200", out.Findings[0].Detail)
+	assert.Equal(t, string(drift.KindExtra), out.Findings[1].Kind)
+	assert.Equal(t, "10.0.0.0/24", out.Findings[1].Subject)
+	assert.Equal(t, driftStateAbsent, out.Findings[1].Expected)
+	assert.Equal(t, "192.0.2.2", out.Findings[1].Actual)
+	assert.Equal(t, "metric 20", out.Findings[1].Detail)
+}
+
+// VALIDATES: checkDrift reports every extra Ze route for an unwanted prefix in
+// sorted metric order rather than collapsing them to one finding.
+// PREVENTS: multiple stale Ze routes for a withdrawn prefix being undercounted.
+func TestFIBKernelDriftMultipleExtraMetricsForUnwantedPrefix(t *testing.T) {
+	f := newFIBKernel(&driftRouteBackend{
+		routes: []installedRoute{
+			{prefix: "10.8.0.0/24", nextHop: "192.0.2.2", table: mainTableID, metric: 200},
+			{prefix: "10.8.0.0/24", nextHop: "192.0.2.1", table: mainTableID, metric: 20},
+		},
+	})
+
+	out := f.checkDrift()
+	assert.Equal(t, string(drift.StatusDrifted), out.Status)
+	assert.Equal(t, 0, out.Checked)
+	assert.Equal(t, 2, out.Drifted)
+	require.Len(t, out.Findings, 2)
+	assert.Equal(t, string(drift.KindExtra), out.Findings[0].Kind)
+	assert.Equal(t, "10.8.0.0/24", out.Findings[0].Subject)
+	assert.Equal(t, "192.0.2.1", out.Findings[0].Actual)
+	assert.Equal(t, "metric 20", out.Findings[0].Detail)
+	assert.Equal(t, string(drift.KindExtra), out.Findings[1].Kind)
+	assert.Equal(t, "10.8.0.0/24", out.Findings[1].Subject)
+	assert.Equal(t, "192.0.2.2", out.Findings[1].Actual)
+	assert.Equal(t, "metric 200", out.Findings[1].Detail)
+}
+
+// VALIDATES: checkDrift normalizes omitted IPv6 priority (0) to Linux's default
+// metric 1024 and still detects a stale IPv6 route at another metric.
+// PREVENTS: false missing/extra drift on IPv6 routes installed with metric 0.
+func TestFIBKernelDriftIPv6DefaultMetric(t *testing.T) {
+	key := mainRoute("2001:db8::/32")
+	change := &incomingChange{
+		TableID: mainTableID,
+		Prefix:  netip.MustParsePrefix("2001:db8::/32"),
+		NextHop: netip.MustParseAddr("2001:db8::1"),
+	}
+
+	t.Run("clean at linux default metric 1024", func(t *testing.T) {
+		f := newFIBKernel(&driftRouteBackend{
+			routes: []installedRoute{
+				{prefix: "2001:db8::/32", nextHop: "2001:db8::1", table: mainTableID, metric: 1024},
+			},
+		})
+		f.mu.Lock()
+		f.recordInstalledLocked(key, change, false, false)
+		f.mu.Unlock()
+
+		out := f.checkDrift()
+		assert.Equal(t, string(drift.StatusClean), out.Status)
+		assert.Equal(t, 1, out.Checked)
+		assert.Equal(t, 0, out.Drifted)
+		assert.Empty(t, out.Findings)
+	})
+
+	t.Run("stale metric 20 alongside default metric 1024", func(t *testing.T) {
+		f := newFIBKernel(&driftRouteBackend{
+			routes: []installedRoute{
+				{prefix: "2001:db8::/32", nextHop: "2001:db8::2", table: mainTableID, metric: 20},
+				{prefix: "2001:db8::/32", nextHop: "2001:db8::1", table: mainTableID, metric: 1024},
+			},
+		})
+		f.mu.Lock()
+		f.recordInstalledLocked(key, change, false, false)
+		f.mu.Unlock()
+
+		out := f.checkDrift()
+		assert.Equal(t, string(drift.StatusDrifted), out.Status)
+		assert.Equal(t, 1, out.Checked)
+		assert.Equal(t, 1, out.Drifted)
+		require.Len(t, out.Findings, 1)
+		assert.Equal(t, string(drift.KindExtra), out.Findings[0].Kind)
+		assert.Equal(t, "2001:db8::/32", out.Findings[0].Subject)
+		assert.Equal(t, driftStateAbsent, out.Findings[0].Expected)
+		assert.Equal(t, "2001:db8::2", out.Findings[0].Actual)
+		assert.Equal(t, "metric 20", out.Findings[0].Detail)
+	})
+}
