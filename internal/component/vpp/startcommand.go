@@ -1,4 +1,5 @@
 // Design: docs/research/vpp-deployment-reference.md -- VPP bundle start command (verify, write start record, exec VPP) and unpack helper.
+// Design: docs/architecture/vpp-direct-start.md -- how VPP can start from the bytes in the ze binary, with no unpacking.
 package vpp
 
 import (

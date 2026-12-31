@@ -12,10 +12,20 @@ Thomas Mangin, 2026-12-31 (voice-transcribed).
   confused)"
 - offered a plan for after the release that begins with an experiment: "can you make
   a small test on the side and if it work then port what is learned to ze"
+- asked when it lands, before the first release or after it: "right now"
+- shown a design that mounts the image from the ze file as root on DEB and RPM
+  installs: "This is not the design I want. I want you to try to pass it through
+  directly. And if you can't, you must explain you why you can't."
+- after the direct start worked: "Document how it works, so it's well documented in
+  our knowledge base and you can refer to it when you're looking at the code."
 
 ## What it settles
 
-For a VPP started by systemd, Ze runs VPP from the image inside its own binary, with
+VPP starts directly from the bytes in the ze binary, with no mount and no root. How
+it works and what was measured: `docs/architecture/vpp-direct-start.md`. The mount
+below was tried first, works, and is refused.
+
+Ze runs VPP from the image inside its own binary, with
 no VPP files written to the drive. For that use it replaces the unpacking to disk of
 the decision of 2026-12-24 ("embedded file system into the Z binary so it can be
 extracted", `plan/records/ruling-vpp-control-and-recovery.md`). One file is still

@@ -1,6 +1,7 @@
 //go:build linux && ze_vpp_runtime
 
 // Design: docs/research/vpp-deployment-reference.md -- Linux release VPP bundle payload.
+// Design: docs/architecture/vpp-direct-start.md -- how VPP can start from the bytes in the ze binary, with no unpacking.
 package vpp
 
 import (
