@@ -17,7 +17,6 @@ package vpp
 import (
 	"context"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +27,7 @@ import (
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -80,7 +80,7 @@ func defaultDPDKVPPRunning(tree *config.Tree) (bool, error) {
 		}
 		return false, err
 	}
-	dialer := net.Dialer{Timeout: 200 * time.Millisecond}
+	dialer := &network.RealDialer{Timeout: 200 * time.Millisecond}
 	conn, err := dialer.DialContext(context.Background(), "unix", sockPath)
 	if err != nil {
 		if errors.Is(err, syscall.ECONNREFUSED) {
