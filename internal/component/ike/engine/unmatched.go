@@ -345,9 +345,9 @@ func catchAllUnsupported(dp dataplane.Dataplane) error {
 // unmatchedActionName names a catch-all disposition in an error message.
 func unmatchedActionName(action dataplane.SPAction) string {
 	if action == dataplane.SPActionDiscard {
-		return "discard"
+		return actionDiscard
 	}
-	return "bypass"
+	return actionBypass
 }
 
 // errUnmatchedNoDataplane is the refusal of a catch-all when no dataplane is loaded:

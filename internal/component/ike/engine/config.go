@@ -422,6 +422,8 @@ func validateIPsecConfigTree(tree *config.Tree) error {
 // leaf (certificate-url-allow, SPD policy prefixes, or peer traffic-selector
 // prefixes) carries a shared member, reference, or definition error that the
 // whole-tree reference walk owns.
+const configLeafPrefix = "prefix"
+
 func ipsecDefersToReferenceWalk(ipsecRoot *config.Tree, lookup policygroup.Lookup) bool {
 	var tb textbuf.Buffer
 	for _, entry := range ipsecRoot.GetListOrdered("policy") {
@@ -431,7 +433,7 @@ func ipsecDefersToReferenceWalk(ipsecRoot *config.Tree, lookup policygroup.Looku
 		if entry.Value.IsInactive() {
 			continue
 		}
-		for _, side := range [2]string{"local", "remote"} {
+		for _, side := range [2]string{spdSideLocal, spdSideRemote} {
 			sub := entry.Value.GetContainer(side)
 			if sub == nil {
 				continue
@@ -439,7 +441,7 @@ func ipsecDefersToReferenceWalk(ipsecRoot *config.Tree, lookup policygroup.Looku
 			if sub.IsInactive() {
 				continue
 			}
-			v, ok := sub.Get("prefix")
+			v, ok := sub.Get(configLeafPrefix)
 			if !ok {
 				continue
 			}
@@ -479,7 +481,7 @@ func ipsecDefersToReferenceWalk(ipsecRoot *config.Tree, lookup policygroup.Looku
 			if ts.Value.IsInactive() {
 				continue
 			}
-			for _, side := range [2]string{"local", "remote"} {
+			for _, side := range [2]string{spdSideLocal, spdSideRemote} {
 				sub := ts.Value.GetContainer(side)
 				if sub == nil {
 					continue
@@ -487,7 +489,7 @@ func ipsecDefersToReferenceWalk(ipsecRoot *config.Tree, lookup policygroup.Looku
 				if sub.IsInactive() {
 					continue
 				}
-				v, ok := sub.Get("prefix")
+				v, ok := sub.Get(configLeafPrefix)
 				if !ok {
 					continue
 				}

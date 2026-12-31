@@ -21,7 +21,7 @@ import (
 func init() {
 	kernelcap.MustRegister(kernelcap.Capability{
 		Subsystem:    ipsecName,
-		Component:    "ike",
+		Component:    ikePluginName,
 		Kernel:       "CONFIG_XFRM_USER",
 		ConfigLeaf:   "vpn ipsec",
 		ModuleSource: kernelcap.SourceModules,

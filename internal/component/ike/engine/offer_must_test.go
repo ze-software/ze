@@ -102,6 +102,8 @@ func espTransforms(p ipsec.ESPProposal) (crypto.EncryptionTransform, crypto.Inte
 // exists so the responder ESP selection tests keep the signature they were written
 // against, which leaves every RFC-tagged unit body unchanged. The fixtures name
 // registered algorithms, so a lookup error is a broken fixture and panics.
+//
+//nolint:unparam // preserves matchOfferedESP signature so RFC-tagged test bodies stay unchanged
 func matchOfferedESPProposal(offer *wire.PayloadSA, our ipsec.ESPProposal, dh espDHMatch) (wire.Proposal, bool) {
 	rp, ok, err := matchOfferedESP(offer, our, dh)
 	mustResolve(err)

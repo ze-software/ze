@@ -869,6 +869,11 @@ func sameIPNet(a, b *net.IPNet) bool {
 	return a.String() == b.String()
 }
 
+const (
+	actionBypass  = "bypass"
+	actionDiscard = "discard"
+)
+
 // spdActionName renders a disposition for a log line. It never defaults to a
 // disposition name, because a log that names the wrong one sends the reader to the
 // wrong entry.
@@ -877,9 +882,9 @@ func spdActionName(a dataplane.SPAction) string {
 	case dataplane.SPActionProtect:
 		return "protect"
 	case dataplane.SPActionBypass:
-		return "bypass"
+		return actionBypass
 	case dataplane.SPActionDiscard:
-		return "discard"
+		return actionDiscard
 	case dataplane.SPActionResolve:
 		return "resolve"
 	default:

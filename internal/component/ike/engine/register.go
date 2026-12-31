@@ -384,6 +384,8 @@ func getEventBus() ze.EventBus {
 	return *p
 }
 
+const ikePluginName = "ike"
+
 func init() {
 	d := slogutil.DiscardLogger()
 	loggerPtr.Store(d)
@@ -393,7 +395,7 @@ func init() {
 	ikeprobe.Register(probePeer)
 
 	reg := registry.Registration{
-		Name:        "ike",
+		Name:        ikePluginName,
 		Description: "IKEv2 engine for native IPsec VPN",
 		ConfigRoots: []string{configRootVPN},
 		// The engine reads `pki` for the certificates and keys a peer cites and `policy`
@@ -407,7 +409,7 @@ func init() {
 		Dependencies:         []string{"firewall"},
 		OptionalDependencies: []string{vppPlugin},
 		ConfigNeeds: []registry.ConfigNeed{{
-			Path:      []string{configRootVPN, "ipsec", "backend"},
+			Path:      []string{configRootVPN, ipsecName, "backend"},
 			Value:     backendVPP,
 			Providers: []string{vppPlugin},
 		}},

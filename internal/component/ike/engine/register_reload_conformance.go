@@ -56,17 +56,17 @@ func init() {
 func conformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
 		configRootVPN: map[string]any{
-			"ipsec": map[string]any{
-				"unmatched":            "bypass",
+			ipsecName: map[string]any{
+				"unmatched":            actionBypass,
 				"application-override": "allow",
 				"cookie-threshold":     "10",
 				"policy": map[string]any{
 					"pol-a": map[string]any{
-						"action":    "bypass",
-						"order":     "100",
-						"direction": "out",
-						"local":     map[string]any{"prefix": "192.0.2.0/24"},
-						"remote":    map[string]any{"prefix": "198.51.100.0/24"},
+						"action":      actionBypass,
+						"order":       "100",
+						"direction":   "out",
+						spdSideLocal:  map[string]any{configLeafPrefix: "192.0.2.0/24"},
+						spdSideRemote: map[string]any{configLeafPrefix: "198.51.100.0/24"},
 					},
 				},
 			},
@@ -74,17 +74,17 @@ func conformanceTrees() (treeA, treeB map[string]any) {
 	}
 	treeB = map[string]any{
 		configRootVPN: map[string]any{
-			"ipsec": map[string]any{
-				"unmatched":            "discard",
+			ipsecName: map[string]any{
+				"unmatched":            actionDiscard,
 				"application-override": "allow",
 				"cookie-threshold":     "25",
 				"policy": map[string]any{
 					"pol-b": map[string]any{
-						"action":    "discard",
-						"order":     "200",
-						"direction": "in",
-						"local":     map[string]any{"prefix": "203.0.113.0/24"},
-						"remote":    map[string]any{"prefix": "198.51.100.0/24"},
+						"action":      actionDiscard,
+						"order":       "200",
+						"direction":   "in",
+						spdSideLocal:  map[string]any{configLeafPrefix: "203.0.113.0/24"},
+						spdSideRemote: map[string]any{configLeafPrefix: "198.51.100.0/24"},
 					},
 				},
 			},
@@ -119,13 +119,13 @@ func ikeKeyOf(p dataplane.SPParams) ikeSPKey {
 
 type fakeConformanceIKEDP struct {
 	mu       sync.RWMutex
-	policies map[ikeSPKey]dataplane.SPParams
+	policies map[ikeSPKey]*dataplane.SPParams
 	guard    dataplane.OverrideGuardStatus
 }
 
 func newFakeConformanceIKEDP() *fakeConformanceIKEDP {
 	return &fakeConformanceIKEDP{
-		policies: make(map[ikeSPKey]dataplane.SPParams),
+		policies: make(map[ikeSPKey]*dataplane.SPParams),
 		guard:    dataplane.OverrideGuardDetached,
 	}
 }
@@ -173,8 +173,9 @@ func (*fakeConformanceIKEDP) ListSAs(uint32) ([]dataplane.SAInfo, error) {
 }
 
 func (d *fakeConformanceIKEDP) InstallPolicy(p dataplane.SPParams) error {
+	params := p
 	d.mu.Lock()
-	d.policies[ikeKeyOf(p)] = p
+	d.policies[ikeKeyOf(p)] = &params
 	d.mu.Unlock()
 	return nil
 }
@@ -366,7 +367,7 @@ func (h *ikeConformanceHarness) Apply(ctx context.Context, tree map[string]any) 
 func (h *ikeConformanceHarness) performStartup(ctx context.Context, sections []rpc.ConfigSection) error {
 	if err := h.expectMethod(ctx, rpc.MethodDeclareRegistration, &rpc.DeclareRegistrationOutput{
 		ProtocolVersion: rpc.ProtocolVersion,
-		PluginName:      "ike",
+		PluginName:      ikePluginName,
 	}); err != nil {
 		return err
 	}
