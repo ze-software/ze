@@ -80,6 +80,27 @@ preshared-key "$9$...";`
 	checkSiteWireGuardKeys(t, []string{fields[1], fields[3], fields[5]})
 }
 
+// VALIDATES: an example without a preshared key, which VPP refuses, gets its two
+// keys, and one that shows two preshared keys is still refused.
+// PREVENTS: a WireGuard example for VPP that has to show a setting VPP refuses.
+func TestSiteCredentialInputWireGuardWithoutPresharedKey(t *testing.T) {
+	const keys = `private-key "$9$...";
+public-key "<base64-32-byte-pubkey>";`
+	got, err := siteCredentialInput("ze-wireguard", keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := strings.Split(got, `"`)
+	if len(fields) != 5 {
+		t.Fatal("WireGuard setting names or delimiters changed")
+	}
+	checkSiteWireGuardKeys(t, []string{fields[1], fields[3]})
+	const psk = "\npreshared-key \"$9$...\";"
+	if _, err := siteCredentialInput("ze-wireguard", keys+psk+psk); err == nil {
+		t.Error("an example with two preshared keys was accepted")
+	}
+}
+
 func checkSiteWireGuardKeys(t *testing.T, keys []string) {
 	t.Helper()
 	seen := make(map[string]bool)

@@ -5,9 +5,13 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/registry"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
+	sitewiki "github.com/ze-software/ze/internal/le/site/wiki"
 )
 
 func init() {
+	// This package reads the wiki's index, so sitewiki cannot import it back:
+	// `site wiki check` reaches the example checker through this seam.
+	sitewiki.RegisterExampleChecker(checkWikiExamples)
 	leroot.Register(area, leroot.GroupGenerate, Answer, registry.Meta{
 		Description: "Build, check and render the public website and its presentation artifacts with native Go renderers, without an interpreter.",
 		ShortHelp:   "build, check and render the website",

@@ -92,7 +92,14 @@ It is synced with each update report, and structured for the GitHub wiki rendere
 
 ### Phase 5: Commit
 
-16. **Prepare the wiki commit with the native commit action.** Run
+16. **Check the wiki, then prepare its commit with the native commit action.** Run
+`./le site wiki check working-tree` in the main thread. It passes every configuration
+example of the uncommitted pages through Ze and names each refused one by page and line.
+Correct each one, in the `docs/` page it follows too, and run the check again until no example is
+refused. Exit 2 means nothing was checked: fix what it names, usually Docker. When a correction
+changed a page, repeat step 13. Labels are in `docs/contributing/gh-pages.md`, "Check the wiki's
+configuration examples". A stale index is not a reason to wait: after the commit lands, run
+`./le site wiki update` and report `website/data/wiki.json` with the changed files of step 18. Then run
 `ZE_REPO_ROOT=../wiki ./le commit create` from the main checkout, name the
 changed and new wiki paths with `file` keywords or one `file-list` naming a file
 that holds one path per line, and use this message:

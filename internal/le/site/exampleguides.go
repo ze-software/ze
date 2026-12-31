@@ -144,16 +144,41 @@ func authoredPostNames(website, directory string) ([]string, error) {
 	return names, nil
 }
 
-// Read the Markdown tree before rendering so a renderer dropping a fence
-// cannot also reduce the expected count. Nested lists and quoted examples
-// follow the same Markdown rules as the documentation producer. An indented
-// block has no label to carry, so a configuration in one is always unmarked.
+// guideExampleLabels counts the examples of one source page by label.
 func guideExampleLabels(source []byte, roots map[string]configNode) (map[string]int, []int, error) {
-	_, body, err := parseFrontMatter(source)
+	examples, unmarked, err := markdownExamples(source, roots)
 	if err != nil {
 		return nil, nil, err
 	}
 	labels := make(map[string]int)
+	for _, example := range examples {
+		labels[example.label]++
+	}
+	return labels, unmarked, nil
+}
+
+// markdownExample is one marked fence of a Markdown source.
+type markdownExample struct {
+	label string
+	body  string
+	// line is where the fence opens, counted from 1 in the whole file.
+	line int
+}
+
+// Read the Markdown tree before rendering so a renderer dropping a fence
+// cannot also reduce the expected count. Nested lists and quoted examples
+// follow the same Markdown rules as the documentation producer. An indented
+// block has no label to carry, so a configuration in one is always unmarked.
+// The second answer is the line of the first setting of each unmarked one.
+func markdownExamples(source []byte, roots map[string]configNode) ([]markdownExample, []int, error) {
+	_, body, err := parseFrontMatter(source)
+	if err != nil {
+		return nil, nil, err
+	}
+	lineAt := func(offset int) int {
+		return 1 + bytes.Count(source[:len(source)-len(body)+offset], []byte{'\n'})
+	}
+	var examples []markdownExample
 	var unmarked []int
 	document := markdownEngine().Parser().Parse(text.NewReader(body))
 	err = ast.Walk(document, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -164,19 +189,23 @@ func guideExampleLabels(source []byte, roots map[string]configNode) (map[string]
 		if fence, ok := node.(*ast.FencedCodeBlock); ok {
 			label := string(fence.Language(body))
 			if siteExampleLabel(label) {
-				labels[label]++
+				examples = append(examples, markdownExample{
+					label: label,
+					body:  strings.TrimSpace(string(fence.Lines().Value(body))),
+					// A fence with a label always has an info string.
+					line: lineAt(fence.Info.Segment.Start),
+				})
 			}
 			candidate = label == "" || label == "text"
 		}
 		if candidate {
 			if offset, found := unmarkedConfiguration(node.Lines(), body, roots); found {
-				start := len(source) - len(body) + offset
-				unmarked = append(unmarked, 1+bytes.Count(source[:start], []byte{'\n'}))
+				unmarked = append(unmarked, lineAt(offset))
 			}
 		}
 		return ast.WalkContinue, nil
 	})
-	return labels, unmarked, err
+	return examples, unmarked, err
 }
 
 // Only the first setting identifies a configuration. Shell transcripts,

@@ -32,7 +32,7 @@ func siteBusScriptExample(body string) (string, error) {
 
 // Offline validation starts external commands through a shell. Inspect every
 // input, including ordinary ze fences, before sending the batch to Docker.
-// The two migration examples use Ze's own declaration mode, which exits
+// The ExaBGP migration examples use Ze's own declaration mode, which exits
 // before the bridge starts the script.
 func checkSiteBusPrograms(kind, input string) error {
 	first, err := config.FirstPass(input, "-", nil)
@@ -61,13 +61,19 @@ func checkSiteBusPrograms(kind, input string) error {
 		}
 		return nil
 	}
-	for _, endpoint := range first.External {
-		switch endpoint.Run {
+	for i := range first.External {
+		run := first.External[i].Run
+		switch run {
 		case "ze exabgp plugin --family ipv4/unicast --encoder json /path/to/my-plugin.py",
-			"ze exabgp plugin --family ipv4/unicast --encoder json python3 /opt/scripts/inject.py":
+			"ze exabgp plugin --family ipv4/unicast --encoder json python3 /opt/scripts/inject.py",
+			// The wiki's migration pages show these four.
+			"ze exabgp plugin --family ipv4/unicast --encoder json --form receive-parsed /opt/scripts/inject.py",
+			"ze exabgp plugin --family ipv4/unicast --encoder json /opt/scripts/my-plugin.py",
+			"ze exabgp plugin --family ipv4/unicast ./run/public.py",
+			"ze exabgp plugin --family ipv4/unicast ./run/private.py":
 			continue
 		default:
-			return fmt.Errorf("external command %q needs a ze-bus-external example with a known declaration", endpoint.Run)
+			return fmt.Errorf("external command %q needs a ze-bus-external example with a known declaration", run)
 		}
 	}
 	return nil

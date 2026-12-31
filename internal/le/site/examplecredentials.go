@@ -40,7 +40,12 @@ func siteCredentialInput(kind, body string) (string, error) {
 		}
 		return strings.Replace(body, placeholder, hex.EncodeToString(key[:]), 1), nil
 	case "ze-wireguard":
-		return siteWireGuardInput(body, `private-key "$9$..."`, `preshared-key "$9$..."`, "<base64-32-byte-pubkey>")
+		markers := []string{`private-key "$9$..."`, "<base64-32-byte-pubkey>"}
+		// A preshared key is optional, and VPP refuses one.
+		if psk := `preshared-key "$9$..."`; strings.Contains(body, psk) {
+			markers = append(markers, psk)
+		}
+		return siteWireGuardInput(body, markers...)
 	case "ze-home":
 		return siteHomeInput(body)
 	case "ze-second-round", stapleExampleKind:

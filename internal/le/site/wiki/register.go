@@ -14,8 +14,8 @@ import (
 
 func init() {
 	leroot.Register(area, leroot.GroupGenerate, Answer, registry.Meta{
-		Description: "The wiki page index the website references: derive it into website/data/wiki.json from a wiki checkout, or check what has gone stale in it.",
-		ShortHelp:   "derive or check the wiki page index",
+		Description: "The wiki page index the website references: derive it into website/data/wiki.json from a wiki checkout, or check what has gone stale in it and that Ze accepts the wiki's configuration examples.",
+		ShortHelp:   "derive the wiki page index, or check the wiki",
 		Mode:        "offline",
 		// SectionTest is where ze files a tool rather than a product command,
 		// which is where internal/le/site/facts registers for the same reason.

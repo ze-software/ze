@@ -64,6 +64,8 @@ var heavyCensus = []censusArea{
 	{area: "feature", heavy: []string{"run"}},
 	// check validates the marked Ze examples with Linux Ze in Docker.
 	{area: "site", heavy: []string{"build", "check", "config-tree", "record", "talk"}},
+	// check validates the marked examples of the wiki the same way.
+	{area: "site wiki", heavy: []string{"check"}},
 	{area: "site terminal-demo", heavy: []string{"build", "render", "pty"}},
 	{area: "setup", heavy: []string{"install", "tools", "proto", "claude-server", "web", "appliance-modules"}},
 	{area: "setup docker host", heavy: []string{"build", "start", "stop"}},

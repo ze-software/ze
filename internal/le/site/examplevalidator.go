@@ -15,8 +15,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	buildcompile "github.com/ze-software/ze/internal/le/build/compile"
 	"github.com/ze-software/ze/internal/le/interoplab"
+)
+
+// The validator runs the docker command with this process's environment and
+// streams the binary and the examples to the container, with no mount. Any
+// daemon DOCKER_HOST names can therefore judge them, on this machine or not.
+const (
+	exampleDaemonFix = "start Docker. If it runs behind another socket or on another machine, set DOCKER_HOST to that daemon, " +
+		"such as DOCKER_HOST=unix:///path/to/docker.sock or DOCKER_HOST=ssh://user@host (`docker context ls` lists the endpoints), and run the check again"
+	exampleImageFix = "if Docker says it has no such image, run `docker pull " + interoplab.StaticBinaryImage +
+		"` with the same DOCKER_HOST as the check, then run the check again; otherwise correct what Docker reports first"
 )
 
 // validateSiteExamples returns one diagnostic for each input, empty on success.
@@ -24,14 +35,15 @@ import (
 // example content away from the host filesystem and network.
 func validateSiteExamples(ctx context.Context, repository string, samples, rootSamples []string) (_ []string, err error) {
 	if len(samples)+len(rootSamples) == 0 {
-		return nil, errors.New("no website configuration examples to validate")
+		return nil, errors.New("no configuration examples to validate")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	docker := interoplab.NewBuildToolDocker()
 	arch, err := docker.ServerArchitecture(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("website configuration validation requires Docker: %w", err)
+		return nil, opererr.Wrap(err, "no Docker daemon answered, so no configuration example was checked",
+			"Ze validates the examples inside a Linux container", exampleDaemonFix)
 	}
 	dir, err := os.MkdirTemp("", "ze-site-examples-*")
 	if err != nil {
@@ -40,7 +52,7 @@ func validateSiteExamples(ctx context.Context, repository string, samples, rootS
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	binary := filepath.Join(dir, "ze")
 	if err := buildcompile.BuildDaemon(ctx, repository, arch, binary, "site-check", "", ""); err != nil {
-		return nil, fmt.Errorf("build Linux Ze for website configuration validation: %w", err)
+		return nil, fmt.Errorf("build Linux Ze to validate the configuration examples: %w", err)
 	}
 
 	ordinary, err := runSiteExampleBatch(ctx, docker, binary, arch, samples, false)
@@ -65,7 +77,8 @@ func runSiteExampleBatch(ctx context.Context, docker *interoplab.Docker, binary,
 	go streamExampleArchive(writer, binary, samples, done)
 	result, runErr := docker.RunOneShot(ctx, exampleContainer(reader, arch, len(samples), asRoot))
 	if err := errors.Join(runErr, reader.Close(), <-done); err != nil {
-		return nil, fmt.Errorf("validate website configurations (if the local image is missing, run docker pull %s): %w", interoplab.StaticBinaryImage, err)
+		return nil, opererr.Wrap(err, "the validation container did not finish, so the configuration examples were not checked",
+			"an example that no Ze judged can be one that Ze refuses", exampleImageFix)
 	}
 	return readExampleResults(result.Stdout, len(samples))
 }

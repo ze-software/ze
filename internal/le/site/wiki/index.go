@@ -16,6 +16,7 @@
 // never-tracked CLAUDE.md reached website/data/wiki.json on 2026-09-19.
 //
 // Related: internal/le/site/llmsfull.go -- the reader of the committed index.
+// Related: examples.go -- the configuration examples of the same pages.
 // Related: follows.go -- which pages of this repository each wiki page follows.
 package sitewiki
 
@@ -233,12 +234,17 @@ func readSidebar(head headTree) ([]Group, map[string]bool, error) {
 func readPages(head headTree) map[string]bool {
 	present := make(map[string]bool, len(head.blobs))
 	for name := range head.blobs {
-		if filepath.Ext(name) != markdownExtension || strings.HasPrefix(name, "_") {
+		if !isPage(name) {
 			continue
 		}
 		present[strings.TrimSuffix(name, markdownExtension)] = true
 	}
 	return present
+}
+
+// isPage reports whether a top-level file of the wiki is a reader-facing page.
+func isPage(name string) bool {
+	return filepath.Ext(name) == markdownExtension && !strings.HasPrefix(name, "_")
 }
 
 // headTree is the top level of a wiki checkout's committed HEAD: each file's

@@ -1,4 +1,5 @@
 // Design: docs/contributing/gh-pages.md -- configuration examples before publication
+// Detail: examplebatch.go -- the batch both the website's and the wiki's examples pass through.
 // Related: actions.go -- checkSiteArtifact checks the same rendered bytes before recording a receipt.
 
 package site
@@ -18,14 +19,8 @@ import (
 
 	xhtml "golang.org/x/net/html"
 
-	"github.com/ze-software/ze/internal/component/cli/client"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
-
-const siteContainerRootKind = "ze-container-root"
-
-// Diagnostics follow the ordinary batch first, then the container examples.
-type exampleValidator func(ctx context.Context, repository string, samples, rootSamples []string) ([]string, error)
 
 // Read what a visitor can copy. Only a marked code fence supplies input;
 // prose, CLI output, foreign router configurations and shell commands do not.
@@ -35,12 +30,9 @@ func checkSiteExamples(ctx context.Context, paths Paths, required map[string]int
 		return 0, nil, err
 	}
 	defer root.Close() //nolint:errcheck // read-only artifact
-	var inputs, locations []string
-	var rootInputs, rootLocations []string
-	var bad []artifactRefusal
+	batch := exampleBatch{refuse: exampleRefusal}
 	counts := make(map[string]int)
 	labels := make(map[string]map[string]int)
-	clientCount := 0
 	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -93,40 +85,7 @@ func checkSiteExamples(ctx context.Context, paths Paths, required map[string]int
 			labels[name][kind]++
 			var loc textbuf.Buffer
 			where := loc.Str(name).Str(", Ze example ").Int(int64(counts[name])).Str(" (").Str(kind).Str(")").String()
-			if strings.TrimSpace(body) == "" {
-				bad = append(bad, exampleRefusal(where, "The configuration is empty."))
-				return
-			}
-			var input string
-			var prepareErr error
-			switch kind {
-			case "ze-ai-client":
-				// This is a laptop ai.conf, outside the daemon's schema.
-				clientCount++
-				if err := client.ValidateAIConfig(body); err != nil {
-					bad = append(bad, exampleRefusal(where, err.Error()))
-				}
-				return
-			case "ze-ospf-ipsec", "ze-home", "ze-wireguard", "ze-second-round", stapleExampleKind:
-				input, prepareErr = siteCredentialInput(kind, body)
-			default:
-				input, prepareErr = siteExampleInput(kind, body)
-			}
-			if prepareErr != nil {
-				bad = append(bad, exampleRefusal(where, prepareErr.Error()))
-				return
-			}
-			if err := checkSiteBusPrograms(kind, input); err != nil {
-				bad = append(bad, exampleRefusal(where, err.Error()))
-				return
-			}
-			if kind == siteContainerRootKind {
-				rootInputs = append(rootInputs, input)
-				rootLocations = append(rootLocations, where)
-				return
-			}
-			inputs = append(inputs, input)
-			locations = append(locations, where)
+			batch.add(where, kind, body)
 		})
 	})
 	if err != nil {
@@ -145,28 +104,9 @@ func checkSiteExamples(ctx context.Context, paths Paths, required map[string]int
 	}
 	slices.Sort(missing)
 	for _, message := range missing {
-		bad = append(bad, artifactRefusal{Problem: message, Why: "The site cannot verify every configuration example.", Fix: "Check the source fences and rebuild with ./le site build."})
+		batch.bad = append(batch.bad, artifactRefusal{Problem: message, Why: "The site cannot verify every configuration example.", Fix: "Check the source fences and rebuild with ./le site build."})
 	}
-	locations = append(locations, rootLocations...)
-	if len(bad) > 0 {
-		return clientCount, bad, nil
-	}
-	if len(locations) == 0 {
-		return clientCount, bad, nil
-	}
-	diagnostics, err := validate(ctx, paths.Repository, inputs, rootInputs)
-	if err != nil {
-		return 0, nil, fmt.Errorf("cannot validate website configuration examples: %w", err)
-	}
-	if len(diagnostics) != len(locations) {
-		return 0, nil, fmt.Errorf("the Ze validator answered for %d of %d website examples", len(diagnostics), len(locations))
-	}
-	for i, problem := range diagnostics {
-		if problem != "" {
-			bad = append(bad, exampleRefusal(locations[i], problem))
-		}
-	}
-	return clientCount + len(locations), bad, nil
+	return batch.validate(ctx, paths.Repository, validate)
 }
 
 // readArtifactPage reads a published page or mirror without following aliases.

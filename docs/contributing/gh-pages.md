@@ -465,6 +465,14 @@ cache the runner image once with `docker pull alpine:3.24.3`. The validator
 runs without networking or host mounts. A missing image, failed build, timeout
 or incomplete batch stops publication.
 
+The check runs the `docker` command with your environment, so it asks the daemon
+that `DOCKER_HOST` or the current Docker context names. When Docker listens on
+another socket, name it: `DOCKER_HOST=unix:///path/to/docker.sock ./le site check`.
+Pull the image with the same `DOCKER_HOST`. A daemon on another machine works
+too, such as `DOCKER_HOST=ssh://user@host`: the check compiles Ze here for that
+daemon's architecture and streams it with the examples.
+<!-- source: internal/le/interoplab/docker.go -- NewBuildToolDocker -->
+
 Ze validates firewall settings against the kernel that runs Docker. For
 example, the firewall guide uses the nftables FIB and socket expressions.
 If the host kernel lacks those features, run the check with the project's
@@ -530,7 +538,8 @@ For `ze-bus-external`, the container supplies a small program at each
 documented example path. It only declares the messages the plugin can
 send or receive, and the YANG module of a plugin that owns a configuration
 section. Ze checks the published settings against that declaration.
-The two ExaBGP migration examples use Ze's own declaration mode. The
+The ExaBGP migration examples, in `docs/` and in the wiki, use Ze's own
+declaration mode. Their exact commands are listed in `checkSiteBusPrograms`. The
 checker refuses unknown external commands. It never runs the reader's
 plugin implementation.
 <!-- source: internal/le/site/examplebus.go -- checkSiteBusPrograms, siteBusPrograms, writeSiteBusProgram -->
@@ -543,6 +552,41 @@ configuration acceptance. A working session, tunnel or plugin still needs
 its own runtime demonstration.
 <!-- source: internal/le/site/examples.go -- checkSiteExamples, requiredSiteExamples -->
 <!-- source: internal/le/site/examplevalidator.go -- validateSiteExamples, exampleContainer -->
+
+### Check the wiki's configuration examples
+
+`./le site wiki check` judges the wiki's examples with the same labels,
+contexts and container, beside its check of the wiki page index. It reads the
+Markdown, because GitHub renders the wiki. Every top-level page counts except
+those whose name starts with an underscore.
+
+| Command | Pages it reads |
+|---|---|
+| `./le site wiki check` | the commit at the wiki checkout's `HEAD` |
+| `./le site wiki check working-tree` | the wiki's working directory: edited pages and new pages that git does not ignore |
+
+Run the `working-tree` form before you commit wiki pages. The plain form gives
+every machine at one wiki commit the same pages, whatever is unfinished there.
+Both forms compare the index with `HEAD`. `wiki <directory>` names a checkout
+that is not at `../wiki`.
+
+The check refuses a marked example Ze does not accept, and an unlabelled or
+`text` fence or an indented block that looks like a Ze configuration. Each
+refusal names the page and the line. It finds the configuration roots by
+compiling Ze from this checkout, so it needs no built website.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | the index is current and Ze accepts every example |
+| 1 | the index is stale, or an example is refused |
+| 2 | the check could not run: no wiki checkout, no Docker daemon or no runner image |
+
+Give a wiki example the label its `docs/` counterpart carries. Label a YANG
+module `yang` and a syntax pattern `template`: neither is a configuration.
+<!-- source: internal/le/site/wiki/actions.go -- runCheck, checkWiki -->
+<!-- source: internal/le/site/wiki/examples.go -- checkExamples, committedPages, workingPages, RegisterExampleChecker -->
+<!-- source: internal/le/site/examplewiki.go -- checkWikiExamples, judgeWikiExamples -->
+<!-- source: internal/le/site/examplebatch.go -- exampleBatch -->
 
 ### Record and confirm reviewed publication bytes
 

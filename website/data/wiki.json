@@ -145,6 +145,11 @@
           "summary": "Ze manages Linux network interfaces through the iface component, backed by pure netlink."
         },
         {
+          "title": "Network Instances (VRF and L3VPN)",
+          "slug": "network-instances",
+          "summary": "A network instance, also called a VRF, is a set of interfaces with a routing table of its own."
+        },
+        {
           "title": "VRRP",
           "slug": "vrrp",
           "summary": "VRRP gives a LAN a gateway address that survives the loss of the router holding it."
@@ -242,7 +247,7 @@
         {
           "title": "IPsec VPN",
           "slug": "ipsec",
-          "summary": "Ze implements native IKEv2 in Go for route-based IPsec VPN tunnels."
+          "summary": "Ze implements native IKEv2 in Go for route-based and policy-based IPsec VPN tunnels."
         },
         {
           "title": "Path MTU",
@@ -532,7 +537,7 @@
         {
           "title": "bgp-rs",
           "slug": "bgp-rs",
-          "summary": "RFC 7947 route server: forwards every received route to every other peer, with zero-copy wire forwarding when peers share an encoding context."
+          "summary": "RFC 7947 route server: forwards every route received from a peer marked rs-client true to every other such peer, with zero-copy wire forwarding when peers share an encoding context."
         },
         {
           "title": "bgp-rr",

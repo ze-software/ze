@@ -3,20 +3,26 @@
 // actions.go is the command surface. `le site wiki update` derives the index
 // from the committed HEAD of a wiki checkout and writes the committed file;
 // `le site wiki check` reports what the committed file and that HEAD disagree
-// about.
+// about, and names each configuration example of the wiki that Ze refuses.
 //
 // The pair is the shape `le site facts` already has, and for the same reason: a
 // generated file nobody gates goes stale in silence.
 //
 // Related: index.go -- the derivation and the file format.
+// Related: examples.go -- the pages whose examples the check hands to the website's checker.
 package sitewiki
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
@@ -29,6 +35,8 @@ const area = "site wiki"
 const (
 	keywordWiki    = "wiki"
 	keywordBaseURL = "base-url"
+	// keywordWorkingTree reads the examples an author has not committed yet.
+	keywordWorkingTree = "working-tree"
 )
 
 var actions = leaction.New(area,
@@ -41,10 +49,13 @@ var actions = leaction.New(area,
 			{Keyword: keywordBaseURL, Kind: leaction.KindString, Help: "the URL the wiki pages are served under", Value: "url", Requirement: leaction.Optional},
 		},
 		AnswerArgs: runUpdate},
-	leaction.Action{Verb: "check",
-		Summary:    "check the wiki index matches the wiki's HEAD",
-		Why:        "report whether the committed wiki index still states what the wiki checkout commits at HEAD",
-		Parameters: []leaction.Parameter{{Keyword: keywordWiki, Kind: leaction.KindPath, Help: "the wiki checkout to read", Value: "directory", Requirement: leaction.Optional}},
+	leaction.Action{Verb: "check", Heavy: true,
+		Summary: "check the wiki index and the wiki's Ze examples",
+		Why:     "report whether the committed wiki index still states what the wiki checkout commits at HEAD, and validate the marked configuration examples of the wiki with Linux Ze in Docker, as `site check` does for the website",
+		Parameters: []leaction.Parameter{
+			{Keyword: keywordWiki, Kind: leaction.KindPath, Help: "the wiki checkout to read", Value: "directory", Requirement: leaction.Optional},
+			{Keyword: keywordWorkingTree, Kind: leaction.KindSwitch, Help: "check uncommitted pages; the index is still read at HEAD"},
+		},
 		AnswerArgs: runCheck},
 )
 
@@ -75,6 +86,14 @@ type report struct {
 	// Fix names the action that makes a stale file current, so the answer
 	// carries its own next step.
 	Fix string `json:"fix,omitempty"`
+	// ExamplesFrom says where the examples were read: the wiki's HEAD, or its
+	// working tree.
+	ExamplesFrom string `json:"examples-from"`
+	// Examples counts the marked examples that were judged. It is absent when
+	// none could be, which is not the same as a wiki that holds none.
+	Examples *int `json:"examples,omitempty"`
+	// InvalidExamples names each refused example by page and line.
+	InvalidExamples []ExampleRefusal `json:"invalid-examples,omitempty"`
 }
 
 // runUpdate is `le site wiki update`.
@@ -106,50 +125,103 @@ func runUpdate(arguments leaction.Arguments) (any, int) {
 }
 
 // runCheck is `le site wiki check`.
-//
-// A stale file answers 1 and a checkout that could not be judged answers 2, so
-// a caller reads "the index is out of date" apart from "the question was never
-// put". A machine without the wiki beside it gets the second answer: the site
-// build needs no wiki, and this check does.
 func runCheck(arguments leaction.Arguments) (any, int) {
 	root, err := lepath.Root()
 	if err != nil {
 		leaction.ReportError(err)
 		return nil, 2
 	}
-	wikiRoot, err := wikiCheckout(root, arguments.One(keywordWiki))
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	return checkWiki(ctx, root, arguments.One(keywordWiki), arguments.Has(keywordWorkingTree))
+}
+
+// checkWiki judges the wiki checkout named, or the one beside root: its
+// committed index, then its examples.
+//
+// A stale index or a refused example answers 1, and a question that could not
+// be put answers 2, so a caller tells the two apart. A machine without the wiki
+// beside it gets the second answer, and so does one where no Docker daemon
+// answers: the site build needs neither, and this check does. When only the
+// examples could not be judged, the answer still says what the index comparison
+// found.
+func checkWiki(ctx context.Context, root, named string, workingTree bool) (any, int) {
+	wikiRoot, err := wikiCheckout(root, named)
 	if err != nil {
-		leaction.ReportError(err)
+		leaction.ReportError(opererr.Wrap(err, "the wiki checkout was not found, so nothing was checked",
+			"the check reads the pages and the sidebar of a wiki checkout",
+			"clone the wiki beside this checkout, or name it with `./le site wiki check wiki <directory>`"))
 		return nil, 2
 	}
+	answer, err := compareIndex(root, wikiRoot)
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(err, "the wiki page index could not be compared, so nothing was checked",
+			"the index is derived from the sidebar and the pages at the wiki's HEAD",
+			"correct what the cause names in the wiki, commit it there and run `./le site wiki check` again"))
+		return nil, 2
+	}
+	if workingTree {
+		answer.ExamplesFrom = keywordWorkingTree
+	}
+	examples, err := checkExamples(ctx, root, wikiRoot, workingTree)
+	if err != nil {
+		leaction.ReportError(examplesUnchecked(err))
+		return answer, 2
+	}
+	answer.Examples = &examples.Checked
+	answer.InvalidExamples = examples.Refused
+	for _, refusal := range examples.Refused {
+		leaction.ReportError(opererr.New(refusal.Problem, refusal.Why, refusal.Fix))
+	}
+	if len(examples.Refused) > 0 {
+		return answer, 1
+	}
+	if answer.Stale {
+		return answer, 1
+	}
+	return answer, 0
+}
+
+// examplesUnchecked is the operator error for examples nobody could judge. A
+// cause that already carries its own fix, such as a Docker daemon that did not
+// answer, is that error: a second fix would hide the one that works.
+func examplesUnchecked(err error) *opererr.Error {
+	if operator, ok := errors.AsType[*opererr.Error](err); ok {
+		return operator
+	}
+	return opererr.Wrap(err, "the wiki's configuration examples were not checked",
+		"the pages, this checkout's Ze or the validator's answer could not be read",
+		"correct what the cause names and run `./le site wiki check` again")
+}
+
+// compareIndex answers whether the index committed under root still states what
+// the wiki's HEAD does.
+func compareIndex(root, wikiRoot string) (report, error) {
 	index, err := Derive(wikiRoot, committedBaseURL(root))
 	if err != nil {
-		leaction.ReportError(err)
-		return nil, 2
+		return report{}, err
 	}
 	derived, err := Marshal(index)
 	if err != nil {
-		leaction.ReportError(err)
-		return nil, 2
+		return report{}, err
 	}
 	path := filepath.Join(root, filepath.FromSlash(IndexFile))
 	committed, err := os.ReadFile(path) //nolint:gosec // the checkout this action was pointed at
 	if err != nil && !os.IsNotExist(err) {
-		leaction.ReportError(err)
-		return nil, 2
+		return report{}, err
 	}
-	answer := report{File: path, Wiki: wikiRoot, Stale: !bytes.Equal(committed, derived)}
-	if !answer.Stale {
-		return answer, 0
+	answer := report{File: path, Wiki: wikiRoot, Stale: !bytes.Equal(committed, derived), ExamplesFrom: wikiTree}
+	if answer.Stale {
+		answer.Fix = "le site wiki update"
 	}
-	answer.Fix = "le site wiki update"
-	return answer, 1
+	return answer, nil
 }
 
 // committedBaseURL answers the base URL the committed index states, so a check
 // judges the page list rather than reporting the default as a difference.
 func committedBaseURL(root string) string {
 	index, err := Read(root)
+	// refuse-by-default: guards compareIndex -- an index nobody can read differs from the derived one, so it is reported stale whatever the base URL
 	if err != nil {
 		return ""
 	}
