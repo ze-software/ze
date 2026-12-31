@@ -1,0 +1,380 @@
+// Design: docs/architecture/fleet-interface.md -- notification cursor, scoping, AC-11/AC-20/AC-32, and degraded task markers
+// Related: handler_live_notifications.go -- notificationsFragment implementation under test
+// Related: handler_events_test.go -- shared visibleTestSource helper
+
+package fleetui
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/web"
+)
+
+type notifyAuthorizer struct {
+	mu       sync.Mutex
+	allowed  map[string]bool
+	requests []string
+}
+
+func newNotifyAuthorizer(cmds ...string) *notifyAuthorizer {
+	allowed := make(map[string]bool, len(cmds))
+	for _, cmd := range cmds {
+		allowed[cmd] = true
+	}
+	return &notifyAuthorizer{allowed: allowed}
+}
+
+func (a *notifyAuthorizer) Authorize(_, _, cmd string, _ bool) bool {
+	a.mu.Lock()
+	a.requests = append(a.requests, cmd)
+	ok := a.allowed[cmd]
+	a.mu.Unlock()
+	return ok
+}
+
+func (a *notifyAuthorizer) snapshotRequests() []string {
+	a.mu.Lock()
+	out := append([]string(nil), a.requests...)
+	a.mu.Unlock()
+	return out
+}
+
+type notifyVisibleTestSource struct {
+	*visibleTestSource
+	mu          sync.Mutex
+	seq         int
+	items       []notifyEntry
+	dropAfter   int
+	droppedKind NotificationKind
+	droppedDev  string
+	salt        int
+}
+
+type notifyEntry struct {
+	seq  int
+	item NotificationItem
+}
+
+func newNotifyVisibleTestSource(vis *visibleTestSource) *notifyVisibleTestSource {
+	return &notifyVisibleTestSource{visibleTestSource: vis, salt: 1}
+}
+
+func (s *notifyVisibleTestSource) push(item NotificationItem) {
+	s.mu.Lock()
+	s.seq++
+	if item.ToastID == "" {
+		item.ToastID = "toast-" + strconv.Itoa(s.seq)
+	}
+	s.items = append(s.items, notifyEntry{seq: s.seq, item: item})
+	if len(s.items) > 256 {
+		evicted := s.items[0]
+		s.items = s.items[1:]
+		s.dropAfter = evicted.seq
+		s.droppedKind = evicted.item.Kind
+		s.droppedDev = evicted.item.Device
+	}
+	s.mu.Unlock()
+}
+
+func (s *notifyVisibleTestSource) rotateKey() {
+	s.mu.Lock()
+	s.salt++
+	s.mu.Unlock()
+}
+
+func (s *notifyVisibleTestSource) ReadNotifications(_ context.Context, req NotificationRequest) (NotificationBatch, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	next := strconv.Itoa(s.salt) + ":" + strconv.Itoa(s.seq)
+	if req.Cursor == "" {
+		return NotificationBatch{NextCursor: next}, nil
+	}
+
+	var salt, afterSeq int
+	if _, err := parseNotifyCursor(req.Cursor, &salt, &afterSeq); err != nil || salt != s.salt {
+		return NotificationBatch{Missed: true, NextCursor: next}, nil
+	}
+
+	missed := false
+	if s.dropAfter > afterSeq {
+		switch s.droppedKind {
+		case NotificationAlarmShown:
+			if req.AllowAlarm && req.AllowDevice != nil && req.AllowDevice(s.droppedDev) {
+				missed = true
+			}
+		case NotificationTaskEnded:
+			if req.AllowTask {
+				missed = true
+			}
+		case NotificationUnspecified:
+		}
+	}
+
+	var items []NotificationItem
+	for i := range s.items {
+		entry := &s.items[i]
+		if entry.seq <= afterSeq {
+			continue
+		}
+		if entryVisible(&entry.item, req) {
+			items = append(items, entry.item)
+		}
+	}
+	return NotificationBatch{Items: items, Missed: missed, NextCursor: next}, nil
+}
+
+func parseNotifyCursor(raw string, salt, seq *int) (bool, error) {
+	var parsedSalt, parsedSeq int
+	n, err := sscanfCursor(raw, &parsedSalt, &parsedSeq)
+	if err != nil || n != 2 {
+		return false, err
+	}
+	*salt = parsedSalt
+	*seq = parsedSeq
+	return true, nil
+}
+
+func sscanfCursor(raw string, salt, seq *int) (int, error) {
+	idx := -1
+	for i := range len(raw) {
+		if raw[i] == ':' {
+			idx = i
+			break
+		}
+	}
+	if idx <= 0 || idx >= len(raw)-1 {
+		return 0, ErrAddressUnknown
+	}
+	a, err := strconv.Atoi(raw[:idx])
+	if err != nil {
+		return 0, err
+	}
+	b, err := strconv.Atoi(raw[idx+1:])
+	if err != nil {
+		return 0, err
+	}
+	*salt = a
+	*seq = b
+	return 2, nil
+}
+
+func entryVisible(item *NotificationItem, req NotificationRequest) bool {
+	switch item.Kind {
+	case NotificationAlarmShown:
+		if !req.AllowAlarm {
+			return false
+		}
+		if item.HubScope {
+			return req.AllowHub
+		}
+		return req.AllowDevice != nil && req.AllowDevice(item.Device)
+	case NotificationTaskEnded:
+		if !req.AllowTask || req.Account == "" {
+			return false
+		}
+		if item.Actor == req.Account {
+			return true
+		}
+		for dev, writer := range item.TargetWriters {
+			if writer == req.Account && req.AllowDevice != nil && req.AllowDevice(dev) {
+				return true
+			}
+		}
+		return false
+	case NotificationUnspecified:
+		return false
+	}
+	return false
+}
+
+var cursorAttrRE = regexp.MustCompile(`data-fleet-cursor="([^"]*)"`)
+
+func extractCursor(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	rec := getFleet(t, handler, "/fleet/fragment/notifications/estate/dashboard/")
+	require.Equal(t, http.StatusOK, rec.Code)
+	m := cursorAttrRE.FindStringSubmatch(rec.Body.String())
+	require.Len(t, m, 2, "expected data-fleet-cursor in %s", rec.Body.String())
+	return m[1]
+}
+
+// TestNotificationsFollowTheCursor validates WP 11 requirements: initial cursor
+// suppression, lazy alarm/task command right checks, page scoping, duplicate
+// toast ID stability, two-writer config push delivery (AC-32), unhidden critical
+// alarm toast on cause recovery (AC-11), missed-notification rules (AC-20),
+// and unauthenticated refusal.
+func TestNotificationsFollowTheCursor(t *testing.T) {
+	vis := newVisibleTestSource()
+	vis.setReadable("alice", edgeLon01, edgeLon02, coreAms01)
+	vis.setReadable("bob", edgeLon01, coreAms01)
+	notify := newNotifyVisibleTestSource(vis)
+
+	parts := partsOf(vis.testSource)
+	parts.EventPart = notify
+
+	authAlice := newNotifyAuthorizer(streamCmdAlarm, streamCmdTasks)
+	aliceHandler := func(next http.Handler) http.Handler {
+		return web.AccountMiddleware("alice", withViewer(web.RouteDeps{Authorizer: authAlice}, next))
+	}
+	routesFor := func(acct string, az aaa.Authorizer) http.Handler {
+		return func() http.Handler {
+			mux := http.NewServeMux()
+			for _, route := range declaredRoutes {
+				if route.stepped {
+					continue
+				}
+				mux.Handle(route.pattern, withViewer(web.RouteDeps{Authorizer: az}, route.build(parts)))
+			}
+			return web.AccountMiddleware(acct, mux)
+		}()
+	}
+
+	aliceRoutes := routesFor("alice", authAlice)
+	bobRoutes := routesFor("bob", newNotifyAuthorizer(streamCmdAlarm, streamCmdTasks))
+	_ = aliceHandler
+
+	// 1. Pre-existing transition before first load produces zero toasts and asks no rights.
+	notify.push(NotificationItem{
+		ToastID:   "old-1",
+		Kind:      NotificationAlarmShown,
+		AlarmID:   "A-old",
+		AlarmKind: "component-down",
+		Device:    edgeLon01,
+		Summary:   "bgp is down",
+	})
+	cursor0 := extractCursor(t, aliceRoutes)
+	firstRec := getFleet(t, aliceRoutes, "/fleet/fragment/notifications/estate/dashboard/")
+	assert.NotContains(t, firstRec.Body.String(), "bgp is down")
+	assert.Empty(t, authAlice.snapshotRequests(), "initial load asks neither show fleet alarm nor show fleet task")
+
+	// 2. Empty account is refused 403.
+	unauthRoutes := func() http.Handler {
+		mux := http.NewServeMux()
+		for _, route := range declaredRoutes {
+			if !route.stepped {
+				mux.Handle(route.pattern, withViewer(web.RouteDeps{}, route.build(parts)))
+			}
+		}
+		return mux
+	}()
+	unauthReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/fleet/fragment/notifications/estate/dashboard/", http.NoBody)
+	unauthRec := httptest.NewRecorder()
+	unauthRoutes.ServeHTTP(unauthRec, unauthReq)
+	assert.Equal(t, http.StatusForbidden, unauthRec.Code)
+
+	// 3. In-scope critical alarm yields toast + advances cursor; refetching old cursor keeps identical ID.
+	notify.push(NotificationItem{
+		ToastID:   "id-crit-lon01",
+		Kind:      NotificationAlarmShown,
+		At:        testNow,
+		AlarmID:   "A-2001",
+		AlarmKind: "component-down",
+		Device:    edgeLon01,
+		Summary:   "bgp is down",
+		Detail:    "Peer 10.0.0.2 Down",
+	})
+	// Out-of-page-scope device (edgeLon02) when viewing edgeLon01 page yields no toast.
+	notify.push(NotificationItem{
+		ToastID:   "id-crit-lon02",
+		Kind:      NotificationAlarmShown,
+		At:        testNow,
+		AlarmID:   "A-2002",
+		AlarmKind: "component-down",
+		Device:    edgeLon02,
+		Summary:   "other device down",
+	})
+	devRec := getFleet(t, aliceRoutes, "/fleet/fragment/notifications/device/"+edgeLon01+"/dashboard/?item="+url.QueryEscape(cursor0))
+	require.Equal(t, http.StatusOK, devRec.Code)
+	assert.Contains(t, devRec.Body.String(), `data-fleet-toast-id="id-crit-lon01"`)
+	assert.Contains(t, devRec.Body.String(), "bgp is down")
+	assert.NotContains(t, devRec.Body.String(), "other device down")
+
+	// Refetch with the same cursor emits the exact same toast ID for idempotency.
+	repeatRec := getFleet(t, aliceRoutes, "/fleet/fragment/notifications/device/"+edgeLon01+"/dashboard/?item="+url.QueryEscape(cursor0))
+	assert.Contains(t, repeatRec.Body.String(), `data-fleet-toast-id="id-crit-lon01"`)
+
+	// 4. AC-32: Push task ended with two target writers delivers to each writer for their readable device, not unrelated accounts.
+	cursorBeforeTask := extractCursor(t, aliceRoutes)
+	bobCursor := extractCursor(t, bobRoutes)
+	notify.push(NotificationItem{
+		ToastID:       "id-task-push",
+		Kind:          NotificationTaskEnded,
+		At:            testNow,
+		TaskID:        "task-55",
+		TaskKind:      "config-push",
+		TaskKindWords: "Configuration push",
+		TaskState:     TaskStateSucceeded,
+		Actor:         "the hub",
+		TargetWriters: map[string]string{edgeLon01: "alice", coreAms01: "bob"},
+		Devices:       []string{edgeLon01, coreAms01},
+		Summary:       "Configuration push finished",
+	})
+	notify.push(NotificationItem{
+		ToastID:       "id-task-charlie",
+		Kind:          NotificationTaskEnded,
+		At:            testNow,
+		TaskID:        "task-56",
+		TaskKind:      "diagnostic-run",
+		TaskKindWords: "Diagnostic run",
+		TaskState:     TaskStateFailed,
+		Actor:         "charlie",
+	})
+
+	aliceTaskRec := getFleet(t, aliceRoutes, "/fleet/fragment/notifications/estate/dashboard/?item="+url.QueryEscape(cursorBeforeTask))
+	assert.Contains(t, aliceTaskRec.Body.String(), `data-fleet-toast-id="id-task-push"`)
+	assert.NotContains(t, aliceTaskRec.Body.String(), `id-task-charlie`)
+
+	bobTaskRec := getFleet(t, bobRoutes, "/fleet/fragment/notifications/estate/dashboard/?item="+url.QueryEscape(bobCursor))
+	assert.Contains(t, bobTaskRec.Body.String(), `data-fleet-toast-id="id-task-push"`)
+
+	// 5. AC-11: Critical alarm becoming shown again after cause clears produces an error toast.
+	cursorBeforeUnmasked := extractCursor(t, aliceRoutes)
+	notify.push(NotificationItem{
+		ToastID:   "id-ac11",
+		Kind:      NotificationAlarmShown,
+		At:        testNow,
+		AlarmID:   "A-2099",
+		AlarmKind: "component-down",
+		Device:    edgeLon01,
+		Summary:   "bgp still down after reconnect",
+	})
+	ac11Rec := getFleet(t, aliceRoutes, "/fleet/fragment/notifications/estate/dashboard/?item="+url.QueryEscape(cursorBeforeUnmasked))
+	assert.Contains(t, ac11Rec.Body.String(), "bgp still down after reconnect")
+	assert.Contains(t, ac11Rec.Body.String(), "fleet-toast--error")
+
+	// 6. AC-20: Dropped transitions on forbidden device show NO missed toast; on visible device or restart show missed toast without counts.
+	cursorForHiddenDrops := extractCursor(t, bobRoutes)
+	for i := range 260 {
+		notify.push(NotificationItem{
+			ToastID:   "hidden-" + strconv.Itoa(i),
+			Kind:      NotificationAlarmShown,
+			At:        testNow,
+			AlarmID:   "A-hid",
+			AlarmKind: "component-down",
+			Device:    edgeLon02, // bob cannot see edgeLon02
+			Summary:   "hidden down",
+		})
+	}
+	bobAfterHiddenDrops := getFleet(t, bobRoutes, "/fleet/fragment/notifications/estate/dashboard/?item="+url.QueryEscape(cursorForHiddenDrops))
+	assert.NotContains(t, bobAfterHiddenDrops.Body.String(), "Some notifications may have been missed")
+
+	notify.rotateKey()
+	restartedRec := getFleet(t, aliceRoutes, "/fleet/fragment/notifications/estate/dashboard/?item="+url.QueryEscape(cursorBeforeUnmasked))
+	assert.Contains(t, restartedRec.Body.String(), "Some notifications may have been missed")
+	assert.Contains(t, restartedRec.Body.String(), "/fleet/estate/alarms/")
+	assert.Contains(t, restartedRec.Body.String(), "/fleet/tasks/")
+	_ = time.Second
+}

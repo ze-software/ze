@@ -28,6 +28,7 @@ func init() {
 	MustRegisterPage(Page{Kind: ObjectAdmin, Tab: activityTabStates, Content: statesContent})
 
 	MustRegisterAction(taskActionName, taskActionAnswer)
+	MustRegisterFragment(fragmentNotifications, FragmentMarkup, notificationsFragment)
 	MustRegisterFragment(fragmentToastDemo, FragmentMarkup, toastDemoFragment)
 }
 

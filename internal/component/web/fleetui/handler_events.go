@@ -77,8 +77,10 @@ const (
 	regionContent
 	regionTasks
 	regionHeader
+	regionNotifications
 
-	regionsAll = regionTree | regionContent | regionTasks | regionHeader
+	regionsTaskProgress = regionTree | regionContent | regionTasks | regionHeader
+	regionsAll          = regionTree | regionContent | regionTasks | regionHeader | regionNotifications
 )
 
 // regionNames pairs each region with its name on the stream, in the order a
@@ -91,6 +93,7 @@ var regionNames = []struct {
 	{regionContent, fragmentContent},
 	{regionTasks, fragmentTasks},
 	{regionHeader, fragmentHeader},
+	{regionNotifications, fragmentNotifications},
 }
 
 // frame answers the server-sent event that names the regions of the set. The
@@ -236,24 +239,37 @@ func (scope *eventScope) stale(event Event) regionSet {
 	}
 
 	switch event.Kind {
-	case EventDeviceChanged, EventAlarmOpened, EventAlarmCleared:
+	case EventDeviceChanged:
 		// The tree shows every device's state and alarm count.
 		if event.AllDevices {
 			return regionTree | regionContent
 		}
-		if event.HubScope {
-			if scope.kind != ObjectDevice {
-				return regionTree | regionContent
-			}
+		if event.HubScope && scope.kind != ObjectDevice {
+			return regionTree | regionContent
 		}
 		if slices.ContainsFunc(event.Devices, scope.holds) {
 			return regionTree | regionContent
 		}
 
 		return regionTree
-	case EventTaskCreated, EventTaskProgressed, EventTaskEnded:
+	case EventAlarmOpened, EventAlarmCleared:
+		if event.AllDevices {
+			return regionTree | regionContent | regionNotifications
+		}
+		if event.HubScope && scope.kind != ObjectDevice {
+			return regionTree | regionContent | regionNotifications
+		}
+		if slices.ContainsFunc(event.Devices, scope.holds) {
+			return regionTree | regionContent | regionNotifications
+		}
+
+		return regionTree
+	case EventTaskCreated, EventTaskProgressed:
+		return regionsTaskProgress
+	case EventTaskEnded:
 		// A task event names its task and no device, so every page that
-		// may show the task, or a spinner for it, is stale.
+		// may show the task, or a spinner for it, is stale; an ended task may
+		// also raise a notification toast for the actor or push writers.
 		return regionsAll
 	case EventRegistryChanged:
 		// A device was added, removed or relabeled: any group may have

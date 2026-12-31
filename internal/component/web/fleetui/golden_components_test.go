@@ -133,6 +133,7 @@ func goldenSpecComponents(t *testing.T) golden.Spec {
 		"component_toast.templ": {
 			hostile("Toast", Toast(overlays.Toasts[0]), Toast(hostileToast())),
 			one("ToastOOB", ToastOOB(overlays.Toasts[0])),
+			one("notificationsBatch", notificationsBatch("cursor-1", overlays.Toasts[:1])),
 			one("ToastArea", ToastArea()),
 			one("confirmBody", confirmBody(overlays.Routine, false)),
 			one("confirmDialog", confirmDialog()),

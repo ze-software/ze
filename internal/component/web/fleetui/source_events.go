@@ -51,6 +51,65 @@ type EventVisibility interface {
 	ReadableDevices(identity plugin.CallerIdentity) (devices map[string]struct{}, hubScope bool, err error)
 }
 
+// NotificationKind identifies a live notification transition delivered by a
+// NotificationSource.
+type NotificationKind uint8
+
+const (
+	// NotificationUnspecified is the invalid zero value.
+	NotificationUnspecified NotificationKind = iota
+	// NotificationAlarmShown indicates a critical alarm became shown.
+	NotificationAlarmShown
+	// NotificationTaskEnded indicates a tracked task reached an ended state.
+	NotificationTaskEnded
+)
+
+// NotificationItem is one authorized notification transition read after a
+// sealed cursor.
+type NotificationItem struct {
+	ToastID       string
+	Kind          NotificationKind
+	At            time.Time
+	AlarmID       string
+	AlarmKind     string
+	Device        string
+	HubScope      bool
+	Summary       string
+	Detail        string
+	TaskID        string
+	TaskKind      string
+	TaskKindWords string
+	TaskState     TaskState
+	Actor         string
+	TargetWriters map[string]string
+	Devices       []string
+}
+
+// NotificationRequest filters notification transitions for one page request.
+type NotificationRequest struct {
+	Cursor      string
+	Account     string
+	AllowAlarm  bool
+	AllowTask   bool
+	AllowHub    bool
+	AllowDevice func(string) bool
+}
+
+// NotificationBatch is what a NotificationSource returns for one notification
+// fragment fetch.
+type NotificationBatch struct {
+	Items      []NotificationItem
+	Missed     bool
+	NextCursor string
+}
+
+// NotificationSource is optionally implemented by an EventPart backed by a hub
+// change collector to serve bounded cursor-based toast batches without
+// replaying historical events on initial page load.
+type NotificationSource interface {
+	ReadNotifications(ctx context.Context, req NotificationRequest) (NotificationBatch, error)
+}
+
 // EventKind is what changed. The zero value is not a kind.
 type EventKind uint8
 

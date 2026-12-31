@@ -100,6 +100,20 @@ func (viewer *Viewer) MayRunMutating(command string) bool {
 	return viewer.identity.Authorizer.Authorize(viewer.identity.Username, viewer.identity.RemoteAddr, command, false)
 }
 
+// MayRunReadOnly reports whether the viewer may run a read-only operational
+// command, evaluated against the profile with isReadOnly=true. A nil viewer or
+// nil authorizer allows, matching deployments with no authorization configured.
+func (viewer *Viewer) MayRunReadOnly(command string) bool {
+	if viewer == nil {
+		return true
+	}
+	if viewer.identity.Authorizer == nil {
+		return true
+	}
+
+	return viewer.identity.Authorizer.Authorize(viewer.identity.Username, viewer.identity.RemoteAddr, command, true)
+}
+
 // Dispatch runs one command line as the viewer, whose identity no caller can
 // replace. It answers an operator error when the routes were given no
 // dispatcher, as those of NewRoutes are, and one wrapping ErrUnauthorized when

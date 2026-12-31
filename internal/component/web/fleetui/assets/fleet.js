@@ -759,13 +759,80 @@
       refreshTasks();
       return;
     }
+    if (region === 'notifications') {
+      refreshNotifications();
+      return;
+    }
     each('[data-fleet-region="' + region + '"]', refreshElement);
   }
 
-  var REGIONS = ['tree', 'content', 'tasks', 'header'];
+  var REGIONS = ['tree', 'content', 'tasks', 'header', 'notifications'];
 
   function refreshEverything() {
     REGIONS.forEach(refreshRegion);
+  }
+
+  var NOTIFICATIONS_SEEN_MAX = 512;
+  var notificationsCursor = '';
+  var notificationsBusy = false;
+  var notificationsAgain = false;
+  var seenToastIDs = {};
+  var seenToastOrder = [];
+
+  function rememberToastID(id) {
+    if (!id || seenToastIDs[id]) return;
+    if (seenToastOrder.length >= NOTIFICATIONS_SEEN_MAX) {
+      var drop = seenToastOrder.shift();
+      delete seenToastIDs[drop];
+    }
+    seenToastIDs[id] = true;
+    seenToastOrder.push(id);
+  }
+
+  function applyNotificationsHTML(markup) {
+    if (!window.DOMParser) return;
+    var doc = new window.DOMParser().parseFromString(markup, 'text/html');
+    var batch = doc.querySelector('.fleet-notifications-batch');
+    if (!batch) return;
+
+    var next = batch.getAttribute('data-fleet-cursor');
+    if (next) notificationsCursor = next;
+
+    var area = byId('fleet-toasts');
+    if (!area) return;
+
+    each('[data-fleet-toast]', function (toast) {
+      var id = toast.getAttribute('data-fleet-toast-id') || '';
+      if (id && (seenToastIDs[id] || area.querySelector('[data-fleet-toast-id="' + id + '"]'))) {
+        return;
+      }
+      if (id) rememberToastID(id);
+      area.appendChild(document.importNode(toast, true));
+    }, batch);
+  }
+
+  function refreshNotifications() {
+    if (!eventsURL()) return;
+    if (notificationsBusy) {
+      notificationsAgain = true;
+      return;
+    }
+    notificationsBusy = true;
+    var url = fragmentURL('notifications', notificationsCursor);
+    window.fetch(url, { credentials: 'same-origin' }).then(function (resp) {
+      if (!resp.ok) return '';
+      return resp.text();
+    }).then(function (markup) {
+      if (markup) applyNotificationsHTML(markup);
+    }).catch(function () {
+      // Transient fetch error waits for next stream tick or reconnect.
+    }).finally(function () {
+      notificationsBusy = false;
+      if (notificationsAgain) {
+        notificationsAgain = false;
+        refreshNotifications();
+      }
+    });
   }
 
   // --- Live events ----------------------------------------------------------
@@ -843,7 +910,10 @@
     stream.onopen = function () {
       streamAttempts = 0;
       document.documentElement.setAttribute(STREAM_OPEN, 'open');
-      if (!streamLost) return;
+      if (!streamLost) {
+        if (notificationsCursor === '') refreshNotifications();
+        return;
+      }
       // The stream is back. What changed meanwhile is not known, so every
       // region is fetched again, once.
       refreshCount++;

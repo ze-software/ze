@@ -164,4 +164,58 @@ func TestHubEventPartForwardsChangesAndEnforcesLimit(t *testing.T) {
 	}
 
 	_ = resp.Body.Close()
+
+	// Verify NotificationSource implementation reads initial sealed cursor and transitions
+	// through the registered notifications fragment with hub-scope enforcement.
+	_, ok := any(part).(fleetui.NotificationSource)
+	require.True(t, ok, "hubEventPart must implement fleetui.NotificationSource")
+
+	adminSrv := httptest.NewServer(zeweb.AccountMiddleware("admin-op", mux))
+	t.Cleanup(adminSrv.Close)
+
+	initAdminBody := fetchNotifyBody(t, adminSrv.Client(), adminSrv.URL+"/fleet/fragment/notifications/estate/dashboard/")
+	_, cursorPart, hasCursor := strings.Cut(initAdminBody, `data-fleet-cursor="`)
+	require.True(t, hasCursor, initAdminBody)
+	adminCursor, _, hasEnd := strings.Cut(cursorPart, `"`)
+	require.True(t, hasEnd, initAdminBody)
+	require.NotEmpty(t, adminCursor)
+
+	edgeInitBody := fetchNotifyBody(t, server.Client(), server.URL+"/fleet/fragment/notifications/estate/dashboard/")
+	_, edgePart, hasEdgeCursor := strings.Cut(edgeInitBody, `data-fleet-cursor="`)
+	require.True(t, hasEdgeCursor)
+	edgeCursor, _, _ := strings.Cut(edgePart, `"`)
+
+	srv.Changes().RecordAlarmChange(managedhub.ManagedAlarmChange{
+		Device:   fleetScopeDeviceCore,
+		HubScope: true,
+		Opened:   true,
+		At:       time.Now().UTC(),
+		ShownCritical: []managedhub.AlarmOccurrence{{
+			ID:       "A-crit-1",
+			Kind:     "history-full",
+			Severity: managedhub.AlarmSeverityCritical,
+			Scope:    managedhub.AlarmScopeHub,
+			Summary:  "Hub history full",
+			Detail:   "History store full",
+		}},
+	})
+
+	edgeNotifyBody := fetchNotifyBody(t, server.Client(), server.URL+"/fleet/fragment/notifications/estate/dashboard/?item="+edgeCursor)
+	assert.NotContains(t, edgeNotifyBody, "Hub history full", "device-only viewer gets no hub-scope toast")
+
+	adminNotifyBody := fetchNotifyBody(t, adminSrv.Client(), adminSrv.URL+"/fleet/fragment/notifications/estate/dashboard/?item="+adminCursor)
+	assert.Contains(t, adminNotifyBody, "Hub history full")
+}
+
+func fetchNotifyBody(t *testing.T, client *http.Client, targetURL string) string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, targetURL, http.NoBody)
+	require.NoError(t, err)
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	body, readErr := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.NoError(t, readErr)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	return string(body)
 }

@@ -11,6 +11,8 @@ package hub
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/aaa"
@@ -129,6 +131,82 @@ func (p *hubEventPart) ReadableDevices(identity plugin.CallerIdentity) (map[stri
 	}
 
 	return readable, hubScope, nil
+}
+
+// ReadNotifications returns bounded cursor-based toast transitions from the
+// running hub's collector, lazily starting the collector if idle.
+func (p *hubEventPart) ReadNotifications(ctx context.Context, req fleetui.NotificationRequest) (fleetui.NotificationBatch, error) {
+	if _, err := fleetui.ViewerOf(ctx); err != nil {
+		return fleetui.NotificationBatch{}, err
+	}
+
+	col, err := managedhub.ManagedChanges()
+	if err != nil {
+		return fleetui.NotificationBatch{}, mapEventsError(err)
+	}
+
+	read, err := col.ReadNotifications(req.Cursor, managedhub.NotificationFilter{
+		Account:     req.Account,
+		AllowAlarm:  req.AllowAlarm,
+		AllowTask:   req.AllowTask,
+		AllowHub:    req.AllowHub,
+		AllowDevice: req.AllowDevice,
+	})
+	if err != nil {
+		return fleetui.NotificationBatch{}, mapEventsError(err)
+	}
+
+	taskStore, _, storeErr := managedhub.ManagedTasks()
+	items := make([]fleetui.NotificationItem, 0, len(read.Transitions))
+	for i := range read.Transitions {
+		tr := &read.Transitions[i]
+		items = append(items, convertManagedTransition(tr, taskStore, storeErr == nil))
+	}
+
+	return fleetui.NotificationBatch{
+		Items:      items,
+		Missed:     read.Missed,
+		NextCursor: read.NextCursor,
+	}, nil
+}
+
+func convertManagedTransition(tr *managedhub.ManagedTransition, taskStore *managedhub.ManagedTaskStore, hasStore bool) fleetui.NotificationItem {
+	var kind fleetui.NotificationKind
+	switch tr.Kind {
+	case managedhub.TransitionAlarmShown:
+		kind = fleetui.NotificationAlarmShown
+	case managedhub.TransitionTaskEnded:
+		kind = fleetui.NotificationTaskEnded
+	case managedhub.TransitionUnspecified:
+		kind = fleetui.NotificationUnspecified
+	}
+
+	taskState, _ := fleetui.ParseTaskState(tr.TaskState)
+	kindWords := tr.TaskKind
+	if hasStore && taskStore != nil && tr.TaskKind != "" {
+		if spec, ok := taskStore.LookupKind(tr.TaskKind); ok && spec.Label != "" {
+			kindWords = spec.Label
+		}
+	}
+
+	return fleetui.NotificationItem{
+		ToastID:       tr.ToastID,
+		Kind:          kind,
+		At:            tr.At,
+		AlarmID:       tr.AlarmID,
+		AlarmKind:     tr.AlarmKind,
+		Device:        tr.Device,
+		HubScope:      tr.HubScope,
+		Summary:       tr.Summary,
+		Detail:        tr.Detail,
+		TaskID:        tr.TaskID,
+		TaskKind:      tr.TaskKind,
+		TaskKindWords: kindWords,
+		TaskState:     taskState,
+		Actor:         tr.Actor,
+		TargetWriters: maps.Clone(tr.TargetWriters),
+		Devices:       slices.Clone(tr.Devices),
+	}
 }
 
 func convertManagedChange(ev managedhub.ManagedChangeEvent) fleetui.Event {

@@ -26,9 +26,11 @@ import (
 
 // The frames a stream writes for each set of regions the tests meet.
 const (
-	frameTree        = "event: stale\ndata: tree\n\n"
-	frameTreeContent = "event: stale\ndata: tree,content\n\n"
-	frameEverything  = "event: stale\ndata: tree,content,tasks,header\n\n"
+	frameTree              = "event: stale\ndata: tree\n\n"
+	frameTreeContent       = "event: stale\ndata: tree,content\n\n"
+	frameTreeContentNotify = "event: stale\ndata: tree,content,notifications\n\n"
+	frameTaskProgress      = "event: stale\ndata: tree,content,tasks,header\n\n"
+	frameEverything        = "event: stale\ndata: tree,content,tasks,header,notifications\n\n"
 )
 
 // liveStream is one open event stream of a test: the source the events are
@@ -155,7 +157,7 @@ func TestEventStreamScopesTheContent(t *testing.T) {
 
 			live.publish(EventTaskProgressed, "")
 			live.tick()
-			assert.Equal(t, frameEverything, live.frame(t))
+			assert.Equal(t, frameTaskProgress, live.frame(t))
 		})
 	}
 }
@@ -744,12 +746,51 @@ func TestHubAlarmsReachOnlyHubReaders(t *testing.T) {
 
 	src.feed.Publish(Event{Kind: EventAlarmOpened, At: testNow, HubScope: true, Subject: "history-full"})
 	hubLive.tick()
-	assert.Equal(t, frameTreeContent, hubLive.frame(t))
+	assert.Equal(t, frameTreeContentNotify, hubLive.frame(t))
 
 	for range eventHeartbeatTicks {
 		devLive.tick()
 	}
 	assert.Equal(t, frameHeartbeat, devLive.frame(t), "device-only viewer gets no frame for hub-scope alarm")
+
+	t.Run("toast", func(t *testing.T) {
+		notifySrc := newNotifyVisibleTestSource(src)
+		notifyParts := partsOf(src.testSource)
+		notifyParts.EventPart = notifySrc
+		notifyRoutes := NewRoutes(notifyParts, "hub-reader")
+
+		cursor := extractCursor(t, notifyRoutes)
+		notifySrc.push(NotificationItem{
+			ToastID:   "toast-hub-1",
+			Kind:      NotificationAlarmShown,
+			At:        testNow,
+			AlarmID:   "A-hub-1",
+			AlarmKind: "history-full",
+			HubScope:  true,
+			Summary:   "History store full",
+			Detail:    "Sample hub history reached capacity.",
+		})
+
+		hubRec := getFleet(t, notifyRoutes, "/fleet/fragment/notifications/estate/dashboard/?item="+url.QueryEscape(cursor))
+		require.Equal(t, http.StatusOK, hubRec.Code)
+		assert.Contains(t, hubRec.Body.String(), "History store full")
+
+		devRoutes := NewRoutes(notifyParts, "dev-only-reader")
+		devCursor := extractCursor(t, devRoutes)
+		notifySrc.push(NotificationItem{
+			ToastID:   "toast-hub-2",
+			Kind:      NotificationAlarmShown,
+			At:        testNow,
+			AlarmID:   "A-hub-2",
+			AlarmKind: "history-full",
+			HubScope:  true,
+			Summary:   "History store hidden from device reader",
+		})
+		devRec := getFleet(t, devRoutes, "/fleet/fragment/notifications/estate/dashboard/?item="+url.QueryEscape(devCursor))
+		require.Equal(t, http.StatusOK, devRec.Code)
+		assert.NotContains(t, devRec.Body.String(), "History store hidden from device reader")
+		assert.NotContains(t, devRec.Body.String(), "data-fleet-toast")
+	})
 }
 
 // TestStreamMaximum validates AC-28 and live-streams limits: 0 refuses at once,

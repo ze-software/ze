@@ -81,9 +81,13 @@ func toastRole(level ToastLevel) string {
 // line, and a link to the task, the alarm or the page that records it. A
 // toast is never the only record of anything.
 type ToastView struct {
+	// ID carries the server-generated transition identifier for deduplicating
+	// live notifications fetched twice with the same cursor.
+	ID      string
 	Message string
 	Detail  string
 	Link    *LinkView
+	Links   []LinkView
 	Level   ToastLevel
 	// SelectionDone says the toast answers an action carried out on the rows
 	// the form posted. The action route tells the page so
@@ -106,7 +110,15 @@ const toastAreaID = "fleet-toasts"
 // link and the control that dismisses it. The script removes it when its
 // lifetime ends.
 templ Toast(v ToastView) {
-	<div class={ "fleet-toast", "fleet-toast--" + v.Level.Key() } role={ toastRole(v.Level) } data-fleet-toast="true" data-toast-lifetime={ strconv.Itoa(v.Level.LifetimeSeconds()) }>
+	<div
+		class={ "fleet-toast", "fleet-toast--" + v.Level.Key() }
+		role={ toastRole(v.Level) }
+		data-fleet-toast="true"
+		if v.ID != "" {
+			data-fleet-toast-id={ v.ID }
+		}
+		data-toast-lifetime={ strconv.Itoa(v.Level.LifetimeSeconds()) }
+	>
 		<span class={ "fleet-toast-mark", v.Level.Tone().Class() }>
 			@Icon(v.Level.Tone().Mark())
 		</span>
@@ -123,10 +135,25 @@ templ Toast(v ToastView) {
 					{ v.Link.Label }
 				}
 			}
+			for _, link := range v.Links {
+				@NavLink(NavLinkView{Href: link.Href, Class: "fleet-link"}) {
+					{ link.Label }
+				}
+			}
 		</div>
 		<button type="button" class="fleet-icon-button" data-fleet-toast-close="true" aria-label="Dismiss this notification" title="Dismiss">
 			@Icon("close")
 		</button>
+	</div>
+}
+
+// notificationsBatch draws a batch of live notification toasts together with
+// the sealed cursor for the next fetch.
+templ notificationsBatch(cursor string, toasts []ToastView) {
+	<div class="fleet-notifications-batch" data-fleet-cursor={ cursor }>
+		for _, toast := range toasts {
+			@Toast(toast)
+		}
 	</div>
 }
 
