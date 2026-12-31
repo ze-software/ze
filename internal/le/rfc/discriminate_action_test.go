@@ -261,7 +261,7 @@ func TestRecordRefusesRevertOnMutatableUnit(t *testing.T) {
 	files[routeRatchetUnitPath] = routeRatchetUnitSource
 	root := checkFixtureTree(t, files)
 
-	_, err := recordDiscrimination(root, recordRequest{
+	_, err := recordDiscrimination(root, &recordRequest{
 		rid:      selftestRIDSend,
 		polarity: PolarityPositive,
 		unit:     routeRatchetUnitKey,
@@ -612,7 +612,7 @@ func TestMutantProducerIsTheEnclosingFunction(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := DiscriminationRecord{Route: RouteMutant}
-			broken, _, err := mutantBreak(root, reader, index, &rec, recordRequest{
+			broken, _, err := mutantBreak(root, reader, index, &rec, &recordRequest{
 				report:  report,
 				mutants: []string{tc.selector},
 			})
@@ -643,7 +643,7 @@ func TestMutantProducerIsTheEnclosingFunction(t *testing.T) {
 	} {
 		t.Run(outside.name, func(t *testing.T) {
 			rec := DiscriminationRecord{Route: RouteMutant}
-			_, _, err := mutantBreak(root, reader, index, &rec, recordRequest{
+			_, _, err := mutantBreak(root, reader, index, &rec, &recordRequest{
 				report:  report,
 				mutants: []string{outside.selector},
 			})

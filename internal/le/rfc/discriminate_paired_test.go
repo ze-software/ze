@@ -169,7 +169,7 @@ func TestMutantRouteAppliesEveryNamedMutant(t *testing.T) {
 
 	record := DiscriminationRecord{Route: RouteMutant}
 	broken, solos, err := mutantBreak(root, newSourceReader(root), newScopeIndex(), &record,
-		recordRequest{report: report, mutants: []string{first, second, third}})
+		&recordRequest{report: report, mutants: []string{first, second, third}})
 	if err != nil {
 		t.Fatalf("three named mutants must apply together: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestMutantRouteAppliesEveryNamedMutant(t *testing.T) {
 	}
 
 	_, _, err = mutantBreak(root, newSourceReader(root), newScopeIndex(), &DiscriminationRecord{Route: RouteMutant},
-		recordRequest{report: report, mutants: []string{first, first}})
+		&recordRequest{report: report, mutants: []string{first, first}})
 	if err == nil || !strings.Contains(err.Error(), "twice") {
 		t.Fatalf("a selector named twice must be refused, got %v", err)
 	}

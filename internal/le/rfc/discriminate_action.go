@@ -196,7 +196,7 @@ func discriminateRecordAnswer(args leaction.Arguments) (any, int) {
 		leaction.ReportError(err)
 		return nil, 2
 	}
-	report, err := recordDiscrimination(tree, recordRequest{
+	report, err := recordDiscrimination(tree, &recordRequest{
 		rid: args.One(keyID), polarity: args.One(keyPolarity), unit: args.One(keyUnit),
 		route: args.One(keyRoute), producer: args.One(keyProducer),
 		citation: args.One(keyCitation), reason: args.One(keyReason),
@@ -340,7 +340,7 @@ func absentOverlayFiles(tree string, removed []string, unitFile, producer string
 }
 
 // recordDiscrimination is the whole record mode: check, observe, seal, write.
-func recordDiscrimination(tree string, request recordRequest) (discriminationRecordReport, error) {
+func recordDiscrimination(tree string, request *recordRequest) (discriminationRecordReport, error) {
 	collected, err := Collect(tree)
 	if err != nil {
 		return discriminationRecordReport{}, err
@@ -353,7 +353,7 @@ func recordDiscrimination(tree string, request recordRequest) (discriminationRec
 	if err != nil {
 		return discriminationRecordReport{}, err
 	}
-	scopeOverlay, err := buildCommitScopeOverlay(tree, &request)
+	scopeOverlay, err := buildCommitScopeOverlay(tree, request)
 	if err != nil {
 		return discriminationRecordReport{}, err
 	}
@@ -493,7 +493,7 @@ func stemOfRID(requirements []Requirement, rid string) (string, error) {
 // from the tree's own scan. The authored value is compared against the derived
 // one and named in the refusal, which is what makes a typo readable.
 func taggedUnitOf(reader *sourceReader, index *scopeIndex, tags []Tag,
-	request recordRequest) (Tag, string, error) {
+	request *recordRequest) (Tag, string, error) {
 	if !polarities[request.polarity] {
 		var tb textbuf.Buffer
 		return Tag{}, "", parseErr(tb.Str("rfc record has polarity ").
@@ -565,7 +565,7 @@ func tagUnitKey(reader *sourceReader, index *scopeIndex, tag Tag) (string, error
 // after the build, for a reason no break caused. A parameter so a test can name
 // a host without them.
 func observeFor(tree string, reader *sourceReader, index *scopeIndex, carrier Carrier,
-	tag Tag, record *DiscriminationRecord, request recordRequest,
+	tag Tag, record *DiscriminationRecord, request *recordRequest,
 	hostReady func() error) (ObservedRed, error) {
 	if record.Route == RouteNoBreak {
 		if request.image != "" {
@@ -617,7 +617,7 @@ func observeFor(tree string, reader *sourceReader, index *scopeIndex, carrier Ca
 // was actually applied. For a pair it also answers each break's files ALONE,
 // Producer's first, so each can be run by itself; for one break, none.
 func brokenSource(tree string, reader *sourceReader, index *scopeIndex,
-	record *DiscriminationRecord, request recordRequest) ([]testoverlay.File, [][]testoverlay.File, error) {
+	record *DiscriminationRecord, request *recordRequest) ([]testoverlay.File, [][]testoverlay.File, error) {
 	if record.Route == RouteMutant {
 		return mutantBreak(tree, reader, index, record, request)
 	}
@@ -643,7 +643,7 @@ func brokenSource(tree string, reader *sourceReader, index *scopeIndex,
 // is also answered ALONE, applied to the tree's own copy of its file, for the
 // solo runs that show the set needs it.
 func mutantBreak(tree string, reader *sourceReader, index *scopeIndex,
-	record *DiscriminationRecord, request recordRequest) ([]testoverlay.File, [][]testoverlay.File, error) {
+	record *DiscriminationRecord, request *recordRequest) ([]testoverlay.File, [][]testoverlay.File, error) {
 	var tb textbuf.Buffer
 	if request.report == "" || len(request.mutants) == 0 {
 		return nil, nil, parseErr(tb.Str("the ").Str(RouteMutant).

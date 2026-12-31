@@ -132,7 +132,7 @@ func TestGuestImageRequiresPlacementAndKernel(t *testing.T) {
 func TestRecordNoBreakRejectsExplicitGuestImage(t *testing.T) {
 	record := DiscriminationRecord{Route: RouteNoBreak}
 	_, err := observeFor("", nil, nil, Carrier{}, Tag{}, &record,
-		recordRequest{kernel: "/test/vmlinuz", image: "/test/docker-host.img"}, nil)
+		&recordRequest{kernel: "/test/vmlinuz", image: "/test/docker-host.img"}, nil)
 	if err == nil {
 		t.Fatal("no-break route accepted an image without observing a guest")
 	}
@@ -226,7 +226,7 @@ func TestRecordObservationBindsExplicitGuestImage(t *testing.T) {
 		Producer: selftestProducerUnit, Source: selftestDiscriminationRel}
 	_, err = observeFor(root, newSourceReader(root), newScopeIndex(),
 		Carrier{Kind: kindUnit}, Tag{File: selftestTestPath}, &record,
-		recordRequest{image: filepath.Join(root, "docker-host.img")}, nil)
+		&recordRequest{image: filepath.Join(root, "docker-host.img")}, nil)
 	if err == nil {
 		t.Fatal("record observation accepted an explicit image without a kernel")
 	}
