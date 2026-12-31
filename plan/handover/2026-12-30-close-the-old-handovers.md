@@ -18,30 +18,27 @@ owner or is gone.
    pushed config be undone automatically? Which dropped sessions count?
    (spec-pushed-config-boots-and-reverts; recommended: no, yes, only sessions the
    previous config also had and no operator closed.)
-2. When may the `bgp-protocol` feature run have a quiet hour, or is it dropped?
-3. May the plugin startup-stall spec be removed? Its behaviour landed in d12b6159a4,
-   and its functional test (AC-7) was never written.
-4. `plan/records/host-leftovers-2026-12-30.md`: two folders are left on the server, a
-   380 KB backup of 14 November and `tmp/access-close/`. May an agent compare the
-   backup with main and remove both?
-5. Rename `show system kernel-log` to `show system kernel log`? The grammar check
-   refuses the hyphen beside `show system kernel`. Recommended: yes.
-6. An appliance has accepted an update and switched slots, and has not rebooted.
-   Should it refuse another update until the reboot, or undo the switch when the
-   next one starts? Today the next one writes into the slot already chosen for the
-   boot before its digest is checked, so unsigned bytes can stay there. It takes
-   the update token of the device and a second, newer signed statement. This was
-   read in `handleRoot` and `handleCommit` of the patched gokrazy updater and not
-   run, and no spec owns it.
-   Recommended: refuse. It is the smaller change, and it costs a second
-   `--no-reboot` push before the reboot.
+   Explained to him on 2026-12-31 at his request; the answer is awaited.
+2. May the 14 November backup and `tmp/access-close/` on the server be deleted
+   (`plan/records/host-leftovers-2026-12-30.md`)? He asked to be told first. The
+   backup was compared on 2026-12-31: every added line of its 155 files is in the
+   history of main.
+
+## Answered on 2026-12-31
+
+| Answer | State |
+|---|---|
+| An appliance that accepted an update refuses another until it reboots | Done: 5a07f0b9d3, proven on Linux |
+| Rename `show system kernel-log` to `show system kernel log`, with no alias | Done: caa101e775, 6ae180d2de, proven on Linux |
+| Add the missing functional test of the startup-stall spec, then remove the spec | Done: fe03505dcc, ef45ff3545, 762a94411a, proven on Linux |
+| The Linux server for the `bgp-protocol` feature run | In a shared slot, every plugin test and 6 of the 15 labs passed at c4ed95ce6d, then a lab step ran out of time on the loaded host. The run stops at its first failure and records nothing. The Antigravity controller (Rex window 1) was asked for one more exclusive window |
 
 ## Pages
 
 | Page | What still holds it |
 |---|---|
 | `2026-12-21-website-comparisons-and-command-equivalents.md` | The site check and the browser tests, tied to the next weekly update by Thomas. Item 6 is done but for the lint of the YANG contract checks |
-| `2026-11-30-first-release-bgp-bmp-7.md` | The `bgp-protocol` feature run (question 2) |
+| `2026-11-30-first-release-bgp-bmp-7.md` | The `bgp-protocol` feature run (the table above) |
 | `2026-12-30-test-sleeps-and-pool-shards.md` | A quiet Mac, and Docker for its second item |
 
 ## Left from the packages
@@ -51,6 +48,14 @@ owner or is gone.
   journal page `unwired-feature` waits with the first.
 - The one-owner-per-domain-fact umbrella can be removed once it has an independent
   review record.
+- Two risks in the patched gokrazy updater, read on 2026-12-31 and not run.
+  `/update/boot` (`ze appliance push` uses `bootonly`) replaces the boot files
+  without putting the active root back, which its own comment says selects
+  partition 2: on a device that runs from partition 3, that can change the next
+  boot with no commit. After a testboot, the slot the updater writes can be the one
+  that runs.
+- The documentation guard refuses a script under `plan/` or `private/` whatever page
+  names it, because its index takes no reference to those folders.
 - `TestNoPythonLeRemains` names one file, the `vppcard.sh` helper of the VPP work
   (fc0890d4cc). That work owns the answer.
 - `./le lab pin check` lists newer releases than the lab images hold. Raising them
