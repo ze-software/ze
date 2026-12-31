@@ -147,7 +147,11 @@ func (s *pppSession) run(start *StartSession) {
 	// directly on chanFile while readFrames is also reading would
 	// race on the underlying fd; routing every read through framesIn
 	// keeps the contract "one reader per chanFile" intact.
-	frames := make(chan []byte, 4)
+	s.frameQueue = start.HandedFrames
+	if s.frameQueue == nil {
+		s.frameQueue = NewFrameQueue()
+	}
+	frames := s.frameQueue.frames
 	readDone := make(chan error, 1)
 	framesCh = frames
 	s.framesIn = frames
@@ -1284,7 +1288,14 @@ func (s *pppSession) readUnitFrames(out chan<- []byte, done chan<- error, stop <
 // The owner MUST close stop before closing the frame owner and joining this
 // reader, so a queued sender can exit even after its consumer has returned.
 func (s *pppSession) readFrames(out chan<- []byte, done chan<- error, stop <-chan struct{}) {
-	defer close(out)
+	defer func() {
+		// The transport can still hold the queue, so its lock orders the close.
+		if s.frameQueue != nil {
+			s.frameQueue.close()
+			return
+		}
+		close(out)
+	}()
 	if s.readerGone != nil {
 		defer close(s.readerGone)
 	}

@@ -221,7 +221,7 @@ avoidance).
 | Event | Engine action |
 |-------|---------------|
 | `NewReliableEngine(cfg)` | Allocates state. CWND=1, SSTHRESH=peerRWS, Ns=Nr=0, no deadlines. |
-| `Enqueue(sid, body, now, priority)` | Returns the encoded packet when the window permits transmission. Otherwise queues the body without Ns, bounded by `MaxSendQueueDepth`. `send` stamps Ns/Nr and records the packet for retransmission. `priority=true` prepends the message and bypasses the depth cap. |
+| `Enqueue(sid, body, now, priority)` | Returns the encoded packet when the window permits transmission. Otherwise queues the body without Ns, bounded by `sendQueueLimit`. `send` stamps Ns/Nr and records the packet for retransmission. `priority=true` prepends the message and bypasses the depth cap. |
 | `OnReceive(hdr, payload, now)` | Classifies (InOrder/Duplicate/ReorderQueued/Discarded/ZLB/DataMessage). Advances peer_Nr from hdr.Nr, clears acked entries, grows CWND, drains send_queue. |
 | `UpdatePeerRWS(size, now)` | Updates the peer's advertised window mid-tunnel. Drains send_queue if the cap grew. |
 | `Tick(now)` | If now >= deadline and rtms_queue non-empty: rewrites Nr in each entry's bytes at offset 10-11, halves SSTHRESH, resets CWND to 1, doubles rtimeout up to cap. Returns TeardownRequired on max_retransmit exceeded. |
@@ -271,8 +271,16 @@ queue-level priority as an implementation choice: tunnel-scoped messages
 (StopCCN, HELLO) pass `priority=true` to `Enqueue`, which prepends them to
 the send queue so they transmit before queued session messages when the
 congestion window reopens. Priority messages are also exempt from the
-`MaxSendQueueDepth` cap, ensuring that a StopCCN can always be enqueued
+send queue limit, ensuring that a StopCCN can always be enqueued
 even under heavy session churn.
+
+The limit is `MaxSendQueueDepth` (256) plus two messages for each session: the
+reply that sets a call up and the CDN that ends it. It uses the highest session
+count since the queue was last empty. After a mass reconnect, a LAC sends its
+ICRQs faster than it acknowledges the ICRPs, and a fixed limit left the calls
+above it with no ICRP and no CDN. The number of sessions a tunnel can hold
+bounds the limit, and calls that come and go while the peer acknowledges
+nothing do not raise it.
 
 `send()` assigns Ns only when a message leaves the send queue or is sent
 immediately. `L2TPTunnel.Process` emits queued messages released by an ACK before
@@ -281,6 +289,20 @@ datagrams in that order.
 <!-- source: internal/component/l2tp/reliable.go -- Enqueue, send, drainSendQueue -->
 <!-- source: internal/component/l2tp/tunnel_fsm.go -- Process -->
 <!-- source: internal/component/l2tp/reactor.go -- handle -->
+
+## Data messages the kernel passes up
+
+The kernel's PPPoL2TP session takes data messages. Linux passes one up to the
+tunnel socket when that session does not exist yet, or when the UDP payload is
+shorter than 14 octets. A LAC can send PPP immediately after its ICCN, and Ze
+creates the kernel session after that ICCN, so the first case is ordinary: the
+frame is the subscriber's first LCP Configure-Request. The reactor hands such a
+frame to the session's PPP side through `ppp.FrameQueue`, before or after the PPP
+session starts. It drops a frame from an address that is not the tunnel's peer,
+and a frame for a session that is not established or that Ze relays. The queue
+holds four frames and never blocks the reactor.
+<!-- source: internal/component/l2tp/reactor.go -- handleDataMessage, pppFramesFor -->
+<!-- source: internal/component/l2tp/ppp/frame_queue.go -- FrameQueue -->
 
 ## Data message P bit (RFC 2661 Section 3.1)
 

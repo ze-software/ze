@@ -143,6 +143,7 @@ func (r *l2tpReactor) handleKernelSuccess(ksucc kernelSetupSucceeded) {
 	var peerAddr netip.AddrPort
 	var policy reactorParams
 	var construction *pppConstruction
+	var handedFrames *ppp.FrameQueue
 	r.tunnelsMu.Lock()
 	tunnel := r.tunnelsByLocalID[ksucc.localTID]
 	live := tunnel != nil
@@ -191,6 +192,7 @@ func (r *l2tpReactor) handleKernelSuccess(ksucc kernelSetupSucceeded) {
 	if live {
 		construction = newPPPConstruction()
 		ksucc.session.pppConstruction = construction
+		handedFrames = ksucc.session.pppFrames()
 	}
 	r.tunnelsMu.Unlock()
 	if !live {
@@ -255,6 +257,7 @@ func (r *l2tpReactor) handleKernelSuccess(ksucc kernelSetupSucceeded) {
 		Attempt:             attempt,
 		Frames:              frames,
 		Dataplane:           dataplane,
+		HandedFrames:        handedFrames,
 		LNSMode:             ksucc.lnsMode,
 		PeerAddr:            peerAddr,
 		AuthMethod:          policy.AuthMethod,

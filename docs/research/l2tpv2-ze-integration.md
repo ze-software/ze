@@ -1276,6 +1276,15 @@ the worker continues accepting deadline updates and stop signals. Updates for
 the same tunnel ID keep their own heap entry, preserving the new deadline.
 <!-- source: internal/component/l2tp/timer.go -- run -->
 
+The reactor MUST NOT wait for a goroutine that can wait for the reactor. The
+kernel worker reports each setup on a bounded channel that only the reactor
+reads, and the PPP driver reports refusals on another. `kernelWorker.Enqueue`
+therefore never blocks, and the driver keeps a refusal that finds its channel
+full until the reactor reads. The reactor also claims a finished setup under
+`claimMu`, which the worker never holds across a kernel call.
+<!-- source: internal/component/l2tp/kernel_linux.go -- Enqueue, claimMu -->
+<!-- source: internal/component/l2tp/ppp/manager.go -- dispatch, sendRejection -->
+
 ### 11.3 PPP session ownership
 
 Each admitted PPP session receives a borrowed `FrameChannel` and its owning

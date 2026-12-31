@@ -80,10 +80,8 @@ var (
 	ErrBodyTooLarge = errors.New("l2tp: message body exceeds 10-bit Length field")
 
 	// ErrSendQueueFull is returned by Enqueue when the gated send queue
-	// has reached MaxSendQueueDepth (256). Caller (phase 3) should
-	// apply application-layer flow control before this fires; the
-	// engine's cap prevents an unbounded allocation DoS if the peer
-	// stops acknowledging entirely.
+	// has reached sendQueueLimit. The cap prevents an unbounded
+	// allocation if the peer stops acknowledging entirely.
 	ErrSendQueueFull = errors.New("l2tp: send queue full")
 
 	// ErrBodyEmpty is returned by Enqueue when the supplied body would
@@ -97,12 +95,13 @@ var (
 	ErrBodyEmpty = errors.New("l2tp: body missing Message Type AVP (use BuildZLB for ZLB)")
 )
 
-// MaxSendQueueDepth caps the number of messages waiting on the gated
-// send queue. L2TP control traffic is slow-paced (tunnel + session
-// setup, periodic HELLO); 256 is generous for every realistic scenario
-// and prevents an unbounded allocation if the peer stops acknowledging
-// while the application keeps Enqueueing.
+// MaxSendQueueDepth is how many messages may wait on the gated send queue
+// besides the ones the tunnel's sessions account for (sendQueueLimit).
 const MaxSendQueueDepth = 256
+
+// sessionSendQueueShare is how many waiting messages each session adds to the
+// limit: the reply that sets it up and the CDN that ends it.
+const sessionSendQueueShare = 2
 
 // ReliableConfig carries the engine's per-tunnel parameters.
 // LocalTunnelID and PeerTunnelID are required; other fields default
@@ -243,6 +242,11 @@ type ReliableEngine struct {
 	sendQueue []pendingSend // gated by window
 	rtmsQueue []rtmsEntry   // in flight, awaiting ACK
 
+	// sessions is the tunnel's session count, and sessionPeak its highest
+	// value since sendQueue was last empty. See sendQueueLimit.
+	sessions    int
+	sessionPeak int
+
 	// Inbound buffering.
 	reorder *reorderQueue
 
@@ -338,6 +342,31 @@ func NewReliableEngine(cfg ReliableConfig) *ReliableEngine {
 	}
 }
 
+// noteSessions records how many sessions the tunnel holds. The tunnel calls it
+// each time it adds or removes sessions.
+func (e *ReliableEngine) noteSessions(count int) {
+	e.sessions = count
+	if len(e.sendQueue) == 0 {
+		e.sessionPeak = count
+		return
+	}
+	e.sessionPeak = max(e.sessionPeak, count)
+}
+
+// sendQueueLimit is the depth past which Enqueue refuses a message.
+//
+// A fixed limit loses calls: a LAC that reconnects 1000 subscribers sends 1000
+// ICRQs faster than it acknowledges the ICRPs, and a call whose ICRP is refused
+// gets no answer at all, so the LAC waits out its own timeout. The limit
+// therefore grows with the sessions. It counts the peak since the queue was
+// last empty, not the current number, because the CDNs of an operator's clear
+// wait here after their sessions are gone. It stays bounded: max-sessions, or
+// the 16-bit session ID space, bounds the peak, and calls that come and go
+// while the peer acknowledges nothing do not raise it.
+func (e *ReliableEngine) sendQueueLimit() int {
+	return MaxSendQueueDepth + sessionSendQueueShare*e.sessionPeak
+}
+
 // Enqueue requests transmission of a control message with the given
 // session ID and AVP body. The engine constructs the 12-byte header,
 // assigns Ns (incrementing nextSendSeq), and fills Nr from current
@@ -359,7 +388,7 @@ func NewReliableEngine(cfg ReliableConfig) *ReliableEngine {
 // consume a sequence number. For ZLB ACKs, use BuildZLB.
 // Returns ErrBodyTooLarge if len(body) > 1023 - ControlHeaderLen.
 // Returns ErrSendQueueFull if the gated send queue is full
-// (MaxSendQueueDepth). Priority messages (StopCCN, HELLO) are
+// (sendQueueLimit). Priority messages (StopCCN, HELLO) are
 // exempt from the depth cap and prepended so they transmit before
 // queued session messages when the window reopens.
 func (e *ReliableEngine) Enqueue(sessionID uint16, body []byte, now time.Time, priority bool) ([]byte, error) {
@@ -384,7 +413,7 @@ func (e *ReliableEngine) Enqueue(sessionID uint16, body []byte, now time.Time, p
 	// If outstanding count is at the window limit, queue.
 	outstanding := uint16(len(e.rtmsQueue)) //nolint:gosec // rtmsQueue is bounded by window <= 32768
 	if e.win.available(outstanding) == 0 {
-		if !priority && len(e.sendQueue) >= MaxSendQueueDepth {
+		if !priority && len(e.sendQueue) >= e.sendQueueLimit() {
 			e.bufs.Put(slab)
 			return nil, ErrSendQueueFull
 		}
@@ -454,6 +483,11 @@ func (e *ReliableEngine) drainSendQueue(now time.Time) [][]byte {
 		e.sendQueue[0] = pendingSend{}
 		e.sendQueue = e.sendQueue[1:]
 		sent = append(sent, e.send(head.sessionID, head.slab, head.bodyLen, now))
+	}
+	if len(e.sendQueue) == 0 {
+		// Release the array a burst grew.
+		e.sendQueue = nil
+		e.sessionPeak = e.sessions
 	}
 	return sent
 }

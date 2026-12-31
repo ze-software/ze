@@ -151,6 +151,11 @@ type L2TPSession struct {
 	// this flag after Process() returns and enqueues a kernelSetupEvent.
 	// Phase 5 kernel integration.
 	kernelSetupNeeded bool
+
+	// handedFrames carries this session's PPP frames that the kernel passed up
+	// to the tunnel socket. pppFrames creates it. Protected by tunnelsMu.
+	handedFrames *ppp.FrameQueue
+
 	// removed revokes queued setup before an asynchronous native worker can
 	// acquire resources. nativeOwner retains this admission's cleanup receipt.
 	removed     atomic.Bool
@@ -339,6 +344,24 @@ func (t *L2TPTunnel) addSession(s *L2TPSession) {
 		t.sessions = make(map[uint16]*L2TPSession)
 	}
 	t.sessions[s.localSID] = s
+	t.noteSessionCount()
+}
+
+// noteSessionCount tells the reliable engine how many sessions its send queue
+// must have room for. A tunnel built without an engine carries no messages.
+func (t *L2TPTunnel) noteSessionCount() {
+	if t.engine != nil {
+		t.engine.noteSessions(len(t.sessions))
+	}
+}
+
+// pppFrames answers the queue that hands PPP frames to this session's PPP side,
+// and creates it on first use. Caller MUST hold tunnelsMu.
+func (s *L2TPSession) pppFrames() *ppp.FrameQueue {
+	if s.handedFrames == nil {
+		s.handedFrames = ppp.NewFrameQueue()
+	}
+	return s.handedFrames
 }
 
 // sessionDown is one session a teardown removed from the tunnel, held on the
@@ -554,6 +577,7 @@ func (t *L2TPTunnel) removeSession(sid uint16, cause l2tpevents.TerminateCause) 
 		framedRoutesRefused: sess.framedRoutesRefused,
 	})
 	delete(t.sessions, sid)
+	t.noteSessionCount()
 }
 
 // drainPendingTeardowns returns everything the removals queued on this tunnel

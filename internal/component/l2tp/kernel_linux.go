@@ -229,6 +229,10 @@ type kernelWorker struct {
 	releaseSocket func(tid uint16)
 
 	eventCh   chan any // receives kernelSetupEvent and kernelTeardownEvent
+	backlogMu sync.Mutex
+	// backlog holds, in order, the events that found eventCh full. The worker
+	// moves them into eventCh as it drains it. Protected by backlogMu.
+	backlog   []any
 	errCh     chan<- kernelSetupFailed
 	successCh chan<- kernelSetupSucceeded
 
@@ -236,9 +240,20 @@ type kernelWorker struct {
 	// or teardown to release the worker mutex.
 	stopped atomic.Bool
 
-	mu       sync.Mutex
-	tunnels  map[uint16]*kernelTunnelState
+	// mu serializes whole kernel operations, so it is held across syscalls
+	// that sleep for milliseconds. The reactor MUST NOT wait for it: use
+	// TryLock there, or claimMu.
+	mu      sync.Mutex
+	tunnels map[uint16]*kernelTunnelState
+	// sessions is written with both mu and claimMu held, so either one is
+	// enough to read it.
 	sessions map[sessionKey]*pppSessionFDs
+
+	// claimMu guards what the reactor claims from a finished setup: the
+	// sessions map and the ppp, bridged, chanFD and unitFD fields of its
+	// entries. It is held only for short work, never across a setup, a close
+	// or a delete, because the reactor waits for it. Lock order: mu, claimMu.
+	claimMu sync.Mutex
 
 	stop chan struct{}
 	wg   sync.WaitGroup
@@ -299,13 +314,46 @@ func (w *kernelWorker) signalStop() {
 	close(w.stop)
 }
 
-// Enqueue sends an event to the worker. Blocks until the event is
-// accepted or the worker stops.
+// Enqueue hands an event to the worker and never blocks. The reactor calls it,
+// and the worker waits for the reactor to read its reports: a reactor that
+// waited here for a free slot would stop both for ever, which one StopCCN for a
+// tunnel with sessions still connecting is enough to cause.
+//
+// The backlog is bounded by the sessions: each one queues one setup and one
+// teardown at most. Events that arrive after the stop are dropped, because
+// teardownAll releases what they name.
 func (w *kernelWorker) Enqueue(ev any) {
-	select {
-	case w.eventCh <- ev:
-	case <-w.stop:
+	if w.stopped.Load() {
+		return
 	}
+	w.backlogMu.Lock()
+	defer w.backlogMu.Unlock()
+	w.backlog = append(w.backlog, ev)
+	w.moveBacklogLocked()
+}
+
+// moveBacklog refills eventCh after the worker took an event from it.
+func (w *kernelWorker) moveBacklog() {
+	w.backlogMu.Lock()
+	defer w.backlogMu.Unlock()
+	w.moveBacklogLocked()
+}
+
+// moveBacklogLocked moves events into eventCh, oldest first, until it is full.
+// A backlog that stays non-empty means eventCh is full, so the worker still has
+// an event to take and calls moveBacklog again. Caller MUST hold backlogMu.
+func (w *kernelWorker) moveBacklogLocked() {
+	for len(w.backlog) > 0 {
+		select {
+		case w.eventCh <- w.backlog[0]:
+			w.backlog[0] = nil
+			w.backlog = w.backlog[1:]
+		default:
+			return
+		}
+	}
+	// Release the array a burst grew.
+	w.backlog = nil
 }
 
 // teardownAll cleans up all kernel resources. Called by the subsystem
@@ -329,6 +377,7 @@ func (w *kernelWorker) run() {
 	for {
 		select {
 		case ev := <-w.eventCh:
+			w.moveBacklog()
 			w.handleEvent(ev)
 		case <-w.stop:
 			return
@@ -358,7 +407,7 @@ func (w *kernelWorker) setupSession(ev kernelSetupEvent) {
 			snapshot = *ready
 		}
 		w.mu.Unlock()
-		// Claiming descriptors takes mu. Never hold it while reporting:
+		// cleanupOriginal and teardownAll need mu. Never hold it while reporting:
 		// neither a full success queue nor a full error queue may block it.
 		if ready != nil {
 			w.reportSuccess(ev, snapshot, ready)
@@ -457,16 +506,20 @@ func (w *kernelWorker) setupSession(ev kernelSetupEvent) {
 	}
 	ts.sessionCount++
 	owned.deleted = false
+	w.claimMu.Lock()
 	w.sessions[key] = owned
+	w.claimMu.Unlock()
 
 	// Steps 3-4: PPPoL2TP socket + /dev/ppp setup.
 	fds, err := setup()
+	w.claimMu.Lock()
 	owned.pppoxFD, owned.chanFD, owned.unitFD = fds.pppoxFD, fds.chanFD, fds.unitFD
 	owned.transport = fds.transport
 	owned.retiredTransport = fds.retiredTransport
 	owned.bridgeErr = fds.bridgeErr
 	owned.unitNum, owned.bridged = fds.unitNum, fds.bridged
 	owned.ppp, owned.retiredPPP = fds.ppp, fds.retiredPPP
+	w.claimMu.Unlock()
 	if err != nil {
 		w.logger.Error("l2tp: ppp setup failed",
 			reportFieldTunnelID, ev.localTID, reportFieldSessionID, ev.localSID, "error", err.Error())
@@ -515,9 +568,10 @@ func (w *kernelWorker) reportSuccess(ev kernelSetupEvent, fds pppSessionFDs, own
 
 // preparePPPTransfer snapshots only the exact live original pair. A stale
 // receipt is an unowned no-op and MUST NOT report another admission's failure.
+// It runs on the reactor, so it takes claimMu and never waits for a setup.
 func (w *kernelWorker) preparePPPTransfer(event kernelSetupSucceeded, backend pppkernel.InterfaceOperations) (kernelPPPTransfer, bool, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	w.claimMu.Lock()
+	defer w.claimMu.Unlock()
 	fds, current := w.currentPPPTransferOwnerLocked(event)
 	if !current {
 		return kernelPPPTransfer{}, false, nil
@@ -531,9 +585,10 @@ func (w *kernelWorker) preparePPPTransfer(event kernelSetupSucceeded, backend pp
 
 // takePPPConfig transfers the same original pair once. Callers MUST pass the
 // preparation from this worker and stop touching its files after NewSession.
+// It runs on the reactor, so it takes claimMu and never waits for a setup.
 func (w *kernelWorker) takePPPConfig(event kernelSetupSucceeded, transfer kernelPPPTransfer) (pppkernel.SessionConfig, bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	w.claimMu.Lock()
+	defer w.claimMu.Unlock()
 	fds, current := w.currentPPPTransferOwnerLocked(event)
 	if !current {
 		return pppkernel.SessionConfig{}, false
@@ -549,6 +604,8 @@ func (w *kernelWorker) takePPPConfig(event kernelSetupSucceeded, transfer kernel
 	return transfer.config, true
 }
 
+// currentPPPTransferOwnerLocked answers the entry the event's setup created,
+// while nothing has claimed or released it. Caller MUST hold claimMu.
 func (w *kernelWorker) currentPPPTransferOwnerLocked(event kernelSetupSucceeded) (*pppSessionFDs, bool) {
 	if event.session == nil {
 		return nil, false
@@ -715,6 +772,9 @@ func (w *kernelWorker) teardownSessionFDsLocked(key sessionKey, fds *pppSessionF
 	// Reverse order: unit fd, channel fd, pppox socket, then genl delete.
 	// A failed Close does not block the remaining cleanup operations, but its
 	// retained uncertainty prevents this original owner from being retired.
+	// claimMu makes the reactor's claim and this one exclusive: whoever takes
+	// fds.ppp first owns the files, and the other finds nil.
+	w.claimMu.Lock()
 	owned := [3]int{fds.unitFD, fds.chanFD, fds.pppoxFD}
 	resources := fds.ppp
 	transport := fds.transport
@@ -729,17 +789,23 @@ func (w *kernelWorker) teardownSessionFDsLocked(key sessionKey, fds *pppSessionF
 	// Consume recyclable numbers before calling Close. A failed Close is
 	// uncertainty, never permission to retry that number after reuse.
 	fds.unitFD, fds.chanFD, fds.pppoxFD = -1, -1, -1
+	w.claimMu.Unlock()
 	failures := w.ops.closePPP(resources, transport, owned)
 	if kernelPPPBridgePending(resources) {
+		w.claimMu.Lock()
 		fds.ppp, fds.transport = resources, transport
 		fds.retiredPPP, fds.retiredTransport = nil, nil
 		fds.unitFD, fds.chanFD, fds.pppoxFD = owned[0], owned[1], owned[2]
+		w.claimMu.Unlock()
 		fds.bridgeErr = errors.Join(failures[:]...)
 		w.reportKernelCleanupFailure(kernelCleanupChannelRelease,
 			key.tunnelID, key.sessionID, kernelCleanupBirth(fds), owned[1], fds.bridgeErr)
 		return
 	}
-	fds.bridged, fds.bridgeErr = false, nil
+	w.claimMu.Lock()
+	fds.bridged = false
+	w.claimMu.Unlock()
+	fds.bridgeErr = nil
 	clearKernelBridgeWarning(key, fds, owned[1])
 	for index, err := range failures {
 		if err != nil {
@@ -777,7 +843,9 @@ func (w *kernelWorker) teardownSessionFDsLocked(key sessionKey, fds *pppSessionF
 	if fds.closeErr != nil {
 		return
 	}
+	w.claimMu.Lock()
 	delete(w.sessions, key)
+	w.claimMu.Unlock()
 }
 
 // deleteTunnelLocked deletes the kernel tunnel and closes its connected socket fd.

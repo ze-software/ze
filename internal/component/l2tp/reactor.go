@@ -389,16 +389,7 @@ func (r *l2tpReactor) handle(pkt rxPacket) {
 		return
 	}
 	if !hdr.IsControl {
-		// Data messages belong to the kernel's PPPoL2TP session, so ze has
-		// nothing to do with one here. Linux still passes it to the tunnel
-		// socket when it does not take it: l2tp_udp_recv_core hands up any
-		// UDP payload shorter than L2TP_HDR_SIZE_MAX (14 octets), such as an
-		// IPCP Terminate-Request sent without Address/Control. Logged so a
-		// peer whose PPP frames never reach the session is visible, at debug
-		// because a peer can send these at line rate.
-		r.logger.Debug("l2tp: data message reached the tunnel socket and was dropped: "+
-			"the kernel passes up data messages it does not take, such as one shorter than 14 octets",
-			"tunnel-id", hdr.TunnelID, "session-id", hdr.SessionID, "len", len(pkt.bytes), "from", pkt.from.String())
+		r.handleDataMessage(pkt, hdr)
 		return
 	}
 	payload := pkt.bytes[hdr.PayloadOff:int(hdr.Length)]
@@ -587,6 +578,68 @@ func (r *l2tpReactor) handle(pkt rxPacket) {
 	case r.updateCh <- heapUpdate{tunnelID: localTID, deadline: newDeadline}:
 	case <-r.stop:
 	}
+}
+
+// handleDataMessage hands one data message to the PPP side of its session.
+//
+// Data messages belong to the kernel's PPPoL2TP session. Linux passes one up to
+// the tunnel socket when it does not take it itself, for two reasons:
+//   - The kernel session does not exist yet. A LAC may send PPP right after its
+//     ICCN, and the worker creates the kernel session only after that ICCN. The
+//     frame is the subscriber's first LCP Configure-Request, so dropping it
+//     holds the subscriber up for a whole LCP restart timer.
+//   - The UDP payload is shorter than L2TP_HDR_SIZE_MAX (14 octets,
+//     l2tp_udp_recv_core), such as an IPCP Terminate-Request sent without
+//     Address and Control.
+//
+// A relayed session has no PPP side here, so its frames are dropped. So is a
+// frame from an address that is not the tunnel's peer. The drop is logged at
+// debug, because a peer can send these at line rate.
+func (r *l2tpReactor) handleDataMessage(pkt rxPacket, hdr MessageHeader) {
+	end := len(pkt.bytes)
+	if hdr.HasLength {
+		end = int(hdr.Length)
+	}
+	// hdr.PayloadOff is within end: ParseMessageHeader refuses the rest.
+	queue, local := r.pppFramesFor(pkt.from, hdr.TunnelID, hdr.SessionID)
+	if local {
+		if queue.Hand(pkt.bytes[hdr.PayloadOff:end]) {
+			return
+		}
+	}
+	r.logger.Debug("l2tp: data message reached the tunnel socket and was dropped: "+
+		"no local PPP session took it",
+		reportFieldTunnelID, hdr.TunnelID, reportFieldSessionID, hdr.SessionID,
+		"len", len(pkt.bytes), "from", pkt.from.String())
+}
+
+// pppFramesFor answers the queue of the established local session a data
+// message names, or false when no local PPP session may take its frame. Caller
+// MUST NOT hold tunnelsMu.
+func (r *l2tpReactor) pppFramesFor(from netip.AddrPort, tid, sid uint16) (*ppp.FrameQueue, bool) {
+	r.tunnelsMu.Lock()
+	defer r.tunnelsMu.Unlock()
+	tunnel := r.tunnelsByLocalID[tid]
+	if tunnel == nil {
+		return nil, false
+	}
+	if tunnel.peerAddr != from {
+		return nil, false
+	}
+	sess := tunnel.lookupSession(sid)
+	if sess == nil {
+		return nil, false
+	}
+	if sess.state != L2TPSessionEstablished {
+		return nil, false
+	}
+	if sess.relay != nil {
+		return nil, false
+	}
+	if sess.channel != nil {
+		return nil, false
+	}
+	return sess.pppFrames(), true
 }
 
 // stopCCNLimitSlots is the width of the table that bounds every StopCCN

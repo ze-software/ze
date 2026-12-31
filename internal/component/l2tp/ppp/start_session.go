@@ -49,6 +49,11 @@ type StartSession struct {
 	Frames    FrameChannel
 	Dataplane SessionHandle
 
+	// HandedFrames carries the frames that reached the transport instead of
+	// Frames. The transport MAY hand it frames before and after it sends this
+	// StartSession. Nil means the transport never receives one.
+	HandedFrames *FrameQueue `json:"-"`
+
 	// LNSMode indicates whether ze acts as the LNS (true) or LAC
 	// (false) for this session. Affects which side initiates LCP and
 	// which authenticator role is used.

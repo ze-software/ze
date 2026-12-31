@@ -80,6 +80,11 @@ type Driver struct {
 	authEventsOut chan AuthEvent
 	ipEventsOut   chan IPEvent
 
+	// rejections holds, in order, the refusals that found eventsOut full.
+	// Only the dispatch goroutine touches it, and it sends them as the
+	// transport drains the channel.
+	rejections []Event
+
 	dispatchDone chan struct{} // closed when dispatch goroutine exits
 	stopCh       chan struct{}
 
@@ -414,9 +419,23 @@ func (d *Driver) dispatch() {
 			return
 		default:
 		}
+		// A nil channel is never selected, so nothing is sent without a refusal.
+		var refusalsOut chan<- Event
+		var refusal Event
+		if len(d.rejections) > 0 {
+			refusalsOut = d.eventsOut
+			refusal = d.rejections[0]
+		}
 		select {
 		case <-d.stopCh:
 			return
+		case refusalsOut <- refusal:
+			d.rejections[0] = nil
+			d.rejections = d.rejections[1:]
+			if len(d.rejections) == 0 {
+				// Release the array a burst grew.
+				d.rejections = nil
+			}
 		case start, ok := <-d.sessionsIn:
 			if !ok {
 				return
@@ -669,9 +688,12 @@ func (d *Driver) emitRejection(start *StartSession, reason string) {
 	d.sendRejection(start, reason, alreadyAdmitted)
 }
 
+// sendRejection never blocks. The goroutine that reads eventsOut is the one that
+// writes sessionsIn, so a dispatch waiting for it to read a refusal would stop
+// both once sessionsIn is full. A refusal that finds eventsOut full waits in
+// rejections instead, one for each StartSession at most.
 func (d *Driver) sendRejection(start *StartSession, reason string, existingSession bool) {
-	select {
-	case d.eventsOut <- EventSessionRejected{
+	refusal := EventSessionRejected{
 		Birth:           start.L2TPBirth,
 		SubscriberID:    start.SubscriberID,
 		Attempt:         start.Attempt,
@@ -679,7 +701,13 @@ func (d *Driver) sendRejection(start *StartSession, reason string, existingSessi
 		SessionID:       start.SessionID,
 		Reason:          reason,
 		ExistingSession: existingSession,
-	}:
-	case <-d.stopCh:
 	}
+	if len(d.rejections) == 0 {
+		select {
+		case d.eventsOut <- refusal:
+			return
+		default:
+		}
+	}
+	d.rejections = append(d.rejections, refusal)
 }

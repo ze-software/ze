@@ -93,6 +93,7 @@ type pppSession struct {
 	chanFile      io.ReadWriter
 	unitFile      io.Reader
 	framesIn      <-chan []byte
+	frameQueue    *FrameQueue // owns framesIn; nil in tests that feed framesIn
 	unitFramesIn  <-chan []byte
 	unitConnected chan struct{}
 	unitIdle      chan struct{}
