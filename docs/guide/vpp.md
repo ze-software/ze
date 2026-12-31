@@ -346,7 +346,11 @@ IPv6 addresses are pre-marked tentative until VPP reports `PREFERRED` or
 removes the duplicate address from VPP (RFC 4862 Section 5.4.5) on a dedicated
 monitor worker so VPP does not leave a conflicting address configured. While DAD
 monitoring is inactive or if VPP refuses `ip6_dad` setup, `DADReported` remains
-false so the DHCPv6 client never treats unverified addresses as unique.
+false so the DHCPv6 client never treats unverified addresses as unique, and
+while VPP is connected and monitoring, `ze show doctor` warns under
+`doctor-iface-vpp-dad-inactive` (`iface-vpp-dad`, fix
+`ze request plugin restart interface`), staying silent while `ip6_dad` is active
+or while VPP is stopped or unreachable.
 
 DHCPv6 (`ipv6 { dhcpv6 { enabled true; } }`) is accepted on VPP-capable
 interface kinds (`ethernet`, `bond`, `dummy`, `bridge`, `wireguard`, `vxlan`,
@@ -361,6 +365,8 @@ The DHCPv6 client binds its UDP socket on the settled LCP TAP returned by
 so commits spare zero-lifetime VPP leases, refreshes existing leases idempotently
 on VPP, and sends an RFC 9915 Decline when VPP reports a duplicate address.
 <!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker, startDAD, handleDADEvent, runDuplicateRemoval -->
+<!-- source: internal/plugins/iface/vpp/doctor_runtime.go -- checkIfaceVPPDAD -->
+<!-- source: internal/plugins/iface/vpp/register_doctor_codes.go -- codeDoctorIfaceVPPDADInactive -->
 <!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, stop -->
 <!-- source: internal/plugins/iface/vpp/query.go -- fillAddresses -->
 <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- AddAddress, ReplaceAddressWithLifetime, RemoveAddress -->
@@ -517,21 +523,35 @@ firewall so waiting links come up with the previous rules and reports
 `doctor-firewall-late-refusal` (naming the refused tables, the links, and the
 fix to correct the configuration and commit before Ze restarts).
 
-| Code | What is missing |
+| Code | What it reports |
 |------|-----------------|
-| `doctor-vpp-recovery` | active failure recovery (loss cause, since when, D-4 state, next step), withdrawal (`recovery-deadline` or `crash-loop`, restarts inside window, next attempt), or remaining crash-loop stability hold after return |
+| `doctor-vpp-recovery` | active failure recovery (loss cause, since when, D-4 state, next step, including `ops.runOnce` crash-loop restarts), withdrawal (`recovery-deadline` or `crash-loop`, restarts inside window, next attempt), remaining crash-loop stability hold after return, or `interface backend vpp` configured while `vpp` is not running |
+| `doctor-vpp-stats` | VPP statistics socket or connection failure, degraded `vpp-stats` health probe, telemetry poll failure (single-group read failure or `ze_vpp_stats_up == 0`), or all stat groups disabled (silent before the first poll or while VPP is stopped or unreachable; fix `show warnings` or `set vpp stats groups interfaces`) |
 | `doctor-vpp-start-method` | detected start-method prerequisites (`CAP_NET_ADMIN`/`CAP_NET_RAW` or `RLIMIT_MEMLOCK < 256 MiB` without `CAP_IPC_LOCK` under `exec`; `ze-vpp@<release>.service` `User=` mismatch or signal-0 pidfd failure, `RestartUSec > deadline`, or `ze.service` coupling under `systemd`) |
 | `doctor-vpp-port-absent` | configured Ethernet port (by `os-name` or `match mac`) absent in VPP and since when; Ze binds it automatically when it appears |
 | `doctor-vpp-outside-unit` | Ze's own VPP (matching `/run/ze-vpp/start-record` and manifest digest) running outside `ze-vpp@<release>.service`, with PID, cgroup/unit, and restart fix |
 | `doctor-vpp-not-ours` | foreign VPP answering on `/run/ze-vpp/api.sock` without matching `/run/ze-vpp/start-record` or digest, with PID, cgroup/unit, and stop fix (never programmed or signaled) |
 | `doctor-iface-vpp-restore` | the interfaces Ze made, a config committed before VPP connected, the Linux device of a dummy or a bond, or the earlier interfaces after a refused commit ([When VPP does not answer](#when-vpp-does-not-answer)) |
+| `doctor-iface-vpp-name-map-empty` | connected VPP whose interface name map (`sw_interface_dump`) failed to populate or stayed empty while interfaces are configured (silent while VPP is stopped or unreachable; fix `ze request plugin restart interface`) |
+| `doctor-iface-vpp-dad-inactive` | connected VPP interface monitor whose `ip6_dad` setup failed or is inactive (silent when active or while VPP is stopped or unreachable; fix `ze request plugin restart interface`) |
 | `doctor-firewall-pending` | the committed firewall is queued because VPP is not connected (listing any waiting links that stay down until VPP connects), or VPP holds the rules but refused to set a filtered link admin up (`ze show diagnostic doctor-firewall-pending`) |
 | `doctor-firewall-reapply` | the firewall, or waiting links held down after an unanswered or refused apply (fix: correct what the error names, then commit — do not restart the firewall plugin, which flushes rules on links that are already up) |
 | `doctor-firewall-late-refusal` | a firewall commit queued while VPP was not connected was refused (or went unanswered) after VPP connected; Ze applied the previous firewall so waiting links came up with it (or left links down when no earlier firewall was accepted). Correct the configuration and commit before Ze restarts |
+| `doctor-firewall-vpp-orphan-nat` | surviving Ze-tagged (`ze/` or `ze-nat/`) NAT44 static mappings left in VPP after failed orphan cleanup while VPP is connected, ignoring untagged mappings |
 | `doctor-traffic-pending` | the committed `traffic control` configuration is recorded and waiting for VPP to connect (`ze show diagnostic doctor-traffic-pending`) |
 | `doctor-traffic-reapply` | the traffic control |
+| `doctor-traffic-vpp-orphan` | surviving Ze-owned policers (`ze/<iface>/<class>`) or classify tables (`0x5a655443`) left in VPP after failed cleanup or deleted-interface retention while VPP is connected, ignoring untagged objects |
 | `doctor-static-route-skipped` | a static route |
-| `doctor-fib-vpp-route-failed` | a route of `fib vpp` ([When VPP does not answer](#when-vpp-does-not-answer)) <!-- source: internal/plugins/fib/vpp/doctor_reply_timeout.go -- codeRouteFailed --> |
+| `doctor-fib-vpp-no-writer` | running `fib-vpp` plugin with no open VPP FIB writer for non-socket, non-FIB-source causes (such as `vpp` not running or missing event bus); silent when `fib-vpp-stale-routes` or `doctor-vpp-unreachable` owns the fault |
+| `doctor-fib-vpp-route-failed` | a route of `fib vpp`, including how long it has stayed failed (`firstFailed`) ([When VPP does not answer](#when-vpp-does-not-answer)) |
+<!-- source: internal/component/vpp/doctor_recovery.go -- vppRecoveryDoctorCheck -->
+<!-- source: internal/component/vpp/runtime_stats_doctor.go -- checkRuntimeStats, telemetryStatsDoctorFinding -->
+<!-- source: internal/plugins/iface/vpp/doctor_runtime.go -- checkIfaceVPPNameMap, checkIfaceVPPDAD -->
+<!-- source: internal/plugins/fib/vpp/doctor_no_writer.go -- noWriterCheckDecl, noWriterDoctorFindings -->
+<!-- source: internal/plugins/fib/vpp/doctor_reply_timeout.go -- codeRouteFailed -->
+<!-- source: internal/plugins/fib/vpp/route_failure.go -- routeFailure -->
+<!-- source: internal/plugins/firewall/vpp/nat_doctor_linux.go -- firewallVPPOrphanNATDoctorCheck, checkFirewallVPPOrphanNAT -->
+<!-- source: internal/plugins/traffic/vpp/doctor_linux.go -- trafficVPPOrphanDoctorCheck, checkTrafficVPPOrphan -->
 
 If you turn `vpp` off (`delete vpp` or `vpp enabled false`) while links are still
 waiting for the firewall and a VPP process remains running (for example, one
@@ -1294,9 +1314,17 @@ and `vpp-smt-siblings` (`doctor-vpp-smt-siblings`) flags workers whose SMT hardw
 sibling is neither another VPP worker nor isolated; single-node non-SMT hosts stay silent.
 While bound to a kernel driver or unbound, `vpp-dpdk-queues` warns under
 `doctor-vpp-dpdk-queues-unreadable` when queue limits cannot be read (`vfio-pci` stays silent).
+When a configured `vpp dpdk interface` PCI device remains bound to `vfio-pci`
+while VPP is stopped (for example after an unclean stop or failed DPDK unbind),
+`vpp-dpdk` warns under `doctor-vpp-dpdk-left-bound` with an explicit unbind command
+(`echo <pci> | sudo tee /sys/bus/pci/drivers/vfio-pci/unbind`). Across `vpp-cpu-isolation`,
+`vpp-dpdk`, `vpp-hugepages`, and `vpp-api-socket` (`doctor-vpp-unreachable`), each
+finding carries its command or config leaf in `Fix` (`fix` in `ze doctor '|' json`).
 <!-- source: internal/component/vpp/doctor_numa_linux.go -- checkVPPNUMAAlignment -->
 <!-- source: internal/component/vpp/doctor_smt_linux.go -- checkVPPSMTSiblings -->
 <!-- source: internal/component/vpp/doctor_queue_linux.go -- checkVPPDPDKQueues -->
+<!-- source: internal/component/vpp/doctor_dpdk_linux.go -- checkVPPDPDK -->
+<!-- source: internal/plugins/iface/vpp/doctor_api.go -- checkVPPAPISocket -->
 
 The boot-time reservation proof is `./le test qemu vpp-hugepages`. Its invocation
 root covers the native host build, appliance build and boot-time SSH assertions;
@@ -1420,6 +1448,20 @@ Three places expose VPP state through ze:
 Direct VPP introspection (`vppctl show int`, `vppctl show ip fib`) is
 still available through the CLI socket ze writes to `/run/ze-vpp/cli.sock`.
 <!-- source: internal/component/vpp/startupconf.go -- unix cli-listen -->
+
+### Health rows and doctor checks
+
+Two runtime health rows report VPP status in `show health` and map directly to
+VPP doctor checks:
+
+| Health row | Mapped runtime doctor checks | Diagnostic codes |
+|------------|------------------------------|------------------|
+| `vpp-stats` | `vpp-runtime-stats` | `doctor-vpp-stats` |
+| `vpp` | `vpp-api-socket`, `vpp-recovery` | `doctor-vpp-unreachable`, `doctor-vpp-recovery` |
+<!-- source: internal/component/vpp/runtime_stats_doctor.go -- init, checkRuntimeStats -->
+<!-- source: internal/plugins/iface/vpp/health.go -- RegisterHealthCheck, checkVPPHealth -->
+<!-- source: internal/plugins/iface/vpp/doctor_api.go -- checkVPPAPISocket -->
+<!-- source: internal/component/vpp/doctor_recovery.go -- vppRecoveryDoctorCheck -->
 
 ## Implementation status
 

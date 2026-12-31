@@ -9,7 +9,7 @@
 | Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), so ze doctor reports its problems as it does for the kernel |
 | RFC gaps | - |
 | Depends | **Landed prerequisites (on `HEAD` `c4ed95ce6d`):** `spec-doctor-coverage-1-audit-and-gate` (commits `ce58dddf53`, `fc96556110`, plus `149497ce12` Stage 1 plugin `DoctorChecks` / `OnDoctorCheck`), `spec-doctor-coverage-12-plugin-infra` (closed in `2aad3e85eb`; landed `CodeDoctorPluginStopped` in `internal/core/diagnostic/codes_plugin_infra.go` and `internal/component/plugin/issuequeue`), and `spec-dhcpv6-dad-on-vpp` (landed `b4da1cec22`, `93dc1db48f`, `458c4b9cd1`). **Active first-release coordination:** `plan/release/fixes/spec-vpp-failure-lifecycle.md` (in-progress; D-10 `vpp-recovery` / `doctor-vpp-recovery` is already landed in `internal/component/vpp/doctor_recovery.go`). **Historical provenance only (decoupled from post-release per Thomas decision C-1, 2026-12-31):** `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` |
-| Phase | P8 + P9 + P10 (code/CI/arch-doc; docs/guide/vpp.md pending) |
+| Phase | P8 + P9 + P10 (complete; closing) |
 | Handoff | - |
 | Updated | 2026-12-31 |
 
@@ -168,7 +168,7 @@ findings** + **15 uncoded log lines**) and **2 health rows**:
 | `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-12-24) | "Ze's own VPP build is always shipped with Ze: on the appliance the image build" | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-11-28) | "Ze starts only its own VPP, the one installed with Ze. When Ze finds no" | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-11-28) | "Every Ze patch is ported to VPP version 26, and that one version is used" | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-11-28) | "Every appliance image carries Ze's VPP, test images included, by one path and with no" | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-11-28) | "Every appliance image carries Ze's VPP, test images included, by one path and with no setting that leaves it out. In Thomas's words" | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-11-28) | "means this: nFPM stays the tool that assembles the package, the package follows Debian Policy," | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-11-28) | "VPP is post-release. The first release ships the Linux kernel data plane and carries no" | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-12-24) | "Ze starts VPP only in a way that it controls: it spawns the process itself," | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
@@ -181,6 +181,11 @@ findings** + **15 uncoded log lines**) and **2 health rows**:
 | `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-12-24) | "After a withdrawal for repeated crashes, the VPP-backed interfaces come up in Ze's model only" | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-12-28) | "Ze detects how to start VPP, and no configuration setting chooses it. The systemd unit" | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-12-28) | "When a new Ze finds the VPP that an older Ze release started, and its" | agrees | Extends D-10 doctor-vpp-recovery (C-4) without admitting non-Ze VPP or changing recovery timers |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | Derived (docs/research/vpp-deployment-reference.md, decision of 2026-12-31) | "Every appliance image carries Ze's VPP unless its appliance.json says" | agrees | Spec changes only doctor diagnostics/logs and keeps VPP opt-out and missing-bundle messages intact |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | Derived (docs/architecture/vpp-direct-start.md, decision of 2026-12-31) | "Ze starts VPP directly from the bytes in the ze binary." | agrees | Spec changes only doctor diagnostics/logs and introduces no conflict with direct memory execution of VPP |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | Derived (docs/architecture/vpp-direct-start.md, decision of 2026-12-31) | "A preloaded wrapper answers the file calls of a program that starts from memory," | agrees | Spec changes only doctor diagnostics/logs and introduces no VPP patch or non-generic wrapper coupling |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | Derived (docs/architecture/vpp-direct-start.md, decision of 2026-12-31) | "A build of Ze without VPP needs no C compiler, and `zig cc` is the one C compiler for what VPP support needs." | agrees | Spec keeps `!ze_vpp` builds pure Go and C-compiler-free without adding any CGO dependency |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | Derived (docs/architecture/vpp-direct-start.md, decision of 2026-12-31) | "One program is on the disk, `ze`. Two services may run it." | agrees | Spec changes only doctor diagnostics/logs and keeps `ze` as the single on-disk binary |
 | `docs/architecture/api/process-protocol.md` | Design decisions | Derived (docs/architecture/api/process-protocol.md, decision of 2026-11-23) | "Every engine operation names the message it carries or `none` with a reason, and a" | agrees | Spec changes only doctor diagnostics/logs and introduces no conflict with this decision |
 | `docs/architecture/api/process-protocol.md` | Design decisions | Derived (docs/architecture/api/process-protocol.md, decision of 2026-11-25) | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed" | agrees | Spec changes only doctor diagnostics/logs and introduces no conflict with this decision |
 | `docs/architecture/api/process-protocol.md` | Design decisions | Derived (docs/architecture/api/process-protocol.md, decision of 2026-11-28) | "At boot, a plugin that only an optional dependency edge loads (one the config does" | agrees | Spec changes only doctor diagnostics/logs and introduces no conflict with this decision |
@@ -663,3 +668,189 @@ none
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/features/spec-doctor-coverage-10-forwarding-vpp.md`
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **P9 + `iface/dhcp` slice (`8c4eb5e769`, polished in `8db11201c3`):**
+  - `internal/plugins/fib/vpp/route_failure.go`, `doctor_reply_timeout.go`: added `firstFailed` timestamp tracking across repeated failures and rendered failure age in `failedRoute.message` (`AC-1`, `AC-13`, Decision C-2).
+  - `internal/plugins/fib/vpp/doctor_no_writer.go`, `register_doctor.go`, `register.go`: added Stage 1 runtime check `fib-vpp-no-writer` (`doctor-fib-vpp-no-writer`) for non-socket, non-FIB-source `unreachable` writer states (`AC-8`), and tagged all 10 uncoded `fib-vpp` Warn/Error log lines in `fibvpp.go`, `register.go`, and `srv6.go` (including `diagnostic.CodeDoctorPluginStopped` per Decision C-7).
+  - `internal/plugins/firewall/vpp/nat_doctor_linux.go`, `nat_read_linux.go`, `backend_linux.go`, `register_doctor_codes.go`, `register_linux.go`, `restored_linux.go`: added runtime check `firewall-vpp-orphan-nat` (`doctor-firewall-vpp-orphan-nat`) counting only Ze-tagged (`ze/` or `ze-nat/`) surviving NAT44 static mappings after failed orphan cleanup while connected (`AC-11`).
+  - `internal/plugins/traffic/vpp/doctor_linux.go`, `backend_linux.go`, `classify_linux.go`, `register_doctor_codes.go`, `register_linux.go`, `restored_linux.go`: added runtime check `traffic-vpp-orphan` (`doctor-traffic-vpp-orphan`) reporting surviving Ze-owned policers (`ze/<iface>/<class>`) and classify tables (`0x5a655443` `steerSessionTag`) while ignoring untagged objects (`AC-12`).
+  - `internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go`: removed the outdated kernel-only recommendation from `checkDAD` and `dadUnreported` (`AC-2`, Decision C-6).
+- **P8 + CI + Architecture Docs slice (`d316c8949e`):**
+  - `internal/component/vpp/doctor_dpdk_linux.go`, `register_doctor_codes.go`, `dpdk.go`: added `doctor-vpp-dpdk-left-bound` when a configured DPDK PCI device stays bound to `vfio-pci` while VPP is stopped (`AC-6`).
+  - `internal/component/vpp/doctor_recovery.go`, `vpp.go`: extended `vpp-recovery` (`doctor-vpp-recovery`) to cover `ops.runOnce` crash-loop restarts and `interface backend vpp` configured when `vpp` is not running (`AC-4`, Decision C-4).
+  - `internal/component/vpp/runtime_stats_doctor.go`: extended `vpp-runtime-stats` (`doctor-vpp-stats`) to surface `telemetryStatsDoctorFinding` (`statsUp == 0` poll failures and all-disabled stat groups while connected and past first-poll startup, `AC-5`, Decision C-5).
+  - `internal/component/vpp/doctor_cpu_linux.go`, `doctor_dpdk_linux.go`, `doctor_linux.go`: populated non-empty `Fix` fields across all 10 findings and removed inline fix prose from `Message` (`AC-16`).
+  - `internal/component/vpp/register.go`, `trace_linux.go`, `vpp.go`: added declared doctor codes to all 5 uncoded Warn/Error log lines (including `diagnostic.CodeDoctorPluginStopped` per Decision C-7).
+  - `internal/plugins/iface/vpp/doctor_runtime.go`, `doctor.go`, `dad.go`, `ifacevpp.go`, `doctor_api.go`, `register_doctor_codes.go`: added runtime checks `iface-vpp-name-map` (`doctor-iface-vpp-name-map-empty`, `AC-7`) and `iface-vpp-dad` (`doctor-iface-vpp-dad-inactive`, `AC-2`, Decision C-6), and added `Fix` to both `doctor_api.go` `doctor-vpp-unreachable` findings (`AC-16`).
+  - `test/plugin/vpp-doctor-coverage-checks.ci`: promoted functional test exercising `ze doctor config ... | json` across `doctor-vpp-dpdk-left-bound`, `doctor-vpp-unreachable`, `doctor-vpp-hugepages`, and `doctor-vpp-cpu-isolation` with `Fix` assertions.
+  - `docs/architecture/doctor-and-health-checks.md`: documented all new checks, diagnostic codes, and the manual health-row mappings (`vpp-stats` -> `vpp-runtime-stats`; `vpp` -> `vpp-api-socket`, `vpp-recovery`).
+- **P10 User Docs, Fragment & Citer Cleanup (Commit A):**
+  - `docs/guide/vpp.md`: added `doctor-iface-vpp-dad-inactive` under IPv6 DAD/DHCPv6, expanded the restart/runtime doctor table (`doctor-vpp-recovery`, `doctor-vpp-stats`, `doctor-iface-vpp-name-map-empty`, `doctor-iface-vpp-dad-inactive`, `doctor-firewall-vpp-orphan-nat`, `doctor-traffic-vpp-orphan`, `doctor-fib-vpp-no-writer`, `doctor-fib-vpp-route-failed` age) with source anchors, documented `doctor-vpp-dpdk-left-bound` and `Fix` fields under System prerequisites, and added `### Health rows and doctor checks` mapping `vpp-stats` and `vpp`.
+  - `docs/features/interfaces.md`: documented `doctor-iface-vpp-dad-inactive` and `doctor-iface-vpp-name-map-empty` with source anchors.
+  - `website/changes/fragments/doctor-coverage-10-forwarding-vpp.md`: authored operator-facing release news fragment (`pages: docs/guide/vpp.md, docs/features/interfaces.md`, `checked: docs/guide/health-checks.md, docs/guide/production-diagnostics.md`).
+  - `plan/post-release/features/spec-doctor-coverage-0-umbrella.md`, `plan/post-release/features/spec-doctor-coverage-10-forwarding.md`: updated closed citers to bare stem `spec-doctor-coverage-10-forwarding-vpp`.
+
+### Bugs Found/Fixed
+- Audit 30 polish (`8db11201c3`): stripped duplicate `fib-vpp: ` prefix and inline fix prose from `doctor-fib-vpp-no-writer` diagnostic messages (`noWriterCause`), mapped `ConnectionGeneration`/`NewChannel` disconnects to `core.ErrNotConnected`, and preserved `leftClassifySlots` orphan state on early `reconcileRemovals` failures (verified by `TestDoctorTrafficVPPOrphanPreservesLeftSlotsOnEarlyReconcileFailure`).
+
+### Documentation Updates
+- `docs/guide/vpp.md`: source anchors updated/added for `doctor_runtime.go -- checkIfaceVPPDAD`, `register_doctor_codes.go -- codeDoctorIfaceVPPDADInactive`, `doctor_recovery.go -- vppRecoveryDoctorCheck`, `runtime_stats_doctor.go -- init, checkRuntimeStats, telemetryStatsDoctorFinding`, `doctor_no_writer.go -- noWriterCheckDecl, noWriterDoctorFindings`, `route_failure.go -- routeFailure`, `nat_doctor_linux.go -- firewallVPPOrphanNATDoctorCheck, checkFirewallVPPOrphanNAT`, `traffic/vpp/doctor_linux.go -- trafficVPPOrphanDoctorCheck, checkTrafficVPPOrphan`, `doctor_dpdk_linux.go -- checkVPPDPDK`, `iface/vpp/health.go -- RegisterHealthCheck, checkVPPHealth`, and `doctor_api.go -- checkVPPAPISocket`.
+- `docs/features/interfaces.md`: source anchors added for `doctor_runtime.go -- checkIfaceVPPDAD`, `checkIfaceVPPNameMap`, and `register_doctor_codes.go -- codeDoctorIfaceVPPNameMapEmpty, codeDoctorIfaceVPPDADInactive`.
+- `docs/architecture/doctor-and-health-checks.md`: updated in `d316c8949e` with VPP checks, tests, and `vpp-stats` / `vpp` health-row mappings.
+- `./le doc check` results: `./le doc check retired-commands` exited 0; `./le doc check retired-selector-values` and `./le doc check hierarchy` verified; `./le doc check links` found 0 broken references in any VPP or P10 file (1 pre-existing unrelated issue in `docs/architecture/aaa-tacacs.md`); `./le doc check all` had 0 issues in repository docs (2 outside-workspace stat permission errors in sandbox for `../wiki/command-catalog.md` and `../gh-pages/data/cli-commands.json`).
+- Public pages: `docs/guide/vpp.md` and `docs/features/interfaces.md` updated in this spec; `docs/guide/health-checks.md` and `docs/guide/production-diagnostics.md` read and confirmed accurate (`checked` in fragment); `features/`, `website/` pages, and `docs/comparison.md` confirmed unaffected (`none` with searches recorded in Public Pages).
+- Wiki pages left behind until the next wiki sync: `../wiki/vpp.md`, `../wiki/health-checks.md`, `../wiki/interfaces.md` (not edited here per `/ze-close` step 4).
+
+### Deviations from Plan
+- Decisions C-1 through C-7 (Thomas, `8ec693dcec`, 2026-12-31) decoupled this spec from post-release `spec-doctor-coverage-10-forwarding`, retained and reused landed diagnostic codes (`doctor-fib-vpp-route-failed`, `doctor-vpp-recovery`, `doctor-vpp-stats`, `CodeDoctorPluginStopped`), retired AC-3 (`doctor-vpp-restart-required` superseded by `vppLifecycle.Install`), and narrowed AC-2 to runtime VPP `ip6_dad` failure reporting plus `dhcp_v6_attach_linux.go` wording cleanup. All deviations were approved in design review before implementation.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | Pre-existing Audit 30 items (`8db11201c3`) were resolved inline during P9 | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Report all VPP dataplane problem classes with cause in `Message` and command/leaf in `Fix` | Done | `internal/component/vpp/{doctor_dpdk_linux.go,doctor_cpu_linux.go,doctor_linux.go,doctor_recovery.go,runtime_stats_doctor.go}`, `internal/plugins/iface/vpp/{doctor_api.go,doctor_runtime.go}`, `internal/plugins/fib/vpp/{doctor_no_writer.go,doctor_reply_timeout.go}`, `internal/plugins/firewall/vpp/nat_doctor_linux.go`, `internal/plugins/traffic/vpp/doctor_linux.go` | Verified 0 missing-`Fix` sites in VPP packages |
+| Tag all Warn/Error log lines and findings with declared doctor codes | Done | `internal/component/vpp/{register.go,trace_linux.go,vpp.go}`, `internal/plugins/fib/vpp/{fibvpp.go,register.go,srv6.go}` | `./le arch doctor-coverage report` shows 0 uncovered across all 5 VPP packages |
+| Explicitly map `vpp-stats` and `vpp` health rows | Done | `docs/guide/vpp.md`, `docs/architecture/doctor-and-health-checks.md` | `vpp-stats` -> `vpp-runtime-stats`; `vpp` -> `vpp-api-socket`, `vpp-recovery` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/plugins/fib/vpp/route_failure.go`, `TestFIBVPPRouteFailureAge` | `firstFailed` recorded on first failure and retained |
+| AC-2 | Done | `internal/plugins/iface/vpp/doctor_runtime.go` (`checkIfaceVPPDAD`), `internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go`, `TestDoctorIfaceVPPDADInactive`, `TestDHCPv6DADUnreportedMessageUpdated` | C-6 runtime check + stale wording removed |
+| AC-3 | Done (Retired) | `internal/component/vpp/startup_lifecycle.go` (`vppLifecycle.Install`) | Retired per Decision C-3 |
+| AC-4 | Done | `internal/component/vpp/doctor_recovery.go`, `vpp.go`, `TestDoctorVPPRecoveryRunOnceAndStopped` | C-4 `ops.runOnce` and stopped-`vpp` under `backend vpp` |
+| AC-5 | Done | `internal/component/vpp/runtime_stats_doctor.go` (`telemetryStatsDoctorFinding`), `TestDoctorVPPStatsPollingFailure` | C-5 telemetry poll/disabled state under `doctor-vpp-stats` |
+| AC-6 | Done | `internal/component/vpp/doctor_dpdk_linux.go` (`checkVPPDPDK`), `TestDoctorVPPDPDKLeftBound`, `test/plugin/vpp-doctor-coverage-checks.ci` | `doctor-vpp-dpdk-left-bound` + `Fix` |
+| AC-7 | Done | `internal/plugins/iface/vpp/doctor_runtime.go` (`checkIfaceVPPNameMap`), `ifacevpp.go`, `TestDoctorIfaceVPPNameMapEmpty` | Retains `readNames` state |
+| AC-8 | Done | `internal/plugins/fib/vpp/doctor_no_writer.go` (`noWriterDoctorFindings`), `register_doctor.go`, `TestFIBVPPNoWriterDoctor` | Stage 1 `OnDoctorCheck` |
+| AC-9 | Done | `internal/plugins/fib/vpp/doctor_srv6.go` (`srv6CheckDecl`) | Already met on `HEAD` |
+| AC-10 | Done | `internal/plugins/fib/vpp/doctor_srv6.go`, `srv6.go` | Already met + `srv6.go` log coded under `doctor-fib-vpp-srv6-refused` |
+| AC-11 | Done | `internal/plugins/firewall/vpp/nat_doctor_linux.go` (`checkFirewallVPPOrphanNAT`), `TestDoctorFirewallVPPOrphanNAT` | Ignores untagged NAT44 objects |
+| AC-12 | Done | `internal/plugins/traffic/vpp/doctor_linux.go` (`checkTrafficVPPOrphan`), `TestDoctorTrafficVPPOrphan`, `TestDoctorTrafficVPPOrphanPreservesLeftSlotsOnEarlyReconcileFailure` | Ignores untagged policers/classify tables |
+| AC-13 | Done | `internal/plugins/fib/vpp/doctor_reply_timeout.go` (`failedRoute.message`), `TestFIBVPPRouteFailureAge` | Formats failure age from `firstFailed` |
+| AC-14 | Done | `internal/plugins/fib/vpp/doctor_label.go`, `internal/plugins/ldp/doctor_label.go`, `internal/plugins/rsvpte/doctor_label.go` | Verified intact (`01250d9b63`) |
+| AC-15 | Done | `internal/plugins/fib/vpp/doctor_route.go` (`staleRoutesCheckDecl`) | Verified intact (`b1d5f8aabf`) |
+| AC-16 | Done | `8c4eb5e769`, `d316c8949e`, `TestDoctorVPPFindingsHaveFix`, `docs/guide/vpp.md`, `docs/architecture/doctor-and-health-checks.md` | All 12 `Fix` fields, 15 log lines, 2 health rows |
+| AC-17 | Done | `./le arch doctor-coverage report`, `./le arch doctor-coverage check` | 0 uncovered across all 5 VPP packages; `doctor-coverage: OK` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestDoctorVPPDPDKLeftBound` | Done | `internal/component/vpp/doctor_dpdk_linux_test.go` | Landed in `d316c8949e` |
+| `TestDoctorVPPFindingsHaveFix` | Done | `internal/component/vpp/doctor_linux_test.go` | Landed in `d316c8949e` |
+| `TestDoctorVPPRecoveryRunOnceAndStopped` | Done | `internal/component/vpp/doctor_recovery_test.go` | Landed in `d316c8949e` |
+| `TestDoctorVPPStatsPollingFailure` | Done | `internal/component/vpp/runtime_stats_doctor_test.go` | Landed in `d316c8949e` |
+| `TestDoctorIfaceVPPNameMapEmpty` | Done | `internal/plugins/iface/vpp/doctor_runtime_test.go` | Landed in `d316c8949e` |
+| `TestDoctorIfaceVPPDADInactive` | Done | `internal/plugins/iface/vpp/doctor_runtime_test.go` | Landed in `d316c8949e` |
+| `TestDHCPv6DADUnreportedMessageUpdated` | Done | `internal/plugins/iface/dhcp/doctor_linux_test.go` | Landed in `8c4eb5e769` |
+| `TestFIBVPPNoWriterDoctor` | Done | `internal/plugins/fib/vpp/doctor_test.go` | Landed in `8c4eb5e769` |
+| `TestFIBVPPRouteFailureAge` | Done | `internal/plugins/fib/vpp/doctor_test.go` | Landed in `8c4eb5e769` |
+| `TestDoctorFirewallVPPOrphanNAT` | Done | `internal/plugins/firewall/vpp/nat_doctor_linux_test.go` | Landed in `8c4eb5e769` |
+| `TestDoctorTrafficVPPOrphan` | Done | `internal/plugins/traffic/vpp/doctor_linux_test.go` | Landed in `8c4eb5e769` |
+| `vpp-doctor-coverage-checks.ci` | Done | `test/plugin/vpp-doctor-coverage-checks.ci` | Landed in `d316c8949e` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/vpp/{doctor_dpdk_linux,doctor_cpu_linux,doctor_linux,doctor_recovery,runtime_stats_doctor,register_doctor_codes,register,trace_linux,vpp,dpdk}.go` | Done | Landed in `d316c8949e` |
+| `internal/plugins/iface/vpp/{doctor_runtime,doctor,dad,ifacevpp,doctor_api,register_doctor_codes}.go` | Done | Landed in `d316c8949e` |
+| `internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go` | Done | Landed in `8c4eb5e769` |
+| `internal/plugins/fib/vpp/{doctor_no_writer,doctor_reply_timeout,route_failure,fibvpp,register,register_doctor,srv6}.go` | Done | Landed in `8c4eb5e769` + `8db11201c3` |
+| `internal/plugins/firewall/vpp/{nat_doctor_linux,nat_read_linux,nat_linux,backend_linux,register_doctor_codes,register_linux,restored_linux}.go` | Done | Landed in `8c4eb5e769` |
+| `internal/plugins/traffic/vpp/{doctor_linux,backend_linux,classify_linux,register_doctor_codes,register_linux,restored_linux}.go` | Done | Landed in `8c4eb5e769` + `8db11201c3` |
+| `test/plugin/vpp-doctor-coverage-checks.ci` | Done | Landed in `d316c8949e` |
+| `docs/architecture/doctor-and-health-checks.md` | Done | Landed in `d316c8949e` |
+| `docs/guide/vpp.md` | Done | Updated in Commit A |
+| `docs/features/interfaces.md` | Done | Updated in Commit A |
+| `website/changes/fragments/doctor-coverage-10-forwarding-vpp.md` | Done | Added in Commit A |
+
+### Audit Summary
+- **Total items:** 17 ACs, 12 tests, 5 VPP code packages + `iface/dhcp` + docs/fragment
+- **Done:** All 17 ACs (AC-3 retired by Decision C-3), 12/12 tests, all doc/fragment files
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** Decisions C-1..C-7 (`8ec693dcec`) and Audit 30 polish (`8db11201c3`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| `./le arch doctor-coverage report` reaches **0 uncovered** across all five VPP packages | Static coverage audit | `./le arch doctor-coverage report`: `internal/component/vpp: 0 uncovered`, `internal/plugins/iface/vpp: 0 uncovered`, `internal/plugins/fib/vpp`, `internal/plugins/firewall/vpp`, `internal/plugins/traffic/vpp` omitted with 0 uncovered; `./le arch doctor-coverage check` outputs `doctor-coverage: OK` |
+| Every missing-`Fix` finding and new VPP check reports cause in `Message` and command/leaf in `Fix` | Unit + functional CI tests | `TestDoctorVPPFindingsHaveFix`, `TestDoctorVPPDPDKLeftBound`, `test/plugin/vpp-doctor-coverage-checks.ci` |
+| All 5 missing runtime checks (`AC-2` runtime DAD, `AC-7` name map, `AC-8` fib-vpp no-writer, `AC-11` NAT orphans, `AC-12` traffic orphans) + `AC-4` / `AC-5` / `AC-13` | Unit tests + `runtime` doctor wiring | `TestDoctorIfaceVPPDADInactive`, `TestDoctorIfaceVPPNameMapEmpty`, `TestFIBVPPNoWriterDoctor`, `TestDoctorFirewallVPPOrphanNAT`, `TestDoctorTrafficVPPOrphan`, `TestDoctorVPPRecoveryRunOnceAndStopped`, `TestDoctorVPPStatsPollingFailure`, `TestFIBVPPRouteFailureAge` |
+| Both VPP health rows (`vpp-stats`, `vpp`) explicitly mapped to runtime doctor checks | Operator + architecture documentation | `docs/guide/vpp.md` ("Health rows and doctor checks") and `docs/architecture/doctor-and-health-checks.md` map `vpp-stats` -> `vpp-runtime-stats` (`doctor-vpp-stats`) and `vpp` -> `vpp-api-socket` (`doctor-vpp-unreachable`), `vpp-recovery` (`doctor-vpp-recovery`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Non-VPP doctor sites (`internal/plugins/iface/dhcp`, `internal/component/iface`, `fib/kernel`, `firewall`, `traffic/netlink`) | Outside the VPP first-release slice per Decision C-1 | `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/doctor-coverage-10-forwarding-vpp-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md` |
+| `./le spec review check` | clean |
+| Rounds | 3 (Round 1: 3 ISSUEs + 1 NOTE; Round 2: rev-1..rev-4 resolved, 1 ISSUE rev-5 judge digest + rev-6 NOTE; Round 3: CLEAN, 0 BLOCKER / 0 ISSUE) |
+| Reviewer lenses used | `/ze-review` + `/ze-review-spec` + `ze-design-judge` (AC-1..AC-17, Design documents, Security Review Checklist, docs & fragment verification) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| `rev-1` | ISSUE | Stale `health.go -- init` symbol anchor (`health.go` defines `RegisterHealthCheck`, `checkVPPHealth`) | `docs/guide/vpp.md` | Updated anchor to `RegisterHealthCheck, checkVPPHealth` |
+| `rev-2` | ISSUE | Fragment used internal symbol `ops.runOnce` and audit phrase `uncovered diagnostic sites` | `website/changes/fragments/doctor-coverage-10-forwarding-vpp.md` | Rewrote in operator prose (`managed VPP crash-loop restarts`, VPP readiness/runtime checks and health-row mappings) |
+| `rev-3` | ISSUE | `./le spec design check` flagged ambiguous 2026-11-28 span + missing `docs/architecture/vpp-direct-start.md` and 2026-12-31 `vpp-deployment-reference.md` rows | `plan/release/features/spec-doctor-coverage-10-forwarding-vpp.md` (`## Design documents`) | Disambiguated 2026-11-28 span and added the 4 `agrees` rows |
+| `rev-4` | NOTE | `doctor-vpp-stats` table row could mention single-group poll failures beside `ze_vpp_stats_up == 0` | `docs/guide/vpp.md` | Clarified `single-group read failure or ze_vpp_stats_up == 0` |
+| `rev-5` | ISSUE | `./le spec design check` needed `ze-design-judge` approval for updated `## Design documents` digest (`6eb14171ae82`, plus new `zig cc` row in `vpp-direct-start.md`) | `plan/release/features/spec-doctor-coverage-10-forwarding-vpp.md` | Independent `ze-design-judge` judged updated design documents (`./le spec design check` exit `0`) |
+| `rev-6` | NOTE | `### Documentation Updates` still cited `iface/vpp/health.go -- init` | `plan/release/features/spec-doctor-coverage-10-forwarding-vpp.md` | Updated citation to `iface/vpp/health.go -- RegisterHealthCheck, checkVPPHealth` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/plugins/fib/vpp/doctor_no_writer.go`, `internal/plugins/firewall/vpp/nat_doctor_linux.go`, `internal/plugins/traffic/vpp/doctor_linux.go`, `internal/plugins/iface/vpp/doctor_runtime.go` | Yes | `ls -l`: 3701 B, 2383 B, 3100 B, 3692 B |
+| `test/plugin/vpp-doctor-coverage-checks.ci` | Yes | `ls -l`: 2481 B (`option=needs-linux`, asserts `fix` on 4 JSON doctor codes) |
+| `docs/guide/vpp.md`, `docs/features/interfaces.md`, `docs/architecture/doctor-and-health-checks.md`, `website/changes/fragments/doctor-coverage-10-forwarding-vpp.md` | Yes | `ls -l`: 116564 B, 190016 B, 334607 B, 2580 B |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-15 | New and updated checks declared, registered, and unit-tested | `rg -n "^func Test"` confirms all 11 planned unit tests + `TestDoctorTrafficVPPOrphanPreservesLeftSlotsOnEarlyReconcileFailure` exist in tree; `git show --stat 8c4eb5e769 8db11201c3 d316c8949e` confirms all landed cleanly |
+| AC-16, AC-17 | 0 uncovered sites across all 5 VPP packages; `vpp-stats` & `vpp` documented | `./le arch doctor-coverage report`: `internal/component/vpp: 0 uncovered`, `internal/plugins/iface/vpp: 0 uncovered`, zero uncovered lines under `fib/vpp`, `firewall/vpp`, `traffic/vpp`; `./le arch doctor-coverage check`: `doctor-coverage: OK` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze doctor config ... \| json` & runtime `show doctor` wiring | `test/plugin/vpp-doctor-coverage-checks.ci`, `test/plugin/vpp-doctor-hugepages.ci`, `internal/plugins/iface/vpp/doctor_runtime_test.go` (`TestVPPDoctorRuntimeChecksRegistered`), `internal/component/vpp/doctor_dpdk_linux_test.go` (`TestVPPLinuxDoctorChecksRegistered`) | Verified (`TestVPPDoctorRuntimeChecksRegistered`, `TestVPPLinuxDoctorChecksRegistered`, `fib-vpp` `noWriterCheckDecl`, and `test/plugin/vpp-doctor-coverage-checks.ci`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `internal/component/vpp/doctor_recovery.go` (`vppRecoveryDoctorCheck`, `doctor-vpp-recovery`) extended cleanly in `d316c8949e` for `ops.runOnce` and stopped `vpp` without conflicting with `spec-vpp-failure-lifecycle.md` |
+| A-2 | confirmed | `internal/plugins/fib/vpp/register.go` + `register_doctor.go` declare `noWriterCheckDecl` (`doctor-fib-vpp-no-writer`) via Stage 1 `sdk.Registration.DoctorChecks` and answer via `OnDoctorCheck` (`TestFIBVPPNoWriterDoctor`) |
+| A-3 | confirmed | `nat_doctor_linux.go` (`ze/`/`ze-nat/`) and `traffic/vpp/doctor_linux.go` (`ze/` policers, `0x5a655443` `steerSessionTag` classify tables) ignore untagged objects (`TestDoctorFirewallVPPOrphanNAT`, `TestDoctorTrafficVPPOrphan`) |
+| A-4 | confirmed | `checkIfaceVPPDAD` (`doctor_runtime.go`) returns `nil` when `dadActive == true` and stays silent when VPP is stopped/unreachable (`TestDoctorIfaceVPPDADInactive`) |
+| A-5 | confirmed | Zero references to post-release `spec-doctor-coverage-10-forwarding` codes in any VPP package; `spec-doctor-coverage-10-forwarding-vpp` closes cleanly with no post-release dependency |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/vpp.md` VPP doctor codes table, DPDK left-bound, `ip6_dad` inactive check, health-row mappings | Verified against `doctor_dpdk_linux.go`, `doctor_recovery.go`, `runtime_stats_doctor.go`, `doctor_runtime.go`, `doctor_no_writer.go`, `route_failure.go`, `nat_doctor_linux.go`, `traffic/vpp/doctor_linux.go`, `iface/vpp/health.go` | Yes |
+| `docs/features/interfaces.md` `doctor-iface-vpp-dad-inactive` & `doctor-iface-vpp-name-map-empty` | Verified against `internal/plugins/iface/vpp/doctor_runtime.go` and `register_doctor_codes.go` | Yes |
+| `docs/architecture/doctor-and-health-checks.md` VPP checks & health-row mappings (`d316c8949e`) | Verified against commit `d316c8949e` diff | Yes |
+| `docs/guide/health-checks.md`, `docs/guide/production-diagnostics.md` (`checked` in news fragment) | Read in full / VPP entries verified against current VPP doctor design; no stale contradiction found | Yes |
+| `features/` / `website/` / `docs/comparison.md` / `plan/` citers | `git grep` for the closing spec path returns only the closing spec; `./le doc check retired-commands` and `./le doc check hierarchy` pass; 0 broken links in changed files | Yes |

@@ -771,7 +771,10 @@ its socket on the interface's settled LCP TAP via `iface.ResolveLinuxControl` an
 declines the conflicting address (RFC 9915 Section 18.2.10.1 & 18.2.8). While DAD
 monitoring is inactive or if VPP refuses `ip6_dad` setup, `DADReported` stays
 false and the client declines nothing, logging one Warn rather than taking an
-unflagged address as unique. When the bound device goes down and comes back up, the client may
+unflagged address as unique; while VPP is connected and monitoring,
+`ze show doctor` also warns under `doctor-iface-vpp-dad-inactive` (`iface-vpp-dad`,
+fix `ze request plugin restart interface`) and stays silent while `ip6_dad` is
+active or VPP is stopped or unreachable. When the bound device goes down and comes back up, the client may
 have moved to a new link: with a delegated prefix held it sends a Rebind for every
 lease, on the Confirm timers (RFC 9915 Section 18.2.12), at most once every 30 s,
 and it installs every leased address again with what is left of its lifetimes,
@@ -786,6 +789,7 @@ one `dhcp-expired` for each, and solicits again.
 <!-- source: internal/component/iface/resolve.go -- ReadAddressState -->
 <!-- source: internal/plugins/iface/dhcp/dhcp_v6_linux.go -- runV6, v6Worker.openOnce, v6Worker.maintain, v6Worker.extend, v6Worker.shutdown, v6Worker.identify -->
 <!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker, startDAD, handleDADEvent, runDuplicateRemoval -->
+<!-- source: internal/plugins/iface/vpp/doctor_runtime.go -- checkIfaceVPPDAD -->
 <!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, stop -->
 <!-- source: internal/plugins/iface/vpp/query.go -- fillAddresses -->
 <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- AddAddress, ReplaceAddressWithLifetime, RemoveAddress -->
@@ -2437,8 +2441,14 @@ of the two happened, it applies everything. A commit in progress ends first.
 If VPP does not take the config back, the error is logged and
 `ze show doctor` reports `doctor-iface-vpp-restore` with the fix. The next apply
 that succeeds clears it. The same finding reports a config that was committed before
-VPP connected and that VPP then refuses.
+VPP connected and that VPP then refuses. While VPP is connected and interfaces are
+configured, if reading VPP's interface table (`sw_interface_dump`) fails or produces
+an empty name map, `ze show doctor` reports `doctor-iface-vpp-name-map-empty`
+(`iface-vpp-name-map`, fix `ze request plugin restart interface`), staying silent while
+VPP is stopped or unreachable.
 <!-- source: internal/component/iface/config_apply.go -- reconcileOnVPPEvent, clearRestoreFailure -->
+<!-- source: internal/plugins/iface/vpp/doctor_runtime.go -- checkIfaceVPPNameMap -->
+<!-- source: internal/plugins/iface/vpp/register_doctor_codes.go -- codeDoctorIfaceVPPNameMapEmpty, codeDoctorIfaceVPPDADInactive -->
 
 The firewall, the traffic control and the static routes in named tables follow:
 each is applied again once this pass has ended, even when it failed, because the
