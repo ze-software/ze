@@ -136,6 +136,7 @@ var allowlist = map[string]string{
 	"internal/plugins/fib/kernel/nexthop_linux.go":                         "resolveLoopbackIndex resolves the literal \"lo\" loopback device as a fallback after iface.ResolveLinuxIndex(\"lo\"), never a config-sourced logical selector.",
 	"internal/plugins/iface/vpp/host_netns_linux.go":                       "hostDevice and hostDeviceDown inspect and down Linux netdev names in the host network namespace for VPP LCP host-side setup; owned by the VPP interface backend itself.",
 	"internal/test/fixture/fib_kernel_vpp_parity_linux.go":                 "compiled FIB kernel/VPP parity fixture cleaning up the literal parityDummyLink dummy device it creates in its own test run; fixture topology, no Ze interface backend in the fixture process.",
+	"internal/test/fixture/gr_restart_vrf_linux.go":                        "compiled GR-VRF restart fixture resolving the literal \"lo\" loopback, the yellow VRF link, and the blue/yellow VRF devices it creates and deletes inside its own test namespace to verify redirect routes across daemon restart; the names are fixture topology, and the fixture process has no Ze interface backend or logical selector.",
 }
 
 // patterns match a direct kernel name->device resolution CALL. The trailing '('
