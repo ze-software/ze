@@ -85,7 +85,7 @@ func TestMCPAuthReloaderMirrorsServerPrecedence(t *testing.T) {
 
 	// Each fixed-auth listener is classified against the settings it started
 	// with; changing between these modes is separately refused on reload.
-	reload = mcpAuthReloader(mgmtAuthInputs{
+	reload = mcpAuthReloader(&mgmtAuthInputs{
 		mcpTokenBase:  "flag-token",
 		mcpConfigBase: zeconfig.MCPListenConfig{AuthMode: "secret"},
 	})
@@ -97,7 +97,7 @@ func TestMCPAuthReloaderMirrorsServerPrecedence(t *testing.T) {
 	// including inferred secret mode for a remote listener.
 	boot := zeconfig.MCPEffectiveSettings(zeconfig.MCPListenConfig{BindRemote: true}, "flag-token")
 	require.NoError(t, boot.Validate())
-	reload = mcpAuthReloader(mgmtAuthInputs{
+	reload = mcpAuthReloader(&mgmtAuthInputs{
 		mcpTokenBase:  "flag-token",
 		mcpConfigBase: boot,
 	})
@@ -285,7 +285,7 @@ func TestMCPAuthReloadJudgesListenerSettings(t *testing.T) {
 		t.Helper()
 		cfg, ok := zeconfig.ExtractMCPSettings(boot)
 		require.True(t, ok)
-		return mcpAuthReloader(mgmtAuthInputs{mcpConfigBase: cfg})
+		return mcpAuthReloader(&mgmtAuthInputs{mcpConfigBase: cfg})
 	}
 
 	reload := reloader(t, build("192.0.2.1", "198.51.100.0/24", ""))

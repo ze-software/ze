@@ -106,7 +106,7 @@ func TestMCPReloadThatRemovesTheLastCredentialKeepsIt(t *testing.T) {
 		{"authorization server removed", oauth, "oauth", "set environment mcp oauth authorization-server <url>"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := mcpAuthReloader(mgmtAuthInputs{mcpConfigBase: tc.boot})(mcpSettingsTree(tc.mode))
+			_, _, err := mcpAuthReloader(&mgmtAuthInputs{mcpConfigBase: tc.boot})(mcpSettingsTree(tc.mode))
 			refusal, ok := opererrOf(err)
 			require.True(t, ok, "%v", err)
 			assert.Contains(t, refusal.Problem(), "leaves MCP without a credential")
@@ -117,7 +117,7 @@ func TestMCPReloadThatRemovesTheLastCredentialKeepsIt(t *testing.T) {
 		})
 	}
 
-	_, _, err := mcpAuthReloader(mgmtAuthInputs{mcpConfigBase: secret, mcpTokenBase: "flag-secret"})(mcpSettingsTree("secret"))
+	_, _, err := mcpAuthReloader(&mgmtAuthInputs{mcpConfigBase: secret, mcpTokenBase: "flag-secret"})(mcpSettingsTree("secret"))
 	assert.NoError(t, err, "the flag is the credential, with or without the configured secret")
 }
 
@@ -155,7 +155,7 @@ func TestMCPReloadKeepCredentialFixNamesTheRunningMode(t *testing.T) {
 	} {
 		t.Run(mode, func(t *testing.T) {
 			tc.boot.AuthMode = mode
-			_, _, err := mcpAuthReloader(mgmtAuthInputs{mcpConfigBase: tc.boot})(mcpSettingsTree(""))
+			_, _, err := mcpAuthReloader(&mgmtAuthInputs{mcpConfigBase: tc.boot})(mcpSettingsTree(""))
 			refusal, ok := opererrOf(err)
 			require.True(t, ok, "%v", err)
 			assert.Equal(t, tc.fix, refusal.Fix())

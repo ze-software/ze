@@ -104,11 +104,11 @@ func markMgmtAuth(lm *listenerMigrator, classified map[string]bool) {
 // auth, TLS, and enabled settings are likewise checked before apply by
 // checkGNMIAuthReload.
 func registerMgmtAuthReloaders(lm *listenerMigrator, in mgmtAuthInputs) {
-	lm.setAuthReloader(svcWeb, webAuthReloader(in))
-	lm.setAuthReloader(svcMCP, mcpAuthReloader(in))
+	lm.setAuthReloader(svcWeb, webAuthReloader(&in))
+	lm.setAuthReloader(svcMCP, mcpAuthReloader(&in))
 
 	// REST and gRPC read one api-server block, so they share one answer.
-	api := apiAuthReloader(in)
+	api := apiAuthReloader(&in)
 	lm.setAuthReloader(svcREST, api)
 	lm.setAuthReloader(svcGRPC, api)
 }
@@ -117,7 +117,7 @@ func registerMgmtAuthReloaders(lm *listenerMigrator, in mgmtAuthInputs) {
 // gates every request. A secure web listener carries auth middleware and its own
 // no-users refusal, so only the insecure path is unauthenticated -- the same
 // rule the boot guard applies.
-func webAuthReloader(in mgmtAuthInputs) authReloader {
+func webAuthReloader(in *mgmtAuthInputs) authReloader {
 	return func(tree *zeconfig.Tree) (authIntent, bool, error) {
 		if !in.webFollowsConfig {
 			// A flag or an environment variable owns this answer for the life of
@@ -137,7 +137,7 @@ func webAuthReloader(in mgmtAuthInputs) authReloader {
 // Address migration and toggling `enabled` apply live; authentication and TLS
 // require restart. Removing the block closes the listener while retaining its
 // fixed boot credentials for a later re-enable.
-func mcpAuthReloader(in mgmtAuthInputs) authReloader {
+func mcpAuthReloader(in *mgmtAuthInputs) authReloader {
 	boot := mcpFixedSettings(in.mcpConfigBase, in.mcpTokenBase)
 	return func(tree *zeconfig.Tree) (authIntent, bool, error) {
 		cfg, ok := zeconfig.ExtractMCPSettings(tree)
@@ -196,7 +196,7 @@ func mcpOAuthSourceCandidates(cfg zeconfig.MCPListenConfig) []zeconfig.ListenerC
 // absent block retains the accepted token because an environment- or
 // flag-started transport remains live, but still resolves candidate users so
 // deleting the final user cannot silently expose that listener.
-func apiAuthReloader(in mgmtAuthInputs) authReloader {
+func apiAuthReloader(in *mgmtAuthInputs) authReloader {
 	return func(tree *zeconfig.Tree) (authIntent, bool, error) {
 		cfg, present := zeconfig.ExtractAPISettings(tree)
 		if in.apiCandidateUsers == nil {

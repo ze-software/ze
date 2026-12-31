@@ -64,7 +64,7 @@ func clearAllMgmtListenEnv(t *testing.T) {
 	t.Cleanup(env.ResetCache)
 }
 
-func makeServiceBlockTree(blockPath string, enabled string, entries []vrfnet.Endpoint) *zeconfig.Tree {
+func makeServiceBlockTree(blockPath, enabled string, entries []vrfnet.Endpoint) *zeconfig.Tree {
 	tree := zeconfig.NewTree()
 	cur := tree
 	for step := range strings.SplitSeq(blockPath, "/") {

@@ -35,9 +35,9 @@ var ConfigRefused func(err error)
 // forked with is the config its startup phase names.
 func pluginServerConfigs(plugins []zePlugin.PluginConfig, workDir string) []zePlugin.PluginConfig {
 	configs := make([]zePlugin.PluginConfig, 0, len(plugins))
-	for _, pc := range plugins {
-		pc.WorkDir = workDir
-		configs = append(configs, pc)
+	for i := range plugins {
+		configs = append(configs, plugins[i])
+		configs[len(configs)-1].WorkDir = workDir
 	}
 	return configs
 }
@@ -130,9 +130,10 @@ func declaredModules(declarations []stage1.EarlyDeclaration) []yang.ExternalModu
 // whether it defines a config section.
 func startedPlugins(external []zePlugin.PluginConfig, declarations []stage1.EarlyDeclaration) []zeconfig.StartedPlugin {
 	started := make([]zeconfig.StartedPlugin, 0, len(external))
-	for _, declared := range external {
+	for i := range external {
+		declared := &external[i]
 		started = append(started, zeconfig.StartedPlugin{
-			Declaration: declared,
+			Declaration: *declared,
 			Schema:      schemaOutcome(declared.Name, declarations),
 		})
 	}
@@ -173,9 +174,10 @@ func schemaOutcome(name string, declarations []stage1.EarlyDeclaration) zeconfig
 // itself: it matters only beside the refusal of a name no schema defines.
 func schemalessPlugins(external []zePlugin.PluginConfig, declarations []stage1.EarlyDeclaration) []zePlugin.PluginConfig {
 	var schemaless []zePlugin.PluginConfig
-	for _, declared := range external {
+	for i := range external {
+		declared := &external[i]
 		if schemaOutcome(declared.Name, declarations) == zeconfig.SchemaNone {
-			schemaless = append(schemaless, declared)
+			schemaless = append(schemaless, *declared)
 		}
 	}
 	return schemaless
@@ -187,8 +189,8 @@ func schemalessPlugins(external []zePlugin.PluginConfig, declarations []stage1.E
 // what its program declares. It answers "" for no plugin.
 func schemalessPluginLines(schemaless []zePlugin.PluginConfig) string {
 	var tb textbuf.Buffer
-	for _, declared := range schemaless {
-		tb.Str("error: ").Err(stage1.SchemalessRefusal(declared)).Byte('\n')
+	for i := range schemaless {
+		tb.Str("error: ").Err(stage1.SchemalessRefusal(schemaless[i])).Byte('\n')
 	}
 	return tb.String()
 }
@@ -206,16 +208,17 @@ func recordUndeclaredSchemaStops(declarations []stage1.EarlyDeclaration, schemal
 			pluginserver.RecordUndeclaredSchemaStop(declaration.Plugin, declaration.Err)
 		}
 	}
-	for _, declared := range schemaless {
-		pluginserver.RecordUndeclaredSchemaStop(declared.Name, stage1.SchemalessRefusal(declared))
+	for i := range schemaless {
+		declared := &schemaless[i]
+		pluginserver.RecordUndeclaredSchemaStop(declared.Name, stage1.SchemalessRefusal(*declared))
 	}
 }
 
 // declaredPluginNames answers the names of plugins, for DropDeclaredExcept.
 func declaredPluginNames(plugins []zePlugin.PluginConfig) []string {
 	names := make([]string, 0, len(plugins))
-	for _, pc := range plugins {
-		names = append(names, pc.Name)
+	for i := range plugins {
+		names = append(names, plugins[i].Name)
 	}
 	return names
 }

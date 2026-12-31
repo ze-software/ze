@@ -70,7 +70,7 @@ func commitSurfaceListenerService(surface sourceaccess.CommitSurface) (serviceNa
 	case sourceaccess.SurfaceSSH:
 		return svcSSH, "SSH", true
 	case sourceaccess.SurfaceWeb:
-		return svcWeb, "web", true
+		return svcWeb, svcWeb, true
 	case sourceaccess.SurfaceREST:
 		return svcREST, "REST", true
 	case sourceaccess.SurfaceGRPC:

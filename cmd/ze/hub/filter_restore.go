@@ -232,7 +232,8 @@ func bindLiveRestoreOwners(s *pluginserver.Server, registrations []string, candi
 		}
 		root := participant.Root
 		var names []string
-		for _, endpoint := range candidate {
+		for i := range candidate {
+			endpoint := &candidate[i]
 			if endpoint.CompiledIdentity() == registration && !slices.Contains(names, endpoint.Name) {
 				names = append(names, endpoint.Name)
 			}

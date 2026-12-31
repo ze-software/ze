@@ -53,7 +53,7 @@ func TestGNMISetJudgesNetworkInstance(t *testing.T) {
 				ListenAddr: "127.0.0.1:0",
 				AuthMode:   zeconfig.GNMIAuthModeSecret,
 				Secret:     secret,
-			}, func() *zeconfig.Tree { return zeconfig.NewTree() }, sessions, yangloader.DefaultLoader, nil)
+			}, zeconfig.NewTree, sessions, yangloader.DefaultLoader, nil)
 			failed := make(chan error, 1)
 			go func() { failed <- srv.Serve(t.Context()) }()
 			bindCtx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

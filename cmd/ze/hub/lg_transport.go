@@ -155,19 +155,6 @@ func resolveLGListeners(tree *zeconfig.Tree) ([]lgListener, error) {
 	return cfg.listeners, nil
 }
 
-// lgListenersOf lowers the server entries of a looking-glass block to listeners.
-func lgListenersOf(servers []zeconfig.LGServerEndpoint) []lgListener {
-	if len(servers) == 0 {
-		return nil
-	}
-	listeners := make([]lgListener, 0, len(servers))
-	for _, server := range servers {
-		ep, _ := server.Endpoint()
-		listeners = append(listeners, lgListener{addr: server.Listen(), endpoint: ep, tls: server.TLS})
-	}
-	return listeners
-}
-
 // lgEndpointsOf lifts hub lgListener values back to zeconfig.LGServerEndpoint
 // so PlanLGEndpoints runs over one canonical type.
 func lgEndpointsOf(listeners []lgListener) []zeconfig.LGServerEndpoint {
@@ -190,15 +177,6 @@ func lgAddrToServerEndpoint(addr string) zeconfig.ServerEndpoint {
 		return zeconfig.ServerEndpoint{Host: host, Port: port}
 	}
 	return zeconfig.ServerEndpoint{Host: addr}
-}
-
-// lgListenerAddrs returns the addresses of listeners, in order.
-func lgListenerAddrs(listeners []lgListener) []string {
-	addrs := make([]string, 0, len(listeners))
-	for _, listener := range listeners {
-		addrs = append(addrs, listener.addr)
-	}
-	return addrs
 }
 
 // lgAsksForTLS reports whether one listener's entry asks for TLS: every entry

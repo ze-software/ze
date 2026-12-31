@@ -113,7 +113,7 @@ The console authenticates nobody, so it names the change author from the `USER`
 environment variable, and `unknown` when that variable is empty. The name is
 what `show | blame` reports for the changes the console commits.
 <!-- source: internal/component/cli/client/main.go -- RunAttached, newAttachedModel -->
-<!-- source: cmd/ze/hub/session_editor.go -- attachedConsoleEditor, attachedConsoleUser -->
+<!-- source: cmd/ze/hub/session_editor.go -- attachedConsoleEditorWithHooks, attachedConsoleUser -->
 
 ## Reading command output
 

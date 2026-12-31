@@ -34,7 +34,7 @@ session opens in configuration mode. The web interface gives each authenticated
 user an editor of their own. The console of `ze start --cli` opens at the
 operational prompt, where `configure` enters configuration mode. A `commit now`
 from any of the three reloads the daemon.
-<!-- source: cmd/ze/hub/session_editor.go -- newSessionEditor, attachedConsoleEditor -->
+<!-- source: cmd/ze/hub/session_editor.go -- newSessionEditor, attachedConsoleEditorWithHooks -->
 <!-- source: internal/component/cli/model_keys.go -- handleEnter, the configure arm -->
 
 Command history is immediately available to Up/Down after Enter. A session-owned

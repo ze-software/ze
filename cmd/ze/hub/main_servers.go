@@ -152,16 +152,6 @@ func serverOperationalCommand(s *pluginserver.Server) func(string) bool {
 	}
 }
 
-// endpointsToAddrs converts a slice of config.ServerEndpoint into the
-// "host:port" string slice that every multi-listener binder accepts.
-func endpointsToAddrs(servers []zeconfig.ServerEndpoint) []string {
-	out := make([]string, 0, len(servers))
-	for _, ep := range servers {
-		out = append(out, ep.Listen())
-	}
-	return out
-}
-
 // mergeAuthUsers returns the zefs power user(s) followed by the config-file
 // users. When a config user has the same name as a zefs power user, the config
 // entry takes precedence and the zefs entry is dropped; this lets operators

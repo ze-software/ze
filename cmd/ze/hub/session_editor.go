@@ -1,7 +1,7 @@
 // Design: docs/architecture/hub-architecture.md -- edit session identity
 // Related: session_factory.go -- the SSH session model factory (//go:build ze_ssh)
 // Related: view_factory.go -- cliExecutor, the SSH and web session executor
-// Related: main.go -- attachedConsoleEditor, the `ze start --cli` console
+// Related: main.go -- attachedConsoleEditorWithHooks, the `ze start --cli` console
 //
 // Untagged on purpose: `ze start --cli` reaches config mode in a build with SSH
 // compiled out, so the two surfaces share one definition of an edit session.
@@ -126,17 +126,13 @@ func failedAnswerText(rendered *plugin.RenderedResponse, err error) (string, err
 	return string(encoded), nil
 }
 
-// attachedConsoleEditor builds the edit session for the `ze start --cli`
+// attachedConsoleEditorWithHooks builds the edit session for the `ze start --cli`
 // console, so `configure` reaches config mode there as it does over SSH. It
 // returns nil when there is no config to edit, which leaves the command-only
 // console and its refusal.
 //
 // reloadFn is the notifier the SSH sessions get. A `commit` typed at the
 // attached console therefore reaches the running daemons.
-func attachedConsoleEditor(store storage.Storage, configPath string, reloadFn func() error) *cli.Editor {
-	return attachedConsoleEditorWithHooks(store, configPath, reloadFn, nil, nil)
-}
-
 func attachedConsoleEditorWithHooks(
 	store storage.Storage,
 	configPath string,

@@ -270,7 +270,7 @@ func listenerServiceNameForPath(servicePath string) string {
 	case sourcePathSSH:
 		return "ssh"
 	case sourcePathWeb:
-		return "web"
+		return svcWeb
 	case sourcePathLG:
 		return "looking-glass"
 	case sourcePathMCP:
@@ -288,18 +288,20 @@ func listenerServiceNameForPath(servicePath string) string {
 	}
 }
 
+const wildcardIPv4 = "0.0.0.0"
+
 func listenerEndpointHost(ep *zeconfig.ListenerEndpoint) string {
 	if ep == nil {
-		return "0.0.0.0"
+		return wildcardIPv4
 	}
 	if ep.IP == nil {
-		return "0.0.0.0"
+		return wildcardIPv4
 	}
 	if ep.IP.IsUnspecified() {
 		if ep.IP.To4() == nil {
 			return "::"
 		}
-		return "0.0.0.0"
+		return wildcardIPv4
 	}
 	return ep.IP.String()
 }

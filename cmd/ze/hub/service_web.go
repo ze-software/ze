@@ -116,7 +116,7 @@ func newWebService(server *zeweb.WebServer, broker *zeweb.EventBroker, editors *
 	return &webService{WebServer: server, broker: broker, editors: editors, stopped: make(chan struct{}), drainLimit: webDrainLimit}
 }
 
-func (*webService) Name() string { return "web" }
+func (*webService) Name() string { return svcWeb }
 
 var _ sourceAccessUpdatable = (*webService)(nil)
 
