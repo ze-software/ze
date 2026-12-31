@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | plugin |
-| Priority | P3 |
+| Priority | P2 |
 | Subsystem | forwarding |
-| Release reason | Post-release: VPP is outside the first release, and Thomas said yes to a VPP shaping spec on 2026-11-23. |
+| Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), and subscriber sessions on it need their rate limits |
 | RFC gaps | - |
 | Depends | spec-pppoe-vpp-dataplane |
 | Phase | - |

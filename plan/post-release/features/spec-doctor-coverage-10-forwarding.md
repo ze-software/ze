@@ -29,7 +29,7 @@ Doctor reports every problem class of the forwarding area (interfaces, DHCP and 
 | Firewall and traffic | `internal/component/firewall/**`, `internal/plugins/firewall/nft`, `internal/component/traffic`, `internal/plugins/traffic/netlink` | 15 | IRR check omits a code it emits; nf_tables judged from `/proc/modules` |
 | FIB and policy routing | `internal/plugins/fib/{kernel,p4}`, `internal/plugins/policyroute` | 14 | - |
 
-VPP is post-release (`ai/META-DECISIONS.md`, Goal and scope; Thomas, 2026-11-28). The VPP sub-area (`internal/component/vpp`, `internal/plugins/iface/vpp`, `internal/plugins/fib/vpp`, `internal/plugins/firewall/vpp`, `internal/plugins/traffic/vpp`, 11 gap rows) moved with its rows to `plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`: this spec's `### VPP` section, AC-5, AC-35 and AC-108, the VPP lines of AC-103, AC-105 and AC-107, phases P8 and P9, and their tests, wiring row and files. Ids are not renumbered.
+VPP is post-release (`ai/META-DECISIONS.md`, Goal and scope; Thomas, 2026-11-28). The VPP sub-area (`internal/component/vpp`, `internal/plugins/iface/vpp`, `internal/plugins/fib/vpp`, `internal/plugins/firewall/vpp`, `internal/plugins/traffic/vpp`, 11 gap rows) moved with its rows to `plan/release/features/spec-doctor-coverage-10-forwarding-vpp.md`: this spec's `### VPP` section, AC-5, AC-35 and AC-108, the VPP lines of AC-103, AC-105 and AC-107, phases P8 and P9, and their tests, wiring row and files. Ids are not renumbered.
 
 Rows child 2 owns stay there and get no AC here: interface backend not loaded (class 4), ethernet selector runtime half (class 7), PPPoE session ended (class 6), bridge STP (class 5).
 
@@ -340,7 +340,7 @@ Every row below holds for every check it names: the message states the cause in 
 
 ### VPP
 
-Post-release by the owner's ruling of 2026-11-28 that VPP is post-release. AC-89 to AC-99 and AC-110 moved, with AC-5, AC-35 and AC-108, to `plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`, where they are AC-1 to AC-15 and its "Was" column keeps these ids. AC-108's condition was stale when it moved: fib-vpp consumes `(mpls-fib, entry)` (`internal/plugins/fib/vpp/mplsentry.go`) since `spec-fib-depth` Phase 13, which met it.
+Post-release by the owner's ruling of 2026-11-28 that VPP is post-release. AC-89 to AC-99 and AC-110 moved, with AC-5, AC-35 and AC-108, to `plan/release/features/spec-doctor-coverage-10-forwarding-vpp.md`, where they are AC-1 to AC-15 and its "Was" column keeps these ids. AC-108's condition was stale when it moved: fib-vpp consumes `(mpls-fib, entry)` (`internal/plugins/fib/vpp/mplsentry.go`) since `spec-fib-depth` Phase 13, which met it.
 
 ### Not problem classes (each line carries the named code)
 
@@ -437,7 +437,7 @@ Post-release by the owner's ruling of 2026-11-28 that VPP is post-release. AC-89
 - `internal/plugins/fib/kernel/` (backend, monitor, MPLS entry and label space files) - AC-74..AC-84, AC-87
 - `internal/plugins/fib/p4/` - AC-85
 - `internal/plugins/policyroute/` - AC-6, AC-86..AC-88
-- The VPP packages' files moved post-release with their rows (`plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`, Files to Modify)
+- The VPP packages' files moved post-release with their rows (`plan/release/features/spec-doctor-coverage-10-forwarding-vpp.md`, Files to Modify)
 - `internal/component/iface/yang/ze-iface-conf.yang` - AC-16: the `sysctl-profile` description names the verify refusal
 - `internal/core/diagnostic/codes.go` - metadata of every code with no owner-side registration
 - `docs/architecture/core-design.md`, `docs/architecture/static-routes.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/guide/health-checks.md` - AC-1 renamed codes; the new rows
@@ -504,7 +504,7 @@ Each package is sized for one agent of about 60 tool calls. Agents edit; every t
 | P5 nf_tables capability and traffic | delete the module-list check, enrol the capability; traffic control snapshot and qdisc checks | AC-66, AC-70, AC-71 | - | ∥ P7 |
 | P6 fib-kernel runtime | sync, lag, orphan, reassert, monitor, MPLS install and remove, label space | AC-77, AC-78, AC-80..AC-84 | P1 | ∥ P3 |
 | P7 fib-kernel local, p4, policyroute | netlink socket probe, MPLS guard, forwarding off, routes left, p4, rules left, rollback record and check, covered lines, routes with no kernel writer | AC-6 (policyroute half), AC-74..AC-76, AC-79, AC-85..AC-88, AC-111 | - | ∥ P5 |
-| P8 VPP component | post-release by the owner's ruling of 2026-11-28 that VPP is post-release; moved to `plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`. The number is kept so the later phases are not renumbered | - | - | - |
+| P8 VPP component | post-release by the owner's ruling of 2026-11-28 that VPP is post-release; moved to `plan/release/features/spec-doctor-coverage-10-forwarding-vpp.md`. The number is kept so the later phases are not renumbered | - | - | - |
 | P9 fib-vpp and VPP backends | post-release, as P8 | - | - | - |
 | P10 sysctl and sysrib | the sysctl and sysrib checks and lines | AC-50..AC-58 | - | ∥ P11 |
 | P11 iface apply state | list failed, apply owed, rollback record and check, registry reconcile, tunnel adopted, macvlan recreated, netdev left | AC-6 (iface half), AC-8..AC-13, AC-45 | - | ∥ P10 |
@@ -578,7 +578,7 @@ Each package is sized for one agent of about 60 tool calls. Agents edit; every t
 ## Known Limitations
 - The cross-cutting plugin codes and their checks are `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md`'s (phase P0a); the lines here carry them, and they count as covered once child 12's checks declare them.
 - `internal/plugins/trafficusage` matched this area's path prefix and belongs to the system-plugins child.
-- The VPP doctor classes are post-release (owner ruling 2026-11-28): `plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`. The doctor-coverage gate refuses only an uncovered site on a changed line (`checkLines`), so the VPP sites left uncovered here hold no commit.
+- The VPP doctor classes are post-release (owner ruling 2026-11-28): `plan/release/features/spec-doctor-coverage-10-forwarding-vpp.md`. The doctor-coverage gate refuses only an uncovered site on a changed line (`checkLines`), so the VPP sites left uncovered here hold no commit.
 
 ## Checklist
 
@@ -596,7 +596,7 @@ Each package is sized for one agent of about 60 tool calls. Agents edit; every t
 - [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-111 all demonstrated, except AC-5, AC-35, AC-89..AC-99, AC-108 and AC-110 and the VPP lines of AC-103, AC-105 and AC-107, which moved post-release on 2026-11-28 (`plan/post-release/features/spec-doctor-coverage-10-forwarding-vpp.md`)
+- [ ] AC-1..AC-111 all demonstrated, except AC-5, AC-35, AC-89..AC-99, AC-108 and AC-110 and the VPP lines of AC-103, AC-105 and AC-107, which moved post-release on 2026-11-28 (`plan/release/features/spec-doctor-coverage-10-forwarding-vpp.md`)
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] Scoped package tests under `./le job run`, with the tags `./le repo changed scope print both` names, for each package a phase changed; the named `.ci` files run alone; `needs-linux` files under `./le test qemu`. No agent runs any `./le verify` command

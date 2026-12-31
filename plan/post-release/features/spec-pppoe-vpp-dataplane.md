@@ -584,7 +584,7 @@ RFC 5176 records.
 ### VPP subscriber shaping research — 2026-11-23
 
 Thomas said yes to a VPP shaping spec. Its analysis and high-level design are in
-`plan/post-release/features/spec-vpp-subscriber-shaping.md` (2026-12-29), written
+`plan/release/features/spec-vpp-subscriber-shaping.md` (2026-12-29), written
 for the clean room: whoever works on it MUST NOT open the source of osvbng, VyOS
 or accel-ppp-ng, and MUST NOT read earlier versions of this section in the git
 history.

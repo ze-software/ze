@@ -156,9 +156,9 @@ other session's commit of these two pages meets them first:
 
 | # | Work | First action |
 |---|------|--------------|
-| 1 | Owner choices: the lifecycle questions are answered ("Owner questions" above); his `decision-change` step remains. Still open: E-1 (unknown-outcome creations on form 1), C-1 (where a configured VPP rate lives), and the shaping plugin licence route for a Ze-written clean-room plugin (now C-4 of `plan/post-release/features/spec-vpp-subscriber-shaping.md`) | Present them to Thomas from the two specs |
+| 1 | Owner choices: the lifecycle questions are answered ("Owner questions" above); his `decision-change` step remains. Still open: E-1 (unknown-outcome creations on form 1), C-1 (where a configured VPP rate lives), and the shaping plugin licence route for a Ze-written clean-room plugin (now C-4 of `plan/release/features/spec-vpp-subscriber-shaping.md`) | Present them to Thomas from the two specs |
 | 2 | The lifecycle spec's design | Fresh session, `/ze-spec plan/post-release/features/spec-vpp-failure-lifecycle.md` (post-release, not moved); read VPP's and systemd's source for the ASSUMED facts first; propose the values of the two limits, the deadline and the crash-loop limit, and choices 4, 7 and 8 at its design review |
-| 3 | The VPP shaping spec | Fresh session, `/ze-spec plan/post-release/features/spec-vpp-subscriber-shaping.md`. The analysis and high-level design are there (commit `d8acacdc91`). Do not open the source of `osvbng`, VyOS or `accel-ppp-ng`. |
+| 3 | The VPP shaping spec | Fresh session, `/ze-spec plan/release/features/spec-vpp-subscriber-shaping.md`. The analysis and high-level design are there (commit `d8acacdc91`). Do not open the source of `osvbng`, VyOS or `accel-ppp-ng`. |
 | 4 | PPPoE OD-2 and the F-1 and F-3 fixes | After the lifecycle spec's design: OD-2's drain runs on every declared loss (form 2), never inside the timer; form (1) keeps the sessions through option C |
 | 5 | The per-session VPP policer wiring | The Filter-Id/RADIUS path needs no decision; the configured rate waits on C-1. This fixes the open defect: VPP subscribers forward unpoliced today |
 | 6 | Lab discrimination (revert, rebuild, red) for `product` and `product-framed` | Spec "Real-VPP product lab" |

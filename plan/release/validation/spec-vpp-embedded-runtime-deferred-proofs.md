@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | in-progress |
 | Scope | plugin |
-| Priority | P3 |
+| Priority | P2 |
 | Subsystem | vpp |
-| Release reason | Post-release deferred proofs and evidence-gate re-admission split out at closure of `spec-vpp-embedded-runtime` so only unexecuted real-hardware/release-gate items remain open |
+| Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), so the proofs of the VPP which Ze embeds are owed before it |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
@@ -212,7 +212,7 @@ No network wire protocol, BGP message, NETCONF/YANG schema, or shipped appliance
 - [x] `third_party/vpp-patches-v26.06/README.md` - document `without-0108` / `without-0107` proof variants and live counterfactual observations once measured
 - [x] `plan/journal/library-default-left-in-place.md` - retire 2026-12-22 `0107` row from `open:` to `fixed:` with live RED-vs-GREEN evidence
 - [x] `plan/journal/discarded-error-becomes-destructive.md` - retire 2026-12-22 `0108` row from `open:` to `fixed:` with live RED-vs-GREEN evidence
-- [x] `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` - record observed measurements for Items 1, 2, 3, and 4 (with Item 1 completed under `3c5ba4d6da` and only Item 2 remaining open/blocked)
+- [x] `plan/release/validation/spec-vpp-embedded-runtime-deferred-proofs.md` - record observed measurements for Items 1, 2, 3, and 4 (with Item 1 completed under `3c5ba4d6da` and only Item 2 remaining open/blocked)
 
 ## Public Pages
 
@@ -254,7 +254,7 @@ None -- every mechanism extends existing `VPP_PROOF_VARIANT`, `dockerLabVM`, and
 
 ### Phase 3: Retire journal rows and update records
 - Retire `plan/journal/library-default-left-in-place.md` (2026-12-22 row) and `plan/journal/discarded-error-becomes-destructive.md` (2026-12-22 row) from `open:` to `fixed:`.
-- Record observed Item 1/2/3/4 results in `third_party/vpp-patches-v26.06/README.md` and `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md` (`Status: in-progress`, with Item 1 landed under `3c5ba4d6da` and Item 2 remaining open/blocked).
+- Record observed Item 1/2/3/4 results in `third_party/vpp-patches-v26.06/README.md` and `plan/release/validation/spec-vpp-embedded-runtime-deferred-proofs.md` (`Status: in-progress`, with Item 1 landed under `3c5ba4d6da` and Item 2 remaining open/blocked).
 - Run `./le doc check all` and `./le go lint run`, then commit locally via `./le commit`.
 
 ### Review Gate

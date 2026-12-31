@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | plugin |
-| Priority | P3 |
+| Priority | P2 |
 | Subsystem | vpp |
-| Release reason | `ai/META-DECISIONS.md` (Goal and scope): VPP is post-release, because there is not the time to finish it before the first release, and no VPP work holds that release (Thomas, 2026-11-28, voice-transcribed: "VPP is for post-release", then "yes we do not have the time to complete VPP before the release"). These are the VPP doctor classes of `plan/post-release/features/spec-doctor-coverage-10-forwarding.md`, which keeps its kernel classes in the release |
+| Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), so ze doctor reports its problems as it does for the kernel |
 | RFC gaps | - |
 | Depends | `plan/post-release/features/spec-doctor-coverage-10-forwarding.md`: its renamed report codes (AC-1) and its shared mechanisms land first, and its Required Reading, Existing Mechanisms, Data Flow and Risks hold for these rows too |
 | Phase | - |

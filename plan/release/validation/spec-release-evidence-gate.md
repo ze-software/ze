@@ -236,7 +236,7 @@ post-release ruling; `3c5ba4d6da` (2026-12-30, `ai/META-DECISIONS.md`)
 superseded that deferral so VPP is supported in the first release alongside
 the Linux kernel dataplane, and `vpp-deployment` is now re-admitted at row 10
 of this matrix alongside `spec-release-distribution.md` (completing Item 1 /
-former AC-23 of `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`).
+former AC-23 of `plan/release/validation/spec-vpp-embedded-runtime-deferred-proofs.md`).
 
 The `vpp` functional suite (`./le test vpp`, the VPP stub suite of the
 `internal/le/test/functional/suites.go` table) left row 7 on 2026-11-28 for
@@ -362,7 +362,7 @@ Additional post-wave corrections:
   (`vpp-deployment` and `vpp` suite matrix re-admission) is complete in the
   category table above, while former AC-22 (Item 2 least-privilege Docker proof
   for `vpp-iface` and `vpp`) remains open in
-  `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`.
+  `plan/release/validation/spec-vpp-embedded-runtime-deferred-proofs.md`.
 
 Remaining work: restore the native matrix composition without changing the
 clean-clone contract, then run it on a capable host (Docker, QEMU and required

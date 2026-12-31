@@ -2,7 +2,7 @@
 
 Thomas Mangin, 2026-12-30, resolving **C-1** in
 `plan/post-release/features/spec-pppoe-vpp-dataplane.md` (shared with
-`plan/post-release/features/spec-vpp-subscriber-shaping.md`).
+`plan/release/features/spec-vpp-subscriber-shaping.md`).
 
 ## His words
 
@@ -52,7 +52,7 @@ Asked "Is there not a way to pass the speed directly via radius?" and shown
    `class-of-service`). Commit-time verification checks each consumer's
    referenced policy `mode` against its backend (exact-or-reject: VPP accepts
    `policer` today and refuses `tbf`/`htb` until
-   `plan/post-release/features/spec-vpp-subscriber-shaping.md` enables VPP
+   `plan/release/features/spec-vpp-subscriber-shaping.md` enables VPP
    `tbf`; kernel accepts `tbf`, `htb`, and `policer`). Co-configured kernel
    L2TP (`mode tbf`) and VPP PPPoE (`mode policer`) run side by side on the
    same router (AC-26).

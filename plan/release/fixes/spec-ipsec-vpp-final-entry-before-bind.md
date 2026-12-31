@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | protocol |
-| Priority | P3 |
+| Priority | P1 |
 | Subsystem | ipsec |
-| Release reason | IPsec ships Experimental in the first release, and the VPP data plane is post-release, so the two VPP windows in `RFC4301-5.2-1` and `RFC4301-5.2-9` are post-release work. |
+| Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), so the two IPsec windows on VPP in RFC4301-5.2-1 and RFC4301-5.2-9 are defects of the release |
 | RFC gaps | RFC4301-5-1, RFC4301-5.2-1, RFC4301-5.2-9 |
 | Depends | `spec-vpp-failure-lifecycle` (its phase 5 owns the IPsec replay after a VPP restart, uncommitted on 2026-12-29), `spec-ipsec-refused-commit-restores-the-spd` (a final entry on VPP stops deleting the entries that share its selector) |
 | Phase | - |
