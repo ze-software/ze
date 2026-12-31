@@ -57,7 +57,8 @@ func (r *Reactor) recoveryProviderFix() string {
 	}
 	busy := make(map[string]bool)
 	if r.config != nil {
-		for _, cfg := range r.config.Plugins {
+		for i := range r.config.Plugins {
+			cfg := &r.config.Plugins[i]
 			busy[cfg.Name] = true
 			if cfg.CompiledIdentity() == implementation {
 				return inspect

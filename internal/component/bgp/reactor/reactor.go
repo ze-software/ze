@@ -1551,8 +1551,8 @@ func (r *Reactor) PeerFSMHistory(key netip.AddrPort) ([]plugin.FSMTransitionReco
 // PluginNames returns the names of all configured plugins.
 func (r *Reactor) PluginNamesForTest() []string {
 	names := make([]string, len(r.config.Plugins))
-	for i, p := range r.config.Plugins {
-		names[i] = p.Name
+	for i := range r.config.Plugins {
+		names[i] = r.config.Plugins[i].Name
 	}
 	return names
 }
@@ -2426,6 +2426,8 @@ func (r *Reactor) notifyPeersShutdown(peers []*Peer) {
 // The old settings can stay on a socket after the replacement ends, so
 // endPeerReplacement MUST settle the sockets (settleListenersLocked). The
 // caller MUST hold r.mu.
+//
+//nolint:unused // default-instance wrapper cited by docs/architecture/behavior/peer-lifecycle.md source anchor
 func (r *Reactor) listenSettingsLocked(listenPort int) []*PeerSettings {
 	return r.listenSettingsInInstanceLocked("", listenPort)
 }

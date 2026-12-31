@@ -379,6 +379,8 @@ var (
 // has its address on every port, for the reason it has it on every local address.
 //
 // The caller MUST hold r.mu, for reading or writing.
+//
+//nolint:unused // default-instance wrapper cited by docs/architecture/gtsm.md source anchor
 func (r *Reactor) gtsmRangesLocked() []gtsm.Range {
 	return r.gtsmRangesInInstanceLocked("")
 }

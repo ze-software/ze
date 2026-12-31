@@ -956,13 +956,9 @@ func createdPeerNameCollisionError(addr netip.Addr, name string, existingAddr ne
 	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
-// dropPeerConfig takes one peer's configuration out of the running
+// dropPeerConfigInInstance takes one peer's configuration out of the running
 // configuration. The configuration file keeps the peer until `update bgp
 // config` writes the running set out, for the reason recordCreatedPeerLocked states.
-func (a *reactorAPIAdapter) dropPeerConfig(name string) {
-	a.dropPeerConfigInInstance("", name)
-}
-
 func (a *reactorAPIAdapter) dropPeerConfigInInstance(instance, name string) {
 	a.r.mu.Lock()
 	defer a.r.mu.Unlock()
@@ -988,13 +984,9 @@ func (r *Reactor) dropPeerConfigInInstanceLocked(instance, name string) {
 	r.configTreeSnap.Store(&root)
 }
 
-// peerConfigName answers the name the running configuration declares a peer
+// peerConfigNameInInstance answers the name the running configuration declares a peer
 // under, which is the key of its entry in the peer list. false says the reactor
 // holds no peer at that address.
-func (a *reactorAPIAdapter) peerConfigName(addr netip.Addr) (string, bool) {
-	return a.peerConfigNameInInstance("", addr)
-}
-
 func (a *reactorAPIAdapter) peerConfigNameInInstance(instance string, addr netip.Addr) (string, bool) {
 	a.r.mu.RLock()
 	defer a.r.mu.RUnlock()

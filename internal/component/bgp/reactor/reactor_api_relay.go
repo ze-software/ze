@@ -111,7 +111,7 @@ type relaySource struct {
 	metadata map[string]any
 }
 
-// resolveRelaySource resolves the source peer's forwarding facts and receive
+// resolveRelaySourceInInstance resolves the source peer's forwarding facts and receive
 // encoding context under a single r.mu read.
 //
 // The context is load-bearing, and it is the source peer's receive context with
@@ -122,10 +122,6 @@ type relaySource struct {
 // the unmodified receive context would make every attribute-matching egress
 // filter decode a four-octet AS_PATH at two octets. Everything else that
 // context declares, the ADD-PATH map included, is preserved by the relabel.
-func (a *reactorAPIAdapter) resolveRelaySource(srcAddr netip.Addr) relaySource {
-	return a.resolveRelaySourceInInstance("", srcAddr)
-}
-
 func (a *reactorAPIAdapter) resolveRelaySourceInInstance(instance string, srcAddr netip.Addr) relaySource {
 	out := relaySource{addr: srcAddr}
 	a.r.mu.RLock()

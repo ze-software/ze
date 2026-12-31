@@ -42,15 +42,6 @@ type refreshTarget struct {
 //
 // It holds r.mu while it chooses and releases it before it returns. The caller
 // MUST NOT hold r.mu, here or across the writes it then makes. A peer that does
-// not read holds a write for up to the write deadline, and meanwhile the first
-// writer of r.mu (a config reload, any session that comes up or goes down)
-// would wait for that peer, with every later reader of r.mu behind it. The sent
-// callback of a write reads r.mu too (notifyOneMessage), so a writer queued
-// between the two reads would block the sender on itself for good.
-func (a *reactorAPIAdapter) chooseRefreshTargets(sel *selector.Selector, sender plugin.Sender) ([]refreshTarget, error) {
-	return a.chooseRefreshTargetsInInstance("", sel, sender)
-}
-
 // chooseRefreshTargetsInInstance resolves sel strictly within instance to the
 // peers sender may refresh.
 func (a *reactorAPIAdapter) chooseRefreshTargetsInInstance(instance string, sel *selector.Selector, sender plugin.Sender) ([]refreshTarget, error) {

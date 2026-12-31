@@ -69,8 +69,8 @@ func (r *Reactor) SetAPIProcessCount(count int) {
 	r.bootTimeout.Store(false)
 	r.bootPluginNames = nil
 	if r.config != nil {
-		for _, cfg := range r.config.Plugins {
-			r.bootPluginNames = append(r.bootPluginNames, cfg.Name)
+		for i := range r.config.Plugins {
+			r.bootPluginNames = append(r.bootPluginNames, r.config.Plugins[i].Name)
 		}
 	}
 	r.processCount.Store(int32(count))

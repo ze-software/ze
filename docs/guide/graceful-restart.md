@@ -1504,7 +1504,7 @@ configuration.
 <!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- advertisedStaleLevel -->
 <!-- source: internal/component/bgp/plugins/rib/sent_owner.go -- sentSourceState, replayStaleLevel -->
 <!-- source: internal/component/bgp/plugins/rib/storage/routeentry.go -- AdvertisedStaleLevel -->
-<!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- buildRelayUpdate, resolveRelaySource -->
+<!-- source: internal/component/bgp/reactor/reactor_api_relay.go -- buildRelayUpdate, resolveRelaySourceInInstance -->
 
 The filter and its state stay together when you run `bus { endpoint gr { internal bgp-gr; process separate; } }`. See [Running bgp-gr in a child process](#running-bgp-gr-in-a-child-process).
 

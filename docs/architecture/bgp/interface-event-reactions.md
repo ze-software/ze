@@ -238,7 +238,7 @@ port. Only a known empty claimant
 set closes the original entry, even when the last peer's spelling cannot resolve
 to its key. Other ports and the global listener remain unchanged. A simulation
 without a TCP endpoint uses its exact configured key alone.
-<!-- source: internal/component/bgp/reactor/transport_scope.go -- newListenerBinding, listenerBindingForAddressPort, withStoredDeclaration -->
+<!-- source: internal/component/bgp/reactor/transport_scope.go -- newListenerBinding, listenerBindingForAddressPortInInstance, withStoredDeclaration -->
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- listenerClaimants, listenerPeerKey -->
 <!-- source: internal/component/bgp/reactor/reactor_connection.go -- handleConnectionWithContext, listenerClaimantsForBindingInInstance -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- doRemovePeer -->

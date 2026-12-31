@@ -385,12 +385,8 @@ func (binding listenerBinding) withStoredDeclaration(key string) listenerBinding
 	return binding
 }
 
-// listenerBindingForAddressPort keeps the observed socket when runtime lookup
+// listenerBindingForAddressPortInInstance keeps the observed socket when runtime lookup
 // established one. The caller MUST hold r.mu until the binding is no longer used.
-func (r *Reactor) listenerBindingForAddressPort(addr netip.Addr, port int) listenerBinding {
-	return r.listenerBindingForAddressPortInInstance("", addr, port)
-}
-
 func (r *Reactor) listenerBindingForAddressPortInInstance(instance string, addr netip.Addr, port int) listenerBinding {
 	key, listener, found := r.listenerForAddressPortInInstance(instance, addr, port)
 	if !found {

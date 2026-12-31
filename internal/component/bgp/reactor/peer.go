@@ -1628,22 +1628,22 @@ func (p *Peer) expireReplayFence(seq uint64) {
 // releaseReplayFenceOwner drops owner's hold on this peer's replay fence when
 // the owning plugin exits or fails before reporting ready, lowering the fence
 // and waking parked live forwards once no remaining owner is pending.
-func (p *Peer) releaseReplayFenceOwner(owner, reason string) bool {
+func (p *Peer) releaseReplayFenceOwner(owner, reason string) {
 	if owner == "" {
-		return false
+		return
 	}
 	p.mu.Lock()
 	if !p.initialUpdateOwed.Load() {
 		p.mu.Unlock()
-		return false
+		return
 	}
 	if !slices.Contains(p.replayFence, owner) {
 		p.mu.Unlock()
-		return false
+		return
 	}
 	if _, reported := p.apiSyncSignalled[owner]; reported {
 		p.mu.Unlock()
-		return false
+		return
 	}
 	if p.apiSyncSignalled == nil {
 		p.apiSyncSignalled = make(map[string]struct{}, len(p.replayFence))
@@ -1663,7 +1663,6 @@ func (p *Peer) releaseReplayFenceOwner(owner, reason string) bool {
 	if lowered {
 		p.wakeForwardOverflow()
 	}
-	return lowered
 }
 
 // releaseReplayFenceAbsentOwners credits any replay fence owner that is no

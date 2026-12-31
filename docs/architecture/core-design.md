@@ -2398,7 +2398,7 @@ move the peer to Connecting through `setConnectingOf`, which compares the
 session and changes the state, its gauge and its health record under one hold of
 `p.mu`, the lock a next session is published under. When the peer has left the
 session, nothing is written.
-<!-- source: internal/component/bgp/reactor/refresh_targets.go -- refreshTarget, chooseRefreshTargets -->
+<!-- source: internal/component/bgp/reactor/refresh_targets.go -- refreshTarget, chooseRefreshTargetsInInstance -->
 <!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- sendRouteRefreshContextInInstance -->
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- SoftClearPeer -->
 <!-- source: internal/component/bgp/reactor/peer_send.go -- sendRefreshMarker, sendQueuedRefreshMarker -->

@@ -12,13 +12,6 @@ import (
 	"github.com/ze-software/ze/internal/core/selector"
 )
 
-// matchBoundDestination runs under reactor.mu. Every successful bounded request
-// names an established original Session, never a current address replacement.
-// Permission remains the ordinary filterPermittedPeers decision.
-func (a *reactorAPIAdapter) matchBoundDestination(sel *selector.Selector, origin sendOrigin, routes ...permissionRoutes) ([]*Peer, error) {
-	return a.matchBoundDestinationInInstance("", sel, origin, routes...)
-}
-
 // matchBoundDestinationInInstance runs under reactor.mu, scoped strictly to the
 // named network instance.
 func (a *reactorAPIAdapter) matchBoundDestinationInInstance(instance string, sel *selector.Selector, origin sendOrigin, routes ...permissionRoutes) ([]*Peer, error) {

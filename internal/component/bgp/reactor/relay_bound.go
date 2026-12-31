@@ -236,10 +236,6 @@ func relayOtherPeers(peers []*Peer, source *Peer) []*Peer {
 	}
 	return selected
 }
-func (a *reactorAPIAdapter) relaySourceForRequest(ctx context.Context, address netip.Addr, route *rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) (relaySource, error) {
-	return a.relaySourceForRequestInInstance(ctx, "", address, route, sender, bound)
-}
-
 func (a *reactorAPIAdapter) relaySourceForRequestInInstance(ctx context.Context, instance string, address netip.Addr, route *rpc.StoredRoute, sender plugin.Sender, bound *boundForwardRequest) (relaySource, error) {
 	if bound == nil {
 		return a.originalRelaySourceInInstance(instance, address, route, sender)

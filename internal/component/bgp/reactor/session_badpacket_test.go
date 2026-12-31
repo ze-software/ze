@@ -33,9 +33,9 @@ func badPacketTestSession(addr string) *Session {
 func newestBGPRecord(t *testing.T, peer string) badpacket.PacketRecord {
 	t.Helper()
 	recs := badpacket.Snapshot(badpacket.MaxRecords, "bgp")
-	for _, rec := range recs {
-		if rec.Peer == peer {
-			return rec
+	for i := range recs {
+		if recs[i].Peer == peer {
+			return recs[i]
 		}
 	}
 	t.Fatalf("no badpacket record found for bgp peer %s (total snapshot=%d)", peer, len(recs))

@@ -131,7 +131,7 @@ type mixedRun struct {
 // message each destination was asked to write, in order. It reads until the
 // pool has been quiet for 300ms, because a split UPDATE reaches one destination
 // as several items that may arrive in several batches.
-func mixedForward(t *testing.T, run mixedRun, payload []byte, dests ...*Peer) map[netip.Addr][]mixedMsg {
+func mixedForward(t *testing.T, run *mixedRun, payload []byte, dests ...*Peer) map[netip.Addr][]mixedMsg {
 	t.Helper()
 
 	ctx := bgpctx.EncodingContextForASN4(true)
@@ -319,7 +319,7 @@ func requireSingleField(t *testing.T, rail string, msgs []mixedMsg) {
 	}
 }
 
-func railName(run mixedRun) string {
+func railName(run *mixedRun) string {
 	if run.rs {
 		return "rs"
 	}
@@ -351,8 +351,8 @@ func TestMixedFamilyUpdateRefusedIsWithdrawnPerFamily(t *testing.T) {
 	wantV6 := mixedUnreachValue(2, 1, mixedV6Prefix)
 
 	for _, run := range mixedRails(t, mixedRefuse(t, refusedAddr)) {
-		rail := railName(run)
-		got := mixedForward(t, run, payload,
+		rail := railName(&run)
+		got := mixedForward(t, &run, payload,
 			mixedDest(t, refusedAddr.String()), mixedDest(t, passedAddr.String()))
 
 		refused := got[refusedAddr]
@@ -395,8 +395,8 @@ func TestWithdrawnRoutesAndUnreachRefusedAreSentApart(t *testing.T) {
 	payload := withdrawMergePayload(mixedV4Withdrn, mixedAttr(15, mixedUnreachValue(2, 1, mixedV6Prefix)), nil)
 
 	for _, run := range mixedRails(t, mixedRefuse(t, refusedAddr)) {
-		rail := railName(run)
-		got := mixedForward(t, run, payload, mixedDest(t, refusedAddr.String()))
+		rail := railName(&run)
+		got := mixedForward(t, &run, payload, mixedDest(t, refusedAddr.String()))
 
 		msgs := got[refusedAddr]
 		requireSingleField(t, rail, msgs)
@@ -432,8 +432,8 @@ func TestMixedUpdateWithdrawsOnlyTheLinkLocalOnlyField(t *testing.T) {
 	), mixedV4Legacy)
 
 	for _, run := range mixedRails(t, nil) {
-		rail := railName(run)
-		got := mixedForward(t, run, payload, mixedDest(t, destAddr.String()))
+		rail := railName(&run)
+		got := mixedForward(t, &run, payload, mixedDest(t, destAddr.String()))
 
 		msgs := got[destAddr]
 		requireSingleField(t, rail, msgs)
@@ -466,8 +466,8 @@ func TestUnspecifiedGlobalPairWithdrawnFromMultihopPeer(t *testing.T) {
 	payload := buildUpdatePayload(mixedAttrs(mixedReach(1, pair, mixedV6Prefix)), nil)
 
 	for _, run := range mixedRails(t, nil) {
-		rail := railName(run)
-		got := mixedForward(t, run, payload, mixedDest(t, offLink.String()), mixedDest(t, onLink.String()))
+		rail := railName(&run)
+		got := mixedForward(t, &run, payload, mixedDest(t, offLink.String()), mixedDest(t, onLink.String()))
 
 		var unreach []byte
 		for _, m := range got[offLink] {
@@ -506,8 +506,8 @@ func TestVPNLinkLocalOnlyNextHopWithdrawnFromMultihopPeer(t *testing.T) {
 	payload := buildUpdatePayload(mixedAttrs(mixedReach(128, nh, nlri)), nil)
 
 	for _, run := range mixedRails(t, nil) {
-		rail := railName(run)
-		got := mixedForward(t, run, payload, mixedDest(t, destAddr.String()))
+		rail := railName(&run)
+		got := mixedForward(t, &run, payload, mixedDest(t, destAddr.String()))
 
 		msgs := got[destAddr]
 		require.NotEmpty(t, msgs, "%s: the destination is written the withdrawal", rail)
@@ -549,8 +549,8 @@ func TestASPathResolveFailureCostsWithheldDestinationNothing(t *testing.T) {
 	payload := buildUpdatePayload(attrs, nil)
 
 	for _, run := range mixedRails(t, nil) {
-		rail := railName(run)
-		got := mixedForward(t, run, payload, mixedDest(t, offLink.String()), mixedDest(t, onLink.String()))
+		rail := railName(&run)
+		got := mixedForward(t, &run, payload, mixedDest(t, offLink.String()), mixedDest(t, onLink.String()))
 
 		msgs := got[offLink]
 		require.NotEmpty(t, msgs, "%s: the multihop destination is written the withdrawal", rail)
@@ -593,11 +593,11 @@ func TestReceivedLinkLocalOnlyWithdrawnFromPeerWithoutCapability(t *testing.T) {
 	payload := buildUpdatePayload(mixedAttrs(mixedReach(1, mixedLLNH, mixedV6Prefix)), nil)
 
 	for _, run := range mixedRails(t, nil) {
-		rail := railName(run)
+		rail := railName(&run)
 		refused := mixedDest(t, without.String())
 		refused.negotiated.Load().LinkLocalNextHop = false
 		refused.fwdFacts.Store(refused.buildForwardFacts())
-		got := mixedForward(t, run, payload, refused, mixedDest(t, with.String()))
+		got := mixedForward(t, &run, payload, refused, mixedDest(t, with.String()))
 
 		msgs := got[without]
 		require.NotEmpty(t, msgs, "%s: the destination without the capability is written the withdrawal", rail)
@@ -646,7 +646,7 @@ func TestRouteServerReflectedLinkLocalOnlyWithdrawnFromClientOffTheSegment(t *te
 	advertiser := llnhClient(t, llnhAdvertiserAddr, llnhTwoSegments, false /*nextHopSelf*/)
 	require.True(t, destOnLink(offSegment), "the client off the segment is directly attached")
 
-	got := mixedForward(t, mixedRun{rs: true, source: advertiser}, payload, offSegment, onSegment)
+	got := mixedForward(t, &mixedRun{rs: true, source: advertiser}, payload, offSegment, onSegment)
 
 	off := got[netip.MustParseAddr(llnhOffSegmentAddr)]
 	require.NotEmpty(t, off, "the client off the segment is written the withdrawal")

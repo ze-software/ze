@@ -79,7 +79,7 @@ func (r *Reactor) listenPasswordOf(settings *PeerSettings) listenPassword {
 	}
 }
 
-// leftPasswordLocked returns the password the listening sockets held for
+// leftPasswordInInstanceLocked returns the password the listening sockets held for
 // address until now: that of the peer being replaced there. It stays true when
 // a socket is opened again during the replacement, because that socket gets the
 // password of the peer that left (listenSettingsLocked). It is no password
@@ -88,10 +88,6 @@ func (r *Reactor) listenPasswordOf(settings *PeerSettings) listenPassword {
 // that. A dynamic member counts as no password too: the password of a group is
 // on no listening socket when its neighbor first connects, so nothing says that
 // a connection was signed. The caller MUST hold r.mu.
-func (r *Reactor) leftPasswordLocked(address netip.Addr) listenPassword {
-	return r.leftPasswordInInstanceLocked("", address)
-}
-
 func (r *Reactor) leftPasswordInInstanceLocked(instance string, address netip.Addr) listenPassword {
 	replacement := r.replacementForInInstanceLocked(instance, address)
 	if replacement == nil {

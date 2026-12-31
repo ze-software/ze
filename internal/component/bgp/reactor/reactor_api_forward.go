@@ -773,10 +773,6 @@ func (a *reactorAPIAdapter) ForwardUpdateInInstance(networkInstance string, sel 
 
 // A cached-source admission failure precedes normal destination selection.
 // Count only a destination the command addressed and was authorized to reach.
-func (a *reactorAPIAdapter) recordUnavailableForward(sel *selector.Selector, origin sendOrigin, source *Peer, update *wireu.WireUpdate, reason refusalReason) {
-	a.recordUnavailableForwardInInstance("", sel, origin, source, update, reason)
-}
-
 func (a *reactorAPIAdapter) recordUnavailableForwardInInstance(instance string, sel *selector.Selector, origin sendOrigin, source *Peer, update *wireu.WireUpdate, reason refusalReason) {
 	count := refusedWireUnits(update)
 	a.r.mu.RLock()
