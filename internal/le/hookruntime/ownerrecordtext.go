@@ -435,11 +435,12 @@ func globTyped(segment string) bool {
 // only adds matches. substitutionMark is dropped before the segment is read.
 //
 // A segment path.Match cannot read, as written or translated, is read as
-// matching, as HEAD read one, with one correction. followed says the segment
-// stands before a slash, as every segment that stands for a name other than
-// the directory's last does. Such a segment matches nothing when it cannot
-// end name (segmentEndsElsewhere) and no expansion stands in it: an expansion
-// may end the segment with any byte.
+// matching, as HEAD read one, with two corrections, neither where an expansion
+// stands in it. followed says the segment stands before a slash, as every
+// segment that stands for a name other than the directory's last does. Such a
+// segment matches nothing when it cannot end name (segmentEndsElsewhere): an
+// expansion may end the segment with any byte. The last one matches nothing
+// when it opens with a byte name does not hold (segmentStartsElsewhere).
 func segmentMatches(segment, name string, followed bool) bool {
 	plain := strings.ReplaceAll(segment, substitutionMark, "")
 	matched, err := path.Match(plain, name)
@@ -466,9 +467,41 @@ func segmentMatches(segment, name string, followed bool) bool {
 	}
 	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a glob path.Match cannot read is read as reaching the directory, so its line is judged rather than passed
 	if !followed {
-		return true
+		return !segmentStartsElsewhere(plain, name)
 	}
 	return !segmentEndsElsewhere(plain, name)
+}
+
+// segmentStartsElsewhere reports that no reader of segment, the last of the
+// path judged, can make it stand for name, because the bytes that open it hold
+// one name does not: `*.ci'):` before code cannot stand for `spec-design`, for
+// its `.`.
+//
+// Why it is sound: the segment opens right after a slash, and its leading run
+// of letters, digits, `_`, `.`, `-`, `*`, `?` and quotes holds nothing that
+// ends a word, opens a group or starts an expansion. So every shell keeps each
+// typed byte of the run in the one segment, whatever follows, and a typed byte
+// that name holds in neither case cannot be matched. `x#` is the exception,
+// zsh's `x` repeated no times.
+//
+// It answers false, which leaves the segment read as matching, where the run is
+// followed by a `$`, `^`, `~`, `#` or a backslash, which may change how its
+// last bytes are read, or by a blank. Further on, those bytes change nothing
+// that stands before them.
+func segmentStartsElsewhere(segment, name string) bool {
+	rest := strings.TrimLeftFunc(segment, func(character rune) bool {
+		if strings.ContainsRune(`'"`, character) {
+			return true
+		}
+		return nameCharacter(character)
+	})
+	if rest != "" {
+		if strings.IndexByte("$^~#\\ \t\n", rest[0]) >= 0 {
+			return false
+		}
+	}
+	run := segment[:len(segment)-len(rest)]
+	return strings.Trim(strings.ToLower(run), strings.ToLower(name)+`*?'"`) != ""
 }
 
 // unclosedNegatedBracket reports whether plain is a split regex character

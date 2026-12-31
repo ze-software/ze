@@ -112,7 +112,10 @@ func writeOwnerRecord(ctx context) *verdict {
 // still names it. And a segment path.Match cannot read, which HEAD read as
 // matching any name, does not stand for `tmp` when it ends, before its slash,
 // in a byte no reader turns into `p` (segmentEndsElsewhere): `x = []` before
-// `"a/b"`, or `a\` in `"s/$x/a\/b\/c/"`.
+// `"a/b"`, or `a\` in `"s/$x/a\/b\/c/"`. Nor does such a segment stand for
+// `spec-design` when it opens with a byte that name does not hold
+// (segmentStartsElsewhere): `*.ci'):` before code. The anchor of a Markdown
+// link (`(#the-heading)`) is no zsh globbing flag (globFlagIsAnchor).
 //
 // A body in which nothing may stand for `spec-design` is left out of every
 // reading (ownerRecordNamelessBodies), so a brace the hook cannot place names
@@ -151,13 +154,13 @@ func bashOwnerRecord(ctx context) *verdict {
 	walk := readerWalk{source: command, admit: ownerRecordAdmission(starts), recordWrites: true}
 	line, outside := judgeReaderWalk(command, parse, commandIdentityPrefix(ctx), walk)
 	if outside != "" {
-		return ownerRecordBlockVerdict("a shell line that names it and holds "+outside, trigger)
+		return ownerRecordLineVerdict("a shell line that names it and holds "+outside, trigger)
 	}
 	if written := ownerRecordWrite(command, line, starts); written != "" {
-		return ownerRecordBlockVerdict(written, trigger)
+		return ownerRecordLineVerdict(written, trigger)
 	}
 	if fed := leFedByLine(command, parse); fed != "" {
-		return ownerRecordBlockVerdict(fed+", on a line that names it, so a program the le action runs can be handed the path", trigger)
+		return ownerRecordLineVerdict(fed+", on a line that names it, so a program the le action runs can be handed the path", trigger)
 	}
 	return nil
 }
@@ -271,8 +274,9 @@ func directoryChange(call *syntax.CallExpr) (string, bool) {
 // that stand outside `tmp/` (ownerRecordSlashless), a word with more brace
 // readings than braceAlternativesMax, whose readings are walked instead of
 // listed (ownerRecordUnlistedNamed), an unreadable segment before a slash
-// that cannot end the name it stands for (segmentEndsElsewhere), and a
-// here-document body in which nothing may stand for the directory's last name
+// that cannot end the name it stands for (segmentEndsElsewhere) or a last one
+// that cannot open it (segmentStartsElsewhere), and a here-document body in
+// which nothing may stand for the directory's last name
 // (ownerRecordNamelessBodies), which neither reading judges. The words are
 // read before any body token, and the word walks and the token readings of
 // the line share one budget (ownerRecordWork).
@@ -1461,7 +1465,7 @@ func ownerRecordValueNamedReason(text string, pattern bool, starts []string) str
 	}
 	// A literal path, and the text of a body read as data, is no glob.
 	if pattern {
-		if reason := ownerRecordFlaggedNamedReason(plain, starts); reason != "" {
+		if reason := ownerRecordFlaggedNamedReason(text, starts); reason != "" {
 			return reason
 		}
 	}
@@ -1499,23 +1503,79 @@ func ownerRecordFlaggedNamedReason(text string, starts []string) string {
 	return ""
 }
 
-// globFlagOpening matches the opening of a zsh globbing flag: `(#` and the
-// letter that names the flag.
+// globFlagOpening matches what may open a zsh globbing flag: `(#` and a letter.
 var globFlagOpening = regexp.MustCompile(`\(#[A-Za-z]`)
+
+// globFlagCharacters are the characters a list of zsh globbing flags holds
+// before its `)` (zshexpn(1), "Globbing Flags": `(#ia2)`, `(#c2,3)`), less
+// `q`, after which zsh ignores the rest of the list. A `-` may stand before the
+// number after `a`: zsh reads `(#ia-0)TMP` as `tmp` in either case.
+const globFlagCharacters = "ilIbBmMseuUac0123456789,-"
+
+// globFlagOpened reports whether text opens a zsh globbing flag as written: a
+// globFlagOpening that is no link anchor (globFlagIsAnchor).
+func globFlagOpened(text string) bool {
+	for _, opening := range globFlagOpening.FindAllStringIndex(text, -1) {
+		if !globFlagIsAnchor(text[opening[0]+len("(#"):]) {
+			return true
+		}
+	}
+	return false
+}
+
+// globFlagIsAnchor reports whether rest, the text after a `(#`, is the anchor
+// of a Markdown link (`](#the-startup-hold)`) and no list of flags: letters,
+// digits, `_` and `-` alone up to a `)`, one of which no flag list holds, with
+// no `q` before it. zsh refuses such a list as a bad pattern under
+// extendedglob, and without it the group is the text it spells. Anything else
+// is taken for a flag, the refusing side: no `)`, and a quote, a backslash, a
+// `|`, a blank or an expansion before it.
+func globFlagIsAnchor(rest string) bool {
+	anchor, _, closed := strings.Cut(rest, ")")
+	if !closed {
+		return false
+	}
+	for _, character := range anchor {
+		if !anchorCharacter(character) {
+			return false
+		}
+	}
+	other := strings.TrimLeft(anchor, globFlagCharacters)
+	if other == "" {
+		return false
+	}
+	return other[0] != 'q'
+}
+
+// anchorCharacter reports a character of a link anchor globFlagIsAnchor reads:
+// a character of a name (nameCharacter) that is no `.` and no wildcard.
+func anchorCharacter(character rune) bool {
+	if strings.ContainsRune(".*?", character) {
+		return false
+	}
+	return nameCharacter(character)
+}
 
 // globFlagSpelled reports whether text opens a zsh globbing flag as zsh reads
 // it: as written, or once its line continuations are joined, alone or with
 // its quotes and backslashes dropped too, so a quoted body's
-// `(#\<newline>a1)` and `(#""a1)` open one.
+// `(#\<newline>a1)` and `(#""a1)` open one. In a text that holds
+// substitutionMark every globFlagOpening counts, since an expansion may write
+// the flag beside what reads as an anchor.
 func globFlagSpelled(text string) bool {
-	if globFlagOpening.MatchString(text) {
+	opened := globFlagOpened
+	if strings.Contains(text, substitutionMark) {
+		text = strings.ReplaceAll(text, substitutionMark, "")
+		opened = globFlagOpening.MatchString
+	}
+	if opened(text) {
 		return true
 	}
 	joined := withoutLineContinuations(text)
-	if globFlagOpening.MatchString(joined) {
+	if opened(joined) {
 		return true
 	}
-	return globFlagOpening.MatchString(shellUnquoted(joined))
+	return opened(shellUnquoted(joined))
 }
 
 // globFlagText is the opening of a flag, written in front of a text whose
@@ -1552,7 +1612,8 @@ func wordHoldsGlobFlag(word *syntax.Word) bool {
 // `tmp/spec-desig[n]`, `tmp/spec-desig[!x]` and `tmp/spec-desig[[:alpha:]]`
 // reach the directory, and a segment neither can read is read as matching,
 // unless it stands before a slash and cannot end the name beside it
-// (segmentEndsElsewhere).
+// (segmentEndsElsewhere), or is the last and cannot open it
+// (segmentStartsElsewhere).
 func ownerRecordSegments(segments []string, pattern bool) bool {
 	_, _, matched := ownerRecordSegmentsMatched(segments, pattern)
 	return matched
@@ -1906,6 +1967,16 @@ func leCommitCreate(command lineCommand) bool {
 		return false
 	}
 	return command.words[2] == "create"
+}
+
+// ownerRecordLineVerdict is the refusal of a shell line: ownerRecordBlockVerdict,
+// and the way out for a line that reaches no record, whose code the hook read as
+// a path there.
+func ownerRecordLineVerdict(what, trigger string) *verdict {
+	refusal := ownerRecordBlockVerdict(what, trigger)
+	refusal.message += "\n  false alarm (nothing on the line reaches that directory): change the file with the Write or Edit tool," +
+		" or write the script to a file with `cat` in one call and run it in the next"
+	return refusal
 }
 
 // ownerRecordBlockVerdict is the refusal both guards print: what, why, and the
