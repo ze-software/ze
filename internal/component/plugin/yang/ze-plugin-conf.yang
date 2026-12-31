@@ -713,6 +713,20 @@ module ze-plugin-conf {
                     ze:help "Maximum retained fleet audit entries (100..100000).";
                 }
             }
+
+            container tasks {
+                description "Configures the centralized hub fleet task retention settings.";
+                ze:help "Managed fleet task retention settings.";
+
+                leaf max-finished {
+                    type uint32 {
+                        range "1..384";
+                    }
+                    default 200;
+                    description "Maximum number of finished fleet tasks retained in the hub store before oldest finished tasks are evicted on completion or configuration reload. Allowed range is 1..384.";
+                    ze:help "Maximum retained finished fleet tasks (1..384).";
+                }
+            }
         }
     }
 }

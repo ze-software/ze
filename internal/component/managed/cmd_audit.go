@@ -33,6 +33,7 @@ const (
 	pipeOpSince   = "since"
 	pipeOpActor   = "actor"
 	pipeOpOutcome = "outcome"
+	pipeOpTask    = "task"
 	pipeOpCount   = "count"
 
 	colAuditEntries = "entries"
@@ -58,6 +59,7 @@ var fleetAuditLimitKeys = newLimitKeySet(pipeOpDevice,
 	limitExample(pipeOpDevice, command.ValueKindName, auditDeviceExample),
 	limitExample(pipeOpOutcome, valueKindFleetAuditOutcome, managedhub.FleetAuditOutcomeRejected),
 	limitExample(pipeOpSince, valueKindFleetAuditTime, auditTimeExample),
+	limitExample(pipeOpTask, valueKindFleetTaskID, taskIDExample),
 	limitExample(pipeOpType, valueKindAuditType, auditTypeExample),
 	limitExample(pipeOpUntil, valueKindFleetAuditTime, auditTimeExample),
 )
@@ -322,6 +324,8 @@ func applyAuditLimit(query *managedhub.FleetAuditQuery, args []string) *plugin.R
 		return setAuditFilter(&query.Actor, pipeOpActor, raw)
 	case pipeOpOutcome:
 		return setAuditFilter(&query.Outcome, pipeOpOutcome, raw)
+	case pipeOpTask:
+		return setAuditFilter(&query.Task, pipeOpTask, raw)
 	case pipeOpSince:
 		return setAuditTime(&query.Since, pipeOpSince, "lower", raw)
 	case pipeOpUntil:

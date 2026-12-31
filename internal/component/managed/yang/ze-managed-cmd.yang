@@ -164,6 +164,42 @@ module ze-managed-cmd {
                 }
             }
 
+            container task {
+                config false;
+                description "Manage retained fleet tasks on the hub: cancel outstanding work or retry failed targets.";
+                ze:help "Cancel or retry a fleet task.";
+
+                container id {
+                    config false;
+                    description "The fleet task identifier, named before the action.";
+                    ze:help "Fleet task identifier.";
+
+                    leaf id {
+                        type string {
+                            length "6..38";
+                            pattern "task-([1-9][0-9]*|x[0-9a-f]{32})";
+                        }
+                        mandatory true;
+                        description "Fleet task identifier (task-<n> or task-x<32 hex>).";
+                        ze:help "Fleet task identifier.";
+                    }
+
+                    container cancel {
+                        config false;
+                        ze:command "ze-managed:fleet-task-cancel";
+                        description "Stops outstanding active work for a cancellable fleet task across authorized devices while keeping completed targets' results.";
+                        ze:help "Cancel outstanding work for a fleet task.";
+                    }
+
+                    container retry {
+                        config false;
+                        ze:command "ze-managed:fleet-task-retry";
+                        description "Starts a linked retry task over the original failed or unknown targets after checking per-device rights and preconditions.";
+                        ze:help "Retry failed targets of a fleet task.";
+                    }
+                }
+            }
+
             container command {
                 config false;
                 description "Run a command on a managed device over its hub connection.";
@@ -351,7 +387,7 @@ module ze-managed-cmd {
             container audit {
                 config false;
                 ze:command "ze-managed:show-fleet-audit";
-                description "Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with | limit actor/device/outcome/since/type/until, page with | first <N> and | limit cursor <cursor>, and count every match with | count.";
+                description "Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with | limit actor/device/outcome/since/task/type/until, page with | first <N> and | limit cursor <cursor>, and count every match with | count.";
                 ze:help "Show centralized fleet audit log entries.";
             }
 

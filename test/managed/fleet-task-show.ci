@@ -6,11 +6,13 @@
 # hub and device daemons, async ZeFS task persistence, SSH CLI pipe dispatch
 # (| get results | where device == edge-01), and disconnected waiting task
 # transition run through real ze hub and device daemons.
-# VALIDATES: spec-fleet-ui-9 AC-8, AC-24, AC-32, WP 3c. The fixture pushes a
-# config to connected edge-01 via ze data import, verifies show fleet task
-# (list without results, actor="the hub"), show fleet task <id> (result row with
-# writer/wanted-version/ack-version), and | get results | where device == edge-01,
-# then disconnects edge-01, pushes again, and verifies the waiting task.
+# VALIDATES: spec-fleet-ui-9 AC-8, AC-16, AC-24, AC-26, AC-32, WP 3c, WP 4c, WP 5.
+# The fixture pushes configs to connected edge-01 via ze data import, verifies
+# show fleet task (list without results, actor="the hub"), show fleet task <id>
+# (result row with writer/wanted-version/ack-version and linked audit-ids),
+# | get results | where device == edge-01, and show fleet audit | limit task <id>,
+# then disconnects edge-01, pushes again to verify the waiting task, and reloads
+# the hub with bus hub tasks max-finished 1 verifying oldest finished eviction.
 # PREVENTS: missing config-push task creation across live daemons, results field
 # leaking in list mode, or broken generic pipe traversal over show fleet task.
 option=storage:value=disk

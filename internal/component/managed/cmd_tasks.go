@@ -195,12 +195,12 @@ func registerTaskCommands() {
 		},
 		command.ColumnOrder{
 			colAlarmID, pipeOpKind, pipeOpTaskState, pipeOpActor, "node", colAlarmSummary, colTaskReason,
-			"tool-id", leafRelayCommand, "command-note", "label-masked", "label-truncated", "retry-of",
+			"tool-id", leafRelayCommand, "command-note", "label-masked", "label-truncated", colTaskRetryOf,
 			"partial", "queued", colTaskCounts, colTaskStartedAt, colTaskUpdatedAt, colTaskEndedAt, colTaskNotSaved,
 		},
 		command.ColumnOrder{
 			colAlarmID, pipeOpKind, pipeOpTaskState, pipeOpActor, "node", colAlarmSummary, colTaskReason,
-			"tool-id", leafRelayCommand, "command-note", "label-masked", "label-truncated", "retry-of",
+			"tool-id", leafRelayCommand, "command-note", "label-masked", "label-truncated", colTaskRetryOf,
 			"partial", "queued", colTaskCounts, colTaskStartedAt, colTaskUpdatedAt, colTaskEndedAt, colTaskNotSaved,
 			colTaskTruncated, colAlarmDegraded, colAlarmDegradedReason,
 			"results-total", colAlarmHasMore, pipeOpCursor, "results",
@@ -221,6 +221,7 @@ func registerTaskCommands() {
 		},
 	)
 	command.RegisterDefaultSelector([]string{fleetTaskPath}, command.SelectByKey(pipeOpTaskID))
+	registerTaskActionCommands()
 }
 
 func handleFleetTask(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -310,9 +311,14 @@ func handleFleetTaskDetail(
 	totalResults := len(projected.visible)
 	end := min(offset+fleetTaskPageMax, totalResults)
 	pageSlice := projected.visible[offset:end]
+	auditIDs := collectTaskAuditIDs(scope, task.ID)
 	results := make([]fleetTaskTargetRow, 0, len(pageSlice))
 	for _, target := range pageSlice {
-		results = append(results, buildTaskTargetRow(task.IsPush, visibility, scope, target))
+		row := buildTaskTargetRow(task.IsPush, visibility, scope, target)
+		if ids := auditIDs[target.Device]; len(ids) > 0 {
+			row.AuditIDs = ids
+		}
+		results = append(results, row)
 	}
 
 	hasMore := end < totalResults
@@ -796,6 +802,28 @@ func decodeTaskCursor(rawCursor, taskID string, totalResults int) (int, error) {
 		)
 	}
 	return payload.Offset, nil
+}
+
+func collectTaskAuditIDs(scope managedhub.FleetDeviceScope, taskID string) map[string][]string {
+	entries, err := managedhub.ManagedAuditQuery(scope, managedhub.FleetAuditQuery{Task: taskID})
+	// refuse-by-default: guards handleFleetTaskDetail -- unreadable audit retention leaves task detail readable without linked audit IDs
+	if err != nil {
+		return nil
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make(map[string][]string)
+	for i := range entries {
+		entry := &entries[i]
+		if entry.Device == "" {
+			continue
+		}
+		var tb textbuf.Buffer
+		tb.Uint(entry.Seq)
+		out[entry.Device] = append(out[entry.Device], tb.String())
+	}
+	return out
 }
 
 func unknownFleetTaskRefusal(taskID string) *plugin.Response {

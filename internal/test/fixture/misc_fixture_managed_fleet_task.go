@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -50,12 +52,24 @@ type fleetTaskFixtureListEnvelope struct {
 }
 
 type fleetTaskFixtureTargetRow struct {
-	Device        string `json:"device"`
-	State         string `json:"state"`
-	Reason        string `json:"reason"`
-	Writer        string `json:"writer"`
-	WantedVersion string `json:"wanted-version"`
-	AckVersion    string `json:"ack-version"`
+	Device        string   `json:"device"`
+	State         string   `json:"state"`
+	Reason        string   `json:"reason"`
+	Writer        string   `json:"writer"`
+	WantedVersion string   `json:"wanted-version"`
+	AckVersion    string   `json:"ack-version"`
+	AuditIDs      []string `json:"audit-ids,omitempty"`
+}
+
+type fleetTaskFixtureAuditEntry struct {
+	Seq      uint64            `json:"seq"`
+	Type     string            `json:"type"`
+	Device   string            `json:"device"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+}
+
+type fleetTaskFixtureAuditEnvelope struct {
+	Entries []fleetTaskFixtureAuditEntry `json:"entries"`
 }
 
 type fleetTaskFixtureDetailEnvelope struct {
@@ -79,6 +93,7 @@ type fleetTaskFixtureDetailEnvelope struct {
 func managedFleetTaskShowDriver(ctx context.Context, args []string) error {
 	return fleetHoldRun(ctx, "managed/fleet-task-show", args, true, func(ctx context.Context, s *fleetHoldScenario) error {
 		var connectedTask fleetTaskFixtureRow
+		var secondTask fleetTaskFixtureRow
 		if err := s.withDevice(ctx, func(daemon *cachedBootDaemon) error {
 			if err := s.requireFollows(ctx, daemon, restoreClientServedRouterID, "the first connection"); err != nil {
 				return err
@@ -146,6 +161,49 @@ func managedFleetTaskShowDriver(ctx context.Context, args []string) error {
 			if filteredRows[0].Device != caTrustClientName {
 				return fmt.Errorf("%s returned %+v, want 1 row for %s", pipeCmd, filteredRows, caTrustClientName)
 			}
+
+			// Verify bidirectional audit<->task link (WP 4c): show fleet audit | limit task <id>
+			// returns entries linked to this push task, and show fleet task <id> shows audit-ids.
+			linkedEntries, rawLinked, err := s.waitTaskAuditEntries(ctx, connectedTask.ID)
+			if err != nil {
+				return err
+			}
+			var wantSeqs []string
+			for i := range linkedEntries {
+				if linkedEntries[i].Device == caTrustClientName && linkedEntries[i].Metadata["task"] == connectedTask.ID {
+					var seqBuf textbuf.Buffer
+					seqBuf.Uint(linkedEntries[i].Seq)
+					wantSeqs = append(wantSeqs, seqBuf.String())
+				}
+			}
+			if len(wantSeqs) == 0 {
+				return fmt.Errorf("show fleet audit | limit task %s returned no entry for %s:\n%s",
+					connectedTask.ID, caTrustClientName, rawLinked)
+			}
+			detailWithAudit, rawDetailWithAudit, err := s.queryFleetTaskDetail(ctx, connectedTask.ID)
+			if err != nil {
+				return err
+			}
+			if len(detailWithAudit.Results) == 0 {
+				return fmt.Errorf("show fleet task %s missing linked audit-ids:\n%s",
+					connectedTask.ID, rawDetailWithAudit)
+			}
+			if len(detailWithAudit.Results[0].AuditIDs) == 0 {
+				return fmt.Errorf("show fleet task %s missing linked audit-ids:\n%s",
+					connectedTask.ID, rawDetailWithAudit)
+			}
+
+			// Create a second succeeded config-push task so max-finished retention trim
+			// has two finished tasks to prune between later.
+			if err := s.requireImportAnswered(ctx, restoreClientServedRouterID); err != nil {
+				return err
+			}
+			secondTask, _, err = s.waitFleetTaskRow(ctx, func(row fleetTaskFixtureRow) bool {
+				return row.ID != connectedTask.ID && row.Kind == "config-push" && row.State == "succeeded"
+			}, "second connected config-push task to succeed")
+			if err != nil {
+				return err
+			}
 			return nil
 		}); err != nil {
 			return err
@@ -156,7 +214,7 @@ func managedFleetTaskShowDriver(ctx context.Context, args []string) error {
 			return err
 		}
 		waitingRow, rawWaitingList, err := s.waitFleetTaskRow(ctx, func(row fleetTaskFixtureRow) bool {
-			return row.ID != connectedTask.ID && row.Kind == "config-push" && row.State == fleetTaskStateWaiting
+			return row.ID != connectedTask.ID && row.ID != secondTask.ID && row.Kind == "config-push" && row.State == fleetTaskStateWaiting
 		}, "disconnected config-push task to enter waiting state")
 		if err != nil {
 			return err
@@ -190,8 +248,67 @@ func managedFleetTaskShowDriver(ctx context.Context, args []string) error {
 			return fmt.Errorf("waiting task target reason=%q missing waiting explanation:\n%s", wt.Reason, rawWaitingDetail)
 		}
 
+		// Reload hub config lowering bus hub tasks max-finished to 1 (WP 5) and verify
+		// the oldest finished task is evicted while the newest finished and waiting tasks stay.
+		reloaded := fleetTaskHubConfigWithMaxFinished(args[0], args[1], args[2], 1)
+		if err := fleetHoldImportBeside(ctx, s.hubImporter, s.hub, caTrustHubName+".conf", []byte(reloaded)); err != nil {
+			return fmt.Errorf("reload hub setting tasks max-finished 1: %w", err)
+		}
+		var lastTrimRaw string
+		var lastTrimErr error
+		trimmed := Poll(ctx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
+			env, raw, qErr := s.queryFleetTaskList(ctx)
+			if raw != "" {
+				lastTrimRaw = raw
+			}
+			lastTrimErr = qErr
+			if qErr != nil {
+				return false
+			}
+			var sawConnected, sawSecond, sawWaiting bool
+			succeededCount := 0
+			for i := range env.Tasks {
+				t := env.Tasks[i]
+				if t.ID == connectedTask.ID {
+					sawConnected = true
+				}
+				if t.ID == secondTask.ID && t.State == "succeeded" {
+					sawSecond = true
+				}
+				if t.ID == waitingRow.ID && t.State == fleetTaskStateWaiting {
+					sawWaiting = true
+				}
+				if t.State == "succeeded" {
+					succeededCount++
+				}
+			}
+			return !sawConnected && sawSecond && sawWaiting && succeededCount == 1
+		})
+		if !trimmed {
+			if lastTrimErr != nil {
+				return fmt.Errorf("wait for tasks max-finished 1 reload trim: %w\nlast response:\n%s", lastTrimErr, lastTrimRaw)
+			}
+			return fmt.Errorf("wait for tasks max-finished 1 reload trim timed out (connected=%s second=%s waiting=%s)\nlast response:\n%s",
+				connectedTask.ID, secondTask.ID, waitingRow.ID, lastTrimRaw)
+		}
+
 		return storageLiveOK("show fleet task listed connected and waiting config-push tasks with per-device results, writers, and pipe filtering")
 	})
+}
+
+func fleetTaskHubConfigWithMaxFinished(sshPort, pluginPort, managedPort string, maxFinished int) string {
+	var b textbuf.Buffer
+	b.Str(restoreClientSSHListener(sshPort))
+	b.Str("bus {\n    hub {\n")
+	b.Str("        tasks { max-finished ").Int(int64(maxFinished)).Str("; }\n")
+	b.Str("        server local { ip 127.0.0.1; port ").Str(pluginPort).
+		Str("; secret \"").Str(caTrustPluginSecret).Str("\"; }\n")
+	b.Str("        server remote-fleet { ip 127.0.0.1; port ").Str(managedPort).
+		Str("; secret \"").Str(caTrustHubSecret).Str("\";\n")
+	b.Str("            client ").Str(caTrustClientName).Str(" { secret \"").Str(caTrustClientSecret).Str("\"; }\n")
+	b.Str("        }\n    }\n}\n")
+	b.Str("bgp {\n    session { asn { local 65000; } }\n    router-id 10.0.0.1\n}\n")
+	return b.String()
 }
 
 func (s *fleetHoldScenario) queryFleetTaskList(ctx context.Context) (fleetTaskFixtureListEnvelope, string, error) {
@@ -253,6 +370,46 @@ func (s *fleetHoldScenario) waitFleetTaskRow(
 			return fleetTaskFixtureRow{}, lastRaw, fmt.Errorf("wait for %s: %w\nlast response:\n%s", desc, lastErr, lastRaw)
 		}
 		return fleetTaskFixtureRow{}, lastRaw, fmt.Errorf("wait for %s timed out\nlast response:\n%s", desc, lastRaw)
+	}
+	return matched, lastRaw, nil
+}
+
+func (s *fleetHoldScenario) waitTaskAuditEntries(
+	ctx context.Context,
+	taskID string,
+) ([]fleetTaskFixtureAuditEntry, string, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, fleetTaskWaitTimeout)
+	defer cancel()
+
+	cmd := "show fleet audit | limit task " + taskID + fleetJSONCompactSuffix
+	var matched []fleetTaskFixtureAuditEntry
+	var lastRaw string
+	var lastErr error
+	ok := Poll(waitCtx, fleetHoldDoctorAttempts, fleetStatusPollDelay, func() bool {
+		raw, err := storageLiveRequest(waitCtx, s.hubOperator, cmd)
+		if raw != "" {
+			lastRaw = raw
+		}
+		lastErr = err
+		if err != nil {
+			return false
+		}
+		var env fleetTaskFixtureAuditEnvelope
+		if decErr := decodeFleetJSONPayload(raw, &env); decErr != nil {
+			lastErr = decErr
+			return false
+		}
+		if len(env.Entries) == 0 {
+			return false
+		}
+		matched = env.Entries
+		return true
+	})
+	if !ok {
+		if lastErr != nil {
+			return nil, lastRaw, fmt.Errorf("wait for %s: %w\nlast response:\n%s", cmd, lastErr, lastRaw)
+		}
+		return nil, lastRaw, fmt.Errorf("wait for %s timed out\nlast response:\n%s", cmd, lastRaw)
 	}
 	return matched, lastRaw, nil
 }

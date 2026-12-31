@@ -74,6 +74,12 @@ type DivergenceTarget struct {
 	// non-blocking audit log. Nil disables audit recording (used by unit tests
 	// that do not attach a hub audit store).
 	RecordAudit func(managedhub.FleetAuditEntry) bool
+	// RunAdopt optionally wraps adopt writes to attribute any config-changed
+	// notice to one divergence-resolution task. When nil, ManagedRunDivergenceAdopt runs.
+	RunAdopt func(device, account, surface string, fn func() (string, error)) (string, error)
+	// RecordRevertTask optionally records a divergence-resolution task for a revert.
+	// When nil, ManagedRecordDivergenceRevertTask runs.
+	RecordRevertTask func(device, account, deviceVersion, hubVersion string) string
 }
 
 // divergenceTarget holds the target while the daemon's managed server runs.
@@ -152,8 +158,17 @@ func handleDivergenceRevert(cmdCtx *plugindispatch.CommandContext, validated com
 	if refusal != nil {
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
+	actor, surface := divergenceAuditContext(cmdCtx)
+	recordRevert := target.RecordRevertTask
+	if recordRevert == nil {
+		recordRevert = managedhub.ManagedRecordDivergenceRevertTask
+	}
+	taskID := recordRevert(client, actor, reverted.DeviceVersion, reverted.HubVersion)
 	if target.RecordAudit != nil {
-		actor, surface := divergenceAuditContext(cmdCtx)
+		meta := map[string]string{"winner": "hub"}
+		if taskID != "" {
+			meta["task"] = taskID
+		}
 		target.RecordAudit(managedhub.FleetAuditEntry{
 			Type:            managedhub.FleetAuditDivergenceRevert,
 			Device:          client,
@@ -162,7 +177,7 @@ func handleDivergenceRevert(cmdCtx *plugindispatch.CommandContext, validated com
 			Outcome:         managedhub.FleetAuditOutcomeSuccess,
 			Version:         reverted.HubVersion,
 			PreviousVersion: reverted.DeviceVersion,
-			Metadata:        map[string]string{"winner": "hub"},
+			Metadata:        meta,
 		})
 	}
 	// The decision writes no client-<name>.conf, so the store's write
@@ -442,23 +457,41 @@ func handleDivergenceAdopt(cmdCtx *plugindispatch.CommandContext, validated comm
 				"so it serves no client a copy could be adopted for",
 			"ze doctor")), nil
 	}
-	adopted, refusal := adoptHeld(target.Store, target.servesVisible(cmdCtx), client, version)
-	if refusal != nil {
-		return plugin.OperatorErrorResponse(refusal), nil
+	actor, surface := divergenceAuditContext(cmdCtx)
+	runAdopt := target.RunAdopt
+	if runAdopt == nil {
+		runAdopt = managedhub.ManagedRunDivergenceAdopt
+	}
+	var adopted divergenceAdopted
+	var adoptErr *opererr.Error
+	taskID, _ := runAdopt(client, actor, surface, func() (string, error) {
+		var innerRefusal *opererr.Error
+		adopted, innerRefusal = adoptHeld(target.Store, target.servesVisible(cmdCtx), client, version)
+		if innerRefusal != nil {
+			adoptErr = innerRefusal
+			return "", innerRefusal
+		}
+		return adopted.DeviceVersion, nil
+	})
+	if adoptErr != nil {
+		return plugin.OperatorErrorResponse(adoptErr), nil //nolint:nilerr // operator refusal returned as structured response
 	}
 	if target.RecordAudit != nil {
-		actor, surface := divergenceAuditContext(cmdCtx)
+		meta := map[string]string{
+			"winner": "device",
+			"stamp":  adopted.Stamp,
+		}
+		if taskID != "" {
+			meta["task"] = taskID
+		}
 		target.RecordAudit(managedhub.FleetAuditEntry{
-			Type:    managedhub.FleetAuditDivergenceAdopt,
-			Device:  client,
-			Actor:   actor,
-			Surface: surface,
-			Outcome: managedhub.FleetAuditOutcomeSuccess,
-			Version: adopted.DeviceVersion,
-			Metadata: map[string]string{
-				"winner": "device",
-				"stamp":  adopted.Stamp,
-			},
+			Type:     managedhub.FleetAuditDivergenceAdopt,
+			Device:   client,
+			Actor:    actor,
+			Surface:  surface,
+			Outcome:  managedhub.FleetAuditOutcomeSuccess,
+			Version:  adopted.DeviceVersion,
+			Metadata: meta,
 		})
 	}
 	return &plugin.Response{Status: plugin.StatusDone, Data: adopted}, nil

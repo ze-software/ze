@@ -57,7 +57,7 @@ func prepareManagedReload(tree *zeconfig.Tree, srv *managedhub.ManagedServer) (*
 		return nil, nil //nolint:nilnil // no managed store was opened by this daemon: no plan to apply
 	}
 	listens, certificate := managedListeners(&cfg)
-	return srv.PrepareManagedListenersWithHistoryAlarmsAndAudit(listens, certificate, cfg.History, cfg.Alarms, cfg.Audit)
+	return srv.PrepareManagedListenersWithAll(listens, certificate, cfg.History, cfg.Alarms, cfg.Audit, cfg.Tasks)
 }
 
 // startManagedServer starts the registry and its workers on the daemon's store.
@@ -107,6 +107,7 @@ func startManagedServerWithSourceAccess(ctx context.Context, store storage.Stora
 		History:      hubConfig.History,
 		Alarms:       hubConfig.Alarms,
 		Audit:        hubConfig.Audit,
+		Tasks:        hubConfig.Tasks,
 		SourceAccess: sourceAccess,
 	})
 	// refuse-by-default: guards runYANGConfig -- a construction failure leaves no server to start, publish or pass to the fleet commands

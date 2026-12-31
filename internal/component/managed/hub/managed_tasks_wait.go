@@ -154,7 +154,7 @@ func (s *ManagedTaskStore) ApplyPushConnect(device string, at time.Time) {
 	s.mu.Lock()
 	var touched []string
 	for _, task := range s.order {
-		if !task.IsPush {
+		if !isVersionTrackedTask(task) {
 			continue
 		}
 		idx, ok := task.lookupTargetIndex(device)
@@ -195,7 +195,7 @@ func (s *ManagedTaskStore) ApplyPushDisconnect(device string, at time.Time, serv
 	var stageList []stagedTargetUpdate
 
 	for _, task := range s.order {
-		if !task.IsPush {
+		if !isVersionTrackedTask(task) {
 			continue
 		}
 		idx, ok := task.lookupTargetIndex(device)
@@ -348,7 +348,7 @@ func (s *ManagedTaskStore) TickPushTasks(now time.Time) {
 
 	// 2. Time out Running targets (>=120s from NoticeSentAt) and connected Waiting targets (>=120s from ConnectedWaitSince).
 	for _, task := range s.order {
-		if !task.IsPush {
+		if !isVersionTrackedTask(task) {
 			continue
 		}
 		for _, t := range task.Targets {

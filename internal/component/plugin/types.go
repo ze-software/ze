@@ -903,8 +903,47 @@ func ValidateHubAuditConfig(cfg HubAuditConfig) error {
 	return nil
 }
 
-// HubConfig holds bus hub transport, metric history, alarm, and audit configuration.
-// Extracted from: bus { hub { server ...; client ...; allow-from ...; deny-from ...; history { ... }; alarms { ... }; audit { ... } } }.
+// Hub tasks retention defaults and bounds.
+const (
+	DefaultTasksMaxFinished = 200
+	MinTasksMaxFinished     = 1
+	MaxTasksMaxFinished     = 384
+)
+
+// HubTasksConfig holds hub-side fleet task retention settings extracted from:
+// bus { hub { tasks { ... } } }.
+type HubTasksConfig struct {
+	MaxFinished int
+}
+
+// DefaultHubTasksConfig returns the default fleet task retention settings
+// matching ze-plugin-conf.yang defaults.
+func DefaultHubTasksConfig() HubTasksConfig {
+	return HubTasksConfig{
+		MaxFinished: DefaultTasksMaxFinished,
+	}
+}
+
+// ValidateHubTasksConfig validates the hub fleet task retention ceiling,
+// returning an operator error naming the exact set bus hub tasks fix command
+// on any out-of-range value.
+func ValidateHubTasksConfig(cfg HubTasksConfig) error {
+	var tb textbuf.Buffer
+	if cfg.MaxFinished < MinTasksMaxFinished {
+		what := tb.Reset().Str("bus hub tasks max-finished ").Int(int64(cfg.MaxFinished)).Str(" is below minimum ").Int(MinTasksMaxFinished).String()
+		fix := tb.Reset().Str("set bus hub tasks max-finished ").Int(MinTasksMaxFinished).String()
+		return opererr.New(what, "fleet task finished retention must be between 1 and 384 tasks", fix)
+	}
+	if cfg.MaxFinished > MaxTasksMaxFinished {
+		what := tb.Reset().Str("bus hub tasks max-finished ").Int(int64(cfg.MaxFinished)).Str(" exceeds maximum ").Int(MaxTasksMaxFinished).String()
+		fix := tb.Reset().Str("set bus hub tasks max-finished ").Int(MaxTasksMaxFinished).String()
+		return opererr.New(what, "fleet task finished retention cannot exceed 384 tasks", fix)
+	}
+	return nil
+}
+
+// HubConfig holds bus hub transport, metric history, alarm, audit, and task configuration.
+// Extracted from: bus { hub { server ...; client ...; allow-from ...; deny-from ...; history { ... }; alarms { ... }; audit { ... }; tasks { ... } } }.
 type HubConfig struct {
 	Servers      []HubServerConfig    // Named server blocks (listeners)
 	Clients      []HubClientConfig    // Hub-level client blocks (outbound)
@@ -914,6 +953,7 @@ type HubConfig struct {
 	History      HubHistoryConfig     // Managed device sample interval, retention, and storage budgets
 	Alarms       HubAlarmsConfig      // Managed device alarm thresholds, delays, and history retention
 	Audit        HubAuditConfig       // Managed fleet audit log retention ceiling
+	Tasks        HubTasksConfig       // Managed fleet task finished retention ceiling
 }
 
 // RespawnRequest is what a plugin block's `respawn` leaf asks for. The leaf is

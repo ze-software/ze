@@ -47,6 +47,8 @@ const (
 	FleetAuditFleetEnable      = "fleet.enable"
 	FleetAuditReceiptGap       = "fleet.receipt.gap"
 	FleetAuditCommandRelay     = "command.relay"
+	FleetAuditTaskCancel       = "task.cancel"
+	FleetAuditTaskRetry        = "task.retry"
 )
 
 // Capacity, layout, and field-length bounds for the hub fleet audit store.
@@ -156,6 +158,7 @@ type FleetAuditQuery struct {
 	Type    string
 	Actor   string
 	Outcome string
+	Task    string
 	Since   time.Time
 	Until   time.Time
 	// Cursor continues an earlier answer: only entries whose Seq is below it
@@ -946,6 +949,11 @@ func auditEntryMatchesQuery(entry *FleetAuditEntry, q FleetAuditQuery) bool {
 	}
 	if q.Outcome != "" {
 		if entry.Outcome != q.Outcome {
+			return false
+		}
+	}
+	if q.Task != "" {
+		if entry.Metadata["task"] != q.Task {
 			return false
 		}
 	}

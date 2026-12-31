@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,7 +24,9 @@ import (
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/test/sim"
 	"github.com/ze-software/ze/internal/test/yangtest"
 	"github.com/ze-software/ze/pkg/fleet"
 )
@@ -757,4 +761,237 @@ func TestDivergenceLocalRoutePropagatesDaemonRefusal(t *testing.T) {
 	require.Equal(t, 1, showAns.Code)
 	assert.Contains(t, showAns.Diagnostic, "access denied")
 	assert.Nil(t, showAns.Payload)
+}
+
+// VALIDATES: spec-fleet-ui-9 AC-1 (divergence), AC-18 (25th decision), WP 4a --
+// one adoption makes one divergence-resolution task with person as actor and no
+// duplicate config-push task; concurrent adoptions in both return orders produce
+// one decision task; failed adoption after write falls back to hub push; revert
+// starts a decision task wanting hubVersion; 25th decision and disconnected
+// decisions enter Waiting; JSON answers of adopt/revert are unchanged.
+func TestDivergenceDecisionTask(t *testing.T) {
+	t0 := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	clk := sim.NewFakeClock(t0)
+	mem := storage.CreateMemory()
+	held := divergenceHeldRecord(t, divergenceClientConfig("10.0.0.2", divergenceHeldSecret))
+	served := divergenceClientConfig("10.0.0.1", divergenceServedSecret)
+	require.NoError(t, mem.WriteFile(managedhub.ClientConfigKey(divergenceClient), []byte(served), 0o600))
+	require.NoError(t, mem.WriteKey(divergenceHeldKey(divergenceClient), []byte(held)))
+	require.NoError(t, mem.WriteFile(managedhub.ClientConfigKey("edge-02"), []byte(served), 0o600))
+	require.NoError(t, mem.WriteKey(divergenceHeldKey("edge-02"), []byte(held)))
+	require.NoError(t, mem.WriteFile(managedhub.ClientConfigKey("edge-03"), []byte(served), 0o600))
+	require.NoError(t, mem.WriteKey(divergenceHeldKey("edge-03"), []byte(held)))
+
+	srv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
+		Authority: testRoot(t),
+		Clock:     clk,
+		Store:     mem,
+		Listeners: []managedhub.ManagedListener{{
+			Addr: "127.0.0.1:0",
+			Clients: map[string]string{
+				divergenceClient: testHubToken,
+				"edge-02":        testHubToken,
+				"edge-03":        testHubToken,
+			},
+		}},
+		ReadConfig: func(name string) ([]byte, error) {
+			return mem.ReadFile(managedhub.ClientConfigKey(name))
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, srv.Start(t.Context()))
+	t.Cleanup(srv.Stop)
+
+	InstallDivergenceTarget(&DivergenceTarget{
+		Store:               mem,
+		ServesClient:        srv.Serves,
+		NotifyConfigChanged: srv.NotifyConfigChanged,
+		RecordAudit:         srv.RecordAudit,
+		RunAdopt:            srv.RunDivergenceAdopt,
+		RecordRevertTask:    srv.RecordDivergenceRevertTask,
+	})
+	t.Cleanup(func() { InstallDivergenceTarget(nil) })
+
+	server := registryDispatcher(t)
+	aliceCtx := &plugindispatch.CommandContext{Server: server, Username: "alice", Surface: "cli"}
+	bobCtx := &plugindispatch.CommandContext{Server: server, Username: "bob", Surface: "web"}
+
+	// 1. Disconnected adoption starts Waiting with person as actor, 1 task, 0 config-push tasks,
+	//    and leaves the JSON response fields unchanged.
+	heldVer := fleet.VersionHash([]byte(divergenceClientConfig("10.0.0.2", divergenceHeldSecret)))
+	servedVer := fleet.VersionHash([]byte(served))
+	adoptLine := "update fleet divergence name " + divergenceClient + " adopt version " + heldVer
+	resp, err := server.Dispatcher().Dispatch(aliceCtx, adoptLine)
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
+	adoptedJSON, err := json.Marshal(resp.Data)
+	require.NoError(t, err)
+	var adoptedPayload divergenceAdopted
+	require.NoError(t, json.Unmarshal(adoptedJSON, &adoptedPayload))
+	assert.Equal(t, divergenceClient, adoptedPayload.Client)
+	assert.Equal(t, heldVer, adoptedPayload.DeviceVersion)
+	require.NoError(t, srv.FlushPushTasks(t.Context()))
+
+	allTasks := srv.Tasks().ListTasks().Tasks
+	var decTasks, pushTasks []managedhub.FleetTask
+	for i := range allTasks {
+		switch allTasks[i].Kind {
+		case managedhub.TaskKindDivergenceResolution:
+			decTasks = append(decTasks, allTasks[i])
+		case managedhub.TaskKindConfigPush:
+			pushTasks = append(pushTasks, allTasks[i])
+		}
+	}
+	require.Len(t, decTasks, 1)
+	assert.Empty(t, pushTasks, "adopt write consumed notice into decision task")
+	assert.Equal(t, "alice", decTasks[0].Actor)
+	assert.Equal(t, managedhub.DivergenceActionAdopt, decTasks[0].DivergenceAction)
+	assert.Equal(t, managedhub.TaskStateWaiting, decTasks[0].State)
+	require.Len(t, decTasks[0].Targets, 1)
+	assert.Equal(t, heldVer, decTasks[0].Targets[0].WantedVersion)
+
+	// 2. Two concurrent adoptions on edge-02 in both orders of return: only 1 decision task.
+	var wg sync.WaitGroup
+	resps := make([]*plugin.Response, 2)
+	line02 := "update fleet divergence name edge-02 adopt version " + heldVer
+	gate := make(chan struct{})
+	for idx, ctx := range []*plugindispatch.CommandContext{aliceCtx, bobCtx} {
+		wg.Add(1)
+		go runConcurrentAdoptDispatch(&wg, gate, server, ctx, line02, &resps[idx])
+	}
+	close(gate)
+	wg.Wait()
+	require.NoError(t, srv.FlushPushTasks(t.Context()))
+
+	okCount := 0
+	for _, r := range resps {
+		if r != nil && r.Status == plugin.StatusDone {
+			okCount++
+		}
+	}
+	assert.Equal(t, 1, okCount)
+	edge02Tasks := 0
+	edge02Push := 0
+	for _, task := range srv.Tasks().ListTasks().Tasks {
+		hasEdge02 := false
+		for _, target := range task.Targets {
+			if target.Device == "edge-02" {
+				hasEdge02 = true
+				break
+			}
+		}
+		if !hasEdge02 {
+			continue
+		}
+		if task.Kind == managedhub.TaskKindDivergenceResolution {
+			edge02Tasks++
+		}
+		if task.Kind == managedhub.TaskKindConfigPush {
+			edge02Push++
+		}
+	}
+	assert.Equal(t, 1, edge02Tasks)
+	assert.Equal(t, 0, edge02Push)
+
+	// 3. Error after writing client config under RunDivergenceAdopt falls back to hub config-push task.
+	afterErrVer := fleet.VersionHash([]byte(divergenceClientConfig("10.0.0.3", divergenceHeldSecret)))
+	taskID, runErr := srv.RunDivergenceAdopt("edge-03", "alice", "cli", func() (string, error) {
+		require.NoError(t, mem.WriteFile(managedhub.ClientConfigKey("edge-03"), []byte(divergenceClientConfig("10.0.0.3", divergenceHeldSecret)), 0o600))
+		return "", errors.New("adopt failed after write")
+	})
+	require.Error(t, runErr)
+	assert.Empty(t, taskID)
+	require.NoError(t, srv.FlushPushTasks(t.Context()))
+	var edge03PushWriter string
+	var edge03PushWanted string
+	for _, task := range srv.Tasks().ListTasks().Tasks {
+		if task.Kind != managedhub.TaskKindConfigPush {
+			continue
+		}
+		for _, target := range task.Targets {
+			if target.Device == "edge-03" {
+				edge03PushWriter = target.Writer
+				edge03PushWanted = target.WantedVersion
+			}
+		}
+	}
+	assert.Equal(t, "", edge03PushWriter, "fallback push is written by the hub")
+	assert.Equal(t, afterErrVer, edge03PushWanted)
+
+	// 4. Revert creates a decision task wanting hubVersion and resolves by version rule.
+	require.NoError(t, mem.WriteFile(managedhub.ClientConfigKey(divergenceClient), []byte(served), 0o600))
+	require.NoError(t, mem.WriteKey(divergenceHeldKey(divergenceClient), []byte(held)))
+	revertLine := "request fleet divergence name " + divergenceClient + " revert version " + heldVer + " hub-version " + servedVer
+	revResp, err := server.Dispatcher().Dispatch(bobCtx, revertLine)
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, revResp.Status, revResp.Error)
+	revJSON, err := json.Marshal(revResp.Data)
+	require.NoError(t, err)
+	var revPayload divergenceReverted
+	require.NoError(t, json.Unmarshal(revJSON, &revPayload))
+	assert.Equal(t, servedVer, revPayload.HubVersion)
+
+	var revTask managedhub.FleetTask
+	for _, task := range srv.Tasks().ListTasks().Tasks {
+		if task.Kind == managedhub.TaskKindDivergenceResolution && task.DivergenceAction == managedhub.DivergenceActionRevert {
+			revTask = task
+			break
+		}
+	}
+	require.NotEmpty(t, revTask.ID)
+	assert.Equal(t, "bob", revTask.Actor)
+	assert.Equal(t, servedVer, revTask.DivergenceHubVersion)
+	assert.Equal(t, heldVer, revTask.DivergenceDeviceVersion)
+	require.NoError(t, srv.Tasks().ApplyPushAnswer(managedhub.PushAnswerEvent{
+		Device:  divergenceClient,
+		OK:      true,
+		Version: servedVer,
+		At:      clk.Now(),
+	}, nil))
+	require.NoError(t, srv.Tasks().Flush(t.Context()))
+	gotRev, err := srv.Tasks().GetTask(revTask.ID)
+	require.NoError(t, err)
+	assert.Equal(t, managedhub.TaskStateSucceeded, gotRev.State)
+
+	// 5. Refused divergence decision starts no task.
+	beforeCount := len(srv.Tasks().ListTasks().Tasks)
+	badRev, err := server.Dispatcher().Dispatch(bobCtx, "request fleet divergence name "+divergenceClient+" revert version "+heldVer+" hub-version "+heldVer)
+	require.NoError(t, err)
+	assert.Equal(t, plugin.StatusError, badRev.Status)
+	assert.Len(t, srv.Tasks().ListTasks().Tasks, beforeCount)
+
+	// 6. 25th active operator task slot: divergence decision never fails bounds, records Waiting.
+	for i := range managedhub.FleetTaskOperatorActiveMax {
+		_, sErr := srv.Tasks().StartOperatorTask(managedhub.FleetTaskStartSpec{
+			Kind:    managedhub.TaskKindRelayedCommand,
+			Actor:   "ops",
+			Targets: []managedhub.FleetTaskTargetInput{{Device: "slot-" + strconv.Itoa(i), State: managedhub.TaskTargetRunning}},
+		})
+		require.NoError(t, sErr)
+	}
+	t25, err := srv.Tasks().StartDivergenceDecisionTask(managedhub.DivergenceDecisionSpec{
+		Device:        divergenceClient,
+		Actor:         "carol",
+		Action:        managedhub.DivergenceActionRevert,
+		DeviceVersion: heldVer,
+		HubVersion:    servedVer,
+		WantedVersion: servedVer,
+		Connected:     true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, managedhub.TaskStateWaiting, t25.State)
+}
+
+func runConcurrentAdoptDispatch(
+	wg *sync.WaitGroup,
+	gate <-chan struct{},
+	server *pluginserver.Server,
+	ctx *plugindispatch.CommandContext,
+	line string,
+	out **plugin.Response,
+) {
+	defer wg.Done()
+	<-gate
+	r, _ := server.Dispatcher().Dispatch(ctx, line)
+	*out = r
 }

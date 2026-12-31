@@ -376,3 +376,100 @@ func TestManagedServerAuditReceiptsRejectsOversizedPayload(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "exceeds")
 }
+
+// VALIDATES: spec-fleet-ui-9 AC-16, WP 5 -- PrepareManagedListenersWithAll rejects
+// out-of-range bus.hub.tasks.max-finished values, and ApplyManagedListeners updates
+// retention live while trimming only finished tasks (waiting push tasks stay).
+func TestManagedServerTasksReloadRetention(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 8, 0, 0, 0, time.UTC)
+	clk := sim.NewFakeClock(t0)
+	store := storage.CreateMemory()
+	srv, _ := startAuditWiringTestServer(t, store, clk, plugin.HubAuditConfig{MaxEntries: 500})
+
+	tasks := srv.Tasks()
+	require.NotNil(t, tasks)
+
+	var finishedIDs []string
+	for range 3 {
+		clk.Add(time.Second)
+		created, err := tasks.StartOperatorTask(FleetTaskStartSpec{
+			Kind:  TaskKindDiagnosticRun,
+			Actor: "alice",
+			Targets: []FleetTaskTargetInput{{
+				Device: testClient2Name,
+				State:  TaskTargetRunning,
+			}},
+		})
+		require.NoError(t, err)
+		require.NoError(t, tasks.UpdateTarget(created.ID, testClient2Name, FleetTaskTargetUpdate{
+			State: TaskTargetSucceeded,
+		}))
+		finishedIDs = append(finishedIDs, created.ID)
+	}
+
+	clk.Add(time.Second)
+	err := tasks.ApplyPushWrite(PushWriteEvent{
+		Device:       testClientName,
+		Version:      "sha256:wait-retention",
+		VersionKnown: true,
+		Writer:       "alice",
+		Connected:    false,
+		WriteAt:      clk.Now(),
+	}, PushDeviceFact{}, nil)
+	require.NoError(t, err)
+
+	listens := []ManagedListener{{
+		Addr: "127.0.0.1:0",
+		Clients: map[string]string{
+			testClientName:  testClientSecret,
+			testClient2Name: testClient2Secret,
+		},
+	}}
+
+	_, err = srv.PrepareManagedListenersWithAll(
+		listens, "",
+		plugin.DefaultHubHistoryConfig(),
+		plugin.DefaultHubAlarmsConfig(),
+		plugin.DefaultHubAuditConfig(),
+		plugin.HubTasksConfig{MaxFinished: -1},
+	)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "tasks max-finished")
+
+	_, err = srv.PrepareManagedListenersWithAll(
+		listens, "",
+		plugin.DefaultHubHistoryConfig(),
+		plugin.DefaultHubAlarmsConfig(),
+		plugin.DefaultHubAuditConfig(),
+		plugin.HubTasksConfig{MaxFinished: plugin.MaxTasksMaxFinished + 1},
+	)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "tasks max-finished")
+
+	plan, err := srv.PrepareManagedListenersWithAll(
+		listens, "",
+		plugin.DefaultHubHistoryConfig(),
+		plugin.DefaultHubAlarmsConfig(),
+		plugin.DefaultHubAuditConfig(),
+		plugin.HubTasksConfig{MaxFinished: 2},
+	)
+	require.NoError(t, err)
+	srv.ApplyManagedListeners(plan)
+
+	assert.Equal(t, 2, tasks.Health().MaxFinished)
+
+	res := tasks.ListTasks()
+	var keptIDs []string
+	var waitingCount int
+	for _, task := range res.Tasks {
+		if task.State == TaskStateWaiting {
+			waitingCount++
+			continue
+		}
+		keptIDs = append(keptIDs, task.ID)
+	}
+	assert.Equal(t, 1, waitingCount, "waiting push task must survive finished-retention trim")
+	assert.ElementsMatch(t, []string{finishedIDs[1], finishedIDs[2]}, keptIDs)
+	_, err = tasks.GetTask(finishedIDs[0])
+	require.Error(t, err, "oldest finished task must be evicted when max-finished decreases")
+}

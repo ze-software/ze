@@ -152,18 +152,21 @@ type FleetTaskTargetInput struct {
 
 // FleetTaskStartSpec describes a new task to create in ManagedTaskStore.
 type FleetTaskStartSpec struct {
-	Kind           string
-	Actor          string
-	Node           string
-	Summary        string
-	Reason         string
-	ToolID         string
-	LabelLine      string
-	LabelMasked    bool
-	LabelTruncated bool
-	RetryOf        string
-	ClosedToNew    bool
-	Targets        []FleetTaskTargetInput
+	Kind                    string
+	Actor                   string
+	Node                    string
+	Summary                 string
+	Reason                  string
+	ToolID                  string
+	LabelLine               string
+	LabelMasked             bool
+	LabelTruncated          bool
+	RetryOf                 string
+	DivergenceAction        string
+	DivergenceDeviceVersion string
+	DivergenceHubVersion    string
+	ClosedToNew             bool
+	Targets                 []FleetTaskTargetInput
 }
 
 // FleetTaskTarget records one device's progress, result, and bounded answer inside a task.
@@ -267,34 +270,37 @@ type FleetTaskTargetCounts struct {
 
 // FleetTask is the in-memory and snapshot representation of one managed fleet task.
 type FleetTask struct {
-	ID                   string                `json:"id"`
-	Kind                 string                `json:"kind"`
-	Actor                string                `json:"actor"`
-	Node                 string                `json:"node,omitempty"`
-	Summary              string                `json:"summary,omitempty"`
-	Reason               string                `json:"reason,omitempty"`
-	ToolID               string                `json:"tool-id,omitempty"`
-	LabelLine            string                `json:"label-line,omitempty"`
-	LabelMasked          bool                  `json:"label-masked,omitempty"`
-	LabelTruncated       bool                  `json:"label-truncated,omitempty"`
-	RetryOf              string                `json:"retry-of,omitempty"`
-	State                FleetTaskState        `json:"state"`
-	IsPush               bool                  `json:"is-push,omitempty"`
-	ClosedToNew          bool                  `json:"closed-to-new,omitempty"`
-	InterruptedOnRestart bool                  `json:"interrupted-on-restart,omitempty"`
-	CanceledByOperator   bool                  `json:"canceled-by-operator,omitempty"`
-	NotSaved             bool                  `json:"not-saved,omitempty"`
-	CreatedSeq           uint64                `json:"created-seq"`
-	StartedAt            time.Time             `json:"started-at"`
-	UpdatedAt            time.Time             `json:"updated-at"`
-	WaitingSince         time.Time             `json:"waiting-since,omitzero"`
-	EndedAt              time.Time             `json:"ended-at,omitzero"`
-	DroppedCounts        DroppedTargetCounts   `json:"dropped-counts,omitzero"`
-	Targets              []*FleetTaskTarget    `json:"-"`
-	targetIndex          map[string]int        `json:"-"`
-	hashIndex            map[string]int        `json:"-"`
-	Counts               FleetTaskTargetCounts `json:"-"`
-	AnswerBytes          int                   `json:"-"`
+	ID                      string                `json:"id"`
+	Kind                    string                `json:"kind"`
+	Actor                   string                `json:"actor"`
+	Node                    string                `json:"node,omitempty"`
+	Summary                 string                `json:"summary,omitempty"`
+	Reason                  string                `json:"reason,omitempty"`
+	ToolID                  string                `json:"tool-id,omitempty"`
+	LabelLine               string                `json:"label-line,omitempty"`
+	LabelMasked             bool                  `json:"label-masked,omitempty"`
+	LabelTruncated          bool                  `json:"label-truncated,omitempty"`
+	RetryOf                 string                `json:"retry-of,omitempty"`
+	DivergenceAction        string                `json:"divergence-action,omitempty"`
+	DivergenceDeviceVersion string                `json:"divergence-device-version,omitempty"`
+	DivergenceHubVersion    string                `json:"divergence-hub-version,omitempty"`
+	State                   FleetTaskState        `json:"state"`
+	IsPush                  bool                  `json:"is-push,omitempty"`
+	ClosedToNew             bool                  `json:"closed-to-new,omitempty"`
+	InterruptedOnRestart    bool                  `json:"interrupted-on-restart,omitempty"`
+	CanceledByOperator      bool                  `json:"canceled-by-operator,omitempty"`
+	NotSaved                bool                  `json:"not-saved,omitempty"`
+	CreatedSeq              uint64                `json:"created-seq"`
+	StartedAt               time.Time             `json:"started-at"`
+	UpdatedAt               time.Time             `json:"updated-at"`
+	WaitingSince            time.Time             `json:"waiting-since,omitzero"`
+	EndedAt                 time.Time             `json:"ended-at,omitzero"`
+	DroppedCounts           DroppedTargetCounts   `json:"dropped-counts,omitzero"`
+	Targets                 []*FleetTaskTarget    `json:"-"`
+	targetIndex             map[string]int        `json:"-"`
+	hashIndex               map[string]int        `json:"-"`
+	Counts                  FleetTaskTargetCounts `json:"-"`
+	AnswerBytes             int                   `json:"-"`
 }
 
 func (t *FleetTask) clone() FleetTask {
@@ -637,21 +643,24 @@ func (s *ManagedTaskStore) startTask(spec FleetTaskStartSpec, asPush bool) (Flee
 func (s *ManagedTaskStore) buildTaskFromSpec(spec FleetTaskStartSpec, kindSpec FleetTaskKindSpec, now time.Time) (*FleetTask, error) {
 	isPush := kindSpec.IsPush && spec.RetryOf == ""
 	task := &FleetTask{
-		Kind:           spec.Kind,
-		Actor:          spec.Actor,
-		Node:           spec.Node,
-		Summary:        spec.Summary,
-		Reason:         spec.Reason,
-		ToolID:         spec.ToolID,
-		LabelLine:      spec.LabelLine,
-		LabelMasked:    spec.LabelMasked,
-		LabelTruncated: spec.LabelTruncated,
-		RetryOf:        spec.RetryOf,
-		IsPush:         isPush,
-		ClosedToNew:    spec.ClosedToNew,
-		StartedAt:      now,
-		UpdatedAt:      now,
-		Targets:        make([]*FleetTaskTarget, 0, len(spec.Targets)),
+		Kind:                    spec.Kind,
+		Actor:                   spec.Actor,
+		Node:                    spec.Node,
+		Summary:                 spec.Summary,
+		Reason:                  spec.Reason,
+		ToolID:                  spec.ToolID,
+		LabelLine:               spec.LabelLine,
+		LabelMasked:             spec.LabelMasked,
+		LabelTruncated:          spec.LabelTruncated,
+		RetryOf:                 spec.RetryOf,
+		DivergenceAction:        spec.DivergenceAction,
+		DivergenceDeviceVersion: spec.DivergenceDeviceVersion,
+		DivergenceHubVersion:    spec.DivergenceHubVersion,
+		IsPush:                  isPush,
+		ClosedToNew:             spec.ClosedToNew,
+		StartedAt:               now,
+		UpdatedAt:               now,
+		Targets:                 make([]*FleetTaskTarget, 0, len(spec.Targets)),
 	}
 	seen := make(map[string]struct{}, len(spec.Targets))
 	for _, in := range spec.Targets {
@@ -763,12 +772,8 @@ func (s *ManagedTaskStore) schedulePersistenceEffects(evicted []*FleetTask, modi
 	}
 }
 
-func (s *ManagedTaskStore) checkStartBoundsLocked(task *FleetTask) error {
-	if !task.State.IsActive() {
-		return nil
-	}
+func (s *ManagedTaskStore) countActiveOperatorLocked() int {
 	activeCount := 0
-	activeTargets := 0
 	for _, existing := range s.order {
 		if existing.IsPush {
 			continue
@@ -777,6 +782,23 @@ func (s *ManagedTaskStore) checkStartBoundsLocked(task *FleetTask) error {
 			continue
 		}
 		activeCount++
+	}
+	return activeCount
+}
+
+func (s *ManagedTaskStore) checkStartBoundsLocked(task *FleetTask) error {
+	if !task.State.IsActive() {
+		return nil
+	}
+	activeCount := s.countActiveOperatorLocked()
+	activeTargets := 0
+	for _, existing := range s.order {
+		if existing.IsPush {
+			continue
+		}
+		if !existing.State.IsActive() {
+			continue
+		}
 		activeTargets += len(existing.Targets)
 	}
 	if activeCount >= FleetTaskOperatorActiveMax {
@@ -1008,56 +1030,108 @@ func cutAnswerBytes(answer string, maxBytes int) (string, bool) {
 // CancelTask cancels an active task, marking every Pending or Running target as Canceled while
 // preserving completed target results.
 func (s *ManagedTaskStore) CancelTask(taskID, actor string) (FleetTask, error) {
+	task, _, err := s.CancelTaskForDevices(taskID, actor, nil)
+	return task, err
+}
+
+// CancelTaskForDevices cancels Pending or Running targets of taskID belonging to
+// allowed (or all targets when allowed is nil), returning the updated task snapshot
+// and the list of canceled device names.
+func (s *ManagedTaskStore) CancelTaskForDevices(taskID, actor string, allowed map[string]bool) (FleetTask, []string, error) {
 	now := s.currentTime().UTC()
 	if s.store != nil {
-		return s.cancelTaskStored(taskID, actor, now)
+		return s.cancelTaskDevicesStored(taskID, actor, now, allowed)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	task, err := s.applyCancelLocked(taskID, now)
+	task, canceled, err := s.applyCancelDevicesLocked(taskID, now, allowed)
 	if err != nil {
-		return FleetTask{}, err
+		return FleetTask{}, nil, err
 	}
 	s.enforceBoundsLocked(now)
-	return task.clone(), nil
+	return task.clone(), canceled, nil
 }
 
-func (s *ManagedTaskStore) applyCancelLocked(taskID string, now time.Time) (*FleetTask, error) {
+func (s *ManagedTaskStore) applyCancelDevicesLocked(taskID string, now time.Time, allowed map[string]bool) (*FleetTask, []string, error) {
 	task := s.tasks[taskID]
 	if task == nil {
-		return nil, ErrTaskNotFound
+		return nil, nil, ErrTaskNotFound
 	}
 	kindSpec, ok := s.LookupKind(task.Kind)
 	if ok {
 		if !kindSpec.CanCancel {
-			return nil, ErrTaskCancelRefused
+			return nil, nil, ErrTaskCancelRefused
 		}
 	}
 	if !task.State.IsActive() {
-		return nil, ErrTaskCancelRefused
+		return nil, nil, ErrTaskCancelRefused
 	}
-	task.CanceledByOperator = true
+	var canceled []string
 	for _, target := range task.Targets {
+		if allowed != nil && !allowed[target.Device] {
+			continue
+		}
 		switch target.State {
 		case TaskTargetPending:
 			target.State = TaskTargetCanceled
 			target.Reason = "Canceled before it started"
 			target.UpdatedAt = now
 			target.EndedAt = now
+			canceled = append(canceled, target.Device)
 		case TaskTargetRunning:
 			target.State = TaskTargetCanceled
 			target.Reason = "Canceled while running"
 			target.UpdatedAt = now
 			target.EndedAt = now
+			canceled = append(canceled, target.Device)
 		case TaskTargetWaiting, TaskTargetSucceeded, TaskTargetFailed, TaskTargetUnknown,
 			TaskTargetReplaced, TaskTargetSkipped, TaskTargetCanceled:
 			// Already non-active targets keep their existing state on cancel.
 		}
 	}
+	if len(canceled) == 0 {
+		return nil, nil, ErrTaskCancelRefused
+	}
+	task.CanceledByOperator = true
 	task.UpdatedAt = now
-	task.EndedAt = now
+	if allowed == nil {
+		task.EndedAt = now
+	}
 	task.recomputeStateAndCounts()
-	return task, nil
+	if !task.State.IsActive() {
+		task.EndedAt = now
+	}
+	return task, canceled, nil
+}
+
+// ActiveTaskIDForDevice returns the identifier of the newest open (Pending,
+// Running, or Waiting) config-push or divergence-resolution task targeting device.
+func (s *ManagedTaskStore) ActiveTaskIDForDevice(device string) string {
+	if s == nil {
+		return ""
+	}
+	if device == "" {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, task := range slices.Backward(s.order) {
+		if !isVersionTrackedTask(task) {
+			continue
+		}
+		idx, ok := task.lookupTargetIndex(device)
+		if !ok {
+			continue
+		}
+		st := task.Targets[idx].State
+		if st.IsActive() {
+			return task.ID
+		}
+		if st.IsWaiting() {
+			return task.ID
+		}
+	}
+	return ""
 }
 
 // RetryTask atomically creates a new task over the retryable targets of an ended task unless a

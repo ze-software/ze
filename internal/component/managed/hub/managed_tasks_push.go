@@ -915,7 +915,7 @@ func (s *ManagedTaskStore) ApplyPushNoticeOutcome(ev PushNoticeOutcomeEvent) err
 	var stageList []stagedTargetUpdate
 
 	for _, task := range s.order {
-		if !task.IsPush {
+		if !isVersionTrackedTask(task) {
 			continue
 		}
 		idx, ok := task.lookupTargetIndex(ev.Device)

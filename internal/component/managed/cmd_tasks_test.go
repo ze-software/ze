@@ -11,6 +11,7 @@ package managed
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	managedhub "github.com/ze-software/ze/internal/component/managed/hub"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -26,6 +28,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/test/sim"
+	"github.com/ze-software/ze/pkg/fleet"
 )
 
 func buildTaskScopeTestStore() *authz.Store {
@@ -318,6 +321,33 @@ func TestTaskAnswersCoverReadableDevicesOnly(t *testing.T) {
 	assert.Equal(t, "alice", pushDetail.Results[0].Writer)
 	assert.Equal(t, "", pushDetail.Results[0].AnswerNote)
 
+	// Verify real divergence-resolution answers are readable without RelayRead class.
+	tDiv, err := store.StartDivergenceDecisionTask(managedhub.DivergenceDecisionSpec{
+		Device:        "edge-01",
+		Actor:         "alice",
+		Action:        managedhub.DivergenceActionAdopt,
+		DeviceVersion: "1111111111111111",
+		HubVersion:    "1111111111111111",
+		WantedVersion: "1111111111111111",
+		Connected:     true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, store.UpdateTarget(tDiv.ID, "edge-01", managedhub.FleetTaskTargetUpdate{
+		State:     managedhub.TaskTargetSucceeded,
+		HasAnswer: true,
+		Answer:    "adopted 1111111111111111",
+	}))
+	require.NoError(t, store.Flush(t.Context()))
+	divDetailResp := dispatchTaskCommand(t, server, "edge-reader", fleetTaskPath+" "+tDiv.ID)
+	require.Equal(t, plugin.StatusDone, divDetailResp.Status)
+	divRaw, err := json.Marshal(divDetailResp.Data)
+	require.NoError(t, err)
+	var divDetail fleetTaskDetailDoc
+	require.NoError(t, json.Unmarshal(divRaw, &divDetail))
+	require.Len(t, divDetail.Results, 1)
+	assert.Equal(t, "adopted 1111111111111111", divDetail.Results[0].Answer)
+	assert.Equal(t, "", divDetail.Results[0].AnswerNote)
+
 	// Verify Unspecified kind hides answers from everyone.
 	unspecResp := dispatchTaskCommand(t, server, "edge-reader", fleetTaskPath+" "+tUnspec.ID)
 	require.Equal(t, plugin.StatusDone, unspecResp.Status)
@@ -396,4 +426,236 @@ func TestTaskAnswersCoverReadableDevicesOnly(t *testing.T) {
 	assert.False(t, p2Doc.HasMore)
 	assert.Empty(t, p2Doc.Cursor)
 	assert.Len(t, p2Doc.Results, 10)
+}
+
+// VALIDATES: spec-fleet-ui-9 AC-2, AC-25, WP 4b -- retry rights and preconditions
+// per kind (config-push edit right without rewriting file, revert-only vs adopt-only
+// caller, rights revoked after first task, changed held copy refused naming show fleet
+// divergence, gone held copy with unchanged hub re-notifies, partial retry naming
+// left-out devices, cancel scoped to readable targets).
+func TestRetryRights(t *testing.T) {
+	t0 := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	clk := sim.NewFakeClock(t0)
+	mem := storage.CreateMemory()
+	held := divergenceHeldRecord(t, divergenceClientConfig("10.0.0.2", divergenceHeldSecret))
+	served := divergenceClientConfig("10.0.0.1", divergenceServedSecret)
+	heldVer := fleet.VersionHash([]byte(divergenceClientConfig("10.0.0.2", divergenceHeldSecret)))
+	servedVer := fleet.VersionHash([]byte(served))
+
+	for _, dev := range []string{"edge-01", "edge-02", "core-01"} {
+		require.NoError(t, mem.WriteFile(managedhub.ClientConfigKey(dev), []byte(served), 0o600))
+		require.NoError(t, mem.WriteKey(divergenceHeldKey(dev), []byte(held)))
+	}
+
+	srv, err := managedhub.NewManagedServer(managedhub.ManagedServerConfig{
+		Authority: testRoot(t),
+		Clock:     clk,
+		Store:     mem,
+		Listeners: []managedhub.ManagedListener{{
+			Addr: "127.0.0.1:0",
+			Clients: map[string]string{
+				"edge-01": testHubToken,
+				"edge-02": testHubToken,
+				"core-01": testHubToken,
+			},
+		}},
+		ReadConfig: func(name string) ([]byte, error) {
+			return mem.ReadFile(managedhub.ClientConfigKey(name))
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, srv.Start(t.Context()))
+	t.Cleanup(srv.Stop)
+
+	var notified []string
+	InstallDivergenceTarget(&DivergenceTarget{
+		Store:               mem,
+		ServesClient:        srv.Serves,
+		NotifyConfigChanged: func(name string) { notified = append(notified, name); srv.NotifyConfigChanged(name) },
+		RecordAudit:         srv.RecordAudit,
+		RunAdopt:            srv.RunDivergenceAdopt,
+		RecordRevertTask:    srv.RecordDivergenceRevertTask,
+	})
+	t.Cleanup(func() { InstallDivergenceTarget(nil) })
+
+	authStore := authz.NewStore()
+	authStore.AddProfile(authz.Profile{
+		Name: "revert-and-push-edge01",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^show fleet task($| \\|.*)$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+			},
+		},
+		Edit: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^request fleet task id .* (cancel|retry)$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "config set client-edge-01.conf", Regex: false},
+				{Number: 30, Action: authz.Allow, Match: "^request fleet divergence name edge-01 revert", Regex: true},
+			},
+		},
+	})
+	authStore.AssignProfiles("revert-op", []string{"revert-and-push-edge01"})
+
+	authStore.AddProfile(authz.Profile{
+		Name: "no-config-edit",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^show fleet task($| \\|.*)$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+			},
+		},
+		Edit: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^request fleet task id .* retry$", Regex: true},
+			},
+		},
+	})
+	authStore.AssignProfiles("read-retry", []string{"no-config-edit"})
+
+	server := registryDispatcher(t)
+	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: authStore})
+
+	store := srv.Tasks()
+
+	// 1. config-push retry: edge-01 + edge-02 failed, core-01 failed (hidden from revert-op).
+	// revert-op holds config set right on edge-01 only -> partial retry for edge-01, leaves out edge-02,
+	// omits core-01 from left-out, writes no config, sets Waiting because disconnected.
+	pushTask, err := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:    managedhub.TaskKindConfigPush,
+		Actor:   "alice",
+		RetryOf: "task-0",
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "edge-01", Writer: "alice", State: managedhub.TaskTargetFailed, WantedVersion: servedVer},
+			{Device: "edge-02", Writer: "alice", State: managedhub.TaskTargetFailed, WantedVersion: servedVer},
+			{Device: "core-01", Writer: "alice", State: managedhub.TaskTargetFailed, WantedVersion: servedVer},
+		},
+	})
+	require.NoError(t, err)
+	resp := dispatchTaskCommand(t, server, "revert-op", "request fleet task id "+pushTask.ID+" retry")
+	require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
+	rawRetry, err := json.Marshal(resp.Data)
+	require.NoError(t, err)
+	var retryDoc fleetTaskRetryDoc
+	require.NoError(t, json.Unmarshal(rawRetry, &retryDoc))
+	assert.Equal(t, []string{"edge-01"}, retryDoc.Devices)
+	assert.Equal(t, string(managedhub.TaskStateWaiting), retryDoc.State)
+	require.Len(t, retryDoc.LeftOut, 1)
+	assert.Equal(t, "edge-02", retryDoc.LeftOut[0].Device)
+	assert.NotContains(t, string(rawRetry), "core-01")
+
+	// Rights removed/lacking: read-retry cannot retry config-push on edge-01.
+	deniedPush := dispatchTaskCommand(t, server, "read-retry", "request fleet task id "+pushTask.ID+" retry")
+	require.Equal(t, plugin.StatusError, deniedPush.Status)
+	assert.Contains(t, deniedPush.Error, "lacks permission")
+
+	// 2. Divergence revert retry succeeds when revert-op may revert & held/hub hashes still match,
+	//    but fails for an adopt task (revert-op may revert, not adopt).
+	revTask, err := store.StartDivergenceDecisionTask(managedhub.DivergenceDecisionSpec{
+		Device:        "edge-01",
+		Actor:         "alice",
+		Action:        managedhub.DivergenceActionRevert,
+		DeviceVersion: heldVer,
+		HubVersion:    servedVer,
+		WantedVersion: servedVer,
+		Connected:     true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, store.UpdateTarget(revTask.ID, "edge-01", managedhub.FleetTaskTargetUpdate{
+		State: managedhub.TaskTargetFailed, Reason: "timeout",
+	}))
+	require.NoError(t, store.Flush(t.Context()))
+
+	notified = nil
+	revRetryResp := dispatchTaskCommand(t, server, "revert-op", "request fleet task id "+revTask.ID+" retry")
+	require.Equal(t, plugin.StatusDone, revRetryResp.Status, revRetryResp.Error)
+	assert.Equal(t, []string{"edge-01"}, notified)
+
+	// Adopt task cannot be retried by revert-op (may revert, not adopt).
+	adoptTask, err := store.StartDivergenceDecisionTask(managedhub.DivergenceDecisionSpec{
+		Device:        "edge-01",
+		Actor:         "alice",
+		Action:        managedhub.DivergenceActionAdopt,
+		DeviceVersion: heldVer,
+		HubVersion:    heldVer,
+		WantedVersion: heldVer,
+		Connected:     true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, store.UpdateTarget(adoptTask.ID, "edge-01", managedhub.FleetTaskTargetUpdate{
+		State: managedhub.TaskTargetFailed, Reason: "timeout",
+	}))
+	require.NoError(t, store.Flush(t.Context()))
+	adoptDenied := dispatchTaskCommand(t, server, "revert-op", "request fleet task id "+adoptTask.ID+" retry")
+	require.Equal(t, plugin.StatusError, adoptDenied.Status)
+
+	// 3. Divergence changed since first task: held copy changed -> refused naming show fleet divergence!
+	revChangedTask, err := store.StartDivergenceDecisionTask(managedhub.DivergenceDecisionSpec{
+		Device:        "edge-01",
+		Actor:         "alice",
+		Action:        managedhub.DivergenceActionRevert,
+		DeviceVersion: heldVer,
+		HubVersion:    servedVer,
+		WantedVersion: servedVer,
+		Connected:     true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, store.UpdateTarget(revChangedTask.ID, "edge-01", managedhub.FleetTaskTargetUpdate{
+		State: managedhub.TaskTargetFailed, Reason: "timeout",
+	}))
+	require.NoError(t, store.Flush(t.Context()))
+
+	newHeld := divergenceHeldRecord(t, divergenceClientConfig("10.0.0.99", divergenceHeldSecret))
+	require.NoError(t, mem.WriteKey(divergenceHeldKey("edge-01"), []byte(newHeld)))
+	changedResp := dispatchTaskCommand(t, server, "revert-op", "request fleet task id "+revChangedTask.ID+" retry")
+	require.Equal(t, plugin.StatusError, changedResp.Status)
+	assert.Contains(t, changedResp.Error, divergenceShowCommand("edge-01"))
+
+	// 4. Held copy gone while hub still serves servedVer -> re-notifies device!
+	require.NoError(t, mem.RemoveKey(divergenceHeldKey("edge-01")))
+	notified = nil
+	goneNotifyResp := dispatchTaskCommand(t, server, "revert-op", "request fleet task id "+revChangedTask.ID+" retry")
+	require.Equal(t, plugin.StatusDone, goneNotifyResp.Status, goneNotifyResp.Error)
+	assert.Equal(t, []string{"edge-01"}, notified)
+
+	// 5. Cancel scoped to readable targets only: leaves hidden core-01 Running.
+	tCancel, err := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:  managedhub.TaskKindRelayedCommand,
+		Actor: "alice",
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "edge-01", State: managedhub.TaskTargetRunning},
+			{Device: "core-01", State: managedhub.TaskTargetRunning},
+		},
+	})
+	require.NoError(t, err)
+	cancelResp := dispatchTaskCommand(t, server, "revert-op", "request fleet task id "+tCancel.ID+" cancel")
+	require.Equal(t, plugin.StatusDone, cancelResp.Status, cancelResp.Error)
+	gotCancel, err := store.GetTask(tCancel.ID)
+	require.NoError(t, err)
+	assert.Equal(t, managedhub.TaskTargetCanceled, gotCancel.Targets[0].State)
+	assert.Equal(t, managedhub.TaskTargetRunning, gotCancel.Targets[1].State)
+
+	// Confirm per-device task.cancel and task.retry audit entries recorded!
+	require.NoError(t, srv.Audit().Flush(t.Context()))
+	var cancelAuditFound, retryAuditFound bool
+	fullServer := registryDispatcher(t)
+	fullScope := managedhub.ResolveFleetDeviceScope(&plugindispatch.CommandContext{Server: fullServer})
+	auditEntries, err := managedhub.ManagedAuditQuery(fullScope, managedhub.FleetAuditQuery{Device: "edge-01"})
+	require.NoError(t, err)
+	for i := range auditEntries {
+		e := &auditEntries[i]
+		if e.Type == managedhub.FleetAuditTaskCancel && e.Metadata["task"] == tCancel.ID {
+			cancelAuditFound = true
+		}
+		if e.Type == managedhub.FleetAuditTaskRetry && e.Metadata["retry-of"] == pushTask.ID {
+			retryAuditFound = true
+		}
+	}
+	assert.True(t, cancelAuditFound, "cancel must record per-device task.cancel audit entry")
+	assert.True(t, retryAuditFound, "retry must record per-device task.retry audit entry")
+	_ = strings.Contains
 }

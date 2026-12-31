@@ -170,6 +170,10 @@ type ManagedServerConfig struct {
 	// value uses plugin.DefaultHubAuditConfig().
 	Audit plugin.HubAuditConfig
 
+	// Tasks configures hub-side fleet task finished retention ceiling. The zero
+	// value uses plugin.DefaultHubTasksConfig().
+	Tasks plugin.HubTasksConfig
+
 	// SourceAccess is the initial bus hub source-access policy installed on
 	// every managed listener before accept begins. nil leaves listeners open
 	// until SetSourceAccess installs a policy.
@@ -440,9 +444,11 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 		return nil, err
 	}
 	srv.audit = auditStore
+	tasksCfg := normalizeTasksConfig(cfg.Tasks)
 	taskStore, err := NewManagedTaskStore(ManagedTaskStoreConfig{
-		Store: cfg.Store,
-		Now:   srv.currentTime,
+		Store:       cfg.Store,
+		MaxFinished: tasksCfg.MaxFinished,
+		Now:         srv.currentTime,
 	})
 	if err != nil {
 		return nil, err
@@ -1160,13 +1166,20 @@ func (s *ManagedServer) handleConfigAck(name string, mc *rpc.MuxConn, ack fleet.
 		if err := s.checkActiveSession(name, mc, "config-ack"); err == nil {
 			s.refreshDeviceConfigAlarm(name)
 		}
+		var ackMeta map[string]string
+		if s.tasks != nil {
+			if taskID := s.tasks.ActiveTaskIDForDevice(name); taskID != "" {
+				ackMeta = map[string]string{"task": taskID}
+			}
+		}
 		s.recordAudit(FleetAuditEntry{
-			Type:    FleetAuditConfigAck,
-			Device:  name,
-			Actor:   fleetAuditActorHub,
-			Surface: fleetAuditSurfaceSession,
-			Outcome: FleetAuditOutcomeSuccess,
-			Version: ack.Version,
+			Type:     FleetAuditConfigAck,
+			Device:   name,
+			Actor:    fleetAuditActorHub,
+			Surface:  fleetAuditSurfaceSession,
+			Outcome:  FleetAuditOutcomeSuccess,
+			Version:  ack.Version,
+			Metadata: ackMeta,
 		})
 		s.recordDevicePushAnswer(name, PushAnswerEvent{
 			Device:  name,
@@ -1570,13 +1583,20 @@ func (s *ManagedServer) pushConfigChangedWithTime(name string, takenAt time.Time
 	if err == nil {
 		s.recordSessionHeard(name, mc)
 		s.mPushed.Inc()
+		var pushMeta map[string]string
+		if s.tasks != nil {
+			if taskID := s.tasks.ActiveTaskIDForDevice(name); taskID != "" {
+				pushMeta = map[string]string{"task": taskID}
+			}
+		}
 		s.recordAudit(FleetAuditEntry{
-			Type:    FleetAuditConfigPush,
-			Device:  name,
-			Actor:   fleetAuditActorHub,
-			Surface: fleetAuditSurfaceSession,
-			Outcome: FleetAuditOutcomeSuccess,
-			Version: changed.Version,
+			Type:     FleetAuditConfigPush,
+			Device:   name,
+			Actor:    fleetAuditActorHub,
+			Surface:  fleetAuditSurfaceSession,
+			Outcome:  FleetAuditOutcomeSuccess,
+			Version:  changed.Version,
+			Metadata: pushMeta,
 		})
 		s.enqueuePushTaskEvent(&pushTaskEvent{
 			kind: pushEventNoticeOutcome,
@@ -1759,6 +1779,13 @@ func normalizeAuditConfig(cfg plugin.HubAuditConfig) plugin.HubAuditConfig {
 	return cfg
 }
 
+func normalizeTasksConfig(cfg plugin.HubTasksConfig) plugin.HubTasksConfig {
+	if cfg.MaxFinished == 0 {
+		cfg.MaxFinished = plugin.DefaultTasksMaxFinished
+	}
+	return cfg
+}
+
 // Audit returns the server's hub fleet audit store. Safe for concurrent use.
 func (s *ManagedServer) Audit() *ManagedAuditStore {
 	return s.audit
@@ -1796,6 +1823,45 @@ func ManagedTasks() (*ManagedTaskStore, map[string]struct{}, error) {
 	queued := maps.Clone(s.pending)
 	s.mu.Unlock()
 	return s.tasks, queued, nil
+}
+
+// ManagedRecordAudit records an audit entry on the running hub's audit store
+// when serving. Safe for concurrent use.
+func ManagedRecordAudit(entry FleetAuditEntry) bool {
+	managedRegistryReaders.RLock()
+	s := managedDoctorSource.Load()
+	managedRegistryReaders.RUnlock()
+	if s == nil {
+		return false
+	}
+	return s.RecordAudit(entry)
+}
+
+// ManagedNotifyConfigChanged notifies device to fetch configuration from the
+// running hub when connected.
+func ManagedNotifyConfigChanged(device string) {
+	managedRegistryReaders.RLock()
+	s := managedDoctorSource.Load()
+	managedRegistryReaders.RUnlock()
+	if s == nil {
+		return
+	}
+	s.NotifyConfigChanged(device)
+}
+
+// ManagedDeviceConnected reports whether device currently holds an active session
+// on the running hub.
+func ManagedDeviceConnected(device string) bool {
+	managedRegistryReaders.RLock()
+	s := managedDoctorSource.Load()
+	managedRegistryReaders.RUnlock()
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.devices[device]
+	return d != nil && d.conn != nil
 }
 
 // RecordAudit enqueues one fleet audit entry on the server's non-blocking audit

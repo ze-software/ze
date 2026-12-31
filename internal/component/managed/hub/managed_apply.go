@@ -52,19 +52,21 @@ type ManagedListenerPlan struct {
 	hasAlarms   bool
 	audit       plugin.HubAuditConfig
 	hasAudit    bool
+	tasks       plugin.HubTasksConfig
+	hasTasks    bool
 }
 
 // PrepareManagedListeners validates the next configuration without changing any
 // active listener, including when only the material behind a name changed.
 func (s *ManagedServer) PrepareManagedListeners(listens []ManagedListener, certificate string) (*ManagedListenerPlan, error) {
-	return s.prepareManagedListeners(listens, certificate, plugin.HubHistoryConfig{}, false, plugin.HubAlarmsConfig{}, false, plugin.HubAuditConfig{}, false)
+	return s.prepareManagedListeners(listens, certificate, plugin.HubHistoryConfig{}, false, plugin.HubAlarmsConfig{}, false, plugin.HubAuditConfig{}, false, plugin.HubTasksConfig{}, false)
 }
 
 // PrepareManagedListenersWithHistory validates the next listener declarations,
 // certificate, and hub metric history settings without changing any active
 // listener or running history store.
 func (s *ManagedServer) PrepareManagedListenersWithHistory(listens []ManagedListener, certificate string, history plugin.HubHistoryConfig) (*ManagedListenerPlan, error) {
-	return s.prepareManagedListeners(listens, certificate, history, true, plugin.HubAlarmsConfig{}, false, plugin.HubAuditConfig{}, false)
+	return s.prepareManagedListeners(listens, certificate, history, true, plugin.HubAlarmsConfig{}, false, plugin.HubAuditConfig{}, false, plugin.HubTasksConfig{}, false)
 }
 
 // PrepareManagedListenersWithHistoryAndAlarms validates the next listener
@@ -76,7 +78,7 @@ func (s *ManagedServer) PrepareManagedListenersWithHistoryAndAlarms(
 	history plugin.HubHistoryConfig,
 	alarms plugin.HubAlarmsConfig,
 ) (*ManagedListenerPlan, error) {
-	return s.prepareManagedListeners(listens, certificate, history, true, alarms, true, plugin.HubAuditConfig{}, false)
+	return s.prepareManagedListeners(listens, certificate, history, true, alarms, true, plugin.HubAuditConfig{}, false, plugin.HubTasksConfig{}, false)
 }
 
 // PrepareManagedListenersWithHistoryAlarmsAndAudit validates the next listener
@@ -90,7 +92,21 @@ func (s *ManagedServer) PrepareManagedListenersWithHistoryAlarmsAndAudit(
 	alarms plugin.HubAlarmsConfig,
 	audit plugin.HubAuditConfig,
 ) (*ManagedListenerPlan, error) {
-	return s.prepareManagedListeners(listens, certificate, history, true, alarms, true, audit, true)
+	return s.prepareManagedListeners(listens, certificate, history, true, alarms, true, audit, true, plugin.HubTasksConfig{}, false)
+}
+
+// PrepareManagedListenersWithAll validates the next listener declarations,
+// certificate, history, alarms, audit, and tasks retention settings without
+// changing any active listener or running store.
+func (s *ManagedServer) PrepareManagedListenersWithAll(
+	listens []ManagedListener,
+	certificate string,
+	history plugin.HubHistoryConfig,
+	alarms plugin.HubAlarmsConfig,
+	audit plugin.HubAuditConfig,
+	tasks plugin.HubTasksConfig,
+) (*ManagedListenerPlan, error) {
+	return s.prepareManagedListeners(listens, certificate, history, true, alarms, true, audit, true, tasks, true)
 }
 
 func (s *ManagedServer) prepareManagedListeners(
@@ -102,6 +118,8 @@ func (s *ManagedServer) prepareManagedListeners(
 	hasAlarms bool,
 	audit plugin.HubAuditConfig,
 	hasAudit bool,
+	tasks plugin.HubTasksConfig,
+	hasTasks bool,
 ) (*ManagedListenerPlan, error) {
 	if hasHistory {
 		history = normalizeHistoryConfig(history)
@@ -124,6 +142,12 @@ func (s *ManagedServer) prepareManagedListeners(
 	if hasAudit {
 		audit = normalizeAuditConfig(audit)
 		if err := plugin.ValidateHubAuditConfig(audit); err != nil {
+			return nil, err
+		}
+	}
+	if hasTasks {
+		tasks = normalizeTasksConfig(tasks)
+		if err := plugin.ValidateHubTasksConfig(tasks); err != nil {
 			return nil, err
 		}
 	}
@@ -154,6 +178,8 @@ func (s *ManagedServer) prepareManagedListeners(
 		hasAlarms:   hasAlarms,
 		audit:       audit,
 		hasAudit:    hasAudit,
+		tasks:       tasks,
+		hasTasks:    hasTasks,
 	}, nil
 }
 
@@ -358,6 +384,11 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 			declared: declaredSet,
 			at:       s.currentTime().UTC(),
 		})
+		if plan.hasTasks {
+			if err := s.tasks.SetMaxFinished(plan.tasks.MaxFinished); err != nil {
+				managedLogger().Warn("failed to update fleet task retention ceiling", "code", CodeDoctorManagedTaskWriteFailed, "error", err)
+			}
+		}
 	}
 	if s.audit != nil {
 		if plan.hasAudit {

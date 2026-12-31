@@ -31,6 +31,7 @@ import (
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/test/sim"
 	"github.com/ze-software/ze/pkg/fleet"
 )
 
@@ -119,7 +120,7 @@ func TestFleetAuditCommandRegistrationAndCompletion(t *testing.T) {
 		pipeOpCount: command.ArgNone,
 	}, filterArgs)
 	assert.Equal(t, []string{
-		pipeOpActor, pipeOpCursor, pipeOpDevice, pipeOpOutcome, pipeOpSince, pipeOpType, pipeOpUntil,
+		pipeOpActor, pipeOpCursor, pipeOpDevice, pipeOpOutcome, pipeOpSince, pipeOpTask, pipeOpType, pipeOpUntil,
 	}, limitKeys)
 
 	schema, err := configyang.DefaultLoader()
@@ -130,7 +131,7 @@ func TestFleetAuditCommandRegistrationAndCompletion(t *testing.T) {
 		want []string
 	}{
 		{fleetAuditPath + " | lim", []string{"limit"}},
-		{fleetAuditPath + " | limit ", []string{"actor", "cursor", "device", "outcome", "since", "type", "until"}},
+		{fleetAuditPath + " | limit ", []string{"actor", "cursor", "device", "outcome", "since", "task", "type", "until"}},
 		{fleetAuditPath + " | limit outcome ", []string{"denied", "error", "holding", "rejected", "success"}},
 		{fleetAuditPath + " | act", nil},
 		{fleetAuditPath + " | outc", nil},
@@ -734,4 +735,70 @@ func TestAuditCommandRefusesBadPageAndFilterValues(t *testing.T) {
 		Entries []fleetAuditRow `json:"entries"`
 	}](t, server, ctx, fleetAuditPath+" | limit cursor 5")
 	assert.Len(t, got.Entries, 4)
+}
+
+// VALIDATES: spec-fleet-ui-9 AC-26 (the link), WP 4c -- show fleet audit
+// | limit task <id> returns entries linked to that task inside caller device
+// scope, and show fleet task <id> returns matching audit-ids on each target.
+func TestFleetAuditLimitTask(t *testing.T) {
+	t0 := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	clk := sim.NewFakeClock(t0)
+	srv, _ := startAuditCommandsServer(t, clk, testAuditDeviceEdge, testAuditDeviceCore)
+	server := registryDispatcher(t)
+	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: buildAuditScopeTestStore()})
+
+	task1, err := srv.Tasks().StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:  managedhub.TaskKindRelayedCommand,
+		Actor: "alice",
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: testAuditDeviceEdge, State: managedhub.TaskTargetSucceeded},
+			{Device: testAuditDeviceCore, State: managedhub.TaskTargetSucceeded},
+		},
+	})
+	require.NoError(t, err)
+
+	require.True(t, srv.RecordAudit(managedhub.FleetAuditEntry{
+		EventTime: t0,
+		Type:      managedhub.FleetAuditConfigAck,
+		Device:    testAuditDeviceEdge,
+		Outcome:   managedhub.FleetAuditOutcomeSuccess,
+		Metadata:  map[string]string{"task": task1.ID},
+	}))
+	require.True(t, srv.RecordAudit(managedhub.FleetAuditEntry{
+		EventTime: t0.Add(time.Second),
+		Type:      managedhub.FleetAuditConfigAck,
+		Device:    testAuditDeviceCore,
+		Outcome:   managedhub.FleetAuditOutcomeSuccess,
+		Metadata:  map[string]string{"task": task1.ID},
+	}))
+	require.True(t, srv.RecordAudit(managedhub.FleetAuditEntry{
+		EventTime: t0.Add(2 * time.Second),
+		Type:      managedhub.FleetAuditConfigAck,
+		Device:    testAuditDeviceEdge,
+		Outcome:   managedhub.FleetAuditOutcomeSuccess,
+		Metadata:  map[string]string{"task": "task-99999"},
+	}))
+	require.NoError(t, srv.Audit().Flush(t.Context()))
+
+	// Restricted caller (edge-op) sees only the edge-01 entry linked to task1.
+	edgeCtx := &plugindispatch.CommandContext{Server: server, Username: "edge-op"}
+	edgeGot := decodePipeData[struct {
+		Entries []fleetAuditRow `json:"entries"`
+	}](t, server, edgeCtx, fleetAuditPath+" | limit task "+task1.ID)
+	require.Len(t, edgeGot.Entries, 1)
+	assert.Equal(t, testAuditDeviceEdge, edgeGot.Entries[0].Device)
+	assert.Equal(t, task1.ID, edgeGot.Entries[0].Metadata["task"])
+
+	// Unrestricted caller sees both devices' entries for task1, plus link back on show fleet task.
+	openServer := registryDispatcher(t)
+	fullGot := decodePipeData[struct {
+		Entries []fleetAuditRow `json:"entries"`
+	}](t, openServer, &plugindispatch.CommandContext{Server: openServer}, fleetAuditPath+" | limit task "+task1.ID)
+	require.Len(t, fullGot.Entries, 2)
+
+	detailGot := decodePipeData[fleetTaskDetailDoc](t, openServer, &plugindispatch.CommandContext{Server: openServer},
+		fleetTaskPath+" "+task1.ID)
+	require.Len(t, detailGot.Results, 2)
+	assert.Equal(t, []string{strconv.FormatUint(fullGot.Entries[1].Seq, 10)}, detailGot.Results[0].AuditIDs)
+	assert.Equal(t, []string{strconv.FormatUint(fullGot.Entries[0].Seq, 10)}, detailGot.Results[1].AuditIDs)
 }

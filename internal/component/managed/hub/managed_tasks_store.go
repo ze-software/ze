@@ -721,16 +721,18 @@ func (s *ManagedTaskStore) reserveBlockSync() error {
 	return nil
 }
 
-func (s *ManagedTaskStore) cancelTaskStored(taskID, _ string, now time.Time) (FleetTask, error) {
+func (s *ManagedTaskStore) cancelTaskDevicesStored(taskID, _ string, now time.Time, allowed map[string]bool) (FleetTask, []string, error) {
 	var out FleetTask
+	var canceled []string
 	err := s.runInWriter(func() error {
 		_ = s.flushPendingUnlocked()
 		s.mu.Lock()
-		task, cancelErr := s.applyCancelLocked(taskID, now)
+		task, canceledDevs, cancelErr := s.applyCancelDevicesLocked(taskID, now, allowed)
 		if cancelErr != nil {
 			s.mu.Unlock()
 			return cancelErr
 		}
+		canceled = canceledDevs
 		snapshot := task.clone()
 		evicted, modified := s.enforceBoundsLocked(now)
 		s.mu.Unlock()
@@ -770,7 +772,7 @@ func (s *ManagedTaskStore) cancelTaskStored(taskID, _ string, now time.Time) (Fl
 		out = s.snapshotOrDefault(taskID, &snapshot)
 		return nil
 	})
-	return out, err
+	return out, canceled, err
 }
 
 func (s *ManagedTaskStore) markTaskNotSaved(taskID string, now time.Time, err error) {

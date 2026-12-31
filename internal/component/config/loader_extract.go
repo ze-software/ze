@@ -1296,6 +1296,7 @@ func ExtractHubConfig(tree *Tree) (plugin.HubConfig, error) {
 		History:   plugin.DefaultHubHistoryConfig(),
 		Alarms:    plugin.DefaultHubAlarmsConfig(),
 		Audit:     plugin.DefaultHubAuditConfig(),
+		Tasks:     plugin.DefaultHubTasksConfig(),
 	}
 
 	for _, entry := range hubContainer.GetListOrdered("server") {
@@ -1375,7 +1376,46 @@ func ExtractHubConfig(tree *Tree) (plugin.HubConfig, error) {
 		}
 	}
 
+	tasksContainer := hubContainer.GetContainer("tasks")
+	if tasksContainer != nil {
+		tasksCfg, err := extractHubTasksConfig(tasksContainer)
+		if err != nil {
+			return plugin.HubConfig{}, err
+		}
+		hub.Tasks = tasksCfg
+	}
+
+	needsTasksValidation := len(hub.Servers) > 0
+	if tasksContainer != nil {
+		needsTasksValidation = true
+	}
+	if needsTasksValidation {
+		if err := plugin.ValidateHubTasksConfig(hub.Tasks); err != nil {
+			return plugin.HubConfig{}, err
+		}
+	}
+
 	return hub, nil
+}
+
+func extractHubTasksConfig(tree *Tree) (plugin.HubTasksConfig, error) {
+	cfg := plugin.DefaultHubTasksConfig()
+	if raw, ok := tree.Get("max-finished"); ok {
+		val, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			var tb textbuf.Buffer
+			what := tb.Reset().Str("invalid bus hub tasks max-finished ").Str(QuoteIfNeeded(raw)).String()
+			fix := tb.Reset().Str("set bus hub tasks max-finished ").Int(plugin.DefaultTasksMaxFinished).String()
+			return cfg, opererr.New(what, "max-finished must be an integer between 1 and 384", fix)
+		}
+		if val > math.MaxInt32 {
+			val = math.MaxInt32
+		} else if val < math.MinInt32 {
+			val = math.MinInt32
+		}
+		cfg.MaxFinished = int(val)
+	}
+	return cfg, nil
 }
 
 func extractHubAuditConfig(tree *Tree) (plugin.HubAuditConfig, error) {

@@ -60,7 +60,7 @@ func TestFleetRegistryCommandsOnEverySurface(t *testing.T) {
 }
 
 // VALIDATES: spec-fleet-ui-9 AC-8 -- every command surface lists, serves, and
-// routes show fleet task through the one handler on plugindispatch.
+// routes show fleet task and request fleet task id cancel/retry through one handler.
 func TestFleetTaskCommandsOnEverySurface(t *testing.T) {
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, nil)
 	if err != nil {
@@ -69,27 +69,36 @@ func TestFleetTaskCommandsOnEverySurface(t *testing.T) {
 	t.Cleanup(server.Stop)
 	arms := surfaceArms(t, server)
 
-	path := "show fleet task"
-	for _, surface := range []command.Surface{
-		command.SurfaceCLI, command.SurfaceSSH, command.SurfaceMCP, command.SurfaceREST,
-		command.SurfaceGRPC, command.SurfaceWebAdmin, command.SurfaceWebCompletion,
-	} {
-		arm := arms[surface]
-		if !arm.listed(path) {
-			t.Errorf("%s does not list %q", surface, path)
-		}
-		if !arm.served(path) {
-			t.Errorf("%s cannot serve %q", surface, path)
+	for _, path := range []string{"show fleet task", "request fleet task id cancel", "request fleet task id retry"} {
+		for _, surface := range []command.Surface{
+			command.SurfaceCLI, command.SurfaceSSH, command.SurfaceMCP, command.SurfaceREST,
+			command.SurfaceGRPC, command.SurfaceWebAdmin, command.SurfaceWebCompletion,
+		} {
+			arm := arms[surface]
+			if !arm.listed(path) {
+				t.Errorf("%s does not list %q", surface, path)
+			}
+			if !arm.served(path) {
+				t.Errorf("%s cannot serve %q", surface, path)
+			}
 		}
 	}
 
-	for _, line := range []string{"show fleet task", "show fleet task | limit id task-1"} {
-		resp, dispatchErr := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, line)
+	for _, tc := range []struct {
+		line string
+		want string
+	}{
+		{"show fleet task", "show fleet task: unable to read fleet tasks"},
+		{"show fleet task | limit id task-1", "show fleet task: unable to read fleet tasks"},
+		{"request fleet task id task-1 cancel", "request fleet task id cancel: unable to read fleet tasks"},
+		{"request fleet task id task-1 retry", "request fleet task id retry: unable to read fleet tasks"},
+	} {
+		resp, dispatchErr := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, tc.line)
 		if dispatchErr != nil {
-			t.Fatalf("dispatch %q: %v", line, dispatchErr)
+			t.Fatalf("dispatch %q: %v", tc.line, dispatchErr)
 		}
-		if resp.Status != plugin.StatusError || !strings.Contains(resp.Error, "show fleet task: unable to read fleet tasks") {
-			t.Errorf("dispatch %q without a serving hub: got %+v", line, resp)
+		if resp.Status != plugin.StatusError || !strings.Contains(resp.Error, tc.want) {
+			t.Errorf("dispatch %q without a serving hub: got %+v", tc.line, resp)
 		}
 	}
 }

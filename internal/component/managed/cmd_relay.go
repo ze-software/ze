@@ -860,6 +860,8 @@ func recordGroupRefusal(srv *managedhub.ManagedServer, scope managedhub.FleetDev
 	managedhub.ManagedRecordRelayRefusal(req, managedhub.FleetAuditOutcomeDenied, reason)
 }
 
+var labelTaskStarter func(cmdCtx *plugindispatch.CommandContext, label, innerLine string) (*plugin.Response, error)
+
 func handleFleetCommandLabelRun(cmdCtx *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	label, hasLabel := validated.Value(leafRelayLabel)
 	innerLine, hasLine := validated.Value(leafRelayCommand)
@@ -875,6 +877,13 @@ func handleFleetCommandLabelRun(cmdCtx *plugindispatch.CommandContext, validated
 			"specify a read-only command line inside quotes to run on matching devices",
 			"request fleet command label "+configtext.QuoteCommandWord(label)+" run \"show fleet\"")), nil
 	}
+	if labelTaskStarter != nil {
+		return labelTaskStarter(cmdCtx, label, innerLine)
+	}
+	return executeLabelBatchDirect(cmdCtx, label, innerLine)
+}
+
+func executeLabelBatchDirect(cmdCtx *plugindispatch.CommandContext, label, innerLine string) (*plugin.Response, error) {
 	actor, surface, ctx := relayCallerContext(cmdCtx)
 	result, refusal := ExecuteRelayGroupRead(
 		ctx,
