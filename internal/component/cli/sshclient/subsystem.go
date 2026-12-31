@@ -34,9 +34,9 @@ var ErrCLISubsystemUnsupported = errors.New("ze-cli SSH subsystem is not support
 func OpenCLISubsystem(ctx context.Context, creds Credentials) (io.ReadWriteCloser, *ssh.Client, error) {
 	client, err := dialDaemonContext(ctx, creds)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, &InteractiveDialError{cause: err}
 	}
-	ch, err := OpenCLISubsystemOnClient(ctx, client)
+	ch, err := openCLISubsystemOnClient(ctx, client)
 	if err != nil {
 		_ = client.Close() //nolint:errcheck // Cleanup dialed connection after subsystem open failure.
 		if errors.Is(err, ErrCLISubsystemUnsupported) && creds.Host != "" {
@@ -47,12 +47,12 @@ func OpenCLISubsystem(ctx context.Context, creds Credentials) (io.ReadWriteClose
 	return ch, client, nil
 }
 
-// OpenCLISubsystemOnClient opens a "ze-cli" subsystem channel on an already
+// openCLISubsystemOnClient opens a "ze-cli" subsystem channel on an already
 // authenticated *ssh.Client.
 //
 // Caller MUST close the returned io.ReadWriteCloser when finished; closing it
 // does not close client.
-func OpenCLISubsystemOnClient(ctx context.Context, client *ssh.Client) (io.ReadWriteCloser, error) {
+func openCLISubsystemOnClient(ctx context.Context, client *ssh.Client) (io.ReadWriteCloser, error) {
 	if client == nil {
 		return nil, opererr.New(
 			"SSH client connection is missing",

@@ -29,7 +29,7 @@ import (
 // entries; monitorFactory/monitorSession are the pre-existing generic monitor
 // (not a registered live view, intentionally not migrated).
 var knownModelFields = map[string]bool{
-	"editor": true, "completer": true, "validator": true, "textInput": true,
+	"editor": true, "editorBackend": true, "completer": true, "configCompleter": true, "validator": true, "textInput": true,
 	"viewport": true, "contextPath": true, "isTemplate": true, "dispatch": true,
 	"viewportCache":       true, // Shared editor viewport rendering, independent of any live view.
 	"viewportRecoverable": true, // Rebuild credential-bearing editor content when switching modes.
@@ -67,8 +67,9 @@ var knownModelFields = map[string]bool{
 	"loginWarnings": true,
 	"auditRecorder": true, "auditSurface": true, "auditUsername": true, "auditRemoteAddr": true,
 	"commitOrigin": true, "commitOriginSet": true,
-	"transcript":  true,
-	"confirmStop": true, "confirmRestart": true,
+	"remoteConfirm": true,
+	"transcript":    true,
+	"confirmStop":   true, "confirmRestart": true, "confirmRemote": true,
 }
 
 // TestModelHasNoPerFeatureViewField is the AC-4 review guard: it reflects over

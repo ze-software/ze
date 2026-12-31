@@ -1,0 +1,25 @@
+# Test: interactive ze cli and live stored ze config edit render cli.Model locally over ze-cli
+#
+# Question: do interactive `ze cli --remote` and live stored `ze config edit`
+# render `cli.Model` locally over the `ze-cli` SSH subsystem (populating
+# `$XDG_CACHE_HOME/ze/schemas/`, completing static config leaves on Tab, drawing
+# diff gutters, handling `commit confirmed` / `commit accept`, and streaming
+# `monitor bgp` deltas), while `ze ssh` keeps server PTYs and a legacy server
+# lacking `ze-cli` fails closed with a 3-part `opererr` naming `ze ssh`?
+# Why not a unit test: the real `ze start` daemon, disk store, SSH server
+# subsystem handshake, Bubble Tea `/dev/tty` loop, `ze cli` and `ze config edit`
+# subprocesses, and mock legacy SSH server rejection must interact across real
+# PTYs and sockets; unit mocks cannot prove the compiled binaries wire end to end.
+#
+# VALIDATES: AC-1, AC-2, AC-3, AC-5 -- local-render `ze cli`, live stored
+#   `ze config edit`, `ze ssh` server PTY, and fail-closed legacy refusal.
+# PREVENTS: silent fallback to server shell PTYs when `ze-cli` is unsupported,
+#   broken schema cache persistence, or regression of `ze cli` / `ze config edit`
+#   / `ze ssh` PTY lifecycles.
+
+option=timeout:value=180s
+option=storage:value=disk
+
+cmd=foreground:seq=1:exec=le test fixture ui/ze-cli-local-render $PORT
+expect=exit:code=0
+expect=stdout:contains=OK: ze cli local-render, stored ze config edit, ze ssh PTY, and legacy fail-closed opererr verified

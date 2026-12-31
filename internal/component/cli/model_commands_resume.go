@@ -99,7 +99,12 @@ func (m *Model) cmdResumeSession(args []string) (commandResult, error) {
 // before the program runs: the offer goes to the viewport of the mode the
 // session opens in.
 func (m *Model) OfferResume() {
-	if !m.hasEditor() {
+	if m.editor == nil {
+		if hooks, ok := m.editorBackend.(RemoteEditorHooks); ok {
+			if notice := hooks.AdoptableNotice(); notice != "" {
+				m.setViewportText(notice)
+			}
+		}
 		return
 	}
 	var b textbuf.Buffer

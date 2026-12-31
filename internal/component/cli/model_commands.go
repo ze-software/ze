@@ -12,8 +12,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -191,6 +193,8 @@ func (m *Model) dispatchCommand(input string) (commandResult, error) {
 	return m.dispatchCommandWords(parsed)
 }
 
+const pasteModeStatus = "[Paste mode - Ctrl-D to finish]"
+
 // dispatchCommandWords retains lexical pipe positions through top redispatch.
 func (m *Model) dispatchCommandWords(parsed CommandWords) (commandResult, error) {
 	tokens := parsed.Tokens()
@@ -200,6 +204,37 @@ func (m *Model) dispatchCommandWords(parsed CommandWords) (commandResult, error)
 
 	cmd := tokens[0]
 	args := tokens[1:]
+
+	if m.editor == nil && m.editorBackend != nil {
+		if cmd == cmdLoad {
+			if source, location, action, _, parseErr := ParseLoadArgs(args); parseErr == nil && source == loadSourceTerminal {
+				return commandResult{
+					statusMessage:     pasteModeStatus,
+					enterPasteMode:    true,
+					pasteModeLocation: location,
+					pasteModeAction:   action,
+					pasteModePosition: m.contextPath,
+				}, nil
+			}
+		}
+		if cmd == cmdTop && len(args) > 0 && parsed.FirstPipe() != 1 {
+			tailTokens := parsed.Tail().Tokens()
+			if len(tailTokens) > 0 && tailTokens[0] == cmdLoad {
+				if source, location, action, _, parseErr := ParseLoadArgs(tailTokens[1:]); parseErr == nil && source == loadSourceTerminal {
+					return commandResult{
+						statusMessage:     pasteModeStatus,
+						enterPasteMode:    true,
+						pasteModeLocation: location,
+						pasteModeAction:   action,
+						pasteModePosition: nil,
+					}, nil
+				}
+			}
+		}
+		if cmd != cmdExit && cmd != cmdQuit && cmd != cmdHelp && cmd != "?" && cmd != cmdRun {
+			return m.executeBackendConfigCommand(parsed.String())
+		}
+	}
 
 	// `top <command>` is taken before the pipe split, so `top show | errors`
 	// runs `show | errors` at the root. A pipe right after `top` leaves the
@@ -309,6 +344,64 @@ func (m *Model) dispatchCommandWords(parsed CommandWords) (commandResult, error)
 	return commandResult{}, fmt.Errorf("unknown command: %s", cmd)
 }
 
+func (m *Model) executeBackendConfigCommand(line string) (commandResult, error) {
+	return m.executeBackendConfigCommandWithContent(line, nil)
+}
+
+func (m *Model) executeBackendConfigCommandWithContent(line string, content *string) (commandResult, error) {
+	res, err := m.editorBackend.ExecuteConfigCommand(contract.ConfigCommandRequest{
+		Line:      line,
+		Path:      slices.Clone(m.contextPath),
+		Content:   content,
+		ShowHints: m.showHints,
+	})
+	if err != nil {
+		return commandResult{}, err
+	}
+	m.searchCache = ""
+	switch res.Feedback {
+	case "Inline hints disabled":
+		m.showHints = false
+	case "Inline hints enabled":
+		m.showHints = true
+	}
+
+	cr := commandResult{
+		output:        res.Output,
+		statusMessage: res.Feedback,
+	}
+	if res.Navigated {
+		if len(res.Path) == 0 {
+			cr.clearContext = true
+		} else {
+			cr.newContext = res.Path
+		}
+	}
+	if hooks, ok := m.editorBackend.(RemoteEditorHooks); ok {
+		m.validationErrors, m.validationWarnings = validationErrorsFromHints(hooks.ValidationHints())
+		cr.exitedConfig = hooks.Exited()
+		cr.confirmPrompt = hooks.ConfirmPrompt()
+		if !cr.exitedConfig && cr.confirmPrompt == "" {
+			if pending, deadlineUnix := hooks.ConfirmStatus(); pending {
+				cr.setConfirmTimer = true
+				cr.confirmTimerValue = true
+				if m.remoteConfirm != nil {
+					cr.startConfirmCountdown = max(m.remoteConfirm.secondsLeft(), 1)
+				} else if deadlineUnix > 0 {
+					cr.startConfirmCountdown = max(int(time.Until(time.Unix(deadlineUnix, 0)).Seconds()), 1)
+				}
+			} else if m.confirmTimerActive {
+				cr.setConfirmTimer = true
+				cr.confirmTimerValue = false
+			}
+		}
+	}
+	if cr.output == "" && !cr.exitedConfig && cr.confirmPrompt == "" {
+		cr.refreshConfig = true
+	}
+	return cr, nil
+}
+
 // Command implementations
 
 // cmdTop moves to the root, or with a command runs that command once at the
@@ -413,14 +506,14 @@ func (m *Model) cmdEdit(args []string) (commandResult, error) {
 // showConfigContent displays config content in viewport with proper highlighting.
 // Skips reading the editor while a dispatched command owns it on another goroutine.
 func (m *Model) showConfigContent() {
-	if m.editor == nil {
+	if !m.hasEditor() {
 		return
 	}
 	if m.dispatch.busy() {
 		return
 	}
 	view := m.configViewAtPath(m.contextPath)
-	if view.content == "" && view.renderError == nil {
+	if view.content == "" && view.renderError == nil && (m.editor != nil || !view.hasOriginal || view.originalContent == "") {
 		m.setViewportText(emptyConfiguration)
 		// The placeholder is the config view of an empty tree, so the draft
 		// poll still redraws it when another session adds to the draft.

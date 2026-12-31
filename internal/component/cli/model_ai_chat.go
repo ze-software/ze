@@ -705,7 +705,7 @@ func (v *aiChatView) bodyHeight(m *Model) int {
 }
 
 func appendUncommittedDiff(transcript *outputBuffer, m *Model) {
-	if !m.hasEditor() {
+	if m.editor == nil {
 		return
 	}
 	diff := m.editor.Diff()

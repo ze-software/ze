@@ -10,17 +10,24 @@ ze config edit                      # Edit default config
 ze config edit myconfig.conf        # Edit specific file
 ```
 
-Stored editing runs inside the owning daemon over an SSH terminal session. When
-no daemon answers, the editor starts an ephemeral daemon and connects to it,
-and stops that daemon when the editor quits. The config's folder must hold a
-store (`ze init` creates one); a running daemon creates it at start. The
-ephemeral daemon serves that folder's store even when the operator's
-environment sets `ze.config.dir` (or `ZE_CONFIG_DIR`) to another folder.
-<!-- source: internal/component/config/cli/cmd_edit.go -- ephemeralDaemonEnv -->
-Once connected, the local process holds no writable store handle. Terminal
-resizing and input travel over the SSH PTY, and the daemon persists drafts and
-command history.
-<!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractive -->
+Stored editing connects to the owning daemon over the `ze-cli` SSH subsystem
+and renders the editor TUI locally on your terminal (`ze config edit -f` and
+`ze config edit --backup` remain completely offline). When no daemon answers,
+the editor starts an ephemeral daemon and connects to it, and stops that
+daemon when the editor quits. The config's folder must hold a store (`ze init`
+creates one); a running daemon creates it at start. The ephemeral daemon serves
+that folder's store even when the operator's environment sets `ze.config.dir`
+(or `ZE_CONFIG_DIR`) to another folder.
+<!-- source: internal/component/config/cli/cmd_edit.go -- ephemeralDaemonEnv, runStoredEditor -->
+Once connected, the local process holds no writable store handle. Typing,
+terminal resizing, viewport scrolling, diff-gutter rendering, `/` search, and
+static YANG Tab completion run locally against the shadow candidate tree while
+the daemon executes mutations, enforces validation and secret masking, and
+persists drafts and command history. If the target router does not support the
+`ze-cli` subsystem, live stored `ze config edit` fails closed before opening the
+TUI and tells you to run `ze ssh` instead.
+<!-- source: internal/component/cli/localclient/local_session.go -- RunLocalInteractiveSession -->
+<!-- source: internal/component/cli/remote_editor.go -- RemoteEditorBackend -->
 
 Three more surfaces reach the same editor against a running daemon. An SSH
 session opens in configuration mode. The web interface gives each authenticated

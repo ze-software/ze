@@ -139,6 +139,7 @@ type tracerouteState struct {
 	wait         time.Duration
 	hops         []tracerouteHop
 	rounds       int
+	dropped      uint64
 	lastPollTime time.Time
 	pollError    string
 	poller       TracerouteFactory
@@ -155,6 +156,7 @@ type traceroutePipedState struct {
 	wait          time.Duration
 	hops          []tracerouteHop
 	rounds        int
+	dropped       uint64
 	poller        TracerouteFactory
 	formatFn      func(string) string
 	logMode       bool
@@ -547,6 +549,7 @@ func drainTracerouteHops(ch <-chan map[string]any) (hops []map[string]any, close
 }
 
 func applyHop(ts *tracerouteState, hop map[string]any) {
+	ts.dropped += droppedCountFromMap(hop)
 	applyHopTo(&ts.hops, hop)
 }
 
@@ -630,6 +633,7 @@ func (m Model) handleTraceroutePipedPoll() (tea.Model, tea.Cmd) {
 	hops, closed := drainTracerouteHops(ps.hopChan)
 
 	for _, hop := range hops {
+		ps.dropped += droppedCountFromMap(hop)
 		applyHopTo(&ps.hops, hop)
 	}
 
@@ -958,6 +962,9 @@ func (m Model) renderTraceroute() string {
 	hb.Str("Traceroute to ").Str(ts.target).Str("  rounds ").Int(int64(ts.rounds))
 	sb.Str(trHeaderStyle.Render(hb.String()))
 	sb.Byte('\n')
+	if ts.dropped > 0 {
+		sb.Str("  ").Str(trLossWarn.Render(formatDroppedBadge(ts.dropped))).Byte('\n')
+	}
 
 	addrWidth := min(39, max(15, width-65))
 
@@ -1047,6 +1054,9 @@ func (m Model) renderTraceroutePlain() string {
 	hb.Str("Traceroute to ").Str(ts.target).Str("  rounds ").Int(int64(ts.rounds))
 	sb.Str(hb.String())
 	sb.Byte('\n')
+	if ts.dropped > 0 {
+		sb.Str("  ").Str(formatDroppedBadge(ts.dropped)).Byte('\n')
+	}
 
 	addrWidth := min(39, max(15, width-65))
 
@@ -1106,6 +1116,9 @@ func (m Model) renderTraceroutePiped() string {
 	hb.Str("Traceroute to ").Str(ps.target).Str("  rounds ").Int(int64(ps.rounds))
 	sb.Str(trHeaderStyle.Render(hb.String()))
 	sb.Byte('\n')
+	if ps.dropped > 0 {
+		sb.Str("  ").Str(trLossWarn.Render(formatDroppedBadge(ps.dropped))).Byte('\n')
+	}
 	sb.Byte('\n')
 
 	if ps.lastOutput == "" {

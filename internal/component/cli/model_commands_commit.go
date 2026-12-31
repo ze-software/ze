@@ -100,7 +100,13 @@ func (m *Model) cmdRollback(args []string) (commandResult, error) {
 // Validates hierarchical content (matching the viewport display format)
 // so that line numbers align with what the user sees.
 func (m *Model) runValidation() {
-	if m.editor == nil || m.validator == nil {
+	if m.editor == nil {
+		if m.editorBackend != nil {
+			m.syncRemoteValidation()
+		}
+		return
+	}
+	if m.validator == nil {
 		return
 	}
 	result := m.validator.Validate(m.editor.ContentAtPath(nil))

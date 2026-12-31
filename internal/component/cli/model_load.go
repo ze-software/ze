@@ -229,7 +229,8 @@ func (m Model) handleConfirmCountdown() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.editor == nil {
-		return m, nil
+		cmd := m.handleRemoteConfirmCountdown()
+		return m, cmd
 	}
 	if m.dispatch.busy() {
 		return m, m.tick(100*time.Millisecond, confirmCountdownMsg{})
@@ -328,7 +329,7 @@ func (m *Model) cmdLoadNew(args []string) (commandResult, error) {
 	// Terminal source enters paste mode
 	if source == loadSourceTerminal {
 		return commandResult{
-			statusMessage:     "[Paste mode - Ctrl-D to finish]",
+			statusMessage:     pasteModeStatus,
 			enterPasteMode:    true,
 			pasteModeLocation: location,
 			pasteModeAction:   action,
@@ -350,6 +351,11 @@ func (m *Model) cmdLoadNew(args []string) (commandResult, error) {
 // through the editor's one load path, in file and session mode alike. source
 // names the input in the status line.
 func (m *Model) applyLoad(location, action, content, source string) (commandResult, error) {
+	if m.editor == nil && m.editorBackend != nil {
+		var lineBuf textbuf.Buffer
+		lineBuf.Str(cmdLoad).Byte(' ').Str(loadSourceTerminal).Byte(' ').Str(location).Byte(' ').Str(action)
+		return m.executeBackendConfigCommandWithContent(lineBuf.String(), &content)
+	}
 	var context []string
 	if location == loadLocationRelative {
 		context = m.contextPath

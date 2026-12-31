@@ -24,16 +24,19 @@ const searchMaxResults = 50
 // config.LeafHoldsSecret answers. It was right only about the leaves whose
 // names it collected.
 func (m *Model) searchConfig(query string) []Completion {
-	if m.editor == nil {
-		return nil
-	}
 	if m.dispatch.busy() {
 		return nil
 	}
-
-	// Cache the set-view to avoid re-serializing the entire config tree on every keystroke.
-	// Invalidated when the tree is dirty (user edited config since last cache).
-	if m.searchCache == "" || m.editor.Dirty() {
+	if m.editor == nil {
+		hooks, ok := m.editorBackend.(RemoteEditorHooks)
+		// refuse-by-default: guards updateCompletions -- plain EditorBackend without RemoteEditorHooks has no shadow tree for / search
+		if !ok {
+			return nil
+		}
+		m.searchCache = hooks.SearchSetView()
+	} else if m.searchCache == "" || m.editor.Dirty() {
+		// Cache the set-view to avoid re-serializing the entire config tree on every keystroke.
+		// Invalidated when the tree is dirty (user edited config since last cache).
 		m.searchCache = m.editor.displaySetView()
 	}
 	if m.searchCache == "" {

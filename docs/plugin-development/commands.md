@@ -243,7 +243,7 @@ a session from terminal two and try the commands in the table.
 ```bash
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2223 --user lab
 ```
-<!-- source: internal/component/cli/client/main.go -- runBGP, runInteractiveSession -->
+<!-- source: internal/component/cli/client/main.go -- runBGP, runInteractiveCLI, runLocalInteractiveSession -->
 
 | Command in the session | What to look for |
 |---|---|

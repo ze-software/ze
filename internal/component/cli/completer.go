@@ -547,6 +547,13 @@ func keyLeafNameCompletions(otherKeyLeaves, pairs []string, endsWithSpace bool) 
 	return completions
 }
 
+const (
+	helpListEditingSessions = "List the editing sessions with pending changes"
+	helpPipeOutputFilters   = "Pipe output through filters"
+	typeNameBool            = "bool"
+	typeNameBoolean         = "boolean"
+)
+
 // completeShowPath completes paths for show command (content display).
 func (c *completion) completeShowPath(tokens, contextPath []string, endsWithSpace bool) []Completion {
 	// Check for pipe: find the last "|" and complete pipe filters after it.
@@ -568,10 +575,10 @@ func (c *completion) completeShowPath(tokens, contextPath []string, endsWithSpac
 		// Offer schema children (peer, rib, etc.), the sessions listing and pipe.
 		completions := c.matchEditTargets(contextPath, prefix)
 		completions = append(completions, filterCompletions([]Completion{
-			{Text: cmdSessions, ShortHelp: "List the editing sessions with pending changes", Type: completionKeyword},
+			{Text: cmdSessions, ShortHelp: helpListEditingSessions, Type: completionKeyword},
 		}, prefix)...)
 		if prefix == "" || prefix == "|" {
-			completions = append(completions, Completion{Text: "|", ShortHelp: "Pipe output through filters", Type: completionKeyword})
+			completions = append(completions, Completion{Text: "|", ShortHelp: helpPipeOutputFilters, Type: completionKeyword})
 		}
 		return completions
 	}
@@ -1586,7 +1593,7 @@ func (c *Completer) TypeHint(t *model.Type) string {
 	case model.TypeUint32:
 		return "0-4294967295"
 	case model.TypeBoolean:
-		return "boolean"
+		return typeNameBoolean
 	case model.TypeEnumeration:
 		return "enum"
 	}

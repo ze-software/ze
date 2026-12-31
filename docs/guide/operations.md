@@ -852,7 +852,7 @@ sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
 ```
 <!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
 <!-- source: internal/component/cli/sshclient/client.go -- readCredentials -->
-<!-- source: internal/component/cli/client/main.go -- runInteractiveSession -->
+<!-- source: internal/component/cli/client/main.go -- runInteractiveCLI, runLocalInteractiveSession -->
 
 Other users can supply `--user`, `ze.ssh.password`, and an explicit remote
 address instead of reading the service account's credentials. Offline

@@ -20,6 +20,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/ze-software/ze/internal/component/cli"
+	clilocal "github.com/ze-software/ze/internal/component/cli/localclient"
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
@@ -709,6 +710,10 @@ func runEditorProgramWith(m *cli.Model, run func(*cli.Model) error) int {
 	return exitOK
 }
 
+// runStoredLocalSession runs a live stored configuration editor session over
+// the ze-cli SSH subsystem. Tests replace it to verify mode/config wiring.
+var runStoredLocalSession = clilocal.RunLocalInteractiveSession
+
 // runStoredEditor leaves drafts, commits, and history inside the owning daemon.
 func runStoredEditor(configPath, user string, daemonArgs []string) int {
 	creds, credsErr := sshclient.ReadCredentialsWithFlags(sshclient.ResolveStoreDir(configPath), user)
@@ -727,8 +732,43 @@ func runStoredEditor(configPath, user string, daemonArgs []string) int {
 		}
 		defer stopEphemeralDaemon(proc, creds)
 	}
-	if err := sshclient.RunInteractive(creds, filepath.Base(configPath), false); err != nil {
-		fmt.Fprintf(os.Stderr, "error: editor session: %v\n", err)
+	err := runStoredLocalSession(context.Background(), creds, clilocal.LocalSessionOptions{
+		Mode:       sshclient.CLIModeEdit,
+		ConfigName: filepath.Base(configPath),
+	})
+	if err != nil {
+		if errors.Is(err, sshclient.ErrCLISubsystemUnsupported) {
+			if _, ok := errors.AsType[*opererr.Error](err); !ok {
+				fix := "ze ssh"
+				if creds.Host != "" {
+					var fixBuf textbuf.Buffer
+					fix = fixBuf.Str("ze ssh --remote ").Str(net.JoinHostPort(creds.Host, creds.Port)).String()
+				}
+				err = opererr.Wrap(
+					err,
+					"the remote daemon does not support the ze-cli SSH subsystem",
+					"the router rejected the ze-cli subsystem request; it is running an older Ze release that renders the CLI on the server",
+					fix,
+				)
+			}
+			var tb textbuf.Buffer
+			tb.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // CLI error
+			return exitError
+		}
+		opErr, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			if dialErr, isDial := errors.AsType[*sshclient.InteractiveDialError](err); isDial {
+				err = dialErr.Unwrap()
+			}
+			opErr = opererr.Wrap(
+				err,
+				"could not start stored configuration editor session",
+				"the ze-cli SSH session to the owning daemon failed before or during editing",
+				"ze doctor",
+			)
+		}
+		var tb textbuf.Buffer
+		tb.Str("error: editor session: ").Err(opErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
 		return exitError
 	}
 	return exitOK

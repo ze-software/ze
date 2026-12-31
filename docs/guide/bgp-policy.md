@@ -23,7 +23,7 @@ Open a **new terminal** in the repository root for the r1 editor.
 ```bash
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab
 ```
-<!-- source: internal/component/cli/client/main.go -- runInteractiveSession -->
+<!-- source: internal/component/cli/client/main.go -- runInteractiveCLI, runLocalInteractiveSession -->
 
 At the Ze prompt, enter `configure`. Add a rule that denies exactly
 `198.51.100.0/24`, the prefix that r2 advertises.

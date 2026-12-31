@@ -157,6 +157,7 @@ type CommandModeCompleter interface {
 // Model is the Bubble Tea model for the editor.
 type Model struct {
 	editor        *Editor
+	editorBackend EditorBackend
 	completer     *Completer
 	validator     *ConfigValidator
 	textInput     textinput.Model
@@ -264,6 +265,7 @@ type Model struct {
 	mode                  EditorMode               // Current editor mode (config or operational)
 	modeStates            map[EditorMode]modeState // Saved screen state per mode
 	commandCompleter      CommandModeCompleter     // Completer for command mode (nil if no daemon)
+	configCompleter       ConfigCompletionProvider // Optional config completer when m.completer is nil
 	registeredOperational func(string) bool        // Live dispatch recognition, before config-mode convenience.
 	commandExecutor       CommandExecutor          // Executes operational commands via RPC (nil if no daemon)
 	configAuthorizer      ConfigAuthorizer         // Judges editor entry and each mutation (nil: no check, see SetConfigAuthorizer)
@@ -304,10 +306,12 @@ type Model struct {
 	// Trusted commit transport identity for management lockout protection (AC-19).
 	commitOrigin    sourceaccess.CommitOrigin
 	commitOriginSet bool
+	remoteConfirm   *remoteConfirmTracker
 
 	// Lifecycle confirmation state
 	confirmStop    bool // True if waiting for y/n to confirm stop
 	confirmRestart bool // True if waiting for y/n to confirm restart
+	confirmRemote  bool // True if waiting for y/n/Esc to answer a daemon confirm prompt
 }
 
 // PipeFilter represents a filter in a pipe chain.
@@ -444,6 +448,12 @@ type commandResult struct {
 	pasteModeLocation string // "absolute" or "relative"
 	pasteModeAction   string // "replace" or "merge"
 	pasteModePosition []string
+
+	// Remote command transition state (from CommandOutput / RemoteEditorHooks).
+	interactiveCommand string
+	changedMode        string
+	confirmPrompt      string
+	exitedConfig       bool
 }
 
 // Message types for the editor.
@@ -591,9 +601,9 @@ func NewCommandModel(filesystemAuthority FilesystemAuthority) Model {
 	}
 }
 
-// hasEditor returns true if the model has a config editor attached.
+// hasEditor returns true if the model has a config editor or remote editor backend attached.
 func (m Model) hasEditor() bool {
-	return m.editor != nil
+	return m.editor != nil || m.editorBackend != nil
 }
 
 // writeCommandEcho appends "ze> <command>\n" to the scroll-back buffer,
@@ -623,8 +633,11 @@ const draftPollInterval = 2 * time.Second
 
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd {
-	if m.hasEditor() && m.editor.HasSession() {
+	if m.editor != nil && m.editor.HasSession() {
 		return m.tick(draftPollInterval, draftPollMsg{})
+	}
+	if m.editor == nil && m.confirmTimerActive {
+		return m.tick(time.Second, confirmCountdownMsg{})
 	}
 	return nil
 }
@@ -684,13 +697,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.showViewport && m.viewportContent == "" {
 			if m.hasEditor() {
 				if !m.dispatch.busy() {
-					if m.editor.HasPendingEdit() {
+					if m.editor != nil && m.editor.HasPendingEdit() {
 						if err := m.editor.LoadPendingEdit(); err == nil {
 							m.statusMessage = "Restored snapshot from previous session. Use 'commit now' to apply or 'discard' to revert."
 							m.runValidation()
 						}
 					}
-					m.showConfigContent()
+					if m.editor != nil || m.mode == ModeConfig {
+						m.showConfigContent()
+					} else {
+						m.showViewport = true
+					}
 				}
 			} else {
 				m.showViewport = true
@@ -771,9 +788,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // above the answer, where `ze <command>` prints it first on stderr, and above
 // the error of a command that failed (besideError).
 type CommandOutput struct {
-	Text              string
-	Warning           string
-	TransportComplete func()
+	Text               string
+	Warning            string
+	InteractiveCommand string
+	ChangedMode        string
+	TransportComplete  func()
 }
 
 // CommandExecutor executes one operational command.
@@ -825,6 +844,12 @@ func (m Model) handleCommandResult(msg commandResultMsg) (tea.Model, tea.Cmd) {
 		m.runValidation()
 	}
 
+	// Sync remote validation hints before viewport update so highlightValidationIssues
+	// uses the latest daemon hints.
+	if m.editor == nil && m.editorBackend != nil {
+		m.syncRemoteValidation()
+	}
+
 	// Apply viewport changes
 	switch {
 	case r.refreshConfig && m.hasEditor() && editorOwns:
@@ -866,14 +891,18 @@ func (m Model) handleCommandResult(msg commandResultMsg) (tea.Model, tea.Cmd) {
 	if r.setConfirmTimer {
 		m.confirmTimerActive = r.confirmTimerValue
 		m.confirmBackupPath = r.confirmBackupPath
+		if !r.confirmTimerValue {
+			m.confirmSecondsLeft = 0
+		}
 	}
 
+	var confirmTickCmd tea.Cmd
 	// Start countdown timer if requested; a running one only takes the new
 	// seconds.
 	if r.startConfirmCountdown > 0 {
 		m.confirmSecondsLeft = r.startConfirmCountdown
 		if !countdownRunning {
-			return m, m.tick(time.Second, confirmCountdownMsg{})
+			confirmTickCmd = m.tick(time.Second, confirmCountdownMsg{})
 		}
 	}
 
@@ -886,7 +915,57 @@ func (m Model) handleCommandResult(msg commandResultMsg) (tea.Model, tea.Cmd) {
 		m.pasteModePosition = r.pasteModePosition
 	}
 
+	if r.changedMode == cmdConfigure || r.changedMode == modeNameConfig {
+		if m.mode != ModeConfig {
+			m.SetMode(ModeConfig)
+		}
+		m.syncRemoteModeEntry()
+		m.updateCompletions()
+		if confirmTickCmd == nil && m.confirmTimerActive && !countdownRunning {
+			confirmTickCmd = m.tick(time.Second, confirmCountdownMsg{})
+		}
+	}
+
+	if r.exitedConfig {
+		m.contextPath = nil
+		m.isTemplate = false
+		m.validationErrors = nil
+		m.validationWarnings = nil
+		if m.mode == ModeConfig {
+			m.SetMode(ModeOperational)
+		}
+		m.updateCompletions()
+	}
+
+	if r.confirmPrompt != "" {
+		m.askQuestion(questionRemote, r.confirmPrompt)
+	}
+
+	if r.interactiveCommand != "" {
+		if m.interactiveRun == nil {
+			m.setError(errors.New("interactive command runner is not configured"))
+			return m, complete
+		}
+		m.err = nil
+		execCmd := m.startInteractiveSession(r.interactiveCommand)
+		var batch []tea.Cmd
+		if complete != nil {
+			batch = append(batch, complete)
+		}
+		batch = append(batch, execCmd)
+		if confirmTickCmd != nil {
+			batch = append(batch, confirmTickCmd)
+		}
+		return m, tea.Batch(batch...)
+	}
+
 	m.err = nil
+	if confirmTickCmd != nil {
+		if complete != nil {
+			return m, tea.Batch(complete, confirmTickCmd)
+		}
+		return m, confirmTickCmd
+	}
 	return m, complete
 }
 
@@ -971,11 +1050,27 @@ func (m Model) commandCompleterInput() (string, bool) {
 		return line[len(cmdRun)+1:], true
 	}
 
-	if m.completesFromConfig(input) && m.completer != nil {
+	if m.completesFromConfig(input) && m.hasConfigCompleter() {
 		// A config command with arguments is completed from YANG.
 		return "", false
 	}
 	return input, true
+}
+
+func (m Model) hasConfigCompleter() bool {
+	return m.completer != nil || m.configCompleter != nil
+}
+
+func (m *Model) completeConfig(input string, contextPath []string) ([]Completion, string) {
+	if m.completer != nil {
+		tree := m.completionTree()
+		return m.completer.Complete(tree, input, contextPath), m.completer.GhostText(tree, input, contextPath)
+	}
+	if m.configCompleter != nil {
+		comps := m.configCompleter.CompleteConfig(input, contextPath)
+		return comps, ConfigGhostTextFrom(input, comps)
+	}
+	return nil, ""
 }
 
 // completeOperational uses checked completion when the producer performs I/O.
@@ -1021,10 +1116,9 @@ func (m *Model) updateCompletions() {
 			m.completeOperational(commandArgs)
 		}
 
-	case m.mode == ModeOperational && m.completesFromConfig(input) && m.completer != nil:
+	case m.mode == ModeOperational && m.completesFromConfig(input) && m.hasConfigCompleter():
 		// Operational mode with a full config command followed by args: YANG completions.
-		m.completions = m.completer.Complete(m.completionTree(), input, m.contextPath)
-		m.ghostText = m.completer.GhostText(m.completionTree(), input, m.contextPath)
+		m.completions, m.ghostText = m.completeConfig(input, m.contextPath)
 
 	case m.mode == ModeOperational:
 		// Operational mode top-level: merge operational + config command completions.
@@ -1040,11 +1134,11 @@ func (m *Model) updateCompletions() {
 				m.ghostText = cmdConfigure[len(input):]
 			}
 		}
-		if m.completer != nil {
-			configComps := m.completer.Complete(m.completionTree(), input, m.contextPath)
+		if m.hasConfigCompleter() {
+			configComps, configGhost := m.completeConfig(input, m.contextPath)
 			m.completions = appendNewCompletions(m.completions, configComps)
 			if m.ghostText == "" {
-				m.ghostText = m.completer.GhostText(m.completionTree(), input, m.contextPath)
+				m.ghostText = configGhost
 			}
 		}
 
@@ -1052,16 +1146,14 @@ func (m *Model) updateCompletions() {
 		// `top <command>` runs the rest of the line at the root, so the rest
 		// completes as the root completes it: the editor's verbs, then the
 		// root's nodes, never the current context's children.
-		if m.completer != nil {
-			m.completions = m.completer.Complete(m.completionTree(), behindTop, nil)
-			m.ghostText = m.completer.GhostText(m.completionTree(), behindTop, nil)
+		if m.hasConfigCompleter() {
+			m.completions, m.ghostText = m.completeConfig(behindTop, nil)
 		}
 
 	case m.mode == ModeConfig:
 		// Config mode: YANG completions.
-		if m.completer != nil {
-			m.completions = m.completer.Complete(m.completionTree(), input, m.contextPath)
-			m.ghostText = m.completer.GhostText(m.completionTree(), input, m.contextPath)
+		if m.hasConfigCompleter() {
+			m.completions, m.ghostText = m.completeConfig(input, m.contextPath)
 		}
 	}
 
@@ -1146,7 +1238,13 @@ func (m Model) ValidationWarnings() []ConfigValidationError {
 
 // Dirty returns true if there are unsaved changes.
 func (m Model) Dirty() bool {
-	return m.hasEditor() && m.editor.Dirty()
+	if m.editor != nil {
+		return m.editor.Dirty()
+	}
+	if hooks, ok := m.editorBackend.(RemoteEditorHooks); ok {
+		return hooks.Dirty()
+	}
+	return false
 }
 
 // hasPendingChanges returns true if the editor has pending changes,
@@ -1158,13 +1256,16 @@ func (m Model) Dirty() bool {
 // behind exitTurnMsg). An exit asked for while a command is in flight waits
 // for its turn (requestExit) rather than reading an answer here.
 func (m Model) hasPendingChanges() bool {
-	if !m.hasEditor() {
-		return false
+	if m.editor != nil {
+		if m.editor.HasSession() {
+			return m.editor.hasPendingSessionChanges()
+		}
+		return m.editor.Dirty()
 	}
-	if m.editor.HasSession() {
-		return m.editor.hasPendingSessionChanges()
+	if hooks, ok := m.editorBackend.(RemoteEditorHooks); ok {
+		return hooks.HasPendingChanges()
 	}
-	return m.editor.Dirty()
+	return false
 }
 
 // handleDraftPoll checks if the draft file was modified by another session,
@@ -1176,7 +1277,10 @@ func (m Model) hasPendingChanges() bool {
 // stays until the operator moves on, and the next config view draws the
 // refreshed tree. Reschedules the next poll.
 func (m Model) handleDraftPoll() (tea.Model, tea.Cmd) {
-	if !m.hasEditor() || !m.editor.HasSession() {
+	if m.editor == nil {
+		return m, nil
+	}
+	if !m.editor.HasSession() {
 		return m, nil
 	}
 
@@ -1211,7 +1315,7 @@ func (m Model) handleDraftPoll() (tea.Model, tea.Cmd) {
 // In session mode, write-through already persists to .draft, so no snapshot needed.
 // Skips touching the editor while a dispatched command owns it on another goroutine.
 func (m *Model) autoSaveOnQuit() {
-	if !m.hasEditor() {
+	if m.editor == nil {
 		return
 	}
 	if m.dispatch.busy() {
@@ -1544,6 +1648,9 @@ func (m *Model) applyResult(r commandResult) {
 	if r.revalidate {
 		m.runValidation()
 	}
+	if m.editor == nil && m.editorBackend != nil {
+		m.syncRemoteValidation()
+	}
 	switch {
 	case r.refreshConfig && m.hasEditor():
 		m.setViewportData(*m.configViewAtPath(m.contextPath))
@@ -1556,6 +1663,19 @@ func (m *Model) applyResult(r commandResult) {
 		m.setViewportText("")
 	}
 	m.statusMessage = r.statusMessage
+	if r.exitedConfig {
+		m.contextPath = nil
+		m.isTemplate = false
+		m.validationErrors = nil
+		m.validationWarnings = nil
+		if m.mode == ModeConfig {
+			m.SetMode(ModeOperational)
+		}
+		m.updateCompletions()
+	}
+	if r.confirmPrompt != "" {
+		m.askQuestion(questionRemote, r.confirmPrompt)
+	}
 	if r.showHelp {
 		m.showHelp = true
 	}
@@ -1565,6 +1685,9 @@ func (m *Model) applyResult(r commandResult) {
 	if r.setConfirmTimer {
 		m.confirmTimerActive = r.confirmTimerValue
 		m.confirmBackupPath = r.confirmBackupPath
+		if !r.confirmTimerValue {
+			m.confirmSecondsLeft = 0
+		}
 	}
 	if r.startConfirmCountdown > 0 {
 		m.confirmSecondsLeft = r.startConfirmCountdown

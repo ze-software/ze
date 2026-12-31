@@ -1,4 +1,4 @@
-// Design: docs/guide/config-editor.md -- remote CLI sessions use the daemon's terminal.
+// Design: docs/architecture/cli/README.md -- ze cli opens ze-cli SSH subsystem and renders locally.
 
 package client
 
@@ -11,7 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,12 +20,14 @@ import (
 	"github.com/creack/pty"
 	gossh "golang.org/x/crypto/ssh"
 
-	"github.com/ze-software/ze/internal/component/cli/sshclient"
+	"github.com/ze-software/ze/internal/component/cli/protocol"
 )
 
-// VALIDATES: the remote interactive entry point reaches command mode on an
-// authenticated SSH PTY, with one login and no preliminary exec request.
-// PREVENTS: verifying the router password twice before the first prompt.
+// VALIDATES: the remote interactive entry point authenticates once, opens the
+// ze-cli SSH subsystem (zero shell PTYs), renders cli.Model locally, and exits
+// cleanly on exit.
+// PREVENTS: verifying the router password twice or opening a server shell PTY
+// for interactive ze cli.
 func TestRemoteInteractiveAuthenticatesOnce(t *testing.T) {
 	const endpoint = "ZE_TEST_REMOTE_INTERACTIVE_ENDPOINT"
 	if address := os.Getenv(endpoint); address != "" {
@@ -43,7 +45,10 @@ func TestRemoteInteractiveAuthenticatesOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var logins, shells atomic.Int32
+
+	var logins, shells, subsystems atomic.Int32
+	backend := &testCLISubsystemBackend{}
+	var wg sync.WaitGroup
 	server := &ssh.Server{
 		HostSigners: []ssh.Signer{signer},
 		PasswordHandler: func(ctx ssh.Context, password string) bool {
@@ -51,17 +56,23 @@ func TestRemoteInteractiveAuthenticatesOnce(t *testing.T) {
 			return ctx.User() == "operator" && password == "terminal-proof"
 		},
 		Handler: func(s ssh.Session) {
-			if cmd := s.RawCommand(); cmd != "" {
-				t.Errorf("unexpected SSH exec %q before the terminal", cmd)
-				return
-			}
-			if _, _, ok := s.Pty(); !ok {
-				t.Error("the shell received no PTY")
-			}
-			if !slices.Contains(s.Environ(), sshclient.EnvCLIMode+"="+sshclient.CLIModeCommand) {
-				t.Errorf("shell environment %v did not request command mode", s.Environ())
-			}
 			shells.Add(1)
+			t.Errorf("unexpected server shell PTY opened for %q", s.RawCommand())
+		},
+		SubsystemHandlers: map[string]ssh.SubsystemHandler{
+			protocol.SubsystemName: func(s ssh.Session) {
+				subsystems.Add(1)
+				sess, sessErr := protocol.NewServerSession(s, backend)
+				if sessErr != nil {
+					t.Errorf("NewServerSession: %v", sessErr)
+					return
+				}
+				wg.Add(1)
+				defer wg.Done()
+				if runErr := sess.Run(s.Context()); runErr != nil {
+					t.Errorf("ServerSession.Run: %v", runErr)
+				}
+			},
 		},
 	}
 	var network net.ListenConfig
@@ -82,14 +93,15 @@ func TestRemoteInteractiveAuthenticatesOnce(t *testing.T) {
 		if err := <-done; !errors.Is(err, ssh.ErrServerClosed) {
 			t.Errorf("SSH listener: %v", err)
 		}
+		wg.Wait()
 	})
 
 	// Run opens /dev/tty. Give just the child a controlling terminal so this
-	// exercises the actual SSH shell even when the test runner has no tty.
+	// exercises the actual local Bubble Tea loop even when the test runner has no tty.
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRemoteInteractiveAuthenticatesOnce$")
-	child.Env = append(os.Environ(), endpoint+"="+listener.Addr().String(), "ze.ssh.password=terminal-proof", "ze.config.dir="+t.TempDir())
+	child.Env = append(os.Environ(), endpoint+"="+listener.Addr().String(), "ze.ssh.password=terminal-proof", "ze.config.dir="+t.TempDir(), "XDG_CACHE_HOME="+t.TempDir())
 	var diagnostic bytes.Buffer
 	child.Stdout, child.Stderr = &diagnostic, &diagnostic
 	terminal, err := pty.StartWithSize(child, &pty.Winsize{Rows: 24, Cols: 80})
@@ -97,13 +109,26 @@ func TestRemoteInteractiveAuthenticatesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer terminal.Close() //nolint:errcheck // The child session owns the result.
+
+	ptyOutCh := driveLocalPTYUntilPromptAndExit(t, terminal)
+
 	if err := child.Wait(); err != nil {
 		t.Fatalf("remote terminal: %v: %s", err, diagnostic.String())
+	}
+	ptyOut := <-ptyOutCh
+	if !bytes.Contains([]byte(ptyOut), []byte("ze>")) {
+		t.Errorf("local PTY output did not render operational prompt: %q", ptyOut)
 	}
 	if got := logins.Load(); got != 1 {
 		t.Errorf("password authentications = %d, want one", got)
 	}
-	if got := shells.Load(); got != 1 {
-		t.Errorf("remote shells = %d, want one", got)
+	if got := subsystems.Load(); got != 1 {
+		t.Errorf("ze-cli subsystems = %d, want one", got)
+	}
+	if got := backend.helloCalls.Load(); got != 1 {
+		t.Errorf("hello RPC calls = %d, want one", got)
+	}
+	if got := shells.Load(); got != 0 {
+		t.Errorf("remote shell PTYs = %d, want zero", got)
 	}
 }

@@ -39,13 +39,13 @@ trust stores, and extra listening TCP ports.
          |
          v
   +-------------------------------------+   +-----------------------------------------+
-  | ze cli --remote router.mgmt:2222    |   | Ze Daemon                               |
+  | ze cli / ze ssh --remote router     |   | Ze Daemon                               |
   |                                     |   |                                         |
   |  +---------------+                  |   |  +-----------------------------------+  |
-  |  | Terminal PTY  |<===== SSH PTY ====== |->| SSH Server (charm.land/ssh)       |  |
-  |  +---------------+   (port 22/2222) |   |  |  - SSH auth + operator RBAC       |  |
-  |                                     |   |  +-----------------+-----------------+  |
-  |                                     |   |                    |                    |
+  |  | Local cli.Model|<== ze-cli subsys=== |->| SSH Server (charm.land/ssh)       |  |
+  |  | (or SSH PTY   |   (or SSH PTY)   |   |  |  - SSH auth + operator RBAC       |  |
+  |  |  for ze ssh)  |   (port 22/2222) |   |  +-----------------+-----------------+  |
+  |  +---------------+                  |   |                    |                    |
   |                                     |   |                    v                    |
   |                                     |   |  +-----------------------------------+  |
   |                                     |   |  | Session CLI & Config Editor       |  |
@@ -132,10 +132,9 @@ ze cli --remote router.mgmt:2222 --no-ai             # disables AI for this sess
 
 ## SSH Session Handshake and Reverse Channel
 
-1. **Non-secret session metadata (`Setenv`):** Before requesting the shell
-   channel, `ze cli` sends non-secret session hints over RFC 4254 Section 6.4
-   `env` requests, reusing the pattern `internal/component/cli/sshclient/terminal.go`
-   uses for `ZE_CONFIG_NAME` and `ZE_CLI_MODE`:
+1. **Session setup (`ze cli` `hello` vs. `ze ssh` `Setenv`):**
+   - **Local-render `ze cli`:** `localclient.RunLocalInteractiveSession` dials once via `sshclient.OpenCLISubsystem`, registers `sshclient.RegisterAIRelay` on `*gossh.Client`, and sends `ai-enabled: true` in `protocol.HelloRequest` (`hello`). Local `cli.Model` (`cli.NewRemoteModelSession`) streams AI replies over `ze-cli` `StreamKindAI` (`newTrackedAIFactory`, `newTrackedAIChatFactory`).
+   - **Server-hosted SSH PTY (`ze ssh`):** Before requesting the shell channel, `sshclient.RunInteractiveWithAI` registers `RegisterAIRelay` and sends non-secret session hints over RFC 4254 Section 6.4 `env` requests, reusing the pattern `internal/component/cli/sshclient/terminal.go` uses for `ZE_CONFIG_NAME` and `ZE_CLI_MODE`:
 
    | Variable | Values | Purpose |
    |----------|--------|---------|
@@ -148,7 +147,10 @@ ze cli --remote router.mgmt:2222 --no-ai             # disables AI for this sess
    `internal/component/ssh/session.go`, `ZE_AI_*` hints are parsed separately
    so malformed or unsupported values disable AI forwarding and display a
    session warning banner without blocking ordinary SSH login.
-<!-- source: internal/component/cli/sshclient/terminal.go -- sendAISessionEnv -->
+<!-- source: internal/component/cli/localclient/local_session.go -- RunLocalInteractiveSession -->
+<!-- source: internal/component/cli/remote_session.go -- NewRemoteModelSession -->
+<!-- source: internal/component/cli/remote_views_streams.go -- newTrackedAIFactory, newTrackedAIChatFactory -->
+<!-- source: internal/component/cli/sshclient/terminal.go -- sendAISessionEnv, RunInteractiveWithAI -->
 <!-- source: internal/component/ssh/ai_forward.go -- parseSessionAIForward, aiDisabledWarning -->
 
 2. **Per-session reverse SSH channel (`ze-ai-forward@ze-software.com`):**

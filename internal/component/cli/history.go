@@ -485,3 +485,44 @@ func (h *History) Close() {
 		writer.Stop()
 	}
 }
+
+// hydrate seeds in-memory recall entries for mode from a remote snapshot
+// without touching local storage. Caller MUST invoke hydrate before concurrent
+// UI updates or while idle.
+func (h *History) hydrate(mode EditorMode, entries []string) {
+	if h == nil {
+		return
+	}
+	switch mode {
+	case ModeConfig, ModeOperational:
+	default:
+		return
+	}
+	cloned := slices.Clone(entries)
+	if len(cloned) > h.max {
+		cloned = cloned[len(cloned)-h.max:]
+	}
+	h.scopes[mode] = cloned
+	h.loaded[mode] = true
+	delete(h.loadErrors, mode)
+	if h.mode == mode {
+		h.entries = slices.Clone(cloned)
+		h.idx = -1
+		h.tmp = ""
+	}
+}
+
+// setLoadError records a remote history fetch refusal for mode so the model
+// surfaces it without failing session startup.
+func (h *History) setLoadError(mode EditorMode, err error) {
+	if h == nil {
+		return
+	}
+	if err == nil {
+		return
+	}
+	if h.loadErrors == nil {
+		h.loadErrors = make(map[EditorMode]error)
+	}
+	h.loadErrors[mode] = err
+}

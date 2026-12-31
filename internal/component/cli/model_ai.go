@@ -289,7 +289,7 @@ drained:
 		v.transcript.WriteString("\n[canceled]\n")
 	}
 
-	if m.hasEditor() {
+	if m.editor != nil {
 		diff := m.editor.Diff()
 		if strings.TrimSpace(diff) != "" {
 			var diffBlock textbuf.Buffer
@@ -398,7 +398,7 @@ func (m *Model) handleAICandidateReq(req aiCandidateReq) (string, error) {
 	case aiCandidateOpDelete:
 		return m.applyAICandidateMutation(cmdDelete, req.stmt)
 	case aiCandidateOpDiff:
-		if !m.hasEditor() {
+		if m.editor == nil {
 			return "", noCandidateEditorError()
 		}
 		diff := m.editor.Diff()
@@ -407,7 +407,7 @@ func (m *Model) handleAICandidateReq(req aiCandidateReq) (string, error) {
 		}
 		return diff, nil
 	case aiCandidateOpValidate:
-		if !m.hasEditor() {
+		if m.editor == nil {
 			return "", noCandidateEditorError()
 		}
 		m.runValidation()
@@ -427,7 +427,7 @@ func (m *Model) handleAICandidateReq(req aiCandidateReq) (string, error) {
 }
 
 func (m *Model) applyAICandidateMutation(verb, stmt string) (string, error) {
-	if !m.hasEditor() {
+	if m.editor == nil {
 		return "", noCandidateEditorError()
 	}
 	trimmed := strings.TrimSpace(stmt)

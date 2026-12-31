@@ -252,6 +252,19 @@ func (m Model) executeOperationalCommand(input string) tea.Cmd {
 				transportComplete: output.TransportComplete,
 			}}
 		}
+		if output.InteractiveCommand != "" {
+			return commandResultMsg{result: commandResult{
+				interactiveCommand: output.InteractiveCommand,
+				transportComplete:  output.TransportComplete,
+			}}
+		}
+		if output.ChangedMode != "" {
+			return commandResultMsg{result: commandResult{
+				changedMode:       output.ChangedMode,
+				statusMessage:     output.Text,
+				transportComplete: output.TransportComplete,
+			}}
+		}
 		return commandResultMsg{result: commandResult{
 			output:            withWarning(output.Warning, formatFn(output.Text)),
 			transportComplete: output.TransportComplete,

@@ -43,6 +43,18 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	m.fitPromptInput()
 
+	// Remote confirmation prompt takes priority alongside lifecycle confirms.
+	if m.confirmRemote {
+		answer := "n"
+		if keyStr == keyEsc {
+			answer = "esc"
+		} else if key.Text == "y" || key.Text == "Y" {
+			answer = "y"
+		}
+		m.endQuestion()
+		return m, m.executeCommand(answer)
+	}
+
 	// Lifecycle confirmation takes highest priority (quit, stop, restart).
 	if m.confirmQuit || m.confirmStop || m.confirmRestart {
 		confirmed := false
@@ -72,6 +84,16 @@ func (m Model) handleKeyMsg(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.confirmQuit && m.confirmExitConfig {
 				m.endQuestion()
 				m.textInput.SetValue("")
+				if m.editor == nil && m.editorBackend != nil {
+					m.contextPath = nil
+					m.isTemplate = false
+					m.validationErrors = nil
+					m.validationWarnings = nil
+					m.SetMode(ModeOperational)
+					m.updateCompletions()
+					cmd := m.exitRemoteConfigCmd()
+					return m, cmd
+				}
 				m.SetMode(ModeOperational)
 				m.updateCompletions()
 				return m, nil
@@ -352,6 +374,16 @@ func (m Model) decideExit(request exitRequest) (tea.Model, tea.Cmd) {
 			m.askQuestion(questionLeaveConfig, "Pending changes. Use 'commit now', 'discard all', or type y to force exit.")
 			return m, nil
 		}
+		if m.editor == nil && m.editorBackend != nil {
+			m.contextPath = nil
+			m.isTemplate = false
+			m.validationErrors = nil
+			m.validationWarnings = nil
+			m.SetMode(ModeOperational)
+			m.updateCompletions()
+			cmd := m.exitRemoteConfigCmd()
+			return m, cmd
+		}
 		m.SetMode(ModeOperational)
 		m.updateCompletions()
 		return m, nil
@@ -393,6 +425,8 @@ const (
 	questionStop
 	// questionRestart sets confirmRestart: y restarts the daemon.
 	questionRestart
+	// questionRemote holds a daemon confirmation prompt waiting for y/n/Esc.
+	questionRemote
 )
 
 // askQuestion puts a lifecycle question on the feedback row and sets the
@@ -416,6 +450,8 @@ func (m *Model) askQuestion(kind lifecycleQuestion, question string) {
 		m.confirmStop = true
 	case questionRestart:
 		m.confirmRestart = true
+	case questionRemote:
+		m.confirmRemote = true
 	case questionUnspecified:
 		panic("BUG: askQuestion: unspecified question")
 	}
@@ -431,6 +467,7 @@ func (m *Model) endQuestion() {
 	m.confirmExitConfig = false
 	m.confirmStop = false
 	m.confirmRestart = false
+	m.confirmRemote = false
 }
 
 // isCommentedSuggestion reports whether comp is a schema suggestion carrying a
@@ -729,6 +766,11 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 				m.textInput.SetValue("")
 				m.statusMessage = "config mode not available (no config file loaded)"
 				return m, nil
+			}
+			if m.editor == nil && m.editorBackend != nil && configure {
+				m.textInput.SetValue("")
+				cmd := m.enterRemoteConfig()
+				return m, cmd
 			}
 			m.SetMode(ModeConfig)
 			if configure {

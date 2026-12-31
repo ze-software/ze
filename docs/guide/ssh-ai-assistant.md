@@ -103,9 +103,16 @@ Every turn follows five steps:
 
 1. **Client setup and minimal handshake:** `ze cli` loads
    `~/.config/ze/ai.conf`, registers the `ze-ai-forward@ze-software.com`
-   channel handler on the SSH connection, and sends only `ZE_AI_FORWARD=1`,
+   (`ChannelTypeAIForward`) channel handler on the authenticated `*gossh.Client`
+   inside `localclient.RunLocalInteractiveSession`, opens the `ze-cli`
+   subsystem, and runs `cli.Model` locally while opening `ai` streams over
+   `ze-cli` (`ai-enabled: true` in `hello`). For server-hosted PTY sessions,
+   `ze ssh` remains available: `RunInteractiveWithAI` registers `RegisterAIRelay`
+   on the same `*gossh.Client` and sends only `ZE_AI_FORWARD=1`,
    `ZE_AI_PROVIDER`, and `ZE_AI_MODEL` via RFC 4254 `Setenv` before the shell
-   starts. Base URLs and API keys stay strictly on the laptop.
+   starts. Base URLs and API keys stay strictly on the laptop in both modes.
+<!-- source: internal/component/cli/localclient/local_session.go -- RunLocalInteractiveSession -->
+<!-- source: internal/component/cli/remote_session.go -- NewRemoteModelSession -->
 2. **Pre-channel RBAC and accounting:** When the operator types `request ai prompt` or
    `request ai chat`, `sshLiveViewAdmission` routes the view to
    `admitSSHAILiveView`, which opens an RFC 8907 accounting interval and
@@ -308,10 +315,11 @@ standard server-to-server HTTP APIs with static `api-key-env` credentials
 
 ## `ze cli` Flags
 
-Use these GNU-style client flags on interactive `ze cli` sessions (typically
-with `--remote <host:port>`). They are parsed only by the local `ze cli`
-process when `-c` is not set and are never sent to the daemon as CLI flags.
-<!-- source: internal/component/cli/client/main.go -- runBGP -->
+Use these GNU-style client flags on interactive `ze cli` and `ze ssh`
+sessions (typically with `--remote <host:port>`). They are parsed only by the
+local client process when `-c` is not set and are never sent to the daemon as
+CLI flags.
+<!-- source: internal/component/cli/client/main.go -- runBGP, runSSH -->
 
 | Flag | Effect |
 |------|--------|

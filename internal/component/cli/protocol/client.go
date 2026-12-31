@@ -107,6 +107,15 @@ func (c *ClientSession) Err() error {
 	return c.readErr
 }
 
+// Done returns a channel that closes when the session reader loop exits.
+// Returns nil when the receiver is nil.
+func (c *ClientSession) Done() <-chan struct{} {
+	if c == nil {
+		return nil
+	}
+	return c.done
+}
+
 // ConfigMirror returns the client's current locally reconstructed candidate
 // configuration lines, generation, canonical hash, and whether a full resync is needed.
 func (c *ClientSession) ConfigMirror() (lines []string, generation uint64, hash string, needsResync bool) {

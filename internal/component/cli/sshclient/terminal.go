@@ -78,6 +78,16 @@ func RunInteractive(creds Credentials, configName string, commandMode bool) erro
 	return RunInteractiveWithAI(creds, configName, commandMode, nil)
 }
 
+// OpenInteractiveTTY opens /dev/tty in blocking read-write mode for an
+// interactive terminal session. Caller MUST close the returned file when done.
+func OpenInteractiveTTY() (*os.File, error) {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open interactive terminal: %w", err)
+	}
+	return tty, nil
+}
+
 // RunInteractiveWithAI runs the daemon's model over a persistent SSH PTY.
 // When aiCfg is non-nil, it registers the reverse SSH AI relay handler before
 // sending the non-secret AI session hints (ZE_AI_FORWARD, ZE_AI_PROVIDER,
@@ -121,9 +131,9 @@ func RunInteractiveWithAI(creds Credentials, configName string, commandMode bool
 	// The session then waits forever for input that can never arrive. Every
 	// other user of this descriptor takes the raw fd (term.GetSize,
 	// term.MakeRaw, term.Restore) and wants blocking semantics too.
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	tty, err := OpenInteractiveTTY()
 	if err != nil {
-		return fmt.Errorf("open interactive terminal: %w", err)
+		return err
 	}
 	defer tty.Close() //nolint:errcheck // Terminal restoration happens first.
 	fd := int(tty.Fd())

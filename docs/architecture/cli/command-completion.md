@@ -28,7 +28,8 @@ every producer below for its list and compares it with the predicate.
 | registry rows | `system command list` (`commandRows`) answers one row for every builtin and every registered plugin command, each with its node's two texts and its `hidden` flag (`ze:hidden` on the node or an ancestor); the registry's `Complete()` offers the plugin commands that are not hidden | read under the registry's lock when the answer is written, so a plugin that registers or goes away changes the next answer |
 | argument copy | `WithArgCompletion` copies the nodes of the paths that complete arguments (`OverlayCommandPaths`) and hangs one request's argument producers on the copy. The copy carries the base node's own texts and adds no node | the base tree is never written; a path the tree does not hold, such as a streaming-only command a one-shot surface removed, adds nothing |
 | injection | `MergeCommandPaths` splits each command name on spaces and inserts tree nodes, for the attached console's tree, which lacks the nodes of an external plugin's modules | preserves existing dispatch and argument metadata, writes a text only on a leaf it creates or one whose field is empty, and marks every merged leaf as a command. The texts are those of the daemon's `system command list` rows, which the daemon read from the node |
-| SSH, `ze cli` | `pluginAwareCommandCompleter` reads the per-session YANG tree, less the streaming-only commands, with no registry entries | every completion and explanation reads the node's texts and `ze:hidden`; queries retain the authenticated session context and policy |
+| SSH, `ze ssh` | `pluginAwareCommandCompleter` reads the per-session YANG tree, less the streaming-only commands, with no registry entries | every completion and explanation reads the node's texts and `ze:hidden`; queries retain the authenticated session context and policy |
+| `ze cli` (local-render) | `RemoteCompleter` reads a hash-indexed local `SchemaGetResponse` bundle (`$XDG_CACHE_HOME/ze/schemas/<hash>.json.gz`) or compiled local YANG on `hello.schema-match` | static commands, pipes, `?` explanations, and YANG/shadow-config paths complete locally with zero round trips; `cmd.complete` runs only for dynamic runtime items |
 | Web | `pluginAwareCommandCompleter` reads the shared YANG tree the same way for each `/cli/complete` request, in web-only mode too; the browser CLI offers registered streams | the shared YANG tree stays immutable; `WithArgCompletion` copies one snapshot of builtin/plugin paths before attaching caller-bound argument producers |
 | Web admin | `adminCommandTrees` (`cmd/ze/hub/service_web.go`) answers the YANG tree with every streaming-only command removed (`streamingPathsOff`), and no registry entries | the shared YANG tree is never written; a plugin command is offered whether or not its plugin runs, and running it then answers the dispatcher's refusal naming the plugin and its fix (`docs/architecture/api/commands.md`, "Plugin Command Completion") |
 | MCP, REST, gRPC | `buildCommandMeta` (`cmd/ze/hub/command_meta.go`) lists the dispatcher's commands (builtins and the local-data commands it serves) and the plugin commands `ListedOnDaemonSurfaces` lists, minus every streaming-only command (`streamingPathsOff`) | built from the live dispatcher on each list call |
@@ -44,13 +45,25 @@ every producer below for its list and compares it with the predicate.
 <!-- source: cmd/ze/hub/streaming_surface.go -- streamingPathsOff -->
 <!-- source: internal/component/command/node.go -- MergeCommandPaths -->
 <!-- source: internal/component/cli/client/inject.go -- injectPluginCommands, the attached console's tree -->
-<!-- source: internal/component/cli/client/main.go -- runInteractiveSession, BuildRuntimeTreeFromDispatch, RunAttached -->
+<!-- source: internal/component/cli/schema_cache.go -- SchemaCache, ComputeSchemaBundleHash, LocalSchemaBundle -->
+<!-- source: internal/component/cli/remote_completer.go -- RemoteCompleter, NewRemoteCompleter -->
+<!-- source: internal/component/cli/client/main.go -- runLocalInteractiveSession, runSSHInteractiveSession, BuildRuntimeTreeFromDispatch, RunAttached -->
 <!-- source: internal/component/cli/client/main.go -- applyCommandText, nodeAtPath -->
 
-An interactive `ze cli` opens an SSH session on the daemon and builds no tree of
-its own: the daemon runs the model and its completer. The attached console of
-`ze start --cli` runs inside the daemon process and builds its tree from the
-daemon's command list. `injectPluginCommands`
+Interactive `ze ssh` (and plain OpenSSH) runs the model and its completer on
+the daemon. Interactive `ze cli` and live stored `ze config edit` render
+`cli.Model` locally over the `ze-cli` SSH subsystem (`localclient`), keeping
+typing, scrolling, resize, static command/pipe/`?` completion, and static YANG
+config completion offline: `hello` sends the client's canonical schema hash,
+and on mismatch `SchemaCache` loads `$XDG_CACHE_HOME/ze/schemas/<hash>.json.gz`
+(falling back to `$HOME/.cache/ze/schemas`, or keeping the fetched bundle in
+memory when unwritable) before calling `schema.get` once and verifying its
+SHA-256 digest. `RemoteCompleter` builds a local `*command.Node` tree and
+`yangSchemaNodeJSON` config schema tree (combined with local shadow-tree lines)
+and queries `cmd.complete` (bounded `2s` timeout, `3s` / 64-entry TTL cache)
+only when completion reaches a dynamic runtime argument position. The attached
+console of `ze start --cli` runs inside the daemon process and builds its tree
+from the daemon's command list. `injectPluginCommands`
 drops a command `ListedOnDaemonSurfaces` does not list (a hidden one) and hands
 every other one to `MergeCommandPaths`. A command therefore enters the console's
 tree as it enters the SSH and web trees. `BuildRuntimeTreeFromDispatch` then
@@ -223,14 +236,16 @@ Argument completion after a pipe operator adapts to the operator:
 - `| sort` offers declared field names on the first argument and `asc` or `desc` on the second argument.
 - `| limit` (and any keyed command-owned pipe declaring `PipeFilter.Keys`) offers the registered key names on the first argument. In the value position after the key it offers the values the key's value kind enumerates (`ValueKind.Enumerate`), sorted and filtered by the typed prefix: the kind is the one source, named on a compiled-in `PipeFilter.KeyKinds` entry or a plugin's `rpc.PipeDecl.KeyValues`, both read through the pipe-filter registry, so the completer holds no value list. A key whose kind is judged by form (an IP prefix, an AS number), or that names no registered kind, offers nothing there, and nothing is offered past the value. No positional family hint survives beside it: `show rib bgp <TAB>` offers no family, and `ze completion families` (`--family <TAB>`) writes `family.RegisteredFamilyNames`, sorted, with no description.
 
-A value kind enumerates in the process that runs the completer. SSH, `ze cli`,
+A value kind enumerates in the process that runs the completer. SSH (`ze ssh`),
 the web and the attached console all complete inside the daemon, so a kind whose
 values are the daemon's own (the routing tables, a plugin's address families) is
 offered from the live registry with no query. `show rib | limit table-id <TAB>`
 therefore offers the main table, every table that holds or held a route, and
-every configured one. `ze config edit -f <file>` is the exception. It runs its
+every configured one. `ze config edit -f <file>` is an exception that runs its
 editor in the client, so a value there comes from the client's registries, while
-Enter runs the command in the daemon.
+Enter runs the command in the daemon. In local-render `ze cli`, static value
+kinds resolve locally from the cached/local schema bundle while daemon-state
+runtime values fall back to `cmd.complete`.
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
 <!-- source: internal/component/config/cli/cmd_edit.go -- runEditor, buildEditorCommandTree, wireSSHCommandExecutor -->
 <!-- source: internal/component/sysrib/register_route_value_kinds.go -- routingTableIDs -->

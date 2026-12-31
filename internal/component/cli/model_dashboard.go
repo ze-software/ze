@@ -363,6 +363,10 @@ func (m *Model) startDashboard() tea.Cmd {
 
 // stopDashboard exits dashboard mode.
 func (m *Model) stopDashboard() {
+	if m.activeView != nil {
+		m.activeView.release()
+		m.activeView.closeAccounting()
+	}
 	m.activeView = nil
 	m.statusMessage = "dashboard stopped"
 }

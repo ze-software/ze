@@ -1734,8 +1734,8 @@ request/response grammar (`#<id> <method> [<json>]`, `#<id> ok [<json>]`,
 | `MaxDecompressedBytes` | 4194304 (4 MiB) | Enforced via `io.LimitReader(gz, MaxDecompressedBytes+1)`, rejecting decompression bombs at byte `4 MiB + 1` with `ErrDecompressedTooLarge` |
 | `CompressThreshold` | 1024 bytes | Payloads >= 1024 bytes when `gzip: true` wrap in `{"encoding":"gzip+base64","data":"..."}` |
 | `MaxActiveStreams` | 8 | Maximum concurrent `!<sid>` streams per session; a 9th `stream.open` returns `#<id> error` |
-| State stream queue | depth 1 | `dashboard`, `confirm`, and `ai` coalesce to the latest snapshot/delta without blocking producers |
-| Event stream queue | 64-entry ring | `ping`, `traceroute`, and `monitor` drop the oldest event on overflow and report `dropped` in the next `!<sid> data` frame |
+| State stream queue | depth 1 | `dashboard` and `confirm` coalesce to the latest snapshot/delta without blocking producers |
+| Event stream queue | 64-entry ring | `ping`, `traceroute`, `monitor`, and `ai` drop the oldest event on overflow and report `dropped` in the next `!<sid> data` frame |
 
 ### Methods, Deltas, and Push Events
 

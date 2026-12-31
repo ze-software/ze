@@ -113,6 +113,7 @@ var fileAllowlist = map[string]string{
 	"internal/component/vpp/vpp.go":                          "startup.conf and /run/ze-vpp/cards consumed by VPP and the root card helper script",
 	"internal/component/vpp/startcommand.go":                 "writes atomic /run/ze-vpp/start-record (pidfs inode + bundle manifest digest) immediately before execing VPP",
 	"internal/component/cli/transcript.go":                   "operator CLI session transcript log",
+	"internal/component/cli/schema_cache.go":                 "operator-local XDG schema bundle cache ($XDG_CACHE_HOME/ze/schemas/<hash>.json.gz) written by the remote CLI client, not daemon runtime state",
 	"internal/component/config/system/resolv_linux.go":       "system /etc/resolv.conf for libc/other daemons",
 	"internal/plugins/container/network/resolver.go":         "per-instance read-only /etc/resolv.conf mount under the container runtime tree",
 	"internal/plugins/container/storeseam_zetest.go":         "zetest-only fixture image: writes the fixture's etc/passwd, never daemon state; no shipped build links it (//go:build zetest)",

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/network"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -291,6 +293,9 @@ const interactiveStdinJoinGrace = 200 * time.Millisecond
 // not a terminal (piped), it runs command over exec without a PTY and closes
 // remote stdin when stdin reaches EOF.
 func ExecInteractiveCommand(ctx context.Context, creds Credentials, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	client, err := dialDaemonContext(ctx, creds)
 	if err != nil {
 		return 1, err
@@ -298,9 +303,32 @@ func ExecInteractiveCommand(ctx context.Context, creds Credentials, command stri
 	defer client.Close() //nolint:errcheck // best-effort cleanup
 
 	stopOnEnd := context.AfterFunc(ctx, func() {
-		client.Close() //nolint:errcheck,gosec // context ended; unblock SSH operation
+		client.Close() //nolint:errcheck,gosec // context ended; unblock dialed SSH connection
 	})
 	defer stopOnEnd()
+
+	return ExecInteractiveCommandOnClient(ctx, client, command, stdin, stdout, stderr)
+}
+
+// ExecInteractiveCommandOnClient runs command as a live interactive exec session
+// over a borrowed *ssh.Client, returning the remote exit status.
+//
+// Because client is borrowed, canceling ctx closes ONLY the opened secondary
+// *ssh.Session and NEVER closes client.
+func ExecInteractiveCommandOnClient(ctx context.Context, client *ssh.Client, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	if client == nil {
+		return 1, opererr.New(
+			"SSH client connection is missing",
+			"cannot run an interactive command without an authenticated SSH connection",
+			"ze ssh",
+		)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return 1, err
+	}
 
 	session, err := client.NewSession()
 	if err != nil {
@@ -311,6 +339,13 @@ func ExecInteractiveCommand(ctx context.Context, creds Credentials, command stri
 	}
 	defer session.Close() //nolint:errcheck // best-effort cleanup
 
+	// client is borrowed; cancellation must close only this secondary session,
+	// never the shared *ssh.Client.
+	stopOnEnd := context.AfterFunc(ctx, func() {
+		session.Close() //nolint:errcheck,gosec // context ended; unblock secondary exec session only
+	})
+	defer stopOnEnd()
+
 	session.Stdout = stdout
 	session.Stderr = stderr
 
@@ -320,6 +355,8 @@ func ExecInteractiveCommand(ctx context.Context, creds Credentials, command stri
 	}
 	return runInteractivePipedSession(ctx, session, command, stdin)
 }
+
+const ttyStdinBufSize = 4096
 
 func runInteractiveTTYSession(ctx context.Context, session *ssh.Session, command string, tty *os.File) (int, error) {
 	fd := int(tty.Fd())
@@ -334,16 +371,39 @@ func runInteractiveTTYSession(ctx context.Context, session *ssh.Session, command
 	if err := session.RequestPty(termType, height, width, ssh.TerminalModes{}); err != nil {
 		return 1, fmt.Errorf("request pty: %w", err)
 	}
+	stdinPipe, err := session.StdinPipe()
+	if err != nil {
+		return 1, fmt.Errorf("stdin pipe: %w", err)
+	}
+	stopR, stopW, err := os.Pipe()
+	if err != nil {
+		_ = stdinPipe.Close() //nolint:errcheck // best-effort cleanup
+		return 1, fmt.Errorf("stdin wakeup pipe: %w", err)
+	}
 	state, err := term.MakeRaw(fd)
 	if err != nil {
+		_ = stopW.Close()     //nolint:errcheck // best-effort cleanup
+		_ = stopR.Close()     //nolint:errcheck // best-effort cleanup
+		_ = stdinPipe.Close() //nolint:errcheck // best-effort cleanup
 		return 1, fmt.Errorf("set raw terminal: %w", err)
 	}
-	defer term.Restore(fd, state) //nolint:errcheck // best-effort terminal restoration
+	defer term.Restore(fd, state) //nolint:errcheck // runs last (LIFO), after stdin worker exits
 
-	session.Stdin = tty
 	if err := session.Start(command); err != nil {
+		_ = stopW.Close()     //nolint:errcheck // best-effort cleanup
+		_ = stopR.Close()     //nolint:errcheck // best-effort cleanup
+		_ = stdinPipe.Close() //nolint:errcheck // best-effort cleanup
 		return 1, fmt.Errorf("start command: %w", err)
 	}
+
+	stdinDone := make(chan struct{})
+	go copyInteractiveTTYStdin(tty, stdinPipe, stopR, stdinDone)
+	stopTTYStdin := sync.OnceFunc(func() {
+		_ = stopW.Close() //nolint:errcheck // wake waitTTYReadableOrStop
+		<-stdinDone
+		_ = stopR.Close() //nolint:errcheck // worker exited; safe to close read end
+	})
+	defer stopTTYStdin()
 
 	changes := make(chan os.Signal, 1)
 	signal.Notify(changes, syscall.SIGWINCH)
@@ -355,6 +415,7 @@ func runInteractiveTTYSession(ctx context.Context, session *ssh.Session, command
 	waitErr := session.Wait()
 	close(stopWinch)
 	<-winchJoined
+	stopTTYStdin()
 	return interactiveSessionExitCode(ctx, waitErr)
 }
 
@@ -392,6 +453,45 @@ func forwardInteractiveWinch(fd int, session *ssh.Session, changes <-chan os.Sig
 			if err == nil {
 				session.WindowChange(height, width) //nolint:errcheck // disconnect is reported by Wait
 			}
+		}
+	}
+}
+
+// copyInteractiveTTYStdin relays bytes from tty to stdinPipe until stopR wakes
+// or closes, tty reaches EOF, or stdinPipe rejects writes.
+//
+// Goroutine lifetime: lives solely until stopR's write end closes or I/O ends;
+// caller MUST close stopW and wait on done before closing stopR or restoring tty.
+func copyInteractiveTTYStdin(tty *os.File, stdinPipe io.WriteCloser, stopR *os.File, done chan struct{}) {
+	defer close(done)
+	defer stdinPipe.Close() //nolint:errcheck // closing EOF to remote session
+
+	ttyFd := int(tty.Fd())
+	stopFd := int(stopR.Fd())
+	buf := make([]byte, ttyStdinBufSize)
+
+	for {
+		ttyReady, stopped, err := waitTTYReadableOrStop(ttyFd, stopFd)
+		if err != nil {
+			return
+		}
+		if stopped {
+			return
+		}
+		if !ttyReady {
+			continue
+		}
+		n, readErr := tty.Read(buf)
+		if n > 0 {
+			if _, writeErr := stdinPipe.Write(buf[:n]); writeErr != nil {
+				return
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, syscall.EAGAIN) {
+				continue
+			}
+			return
 		}
 	}
 }

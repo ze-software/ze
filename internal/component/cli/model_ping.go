@@ -124,13 +124,42 @@ func (m *Model) activePingPiped() *pingPipedState {
 
 // pingStats tracks running statistics for the ping monitor.
 type pingStats struct {
-	sent  int
-	recv  int
-	last  float64
-	min   float64
-	max   float64
-	sum   float64
-	sumSq float64
+	sent    int
+	recv    int
+	dropped uint64
+	last    float64
+	min     float64
+	max     float64
+	sum     float64
+	sumSq   float64
+}
+
+func droppedCountFromMap(m map[string]any) uint64 {
+	if m == nil {
+		return 0
+	}
+	switch v := m["dropped"].(type) {
+	case uint64:
+		return v
+	case int:
+		if v > 0 {
+			return uint64(v)
+		}
+	case int64:
+		if v > 0 {
+			return uint64(v)
+		}
+	case float64:
+		if v > 0 {
+			return uint64(v)
+		}
+	}
+	return 0
+}
+
+func formatDroppedBadge(n uint64) string {
+	var b textbuf.Buffer
+	return b.Str("[dropped ").Uint(n).Str(" events]").String()
 }
 
 func (s *pingStats) loss() float64 {
@@ -549,6 +578,7 @@ func drainPingReplies(ch <-chan map[string]any) (replies []map[string]any, close
 }
 
 func applyPingReply(stats *pingStats, reply map[string]any) {
+	stats.dropped += droppedCountFromMap(reply)
 	stats.sent++
 	status, _ := reply["status"].(string)
 	if status != "ok" {
@@ -769,6 +799,9 @@ func (m Model) renderPingMonitor() string {
 	sb.Byte('\n')
 
 	s := &ps.stats
+	if s.dropped > 0 {
+		sb.Str("  ").Str(pingLossWarn.Render(formatDroppedBadge(s.dropped))).Byte('\n')
+	}
 	if s.sent == 0 {
 		sb.Str(pingDimStyle.Render("  waiting for data..."))
 		sb.Byte('\n')
@@ -846,6 +879,9 @@ func renderPingStatsPlain(target string, s *pingStats) string {
 	sb.Reset(256)
 
 	sb.Str("Ping ").Str(target).Byte('\n')
+	if s.dropped > 0 {
+		sb.Str("  ").Str(formatDroppedBadge(s.dropped)).Byte('\n')
+	}
 	sb.Str("  Sent ").Int(int64(s.sent))
 	sb.Str("  Recv ").Int(int64(s.recv))
 	sb.Str("  Loss ").Str(strconv.FormatFloat(s.loss(), 'f', 1, 64)).Str("%\n")
@@ -879,6 +915,9 @@ func (m Model) renderPingMonitorPiped() string {
 	sb.Byte('\n')
 
 	s := &ps.stats
+	if s.dropped > 0 {
+		sb.Str("  ").Str(pingLossWarn.Render(formatDroppedBadge(s.dropped))).Byte('\n')
+	}
 	if s.sent == 0 {
 		sb.Str(pingDimStyle.Render("  waiting for data..."))
 	} else {

@@ -300,7 +300,7 @@ func silenceDaemonOutput() func() {
 	}
 }
 
-func runInteractiveSession(creds sshclient.Credentials, remote string, aiCfg *sshclient.AIForwardConfig) int {
+func runSSHInteractiveSession(creds sshclient.Credentials, remote string, aiCfg *sshclient.AIForwardConfig) int {
 	if err := sshclient.RunInteractiveWithAI(creds, "", true, aiCfg); err != nil {
 		if dialErr, ok := errors.AsType[*sshclient.InteractiveDialError](err); ok && remote != "" {
 			if code, ended := endFailedAsk("", remote, creds, dialErr.Unwrap()); ended {
@@ -311,6 +311,41 @@ func runInteractiveSession(creds sshclient.Credentials, remote string, aiCfg *ss
 		return 1
 	}
 	return 0
+}
+
+func runLocalInteractiveSession(creds sshclient.Credentials, remote string, aiCfg *sshclient.AIForwardConfig) int {
+	err := RunLocalInteractiveSession(context.Background(), creds, LocalSessionOptions{
+		AIConfig: aiCfg,
+	})
+	if err == nil {
+		return 0
+	}
+	if errors.Is(err, sshclient.ErrCLISubsystemUnsupported) {
+		if _, ok := errors.AsType[*opererr.Error](err); !ok {
+			fix := "ze ssh"
+			if remote != "" {
+				var fixBuf textbuf.Buffer
+				fix = fixBuf.Str("ze ssh --remote ").Str(remote).String()
+			}
+			err = opererr.Wrap(
+				err,
+				"the remote daemon does not support the ze-cli SSH subsystem",
+				"the router rejected the ze-cli subsystem request; it is running an older Ze release that renders the CLI on the server",
+				fix,
+			)
+		}
+		var tb textbuf.Buffer
+		tb.Str("error: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // CLI error
+		return 1
+	}
+	if dialErr, ok := errors.AsType[*sshclient.InteractiveDialError](err); ok {
+		if code, ended := endFailedAsk("", remote, creds, dialErr.Unwrap()); ended {
+			return code
+		}
+	}
+	var tb textbuf.Buffer
+	tb.Str("error: interactive session: ").Err(err).Byte('\n').StdErr() //nolint:errcheck // CLI error
+	return 1
 }
 
 // runOfflineFallback serves a read-only command in-process after the local
@@ -539,20 +574,24 @@ func runInteractiveCLI(opts interactiveCLIOpts) int {
 		return 1
 	}
 
-	// A remote PTY authenticates its own connection. Probing with an exec
-	// channel on a second connection would make the router verify the same
-	// password twice before the operator can use the terminal.
-	if opts.Remote != "" {
-		return runInteractiveSession(creds, opts.Remote, aiCfg)
+	if opts.CommandPrefix == "ssh" {
+		// A remote PTY authenticates its own connection. Probing with an exec
+		// channel on a second connection would make the router verify the same
+		// password twice before the operator can use the terminal.
+		if opts.Remote != "" {
+			return runSSHInteractiveSession(creds, opts.Remote, aiCfg)
+		}
+
+		client := newCLIClient(creds)
+		if _, err := client.SendCommand("show version"); err != nil {
+			if code, ended := endFailedAsk("", "", creds, err); ended {
+				return code
+			}
+		}
+		return runSSHInteractiveSession(creds, "", aiCfg)
 	}
 
-	client := newCLIClient(creds)
-	if _, err := client.SendCommand("show version"); err != nil {
-		if code, ended := endFailedAsk("", "", creds, err); ended {
-			return code
-		}
-	}
-	return runInteractiveSession(creds, "", aiCfg)
+	return runLocalInteractiveSession(creds, opts.Remote, aiCfg)
 }
 
 // runBGP runs the BGP CLI using the unified cli.Model.

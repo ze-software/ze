@@ -149,12 +149,12 @@ func (m *Model) setViewportData(data viewportData) {
 	// Apply diff gutter when original was explicitly provided, content differs,
 	// and the changes column is enabled. The changes column controls all change indicators
 	// (both diff gutter markers and annotated column markers).
-	changesEnabled := data.forceChanges || !m.hasEditor() || m.editor.diffGutterEnabled()
+	changesEnabled := data.forceChanges || !m.hasEditor() || m.diffGutterEnabled()
 	if changesEnabled && data.hasOriginal && data.originalContent != data.content {
 		treeDiffed := false
 		// The view's own path decides, not the model's position: a root view
 		// drawn inside a context (`top show`) is still a root view.
-		if m.hasEditor() && m.editor.schema != nil && len(data.path) == 0 {
+		if m.editor != nil && m.editor.schema != nil && len(data.path) == 0 {
 			if diffs, err := computeTreeAnnotatedDiff(data.originalContent, data.content, m.editor.schema); err == nil {
 				treeDiffed = true
 				if len(diffs) > 0 {
@@ -208,6 +208,18 @@ func (m *Model) setViewportData(data viewportData) {
 	m.err = nil
 }
 
+// diffGutterEnabled reports whether the diff gutter is enabled for the active
+// local or remote editor.
+func (m *Model) diffGutterEnabled() bool {
+	if m.editor != nil {
+		return m.editor.diffGutterEnabled()
+	}
+	if hooks, ok := m.editorBackend.(RemoteEditorHooks); ok {
+		return hooks.DiffGutterEnabled()
+	}
+	return m.editorBackend != nil
+}
+
 // secretChangeLines names each secret leaf whose value moved, one per line, and
 // publishes neither value. It is appended after the highlighting, so it adds no
 // display line the validation line mapping has to account for.
@@ -228,6 +240,27 @@ func secretChangeLines(paths []string) string {
 // configViewAtPath builds a viewportData for the config at the given path,
 // including original content for diff gutter annotation.
 func (m *Model) configViewAtPath(path []string) *viewportData {
+	if m.editor == nil {
+		hooks, ok := m.editorBackend.(RemoteEditorHooks)
+		if !ok {
+			return &viewportData{}
+		}
+		lines := hooks.CandidateLines()
+		baseline, hasBaseline := hooks.BaselineLines()
+		content, lineMapping := sliceConfigLinesAtPath(lines, path)
+		originalContent := ""
+		if hasBaseline {
+			originalContent, _ = sliceConfigLinesAtPath(baseline, path)
+		}
+		return &viewportData{
+			content:         content,
+			originalContent: originalContent,
+			hasOriginal:     hasBaseline,
+			lineMapping:     lineMapping,
+			recoverable:     hooks.RecoverableSecrets(),
+			path:            path,
+		}
+	}
 	masked := m.editor.DisplayContentAtPath(path)
 	recoverable, err := m.recoverableForView(masked)
 	if err != nil {
@@ -956,9 +989,9 @@ func (m Model) MessageHint() string {
 // idleInfoLine returns the default info line shown when there's no error or status.
 func (m Model) idleInfoLine() string {
 	var tb textbuf.Buffer
-	if m.editor != nil {
+	if m.hasEditor() {
 		tb.Str("Ze Editor [").Str(m.mode.String()).Byte(']')
-		if m.editor.Dirty() {
+		if m.Dirty() {
 			tb.Str(" [modified]")
 		}
 	} else {
