@@ -88,9 +88,11 @@ for the fault. A refusal that depends on the host, or that comes later in the st
 a refusal like the others: a container on a Ze that is not root, a feature that this
 kernel lacks, a certificate or an access list of the plugin hub that cannot be used.
 
-A Ze that runs as root also refuses a pushed file that names an `environment daemon
-user` which the stored configuration does not name: the store is open by then, so Ze
-cannot change its user. That setting needs a commit and a restart.
+A Ze that runs as root with its stored configuration also refuses each pushed file that
+names an `environment daemon user`: the store is open by then, so Ze cannot change its
+user. Such a Ze takes its user from `ZE_USER` when it starts, on a store that this user
+owns. Do not commit the setting there instead: the next start refuses it too.
+<!-- source: cmd/ze/hub/drop_guard.go -- guardLatePrivilegeDrop -->
 
 A REST, gRPC or MCP listener whose text names no credential is left to the start, which
 keeps it down and reports it, because the users and secrets of the daemon are not known
