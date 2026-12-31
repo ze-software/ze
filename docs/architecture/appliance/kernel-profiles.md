@@ -214,6 +214,11 @@ entry at the new release and update its `Checked` line.
 <!-- source: internal/appliance/linux_limits_test.go -- TestLinuxLimitsCheckedAtShippedVersions -->
 <!-- source: internal/le/linuxlimit/parse.go -- Parse -->
 
+A move to a new release series also owes the check in
+[Switch chips the Linux kernel can drive](../../research/linux-switch-asics.md),
+"Check a new kernel", because a release can add switch hardware.
+<!-- source: internal/appliance/kernel.version -- the pinned release -->
+
 ## The hardware model registry
 
 A hardware model names a box, and is declared and found as a kernel profile is.
@@ -502,6 +507,38 @@ changes and joins native settlement. A retired original relationship may be
 cleaned; a different current relationship is preserved. Cleanup uses its
 retained initial capability receipt and files, rather than requiring a new
 live-only probe after retirement.
+
+### Removing many PPP interfaces together
+
+When a tunnel ends, all its lines end at once. Closing each original unit file
+removes each interface alone, and the kernel then waits for each one while it
+holds its network lock. `PPPIOCRELEASEUNITS` (`_IOWR('t', 41, struct
+ppp_release_units)`, `0xc4087429`) removes up to 256 units in one pass.
+
+- **Authority.** Each entry is an original creator file. The kernel makes the
+  same creator check as the other guards, and refuses each wrong file alone. The
+  request removes only what closing the same files would remove. No name, index,
+  unit number or interface group selects a device.
+- **Structure.** 1,032 bytes: u32 abi, u32 count, s32 entry[256]. Entries after
+  the count are zero. On return an entry is 0, or the negative errno of a file
+  that released nothing. The files stay open.
+- **No feature bit.** Ze refuses a `PPPIOCGSUPPORT` reply with a bit that it does
+  not know, so a new bit would make an older Ze refuse this kernel. A kernel
+  without the request answers `ENOTTY`. Ze then closes each file alone and does
+  not ask again.
+
+`CreatedUnit.Close` sends the request. A line that ends alone does not wait for
+others: its request starts at once, and the lines that end while it runs share
+the next one. Ze names at most 64 units in one request, because the kernel holds
+its network lock for the whole request and lines that connect wait for it. Ze
+closes a unit alone when a retained duplicate or a borrower still uses its file.
+<!-- source: deploy/kernel/runtime/patches/0017-ppp-release-units.patch -- ppp_release_units_ioctl, ppp_release_units -->
+<!-- source: internal/component/l2tp/ppp/kernel/unit_release.go -- unitReleaser, maxUnitsPerRelease -->
+<!-- source: internal/component/l2tp/ppp/kernel/unit_release_linux.go -- releaseOriginalUnits -->
+<!-- source: internal/component/l2tp/ppp/kernel/created_unit.go -- CreatedUnit.Close -->
+<!-- test: internal/component/l2tp/ppp/kernel/native_release_units_integration_linux_test.go TestNativeReleaseUnitsRemovesOnlyTheNamedFiles, TestNativeReleaseUnitsRefusesEachWrongFileAlone, TestCreatedUnitsThatCloseTogetherLeaveOthers -->
+
+### Guarded rtnetlink writes
 
 Rtnetlink requests carry IFLA_OWNER_FD (71), IFA_OWNER_FD (13) or
 RTA_OWNER_FD (33), a signed 32-bit original creator descriptor. The native

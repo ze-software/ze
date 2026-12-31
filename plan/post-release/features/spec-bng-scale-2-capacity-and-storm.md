@@ -73,11 +73,16 @@ Limits still open:
   second. The same program put each interface in a group and deleted 256 with
   one `RTM_DELLINK`: 1,400 to 1,800 a second, the group change included. This was
   not measured in Ze, where each line also needs a disconnect.
-  Ze does not delete by group: `CreatedUnit.Close` ends an interface only through
-  its original file, never by name or index, so that Ze cannot delete an
-  interface it does not own. Ze's kernel patches could add one request that
-  takes many original files and removes their interfaces together, which keeps
-  that guarantee. PPP already needs those patches (`nativePPPCheckOwnerReply`).
+  Ze does not delete by group, because a group number can also select an
+  interface that Ze does not own. Since 2026-12-31 Ze's kernel has a request that
+  takes many original files and removes only their interfaces
+  (`docs/architecture/appliance/kernel-profiles.md`, "Removing many PPP
+  interfaces together"). In a VM with that kernel, one run each, the last 7,500
+  of 8,000 lines went in 16.5 s with the request and in 33.7 s without it. The
+  same request alone removed about 3,000 a second, so the other steps of each
+  line are the next limit: the channel disconnect and the address removal.
+- The BNG Blaster lab needs about 64,000 open files for 8,000 lines. A Docker
+  daemon that allows 4,096 stops it at about 500 lines.
 - Each line uses eight open files, so 50,000 lines need about 400,000.
 - Both access types connect about 80 to 95 lines a second. The L2TP worker spends about
   10 ms in the kernel for each line, one line at a time.

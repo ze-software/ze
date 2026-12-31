@@ -1,0 +1,141 @@
+From: Ze kernel maintainers
+Subject: [PATCH] ppp: release many original units in one request
+
+Based on Linux v7.4 and Ze's preceding registered kernel patches.
+
+PPPIOCRELEASEUNITS takes up to 256 original creator files and unregisters their
+units in one unregister_netdevice_many() pass. Closing the files one by one
+costs each unit its own grace periods under RTNL. When a tunnel with thousands
+of lines ends, that is most of the time the kernel needs.
+
+The files are the only authority. Each entry must name this driver's file and
+pass ppp_validate_owner() under RTNL, so a separately opened PPPIOCATTACH file,
+a dead unit and any other descriptor are refused for that entry alone. The
+request removes only what close() on the same descriptors would remove. Like
+close(), it needs no capability and works from any network namespace.
+
+No feature bit declares it, because Ze refuses a PPPIOCGSUPPORT reply with a
+bit it does not know, and an older Ze would then refuse this kernel. A kernel
+without the request answers ENOTTY and changes nothing.
+
+--- a/drivers/net/ppp/ppp_generic.c
++++ b/drivers/net/ppp/ppp_generic.c
+@@ -266,6 +266,7 @@ struct ppp_net {
+ /* Prototypes. */
+ static void ppp_control_drop(struct ppp *ppp);
+ static long ppp_owner_ioctl(struct file *file, void __user *argp);
++static long ppp_release_units_ioctl(void __user *argp);
+ static long ppp_channel_owner_ioctl(struct file *file, void __user *argp);
+ static long ppp_peer_ioctl(struct file *file, unsigned int cmd, void __user *argp);
+ static int ppp_bridge_channels_owned(struct channel *a, struct channel *b);
+@@ -860,6 +861,8 @@ static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 	/* This command takes RTNL alone: ppp_mutex -> RTNL already exists. */
+ 	if (cmd == PPPIOCGOWNER)
+ 		return ppp_owner_ioctl(file, argp);
++	if (cmd == PPPIOCRELEASEUNITS)
++		return ppp_release_units_ioctl(argp);
+ 	if (cmd == PPPIOCGCHANOWNER)
+ 		return ppp_channel_owner_ioctl(file, argp);
+ 	switch (cmd) {
+@@ -1620,6 +1623,75 @@ unlock:
+ 
+ static void ppp_nl_dellink(struct net_device *dev, struct list_head *head);
+ 
++/* Unregister many units in one pass. Each unit costs the same grace periods
++ * alone as a whole list does together, so a mass disconnect gains most of its
++ * time here. The caller could remove each unit with close(), which needs no
++ * capability and no namespace check, so neither does this.
++ */
++static long ppp_release_units_ioctl(void __user *argp)
++{
++	struct ppp_release_units *units;
++	struct file **files;
++	LIST_HEAD(list);
++	long ret = 0;
++	u32 i;
++
++	units = memdup_user(argp, sizeof(*units));
++	if (IS_ERR(units))
++		return PTR_ERR(units);
++	if (units->abi != PPP_OWNER_ABI || !units->count ||
++	    units->count > PPP_RELEASE_UNITS_MAX ||
++	    memchr_inv(&units->entry[units->count], 0,
++		       (PPP_RELEASE_UNITS_MAX - units->count) *
++		       sizeof(units->entry[0]))) {
++		ret = -EINVAL;
++		goto free_units;
++	}
++	files = kcalloc(units->count, sizeof(*files), GFP_KERNEL);
++	if (!files) {
++		ret = -ENOMEM;
++		goto free_units;
++	}
++	for (i = 0; i < units->count; i++) {
++		files[i] = fget(units->entry[i]);
++		units->entry[i] = files[i] ? 0 : -EBADF;
++		/* private_data is a ppp_file only on this driver's files. */
++		if (files[i] && files[i]->f_op != &ppp_device_fops)
++			units->entry[i] = -EINVAL;
++	}
++
++	rtnl_lock();
++	for (i = 0; i < units->count; i++) {
++		struct net_device *dev;
++		struct ppp_file *pf;
++
++		if (units->entry[i])
++			continue;
++		units->entry[i] = -ESTALE;
++		pf = READ_ONCE(files[i]->private_data);
++		if (!pf || pf->kind != INTERFACE)
++			continue;
++		dev = netdev_from_priv(PF_TO_PPP(pf));
++		units->entry[i] = ppp_validate_owner(dev, files[i]);
++		/* A file named twice moves its device within the list. */
++		if (!units->entry[i])
++			ppp_nl_dellink(dev, &list);
++	}
++	unregister_netdevice_many(&list);
++	rtnl_unlock();
++
++	/* The last put of a PPP file takes RTNL, so it comes after the unlock. */
++	for (i = 0; i < units->count; i++)
++		if (files[i])
++			fput(files[i]);
++	kfree(files);
++	if (copy_to_user(argp, units, sizeof(*units)))
++		ret = -EFAULT;
++free_units:
++	kfree(units);
++	return ret;
++}
++
+ static __net_init int ppp_init_net(struct net *net)
+ {
+ 	struct ppp_net *pn = net_generic(net, ppp_net_id);
+--- a/include/uapi/linux/ppp-ioctl.h
++++ b/include/uapi/linux/ppp-ioctl.h
+@@ -173,6 +173,23 @@ struct ppp_control_socket {
+ #define PPP_CONTROL_UDP6      2
+ #define PPPIOCSOCKETOWNER _IOW('t', 43, struct ppp_control_socket)
+ 
++/* Release many units together, each named by its original creator file.
++ * Input: entry[i] is a descriptor, and every entry from count on is zero.
++ * Output: entry[i] is 0 when its interface is gone, or a negative errno when
++ * that entry released nothing. One refused entry does not stop the others.
++ * This removes only what closing the same descriptors would remove, so the
++ * files are the authority: no name, index, unit number or group selects a
++ * device. The files stay open, and the caller still closes them.
++ */
++#define PPP_RELEASE_UNITS_MAX 256
++struct ppp_release_units {
++	__u32 abi;
++	__u32 count;
++	__s32 entry[PPP_RELEASE_UNITS_MAX];
++};
++
++#define PPPIOCRELEASEUNITS _IOWR('t', 41, struct ppp_release_units)
++
+ /*
+  * Ioctl definitions.
+  */

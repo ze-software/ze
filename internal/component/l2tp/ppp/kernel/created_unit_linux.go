@@ -62,7 +62,7 @@ func createOriginalPPPUnit(source linkCounterCreator, name string) (unit *Create
 	// Once open succeeds, the result retains the actual file on EVERY outcome.
 	// A timeout or missing echo may still have created its unit. The original
 	// file remains the cleanup authority even when no identity was received.
-	unit = &CreatedUnit{file: file, number: -1, poll: pollOriginalPPPUnit}
+	unit = &CreatedUnit{file: file, number: -1, poll: pollOriginalPPPUnit, release: originalUnitReleaser.release}
 	unit.self = unit
 	defer func() {
 		if failure := recover(); failure != nil {

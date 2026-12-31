@@ -54,6 +54,9 @@ type CreatedUnit struct {
 	number               int
 	readCounters         func() (ppp.SessionCounters, error)
 	poll                 func(*os.File) error
+	// release removes the unit of an open creator descriptor together with other
+	// units that end now. Close still closes the file. nil means Close alone does it.
+	release func(fd int)
 }
 
 func (unit *CreatedUnit) Identity() ppp.SessionIdentity { return unit.identity }
@@ -118,7 +121,8 @@ func (unit *CreatedUnit) Counters() (ppp.SessionCounters, error) {
 }
 
 // Close ends the original file's custody without waiting for a native counter
-// query. It never deletes a device by its current name or native index.
+// query. It never deletes a device by its current name or native index: units that
+// end together share one kernel request that names their original files.
 // A caller settling native writes MUST join WaitNativePPPUnitRetired after
 // arranging Close and release of the same native-release seal's duplicate.
 // A caller with a bound native facet MUST then call CloseNativeOperations.
@@ -137,9 +141,21 @@ func (unit *CreatedUnit) Close() error {
 	unit.closed = true
 	file := unit.file
 	namespace := unit.namespace
+	release := unit.release
+	// A retained duplicate keeps this unit alive on purpose until its own close.
+	if hold := unit.retirement.retained; hold != nil && hold.outcome == nil {
+		release = nil
+	}
+	// A borrower can still use the unit. The last decref removes it after that.
+	if !unit.ready || unit.retirement.borrows != 0 {
+		release = nil
+	}
 	unit.mu.Unlock()
 	var err error
 	if file != nil {
+		if release != nil {
+			releaseUnitFile(file, release)
+		}
 		err = file.Close()
 		unit.finishNativeUnitFileClose(err)
 	}
@@ -148,4 +164,15 @@ func (unit *CreatedUnit) Close() error {
 	unit.closeErr = err
 	unit.mu.Unlock()
 	return err
+}
+
+// releaseUnitFile lends the descriptor to release for the whole request, so its
+// number cannot name another file meanwhile. A failure needs no report: the
+// Close that follows removes the unit by itself.
+func releaseUnitFile(file *os.File, release func(fd int)) {
+	connection, err := file.SyscallConn()
+	if err != nil {
+		return
+	}
+	_ = connection.Control(func(fd uintptr) { release(int(fd)) })
 }
