@@ -5,6 +5,7 @@ package bfd
 import (
 	"errors"
 	"net/netip"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,8 +15,10 @@ import (
 	"github.com/ze-software/ze/internal/component/bfd/engine"
 	"github.com/ze-software/ze/internal/component/bfd/packet"
 	"github.com/ze-software/ze/internal/component/bfd/transport"
+	ifcomp "github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/clock"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -449,4 +452,81 @@ func TestBoundLoopReopensOnRecreatedDevice(t *testing.T) {
 	after := f.onlySession(t)
 	require.Equal(t, before.LocalDiscr, after.LocalDiscr)
 	require.Equal(t, before.Refcount, after.Refcount)
+}
+
+// VALIDATES: spec-vpp-failure-lifecycle Phase 8B (AC-38) -- when VPP restarts
+// (vpp/reconnected) and recreates a TAP control device (ifindex 10 -> 42)
+// without emitting EventBus interface/down or interface/created, BFD still
+// reopens its bound sockets via vpp/reconnected + iface.Subscribe(LinkUp)
+// and recovers the session to Up.
+func TestBoundLoopReopensOnVPPReconnectedAndLinkUpWithoutDownOrCreated(t *testing.T) {
+	f := newDefaultFixture(t, map[string]int{"port0": 10})
+	looks := make(chan struct{}, 16)
+	f.state.linkIndexes = func() (map[string]int, error) {
+		indexes := f.indexes
+		looks <- struct{}{}
+		return indexes, nil
+	}
+	linkCh := make(chan ifcomp.LinkEvent, 4)
+	var closeSub sync.Once
+	f.state.subscribeLink = func(name string) (<-chan ifcomp.LinkEvent, func()) {
+		require.Equal(t, "port0", name)
+		return linkCh, func() { closeSub.Do(func() { close(linkCh) }) }
+	}
+	f.state.isVPPBacked = func(api.Key) bool { return true }
+
+	f.apply(t, `{"bfd":{"enabled":"true","single-hop-session":{"192.0.2.7":{"local":"192.0.2.1","interface":"port0"}}}}`)
+	svc := &pluginService{state: f.state}
+	req := api.SessionRequest{
+		Peer: netip.MustParseAddr("192.0.2.7"), Local: netip.MustParseAddr("192.0.2.1"),
+		Interface: "port0", VRF: api.DefaultVRF, Mode: api.SingleHop,
+		DesiredMinTxInterval: 50_000, RequiredMinRxInterval: 50_000, DetectMult: 3,
+	}
+	handle, err := svc.EnsureSession(req)
+	require.NoError(t, err)
+	changes := handle.Subscribe()
+
+	bus := newTestEventBus()
+	stopReopener := f.state.startReopener(bus, clock.RealClock{})
+	defer stopReopener()
+	stopWatcher := f.state.startVPPWatcher(bus)
+	defer stopWatcher()
+	awaitLook(t, looks, "initial look at start")
+
+	startPeer := func() *engine.Loop {
+		runtimeStateGuard.Lock()
+		far := f.far[defaultLoop]
+		runtimeStateGuard.Unlock()
+		peerLoop := engine.NewLoop(far, clock.RealClock{})
+		require.NoError(t, peerLoop.Start())
+		t.Cleanup(func() { _ = peerLoop.Stop() })
+		peerReq := req
+		peerReq.Peer, peerReq.Local = peerReq.Local, peerReq.Peer
+		_, ensureErr := peerLoop.EnsureSession(peerReq)
+		require.NoError(t, ensureErr)
+		return peerLoop
+	}
+
+	firstPeer := startPeer()
+	awaitChange(t, changes, packet.StateUp)
+	before := f.onlySession(t)
+	require.NoError(t, firstPeer.Stop())
+
+	// Simulate VPP restart recreating TAP port0 (10 -> 42) with ZERO EventBus interface/down|created.
+	f.indexes = map[string]int{"port0": 42}
+	_, err = bus.Emit(vppevents.Namespace, vppevents.EventReconnected, `{}`)
+	require.NoError(t, err)
+	linkCh <- ifcomp.LinkEvent{Kind: ifcomp.LinkUp, Name: "port0"}
+
+	require.Eventually(t, func() bool {
+		runtimeStateGuard.Lock()
+		idx := f.state.loopIndexes[defaultLoop]
+		runtimeStateGuard.Unlock()
+		return idx == 42
+	}, 10*time.Second, time.Millisecond, "loop index did not reopen to 42 on vpp/reconnected + LinkUp")
+
+	startPeer()
+	awaitChange(t, changes, packet.StateUp)
+	after := f.onlySession(t)
+	require.Equal(t, before.LocalDiscr, after.LocalDiscr)
 }

@@ -10,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bfd/engine"
 	"github.com/ze-software/ze/internal/component/bfd/transport"
+	ifcomp "github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -126,11 +128,33 @@ func (r *runtimeState) followDevices() {
 		if _, follows := r.followed[key]; follows {
 			continue
 		}
-		r.followed[key] = follower.Register(r.loopDevices[key], func(index int) error {
+		device := r.loopDevices[key]
+		withdrawFollower := follower.Register(device, func(index int) error {
 			runtimeStateGuard.Lock()
 			defer runtimeStateGuard.Unlock()
 			return r.openOnDevice(key, index)
 		})
+		if r.subscribeLink == nil {
+			r.followed[key] = withdrawFollower
+			continue
+		}
+		linkCh, cancelSub := r.subscribeLink(device)
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			for ev := range linkCh {
+				switch ev.Kind {
+				case ifcomp.LinkAppeared, ifcomp.LinkUp:
+					r.askLook()
+				case ifcomp.LinkDown:
+					// Link-down arrives via EventBus or next LinkUp/vpp/reconnected; no poll needed here.
+				}
+			}
+		})
+		r.followed[key] = func() {
+			withdrawFollower()
+			cancelSub()
+			wg.Wait()
+		}
 	}
 }
 

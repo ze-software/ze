@@ -101,6 +101,9 @@ type runtimeState struct {
 	// linkIndexes reads the interface index of every link of this host, by
 	// name. A test replaces it.
 	linkIndexes func() (map[string]int, error)
+	// subscribeLink subscribes to netlink-backed control-device link events so
+	// recreated VPP TAP interfaces wake the follower without an EventBus down/created.
+	subscribeLink func(name string) (<-chan ifcomp.LinkEvent, func())
 	// newSockets builds the control transport of a loop, and its echo transport or
 	// nil. Neither is started. A test replaces it, to open no socket.
 	newSockets func(key loopKey, device string, bindV6 bool) (control, echo transport.Transport)
@@ -150,6 +153,7 @@ func newRuntimeState() *runtimeState {
 		pinned:         make(map[api.Key]api.SessionHandle),
 		discriminators: engine.NewDiscriminators(),
 		linkIndexes:    vrffollow.LinkIndexes,
+		subscribeLink:  ifcomp.Subscribe,
 		isVPPBacked:    defaultIsVPPBacked,
 		followed:       make(map[loopKey]func()),
 		waitingLoops:   make(map[loopKey]bool),
@@ -1312,6 +1316,7 @@ func (r *runtimeState) handleVPPReconnected() {
 	if total > 0 {
 		logger().Info("bfd forwarding plane reset after vpp reconnect", "sessions", total)
 	}
+	r.askLook()
 }
 
 // runVPPWatcher drains coalesced vpp/reconnected notifications until done closes.
