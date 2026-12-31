@@ -52,7 +52,7 @@ func lsFixtureTacacs(ctx context.Context, args []string) error {
 	// TACACS+ login-service gate returns terminal ErrAuthRejected and never
 	// falls through to local or opens the web fallback.
 	cfg.Str("\t\tuser tacssh { password \"").Str(lsTestPasswordHash).Str("\"; profile [ admin ]; }\n")
-	cfg.Str("\t\ttacacs {\n\t\t\tserver 127.0.0.1 { port ").Str(tacPort).Str("; key \"ze-mock-key\"; }\n\t\t\ttimeout 2;\n\t\t}\n")
+	cfg.Str("\t\ttacacs {\n\t\t\tserver 127.0.0.1 { port ").Str(tacPort).Str("; key \"ze-mock-key\"; source-address auto; }\n\t\t\ttimeout 2;\n\t\t}\n")
 	cfg.Str("\t\ttacacs-profile 15 { profile [ admin ]; login-service ssh-only; }\n")
 	cfg.Str("\t\ttacacs-profile 1 { profile [ admin ]; login-service web-only; }\n")
 	cfg.Str("\t}\n\tauthorization {\n")
@@ -662,7 +662,7 @@ func lsFixtureChainTerminal(ctx context.Context, args []string) error {
 	cfg.Str("system {\n\tauthentication {\n")
 	cfg.Str("\t\tuser localnoweb { password \"").Str(lsTestPasswordHash).Str("\"; login-service ssh-only; }\n")
 	cfg.Str("\t\tuser localweb { password \"").Str(lsTestPasswordHash).Str("\"; login-service web-only; }\n")
-	cfg.Str("\t\ttacacs {\n\t\t\tserver 127.0.0.1 { port ").Str(deadPort).Str("; key \"ze-mock-key\"; }\n\t\t\ttimeout 1;\n\t\t}\n")
+	cfg.Str("\t\ttacacs {\n\t\t\tserver 127.0.0.1 { port ").Str(deadPort).Str("; key \"ze-mock-key\"; source-address auto; }\n\t\t\ttimeout 1;\n\t\t}\n")
 	cfg.Str("\t}\n\tauthorization {\n")
 	cfg.Str("\t\tlogin-service ssh-only { service [ ssh ]; }\n")
 	cfg.Str("\t\tlogin-service web-only { service [ web ]; }\n")
@@ -726,6 +726,11 @@ func lsFixtureChainTerminal(ctx context.Context, args []string) error {
 	// the log of a stopped daemon, which holds every line.
 	daemon.stop()
 	logText := daemon.logText()
+	// A server Ze never asks also leaves the login to the local account, so the
+	// chain is proven only when Ze tried the dead server.
+	if !strings.Contains(logText, "AAA server is down") {
+		return fmt.Errorf("the daemon never tried the dead TACACS+ server, so the chain was not exercised\n%s", logText)
+	}
 	refusalLines := 0
 	for line := range strings.SplitSeq(logText, "\n") {
 		if !strings.Contains(line, lsGateLogMsg) {

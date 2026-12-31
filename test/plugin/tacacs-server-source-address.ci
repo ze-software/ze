@@ -25,6 +25,6 @@ system {
 EOF_CONF
 
 cmd=background:seq=1:exec=le mock tacacs --port $PORT --key ze-mock-key --user admin:secret:15:name=mock:ready=le mock tacacs: listening on
-cmd=foreground:seq=2:exec=ze tacacs show tacacs.conf:timeout=10s
-expect=exit:code=0
+# Asserted under the mock, the command that writes the line.
 expect=stderr:pattern=tacacs-mock: connection #1 from 127\.0\.0\.2:
+cmd=foreground:seq=2:exec=ze tacacs show tacacs.conf:exit=0:timeout=10s
