@@ -147,6 +147,7 @@ func TestRebuildHashListMatchesBuild(t *testing.T) {
 	// RPMs and hashes.json. CompareHashLists must match every artifact!
 	buildDir := filepath.Join(t.TempDir(), "build")
 	buildOpts := testBuildOptions(repoDir, commitSHA, commitTime, buildDir)
+	buildOpts.VPPBundlePin = makeTestLinuxVPPPin(t)
 	buildOpts.GPGSigner = &fakeGPGSigner{binarySig: bytes.Repeat([]byte{0x5a}, 128)}
 	if _, err := Build(t.Context(), &buildOpts); err != nil {
 		t.Fatalf("Build: %v", err)
@@ -154,6 +155,7 @@ func TestRebuildHashListMatchesBuild(t *testing.T) {
 
 	rebuildDir := filepath.Join(t.TempDir(), "rebuild")
 	rebuildOpts := testBuildOptions(repoDir, commitSHA, commitTime, rebuildDir)
+	rebuildOpts.VPPBundlePin = buildOpts.VPPBundlePin
 	rebuildOpts.GPGSigner = nil
 	rebuildOpts.UpdateSigner = nil
 	rebuildOpts.RunID = "424242"

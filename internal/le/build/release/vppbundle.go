@@ -1,5 +1,6 @@
 // Design: docs/architecture/appliance/release-build.md -- pinned VPP release bundle fetch and LGPL source asset staging.
 // Related: build.go -- stages embedded bundle before Linux target compiles and publishes source assets.
+// Related: vpppin.go -- reads the committed pin these functions fetch from.
 package buildrelease
 
 import (
@@ -36,43 +37,48 @@ const (
 // VPPPinnedBundle identifies the pinned bundle archive and manifest for one
 // Linux architecture.
 type VPPPinnedBundle struct {
-	ArchiveName    string
-	ArchiveURL     string
-	ArchiveSHA256  string
-	ManifestName   string
-	ManifestURL    string
-	ManifestSHA256 string
+	// Key is the bundle cache key (appliance.VPPBundleKey.Key) of the inputs
+	// the bundle was built from. The pin file is refused when the tree being
+	// built has another one.
+	Key            string `json:"bundle-key"`
+	ArchiveName    string `json:"archive-name"`
+	ArchiveURL     string `json:"archive-url"`
+	ArchiveSHA256  string `json:"archive-sha256"`
+	ManifestName   string `json:"manifest-name"`
+	ManifestURL    string `json:"manifest-url"`
+	ManifestSHA256 string `json:"manifest-sha256"`
 }
 
 // VPPPinnedSource identifies one LGPL source archive published as a release
 // asset beside the binaries when Ze ships VPP (AC-25).
 type VPPPinnedSource struct {
-	Name      string
-	Component string
-	License   string
-	URL       string
-	SHA256    string
+	Name      string `json:"name"`
+	Component string `json:"component"`
+	License   string `json:"license"`
+	URL       string `json:"url"`
+	SHA256    string `json:"sha256"`
 }
 
 // VPPComponentLicense records attribution metadata written into the package
 // copyright file when Ze ships VPP (AC-24).
 type VPPComponentLicense struct {
-	Component string
-	License   string
-	Copyright string
-	Text      string
+	Component string `json:"component"`
+	License   string `json:"license"`
+	Copyright string `json:"copyright,omitempty"`
+	Text      string `json:"text"`
 }
 
 // VPPBundlePin names the digest-verified VPP bundle and LGPL source archives
-// fetched by release builds and CI rebuilds (N-9 (a), AC-25). When nil on
-// BuildOptions, the release carries no VPP (spec-release-build AC-56).
+// fetched by release builds and CI rebuilds (N-9 (a), AC-25). Its JSON form is
+// VPPBundlePinFile. Version is the one the bundle manifests carry, and Bundles
+// is keyed by target pair ("linux/amd64").
 type VPPBundlePin struct {
-	Version      string
-	SourceCommit string
-	PatchDigest  string
-	Bundles      map[string]VPPPinnedBundle
-	Sources      []VPPPinnedSource
-	Licenses     []VPPComponentLicense
+	Version      string                     `json:"version"`
+	SourceCommit string                     `json:"source-commit"`
+	PatchDigest  string                     `json:"patch-digest"`
+	Bundles      map[string]VPPPinnedBundle `json:"bundles"`
+	Sources      []VPPPinnedSource          `json:"sources"`
+	Licenses     []VPPComponentLicense      `json:"licenses"`
 }
 
 // VPPAssetFetcher downloads one pinned release asset from rawURL into destPath.
@@ -249,8 +255,9 @@ func verifyFetchedFileDigest(path, label, want, refetchCmd string) (string, erro
 
 // StageEmbeddedVPPBundle fetches and SHA-256-verifies the pinned manifest and
 // zstd archive for target into srcDir/internal/component/vpp/embedded/. It
-// returns staged=false without reading any VPP input when pin is nil, target
-// is non-Linux, or target.Pair() has no pinned bundle (AC-25, AC-56).
+// returns staged=false without reading any VPP input for a non-Linux target,
+// and refuses a Linux target that pin does not name: every Linux build carries
+// VPP (AC-25).
 func StageEmbeddedVPPBundle(
 	ctx context.Context,
 	srcDir string,
@@ -258,18 +265,12 @@ func StageEmbeddedVPPBundle(
 	pin *VPPBundlePin,
 	fetcher VPPAssetFetcher,
 ) (bool, error) {
-	if pin == nil {
-		return false, nil
-	}
 	if target.OS != osLinux {
 		return false, nil
 	}
-	if len(pin.Bundles) == 0 {
-		return false, nil
-	}
-	pinned, ok := pin.Bundles[target.Pair()]
-	if !ok {
-		return false, nil
+	pinned, err := pinnedBundleFor(pin, target)
+	if err != nil {
+		return false, err
 	}
 
 	embedDir := filepath.Join(srcDir, filepath.FromSlash(embeddedBundleRelDir))

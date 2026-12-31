@@ -87,6 +87,19 @@ func TestReleasePlanFlagsAndPinnedEnv(t *testing.T) {
 	}
 }
 
+// VALIDATES: the tag that embeds VPP reaches the compiler as a tag of its own.
+// PREVENTS: a comma inside the space-separated daemon list, which go refuses,
+// so no Linux release target with VPP could compile.
+func TestReleaseTagsAddsTheVPPTagAsItsOwnTag(t *testing.T) {
+	got := releaseTags("ze_core ze_distro ze_bgp", []string{"ze_vpp_runtime"})
+	if want := "ze_core ze_distro ze_bgp ze_vpp_runtime"; got != want {
+		t.Errorf("releaseTags = %q, want %q", got, want)
+	}
+	if got := releaseTags("ze_core ze_bgp", nil); got != "ze_core ze_bgp" {
+		t.Errorf("releaseTags without extra tags = %q, want the daemon tags unchanged", got)
+	}
+}
+
 func TestReleaseEnvironmentIsolatesAmbientSettings(t *testing.T) {
 	ambient := []string{
 		"PATH=/usr/bin",

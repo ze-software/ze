@@ -60,6 +60,40 @@ gh auth status
    `Formula/` directory on its default branch (`main`). `./le build release
    publish` writes `Formula/ze.rb` there through the GitHub Contents API.
 
+### 4. The VPP pin
+
+Every Linux download carries Ze's own VPP, so `build` and `rebuild` refuse a
+Linux target unless the tagged commit holds a VPP pin,
+`deploy/release/vpp-bundle.json`, written for its VPP patches. The pin names <!-- doc-links: ignore (the pin file does not exist until the first bundles are hosted) -->
+files that are already online when the release is built. Write it again after
+each change to the patches, the build recipe or the plugin list in
+`third_party/vpp-patches-v26.06/`:
+
+1. Build the bundle on a host of each architecture, at the commit you will
+   release from. The command reuses a bundle that is already in the cache:
+
+```bash
+./le build vpp bundle
+```
+
+2. On the host that writes the pin, copy the cache entry of the other
+   architecture out of that host's `~/.cache/ze/vpp-bundle/`. Keep the
+   directory's name.
+3. Write the pin. Replace the URL with the location that will serve the files,
+   and the last value with the directory you copied:
+
+```bash
+./le build release vpp-pin base-url https://example.org/ze-vpp assets tmp/vpp-assets bundle tmp/v26.06-amd64-0123456789abcdef
+```
+
+4. Upload every file of `tmp/vpp-assets/` to that location, under its own name. <!-- doc-links: ignore (tmp/vpp-assets/ is the output directory of the step above) -->
+   The CI rebuild fetches them without credentials while the release is still a
+   draft, so they cannot be assets of that draft.
+5. Commit `deploy/release/vpp-bundle.json`, and wait for `verify.yml` to succeed <!-- doc-links: ignore (the pin file does not exist until the first bundles are hosted) -->
+   on that commit before you tag it.
+<!-- source: internal/le/build/release/vpppin_write.go -- WriteVPPBundlePin -->
+<!-- source: internal/le/build/release/vpppin.go -- loadVPPBundlePin -->
+
 ## Release Tagging Rules
 
 A Ze release is named `YY.WW.DR`, always 8 characters and 2 dots:
@@ -155,8 +189,10 @@ compiling if:
 - the tagged commit's GitHub `verify.yml` workflow did not succeed, or
 - the output directory (`dist/26.50.31/` by default) already contains files.
 
-When all gates pass, `build` extracts a clean `git archive` of the tag,
-cross-compiles every supported target with `CGO_ENABLED=0`, `-trimpath`,
+When all gates pass, `build` extracts a clean `git archive` of the tag and reads
+its [VPP pin](#4-the-vpp-pin). It refuses a Linux target here, before compiling,
+if the pin is missing, names no bundle for that architecture, or was written for
+other VPP patches. It then cross-compiles every supported target with `CGO_ENABLED=0`, `-trimpath`,
 `-buildvcs=false`, the daemon build tags from `feature-gates.txt`, pinned
 architecture levels (`GOAMD64`, `GOARM`, `GOARM64`, `GO386`), and explicit
 `-X main.version`, `-X main.commit`, and `-X main.buildDate` stamped from the
@@ -166,8 +202,10 @@ tag and tagged commit's UTC committer time.
 
 - Per-target archives (`ze_<T>_<os>_<arch>.tar.gz`, or `.zip` for Windows when
   supported) carrying the final-path versioned layout (`usr/local/bin/ze`
-  launcher + `usr/local/lib/ze/<T>/ze`, `LICENSE`, `README.md`; no `vpp/` and
-  no `install.sh`)
+  launcher + `usr/local/lib/ze/<T>/ze`, `LICENSE`, `README.md`; no `install.sh`,
+  and no `vpp/`, because VPP is inside the Linux `ze`)
+- The source archives of the LGPL libraries in the VPP bundle, as the pin names
+  them
 - Per-Linux-target `.deb` (pure-Go stdlib `ar` + USTAR `tar` + zero-`ModTime`
   `gzip`) and GPG-signed `.rpm` (vendored `rpmpack`) packages (`/usr/bin/ze`
   launcher, `/usr/lib/ze/<T>/ze`, `/usr/lib/systemd/system/ze.service` from

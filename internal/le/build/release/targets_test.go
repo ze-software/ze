@@ -261,7 +261,7 @@ func TestReleaseActionsDispatch(t *testing.T) {
 	}
 
 	list := Actions()
-	wantVerbs := []string{"targets", "build", "draft", "rebuild", "publish", "smoke"}
+	wantVerbs := []string{"targets", "build", "draft", "rebuild", "publish", "smoke", "vpp-pin"}
 	gotVerbs := make([]string, 0, len(list.Actions))
 	for _, row := range list.Actions {
 		gotVerbs = append(gotVerbs, row.Verb)

@@ -33,9 +33,10 @@ installed layout:
   width, so the launcher and Go order names field by field and that order
   equals their text order). Version directories carry `ze`, `LICENSE`, and
   `README.md` with no loose `vpp/` directory: VPP is supported in the first
-  release (`3c5ba4d6da`), and VPP-enabled release builds embed the pinned VPP
-  bundle into `ze` via `ze_vpp_runtime`, fetch the bundle and LGPL source
-  archives strictly by SHA-256 (`VPPBundlePin` in `vppbundle.go`) without ever
+  release (`3c5ba4d6da`), and every Linux release target embeds the pinned VPP
+  bundle into `ze` via `ze_vpp_runtime` ("The VPP pin" below). Release builds
+  fetch the bundle and LGPL source archives strictly by SHA-256
+  (`VPPBundlePin` in `vppbundle.go`) without ever
   building VPP during the release build, publish LGPL source archives into
   `checksums.txt`, `SHA256SUMS`, and `release-manifest.json`, include zero VPP
   binaries/libraries directly as package/tarball members, and add
@@ -121,7 +122,43 @@ news-fragment `CHANGELOG.md` generation (`changelog.go`), GitHub `draft`/`publis
 macOS formula smoke verification (`smoke.go`). Maintainer runbook:
 [docs/contributing/releasing.md](../../contributing/releasing.md).
 
-The nightly preview (`internal/le/build/preview`) writes its Linux archives
+### The VPP pin
+
+`deploy/release/vpp-bundle.json` is the VPP pin. `build` and `rebuild` read it <!-- doc-links: ignore (the pin file does not exist until the first bundles are hosted) -->
+from the extracted tree of the tag, never from the working tree, so the
+maintainer and the CI witness embed the same VPP. It holds the VPP version, the
+source commit, the patch digest, the bundle key, name, URL and SHA-256 of the
+archive and the manifest for each Linux architecture, the source archives, and
+the component licences with their texts.
+
+A Linux target is refused before any target compiles when:
+
+- the tag has no pin, or the pin is malformed or has an unknown key,
+- the pin has no bundle for the target's architecture, or
+- the bundle was built from other inputs than the tag holds.
+
+The last check recomputes the bundle cache key (`appliance.VPPBundleCacheKey`)
+from the tag and compares it with the pin's. The key covers the VPP commit and
+the patches, and also the build recipe and the plugin list, which the patch
+digest leaves out. So each change to any of them needs new bundles and a new
+pin before the next release. A target that is not Linux needs no pin.
+
+`./le build release vpp-pin` writes the pin, so nobody types a digest. It takes
+each bundle from this host's cache, or from a directory copied from the host
+that built it (`bundle <directory>`). A copied directory must keep the name of
+its cache entry: the bundle's manifest records only the commit and the patch
+digest, and the name carries the key of every input. The action copies the
+files to publish into the `assets` directory under names that differ for each
+architecture, and publishes the pin last, by atomic rename. It uploads nothing.
+<!-- source: internal/le/build/release/vpppin.go -- loadVPPBundlePin, checkPinMatchesTree, pinnedBundleFor -->
+<!-- source: internal/le/build/release/vpppin_write.go -- WriteVPPBundlePin -->
+<!-- source: internal/le/build/release/vppbundle.go -- StageEmbeddedVPPBundle, CopyPinnedVPPSources -->
+<!-- test: internal/le/build/release/vpppin_test.go TestVPPPinFromBundlesBuildsEveryLinuxTarget, TestLinuxReleaseWithoutAUsableVPPPinIsRefused -->
+
+### The nightly preview
+
+The nightly preview (`internal/le/build/preview`) does not read the pin, and its
+Linux archives carry no VPP yet. It writes them
 with the same `WriteTarGzArchive`, so a nightly unpacks at `/` into the release
 layout, under the numeric release name of its build day. It carries no
 signature and no update statement, so `ze install release` refuses it when a

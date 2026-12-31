@@ -421,7 +421,7 @@ func validatePackageFilePath(absPath string, includeVPP bool) error {
 		if !includeVPP {
 			return opererr.New(
 				"forbidden VPP path in release package: "+absPath,
-				"First-release packages must carry no VPP files (AC-56).",
+				"A package written without IncludeVPP holds a ze without the VPP bundle, so VPP setup files would name a runtime it does not have.",
 				targetsCommand,
 			)
 		}

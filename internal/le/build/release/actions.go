@@ -1,6 +1,7 @@
 // Design: docs/architecture/appliance/release-build.md -- the `le build release` command surface.
 // Related: targets.go -- authoritative target matrix and target lookup.
 // Related: register.go -- leroot registration and answer shape.
+// Related: vpppin_write.go -- the vpp-pin action, declared beside its body.
 package buildrelease
 
 import (
@@ -188,6 +189,7 @@ var actions = leaction.New(area,
 		},
 		AnswerArgs: answerSmoke,
 	},
+	vppPinAction,
 )
 
 // Actions answers the command surface as structured data.

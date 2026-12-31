@@ -293,18 +293,7 @@ func BuildRelease(
 			"verify feature-gates.txt is present in the tagged commit",
 		)
 	}
-	for _, extra := range target.ExtraTags {
-		trimmed := strings.TrimSpace(extra)
-		if trimmed == "" {
-			continue
-		}
-		if tags == "" {
-			tags = trimmed
-			continue
-		}
-		tags = tags + "," + trimmed
-	}
-	rplan, err := ReleasePlan(tc, srcDir, target, outputPath, tags)
+	rplan, err := ReleasePlan(tc, srcDir, target, outputPath, releaseTags(tags, target.ExtraTags))
 	if err != nil {
 		return BuildReport{}, err
 	}
@@ -329,6 +318,13 @@ func BuildRelease(
 		)
 	}
 	return report, nil
+}
+
+// releaseTags adds extra to the space-separated daemon tags. The separator MUST
+// stay a space: go reads a list that holds a space as space-separated, and
+// refuses a comma inside one.
+func releaseTags(daemon string, extra []string) string {
+	return strings.Join(append(strings.Fields(daemon), extra...), " ")
 }
 
 func hasVendorDir(srcDir string) (bool, error) {

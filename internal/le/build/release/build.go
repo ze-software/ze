@@ -97,15 +97,17 @@ type PostArchiveHook func(ctx context.Context, pctx *PostArchiveContext) ([]Arti
 
 // BuildOptions configures one release build or unsigned CI rebuild.
 type BuildOptions struct {
-	RepoRoot            string
-	Repo                string
-	Tag                 string
-	OutputDir           string
-	Targets             []string
-	RunID               string
-	GateDeps            GateDeps
-	GPGSigner           GPGSigner
-	UpdateSigner        UpdateSigner
+	RepoRoot     string
+	Repo         string
+	Tag          string
+	OutputDir    string
+	Targets      []string
+	RunID        string
+	GateDeps     GateDeps
+	GPGSigner    GPGSigner
+	UpdateSigner UpdateSigner
+	// VPPBundlePin replaces the pin committed in the tag. Only tests set it:
+	// both actions leave it nil, which reads VPPBundlePinFile from the tag.
 	VPPBundlePin        *VPPBundlePin
 	VPPFetcher          VPPAssetFetcher
 	ExtractArchive      func(ctx context.Context, repoRoot, tag, destDir string) error
@@ -371,6 +373,18 @@ func buildArtifacts(
 		return nil, err
 	}
 
+	// Refuse a Linux target without VPP here, before any target compiles.
+	// A release with no Linux target needs no pin.
+	vppPin := opts.VPPBundlePin
+	if hasLinuxTarget(targets) {
+		if vppPin == nil {
+			vppPin, err = loadVPPBundlePin(srcDir, targets)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	licenseBytes, err := readTaggedFile(srcDir, "LICENSE")
 	if err != nil {
 		return nil, err
@@ -423,7 +437,7 @@ func buildArtifacts(
 		if err := os.MkdirAll(filepath.Dir(binPath), 0o750); err != nil {
 			return nil, err
 		}
-		stagedVPP, stageErr := StageEmbeddedVPPBundle(ctx, srcDir, target, opts.VPPBundlePin, opts.VPPFetcher)
+		stagedVPP, stageErr := StageEmbeddedVPPBundle(ctx, srcDir, target, vppPin, opts.VPPFetcher)
 		if stageErr != nil {
 			return nil, stageErr
 		}
@@ -513,8 +527,8 @@ func buildArtifacts(
 
 		if target.OS == osLinux {
 			var vppLicenses []VPPComponentLicense
-			if opts.VPPBundlePin != nil {
-				vppLicenses = opts.VPPBundlePin.Licenses
+			if vppPin != nil {
+				vppLicenses = vppPin.Licenses
 			}
 			pkgOpts := PackageOptions{
 				Tag:         meta.Tag,
@@ -622,8 +636,8 @@ func buildArtifacts(
 		SHA256: changelogSum,
 	})
 
-	if opts.VPPBundlePin != nil {
-		sourceArtifacts, err := CopyPinnedVPPSources(ctx, outputDir, opts.VPPBundlePin, opts.VPPFetcher)
+	if vppPin != nil {
+		sourceArtifacts, err := CopyPinnedVPPSources(ctx, outputDir, vppPin, opts.VPPFetcher)
 		if err != nil {
 			return nil, err
 		}

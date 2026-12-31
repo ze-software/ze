@@ -2,10 +2,10 @@
 // and AC-56 — Build and Rebuild extract the tagged commit via git archive,
 // produce every supported target archive and checksums.txt (plus hashes.json
 // on Rebuild), produce byte-identical artifacts across directories and umasks,
-// refuse unsupported targets before any build, and carry zero VPP inputs or
-// vpp/ archive members.
+// refuse unsupported targets before any build, and publish no loose VPP file or
+// vpp/ archive member: VPP is inside the Linux ze.
 // PREVENTS: working-tree contamination, umask-dependent archive drift,
-// silently building unsupported targets, or shipping VPP artifacts in release 1.
+// silently building unsupported targets, or shipping VPP files beside ze.
 package buildrelease
 
 import (
@@ -17,10 +17,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -185,6 +187,7 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 
 	outDir := filepath.Join(t.TempDir(), "dist", testBuildTag)
 	opts := testBuildOptions(repoDir, commitSHA, commitTime, outDir)
+	opts.VPPBundlePin = makeTestLinuxVPPPin(t)
 	opts.BuildBinary = func(ctx context.Context, srcDir string, meta TagMetadata, target Target, outputPath string) error {
 		if _, err := os.Stat(filepath.Join(srcDir, untrackedMarker)); err == nil {
 			t.Errorf("untracked file %q leaked into extracted git archive dir %s", untrackedMarker, srcDir)
@@ -204,8 +207,9 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 			linuxCount++
 		}
 	}
-	wantRebuildCount := len(supported) + linuxCount*3 + 2 // archives + debs + rpms + sboms + ze.rb + CHANGELOG.md
-	wantBuildCount := len(supported)*3 + linuxCount*3 + 2 // archives + debs + rpms + sboms + update statements + update sigs + ze.rb + CHANGELOG.md
+	sources := len(opts.VPPBundlePin.Sources)
+	wantRebuildCount := len(supported) + linuxCount*3 + 2 + sources // archives + debs + rpms + sboms + ze.rb + CHANGELOG.md + VPP sources
+	wantBuildCount := len(supported)*3 + linuxCount*3 + 2 + sources // archives + debs + rpms + sboms + update statements + update sigs + ze.rb + CHANGELOG.md + VPP sources
 	if len(res.Artifacts) != wantBuildCount {
 		t.Fatalf("len(Artifacts) = %d, want %d", len(res.Artifacts), wantBuildCount)
 	}
@@ -261,7 +265,14 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", ChecksumsFile, err)
 	}
-	for _, listed := range []string{FormulaFile, ChangelogFile} {
+	listedFiles := []string{FormulaFile, ChangelogFile}
+	for _, source := range opts.VPPBundlePin.Sources {
+		if _, err := os.Stat(filepath.Join(outDir, source.Name)); err != nil {
+			t.Errorf("missing VPP source archive %s: %v", source.Name, err)
+		}
+		listedFiles = append(listedFiles, source.Name)
+	}
+	for _, listed := range listedFiles {
 		if !strings.Contains(string(checksumsBytes), "  "+listed+"\n") {
 			t.Errorf("%s missing %s:\n%s", ChecksumsFile, listed, checksumsBytes)
 		}
@@ -295,6 +306,7 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 	// Rebuild produces unsigned artifacts and hashes.json without requiring signing keys.
 	rebuildDir := filepath.Join(t.TempDir(), "rebuild")
 	rebuildOpts := testBuildOptions(repoDir, commitSHA, commitTime, rebuildDir)
+	rebuildOpts.VPPBundlePin = opts.VPPBundlePin
 	rebuildOpts.GPGSigner = nil
 	rebuildOpts.UpdateSigner = nil
 	rebuildOpts.RunID = "987654321"
@@ -328,6 +340,7 @@ func TestArtifactsReproducible(t *testing.T) {
 	t.Cleanup(func() { syscall.Umask(origMask) })
 
 	optsA := testBuildOptions(repoDir, commitSHA, commitTime, outA)
+	optsA.VPPBundlePin = makeTestLinuxVPPPin(t)
 	resA, err := Build(t.Context(), &optsA)
 	if err != nil {
 		t.Fatalf("Build A: %v", err)
@@ -335,6 +348,7 @@ func TestArtifactsReproducible(t *testing.T) {
 
 	syscall.Umask(0o077)
 	optsB := testBuildOptions(repoDir, commitSHA, commitTime, outB)
+	optsB.VPPBundlePin = optsA.VPPBundlePin
 	resB, err := Build(t.Context(), &optsB)
 	if err != nil {
 		t.Fatalf("Build B: %v", err)
@@ -385,10 +399,13 @@ func TestArtifactsReproducible(t *testing.T) {
 	}
 }
 
-func TestReleaseArtifactsCarryNoVPP(t *testing.T) {
+// VPP travels inside the Linux ze alone: no archive member and no published
+// file is a loose piece of it.
+func TestReleaseArtifactsCarryNoLooseVPP(t *testing.T) {
 	repoDir, commitSHA, commitTime := initTestGitRepo(t)
 	outDir := filepath.Join(t.TempDir(), "dist", testBuildTag)
 	opts := testBuildOptions(repoDir, commitSHA, commitTime, outDir)
+	opts.VPPBundlePin = makeTestLinuxVPPPin(t)
 
 	res, err := Build(t.Context(), &opts)
 	if err != nil {
@@ -400,6 +417,10 @@ func TestReleaseArtifactsCarryNoVPP(t *testing.T) {
 		t.Fatalf("read output dir: %v", err)
 	}
 	for _, entry := range entries {
+		// The source archives the licences require are published by design.
+		if slices.ContainsFunc(opts.VPPBundlePin.Sources, func(s VPPPinnedSource) bool { return s.Name == entry.Name() }) {
+			continue
+		}
 		lower := strings.ToLower(entry.Name())
 		if strings.Contains(lower, "vpp") {
 			t.Errorf("output directory contains forbidden VPP asset %q", entry.Name())
@@ -429,8 +450,10 @@ func TestBuildEmitsSBOMAndClosedEnvelope(t *testing.T) {
 		return appliance.WriteBinarySBOM(exe, outPath, version, createdAt)
 	}
 
+	vppPin := makeTestLinuxVPPPin(t)
 	newRebuildOpts := func(outDir string) BuildOptions {
 		opts := testBuildOptions(repoDir, commitSHA, commitTime, outDir)
+		opts.VPPBundlePin = vppPin
 		opts.Targets = []string{"linux/amd64", "linux/arm64"}
 		opts.GPGSigner = nil
 		opts.UpdateSigner = nil
@@ -542,6 +565,7 @@ func TestBuildEmitsSBOMAndClosedEnvelope(t *testing.T) {
 	// Verify signed Build path also emits detached .asc envelope signatures and passes verification.
 	buildDir := filepath.Join(t.TempDir(), "build-signed", testBuildTag)
 	buildOpts := testBuildOptions(repoDir, commitSHA, commitTime, buildDir)
+	buildOpts.VPPBundlePin = vppPin
 	buildOpts.Targets = []string{"linux/amd64"}
 	buildOpts.BuildBinary = fakeDeterministicBuilder
 	buildOpts.WriteSBOM = realBinarySBOM
@@ -687,6 +711,7 @@ func TestBuildReusesOrCompilesHostBinaryForCompletions(t *testing.T) {
 	var receivedHostBin string
 	reuseDir := filepath.Join(t.TempDir(), "reuse", testBuildTag)
 	reuseOpts := testBuildOptions(repoDir, commitSHA, commitTime, reuseDir)
+	reuseOpts.VPPBundlePin = makeTestLinuxVPPPin(t)
 	reuseOpts.GPGSigner = nil
 	reuseOpts.UpdateSigner = nil
 	reuseOpts.Targets = []string{otherLinux, hostPair}
@@ -714,6 +739,7 @@ func TestBuildReusesOrCompilesHostBinaryForCompletions(t *testing.T) {
 	receivedHostBin = ""
 	extraDir := filepath.Join(t.TempDir(), "extra-host", testBuildTag)
 	extraOpts := testBuildOptions(repoDir, commitSHA, commitTime, extraDir)
+	extraOpts.VPPBundlePin = reuseOpts.VPPBundlePin
 	extraOpts.GPGSigner = nil
 	extraOpts.UpdateSigner = nil
 	extraOpts.Targets = []string{otherLinux}
@@ -738,6 +764,16 @@ func TestBuildReusesOrCompilesHostBinaryForCompletions(t *testing.T) {
 	if !strings.HasSuffix(receivedHostBin, wantHostSuffix) {
 		t.Errorf("GenerateCompletions hostBinary = %q, want suffix %q", receivedHostBin, wantHostSuffix)
 	}
+}
+
+// makeTestLinuxVPPPin answers a pin with a bundle for each supported Linux
+// target, which a release of all targets needs.
+func makeTestLinuxVPPPin(t *testing.T) *VPPBundlePin {
+	t.Helper()
+	pin, _, _ := makeTestVPPBundlePin(t, archAMD64)
+	other, _, _ := makeTestVPPBundlePin(t, archARM64)
+	maps.Copy(pin.Bundles, other.Bundles)
+	return pin
 }
 
 func makeTestVPPBundlePin(t *testing.T, arch string) (*VPPBundlePin, string, string) {

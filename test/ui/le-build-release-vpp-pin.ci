@@ -1,0 +1,15 @@
+# Test: le build release vpp-pin refuses a base URL the release build cannot fetch from
+# QUESTION: does `le build release vpp-pin` reach the registered action through
+#   the compiled le binary, take its keywords, and answer a refusal that names
+#   the URL typed and what it accepts?
+# WHY NOT A UNIT TEST: the unit tests call WriteVPPBundlePin directly; this
+#   proves the action is in the build release grammar and that its operator
+#   error and exit code reach the maintainer.
+# VALIDATES: the VPP pin action through the real entry point. The refusal comes
+#   before any bundle is read, so the test needs no VPP cache.
+
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le build release vpp-pin base-url http://files.example.invalid assets unused-assets:exit=1
+expect=stderr:contains=the base URL http://files.example.invalid cannot serve the VPP files
+expect=stderr:contains=https://
