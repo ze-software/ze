@@ -47,7 +47,7 @@ Supporting VPP meant much more than sending it routes. Ze starts VPP, gives it t
 - firewall rules, NAT and traffic policing
 - IPsec, VRRP and PPPoE subscriber sessions
 
-The first release will support both the kernel and VPP, and much of our work in the last two weeks went into VPP. The nightly builds do not contain the VPP program itself yet. The two are not equal yet. L2TP, policy routing, packet sampling, the PPPoE client and the DHCP client for IPv4 only work with the kernel, and PPPoE subscribers on VPP are not rate limited. Ze refuses at commit a setting the selected data plane does not support. We have not measured the speed of Ze with VPP, so I will not give a figure. The guide has a [full list by data plane](../../guides/dataplane-features/).
+The first release will support both the kernel and VPP, and much of our work in the last two weeks went into VPP. The nightly builds do not contain the VPP program itself yet. The two are not equal yet. L2TP, policy routing, packet sampling, the PPPoE client and the DHCP client for IPv4 only work with the kernel. When a PPPoE subscriber goes over the agreed rate, VPP drops the excess, while the kernel can also queue it. Ze refuses at commit a setting the selected data plane does not support. We have not measured the speed of Ze with VPP, so I will not give a figure. The guide has a [full list by data plane](../../guides/dataplane-features/).
 
 ## The edge of the network
 
@@ -57,7 +57,7 @@ Against attacks, a customer can ask for its traffic to be dropped with the BLACK
 
 ## Broadband and home
 
-For an ISP, Ze can terminate subscribers over PPPoE and L2TP, as LAC or LNS. RADIUS authenticates them and does the accounting, sessions can be shaped when forwarding with the kernel, and the quality of each line is recorded.
+For an ISP, Ze can terminate subscribers over PPPoE and L2TP, as LAC or LNS. RADIUS authenticates them and does the accounting, the speed of each session can be limited, and the quality of each line is recorded.
 
 At the other end of the line, it can be the home router: a PPPoE client, IPv6 with prefix delegation, a DHCP server, a DNS resolver and router advertisements. VRRP lets a second router take over the gateway address. Ze can also run containers beside the routing.
 
