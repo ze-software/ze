@@ -119,6 +119,27 @@ func (s FleetTaskState) IsActive() bool {
 	return s == TaskStatePending || s == TaskStateRunning
 }
 
+// IsEnded reports whether the task has reached a terminal outcome.
+func (s FleetTaskState) IsEnded() bool {
+	switch s {
+	case TaskStateSucceeded, TaskStateFailed, TaskStateCanceled, TaskStatePartlyFailed:
+		return true
+	case TaskStatePending, TaskStateRunning, TaskStateWaiting:
+		return false
+	default:
+		return false
+	}
+}
+
+// ManagedTaskChange describes one task lifecycle change emitted while holding s.mu.
+type ManagedTaskChange struct {
+	Kind      ManagedChangeKind
+	TaskID    string
+	Devices   []string
+	At        time.Time
+	EndedTask *FleetTask
+}
+
 // FleetTaskAnswerVisibility declares who may read per-device answers of a task kind.
 type FleetTaskAnswerVisibility uint8
 
@@ -863,6 +884,74 @@ func (s *ManagedTaskStore) checkPushBoundsLocked(task *FleetTask) error {
 func (s *ManagedTaskStore) insertTaskLocked(task *FleetTask) {
 	s.tasks[task.ID] = task
 	s.order = append(s.order, task)
+	if !s.taskChangesEnabled() {
+		return
+	}
+	devs := taskDeviceNames(task)
+	s.onChange(ManagedTaskChange{
+		Kind:    ChangeTaskCreated,
+		TaskID:  task.ID,
+		Devices: devs,
+		At:      s.currentTime().UTC(),
+	})
+	if task.State.IsEnded() {
+		endedCopy := task.clone()
+		s.onChange(ManagedTaskChange{
+			Kind:      ChangeTaskEnded,
+			TaskID:    task.ID,
+			Devices:   devs,
+			At:        task.EndedAt,
+			EndedTask: &endedCopy,
+		})
+	}
+}
+
+func (s *ManagedTaskStore) taskChangesEnabled() bool {
+	if s.onChange == nil {
+		return false
+	}
+	if s.changesActive != nil {
+		return s.changesActive()
+	}
+	return true
+}
+
+func (s *ManagedTaskStore) notifyTaskUpdateLocked(task *FleetTask, changedDevices []string, wasEnded bool, at time.Time) {
+	if !s.taskChangesEnabled() {
+		return
+	}
+	if len(changedDevices) > 0 {
+		s.onChange(ManagedTaskChange{
+			Kind:    ChangeTaskProgressed,
+			TaskID:  task.ID,
+			Devices: slices.Clone(changedDevices),
+			At:      at,
+		})
+	}
+	if !wasEnded {
+		if task.State.IsEnded() {
+			endedCopy := task.clone()
+			endAt := task.EndedAt
+			if endAt.IsZero() {
+				endAt = at
+			}
+			s.onChange(ManagedTaskChange{
+				Kind:      ChangeTaskEnded,
+				TaskID:    task.ID,
+				Devices:   taskDeviceNames(task),
+				At:        endAt,
+				EndedTask: &endedCopy,
+			})
+		}
+	}
+}
+
+func taskDeviceNames(task *FleetTask) []string {
+	devs := make([]string, len(task.Targets))
+	for i, target := range task.Targets {
+		devs[i] = target.Device
+	}
+	return devs
 }
 
 // GetTask returns a snapshot copy of one task by identifier, or ErrTaskNotFound.
@@ -926,24 +1015,27 @@ func (s *ManagedTaskStore) UpdateTarget(taskID, device string, upd FleetTaskTarg
 	if !ok {
 		return errors.New("target device not in fleet task: " + device)
 	}
-	applyTargetUpdate(task, task.Targets[idx], upd, now, false)
+	wasEnded := task.State.IsEnded()
+	if applyTargetUpdate(task, task.Targets[idx], upd, now, false) {
+		s.notifyTaskUpdateLocked(task, []string{device}, wasEnded, now)
+	}
 	s.enforceBoundsLocked(now)
 	return nil
 }
 
-func applyTargetUpdate(task *FleetTask, target *FleetTaskTarget, upd FleetTaskTargetUpdate, now time.Time, notSaved bool) {
+func applyTargetUpdate(task *FleetTask, target *FleetTaskTarget, upd FleetTaskTargetUpdate, now time.Time, notSaved bool) bool {
 	if notSaved {
 		target.NotSaved = true
 		task.NotSaved = true
 	}
 	if !upd.ForWriteAt.IsZero() {
 		if !target.WriteAt.Equal(upd.ForWriteAt) {
-			return // A newer write replaced or updated this target after the answer arrived.
+			return false // A newer write replaced or updated this target after the answer arrived.
 		}
 	}
 	if !target.State.IsActive() {
 		if !target.State.IsWaiting() {
-			return // Terminal targets keep their recorded outcome.
+			return false // Terminal targets keep their recorded outcome.
 		}
 	}
 	if upd.State != "" {
@@ -1006,6 +1098,7 @@ func applyTargetUpdate(task *FleetTask, target *FleetTaskTarget, upd FleetTaskTa
 			task.EndedAt = now
 		}
 	}
+	return true
 }
 
 func cutAnswerBytes(answer string, maxBytes int) (string, bool) {
@@ -1092,6 +1185,7 @@ func (s *ManagedTaskStore) applyCancelDevicesLocked(taskID string, now time.Time
 	if len(canceled) == 0 {
 		return nil, nil, ErrTaskCancelRefused
 	}
+	wasEnded := task.State.IsEnded()
 	task.CanceledByOperator = true
 	task.UpdatedAt = now
 	if allowed == nil {
@@ -1101,6 +1195,7 @@ func (s *ManagedTaskStore) applyCancelDevicesLocked(taskID string, now time.Time
 	if !task.State.IsActive() {
 		task.EndedAt = now
 	}
+	s.notifyTaskUpdateLocked(task, canceled, wasEnded, now)
 	return task, canceled, nil
 }
 
@@ -1374,7 +1469,7 @@ func (s *ManagedTaskStore) enforceWaitingPushBoundsLocked(now time.Time) []strin
 		newest := waitingPush[len(waitingPush)-1]
 		excess := len(waitingPush) - FleetTaskPushWaitingMax
 		for _, source := range waitingPush[:excess] {
-			moveWaitingTargets(source, newest, now)
+			s.moveWaitingTargetsLocked(source, newest, now)
 			markModified(source.ID)
 			markModified(newest.ID)
 		}
@@ -1401,7 +1496,7 @@ func (s *ManagedTaskStore) enforceWaitingPushBoundsLocked(now time.Time) []strin
 	return modified
 }
 
-func moveWaitingTargets(source, newest *FleetTask, now time.Time) {
+func (s *ManagedTaskStore) moveWaitingTargetsLocked(source, newest *FleetTask, now time.Time) {
 	if source == nil {
 		return
 	}
@@ -1411,11 +1506,14 @@ func moveWaitingTargets(source, newest *FleetTask, now time.Time) {
 	if source.ID == newest.ID {
 		return
 	}
+	wasEnded := source.State.IsEnded()
+	var movedDevices []string
 	movedAny := false
 	for _, target := range source.Targets {
 		if target.State != TaskTargetWaiting {
 			continue
 		}
+		movedDevices = append(movedDevices, target.Device)
 		if _, exists := newest.lookupTargetIndex(target.Device); !exists {
 			moved := target.clone()
 			moved.UpdatedAt = now
@@ -1440,6 +1538,7 @@ func moveWaitingTargets(source, newest *FleetTask, now time.Time) {
 	if !source.State.IsActive() && !source.isWaitingClass() {
 		source.EndedAt = now
 	}
+	s.notifyTaskUpdateLocked(source, movedDevices, wasEnded, now)
 }
 
 func totalTargetsIn(tasks []*FleetTask) int {

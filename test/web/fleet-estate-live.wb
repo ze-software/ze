@@ -1,7 +1,8 @@
 # Test: real build with one connected managed device renders live estate pages
-# VALIDATES: spec-fleet-ui-2 AC-8, AC-11, WPs 4 and 5b -- real build without
-#            ze_fleet_ui_sample renders the live estate dashboard (Alarms card
-#            unavailable with fleet-not-available-activity, no Sample data),
+# VALIDATES: spec-fleet-ui-2 AC-8, WPs 4 and 5b, and spec-fleet-ui-9 WP 7 --
+#            real build without ze_fleet_ui_sample renders the live estate
+#            dashboard (live Alarms card showing edge-01's relay-not-granted
+#            alarm, no Sample data),
 #            devices table (edge-01 Healthy from reported health, In sync,
 #            site=lon), and side panel Connection section carrying the pinned
 #            served config version hash ee39efc45ceaeb27.
@@ -22,7 +23,10 @@ action=open:path=/fleet/
 expect=element:id=fleet-sidebar
 expect=element:id=fleet-content
 expect=html:not-contains=Sample data
-expect=attribute:selector=.fleet-not-available-activity:name=class:contains=fleet-not-available-activity
+expect=html:id=fleet-card-alarms:contains=Device edge-01 lets its hub run no command
+expect=html:id=fleet-card-alarms:contains=Informational
+expect=html:id=fleet-content:not-contains=fleet-not-available-activity
+expect=html:id=fleet-content:not-contains=fleet-failed-activity
 expect=html:id=fleet-content:contains=Not available on this hub yet.
 
 action=open:path=/fleet/estate/devices/

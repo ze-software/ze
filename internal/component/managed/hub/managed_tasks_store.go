@@ -26,20 +26,24 @@ import (
 
 // ManagedTaskStoreConfig configures a ManagedTaskStore instance.
 type ManagedTaskStoreConfig struct {
-	Store       storage.Storage
-	MaxFinished int
-	Now         func() time.Time
-	BatchWindow time.Duration
-	Rand        io.Reader
+	Store         storage.Storage
+	MaxFinished   int
+	Now           func() time.Time
+	BatchWindow   time.Duration
+	Rand          io.Reader
+	OnChange      func(ManagedTaskChange)
+	ChangesActive func() bool
 }
 
 // ManagedTaskStore owns the hub's bounded in-memory fleet task model and its
 // durable persistence under meta/fleet/task/.
 type ManagedTaskStore struct {
-	store       storage.Storage
-	now         func() time.Time
-	batchWindow time.Duration
-	randReader  io.Reader
+	store         storage.Storage
+	now           func() time.Time
+	batchWindow   time.Duration
+	randReader    io.Reader
+	onChange      func(ManagedTaskChange)
+	changesActive func() bool
 
 	kindsMu sync.RWMutex
 	kinds   map[string]FleetTaskKindSpec
@@ -168,6 +172,8 @@ func NewManagedTaskStore(cfg ManagedTaskStoreConfig) (*ManagedTaskStore, error) 
 		now:             nowFn,
 		batchWindow:     batchWindow,
 		randReader:      randReader,
+		onChange:        cfg.OnChange,
+		changesActive:   cfg.ChangesActive,
 		kinds:           kinds,
 		tasks:           make(map[string]*FleetTask),
 		retryingTargets: make(map[string]string),
@@ -937,7 +943,10 @@ func (s *ManagedTaskStore) commitStagedWithFailures(updates []stagedTargetUpdate
 		if !ok {
 			continue
 		}
-		applyTargetUpdate(task, task.Targets[idx], u.upd, u.at, failed[u.taskID])
+		wasEnded := task.State.IsEnded()
+		if applyTargetUpdate(task, task.Targets[idx], u.upd, u.at, failed[u.taskID]) {
+			s.notifyTaskUpdateLocked(task, []string{u.device}, wasEnded, u.at)
+		}
 	}
 	for id, isFailed := range failed {
 		if !isFailed {

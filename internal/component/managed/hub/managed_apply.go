@@ -306,6 +306,7 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 	}
 	var sessions []staleSession
 	var staleNames map[string]struct{}
+	var registryChanged []string
 	for name, d := range s.devices {
 		if d.bound != nil && d.bound.clients[name] != d.secret {
 			sessions = append(sessions, staleSession{d.conn, d.sessionDone})
@@ -316,6 +317,7 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 		}
 		if _, declared := labels[name]; !declared && d.declared {
 			d.declared, d.labels = false, nil
+			registryChanged = append(registryChanged, name)
 			s.doctor.clearRejected(name)
 			if s.chains != nil {
 				s.chains.clearResyncFailure(name)
@@ -330,9 +332,15 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 	}
 	for name, assigned := range labels {
 		d := s.devices[name]
-		if d == nil {
+		switch {
+		case d == nil:
 			d = &managedDevice{Name: name}
 			s.devices[name] = d
+			registryChanged = append(registryChanged, name)
+		case !d.declared:
+			registryChanged = append(registryChanged, name)
+		case !maps.Equal(d.labels, assigned):
+			registryChanged = append(registryChanged, name)
 		}
 		d.declared, d.labels = true, maps.Clone(assigned)
 		if !d.RemovedAt.IsZero() {
@@ -353,6 +361,10 @@ func (s *ManagedServer) ApplyManagedListeners(plan *ManagedListenerPlan) {
 	}
 	s.mDeclared.Set(float64(len(labels)))
 	s.mu.Unlock()
+
+	if len(registryChanged) > 0 && s.changes != nil {
+		s.changes.MarkDevices(ChangeRegistryChanged, registryChanged, "")
+	}
 
 	if s.history != nil {
 		if plan.hasHistory {

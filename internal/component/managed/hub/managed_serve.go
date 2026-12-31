@@ -214,6 +214,7 @@ type ManagedServer struct {
 	alarms               *ManagedAlarmStore
 	audit                *ManagedAuditStore
 	tasks                *ManagedTaskStore
+	changes              *ManagedChangeCollector
 	detachConfigObserver func()
 	devices              map[string]*managedDevice
 	now                  func() time.Time
@@ -418,11 +419,14 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 	} else {
 		srv.sourceAccess.Store(openManagedPolicy())
 	}
+	srv.changes = NewManagedChangeCollector(ManagedChangeCollectorConfig{Now: srv.currentTime})
 	srv.alarms = NewManagedAlarmStore(ManagedAlarmStoreConfig{
-		Config: alarmsCfg,
-		Store:  cfg.Store,
-		Clock:  cfg.Clock,
-		Now:    srv.currentTime,
+		Config:        alarmsCfg,
+		Store:         cfg.Store,
+		Clock:         cfg.Clock,
+		Now:           srv.currentTime,
+		OnChange:      srv.changes.RecordAlarmChange,
+		ChangesActive: srv.changes.IsStarted,
 	})
 	if err := srv.alarms.ValidateRegistry(); err != nil {
 		return nil, err
@@ -446,9 +450,11 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) { //nolin
 	srv.audit = auditStore
 	tasksCfg := normalizeTasksConfig(cfg.Tasks)
 	taskStore, err := NewManagedTaskStore(ManagedTaskStoreConfig{
-		Store:       cfg.Store,
-		MaxFinished: tasksCfg.MaxFinished,
-		Now:         srv.currentTime,
+		Store:         cfg.Store,
+		MaxFinished:   tasksCfg.MaxFinished,
+		Now:           srv.currentTime,
+		OnChange:      srv.recordTaskChange,
+		ChangesActive: srv.changes.IsStarted,
 	})
 	if err != nil {
 		return nil, err
@@ -1751,6 +1757,9 @@ func (s *ManagedServer) Stop() {
 		if s.tasks != nil {
 			s.tasks.Stop()
 		}
+		if s.changes != nil {
+			s.changes.Stop()
+		}
 		if s.history != nil {
 			if err := s.history.FlushFinal(); err != nil {
 				managedLogger().Warn("fleet metric history final shutdown flush failed",
@@ -1794,6 +1803,41 @@ func (s *ManagedServer) Audit() *ManagedAuditStore {
 // Tasks returns the server's hub fleet task store. Safe for concurrent use.
 func (s *ManagedServer) Tasks() *ManagedTaskStore {
 	return s.tasks
+}
+
+// Changes returns the server's live hub change collector. Safe for concurrent use.
+func (s *ManagedServer) Changes() *ManagedChangeCollector {
+	return s.changes
+}
+
+func (s *ManagedServer) recordTaskChange(ch ManagedTaskChange) {
+	if s.changes == nil {
+		return
+	}
+	switch ch.Kind {
+	case ChangeTaskCreated:
+		s.changes.MarkDevices(ChangeTaskCreated, ch.Devices, ch.TaskID)
+	case ChangeTaskProgressed:
+		s.changes.MarkDevices(ChangeTaskProgressed, ch.Devices, ch.TaskID)
+	case ChangeTaskEnded:
+		s.changes.MarkDevices(ChangeTaskEnded, ch.Devices, ch.TaskID)
+		s.changes.RecordTaskEnded(ch.EndedTask, ch.At)
+	case ChangeUnspecified, ChangeDeviceChanged, ChangeAlarmOpened, ChangeAlarmCleared, ChangeRegistryChanged:
+	}
+}
+
+// ManagedChanges answers the running hub's live change collector. Safe for concurrent use.
+func ManagedChanges() (*ManagedChangeCollector, error) {
+	managedRegistryReaders.RLock()
+	defer managedRegistryReaders.RUnlock()
+	s := managedDoctorSource.Load()
+	if s == nil {
+		return nil, ErrManagedNotServing
+	}
+	if s.changes == nil {
+		return nil, ErrManagedNotServing
+	}
+	return s.changes, nil
 }
 
 func (s *ManagedServer) deviceIsHolding(name string) bool {

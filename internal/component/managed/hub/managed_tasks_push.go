@@ -311,6 +311,9 @@ func (s *ManagedServer) recordConfigWriteNotice(name string) {
 func (s *ManagedServer) recordDevicePushAnswer(name string, ans PushAnswerEvent) {
 	s.mu.Lock()
 	if s.devices[name] != nil {
+		if s.pushAnswers == nil {
+			s.pushAnswers = make(map[string]*managedPushAnswer)
+		}
 		cp := managedPushAnswer{
 			isCurrent:  ans.IsCurrent,
 			isFetchErr: ans.IsFetchErr,
@@ -551,10 +554,12 @@ func (s *ManagedTaskStore) ApplyPushWrite(
 		s.closeNonOpenPushOpenTargetsLocked(ev.Device, targetTask.ID, now, &touched)
 		if !fact.LastNoticeSentAt.IsZero() && !fact.LastNoticeSentAt.Before(now) {
 			if target.State == TaskTargetPending {
+				wasEnded := targetTask.State.IsEnded()
 				target.State = TaskTargetRunning
 				target.NoticeSentAt = fact.LastNoticeSentAt
 				target.UpdatedAt = fact.LastNoticeSentAt
 				targetTask.recomputeStateAndCounts()
+				s.notifyTaskUpdateLocked(targetTask, []string{ev.Device}, wasEnded, fact.LastNoticeSentAt)
 			}
 		}
 	}
@@ -594,6 +599,7 @@ func (s *ManagedTaskStore) placeConnectedNoVersionFailedLocked(
 				replaceable = true
 			}
 			if replaceable {
+				wasEnded := openTask.State.IsEnded()
 				t.Writer = writer
 				t.State = TaskTargetFailed
 				t.NoVersionKind = NoVersionTemplateNotRendered
@@ -606,6 +612,7 @@ func (s *ManagedTaskStore) placeConnectedNoVersionFailedLocked(
 				if !openTask.State.IsActive() && !openTask.isWaitingClass() {
 					openTask.EndedAt = now
 				}
+				s.notifyTaskUpdateLocked(openTask, []string{device}, wasEnded, now)
 				*touched = appendUnique(*touched, openTask.ID)
 				return openTask, t
 			}
@@ -667,11 +674,13 @@ func (s *ManagedTaskStore) openOrJoinConnectedPushLocked(
 		t.NoticeSentAt = time.Time{}
 		t.ConnectedWaitSince = time.Time{}
 		t.ConnectionsWithoutAnswer = 0
+		wasEnded := task.State.IsEnded()
 		t.WriteAt = now
 		t.UpdatedAt = now
 		t.EndedAt = time.Time{}
 		task.UpdatedAt = now
 		task.recomputeStateAndCounts()
+		s.notifyTaskUpdateLocked(task, []string{ev.Device}, wasEnded, now)
 		*touched = appendUnique(*touched, task.ID)
 		return task, t
 	}
@@ -718,11 +727,13 @@ func (s *ManagedTaskStore) openOrJoinConnectedPushLocked(
 			t.NoticeSentAt = time.Time{}
 			t.ConnectedWaitSince = time.Time{}
 			t.ConnectionsWithoutAnswer = 0
+			wasEnded := newestOpen.State.IsEnded()
 			t.WriteAt = now
 			t.UpdatedAt = now
 			t.EndedAt = time.Time{}
 			newestOpen.UpdatedAt = now
 			newestOpen.recomputeStateAndCounts()
+			s.notifyTaskUpdateLocked(newestOpen, []string{ev.Device}, wasEnded, now)
 			*touched = appendUnique(*touched, newestOpen.ID)
 			return newestOpen, t
 		}
@@ -804,6 +815,7 @@ func (s *ManagedTaskStore) closeOpenTargetsLocked(
 		if !t.State.IsActive() && !t.State.IsWaiting() {
 			continue
 		}
+		wasEnded := task.State.IsEnded()
 		t.State = state
 		t.Reason = reason
 		t.ReplacedByTask = replacedBy
@@ -814,6 +826,7 @@ func (s *ManagedTaskStore) closeOpenTargetsLocked(
 		if !task.State.IsActive() && !task.isWaitingClass() {
 			task.EndedAt = now
 		}
+		s.notifyTaskUpdateLocked(task, []string{device}, wasEnded, now)
 		*touched = appendUnique(*touched, task.ID)
 	}
 }
@@ -835,7 +848,8 @@ func (s *ManagedTaskStore) closeOtherOpenTargetsLocked(
 		if !t.State.IsActive() && !t.State.IsWaiting() {
 			continue
 		}
-		t.State = TaskTargetReplaced
+		wasEnded := task.State.IsEnded()
+		t.State = stateReplacedTarget()
 		t.Reason = reason
 		t.ReplacedByTask = replacedBy
 		t.UpdatedAt = now
@@ -845,8 +859,13 @@ func (s *ManagedTaskStore) closeOtherOpenTargetsLocked(
 		if !task.State.IsActive() && !task.isWaitingClass() {
 			task.EndedAt = now
 		}
+		s.notifyTaskUpdateLocked(task, []string{device}, wasEnded, now)
 		*touched = appendUnique(*touched, task.ID)
 	}
+}
+
+func stateReplacedTarget() FleetTaskTargetState {
+	return TaskTargetReplaced
 }
 
 func (s *ManagedTaskStore) closeNonOpenPushOpenTargetsLocked(
@@ -869,6 +888,7 @@ func (s *ManagedTaskStore) closeNonOpenPushOpenTargetsLocked(
 		if !t.State.IsActive() && !t.State.IsWaiting() {
 			continue
 		}
+		wasEnded := task.State.IsEnded()
 		t.State = TaskTargetReplaced
 		t.Reason = reasonReplacedByNewer
 		t.ReplacedByTask = newPushTaskID
@@ -879,6 +899,7 @@ func (s *ManagedTaskStore) closeNonOpenPushOpenTargetsLocked(
 		if !task.State.IsActive() && !task.isWaitingClass() {
 			task.EndedAt = now
 		}
+		s.notifyTaskUpdateLocked(task, []string{device}, wasEnded, now)
 		*touched = appendUnique(*touched, task.ID)
 	}
 }

@@ -95,6 +95,7 @@ type fleetTaskRowCounts struct {
 type fleetTaskRow struct {
 	ID             string             `json:"id"`
 	Kind           string             `json:"kind"`
+	KindLabel      string             `json:"kind-label,omitempty"`
 	State          string             `json:"state"`
 	Actor          string             `json:"actor"`
 	Node           string             `json:"node,omitempty"`
@@ -105,6 +106,9 @@ type fleetTaskRow struct {
 	CommandNote    string             `json:"command-note,omitempty"`
 	LabelMasked    bool               `json:"label-masked,omitempty"`
 	LabelTruncated bool               `json:"label-truncated,omitempty"`
+	CanCancel      bool               `json:"can-cancel,omitempty"`
+	CanRetry       bool               `json:"can-retry,omitempty"`
+	Devices        []string           `json:"devices,omitempty"`
 	RetryOf        string             `json:"retry-of,omitempty"`
 	Partial        bool               `json:"partial,omitempty"`
 	Queued         int                `json:"queued"`
@@ -194,13 +198,15 @@ func registerTaskCommands() {
 			colAlarmTotal, "running", colTaskCounts, colTaskTruncated, colAlarmDegraded, colAlarmDegradedReason, "tasks",
 		},
 		command.ColumnOrder{
-			colAlarmID, pipeOpKind, pipeOpTaskState, pipeOpActor, "node", colAlarmSummary, colTaskReason,
-			"tool-id", leafRelayCommand, "command-note", "label-masked", "label-truncated", colTaskRetryOf,
+			colAlarmID, pipeOpKind, "kind-label", pipeOpTaskState, pipeOpActor, "node", colAlarmSummary, colTaskReason,
+			"tool-id", leafRelayCommand, "command-note", "label-masked", "label-truncated",
+			"can-cancel", "can-retry", colFleetDevices, colTaskRetryOf,
 			"partial", "queued", colTaskCounts, colTaskStartedAt, colTaskUpdatedAt, colTaskEndedAt, colTaskNotSaved,
 		},
 		command.ColumnOrder{
-			colAlarmID, pipeOpKind, pipeOpTaskState, pipeOpActor, "node", colAlarmSummary, colTaskReason,
-			"tool-id", leafRelayCommand, "command-note", "label-masked", "label-truncated", colTaskRetryOf,
+			colAlarmID, pipeOpKind, "kind-label", pipeOpTaskState, pipeOpActor, "node", colAlarmSummary, colTaskReason,
+			"tool-id", leafRelayCommand, "command-note", "label-masked", "label-truncated",
+			"can-cancel", "can-retry", colFleetDevices, colTaskRetryOf,
 			"partial", "queued", colTaskCounts, colTaskStartedAt, colTaskUpdatedAt, colTaskEndedAt, colTaskNotSaved,
 			colTaskTruncated, colAlarmDegraded, colAlarmDegradedReason,
 			"results-total", colAlarmHasMore, pipeOpCursor, "results",
@@ -245,7 +251,7 @@ func handleFleetTask(ctx *plugindispatch.CommandContext, validated command.Valid
 	rows := make([]fleetTaskRow, 0, len(listRes.Tasks))
 	var stateCounts fleetTaskStateCounts
 	for i := range listRes.Tasks {
-		projected, ok := projectTaskRowForScope(&listRes.Tasks[i], queuedSet, scope, query)
+		projected, ok := projectTaskRowForScope(store, &listRes.Tasks[i], queuedSet, scope, query)
 		if !ok {
 			continue
 		}
@@ -279,7 +285,7 @@ func handleFleetTaskDetail(
 
 	// Filter only by readable targets before evaluating extra filters so an
 	// unreadable task gives the exact same unknown-task refusal.
-	projected, ok := projectTaskForScope(&task, queuedSet, scope)
+	projected, ok := projectTaskForScope(store, &task, queuedSet, scope)
 	if !ok {
 		return unknownFleetTaskRefusal(query.ID)
 	}
@@ -350,12 +356,13 @@ type projectedFleetTask struct {
 }
 
 func projectTaskRowForScope(
+	store *managedhub.ManagedTaskStore,
 	task *managedhub.FleetTask,
 	queuedSet map[string]struct{},
 	scope managedhub.FleetDeviceScope,
 	query fleetTaskQuery,
 ) (projectedFleetTask, bool) {
-	projected, ok := projectTaskForScope(task, queuedSet, scope)
+	projected, ok := projectTaskForScope(store, task, queuedSet, scope)
 	if !ok {
 		return projectedFleetTask{}, false
 	}
@@ -397,6 +404,7 @@ func matchesTaskQuery(projected *projectedFleetTask, query fleetTaskQuery) bool 
 }
 
 func projectTaskForScope(
+	store *managedhub.ManagedTaskStore,
 	task *managedhub.FleetTask,
 	queuedSet map[string]struct{},
 	scope managedhub.FleetDeviceScope,
@@ -409,6 +417,10 @@ func projectTaskForScope(
 	}
 	if len(visible) == 0 {
 		return projectedFleetTask{}, false
+	}
+	devices := make([]string, len(visible))
+	for i, target := range visible {
+		devices[i] = target.Device
 	}
 
 	var counts managedhub.FleetTaskTargetCounts
@@ -506,9 +518,12 @@ func projectTaskForScope(
 		endedAt = time.Time{}
 	}
 
+	kindLabel, canCancel, canRetry := taskKindMetadata(store, task, derivedState, counts.Failed)
+
 	row := fleetTaskRow{
 		ID:             task.ID,
 		Kind:           task.Kind,
+		KindLabel:      kindLabel,
 		State:          string(derivedState),
 		Actor:          actor,
 		Node:           node,
@@ -519,6 +534,9 @@ func projectTaskForScope(
 		CommandNote:    commandNote,
 		LabelMasked:    labelMasked,
 		LabelTruncated: labelTruncated,
+		CanCancel:      canCancel,
+		CanRetry:       canRetry,
+		Devices:        devices,
 		RetryOf:        task.RetryOf,
 		Partial:        partial,
 		Queued:         queued,
@@ -546,6 +564,54 @@ func projectTaskForScope(
 		visible:      visible,
 		derivedState: derivedState,
 	}, true
+}
+
+func taskKindMetadata(
+	store *managedhub.ManagedTaskStore,
+	task *managedhub.FleetTask,
+	derivedState managedhub.FleetTaskState,
+	failedCount int,
+) (kindLabel string, canCancel, canRetry bool) {
+	kindLabel = task.Kind
+	if store == nil {
+		return kindLabel, false, false
+	}
+	spec, known := store.LookupKind(task.Kind)
+	if !known {
+		return kindLabel, false, false
+	}
+	if spec.Label != "" {
+		kindLabel = spec.Label
+	}
+	active := derivedState.IsActive()
+	canCancel = spec.CanCancel
+	if !active {
+		canCancel = false
+	}
+	canRetry = taskCanRetry(spec, task, active, failedCount)
+	return kindLabel, canCancel, canRetry
+}
+
+func taskCanRetry(spec managedhub.FleetTaskKindSpec, task *managedhub.FleetTask, active bool, failedCount int) bool {
+	if !spec.CanRetry {
+		return false
+	}
+	if active {
+		return false
+	}
+	if failedCount <= 0 {
+		return false
+	}
+	if task.Kind != managedhub.TaskKindRelayedCommand {
+		return true
+	}
+	if task.LabelMasked {
+		return false
+	}
+	if task.LabelTruncated {
+		return false
+	}
+	return true
 }
 
 func countTargetState(

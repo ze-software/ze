@@ -168,6 +168,8 @@ type ManagedAlarmStoreConfig struct {
 	Now           func() time.Time
 	Registry      *AlarmKindRegistry
 	FlushInterval time.Duration
+	OnChange      func(ManagedAlarmChange)
+	ChangesActive func() bool
 }
 
 type alarmKey struct {
@@ -269,6 +271,8 @@ type ManagedAlarmStore struct {
 	now           func() time.Time
 	registry      *AlarmKindRegistry
 	flushInterval time.Duration
+	onChange      func(ManagedAlarmChange)
+	changesActive func() bool
 
 	// ioMu serializes all storage I/O. Never acquired while holding mu.
 	ioMu sync.Mutex
@@ -335,6 +339,8 @@ func NewManagedAlarmStore(cfg ManagedAlarmStoreConfig) *ManagedAlarmStore {
 		now:              nowFn,
 		registry:         reg,
 		flushInterval:    flushEvery,
+		onChange:         cfg.OnChange,
+		changesActive:    cfg.ChangesActive,
 		cfg:              acfg,
 		devices:          make(map[string]*alarmDevice),
 		deviceGen:        make(map[string]uint64),
@@ -392,6 +398,7 @@ func (s *ManagedAlarmStore) UpdateConfig(next plugin.HubAlarmsConfig) {
 func (s *ManagedAlarmStore) SyncDeclarations(declared map[string]bool) {
 	now := s.currentTime()
 	s.mu.Lock()
+	syncSnaps := s.beginAllDevicesChangeLocked()
 	changed := false
 
 	// Process newly declared and re-added devices in deterministic name order.
@@ -447,6 +454,7 @@ func (s *ManagedAlarmStore) SyncDeclarations(declared map[string]bool) {
 		changed = true
 	}
 
+	s.finishAllDevicesChangeLocked(syncSnaps, now)
 	s.evaluateSoftwareBehindLocked(now)
 	s.mu.Unlock()
 
@@ -468,6 +476,7 @@ func (s *ManagedAlarmStore) SyncDeclarations(declared map[string]bool) {
 func (s *ManagedAlarmStore) ReconcileStartup(devices []ManagedDevice, held map[string]string, histHealth *ManagedHistoryHealth) {
 	now := s.currentTime()
 	s.mu.Lock()
+	startupSnaps := s.beginAllDevicesChangeLocked()
 
 	seen := make(map[string]struct{}, len(devices))
 	ordered := slices.Clone(devices)
@@ -598,6 +607,7 @@ func (s *ManagedAlarmStore) ReconcileStartup(devices []ManagedDevice, held map[s
 		s.applyConfigStateLocked(dev, isHeld, heldDetail, false, "", now)
 	}
 
+	s.finishAllDevicesChangeLocked(startupSnaps, now)
 	s.evaluateSoftwareBehindLocked(now)
 	if histHealth != nil {
 		s.applyHistoryHealthLocked(histHealth, now)
@@ -627,6 +637,7 @@ func (s *ManagedAlarmStore) OnDeviceConnected(name string, connectedAt time.Time
 
 	s.mu.Lock()
 	dev := s.ensureDeviceLocked(name)
+	snapBefore := s.beginDeviceChangeLocked(dev)
 	dev.connected = true
 	dev.connectedSince = at
 	dirty := false
@@ -644,6 +655,7 @@ func (s *ManagedAlarmStore) OnDeviceConnected(name string, connectedAt time.Time
 	s.closeDeviceOccurrenceLocked(dev, alarmKey{kind: AlarmKindDeviceOffline, device: name}, at)
 	s.closeSettlingOccurrencesLocked(dev, at)
 	clear(dev.resourceQualifySince)
+	s.finishDeviceChangeLocked(dev, snapBefore, at)
 	s.mu.Unlock()
 
 	s.evaluateExternalKindsAt(at)
@@ -696,7 +708,9 @@ func (s *ManagedAlarmStore) OnHealthReport(name string, snap ManagedHealthSnapsh
 
 	s.mu.Lock()
 	dev := s.ensureDeviceLocked(name)
+	snapBefore := s.beginDeviceChangeLocked(dev)
 	s.applyHealthReportLocked(dev, snap, at)
+	s.finishDeviceChangeLocked(dev, snapBefore, at)
 	s.mu.Unlock()
 
 	s.evaluateExternalKindsAt(at)
@@ -776,7 +790,9 @@ func (s *ManagedAlarmStore) OnConfigState(name string, diverged bool, heldDetail
 	now := s.currentTime()
 	s.mu.Lock()
 	dev := s.ensureDeviceLocked(name)
+	snapBefore := s.beginDeviceChangeLocked(dev)
 	s.applyConfigStateLocked(dev, diverged, heldDetail, rejected, rejectErr, now)
+	s.finishDeviceChangeLocked(dev, snapBefore, now)
 	s.mu.Unlock()
 
 	s.evaluateExternalKindsAt(now)
@@ -910,6 +926,7 @@ func (s *ManagedAlarmStore) onSampleReportBuiltIn(name string, report fleet.Samp
 		s.mu.Unlock()
 		return false
 	}
+	snapBefore := s.beginDeviceChangeLocked(dev)
 
 	wasCPU := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectCPU}] != nil
 	wasMem := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectMemory}] != nil
@@ -939,6 +956,7 @@ func (s *ManagedAlarmStore) onSampleReportBuiltIn(name string, report fleet.Samp
 	nowCPU := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectCPU}] != nil
 	nowMem := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectMemory}] != nil
 	nowStor := dev.open[alarmKey{kind: AlarmKindResourceHigh, device: dev.name, subject: alarmResourceSubjectStorage}] != nil
+	s.finishDeviceChangeLocked(dev, snapBefore, at)
 	s.mu.Unlock()
 
 	return wasCPU != nowCPU || wasMem != nowMem || wasStor != nowStor
@@ -1018,6 +1036,8 @@ func (s *ManagedAlarmStore) OnInventoryReport(name string, snap ManagedInventory
 }
 
 func (s *ManagedAlarmStore) evaluateSoftwareBehindLocked(at time.Time) {
+	snaps := s.beginAllDevicesChangeLocked()
+	defer func() { s.finishAllDevicesChangeLocked(snaps, at) }()
 	parsedByDevice := make(map[string]parsedSoftwareVersion, len(s.devices))
 	parsedList := make([]parsedSoftwareVersion, 0, len(s.devices))
 	for name, dev := range s.devices {
@@ -1282,6 +1302,7 @@ func (s *ManagedAlarmStore) reconcileExternalKindLocked(spec *AlarmKindSpec, obs
 		}
 
 	case AlarmScopeDevice:
+		snaps := s.beginAllDevicesChangeLocked()
 		for _, name := range slices.Sorted(maps.Keys(s.devices)) {
 			dev := s.devices[name]
 			var toClose []alarmKey
@@ -1311,6 +1332,7 @@ func (s *ManagedAlarmStore) reconcileExternalKindLocked(spec *AlarmKindSpec, obs
 			}
 			s.openDeviceOccurrenceLocked(dev, k, spec.Severity, summary, boundedManagedDetail(obs.Detail), at)
 		}
+		s.finishAllDevicesChangeLocked(snaps, now)
 
 	case AlarmScopeUnspecified:
 		// Invalid scope cannot reconcile.
@@ -1375,6 +1397,7 @@ func (s *ManagedAlarmStore) Tick(now time.Time) {
 	}
 
 	s.mu.Lock()
+	tickSnaps := s.beginAllDevicesChangeLocked()
 	names := slices.Sorted(maps.Keys(s.devices))
 	var tb textbuf.Buffer
 	for _, name := range names {
@@ -1402,6 +1425,7 @@ func (s *ManagedAlarmStore) Tick(now time.Time) {
 		)
 	}
 
+	s.finishAllDevicesChangeLocked(tickSnaps, nowUTC)
 	s.pruneAllLocked(nowUTC)
 	s.evictExpiredSnapshotsLocked(nowUTC)
 	s.mu.Unlock()
@@ -1601,14 +1625,22 @@ func (s *ManagedAlarmStore) openHubOccurrenceLocked(key alarmKey, severity Alarm
 		if existing.Summary == summary && existing.Detail == detail && existing.Severity == severity {
 			return
 		}
+		wasCrit := existing.Severity == AlarmSeverityCritical
 		existing.Summary = summary
 		existing.Detail = detail
 		existing.Severity = severity
 		s.markHubDirtyLocked()
+		if s.alarmChangesEnabled() {
+			var shown []AlarmOccurrence
+			if !wasCrit && severity == AlarmSeverityCritical {
+				shown = []AlarmOccurrence{*existing}
+			}
+			s.onChange(ManagedAlarmChange{HubScope: true, Opened: true, ShownCritical: shown, At: at.UTC()})
+		}
 		return
 	}
 	id := s.nextOccurrenceIDLocked()
-	s.hubOpen[key] = &AlarmOccurrence{
+	occ := &AlarmOccurrence{
 		ID:       id,
 		Kind:     key.kind,
 		Severity: severity,
@@ -1618,7 +1650,15 @@ func (s *ManagedAlarmStore) openHubOccurrenceLocked(key alarmKey, severity Alarm
 		Detail:   detail,
 		Since:    at.UTC(),
 	}
+	s.hubOpen[key] = occ
 	s.markHubDirtyLocked()
+	if s.alarmChangesEnabled() {
+		var shown []AlarmOccurrence
+		if severity == AlarmSeverityCritical {
+			shown = []AlarmOccurrence{*occ}
+		}
+		s.onChange(ManagedAlarmChange{HubScope: true, Opened: true, ShownCritical: shown, At: at.UTC()})
+	}
 }
 
 func (s *ManagedAlarmStore) closeHubOccurrenceLocked(key alarmKey, at time.Time) {
@@ -1646,6 +1686,137 @@ func (s *ManagedAlarmStore) closeHubOccurrenceLocked(key alarmKey, at time.Time)
 	s.markHubDirtyLocked()
 	s.pruneHubClosedLocked(clearedAt)
 	s.enforceHubEpisodeCapLocked()
+	if s.alarmChangesEnabled() {
+		s.onChange(ManagedAlarmChange{HubScope: true, Cleared: true, At: clearedAt})
+	}
+}
+
+type deviceAlarmSnapshot struct {
+	active        bool
+	open          map[alarmKey]string
+	shownCritical map[string]AlarmOccurrence
+}
+
+func (s *ManagedAlarmStore) alarmChangesEnabled() bool {
+	if s.onChange == nil {
+		return false
+	}
+	if s.changesActive != nil {
+		return s.changesActive()
+	}
+	return true
+}
+
+func (s *ManagedAlarmStore) beginDeviceChangeLocked(dev *alarmDevice) deviceAlarmSnapshot {
+	if !s.alarmChangesEnabled() {
+		return deviceAlarmSnapshot{}
+	}
+	return snapshotDeviceAlarmsLocked(s.registry, dev)
+}
+
+func (s *ManagedAlarmStore) finishDeviceChangeLocked(dev *alarmDevice, before deviceAlarmSnapshot, at time.Time) {
+	if !before.active {
+		return
+	}
+	after := snapshotDeviceAlarmsLocked(s.registry, dev)
+	opened, cleared, shown := diffDeviceAlarms(before, after)
+	if !opened {
+		if !cleared {
+			if len(shown) == 0 {
+				return
+			}
+		}
+	}
+	s.onChange(ManagedAlarmChange{
+		Device:        dev.name,
+		Opened:        opened,
+		Cleared:       cleared,
+		ShownCritical: shown,
+		At:            at.UTC(),
+	})
+}
+
+func (s *ManagedAlarmStore) beginAllDevicesChangeLocked() map[string]deviceAlarmSnapshot {
+	if !s.alarmChangesEnabled() {
+		return nil
+	}
+	snaps := make(map[string]deviceAlarmSnapshot, len(s.devices))
+	for name, dev := range s.devices {
+		snaps[name] = snapshotDeviceAlarmsLocked(s.registry, dev)
+	}
+	return snaps
+}
+
+func (s *ManagedAlarmStore) finishAllDevicesChangeLocked(before map[string]deviceAlarmSnapshot, at time.Time) {
+	if before == nil {
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.devices)) {
+		dev := s.devices[name]
+		prev, existed := before[name]
+		if !existed {
+			prev = deviceAlarmSnapshot{active: true}
+		}
+		s.finishDeviceChangeLocked(dev, prev, at)
+	}
+}
+
+func snapshotDeviceAlarmsLocked(reg *AlarmKindRegistry, dev *alarmDevice) deviceAlarmSnapshot {
+	snap := deviceAlarmSnapshot{
+		active:        true,
+		open:          make(map[alarmKey]string, len(dev.open)),
+		shownCritical: make(map[string]AlarmOccurrence),
+	}
+	if len(dev.open) == 0 {
+		return snap
+	}
+	rows := make([]AlarmOccurrence, 0, len(dev.open))
+	for k, occ := range dev.open {
+		snap.open[k] = occ.ID
+		rows = append(rows, *occ)
+	}
+	applyAlarmCauses(reg, rows)
+	for i := range rows {
+		if rows[i].Severity != AlarmSeverityCritical {
+			continue
+		}
+		if rows[i].HiddenBehind != "" {
+			continue
+		}
+		snap.shownCritical[rows[i].ID] = rows[i]
+	}
+	return snap
+}
+
+func diffDeviceAlarms(before, after deviceAlarmSnapshot) (opened, cleared bool, shown []AlarmOccurrence) {
+	for k, id := range after.open {
+		prevID, ok := before.open[k]
+		if !ok {
+			opened = true
+			break
+		}
+		if prevID != id {
+			opened = true
+			break
+		}
+	}
+	for k, prevID := range before.open {
+		id, ok := after.open[k]
+		if !ok {
+			cleared = true
+			break
+		}
+		if id != prevID {
+			cleared = true
+			break
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(after.shownCritical)) {
+		if _, wasShown := before.shownCritical[id]; !wasShown {
+			shown = append(shown, after.shownCritical[id])
+		}
+	}
+	return opened, cleared, shown
 }
 
 func (s *ManagedAlarmStore) wakeWriter() {

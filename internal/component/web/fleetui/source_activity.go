@@ -184,6 +184,7 @@ func readAllAlarmsOnce(ctx context.Context, part ActivityPart) (AlarmsAnswer, er
 		}
 		all.Alarms = append(all.Alarms, page.Alarms...)
 		if !page.HasMore {
+			enrichHiddenCauses(all.Alarms)
 			return all, nil
 		}
 		if page.Cursor == "" {
@@ -198,6 +199,29 @@ func readAllAlarmsOnce(ctx context.Context, part ActivityPart) (AlarmsAnswer, er
 		}
 		seen[page.Cursor] = struct{}{}
 		cursor = page.Cursor
+	}
+}
+
+func enrichHiddenCauses(alarms []Alarm) {
+	byID := make(map[string]*Alarm, len(alarms))
+	for i := range alarms {
+		byID[alarms[i].ID] = &alarms[i]
+	}
+	for i := range alarms {
+		alarm := &alarms[i]
+		if alarm.HiddenBehindID == "" {
+			continue
+		}
+		cause := byID[alarm.HiddenBehindID]
+		if cause == nil {
+			continue
+		}
+		if alarm.HiddenBehindKind == "" {
+			alarm.HiddenBehindKind = cause.Kind
+		}
+		if alarm.HiddenBehindSummary == "" {
+			alarm.HiddenBehindSummary = cause.Summary
+		}
 	}
 }
 

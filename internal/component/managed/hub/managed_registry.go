@@ -197,6 +197,9 @@ func (s *ManagedServer) admitOnListener(name string, addr netip.Addr, conn *rpc.
 	if err != nil {
 		return err
 	}
+	if s.changes != nil {
+		s.changes.MarkDevice(ChangeDeviceChanged, name)
+	}
 	if s.alarms != nil {
 		s.alarms.OnDeviceConnected(name, connectedSince)
 	}
@@ -259,6 +262,9 @@ func (s *ManagedServer) disconnectDevice(name string, conn *rpc.MuxConn) {
 	disconnectedAt, notifyAlarm := s.disconnectDeviceLocked(name, conn)
 	if !notifyAlarm {
 		return
+	}
+	if s.changes != nil {
+		s.changes.MarkDevice(ChangeDeviceChanged, name)
 	}
 	if s.alarms != nil {
 		s.alarms.OnDeviceDisconnected(name, disconnectedAt)
@@ -354,6 +360,16 @@ func (s *ManagedServer) recordFetch(name string, mc *rpc.MuxConn, version string
 }
 
 func (s *ManagedServer) recordAck(name string, mc *rpc.MuxConn, ack fleet.ConfigAck, result ManagedAckResult) error {
+	if err := s.recordAckLocked(name, mc, ack, result); err != nil {
+		return err
+	}
+	if s.changes != nil {
+		s.changes.MarkDevice(ChangeDeviceChanged, name)
+	}
+	return nil
+}
+
+func (s *ManagedServer) recordAckLocked(name string, mc *rpc.MuxConn, ack fleet.ConfigAck, result ManagedAckResult) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	device, err := s.activeSessionLocked(name, mc, "config-ack")
@@ -434,6 +450,9 @@ func (s *ManagedServer) recordInventoryReport(name string, mc *rpc.MuxConn, repo
 			device.Inventory = &ManagedInventorySnapshot{Report: cloned, ReceivedAt: receivedAt}
 		},
 		func(cloned fleet.InventoryReport, receivedAt time.Time) {
+			if s.changes != nil {
+				s.changes.MarkDevice(ChangeDeviceChanged, name)
+			}
 			if s.alarms != nil {
 				s.alarms.OnInventoryReport(name, ManagedInventorySnapshot{Report: cloned, ReceivedAt: receivedAt})
 			}
@@ -446,6 +465,9 @@ func (s *ManagedServer) recordHealthReport(name string, mc *rpc.MuxConn, report 
 			device.Health = &ManagedHealthSnapshot{Report: cloned, ReceivedAt: receivedAt}
 		},
 		func(cloned fleet.HealthReport, receivedAt time.Time) {
+			if s.changes != nil {
+				s.changes.MarkDevice(ChangeDeviceChanged, name)
+			}
 			if s.alarms != nil {
 				s.alarms.OnHealthReport(name, ManagedHealthSnapshot{Report: cloned, ReceivedAt: receivedAt})
 			}

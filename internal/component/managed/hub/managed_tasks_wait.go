@@ -58,12 +58,14 @@ func (s *ManagedTaskStore) placeWaitingPushTargetLocked(
 			t.NoticeSentAt = time.Time{}
 			t.ConnectedWaitSince = time.Time{}
 			t.ConnectionsWithoutAnswer = 0
+			wasEnded := targetTask.State.IsEnded()
 			t.WaitingSince = now
 			t.WriteAt = now
 			t.UpdatedAt = now
 			t.EndedAt = time.Time{}
 			targetTask.UpdatedAt = now
 			targetTask.recomputeStateAndCounts()
+			s.notifyTaskUpdateLocked(targetTask, []string{ev.Device}, wasEnded, now)
 			*touched = appendUnique(*touched, targetTask.ID)
 			return targetTask
 		}
@@ -128,6 +130,7 @@ func (s *ManagedTaskStore) closeOtherWaitingOrOpenTargetsLocked(
 		if !closeIt {
 			continue
 		}
+		wasEnded := task.State.IsEnded()
 		t.State = TaskTargetReplaced
 		t.Reason = reasonReplacedByNewer
 		t.ReplacedByTask = keepTaskID
@@ -138,6 +141,7 @@ func (s *ManagedTaskStore) closeOtherWaitingOrOpenTargetsLocked(
 		if !task.State.IsActive() && !task.isWaitingClass() {
 			task.EndedAt = now
 		}
+		s.notifyTaskUpdateLocked(task, []string{device}, wasEnded, now)
 		*touched = appendUnique(*touched, task.ID)
 	}
 }
