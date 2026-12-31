@@ -505,7 +505,7 @@ problem site: the RADIUS CoA listener emits that event only after the shaper's
 `request l2tp shaper rate` transaction committed, and `prepareRate` refuses a
 subscriber the shaper does not know, so a miss is a session that ended since. It
 logs at `Debug`.
-<!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- shaperHealthDeclaration, checkShaperHealth, reportNotApplied, reportNotRestored -->
+<!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- shaperHealthDeclaration, checkShaperHealth, reportNotApplied, reportNotRestoredTarget -->
 <!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, onSessionRateChange, onSessionDown, applyOwnedRates, programQoS -->
 <!-- source: internal/component/l2tp/plugins/shaper/rate_transaction.go -- prepareRate, applyRate -->
 <!-- source: internal/component/l2tp/plugins/authradius/coa.go -- applySubscriberCoA -->

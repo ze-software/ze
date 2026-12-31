@@ -395,7 +395,7 @@ follows:
 A poll whose write timed out or stopped part-way is fatal, because the engine cannot read
 what follows a part of a message, and the sender then closes the connection. A poll that
 was never sent leaves the connection as it was
-([one caller's expiry](api/ipc_protocol.md#rpc-response-either-direction)).
+([one caller's expiry](./api/ipc_protocol.md#rpc-response-either-direction)).
 <!-- source: pkg/plugin/rpc/write_cancel.go -- NotSentError, finishWrite -->
 
 An answered poll clears the warning. It clears the cached distances only when the

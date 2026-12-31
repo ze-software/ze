@@ -541,7 +541,7 @@ Responsibilities:
   the command the backend names, if any
   (`docs/architecture/doctor-and-health-checks.md`).
 
-<!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- shaperHealthDeclaration, reportNotApplied, reportNotRestored -->
+<!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- shaperHealthDeclaration, reportNotApplied, reportNotRestoredTarget -->
 <!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- applyOwnedRates, applyOwnedRate, heldQoS -->
 <!-- source: internal/component/l2tp/plugins/shaper/register.go -- runPlugin -->
 <!-- source: internal/component/traffic/backend.go -- RegisterBackendObserver -->

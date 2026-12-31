@@ -1939,7 +1939,7 @@ that program clears the warning. It is also cleared when traffic control loads a
 backend, because the restore is tried again then. When that fails too, traffic
 control reports the interface as `doctor-traffic-left-behind`. `ze show doctor`
 reports both shaper warnings through the `l2tp-shaper-apply` check.
-<!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- reportNotApplied, reportNotRestored, checkShaperHealth -->
+<!-- source: internal/component/l2tp/plugins/shaper/doctor.go -- reportNotApplied, reportNotRestoredTarget, checkShaperHealth -->
 <!-- source: internal/component/l2tp/plugins/shaper/shaper.go -- onSessionUp, onSessionRateChange, onSessionDown, applyOwnedRates, programQoS -->
 
 Configured under `policy shaper` and referenced by the transport:

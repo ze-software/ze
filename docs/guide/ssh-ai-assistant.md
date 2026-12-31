@@ -535,7 +535,7 @@ control characters, pipe operators, and disallowed verbs (`commit`, `rollback`,
 | Laptop `ai.conf` size | - | At most `1 MiB` (`1048576` bytes) and `8192` tokens |
 | Upstream relay response header timeout | `60s` | Streaming SSE bodies bounded by turn context |
 | Upstream relay redirects | - | At most `10` same-origin redirects |
-<!-- source: internal/component/ai/seam.go -- DefaultMaxSteps, MinMaxSteps, MaxMaxSteps, DefaultToolOutputMaxBytes, MinToolOutputMaxBytes, MaxToolOutputMaxBytes, DefaultTurnDeadline, MinTurnDeadline, MaxTurnDeadline, DefaultChatMaxMessages, MinChatMaxMessages, MaxChatMaxMessages, DefaultChatMaxBytes, MinChatMaxBytes, MaxChatMaxBytes, MaxModelBytes -->
+<!-- source: internal/component/ai/seam.go -- DefaultMaxSteps, MinMaxSteps, MaxMaxSteps, DefaultToolOutputMaxBytes, MinToolOutputMaxBytes, MaxToolOutputMaxBytes, DefaultTurnDeadline, MinTurnDeadline, MaxTurnDeadline, MaxChatMaxMessages, MaxChatMaxBytes, MaxModelBytes -->
 <!-- source: internal/component/cli/register_view_ai.go -- DefaultAIChatMaxMessages, MinAIChatMaxMessages, MaxAIChatMaxMessages, DefaultAIChatMaxBytes, MinAIChatMaxBytes, MaxAIChatMaxBytes -->
 <!-- source: internal/component/cli/sshclient/ai_relay.go -- MaxAIConcurrentChannels, aiMaxRedirects, aiResponseHeaderTimeout -->
 <!-- source: internal/component/cli/client/ai_config.go -- aiConfigMaxBytes, aiTokenMaxCount -->

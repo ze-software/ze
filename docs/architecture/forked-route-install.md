@@ -116,7 +116,7 @@ error report, closes its connection, and ends with status 1. The log holds the c
 of its own, so a late first copy could undo a later change of a route. A request whose
 write timed out ends the plugin in the same way, and the log says so. That write closed
 the connection
-([one caller's expiry](api/ipc_protocol.md#rpc-response-either-direction)), so the error
+([one caller's expiry](./api/ipc_protocol.md#rpc-response-either-direction)), so the error
 report cannot arrive.
 
 A request that was never sent, because other messages held the connection for its 60
