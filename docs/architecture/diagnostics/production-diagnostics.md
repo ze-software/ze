@@ -9,6 +9,14 @@ is part of the binary.
 <!-- source: internal/core/health/registry.go -- component health aggregation -->
 <!-- source: internal/core/slogutil/ring.go -- structured log ring -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| Proactive dataplane drift sweep interval is configured by YANG leaf `system { diagnostics { drift-interval <0..86400>; } }` (default `300` seconds, `0` disables background sweeps) with automatic `ze.system.diagnostics.drift-interval` env and `--system-diagnostics-drift-interval` CLI overrides (`CLI > env > config > default`). | An env-only drift sweep interval with no YANG leaf, or placing `drift-interval` under `environment { ... }`. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
+| `fib-kernel` `AF_MPLS` and `fib-vpp` (IP + MPLS) drift checks compare `missing`, `extra`, and `mismatch` (storing compact intended MPLS/VPP forwarding specs and comparing normalized VPP paths) rather than presence-only. | Presence-only MPLS or `fib-vpp` drift checks that ignore wrong out-labels or mismatched next-hops. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
+| Dataplane drift checks use one subsystem name per dataplane owner (`fib-kernel`, `fib-vpp`, `ipsec`), reporting IP and MPLS findings under the owning FIB subsystem rather than splitting separate `-mpls` subsystems. | Registering separate `fib-kernel-mpls` or `fib-vpp-mpls` drift subsystems. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
+
 ## CLI first, MCP for free
 
 Every diagnostic is a YANG RPC registered as a CLI command. The MCP tool list
