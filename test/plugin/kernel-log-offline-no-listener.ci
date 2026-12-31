@@ -1,0 +1,26 @@
+# Test: with no daemon listening, `show system kernel log` refuses with "no ze
+#       listens at <address>" and the fix `ze start`.
+# QUESTION: does an operator who asks for the kernel log with no daemon read
+#   why the log was not answered, and never the answer of the parent command
+#   `show system kernel`, which this process can serve itself?
+# VALIDATES: the offline fallback of show system kernel log
+#   (internal/plugins/host/kernel_log_offline.go) is the one the CLI reaches.
+# PREVENTS: the fallback of show system kernel, a shorter prefix of the line,
+#   answering a request for the log with the kernel audit.
+# Why not a unit test: TestShowSystemKernelLogOfflineHasItsOwnFallback proves
+#   the registry and the refusal; only the real binary proves `ze cli -c`
+#   resolves the child command and reaches that fallback.
+#
+# The client holds credentials (the environment's) and no daemon listens on
+# the port the runner handed out, so the first request fails at the connect.
+
+option=timeout:value=30s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+cmd=foreground:seq=1:exec=ze cli -c "show system kernel log":exit=1
+expect=stderr:contains=show system kernel log needs the daemon, and no ze listens at 127.0.0.1
+expect=stderr:contains=fix: ze start
+reject=stderr:contains=note: this ze process answered
+reject=stdout:contains=installation-mode

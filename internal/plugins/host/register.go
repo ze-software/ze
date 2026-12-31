@@ -27,4 +27,8 @@ func init() {
 	// the daemon did not answer, returning the same structured kernel audit
 	// tree and pipe views online and offline (kernel_audit.go).
 	command.MustRegisterOfflineDataFallback("show system kernel", runShowSystemKernelOffline)
+	// show system kernel log is not a kernel audit branch: the daemon reads the
+	// log, so its fallback says the daemon is needed and why the daemon did not
+	// answer (kernel_log_offline.go).
+	command.MustRegisterOfflineDataFallback(cmdOfflineShowKernelLog, runShowKernelLogOffline)
 }

@@ -8753,7 +8753,7 @@
       "category": "Operations",
       "intent": "Show the kernel log",
       "ze": [
-        "show system kernel-log"
+        "show system kernel log"
       ],
       "vendors": {
         "junos-mx": [],

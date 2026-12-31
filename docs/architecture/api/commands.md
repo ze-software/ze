@@ -464,7 +464,8 @@ One that holds the answer in this process (`show host`, `show system kernel`, `s
 with code 0. `command.ServeOfflineDataWithOptions` then writes a note on stderr with the local source,
 the daemon error, and the fix. A local answer is therefore never read as the daemon's. One whose answer only the daemon holds (`show host trend`,
 registered because the `show host` fallback would otherwise take it as an inventory
-section) refuses with exit 1 (`command.LocalRefusal`), and its refusal names `Why`
+section, and `show system kernel log`, registered because the `show system kernel`
+fallback would otherwise take the line) refuses with exit 1 (`command.LocalRefusal`), and its refusal names `Why`
 and ends on `Fix`.
 
 `cmdutil.RunCommand` sends a path that has a
@@ -488,6 +489,7 @@ the fallback, which has no answer status to carry it, exits 1.
 <!-- source: internal/component/cli/sshclient/reach.go -- UnreachedWithoutCredentials, FixAskAsAccount, Unreached.Explain -->
 <!-- source: internal/plugins/host/trend_offline.go -- trendOfflineRefusal, the refusing kind -->
 <!-- source: internal/plugins/host/kernel_audit.go -- runShowSystemKernelOffline -->
+<!-- source: internal/plugins/host/kernel_log_offline.go -- runShowKernelLogOffline -->
 <!-- test: internal/component/cli/client/daemon_unanswered_test.go TestOfflineCauseNoListenerIsAStart, TestOfflineCauseCredentialsUnavailableFollowsTheListener, TestOfflineCauseFailedConnectionToAListenerIsNotAStart, TestFailedAskRefusedLoginRunsNoFallback, TestOfflineFallbackNeverStandsInForARemoteDaemon -->
 <!-- test: internal/component/command/offline_fallback_test.go TestOfflineFallbackReceivesTheCause, TestOfflineFallbackAnswerIsMarkedAsThisProcess, TestOfflineFallbackRefusalGetsNoNote -->
 <!-- source: internal/component/cli/sshclient/answer.go -- dialDaemon, which answers LoginRefused after an accepted host key -->

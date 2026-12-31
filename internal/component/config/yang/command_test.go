@@ -1345,7 +1345,7 @@ func TestArgDefsPopulated(t *testing.T) {
 		"show system goroutines":       0, // mode moved to | limit mode
 		"show system file-descriptors": 0, // mode moved to | limit mode
 		"show system sockets":          3, // protocol, state, port
-		"show system kernel-log":       0, // level and count moved to | limit level and | first
+		"show system kernel log":       0, // level and count moved to | limit level and | first
 		"show system profile":          2, // type, duration
 		"show audit":                   0, // action, actor, surface, since, until moved to | limit; count to | first
 		"show ping":                    5, // destination, count, size, timeout, do-not-fragment
@@ -1386,7 +1386,7 @@ func TestArgDefsPopulated(t *testing.T) {
 		method string
 	}{
 		{"show dns cache record", "ze-resolve:show-dns-cache-record"},
-		{"show system kernel-log", "ze-host:show-system-kernel-log"},
+		{"show system kernel log", "ze-host:show-system-kernel-log"},
 		{"show route", "ze-iface:show-route"},
 		{"show neighbor", "ze-iface:show-neighbor"},
 		{"show system goroutines", "ze-cmd:show-system-goroutines"},

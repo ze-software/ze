@@ -314,45 +314,45 @@ func plugin16SystemKernelLog(ctx context.Context, p *sdk.Plugin) error {
 	if !plugin16WaitEOR(ctx, p, "show bgp peer | limit name peer1", 60) {
 		return fmt.Errorf("peer1 never sent its initial-sync End-of-RIB")
 	}
-	// One word after `show system kernel-log` is the value of its default
+	// One word after `show system kernel log` is the value of its default
 	// selector (level), never two, so `count 5` holds two words the command
 	// does not take and gets the ordinary leftover-word refusal
 	// (command.leftoverRefusal), whose fix is the selector's pipe form.
-	extra := plugin16Dispatch(ctx, p, "show system kernel-log count 5")
+	extra := plugin16Dispatch(ctx, p, "show system kernel log count 5")
 	if extra.err == nil {
-		return fmt.Errorf("kernel-log: the words 'count 5', which the command does not take, were accepted: status=%s %s", extra.status, extra.text())
+		return fmt.Errorf("kernel log: the words 'count 5', which the command does not take, were accepted: status=%s %s", extra.status, extra.text())
 	}
 	for _, part := range []string{
-		`"show system kernel-log count 5" holds the words count 5, which show system kernel-log does not take`,
-		"\nfix: show system kernel-log | limit level err",
+		`"show system kernel log count 5" holds the words count 5, which show system kernel log does not take`,
+		"\nfix: show system kernel log | limit level err",
 	} {
 		if !strings.Contains(extra.err.Error(), part) {
-			return fmt.Errorf("kernel-log: the refusal of 'count 5' does not hold %q: %w", part, extra.err)
+			return fmt.Errorf("kernel log: the refusal of 'count 5' does not hold %q: %w", part, extra.err)
 		}
 	}
-	r := plugin16Dispatch(ctx, p, "show system kernel-log | first 5")
+	r := plugin16Dispatch(ctx, p, "show system kernel log | first 5")
 	if strings.Contains(r.text(), "not available on this platform") {
-		fmt.Fprintln(os.Stderr, "OK: kernel-log not available on this platform (expected on non-Linux)")
+		fmt.Fprintln(os.Stderr, "OK: kernel log not available on this platform (expected on non-Linux)")
 		return nil
 	}
 	if strings.Contains(r.text(), "kernel log unavailable") {
-		fmt.Fprintf(os.Stderr, "OK: kernel-log refused by host policy: %s\n", r.text())
+		fmt.Fprintln(os.Stderr, "OK: kernel log refused by host policy:", r.text())
 		return nil
 	}
 	if r.err != nil || r.status != statusDone {
-		return fmt.Errorf("kernel-log: status=%s data=%s", r.status, r.text())
+		return fmt.Errorf("kernel log: status=%s data=%s", r.status, r.text())
 	}
 	data, ok := r.data.(map[string]any)
 	if !ok {
-		return fmt.Errorf("kernel-log: expected object, got %T", r.data)
+		return fmt.Errorf("kernel log: expected object, got %T", r.data)
 	}
 	if _, ok := data["entries"]; !ok {
-		return fmt.Errorf("kernel-log: missing entries in %v", data)
+		return fmt.Errorf("kernel log: missing entries in %v", data)
 	}
 	if _, ok := data["count"]; !ok {
-		return fmt.Errorf("kernel-log: missing count in %v", data)
+		return fmt.Errorf("kernel log: missing count in %v", data)
 	}
-	fmt.Fprintf(os.Stderr, "OK: kernel-log returned count=%v\n", data["count"])
+	fmt.Fprintln(os.Stderr, "OK: kernel log returned count", data["count"])
 	return nil
 }
 

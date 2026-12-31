@@ -298,7 +298,7 @@ func storeFinding(refused error, code, severity string) (rpc.DoctorCheckDiagnost
 const (
 	exampleDeleteAllImages = "ze delete container image all"
 	exampleFetchImage      = "ze create container image reference REFERENCE"
-	exampleShowKernelLog   = "ze show system kernel-log"
+	exampleShowKernelLog   = "ze show system kernel log"
 )
 
 // storeDiagnosticCodes is the explanation of each code of the image store.
@@ -308,7 +308,7 @@ var storeDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeStoreUnwritable,
 		Title:       "The container image store cannot be written",
-		Description: "The store folder under the data directory is absent, cannot be written, or is open to group or others. Ze keeps every image, writable layer and volume there, so no image can be fetched and no container can start on a new image. A store open to others would let a local user reach a set-user file of an image. On a distribution, give the folder to root with mode 0700. On the appliance, the persistent partition did not mount read-write: read the kernel log with ze show system kernel-log.",
+		Description: "The store folder under the data directory is absent, cannot be written, or is open to group or others. Ze keeps every image, writable layer and volume there, so no image can be fetched and no container can start on a new image. A store open to others would let a local user reach a set-user file of an image. On a distribution, give the folder to root with mode 0700. On the appliance, the persistent partition did not mount read-write: read the kernel log with ze show system kernel log.",
 		Examples:    []string{exampleShowDoctor, exampleShowContainerStore, "ze show diagnostic " + codeStoreUnwritable},
 		HostVerdict: true,
 	},

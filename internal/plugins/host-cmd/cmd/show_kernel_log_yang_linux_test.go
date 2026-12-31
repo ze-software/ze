@@ -1,6 +1,6 @@
 // Design: show_kernel_log_linux.go -- kmsgLevelNames is indexed by the kernel's priority number
 //
-// Goal: prove show/system/kernel-log no longer declares retired YANG path
+// Goal: prove show/system/kernel/log no longer declares retired YANG path
 // leaves (level, count), that its pipe registration declares `| limit` with
 // key `level` typed by the kernel-log-level kind (and `| first`), and that
 // every kmsgLevelNames entry round-trips through kernelLogLevelIndex to its
@@ -24,8 +24,8 @@ import (
 )
 
 const (
-	kernelLogLevelLeaf = "show/system/kernel-log/level"
-	kernelLogCountLeaf = "show/system/kernel-log/count"
+	kernelLogLevelLeaf = "show/system/kernel/log/level"
+	kernelLogCountLeaf = "show/system/kernel/log/count"
 )
 
 // TestKernelLogLevelsMatchTheModel holds kmsgLevelNames, the pipe registration,

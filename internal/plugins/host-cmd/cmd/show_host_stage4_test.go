@@ -1,7 +1,7 @@
 // Design: docs/architecture/cli/output-and-pipes.md -- Stage 4 Phase 2 Host command contract tests
 // Related: show_host.go -- lazy structured `show host` handler
 // Related: show_trend.go -- `show host trend` metadata
-// Related: show_kernel_log.go -- `show system kernel-log` metadata and pipes
+// Related: show_kernel_log.go -- `show system kernel log` metadata and pipes
 
 package cmd
 
@@ -396,7 +396,7 @@ func TestShowHostLoneViewWordRunsAsTheView(t *testing.T) {
 }
 
 // VALIDATES: spec-cli-command-rationalization-families AC-2, AC-6, AC-8 --
-// `show host`, `show host trend`, and `show system kernel-log` satisfy Gate 1
+// `show host`, `show host trend`, and `show system kernel log` satisfy Gate 1
 // metadata, Gate 3 pipe naming and alias checks, child-boundary isolation, and
 // Gate 4 payload contracts.
 // PREVENTS: metadata drift, pipe leakage from `show host` onto `show host trend`,
@@ -452,14 +452,14 @@ func TestHostFamilyDisplayGatesAndMetadata(t *testing.T) {
 	})
 	assert.Empty(t, aliasFindings, "Gate 3 CheckPipeAliasFields findings: %+v", aliasFindings)
 
-	// Gate 4 payload contract on representative `show host trend` and `show system kernel-log` payloads.
+	// Gate 4 payload contract on representative `show host trend` and `show system kernel log` payloads.
 	trendPayload := []byte(`{"rules":[{"name":"kernel-memory","state":"active","level":536870912,"limit":1073741824,"unit":"bytes","growth":1048576,"exhaustion-seconds":3600,"observed-seconds":21600,"growth-window-seconds":3600,"warning":"growing","failure-source":"procfs","failure-cause":"none"}]}`)
 	commandtest.AssertCommandPayloadContract(t, cmdShowHostTrend, trendPayload)
 
 	klogPayload := []byte(`{"entries":[{"level":"warning","level-num":4,"sequence":1,"timestamp-us":1000,"message":"eth0 link up"}],"count":1}`)
 	commandtest.AssertCommandPayloadContract(t, cmdShowKernelLog, klogPayload)
 
-	// Verify `show system kernel-log` refuses positional words it does not
+	// Verify `show system kernel log` refuses positional words it does not
 	// take: two words are left over, so the fix is the `| limit` usage of the
 	// default key, which never copies a refused word (leftoverRefusal).
 	d, ctx := newShowHostTestDispatcher(t)
@@ -467,8 +467,8 @@ func TestHostFamilyDisplayGatesAndMetadata(t *testing.T) {
 		line    string
 		wantFix string
 	}{
-		{"show system kernel-log count 5", kernelLogLeftoverFix},
-		{"show system kernel-log level warning", kernelLogLeftoverFix},
+		{"show system kernel log count 5", kernelLogLeftoverFix},
+		{"show system kernel log level warning", kernelLogLeftoverFix},
 	} {
 		resp, err := d.Dispatch(ctx, tc.line)
 		require.Error(t, err)

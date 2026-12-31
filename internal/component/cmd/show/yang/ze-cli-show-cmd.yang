@@ -168,7 +168,7 @@ list is not filtered.";
                 }
             }
 
-            // NOTE: `show system kernel-log` is owned by the host-cmd plugin.
+            // NOTE: `show system kernel log` is owned by the host-cmd plugin.
             // See internal/plugins/host-cmd/yang/ze-host-cmd.yang.
 
             container goroutines {

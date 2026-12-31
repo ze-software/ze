@@ -3374,21 +3374,23 @@ remote-addr, remote-port, state, tx-queue, rx-queue. Linux only.
 
 <!-- source: internal/component/cmd/show/sockets_linux.go -- handleShowSystemSockets -->
 
-### show system kernel-log
+### show system kernel log
 
 ```
-ze show system kernel-log                                   # Last 50 entries
-ze show system kernel-log '|' first 20                      # Last 20 entries
-ze show system kernel-log '|' limit level err               # Errors and above
-ze show system kernel-log '|' limit level err '|' first 10  # Combined
+ze show system kernel log                                   # Last 50 entries
+ze show system kernel log '|' first 20                      # Last 20 entries
+ze show system kernel log '|' limit level err               # Errors and above
+ze show system kernel log '|' limit level err '|' first 10  # Combined
 ```
 
 Reads /dev/kmsg. Returns entries with level, sequence, timestamp-us, message.
 Levels: emerg, alert, crit, err, warning, notice, info, debug, or their
 numbers 0 to 7. `| first` takes a count from 1 to 10000; any other count is
-refused. Linux only.
+refused. Linux only. The daemon reads the log, so with no daemon answer the
+command refuses, naming the cause and its fix.
 
 <!-- source: internal/plugins/host-cmd/cmd/show_kernel_log_linux.go -- handleShowSystemKernelLog, parseKernelLogPipeOps, parseFirstArg -->
+<!-- source: internal/plugins/host/kernel_log_offline.go -- runShowKernelLogOffline -->
 
 ### show system goroutines
 

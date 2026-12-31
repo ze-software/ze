@@ -3,7 +3,7 @@
 // kernel-log-level kind would refuse as an internal fault,
 // drainKmsg terminates on BOTH of its exits, and isEAGAIN unwraps wrapped
 // syscall.EAGAIN errors.
-// PREVENTS: a mis-parsed kernel-log level filter (silently widening/narrowing the
+// PREVENTS: a mis-parsed kernel log level filter (silently widening/narrowing the
 // output), an out-of-range count reaching the reader, or a missed EAGAIN causing a
 // non-blocking read to be treated as fatal.
 
@@ -33,7 +33,7 @@ func assertKernelFirstRefusal(t *testing.T, typed, refusal string) {
 	if !strings.Contains(refusal, "from 1 to 10000") {
 		t.Errorf("refusal for %q does not state the accepted range: %q", typed, refusal)
 	}
-	if !strings.Contains(refusal, "show system kernel-log | first 50") {
+	if !strings.Contains(refusal, "show system kernel log | first 50") {
 		t.Errorf("refusal for %q does not carry the fix: %q", typed, refusal)
 	}
 }
@@ -151,10 +151,10 @@ func TestParseKernelLogArgsBounds(t *testing.T) {
 		ops         []command.PipeOperation
 		wantProblem string
 	}{
-		{"limit with no words", []command.PipeOperation{limitOp()}, "| limit on show system kernel-log needs one key and one value"},
-		{"limit with one word", []command.PipeOperation{limitOp("level")}, "| limit on show system kernel-log needs one key and one value"},
-		{"limit with three words", []command.PipeOperation{limitOp("level", "err", "warning")}, "| limit on show system kernel-log needs one key and one value"},
-		{"limit with an unknown key", []command.PipeOperation{firstOp("5"), limitOp("facility", "kern")}, `unknown | limit key "facility" for show system kernel-log`},
+		{"limit with no words", []command.PipeOperation{limitOp()}, "| limit on show system kernel log needs one key and one value"},
+		{"limit with one word", []command.PipeOperation{limitOp("level")}, "| limit on show system kernel log needs one key and one value"},
+		{"limit with three words", []command.PipeOperation{limitOp("level", "err", "warning")}, "| limit on show system kernel log needs one key and one value"},
+		{"limit with an unknown key", []command.PipeOperation{firstOp("5"), limitOp("facility", "kern")}, `unknown | limit key "facility" for show system kernel log`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, refusal, _ := parseKernelLogPipeOps(tc.ops)
@@ -164,7 +164,7 @@ func TestParseKernelLogArgsBounds(t *testing.T) {
 			if !strings.Contains(refusal.Error(), tc.wantProblem) {
 				t.Errorf("refusal %q does not name the problem %q", refusal.Error(), tc.wantProblem)
 			}
-			if !strings.Contains(refusal.Error(), "show system kernel-log | limit level err") {
+			if !strings.Contains(refusal.Error(), "show system kernel log | limit level err") {
 				t.Errorf("refusal %q does not carry the fix", refusal.Error())
 			}
 		})
@@ -226,7 +226,7 @@ func TestDrainKmsgTerminates(t *testing.T) {
 					t.Errorf("entries[1].level = %v, want %q", got, "err")
 				}
 			case <-time.After(5 * time.Second):
-				t.Fatal("drainKmsg did not return: the drained-descriptor exit is unreachable again, which hangs `show system kernel-log`")
+				t.Fatal("drainKmsg did not return: the drained-descriptor exit is unreachable again, which hangs `show system kernel log`")
 			}
 		})
 	}

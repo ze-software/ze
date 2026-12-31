@@ -952,7 +952,7 @@ func censusTable() []censusRow {
 			refuses:   []string{"bogus"},
 		},
 		{
-			command: "show system kernel-log", key: "level", kind: "kernel-log-level",
+			command: "show system kernel log", key: "level", kind: "kernel-log-level",
 			handler: "plugins/host-cmd/cmd show_kernel_log_linux.go",
 			accepts: []string{
 				"emerg", "alert", "crit", "err", "warning", "notice", "info", "debug",

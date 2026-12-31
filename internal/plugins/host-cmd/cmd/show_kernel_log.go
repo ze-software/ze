@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	cmdShowKernelLog = "show system kernel-log"
+	cmdShowKernelLog = "show system kernel log"
 
 	kernelLogPipeLimit   = "limit"
 	kernelLogPipeFirst   = "first"
@@ -68,7 +68,7 @@ func registerKernelLogMetadata() {
 			Argument:    command.ArgCount,
 		},
 	)
-	// `show system kernel-log err` runs as `show system kernel-log | limit level err`.
+	// `show system kernel log err` runs as `show system kernel log | limit level err`.
 	command.RegisterDefaultSelector([]string{cmdShowKernelLog}, command.SelectByKey(kernelLogLimitKeyLvl))
 }
 
@@ -93,7 +93,7 @@ func kernelLogLevelIndex(level string) (int, bool) {
 	return n, true
 }
 
-// checkKernelLogLevel accepts what the kernel-log level filter accepted before
+// checkKernelLogLevel accepts what the kernel log level filter accepted before
 // the kind (an exact level name, or its priority number 0..7), answered as the
 // level name, so `| limit level 3` and `| limit level err` are one line.
 func checkKernelLogLevel(value string) (string, command.ValueVerdict, string) {

@@ -41,7 +41,7 @@ angle brackets with your own. If you need help, [prepare a report](#get-help).
 | [Ze won't start](operations.md#daemon-wont-start) | Check terminal output or run `systemctl status ze.service` on a systemd host |
 | [Web UI unreachable](#16-web-ui-unreachable) | `show system sockets tcp state listen` |
 | [Path or routing issue](#18-latency-and-reachability) | `show traceroute <destination>` or `monitor traceroute <destination>` |
-| [BGP session flapping](#2-bgp-session-flapping) | `show system kernel-log \| limit level warning \| first 50` |
+| [BGP session flapping](#2-bgp-session-flapping) | `show system kernel log \| limit level warning \| first 50` |
 | [High CPU](#5-high-cpu-usage) | `show system profile cpu duration 10s \| summary` |
 | [Lock or channel contention](#heap-allocation-mutex-and-block-profiles) | `show system profile mutex \| summary` or `show system profile block \| summary` |
 | [Memory leak](#6-memory-leak-high-memory) | `show system profile heap \| summary` |
@@ -165,7 +165,7 @@ If the link stays up, inspect the peer's last error and [BFD session](bfd.md#tro
 **Check kernel log for link events:**
 
 ```
-show system kernel-log | limit level warning | first 50
+show system kernel log | limit level warning | first 50
 ```
 
 **Stream live link/route events to correlate with flaps:**
@@ -572,7 +572,7 @@ is no record, keep the host logs. If Ze fails to start again, check the
 Ze prompt. For an out-of-memory incident, [check memory growth](#6-memory-leak-high-memory).
 
 ```
-show system kernel-log | limit level err
+show system kernel log | limit level err
 show system memory
 show warnings
 show errors
@@ -586,7 +586,7 @@ show crashes
 
 ```
 show interface
-show system kernel-log | limit level warning
+show system kernel log | limit level warning
 monitor system netlink link
 ```
 
@@ -1025,7 +1025,7 @@ show system diagnostics
 show errors | first 20
 show warnings
 show system goroutines | limit mode summary
-show system kernel-log | limit level err | first 20
+show system kernel log | limit level err | first 20
 ```
 
 In the `plugins` section, identify the unhealthy plugin. Compare the first
@@ -1567,4 +1567,4 @@ Platform information is also included in `ze doctor` checks (for example, gokraz
 
 ## Platform Notes
 
-Commands that read `/proc` (`sockets`, `kernel`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `diagnostics`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
+Commands that read `/proc` (`sockets`, `kernel`, `kernel log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `diagnostics`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.

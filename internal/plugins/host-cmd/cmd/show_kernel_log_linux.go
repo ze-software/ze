@@ -36,7 +36,7 @@ func registerShowKernelLog() {
 	)
 }
 
-// handleShowSystemKernelLog answers `show system kernel-log`. A word typed
+// handleShowSystemKernelLog answers `show system kernel log`. A word typed
 // after the command is its `| limit level` value, judged and rewritten by the dispatcher (show_kernel_log.go), so the handler
 // reads only pipes.
 func handleShowSystemKernelLog(_ *plugindispatch.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
@@ -174,7 +174,7 @@ func kernelLogLimitRefusal(problem string) *opererr.Error {
 // becomes readable again only when the kernel logs a NEW message, so the EAGAIN
 // exit below was unreachable: once the ring buffer was drained this function
 // blocked, the ze-host:show-system-kernel-log RPC never returned, and `show system
-// kernel-log` hung the daemon until its caller timed out.
+// kernel log` hung the daemon until its caller timed out.
 //
 // That went unseen because the open itself fails EPERM on any host with
 // kernel.dmesg_restrict=1 and no CAP_SYSLOG, which is every unprivileged host:
@@ -193,7 +193,7 @@ func readKmsg(count, maxLevel int) ([]map[string]any, error) {
 }
 
 // kmsgDeniedPrefix opens every response produced when the kernel refuses the
-// read. Exported-in-spirit as a stable needle: the `show system kernel-log`
+// read. Exported-in-spirit as a stable needle: the `show system kernel log`
 // functional test asserts on it to tell "this host will not serve the ring
 // buffer" apart from "ze is broken", which a bare errno cannot express.
 const kmsgDeniedPrefix = "kernel log unavailable"

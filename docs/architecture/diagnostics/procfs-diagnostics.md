@@ -12,10 +12,24 @@ the show commands that replace those six tools.
 <!-- source: internal/core/procfs/process_linux.go -- ReadProcessInspect -->
 <!-- source: internal/core/procfs/process_other.go -- non-Linux ReadProcessInspect stub -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| The kernel log is `show system kernel log`, a child of `show system kernel`, which still answers by itself. Asked "Rename `show system kernel-log` to `show system kernel log`?", Thomas answered (voice-transcribed): "Renaming the command, yes." | The hyphenated spelling, as a command or an alias | plan/records/ruling-show-system-kernel-log.md | 2026-12-31 |
+
+<!-- source: internal/plugins/host-cmd/yang/ze-host-cmd.yang -- container kernel, container log -->
+<!-- source: internal/component/cmd/show/yang/ze-cli-show-cmd.yang -- container system, which host-cmd augments -->
+<!-- source: internal/plugins/host-cmd/cmd/doc.go -- the commands of the package -->
+<!-- source: internal/plugins/host-cmd/cmd/show_kernel_log.go -- cmdShowKernelLog -->
+<!-- source: internal/plugins/host/register.go -- the offline fallback of show system kernel log -->
+<!-- source: internal/plugins/coldplug/coldplug.go -- the fix that names the command for a module that did not load -->
+<!-- source: internal/plugins/container/doctor_store.go -- the fix that names the command for a store Ze cannot mount -->
+
 ## The decisions
 
 **`internal/core/procfs/` is a shared package, not inline `/proc` reading per
-handler.** Sockets, fd, memory-map and kernel-log all need `/proc`, and the hex
+handler.** Sockets, fd, memory-map and the kernel log all need `/proc`, and the hex
 parsing is testable on its own. Every new `/proc` reading handler uses
 `procfs.ReadFileLines()` rather than `os.ReadFile`.
 
@@ -28,6 +42,14 @@ lines for a build tag and flags the pair without one.
 <!-- source: internal/component/cmd/show/fd_linux.go -- FD inspection from /proc/self/fd -->
 <!-- source: internal/component/cmd/show/memory_map_linux.go -- memory from /proc/self/status -->
 <!-- source: internal/plugins/host-cmd/cmd/show_kernel_log_linux.go -- kernel log from /dev/kmsg -->
+
+**`show system kernel log` is a child of `show system kernel`, and both answer.**
+The parent answers the kernel audit, the child the messages of `/dev/kmsg`. The
+parent registers a child boundary, so its pipe views do not reach the child. With
+no daemon answer the parent is served in the caller's process, and the child
+refuses, because its fallback only says why the daemon did not answer.
+<!-- source: internal/plugins/host-cmd/cmd/show_system_kernel.go -- registerShowSystemKernel -->
+<!-- source: internal/plugins/host/kernel_log_offline.go -- runShowKernelLogOffline -->
 
 **DNS lookup asks the resolve component's resolver when one is running, and
 Ze's shared `network` lookup seam otherwise, refusing when no DNS client is
