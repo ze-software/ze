@@ -34,16 +34,7 @@ func handleRate(ctx *plugindispatch.CommandContext, validated command.ValidatedA
 		)
 		return plugin.OperatorErrorResponse(fault), nil
 	}
-	peer := ""
-	if ctx != nil {
-		peer = ctx.PeerSelector()
-	}
-	if peer == "" {
-		if source, hasSource := validated.Keyed(leafPPPoESource); hasSource {
-			peer = source
-		}
-	}
-	result, err := svc.ExecuteRateTransaction([]string{leafPPPoETransaction, transaction}, peer)
+	result, err := svc.ExecuteRateTransaction([]string{leafPPPoETransaction, transaction}, resolvedRatePeer(ctx, validated))
 	if err != nil {
 		refusal := opererr.Wrap(
 			err,
@@ -54,4 +45,18 @@ func handleRate(ctx *plugindispatch.CommandContext, validated command.ValidatedA
 		return plugin.OperatorErrorResponse(refusal), nil
 	}
 	return jsonResponse("pppoe rate", result)
+}
+
+func resolvedRatePeer(ctx *plugindispatch.CommandContext, validated command.ValidatedArgs) string {
+	if ctx != nil {
+		if peer := ctx.PeerSelector(); peer != "" {
+			if peer != "*" {
+				return peer
+			}
+		}
+	}
+	if source, hasSource := validated.Keyed(leafPPPoESource); hasSource {
+		return source
+	}
+	return ""
 }

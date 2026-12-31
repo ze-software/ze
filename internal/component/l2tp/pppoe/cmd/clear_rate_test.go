@@ -16,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/pppoe"
 	_ "github.com/ze-software/ze/internal/component/l2tp/pppoe/cmd/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 )
 
 func TestPPPoEClearAndRateCommandTree(t *testing.T) {
@@ -77,6 +78,14 @@ func TestPPPoEClearAndRateHandlersValidateInputs(t *testing.T) {
 	rateMissingTx := commandtest.Args()
 	rateWithSource, err := command.ValidateModelArgs(cmdRequestPPPoERate, []string{"source", "127.0.0.1", "transaction", "{bad-json"}, nil)
 	require.NoError(t, err)
+	rateWithSourceWildcard, err := command.ValidateModelArgs(cmdRequestPPPoERate, []string{"source", "198.19.40.5", "transaction", "{bad-json"}, nil)
+	require.NoError(t, err)
+	rateNoSource, err := command.ValidateModelArgs(cmdRequestPPPoERate, []string{"transaction", `{"operation":"prepare"}`}, nil)
+	require.NoError(t, err)
+
+	require.Equal(t, "192.0.2.9", resolvedRatePeer(&plugindispatch.CommandContext{Peer: "192.0.2.9"}, rateWithSourceWildcard))
+	require.Equal(t, "198.19.40.5", resolvedRatePeer(&plugindispatch.CommandContext{}, rateWithSourceWildcard))
+	require.Equal(t, "", resolvedRatePeer(&plugindispatch.CommandContext{}, rateNoSource))
 
 	for _, tc := range []struct {
 		name string
@@ -124,6 +133,20 @@ func TestPPPoEClearAndRateHandlersValidateInputs(t *testing.T) {
 				return handleRate(nil, rateWithSource)
 			},
 			want: "invalid character",
+		},
+		{
+			name: "rate wildcard PeerSelector uses source leaf",
+			call: func() (*plugin.Response, error) {
+				return handleRate(&plugindispatch.CommandContext{}, rateWithSourceWildcard)
+			},
+			want: "invalid character",
+		},
+		{
+			name: "rate wildcard PeerSelector without source has no peer",
+			call: func() (*plugin.Response, error) {
+				return handleRate(&plugindispatch.CommandContext{}, rateNoSource)
+			},
+			want: "no authenticated source peer",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
