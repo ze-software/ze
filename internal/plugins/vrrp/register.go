@@ -293,7 +293,15 @@ func runVRRPEngine(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 
-	if err := p.Run(ctx, &sdk.Registration{
+	if err := p.Run(ctx, sdkRegistration()); err != nil {
+		log.Error("vrrp: plugin failed", "error", err)
+		return 1
+	}
+	return 0
+}
+
+func sdkRegistration() *sdk.Registration {
+	return &sdk.Registration{
 		WantsConfig:  []string{configRoot},
 		VerifyBudget: 1,
 		ApplyBudget:  1,
@@ -301,11 +309,7 @@ func runVRRPEngine(conn net.Conn) int {
 		Pipes:        pipeDecls(),
 		Sends:        vrrpSends(),
 		DoctorChecks: []rpc.DoctorCheckDecl{checksumMismatchCheckDecl(), filterWaitingCheckDecl()},
-	}); err != nil {
-		log.Error("vrrp: plugin failed", "error", err)
-		return 1
 	}
-	return 0
 }
 
 // registerVRRPDiagnosticCodes publishes this plugin's doctor codes so

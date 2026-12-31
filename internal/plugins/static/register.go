@@ -648,7 +648,17 @@ func runStaticPluginWithStores(ctx context.Context, conn net.Conn, resolveLocRIB
 		)
 	})
 
-	err := p.Run(ctx, &sdk.Registration{
+	err := p.Run(ctx, sdkRegistration())
+	if err != nil {
+		logger().Error("static plugin failed", "error", err)
+		return 1
+	}
+
+	return 0
+}
+
+func sdkRegistration() *sdk.Registration {
+	return &sdk.Registration{
 		// The "interface" root is requested so verify can classify an
 		// interface next-hop against the candidate interface section
 		// (candidateDeclaredNames): a name iface declares dynamic waits for
@@ -671,13 +681,7 @@ func runStaticPluginWithStores(ctx context.Context, conn net.Conn, resolveLocRIB
 		}},
 		Commands: commandDecls(),
 		Sends:    staticSends(),
-	})
-	if err != nil {
-		logger().Error("static plugin failed", "error", err)
-		return 1
 	}
-
-	return 0
 }
 
 // applyWorkSeconds is what an apply takes when the data plane answers.

@@ -542,7 +542,17 @@ func runLDPEngine(conn net.Conn) int {
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	err := p.Run(ctx, &sdk.Registration{
+	err := p.Run(ctx, sdkRegistration())
+	if err != nil {
+		log.Error("ldp engine failed", "error", err)
+		return 1
+	}
+
+	return 0
+}
+
+func sdkRegistration() *sdk.Registration {
+	return &sdk.Registration{
 		WantsConfig:  []string{configRoot},
 		VerifyBudget: 1,
 		ApplyBudget:  1,
@@ -550,13 +560,7 @@ func runLDPEngine(conn net.Conn) int {
 		Sends:        ldpSends(),
 		Receives:     ldpReceives(),
 		DoctorChecks: []rpc.DoctorCheckDecl{labelEntriesCheckDecl},
-	})
-	if err != nil {
-		log.Error("ldp engine failed", "error", err)
-		return 1
 	}
-
-	return 0
 }
 
 // connectedPrefixes collects the advertisable connected prefixes across the

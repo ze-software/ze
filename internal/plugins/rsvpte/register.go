@@ -989,7 +989,17 @@ func runRSVPTEEngine(conn net.Conn) int {
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	err := p.Run(ctx, &sdk.Registration{
+	err := p.Run(ctx, sdkRegistration())
+	if err != nil {
+		log.Error("rsvp-te engine failed", "error", err)
+		return 1
+	}
+
+	return 0
+}
+
+func sdkRegistration() *sdk.Registration {
+	return &sdk.Registration{
 		WantsConfig:        []string{Namespace},
 		RoutingDistanceKey: Namespace,
 		VerifyBudget:       1,
@@ -997,13 +1007,7 @@ func runRSVPTEEngine(conn net.Conn) int {
 		Commands:           commandDecls(),
 		Sends:              rsvpteSends(),
 		DoctorChecks:       []rpc.DoctorCheckDecl{labelEntriesCheckDecl, routerIDRestartCheckDecl, droppedMessagesCheckDecl},
-	})
-	if err != nil {
-		log.Error("rsvp-te engine failed", "error", err)
-		return 1
 	}
-
-	return 0
 }
 
 const defaultTransportRetryInterval = 500 * time.Millisecond

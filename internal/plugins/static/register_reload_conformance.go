@@ -190,14 +190,10 @@ func (h *conformanceHarness) runPlugin() {
 	p.OnExecuteInstanceCommand(func(instance sdk.CommandInstance, _, command string, _ []string, _ string, pipes []sdk.PipeOperation) (string, any, error) {
 		return h.rm.answerShowRIB(instance, pipes)
 	})
-	_ = p.Run(h.ctx, &sdk.Registration{ //nolint:errcheck // loop exits on transport shutdown
-		WantsConfig:        []string{pluginName, instanceRoot, iface.ConfigRoot, ni.ConfigRoot},
-		RoutingDistanceKey: pluginName,
-		VerifyBudget:       1,
-		ApplyBudget:        2,
-		Commands:           commandDecls(),
-		Sends:              staticSends(),
-	})
+	reg := sdkRegistration()
+	reg.ApplyBudget = 2
+	reg.ConfigOperations = nil
+	_ = p.Run(h.ctx, reg) //nolint:errcheck // loop exits on transport shutdown
 }
 
 func (h *conformanceHarness) serveEngine() {

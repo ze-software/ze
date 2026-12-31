@@ -299,14 +299,9 @@ func (h *conformanceHarness) runPlugin() {
 		}
 	})
 
-	_ = p.Run(h.ctx, &sdk.Registration{ //nolint:errcheck // loop exits on transport shutdown
-		WantsConfig:        []string{Namespace},
-		RoutingDistanceKey: Namespace,
-		VerifyBudget:       1,
-		ApplyBudget:        1,
-		Commands:           commandDecls(),
-		Sends:              rsvpteSends(),
-	})
+	reg := sdkRegistration()
+	reg.DoctorChecks = nil
+	_ = p.Run(h.ctx, reg) //nolint:errcheck // loop exits on transport shutdown
 }
 
 func (h *conformanceHarness) serveEngine() {

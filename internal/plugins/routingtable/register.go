@@ -243,18 +243,22 @@ func runRoutingTablePlugin(conn net.Conn) int {
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	err := p.Run(ctx, &sdk.Registration{
-		WantsConfig:  []string{rt.ConfigRoot, ni.ConfigRoot},
-		VerifyBudget: 1,
-		ApplyBudget:  2,
-		Commands:     commandDecls(),
-		Pipes:        pipeDecls(),
-		DoctorChecks: []rpc.DoctorCheckDecl{routingRuleDeleteCheckDecl()},
-	})
+	err := p.Run(ctx, sdkRegistration())
 	if err != nil {
 		logger().Error("routing-table plugin failed", "error", err)
 		return 1
 	}
 
 	return 0
+}
+
+func sdkRegistration() *sdk.Registration {
+	return &sdk.Registration{
+		WantsConfig:  []string{rt.ConfigRoot, ni.ConfigRoot},
+		VerifyBudget: 1,
+		ApplyBudget:  2,
+		Commands:     commandDecls(),
+		Pipes:        pipeDecls(),
+		DoctorChecks: []rpc.DoctorCheckDecl{routingRuleDeleteCheckDecl()},
+	}
 }

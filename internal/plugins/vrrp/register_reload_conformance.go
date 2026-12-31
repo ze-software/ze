@@ -352,14 +352,9 @@ func (h *conformanceHarness) runPlugin() {
 		return handleCommand(h.host, command, pipe)
 	})
 
-	_ = p.Run(h.ctx, &sdk.Registration{ //nolint:errcheck // loop exits on transport shutdown
-		WantsConfig:  []string{configRoot},
-		VerifyBudget: 1,
-		ApplyBudget:  1,
-		Commands:     commandDecls(),
-		Pipes:        pipeDecls(),
-		Sends:        vrrpSends(),
-	})
+	reg := sdkRegistration()
+	reg.DoctorChecks = nil
+	_ = p.Run(h.ctx, reg) //nolint:errcheck // loop exits on transport shutdown
 }
 
 func (h *conformanceHarness) serveEngine() {

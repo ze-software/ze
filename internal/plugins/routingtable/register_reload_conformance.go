@@ -164,13 +164,9 @@ func (h *conformanceHarness) runPlugin() {
 	p.OnExecuteCommand(func(_, cmdName string, _ []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
 		return handleCommand(h.state, cmdName, pipe)
 	})
-	_ = p.Run(h.ctx, &sdk.Registration{ //nolint:errcheck // loop exits on transport shutdown
-		WantsConfig:  []string{rt.ConfigRoot, ni.ConfigRoot},
-		VerifyBudget: 1,
-		ApplyBudget:  2,
-		Commands:     commandDecls(),
-		Pipes:        pipeDecls(),
-	})
+	reg := sdkRegistration()
+	reg.DoctorChecks = nil
+	_ = p.Run(h.ctx, reg) //nolint:errcheck // loop exits on transport shutdown
 }
 
 func (h *conformanceHarness) serveEngine() {
