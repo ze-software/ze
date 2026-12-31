@@ -56,7 +56,9 @@ func refuseOpenListeners(tree *config.Tree) error {
 			}
 		}
 	}
-	if gnmi, ok := config.ExtractGNMIConfig(tree); ok {
+	// The environment of this Ze can name the certificate, the secret and the
+	// addresses, and the start and a commit both read it.
+	if gnmi, ok := config.ResolveGNMIConfig(tree); ok {
 		if refusals := gnmi.Refusals(); len(refusals) > 0 {
 			return refusals[0]
 		}
@@ -65,12 +67,21 @@ func refuseOpenListeners(tree *config.Tree) error {
 }
 
 // firstError answers the first finding that is an error as the operator error it
-// states, and nil when each one is a warning or a notice.
+// states, and nil when each one is a warning or a notice. A finding can state no
+// reason or no fix, which opererr.New takes for a defect, so each has a general one.
 func firstError(findings []diagnostic.Diagnostic) error {
 	for _, finding := range findings {
-		if finding.Severity == diagnostic.SeverityError {
-			return opererr.New(finding.Message, finding.Help, finding.Fix)
+		if finding.Severity != diagnostic.SeverityError {
+			continue
 		}
+		why, fix := finding.Help, finding.Fix
+		if why == "" {
+			why = "Ze does not open a listener with this setting, and refuses a commit of it"
+		}
+		if fix == "" {
+			fix = "correct the setting this message names"
+		}
+		return opererr.New(finding.Message, why, fix)
 	}
 	return nil
 }

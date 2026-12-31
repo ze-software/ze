@@ -972,6 +972,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if err := kernelcap.RefuseForStart(loadResult.Tree, loadRecord); err != nil {
 		fmt.Fprintln(os.Stderr, "error: kernel capability: "+err.Error())
 		logStartupFailure("kernel capability", err)
+		if pushed != nil {
+			// This kernel ran the stored configuration, so Ze goes back to it.
+			pendingRescue = captureRescue(RescueReasonLoadConfig, err)
+		}
 		return 1
 	}
 

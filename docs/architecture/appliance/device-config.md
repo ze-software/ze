@@ -84,8 +84,8 @@ file leaves out an invalid service block, and leaves down a BGP peer with no rem
 one of two services on one port, or a listener that takes a password off loopback
 without TLS: the router must stay reachable. A pushed file with such a fault is refused
 whole: the stored configuration is there to run, and each later commit would be refused
-for the fault. A refusal that depends on the host, such as a container on a Ze that is
-not root, is a refusal like the others.
+for the fault. A refusal that depends on the host is a refusal like the others: a
+container on a Ze that is not root, or a feature that this kernel lacks.
 
 A REST, gRPC or MCP listener whose text names no credential is left to the start, which
 keeps it down and reports it, because the users and secrets of the daemon are not known

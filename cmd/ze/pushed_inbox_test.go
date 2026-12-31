@@ -308,6 +308,9 @@ func TestPushedConfigRefusedKeepsTheFile(t *testing.T) {
 		{name: "looking glass with a login and no TLS off loopback", reason: "looking",
 			text: "set environment looking-glass enabled true\nset environment looking-glass auth-mode user\n" +
 				"set environment looking-glass server main ip 0.0.0.0\nset environment looking-glass server main port 18096\nset environment looking-glass server main tls false\n"},
+		{name: "MCP with a certificate and no key", reason: "tls",
+			text: "set environment mcp enabled true\nset environment mcp auth-mode secret\nset environment mcp secret s3cret-value\n" +
+				"set environment mcp tls cert /perm/ze/mcp.pem\nset environment mcp server main ip 127.0.0.1\nset environment mcp server main port 18094\n"},
 		{name: "a fault only a plugin sees", text: "set policy address-group uk country GB\n", reason: "country needs the files of"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -337,6 +340,20 @@ func TestPushedConfigRefusedKeepsTheFile(t *testing.T) {
 func TestPushedConfigMissingCredentialGetsItsTry(t *testing.T) {
 	f := newInboxFixture(t, true)
 	f.push("set environment mcp enabled true\nset environment mcp server main ip 127.0.0.1\nset environment mcp server main port 18095\n")
+	_, try, stderr := f.take()
+	require.NotNil(t, try, stderr)
+}
+
+// VALIDATES: a setting that the environment of this Ze supplies counts, as it does at
+// the start and in a commit: gNMI off loopback takes its certificate from there.
+// PREVENTS: the refusal of a file that a commit accepts.
+func TestPushedConfigReadsTheEnvironmentOfZe(t *testing.T) {
+	f := newInboxFixture(t, true)
+	for key, value := range map[string]string{"ze.gnmi.tls.cert": "/perm/ze/gnmi.pem", "ze.gnmi.tls.key": "/perm/ze/gnmi.key"} {
+		require.NoError(t, env.Set(key, value))
+		t.Cleanup(func() { require.NoError(t, env.Set(key, "")) })
+	}
+	f.push("set environment gnmi enabled true\nset environment gnmi server main ip 0.0.0.0\nset environment gnmi server main port 18097\n")
 	_, try, stderr := f.take()
 	require.NotNil(t, try, stderr)
 }
