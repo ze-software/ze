@@ -551,6 +551,7 @@ package tests (`./le test unit pkg path <dir>/`), the changed-code lint
 |------------|------|-----------------|
 | `process-global-read-across-the-plugin-boundary` | 2026-11-10 | ddos-detect `loadBus` refuses Config when forked: `ConfigureEventBus` runs only in-process |
 | `announced-state-never-replayed` | 2026-12-30 | `collectBestPaths`: a replayed best path has no labels, SRv6 SID or route type |
+| `bound-too-small-for-its-own-burst` | 2026-12-31 | `replayBestPaths`: one event holds a whole address family, and a forked plugin gets at most 16 MiB |
 
 ## Review Gate
 
