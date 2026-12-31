@@ -17,19 +17,16 @@ import (
 
 func checkFirewall(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
 	tree, ok := ctx.Tree.(*config.Tree)
-	if !ok || tree == nil {
-		return nil
-	}
-	as := tree.GetContainerPath(configRoot)
-	if as == nil {
-		return nil
-	}
-	// Only armed mode enforces; shadow logs and installs nothing.
-	mode, ok := as.Get(fieldMode)
+	// refuse-by-default: guards init -- a doctor run that holds no parsed configuration has no shape section to judge
 	if !ok {
 		return nil
 	}
-	if mode != ModeArmed {
+	if tree == nil {
+		return nil
+	}
+	as := tree.GetContainerPath(configRoot)
+	// Only armed mode enforces; shadow logs and installs nothing.
+	if !leafIs(as, fieldMode, ModeArmed) {
 		return nil
 	}
 	if tree.GetContainer("firewall") != nil {
