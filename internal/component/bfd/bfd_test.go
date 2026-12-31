@@ -173,13 +173,17 @@ func (f *fakeLoopTransport) injectControl(t *testing.T, from, local netip.Addr, 
 	f.rx <- in
 }
 
-// vppMockIfaceBackend is a minimal iface.Backend for testing defaultIsVPPBacked.
+// vppMockIfaceBackend is a minimal iface.Backend for testing defaultIsVPPBacked
+// and BFD VPP Linux control device resolution.
 type vppMockIfaceBackend struct {
 	ifcomp.Backend
 	links map[string]*ifcomp.InterfaceInfo
+	lcp   map[int]ifcomp.LinuxControlDevice
 }
 
-func (b *vppMockIfaceBackend) Close() error { return nil }
+var testVPPMock = &vppMockIfaceBackend{}
+
+func (*vppMockIfaceBackend) Close() error { return nil }
 
 func (b *vppMockIfaceBackend) GetLink(name string) (*ifcomp.InterfaceInfo, error) {
 	info, ok := b.links[name]
@@ -196,6 +200,25 @@ func (b *vppMockIfaceBackend) ListInterfaces() ([]ifcomp.InterfaceInfo, error) {
 		out = append(out, *info)
 	}
 	return out, nil
+}
+
+func (b *vppMockIfaceBackend) LinuxControlDevice(index int) (ifcomp.LinuxControlDevice, error) {
+	if dev, ok := b.lcp[index]; ok {
+		return dev, nil
+	}
+	return ifcomp.LinuxControlDevice{}, ifcomp.ErrInterfaceNotFound
+}
+
+func loadVPPMockBackend(t *testing.T, links map[string]*ifcomp.InterfaceInfo, lcp map[int]ifcomp.LinuxControlDevice) {
+	t.Helper()
+	testVPPMock.links = links
+	testVPPMock.lcp = lcp
+	if !slices.Contains(ifcomp.RegisteredBackends(), vppBackendName) {
+		require.NoError(t, ifcomp.RegisterBackend(vppBackendName, func() (ifcomp.Backend, error) {
+			return testVPPMock, nil
+		}))
+	}
+	require.NoError(t, ifcomp.LoadBackend(vppBackendName))
 }
 
 func setupVPPTestRuntime(t *testing.T) (*runtimeState, *fakeLoopTransport, *testEventBus, *pluginService) {
@@ -395,11 +418,13 @@ func TestBFDForwardingPlaneResetOnFormTwoRestart(t *testing.T) {
 		assert.False(t, defaultIsVPPBacked(keyWithIface), "non-vpp backend must not match as VPP-backed")
 		assert.False(t, defaultIsVPPBacked(keyWithoutIface), "non-vpp backend must not match as VPP-backed")
 
+		testVPPMock.links = map[string]*ifcomp.InterfaceInfo{
+			"vpp0": {Name: "vpp0", OsName: "vpp0", Index: 7, State: ifcomp.LinkStateUp},
+		}
+		testVPPMock.lcp = nil
 		if !slices.Contains(ifcomp.RegisteredBackends(), vppBackendName) {
 			require.NoError(t, ifcomp.RegisterBackend(vppBackendName, func() (ifcomp.Backend, error) {
-				return &vppMockIfaceBackend{links: map[string]*ifcomp.InterfaceInfo{
-					"vpp0": {Name: "vpp0", OsName: "vpp0", Index: 7, State: ifcomp.LinkStateUp},
-				}}, nil
+				return testVPPMock, nil
 			}))
 		}
 		require.NoError(t, ifcomp.LoadBackend(vppBackendName))
@@ -408,6 +433,46 @@ func TestBFDForwardingPlaneResetOnFormTwoRestart(t *testing.T) {
 		assert.True(t, defaultIsVPPBacked(api.Key{Peer: netip.MustParseAddr("192.0.2.12"), Interface: "pending-vpp0", Mode: api.SingleHop}),
 			"unresolved interface during VPP reconnect must still reset")
 	})
+}
+
+// VALIDATES: VPP LCP integration (AC-36 / AC-39) -- canonicalRequest on the VPP
+// backend resolves a logical interface to its Linux LCP TAP device name via
+// iface.ResolveLinuxControl rather than VPP's OsName (e.g. host-eth1), and
+// refuses interfaces lacking an LCP pair.
+func TestBFDCanonicalRequestResolvesVPPLinuxControl(t *testing.T) {
+	prevBackend := ifcomp.ActiveBackendName()
+	t.Cleanup(func() {
+		_ = ifcomp.CloseBackend()
+		if prevBackend != "" {
+			_ = ifcomp.LoadBackend(prevBackend)
+		}
+	})
+	loadVPPMockBackend(t,
+		map[string]*ifcomp.InterfaceInfo{
+			"port0": {Name: "port0", OsName: "host-eth1", Index: 2, State: ifcomp.LinkStateUp},
+			"port1": {Name: "port1", OsName: "host-eth2", Index: 3, State: ifcomp.LinkStateUp},
+		},
+		map[int]ifcomp.LinuxControlDevice{
+			2: {Name: "port0", Index: 42},
+		},
+	)
+
+	req, err := canonicalRequest(api.SessionRequest{
+		Peer:      netip.MustParseAddr("10.100.1.3"),
+		Local:     netip.MustParseAddr("10.100.1.10"),
+		Interface: "port0",
+		Mode:      api.SingleHop,
+	}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "port0", req.Interface, "must resolve to Linux LCP TAP name, not VPP OsName host-eth1")
+
+	_, err = canonicalRequest(api.SessionRequest{
+		Peer:      netip.MustParseAddr("10.100.2.3"),
+		Local:     netip.MustParseAddr("10.100.2.10"),
+		Interface: "port1",
+		Mode:      api.SingleHop,
+	}, nil)
+	require.Error(t, err, "VPP interface without an LCP pair must be refused instead of falling back to VPP OsName")
 }
 
 // VALIDATES: spec-vpp-failure-lifecycle Phase 6a (AC-39) -- vpp/adopted (form-1

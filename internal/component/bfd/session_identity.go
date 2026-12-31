@@ -11,18 +11,32 @@ import (
 	ifcomp "github.com/ze-software/ze/internal/component/iface"
 )
 
+func resolveBFDControlDevice(name string) (string, error) {
+	if ifcomp.ActiveBackendName() == vppBackendName {
+		dev, err := ifcomp.ResolveLinuxControl(name)
+		if err != nil {
+			return "", err
+		}
+		return dev.Name, nil
+	}
+	return ifcomp.ResolveDevice(name)
+}
+
 // canonicalRequest binds a client's logical interface before deriving the
 // session identity. The engine compares it with kernel-sourced ingress names,
 // and the transports use it for both socket binding and per-packet egress.
-// ResolveDevice preserves raw names without selectors and refuses an unresolved
-// selector; that failure must precede any release of existing pinned sessions.
+// On the VPP backend, ResolveLinuxControl maps logical names to their Linux
+// LCP TAP device name; otherwise ResolveDevice preserves raw names without
+// selectors and refuses an unresolved selector.
 func canonicalRequest(req api.SessionRequest, links []api.Link) (api.SessionRequest, error) {
-	if req.Mode == api.SingleHop && req.Interface != "" {
-		device, err := ifcomp.ResolveDevice(req.Interface)
-		if err != nil {
-			return req, fmt.Errorf("bfd: resolve session interface %q: %w", req.Interface, err)
+	if req.Mode == api.SingleHop {
+		if req.Interface != "" {
+			device, err := resolveBFDControlDevice(req.Interface)
+			if err != nil {
+				return req, fmt.Errorf("bfd: resolve session interface %q: %w", req.Interface, err)
+			}
+			req.Interface = device
 		}
-		req.Interface = device
 	}
 	return req.Canonical(api.Topology{Links: links}), nil
 }
@@ -41,6 +55,7 @@ func connectedLinks() []api.Link {
 		return nil
 	}
 	infos, err := ifcomp.ListInterfaces()
+	// refuse-by-default: guards api.SessionRequest.Canonical -- an interface list failure leaves Canonical a no-op so session keys retain the identity written
 	if err != nil {
 		logger().Debug("bfd session identity: interface list failed, keys stay as written", "err", err)
 		return nil
