@@ -13,8 +13,10 @@
 
 option=needs-linux:caps=sys-admin
 option=exclusive:group=container
+# The second start reads the image record the first one stored.
+option=storage:value=disk
 option=timeout:value=120s
-option=env:var=ze.data.dir:value=/run/ze-container-noreg-start-$PORT
+option=env:var=ze.data.dir:value=/run/ze-container-test-noreg-start-$PORT
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT
@@ -78,14 +80,14 @@ container {
 }
 EOF_NOREG
 
-cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-noreg-start-$PORT:exit=0
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-noreg-start-$PORT:exit=0
 cmd=background:seq=2:exec=le test fixture container/registry $PORT2 peer-log:reg-peers.log:name=registry:timeout=115s:ready=REGISTRY: listening on
 
 # Run 1: fetch probe into the store while docker.io is configured.
 cmd=background:seq=3:exec=ze start seed.conf:name=seed:ready=Ze running.
 cmd=foreground:seq=4:exec=ze cli -c "create container image reference probe":timeout=45s:exit=0
 cmd=stop:seq=5:name=seed:signal=term
-cmd=foreground:seq=6:exec=sh -c "rm -f reg-peers.log":exit=0
+cmd=foreground:seq=6:exec=truncate -s 0 reg-peers.log:exit=0
 
 # Run 2: restart with NO container registry entry.
 cmd=background:seq=7:exec=ze start no-registry.conf:name=daemon:ready=Ze running.
@@ -101,6 +103,6 @@ cmd=foreground:seq=10:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="code": "doctor-container-image-absent"
 expect=stdout:contains="fix": "set container registry docker.io source-address auto"
 
-cmd=foreground:seq=11:exec=sh -c "test ! -s reg-peers.log":exit=0
+cmd=foreground:seq=11:exec=test ! -s reg-peers.log:exit=0
 
 cmd=stop:seq=12:name=daemon:signal=term

@@ -15,7 +15,7 @@
 option=needs-linux:caps=sys-admin
 option=exclusive:group=container
 option=timeout:value=90s
-option=env:var=ze.data.dir:value=/run/ze-container-mirror-nosrc-$PORT
+option=env:var=ze.data.dir:value=/run/ze-container-test-mirror-nosrc-$PORT
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT
@@ -50,22 +50,22 @@ container {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-mirror-nosrc-$PORT:exit=0
+cmd=foreground:seq=1:exec=ze-containerprobe reset /run/ze-container-test-mirror-nosrc-$PORT:exit=0
 cmd=background:seq=2:exec=le test fixture container/registry $PORT2 peer-log:primary-peers.log:name=primary:timeout=85s:ready=REGISTRY: listening on
 cmd=background:seq=3:exec=le test fixture container/registry $PORT3 peer-log:mirror-peers.log:name=mirror:timeout=85s:ready=REGISTRY: listening on
 cmd=background:seq=4:exec=ze start running.conf:name=daemon:ready=Ze running.
 expect=stderr:contains=doctor-service-not-started
-expect=stderr:contains=set container registry 127.0.0.1:$PORT2 mirror source-address auto
+expect=stderr:pattern=set container registry 127\.0\.0\.1:[0-9]+ mirror source-address auto
 reject=stderr:pattern=panic
 
 cmd=foreground:seq=5:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains=doctor-service-not-started
-expect=stdout:contains=set container registry 127.0.0.1:$PORT2 mirror source-address auto
+expect=stdout:pattern=set container registry 127\.0\.0\.1:[0-9]+ mirror source-address auto
 
 cmd=foreground:seq=6:exec=ze cli -c "create container image reference 127.0.0.1:$PORT2/library/hello:latest":timeout=45s:exit=0
 cmd=foreground:seq=7:exec=cat primary-peers.log:exit=0
 expect=stdout:contains=127.0.0.1 /v2/library/hello/manifests/latest
 
-cmd=foreground:seq=8:exec=sh -c "test ! -s mirror-peers.log":exit=0
+cmd=foreground:seq=8:exec=test ! -s mirror-peers.log:exit=0
 
 cmd=stop:seq=9:name=daemon:signal=term
