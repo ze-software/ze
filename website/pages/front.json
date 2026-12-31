@@ -2,7 +2,8 @@
   "source": "The blocks are those of homeTemplate in internal/le/site/homebody.go, and the map of front.html. The first name of a slide decides which section it stands in; a piece of another section moves there.",
   "chapters": [
     {"id": "ze", "title": "Ze", "slides": [
-      {"name": "Ze", "shows": [".home-opening"]}
+      {"name": "Ze", "shows": [".home-opening"]},
+      {"name": "Film", "shows": ["#film"]}
     ]},
     {"id": "activity", "title": "Activity", "slides": [
       {"name": "One year of work", "shows": [".project-heading"]}

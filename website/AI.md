@@ -255,6 +255,16 @@ long page, and the mirror holds all of it.
 Each page has a producer of its name, and the home page belongs to the `home`
 producer: `./le --name session site build producer ready` renders one page.
 
+The home page's second slide, `#film`, plays the "Meet Ze" film, which stays on
+YouTube. The page shows its picture, `website/assets/meet-ze.webp`, as a link to
+the film, and asks YouTube for nothing until the reader presses play. The script
+then puts YouTube's player in place of the picture, and takes it away when the
+reader leaves the slide, which stops the sound. Without the script the link opens
+YouTube, and the Markdown mirror carries the link. To show another film, change
+the address and the `data-film` id in `homeTemplate`, the picture, and the
+player's title in `website/pages/front.js`.
+<!-- source: internal/le/site/homebody.go -- homeTemplate -->
+
 A new page, or a new design of a published one, is reviewed at its own address
 first. Give it a row with `Review: true`, render it with
 `./le --name session site build producer preview` and open `tmp/preview/` on

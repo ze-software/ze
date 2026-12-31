@@ -191,8 +191,20 @@ const homeTemplate = `        <div class="site-home">
                 <div class="opening-actions">
                     <a class="opening-explore" href="#browser-lab">Try Ze in your browser <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14m-6-6 6 6 6-6"/></svg></a>
                     <a class="opening-explore" href="#nightly">Get the nightly build <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v11m-4-4 4 4 4-4M3 14v3h14v-3"/></svg></a>
+                    <a class="opening-explore" href="#film">Watch the film <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5v13l10-6.5z"/></svg></a>
                 </div>
             </header>
+
+            <section id="film" aria-labelledby="film-title">
+                <div>
+                    <h2 id="film-title">Meet Ze in less than five minutes.</h2>
+                    <p>Zeledon, Ze’s mascot, shows you what Ze does, from your home to the edge of your network.</p>
+                    <small>The film is on YouTube. This page loads nothing from there until you press play.</small>
+                </div>
+                <div class="film-frame">
+                    <a class="film-play" href="https://www.youtube.com/watch?v=fHR7_jaz3ew" target="_blank" rel="noopener" data-film="fHR7_jaz3ew" aria-label="Play the film: Meet Ze, an open source network OS"><img src="assets/meet-ze.webp" alt="Meet Ze: an operating system for routers, built by an operator, for operators" width="1280" height="720" decoding="async" /><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="38"/><path d="M32 24v32l26-16z"/></svg></a>
+                </div>
+            </section>
 
             <section id="features-summary" class="home-section-panel-map protocol-box" aria-labelledby="core-title">
                 <div class="protocol-tour" role="region" aria-roledescription="carousel" aria-label="What Ze can do">
