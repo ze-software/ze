@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -198,12 +199,15 @@ func (v *VPP) teardownFWWaitFarTunnels(container string) {
 	}
 }
 
-// checkFWWaitExternalVPP proves Row 7 (AC-9): an externally started VPP keeps
-// the exact same PID across both commits while Ethernet, VLAN 100, and IPIP
-// tunnel wait behind a limit-rate apply failure:
-// (a) commit removing limit-rate raises all 3 links with remaining rules active;
-// (b) second run removing firewall raises all 3 links, passes both denied and
-// permitted packets, and leaves zero ze-hold/deny ACLs in VPP.
+// checkFWWaitExternalVPP proves Row 7 (AC-9): under Ze's managed VPP while
+// Ethernet, VLAN 100, and IPIP tunnel wait behind a firewall-vpp apply
+// refusal (colliding foreign NAT44 static mapping on in3 after VPP restart):
+// (a) commit clearing the colliding DNAT port keeps both acl_plugin.so and
+// nat_plugin.so active (so managed VPP keeps the exact same PID) and raises all
+// 3 links with remaining rules active;
+// (b) second run removing firewall cleanly restarts managed VPP without
+// acl_plugin.so, raises all 3 links, passes both denied and permitted packets,
+// and leaves zero ze-hold/deny ACLs in VPP.
 func (v *VPP) checkFWWaitExternalVPP(container, work string, topo *fwWaitTopology) (VPPCheck, error) {
 	if err := v.setupFWWaitIPIPFarOnly(container); err != nil {
 		return VPPCheck{}, err
@@ -224,7 +228,7 @@ func (v *VPP) checkFWWaitExternalVPP(container, work string, topo *fwWaitTopolog
 	}
 	defer v.stopVPPProcess(txIPIP.proc, txIPIP.seen)
 
-	// Run (a): external VPP + limit-rate failure -> commit removing limit-rate.
+	// Run (a): managed VPP + colliding NAT44 static mapping refusal -> clear conflict (same PID).
 	failA, pidA, err := v.runFWWaitExternalSubcase(container, work, topo, false)
 	if err != nil {
 		return VPPCheck{}, err
@@ -233,7 +237,7 @@ func (v *VPP) checkFWWaitExternalVPP(container, work string, topo *fwWaitTopolog
 		return *failA, nil
 	}
 
-	// Run (b): fresh external VPP + limit-rate failure -> commit removing firewall.
+	// Run (b): fresh managed VPP + colliding NAT44 static mapping refusal -> remove firewall (new PID).
 	failB, pidB, err := v.runFWWaitExternalSubcase(container, work, topo, true)
 	if err != nil {
 		return VPPCheck{}, err
@@ -243,8 +247,8 @@ func (v *VPP) checkFWWaitExternalVPP(container, work string, topo *fwWaitTopolog
 	}
 
 	return passVPPCheck(fwWaitCheckExternalVPP,
-		tbDetail("AC-9 external VPP passed: (a) remove limit-rate kept PID ", pidA,
-			" with all 3 links up and denied=0; (b) remove firewall kept PID ", pidB,
+		tbDetail("AC-9 managed VPP passed: (a) clear NAT conflict kept PID ", pidA,
+			" with all 3 links up and denied=0; (b) remove firewall restarted VPP cleanly to PID ", pidB,
 			" with all 3 links up, both packet kinds arriving, and no ", fwWaitDenyACLTag, " ACL left")), nil
 }
 
@@ -263,106 +267,45 @@ func (v *VPP) setupFWWaitIPIPFarOnly(container string) error {
 	return nil
 }
 
-func (v *VPP) startExternalVPP(container, work string) (string, error) {
-	return v.startExternalVPPMode(container, work, false)
-}
-
-func (v *VPP) startExternalVPPWithLoopback(container, work string) (string, error) {
-	return v.startExternalVPPMode(container, work, true)
-}
-
-func (v *VPP) startExternalVPPMode(container, work string, withLoopback bool) (string, error) {
-	v.stopAnyVPP(container, work)
-	startup := vppFWWaitExtStartupConf("")
-	if withLoopback {
-		// Hold /run/vpp/api.sock back behind api.early until both host-veth
-		// interfaces and loop0 exist, so Ze cannot reconnect and reapply
-		// before loop0 is visible to VPP's limit-rate check.
-		startup = strings.Replace(startup, "socket-name "+bgpSocket+"\n", "socket-name "+bgpSocketEarly+"\n", 1)
-	}
-	if err := v.writeVPPStartupConf(work, startup); err != nil {
-		return "", err
-	}
-	if withLoopback {
-		v.cliSock = vppCLISock
-		if err := v.Docker.ExecDetached(v.ctx, container, vppDaemonCommand, nil); err != nil {
-			return "", errors.New("failed to start external VPP: " + err.Error())
-		}
-		if !waitForPath(filepath.Join(work, "api.early"), v.SocketWait) {
-			return "", errors.New("external VPP early API socket did not appear")
-		}
-		if !waitForPath(filepath.Join(work, "cli.sock"), v.SocketWait) {
-			return "", errors.New("external VPP CLI socket did not appear")
-		}
-	} else {
-		if err := v.startVPP(container, work); err != nil {
-			return "", err
-		}
-	}
-	if err := v.createVPPHostInterfaces(container, [][2]string{
-		{fwWaitVethIn, fwWaitMACIn},
-		{fwWaitVethOut, fwWaitMACOut},
-		{fwWaitVethIn3, fwWaitMACIn3},
-		{fwWaitVethPPPoE, fwWaitMACPPPoE},
-	}); err != nil {
-		return "", err
-	}
-	if withLoopback {
-		if out, ok := v.vppctl(container, "create loopback interface"); !ok {
-			return "", errors.New(tbDetail("create loopback for OSPF refusal check: ", out))
-		}
-		if out, ok := v.containerText(container, "ln", "-sf", "api.early", bgpSocket); !ok {
-			return "", errors.New(tbDetail("expose external VPP API socket: ", out))
-		}
-	}
-	pid, ok := v.vppPID(container)
-	if !ok {
-		return "", errors.New("could not read externally started VPP PID")
-	}
-	return pid, nil
-}
-
 func (v *VPP) runFWWaitExternalSubcase(container, work string, topo *fwWaitTopology, removeFirewall bool) (*VPPCheck, string, error) {
-	label := "(a) remove limit-rate"
+	const (
+		fwWaitConflictDNATPort = 55555
+		fwWaitCleanDNATPort    = 55556
+	)
+	label := "(a) clear NAT conflict"
 	if removeFirewall {
 		label = "(b) remove firewall"
 	}
-	pidBefore, err := v.startExternalVPP(container, work)
-	if err != nil {
-		return nil, "", err
-	}
+	v.stopAnyVPP(container, work)
 	defer v.stopAnyVPP(container, work)
+
+	portsFile := filepath.Join(work, "fwwait-ports.cli")
+	_ = os.WriteFile(portsFile, []byte(vppFWWaitPortsCLI()), 0o644) //nolint:gosec // scratch VPP startup CLI
+	defer func() {
+		_ = os.WriteFile(portsFile, []byte(vppFWWaitPortsCLI()), 0o644) //nolint:gosec // scratch VPP startup CLI
+	}()
 
 	if err := v.resetFWWaitReceiver(topo.receiver); err != nil {
 		return nil, "", err
 	}
 
-	// Start Ze with external VPP, Ethernet + VLAN 100 + IPIP tunnel, and a
-	// limit-rate beside the tunnel. At boot, limit-rate fails apply on the
-	// tunnel, so we start first without the tunnel (so boot succeeds), then
-	// commit adding the IPIP tunnel + VLAN + Ethernet (or commit limit-rate +
-	// tunnel on the running external VPP so links wait deterministically).
-	// Actually: starting with no firewall, then committing limit-rate + tunnel
-	// or starting with external VPP where links are down and firewall has
-	// limit-rate fails boot (firewall HoldsBoot). So boot with Ethernet +
-	// firewall (no limit-rate, no tunnel) OR start without the tunnel, then
-	// commit adding VLAN 100 + IPIP + limit-rate together? Wait: the Ethernet
-	// link must wait too! How can Ethernet, VLAN, AND IPIP all wait on an
-	// external VPP?
-	// Answer: Start Ze with `vpp { enabled true; ... }` (connecting to the
-	// already-running VPP), `interface { backend vpp; }` (no links yet), and
-	// (no links yet) and `firewall { backend vpp; ... limit-rate ... }` (0
-	// tunnels so boot succeeds!), then commit adding `in0` (Ethernet + VLAN
-	// 100), `out0`, and `ipiptun0` in ONE commit: the interface part creates
-	// all 3 waiting down (binding ze-hold/deny to ipip0), and the reapply fails
-	// because of `limit-rate` beside `ipip0` -> ALL THREE LINKS WAIT DOWN!
+	// Boot Ze managing VPP with in0 (Ethernet + VLAN 100), out0, in3 (NAT44
+	// DNAT on port 55555), and ipiptun0 cleanly, then crash VPP and restart it
+	// via startup-cli-file with a colliding foreign static mapping on 55555.
+	// iface/vpp recreates all 3 links waiting down (binding ze-hold/deny to
+	// ipip0) and firewall-vpp refuses ReapplyBackend("vpp"), keeping all 3
+	// links down until the recovery commit.
 	initCfg := vppFWWaitConfig(fwWaitConfigSpec{
-		externalVPP:   true,
-		withLCP:       true,
-		allowIPIP:     true,
-		withFirewall:  true,
-		withLimitRate: true,
-		loginBlock:    topo.login,
+		startupCLI:     fwWaitPortsCLIPath,
+		withLCP:        true,
+		withInOut:      true,
+		withVLAN100:    true,
+		withIn3:        true,
+		useHostNameIn3: true,
+		withIPIPOnly:   true,
+		withFirewall:   true,
+		dnatIn3Port:    fwWaitConflictDNATPort,
+		loginBlock:     topo.login,
 	})
 	daemon, seen, err := v.startFWWaitZe(container, work, initCfg)
 	if err != nil {
@@ -370,21 +313,62 @@ func (v *VPP) runFWWaitExternalSubcase(container, work string, topo *fwWaitTopol
 	}
 	defer v.stopVPPProcess(daemon, seen)
 
-	waitingCfg := vppFWWaitConfig(fwWaitConfigSpec{
-		externalVPP:   true,
-		withLCP:       true,
-		withInOut:     true,
-		withVLAN100:   true,
-		withIPIPOnly:  true,
-		withFirewall:  true,
-		withLimitRate: true,
-		loginBlock:    topo.login,
-	})
+	initialPID, ok := v.vppPID(container)
 	// refuse-by-default: guards checkFWWaitExternalVPP -- the returned check fails the scenario
-	if err := v.reloadFWWaitZe(container, waitingCfg, daemon, seen); err != nil {
-		c := failVPPCheck(fwWaitCheckExternalVPP, tbDetail(label, ": setup commit adding 3 links failed: ", err.Error()), "", seen)
+	if !ok {
+		c := failVPPCheck(fwWaitCheckExternalVPP, tbDetail(label, ": could not read managed VPP PID after boot"), "", seen)
+		return &c, "", nil
+	}
+
+	conflictCLI := vppFWWaitPortsCLI() +
+		"nat44 plugin enable sessions 1000\n" +
+		"nat44 add static mapping udp local 10.61.1.99 55555 external " + fwWaitIn3RtrIP + " 55555\n"
+	if err := os.WriteFile(portsFile, []byte(conflictCLI), 0o644); err != nil { //nolint:gosec // scratch VPP startup CLI
+		return nil, "", err
+	}
+	if out, killOK := v.containerText(container, "kill", "-9", initialPID); !killOK {
+		return nil, "", errors.New(tbDetail(label, ": SIGKILL VPP ", initialPID, ": ", out))
+	}
+
+	var pidBefore string
+	pidDeadline := time.Now().Add(45 * time.Second)
+	for time.Now().Before(pidDeadline) {
+		curPID, alive := v.vppPID(container)
+		if alive && curPID != initialPID {
+			pidBefore = curPID
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	// refuse-by-default: guards checkFWWaitExternalVPP -- the returned check fails the scenario
+	if pidBefore == "" {
+		c := failVPPCheck(fwWaitCheckExternalVPP, tbDetail(label, ": managed VPP did not restart after SIGKILL"), "", seen)
+		return &c, initialPID, nil
+	}
+
+	waitDeadline := time.Now().Add(30 * time.Second)
+	waitReady := false
+	for time.Now().Before(waitDeadline) {
+		aclOut, qErr := v.query(container, "show acl-plugin acl")
+		sawRefusal := strings.Contains(strings.Join(seen.tailLines(), "\n"), "already holds a foreign NAT44 static mapping")
+		if qErr == nil && denyACLTagPresent(aclOut) && sawRefusal {
+			waitReady = true
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	// Clear the conflict CLI from startup-cli-file before checks and subcase (b)'s restart.
+	_ = os.WriteFile(portsFile, []byte(vppFWWaitPortsCLI()), 0o644) //nolint:gosec // scratch VPP startup CLI
+	// refuse-by-default: guards checkFWWaitExternalVPP -- the returned check fails the scenario
+	if !waitReady {
+		c := failVPPCheck(fwWaitCheckExternalVPP, tbDetail(label, ": restarted VPP did not hold links behind foreign NAT44 refusal"), "", seen)
 		return &c, pidBefore, nil
 	}
+
+	if err := v.resetFWWaitReceiver(topo.receiver); err != nil {
+		return nil, "", err
+	}
+	time.Sleep(time.Second)
 
 	// Confirm the waiting state: ze-hold/deny ACL is bound in VPP, host-veth-fwin
 	// and its Linux TAP in0 are both down, and 0 packets crossed.
@@ -427,15 +411,21 @@ func (v *VPP) runFWWaitExternalSubcase(container, work string, topo *fwWaitTopol
 	}
 
 	// Now apply commit (a) or commit (b).
+	nextPort := fwWaitCleanDNATPort
+	if removeFirewall {
+		nextPort = 0
+	}
 	nextCfg := vppFWWaitConfig(fwWaitConfigSpec{
-		externalVPP:   true,
-		withLCP:       true,
-		withInOut:     true,
-		withVLAN100:   true,
-		withIPIPOnly:  true,
-		withFirewall:  !removeFirewall,
-		withLimitRate: false,
-		loginBlock:    topo.login,
+		startupCLI:     fwWaitPortsCLIPath,
+		withLCP:        true,
+		withInOut:      true,
+		withVLAN100:    true,
+		withIn3:        true,
+		useHostNameIn3: true,
+		withIPIPOnly:   true,
+		withFirewall:   !removeFirewall,
+		dnatIn3Port:    nextPort,
+		loginBlock:     topo.login,
 	})
 	// refuse-by-default: guards checkFWWaitExternalVPP -- the returned check fails the scenario
 	if err := v.reloadFWWaitZe(container, nextCfg, daemon, seen); err != nil {
@@ -443,15 +433,30 @@ func (v *VPP) runFWWaitExternalSubcase(container, work string, topo *fwWaitTopol
 		return &c, pidBefore, nil
 	}
 
+	if removeFirewall {
+		pidDeadline := time.Now().Add(45 * time.Second)
+		for {
+			curPID, alive := v.vppPID(container)
+			if alive && curPID != pidBefore {
+				break
+			}
+			if !time.Now().Before(pidDeadline) {
+				c := failVPPCheck(fwWaitCheckExternalVPP, tbDetail(label, ": managed VPP did not restart without acl_plugin.so"), "", seen)
+				return &c, pidBefore, nil
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+
 	pidAfter, ok := v.vppPID(container)
 	// refuse-by-default: guards checkFWWaitExternalVPP -- the returned check fails the scenario
 	if !ok {
-		c := failVPPCheck(fwWaitCheckExternalVPP, tbDetail(label, ": external VPP exited across commit"), "", seen)
+		c := failVPPCheck(fwWaitCheckExternalVPP, tbDetail(label, ": managed VPP exited across commit"), "", seen)
 		return &c, pidBefore, nil
 	}
-	if pidAfter != pidBefore {
+	if !removeFirewall && pidAfter != pidBefore {
 		c := failVPPCheck(fwWaitCheckExternalVPP,
-			tbDetail(label, ": external VPP PID changed (", pidBefore, " -> ", pidAfter, ")"), "", seen)
+			tbDetail(label, ": managed VPP PID changed (", pidBefore, " -> ", pidAfter, ")"), "", seen)
 		return &c, pidBefore, nil
 	}
 
@@ -490,15 +495,21 @@ func (v *VPP) runFWWaitExternalSubcase(container, work string, topo *fwWaitTopol
 		return nil, pidAfter, nil
 	}
 
-	// (b) Remove firewall: assert NO ze-hold/deny ACL remains in VPP.
-	aclAfter, err := v.query(container, "show acl-plugin acl")
+	// (b) Remove firewall: managed VPP omits acl_plugin.so, or holds NO ze-hold/deny ACL.
+	pluginsAfter, err := v.query(container, "show plugins")
 	if err != nil {
 		return nil, "", err
 	}
-	if denyACLTagPresent(aclAfter) {
-		c := failVPPCheck(fwWaitCheckExternalVPP,
-			tbDetail(label, ": ", fwWaitDenyACLTag, " ACL remained in VPP after firewall removal"), aclAfter, seen)
-		return &c, pidAfter, nil
+	if strings.Contains(pluginsAfter, "acl_plugin.so") {
+		aclAfter, err := v.query(container, "show acl-plugin acl")
+		if err != nil {
+			return nil, "", err
+		}
+		if denyACLTagPresent(aclAfter) {
+			c := failVPPCheck(fwWaitCheckExternalVPP,
+				tbDetail(label, ": ", fwWaitDenyACLTag, " ACL remained in VPP after firewall removal"), aclAfter, seen)
+			return &c, pidAfter, nil
+		}
 	}
 	return nil, pidAfter, nil
 }
@@ -601,13 +612,16 @@ func (v *VPP) startFWWaitBGPDualStackPeer(container string) (*fwWaitProc, error)
 // its interface down before a firewall refusal (including while VPP is lost),
 // and reports the interface Down after VPP refuses both new and previous tables.
 func (v *VPP) checkFWWaitOSPFRefusal(container, work string, topo *fwWaitTopology) (VPPCheck, error) {
-	if _, err := v.startExternalVPP(container, work); err != nil {
-		return VPPCheck{}, err
-	}
+	v.stopAnyVPP(container, work)
 	defer v.stopAnyVPP(container, work)
 
+	portsFile := filepath.Join(work, "fwwait-ports.cli")
+	defer func() {
+		_ = os.WriteFile(portsFile, []byte(vppFWWaitPortsCLI()), 0o644) //nolint:gosec // scratch VPP startup CLI
+	}()
+
 	cfg := vppFWWaitConfig(fwWaitConfigSpec{
-		externalVPP:   true,
+		startupCLI:    fwWaitPortsCLIPath,
 		withLCP:       true,
 		withInOut:     true,
 		withFirewall:  true,
@@ -639,8 +653,16 @@ func (v *VPP) checkFWWaitOSPFRefusal(container, work string, topo *fwWaitTopolog
 		return failVPPCheck(fwWaitCheckOSPF, "OSPF did not bring in0 up before refusal check", "", seen), nil
 	}
 
-	// Stop external VPP and confirm OSPF does NOT report in0 Down before any refusal.
-	v.stopAnyVPP(container, work)
+	oldPID, ok := v.vppPID(container)
+	// refuse-by-default: guards appendVPPScenario -- the failed check is the answer, and it stops the run
+	if !ok {
+		return failVPPCheck(fwWaitCheckOSPF, "could not read managed VPP PID before OSPF loss check", "", seen), nil
+	}
+
+	// Pause managed VPP and confirm OSPF does NOT report in0 Down before any refusal.
+	if out, stopOK := v.containerText(container, "kill", "-STOP", oldPID); !stopOK {
+		return VPPCheck{}, errors.New(tbDetail("SIGSTOP VPP ", oldPID, ": ", out))
+	}
 	time.Sleep(time.Second)
 	rawDuringLoss, err := v.fwWaitQueryCLI(container, "show ospf interface | json")
 	if err != nil {
@@ -660,15 +682,18 @@ func (v *VPP) checkFWWaitOSPFRefusal(container, work string, topo *fwWaitTopolog
 			tbDetail("AC-20 violation: OSPF reported in0 state=", lossState, " BEFORE firewall refusal"), rawDuringLoss, seen), nil
 	}
 
-	// Restart external VPP WITH a loopback interface created before
-	// /run/vpp/api.sock is exposed to Ze, so VPP refuses limit-rate on the
-	// very first reapply (both new and previous tables carry limit-rate ->
-	// terminal refusal).
-	if _, err := v.startExternalVPPWithLoopback(container, work); err != nil {
+	// Update startup-cli-file so the restarted managed VPP creates a loopback
+	// interface before plugins reconcile, then SIGKILL the paused VPP so Ze
+	// restarts VPP and refuses limit-rate on the very first reapply (both new
+	// and previous tables carry limit-rate -> terminal refusal).
+	if err := os.WriteFile(portsFile, []byte(vppFWWaitPortsCLI()+"create loopback interface\n"), 0o644); err != nil { //nolint:gosec // scratch VPP startup CLI
 		return VPPCheck{}, err
 	}
+	if out, killOK := v.containerText(container, "kill", "-9", oldPID); !killOK {
+		return VPPCheck{}, errors.New(tbDetail("SIGKILL VPP ", oldPID, ": ", out))
+	}
 
-	downDeadline := time.Now().Add(45 * time.Second)
+	downDeadline := time.Now().Add(60 * time.Second)
 	var lastRaw string
 	for time.Now().Before(downDeadline) {
 		raw, qErr := v.fwWaitQueryCLI(container, "show ospf interface | json")

@@ -30,6 +30,8 @@ func TestVPPFirewallWaitConfigsAndProbes(t *testing.T) {
 	for _, want := range []string{
 		"enabled true;",
 		"startup-cli-file " + fwWaitPortsCLIPath + ";",
+		"memory { main-heap 128M; buffers 8192; hugepage-size default; }",
+		"recovery { alive-time 60; deadline 120; long-read-time 60; }",
 		"af-packet true;",
 		"hook prerouting;",
 		"priority -101;",
@@ -38,6 +40,31 @@ func TestVPPFirewallWaitConfigsAndProbes(t *testing.T) {
 	} {
 		if !strings.Contains(snatCfg, want) {
 			t.Fatalf("SNAT config missing %q:\n%s", want, snatCfg)
+		}
+	}
+
+	dnatIn3Cfg := vppFWWaitConfig(fwWaitConfigSpec{
+		startupCLI:     fwWaitPortsCLIPath,
+		withLCP:        true,
+		withInOut:      true,
+		withIn3:        true,
+		useHostNameIn3: true,
+		withFirewall:   true,
+		dnatIn3Port:    55555,
+	})
+	for _, want := range []string{
+		"memory { main-heap 384M; buffers 4096; hugepage-size default; }",
+		"family ip;",
+		"hook prerouting;",
+		"priority -101;",
+		"ethernet " + fwWaitVPPIn3 + " {",
+		"output-interface " + fwWaitVPPIn3 + ";",
+		"input-interface " + fwWaitVPPIn3 + ";",
+		"destination-port 55555;",
+		`dnat { to "10.61.1.2:55555"; }`,
+	} {
+		if !strings.Contains(dnatIn3Cfg, want) {
+			t.Fatalf("dnatIn3 config missing %q:\n%s", want, dnatIn3Cfg)
 		}
 	}
 
@@ -72,6 +99,7 @@ func TestVPPFirewallWaitConfigsAndProbes(t *testing.T) {
 		"api-socket " + vppManagedAPISock + ";",
 		"socket-path " + vppManagedStatsSock + ";",
 		"hugepage-size default;",
+		"recovery { alive-time 20; deadline 45; long-read-time 30; }",
 		"dpdk false;",
 		"startup-cli-file " + lrPortsCLIPath + ";",
 		"rate 500kbytes/second;",
@@ -83,6 +111,27 @@ func TestVPPFirewallWaitConfigsAndProbes(t *testing.T) {
 		if !strings.Contains(lrCfg, want) {
 			t.Fatalf("limit-rate config missing %q:\n%s", want, lrCfg)
 		}
+	}
+
+	natTraceCfg := vppLimitRateNATTraceConfig()
+	for _, want := range []string{
+		"memory { main-heap 384M; buffers 4096; hugepage-size default; }",
+		"recovery { alive-time 20; deadline 45; long-read-time 30; }",
+		"ethernet " + lrVPPOut + " {",
+		"hook prerouting;",
+		"type nat;",
+		"output-interface " + lrVPPOut + ";",
+		"masquerade;",
+		"traffic {",
+		"interface " + lrVPPIn + " {",
+		"match protocol { value 17; }",
+	} {
+		if !strings.Contains(natTraceCfg, want) {
+			t.Fatalf("NAT trace config missing %q:\n%s", want, natTraceCfg)
+		}
+	}
+	if strings.Contains(natTraceCfg, "limit-rate") {
+		t.Fatalf("NAT trace config must not combine limit-rate with nat:\n%s", natTraceCfg)
 	}
 
 	if !strings.Contains(snatCfg, "api-socket "+vppManagedAPISock+";") {

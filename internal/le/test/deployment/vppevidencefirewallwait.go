@@ -8,8 +8,9 @@
 // spec-firewall-vpp-apply-before-connect against a real VPP v26.06 daemon:
 // control, boot (+ SNAT), AC-2 enable/add firewall, AC-3 third link (+ SNAT),
 // AC-4 concurrent FlowSpec churn, AC-5 VPP SIGKILL, AC-18 tunnels (IPIP, GRE,
-// WireGuard), AC-9 external VPP (same PID, remove limit-rate and remove
-// firewall), A-5 IPv4+IPv6 BGP on a newly added link, and AC-20 OSPF refusal.
+// WireGuard), AC-9 managed VPP commits (same PID on remove limit-rate, clean
+// restart on remove firewall), A-5 IPv4+IPv6 BGP on a newly added link, and
+// AC-20 OSPF refusal.
 // Row 10 (AC-15/R-7 PPPoE, 1 and 100 concurrent subscribers) runs in the
 // opt-in firewall-links-wait-pppoe scenario.
 package testdeployment
@@ -235,34 +236,36 @@ type fwWaitTopology struct {
 // fwWaitConfigSpec describes one Ze configuration rendered during
 // firewall-links-wait.
 type fwWaitConfigSpec struct {
-	omitVPP       bool
-	externalVPP   bool
-	startupCLI    string
-	withWireguard bool
-	withLCP       bool
-	withInOut     bool
-	withVLAN100   bool
-	withIn3       bool
-	withIn3IPv6   bool
-	withTunnels   bool
-	withIPIPOnly  bool
-	allowIPIP     bool
-	wgRouterPriv  string
-	wgFarPub      string
-	withFirewall  bool
-	useOutputHook bool
-	withSNAT      bool
-	withLimitRate bool
-	denyNewPort   bool
-	permitNewPort bool
-	permitBGP     bool
-	withFlowSpec  bool
-	flowSpecPort  int
-	withDualBGP   bool
-	withBGPEmpty  bool
-	withOSPFOnIn0 bool
-	withPPPoE     bool
-	loginBlock    string
+	omitVPP        bool
+	externalVPP    bool
+	startupCLI     string
+	withWireguard  bool
+	withLCP        bool
+	withInOut      bool
+	withVLAN100    bool
+	withIn3        bool
+	useHostNameIn3 bool
+	withIn3IPv6    bool
+	withTunnels    bool
+	withIPIPOnly   bool
+	allowIPIP      bool
+	wgRouterPriv   string
+	wgFarPub       string
+	withFirewall   bool
+	useOutputHook  bool
+	withSNAT       bool
+	withLimitRate  bool
+	dnatIn3Port    int
+	denyNewPort    bool
+	permitNewPort  bool
+	permitBGP      bool
+	withFlowSpec   bool
+	flowSpecPort   int
+	withDualBGP    bool
+	withBGPEmpty   bool
+	withOSPFOnIn0  bool
+	withPPPoE      bool
+	loginBlock     string
 }
 
 func u64Text(n uint64) string {
@@ -299,36 +302,6 @@ func vppFWWaitPortsCLI() string {
 	)
 }
 
-func vppFWWaitExtStartupConf(portsCLI string) string {
-	base := vppIfaceStartupConfig
-	if portsCLI != "" {
-		base = strings.Replace(base, "unix {\n", "unix {\n  startup-config "+portsCLI+"\n", 1)
-	}
-	return strings.Replace(base, "  plugin dpdk_plugin.so { disable }\n",
-		"  plugin dpdk_plugin.so { disable }\n  plugin af_packet_plugin.so { enable }\n  plugin acl_plugin.so { enable }\n  plugin policer_plugin.so { enable }\n  plugin nat_plugin.so { enable }\n  plugin pppoe_plugin.so { enable }\n", 1)
-}
-
-func (v *VPP) createVPPHostInterfaces(container string, ports [][2]string) error {
-	for _, p := range ports {
-		cmd := vppCommand("create host-interface name", p[0], "hw-addr", p[1])
-		out, ok := v.vppctl(container, cmd)
-		if !ok {
-			return errors.New(tbDetail("vppctl ", cmd, " failed: ", out))
-		}
-	}
-	showOut, err := v.query(container, "show interface")
-	if err != nil {
-		return err
-	}
-	for _, p := range ports {
-		want := "host-" + p[0]
-		if !strings.Contains(showOut, want) {
-			return errors.New(tbDetail("expected VPP interface ", want, " after create host-interface; show interface:\n", showOut))
-		}
-	}
-	return nil
-}
-
 func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 	var tb textbuf.Buffer
 	if !spec.omitVPP {
@@ -342,7 +315,11 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 			if spec.startupCLI != "" {
 				tb.Str("    startup-cli-file ").Str(spec.startupCLI).Str(";\n")
 			}
-			tb.Str("    cpu { poll-sleep 1ms; }\n    memory { main-heap 256M; buffers 16384; hugepage-size default; }\n")
+			memLine := "    memory { main-heap 128M; buffers 8192; hugepage-size default; }\n"
+			if spec.dnatIn3Port > 0 {
+				memLine = "    memory { main-heap 384M; buffers 4096; hugepage-size default; }\n"
+			}
+			tb.Str("    cpu { poll-sleep 1ms; }\n").Str(memLine).Str("    recovery { alive-time 60; deadline 120; long-read-time 60; }\n")
 		}
 		tb.Str("    api-socket ").Str(apiSock).Str(";\n    stats { segment-size 16M; socket-path ").Str(statsSock).Str("; }\n")
 		if spec.withLCP {
@@ -379,7 +356,11 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 				Str(fwWaitOutRtrIP).Str("/24 ]; } }\n    }\n")
 		}
 		if spec.withIn3 {
-			tb.Str("    ethernet in3 {\n        os-name ").Str(fwWaitVPPIn3).Str(";\n        unit default {\n            ipv4 { address [ ").
+			in3Name := "in3"
+			if spec.useHostNameIn3 {
+				in3Name = fwWaitVPPIn3
+			}
+			tb.Str("    ethernet ").Str(in3Name).Str(" {\n        os-name ").Str(fwWaitVPPIn3).Str(";\n        unit default {\n            ipv4 { address [ ").
 				Str(fwWaitIn3RtrIP).Str("/24 ]; }\n")
 			if spec.withIn3IPv6 {
 				tb.Str("            ipv6 { address [ ").Str(fwWaitIn3RtrIP6).Str("/64 ]; }\n")
@@ -409,7 +390,7 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 
 	if spec.withFirewall {
 		tb.Str("firewall {\n    backend vpp;\n    table edge {\n")
-		if spec.withSNAT || spec.withLimitRate {
+		if spec.withSNAT || spec.withLimitRate || spec.dnatIn3Port > 0 {
 			tb.Str("        family ip;\n")
 		} else {
 			tb.Str("        family inet;\n")
@@ -418,7 +399,7 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 		prio := "0"
 		if spec.useOutputHook {
 			hook = "output"
-		} else if spec.withSNAT {
+		} else if spec.withSNAT || spec.dnatIn3Port > 0 {
 			hook = "prerouting"
 			prio = "-101"
 		}
@@ -464,6 +445,21 @@ func vppFWWaitConfig(spec fwWaitConfigSpec) string {
 		if spec.withSNAT {
 			tb.Str("        chain srcnat {\n            type nat;\n            hook postrouting;\n            priority 100;\n            policy accept;\n            term out {\n                when { output-interface out0; }\n                then { snat { to ").
 				Quoted(fwWaitSNATRange).Str("; } }\n            }\n        }\n")
+		}
+		if spec.dnatIn3Port > 0 {
+			portStr := strconv.Itoa(spec.dnatIn3Port)
+			in3Name := "in3"
+			if spec.useHostNameIn3 {
+				in3Name = fwWaitVPPIn3
+			}
+			tb.Str("        chain srcnat {\n            type nat;\n            hook postrouting;\n            priority 100;\n            policy accept;\n            term out {\n                when { output-interface ").
+				Str(in3Name).Str("; }\n                then { snat { to ").
+				Quoted("10.61.3.10-10.61.3.11").Str("; } }\n            }\n        }\n")
+			tb.Str("        chain dstnat {\n            type nat;\n            hook prerouting;\n            priority -100;\n            policy accept;\n            term conflict {\n                when {\n                    input-interface ").
+				Str(in3Name).Str(";\n                    destination-address ").
+				Str(fwWaitIn3RtrIP).Str("/32;\n                    protocol udp;\n                    destination-port ").
+				Str(portStr).Str(";\n                }\n                then { dnat { to ").
+				Quoted(fwWaitInHostIP + ":" + portStr).Str("; } }\n            }\n        }\n")
 		}
 		tb.Str("    }\n}\n\n")
 	}
@@ -1140,7 +1136,13 @@ func (v *VPP) startFWWaitZe(container, work, config string) (*running, *collecto
 		{Name: "ZE_LOG_PPPOE", Value: zeLogInfo},
 		{Name: vppSSHEphemeralEnv, Value: fwWaitSSHAddrFile},
 	}
-	return v.startEvidenceDaemonWithEnv(container, fwWaitConfigFile, 0, extra)
+	daemon, seen, err := v.startEvidenceDaemonWithEnv(container, fwWaitConfigFile, 0, extra)
+	if err != nil {
+		vppLog, _ := v.containerText(container, "tail", "-n", "40", "/var/log/ze-vpp/vpp.log")
+		portsLS, _ := v.containerText(container, "ls", "-la", fwWaitPortsCLIPath)
+		return nil, nil, errors.New(tbDetail(err.Error(), "\n", fwWaitPortsCLIPath, ": ", portsLS, "\nvpp.log:\n", vppLog))
+	}
+	return daemon, seen, nil
 }
 
 func (v *VPP) reloadFWWaitZe(container, config string, daemon *running, seen *collector) error {

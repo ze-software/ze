@@ -30,32 +30,33 @@ import (
 )
 
 const (
-	lrConfigFile    = "firewall-limit-rate.conf"
-	lrPortsCLIPath  = vppMount + "/lr-ports.cli"
-	lrNSIn          = "fw-lr-in"
-	lrNSOut         = "fw-lr-out"
-	lrVethIn        = "veth-lrin"
-	lrPeerIn        = "peer-lrin"
-	lrVethOut       = "veth-lrout"
-	lrPeerOut       = "peer-lrout"
-	lrVPPIn         = "host-" + lrVethIn
-	lrVPPOut        = "host-" + lrVethOut
-	lrMACIn         = "02:fe:00:00:62:01"
-	lrMACOut        = "02:fe:00:00:62:02"
-	lrInRtrIP       = "10.62.1.1"
-	lrInHostIP      = "10.62.1.2"
-	lrInDenySrcIP   = "10.62.1.99"
-	lrOutRtrIP      = "10.62.2.1"
-	lrOutHostIP     = "10.62.2.2"
-	lrDeniedPort    = 41001
-	lrPermitPort    = 41002
-	lrMissPort      = 41003
-	lrRateConfigStr = "500kbytes/second"
-	lrBurstConfig   = 80000
-	lrTargetBPS     = 512000.0 // 500 * 1024 bytes/sec = 4096 kbit/s exact
-	lrDoubleBPS     = 1024000
-	lrPermitTestBPS = 400000
-	lrTolerance     = 0.10
+	lrConfigFile         = "firewall-limit-rate.conf"
+	lrNATTraceConfigFile = "firewall-limit-rate-nat-trace.conf"
+	lrPortsCLIPath       = vppMount + "/lr-ports.cli"
+	lrNSIn               = "fw-lr-in"
+	lrNSOut              = "fw-lr-out"
+	lrVethIn             = "veth-lrin"
+	lrPeerIn             = "peer-lrin"
+	lrVethOut            = "veth-lrout"
+	lrPeerOut            = "peer-lrout"
+	lrVPPIn              = "host-" + lrVethIn
+	lrVPPOut             = "host-" + lrVethOut
+	lrMACIn              = "02:fe:00:00:62:01"
+	lrMACOut             = "02:fe:00:00:62:02"
+	lrInRtrIP            = "10.62.1.1"
+	lrInHostIP           = "10.62.1.2"
+	lrInDenySrcIP        = "10.62.1.99"
+	lrOutRtrIP           = "10.62.2.1"
+	lrOutHostIP          = "10.62.2.2"
+	lrDeniedPort         = 41001
+	lrPermitPort         = 41002
+	lrMissPort           = 41003
+	lrRateConfigStr      = "500kbytes/second"
+	lrBurstConfig        = 80000
+	lrTargetBPS          = 512000.0 // 500 * 1024 bytes/sec = 4096 kbit/s exact
+	lrDoubleBPS          = 1024000
+	lrPermitTestBPS      = 400000
+	lrTolerance          = 0.10
 
 	lrNodeACL     = "acl-plugin-in-ip4-fa"
 	lrNodePolicer = "ip4-policer-classify"
@@ -77,6 +78,7 @@ func vppLimitRateConfig() string {
     lcp { enabled false; }
     cpu { poll-sleep 1ms; }
     memory { main-heap 128M; buffers 8192; hugepage-size default; }
+    recovery { alive-time 20; deadline 45; long-read-time 30; }
     plugins { dpdk false; af-packet true; }
     startup-cli-file `).Str(lrPortsCLIPath).Str(`;
 }
@@ -87,7 +89,7 @@ interface {
         os-name `).Str(lrVPPIn).Str(`;
         unit default { ipv4 { address [ `).Str(lrInRtrIP).Str(`/24 ]; } }
     }
-    ethernet lrout {
+    ethernet `).Str(lrVPPOut).Str(` {
         os-name `).Str(lrVPPOut).Str(`;
         unit default { ipv4 { address [ `).Str(lrOutRtrIP).Str(`/24 ]; } }
     }
@@ -131,6 +133,86 @@ firewall {
                     destination-port `).Int(lrMissPort).Str(`;
                 }
                 then { accept; }
+            }
+        }
+    }
+}
+`).String()
+}
+
+// vppLimitRateNATTraceConfig configures ACL filtering + NAT44 masquerade +
+// traffic protocol policer together so managed VPP natively loads
+// acl_plugin.so, nat_plugin.so, and policer_plugin.so without combining
+// firewall limit-rate with a nat chain on the same firewall verifier pass.
+func vppLimitRateNATTraceConfig() string {
+	var tb textbuf.Buffer
+	return tb.Str(`vpp {
+    enabled true;
+    api-socket /run/ze-vpp/api.sock;
+    stats { segment-size 16M; socket-path /run/ze-vpp/stats.sock; }
+    lcp { enabled false; }
+    cpu { poll-sleep 1ms; }
+    memory { main-heap 384M; buffers 4096; hugepage-size default; }
+    recovery { alive-time 20; deadline 45; long-read-time 30; }
+    plugins { dpdk false; af-packet true; }
+    startup-cli-file `).Str(lrPortsCLIPath).Str(`;
+}
+
+interface {
+    backend vpp;
+    ethernet lrin {
+        os-name `).Str(lrVPPIn).Str(`;
+        unit default { ipv4 { address [ `).Str(lrInRtrIP).Str(`/24 ]; } }
+    }
+    ethernet `).Str(lrVPPOut).Str(` {
+        os-name `).Str(lrVPPOut).Str(`;
+        unit default { ipv4 { address [ `).Str(lrOutRtrIP).Str(`/24 ]; } }
+    }
+}
+
+firewall {
+    backend vpp;
+    table lr {
+        family ip;
+        chain input {
+            type filter;
+            hook prerouting;
+            priority -101;
+            policy drop;
+            term allow-miss {
+                when {
+                    source-address `).Str(lrInHostIP).Str(`/32;
+                    protocol udp;
+                    destination-port `).Int(lrMissPort).Str(`;
+                }
+                then { accept; }
+            }
+        }
+        chain srcnat {
+            type nat;
+            hook postrouting;
+            priority 100;
+            policy accept;
+            term out {
+                when { output-interface `).Str(lrVPPOut).Str(`; }
+                then { masquerade; }
+            }
+        }
+    }
+}
+
+traffic {
+    control {
+        backend vpp;
+        interface `).Str(lrVPPIn).Str(` {
+            qdisc {
+                type htb;
+                default-class trace;
+                class trace {
+                    rate 10mbit;
+                    ceil 10mbit;
+                    match protocol { value 17; }
+                }
             }
         }
     }
@@ -294,16 +376,6 @@ func (v *VPP) runFirewallLimitRate(container, work string) (VPPScenarioReport, e
 		return finishVPPScenario(VPPScenarioFirewallLimitRate, checks), nil
 	}
 
-	// 2. Packet trace: ACL before NAT, and record NAT vs policer node order.
-	chk2, err := v.checkLRTraceACLBeforeNATAndOrder(container, seen)
-	if err != nil {
-		return VPPScenarioReport{}, err
-	}
-	checks = append(checks, chk2)
-	if chk2.Verdict != VPPProofPass {
-		return finishVPPScenario(VPPScenarioFirewallLimitRate, checks), nil
-	}
-
 	// 3. Denied packets consume nothing from the permitted rate.
 	chk3, err := v.checkLRDeniedTakesNoRate(container, seen)
 	if err != nil {
@@ -340,6 +412,24 @@ func (v *VPP) runFirewallLimitRate(container, work string) (VPPScenarioReport, e
 		return VPPScenarioReport{}, err
 	}
 	checks = append(checks, chk6)
+	if chk6.Verdict != VPPProofPass {
+		return finishVPPScenario(VPPScenarioFirewallLimitRate, checks), nil
+	}
+
+	// Stop the primary limit-rate daemon before starting the dedicated
+	// managed NAT+ACL+policer trace daemon (managed VPP loads nat_plugin.so
+	// only when a nat chain is active, and limit-rate cannot share a firewall
+	// verify pass with a nat chain).
+	v.stopVPPProcess(daemon, seen)
+	daemon = nil
+	v.stopAnyVPP(container, work)
+
+	// 2. Packet trace: ACL before NAT, and record NAT vs policer node order.
+	chk2, err := v.checkLRTraceACLBeforeNATAndOrder(container, work)
+	if err != nil {
+		return VPPScenarioReport{}, err
+	}
+	checks = append(checks, chk2)
 	return finishVPPScenario(VPPScenarioFirewallLimitRate, checks), nil
 }
 
@@ -435,20 +525,47 @@ func (v *VPP) checkLRTraceACLBeforePolicer(container string, seen *collector) (V
 		strings.Join(nodes, " -> ")), nil
 }
 
-func (v *VPP) checkLRTraceACLBeforeNATAndOrder(container string, seen *collector) (VPPCheck, error) {
+func (v *VPP) checkLRTraceACLBeforeNATAndOrder(container, work string) (VPPCheck, error) {
+	if err := v.writeConfig(work, lrNATTraceConfigFile, vppLimitRateNATTraceConfig()); err != nil {
+		return VPPCheck{}, err
+	}
+	daemon, seen, err := v.startEvidenceDaemon(container, lrNATTraceConfigFile, 0)
+	if err != nil {
+		return VPPCheck{}, err
+	}
+	defer func() {
+		v.stopVPPProcess(daemon, seen)
+		v.stopAnyVPP(container, work)
+	}()
+
+	if !v.waitDaemonLine(seen, daemon, vppFirewallLine) {
+		return failVPPCheck(lrCheckTraceACLNAT,
+			"firewall config apply log not observed for ACL+NAT+policer trace", "", seen), nil
+	}
+	if !v.waitDaemonLine(seen, daemon, vppTrafficLogLine) {
+		return failVPPCheck(lrCheckTraceACLNAT,
+			"traffic-control config apply log not observed for ACL+NAT+policer trace", "", seen), nil
+	}
+
+	// Wait for iface/vpp to tag host-veth-lrout (ze:lrout) and for
+	// natEventFollower's reapply pass to activate NAT44 before tracing.
+	natOK, natOut, err := v.awaitQuery(container, "show nat44 interfaces", true, vppQueryWait,
+		func(s string) bool { return strings.Contains(s, lrVPPOut) })
+	if err != nil {
+		return VPPCheck{}, err
+	}
+	if !natOK {
+		return failVPPCheck(lrCheckTraceACLNAT,
+			tbDetail("NAT44 outside interface ", lrVPPOut, " did not activate before trace"), natOut, seen), nil
+	}
+
 	featOut, err := v.query(container, "show feature verbose")
 	if err != nil {
 		return VPPCheck{}, err
 	}
 	arcOrder := parseFeatureArcOrder(featOut, "ip4-unicast")
 
-	// Temporarily enable NAT44-ED on the live interfaces beside the active ACL
-	// and policer-classify features solely to trace VPP's native node order
-	// between ACL, NAT, and policer, then immediately disable NAT44-ED.
 	for _, q := range []string{
-		"nat44 plugin enable sessions 1024",
-		vppCommand("nat44 add interface address", lrVPPOut),
-		vppCommand("set interface nat44 in", lrVPPIn, "out", lrVPPOut),
 		fwWaitClearTraceCmd,
 		"trace add af-packet-input 16",
 	} {
@@ -456,10 +573,6 @@ func (v *VPP) checkLRTraceACLBeforeNATAndOrder(container string, seen *collector
 			return VPPCheck{}, qErr
 		}
 	}
-	defer func() {
-		_, _ = v.vppctl(container, vppCommand("set interface nat44 in", lrVPPIn, "out", lrVPPOut, fwWaitIPDel))
-		_, _ = v.vppctl(container, "nat44 plugin disable")
-	}()
 
 	if err := v.runLRRateSendBurst(container, rateKindClassifyMs, 100000, 0, 500*time.Millisecond); err != nil {
 		return VPPCheck{}, err
