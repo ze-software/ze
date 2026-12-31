@@ -582,11 +582,19 @@ func openFibVPPWriterWithMarks(connector *vppcomp.Connector, table uint32, store
 	// counts the connection as gone, and the event of the new one opens another.
 	generation, err := connector.ConnectionGeneration()
 	if err != nil {
+		if !connector.IsConnected() {
+			return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
+				"why VPP is not answering", core.ErrNotConnected)
+		}
 		return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
 			"why VPP is not answering", err)
 	}
 	ch, err := connector.NewChannel()
 	if err != nil {
+		if !connector.IsConnected() {
+			return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
+				"why VPP is not answering", core.ErrNotConnected)
+		}
 		return nil, fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see "+
 			"why VPP is not answering", err)
 	}

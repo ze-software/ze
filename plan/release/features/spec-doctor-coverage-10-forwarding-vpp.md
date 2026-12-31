@@ -489,7 +489,7 @@ N-A: this spec adds and completes local/runtime doctor checks (`diagnostic.Diagn
 ### Public Pages (BLOCKING when an operator sees the change)
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
-| Feature declaration (`features/`) | `none: features/interfaces.md lists doctor-vpp-lacp and doctor-vpp-vrrp-plugin; none of this spec's codes belong in features/` | Existing feature declarations stay accurate | N-A |
+| Feature declaration (`features/`) | `none: features/interfaces.md lists doctor-vpp-lacp and features/vrrp.md lists doctor-vpp-vrrp-plugin; none of this spec's codes belong in features/` | Existing feature declarations stay accurate | N-A |
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/vpp.md`, `docs/features/interfaces.md` | Missing new VPP doctor codes (`doctor-vpp-dpdk-left-bound`, `doctor-iface-vpp-dad-inactive`, `doctor-iface-vpp-name-map-empty`, `doctor-fib-vpp-no-writer`, `doctor-firewall-vpp-orphan-nat`, `doctor-traffic-vpp-orphan`), health-row mappings (`vpp-stats`, `vpp`), and updated VPP DHCPv6 DAD behavior vs kernel-only wording | P10 |
 | Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: grep -rn "doctor-vpp\|doctor-fib-vpp" website/` (only generic `vpp` / `runtime_stats.go` links in `website/labs/vpp-dataplane/index.html`) | No website page lists VPP doctor codes | N-A |
 | Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: ./le doc pages list path internal/plugins/iface/dhcp` (only `services.md`, no doctor code rows) | No comparison row mentions doctor codes | N-A |

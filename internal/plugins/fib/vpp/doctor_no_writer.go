@@ -6,6 +6,7 @@ package fibvpp
 
 import (
 	"errors"
+	"strings"
 
 	"go.fd.io/govpp/core"
 
@@ -67,11 +68,26 @@ func noWriterDoctorFindings(f *fibVPP, unreachable error) []rpc.DoctorCheckDiagn
 		fix = "ze doctor"
 	}
 	var tb textbuf.Buffer
-	tb.Str("fib-vpp: ").Str(failureCause(unreachable))
+	tb.Str("fib-vpp: ").Str(noWriterCause(unreachable))
 	return []rpc.DoctorCheckDiagnostic{{
 		Code:     codeNoWriter,
 		Severity: string(diagnostic.SeverityError),
 		Message:  tb.String(),
 		Fix:      fix,
 	}}
+}
+
+func noWriterCause(unreachable error) string {
+	if errors.Is(unreachable, errFibVPPNoConnector) {
+		return "the vpp component is not running, so there is no GoVPP connection to program routes through"
+	}
+	cause := failureCause(unreachable)
+	cause = strings.TrimPrefix(cause, "fib-vpp: ")
+	if head, _, found := strings.Cut(cause, "; run '"); found {
+		cause = head
+	}
+	if head, _, found := strings.Cut(cause, "; configure '"); found {
+		cause = head
+	}
+	return strings.TrimSpace(cause)
 }

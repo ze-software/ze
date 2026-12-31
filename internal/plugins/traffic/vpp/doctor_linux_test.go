@@ -165,3 +165,61 @@ func TestDoctorTrafficVPPOrphan(t *testing.T) {
 	assert.Equal(t, codeDoctorTrafficVPPOrphan, diags[0].Code)
 	assert.Contains(t, diags[0].Message, "classify table")
 }
+
+// TestDoctorTrafficVPPOrphanPreservesLeftSlotsOnEarlyReconcileFailure verifies
+// that an early failure in releaseOutputs / releaseClassifyTables preserves
+// existing leftClassifySlots orphan findings rather than clearing them.
+func TestDoctorTrafficVPPOrphanPreservesLeftSlotsOnEarlyReconcileFailure(t *testing.T) {
+	b := newOpsBackend()
+	b.connectedFn = func() bool { return true }
+	prev := activeTrafficVPP.Swap(b)
+	t.Cleanup(func() { activeTrafficVPP.CompareAndSwap(b, prev) })
+
+	ops := newFakeOps(map[string]interface_types.InterfaceIndex{"eth0": 5, "eth1": 6})
+	eth1Class := traffic.InterfaceQoS{
+		Interface: "eth1",
+		Qdisc: traffic.Qdisc{
+			Type:    traffic.QdiscHTB,
+			Classes: []traffic.TrafficClass{{Name: "c1", Rate: 1_000_000}},
+		},
+	}
+	both := map[string]traffic.InterfaceQoS{
+		"eth0": {
+			Interface: "eth0",
+			Qdisc: traffic.Qdisc{
+				Type: traffic.QdiscHTB,
+				Classes: []traffic.TrafficClass{{
+					Name:    "c1",
+					Rate:    1_000_000,
+					Filters: []traffic.TrafficFilter{{Type: traffic.FilterProtocol, Value: protocolTCP}},
+				}},
+			},
+		},
+		"eth1": eth1Class,
+	}
+
+	b.mu.Lock()
+	require.NoError(t, b.applyWithOps(ops, both))
+	// eth0 disappears -> leftClassifySlots keeps eth0's classify tables.
+	delete(ops.ifaces, "eth0")
+	require.NoError(t, b.applyWithOps(ops, map[string]traffic.InterfaceQoS{"eth1": eth1Class}))
+	b.mu.Unlock()
+
+	diags := checkTrafficVPPOrphan(diagnostic.DoctorCheckContext{})
+	require.Len(t, diags, 1)
+	assert.Equal(t, codeDoctorTrafficVPPOrphan, diags[0].Code)
+	assert.Contains(t, diags[0].Message, "classify table")
+
+	// Next reconcile fails early inside releaseOutputs on eth1: leftClassifySlots
+	// orphan state must stay preserved rather than cleared.
+	ops.outputFailOn["ze/eth1/c1"] = errors.New("unbind refused")
+	b.mu.Lock()
+	err := b.applyWithOps(ops, map[string]traffic.InterfaceQoS{})
+	b.mu.Unlock()
+	require.Error(t, err)
+
+	diags = checkTrafficVPPOrphan(diagnostic.DoctorCheckContext{})
+	require.Len(t, diags, 1)
+	assert.Equal(t, codeDoctorTrafficVPPOrphan, diags[0].Code)
+	assert.Contains(t, diags[0].Message, "classify table")
+}

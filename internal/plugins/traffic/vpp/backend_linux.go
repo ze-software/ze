@@ -668,11 +668,11 @@ func (b *backend) reconcileRemovals(
 ) (map[interface_types.InterfaceIndex]classifyBinding, []string, []uint32, error) {
 	policers, err := b.releaseOutputs(ops, nameIndex, newOutputPolicers, newClassifyBindings, undo)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, leftClassifyTableIDs(b.leftClassifySlots), err
 	}
 	left, tables, err := b.releaseClassifyTables(ops, nameIndex, newClassifyBindings, undo)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, leftClassifyTableIDs(b.leftClassifySlots), err
 	}
 	maps.Copy(policers, b.staleClassifyPolicers(newClassifyBindings, newOutputPolicers))
 	deleted := false
@@ -691,7 +691,8 @@ func (b *backend) reconcileRemovals(
 			continue
 		}
 		if err != nil {
-			return nil, slices.Collect(maps.Keys(policers)), remainingTableIDs(tables, deletedTables), refused(fmt.Errorf("delete classify table %d: %w", table, err))
+			orphanTbls := append(leftClassifyTableIDs(left), remainingTableIDs(tables, deletedTables)...)
+			return nil, slices.Collect(maps.Keys(policers)), orphanTbls, refused(fmt.Errorf("delete classify table %d: %w", table, err))
 		}
 		deletedTables[table] = true
 		deleted = true
@@ -705,7 +706,7 @@ func (b *backend) reconcileRemovals(
 			continue
 		}
 		if err != nil {
-			return nil, remainingPolicerMapNames(policers, deletedPolicers), nil, refused(fmt.Errorf("delete policer %q: %w", name, err))
+			return nil, remainingPolicerMapNames(policers, deletedPolicers), leftClassifyTableIDs(left), refused(fmt.Errorf("delete policer %q: %w", name, err))
 		}
 		deletedPolicers[name] = true
 		deleted = true

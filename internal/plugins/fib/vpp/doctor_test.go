@@ -5,6 +5,7 @@ package fibvpp
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,16 +30,25 @@ func TestFIBVPPNoWriterDoctor(t *testing.T) {
 	require.Len(t, findings, 1)
 	assert.Equal(t, codeNoWriter, findings[0].Code)
 	assert.Equal(t, string(diagnostic.SeverityError), findings[0].Severity)
+	assert.True(t, strings.HasPrefix(findings[0].Message, "fib-vpp: "))
+	assert.NotContains(t, findings[0].Message, "fib-vpp: fib-vpp:")
 	assert.Contains(t, findings[0].Message, "vpp component is not running")
+	assert.NotContains(t, findings[0].Message, "ze doctor")
+	assert.NotContains(t, findings[0].Message, "configure 'vpp { }'")
 	assert.Equal(t, "ze doctor", findings[0].Fix)
 
-	channelErr := errors.New("fib-vpp: open a GoVPP channel: stream quota exhausted")
+	channelErr := fmt.Errorf("fib-vpp: open a GoVPP channel: %w; run 'ze doctor' to see why VPP is not answering",
+		errors.New("stream quota exhausted"))
 	findings, err = answerDoctorCheck(noWriterCheckName, nil, channelErr)
 	require.NoError(t, err)
 	require.Len(t, findings, 1)
 	assert.Equal(t, codeNoWriter, findings[0].Code)
 	assert.Equal(t, string(diagnostic.SeverityError), findings[0].Severity)
+	assert.True(t, strings.HasPrefix(findings[0].Message, "fib-vpp: "))
+	assert.NotContains(t, findings[0].Message, "fib-vpp: fib-vpp:")
 	assert.Contains(t, findings[0].Message, "stream quota exhausted")
+	assert.NotContains(t, findings[0].Message, "ze doctor")
+	assert.NotContains(t, findings[0].Message, "run '")
 	assert.NotEmpty(t, findings[0].Fix)
 
 	findings, err = answerDoctorCheck(noWriterCheckName, newFibVPP(&mockBackend{}), nil)
