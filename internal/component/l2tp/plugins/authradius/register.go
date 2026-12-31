@@ -35,6 +35,7 @@ import (
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
@@ -381,7 +382,7 @@ func runPlugin(conn net.Conn) int {
 	}
 	replaceConfig := func(cfg *radiusConfig) error {
 		if cfg != nil {
-			return activateRadiusConfig(cfg, p.DispatchCommandArgs)
+			return activateRadiusConfig(cfg, newCoACommandDispatch(p))
 		}
 		if current != nil {
 			l2tp.UnregisterAuthHandler(l2tp.AuthPriorityRemote)
@@ -937,4 +938,78 @@ func resolveCoAHost(ctx context.Context, host string) []netip.Addr {
 		out = append(out, a.Unmap())
 	}
 	return out
+}
+
+const cmdRequestPPPoERate = "request pppoe rate"
+
+type coaLineDispatch func(context.Context, string) (string, json.RawMessage, error)
+
+func newCoACommandDispatch(p *sdk.Plugin) coaCommandDispatch {
+	return wrapCoACommandDispatch(p.DispatchCommand, p.DispatchCommandArgs)
+}
+
+// wrapCoACommandDispatch routes the hub builtin `request pppoe rate` through
+// DispatchCommand with explicit source keyword propagation, while keeping plugin
+// CoA owners on DispatchCommandArgs.
+func wrapCoACommandDispatch(dispatchLine coaLineDispatch, dispatchArgs coaCommandDispatch) coaCommandDispatch {
+	return func(ctx context.Context, command string, args []string, peer string) (string, json.RawMessage, error) {
+		if command == cmdRequestPPPoERate && len(args) == 2 && args[0] == "transaction" {
+			line, err := formatPPPoERateCommandLine(peer, args[1])
+			if err != nil {
+				return "", nil, err
+			}
+			return dispatchLine(ctx, line)
+		}
+		return dispatchArgs(ctx, command, args, peer)
+	}
+}
+
+func formatPPPoERateCommandLine(peer, payload string) (string, error) {
+	var buf textbuf.Buffer
+	buf.Str(cmdRequestPPPoERate)
+	if peer != "" {
+		buf.Str(" source ")
+		if err := quoteCoACommandArg(&buf, peer); err != nil {
+			return "", err
+		}
+	}
+	buf.Str(" transaction ")
+	if err := quoteCoACommandArg(&buf, payload); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+// quoteCoACommandArg quotes one argument using the exact escape set decoded by
+// command.ScanExecution (\", \\, \n, \r, \t).
+func quoteCoACommandArg(buf *textbuf.Buffer, val string) error {
+	buf.Byte('"')
+	for i := range len(val) {
+		c := val[i]
+		switch c {
+		case '\\', '"':
+			buf.Byte('\\').Byte(c)
+		case '\n':
+			buf.Str(`\n`)
+		case '\r':
+			buf.Str(`\r`)
+		case '\t':
+			buf.Str(`\t`)
+		case 0x7f:
+			return unsupportedCoAControlByteError(c)
+		default:
+			if c < 0x20 {
+				return unsupportedCoAControlByteError(c)
+			}
+			buf.Byte(c)
+		}
+	}
+	buf.Byte('"')
+	return nil
+}
+
+func unsupportedCoAControlByteError(c byte) error {
+	var msg textbuf.Buffer
+	msg.Str("authradius: unsupported control byte 0x").Hex([]byte{c}).Str(" in CoA command argument")
+	return errors.New(msg.String())
 }
