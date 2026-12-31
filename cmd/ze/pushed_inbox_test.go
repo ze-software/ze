@@ -662,7 +662,9 @@ func realStart(t *testing.T, f *inboxFixture, serves bool, args string, environ 
 		}
 		require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
 	}
-	_ = <-exited // a refused start exits 1: the callers judge its output
+	if err := <-exited; err != nil {
+		t.Logf("the start ended with %v", err) // a refused start exits 1: the callers judge its output
+	}
 	require.NoError(t, ctx.Err(), "the start did not end")
 	return output.String()
 }
