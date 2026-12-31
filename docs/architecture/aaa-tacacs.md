@@ -492,7 +492,13 @@ waits for capacity instead of discarding commands.
 The dispatcher reports every command to the accountant, and `TacacsAccountant` leaves
 out those of an `aaa.IsInternalCaller`. RFC 8907 Section 8.3 asks for a record "for
 every command entered", and nobody entered a command that one plugin sends to another.
-Such a command is not counted in `dropped-records`.
+Such a command is not counted in `dropped-records`. Likewise, internal per-device
+`Dispatcher.IsAuthorized` checks made by `request fleet tool id <tool> run` and
+its retry path (`authorizeLineForRetry`) do not call `BeginAccounting`, because
+only the top-level tool or retry command was entered by the operator. The tool command caps targets at 200 unique devices (passed as one argument or a
+quoted space-separated list) so per-device `request fleet command device <dev> run "<cmd>"`
+checks complete within `DefaultHandlerTimeout` (60s = 300ms per device budget)
+while fitting TACACS+ RFC 8907's 255-argument wire budget.
 <!-- source: internal/component/tacacs/accounting.go -- TacacsAccountant.commandStart, TacacsAccountant.commandStop -->
 <!-- test: internal/component/tacacs/internal_caller_test.go TestInternalCallerLeavesNoAccountingRecord -->
 

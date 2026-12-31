@@ -90,3 +90,39 @@ func relatedIDs(tools []*RelatedTool) []string {
 	}
 	return ids
 }
+
+// TestYANGSchemaRelatedTools_System validates spec-fleet-ui-9 AC-37: the system
+// container holds system-version and system-health global inspect tools without
+// placeholders.
+func TestYANGSchemaRelatedTools_System(t *testing.T) {
+	schema, err := YANGSchema()
+	require.NoError(t, err, "YANGSchema build must succeed with system ze:related annotations")
+
+	sysNode := schema.root.Get("system")
+	require.NotNil(t, sysNode, "schema must contain system container")
+	sys, ok := sysNode.(*ContainerNode)
+	require.True(t, ok, "system must be a ContainerNode, got %T", sysNode)
+
+	byID := make(map[string]*RelatedTool, len(sys.Related))
+	for _, tool := range sys.Related {
+		byID[tool.ID] = tool
+	}
+
+	want := []struct {
+		id      string
+		label   string
+		command string
+	}{
+		{id: "system-version", label: "Version", command: "show version"},
+		{id: "system-health", label: "Health", command: "show health"},
+	}
+	for _, w := range want {
+		tool := byID[w.id]
+		require.NotNil(t, tool, "system container missing global tool %q", w.id)
+		assert.Equal(t, w.label, tool.Label, w.id)
+		assert.Equal(t, w.command, tool.Command, w.id)
+		assert.Equal(t, RelatedPlacementGlobal, tool.Placement, w.id)
+		assert.Equal(t, RelatedClassInspect, tool.Class, w.id)
+		assert.NotContains(t, tool.Command, "${", w.id)
+	}
+}

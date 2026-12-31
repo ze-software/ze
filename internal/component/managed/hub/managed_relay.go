@@ -114,6 +114,7 @@ type RelayExecuteRequest struct {
 	CommandPath string
 	Device      string
 	Label       string
+	Tool        string
 	Class       FleetRelayClass
 	Command     string
 	Deadline    time.Duration
@@ -853,6 +854,9 @@ func buildRelayAuditEntry(opID uint64, req *RelayExecuteRequest, outcome, reason
 	}
 	if req.Label != "" {
 		meta["label"] = boundedAuditLabel(req.Label)
+	}
+	if req.Tool != "" {
+		meta["tool"] = boundedAuditLabel(req.Tool)
 	}
 	return FleetAuditEntry{
 		Type:     FleetAuditCommandRelay,

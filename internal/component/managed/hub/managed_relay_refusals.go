@@ -35,6 +35,7 @@ type RelayRefusalReport struct {
 	Path      string
 	Device    string
 	Label     string
+	Tool      string
 	Username  string
 	Surface   string
 	OpID      string
@@ -352,6 +353,7 @@ func relayClassForPath(path string) string {
 	case "request fleet command device run",
 		"request fleet command device help",
 		"request fleet command label run",
+		"request fleet tool id run",
 		"monitor fleet command device run":
 		return string(FleetRelayClassRead)
 	}
@@ -403,6 +405,9 @@ func (s *ManagedServer) ObserveRelayRefusal(report RelayRefusalReport) {
 	}
 	if report.Label != "" {
 		meta["label"] = boundedAuditLabel(report.Label)
+	}
+	if report.Tool != "" {
+		meta["tool"] = boundedAuditLabel(report.Tool)
 	}
 
 	entry := FleetAuditEntry{

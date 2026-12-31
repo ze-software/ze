@@ -892,6 +892,19 @@ projects a canonical state-changing line evaluated against the **`edit`** sectio
   so a hub-side `match` entry compares typed words literally (for example `show bgp`
   does not match `show network instance red bgp`, and TACACS+ receives the typed
   case), whereas the device's `relay-profile` evaluates the resolved command.
+- **Fleet diagnostic tools & relay task answers/retries:** Starting
+  `request fleet tool id <tool> run <devices>` checks the caller's device scope,
+  requires `read` relay class (`request fleet command device <dev> run`) per
+  target (marking targets without `read` as Failed if at least one runnable target
+  remains, or refusing the whole start if none do), and evaluates
+  `Dispatcher.IsAuthorized` for `request fleet command device <dev> run "<cmd>"`
+  on every runnable target (including remote TACACS+ policy) without writing extra
+  accounting records. Both `diagnostic-run` and `relayed-command` tasks declare
+  `TaskAnswerVisibilityRelayRead`: reading a target's stored answer in
+  `show fleet task` or the web UI requires `read` relay class on that device, and
+  reading a `relayed-command` task's typed command line requires `read` relay class
+  on at least one visible target. `request fleet task id <id> retry` re-checks
+  those per-device rights and preconditions at retry time.
 
 ```ze
 system {

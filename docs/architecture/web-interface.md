@@ -1723,6 +1723,8 @@ While a service is not available:
 4. Dispatches via the standard `CommandDispatcher(command, username, remoteAddr)` so authz, accounting, and peer-selector extraction live in one place.
 5. ANSI-strips and 4-MiB-truncates output, splits the first 128 KiB inline and the rest into a `<details>` "Show full output" disclosure, HTML-escapes every leg.
 
+`internal/component/config/system/yang/ze-system-conf.yang` declares `system-version` (`show version`) and `system-health` (`show health`) with `placement=global; presentation=modal; class=inspect` on `container system`. `splitRelatedByPlacement` excludes `placement=global` tools from row and table toolbars in the config workbench so they do not clutter per-node views, while `POST /tools/related/run` accepts them under `context_path=system` and Fleet device-wide tool discovery exposes them alongside qualifying placeholder-free BGP tools (`bgp-health`, `bgp-warnings`, `bgp-errors`).
+
 See `spec-web-2-operator-workbench.md` (Argument Wire Format, Resolved-Value Validation, Day-One BGP Related Tools) for the full descriptor grammar and the BGP YANG annotations that ship with the experiment.
 
 Failed commands retain both their failure explanation and any completed or

@@ -3,6 +3,7 @@ module ze-managed-cmd {
     prefix managedcmd;
     import ze-extensions { prefix ze; }
     description "Fleet commands of a managed device. Owned by the managed component, which reads the managed flag, the hub block and the baseline these commands report. See ai/rules/plugins.md.";
+    revision 2026-12-31 { description "Add request fleet tool id <tool> run <devices> for diagnostic-run tasks over registered read-only tools."; }
     revision 2026-12-30 { description "Add request fleet command device run and operate, and monitor fleet command device run for hub-to-device command relay."; }
     revision 2026-12-28 { description "List every managed device with show fleet device health, and keep | limit name <name> for one."; }
     revision 2026-12-27 { description "Page show fleet audit with | first <N> and | limit cursor <cursor>, and narrow it with | limit actor and | limit outcome. List every managed device with show fleet device inventory, and keep | limit name <name> for one."; }
@@ -196,6 +197,46 @@ module ze-managed-cmd {
                         ze:command "ze-managed:fleet-task-retry";
                         description "Starts a linked retry task over the original failed or unknown targets after checking per-device rights and preconditions.";
                         ze:help "Retry failed targets of a fleet task.";
+                    }
+                }
+            }
+
+            container tool {
+                config false;
+                description "Run a registered read-only diagnostic tool on managed devices as one fleet task.";
+                ze:help "Run a read-only diagnostic tool on managed devices.";
+
+                container id {
+                    config false;
+                    description "The registered tool identifier, named before the action.";
+                    ze:help "Diagnostic tool identifier.";
+
+                    leaf id {
+                        type string {
+                            length "1..64";
+                            pattern "[rR][uU][nN]" {
+                                modifier invert-match;
+                                error-message "A diagnostic tool cannot be named run.";
+                            }
+                        }
+                        mandatory true;
+                        ze:keyword-only;
+                        description "Registered read-only diagnostic tool identifier (1 to 64 bytes).";
+                        ze:help "Diagnostic tool identifier.";
+                    }
+
+                    container run {
+                        config false;
+                        ze:command "ze-managed:fleet-tool-run";
+                        description "Runs one registered read-only diagnostic tool on 1 to 200 managed devices as one diagnostic-run fleet task. Pass one device name or a quoted space-separated list of device names.";
+                        ze:help "Run a registered read-only diagnostic tool on managed devices.";
+
+                        leaf devices {
+                            type string { length "1..65536"; }
+                            mandatory true;
+                            description "One device name or a quoted space-separated list of 1 to 200 managed device names.";
+                            ze:help "Target managed device names.";
+                        }
                     }
                 }
             }

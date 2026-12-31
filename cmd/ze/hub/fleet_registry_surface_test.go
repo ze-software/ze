@@ -69,7 +69,7 @@ func TestFleetTaskCommandsOnEverySurface(t *testing.T) {
 	t.Cleanup(server.Stop)
 	arms := surfaceArms(t, server)
 
-	for _, path := range []string{"show fleet task", "request fleet task id cancel", "request fleet task id retry"} {
+	for _, path := range []string{"show fleet task", "request fleet task id cancel", "request fleet task id retry", "request fleet tool id run"} {
 		for _, surface := range []command.Surface{
 			command.SurfaceCLI, command.SurfaceSSH, command.SurfaceMCP, command.SurfaceREST,
 			command.SurfaceGRPC, command.SurfaceWebAdmin, command.SurfaceWebCompletion,
@@ -92,6 +92,7 @@ func TestFleetTaskCommandsOnEverySurface(t *testing.T) {
 		{"show fleet task | limit id task-1", "show fleet task: unable to read fleet tasks"},
 		{"request fleet task id task-1 cancel", "request fleet task id cancel: unable to read fleet tasks"},
 		{"request fleet task id task-1 retry", "request fleet task id retry: unable to read fleet tasks"},
+		{"request fleet tool id system-version run edge-01", "request fleet tool id run: unable to read fleet tasks"},
 	} {
 		resp, dispatchErr := server.Dispatcher().Dispatch(&plugindispatch.CommandContext{Server: server}, tc.line)
 		if dispatchErr != nil {

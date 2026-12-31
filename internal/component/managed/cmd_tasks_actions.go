@@ -62,7 +62,11 @@ type retryDevicePlan struct {
 func registerTaskActionCommands() {
 	plugindispatch.RegisterRPCs(
 		plugindispatch.RPCRegistration{WireMethod: wireFleetTaskCancel, Handler: handleFleetTaskCancel},
-		plugindispatch.RPCRegistration{WireMethod: wireFleetTaskRetry, Handler: handleFleetTaskRetry},
+		plugindispatch.RPCRegistration{
+			WireMethod:     wireFleetTaskRetry,
+			Handler:        handleFleetTaskRetry,
+			ObserveRefusal: observeTaskRetryRefusal,
+		},
 	)
 	command.RegisterShape([]string{pathFleetTaskCancel, pathFleetTaskRetry}, command.ShapeDoc)
 	command.RegisterAddressFields([]string{pathFleetTaskCancel, pathFleetTaskRetry})
@@ -189,6 +193,7 @@ func handleFleetTaskCancel(cmdCtx *plugindispatch.CommandContext, validated comm
 	if cancelErr != nil {
 		return taskQueryRefusal(pathFleetTaskCancel, cancelErr), nil
 	}
+	cancelActiveRelayTask(taskID)
 
 	for _, dev := range canceledDevs {
 		managedhub.ManagedRecordAudit(managedhub.FleetAuditEntry{
@@ -248,6 +253,9 @@ func handleFleetTaskRetry(cmdCtx *plugindispatch.CommandContext, validated comma
 
 	toolCmd, wholeRefusal := validateRetryWholeTaskPreconditions(&orig)
 	if wholeRefusal != nil {
+		if orig.Kind == managedhub.TaskKindDiagnosticRun || orig.Kind == managedhub.TaskKindRelayedCommand {
+			recordToolWholeStartRefusal(cmdCtx, pathFleetTaskRetry, orig.ToolID, managedhub.FleetAuditOutcomeDenied, "retry preconditions refused")
+		}
 		return wholeRefusal, nil
 	}
 
@@ -282,6 +290,9 @@ func handleFleetTaskRetry(cmdCtx *plugindispatch.CommandContext, validated comma
 		if res.Task.ID != "" {
 			_, _ = store.CancelTask(res.Task.ID, actor)
 		}
+		if orig.Kind == managedhub.TaskKindDiagnosticRun || orig.Kind == managedhub.TaskKindRelayedCommand {
+			recordToolWholeStartRefusal(cmdCtx, pathFleetTaskRetry, orig.ToolID, managedhub.FleetAuditOutcomeDenied, "retry request authorizer refused "+authRefusedDevice)
+		}
 		return plugin.OperatorErrorResponse(opererr.New(
 			"retry refused for device "+authRefusedDevice,
 			"the request authorizer denied running this command on "+authRefusedDevice,
@@ -289,6 +300,9 @@ func handleFleetTaskRetry(cmdCtx *plugindispatch.CommandContext, validated comma
 		)), nil
 	}
 	if retryErr != nil {
+		if orig.Kind == managedhub.TaskKindDiagnosticRun || orig.Kind == managedhub.TaskKindRelayedCommand {
+			recordToolWholeStartRefusal(cmdCtx, pathFleetTaskRetry, orig.ToolID, managedhub.FleetAuditOutcomeDenied, retryErr.Error())
+		}
 		if errors.Is(retryErr, managedhub.ErrTaskNotFound) {
 			return unknownFleetTaskRefusal(taskID), nil
 		}
@@ -333,6 +347,9 @@ func handleFleetTaskRetry(cmdCtx *plugindispatch.CommandContext, validated comma
 		})
 	}
 	_ = store.Flush(retryRequestContext(cmdCtx))
+	if orig.Kind == managedhub.TaskKindDiagnosticRun || orig.Kind == managedhub.TaskKindRelayedCommand {
+		startRelayTaskExecution(store, res.Task.ID, pathFleetTaskRetry, orig.ToolID, toolCmd, scope, actor, surface, retriedDevs)
+	}
 
 	latest, getErr := store.GetTask(res.Task.ID)
 	if getErr == nil {
@@ -563,6 +580,9 @@ func authorizeLineForRetry(cmdCtx *plugindispatch.CommandContext, line string) b
 	if cmdCtx == nil {
 		return false
 	}
+	if d := cmdCtx.Dispatcher(); d != nil {
+		return d.IsAuthorized(cmdCtx, line, false)
+	}
 	auth, username, ok := cmdCtx.FleetScopeAuth()
 	if !ok {
 		return false
@@ -572,6 +592,33 @@ func authorizeLineForRetry(cmdCtx *plugindispatch.CommandContext, line string) b
 		return true
 	}
 	return auth.Authorize(username, cmdCtx.RemoteAddr, line, false)
+}
+
+func observeTaskRetryRefusal(refused plugindispatch.RefusedCommand) {
+	taskID := refused.Values[pipeOpTaskID]
+	if !managedhub.IsValidTaskIDFormat(taskID) {
+		return
+	}
+	store, _, err := managedhub.ManagedTasks()
+	if err != nil {
+		return
+	}
+	orig, err := store.GetTask(taskID)
+	if err != nil {
+		return
+	}
+	if orig.Kind != managedhub.TaskKindDiagnosticRun && orig.Kind != managedhub.TaskKindRelayedCommand {
+		return
+	}
+	managedhub.ManagedObserveRelayRefusal(managedhub.RelayRefusalReport{
+		Path:      refused.Path,
+		Tool:      orig.ToolID,
+		Username:  refused.Username,
+		Surface:   refused.Surface,
+		OpID:      refused.OpID,
+		Kind:      refused.Kind.String(),
+		RefusedAt: refused.RefusedAt,
+	})
 }
 
 func readableDeviceSet(targets []*managedhub.FleetTaskTarget, scope managedhub.FleetDeviceScope) map[string]bool {

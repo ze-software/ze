@@ -41,12 +41,14 @@ func TestTaskCreatedForEveryAction(t *testing.T) {
 	// Commands proven by their dedicated task tests to create tasks:
 	createsTask := map[string]bool{
 		"request fleet command label run": true, // startRelayedLabelTask (cmd_tasks_actions.go)
+		"request fleet tool id run":       true, // handleFleetToolRun (cmd_tool.go)
 		pathDivergenceRevert:              true, // handleDivergenceRevert -> RecordDivergenceRevertTask
 		pathDivergenceAdopt:               true, // handleDivergenceAdopt -> RunDivergenceAdopt
 	}
 
 	multiDevicePaths := map[string]bool{
 		"request fleet command label run": true,
+		"request fleet tool id run":       true,
 	}
 
 	checkCommand := func(path string, cmd *plugindispatch.Command) error {

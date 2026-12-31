@@ -375,6 +375,7 @@ ze-managed:fleet-enable
 ze-managed:fleet-health
 ze-managed:fleet-task-cancel
 ze-managed:fleet-task-retry
+ze-managed:fleet-tool-run
 ze-managed:monitor-fleet-command-device-run
 ze-managed:show-fleet-alarm
 ze-managed:show-fleet-alarm-history

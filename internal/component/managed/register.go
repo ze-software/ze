@@ -134,6 +134,7 @@ func init() {
 	registerAlarmCommands()
 	registerAuditCommands()
 	registerTaskCommands()
+	registerToolCommands()
 	registerRelayCommands()
 	registerResyncFailedAlarm()
 	registerRelayNotGrantedAlarm()

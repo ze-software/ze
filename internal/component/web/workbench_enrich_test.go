@@ -354,3 +354,23 @@ func TestEditorManagerPendingChangePathsLightsUpEntryMarker(t *testing.T) {
 	require.NoError(t, mgr.Discard("alice"))
 	assert.False(t, entryHasPendingChange(mgr.pendingChangePaths("alice"), listPath, listNode, "peer1"), "discard must clear pending marker")
 }
+
+// TestWorkbenchDrawsNoGlobalTool validates spec-fleet-ui-9 WP 15a:
+// placement=global ze:related tools on system and bgp are left for the fleet
+// diagnostic-run menu and are never surfaced by workbench enrichment.
+func TestWorkbenchDrawsNoGlobalTool(t *testing.T) {
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	sysNode, ok := schema.Get("system").(*config.ContainerNode)
+	require.True(t, ok, "system must be a ContainerNode")
+	sysRow, sysTable := splitRelatedByPlacement(sysNode.Related)
+	assert.Empty(t, sysRow)
+	assert.Empty(t, sysTable)
+
+	bgpNode, ok := schema.Get("bgp").(*config.ContainerNode)
+	require.True(t, ok, "bgp must be a ContainerNode")
+	bgpRow, bgpTable := splitRelatedByPlacement(bgpNode.Related)
+	assert.Empty(t, bgpRow)
+	assert.Empty(t, bgpTable)
+}

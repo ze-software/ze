@@ -7,6 +7,10 @@ module ze-system-conf {
 
     description "System identity, DNS, logging, and config archive settings";
 
+    revision 2026-12-31 {
+        description "Declare system-version and system-health global inspect tools on container system.";
+    }
+
     revision 2026-12-28 {
         description "Mark system conntrack as a kernel-only data plane container.";
     }
@@ -103,6 +107,8 @@ module ze-system-conf {
                      hardware tuning, console devices, conntrack settings, the update check
                      and config archives.";
         ze:help "System-wide settings for identity, access control, DNS, and host management.";
+        ze:related 'id=system-version; label="Version"; command="show version"; placement=global; presentation=modal; class=inspect';
+        ze:related 'id=system-health; label="Health"; command="show health"; placement=global; presentation=modal; class=inspect';
 
         leaf host {
             type string;
