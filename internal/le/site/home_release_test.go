@@ -21,9 +21,9 @@ import (
 
 // releaseFixtureComponents declares the homepage fixture's components: BGP
 // with one spec open and one closed, BMP with one spec added since the quarter
-// began and one moved after the release, RPKI whose only spec closed, and VPP
+// began and one moved after the release, RPKI whose only spec closed, and fleet
 // after the release. Every open spec names its component in its Subsystem
-// row, bmp-moved and vpp-runtime filed after the release included, so the
+// row, bmp-moved and fleet-runtime filed after the release included, so the
 // specs lists are empty; rpki-done, closed with no row, is named in
 // closed-before-rows.
 const releaseFixtureComponents = `{
@@ -34,8 +34,8 @@ const releaseFixtureComponents = `{
     {"id": "rpki", "short": "RPKI", "title": "Route origin validation", "specs": []}
   ],
   "after": [
-    {"id": "vpp", "short": "VPP data plane", "title": "VPP data plane",
-     "note": "Partial kernel parity, unsupported", "specs": []}
+    {"id": "fleet", "short": "Fleet", "title": "Fleet management",
+     "note": "One hub for several routers", "specs": []}
   ],
   "closed-before-rows": {"rpki-done": "rpki"}
 }
@@ -91,7 +91,7 @@ func releaseSpecIn(title, status, component string) string {
 // repository. On 1 August, the day before the quarter, four release specs are
 // open. On 2 August bgp-closed closes, bmp-moved moves after the release and
 // bmp-added is written. On 3 August rpki-done closes. HEAD holds bgp-open and
-// bmp-added in the release, and bmp-moved and vpp-runtime after it.
+// bmp-added in the release, and bmp-moved and fleet-runtime after it.
 func writeHomeReleaseFixture(t *testing.T, root, source string) {
 	t.Helper()
 	writeFixtureFile(t, filepath.Join(source, "data", releaseComponentsFile), releaseFixtureComponents)
@@ -110,8 +110,8 @@ func writeHomeReleaseFixture(t *testing.T, root, source string) {
 		"plan/release/fixes/spec-bmp-added.md":            releaseSpecIn("BMP added", "skeleton", "bmp"),
 	})
 	releaseFixtureDay(t, root, "2026-08-03", map[string]string{
-		"plan/release/fixes/spec-rpki-done.md":              "",
-		"plan/post-release/engineering/spec-vpp-runtime.md": releaseSpecIn("VPP runtime", "deferred", "vpp"),
+		"plan/release/fixes/spec-rpki-done.md":                "",
+		"plan/post-release/engineering/spec-fleet-runtime.md": releaseSpecIn("Fleet runtime", "deferred", "fleet"),
 	})
 }
 
@@ -565,20 +565,20 @@ func renderReleaseFixtureWith(t *testing.T, later map[string]string) releaseHist
 }
 
 // VALIDATES: specs under plan/post-release/ whose Subsystem rows name a
-// release component (bgp) and a component after the release (vpp) change no
+// release component (bgp) and a component after the release (fleet) change no
 // figure the countdown counts. The history, the headline and flow tiles, the
 // trend, its days, the closed-spec log, and every cell's name, title, color,
 // share closed, specs left, specs closed and curve are those the same tree
 // renders without them. They show only in the marks the countdown leaves out
 // of its figures, as the owner ruled (website/AI.md, "Owner rulings"): the
-// BGP cell's post-release count and the VPP strip after the release.
+// BGP cell's post-release count and the fleet strip after the release.
 // PREVENTS: the Subsystem rows every post-release spec now carries moving the
 // countdown to the first release.
 func TestAPostReleaseRowChangesNoCountdownFigure(t *testing.T) {
 	without := renderReleaseFixtureWith(t, nil)
 	with := renderReleaseFixtureWith(t, map[string]string{
-		"plan/post-release/features/spec-bgp-later.md": releaseSpecIn("BGP later", "skeleton", "bgp"),
-		"plan/post-release/features/spec-vpp-later.md": releaseSpecIn("VPP later", "skeleton", "vpp"),
+		"plan/post-release/features/spec-bgp-later.md":   releaseSpecIn("BGP later", "skeleton", "bgp"),
+		"plan/post-release/features/spec-fleet-later.md": releaseSpecIn("Fleet later", "skeleton", "fleet"),
 	})
 	viewWithout, viewWith := *without.View, *with.View
 	without.View, with.View = nil, nil
@@ -616,10 +616,10 @@ func TestAPostReleaseRowChangesNoCountdownFigure(t *testing.T) {
 		t.Errorf("the BGP cell's post-release mark reads %q without the rows and %q with them, want none and 1 post-release", got[0], got[1])
 	}
 	if len(viewWith.After) != 1 || len(viewWithout.After) != 1 {
-		t.Fatalf("the countdown shows %d and %d strips after the release, want the one of VPP", len(viewWithout.After), len(viewWith.After))
+		t.Fatalf("the countdown shows %d and %d strips after the release, want the one of fleet", len(viewWithout.After), len(viewWith.After))
 	}
 	if viewWithout.After[0].Count != "1 spec" || viewWith.After[0].Count != "2 specs" {
-		t.Errorf("the VPP strip counts %s without the rows and %s with them, want 1 spec and 2 specs", viewWithout.After[0].Count, viewWith.After[0].Count)
+		t.Errorf("the fleet strip counts %s without the rows and %s with them, want 1 spec and 2 specs", viewWithout.After[0].Count, viewWith.After[0].Count)
 	}
 }
 
@@ -637,7 +637,7 @@ func TestAReleaseSpecWithoutAKnownSubsystemStopsTheBuild(t *testing.T) {
 	}{
 		{"no-row", "plan/release/fixes/spec-unlisted.md", releaseSpecSource("Unlisted", "ready"), "", "has no Subsystem row"},
 		{"unknown", "plan/release/fixes/spec-unlisted.md", releaseSpecIn("Unlisted", "ready", "bfd"), "", "names bfd in its Subsystem row"},
-		{"after", "plan/release/fixes/spec-unlisted.md", releaseSpecIn("Unlisted", "ready", "vpp"), "", "comes after the first release"},
+		{"after", "plan/release/fixes/spec-unlisted.md", releaseSpecIn("Unlisted", "ready", "fleet"), "", "comes after the first release"},
 		{"post-release-no-row", "plan/post-release/features/spec-later.md", releaseSpecSource("Later", "skeleton"), "", "has no Subsystem row"},
 		{"post-release-listed-no-row", "plan/post-release/features/spec-later.md", releaseSpecSource("Later", "skeleton"), "later", "still lists it under bmp"},
 		{"post-release-unknown", "plan/post-release/features/spec-later.md", releaseSpecIn("Later", "skeleton", "bfd"), "", "names bfd in its Subsystem row"},

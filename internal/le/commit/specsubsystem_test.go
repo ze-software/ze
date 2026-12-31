@@ -24,7 +24,7 @@ const subsystemCatalog = `{
     {"id": "bgp", "short": "BGP", "title": "BGP", "specs": ["listed-later"]},
     {"id": "bmp", "short": "BMP", "title": "BGP Monitoring Protocol", "specs": []}
   ],
-  "after": [{"id": "vpp", "short": "VPP", "title": "VPP", "note": "after", "specs": []}]
+  "after": [{"id": "fleet", "short": "Fleet", "title": "Fleet", "note": "after", "specs": []}]
 }
 `
 
@@ -59,16 +59,16 @@ func TestCommitRefusesAReleaseSpecWithoutAKnownSubsystem(t *testing.T) {
 		{"empty", spec, "| Subsystem |  |\n", "has an empty Subsystem row"},
 		{"repeated", spec, "| Subsystem | bgp |\n| Subsystem | bmp |\n", "has 2 Subsystem rows"},
 		{"unknown", spec, "| Subsystem | bfd |\n", "names bfd in its Subsystem row, which website/data/release-components.json does not hold"},
-		{"after-the-release", spec, "| Subsystem | vpp |\n", "a component that comes after the first release"},
+		{"after-the-release", spec, "| Subsystem | fleet |\n", "a component that comes after the first release"},
 		{"declared-twice", post, "| Subsystem | bmp |\n", "declares its component twice"},
 		{"known", spec, "| Subsystem | bgp |\n", ""},
 		{"post-release-missing", other, "", "has no Subsystem row"},
 		{"post-release-listed-missing", post, "", "still lists it under bgp"},
 		{"post-release-empty", other, "| Subsystem |  |\n", "has an empty Subsystem row"},
-		{"post-release-repeated", other, "| Subsystem | bgp |\n| Subsystem | vpp |\n", "has 2 Subsystem rows"},
+		{"post-release-repeated", other, "| Subsystem | bgp |\n| Subsystem | fleet |\n", "has 2 Subsystem rows"},
 		{"post-release-unknown", other, "| Subsystem | bfd |\n", "names bfd in its Subsystem row, which website/data/release-components.json does not hold"},
 		{"post-release-release-row", other, "| Subsystem | bgp |\n", ""},
-		{"post-release-after-row", "plan/post-release/features/spec-dataplane.md", "| Subsystem | vpp |\n", ""},
+		{"post-release-after-row", "plan/post-release/features/spec-dataplane.md", "| Subsystem | fleet |\n", ""},
 		{"proposal-undeclared", "plan/proposals/spec-idea.md", "", ""},
 	}
 	for _, test := range cases {

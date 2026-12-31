@@ -348,44 +348,47 @@ func TestTheClosedSpecsOpenAsAPopover(t *testing.T) {
 	}
 }
 
-// TestVPPIsShownAfterTheRelease pins the owner ruling that VPP is shown apart,
-// after the first release and outside the count, as working but not supported
-// in the first release.
+// TestVPPIsAReleaseComponent pins the owner ruling that VPP is a data plane of
+// the first release, beside the Linux kernel.
 //
-// Method: it requires this checkout's components file to hold VPP among the
-// components after the release, saying so, and no release component named
-// VPP; and the fixture's homepage to show the VPP strip apart from the cells.
-// MUTATION: moving VPP into the release components, or changing its note, turns it red.
-func TestVPPIsShownAfterTheRelease(t *testing.T) {
+// Method: it requires this checkout's components file to hold VPP once among
+// the release components, and nothing named VPP after the release.
+// MUTATION: moving VPP after the release, or dropping it, turns it red.
+func TestVPPIsAReleaseComponent(t *testing.T) {
 	components := checkoutReleaseComponents(t)
-	vpp := slices.IndexFunc(components.After, func(component releaseComponent) bool { return component.ID == "vpp" })
-	if vpp < 0 {
-		t.Fatal("the components file shows no VPP after the first release (owner ruling, website/AI.md)")
+	isVPP := func(component releaseComponent) bool {
+		return component.ID == "vpp" || strings.Contains(component.Short, "VPP")
 	}
-	if note := components.After[vpp].Note; note != "Partial kernel parity, unsupported" {
-		t.Errorf("the VPP note reads %q, want \"Partial kernel parity, unsupported\"", note)
+	if !slices.ContainsFunc(components.Release, isVPP) {
+		t.Error("the components file shows no VPP in the first release (owner ruling, website/AI.md)")
 	}
-	for _, component := range components.Release {
-		if component.ID == "vpp" || strings.Contains(component.Short, "VPP") {
-			t.Errorf("the release component %s (%s) counts VPP", component.ID, component.Short)
-		}
+	if slices.ContainsFunc(components.After, isVPP) {
+		t.Error("the components file still shows VPP after the first release (owner ruling, website/AI.md)")
 	}
+}
 
+// TestAComponentAfterTheReleaseIsShownApart pins the owner ruling that a
+// component after the first release is shown apart and outside the count.
+//
+// Method: it requires the fixture's homepage to show the fleet strip, with its
+// note and its spec count, apart from the cells.
+// MUTATION: rendering the after components among the cells turns it red.
+func TestAComponentAfterTheReleaseIsShownApart(t *testing.T) {
 	section := homeReleaseSection(t)
 	if got := strings.Count(section, `<span class="release-after-tag">Planned for after the first release</span>`); got != 1 {
 		t.Errorf("the after-release row carries its label %d times, want once", got)
 	}
 	strip := sliceBetween(t, section, `<a class="release-after"`, "</a>")
 	for _, want := range []string{
-		`<strong>VPP data plane</strong><span>Partial kernel parity, unsupported</span>`,
+		`<strong>Fleet</strong><span>One hub for several routers</span>`,
 		`<span class="release-after-count">1 spec</span>`,
 	} {
 		if !strings.Contains(strip, want) {
-			t.Errorf("the VPP strip lacks %s", want)
+			t.Errorf("the fleet strip lacks %s", want)
 		}
 	}
-	if cells := sliceBetween(t, section, `<ol class="release-cells">`, "</ol>"); strings.Contains(cells, "VPP") {
-		t.Error("VPP has a cell among the release components")
+	if cells := sliceBetween(t, section, `<ol class="release-cells">`, "</ol>"); strings.Contains(cells, "Fleet") {
+		t.Error("the fleet component has a cell among the release components")
 	}
 }
 
@@ -462,11 +465,6 @@ func TestReleaseCellsCarryOverlayDataThroughHistoryMarkers(t *testing.T) {
 		}
 		if len(component.Capabilities) == 0 {
 			t.Errorf("release component %q lists no concrete capabilities in website/%s", component.ID, components.File)
-		}
-		for _, capText := range component.Capabilities {
-			if strings.Contains(capText, "VPP") {
-				t.Errorf("release component %q capability %q mentions VPP (owner ruling: VPP stays after the release)", component.ID, capText)
-			}
 		}
 	}
 

@@ -176,7 +176,22 @@
         "IPv6 Router Advertisements (SLAAC, RDNSS, and RFC 7084 DHCPv6-PD CE role)",
         "Reverse-path filtering (RPF), traffic shaping/QoS, and eBPF per-port/IP traffic accounting"
       ],
-      "limitations": "First release targets the Linux kernel data plane only; FlowSpec has a few partial RFC 8955/8956 predicates.",
+      "limitations": "FlowSpec has a few partial RFC 8955/8956 predicates.",
+      "specs": []
+    },
+    {
+      "id": "vpp",
+      "short": "VPP data plane",
+      "title": "VPP data plane",
+      "summary": "Forwarding with VPP in place of the Linux kernel, managed by Ze.",
+      "capabilities": [
+        "VPP process management: start, network card binding, health checks and recovery",
+        "Route programming with ECMP, LFA and TI-LFA backup paths, MPLS labels and SRv6",
+        "Interfaces: Ethernet, VLAN, bridge, bond, WireGuard, GRE/VXLAN/IPIP tunnels and network instances",
+        "Linux devices for VPP interfaces, so BGP, SSH and the other services run on them",
+        "Firewall ACLs, NAT44, traffic policing, IPsec, VRRPv3 and PPPoE subscriber sessions"
+      ],
+      "limitations": "L2TP, policy routing, packet sampling, the PPPoE client and the IPv4 DHCP client need the Linux kernel data plane.",
       "specs": []
     },
     {
@@ -266,13 +281,6 @@
     }
   ],
   "after": [
-    {
-      "id": "vpp",
-      "short": "VPP data plane",
-      "title": "VPP data plane",
-      "note": "Partial kernel parity, unsupported",
-      "specs": []
-    },
     {
       "id": "fleet",
       "short": "Fleet",

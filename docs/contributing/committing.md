@@ -652,7 +652,7 @@ countdown to the first release"): a spec under `plan/release/` or
 row is refused, and so is a release spec naming a component after the
 release and a spec that both carries a row and is listed in the catalogue.
 A post-release spec may name any component, a release one such as `bgp` or
-one after the release such as `vpp`; a catalogue list naming it does not
+one after the release such as `fleet`; a catalogue list naming it does not
 stand in for its row. A proposal under `plan/proposals/` owes no row. A
 commit that carries the catalogue has
 every spec the tree will hold judged against it, so an id it drops cannot

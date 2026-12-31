@@ -1494,7 +1494,7 @@ component.
 |-------|------------------|
 | `quarter` | The day, written `YYYY-MM-DD`, from which progress is measured. The specs open on the day before it are the start. When the history holds no day before it, the build stops and names this field |
 | `release` | The components of the first release. Each has an `id`, a `short` name for its cell, a `title` for the cell's tooltip, and `specs`: the proposals under `plan/proposals/` that declare the component here rather than by a Subsystem row (each name is the file name without `spec-` and `.md`). A spec under `plan/release/` or `plan/post-release/` declares it by its row alone |
-| `after` | The components after the first release, each with a `note` that its strip shows. VPP is there, with the note "works, but is not supported in the first release". Their specs are counted in the strip, never in the headline |
+| `after` | The components after the first release, each with a `note` that its strip shows. Fleet management is there, with the note "Planned for after the first release". Their specs are counted in the strip, never in the headline |
 | `closed-before-rows` | Each release spec the quarter closed before specs carried a Subsystem row, with its component. It only shrinks |
 <!-- source: internal/le/site/components/components.go -- Catalog, Component, Parse -->
 
