@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 
 	"go.fd.io/govpp/api"
+	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/ip_types"
@@ -249,11 +250,11 @@ func (m *monitor) handleDADEvent(ev *ip6_dad.IP6DadEvent) {
 		return
 	}
 	name := m.interfaceNameForDAD(ev.SwIfIndex)
-	// RFC 4862 Section 5.4.5: "A tentative address that is determined to be a duplicate as described above MUST NOT be assigned to an interface, and the node SHOULD log a system management error."
-	logger().Error("ifacevpp: IPv6 Duplicate Address Detection failed (RFC 4862 Section 5.4.5 conflict); removing duplicate address from VPP interface",
-		"interface", name, "sw_if_index", uint32(ev.SwIfIndex), "address", addr.String(),
-		"code", codeDoctorVPPMonitorEmit, "fix", fixVPPMonitorEmit)
 	if m.dupCh == nil {
+		// RFC 4862 Section 5.4.5: "A tentative address that is determined to be a duplicate as described above MUST NOT be assigned to an interface, and the node SHOULD log a system management error."
+		logger().Error("ifacevpp: IPv6 Duplicate Address Detection failed (RFC 4862 Section 5.4.5 conflict); removing duplicate address from VPP interface",
+			"interface", name, "sw_if_index", uint32(ev.SwIfIndex), "address", addr.String(),
+			"code", codeDoctorVPPMonitorEmit, "fix", fixVPPMonitorEmit)
 		return
 	}
 	key := dadKey{index: ev.SwIfIndex, addr: addr}
@@ -314,6 +315,21 @@ func (m *monitor) removeDuplicateAddress(key dadKey) {
 		return
 	}
 	name := m.interfaceNameForDAD(key.index)
+	isLoopback, lbErr := b.isLoopbackInterfaceLocked(key.index)
+	if lbErr != nil {
+		logger().Warn("ifacevpp: could not check interface type before handling VPP IPv6 DAD duplicate event",
+			"interface", name, "sw_if_index", uint32(key.index), "address", key.addr.String(), "err", lbErr,
+			"code", codeDoctorVPPMonitorEmit, "fix", fixVPPMonitorEmit)
+		return
+	}
+	if isLoopback {
+		b.dad.recordEvent(key.index, key.addr, ip6_dad.IP6_DAD_STATE_PREFERRED)
+		return
+	}
+	// RFC 4862 Section 5.4.5: "A tentative address that is determined to be a duplicate as described above MUST NOT be assigned to an interface, and the node SHOULD log a system management error."
+	logger().Error("ifacevpp: IPv6 Duplicate Address Detection failed (RFC 4862 Section 5.4.5 conflict); removing duplicate address from VPP interface",
+		"interface", name, "sw_if_index", uint32(key.index), "address", key.addr.String(),
+		"code", codeDoctorVPPMonitorEmit, "fix", fixVPPMonitorEmit)
 	prefix, found, err := b.dumpIPv6PrefixForAddrLocked(key.index, key.addr)
 	if err != nil {
 		logger().Warn("ifacevpp: could not read VPP IPv6 prefix length to remove duplicate address",
@@ -344,6 +360,30 @@ func (m *monitor) removeDuplicateAddress(key dadKey) {
 	}
 	b.dad.clearAddr(key.index, key.addr)
 	b.emitAddress(ifaceevents.EventAddrRemoved, name, key.index, prefix)
+}
+
+// isLoopbackInterfaceLocked reports whether VPP's sw_if_index idx is a
+// simulated-Ethernet loopback interface. RFC 4862 Section 5.4 exempts
+// loopback interfaces from Duplicate Address Detection, and VPP v26.06
+// ip6_dad only skips ::1 rather than loopback interfaces; an LCP-mirrored
+// loopback echoes its own DAD probes via Linux and triggers spurious
+// IP6_DAD_STATE_DUPLICATE events. The caller MUST hold opMu.
+func (b *vppBackendImpl) isLoopbackInterfaceLocked(idx interface_types.InterfaceIndex) (bool, error) {
+	ctx := b.ch.SendMultiRequest(&interfaces.SwInterfaceDump{SwIfIndex: idx})
+	// Bounded by VPP: the dump ends with its last-reply marker.
+	for {
+		details := &interfaces.SwInterfaceDetails{}
+		last, err := ctx.ReceiveReply(details)
+		if err != nil {
+			return false, fmt.Errorf("SwInterfaceDump(sw_if_index %d): %w", idx, err)
+		}
+		if last {
+			return false, nil
+		}
+		if details.SwIfIndex == idx {
+			return trimCString(details.InterfaceDevType) == vppDevClassLoopback, nil
+		}
+	}
 }
 
 // dumpIPv6PrefixForAddrLocked queries VPP's IPv6 addresses on idx and returns

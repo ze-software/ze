@@ -87,6 +87,8 @@ func (b *vppBackendImpl) dumpByName(name string) ([]interfaces.SwInterfaceDetail
 // available, each InterfaceInfo.Stats is populated from the stats segment
 // so rate.go can compute RxPps/RxBps (dataplane-agnostic rate signal).
 func (b *vppBackendImpl) ListInterfaces() ([]iface.InterfaceInfo, error) {
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
 	details, err := b.dumpAllInterfaces()
 	if err != nil {
 		return nil, err
@@ -248,7 +250,9 @@ func attachVPPIfaceStats(info *iface.InterfaceInfo, statsMap map[string]*iface.I
 // answer never reports an interface as holding no address when its
 // addresses were not read.
 func (b *vppBackendImpl) GetInterface(name string) (*iface.InterfaceInfo, error) {
-	details, err := b.detailsByName(name)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	details, err := b.detailsByNameLocked(name)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +290,9 @@ func (b *vppBackendImpl) GetInterface(name string) (*iface.InterfaceInfo, error)
 // issues no address dump, so a failed address dump cannot fail it:
 // Addresses is nil and AddressesRead false, as Backend.GetLink specifies.
 func (b *vppBackendImpl) GetLink(name string) (*iface.InterfaceInfo, error) {
-	details, err := b.detailsByName(name)
+	b.opMu.Lock()
+	defer b.opMu.Unlock()
+	details, err := b.detailsByNameLocked(name)
 	if err != nil {
 		return nil, err
 	}
@@ -344,19 +350,14 @@ func (b *vppBackendImpl) fillParentMAC(info *iface.InterfaceInfo, d *interfaces.
 	return nil
 }
 
-// detailsByName returns the SwInterfaceDetails of the interface named name.
-// Registered names are verified through resolveVerifiedLocked: a missed
+// detailsByNameLocked returns the SwInterfaceDetails of the interface named
+// name. Registered names are verified through resolveVerifiedLocked: a missed
 // external delete evicts the stale entry and returns wrapped
 // iface.ErrInterfaceNotFound, a reused sw_if_index returns wrapped
 // iface.ErrStaleInterfaceIndex, and transport errors propagate intact.
 // Unregistered names use VPP's substring filter, followed by an exact name
 // check; an absent unregistered name wraps iface.ErrInterfaceNotFound.
-func (b *vppBackendImpl) detailsByName(name string) (*interfaces.SwInterfaceDetails, error) {
-	b.opMu.Lock()
-	defer b.opMu.Unlock()
-	return b.detailsByNameLocked(name)
-}
-
+// The caller MUST hold opMu.
 func (b *vppBackendImpl) detailsByNameLocked(name string) (*interfaces.SwInterfaceDetails, error) {
 	if err := b.ensureChannel(); err != nil {
 		return nil, err

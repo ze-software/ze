@@ -1076,11 +1076,14 @@ func (b *vppBackendImpl) Close() error {
 	b.stopLatePortWorker()
 	b.StopMonitor()
 	b.dad.reset()
+	b.opMu.Lock()
 	b.chMu.Lock()
 	ch := b.ch
 	b.ch = nil
+	b.chReady = false
 	b.closed = true
 	b.chMu.Unlock()
+	b.opMu.Unlock()
 	if ch != nil {
 		ch.Close()
 	}

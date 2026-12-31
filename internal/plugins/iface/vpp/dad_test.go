@@ -649,6 +649,61 @@ func TestVPPDADDuplicateRemovesAddressAndReportsFailure(t *testing.T) {
 			t.Fatalf("RemoveAddress(absent) = %v, want errors.Is(_, api.ADDRESS_NOT_FOUND_FOR_INTERFACE)", err)
 		}
 	})
+
+	t.Run("duplicate_ignores_loopback_self_echo", func(t *testing.T) {
+		logs := captureVPPLogs(t, slog.LevelInfo)
+		ch := newDADTestChannel()
+		ch.links[8] = interfaces.SwInterfaceDetails{
+			SwIfIndex:        8,
+			SupSwIfIndex:     8,
+			InterfaceName:    "loop0",
+			InterfaceDevType: vppDevClassLoopback,
+			Tag:              "ze:" + dadTestDummy,
+			LinkMtu:          1500,
+			Mtu:              []uint32{1500, 0, 0, 0},
+		}
+		b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
+		bus := &recordingBus{}
+		if err := b.StartMonitor(bus); err != nil {
+			t.Fatalf("StartMonitor: %v", err)
+		}
+		defer b.StopMonitor()
+
+		const loopAddr = "fd00:255:1::1"
+		if err := b.AddAddress(dadTestDummy, loopAddr+"/128"); err != nil {
+			t.Fatalf("AddAddress(loopback): %v", err)
+		}
+		ch.pushDAD(&ip6_dad.IP6DadEvent{
+			SwIfIndex: 8,
+			Address:   toVPP6Addr(loopAddr),
+			State:     ip6_dad.IP6_DAD_STATE_DUPLICATE,
+		})
+
+		parsed := netip.MustParseAddr(loopAddr)
+		pollCondition(t, func() bool {
+			return b.dad.state(8, parsed) == dadStatePreferred
+		}, "loopback DAD self-echo cleared to preferred")
+
+		if got := ch.delCount.Load(); got != 0 {
+			t.Fatalf("delete count on loopback self-echo = %d, want 0", got)
+		}
+		for i := range bus.len() {
+			if bus.at(i).Type == ifaceevents.EventAddrRemoved {
+				t.Fatalf("unexpected EventAddrRemoved on loopback self-echo: %+v", bus.at(i))
+			}
+		}
+		if strings.Contains(logs.String(), "ERROR") {
+			t.Fatalf("unexpected ERROR log on loopback self-echo: %s", logs.String())
+		}
+		info, err := b.GetInterface(dadTestDummy)
+		if err != nil {
+			t.Fatalf("GetInterface: %v", err)
+		}
+		got, ok := findAddrInfo(info, loopAddr)
+		if !ok || got.Tentative || got.DADFailed {
+			t.Fatalf("loopback addr after self-echo: ok=%t addr=%+v, want Tentative=false DADFailed=false", ok, got)
+		}
+	})
 }
 
 // TestVPPReplaceAddressWithLifetimeIdempotentRefresh verifies AC-1: renewing an
@@ -834,5 +889,83 @@ func TestVPPDADStopMonitorAndDeleteCleanup(t *testing.T) {
 	a, ok := findAddrInfo(info, stoppedAddr)
 	if !ok || a.Tentative || a.DADFailed {
 		t.Fatalf("address after StopMonitor: ok=%t addr=%+v, want Tentative=false DADFailed=false", ok, a)
+	}
+}
+
+type blockingDumpChannel struct {
+	*dadTestChannel
+	onSwIfDump func()
+}
+
+func (c *blockingDumpChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	if _, ok := msg.(*interfaces.SwInterfaceDump); ok && c.onSwIfDump != nil {
+		c.onSwIfDump()
+	}
+	return c.dadTestChannel.SendMultiRequest(msg)
+}
+
+func TestListInterfacesSerializedWithConcurrentClose(t *testing.T) {
+	inner := newDADTestChannel()
+	inner.addrs[7] = append(inner.addrs[7], toAddressWithPrefix(netip.MustParsePrefix(dadTestAddr1+"/64")))
+
+	inDump := make(chan struct{})
+	releaseDump := make(chan struct{})
+	var dumpOnce sync.Once
+	ch := &blockingDumpChannel{
+		dadTestChannel: inner,
+		onSwIfDump: func() {
+			dumpOnce.Do(func() {
+				close(inDump)
+				<-releaseDump
+			})
+		},
+	}
+
+	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
+
+	type listRes struct {
+		infos []iface.InterfaceInfo
+		err   error
+	}
+	listDone := make(chan listRes, 1)
+	go func() {
+		infos, err := b.ListInterfaces()
+		listDone <- listRes{infos: infos, err: err}
+	}()
+
+	<-inDump
+
+	closeDone := make(chan error, 1)
+	go func() {
+		closeDone <- b.Close()
+	}()
+
+	select {
+	case err := <-closeDone:
+		close(releaseDump)
+		t.Fatalf("Close returned %v while ListInterfaces held opMu", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	close(releaseDump)
+	got := <-listDone
+	if got.err != nil {
+		t.Fatalf("ListInterfaces() error = %v", got.err)
+	}
+	if len(got.infos) == 0 {
+		t.Fatal("ListInterfaces() returned no interfaces")
+	}
+	if err := <-closeDone; err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	if _, err := b.ListInterfaces(); !errors.Is(err, errBackendClosed) {
+		t.Fatalf("ListInterfaces() after Close = %v, want errors.Is(_, errBackendClosed)", err)
+	}
+	if _, err := b.GetInterface(dadTestIface); !errors.Is(err, errBackendClosed) {
+		t.Fatalf("GetInterface() after Close = %v, want errors.Is(_, errBackendClosed)", err)
+	}
+	if _, err := b.GetLink(dadTestIface); !errors.Is(err, errBackendClosed) {
+		t.Fatalf("GetLink() after Close = %v, want errors.Is(_, errBackendClosed)", err)
 	}
 }
