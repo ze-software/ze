@@ -478,7 +478,7 @@ func runBootManagementBeforeRouting(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	sshHit, err := aoWaitLogContains(ctx, daemon, "SSH listening", aoLogSSHListening, "subsystem=hub.infra")
+	sshHit, err := aoWaitLogContains(ctx, daemon, "SSH listening", aoLogSSHListening, "subsystem=ssh")
 	if err != nil {
 		return err
 	}
@@ -550,7 +550,7 @@ func runBootBGPIBGPDistanceOrder(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	sshHit, err := aoWaitLogContains(ctx, daemon, "SSH listening", aoLogSSHListening, "subsystem=hub.infra")
+	sshHit, err := aoWaitLogContains(ctx, daemon, "SSH listening", aoLogSSHListening, "subsystem=ssh")
 	if err != nil {
 		return err
 	}
@@ -624,7 +624,7 @@ func runSSHSurvivesBGPLifecycle(ctx context.Context, args []string) error {
 	}
 	defer daemon.stop()
 
-	if _, err := aoWaitLogContains(ctx, daemon, "SSH listening", aoLogSSHListening, "subsystem=hub.infra"); err != nil {
+	if _, err := aoWaitLogContains(ctx, daemon, "SSH listening", aoLogSSHListening, "subsystem=ssh"); err != nil {
 		return err
 	}
 
