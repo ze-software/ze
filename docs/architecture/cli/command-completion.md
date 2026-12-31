@@ -496,7 +496,7 @@ receiving an `ArgCompletionRequest` alongside a copied `CommandContext` carrying
 extracted `Selectors`. A node awaiting a value typed inside a command path
 reads `PathValueArg` using the same definition source as dispatch
 (`argDefSource`), skips commands declaring `ze:inherit "none"`, and serves
-`PathValueHints` in place of children before a value is typed; `HintProducer`
+`PathValueHints` alongside matching child commands before a value is typed; `HintProducer`
 unifies `ArgumentHints` and `PathValueHints` around a single `HintRequest`
 carrying the typed path, instance, completed words, and partial. Builtin
 registrations may also declare `CompleteOnRequest`, `ArgumentCommandLine`

@@ -747,6 +747,10 @@ func (c *TreeCompleter) completeWordsAnswer(rawInput string, words []string, ins
 				matching = append(matching, candidate)
 			}
 		}
+		if !quoteOpen {
+			children := c.matchChildrenForBound(res.node, partial, res.registered, res.bound)
+			matching = appendUnoffered(matching, children)
+		}
 		return CompletionAnswer{Suggestions: matching, TailBytes: tailBytes}, nil
 	}
 

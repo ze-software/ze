@@ -468,7 +468,9 @@ func validRelayCompletionText(s string, allowEmpty bool) bool {
 
 func sanitizeRelayValueCompletions(values []string, err error) ([]plugindispatch.Completion, error) {
 	if errors.Is(err, managedhub.ErrManagedNotServing) {
-		return nil, notServingRelayRefusal()
+		// No hub is serving on this daemon, so there are no local device or
+		// label candidates to suggest; leave static subcommands completable.
+		return []plugindispatch.Completion{}, nil
 	}
 	if err != nil {
 		return nil, err

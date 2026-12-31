@@ -125,7 +125,7 @@ func TestCompletionThroughPathValue(t *testing.T) {
 		assert.Equal(t, []string{"revert"}, suggestedTexts(got))
 	})
 
-	t.Run("PathValueHints replaces child words until value typed", func(t *testing.T) {
+	t.Run("PathValueHints merges with child words until value typed", func(t *testing.T) {
 		var pvReq HintRequest
 		tree := &Node{Children: map[string]*Node{
 			"request": {Children: map[string]*Node{
@@ -148,7 +148,11 @@ func TestCompletionThroughPathValue(t *testing.T) {
 			}},
 		}}
 		completer := NewTreeCompleter(tree)
-		got, err := completer.CompleteChecked("request fleet command device ed")
+		got, err := completer.CompleteChecked("request fleet command device ")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"edge-01", "edge-02", "run"}, suggestedTexts(got))
+
+		got, err = completer.CompleteChecked("request fleet command device ed")
 		require.NoError(t, err)
 		assert.Equal(t, []string{"edge-01", "edge-02"}, suggestedTexts(got))
 		assert.Equal(t, "request fleet command device", pvReq.TypedPath)
