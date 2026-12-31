@@ -6,7 +6,7 @@ expiry. The dataplane is an interface so the same engine drives Linux XFRM and
 VPP.
 
 <!-- source: internal/component/ike/dataplane/dataplane.go -- Dataplane, SAParams, SPParams, SASelector -->
-<!-- source: internal/component/ike/dataplane/xfrm_linux.go -- XFRM netlink API backend -->
+<!-- source: internal/component/ike/dataplane/xfrm_linux.go -- XFRM kernel backend -->
 <!-- source: internal/component/ike/dataplane/vpp.go -- VPP backend -->
 <!-- source: internal/component/ike/engine/child.go -- createFirstChildSA, installChildSA, removeChildSA -->
 <!-- source: internal/component/ike/engine/established.go -- maintainSA, cleanupChild -->

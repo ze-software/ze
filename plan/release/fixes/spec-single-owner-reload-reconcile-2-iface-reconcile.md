@@ -84,7 +84,7 @@ Verified at the producers on 2026-11-26, and again at HEAD on 2026-12-07.
 
 ### Transformation Path
 1. **Event-ordered carrier resync:** `linkEventQueue` owns a monotonic carrier sequence incremented inside `pushCarrier` and recorded on the queue entry. Before `rateTracker.collect` calls `b.ListInterfaces()`, the rate tracker reads the current carrier sequence through a queue method. When the worker drains a carrier entry, it records the last applied sequence for that interface. When `resyncCarrierState` runs for a resync entry stamped with the snapshot sequence, it skips any interface whose last applied sequence is above the stamp or that has a newer carrier entry pending. Only a genuine contradiction whose link state predates the snapshot is repaired and counted in `ze_iface_carrier_resyncs_total`.
-2. **Link change counter on DHCPv6 DAD:** In `counterSource.consume`, a helper parses `unix.IFLA_CARRIER_CHANGES` (`uint32`, 4-byte native-endian payload) from the attributes that follow the `ifinfomsg` header into the counter link record, with a flag saying it was present. The netlink backend's `ListInterfaces` and `readLink` copy them onto `InterfaceInfo.CarrierChanges` / `HasCarrierChanges`, and `ReadAddressState` copies them onto `AddressState`. When `v6Worker` installs addresses, it records the counter and its presence flag from `ReadAddressState`. In `goneDuplicates` / `goneWhileUp`, if `HasCarrierChanges` is true and either the read's counter differs from the one recorded at install (when recorded) or the second read's counter differs from the first, `v6Worker` calls `w.noteMove()` and declines nothing.
+2. **Link change counter on DHCPv6 DAD:** In `counterSource.consume`, a helper parses `unix.IFLA_CARRIER_CHANGES` (`uint32`, 4-byte native-endian payload) from the attributes that follow the `ifinfomsg` header into the counter link record, with a flag saying it was present. The kernel backend's `ListInterfaces` and `readLink` copy them onto `InterfaceInfo.CarrierChanges` / `HasCarrierChanges`, and `ReadAddressState` copies them onto `AddressState`. When `v6Worker` installs addresses, it records the counter and its presence flag from `ReadAddressState`. In `goneDuplicates` / `goneWhileUp`, if `HasCarrierChanges` is true and either the read's counter differs from the one recorded at install (when recorded) or the second read's counter differs from the first, `v6Worker` calls `w.noteMove()` and declines nothing.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -102,7 +102,7 @@ No network protocol wire format, RPC message, EventBus payload, YANG leaf, or pe
 - `linkEventQueue.pushCarrier`, `pushResync`, the worker's carrier drain and `resyncCarrierState`: the per-interface carrier sequence and the resync stamp.
 - `rateTracker.collect` and the `SubscribeCollectNotify` callback: the sequence read before the interface dump, carried to `pushResync`.
 - `InterfaceInfo`, `AddressState` and `ReadAddressState`: the `CarrierChanges` / `HasCarrierChanges` fields.
-- `counterSource.consume`, `ListInterfaces` and `readLink` of the netlink backend: the `IFLA_CARRIER_CHANGES` attribute parse and copy.
+- `counterSource.consume`, `ListInterfaces` and `readLink` of the kernel backend: the `IFLA_CARRIER_CHANGES` attribute parse and copy.
 - `v6Worker` address install, `goneDuplicates` and `goneWhileUp`: the counter record and comparison.
 
 ### Architectural Verification

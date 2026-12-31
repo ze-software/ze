@@ -38,7 +38,7 @@ Reconciliation against HEAD (2026-12-31):
 - [ ] `ai/doors/system.md` - platform registration, compile-tag, and cross-component boundaries (`sysctl` default events and synchronous callbacks instead of direct package coupling)
 - [ ] `internal/component/sysctl/README.md` - sysctl plugin ownership (`SetFloorDefaultNow`, `EventDefault` floor support, `WriteGuard`)
 - [ ] `internal/component/iface/README.md` - interface engine, backend registry, and `sysctl` dependency
-- [ ] `internal/plugins/iface/README.md` - `"kernel"` netlink backend ownership
+- [ ] `internal/plugins/iface/README.md` - `"kernel"` backend ownership
 - [ ] `docs/architecture/core-design.md` - `### Sysctl` three-layer precedence, default conflict rules, and write guards
   -> Constraint: `### Sysctl` must be updated once this spec lands to document floor precedence alongside landed VPP/iface behavior
 - [ ] `docs/architecture/vpp-host-tuning.md` - `## Netlink receive buffer (nl-rx-buffer-size) and net.core.rmem_max floor` (already-landed VPP pattern)

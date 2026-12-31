@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
@@ -56,13 +55,12 @@ func loadFixtureDir(t *testing.T, dir string) map[string]string {
 func TestRetiredSelectorValueSweepRefusesEachShape(t *testing.T) {
 	// VALIDATES: AC-20 -- over the fixture tree under
 	// internal/le/doc/check/testdata/retired_selector/ plus every historical
-	// record read directly from retiredRecords, the sweep refuses every
-	// required selector shape (naming file, line, old value, and kernel) and
-	// separates every covered/near-miss pair for F-1 to F-4, O-1 to O-8, and
-	// line exceptions with zero unexpected findings and zero missed refusals.
-	// PREVENTS: dropping a sub-rule (turning a covered occurrence into an
-	// unexpected refusal) or widening a sub-rule past its near-miss (silently
-	// passing a retired selector value).
+	// record read directly from retiredRecords, the sweep refuses every line
+	// that names a data plane by a retired value (naming file, line, old value,
+	// and kernel), and passes every line where the word names a Linux mechanism,
+	// a program, a path, a DNS flag or a YANG prefix.
+	// PREVENTS: a shape of namesDataPlane that is lost (a refusal is missing) or
+	// that is too wide (an unexpected refusal).
 	files := loadFixtureDir(t, filepath.Join("testdata", "retired_selector"))
 
 	// F-1 records: read directly from retiredRecords so a sweep that copies
@@ -125,13 +123,12 @@ func TestRetiredSelectorValueSweepRefusesEachShape(t *testing.T) {
 		{File: "test/plugin/other-proof.ci", Line: 1, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
 		{File: "internal/component/config/other_retired_test.go", Line: 2, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
 
-		// O-1 near-misses.
+		// Go text, beside identifiers with the same spelling.
 		{File: "internal/sample/o1_sample.go", Line: 5, Old: selectorValTC, Replacement: retiredSelectorReplacement},
 		{File: "internal/sample/o1_sample.go", Line: 6, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 
-		// O-2 near-misses.
+		// A choice and an only-form, beside paths and names of files.
 		{File: "docs/o2_sample.md", Line: 4, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
-		{File: "docs/o2_sample.md", Line: 5, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 		{File: "docs/o2_sample.md", Line: 6, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 		{File: "docs/o2_sample.md", Line: 7, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 		{File: "docs/o2_sample.md", Line: 8, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
@@ -139,46 +136,53 @@ func TestRetiredSelectorValueSweepRefusesEachShape(t *testing.T) {
 		{File: "docs/o2_sample.md", Line: 9, Old: selectorValTC, Replacement: retiredSelectorReplacement},
 		{File: "docs/o2_sample.md", Line: 10, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 
-		// O-3 near-misses.
+		// Capitals, beside the DNS flag TC.
 		{File: "docs/o3_sample.md", Line: 2, Old: selectorValTC, Replacement: retiredSelectorReplacement},
 		{File: "docs/o3_sample.md", Line: 3, Old: selectorValTC, Replacement: retiredSelectorReplacement},
 		{File: "docs/o3_sample.md", Line: 4, Old: selectorValTC, Replacement: retiredSelectorReplacement},
 		{File: "docs/o3_sample.md", Line: 5, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
 
-		// O-4 near-misses.
-		{File: "internal/sample/o4_sample.yang", Line: 5, Old: selectorValTC, Replacement: retiredSelectorReplacement},
-		{File: "internal/sample/o4_sample.yang", Line: 6, Old: selectorValTC, Replacement: retiredSelectorReplacement},
+		// A YANG value beside the module prefix tc.
 		{File: "internal/sample/o4_sample.yang", Line: 7, Old: selectorValTC, Replacement: retiredSelectorReplacement},
 		{File: "internal/sample/o4_sample.yang", Line: 8, Old: selectorValTC, Replacement: retiredSelectorReplacement},
-		{File: "docs/o4_sample.md", Line: 2, Old: selectorValTC, Replacement: retiredSelectorReplacement},
 
-		// O-5 near-misses.
+		// A backend and a data plane, beside Linux mechanisms.
 		{File: "docs/o5_sample.md", Line: 8, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 		{File: "docs/o5_sample.md", Line: 9, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
 		{File: "docs/o5_sample.md", Line: 10, Old: selectorValTC, Replacement: retiredSelectorReplacement},
-		{File: "docs/o5_sample.md", Line: 11, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 
-		// O-6 near-misses.
+		// A choice and a backend after "via" and "through", beside Linux netlink.
 		{File: "docs/o6_sample.md", Line: 4, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 		{File: "docs/o6_sample.md", Line: 5, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
-		{File: "docs/o6_sample.md", Line: 6, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 		{File: "docs/o6_sample.md", Line: 7, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 		{File: "docs/o6_sample.md", Line: 8, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 		{File: "docs/o6_sample.md", Line: 9, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 
-		// O-7 near-misses.
+		// Other phrasings of the same roles. Lines 8 to 11 and 21 to
+		// 27 name mechanisms, and line 20 has a legal use before the refused one.
+		{File: "docs/phrasing_sample.md", Line: 1, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 2, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 3, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 4, Old: selectorValTC, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 5, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 6, Old: selectorValTC, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 7, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 12, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 13, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 14, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 15, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 16, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 17, Old: selectorValTC, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 18, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 19, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 20, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 28, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 29, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 30, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
+		{File: "docs/phrasing_sample.md", Line: 31, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
+
+		// A registration, beside the arguments of a program.
 		{File: "internal/sample/o7_sample.go", Line: 5, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
-		{File: "internal/sample/o7_sample.go", Line: 6, Old: selectorValTC, Replacement: retiredSelectorReplacement},
-
-		// O-8 near-misses. Lines 1 (the command name) and 2 (a netlink group,
-		// O-5) are covered.
-		{File: "docs/o8_sample.md", Line: 3, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
-		{File: "docs/o8_sample.md", Line: 4, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
-		{File: "docs/o8_sample.md", Line: 5, Old: selectorValNFT, Replacement: retiredSelectorReplacement},
-		{File: "docs/o8_sample.md", Line: 6, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
-
-		// Line exception near-miss: undeclared line in the same file.
-		{File: "internal/component/gtsm/doctor.go", Line: 5, Old: selectorValNetlink, Replacement: retiredSelectorReplacement},
 	}
 
 	// Verify every F-1 record path was skipped.
@@ -281,10 +285,8 @@ func TestRetiredSelectorGateAnswersTwoOutsideAGitCheckout(t *testing.T) {
 }
 
 func TestRetiredSelectorValueSweepPassesTheTree(t *testing.T) {
-	// VALIDATES: AC-20 -- every whole-word occurrence of netlink, nft or tc in
-	// the tracked repository checkout is covered by a declared class or line
-	// exception. Expected RED until the N-1 rename converts all remaining
-	// repository users, and GREEN once N-1 lands.
+	// VALIDATES: AC-20 -- no tracked file of the repository names a data plane
+	// by netlink, nft or tc.
 	// PREVENTS: a retired selector value surviving in any tracked file.
 	root, err := lepath.Root()
 	if err != nil {
@@ -299,201 +301,5 @@ func TestRetiredSelectorValueSweepPassesTheTree(t *testing.T) {
 	}
 	if len(report.Matches) != 0 {
 		t.Fatalf("found %d retired selector value occurrence(s):\n%s", len(report.Matches), report.Text())
-	}
-}
-
-// TestRetiredSelectorDecisionCopiesCoverOnlyTheBinding exercises AC-20 over
-// tracked copies of the published N-1 decision. The copy is source evidence;
-// every word in the spec's own explanation remains subject to the sweep.
-func TestRetiredSelectorDecisionCopiesCoverOnlyTheBinding(t *testing.T) {
-	root, err := lepath.Root()
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := os.ReadFile(filepath.Join(root, selectorCoreDesignFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decision string
-	for _, row := range docconsistency.ParseDecisions(string(page)).Rows {
-		if strings.Contains(row.Decision, "should tc and netfilter be renamed to kernel?") {
-			decision = row.Decision
-			break
-		}
-	}
-	if decision == "" {
-		t.Fatal("the N-1 decision must be recorded")
-	}
-	if selectorDecisionCopies.why == "" {
-		t.Fatal("the N-1 exception must give a reason")
-	}
-
-	const spec = "plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md"
-	const unknown = "plan/release/fixes/spec-not-declared-for-this-decision.md"
-	const header = "| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |"
-	const divider = "|---|---|---|---|---|---|"
-	const section = "Design decisions"
-	binding := func(document, heading, statement, explanation string) string {
-		return "| " + document + " | " + heading + " | decision: `scope | source` | \"" + statement + "\" | agrees | " + explanation + " |"
-	}
-	published := binding(selectorCoreDesignFile, section, decision, "uses the kernel plane")
-	words := []string{"netlink", "nft", "tc", "tc"}
-	cases := []struct {
-		line string
-		want []string
-	}{
-		{"## Design documents", nil},
-		{header, nil},
-		{divider, nil},
-		{published, nil},
-		{binding("`"+selectorCoreDesignFile+"`", section, decision, "set firewall backend nft"), []string{"nft"}},
-		{binding(selectorCoreDesignFile, section, decision, decision), words},
-		{binding(selectorCoreDesignFile, section, decision+" amended", "kernel"), words},
-		{binding("docs/architecture/another.md", section, decision, "kernel"), words},
-		{binding(selectorCoreDesignFile, "Overview", decision, "kernel"), words},
-		{"", nil},
-		{header, nil},
-		{published, words}, // A binding in place of the delimiter cannot open the table.
-		{published, words},
-		{"", nil},
-		{header, nil},
-		{"|---|---|text|---|---|---|", nil},
-		{published, words},
-		{"", nil},
-		{header, nil},
-		{"|---|---|---|---|---|", nil},
-		{published, words},
-		{"", nil},
-		{"    " + header, nil},
-		{"    " + divider, nil},
-		{"    " + published, words},
-		{"", nil},
-		{"\t" + header, nil},
-		{divider, nil},
-		{published, words},
-		{"", nil},
-		{header, nil},
-		{" \t" + divider, nil},
-		{published, words},
-		{"", nil},
-		{header, nil},
-		{divider, nil},
-		{"\t" + published, words},
-		{"", nil},
-		{header, nil},
-		{divider, nil},
-		{"    " + published, words},
-		{"", nil},
-		{"   " + header, nil},
-		{" |:---|---:|:---:|---|---|---|", nil},
-		{"  " + published, nil},
-		{"```markdown", nil},
-		{header, nil},
-		{divider, nil},
-		{published, words},
-		{"```", nil},
-		{"## Acceptance Criteria", nil},
-		{header, nil},
-		{divider, nil},
-		{published, words},
-		{"firewall { backend nft; }", []string{"nft"}},
-		{"`monitor system netlink` and an interface backend netlink", []string{"netlink"}},
-	}
-	var lines, want []string
-	for i, tc := range cases {
-		lines = append(lines, tc.line)
-		for _, word := range tc.want {
-			want = append(want, word+"@"+strconv.Itoa(i+1))
-		}
-	}
-	short := strings.Join([]string{"## Design documents", header, divider, published}, "\n")
-	fixture := fixtureRepository(t, map[string]string{
-		selectorCoreDesignFile:   string(page),
-		spec:                     strings.Join(lines, "\n"),
-		selectorFibDummySpecFile: short,
-		unknown:                  short,
-	})
-	report, err := sweepRetiredSelectors(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(report.Unreadable) != 0 {
-		t.Fatalf("sweep found unreadable files: %v", report.Unreadable)
-	}
-	if got := selectorMatchesOf(report, spec); !slices.Equal(got, want) {
-		t.Errorf("reviewed spec: findings %v, want %v", got, want)
-	}
-	if got := selectorMatchesOf(report, selectorFibDummySpecFile); len(got) != 0 {
-		t.Errorf("previously declared spec: unexpected findings %v", got)
-	}
-	if got := selectorMatchesOf(report, unknown); !slices.Equal(got, []string{"netlink@4", "nft@4", "tc@4", "tc@4"}) {
-		t.Errorf("undeclared spec must report all four words on line 4, got %v", got)
-	}
-}
-
-// Every new literal must leave a second occurrence of its own value visible,
-// including when both occurrences are in a Go comment or Markdown sentence.
-func TestRetiredSelectorLiteralDoesNotAuthorizeTheRestOfItsLine(t *testing.T) {
-	check := func(file, word, fragment string) {
-		t.Helper()
-		config := "backend " + word
-		line := "/* " + config + " */ " + fragment + " // " + config
-		first := strings.Index(line, word)
-		last := strings.LastIndex(line, word)
-		for _, start := range []int{first, last} {
-			if retiredSelectorExempt(file, word, line, start, start+len(word)) {
-				t.Errorf("%s exempts %q outside the reviewed literal %q", file, word, fragment)
-			}
-		}
-		inside := strings.Index(strings.ToLower(fragment), word)
-		if inside < 0 {
-			t.Fatalf("%s: %q is missing from its literal %q", file, word, fragment)
-		}
-		inside += strings.Index(line, fragment)
-		if !retiredSelectorExempt(file, word, line, inside, inside+len(word)) {
-			t.Errorf("%s: the literal %q must cover its own %q", file, fragment, word)
-		}
-		var findings []RetiredSelectorMatch
-		scanRetiredSelectorFile(file, []byte(line), "", &findings)
-		if len(findings) != 2 {
-			t.Errorf("%s: expected both outside %q uses and no finding inside %q, got %v", file, word, fragment, findings)
-			return
-		}
-		for _, finding := range findings {
-			if finding.Old != word {
-				t.Errorf("%s: the outside occurrence was %q, want %q", file, finding.Old, word)
-			}
-		}
-	}
-
-	// These examples are independent of the declarations. Moving either one
-	// back into the whole-line table must fail even if its literal disappears.
-	check("website/changes/fragments/dropped-error-4-system-plugins.md", "tc",
-		"- flow-export interfaces where tc sampling was never installed")
-	check("internal/plugins/flowexport/register_doctor_codes.go", "tc",
-		`Title:       "flow-export tc packet-sampling filter teardown failed",`)
-	for _, literal := range &retiredSelectorLiterals {
-		for _, fragment := range literal.lines {
-			check(literal.file, literal.old, fragment)
-		}
-	}
-}
-
-func TestRetiredSelectorEveryExceptionDeclaresItsLines(t *testing.T) {
-	// VALIDATES: every row of retiredSelectorExceptions declares at least one
-	// non-blank line and a known retired selector value.
-	// PREVENTS: a blank line exception that would silence an entire file.
-	for _, exception := range slices.Concat(retiredSelectorLiterals[:], retiredSelectorExceptions[:]) {
-		if _, ok := matchRetiredSelectorValue(exception.old); !ok {
-			t.Errorf("exception %s declares unknown old value %q", exception.file, exception.old)
-		}
-		if len(exception.lines) == 0 {
-			t.Errorf("exception %s %q declares no line", exception.file, exception.old)
-		}
-		for _, line := range exception.lines {
-			if strings.TrimSpace(line) == "" {
-				t.Errorf("exception %s %q declares a blank line, which covers the whole file", exception.file, exception.old)
-			}
-		}
 	}
 }

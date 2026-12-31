@@ -166,7 +166,7 @@ func TestOwedAddressesOfAConfig(t *testing.T) {
 		"vpp backend":         {cfg: config(unchanged), addr: linkLocal, want: true},
 		"zone of the owner":   {cfg: config(unchanged), addr: linkLocal + "%dum0", want: true},
 		"zone of another one": {cfg: config(unchanged), addr: linkLocal + "%eth0"},
-		"kernel backend":      {cfg: config(func(cfg *ifaceConfig) { cfg.Backend = "netlink" }), addr: linkLocal},
+		"kernel backend":      {cfg: config(func(cfg *ifaceConfig) { cfg.Backend = "kernel" }), addr: linkLocal},
 		"disabled unit":       {cfg: config(func(cfg *ifaceConfig) { cfg.Dummy[0].Units[0].Disable = true }), addr: linkLocal},
 		"in an instance": {cfg: config(func(cfg *ifaceConfig) {
 			cfg.Instances = instancesConfig(t, instance("red", 1001, "dum0")).Instances

@@ -19,7 +19,7 @@ const (
 )
 
 // kernelNameBackend refuses a name no device can have before it looks the name
-// up, as the netlink backend does.
+// up, as the kernel backend does.
 type kernelNameBackend struct {
 	*resolveStubBackend
 }

@@ -18,7 +18,7 @@ import (
 // 0x5a000000 mark requirement on OpPush, and refuses OpPop with invalid
 // TableIDs or a valid NextHop alongside a nonzero TableID.
 // PREVENTS: VRF OpPop entries being rejected by the RSVP bypass mark guard or
-// leaking invalid tables / addressed VRF pops into the netlink backend.
+// leaking invalid tables / addressed VRF pops into the kernel backend.
 func TestKernelL3VPNPop(t *testing.T) {
 	t.Run("accepts valid route table OpPop without bypass mark", func(t *testing.T) {
 		mb := newMPLSMockBackend()

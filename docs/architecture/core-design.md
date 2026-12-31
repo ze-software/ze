@@ -360,8 +360,8 @@ le does not hold yet. The retired-name half still reads both. This scope is a
 reading of AC-25 the owner may overturn. It exits 1 on any such line and runs
 as a stage of the full verify. `le doc check retired-selector-values` shares
 the same tracked-file walk and historical records, declares the retired
-data-plane selector values once, and refuses every whole-word occurrence of a
-retired value in a tracked file outside its declared class and line exceptions,
+data-plane selector values once, and refuses a retired value in a tracked file in
+each shape that `namesDataPlane` lists as naming a data plane ([le doc](le/doc.md)),
 running beside `retired-commands` as a stage of the full verify.
 <!-- source: internal/le/le/retired/retired.go -- Retirements -->
 <!-- source: internal/le/le/root/citation.go -- JudgeCitation -->

@@ -87,7 +87,7 @@ spec needs another open spec that names the id.
 - [ ] `ai/doors/system.md` - registration, `ze_bgp`/`ze_vpp` compile-out boundaries, and host-local restart marker contract
   → Constraint: Core/shared packages (`plugin/registry`, `firewall`, `retainedroutes`) NEVER import each other across compile-tag gates or name specific plugins (`flowspec-firewall` answers strictly via `registry` / `firewall` interfaces).
 - [ ] `internal/component/firewall/README.md` - firewall engine, `ApplyAll`, `FlushAllTables`, `MustReserveTableNames`, and backend boundaries
-  → Constraint: `internal/component/firewall` owns backend dispatch, `flushOnStop`, and `LastApplied`; `flowspec-firewall` never imports `nft` or `vpp` dataplane packages directly.
+  → Constraint: `internal/component/firewall` owns backend dispatch, `flushOnStop`, and `LastApplied`; `flowspec-firewall` never imports the `firewall/nft` or `firewall/vpp` package directly.
 - [ ] `internal/plugins/flowspec-firewall/README.md` - `flowspec-firewall` bridge lifecycle, `clearStaleRules`, `ruleMap`, and replay requests
   → Constraint: `flowspec-firewall` stays `RunsInProcessOnly` and acts only on validated `ribevents.FlowSpecChanged` / selection completion events.
 - [ ] `internal/component/bgp/README.md` - `retainedroutes`, `bgp/config`, `bgp/reactor`, and `bgp/plugins/rib`
@@ -412,7 +412,7 @@ spec needs another open spec that names the id.
 |----------|-----|----------|
 | `plugin/server` ↔ `firewall` / `policyroute` / `retainedroutes` | Planned-restart preparation mark (`stopRestart` / `stopRestore` vs `stopShutdown`) and `BeforeStart` effective plugins | Design |
 | `retainedroutes` ↔ host-local restart store | `RestartMarkerStorage` carrying FlowSpec stale rules and canonical dataplane fingerprint beside `database.lock` | Existing / Design |
-| `retainedroutes` / `registry` ↔ `firewall` backends (`nft`, `vpp`) | Read-only structural verification hook (`PreservesFlowSpec` / `VerifyFlowSpecState` or generalized preservation interface) | Design |
+| `retainedroutes` / `registry` ↔ `firewall` backends (`kernel`, `vpp`) | Read-only structural verification hook (`PreservesFlowSpec` / `VerifyFlowSpecState` or generalized preservation interface) | Design |
 | `bgp-rib` ↔ `flowspec-firewall` | `ribevents.FlowSpecChanged`, `ribevents.FamilySelectionComplete`, `ribevents.SelectionComplete`, `bgpevents.DeferralBound` | Existing / Design |
 | `flowspec-firewall` ↔ `firewall.Backend` | Single `firewall.ApplyTables("flowspec", ...)` / `BootEffect` cleanup (`ze_flowspec`) | Design |
 

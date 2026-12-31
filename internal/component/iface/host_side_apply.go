@@ -673,7 +673,7 @@ func giveHostSidesOnConnect(cfg *ifaceConfig, b Backend) error {
 	return nil
 }
 
-// openMirrorBackend opens the host netlink backend for mirroring VPP named
+// openMirrorBackend opens the host kernel backend for mirroring VPP named
 // instances into Linux VRFs when LCP shadows them in Ze's own namespace.
 // Tests override this seam to inject an in-memory netlink stub.
 var openMirrorBackend = func() (Backend, error) {

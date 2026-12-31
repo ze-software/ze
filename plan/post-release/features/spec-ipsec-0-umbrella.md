@@ -356,7 +356,7 @@ Spec 3 is done. Spec 3b extends the data model for EAP/remote-access config.
 3. Config parser reads `vpn ipsec {}` tree, produces typed Go structs (IKEGroup, ESPGroup, SiteToSitePeer)
 4. IKE engine receives config, opens UDP sockets, starts per-peer goroutines
 5. For initiator peers: sends IKE_SA_INIT, negotiates crypto, authenticates (X.509/PSK/EAP)
-6. On successful IKE_AUTH: installs XFRM SA/SP in kernel via dataplane backend (netlink API or VPP API)
+6. On successful IKE_AUTH: installs XFRM SA/SP in kernel via the kernel or the VPP dataplane backend
 7. Kernel routes traffic through XFRM interface, encrypted/decrypted by XFRM SA
 8. IKE engine handles DPD, rekeying, and error recovery; publishes bus events on state changes
 9. For road warrior clients: EAP exchange inside IKE_AUTH, virtual IP assigned via Configuration Payload

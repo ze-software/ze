@@ -101,7 +101,7 @@ type runtimeState struct {
 	// linkIndexes reads the interface index of every link of this host, by
 	// name. A test replaces it.
 	linkIndexes func() (map[string]int, error)
-	// subscribeLink subscribes to netlink-backed control-device link events so
+	// subscribeLink subscribes to kernel control-device link events so
 	// recreated VPP TAP interfaces wake the follower without an EventBus down/created.
 	subscribeLink func(name string) (<-chan ifcomp.LinkEvent, func())
 	// newSockets builds the control transport of a loop, and its echo transport or

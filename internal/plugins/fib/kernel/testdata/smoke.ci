@@ -1,5 +1,5 @@
 # Smoke fixture for the fib-kernel plugin (`internal/plugins/fib/kernel`).
-# Wakes fib-kernel's OnStarted netlink route backend, startupSweep, f.run
+# Wakes fib-kernel's OnStarted kernel route backend, startupSweep, f.run
 # best-change/pending-retry/recovery worker, netlink route monitor, and
 # forwarding sysctl default emission.
 

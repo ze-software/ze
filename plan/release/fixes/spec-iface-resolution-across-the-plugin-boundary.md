@@ -374,7 +374,7 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 ### Entry Point
 - **Plugin resolution call (`bfd`, `ldp`, `isis`, `ospf`, `static`, `cos`, `bgp-healthcheck`):** plugin passes a logical interface name (`wan`, `eth0`, `eth0.100`) to `sdk.(*Plugin).Resolve*` / `Subscribe` (or in-process `iface.*` during Stage 1/in-process plugins).
 - **Daemon rate consumer (`trafficstat`, `web`):** requests interface rates via `plugindispatch.Dispatcher` (`iface.RateCommand`) rather than `iface.ListRates`/`GetRate`.
-- **Firewall lowering (`firewall` -> `nft` / `vpp`):** passes configured interface / topology / set / flowtable / NAT44 logical names through `iface.ResolveDevice` / `iface.ResolveVPPIndex` (and `ResolveTopologyDevices` on `ni.InterfaceDevices`).
+- **Firewall lowering (`firewall` -> `kernel` / `vpp`):** passes configured interface / topology / set / flowtable / NAT44 logical names through `iface.ResolveDevice` / `iface.ResolveVPPIndex` (and `ResolveTopologyDevices` on `ni.InterfaceDevices`).
 
 ### Transformation Path
 1. **Cross-boundary request (`C-1`):** Forkable plugins call SDK resolution methods (or receive daemon-to-plugin `iface` link events for `Subscribe`). Over internal `DirectBridge` and forked `MuxConn`, `sdk.Plugin` calls the `ze-iface:*` `EngineOperationConfigureSafe` handlers registered in `internal/component/iface/cmd`.
@@ -388,7 +388,7 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 |----------|-----|----------|
 | Forked Plugin <-> Daemon (`iface`) | `RegisterEngineOp` JSON RPC (`ze-iface:*`, `EngineOperationConfigureSafe`) + EventBus `LinkEvent` stream (`C-1`) | No |
 | Daemon (`trafficstat`/`web`) <-> `iface` plugin | `plugindispatch.Dispatcher` -> `iface.RateCommand` JSON answer (`C-4`) | No |
-| `firewall` (`nft`/`vpp`) <-> Kernel netlink / GoVPP | In-process `iface.ResolveDevice` / `iface.ResolveVPPIndex` -> resolved OS `ifname` / VPP `sw_if_index` (`C-5`) | No |
+| `firewall` (`kernel`/`vpp`) <-> Kernel netlink / GoVPP | In-process `iface.ResolveDevice` / `iface.ResolveVPPIndex` -> resolved OS `ifname` / VPP `sw_if_index` (`C-5`) | No |
 
 ### Changed-Wire Census
 
@@ -466,7 +466,7 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 |---|-----------|--------------------|-----------------------|
 | 1 | Runs `ospf` or `bfd` as `external` over `interface ethernet wan { os-name eth2; }` | `ospf`/`bfd` calls `sdk` -> `ze-iface:resolve-linux-control` -> daemon `globalResolver` returns `eth2`; socket binds `eth2` | `test/plugin/iface-forked-routing-os-name.ci` |
 | 2 | Configures `static` or `cos` externally or internally on `mac match` port and changes link state | `Subscribe` receives daemon link events; `static`/`cos` updates routes and VLAN QoS map on the resolved OS port | `test/plugin/iface-forked-static-subscribe.ci` |
-| 3 | Applies kernel firewall rule and NAT44/VRF rules on `wan` (`mac match`) and `eth2` (`lan`) | `resolveTopologyDevices` + `nft`/`vpp` lowerings emit resolved OS device names / VPP indexes and enforce rules on actual traffic | `test/plugin/firewall-os-name-mac-match.ci` |
+| 3 | Applies kernel firewall rule and NAT44/VRF rules on `wan` (`mac match`) and `eth2` (`lan`) | `resolveTopologyDevices` + `kernel`/`vpp` lowerings emit resolved OS device names / VPP indexes and enforce rules on actual traffic | `test/plugin/firewall-os-name-mac-match.ci` |
 | 4 | Opens web interface table and `show traffic-stat` while traffic flows | `web` & `trafficstat` query `iface.RateCommand` through `Dispatcher` and display live bps/pps | `TestTrafficStatAndWebReadRatesOverDispatcher` |
 
 ## 🧪 TDD Test Plan
@@ -588,7 +588,7 @@ static boundary gate prevents future unguarded `iface` global calls from slippin
 | Alternative | Why set aside |
 |-------------|---------------|
 | Refuse external start for `bfd`, `ldp`, `isis`, `ospf`, `static`, `cos`, `bgp-healthcheck` via `RunsInProcessOnly: true` | Explicitly rejected by `Owner decisions (2026-11-24)`: internal and forked plugins must behave identically |
-| Sync a full selector-table mirror into every forked plugin at startup instead of RPC | Replicates mutable netlink/VPP link state and backend swaps in every subprocess; on-demand `EngineOperation` RPC + EventBus invalidation matches `owned_devices.go` with one authority |
+| Sync a full selector-table mirror into every forked plugin at startup instead of RPC | Replicates mutable kernel/VPP link state and backend swaps in every subprocess; on-demand `EngineOperation` RPC + EventBus invalidation matches `owned_devices.go` with one authority |
 
 ### Documents departed from
 
@@ -602,7 +602,7 @@ None. Design follows `Owner decisions (2026-11-24)` and existing architecture.
 | C-2 | Enforcement rule in `internal/le/plugin/boundary/pluginboundary.go` once the `14` resolver functions and `ListRates`/`GetRate` are added to `dangerousCalls` | (a) Recommended: stop treating `warnIfExternal(` as an exoneration for resolver calls, honor enclosing plugin `RunsInProcessOnly: true` registrations across subpackages, and keep an explicit daemon-RPC allowlist for `internal/plugins/diag/cmd` so `RunsInProcessOnly` plugins aren't broken while every forkable plugin must use the cross-boundary client; (b) keep simple exact-directory `.IsInternal()` checks (requires boilerplate guards in subpackages like `vrrp/transport`); (c) migrate `RunsInProcessOnly` plugins (`dhcpserver`, `fib/kernel`, `tftpserver`, `imageserver`, `vrrp`, etc.) off `iface` globals to RPC too | Pending |
 | C-3 | Scope of forkable callers besides `bfd`, `ldp`, `isis`, `ospf`: specifically `static`, `cos` (`warnIfExternal` only), `bgp-healthcheck` (unguarded `iface.AddAddress`/`RemoveAddress`), and `tftpserver`/`imageserver` (`RunsInProcessOnly: true` solely for `iface` selector tables) | (a) Recommended: migrate `bfd`, `ldp`, `isis`, `ospf` (including `ipsec_install.go`), `static`, `cos`, and `bgp-healthcheck` onto the cross-boundary path so zero `RunsInProcessOnly: false` plugin breaks or falls back when forked, while keeping `tftpserver` and `imageserver` `RunsInProcessOnly: true` for now; (b) also migrate `tftpserver` and `imageserver` and drop their `RunsInProcessOnly: true`; (c) instead mark `static`, `cos`, and `bgp-healthcheck` `RunsInProcessOnly: true` | Pending |
 | C-4 | `trafficstat/service.go` and `web/page_interfaces.go` still calling `iface.ListRates`/`iface.GetRate` now that `interface` declares `RunsInProcessOnly: true` and `show interface rate` already dispatches via `RateCommand` | (a) Recommended: migrate `trafficstat` and `web` to `plugindispatch.Dispatcher` / `iface.RateCommand` (matching `iface/cmd/interface_rate.go`) and delete `iface.ListRates`/`GetRate` so no daemon component reads `iface` globals; (b) keep `ListRates`/`GetRate` in-process alongside `interface`'s `RunsInProcessOnly: true` and drop the rate-tracker cleanup | Pending |
-| C-5 | Firewall selector lowering scope across kernel `nft` and VPP firewall | (a) Recommended: fix both kernel `nft` (`lowerIfaceMatch`, `MatchOutputInterface`, `isEnslavedMember`, `@interface-group`, VLAN `<entry>.<vlan-id>`, `resolveTopologyDevices` for `mac match`, `applyFlowtable`, `firewall-irr`, plus trailing `*` wildcard refusal on selector entries) AND VPP firewall (`interfaceInstanceMap` and NAT44 `resolveOutsideInterface` via `iface.ResolveVPPIndex`/`ResolveDevice`) in this spec; (b) fix kernel `nft` only here and split VPP firewall `mac match` / NAT44 resolution into a separate spec | Pending |
+| C-5 | Firewall selector lowering scope across kernel `nft` and VPP firewall | (a) Recommended: fix both kernel `nft` (`lowerIfaceMatch`, `MatchOutputInterface`, `isEnslavedMember`, `@interface-group`, VLAN `<entry>.<vlan-id>`, `resolveTopologyDevices` for `mac match`, `applyFlowtable`, `firewall-irr`, plus trailing `*` wildcard refusal on selector entries) AND VPP firewall (`interfaceInstanceMap` and NAT44 `resolveOutsideInterface` via `iface.ResolveVPPIndex`/`ResolveDevice`) in this spec; (b) fix only the kernel firewall here and split VPP firewall `mac match` / NAT44 resolution into a separate spec | Pending |
 
 ## Implementation Steps
 
