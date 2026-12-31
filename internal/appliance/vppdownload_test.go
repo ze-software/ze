@@ -54,7 +54,16 @@ func newPinFixture(t *testing.T) *pinFixture {
 }
 
 func (f *pinFixture) bundle() map[string]any {
-	return f.pin["bundles"].(map[string]any)["linux/"+f.key.Arch].(map[string]any)
+	return pinObject(pinObject(f.pin["bundles"])["linux/"+f.key.Arch])
+}
+
+// pinObject answers v as a JSON object of the fixture this file writes.
+func pinObject(v any) map[string]any {
+	object, ok := v.(map[string]any)
+	if !ok {
+		panic("BUG: the pin fixture holds no object here")
+	}
+	return object
 }
 
 func (f *pinFixture) write(t *testing.T) {
@@ -142,7 +151,7 @@ func TestPinnedVPPBundleRefusals(t *testing.T) {
 		{name: "plain http", change: func(f *pinFixture) { f.bundle()["archive-url"] = "http://example.org/vpp" }, says: "HTTPS"},
 		{name: "no digest", change: func(f *pinFixture) { f.bundle()["manifest-sha256"] = "" }, says: "digest"},
 		{name: "source outside the entry", change: func(f *pinFixture) {
-			f.pin["sources"].([]any)[0].(map[string]any)["name"] = "../escape"
+			f.pin["sources"] = []any{map[string]any{"name": "../escape", "url": "file:///x", "sha256": strings.Repeat("0", 64)}}
 		}, says: "plain file name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

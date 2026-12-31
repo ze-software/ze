@@ -14,7 +14,6 @@ package main
 
 import (
 	"errors"
-	"io"
 	"os"
 
 	"github.com/ze-software/ze/internal/appliance"
@@ -36,7 +35,7 @@ func main() {
 	}
 	entry, err := appliance.CachedVPPBundle(root, "", "")
 	if err != nil {
-		if _, err := io.WriteString(os.Stderr, noVPPMessage(root, err)); err != nil {
+		if _, err := os.Stderr.WriteString(noVPPMessage(root, err)); err != nil {
 			fail(err)
 		}
 		return
@@ -44,7 +43,7 @@ func main() {
 	if err := appliance.WriteVPPOverlay(os.Args[1], entry); err != nil {
 		fail(err)
 	}
-	if _, err := io.WriteString(os.Stdout, embedAnswer); err != nil {
+	if _, err := os.Stdout.WriteString(embedAnswer); err != nil {
 		fail(err)
 	}
 }
@@ -76,6 +75,6 @@ func noVPPMessage(root string, missing error) string {
 
 // fail reports err and exits 1.
 func fail(err error) {
-	_, _ = io.WriteString(os.Stderr, "ze: "+err.Error()+"\n") //nolint:errcheck // nothing is left to report a failed write to
+	_, _ = os.Stderr.WriteString("ze: " + err.Error() + "\n") //nolint:errcheck // nothing is left to report a failed write to
 	os.Exit(1)
 }

@@ -180,7 +180,7 @@ func (a vppAsset) fetch(ctx context.Context, dest string) error {
 	if written > vppAssetBytesMax {
 		return fmt.Errorf("download %s: it is larger than %d bytes, the most one VPP file may have", a.url, vppAssetBytesMax)
 	}
-	if got := hex.EncodeToString(hash.Sum(nil)); got != strings.ToLower(a.sha256) {
+	if got := hex.EncodeToString(hash.Sum(nil)); !strings.EqualFold(got, a.sha256) {
 		return fmt.Errorf("%s served a file with SHA-256 %s, not the %s that %s names, so it was not cached",
 			a.url, got, a.sha256, VPPBundlePinRel)
 	}
