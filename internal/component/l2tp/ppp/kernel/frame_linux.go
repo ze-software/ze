@@ -12,9 +12,9 @@ import (
 )
 
 // NewFDFile wraps a channel or unit descriptor for blocking PPP I/O.
-// /dev/ppp must not use the runtime's epoll path: some kernels do not
-// wake it reliably. A blocking descriptor passed to os.NewFile is not
-// registered with that poller. os.File still serializes Close with new
+// A blocking descriptor passed to os.NewFile is not registered with the
+// runtime poller, so a waiting Read holds an OS thread. Kernel sessions use
+// interruptibleFDFile, which does not. os.File still serializes Close with new
 // operations and retains the descriptor until in-flight syscalls return,
 // preventing reads or repeated closes from using a recycled descriptor.
 //

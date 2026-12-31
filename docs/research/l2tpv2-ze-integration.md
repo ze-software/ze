@@ -1444,7 +1444,9 @@ counter generation and creator backend. Both producers retain native namespace
 files, whose identity must agree before admission. The constructor claims both
 resources independently, so a fresh sibling is closed even if the other owner
 was copied or already consumed. Descriptor labels supply no resource custody.
-The interruptible streams keep those same original files. Original-file death
+The interruptible streams keep those same original files for writes, ioctls and
+custody, and read through a polled duplicate made after the attach. The
+duplicate closes before its original. Original-file death
 refuses admission, and every partial wrapper or panic retains cleanup custody.
 If acquiring the original socket lease finds a closed file, the producer
 returns `os.ErrClosed` with the underlying error before opening a destination.

@@ -71,12 +71,14 @@ func pppPairPeerOperation(channelFD int, command uintptr, peerFD int) error {
 		return unix.EBADF
 	}
 	peer := pppPairPeer{abi: pppPairOwnerABI, fd: int32(peerFD)}
-	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(channelFD), command,
-		uintptr(unsafe.Pointer(&peer))) //nolint:gosec // Root0010 fixed 16-byte peer ABI.
-	if errno != 0 {
-		return errno
-	}
-	return nil
+	return withKernelCallSlot(func() error {
+		_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(channelFD), command,
+			uintptr(unsafe.Pointer(&peer))) //nolint:gosec // Root0010 fixed 16-byte peer ABI.
+		if errno != 0 {
+			return errno
+		}
+		return nil
+	})
 }
 
 func pppPairReadUnitOwner(fd int, owner *pppPairUnitOwner) error {

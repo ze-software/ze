@@ -1,7 +1,7 @@
 //go:build linux
 
 // Design: docs/research/l2tpv2-ze-integration.md -- consuming exact captured files
-// These are original-file ownership models over regular files, not PPP units,
+// These are original-file ownership models over socket pairs, not PPP units,
 // protocol negotiation or native counter measurements. Genuine PPP tests are
 // in session_created_integration_linux_test.go.
 
@@ -20,11 +20,27 @@ import (
 	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 )
 
+// capturedModelFile answers one end of a socket pair: like an attached /dev/ppp
+// file, it polls writable and the runtime poller can wait for it.
+func capturedModelFile(t *testing.T) (*os.File, error) {
+	t.Helper()
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	t.Cleanup(func() {
+		if err := unix.Close(pair[1]); err != nil {
+			t.Error(err)
+		}
+	})
+	return os.NewFile(uintptr(pair[0]), "captured-model"), nil
+}
+
 func capturedModelChannel(t *testing.T, file *os.File) *CreatedChannel {
 	t.Helper()
 	if file == nil {
 		var err error
-		file, err = os.CreateTemp(t.TempDir(), "captured-channel-")
+		file, err = capturedModelFile(t)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +64,7 @@ func capturedModelChannel(t *testing.T, file *os.File) *CreatedChannel {
 
 func capturedModelOwners(t *testing.T) (*CreatedUnit, *CreatedChannel, SessionConfig) {
 	t.Helper()
-	file, err := os.CreateTemp(t.TempDir(), "captured-unit-")
+	file, err := capturedModelFile(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +408,7 @@ func TestCapturedSessionPartialUnitWrapperKeepsBothOriginalFiles(t *testing.T) {
 	if physical == nil {
 		t.Fatal("partial physical wrapper was not reached")
 	}
-	capturedFileClosed(t, physical.wake)
+	capturedFileClosed(t, physical.reader)
 }
 
 func TestCapturedSessionUnitWrapperPanicClosesActualChannel(t *testing.T) {
@@ -441,7 +457,7 @@ func TestCapturedSessionUnitWrapperPanicClosesActualChannel(t *testing.T) {
 	if physical == nil {
 		t.Fatal("actual channel wrapper was not reached")
 	}
-	capturedFileClosed(t, physical.wake)
+	capturedFileClosed(t, physical.reader)
 }
 
 func TestCapturedSessionDiscardsChangedOriginalReceipt(t *testing.T) {

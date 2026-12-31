@@ -63,6 +63,14 @@ func TestKernelNativeReleasePinsRealUnitBirth(t *testing.T) {
 	if _, err := ioctlGetSetInt(unitFD, 0x40047459, 0x200); err != nil {
 		t.Fatal(err)
 	}
+	// The control stream is a second quiet unit: a session's files are always
+	// attached, and no peer sends a frame here.
+	if _, err := ioctlGetSetInt(channelFD, pppiocNewUnit, -1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ioctlGetSetInt(channelFD, 0x40047459, 0x200); err != nil {
+		t.Fatal(err)
+	}
 	cfg := sessionTestConfig()
 	cfg.ChanFD, cfg.UnitFD, cfg.UnitNum = channelFD, unitFD, unit
 	cfg.InterfaceName = fmt.Sprintf("ppp%d", unit)
@@ -74,8 +82,7 @@ func TestKernelNativeReleasePinsRealUnitBirth(t *testing.T) {
 	sessionTestUnit(cfg).info.fd = cfg.UnitFD
 	sessionTestUnit(cfg).info.number = cfg.UnitNum
 	sessionTestUnit(cfg).info.identity = ppp.SessionIdentity{InterfaceName: cfg.InterfaceName, NativeIndex: uint32(created.Attrs().Index)}
-	// The control /dev/ppp file is deliberately unattached, as in the native
-	// quiesce proof. The unit is real; demand mode keeps its own read blocked.
+	// Both files are real units, and demand mode keeps both reads waiting.
 	entered := make(chan int, 2)
 	var physicalReaders []*interruptibleFDFile
 	ops := productionSessionOps()
@@ -89,9 +96,8 @@ func TestKernelNativeReleasePinsRealUnitBirth(t *testing.T) {
 		if !ok {
 			t.Fatalf("native stream has type %T, want *interruptibleFDFile", stream)
 		}
-		reader.readFrame = func(channel, wake int, buffer []byte) (int, error) {
+		reader.beforeRead = func() {
 			entered <- fd
-			return pollThenRead(channel, wake, buffer)
 		}
 		physicalReaders = append(physicalReaders, reader)
 		return reader, nil
@@ -131,7 +137,7 @@ func TestKernelNativeReleasePinsRealUnitBirth(t *testing.T) {
 			if err := reader.channel.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
 				t.Error(err)
 			}
-			if err := reader.wake.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			if err := reader.reader.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
 				t.Error(err)
 			}
 		}
@@ -167,11 +173,16 @@ func TestKernelNativeReleasePinsRealUnitBirth(t *testing.T) {
 		case fd := <-entered:
 			seen[fd] = true
 		case <-deadline.C:
-			t.Fatal("real readers never acquired both descriptor leases")
+			t.Fatal("real readers never started")
 		}
 	}
 	if !seen[channelFD] || !seen[unitFD] {
-		t.Fatalf("read leases did not cover both distinct native streams: %v", seen)
+		t.Fatalf("reads did not cover both distinct native streams: %v", seen)
+	}
+	select {
+	case err := <-results:
+		t.Fatalf("a native reader returned with nothing to read: %v", err)
+	case <-time.After(50 * time.Millisecond):
 	}
 	closeResult := make(chan error, 1)
 	closeDone = make(chan struct{})
@@ -185,13 +196,13 @@ func TestKernelNativeReleasePinsRealUnitBirth(t *testing.T) {
 			t.Fatalf("pending release lost its cause: %v", err)
 		}
 	case <-deadline.C:
-		t.Fatal("native Close did not wake and release both borrowed read leases")
+		t.Fatal("native Close did not wake both readers")
 	}
 	for range 2 {
 		select {
 		case err := <-results:
 			if !errors.Is(err, errReadInterrupted) {
-				t.Errorf("native reader did not wake through eventfd: %v", err)
+				t.Errorf("native reader did not wake through the interrupt: %v", err)
 			}
 		case <-deadline.C:
 			t.Fatal("native reader remained blocked behind retained unit ownership")

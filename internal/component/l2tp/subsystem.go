@@ -528,16 +528,13 @@ func (s *Subsystem) onLateMetricsRegistry(gen uint64, reg metrics.Registry) {
 // goroutine. Caller MUST hold s.mu.
 //
 // This MUST run before pppDriver.Stop, and that is a correctness requirement,
-// not a preference. A PPP session's frame reader sits in a BLOCKING read(2) on
-// its /dev/ppp channel descriptor (ppp.NewFDFile keeps the fd out of the Go
-// poller on purpose -- frame_linux.go), and pppSession.run waits for that reader
-// before returning, which Driver.Stop in turn waits for. Closing the channel
-// descriptor does NOT end that read: on Linux close(2) drops one reference to an
-// open file description that the blocked read still holds, so ppp_read is never
-// woken and no error is delivered. The old comment here ("blocking reads return
-// EBADF, per-session goroutines exit") described a shutdown that cannot happen.
+// not a preference. pppSession.run waits for its frame readers before it
+// returns, which Driver.Stop in turn waits for. A kernel session's own Close
+// ends its readers (interruptibleFDFile), but a stream whose reader blocks in
+// read(2) on /dev/ppp does not end when its descriptor closes: close(2) drops one
+// reference to an open file description that the blocked read still holds.
 //
-// What DOES wake the reader is closing the PPPoX socket, which the kernel worker
+// What wakes every kind of reader is closing the PPPoX socket, which the worker
 // owns: pppol2tp_release -> ppp_unregister_channel marks the channel dead and
 // wakes every waiter, so the read returns and the session goroutine unwinds.
 // That is exactly how a RUNTIME session teardown already works -- the reactor

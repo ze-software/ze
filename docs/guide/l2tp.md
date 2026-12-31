@@ -631,11 +631,16 @@ the peer's receive MRU. `show l2tp config` reports the effective `mru` and
 <!-- source: internal/component/l2tp/ppp/frame.go -- MaxFrameLen, MaxFrameBufLen -->
 <!-- source: internal/component/l2tp/ppp/session_run.go -- afterLCPOpen, transmitMRU, writeCodeReject, sendProtocolReject, sendEchoReply -->
 
-PPP descriptors use blocking `os.File` I/O rather than the runtime epoll path.
-Closing a session prevents new operations while an in-flight blocking syscall
-retains its descriptor reference. This keeps a late read or repeated close
-from using a descriptor number the process has since recycled.
-<!-- source: internal/component/l2tp/ppp/kernel/frame_linux.go -- NewFDFile -->
+A PPP reader waits in Go's runtime poller, so an idle line holds no OS thread.
+Linux wakes a poller only when the `/dev/ppp` file was already attached to its
+channel or unit when the poller started to watch it. Ze therefore reads through
+a second descriptor that it makes after the attach. Closing a session ends the
+read, closes that descriptor and then closes the original file, so the kernel
+releases the channel or unit at the close that Ze records.
+When many lines end at the same moment, at most 64 of their disconnects run in
+the kernel at once and the others wait without a thread.
+<!-- source: internal/component/l2tp/ppp/kernel/relay_reader_linux.go -- interruptibleFDFile, openPolledReader -->
+<!-- source: internal/component/l2tp/ppp/kernel/kernel_call_slots.go -- withKernelCallSlot -->
 
 Each session reads both descriptors, one long-lived reader for each. LCP,
 authentication and the first NCP negotiation all run on the channel, because
@@ -2598,7 +2603,7 @@ PPP authentication and NCP settings are now YANG config leaves under
 The subsystem uses a reactor pattern: a single reactor goroutine reads
 the shared UDP socket and dispatches to tunnel state machines. A
 separate timer goroutine handles retransmission and HELLO keepalive.
-PPP negotiation runs on a worker pool for blocking `/dev/ppp` I/O. No
+PPP negotiation runs on goroutines for each session, which wait in Go's poller. No
 goroutine-per-tunnel.
 
 ```

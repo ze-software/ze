@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/l2tp/ppp"
-
 	"golang.org/x/sys/unix"
+
+	"github.com/ze-software/ze/internal/component/l2tp/ppp"
 )
 
-// Real poll-backed borrowed streams must wake on owner closure without peer
-// traffic. The readiness signal occurs inside both held RawConn leases, so
-// Close cannot finish by merely winning a race before either reader starts.
+// Real polled streams must wake on owner closure without peer traffic. Both
+// readers get time to wait in the poller, so Close cannot finish by merely
+// winning a race before either reader starts.
 func TestKernelSessionCloseInterruptsReaders(t *testing.T) {
 	control, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
@@ -65,9 +65,8 @@ func TestKernelSessionCloseInterruptsReaders(t *testing.T) {
 		if !ok {
 			t.Fatalf("kernel reader has type %T, want *interruptibleFDFile", file)
 		}
-		reader.readFrame = func(channel, wake int, buffer []byte) (int, error) {
+		reader.beforeRead = func() {
 			started <- struct{}{}
-			return pollThenRead(channel, wake, buffer)
 		}
 		return reader, nil
 	}
@@ -91,8 +90,13 @@ func TestKernelSessionCloseInterruptsReaders(t *testing.T) {
 		select {
 		case <-started:
 		case <-ctx.Done():
-			t.Fatal("readers never acquired their descriptor leases")
+			t.Fatal("readers never started")
 		}
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("a reader returned with nothing to read: %v", err)
+	case <-time.After(50 * time.Millisecond):
 	}
 	if err := handle.Close(); err != nil {
 		t.Fatal(err)
@@ -101,7 +105,7 @@ func TestKernelSessionCloseInterruptsReaders(t *testing.T) {
 		select {
 		case err := <-done:
 			if !errors.Is(err, errReadInterrupted) {
-				t.Errorf("reader did not return through the eventfd wake: %v", err)
+				t.Errorf("reader did not return through the interrupt: %v", err)
 			}
 		case <-ctx.Done():
 			t.Fatal("reader remained blocked after owner close")

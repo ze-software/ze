@@ -31,10 +31,9 @@ import (
 // errReadInterrupted once InterruptRead runs, and every later Read does too,
 // so Driver.QuiesceSession can stop the channel reader before
 // PPPIOCBRIDGECHAN (spec-home-cpe-14, step 7).
-// METHOD: a /dev/ppp descriptor attached to no channel never polls readable
-// (ppp_poll answers no events while file->private_data is unset), so the
-// Read can only return through the wake. A blocking read(2) would wait
-// forever, which is why the plain file cannot be quiesced.
+// METHOD: a new PPP unit in demand mode (SC_LOOP_TRAFFIC) with no channel never
+// polls readable, so the Read can only return through the wake. A blocking
+// read(2) would wait forever, which is why the plain file cannot be quiesced.
 // PREVENTS: QuiesceSession hanging on a real channel while it passes on a
 // pipe.
 func TestInterruptibleReaderWakesOnDevPPP(t *testing.T) {
@@ -56,6 +55,20 @@ func TestInterruptibleReaderWakesOnDevPPP(t *testing.T) {
 	}
 	if err := dev.Close(); err != nil {
 		t.Fatalf("close the original /dev/ppp descriptor: %v", err)
+	}
+
+	// VALIDATES: a file attached to nothing is refused, since the poller would
+	// never wake its reader, and it stays open for its owner.
+	if refused, err := newInterruptibleFDFile(fd, "ppp-test"); err == nil {
+		_ = refused.Close()
+		t.Fatal("an unattached /dev/ppp file was accepted as a PPP stream")
+	}
+	if _, err := ioctlGetSetInt(fd, pppiocNewUnit, -1); err != nil {
+		t.Fatalf("PPPIOCNEWUNIT after the refusal: %v", err)
+	}
+	// PPPIOCSFLAGS with SC_LOOP_TRAFFIC, as in TestKernelNativeReleasePinsRealUnitBirth.
+	if _, err := ioctlGetSetInt(fd, 0x40047459, 0x200); err != nil {
+		t.Fatalf("PPPIOCSFLAGS: %v", err)
 	}
 
 	file, err := newInterruptibleFDFile(fd, "ppp-test")
