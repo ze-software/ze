@@ -17,13 +17,17 @@ import (
 	"sync"
 	"time"
 
+	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
-const vppEventObserverFixture = "vpp/vpp-event-sub-observer"
+const (
+	vppEventObserverFixture          = "vpp/vpp-event-sub-observer"
+	vppLifecycleIfaceObserverFixture = "vpp/vpp-lifecycle-iface-observer"
+)
 
 type vppEventRecord struct {
 	Namespace string          `json:"namespace"`
@@ -34,6 +38,7 @@ type vppEventRecord struct {
 func init() {
 	Register("vpp/vpp-event-subscription", vppEventSubscriptionDriver)
 	Register(vppEventObserverFixture, vppEventSubObserver)
+	Register(vppLifecycleIfaceObserverFixture, vppLifecycleIfaceObserver)
 }
 
 func vppAllEventNames() []string {
@@ -95,6 +100,75 @@ func vppEventSubObserver(ctx context.Context, args []string) error {
 			return parseErr
 		}
 		if env.Namespace != vppevents.Namespace {
+			return nil
+		}
+		encoded, marshalErr := json.Marshal(vppEventRecord{
+			Namespace: env.Namespace,
+			Event:     env.Event,
+			Payload:   env.Payload,
+		})
+		if marshalErr != nil {
+			return marshalErr
+		}
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_, writeErr := logFile.Write(append(encoded, '\n'))
+		return writeErr
+	})
+	return plugin.Run(ctx, reg)
+}
+
+func ifaceLifecycleEventNames() []string {
+	return []string{
+		ifaceevents.EventUp,
+		ifaceevents.EventDown,
+		ifaceevents.EventAddrAdded,
+		ifaceevents.EventAddrRemoved,
+		ifaceevents.EventInstanceAddrAdded,
+		ifaceevents.EventInstanceAddrRemoved,
+	}
+}
+
+// vppLifecycleIfaceObserver subscribes to interface up/down and address lifecycle
+// events and appends {namespace, event, payload} JSON lines to args[0].
+func vppLifecycleIfaceObserver(ctx context.Context, args []string) error {
+	reg := &sdk.Registration{
+		Receives: nsReceiveDecls(ifaceevents.Namespace, ifaceLifecycleEventNames(), nil),
+	}
+	answered, err := answerQuery(reg)
+	if err != nil {
+		return err
+	}
+	if answered {
+		return nil
+	}
+	if len(args) != 1 {
+		return errors.New("vpp/vpp-lifecycle-iface-observer requires <event-log-path>")
+	}
+	if args[0] == "" {
+		return errors.New("vpp/vpp-lifecycle-iface-observer event log path is empty")
+	}
+
+	logFile, err := os.OpenFile(args[0], os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // fixture scratch log inside temp dir
+	if err != nil {
+		return fmt.Errorf("open interface lifecycle log %s: %w", args[0], err)
+	}
+	defer logFile.Close() //nolint:errcheck // observer shutdown cleanup
+
+	plugin, err := newObserver("vpp-lifecycle-iface-observer")
+	if err != nil {
+		return err
+	}
+	defer plugin.Close() //nolint:errcheck // observer shutdown cleanup
+	plugin.SetEnvelope(true)
+
+	var writeMu sync.Mutex
+	plugin.OnEvent(func(raw string) error {
+		env, parseErr := rpc.ParseEventEnvelope(raw)
+		if parseErr != nil {
+			return parseErr
+		}
+		if env.Namespace != ifaceevents.Namespace {
 			return nil
 		}
 		encoded, marshalErr := json.Marshal(vppEventRecord{

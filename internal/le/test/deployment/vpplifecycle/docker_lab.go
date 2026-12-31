@@ -5,7 +5,6 @@
 package vpplifecycle
 
 import (
-	"archive/tar"
 	"bufio"
 	"context"
 	"encoding/json"
@@ -38,25 +37,36 @@ import (
 )
 
 const (
-	vppRunDir              = "/run/ze-vpp"
-	vppAPISocket           = vppRunDir + "/api.sock"
-	vppCLISocket           = vppRunDir + "/cli.sock"
-	vppStatsSocket         = vppRunDir + "/stats.sock"
-	labMount               = "/run/vpp-lab"
-	srcMount               = "/src"
-	zeRunConfDir           = "/run/ze/lifecycle"
-	zeSSHAddrPath          = zeRunConfDir + "/ssh.addr"
-	zeSSHUser              = "ci"
-	zeSSHPass              = "vpp-lifecycle-cli-login" //nolint:gosec // G101: isolated container lab credential
-	labMemlockBytes uint64 = 512 << 20
-	capNetAdmin            = "NET_ADMIN"
-	capNetRaw              = "NET_RAW"
-	capSysAdmin            = "SYS_ADMIN"
-	vppReadyTimeout        = 45 * time.Second
-	vppQueryTimeout        = 30 * time.Second
-	oneShotTimeout         = 2 * time.Minute
-	buildBudget            = 20 * time.Minute
-	pollSleep              = 200 * time.Millisecond
+	vppRunDir                  = "/run/ze-vpp"
+	vppAPISocket               = vppRunDir + "/api.sock"
+	vppCLISocket               = vppRunDir + "/cli.sock"
+	vppStatsSocket             = vppRunDir + "/stats.sock"
+	labMount                   = "/run/vpp-lab"
+	srcMount                   = "/src"
+	localRuntimeDir            = "/var/lib/ze-local"
+	localZeBinary              = localRuntimeDir + "/ze"
+	localLeBinary              = localRuntimeDir + "/le"
+	localFolderDir             = localRuntimeDir + "/folder"
+	zeRunConfDir               = "/run/ze/lifecycle"
+	zeSSHAddrPath              = zeRunConfDir + "/ssh.addr"
+	zeSSHUser                  = "ci"
+	zeSSHPass                  = "vpp-lifecycle-cli-login" //nolint:gosec // G101: isolated container lab credential
+	labMemlockBytes     uint64 = 512 << 20
+	capNetAdmin                = "NET_ADMIN"
+	capNetRaw                  = "NET_RAW"
+	capSysAdmin                = "SYS_ADMIN"
+	dockerCapAdd               = "--cap-add"
+	sleepEntrypoint            = "sleep"
+	sleepForever               = "infinity"
+	envZEConfigDir             = "ZE_CONFIG_DIR"
+	logLevelInfo               = "info"
+	shDashEC                   = "-ec"
+	vppReadyTimeout            = 45 * time.Second
+	vppQueryTimeout            = 30 * time.Second
+	oneShotTimeout             = 2 * time.Minute
+	stageRuntimeTimeout        = 5 * time.Minute
+	buildBudget                = 20 * time.Minute
+	pollSleep                  = 200 * time.Millisecond
 )
 
 type builtArtifacts struct {
@@ -77,21 +87,22 @@ type vppEventEntry struct {
 }
 
 type execLab struct {
-	ctx       context.Context
-	root      string
-	work      string
-	scenario  string
-	artifacts *builtArtifacts
-	docker    *interoplab.Docker
-	vpp       string
-	peerA     string
-	peerB     string
-	login     string
-	zePIDFile string
-	zeLogPath string
-	eventLog  string
-	obsReady  string
-	progress  func(string)
+	ctx           context.Context
+	root          string
+	work          string
+	scenario      string
+	artifacts     *builtArtifacts
+	docker        *interoplab.Docker
+	vpp           string
+	peerA         string
+	peerB         string
+	login         string
+	zePIDFile     string
+	zeLogPath     string
+	eventLog      string
+	ifaceEventLog string
+	obsReady      string
+	progress      func(string)
 }
 
 // Run executes all selected scenarios (or all declared scenarios if none are named).
@@ -101,7 +112,7 @@ func Run(ctx context.Context, root string, names []string) (Report, error) {
 		return Report{Image: buildvpp.DeploymentImageName}, err
 	}
 	report := Report{Image: buildvpp.DeploymentImageName}
-	artifacts, err := prepareArtifacts(ctx, root, func(msg string) {
+	artifacts, err := prepareArtifacts(ctx, root, needFRRImage(selected), func(msg string) {
 		_, _ = fmt.Fprintln(os.Stderr, msg)
 	})
 	if err != nil {
@@ -152,12 +163,33 @@ func runPreparedScenario(ctx context.Context, root string, artifacts *builtArtif
 		return runFreezeAdoptWithArtifacts(ctx, root, artifacts, progress)
 	case ScenarioPortAfterAPI:
 		return runPortAfterAPIWithArtifacts(ctx, root, artifacts, progress)
+	case ScenarioIGPAdjacencyFRR:
+		return runIGPAdjacencyFRRWithArtifacts(ctx, root, artifacts, progress)
+	case ScenarioRestartLDPBFDFRR:
+		return runRestartLDPBFDFRRWithArtifacts(ctx, root, artifacts, progress)
+	case ScenarioFreezeRestartFRR:
+		return runFreezeRestartFRRWithArtifacts(ctx, root, artifacts, progress)
+	case ScenarioCrashRebindFRR:
+		return runCrashRebindFRRWithArtifacts(ctx, root, artifacts, progress)
+	case ScenarioFreezeTimersFRR:
+		return runFreezeTimersFRRWithArtifacts(ctx, root, artifacts, progress)
+	case ScenarioWithdrawFRR:
+		return runWithdrawFRRWithArtifacts(ctx, root, artifacts, progress)
 	default:
 		return ScenarioReport{Scenario: scenario, Error: "unknown scenario"}, fmt.Errorf("unknown scenario %q", scenario)
 	}
 }
 
-func prepareArtifacts(ctx context.Context, root string, progress func(string)) (*builtArtifacts, error) {
+func needFRRImage(selected []ScenarioSpec) bool {
+	for i := range selected {
+		if strings.HasSuffix(selected[i].Name, "-frr") {
+			return true
+		}
+	}
+	return false
+}
+
+func prepareArtifacts(ctx context.Context, root string, withFRR bool, progress func(string)) (*builtArtifacts, error) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return nil, opererr.Wrap(err, "docker binary is unavailable", "Install Docker or add it to PATH before running vpp-lifecycle.", "which docker")
 	}
@@ -179,6 +211,11 @@ func prepareArtifacts(ctx context.Context, root string, progress func(string)) (
 	docker := interoplab.NewDocker()
 	if err := ensureCachedDeploymentImage(ctx, docker, root); err != nil {
 		return nil, err
+	}
+	if withFRR {
+		if err := ensureFRRImage(ctx, docker, progress); err != nil {
+			return nil, err
+		}
 	}
 
 	zeRel := filepath.Join("tmp", "evidence", "bin", "ze-linux-"+arch)
@@ -294,8 +331,8 @@ func newExecLab(ctx context.Context, root string, artifacts *builtArtifacts, sce
 	if err := os.Chmod(work, 0o755); err != nil { //nolint:gosec // container scratch mount permissions
 		return nil, err
 	}
-	runtimeDir := filepath.Join(work, "folder", "vpp", "runtime")
-	if err := unpackVPPBundleArchive(artifacts.bundle.ArchivePath, runtimeDir); err != nil {
+	bundleTar := filepath.Join(work, "vpp-bundle.tar")
+	if err := decompressZstdTar(artifacts.bundle.ArchivePath, bundleTar); err != nil {
 		_ = os.RemoveAll(work)
 		return nil, err
 	}
@@ -355,8 +392,8 @@ func (l *execLab) startContainers() (cleanup func() string, err error) {
 		WritableNetSysctl: true,
 		Mounts:            mounts,
 		WorkingDirectory:  srcMount,
-		Entrypoint:        "sleep",
-		Command:           []string{"infinity"},
+		Entrypoint:        sleepEntrypoint,
+		Command:           []string{sleepForever},
 	}
 	if err := l.docker.RunDetached(l.ctx, vppSpec); err != nil {
 		if interoplab.ContainerMayExist(err) {
@@ -374,8 +411,8 @@ func (l *execLab) startContainers() (cleanup func() string, err error) {
 			Capabilities:     []string{capNetAdmin},
 			Mounts:           mounts,
 			WorkingDirectory: srcMount,
-			Entrypoint:       "sleep",
-			Command:          []string{"infinity"},
+			Entrypoint:       sleepEntrypoint,
+			Command:          []string{sleepForever},
 		}
 		if err := l.docker.RunDetached(l.ctx, peerSpec); err != nil {
 			if interoplab.ContainerMayExist(err) {
@@ -400,7 +437,7 @@ func (l *execLab) wireVethTopology() error {
 		"ip link add eth2 type veth peer name peer1 && " +
 		"ip link set eth1 up && ip link set eth2 up && " +
 		"sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0"
-	if out, err := l.containerExec(l.vpp, "sh", "-ec", setupVPP); err != nil {
+	if out, err := l.containerExec(l.vpp, "sh", shDashEC, setupVPP); err != nil {
 		return fmt.Errorf("create veth cables in vpp container: %w (%s)", err, out)
 	}
 	if err := l.moveDevToContainer("peer0", l.peerA); err != nil {
@@ -414,7 +451,7 @@ func (l *execLab) wireVethTopology() error {
 		"ip link set peer0 up && " +
 		"ip route replace 198.18.20.0/24 via 198.18.10.1 && " +
 		"ip route replace 198.19.0.0/16 via 198.18.10.1"
-	if out, err := l.containerExec(l.peerA, "sh", "-ec", setupPeerA); err != nil {
+	if out, err := l.containerExec(l.peerA, "sh", shDashEC, setupPeerA); err != nil {
 		return fmt.Errorf("configure peerA interfaces: %w (%s)", err, out)
 	}
 	if err := l.disableTXOffload(l.peerA, "peer0"); err != nil {
@@ -424,7 +461,7 @@ func (l *execLab) wireVethTopology() error {
 	setupPeerB := "ip addr replace 198.18.20.9/24 dev peer1 && " +
 		"ip link set peer1 up && " +
 		"ip route replace 198.18.10.0/24 via 198.18.20.1"
-	if out, err := l.containerExec(l.peerB, "sh", "-ec", setupPeerB); err != nil {
+	if out, err := l.containerExec(l.peerB, "sh", shDashEC, setupPeerB); err != nil {
 		return fmt.Errorf("configure peerB interfaces: %w (%s)", err, out)
 	}
 	if err := l.disableTXOffload(l.peerB, "peer1"); err != nil {
@@ -443,7 +480,7 @@ func (l *execLab) moveDevToContainer(dev, targetContainer string) error {
 		Arguments: []string{
 			"--platform", l.artifacts.platform,
 			"--pid", "container:" + targetContainer,
-			"--cap-add", capNetAdmin,
+			dockerCapAdd, capNetAdmin,
 			"--entrypoint", "ip",
 		},
 		Command: []string{"link", "set", dev, "netns", "1"},
@@ -457,7 +494,7 @@ func (l *execLab) moveDevToContainer(dev, targetContainer string) error {
 
 func (l *execLab) disableTXOffload(container string, devs ...string) error {
 	for _, dev := range devs {
-		if _, err := l.containerExec(container, "sh", "-ec",
+		if _, err := l.containerExec(container, "sh", shDashEC,
 			"if command -v ethtool >/dev/null 2>&1; then ethtool -K "+dev+" tx off rx off tso off gso off >/dev/null 2>&1 || true; fi"); err != nil {
 			return fmt.Errorf("disable tx offload on %s in %s: %w", dev, container, err)
 		}
@@ -466,14 +503,43 @@ func (l *execLab) disableTXOffload(container string, devs ...string) error {
 }
 
 func (l *execLab) zeBinaryInContainer() string {
-	return srcMount + "/" + filepath.ToSlash(l.artifacts.zeRel)
+	return localZeBinary
 }
 
 func (l *execLab) leBinaryInContainer() string {
-	return srcMount + "/" + filepath.ToSlash(l.artifacts.leRel)
+	return localLeBinary
+}
+
+func (l *execLab) stageLocalRuntime() error {
+	srcZe := srcMount + "/" + filepath.ToSlash(l.artifacts.zeRel)
+	srcLe := srcMount + "/" + filepath.ToSlash(l.artifacts.leRel)
+	runtimeDir := localFolderDir + "/vpp/runtime"
+	copyCmd := "rm -rf " + localFolderDir + " && " +
+		"mkdir -p " + runtimeDir + " && " +
+		"tar -xf " + labMount + "/vpp-bundle.tar -C " + runtimeDir + " && " +
+		"rm -f " + labMount + "/vpp-bundle.tar && " +
+		"cp " + srcZe + " " + localZeBinary + " && " +
+		"cp " + srcLe + " " + localLeBinary + " && " +
+		"chmod 0755 " + localZeBinary + " " + localLeBinary
+	var stdout, stderr textbuf.Buffer
+	_, err := l.docker.ExecAttached(l.ctx, interoplab.ContainerExec{
+		Container: l.vpp,
+		Command:   []string{"sh", shDashEC, copyCmd},
+		Stdout:    &stdout,
+		Stderr:    &stderr,
+		Timeout:   stageRuntimeTimeout,
+	})
+	if err != nil {
+		return fmt.Errorf("stage local runtime in vpp container: %w (%s %s)",
+			err, strings.TrimSpace(stdout.String()), strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 func (l *execLab) prepareZeSSHLogin() error {
+	if err := l.stageLocalRuntime(); err != nil {
+		return err
+	}
 	var stdout, stderr textbuf.Buffer
 	_, err := l.docker.ExecAttached(l.ctx, interoplab.ContainerExec{
 		Container:   l.vpp,
@@ -548,22 +614,31 @@ func (l *execLab) startZe(zeConf, portsCLIContent string) error {
 	if err := os.Chmod(l.eventLog, 0o666); err != nil { //nolint:gosec // override host umask so container can append
 		return err
 	}
+	if l.ifaceEventLog != "" {
+		if err := os.WriteFile(l.ifaceEventLog, nil, 0o666); err != nil { //nolint:gosec // world-writable container scratch iface log
+			return err
+		}
+		if err := os.Chmod(l.ifaceEventLog, 0o666); err != nil { //nolint:gosec // override host umask so container can append
+			return err
+		}
+	}
 
 	stageCmd := "mkdir -p " + zeRunConfDir + " /run/ze-vpp /var/log/ze-vpp && " +
 		"rm -f " + zeSSHAddrPath + " && " +
 		"cp " + labMount + "/ze.conf " + zeRunConfDir + "/ze.conf"
-	if out, err := l.containerExec(l.vpp, "sh", "-ec", stageCmd); err != nil {
+	if out, err := l.containerExec(l.vpp, "sh", shDashEC, stageCmd); err != nil {
 		return fmt.Errorf("stage ze config in container: %w (%s)", err, out)
 	}
 
 	env := []interoplab.EnvironmentVariable{
-		{Name: "ZE_FOLDER", Value: labMount + "/folder"},
-		{Name: "ZE_CONFIG_DIR", Value: zeRunConfDir},
+		{Name: "ZE_FOLDER", Value: localFolderDir},
+		{Name: envZEConfigDir, Value: zeRunConfDir},
 		{Name: "XDG_DATA_HOME", Value: labMount + "/xdg"},
 		{Name: "ZE_SSH_EPHEMERAL", Value: zeSSHAddrPath},
-		{Name: "ZE_LOG_VPP", Value: "debug"},
-		{Name: "ZE_LOG_INTERFACE", Value: "info"},
-		{Name: "ZE_LOG_FIB", Value: "info"},
+		{Name: "ZE_LOG_VPP", Value: logLevelInfo},
+		{Name: "ZE_LOG_INTERFACE", Value: logLevelInfo},
+		{Name: "ZE_LOG_FIB", Value: logLevelInfo},
+		{Name: "ZE_LOG_LDP", Value: logLevelInfo},
 	}
 	launch := "echo $$ > " + labMount + "/ze.pid && exec " + l.zeBinaryInContainer() +
 		" start " + zeRunConfDir + "/ze.conf > " + labMount + "/ze.log 2>&1"
@@ -647,7 +722,7 @@ func (l *execLab) zeCLI(cmd string) (string, error) {
 			{Name: "ZE_SSH_PORT", Value: port},
 			{Name: "ZE_SSH_USERNAME", Value: zeSSHUser},
 			{Name: "ZE_SSH_PASSWORD", Value: zeSSHPass},
-			{Name: "ZE_CONFIG_DIR", Value: zeRunConfDir},
+			{Name: envZEConfigDir, Value: zeRunConfDir},
 		},
 		Stdout:  &stdout,
 		Stderr:  &stderr,
@@ -660,7 +735,11 @@ func (l *execLab) zeCLI(cmd string) (string, error) {
 }
 
 func (l *execLab) readEvents() ([]vppEventEntry, error) {
-	raw, err := os.ReadFile(l.eventLog) //nolint:gosec // lab event log inside scratch dir
+	return readJSONLEventFile(l.eventLog)
+}
+
+func readJSONLEventFile(path string) ([]vppEventEntry, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // lab event log inside scratch dir
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
@@ -675,7 +754,7 @@ func (l *execLab) readEvents() ([]vppEventEntry, error) {
 		}
 		var item vppEventEntry
 		if jsonErr := json.Unmarshal([]byte(trimmed), &item); jsonErr != nil {
-			return nil, fmt.Errorf("decode vpp event line %q: %w", trimmed, jsonErr)
+			return nil, fmt.Errorf("decode event line %q: %w", trimmed, jsonErr)
 		}
 		out = append(out, item)
 	}
@@ -683,9 +762,13 @@ func (l *execLab) readEvents() ([]vppEventEntry, error) {
 }
 
 func countEvent(events []vppEventEntry, eventName string) int {
+	return countNamespacedEvent(events, vppevents.Namespace, eventName)
+}
+
+func countNamespacedEvent(events []vppEventEntry, namespace, eventName string) int {
 	n := 0
 	for i := range events {
-		if events[i].Namespace != vppevents.Namespace {
+		if events[i].Namespace != namespace {
 			continue
 		}
 		if events[i].Event == eventName {
@@ -695,8 +778,23 @@ func countEvent(events []vppEventEntry, eventName string) int {
 	return n
 }
 
+func (l *execLab) zePID() (int, error) {
+	raw, err := os.ReadFile(l.zePIDFile) //nolint:gosec // lab-owned pid file inside scratch dir
+	if err != nil {
+		return 0, fmt.Errorf("read %s: %w", l.zePIDFile, err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return 0, fmt.Errorf("parse ze pid %q: %w", string(raw), err)
+	}
+	if pid <= 0 {
+		return 0, fmt.Errorf("non-positive ze pid %d", pid)
+	}
+	return pid, nil
+}
+
 func (l *execLab) vppPID() (int, error) {
-	out, err := l.containerExec(l.vpp, "sh", "-ec",
+	out, err := l.containerExec(l.vpp, "sh", shDashEC,
 		`for p in /proc/[0-9]*; do c=$(cat "$p/comm" 2>/dev/null || true); if [ "$c" = "vpp_main" ]; then echo "${p##*/}"; fi; done`)
 	if err != nil {
 		return 0, fmt.Errorf("query vpp_main pid: %w (%s)", err, out)
@@ -841,10 +939,7 @@ func (l *execLab) diagnosticContext() string {
 	return tb.String()
 }
 
-func unpackVPPBundleArchive(archivePath, dstDir string) error {
-	if err := os.MkdirAll(dstDir, 0o755); err != nil { //nolint:gosec // container bundle dir permissions
-		return err
-	}
+func decompressZstdTar(archivePath, tarPath string) error {
 	f, err := os.Open(archivePath) //nolint:gosec // validated cached archive path
 	if err != nil {
 		return err
@@ -857,59 +952,12 @@ func unpackVPPBundleArchive(archivePath, dstDir string) error {
 	}
 	defer zr.Close()
 
-	tr := tar.NewReader(zr)
-	for {
-		hdr, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if err := extractBundleTarEntry(tr, hdr, dstDir); err != nil {
-			return err
-		}
-	}
-}
-
-func extractBundleTarEntry(tr *tar.Reader, hdr *tar.Header, dstDir string) error {
-	rel := strings.TrimPrefix(hdr.Name, "./")
-	if rel == "" {
-		return nil
-	}
-	if rel == "." {
-		return nil
-	}
-	target := filepath.Join(dstDir, filepath.FromSlash(rel))
-	if !strings.HasPrefix(target, filepath.Clean(dstDir)+string(filepath.Separator)) {
-		return fmt.Errorf("archive entry %q escapes %s", hdr.Name, dstDir)
-	}
-	mode := os.FileMode(hdr.Mode & 0o777) //nolint:gosec // masked to 9 permission bits
-	switch hdr.Typeflag {
-	case tar.TypeDir:
-		return os.MkdirAll(target, mode|0o755)
-	case tar.TypeSymlink:
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // bundle hierarchy permissions
-			return err
-		}
-		_ = os.Remove(target)
-		return os.Symlink(hdr.Linkname, target)
-	case tar.TypeReg:
-		return writeExtractedBundleFile(tr, target, mode)
-	default:
-		return fmt.Errorf("unexpected tar entry type %q for %s", hdr.Typeflag, hdr.Name)
-	}
-}
-
-func writeExtractedBundleFile(tr *tar.Reader, target string, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // bundle hierarchy permissions
-		return err
-	}
-	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode) //nolint:gosec // validated tar target
+	out, err := os.OpenFile(tarPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644) //nolint:gosec // container-readable single tar archive in lab scratch
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, tr); err != nil {
+	const maxTarBytes = 2 << 30
+	if _, err := io.Copy(out, io.LimitReader(zr, maxTarBytes)); err != nil {
 		_ = out.Close()
 		return err
 	}

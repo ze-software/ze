@@ -12,9 +12,15 @@ import (
 
 // Scenario names for spec-vpp-failure-lifecycle Phase 8.
 const (
-	ScenarioFreezeShort  = "vpp-freeze-short"
-	ScenarioFreezeAdopt  = "vpp-freeze-adopt"
-	ScenarioPortAfterAPI = "vpp-port-after-api"
+	ScenarioFreezeShort      = "vpp-freeze-short"
+	ScenarioFreezeAdopt      = "vpp-freeze-adopt"
+	ScenarioPortAfterAPI     = "vpp-port-after-api"
+	ScenarioIGPAdjacencyFRR  = "vpp-igp-adjacency-frr"
+	ScenarioRestartLDPBFDFRR = "vpp-restart-ldp-bfd-frr"
+	ScenarioFreezeRestartFRR = "vpp-freeze-restart-frr"
+	ScenarioCrashRebindFRR   = "vpp-crash-rebind-frr"
+	ScenarioFreezeTimersFRR  = "vpp-freeze-timers-frr"
+	ScenarioWithdrawFRR      = "vpp-withdraw-frr"
 )
 
 // CheckVerdict records whether a single scenario check passed or failed.
@@ -88,6 +94,36 @@ func AllScenarios() []ScenarioSpec {
 			Name:        ScenarioPortAfterAPI,
 			Description: "Ports appearing after VPP API readiness at initial start and after crash are bound and forward with no commit",
 			Run:         runPortAfterAPIScenario,
+		},
+		{
+			Name:        ScenarioIGPAdjacencyFRR,
+			Description: "OSPFv2, OSPFv3, IS-IS, LDP, and BFD establish over real VPP LCP TAP interfaces against FRR 10.7.1 (AC-36)",
+			Run:         runIGPAdjacencyFRRScenario,
+		},
+		{
+			Name:        ScenarioRestartLDPBFDFRR,
+			Description: "Fast (<15s) VPP restart keeps FRR LDP operational while bouncing BFD; slow (>15s) loss drops both and restores LDP bindings (AC-38, AC-39)",
+			Run:         runRestartLDPBFDFRRScenario,
+		},
+		{
+			Name:        ScenarioFreezeRestartFRR,
+			Description: "30s VPP SIGSTOP lets FRR timers drop IGPs/BGP without Ze down/addr-removed, then restart restores adjacencies, routes, and BGP OPEN F-bit 0 (AC-10, AC-11, AC-23)",
+			Run:         runFreezeRestartFRRScenario,
+		},
+		{
+			Name:        ScenarioCrashRebindFRR,
+			Description: "Fast VPP crash restart rebinds IGPs without FRR adjacency loss, preserves OSPFv3 Interface ID and IS-IS Circuit ID, and keeps routes (AC-32)",
+			Run:         runCrashRebindFRRScenario,
+		},
+		{
+			Name:        ScenarioFreezeTimersFRR,
+			Description: "VPP SIGSTOP below recovery deadline lets FRR expire BFD at detection time and BGP at hold time without VPP withdrawal (AC-12)",
+			Run:         runFreezeTimersFRRScenario,
+		},
+		{
+			Name:        ScenarioWithdrawFRR,
+			Description: "Failed VPP restart deadline withdraws VPP connected/redistributed and VPP-session routes from outside FRR peer, then crash-loop recovery restores them (AC-19, AC-21)",
+			Run:         runWithdrawFRRScenario,
 		},
 	}
 }

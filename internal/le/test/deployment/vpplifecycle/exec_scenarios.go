@@ -32,7 +32,7 @@ type pingTimelineStats struct {
 }
 
 func runFreezeShortScenario(ctx context.Context, root string, progress func(string)) (ScenarioReport, error) {
-	artifacts, err := prepareArtifacts(ctx, root, progress)
+	artifacts, err := prepareArtifacts(ctx, root, false, progress)
 	if err != nil {
 		return ScenarioReport{Scenario: ScenarioFreezeShort, Error: err.Error()}, err
 	}
@@ -166,7 +166,7 @@ func runFreezeShortWithArtifacts(ctx context.Context, root string, artifacts *bu
 }
 
 func runFreezeAdoptScenario(ctx context.Context, root string, progress func(string)) (ScenarioReport, error) {
-	artifacts, err := prepareArtifacts(ctx, root, progress)
+	artifacts, err := prepareArtifacts(ctx, root, false, progress)
 	if err != nil {
 		return ScenarioReport{Scenario: ScenarioFreezeAdopt, Error: err.Error()}, err
 	}
@@ -374,7 +374,7 @@ func runFreezeAdoptWithArtifacts(ctx context.Context, root string, artifacts *bu
 }
 
 func runPortAfterAPIScenario(ctx context.Context, root string, progress func(string)) (ScenarioReport, error) {
-	artifacts, err := prepareArtifacts(ctx, root, progress)
+	artifacts, err := prepareArtifacts(ctx, root, false, progress)
 	if err != nil {
 		return ScenarioReport{Scenario: ScenarioPortAfterAPI, Error: err.Error()}, err
 	}
