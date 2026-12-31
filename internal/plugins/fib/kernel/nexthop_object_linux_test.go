@@ -303,11 +303,11 @@ func (h *fakeNHNetlinkHandle) RouteListFiltered(family int, filter *netlink.Rout
 			Type:     unix.RTN_UNICAST,
 		})
 	}
-	for _, dr := range h.kernel.directRoutes {
-		addIfMatches(dr)
+	for i := range h.kernel.directRoutes {
+		addIfMatches(h.kernel.directRoutes[i])
 	}
-	for _, fr := range h.foreignRoutes {
-		addIfMatches(fr)
+	for i := range h.foreignRoutes {
+		addIfMatches(h.foreignRoutes[i])
 	}
 	return out, nil
 }

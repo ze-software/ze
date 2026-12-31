@@ -250,8 +250,7 @@ func table(s *session) leaction.Area {
 		Summary: "run every ExaBGP compatibility case",
 		Why:     "build the isolated ze and le test subjects and run every ExaBGP compatibility case",
 		Answer:  s.runExaBGP,
-	})
-	rows = append(rows, leaction.Action{
+	}, leaction.Action{
 		Verb:    fleetWebVerb,
 		Heavy:   true,
 		Does:    runDoes,

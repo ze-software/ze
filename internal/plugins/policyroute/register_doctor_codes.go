@@ -109,7 +109,7 @@ var runtimeDoctorChecks = []diagnostic.DoctorCheck{
 		Phase:        diagnostic.DoctorPhaseRuntime,
 		Order:        2081,
 		Component:    pluginName,
-		Dependencies: []string{"netlink"},
+		Dependencies: []string{depNetlink},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codePolicyRouteNextHop},
 		Check: func(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
@@ -121,7 +121,7 @@ var runtimeDoctorChecks = []diagnostic.DoctorCheck{
 		Phase:        diagnostic.DoctorPhaseRuntime,
 		Order:        2082,
 		Component:    pluginName,
-		Dependencies: []string{"netlink"},
+		Dependencies: []string{depNetlink},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codePolicyRouteLeft},
 		Check: func(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
@@ -133,7 +133,7 @@ var runtimeDoctorChecks = []diagnostic.DoctorCheck{
 		Phase:        diagnostic.DoctorPhaseRuntime,
 		Order:        2083,
 		Component:    pluginName,
-		Dependencies: []string{"netlink"},
+		Dependencies: []string{depNetlink},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codePolicyRouteGuard},
 		Check: func(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
@@ -145,7 +145,7 @@ var runtimeDoctorChecks = []diagnostic.DoctorCheck{
 		Phase:        diagnostic.DoctorPhaseRuntime,
 		Order:        2084,
 		Component:    pluginName,
-		Dependencies: []string{"netlink"},
+		Dependencies: []string{depNetlink},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codePolicyRouteHeld},
 		Check: func(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
@@ -157,7 +157,7 @@ var runtimeDoctorChecks = []diagnostic.DoctorCheck{
 		Phase:        diagnostic.DoctorPhaseRuntime,
 		Order:        2085,
 		Component:    pluginName,
-		Dependencies: []string{"netlink"},
+		Dependencies: []string{depNetlink},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codePolicyRouteMember},
 		Check: func(diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {

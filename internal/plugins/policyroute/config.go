@@ -106,7 +106,7 @@ func parsePolicyRoute(name string, m map[string]any) (PolicyRoute, error) {
 	}
 
 	// A packet meets the rules in the order of this slice, and the operator writes that order.
-	entries, err := configorder.Entries(m, "rule", "name")
+	entries, err := configorder.Entries(m, configKeyRule, "name")
 	if err != nil {
 		return PolicyRoute{}, err
 	}

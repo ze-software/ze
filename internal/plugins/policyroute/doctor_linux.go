@@ -58,14 +58,14 @@ var policyRouteDoctorCheck = diagnostic.DoctorCheck{
 	Phase:        diagnostic.DoctorPhasePostConfig,
 	Order:        2080,
 	Component:    pluginName,
-	Dependencies: []string{"netlink"},
+	Dependencies: []string{depNetlink},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes:        []string{codePolicyRouteNetlink},
 	Check:        checkPolicyRouteNetlink,
 }
 
 // policyRoot is the shared top-level root the route list sits under.
-const policyRoot = "policy"
+const policyRoot = configRootPolicy
 
 // checkPolicyRouteNetlink warns when the config carries a policy route and a
 // route netlink handle cannot be opened.
@@ -78,8 +78,11 @@ func checkPolicyRouteNetlink(ctx diagnostic.DoctorCheckContext) []diagnostic.Dia
 	if !ok || tree == nil {
 		return nil
 	}
-	policy := tree.GetContainer(policyRoot)
-	if policy == nil || len(policy.GetList("route")) == 0 {
+	policy := tree.GetContainer(configRootPolicy)
+	if policy == nil {
+		return nil
+	}
+	if len(policy.GetList(configKeyRoute)) == 0 {
 		return nil
 	}
 	if env.IsEnabled(doctorNetlinkFailEnv) {

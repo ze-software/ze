@@ -71,6 +71,8 @@ const (
 	keyBucket      = "bucket"
 	keyFailed      = "failed"
 	keyError       = "error"
+	keyFirstError  = "first-error"
+	keyListError   = "list-error"
 	opAdd          = "add"
 	opReplace      = "replace"
 )
@@ -1091,7 +1093,7 @@ func (f *fibKernel) reportFlushLocked(owned, failed int, firstFailure string, fi
 	if firstErr != nil {
 		detail[keyFailed] = failed
 		detail["first-failure"] = firstFailure
-		detail["first-error"] = firstErr.Error()
+		detail[keyFirstError] = firstErr.Error()
 	}
 	fix := flushFix
 	if mplsOut.hasIssues() {
@@ -1100,11 +1102,11 @@ func (f *fibKernel) reportFlushLocked(owned, failed int, firstFailure string, fi
 		detail[keyMPLSUnattributed] = len(mplsOut.unattributed)
 		detail[keyMPLSFirstLabel] = mplsOut.firstLeftoverLabel()
 		if mplsOut.firstErr != nil && firstErr == nil {
-			detail["first-error"] = mplsOut.firstErr.Error()
+			detail[keyFirstError] = mplsOut.firstErr.Error()
 		}
 	}
 	if listErr != nil {
-		detail["list-error"] = listErr.Error()
+		detail[keyListError] = listErr.Error()
 		message := "FIB flush could not verify the kernel: " + listErr.Error()
 		if failed > 0 {
 			message = "FIB flush left Ze routes in the kernel, which keeps forwarding after Ze stopped: " +
@@ -1117,7 +1119,7 @@ func (f *fibKernel) reportFlushLocked(owned, failed int, firstFailure string, fi
 				strconv.Itoa(len(mplsOut.unattributed)) + " unattributed in-labels left"
 		}
 		logger().Warn("fib-kernel: flush could not list the routes left in the kernel",
-			"owned", owned, "failed", failed, "first-failure", firstFailure, "first-error", firstErr,
+			"owned", owned, "failed", failed, "first-failure", firstFailure, keyFirstError, firstErr,
 			keyMPLSFailed, mplsOut.failed, keyMPLSUnattributed, len(mplsOut.unattributed),
 			"error", listErr, "fix", fix, "code", reportCodeFIBFlushIncomplete)
 		report.RaiseErrorFix(reportSourceFIB, reportCodeFIBFlushIncomplete, "flush",
@@ -1135,7 +1137,7 @@ func (f *fibKernel) reportFlushLocked(owned, failed int, firstFailure string, fi
 		logger().Warn("fib-kernel: flush left AF_MPLS labels in the kernel",
 			keyMPLSOwned, mplsOut.owned, keyMPLSFailed, mplsOut.failed,
 			keyMPLSUnattributed, len(mplsOut.unattributed), keyMPLSFirstLabel, mplsOut.firstLeftoverLabel(),
-			"first-error", mplsOut.firstErr, "fix", mplsFix, "code", reportCodeFIBFlushIncomplete)
+			keyFirstError, mplsOut.firstErr, "fix", mplsFix, "code", reportCodeFIBFlushIncomplete)
 		report.RaiseErrorFix(reportSourceFIB, reportCodeFIBFlushIncomplete, "flush",
 			report.FitMessage(message), mplsFix, detail)
 		return
@@ -1155,7 +1157,7 @@ func (f *fibKernel) reportFlushLocked(owned, failed int, firstFailure string, fi
 		detail["first-residue-table"] = residueFirst.table
 	}
 	logger().Warn("fib-kernel: flush left routes in the kernel", "owned", owned, "failed", failed,
-		"residue", residue, "first-failure", firstFailure, "first-error", firstErr,
+		"residue", residue, "first-failure", firstFailure, keyFirstError, firstErr,
 		"first-residue", residueFirst.prefix, "first-residue-table", residueFirst.table,
 		keyMPLSFailed, mplsOut.failed, keyMPLSUnattributed, len(mplsOut.unattributed),
 		"fix", fix, "code", reportCodeFIBFlushIncomplete)
@@ -1198,7 +1200,7 @@ func (f *fibKernel) startupSweep() map[routeKey]string {
 		report.RaiseErrorFix(reportSourceFIB, reportCodeFIBSweepIncomplete, "sweep",
 			report.FitMessage("FIB startup sweep could not list the kernel's Ze routes, so no stale route a previous "+
 				"run left is removed and each keeps forwarding with no route behind it: "+err.Error()),
-			sweepFix, map[string]any{keyOperation: "list", "list-error": err.Error()})
+			sweepFix, map[string]any{keyOperation: "list", keyListError: err.Error()})
 		f.startupMPLSSweep()
 		return nil
 	}
@@ -1222,7 +1224,7 @@ func (f *fibKernel) startupSweep() map[routeKey]string {
 			report.RaiseErrorFix(reportSourceFIB, reportCodeFIBSweepIncomplete, "sweep",
 				report.FitMessage("FIB startup sweep could not list the kernel's Ze nexthop objects, so no stale nexthop a previous "+
 					"run left is removed: "+nhErr.Error()),
-				sweepFix, map[string]any{keyOperation: "list-nexthops", "list-error": nhErr.Error()})
+				sweepFix, map[string]any{keyOperation: "list-nexthops", keyListError: nhErr.Error()})
 		}
 	}
 
@@ -1341,7 +1343,7 @@ func (f *fibKernel) sweepInstance(instance string, stale map[routeKey]string) {
 				strconv.Itoa(failed)+" of "+strconv.Itoa(len(stale))+" stale routes could not be deleted, first "+
 				firstKey.String()+": "+firstErr.Error()),
 			sweepFix, map[string]any{keyOperation: "sweep", keyNetworkInstance: instance, "stale": len(stale), keyFailed: failed,
-				"first-failure": firstKey.String(), "first-error": firstErr.Error()})
+				"first-failure": firstKey.String(), keyFirstError: firstErr.Error()})
 	}
 
 	if orphanCount > 0 {
@@ -1378,7 +1380,7 @@ func (f *fibKernel) sweepShared() {
 				"fix", sweepFix, "code", reportCodeFIBSweepIncomplete)
 			report.RaiseErrorFix(reportSourceFIB, reportCodeFIBSweepIncomplete, "sweep",
 				report.FitMessage("FIB startup sweep left stale Ze nexthop objects in the kernel: "+nhErr.Error()),
-				sweepFix, map[string]any{keyOperation: "sweep-nexthops", "first-error": nhErr.Error()})
+				sweepFix, map[string]any{keyOperation: "sweep-nexthops", keyFirstError: nhErr.Error()})
 		}
 	}
 

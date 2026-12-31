@@ -37,7 +37,7 @@ func policyRuleInUse(ipv6 bool) func(*config.Tree) bool {
 		if policy == nil {
 			return false
 		}
-		if len(policy.GetList("route")) == 0 {
+		if len(policy.GetList(configKeyRoute)) == 0 {
 			return false
 		}
 		if block := tree.GetContainer("interface"); block != nil {
@@ -55,7 +55,7 @@ func policyRuleInUse(ipv6 bool) func(*config.Tree) bool {
 			}
 		}
 		groups := policygroup.FromSection(policy.ToPluginMap())
-		for name, entry := range policy.GetList("route") {
+		for name, entry := range policy.GetList(configKeyRoute) {
 			route, err := parsePolicyRoute(name, entry.ToPluginMap())
 			if err != nil {
 				continue

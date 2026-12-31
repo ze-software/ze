@@ -48,20 +48,20 @@ func conformanceTrees() (map[string]any, map[string]any) {
 			"router-id":          "10.0.0.1",
 			"refresh-period":     "30",
 			"refresh-multiplier": "3",
-			"interface": map[string]any{
+			fieldInterface: map[string]any{
 				"eth0": map[string]any{
-					"max-bandwidth":            "1000000000",
-					"max-reservable-bandwidth": "800000000",
-					"address":                  "10.0.1.1/24",
+					fieldMaxBandwidth:           "1000000000",
+					fieldMaxReservableBandwidth: "800000000",
+					fieldAddress:                "10.0.1.1/24",
 				},
 			},
 			"tunnel": map[string]any{
 				"t1": map[string]any{
-					"destination": "10.0.0.9",
-					"tunnel-id":   "1",
-					"bandwidth":   "100000000",
-					"explicit-route": map[string]any{
-						"1": map[string]any{"address": "10.0.0.9/32", "type": "strict"},
+					fieldDestination: "10.0.0.9",
+					fieldTunnelID:    "1",
+					fieldBandwidth:   "100000000",
+					fieldExplicitRoute: map[string]any{
+						"1": map[string]any{fieldAddress: "10.0.0.9/32", fieldType: eroTypeStrict},
 					},
 				},
 			},
@@ -72,33 +72,33 @@ func conformanceTrees() (map[string]any, map[string]any) {
 			"router-id":          "10.0.0.1",
 			"refresh-period":     "15",
 			"refresh-multiplier": "4",
-			"interface": map[string]any{
+			fieldInterface: map[string]any{
 				"eth0": map[string]any{
-					"max-bandwidth":            "1000000000",
-					"max-reservable-bandwidth": "800000000",
-					"address":                  "10.0.1.1/24",
+					fieldMaxBandwidth:           "1000000000",
+					fieldMaxReservableBandwidth: "800000000",
+					fieldAddress:                "10.0.1.1/24",
 				},
 				"eth1": map[string]any{
-					"max-bandwidth":            "2000000000",
-					"max-reservable-bandwidth": "1500000000",
-					"address":                  "10.0.2.1/24",
+					fieldMaxBandwidth:           "2000000000",
+					fieldMaxReservableBandwidth: "1500000000",
+					fieldAddress:                "10.0.2.1/24",
 				},
 			},
 			"tunnel": map[string]any{
 				"t1": map[string]any{
-					"destination": "10.0.0.9",
-					"tunnel-id":   "1",
-					"bandwidth":   "100000000",
-					"explicit-route": map[string]any{
-						"1": map[string]any{"address": "10.0.0.9/32", "type": "strict"},
+					fieldDestination: "10.0.0.9",
+					fieldTunnelID:    "1",
+					fieldBandwidth:   "100000000",
+					fieldExplicitRoute: map[string]any{
+						"1": map[string]any{fieldAddress: "10.0.0.9/32", fieldType: eroTypeStrict},
 					},
 				},
 				"t2": map[string]any{
-					"destination": "10.0.0.8",
-					"tunnel-id":   "2",
-					"bandwidth":   "200000000",
-					"explicit-route": map[string]any{
-						"1": map[string]any{"address": "10.0.0.8/32", "type": "strict"},
+					fieldDestination: "10.0.0.8",
+					fieldTunnelID:    "2",
+					fieldBandwidth:   "200000000",
+					fieldExplicitRoute: map[string]any{
+						"1": map[string]any{fieldAddress: "10.0.0.8/32", fieldType: eroTypeStrict},
 					},
 				},
 			},

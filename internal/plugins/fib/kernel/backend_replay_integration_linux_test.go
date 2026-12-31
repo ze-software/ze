@@ -49,7 +49,8 @@ func TestKernelReplayPlainRoute(t *testing.T) {
 
 func TestKernelReplayUnchangedRoute(t *testing.T) {
 	withIPv4IdentityProbe(t, func(h *netlink.Handle, _ int) {
-		backend := newTestBackend(h).(*netlinkBackend)
+		backend, ok := newTestBackend(h).(*netlinkBackend)
+		require.True(t, ok)
 		for _, routeType := range []sysribevents.RouteType{
 			sysribevents.RouteTypeUnicast, sysribevents.RouteTypeBlackhole,
 			sysribevents.RouteTypeUnreachable, sysribevents.RouteTypeProhibit,

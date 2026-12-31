@@ -8,14 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/stretchr/testify/require"
 
@@ -48,17 +45,6 @@ func muxPluginConn(t *testing.T, engineSide net.Conn) *ipc.PluginConn {
 	mux := rpc.NewMuxConn(rpc.NewConn(engineSide, engineSide))
 	t.Cleanup(func() { _ = mux.Close() })
 	return ipc.NewMuxPluginConn(mux)
-}
-
-func markProcessRunning(t *testing.T, proc *process.Process) {
-	t.Helper()
-
-	field := reflect.ValueOf(proc).Elem().FieldByName("running")
-	require.True(t, field.IsValid(), "process.running field must exist")
-	require.True(t, field.CanAddr(), "process.running field must be addressable")
-
-	running := (*atomic.Bool)(unsafe.Pointer(field.UnsafeAddr()))
-	running.Store(true)
 }
 
 type commandNodeFixture struct {
@@ -190,19 +176,6 @@ func handlerMarking(ran *bool) Handler {
 	return func(_ *CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
 		*ran = true
 		return plugin.NewResponse(plugin.StatusDone, nil), nil
-	}
-}
-
-func assertRecords(t *testing.T, kind string, got []string, want, content string) {
-	t.Helper()
-	if len(got) != 1 {
-		t.Fatalf("%s records = %q, want one", kind, got)
-	}
-	if got[0] != want {
-		t.Errorf("%s record = %q, want %q", kind, got[0], want)
-	}
-	if strings.Contains(got[0], content) {
-		t.Errorf("%s record carries the content: %q", kind, got[0])
 	}
 }
 
@@ -442,12 +415,6 @@ func (h *fakeInteractiveHandle) Wait() InteractiveExit {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.exit
-}
-
-func (h *fakeInteractiveHandle) closedWith() (InteractiveEndReason, int) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.closeReason, h.closeCount
 }
 
 // stubRuntime is a minimal Runtime implementation for unit tests inside package

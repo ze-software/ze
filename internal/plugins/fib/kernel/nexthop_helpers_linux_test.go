@@ -277,6 +277,8 @@ func resolveKernelNexthopGroup(t *testing.T, nhid uint32) resolvedNexthopGroup {
 
 // requireECMPNexthopGroup asserts that prefix in table at priority is installed
 // with RTA_NH_ID and returns the resolved rtprotZE nexthop group.
+//
+//nolint:unparam // integration-tagged tests pass non-main table IDs
 func requireECMPNexthopGroup(t *testing.T, prefix netip.Prefix, table, priority uint32) resolvedNexthopGroup {
 	t.Helper()
 	rawRoutes := dumpRawZeRoutes(t, prefix, table)

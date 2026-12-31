@@ -1248,11 +1248,11 @@ func (n *netlinkBackend) enrichListedRoutesWithNexthops(listed []installedRoute)
 			continue
 		}
 		if len(nh.group) == 0 {
-			if nh.flags&unix.RTNH_F_DEAD != 0 {
+			if nh.flags&unix.RTNH_F_DEAD == 0 {
+				listed[i].nextHops = 1
+			} else {
 				listed[i].nextHops = 0
 				listed[i].degraded = true
-			} else {
-				listed[i].nextHops = 1
 			}
 			continue
 		}

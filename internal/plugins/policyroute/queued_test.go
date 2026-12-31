@@ -65,7 +65,8 @@ func TestPolicyInstallQueuedByRestore(t *testing.T) {
 		checkMeaning(t, f.k)
 		f.owned = true
 		s.beginReload()
-		return f, s, s.snapshot()
+		snap := s.snapshot()
+		return f, s, snap
 	}
 	queue := func(t *testing.T, s *policyState) {
 		t.Helper()

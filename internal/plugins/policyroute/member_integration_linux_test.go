@@ -150,7 +150,7 @@ func TestPolicyMemberSteersThroughEachInstallNetNS(t *testing.T) {
 		t.Fatal(err)
 	}
 	ordinary := vrftest.AddDummy(t, "zems5", red)
-	addDefaultRoute(t, netlink.Route{LinkIndex: ordinary.Attrs().Index, Table: 1001, Scope: netlink.SCOPE_LINK}, "0.0.0.0/0")
+	addDefaultRoute(t, &netlink.Route{LinkIndex: ordinary.Attrs().Index, Table: 1001, Scope: netlink.SCOPE_LINK}, "0.0.0.0/0")
 	configured := []configuredAddress{
 		{Interface: "zems2", Prefix: netip.MustParsePrefix("10.1.0.1/24"), Instance: "red"},
 		{Interface: "zems3", Prefix: netip.MustParsePrefix("10.2.0.1/24"), Instance: "red"},

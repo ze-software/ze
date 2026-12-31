@@ -433,13 +433,6 @@ func GetVersion() (string, string) {
 // APIVersion is the IPC protocol version.
 const APIVersion = "0.1.0"
 
-// Command source constants.
-const (
-	sourceBuiltin = "builtin"
-	argVerbose    = "verbose"
-	cmdPlugin     = "plugin" // "plugin" token in command strings like "ze plugin <name>"
-)
-
 // RPCRegistration maps a YANG RPC wire method to its handler function.
 // The CLI command name is derived from the YANG command tree (-cmd.yang modules)
 // via yang.WireMethodToPath(). It is not stored in the registration.

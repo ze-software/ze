@@ -54,7 +54,7 @@ func formatERO(hops []eroHop) []string {
 	out := make([]string, 0, len(hops))
 	var tb textbuf.Buffer
 	for _, h := range hops {
-		kind := "strict"
+		kind := eroTypeStrict
 		if h.Loose {
 			kind = "loose"
 		}

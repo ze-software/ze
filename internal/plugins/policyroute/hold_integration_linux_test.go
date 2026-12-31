@@ -52,7 +52,7 @@ func TestPolicyHoldNetNS(t *testing.T) {
 	exit := func(device string, master netlink.Link, table int) {
 		t.Helper()
 		link := vrftest.AddDummy(t, device, master)
-		addDefaultRoute(t, netlink.Route{LinkIndex: link.Attrs().Index, Table: table, Scope: netlink.SCOPE_LINK}, "0.0.0.0/0")
+		addDefaultRoute(t, &netlink.Route{LinkIndex: link.Attrs().Index, Table: table, Scope: netlink.SCOPE_LINK}, "0.0.0.0/0")
 		leaving[device] = countPackets(t, "watch-"+device, nftables.ChainHookForward, *nftables.ChainPriorityFilter, expr.MetaKeyOIFNAME, device, false)
 	}
 	exit("zeho2", nil, 100)

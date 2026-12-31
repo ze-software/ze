@@ -47,9 +47,10 @@ type cards struct {
 func (c *cards) ListInterfaces() ([]iface.InterfaceInfo, error) { return slices.Clone(c.devices), nil }
 
 func (c *cards) GetLink(name string) (*iface.InterfaceInfo, error) {
-	for _, device := range c.devices {
-		if device.Name == name {
-			return &device, nil
+	for i := range c.devices {
+		if c.devices[i].Name == name {
+			d := c.devices[i]
+			return &d, nil
 		}
 	}
 	return nil, iface.ErrInterfaceNotFound

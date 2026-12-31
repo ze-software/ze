@@ -135,7 +135,7 @@ func (f *fibKernel) startupMPLSSweep() {
 			report.FitMessage("FIB startup sweep could not list the kernel's protocol-250 AF_MPLS labels, "+
 				"so leftover label entries are not reclaimed or swept and saved ownership was kept unchanged: "+
 				listErr.Error()),
-			mplsSweepFix, map[string]any{keyOperation: "mpls-list", "list-error": listErr.Error()})
+			mplsSweepFix, map[string]any{keyOperation: "mpls-list", keyListError: listErr.Error()})
 		return
 	}
 
@@ -341,7 +341,7 @@ func (f *fibKernel) sweepStaleMPLSLocked() {
 				"stale":         len(attributed),
 				keyFailed:       failed,
 				"first-failure": firstLabel,
-				"first-error":   firstErr.Error(),
+				keyFirstError:   firstErr.Error(),
 			})
 	}
 

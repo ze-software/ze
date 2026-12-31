@@ -1892,7 +1892,7 @@ func applyAnswerStep(line *command.DispatchLine, resp *plugin.Response, err erro
 		return resp, err
 	}
 	if resp == nil {
-		return resp, nil
+		return nil, nil //nolint:nilnil // a nil response passes through unchanged with no error
 	}
 	if resp.Data == nil {
 		return resp, nil

@@ -323,16 +323,7 @@ func dumpAutoTables(family uint8) ([]autoTableRoute, error) {
 // An interface that is down keeps its addresses, and the kernel reaches nothing over it.
 func (rm *linuxRuleManager) addressesUp(member string) (map[netip.Addr]bool, error) {
 	up := make(map[int]bool)
-	if member != "" {
-		index, isUp, err := rm.memberLink(member)
-		if errors.Is(err, errNextHopUnreachable) {
-			return nil, nil //nolint:nilnil // unreachable member has no up addresses
-		}
-		if err != nil {
-			return nil, err
-		}
-		up[index] = isUp
-	} else {
+	if member == "" {
 		links, err := nldump.Complete(rm.handle.LinkList)
 		if err != nil {
 			return nil, fmt.Errorf("list the interfaces: %w", err)
@@ -345,6 +336,15 @@ func (rm *linuxRuleManager) addressesUp(member string) (map[netip.Addr]bool, err
 			_, isMember := inside[link.Attrs().Index]
 			up[link.Attrs().Index] = !isMember && link.Attrs().Flags&net.FlagUp != 0
 		}
+	} else {
+		index, isUp, err := rm.memberLink(member)
+		if errors.Is(err, errNextHopUnreachable) {
+			return nil, nil //nolint:nilnil // unreachable member has no up addresses
+		}
+		if err != nil {
+			return nil, err
+		}
+		up[index] = isUp
 	}
 	addresses, err := nldump.Complete(func() ([]netlink.Addr, error) { return rm.handle.AddrList(nil, netlink.FAMILY_V4) })
 	if err != nil {

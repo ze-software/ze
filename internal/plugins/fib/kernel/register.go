@@ -61,7 +61,10 @@ const configRoot = "fib/kernel"
 const pluginName = "fib-kernel"
 
 // kernelPlaneName is the data-plane name and kernel dependency name this plugin registers under.
-const kernelPlaneName = "kernel"
+const (
+	kernelPlaneName = "kernel"
+	depSysctl       = "sysctl"
+)
 
 type fibConfig struct {
 	FlushOnStop bool
@@ -260,7 +263,7 @@ func init() {
 		Features:     "yang",
 		YANG:         fibyang.ZeFibConf,
 		ConfigRoots:  []string{configRoot},
-		Dependencies: []string{"rib", "sysctl"},
+		Dependencies: []string{"rib", depSysctl},
 		// StartAfter, never a load: the stale sweep listens for bgp-rib's
 		// selection-deferred and selection-complete so it keeps preserved routes
 		// until BGP has selected (waitAndSweepStale). With no BGP process neither

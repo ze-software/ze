@@ -371,7 +371,6 @@ type historySeriesBucketAccum struct {
 	pairedNumSum float64
 	pairedDenSum float64
 	hasPaired    bool
-	contribMask  map[int]struct{}
 }
 
 // ManagedHistoryStore holds bounded dual-resolution metric history for managed

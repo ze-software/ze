@@ -101,14 +101,14 @@ func addVeth(t *testing.T, name, peer string) (netlink.Link, netlink.Link) {
 	return near, far
 }
 
-func addDefaultRoute(t *testing.T, route netlink.Route, prefix string) {
+func addDefaultRoute(t *testing.T, route *netlink.Route, prefix string) {
 	t.Helper()
 	_, destination, err := net.ParseCIDR(prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
 	route.Dst = destination
-	if err := netlink.RouteAdd(&route); err != nil {
+	if err := netlink.RouteAdd(route); err != nil {
 		t.Fatalf("add %s to table %d: %v", prefix, route.Table, err)
 	}
 }
@@ -153,8 +153,8 @@ func addNeighbor(t *testing.T, far netlink.Link) neighbor {
 	}
 	vrftest.AddAddress(t, link, "10.0.0.9/24")
 	vrftest.AddAddress(t, link, "2001:db8::9/64")
-	addDefaultRoute(t, netlink.Route{Gw: net.ParseIP("10.0.0.1")}, "0.0.0.0/0")
-	addDefaultRoute(t, netlink.Route{Gw: net.ParseIP("2001:db8::1")}, "::/0")
+	addDefaultRoute(t, &netlink.Route{Gw: net.ParseIP("10.0.0.1")}, "0.0.0.0/0")
+	addDefaultRoute(t, &netlink.Route{Gw: net.ParseIP("2001:db8::1")}, "::/0")
 	n := neighbor{ipv4: udpSocket(t, unix.AF_INET), ipv6: udpSocket(t, unix.AF_INET6)}
 	if err := unix.SetsockoptInt(n.ipv4, unix.SOL_SOCKET, unix.SO_BROADCAST, 1); err != nil {
 		t.Fatal(err)
@@ -290,8 +290,8 @@ func TestPolicyGuardNetNS(t *testing.T) {
 			vrftest.AddAddress(t, near, "2001:db8::1/64")
 			vrftest.AddDummy(t, "zegu2", master, "10.0.1.1/24", "2001:db8:1::1/64")
 			sink := vrftest.AddDummy(t, "zegu3", master)
-			addDefaultRoute(t, netlink.Route{LinkIndex: sink.Attrs().Index, Table: operatorTable, Scope: netlink.SCOPE_LINK}, "0.0.0.0/0")
-			addDefaultRoute(t, netlink.Route{LinkIndex: sink.Attrs().Index, Table: operatorTable}, "::/0")
+			addDefaultRoute(t, &netlink.Route{LinkIndex: sink.Attrs().Index, Table: operatorTable, Scope: netlink.SCOPE_LINK}, "0.0.0.0/0")
+			addDefaultRoute(t, &netlink.Route{LinkIndex: sink.Attrs().Index, Table: operatorTable}, "::/0")
 
 			policy := PolicyRoute{Name: "p", Interfaces: []InterfaceSpec{{Name: "zegu0", Instance: test.instance}}, Rules: append(everyPacketTo(operatorTable), PolicyRule{
 				Name:   "later",

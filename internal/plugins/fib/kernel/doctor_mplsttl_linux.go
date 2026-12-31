@@ -40,7 +40,7 @@ var mplsTTLPropagateDoctorCheck = diagnostic.DoctorCheck{
 	Phase:        diagnostic.DoctorPhasePostConfig,
 	Order:        737,
 	Component:    pluginName,
-	Dependencies: []string{kernelPlaneName, "sysctl"},
+	Dependencies: []string{kernelPlaneName, depSysctl},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes: []string{
 		codeDoctorMPLSTTLPropagateOff,

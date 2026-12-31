@@ -25,7 +25,8 @@ import (
 
 func createNHTestLink(t *testing.T, h *netlink.Handle, name, v4CIDR, v6CIDR string) netlink.Link {
 	t.Helper()
-	dummy := &netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: name}}
+	dummy := &netlink.Dummy{}
+	dummy.Name = name
 	require.NoError(t, h.LinkAdd(dummy))
 	link, err := h.LinkByName(name)
 	require.NoError(t, err)
@@ -136,13 +137,14 @@ func TestKernelNexhopGroupIntegration(t *testing.T) {
 			var firstGroupID uint32
 			for _, nh := range zeNHs {
 				assert.GreaterOrEqual(t, nh.id, minAllocatedNexthopID)
-				if len(nh.group) == 2 {
+				switch {
+				case len(nh.group) == 2:
 					seenGroup = true
 					firstGroupID = nh.id
-				} else if nh.gateway == netip.MustParseAddr("192.0.2.2") {
+				case nh.gateway == netip.MustParseAddr("192.0.2.2"):
 					seenV4 = true
 					assert.Equal(t, uint8(unix.AF_INET), nh.family)
-				} else if nh.gateway == netip.MustParseAddr("2001:db8:11::2") {
+				case nh.gateway == netip.MustParseAddr("2001:db8:11::2"):
 					seenV6Via = true
 					assert.Equal(t, uint8(unix.AF_INET6), nh.family)
 					assert.NotZero(t, nh.flags&unix.RTNH_F_ONLINK)

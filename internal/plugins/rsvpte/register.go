@@ -261,19 +261,19 @@ func rsvpteBool(v any) bool {
 // parseERO reads the explicit-route list from a tunnel or bypass entry, sorted by
 // numeric hop index (ordered-by user in YANG, keyed by index here).
 func parseERO(m map[string]any) ([]eroHop, error) {
-	entries := rsvpteList(m["explicit-route"], true)
+	entries := rsvpteList(m[fieldExplicitRoute], true)
 	ero := make([]eroHop, 0, len(entries))
 	for _, hopEntry := range entries {
 		hopMap := hopEntry.data
 		hop := eroHop{}
-		if v, ok := hopMap["address"].(string); ok && v != "" {
+		if v, ok := hopMap[fieldAddress].(string); ok && v != "" {
 			pfx, err := netip.ParsePrefix(v)
 			if err != nil {
 				return nil, fmt.Errorf("invalid explicit-route address %q: %w", v, err)
 			}
 			hop.Address = pfx
 		}
-		if v, ok := hopMap["type"].(string); ok && v == "loose" {
+		if v, ok := hopMap[fieldType].(string); ok && v == "loose" {
 			hop.Loose = true
 		}
 		ero = append(ero, hop)
@@ -373,19 +373,19 @@ func parseConfigSections(sections []sdk.ConfigSection) (rsvpteConfig, bool, erro
 	if v, ok := rsvpteNumber(tree["refresh-multiplier"]); ok && v > 0 {
 		cfg.RefreshMultiplier = int(v)
 	}
-	for _, entry := range rsvpteList(tree["interface"], false) {
+	for _, entry := range rsvpteList(tree[fieldInterface], false) {
 		m := entry.data
 		ic := ifaceConfig{Name: entry.key}
 		if v, ok := m["name"].(string); ok && v != "" {
 			ic.Name = v
 		}
-		if v, ok := rsvpteNumber(m["max-bandwidth"]); ok {
+		if v, ok := rsvpteNumber(m[fieldMaxBandwidth]); ok {
 			ic.MaxBW = float32(v)
 		}
-		if v, ok := rsvpteNumber(m["max-reservable-bandwidth"]); ok {
+		if v, ok := rsvpteNumber(m[fieldMaxReservableBandwidth]); ok {
 			ic.MaxReservableBW = float32(v)
 		}
-		if v, ok := m["address"].(string); ok && v != "" {
+		if v, ok := m[fieldAddress].(string); ok && v != "" {
 			p, err := netip.ParsePrefix(v)
 			if err != nil {
 				return cfg, true, fmt.Errorf("rsvp-te: interface %s invalid address %q: %w", ic.Name, v, err)
@@ -404,14 +404,14 @@ func parseConfigSections(sections []sdk.ConfigSection) (rsvpteConfig, bool, erro
 		if v, ok := m["name"].(string); ok && v != "" {
 			tc.Name = v
 		}
-		if v, ok := m["destination"].(string); ok && v != "" {
+		if v, ok := m[fieldDestination].(string); ok && v != "" {
 			addr, err := netip.ParseAddr(v)
 			if err != nil {
 				return cfg, true, fmt.Errorf("rsvp-te: tunnel %s invalid destination %q: %w", tc.Name, v, err)
 			}
 			tc.Destination = addr
 		}
-		if v, ok := rsvpteNumber(m["tunnel-id"]); ok {
+		if v, ok := rsvpteNumber(m[fieldTunnelID]); ok {
 			// Range-check before the uint16 cast: a value outside 0-65535 would
 			// silently wrap (65536 -> 0) and could alias another tunnel-id or slip
 			// past the reserved-range check below. YANG bounds it to uint16, but
@@ -424,7 +424,7 @@ func parseConfigSections(sections []sdk.ConfigSection) (rsvpteConfig, bool, erro
 			}
 			tc.TunnelID = uint16(v)
 		}
-		if v, ok := rsvpteNumber(m["bandwidth"]); ok {
+		if v, ok := rsvpteNumber(m[fieldBandwidth]); ok {
 			tc.Bandwidth = v
 		}
 		if v, ok := rsvpteNumber(m["setup-priority"]); ok {
@@ -503,6 +503,18 @@ const maxBypasses = 1024
 // 0 highest, 7 lowest) of a tunnel that configures none, and of every bypass.
 const defaultLSPPriority uint8 = 7
 
+// Shared RSVP-TE configuration, schema, and ERO keywords.
+const (
+	fieldInterface              = "interface"
+	fieldMaxBandwidth           = "max-bandwidth"
+	fieldMaxReservableBandwidth = "max-reservable-bandwidth"
+	fieldAddress                = "address"
+	fieldDestination            = "destination"
+	fieldExplicitRoute          = "explicit-route"
+	fieldType                   = "type"
+	eroTypeStrict               = "strict"
+)
+
 // validateBypasses rejects too many bypasses and any two bypasses whose name hash
 // to the same reserved lspKey (which would make them indistinguishable).
 func validateBypasses(cfg rsvpteConfig) error {
@@ -552,7 +564,7 @@ func registerRSVPTE() {
 		ConfigRoots:             []string{Namespace},
 		ConfigReads:             []string{policy.RootName},
 		InProcessConfigVerifier: verifyRSVPTEConfig,
-		Dependencies:            []string{"interface", "sysctl"},
+		Dependencies:            []string{fieldInterface, "sysctl"},
 		RoutingDistance:         registry.RoutingDistanceDecl{Key: Namespace},
 		// RSVP-TE's label entries reach forwarding only through the writer of
 		// the data plane `interface { backend }` selects (fib-kernel on
@@ -1388,7 +1400,7 @@ func setupTunnel(log *slog.Logger, lspTable *lspTable, tc tunnelConfig, cfg rsvp
 		}
 	}
 
-	log.Info("rsvp-te: tunnel configured", "name", tc.Name, "dest", tc.Destination, "tunnel-id", tc.TunnelID)
+	log.Info("rsvp-te: tunnel configured", "name", tc.Name, "dest", tc.Destination, fieldTunnelID, tc.TunnelID)
 }
 
 // setupBypass signals a configured facility-backup bypass LSP (RFC 4090 Section
@@ -1768,7 +1780,7 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:    "show rsvp-te interface",
 			Shape:   rpc.AnswerTypeTable,
-			Columns: []string{"name", "available-bandwidth", "reserved-bandwidth", "max-reservable", "max-bandwidth"},
+			Columns: []string{"name", "available-bandwidth", "reserved-bandwidth", "max-reservable", fieldMaxBandwidth},
 		},
 		{
 			Name:          "show rsvp-te tunnel",

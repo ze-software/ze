@@ -186,7 +186,8 @@ func TestSweepAfterALateStartWaitsForTheReplay(t *testing.T) {
 		ribevents.NoteSelectionDeferred(noted)
 		run.begin(sweepDelay)
 		run.completeSelection("")
-		return run, system, system.awaitRequest()
+		req := system.awaitRequest()
+		return run, system, req
 	}
 
 	t.Run("answered after sweep-delay", func(t *testing.T) {

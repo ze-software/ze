@@ -30,11 +30,11 @@ func init() {
 
 func reloadConformanceTrees() (treeA, treeB map[string]any) {
 	treeA = map[string]any{
-		"policy": map[string]any{
-			"route": map[string]any{
+		configRootPolicy: map[string]any{
+			configKeyRoute: map[string]any{
 				"wan": map[string]any{
 					"interface": []any{"eth0"},
-					"rule": map[string]any{
+					configKeyRule: map[string]any{
 						"r1": map[string]any{
 							"when": map[string]any{
 								"protocol": "tcp",
@@ -50,11 +50,11 @@ func reloadConformanceTrees() (treeA, treeB map[string]any) {
 		},
 	}
 	treeB = map[string]any{
-		"policy": map[string]any{
-			"route": map[string]any{
+		configRootPolicy: map[string]any{
+			configKeyRoute: map[string]any{
 				"wan": map[string]any{
 					"interface": []any{"eth1"},
-					"rule": map[string]any{
+					configKeyRule: map[string]any{
 						"r1": map[string]any{
 							"when": map[string]any{
 								"protocol": "udp",

@@ -29,6 +29,9 @@ import (
 const (
 	configRoot       = "policy/route"
 	configRootPolicy = "policy"
+	configKeyRoute   = "route"
+	configKeyRule    = "rule"
+	depNetlink       = "netlink"
 )
 
 // pluginName is the registered name of the plugin. The same name owns its
@@ -37,7 +40,7 @@ const (
 const pluginName = "policy-routes"
 
 func init() {
-	config.MustRegisterMisplacedBlock([]string{"policy", "route", "rule"}, "from", "when")
+	config.MustRegisterMisplacedBlock([]string{configRootPolicy, configKeyRoute, configKeyRule}, "from", "when")
 	if err := tx.RegisterOperationDecomposer(configRoot, decomposePolicyOperations, operationFurtherRoots...); err != nil {
 		panic("BUG: policy-routes: operation decomposer registration failed: " + err.Error())
 	}
@@ -211,8 +214,12 @@ func runPolicyRoutePlugin(conn net.Conn) int {
 	}
 	// A registration that the engine refuses starts nothing. The look at the end of the startup
 	// (OnAllPluginsReady) finds what an interface event before OnStarted announced.
-	stopRepair := func() {}
-	defer func() { stopRepair() }()
+	var stopRepair func()
+	defer func() {
+		if stopRepair != nil {
+			stopRepair()
+		}
+	}()
 	p.OnStarted(func(context.Context) error {
 		stopRepair = startRepairWorker(policyRouting, bus)
 		return nil

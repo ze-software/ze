@@ -28,6 +28,7 @@ import (
 const (
 	fleetWebVerb   = "fleet-web"
 	fleetWebAction = "functional/fleet-web"
+	goTestRunFlag  = "-run"
 
 	fleetUITag          = "ze_fleet_ui"
 	fleetUISampleTag    = "ze_fleet_ui_sample"
@@ -553,7 +554,7 @@ func fleetWebCommands(tc gotoolchain.Toolchain, sampleSet, realSet BinarySet) (b
 		{
 			Stage: fleetWebStageNK,
 			Arguments: []string{
-				"go", "test", "-v", goTagsFlag, fleetNarrowTags, fleetNarrowPkg, "-run", fleetNarrowTest,
+				"go", testWord, "-v", goTagsFlag, fleetNarrowTags, fleetNarrowPkg, goTestRunFlag, fleetNarrowTest,
 			},
 			Directory:         tc.Root,
 			Environment:       append([]string(nil), buildEnv...),
@@ -569,7 +570,7 @@ func fleetWebCommands(tc gotoolchain.Toolchain, sampleSet, realSet BinarySet) (b
 		{
 			Stage: fleetWebStageRealGo,
 			Arguments: []string{
-				"go", "test", "-race", "-v", goTagsFlag, fleetHubGoTagString(tc), fleetHubGoPkg, "-run", fleetHubGoRun,
+				"go", testWord, "-race", "-v", goTagsFlag, fleetHubGoTagString(tc), fleetHubGoPkg, goTestRunFlag, fleetHubGoRun,
 			},
 			Directory:         tc.Root,
 			Environment:       append([]string(nil), buildEnv...),

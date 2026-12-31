@@ -96,8 +96,8 @@ func addMarkIn(t *testing.T, master netlink.Link) netlink.Link {
 // addDefaults gives table a default route of both families over link, with no gateway.
 func addDefaults(t *testing.T, link netlink.Link, table int) {
 	t.Helper()
-	addDefaultRoute(t, netlink.Route{LinkIndex: link.Attrs().Index, Table: table, Scope: netlink.SCOPE_LINK}, "0.0.0.0/0")
-	addDefaultRoute(t, netlink.Route{LinkIndex: link.Attrs().Index, Table: table}, "::/0")
+	addDefaultRoute(t, &netlink.Route{LinkIndex: link.Attrs().Index, Table: table, Scope: netlink.SCOPE_LINK}, "0.0.0.0/0")
+	addDefaultRoute(t, &netlink.Route{LinkIndex: link.Attrs().Index, Table: table}, "::/0")
 }
 
 // waitPackets waits until count answers at least want, for five seconds at the most, and
@@ -259,7 +259,7 @@ func leadOverPair(t *testing.T, near, far netlink.Link) {
 		}); err != nil {
 			t.Fatalf("add the neighbor %s: %v", gateway, err)
 		}
-		addDefaultRoute(t, netlink.Route{LinkIndex: near.Attrs().Index, Table: operatorTable, Gw: ip, Flags: int(netlink.FLAG_ONLINK)}, prefix)
+		addDefaultRoute(t, &netlink.Route{LinkIndex: near.Attrs().Index, Table: operatorTable, Gw: ip, Flags: int(netlink.FLAG_ONLINK)}, prefix)
 	}
 }
 

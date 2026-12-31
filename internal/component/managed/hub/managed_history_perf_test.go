@@ -262,9 +262,7 @@ func TestFleetHistorySetQueryCost(t *testing.T) {
 
 	for _, acct := range []string{"acct-1", "acct-2"} {
 		acctName := acct
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for !stopWork.Load() {
 				rows, qErr := ManagedHistorySeries(t.Context(), userScope(acctName), q)
 				if qErr != nil {
@@ -290,12 +288,10 @@ func TestFleetHistorySetQueryCost(t *testing.T) {
 				}
 				completedQueries.Add(1)
 			}
-		}()
+		})
 	}
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		ticker := time.NewTicker(time.Millisecond)
 		defer ticker.Stop()
 		idx := 0
@@ -328,11 +324,9 @@ func TestFleetHistorySetQueryCost(t *testing.T) {
 				<-ticker.C
 			}
 		}
-	}()
+	})
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		ticker := time.NewTicker(time.Millisecond)
 		defer ticker.Stop()
 		for !stopWork.Load() {
@@ -343,7 +337,7 @@ func TestFleetHistorySetQueryCost(t *testing.T) {
 			recordMaxDuration(&serverLockMaxWaitNS, d)
 			<-ticker.C
 		}
-	}()
+	})
 
 	timer := time.NewTimer(concurrentLoadWindow)
 	<-timer.C

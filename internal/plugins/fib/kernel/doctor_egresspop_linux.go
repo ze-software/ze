@@ -76,7 +76,7 @@ var egressPopFilterDoctorCheck = diagnostic.DoctorCheck{
 	Phase:        diagnostic.DoctorPhasePostConfig,
 	Order:        736,
 	Component:    pluginName,
-	Dependencies: []string{kernelPlaneName, "sysctl"},
+	Dependencies: []string{kernelPlaneName, depSysctl},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes: []string{
 		codeDoctorMPLSEgressPopFiltered,
