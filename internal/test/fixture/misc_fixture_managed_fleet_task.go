@@ -18,9 +18,11 @@ import (
 )
 
 const (
-	fleetTaskShowCmd      = "show fleet task"
-	fleetTaskStateWaiting = "waiting"
-	fleetTaskWaitTimeout  = 45 * time.Second
+	fleetTaskShowCmd        = "show fleet task"
+	fleetTaskKindConfigPush = "config-push"
+	fleetTaskStateSucceeded = "succeeded"
+	fleetTaskStateWaiting   = "waiting"
+	fleetTaskWaitTimeout    = 45 * time.Second
 )
 
 type fleetTaskFixtureCounts struct {
@@ -102,7 +104,7 @@ func managedFleetTaskShowDriver(ctx context.Context, args []string) error {
 				return err
 			}
 			row, rawList, err := s.waitFleetTaskRow(ctx, func(row fleetTaskFixtureRow) bool {
-				return row.Kind == "config-push" && row.State == "succeeded"
+				return row.Kind == fleetTaskKindConfigPush && row.State == fleetTaskStateSucceeded
 			}, "connected config-push task to succeed")
 			if err != nil {
 				return err
@@ -133,7 +135,7 @@ func managedFleetTaskShowDriver(ctx context.Context, args []string) error {
 			if matchedTarget == nil {
 				return fmt.Errorf("show fleet task %s missing result row for %s:\n%s", connectedTask.ID, caTrustClientName, rawDetail)
 			}
-			if matchedTarget.State != "succeeded" {
+			if matchedTarget.State != fleetTaskStateSucceeded {
 				return fmt.Errorf("target state=%q, want \"succeeded\":\n%s", matchedTarget.State, rawDetail)
 			}
 			if matchedTarget.Writer != "the hub" {
@@ -199,7 +201,7 @@ func managedFleetTaskShowDriver(ctx context.Context, args []string) error {
 				return err
 			}
 			secondTask, _, err = s.waitFleetTaskRow(ctx, func(row fleetTaskFixtureRow) bool {
-				return row.ID != connectedTask.ID && row.Kind == "config-push" && row.State == "succeeded"
+				return row.ID != connectedTask.ID && row.Kind == fleetTaskKindConfigPush && row.State == fleetTaskStateSucceeded
 			}, "second connected config-push task to succeed")
 			if err != nil {
 				return err
@@ -214,7 +216,7 @@ func managedFleetTaskShowDriver(ctx context.Context, args []string) error {
 			return err
 		}
 		waitingRow, rawWaitingList, err := s.waitFleetTaskRow(ctx, func(row fleetTaskFixtureRow) bool {
-			return row.ID != connectedTask.ID && row.ID != secondTask.ID && row.Kind == "config-push" && row.State == fleetTaskStateWaiting
+			return row.ID != connectedTask.ID && row.ID != secondTask.ID && row.Kind == fleetTaskKindConfigPush && row.State == fleetTaskStateWaiting
 		}, "disconnected config-push task to enter waiting state")
 		if err != nil {
 			return err
@@ -272,13 +274,13 @@ func managedFleetTaskShowDriver(ctx context.Context, args []string) error {
 				if t.ID == connectedTask.ID {
 					sawConnected = true
 				}
-				if t.ID == secondTask.ID && t.State == "succeeded" {
+				if t.ID == secondTask.ID && t.State == fleetTaskStateSucceeded {
 					sawSecond = true
 				}
 				if t.ID == waitingRow.ID && t.State == fleetTaskStateWaiting {
 					sawWaiting = true
 				}
-				if t.State == "succeeded" {
+				if t.State == fleetTaskStateSucceeded {
 					succeededCount++
 				}
 			}

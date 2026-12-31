@@ -36,9 +36,9 @@ func cleartextCounts(rows ...vppCleartextCount) string {
 // decryptedProbeFrame answers the proof's frame the inbound SA decrypts.
 func decryptedProbeFrame(t *testing.T) vppCleartextProbeFrame {
 	t.Helper()
-	for _, frame := range vppCleartextProbeFrames {
-		if frame.decrypt {
-			return frame
+	for i := range vppCleartextProbeFrames {
+		if vppCleartextProbeFrames[i].decrypt {
+			return vppCleartextProbeFrames[i]
 		}
 	}
 	t.Fatal("the proof sends no frame its SA decrypts")
