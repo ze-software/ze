@@ -8,14 +8,14 @@ import (
 	"testing"
 )
 
-func TestParseProductStartRecord(t *testing.T) {
-	pid, err := parseProductStartRecord(`{"pid":4217}`)
+func TestParseProductVPPPID(t *testing.T) {
+	pid, err := parseProductVPPPID("4217\n")
 	if err != nil || pid != 4217 {
-		t.Fatalf("parseProductStartRecord valid = (%d, %v), want (4217, nil)", pid, err)
+		t.Fatalf("parseProductVPPPID valid = (%d, %v), want (4217, nil)", pid, err)
 	}
-	for _, raw := range []string{"", `{"pid":0}`, `{"pid":-1}`, `not-json`} {
-		if got, err := parseProductStartRecord(raw); err == nil {
-			t.Fatalf("parseProductStartRecord(%q) = %d, want error", raw, got)
+	for _, raw := range []string{"", "0\n", "-1\n", "not-a-pid\n", "4217\n4218\n"} {
+		if got, err := parseProductVPPPID(raw); err == nil {
+			t.Fatalf("parseProductVPPPID(%q) = %d, want error", raw, got)
 		}
 	}
 }

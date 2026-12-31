@@ -32,15 +32,12 @@ const (
 	productAPISocket        = productRunDir + "/api.sock"
 	productCLIPath          = productRunDir + "/cli.sock"
 	productStatsSocket      = productRunDir + "/stats.sock"
-	productStartRecord      = productRunDir + "/start-record"
 	productVPPLog           = "/var/log/ze-vpp/vpp.log"
 	hostVLANAccessInterface = "host-eth0.100"
 	productLogLevelInfo     = "info"
 )
 
-type productStartRecordPayload struct {
-	PID int `json:"pid"`
-}
+const vppMainPIDCommand = `for p in /proc/[0-9]*; do c=$(cat "$p/comm" 2>/dev/null || true); if [ "$c" = "vpp_main" ]; then echo "${p##*/}"; fi; done`
 
 type productWarningRow struct {
 	Code    string `json:"code"`
@@ -143,25 +140,39 @@ func writeProductBundleFile(tr *tar.Reader, target string, mode os.FileMode) err
 	return out.Close()
 }
 
-func parseProductStartRecord(text string) (int, error) {
-	var rec productStartRecordPayload
-	if err := json.Unmarshal([]byte(strings.TrimSpace(text)), &rec); err != nil {
-		return 0, fmt.Errorf("decode %s: %w", productStartRecord, err)
+func parseProductVPPPID(out string) (int, error) {
+	var pids []int
+	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		pid, err := strconv.Atoi(trimmed)
+		if err != nil {
+			return 0, fmt.Errorf("parse vpp_main pid %q: %w", trimmed, err)
+		}
+		if pid <= 0 {
+			return 0, fmt.Errorf("invalid vpp_main pid %d", pid)
+		}
+		pids = append(pids, pid)
 	}
-	if rec.PID <= 0 {
-		return 0, fmt.Errorf("start-record has invalid pid %d", rec.PID)
+	if len(pids) == 0 {
+		return 0, fmt.Errorf("vpp_main process not found")
 	}
-	return rec.PID, nil
+	if len(pids) > 1 {
+		return 0, fmt.Errorf("multiple vpp_main processes found: %v", pids)
+	}
+	return pids[0], nil
 }
 
-func waitProductStartRecord(ctx context.Context, lab interoplab.CheckerLab, excludePID int) (int, error) {
+func waitProductVPPPID(ctx context.Context, lab interoplab.CheckerLab, excludePID int) (int, error) {
 	pid := 0
-	_, _, err := interoplab.Wait(ctx, productWait("managed VPP start-record"), func(ctx context.Context) (int, error) {
-		out, err := query(ctx, lab, vppPeer, readFileCommand, productStartRecord)
+	_, _, err := interoplab.Wait(ctx, productWait("vpp_main PID"), func(ctx context.Context) (int, error) {
+		out, err := query(ctx, lab, vppPeer, "sh", "-c", vppMainPIDCommand)
 		if err != nil {
 			return 0, err
 		}
-		return parseProductStartRecord(out)
+		return parseProductVPPPID(out)
 	}, func(got int) bool {
 		if got <= 0 {
 			return false

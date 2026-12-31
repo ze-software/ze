@@ -48,7 +48,7 @@ func checkProductRestart(ctx context.Context, check *interoplab.CheckContext) er
 	if err := waitProductInterfaces(ctx, lab, access); err != nil {
 		return err
 	}
-	pid1, err := waitProductStartRecord(ctx, lab, 0)
+	pid1, err := waitProductVPPPID(ctx, lab, 0)
 	if err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func checkProductRestart(ctx context.Context, check *interoplab.CheckContext) er
 	if _, err := waitText(ctx, lab, []string{readFileCommand, "/evidence/product-ze.log"}, "doctor-pppoe-backend-lost"); err != nil {
 		return fmt.Errorf("doctor-pppoe-backend-lost not observed after VPP SIGKILL: %w", err)
 	}
-	pid2, err := waitProductStartRecord(ctx, lab, pid1)
+	pid2, err := waitProductVPPPID(ctx, lab, pid1)
 	if err != nil {
 		return fmt.Errorf("managed VPP did not restart with a new PID after SIGKILL of %d: %w", pid1, err)
 	}
@@ -121,7 +121,7 @@ func checkProductRestart(ctx context.Context, check *interoplab.CheckContext) er
 	if err := verifySingleTraffic(ctx, check, links2[0], sessions2[0].Name); err != nil {
 		return err
 	}
-	pidNow, err := waitProductStartRecord(ctx, lab, 0)
+	pidNow, err := waitProductVPPPID(ctx, lab, 0)
 	if err != nil {
 		return err
 	}

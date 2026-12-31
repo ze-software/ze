@@ -76,7 +76,8 @@ func TestProductStartKeepsTheStoreOffTheEvidenceShare(t *testing.T) {
 		t.Fatalf("daemon log left the evidence directory: %s", lab.argv[2])
 	}
 	wantEnv := map[string]string{
-		"ZE_FOLDER": productLocalFolder,
+		"ZE_FOLDER":            productLocalFolder,
+		"ZE_VPP_REPLY_TIMEOUT": "30s",
 	}
 	for _, entry := range lab.env {
 		if want, ok := wantEnv[entry.Name]; ok && entry.Value == want {

@@ -70,7 +70,7 @@ func checkProductRate(ctx context.Context, check *interoplab.CheckContext) error
 	if err := waitProductInterfaces(ctx, lab, access); err != nil {
 		return err
 	}
-	pid1, err := waitProductStartRecord(ctx, lab, 0)
+	pid1, err := waitProductVPPPID(ctx, lab, 0)
 	if err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func checkProductRate(ctx context.Context, check *interoplab.CheckContext) error
 }
 
 func assertUnchangedVPPPID(ctx context.Context, lab interoplab.CheckerLab, wantPID int) error {
-	gotPID, err := waitProductStartRecord(ctx, lab, 0)
+	gotPID, err := waitProductVPPPID(ctx, lab, 0)
 	if err != nil {
 		return err
 	}

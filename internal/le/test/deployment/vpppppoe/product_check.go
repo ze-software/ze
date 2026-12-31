@@ -52,6 +52,7 @@ func startProductDaemon(ctx context.Context, check *interoplab.CheckContext, con
 		{Name: "ZE_FOLDER", Value: productLocalFolder},
 		{Name: "ZE_LOG_PPPOE", Value: productLogLevelInfo},
 		{Name: "ZE_LOG_VPP", Value: productLogLevelInfo},
+		{Name: "ZE_VPP_REPLY_TIMEOUT", Value: "30s"},
 	}
 	return check.Lab.ExecDetached(ctx, vppPeer, []string{"sh", "-c", productStartCommand}, env)
 }
