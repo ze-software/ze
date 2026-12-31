@@ -1140,3 +1140,19 @@ func TestEverySuiteDeclaresTheSecondaryBinariesItsCIFilesReference(t *testing.T)
 		}
 	}
 }
+
+// VALIDATES: owner ruling 3c5ba4d6da (VPP is supported in the first release)
+// keeps the vpp suite as release evidence alongside static and traffic without
+// describing it as post-first-release.
+func TestVPPSuiteIsFirstReleaseEvidence(t *testing.T) {
+	suite, ok := SuiteNamed(suiteVpp)
+	if !ok {
+		t.Fatalf("suite %q is not declared", suiteVpp)
+	}
+	if !strings.Contains(suite.Why, "release evidence only") {
+		t.Errorf("suite %q Why = %q, want release evidence only", suiteVpp, suite.Why)
+	}
+	if strings.Contains(suite.Why, "after the first release") {
+		t.Errorf("suite %q Why still states post-first-release deferral: %q", suiteVpp, suite.Why)
+	}
+}

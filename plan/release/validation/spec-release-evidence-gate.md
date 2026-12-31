@@ -223,26 +223,27 @@ Run in this order (fast/no-infra first, slow/heavy last):
 | 4 | interop | `./le test integration interop` | Docker |
 | 5 | ipsec-interop | `./le test integration interop-ipsec` | Docker+privileged |
 | 6 | l2tp-interop | `./le test deployment docker-l2tp-ppp` | Docker |
-| 7 | functional-extra | static + traffic + l2tp-wire | Platform deps |
+| 7 | functional-extra | static + traffic + vpp + l2tp-wire | Platform deps |
 | 8 | perf | `ze-evidence-perf-record` | Docker |
 | 9 | qemu | `ze-qemu-integration-test` | QEMU |
-| 10 | live | `ze-live-test` | Docker+internet |
+| 10 | vpp-deployment | `./le test deployment vpp` | Docker |
+| 11 | live | `ze-live-test` | Docker+internet |
 
 The real-VPP category `vpp-deployment` (`./le test deployment vpp`), row 10 of
 this table until 2026-11-28 (`"VPP is for post-release"`, `"we do not have the
 time to complete VPP before the release"`), was deferred under the 2026-11-28
 post-release ruling; `3c5ba4d6da` (2026-12-30, `ai/META-DECISIONS.md`)
 superseded that deferral so VPP is supported in the first release alongside
-the Linux kernel dataplane, and `vpp-deployment` belongs in first-release
-evidence (re-admission to this matrix and `spec-release-distribution.md` is
-tracked by former AC-23 of `spec-vpp-embedded-runtime`, now owned by
-`plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`).
+the Linux kernel dataplane, and `vpp-deployment` is now re-admitted at row 10
+of this matrix alongside `spec-release-distribution.md` (completing Item 1 /
+former AC-23 of `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`).
 
 The `vpp` functional suite (`./le test vpp`, the VPP stub suite of the
 `internal/le/test/functional/suites.go` table) left row 7 on 2026-11-28 for
 that same superseded deferral, leaving `functional-extra` with `static`,
-`traffic` and `l2tp-wire`. The same AC-23 tracks putting the `vpp` suite back
-into `functional-extra` for the first release (`3c5ba4d6da`, 2026-12-30).
+`traffic` and `l2tp-wire`. Under `3c5ba4d6da` (2026-12-30), the `vpp` suite is
+now re-admitted into `functional-extra` (row 7) for the first release, with
+`internal/le/test/functional/suites.go` aligned to `(release evidence only)`.
 
 ### Phase 1: Native matrix wiring
 
@@ -260,7 +261,7 @@ into `functional-extra` for the first release (`3c5ba4d6da`, 2026-12-30).
 
 | Check | What to verify |
 |-------|---------------|
-| Completeness | All 10 categories wired, help entries added |
+| Completeness | All 11 categories wired, help entries added |
 | Correctness | Each category calls the right existing target |
 | Skip logic | ZE_RELEASE_SKIP comma-separated parsing works |
 | Preflight | Docker check is mandatory, QEMU is advisory |
@@ -357,9 +358,11 @@ Additional post-wave corrections:
   test/traffic 020-026) via their existing category targets. This row also
   named `./le test deployment vpp-iface` until 2026-11-28; that real-VPP run was
   deferred under the 2026-11-28 ruling (superseded on 2026-12-30 by `3c5ba4d6da`,
-  so VPP is supported in the first release) under `vpp-deployment` (formerly AC-22
-  and AC-23 of `spec-vpp-embedded-runtime`, re-admission owned by
-  `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`).
+  so VPP is supported in the first release). Under `3c5ba4d6da`, former AC-23
+  (`vpp-deployment` and `vpp` suite matrix re-admission) is complete in the
+  category table above, while former AC-22 (Item 2 least-privilege Docker proof
+  for `vpp-iface` and `vpp`) remains open in
+  `plan/post-release/features/spec-vpp-embedded-runtime-deferred-proofs.md`.
 
 Remaining work: restore the native matrix composition without changing the
 clean-clone contract, then run it on a capable host (Docker, QEMU and required
