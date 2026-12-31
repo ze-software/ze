@@ -1,0 +1,102 @@
+# Test: a pushed file whose external plugin works and whose authorization profile is invalid
+#
+# QUESTION: Ze starts an ordinary stored configuration with an invalid service block
+# and reports the block. Does it refuse a pushed file with one, when an external plugin
+# leaves the whole verdict to the boot, and go on with the stored configuration?
+# WHY NOT A UNIT TEST: it crosses a plugin fork, a teardown and a self-execution.
+# VALIDATES: AC-5, AC-7.
+# PREVENTS: a pushed text that every commit refuses becoming the active version.
+# MUTATION: in runYANGConfig (cmd/ze/hub/main.go) load a try with ReadConfigForStart.
+# Step 7 then shows bad-router.
+
+option=storage:value=disk
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log:value=info
+option=env:var=ze.test.config.pushed.path:value=config-pushed.conf
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+router
+EOF_INIT
+
+tmpfs=good.conf:terminator=EOF_GOOD
+system {
+	host good-router;
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_GOOD
+
+tmpfs=bad.conf:refused=config-parse:terminator=EOF_BAD
+bus {
+	endpoint record-plugin {
+		external {
+			run "le mock record-plugin";
+		}
+		encoding json;
+	}
+}
+system {
+	host bad-router;
+	authorization {
+		profile noc {
+			edit {
+				default-action allow;
+				entry 10 {
+					action deny;
+				}
+			}
+		}
+	}
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO";
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_BAD
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=ze config import --yes --name router.conf good.conf:exit=0
+cmd=background:seq=3:name=first:exec=ze start:ready=SSH server listening
+cmd=stop:seq=4:name=first:signal=term
+
+cmd=foreground:seq=5:exec=cp bad.conf config-pushed.conf:exit=0
+cmd=background:seq=6:name=stored:exec=ze start:ready=SSH server listening
+expect=stderr:contains=Ze refused the configuration in config-pushed.conf
+expect=stderr:contains=edit entry 10 has no match
+expect=stderr:contains=Ze did not keep the configuration in config-pushed.conf
+cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
+expect=stdout:contains=good-router
+reject=stdout:contains=bad-router
+cmd=foreground:seq=8:exec=ze show doctor:exit=0
+expect=stdout:contains=doctor-config-push-not-applied
+reject=stdout:contains=doctor-config-rescue
+cmd=foreground:seq=9:exec=cmp bad.conf config-pushed.conf.refused:exit=0

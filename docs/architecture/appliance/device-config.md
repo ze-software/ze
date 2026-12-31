@@ -78,6 +78,13 @@ takes no file and runs the stored configuration.
 | Another failure before Ze serves, such as a plugin that does not start | Ze exits 1. The next start keeps the file as `.refused` |
 | A crash, a kill or a power failure | The next start does the same |
 
+Both checks refuse what a commit refuses. A start with the stored configuration or an
+explicit file leaves out an invalid service block and goes on, because the router must
+stay reachable. A pushed file with such a block is refused whole, because the stored
+configuration is there to run and an invalid text must not become the active version.
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- test: test/reload/pushed-config-invalid-service.ci -->
+
 gokrazy and the systemd unit of Ze start Ze again after exit 1. After a start by
 hand, the message ends with `ze start`. Once Ze served with the text
 (`PushedTry.Served`) and stored it, a later end of Ze is no failed try and the text stays.
