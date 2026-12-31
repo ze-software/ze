@@ -511,6 +511,13 @@
                     "source": "https://github.com/sivchari/gomu"
                 },
                 {
+                    "module": "github.com/ulikunitz/xz",
+                    "why": "Unpacks the zig compiler that `./le setup install` downloads, which is published as a .tar.xz archive. It is part of the development tools, not of Ze.",
+                    "licence": "BSD-3-Clause",
+                    "copyright": "Ulrich Kunitz",
+                    "source": "https://github.com/ulikunitz/xz"
+                },
+                {
                     "module": "gopkg.in/yaml.v3",
                     "why": "Parses GitHub Actions workflow YAML in verification tests so aliases, duplicate keys, and malformed trigger structures fail closed.",
                     "licence": "MIT AND Apache-2.0",
