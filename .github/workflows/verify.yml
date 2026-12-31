@@ -4,7 +4,13 @@ name: verify
 # this workflow only applies the round-robin shard rule. A new verifier action
 # therefore reaches CI without a second stage catalog here.
 on:
+  # Every branch push and every tag, except the tags that publish VPP's files
+  # (`./le build release`, vpp-<version>-<date>): their commit was verified when
+  # its branch was pushed, and a second run costs hours. GitHub starts no run for
+  # a branch when a workflow filters tags alone, so both filters are written.
   push:
+    branches: ['**']
+    tags-ignore: ['vpp-**']
   pull_request:
   # dependabot-vendor-patches.yml pushes the patched vendor tree with the
   # workflow token, which starts no push run, and dispatches this one instead.
