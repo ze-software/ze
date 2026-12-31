@@ -93,11 +93,12 @@ func externalNameRow(name string) diagnostic.Diagnostic {
 // of the registration the block resolves to, never a list of plugin names.
 func checkExternalInProcess(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	var rows []diagnostic.Diagnostic
-	for _, block := range ctx.Plugins {
+	for i := range ctx.Plugins {
+		block := &ctx.Plugins[i]
 		if !block.RunsForked() {
 			continue
 		}
-		if reg := inProcessOnlyRegistration(block); reg != nil {
+		if reg := inProcessOnlyRegistration(*block); reg != nil {
 			rows = append(rows, externalInProcessRow(block.Name, reg.Name))
 		}
 	}

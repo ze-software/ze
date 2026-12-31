@@ -19,7 +19,8 @@ func checkPlugins(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 func CheckPluginBinaries(plugins []zeplugin.PluginConfig) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
 
-	for _, p := range plugins {
+	for i := range plugins {
+		p := &plugins[i]
 		if !p.RunsExternalProgram() {
 			continue
 		}

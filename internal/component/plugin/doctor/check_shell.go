@@ -31,7 +31,8 @@ func diagnosePluginShell(plugins []zeplugin.PluginConfig, shellErr error) []diag
 
 	var named textbuf.Buffer
 	count := 0
-	for _, configured := range plugins {
+	for i := range plugins {
+		configured := &plugins[i]
 		if !configured.RunsExternalProgram() {
 			continue
 		}

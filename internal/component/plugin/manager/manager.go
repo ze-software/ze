@@ -303,7 +303,8 @@ func (m *Manager) StartDeclared(ctx context.Context, configs []parent.PluginConf
 
 	failures := pm.StartAll(ctx, configs, environment)
 	m.declared = make(map[string]error, len(configs))
-	for _, cfg := range configs {
+	for i := range configs {
+		cfg := &configs[i]
 		failure := failures[cfg.Name]
 		m.declared[cfg.Name] = failure
 		if failure != nil {
@@ -375,10 +376,11 @@ func (m *Manager) takeDeclared(configs []parent.PluginConfig) ([]parent.PluginCo
 	var held []string
 	var failed []string
 	var failures []error
-	for _, cfg := range configs {
+	for i := range configs {
+		cfg := &configs[i]
 		outcome, recorded := m.declared[cfg.Name]
 		if !recorded {
-			remaining = append(remaining, cfg)
+			remaining = append(remaining, *cfg)
 			continue
 		}
 		delete(m.declared, cfg.Name)
@@ -492,7 +494,8 @@ func (m *Manager) spawnProcesses(configs []parent.PluginConfig) error {
 	// Mark spawned plugins as running. Auto-loaded plugins may not have been
 	// pre-registered via Register() — add them to the map so Plugin()/Plugins()
 	// queries return them.
-	for _, cfg := range configs {
+	for i := range configs {
+		cfg := &configs[i]
 		if ps, ok := m.plugins[cfg.Name]; ok {
 			ps.running = true
 		} else {
@@ -515,8 +518,8 @@ func (m *Manager) ensureAcceptor(configs []parent.PluginConfig) error {
 	}
 
 	hasForked := false
-	for _, cfg := range configs {
-		if cfg.RunsForked() {
+	for i := range configs {
+		if configs[i].RunsForked() {
 			hasForked = true
 			break
 		}
