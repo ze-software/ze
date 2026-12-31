@@ -2104,7 +2104,7 @@ Three facts have to hold before a peer names your endpoint in its barrier, and e
 
 Report once per establishment, from your peer-up handler, and report even when you had nothing to replay: completion accounting must distinguish "finished with nothing to send" from "still working".
 
-**Declare the replay fence only when you send a part of the peer's initial update.** A reporter that also declares `FencesLiveForwards` (`fences-live-forwards` at Stage 1) holds two things until it reports: the live forwards to that peer, and Ze's automatic End-of-RIB. The marker tells the peer that the initial update is complete, so it follows your replay. Once all fence owners report, the marker leaves and then the live forwards.
+**Declare the replay fence only when you send a part of the peer's initial update.** A reporter that also declares `FencesLiveForwards` (`fences-live-forwards` at Stage 1) holds two things until it reports: the live forwards to that peer, and Ze's automatic End-of-RIB. The marker tells the peer that the initial update is complete, so it follows your replay. Once all fence owners report, the live forwards that waited leave in their order, and the marker goes behind them.
 
 A fence owner that never reports delays both. The fence falls when no first route was written or decided against for 150 seconds, or at once when the process exits. Ze then logs `doctor-bgp-replay-fence-released` with the name of the owner.
 

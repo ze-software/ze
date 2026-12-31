@@ -1181,7 +1181,9 @@ that replay's peer-UP event (including an empty replay). The current Session and
 sending process are checked atomically before its replay/live-forward fence is
 released. Missing, old or retired receipts fail; a late worker cannot obtain a
 replacement token to finish old work. Explicit operator readiness is a no-op.
-This fence does not delay Ze's independently owned End-of-RIB.
+Ze's automatic End-of-RIB waits for this fence too, and for no process outside it
+([what the marker orders](../behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/session.go -- handlePeerSessionReady -->
 <!-- source: internal/component/bgp/reactor/peer.go -- creditAPIReadyContext -->
 

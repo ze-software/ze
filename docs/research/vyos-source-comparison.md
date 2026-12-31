@@ -164,7 +164,7 @@ A separate component chooses between the routes of all protocols, and a kernel p
 | Case | VyOS | Ze |
 |---|---|---|
 | A peer restarts | FRR keeps the peer's routes for a time the operator can set (`interface-definitions/include/bgp/protocol-common-config.xml.i:1534`) | Ze keeps the peer's routes |
-| The router itself restarts | VyOS has no setting to tell peers that forwarding continued. FRR has one | Ze delays route selection only if `update-delay` is set |
+| The router itself restarts | VyOS has no setting to tell peers that forwarding continued. FRR has one | Ze delays route selection by default, for at most 120 seconds, when a peer has graceful restart. `bgp update-delay max-delay` changes the limit, and `0` turns the wait off |
 | Long-lived graceful restart | FRR exchanges the capability. Its retention time defaults to zero (FRR `bgpd/bgpd.h:2515`) and VyOS has no command for it | Ze has a plugin for it, and it is a partial implementation |
 
 ### What it means for an operator

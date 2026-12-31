@@ -275,6 +275,10 @@ route server or the reflector that did not advertise LLGR loses the stale routes
 at the start of the long-lived period. An internal client keeps them, as a last
 resort, when it has `session { advertise-llgr-stale enable; }`. See
 [Stale routes toward a neighbor without LLGR](graceful-restart.md#stale-routes-toward-a-neighbor-without-llgr).
+
+When the reflector itself restarts and forwards no traffic, its peers keep its routes
+only if you name the address families under `forwarding-state-always`. See
+[Always claim preserved forwarding](graceful-restart.md#always-claim-preserved-forwarding).
 <!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- LLGREgressFilter -->
 <!-- source: test/plugin/llgr-advertise-stale-reload-rr.ci -- a bgp-rr client with and without the setting -->
 
@@ -364,7 +368,7 @@ When a peer reconnects, the route server replays eligible stored routes from oth
 1. Full snapshot replay of non-FlowSpec routes from adj-rib-in
 2. Delta loop catches those routes received during replay
 3. Authorized FlowSpec paths replay from the mandatory selecting RIB
-4. End-of-RIB sent when replay completes
+4. The route server reports the replay as complete, and the End-of-RIB follows
 
 FlowSpec has one snapshot source: ordinary adj-rib-in store replay excludes
 those families. Both the route server and reflector replay current authorized rules
@@ -398,9 +402,10 @@ engine, the replay a relay of stored routes and the live forward a forward of
 cached UPDATEs, so the engine orders them for that peer alone. While a process that
 reports the peer's initial update (the route server, the route reflector) has not
 yet reported it done, the engine holds the peer's live forwards and validation
-changes in the peer's forward queue. The replayed routes pass. The report comes
-after the replay's End-of-RIB, and the held changes then go out in the order they
-arrived. A live withdrawal can then never arrive before a replayed announcement
+changes in the peer's forward queue. The replayed routes pass. After the report the
+held changes go out in the order they arrived, and the End-of-RIB goes behind them
+([what the marker follows](../architecture/behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+A live withdrawal can then never arrive before a replayed announcement
 of the same prefix, and the first route the source announced arrives first.
 
 Other peers are not held. A live UPDATE goes to every other destination at
@@ -412,10 +417,11 @@ denial, then teardown of the peer, never a silent drop (see
 A peer-down withdrawal leaves the route server by selector, on the announce
 rail. For a peer whose replay is still running, the engine puts it in the same
 forward queue as the held live changes, so the replay passes it and it reaches
-the peer after the replay's End-of-RIB. A replay read before the receive store
+the peer after the replayed routes. A replay read before the receive store
 processed the peer-down can still carry the route, and the withdrawal that
 follows it removes it.
 <!-- source: internal/component/bgp/reactor/peer.go -- forwardOrderHold, initialUpdateOwed, withdrawBehindForwards -->
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes, queueInitialMarkers -->
 <!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- handleStateUp, endReplay -->
 <!-- source: internal/component/bgp/plugins/rs/server_forward.go -- flushBatch -->
 <!-- source: internal/component/bgp/plugins/rs/server_validation.go -- replayFlowSpecs -->

@@ -657,10 +657,14 @@ reads. `ze bgp decode capability 75 <hex>` is the operator path into it.
 6. **Refused:** Session fails if refused capability is present in peer's OPEN
 
 <!-- source: internal/core/bgp/capability/negotiated.go -- Negotiate, the per-side implicit ipv4/unicast default before the family intersection -->
-<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes, one End-of-RIB marker per negotiated family, sent without waiting for an attached process -->
+<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes, one End-of-RIB marker per negotiated family -->
 
-The automatic initial-sync marker follows Ze's own routes, without waiting for
-an attached process to supply routes. A separate bounded peer-up acknowledgement
+The automatic initial-sync marker follows Ze's own routes and the first routes of
+the replay-fence owners (`bgp-rib`, `bgp-rs`, `bgp-rr`, or an external plugin that
+declares the fence). It waits for no process that only creates routes
+([peer lifecycle](../behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes -->
+A separate bounded peer-up acknowledgement
 barrier still runs before the operation-queue drain. Initial sync captures a
 Session for config-static sends, serializes the static set with reload under
 `staticMu`, and passes the captured Session through queued announcement splitting.

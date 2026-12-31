@@ -5419,8 +5419,12 @@ the next UPDATE for as long as the endpoint takes to acknowledge the up, and
 everything accepted before has been handed out, so an endpoint that waits for
 this peer's UPDATEs meanwhile is answered. The HoldTimer runs on meanwhile: an
 endpoint that takes longer than what is left of it costs the peer its session. A
-forked endpoint that does not acknowledge within `ze.plugin.delivery.timeout` (5
-seconds by default) is stopped. An endpoint inside the daemon has no such bound.
+forked endpoint that got the up and does not acknowledge within
+`ze.plugin.delivery.timeout` (5 seconds by default) is stopped. While other messages hold
+the connection, the up is not written, the endpoint is not stopped, and the wait goes on,
+with up to 60 seconds for the try that writes it and waits for the answer
+([one caller's expiry](ipc_protocol.md#rpc-response-either-direction)). An endpoint inside
+the daemon has no such bound.
 The field is a decimal string in JSON, a number on the typed event, absent when
 there is no number to name, and not in the text encoding.
 

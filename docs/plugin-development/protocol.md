@@ -211,7 +211,7 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `drain-handler` | `bool` | Whether the plugin answers the stop drain. The Go SDK sets it from `OnDrain` |
 | `started-handler` | `bool` | You initialize local resources after ready; answer runtime-ready only after that initialization succeeds. The Go SDK derives it from OnStarted |
 | `signals-session-ready` | `bool` | Your routes belong to a peer's initial routing update, and you report `plugin session ready` once they are out ("The session-ready report") |
-| `fences-live-forwards` | `bool` | Hold live changes behind initial replay until the session-ready report; requires `signals-session-ready` |
+| `fences-live-forwards` | `bool` | Hold live changes and Ze's automatic End-of-RIB behind your initial replay until the session-ready report, or until Ze stops waiting for you ("The session-ready report"); requires `signals-session-ready` |
 | `routing-distance-key` | `string` | Optional `rib distance` key for routing protocol apply ordering (lowercase identifier `[a-z][a-z0-9-]*`, length 1 to 64). Stage 1 refuses malformed or unknown keys fail-closed against the linked `rib distance` YANG schema |
 | `defer-routing-activate` | `bool` | Wait for `ze-plugin-callback:routing-activate` until the engine opens this protocol's slot for sockets or sessions. Requires `routing-distance-key` (or a compiled `RoutingDistance` declaration). The Go SDK sets it automatically when `OnRoutingActivate` is registered |
 

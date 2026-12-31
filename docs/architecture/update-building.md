@@ -962,6 +962,30 @@ between owed and written (`adjOutWrite.recoveryOwedFor`). A departure is not sub
 own command owes its keys. A destination with ADD-PATH send keeps every path
 and owes nothing.
 
+The start of a long-lived period also asks for an election, because the route that a
+destination holds became the least preferred one (RFC 9494 Section 4.4). The resend at that
+moment, `request bgp rib source readvertise`, permits it (`replay-leave-to-election`). The
+first row holds at every stale level and for every source. The others hold at stale level 2
+or above, for a route whose source the recovery owner receives:
+
+| Destination | What the resend does |
+|-------------|----------------------|
+| No ADD-PATH send, and an election owes the prefix already | Writes nothing. The election decides |
+| No ADD-PATH send | Writes nothing and owes the prefix. The election sends another route, the same one marked, or the withdrawal |
+| The same, while the end of the source's session is still being delivered | Writes the marked route and owes the prefix, because an election passes over that source until then. A withdrawal in its place is left to the election |
+| ADD-PATH send with a PATHS-LIMIT | Writes it, and owes the prefix |
+| ADD-PATH send without a limit | Writes it |
+
+No refresh is ever left to an election.
+
+A round can be in progress when the resend owes the prefix. The RIB then ranked the route
+before its long-lived period began, so the resend moves the epoch of the record and that
+round settles nothing. The next one asks again. A resend that is written records the stale
+level that its offer stated in the digest of the slot, so an election that chooses the same
+route afterwards writes nothing.
+<!-- source: internal/component/bgp/reactor/replay_election.go -- resendElectionFor, oweResend -->
+<!-- test: internal/component/bgp/reactor/rfc9494_replay_election_test.go TestLongLivedResendIsLeftToElection, TestResendWhileTheEndIsDeliveredIsWrittenAndOwed, TestResendDuringARoundAsksAgain -->
+
 A later sibling, unrelated prefix or EOR is not a completion barrier for this
 asynchronous election, including source removals admitted by marked policy
 subsets. [`request quiesce`](../architecture/api/commands.md#quiesce-barrier-test-synchronization)

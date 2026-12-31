@@ -348,6 +348,11 @@ network {
   drop unauthorized routes. Customer instances without `bgp` export connected,
   static, OSPF, and IS-IS routes from the VRF Loc-RIB. They install imported
   VPN routes back into that table and block re-export loops.
+- **Limit of a VRF with a `bgp` block:** Ze exports only the routes that the BGP
+  of the VRF selected. The subnet between the PE and the CE, and the static, OSPF,
+  and IS-IS routes of the VRF, reach no other site or VRF unless the CE announces
+  them, and a `redistribute` rule for `destination bgp` sends them to the BGP
+  peers of the VRF only.
 - **Same-PE and MPLS backbone forwarding:** Matching `export` and `import` Route
   Targets between two local instances install direct cross-VRF routes
   (`NextHopTableID`). Local cross-VRF routes carry no MPLS label (RFC 4364
@@ -361,7 +366,8 @@ network {
 <!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_config.go -- parseL3VPNPluginConfig -->
 <!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_export.go -- overrideEntryExtCommunities, sanitizeCEExtCommunities -->
 <!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_import.go -- vpnImportStore, applyDefaultVPNBestSnapshot -->
-<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_nonbgp.go -- ensureNonBGPVRF, applyNonBGPRouteBatch -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_nonbgp.go -- ensureNonBGPVRF, applyNonBGPRouteBatch, processNonBGPLocChange -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_pe.go -- captureL3VPNSnapshotLocked, startL3VPN -->
 <!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_label.go -- l3vpnLabelAllocator, EnsureVRFLabels -->
 <!-- source: internal/component/sysrib/nhresolver.go -- unmapNextHop, ResolveWithTransport -->
 

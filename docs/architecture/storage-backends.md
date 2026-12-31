@@ -404,8 +404,19 @@ sessions that close withdraw none of these routes.
 <!-- source: internal/component/bgp/retainedroutes/codec.go -- encodeRecord, appendPath, decodeRecord -->
 <!-- source: internal/component/bgp/reactor/restart_start.go -- keepRoutesForRestart -->
 <!-- test: internal/component/bgp/retainedroutes/codec_test.go TestRetainedRoutesCodecAndBootIdentity -->
-<!-- test: internal/component/bgp/config/retained_routes_test.go TestPrepareWritesRetainedRoutes, TestPrepareWritesRecordWithNoRoutes -->
+<!-- test: internal/component/bgp/config/rfc4724_prepare_test.go TestPrepareWritesRetainedRoutes -->
+<!-- test: internal/component/bgp/config/retained_routes_test.go TestPrepareWritesRecordWithNoRoutes -->
 <!-- test: internal/component/bgp/reactor/restart_start_test.go TestStopForRestartRefusesBGPBeforeFirstClose -->
+
+The 49 bytes are an IPv4 route with no next hop address. With one next hop address a route
+takes 53 bytes for IPv4 and 77 for IPv6, so 1,000,000 IPv4 and 250,000 IPv6 routes take
+72,250,000 bytes. An interface name adds its length, a label 4 bytes, and an equal-cost
+next hop at least 4 bytes, its address and its interface name. The record is built whole in
+memory and is on the disk before the restart is accepted. The server holds its lifecycle
+lock for that time, so another request to stop, restart or reboot waits. Nothing
+bounds the time, and neither the time nor the memory has been measured.
+<!-- source: internal/component/bgp/retainedroutes/codec.go -- routeOctetsMin, pathOctetsMin, memberOctets, encodeRecord -->
+<!-- source: internal/component/plugin/server/daemon_restart.go -- acceptStop -->
 
 The reader judges the version of a record before its size, because each version
 has its own size. An intact record of another version (an older `ZGR2`, which is

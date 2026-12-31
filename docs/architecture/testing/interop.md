@@ -5938,7 +5938,8 @@ reading. The scratch directory of the session keeps both captures.
 and measure how long Ze keeps its routes (RFC 4724 Section 4.2, RFC 9494 Section 4.2).
 Both passed on 2026-12-30 on Linux. With Ze broken on purpose they failed the same day: the
 FRR one without the limit of `max-stale-time`, and the BIRD one when a retained route was not
-sent under its lease. The break of `end-of-rib-wait` is still owed.
+sent under its lease. On 2026-12-31 the BIRD one also failed when Ze ended `end-of-rib-wait`
+after 5 seconds: at assertion 9 the silent neighbor had lost 10.88.1.0/24.
 
 | Role | Who | What it does |
 |------|-----|--------------|
@@ -5970,8 +5971,12 @@ sends its End-of-RIB too early, and the checker says that nothing is proven.
 ### What Ze does after its own restart, beside FRR and BIRD
 
 Five scenarios restart Ze with no `update-delay` written (RFC 4724 Sections 3 and 4.1).
-All five passed on 2026-12-30 on Linux. Their red runs are still owed. They use the
-supervisor, the captures and the source of the marker scenarios above.
+All five passed on 2026-12-30 on Linux. They use the supervisor, the captures and the source
+of the marker scenarios above. `bgp-gr-default-deferral` failed as wanted on 2026-12-31, with
+a Ze that does not wait by default: at assertion 5 Ze had sent FRR an UPDATE while BIRD was
+still held down. The first line of that failure says that the wait for the End-of-RIB of FRR
+timed out. The marker had arrived, and `last verdict` in the same message names the cause. The
+inventory below has the state of the other four.
 
 | Scenario | How Ze ends | What the neighbor does |
 |----------|-------------|------------------------|
@@ -6017,11 +6022,27 @@ End-of-RIB of FRR in time.
 ### What a helper keeps of a restarted Ze, by its Forwarding State bits
 
 `bgp-gr-restart-bits-frr` and `bgp-gr-restart-bits-bird` restart Ze six times beside one
-helper (RFC 4724 Section 4.2, RFC 9494 Section 4.2). Both passed on 2026-12-30 on Linux. With
-Ze broken on purpose they failed the same day: the FRR one when `forwarding-state-always` set
-no bit, and when the End-of-RIB did not wait for the first routes, and the BIRD one when Ze
-did not hold back after its restart. The other breaks have not run. They use the supervisor,
-the captures and the frozen source of the scenarios above.
+helper (RFC 4724 Section 4.2, RFC 9494 Section 4.2). Both passed on 2026-12-30 on Linux. They
+use the supervisor, the captures and the frozen source of the scenarios above.
+
+With Ze broken on purpose they failed the same day, each time at the assertion that the break
+is for. All but one of the breaks ran against one helper only:
+
+| What was broken in Ze | Helper | Assertion | What the checker found |
+|-----------------------|--------|-----------|------------------------|
+| `forwarding-state-always` sets no bit | FRR | 2 | FRR read the bit as clear |
+| Ze does not hold back after its restart | BIRD | 9 | The first UPDATE of Ze came before the End-of-RIB of BIRD |
+| The End-of-RIB does not wait for the first routes | FRR | 12 | All 3,000 prefixes were missing before the End-of-RIB |
+| An early refresh is not answered after the End-of-RIB | BIRD | 28 | No BoRR after the End-of-RIB |
+| The bit is not set in code 71 | FRR | 39 | IPv4 unicast had a clear bit in code 71 |
+| The bit does not depend on the family | BIRD | 39 | FlowSpec and EVPN had the bit too |
+| Code 64 lists the families of `long-lived` alone | FRR | 45 | The wait of Ze had ended at `max-delay` before the routes were gone |
+| The bit is lost in the OPEN after a restart | FRR and BIRD | 10 | The helper had dropped all 3,000 prefixes |
+| The bit is set for IPv4 unicast without `forwarding-state-always` | BIRD | 26 | The wait of Ze had ended at `max-delay` before the routes were gone |
+| The bit is clear although the kernel kept the routes | FRR | 37 | FRR had dropped all 3,000 prefixes |
+
+For the last three the checker was changed too: it did not read the bits at the helper, so
+that the table of the helper alone had to show the fault.
 
 Ze has two configurations. With `ze.conf` it runs no FIB writer. With `ze-kernel.conf` it
 runs `fib { kernel { } }`, and lists FlowSpec and EVPN beside IPv4 unicast.
@@ -6422,7 +6443,9 @@ then shuts the neighbor down so that it does not come back. RFC 4724 Section 4 r
 nothing after a NOTIFICATION. Within 20 seconds Ze must hold no route of FRR and no
 `gr-state` for it, and an observer at .15 (`speaker3-args`) must read the withdrawal of
 10.20.0.0/24. The checker first requires that FRR announced a Restart Time of at least 80
-seconds, so the end of a retention cannot pass for this. This phase has not run yet.
+seconds, so the end of a retention cannot pass for this. The whole scenario passed on
+2026-12-30 on Linux. With a Ze that retains routes after a NOTIFICATION, this phase failed the
+same day at its step 4: Ze still held the route of FRR.
 <!-- source: internal/le/interoplab/bgp/check_gr_notification_frr.go -- checkGRNotificationFRR, requireGRNotificationReceived, requireGRNotificationObserver -->
 <!-- test: internal/le/interoplab/bgp/check_gr_helper_timers_test.go TestGRNotificationPredicates -->
 
@@ -6566,7 +6589,7 @@ is not packet-forwarding evidence.
 | 10 | bgp-ipv6-ebgp-frr | Ze, FRR | IPv6 eBGP session and route exchange |
 | 11 | bgp-addpath-frr | Ze, FRR | ADD-PATH capability (RFC 7911) |
 | 12 | bgp-route-refresh-frr | Ze, FRR | Ordinary local origin reissue and negotiated IPv4 unicast refresh (RFC 2918 and RFC 7313). FRR holds three prefixes before the authenticated producer repeats the first. The ordinary deciding RIB must settle that target at a newer origin generation for the same peer. FRR then issues an inbound soft clear. The capture on Ze’s eth0 must show one established TCP session, both OPENs advertising refresh and enhanced refresh, the initial IPv4 End-of-RIB, exactly one target before the FRR request, and exactly one replay between Ze’s BoRR and EoRR. Any target withdrawal fails. The checker joins tcpdump, checks packet and drop counts, and reads all three routes and session state from FRR again. |
-| 13 | bgp-graceful-restart-frr | Ze, FRR, three raw speakers | Graceful Restart negotiation (RFC 4724), the LLGR timers of two sources, and a hard `clear bgp` of FRR, after which Ze retains nothing (`spec-bgp-graceful-restart-rfc-defects` AC-8 (a)). The phase with the hard clear: not yet run |
+| 13 | bgp-graceful-restart-frr | Ze, FRR, three raw speakers | Graceful Restart negotiation (RFC 4724), the LLGR timers of two sources, and a hard `clear bgp` of FRR, after which Ze retains nothing (`spec-bgp-graceful-restart-rfc-defects` AC-8 (a)). Verified 2026-12-30 on Linux: PASS (7m19s), the phase with the hard clear included. That phase is red at its step 4 when Ze retains routes after a NOTIFICATION |
 | 14 | bgp-route-server-frr | Ze, FRR, BIRD | Route server: forwards without inserting own ASN |
 | 15 | bgp-community-frr | Ze, FRR | Standard community propagation |
 | 16 | bgp-extended-community-frr | Ze, FRR | Extended community propagation |
@@ -6654,14 +6677,14 @@ is not packet-forwarding evidence.
 | 95 | bgp-gr-restart-marker-order-frr | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1 (helper), two raw speakers | `request restart` beside a graceful restart helper, with 3,000 routes (RFC 4724 Section 4; `spec-bgp-graceful-restart-rfc-defects-2-restart-marker` AC-1 and AC-5). In both sessions the one End-of-RIB of Ze follows its last route. "The End-of-RIB of a restarted Ze against FRR and BIRD" above has the claims and what makes each one red. Verified 2026-12-30 on Linux (amd64): PASS (6m32s). Red at assertion 6 when the marker does not wait for the first routes |
 | 96 | bgp-gr-restart-marker-order-bird | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), BIRD 3.4.1 (helper), two raw speakers | The same scenario with BIRD as the helper. Verified 2026-12-30 on Linux (amd64): PASS (3m10s). Red at assertion 6 when the marker does not wait for the first routes |
 | 97 | bgp-gr-helper-timers-frr | Ze (bgp-rib, bgp-gr, bgp-rs, bgp-rr), FRR 10.7.1 (restarting neighbor, `bgpd -K`), three raw speakers | How long Ze keeps the routes of a neighbor that restarts (RFC 4724 Section 4.2, RFC 9494 Section 4.2; `spec-bgp-graceful-restart-rfc-defects` AC-13, AC-15, AC-27 (a) and (b)). "Ze as the helper of FRR and BIRD" above has the claims and what makes each one red. Verified 2026-12-30 on Linux: PASS, and red as wanted with one break |
-| 98 | bgp-gr-helper-timers-bird | Ze (bgp-rib, bgp-gr, bgp-rs, bgp-rr), BIRD 3.4.1 (restarting neighbor, `bird -R`), three raw speakers | The same scenario with BIRD as the restarting neighbor. Verified 2026-12-30 on Linux: PASS, and red as wanted with one break |
-| 99 | bgp-gr-restart-state-planned-frr | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1 (`bgpd -K`), one raw speaker | The Restart State bit after `request restart` with a Restart Time of zero, and a neighbor that restarts too and does not wait for Ze (RFC 4724 Sections 3 and 4.1; `spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding` AC-13, with `restart-time 0` only: no scenario has a `long-lived` block alone, an empty `graceful-restart` block, or a Ze that is back after its Restart Time). "What Ze does after its own restart, beside FRR and BIRD" above has the claims. Verified 2026-12-30 on Linux: PASS. Its red run is still owed |
+| 98 | bgp-gr-helper-timers-bird | Ze (bgp-rib, bgp-gr, bgp-rs, bgp-rr), BIRD 3.4.1 (restarting neighbor, `bird -R`), three raw speakers | The same scenario with BIRD as the restarting neighbor. Verified 2026-12-30 on Linux: PASS, and red as wanted with two breaks |
+| 99 | bgp-gr-restart-state-planned-frr | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1 (`bgpd -K`), one raw speaker | The Restart State bit after `request restart` with a Restart Time of zero, and a neighbor that restarts too and does not wait for Ze (RFC 4724 Sections 3 and 4.1; `spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding` AC-13, with `restart-time 0` only: no scenario has a `long-lived` block alone, an empty `graceful-restart` block, or a Ze that is back after its Restart Time). "What Ze does after its own restart, beside FRR and BIRD" above has the claims. Verified 2026-12-30 on Linux: PASS. Red the same day, on the same tree: at assertion 8 when Ze leaves the Restart State bit clear, and at assertion 9 when FRR starts without `-K` |
 | 100 | bgp-gr-restart-state-planned-bird | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), BIRD 3.4.1 (`bird -R` at its second start), one raw speaker | The same scenario with BIRD. Verified 2026-12-30 on Linux: PASS. Its red run is still owed |
-| 101 | bgp-gr-restart-state-crash-frr | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1 (helper), one raw speaker | The Restart State bit set and the Forwarding State bit clear after SIGKILL, and again after SIGTERM: FRR drops the routes it kept and sends its own at once, and both sides converge (AC-14 of the same spec). Verified 2026-12-30 on Linux: PASS. Its red run is still owed |
-| 102 | bgp-gr-restart-state-crash-bird | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), BIRD 3.4.1 (helper), one raw speaker | The same scenario with BIRD. Verified 2026-12-30 on Linux: PASS. Its red run is still owed |
-| 103 | bgp-gr-default-deferral | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1, BIRD 3.4.1 | After `request restart` neither neighbor gets an UPDATE before both sent their End-of-RIB, and each then gets only the final choice of Ze (AC-11 of the same spec). Verified 2026-12-30 on Linux: PASS. Its red run is still owed |
-| 104 | bgp-gr-restart-bits-frr | Ze (bgp-rib, bgp-gr, bgp-route-refresh, rib, connected; fib-kernel from its fifth start on), FRR 10.7.1 (helper), one raw speaker | What FRR keeps of a restarted Ze (RFC 4724 Section 4.2, RFC 9494 Section 4.2, RFC 7313 Section 4; `spec-bgp-graceful-restart-rfc-defects`, parts of AC-12, AC-14 and AC-33). "What a helper keeps of a restarted Ze, by its Forwarding State bits" above has the claims and what makes each one red. Passed on 2026-12-30 on Linux, and failed as wanted with two breaks |
-| 105 | bgp-gr-restart-bits-bird | Ze (bgp-rib, bgp-gr, bgp-route-refresh, rib, connected; fib-kernel from its fifth start on), BIRD 3.4.1 (helper), one raw speaker | The same scenario with BIRD as the helper. Passed on 2026-12-30 on Linux, and failed as wanted with one break |
+| 101 | bgp-gr-restart-state-crash-frr | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1 (helper), one raw speaker | The Restart State bit set and the Forwarding State bit clear after SIGKILL, and again after SIGTERM: FRR drops the routes it kept and sends its own at once, and both sides converge (AC-14 of the same spec). Verified 2026-12-30 on Linux: PASS. One break ran the same day, on the same tree: Ze set the Forwarding State bit with no planned restart. It was red at assertion 3 already, at the first start of Ze, so no run has yet been red after the SIGKILL or the SIGTERM |
+| 102 | bgp-gr-restart-state-crash-bird | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), BIRD 3.4.1 (helper), one raw speaker | The same scenario with BIRD. Verified 2026-12-30 on Linux: PASS. Red the same day, on the same tree, at assertion 10, the start after the SIGKILL, when Ze leaves the Restart State bit clear |
+| 103 | bgp-gr-default-deferral | Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1, BIRD 3.4.1 | After `request restart` neither neighbor gets an UPDATE before both sent their End-of-RIB, and each then gets only the final choice of Ze (AC-11 of the same spec). Verified 2026-12-30 on Linux: PASS. Red at assertion 5 on 2026-12-31 when Ze does not wait by default |
+| 104 | bgp-gr-restart-bits-frr | Ze (bgp-rib, bgp-gr, bgp-route-refresh, rib, connected; fib-kernel from its fifth start on), FRR 10.7.1 (helper), one raw speaker | What FRR keeps of a restarted Ze (RFC 4724 Section 4.2, RFC 9494 Section 4.2, RFC 7313 Section 4; `spec-bgp-graceful-restart-rfc-defects`, parts of AC-12, AC-14 and AC-33). "What a helper keeps of a restarted Ze, by its Forwarding State bits" above has the claims and what makes each one red. Passed on 2026-12-30 on Linux, and failed as wanted with six breaks |
+| 105 | bgp-gr-restart-bits-bird | Ze (bgp-rib, bgp-gr, bgp-route-refresh, rib, connected; fib-kernel from its fifth start on), BIRD 3.4.1 (helper), one raw speaker | The same scenario with BIRD as the helper. Passed on 2026-12-30 on Linux, and failed as wanted with five breaks |
 <!-- source: test/interop/scenarios/ -- scenario directories -->
 <!-- source: internal/le/interoplab/bgp/register_local_address_dormant_frr.go -- init -->
 <!-- source: internal/le/interoplab/bgp/check_local_address_dormant_frr.go -- checkLocalAddressDormantFRR -->

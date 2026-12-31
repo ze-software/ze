@@ -37,7 +37,7 @@ It refuses every addressed label batch so LDP, RSVP-TE, OSPF Segment Routing, an
 Each label source reports that refusal under `doctor-fib-mpls-no-writer`.
 
 The plugin exports `ze_fibdummy_routes_held`, `ze_fibdummy_route_installs_total`, `ze_fibdummy_route_replaces_total`, `ze_fibdummy_route_removals_total`, and `ze_fibdummy_label_entries_refused_total`.
-It registers no `PreservesForwardingState` answer, so BGP Graceful Restart leaves its Forwarding State bit clear.
+It registers no `PreservesForwardingState` answer, so BGP Graceful Restart leaves its Forwarding State bit clear, except for a family under `graceful-restart forwarding-state-always`.
 `ze doctor` reports `doctor-fib-dummy-holds-routes` (warning with a `NeedsDataPlane` producer, info otherwise).
 Runtime raises `doctor-fib-dummy-invalid-change` once on an invalid prefix.
 

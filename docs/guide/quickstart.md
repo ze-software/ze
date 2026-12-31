@@ -494,10 +494,10 @@ a prefix into BGP:
   <!-- source: internal/plugins/static/register.go -- registerStaticSources; internal/component/config/loader_redistribute.go -- ExtractRedistributeRules -->
 - **Direct announcement** (`192.168.1.0/24`): a prefix declared inline on the peer in its
   `update {}` block, sent when the session establishes. The automatic End-of-RIB
-  marker follows Ze's own routes and the separate peer-up registration barrier,
-  not a plugin's session-ready route report.
+  marker follows Ze's own routes and the routes that `bgp-rib` had for the peer
+  when the session came up.
   `behavior { manual-eor true }` suppresses that automatic marker, not the routes.
-  <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes, the marker follows the routes the peer owns -->
+  <!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes, the marker follows the first routes of the session -->
 
 This example tests export from Ze (AS 65000) to `test-peer` (AS 65001).
 The export policy permits both prefixes. Configure the other router to

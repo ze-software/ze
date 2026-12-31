@@ -639,10 +639,13 @@ reconcile-export-local`).
 Raw is gated on `bgp:raw` (`send { allow [ bgp:raw ]; }`), a message of its own.
 It carries a whole BGP message the caller chose, so no other message describes
 it and `bgp:update` does not imply it. `Peer.initialUpdateReporters` reads the
-compiled bus filter (`MayPushRoutes`). That set no longer holds the End-of-RIB
-(owner ruling, 2026-09-18). Its reports lower the replay fence, which parks the
-peer's live forwards behind a fence owner's peer-up replay
-(`docs/architecture/plugin/plugin-system.md`, "Session-ready reports").
+compiled bus filter (`MayPushRoutes`). The set names the processes whose
+session-ready report counts. Those that also declare `FencesLiveForwards` own the
+replay fence, which keeps back the peer's live forwards and its automatic
+End-of-RIB. Every other process holds neither (owner ruling, 2026-09-18)
+(`docs/architecture/plugin/plugin-system.md`, "Session-ready reports";
+[what the marker orders](../behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+<!-- source: internal/component/bgp/reactor/peer_run.go -- Peer.initialUpdateReporters, Peer.replayFenceOwners -->
 
 The compiled filter does not bypass export policy. Both raw UPDATE forms meet the
 session's final admission before ownership or socket writes. With a rejecting
