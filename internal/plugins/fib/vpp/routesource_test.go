@@ -446,7 +446,7 @@ func TestFibSourceOlderPriorityReported(t *testing.T) {
 	assert.Equal(t, codeSourcePriority, findings[0].Code)
 	assert.Equal(t, string(diagnostic.SeverityWarning), findings[0].Severity)
 	assert.Contains(t, findings[0].Message, "(128, now 16)")
-	assert.Equal(t, "systemctl restart vpp", findings[0].Fix)
+	assert.Equal(t, "sudo systemctl restart 'ze-vpp@*.service'", findings[0].Fix)
 
 	findings, err = answerDoctorCheck(sourcePriorityCheckName, openBoundWriter(t, &testChannel{}, stillConnected), nil)
 	require.NoError(t, err)

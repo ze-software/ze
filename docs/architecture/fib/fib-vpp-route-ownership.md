@@ -65,7 +65,7 @@ hides. Both are warnings.
 
 | Check and code | Finding | Fix |
 |----------------|---------|-----|
-| `fib-vpp-source-priority`, `doctor-fib-vpp-source-priority` | VPP still holds `ze-fib-vpp` at the `0x80` an older Ze registered it with. VPP never changes the priority of a source, and a second source of that name would leave the routes of the first outside the sweep, so Ze uses the one it finds. Until VPP restarts, every Linux route hides Ze's | `systemctl restart vpp` |
+| `fib-vpp-source-priority`, `doctor-fib-vpp-source-priority` | VPP still holds `ze-fib-vpp` at the `0x80` an older Ze registered it with. VPP never changes the priority of a source, and a second source of that name would leave the routes of the first outside the sweep, so Ze uses the one it finds. Until VPP restarts, every Linux route hides Ze's | `sudo systemctl restart 'ze-vpp@*.service'` |
 | `fib-vpp-linux-routes`, `doctor-fib-vpp-linux-route` | A route typed in Linux hides a route Ze installed: the prefix, the VPP table, and whether VPP forwards by it or drops the traffic. 32 routes, one finding each, and a count of the rest. When VPP does not list its routes, one finding says that Ze cannot tell | `ip route del <prefix>`, with `table <n>` outside VPP table 0 |
 
 The second check asks VPP again each time. It finds `lcp-rt` in `fib_source_dump`,

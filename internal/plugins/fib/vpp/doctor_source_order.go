@@ -39,7 +39,7 @@ const (
 
 	// sourcePriorityFix restarts the VPP that kept the older source. Only a VPP
 	// that outlives Ze can hold one: Ze stops the VPP it started when it stops.
-	sourcePriorityFix = "systemctl restart vpp"
+	sourcePriorityFix = "sudo systemctl restart 'ze-vpp@*.service'"
 
 	// linuxStaticSourceName is the FIB source linux-cp registers for the Linux
 	// routes of protocol static or lower, which are the ones typed by hand.

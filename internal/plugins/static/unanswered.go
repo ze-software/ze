@@ -26,7 +26,7 @@ const unansweredSubject = "vpp-reply"
 const unansweredNamesMax = 5
 
 // abandonedFix removes what a VPP that Ze no longer programs may still hold.
-const abandonedFix = "systemctl restart vpp"
+const abandonedFix = "sudo systemctl restart 'ze-vpp@*.service'"
 
 // unansweredRoutes records what a silent VPP leaves open. Its fields are
 // guarded by routeManager.mu, apart from refused.

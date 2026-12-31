@@ -76,7 +76,7 @@ func (e *undoOwedError) Unwrap() []error { return []error{e.cause, sdk.ErrRunnin
 // taking its traffic control out of it.
 const codeDoctorTrafficLeftBehind = "doctor-traffic-left-behind"
 
-const leftBehindFix = "systemctl restart vpp"
+const leftBehindFix = "sudo systemctl restart 'ze-vpp@*.service'"
 
 // applyBudget is how long the traffic plugin asks a commit to give its apply.
 const applyBudget = 10 * time.Second
@@ -384,7 +384,7 @@ func registerLeftBehindCode() {
 	if err := diagnostic.Register(diagnostic.CodeMeta{
 		Code:        codeDoctorTrafficLeftBehind,
 		Title:       "Traffic control left in a dataplane Ze stopped using",
-		Description: "Ze stopped using a `traffic control backend`, in a commit or in its rollback, and could not remove its limits from that dataplane. Or the traffic plugin stopped, or failed to start, and could not remove them. Or Ze started after a crash, and could not release a kernel interface that the config no longer names. The finding names the backend `vpp`, or the interface the kernel still shapes. For VPP, the commit went on because a VPP that does not answer must not keep you from leaving it. If that VPP process still runs, it can still limit traffic. A restart of VPP removes the limits: run `systemctl restart vpp`, which stops its forwarding until it is ready again. A VPP that was stopped since holds none. When Ze uses `backend vpp` again, its first apply removes them too. For a kernel interface, run each command of the finding. It names only what Ze left there: `tc qdisc del dev <interface> root` removes the limits on what the interface sends, and the kernel then uses its default queueing discipline there. `tc filter del dev <interface> ingress protocol all prio 200` removes the limit on what it receives.",
+		Description: "Ze stopped using a `traffic control backend`, in a commit or in its rollback, and could not remove its limits from that dataplane. Or the traffic plugin stopped, or failed to start, and could not remove them. Or Ze started after a crash, and could not release a kernel interface that the config no longer names. The finding names the backend `vpp`, or the interface the kernel still shapes. For VPP, the commit went on because a VPP that does not answer must not keep you from leaving it. If that VPP process still runs, it can still limit traffic. A restart of VPP removes the limits: run `sudo systemctl restart 'ze-vpp@*.service'`, which stops its forwarding until it is ready again. A VPP that was stopped since holds none. When Ze uses `backend vpp` again, its first apply removes them too. For a kernel interface, run each command of the finding. It names only what Ze left there: `tc qdisc del dev <interface> root` removes the limits on what the interface sends, and the kernel then uses its default queueing discipline there. `tc filter del dev <interface> ingress protocol all prio 200` removes the limit on what it receives.",
 		Examples:    []string{"ze show errors", leftBehindFix, "tc qdisc del dev eth0 root", "tc filter del dev eth0 ingress protocol all prio 200", "ze show diagnostic " + codeDoctorTrafficLeftBehind},
 	}); err != nil {
 		panic("BUG: traffic: register left-behind diagnostic code: " + err.Error())
