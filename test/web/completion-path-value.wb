@@ -1,0 +1,40 @@
+# Test: browser CLI completion through a path value
+# Question: In a real browser on `/cli`, does Tab after a path value (`request
+#           fleet divergence name edge-01 `) insert the child action (`revert`)
+#           while preserving the typed name, and does an ordinary command (`sh`)
+#           still complete to `show ` as before?
+# VALIDATES: spec-fleet-9 AC-12 (WP12c)
+# PREVENTS: path-value completion failing or overwriting the typed selector
+#           in the browser terminal.
+
+option=timeout:value=60s
+option=server:kind=daemon
+
+action=open:path=/cli
+expect=element:id=terminal-input
+
+# Switch `/cli` from configuration mode (`ze#`) to operational mode (`ze>`).
+action=fill:id=terminal-input:value=exit
+action=press:id=terminal-input:key=Enter
+action=wait
+expect=html:contains=>operational<
+expect=element:text=ze>
+
+# 1. Tab after `request fleet divergence name edge-01 ` inserts `revert` and keeps `edge-01`.
+action=fill:id=terminal-input:value=request fleet divergence name edge-01
+action=press:id=terminal-input:key=Space
+action=press:id=terminal-input:key=Tab
+expect=html:contains=class="terminal-completions is-hidden" id="terminal-completions"
+expect=element:text=request fleet divergence name edge-01 revert
+action=press:id=terminal-input:key=Tab
+expect=html:contains=<b>version</b>
+expect=html:contains=<b>hub-version</b>
+action=press:id=terminal-input:key=Escape:wait=none
+
+# 2. An ordinary command word (`sh`) auto-completes to `show ` on the first Tab,
+#    so a second Tab lists `show` children (`network`).
+action=fill:id=terminal-input:value=sh
+action=press:id=terminal-input:key=Tab
+expect=html:contains=class="terminal-completions is-hidden" id="terminal-completions"
+action=press:id=terminal-input:key=Tab
+expect=html:contains=<b>network</b>

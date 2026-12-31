@@ -547,7 +547,14 @@ func HandleCLICompleteWithSource(completer *cli.Completer, source CommandComplet
 
 		input := r.URL.Query().Get("input")
 		if len(input) > maxAutocompleteInput {
-			input = input[:maxAutocompleteInput]
+			var reason textbuf.Buffer
+			reason.Str("The input is ").Int(int64(len(input))).Str(" bytes; completion stops at ").Int(maxAutocompleteInput).Str(" bytes so it never truncates what you typed.")
+			http.Error(w, opererr.New(
+				"Command completion refuses an input longer than 1,024 bytes.",
+				reason.String(),
+				"Run the command without completing it, or shorten the line before pressing Tab or '?'",
+			).Error(), http.StatusBadRequest)
+			return
 		}
 
 		pathStr := r.URL.Query().Get(webPathField)
@@ -588,7 +595,7 @@ func HandleCLICompleteWithSource(completer *cli.Completer, source CommandComplet
 			return
 		}
 
-		completions, completionErr := completeCLIInput(completer, commandCompleter, mgr, schema, username, input, contextPath, mode)
+		result, completionErr := completeCLIInput(completer, commandCompleter, mgr, schema, username, input, contextPath, mode)
 		if completionErr != nil {
 			status := http.StatusBadGateway
 			var denial interface{ PermissionDenied() bool }
@@ -606,6 +613,7 @@ func HandleCLICompleteWithSource(completer *cli.Completer, source CommandComplet
 			http.Error(w, cliCompletionFailure(completionErr).Error(), status)
 			return
 		}
+		completions := result.Candidates
 		// Local preferences belong to the operator's current operational mode,
 		// even when a partial editor command selects schema completion above.
 		if submittedMode == terminalModeOperational {
@@ -616,22 +624,37 @@ func HandleCLICompleteWithSource(completer *cli.Completer, source CommandComplet
 		}
 
 		type completionItem struct {
-			Text        string `json:"text"`
-			Description string `json:"description"`
-			Explanation string `json:"explanation,omitempty"`
-			Type        string `json:"type"`
-			Suggested   bool   `json:"suggested,omitempty"`
+			Text        string  `json:"text"`
+			Description string  `json:"description"`
+			Explanation string  `json:"explanation,omitempty"`
+			Type        string  `json:"type"`
+			Suggested   bool    `json:"suggested,omitempty"`
+			Before      *string `json:"before,omitempty"`
+			Insert      *string `json:"insert,omitempty"`
+		}
+
+		hasSpan := result.TailBytes >= 0 && result.TailBytes <= len(input)
+		var spanBefore string
+		if hasSpan {
+			spanBefore = input[:len(input)-result.TailBytes]
 		}
 
 		items := make([]completionItem, len(completions))
 		for i, c := range completions {
-			items[i] = completionItem{
+			item := completionItem{
 				Text:        c.Text,
 				Description: c.ShortHelp,
 				Explanation: c.Description,
 				Type:        c.Type,
 				Suggested:   c.Suggested,
 			}
+			if hasSpan && c.InsertText != "" {
+				b := spanBefore
+				ins := c.InsertText
+				item.Before = &b
+				item.Insert = &ins
+			}
+			items[i] = item
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -677,13 +700,12 @@ func explainCLIInput(completer CommandCompleter, input, mode string) (string, bo
 // every logged-in user, so the user's candidate tree is passed into the call,
 // read under that user's session lock (EditorManager.ReadTree): no other
 // user's request and no edit of the same session can change it mid-walk.
-func completeCLIInput(completer *cli.Completer, commandCompleter CommandCompleter, mgr *EditorManager, schema *config.Schema, username, input string, contextPath []string, mode string) ([]contract.Completion, error) {
+func completeCLIInput(completer *cli.Completer, commandCompleter CommandCompleter, mgr *EditorManager, schema *config.Schema, username, input string, contextPath []string, mode string) (contract.CompletionResult, error) {
 	if mode == terminalModeOperational {
-		var completions []contract.Completion
-		if commandCompleter != nil {
-			return commandCompleter.CompleteChecked(input)
+		if commandCompleter == nil {
+			return contract.CompletionResult{}, nil
 		}
-		return completions, nil
+		return completeCommandChecked(commandCompleter, input)
 	}
 	line, underTop := cli.LineBehindTop(input)
 	input = line
@@ -692,13 +714,13 @@ func completeCLIInput(completer *cli.Completer, commandCompleter CommandComplete
 	}
 	if commandCompleter != nil {
 		if rest, ok := strings.CutPrefix(input, verbRun+" "); ok {
-			return commandCompleter.CompleteChecked(rest)
+			return completeCommandChecked(commandCompleter, rest)
 		}
 	}
 
 	contextPath = adjustListContext(schema, contextPath)
 	if mgr == nil {
-		return completer.Complete(nil, input, contextPath), nil
+		return contract.CompletionResult{Candidates: completer.Complete(nil, input, contextPath)}, nil
 	}
 	var completions []contract.Completion
 	inSession := mgr.ReadTree(username, func(tree *config.Tree) {
@@ -707,7 +729,15 @@ func completeCLIInput(completer *cli.Completer, commandCompleter CommandComplete
 	if !inSession {
 		// No editing session yet: there is no candidate config to read, so
 		// the answer comes from the schema alone.
-		return completer.Complete(nil, input, contextPath), nil
+		return contract.CompletionResult{Candidates: completer.Complete(nil, input, contextPath)}, nil
 	}
-	return completions, nil
+	return contract.CompletionResult{Candidates: completions}, nil
+}
+
+func completeCommandChecked(commandCompleter CommandCompleter, input string) (contract.CompletionResult, error) {
+	if checked, ok := commandCompleter.(contract.CheckedCommandCompleter); ok {
+		return checked.CompleteCheckedResult(input)
+	}
+	items, err := commandCompleter.CompleteChecked(input)
+	return contract.CompletionResult{Candidates: items}, err
 }

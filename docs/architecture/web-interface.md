@@ -1198,9 +1198,20 @@ operational source used by ordinary `run`.
 <!-- source: internal/component/web/cli.go -- completeCLIInput, explainCLIInput -->
 
 The terminal checks HTTP status before decoding candidates. A failed query shows
-the returned correction in its feedback area. `?` asks the shared explanation
-endpoint for the input a selected candidate would complete, or the completed
-current input; Tab also reveals that explanation after completions are exhausted.
+the returned correction in its feedback area. `GET /cli/complete` refuses inputs
+longer than 1,024 bytes (`maxAutocompleteInput`) for both completion and
+explanation without querying any completer, so a `before` prefix never cuts what
+the operator typed. For command-line argument and path-value candidates (where
+`CompleteCheckedResult` supplies a `TailBytes` offset and `InsertText`), each
+returned item carries `before` (preserving any leading `run ` or `top run `
+prefix) and `insert` together; ordinary items omit both. Both the bar and
+terminal scripts resolve every replacement, filtering, and `?` explanation
+subject through the shared `completionSpan` helper (using `before` and `insert`
+when present, and matching live typing against `before` plus either `text` or
+`insert`). Inside an open quote, `?` is typed literally rather than requesting
+help. `?` asks the shared explanation endpoint for `before + insert` of a
+selected candidate, or the completed current input; Tab also reveals that
+explanation after completions are exhausted.
 Explanation queries do not edit or execute the command. Escape dismisses an
 explanation before its underlying menu. Ctrl-U deletes text before the cursor
 and closes any open completion menu or explanation in both browser command
@@ -1210,7 +1221,8 @@ prevent a late completion or explanation response from replacing newer state.
 Long help and multiline corrections preserve their line breaks; the help region
 is bounded and scrollable.
 
-<!-- source: internal/component/web/assets/cli.js -- deleteBeforeCursor, completionResponse, init, initTerminal -->
+<!-- source: internal/component/web/cli.go -- HandleCLICompleteWithSource, completeCLIInput -->
+<!-- source: internal/component/web/assets/cli.js -- completionSpan, filterCachedItems, deleteBeforeCursor, completionResponse, init, initTerminal -->
 <!-- source: internal/component/web/component_cli_terminal.templ -- cliConfirmPanel -->
 
 <!-- source: internal/component/cli/model_mode.go -- ShouldEnterConfigMode, IsConfigureCommand -->

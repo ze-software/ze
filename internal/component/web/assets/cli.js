@@ -417,6 +417,42 @@
     return Boolean(item && item.suggested && item.description);
   }
 
+  function completionSpan(item, fallbackPrefix) {
+    if (item && typeof item.before === 'string' && typeof item.insert === 'string') {
+      return { before: item.before, insert: item.insert, hasSpan: true };
+    }
+    return { before: fallbackPrefix, insert: item ? item.text : '', hasSpan: false };
+  }
+
+  function filterCachedItems(items, value, fallbackPrefix) {
+    var parts = splitInput(value);
+    var partial = parts.partial.toLowerCase();
+    var filtered = [];
+    var exact = false;
+    var anchored = false;
+    for (var i = 0; i < items.length; i++) {
+      var c = items[i];
+      var span = completionSpan(c, fallbackPrefix);
+      if (span.hasSpan) {
+        if (value.indexOf(span.before) !== 0) continue;
+        anchored = true;
+        var rest = value.slice(span.before.length).toLowerCase();
+        var textLow = c.text.toLowerCase();
+        var insertLow = span.insert.toLowerCase();
+        if (textLow.indexOf(rest) !== 0 && insertLow.indexOf(rest) !== 0) continue;
+        filtered.push(c);
+        exact = textLow === rest || insertLow === rest;
+      } else {
+        if (parts.prefix !== fallbackPrefix) continue;
+        anchored = true;
+        if (c.text.toLowerCase().indexOf(partial) !== 0) continue;
+        filtered.push(c);
+        exact = c.text.toLowerCase() === partial;
+      }
+    }
+    return { anchored: anchored, filtered: filtered, exact: exact };
+  }
+
   function doComplete(input, box, val) {
     var completePath = getContextPath();
     fetch('/cli/complete?input=' + encodeURIComponent(val) + '&path=' + encodeURIComponent(completePath), {
@@ -436,7 +472,8 @@
         cachedPrefix = parts.prefix;
 
         if (items.length === 1 && !isCommentedSuggestion(items[0])) {
-          input.value = cachedPrefix + items[0].text + ' ';
+          var span = completionSpan(items[0], cachedPrefix);
+          input.value = span.before + span.insert + ' ';
           hideBox(box);
           cachedItems = null;
           input.dispatchEvent(new Event('input'));
@@ -466,32 +503,25 @@
 
   function filterCached(input, box) {
     if (!cachedItems) return;
-    var parts = splitInput(input.value);
-    var partial = parts.partial.toLowerCase();
-
-    // If prefix changed (user typed a space = new token), clear cache.
-    if (parts.prefix !== cachedPrefix) {
+    var res = filterCachedItems(cachedItems, input.value, cachedPrefix);
+    if (!res.anchored) {
       cachedItems = null;
       hideBox(box);
       return;
     }
 
-    var filtered = cachedItems.filter(function(c) {
-      return c.text.toLowerCase().indexOf(partial) === 0;
-    });
-
-    if (filtered.length === 0) {
+    if (res.filtered.length === 0) {
       hideBox(box);
       return;
     }
 
-    if (filtered.length === 1 && filtered[0].text.toLowerCase() === partial) {
+    if (res.filtered.length === 1 && res.exact) {
       // Exact match, nothing more to show.
       hideBox(box);
       return;
     }
 
-    showBarCompletions(input, box, filtered, cachedPrefix);
+    showBarCompletions(input, box, res.filtered, cachedPrefix);
   }
 
   function highlightItem(box, index) {
@@ -528,7 +558,8 @@
         div.appendChild(sp);
       }
       div.addEventListener('click', function() {
-        input.value = prefix + c.text + ' ';
+        var span = completionSpan(c, prefix);
+        input.value = span.before + span.insert + ' ';
         hideBox(box);
         onPick();
         input.dispatchEvent(new Event('input'));
@@ -979,6 +1010,7 @@
     var completionsBox = document.getElementById('terminal-completions');
 
     var termCachedItems = null;
+    var termShownItems = null;
     var termCachedPrefix = '';
     var termSelectedIndex = -1;
     var termQuerySequence = 0;
@@ -1652,9 +1684,10 @@
         e.preventDefault();
         recall.edited();
         if (e.key === '?' && dropdownVisible) {
-          var chosen = completionsBox.querySelectorAll('.cli-completion-item')[termSelectedIndex < 0 ? 0 : termSelectedIndex];
+          var chosen = termShownItems && termShownItems[termSelectedIndex < 0 ? 0 : termSelectedIndex];
           if (chosen) {
-            revealTermExplanation(termCachedPrefix + chosen.querySelector('b').textContent);
+            var span = completionSpan(chosen, termCachedPrefix);
+            revealTermExplanation(span.before + span.insert);
             return;
           }
         }
@@ -1744,15 +1777,16 @@
           termCachedPrefix = parts.prefix;
 
           if (items.length === 1) {
+            var span = completionSpan(items[0], termCachedPrefix);
             if (question) {
-              var completed = termCachedPrefix + items[0].text;
+              var completed = span.before + span.insert;
               revealTermExplanation(completed, function() {
                 doTermComplete(inp, box, completed + ' ', false);
               });
               return;
             }
             if (!isCommentedSuggestion(items[0])) {
-              inp.value = termCachedPrefix + items[0].text + ' ';
+              inp.value = span.before + span.insert + ' ';
               hideBox(box);
               termCachedItems = null;
               inp.dispatchEvent(new Event('input'));
@@ -1771,33 +1805,28 @@
 
     function showTermCompletions(inp, box, items, prefix) {
       termSelectedIndex = 0;
+      termShownItems = items;
       showCompletions(inp, box, items, prefix, function() {
         termCachedItems = null;
+        termShownItems = null;
         termSelectedIndex = -1;
       });
     }
 
     function filterTermCached(inp, box) {
       if (!termCachedItems) return;
-      var parts = splitInput(inp.value);
-      var partial = parts.partial.toLowerCase();
-      if (parts.prefix !== termCachedPrefix) {
+      var res = filterCachedItems(termCachedItems, inp.value, termCachedPrefix);
+      if (!res.anchored) {
         termCachedItems = null;
-          hideBox(box);
-        return;
-      }
-      var filtered = termCachedItems.filter(function(c) {
-        return c.text.toLowerCase().indexOf(partial) === 0;
-      });
-      if (filtered.length === 0) {
+        termShownItems = null;
         hideBox(box);
         return;
       }
-      if (filtered.length === 1 && filtered[0].text.toLowerCase() === partial) {
+      if (res.filtered.length === 0 || (res.filtered.length === 1 && res.exact)) {
         hideBox(box);
         return;
       }
-      showTermCompletions(inp, box, filtered, termCachedPrefix);
+      showTermCompletions(inp, box, res.filtered, termCachedPrefix);
     }
 
     // A load handoff opens the same content form without applying anything.
