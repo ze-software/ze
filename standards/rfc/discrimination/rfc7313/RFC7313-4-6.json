@@ -90,6 +90,30 @@
   {
     "rid": "RFC7313-4-6",
     "polarity": "positive",
+    "unit": "test/plugin/gr-refresh-during-update-delay-forked.ci",
+    "unit-sha": "39dafb71ab9ca49a",
+    "claim-sha": "c23798573d383647",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib.go::settlePeerTransition",
+    "producer-sha": "1d638208c90c8c55",
+    "break": "line 2173: \"r.answerEarlyRefreshes(t)\" -\u003e \"_ = t\"",
+    "citation": "expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101"
+  },
+  {
+    "rid": "RFC7313-4-6",
+    "polarity": "positive",
+    "unit": "test/plugin/gr-refresh-during-update-delay.ci",
+    "unit-sha": "be8a0eeeec2da5fa",
+    "claim-sha": "ebb91b73f1a78490",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib.go::settlePeerTransition",
+    "producer-sha": "1d638208c90c8c55",
+    "break": "line 2173: \"r.answerEarlyRefreshes(t)\" -\u003e \"_ = t\"",
+    "citation": "expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101"
+  },
+  {
+    "rid": "RFC7313-4-6",
+    "polarity": "positive",
     "unit": "test/plugin/refresh-before-end-of-rib.ci",
     "unit-sha": "a1734e485eb631ac",
     "claim-sha": "658ac346a835a16e",

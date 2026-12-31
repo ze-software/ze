@@ -3,6 +3,7 @@
 # A unit cannot establish that the shipped daemon joins parsed attachments,
 # incoming type-5 dispatch, grant-gated SDK delivery and the original writer.
 # VALIDATES: spec-bgp-best-route-advertised-to-peers AC-25 completed-graph path.
+# RFC requirement: RFC2918-4-3 positive -- a peer that did not offer Enhanced Route Refresh holds a route Ze learned from another peer, and its ROUTE-REFRESH for ipv4/unicast is answered with that route and the same AS_PATH, with bgp-rib inside the daemon and forked.
 # The source elects its route before the recipient connects; both initial replay
 # and requested replay must reach the unchanged recipient. Source UPDATE counts
 # stay unchanged across refresh. Final withdrawal and useful API output follow.

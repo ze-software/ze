@@ -1,5 +1,5 @@
 {
-  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 7313 Section 4: no BoRR for a family before the End-of-RIB of that family. TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported proves the refusal at the writer on every BoRR path, per family (an IPv6 End-of-RIB does not open IPv4), and that the marker leaves after it or without graceful restart. The bgp-rib and rib-from-disable tests require an empty wire before it and one BoRR, route, EoRR after it; refresh-before-end-of-rib.ci reads that order on the wire. The two changed tests cover a request that comes before the UP event: the selecting owner's BoRR is refused until the readiness report and then sent once, and a destination that is not ordinary is sent nothing until the End-of-RIB. They answer from a stand-in for the engine's refusal, so they prove the postponement and the gate test proves the refusal. The word positive is used the other way round in several tags; both directions are asserted. The two tests are untracked and need discrimination records.",
+  "note": "Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 7313 Section 4: a speaker that supports graceful restart sends no BoRR for a family before the End-of-RIB of that family. Session.checkBoRRAllowedHeld decides it under the write lock for each BoRR writer. TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported proves the refusal on SendBoRR, SendRawMessage, SelectRefresh and sendBoundMarker, that an IPv6 End-of-RIB does not open IPv4, and that the BoRR leaves after the End-of-RIB or without graceful restart. TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB proves it for the reactor's own answer (Session.sendEngineRefreshMarker). The two promoted tests, gr-refresh-during-update-delay.ci and its forked form, read route, End-of-RIB, BoRR, route, EoRR on the wire, each in its own seq group. The test peer refuses a BoRR in an earlier group, so an early BoRR fails them. Their records break RIBManager.settlePeerTransition, which loses the BoRR; they do not show an early one. The records of the two reactor tests do, by a break of checkBoRRAllowedHeld. The bgp-rib unit tests answer from a stand-in for the engine's refusal, so they prove the postponement alone. The word positive is used the other way round in some tags; both directions are asserted.",
   "requirement_sha": "aab4b56aafd45839",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go::TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt": "c018af9b29b7bb3c",
@@ -10,6 +10,8 @@
     "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported#2": "7853872d2e06d7d0",
     "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB": "6804a427484c4807",
     "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB#2": "6804a427484c4807",
+    "test/plugin/gr-refresh-during-update-delay-forked.ci": "5450c2e31e11f216",
+    "test/plugin/gr-refresh-during-update-delay.ci": "64d38f862ca20dd1",
     "test/plugin/refresh-before-end-of-rib.ci": "5139c55e3ce9a583"
   },
   "units": {
@@ -21,6 +23,8 @@
     "internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go::TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported#2": "8c7a4bda77d72a1a",
     "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB": "1bd6ac3c7a70ddac",
     "internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go::TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB#2": "1bd6ac3c7a70ddac",
+    "test/plugin/gr-refresh-during-update-delay-forked.ci": "5450c2e31e11f216",
+    "test/plugin/gr-refresh-during-update-delay.ci": "64d38f862ca20dd1",
     "test/plugin/refresh-before-end-of-rib.ci": "5139c55e3ce9a583"
   },
   "verdict": "enforced"

@@ -122,6 +122,17 @@
   {
     "rid": "RFC2918-4-3",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2918_refresh_scope_test.go::TestRFC2918RefreshIsAnsweredOnWhatZeAdvertised",
+    "unit-sha": "b5ba135c01e7396c",
+    "claim-sha": "8f09aa235eda8367",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_handlers.go::handleRouteRefresh",
+    "producer-sha": "6f4c10ef855d270a",
+    "break": "line 804: \"LocalAdvertised(capability.CodeRouteRefresh)\" -\u003e \"PeerAdvertised(capability.CodeRouteRefresh)\""
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy",
     "unit-sha": "3d5fd674055a8df3",
     "claim-sha": "60d783732f3ab45a",
@@ -177,6 +188,42 @@
   {
     "rid": "RFC2918-4-3",
     "polarity": "positive",
+    "unit": "test/plugin/bgp-best-route-refresh-selected.ci",
+    "unit-sha": "d4465a619f1251df",
+    "claim-sha": "c802bed94c9b1adb",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_ownership.go::ordinarySelectedRepeat",
+    "producer-sha": "c01b77a9cf7b5bfc",
+    "break": "line 526: \"work.refresh\" -\u003e \"false\"",
+    "citation": "expect=stderr:contains=OK: selected-route internal wiring and API survivor"
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "positive",
+    "unit": "test/plugin/gr-refresh-during-update-delay-forked.ci",
+    "unit-sha": "39dafb71ab9ca49a",
+    "claim-sha": "1de2008ff3d76b9e",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib.go::settlePeerTransition",
+    "producer-sha": "1d638208c90c8c55",
+    "break": "line 2173: \"r.answerEarlyRefreshes(t)\" -\u003e \"_ = t\"",
+    "citation": "expect=bgp:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801"
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "positive",
+    "unit": "test/plugin/gr-refresh-during-update-delay.ci",
+    "unit-sha": "be8a0eeeec2da5fa",
+    "claim-sha": "b1ef493d7e08d403",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib.go::settlePeerTransition",
+    "producer-sha": "1d638208c90c8c55",
+    "break": "line 2173: \"r.answerEarlyRefreshes(t)\" -\u003e \"_ = t\"",
+    "citation": "expect=bgp:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801"
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "positive",
     "unit": "test/plugin/refresh-before-end-of-rib.ci",
     "unit-sha": "a1734e485eb631ac",
     "claim-sha": "d58b1c57d1243ba7",
@@ -190,12 +237,24 @@
     "rid": "RFC2918-4-3",
     "polarity": "positive",
     "unit": "test/plugin/refresh-config-static.ci",
-    "unit-sha": "e8c5dbf23384a3f1",
+    "unit-sha": "a0191e4b20d89d1b",
     "claim-sha": "def37428f24761e2",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/rib_structured.go::handleSentStructured",
-    "producer-sha": "695ee0ab06d9b20d",
+    "producer-sha": "897bb6c00b4c74f5",
     "break": "body of handleSentStructured replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
-    "citation": "expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801"
+    "citation": "expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801"
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "positive",
+    "unit": "test/plugin/route-refresh-export-changed.ci",
+    "unit-sha": "e240633d76954f0c",
+    "claim-sha": "b5174284bdbcf066",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/replay_transition.go::evaluateOriginatedUpdatePlan",
+    "producer-sha": "b95bbe738c224c7e",
+    "break": "line 2463: \"override != nil\" -\u003e \"false\"",
+    "citation": "expect=bgp:conn=1:seq=5:announced=18C0A801:attribute=4,0000004D"
   }
 ]
