@@ -3376,9 +3376,11 @@ peer is told. One peer can take 10 seconds itself, so the discard stays at most
 about 20. The learned route of the prefix is offered again when the discard goes,
 so a peer that has one is without a route for the prefix in between. When `bgp-rib` stops, the discard stays
 in the Loc-RIB with the routes it learned, and the next `bgp-rib` of the process
-removes it as it attaches and forms its own (`removeLeftAggregates`).
+removes it as it attaches and forms its own (`removeLeftAggregates`). It
+leaves a stale discard alone: that one is of the last run of Ze, a planned restart
+put it back, and it goes when BGP has selected its routes again.
 <!-- source: internal/component/bgp/plugins/rib/aggregate_peers.go -- aggregateAnnounceCommandFor -->
-<!-- test: internal/component/bgp/plugins/rib/aggregate_change_test.go TestAggregateMEDIsSentToInternalPeersAlone, TestAggregateIsWithdrawnFromPeersBeforeItsDiscardGoes, TestSlowPeersCannotKeepTheDiscard, TestDiscardLeftByAnEarlierRIBIsRemovedAtStart -->
+<!-- test: internal/component/bgp/plugins/rib/aggregate_change_test.go TestAggregateMEDIsSentToInternalPeersAlone, TestAggregateIsWithdrawnFromPeersBeforeItsDiscardGoes, TestSlowPeersCannotKeepTheDiscard, TestDiscardLeftByAnEarlierRIBIsRemovedAtStart, TestRetainedDiscardOutlivesTheStartOfTheRIB -->
 
 Two kinds of peer are never owed an aggregate, neither when it changes nor when
 the peer comes up (`takesAggregates`): one with `rib from disable`, and one whose

@@ -1339,13 +1339,21 @@ func (r *RIBManager) contributorsBesideDiscard(rule aggregateRule, contributors 
 // so the discard is right to stay while no bgp-rib runs: without it, traffic that
 // no more specific route covers would follow a less specific one. This manager
 // forms its own aggregates again from the routes it learns.
+//
+// A stale discard is one of the last run of ze, which a planned restart put back
+// before any plugin ran. It stays until BGP has selected its routes again
+// (retainedroutes, ribevents.LocRIBReleaseTargets).
+//
+// RFC 4724 Section 4.1: "When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale."
+//
 // Caller MUST NOT hold aggregateMu or peerMu.
 func (r *RIBManager) removeLeftAggregates(loc *locrib.RIB) {
 	for _, fam := range loc.Families() {
 		var left []netip.Prefix
 		loc.Iterate(fam, func(prefix netip.Prefix, group locrib.PathGroup) bool {
 			for i := range group.Paths {
-				if group.Paths[i].Source == bgpProtocolID && group.Paths[i].Instance == bgpLocRIBInstanceAggregate {
+				path := &group.Paths[i]
+				if path.Source == bgpProtocolID && path.Instance == bgpLocRIBInstanceAggregate && !path.Stale {
 					left = append(left, prefix)
 					break
 				}

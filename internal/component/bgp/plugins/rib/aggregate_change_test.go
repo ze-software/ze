@@ -275,6 +275,24 @@ func TestDiscardLeftByAnEarlierRIBIsRemovedAtStart(t *testing.T) {
 	require.False(t, best.LocalAggregate, "the discard of an earlier bgp-rib still stands")
 }
 
+// A planned restart puts the discard of the last run back as a stale route before
+// bgp-rib starts, and the kernel still holds it.
+// Fails when removeLeftAggregates does not look at Path.Stale.
+func TestRetainedDiscardOutlivesTheStartOfTheRIB(t *testing.T) {
+	loc := locrib.NewRIB()
+	loc.InsertStale(family.IPv4Unicast, aggTestPrefix, aggregateDiscardPath(aggTestPeer, 10))
+
+	r := newTestRIBManager(t)
+	r.SetLocRIB(loc)
+	t.Cleanup(func() { r.SetLocRIB(nil) })
+
+	best, found := loc.Best(family.IPv4Unicast, aggTestPrefix)
+	require.True(t, found, "the retained discard went when bgp-rib started")
+	require.True(t, best.Stale)
+	require.Equal(t, 1, loc.RemoveStaleFamily(family.IPv4Unicast, bgpProtocolID, bgpLocRIBInstanceAggregate),
+		"the end of route selection must still find it")
+}
+
 // RFC 4271 Section 5.1.4: "The MULTI_EXIT_DISC attribute received from a
 // neighboring AS MUST NOT be propagated to other neighboring ASes."
 // Fails when aggregateAnnounceCommandFor does not drop the MED for an external
