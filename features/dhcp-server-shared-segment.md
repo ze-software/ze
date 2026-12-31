@@ -15,7 +15,7 @@
 | Interop | bgp/dhcpv4-server-shared-segment-dhcpcd, topology/lan-services |
 | RFCs | rfc2131 |
 | Docs | docs/guide/configuration.md |
-| Doc review | 2026-11-28: Compared the shared-network guide with resolveSegment, discover, selecting and serverID. Reservations, held addresses and available requested addresses precede fresh allocation. A relay can use the receiving device's primary address for option 54. |
+| Doc review | 2026-12-31: compared the shared segment section of the guide with `resolveSegment`, `discover` and `selecting` in internal/plugins/dhcpserver/segment.go. |
 | Defect review | 2026-11-08: no open journal row against internal/plugins/dhcpserver segment selection |
 
 ## Description

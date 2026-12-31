@@ -12,7 +12,7 @@
 | Components | internal/component/command/pipe.go, internal/component/cli/client/main.go, internal/component/cli/model_keys.go |
 | Real-path tests | test/ui/cli-format-default.ci, test/parse/cli-format-default-valid.ci, test/parse/cli-format-default-invalid.ci |
 | Docs | docs/features/formatting.md |
-| Doc review | 2026-11-28: The hub YANG declares five persistent formats. `handleSetCLIFormat`, `configuredDefault` and `commandWithFormat` preserve the session override and an explicit pipe's precedence. |
+| Doc review | 2026-12-31: `configuredDefault`, `commandWithFormat`, `handleSetCLIFormat` and the `environment cli format` YANG match this page and the default-format sections of the formatting page. |
 | Defect review | 2026-10-07: no open spec or journal row found naming the default output format |
 
 ## Description

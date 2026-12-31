@@ -13,7 +13,7 @@
 | Components | deploy/netlab, internal/le/test/netlab |
 | Real-path tests | test/plugin/netlab-lab-profile.ci |
 | Docs | docs/guide/netlab.md |
-| Doc review | 2026-11-28: ze.yml routes the rendered configuration to /etc/ze/ze.conf, assigns ignored paths to per-module output and disables automatic reload. The netlab action compares renders; the live lab run is separate evidence, recorded 2026-11-19. |
+| Doc review | 2026-12-31: compared the guide with ze.yml, the golden files and the `check` and `run` actions; the BFD settings now render as a profile. |
 | Defect review | 2026-10-07: no open spec or journal row found naming netlab |
 | Extra criteria | supported: a live netlab up run = internal/le/test/netlab/live.go; supported: a netlab validate run = none yet |
 

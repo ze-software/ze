@@ -4173,9 +4173,9 @@ with a list of supporting backends via the `ze:backend` extension. When the
 config selects a backend that does not implement a used feature, commit and
 `ze config validate` reject the config before any Apply call runs.
 
-For `traffic/control` today the gate enforces only the "no backend configured"
-case (non-Linux startup, or an explicit empty `backend` leaf). It has no
-per-feature annotations for kernel-specific qdiscs and filter types yet.
+For `traffic/control` the gate enforces the "no backend configured" case
+(non-Linux startup, or an explicit empty `backend` leaf) and one annotation, the
+`rate` leaf of a root qdisc, which only `kernel` supports.
 
 Example: the `veth` node (and `wireguard` `fwmark`) are annotated `ze:backend "kernel"`.
 Selecting `backend vpp` while using them produces a diagnostic naming the YANG

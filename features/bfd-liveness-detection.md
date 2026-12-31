@@ -15,7 +15,7 @@
 | Interop | bgp/bfd-frr, bgp/bfd-simple-password-bird, bgp/bfd-simple-password-hex-bird, bgp/bgp-bfd-strict-frr, bgp/bgp-bfd-profile-edit-live-frr, bgp/bgp-bfd-enable-live-frr, bgp/bgp-bfd-dynamic-enable-live-frr, bgp/bfd-link-local-frr, bgp/bfd-link-local-two-links-frr, bgp/bfd-network-instance-auth-bird, bgp/bfd-network-instance-frr, bgp/bfd-shared-two-addresses-frr |
 | RFCs | rfc5880, rfc5881, rfc5883, rfc5882, rfc9384 |
 | Docs | docs/guide/bfd.md |
-| Doc review | 2026-12-27: verified `docs/guide/bfd.md` against unified `bfd { enabled; profile; }` client grammar across `bfd/client/{bgp,ospf,static}/yang/`, `parseInterfaceBFD`/`checkBFDOptInsWithPath` (`internal/plugins/ospf/`), `parseNextHopBFD`/`checkBFDProfiles`/`setupBFDLocked` (`internal/plugins/static/`), `bfd-network-instance-frr` interop checker, and stripped-build refusal (`KeywordHint`, `GatedAddedNodeRequirements`). |
+| Doc review | 2026-12-31: The forwarding-plane reset that the guide gained on 2026-12-30 matches `Machine.ForwardingPlaneReset` and its caller in the engine, and the `show bfd` pipes and `ze_bfd_*` metrics named here exist. |
 | Defect review | 2026-10-12: spec-rfc-verdict-fix-bfd (ledger verdict repair) closed clean; RFC5882-4.4-1 was fixed under AC-24 of spec-bgp-live-receive-binding-and-bfd-keep-session (closed 2026-10-13; `TestSharedSessionWidensOnRelease`, `test/reload/bgp-bfd-shared-session-widens.ci`) |
 
 ## Description

@@ -14,7 +14,7 @@
 | Components | internal/component/config |
 | Real-path tests | test/reload/commit-transactional.ci, test/reload/commit-verify-reject.ci, test/reload/config-reload-invalid-validator.ci, test/parse/config-startup-refuses-invalid-validator.ci, test/parse/config-secret-roundtrip.ci, test/editor/session/draft-delete-changed-asks.et, test/editor/session/draft-delete-colleague-edit.et, test/editor/session/draft-discard-force.et, test/editor/session/draft-rename-colleague-edit.et, test/editor/session/draft-replay-delete-rename-save-twice.et, test/editor/session/draft-replay-discard-saved.et, test/editor/session/draft-replay-forced-commit.et, test/editor/session/draft-replay-rename-delete-set.et, test/editor/session/draft-replay-resume.et, test/editor/session/draft-replay-set-save-delete-rename.et, test/editor/session/draft-unreadable-cleared.et, test/web/discard-asks.wb |
 | Docs | docs/features/configuration.md |
-| Doc review | 2026-12-24: `TxCoordinator.VerifyOnly`, `OnConfigVerifyWithContext`, hub `SessionRoute` resolution, and owning-plugin `"risk"` warning gates now run across SSH, Web, REST, gRPC, and gNMI (`spec-commit-verify-risk-protocol`). Earlier: `validateYangType` checks bits, identityref, instance-identifier and leafref. |
+| Doc review | 2026-12-31: The insert, discard, supplied, rename and rollback producers named here exist, the API packages have no request that moves an entry, and the required and suggested peer fields of the configuration page match `ze-bgp-conf.yang`. |
 | Defect review | 2026-10-07: open: spec-config-leaf-consumption-gate.md, and the plan/post-release/features/spec-config-yang-*.md set |
 
 ## Description

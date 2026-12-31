@@ -12,7 +12,7 @@
 | Components | internal/component/trafficfeature |
 | Real-path tests | test/plugin/traffic-feature-show.ci |
 | Docs | docs/guide/anomaly.md |
-| Doc review | 2026-11-28: Compared snapshot in internal/component/trafficfeature/feature.go with snapshotToMap in cmd/traffic_feature.go. The detector receives source, destination and protocol/port series. The CLI exposes the source series. |
+| Doc review | 2026-12-31: the aggregator axes and their bounds, and `snapshotToMap`, match this page and the feature table of the anomaly guide. |
 | Defect review | 2026-10-07: audit found no open immediate spec against trafficfeature; journal rows naming a Component, not each re-verified here: comment-describes-superseded-behaviour.md:36, unwired-feature.md:132 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

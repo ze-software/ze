@@ -13,7 +13,7 @@
 | Real-path tests | test/plugin/show-mtu-host.ci, test/plugin/show-mtu-json.ci, test/plugin/show-mtu-exhaustive.ci, test/plugin/show-mtu-ike-probe.ci, test/plugin/show-mtu-oversized-tunnels.ci, test/plugin/show-mtu-no-ipsec-component.ci, test/plugin/show-mtu-non-ipsec-tunnels.ci |
 | Interop | ipsec/mtu-tunnel-sizing-strongswan, ipsec/mtu-negotiated-transform, ipsec/mtu-nat-installed-endpoint |
 | Docs | docs/guide/ipsec.md |
-| Doc review | 2026-11-28: `listTunnelSnapshot` inventories devices and WireGuard peers, `openLiveProber` selects DF probes, and cmd/search.go searches the path. The guide distinguishes underlay measurement from usable tunnel MTU. |
+| Doc review | 2026-12-31: `parseMTUArgs`, the overhead functions and the verdict names match this page. The configuration guide says where the reference address comes from. The IPsec guide was read only where it names `show mtu` or the path MTU. |
 | Defect review | 2026-10-07: journal 2026-09-17 overhead.go ike import row is stale (no non-test import at HEAD); no immediate spec names internal/component/mtu |
 
 ## Description

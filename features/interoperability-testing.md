@@ -12,7 +12,7 @@
 | Level | experimental |
 | Components | internal/le/interoplab, test/interop |
 | Docs | docs/features/interoperability-testing.md |
-| Doc review | 2026-11-28: `countInterop` counts scenarios across suites. The RSVP-TE runner registers a freeRtr image and checks its signaling exchanges; this is a separate suite from the shared BGP tests. |
+| Doc review | 2026-12-31: `countInterop`, the suite catalogs, the peers of the shared suite, the freeRtr image and the benchmark configurations match this page and the feature page. No scheduled workflow names the topology, RSVP-TE or RADIUS subscriber suites, as the feature page says. |
 | Defect review | 2026-10-07: plan/post-release/features/spec-rfcgate-2-deferred-unrun-interop-trees.md ready (execution evidence unreviewed); journal 2026-09-04 interop image staleness rows unfixed |
 | Extra criteria | supported: a dated record of each interop suite's pass count = test/interop/RESULTS.md |
 

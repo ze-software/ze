@@ -12,7 +12,7 @@
 | Components | cmd/ze/hub/listener_migrate.go |
 | Real-path tests | test/reload/listener-migration-web-lg-mcp.ci |
 | Docs | docs/architecture/web-interface.md, docs/guide/config-reload.md |
-| Doc review | 2026-12-27: `buildChanges` handles web, looking glass, MCP, REST, gRPC, SSH, gNMI, and Prometheus across named network instances. `detectConflicts` sequences address handovers, and `rollbackAppliedListeners` restores listeners moved or closed before a failure. |
+| Doc review | 2026-12-31: `buildChanges`, `migrateListeners` and `rollbackAppliedListeners` match this page and the listener section of the reload guide. The web interface page changed since then in text that is not about listeners. |
 | Defect review | 2026-12-03: `spec-login-identity-for-looking-glass-and-gnmi` landed the looking-glass reload exposure guard (`checkLGTransport`, `checkLGAuthReload`) and removed LG from `checkServiceExposure` in `listener_migrate.go` so `auth-mode open` migrates cleanly while credential modes enforce non-loopback TLS; no open defect remains. |
 | Extra criteria | supported: a functional test moving the web and LG and MCP listeners on reload = test/reload/listener-migration-web-lg-mcp.ci; supported: a user page = docs/guide/config-reload.md |
 

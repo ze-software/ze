@@ -14,7 +14,7 @@
 | Interop | bgp/bgp-paths-limit-frr, bgp/bgp-paths-limit-receive-bird, bgp/bgp-paths-limit-best-path-frr |
 | RFCs | draft-abraitis-idr-addpath-paths-limit |
 | Docs | docs/guide/add-path.md |
-| Doc review | 2026-11-28: `receiveCeiling` limits distinct received paths. `queuePathsLimitElection` asks the RIB to rank contested outbound paths, consistent with the guide’s different inbound and outbound behavior. |
+| Doc review | 2026-12-31: `receiveCeiling` and `queuePathsLimitElection` still do what this page says, and the guide now separates the paths that `bgp-rib` retains from those of an ended session. |
 | Defect review | 2026-10-07: no plan/immediate spec or journal row found naming PATHS-LIMIT |
 
 ## Description

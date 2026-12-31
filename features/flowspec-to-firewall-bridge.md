@@ -15,10 +15,10 @@
 | Interop | bgp/bgp-flowspec-sctp-gobgp |
 | RFCs | rfc8955, rfc8956 |
 | Docs | docs/guide/flowspec-protected-router.md |
-| Doc review | 2026-11-28: The protected-router guide’s `inet ze_flowspec` table and input and forward chains match `tableName` and the table builder in flowspec-firewall/state.go. The guide identifies predicates the bridge refuses. |
+| Doc review | 2026-12-31: compared the guide's table and chains with `tableName` and the chains in state.go, and read what December changed in the guide about refused rules. |
 | Defect review | 2026-10-07: journal table-ownership row judged stale by the audit; no plan/immediate spec names internal/plugins/flowspec-firewall |
 | Extra criteria | supported: a translated rule drops matching packets in nftables = internal/plugins/flowspec-firewall/rfc8955_packet_zero_integration_linux_test.go::TestSelectedFlowSpecZeroPacketRateKernel |
 
 ## Description
 
-`flowspec-firewall` plugin converts BGP FlowSpec rules into nftables entries in a dedicated `ze_flowspec` table.
+`flowspec-firewall` plugin converts BGP FlowSpec rules into rules of a dedicated `ze_flowspec` firewall table, which is an nftables table on the kernel firewall backend. <!-- source: internal/plugins/flowspec-firewall/state.go -- tableName, tableOf -->

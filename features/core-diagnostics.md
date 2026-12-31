@@ -12,7 +12,7 @@
 | Components | internal/plugins/diag, internal/core/privilege, internal/component/iface/cmd/monitor_netlink_linux.go |
 | Real-path tests | test/plugin/system-sockets-show.ci, test/plugin/system-kernel-log-show.ci, test/plugin/system-goroutines-show.ci, test/plugin/tcp-check-show.ci, test/plugin/traceroute-show.ci, test/plugin/monitor-traceroute.ci, test/plugin/capture-interface-show.ci, test/plugin/system-profile-show.ci, test/plugin/system-fd-show.ci, test/plugin/runtime-memory-show.ci, test/plugin/monitor-system-netlink.ci, test/ui/monitor-ping-pipe-resolve-log.ci |
 | Docs | docs/guide/production-diagnostics.md |
-| Doc review | 2026-11-28: ze-diag-cmd.yang offers BFD for raw capture. The decoded command offers BGP and L2TP, matching the protocol filters in capture_common.go. Missing daemon capabilities appear in the startup debug log and as information in the daemon-capabilities doctor check. |
+| Doc review | 2026-12-31: The `protocol` choices of `show capture` and `show capture raw` match `ze-diag-cmd.yang`, `CheckPrivileges` still reports the missing daemon capabilities, and `show system kernel log` has its new spelling. |
 | Defect review | 2026-11-28: the 2026-09-14 capture protocol defect is resolved by exposing the existing BFD raw capture through the command schema. |
 | Extra criteria | supported: show capture raw selects BFD alone = test/plugin/capture-raw-bfd.ci |
 

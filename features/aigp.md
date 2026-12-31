@@ -14,7 +14,7 @@
 | Real-path tests | test/parse/dead-capability-rejected.ci |
 | RFCs | rfc7311 |
 | Docs | docs/guide/configuration.md |
-| Doc review | 2026-11-28: AIGPEnabled applies the session default or explicit override. BestStepAIGP compares the metric after LOCAL_PREF and before AS_PATH, as the configuration guide describes. |
+| Doc review | 2026-12-31: read `AIGPEnabled`, the `aigp` container of the BGP YANG, the position of `BestStepAIGP` and the Implementation section of the RFC 7311 summary; the Description matches them. The configuration guide mentions AIGP only in its policy tables, and the rest of that guide was not read. |
 | Defect review | 2026-10-07: judged at HEAD; journal assertion-reads-state-the-scheduler-owns (flake) taken as open; another session is editing AIGP code |
 | Extra criteria | supported: configured AIGP origination reaches a peer through the daemon = test/plugin/aigp-originate.ci |
 

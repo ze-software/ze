@@ -13,7 +13,7 @@
 | Components | cmd/ze/hub/main_system_hostname.go, cmd/ze/hub/main_system_appliance.go, internal/component/config/system/doctor_hostname.go |
 | Real-path tests | cmd/ze/hub/main_system_appliance_test.go::TestHostnameApplierOnlyWhenChanged, cmd/ze/hub/main_system_appliance_test.go::TestHostnameApplierSetFailureKeepsNameAndWarns |
 | Docs | docs/guide/configuration.md, docs/guide/appliance.md |
-| Doc review | 2026-11-28: Compared the configuration and appliance guides with reconcileKernelHostname, kernelHostnameOwned and checkKernelHostname. Only an appliance sets the kernel name. A failed write can leave a mismatch for doctor to report. |
+| Doc review | 2026-12-31: compared the host name sections of both guides with `reconcileKernelHostname`, `kernelHostnameOwned` and `ValidateHostName`; only the appliance build sets the kernel name. |
 | Defect review | 2026-11-09: spec-home-cpe-7-system-small-defects, which delivered this feature, closed with a clean review; no open journal row names cmd/ze/hub/main_system_hostname.go |
 | Extra criteria | supported: booted appliance proof that uname -n follows system host at boot and on reload, green 2026-11-09 and red under a setKernelHostname break (./le test qemu appliance-hostname) = internal/le/test/qemu/hostname.go |
 

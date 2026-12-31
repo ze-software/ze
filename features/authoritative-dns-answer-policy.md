@@ -12,7 +12,7 @@
 | Components | internal/core/dnsserver |
 | RFCs | rfc1035 |
 | Docs | docs/guide/as112.md |
-| Doc review | 2026-11-28: `dnsserver.Authoritative`, `send` and `udpReplyLimit` enforce the opcode, AA and datagram policies. Both zone handlers supply the negative SOA. |
+| Doc review | 2026-12-31: `dnsserver.Authoritative`, `shapeAuthoritative` and `udpReplyLimit` give the opcode, AA and datagram rules, `as112` and `geodns` both use that harness, and the answer table of the AS112 guide agrees. |
 | Defect review | 2026-10-07: journal guard-added-to-one-half-of-a-pair.md row names the shared DNS handler (stale QEMU tests); journal rows naming a Component, not each re-verified here: comment-describes-superseded-behaviour.md:30, guard-added-to-one-half-of-a-pair.md:49, guard-added-to-one-half-of-a-pair.md:50, guard-added-to-one-half-of-a-pair.md:62, test-against-broken-path.md:48 |
 | Extra criteria | supported: a dig-style real-path test of each answer class = test/plugin/dns-answer-policy.ci; supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

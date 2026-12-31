@@ -12,7 +12,7 @@
 | Components | internal/component/sysctl, internal/core/sysctl |
 | Real-path tests | test/parse/sysctl-config.ci, test/parse/sysctl-config-override.ci, test/plugin/sysctl-list.ci, test/plugin/sysctl-describe-show.ci |
 | Docs | docs/guide/configuration.md |
-| Doc review | 2026-12-27: `entry.effective` orders configuration above transient values and plugin defaults (including highest-floor default claims for `net.core.rmem_max` via `setFloorDefault`/`SetFloorDefaultNow`). `applyConfig` reconciles that winning layer, and core/sysctl/profiles.go registers named profiles. |
+| Doc review | 2026-12-31: read each change to internal/component/sysctl since the last review; none changes precedence, floors or profiles, and the five built-in profiles match profiles.go. |
 | Defect review | 2026-10-07: no open spec or journal row found naming sysctl |
 | Extra criteria | supported: privileged functional test of the three precedence layers and restore on clean stop = none yet |
 

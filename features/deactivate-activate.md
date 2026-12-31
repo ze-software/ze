@@ -13,7 +13,7 @@
 | Components | internal/component/config/parser.go, internal/component/config/prune.go, internal/component/config/cli/cmd_deactivate.go |
 | Real-path tests | test/parse/cli-config-deactivate-container.ci, test/parse/cli-config-deactivate-leaf.ci, test/parse/cli-config-activate.ci |
 | Docs | docs/guide/config-deactivate.md |
-| Doc review | 2026-11-28: `PruneInactive` removes marked nodes at apply. `Editor.applyNodeActivation` refuses individual all-leaf positional list entries, the exception identified in the operator guide. |
+| Doc review | 2026-12-31: read the guide whole; `applyInactive`, `PruneInactive`, `SupportsEntryActivation` and `applyNodeActivation` still exist under the names that the page and the guide cite. |
 | Defect review | 2026-10-07: open: plan/release/fixes/spec-peer-deactivate-and-bulk-route-purge.md (a deactivated peer is removed rather than paused) |
 | Extra criteria | supported: deactivate then activate a peer on a running daemon keeps its identity = none yet |
 

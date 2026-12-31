@@ -14,7 +14,7 @@
 | Real-path tests | test/dhcp/dhcp-range-inside-subnet.ci, test/parse/dhcp-server-config.ci, test/parse/dhcp-server-multi-subnet.ci |
 | RFCs | rfc2131 |
 | Docs | docs/guide/configuration.md |
-| Doc review | 2026-11-28: Checked the DHCP server schema, newPool's bitmap allocation per range and the ze_dhcpserver registration in feature-gates.txt against the guide's disjoint-range example. |
+| Doc review | 2026-12-31: The `range` list of the DHCP server YANG is keyed by name, `newPool` gives each range its own bitmap, and `feature-gates.txt` declares `ze_dhcpserver`. |
 | Defect review | 2026-10-07: audit found no open immediate spec and no journal row against internal/plugins/dhcpserver |
 
 ## Description

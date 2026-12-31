@@ -13,7 +13,7 @@
 | Components | internal/component/config/yang, internal/component/command/node.go, internal/component/cli/model_keys.go, pkg/plugin/rpc/types.go |
 | Real-path tests | test/ui/help-command-json-two-fields.ci, test/ui/help-command-json-argument-texts.ci, test/ui/help-ai-json-rpc-leaf-texts.ci, test/ui/help-parent-node.ci, test/plugin/plugin-command-two-texts.ci |
 | Docs | docs/features/introspection.md |
-| Doc review | 2026-11-28: Matched the introspection page to handleTab and revealExplanation in internal/component/cli/model_keys.go and extractEntryLeaves in config/yang/rpc.go. RPC leaves keep the short help separate from their YANG description. |
+| Doc review | 2026-12-31: compared the help texts and Tab behavior with `mergeHelpText`, `argDefFor`, `EnumValueSummaries` and `handleTab`, and read what December changed in the introspection page. |
 | Defect review | 2026-10-07: open: plan/journal/declared-summary-without-its-explanation.md row 11 |
 | Extra criteria | supported: a gate that every command declares both help texts = none yet |
 

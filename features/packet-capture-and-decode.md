@@ -12,7 +12,7 @@
 | Components | internal/core/pcap, internal/plugins/diag/cmd/pcap.go, internal/plugins/diag/cmd/capture_raw.go, internal/component/bgp/cli/decode_pcap.go |
 | Real-path tests | test/ui/bgp-decode-pcap-file.ci, test/ui/bgp-decode-pcap-stdin.ci, test/ui/bgp-decode-pcap-no-bgp.ci |
 | Docs | docs/guide/production-diagnostics.md |
-| Doc review | 2026-11-28: checked the guide's raw capture start and dump against captureRawStartRefusal and captureRawDump, BGP framing against exportBGPPcap and BGPRawCaptureRing.Append, and file and stdin decoding against decodePcapInput. |
+| Doc review | 2026-12-31: compared the raw capture commands of the guide with `captureRawStart`, `captureRawStartRefusal` and `captureRawDump`, and the 4096-byte slot with raw_capture.go. |
 | Defect review | 2026-11-28: the 2026-10-07 silent-fall-through record marks the empty success for a named capture fixed. captureRawStartRefusal now names the unavailable BGP or BFD provider. |
 | Extra criteria | supported: a real daemon starts BGP capture, dumps pcap and decodes it with ze bgp decode pcap = test/plugin/capture-raw-bgp-roundtrip.ci |
 

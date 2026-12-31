@@ -15,7 +15,7 @@
 | Interop | bgp/rpki-frr, bgp/rtr-stayrtr |
 | RFCs | rfc8210, rfc6811 |
 | Docs | docs/guide/rpki.md |
-| Doc review | 2026-11-28: Checked per-leaf action selection in rpki_config.go and cache-change calls to originTracker.revalidate and aspaTracker.revalidate in rpki.go against the guide. |
+| Doc review | 2026-12-31: the per-leaf resolution, the status keys, the `blackhole-exempt` warning and the two RTR timers match this page and the action section of the guide. A named network instance now has its own actions over the shared cache, as the guide says. |
 | Defect review | 2026-10-07: plan/release/fixes/spec-rpki-invalid-accepted-and-state-policy.md open; journal origin-rail disagreement row taken as open |
 | Extra criteria | supported: blackhole-exempt exempts agreed blackhole routes through the daemon = test/plugin/rpki-blackhole-exempt.ci |
 

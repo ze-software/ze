@@ -12,7 +12,7 @@
 | Components | internal/plugins/connected |
 | Real-path tests | test/plugin/connected-distance-arbitration.ci, test/plugin/connected-distance-raised-loses.ci |
 | Docs | docs/guide/redistribution.md |
-| Doc review | 2026-11-28: `handleAddrAdded` and `handleAddrRemoved` track shared prefixes. `insertPath` installs the Loc-RIB path, and connected/events declares OS installation. The redistribution guide places `import connected` under its BGP destination. |
+| Doc review | 2026-12-31: compared the `connected` section of the guide with `cover`, `uncover`, `insertPath` and `RegisterOSInstalled`. |
 | Defect review | 2026-10-07: spec-fixit-redistribution-chain-drops-silently closed 2026-10-31; spec-connected-static-reach-the-locrib closed 2026-10-08 |
 | Extra criteria | supported: an interface address add announces the prefix to a BGP peer and its removal withdraws it = test/plugin/connected-redistribute-announce-withdraw.ci |
 

@@ -12,7 +12,7 @@
 | Components | internal/plugins/copp |
 | Real-path tests | test/firewall/copp-bgp.ci, test/firewall/copp-over-limit-drop.ci, test/firewall/copp-trusted.ci, test/firewall/copp-withdraw.ci |
 | Docs | docs/guide/flowspec-protected-router.md |
-| Doc review | 2026-11-28: `translatePolicy` filters new connections against the BGP neighbor sets and drops unknown sources on protected TCP ports. `parseRateLimit` defaults the optional over-limit policy to drop. |
+| Doc review | 2026-12-31: `translatePolicy` and the CoPP YANG match this page and the control-plane lines of the FlowSpec guide, with the per-instance neighbor sets included. The FlowSpec part of that guide was not read. |
 | Defect review | 2026-10-07: audit found no open immediate spec against internal/plugins/copp; journal rows naming a Component, not each re-verified here: component-rebuilt-during-reload.md:8, declared-format-contradicts-payload.md:16, gate-excludes-part-of-its-population.md:71, zero-value-as-valid-answer.md:32 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

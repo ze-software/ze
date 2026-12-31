@@ -12,7 +12,7 @@
 | Components | internal/component/trafficstat, internal/core/portname |
 | Real-path tests | test/plugin/traffic-monitor.ci |
 | Docs | docs/guide/command-reference.md, docs/architecture/traffic/traffic-analysis-layers.md |
-| Doc review | 2026-11-29: The command reference and traffic architecture page match the service’s `Attach`, `Detach` and `SubscribeRates` on consumer registration and lifetime for traffic snapshots and live rates. |
+| Doc review | 2026-12-31: `window.go` keeps 60 samples on `internal/core/stats`, `portname.go` marks seven amplification ports, and `ddos/detect` and the two traffic stat commands use the service. |
 | Defect review | 2026-10-07: audit found no open immediate spec against trafficstat; journal rows naming a Component, not each re-verified here: unwired-feature.md:39 |
 | Extra criteria | supported: each journal row naming a Component re-verified as fixed or not a defect = none yet |
 

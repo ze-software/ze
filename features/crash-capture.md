@@ -12,7 +12,7 @@
 | Components | internal/core/crashlog, internal/plugins/crashes, internal/appliance/kernelargs.go |
 | Real-path tests | test/ui/cli-crashes-offline-show.ci, test/ui/cli-crashes-readiness.ci, test/ui/cli-crashes-kernel-kind.ci, test/plugin/support-crashes-kernel.ci |
 | Docs | docs/guide/operations.md, docs/guide/appliance.md |
-| Doc review | 2026-11-28: `armCrashOutput` installs the Go runtime file and `harvestPendingCrashes` recovers it at startup. `HandlePanic` separately writes a report with ring context and optional syslog summary. Appliance boot harvest uses the pstore reservation. |
+| Doc review | 2026-12-31: compared the crash sections of both guides with `appendCommand`, the 64-entry log limit in crashlog.go, `memoryImageArchSupport`, the three doctor checks and the two gauges. |
 | Defect review | 2026-10-07: plan/release/fixes/spec-crash-capture.md in progress (QEMU kernel-panic and warm-reboot labs unwritten); journal 2026-09-13 crashdump test row unfixed |
 | Extra criteria | supported: a kernel panic in a QEMU guest is harvested into show crashes after warm reboot = test/appliance/crash-kernel-panic-harvest.ci |
 

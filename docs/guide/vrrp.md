@@ -594,7 +594,7 @@ interface {
 
 | Item | Kernel (`backend kernel`) | VPP (`backend vpp`) |
 |------|---------------------------|---------------------|
-| Supported parent interface kinds | `ethernet`, `bond`, `dummy`, `veth`, `bridge` (and VLAN units) | `ethernet`, `bond`, `dummy` (and VLAN units); `veth` and `bridge` stay refused by their parent `ze:backend "kernel"` gate |
+| Supported parent interface kinds | `ethernet`, `bond`, `dummy`, `veth`, `bridge` (and VLAN units) | `ethernet`, `bond`, `dummy` (and VLAN units). `bridge` is accepted and not tested yet. `veth` is refused by its parent `ze:backend "kernel"` gate |
 | Protocol version | VRRPv3 (`version 3`, default) and VRRPv2 (`version 2`, IPv4) | VRRPv3 (`version 3`) only; `version 2` is refused at verify/commit |
 | IPv4 checksum mode | `rfc9568` (default) or `rfc5798-compatible` | `rfc5798-compatible` required (`vrrp_adv_csum` uses the RFC 5798 IPv4 pseudo-header); default `rfc9568` is refused naming `interface backend vpp` and `checksum rfc5798-compatible` |
 | `preempt-delay-seconds` | `0..3600` seconds | Must be `0`; non-zero values are refused (`vrrp.api` has no hold-down timer) |
@@ -602,7 +602,7 @@ interface {
 | Startup plugin & role tracking | N/A | Auto-enables `plugin vrrp_plugin.so { enable }` in managed `startup.conf`, verifies live `binapi/vrrp` message CRCs (`doctor-vpp-vrrp-plugin`), and registers `vpp.RoleFeature` on hosting VPP interfaces |
 | Operational commands & events | `show vrrp`, `show vrrp \| statistics`, `clear vrrp statistics all`, `ze_vrrp_*` metrics, `vrrp:state-change` | Same `show vrrp` / `\| statistics` readback from live `VrrpVrDump`, same `ze_vrrp_state` / `ze_vrrp_transitions_total` metrics & `vrrp:state-change` events driven by `WantVrrpVrEvents`; `clear vrrp statistics all` returns `0` (`vrrp.api` has no per-VR advert counter reset RPC) |
 
-**Kernel backend only vs VPP-supported kinds.** `veth` and `bridge` parent
+**Kernel backend only vs VPP-supported kinds.** `veth` parent
 interfaces, `version 2`, IPv4 `checksum rfc9568`, `preempt-delay-seconds > 0`,
 and builds compiled without `ze_vpp` still fail closed on validation, commit,
 reload, and `ze doctor` when VRRP is configured under `interface backend vpp`.
@@ -672,7 +672,7 @@ never disagree. It also asks the running daemon about checksum modes and filters
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. On a host that is not Linux the transport cannot run at all, and the message names the host's OS. |
 | `doctor-vpp-vrrp-plugin` | VRRP groups exist under `interface backend vpp` while VPP's `vrrp_plugin.so` binary APIs are unavailable on the live VPP API socket (or `vpp_plugin.so` was not loaded in an external VPP's `startup.conf`). |
 
-A build without `ze_vpp`, or a `veth`/`bridge`/VRRPv2/default-IPv4-checksum VRRP config under `interface backend vpp`, is rejected at validation and reported by `ze doctor`. Run `ze show diagnostic <code>` for the remediation.
+A build without `ze_vpp`, or a `veth`/VRRPv2/default-IPv4-checksum VRRP config under `interface backend vpp`, is rejected at validation and reported by `ze doctor`. Run `ze show diagnostic <code>` for the remediation.
 
 <!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- config surface -->
 <!-- source: internal/plugins/vrrp/groups.go -- cross-leaf verifier and its messages -->

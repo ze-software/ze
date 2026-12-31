@@ -14,7 +14,7 @@
 | Interop | ipsec/psk-site-to-site, ipsec/responder-psk, ipsec/ike-padded-probe-strongswan |
 | RFCs | rfc7296 |
 | Docs | docs/guide/ipsec.md |
-| Doc review | 2026-11-28: `decodePayload` handles the declared IKEv2 payloads, while `ParsePayloadChain` checks chaining and critical types. The IPsec guide’s EAP identity and Child SA lifetime changes use the existing wire format. |
+| Doc review | 2026-12-31: `decodePayload` still handles every payload type listed here, and the one code change since the last review only refuses an oversized or invalid message before it is written (`ValidatePayloadChain`). |
 | Defect review | 2026-10-07: audit found no open immediate spec and no journal row against the wire codec |
 
 ## Description
