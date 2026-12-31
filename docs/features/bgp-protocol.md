@@ -312,8 +312,14 @@ only that the neighbor answered. RFC 4724 Section 4.1 excludes two kinds of peer
 from that wait by name, and Ze excludes the same two: a peer that advertised no
 graceful-restart capability, which has promised no marker, and a peer whose
 capability carries the Restart State bit, which is deferring its own initial
-update. A dynamic-group member is held like every other peer and is never counted
-toward the release.
+update.
+
+A dynamic-group member is held like every other peer. Ze cannot know how many
+members will come, so `show bgp update-delay` counts the configured peers only.
+The route selection does wait for a member that is up, when that member has
+graceful restart and did not restart itself, until it has sent its End-of-RIB or
+its session ends. The advertisement follows the selection.
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- onPeerNegotiated, evaluateReleasesLocked -->
 
 `show bgp update-delay` reports the hold: whether it is running, which condition
 ended it, and how many expected peers have converged.

@@ -1159,8 +1159,12 @@ marker, and a peer whose capability carries the Restart State bit is deferring
 its own initial update. Ze counts each of them as finished when its session
 reaches Established.
 
-A dynamic-group member is held like every other peer, and is never counted toward
-the release. The peers Ze waits for are the ones its configuration names.
+A dynamic-group member is held like every other peer. Ze cannot know how many
+members will come, so `show bgp update-delay` counts the configured peers only.
+The route selection does wait for a member that is up, when that member has
+graceful restart and did not restart itself, until it has sent its End-of-RIB or
+its session ends. The advertisement follows the selection.
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- onPeerNegotiated, evaluateReleasesLocked -->
 
 Ze does not wait for a neighbor that `shutdown` keeps down, on the peer or on its
 group. When you remove a neighbor or shut it down while Ze holds, Ze stops
