@@ -273,8 +273,14 @@ about remaining confirmed former-locator policies under
 
 Confirmed live ownership survives process restart; replay does not create
 duplicates. **Each new connection to VPP emits an event**: `connected` for the
-first one and `reconnected` for each one after it. `fib-vpp` then opens a new writer: reconciliation removes absent
-ownership records and replay recreates policies before steering. One
+first one, `adopted` when Form 1 reconnects to the still-live VPP process, and
+`reconnected` after loss/restart. `fib-vpp` then opens a new writer:
+reconciliation removes absent ownership records and replay recreates policies
+before steering. On `adopted`, the writer skips `ip_route_v2_dump` and
+`MplsRouteDump`, seeds stale sets from the retired writer via
+`snapshotAdoptedMarks`, requests a targeted sysrib replay (`sysribReplayToken`),
+and holds the `fib-vpp` recovery condition until `system-rib/replay-complete`
+arrives and queued route batches drain. One
 plugin-lifetime best-change subscription precedes initial ownership restore and
 survives backend replacement. Its callback shares the lifecycle lock with restore
 and resolves the current writer only after that lock is acquired. An event
@@ -289,9 +295,10 @@ event.
 <!-- source: internal/component/vpp/runtime_stats.go -- activateRuntimeStatsGeneration -->
 <!-- source: internal/component/vpp/vpp.go -- runWithOps, runOnce -->
 
-Sysrib replay has no complete-snapshot boundary. Ze therefore retains
-durable-owned live references until explicit withdrawal; absence from a
-partial replay is not permission to sweep them. Withdrawal removes steering
+While sysrib publishes targeted `system-rib/replay-complete` notifications for
+route/label adoption sweeps, SRv6 policy/steering persistence still retains
+durable-owned live references until explicit withdrawal; absence from a replay
+never deletes durable SRv6 state automatically. Withdrawal removes steering
 before last-reference policy cleanup. Unrelated policies are never swept.
 
 Changing a service route back to ordinary IP persists an unconfirmed fallback
@@ -315,9 +322,10 @@ today. An instance route for the same prefix and VPP table takes the record over
 When its SID and policy are the same, Ze saves the record and sends VPP nothing.
 
 Steering of a main prefix that no message names stays in the former table, because
-a partial replay does not prove that the route is gone. `labelSweepDelay` after the
-writer asked for the replay, `fib-vpp-srv6` starts to report each one as a warning
-under `doctor-fib-vpp-srv6-former-table`. Before that it says nothing, because the
+a partial replay does not prove that the route is gone. After the writer swept the
+stale routes of the last network instance, 30 seconds after it started at the
+earliest, `fib-vpp-srv6` starts to report each one as a warning under
+`doctor-fib-vpp-srv6-former-table`. Before that it says nothing, because the
 replay can still move the steering. The finding names the prefix, the table and the
 fix: `vppctl sr steer del l3 <prefix> fib-table <n>`, then a restart of Ze. The
 restore after that restart finds no such steering in VPP and removes the record.

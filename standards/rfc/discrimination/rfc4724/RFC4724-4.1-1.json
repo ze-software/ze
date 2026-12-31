@@ -20,5 +20,16 @@
     "producer": "internal/plugins/fib/kernel/fibkernel.go::run",
     "producer-sha": "76fcccd922386f1b",
     "break": "line 1481: \"f.currentConfig().FlushOnStop\" -\u003e \"f.currentConfig().FlushOnStop \u0026\u0026 false\""
+  },
+  {
+    "rid": "RFC4724-4.1-1",
+    "polarity": "positive",
+    "unit": "internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go::TestVPPStaleRouteOutlivesTheSelectionDeferral",
+    "unit-sha": "41f11fea990c8b33",
+    "claim-sha": "4b3457274ab71eba",
+    "route": "mutant",
+    "producer": "internal/plugins/fib/stalesweep/schedule.go::readNotes",
+    "producer-sha": "365df1ea3a68c440",
+    "break": "line 282: \"sweep.deadline = s.earliest.Add(noted)\" -\u003e \"sweep.deadline = s.earliest\""
   }
 ]

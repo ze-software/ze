@@ -58,6 +58,10 @@ func init() {
 		ConfigRoots:  []string{configRoot},
 		ConfigReads:  []string{segmentrouting.SRv6SectionPath},
 		Dependencies: []string{"rib", "vpp"},
+		// StartAfter, never a load. The stale sweep listens for bgp-rib's
+		// selection-deferred and selection-complete, and reads the configured
+		// network instances as it starts, as fib-kernel's does (newSweepSchedule).
+		StartAfter: []string{"bgp-rib", "network-instance"},
 		// This plugin is the writer for the vpp data plane, the name
 		// `interface { backend }` gives VPP. A route producer that declares
 		// NeedsDataPlane is answered with this plugin on a VPP deployment,
@@ -205,7 +209,6 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 	var restoredFollower *iface.RestoreFollower
 	var bestChangeUnsub func()
 	var labelEntryUnsub func()
-	var replayCompleteUnsub func()
 	defer func() {
 		activeFibVPPRecovery.CompareAndSwap(recState, nil)
 		fibMu.Lock()
@@ -224,12 +227,10 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 		rf := restoredFollower
 		bestU := bestChangeUnsub
 		labelU := labelEntryUnsub
-		rcU := replayCompleteUnsub
 		vppUnsub = nil
 		restoredFollower = nil
 		bestChangeUnsub = nil
 		labelEntryUnsub = nil
-		replayCompleteUnsub = nil
 		fibMu.Unlock()
 		if vppU != nil {
 			vppU()
@@ -243,9 +244,6 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 		}
 		if labelU != nil {
 			labelU()
-		}
-		if rcU != nil {
-			rcU()
 		}
 	}()
 
@@ -329,11 +327,6 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 			if labelEntryUnsub == nil {
 				if eb := getEventBus(); eb != nil {
 					labelEntryUnsub = subscribeFibVPPLabels(eb, &fibMu, &fib, func() error { return unreachable })
-				}
-			}
-			if replayCompleteUnsub == nil {
-				if eb := getEventBus(); eb != nil {
-					replayCompleteUnsub = subscribeFibVPPReplayComplete(eb, &fibMu, &fib)
 				}
 			}
 
@@ -693,17 +686,6 @@ func subscribeFibVPPLabels(eb ze.EventBus, mu *sync.Mutex, current **fibVPP, unr
 		}
 		if batch.Acknowledge != nil {
 			batch.Acknowledge(noLabelWriterError(unreachable()))
-		}
-	})
-}
-
-func subscribeFibVPPReplayComplete(eb ze.EventBus, mu *sync.Mutex, current **fibVPP) func() {
-	return sysribevents.ReplayComplete.Subscribe(eb, func(req *replay.Request) {
-		mu.Lock()
-		f := *current
-		mu.Unlock()
-		if f != nil {
-			f.handleReplayComplete(req)
 		}
 	})
 }

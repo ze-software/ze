@@ -60,8 +60,9 @@ var staleLabelCodeMeta = diagnostic.CodeMeta{
 	Title: "A label route a previous run installed in VPP is still forwarding",
 	Description: "VPP keeps its FIB when Ze stops, so the label routes a previous fib-vpp writer installed in MPLS " +
 		"table 0 survive a Ze restart. When fib-vpp opens its writer it reads MPLS table 0, asks every label source " +
-		"(LDP, RSVP-TE, OSPF-SR, BGP EPE) to re-apply the entries it wants, and after 30 seconds removes every label " +
-		"route with an unreserved in-label that no source re-claimed. This ERROR means VPP refused to remove one or did not answer, or " +
+		"(LDP, RSVP-TE, OSPF-SR, BGP EPE) to re-apply the entries it wants, and removes every label " +
+		"route with an unreserved in-label that no source re-claimed. It does so after it removed the stale IP routes, " +
+		"30 seconds after it opened, or later when BGP still waits for its neighbors or not all routes were sent to VPP yet. This ERROR means VPP refused to remove one or did not answer, or " +
 		"MPLS table 0 could not be read, so a label nobody advertises may still forward packets. A push (a labeled " +
 		"IP route) is not in MPLS table 0: the stale IP route sweep removes one a previous run left, and reports " +
 		"what it could not remove under doctor-fib-vpp-stale-route. Remedy: restart Ze, which opens a new writer and runs the sweep again; " +

@@ -1,5 +1,5 @@
 // Design: docs/architecture/fib/README.md -- the sweep waits until the system RIB passed the selected routes on
-// Related: sweep_schedule.go -- sweepSchedule.selectionComplete, replayDue, replayComplete
+// Related: ../stalesweep/schedule.go -- Schedule.selectionComplete, replayDue, replayComplete
 // Related: rfc4724_sweep_instance_test.go -- sweepRun, and the tests of when each instance is swept
 // RFC 4724 Section 4.1 -- see standards/rfc/short/rfc4724.md
 
@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/replay"
+	"github.com/ze-software/ze/internal/plugins/fib/stalesweep"
 )
 
 // answerReplays is a system RIB with nothing left to pass on: it answers each
@@ -33,7 +34,9 @@ type slowSystemRIB struct {
 	requests chan uint64
 }
 
-// prepareSlowSweep is prepareSweep with a system RIB that has work left.
+// prepareSlowSweep is prepareSweep with a system RIB that has work left. begin
+// answers the request fib-kernel sends as it starts, so the first request that a
+// test sees is one that follows a completed selection.
 func prepareSlowSweep(t *testing.T, tables ...uint32) (*sweepRun, *slowSystemRIB) {
 	t.Helper()
 	run := prepareSweep(t, tables...)
@@ -44,6 +47,7 @@ func prepareSlowSweep(t *testing.T, tables ...uint32) (*sweepRun, *slowSystemRIB
 	t.Cleanup(sysribevents.ReplayRequest.Subscribe(run.bus, func(request *replay.Request) {
 		system.requests <- request.ReplayID
 	}))
+	run.opening = system
 	return run, system
 }
 
@@ -91,7 +95,7 @@ func TestRouteRefreshedAfterTheCompletionIsNotSwept(t *testing.T) {
 	run.completeSelection("")
 
 	token := system.awaitRequest()
-	run.awaitDeadline(sweepReplayRetry)
+	run.awaitDeadline(stalesweep.ReplayRetry)
 	run.requireSwept("the system RIB did not answer yet")
 
 	system.refresh(mainTableID)
@@ -126,7 +130,7 @@ func TestReplayAnswersOnlyTheInstancesCompletedBeforeIt(t *testing.T) {
 	}
 	run.requireSwept("the first request is answered", mainTableID)
 	system.answer(first)
-	run.awaitDeadline(sweepReplayRetry)
+	run.awaitDeadline(stalesweep.ReplayRetry)
 	run.requireSwept("the first request is answered twice", mainTableID)
 
 	system.answer(second)
@@ -152,16 +156,16 @@ func TestUnansweredReplayIsAskedAgainAndBounded(t *testing.T) {
 	run.completeSelection(sweepTestInstance)
 	token := system.awaitRequest()
 
-	for asked := sweepReplayRetry; asked < sweepReplayWait; asked += sweepReplayRetry {
+	for asked := stalesweep.ReplayRetry; asked < stalesweep.ReplayWait; asked += stalesweep.ReplayRetry {
 		run.awaitDeadline(asked)
-		run.clock.Add(sweepReplayRetry)
+		run.clock.Add(stalesweep.ReplayRetry)
 		if again := system.awaitRequest(); again != token {
 			t.Fatalf("the request was sent again with token %d, want %d", again, token)
 		}
 		run.requireSwept("no answer " + asked.String() + " after the completion")
 	}
-	run.awaitDeadline(sweepReplayWait)
-	run.clock.Add(sweepReplayRetry)
+	run.awaitDeadline(stalesweep.ReplayWait)
+	run.clock.Add(stalesweep.ReplayRetry)
 	run.awaitDone()
 	run.requireSwept("the wait for the answer passed its bound", mainTableID, sweepTestTable)
 }
@@ -192,7 +196,7 @@ func TestSweepAfterALateStartWaitsForTheReplay(t *testing.T) {
 		if again := system.awaitRequest(); again != token {
 			t.Fatalf("the request was sent again with token %d, want %d", again, token)
 		}
-		run.awaitDeadline(sweepDelay + 10*time.Second + sweepReplayRetry)
+		run.awaitDeadline(sweepDelay + 10*time.Second + stalesweep.ReplayRetry)
 		run.requireSwept("sweep-delay passed, and the system RIB did not answer yet")
 
 		system.refresh(mainTableID)
@@ -203,16 +207,59 @@ func TestSweepAfterALateStartWaitsForTheReplay(t *testing.T) {
 
 	t.Run("never answered", func(t *testing.T) {
 		run, system, _ := start(t)
-		for asked := sweepReplayRetry; asked < sweepReplayWait; asked += sweepReplayRetry {
+		for asked := stalesweep.ReplayRetry; asked < stalesweep.ReplayWait; asked += stalesweep.ReplayRetry {
 			run.awaitDeadline(asked)
-			run.clock.Add(sweepReplayRetry)
+			run.clock.Add(stalesweep.ReplayRetry)
 			system.awaitRequest()
 			run.requireSwept("no answer " + asked.String() + " after the completion")
 		}
-		run.awaitDeadline(sweepReplayWait)
-		run.clock.Add(sweepReplayRetry)
+		run.awaitDeadline(stalesweep.ReplayWait)
+		run.clock.Add(stalesweep.ReplayRetry)
 		run.awaitDone()
 		run.requireSwept("the wait for the answer passed its bound", mainTableID, sweepTestOldTable)
+	})
+}
+
+// Goal: a fib-kernel that starts after BGP selected its routes, and so hears nothing
+// of BGP, does not remove a route the system RIB did not pass on yet.
+// Method: note no wait, pass sweep-delay with no answer to the first request,
+// refresh one of two routes, then answer, or never answer.
+//
+// PREVENTS: `request plugin restart` or a respawn of fib-kernel on a router with a
+// large table that ends with a sweep of routes still on their way.
+func TestSweepWaitsForTheFirstReplay(t *testing.T) {
+	const sweepDelay = 30 * time.Second
+	start := func(t *testing.T) (*sweepRun, *slowSystemRIB, uint64) {
+		t.Helper()
+		run, system := prepareSlowSweep(t, mainTableID, sweepTestOldTable)
+		run.opening = nil // the test answers the first request, or does not
+		run.begin(sweepDelay)
+		token := system.awaitRequest()
+		run.awaitDeadline(stalesweep.ReplayRetry)
+		run.clock.Add(sweepDelay)
+		if again := system.awaitRequest(); again != token {
+			t.Fatalf("the request was sent again with token %d, want %d", again, token)
+		}
+		run.awaitDeadline(sweepDelay + stalesweep.ReplayRetry)
+		run.requireSwept("sweep-delay passed, and the system RIB did not answer yet")
+		return run, system, token
+	}
+
+	t.Run("answered after sweep-delay", func(t *testing.T) {
+		run, system, token := start(t)
+		system.refresh(mainTableID)
+		system.answer(token)
+		run.awaitDone()
+		run.requireSwept("the system RIB answered", sweepTestOldTable)
+	})
+
+	t.Run("never answered", func(t *testing.T) {
+		run, _, _ := start(t)
+		run.clock.Add(stalesweep.ReplayWait - sweepDelay - time.Second)
+		run.awaitDeadline(stalesweep.ReplayWait)
+		run.requireSwept("one second before the bound")
+		run.clock.Add(time.Second)
+		run.awaitSwept(mainTableID, sweepTestOldTable)
 	})
 }
 

@@ -273,7 +273,7 @@ On a router with VPP, what happens to the routes in VPP depends on who runs VPP
 
 | VPP runs | While Ze restarts |
 |----------|-------------------|
-| In its systemd unit | VPP keeps running and forwards by the routes it has. Ze does not check them against the ones it installed, so the bit is 0. The peers drop the routes of Ze when the session is back, also the ones that VPP still forwards, until Ze sends them again |
+| In its systemd unit | VPP keeps running and forwards by the routes it has, until BGP has chosen its routes again ([The Routes Ze Keeps While It Restarts](#the-routes-ze-keeps-while-it-restarts)). Ze does not check them against the ones it installed, so the bit is 0. The peers drop the routes of Ze when the session is back, also the ones that VPP still forwards, until Ze sends them again |
 | As a child of Ze: on the appliance, in a container, on a host without systemd | VPP stops with Ze, and its routes are gone |
 <!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive, startSystemdVPPInstance, startExecVPPInstance -->
 <!-- source: internal/plugins/fib/vpp/register.go -- init, runFibVPPWithOpeners -->
@@ -477,7 +477,18 @@ selection. The kernel FIB first waits until the system RIB says that it has pass
 routes that BGP selected, so that none of those is removed by mistake. With a large table
 that can take a moment. Without an answer the old routes go 5 minutes after the selection
 ended, and Ze logs a warning.
-<!-- source: internal/plugins/fib/kernel/sweep_schedule.go -- sweepReplayWait, replayComplete -->
+
+The VPP FIB removes the old routes of a VPP that kept running by the same rule, for each
+network instance on its own. An instance in which BGP waits for no neighbor loses its old
+routes 30 seconds after Ze has connected to VPP, or once Ze has sent VPP all its routes if
+that takes longer, 5 minutes at most. While BGP waits, VPP forwards by the old routes, so
+one slow neighbor does not cost the traffic of a route that comes back late. Ze
+does not record the routes in VPP and does not put them back into its RIB. Until BGP has
+chosen, an OSPF, IS-IS or static route for the same prefix therefore replaces the BGP
+route in VPP.
+<!-- source: internal/plugins/fib/stalesweep/schedule.go -- ReplayWait, replayComplete -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- newSweepSchedule -->
+<!-- test: internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go TestVPPStaleRouteOutlivesTheSelectionDeferral, TestVPPStaleSweepIsBounded, TestVPPSweepsEachInstanceAlone -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- waitAndSweepStale -->
 <!-- test: internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go TestRouteRefreshedAfterTheCompletionIsNotSwept, TestUnansweredReplayIsAskedAgainAndBounded -->
 

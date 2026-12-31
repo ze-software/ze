@@ -706,8 +706,8 @@ view can answer them. When a replay pass completes, sysrib publishes
 recovering writers such as `fib-vpp` know their targeted replay has drained.
 
 The answer promises more than the end of the pass: every change that the daemon's
-Loc-RIB took before the request arrived was passed on. `fib-kernel` sweeps the
-stale routes of a planned restart on that promise. The internal reader first
+Loc-RIB took before the request arrived was passed on. `fib-kernel` and `fib-vpp`
+sweep the stale routes of a planned restart on that promise. The internal reader first
 applies the keys it captured. The forked reader first reads the selected feed
 until a page is empty, or until it read 4096 records, the most the feed can hold
 (`drainSelected`). One page alone does not empty the feed, and a page that was

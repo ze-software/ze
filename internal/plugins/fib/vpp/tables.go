@@ -269,10 +269,11 @@ func (b *govppSRv6Backend) formerMainKeys(prefix netip.Prefix) []srv6RouteKey {
 	return keys
 }
 
-// finishReplayWindow notes that the sources had labelSweepDelay to answer the
-// replay, so steering still in a former main table is no longer waiting for its
-// prefix to be announced (formerSteeringLocked). It restores the ownership
-// records when no route arrived to do it, or such steering would stay unknown.
+// finishReplayWindow notes that every network instance was swept, so the sources
+// had their time to announce their routes again. Steering still in a former main
+// table is then no longer waiting for its prefix to be announced
+// (formerSteeringLocked). It restores the ownership records when no route
+// arrived to do it, or such steering would stay unknown.
 // Safe for concurrent use: it takes f.mu.
 func (f *fibVPP) finishReplayWindow() {
 	f.mu.Lock()

@@ -55,8 +55,9 @@ var staleRouteCodeMeta = diagnostic.CodeMeta{
 		"installed survive a Ze restart. fib-vpp installs every IP route under a VPP FIB source of its own, " +
 		"`ze-fib-vpp`, so it can tell them from interface, DHCP, CLI and other API clients' routes. When it opens " +
 		"its writer it lists every route under that source in every IP table, asks the system RIB and the label " +
-		"sources to re-announce what they want, and after 30 seconds removes every listed route nobody " +
-		"re-announced; the removal takes away only fib-vpp's source, never another owner's route for the same " +
+		"sources to re-announce what they want, and removes every listed route nobody " +
+		"re-announced, 30 seconds after it opened, or later when BGP still waits for its neighbors or not all routes " +
+		"were sent to VPP yet; the removal takes away only fib-vpp's source, never another owner's route for the same " +
 		"prefix. This ERROR means VPP refused to remove one or did not answer, the IP tables could not be read, or VPP would not " +
 		"register the FIB source, in which case fib-vpp programs no route at all. Remedy: restart Ze, " +
 		"which opens a new writer and runs the sweep again; when the FIB source is refused, " +

@@ -158,7 +158,7 @@ sweep of that instance alone ([FIB Architecture](../fib/README.md#one-stale-swee
 Without BGP neither event arrives and `sweep-delay` alone times the sweep.
 <!-- source: internal/plugins/fib/kernel/register.go -- init -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- waitAndSweepStale -->
-<!-- source: internal/plugins/fib/kernel/sweep_schedule.go -- sweepSchedule -->
+<!-- source: internal/plugins/fib/stalesweep/schedule.go -- Schedule -->
 
 ---
 
@@ -474,8 +474,8 @@ rib/
 
 system-rib/
   best-change              rib -> fib-kernel, fib-p4, fib-dummy
-  replay-request           fib-kernel, fib-p4, fib-dummy -> rib
-  replay-complete          rib -> fib-vpp (targeted token barrier after replay)
+  replay-request           fib-kernel, fib-vpp, fib-p4, fib-dummy -> rib
+  replay-complete          rib -> fib-kernel, fib-vpp (targeted token barrier after replay)
 
 mpls-fib/
   entry                    ldp, rsvp-te, ospf, bgp-epe -> fib-kernel, fib-vpp, fib-dummy (refuses)
@@ -517,7 +517,8 @@ startup dependencies in the `Dependencies` field.
 | flow-export | `bgp-rib/best-change` | bgp-rib | Rebuilds the prefix-to-AS tree that enriches exported flow records |
 | BGP reactor | `bgp:filter-definition-changed` | bgp-filter-community, bgp-filter-family, bgp-filter-remove-private-as, bgp-role, bgp-gr, any third-party export filter | Each declares the message in `Sends`. During `config-apply` and `config-rollback`, it emits `phase: "apply"` or `"rollback"` so the reactor advances matching peers' export watermarks synchronously before the emit returns. On `config-committed`, it emits `phase: "commit"` (optionally scoped by `peers` or `groups`) so the reactor enqueues matching established peers onto its export-reconcile worker and never takes `r.mu`. Third-party plugins emitting an empty `phase` trigger both |
 | fib-kernel | `system-rib/best-change` | rib | Programs OS routing table |
-| fib-vpp | `system-rib/replay-complete` | rib | Signals completion of a targeted sysrib replay token so VPP adoption sweeps run after replay drains |
+| fib-kernel, fib-vpp | `system-rib/replay-complete` | rib | Answers a targeted replay request. Every route selected before the request was passed on, so the stale routes of a previous run can go. `fib-vpp` also ends its part of the VPP recovery at its first answer |
+| fib-kernel, fib-vpp | `bgp-rib/selection-deferred`, `bgp-rib/selection-complete` | bgp-rib | Hold the stale routes of one network instance until BGP has selected its routes there (RFC 4724 Section 4.1) |
 | fib-p4 | `system-rib/best-change` | rib | Programs P4 switch entries |
 | fib-dummy | `system-rib/best-change` | rib | Holds selected routes in memory and programs none |
 | fib-dummy | `mpls-fib/entry` | ldp, rsvp-te, ospf, bgp-epe | Refuses every addressed label batch so label protocols never advertise unforwarded labels |

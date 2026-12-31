@@ -130,6 +130,7 @@ func TestFIBKernelReclaimsAndSweepsLeftoverLabels(t *testing.T) {
 				setEventBus(prevBus)
 			}
 		})
+		answerReplays(t, bus)
 
 		backend := newFakeMPLSListBackend()
 		backend.listed = []uint32{102}

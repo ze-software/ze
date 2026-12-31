@@ -4,6 +4,7 @@
 // Detail: tables.go -- the VPP table of each route table
 // Detail: doctor_refused.go -- reports the routes refused for the table they name
 // Detail: route_failure.go -- the record of the routes VPP does not hold as Ze wants them
+// Related: ../stalesweep/schedule.go -- when the stale routes of each network instance are swept
 //
 // fib-vpp subscribes to (system-rib, best-change) on the EventBus and programs
 // VPP's FIB directly via GoVPP binary API. Mirrors the fib-p4/fib-kernel pattern
@@ -31,11 +32,14 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/plugins/fib/stalesweep"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
 )
@@ -424,22 +428,24 @@ type fibVPP struct {
 	// writer minted when it opened; a replay batch carrying another token is
 	// another writer's. Set before the writer is published, then read only.
 	labelReplayToken uint64
-	// sysribReplayToken is the per-writer non-zero token this writer sends on
-	// (system-rib, replay-request) and matches on (system-rib, replay-complete).
+	// sysribReplayToken is the token of the (system-rib, replay-request) this
+	// writer sends as it starts. Its answer ends the wait of recoveryPending.
 	sysribReplayToken uint64
 	// adoptedMark, when non-nil, carries the retired writer's IP/push/label
 	// ownership records so form (1) adoption sweeps without dumping VPP (D-7).
-	adoptedMark      *adoptedMarks
-	replayCompleteCh chan struct{}
-	replayCompleted  atomic.Bool
-	replayActivity   atomic.Bool
-	resolveVPPIndex  func(string) (uint32, error)
+	adoptedMark *adoptedMarks
+	// replayCompleted is true once that request was answered and every route
+	// that came before the answer was sent to VPP. replayActivity records that a
+	// part of a replay came since the retry last looked.
+	replayCompleted atomic.Bool
+	replayActivity  atomic.Bool
+	resolveVPPIndex func(string) (uint32, error)
 	// ipTableID is the fib.vpp.table-id this writer opened with, which the
 	// fib-vpp-table-id doctor check compares with the committed one.
 	ipTableID     uint32
 	pathMTUWarned bool
-	// replayOver is true once labelSweepDelay has passed since this writer asked
-	// for the replay (finishReplayWindow).
+	// replayOver is true once every network instance was swept, so no protocol
+	// has a route left to announce again (finishReplayWindow).
 	replayOver bool
 	retired    bool // prevents an old subscription racing reconnect reconciliation
 	// routes is the VPP FIB source this writer's IP routes and labeled pushes
@@ -469,21 +475,8 @@ func newFibVPP(backend vppBackend) *fibVPP {
 		srv6Refusals:      make(map[srv6RouteKey]srv6Refusal),
 		labelOwners:       make(map[uint32]uint16),
 		sysribReplayToken: sysribevents.NewReplayToken(),
-		replayCompleteCh:  make(chan struct{}, 1),
 		resolveVPPIndex:   iface.ResolveVPPIndex,
 		backend:           backend,
-	}
-}
-
-func (f *fibVPP) initAdoptedMarkDefaults() {
-	if f.sysribReplayToken == 0 {
-		f.sysribReplayToken = sysribevents.NewReplayToken()
-	}
-	if f.replayCompleteCh == nil {
-		f.replayCompleteCh = make(chan struct{}, 1)
-	}
-	if f.resolveVPPIndex == nil {
-		f.resolveVPPIndex = iface.ResolveVPPIndex
 	}
 }
 
@@ -552,30 +545,6 @@ func (f *fibVPP) snapshotAdoptedMarks() adoptedMarks {
 		return cmp.Compare(a.eos, b.eos)
 	})
 	return adoptedMarks{ipKeys: ipKeys, labels: labels}
-}
-
-// handleReplayComplete accepts (system-rib, replay-complete) matching this
-// writer's per-writer request token and wakes the run loop to drain queued
-// route batches before marking FIB replay complete (D-4).
-func (f *fibVPP) handleReplayComplete(req *replay.Request) {
-	if f == nil {
-		return
-	}
-	if req == nil {
-		return
-	}
-	if f.sysribReplayToken == 0 {
-		return
-	}
-	if req.ReplayID != f.sysribReplayToken {
-		return
-	}
-	f.replayActivity.Store(true)
-	f.initAdoptedMarkDefaults()
-	select {
-	case f.replayCompleteCh <- struct{}{}:
-	default:
-	}
 }
 
 // recoveryPending implements vpp.RecoveryCondition for fib-vpp (D-4): returns
@@ -910,7 +879,7 @@ func (f *fibVPP) enqueueEvent(batch *incomingBatch) {
 	if batch == nil {
 		return
 	}
-	if f.sysribReplayToken != 0 && replay.IsReplay(batch.ReplayID) {
+	if replay.IsReplay(batch.ReplayID) {
 		f.replayActivity.Store(true)
 	}
 	if len(batch.Changes) == 0 {
@@ -1292,37 +1261,30 @@ func (f *fibVPP) requestLabelReplay(eb ze.EventBus) {
 	}
 }
 
-// run requests replay after the plugin has subscribed and restored ownership,
-// then, labelSweepDelay later unless ctx ends first, removes the leftover IP
-// routes, labeled pushes and label routes no source re-claimed, and lets
-// fib-vpp-srv6 report the steering that stays in a former main table. The caller
-// MUST cancel ctx when retiring this worker.
+// run asks for a replay after the plugin has subscribed and restored ownership,
+// then programs what arrives and removes what a previous run left. A schedule
+// (stalesweep) says when: each network instance is swept labelSweepDelay after
+// the start, or later when BGP still selects its routes there or the system RIB
+// has not answered yet, and the label routes go after the last instance. The caller MUST cancel ctx when retiring
+// this worker.
 func (f *fibVPP) run(ctx context.Context, flushOnStop bool) {
-	f.initAdoptedMarkDefaults()
 	eb := getEventBus()
 	if eb == nil {
 		logger().Warn("fib-vpp: no event bus configured")
 		return
 	}
 
-	reqID := f.sysribReplayToken
-	if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: reqID}); err != nil {
-		logger().Warn("fib-vpp: replay-request emit failed", "code", codeRouteFailed, "error", err)
-	}
+	schedule := f.newSweepSchedule(ctx, eb)
+	defer schedule.Close()
+	schedule.Step() // asks the system RIB for the first replay
 
 	f.requestLabelReplay(eb)
 
 	logger().Info("fib-vpp: running")
-	// sysrib and the label sources answer the replay asynchronously; once the
-	// window has passed, a leftover IP route or label route nobody re-claimed
-	// is removed, as fib-kernel's sweepStale removes an IP route sysrib did
-	// not refresh.
-	sweep := time.NewTimer(labelSweepDelay)
-	defer sweep.Stop()
 	if f.batcher == nil {
-		f.runSweepOnly(ctx, sweep.C, eb)
+		runSweepOnly(ctx, schedule)
 	} else {
-		f.runBatchLoop(ctx, sweep.C, eb)
+		f.runBatchLoop(ctx, schedule)
 	}
 
 	if flushOnStop {
@@ -1331,52 +1293,93 @@ func (f *fibVPP) run(ctx context.Context, flushOnStop bool) {
 	logger().Info("fib-vpp: stopped")
 }
 
-func (f *fibVPP) runSweepOnly(ctx context.Context, sweepC <-chan time.Time, eb ze.EventBus) {
-	retry := time.NewTimer(labelSweepDelay)
-	defer retry.Stop()
-	retryC := retry.C
+// newSweepSchedule plans the sweeps of this writer, and the replay requests it
+// sends to the system RIB. The first request is the writer's own: VPP's recovery
+// waits for its answer (recoveryPending), however late. An instance of which BGP
+// says nothing is not swept before that answer either. This writer can start long
+// after BGP selected its routes, for example after a restart of the plugin or when
+// VPP connects late, and then only the answer says that they have reached it.
+//
+// RFC 4724 Section 4.1: "When the Restarting Speaker restarts, it MUST retain,
+// if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST
+// mark them as stale."
+func (f *fibVPP) newSweepSchedule(ctx context.Context, eb ze.EventBus) *stalesweep.Schedule {
+	var schedule *stalesweep.Schedule
+	schedule = stalesweep.New(&stalesweep.Config{
+		Clock:      clock.RealClock{},
+		Bus:        eb,
+		Instances:  networkinstance.GetRegistry(),
+		SweepDelay: labelSweepDelay,
+		Opening: stalesweep.Opening{
+			Token:    f.sysribReplayToken,
+			Answered: func() { f.replayCompleted.Store(true) },
+		},
+		Ask:      func(token uint64) { f.askReplay(eb, token) },
+		Arriving: func() bool { return f.replayActivity.Swap(false) },
+		Settle:   func() bool { return f.settleRoutes(ctx) },
+		Sweep: func(due stalesweep.Due) {
+			if due.Unanswered {
+				logger().Warn("fib-vpp: the system RIB did not answer a replay request, so the stale routes are removed without its answer",
+					"network-instance", due.Instance, "waited", stalesweep.ReplayWait,
+					"why", "a selected route that the system RIB did not pass on yet stops forwarding until it is installed",
+					"fix", "ze doctor", "code", codeRouteFailed)
+			}
+			f.sweepInstanceRoutes(func(routeTable uint32) bool {
+				return schedule.InstanceOf(routeTable) == due.Instance
+			})
+		},
+		// A label route names no instance and can carry traffic into one that
+		// still waits, so the labels go after the last instance.
+		SweepShared: func() {
+			f.sweepStaleLabels()
+			f.finishReplayWindow()
+		},
+	})
+	return schedule
+}
+
+// askReplay asks the system RIB to pass every selected route on, and then to
+// answer token. The schedule sends a request that failed again. A replay that
+// arrived before this request is not its answer, so it does not hold a retry back.
+func (f *fibVPP) askReplay(eb ze.EventBus, token uint64) {
+	f.replayActivity.Store(false)
+	if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: token}); err != nil {
+		logger().Warn("fib-vpp: the system RIB was not asked for its routes, so VPP can miss a route and keep a stale one until the next try",
+			"next-try", stalesweep.ReplayRetry, "error", err, "fix", "ze doctor", "code", codeRouteFailed)
+	}
+}
+
+// settleRoutes sends VPP every route still queued, so that none of them is swept
+// as a leftover. It answers false when the writer ends first.
+func (f *fibVPP) settleRoutes(ctx context.Context) bool {
+	if f.batcher == nil {
+		return ctx.Err() == nil
+	}
+	return f.drainAllQueued(ctx)
+}
+
+// runSweepOnly drives the schedule of a writer without a batcher, whose routes
+// go to VPP as they arrive.
+func runSweepOnly(ctx context.Context, schedule *stalesweep.Schedule) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-f.replayCompleteCh:
-			retry.Stop()
-			retryC = nil
-			f.replayCompleted.Store(true)
-		case <-sweepC:
-			sweepC = nil
-			f.sweepStaleRoutes()
-			f.sweepStaleLabels()
-			f.finishReplayWindow()
-		case <-retryC:
-			if f.replayCompleted.Load() {
-				retryC = nil
-				continue
-			}
-			if !f.replayActivity.Swap(false) && eb != nil && f.sysribReplayToken != 0 {
-				if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: f.sysribReplayToken}); err != nil {
-					logger().Warn("fib-vpp: retry replay-request emit failed", "code", codeRouteFailed, "error", err)
-				}
-			}
-			retry.Reset(labelSweepDelay)
+		case <-schedule.Wake():
+			schedule.Step()
 		}
 	}
 }
 
-// runBatchLoop drives the coalescing IP route batcher, the replay-complete
-// drain barrier, and the stale-route sweep barrier from fibVPP.run's single
-// goroutine. It drains all queued entries before sweepStaleRoutes runs and
-// upon replay-complete, and discards pending entries immediately on
-// cancellation or retirement.
-func (f *fibVPP) runBatchLoop(ctx context.Context, sweepC <-chan time.Time, eb ze.EventBus) {
+// runBatchLoop drives the coalescing IP route batcher and the sweep schedule
+// from fibVPP.run's single goroutine, so no sweep runs beside a chunk. The
+// schedule drains the queue before it acts (settleRoutes). Pending entries are
+// discarded immediately on cancellation or retirement.
+func (f *fibVPP) runBatchLoop(ctx context.Context, schedule *stalesweep.Schedule) {
 	batchTimer := time.NewTimer(time.Hour)
 	batchTimer.Stop()
 	defer batchTimer.Stop()
 	defer f.batcher.discard()
-
-	retryTimer := time.NewTimer(labelSweepDelay)
-	defer retryTimer.Stop()
-	retryC := retryTimer.C
 
 	var timerC <-chan time.Time
 	var armedDeadline time.Time
@@ -1450,37 +1453,8 @@ func (f *fibVPP) runBatchLoop(ctx context.Context, sweepC <-chan time.Time, eb z
 			if !flushReady(true) {
 				return
 			}
-		case <-f.replayCompleteCh:
-			disarm()
-			retryTimer.Stop()
-			retryC = nil
-			if !f.drainAllQueued(ctx) {
-				return
-			}
-			f.replayCompleted.Store(true)
-			if !flushReady(false) {
-				return
-			}
-		case <-retryC:
-			if f.replayCompleted.Load() {
-				retryC = nil
-				continue
-			}
-			if !f.replayActivity.Swap(false) && eb != nil && f.sysribReplayToken != 0 {
-				if _, err := sysribevents.ReplayRequest.Emit(eb, &replay.Request{ReplayID: f.sysribReplayToken}); err != nil {
-					logger().Warn("fib-vpp: retry replay-request emit failed", "code", codeRouteFailed, "error", err)
-				}
-			}
-			retryTimer.Reset(labelSweepDelay)
-		case <-sweepC:
-			sweepC = nil
-			disarm()
-			if !f.drainAllQueued(ctx) {
-				return
-			}
-			f.sweepStaleRoutes()
-			f.sweepStaleLabels()
-			f.finishReplayWindow()
+		case <-schedule.Wake():
+			schedule.Step()
 			if !flushReady(false) {
 				return
 			}

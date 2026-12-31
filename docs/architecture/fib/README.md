@@ -19,34 +19,40 @@ In `fib-kernel`, single-path routes, discard routes, and kernel LFA/TI-LFA backu
 
 ## One stale sweep for each network instance
 
-After a restart `fib-kernel` keeps the routes a previous run left and removes the ones no protocol announces again. It does this separately for each network instance (`sweepSchedule`), because BGP finishes its route selection in one instance before another (RFC 4724 Section 4.1):
+After a restart `fib-kernel` and `fib-vpp` keep the routes a previous run left and remove the ones no protocol announces again. They do this separately for each network instance, because BGP finishes its route selection in one instance before another (RFC 4724 Section 4.1). One schedule times both (`stalesweep.Schedule`). It keeps the deadlines, hears the events and says when to ask for a replay. The writer removes the routes. `sweep-delay` is a setting of `fib kernel`, and 30 seconds in `fib-vpp` (`labelSweepDelay`):
 
-| What fib-kernel knows of the instance | When its stale routes are removed |
+| What the writer knows of the instance | When its stale routes are removed |
 |---------------------------------------|-----------------------------------|
-| Nothing from BGP | `sweep-delay` after fib-kernel started |
-| BGP noted a deferral before fib-kernel listened | `sweep-delay` and the noted time after the start, or as the events below say |
+| Nothing from BGP | At the later of `sweep-delay` after the writer started and the answer to its opening request (below), or 5 minutes after the start when no answer comes |
+| BGP noted a deferral before the writer listened | `sweep-delay` and the noted time after the start, or as the events below say |
 | `(bgp-rib, selection-deferred)` arrived | The bound in the event and `sweep-delay` after it arrived. The bound can be longer than the instance's own wait, when it imports routes from an instance that waits longer |
-| `(bgp-rib, selection-complete)` after a `selection-deferred` | When the system RIB answered a replay request that `fib-kernel` sent after it, or 5 minutes after it when no answer comes |
-| `selection-complete` with no `selection-deferred` before it: BGP waited for nothing there, or `fib-kernel` started during the wait (a restart, a respawn) and missed the event | At the later of `sweep-delay` after the start and that answer, or its 5 minutes |
+| `(bgp-rib, selection-complete)` after a `selection-deferred` | When the system RIB answered a replay request that the writer sent after it, or 5 minutes after it when no answer comes |
+| `selection-complete` with no `selection-deferred` before it: BGP waited for nothing there, or the writer started during the wait (a restart, a respawn, a VPP that connected late) and missed the event | At the later of `sweep-delay` after the start and that answer, or its 5 minutes |
 
-The routes BGP selected reach `fib-kernel` through the system RIB, so they can come after `selection-complete`. `fib-kernel` therefore asks for a replay with a token of its own (`sysribevents.NewReplayToken`) and sweeps at the `(system-rib, replay-complete)` that carries it. The system RIB first passes on every change it took before the request ([unified-locrib.md](../rib/unified-locrib.md#authoritative-selected-views)). `fib-kernel` programs each batch before the system RIB can send the next one, in either placement of the system RIB, so the answer never overtakes a route.
+The routes BGP selected reach the writer through the system RIB, so they can come after `selection-complete`. The writer therefore asks for a replay with a token of its own (`sysribevents.NewReplayToken`) and sweeps at the `(system-rib, replay-complete)` that carries it. The system RIB first passes on every change it took before the request ([unified-locrib.md](../rib/unified-locrib.md#authoritative-selected-views)), in either placement of the system RIB. `fib-kernel` programs each batch before the system RIB can send the next one, so the answer never overtakes a route. `fib-vpp` queues routes, so it sends VPP everything in its queue before it acts on an answer or sweeps (`settleRoutes`).
 
 One request runs at a time and serves every instance that completed before it was sent. An instance that completes later waits for the next one. A request without an answer is sent again every 30 seconds, because a full queue refuses it and a system RIB that restarts forgets it.
 
 BGP's start hook takes the stale routes out of the Loc-RIB at the same `selection-complete`. It subscribed first, and the bus of the daemon calls its subscribers in that order. So the replay also holds the route of another protocol that takes the place of a BGP route.
 
-The configured instances are read once, when the sweep starts, so `fib-kernel` starts after the `network-instance` plugin. The routes of a table that no configured instance has go with those of the default instance. Each instance has its own `fib-orphan` warning, so a clean sweep of one does not clear what another reported.
+The configured instances are read once, when the schedule starts, so both writers start after the `network-instance` plugin. The routes of a table that no configured instance has go with those of the default instance. In `fib-kernel` each instance has its own `fib-orphan` warning, so a clean sweep of one does not clear what another reported.
 
-The AF_MPLS in-labels and the nexthop objects belong to no single instance. `sweepShared` removes them once, after the last instance: a leftover label can still carry traffic into an instance that waits, and deleting a nexthop object removes every route that uses it.
+What belongs to no single instance goes once, after the last instance (`SweepShared`): the label routes of both writers, and the nexthop objects of the kernel. A leftover label can still carry traffic into an instance that waits, and deleting a nexthop object removes every route that uses it.
 
-<!-- source: internal/plugins/fib/kernel/sweep_schedule.go -- sweepSchedule, newSweepSchedule, readNotes, selectionDeferred, selectionComplete, dueLocked, takeDue -->
+Each writer gives the schedule one more request, the one it sends as it starts (`Opening`). An instance of which BGP says nothing is not swept before its answer, or before 5 minutes without one. A writer can start long after BGP selected its routes: after a restart of the plugin, and in `fib-vpp` also on `vpp/adopted` or when VPP connects late. Then no event and no note of BGP tells it to wait, and only the answer says that the selected routes have reached it. The request is sent again until it is answered, also after the last sweep, because VPP's recovery waits for the answer too ([fib-vpp-route-ownership.md](fib-vpp-route-ownership.md#the-sweep)). A request of `fib-vpp` is not sent again while a part of a replay arrives.
+
+<!-- source: internal/plugins/fib/stalesweep/schedule.go -- Schedule, New, Step, InstanceOf, readNotes, selectionDeferred, selectionComplete, dueLocked, takeDue -->
+<!-- source: internal/plugins/fib/stalesweep/schedule.go -- replayDue, replayComplete, ReplayRetry, ReplayWait, Opening -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- waitAndSweepStale, sweepInstance, sweepShared, orphanSubject -->
 <!-- source: internal/plugins/fib/kernel/register.go -- init -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- newSweepSchedule, settleRoutes -->
+<!-- source: internal/plugins/fib/vpp/register.go -- init -->
+<!-- test: internal/plugins/fib/stalesweep/schedule_test.go -- TestStepSettlesBeforeItSweeps, TestFailedSettleSweepsNothing, TestOpeningRequestOutlivesTheSweeps, TestInstanceOfATable -->
 <!-- test: internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go -- TestSweepLeavesTheInstanceStillDeferred, TestSweepWaitsForANamedInstanceAlone, TestShortBoundFedInstanceOutlastsItsFeeder, TestInstanceThatWaitedForNothingIsSweptAtSweepDelay, TestSweepKeepsTheOrphanWarningOfEachInstance, TestLabelsAreSweptWithTheLastInstance -->
-<!-- source: internal/plugins/fib/kernel/sweep_schedule.go -- replayDue, replayComplete, sweepReplayRetry, sweepReplayWait -->
 <!-- source: internal/component/sysrib/route_view_output.go -- publish -->
 <!-- source: internal/component/plugin/server/engine_event.go -- dispatch -->
-<!-- test: internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go -- TestRouteRefreshedAfterTheCompletionIsNotSwept, TestReplayAnswersOnlyTheInstancesCompletedBeforeIt, TestUnansweredReplayIsAskedAgainAndBounded, TestDeferralAfterTheCompletionKeepsTheRoutes, TestSweepAfterALateStartWaitsForTheReplay -->
+<!-- test: internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go -- TestRouteRefreshedAfterTheCompletionIsNotSwept, TestReplayAnswersOnlyTheInstancesCompletedBeforeIt, TestUnansweredReplayIsAskedAgainAndBounded, TestDeferralAfterTheCompletionKeepsTheRoutes, TestSweepAfterALateStartWaitsForTheReplay, TestSweepWaitsForTheFirstReplay -->
+<!-- test: internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go -- TestVPPStaleRouteOutlivesTheSelectionDeferral, TestVPPStaleSweepIsBounded, TestVPPSweepsEachInstanceAlone, TestVPPAdoptedSweepWaitsForItsReplay, TestVPPFirstReplayIsAskedUntilAnswered, TestFibVPPStartsAfterTheNetworkInstances -->
 <!-- test: internal/component/plugin/server/engine_event_order_test.go -- TestEngineHandlersRunInSubscriptionOrder -->
 <!-- test: internal/plugins/fib/kernel/register_test.go -- TestFIBKernelStartsAfterTheNetworkInstances -->
 

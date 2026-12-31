@@ -121,6 +121,7 @@ func TestVPPSRv6FormerTableWarningWaitsForTheReplay(t *testing.T) {
 		f := openSRv6Writer(ch, store, 7)
 		ctx, cancel := context.WithCancel(t.Context())
 		go f.run(ctx, false)
+		answerFirstReplay(t, f)
 		time.Sleep(labelSweepDelay - time.Second)
 		synctest.Wait()
 		assert.Empty(t, srv6DoctorFindings(f))

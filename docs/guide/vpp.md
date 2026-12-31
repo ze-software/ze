@@ -386,12 +386,14 @@ Then look at two settings:
   binds on them only when Ze runs there.
 
 **After the upgrade,** VPP must start again once. It keeps the place of Ze's routes
-behind those of Linux until then, and the Linux devices stay where they are. Ze stops
-and starts VPP with itself (through `ze-vpp@<release>.service` on systemd hosts, or
-directly as a child process elsewhere); if an earlier VPP process remained running,
+behind those of Linux until then, and the Linux devices stay where they are. Where Ze
+starts VPP as its own child process, VPP stops and starts with Ze. On a systemd host
+`ze-vpp@<release>.service` keeps VPP running while Ze restarts, and Ze replaces it only
+when the new release ships another VPP. If an earlier VPP process remained running,
 restart it so it forwards with Ze's route priority. While the restart is owed,
 `ze show doctor` reports `doctor-fib-vpp-source-priority`.
 <!-- source: internal/component/vpp/config.go -- LCPNetnsDefault -->
+<!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive, stopOtherReleaseUnit -->
 <!-- source: internal/component/vpp/vpp.go -- waitVPPConnection -->
 <!-- source: internal/plugins/fib/vpp/doctor_source_order.go -- sourcePriorityDoctorFindings -->
 
@@ -456,6 +458,26 @@ NIC unbind, original driver and override restoration) are part of ze's job, not
 the operator's. This matters on a gokrazy appliance where there is no
 systemd and ze is PID 1 for the data plane.
 <!-- source: internal/plugins/init/main.go -- gokrazy PID-1 appliance lifecycle -->
+
+### When Ze restarts and VPP does not
+
+A VPP in its systemd unit forwards by the routes it has while Ze restarts. Ze then
+announces its routes again and removes the old ones that nobody announced, for each
+network instance on its own:
+
+| In the network instance | The old routes go |
+|-------------------------|-------------------|
+| BGP does not run, or waits for no neighbor | 30 seconds after Ze has connected to VPP, or once Ze has sent VPP all its routes if that takes longer |
+| BGP waits for its neighbors before it chooses its routes, up to 120 seconds by default (`bgp update-delay max-delay`) | When BGP has chosen and Ze has sent VPP the routes it chose |
+
+The old MPLS label entries go after the routes of the last network instance. When BGP
+never says that it has chosen, the old routes go 30 seconds after the longest wait that
+BGP announced. When Ze does not finish sending its routes, the old ones go 5 minutes
+after BGP has chosen, or 5 minutes after Ze has connected to VPP where BGP waits for no
+neighbor. Ze then logs a warning.
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- newSweepSchedule -->
+<!-- source: internal/plugins/fib/stalesweep/schedule.go -- Schedule, ReplayWait -->
+<!-- test: internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go TestVPPStaleRouteOutlivesTheSelectionDeferral, TestVPPStaleSweepIsBounded, TestVPPSweepsEachInstanceAlone, TestVPPFirstReplayIsAskedUntilAnswered -->
 
 ### After VPP restarts
 
@@ -944,12 +966,14 @@ A restart removes the IP routes Ze left in the old table. It does not remove the
 SRv6 steering entries Ze left there at once: Ze removes the one of a prefix when
 the main route for that prefix is next announced or withdrawn. The replay after
 the restart announces every current route, so only the entry of a prefix that no
-message names stays, and VPP still forwards that prefix in the old table. From 30
-seconds after Ze connects to VPP, `ze show doctor` reports each one as a warning
+message names stays, and VPP still forwards that prefix in the old table. Once Ze
+has removed the old IP routes
+([When Ze restarts and VPP does not](#when-ze-restarts-and-vpp-does-not)),
+`ze show doctor` reports each one as a warning
 under `doctor-fib-vpp-srv6-former-table`. If the prefix has no main route any
 more, remove the entry with the command the warning gives, for example
 `vppctl sr steer del l3 10.4.0.0/16 fib-table 0`, then restart Ze.
-<!-- source: internal/plugins/fib/vpp/routesource.go -- markStale, sweep -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- markStale, sweepInstanceRoutes -->
 <!-- source: internal/plugins/fib/vpp/tables.go -- removeFormerMain, finishReplayWindow -->
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6FormerTableFindings -->
 

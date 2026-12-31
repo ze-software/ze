@@ -605,6 +605,14 @@ func TestFibVPPRecoveryWaitsForReplayCompleteAndDrain(t *testing.T) {
 	if pending, _ := f.recoveryPending(); !pending {
 		t.Fatal("recoveryPending = false before replay-complete, want true")
 	}
+	asked := make(chan struct{}, 1)
+	t.Cleanup(sysribevents.ReplayRequest.Subscribe(bus, func(*replay.Request) { asked <- struct{}{} }))
+	answer := func(token uint64) {
+		t.Helper()
+		if _, err := sysribevents.ReplayComplete.Emit(bus, &replay.Request{ReplayID: token}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -618,7 +626,8 @@ func TestFibVPPRecoveryWaitsForReplayCompleteAndDrain(t *testing.T) {
 	})
 
 	// Foreign token must NOT complete recovery.
-	f.handleReplayComplete(&replay.Request{ReplayID: f.sysribReplayToken + 99})
+	<-asked
+	answer(f.sysribReplayToken + 99)
 	time.Sleep(25 * time.Millisecond)
 	if pending, _ := f.recoveryPending(); !pending {
 		t.Fatal("foreign replay-complete settled recovery prematurely")
@@ -627,7 +636,7 @@ func TestFibVPPRecoveryWaitsForReplayCompleteAndDrain(t *testing.T) {
 	// Queue a route in batcher then deliver matching replay-complete:
 	// drainAllQueued inside runBatchLoop installs it before replayCompleted=true.
 	f.enqueueEvent(makeBatch(mainRoute(routeaction.Add, "192.0.2.0/24")))
-	f.handleReplayComplete(&replay.Request{ReplayID: f.sysribReplayToken})
+	answer(f.sysribReplayToken)
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {

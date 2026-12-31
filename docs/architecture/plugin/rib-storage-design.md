@@ -170,9 +170,9 @@ When every bound is zero, nothing is announced.
 
 So `selection-complete` can come more than once for one instance, once for each time
 it becomes complete. The start hook of BGP acts on the first and forgets the instance
-(`wait.instanceComplete`). `fib-kernel` ignores another one while it waits for the answer
+(`wait.instanceComplete`). A FIB writer (`fib-kernel`, `fib-vpp`) ignores another one while it waits for the answer
 to its replay request, and once it has swept the instance. Between the two it asks for
-one more replay (`sweepSchedule.selectionComplete`).
+one more replay (`stalesweep.Schedule.selectionComplete`).
 <!-- source: internal/component/bgp/plugins/rib/selection_completion.go -- defersNothing, returned, settle -->
 <!-- test: internal/component/bgp/plugins/rib/selection_reload_test.go TestInstanceBackWithoutItsHoldIsComplete -->
 

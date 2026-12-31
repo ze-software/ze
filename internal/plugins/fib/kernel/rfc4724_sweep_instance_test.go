@@ -1,5 +1,5 @@
 // Design: docs/architecture/fib/README.md -- one stale sweep for each network instance
-// Related: sweep_schedule.go -- sweepSchedule
+// Related: ../stalesweep/schedule.go -- Schedule
 // Related: fibkernel.go -- waitAndSweepStale, sweepInstance, sweepShared
 // RFC 4724 Section 4.1 -- see standards/rfc/short/rfc4724.md
 
@@ -46,6 +46,9 @@ type sweepRun struct {
 	backend *deleteLogBackend
 	fib     *fibKernel
 	done    chan struct{}
+	// opening is the system RIB that begin answers the first replay request for,
+	// nil when it answers by itself or when the test does.
+	opening *slowSystemRIB
 }
 
 // prepareSweep publishes the instance blue and answers a run that has not
@@ -104,6 +107,9 @@ func (r *sweepRun) begin(sweepDelay time.Duration) {
 		r.fib.waitAndSweepStale(ctx, stale, sweepDelay, ready)
 	}()
 	<-ready
+	if r.opening != nil {
+		r.opening.answer(r.opening.awaitRequest())
+	}
 }
 
 func (r *sweepRun) deferSelection(instance string, bound time.Duration) {
@@ -359,6 +365,30 @@ func TestInstanceThatWaitedForNothingIsSweptAtSweepDelay(t *testing.T) {
 		run.awaitDeadline(bound + sweepDelay)
 		run.requireSwept("deferred and completed", mainTableID)
 	})
+}
+
+// Goal: a named instance with no `bgp` block keeps the routes of its other protocols
+// for the whole of sweep-delay, although BGP completes it at once.
+// Method: complete blue with no selection-deferred and no note, and hold the default
+// instance.
+//
+// VALIDATES: AC-24 (c).
+// PREVENTS: the OSPF routes of a VRF without BGP going at the start, before OSPF had
+// sweep-delay to announce them again.
+func TestNamedInstanceWithoutBGPIsSweptAtSweepDelay(t *testing.T) {
+	const sweepDelay, bound = 30 * time.Second, 120 * time.Second
+	run := prepareSweep(t, mainTableID, sweepTestTable)
+	run.begin(sweepDelay)
+	run.deferSelection("", bound)
+	run.completeSelection(sweepTestInstance)
+	run.awaitDeadline(sweepDelay)
+	run.clock.Add(sweepDelay - time.Second)
+	run.awaitDeadline(sweepDelay)
+	run.requireSwept("one second before sweep-delay")
+	run.clock.Add(time.Second)
+	run.awaitSwept(sweepTestTable)
+	run.awaitDeadline(bound + sweepDelay)
+	run.requireSwept("sweep-delay passed", sweepTestTable)
 }
 
 // Goal: the warning about the orphans of one instance outlives the sweep of the

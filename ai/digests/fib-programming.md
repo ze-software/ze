@@ -174,7 +174,7 @@ Route wins in a protocol, then gets programmed in the kernel:
     report unattributed leftovers under `doctor-fib-sweep-incomplete`), starts
     `f.run` (`internal/plugins/fib/kernel/register.go`), then after `sweep-delay`
     (default 30s, `internal/plugins/fib/kernel/backend.go`) or BGP
-    `SelectionComplete`, timed for each network instance (`sweep_schedule.go`),
+    `SelectionComplete`, timed for each network instance (`fib/stalesweep`),
     calls `sweepInstance` (`fibkernel.go`) to delete the instance's unrefreshed
     IP routes, and after the last instance `sweepShared` to delete unreclaimed
     attributed `AF_MPLS` in-labels (`sweepStaleMPLSLocked`) and nexthop objects,
@@ -266,7 +266,7 @@ Route wins in a protocol, then gets programmed in the kernel:
 | `core/mplsfib/events.go` | `EntryBatch`/`Entry`: label-distribution-source (RSVP-TE/LDP) → data-plane writer (fib-kernel, fib-vpp) channel, bypasses sysrib; `ReplayRequest`, `ApplyReplay` |
 | `core/mplsfib/label.go` | `ValidateEntry`/`ValidateOutLabels`: the one label validation every writer applies |
 | `fib/kernel/fibkernel.go` | `fibKernel`: `processEvent` (best-change dispatch), pending/lag tracking, `startupSweep`/`sweepInstance`/`sweepShared`/`flushRoutes` |
-| `fib/kernel/sweep_schedule.go` | `sweepSchedule`: one stale-sweep deadline for each network instance |
+| `fib/stalesweep/schedule.go` | `Schedule`: one stale-sweep deadline for each network instance, and when to ask for a replay, for fib-kernel and fib-vpp |
 | `fib/kernel/forwarding_held.go` | `heldForwardingState`: which routes the kernel still holds, for `registry.ForwardingStateHeld` |
 | `fib/kernel/backend_linux.go` | Linux kernel backend: `addRoute`/`delRoute`/`replaceRoute`/`listZeRoutes`, `RTPROT_ZE` |
 | `fib/kernel/richroute.go` | `RichRoute`/`richRouteBackend`: labels/ECMP/SRv6/table-ID programming interface; `Backup` is carried for replay identity and not programmed |

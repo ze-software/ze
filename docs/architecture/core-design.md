@@ -4625,7 +4625,7 @@ refuses the rest, a change that names no table included.
 <!-- source: internal/plugins/fib/p4/fibp4.go -- processEvent -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processEvent, isSinglePathMPLS, processMPLSChange, hasRichFields -->
 <!-- source: internal/plugins/fib/vpp/backend.go -- vppRichRoute, addRichRoute, applyPathLabels, routeTypeToVPP, toFibPath -->
-<!-- source: internal/plugins/fib/vpp/routesource.go -- openRouteSource, sendRoute, markStale, sweepStaleRoutes -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- openRouteSource, sendRoute, markStale, sweepInstanceRoutes -->
 <!-- source: internal/plugins/fib/vpp/mpls.go -- govppMPLSBackend, mplsBackend interface, createMPLSTable -->
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6CheckDecl, srv6DoctorFindings -->
 <!-- source: internal/plugins/fib/vpp/register.go -- fib-vpp plugin registration -->

@@ -86,7 +86,15 @@ route installed, no table is asked.
 
 VPP keeps its FIB when Ze stops, and `fib-vpp` does not flush on stop, so the
 routes a previous writer installed keep forwarding after a restart. The writer
-removes them with `fib-kernel`'s stale-mark-then-sweep:
+removes them with `fib-kernel`'s stale-mark-then-sweep. This is about a VPP in its
+systemd unit: a stop of Ze closes the connection and leaves the process alone. A VPP
+that Ze spawned as its child is killed with Ze, and its FIB goes with it. `fib-vpp`
+does not compare what VPP kept with what Ze installed, so it has no
+`PreservesForwardingState`, and BGP claims no preserved forwarding for a router that
+runs it.
+<!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive, startSystemdVPPInstance -->
+
+The steps of the sweep:
 
 1. On initial connect or full VPP restart (`vpp/connected` or `vpp/reconnected`),
    before installing anything or requesting replay, the writer declares a long
@@ -96,15 +104,28 @@ removes them with `fib-kernel`'s stale-mark-then-sweep:
    instead `snapshotAdoptedMarks` seeds its stale marks from the retired
    writer's installed IP routes, MPLS table-0 labels, labeled pushes, and
    unfinished `mayHold` failures (`markStaleKeys`).
-2. Each writer generates a non-zero targeted `sysribReplayToken` when asking
-   sysrib (and label sources) for replay. A route this run adds or removes is
-   claimed and spared. On adoption, the sweep waits until sysrib delivers the
-   matching `system-rib/replay-complete` token (and queued batches drain) rather
-   than sweeping blindly on a timer alone, and `fib-vpp` holds VPP's
-   `fib-vpp` recovery condition until that targeted replay and drain complete.
-3. For ordinary restarts, after 30 seconds (`labelSweepDelay`, fib-kernel's
-   `sweepDelay`), or after `system-rib/replay-complete` on adoption, the writer
-   removes each still-unclaimed route.
+2. The writer asks the system RIB, and the label sources, for a replay. The
+   request to the system RIB carries a token of the writer (`sysribReplayToken`),
+   and is sent again every 30 seconds until its answer comes. A route this run
+   adds or removes is claimed and spared. `fib-vpp` holds VPP's `fib-vpp`
+   recovery condition until that answer has come and the queued batches are in
+   VPP.
+3. The writer removes each still-unclaimed route of a network instance when the
+   schedule it shares with `fib-kernel` says so
+   ([One stale sweep for each network instance](README.md#one-stale-sweep-for-each-network-instance)).
+   When BGP defers nothing there, that is when the answer of step 2 has come, and
+   no earlier than 30 seconds (`labelSweepDelay`) after the writer started. While
+   BGP defers its route selection the routes stay, and they go when the system RIB
+   answers a replay request that the writer sent after `selection-complete`. BGP's
+   bound and 5 minutes for an answer limit the wait.
+4. After the last instance the writer removes the unclaimed label routes, and
+   `fib-vpp-srv6` starts to report the steering left in a former main table
+   (`finishReplayWindow`).
+
+The writer sends VPP every queued route before each sweep, so a route that waits
+in the batcher is claimed first. The sweep of one instance leaves the marks of the
+others. A route in a VPP table that no configured instance has, such as a former
+`fib vpp table-id`, goes with the default instance.
 
 When a table cannot be read on an initial/restart mark dump, nothing is marked:
 a partial list would let the sweep remove part of what a previous run left and
@@ -112,8 +133,10 @@ report the rest as gone.
 
 The sweep ends when the connection to VPP is gone. The leftovers it did not reach
 are reported with the ones it could not remove.
-<!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, claim, sweep, markStale, markStaleKeys -->
-<!-- source: internal/plugins/fib/vpp/fibvpp.go -- snapshotAdoptedMarks, handleReplayComplete, recoveryPending -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, claim, sweepInstanceRoutes, sweepTables, markStale, markStaleKeys -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- snapshotAdoptedMarks, newSweepSchedule, settleRoutes, recoveryPending -->
+<!-- source: internal/plugins/fib/stalesweep/schedule.go -- Schedule -->
+<!-- test: internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go TestVPPStaleRouteOutlivesTheSelectionDeferral, TestVPPStaleSweepIsBounded, TestVPPSweepsEachInstanceAlone, TestVPPAdoptedSweepWaitsForItsReplay, TestVPPFirstReplayIsAskedUntilAnswered -->
 <!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPWithOpeners, checkFibVPPRecovery, openFibVPPWriterAdopted -->
 <!-- source: internal/plugins/fib/vpp/route_failure.go -- claimLeftoverLocked -->
 <!-- test: internal/plugins/fib/vpp/routesource_test.go TestSweepKeepsWantedRouteThatFailed, TestMarkDumpIsADeclaredLongRead -->
@@ -137,7 +160,7 @@ It lists at most 32 routes, one finding each, and counts the rest in one more
 finding. While no writer is open for any other reason it answers no finding:
 VPP being unreachable is the vpp component's own report.
 
-<!-- source: internal/plugins/fib/vpp/routesource.go -- fibSourceName, fibSourcePriority, openRouteSource, sendRoute, markStale, sweep, sweepStaleRoutes -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- fibSourceName, fibSourcePriority, openRouteSource, sendRoute, markStale, sweepTables, sweepInstanceRoutes -->
 <!-- source: internal/plugins/fib/vpp/register.go -- openFibVPPWriter, answerDoctorCheck -->
 <!-- source: internal/plugins/fib/vpp/doctor_route.go -- staleRoutesCheckDecl, staleRouteDoctorFindings -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- run -->
@@ -236,13 +259,13 @@ The commit does not reopen the writer by itself. The sweep lists the routes unde
 `ze-fib-vpp` only, and an SRv6 steering entry is not under that source. The next
 main-table change of a prefix removes its steering from the old table
 (`docs/architecture/fib/fib-depth-4-srv6.md`, "Ownership and restart"), but the
-steering of a prefix no message names stays. Once the sweep delay has passed,
+steering of a prefix no message names stays. After the last sweep,
 `ze show doctor` reports that steering under `doctor-fib-vpp-srv6-former-table`.
 
 The runtime check `fib-vpp-table-id` reports the difference instead, as a warning
 under `doctor-fib-vpp-table-id-pending`, with a restart of Ze as the fix. It is
 silent while there is no writer, because the next one opens with the committed
-table. Before sweeping stale routes on a non-zero writer table, `sweepForTable`
+table. Before sweeping stale routes on a non-zero writer table, `sweepTables`
 queries `ip_table_dump` via `hasIPTable`: if that table is absent (or `ip_table_dump`
 cannot be read), the sweep skips deleting and preserves tracked routes in `stale`,
 and `fib-vpp-table-id` surfaces `doctor-fib-vpp-table-missing` until VPP reports
@@ -269,10 +292,10 @@ transition flushes partial batches after `batch-interval-ms` without resetting
 on trickle arrivals; chunks of at most `batch-size` entries release `f.mu`
 between chunks so `show fib vpp`, runtime doctor checks, and synchronous
 `(mpls-fib, entry)` handling never starve. Setting `batch-size 1` dispatches
-immediately when nothing is queued or in flight. When `labelSweepDelay` expires,
-`fibVPP.run` drains all queued coalesced entries before calling
-`sweepStaleRoutes()` so replayed routes are claimed before stale removal runs;
-on writer retirement or context cancellation, pending entries are discarded
+immediately when nothing is queued or in flight. Before each sweep, and before
+the answer of the first replay counts, `fibVPP.run` drains all queued coalesced
+entries (`settleRoutes`), so replayed routes are claimed before stale removal
+runs; on writer retirement or context cancellation, pending entries are discarded
 immediately.
 <!-- source: internal/plugins/fib/vpp/batcher.go -- atomicBatchConfig, routeBatcher, coalesceChange -->
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- enqueueEvent, runBatchLoop, drainAllQueued -->
@@ -361,13 +384,13 @@ emits `(system-rib, replay-request)` so active routes reinstall into the restore
 
 If Zone 2 `DeleteInstanceTable` still races ahead of a withdrawal or stale-route
 sweep, VPP returns `api.NO_SUCH_FIB`. `delVPPRoute`, `processMPLSChange`,
-`removeSRv6Fallback`, `delSRv6Steer`, and `routeSource.sweepForTable` treat
+`removeSRv6Fallback`, `delSRv6Steer`, and `routeSource.sweepTables` treat
 `NO_SUCH_FIB` on withdrawals as idempotent cleanup and purge remaining tracking for
 non-main tables via `purgeTableLocked`, while `VerbInstall` and `VerbReplace`
 still fail and record `routeFailures` when VPP refuses a missing table.
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- isNoSuchFIB, delVPPRoute, retireTables, purgeTableLocked -->
 <!-- source: internal/plugins/fib/vpp/batcher.go -- routeBatcher.purgeTable -->
-<!-- source: internal/plugins/fib/vpp/routesource.go -- routeSource.purgeTable, routeSource.sweepForTable -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- routeSource.purgeTable, routeSource.sweepTables -->
 <!-- source: internal/plugins/fib/vpp/srv6.go -- removeSRv6Fallback, govppSRv6Backend.delSRv6Steer, govppSRv6Backend.steer -->
 <!-- source: internal/plugins/fib/vpp/register.go -- engineRegistration, runFibVPPWithOpener -->
 <!-- test: internal/plugins/fib/vpp/vrf_purge_test.go TestFIBVPPClearsNoSuchFIBAndTablePurge, TestFIBVPPSectionRetireRegistration -->

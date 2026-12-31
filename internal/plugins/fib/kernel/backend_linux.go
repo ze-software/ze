@@ -25,6 +25,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	"github.com/ze-software/ze/internal/core/iprule"
+	"github.com/ze-software/ze/internal/core/nldump"
 	"github.com/ze-software/ze/internal/core/rtproto"
 )
 
@@ -282,10 +283,16 @@ func (n *netlinkBackend) replaceOwnedRoute(route *netlink.Route) error {
 // The private MPLS push-context tables are left out: their routes are not
 // forwarding state the sysrib path installs, and the context lifecycle in
 // mplscontext_linux.go removes them at close, after the flush.
+//
+// The kernel is asked again when the table changed while it was read. BGP still
+// changes routes when a planned restart records them (heldForwardingState), and one
+// interrupted listing would cost the record of every route.
 func (n *netlinkBackend) listZeRoutes() ([]installedRoute, error) {
-	routes, err := n.handle.RouteListFiltered(netlink.FAMILY_ALL,
-		&netlink.Route{Table: unix.RT_TABLE_UNSPEC, Protocol: rtprotZE},
-		netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
+	routes, err := nldump.Complete(func() ([]netlink.Route, error) {
+		return n.handle.RouteListFiltered(netlink.FAMILY_ALL,
+			&netlink.Route{Table: unix.RT_TABLE_UNSPEC, Protocol: rtprotZE},
+			netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("route list: %w", err)
 	}

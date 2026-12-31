@@ -17,10 +17,10 @@
 // every IP route under it with ip_route_add_del_v2. A writer that opens dumps
 // each IP table with ip_route_v2_dump filtered on that source (VPP walks the
 // table with fib_table_walk_w_src, so only entries this source contributes to
-// are listed), and once the replay window has passed removes every one this
-// run has not installed or removed since. A delete names the source, so it
-// takes away only fib-vpp's contribution: an interface, DHCP, CLI or other
-// API client's route for the same prefix stays.
+// are listed), and once a network instance is due (stalesweep) removes every
+// one of it this run has not installed or removed since. A delete names the
+// source, so it takes away only fib-vpp's contribution: an interface, DHCP, CLI
+// or other API client's route for the same prefix stays.
 package fibvpp
 
 import (
@@ -309,13 +309,14 @@ func hasIPTable(ch api.Channel, id uint32) (bool, error) {
 	return false, nil
 }
 
-// sweepForTable removes every leftover that no add or removal of this run
-// claimed since markStale, after guarding non-zero writer table IDs with a
-// pre-sweep VPP ip_table_dump check so a missing table never turns an ignored
-// error into a mis-sweep or drops tracked stale state. The caller holds the
-// writer's lock and has checked that the writer is not retired, so the channel
-// is still open.
-func (s *routeSource) sweepForTable(ipTableID uint32) {
+// sweepTables removes every leftover of the VPP tables that owned accepts and
+// that no add or removal of this run claimed since markStale. The leftovers of
+// the other tables stay marked for their own sweep. It first guards non-zero
+// writer table IDs with a pre-sweep VPP ip_table_dump check, so a missing table
+// never turns an ignored error into a mis-sweep or drops tracked stale state.
+// The caller MUST hold the writer's lock and check that the writer is not
+// retired, so the channel is still open.
+func (s *routeSource) sweepTables(ipTableID uint32, owned func(vppTable uint32) bool) {
 	if ipTableID != 0 && s.ch != nil {
 		exists, err := hasIPTable(s.ch, ipTableID)
 		if err != nil {
@@ -332,7 +333,9 @@ func (s *routeSource) sweepForTable(ipTableID uint32) {
 	s.mu.Lock()
 	keys := make([]ipRouteKey, 0, len(s.stale))
 	for k := range s.stale {
-		keys = append(keys, k)
+		if owned(k.table) {
+			keys = append(keys, k)
+		}
 	}
 	s.mu.Unlock()
 	removed := 0
@@ -360,17 +363,23 @@ func (s *routeSource) sweepForTable(ipTableID uint32) {
 		}
 		removed++
 	}
+	// One that VPP did not remove is a failure from now on, not a leftover.
 	s.mu.Lock()
-	s.stale = nil
+	for _, k := range keys {
+		delete(s.stale, k)
+	}
 	s.mu.Unlock()
 	logger().Info("fib-vpp: IP routes left by a previous run removed", "count", removed)
 }
 
-// sweepStaleRoutes removes the IP routes and labeled pushes a previous
-// writer left under the FIB source that this run has not re-installed. A
-// retired writer's channel is closed, so it sweeps nothing. Safe for
+// sweepInstanceRoutes removes the IP routes and labeled pushes a previous
+// writer left under the FIB source that this run has not re-installed, in the
+// route tables that owned accepts: those of one network instance. A leftover in
+// a VPP table that holds no route table of this run, such as a former
+// `fib vpp table-id`, is asked for by the number of its VPP table. A retired
+// writer's channel is closed, so it sweeps nothing. Safe for
 // concurrent use: it takes f.mu, which orders the sweep against processEvent.
-func (f *fibVPP) sweepStaleRoutes() {
+func (f *fibVPP) sweepInstanceRoutes(owned func(routeTable uint32) bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.retired {
@@ -379,7 +388,9 @@ func (f *fibVPP) sweepStaleRoutes() {
 	if f.routes == nil {
 		return
 	}
-	f.routes.sweepForTable(f.ipTableID)
+	f.routes.sweepTables(f.ipTableID, func(vppTable uint32) bool {
+		return owned(routeTableOf(vppTable, f.srv6TableID))
+	})
 }
 
 // recordFailure logs a leftover that could not be removed, and keeps it for the

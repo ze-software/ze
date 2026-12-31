@@ -473,3 +473,74 @@ func TestRestartingStartNeedsNoWindow(t *testing.T) {
 		})
 	}
 }
+
+// Goal: a redirect is judged by the table it names, and not by itself.
+// Method: restart a router on which green imports two prefixes of blue, each as a
+// redirect into the table of blue. The plane says that it lost one of them. Read what
+// the plane was asked, what was put back in green, and what is missing.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-23 (a), (d), (e): the question
+// for a route of green names the table of blue. A lost one is not put back, and is
+// missing for green. The other one is put back. Whether the route in the table of blue
+// is gone or has only dead next hops is the finding of the plane, and one answer here.
+// PREVENTS: a plane that finds the redirect itself in the table of green and says that
+// it holds the route, so that Ze claims forwarding for a prefix that goes nowhere.
+func TestRedirectIsJudgedByTheTablesItNames(t *testing.T) {
+	const kept, lost = "198.51.100.0/24", "203.0.113.0/24"
+	redirect := locrib.Path{NextHopTableID: 1001, Instance: ribevents.LocRIBInstanceVPNImport}
+	scene := &scene{
+		tree: tree("60", ""), windows: windowBoth,
+		routes: []Route{route("green", 1002, kept, redirect), route("green", 1002, lost, redirect)},
+		lost:   []netip.Prefix{netip.MustParsePrefix(lost)},
+	}
+	start := scene.start(t)
+	require.Empty(t, scene.asked, "the routes of a named instance wait for its device")
+	start.JudgeNamedInstances(alwaysThere)
+
+	assert.Equal(t, []registry.ForwardingRoute{
+		{Prefix: netip.MustParsePrefix(kept), Table: 1002, NextTables: []uint32{1001}},
+		{Prefix: netip.MustParsePrefix(lost), Table: 1002, NextTables: []uint32{1001}},
+	}, scene.asked)
+	assert.Equal(t, []string{kept}, scene.stale(1002))
+	assert.Equal(t, []string{"green " + lost}, missing(start))
+}
+
+// Goal: a route that an instance with no bgp block imported waits for the end of that
+// instance, and not for the end of the one it came from.
+// Method: put back a route of the default instance and its import in green, end the
+// wait of the default instance, then that of green.
+//
+// VALIDATES: spec-bgp-graceful-restart-rfc-defects-1 AC-17 (d): the import is put back
+// in green. It stays when the default instance completes, because bgp-rib imports again
+// after that and completes green last, and it goes when green completes.
+// PREVENTS: a hole in green between the release of the default instance and the new
+// import, and a stale import that stays until the timer.
+func TestInstanceWithoutBGPKeepsItsImportUntilItsOwnRelease(t *testing.T) {
+	const prefix = "198.51.100.0/24"
+	imported := via("192.0.2.1")
+	imported.NextHopTableID = 254
+	imported.Instance = ribevents.LocRIBInstanceVPNImport
+	scene := &scene{
+		tree: tree("60", "30"), windows: windowBoth,
+		routes: []Route{route("", 254, prefix, via("192.0.2.1")), route("green", 1002, prefix, imported)},
+	}
+	start := scene.start(t)
+	start.JudgeNamedInstances(alwaysThere)
+	require.Equal(t, []string{prefix}, scene.stale(254))
+	require.Equal(t, []string{prefix}, scene.stale(1002))
+	complete := func(instance string) {
+		t.Helper()
+		_, err := ribevents.SelectionComplete.Emit(scene.bus, &ribevents.SelectionCompleteEvent{NetworkInstance: instance})
+		require.NoError(t, err)
+	}
+
+	complete("")
+	assert.Empty(t, scene.stale(254))
+	assert.Equal(t, []string{prefix}, scene.stale(1002), "green did not complete")
+	assert.NotZero(t, note("green"), "fib-kernel still holds the sweep of green")
+
+	complete("green")
+	assert.Empty(t, scene.stale(1002))
+	assert.Zero(t, note("green"))
+	assert.NotZero(t, note("blue"), "the timer did not end the wait: blue still selects")
+}

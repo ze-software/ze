@@ -1,14 +1,14 @@
 // Design: docs/architecture/mpls/mpls-kernel.md -- label-switching entries on the VPP data plane
-// Related: fibvpp.go -- requestLabelReplay marks, run sweeps after labelSweepDelay
+// Related: fibvpp.go -- requestLabelReplay marks, newSweepSchedule sweeps after the last network instance
 // Related: doctor_label.go -- the fib-vpp-label-entries check reports what the sweep could not remove
 //
 // VPP keeps its FIB when Ze stops, so the label routes a previous fib-vpp
 // writer installed in MPLS table 0 keep forwarding after a Ze restart, and no
 // source remembers them. A new writer reads table 0 when it opens, before it
-// asks the sources for a replay, and once the replay window has passed it
-// removes every leftover no source re-claimed. This is fib-kernel's
-// stale-mark-then-sweep (startupSweep, sweepStale) applied to the label
-// table. VPP carries no owner mark on a label route, so every unicast route
+// asks the sources for a replay, and once the IP routes of every network
+// instance are swept it removes every leftover no source re-claimed. This is
+// fib-kernel's stale-mark-then-sweep (startupSweep, sweepShared) applied to the
+// label table. VPP carries no owner mark on a label route, so every unicast route
 // with an unreserved in-label counts as Ze's: fib-vpp is the only writer of
 // MPLS table 0 on the VPP Ze supervises.
 package fibvpp
@@ -19,9 +19,10 @@ import (
 	"time"
 )
 
-// labelSweepDelay is how long the sources have to answer the replay before a
-// leftover label route is removed. It is fib-kernel's sweepDelay: a source
-// that answers later re-installs the entry through its own retry path.
+// labelSweepDelay is how long the protocols have to announce their routes and
+// label entries again before a leftover is removed. It is more when BGP asks for
+// more, or when the system RIB answers later (stalesweep). It is fib-kernel's sweepDelay: a source that answers later
+// re-installs the entry through its own retry path.
 const labelSweepDelay = 30 * time.Second
 
 // markStaleLabelsLocked records what MPLS table 0 holds that this writer did

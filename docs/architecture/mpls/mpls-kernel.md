@@ -547,16 +547,26 @@ and keep forwarding while no source remembers them. A new writer removes them
 with fib-kernel's stale-mark-then-sweep (`startupSweep`, `sweepInstance`) applied
 to the label table:
 
-1. When it opens, after creating table 0 and before it asks for the replay,
-   the writer reads table 0 with `MplsRouteDump` and records every unicast
-   route whose in-label is not reserved (RFC 3032 Section 6 reserves 0 to 15,
-   and VPP installs its own entries for them).
-2. The sources re-apply what they want. An in-label a source installs, from
-   the replay or otherwise, is the source's from then on, and the sweep never
-   touches it.
-3. After 30 seconds (`labelSweepDelay`, fib-kernel's `sweepDelay`) the writer
-   removes each recorded route, at its own stack position, that no source
-   re-claimed.
+1. When it opens on `vpp/connected` or `vpp/reconnected`, after creating table
+   0 and before asking for replay, the writer declares a long read around
+   `MplsRouteDump` and records every unicast route whose in-label is not
+   reserved (RFC 3032 Section 6 reserves 0 to 15, and VPP installs its own
+   entries for them). On `vpp/adopted` (Form 1 reconnect with live VPP intact),
+   it issues **no** `MplsRouteDump`; instead `markStaleLabelsFromRetiredLocked`
+   seeds stale marks directly from the retired writer's live label positions.
+2. The sources re-apply what they want (`requestLabelReplay`). An in-label a
+   source installs, from the replay or otherwise, is the source's from then on,
+   and the sweep never touches it.
+3. After it swept the IP routes of the last network instance, the writer removes
+   each recorded route, at its own stack position, that no source re-claimed. That
+   is 30 seconds (`labelSweepDelay`) after the writer started when BGP defers its
+   route selection in no instance and the system RIB has answered the writer's
+   first replay request, and later otherwise
+   (`docs/architecture/fib/README.md`, "One stale sweep for each network
+   instance"). A leftover label can carry traffic into an instance that still
+   waits, and its VPP entry names no instance.
+<!-- source: internal/plugins/fib/vpp/mplsstale.go -- markStaleLabelsFromRetiredLocked -->
+<!-- test: internal/plugins/fib/vpp/mplsstale_test.go TestAdoptedSweepsLabelWithdrawnWhileFenced -->
 
 VPP carries no owner mark on a label route, so every unreserved unicast label
 route in table 0 counts as Ze's: `fib-vpp` is the only writer of MPLS table 0
@@ -666,7 +676,7 @@ is the vpp component's own report.
 
 <!-- source: internal/plugins/fib/vpp/mplsstale.go -- markStaleLabelsLocked, sweepStaleLabels, reclaimStaleLabelLocked, labelSweepDelay -->
 <!-- source: internal/plugins/fib/vpp/mpls.go -- dumpLabelRoutes, delLabelRoute, reservedLabelsMax -->
-<!-- source: internal/plugins/fib/vpp/fibvpp.go -- requestLabelReplay, run -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- requestLabelReplay, run, newSweepSchedule -->
 <!-- source: internal/plugins/fib/vpp/doctor_label.go -- labelEntriesCheckDecl, labelDoctorFindings, staleLabelFindingsLocked -->
 <!-- source: internal/plugins/fib/vpp/register.go -- engineRegistration, answerLabelDoctorCheck -->
 <!-- source: internal/plugins/ldp/doctor_label.go -- labelDoctorFindings -->

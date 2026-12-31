@@ -51,7 +51,7 @@ feature: route-installation
 <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processEvent, isSinglePathMPLS -->
 <!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute, applyPathLabels -->
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6CheckDecl, srv6DoctorFindings -->
-<!-- source: internal/plugins/fib/vpp/routesource.go -- openRouteSource, sweepStaleRoutes -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- openRouteSource, sweepInstanceRoutes -->
 <!-- source: internal/plugins/fib/vpp/mplsentry.go -- handleMPLSEntry -->
 <!-- source: internal/plugins/fib/vpp/mplsforwarding.go -- readMPLSForwarding -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- programRouteLocked, ownsSlotLocked, sweepPrefixLocked -->

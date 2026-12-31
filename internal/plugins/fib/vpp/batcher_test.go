@@ -315,12 +315,12 @@ func TestFibVPPBatcherTimerDoesNotResetOnTrickle(t *testing.T) {
 }
 
 // TestFibVPPBatcherDrainsBeforeStaleSweep proves that routes sitting in the
-// batcher when labelSweepDelay expires are drained and claimed before
-// sweepStaleRoutes executes.
+// batcher when labelSweepDelay expires are drained and claimed before the
+// stale-route sweep executes.
 //
 // VALIDATES: AC-6 -- flush barrier ahead of stale-route sweep.
-// PREVENTS: a replayed route buffered in the batcher being deleted as stale by
-// sweepStaleRoutes when labelSweepDelay fires.
+// PREVENTS: a replayed route buffered in the batcher being deleted as stale
+// when labelSweepDelay expires.
 func TestFibVPPBatcherDrainsBeforeStaleSweep(t *testing.T) {
 	previous := eventBusPtr.Load()
 	t.Cleanup(func() { eventBusPtr.Store(previous) })
@@ -344,7 +344,7 @@ func TestFibVPPBatcherDrainsBeforeStaleSweep(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(t.Context())
 		go f.run(ctx, false)
-		synctest.Wait()
+		answerFirstReplay(t, f)
 
 		// Replay arrives 1s before labelSweepDelay.
 		time.Sleep(labelSweepDelay - time.Second)
