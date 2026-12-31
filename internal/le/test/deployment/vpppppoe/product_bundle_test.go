@@ -34,6 +34,20 @@ func TestParseProductPolicerCIR(t *testing.T) {
 	if got, ok := parseProductPolicerCIR(sample, "ze-pppoe/s9-1/rx"); ok {
 		t.Fatalf("unexpected hit %d for absent policer", got)
 	}
+
+	vppSample := "Name \"ze-pppoe/s3-1/rx\" type 1r2c cir 5000 eir 0 cb 62500 eb 0\r\n" +
+		"rate type kbps, round type down\r\n" +
+		"-----------\r\n" +
+		"Name \"ze-pppoe/s3-1/tx\" type 1r2c cir 10000 eir 0 cb 125000 eb 0\r\n"
+	if got, ok := parseProductPolicerCIR(vppSample, "ze-pppoe/s3-1/rx"); !ok || got != 5000 {
+		t.Fatalf("vpp rx policer = (%d, %v), want (5000, true)", got, ok)
+	}
+	if got, ok := parseProductPolicerCIR(vppSample, "ze-pppoe/s3-1/tx"); !ok || got != 10000 {
+		t.Fatalf("vpp tx policer = (%d, %v), want (10000, true)", got, ok)
+	}
+	if got, ok := parseProductPolicerCIR(vppSample, "ze-pppoe/s3-2/rx"); ok {
+		t.Fatalf("unexpected hit %d for absent vpp policer", got)
+	}
 }
 
 func TestParseProductWarningsAndAcctSessionID(t *testing.T) {

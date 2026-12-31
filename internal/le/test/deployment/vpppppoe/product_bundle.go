@@ -209,25 +209,28 @@ func productHasWarningCode(rows []productWarningRow, codes ...string) bool {
 // policer (`Name "<name>"`) and returns its committed information rate in kbps.
 func parseProductPolicerCIR(text, policerName string) (uint64, bool) {
 	clean := strings.ReplaceAll(text, "\r\n", "\n")
-	lines := strings.Split(clean, "\n")
 	target := `Name "` + policerName + `"`
 	inBlock := false
-	for _, line := range lines {
+	for line := range strings.SplitSeq(clean, "\n") {
 		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "---") {
+			inBlock = false
+			continue
+		}
 		if strings.HasPrefix(trimmed, "Name ") {
 			inBlock = strings.Contains(trimmed, target)
-			continue
 		}
 		if !inBlock {
 			continue
 		}
 		fields := strings.Fields(trimmed)
-		for index := 0; index+2 < len(fields); index++ {
-			if fields[index] == "cir" && strings.TrimRight(fields[index+2], ",") == "kbps" {
-				rate, err := strconv.ParseUint(fields[index+1], 10, 64)
-				if err == nil {
-					return rate, true
-				}
+		for index := 0; index+1 < len(fields); index++ {
+			if fields[index] != "cir" {
+				continue
+			}
+			rate, err := strconv.ParseUint(strings.TrimRight(fields[index+1], ","), 10, 64)
+			if err == nil {
+				return rate, true
 			}
 		}
 	}

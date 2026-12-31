@@ -20,6 +20,11 @@ func productRestartPlan(root, work, suffix string) interoplab.ScenarioPlan {
 	plan := productPlan(root, work, suffix, modePlain, 1)
 	plan.Source.Name = "pppoe-vpp-restart"
 	plan.Source.Checker = checkProductRestart
+	for index := range plan.Peers {
+		if plan.Peers[index].Name == clientPeer {
+			plan.Peers[index].LogFiles = append(plan.Peers[index].LogFiles, productLog(1))
+		}
+	}
 	return plan
 }
 
@@ -95,8 +100,12 @@ func checkProductRestart(ctx context.Context, check *interoplab.CheckContext) er
 		return err
 	}
 
-	// Ensure no stale first pppd lingers before dialing a fresh subscriber.
-	_, _ = lab.Exec(ctx, clientPeer, []string{"pkill", "-TERM", "-x", pppdCommand}, nil)
+	// Signal the pre-SIGKILL pppd and wait for it to exit and transmit PADT
+	// before dialing a fresh subscriber on the same client MAC.
+	_ = signalProductDial(ctx, lab, 0)
+	if _, err := joinProductDial(ctx, lab, 0); err != nil {
+		return fmt.Errorf("initial pppd did not exit before post-restart dial: %w", err)
+	}
 	if _, err := waitProductLinks(ctx, lab, 0); err != nil {
 		return err
 	}

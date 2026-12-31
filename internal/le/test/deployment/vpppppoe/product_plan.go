@@ -276,5 +276,6 @@ func productInterfaces(access string) string {
 var productVPPDiagnostics = [][]string{
 	{vppctlCommand, "-s", productCLIPath, showCommand, "pppoe", "session"},
 	{vppctlCommand, "-s", productCLIPath, showCommand, interfaceKeyword},
+	{vppctlCommand, "-s", productCLIPath, showCommand, "policer"},
 	{vppctlCommand, "-s", productCLIPath, "api", "trace", "dump"},
 }

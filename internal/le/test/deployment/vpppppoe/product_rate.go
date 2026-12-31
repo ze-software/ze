@@ -159,7 +159,7 @@ func waitProductPolicerCIR(ctx context.Context, lab interoplab.CheckerLab, name 
 		}
 		cir, ok := parseProductPolicerCIR(out, name)
 		if !ok {
-			return 0, fmt.Errorf("policer %q absent in VPP show policer", name)
+			return 0, fmt.Errorf("policer %q absent in VPP show policer: %s", name, strings.TrimSpace(out))
 		}
 		return cir, nil
 	}, func(got uint64) bool { return got == wantCIR })
