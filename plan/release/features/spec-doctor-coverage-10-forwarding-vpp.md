@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P2 |
 | Subsystem | vpp |
 | Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), so ze doctor reports its problems as it does for the kernel |
 | RFC gaps | - |
 | Depends | **Landed prerequisites (on `HEAD` `c4ed95ce6d`):** `spec-doctor-coverage-1-audit-and-gate` (commits `ce58dddf53`, `fc96556110`, plus `149497ce12` Stage 1 plugin `DoctorChecks` / `OnDoctorCheck`), `spec-doctor-coverage-12-plugin-infra` (closed in `2aad3e85eb`; landed `CodeDoctorPluginStopped` in `internal/core/diagnostic/codes_plugin_infra.go` and `internal/component/plugin/issuequeue`), and `spec-dhcpv6-dad-on-vpp` (landed `b4da1cec22`, `93dc1db48f`, `458c4b9cd1`). **Active first-release coordination:** `plan/release/fixes/spec-vpp-failure-lifecycle.md` (in-progress; D-10 `vpp-recovery` / `doctor-vpp-recovery` is already landed in `internal/component/vpp/doctor_recovery.go`). **Historical provenance only (decoupled from post-release per Thomas decision C-1, 2026-12-31):** `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` |
-| Phase | - |
+| Phase | P9 + iface/dhcp |
 | Handoff | - |
 | Updated | 2026-12-31 |
 
@@ -99,7 +99,7 @@ findings** + **15 uncoded log lines**) and **2 health rows**:
 | `internal/plugins/traffic/vpp` | 0 | 0 | 0 | 0 |
 
 **Source files read:**
-- [ ] `internal/component/vpp/doctor_recovery.go` - registers `vpp-recovery`, `vpp-start-method`, and `vpp-port-absent`; `checkRecoveryDoctor` returns nil when `currentRecoveryDoctor.state == 0` even if `interface backend vpp` is configured and VPP never started
+- [ ] `internal/component/vpp/doctor_recovery.go` - registers `vpp-recovery`, `vpp-start-method`, and `vpp-port-absent`; `vppRecoveryDoctorCheck()` / `formatRecoveryDoctorDiagnostic` return nil when `currentRecoveryDoctor.state == 0` even if `interface backend vpp` is configured and VPP never started
 - [ ] `internal/component/vpp/doctor_dpdk_linux.go` - registers `vpp-dpdk`; emits 2 missing-`Fix` findings (`VFIO kernel module not loaded`, `PCI device not found`) and does not inspect configured NICs still bound to `vfio-pci` while VPP is stopped
 - [ ] `internal/component/vpp/doctor_cpu_linux.go` - emits 4 missing-`Fix` findings (`doctor-vpp-cpu-isolation`), embedding `add isolcpus=...` inline inside the shared-core `Message`
 - [ ] `internal/component/vpp/doctor_linux.go` - emits 4 missing-`Fix` findings (`doctor-vpp-hugepages`), embedding `reserve them via image.hugepages` inline inside `Message`
@@ -132,7 +132,7 @@ findings** + **15 uncoded log lines**) and **2 health rows**:
 | VPP runtime stats doctor & health row | `internal/component/vpp/runtime_stats_doctor.go`, `telemetry.go` (`vpp-runtime-stats`, `codeDoctorVPPStats`, `vpp-stats`, `statsUp`) | Reports `vpp-stats` report-bus warnings and degraded health probe; `telemetry.go` updates `statsUp` Prometheus gauge | Extends (Decision C-5): retain telemetry poll/disabled state for `vpp-runtime-stats` under `doctor-vpp-stats` and map `vpp-stats` |
 | `fib-vpp` route failure tracker & check | `internal/plugins/fib/vpp/route_failure.go`, `doctor_reply_timeout.go` (`routeFailure`, `fib-vpp-route-failures`, `doctor-fib-vpp-route-failed`) | Tracks per-`(prefix, table)` route/MPLS failures, clears on success, reports via Stage 1 `OnDoctorCheck` | Extends (Decision C-2): keeps `doctor-fib-vpp-route-failed` and adds `firstFailed` age field on `routeFailure` |
 | `fib-vpp` SRv6 runtime check | `internal/plugins/fib/vpp/doctor_srv6.go` (`fib-vpp-srv6`, `doctor-fib-vpp-srv6-refused`, `doctor-fib-vpp-srv6-former-*`) | Reports `srv6RestoreErr` ownership restore failure and steering/locator/store refusals and former-table/locator warnings | Does not apply for new check (AC-9 and AC-10 already met); only `srv6.go` uncoded log line takes `doctor-fib-vpp-srv6-refused` |
-| VPP IPv6 DAD tracker | `internal/plugins/iface/vpp/dad.go`, `query.go` (`dadTracker`, `vppIP6DAD`, `info.DADReported`) | Monitors VPP v26.06 `ip6_dad` notifications and sets `DADReported = dadActive` | Extends (Decision C-6): runtime check reads retained `dadTracker`/setup failure state to warn only when `ip6_dad` is down |
+| VPP IPv6 DAD tracker | `internal/plugins/iface/vpp/dad.go`, `query.go` (`dadTracker`, `(*monitor).startDAD()`, `info.DADReported`) | Monitors VPP v26.06 `ip6_dad` notifications and sets `DADReported = dadActive` | Extends (Decision C-6): runtime check reads retained `dadTracker`/setup failure state to warn only when `ip6_dad` is down |
 | `iface/vpp` backend name map & API check | `internal/plugins/iface/vpp/ifacevpp.go`, `doctor_api.go`, `health.go` (`readNames`, `vpp-api-socket`, `vpp`) | `doctor_api.go` probes VPP socket (`doctor-vpp-unreachable`); `readNames` discards `b.namesErr = nil` | Extends: retain `readNames` failure/empty state for `iface-vpp-name-map` check, add `Fix` to `doctor_api.go`, map `vpp` health row |
 | VPP NAT44 dump & `ze/` tags | `internal/plugins/firewall/vpp/nat_read_linux.go`, `nat_events_linux.go` (`nat44StaticMappingDump`, `natTagPrefix`) | Reads VPP NAT44 static mappings tagged `ze/` and handles orphan cleanup | Extends: add AC-11 runtime check reporting surviving `ze/` NAT44 static mappings when orphan cleanup fails |
 | VPP traffic orphan sweep | `internal/plugins/traffic/vpp/backend_linux.go` (`cleanupStartupOrphans`, `dumpPolicers`, `steerTables`, `leftClassifySlots`) | Sweeps Ze-owned VPP policers and `0x5a655443`-tagged classify tables | Extends: add AC-12 runtime check reporting surviving Ze-owned policers or classify tables after reconcile |
@@ -293,7 +293,7 @@ findings** + **15 uncoded log lines**) and **2 health rows**:
 | `fib-vpp` / `firewall/vpp` / `traffic/vpp` to doctor | Stage 1 `sdk.Registration.DoctorChecks` -> `collectDoctorChecksFrom` -> `OnDoctorCheck` -> `PluginDiagnostic` | Yes (`answerDaemonDoctor`, `checks_plugin_registry.go`) |
 | `vpp` / `iface/vpp` to doctor | `diagnostic.RegisterDoctorCheck` -> `doctor.RunRuntimeChecks` / `doctor.Answer` | Yes (`doctor.go`, `checks_plugin_registry.go`) |
 | `iface/vpp` (`ze_vpp`) vs `iface/dhcp` (always-on) | Independent runtime check in `iface/vpp` for VPP `ip6_dad`; `iface/dhcp` updates only static `dadUnreported` message text with zero import of `iface/vpp` | Verified by build-tag tier rules (`!ze_vpp`) |
-| Ze vs external VPP objects | `ze/` NAT44 tag, `ze/<iface>/<class>` policer prefix, `0x5a655443` classify tag, `ze-fib-vpp` FIB source | Verified by `nat_read_linux.go`, `backend_linux.go`, `routesource.go` |
+| Ze vs external VPP objects | `ze/` NAT44 tag, `ze/<iface>/<class>` policer prefix, `0x5a655443` classify tag, `ze-fib-vpp` FIB source | Verified by `nat_read_linux.go`, `backend_linux.go`, `ops_classify_linux.go` (`steerSessionTag` `0x5a655443`), `routesource.go` |
 
 ### Changed-Wire Census
 
@@ -316,7 +316,7 @@ dumps (`nat44StaticMappingDump`, `dumpPolicers`, `steerTables`, `SwInterfaceDump
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
 | `rpc.DoctorCheckDecl` / `rpc.DoctorCheckDiagnostic` (Stage 1 doctor RPC) | writer | `internal/plugins/fib/vpp/doctor_reply_timeout.go` (`routeFailuresCheckDecl`, `routeFailureDoctorFindings`) and planned `fib-vpp`, `firewall/vpp`, `traffic/vpp` handlers | Matched by grep across `internal/plugins/fib/vpp/`; emits existing `Code`, `Severity`, `Message`, `Fix` fields | Preserve wire unchanged; new runtime checks reuse exact `rpc.DoctorCheckDecl` / `rpc.DoctorCheckDiagnostic` types |
 | `rpc.DoctorCheckDecl` / `rpc.DoctorCheckDiagnostic` (Stage 1 doctor RPC) | reader | `internal/component/doctor/cmd/show.go` (`collectDoctorChecksFrom`) and `internal/component/doctor/checks_plugin_registry.go` (`PluginDiagnostic`) | Matched by grep across `internal/component/doctor/`; converts `rpc.DoctorCheckDiagnostic` to `diagnostic.Diagnostic` preserving `Fix` | Preserve unchanged; no core doctor reader changes needed |
-| `diagnostic.Diagnostic` (`ze doctor [--json]` / `show doctor`) | writer | `internal/component/vpp/runtime_stats_doctor.go` (`checkRuntimeStats`), `doctor_recovery.go` (`checkRecoveryDoctor`), `doctor_dpdk_linux.go` (`checkVPPDPDK`), `internal/plugins/iface/vpp/doctor_api.go` (`checkVPPAPISocket`) | Matched by grep in `internal/component/vpp/` and `internal/plugins/iface/vpp/` | Preserve wire unchanged; populate non-empty `Fix` and add new check emissions using existing fields |
+| `diagnostic.Diagnostic` (`ze doctor [--json]` / `show doctor`) | writer | `internal/component/vpp/runtime_stats_doctor.go` (`checkRuntimeStats`), `doctor_recovery.go` (`vppRecoveryDoctorCheck`, `formatRecoveryDoctorDiagnostic`), `doctor_dpdk_linux.go` (`checkVPPDPDK`), `internal/plugins/iface/vpp/doctor_api.go` (`checkVPPAPISocket`) | Matched by grep in `internal/component/vpp/` and `internal/plugins/iface/vpp/` | Preserve wire unchanged; populate non-empty `Fix` and add new check emissions using existing fields |
 | `diagnostic.Diagnostic` (`ze doctor [--json]` / `show doctor`) | reader | `internal/component/doctor/cmd/show.go` (`answerDaemonDoctor`) | Calls `collectDoctorChecksFrom` and `doctor.RunRuntimeChecks` | Preserve unchanged |
 
 ### Integration Points
@@ -340,7 +340,7 @@ dumps (`nat44StaticMappingDump`, `dumpPolicers`, `steerTables`, `SwInterfaceDump
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | D-10 `doctor-vpp-recovery` stays the canonical VPP recovery code | Decision C-4 (Thomas, 2026-12-31) and `internal/component/vpp/doctor_recovery.go` | Extending `vpp-recovery` would conflict with `spec-vpp-failure-lifecycle.md` | Inspection and unit tests after `spec-vpp-failure-lifecycle.md` closes | unvalidated |
 | A-2 | `fib-vpp` runtime checks reach `show doctor` exclusively via Stage 1 `DoctorChecks` / `OnDoctorCheck` | `docs/architecture/doctor-and-health-checks.md` and `internal/plugins/fib/vpp/register_doctor.go` (`8` existing checks) | A runtime check in `registry.DoctorCheckDef` would be rejected at boot (`refuseDoctorCheckDeclaredTwice` / runtime-phase guard) | Unit wiring test + daemon startup test | unvalidated |
-| A-3 | `ze/` tagging (`ze-nat/*`, `ze/<iface>/<class>`, `0x5a655443`, `ze-fib-vpp`) uniquely separates Ze-owned objects from external/operator VPP state | `internal/plugins/firewall/vpp/nat_read_linux.go` and `internal/plugins/traffic/vpp/backend_linux.go` | Orphan checks AC-11/AC-12 would emit false-positive warnings on operator-created VPP NAT44 mappings or policers | Negative unit tests asserting untagged VPP items yield zero findings | unvalidated |
+| A-3 | `ze/` tagging (`ze-nat/*`, `ze/<iface>/<class>`, `0x5a655443`, `ze-fib-vpp`) uniquely separates Ze-owned objects from external/operator VPP state | `internal/plugins/firewall/vpp/nat_read_linux.go`, `internal/plugins/traffic/vpp/backend_linux.go`, and `internal/plugins/traffic/vpp/ops_classify_linux.go` (`steerSessionTag` `0x5a655443`) | Orphan checks AC-11/AC-12 would emit false-positive warnings on operator-created VPP NAT44 mappings or policers | Negative unit tests asserting untagged VPP items yield zero findings | unvalidated |
 | A-4 | VPP v26.06 core `ip6_dad` is active whenever `ifacevpp` starts normally (`DADReported == dadActive`) | `internal/plugins/iface/vpp/dad.go` and `query.go` (landed `spec-dhcpv6-dad-on-vpp`) | False-positive AC-2 warnings on healthy VPP deployments | Unit test verifying `dadTracker.activeFlag` true produces zero findings | unvalidated |
 | A-5 | Decoupling from post-release `10-forwarding` leaves zero unmet VPP prerequisites | Dependency Inversion Analysis (`HEAD` `c4ed95ce6d`) and Decision C-1 | Hidden dependency on `10-forwarding` check/code would block implementation | Verified `0` references to `10-forwarding` AC-1..AC-4/AC-6 codes across all 5 VPP packages | unvalidated |
 
@@ -489,7 +489,7 @@ N-A: this spec adds and completes local/runtime doctor checks (`diagnostic.Diagn
 ### Public Pages (BLOCKING when an operator sees the change)
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
-| Feature declaration (`features/`) | `none: grep -rn "doctor-vpp\|doctor-fib-vpp" features/` (no doctor codes enumerated in feature declarations) | Existing feature declarations stay accurate | N-A |
+| Feature declaration (`features/`) | `none: features/interfaces.md lists doctor-vpp-lacp and doctor-vpp-vrrp-plugin; none of this spec's codes belong in features/` | Existing feature declarations stay accurate | N-A |
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/vpp.md`, `docs/features/interfaces.md` | Missing new VPP doctor codes (`doctor-vpp-dpdk-left-bound`, `doctor-iface-vpp-dad-inactive`, `doctor-iface-vpp-name-map-empty`, `doctor-fib-vpp-no-writer`, `doctor-firewall-vpp-orphan-nat`, `doctor-traffic-vpp-orphan`), health-row mappings (`vpp-stats`, `vpp`), and updated VPP DHCPv6 DAD behavior vs kernel-only wording | P10 |
 | Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: grep -rn "doctor-vpp\|doctor-fib-vpp" website/` (only generic `vpp` / `runtime_stats.go` links in `website/labs/vpp-dataplane/index.html`) | No website page lists VPP doctor codes | N-A |
 | Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: ./le doc pages list path internal/plugins/iface/dhcp` (only `services.md`, no doctor code rows) | No comparison row mentions doctor codes | N-A |
