@@ -865,7 +865,7 @@ scope's record as accepted (`finishWithLock`).
 Each dependency tier freezes its largest accepted Stage1 `apply-budget` when
 registration completes. For the configure barrier, a positive environment
 stage timeout allows at least that much work, capped at 600 seconds. An explicit
-per-process `stage-timeout` still wins, other stages keep their ordinary bounds,
+endpoint `timeout` leaf still wins, other stages keep their ordinary bounds,
 and the startup context can cancel earlier. An operator or rollback restart
 captures the outgoing process's accepted allowance before replacement and uses
 it for the configure window of its bounded handshake. A declared `started-handler`

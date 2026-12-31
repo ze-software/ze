@@ -1,0 +1,139 @@
+# Test: an external plugin that goes silent during its startup is failed by its
+#       own configured timeout, and the same plugin starts when it does not.
+#
+# QUESTION: when a connected external plugin withholds one startup message, does
+#           ze fail that plugin for the stall, naming the stage and the
+#           endpoint's own `timeout`, and does the same plugin under the same
+#           `timeout` start when it withholds nothing?
+# Why not a unit test: TestStartupWireWaitRejectsStalledTier and
+#           TestStartupWireWaitTracksTierProgress call runStartupWire with an
+#           operation that never ends. Only a daemon proves that the timeout of
+#           the config file reaches the wait on a real plugin's connection, and
+#           that ze reports the stall and exits.
+#
+# VALIDATES: docs/architecture/api/process-protocol.md, "Timeout": a startup
+#   tier with no progress for the configured window fails, while its one plugin
+#   is inside unfinished stage work and nobody waits at the tier barrier.
+# PREVENTS: a silent plugin holding ze's startup with no bound.
+#
+# The three configs differ in one word, the message the plugin withholds. The
+# plugin is le test fixture plugin/startup-withhold, a real SDK plugin over the
+# real TLS connection. It stays connected and running while it is silent.
+#
+# The message tells the bounds apart, not a clock. `timeout 8s` is neither the
+# product default (5s) nor the ze.plugin.stage.timeout the runner sets (at least
+# 10s), so "no plugin progress for 8s" can only be this endpoint's own bound.
+# The stage a stall message numbers is the one the tier was waiting to reach.
+#
+# STATUS: no capability, runs on any host.
+
+option=timeout:value=90s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+# A withheld plugin request: Stage 3, declare-capabilities.
+tmpfs=request.conf:terminator=EOF_REQUEST
+bus {
+	endpoint withholder {
+		external {
+			run "le test fixture plugin/startup-withhold declare-capabilities";
+			timeout 8s;
+		}
+		encoding json;
+	}
+}
+EOF_REQUEST
+
+# A withheld callback answer: Stage 2, configure.
+tmpfs=answer.conf:terminator=EOF_ANSWER
+bus {
+	endpoint withholder {
+		external {
+			run "le test fixture plugin/startup-withhold configure-answer";
+			timeout 8s;
+		}
+		encoding json;
+	}
+}
+EOF_ANSWER
+
+# No fault. The SSH listener is how the last step asks the plugin for its state.
+tmpfs=healthy.conf:terminator=EOF_HEALTHY
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint withholder {
+		external {
+			run "le test fixture plugin/startup-withhold nothing";
+			timeout 8s;
+		}
+		encoding json;
+	}
+}
+EOF_HEALTHY
+
+# Each daemon runs under runner/run-to-file, so its status is checked before the
+# next step and its output is judged apart from the other two daemons'.
+
+# Step 1: ze sent configure, got its answer, and waits for declare-capabilities.
+# The marker file says the plugin reached that message and withheld it.
+cmd=foreground:seq=1:exec=le test fixture runner/run-to-file stdout request.stdout stderr request.stderr run ze start request.conf:exit=1
+expect=stderr:pattern=msg="plugin startup failed" subsystem=plugin\.server plugin=withholder stage=Capability
+expect=stderr:pattern=(?s)error: explicit plugin startup failed: plugin withholder failed during startup at stage Capability: stage 3 read: .*no plugin progress for 8s while waiting for stage 4
+# Whole-run checks: no daemon of this file may panic.
+reject=stderr:pattern=panic:
+reject=stderr:pattern=fatal error
+cmd=foreground:seq=2:exec=mv startup-withhold.withheld request.withheld:exit=0
+
+# Step 3: ze sent configure and waits for its answer.
+cmd=foreground:seq=3:exec=le test fixture runner/run-to-file stdout answer.stdout stderr answer.stderr run ze start answer.conf:exit=1
+expect=stderr:pattern=msg="plugin startup failed" subsystem=plugin\.server plugin=withholder stage=Config
+expect=stderr:pattern=(?s)error: explicit plugin startup failed: plugin withholder failed during startup at stage Config: .*no plugin progress for 8s while waiting for stage 3
+cmd=foreground:seq=4:exec=mv startup-withhold.withheld answer.withheld:exit=0
+
+# Step 5: the fault removed, the bound unchanged. The plugin answers a command,
+# which it serves only once its startup completed.
+cmd=background:seq=5:exec=le test fixture runner/run-to-file stdout healthy.stdout stderr healthy.stderr run ze start healthy.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=6:exec=ze cli -c "show startup-withhold status":exit=0
+expect=stdout:contains=startup-withhold-started
+cmd=stop:seq=7:name=daemon:signal=term
+
+expect=file:path=request.withheld:contains=ze-plugin-engine:declare-capabilities
+expect=file:path=answer.withheld:contains=ok
+expect=file:path=startup-withhold.withheld:absent=true
+
+# The same three facts, read from each daemon's own output: the stall line, the
+# failed startup, and the line ze prints once it runs.
+expect=file:path=request.stderr:contains=no plugin progress for 8s
+expect=file:path=request.stderr:contains=plugin startup failed
+expect=file:path=request.stdout:not-contains=Ze running.
+expect=file:path=answer.stderr:contains=no plugin progress for 8s
+expect=file:path=answer.stderr:contains=plugin startup failed
+expect=file:path=answer.stdout:not-contains=Ze running.
+expect=file:path=healthy.stderr:not-contains=no plugin progress
+expect=file:path=healthy.stderr:not-contains=plugin startup failed
+expect=file:path=healthy.stdout:contains=Ze running.
+
+# Neither stall was reported as a bound of ze's own ending first, nor as the
+# read of the Stage 1 declaration, which has a message of its own.
+expect=file:path=request.stderr:not-contains=error: context deadline exceeded
+expect=file:path=request.stderr:not-contains=sent no declaration within
+expect=file:path=answer.stderr:not-contains=error: context deadline exceeded
+expect=file:path=answer.stderr:not-contains=sent no declaration within
+

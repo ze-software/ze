@@ -1092,11 +1092,12 @@ gone, the active entry is delivered under the key as written.
 <!-- source: internal/component/config/tree.go -- Tree.AddListEntry, Tree.ToPluginMap -->
 <!-- source: internal/component/config/prune.go -- PruneInactive -->
 
-**Timeout:** `stage-timeout` bounds a dependency tier's period without plugin
+**Timeout:** an external endpoint's `timeout` leaf, or `ze.plugin.stage.timeout`
+when it is absent, bounds a dependency tier's period without plugin
 progress, not the total duration of a stage. A plugin's first completion
 extends that window; duplicate completions do not. If the tier makes no
 progress within the configured window, startup aborts for all its plugins.
-With no explicit per-process `stage-timeout`, the configure barrier allows the
+With no `timeout` leaf, the configure barrier allows the
 larger of the environment's positive stage timeout and the largest accepted
 `apply-budget` in that dependency tier. Budgets are integer seconds, capped at
 600 before duration conversion. Registration completion freezes this maximum;
@@ -1111,6 +1112,8 @@ declaration arrives.
 <!-- source: internal/component/plugin/startup_coordinator.go -- WaitForStageProgress, WaitForStageInactivity, StageComplete -->
 <!-- source: internal/component/plugin/startup_budget.go -- DeclareConfigureBudget, ConfigureStall -->
 <!-- source: internal/component/plugin/server/startup_budget.go -- declaredConfigureBudget, startupStageStall -->
+<!-- source: internal/component/plugin/server/startup_wire.go -- engineStartupSink.runStartupWire -->
+<!-- test: test/plugin/plugin-startup-stall.ci -->
 
 **Post-Startup Callback.** Stages 1-5 run per-phase. Plugins load across up to
 five phases (config-path auto-load, explicit, family, event-type, send-type) in
@@ -1963,7 +1966,7 @@ Every plugin restart (the operator's command, a reload rollback, and a
 failure-policy restart) holds the config transaction lock, so each of its waits
 has a bound. The replacement's
 startup handshake gets five ordinary stage windows (25s by default). When no
-per-process `stage-timeout` is explicit and the environment timeout is positive,
+`timeout` leaf is written and the environment timeout is positive,
 the configure window is the larger of the ordinary window and the outgoing
 process's accepted, capped `apply-budget`. The daemon captures that allowance
 before it replaces the process. The replacement's declaration cannot change its

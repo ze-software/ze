@@ -215,11 +215,10 @@ firewall link-hold (`firewall-links-wait`), `limit-rate`
   down, and OSPF reporting its interface down only after a firewall refusal,
   plus an unprotected control confirming the same sender delivers denied packets
   when no ACL is bound.
-- `firewall-links-wait-pppoe` (opt-in; omitted from the default `all` suite
-  until Ze's PPPoE patches are ported onto VPP v26.06) exercises 1 and 100
+- `firewall-links-wait-pppoe` (default 17-scenario suite) exercises 1 and 100
   concurrent PPPoE subscribers sending from PPP-up and records the maximum
   PPP-up to first-permitted latency.
-- `ipsec-vpp-tunnel` (opt-in, omitted from default `all` so the 16 default
+- `ipsec-vpp-tunnel` (opt-in, omitted from default `all` so the 17 default
   scenarios stay pure-VPP on stock Linux). Select it with `./le test deployment
   vpp scenario ipsec-vpp-tunnel`. It probes Linux IPsec kernel capabilities
   (`ipsec`, `ipsec-esp-*`, `ipsec-transform-*`) at pre-flight and needs Ze's
@@ -1305,6 +1304,13 @@ five startup stages itself, writes one marker line to stderr, and refuses every
 later callback but `bye` as an unknown method. Every SDK plugin answers
 `runtime-inspect`, so only a plugin like this one reaches the host fallback.
 
+`plugin/startup-withhold <message>` is an SDK plugin whose connection goes
+silent at one startup message: `configure-answer`, `declare-capabilities`, or
+`nothing` for a plugin that starts. It stays connected, so only the daemon's own
+bound ends its startup. It writes `startup-withhold.withheld` when it withholds
+the message, and a started one answers `show startup-withhold status` with
+`startup-withhold-started`.
+
 Four steps ask the daemon several commands and judge the answers together,
 because a pid or an operation ID from one answer is what the next must hold.
 Each fails when a fact does not hold, and prints the command and its answer. A
@@ -1321,6 +1327,7 @@ text says why.
 <!-- source: internal/test/fixture/plugin_fixture_restart_generation_start.go -- parseRestartGeneration, restartGenerationStall -->
 <!-- source: internal/test/fixture/crash_loop_fixture.go -- crashLoopDriver -->
 <!-- source: internal/test/fixture/raw_no_inspect_fixture.go -- rawNoInspectDriver -->
+<!-- source: internal/test/fixture/startup_withhold_fixture.go -- startupWithholdDriver, withholdingConn -->
 <!-- source: internal/test/fixture/live_answer_fixture.go -- liveAnswer, askLiveJSON -->
 <!-- source: internal/test/fixture/runtime_inspect_check_fixture.go -- runtimeInspectCheck -->
 <!-- source: internal/test/fixture/subsystem_list_check_fixture.go -- subsystemListCheck -->
