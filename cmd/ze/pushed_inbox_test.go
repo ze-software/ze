@@ -514,15 +514,15 @@ func TestPushedConfigMessages(t *testing.T) {
 		{name: "refused before the boot", code: hub.CodeDoctorConfigPushNotApplied,
 			print: func() { reportPushed(in.refusedBeforeBoot(errPushedEmpty), hub.CodeDoctorConfigPushNotApplied) },
 			want: []string{"the configuration in " + inbox + " was not used: the file holds no setting",
-				"The file is now " + inbox + ".refused", "fix: correct " + inbox + ".refused, then " + again}},
+				"The file is now " + inbox + ".refused", "fix: ze config validate " + inbox + ".refused, correct what it reports, then " + again}},
 		{name: "a taken file is found", code: hub.CodeDoctorConfigPushNotApplied,
 			print: func() { reportPushed(in.earlierTryFailed(nil), hub.CodeDoctorConfigPushNotApplied) },
-			want: []string{"Ze did not keep the configuration in " + inbox, "ended before Ze served with it, or could not remove it",
+			want: []string{"Ze did not keep the configuration in " + inbox, "ended before Ze stored the configuration, or could not remove the file",
 				"fix: ze config validate " + inbox + ".refused, correct what it reports, then " + again}},
 		{name: "refused by the boot", code: hub.CodeDoctorConfigPushNotApplied,
 			print: func() { reportPushed(pushedRefusedAtBoot(inbox, mark), hub.CodeDoctorConfigPushNotApplied) },
 			want: []string{"Ze refused the configuration in " + inbox + " at line 7 (system/log/level)",
-				"Ze starts again now with the configuration it already had", "fix: correct " + inbox + ".refused, then " + again}},
+				"Ze starts again now with the configuration it already had", "fix: ze config validate " + inbox + ".refused, correct what it reports, then " + again}},
 		{name: "ended before it served", code: hub.CodeDoctorConfigPushNotApplied,
 			print: func() { reportPushed(pushedTryEnded(inbox), hub.CodeDoctorConfigPushNotApplied) },
 			want: []string{"Ze did not start with the configuration in " + inbox, "the next start runs the configuration that Ze already had",
@@ -582,6 +582,7 @@ func TestPushedConfigReasonHoldsNoValue(t *testing.T) {
 	require.Nil(t, try)
 	require.Contains(t, stderr, "level")
 	require.NotContains(t, stderr, "hunter2")
+	require.Contains(t, stderr, "fix: ze config validate "+f.path+".refused", "the command that prints the whole reason")
 }
 
 // VALIDATES: AC-14. The check before the boot publishes no setting of the text

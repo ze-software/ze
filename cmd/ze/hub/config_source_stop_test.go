@@ -73,6 +73,33 @@ func TestStopWaitsForPendingBootRecordAndSaysSo(t *testing.T) {
 	}
 }
 
+// VALIDATES: a forced stop during the record of a pushed text can cost the file
+// its one try, and the line that offers the force says so.
+// PREVENTS: the promise that the next start records it, which holds only for a
+// source that the next start reads again.
+func TestStopDuringPushedRecordSaysWhatForcingCosts(t *testing.T) {
+	const kept = "/perm/ze/config-pushed.conf.refused"
+	SetActivePushedTry(&PushedTry{KeptPath: kept})
+	t.Cleanup(func() { SetActivePushedTry(nil) })
+	record, release := startHeldBootRecord(t)
+	time.AfterFunc(100*time.Millisecond, func() { close(release) })
+	var out bytes.Buffer
+	select {
+	case <-awaitStop(record, &out):
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stop did not return after the boot record did")
+	}
+	printed := out.String()
+	for _, want := range []string{stopRecordLine, "Ctrl+C again", "keep the file as " + kept} {
+		if !strings.Contains(printed, want) {
+			t.Fatalf("stop line does not say %q:\n%s", want, printed)
+		}
+	}
+	if strings.Contains(printed, "the next start records it") {
+		t.Fatalf("stop line promises a record that a pushed file does not get:\n%s", printed)
+	}
+}
+
 // A stop after the record landed prints nothing and does not wait.
 func TestStopAfterBootRecordLandedIsSilent(t *testing.T) {
 	record, release := startHeldBootRecord(t)

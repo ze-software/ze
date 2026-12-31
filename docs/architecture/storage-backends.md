@@ -1111,7 +1111,9 @@ left. A record still running when the stop reaches it is announced on stdout
 (`Stopping: the store is still recording the boot configuration, because the
 disk is slow; ...`). The wait has no bound, because abandoning the record would
 leave the previous configuration active for every offline reader; a second
-Ctrl+C forces the exit, and the next start records the same file.
+Ctrl+C forces the exit, and the next start records the same file. A forced stop
+during the record of a pushed file costs that file its try (below), and the
+announcement then says so.
 
 While the record is pending, `ReadActiveConfig` of the bound name and the
 handle's own `ReadFile` of it (the read an editor opens the configuration with,

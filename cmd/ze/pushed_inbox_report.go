@@ -75,7 +75,7 @@ func (in *pushedInbox) refusedBeforeBoot(cause error) *opererr.Error {
 	return opererr.New(
 		"the configuration in "+in.path+" was not used: "+pushedReason(cause),
 		pushedRunsStored+". The file is now "+kept,
-		"correct "+kept+", then "+pushedUseAgain(in.path),
+		pushedCorrect(in.path),
 	)
 }
 
@@ -86,9 +86,9 @@ func (in *pushedInbox) earlierTryFailed(cause error) *opererr.Error {
 	kept := pushedRefusedPath(in.path)
 	return opererr.Wrap(cause,
 		"Ze did not keep the configuration in "+in.path,
-		"an earlier start took the file and ended before Ze served with it, or could not remove it. "+
+		"an earlier start took the file and ended before Ze stored the configuration, or could not remove the file. "+
 			"Ze gives a file one try, so it runs the configuration it already had. The file is now "+kept,
-		"ze config validate "+kept+", correct what it reports, then "+pushedUseAgain(in.path),
+		pushedCorrect(in.path),
 	)
 }
 
@@ -140,7 +140,7 @@ func pushedRefusedAtBoot(inbox string, mark hub.RescueMark) *opererr.Error {
 	return opererr.New(
 		"Ze refused the configuration in "+inbox+hub.FormatRescueLocation(mark),
 		"Ze starts again now with the configuration it already had, and keeps the file as "+kept,
-		"correct "+kept+", then "+pushedUseAgain(inbox),
+		pushedCorrect(inbox),
 	)
 }
 
@@ -163,6 +163,13 @@ func pushedReason(cause error) string {
 		return cause.Error()
 	}
 	return "Ze refused the value" + hub.FormatRescueLocation(mark)
+}
+
+// pushedCorrect answers how to repair the kept file and use it again. It starts
+// with the command that prints the whole refusal, because pushedReason leaves out
+// what can hold a secret.
+func pushedCorrect(inbox string) string {
+	return "ze config validate " + pushedRefusedPath(inbox) + ", correct what it reports, then " + pushedUseAgain(inbox)
 }
 
 // pushedUseAgain answers how to give the kept file another try, which only the

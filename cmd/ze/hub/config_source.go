@@ -106,8 +106,9 @@ func recordBootRecovery(store storage.Storage, path string) {
 // only once the store holds the boot configuration. The wait is not bounded:
 // abandoning the record would leave the store naming the previous configuration
 // for every offline reader. A record still running is announced first, because
-// on a slow disk its syncs can hold the stop for many seconds; a second signal
-// still forces the exit, and the next start then records the same file.
+// on a slow disk its syncs can hold the stop for many seconds. A second signal
+// still forces the exit. The next start then records the same source, but sets
+// the file of a pushed text aside (PushedTry), so the announcement says which.
 func awaitBootRecordAtStop(record *storage.BootRecord, out io.Writer) {
 	if record == nil {
 		return
@@ -117,7 +118,11 @@ func awaitBootRecordAtStop(record *storage.BootRecord, out io.Writer) {
 		return
 	default:
 	}
-	_, _ = io.WriteString(out, "Stopping: the store is still recording the boot configuration, because the disk is slow; waiting for it (Ctrl+C again to force, the next start records it)...\n") //nolint:errcheck // operator notice on stdout, nothing to do if it fails
+	forced := "the next start records it"
+	if try := activePushedTry.Load(); try != nil {
+		forced = "the next start can then run the configuration before the pushed one, and keep the file as " + try.KeptPath
+	}
+	_, _ = io.WriteString(out, "Stopping: the store is still recording the boot configuration, because the disk is slow; waiting for it (Ctrl+C again to force, "+forced+")...\n") //nolint:errcheck // operator notice on stdout, nothing to do if it fails
 	record.Wait()
 }
 

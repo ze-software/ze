@@ -143,6 +143,7 @@ cmd=foreground:seq=7:exec=ze cli -c "show config running":exit=0
 expect=stdout:contains=good-router
 reject=stdout:contains=bad-router
 cmd=foreground:seq=8:exec=ze show doctor:exit=0
+expect=stdout:contains=doctor-config-push-not-applied
 reject=stdout:contains=doctor-config-rescue
 cmd=foreground:seq=9:exec=cmp bad.conf config-pushed.conf.refused:exit=0
 cmd=foreground:seq=10:exec=ze config import --yes --name router.conf committed.conf:exit=0

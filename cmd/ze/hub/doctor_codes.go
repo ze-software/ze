@@ -98,7 +98,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  CodeDoctorConfigPushNotApplied,
 		Title: "Ze did not keep a pushed configuration file",
-		Description: "Ze gives a file in the boot inbox, /perm/ze/config-pushed.conf, one try. It refused this file, could not use it, or ended before it served with it. " +
+		Description: "Ze gives a file in the boot inbox, /perm/ze/config-pushed.conf, one try. It refused this file, could not use it, or ended before it stored the configuration. " +
 			"Ze runs the configuration that it already had. When Ze took the file, it kept it as /perm/ze/config-pushed.conf.refused. " +
 			"Validate and correct the file, move it to the inbox again, and restart Ze.",
 		Examples: []string{"ze config validate /perm/ze/config-pushed.conf.refused", "ze show log recent | limit level err | limit component config"},

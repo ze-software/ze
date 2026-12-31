@@ -80,7 +80,10 @@ takes no file and runs the stored configuration.
 
 gokrazy and the systemd unit of Ze start Ze again after exit 1. After a start by
 hand, the message ends with `ze start`. Once Ze served with the text
-(`PushedTry.Served`), a later end of Ze is no failed try and the text stays.
+(`PushedTry.Served`) and stored it, a later end of Ze is no failed try and the text stays.
+A stop waits until the text is stored. A forced stop or a crash before that costs the
+file its try, and the line that offers the forced stop says so.
+<!-- source: cmd/ze/hub/config_source.go -- awaitBootRecordAtStop -->
 <!-- source: cmd/ze/ze_core_start_recovery.go -- execAfterRefusedTry, runOwnedDaemonStore -->
 <!-- source: cmd/ze/hub/rescue.go -- RescueRequest.Pushed -->
 <!-- source: cmd/ze/hub/declared_plugins.go -- ConfigRefused, which a pushed file does not use -->
@@ -93,7 +96,9 @@ outcome is an operator error on stderr and one log line with its code, because t
 console of an appliance shows the log. The log codes are
 `doctor-config-push-not-applied`, `doctor-config-push-not-cleared` when a taken
 file could not be removed or renamed, and `doctor-store-integrity` when the store
-did not record the text. No message prints a value from the file.
+did not record the text. A refusal that can name its setting gives the setting and
+the line, and not the refused value, which can be a secret. `ze config validate`
+prints the whole refusal, so the fix of each refused file starts with that command.
 
 The first two codes are events too, so `ze show doctor` reports them until Ze
 restarts, or until newer error events push them out. The local `ze doctor` reads

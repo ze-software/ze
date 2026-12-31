@@ -33,8 +33,7 @@ commits are refused until a corrected configuration is accepted by
 `ze config rollback`, `request data config rollback`, restore, or fleet hub
 push. When no earlier configuration is recorded, on `ze -`, or when the
 earlier version is refused too, Ze exits with status 1 and names what to
-correct. When the hub returns, the pushed-configuration health monitor stops
-immediately without waiting or writing `meta/config/last-known-good-pushed`.
+correct.
 
 Run `ze config validate <file>` with a new release before restarting. Note
 that `ze config cat` and `show config cat` print raw configuration text,
