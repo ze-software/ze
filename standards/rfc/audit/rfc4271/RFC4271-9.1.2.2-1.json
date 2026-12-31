@@ -2,8 +2,8 @@
   "note": "RFC 4271 Section 9.1.2.2 requires applying tie-breaking criteria (a)-(g) in the order specified. TestRFC4271AdjacentCriteriaApplyInTheOrderSpecified conflicts every adjacent pair from LOCAL_PREF through BGP Identifier in both argument orders and asserts both winner and exact BestStep; structured and JSON receive-rail tests verify step (f) BGP Identifier precedes step (g) peer address and equal identifiers fall through to step (g); whole-set MED tests verify all 6 permutations across SelectBest and handleReceivedStructured/Loc-RIB so MED runs after (a)-(b) and before (d)-(g); FullTiebreak and MED_SameNeighborAS provide supplementary tiebreak and neighbor-AS scoping checks.",
   "requirement_sha": "25f4bd3bf4eea6fc",
   "tests": {
-    "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_FullTiebreak": "ae729071cdaf7dce",
-    "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_MED_SameNeighborAS": "ae729071cdaf7dce",
+    "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_FullTiebreak": "37c36d439363261c",
+    "internal/component/bgp/plugins/rib/bestpath_test.go::TestBestPath_MED_SameNeighborAS": "37c36d439363261c",
     "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go::TestBestPathEqualBGPIdentifiersOnTheJSONRailFallThroughToPeerAddress": "349aebcacf6911d6",
     "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go::TestBestPathStepFComparesThePeerBGPIdentifierOnTheJSONRail": "349aebcacf6911d6",
     "internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go::TestBestPathEqualBGPIdentifiersFallThroughToPeerAddress": "0e139c9f70dbd3cd",

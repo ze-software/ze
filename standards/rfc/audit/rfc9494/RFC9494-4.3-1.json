@@ -15,8 +15,8 @@
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_ingress_test.go::TestLLGRIngressFilter_MarksReceivedStale": "890603431c0d2405",
     "internal/component/bgp/plugins/gr/rfc9494_gr_ingress_test.go::TestLLGRIngressFilter_NoLLGRSentLeavesFresh": "890603431c0d2405",
-    "internal/component/bgp/plugins/rib/bestpath_test.go::TestComparePair_GRStaleCompetesNormally": "ae729071cdaf7dce",
-    "internal/component/bgp/plugins/rib/bestpath_test.go::TestComparePair_LLGRStale": "ae729071cdaf7dce",
+    "internal/component/bgp/plugins/rib/bestpath_test.go::TestComparePair_GRStaleCompetesNormally": "37c36d439363261c",
+    "internal/component/bgp/plugins/rib/bestpath_test.go::TestComparePair_LLGRStale": "37c36d439363261c",
     "internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go::TestAttachCommunityDepreferencesOnlyLLGRStale": "59e40eb6c24cf1a9",
     "internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go::TestAttachCommunityDepreferencesOnlyLLGRStale#2": "59e40eb6c24cf1a9",
     "internal/component/bgp/plugins/rib/rfc9494_llgr_least_preferred_test.go::TestRFC9494LLGRStaleLosesEveryLaterTieBreak": "14a825eec974e968",

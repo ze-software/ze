@@ -481,7 +481,7 @@ func TestBestPath_OriginatorID(t *testing.T) {
 			wantAddr: "10.0.0.2", // lower originator-id wins despite higher peer addr
 		},
 		{
-			name: "only one has originator-id skips step",
+			name: "known originator-id beats missing originator-id",
 			a: &Candidate{
 				PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"), LocalPref: 100,
 				OriginatorIP: netip.MustParseAddr("1.1.1.1"),
@@ -489,7 +489,7 @@ func TestBestPath_OriginatorID(t *testing.T) {
 			b: &Candidate{
 				PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"), LocalPref: 100,
 			},
-			wantAddr: "10.0.0.1", // can't compare — peer address tiebreak
+			wantAddr: "10.0.0.2", // known router-id ranks ahead of missing router-id
 		},
 	}
 	for _, tt := range tests {
@@ -1326,4 +1326,135 @@ func TestClusterListEntries(t *testing.T) {
 	// Wrapping would turn the longest cluster list into the shortest one and
 	// win the step it must lose.
 	assert.Equal(t, uint16(math.MaxUint16), clusterListEntries(make([]byte, (math.MaxUint16+1)*clusterIDOctets)))
+}
+
+// VALIDATES: Step 7 (Router ID / ORIGINATOR_ID) ranks a missing value after
+// every known value so selection is transitive and independent of candidate
+// arrival order across all 6 permutations of a 3-route cycle.
+// PREVENTS: skipping Step 7 on a missing Router ID creating an A < B < C < A
+// rock-paper-scissors cycle where arrival order picks the winner.
+func TestBestPath_OriginatorIDTransitiveOrderIndependent(t *testing.T) {
+	t.Parallel()
+	a := &Candidate{
+		PeerAddr: "10.0.0.3", PeerIP: netip.MustParseAddr("10.0.0.3"),
+		LocalPref: 100, ASPathLen: 2, Origin: OriginIGP,
+		PeerASN: 65001, LocalASN: 65000, IGPCost: 10,
+		OriginatorIP: netip.MustParseAddr("1.1.1.1"),
+	}
+	b := &Candidate{
+		PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"),
+		LocalPref: 100, ASPathLen: 2, Origin: OriginIGP,
+		PeerASN: 65001, LocalASN: 65000, IGPCost: 10,
+		OriginatorIP: netip.MustParseAddr("2.2.2.2"),
+	}
+	c := &Candidate{
+		PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"),
+		LocalPref: 100, ASPathLen: 2, Origin: OriginIGP,
+		PeerASN: 65001, LocalASN: 65000, IGPCost: 10,
+	}
+
+	assert.Equal(t, -1, ComparePair(a, b))
+	assert.Equal(t, -1, ComparePair(b, c))
+	assert.Equal(t, -1, ComparePair(a, c))
+
+	perms := [][]*Candidate{
+		{a, b, c}, {a, c, b},
+		{b, a, c}, {b, c, a},
+		{c, a, b}, {c, b, a},
+	}
+	for _, perm := range perms {
+		best := SelectBest(perm)
+		assert.Same(t, a, best, "SelectBest must always pick A regardless of input order")
+
+		exp := SelectBestExplain(perm)
+		require.NotNil(t, exp)
+		assert.Same(t, a, exp.Winner, "SelectBestExplain must always pick A regardless of input order")
+	}
+
+	exp := SelectBestExplain([]*Candidate{b, c})
+	require.NotNil(t, exp)
+	require.Len(t, exp.Steps, 1)
+	assert.Equal(t, BestStepRouterID, exp.Steps[0].Step)
+	assert.Contains(t, exp.Steps[0].Reason, "2.2.2.2")
+	assert.Contains(t, exp.Steps[0].Reason, "none")
+}
+
+// VALIDATES: Step 5 (eBGP over iBGP) ranks an unknown LocalASN (0) after both
+// eBGP and iBGP so selection is transitive and independent of candidate arrival
+// order across all 6 permutations of a 3-route cycle.
+// PREVENTS: skipping Step 5 when LocalASN is 0 creating an A < B < C < A
+// rock-paper-scissors cycle where arrival order picks the winner.
+func TestBestPath_LocalASNTransitiveOrderIndependent(t *testing.T) {
+	t.Parallel()
+	a := &Candidate{
+		PeerAddr: "10.0.0.3", PeerIP: netip.MustParseAddr("10.0.0.3"),
+		LocalPref: 100, ASPathLen: 2, Origin: OriginIGP,
+		PeerASN: 65002, LocalASN: 65001, // eBGP
+	}
+	b := &Candidate{
+		PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"),
+		LocalPref: 100, ASPathLen: 2, Origin: OriginIGP,
+		PeerASN: 65001, LocalASN: 65001, // iBGP
+	}
+	c := &Candidate{
+		PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"),
+		LocalPref: 100, ASPathLen: 2, Origin: OriginIGP,
+		PeerASN: 65003, LocalASN: 0, // unknown local AS
+	}
+
+	assert.Equal(t, -1, ComparePair(a, b))
+	assert.Equal(t, -1, ComparePair(b, c))
+	assert.Equal(t, -1, ComparePair(a, c))
+
+	perms := [][]*Candidate{
+		{a, b, c}, {a, c, b},
+		{b, a, c}, {b, c, a},
+		{c, a, b}, {c, b, a},
+	}
+	for _, perm := range perms {
+		best := SelectBest(perm)
+		assert.Same(t, a, best, "SelectBest must always pick A regardless of input order")
+
+		exp := SelectBestExplain(perm)
+		require.NotNil(t, exp)
+		assert.Same(t, a, exp.Winner, "SelectBestExplain must always pick A regardless of input order")
+	}
+
+	exp := SelectBestExplain([]*Candidate{b, c})
+	require.NotNil(t, exp)
+	require.Len(t, exp.Steps, 1)
+	assert.Equal(t, BestStepEBGPOverIBGP, exp.Steps[0].Step)
+	assert.Contains(t, exp.Steps[0].Reason, "ibgp")
+	assert.Contains(t, exp.Steps[0].Reason, "unknown")
+}
+
+// VALIDATES: multipathEqual refuses to group a candidate with unknown LocalASN
+// (0) alongside an eBGP or iBGP primary.
+// PREVENTS: a route with unknown session class joining a known eBGP/iBGP
+// multipath set when Step 5 was skipped.
+func TestSelectMultipath_UnknownLocalASNDoesNotJoinKnownSet(t *testing.T) {
+	t.Parallel()
+	unknown := &Candidate{
+		PeerAddr: "10.0.0.3", PeerIP: netip.MustParseAddr("10.0.0.3"),
+		PeerASN: 65002, LocalASN: 0,
+		LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP,
+	}
+	ebgp := &Candidate{
+		PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"),
+		PeerASN: 65002, LocalASN: 65000,
+		LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP,
+	}
+	ibgp := &Candidate{
+		PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"),
+		PeerASN: 65000, LocalASN: 65000,
+		LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP,
+	}
+
+	primary, siblings := SelectMultipath([]*Candidate{ebgp, unknown}, 4, true)
+	assert.Same(t, ebgp, primary)
+	assert.Empty(t, siblings, "unknown local ASN must not join eBGP multipath set")
+
+	primary, siblings = SelectMultipath([]*Candidate{ibgp, unknown}, 4, true)
+	assert.Same(t, ibgp, primary)
+	assert.Empty(t, siblings, "unknown local ASN must not join iBGP multipath set")
 }

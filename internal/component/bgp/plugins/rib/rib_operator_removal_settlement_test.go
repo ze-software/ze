@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
@@ -163,7 +164,7 @@ func TestImportedWinnerDoesNotHideLearnedRemoval(t *testing.T) {
 			r.peerMeta[source].Session = session
 
 			hop := netip.MustParseAddr("10.0.0.2")
-			entry, err := buildSyntheticLocalEntry(0, hop)
+			entry, err := storage.ParseAttributes(unicastAttrs(hop.As4(), 0, 200))
 			require.NoError(t, err)
 			state := attachManagerToL3VPN(r, nil, "blue", 100)
 			t.Cleanup(func() { detachManagerFromL3VPN(r) })

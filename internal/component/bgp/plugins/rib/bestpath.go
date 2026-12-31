@@ -331,13 +331,9 @@ func multipathEqual(a, b *Candidate, relaxASPath bool) bool {
 	if sameNeighborAS(a, b) && a.MED != b.MED {
 		return false
 	}
-	// Step 5: eBGP vs iBGP.
-	if a.LocalASN != 0 && b.LocalASN != 0 {
-		aEBGP := a.PeerASN != a.LocalASN
-		bEBGP := b.PeerASN != b.LocalASN
-		if aEBGP != bEBGP {
-			return false
-		}
+	// Step 5: eBGP vs iBGP (unknown LocalASN ranks last and only matches unknown).
+	if candidateSessionClass(a) != candidateSessionClass(b) {
+		return false
 	}
 	return true
 }
@@ -482,16 +478,10 @@ func comparePair(a, b *Candidate) (int, BestStep) {
 // Later criteria compare only the surviving candidates.
 func compareAfterMED(a, b *Candidate) (int, BestStep) {
 
-	// Step 5: Prefer eBGP over iBGP.
-	if a.LocalASN != 0 && b.LocalASN != 0 {
-		aEBGP := a.PeerASN != a.LocalASN
-		bEBGP := b.PeerASN != b.LocalASN
-		if aEBGP != bEBGP {
-			if aEBGP {
-				return -1, BestStepEBGPOverIBGP
-			}
-			return 1, BestStepEBGPOverIBGP
-		}
+	// Step 5: Prefer eBGP over iBGP; an unknown LocalASN ranks after both so
+	// comparisons remain transitive regardless of candidate arrival order.
+	if aClass, bClass := candidateSessionClass(a), candidateSessionClass(b); aClass != bClass {
+		return cmp.Compare(aClass, bClass), BestStepEBGPOverIBGP
 	}
 
 	// RFC 4271 Section 9.1.2.2(e): "Remove from consideration any routes with
@@ -515,11 +505,9 @@ func compareAfterMED(a, b *Candidate) (int, BestStep) {
 		return 1, BestStepIGPCost
 	}
 
-	// Step 7: Lowest Router ID.
-	if a.OriginatorIP.IsValid() && b.OriginatorIP.IsValid() {
-		if cmp := a.OriginatorIP.Compare(b.OriginatorIP); cmp != 0 {
-			return cmp, BestStepRouterID
-		}
+	// Step 7: Lowest Router ID (missing ranks after every valid Router ID).
+	if res := compareOriginatorIP(a.OriginatorIP, b.OriginatorIP); res != 0 {
+		return res, BestStepRouterID
 	}
 
 	// Step 8: Shortest CLUSTER_LIST.
@@ -646,18 +634,12 @@ func comparePairWithReason(a, b *Candidate) (int, BestStep, string) {
 		}
 	}
 
-	// Step 5: Prefer eBGP over iBGP.
+	// Step 5: Prefer eBGP over iBGP; unknown LocalASN ranks after both.
 	// RFC 4271 §9.1.2.2(d): "prefer externally learned routes"
-	if a.LocalASN != 0 && b.LocalASN != 0 {
-		aEBGP := a.PeerASN != a.LocalASN
-		bEBGP := b.PeerASN != b.LocalASN
-		if aEBGP != bEBGP {
-			reason := fmt.Sprintf("ebgp-over-ibgp (%q vs %q)", ebgpLabel(aEBGP), ebgpLabel(bEBGP))
-			if aEBGP {
-				return -1, BestStepEBGPOverIBGP, reason
-			}
-			return 1, BestStepEBGPOverIBGP, reason
-		}
+	if aClass, bClass := candidateSessionClass(a), candidateSessionClass(b); aClass != bClass {
+		var tb textbuf.Buffer
+		reason := tb.Str("ebgp-over-ibgp (\"").Str(sessionClassLabel(aClass)).Str("\" vs \"").Str(sessionClassLabel(bClass)).Str("\")").String()
+		return cmp.Compare(aClass, bClass), BestStepEBGPOverIBGP, reason
 	}
 
 	// RFC 4271 Section 9.1.2.2(e): "Remove from consideration any routes with
@@ -671,12 +653,13 @@ func comparePairWithReason(a, b *Candidate) (int, BestStep, string) {
 		return 1, BestStepIGPCost, reason
 	}
 
-	// Step 7: Lowest Router ID (use ORIGINATOR_ID when present, RFC 4456).
+	// Step 7: Lowest Router ID (use ORIGINATOR_ID when present, RFC 4456;
+	// missing ranks after every valid Router ID).
 	// RFC 4271: BGP Identifier is a 32-bit unsigned integer — compare as IP bytes, not strings.
-	if a.OriginatorIP.IsValid() && b.OriginatorIP.IsValid() {
-		if cmp := a.OriginatorIP.Compare(b.OriginatorIP); cmp != 0 {
-			return cmp, BestStepRouterID, fmt.Sprintf("router-id %s vs %s", a.OriginatorIP, b.OriginatorIP)
-		}
+	if res := compareOriginatorIP(a.OriginatorIP, b.OriginatorIP); res != 0 {
+		var tb textbuf.Buffer
+		reason := tb.Str("router-id ").Str(originatorIPLabel(a.OriginatorIP)).Str(" vs ").Str(originatorIPLabel(b.OriginatorIP)).String()
+		return res, BestStepRouterID, reason
 	}
 
 	// Step 8: Shortest CLUSTER_LIST.
@@ -720,16 +703,61 @@ func comparePairWithReason(a, b *Candidate) (int, BestStep, string) {
 	return 0, BestStepEqual, "identical candidates"
 }
 
+// sessionClass orders candidates at Step 5: eBGP < iBGP < unknown.
+// Ranking unknown last avoids skipping the step and keeps selection transitive.
+type sessionClass uint8
+
+const (
+	sessionClassEBGP sessionClass = iota
+	sessionClassIBGP
+	sessionClassUnknown
+)
+
+func candidateSessionClass(c *Candidate) sessionClass {
+	if c.LocalASN == 0 {
+		return sessionClassUnknown
+	}
+	if c.PeerASN != c.LocalASN {
+		return sessionClassEBGP
+	}
+	return sessionClassIBGP
+}
+
 // Protocol-type labels used by both reason narration and best-path change
 // events. Kept as package-level constants so there is a single source of
 // truth for consumers that match JSON field values.
-// ebgpLabel returns the BGP protocol type for the boolean. Kept small so
-// the comparePairWithReason hot path stays inlineable.
-func ebgpLabel(isEBGP bool) routeaction.ProtocolType {
-	if isEBGP {
-		return routeaction.ProtocolEBGP
+func sessionClassLabel(class sessionClass) string {
+	switch class {
+	case sessionClassEBGP:
+		return string(routeaction.ProtocolEBGP)
+	case sessionClassIBGP:
+		return string(routeaction.ProtocolIBGP)
+	case sessionClassUnknown:
+		return "unknown"
+	default:
+		panic("BUG: invalid BGP session class")
 	}
-	return routeaction.ProtocolIBGP
+}
+
+func compareOriginatorIP(a, b netip.Addr) int {
+	aValid, bValid := a.IsValid(), b.IsValid()
+	if aValid != bValid {
+		if aValid {
+			return -1
+		}
+		return 1
+	}
+	if !aValid {
+		return 0
+	}
+	return a.Compare(b)
+}
+
+func originatorIPLabel(addr netip.Addr) string {
+	if !addr.IsValid() {
+		return "none"
+	}
+	return addr.String()
 }
 
 // compareAIGP first eliminates candidates without a received metric, then
