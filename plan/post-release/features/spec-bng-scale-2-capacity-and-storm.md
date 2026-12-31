@@ -60,13 +60,13 @@ first LCP frame to PPP when it arrives before the kernel session.
 
 Limits still open:
 
-- Each line uses two OS threads, one for each blocking `/dev/ppp` reader. Go ends
-  a process at 10,000 threads, so Ze would stop below 5,000 lines. Decided by
-  Thomas on 2026-12-31: Go's poller waits for the files instead. The poller was
-  avoided because it did not wake reliably. The cause is an order: `ppp_poll`
-  registers no waiter on a file that is not attached yet, and Ze opens the file
-  through `os.OpenFile`, which registers it before the attach. On Ze's 7.4
-  kernel, a second handle made after the attach woke for every frame.
+- Threads: closed on 2026-12-31. Each line used two OS threads, and Go ends a
+  process at 10,000. The readers now wait in Go's poller. 6,000 lines, L2TP or
+  PPPoE, used at most 111 threads through a mass disconnect and a power cut.
+- Each line that ends reads its final traffic counters through one lock and one
+  netlink socket. With 6,000 L2TP lines, Ze removed 400 to 600 interfaces a
+  second. When an L2TP and a PPPoE run shared the kernel, 650 interfaces were
+  left one minute after a disconnect.
 - Each line uses eight open files, so 50,000 lines need about 400,000.
 - Both access types connect about 80 to 95 lines a second. The L2TP worker spends about
   10 ms in the kernel for each line, one line at a time.
